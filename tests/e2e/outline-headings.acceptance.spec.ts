@@ -182,7 +182,7 @@ test('typing in the manuscript changes no other panel and reads nothing from the
         if (panel === 'outline' && outlineMutations.length < 20) {
           const target = record.target instanceof Element ? record.target : record.target.parentElement;
           outlineMutations.push(
-            `${record.type}:${record.attributeName ?? '-'}:${target?.tagName ?? '#text'}:${record.oldValue ?? '<null>'}->${record.attributeName && target ? target.getAttribute(record.attributeName) ?? '<null>' : '<n/a>'}`,
+            `${record.type}:${record.attributeName ?? '-'}:${target?.tagName ?? '#text'}:${record.oldValue ?? '<null>'}->${record.attributeName && target ? (target.getAttribute(record.attributeName) ?? '<null>') : '<n/a>'}`,
           );
         }
       }
@@ -193,6 +193,9 @@ test('typing in the manuscript changes no other panel and reads nothing from the
   // The editor panel changes, and no other panel (the outline, the library, Knowledge, the modules) is touched by the keys.
   const touched = await page.evaluate(() => [...(window as unknown as { __touchedPanels: Set<string> }).__touchedPanels]);
   const outlineMutations = await page.evaluate(() => (window as unknown as { __outlineMutations: string[] }).__outlineMutations);
-  expect(touched.filter(panel => panel !== 'editor'), outlineMutations.join('\n')).toEqual([]);
+  expect(
+    touched.filter(panel => panel !== 'editor'),
+    outlineMutations.join('\n'),
+  ).toEqual([]);
   expect(requests).toEqual([]);
 });
