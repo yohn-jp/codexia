@@ -1,28 +1,28 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { testFilePattern } from '../impact/contract.mjs';
-
-const generatedDirectories = new Set(['.git', '.next', '.turbo', 'build', 'coverage', 'dist', 'node_modules', 'out', 'target']);
 
 function digest(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+function listFiles(root, ...args) {
+  return execFileSync('git', ['-c', 'safe.directory=' + path.resolve(root), 'ls-files', '-z', ...args], {
+    cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+  }).split('\0').filter(Boolean);
+}
+
+// Tracked tests always count, including force-added files in ignored directories.
+// Local untracked inputs follow Git's ignore rules, including the scripts/build exception.
 export async function discoverTestSources(root) {
-  const output = [];
-  async function visit(current) {
-    for (const entry of await readdir(current, { withFileTypes: true })) {
-      const absolute = path.join(current, entry.name);
-      if (entry.isDirectory() && !generatedDirectories.has(entry.name)) await visit(absolute);
-      else if (entry.isFile() && testFilePattern.test(entry.name)) {
-        output.push(path.relative(root, absolute).split(path.sep).join('/'));
-      }
-    }
+  const files = listFiles(root, '--cached', '--others', '--exclude-standard')
+    .filter(file => testFilePattern.test(file)).sort();
+  for (const file of files) {
+    if (!(await lstat(path.join(root, file))).isFile()) throw new Error('Expected a regular test source: ' + file);
   }
-  await visit(root);
-  return output.sort();
+  return files;
 }
 
 // Filter the Git index (also available in a sparse checkout). A force-added
@@ -36,9 +36,7 @@ export function trackedHttpOutputs(root) {
       ...['Headers', 'Parameters', 'RequestBodies', 'Responses', 'Schemas'].map(type => 'Types+Components+' + type),
     ].map(name => swiftRoot + name + '.swift'),
   ];
-  return execFileSync('git', ['-c', 'safe.directory=' + path.resolve(root), 'ls-files', '-z', '--', ...outputs], {
-    cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-  }).split('\0').filter(Boolean);
+  return listFiles(root, '--', ...outputs);
 }
 
 export async function discoverWorkspacePaths(root) {

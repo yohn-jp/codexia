@@ -20,7 +20,7 @@ test('coverage closure changes when a declared test input changes and is stable 
   for (const directory of ['app', 'packages/core', 'packages/api', 'packages/http-contract', 'modules/story', '.github/workflows']) {
     await mkdir(path.join(root, directory), { recursive: true });
   }
-  for (const file of ['.github/workflows/verify.yml', '.github/workflows/verify-profile.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+  for (const file of ['.gitignore', '.github/workflows/verify.yml', '.github/workflows/verify-profile.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
     'app/package.json', 'packages/core/package.json', 'packages/api/package.json', 'packages/http-contract/package.json', 'modules/story/package.json']) {
     await cp(new URL(`../../../${file}`, import.meta.url), path.join(root, file));
   }
@@ -80,7 +80,7 @@ async function coverageFixture(t) {
   await cp(new URL('../../', import.meta.url), path.join(root, 'scripts'), { recursive: true });
   for (const directory of ['app', 'packages/core', 'modules/story', '.github/workflows'])
     await mkdir(path.join(root, directory), { recursive: true });
-  for (const file of ['.github/workflows/verify.yml', '.github/workflows/verify-profile.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+  for (const file of ['.gitignore', '.github/workflows/verify.yml', '.github/workflows/verify-profile.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
     'app/package.json', 'packages/core/package.json', 'modules/story/package.json'])
     await cp(new URL(`../../../${file}`, import.meta.url), path.join(root, file));
   const runtime = { platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', execPath: '/usr/bin/node', imageOS: 'ubuntu24', imageVersion: '20261115.1' };
