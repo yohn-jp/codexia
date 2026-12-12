@@ -1,0 +1,3 @@
+#!/bin/sh
+# /usr/bin/codexia-bootstrap: 同梱Node.jsでBootstrap本体を起動するだけの入口。判断はbootstrap.mjsが持つ。
+exec /usr/lib/codexia-bootstrap/node/bin/node /usr/lib/codexia-bootstrap/scripts/deployment/local/bootstrap.mjs "$@"

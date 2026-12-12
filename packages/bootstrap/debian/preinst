@@ -1,0 +1,8 @@
+#!/bin/sh
+# 導入前に対象OS/CPUだけを確認する。配備・構成・資格の処理は持たない。
+set -e
+case "$1" in install|upgrade) ;; *) exit 0 ;; esac
+[ "$(. /etc/os-release && printf '%s %s' "${ID:-}" "${VERSION_ID:-}")" = "ubuntu 26.04" ] && [ "$(dpkg --print-architecture)" = amd64 ] || {
+  echo "codexia-bootstrap は Ubuntu 26.04 amd64 専用です。" >&2
+  exit 1
+}
