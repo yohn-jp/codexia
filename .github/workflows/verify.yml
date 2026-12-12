@@ -25,7 +25,7 @@ jobs:
   plan:
     name: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -73,10 +73,12 @@ jobs:
       # Draft-only measurement; never used to waive a verification obligation.
       - name: Measure Nx lockfile affected on actual Renovate revisions
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 1470
+        continue-on-error: true
         env:
           NX_DAEMON: "false"
           NX_NO_CLOUD: "true"
           NX_CACHE_PROJECT_GRAPH: "false"
+          NX_ISOLATE_PLUGINS: "false"
         run: |
           set -euo pipefail
           tool="$RUNNER_TEMP/nx-impact"
@@ -89,7 +91,9 @@ jobs:
             base=$(git merge-base f80ddc9d8d79090e7b51dd82ce7fa68b88cf0821 "$revision")
             work="$RUNNER_TEMP/nx-pr-$number"
             git worktree add --detach "$work" "$revision"
-            ln -s "$tool/node_modules" "$work/node_modules"
+            (cd "$work" && corepack pnpm --filter @codexia/ci-evidence install --prod --frozen-lockfile --ignore-scripts)
+            ln -s "$tool/node_modules/nx" "$work/node_modules/nx"
+            ln -s "$tool/node_modules/@nx" "$work/node_modules/@nx"
             printf '%s\n' '{"pluginsConfig":{"@nx/js":{"projectsAffectedByDependencyUpdates":"auto"}},"neverConnectToCloud":true}' > "$work/nx.json"
             echo "PR #$number base=$base head=$revision"
             (cd "$work" && time "$tool/node_modules/.bin/nx" show projects --affected --base="$base" --head="$revision" --json)
