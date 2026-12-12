@@ -128,6 +128,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   '.github/workflows/backend-deployment-handoff.yml',
   '.github/workflows/deployment-config.yml',
   '.github/workflows/bootstrap-release.yml',
+  '.github/workflows/bootstrap-package.yml',
   'scripts/release/bootstrap/assemble-release.mjs',
   'scripts/release/bootstrap/resolve-certificate.mjs',
   'scripts/release/bootstrap/resolve-sources.mjs',
@@ -385,6 +386,7 @@ export const OPERATIONAL_ROOT_PREFIXES = Object.freeze([
   'scripts/pages-ui/',
   'scripts/ux-simulator/',
   'scripts/audit/',
+  'scripts/deployment/package/',
 ]);
 const uxProjectionDocuments = new Set(UX_PROJECTION_DOCUMENTS);
 const DB_CONTRACT_SOURCE_PATHS = new Set([
