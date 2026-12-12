@@ -43,12 +43,10 @@ import { loadLintRulesConfig, loadPlotLexiconConfig, loadToneLexiconConfig } fro
 import { checkDeclaredVoiceConsistency, type DeclaredVoiceAttribution } from './declaredVoice.js';
 import { composeSceneDiagnostics } from './fullDiagnostics.js';
 import { formatManuscript } from './linter/manuscriptFormat.js';
-import type { LintRule, LintWarning } from './linter/types.js';
-import type { PlotLexiconConfig } from './plot/types.js';
+import type { LintWarning } from './linter/types.js';
 import { checkProjectConsistency, checkProjectContinuity } from './projectDiagnostics.js';
 import type { StylometricMetrics, StylometricProfile } from './stylometry/types.js';
 import { type CorpusNeighbor, type SynonymsConfig, suggestSynonyms } from './synonymSuggestions.js';
-import type { ToneLexiconConfig } from './tone/types.js';
 import { removeDialogueBrackets, type StyleAttribution, type StyleFingerprint } from './voiceStyle.js';
 
 export * from './analysis.js';
@@ -91,9 +89,6 @@ const MAX_VOICE_ATTRIBUTIONS = 100;
 const LINT_PATH_PREFIX = 'manuscript/';
 const NATIVE_SCENE_BODY_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u;
 const MAX_WORKER_TIME_MS = 120_000;
-const LINT_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
-const TONE_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/tone-lexicon.yaml';
-const PLOT_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/plot-lexicon.yaml';
 const SYNONYMS_PATH = 'meta/scriptorium/modules/nlp/synonyms.yaml';
 
 type RecordValue = Record<string, unknown>;

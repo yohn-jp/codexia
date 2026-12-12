@@ -8,7 +8,6 @@ import type {
   ModuleContext,
   ModuleDefinition,
   ModuleManifest,
-  SnapshotId,
   ValueSchema,
   WorkerService,
 } from '@codexia/contracts';
@@ -30,7 +29,7 @@ import {
   type NlpTokenCounterCapability,
   type NlpTokenizerCapability,
 } from './contracts.js';
-import { expandSearchTerms, suggestTermVariants } from './termVariants.js';
+import { suggestTermVariants } from './termVariants.js';
 import { isSafeHuggingFaceModelId, resolveTokenCountConfiguration, validateTokenCountTexts } from './tokenCount.js';
 import type { MorphologyAnalysis } from './tokenizer/types.js';
 
@@ -109,20 +108,6 @@ function textInput(value: unknown): { text: string } {
   if (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH)
     throw new TypeError('text must be a string of at most 1000000 characters');
   return { text: input.text };
-}
-function textListInput(value: unknown): { text: string[]; knownTerms: string[] } {
-  const input = record(value, 'input');
-  if (
-    !Array.isArray(input.text) ||
-    input.text.some(item => typeof item !== 'string' || item.length > MAX_TEXT_LENGTH) ||
-    input.text.length > 8
-  ) {
-    throw new TypeError('text must contain at most eight manuscript passages');
-  }
-  const knownTerms = input.knownTerms ?? [];
-  if (!Array.isArray(knownTerms) || knownTerms.some(item => typeof item !== 'string' || item.length > 256))
-    throw new TypeError('knownTerms must be a string array');
-  return { text: input.text as string[], knownTerms: knownTerms as string[] };
 }
 function tokenCountInput(value: unknown): { texts: string[]; modelId?: string } {
   const input = record(value, 'input');
