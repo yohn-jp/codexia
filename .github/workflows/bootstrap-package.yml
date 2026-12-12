@@ -96,6 +96,8 @@ jobs:
           path: ${{ runner.temp }}/deb
       - name: Reject on an unsupported OS before installation
         run: bash scripts/deployment/package/verify-install.sh ubuntu:24.04 "$RUNNER_TEMP/deb" "$RUNNER_TEMP/logs-reject" expect-reject
+      - name: Disable swap on the disposable runner, as the dedicated VM contract requires for credential tmpfs
+        run: sudo swapoff -a
       - name: Install and start on Ubuntu 26.04 amd64, up to the first boundary that needs a configured host
         run: bash scripts/deployment/package/verify-install.sh ubuntu:26.04 "$RUNNER_TEMP/deb" "$RUNNER_TEMP/logs"
       - uses: actions/upload-artifact@v7.0.2

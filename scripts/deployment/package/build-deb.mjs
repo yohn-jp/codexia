@@ -39,11 +39,12 @@ const assets = [
 // ESM単一ファイル化すると、各モジュールの「直接実行時のみ」判定（process.argv[1]とimport.meta.urlの比較）が全て真になる。
 // 入口以外では常に偽へ置換する（外側の括弧を数えて条件式だけを置換）。
 const guardPattern = /\bif\s*\(\s*process\.argv\[1\]/g;
-const disableMainGuards = {
+// 入口は束ねごとに異なる。各束ねの入口だけを残し、他の束ねの入口を含む全モジュールの判定を偽にする。
+const disableMainGuards = entry => ({
   name: 'disable-main-guards',
   setup(b) {
     b.onLoad({ filter: /\.mjs$/ }, args => {
-      if (args.path.includes('node_modules') || entries.some(entry => args.path === path.join(root, entry))) return null;
+      if (args.path.includes('node_modules') || args.path === path.join(root, entry)) return null;
       let text = readFileSync(args.path, 'utf8');
       // edge/frontendは別のpnpm lockfileを持つ。ソースは遅延requireで解決するため、束ねる際だけ静的に解決できるimportへ置換する。
       text = text.replace(/createRequire\(new URL\('\.\.\/\.\.\/\.\.\/edge\/frontend\/package\.json', import\.meta\.url\)\)\('mime-types'\)/u, "(await import('mime-types'))");
@@ -60,7 +61,7 @@ const disableMainGuards = {
       return { contents: text, loader: 'js' };
     });
   },
-};
+});
 
 const { values } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' } } });
 if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw new Error("--version <SemVer> と --out <dir> が必要");
@@ -106,7 +107,7 @@ for (const entry of entries) {
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
     nodePaths: [path.join(root, 'edge/frontend/node_modules')],
       logLevel: 'warning',
-    plugins: [disableMainGuards],
+    plugins: [disableMainGuards(entry)],
   });
 }
 // Ansibleが repo_root 相対で読む資産が全て同梱されていることをビルド時に確認する（実行時の欠落を新規VMで初めて知らない）。
