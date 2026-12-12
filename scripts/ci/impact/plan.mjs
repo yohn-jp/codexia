@@ -14,8 +14,8 @@ import {
   isRequirementsTraceInput,
   ROOT_VERIFICATION_DOCUMENTS,
   taskGroup,
-  taskWorkflowJob,
   taskUsesPostgresFixture,
+  taskWorkflowJob,
   UX_PROJECTION_DOCUMENTS,
 } from '../evidence/task-inputs.mjs';
 import {
