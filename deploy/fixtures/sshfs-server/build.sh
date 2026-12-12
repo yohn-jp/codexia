@@ -22,10 +22,35 @@ let raw="";process.stdin.on("data",c=>raw+=c).on("end",()=>{
   console.log(hit.startsWith("docker.io/")?hit:"docker.io/library/"+hit);
 })')"
 [[ "$pinned_base" =~ ^docker.io/library/debian@sha256:[0-9a-f]{64}$ ]]
+if [[ "${1:-}" == --cache-key ]]; then
+  : "${GITHUB_OUTPUT:?}"
+  printf 'base-digest=%s\n' "${pinned_base##*sha256:}" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
+[[ $# == 0 ]] || { echo 'Unsupported SSHFS fixture builder option' >&2; exit 2; }
 image="codexia-sshfs-fixture:ci-$CODEXIA_LIFECYCLE_SOURCE_SHA"
 context=deploy/fixtures/sshfs-server
-codexia_podman_build_amd64 --build-arg "BASE_IMAGE=$pinned_base" \
-  -t "$image" -f "$context/Dockerfile" "$context"
+# A repository/ref-scoped GitHub cache can hold a previously verified immutable
+# image. The cached source/run receipt must still bind the same Dockerfile,
+# entrypoint and pulled base digest. Never restore private keys or skip the
+# fresh SSH/health smoke proof on cache hits.
+cache_dir="${CODEXIA_SSHFS_CACHE_DIR:-}"
+cache_reused=false
+if [[ -n "$cache_dir" && -f "$cache_dir/manifest.json" && -f "$cache_dir/sshfs-fixture.tar" ]]; then
+  cached_identity=""
+  if cached_identity="$(node scripts/verification/artifacts/sshfs-fixture.mjs cache "$cache_dir" "$pinned_base")"; then
+    read -r cached_image cached_id <<< "$cached_identity"
+    if podman load --input "$cache_dir/sshfs-fixture.tar" >/dev/null 2>&1 &&
+       [[ "$(podman image inspect "$cached_image" --format '{{.Id}}' 2>/dev/null)" == "$cached_id" ]]; then
+      podman tag "$cached_image" "$image"
+      cache_reused=true
+    fi
+  fi
+fi
+if [[ "$cache_reused" != true ]]; then
+  codexia_podman_build_amd64 --build-arg "BASE_IMAGE=$pinned_base" \
+    -t "$image" -f "$context/Dockerfile" "$context"
+fi
 test "$(podman image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
 ssh-keygen -q -t ed25519 -N '' -f "$work/key"
 cp "$work/key.pub" "$work/authorized_keys"
@@ -81,4 +106,4 @@ value = {
 (folder / 'manifest.json').write_text(json.dumps(value, indent=2) + '\n')
 PY
 node scripts/verification/artifacts/sshfs-fixture.mjs "$work"
-echo "Prebuilt SSHFS fixture validated: $image"
+echo "Prebuilt SSHFS fixture validated: $image (cached=$cache_reused)"

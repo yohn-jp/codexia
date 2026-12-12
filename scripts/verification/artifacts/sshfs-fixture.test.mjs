@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertFixtureManifest, verifyFixtureArtifact } from './sshfs-fixture.mjs';
+import { assertFixtureManifest, verifyFixtureArtifact, verifyReusableFixtureArtifact } from './sshfs-fixture.mjs';
 
 const sourceSha = 'a'.repeat(40);
 const identity = { sha: sourceSha, runId: 42, attempt: 1 };
@@ -32,6 +32,13 @@ test('only a complete exact-run, digest-bound prebuilt fixture is accepted', asy
   const save = async value => writeFile(manifestPath, JSON.stringify(value));
   await save(manifest);
   assert.deepEqual(await verifyFixtureArtifact(dir, identity, { root }), manifest);
+  assert.deepEqual(await verifyReusableFixtureArtifact(dir, manifest.baseImage, { root }), manifest);
+  // The consumer of an immutable cross-run cache has another current SHA;
+  // only matching content and the pinned base make this cache reusable.
+  const nextSource = 'f'.repeat(40);
+  assert.notEqual(nextSource, manifest.sourceSha);
+  await assert.rejects(verifyReusableFixtureArtifact(dir,
+    'docker.io/library/debian@sha256:' + 'e'.repeat(64), { root }), /base digest mismatch/u);
   assert.throws(() => assertFixtureManifest({ ...manifest, runId: 123 }, identity), /run ID mismatch/);
   assert.throws(() => assertFixtureManifest({ ...manifest, unexpected: 1 }, identity), /manifest fields/);
   assert.throws(() => assertFixtureManifest({ ...manifest, image: 'latest' }, identity), /image tag mismatch/);

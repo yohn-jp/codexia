@@ -111,10 +111,35 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24.22.3'
-      - name: Build and test SSHFS image with temporary SSH credentials
+      - name: Resolve pinned SSHFS base image for content-addressed cache
+        id: sshfs-base
         env:
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash deploy/fixtures/sshfs-server/build.sh --cache-key
+      - name: Restore immutable SSHFS image cache
+        id: sshfs-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/lifecycle-sshfs-cache
+          key: sshfs-v1-amd64-${{ steps.sshfs-base.outputs.base-digest }}-${{ hashFiles('deploy/fixtures/sshfs-server/Dockerfile', 'deploy/fixtures/sshfs-server/entrypoint.sh', 'deploy/fixtures/sshfs-server/build.sh', 'scripts/shared/podman.sh') }}
+      - name: Build or restore and smoke-test SSHFS image with fresh credentials
+        env:
+          CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CODEXIA_SSHFS_CACHE_DIR: ${{ runner.temp }}/lifecycle-sshfs-cache
         run: bash deploy/fixtures/sshfs-server/build.sh
+      - name: Prepare validated SSHFS image for content-addressed cache
+        if: steps.sshfs-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lifecycle-sshfs-cache"
+          cp --reflink=auto "$RUNNER_TEMP/lifecycle-sshfs/sshfs-fixture.tar" "$RUNNER_TEMP/lifecycle-sshfs-cache/sshfs-fixture.tar"
+          cp "$RUNNER_TEMP/lifecycle-sshfs/manifest.json" "$RUNNER_TEMP/lifecycle-sshfs-cache/manifest.json"
+      - name: Save trusted smoke-tested SSHFS content cache
+        if: steps.sshfs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/lifecycle-sshfs-cache
+          key: ${{ steps.sshfs-cache.outputs.cache-primary-key }}
       - name: Upload immutable producer archive and manifest
         id: archive
         uses: actions/upload-artifact@v7.0.2

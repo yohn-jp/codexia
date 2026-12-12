@@ -64,13 +64,30 @@ export async function verifyFixtureArtifact(folder, identity, { root = ROOT } = 
   return manifest;
 }
 
+// Cross-run cache validation reuses the same exact-run manifest format, but
+// admits an older successful source when the pinned build inputs still match.
+// A restored cache is never a substitute for fresh SSH/health acceptance.
+export async function verifyReusableFixtureArtifact(folder, pinnedBase, { root = ROOT } = {}) {
+  const manifest = JSON.parse(await readFile(path.join(folder, 'manifest.json'), 'utf8'));
+  const origin = { sha: manifest.sourceSha, runId: manifest.runId, attempt: manifest.runAttempt };
+  await verifyFixtureArtifact(folder, origin, { root });
+  assert.equal(manifest.baseImage, pinnedBase, 'SSHFS cached base digest mismatch');
+  return manifest;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  assert.equal(process.argv.length, 3, 'Usage: sshfs-fixture.mjs DIR');
-  const identity = { sha: process.env.CODEXIA_LIFECYCLE_SOURCE_SHA || process.env.GITHUB_SHA,
-    runId: Number(process.env.GITHUB_RUN_ID), attempt: Number(process.env.GITHUB_RUN_ATTEMPT) };
   try {
-    const manifest = await verifyFixtureArtifact(path.resolve(process.argv[2]), identity);
-    console.log(`Verified exact-run SSHFS fixture ${manifest.image} (${manifest.imageId})`);
+    if (process.argv[2] === 'cache') {
+      assert.equal(process.argv.length, 5, 'Usage: sshfs-fixture.mjs cache DIR PINNED_BASE');
+      const manifest = await verifyReusableFixtureArtifact(path.resolve(process.argv[3]), process.argv[4]);
+      console.log(manifest.image + ' ' + manifest.imageId);
+    } else {
+      assert.equal(process.argv.length, 3, 'Usage: sshfs-fixture.mjs DIR');
+      const identity = { sha: process.env.CODEXIA_LIFECYCLE_SOURCE_SHA || process.env.GITHUB_SHA,
+        runId: Number(process.env.GITHUB_RUN_ID), attempt: Number(process.env.GITHUB_RUN_ATTEMPT) };
+      const manifest = await verifyFixtureArtifact(path.resolve(process.argv[2]), identity);
+      console.log(`Verified exact-run SSHFS fixture ${manifest.image} (${manifest.imageId})`);
+    }
   } catch (error) {
     console.error(String(error));
     process.exitCode = 1;
