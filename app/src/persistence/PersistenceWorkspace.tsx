@@ -323,14 +323,21 @@ export function PersistenceWorkspace({
     window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', nextPath);
   }, []);
 
-  /** A selection the coordinator confirmed becomes the stored selection and the route. */
-  const commitSelection = useCallback(
+  /** The single place where a confirmed selection reaches the stored selection and the route. */
+  const reflectSelection = useCallback(
     (next: { projectId: string; documentId: string }, replaceRoute: boolean) => {
-      coordinator.confirmSelection(next);
       persistSelectionSafely(authorScope, next);
       updateRouteSelection(next, replaceRoute);
     },
-    [authorScope, coordinator, updateRouteSelection],
+    [authorScope, updateRouteSelection],
+  );
+  /** A selection the view decides (a creation, an import, a structure edit) is confirmed to the coordinator, then reflected. */
+  const commitSelection = useCallback(
+    (next: { projectId: string; documentId: string }, replaceRoute: boolean) => {
+      coordinator.confirmSelection(next);
+      reflectSelection(next, replaceRoute);
+    },
+    [coordinator, reflectSelection],
   );
 
   // Display-only wording of the last failed save. Whether a save failed is the machine's fact.
@@ -341,7 +348,6 @@ export function PersistenceWorkspace({
   // The coordinator is the only owner of the editor session and of the save machine, which alone decides save,
   // recovery, conflict and transition protection. This component sends commands and reads projections.
   const saveProjection = useSelector(coordinator.actor, selectWorkspaceSaveProjection, workspaceSaveProjectionEqual);
-  const _unsettledText = coordinator.hasUnsettledText;
   const closeActiveDocument = useCallback(() => {
     textSelectionRef.current = null;
     coordinator.closeDocument();
@@ -507,9 +513,7 @@ export function PersistenceWorkspace({
           { projectId: openedProjectId, documentId: openedDocumentId, revisionId: revision.id },
           event.sameDocument,
         );
-        const confirmed = { projectId: openedProjectId, documentId: openedDocumentId };
-        persistSelectionSafely(authorScope, confirmed);
-        updateRouteSelection(confirmed, event.replaceRoute);
+        reflectSelection({ projectId: openedProjectId, documentId: openedDocumentId }, event.replaceRoute);
         setDocumentId(openedDocumentId);
         const intent = event.intent ?? coordinator.currentSelectionIntent();
         const requested = continueRequestRef.current;
@@ -986,8 +990,7 @@ export function PersistenceWorkspace({
       if (message) setPageError(message);
     }
     if (!result.transitioned) return;
-    persistSelectionSafely(authorScope, next);
-    updateRouteSelection(next, false);
+    reflectSelection(next, false);
     textSelectionRef.current = null;
     setDocumentId('');
     setProjectId(nextProjectId);
