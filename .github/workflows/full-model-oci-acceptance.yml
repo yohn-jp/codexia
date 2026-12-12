@@ -109,16 +109,21 @@ jobs:
           podman version
           free -h
           df -h "$RUNNER_TEMP"
-      - name: Select latest exact-run OCI Full producer
+      - name: Restore exact-run OCI Full producer through canonical artifact reader
         if: steps.reuse.outputs.eligible != 'true' && inputs.reuse_image == true
-        id: image-producer
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/verification/artifacts/oci-image.mjs select
-      - name: Download exact OCI Full artifact by immutable ID
+        run: node scripts/verification/artifacts/oci-image.mjs restore "$RUNNER_TEMP/oci-full-image"
+      - name: Load and verify the exact OCI Full image
         if: steps.reuse.outputs.eligible != 'true' && inputs.reuse_image == true
-        uses: actions/download-artifact@v8.0.2
+        env:
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          source scripts/shared/podman.sh
+          codexia_podman_load "$RUNNER_TEMP/oci-full-image/image.tar.gz"
+          node scripts/verification/artifacts/oci-image.mjs loaded "$RUNNER_TEMP/oci-full-image"
       - name: Write the pinned real model file manifest
         if: steps.reuse.outputs.eligible != 'true'
         id: model-manifest
@@ -228,6 +233,5 @@ jobs:
           HF_HUB_OFFLINE: '1'
           CODEXIA_P13_IMAGE: ${{ inputs.reuse_image && 'codexia-verification:full' || '' }}
           CODEXIA_OCI_PREBUILT_DIR: ${{ inputs.reuse_image && format('{0}/oci-full-image', runner.temp) || '' }}
-          CODEXIA_OCI_PRODUCER_ATTEMPT: ${{ inputs.reuse_image && '1' || '' }}
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node --test tests/integration/model-oci-lifecycle.acceptance.mjs

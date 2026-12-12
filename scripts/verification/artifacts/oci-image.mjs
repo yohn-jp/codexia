@@ -110,30 +110,32 @@ export async function verifyOciImageArtifact(directory, identity) {
 
 async function main(argv, env = process.env) {
   const [command, rawDirectory] = argv;
-  if (command === 'select' && rawDirectory === undefined) {
-    assert.equal(env.GITHUB_EVENT_NAME, 'pull_request', 'OCI producer reuse is PR-only');
-    const identity = expectedIdentity(env);
-    assert.equal(identity.runAttempt, positiveInteger(env.GITHUB_RUN_ATTEMPT, 'current run attempt'));
-    const { selectLatestProducerArtifact } = await import('../../ci/evidence/producer-artifact.mjs');
-    const { selected, job } = await selectLatestProducerArtifact({
+  assert.ok(['pack', 'restore', 'check', 'loaded'].includes(command) && rawDirectory,
+    'Usage: oci-image.mjs pack|restore|check|loaded DIR');
+  const directory = path.resolve(rawDirectory);
+  const identity = expectedIdentity(env);
+  if (command === 'restore') {
+    assert.equal(env.GITHUB_EVENT_NAME, 'pull_request', 'OCI image reuse is PR-only');
+    const { fetchLatestProducerArtifact } = await import('../../ci/evidence/producer-artifact.mjs');
+    const { extractArtifactFiles } = await import('../../ci/evidence/download-artifacts.mjs');
+    const { selected, job, bytes } = await fetchLatestProducerArtifact({
       plan: { event: 'pull_request', sha: identity.sourceSha },
       runId: identity.runId, repository: identity.repository, token: env.GH_TOKEN,
       producerJob: 'oci-full', artifactName: OCI_IMAGE_ARTIFACT,
-      expectedRunAttempt: identity.runAttempt,
+      maxArchive: MAX_ARCHIVE_BYTES, expectedRunAttempt: identity.runAttempt,
     });
-    assert.match(selected.digest ?? '', DIGEST, 'Invalid selected artifact digest');
-    assert.ok(Number.isSafeInteger(selected.id) && selected.id > 0, 'Invalid selected artifact ID');
-    assert.ok(env.GITHUB_OUTPUT, 'Missing GitHub output path');
-    await appendFile(env.GITHUB_OUTPUT,
-      'artifact-id=' + selected.id + '\nproducer-attempt=' + job.run_attempt + '\n');
-    console.log('Selected exact-run OCI Full producer artifact ' + selected.id +
-      ' from attempt ' + job.run_attempt);
+    const files = await extractArtifactFiles(bytes, directory, {
+      maxArchive: MAX_ARCHIVE_BYTES, maxUncompressed: MAX_ARCHIVE_BYTES,
+    });
+    assert.deepEqual(files.sort(), [IMAGE_ARCHIVE, MANIFEST_FILE].sort(), 'OCI artifact contains unexpected files');
+    const expected = { ...identity, runAttempt: job.run_attempt };
+    const manifest = await verifyOciImageArtifact(directory, expected);
+    assert.ok(env.GITHUB_ENV, 'Missing GitHub environment output path');
+    await appendFile(env.GITHUB_ENV, 'CODEXIA_OCI_PRODUCER_ATTEMPT=' + job.run_attempt + '\\n');
+    console.log('Restored exact-run OCI image artifact ' + selected.id +
+      ' from producer attempt ' + job.run_attempt + ': ' + manifest.imageId);
     return;
   }
-  assert.ok(['pack', 'check', 'loaded'].includes(command) && rawDirectory,
-    'Usage: oci-image.mjs select | pack|check|loaded DIR');
-  const directory = path.resolve(rawDirectory);
-  const identity = expectedIdentity(env);
   if (command === 'pack') {
     assert.equal(identity.runAttempt, positiveInteger(env.GITHUB_RUN_ATTEMPT, 'current producer attempt'));
     const archive = path.join(directory, IMAGE_ARCHIVE);
