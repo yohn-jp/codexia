@@ -324,6 +324,17 @@ test('trusted checkout update bundles only commits after the existing HEAD and p
   assert.equal(spawnSync('git', ['-C', target, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), oldHead);
   assert.ok(fs.readdirSync(home).every(name => !name.startsWith('.codexia-source-update.')));
 
+  assert.equal(git('checkout', '-q', '--detach', oldHead).status, 0);
+  const olderCandidate = path.join(home, 'older-candidate');
+  const olderBundle = path.join(home, 'older.bundle');
+  const olderRelease = bash(`
+    repo_root=${JSON.stringify(source)}
+    sudo() { [[ "$1" == -u && "$2" == codexia && "$3" == -H ]] || return 1; shift 3; command "$@"; }
+    update_from_certified_bundle ${JSON.stringify(candidate)} ${JSON.stringify(olderCandidate)} ${JSON.stringify(oldHead)} ${JSON.stringify(olderBundle)}
+  `);
+  assert.equal(olderRelease.status, 0, olderRelease.stderr);
+  assert.equal(spawnSync('git', ['-C', olderCandidate, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), oldHead);
+  assert.equal(fs.existsSync(olderBundle), false, 'already present objects need no bundle');
 });
 
 test('checkout lock opens O_NOFOLLOW with service ownership and the candidate swap is atomic', () => {

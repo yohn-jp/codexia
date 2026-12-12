@@ -91,6 +91,11 @@ export function describeFailure(error) {
       impact: 'Release を受け入れず、配備を停止しました',
       next: '発行元に署名と認定 source の照合を依頼してください。修正版が必要な場合は公開後に README の install.sh から再開してください', evidence: {} };
   }
+  if (code === 'CHECKOUT_MISMATCH') {
+    return { reason: code, lines: [`認定 checkout を確認できません（${code}）: ${redactText(error.message, 600)}`],
+      impact: '認定 checkout を使う配備を停止しました',
+      next: 'checkout の origin と未コミット・未追跡の変更を確認してください。公開 Release は README の install.sh に対象の --release-tag を指定して再開してください。ローカル配布物は独立確認した認定 checkout から prepare-host.sh を実行して再開してください', evidence: {} };
+  }
   if (!failure || typeof failure !== 'object') {
     return { reason: code ?? 'STAGE_FAILED', lines: [redactText(error?.message ?? String(error), 600)], impact: '失敗した段階の変更有無は未確認（途中までの変更は否定できない）。実観測で収束を確認できた段だけが保持済みと扱える',
       next: error?.next ?? '詳細を確認し、実観測から再実行する', evidence: error?.task ? { failedTask: error.task } : {} };

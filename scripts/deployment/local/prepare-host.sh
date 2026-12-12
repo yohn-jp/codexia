@@ -243,15 +243,17 @@ update_from_certified_bundle() (
   set -euo pipefail
   local base="$1" target="$2" head="$3" bundle="$4" base_head origin staging
   origin="$(trusted_checkout_origin)"
-  base_head="$(sudo -u "$SERVICE_USER" -H git -C "$base" rev-parse --verify HEAD)"
-  staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
-  trap 'rm -rf -- "$staging"' EXIT
-  operator_git bundle create - HEAD "^$base_head" > "$staging/source.bundle"
-  verify_bundle "$staging"
-  [[ "$(operator_git rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが更新引渡し中に変化した"
-  sudo -u "$SERVICE_USER" -H bash -c 'umask 077; set -o noclobber; cat > "$1"' _ "$bundle" < "$staging/source.bundle"
   sudo -u "$SERVICE_USER" -H git clone --quiet --local --no-hardlinks --no-checkout "$base" "$target"
-  sudo -u "$SERVICE_USER" -H git -C "$target" fetch --quiet "$bundle" "$head"
+  if ! sudo -u "$SERVICE_USER" -H git -C "$target" cat-file -e "$head^{commit}" 2>/dev/null; then
+    base_head="$(sudo -u "$SERVICE_USER" -H git -C "$base" rev-parse --verify HEAD)"
+    staging="$(mktemp -d /tmp/codexia-source.XXXXXX)"
+    trap 'rm -rf -- "$staging"' EXIT
+    operator_git bundle create - HEAD "^$base_head" > "$staging/source.bundle"
+    verify_bundle "$staging"
+    sudo -u "$SERVICE_USER" -H bash -c 'umask 077; set -o noclobber; cat > "$1"' _ "$bundle" < "$staging/source.bundle"
+    sudo -u "$SERVICE_USER" -H git -C "$target" fetch --quiet "$bundle" "$head"
+  fi
+  [[ "$(operator_git rev-parse --verify HEAD)" == "$head" ]] || die "認定sourceが更新引渡し中に変化した"
   sudo -u "$SERVICE_USER" -H git -C "$target" checkout --quiet --detach "$head"
   sudo -u "$SERVICE_USER" -H git -C "$target" remote set-url origin "$origin"
   [[ "$(sudo -u "$SERVICE_USER" -H git -C "$target" rev-parse --verify HEAD)" == "$head" ]] || die "更新checkoutが認定commitと異なる"

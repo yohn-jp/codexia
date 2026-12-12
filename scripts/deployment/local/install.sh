@@ -65,11 +65,15 @@ as_operator() {
   sudo -u "#$operator_uid" -H /usr/bin/env -i HOME="$operator_home" PATH=/usr/bin:/bin LANG=C.UTF-8 GIT_TERMINAL_PROMPT=0 "$@"
 }
 
-ensure_git() {
-  command -v git >/dev/null && command -v python3 >/dev/null && command -v curl >/dev/null && return 0
-  note "必要な配布パッケージ（git・python3・curl・ca-certificates）を導入する"
+ensure_download_packages() {
+  local package missing=()
+  for package in git python3 curl ca-certificates; do
+    dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed' || missing+=("$package")
+  done
+  ((${#missing[@]} > 0)) || return 0
+  note "取得に必要な未導入パッケージを導入する: ${missing[*]}"
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git python3 curl ca-certificates
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}"
 }
 
 fetch_text() { curl --fail --location --silent --show-error --retry 2 --connect-timeout 10 --max-time 60 "$1"; }
@@ -229,7 +233,7 @@ main() {
   trap cleanup EXIT
   parse_arguments "$@"
   check_start
-  ensure_git
+  ensure_download_packages
   resolve_release_tag
   local sha
   sha="$(fetch_main_sha)"
