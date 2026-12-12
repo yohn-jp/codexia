@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertExactSwiftWorkflowImpact, createVerificationPlan, validateVerificationPlan, planDigest, readSwiftWorkflowUnchanged } from '../impact/plan.mjs';
+import { createVerificationPlan, validateVerificationPlan, planDigest } from '../impact/plan.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
 import { selectLatestPlanArtifact, selectLatestEvidenceArtifacts, resolveProducerJobAttempts } from '../evidence/artifact-selection.mjs';
@@ -127,7 +127,6 @@ export function assertCandidatePlan(plan, candidate, { allowAffected = false } =
   assert.equal(plan.sha, candidate.head, 'PR plan source mismatch');
   assert.equal(plan.base, candidate.base, 'PR was not verified against the merged base');
   assert.deepEqual(plan.files, candidate.files, 'PR impact does not cover actual merge diff');
-  assertExactSwiftWorkflowImpact(plan, { event: 'pull_request', base: candidate.base, sha: candidate.head });
   // Affected PR checks certify only impacted tasks; compact main reuse requires the complete graph.
   if (!allowAffected) assert.equal(plan.mode, 'full', 'Affected PR proof cannot yet replace complete main verification');
 }
@@ -158,7 +157,6 @@ export function assertQueuePlan(plan, candidate) {
   assert.equal(plan.sha, candidate.sourceSha, 'Queue plan source mismatch');
   assert.equal(plan.base, candidate.base, 'Queue candidate was not verified against the merged base');
   assert.deepEqual(plan.files, candidate.files, 'Queue impact does not cover actual merge diff');
-  assertExactSwiftWorkflowImpact(plan, { event: 'merge_group', base: candidate.base, sha: candidate.sourceSha });
   assert.equal(plan.mode, 'full', 'Queue proof must be the complete graph');
 }
 
@@ -266,8 +264,7 @@ async function openQueuePrRun({ context, candidate, currentRun, request }) {
 }
 
 function assertQueueCoverage(plan, candidate) {
-  const input = { files: candidate.files, event: 'merge_group', sha: candidate.sourceSha, base: candidate.base };
-  const queuePlan = createVerificationPlan({ ...input, swiftWorkflowUnchanged: readSwiftWorkflowUnchanged(input) || undefined });
+  const queuePlan = createVerificationPlan({ files: candidate.files, event: 'merge_group', sha: candidate.sourceSha, base: candidate.base });
   assertQueuePlan(queuePlan, candidate);
   assert.ok(queuePlan.tasks.every(task => plan.tasks.includes(task)), 'PR proof does not cover every queue obligation');
 }

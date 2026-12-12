@@ -745,9 +745,6 @@ importers:
       '@zip.js/zip.js':
         specifier: 2.25.1
         version: 2.25.1
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
 
 packages:
 

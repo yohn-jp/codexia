@@ -197,7 +197,7 @@ STATEMENT: >>>
 
 | パッケージ | 直接依存宣言 | 所有・用途 | 判定／理由 |
 | --- | --- | --- | --- |
-| `yaml` | `^2.9.1` / HTTP contract `2.9.1` | Core・Contracts・modules等、HTTP contractとDesktop Web生成時のOpenAPI解析、CI evidenceのVerify recipe照合 | **既存採用**: YAML境界で既存を再利用。最新版と既存運用の互換性は別途照合 |
+| `yaml` | `^2.9.1` / HTTP contract `2.9.1` | Core・Contracts・modules等、HTTP contractとDesktop Web生成時のOpenAPI解析 | **既存採用**: YAML境界で既存を再利用。最新版と既存運用の互換性は別途照合 |
 | `jszip` | `^3.10.2` | Publishing・EPUBのZIP**生成** | **既存採用**: 保持 |
 | `lindera-wasm-nodejs-ipadic` | `2.0.0` | NLP・形態素解析 | **要検証**: WASM・辞書・Node実行環境の受入条件を確認 |
 | `@huggingface/transformers` | `4.3.2`（直接指定、Catalog対象外） | NLP/Semantic・推論 | **制約**: NLPエンジンの実行時バージョン識別がmanifestの直接依存文字列を使用するため、`catalog:`への変更で実際のバージョン識別が壊れる。実行時メタデータを正本にする修正が受入されるまで直接指定を保持。Optional Full profile専用でCore-onlyを汚染せず、`sharp`の修正版overrideを維持 |
