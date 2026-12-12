@@ -16,6 +16,7 @@ import { verifyReusableMainProof } from '../../ci/certification/reuse-merged-pr.
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
+import { readApiEpoch } from '../../shared/api-epoch.mjs';
 
 const shaPattern = /^[a-f0-9]{40}$/u;
 const digestPattern = /^[a-f0-9]{64}$/u;
@@ -352,7 +353,7 @@ export async function resolveFrontendPromotion({env=process.env,fetchImpl=fetch}
     for(const required of ['index.html','desktop/index.html','desktop/update-identity.json']) assert.ok(files.includes(required),'Promoted frontend artifact is missing '+required);
     assert.ok(!files.some(file=>file.startsWith('mobile/')),'Retired Mobile Web output in promoted frontend artifact');
     const identity=assertFrontendIdentity(JSON.parse(await readFile(path.join(scratch,'desktop/update-identity.json'),'utf8')));
-    const apiEpoch=JSON.parse(readFileSync(new URL('../../../deploy/frontend-compatibility.json',import.meta.url),'utf8')).apiEpoch;
+    const apiEpoch=readApiEpoch();
     assert.equal(identity.sourceSha,proof.headSha,'Promoted frontend artifact source mismatch');
     assert.equal(identity.version,readComponentVersion('frontend',String(producerRun.run_number)),'Promoted frontend artifact version mismatch');
     assert.equal(identity.profile,'full','Promoted frontend artifact must contain the Full profile');
@@ -572,7 +573,7 @@ export async function verifyFrontendArtifact({ env = process.env, fetchImpl = fe
   });
 
   const identity = assertFrontendIdentity(JSON.parse(readFileSync(new URL('../../../app/dist/desktop/update-identity.json', import.meta.url), 'utf8')));
-  const apiEpoch = JSON.parse(readFileSync(new URL('../../../deploy/frontend-compatibility.json', import.meta.url), 'utf8')).apiEpoch;
+  const apiEpoch = readApiEpoch();
   assert.equal(identity.version, expected.version, 'Frontend artifact version does not match its producer receipt');
   assert.equal(identity.sourceSha, expected.sourceSha, 'Frontend artifact source SHA mismatch');
   assert.equal(identity.profile, 'full', 'Frontend artifact must contain the Full profile');

@@ -15,6 +15,7 @@ import { expectedBackendMigrationFingerprint, inspectBackendImageWithoutExecutio
 import { validateBackendIdentity } from './update-identity.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
+import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 
 const IMAGE_FILE = 'codexia-backend-image.tar.gz';
 const IMAGE = 'codexia-backend-ci';
@@ -121,7 +122,7 @@ async function resolve({env=process.env,fetchImpl=fetch}={}) {
   const latest=await latestBackendReleaseVersion(github,context);
   assertBackendPromotionVersion(version,latest);
   await assertBackendVersionTagFree(version,github,context);
-  const compatibility=JSON.parse(await readFile(new URL('../../../deploy/update-compatibility.json',import.meta.url),'utf8'));
+  const compatibility=readBackendCompatibility();
   const migrationFingerprint=await expectedBackendMigrationFingerprint();
   const outputDir=env.CODEXIA_BACKEND_PROMOTION_DIR;
   assert.ok(typeof outputDir==='string'&&path.isAbsolute(outputDir),'Backend promotion handoff directory must be absolute');

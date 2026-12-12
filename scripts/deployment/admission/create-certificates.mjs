@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { expectedBackendMigrationFingerprint, inspectBackendImageWithoutExecution } from '../../release/backend/image-inspection.mjs';
 import { verifiedReleaseEvent } from '../../release/components/source-gate.mjs';
 import { buildPushDeploymentCertificate } from './certificate.mjs';
+import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const positive = value => Number.isSafeInteger(Number(value)) && Number(value) > 0;
@@ -37,7 +38,7 @@ export async function createBackendDeploymentCertificates({ env = process.env, p
   assert.equal(receipt.version, version, 'Backend producer receipt version mismatch');
   const destination = env.CODEXIA_DEPLOYMENT_CERTIFICATE_DIR;
   assert.ok(typeof destination === 'string' && path.isAbsolute(destination), 'Deployment certificate output directory must be absolute');
-  const compatibility = JSON.parse(await readFile(path.join(root, 'deploy/update-compatibility.json'), 'utf8'));
+  const compatibility = readBackendCompatibility(root);
   const migrationFingerprint = await expectedBackendMigrationFingerprint();
   await mkdir(destination, { recursive: true, mode: 0o700 });
 

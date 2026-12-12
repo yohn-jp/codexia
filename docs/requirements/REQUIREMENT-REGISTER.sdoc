@@ -1476,7 +1476,7 @@ DECISION_STATUS: ACCEPTED
 CONFORMANCE_STATUS: PARTIAL
 APPLICABILITY: CURRENT
 DESIGN_OWNER: [Update flow](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; frontend-compatibility.json; .github/workflows/backend-release.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; scripts/shared/api-epoch.mjs; .github/workflows/backend-release.yml
 VERIFICATION_IDENTIFIERS: deploy/ansible/test-push-app-lifecycle.sh
 TEST_IDS: TEST-OPS-002-001
 EXACT_RUN_REFERENCE: NOT_RUN

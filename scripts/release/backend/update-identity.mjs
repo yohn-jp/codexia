@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readComponentVersion } from '../components/version.mjs';
+import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const readJson = filename => JSON.parse(readFileSync(filename, 'utf8'));
@@ -50,7 +51,7 @@ export function assertBackendIdentity(identity, expected, observation) {
 
 function expectedIdentity(profile, sourceSha, migrationFingerprint) {
   const version = process.env.CODEXIA_RELEASE_VERSION || readComponentVersion('backend', '');
-  const compatibility = readJson(path.join(root, 'deploy/update-compatibility.json'));
+  const compatibility = readBackendCompatibility(root);
   return validateBackendIdentity({ format: 'codexia-backend-identity/v1', version, sourceSha, profile,
     platform: 'linux/amd64', migrationFingerprint, ...compatibility });
 }

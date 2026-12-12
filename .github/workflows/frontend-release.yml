@@ -55,7 +55,6 @@ on:
       # Build-emitted source and test files remain runtime package inputs.
       - 'packages/persistence-contracts/src/**'
       - deploy/cloudflare/**
-      - deploy/frontend-compatibility.json
       - deploy/product-contract.json
       - scripts/deployment/bootstrap/public-env.mjs
       - scripts/ci/impact/contract.mjs

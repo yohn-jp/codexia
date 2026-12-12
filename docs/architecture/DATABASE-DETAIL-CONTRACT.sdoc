@@ -117,7 +117,7 @@ STATEMENT: >>>
 - 管理者は NOLOGIN 所有者を `PGOPTIONS=-c role=<owner>` のセッションroleとして使い、pgschemaが作成するobjectの所有者を所有者roleに保つ。所有者が単一であることは適用前に確認し、他roleが所有するobjectは検査できないため拒否する。ACLはpgschema管理外で privileges/application-privileges.sql が収束させる。backup/codexia_backup は同じネイティブplan/applyで収束し、宣言SQL内のGRANTはpgschemaが管理する。
 - 通常起動はschema変更を暗黙適用しない。受領印が対象版と異なる更新は、承認された物理schema変更としてだけ実行できる。Preflightがplan-maintenance（読取りのみ）でnative planを保存し、そのdigestをDeployment planと承認に束縛する。承認後の更新処理が、host lock・再観測・公開ゲート閉鎖・writer停止・更新前バックアップを経てapply-maintenance（承認digest必須、API writerが稼働していないことを要求）で承認済みplanをそのまま適用する。失敗時は公開を閉じたまま、再計画・再承認または明示restoreで収束する。
 - Better Authのcodexia_authは公式Better Auth migrationとCodexia revocation migrationが対象で、pgschemaの管理対象外。packages/api/src/auth-schema.ts はcatalog fingerprintを照合する。packages/api/src/migrate-auth.ts の適用は明示 --apply と専用role/schema identityを必要とする。
-- frontend/backendのAPI epochとpersistence formatは deploy/frontend-compatibility.json、deploy/update-compatibility.json と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] に従う。SQLの追加だけを互換宣言にしない。
+- API epochはTypeSpecの単一宣言（`packages/http-contract/src/main.tsp`）、persistence formatは deploy/update-compatibility.json と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] に従う。SQLの追加だけを互換宣言にしない。
 <<<
 
 [[/SECTION]]
