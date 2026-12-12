@@ -29,10 +29,15 @@ const CONSOLE_PATHS = new Set(
     .map(path => path.replace(/\/$/u, '')),
 );
 
+const KNOWN_ROUTES = new Set<string>(['setup', ...SECTIONS.map(section => section.path.split('/')[2] ?? '')]);
+
 function routeFor(pathname: string): ConsoleRoute {
   const path = pathname.replace(/\/$/u, '') || '/console';
   if (!CONSOLE_PATHS.has(path)) return 'not-found';
-  return (path.split('/')[2] ?? 'home') as ConsoleRoute;
+  const segment = path.split('/')[2];
+  if (segment === undefined) return 'home';
+  // A path the edge serves but this app has no screen for must not fall through to another screen.
+  return KNOWN_ROUTES.has(segment) ? (segment as ConsoleRoute) : 'not-found';
 }
 
 function routeTitle(route: ConsoleRoute): string {
