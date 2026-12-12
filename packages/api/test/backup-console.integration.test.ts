@@ -234,6 +234,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     ['/config/probes', { revision: 1, unknown: true }, randomUUID()],
     ['/config/probes', { revision: 1 }, 'short'],
     ['/config/activate', { revision: 1, probeId: 'not-a-uuid', confirmed: true }, randomUUID()],
+    ['/config/activate', { revision: 1, probeId: '00000000-0000-0000-0000-000000000000', confirmed: true }, randomUUID()],
     ['/config/activate', { revision: 1, probeId: 'f47ac10b-58cc-0000-8000-0c0c0c0c0c0c', confirmed: true }, randomUUID()],
     ['/config/disable', { revision: 1, confirmed: false }, randomUUID()],
     ['/runs', { maintenanceWindowId: 'invalid window', confirmed: true }, randomUUID()],
@@ -263,6 +264,10 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     { ...withoutEndpoint, provider: 'aws-s3', region: undefined },
   ]) {
     assert.equal((await put(body)).status, 422, JSON.stringify(body));
+  }
+  for (const path of ['/config/probes/not-a-uuid', '/runs/not-a-uuid']) assert.equal((await get(path)).status, 404, path);
+  for (const query of ['limit=0', 'limit=101', 'limit=x', 'cursor=not-a-uuid', 'unknown=1']) {
+    assert.equal((await get('/runs?' + query)).status, 422, query);
   }
   for (const outOfScope of ['/restore', '/config/iam']) {
     assert.equal((await get(outOfScope)).status, 404);

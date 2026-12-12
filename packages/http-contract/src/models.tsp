@@ -1686,6 +1686,10 @@ scalar BackupRegion extends string;
 @pattern("^(?!.*\\.\\.)(?!\\d+(?:\\.\\d+){3}$)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 scalar BackupBucket extends string;
 
+// RFC 9562 versions 1-8 and variant bits; the single definition of Backup resource IDs (activate body, path, cursor).
+@pattern("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+scalar BackupResourceId extends string;
+
 // AWS virtual-hosted-style addressing cannot use dotted bucket names.
 @pattern("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 scalar AwsS3BackupBucket extends string;
@@ -1890,7 +1894,7 @@ model BackupProbeRequest {
 
 model BackupActivateRequest {
   revision: BackupRevision;
-  probeId: PersistenceId;
+  probeId: BackupResourceId;
   confirmed: true;
   ...Record<never>;
 }
