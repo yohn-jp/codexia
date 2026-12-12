@@ -6,7 +6,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { PROFILES, WORKSPACES } from './contract.mjs';
 
 const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-const knownImporters = ['.', ...WORKSPACES.map(workspace => workspace.path), ...PROFILES.map(profile => 'profiles/' + profile), 'scripts/ci/evidence'].sort();
+const knownImporters = [
+  '.',
+  ...WORKSPACES.map(workspace => workspace.path),
+  ...PROFILES.map(profile => 'profiles/' + profile),
+  'scripts/ci/evidence',
+].sort();
 const ownerPaths = new Set(WORKSPACES.map(workspace => workspace.path));
 const shaPattern = /^[a-f0-9]{40}$/u;
 const registryKey = /^(?:@[^/@()]+\/[^/@()]+|[^/@()]+)@\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/u;
@@ -25,7 +30,7 @@ function snapshotIdentity(key) {
   const base = start === -1 ? key : key.slice(0, start);
   assert.match(base, registryKey);
   const peers = [];
-  for (let i = start === -1 ? key.length : start; i < key.length;) {
+  for (let i = start === -1 ? key.length : start; i < key.length; ) {
     assert.equal(key[i], '(');
     let depth = 1;
     const begin = ++i;
@@ -55,7 +60,10 @@ function projectLockfile(documents) {
   const usedSnapshots = new Set();
   for (const importer of knownImporters) {
     const entry = mapping(importers[importer]);
-    assert.ok(Object.keys(entry).every(key => sections.includes(key)), 'Unsupported importer metadata');
+    assert.ok(
+      Object.keys(entry).every(key => sections.includes(key)),
+      'Unsupported importer metadata',
+    );
     const nodes = new Map();
     const local = new Set();
     function visit(key) {
@@ -64,7 +72,12 @@ function projectLockfile(documents) {
       assert.ok(Object.hasOwn(packages, base) && Object.hasOwn(snapshots, key), 'Missing resolved snapshot: ' + key);
       const metadata = mapping(packages[base]);
       const snapshot = mapping(snapshots[key]);
-      assert.ok(Object.keys(snapshot).every(field => ['dependencies', 'optionalDependencies', 'transitivePeerDependencies', 'optional'].includes(field)), 'Unsupported snapshot metadata');
+      assert.ok(
+        Object.keys(snapshot).every(field =>
+          ['dependencies', 'optionalDependencies', 'transitivePeerDependencies', 'optional'].includes(field),
+        ),
+        'Unsupported snapshot metadata',
+      );
       nodes.set(key, { metadata, snapshot });
       usedPackages.add(base);
       usedSnapshots.add(key);
@@ -143,8 +156,9 @@ function assertWorkspacePinChanges(before, after, configuration) {
         return (typeof ref === 'string' ? ref : ref?.version)?.split('(')[0] === version;
       });
     if (parts.length === 1 && Object.values(projection.importers).some(matches)) return true;
-    return Object.entries(projection.snapshots).some(([key, snapshot]) =>
-      (parts.length === 1 || snapshotIdentity(key).base.startsWith(parts[0] + '@')) && matches(snapshot));
+    return Object.entries(projection.snapshots).some(
+      ([key, snapshot]) => (parts.length === 1 || snapshotIdentity(key).base.startsWith(parts[0] + '@')) && matches(snapshot),
+    );
   }
   for (const selector of changedKeys(old.overrides, next.overrides)) {
     assert.ok(
@@ -157,13 +171,15 @@ function assertWorkspacePinChanges(before, after, configuration) {
     return Object.fromEntries(
       Object.entries(catalogs).map(([group, entries]) => [
         group,
-        Object.fromEntries(Object.entries(mapping(entries)).map(([name, entry]) => {
-          assert.match(name, npmName);
-          assert.deepEqual(sortedKeys(entry), ['specifier', 'version']);
-          assert.match(entry.specifier, catalogSpecifier);
-          assert.match(entry.version, exactVersion);
-          return [name, entry.specifier];
-        })),
+        Object.fromEntries(
+          Object.entries(mapping(entries)).map(([name, entry]) => {
+            assert.match(name, npmName);
+            assert.deepEqual(sortedKeys(entry), ['specifier', 'version']);
+            assert.match(entry.specifier, catalogSpecifier);
+            assert.match(entry.version, exactVersion);
+            return [name, entry.specifier];
+          }),
+        ),
       ]),
     );
   }
@@ -175,7 +191,10 @@ function assertWorkspacePinChanges(before, after, configuration) {
     const nextEntries = next.catalogs[group];
     assert.deepEqual(sortedKeys(oldEntries), sortedKeys(nextEntries), 'Catalog topology changed');
     for (const name of changedKeys(oldEntries, nextEntries)) {
-      for (const [projection, entries] of [[before, oldEntries], [after, nextEntries]]) {
+      for (const [projection, entries] of [
+        [before, oldEntries],
+        [after, nextEntries],
+      ]) {
         const refs = Object.values(projection.importers).flatMap(entry =>
           sections.map(section => entry[section]?.[name]).filter(ref => ref?.specifier === 'catalog:' + group),
         );
@@ -193,10 +212,15 @@ export function compareDependencyDocuments(beforeDocuments, afterDocuments, conf
   assert.ok(same(before.manager, after.manager), 'Shared package manager changed');
   assertWorkspacePinChanges(before, after, configuration);
   assert.ok(same(before.links, after.links), 'Workspace dependency graph changed');
-  for (const [field, used] of [['packages', 'usedPackages'], ['snapshots', 'usedSnapshots']]) {
+  for (const [field, used] of [
+    ['packages', 'usedPackages'],
+    ['snapshots', 'usedSnapshots'],
+  ]) {
     for (const key of changedKeys(before[field], after[field])) {
-      assert.ok((!Object.hasOwn(before[field], key) || before[used].has(key)) &&
-        (!Object.hasOwn(after[field], key) || after[used].has(key)), 'Unattributed lockfile change: ' + key);
+      assert.ok(
+        (!Object.hasOwn(before[field], key) || before[used].has(key)) && (!Object.hasOwn(after[field], key) || after[used].has(key)),
+        'Unattributed lockfile change: ' + key,
+      );
     }
   }
   const owners = knownImporters.filter(owner => !same(before.projections.get(owner), after.projections.get(owner)));
@@ -230,9 +254,16 @@ function assertVersionOnlyManifest(before, after, beforeEntry, afterEntry) {
 }
 
 export function isDependencyImpact(value, files, event) {
-  if (event !== 'pull_request' || !dependencyFilesEligible(files) || !value ||
-      !same(sortedKeys(value), ['owners', 'scope']) || !Array.isArray(value.owners) ||
-      !value.owners.length || !same(value.owners, [...new Set(value.owners)].sort())) return false;
+  if (
+    event !== 'pull_request' ||
+    !dependencyFilesEligible(files) ||
+    !value ||
+    !same(sortedKeys(value), ['owners', 'scope']) ||
+    !Array.isArray(value.owners) ||
+    !value.owners.length ||
+    !same(value.owners, [...new Set(value.owners)].sort())
+  )
+    return false;
   if (!files.filter(isWorkspaceManifest).every(file => value.owners.includes(file.slice(0, -13)))) return false;
   if (value.scope === 'app') return same(value.owners, ['app']);
   if (value.scope === 'http-contract') return same(value.owners, ['packages/http-contract']);
@@ -240,7 +271,8 @@ export function isDependencyImpact(value, files, event) {
 }
 
 export function readDependencyImpact({ files, event, base, sha, cwd }) {
-  if (event !== 'pull_request' || !shaPattern.test(base ?? '') || !shaPattern.test(sha ?? '') || !dependencyFilesEligible(files)) return undefined;
+  if (event !== 'pull_request' || !shaPattern.test(base ?? '') || !shaPattern.test(sha ?? '') || !dependencyFilesEligible(files))
+    return undefined;
   try {
     const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 30_000 });
     const previous = git('merge-base', '--all', base, sha).trim();
@@ -250,10 +282,11 @@ export function readDependencyImpact({ files, event, base, sha, cwd }) {
       return git('show', revision + ':' + file);
     };
     const { parseAllDocuments } = createRequire(new URL('../evidence/package.json', import.meta.url))('yaml');
-    const yaml = (revision, file) => parseAllDocuments(read(revision, file), { strict: true, uniqueKeys: true }).map(document => {
-      assert.ok(!document.errors.length && !document.warnings.length, 'Invalid dependency YAML');
-      return document.toJS({ maxAliasCount: 0 });
-    });
+    const yaml = (revision, file) =>
+      parseAllDocuments(read(revision, file), { strict: true, uniqueKeys: true }).map(document => {
+        assert.ok(!document.errors.length && !document.warnings.length, 'Invalid dependency YAML');
+        return document.toJS({ maxAliasCount: 0 });
+      });
     const config = revision => {
       const documents = yaml(revision, 'pnpm-workspace.yaml');
       assert.equal(documents.length, 1);
@@ -265,7 +298,12 @@ export function readDependencyImpact({ files, event, base, sha, cwd }) {
     });
     for (const file of files.filter(isWorkspaceManifest)) {
       const owner = file.slice(0, -13);
-      assertVersionOnlyManifest(JSON.parse(read(previous, file)), JSON.parse(read(sha, file)), before.importers[owner], after.importers[owner]);
+      assertVersionOnlyManifest(
+        JSON.parse(read(previous, file)),
+        JSON.parse(read(sha, file)),
+        before.importers[owner],
+        after.importers[owner],
+      );
     }
     const affected = roots => {
       const closure = linkClosure(after.links, roots);
@@ -286,9 +324,12 @@ export function readDependencyImpact({ files, event, base, sha, cwd }) {
 }
 
 export function assertExactDependencyImpact(plan, inputs) {
-  if (plan.dependencyImpact !== undefined &&
-      (plan.event !== inputs.event || plan.base !== inputs.base || plan.sha !== inputs.sha ||
-       !same(plan.dependencyImpact, readDependencyImpact({ ...inputs, files: plan.files })))) {
+  if (
+    plan.dependencyImpact !== undefined &&
+    (plan.event !== inputs.event ||
+      plan.base !== inputs.base ||
+      plan.sha !== inputs.sha ||
+      !same(plan.dependencyImpact, readDependencyImpact({ ...inputs, files: plan.files })))
     throw new Error('Dependency impact does not match the exact source');
   }
 }

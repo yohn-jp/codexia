@@ -30,8 +30,8 @@ import {
   VERIFICATION_TASKS,
   WORKSPACES,
 } from './contract.mjs';
-import { createWorkspaceGraph } from './workspace-graph.mjs';
 import { isDependencyImpact, readDependencyImpact } from './dependency-impact.mjs';
+import { createWorkspaceGraph } from './workspace-graph.mjs';
 
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
@@ -418,8 +418,17 @@ function currentWorkspaceGraph() {
   return workspaceGraph;
 }
 
-export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity, swiftWorkflowUnchanged, dependencyImpact }) {
-  if (dependencyImpact !== undefined && !isDependencyImpact(dependencyImpact, files, event)) throw new Error('Invalid dependency impact claim');
+export function createVerificationPlan({
+  files,
+  event,
+  sha,
+  base = null,
+  configurationIdentity,
+  swiftWorkflowUnchanged,
+  dependencyImpact,
+}) {
+  if (dependencyImpact !== undefined && !isDependencyImpact(dependencyImpact, files, event))
+    throw new Error('Invalid dependency impact claim');
   if (
     swiftWorkflowUnchanged !== undefined &&
     (swiftWorkflowUnchanged !== true ||
@@ -460,7 +469,8 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   };
   const httpGeneration = ({ fastify, openApi }) => {
     add('unit-http-contract', 'typecheck-http-contract', 'test-types-packages');
-    if (fastify) add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full');
+    if (fastify)
+      add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full');
     if (openApi) {
       add('unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety');
       browser(PROFILES);
@@ -497,7 +507,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       full = true;
     }
   }
-  for (const file of dependencyImpact && graph ? [] : files ?? []) {
+  for (const file of dependencyImpact && graph ? [] : (files ?? [])) {
     if (!isChangedPath(file)) {
       full = true;
       break;
@@ -1010,7 +1020,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.env.GITHUB_STEP_SUMMARY,
       `Verification plan: **${plan.mode}**, ${plan.tasks.length}/${VERIFICATION_TASKS.length} validations in ${plan.groups.length} execution groups at ${sha}.\n\n` +
         `Full model OCI acceptance: **${plan.full_model_oci ? 'SELECTED' : 'NOT_SELECTED'}**.\n\n` +
-        (plan.dependencyImpact ? `Resolved dependency scope: ${plan.dependencyImpact.scope} (${plan.dependencyImpact.owners.join(', ')}).\n\n` : '') +
+        (plan.dependencyImpact
+          ? `Resolved dependency scope: ${plan.dependencyImpact.scope} (${plan.dependencyImpact.owners.join(', ')}).\n\n`
+          : '') +
         plan.excluded.map(item => `- NOT_SELECTED: ${item.task}: ${item.reason}\n`).join(''),
     );
   console.log(JSON.stringify(plan));

@@ -80,10 +80,6 @@ on:
       - 'scripts/ci/evidence/artifact-selection.mjs'
       - 'scripts/ci/evidence/download-artifacts.mjs'
       - 'scripts/ci/evidence/package.json'
-      - 'scripts/ci/impact/dependency-impact.mjs'
-      - 'scripts/ci/impact/plan.mjs'
-      - 'scripts/ci/impact/contract.mjs'
-      - 'scripts/ci/impact/workspace-graph.mjs'
       - '.github/workflows/push-app-lifecycle.yml'
       - '.github/workflows/backend-release.yml'
       # Documentation and isolated tests cannot change this host lifecycle.

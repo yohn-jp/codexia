@@ -1581,27 +1581,69 @@ test('resolved dependency proof selects consumers without weakening the conserva
   assert.equal(app.mode, 'affected');
   assert.equal(app.full_model_oci, true);
   assert.equal(verificationPlanOutputs(app).deployment_lifecycle, 'false');
-  for (const task of ['unit-app', 'unit-root', 'typecheck-app', 'safety', 'oci-core', 'oci-full', 'browser-core-core', 'browser-full-core', 'coverage']) assert.ok(app.tasks.includes(task), task);
+  for (const task of [
+    'unit-app',
+    'unit-root',
+    'typecheck-app',
+    'safety',
+    'oci-core',
+    'oci-full',
+    'browser-core-core',
+    'browser-full-core',
+    'coverage',
+  ])
+    assert.ok(app.tasks.includes(task), task);
   for (const task of ['unit-api', 'db-contract', 'swift-linux']) assert.ok(!app.tasks.includes(task), task);
-  const full = createVerificationPlan({ ...input, files: ['pnpm-lock.yaml', 'pnpm-workspace.yaml'], dependencyImpact: { scope: 'full', owners: ['modules/nlp', 'modules/semantic'] } });
+  const full = createVerificationPlan({
+    ...input,
+    files: ['pnpm-lock.yaml', 'pnpm-workspace.yaml'],
+    dependencyImpact: { scope: 'full', owners: ['modules/nlp', 'modules/semantic'] },
+  });
   assert.equal(full.mode, 'affected');
-  for (const task of ['unit-nlp', 'unit-semantic', 'unit-api', 'db-contract', 'http-conformance', 'mcp-conformance', 'audit-core', 'oci-full', 'browser-full-core']) assert.ok(full.tasks.includes(task), task);
+  for (const task of [
+    'unit-nlp',
+    'unit-semantic',
+    'unit-api',
+    'db-contract',
+    'http-conformance',
+    'mcp-conformance',
+    'audit-core',
+    'oci-full',
+    'browser-full-core',
+  ])
+    assert.ok(full.tasks.includes(task), task);
   assert.ok(!full.tasks.includes('oci-core') && !full.tasks.includes('browser-core-core'));
-  const http = createVerificationPlan({ ...input, files: ['pnpm-lock.yaml', 'packages/http-contract/package.json'], dependencyImpact: { scope: 'http-contract', owners: ['packages/http-contract'] } });
-  for (const task of ['unit-http-contract', 'unit-api', 'unit-app', 'http-conformance', 'swift-linux', 'oci-core', 'oci-full']) assert.ok(http.tasks.includes(task), task);
+  const http = createVerificationPlan({
+    ...input,
+    files: ['pnpm-lock.yaml', 'packages/http-contract/package.json'],
+    dependencyImpact: { scope: 'http-contract', owners: ['packages/http-contract'] },
+  });
+  for (const task of ['unit-http-contract', 'unit-api', 'unit-app', 'http-conformance', 'swift-linux', 'oci-core', 'oci-full'])
+    assert.ok(http.tasks.includes(task), task);
   assert.equal(createVerificationPlan(input).mode, 'full');
   assert.equal(verificationPlanOutputs(createVerificationPlan(input)).deployment_lifecycle, 'true');
   assert.throws(() => assertExactDependencyImpact(app, input), /exact source/u);
-  assert.throws(() => createVerificationPlan({ ...input, event: 'merge_group', dependencyImpact: app.dependencyImpact }), /Invalid dependency impact/u);
+  assert.throws(
+    () => createVerificationPlan({ ...input, event: 'merge_group', dependencyImpact: app.dependencyImpact }),
+    /Invalid dependency impact/u,
+  );
 });
-
 
 test('resolved lockfile impact includes transitive, optional, peer and integrity changes', () => {
   const manager = { lockfileVersion: '9.0' };
-  const importers = Object.fromEntries(['.', ...WORKSPACES.map(item => item.path), ...PROFILES.map(profile => 'profiles/' + profile), 'scripts/ci/evidence'].map(owner => [owner, {}]));
+  const importers = Object.fromEntries(
+    ['.', ...WORKSPACES.map(item => item.path), ...PROFILES.map(profile => 'profiles/' + profile), 'scripts/ci/evidence'].map(owner => [
+      owner,
+      {},
+    ]),
+  );
   importers.app = { dependencies: { ui: { specifier: '1.0.0', version: '1.0.0(peer@2.0.0)' } } };
-  const lock = { lockfileVersion: '9.0', importers, packages: { 'ui@1.0.0': {}, 'peer@2.0.0': {}, 'leaf@1.0.0': { resolution: { integrity: 'before' } } },
-    snapshots: { 'ui@1.0.0(peer@2.0.0)': { optionalDependencies: { leaf: '1.0.0' } }, 'peer@2.0.0': {}, 'leaf@1.0.0': {} } };
+  const lock = {
+    lockfileVersion: '9.0',
+    importers,
+    packages: { 'ui@1.0.0': {}, 'peer@2.0.0': {}, 'leaf@1.0.0': { resolution: { integrity: 'before' } } },
+    snapshots: { 'ui@1.0.0(peer@2.0.0)': { optionalDependencies: { leaf: '1.0.0' } }, 'peer@2.0.0': {}, 'leaf@1.0.0': {} },
+  };
   const before = [manager, lock];
   const after = structuredClone(before);
   after[1].packages['leaf@1.0.0'].resolution.integrity = 'after';
@@ -1630,5 +1672,8 @@ test('resolved lockfile impact includes transitive, optional, peer and integrity
   delete bumped[1].snapshots['leaf@1.0.0'];
   const config = { before: { overrides: pinned[1].overrides }, after: { overrides: bumped[1].overrides } };
   assert.deepEqual(compareDependencyDocuments(pinned, bumped, config).owners, ['app']);
-  assert.throws(() => compareDependencyDocuments(pinned, bumped, { ...config, after: { ...config.after, allowBuilds: { leaf: true } } }), /Shared lockfile settings/u);
+  assert.throws(
+    () => compareDependencyDocuments(pinned, bumped, { ...config, after: { ...config.after, allowBuilds: { leaf: true } } }),
+    /Shared lockfile settings/u,
+  );
 });
