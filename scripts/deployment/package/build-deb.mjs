@@ -59,55 +59,35 @@ const disableMainGuards = {
   },
 };
 
-const { values } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' }, 'node-cache': { type: 'string' } } });
-if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? "") || !values.out) throw new Error("--version <SemVer> と --out <dir> が必要");
+const { values } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' } } });
+if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw new Error("--version <SemVer> と --out <dir> が必要");
 
 const pins = JSON.parse(readFileSync(path.join(root, 'scripts/deployment/local/prestart-pins.json'), 'utf8'));
 const out = path.resolve(values.out);
 mkdirSync(out, { recursive: true });
-const nodeCache = path.resolve(values['node-cache'] ?? path.join(out, '.node-cache'));
-mkdirSync(nodeCache, { recursive: true });
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-// 固定版の公式配布物だけを受け付け、取得した全バイトのSHA-256を固定値と照合してから使う。
+// 固定版の公式配布物だけを受け付け、取得した全バイトのSHA-256を固定値と照合してから、ファイルへ書かずにtarへ渡す。
 async function pinnedArchive(name, pin, url) {
   if (pin.url !== url || !/^[0-9a-f]{64}$/.test(pin.sha256)) throw new Error(`prestart-pins.jsonの${name}固定値が公式配布物の形式ではない`);
-  const archive = path.join(nodeCache, `${name}-${pin.version}-${pin.sha256}.tar`);
-  let bytes;
-  try {
-    bytes = readFileSync(archive);
-  } catch {
-    bytes = undefined;
-  }
-  if (bytes === undefined || sha256(bytes) !== pin.sha256) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${name}取得失敗: ${response.status}`);
-    bytes = Buffer.from(await response.arrayBuffer());
-    if (sha256(bytes) !== pin.sha256) throw new Error(`${name}配布物のsha256が固定値と一致しない`);
-    writeFileSync(archive, bytes);
-  }
-  return archive;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${name}取得失敗: ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (sha256(bytes) !== pin.sha256) throw new Error(`${name}配布物のsha256が固定値と一致しない`);
+  return bytes;
 }
-const archive = await pinnedArchive('node', pins.node, `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`);
+const nodeArchive = await pinnedArchive('node', pins.node, `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`);
 const ghArchive = await pinnedArchive('gh', pins.gh, `https://github.com/cli/cli/releases/download/v${pins.gh.version}/gh_${pins.gh.version}_linux_amd64.tar.gz`);
 
 const stage = mkdtempSync(path.join(out, '.stage-'));
 const install = path.join(stage, prefix);
 mkdirSync(path.join(install, 'node'), { recursive: true });
 // cf-runtimeがnpm-cli.jsを使うためbin/nodeとlib/node_modules/npmだけを残す。
-execFileSync('tar', [
-  '-xJf',
-  archive,
-  '-C',
-  path.join(install, 'node'),
-  '--strip-components=1',
-  '--wildcards',
-  '*/bin/node',
-  '*/lib/node_modules/npm',
-  '*/LICENSE',
-]);
+execFileSync('tar', ['-xJf', '-', '-C', path.join(install, 'node'), '--strip-components=1', '--wildcards', '*/bin/node', '*/lib/node_modules/npm', '*/LICENSE'], {
+  input: nodeArchive,
+});
 for (const asset of assets) cpSync(path.join(root, asset), path.join(install, asset), { recursive: true });
 mkdirSync(path.join(install, 'gh'));
-execFileSync('tar', ['-xzf', ghArchive, '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE']);
+execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE'], { input: ghArchive });
 mkdirSync(path.join(install, 'bin'));
 symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
 // Ansibleは導入入口が既存のpython-env.shで /opt/codexia/ansible に導入する（版固定・root所有）。

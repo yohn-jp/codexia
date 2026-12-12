@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # 導入入口（docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc, CLI-15）。第二のCLI・配備エンジンではない。
 # 公開ReleaseのcodexiaをAttestationで検証し、host.lock配下でapt/dpkgへ渡し、承認後にホスト前提を整えて既存入口を起動するだけ。
-# rootで実行するのは、Ubuntuアーカイブの署名済みパッケージ、Attestation検証済みの.deb（maintainer scriptは対象OS確認のみ）、
+# rootで実行するのは、Ubuntuアーカイブの署名済みパッケージ、検証済みの.deb（maintainer scriptは対象OS確認のみ）、
 # およびその.debが同梱する固定版の補助スクリプトだけである。
 #
-#   sudo ./install.sh --repository <owner>/codexia [--release-tag bootstrap-vX.Y.Z]
+#   sudo ./install.sh --repository <owner>/codexia [--release-tag bootstrap-vX.Y.Z] [--repository-id <id> --owner-id <id>]
+#   sudo ./install.sh --repository <owner>/codexia --remove
+#   隔離検証VM専用: --isolated-vm-deb <path>（PR Artifact。Attestationを検証しない。本番認定ではない）
 set -euo pipefail
 
 readonly SERVICE_USER=codexia
@@ -13,12 +15,17 @@ readonly ANSIBLE_ENV=/opt/codexia/ansible
 readonly GITHUB_WEB=https://github.com
 readonly GITHUB_API=https://api.github.com
 repository=""
+repository_id=""
+owner_id=""
 release_tag=""
+isolated_deb=""
 create_account=false
 switch_sudo=false
+remove=false
+start=true
 passthrough=()
-operator=""
 work=""
+deb=""
 approval_tty=/dev/tty
 
 die() { printf '停止: %s\n' "$1" >&2; exit 2; }
@@ -28,24 +35,30 @@ parse_arguments() {
   while (($#)); do
     case "$1" in
       --repository) [[ $# -ge 2 ]] || die "--repository に <owner>/codexia を指定する"; repository="$2"; shift 2 ;;
+      --repository-id) [[ $# -ge 2 ]] || die "--repository-id が必要"; repository_id="$2"; shift 2 ;;
+      --owner-id) [[ $# -ge 2 ]] || die "--owner-id が必要"; owner_id="$2"; shift 2 ;;
       --release-tag) [[ $# -ge 2 ]] || die "--release-tag に tag を指定する"; release_tag="$2"; shift 2 ;;
+      --isolated-vm-deb) [[ $# -ge 2 ]] || die "--isolated-vm-deb に .deb を指定する"; isolated_deb="$2"; shift 2 ;;
       --create-service-account) create_account=true; shift ;;
       --switch-sudo-ws) switch_sudo=true; shift ;;
+      --remove) remove=true; shift ;;
+      --no-start) start=false; shift ;;
+      --locked) shift ;;
       --) shift; passthrough+=("$@"); break ;;
       *) passthrough+=("$1"); shift ;;
     esac
   done
   [[ "$repository" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/codexia$ ]] || die "--repository <owner>/codexia が必要（資格・URL・別hostは受け付けない）"
   [[ -z "$release_tag" || "$release_tag" =~ ^bootstrap-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--release-tag は bootstrap-vX.Y.Z の形式で指定する"
+  [[ -z "$repository_id$owner_id" || ( "$repository_id" =~ ^[1-9][0-9]*$ && "$owner_id" =~ ^[1-9][0-9]*$ ) ]] || die "--repository-id と --owner-id は数値で同時に指定する"
 }
 
 check_start() {
   [[ "$(id -u)" == 0 ]] || die "sudo で実行する"
-  operator="${SUDO_USER:-}"
-  [[ -n "$operator" && "$operator" != root && "$operator" != "$SERVICE_USER" ]] || die "運用者として sudo で実行する（rootログインとサービスアカウントでは実行しない）"
+  [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" != "$SERVICE_USER" ]] || die "運用者として sudo で実行する（rootログインとサービスアカウントでは実行しない）"
   # shellcheck disable=SC1091
   [[ "$(. /etc/os-release && printf '%s %s' "${ID:-}" "${VERSION_ID:-}")" == "ubuntu 26.04" && "$(uname -m)" == x86_64 ]] || die "対象は Ubuntu 26.04 x86-64 の専用VM"
-  ( : <"$approval_tty" ) 2>/dev/null || die "端末（/dev/tty）を読めない。SSHで端末を割り当てて実行する（ssh -t）"
+  if [[ "$start" == true ]]; then ( : <"$approval_tty" ) 2>/dev/null || die "端末（/dev/tty）を読めない。SSHで端末を割り当てて実行する（ssh -t）"; fi
 }
 
 cleanup() { if [[ -n "$work" ]]; then rm -rf -- "$work"; fi; }
@@ -63,10 +76,14 @@ ensure_download_packages() {
 }
 
 fetch() { curl --fail --location --silent --show-error --retry 2 --connect-timeout 10 --max-time 600 "$1" ${2:+--output "$2"}; }
+api() { fetch "$GITHUB_API/$1"; }
+json() { python3 -c 'import json,sys; v=json.load(sys.stdin)
+for key in sys.argv[1].split("."): v=v[int(key)] if key.isdigit() else v[key]
+print(v)' "$1"; }
 
 resolve_release_tag() {
   [[ -z "$release_tag" ]] || return 0
-  release_tag="$(fetch "$GITHUB_API/repos/$repository/releases?per_page=100" | python3 -c '
+  release_tag="$(api "repos/$repository/releases?per_page=100" | python3 -c '
 import json, re, sys
 for release in json.load(sys.stdin):
     match = re.fullmatch(r"bootstrap-v([0-9]+\.[0-9]+\.[0-9]+)", release["tag_name"])
@@ -77,17 +94,42 @@ else:
     sys.exit(1)')" || die "公開Bootstrap Releaseを取得できない（$repository）。--release-tag で指定できる"
 }
 
-# 検証前の成果物をdpkgへ渡さない。署名者は対象repositoryのmain上の署名workflowに限る。
+# 検証前の成果物をdpkgへ渡さない。署名者は対象repositoryのmain上の署名workflow、承認するsourceはReleaseのtagが指すmain上のcommit、
+# repository/owner IDは公式APIおよび（指定時は）運用者が独立に確認した値と一致しなければならない。
 download_and_verify() {
-  local version="${release_tag#bootstrap-v}" base="$GITHUB_WEB/$repository/releases/download/$release_tag" name
-  name="codexia-bootstrap_${version}_amd64.deb"
   work="$(mktemp -d /var/tmp/codexia-install.XXXXXX)"
   chmod 0755 "$work"
+  if [[ -n "$isolated_deb" ]]; then
+    [[ -f "$isolated_deb" ]] || die "--isolated-vm-deb のファイルがない"
+    note "隔離検証VM専用: Attestationを検証しない（本番認定ではない）"
+    cp -- "$isolated_deb" "$work/package.deb"
+    deb="$work/package.deb"
+    [[ "$(dpkg-deb -f "$deb" Package Architecture | tr '\n' ' ')" == "Package: codexia-bootstrap Architecture: amd64 " ]] || die ".debのPackage/Architectureが不正"
+    return
+  fi
+  resolve_release_tag
+  local version="${release_tag#bootstrap-v}" base="$GITHUB_WEB/$repository/releases/download/$release_tag" name ref sha status official_repo official_id official_owner claims
+  name="codexia-bootstrap_${version}_amd64.deb"
   fetch "$base/$name" "$work/$name" || die "$name を取得できない"
   fetch "$base/$name.sigstore.json" "$work/$name.sigstore.json" || die "Attestation を取得できない"
-  gh attestation verify "$work/$name" --bundle "$work/$name.sigstore.json" --repo "$repository" \
-    --signer-workflow "$repository/.github/workflows/bootstrap-package.yml" --source-ref refs/heads/main --deny-self-hosted-runners >/dev/null ||
-    die "Attestation を検証できない。この成果物は導入しない"
+  ref="$(api "repos/$repository/git/ref/tags/$release_tag")"
+  [[ "$(printf '%s' "$ref" | json object.type)" == commit ]] || die "Release tag が commit を指していない"
+  sha="$(printf '%s' "$ref" | json object.sha)"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "Release tag のcommitを確認できない"
+  status="$(api "repos/$repository/compare/$sha...main" | json status)"
+  [[ "$status" == ahead || "$status" == identical ]] || die "Release のcommitが保護mainの履歴上にない"
+  claims="$(gh attestation verify "$work/$name" --bundle "$work/$name.sigstore.json" --repo "$repository" \
+    --signer-workflow "$repository/.github/workflows/bootstrap-package.yml" --source-ref refs/heads/main --source-digest "$sha" \
+    --deny-self-hosted-runners --format json)" || die "Attestation を検証できない。この成果物は導入しない"
+  official_repo="$(api "repos/$repository")"
+  official_id="$(printf '%s' "$official_repo" | json id)"; official_owner="$(printf '%s' "$official_repo" | json owner.id)"
+  [[ -z "$repository_id" || ( "$repository_id" == "$official_id" && "$owner_id" == "$official_owner" ) ]] || die "指定のrepository/owner IDが公式の値と一致しない"
+  printf '%s' "$claims" | python3 -c '
+import json, sys
+repo_id, owner_id, sha = sys.argv[1:]
+certificate = json.load(sys.stdin)[0]["verificationResult"]["signature"]["certificate"]
+if str(certificate.get("sourceRepositoryIdentifier")) != repo_id or str(certificate.get("sourceRepositoryOwnerIdentifier")) != owner_id or certificate.get("sourceRepositoryDigest") != sha:
+    sys.exit(1)' "$official_id" "$official_owner" "$sha" || die "Attestation のrepository/owner ID・source SHAが承認値と一致しない"
   [[ "$(dpkg-deb -f "$work/$name" Package Version Architecture | tr '\n' ' ')" == "Package: codexia-bootstrap Version: $version Architecture: amd64 " ]] ||
     die ".debのPackage/Version/Architectureが公開Releaseと一致しない"
   deb="$work/$name"
@@ -95,39 +137,6 @@ download_and_verify() {
 
 # maintainer scriptを実行せずに、検証済み.debから契約ファイルだけを読む。
 contract_value() { dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/lib/codexia-bootstrap/deploy/product-contract.json | python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
-
-# 既存のhost.lock（サービス所有・0600・symlink不可）を開き、保持したまま導入を実行する。ロック前のサービス不在は排他対象が無い。
-install_package() {
-  local uid gid home lock
-  uid="$(contract_value serviceUid)"; gid="$(contract_value serviceGid)"
-  [[ "$uid" =~ ^[1-9][0-9]*$ && "$gid" =~ ^[1-9][0-9]*$ ]] || die "product-contract.json のサービスアカウント契約が不正"
-  home="$(getent passwd "$SERVICE_USER" | cut -d: -f6 || true)"
-  lock="$home/.local/state/codexia-deploy/host.lock"
-  if [[ -z "$home" || ! -e "$lock" ]]; then
-    note "配備のhost.lockが無いため、排他対象の配備は存在しない"
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$deb"
-    return
-  fi
-  python3 -I - "$lock" "$uid" "$gid" "$deb" <<'PY'
-import fcntl, os, stat, sys
-lock, uid, gid, deb = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
-os.setegid(gid); os.seteuid(uid)
-try:
-    fd = os.open(lock, os.O_RDWR | os.O_NOFOLLOW)
-    info = os.fstat(fd)
-    parent = os.lstat(os.path.dirname(lock))
-    if not stat.S_ISREG(info.st_mode) or (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) != (uid, gid, 0o600) or not stat.S_ISDIR(parent.st_mode) or parent.st_uid != uid:
-        raise RuntimeError("host.lock の所有者・mode・種別が不正")
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except (OSError, RuntimeError) as error:
-    print(f"停止: 稼働中の配備がhost.lockを保持しているか、host.lockを開けない（{error}）。変更しない", file=sys.stderr)
-    raise SystemExit(2)
-finally:
-    os.seteuid(0); os.setegid(0)
-os.set_inheritable(fd, True)
-os.execv("/usr/bin/apt-get", ["apt-get", "install", "-y", "-qq", "--no-install-recommends", deb])
-PY
-}
 
 sudo_is_rs() { [[ "$(/usr/bin/sudo --version 2>/dev/null | head -n 1)" == sudo-rs* ]]; }
 
@@ -145,14 +154,15 @@ ensure_original_sudo() {
 
 # uid/gid・名前が契約と異なる既存の主体は採用も変更もしない。作成は既定Noの明示承認の後だけ。
 ensure_service_account() {
-  local uid gid existing
+  local uid gid existing name eu eg home
   uid="$(contract_value serviceUid)"; gid="$(contract_value serviceGid)"
+  [[ "$uid" =~ ^[1-9][0-9]*$ && "$gid" =~ ^[1-9][0-9]*$ ]] || die "product-contract.json のサービスアカウント契約が不正"
   existing="$(getent passwd "$SERVICE_USER" || true)"
   if [[ -n "$existing" ]]; then
     IFS=: read -r name _ eu eg _ home _ <<<"$existing"
     [[ "$name" == "$SERVICE_USER" && "$eu" == "$uid" && "$eg" == "$gid" && "$home" == /* ]] || die "既存の $SERVICE_USER が product-contract.json と一致しない。変更しない"
   else
-    [[ -z "$(getent passwd "$uid" || true)" && -z "$(getent group "$uid" || true)" && -z "$(getent group "$SERVICE_USER" || true)" ]] ||
+    [[ -z "$(getent passwd "$uid" || true)" && -z "$(getent group "$gid" || true)" && -z "$(getent group "$SERVICE_USER" || true)" ]] ||
       die "契約のuid/gidまたは名前 $SERVICE_USER が他の主体に使われている。変更しない"
     [[ "$create_account" == true ]] || ask "Codexia専用アカウント $SERVICE_USER（uid/gid $uid/$gid、パスワードロック）を作成する。続けるか" ||
       die "承認されなかった。アカウントは作成していない。同じ入口を再実行すると再開できる"
@@ -161,8 +171,10 @@ ensure_service_account() {
     passwd --lock "$SERVICE_USER" >/dev/null
     chmod 0700 "$(getent passwd "$SERVICE_USER" | cut -d: -f6)"
   fi
-  # /run/user/<uid>（tmpfs）のため。R4が同じlingerを冪等に有効化する。
-  [[ "$(loginctl show-user "$SERVICE_USER" --property=Linger --value 2>/dev/null || true)" == yes ]] || loginctl enable-linger "$SERVICE_USER"
+  # /run/user/<uid>（tmpfs）のため。R4が同じlingerを冪等に有効化する。systemdが無い環境では省略する。
+  if [[ -d /run/systemd/system ]] && [[ "$(loginctl show-user "$SERVICE_USER" --property=Linger --value 2>/dev/null || true)" != yes ]]; then
+    loginctl enable-linger "$SERVICE_USER"
+  fi
 }
 
 # Ansibleは固定版（requirements.txt）を、SHA-256固定のuvを使う既存のpython-env.shで導入する。
@@ -174,19 +186,69 @@ ensure_ansible() {
   [[ "$("$ANSIBLE_ENV/bin/ansible-playbook" --version 2>/dev/null | head -n 1)" == "ansible-playbook [core 2.21.6]" ]] || die "Ansibleのversionが固定値と一致しない"
 }
 
+# 取得・検証・導入・削除・ホスト準備は、この関数の中だけで、取得済みのhost.lock配下で実行する。
+locked_work() {
+  if [[ "$remove" == true ]]; then
+    note "codexia-bootstrap を削除する（DB・State・資格・原稿・稼働中の製品は対象外）"
+    DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq codexia-bootstrap
+    return
+  fi
+  download_and_verify
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$deb"
+  ensure_original_sudo
+  ensure_service_account
+  ensure_ansible
+}
+
+# サービスアカウントがあれば、その既存host.lock（サービス所有・0600・symlink不可。無ければ同じ規約で作成）をsymlinkを辿らず開いて
+# 排他取得し、保持したまま自分自身を子として実行する。稼働中の配備が保持していれば何も変えず停止する。
+# アカウントが無い間は、そのアカウントで動く配備が存在し得ないため排他対象が無く、ロックなしで実行する。
+run_under_host_lock() {
+  getent passwd "$SERVICE_USER" >/dev/null || { locked_work; return; }
+  python3 -I - "$SERVICE_USER" "$0" "$@" <<'PY'
+import fcntl, os, pwd, stat, subprocess, sys
+account = pwd.getpwnam(sys.argv[1])
+script, args = sys.argv[2], sys.argv[3:]
+uid, gid = account.pw_uid, account.pw_gid
+directory = os.path.join(account.pw_dir, ".local/state/codexia-deploy")
+lock = os.path.join(directory, "host.lock")
+os.setegid(gid); os.seteuid(uid)
+try:
+    for part in (os.path.join(account.pw_dir, ".local"), os.path.join(account.pw_dir, ".local/state"), directory):
+        try:
+            os.mkdir(part, 0o700)
+        except FileExistsError:
+            pass
+    parent = os.lstat(directory)
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    info = os.fstat(fd)
+    if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != uid or stat.S_IMODE(parent.st_mode) != 0o700
+            or not stat.S_ISREG(info.st_mode) or (info.st_uid, stat.S_IMODE(info.st_mode)) != (uid, 0o600)):
+        raise RuntimeError("host.lock の所有者・mode・種別が不正")
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except (OSError, RuntimeError) as error:
+    print(f"停止: 稼働中の配備がhost.lockを保持しているか、host.lockを開けない（{error}）。変更しない", file=sys.stderr)
+    raise SystemExit(2)
+finally:
+    os.seteuid(0); os.setegid(0)
+os.set_inheritable(fd, True)
+raise SystemExit(subprocess.run(["/usr/bin/bash", script, "--locked", *args], pass_fds=(fd,), env={**os.environ, "CODEXIA_INSTALL_LOCKED": "1"}).returncode)
+PY
+}
+
 main() {
   exec 0</dev/null
   trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
   trap cleanup EXIT
   parse_arguments "$@"
   check_start
-  ensure_download_packages
-  resolve_release_tag
-  download_and_verify
-  install_package
-  ensure_original_sudo
-  ensure_service_account
-  ensure_ansible
+  if [[ "${CODEXIA_INSTALL_LOCKED:-}" == 1 ]]; then
+    locked_work
+    return
+  fi
+  [[ "$remove" == true ]] || ensure_download_packages
+  run_under_host_lock "$@"
+  [[ "$remove" == false && "$start" == true ]] || return 0
   trap - EXIT; cleanup
   note "導入が完了した。続けて初回配備（Bootstrap）を開始する"
   exec /usr/bin/codexia-bootstrap run --repository "$repository" "${passthrough[@]}" <"$approval_tty"
