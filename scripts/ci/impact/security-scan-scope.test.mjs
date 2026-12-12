@@ -24,6 +24,8 @@ test('Gitleaks scope and SARIF upload are bound to the same verified PR interval
   assert.match(scan.run, /--network none/u);
   assert.match(scan.run, /--report-format sarif/u);
   assert.ok(gitleaks.steps.some(step => step.with?.category === 'gitleaks-history'), 'Keep Code scanning category');
+  // A PR scan takes only a few seconds; evidence setup/restoration costs more than rescanning it.
+  assert.equal(gitleaks.steps.find(step => step.id === 'evidence')?.if, "github.event_name == 'push'");
   assert.deepEqual(Object.keys(workflow.on).toSorted(), ['merge_group', 'pull_request', 'push', 'schedule'].toSorted());
 });
 

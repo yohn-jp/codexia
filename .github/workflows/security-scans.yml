@@ -125,7 +125,7 @@ jobs:
         run: mkdir -m 700 "$RUNNER_TEMP/gitleaks-evidence"
       - name: Bind Gitleaks inputs
         id: evidence
-        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)
+        if: github.event_name == 'push'
         continue-on-error: true
         env:
           GITLEAKS_LOG_OPTS: ${{ steps.history.outputs.log_opts }}
