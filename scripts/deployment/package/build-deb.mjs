@@ -6,11 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 // Bootstrap .deb生成入口。ローカル・PR・正式公開で同じ入口を使う。
-// 使い方: node packages/bootstrap/build-deb.mjs --version <SemVer> --out <dir> [--node-cache <dir>]
+// 使い方: node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir> [--node-cache <dir>]
 import { build } from 'esbuild';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const here = path.join(root, 'packages/bootstrap');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const here = path.join(root, 'scripts/deployment/package');
 const prefix = 'usr/lib/codexia-bootstrap';
 const entries = ['scripts/deployment/local/bootstrap.mjs', 'deploy/ansible/lifecycle.mjs'];
 // 実行時にrepositoryRoot相対で読む資産。JS以外の閉包はここだけが定義する。
