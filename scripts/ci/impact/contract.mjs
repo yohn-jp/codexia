@@ -237,6 +237,10 @@ export function requiresWorkspacePreparation(tasks) {
 }
 
 // The caller owns revision identity, merge semantics and the failure policy.
+/**
+ * @param {(args: string[]) => string} git
+ * @param {...string} revisions
+ */
 export function changedPaths(git, ...revisions) {
   return git(['diff', '--name-only', '--no-renames', '-z', ...revisions, '--'])
     .split('\0')
