@@ -116,12 +116,6 @@ jobs:
         env:
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash deploy/fixtures/sshfs-server/build.sh --cache-key
-      - name: Restore matching SSHFS image archive
-        id: sshfs-cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ${{ runner.temp }}/lifecycle-sshfs-cache
-          key: ${{ steps.sshfs-base.outputs.key }}
       - name: Build or reuse and smoke-test SSHFS image with temporary SSH credentials
         env:
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
