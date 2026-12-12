@@ -44,7 +44,7 @@
       become: false
     - name: Observe an existing rootless runtime using its owning identity
       ansible.builtin.set_fact:
-        lifecycle_observe_as_service: "{{ lifecycle_service_account.rc == 0 and ansible_user != 'codexia' }}"
+        lifecycle_observe_as_service: "{{ lifecycle_service_account.rc == 0 and (ansible_user | default('codexia')) != 'codexia' }}"
     - name: Read platform and account facts
       ansible.builtin.setup:
         gather_subset: ['!all', '!min', 'user', 'distribution', 'architecture', 'service_mgr']
