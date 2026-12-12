@@ -39,7 +39,7 @@ const LOGIN_TIMEOUT_MS = 20 * 60 * 1000;
 /**
  * Permission plans per role. Names are the exact groups of the real catalog measured by the operator
  * (evidence/deployment/LOCAL-BOOTSTRAP-CLOUDFLARE.md, "発行ポリシーで使用した権限グループ") and are resolved strictly
- * against the live catalog by name and scope; a missing or duplicated name, or a non-canonical ID, fails closed. `is_selectable` is a UI attribute and is not consulted (measured: groups with `is_selectable: false` issue and authorize). A Read need is
+ * against the live catalog by name and scope; a missing or duplicated name, or a non-canonical ID, fails closed. `is_selectable` is not authoritative: the pinned cf command documents that token creation performs the authoritative check, and the measured evidence confirms issuance with false. A Read need is
  * never satisfied by a Write group, so a role that GETs a resource lists its Read group beside the Write group.
  * Whether the real API accepts each group for each endpoint is a real-service item (#168 A2), not proven here.
  *
@@ -351,11 +351,10 @@ function resolvePermissions(groups, plan, accountId, zoneId) {
       if (named.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」がカタログにありません（必要 scope: ${scope}）`);
       const matches = named.filter((group) => Array.isArray(group.scopes) && group.scopes.includes(scope));
       if (matches.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」の scope が一致しません（必要: ${scope}）`);
-      // is_selectable is a UI attribute: real groups with false issue and authorize (evidence §2), so only exact name, scope and ID shape decide.
-      const selectable = matches.filter((group) => typeof group.id === 'string' && HEX32.test(group.id));
-      if (selectable.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」に正規 ID がありません（scope: ${scope}）`);
-      if (selectable.length > 1) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" が一意に解決できません`);
-      const id = /** @type {string} */ (selectable[0].id);
+      // Token creation is the authoritative authorization check; is_selectable is not a rejection condition.
+      if (matches.length > 1) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" が一意に解決できません`);
+      const id = matches[0].id;
+      if (typeof id !== 'string' || !HEX32.test(id)) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」に正規 ID がありません（scope: ${scope}）`);
       if (ids.includes(id)) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" が重複しています`);
       ids.push(id);
       names.push(`${kind}:${name}`);

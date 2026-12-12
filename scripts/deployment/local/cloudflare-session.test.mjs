@@ -435,10 +435,12 @@ describe('issue, verify and revoke', () => {
   });
 
   it('stops when a permission group name is ambiguous', async () => {
-    const catalog = [...defaultCatalog(), { id: hex32(99), name: 'Workers Scripts Write', scopes: ['com.cloudflare.api.account'], is_selectable: true }];
-    const h = await harness({}, { catalog });
-    await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
+    for (const id of [hex32(99), 'not-a-hex-id']) {
+      const catalog = [...defaultCatalog(), { id, name: 'Workers Scripts Write', scopes: ['com.cloudflare.api.account'], is_selectable: true }];
+      const h = await harness({}, { catalog });
+      await targeted(h);
+      await assert.rejects(h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
+    }
   });
 
   it('resolves a group whose is_selectable is false and stops when its ID is not canonical', async () => {
