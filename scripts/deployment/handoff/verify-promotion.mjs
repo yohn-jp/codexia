@@ -15,6 +15,7 @@ import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 
 import { actionsRepository } from '../../github/repository.mjs';
+import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 const DIRECTORY=process.env.CODEXIA_BACKEND_PROMOTION_DIR;
 const RECORD='codexia-backend-promotion.json';
 
@@ -74,7 +75,7 @@ export async function verifyBackendPromotionHandoff({env=process.env}={}){
     assert.equal(expected.producerAttempt,item.producerAttempt,'Backend producer attempt changed');
   }
   assert.equal(Object.keys(receipt.artifacts).sort().join(','),'core,full');
-  const compatibility=JSON.parse(await readFile(new URL('../../../deploy/update-compatibility.json',import.meta.url),'utf8'));
+  const compatibility=readBackendCompatibility();
   const expectedFingerprint=await expectedBackendMigrationFingerprint();
   const scratch=await mkdtemp(path.join(env.RUNNER_TEMP||tmpdir(),'codexia-backend-promotion-check-'));
   try{

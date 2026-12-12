@@ -15,6 +15,7 @@ import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 
 import { actionsRepository, matchesRunRepository, assertBackendImageDigest, assertArtifactRunRepository } from '../../github/repository.mjs';
+import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 const WORKFLOW_PATH = '.github/workflows/backend-release.yml';
 const VERIFY_PATH = '.github/workflows/verify.yml';
 const CERTIFICATE_FILE_LIMIT = 2 * 1024 * 1024;
@@ -222,7 +223,7 @@ async function verifyArtifactAndRelease({ env, context, payload, run, token, fet
 
     const compatibility = usePublishedSourceCompatibility
       ? publishedBackendCompatibility(sourceSha)
-      : JSON.parse(await readFile(new URL('../../../deploy/update-compatibility.json', import.meta.url), 'utf8'));
+      : readBackendCompatibility();
     const migrationFingerprint = await expectedBackendMigrationFingerprint(usePublishedSourceCompatibility ? sourceSha : undefined);
     for (const certificate of [core, full]) {
       execFileSync('podman', ['pull', certificate.image], { stdio: 'ignore', timeout: 180_000 });

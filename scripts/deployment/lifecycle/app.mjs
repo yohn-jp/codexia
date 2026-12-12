@@ -19,6 +19,7 @@ import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 
 import { actionsRepository, backendImageName, matchesRunRepository, assertBackendImageDigest } from '../../github/repository.mjs';
+import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 
 const target = () => actionsRepository();
 const imageRepository = () => backendImageName(target().repository);
@@ -280,7 +281,7 @@ async function loadExactSourceFullCandidate() {
     assert.equal(observed.identity.version, releaseVersion, 'PR Full OCI version differs from its producer run');
     validateImageIdentity(observed.identity, sourceSha);
     assert.equal(observed.identity.migrationFingerprint, await expectedBackendMigrationFingerprint(), 'PR Full image migrations differ from source');
-    const compatibility = JSON.parse(await readFile(path.join(root, 'deploy/update-compatibility.json'), 'utf8'));
+    const compatibility = readBackendCompatibility(root);
     assert.equal(observed.identity.apiEpoch, compatibility.apiEpoch, 'PR Full image API epoch differs from source compatibility');
     assert.equal(observed.identity.persistenceFormat, compatibility.persistenceFormat, 'PR Full image persistence format differs from source compatibility');
     check(/^sha256:[a-f0-9]{64}$/u.test(full.artifact.digest || ''), 'PR Full artifact has no immutable artifact digest');

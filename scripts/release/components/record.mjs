@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { backendPublicationFromEnvironment, buildComponentReleaseRecord } from './record-model.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
+import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 
 const semver=/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
@@ -43,7 +44,7 @@ export function componentReleaseRecordFromEnvironment(env=process.env){
     return buildComponentReleaseRecord(component,sha,identity,producer,mainTree,context);
   }
   const core=env.CODEXIA_CERTIFIED_IMAGE,full=env.CODEXIA_CERTIFIED_FULL_IMAGE;
-  const compatibility=JSON.parse(readFileSync(new URL('../../../deploy/update-compatibility.json',import.meta.url),'utf8'));
+  const compatibility=readBackendCompatibility();
   const producer={core,full,compatibility,event:env.CODEXIA_BACKEND_PRODUCER_EVENT,publication:backendPublicationFromEnvironment(env,sha)};
   if(producer.event==='pull_request'){
     const directory=env.CODEXIA_BACKEND_PROMOTION_DIR;

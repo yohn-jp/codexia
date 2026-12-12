@@ -26,14 +26,17 @@ test('resolves the published Git tree and API epoch after a newer checkout', asy
   git('config', 'user.name', 'Release Test');
   git('config', 'user.email', 'release-test@example.invalid');
   await mkdir(path.join(repository, 'deploy'));
+  await mkdir(path.join(repository, 'packages/http-contract/src'), { recursive: true });
   const file = path.join(repository, 'deploy/update-compatibility.json');
-  await writeFile(file, '{"apiEpoch":1,"persistenceFormat":1}\n');
-  git('add', 'deploy/update-compatibility.json');
+  const service = path.join(repository, 'packages/http-contract/src/main.tsp');
+  await writeFile(file, '{"persistenceFormat":1}\n');
+  await writeFile(service, '@extension("x-codexia-api-epoch", 1)\n');
+  git('add', '.');
   const certifiedTree = git('write-tree');
   git('commit', '-qm', 'Certified source');
   const certifiedSha = git('rev-parse', 'HEAD');
-  await writeFile(file, '{"apiEpoch":2,"persistenceFormat":1}\n');
-  git('add', 'deploy/update-compatibility.json');
+  await writeFile(service, '@extension("x-codexia-api-epoch", 2)\n');
+  git('add', '.');
   assert.notEqual(git('write-tree'), certifiedTree);
   git('commit', '-qm', 'Newer source');
 

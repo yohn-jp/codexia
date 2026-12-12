@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { hasStandaloneOAuthIdentity } from '../backend/update-identity.mjs';
 import { compareComponentVersions } from '../components/version.mjs';
 import { IDENTITY_PROBE_PATHS, probeScopedIdentityAccess, readLiveJson } from '../../verification/infrastructure/identity-probe-client.mjs';
+import { readApiEpoch } from '../../shared/api-epoch.mjs';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const shaPattern = /^[a-f0-9]{40}$/u;
@@ -179,7 +180,7 @@ function loadBuiltFrontend() {
 async function main() {
   if (process.argv[2] === 'preflight') {
     const { backend, deployed } = await probeLiveDeployment({ checkBoundary: true });
-    const { apiEpoch } = JSON.parse(readFileSync(new URL('../../../deploy/frontend-compatibility.json', import.meta.url), 'utf8'));
+    const apiEpoch = readApiEpoch();
     assertBackendCompatibility(backend, 'full', apiEpoch);
     if(process.env.GITHUB_OUTPUT){
       const outputs=frontendPreflightOutputs(deployed);
