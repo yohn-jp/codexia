@@ -28,7 +28,7 @@ function positiveInteger(value, field) {
 }
 
 function git(...args) {
-  return execFileSync('git', ['-c', 'safe.directory=*', ...args], { encoding: 'utf8' }).trim();
+  return execFileSync('git', args, { encoding: 'utf8' }).trim();
 }
 
 function expectedIdentity(env = process.env) {
@@ -131,7 +131,7 @@ async function main(argv, env = process.env) {
     const expected = { ...identity, runAttempt: job.run_attempt };
     const manifest = await verifyOciImageArtifact(directory, expected);
     assert.ok(env.GITHUB_ENV, 'Missing GitHub environment output path');
-    await appendFile(env.GITHUB_ENV, 'CODEXIA_OCI_PRODUCER_ATTEMPT=' + job.run_attempt + '\\n');
+    await appendFile(env.GITHUB_ENV, 'CODEXIA_OCI_PRODUCER_ATTEMPT=' + job.run_attempt + '\n');
     console.log('Restored exact-run OCI image artifact ' + selected.id +
       ' from producer attempt ' + job.run_attempt + ': ' + manifest.imageId);
     return;
