@@ -330,6 +330,7 @@ export function assertExactDependencyImpact(plan, inputs) {
       plan.base !== inputs.base ||
       plan.sha !== inputs.sha ||
       !same(plan.dependencyImpact, readDependencyImpact({ ...inputs, files: plan.files })))
+  ) {
     throw new Error('Dependency impact does not match the exact source');
   }
 }
