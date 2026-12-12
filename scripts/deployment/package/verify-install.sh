@@ -7,7 +7,7 @@ set -euo pipefail
 image="$1"; debs="$(readlink -f "$2")"; logs="$(readlink -f "$3")"; mode="${4:-install}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$logs"
-exec docker run --rm -v "$debs:/pkg:ro" -v "$here:/installer:ro" -v "$logs:/logs" -e MODE="$mode" "$image" bash -euo pipefail -c '
+body='
 export DEBIAN_FRONTEND=noninteractive SUDO_USER=ops
 apt-get update -qq >/dev/null
 useradd --uid 2000 --create-home ops
@@ -67,6 +67,46 @@ for id in package.integrity runtime.node runtime.npm platform.ubuntu-2604-x64 ru
   grep -q "^\[OK\] $id:" /logs/doctor.log || { echo "doctor: $id がOKではない" >&2; cat /logs/doctor.log >&2; exit 1; }
 done
 [[ "$code" == 2 ]]
+# systemd・logind があるため、導入入口が有効化したlingerでサービスアカウントのtmpfs実行時ディレクトリが成立する。
+[[ "$(loginctl show-user codexia --property=Linger --value)" == yes ]]
+for _ in $(seq 60); do [[ -d "/run/user/$uid" ]] && break; sleep 1; done
+[[ -d "/run/user/$uid" ]]
+service_env=(env HOME="$(getent passwd codexia | cut -d: -f6)" XDG_RUNTIME_DIR="/run/user/$uid")
+set +e
+setpriv --reuid="$uid" --regid="$uid" --init-groups "${service_env[@]}" /usr/bin/codexia-bootstrap doctor >/logs/doctor-systemd.log 2>&1
+set -e
+grep -q "^\[OK\] credential.tmpfs:" /logs/doctor-systemd.log || { echo "doctor: credential.tmpfs がOKではない" >&2; cat /logs/doctor-systemd.log >&2; exit 1; }
+# 正規入口（plan）は同じ環境検査を通過し、署名済み製品配備Releaseの取得境界で停止する（実Cloudflare・実署名Releaseは使わない）。
+set +e
+setpriv --reuid="$uid" --regid="$uid" --init-groups "${service_env[@]}" /usr/bin/codexia-bootstrap plan --repository example/codexia --release-dir /nonexistent >/logs/plan-boundary.log 2>&1
+code=$?
+set -e
+echo "plan exit code: $code" >>/logs/plan-boundary.log
+[[ "$code" != 0 ]] && grep -q "Release" /logs/plan-boundary.log || { echo "plan が署名済みRelease取得境界で停止していない" >&2; cat /logs/plan-boundary.log >&2; exit 1; }
 install_entry --remove >/logs/remove.log 2>&1
 [[ ! -e /usr/lib/codexia-bootstrap && -d /home/codexia && -e "$lock" ]]
 '
+mounts=(-v "$debs:/pkg:ro" -v "$here:/installer:ro" -v "$logs:/logs")
+if [[ "$mode" == expect-reject ]]; then
+  exec docker run --rm "${mounts[@]}" -e MODE="$mode" "$image" bash -euo pipefail -c "$body"
+fi
+# 実機と同じ systemd（PID 1）・logind・sudo を備えた使い捨てVMとして起動し、正規入口の連続動作を確認する。
+vm="codexia-verify-$$"
+trap 'docker rm -f "$vm" >/dev/null 2>&1 || true' EXIT
+context="$(mktemp -d)"
+cat >"$context/Dockerfile" <<DOCKERFILE
+FROM $image
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends systemd systemd-sysv dbus sudo util-linux >/dev/null
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]
+DOCKERFILE
+docker build -q -t "$vm" "$context" >/dev/null
+docker run -d --name "$vm" --privileged --cgroupns=host --tmpfs /run --tmpfs /run/lock "${mounts[@]}" -v /sys/fs/cgroup:/sys/fs/cgroup:rw "$vm" >/dev/null
+for _ in $(seq 60); do
+  state="$(docker exec "$vm" systemctl is-system-running 2>/dev/null || true)"
+  [[ "$state" == running || "$state" == degraded ]] && break
+  sleep 1
+done
+[[ "$state" == running || "$state" == degraded ]] || { echo "systemd が起動しない（$state）" >&2; docker logs "$vm" >&2; exit 1; }
+docker exec -e MODE="$mode" "$vm" bash -euo pipefail -c "$body"

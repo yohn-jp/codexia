@@ -189,6 +189,14 @@ ensure_ansible() {
   [[ "$("$ANSIBLE_ENV/bin/ansible-playbook" --version 2>/dev/null | head -n 1)" == "ansible-playbook [core $pinned]" ]] || die "Ansibleのversionが固定値と一致しない"
 }
 
+prepare_first_account() {
+  ensure_download_packages
+  download_and_verify
+  ensure_original_sudo
+  ensure_service_account
+  cleanup
+}
+
 # 検証済み.debが同梱するガードで、このプロセスの祖先がhost.lockを保持していることをkernelの/proc/locksから確認する。
 assert_host_lock_held() {
   local guard="$work/host-lock-guard.py"
@@ -204,6 +212,7 @@ locked_work() {
     DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq codexia-bootstrap
     return
   fi
+  ensure_download_packages
   download_and_verify
   assert_host_lock_held
   # ホスト変更を伴う承認は、パッケージを導入する前に済ませる（拒否したらapt/dpkgは何も変更しない）。
@@ -217,9 +226,8 @@ locked_work() {
 # 排他取得し、保持したまま自分自身を子として実行する。稼働中の配備が保持していれば何も変えず停止する。
 # アカウントが無い間は、そのアカウントで動く配備が存在し得ないため排他対象が無く、ロックなしで実行する。
 run_under_host_lock() {
-  getent passwd "$SERVICE_USER" >/dev/null || { locked_work; return; }
   python3 -I - "$SERVICE_USER" "$0" "$@" <<'PY'
-import fcntl, os, pwd, stat, subprocess, sys
+import fcntl, os, pwd, signal, stat, subprocess, sys
 account = pwd.getpwnam(sys.argv[1])
 script, args = sys.argv[2], sys.argv[3:]
 uid, gid = account.pw_uid, account.pw_gid
@@ -245,7 +253,10 @@ except (OSError, RuntimeError) as error:
 finally:
     os.seteuid(0); os.setegid(0)
 os.set_inheritable(fd, True)
-raise SystemExit(subprocess.run(["/usr/bin/bash", script, "--locked", *args], pass_fds=(fd,)).returncode)
+child = subprocess.Popen(["/usr/bin/bash", script, "--locked", *args], pass_fds=(fd,))
+for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(number, lambda received, _frame: child.send_signal(received))
+raise SystemExit(child.wait())
 PY
 }
 
@@ -259,7 +270,12 @@ main() {
     locked_work
     return
   fi
-  [[ "$remove" == true ]] || ensure_download_packages
+  if [[ "$remove" == true ]] && ! getent passwd "$SERVICE_USER" >/dev/null; then
+    locked_work
+    return
+  fi
+  # 競合相手が存在し得ない初回（アカウント未作成）だけ、承認とアカウント作成をロック前に行う。以後の全処理はhost.lock配下。
+  getent passwd "$SERVICE_USER" >/dev/null || [[ "$remove" == true ]] || prepare_first_account
   run_under_host_lock "$@"
   [[ "$remove" == false && "$start" == true ]] || return 0
   trap - EXIT; cleanup

@@ -24,6 +24,7 @@ export function fixture() {
   const calls = [];
   let policyConditionsSha256 = 'c'.repeat(64);
   const seams = {
+    createPackageGuard: () => async () => {},
     checkEnvironment: async () => [{ id: 'x', status: 'OK', detail: 'ok' }, { id: 'state.directory', status: 'PENDING', detail: '新規VM', remedy: '' }],
     acquireBootstrapRelease: async () => ({ summary: { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405, sourceSha: main40, backendImage: certificate.image, frontendSha256: archiveSha }, cleanup: async () => {},
       admission: { certificate, expectedMainSha: main40, main: main40, git: {}, frontend: { archive, certifiedArchiveSha256: archiveSha, identity, certifiedSourceSha: main40 },

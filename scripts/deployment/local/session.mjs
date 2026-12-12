@@ -35,7 +35,11 @@ async function withProgress(deps, update, fn) {
 }
 
 /** Gate of the termination contract (lifecycle.mjs): after a stop request no new operation starts. */
-const running = deps => deps.lifecycle?.assertRunning();
+const running = async deps => {
+  deps.lifecycle?.assertRunning();
+  // 段階の境界ごとに、実行開始時と同じ配布identity（版・整合）であることを再確認する。更新された契約・Ansibleと旧bundleを混用しない。
+  await deps.assertPackageIntact?.();
+};
 
 export class NeedsAction extends Error {
   constructor(code, message, next) { super(message); this.code = code; this.next = next; }
@@ -197,7 +201,7 @@ function reportVerdict(ui, result, diagnostics) {
  */
 export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
   const { engine, infrastructure, ui } = deps;
-  running(deps);
+  await running(deps);
   await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
   const token = await deps.cloudflare.token('infrastructure');
   const v = infrastructure.variables;
@@ -247,7 +251,7 @@ export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
  */
 export async function installConnector({ deps, target }) {
   const { engine, infrastructure, ui } = deps;
-  running(deps);
+  await running(deps);
   await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
   const observation = await infrastructure.observer(await deps.cloudflare.token('observation')).observe(target);
   const tunnelId = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
@@ -260,7 +264,7 @@ export async function installConnector({ deps, target }) {
     details: [`Tunnel ${tunnelId}`, `cloudflared ${infrastructure.connectorPin.version} sha256 ${infrastructure.connectorPin.sha256}`,
       `unit sha256 ${infrastructure.connectorPin.unitSha256}`] });
   if (!approved) throw new NeedsAction('NOT_APPROVED', 'connector配置が承認されなかった。変更なし', '承認して再実行');
-  running(deps);
+  await running(deps);
   const config = infrastructure.config(await deps.cloudflare.token('observation'));
   return engine.withHostLock(deps.stateDirectory, async lock => {
     const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token', 'service_token_credentials'] });
@@ -305,13 +309,13 @@ export async function enablePublicProtocol({ deps, target, plan }) {
       'R6完了後に --enable-public-protocol を付けて再実行');
   }
   if (deps.protocol.enabled()) { ui.notice('変更なし: 公開プロトコルは有効（実観測）'); return 'ENABLED'; }
-  running(deps);
+  await running(deps);
   const approved = await ui.approve({ id: 'public-protocol', title: '公開プロトコル経路の有効化（public_protocol_enabled=true、OpenTofu）',
     binding: { target, plan: stablePlanDigest(plan), transition: 'public_protocol_enabled=true' },
     details: [`Account ${target.accountId} / Zone ${target.zoneId}`, '公開するのは public-protocol-paths.json の限定pathだけ。owner/管理/identity経路は現行Accessとアプリ認可のまま',
       ...deps.protocol.paths().map(item => `公開path: ${item}`), 'ワイルドカードBypassと製品全体のAccess解除は行わない'] });
   if (!approved) throw new NeedsAction('NOT_APPROVED', '公開プロトコルの有効化が承認されなかった。変更なし', '承認して再実行');
-  running(deps);
+  await running(deps);
   deps.protocol.request();
   await convergeCloudflare({ deps, target, allowUpdate: PROTOCOL_UPDATES });
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
@@ -358,19 +362,19 @@ export async function runLocalBootstrap({ command, deps }) {
         return environmentExit(checks);
       }
 
-      running(deps);
+      await running(deps);
       ui.step?.('認定 Release を照合');
       release = await deps.acquireRelease();
       ui.notice(`認定Release検証済み: ${deps.target.repository} / source ${release.summary.sourceSha.slice(0, 12)}`);
-      running(deps);
+      await running(deps);
       await deps.configureTarget?.();
-      running(deps);
+      await running(deps);
       // Local, read-only and independent of Cloudflare: a host that cannot be observed stops here, before any external sign-in.
       if (deps.preflightHost) {
         ui.step?.('VM の事前確認（読み取り専用。Cloudflare 認証の前に実施）');
         await runTask(ui, 'VM の状態を観測', update => withProgress(deps, update, () => deps.preflightHost()));
         diagnostics?.record({ id: 'host.preflight', stage: 'environment', status: 'VERIFIED', reason: 'HOST_OBSERVABLE', detail: 'VM を読み取り専用で観測できた（Cloudflare 認証前）' });
-        running(deps);
+        await running(deps);
       }
       ui.step?.('Cloudflare の対象を確認');
       const target = await deps.cloudflare.select();
@@ -381,7 +385,7 @@ export async function runLocalBootstrap({ command, deps }) {
 
       let nextStages = null;
       do {
-        running(deps);
+        await running(deps);
         const observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update => withProgress(deps, update, () => deps.observeWorld()));
         const intent = intentOf(observed);
         const probeFailures = observed.edge?.probeFailures;
@@ -480,7 +484,7 @@ export async function runLocalBootstrap({ command, deps }) {
               ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : [])] });
           if (!approved) throw new NeedsAction('NOT_APPROVED', 'この段階は承認されませんでした。この段階の変更は行っていません', `再開するには ${resumeOf(deps)} を実行`);
           // An approval that returned is not a licence to start: the stop request may have arrived while it was pending.
-          running(deps);
+          await running(deps);
 
           const request = engineRequest({ route: planRoute, plan, planSha256, release, observed, intent, window, deps, flags: activationFlags(planRoute), ownerRecipient });
           const result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update => withProgress(deps, update, () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock })));
@@ -493,7 +497,7 @@ export async function runLocalBootstrap({ command, deps }) {
         }
         if (planRoute === 'R4') {
           // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
-          running(deps);
+          await running(deps);
           ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
           const cloudflareResult = await convergeCloudflare({ deps, target });
           completedStages.push('cloudflare');
