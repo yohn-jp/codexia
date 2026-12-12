@@ -125,8 +125,12 @@ test('tagged Full OCI promotion reuses only complete proof and retains release-t
   assert.match(smoke.run, /scripts\/verification\/runtime\/oci\.sh/u);
   assert.equal(source.run, 'node scripts/release/components/verify-source.mjs');
   assert.match(upload.run, /scripts\/verification\/artifacts\/unpublished-image\.mjs/u);
-  assert.ok(steps.indexOf(promoted) < steps.indexOf(smoke) && steps.indexOf(smoke) < steps.indexOf(source)
-    && steps.indexOf(source) < steps.indexOf(upload), 'Promotion does not replace tag verification or the live product smoke');
+  assert.ok(
+    steps.indexOf(promoted) < steps.indexOf(smoke) &&
+      steps.indexOf(smoke) < steps.indexOf(source) &&
+      steps.indexOf(source) < steps.indexOf(upload),
+    'Promotion does not replace tag verification or the live product smoke',
+  );
   const oci = readFileSync(new URL('../../../scripts/verification/runtime/oci.sh', import.meta.url), 'utf8');
   assert.match(oci, /CODEXIA_OCI_RELEASE_REUSED/u);
   assert.match(oci, /setup_oci_postgres/u);
