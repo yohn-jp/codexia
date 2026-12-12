@@ -13,10 +13,12 @@ export function workspaceOwner(file, workspaces = WORKSPACES) {
 // task fingerprints. Missing/unknown workspace declarations are never an
 // empty dependency graph.
 export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
-  const byId = new Map(workspaces.map(workspace => [workspace.id, workspace]));
+  const { DepGraph } = requireEvidence('dependency-graph');
+  const graph = new DepGraph();
   const byName = new Map();
-  assert.equal(byId.size, workspaces.length, 'Duplicate workspace ID');
   for (const workspace of workspaces) {
+    assert.ok(!graph.hasNode(workspace.id), 'Duplicate workspace ID');
+    graph.addNode(workspace.id);
     const manifest = manifests.get(workspace.id);
     assert.ok(
       typeof manifest?.name === 'string' && manifest.name.length && !byName.has(manifest.name),
@@ -24,37 +26,26 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     );
     byName.set(manifest.name, workspace.id);
   }
-  const { DepGraph } = requireEvidence('dependency-graph');
-  const { getDependencyVersionFromPackageJson } = requireEvidence('@nx/devkit');
-  const graph = new DepGraph();
-  for (const id of byId.keys()) graph.addNode(id);
-  for (const id of byId.keys()) {
+  for (const { id } of workspaces) {
     const manifest = manifests.get(id);
-    // Nx must read the supplied snapshot. Local edges cannot depend on a checkout's catalog.
     for (const section of sections) {
       for (const [name, version] of Object.entries(manifest[section] ?? {})) {
-        if (version.startsWith('workspace:') && !byName.has(name)) throw new Error('Unresolved workspace dependency: ' + name);
-        if (byName.has(name)) assert.ok(version && !version.startsWith('catalog:'), 'Invalid workspace version: ' + name);
+        const target = byName.get(name);
+        if (target !== undefined) {
+          assert.ok(version && !version.startsWith('catalog:'), 'Invalid workspace version: ' + name);
+          graph.addDependency(id, target);
+        } else if (version.startsWith('workspace:')) {
+          throw new Error('Unresolved workspace dependency: ' + name);
+        }
       }
-    }
-    for (const [name, target] of byName) {
-      if (getDependencyVersionFromPackageJson(name, process.cwd(), manifest, sections)) graph.addDependency(id, target);
     }
   }
   function dependenciesOf(id) {
     assert.ok(graph.hasNode(id), 'Unknown workspace: ' + id);
     return graph.directDependenciesOf(id);
   }
-  const resolved = new Map();
   function buildDependencies(ids) {
-    return [
-      ...new Set(
-        ids.flatMap(id => {
-          if (!resolved.has(id)) resolved.set(id, graph.dependenciesOf(id));
-          return resolved.get(id);
-        }),
-      ),
-    ];
+    return [...new Set(ids.flatMap(id => graph.dependenciesOf(id)))];
   }
   function closure(ids) {
     return [...new Set([...ids, ...buildDependencies(ids)])].sort();
@@ -68,7 +59,7 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     if (task === 'db-contract' || Object.hasOwn(CONFORMANCE_TASKS, task) || task === 'safety') {
       return { roots: ['api'], buildRoots: ['api'] };
     }
-    if (task.startsWith('unit-') && byId.has(task.slice(5))) return { roots: [task.slice(5)], buildRoots: [] };
+    if (task.startsWith('unit-') && graph.hasNode(task.slice(5))) return { roots: [task.slice(5)], buildRoots: [] };
     const target = TYPECHECK_TARGETS.find(item => task === 'typecheck-' + item.id);
     if (target) return { roots: target.workspaces, buildRoots: [] };
     const scope = task.startsWith('test-types-') ? task.slice(11) : null;

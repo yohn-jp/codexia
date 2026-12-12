@@ -20,12 +20,9 @@ catalogs:
     zod: 4.6.7
 allowBuilds:
   esbuild: true
-  nx: false
   onnxruntime-node: false
   protobufjs: false
   sharp: false
 # Transformers uses sharp transitively; keep the native dependency on a patched release.
 overrides:
-  # Nx pins a release affected by GHSA-3924-r96c-gp9w.
-  "minimatch@11.0.8": 11.0.12
   "@huggingface/transformers>sharp": 0.35.5

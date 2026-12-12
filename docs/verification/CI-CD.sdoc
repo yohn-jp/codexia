@@ -778,7 +778,7 @@ TITLE: CI cache admission and storage hierarchy
 [TEXT]
 MID: 31bb00bad136a4daeb17fbe6b2cbe598
 STATEMENT: >>>
-Workspace の直接依存は対象ソースの各 package.json にある本番・開発・任意・peer の宣言を Nx Devkit で特定する。Workspace 間の参照には作業ツリーのカタログを使わない。推移依存と循環検出には dependency-graph を使う。実行準備、影響判定、証拠の補助入力はこの依存関係を共有する。タスクの実行は pnpm と既存の実行グループが担う。生成物、Profile、ブラウザー、配備の検証義務は依存関係だけでは除外できない。
+Workspace の直接依存は、対象ソースの各 `package.json` にある本番・開発・任意・peer の依存名と登録済み Workspace 名を照合して特定する。未解決の `workspace:` 参照と Workspace 間の `catalog:` 参照は拒否する。推移依存と循環検出には `dependency-graph` を使う。実行準備、影響判定、証拠の補助入力はこの依存関係を共有する。タスクの実行は pnpm と既存の実行グループが担う。生成物、Profile、ブラウザー、配備の検証義務は依存関係だけでは除外できない。ルートの `pnpm-lock.yaml` は共通入力とし、外部依存の利用先だけに検証を限定しない。
 
 本番コードの型検査は各 Workspace の `typecheck` を必須とし、グループ内では pnpm が依存順に直列実行する。テストの型検査対象は実行と依存準備で共有し、App/E2E の API ビルドは準備にだけ加える。入力証明のダイジェストは、同じ Git ツリーで対象文書と検査言語の規則が一致する場合に共有する。各タスクの実行条件と生成元は個別に照合する。
 
