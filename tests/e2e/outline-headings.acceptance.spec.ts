@@ -154,16 +154,16 @@ test('typing in the manuscript changes no other panel and reads nothing from the
   await page.clock.install();
   await openFixtureScene(authorizeAuthor, page, fixture);
   await expect(page.locator('.pg-outline-heading').first()).toBeVisible();
+  // Freeze browser timers *before* the first edit: advancing the clock after making the draft dirty
+  // fires its autosave and dependent module refresh, which would contaminate the input-only observation.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
   // The first edit legitimately changes the protection state (the text becomes dirty and is journaled), which the
   // workspace shows. Observation starts after that transition has settled, so what follows is the input path itself.
   await manuscriptEditor(page).press('ControlOrMeta+End');
   await page.keyboard.type('A');
   await expectDeviceDraft(page);
   await manuscriptEditor(page).press('ControlOrMeta+End');
-  // `clock.install()` alone leaves time flowing, so the editor's 80 ms idle term resolution would fire in any pause between
-  // two keys on a loaded runner. Pausing the clock holds every timer, so what is observed is the key path itself.
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
-  // Register both observers only after the first edit's deferred state has settled.
+  // Register both observers only after the first edit's synchronous journal/protection state has settled.
   // Clearing an already-active MutationObserver's Set does not discard pending observer callbacks.
   const requests: string[] = [];
   page.on('request', request => {
