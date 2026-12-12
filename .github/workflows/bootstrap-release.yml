@@ -56,7 +56,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select the certified component sources of this main and find their certified producers
         id: sources
         env:

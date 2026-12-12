@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack pnpm@12.21.0 --version
+          corepack pnpm --version
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
       - name: Test exact-run selection and read-only workflow contract
@@ -69,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack pnpm@12.21.0 --version
+          corepack pnpm --version
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
       - name: Resolve exact successful publisher run from GitHub API

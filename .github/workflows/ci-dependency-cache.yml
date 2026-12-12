@@ -32,14 +32,14 @@ jobs:
         id: pnpm
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          echo "version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
           echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
       - name: Restore content-addressed dependency cache
         id: dependencies
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ steps.pnpm.outputs.store }}
-          key: pnpm-${{ runner.os }}-node24-pnpm12.21.0-${{ hashFiles('pnpm-lock.yaml') }}
+          key: pnpm-${{ runner.os }}-node24-pnpm${{ steps.pnpm.outputs.version }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Fetch locked dependencies without executing package scripts
         if: steps.dependencies.outputs.cache-hit != 'true'
         run: pnpm fetch --frozen-lockfile --ignore-scripts

@@ -145,7 +145,7 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify completed source and select changed backend paths
         id: gate
         env:
@@ -188,7 +188,7 @@ jobs:
       - uses: docker/setup-buildx-action@v4.4.1
         if: github.event_name == 'workflow_run'
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve exact tested backend promotion or select main build
         id: resolve
         env:
@@ -304,7 +304,7 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Require complete exact-source main verification
         id: freshness
         env:

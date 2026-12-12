@@ -69,7 +69,7 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Install the frozen GitHub evidence reader
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install pinned Ansible Python dependencies
         run: |
           set -euo pipefail
@@ -233,7 +233,7 @@ jobs:
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
         if: inputs.mode != 'preflight'
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - uses: docker/login-action@v4.8.0
         if: inputs.mode != 'preflight'
         with:

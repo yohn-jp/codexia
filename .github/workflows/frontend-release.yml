@@ -143,7 +143,7 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify completed source and select changed frontend paths
         id: gate
         env:
@@ -199,7 +199,7 @@ jobs:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify the selected production Cloudflare ingress
         env:
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
@@ -267,7 +267,7 @@ jobs:
       - name: Prepare locked pnpm toolchain
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          corepack pnpm --version
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
       - name: Build UI without building the API
@@ -277,7 +277,7 @@ jobs:
       # Shared route/Worker checks are owned by Verify's unit-root task.
       # The exact main-source certification gate requires that proof before deploy.
       - name: Install pinned Wrangler
-        run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Validate Wrangler assets-only bundle
         run: edge/frontend/node_modules/.bin/wrangler deploy --dry-run --config edge/frontend/wrangler.jsonc --outdir "$RUNNER_TEMP/codexia-frontend-worker"
       - name: Confirm preinstalled Chromium runtime
@@ -366,7 +366,7 @@ jobs:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Recheck component source after acquiring the deployment slot
         id: freshness
         env:
@@ -374,7 +374,7 @@ jobs:
         run: node scripts/release/components/source-gate.mjs frontend
       - name: Install pinned Wrangler
         if: steps.freshness.outputs.affected == 'true'
-        run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Verify exact frontend artifact provenance
         if: steps.freshness.outputs.affected == 'true'
         env:
@@ -483,9 +483,9 @@ jobs:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install pinned Wrangler
-        run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
