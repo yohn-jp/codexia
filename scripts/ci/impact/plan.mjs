@@ -352,7 +352,7 @@ function isSwiftLinuxInput(file) {
     SWIFT_LINUX_INPUTS.has(file) ||
     isOpenApiGenerationInput(file) ||
     /^ios\/(?:CodexiaEditor|CodexiaTransport)\/(?:Sources\/|Tests\/|Package\.(?:swift|resolved)$)/u.test(file) ||
-    /^packages\/http-contract\/(?:src|scripts|openapi)\//u.test(file)
+    file.startsWith('packages/http-contract/openapi/')
   );
 }
 
@@ -360,6 +360,13 @@ function isChangedPath(file) {
   return typeof file === 'string' && Boolean(file) && !file.startsWith('/') && !file.split('/').includes('..') && !file.includes('\\');
 }
 
+// Shared author fixtures are consumed by browser acceptance and root preview/performance scripts.
+// Only reviewed paths may narrow the conservative unknown-input fallback.
+const AUTHOR_BROWSER_FIXTURE_INPUTS = new Set([
+  'tests/e2e/author-oauth-fixture.ts',
+  'tests/e2e/author-oauth-server.ts',
+  'tests/e2e/prepared-author-session.ts',
+]);
 const operationalRootPaths = new Set(OPERATIONAL_ROOT_PATHS);
 export const OPERATIONAL_ROOT_PREFIXES = Object.freeze([
   'scripts/ci/dashboard/',
@@ -527,6 +534,11 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       continue;
     }
     if (isNonExecutableDocumentation(file)) continue;
+    if (AUTHOR_BROWSER_FIXTURE_INPUTS.has(file)) {
+      add('unit-root', 'test-types-app-e2e');
+      browser(PROFILES);
+      continue;
+    }
     // Workspace manifests/configuration, shared contracts and unknown files are global inputs.
     const owner = WORKSPACES.find(item => file.startsWith(`${item.path}/src/`));
     if (!owner || ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'api'].includes(owner.id)) {
