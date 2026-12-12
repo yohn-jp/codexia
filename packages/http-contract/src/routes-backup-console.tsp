@@ -27,7 +27,7 @@ op getBackupConsoleConfig():
 op putBackupConsoleConfigDraft(
   @body body: BackupConfigDraftRequest,
   @header("If-Match") ifMatch: string,
-  @header("X-Codexia-Csrf") csrf: "1",
+  @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue,
 ):
   | BackupConfigResponse
   | BackupConsoleAdmissionFailure
@@ -37,7 +37,7 @@ op putBackupConsoleConfigDraft(
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-principal", "OWNER-SESSION")
 @route("/api/console/backups/config/probes") @post @operationId("backup_console_config_probes_post")
-op createBackupConsoleConfigProbe(@body body: BackupProbeRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header("X-Codexia-Csrf") csrf: "1"):
+op createBackupConsoleConfigProbe(@body body: BackupProbeRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
   | { @statusCode _: 202; @body body: BackupProbeReceipt; }
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 409; @body body: ApiError; }
@@ -54,7 +54,7 @@ op getBackupConsoleConfigProbe(@path probeId: BackupResourceId):
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-principal", "OWNER-SESSION")
 @route("/api/console/backups/config/activate") @post @operationId("backup_console_config_activate_post")
-op activateBackupConsoleConfig(@body body: BackupActivateRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header("X-Codexia-Csrf") csrf: "1"):
+op activateBackupConsoleConfig(@body body: BackupActivateRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
   | { @statusCode _: 202; @body body: BackupOperationReceipt; }
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 409; @body body: ApiError; }
@@ -63,7 +63,7 @@ op activateBackupConsoleConfig(@body body: BackupActivateRequest, @header("Idemp
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-principal", "OWNER-SESSION")
 @route("/api/console/backups/config/disable") @post @operationId("backup_console_config_disable_post")
-op disableBackupConsoleConfig(@body body: BackupDisableRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header("X-Codexia-Csrf") csrf: "1"):
+op disableBackupConsoleConfig(@body body: BackupDisableRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
   | { @statusCode _: 202; @body body: BackupOperationReceipt; }
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 409; @body body: ApiError; }
@@ -72,7 +72,7 @@ op disableBackupConsoleConfig(@body body: BackupDisableRequest, @header("Idempot
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-principal", "OWNER-SESSION")
 @route("/api/console/backups/runs") @post @operationId("backup_console_runs_post")
-op createBackupConsoleRun(@body body: BackupRunRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header("X-Codexia-Csrf") csrf: "1"):
+op createBackupConsoleRun(@body body: BackupRunRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
   | { @statusCode _: 202; @body body: BackupRunReceipt; }
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 409; @body body: ApiError; }

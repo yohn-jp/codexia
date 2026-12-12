@@ -32,6 +32,16 @@ export function httpContractHeaderName(operationId: string): string {
   return httpContractHeaderWireName(operationId).toLowerCase();
 }
 
+/** The one request header an operation pins to a single TypeSpec literal (Backup Console CSRF): Node lowercase name and required value. */
+export function httpContractLiteralHeader(operationId: string): { name: string; value: string } {
+  const route = httpContract.routes.find(candidate => candidate.operationId === operationId);
+  const properties = (route?.schema.headers as { properties?: Record<string, { enum?: string[] }> } | undefined)?.properties ?? {};
+  const literals = Object.entries(properties).filter(([, schema]) => schema.enum?.length === 1);
+  if (literals.length !== 1) throw new Error(`HTTP contract operation ${operationId} must declare exactly one literal request header`);
+  const [name, schema] = literals[0] as [string, { enum: string[] }];
+  return { name: name.toLowerCase(), value: schema.enum[0] as string };
+}
+
 // Preserve the existing wire/query distinction in build-time Ajv compilation.
 export function httpValidatorOptions(query: boolean) {
   return { removeAdditional: false, useDefaults: false, coerceTypes: query };
