@@ -41,16 +41,16 @@ jobs:
           set -euo pipefail
           image="$(sed -n 's/^Image=//p' deploy/quadlet/codexia-db.container)"
           [[ "$image" =~ ^docker\.io/library/postgres:17-bookworm@sha256:[a-f0-9]{64}$ ]]
-          docker run -d --name codexia-perf-postgres -p 127.0.0.1:5432:5432 \
+          source scripts/shared/podman.sh
+          codexia_podman_require_local_rootless
+          podman run -d --name codexia-perf-postgres -p 127.0.0.1:5432:5432 \
             -e POSTGRES_DB=codexia_perf_repowevidence -e POSTGRES_USER=codexia -e POSTGRES_PASSWORD=codexia \
-            --health-cmd 'pg_isready -U codexia -d codexia_perf_repowevidence' \
+            --health-cmd 'pg_isready -h 127.0.0.1 -U codexia -d codexia_perf_repowevidence' \
             --health-interval 5s --health-timeout 5s --health-retries 10 "$image"
-          for _ in $(seq 1 30); do
-            [[ "$(docker inspect --format '{{.State.Health.Status}}' codexia-perf-postgres)" == healthy ]] && exit 0
-            sleep 2
-          done
-          docker logs codexia-perf-postgres
-          exit 1
+          if ! timeout 60s podman wait --condition=healthy codexia-perf-postgres >/dev/null; then
+            podman logs codexia-perf-postgres
+            exit 1
+          fi
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.3
