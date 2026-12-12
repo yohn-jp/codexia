@@ -330,6 +330,7 @@ export async function runLocalBootstrap({ command, deps }) {
   let release = null;
   let outcome = null;
   let stopCode = null;
+  let releaseAction;
   const completedStages = [];
   const execute = async () => {
     try {
@@ -545,6 +546,7 @@ export async function runLocalBootstrap({ command, deps }) {
         return EXIT.NEEDS_ACTION;
       }
       const failure = describeFailure(error);
+      if (failure.reason === 'RELEASE_SIGNATURE_INVALID') releaseAction = failure.next;
       ui.error ? ui.error('失敗') : ui.notice('失敗');
       (ui.lines ?? (lines => lines.forEach(line => ui.notice(line))))([...failure.lines, `次の操作: ${failure.next}`]);
       diagnostics?.record({ id: 'session', stage: 'session', status: 'FAILED', reason: failure.reason, detail: failure.lines.join(' / '),
@@ -576,7 +578,7 @@ export async function runLocalBootstrap({ command, deps }) {
     evidence: { revokedTokens: revoked, unrevokedTokens: unrevoked },
     next: unknown ? 'Cloudflare Account tokenと作業領域の残存を確認してから再実行する' : null });
   const finalStatus = unknown && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
-  if (command === 'run') summarizeRun({ ui, deps, status: finalStatus, outcome, completedStages, cleanupUnknown: unknown, stopCode });
+  if (command === 'run') summarizeRun({ ui, deps, status: finalStatus, outcome, completedStages, cleanupUnknown: unknown, stopCode, releaseAction });
   return finalStatus;
 }
 
@@ -588,7 +590,7 @@ const STATUS_WORD = { 0: '完了', 1: '失敗', 2: '停止（承認または前�
  * One closing block: where the run ended, what is verified and what is not, the addresses the operator uses, and the
  * single next operation. ACTIVE is a verified observation of the running release; ACCEPTED is never claimed here.
  */
-function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnknown, stopCode }) {
+function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnknown, stopCode, releaseAction }) {
   const facts = deps.summaryFacts?.() ?? {};
   const awaiting = outcome === 'AWAITING_OWNER';
   const activated = outcome === 'ACTIVATED';
@@ -602,7 +604,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     `この実行で未実施・未検証: ${[
       activated ? null : '通常 Backend の有効化', '実環境の本番受入（#168 の独立確認。ここでは ACCEPTED としない）', '外部 MCP クライアントの到達（公開プロトコルを有効化した場合の実機確認）',
       cleanupUnknown ? '後始末（不明）' : null].filter(Boolean).join('、')}`,
-    `次の操作: ${status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? '上の手順で Owner が登録を済ませ、次で再開する → ' + resumeOf(deps) : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resumeOf(deps)}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resumeOf(deps)}` : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`}`,
+    `次の操作: ${releaseAction ?? (status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? '上の手順で Owner が登録を済ませ、次で再開する → ' + resumeOf(deps) : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resumeOf(deps)}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resumeOf(deps)}` : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`)}`,
   ];
   showNote(ui, 'Bootstrap の結果', lines);
 }

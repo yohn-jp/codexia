@@ -173,6 +173,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       return state.A === 'ready' && state.B === 'absent' ? 'converged' : 'pending';
     }
     if (phase === 'backend') {
+      if (mode === 'activation' && state.A !== 'ready') return 'unknown';
       if (axisUnknown(state, ['B', 'T'])) return 'unknown';
       return state.B === 'compatible' && fresh.host.backend?.writer?.image === admitted.certificate.image && state.T === 'none' ? 'converged' : 'pending';
     }

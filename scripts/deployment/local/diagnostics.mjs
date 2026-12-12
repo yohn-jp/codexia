@@ -86,6 +86,11 @@ const CHANGE_TEXT = { REPORTED: '変更の報告あり（途中まで適用済�
 export function describeFailure(error) {
   const failure = error?.diagnostic;
   const code = /^[A-Z][A-Z0-9_]{2,63}$/u.test(error?.code ?? '') ? error.code : null;
+  if (code === 'RELEASE_SIGNATURE_INVALID') {
+    return { reason: code, lines: [`認定 Release の署名検証に失敗（${code}）: ${redactText(error.message, 600)}`],
+      impact: 'Release を受け入れず、配備を停止しました',
+      next: '発行元に署名と認定 source の照合を依頼してください。修正版が必要な場合は公開後に README の install.sh から再開してください', evidence: {} };
+  }
   if (!failure || typeof failure !== 'object') {
     return { reason: code ?? 'STAGE_FAILED', lines: [redactText(error?.message ?? String(error), 600)], impact: '失敗した段階の変更有無は未確認（途中までの変更は否定できない）。実観測で収束を確認できた段だけが保持済みと扱える',
       next: error?.next ?? '詳細を確認し、実観測から再実行する', evidence: error?.task ? { failedTask: error.task } : {} };

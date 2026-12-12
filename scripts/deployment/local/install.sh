@@ -74,16 +74,25 @@ fetch_text() { curl --fail --location --silent --show-error --retry 2 --connect-
 
 resolve_release_tag() {
   [[ -z "$release_tag" ]] || return 0
-  release_tag="$(fetch_text "$GITHUB_API/repos/$repository/releases?per_page=100" | python3 -c '
+  local page=1
+  while :; do
+    release_tag="$(fetch_text "$GITHUB_API/repos/$repository/releases?per_page=100&page=$page" | python3 -c '
 import json, sys
-for release in json.load(sys.stdin):
+releases = json.load(sys.stdin)
+if not isinstance(releases, list):
+    sys.exit(1)
+for release in releases:
     names = {asset["name"] for asset in release.get("assets", [])}
     if not release["draft"] and not release["prerelease"] and release["tag_name"].startswith("bootstrap-v") \
             and "bootstrap-release.json" in names:
         print(release["tag_name"])
         break
 else:
-    sys.exit(1)')" || die "公開Bootstrap Releaseを取得できない（$repository）。--release-tag で指定できる"
+    if len(releases) != 100:
+        sys.exit(1)')" || die "公開Bootstrap Releaseを取得できない（$repository）。--release-tag で指定できる"
+    [[ -z "$release_tag" ]] || break
+    page=$((page + 1))
+  done
   [[ "$release_tag" =~ ^bootstrap-v[0-9A-Za-z._-]+$ ]] || die "Release tag の形式が不正"
 }
 
