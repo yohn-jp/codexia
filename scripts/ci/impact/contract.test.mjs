@@ -894,7 +894,7 @@ test('Repowise native service image is deterministically derived from the Quadle
   const service = definition.jobs['runtime-evidence'].services.postgres;
   assert.equal(service.image, expected);
   // Changing only the source must regenerate this derived service pin.
-  const changedSource = source.replace(/^Image=.*$/mu, 'Image=docker.io/library/postgres:17-bookworm@sha256:' + 'f'.repeat(64));
+  const changedSource = source.replace(/^Image=.*$/mu, `Image=docker.io/library/postgres:17-bookworm@sha256:${'f'.repeat(64)}`);
   const generated = synchronizeRepowisePostgres(content, changedSource);
   assert.notEqual(generated, content);
   assert.equal(parse(generated).jobs['runtime-evidence'].services.postgres.image, /^Image=(\S+)$/mu.exec(changedSource)?.[1]);

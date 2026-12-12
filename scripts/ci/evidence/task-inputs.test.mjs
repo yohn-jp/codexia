@@ -146,7 +146,7 @@ test('a historical task closure uses package manager and PostgreSQL pins from it
   assert.notEqual(current.toolchain, historical.toolchain);
   const quadlet = path.join(root, 'deploy/quadlet/codexia-db.container');
   const original = await readFile(quadlet, 'utf8');
-  await writeFile(quadlet, original.replace(/^Image=.*$/mu, 'Image=docker.io/library/postgres:17-bookworm@sha256:' + '1'.repeat(64)));
+  await writeFile(quadlet, original.replace(/^Image=.*$/mu, `Image=docker.io/library/postgres:17-bookworm@sha256:${'1'.repeat(64)}`));
   await git(root, 'add', 'deploy/quadlet/codexia-db.container');
   await git(root, 'commit', '-qm', 'new PostgreSQL pin');
   assert.deepEqual(captureTaskInputClosure(input), historical);
