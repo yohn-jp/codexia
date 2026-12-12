@@ -62,11 +62,11 @@ setpriv --reuid="$uid" --regid="$uid" --init-groups env HOME="$(getent passwd co
 code=$?
 set -e
 echo "doctor exit code: $code" >>/logs/doctor.log
-# 到達境界: パッケージ・実行環境・固定ツール・契約ファイルは成立し、残る要対応は構成済みVMでのみ満たせる観測（sudo・runtime dir・State）だけである。
+# 到達境界: systemd・linger・sudoを備えるVMで、doctorの必須検査（パッケージ・実行環境・固定ツール・契約・特権・資格tmpfs）は全て成立し終了コード0となる（未収束の配備資源はPENDING）。
 for id in package.integrity runtime.node runtime.npm platform.ubuntu-2604-x64 runtime.service-identity tool.ansible-playbook tool.git tool.flock tool.gh repository.contract; do
   grep -q "^\[OK\] $id:" /logs/doctor.log || { echo "doctor: $id がOKではない" >&2; cat /logs/doctor.log >&2; exit 1; }
 done
-[[ "$code" == 2 ]]
+[[ "$code" == 0 ]]
 # systemd・logind があるため、導入入口が有効化したlingerでサービスアカウントのtmpfs実行時ディレクトリが成立する。
 [[ "$(loginctl show-user codexia --property=Linger --value)" == yes ]]
 for _ in $(seq 60); do [[ -d "/run/user/$uid" ]] && break; sleep 1; done
