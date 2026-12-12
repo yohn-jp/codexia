@@ -303,7 +303,7 @@ MID: 349ea84c87de4f63a637729d4b918f2a
 STATEMENT: >>>
 Renovateは最新版の検出と変更PR作成を担当し、採用判断・実行時受入・マージ認定を代行しない。下記は`renovate.json`の唯一の入力であり、`scripts/verification/dependencies/renovate-policy.mjs --check` が一致を確認する。すべての直接依存に既定の「サポートされる最新安定版を検証後に採用」を適用し、理由がある例外と連動更新だけを個別に列挙する。 互換性阻害が既知のJS依存は`dependencyDashboardApproval`で更新候補を表示したままPR生成を停止し、明示承認された場合のみ連動グループ単位で受入する。実際の版・digestはマニフェスト、lockfile、供給manifestに従い、固定値を本欄に複製しない。
 
-安全な自動マージにはGitHub rulesetで必須Certificationの強制、対象テストの網羅、bot認証・実PRのCI受入が必要である。未充足の間は`automerge:false`でfail-closedとする。GitHub Actions lock、OCI digest、OpenTofuの署名済み供給manifest等は、単なるバージョン置換で正本を更新できないため自動PRを抑止する。これらの最新版検出・固定の理由は機械生成レポートと本台帳で継続管理する。認証に使用するGitHub Appのinstallation tokenは短寿命とし、GitHub Actions内で都度発行する。 Workflowは毎週月曜12:17 JSTと手動で実行する。Secrets `RENOVATE_APP_ID`・`RENOVATE_APP_PRIVATE_KEY`（推奨）でinstallation tokenを発行するか、専用bot PATを`RENOVATE_TOKEN`として用意する。通常の`GITHUB_TOKEN`はPR作成後のCI起動を保証しないため採用しない。資格情報がない場合はfail-closed。Dependabotのversion updatesはRenovateの実PR生成・必要CIの正常起動・重複防止の受入後に停止済みである。Dependabot alertsとsecurity updatesはリポジトリ設定の独立機能であり、この停止の対象ではない。main rulesetでCertificationを強制する前にautomergeを有効化してはならない。mainの必須4チェックとstrict（最新mainへの追従）が有効な場合に限り、`parse5`と`@types/node`のdevDependency Patchを限定的に自動マージする。他の更新は個別受入とし、認定証拠を省略しない。
+安全な自動マージにはGitHub rulesetで必須Certificationの強制、対象テストの網羅、bot認証・実PRのCI受入が必要である。未充足の間は`automerge:false`でfail-closedとする。GitHub Actions lock、OCI digest、OpenTofuの署名済み供給manifest等は、単なるバージョン置換で正本を更新できないため自動PRを抑止する。これらの最新版検出・固定の理由は機械生成レポートと本台帳で継続管理する。認証に使用するGitHub Appのinstallation tokenは短寿命とし、GitHub Actions内で都度発行する。 Workflowは6時間ごと（UTC 03:17、09:17、15:17、21:17）、設定変更時および手動で実行する。通常更新は同時10 PR/branchを上限とし、PRを直ちに作成して認定を開始する。npmの通常更新は最新安定版を優先し、3日間のrelease ageをパッケージマネージャーによるlockfile解決にも適用する。GitHub脆弱性アラートによる修正PRは通常の待機・生成上限から独立させ、最新修正版を優先し、認定前に自動マージしない。npmのlockfile maintenanceを毎週月曜UTC 03:00〜09:59に実施し、独立したcf供給lockfileは署名・provenance・SRIとの連動受入が成立するまで除外する。Secrets `RENOVATE_APP_ID`・`RENOVATE_APP_PRIVATE_KEY`（推奨）でinstallation tokenを発行するか、専用bot PATを`RENOVATE_TOKEN`として用意する。通常の`GITHUB_TOKEN`はPR作成後のCI起動を保証しないため採用しない。資格情報がない場合はfail-closed。Dependabotのversion updatesはRenovateの実PR生成・必要CIの正常起動・重複防止の受入後に停止済みである。Dependabot alertsとsecurity updatesはリポジトリ設定の独立機能であり、この停止の対象ではない。main rulesetでCertificationを強制する前にautomergeを有効化してはならない。mainの必須4チェックとstrict（最新mainへの追従）が有効な場合に限り、`parse5`と`@types/node`のdevDependency Patchを限定的に自動マージする。他の更新は個別受入とし、認定証拠を省略しない。更新候補の保留はDependency Dashboardで再評価し、阻害が解消したものから承認制を解除する。生成されたrenovate.jsonを単独編集するConfig Migration PRは採用せず、移行は本正本で行う。
 
 codexia-renovate-config-v1
 ```json
@@ -317,8 +317,8 @@ codexia-renovate-config-v1
   "automerge": false,
   "platformAutomerge": false,
   "automergeType": "pr",
-  "prConcurrentLimit": 3,
-  "branchConcurrentLimit": 3,
+  "prConcurrentLimit": 10,
+  "branchConcurrentLimit": 10,
   "minimumReleaseAge": "3 days",
   "labels": [
     "dependencies"
@@ -464,11 +464,11 @@ codexia-renovate-config-v1
       "dependencyDashboardApproval": true
     },
     {
-      "description": "脆弱性対応: transformers経由のsharp overrideは修正版固定を証明するまで解除しない",
+      "description": "脆弱性対応: sharp overrideの修正版固定を維持した更新PRを生成し、native依存とlockfileを検証する",
       "matchPackageNames": [
         "sharp"
       ],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": false
     },
     {
       "description": "Pythonのuv生成hash-lockと実行時受入を再生成できるまではrequirements.inの単独PRを禁止",
@@ -497,6 +497,27 @@ codexia-renovate-config-v1
         "patch"
       ],
       "automerge": true
+    },
+    {
+      "description": "供給網制約: cfの独立npm lockfileは署名・provenance・SRIとの連動受入が必要",
+      "matchFileNames": [
+        "deploy/opentofu/supply/cf-runtime/**"
+      ],
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Renovate実行版の更新候補はAction lock・実行認定と合わせて受入",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "renovatebot/renovate"
+      ],
+      "enabled": true,
+      "dependencyDashboardApproval": true
     }
   ],
   "ignorePaths": [
@@ -507,7 +528,34 @@ codexia-renovate-config-v1
     "dependencyDashboardApproval": true
   },
   "automergeStrategy": "merge-commit",
-  "rebaseWhen": "behind-base-branch"
+  "rebaseWhen": "behind-base-branch",
+  "prHourlyLimit": 0,
+  "prCreation": "immediate",
+  "respectLatest": true,
+  "ignoreUnstable": true,
+  "minimumReleaseAgePackageManagerSync": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "dependencies",
+      "security"
+    ],
+    "minimumReleaseAge": null,
+    "dependencyDashboardApproval": false,
+    "prCreation": "immediate",
+    "vulnerabilityFixStrategy": "highest",
+    "automerge": false,
+    "prConcurrentLimit": 0
+  },
+  "npm": {
+    "lockFileMaintenance": {
+      "enabled": true,
+      "schedule": [
+        "* 3-9 * * 1"
+      ],
+      "automerge": false
+    }
+  }
 }
 ```
 <<<
