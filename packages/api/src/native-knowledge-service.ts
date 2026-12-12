@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { PUBLISHING_CHANGESET_SOURCE } from "@codexia/persistence-contracts";
+import {
+  ASSERTION_STATUSES, EVIDENCE_ROLES, EVIDENCE_STATUSES, KNOWLEDGE_ALIAS_STATUSES, KNOWLEDGE_NODE_STATUSES,
+  KNOWLEDGE_RELATION_STATUSES, MENTION_STATUSES, PUBLISHING_CHANGESET_SOURCE,
+} from "@codexia/persistence-contracts";
 import type {
   ActorId, AssertionId, ChangeSet, ChangeSetApplicationResult, ChangeSetId, ChangeSetOperation,
   ChangeSetReadSetEntry, ChangeSetResource, ChangeSetWriteSetEntry, CreateChangeSetCommand,
@@ -179,13 +182,13 @@ export async function proposeNativeKnowledgeChange(input: ProposeNativeKnowledge
   const confidence = z.number().min(0).max(1).nullable();
   const scope = { projectId: id };
   const schema = z.discriminatedUnion("type", [
-    z.object({ type: z.literal("knowledge.node.save"), command: z.object({ ...scope, id, type: nonempty, name: nonempty, attributes: object, status: z.enum(["proposed", "confirmed", "retired"]), expectedVersion: version }).strict() }).strict(),
-    z.object({ type: z.literal("knowledge.alias.save"), command: z.object({ ...scope, id, nodeId: id, surface: nonempty, normalized: nonempty, scope: nonempty.nullable(), status: z.enum(["proposed", "confirmed", "ambiguous", "retired"]) }).strict() }).strict(),
-    z.object({ type: z.literal("knowledge.relation.save"), command: z.object({ ...scope, id, sourceId: id, targetId: id, type: nonempty, attributes: object, validity: object, status: z.enum(["proposed", "confirmed", "rejected", "retired"]), expectedVersion: version }).strict() }).strict(),
-    z.object({ type: z.literal("evidence.anchor.save"), command: z.object({ ...scope, id, documentId: id, revisionId: id, fromUtf16: z.number().int().nonnegative().safe(), toUtf16: z.number().int().positive().safe(), quoteSha256: z.string().regex(/^[0-9a-f]{64}$/), status: z.enum(["proposed", "confirmed", "needs_review", "orphaned"]), expectedVersion: version }).strict() }).strict(),
-    z.object({ type: z.literal("evidence.mention.save"), command: z.object({ ...scope, evidenceId: id, nodeId: id, status: z.enum(["proposed", "confirmed", "ambiguous", "rejected"]), source: nonempty, confidence, extractorVersion: nonempty.nullable() }).strict() }).strict(),
-    z.object({ type: z.literal("evidence.assertion.save"), command: z.object({ ...scope, id, proposition: object, modality: nonempty, perspective: nonempty, narrativeTime: object, confidence, status: z.enum(["proposed", "confirmed", "rejected", "retired"]), expectedVersion: version }).strict() }).strict(),
-    z.object({ type: z.literal("evidence.assertion.link"), command: z.object({ ...scope, assertionId: id, evidenceId: id, role: z.enum(["supports", "contradicts", "quotes", "context"]) }).strict() }).strict(),
+    z.object({ type: z.literal("knowledge.node.save"), command: z.object({ ...scope, id, type: nonempty, name: nonempty, attributes: object, status: z.enum(KNOWLEDGE_NODE_STATUSES), expectedVersion: version }).strict() }).strict(),
+    z.object({ type: z.literal("knowledge.alias.save"), command: z.object({ ...scope, id, nodeId: id, surface: nonempty, normalized: nonempty, scope: nonempty.nullable(), status: z.enum(KNOWLEDGE_ALIAS_STATUSES) }).strict() }).strict(),
+    z.object({ type: z.literal("knowledge.relation.save"), command: z.object({ ...scope, id, sourceId: id, targetId: id, type: nonempty, attributes: object, validity: object, status: z.enum(KNOWLEDGE_RELATION_STATUSES), expectedVersion: version }).strict() }).strict(),
+    z.object({ type: z.literal("evidence.anchor.save"), command: z.object({ ...scope, id, documentId: id, revisionId: id, fromUtf16: z.number().int().nonnegative().safe(), toUtf16: z.number().int().positive().safe(), quoteSha256: z.string().regex(/^[0-9a-f]{64}$/), status: z.enum(EVIDENCE_STATUSES), expectedVersion: version }).strict() }).strict(),
+    z.object({ type: z.literal("evidence.mention.save"), command: z.object({ ...scope, evidenceId: id, nodeId: id, status: z.enum(MENTION_STATUSES), source: nonempty, confidence, extractorVersion: nonempty.nullable() }).strict() }).strict(),
+    z.object({ type: z.literal("evidence.assertion.save"), command: z.object({ ...scope, id, proposition: object, modality: nonempty, perspective: nonempty, narrativeTime: object, confidence, status: z.enum(ASSERTION_STATUSES), expectedVersion: version }).strict() }).strict(),
+    z.object({ type: z.literal("evidence.assertion.link"), command: z.object({ ...scope, assertionId: id, evidenceId: id, role: z.enum(EVIDENCE_ROLES) }).strict() }).strict(),
   ]);
   const parsed = z.array(schema).safeParse(input.operations);
   if (!parsed.success) throw new NativeKnowledgeServiceError("invalid_input", "Native operation contains malformed or unauthorized fields");
