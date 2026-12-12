@@ -32,25 +32,24 @@ jobs:
       BENCH_REPEATS: '20'
       BENCH_TIMEOUT_MS: '600000'
       CODEXIA_PERF_POOL_MAX: '10'
+    services:
+      postgres:
+        image: docker.io/library/postgres@sha256:f4b419e350fd98d4a8429603295208976dea4c8fb8326d818d346d3e29f1db6f
+        env:
+          POSTGRES_DB: codexia_perf_repowevidence
+          POSTGRES_USER: codexia
+          POSTGRES_PASSWORD: codexia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U codexia -d codexia_perf_repowevidence"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Start the canonical PostgreSQL service
-        run: |
-          set -euo pipefail
-          image="$(sed -n 's/^Image=//p' deploy/quadlet/codexia-db.container)"
-          [[ "$image" =~ ^docker\.io/library/postgres:17-bookworm@sha256:[a-f0-9]{64}$ ]]
-          source scripts/shared/podman.sh
-          codexia_podman_require_local_rootless
-          podman run -d --name codexia-perf-postgres -p 127.0.0.1:5432:5432 \
-            -e POSTGRES_DB=codexia_perf_repowevidence -e POSTGRES_USER=codexia -e POSTGRES_PASSWORD=codexia \
-            --health-cmd 'pg_isready -h 127.0.0.1 -U codexia -d codexia_perf_repowevidence' \
-            --health-interval 5s --health-timeout 5s --health-retries 10 "$image"
-          if ! timeout 60s podman wait --condition=healthy codexia-perf-postgres >/dev/null; then
-            podman logs codexia-perf-postgres
-            exit 1
-          fi
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version

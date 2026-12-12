@@ -34,6 +34,7 @@ import { createWorkspaceGraph } from './workspace-graph.mjs';
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
   'scripts/shared/podman.sh',
+  'scripts/shared/postgres-image.mjs',
   'deploy/quadlet/codexia-db.container',
   '.dockerignore',
   '.github/workflows/full-model-oci-acceptance.yml',

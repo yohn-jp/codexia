@@ -13,9 +13,10 @@ import { buildIdentity, hashTree, sourceIdentity, writeNewJsonResult } from './c
 import { generate } from './dataset.mjs';
 import { assertSyntheticSamples } from './k6-evidence.mjs';
 import { startFixture } from './k6-fixture.mjs';
+import { parsePostgresImage } from '../shared/postgres-image.mjs';
 
 const exec = promisify(execFile);
-const postgresImage = /^Image=(\S+)$/mu.exec(readFileSync(new URL('../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8'))?.[1];
+const postgresImage = parsePostgresImage(readFileSync(new URL('../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8'));
 const docker = (args, env) => exec('docker', ['--host', 'unix:///var/run/docker.sock', ...args],
   { timeout: 60_000, env });
 const k6Version = '2.4.0';

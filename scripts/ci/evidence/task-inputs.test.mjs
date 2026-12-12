@@ -256,6 +256,8 @@ test('browser input proofs bind the Chromium image for every lane', async t => {
   const digestsFile = path.join(mutatedRoot, 'scripts/ci/browser/image-digests.mjs');
   const digests = await readFile(digestsFile, 'utf8');
   await writeFile(digestsFile, digests.replace(PLAYWRIGHT_IMAGE_DIGESTS.chromium, `sha256:${'f'.repeat(64)}`));
+  await mkdir(path.join(mutatedRoot, 'scripts/shared'), { recursive: true });
+  await cp(new URL('../../shared/postgres-image.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/shared/postgres-image.mjs'));
   await mkdir(path.join(mutatedRoot, 'scripts/architecture'), { recursive: true });
   await cp(new URL('../../architecture/constants.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/architecture/constants.mjs'));
   await mkdir(path.join(mutatedRoot, 'scripts/strictdoc'), { recursive: true });

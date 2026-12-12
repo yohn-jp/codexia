@@ -66,10 +66,7 @@ jobs:
         id: postgres
         run: |
           set -euo pipefail
-          mapfile -t images < <(sed -n 's/^Image=//p' deploy/quadlet/codexia-db.container)
-          [[ ${#images[@]} -eq 1 ]]
-          image="${images[0]}"
-          [[ "$image" =~ ^docker\.io/library/postgres:17-bookworm@sha256:[a-f0-9]{64}$ ]]
+          image="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { parsePostgresImage } from "./scripts/shared/postgres-image.mjs"; console.log(parsePostgresImage(readFileSync("deploy/quadlet/codexia-db.container", "utf8")))')"
           echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Select affected validations
         id: select

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { parsePostgresImage } from "../../shared/postgres-image.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const POLICY_FILE = "docs/architecture/DEPENDENCY-POLICY.sdoc";
@@ -114,10 +115,7 @@ function supplyChainPins() {
   add(oras, "ORAS", orasVersion, "toolchain", [orasChecksum]);
   const tools = JSON.parse(load(toolchainPath));
   const quadletPath = "deploy/quadlet/codexia-db.container";
-  const postgresImage = /^Image=(\S+)$/m.exec(load(quadletPath))?.[1];
-  if (!/^.+@sha256:[0-9a-f]{64}$/u.test(postgresImage ?? "")) {
-    throw new Error("PostgreSQL OCI image must have a pinned digest");
-  }
+  const postgresImage = parsePostgresImage(load(quadletPath));
   add(quadletPath, "postgresImage", postgresImage, "oci");
   for (const [name, entry, family] of [
     ["pgTAP", tools.pgtap, "verification"],

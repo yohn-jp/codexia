@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { parsePostgresImage } from "../../scripts/shared/postgres-image.mjs";
 import { isRealDirectory, validateImageReference, validateModelCachePath, validateOciEngine } from "./model-oci-lifecycle-arguments.mjs";
 
 const execFile = promisify(execFileCallback);
@@ -206,7 +207,7 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
     await run(podman, ["run", "--detach", "--name", databaseName, "--network", network,
       "--env", "POSTGRES_USER=codexia", "--env", "POSTGRES_DB=codexia_test",
       "--env", "POSTGRES_PASSWORD=" + databasePassword,
-      (await readFile(join(root, "deploy/quadlet/codexia-db.container"), "utf8")).match(/^Image=(\S+)$/mu)?.[1]], {timeout:120_000});
+      parsePostgresImage(await readFile(join(root, "deploy/quadlet/codexia-db.container"), "utf8"))], {timeout:120_000});
     databaseStarted = true;
     let ready = false;
     for (let attempt = 0; attempt < 60; attempt++) {
