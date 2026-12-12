@@ -478,9 +478,9 @@ test('StrictDoc authority selects trace proof and the requirement register also 
     assert.deepEqual(
       selected.groups,
       requirementRegister
-        ? ['unit-root', 'unit-db', 'types-tests', 'types-trace']
+        ? ['unit-db', 'unit-modules', 'types-tests', 'types-trace']
         : uxAuthority
-          ? ['unit-root', 'types-tests', 'types-trace']
+          ? ['unit-modules', 'types-tests', 'types-trace']
           : architectureAuthority
             ? ['unit-architecture', 'types-tests', 'types-trace']
             : toolingAcceptance
@@ -790,7 +790,7 @@ test('impact selection is independent of proof availability; unknown diffs still
   const unknown = createVerificationPlan({ ...input, files: null });
   assert.equal(unknown.mode, 'full');
   assert.deepEqual(unknown.tasks, VERIFICATION_TASKS);
-  assert.deepEqual(JSON.parse(verificationPlanOutputs(unknown).unit), ['core', 'root', 'api', 'db', 'modules', 'architecture']);
+  assert.deepEqual(JSON.parse(verificationPlanOutputs(unknown).unit), ['core', 'api', 'db', 'modules', 'architecture']);
   assert.deepEqual(createVerificationPlan({ ...input, files: ['unknown.js'] }).tasks, NON_SWIFT_TASKS);
   assert.equal(createVerificationPlan({ ...input, files: ['docs/authoring.sdoc'], event: 'push' }).mode, 'full');
 });
@@ -1235,6 +1235,7 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'ios/CodexiaTransport/normalize-openapi.py',
       'packages/http-contract/openapi/codexia.openapi.yaml',
       'packages/http-contract/src/main.tsp',
+      'packages/http-contract/scripts/persisted-json-input.mjs',
       'packages/http-contract/package.json',
       'pnpm-lock.yaml',
       'pnpm-workspace.yaml',

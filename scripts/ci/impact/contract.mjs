@@ -7,7 +7,7 @@ export function isOpenApiGenerationInput(file) {
     httpToolchainInputs.has(file) ||
     file === 'packages/http-contract/tspconfig.yaml' ||
     (file.startsWith('packages/http-contract/src/') && file.endsWith('.tsp')) ||
-    /^packages\/http-contract\/scripts\/(?:generate-openapi|generated-file)\.mjs$/u.test(file)
+    /^packages\/http-contract\/scripts\/(?:generate-openapi|generated-file|persisted-json-input)\.mjs$/u.test(file)
   );
 }
 /** @param {string} file */
@@ -134,14 +134,18 @@ export const VERIFICATION_TASKS = [
 // task owns a separate fixture; the visual measurement runs without any sibling.
 export const VERIFICATION_GROUPS = {
   biome: ['biome-ci'],
-  'unit-core': ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'http-contract'].map(id => `unit-${id}`),
-  // Root integration has its own database and workspace; it need not wait for Core's unit suites.
-  'unit-root': ['unit-root'],
+  // Keep the existing runner budget: move root integration to the module lane,
+  // and the longer app/speaker suites to Core to balance the two lanes.
+  'unit-core': ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'http-contract', 'app', 'speaker'].map(
+    id => `unit-${id}`,
+  ),
   // API unit tests and protocol proofs run on separate runners. The DB lane
   // shares their API build prerequisites and serializes its isolated fixtures.
   'unit-api': ['unit-api'],
   'unit-db': ['db-contract', ...Object.keys(CONFORMANCE_TASKS)],
-  'unit-modules': ['app', ...WORKSPACES.filter(item => item.path.startsWith('modules/')).map(item => item.id)].map(id => `unit-${id}`),
+  'unit-modules': ['root', ...WORKSPACES.filter(item => item.path.startsWith('modules/') && item.id !== 'speaker').map(item => item.id)].map(
+    id => `unit-${id}`,
+  ),
   'unit-architecture': ['architecture-g5', 'swift-linux'],
   'types-sources': [...TYPECHECK_TARGETS.map(item => `typecheck-${item.id}`), 'safety'],
   'types-tests': [...TEST_TYPECHECK_SCOPES.map(id => `test-types-${id}`), 'coverage'],

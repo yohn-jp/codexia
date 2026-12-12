@@ -365,6 +365,7 @@ test('generator inputs select source-to-consumer validation even when generated 
     'packages/http-contract/tspconfig.yaml',
     'packages/http-contract/scripts/generate-openapi.mjs',
     'packages/http-contract/scripts/generated-file.mjs',
+    'packages/http-contract/scripts/persisted-json-input.mjs',
   ]) {
     const plan = createVerificationPlan({ files: [file], event: 'pull_request', sha: 'a'.repeat(40), base: 'b'.repeat(40) });
     assert.equal(plan.mode, 'affected');
