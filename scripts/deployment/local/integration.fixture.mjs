@@ -97,12 +97,12 @@ export function scenario(kind) {
   const database = { state: 'initialized', clusterId: '123', schemaFingerprint, authState: 'ready', authSchemaSha256: schema, ownerBindingSha256: digest('d') };
   const old = { ...frontendIdentity, version: '0.1.1' };
   const worlds = {
-    r8: { host: { H: 'ready', database, backend: { state: 'running', writer: { image: installedImage, identity: oldIdentity, authMode: 'better-auth' } } },
+    r8: { host: { H: 'ready', database, backend: { state: 'running', writer: { image: installedImage, identity: oldIdentity, authMode: 'better-auth' } }, topology: { systemUnits: { gateState: 'open' } } },
       edge: { deployment: { versionId: 'v1' }, frontendState: 'running', frontend: old, backend: { name: 'codexia', version: '0.1.1', profile: 'full', apiEpoch: 1, standaloneOAuth: true } } },
     r5: { host: { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image, databaseOid: '456',
       bootstrapIntent: { clusterId: '123', databaseOid: '456', image: certificate.image },
       ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false } },
-    backend: { state: 'setup' }, topology: { secretHashes: { 'codexia-auth-secret': h('1') } } },
+    backend: { state: 'setup' }, topology: { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'open' } } },
       edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null, routesReady: true, publicProtocolEnabled: false } },
     r4: { host: { H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' }, topology: {} },
       edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null } },

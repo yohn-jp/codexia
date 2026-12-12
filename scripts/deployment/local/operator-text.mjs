@@ -35,6 +35,7 @@ const BLOCKER = {
   'recovery-plan-required': '復旧計画が必要です',
   'held-schema-change-mismatch': '中断した DDL 適用は別のリリース向けです。同じリリースで再計画するか、明示復元してください',
   'unverified-fresh-installation': '新規インストールを確認できません',
+  'unverified-bootstrap-publication': '初回公開の安全性を確認できません。公開ゲート・保護経路・Owner引渡し状態を確認してください',
 };
 export const describeBlockers = codes => codes.map(code => BLOCKER[code] ?? `未分類の阻害要因（${text(code)}）`);
 

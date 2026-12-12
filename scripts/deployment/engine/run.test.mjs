@@ -66,17 +66,17 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
   const flags = {};
   let intent = 'update'; let evidenceFlags = {}; let bootstrap = {};
   if (mode === 'update') {
-    world.host = { H: 'ready', database, backend: backendRunning(installedImage, oldIdentity) };
+    world.host = { H: 'ready', database, backend: backendRunning(installedImage, oldIdentity), topology: { systemUnits: { gateState: 'open' } } };
     world.edge = { ...frontendRunning('0.1.1'), backend: publicBackend(oldIdentity) };
   } else if (mode === 'activation') {
     intent = 'install'; evidenceFlags = { initialInstall: true, databaseUse: true };
     world.host = { H: 'ready', database: { ...database, databaseOid: '456', settingsSha256: h('e'), setupImage: certificate.image,
       bootstrapIntent: { clusterId: '123', databaseOid: '456', image: certificate.image } }, backend: { state: 'absent' },
-    topology: { secretHashes: { 'codexia-auth-secret': h('1') } } };
+    topology: { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'closed' } } };
     world.edge = { ...frontendRunning('0.1.2'), backend: null };
   } else if (mode === 'r5') {
     intent = 'install'; bootstrap = { bootstrapMode: 'publish-frontend' };
-    world.host = { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image }, backend: { state: 'setup' }, topology: {} };
+    world.host = { H: 'ready', database: { ...database, authState: 'pending', setupImage: certificate.image }, backend: { state: 'setup' }, topology: { systemUnits: { gateState: 'open' } } };
     world.edge = { deployment: null, frontendState: 'absent', frontend: null, backend: null };
   } else if (mode === 'bootstrap') {
     intent = 'install'; bootstrap = { initializeDatabase: true };
@@ -127,6 +127,7 @@ function ports(s, calls, hooks = {}) {
       await hooks[stage]?.(lock, vars);
       if (stage === 'deploy') {
         s.world.host.backend = { state: 'running', writer: { image: s.certificate.image, identity: s.certificate.identity, authMode: 'better-auth' } };
+        s.world.host.topology.systemUnits = { ...s.world.host.topology.systemUnits, gateState: 'open' };
         s.world.edge.backend = { name: 'codexia', version: s.certificate.identity.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true };
         if (s.mode === 'activation') s.world.host.database.authState = 'ready';
       }
@@ -535,7 +536,7 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
   try {
     // The Frontend already serves the certified candidate; the grant has not been issued yet.
     s.world.edge = { deployment: { versionId: 'v1' }, frontendState: 'running', frontend: { ...s.frontendIdentity }, backend: null, routesReady: true, publicProtocolEnabled: false };
-    s.world.host.topology = { secretHashes: { 'codexia-auth-secret': h('1') } };
+    s.world.host.topology = { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'open' } };
     s.world.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false };
     const { planFromObservations } = await import('../preflight/observe.mjs');
     const planned = planFromObservations({ ...s.observation(), candidateBackend: s.certificate, candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
@@ -561,6 +562,17 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
     assert.match(seen[0].vars.codexia_owner_setup_age_recipient, /^age1/u);
     assert.match(seen[0].vars.codexia_expected_owner_secret_set_sha256, /^[a-f0-9]{64}$/u);
     assert.ok(Number.isInteger(seen[0].vars.codexia_host_lock_holder_pid));
+  } finally { cleanup(); }
+});
+
+test('first activation cannot report VERIFIED with the gate still closed after deploy', async () => {
+  const { s, state, cleanup } = setup('activation');
+  try {
+    const result = await run(s, state, [], { onObserve: () => {
+      if (s.world.host.backend.state === 'running') s.world.host.topology.systemUnits.gateState = 'closed';
+    } });
+    assert.equal(result.phases.backend, 'UNKNOWN', JSON.stringify(result));
+    assert.equal(result.verdict, 'UNKNOWN');
   } finally { cleanup(); }
 });
 

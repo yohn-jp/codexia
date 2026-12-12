@@ -76,10 +76,14 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     const diagnostics = createDiagnostics({ command: 'run' });
     s.deps.diagnostics = diagnostics;
     s.deps.ui.approve = async () => true;
+    s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
     const observe = s.deps.observeWorld;
+    let failPublication = true;
+    let openGate = false;
     s.deps.observeWorld = async () => {
       const observed = await observe();
-      if (observed.host.H === 'ready') observed.edge.routesReady = false;
+      if (observed.host.H === 'ready' && failPublication) observed.edge.routesReady = false;
+      if (openGate) observed.host.topology.systemUnits.gateState = 'open';
       return observed;
     };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
@@ -87,6 +91,25 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     assert.ok(diagnostics.records().some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
     assert.ok(!diagnostics.records().some(entry => entry.id === 'phase.connector' && entry.status === 'VERIFIED'));
     assert.ok(diagnostics.records().some(entry => entry.reason === 'CONNECTOR_UNVERIFIED'));
+
+    // An open gate is not a safe R4 continuation, even if the connector itself is healthy.
+    openGate = true;
+    s.deps.ui.approve = async () => assert.fail('An open gate must not admit a stage');
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
+    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap', 'connector']);
+    openGate = false;
+
+    // The same failed observation on a new run must re-enter R4, not publish the Frontend.
+    const approvals = [];
+    s.deps.ui.approve = async request => {
+      approvals.push(request.id);
+      if (request.id === 'connector-install') failPublication = false;
+      return true;
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.deepEqual(approvals, ['connector-install']);
+    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap', 'connector', 'connector']);
+    assert.equal(s.uploads.length, 0);
   } finally { s.cleanup(); }
 });
 
@@ -457,6 +480,28 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
     assert.equal(s.calls().length, callsBefore, 'no Ansible stage (base, connector) is placed again');
     assert.equal(fs.readFileSync(path.join(work, 'tofu.log'), 'utf8'), tofuLogBefore, 'no re-import, plan or apply runs against the converged State');
     assert.ok(hostLockFree(s.state));
+  } finally { s.cleanup(); }
+});
+
+test('R5 preparation cannot verify an open gate or admit the next activation', async () => {
+  const s = scenario('r5');
+  try {
+    s.deps.ui.approve = async () => true;
+    s.deps.ownerAgeRecipient = recipientA;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    const registered = s.readWorld();
+    registered.host.database.authState = 'unprepared';
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+    const observe = s.deps.observeWorld;
+    s.deps.observeWorld = s.deps.ports.observe = async (...args) => {
+      const observed = await observe(...args);
+      if (observed.host.database.authState === 'ready') observed.host.topology.systemUnits.gateState = 'open';
+      return observed;
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.deepEqual(s.calls().map(call => call.vars.codexia_owner_setup_operation), ['owner-setup', 'prepare-activation']);
   } finally { s.cleanup(); }
 });
 

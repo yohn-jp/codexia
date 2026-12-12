@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { approvalDigest } from './approvals.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
+import { r4PublicationReady } from '../preflight/observe.mjs';
 import { describeChanges } from '../engine/tofu.mjs';
 import { describeFailure, redactText, renderRecord } from './diagnostics.mjs';
 import { reportChecks } from './presentation.mjs';
@@ -277,8 +278,7 @@ export async function installConnector({ deps, target }) {
     const unverified = () => new UnknownState('CONNECTOR_UNVERIFIED', 'connector と保護された公開経路の収束を確認できませんでした',
       'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する');
     const { host, edge } = await deps.observeWorld().catch(() => { throw unverified(); });
-    if (host.H !== 'ready' || host.topology?.systemUnits?.gateState !== 'closed' || host.backend?.state !== 'absent' ||
-        edge.routesReady !== true || edge.publicProtocolEnabled !== false || edge.backend !== null) throw unverified();
+    if (!r4PublicationReady(host, edge)) throw unverified();
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
     return 'INSTALLED';
@@ -425,7 +425,7 @@ export async function runLocalBootstrap({ command, deps }) {
         ];
         if (!interactiveRun) for (const line of detail) ui.notice(line);
         const blockers = plan.blockers.filter(code => code !== 'approval-required');
-        deps.resumePrivileged = plan.observation.state.H !== 'ready';
+        deps.resumePrivileged = planRoute === 'R4' || plan.observation.state.H !== 'ready';
         diagnostics?.setActivation(plan.observation.state.A === 'ready' && plan.observation.state.B === 'compatible' ? 'ACTIVE' : 'NOT_ACTIVE');
         diagnostics?.record({ id: 'plan', stage: 'plan', status: ROUTES[shapeKey(plan)] ? 'VERIFIED' : 'NOT_RUN',
           reason: ROUTES[shapeKey(plan)] ? `PLAN_${idOf(shapeKey(plan))}` : 'PLAN_NOT_ADMITTED',

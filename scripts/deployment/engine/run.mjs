@@ -10,7 +10,7 @@ import { StateUnknown, reconcileLifecycle, runPhases, selectPhases } from './pha
 import { changeInfrastructure, withPrivateDirectory } from './tofu.mjs';
 import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { planFromObservations, publicFrontendEvidence } from '../preflight/observe.mjs';
+import { planFromObservations, publicFrontendEvidence, r4PublicationReady } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 
 const activationModes = Object.freeze({ activation: admitBackendActivation, adoption: admitBackendAdoption, recovery: admitBackendRecovery });
@@ -126,6 +126,9 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         // R5 owner enrollment: the certified setup image and the certified product contract must match the live edge.
         assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'Owner setup must use the certified installation image');
         ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin);
+        if (route !== 'prepare-activation' && fresh.state.B === 'absent') {
+          assert.ok(r4PublicationReady(fresh.host, fresh.edge), 'Initial publication requires the verified closed gate and protected ingress');
+        }
         // Owner setup opens enrollment only behind the certified canonical Frontend that the earlier R5 operation published.
         if (route !== 'publish-frontend') assertInitialFrontendReady(fresh.edge, candidateFrontend.identity);
       }
@@ -136,6 +139,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     }
     if (mode === 'activation') {
       assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'First activation must use the certified owner setup image');
+      assert.equal(fresh.host.topology?.systemUnits?.gateState, 'closed', 'First activation requires the verified closed publication gate');
     }
     const evidence = activationModes[mode]({ deployment: approved, current: fresh.plan, host: fresh.host, flags, now: fresh.now });
     return { ...fresh, evidence: mode === 'activation' ? evidence : { ...evidence, authSchemaQuery: fresh.authSchemaQuery } };
@@ -160,6 +164,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   };
   const phaseState = (phase, fresh) => {
     const { state, edge } = fresh;
+    const gate = fresh.host.topology?.systemUnits?.gateState;
     if (phase === 'host-config') {
       const verdicts = stageVerdicts(fresh);
       const wanted = admittedStages.map(stage => verdicts[stage]);
@@ -177,17 +182,22 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       // setup-only API is the one running (the host's own observation of the grant and handoff, never a log line).
       const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
       const issued = checkpoint?.encryptedHandoffPresent === true && checkpoint.pendingHandoff === false && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
-      return state.A === 'pending' && state.B === 'setup' && issued ? 'converged' : 'pending';
+      if (state.A === 'pending' && state.B === 'setup' && issued) return gate === 'open' ? 'converged' : 'unknown';
+      return 'pending';
     }
     if (phase === 'prepare-activation') {
       if (axisUnknown(state, ['A', 'B'])) return 'unknown';
       // Converged once the host itself observes the activation-ready owner marker with the setup-only writer closed.
-      return state.A === 'ready' && state.B === 'absent' ? 'converged' : 'pending';
+      if (state.A === 'ready' && state.B === 'absent') return gate === 'closed' ? 'converged' : 'unknown';
+      return 'pending';
     }
     if (phase === 'backend') {
       if (mode === 'activation' && state.A !== 'ready') return 'unknown';
       if (axisUnknown(state, ['B', 'T'])) return 'unknown';
-      return state.B === 'compatible' && fresh.host.backend?.writer?.image === admitted.certificate.image && state.T === 'none' ? 'converged' : 'pending';
+      if (state.B === 'compatible' && fresh.host.backend?.writer?.image === admitted.certificate.image && state.T === 'none') {
+        return gate === 'open' ? 'converged' : 'unknown';
+      }
+      return 'pending';
     }
     return 'pending';
   };
