@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import { parse, stringify } from 'yaml';
+import { readApiEpoch } from '../../../scripts/shared/api-epoch.mjs';
 import { applyPersistedJsonInputContract } from '../scripts/persisted-json-input.mjs';
 import { assertOpenApiContract, toFastifyRoutes } from '../src/fastify-schema.mjs';
 
@@ -113,10 +114,7 @@ test('TypeSpec emits deterministic OpenAPI 3.1 and explicit operation IDs', t =>
   assert.deepEqual(readFileSync(path.join(packageRoot, 'openapi', 'codexia.openapi.yaml')), firstBytes);
   assert.equal(openapi.openapi, '3.1.0');
   assert.equal(openapi.info.version, '2.0.0');
-  const backendCompatibility = JSON.parse(readFileSync(new URL('../../../deploy/update-compatibility.json', import.meta.url), 'utf8'));
-  const frontendCompatibility = JSON.parse(readFileSync(new URL('../../../deploy/frontend-compatibility.json', import.meta.url), 'utf8'));
-  assert.equal(openapi['x-codexia-api-epoch'], backendCompatibility.apiEpoch);
-  assert.equal(openapi['x-codexia-api-epoch'], frontendCompatibility.apiEpoch);
+  assert.equal(openapi['x-codexia-api-epoch'], readApiEpoch());
   assert.equal(openapi['x-codexia-cors'].credentials, false);
   assert.match(openapi['x-codexia-cors'].preflight.route, /explicit OPTIONS for registered API and MCP paths/u);
   assert.equal(openapi['x-codexia-cors'].preflight.successStatus, 204);

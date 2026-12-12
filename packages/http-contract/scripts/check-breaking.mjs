@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { readApprovedOpenapi } from './approved-openapi.mjs';
 import { resolveBaseCommit, selectBaseReference } from './base-reference.mjs';
-import { assertBreakingComparison, assertCandidateManifestEpoch, assertComparisonManifestEpoch } from './breaking-policy.mjs';
+import { assertBreakingComparison, assertCandidateEpoch, assertComparisonEpoch } from './breaking-policy.mjs';
 import { resolveOasdiffBinary } from './oasdiff.mjs';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,33 +26,16 @@ function git(args, options = {}) {
   return run('git', args, options);
 }
 
-function readBaseFile(baseSha, filename) {
-  const result = git(['show', `${baseSha}:${filename}`]);
-  if (result.status !== 0) throw new Error(`unable to read approved base ${baseSha}:${filename}: ${result.stderr}`);
-  return result.stdout;
-}
-
 try {
   const candidate = parse(readFileSync(candidatePath, 'utf8'));
-  const candidateUpdate = JSON.parse(readFileSync(path.join(repositoryRoot, 'deploy', 'update-compatibility.json'), 'utf8'));
-  const candidateFrontend = JSON.parse(readFileSync(path.join(repositoryRoot, 'deploy', 'frontend-compatibility.json'), 'utf8'));
-  assertCandidateManifestEpoch(candidate, candidateUpdate, candidateFrontend);
+  assertCandidateEpoch(candidate);
   const reference = selectBaseReference();
   const baseSha = resolveBaseCommit(reference, git);
   const baseFile = path.join(tempRoot, 'base.openapi.yaml');
   const baseText = readApprovedOpenapi(repositoryRoot, baseSha).toString('utf8');
   writeFileSync(baseFile, baseText);
   const base = parse(baseText);
-  const baseUpdate = JSON.parse(readBaseFile(baseSha, 'deploy/update-compatibility.json'));
-  const baseFrontend = JSON.parse(readBaseFile(baseSha, 'deploy/frontend-compatibility.json'));
-  const epoch = assertComparisonManifestEpoch({
-    baseSpec: base,
-    candidateSpec: candidate,
-    baseUpdate,
-    baseFrontend,
-    candidateUpdate,
-    candidateFrontend,
-  });
+  const epoch = assertComparisonEpoch({ baseSpec: base, candidateSpec: candidate });
   const epochAdvanced = epoch > base['x-codexia-api-epoch'];
 
   const binary = await resolveOasdiffBinary();

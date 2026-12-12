@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { readApiEpoch, readBackendCompatibility } from '../../shared/api-epoch.mjs';
 import {
   assertBackendCompatibility,
   assertCertifiedBackendFrontendCompatibility,
@@ -26,8 +26,8 @@ const normal = (url, options) => {
 };
 
 test('the current standalone release pair has a shared API epoch and rejects either mixed pairing with epoch 1', () => {
-  const required = JSON.parse(readFileSync(new URL('../../../deploy/frontend-compatibility.json', import.meta.url), 'utf8')).apiEpoch;
-  const provided = JSON.parse(readFileSync(new URL('../../../deploy/update-compatibility.json', import.meta.url), 'utf8')).apiEpoch;
+  const required = readApiEpoch();
+  const provided = readBackendCompatibility().apiEpoch;
   const candidateFrontend = { ...frontend, apiEpoch: required };
   const candidateBackend = { ...backend, apiEpoch: provided };
 
