@@ -947,8 +947,13 @@ test('known operational inputs retain root proof and trace evidence for register
     if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file === 'deploy/quadlet/codexia-db.container') {
       // A pin-only change must exercise its new consumers, including both browser profiles and real DB conformance.
-      const required = VERIFICATION_TASKS.filter(task => /^(unit-|browser-)/u.test(task) ||
-        ['db-contract', 'http-conformance', 'mcp-conformance', 'build-core', 'build-full', 'oci-core', 'oci-full', 'coverage'].includes(task));
+      const required = VERIFICATION_TASKS.filter(
+        task =>
+          /^(unit-|browser-)/u.test(task) ||
+          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-core', 'build-full', 'oci-core', 'oci-full', 'coverage'].includes(
+            task,
+          ),
+      );
       assert.deepEqual(selected.tasks, required, file);
       assert.equal(selected.full_model_oci, true, file);
       continue;
