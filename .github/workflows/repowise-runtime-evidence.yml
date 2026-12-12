@@ -34,7 +34,9 @@ jobs:
       CODEXIA_PERF_POOL_MAX: '10'
     services:
       postgres:
-        image: docker.io/library/postgres@sha256:f4b419e350fd98d4a8429603295208976dea4c8fb8326d818d346d3e29f1db6f
+        # Generated from deploy/quadlet/codexia-db.container by scripts/ci/impact/sync-repowise-postgres.mjs.
+        # Update the Quadlet and run the synchronizer; do not edit this pin manually.
+        image: docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536
         env:
           POSTGRES_DB: codexia_perf_repowevidence
           POSTGRES_USER: codexia
