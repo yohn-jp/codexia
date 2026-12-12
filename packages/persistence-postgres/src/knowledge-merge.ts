@@ -9,6 +9,7 @@ import {
   type PersistenceTransaction,
   type ProjectId,
 } from '@codexia/persistence-contracts';
+import { isLiveKnowledgeAlias, isLiveKnowledgeRelation } from './knowledge-merge/conflicts.js';
 import { planKnowledgeMerge } from './knowledge-merge/plan.js';
 
 export { planKnowledgeMerge } from './knowledge-merge/plan.js';
@@ -21,7 +22,7 @@ export function shouldGenerateSourceNameAlias(
   return (
     plan.source.name !== plan.target.name &&
     !plan.targetAliases.some(alias => alias.normalized === normalized) &&
-    !plan.sourceAliases.some(alias => alias.status !== 'retired' && alias.normalized === normalized && (alias.scope ?? '') === '')
+    !plan.sourceAliases.some(alias => isLiveKnowledgeAlias(alias) && alias.normalized === normalized && (alias.scope ?? '') === '')
   );
 }
 
@@ -81,9 +82,9 @@ export async function applyKnowledgeMerge(
     expectedVersion: target.version,
   });
   for (const alias of plan.sourceAliases) {
-    if (alias.status !== 'retired') {
+    if (isLiveKnowledgeAlias(alias)) {
       const equivalent = plan.targetAliases.find(
-        other => other.normalized === alias.normalized && (other.scope ?? '') === (alias.scope ?? '') && other.status !== 'retired',
+        other => other.normalized === alias.normalized && (other.scope ?? '') === (alias.scope ?? '') && isLiveKnowledgeAlias(other),
       );
       if (equivalent) await tx.saveKnowledgeAlias({ ...alias, status: 'retired' });
       else await tx.saveKnowledgeAlias({ ...alias, nodeId: targetId });
@@ -101,7 +102,7 @@ export async function applyKnowledgeMerge(
     });
   }
   for (const relation of plan.sourceRelations) {
-    if (relation.status !== 'retired' && relation.status !== 'rejected') {
+    if (isLiveKnowledgeRelation(relation)) {
       await tx.saveKnowledgeRelation({
         ...relation,
         sourceId: relation.sourceId === sourceId ? targetId : relation.sourceId,
