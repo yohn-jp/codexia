@@ -141,7 +141,7 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
     const checkout = steps.find(step => step.uses?.startsWith('actions/checkout@'));
     const materialize = steps.find(step => step.name === 'Materialize exact evidence inputs');
     assert.equal(checkout.with['fetch-depth'], 0);
-    assert.equal(checkout.with['sparse-checkout'], 'scripts');
+    assert.equal(checkout.with['sparse-checkout'], 'scripts\n.node-version\n');
     assert.equal(materialize.run, 'node scripts/ci/impact/evidence-checkout.mjs');
     assert.ok(steps.indexOf(checkout) < steps.indexOf(materialize));
     assert.ok(steps.indexOf(materialize) < steps.findIndex(step => step.name === 'Install frozen CI evidence dependencies'));
