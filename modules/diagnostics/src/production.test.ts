@@ -9,11 +9,7 @@ import YAML from 'yaml';
 import { DIAGNOSTICS_ENGINE_ID, DIAGNOSTICS_ENGINE_VERSION, DIAGNOSTICS_MODULE_VERSION } from './analysis.js';
 import { createModule as createDiagnosticsModule } from './index.js';
 import { evaluateLintRules } from './linter/rulesEvaluator.js';
-import {
-  analyzeText,
-  detectRhythmWarnings,
-  splitIntoSentenceOffsets,
-} from './textAnalysis.js';
+import { analyzeText, detectRhythmWarnings, splitIntoSentenceOffsets } from './textAnalysis.js';
 
 const snapshot: SnapshotId = {
   projectId: 'p06-production',
