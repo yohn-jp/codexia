@@ -64,6 +64,14 @@ def probe():
     return result.returncode == 0
 
 
+def require_timed_sudoers(run=subprocess.run):
+    """The lease expires through sudoers `NOTAFTER`, which sudo-rs (Ubuntu 26.04 default) rejects as unsupported."""
+    banner = run(["/usr/bin/sudo", "--version"], capture_output=True, text=True, timeout=15, check=True).stdout
+    if "sudo-rs" in banner.lower():
+        raise RuntimeError("既定の sudo が sudo-rs で、期限付き sudoers (NOTAFTER) を扱えない。"
+                           "prepare-host.sh --switch-sudo-ws（運用者の承認）で sudo.ws に切り替えてから再実行する。何も付与していない")
+
+
 def validate(path):
     subprocess.run(["/usr/sbin/visudo", "-cf", str(path)], check=True, stdout=subprocess.DEVNULL)
 
@@ -269,7 +277,8 @@ def main():
             raise RuntimeError("sudo lease lock が不正")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         lease = Lease()
-        lease.prepare()
+        lease.prepare()  # reclaiming a verified expired fragment never needs NOTAFTER support, so it precedes the grant check
+        require_timed_sudoers()
         return supervise(sys.argv[1:], lease, service=service)
     finally:
         os.close(fd)

@@ -8,7 +8,7 @@
 #   sudo bash scripts/deployment/local/prepare-host.sh --create-service-account
 #
 # Run it from a checkout of the exact certified main commit that you confirmed independently (see the README of this
-# directory), over the independently verified SSH session. Preparation never touches sshd, authorized_keys, sudoers, the firewall,
+# directory), over the independently verified SSH session. Preparation never touches sshd, authorized_keys, sudoers contents, the firewall,
 # existing users/units/data, and it stops on any UID/GID/name collision instead of adopting or modifying it.
 #
 # Supply chain: every downloaded archive is checked against the SHA-256 pinned in prestart-pins.json BEFORE it is
@@ -97,6 +97,22 @@ ensure_service_account() {
   [[ "$SERVICE_HOME" == /* ]] || die "作成したサービスアカウントの HOME を確認できない"
   chmod 0700 "$SERVICE_HOME"
   note "サービスアカウント $SERVICE_USER（uid/gid $SERVICE_ID/$SERVICE_GID）を作成した"
+}
+
+# R4's temporary privilege lease is a sudoers fragment with `NOTAFTER`, which sudo-rs (the Ubuntu 26.04 default `sudo`) rejects
+# as unsupported. The original sudo (sudo.ws) is a separate alternative of the same `sudo`/`visudo` pair. Switching needs the
+# operator's explicit approval; nothing is switched or removed otherwise, and sudo-rs stays installed.
+sudo_is_rs() { [[ "$(/usr/bin/sudo --version 2>/dev/null | head -n 1)" == sudo-rs* ]]; }
+
+ensure_original_sudo() {
+  local approve="$1"
+  sudo_is_rs || { note "sudo は期限付きsudoersに対応する実装（sudo.ws）"; return; }
+  [[ "$approve" == true ]] || die "既定のsudoがsudo-rsで、R4の一時sudoers（NOTAFTER）を扱えない。既定をsudo.wsへ切り替えるなら --switch-sudo-ws を付けて再実行する（何も変更していない）"
+  [[ -x /usr/bin/sudo.ws && -x /usr/sbin/visudo.ws ]] || NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo
+  [[ -x /usr/bin/sudo.ws && -x /usr/sbin/visudo.ws ]] || die "sudo.ws を導入できない。切り替えない"
+  update-alternatives --set sudo /usr/bin/sudo.ws >/dev/null
+  ! sudo_is_rs && [[ "$(readlink -f /usr/sbin/visudo)" == /usr/sbin/visudo.ws ]] || die "sudo.ws への切替を確認できない。運用者が update-alternatives --display sudo を確認する"
+  note "既定の sudo を sudo.ws に切り替えた"
 }
 
 install_distribution_packages() {
@@ -373,17 +389,19 @@ main() {
     verify_run_sources
     exec /usr/bin/python3 -I "$script_dir/privilege-supervisor.py" "$@"
   fi
-  local approve=false installer_continues=false
+  local approve=false installer_continues=false approve_sudo=false
   for argument in "$@"; do
     case "$argument" in
       --create-service-account) approve=true ;;
+      --switch-sudo-ws) approve_sudo=true ;;
       # Internal: install.sh starts the run right after this script, so the manual next-step notice is not printed.
       --installer-continues) installer_continues=true ;;
-      *) die "未知の引数: $argument（使い方: sudo bash $0 [--create-service-account] | --run-bootstrap [Bootstrap run の引数]）" ;;
+      *) die "未知の引数: $argument（使い方: sudo bash $0 [--create-service-account] [--switch-sudo-ws] | --run-bootstrap [Bootstrap run の引数]）" ;;
     esac
   done
   check_platform
   load_service_identity
+  ensure_original_sudo "$approve_sudo"
   install_distribution_packages
   ensure_service_account "$approve"
   install_toolchain
