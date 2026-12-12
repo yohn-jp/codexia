@@ -69,6 +69,27 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
   } finally { s.cleanup(); }
 });
 
+test('R4 stays unknown when connector execution succeeds but protected publication is not verified', async () => {
+  const s = scenario('r4');
+  try {
+    r4Infrastructure(s, { outputs: outputsOf });
+    const diagnostics = createDiagnostics({ command: 'run' });
+    s.deps.diagnostics = diagnostics;
+    s.deps.ui.approve = async () => true;
+    const observe = s.deps.observeWorld;
+    s.deps.observeWorld = async () => {
+      const observed = await observe();
+      if (observed.host.H === 'ready') observed.edge.routesReady = false;
+      return observed;
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
+    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap', 'connector']);
+    assert.ok(diagnostics.records().some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
+    assert.ok(!diagnostics.records().some(entry => entry.id === 'phase.connector' && entry.status === 'VERIFIED'));
+    assert.ok(diagnostics.records().some(entry => entry.reason === 'CONNECTOR_UNVERIFIED'));
+  } finally { s.cleanup(); }
+});
+
 test('guided runs stop at Owner handoff, then resume through independent preparation and activation approvals', async () => {
   const s = scenario('r4');
   try {

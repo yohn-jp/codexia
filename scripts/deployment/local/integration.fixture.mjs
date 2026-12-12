@@ -33,6 +33,7 @@ const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'));
 const schemaFingerprint = ${JSON.stringify(schemaFingerprint)};
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'owner-setup' && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true } };
+  world.host.backend = { state: 'setup' };
 }
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'prepare-activation') {
   // The canonical operation closes the setup-only writer and fixes the owner subject; it never issues a grant.
@@ -40,9 +41,9 @@ if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operati
   world.host.database = { ...world.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) }; world.host.backend = { state: 'absent' };
 }
 if (stage === 'connector') {
-  world.host = { ...world.host, H: 'ready' };
-  if (process.env.SETUP_IMAGE) { world.host.backend = { state: 'setup' }; world.host.topology = { ...world.host.topology, secretHashes: { 'codexia-auth-secret': 'a'.repeat(64) } };
-    world.edge = { ...world.edge, routesReady: true, publicProtocolEnabled: false }; }
+  world.host = { ...world.host, H: 'ready', topology: { ...world.host.topology, systemUnits: { gateState: 'closed' } } };
+  if (process.env.SETUP_IMAGE) world.host.topology.secretHashes = { 'codexia-auth-secret': 'a'.repeat(64) };
+  world.edge = { ...world.edge, routesReady: true, publicProtocolEnabled: false };
 }
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },

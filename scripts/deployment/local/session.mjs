@@ -274,7 +274,13 @@ export async function installConnector({ deps, target }) {
     });
     const probe = outputs.service_token_credentials?.probe;
     if (probe?.client_id && probe?.client_secret) deps.rememberProbe({ clientId: probe.client_id, clientSecret: probe.client_secret });
-    ui.notice('connector: 配置・起動・readiness確認済み');
+    const unverified = () => new UnknownState('CONNECTOR_UNVERIFIED', 'connector と保護された公開経路の収束を確認できませんでした',
+      'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する');
+    const { host, edge } = await deps.observeWorld().catch(() => { throw unverified(); });
+    if (host.H !== 'ready' || host.topology?.systemUnits?.gateState !== 'closed' || host.backend?.state !== 'absent' ||
+        edge.routesReady !== true || edge.publicProtocolEnabled !== false || edge.backend !== null) throw unverified();
+    deps.resumePrivileged = false;
+    ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
     return 'INSTALLED';
   });
 }
@@ -451,7 +457,7 @@ export async function runLocalBootstrap({ command, deps }) {
         }
         if (command === 'plan') { ui.next?.('承認して実行する: codexia-bootstrap run（同じ設定。承認は実行時に改めて求める）'); return EXIT.OK; }
 
-        const baseReady = interactiveRun && planRoute === 'R4' &&
+        const baseReady = planRoute === 'R4' &&
           observed.host.topology?.hostReadyExceptConnector === true && plan.observation.state.D === 'compatible' &&
           plan.observation.state.A !== 'absent' && plan.observation.state.A !== 'unknown';
         if (baseReady) {
