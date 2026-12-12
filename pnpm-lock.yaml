@@ -313,7 +313,7 @@ importers:
         version: 1.8.1(@headless-tree/core@1.8.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@xstate/react':
         specifier: 6.1.0
-        version: 6.1.0(@types/react@19.3.3)(react@19.3.1)(xstate@5.33.4)
+        version: 6.1.0(@types/react@19.3.3)(react@19.3.1)(xstate@5.33.5)
       better-auth:
         specifier: catalog:production
         version: 1.7.29(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -330,8 +330,8 @@ importers:
         specifier: 4.27.0
         version: 4.27.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       xstate:
-        specifier: 5.33.4
-        version: 5.33.4
+        specifier: 5.33.5
+        version: 5.33.5
       zod:
         specifier: catalog:production
         version: 4.6.7
@@ -3516,8 +3516,8 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-  xstate@5.33.4:
-    resolution: {integrity: sha512-eGNMu3BNqU0Z85P+ouYG5OCZqIABU+QsW6vUieFt9p9gOGs3C+BL10Exg7XdRPSXPQKlP6XoYpYf93r9VmW8mQ==}
+  xstate@5.33.5:
+    resolution: {integrity: sha512-i6lL5nZqAUo98TfvOsRETUJS9tlXfcmDuNuyZyNCIR8jIdVorqoMcce5pGyWwA6g2aagtWobCrMsNbd93xgjhg==}
 
   xtend@4.0.2:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
@@ -4963,13 +4963,13 @@ snapshots:
       '@rolldown/pluginutils': 1.1.1
       vite: 8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
-  '@xstate/react@6.1.0(@types/react@19.3.3)(react@19.3.1)(xstate@5.33.4)':
+  '@xstate/react@6.1.0(@types/react@19.3.3)(react@19.3.1)(xstate@5.33.5)':
     dependencies:
       react: 19.3.1
       use-isomorphic-layout-effect: 1.2.1(@types/react@19.3.3)(react@19.3.1)
       use-sync-external-store: 1.7.0(react@19.3.1)
     optionalDependencies:
-      xstate: 5.33.4
+      xstate: 5.33.5
     transitivePeerDependencies:
       - '@types/react'
 
@@ -6101,7 +6101,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
 
-  xstate@5.33.4: {}
+  xstate@5.33.5: {}
 
   xtend@4.0.2: {}
 
