@@ -1,6 +1,12 @@
 name: Full model OCI lifecycle acceptance
 on:
   workflow_call:
+    inputs:
+      reuse_image:
+        description: Reuse the exact-run combined Full image
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [main]
     paths:
