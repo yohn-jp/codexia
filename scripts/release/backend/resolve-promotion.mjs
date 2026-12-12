@@ -11,7 +11,7 @@ import { compareComponentVersions, readComponentVersion } from '../components/ve
 import { selectBackendArtifacts, assertBackendProducerAttempt } from '../../verification/artifacts/backend.mjs';
 import { downloadArtifact, extractArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
 import { verifyFrontendMainPromotionProof } from '../../verification/artifacts/frontend.mjs';
-import { expectedBackendMigrationFingerprint, inspectBackendImageWithoutExecution as inspectDockerImage } from './image-inspection.mjs';
+import { expectedBackendMigrationFingerprint, inspectBackendImageWithoutExecution as inspectPodmanImage } from './image-inspection.mjs';
 import { validateBackendIdentity } from './update-identity.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
@@ -84,8 +84,8 @@ async function assertBackendVersionTagFree(version,github,{owner,repo}){
 }
 
 export async function inspectBackendImageWithoutExecution(archivePath, profile, sourceSha, version, migrationFingerprint, compatibility, destination) {
-  execFileSync('docker',['load','--input',archivePath],{stdio:'inherit'});
-  return inspectDockerImage(IMAGE,{sourceSha,version,profile,migrationFingerprint,compatibility},{tempRoot:destination});
+  execFileSync('podman',['load','--input',archivePath],{stdio:'inherit'});
+  return inspectPodmanImage(IMAGE,{sourceSha,version,profile,migrationFingerprint,compatibility},{tempRoot:destination});
 }
 
 async function resolve({env=process.env,fetchImpl=fetch}={}) {

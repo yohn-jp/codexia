@@ -34,11 +34,11 @@ export function assertBackendImageIdentity(identityValue,observed,expected){
 export async function inspectBackendImageWithoutExecution(imageRef,expected,{tempRoot=tmpdir()}={}){
   const directory=await mkdtemp(path.join(tempRoot,'codexia-backend-image-identity-'));
   try{
-    const observed=JSON.parse(execFileSync('docker',['image','inspect',imageRef],{encoding:'utf8'}))[0];
-    const container=execFileSync('docker',['create','--entrypoint','/bin/false',imageRef],{encoding:'utf8'}).trim();
+    const observed=JSON.parse(execFileSync('podman',['image','inspect',imageRef],{encoding:'utf8'}))[0];
+    const container=execFileSync('podman',['create','--pull=never','--image-volume=ignore','--entrypoint','/bin/false',imageRef],{encoding:'utf8'}).trim();
     const identityPath=path.join(directory,'update-identity.json');
-    try{execFileSync('docker',['cp',container+':/app/update-identity.json',identityPath],{stdio:'ignore'});}
-    finally{execFileSync('docker',['rm','--force','--volumes',container],{stdio:'ignore'});}
+    try{execFileSync('podman',['cp',container+':/app/update-identity.json',identityPath],{stdio:'ignore'});}
+    finally{execFileSync('podman',['rm','--force','--volumes',container],{stdio:'ignore'});}
     const identity=JSON.parse(await readFile(identityPath,'utf8'));
     return assertBackendImageIdentity(identity,observed,expected);
   }finally{await rm(directory,{recursive:true,force:true});}
