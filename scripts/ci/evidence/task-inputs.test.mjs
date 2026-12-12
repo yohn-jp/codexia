@@ -75,6 +75,8 @@ async function fixture(t) {
             : file + '\n';
     await writeFile(target, content);
   }
+  await mkdir(path.join(root, 'deploy/quadlet'), { recursive: true });
+  await cp(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), path.join(root, 'deploy/quadlet/codexia-db.container'));
   await git(root, 'add', '.');
   await git(root, 'commit', '-qm', 'fixture');
   return root;

@@ -15,6 +15,7 @@ import {
   ROOT_VERIFICATION_DOCUMENTS,
   taskGroup,
   taskWorkflowJob,
+  taskUsesPostgresFixture,
   UX_PROJECTION_DOCUMENTS,
 } from '../evidence/task-inputs.mjs';
 import {
@@ -33,6 +34,7 @@ import { createWorkspaceGraph } from './workspace-graph.mjs';
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
   'scripts/shared/podman.sh',
+  'deploy/quadlet/codexia-db.container',
   '.dockerignore',
   '.github/workflows/full-model-oci-acceptance.yml',
   'Dockerfile',
@@ -500,7 +502,9 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     }
     if (DB_CONTRACT_SOURCE_PATHS.has(file) || file.startsWith('packages/persistence-postgres/schema/')) add('db-contract');
     if (file === 'deploy/backup/backup.sh') add('db-contract');
-    if (file === 'deploy/quadlet/codexia-db.container') add('oci-core', 'oci-full');
+    if (file === 'deploy/quadlet/codexia-db.container') {
+      add('oci-core', 'oci-full', ...VERIFICATION_TASKS.filter(taskUsesPostgresFixture));
+    }
     if (file.startsWith('scripts/strictdoc/')) {
       add('requirements-trace');
       continue;
