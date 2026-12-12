@@ -24,7 +24,9 @@ let raw="";process.stdin.on("data",c=>raw+=c).on("end",()=>{
 [[ "$pinned_base" =~ ^docker.io/library/debian@sha256:[0-9a-f]{64}$ ]]
 if [[ "${1:-}" == --cache-key ]]; then
   : "${GITHUB_OUTPUT:?}"
-  printf 'base-digest=%s\n' "${pinned_base##*sha256:}" >> "$GITHUB_OUTPUT"
+  content_digest="$(sha256sum deploy/fixtures/sshfs-server/Dockerfile deploy/fixtures/sshfs-server/entrypoint.sh deploy/fixtures/sshfs-server/build.sh scripts/shared/podman.sh | sha256sum | cut -d ' ' -f 1)"
+  [[ "$content_digest" =~ ^[0-9a-f]{64}$ ]]
+  printf 'key=sshfs-v1-amd64-%s-%s\n' "${pinned_base##*sha256:}" "$content_digest" >> "$GITHUB_OUTPUT"
   exit 0
 fi
 [[ $# == 0 ]] || { echo 'Unsupported SSHFS fixture builder option' >&2; exit 2; }

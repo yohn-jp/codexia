@@ -121,7 +121,7 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/lifecycle-sshfs-cache
-          key: sshfs-v1-amd64-${{ steps.sshfs-base.outputs.base-digest }}-${{ hashFiles('deploy/fixtures/sshfs-server/Dockerfile', 'deploy/fixtures/sshfs-server/entrypoint.sh', 'deploy/fixtures/sshfs-server/build.sh', 'scripts/shared/podman.sh') }}
+          key: ${{ steps.sshfs-base.outputs.key }}
       - name: Build or restore and smoke-test SSHFS image with fresh credentials
         env:
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
