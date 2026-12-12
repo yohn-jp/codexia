@@ -61,9 +61,15 @@ export function nextOrderKey(orderKeys: readonly string[]): string {
   // the greatest existing key stays after it, and remains a decimal Story order.
   return incremented > last ? incremented : `${last}0`;
 }
+/** The single Story hierarchy vocabulary; the manuscript_documents kind CHECK is the independent database-level guard. */
+export const HIERARCHY_KINDS = ['volume', 'chapter', 'scene'] as const;
+export type HierarchyKind = (typeof HIERARCHY_KINDS)[number];
+export function isHierarchyKind(value: unknown): value is HierarchyKind {
+  return typeof value === 'string' && (HIERARCHY_KINDS as readonly string[]).includes(value);
+}
 /** Binds the canonical PostgreSQL membership of one hierarchy sibling set. */
 export interface DocumentSetRevision {
-  kind: 'volume' | 'chapter' | 'scene';
+  kind: HierarchyKind;
   parentId: string | null;
   documentIds: string[];
 }
@@ -627,7 +633,7 @@ function assertDocumentSetShape(set: DocumentSetRevision): void {
   if (
     !set ||
     typeof set !== 'object' ||
-    !['volume', 'chapter', 'scene'].includes(set.kind) ||
+    !isHierarchyKind(set.kind) ||
     (set.kind === 'volume' ? set.parentId !== null : typeof set.parentId !== 'string' || !set.parentId) ||
     !Array.isArray(set.documentIds) ||
     set.documentIds.length > 1000 ||
