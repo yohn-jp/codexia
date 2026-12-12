@@ -551,3 +551,15 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
     assert.ok(Number.isInteger(seen[0].vars.codexia_host_lock_holder_pid));
   } finally { cleanup(); }
 });
+
+test('first activation cannot report VERIFIED if Owner readiness is lost after deploy', async () => {
+  const { s, state, cleanup } = setup('activation');
+  try {
+    const calls = [];
+    const result = await run(s, state, calls, { onObserve: () => {
+      if (s.world.host.backend.state === 'running') s.world.host.database.authState = 'unknown';
+    } });
+    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
+    assert.equal(result.verdict, 'UNKNOWN', JSON.stringify(result));
+  } finally { cleanup(); }
+});

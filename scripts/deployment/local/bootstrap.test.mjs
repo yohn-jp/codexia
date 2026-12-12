@@ -671,3 +671,19 @@ test('a stop request during the final cleanup is part of the result: exit, notic
     } finally { f.cleanup(); }
   }
 });
+
+test('signature refusal stops before Cloudflare and directs the operator to a verified replacement, not a retry', async () => {
+  const f = fixture(); const out = [];
+  try {
+    const file = path.join(f.home, 'signature.json');
+    const seams = { ...f.seams,
+      acquireBootstrapRelease: async () => { throw Object.assign(new Error('署名検証結果が一意ではない'), { code: 'RELEASE_SIGNATURE_INVALID' }); },
+      createCloudflareSession: () => assert.fail('Cloudflare must not start'),
+    };
+    assert.equal(await run(['run', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), 1);
+    const record = JSON.parse(fs.readFileSync(file, 'utf8')).records.find(entry => entry.reason === 'RELEASE_SIGNATURE_INVALID');
+    assert.match(record.next, /install\.sh/u);
+    assert.match(out.join(''), /RELEASE_SIGNATURE_INVALID/u);
+    assert.doesNotMatch(out.join(''), /codexia-bootstrap run/u);
+  } finally { f.cleanup(); }
+});

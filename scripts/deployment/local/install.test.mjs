@@ -92,6 +92,21 @@ describe('Release resolution', () => {
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, 'bootstrap-v6');
   });
+  test('a full page of Backend releases does not hide the latest Bootstrap; a later API failure stops', () => {
+    const page = JSON.stringify(Array(100).fill(releases[0]));
+    for (const second of [`printf '%s' '${JSON.stringify(releases)}'`, 'return 22']) {
+      const result = bash(`fetch_text() {
+        case "$1" in
+          *'page=1') printf '%s' '${page}' ;;
+          *'page=2') ${second} ;;
+          *) return 1 ;;
+        esac
+      }
+      resolve_release_tag; printf '%s' "$release_tag"`);
+      assert.equal(result.status, second === 'return 22' ? 2 : 0, result.stderr);
+      assert.equal(result.stdout, second === 'return 22' ? '' : 'bootstrap-v6');
+    }
+  });
   test('no public Release, API failure and malformed JSON stop with a next action', () => {
     for (const body of ['printf "[]"', 'return 22', 'printf "not json"']) {
       const result = bash(`fetch_text() { ${body}; }; resolve_release_tag`);
