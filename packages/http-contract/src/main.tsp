@@ -20,7 +20,7 @@ using TypeSpec.OpenAPI;
   credentials: false,
   vary: #["Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"],
   methods: #["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
-  requestHeaders: #["Authorization", "Content-Type", "Idempotency-Key", "X-Client-Id", "X-Codexia-Recent-Activity-Order", "Prefer"],
+  requestHeaders: #["Authorization", "Content-Type", "Idempotency-Key", "X-Client-Id", RECENT_ACTIVITY_ORDER_HEADER, "Prefer"],
   mcpRequestHeaders: #["MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"],
   mcpExposeHeaders: #["MCP-Protocol-Version", "WWW-Authenticate"],
   preflight: #{

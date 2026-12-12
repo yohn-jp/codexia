@@ -60,7 +60,7 @@ test('snapshots compare the bound operation as well as the text', () => {
   assert.equal(sameRecoverySnapshot(pendingRecord, { ...pendingRecord }), true);
 });
 
-import { readyTargetForApply } from './recovery-read';
+import { EditedDuringProtectionError, readyTargetForApply } from './recovery-read';
 
 const head1 = target(undefined, 'rev-1');
 
@@ -115,7 +115,7 @@ test('input typed or composition begun while the recovery state was reread voids
 
 test('a grant that never holds is refused after a bounded number of attempts instead of applying on an old grant', async () => {
   const { calls, run } = ready({ confirm: () => false });
-  await assert.rejects(run(), /保存中に本文が更新されました/u);
+  await assert.rejects(run(), EditedDuringProtectionError);
   assert.equal(calls.filter(call => call === 'protect').length, 3);
 });
 

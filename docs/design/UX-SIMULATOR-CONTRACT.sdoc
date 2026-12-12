@@ -168,7 +168,7 @@ MID: 5ba430b563d9da5f4cf0f0a5e81eed59
 STATEMENT: >>>
 既存 [Repository Audit Pages](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/repository-audit.yml) のgenerator/assembly/publication-policy、共通navigation、`site-manifest.json`、browser smokeを再利用する。`/ux/manifest.json` はschema version、source SHA、設計・正規コード・観測証拠の入力digest、generator/lock・投影/asset digest、coverage/unknown理由を持ちsite-manifestと一致させる。既存Atlas/Graph/API/AuditのURLを維持する。静的artifact生成時のみ許可されたrepository入力を処理する。製品runtimeや認証資格情報は公開しない。
 
-PRは既存非publish `repository-audit-preview` artifactとscreenshotsを用い、mainの単一publisherだけが公開する。比較は正当な同一repositoryのSHA/digestに結び付いた安全な構造化データで行い、別版JS/HTMLを実行しない。公開先から取得できない比較元は利用不可、異なるschema・不一致digest・欠損は拒否。PRをmainへ公開しない。
+Repository Audit Pagesの生成・検証・公開範囲は [LINK: DOC-VERIFICATION-CI-CD, CI/CD] のmain限定契約に従う。比較は正当な同一repositoryのSHA/digestに結び付いた安全な構造化データで行い、別版JS/HTMLを実行しない。公開先から取得できない比較元は利用不可、異なるschema・不一致digest・欠損は拒否。PRをmainへ公開しない。
 
 すべての表示データと例は合成または公開が認められたソース投影に限定する。本番API/DB/VM/OAuth/S3/WebAuthn接続、実原稿・secret・利用者入力の外部送信を禁止。外部asset取得、任意コード実行・任意ナビゲーションを禁止する。既存public artifact policyと入力/出力秘密検査、許可asset・route・参照検査、CSP等を適用。明示的な正本/正規コード/証拠への閲覧リンクは検証済みrepository参照に限定する。ブラウザー試験で本番・外部への意図しない通信がないことを確認する。
 <<<

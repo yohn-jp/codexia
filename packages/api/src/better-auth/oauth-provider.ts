@@ -1,15 +1,14 @@
 import { oauthProvider } from '@better-auth/oauth-provider';
-import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
+import { CODEXIA_OWNER_SCOPE, MCP_OAUTH_SCOPES, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import { genericOAuth } from 'better-auth/plugins';
 import { decodeJwt } from 'jose';
-import { CODEXIA_OWNER_SCOPE } from '../oauth-owner.js';
 import type { BetterAuthBootstrapRegistration, ResolvedRuntimeConfiguration } from './configuration.js';
 
 export const OIDC_PROVIDER_ID = 'workspace-oidc';
 export const ACCESS_TOKEN_LIFETIME_SECONDS = 300;
-export const SUPPORTED_OAUTH_SCOPES = ['offline_access', CODEXIA_OWNER_SCOPE, ...MCP_OAUTH_SCOPES] as const;
-export const OWNER_PUBLIC_SCOPES = ['offline_access', CODEXIA_OWNER_SCOPE] as const;
+export const SUPPORTED_OAUTH_SCOPES = [OFFLINE_ACCESS_SCOPE, CODEXIA_OWNER_SCOPE, ...MCP_OAUTH_SCOPES] as const;
+export const OWNER_PUBLIC_SCOPES = [OFFLINE_ACCESS_SCOPE, CODEXIA_OWNER_SCOPE] as const;
 export const CONFIDENTIAL_TOKEN_AUTH_METHODS = ['client_secret_basic', 'client_secret_post', 'private_key_jwt'] as const;
 
 /** The frozen legacy OIDC provider; bootstrap runtimes pin the account subject to the approved identity. */
@@ -76,7 +75,7 @@ export function createOAuthProviderPlugin(options: {
         identifier: audience,
         name: 'Codexia API',
         accessTokenTtl: ACCESS_TOKEN_LIFETIME_SECONDS,
-        allowedScopes: [CODEXIA_OWNER_SCOPE, ...MCP_OAUTH_SCOPES, 'offline_access'],
+        allowedScopes: [...SUPPORTED_OAUTH_SCOPES],
       },
     ],
     clientRegistrationDefaultResources: [audience],

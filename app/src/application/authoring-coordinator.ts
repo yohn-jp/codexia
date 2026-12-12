@@ -16,7 +16,7 @@ import {
   selectPersistenceSaveProjection,
 } from './persistence-save-machine';
 import { type ActiveDocument, withRemoteHead } from './persistence-save-state';
-import { readyTargetForApply } from './recovery-read';
+import { EditedDuringProtectionError, readyTargetForApply } from './recovery-read';
 
 /**
  * The Authoring Coordinator (INTERNAL-BOUNDARIES §12.3). It is plain TypeScript: no React, no DOM, no `window`.
@@ -800,6 +800,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
       });
       return applied ? { kind: 'opened' } : { kind: 'dropped', blocked };
     } catch (error) {
+      if (error instanceof EditedDuringProtectionError) return { kind: 'dropped', blocked: 'edited-during-protection' };
       return isCurrent() ? { kind: 'failed', error } : { kind: 'dropped', blocked };
     } finally {
       if (readSequence === documentRead) setLoading(false);

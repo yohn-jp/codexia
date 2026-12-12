@@ -1,4 +1,5 @@
 import {
+  isHierarchyKind,
   isPublishingRecordKey,
   type NativeChangeSetReference,
   NLP_FEATURE_SETTINGS_KEY,
@@ -32,8 +33,6 @@ import {
 import { canonicalJson, fail, hash, pid, stableId, storyDocumentId, storyMetadata } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
-
-export type HierarchyKind = 'volume' | 'chapter' | 'scene';
 
 export type CreateHierarchyInput =
   | { kind: 'volume'; id: string; title: string }
@@ -129,7 +128,7 @@ export class NativeChangeSets {
     const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
     if (
       !input ||
-      !['volume', 'chapter', 'scene'].includes(input.kind) ||
+      !isHierarchyKind(input.kind) ||
       typeof input.id !== 'string' ||
       !/^[A-Za-z0-9_-]{1,128}$/u.test(input.id) ||
       typeof input.title !== 'string' ||
