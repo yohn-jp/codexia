@@ -1,0 +1,16 @@
+{
+  "name": "@codexia/bootstrap",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Codexia Bootstrap CLI（Ubuntu 26.04 amd64 の .deb として配布）",
+  "bin": {
+    "codexia-bootstrap": "./bin/codexia-bootstrap"
+  },
+  "scripts": {
+    "build:deb": "node build-deb.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

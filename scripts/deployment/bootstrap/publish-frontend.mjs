@@ -14,7 +14,7 @@ export function initialFrontendRelease(candidate, context) {
 }
 
 /** Called only after the protected R5 controller has admitted the exact plan. */
-export async function publishInitialFrontend({ edge, observed, candidate, context, assertCurrentSource, recordRelease, assets }) {
+export async function publishInitialFrontend({ edge, observed, candidate, context, assertCurrentSource = async () => {}, recordRelease, assets }) {
   const release = initialFrontendRelease(candidate, context);
   const needsPublication = initialFrontendNeedsPublication(observed, candidate.identity);
   await assertCurrentSource();

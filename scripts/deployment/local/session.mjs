@@ -44,7 +44,7 @@ export class NeedsAction extends Error {
 /** A stop whose real state could not be observed: exit 3 (UNKNOWN), never the safe-stop 2. */
 export class UnknownState extends NeedsAction {}
 
-const FALLBACK_RESUME = 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-tag <tag>';
+const FALLBACK_RESUME = 'sudo -u codexia -H /usr/bin/codexia-bootstrap run --release-tag <tag>';
 /** The operator's sudo entry is the default: only an observation that proves the host converged (`resumePrivileged === false`) resumes as the service account. A failure before any Plan (preflight, authentication) therefore never points at a path that stops with R4_PRIVILEGE_LEASE. */
 const resumeOf = deps => deps.resumeCommand?.({ privileged: deps.resumePrivileged !== false }) ?? FALLBACK_RESUME;
 
@@ -552,7 +552,7 @@ export async function runLocalBootstrap({ command, deps }) {
         return EXIT.NEEDS_ACTION;
       }
       const failure = describeFailure(error);
-      if (['RELEASE_SIGNATURE_INVALID', 'CHECKOUT_MISMATCH'].includes(failure.reason)) releaseAction = failure.next;
+      if (failure.reason === 'RELEASE_SIGNATURE_INVALID') releaseAction = failure.next;
       ui.error ? ui.error('失敗') : ui.notice('失敗');
       (ui.lines ?? (lines => lines.forEach(line => ui.notice(line))))([...failure.lines, `次の操作: ${failure.next}`]);
       diagnostics?.record({ id: 'session', stage: 'session', status: 'FAILED', reason: failure.reason, detail: failure.lines.join(' / '),

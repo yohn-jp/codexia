@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 
+PACKAGE = "/usr/lib/codexia-bootstrap"
 TTL_SECONDS = 600
 POLICY = Path("/etc/sudoers.d/codexia-bootstrap")
 LOCK = "/run/codexia-bootstrap-sudo.lock"
@@ -37,7 +38,7 @@ def service_identity(contract_file=None, *, lookup=pwd.getpwnam):
 
 def service_environment(service):
     uid, home, username = service["uid"], service["home"], service["username"]
-    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home, "USER": username, "LOGNAME": username,
+    env = {"PATH": "/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin", "HOME": home, "USER": username, "LOGNAME": username,
            "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": f"/run/user/{uid}",
            "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{uid}/bus"}
     for key in ("TERM", "COLORTERM"):
@@ -69,7 +70,7 @@ def require_timed_sudoers(run=subprocess.run):
     banner = run(["/usr/bin/sudo", "--version"], capture_output=True, text=True, timeout=15, check=True).stdout
     if "sudo-rs" in banner.lower():
         raise RuntimeError("既定の sudo が sudo-rs で、期限付き sudoers (NOTAFTER) を扱えない。"
-                           "prepare-host.sh --switch-sudo-ws（運用者の承認）で sudo.ws に切り替えてから再実行する。何も付与していない")
+                           "導入入口の承認（--switch-sudo-ws）で sudo.ws に切り替えてから再実行する。何も付与していない")
 
 
 def validate(path):
@@ -186,8 +187,8 @@ def supervise(args, lease, *, service, launch=subprocess.Popen, confirm=approve)
         signal.signal(sig, stop)
     try:
         child = launch(
-            drop + ["/usr/local/bin/node", f"{service['home']}/codexia/scripts/deployment/local/bootstrap.mjs", "run", *args],
-            cwd=f"{service['home']}/codexia", env={**env, "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)},
+            drop + [f"{PACKAGE}/node/bin/node", f"{PACKAGE}/scripts/deployment/local/bootstrap.mjs", "run", *args],
+            cwd=service["home"], env={**env, "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)},
             pass_fds=(req_w, res_r))
         os.close(req_w)
         req_w = None

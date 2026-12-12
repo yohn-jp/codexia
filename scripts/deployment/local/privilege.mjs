@@ -9,7 +9,7 @@ async function exchange(request) {
   const requestFd = Number(process.env.CODEXIA_LEASE_REQUEST_FD);
   const responseFd = Number(process.env.CODEXIA_LEASE_RESPONSE_FD);
   if (![requestFd, responseFd].every(fd => Number.isSafeInteger(fd) && fd >= 3) || requestFd === responseFd) {
-    throw failure('R4 の特権処理は運用者から prepare-host.sh --run-bootstrap で開始する');
+    throw failure('R4 の特権処理は運用者から sudo codexia-bootstrap run で開始する');
   }
   const response = Buffer.alloc(1);
   fs.writeSync(requestFd, request);

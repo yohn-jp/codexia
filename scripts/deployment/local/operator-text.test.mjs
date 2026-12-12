@@ -93,12 +93,12 @@ test('an unobservable state stops with UNKNOWN (3), not a safe stop (2)', async 
 });
 
 test('the closing block separates verified work from what was not done and names the resume command', async () => {
-  const { deps, notices } = baseDeps({ resumeCommand: () => 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-tag v1', summaryFacts: () => ({ origin: 'https://app.example.org', managementHostname: 'ssh.example.org' }) });
+  const { deps, notices } = baseDeps({ resumeCommand: () => 'sudo -u codexia -H /usr/bin/codexia-bootstrap run --release-tag v1', summaryFacts: () => ({ origin: 'https://app.example.org', managementHostname: 'ssh.example.org' }) });
   await runLocalBootstrap({ command: 'run', deps });
   const text = notices.join('\n');
   assert.match(text, /Bootstrap の結果/u);
   assert.match(text, /利用 URL: https:\/\/app.example.org/u);
   assert.match(text, /管理経路: ssh.example.org/u);
   assert.match(text, /ACCEPTED としない/u);
-  assert.match(text, /再開する → sudo -u codexia -H \/usr\/local\/bin\/codexia-bootstrap run --release-tag v1/u);
+  assert.match(text, /再開する → sudo -u codexia -H \/usr\/bin\/codexia-bootstrap run --release-tag v1/u);
 });

@@ -1,0 +1,38 @@
+#!/bin/bash
+# /usr/bin/codexia-bootstrap: 起動主体の確認と、固定版Node.jsでのBootstrap起動だけを行う。配備判断はbootstrap.mjsが持つ。
+# root（sudo経由のrun）は権限管理親へ渡し、それ以外はサービスアカウントとして非特権で起動する。
+set -euo pipefail
+
+export PATH=/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin
+package=/usr/lib/codexia-bootstrap
+cd /
+read -r expected_uid expected_gid < <(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["serviceUid"], c["serviceGid"])' "$package/deploy/product-contract.json")
+[[ "$expected_uid" =~ ^[1-9][0-9]*$ && "$expected_gid" =~ ^[1-9][0-9]*$ ]] || { printf 'サービスアカウント契約が不正です。\n' >&2; exit 2; }
+account="$(getent passwd "$expected_uid")" || { printf 'サービスアカウントを確認できません。\n' >&2; exit 2; }
+IFS=: read -r username _ account_uid account_gid _ service_home _ <<<"$account"
+[[ "$username" == codexia && "$account_uid" == "$expected_uid" && "$account_gid" == "$expected_gid" && "$service_home" == /* ]] || {
+  printf 'サービスアカウントのOS情報が契約と一致しません。\n' >&2
+  exit 2
+}
+if [[ "$(id -u)" == 0 ]]; then
+  [[ "${1:-}" == run && -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" != "$username" ]] || {
+    printf '特権が必要な run は独立した運用者から sudo で実行してください。doctor/plan はサービスアカウントで実行します。\n' >&2
+    exit 2
+  }
+  shift
+  exec /usr/bin/python3 -I "$package/scripts/deployment/local/privilege-supervisor.py" "$@"
+fi
+[[ "$(id -u)" == "$expected_uid" && "$(id -g)" == "$expected_gid" ]] || {
+  printf 'サービスアカウント（contract uid/gid %s/%s）として起動してください。\n' "$expected_uid" "$expected_gid" >&2
+  exit 2
+}
+cd "$service_home"
+terminal_type="${TERM:-dumb}"
+[[ "$terminal_type" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || terminal_type=dumb
+color_terminal="${COLORTERM:-}"
+[[ "$color_terminal" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || color_terminal=
+environment=("HOME=$service_home" "USER=$username" "LOGNAME=$username" \
+  "XDG_RUNTIME_DIR=/run/user/$expected_uid" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$expected_uid/bus" \
+  PATH=/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "TERM=$terminal_type" "COLORTERM=$color_terminal")
+[[ -z "${NO_COLOR+x}" ]] || environment+=(NO_COLOR=1)
+exec /usr/bin/env -i "${environment[@]}" "$package/node/bin/node" "$package/scripts/deployment/local/bootstrap.mjs" "$@"

@@ -113,8 +113,7 @@ export async function runInitialWorkerUpload({
     'Missing Worker publication credential');
   assert.match(tag, /^frontend-[a-f0-9]{64}$/u);
   assert.ok(assets instanceof Map, 'Initial Worker upload requires the certified frontend archive');
-  const { stdout } = await promisify(execFile)('git', ['show', 'HEAD:edge/frontend/wrangler.jsonc'], { cwd: root, timeout: 10_000 });
-  const config = JSON.parse(stdout);
+  const config = JSON.parse(await readFile(join(root, 'edge/frontend/wrangler.jsonc'), 'utf8'));
   assert.equal(config.name, worker);
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
