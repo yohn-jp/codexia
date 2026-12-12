@@ -514,6 +514,7 @@ flowchart TD
   P[plan]
   P --> J0[biome]
   P --> J1[unit-core]
+  P --> JR[unit-root]
   P --> J2[unit-api]
   P --> J3[unit-db]
   P --> J4[unit-modules]
@@ -534,6 +535,7 @@ flowchart TD
   P --> G[certification]
   J0 --> G
   J1 --> G
+  JR --> G
   J2 --> G
   J3 --> G
   J4 --> G
@@ -560,7 +562,8 @@ flowchart TD
 | --- | --- | --- |
 | plan | Exact source, selected obligations and plan digest | All producers consume the same verified plan |
 | biome | Static formatting and lint policy | Needs source and plan only; no runtime prerequisite |
-| unit-core | Contracts, persistence contracts/PostgreSQL implementation, module runtime, Core, HTTP contract and root scripts | Local declared workspace build; independent of browser and OCI |
+| unit-core | Contracts, persistence contracts/PostgreSQL implementation, module runtime, Core and HTTP contract | Local declared workspace build; independent of browser and OCI |
+| unit-root | Root scripts and integration | Own runner, declared workspace prerequisites and disposable PostgreSQL; no dependency on unit-core completion |
 | unit-api | API unit and integration behavior | Local API prerequisites; separate from Core and DB to avoid needless serialization |
 | unit-db | PostgreSQL DB contract and HTTP/MCP protocol conformance | Pinned restore image or official tools and isolated fixtures; serialize heavy fixture work |
 | unit-modules | Desktop app and module unit behavior | Local declared workspace build; independent of profile build |
@@ -851,11 +854,11 @@ RepowiseのPR Coverageは、既存のVerifyで一度だけ実行したNode.js検
 送信条件は次のすべてを満たす場合に限る。いずれかが不成立、曖昧、失敗、欠落または再利用ならcoverageを送らない。
 
 - `pull_request`の同一repository PRで、`github.event.pull_request.head.sha`、plan artifact、Verify run、全producer job、全artifact、checkoutが同じ完全な40桁SHAに一致する。
-- 現runのplanが`full`であり、canonical `VERIFICATION_GROUPS`の全groupと必須taskを含み、`mergedTaskReuse`を持たず、run attemptが1である。正規planに付く`coverageReuse`は別の静的`coverage` taskだけの証拠として扱い、5つのNode unit shardの再利用には使わない。`swift-linux`の条件付きtaskはplanの正規契約に従う。
-- 既存の一回の実行で成功した5つのunit shard（`unit-core`、`unit-api`、`unit-db`、`unit-modules`、`unit-architecture`）それぞれについて、job期間内に生成された同一run/sourceの最新成功artifactを照合する。各shardの実行report、task producer inventory、V8 file一覧、サイズ、SHA-256、plan digest、run/attempt/groupを突き合わせ、選択taskが全件成功し再利用されていないことを検証する。5群すべてのcoverage artifactが揃わない場合は全体reportを生成・送信しない。
+- 現runのplanが`full`であり、canonical `VERIFICATION_GROUPS`の全groupと必須taskを含み、`mergedTaskReuse`を持たず、run attemptが1である。正規planに付く`coverageReuse`は別の静的`coverage` taskだけの証拠として扱い、全Node unit shardの再利用には使わない。`swift-linux`の条件付きtaskはplanの正規契約に従う。
+- 既存の一回の実行で成功した全unit shard（canonical `VERIFICATION_GROUPS`の`unit-*`）それぞれについて、job期間内に生成された同一run/sourceの最新成功artifactを照合する。各shardの実行report、task producer inventory、V8 file一覧、サイズ、SHA-256、plan digest、run/attempt/groupを突き合わせ、選択taskが全件成功し再利用されていないことを検証する。全unit群のcoverage artifactが揃わない場合は全体reportを生成・送信しない。
 - collectorはこのVerify runが進行中に動く。そのためWorkflowRun自体の`completed`/`success`判定は使わず、workflow path・PR event・head SHA・run ID/attemptに加え、依存する`unit`と`certification` jobの成功、各unit jobの完了・成功、証拠の完全性を送信条件とする。
 
-`NODE_V8_COVERAGE`をunit runnerの既存Node processへ渡し、テストを再実行せずV8実行記録を取る。収集は同一repositoryのPR、初回attempt、full planに限る。Nodeが生成した生V8 JSONはrunnerの一時領域に残し、別の新規artifact directoryへ報告可能な記録だけを写す。各入力ファイルは256 MiB、各shardの入力合計は1 GiB、フィルター後のartifact合計は96 MiBで上限とし、超過・不完全読取・該当sourceなしは送信せず閉じる。ログには処理時間と入力/保持bytesおよびscript数を記録する。coverage artifactは1日保持し、certification report、browser receipt、既存artifactの名前・内容・責務は変えない。collectorは全5群の完全性を確認してから`c8 --all`でLCOVを作る。対象はNode line coverageに限り、`packages/*/src`、`modules/*/src`、`scripts`のJS/TS系ファイルを含む。test/spec、型宣言、`node_modules`、`dist`、`build`、生成coverageおよびcoverage実装自身は除外する。許可scope内の未実行ファイルは0 hitとして分母に残る。Browser専用の`app/src`と`edge/frontend/src`はこのscopeに含めず、そのコードのcoverageはPlaywright側で計測していない。`dist`実行記録は有効なsource mapの全sourceが許可範囲内へ解決でき、生成コード位置の復元に必要な`lineLengths`が16 MiB相当以下の場合のみsourceへ写像し、unmapped・外部・範囲外の記録は捨てる。c8はsource map変換後に除外条件を適用する。collectorでは固定版c8による実行行と未実行行のhit数を合成fixtureで検証してから送信処理へ進む。artifactにも範囲内source記録とその実行scriptが参照するsource mapだけを含め、embedded source textを削除する。このNode unit scopeは全テスト・全Browser UIの行coverageを意味せず、Browserの`browser-coverage.json`は引き続きcase実行receiptとしてのみ扱う。
+`NODE_V8_COVERAGE`をunit runnerの既存Node processへ渡し、テストを再実行せずV8実行記録を取る。収集は同一repositoryのPR、初回attempt、full planに限る。Nodeが生成した生V8 JSONはrunnerの一時領域に残し、別の新規artifact directoryへ報告可能な記録だけを写す。各入力ファイルは256 MiB、各shardの入力合計は1 GiB、フィルター後のartifact合計は96 MiBで上限とし、超過・不完全読取・該当sourceなしは送信せず閉じる。ログには処理時間と入力/保持bytesおよびscript数を記録する。coverage artifactは1日保持し、certification report、browser receipt、既存artifactの名前・内容・責務は変えない。collectorは全unit群の完全性を確認してから`c8 --all`でLCOVを作る。対象はNode line coverageに限り、`packages/*/src`、`modules/*/src`、`scripts`のJS/TS系ファイルを含む。test/spec、型宣言、`node_modules`、`dist`、`build`、生成coverageおよびcoverage実装自身は除外する。許可scope内の未実行ファイルは0 hitとして分母に残る。Browser専用の`app/src`と`edge/frontend/src`はこのscopeに含めず、そのコードのcoverageはPlaywright側で計測していない。`dist`実行記録は有効なsource mapの全sourceが許可範囲内へ解決でき、生成コード位置の復元に必要な`lineLengths`が16 MiB相当以下の場合のみsourceへ写像し、unmapped・外部・範囲外の記録は捨てる。c8はsource map変換後に除外条件を適用する。collectorでは固定版c8による実行行と未実行行のhit数を合成fixtureで検証してから送信処理へ進む。artifactにも範囲内source記録とその実行scriptが参照するsource mapだけを含め、embedded source textを削除する。このNode unit scopeは全テスト・全Browser UIの行coverageを意味せず、Browserの`browser-coverage.json`は引き続きcase実行receiptとしてのみ扱う。
 
 Repowiseへは、許可された相対source pathと行番号・hit数のみを残したLCOV line recordを送る。関数名、branch record、source text、V8生JSONは送らない。multipart metadataはrepository、PR head SHA、PR番号、`pull_request` event、run URL、runner workspaceを含む。公式endpointと手順は[Repowise Hosted PR bot Coverage setup](https://docs.repowise.dev/hosted/bot)に従い、GitHub OIDC audience `repowise`を使う。送信時にrepository/event/ref/run ID/attemptと任意のSHA claimを照合し、別workflow・別PR・別runのidentityでは送らない。長寿命credentialは追加しない。
 

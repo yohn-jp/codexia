@@ -242,7 +242,7 @@ jobs:
               # The DB contract and protocol fixtures use the shared API build.
               pnpm --filter '@codexia/api...' --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --prefer-offline
               ;;
-            core|modules) pnpm install --frozen-lockfile --prefer-offline ;;
+            core|root|modules) pnpm install --frozen-lockfile --prefer-offline ;;
             *) exit 2 ;;
           esac
       # Cache only SwiftPM compiler products. Never cache the downloaded toolchain,
@@ -265,7 +265,7 @@ jobs:
           [[ "$image" =~ @sha256:[a-f0-9]{64}$ ]]
           docker pull "$image"
       - name: Create isolated Better Auth persistence database
-        if: matrix.group == 'core' || matrix.group == 'api'
+        if: matrix.group == 'core' || matrix.group == 'root' || matrix.group == 'api'
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: docker exec "$POSTGRES_CONTAINER" createdb -U codexia codexia_auth_test

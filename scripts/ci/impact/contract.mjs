@@ -134,9 +134,9 @@ export const VERIFICATION_TASKS = [
 // task owns a separate fixture; the visual measurement runs without any sibling.
 export const VERIFICATION_GROUPS = {
   biome: ['biome-ci'],
-  'unit-core': ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'http-contract', 'root'].map(
-    id => `unit-${id}`,
-  ),
+  'unit-core': ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'http-contract'].map(id => `unit-${id}`),
+  // Root integration has its own database and workspace; it need not wait for Core's unit suites.
+  'unit-root': ['unit-root'],
   // API unit tests and protocol proofs run on separate runners. The DB lane
   // shares their API build prerequisites and serializes its isolated fixtures.
   'unit-api': ['unit-api'],

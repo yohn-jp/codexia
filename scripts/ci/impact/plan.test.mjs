@@ -478,9 +478,9 @@ test('StrictDoc authority selects trace proof and the requirement register also 
     assert.deepEqual(
       selected.groups,
       requirementRegister
-        ? ['unit-core', 'unit-db', 'types-tests', 'types-trace']
+        ? ['unit-root', 'unit-db', 'types-tests', 'types-trace']
         : uxAuthority
-          ? ['unit-core', 'types-tests', 'types-trace']
+          ? ['unit-root', 'types-tests', 'types-trace']
           : architectureAuthority
             ? ['unit-architecture', 'types-tests', 'types-trace']
             : toolingAcceptance
@@ -790,7 +790,7 @@ test('impact selection is independent of proof availability; unknown diffs still
   const unknown = createVerificationPlan({ ...input, files: null });
   assert.equal(unknown.mode, 'full');
   assert.deepEqual(unknown.tasks, VERIFICATION_TASKS);
-  assert.deepEqual(JSON.parse(verificationPlanOutputs(unknown).unit), ['core', 'api', 'db', 'modules', 'architecture']);
+  assert.deepEqual(JSON.parse(verificationPlanOutputs(unknown).unit), ['core', 'root', 'api', 'db', 'modules', 'architecture']);
   assert.deepEqual(createVerificationPlan({ ...input, files: ['unknown.js'] }).tasks, NON_SWIFT_TASKS);
   assert.equal(createVerificationPlan({ ...input, files: ['docs/authoring.sdoc'], event: 'push' }).mode, 'full');
 });
@@ -815,11 +815,7 @@ test('certification rejects tampered PR base or changed-file inventory without h
 });
 
 test('shared author browser fixture changes retain all browser and root consumers without unrelated tasks', async () => {
-  for (const file of [
-    'tests/e2e/author-oauth-fixture.ts',
-    'tests/e2e/author-oauth-server.ts',
-    'tests/e2e/prepared-author-session.ts',
-  ]) {
+  for (const file of ['tests/e2e/author-oauth-fixture.ts', 'tests/e2e/author-oauth-server.ts', 'tests/e2e/prepared-author-session.ts']) {
     const selected = await plan([file]);
     assert.equal(selected.mode, 'affected', file);
     assert.equal(selected.full_model_oci, false, file);

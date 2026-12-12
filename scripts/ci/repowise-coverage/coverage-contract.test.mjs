@@ -169,8 +169,8 @@ test('runtime evidence upload is main-only, rejects forks, keeps manual runs and
   assert.ok(!upload.run.includes('exit 1'));
 });
 
-test('all five unit groups are distinct runtime shards, separate from the static coverage task', () => {
-  assert.deepEqual(NODE_COVERAGE_GROUPS, ['unit-core', 'unit-api', 'unit-db', 'unit-modules', 'unit-architecture']);
+test('all unit groups are distinct runtime shards, separate from the static coverage task', () => {
+  assert.deepEqual(NODE_COVERAGE_GROUPS, ['unit-core', 'unit-root', 'unit-api', 'unit-db', 'unit-modules', 'unit-architecture']);
   assert.ok(!NODE_COVERAGE_GROUPS.includes('types-tests'));
   assert.deepEqual(COVERAGE_SOURCE_PATTERNS, [
     'packages/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
