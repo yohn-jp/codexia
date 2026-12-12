@@ -205,9 +205,10 @@ Native-only PR admission is bounded to reviewed `ios/CodexiaTransport/`,
 and dedicated `ios-api.yml` / `ios-editor.yml` workflows. The exact PR diff
 receives `unit-root` and canonical `coverage` proof; native build and
 simulator acceptance remain owned by native workflows. Shared OpenAPI inputs
-retain their affected contract tasks; shared workspace lockfiles or unknown inputs retain the
-applicable conservative verification scope. The isolated architecture tool manifest, lockfile and workspace configuration
-select architecture G5 and root verification, not product runtime acceptance.
+retain their affected contract tasks; lockfiles or unknown inputs retain the
+applicable conservative verification scope.
+
+独立したarchitectureツールのmanifest・lockfile・workspace設定の変更は、architecture G5とルート検証を選択し、製品ランタイムの受入検証は選択しない。共通workspaceのlockfileは引き続き保守的な検証範囲を維持する。Nxの標準affected機能は実際の依存更新差分で評価中であり、適合性が証明されるまでCI省略の根拠として使用しない。
 
 **Temporary iOS application freeze.** Native iOS development and automatic native Xcode CI (state model, editor/app Simulator, API contract and transport/Keychain Simulator, and the native SwiftUI unsigned IPA) are frozen until explicitly re-enabled. [Native iOS](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml) and [Native iOS API](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-api.yml) remain available via `workflow_dispatch` only. Desktop/backend and shared API contract verification remain active. Native acceptance evidence is deferred, not waived; do not claim iOS release readiness during the freeze.
 
