@@ -18,13 +18,13 @@ import {
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
-import type { MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
+import type { EmbeddablePassage, MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
+  buildEmbeddablePassages,
   NLP_MODEL_ID,
   NLP_MODEL_VERSION,
   NLP_TOKENIZER_CAPABILITY,
   readCanonicalSnapshotEntities,
-  splitIntoSentences,
 } from '@codexia/module-nlp';
 import YAML from 'yaml';
 import {
@@ -43,12 +43,10 @@ import { loadLintRulesConfig, loadPlotLexiconConfig, loadToneLexiconConfig } fro
 import { checkDeclaredVoiceConsistency, type DeclaredVoiceAttribution } from './declaredVoice.js';
 import { composeSceneDiagnostics } from './fullDiagnostics.js';
 import { formatManuscript } from './linter/manuscriptFormat.js';
-import type { LintRule, LintWarning } from './linter/types.js';
-import type { PlotLexiconConfig } from './plot/types.js';
+import type { LintWarning } from './linter/types.js';
 import { checkProjectConsistency, checkProjectContinuity } from './projectDiagnostics.js';
 import type { StylometricMetrics, StylometricProfile } from './stylometry/types.js';
 import { type CorpusNeighbor, type SynonymsConfig, suggestSynonyms } from './synonymSuggestions.js';
-import type { ToneLexiconConfig } from './tone/types.js';
 import { removeDialogueBrackets, type StyleAttribution, type StyleFingerprint } from './voiceStyle.js';
 
 export * from './analysis.js';
@@ -91,9 +89,6 @@ const MAX_VOICE_ATTRIBUTIONS = 100;
 const LINT_PATH_PREFIX = 'manuscript/';
 const NATIVE_SCENE_BODY_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u;
 const MAX_WORKER_TIME_MS = 120_000;
-const LINT_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
-const TONE_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/tone-lexicon.yaml';
-const PLOT_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/plot-lexicon.yaml';
 const SYNONYMS_PATH = 'meta/scriptorium/modules/nlp/synonyms.yaml';
 
 type RecordValue = Record<string, unknown>;
@@ -524,15 +519,6 @@ async function readSnapshotAnalysisEntities(context: ModuleActionContext): Promi
   }));
 }
 
-interface SemanticPassage {
-  entityId: string;
-  sceneId: string;
-  sentenceIndex: number;
-  text: string;
-  type?: string;
-  name?: string;
-  filePath?: string;
-}
 interface SemanticEmbeddingIdentity {
   snapshot: SnapshotId;
   model: string;
@@ -542,7 +528,7 @@ interface SemanticEmbeddingIdentity {
 interface SemanticEmbeddingCapability {
   readonly model: { readonly id: string; readonly version: string; readonly dimensions: number };
   index(
-    passages: SemanticPassage[],
+    passages: EmbeddablePassage[],
     snapshot: SnapshotId,
     signal: AbortSignal,
   ): Promise<SemanticEmbeddingIdentity & { scanned: number; embedded: number; reused: number; removed: number }>;
@@ -552,36 +538,6 @@ interface SemanticEmbeddingCapability {
     options: { limit?: number; excludeSceneIds?: readonly string[] },
     signal: AbortSignal,
   ): Promise<SemanticEmbeddingIdentity & { hits: CorpusNeighbor[] }>;
-}
-
-const EMBEDDABLE_TYPES = new Set(['scene', 'manuscript', 'character', 'location', 'item', 'faction', 'event', 'thread', 'lore']);
-function collectSemanticPassages(entities: SnapshotAnalysisEntity[]): SemanticPassage[] {
-  const passages: SemanticPassage[] = [];
-  for (const entity of entities) {
-    if (!EMBEDDABLE_TYPES.has(entity.type)) continue;
-    const parts: string[] = [];
-    if (entity.body?.trim()) parts.push(entity.body.trim());
-    if (typeof entity.data.description === 'string' && entity.data.description.trim()) parts.push(entity.data.description.trim());
-    if (typeof entity.data.notes === 'string' && entity.data.notes.trim()) parts.push(entity.data.notes.trim());
-    const text = parts.join('\n');
-    if (!text) continue;
-    const sentences = splitIntoSentences(text)
-      .map(sentence => sentence.trim())
-      .filter(sentence => sentence.length > 0);
-    for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
-      // Source nearest hits identify the indexed entity in their sceneId field.
-      passages.push({
-        entityId: entity.id,
-        sceneId: entity.id,
-        sentenceIndex,
-        text: sentences[sentenceIndex]!,
-        type: entity.type,
-        ...(entity.name ? { name: entity.name } : {}),
-        filePath: entity.filePath,
-      });
-    }
-  }
-  return passages;
 }
 
 function sameSnapshot(left: SnapshotId, right: SnapshotId): boolean {
@@ -599,7 +555,7 @@ async function createCorpusNeighborLookup(
   release?: () => Promise<void>;
 }> {
   if (context.signal.aborted) throw Object.assign(new Error('Corpus synonym mining was cancelled'), { code: 'job_cancelled' });
-  const passages = collectSemanticPassages(entities);
+  const passages = buildEmbeddablePassages(entities.map(entity => ({ ...entity, raw: entity.data })));
   if (passages.length === 0) return {};
   let lease: { value: SemanticEmbeddingCapability; release(): Promise<void> };
   try {

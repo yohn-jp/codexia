@@ -1,27 +1,19 @@
-import type { SnapshotId } from "@codexia/contracts";
+import type { SnapshotId } from '@codexia/contracts';
+import type { EmbeddablePassage } from '@codexia/module-nlp';
 
-export const SEMANTIC_MODULE_VERSION = "0.1.0";
-export const SEMANTIC_EMBEDDING_CAPABILITY = "semantic.embedding";
-export const SEMANTIC_EMBEDDING_CAPABILITY_VERSION = "1.0.0";
+export const SEMANTIC_MODULE_VERSION = '0.1.0';
+export const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
+export const SEMANTIC_EMBEDDING_CAPABILITY_VERSION = '1.0.0';
 
 /** Source model identity, pinned to the artifacts verified by the P13 preflight. */
-export const EMBEDDING_MODEL_ID = "Xenova/multilingual-e5-small";
-export const EMBEDDING_MODEL_VERSION = "761b726dd34fb83930e26aab4e9ac3899aa1fa78";
+export const EMBEDDING_MODEL_ID = 'Xenova/multilingual-e5-small';
+export const EMBEDDING_MODEL_VERSION = '761b726dd34fb83930e26aab4e9ac3899aa1fa78';
 export const EMBEDDING_DIMENSIONS = 384;
 
-export const RERANKER_MODEL_ID = "mogolloni/bge-reranker-v2-m3-onnx";
-export const RERANKER_MODEL_VERSION = "e5023553f6c47f09057da7a19cdd79ef850a4985";
+export const RERANKER_MODEL_ID = 'mogolloni/bge-reranker-v2-m3-onnx';
+export const RERANKER_MODEL_VERSION = 'e5023553f6c47f09057da7a19cdd79ef850a4985';
 
-export interface SemanticPassage {
-  entityId: string;
-  /** Source `NearestHit.sceneId`; retained as an alias for downstream source APIs. */
-  sceneId: string;
-  sentenceIndex: number;
-  text: string;
-  type?: string;
-  name?: string;
-  filePath?: string;
-}
+export type SemanticPassage = EmbeddablePassage;
 
 export interface SemanticPassageHit {
   entityId: string;
@@ -93,14 +85,23 @@ export interface SemanticEmbeddingCapability {
     options: { minimum: number; maximum: number },
     signal: AbortSignal,
   ): Promise<{ snapshot: SnapshotId; model: string; modelVersion: string; dimensions: number; pairs: SemanticMentionPair[] }>;
-  embed(texts: readonly string[], snapshot: SnapshotId, signal: AbortSignal): Promise<{
+  embed(
+    texts: readonly string[],
+    snapshot: SnapshotId,
+    signal: AbortSignal,
+  ): Promise<{
     snapshot: SnapshotId;
     model: string;
     modelVersion: string;
     dimensions: number;
     vectors: number[][];
   }>;
-  rerank(query: string, texts: readonly string[], snapshot: SnapshotId, signal: AbortSignal): Promise<{
+  rerank(
+    query: string,
+    texts: readonly string[],
+    snapshot: SnapshotId,
+    signal: AbortSignal,
+  ): Promise<{
     snapshot: SnapshotId;
     model: string;
     modelVersion: string;
