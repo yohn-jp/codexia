@@ -11,4 +11,6 @@ test('the API epoch is read from the TypeSpec service declaration only', () => {
   assert.deepEqual(backendCompatibility('{"persistenceFormat":2}', 3), { apiEpoch: 3, persistenceFormat: 2 });
   assert.throws(() => backendCompatibility('{"apiEpoch":99,"persistenceFormat":2}', 3), /must not redefine/u);
   assert.throws(() => backendCompatibility('[]', 3), /must be an object/u);
+  for (const manifest of ['{}', '{"persistenceFormat":0}', '{"persistenceFormat":-1}', '{"persistenceFormat":1.5}', '{"persistenceFormat":"2"}'])
+    assert.throws(() => backendCompatibility(manifest, 3), /positive persistence format/u);
 });
