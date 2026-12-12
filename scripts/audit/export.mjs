@@ -372,16 +372,30 @@ export function buildPortal({ root, site, cache, executable, heads, observedAt =
   return manifest;
 }
 
+/** A PR preview packages only the checked-out immutable head, not the remote inventory. */
+export function previewHeads(root, expectedSha) {
+  assert.match(expectedSha ?? '', shaPattern, 'Invalid expected PR source SHA');
+  const head = decode(git(root, ['rev-parse', 'HEAD'])).trim();
+  assert.equal(head, expectedSha, 'PR preview checkout must match the exact head SHA');
+  return [{ branch: 'pr-head', sha: head }];
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === self) {
-  const [site, cache, executable] = process.argv.slice(2);
-  assert.ok(site && cache && executable && process.argv.length === 5, 'Usage: node scripts/audit/export.mjs SITE CACHE REPOMIX_BIN');
+  const [site, cache, executable, mode] = process.argv.slice(2);
+  assert.ok(site && cache && executable && (process.argv.length === 5 ||
+    (process.argv.length === 6 && mode === '--pr-preview')),
+  'Usage: node scripts/audit/export.mjs SITE CACHE REPOMIX_BIN [--pr-preview]');
   assert.equal(execFileSync(executable, ['--version'], { encoding: 'utf8' }).trim(), REPOMIX_VERSION);
   const root = resolve('.');
-  const heads = parseHeads(decode(git(root, ['ls-remote', '--heads', 'origin'])));
+  const heads = mode === '--pr-preview'
+    ? previewHeads(root, process.env.CODEXIA_EXPECTED_SHA)
+    : parseHeads(decode(git(root, ['ls-remote', '--heads', 'origin'])));
   const observedAt = new Date().toISOString();
-  for (const sha of new Set(heads.map(head => head.sha))) {
-    try { git(root, ['cat-file', '-e', sha + '^{commit}']); }
-    catch { git(root, ['fetch', '--no-tags', 'origin', sha], { stdio: 'ignore' }); }
+  if (mode !== '--pr-preview') {
+    for (const sha of new Set(heads.map(head => head.sha))) {
+      try { git(root, ['cat-file', '-e', sha + '^{commit}']); }
+      catch { git(root, ['fetch', '--no-tags', 'origin', sha], { stdio: 'ignore' }); }
+    }
   }
   const result = buildPortal({ root, site: resolve(site), cache: resolve(cache), executable: resolve(executable), heads, observedAt });
   console.log('Audited ' + heads.length + ' branches; ' + Object.keys(result.snapshots).length + ' distinct HEADs; ' + Object.values(result.snapshots).filter(x => x.status === 'blocked').length + ' blocked.');
