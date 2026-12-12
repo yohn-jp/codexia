@@ -6,8 +6,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { readComponentVersion } from '../../release/components/version.mjs';
-import { createBuildCommands } from '../packaging/profile-package.mjs';
 import { readApiEpoch } from '../../shared/api-epoch.mjs';
+import { createBuildCommands } from '../packaging/profile-package.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
