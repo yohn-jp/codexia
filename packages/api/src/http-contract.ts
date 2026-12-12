@@ -24,7 +24,8 @@ export function httpContractHeaderName(operationId: string): string {
   const route = httpContract.routes.find(candidate => candidate.operationId === operationId);
   const names = Object.keys((route?.schema.headers as { properties?: object } | undefined)?.properties ?? {});
   if (names.length !== 1) throw new Error(`HTTP contract operation ${operationId} must declare exactly one request header`);
-  return names[0] as string;
+  // Node.js IncomingMessage.headers uses lowercase keys even when OpenAPI preserves casing.
+  return (names[0] as string).toLowerCase();
 }
 
 // Preserve the existing wire/query distinction in build-time Ajv compilation.
