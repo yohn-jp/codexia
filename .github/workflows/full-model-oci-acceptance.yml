@@ -231,7 +231,12 @@ jobs:
           CODEXIA_P13_MODEL_CACHE: ${{ runner.temp }}/codexia-p13-model-cache
           OCI_ENGINE: podman
           HF_HUB_OFFLINE: '1'
-          CODEXIA_P13_IMAGE: ${{ inputs.reuse_image && 'codexia-verification:full' || '' }}
-          CODEXIA_OCI_PREBUILT_DIR: ${{ inputs.reuse_image && format('{0}/oci-full-image', runner.temp) || '' }}
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node --test tests/integration/model-oci-lifecycle.acceptance.mjs
+          REUSE_FULL_IMAGE: ${{ inputs.reuse_image }}
+        run: |
+          set -euo pipefail
+          if [[ "$REUSE_FULL_IMAGE" == true ]]; then
+            export CODEXIA_P13_IMAGE=codexia-verification:full
+            export CODEXIA_OCI_PREBUILT_DIR="$RUNNER_TEMP/oci-full-image"
+          fi
+          node --test tests/integration/model-oci-lifecycle.acceptance.mjs
