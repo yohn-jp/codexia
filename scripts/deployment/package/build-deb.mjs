@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -13,24 +13,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const here = path.join(root, 'scripts/deployment/package');
 const prefix = 'usr/lib/codexia-bootstrap';
 const entries = ['scripts/deployment/local/bootstrap.mjs', 'deploy/ansible/lifecycle.mjs', 'scripts/deployment/admission/validate.mjs'];
-// 実行時にrepositoryRoot相対で読む資産。Ansibleが `repo_root` 相対で参照するものは、そのAnsible自身から導出する（二重定義しない）。
-// 残りは、Ansibleが参照せずJSだけが読む資産である。
-const ansibleReferences = readdirSync(path.join(root, 'deploy/ansible'))
-  .filter(name => name.endsWith('.yml'))
-  .flatMap(name => [...readFileSync(path.join(root, 'deploy/ansible', name), 'utf8').matchAll(/repo_root(?: \}\}|\s*\+\s*')\/([A-Za-z0-9_./-]+)/g)].map(match => match[1].replace(/\/$/, '')));
+// 実行時にrepositoryRoot相対で読む資産。deploy配下（Ansible・backup・postgres・quadlet・systemd・cloudflare・opentofu・契約JSON）は
+// 既存の責務境界であるディレクトリ単位で同梱し、成立性は実配布物の連続実行検証（verify-install.sh）で証明する。
 const assets = [
-  ...new Set(ansibleReferences.map(reference => (reference.startsWith('deploy/') && reference.split('/').length > 2 ? reference.split('/').slice(0, 2).join('/') : reference))),
-  'deploy/cloudflare',
-  'deploy/opentofu',
-  'deploy/product-contract.json',
-  'deploy/update-compatibility.json',
-  'deploy/release-impact-paths.json',
+  'deploy',
+  'packages/persistence-postgres/schema',
   'package.json',
   'packages/api/src/auth-schema.ts',
   'packages/api/package.json',
   'packages/http-contract/src/main.tsp',
   'app/package.json',
   'edge/frontend/wrangler.jsonc',
+  'scripts/shared/python-env.sh',
   'scripts/deployment/local/prestart-pins.json',
   'scripts/deployment/local/privilege-supervisor.py',
   'scripts/deployment/lifecycle/runtime-continuity.policy.json',
