@@ -64,6 +64,14 @@ def probe():
     return result.returncode == 0
 
 
+def require_timed_sudoers(run=subprocess.run):
+    """The lease expires through sudoers `NOTAFTER`, which sudo-rs (Ubuntu 26.04 default) rejects as unsupported."""
+    banner = run(["/usr/bin/sudo", "--version"], capture_output=True, text=True, timeout=15, check=True).stdout
+    if "sudo-rs" in banner.lower():
+        raise RuntimeError("既定の sudo が sudo-rs で、期限付き sudoers (NOTAFTER) を扱えない。"
+                           "運用者が sudo.ws を既定の sudo に切り替えてから再実行する。何も付与していない")
+
+
 def validate(path):
     subprocess.run(["/usr/sbin/visudo", "-cf", str(path)], check=True, stdout=subprocess.DEVNULL)
 
@@ -262,6 +270,7 @@ def main():
     if os.getuid() != 0 or os.environ.get("SUDO_USER") in (None, "", "root", "codexia"):
         raise RuntimeError("独立した運用者から sudo で起動する")
     service = service_identity()
+    require_timed_sudoers()
     fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         info = os.fstat(fd)
