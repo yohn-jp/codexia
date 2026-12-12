@@ -4,6 +4,12 @@ import { readFileSync, realpathSync } from 'node:fs';
 import type { RequestListener } from 'node:http';
 import { createServer } from 'node:https';
 import { fileURLToPath } from 'node:url';
+import {
+  PASSKEY_BOOTSTRAP_CONTEXT,
+  PASSKEY_ENROLLMENT_HEADER,
+  PASSKEY_OWNER_RECOVERY_CONTEXT,
+  PASSKEY_RECOVERY_HEADER,
+} from './better-auth/grants.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime, OIDC_PROVIDER_ID } from './better-auth.js';
 import { migrateBetterAuth, readBetterAuthMigrationConfig } from './migrate-auth.js';
 
@@ -139,8 +145,8 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
       const success = isRecovery
         ? 'Replacement Passkey registered. Close this setup page and sign in again at the Codexia login page.'
         : 'Passkey registered. Continue to register OAuth clients.';
-      const recoveryHeader = isRecovery ? 'x-codexia-owner-recovery' : 'x-codexia-owner-enrollment';
-      const ceremonyContext = isRecovery ? 'codexia-owner-recovery-v1' : 'codexia-first-owner-v1';
+      const recoveryHeader = isRecovery ? PASSKEY_RECOVERY_HEADER : PASSKEY_ENROLLMENT_HEADER;
+      const ceremonyContext = isRecovery ? PASSKEY_OWNER_RECOVERY_CONTEXT : PASSKEY_BOOTSTRAP_CONTEXT;
       const registrationForm = isRecovery
         ? ''
         : '<form method="post" action="/register"><button type="submit">Register OAuth clients</button></form>';

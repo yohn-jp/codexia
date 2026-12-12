@@ -6,6 +6,9 @@ type InternalAdapter = GenericEndpointContext['context']['internalAdapter'];
 export const PASSKEY_BOOTSTRAP_VERIFICATION_ID = 'codexia:first-owner-passkey:v1';
 export const PASSKEY_BOOTSTRAP_CONTEXT = 'codexia-first-owner-v1';
 export const PASSKEY_OWNER_RECOVERY_CONTEXT = 'codexia-owner-recovery-v1';
+/** Request headers carrying the operator grant to the Passkey registration endpoints. */
+export const PASSKEY_ENROLLMENT_HEADER = 'x-codexia-owner-enrollment';
+export const PASSKEY_RECOVERY_HEADER = 'x-codexia-owner-recovery';
 /** First-owner enrollment and owner recovery grants share this lifetime; the 24h setup key is separate and owned by owner-setup. */
 export const PASSKEY_GRANT_TTL_MS = 10 * 60 * 1000;
 
