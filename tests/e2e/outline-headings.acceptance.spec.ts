@@ -171,12 +171,20 @@ test('typing in the manuscript changes no other panel and reads nothing from the
   });
   await page.evaluate(() => {
     const touched = new Set<string>();
+    const outlineMutations: string[] = [];
     (window as unknown as { __touchedPanels: Set<string> }).__touchedPanels = touched;
+    (window as unknown as { __outlineMutations: string[] }).__outlineMutations = outlineMutations;
     new MutationObserver(records => {
       for (const record of records) {
         const node = record.target instanceof Element ? record.target : record.target.parentElement;
         const panel = node?.closest<HTMLElement>('[data-workspace-panel]')?.dataset.workspacePanel;
         if (panel) touched.add(panel);
+        if (panel === 'outline' && outlineMutations.length < 20) {
+          const target = record.target instanceof Element ? record.target : record.target.parentElement;
+          outlineMutations.push(
+            `${record.type}:${record.attributeName ?? '-'}:${target?.tagName ?? '#text'}:${target?.getAttribute('class') ?? ''}`,
+          );
+        }
       }
     }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
   });
@@ -184,6 +192,7 @@ test('typing in the manuscript changes no other panel and reads nothing from the
   await expect.poll(() => readManuscriptMarkdown(page)).toContain('A plain sentence typed one key at a time.');
   // The editor panel changes, and no other panel (the outline, the library, Knowledge, the modules) is touched by the keys.
   const touched = await page.evaluate(() => [...(window as unknown as { __touchedPanels: Set<string> }).__touchedPanels]);
-  expect(touched.filter(panel => panel !== 'editor')).toEqual([]);
+  const outlineMutations = await page.evaluate(() => (window as unknown as { __outlineMutations: string[] }).__outlineMutations);
+  expect(touched.filter(panel => panel !== 'editor'), outlineMutations.join('\n')).toEqual([]);
   expect(requests).toEqual([]);
 });
