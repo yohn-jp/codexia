@@ -50,11 +50,12 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
-      - uses: docker/login-action@v4.8.0
+      - name: Log in to GHCR with rootless Podman
+        uses: ./.github/actions/product-podman
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+          registry-login: 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select the certified component sources of this main and find their certified producers

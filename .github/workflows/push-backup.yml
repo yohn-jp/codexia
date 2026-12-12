@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - scripts/shared/python-env.sh
+      - scripts/shared/podman.sh
       - deploy/backup/**
       - deploy/ansible/deploy.yml
       - deploy/ansible/deploy-transaction.yml
@@ -21,6 +22,7 @@ on:
     branches: [main]
     paths:
       - scripts/shared/python-env.sh
+      - scripts/shared/podman.sh
       - deploy/backup/**
       - deploy/ansible/deploy.yml
       - deploy/ansible/deploy-transaction.yml
