@@ -32,11 +32,12 @@ if [[ -n "${GH_TOKEN:-}" && -n "${GITHUB_HEAD_REF:-}" ]]; then
   cache_dir="$RUNNER_TEMP/lifecycle-sshfs-reuse"
   if cached_identity="$(node scripts/verification/artifacts/sshfs-fixture.mjs restore "$cache_dir" "$pinned_base")"; then
     read -r cached_image cached_id <<< "$cached_identity"
-    if podman load --input "$cache_dir/sshfs-fixture.tar" >/dev/null 2>&1; then
+    if codexia_podman_load "$cache_dir/sshfs-fixture.tar" >/dev/null 2>&1; then
       loaded_id="$(podman image inspect "$cached_image" --format '{{.Id}}' 2>/dev/null || true)"
       if [[ "$loaded_id" =~ ^(sha256:)?[a-f0-9]{64}$ ]] &&
-         [[ "sha256:${loaded_id#sha256:}" == "$cached_id" ]]; then
-      podman tag "$cached_image" "$image"
+         [[ "sha256:${loaded_id#sha256:}" == "$cached_id" ]] &&
+         [[ "$(podman image inspect "$cached_image" --format '{{.Os}}/{{.Architecture}}' 2>/dev/null)" == linux/amd64 ]] &&
+         podman tag "$cached_image" "$image"; then
         cache_reused=true
       fi
     fi
