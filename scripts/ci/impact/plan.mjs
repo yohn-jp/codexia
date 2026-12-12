@@ -2,8 +2,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 import { actionsRepository } from '../../github/repository.mjs';
 import {
@@ -407,7 +409,17 @@ function currentWorkspaceGraph() {
   return workspaceGraph;
 }
 
-export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity }) {
+export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity, swiftWorkflowUnchanged }) {
+  if (
+    swiftWorkflowUnchanged !== undefined &&
+    (swiftWorkflowUnchanged !== true ||
+      !['pull_request', 'push', 'merge_group'].includes(event) ||
+      !Array.isArray(files) ||
+      !files.includes('.github/workflows/verify.yml') ||
+      !/^[a-f0-9]{40}$/u.test(base ?? ''))
+  ) {
+    throw new Error('Invalid Swift workflow equivalence claim');
+  }
   if (
     configurationIdentity !== undefined &&
     (!['workflow_dispatch', 'push'].includes(event) || !/^[a-f0-9]{64}$/u.test(configurationIdentity))
@@ -423,7 +435,11 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   // An unavailable/invalid PR diff cannot prove that the real-model acceptance is irrelevant.
   let fullModelOci =
     event === 'pull_request' && (!Array.isArray(files) || files.some(file => !isChangedPath(file) || matchesFullModelOciPath(file)));
-  const swiftLinux = !Array.isArray(files) || files.some(file => !isChangedPath(file) || isSwiftLinuxInput(file));
+  const swiftLinux =
+    !Array.isArray(files) ||
+    files.some(
+      file => !isChangedPath(file) || (isSwiftLinuxInput(file) && !(swiftWorkflowUnchanged && file === '.github/workflows/verify.yml')),
+    );
   const add = (...tasks) => {
     for (const task of tasks) selected.add(task);
   };
@@ -608,6 +624,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     base,
     event,
     ...(configurationIdentity === undefined ? {} : { configurationIdentity }),
+    ...(swiftWorkflowUnchanged === true ? { swiftWorkflowUnchanged } : {}),
     mode: full ? 'full' : 'affected',
     files: files ?? null,
     full_model_oci: fullModelOci,
@@ -774,6 +791,65 @@ export function readVerificationFiles({ event, base, sha, cwd }) {
   }
 }
 
+// A changed shared workflow is normally a Swift execution input. Only a proven
+// unchanged Swift execution/admission recipe can narrow that obligation.
+const INDEPENDENT_VERIFY_JOBS = new Set(['biome', 'types', 'profile_core', 'profile_full', 'oci', 'full_model_oci', 'repowise_coverage']);
+
+export function readSwiftWorkflowUnchanged({ files, event, base, sha, cwd }) {
+  if (
+    !Array.isArray(files) ||
+    !files.includes('.github/workflows/verify.yml') ||
+    files.some(file => !isChangedPath(file) || (file !== '.github/workflows/verify.yml' && isSwiftLinuxInput(file))) ||
+    !['pull_request', 'push', 'merge_group'].includes(event) ||
+    !/^[a-f0-9]{40}$/u.test(base ?? '') ||
+    !/^[a-f0-9]{40}$/u.test(sha ?? '')
+  ) {
+    return false;
+  }
+  try {
+    const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024, ...(cwd ? { cwd } : {}) });
+    const previous = event === 'pull_request' ? git('merge-base', '--all', base, sha).trim() : base;
+    if (!/^[a-f0-9]{40}$/u.test(previous)) return false;
+    const { parseDocument } = createRequire(new URL('../evidence/package.json', import.meta.url))('yaml');
+    const projection = revision => {
+      const doc = parseDocument(git('show', revision + ':.github/workflows/verify.yml'), { strict: true, uniqueKeys: true });
+      if (doc.errors.length || doc.warnings.length) throw new Error('Unrecognized Verify workflow');
+      const workflow = doc.toJS({ maxAliasCount: 0 });
+      const jobs = workflow?.jobs;
+      if (
+        !jobs ||
+        !jobs.plan ||
+        !jobs.unit ||
+        !jobs.certification ||
+        jobs.plan.needs !== undefined ||
+        !isDeepStrictEqual(jobs.unit.needs, ['plan'])
+      ) {
+        throw new Error('Unrecognized Swift execution dependencies');
+      }
+      return {
+        ...workflow,
+        jobs: Object.fromEntries(Object.entries(jobs).map(([name, job]) => [name, INDEPENDENT_VERIFY_JOBS.has(name) ? null : job])),
+      };
+    };
+    return isDeepStrictEqual(projection(previous), projection(sha));
+  } catch {
+    // Missing history, parser, unsupported workflow or ambiguous YAML cannot exclude Swift.
+    return false;
+  }
+}
+
+export function assertExactSwiftWorkflowImpact(plan, inputs) {
+  if (
+    plan.swiftWorkflowUnchanged &&
+    (plan.event !== inputs.event ||
+      plan.base !== inputs.base ||
+      plan.sha !== inputs.sha ||
+      !readSwiftWorkflowUnchanged({ ...inputs, files: plan.files }))
+  ) {
+    throw new Error('Swift workflow equivalence does not match the exact source');
+  }
+}
+
 export function assertExactPrImpact(plan, expectedBase, changedFiles) {
   validateVerificationPlan(plan);
   if (plan.event !== 'pull_request') throw new Error('Exact PR impact verification requires a PR plan');
@@ -867,7 +943,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       configurationIdentity = deploymentConfigIdentity(actionsRepository(process.env), origin, management);
     }
   }
-  const plan = createVerificationPlan({ files, event, sha, base, configurationIdentity });
+  const swiftWorkflowUnchanged = readSwiftWorkflowUnchanged({ files, event, base, sha }) || undefined;
+  const plan = createVerificationPlan({ files, event, sha, base, configurationIdentity, swiftWorkflowUnchanged });
   const planPath = process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json';
   mkdirSync(path.dirname(planPath), { recursive: true });
   writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
