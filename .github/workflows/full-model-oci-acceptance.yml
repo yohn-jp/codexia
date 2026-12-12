@@ -116,6 +116,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/verification/artifacts/oci-image.mjs select
+      - name: Download exact OCI Full artifact by immutable ID
+        if: steps.reuse.outputs.eligible != 'true' && inputs.reuse_image == true
+        uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ steps.image-producer.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/oci-full-image
       - name: Write the pinned real model file manifest
         if: steps.reuse.outputs.eligible != 'true'
         id: model-manifest
