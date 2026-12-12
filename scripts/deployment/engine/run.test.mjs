@@ -489,6 +489,18 @@ test('a change that touches state the phase does not own, or does not converge, 
       assert.equal(result.phases.backend, 'NOT_RUN');
     } finally { cleanup(); }
   }
+  {
+    const { s, state, cleanup } = setup('activation');
+    try {
+      const result = await run(s, state, [], { onObserve: () => {
+        if (s.world.host.backend.state === 'running') {
+          s.world.host.topology.containerHashes = { 'codexia-db': h('8') };
+        }
+      } });
+      assert.equal(result.phases.backend, 'FAILED');
+      assert.match(result.errors.backend, /does not own/u);
+    } finally { cleanup(); }
+  }
 });
 
 test('host configuration converges only when every admitted stage is observed done', async () => {

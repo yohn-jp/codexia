@@ -40,11 +40,23 @@ class ExternalChange extends Error {
   constructor() { super('The observed state differs from the last verified checkpoint: another operation changed it'); }
 }
 
-const retained = (observation, phase) => {
+const retained = ({ observation, host }, phase) => {
   const { state, binding } = observation;
+  const owned = PHASE_CHANGES[phase];
   const drop = (value, keys) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+  const retainedBinding = drop(binding, owned.binding);
+  // API transitions own the observed container slot and gate state. The plan and inter-phase checkpoint still bind
+  // the full topology; during this comparison, retain every other infrastructure fact, including the gate unit identity.
+  if (owned.state.includes('B')) {
+    const topology = host.topology ?? {};
+    retainedBinding.infrastructureSha256 = digestEvidence({ ...topology,
+      containers: drop(topology.containers ?? {}, ['codexia-api']),
+      containerHashes: drop(topology.containerHashes ?? {}, ['codexia-api']),
+      systemUnits: drop(topology.systemUnits ?? {}, ['gateState']),
+    });
+  }
   return JSON.stringify({ ...observation, observedAt: null, changeAxes: null, frontendAdmission: null,
-    state: drop(state, PHASE_CHANGES[phase].state), binding: drop(binding, PHASE_CHANGES[phase].binding) });
+    state: drop(state, owned.state), binding: retainedBinding });
 };
 
 /**
@@ -193,7 +205,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.
   const settle = async (phase, before) => {
     const after = await observeState();
-    if (retained(before.observation, phase) !== retained(after.observation, phase)) throw new UnexpectedChange(phase);
+    if (retained(before, phase) !== retained(after, phase)) throw new UnexpectedChange(phase);
     // OpenTofu's own transaction already re-planned to no difference; the other phases have an observable condition.
     if (phase !== 'cloudflare' && phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
     checkpoint = JSON.stringify({ ...after.observation, observedAt: null });

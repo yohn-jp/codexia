@@ -31,14 +31,24 @@ process.stdout.write('TASK [fixture: ' + stage + ']\\n');
 fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
 const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'));
 const schemaFingerprint = ${JSON.stringify(schemaFingerprint)};
+const apiRuntime = running => {
+  const topology = world.host.topology ??= {};
+  topology.containers = { ...topology.containers, 'codexia-api': running };
+  topology.containerHashes ??= {};
+  if (running) topology.containerHashes['codexia-api'] = 'e'.repeat(64);
+  else delete topology.containerHashes['codexia-api'];
+  topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
+};
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'owner-setup' && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true } };
   world.host.backend = { state: 'setup' };
+  apiRuntime(true);
 }
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'prepare-activation') {
   // The canonical operation closes the setup-only writer and fixes the owner subject; it never issues a grant.
   if (world.host.database.authState !== 'unprepared') process.exit(7);
   world.host.database = { ...world.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) }; world.host.backend = { state: 'absent' };
+  apiRuntime(false);
 }
 if (stage === 'connector') {
   world.host = { ...world.host, H: 'ready', topology: { ...world.host.topology, systemUnits: { gateState: 'closed' } } };
@@ -56,6 +66,7 @@ if (stage === 'bootstrap') {
 if (stage === 'deploy') {
   const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
   world.host.backend = { state: 'running', writer: { image: certificate.image, identity: certificate.identity, authMode: 'better-auth' } };
+  apiRuntime(true);
   world.edge.backend = { name: 'codexia', version: certificate.identity.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true };
   fs.writeFileSync(process.env.STATE + '/deployed-release.json', JSON.stringify({ image: certificate.image }));
 }
