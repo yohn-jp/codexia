@@ -38,8 +38,8 @@ test('inspects the image without running it and discards the container even when
     persistenceFormat: 1,
   };
   const image = 'example.invalid/test-image:fixture';
-  const docker = path.join(root, 'docker');
-  await writeFile(docker, `#!${process.execPath}
+  const podman = path.join(root, 'podman');
+  await writeFile(podman, `#!${process.execPath}
 const fs = require('node:fs');
 const [command, ...args] = process.argv.slice(2);
 fs.appendFileSync(process.env.COMMAND_LOG, command + '\\n');
@@ -72,7 +72,7 @@ switch (command) {
     process.exit(2);
 }
 `);
-  await chmod(docker, 0o755);
+  await chmod(podman, 0o755);
 
   const module = new URL('./image-inspection.mjs', import.meta.url);
   const invoke = async (name, missingIdentity) => {
@@ -112,7 +112,7 @@ switch (command) {
   assert.deepEqual(await invoke('missing', true), { rejected: true });
 });
 
-test('built-image identity CLI rejects malformed producer data before Docker inspection',async()=>{
+test('built-image identity CLI rejects malformed producer data before Podman inspection',async()=>{
   await assert.rejects(()=>verifyBuiltBackendImageIdentity({args:['image','a'.repeat(40),'bad','core']}),/version is invalid/);
   await assert.rejects(()=>verifyBuiltBackendImageIdentity({args:['image','bad','0.1.1','core']}),/source SHA is invalid/);
 });
