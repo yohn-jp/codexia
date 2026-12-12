@@ -108,6 +108,32 @@ test('the retired Go CLI has no verification task, workflow or Go toolchain left
   }
 });
 
+test('tagged Full OCI promotion reuses only complete proof and retains release-time smoke and GHCR gates', () => {
+  const release = parse(readFileSync(new URL('../../../.github/workflows/publish-oci.yml', import.meta.url), 'utf8'));
+  const publish = release.jobs.publish;
+  assert.deepEqual(publish.strategy.matrix.profile, ['core', 'full']);
+  assert.equal(publish.permissions.packages, 'write');
+  const steps = publish.steps;
+  const promoted = steps.find(step => step.id === 'promotion');
+  const smoke = steps.find(step => step.name === 'Build and verify the exact release image against PostgreSQL');
+  const source = steps.find(step => step.name === 'Recheck immutable tag before publication');
+  const upload = steps.find(step => step.name === 'Publish verified image');
+  assert.equal(promoted.if, "matrix.profile == 'full'");
+  assert.equal(promoted.run, 'node scripts/release/oci/resolve-promotion.mjs');
+  assert.match(smoke.env.CODEXIA_OCI_RELEASE_REUSED, /steps\\.promotion\\.outputs\\.promoted/u);
+  assert.equal(smoke.env.CODEXIA_OCI_IMAGE, 'codexia-ci:${{ matrix.profile }}');
+  assert.match(smoke.run, /scripts\\/verification\\/runtime\\/oci\\.sh/u);
+  assert.equal(source.run, 'node scripts/release/components/verify-source.mjs');
+  assert.match(upload.run, /scripts\\/verification\\/artifacts\\/unpublished-image\\.mjs/u);
+  assert.ok(steps.indexOf(promoted) < steps.indexOf(smoke) && steps.indexOf(smoke) < steps.indexOf(source)
+    && steps.indexOf(source) < steps.indexOf(upload), 'Promotion does not replace tag verification or the live product smoke');
+  const oci = readFileSync(new URL('../../../scripts/verification/runtime/oci.sh', import.meta.url), 'utf8');
+  assert.match(oci, /CODEXIA_OCI_RELEASE_REUSED/u);
+  assert.match(oci, /setup_oci_postgres/u);
+  assert.match(oci, /setup_oci_better_auth/u);
+  assert.match(oci, /stop_oci_api_gracefully/u);
+});
+
 test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs', () => {
   const sha = 'a'.repeat(40);
   const base = 'b'.repeat(40);
