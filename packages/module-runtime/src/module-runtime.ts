@@ -6,9 +6,11 @@ import {
   type ChangeOperation,
   type ChangeProposal,
   type HttpContribution,
+  isModuleIdentifier,
   type JobOutcome,
   type JobRequest,
   type MachineError,
+  MODULE_EFFECTS,
   type ModuleAction,
   type ModuleActionContext,
   type ModuleAvailability,
@@ -23,6 +25,9 @@ import {
   type SnapshotId,
   type SpeakerStatePort,
   snapshotKey,
+  UI_CONTRIBUTION_CONTEXTS,
+  UI_CONTRIBUTION_KINDS,
+  UI_CONTRIBUTION_SLOTS,
   type WorkerService,
 } from '@codexia/contracts';
 import { type CapabilityLease, type CapabilityProvider, SharedCapabilityPool } from './capability-pool.js';
@@ -182,8 +187,8 @@ function invalidAction(action: ModuleAction): void {
     !action ||
     typeof action !== 'object' ||
     typeof action.id !== 'string' ||
-    !/^[A-Za-z0-9._:-]{1,128}$/.test(action.id) ||
-    !['read', 'propose', 'compute'].includes(action.effect) ||
+    !isModuleIdentifier(action.id) ||
+    !(MODULE_EFFECTS as readonly string[]).includes(action.effect) ||
     typeof action.inputSchema?.parse !== 'function' ||
     typeof action.outputSchema?.parse !== 'function' ||
     typeof action.invoke !== 'function'
@@ -271,16 +276,16 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
     if (
       !contribution ||
       contribution.module !== expected.id ||
-      !/^[A-Za-z0-9._:-]{1,128}$/.test(contribution.id) ||
-      !['editor', 'dock', 'inspection', 'review', 'settings'].includes(contribution.slot) ||
+      !isModuleIdentifier(contribution.id) ||
+      !(UI_CONTRIBUTION_SLOTS as readonly string[]).includes(contribution.slot) ||
       (contribution.contractVersion !== undefined && contribution.contractVersion !== 1) ||
-      (contribution.kind !== undefined && !['panel', 'editor-adornment', 'context-action'].includes(contribution.kind)) ||
+      (contribution.kind !== undefined && !(UI_CONTRIBUTION_KINDS as readonly string[]).includes(contribution.kind)) ||
       (contribution.contexts !== undefined &&
         (!Array.isArray(contribution.contexts) ||
           contribution.contexts.length === 0 ||
           contribution.contexts.length > 3 ||
           new Set(contribution.contexts).size !== contribution.contexts.length ||
-          contribution.contexts.some(context => !['workspace', 'editor', 'reading'].includes(context)))) ||
+          contribution.contexts.some(context => !(UI_CONTRIBUTION_CONTEXTS as readonly string[]).includes(context)))) ||
       (contribution.multipleInstances !== undefined && typeof contribution.multipleInstances !== 'boolean') ||
       typeof contribution.title !== 'string' ||
       contribution.title.length > 256 ||
