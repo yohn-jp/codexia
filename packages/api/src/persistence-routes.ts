@@ -1,11 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { CoreStore } from '@codexia/core';
 import {
+  ASSERTION_STATUSES,
   type AssertionId,
   type DocumentId,
+  EVIDENCE_ROLES,
   type EvidenceId,
   type JsonObject,
+  KNOWLEDGE_ALIAS_STATUSES,
+  KNOWLEDGE_NODE_STATUSES,
+  KNOWLEDGE_RELATION_STATUSES,
   type KnowledgeNodeId,
+  MENTION_STATUSES,
   type Persistence,
   PersistenceError,
   type PersistenceReader,
@@ -351,7 +357,7 @@ const handlers: Record<string, PersistenceHandler> = {
       type.length > 64 ||
       Array.from(type).some(character => character < ' ' || character === '\x7f') ||
       query.includes('\0') ||
-      (status && !['proposed', 'confirmed', 'retired'].includes(status))
+      (status && !(KNOWLEDGE_NODE_STATUSES as readonly string[]).includes(status))
     )
       failure(400, 'INVALID_QUERY', 'Knowledge filters are invalid');
     const limit = requestLimit(input.query.get('limit'), 50, 100);
@@ -651,7 +657,7 @@ const handlers: Record<string, PersistenceHandler> = {
     await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
     const nodeId = requiredString(body.nodeId, 'nodeId') as KnowledgeNodeId;
-    const status = allowedStatus(body.status ?? 'proposed', ['proposed', 'confirmed', 'ambiguous', 'rejected'] as const, 'status');
+    const status = allowedStatus(body.status ?? 'proposed', MENTION_STATUSES, 'status');
     const result = await persistence.transaction(async transaction => {
       await transaction.assertProjectVersion(projectId);
       const anchor = await transaction.getEvidenceAnchor(projectId, evidenceId);
@@ -693,7 +699,7 @@ const handlers: Record<string, PersistenceHandler> = {
         attributes: (isRecord(body.attributes)
           ? body.attributes
           : failure(400, 'INVALID_BODY', 'attributes must be an object')) as JsonObject,
-        status: allowedStatus(body.status, ['proposed', 'confirmed', 'retired'] as const, 'status'),
+        status: allowedStatus(body.status, KNOWLEDGE_NODE_STATUSES, 'status'),
         expectedVersion:
           body.expectedVersion === null || body.expectedVersion === undefined ? null : integer(body.expectedVersion, 'expectedVersion', 1),
       }),
@@ -737,7 +743,7 @@ const handlers: Record<string, PersistenceHandler> = {
         surface: requiredString(body.surface, 'surface', 512),
         normalized: requiredString(body.normalized, 'normalized', 512),
         scope: typeof body.scope === 'string' ? body.scope : null,
-        status: allowedStatus(body.status ?? 'proposed', ['proposed', 'confirmed', 'ambiguous', 'retired'] as const, 'status'),
+        status: allowedStatus(body.status ?? 'proposed', KNOWLEDGE_ALIAS_STATUSES, 'status'),
       }),
     );
     return { status: 201, body: { alias } };
@@ -756,7 +762,7 @@ const handlers: Record<string, PersistenceHandler> = {
         type: requiredString(body.type, 'type', 128),
         attributes: (isRecord(body.attributes) ? body.attributes : {}) as JsonObject,
         validity: (isRecord(body.validity) ? body.validity : {}) as JsonObject,
-        status: allowedStatus(body.status ?? 'proposed', ['proposed', 'confirmed', 'rejected', 'retired'] as const, 'status'),
+        status: allowedStatus(body.status ?? 'proposed', KNOWLEDGE_RELATION_STATUSES, 'status'),
         expectedVersion:
           body.expectedVersion === null || body.expectedVersion === undefined ? null : integer(body.expectedVersion, 'expectedVersion', 1),
       }),
@@ -819,7 +825,7 @@ const handlers: Record<string, PersistenceHandler> = {
         perspective: requiredString(body.perspective, 'perspective', 128),
         narrativeTime: (isRecord(body.narrativeTime) ? body.narrativeTime : {}) as JsonObject,
         confidence: body.confidence === null || body.confidence === undefined ? null : Number(body.confidence),
-        status: allowedStatus(body.status, ['proposed', 'confirmed', 'rejected', 'retired'] as const, 'status'),
+        status: allowedStatus(body.status, ASSERTION_STATUSES, 'status'),
         expectedVersion: body.expectedVersion === null ? null : integer(body.expectedVersion, 'expectedVersion', 1),
       });
     });
@@ -841,7 +847,7 @@ const handlers: Record<string, PersistenceHandler> = {
         projectId,
         assertionId,
         evidenceId: requiredString(body.evidenceId, 'evidenceId') as EvidenceId,
-        role: allowedStatus(body.role, ['supports', 'contradicts', 'quotes', 'context'] as const, 'role'),
+        role: allowedStatus(body.role, EVIDENCE_ROLES, 'role'),
       }),
     );
     return { status: 201, body: { evidence } };
