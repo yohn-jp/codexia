@@ -3,12 +3,14 @@ import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import type { ChangeOperation, ModuleActionContext, ModuleContext, ModuleManifest, SnapshotId } from "@codexia/contracts";
 import type { CandidateTerm, CanonicalSnapshotEntity } from "@codexia/module-nlp";
+import { buildEmbeddablePassages } from "@codexia/module-nlp";
 import { ModuleRuntime, WorkerSupervisor } from "@codexia/module-runtime";
 import type { StoryEntity } from "@codexia/module-story";
+import { createSemanticActions } from "./actions.js";
 import {
   EMBEDDING_DIMENSIONS,
   EMBEDDING_MODEL_ID,
@@ -16,8 +18,6 @@ import {
   type SemanticEmbeddingCapability,
 } from "./contracts.js";
 import { collectMentionGroups, detectSourceRuleContradictions, embeddingContradictionsToCandidates } from "./contradictions.js";
-import { createSemanticActions } from "./actions.js";
-import { buildEmbeddablePassages } from "@codexia/module-nlp";
 import { buildSearchDocuments, combineHybridScores, searchSnapshotLexically } from "./search.js";
 import { clusterSimilarTerms } from "./termClustering.js";
 

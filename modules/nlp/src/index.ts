@@ -1,32 +1,29 @@
 import { randomUUID } from "node:crypto";
+import type { ActionResult, ChangeOperation, JobRequest, ModuleAction, ModuleActionContext, ModuleContext, ModuleDefinition, ModuleManifest, SnapshotId, ValueSchema, WorkerService } from "@codexia/contracts";
 import { NLP_FEATURE_SETTINGS_KEY, parseNlpFeatureSettings } from "@codexia/contracts";
-import type { ActionResult, ChangeOperation, JobRequest, ModuleAction, ModuleContext, ModuleDefinition, ModuleManifest, ModuleActionContext, SnapshotId, ValueSchema } from "@codexia/contracts";
-import type { WorkerService } from "@codexia/contracts";
-import { NLP_TOKENIZER_CAPABILITY, NLP_TOKENIZER_CAPABILITY_VERSION, NLP_TOKEN_COUNTER_CAPABILITY, NLP_TOKEN_COUNTER_CAPABILITY_VERSION, NLP_TOKENIZER_ENGINE_VERSION, NLP_APPROX_TOKEN_COUNTER_VERSION, NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_MODULE_VERSION, type NlpTokenCountBatch, type NlpTokenCounterCapability, type NlpTokenizerCapability } from "./contracts.js";
+import YAML from "yaml";
 import { aggregateCandidateTerms, collectEntityTexts, type CandidateEntityInput } from "./candidateDiscovery.js";
 import { readCanonicalSnapshotEntities } from "./canonicalSnapshot.js";
+import { NLP_APPROX_TOKEN_COUNTER_VERSION, NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_MODULE_VERSION, NLP_TOKEN_COUNTER_CAPABILITY, NLP_TOKEN_COUNTER_CAPABILITY_VERSION, NLP_TOKENIZER_CAPABILITY, NLP_TOKENIZER_CAPABILITY_VERSION, NLP_TOKENIZER_ENGINE_VERSION, type NlpTokenCountBatch, type NlpTokenCounterCapability, type NlpTokenizerCapability } from "./contracts.js";
 import { expandSearchTerms, suggestTermVariants } from "./termVariants.js";
 import { isSafeHuggingFaceModelId, resolveTokenCountConfiguration, validateTokenCountTexts } from "./tokenCount.js";
 import type { MorphologyAnalysis } from "./tokenizer/types.js";
-import YAML from "yaml";
 
-export { aggregateCandidateTerms, extractCompoundNouns, extractCompoundNounsWithReading, isEligibleTerm } from "./candidateDiscovery.js";
-export { buildMorphologyAnalysis, assignTokensToSentences } from "./analyze/primitives.js";
-export { readCanonicalSnapshotEntities, type CanonicalSnapshotEntity } from "./canonicalSnapshot.js";
-export { buildEmbeddablePassages, type EmbeddablePassage } from "./embeddablePassages.js";
-export { isAdjective, isAdverb, isAuxiliaryVerb, isComma, isFinalParticle, isNoun, isNumeral, isParticle, isPronoun, isProperNoun, isSymbol, isTaConjunctive, isUnknown, isVerb } from "./tokenizer/pos.js";
-export { tokenBase, tokenPosDetail1 } from "./tokenizer/types.js";
-export { suggestTermVariants } from "./termVariants.js";
-export { expandSearchTerms } from "./termVariants.js";
-export type { TermVariantSuggestion } from "./termVariants.js";
-export { splitIntoSentenceOffsets, splitIntoSentences } from "./sentenceSplit.js";
-export type { SentenceOffset } from "./sentenceSplit.js";
+export { assignTokensToSentences, buildMorphologyAnalysis } from "./analyze/primitives.js";
 export type { CandidateTerm } from "./candidateDiscovery.js";
-export type { MorphologyAnalysis, MorphToken, SentenceSpan, Token, Tokenizer } from "./tokenizer/types.js";
-export type { NlpTokenizerCapability } from "./contracts.js";
-export { NLP_TOKENIZER_CAPABILITY, NLP_TOKENIZER_CAPABILITY_VERSION, NLP_TOKEN_COUNTER_CAPABILITY, NLP_TOKEN_COUNTER_CAPABILITY_VERSION, NLP_TOKENIZER_ENGINE_VERSION, NLP_APPROX_TOKEN_COUNTER_VERSION, NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_MODULE_VERSION } from "./contracts.js";
-export type { NlpTokenCountBatch, NlpTokenCounterCapability, NlpTokenCounterIdentity } from "./contracts.js";
+export { aggregateCandidateTerms, extractCompoundNouns, extractCompoundNounsWithReading, isEligibleTerm } from "./candidateDiscovery.js";
+export { type CanonicalSnapshotEntity, readCanonicalSnapshotEntities } from "./canonicalSnapshot.js";
+export type { NlpTokenCountBatch, NlpTokenCounterCapability, NlpTokenCounterIdentity, NlpTokenizerCapability } from "./contracts.js";
+export { NLP_APPROX_TOKEN_COUNTER_VERSION, NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_MODULE_VERSION, NLP_TOKEN_COUNTER_CAPABILITY, NLP_TOKEN_COUNTER_CAPABILITY_VERSION, NLP_TOKENIZER_CAPABILITY, NLP_TOKENIZER_CAPABILITY_VERSION, NLP_TOKENIZER_ENGINE_VERSION } from "./contracts.js";
+export { buildEmbeddablePassages, type EmbeddablePassage } from "./embeddablePassages.js";
+export type { SentenceOffset } from "./sentenceSplit.js";
+export { splitIntoSentenceOffsets, splitIntoSentences } from "./sentenceSplit.js";
+export type { TermVariantSuggestion } from "./termVariants.js";
+export { expandSearchTerms, suggestTermVariants } from "./termVariants.js";
 export { isSafeHuggingFaceModelId, MAX_TOKEN_COUNT_BATCH_BYTES, MAX_TOKEN_COUNT_TEXT_BYTES, MAX_TOKEN_COUNT_TEXTS, sourceApproxTokenCount } from "./tokenCount.js";
+export { isAdjective, isAdverb, isAuxiliaryVerb, isComma, isFinalParticle, isNoun, isNumeral, isParticle, isPronoun, isProperNoun, isSymbol, isTaConjunctive, isUnknown, isVerb } from "./tokenizer/pos.js";
+export type { MorphologyAnalysis, MorphToken, SentenceSpan, Token, Tokenizer } from "./tokenizer/types.js";
+export { tokenBase, tokenPosDetail1 } from "./tokenizer/types.js";
 
 const manifest: ModuleManifest = {
   id: "nlp", version: NLP_MODULE_VERSION, contractVersion: 1,

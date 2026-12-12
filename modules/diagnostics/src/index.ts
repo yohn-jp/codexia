@@ -20,11 +20,11 @@ import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { EmbeddablePassage, MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
+  buildEmbeddablePassages,
   NLP_MODEL_ID,
   NLP_MODEL_VERSION,
   NLP_TOKENIZER_CAPABILITY,
   readCanonicalSnapshotEntities,
-  buildEmbeddablePassages,
 } from '@codexia/module-nlp';
 import YAML from 'yaml';
 import {
