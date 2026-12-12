@@ -49,6 +49,9 @@ on:
       - scripts/shared/read-regular-file.mjs
       - scripts/build/packaging/profile-package.mjs
       - scripts/verification/runtime/oci.sh
+      - scripts/verification/artifacts/oci-image.mjs
+      - scripts/verification/artifacts/oci-image.test.mjs
+      - scripts/ci/evidence/producer-artifact.mjs
       - scripts/verification/runtime/oci-http.mjs
       - scripts/verification/runtime/better-auth-fixture.sh
       - scripts/deployment/lifecycle/auth-oidc.mjs

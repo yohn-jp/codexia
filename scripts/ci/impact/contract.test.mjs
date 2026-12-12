@@ -706,8 +706,12 @@ test('independent main verification reuses exact PR proof without disabling PR o
     const gate = job.steps.find(step => step.id === 'reuse');
     const install = job.steps.find(step => step.name === 'Install frozen CI evidence dependencies');
     assert.ok(install && job.steps.indexOf(install) < job.steps.indexOf(gate), filename);
-    assert.match(install.if, /inputs\.reuse_image == true/u);
-    assert.ok(install.if.includes(gate.if), 'The standalone main gate must retain its frozen evidence dependency');
+    if (filename.endsWith('full-model-oci-acceptance.yml')) {
+      assert.match(install.if, /inputs\.reuse_image == true/u);
+      assert.ok(install.if.includes(gate.if), 'Full-model main admission remains independent');
+    } else {
+      assert.equal(install.if, gate.if, filename);
+    }
     assert.equal(gate.if, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
     assert.equal(gate.run, 'node scripts/ci/certification/reuse-merged-pr.mjs dedicated');
     assert.equal(job.permissions.actions, 'read');
