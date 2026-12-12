@@ -1,3 +1,4 @@
+import { OWNER_SETUP_TRANSACTION_HEADER } from '@codexia/contracts';
 import { ApiError } from '../api-error';
 import { ownerSetupAuthorizePost, ownerSetupCompletePost, ownerSetupProfilePost, ownerSetupStatusGet } from '../generated/http/client';
 
@@ -7,7 +8,6 @@ const SETUP_REQUEST = {
   redirect: 'error',
   transport: { auth: 'same-origin' },
 } as const;
-const TRANSACTION_HEADER = 'x-codexia-setup-transaction';
 
 export type OwnerSetupStatus =
   | { state: 'setup-pending' | 'waiting' | 'expired' | 'blocked' | 'active' }
@@ -88,7 +88,7 @@ export async function setOwnerSetupProfile(
   try {
     value = await ownerSetupProfilePost(input, {
       ...SETUP_REQUEST,
-      headers: { accept: 'application/json', [TRANSACTION_HEADER]: transaction },
+      headers: { accept: 'application/json', [OWNER_SETUP_TRANSACTION_HEADER]: transaction },
       fetcher,
     });
   } catch (error) {
@@ -104,7 +104,7 @@ export async function completeOwnerSetup(transaction: string, fetcher: typeof fe
       {},
       {
         ...SETUP_REQUEST,
-        headers: { accept: 'application/json', [TRANSACTION_HEADER]: transaction },
+        headers: { accept: 'application/json', [OWNER_SETUP_TRANSACTION_HEADER]: transaction },
         fetcher,
       },
     );

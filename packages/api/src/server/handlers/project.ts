@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ProposalEvidence, SnapshotId } from '@codexia/contracts';
+import { RECENT_ACTIVITY_ORDER_HEADER } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ProjectPageCursor } from '@codexia/persistence-contracts';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
@@ -263,7 +264,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
 
       try {
         const input = parseRecentActivityInput(parsedBody);
-        const header = request.headers['x-codexia-recent-activity-order'];
+        const header = request.headers[RECENT_ACTIVITY_ORDER_HEADER];
         let order: { writer: string; sequence: number } | undefined;
         if (header !== undefined) {
           const match =

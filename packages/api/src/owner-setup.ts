@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { isIPv4 } from 'node:net';
+import { OWNER_SETUP_TRANSACTION_HEADER } from '@codexia/contracts';
 import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 import { jwtVerify, SignJWT } from 'jose';
@@ -14,7 +15,6 @@ import { grantIsPending, grantMatches, installedSetupOwner, readOwnerSetup, type
 import { provisionSetupOAuthClients } from './setup-oauth-clients.js';
 
 export const OWNER_SETUP_PATH = '/api/auth/codexia/setup';
-const CONTEXT_HEADER = 'x-codexia-setup-transaction';
 const TEN_MINUTES = 600;
 const RATE_LIMIT_SECONDS = 60;
 
@@ -323,7 +323,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
       `${OWNER_SETUP_PATH}/profile`,
       { schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/profile`) },
       async (request, reply) => {
-        const tx = await readTransaction(request.headers[CONTEXT_HEADER]);
+        const tx = await readTransaction(request.headers[OWNER_SETUP_TRANSACTION_HEADER]);
         if (!tx || tx.profile) return reply.code(403).send({ code: 'SETUP_TRANSACTION_INVALID' });
         const input = request.body as z.infer<typeof profileBody>;
         if (!grantIsPending(await readOwnerSetup(auth.pool), tx.grantId)) {
@@ -369,12 +369,12 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
     }
 
     setup.get('/api/auth/passkey/generate-register-options', { exposeHeadRoute: false }, async (request, reply) => {
-      const result = await ceremony('GET', request.headers[CONTEXT_HEADER], request.headers.cookie, undefined);
+      const result = await ceremony('GET', request.headers[OWNER_SETUP_TRANSACTION_HEADER], request.headers.cookie, undefined);
       if (!result.ok) return reply.code(result.status).send({ code: 'SETUP_CEREMONY_UNAVAILABLE' });
       return reply.header('Set-Cookie', result.headers.getSetCookie()).send(await result.json());
     });
     setup.post('/api/auth/passkey/verify-registration', async (request, reply) => {
-      const result = await ceremony('POST', request.headers[CONTEXT_HEADER], request.headers.cookie, request.body);
+      const result = await ceremony('POST', request.headers[OWNER_SETUP_TRANSACTION_HEADER], request.headers.cookie, request.body);
       if (!result.ok) {
         const status = result.status === 409 || result.status === 403 ? result.status : 400;
         return reply.code(status).send({ code: 'SETUP_PASSKEY_UNVERIFIED' });
@@ -387,7 +387,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
       `${OWNER_SETUP_PATH}/complete`,
       { schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/complete`) },
       async (request, reply) => {
-        const tx = await readTransaction(request.headers[CONTEXT_HEADER]);
+        const tx = await readTransaction(request.headers[OWNER_SETUP_TRANSACTION_HEADER]);
         const state = await readOwnerSetup(auth.pool);
         if (
           !tx?.profile ||

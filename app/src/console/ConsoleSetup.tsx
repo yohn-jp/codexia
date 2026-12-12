@@ -1,4 +1,5 @@
 import { passkeyClient } from '@better-auth/passkey/client';
+import { OWNER_SETUP_TRANSACTION_HEADER } from '@codexia/contracts';
 import { createAuthClient } from 'better-auth/react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
@@ -138,7 +139,7 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
             credentials: 'same-origin',
             cache: 'no-store',
             redirect: 'error',
-            headers: { 'x-codexia-setup-transaction': token },
+            headers: { [OWNER_SETUP_TRANSACTION_HEADER]: token },
             retry: 0,
           },
           plugins: [passkeyClient()],

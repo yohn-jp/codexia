@@ -11,7 +11,7 @@ import type {
   SnapshotId,
   UiContribution,
 } from '@codexia/contracts';
-import { assertChangeOperation } from '@codexia/contracts';
+import { assertChangeOperation, RECENT_ACTIVITY_ORDER_HEADER } from '@codexia/contracts';
 import { ApiError } from './api-error';
 import * as generated from './generated/http/client';
 import type * as wire from './generated/http/schemas';
@@ -84,7 +84,7 @@ export const coreApi = {
     options: { signal?: AbortSignal; keepalive?: boolean; order?: string } = {},
   ): Promise<RecentActivityResponse> => {
     const { order, ...init } = options;
-    const headers = order ? { 'X-Codexia-Recent-Activity-Order': order } : undefined;
+    const headers = order ? { [RECENT_ACTIVITY_ORDER_HEADER]: order } : undefined;
     return generated.projectRecentActivityPut(
       projectId,
       { ...input },

@@ -808,3 +808,7 @@ export interface RecentActivityItem extends RecentActivityInput {
 export interface RecentActivityResponse {
   items: RecentActivityItem[];
 }
+
+/** HTTP request headers shared by the API and the web app (TypeSpec decorators carry the same literal into the generated contract). */
+export const OWNER_SETUP_TRANSACTION_HEADER = 'x-codexia-setup-transaction';
+export const RECENT_ACTIVITY_ORDER_HEADER = 'x-codexia-recent-activity-order';
