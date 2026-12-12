@@ -226,11 +226,11 @@ include packaging scripts, profile manifests, dependency locks, workflows and ac
 runtime inputs in the relevant closure. A package filename suffix is not by itself
 proof that a file is irrelevant: generated/test assets consumed by a build remain inputs.
 
-**PR workflow admission.** The full Repository Audit Pages portal is built/published on
-`main`; its non-publishing PR preview and integrated Chromium acceptance run only for
-changes to Pages-owned generators, renderers, direct evidence inputs and portal
-contracts, not every product/runtime/Verify change. Each PR preview packages only its exact checked-out head, never enumerates other remote branches or requires a main snapshot or cross-branch OCR packets. Full remote branch snapshots, OCR delegation and Pages publication remain main-only. Canonical requirements-trace
-validation remains in Verify for relevant PR changes. Audit Pages is an independent observation snapshot: it never waits for Verify or its Certification, and its generation/publication does not depend on product verification success. It uses only available exact-source successful producer artifacts, identifies the observed run status and observation time, and links to the live run. Missing evidence is not success. Keep the single publisher and Pages-owned validation; do not trigger a second publication on Verify completion. The disposable app lifecycle
+**Audit Pages workflow admission.** Repository Audit Pages runs only on pushes to
+`main`, where it builds, validates and publishes the full portal. PR branches do not
+trigger Audit Pages previews or publication. Pages-owned generator and renderer
+changes receive the full portal verification after merging to `main`. Canonical
+requirements-trace validation remains in Verify for relevant PR changes. Audit Pages is an independent observation snapshot: it never waits for Verify or its Certification, and its generation/publication does not depend on product verification success. It uses only available exact-source successful producer artifacts, identifies the observed run status and observation time, and links to the live run. Missing evidence is not success. Keep the single publisher and Pages-owned validation; do not trigger a second publication on Verify completion. The disposable app lifecycle
 workflow runs on PRs touching transaction, host/Quadlet, backup, auth/bootstrap,
 PostgreSQL schema/connection or image packaging/admission inputs. Ordinary module
 feature or core logic changes retain Verify, backend artifact and browser proof but
