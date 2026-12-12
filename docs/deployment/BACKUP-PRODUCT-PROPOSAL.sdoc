@@ -26,11 +26,7 @@ TITLE: 採用した復旧方式
 MID: 6e5f1a554f8501106590853eb8749943
 STATEMENT: >>>
 PostgreSQL の論理 dump を age で暗号化し、S3 互換ストレージにオフ VM 保全する現行方式を継続する。
-初期運用目標は VM 喪失時の RPO 24 時間以内、障害検知から公開再開までの RTO 4 時間以内とする。
-定期保全は原則 1 日 1 回とし、取得と転送の時間および失敗時の再取得を含む実測で間隔を確定する。
-通常 Backend 更新は候補起動前の最後の確定書込みを含む復旧点を要求する。
-作者による原稿の誤編集は既存 Revision で復旧する。
-dump 間の任意時点への復元は要求しない。
+VM 喪失時の RPO・RTO、定期保全、通常 Backend 更新時の復旧点、原稿の誤編集からの復旧、PITR の採用範囲は [LINK: DOC-DEPLOYMENT-BACKUP-初期の復旧目標, 初期の復旧目標] に従う。
 
 現行 v2 は PostgreSQL の論理 dump と同時に取得した history を復元する。
 DB role、Podman secrets、バックアップ executor の封印解除鍵および独立した復旧証拠は別に管理する。

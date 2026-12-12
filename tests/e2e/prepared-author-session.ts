@@ -62,7 +62,7 @@ export const preparedAuthorTest = authorTest.extend({
     };
     try {
       await use(async (shell, targetPage = page, navigation = {}) => {
-        if (navigation.continueCurrentPage || process.env.CODEXIA_E2E_COMPAT_FRONTEND_SOURCE) {
+        if (navigation.continueCurrentPage) {
           return authorizeAuthor(shell, targetPage, navigation);
         }
         if (!authorServer.preparedAuthorEntries) throw new Error('Prepared Cookie Session entry missing for explicitly opted-in test');

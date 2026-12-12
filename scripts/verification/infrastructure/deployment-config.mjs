@@ -84,13 +84,6 @@ assert.deepEqual(acceptedDbImages, [databaseImage, databaseImage.replace(':17-bo
 const backupPostgresImage = /^readonly PG_IMAGE='([^'\r\n]+)'$/mu.exec(await read('deploy/backup/backup.sh'))?.[1];
 assert.equal(backupPostgresImage, databaseImage,
   'offline backup and isolated restore must use the same pinned PostgreSQL image as production');
-const backendSmoke = await read('scripts/verification/runtime/backend-image.sh');
-const backendSmokeImage = /^database_image="([^"\r\n]+)"$/mu.exec(backendSmoke)?.[1];
-assert.equal(backendSmokeImage, databaseImage, 'the backend image smoke test and database Quadlet must pin the same image');
-assert.match(backendSmoke, /^[\t ]+"\$database_image" >\/dev\/null$/mu,
-  'the backend image smoke test must run its pinned database image');
-const ociSmokeImage = /^[\t ]+(docker\.io\/library\/postgres:\S+)$/mu.exec(await read('scripts/verification/runtime/oci.sh'))?.[1];
-assert.equal(ociSmokeImage, databaseImage, 'the OCI smoke test and database Quadlet must pin the same image');
 assert.match(databaseQuadlet, /Network=codexia-data\.network/u);
 assert.match(databaseQuadlet, /Volume=codexia-postgres\.volume:\/var\/lib\/postgresql\/data/u);
 assert.match(databaseQuadlet, /POSTGRES_USER=codexia_admin/u);

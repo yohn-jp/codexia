@@ -80,31 +80,6 @@ Browser acceptance covers editing, conflicts, recovery, shell switching, module 
 [[/SECTION]]
 
 [[SECTION]]
-MID: 78b527d43dd738af1248819ef7290f36
-UID: DOC-VERIFICATION-VERIFICATION-REFERENCE-mixed-version-frontendbackend-acceptance
-TITLE: Mixed-version frontend/backend acceptance
-
-[TEXT]
-MID: 84222de13306ebdd2232bfdb1c54a8f9
-STATEMENT: >>>
-A matching API epoch and profile permit independent component replacement; they do not alone prove wire behavior. Before accepting a compatibility-sensitive change without an epoch bump, exercise a previously served frontend source against the candidate API using an isolated PostgreSQL database and existing authoring browser scenarios. Select the prior source from the frontend release identity, not a guessed tag or the candidate's freshly built UI.
-
-From the clean candidate checkout, after installing Chromium on the verification host:
-
-```sh
-git worktree add --detach /tmp/codexia-prior-ui "$PRIOR_SOURCE_SHA"
-export CODEXIA_E2E_DATABASE_URL='postgres://user:password@127.0.0.1:5432/codexia_e2e_compat_test'
-node scripts/release/frontend/verify-mixed-version.mjs /tmp/codexia-prior-ui full
-```
-
-Set `PRIOR_SOURCE_SHA` and replace the database credentials with the actual prior release source and a fresh disposable database. Use the deployed profile (Core or Full). The runner verifies distinct clean ancestor/candidate sources and the unchanged epoch, builds the prior frontend separately, validates its generated identity, builds the candidate, and uses only the prior frontend assets in the current E2E server. The browser exercises actual API and PostgreSQL login, editing, save/receipt, immutable revision reads and conflict recovery. Record the source pair, profile, epoch, test results and limitations. A failure caused by a historical UI locator change requires investigation, not weakening the assertions.
-
-This opt-in source-build acceptance is not a replay of the byte-identical deployed release artifact, does not exercise Cloudflare Access or live VM cutover, and does not replace exact-source CI, live release admission or manual epoch/schema transition acceptance. Do not target production. The ordinary CI browser lanes retain their same-source artifact contract; their success is not mixed-version evidence.
-<<<
-
-[[/SECTION]]
-
-[[SECTION]]
 MID: 22cf4e4e5295bcdabc6f1c7173a33ebd
 UID: DOC-VERIFICATION-VERIFICATION-REFERENCE-oci-and-integration-checks
 TITLE: OCI and integration checks
