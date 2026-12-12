@@ -1,6 +1,6 @@
 import { splitManuscriptMarkdown } from "@codexia/contracts/manuscript";
 import YAML from "yaml";
-import { assertProjectPath, SNAPSHOT_READ_MANY_LIMIT, type NativeStoryDocument, type SnapshotReader } from "@codexia/contracts";
+import { assertProjectPath, isModulePreservationArchivePath, SNAPSHOT_READ_MANY_LIMIT, type NativeStoryDocument, type SnapshotReader } from "@codexia/contracts";
 import type { StoryEntity, StoryGraphInput, StoryLink } from "./domain/index.js";
 
 const ENTITY_DIRS: ReadonlyArray<[string, StoryEntity["type"]]> = [
@@ -19,7 +19,6 @@ const ENTITY_TYPES = new Set<StoryEntity["type"]>([
   "character", "location", "item", "faction", "event", "thread", "scene", "chapter",
   "volume", "arc", "lore", "manuscript", "dialogue_sketch",
 ]);
-const PRESERVATION_ARCHIVE_PATH = /^meta\/scriptorium\/modules\/[^/]+\/legacy(?:\/|$)/u;
 
 const LINK_FIELDS: Readonly<Record<string, string>> = {
   appears: "appears",
@@ -194,7 +193,7 @@ async function readFiles(
     (filePath.startsWith("documents/") ? NATIVE_DOCUMENT_PATH.test(filePath) :
       filePath.endsWith(".yaml") || filePath.endsWith(".yml") || manuscriptId(filePath) !== null)));
   for (const path of nativeByPath.keys()) pathSet.add(path);
-  const paths = [...pathSet].filter((path) => !PRESERVATION_ARCHIVE_PATH.test(path)).sort();
+  const paths = [...pathSet].filter((path) => !isModulePreservationArchivePath(path)).sort();
   for (const filePath of paths) assertProjectPath(filePath);
 
   const files = new Map<string, StoryFile>();

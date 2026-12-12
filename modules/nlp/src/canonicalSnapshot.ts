@@ -1,5 +1,5 @@
 import { splitManuscriptMarkdown } from "@codexia/contracts/manuscript";
-import { SNAPSHOT_READ_MANY_LIMIT, type SnapshotFile, type SnapshotReader } from "@codexia/contracts";
+import { isModulePreservationArchivePath, SNAPSHOT_READ_MANY_LIMIT, type SnapshotFile, type SnapshotReader } from "@codexia/contracts";
 import YAML from "yaml";
 
 export interface CanonicalSnapshotEntity {
@@ -13,7 +13,6 @@ export interface CanonicalSnapshotEntity {
 }
 
 const ENTITY_PREFIXES = ["bible", "plot", "meta", "manuscript"] as const;
-const PRESERVATION_ARCHIVE_PATH = /^meta\/scriptorium\/modules\/[^/]+\/legacy(?:\/|$)/u;
 const MAX_ENTITY_FILES = 20_000;
 const FRONT_MATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
@@ -103,7 +102,7 @@ export async function readCanonicalSnapshotEntities(
   };
   assertActive();
   const hierarchy = new Map((reader.nativeStoryDocuments ?? [])
-    .filter((document) => !PRESERVATION_ARCHIVE_PATH.test(document.metadataPath))
+    .filter((document) => !isModulePreservationArchivePath(document.metadataPath))
     .map((document) => [document.metadataPath, document]));
   const nativeSceneBodyPaths = new Set<string>();
   for (const document of hierarchy.values()) {
@@ -114,7 +113,7 @@ export async function readCanonicalSnapshotEntities(
   // Native document bodies are selected by the pinned scene links, not a path inventory.
   const listedPaths = (await Promise.all(ENTITY_PREFIXES.map((prefix) => reader.list(prefix)))).flat();
   assertActive();
-  const listedEntities = listedPaths.filter((path) => !PRESERVATION_ARCHIVE_PATH.test(path) && /\.(?:ya?ml|md)$/i.test(path));
+  const listedEntities = listedPaths.filter((path) => !isModulePreservationArchivePath(path) && /\.(?:ya?ml|md)$/i.test(path));
   const paths = [...new Set([...listedEntities, ...hierarchy.keys(), ...nativeSceneBodyPaths])].sort();
   if (paths.length > MAX_ENTITY_FILES) throw new TypeError(`Project analysis exceeds ${MAX_ENTITY_FILES} canonical entity files`);
 
