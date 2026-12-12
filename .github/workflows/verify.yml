@@ -41,7 +41,7 @@ jobs:
       browser_core: ${{ steps.taskproof.outputs.browser_core || steps.select.outputs.browser_core }}
       browser_full: ${{ steps.taskproof.outputs.browser_full || steps.select.outputs.browser_full }}
       full_model_oci: ${{ steps.select.outputs.full_model_oci }}
-      postgres_image: ${{ steps.postgres.outputs.image }}
+      postgres_image: ${{ steps.select.outputs.postgres_image }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -62,12 +62,6 @@ jobs:
         run: node scripts/ci/impact/evidence-checkout.mjs
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - name: Read the canonical PostgreSQL image
-        id: postgres
-        run: |
-          set -euo pipefail
-          image="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { parsePostgresImage } from "./scripts/shared/postgres-image.mjs"; console.log(parsePostgresImage(readFileSync("deploy/quadlet/codexia-db.container", "utf8")))')"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Select affected validations
         id: select
         env:

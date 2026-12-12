@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 import { actionsRepository } from '../../github/repository.mjs';
+import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 import {
   isDesignProjectionModel,
   isNonExecutableDocumentation,
@@ -957,7 +958,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      Object.entries(verificationPlanOutputs(plan))
+      Object.entries({
+        ...verificationPlanOutputs(plan),
+        postgres_image: parsePostgresImage(readFileSync(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8')),
+      })
         .map(([key, value]) => `${key}=${value}\n`)
         .join(''),
     );
