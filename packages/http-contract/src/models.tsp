@@ -7,6 +7,9 @@ using TypeSpec.OpenAPI;
 
 namespace Codexia.Http;
 
+/** The single declaration of this request header name: the operation header and the CORS declaration both reference it. */
+const RECENT_ACTIVITY_ORDER_HEADER = "X-Codexia-Recent-Activity-Order";
+
 alias JsonObject = Record<unknown>;
 alias OwnerSessionCookie = ApiKeyAuth<ApiKeyLocation.cookie, "__Host-codexia.session_token">;
 

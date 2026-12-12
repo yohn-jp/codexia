@@ -20,12 +20,16 @@ export const httpContract = generated as unknown as {
 };
 
 /** Request header names are owned by the TypeSpec source; read them from its generated operation schema. */
-export function httpContractHeaderName(operationId: string): string {
+export function httpContractHeaderWireName(operationId: string): string {
   const route = httpContract.routes.find(candidate => candidate.operationId === operationId);
   const names = Object.keys((route?.schema.headers as { properties?: object } | undefined)?.properties ?? {});
   if (names.length !== 1) throw new Error(`HTTP contract operation ${operationId} must declare exactly one request header`);
-  // Node.js IncomingMessage.headers uses lowercase keys even when OpenAPI preserves casing.
-  return (names[0] as string).toLowerCase();
+  return names[0] as string;
+}
+
+/** Node.js IncomingMessage.headers uses lowercase keys even when OpenAPI preserves casing. */
+export function httpContractHeaderName(operationId: string): string {
+  return httpContractHeaderWireName(operationId).toLowerCase();
 }
 
 // Preserve the existing wire/query distinction in build-time Ajv compilation.
