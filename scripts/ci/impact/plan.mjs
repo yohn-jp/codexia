@@ -107,45 +107,6 @@ function isHttpContractRouteSource(file) {
   return HTTP_CONTRACT_ROUTE_SOURCE_PATHS.has(file) || HTTP_CONTRACT_ROUTE_SOURCE_DIRECTORIES.some(directory => file.startsWith(directory));
 }
 
-/**
- * Bootstrap CLI（.deb）の入力閉包。専用workflow（bootstrap-package.yml）のpull_request pathsと一致し（plan.testが照合）、
- * build-deb.mjsの資産一覧とJS入口の閉包を覆う。製品の再認定とは独立に、この集合だけがBootstrap配布の検証を選ぶ。
- */
-export const BOOTSTRAP_PACKAGE_PATHS = Object.freeze([
-  'scripts/deployment/**',
-  'deploy/ansible/**',
-  'deploy/backup/**',
-  'deploy/postgres/**',
-  'deploy/cloudflare/**',
-  'deploy/opentofu/**',
-  'deploy/quadlet/**',
-  'deploy/systemd/**',
-  'deploy/product-contract.json',
-  'deploy/update-compatibility.json',
-  'deploy/release-impact-paths.json',
-  'packages/persistence-postgres/schema/**',
-  'packages/api/src/auth-schema.ts',
-  'packages/api/package.json',
-  'packages/http-contract/src/main.tsp',
-  'app/package.json',
-  'edge/frontend/package.json',
-  'edge/frontend/pnpm-lock.yaml',
-  'edge/frontend/wrangler.jsonc',
-  'scripts/release/frontend/**',
-  'scripts/ci/evidence/terminal-prompts.mjs',
-  'scripts/shared/python-env.sh',
-  '.node-version',
-  'package.json',
-  'pnpm-lock.yaml',
-  'pnpm-workspace.yaml',
-  '.github/workflows/bootstrap-package.yml',
-]);
-
-/** @param {string} file */
-export function matchesBootstrapPackagePath(file) {
-  return typeof file === 'string' && BOOTSTRAP_PACKAGE_PATHS.some(pattern => path.matchesGlob(file, pattern));
-}
-
 /** @param {string} file */
 export function matchesFullModelOciPath(file) {
   if (typeof file !== 'string') return false;
