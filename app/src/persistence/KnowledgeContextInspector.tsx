@@ -14,6 +14,7 @@ import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
+import { knowledgeStatusLabel } from './knowledge-status-label';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
 type PersistenceDocuments = Awaited<ReturnType<typeof api.persistenceDocuments>>['documents'];
@@ -38,21 +39,6 @@ export const emptyKnowledgeDraft: KnowledgeDraft = {
 };
 
 const actionClass = `${styles.button} ${styles.actionButton}`;
-
-function statusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    proposed: '候補',
-    confirmed: '確認済み',
-    ambiguous: '曖昧',
-    candidate: '候補',
-    needs_review: '要確認',
-    orphaned: '孤立',
-    stale: '古い状態',
-    rejected: '却下',
-    retired: '退役',
-  };
-  return `${status} · ${labels[status] ?? '状態を確認'}`;
-}
 
 function documentPaths(documents: PersistenceDocuments): Record<string, string> {
   const byId = new Map(documents.map(document => [document.id, document]));
@@ -255,7 +241,7 @@ export function KnowledgeContextInspector({
       <header className={styles.header}>
         <h3 className={styles.title}>{node.name}</h3>
         <p className={styles.kicker}>
-          {node.type} · {statusLabel(node.status)}
+          {node.type} · {knowledgeStatusLabel(node.status)}
         </p>
         <p className={styles.lead}>作品内のKnowledge。別名・関係・保存済み根拠・命題を、確定状態と一緒に確認できます。</p>
         <details className={styles.technical}>
@@ -326,7 +312,7 @@ export function KnowledgeContextInspector({
                       <strong className={styles.aliasTitle}>
                         {alias.surface} · {alias.status}
                       </strong>
-                      <span className={styles.meta}>{statusLabel(alias.status)}</span>
+                      <span className={styles.meta}>{knowledgeStatusLabel(alias.status)}</span>
                       {Boolean(alias.scope) && <small className={styles.meta}>範囲: {alias.scope}</small>}
                     </div>
                     <div className={styles.actions}>
@@ -562,7 +548,7 @@ export function KnowledgeContextInspector({
                         {statementText} · {assertion.modality} · {assertion.perspective} · {assertion.status}
                       </p>
                       <div className={styles.assertionMeta}>
-                        <span>{statusLabel(assertion.status)}</span>
+                        <span>{knowledgeStatusLabel(assertion.status)}</span>
                         <span>視点: {assertion.perspective}</span>
                         <span>種別: {assertion.modality}</span>
                       </div>
