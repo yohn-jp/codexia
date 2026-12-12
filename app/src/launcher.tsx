@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { rememberUiMode, UI_MODE_PREFERENCE_KEY } from './application/navigation';
 import { PublicModuleView, publicModuleIdForPath } from './contributions/PublicModuleView';
 import { applyThemeMode, loadThemeMode, persistThemeMode, type ThemeMode } from './theme';
 import { loadProductWebFonts } from './web-fonts';
@@ -16,7 +17,7 @@ applyThemeMode(theme);
 const isReader = window.location.pathname.startsWith('/r/');
 let remembered: string | null = null;
 try {
-  remembered = localStorage.getItem('scriptorium:ui-mode');
+  remembered = localStorage.getItem(UI_MODE_PREFERENCE_KEY);
 } catch {
   /* The picker works without local storage. */
 }
@@ -55,11 +56,7 @@ function PublicReader({ initialTheme }: { initialTheme: ThemeMode }) {
 function InterfaceChoice() {
   const uniqueElementId = useId();
   const choose = () => {
-    try {
-      localStorage.setItem('scriptorium:ui-mode', 'desktop');
-    } catch {
-      /* Direct links remain usable. */
-    }
+    rememberUiMode('desktop');
     const search = new URLSearchParams(window.location.search);
     search.delete('store');
     window.location.assign(`/desktop${search.size ? `?${search}` : ''}${window.location.hash}`);
