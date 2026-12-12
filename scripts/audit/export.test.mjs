@@ -6,14 +6,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseHeads, exclusion, splitFiles, validatePack, renderIndex, buildPortal, exportDocsMarkdown, verifyDocsMarkdown } from './export.mjs';
+import { exclusion, splitFiles, validatePack, renderIndex, buildPortal, exportDocsMarkdown, verifyDocsMarkdown } from './export.mjs';
 
 const sha = 'a'.repeat(40);
-test('all branch refs, including slash and HTML characters, are data only', () => {
-  const heads = parseHeads(sha + '\trefs/heads/feature/<example>\n' + sha + '\trefs/heads/main\n');
-  assert.deepEqual(heads.map(x => x.branch), ['feature/<example>', 'main']);
-  assert.throws(() => parseHeads(sha + '\trefs/heads/main\n' + sha + '\trefs/heads/main\n'));
-  assert.throws(() => parseHeads(sha + '\trefs/tags/main\n'));
+test('snapshot labels are escaped as data in the source audit portal', () => {
+  const heads = [{ branch: 'feature/<example>', sha }, { branch: 'main', sha }];
   const html = renderIndex({ observedAt: 'now', branches: heads, snapshots: { [sha]: { status: 'blocked' } } });
   assert.ok(html.includes('feature/&lt;example&gt;'));
   assert.ok(!html.includes('<example>'));

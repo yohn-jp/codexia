@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
-import { CODEXIA_OWNER_SCOPE } from '../src/better-auth.js';
+import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from './fixtures/better-auth-server.js';
 
 async function apiRequest(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {

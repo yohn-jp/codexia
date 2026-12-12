@@ -1,54 +1,14 @@
 name: Repository Audit Pages
 on:
-  # Full portal is published on main; PR previews are reserved for changes to
-  # its generators, renderers, direct evidence consumers and portal contracts.
-  # Ordinary product/Verify/host changes get their own checks and the next
-  # full main Pages publication, without a redundant preview.
-  pull_request:
-    paths:
-      - '.gitignore'
-      - '.graphifyignore'
-      - 'scripts/shared/python-env.sh'
-      - 'scripts/shared/read-regular-file.mjs'
-      - 'scripts/audit/**'
-      - 'scripts/strictdoc/**'
-      - 'docs/requirements/**'
-      - 'docs/architecture/likec4/**'
-      - 'scripts/ci/dashboard/**'
-      - 'scripts/graphify-pages/**'
-      - 'scripts/architecture-diagrams/**'
-      - 'scripts/architecture/**'
-      - 'scripts/pages-ui/**'
-      - 'scripts/ux-simulator/**'
-      - 'scripts/pages-api/**'
-      - 'scripts/code-scanning-pages/**'
-      - 'scripts/verification/artifacts/pages-*.mjs'
-      - 'scripts/ci/evidence/trace-receipt*.mjs'
-      - 'scripts/ci/evidence/artifact-selection.mjs'
-      - 'scripts/ci/evidence/download-artifacts.mjs'
-      - 'scripts/ci/evidence/github-rest-sdk.mjs'
-      - 'scripts/ci/evidence/job-name.mjs'
-      - 'scripts/github/octokit.mjs'
-      - 'scripts/github/paginate-actions.mjs'
-      - '.github/workflows/repository-audit.yml'
-      - 'docs/**/*.sdoc'
-      - 'docs/**/*.sgra'
-      - 'docs/**/_assets/**'
-      - 'docs/architecture/diagrams/**'
-      - 'docs/design/screen-*.json'
-      - 'app/DESIGN.md'
-      - 'app/PRODUCT.md'
-      - 'app/.impeccable/**'
   push:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: repository-audit-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'pages' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: repository-audit-pages-main
+  cancel-in-progress: false
 
 jobs:
   audit:
@@ -56,8 +16,6 @@ jobs:
     timeout-minutes: 30
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
-    env:
-      OCR_NO_UPDATE: '1'
     steps:
       - name: Require the canonical public repository
         env:
@@ -68,49 +26,39 @@ jobs:
           test "$REPOSITORY_PRIVATE" = 'false'
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 0 # checkout-history: branch HEAD inventory and source audit export
+          fetch-depth: 1 # main source snapshot only
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Install frozen workspace dependencies
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          corepack pnpm --version
           pnpm install --frozen-lockfile
-      - name: Install frozen audit and OCR tools
+      - name: Install frozen audit tools
         run: |
-          corepack pnpm@12.21.0 --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
+          corepack pnpm --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
           echo "CODEXIA_AUDIT_REPOMIX_BIN=$GITHUB_WORKSPACE/scripts/audit/ci-tools/node_modules/.bin/repomix" >> "$GITHUB_ENV"
           echo "CODEXIA_AUDIT_TOOL_DIR=$GITHUB_WORKSPACE/scripts/audit/ci-tools" >> "$GITHUB_ENV"
-          echo "CODEXIA_AUDIT_OCR_BIN=$GITHUB_WORKSPACE/scripts/audit/ci-tools/node_modules/.bin/ocr" >> "$GITHUB_ENV"
       - name: Test Pages generators, analysis and component interactions
         run: |
           node --test scripts/audit/*.test.mjs scripts/ci/dashboard/*.test.mjs \
             scripts/graphify-pages/*.test.mjs scripts/architecture-diagrams/*.test.mjs scripts/pages-ui/*.test.mjs \
             scripts/code-scanning-pages/*.test.mjs
       - name: Restore previous verified HEAD exports
-        if: github.event_name != 'pull_request'
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/audit-cache
           key: audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs') }}-
-      - name: Pack every remote branch HEAD with the same policy
+      - name: Pack the checked-out main HEAD
         run: |
           node scripts/audit/export.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/audit-cache" "$CODEXIA_AUDIT_REPOMIX_BIN"
-      - name: Generate deterministic per-file OCR Delegate inputs
-        run: |
-          node scripts/audit/delegate.mjs "$RUNNER_TEMP/site" "$CODEXIA_AUDIT_OCR_BIN"
       - name: Bundle CI dashboard in the existing Pages artifact
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            node scripts/ci/dashboard/collect.mjs "$RUNNER_TEMP/site" --preview
-          else
-            node scripts/ci/dashboard/collect.mjs "$RUNNER_TEMP/site"
-          fi
+        run: node scripts/ci/dashboard/collect.mjs "$RUNNER_TEMP/site"
       - name: Stamp audit source and content digest
         run: node scripts/audit/assemble-parts.mjs stamp "$RUNNER_TEMP/site" audit "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v7.0.2
@@ -123,7 +71,6 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Save verified HEAD exports
-        if: github.event_name != 'pull_request'
         uses: actions/cache/save@v6.1.0
         with:
           path: ${{ runner.temp }}/audit-cache
@@ -143,12 +90,12 @@ jobs:
           test "$REPOSITORY_PRIVATE" = 'false'
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Prepare architecture output
         run: mkdir -p "$RUNNER_TEMP/site"
       - name: Detect the installed Chromium browser
@@ -161,9 +108,9 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: '1'
         run: |
-          corepack pnpm@12.21.0 --dir scripts/architecture/ci-renderer install --frozen-lockfile --ignore-scripts --prefer-offline
+          corepack pnpm --dir scripts/architecture/ci-renderer install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Install locked LikeC4 CLI
-        run: corepack pnpm@12.21.0 --dir scripts/architecture install --frozen-lockfile --ignore-scripts --prefer-offline
+        run: corepack pnpm --dir scripts/architecture install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Render all canonical architecture diagrams
         run: |
           node scripts/architecture-diagrams/pack.mjs \
@@ -199,19 +146,19 @@ jobs:
           test "$REPOSITORY_PRIVATE" = 'false'
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0 # checkout-history: StrictDoc archives origin/main baseline requirements from Git history
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
       - name: Install frozen workspace dependencies
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          corepack pnpm --version
           pnpm install --frozen-lockfile
       - name: Install pinned StrictDoc dependencies
         run: |
@@ -229,7 +176,7 @@ jobs:
       - name: Verify and stage StrictDoc requirements
         env:
           CODEXIA_STRICTDOC_CHROMIUM: ${{ env.CODEXIA_E2E_CHROMIUM }}
-          CODEXIA_CI_SOURCE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          CODEXIA_CI_SOURCE_SHA: ${{ github.sha }}
           CODEXIA_CI_TASK: pages-requirements-trace
           CODEXIA_STRICTDOC_PUBLIC: '1'
         run: |
@@ -258,13 +205,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERIFY_EVENT="$GITHUB_EVENT_NAME"
-          if [[ "$VERIFY_EVENT" == workflow_dispatch ]]; then VERIFY_EVENT=push; fi
-          node scripts/ci/evidence/trace-receipt.mjs "$(git rev-parse HEAD)" "$VERIFY_EVENT" "$RUNNER_TEMP/verify-receipt.json" "$RUNNER_TEMP/strictdoc-output/trace-report.json"
+          node scripts/ci/evidence/trace-receipt.mjs "$(git rev-parse HEAD)" push "$RUNNER_TEMP/verify-receipt.json" "$RUNNER_TEMP/strictdoc-output/trace-report.json"
           node scripts/audit/specifications.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/strictdoc-output" "$(git rev-parse HEAD)" "$RUNNER_TEMP/verify-receipt.json"
       - name: Build Japanese search for the staged public specifications
         run: |
-          corepack pnpm@12.21.0 --dir scripts/audit/pagefind install --frozen-lockfile --ignore-scripts
+          corepack pnpm --dir scripts/audit/pagefind install --frozen-lockfile --ignore-scripts
           scripts/audit/pagefind/node_modules/.bin/pagefind \
             --site "$RUNNER_TEMP/site/requirements/html" \
             --output-path "$RUNNER_TEMP/site/design-search" \
@@ -299,19 +244,19 @@ jobs:
           test "$REPOSITORY_PRIVATE" = 'false'
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 0 # checkout-history: PR base worktree comparison
+          fetch-depth: 1
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Install frozen workspace dependencies
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          corepack pnpm --version
           pnpm install --frozen-lockfile
       - name: Install locked Scalar static reference builder
-        run: corepack pnpm@12.21.0 --dir scripts/pages-api install --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --dir scripts/pages-api install --frozen-lockfile --ignore-scripts
       - name: Test Scalar publication policy
         run: node --test scripts/pages-api/*.test.mjs
       - name: Generate and verify deterministic HTTP contract artifacts
@@ -321,35 +266,8 @@ jobs:
       - name: Generate static Scalar OpenAPI reference
         run: node scripts/pages-api/pack.mjs "$RUNNER_TEMP/site" "$(git rev-parse HEAD)"
       - name: Generate independent UX projection
-        env:
-          UX_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
         run: |
-          SITE="$RUNNER_TEMP/site"
-          compare=()
-          if [[ "$UX_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
-            git grep -q -F 'const schemaVersion = 2;' "$UX_BASE_SHA" -- scripts/ux-simulator/generate.mjs &&
-            git cat-file -e "$UX_BASE_SHA:scripts/ux-simulator/adapters/ios.mjs"; then
-            base="$RUNNER_TEMP/ux-base-source"
-            base_artifact="$RUNNER_TEMP/ux-base-artifact"
-            git worktree add --detach "$base" "$UX_BASE_SHA"
-            baseline_observation=()
-            if test -f "$base/scripts/ux-simulator/adapters/desktop.mjs" &&
-              test -f "$base/scripts/ux-simulator/execution.mjs"; then
-              # The generator imports TSX unconditionally, including when lockfiles differ and --observe is omitted.
-              ln -s "$GITHUB_WORKSPACE/node_modules" "$base/node_modules"
-              ln -s "$GITHUB_WORKSPACE/app/node_modules" "$base/app/node_modules"
-              if cmp -s "$base/pnpm-lock.yaml" pnpm-lock.yaml; then
-                baseline_observation+=(--observe)
-              fi
-            fi
-            (
-              cd "$base"
-              node scripts/ux-simulator/generate.mjs --output "$base_artifact" --source-sha "$UX_BASE_SHA" "${baseline_observation[@]}"
-              node "$GITHUB_WORKSPACE/scripts/audit/ux-artifact.mjs" verify "$base_artifact" "$UX_BASE_SHA"
-            )
-            compare=(--comparison-base "$base_artifact")
-          fi
-          node scripts/ux-simulator/generate.mjs --output "$SITE/ux" --source-sha "$(git rev-parse HEAD)" --observe "${compare[@]}"
+          node scripts/ux-simulator/generate.mjs --output "$RUNNER_TEMP/site/ux" --source-sha "$(git rev-parse HEAD)" --observe
       - name: Stamp reference source and content digest
         run: node scripts/audit/assemble-parts.mjs stamp "$RUNNER_TEMP/site" reference "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v7.0.2
@@ -384,20 +302,20 @@ jobs:
           test "$REPOSITORY_PRIVATE" = 'false'
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0 # checkout-history: Pages portal compares historical source snapshots and baseline inputs
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Install frozen workspace dependencies
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          corepack pnpm --version
           pnpm install --frozen-lockfile
       - name: Install frozen audit browser tool
         run: |
-          corepack pnpm@12.21.0 --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
+          corepack pnpm --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
           echo "CODEXIA_AUDIT_TOOL_DIR=$GITHUB_WORKSPACE/scripts/audit/ci-tools" >> "$GITHUB_ENV"
       - name: Detect the installed Chromium browser
         run: |
@@ -456,17 +374,8 @@ jobs:
           path: ${{ runner.temp }}/pages-parts/pages-reference
       - name: Verify source identity and assemble disjoint outputs
         env:
-          CODEXIA_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          CODEXIA_EXPECTED_SHA: ${{ github.sha }}
         run: node scripts/audit/assemble-parts.mjs assemble "$RUNNER_TEMP/pages-parts" "$RUNNER_TEMP/audit-site"
-      - name: Require current PR's review materials
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          REVIEW_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          node -e 'const m=require(process.argv[1]); const r=m.reviews?.[process.env.REVIEW_SHA]; if(!r || !["ready","partial","no-diff"].includes(r.status) || (r.selected > 0 && r.published === 0)) throw Error("Current PR has no usable OCR-selected source material");' "$RUNNER_TEMP/audit-site/manifest.json"
-      - name: Require usable main snapshot in PR preview
-        if: github.event_name == 'pull_request'
-        run: node -e 'const m=require(process.argv[1]); const main=m.branches.find(x=>x.branch==="main"); if(!main || m.snapshots[main.sha].status==="blocked") throw new Error("Main audit snapshot is unavailable");' "$RUNNER_TEMP/audit-site/manifest.json"
       - name: Bundle authenticated Code scanning export (no alert data)
         run: node scripts/code-scanning-pages/pack.mjs "$RUNNER_TEMP/audit-site"
       - name: Assemble the integrated Pages artifact
@@ -478,7 +387,7 @@ jobs:
           node scripts/audit/portal.mjs finalize "$SITE" "$PAGES_ORIGIN"
       - name: Verify generated Pages in Chromium
         env:
-          PAGES_SCREENSHOTS: ${{ github.event_name == 'pull_request' && format('{0}/pages-screenshots', runner.temp) || '' }}
+          PAGES_SCREENSHOTS: ''
         run: |
           # Run two independent browser groups, requiring both exit statuses.
           (
@@ -508,36 +417,16 @@ jobs:
         run: node scripts/audit/portal.mjs verify "$RUNNER_TEMP/audit-site" "$PAGES_ORIGIN"
       - name: Bind the validated Pages artifact to its specification producer
         id: publication
-        if: github.event_name != 'pull_request'
         env:
           PAGES_PRODUCER_ATTEMPT: ${{ needs.specification.outputs.producer-attempt }}
         run: node scripts/verification/artifacts/pages-live-ux.mjs prepare "$RUNNER_TEMP/audit-site" "$GITHUB_SHA"
-      - name: Upload Chromium screenshots for PR review
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: repository-audit-screenshots
-          path: ${{ runner.temp }}/pages-screenshots
-          if-no-files-found: error
-          retention-days: 3
       - name: Upload Pages site
-        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           name: ${{ steps.publication.outputs.artifact-name }}
           path: ${{ runner.temp }}/audit-site
-      - name: Upload non-publishing PR preview
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: repository-audit-preview
-          path: ${{ runner.temp }}/audit-site
-          include-hidden-files: true
-          compression-level: 1
-          if-no-files-found: error
-          retention-days: 3
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     needs: pack
     runs-on: ubuntu-24.04
     timeout-minutes: 10

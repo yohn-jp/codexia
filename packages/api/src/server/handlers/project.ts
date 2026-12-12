@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ProposalEvidence, SnapshotId } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ProjectPageCursor } from '@codexia/persistence-contracts';
+import { httpContractHeaderName } from '../../http-contract.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
@@ -263,7 +264,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
 
       try {
         const input = parseRecentActivityInput(parsedBody);
-        const header = request.headers['x-codexia-recent-activity-order'];
+        const header = request.headers[httpContractHeaderName('project_recent_activity_put')];
         let order: { writer: string; sequence: number } | undefined;
         if (header !== undefined) {
           const match =

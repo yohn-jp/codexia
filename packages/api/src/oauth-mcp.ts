@@ -1,4 +1,4 @@
-import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
+import { MCP_OAUTH_SCOPES, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 import { visit } from 'jsonc-parser';
 import { z } from 'zod';
 import {
@@ -9,11 +9,6 @@ import {
 } from './oauth-token.js';
 
 export const OAUTH_MCP_SCOPES = MCP_OAUTH_SCOPES;
-export const OAUTH_MCP_SCOPE_BY_EFFECT = {
-  read: 'mcp:read',
-  compute: 'mcp:compute',
-  propose: 'mcp:propose',
-} as const;
 
 export interface OAuthMcpOptions extends OAuthAccessTokenVerifierOptions {
   /** Explicit server-side classification of registered MCP public clients. Empty denies all MCP clients. */
@@ -148,7 +143,7 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
   if ([...allowedClientIds].some(clientId => ownerClientIds.has(clientId))) {
     throw new Error('OAuth owner and MCP client allowlists must be disjoint');
   }
-  const validScopes = new Set<string>([...OAUTH_MCP_SCOPES, 'offline_access']);
+  const validScopes = new Set<string>([...OAUTH_MCP_SCOPES, OFFLINE_ACCESS_SCOPE]);
   return {
     verify: createOAuthAccessTokenVerifier(options),
     authorize(claims: OAuthAccessTokenClaims): OAuthMcpPrincipal {

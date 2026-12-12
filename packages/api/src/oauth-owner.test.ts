@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CODEXIA_OWNER_SCOPE, createOAuthOwnerAuthenticator } from './oauth-owner.js';
+import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
+import { createOAuthOwnerAuthenticator } from './oauth-owner.js';
 
 test('owner OAuth distinguishes introspection outage from an inactive opaque token', async () => {
   const issuer = 'https://codexia.example/api/auth';

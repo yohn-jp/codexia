@@ -44,32 +44,6 @@ const prefix = z
       .every(part => /^[A-Za-z0-9._-]{1,128}$/u.test(part) && !part.includes('..') && part !== '.' && part !== '.codexia-probes'),
   );
 const credentialMode = z.enum(['operator-role', 'sealed-access-key']);
-const credentialValue = z
-  .string()
-  .min(1)
-  .max(4096)
-  .regex(/^[\x21-\x7e]+$/u);
-const draftRequest = z.strictObject({
-  provider: z.enum(['aws-s3', 's3-compatible']),
-  endpoint: origin.optional(),
-  region: region.optional(),
-  bucket,
-  prefix,
-  addressing: z.enum(['path-style', 'virtual-hosted-style']).optional(),
-  credentialMode,
-  offVmPolicy: z.enum(['required', 'secondary']),
-  retentionRequest: z
-    .strictObject({
-      days: z.number().int().min(1).max(3650).optional(),
-      generations: z.number().int().min(1).max(10000).optional(),
-    })
-    .optional(),
-  schedule: z.literal('disabled').default('disabled'),
-  accessKeyId: credentialValue.max(128).optional(),
-  secretAccessKey: credentialValue.max(256).optional(),
-  sessionToken: credentialValue.optional(),
-});
-
 const allowedDestination = z.strictObject({
   provider: z.enum(['aws-s3', 's3-compatible']),
   endpoint: origin.optional(),
@@ -170,7 +144,17 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
 }
 
 const path = '/api/console/backups';
+// GET path/cursor/limit constraints are not in the generated contract; tightening them needs an API epoch advance.
 const uuid = z.uuid();
+// Wire constraints (provider-specific shape, bucket/prefix/region/endpoint patterns, IDs) are owned by the generated TypeSpec schema.
+type DraftBody = Omit<BackupDestination, 'endpoint' | 'region' | 'addressing' | 'schedule'> & {
+  endpoint?: string;
+  region?: string;
+  addressing?: BackupDestination['addressing'];
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  sessionToken?: string;
+};
 const reject = (status: number, code: string): never => {
   throw new BackupConsoleError(status, code);
 };
@@ -232,26 +216,18 @@ export function registerBackupConsole(
       const config = await store().config();
       return reply.header('ETag', '"' + config.revision + '"').send(config);
     });
-    app.put(path + '/config/draft', { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
+    app.put<{ Body: DraftBody }>(path + '/config/draft', { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
       const expected = expectedRevision(request);
       if (request.validationError) return invalid();
-      const input = draftRequest.safeParse(request.body);
-      if (!input.success) return invalid();
-      const { accessKeyId, secretAccessKey, sessionToken, endpoint, addressing, region: inputRegion, ...fields } = input.data;
+      const { accessKeyId, secretAccessKey, sessionToken, endpoint, region: inputRegion, ...fields } = request.body;
       const aws = fields.provider === 'aws-s3';
-      const expectedAddressing = aws ? 'virtual-hosted-style' : 'path-style';
-      if (
-        (aws ? endpoint !== undefined || !inputRegion || fields.bucket.includes('.') : !endpoint) ||
-        (addressing && addressing !== expectedAddressing)
-      )
-        return invalid();
       const destinationRegion = inputRegion ?? 'us-east-1';
       const destination: BackupDestination = {
         ...fields,
         region: destinationRegion,
-        ...(fields.retentionRequest ? { retentionRequest: fields.retentionRequest } : {}),
         endpoint: aws ? `https://s3.${destinationRegion}.amazonaws.com` : (endpoint ?? invalid()),
-        addressing: expectedAddressing,
+        addressing: aws ? 'virtual-hosted-style' : 'path-style',
+        schedule: 'disabled',
       };
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
       const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined;
@@ -288,7 +264,7 @@ export function registerBackupConsole(
           const id = request.headers['idempotency-key'];
           if (typeof id !== 'string') return invalid();
           const { revision, probeId } = request.body;
-          // Preserve the existing UUID admission until the generated format and Zod acceptance are proven equivalent.
+          // Until the epoch-7 generated BackupResourceId contract lands, preserve the existing 422 admission.
           if (kind === 'activate' && !uuid.safeParse(probeId).success) return invalid();
           const operation = await store().enqueue(kind, id, revision, kind === 'activate' ? probeId : undefined);
           return reply.code(202).send({

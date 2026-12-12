@@ -1,3 +1,6 @@
+/** The source kept changing while protection was recorded. It carries no wording: the caller reports the `edited-during-protection` block reason and the display layer words it. */
+export class EditedDuringProtectionError extends Error {}
+
 /** The parts of a stored recovery record that decide whether two reads describe the same state. */
 export interface RecoveryRecord {
   generation: number;
@@ -83,6 +86,6 @@ export async function readyTargetForApply<T extends { draft: RecoveryRecord | un
     if (input.confirm()) return input.apply(target);
     // Without a grant there is nothing to ask for again: the source changed, so the refresh is dropped.
     if (!input.protect) return null;
-    if (attempt + 1 >= attempts) throw new Error('保存中に本文が更新されました。記録が完了してから、もう一度操作してください。');
+    if (attempt + 1 >= attempts) throw new EditedDuringProtectionError();
   }
 }

@@ -13,6 +13,8 @@ import {
   invoke,
   isRecord,
   type JsonRecord,
+  OPERATION_ID_PATTERN,
+  operationIdSchema,
   outputResult,
   requireSameSnapshot,
   scopedClient,
@@ -24,7 +26,6 @@ import {
 
 const projectIdSchema = z.string().min(1).max(256).optional().describe('Registered project ID');
 const sceneIdSchema = z.string().min(1).max(256);
-const operationIdSchema = z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/);
 const jsonRecordSchema = z.record(z.string(), z.unknown());
 const changeSetRecordOutputSchema = z
   .object({
@@ -819,7 +820,7 @@ export function registerLegacyTools(server: McpServer, baseClient: McpActionClie
       if (!base_revision || !operation_id) {
         return errorResult('INVALID_INPUT', 'base_revision and operation_id are required when fix is true');
       }
-      if (!/^[a-zA-Z0-9._:-]{1,128}$/.test(operation_id)) {
+      if (!OPERATION_ID_PATTERN.test(operation_id)) {
         return errorResult('INVALID_INPUT', 'operation_id must be a stable ID of up to 128 characters');
       }
       if (context.manuscriptRevision !== base_revision) {

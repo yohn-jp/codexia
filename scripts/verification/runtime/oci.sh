@@ -21,7 +21,7 @@ if ! node --input-type=module -e "await import('parse5')" >/dev/null 2>&1; then
     echo 'Corepack is needed to install the pinned verification parser; run pnpm install --frozen-lockfile.' >&2
     exit 2
   }
-  corepack pnpm@12.21.0 install --filter . --frozen-lockfile --ignore-scripts
+  corepack pnpm install --filter . --frozen-lockfile --ignore-scripts
 fi
 
 image="${CODEXIA_OCI_IMAGE:-codexia:verification}"

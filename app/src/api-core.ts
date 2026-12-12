@@ -16,6 +16,9 @@ import { ApiError } from './api-error';
 import * as generated from './generated/http/client';
 import type * as wire from './generated/http/schemas';
 import * as generatedSchemas from './generated/http/schemas';
+import { ProjectRecentActivityPutHeaders } from './generated/http/schemas/projectRecentActivityPutHeaders.zod';
+
+const [RECENT_ACTIVITY_ORDER_HEADER] = Object.keys(ProjectRecentActivityPutHeaders.shape);
 
 export type JobStatus = PublicJob['status'];
 export type PublicJob = wire.PublicJobBody;
@@ -84,7 +87,7 @@ export const coreApi = {
     options: { signal?: AbortSignal; keepalive?: boolean; order?: string } = {},
   ): Promise<RecentActivityResponse> => {
     const { order, ...init } = options;
-    const headers = order ? { 'X-Codexia-Recent-Activity-Order': order } : undefined;
+    const headers = order ? { [RECENT_ACTIVITY_ORDER_HEADER as string]: order } : undefined;
     return generated.projectRecentActivityPut(
       projectId,
       { ...input },

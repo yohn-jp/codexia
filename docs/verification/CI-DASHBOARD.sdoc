@@ -24,7 +24,7 @@ TITLE: Deployment and ownership
 MID: bbf166b8835e32abb3554ca54561c844
 STATEMENT: >>>
 - Single publishing authority: [Repository Audit Pages](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/repository-audit.yml). The CI dashboard is bundled at **/ci/** inside its existing Pages artifact. No second Pages publisher or competing root site.
-- Triggers: main push or manual workflow dispatch, plus PR previews **only when Pages-owned generators, renderers or portal contracts change**. Ordinary application, backend, Verify and deployment PRs do not run the full portal workflow. **No schedule and no workflow_run trigger.** The static bundle contains no captured run data.
+- Triggers: **main push only**. Repository Audit Pages does not run for PRs, other branches, manual dispatch, schedule or workflow_run. It publishes only the main HEAD audit snapshot. The static bundle contains no captured run data.
 - Existing Pages upload/deploy actions and the **github-pages** environment are reused. Pages Source must be GitHub Actions.
 - The packaging workflow needs only **contents: read**. The browser requests public Actions metadata directly from GitHub's unauthenticated API.
 - Published URL: the repository's configured Pages base plus **/ci/** (typically https://yohn-jp.github.io/codexia/ci/ unless a custom domain is configured).
