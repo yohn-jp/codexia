@@ -837,7 +837,16 @@ export function readVerificationFiles({ event, base, sha, cwd }) {
 
 // A changed shared workflow is normally a Swift execution input. Only a proven
 // unchanged Swift execution/admission recipe can narrow that obligation.
-const INDEPENDENT_VERIFY_JOBS = new Set(['biome', 'types', 'profile_core', 'profile_full', 'oci', 'full_model_oci', 'bootstrap_package', 'repowise_coverage']);
+const INDEPENDENT_VERIFY_JOBS = new Set([
+  'biome',
+  'types',
+  'profile_core',
+  'profile_full',
+  'oci',
+  'full_model_oci',
+  'bootstrap_package',
+  'repowise_coverage',
+]);
 
 export function readSwiftWorkflowUnchanged({ files, event, base, sha, cwd }) {
   if (

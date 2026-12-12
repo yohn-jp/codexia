@@ -399,7 +399,17 @@ test('profile callers start from plan and independent reusable profile graphs ca
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   assert.equal(workflow.jobs.plan.name, 'plan');
   for (const [id, job] of Object.entries(workflow.jobs).filter(
-    ([id]) => !['plan', 'certification', 'full_model_oci', 'bootstrap_package', 'biome', 'profile_core', 'profile_full', 'repowise_coverage'].includes(id),
+    ([id]) =>
+      ![
+        'plan',
+        'certification',
+        'full_model_oci',
+        'bootstrap_package',
+        'biome',
+        'profile_core',
+        'profile_full',
+        'repowise_coverage',
+      ].includes(id),
   )) {
     assert.deepEqual(job.needs, ['plan'], id);
     assert.match(job.if, /needs\.plan\.result == 'success'/);
