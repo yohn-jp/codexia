@@ -17,9 +17,8 @@ export function assertProducerRunIdentity(run,{runId,sourceSha,expectedRunAttemp
   assert.equal(run.run_attempt,expectedRunAttempt,'Producer workflow run attempt mismatch');
 }
 
-/** Exact-run immutable producer selection and verified download. The token is
- * confined to GitHub REST metadata and the existing authenticated redirect path. */
-export async function fetchLatestProducerArtifact({plan,runId,repository,token,producerJob,artifactName,maxArchive,expectedRunAttempt}) {
+/** Existing exact-run identity and job-attempt selection, without artifact download. */
+export async function selectLatestProducerArtifact({plan,runId,repository,token,producerJob,artifactName,expectedRunAttempt}) {
   assert.match(String(runId),/^\d+$/u);
   const context = actionsRepository();
   assert.equal(repository, context.repository, 'Artifact producer repository mismatch');
@@ -44,6 +43,13 @@ export async function fetchLatestProducerArtifact({plan,runId,repository,token,p
   const job=resolved.find(job=>job.name===producerJob);
   assert.ok(Number.isSafeInteger(job.run_attempt)&&job.run_attempt>0,'Invalid producer attempt');
   assertArtifactRunRepository(selected, run);
-  const bytes=await downloadArtifact(selected,repository,token,fetch,maxArchive===undefined?{}:{maxArchive});
+  return {selected,job};
+}
+
+/** Exact-run immutable producer selection and verified download. The token is
+ * confined to GitHub REST metadata and the existing authenticated redirect path. */
+export async function fetchLatestProducerArtifact({maxArchive,...input}) {
+  const { selected,job } = await selectLatestProducerArtifact(input);
+  const bytes=await downloadArtifact(selected,input.repository,input.token,fetch,maxArchive===undefined?{}:{maxArchive});
   return {selected,job,bytes};
 }
