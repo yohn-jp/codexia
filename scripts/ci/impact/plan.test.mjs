@@ -647,7 +647,7 @@ test('Full-model OCI selection follows the standalone workflow and the Verify ca
 
   const verify = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
   assert.equal(verify.jobs.full_model_oci.uses, './.github/workflows/full-model-oci-acceptance.yml');
-  assert.equal(verify.jobs.full_model_oci.if, "needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true'");
+  assert.equal(verify.jobs.full_model_oci.if, "${{ always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true' }}");
 });
 
 test('Search browser changes do not run unrelated units or native image builds', async () => {
