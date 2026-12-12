@@ -13,25 +13,20 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/setup-node@v7.1.0'
-        - 'docker/login-action@v4.8.0'
     '.github/workflows/backend-handoff-revalidate.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.1.0'
-        - 'docker/login-action@v4.8.0'
     '.github/workflows/backend-release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/setup-node@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'docker/login-action@v4.8.0'
-        - 'docker/setup-buildx-action@v4.4.1'
     '.github/workflows/bootstrap-release.yml':
         - 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6'
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/setup-node@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'docker/login-action@v4.8.0'
     '.github/workflows/ci-dependency-cache.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
@@ -51,7 +46,6 @@ workflows:
         - 'actions/download-artifact@v8.0.2'
         - 'actions/setup-node@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'docker/login-action@v4.8.0'
     '.github/workflows/full-model-oci-acceptance.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
@@ -82,18 +76,14 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/setup-node@v7.1.0'
-        - 'docker/login-action@v4.8.0'
     '.github/workflows/production-preflight.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/setup-node@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'docker/login-action@v4.8.0'
     '.github/workflows/publish-oci.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.1.0'
-        - 'docker/login-action@v4.8.0'
-        - 'docker/setup-buildx-action@v4.4.1'
     '.github/workflows/push-app-lifecycle.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
