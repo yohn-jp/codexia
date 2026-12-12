@@ -30,7 +30,6 @@ import {
   VERIFICATION_TASKS,
   WORKSPACES,
 } from './contract.mjs';
-import { isDependencyImpact, readDependencyImpact } from './dependency-impact.mjs';
 import { createWorkspaceGraph } from './workspace-graph.mjs';
 
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
@@ -70,7 +69,6 @@ export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
   'scripts/ci/impact/plan.mjs',
-  'scripts/ci/impact/dependency-impact.mjs',
   'scripts/ci/execution/workspace.mjs',
   'scripts/ci/execution/parallel.mjs',
   'scripts/build/packaging/profile-build.mjs',
@@ -198,6 +196,9 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'edge/frontend/test/worker.test.ts',
   'edge/frontend/tsconfig.json',
   'edge/frontend/wrangler.jsonc',
+  'scripts/architecture/package.json',
+  'scripts/architecture/pnpm-lock.yaml',
+  'scripts/architecture/pnpm-workspace.yaml',
   'scripts/audit/export.mjs',
   'scripts/audit/export.test.mjs',
   'scripts/audit/portal.mjs',
@@ -306,7 +307,6 @@ const BIOME_ACTIVE_ENTRYPOINTS = new Set([
   'scripts/ci/impact/contract.mjs',
   'scripts/ci/impact/contract.test.mjs',
   'scripts/ci/impact/plan.mjs',
-  'scripts/ci/impact/dependency-impact.mjs',
   'scripts/ci/impact/plan.test.mjs',
   'scripts/ci/impact/workspace-graph.mjs',
   'scripts/ci/impact/workspace-graph.test.mjs',
@@ -355,7 +355,6 @@ const SWIFT_LINUX_INPUTS = new Set([
   'scripts/ci/impact/contract.mjs',
   'scripts/ci/impact/evidence-checkout.mjs',
   'scripts/ci/impact/plan.mjs',
-  'scripts/ci/impact/dependency-impact.mjs',
   'scripts/ios/verify-linux-swift.sh',
   'scripts/ios/swift-linux-toolchain.json',
   'scripts/shared/python-env.sh',
@@ -418,17 +417,7 @@ function currentWorkspaceGraph() {
   return workspaceGraph;
 }
 
-export function createVerificationPlan({
-  files,
-  event,
-  sha,
-  base = null,
-  configurationIdentity,
-  swiftWorkflowUnchanged,
-  dependencyImpact,
-}) {
-  if (dependencyImpact !== undefined && !isDependencyImpact(dependencyImpact, files, event))
-    throw new Error('Invalid dependency impact claim');
+export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity, swiftWorkflowUnchanged }) {
   if (
     swiftWorkflowUnchanged !== undefined &&
     (swiftWorkflowUnchanged !== true ||
@@ -454,7 +443,7 @@ export function createVerificationPlan({
   // An unavailable/invalid PR diff cannot prove that the real-model acceptance is irrelevant.
   let fullModelOci =
     event === 'pull_request' && (!Array.isArray(files) || files.some(file => !isChangedPath(file) || matchesFullModelOciPath(file)));
-  let swiftLinux =
+  const swiftLinux =
     !Array.isArray(files) ||
     files.some(
       file => !isChangedPath(file) || (isSwiftLinuxInput(file) && !(swiftWorkflowUnchanged && file === '.github/workflows/verify.yml')),
@@ -467,15 +456,6 @@ export function createVerificationPlan({
       for (const { id } of BROWSER_SHARDS) add(`browser-${profile}-${id}`);
     }
   };
-  const httpGeneration = ({ fastify, openApi }) => {
-    add('unit-http-contract', 'typecheck-http-contract', 'test-types-packages');
-    if (fastify)
-      add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full');
-    if (openApi) {
-      add('unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety');
-      browser(PROFILES);
-    }
-  };
   let graph;
   if (event === 'pull_request' && Array.isArray(files)) {
     try {
@@ -484,30 +464,7 @@ export function createVerificationPlan({
       full = true;
     }
   }
-  if (dependencyImpact && graph) {
-    try {
-      for (const owner of dependencyImpact.owners) add(...graph.affectedTasks(owner + '/package.json', VERIFICATION_TASKS));
-      add('unit-root', 'architecture-g5', 'requirements-trace');
-      if (dependencyImpact.scope === 'http-contract') {
-        httpGeneration({ fastify: true, openApi: true });
-      } else {
-        add('unit-app', 'typecheck-app', 'test-types-app-e2e', 'safety', 'build-core', 'audit-core', 'build-full', 'oci-full');
-        if (dependencyImpact.scope === 'app') {
-          add('oci-core');
-          browser(PROFILES);
-        } else {
-          // Module composition dynamically registers API routes and uses the
-          // database, even without a declared API-to-module workspace edge.
-          add('unit-api', 'unit-http-contract', 'typecheck-core-api', 'db-contract', ...Object.keys(CONFORMANCE_TASKS));
-          browser(['full']);
-        }
-        swiftLinux = false;
-      }
-    } catch {
-      full = true;
-    }
-  }
-  for (const file of dependencyImpact && graph ? [] : (files ?? [])) {
+  for (const file of files ?? []) {
     if (!isChangedPath(file)) {
       full = true;
       break;
@@ -567,10 +524,6 @@ export function createVerificationPlan({
       file === 'scripts/architecture-diagrams/pack.test.mjs'
     )
       add('architecture-g5');
-    if (file === 'scripts/architecture/package.json' || file === 'scripts/architecture/pnpm-lock.yaml') {
-      add('unit-root');
-      continue;
-    }
     if (
       operationalRootPaths.has(file) ||
       OPERATIONAL_ROOT_PREFIXES.some(prefix => file.startsWith(prefix) && file.length > prefix.length)
@@ -587,12 +540,16 @@ export function createVerificationPlan({
       file === 'packages/http-contract/tspconfig.yaml' ||
       file === 'packages/http-contract/redocly.yaml'
     ) {
+      add('unit-http-contract', 'typecheck-http-contract', 'test-types-packages');
       // The emitted Fastify routes are packaged in both images. Web builds consume
       // Orval's operations through the app and root deployment route assertions.
-      httpGeneration({
-        fastify: isFastifyGenerationInput(file),
-        openApi: isOpenApiGenerationInput(file) || file.startsWith('packages/http-contract/openapi/'),
-      });
+      if (isFastifyGenerationInput(file)) {
+        add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full');
+      }
+      if (isOpenApiGenerationInput(file) || file.startsWith('packages/http-contract/openapi/')) {
+        add('unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety');
+        browser(PROFILES);
+      }
       continue;
     }
     if (isHttpContractRouteSource(file)) add('unit-http-contract');
@@ -678,7 +635,6 @@ export function createVerificationPlan({
     event,
     ...(configurationIdentity === undefined ? {} : { configurationIdentity }),
     ...(swiftWorkflowUnchanged === true ? { swiftWorkflowUnchanged } : {}),
-    ...(dependencyImpact === undefined ? {} : { dependencyImpact }),
     mode: full ? 'full' : 'affected',
     files: files ?? null,
     full_model_oci: fullModelOci,
@@ -956,7 +912,6 @@ export function verificationPlanOutputs(plan) {
     browser_core: browserMatrix('core'),
     browser_full: browserMatrix('full'),
     full_model_oci: String(plan.full_model_oci),
-    deployment_lifecycle: String(plan.mode === 'full' || plan.dependencyImpact?.scope !== 'app'),
   };
 }
 
@@ -999,8 +954,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   }
   const swiftWorkflowUnchanged = readSwiftWorkflowUnchanged({ files, event, base, sha }) || undefined;
-  const dependencyImpact = readDependencyImpact({ files, event, base, sha });
-  const plan = createVerificationPlan({ files, event, sha, base, configurationIdentity, swiftWorkflowUnchanged, dependencyImpact });
+  const plan = createVerificationPlan({ files, event, sha, base, configurationIdentity, swiftWorkflowUnchanged });
   const planPath = process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json';
   mkdirSync(path.dirname(planPath), { recursive: true });
   writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
@@ -1020,9 +974,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.env.GITHUB_STEP_SUMMARY,
       `Verification plan: **${plan.mode}**, ${plan.tasks.length}/${VERIFICATION_TASKS.length} validations in ${plan.groups.length} execution groups at ${sha}.\n\n` +
         `Full model OCI acceptance: **${plan.full_model_oci ? 'SELECTED' : 'NOT_SELECTED'}**.\n\n` +
-        (plan.dependencyImpact
-          ? `Resolved dependency scope: ${plan.dependencyImpact.scope} (${plan.dependencyImpact.owners.join(', ')}).\n\n`
-          : '') +
         plan.excluded.map(item => `- NOT_SELECTED: ${item.task}: ${item.reason}\n`).join(''),
     );
   console.log(JSON.stringify(plan));
