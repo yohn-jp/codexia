@@ -5,35 +5,17 @@ function positiveEpoch(value, label) {
   return value;
 }
 
-export function assertCandidateManifestEpoch(spec, update, frontend) {
-  return validateManifestEpoch(spec, update, frontend, 'Candidate');
-}
-
-function validateManifestEpoch(spec, update, frontend, label) {
-  const epoch = positiveEpoch(spec['x-codexia-api-epoch'], `${label} OpenAPI`);
-  assert.equal(
-    epoch,
-    positiveEpoch(update.apiEpoch, `${label} backend compatibility manifest`),
-    `${label} OpenAPI epoch differs from backend manifest`,
-  );
-  assert.equal(
-    epoch,
-    positiveEpoch(frontend.apiEpoch, `${label} frontend compatibility manifest`),
-    `${label} OpenAPI epoch differs from frontend manifest`,
-  );
-  assert.equal(update.apiEpoch, frontend.apiEpoch, `${label} backend and frontend API epochs differ`);
-  assert.ok(Number.isSafeInteger(update.persistenceFormat) && update.persistenceFormat > 0, `${label} persistence format is invalid`);
-  return epoch;
+export function assertCandidateEpoch(spec) {
+  return positiveEpoch(spec['x-codexia-api-epoch'], 'Candidate OpenAPI');
 }
 
 /**
- * The API epoch is the only declaration of an incompatible contract change.
- * Both manifests and the generated OpenAPI must carry the same epoch, and a candidate may advance the
- * approved base by exactly one epoch. There is no per-fingerprint allowance and no second contract.
+ * The API epoch declared once in TypeSpec is the only declaration of an incompatible contract change.
+ * A candidate may advance the approved base by exactly one epoch. There is no per-fingerprint allowance and no second contract.
  */
-export function assertComparisonManifestEpoch({ baseSpec, candidateSpec, baseUpdate, baseFrontend, candidateUpdate, candidateFrontend }) {
-  const baseEpoch = validateManifestEpoch(baseSpec, baseUpdate, baseFrontend, 'Approved base');
-  const candidateEpoch = validateManifestEpoch(candidateSpec, candidateUpdate, candidateFrontend, 'Candidate');
+export function assertComparisonEpoch({ baseSpec, candidateSpec }) {
+  const baseEpoch = positiveEpoch(baseSpec['x-codexia-api-epoch'], 'Approved base OpenAPI');
+  const candidateEpoch = assertCandidateEpoch(candidateSpec);
   assert.ok(
     candidateEpoch === baseEpoch || candidateEpoch === baseEpoch + 1,
     `API epoch ${baseEpoch} may only stay or advance by one, not become ${candidateEpoch}`,

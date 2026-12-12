@@ -145,7 +145,7 @@ test('disposable cutover host can verify embedded image identity with its minima
   const root = await mkdtemp(path.join(tmpdir(), 'codexia-minimal-image-identity-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const relative of ['scripts/release/backend/image-inspection.mjs',
-    'scripts/release/backend/update-identity.mjs', 'scripts/release/components/version.mjs']) {
+    'scripts/release/backend/update-identity.mjs', 'scripts/release/components/version.mjs', 'scripts/shared/api-epoch.mjs']) {
     const destination = path.join(root, relative);
     await mkdir(path.dirname(destination), { recursive: true });
     await writeFile(destination, await readFile(new URL('../../../' + relative, import.meta.url)));

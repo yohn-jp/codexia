@@ -1,7 +1,13 @@
+import type { KnowledgeAlias, KnowledgeRelation } from '@codexia/persistence-contracts';
 import { containsKnowledgeNodeReference } from './assertion-references.js';
 import { type loadKnowledgeMergeInventory, MAX_ALIAS_INVENTORY, MAX_MENTION_INVENTORY, MAX_RELATION_INVENTORY } from './inventory.js';
 
 type KnowledgeMergeInventory = Awaited<ReturnType<typeof loadKnowledgeMergeInventory>>;
+
+/** A merge moves only aliases that are not retired and relations that are neither retired nor rejected. */
+export const isLiveKnowledgeAlias = (alias: Pick<KnowledgeAlias, 'status'>): boolean => alias.status !== 'retired';
+export const isLiveKnowledgeRelation = (relation: Pick<KnowledgeRelation, 'status'>): boolean =>
+  relation.status !== 'retired' && relation.status !== 'rejected';
 
 export function findKnowledgeMergeConflicts(inventory: KnowledgeMergeInventory): string[] {
   const {
@@ -21,7 +27,7 @@ export function findKnowledgeMergeConflicts(inventory: KnowledgeMergeInventory):
   const conflicts: string[] = [];
   // The uniqueness constraint includes retired aliases and treats null/empty scope as the same key.
   for (const alias of sourceAliases) {
-    if (alias.status !== 'retired') {
+    if (isLiveKnowledgeAlias(alias)) {
       const equivalent = targetAliases.find(other => other.normalized === alias.normalized && (other.scope ?? '') === (alias.scope ?? ''));
       if (equivalent?.status === 'retired') conflicts.push(`Retired target alias requires author resolution: ${equivalent.id}`);
     }
@@ -58,7 +64,7 @@ export function findKnowledgeMergeConflicts(inventory: KnowledgeMergeInventory):
     )
       conflicts.push(`Unsupported assertion reference: ${assertion.id}`);
   }
-  const movedRelations = sourceRelations.filter(relation => relation.status !== 'retired' && relation.status !== 'rejected');
+  const movedRelations = sourceRelations.filter(isLiveKnowledgeRelation);
   for (const relation of movedRelations) {
     const from = relation.sourceId === sourceId ? targetId : relation.sourceId;
     const to = relation.targetId === sourceId ? targetId : relation.targetId;
@@ -67,8 +73,7 @@ export function findKnowledgeMergeConflicts(inventory: KnowledgeMergeInventory):
       targetRelations.some(
         other =>
           other.id !== relation.id &&
-          other.status !== 'retired' &&
-          other.status !== 'rejected' &&
+          isLiveKnowledgeRelation(other) &&
           other.sourceId === from &&
           other.targetId === to &&
           other.type === relation.type,

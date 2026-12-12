@@ -150,10 +150,21 @@ test('typing in the manuscript changes no other panel and reads nothing from the
     'Render isolation',
     duplicateHeadingManuscript().replaceAll('\n', '\r\n'),
   );
-  // With the clock held, the autosave and the deferred resume report cannot run: what is observed is the input path.
+  // The clock is installed here and paused once the first edit has settled (below), so no timer runs while the keys are typed.
   await page.clock.install();
   await openFixtureScene(authorizeAuthor, page, fixture);
   await expect(page.locator('.pg-outline-heading').first()).toBeVisible();
+  // Freeze browser timers *before* the first edit: advancing the clock after making the draft dirty
+  // fires its autosave and dependent module refresh, which would contaminate the input-only observation.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  // The first edit legitimately changes the protection state (the text becomes dirty and is journaled), which the
+  // workspace shows. Observation starts after that transition has settled, so what follows is the input path itself.
+  await manuscriptEditor(page).press('ControlOrMeta+End');
+  await page.keyboard.type('A');
+  await expectDeviceDraft(page);
+  await manuscriptEditor(page).press('ControlOrMeta+End');
+  // Register both observers only after the first edit's synchronous journal/protection state has settled.
+  // Clearing an already-active MutationObserver's Set does not discard pending observer callbacks.
   const requests: string[] = [];
   page.on('request', request => {
     if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
@@ -165,18 +176,21 @@ test('typing in the manuscript changes no other panel and reads nothing from the
       for (const record of records) {
         const node = record.target instanceof Element ? record.target : record.target.parentElement;
         const panel = node?.closest<HTMLElement>('[data-workspace-panel]')?.dataset.workspacePanel;
-        if (panel) touched.add(panel);
+        if (!panel) continue;
+        // React reasserts INPUT name/type metadata on parent renders. A missing/empty name or
+        // an identical type has no form or visual effect; retain all other DOM mutation checks.
+        if (record.type === 'attributes' && node instanceof HTMLInputElement) {
+          const current = record.attributeName ? node.getAttribute(record.attributeName) : null;
+          if (
+            (record.attributeName === 'name' && !current && !record.oldValue) ||
+            (record.attributeName === 'type' && current === record.oldValue)
+          )
+            continue;
+        }
+        touched.add(panel);
       }
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
   });
-  // The first edit legitimately changes the protection state (the text becomes dirty and is journaled), which the
-  // workspace shows. Observation starts after that transition has settled, so what follows is the input path itself.
-  await manuscriptEditor(page).press('ControlOrMeta+End');
-  await page.keyboard.type('A');
-  await expectDeviceDraft(page);
-  await manuscriptEditor(page).press('ControlOrMeta+End');
-  await page.evaluate(() => (window as unknown as { __touchedPanels: Set<string> }).__touchedPanels.clear());
-  requests.length = 0;
   await page.keyboard.type(' plain sentence typed one key at a time.', { delay: 5 });
   await expect.poll(() => readManuscriptMarkdown(page)).toContain('A plain sentence typed one key at a time.');
   // The editor panel changes, and no other panel (the outline, the library, Knowledge, the modules) is touched by the keys.

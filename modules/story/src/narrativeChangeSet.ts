@@ -8,8 +8,9 @@ import {
   snapshotScopeRevision,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { fnv1aHash } from '@codexia/contracts/text-hash';
 import YAML from 'yaml';
-import { entityCollectionRevision, manuscriptTextHash, STATE_PROPOSALS_PATH, sourceEntityRevision } from './actions/support.js';
+import { entityCollectionRevision, STATE_PROPOSALS_PATH, sourceEntityRevision } from './actions/support.js';
 import { listRuleStateEvents } from './domain/index.js';
 import type { StoryEntity, StoryEntityType } from './domain/types.js';
 import { isRecord, type ObjectValue, readTextFile } from './operations.js';
@@ -527,9 +528,7 @@ function assertPrecondition(entity: WorkEntity | undefined, condition: ObjectVal
   }
   if (!entity) fail(`${label} does not exist`, 'operation_precondition_conflict');
   const actual =
-    condition.kind === 'content-hash' && entity.type === 'manuscript'
-      ? manuscriptTextHash(entity.body ?? '')
-      : sourceEntityRevision(entity);
+    condition.kind === 'content-hash' && entity.type === 'manuscript' ? fnv1aHash(entity.body ?? '') : sourceEntityRevision(entity);
   if (actual !== condition.value) fail(`${label} revision does not match the selected Story snapshot`, 'operation_precondition_conflict');
 }
 function entityReferenceIds(raw: ObjectValue): string[] {
@@ -1083,11 +1082,11 @@ export async function buildNarrativeChangeProposal(
         const manuscript = manuscriptPath
           ? [...story.entities.values()].find(entity => entity.type === 'manuscript' && entity.filePath === manuscriptPath)
           : undefined;
-        const manuscriptHash = manuscript?.body === undefined ? undefined : manuscriptTextHash(manuscript.body);
+        const manuscriptHash = manuscript?.body === undefined ? undefined : fnv1aHash(manuscript.body);
         if (
           proposal.status !== 'proposed' ||
           conflicts.length > 0 ||
-          Boolean(proposal.duplicate_of_proposal_id) ||
+          proposal.duplicate_of_proposal_id ||
           proposal.manuscript_hash !== sourceProposal.manuscriptHash ||
           proposalEvent.sceneId !== event.sceneId ||
           proposalEvent.order !== event.order ||

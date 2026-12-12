@@ -6,6 +6,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { readComponentVersion } from '../../release/components/version.mjs';
+import { readApiEpoch } from '../../shared/api-epoch.mjs';
 import { createBuildCommands } from '../packaging/profile-package.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -31,7 +32,7 @@ async function main() {
   if (!/^[a-f0-9]{40}$/u.test(sourceSha) || !['core', 'full'].includes(profileName))
     throw new Error('Invalid standalone frontend identity');
   const version = readComponentVersion('frontend');
-  const { apiEpoch } = JSON.parse(await readFile(path.join(root, 'deploy/frontend-compatibility.json'), 'utf8'));
+  const apiEpoch = readApiEpoch(root);
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(version) || !Number.isSafeInteger(apiEpoch) || apiEpoch < 1)
     throw new Error('Invalid frontend compatibility version');
   for (const step of createBuildCommands(profileName, profile, { includeApi: false })) {

@@ -62,11 +62,11 @@ jobs:
           node edge/product-site/verify.mjs "$SOURCE_SHA"
           node --test edge/product-site/publish-contract.test.mjs
       - name: Install the existing locked Wrangler toolchain
-        run: corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Validate Worker configuration without publishing
         run: edge/frontend/node_modules/.bin/wrangler versions upload --config edge/product-site/wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/product-site-dry-run"
       - name: Install locked isolated browser toolchain
-        run: corepack pnpm@12.21.0 --dir edge/product-site install --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --dir edge/product-site install --frozen-lockfile --ignore-scripts
       - name: Verify browser interactions and Worker static delivery
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -104,7 +104,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - uses: actions/download-artifact@v8.0.2
         with:
           artifact-ids: ${{ needs.verify.outputs.site-artifact-id || 'missing-verified-artifact-id' }}
@@ -115,7 +115,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node edge/product-site/verify.mjs "$GITHUB_SHA"
-          corepack pnpm@12.21.0 --dir edge/frontend install --frozen-lockfile --ignore-scripts
+          corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Require current product-site inputs and public DNS
         run: |
           set -euo pipefail

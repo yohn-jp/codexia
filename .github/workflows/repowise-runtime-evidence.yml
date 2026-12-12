@@ -52,11 +52,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Prepare exact pnpm toolchain
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          corepack pnpm --version
       - name: Start preparation timing
         id: preparation
         run: printf 'started_ms=%s\n' "$(date +%s%3N)" >> "$GITHUB_OUTPUT"

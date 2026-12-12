@@ -22,12 +22,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Prepare exact pnpm toolchain
         id: pnpm
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          echo "version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
           echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
       - name: Restore content-addressed dependency cache
         id: dependencies
@@ -35,7 +35,7 @@ jobs:
         if: inputs.profile == 'full'
         with:
           path: ${{ steps.pnpm.outputs.store }}
-          key: pnpm-${{ runner.os }}-node24-pnpm12.21.0-${{ hashFiles('pnpm-lock.yaml') }}
+          key: pnpm-${{ runner.os }}-node24-pnpm${{ steps.pnpm.outputs.version }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install frozen dependencies
         env:
           PROFILE: ${{ inputs.profile }}
@@ -173,12 +173,12 @@ jobs:
           findmnt --mountpoint "$RUNNER_TEMP/chromium-mounted"
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
       - name: Prepare exact pnpm toolchain
         id: pnpm
         run: |
           corepack enable
-          corepack pnpm@12.21.0 --version
+          echo "version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
           echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
       # PR caches are scoped to that PR and cannot accelerate other PRs.
       # Browser shards restore main's trusted cache but never race to save it.
@@ -188,7 +188,7 @@ jobs:
         if: inputs.profile == 'full'
         with:
           path: ${{ steps.pnpm.outputs.store }}
-          key: pnpm-${{ runner.os }}-node24-pnpm12.21.0-${{ hashFiles('pnpm-lock.yaml') }}
+          key: pnpm-${{ runner.os }}-node24-pnpm${{ steps.pnpm.outputs.version }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install frozen dependencies
         env:
           PROFILE: ${{ inputs.profile }}

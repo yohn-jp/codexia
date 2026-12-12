@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { backendPublicationFromEnvironment, buildComponentReleaseRecord, publicationInWorkflowWindow } from '../components/record-model.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { apiEpochSource, backendCompatibility, parseApiEpoch, readBackendCompatibility } from '../../shared/api-epoch.mjs';
 
 function parseMetadata(body){
   assert.equal(typeof body,'string','Existing backend release metadata is missing');
@@ -63,7 +64,8 @@ export function backendReleaseSourceTree(sourceSha,git=execFileSync){
 
 export function publishedBackendCompatibility(sourceSha) {
   assert.match(sourceSha ?? '', /^[a-f0-9]{40}$/u, 'Backend release source SHA is invalid');
-  return JSON.parse(execFileSync('git', ['show', `${sourceSha}:deploy/update-compatibility.json`], { encoding: 'utf8' }));
+  const show = file => execFileSync('git', ['show', `${sourceSha}:${file}`], { encoding: 'utf8' });
+  return backendCompatibility(show('deploy/update-compatibility.json'), parseApiEpoch(show(apiEpochSource)));
 }
 
 export async function verifyExistingBackendRelease({env=process.env,args=process.argv.slice(2),usePublishedSourceCompatibility=false}={}){
@@ -107,7 +109,7 @@ export async function verifyExistingBackendRelease({env=process.env,args=process
   }
   const compatibility = usePublishedSourceCompatibility
     ? publishedBackendCompatibility(mainSha)
-    : JSON.parse(await readFile(new URL('../../../deploy/update-compatibility.json', import.meta.url), 'utf8'));
+    : readBackendCompatibility();
   const publication=backendPublicationFromEnvironment(env,mainSha);
   const metadata=assertExistingBackendReleaseBinding(release,tagRef,{image,mainSha,producerSha,version,profile,event,receipt,mainTree,compatibility,publication},context);
   if(event==='pull_request')assert.equal(metadata.producer.sourceSha,producerSha,'Existing release producer SHA mismatch');

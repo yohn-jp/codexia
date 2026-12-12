@@ -7,13 +7,14 @@ import { createServer as createHttpServer, type Server as HttpServer } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
 import { createPostgresPersistence, initializeFreshPostgresSchema, inspectPostgresSchema } from '@codexia/persistence-postgres';
 import { type Browser, type BrowserContext, type CDPSession, chromium, expect, type Page } from '@playwright/test';
 import type { LightMyRequestResponse } from 'fastify';
 import { Pool } from 'pg';
 import { verifyAuthSchema } from '../src/auth-schema.js';
-import { type BetterAuthRuntimeConfig, CODEXIA_OWNER_SCOPE, createBetterAuthRuntime } from '../src/better-auth.js';
+import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from '../src/better-auth.js';
 import { migrateBetterAuth } from '../src/migrate-auth.js';
 import { createOwnerSetupApp } from '../src/owner-setup.js';
 import { installedSetupOwner, issueOwnerSetupGrant } from '../src/owner-setup-store.js';

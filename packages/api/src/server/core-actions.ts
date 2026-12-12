@@ -1,5 +1,11 @@
 import type { ChangeProposal, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
-import { assertProjectPath, isModulePreservationArchivePath, isPrivatePublishingPath, snapshotKey } from '@codexia/contracts';
+import {
+  assertProjectPath,
+  isHierarchyKind,
+  isModulePreservationArchivePath,
+  isPrivatePublishingPath,
+  snapshotKey,
+} from '@codexia/contracts';
 import type { CoreStore, CreateHierarchyInput, HierarchyTarget, ProposeManuscriptRestoreInput, ReorderHierarchyInput } from '@codexia/core';
 import type { ActorId, ChangeSetResult, Persistence, ProjectId } from '@codexia/persistence-contracts';
 import { createNativeKnowledgeActions } from '../native-knowledge-actions.js';
@@ -110,7 +116,7 @@ export function createCoreActionBuilder(deps: {
         if (
           !isRecord(value) ||
           typeof value.kind !== 'string' ||
-          !['volume', 'chapter', 'scene'].includes(value.kind) ||
+          !isHierarchyKind(value.kind) ||
           typeof value.id !== 'string' ||
           typeof value.title !== 'string'
         )
@@ -143,7 +149,7 @@ export function createCoreActionBuilder(deps: {
           !isRecord(value) ||
           !isRecord(value.target) ||
           typeof value.target.kind !== 'string' ||
-          !['volume', 'chapter', 'scene'].includes(value.target.kind) ||
+          !isHierarchyKind(value.target.kind) ||
           typeof value.target.id !== 'string'
         ) {
           throw new Error('A volume, chapter, or scene target is required for hierarchy deletion');
@@ -168,7 +174,7 @@ export function createCoreActionBuilder(deps: {
         if (
           !isRecord(value) ||
           typeof value.kind !== 'string' ||
-          !['volume', 'chapter', 'scene'].includes(value.kind) ||
+          !isHierarchyKind(value.kind) ||
           !Array.isArray(value.orderedIds) ||
           !value.orderedIds.every(id => typeof id === 'string')
         ) {
