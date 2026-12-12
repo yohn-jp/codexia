@@ -1,5 +1,58 @@
 #!/usr/bin/env bash
 # Shared smoke fixture for packaged standalone images on a disposable network and PostgreSQL.
+# Callers own the resource names and cleanup, and retain their independent probes.
+setup_oci_postgres() {
+  local engine=$1 network=$2 database=$3 secret_directory=$4 attempts=$5 interval=$6
+  local database_image attempt
+  database_image="$(sed -n '/^Image=/p' "$(dirname "${BASH_SOURCE[0]}")/../../../deploy/quadlet/codexia-db.container")"
+  if [[ ! "$database_image" =~ ^Image=[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+    echo "The database Quadlet must declare one digest-pinned image." >&2
+    return 2
+  fi
+  database_image="${database_image#Image=}"
+  database_password="$(openssl rand -hex 24)"
+  printf '%s' "$database_password" > "$secret_directory/postgres-password"
+  chmod 0444 "$secret_directory/postgres-password"
+  "$engine" network create "$network" >/dev/null
+  "$engine" run --detach --name "$database" --network "$network" \
+    --env POSTGRES_USER=codexia --env POSTGRES_DB=codexia_verify --env POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \
+    --volume "$secret_directory/postgres-password:/run/secrets/postgres-password:ro" \
+    "$database_image" >/dev/null
+  for ((attempt=0; attempt<attempts; attempt++)); do
+    # The temporary initialization server is Unix-socket-only; require TCP readiness.
+    if "$engine" exec "$database" pg_isready -h 127.0.0.1 -U codexia -d codexia_verify >/dev/null 2>&1; then return 0; fi
+    if [[ "$("$engine" inspect --format '{{.State.Running}}' "$database")" != true ]]; then break; fi
+    sleep "$interval"
+  done
+  "$engine" logs "$database" >&2 || true
+  echo 'The isolated PostgreSQL database did not become ready.' >&2
+  return 1
+}
+
+wait_oci_api_ready() {
+  local engine=$1 container=$2 port=$3 attempts=$4 interval=$5 attempt
+  for ((attempt=0; attempt<attempts; attempt++)); do
+    if curl --fail --silent "http://127.0.0.1:$port/health/ready" >/dev/null; then return 0; fi
+    if [[ "$("$engine" inspect --format '{{.State.Running}}' "$container")" != true ]]; then break; fi
+    sleep "$interval"
+  done
+  "$engine" logs "$container" >&2 || true
+  echo 'The OCI API did not become ready.' >&2
+  return 1
+}
+
+stop_oci_api_gracefully() {
+  local engine=$1 container=$2 exit_code logs
+  "$engine" kill --signal TERM "$container" >/dev/null
+  exit_code="$("$engine" wait "$container")"
+  logs="$("$engine" logs "$container" 2>&1)"
+  if [[ "$exit_code" != 0 ]] || ! grep -Fq 'Codexia shutdown complete' <<<"$logs"; then
+    echo "The OCI API did not complete graceful shutdown (exit $exit_code)." >&2
+    printf '%s\n' "$logs" >&2
+    return 1
+  fi
+}
+
 OCI_AUTH_IOS_CLIENT='codexia-oci-ios'
 
 # Exposes oci_owner_subject and oci_auth_runtime_args for the writer and preflight containers.

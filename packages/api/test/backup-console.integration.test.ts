@@ -226,6 +226,26 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     assert.equal(oversized.status, 413, `${method} ${leaf} body limit`);
     assert.deepEqual(await oversized.json(), { error: 'BACKUP_INPUT_INVALID', code: 'BACKUP_INPUT_INVALID' });
   }
+  // The actual route must reject malformed wire inputs before invoking its store.
+  for (const [leaf, body, id] of [
+    ['/config/probes', { revision: 0 }, randomUUID()],
+    ['/config/probes', { revision: '1' }, randomUUID()],
+    ['/config/probes', { revision: 2147483648 }, randomUUID()],
+    ['/config/probes', { revision: 1, unknown: true }, randomUUID()],
+    ['/config/probes', { revision: 1 }, 'short'],
+    ['/config/activate', { revision: 1, probeId: 'not-a-uuid', confirmed: true }, randomUUID()],
+    ['/config/disable', { revision: 1, confirmed: false }, randomUUID()],
+    ['/runs', { maintenanceWindowId: 'invalid window', confirmed: true }, randomUUID()],
+    ['/runs', { maintenanceWindowId: 'fixture-window', confirmed: false }, randomUUID()],
+  ] as const) {
+    const invalid = await fetch(base + leaf, {
+      method: 'POST',
+      headers: { ...writeHeaders, 'idempotency-key': id },
+      body: JSON.stringify(body),
+    });
+    assert.equal(invalid.status, 422, leaf);
+    assert.deepEqual(await invalid.json(), { error: 'BACKUP_INPUT_INVALID', code: 'BACKUP_INPUT_INVALID' });
+  }
   assert.equal((await put(draft, '"0"', { ...writeHeaders, origin: 'https://other.example.test' })).status, 403);
   assert.equal((await put(draft, '"0"', { ...writeHeaders, 'x-codexia-csrf': '' })).status, 403);
   assert.equal((await put({ ...draft, endpoint: 'https://169.254.169.254' })).status, 422);
