@@ -46,7 +46,7 @@ TITLE: 1. サイトマップ
 MID: 79894a6131f1afb104077ce817cbcb27
 STATEMENT: >>>
 `/` は開発ポータルのトップ、`/audit/` は監査の入口とする。
-資料の閲覧には `/snapshots/<SHA>/` と `/reviews/<SHA>/` の既存 URL を使う。
+資料の閲覧にはmain HEADに固定した `/snapshots/<SHA>/` を使う。`/reviews/<SHA>/` のOCR資料は生成・公開しない。
 ポータルの文書リンクから GitHub の正本へ移動する。[設計書の正本](https://github.com/yohn-jp/codexia/blob/main/docs/README.md)
 
 | URL | 表示名 / 画面ID | 責務 |
@@ -58,8 +58,7 @@ STATEMENT: >>>
 | `/ci/` | CI Observatory / CI-01 | PR と実行 SHA を起点とする公開 CI テレメトリ、履歴、診断 JSON |
 | `/api/` | API Reference / API-01 | TypeSpec由来のOpenAPI契約からmethod、schema、security、error responseを参照 |
 | `/ux/` | UX Simulator / UX-01〜04（採用目標） | 設計正本と正規コードから派生した画面構造・操作・遷移を汎用wireframeで辿り、体験・不足・版差分を検証。[LINK: DOC-DESIGN-UX-SIMULATOR-CONTRACT, UX Simulator契約] |
-| `/audit/` | Source Audit / AUDIT-01 | 観測したブランチ、snapshot、レビュー入力の索引と収録状況 |
-| `/reviews/<SHA>/` | Review Materials / AUDIT-02 | OCR が選定したレビュー入力、差分、収録の根拠 |
+| `/audit/` | Source Audit / AUDIT-01 | main HEADのsnapshot索引と収録状況 |
 | `/snapshots/<SHA>/` | Source Snapshot Artifacts / AUDIT-03 | Repomix の全体 JSON、分割 JSON、manifest。観測した main のみ `docs/` の全Git管理文書を収録した `docs.md` を提供し、Source Audit の main 導線からダウンロードできる。全体 Repomix JSON からは抽出せず、同一 SHA の Git tree と blob から直接生成する。冒頭に SHA・件数・原文バイト数・パス一覧を記載し、ファイルごとに見出しと原文を収録する。公開ポリシーに抵触するファイル、非UTF-8、非通常blob、欠落、改変、予算超過は失敗とし、不完全な文書を配布しない。manifest に成果物および各原文のサイズと SHA-256 を記録し、全件の復元・照合を行う。全体・分割JSONのRepomix経路は維持する。 |
 | GitHub Docs / Repository / Actions | External | 正本ドキュメント、ソース、Actions の実行記録 |
 
@@ -110,7 +109,7 @@ STATEMENT: >>>
 1. **グローバルヘッダー:** `Codexia / Development`、`概要`・`Architecture`・`Code Map`・`CI`・`API`・`UX Simulator`・`Source Audit`。正本GitHub Docsは外部リンクとして明示する。各機能の現在位置は`aria-current`で示す。
 2. **トップの主領域:** ユーザーのタスクから探せる4カテゴリカード。「設計を確認」「コード構造を追う」「CIの待ちを分析」「レビュー資料を得る」。設計カテゴリにUX Simulatorの入口を設け、図の閲覧と体験検証を区別する。各カードは**何が分かるか・何が分からないか・データの基準**を短く記載し、一つの明確な操作リンクを置く。
 3. **サイトマップ:** 全主要URLと説明、詳細画面・ダウンロードの関係を表示。生成されなかった機能を機能一覧から消さず「利用不可／証拠不明」と示し、代替のGitHubリンクを提供する。
-4. **版とデータの帯:** 「Published Pages source SHA」（サイト生成に使用したmain SHA）と、各機能の観測モデルを別々に表示。CIを`live`、Graph/Atlasを`build snapshot`、Auditを`branch snapshots`として区別する。
+4. **版とデータの帯:** 「Published Pages source SHA」（サイト生成に使用したmain SHA）と、各機能の観測モデルを別々に表示。CIを`live`、Graph/Atlasを`build snapshot`、Auditを`main snapshot`として区別する。
 5. **補助領域:** サイトの生成方針、検証対象、Docs・Actionsへのリンク。実際のrunner/CIのグリーン判定は表示しない。
 
 **Mobile（幅320pxから）:** ヘッダー・ナビを折畳可能にし、カードは1列、サイトマップは読みやすい入れ子リストへ。モーダルでナビを占有しない。ScalarのAPI Referenceはendpoint listを折返し、schemaやresponseの横幅を画面内に収める。長いファイル名/SHAは改行できる一方、全文をコピーできる。キーボード、focus-visible、スクリーンリーダーの見出し階層、reduce-motionに対応する。
@@ -139,12 +138,12 @@ flowchart LR
     U --> HOME
     SELECT -->|構造| G["GRAPH-01<br/>ファイル探索"]
     SELECT -->|CI| C["CI-01<br/>PRとジョブ分析"]
-    SELECT -->|監査| S["AUDIT-01<br/>ブランチ資料"]
+    SELECT -->|監査| S["AUDIT-01<br/>main資料"]
     SELECT -->|仕様正本| D["GitHub Docs"]
     A --> DETAIL["図の選択・元設計書"]
     G --> SOURCE["参照関係・元ファイル"]
     C --> ACTIONS["実行run・診断JSON"]
-    S --> MATERIAL["snapshot・レビュー入力"]
+    S --> MATERIAL["main snapshot"]
     DETAIL --> HOME["Portalへ戻る"]
     SOURCE --> HOME
     ACTIONS --> HOME
@@ -172,14 +171,13 @@ STATEMENT: >>>
 | GRAPH-01 | 対象SHA、解析対象・除外範囲、選択ファイル | ファイルとシンボルの検索・選択、方向・関係種別・相手側ディレクトリでの直接参照の絞込、別枠での多段探索 | indexed 0・未解析・関係0を区別、relation missingを推定しない | `?file=`と選択方向/絞込条件 |
 | GRAPH-02 | コミュニティ概要は集約ノードである | native graphのノードをクリックし、構成要素・内部グラフ・外部関係を探索する | hubラベル ≠ 正本の責務、静的観測 ≠ 実行時依存 | 選択URLの再読込、File Explorerへの遷移、概観への復帰 |
 | CI-01 | 選択 PR と実行 SHA、Verify の結果、観測したボトルネック | PR 選択、job と step の分析、診断 JSON のコピー、GitHub への移動 | API 制限、取得失敗、未計測、切詰め、skip を区別 | PR と実行 SHA を選び直して履歴を比較 |
-| AUDIT-01 | remote branch HEADとパッケージ状態 | branch選択、SHA manifest、レビュー入力 | blocked/partial/除外を明示、完了と扱わない | 同じbranch/SHAに戻れる |
-| AUDIT-02 | OCRによる**レビュー入力**でAIレビュー結果ではない | 差分・完全版ダウンロード、coverage確認 | 生成不可なら除外理由/元SHAへ | AUDIT-01のSHAへ戻す |
+| AUDIT-01 | main HEADとパッケージ状態 | SHA manifest・snapshotの表示と取得 | blocked/partial/除外を明示、完了と扱わない | 同じmain SHAに戻れる |
 | AUDIT-03 | SOURCE SHA、分割範囲、manifest整合 | JSON閲覧・取得 | 不足/partialは理由を明示 | SHA/branchの元索引 |
 | API-01 | 対象contractとcurrent route/target routeの区別、method/schema/security/error response | endpointを検索しrequest/response schemaを参照 | 未実装targetや動作検証済みでない状態をoperationごとに表示。Try Itと認証値入力は提供しない | source SHA固定のTypeSpec・OpenAPI出典 |
 
 狭い画面の Atlas は図の操作領域を優先し、図の検索と設計根拠を必要なときに展開できるようにする。
 Code Map は検索から選択したファイルのグラフへ進み、参照関係の詳細と解析範囲を画面内で確認する。
-Source Audit はブランチごとに詳細を展開し、SHA による直リンクで該当するブランチを表示する。
+Source Audit はmain HEADの詳細を展開し、SHAによる直リンクで該当snapshotを表示する。
 <<<
 
 [[/SECTION]]
@@ -305,28 +303,23 @@ TITLE: 6. AuditとArchitectureのUX
 [TEXT]
 MID: 4e8e6d14d1782a0c741cd53487ba35e2
 STATEMENT: >>>
-**Audit:** remote branch HEADから選ぶ。`ready`、`partial`、`blocked`、`no-diff`を区別。資料の生成者/出典/差分基準と「AIレビューを実行していないこと」を明記する。`/`から移した`/audit/`は索引画面であり、`/manifest.json`・`/snapshots/`・`/reviews/`の実体を二重生成しない。
+**Audit:** mainの正確なHEADだけを表示し、`ready`、`partial`、`blocked`を区別する。スナップショットの生成者・出典と「AIレビューを実行していないこと」を明記する。`/audit/`は索引画面であり、`/manifest.json`・`/snapshots/`を二重生成しない。他ブランチやOCRレビュー入力は公開しない。
 <<<
 
 [[SECTION]]
 MID: e903ce0e4af3552777e8cbb120e32719
 UID: DOC-DESIGN-DEVELOPMENT-PAGES-UX-図5-branchからレビュー入力ソースへ
-TITLE: 図5: Branchからレビュー入力/ソースへ
+TITLE: 図5: main HEADから監査snapshotへ
 
 [TEXT]
 MID: 92d26f4466b4c34498fbaf13a26b1b77
 STATEMENT: >>>
 ```mermaid
 flowchart LR
-    START["AUDIT-01<br/>branch/HEAD一覧"] --> PICK["branch + sourceSHAを選択"]
-    PICK --> SNAP{"snapshot状態"}
+    START["AUDIT-01<br/>main HEAD"] --> SNAP{"snapshot状態"}
     SNAP -->|blocked| STOP["未生成・理由確認<br/>ソースを配布しない"]
-    SNAP -->|ready/partial| ART["manifest・全体/分割JSON"]
-    ART --> REVIEW{"レビュー入力は存在する?"}
-    REVIEW -->|あり| INPUT["AUDIT-02<br/>OCR選定結果・完全/差分Markdown"]
-    REVIEW -->|未生成| NONE["未生成・理由とcoverageを表示"]
-    INPUT --> BACK["同じbranch/SHAへ戻る"]
-    NONE --> BACK
+    SNAP -->|ready/partial| ART["manifest・全体/分割JSON・docs.md"]
+    ART --> BACK["同じmain SHAへ戻る"]
     STOP --> BACK
 ```
 
@@ -369,7 +362,7 @@ TITLE: UX Simulator（採用目標）
 [TEXT]
 MID: 6f4c2efac35c910a3f0832ac0a127444
 STATEMENT: >>>
-開発ポータルの設計体験検証として `/ux/` を提供する。設計正本と正規製品コード/観測証拠から独立した投影を生成し、全採用画面・操作・遷移・journeyを汎用wireframeとグラフで俯瞰・操作・比較する。[LINK: DOC-DESIGN-UX-SIMULATOR-CONTRACT, UX Simulator契約] が派生・表示・coverage・公開を所有する。個別画面、状態機械、業務ロジックの二重実装は禁止。未実装/未抽出/未観測を明示し、製品preview・実機受入と区別する。既存の唯一のPages publisher、非publish PR preview、site manifest、共通navigationを再利用する。
+開発ポータルの設計体験検証として `/ux/` を提供する。設計正本と正規製品コード/観測証拠から独立した投影を生成し、全採用画面・操作・遷移・journeyを汎用wireframeとグラフで俯瞰・操作・比較する。[LINK: DOC-DESIGN-UX-SIMULATOR-CONTRACT, UX Simulator契約] が派生・表示・coverage・公開を所有する。個別画面、状態機械、業務ロジックの二重実装は禁止。未実装/未抽出/未観測を明示し、製品preview・実機受入と区別する。既存の唯一のmain-only Pages publisher、site manifest、共通navigationを再利用する。
 <<<
 
 [[/SECTION]]
@@ -396,7 +389,7 @@ STATEMENT: >>>
 - 共有ナビはbuild時に検証され、すべての利用可能な主要入口へ実際に遷移できること。生成不可のページを完成済みとして表示しない。
 - Audit現行の`/manifest.json`はbranch/snapshotの索引であり、**新しいサイト全体manifestと同名で上書きしない**。
 - 既存ディープリンクの移行はURLの利用範囲を確認して決める。ルートを増やして終わりにせず、重複する2つのUI索引や2つのpublisherを常設しない。
-- GraphとArchitectureは同じビルド内のSHAを出し、Auditだけは複数branch HEADを提供する。CIのライブ取得をビルド時のsnapshotと取り違えない。
+- Graph・Architecture・Auditは同じmain HEADのSHAを出す。CIのライブ取得をビルド時のsnapshotと取り違えない。
 - GitHub Pagesは読み取り専用。外部GitHub APIが停止した場合もGraph/Atlas/Auditを同時停止させない。
 <<<
 
@@ -414,7 +407,7 @@ MID: 851d274336adc5ea51162a03efd369a0
 STATEMENT: >>>
 | 段階 | 必須結果 | 対応する不足ID | 検証方法 |
 | --- | --- | --- | --- |
-| Phase A — 安全なポータル入口 | 公開範囲を確認、`/`にサイトマップとカテゴリ、共通ナビ、版/対象範囲を表示。監査トップを`/audit/`へ移す場合は既存deep linkの影響を確認 | PG-01/02/03/05/13/14 | 同一Pages artifactの全公開ルートをenumerate・リンク検査。PR previewとmainの出力を区別。秘密・公開範囲を確認 |
+| Phase A — 安全なポータル入口 | 公開範囲を確認、`/`にサイトマップとカテゴリ、共通ナビ、版/対象範囲を表示。監査トップを`/audit/`へ移す場合は既存deep linkの影響を確認 | PG-01/02/03/05/13/14 | 同一main Pages artifactの全公開ルートをenumerate・リンク検査。秘密・公開範囲を確認 |
 | Phase B — Graph usability | 既存検索/選択を保ち、coverage、filter、限定多段展開、エッジ出典の分かる範囲を実装 | PG-04/06/07 | 小さな既知グラフでfile/symbol direction、path、循環、除外、存在しない行番号をテスト。実ブラウザーで操作 |
 | Phase C — 相互参照と高度分析 | 同じSHAで設計→コード→CI/証拠のリンク、必要に応じ2版差分。task-level CI分析は別のデータ認可を満たすときだけ | PG-08/09/10/11/12/15 | SHA不一致/未解析/制限API/外部障害で虚偽表示しない。参照元なしを未使用と断定しない |
 | Deferred | `/docs/` Pagesミラー、新しいメタデータサービス、可変バックエンド、削除自動判定 | PG-16 | 具体的な要件と運用負担が成立するまで実装しない |
@@ -426,7 +419,7 @@ STATEMENT: >>>
 3. Architectureの図は原文のGit SHAと行に結びつき、提案/未実装機能を実装完了と表示しない。元の`#admin-5`等の図ディープリンクは変えない。
 4. CIでHTTP 403/429、欠損step、履歴の切詰め、失敗/skipを成功と誤記しない。コピー操作は実際のブラウザー結果に従う。
 5. Auditでsecret/非公開branchへの曝露を防ぐ公開判定が行われ、`partial`/`blocked`の資料を完成版と偽らない。
-6. 生成した公開siteのサイトマップ、ナビリンク、asset、manifestの**存在と相互一致**を機械検査する。PR previewのブラウザースモークとmainのPages配信実測は別の証拠にする。
+6. 生成した公開siteのサイトマップ、ナビリンク、asset、manifestの**存在と相互一致**を機械検査する。mainのChromium検証とPages配信実測を別の証拠にする。
 
 複数版 Graph の保持、追加のソース位置索引、タスク単位の CI テレメトリ公開は将来の設計候補とする。
 <<<

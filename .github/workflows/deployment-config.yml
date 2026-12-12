@@ -56,10 +56,10 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Install frozen CI evidence dependencies
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve reusable independent PR proof
         id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Verify supply, HCL and plan-guard contracts
         run: node --test 'scripts/infrastructure/opentofu/*.test.mjs'
       - name: Fetch and verify the pinned OpenTofu and Cloudflare Provider distributions

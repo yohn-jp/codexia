@@ -16,7 +16,7 @@ function fixture(t) {
   for (const dir of [join(repo, 'scripts/dev/hooks'), join(repo, '.github/workflows'), home, bin, dist]) mkdirSync(dir, { recursive: true });
   execFileSync('git', ['init', '-q', '-b', 'fixture-branch'], { cwd: repo });
   const write = (path, content, mode = 0o600) => writeFileSync(path, content, { mode });
-  const pin = (version) => write(join(repo, '.github/workflows/verify.yml'), `jobs:\n  check:\n    steps:\n      - with:\n          node-version: '${version}'\n`);
+  const pin = (version) => write(join(repo, '.node-version'), `${version}\n`);
   pin('24.1.2');
   write(join(repo, 'package.json'), '{"packageManager":"pnpm@12.1.2"}\n');
   write(join(repo, 'pnpm-lock.yaml'), 'lockfile fixture\n');

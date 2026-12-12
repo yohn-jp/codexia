@@ -1,4 +1,5 @@
 import { CONTRACT_VERSION, type HttpContributionDescriptor, type ModuleId, type ModuleManifest } from '@codexia/contracts';
+import { isValidHttpContributionDescriptor } from './http-descriptor.js';
 import { isModuleId, MODULE_IDS, ModuleRuntimeError } from './runtime-error.js';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/;
@@ -40,25 +41,7 @@ function copyHttpDescriptors(id: ModuleId, value: unknown): HttpContributionDesc
     }
     const descriptor = candidate as HttpContributionDescriptor;
     const methods = descriptor.methods;
-    if (
-      typeof descriptor.id !== 'string' ||
-      !/^[A-Za-z0-9._:-]{1,128}$/u.test(descriptor.id) ||
-      ids.has(descriptor.id) ||
-      typeof descriptor.path !== 'string' ||
-      descriptor.path.length === 0 ||
-      descriptor.path.length > 512 ||
-      descriptor.path.startsWith('/') ||
-      descriptor.path.split('/').some(part => !part || part === '.' || part === '..' || !/^[A-Za-z0-9._:-]+$/u.test(part)) ||
-      !Array.isArray(methods) ||
-      methods.length === 0 ||
-      methods.length > 4 ||
-      methods.some(method => !['GET', 'HEAD', 'POST', 'DELETE'].includes(method)) ||
-      new Set(methods).size !== methods.length ||
-      !['owner', 'public'].includes(descriptor.access) ||
-      !['read', 'compute', 'propose'].includes(descriptor.effect) ||
-      (descriptor.access === 'public' && descriptor.effect !== 'read') ||
-      (descriptor.effect === 'compute' && methods.some(method => method === 'GET' || method === 'HEAD'))
-    ) {
+    if (!isValidHttpContributionDescriptor(descriptor) || ids.has(descriptor.id)) {
       throw new ModuleRuntimeError('invalid_manifest', `Module ${id} has invalid HTTP metadata`);
     }
     ids.add(descriptor.id);

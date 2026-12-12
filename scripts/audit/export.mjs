@@ -24,19 +24,6 @@ const decode = bytes => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true 
 const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const policy = () => hash(Buffer.concat([Buffer.from(REPOMIX_VERSION), readFileSync(self), readFileSync(config), readFileSync(publicationPolicy)]));
 
-export function parseHeads(value) {
-  const seen = new Set();
-  const heads = value.trimEnd().split('\n').filter(Boolean).map(line => {
-    const match = /^([a-f0-9]{40})\trefs\/heads\/(.+)$/u.exec(line);
-    assert.ok(match && !/[\x00-\x1f\x7f]/u.test(match[2]), 'Invalid remote branch inventory');
-    assert.ok(!seen.has(match[2]), 'Duplicate branch');
-    seen.add(match[2]);
-    return { branch: match[2], sha: match[1] };
-  });
-  assert.ok(heads.length, 'No remote branches found');
-  return heads.sort((a, b) => order(a.branch, b.branch));
-}
-
 export function exclusion(path, mode, size) {
   const parts = path.split('/');
   if (parts.some(p => !p || p === '.' || p === '..' || p.toLowerCase() === '.git') || /[\x00-\x1f\x7f\\]/u.test(path)) return 'unsafe-path';
@@ -377,12 +364,11 @@ if (process.argv[1] && resolve(process.argv[1]) === self) {
   assert.ok(site && cache && executable && process.argv.length === 5, 'Usage: node scripts/audit/export.mjs SITE CACHE REPOMIX_BIN');
   assert.equal(execFileSync(executable, ['--version'], { encoding: 'utf8' }).trim(), REPOMIX_VERSION);
   const root = resolve('.');
-  const heads = parseHeads(decode(git(root, ['ls-remote', '--heads', 'origin'])));
+  // Pages publishes only the exact checked-out main commit.
+  const sha = decode(git(root, ['rev-parse', 'HEAD'])).trim();
+  assert.match(sha, shaPattern, 'Invalid main source SHA');
+  const heads = [{ branch: 'main', sha }];
   const observedAt = new Date().toISOString();
-  for (const sha of new Set(heads.map(head => head.sha))) {
-    try { git(root, ['cat-file', '-e', sha + '^{commit}']); }
-    catch { git(root, ['fetch', '--no-tags', 'origin', sha], { stdio: 'ignore' }); }
-  }
   const result = buildPortal({ root, site: resolve(site), cache: resolve(cache), executable: resolve(executable), heads, observedAt });
   console.log('Audited ' + heads.length + ' branches; ' + Object.keys(result.snapshots).length + ' distinct HEADs; ' + Object.values(result.snapshots).filter(x => x.status === 'blocked').length + ' blocked.');
 }

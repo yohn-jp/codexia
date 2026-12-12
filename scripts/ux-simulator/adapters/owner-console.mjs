@@ -1,6 +1,7 @@
 import { catalogLocation, control, gap, records, sourceAt, sourceRef, transition } from './owner-source.mjs';
 
 const entry = 'app/src/console/ConsoleEntry.tsx';
+const redirects = 'edge/frontend/static/_redirects';
 const setup = 'app/src/console/ConsoleSetup.tsx';
 const backup = 'app/src/console/BackupConsole.tsx';
 const backupOverview = 'app/src/console/BackupOverview.tsx';
@@ -44,10 +45,10 @@ function navigationLandmark(source, label) {
 }
 
 function routeEntries(source) {
-  if (!source.exists(entry)) return [];
-  const text = source.read(entry);
-  return [...text.matchAll(/^\s*(['"])(\/console[^'"]*)\1:\s*(['"])([a-z-]+)\3,?\s*$/gmu)].map((match) => ({
-    route: match[2], value: match[4], source: source.location(entry, match[0].trim()),
+  if (!source.exists(redirects)) return [];
+  const text = source.read(redirects);
+  return [...text.matchAll(/^(\/console(?:\/[^\s/]+)*) \/desktop\/index\.html 200\s*$/gmu)].map((match) => ({
+    route: match[1], source: source.location(redirects, match[0].trim()),
   }));
 }
 

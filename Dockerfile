@@ -1,15 +1,14 @@
 # syntax=docker/dockerfile:1.7
 ARG NODE_IMAGE=docker.io/library/node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
-ARG PNPM_VERSION=12.21.0
 ARG PROFILE=core
 
 FROM ${NODE_IMAGE} AS pnpm-base
-ARG PNPM_VERSION
 ENV CI=true \
     CODEXIA_PNPM_STORE_DIR=/pnpm/store
-RUN corepack enable \
- && corepack prepare pnpm@${PNPM_VERSION} --activate
 WORKDIR /opt/codexia
+COPY package.json ./
+RUN corepack enable \
+ && corepack pnpm --version
 
 FROM pnpm-base AS source
 ARG PROFILE
