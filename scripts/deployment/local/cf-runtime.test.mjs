@@ -401,34 +401,44 @@ describe('Device Flow notice that never arrives', () => {
     queueMicrotask(() => { for (const chunk of chunks) child.stderr.emit('data', Buffer.from(chunk)); });
     return child;
   };
-  const stalls = async (chunks) => {
+  /** @param {import('node:test').TestContext} context @param {string[]} chunks */
+  const stalls = async (context, chunks) => {
     const { runChild } = await import('./cf-runtime.mjs');
     const seen = [];
     const controller = new AbortController();
     const result = runChild({ spawn: fakeSpawn(chunks), command: 'cf', args: [], cwd: '/', env: {}, timeoutMs: 5000, signal: controller.signal,
       onDeviceCode: () => seen.push('device'), deviceWaitMs: 20,
       onDeviceStall: diagnosis => { seen.push(diagnosis); controller.abort(); } });
+    await Promise.resolve(); // fakeSpawn delivers all stderr chunks in its queued microtask.
+    context.mock.timers.tick(19);
+    assert.deepEqual(seen, []);
+    context.mock.timers.tick(1);
     await result;
     return seen;
   };
-  it('tells the operator when cf printed nothing, without waiting silently', async () => {
-    assert.deepEqual(await stalls([]), [{ kind: 'NO_OUTPUT', bytes: 0 }]);
+  it('tells the operator when cf printed nothing, without waiting silently', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    assert.deepEqual(await stalls(context, []), [{ kind: 'NO_OUTPUT', bytes: 0 }]);
   });
-  it('distinguishes a rejected URL (host only; code and path are never reported)', async () => {
-    const [diagnosis] = await stalls(['To authorize cf, please visit:\n\n  https://login.example.test/device/secret-path\n\nand enter the code:\n\n  WXYZ-1234\n\nYou have 5 minutes to approve this request.\n']);
+  it('distinguishes a rejected URL (host only; code and path are never reported)', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const [diagnosis] = await stalls(context, ['To authorize cf, please visit:\n\n  https://login.example.test/device/secret-path\n\nand enter the code:\n\n  WXYZ-1234\n\nYou have 5 minutes to approve this request.\n']);
     assert.deepEqual(diagnosis, { kind: 'URL_REJECTED', bytes: diagnosis.bytes, host: 'login.example.test' });
     assert.doesNotMatch(JSON.stringify(diagnosis), /WXYZ|secret-path/u);
   });
-  it('reports output without a notice and an unrecognized format, and stays silent once the notice is shown', async () => {
-    assert.equal((await stalls(['Starting OAuth login flow...\n']))[0].kind, 'NO_NOTICE');
-    assert.equal((await stalls(['To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nenter code ABCD-EFGH\n']))[0].kind, 'TEXT_MISMATCH');
+  it('reports output without a notice and an unrecognized format, and stays silent once the notice is shown', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    assert.equal((await stalls(context, ['Starting OAuth login flow...\n']))[0].kind, 'NO_NOTICE');
+    assert.equal((await stalls(context, ['To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nenter code ABCD-EFGH\n']))[0].kind, 'TEXT_MISMATCH');
     const { runChild } = await import('./cf-runtime.mjs');
     const seen = [];
     const controller = new AbortController();
     const done = runChild({ spawn: fakeSpawn(['To authorize cf, please visit:\n\n  https://dash.cloudflare.com/oauth2/device\n\nand enter the code:\n\n  ABCD-EFGH\n\nYou have 5 minutes to approve this request.\n']),
       command: 'cf', args: [], cwd: '/', env: {}, timeoutMs: 5000, signal: controller.signal,
       onDeviceCode: () => seen.push('device'), deviceWaitMs: 20, onDeviceStall: () => seen.push('stall') });
-    await new Promise(resolve => setTimeout(resolve, 80));
+    await Promise.resolve();
+    assert.deepEqual(seen, ['device']);
+    context.mock.timers.tick(80);
     controller.abort();
     await done;
     assert.deepEqual(seen, ['device']);

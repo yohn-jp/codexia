@@ -350,6 +350,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     printf '%s\\n' 'Swift version 6.3.2 (swift-6.3.2-RELEASE)' 'Target: x86_64-unknown-linux-gnu'
   else
     test -f "$STATE/g5-finished"
+    if kill -0 "$(cat "$STATE/g5-pid")" 2>/dev/null; then exit 73; fi
     if [ "$1" = test ]; then echo "$3" >> "$STATE/tested"; fi
   fi`,
   );
@@ -373,12 +374,12 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     `import { existsSync, writeFileSync } from 'node:fs';
     import { setTimeout } from 'node:timers/promises';
     const state = process.env.STATE;
+    writeFileSync(state + '/g5-pid', String(process.pid));
     if (process.env.CODEXIA_CI_CONCURRENCY === '1') {
       if (existsSync(state + '/prepared')) throw new Error('Swift overlapped serial execution');
     } else {
       for (let i = 0; i < 200 && !existsSync(state + '/prepared'); i++) await setTimeout(10);
       if (!existsSync(state + '/prepared')) throw new Error('Swift did not start private preparation during G5');
-      await setTimeout(100);
     }
     writeFileSync(state + '/g5-finished', '');
     if (process.env.FAIL === 'g5') process.exitCode = 72;
