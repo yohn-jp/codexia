@@ -27,7 +27,7 @@
     "react": "catalog:production",
     "react-dom": "catalog:production",
     "react-resizable-panels": "4.27.0",
-    "xstate": "5.33.4",
+    "xstate": "5.33.5",
     "zod": "catalog:production"
   },
   "devDependencies": {
