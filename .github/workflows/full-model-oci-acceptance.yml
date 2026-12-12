@@ -119,11 +119,6 @@ jobs:
       - name: Download exact OCI Full artifact by immutable ID
         if: steps.reuse.outputs.eligible != 'true' && inputs.reuse_image == true
         uses: actions/download-artifact@v8.0.2
-        with:
-          artifact-ids: '123'
-          github-token: ${{ github.token }}
-          digest-mismatch: error
-          path: ${{ runner.temp }}/oci-full-image
       - name: Write the pinned real model file manifest
         if: steps.reuse.outputs.eligible != 'true'
         id: model-manifest
