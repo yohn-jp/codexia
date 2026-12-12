@@ -120,11 +120,11 @@ test('tagged Full OCI promotion reuses only complete proof and retains release-t
   const upload = steps.find(step => step.name === 'Publish verified image');
   assert.equal(promoted.if, "matrix.profile == 'full'");
   assert.equal(promoted.run, 'node scripts/release/oci/resolve-promotion.mjs');
-  assert.match(smoke.env.CODEXIA_OCI_RELEASE_REUSED, /steps\\.promotion\\.outputs\\.promoted/u);
+  assert.match(smoke.env.CODEXIA_OCI_RELEASE_REUSED, /steps\.promotion\.outputs\.promoted/u);
   assert.equal(smoke.env.CODEXIA_OCI_IMAGE, 'codexia-ci:${{ matrix.profile }}');
-  assert.match(smoke.run, /scripts\\/verification\\/runtime\\/oci\\.sh/u);
+  assert.match(smoke.run, /scripts\/verification\/runtime\/oci\.sh/u);
   assert.equal(source.run, 'node scripts/release/components/verify-source.mjs');
-  assert.match(upload.run, /scripts\\/verification\\/artifacts\\/unpublished-image\\.mjs/u);
+  assert.match(upload.run, /scripts\/verification\/artifacts\/unpublished-image\.mjs/u);
   assert.ok(steps.indexOf(promoted) < steps.indexOf(smoke) && steps.indexOf(smoke) < steps.indexOf(source)
     && steps.indexOf(source) < steps.indexOf(upload), 'Promotion does not replace tag verification or the live product smoke');
   const oci = readFileSync(new URL('../../../scripts/verification/runtime/oci.sh', import.meta.url), 'utf8');
