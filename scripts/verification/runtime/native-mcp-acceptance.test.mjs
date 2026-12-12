@@ -7,7 +7,8 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 
 test("native MCP acceptance exercises real PostgreSQL over both transports", { timeout: 240_000 }, () => {
   assert.ok(process.env.CODEXIA_TEST_DATABASE_URL, "Native MCP acceptance requires the disposable PostgreSQL test database");
-  execFileSync("pnpm", ["--filter", "@codexia/api...", "--filter", "@codexia/module-mcp...", "--filter", "@codexia/module-story...", "--filter", "@codexia/module-nlp...", "build"], { cwd: root, stdio: "inherit" });
+  // The root unit target prepares ROOT_INTEGRATION_WORKSPACES before test:scripts.
+  // Reuse that build; the restricted-module fixture still executes its five independent cases.
   // Node disables nested test discovery when this parent runner context is inherited.
   const env = { ...process.env, CODEXIA_MCP_ACCEPTANCE_MODULES: "story,nlp,mcp" };
   delete env.NODE_TEST_CONTEXT;

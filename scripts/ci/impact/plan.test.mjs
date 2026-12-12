@@ -478,9 +478,9 @@ test('StrictDoc authority selects trace proof and the requirement register also 
     assert.deepEqual(
       selected.groups,
       requirementRegister
-        ? ['unit-core', 'unit-db', 'types-tests', 'types-trace']
+        ? ['unit-db', 'unit-modules', 'types-tests', 'types-trace']
         : uxAuthority
-          ? ['unit-core', 'types-tests', 'types-trace']
+          ? ['unit-modules', 'types-tests', 'types-trace']
           : architectureAuthority
             ? ['unit-architecture', 'types-tests', 'types-trace']
             : toolingAcceptance
@@ -812,6 +812,26 @@ test('certification rejects tampered PR base or changed-file inventory without h
     /exact PR diff/,
     'Full plans must not omit a changed Swift input',
   );
+});
+
+test('shared author browser fixture changes retain all browser and root consumers without unrelated tasks', async () => {
+  for (const file of ['tests/e2e/author-oauth-fixture.ts', 'tests/e2e/author-oauth-server.ts', 'tests/e2e/prepared-author-session.ts']) {
+    const selected = await plan([file]);
+    assert.equal(selected.mode, 'affected', file);
+    assert.equal(selected.full_model_oci, false, file);
+    assert.ok(selected.tasks.includes('unit-root'), file);
+    assert.ok(selected.tasks.includes('test-types-app-e2e'), file);
+    for (const profile of ['core', 'full']) {
+      assert.ok(selected.tasks.includes(`build-${profile}`), file);
+      assert.deepEqual(
+        selected.tasks.filter(task => task.startsWith(`browser-${profile}-`)),
+        VERIFICATION_TASKS.filter(task => task.startsWith(`browser-${profile}-`)),
+        file,
+      );
+    }
+    for (const unrelated of ['unit-api', 'unit-persistence-postgres', 'db-contract', 'swift-linux', 'oci-core', 'oci-full'])
+      assert.ok(!selected.tasks.includes(unrelated), file + ': ' + unrelated);
+  }
 });
 
 test('OAuth browser acceptance is selected in both profile browser lanes', async () => {
@@ -1216,13 +1236,19 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'ios/CodexiaTransport/normalize-openapi.py',
       'packages/http-contract/openapi/codexia.openapi.yaml',
       'packages/http-contract/src/main.tsp',
+      'packages/http-contract/scripts/persisted-json-input.mjs',
       'packages/http-contract/package.json',
       'pnpm-lock.yaml',
       'pnpm-workspace.yaml',
       ...SWIFT_LINUX_RECIPES,
       '.github/workflows/verify.yml',
       'scripts/ci/execution/group.mjs',
+      'scripts/ci/execution/parallel.mjs',
+      'scripts/ci/certification/reuse-merged-pr.mjs',
+      'scripts/ci/evidence/package.json',
       'scripts/ci/evidence/task-inputs.mjs',
+      'scripts/ci/evidence/validation.mjs',
+      'scripts/ci/impact/evidence-checkout.mjs',
     ]) {
       assert.ok((await plan([file], event)).tasks.includes('swift-linux'), event + ': ' + file);
     }
@@ -1230,6 +1256,11 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'ios/CodexiaApp/UITests/AuthoringFlowUITests.swift',
       '.github/workflows/ios-api.yml',
       'packages/api/src/server.ts',
+      'packages/http-contract/src/fastify-schema.mjs',
+      'packages/http-contract/scripts/generate-fastify.mjs',
+      'packages/http-contract/scripts/check-breaking.mjs',
+      'packages/http-contract/scripts/breaking-policy.mjs',
+      'packages/http-contract/test/breaking-policy.test.mjs',
       'scripts/ci/dashboard/timing.mjs',
       'docs/README.md',
     ]) {

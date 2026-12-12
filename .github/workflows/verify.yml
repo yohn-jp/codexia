@@ -57,6 +57,8 @@ jobs:
         env:
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/ci/impact/evidence-checkout.mjs
+      - name: Install frozen CI evidence dependencies
+        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select affected validations
         id: select
         env:
@@ -65,8 +67,6 @@ jobs:
           CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
         run: node scripts/ci/impact/plan.mjs
-      - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve exact-base task input proof
         id: taskproof
         if: github.event_name == 'pull_request'
@@ -264,7 +264,7 @@ jobs:
           [[ "$image" =~ @sha256:[a-f0-9]{64}$ ]]
           docker pull "$image"
       - name: Create isolated Better Auth persistence database
-        if: matrix.group == 'core' || matrix.group == 'api'
+        if: matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: docker exec "$POSTGRES_CONTAINER" createdb -U codexia codexia_auth_test

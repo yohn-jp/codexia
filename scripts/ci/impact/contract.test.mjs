@@ -309,7 +309,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.match(dbImage.run, /docker pull "\$image"/);
   assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.findIndex(step => step.name === 'Run selected validations'));
   const authDatabase = apiUnitJob.steps.find(step => step.name === 'Create isolated Better Auth persistence database');
-  assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'api'");
+  assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'");
   assert.equal(authDatabase.env.POSTGRES_CONTAINER, '${{ job.services.postgres.id }}');
   assert.match(authDatabase.run, /createdb -U codexia codexia_auth_test/u);
   const modelJobConfig = fullModelWorkflow.jobs['full-model-oci'];
@@ -365,6 +365,7 @@ test('generator inputs select source-to-consumer validation even when generated 
     'packages/http-contract/tspconfig.yaml',
     'packages/http-contract/scripts/generate-openapi.mjs',
     'packages/http-contract/scripts/generated-file.mjs',
+    'packages/http-contract/scripts/persisted-json-input.mjs',
   ]) {
     const plan = createVerificationPlan({ files: [file], event: 'pull_request', sha: 'a'.repeat(40), base: 'b'.repeat(40) });
     assert.equal(plan.mode, 'affected');
