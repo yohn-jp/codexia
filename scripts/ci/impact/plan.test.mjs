@@ -1567,3 +1567,19 @@ test('the plan command refuses manual configuration recertification outside prot
   assert.notEqual(wrong.status, 0);
   assert.match(wrong.stderr, /Manual Verify configuration input does not match the selected repository values/u);
 });
+
+test('Bootstrap package workflow filter is the plan source, covers the package closure and stays independent of product re-certification', async () => {
+  const { BOOTSTRAP_PACKAGE_PATHS, matchesBootstrapPackagePath } = await import('./plan.mjs');
+  const workflow = parse(readFileSync(new URL('../../../.github/workflows/bootstrap-package.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(workflow.on.pull_request.paths, BOOTSTRAP_PACKAGE_PATHS);
+  const build = readFileSync(new URL('../../deployment/package/build-deb.mjs', import.meta.url), 'utf8');
+  const assets = [...build.match(/const assets = \[([\s\S]*?)\];/u)[1].matchAll(/'([^']+)'/gu)].map(match => match[1]);
+  assert.ok(assets.length > 10);
+  for (const asset of assets) assert.ok(matchesBootstrapPackagePath(asset) || matchesBootstrapPackagePath(`${asset}/x`), asset);
+  // Bootstrap-only changes select no product build or OCI verification; unrelated product changes do not select the package.
+  const bootstrapOnly = await plan(['scripts/deployment/package/install.sh']);
+  assert.ok(bootstrapOnly.tasks.includes('unit-root'));
+  assert.ok(!bootstrapOnly.tasks.some(task => /^(?:build|oci|browser)-/u.test(task)));
+  assert.equal(matchesBootstrapPackagePath('app/src/main.tsx'), false);
+  assert.equal(matchesBootstrapPackagePath('modules/story/src/index.ts'), false);
+});
