@@ -196,9 +196,12 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   // DLV obligations live in the verification canon. The matrix is only their
   // physical scheduling, not an invariant with exactly two named jobs.
   assert.equal(workflow.jobs.lifecycle.strategy['fail-fast'], false);
-  assert.deepEqual(workflow.jobs.fixture.permissions, { contents: 'read' });
+  assert.deepEqual(workflow.jobs.fixture.permissions, { contents: 'read', actions: 'read' });
   const producer = workflow.jobs.fixture.steps;
-  assert.ok(producer.some(step => step.run === 'bash deploy/fixtures/sshfs-server/build.sh'));
+  assert.ok(producer.some(step => step.run === 'bash deploy/fixtures/sshfs-server/build.sh' &&
+    step.env?.GH_TOKEN === '${{ github.event_name == \'pull_request\' && github.token || \'\' }}'));
+  assert.ok(producer.some(step => step.run?.includes('pnpm@12.21.0 --filter @codexia/ci-evidence')),
+    'The read-only prior-run artifact selector uses the frozen evidence dependencies');
   assert.ok(producer.some(step => step.uses?.startsWith('actions/upload-artifact@') && step.id === 'archive'));
   const consumer = workflow.jobs.lifecycle.steps;
   assert.ok(consumer.some(step => step.run === 'bash deploy/ansible/test-push-app-lifecycle.sh'));
