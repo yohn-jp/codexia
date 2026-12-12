@@ -78,7 +78,11 @@ function fakeApi(data, { status = {}, network = new Set(), pageSize } = {}) {
     if (p === `/accounts/${ACCOUNT}/access/apps`) return pageOf(data.apps);
     if (p === `/accounts/${ACCOUNT}/workers/workers`) return pageOf(data.workers);
     if (p === `/accounts/${ACCOUNT}/access/service_tokens`) return pageOf(data.tokens);
-    if (p === `/zones/${ZONE}/workers/routes`) return pageOf(data.routes);
+    if (p === `/zones/${ZONE}/workers/routes`) {
+      // The real List Routes API is not paginated and returns no result_info.
+      assert.equal(u.search, '');
+      return json(200, envelope(data.routes));
+    }
     if (p === `/zones/${ZONE}/dns_records`) return pageOf(data.dns[u.searchParams.get('name')] ?? []);
     return json(404, { success: false, errors: [{ code: 7003, message: 'not found' }], result: null });
   };
@@ -92,8 +96,11 @@ const target = { accountId: ACCOUNT, zoneId: ZONE };
 
 describe('observation of a complete, correctly owned world', () => {
   test('every contracted resource is existing with its real identifier, nothing is absent, and no address is reported twice', async () => {
-    const api = fakeApi(world());
+    const data = world();
+    data.routes.unshift(...Array.from({ length: 50 }, (_, i) => ({ id: `foreign-route-${i}`, pattern: `other-${i}.example.com/*`, script: 'other-worker' })));
+    const api = fakeApi(data);
     const observation = await observer(api).observe(target);
+    assert.equal(api.calls.filter(call => new URL(call.url).pathname.endsWith('/workers/routes')).length, 1);
     assert.deepEqual(observation.target, target);
     assert.equal(observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'], TUNNEL);
     assert.equal(observation.existing['cloudflare_zero_trust_tunnel_cloudflared_config.codexia'], TUNNEL);
