@@ -110,6 +110,8 @@
     "scripts/verification/dependencies/runtime-package-closure.mjs",
     "scripts/verification/dependencies/audit-runtime.mjs",
     "scripts/verification/runtime/backend-image.sh",
+    "scripts/shared/podman.sh",
+    ".github/actions/product-podman/action.yml",
     "scripts/release/backend/update-identity*.mjs",
     "scripts/release/components/version*.mjs",
     "scripts/release/components/record.mjs",
