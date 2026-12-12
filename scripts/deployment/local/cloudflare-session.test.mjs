@@ -441,11 +441,14 @@ describe('issue, verify and revoke', () => {
     await assert.rejects(h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
   });
 
-  it('stops when a matching permission group is not selectable', async () => {
-    const catalog = defaultCatalog().map((g) => (g.name === 'Workers Scripts Write' ? { ...g, is_selectable: false } : g));
-    const h = await harness({}, { catalog });
-    await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
+  it('resolves a group whose is_selectable is false and stops when its ID is not canonical', async () => {
+    const mark = (/** @type {any} */ patch) => defaultCatalog().map((g) => (g.name === 'Workers Scripts Write' ? { ...g, ...patch } : g));
+    const ok = await harness({}, { catalog: mark({ is_selectable: false }) });
+    await targeted(ok);
+    await ok.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE });
+    const bad = await harness({}, { catalog: mark({ id: 'not-a-hex-id' }) });
+    await targeted(bad);
+    await assert.rejects(bad.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
   });
 
   it('does not issue a duplicate while a same-name token is live, and does not revoke it', async () => {
