@@ -490,27 +490,19 @@ try {
     }
 
     const main = audit.branches.find(branch => branch.branch === 'main');
-    const preview = audit.branches.length === 1 && audit.branches[0].branch === 'pr-head'
-      ? audit.branches[0] : null;
-    const inspected = main ?? preview;
-    assert.ok(inspected && ['ready', 'partial'].includes(audit.snapshots[inspected.sha]?.status));
-    if (preview) assert.equal(preview.sha, source.sourceSha, 'PR preview must show the exact Pages source');
-    const snapshotUrl = new URL('snapshots/' + inspected.sha + '/', base);
+    assert.ok(main && ['ready', 'partial'].includes(audit.snapshots[main.sha]?.status));
+    const snapshotUrl = new URL('snapshots/' + main.sha + '/', base);
     await page.goto(base + 'audit/');
-    const snapshotLink = page.locator(`main a[href$="snapshots/${inspected.sha}/"]`).first();
+    const snapshotLink = page.locator(`main a[href$="snapshots/${main.sha}/"]`).first();
     await expandContainingDisclosure(snapshotLink);
     await snapshotLink.click();
     assert.equal(page.url(), snapshotUrl.href);
-    const repomix = audit.snapshots[inspected.sha].outputs.find(output => output.name === 'repomix.json');
+    const repomix = audit.snapshots[main.sha].outputs.find(output => output.name === 'repomix.json');
     assert.ok(repomix);
     await assertDownload(page, page.locator('a[download][href="repomix.json"]'), repomix);
-    const docsPack = audit.snapshots[inspected.sha].outputs.find(output => output.name === 'docs.md');
-    if (main) {
-      assert.ok(docsPack, 'Main docs Markdown must be available');
-      await assertDownload(page, page.locator('a[download][href="docs.md"]'), docsPack);
-    } else {
-      assert.equal(docsPack, undefined, 'PR preview must not claim main-only docs');
-    }
+    const docsPack = audit.snapshots[main.sha].outputs.find(output => output.name === 'docs.md');
+    assert.ok(docsPack, 'Main docs Markdown must be available');
+    await assertDownload(page, page.locator('a[download][href="docs.md"]'), docsPack);
     assert.equal(page.url(), snapshotUrl.href);
     await assertReflow(page, 'Source Snapshot');
     await capture('snapshot');
@@ -547,7 +539,7 @@ try {
         } else if (viewport.width === 320 && url === base + 'graph/') {
           await assertVisibleCopyableSha(page, '.cx-pages-mode code', source.sourceSha, 'Code Map source SHA at 200%');
         } else if (viewport.width === 320 && url === snapshotUrl.href) {
-          await assertVisibleCopyableSha(page, '.cx-pages-hero .cx-pages-meta code', inspected.sha, 'Snapshot source SHA at 200%');
+          await assertVisibleCopyableSha(page, '.cx-pages-hero .cx-pages-meta code', main.sha, 'Snapshot source SHA at 200%');
         }
         const menu = page.locator('.cx-pages-menu-button');
         if (url === base && await menu.isVisible()) {
