@@ -394,7 +394,7 @@ async function createPgtapDatabase({ adminPool, containerName, port, password })
   }
   const sql = await readFile(path.join(contractDirectory, 'application-contract.sql'));
   const result = invoke(
-    'docker',
+    'podman',
     ['exec', '-i', containerName, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia_contract'],
     { input: sql },
   );
@@ -433,6 +433,7 @@ async function verifyEncryptedRestore({
   evidenceDirectory,
   agePath,
   sourceContainer,
+  postgresId,
   identity,
   expectedSchemaFingerprint,
   expectedAuthFingerprint,
@@ -450,7 +451,7 @@ async function verifyEncryptedRestore({
   if (!/^age1[0-9a-z]+$/u.test(recipient)) throw new Error('age-keygen did not produce a synthetic recipient');
 
   await encryptStream(
-    'docker',
+    'podman',
     ['exec', sourceContainer, 'pg_dump', '-U', 'postgres', '-d', 'codexia', '-Fc'],
     agePath,
     recipient,
@@ -458,7 +459,7 @@ async function verifyEncryptedRestore({
     'database dump',
   );
   const dbOutput = invoke(
-    'docker',
+    'podman',
     ['exec', '-i', sourceContainer, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'],
     {
       input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT obj_description('public'::regnamespace, 'pg_namespace');\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
@@ -491,9 +492,8 @@ async function verifyEncryptedRestore({
   }
   await writeFile(path.join(negativeBackup, 'SHA256SUMS'), `${negativeChecksums.join('\n')}\n`, { mode: 0o600 });
 
-  // The source Docker engine and the local rootless Podman target are
-  // separate container stores. Use the same immutable PostgreSQL image;
-  // no nested privileged engine, tar transfer or substituted executable.
+  // Source and restore use the same local rootless Podman store and pinned
+  // PostgreSQL image, with independent containers and isolated restore data.
   assert.equal(process.platform, 'linux', 'Isolated restore requires a local Linux Podman host');
   assert.notEqual(process.getuid(), 0, 'Isolated restore must run as an unprivileged user');
   const env = {
@@ -510,8 +510,6 @@ async function verifyEncryptedRestore({
   const podmanVersion = output('podman', ['--version'], { env });
   assert.match(podmanVersion, /^podman version \S+/u);
   const restoreStarted = performance.now();
-  const postgresId = output('docker', ['image', 'inspect', '--format', '{{.Id}}', pgImage]);
-  invoke('podman', ['pull', pgImage], { env });
   const restoredImageId = output('podman', ['image', 'inspect', '--format', '{{.Id}}', pgImage], { env });
   assert.equal(
     restoredImageId.replace(/^sha256:/u, ''),
@@ -521,7 +519,7 @@ async function verifyEncryptedRestore({
   const authSql = path.join(contractDirectory, 'restore-proof-auth.sql');
   const restoreScript = path.join(contractDirectory, 'restore-proof.sh');
   const sourceAuthDefinitions = invoke(
-    'docker',
+    'podman',
     ['exec', '-i', sourceContainer, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'],
     {
       input: await readFile(authSql),
@@ -586,10 +584,9 @@ async function verifyEncryptedRestore({
 }
 
 async function main() {
-  const dockerEndpoint = output('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
-  if (!dockerEndpoint.startsWith('unix://') && !dockerEndpoint.startsWith('npipe://')) {
-    throw new Error('The disposable contract runner requires a local Docker engine context');
-  }
+  const podmanInfo = JSON.parse(output('podman', ['info', '--format', 'json']));
+  assert.equal(podmanInfo.host.security.rootless, true, 'Contract engine must be rootless');
+  assert.equal(podmanInfo.host.serviceIsRemote, false, 'Contract engine must be local');
   const source = await sourceIdentity();
   const tempDirectory = await mkdtemp(path.join(os.tmpdir(), 'codexia-pg-contract-'));
   const evidenceParent = process.env.CODEXIA_CI_REPORT_DIR || path.join(root, 'work/postgres-contract-evidence');
@@ -623,10 +620,17 @@ async function main() {
     await chmod(agePath, 0o755);
     await chmod(path.join(ageDirectory, 'age/age-keygen'), 0o755);
 
+    // Materialize the pinned pgTAP input with the existing checksum-verified downloader.
+    // Only this archive is sent to the fixture image build context.
+    const buildContext = path.join(tempDirectory, 'pgtap-build');
+    await mkdir(buildContext);
+    await download({ url: toolchain.pgtap.archiveUrl, sha256: toolchain.pgtap.archiveSha256 }, buildContext, 'pgtap.tar.gz');
     invoke(
-      'docker',
+      'podman',
       [
         'build',
+        '--format',
+        'docker',
         '--file',
         path.join(contractDirectory, 'Dockerfile'),
         '--tag',
@@ -636,23 +640,22 @@ async function main() {
         '--build-arg',
         `PGTAP_VERSION=${toolchain.pgtap.version}`,
         '--build-arg',
-        `PGTAP_ARCHIVE_SHA256=${toolchain.pgtap.archiveSha256}`,
-        '--build-arg',
         `MAKE_VERSION=${toolchain.buildPackages.make}`,
         '--build-arg',
         `PATCH_VERSION=${toolchain.buildPackages.patch}`,
-        '.',
+        buildContext,
       ],
       { maxBuffer: 4 * 1024 * 1024 },
     );
     imageBuilt = true;
+    const postgresId = output('podman', ['image', 'inspect', '--format', '{{.Id}}', pgImage]);
 
     stage = 'disposable PostgreSQL startup';
     const postgresPassword = secret();
     const applicationPassword = secret();
     const administratorPassword = secret();
     const authPassword = secret();
-    output('docker', [
+    output('podman', [
       'run',
       '-d',
       '--name',
@@ -666,7 +669,7 @@ async function main() {
       contractImage,
     ]);
     containerCreated = true;
-    const hostPort = output('docker', ['port', containerName, '5432/tcp']).match(/:(\d+)$/u)?.[1];
+    const hostPort = output('podman', ['port', containerName, '5432/tcp']).match(/:(\d+)$/u)?.[1];
     if (!hostPort) throw new Error('PostgreSQL contract container did not publish a loopback port');
     const port = Number(hostPort);
     adminPool = new Pool({ connectionString: url({ port, database: 'postgres', user: 'postgres', password: postgresPassword }) });
@@ -739,10 +742,10 @@ async function main() {
     authPool = undefined;
     await databaseAdminPool.end();
     databaseAdminPool = undefined;
-    invoke('docker', ['exec', '-i', containerName, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'], {
+    invoke('podman', ['exec', '-i', containerName, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'], {
       input: await readFile(path.join(root, 'deploy/ansible/verify-postgres-roles.sql')),
     });
-    const postgresVersion = output('docker', [
+    const postgresVersion = output('podman', [
       'exec',
       containerName,
       'psql',
@@ -824,6 +827,7 @@ async function main() {
       evidenceDirectory,
       agePath,
       sourceContainer: containerName,
+      postgresId,
       identity,
       expectedSchemaFingerprint: migrationFingerprint,
       expectedAuthFingerprint: authFingerprint,
@@ -911,8 +915,8 @@ async function main() {
     await authPool?.end().catch(() => undefined);
     await databaseAdminPool?.end();
     await adminPool?.end();
-    if (containerCreated) invoke('docker', ['rm', '--force', containerName], { maxBuffer: 1024 * 1024 });
-    if (imageBuilt) invoke('docker', ['image', 'rm', '--force', contractImage], { maxBuffer: 1024 * 1024 });
+    if (containerCreated) invoke('podman', ['rm', '--force', containerName], { maxBuffer: 1024 * 1024 });
+    if (imageBuilt) invoke('podman', ['image', 'rm', '--force', contractImage], { maxBuffer: 1024 * 1024 });
     await rm(tempDirectory, { recursive: true, force: true });
   }
 }

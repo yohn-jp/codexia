@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-engine="${1:-docker}"
+engine=podman
+[[ "${1:-podman}" == podman ]] || { echo 'Backend OCI verification requires Podman.' >&2; exit 2; }
+source "$(dirname "$0")/../../shared/podman.sh"
+codexia_podman_require_local_rootless
+source "$(dirname "$0")/better-auth-fixture.sh"
 image="${2:-codexia-backend-ci}"
 expected_source="${3:-$(git rev-parse HEAD)}"
 expected_profile="${4:-core}"
@@ -11,13 +15,6 @@ preflight_container="codexia-backend-smoke-preflight-${RANDOM}-${RANDOM}"
 bootstrap_container="codexia-backend-smoke-auth-bootstrap-${RANDOM}-${RANDOM}"
 oidc_container="codexia-backend-smoke-auth-oidc-${RANDOM}-${RANDOM}"
 verification_network="codexia-backend-smoke-net-${RANDOM}-${RANDOM}"
-database_password="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')"
-database_image="$(sed -n '/^Image=/p' "$(dirname "$0")/../../../deploy/quadlet/codexia-db.container")"
-if [[ ! "$database_image" =~ ^Image=[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
-  echo "The database Quadlet must declare one digest-pinned image." >&2
-  exit 2
-fi
-database_image="${database_image#Image=}"
 secret_directory="$(mktemp -d "${TMPDIR:-/tmp}/codexia-backend-secrets.XXXXXX")"
 umask 077
 
@@ -28,31 +25,8 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-printf '%s' "$database_password" > "$secret_directory/postgres-password"
-chmod 0444 "$secret_directory/postgres-password"
 
-"$engine" network create "$verification_network" >/dev/null
-"$engine" run --detach --name "$database_container" --network "$verification_network" \
-	--env POSTGRES_USER=codexia --env POSTGRES_DB=codexia_verify --env POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \
-	--volume "$secret_directory/postgres-password:/run/secrets/postgres-password:ro" \
-	"$database_image" >/dev/null
-
-database_ready=0
-for attempt in $(seq 1 60); do
-  if "$engine" exec "$database_container" pg_isready -h 127.0.0.1 -U codexia -d codexia_verify >/dev/null 2>&1; then
-    database_ready=1
-    break
-  fi
-  if [[ "$("$engine" inspect --format '{{.State.Running}}' "$database_container")" != true ]]; then break; fi
-  sleep 1
-done
-if [[ "$database_ready" != 1 ]]; then
-  "$engine" logs "$database_container" >&2 || true
-  echo "The backend smoke PostgreSQL database did not become ready." >&2
-  exit 1
-fi
-
-source "$(dirname "$0")/better-auth-fixture.sh"
+setup_oci_postgres "$engine" "$verification_network" "$database_container" "$secret_directory" 60 1
 setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$bootstrap_container" "$oidc_container"
 
 "$engine" run --detach --name "$container_name" --network "$verification_network" --network-alias codexia-api \
@@ -74,20 +48,7 @@ if [[ -z "$port" ]]; then
   exit 1
 fi
 
-ready=0
-for attempt in $(seq 1 60); do
-  if curl --fail --silent "http://127.0.0.1:$port/health/ready" >/dev/null; then
-    ready=1
-    break
-  fi
-  if [[ "$("$engine" inspect --format '{{.State.Running}}' "$container_name")" != true ]]; then break; fi
-  sleep 1
-done
-if [[ "$ready" != 1 ]]; then
-  "$engine" logs "$container_name" >&2 || true
-  echo "The backend did not become ready." >&2
-  exit 1
-fi
+wait_oci_api_ready "$engine" "$container_name" "$port" 60 1
 
 for endpoint in /health/startup /health/live /api/health /api/ready; do
   curl --fail --silent "http://127.0.0.1:$port$endpoint" >/dev/null
@@ -153,10 +114,7 @@ uid="$("$engine" exec "$container_name" node -p 'process.getuid()')"
 [[ "$uid" == 1000 ]] || { echo "Expected backend UID 1000; got $uid." >&2; exit 1; }
 "$engine" exec "$container_name" node -e "const fs = require('node:fs'); if (fs.existsSync('/app/app/dist/index.html')) process.exit(1); fs.writeFileSync('/data/.deployment-smoke', 'ok'); fs.unlinkSync('/data/.deployment-smoke')"
 
-"$engine" kill --signal TERM "$container_name" >/dev/null
-exit_code="$("$engine" wait "$container_name")"
-[[ "$exit_code" == 0 ]] || { echo "Backend did not exit cleanly after SIGTERM (exit $exit_code)." >&2; exit 1; }
-"$engine" logs "$container_name" 2>&1 | grep -Fq 'Codexia shutdown complete'
+stop_oci_api_gracefully "$engine" "$container_name"
 echo "Backend OCI checks passed: health/readiness, auth boundary, no UI assets, nonroot UID, writable persistence, and graceful shutdown."
 
 # The smoke writer is stopped. Provision the reader and reproduce the two old
@@ -221,17 +179,10 @@ snapshot_maintenance() {
     --entrypoint=node "$image" /app/node_modules/@codexia/api/dist/maintain-snapshot-projections.js "$@"
 }
 wait_for_snapshot_readiness() {
-  local container="$1" port attempt
+  local container="$1" port
   port="$("$engine" port "$container" 3000/tcp | sed -n 's/.*://p')"
   [[ -n "$port" ]]
-  for attempt in $(seq 1 60); do
-    if curl --fail --silent "http://127.0.0.1:$port/health/ready" >/dev/null; then return; fi
-    if [[ "$("$engine" inspect --format '{{.State.Running}}' "$container")" != true ]]; then break; fi
-    sleep 1
-  done
-  "$engine" logs "$container" >&2 || true
-  echo "Backend did not become ready after snapshot projection maintenance." >&2
-  return 1
+  wait_oci_api_ready "$engine" "$container" "$port" 60 1
 }
 
 start_snapshot_preflight
