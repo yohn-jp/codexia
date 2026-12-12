@@ -199,15 +199,14 @@ prepare_first_account() {
 
 # 検証済み.debが同梱するガードで、このプロセスの祖先がhost.lockを保持していることをkernelの/proc/locksから確認する。
 assert_host_lock_held() {
-  local guard="$work/host-lock-guard.py"
-  dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/lib/codexia-bootstrap/host-lock-guard.py >"$guard"
-  python3 -I "$guard"
+  dpkg-deb -x "$deb" "$work/pkg"
+  "$work/pkg/usr/lib/codexia-bootstrap/host-lock-guard.sh"
 }
 
 # 取得・検証・導入・削除・ホスト準備は、この関数の中だけで、取得済みのhost.lock配下で実行する。
 locked_work() {
   if [[ "$remove" == true ]]; then
-    [[ -x "$PACKAGE_ROOT/host-lock-guard.py" ]] && "$PACKAGE_ROOT/host-lock-guard.py"
+    [[ ! -x "$PACKAGE_ROOT/host-lock-guard.sh" ]] || "$PACKAGE_ROOT/host-lock-guard.sh"
     note "codexia-bootstrap を削除する（DB・State・資格・原稿・稼働中の製品は対象外）"
     DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq codexia-bootstrap
     return
@@ -253,7 +252,7 @@ except (OSError, RuntimeError) as error:
 finally:
     os.seteuid(0); os.setegid(0)
 os.set_inheritable(fd, True)
-child = subprocess.Popen(["/usr/bin/bash", script, "--locked", *args], pass_fds=(fd,))
+child = subprocess.Popen(["/usr/bin/bash", script, "--locked", *args], pass_fds=(fd,), env={**os.environ, "CODEXIA_HOST_LOCK_HOLDER_PID": str(os.getpid())})
 for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     signal.signal(number, lambda received, _frame: child.send_signal(received))
 raise SystemExit(child.wait())

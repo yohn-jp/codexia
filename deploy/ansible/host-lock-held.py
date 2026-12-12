@@ -6,7 +6,7 @@ Usage: host-lock-held.py <host.lock> <engine-pid>
 The common engine takes `host.lock` with flock(2) on an open file description it keeps (descriptor 9) while it runs
 Ansible. A nested `flock --nonblock` on the same file opens a different description and can never succeed, so nested
 tasks verify the declared holder instead of acquiring again. Exit 0 only when ALL of these hold:
-  - the lock is an owner-only regular file (not a symlink);
+  - the lock is an owner-only regular file (not a symlink) owned by the caller (or the caller is root, as the package guard is);
   - the engine process is an ancestor of this process (it really is the caller);
   - the engine holds a descriptor on exactly this file;
   - the kernel reports an exclusive FLOCK on this inode.
@@ -35,7 +35,7 @@ def main(argv):
         info = os.lstat(lock)
     except OSError:
         fail("The host lock is missing")
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+    if not stat.S_ISREG(info.st_mode) or os.getuid() not in (0, info.st_uid) or stat.S_IMODE(info.st_mode) != 0o600:
         fail("The host lock is not an owner-only regular file")
     pid, ancestor = os.getpid(), False
     for _ in range(64):

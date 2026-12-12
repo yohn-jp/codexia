@@ -13,26 +13,26 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const here = path.join(root, 'scripts/deployment/package');
 const prefix = 'usr/lib/codexia-bootstrap';
 const entries = ['scripts/deployment/local/bootstrap.mjs', 'deploy/ansible/lifecycle.mjs', 'scripts/deployment/admission/validate.mjs'];
-// 実行時にrepositoryRoot相対で読む資産。JS以外の閉包はここだけが定義する。
+// 実行時にrepositoryRoot相対で読む資産。Ansibleが `repo_root` 相対で参照するものは、そのAnsible自身から導出する（二重定義しない）。
+// 残りは、Ansibleが参照せずJSだけが読む資産である。
+const ansibleReferences = readdirSync(path.join(root, 'deploy/ansible'))
+  .filter(name => name.endsWith('.yml'))
+  .flatMap(name => [...readFileSync(path.join(root, 'deploy/ansible', name), 'utf8').matchAll(/repo_root(?: \}\}|\s*\+\s*')\/([A-Za-z0-9_./-]+)/g)].map(match => match[1].replace(/\/$/, '')));
 const assets = [
-  'deploy/ansible',
-  'deploy/backup',
-  'deploy/postgres',
-  'packages/persistence-postgres/schema',
+  ...new Set(ansibleReferences.map(reference => (reference.startsWith('deploy/') && reference.split('/').length > 2 ? reference.split('/').slice(0, 2).join('/') : reference))),
   'deploy/cloudflare',
   'deploy/opentofu',
-  'deploy/quadlet',
-  'deploy/systemd',
   'deploy/product-contract.json',
-  'deploy/update-compatibility.json', 'package.json',
+  'deploy/update-compatibility.json',
   'deploy/release-impact-paths.json',
+  'package.json',
   'packages/api/src/auth-schema.ts',
   'packages/api/package.json',
   'packages/http-contract/src/main.tsp',
   'app/package.json',
   'edge/frontend/wrangler.jsonc',
   'scripts/deployment/local/prestart-pins.json',
-  'scripts/deployment/local/privilege-supervisor.py', 'scripts/shared/python-env.sh', 'deploy/ansible/requirements.txt',
+  'scripts/deployment/local/privilege-supervisor.py',
   'scripts/deployment/lifecycle/runtime-continuity.policy.json',
 ];
 
@@ -110,19 +110,11 @@ for (const entry of entries) {
     plugins: [disableMainGuards(entry)],
   });
 }
-// Ansibleが repo_root 相対で読む資産が全て同梱されていることをビルド時に確認する（実行時の欠落を新規VMで初めて知らない）。
-for (const playbook of readdirSync(path.join(root, 'deploy/ansible')).filter(name => name.endsWith('.yml'))) {
-  const text = readFileSync(path.join(root, 'deploy/ansible', playbook), 'utf8');
-  for (const match of text.matchAll(/repo_root(?: \}\}|\s*\+\s*')\/([A-Za-z0-9_./-]+)/g)) {
-    const reference = match[1].replace(/\/$/, '');
-    if (!existsSync(path.join(install, reference))) throw new Error(`同梱されていない実行時資産: ${reference}（${playbook}）`);
-  }
-}
 mkdirSync(path.join(stage, 'usr/bin'), { recursive: true });
 copyFileSync(path.join(here, 'bin/codexia-bootstrap'), path.join(stage, 'usr/bin/codexia-bootstrap'));
 chmodSync(path.join(stage, 'usr/bin/codexia-bootstrap'), 0o755);
-copyFileSync(path.join(here, 'host-lock-guard.py'), path.join(stage, prefix, 'host-lock-guard.py'));
-chmodSync(path.join(stage, prefix, 'host-lock-guard.py'), 0o755);
+copyFileSync(path.join(here, 'host-lock-guard.sh'), path.join(stage, prefix, 'host-lock-guard.sh'));
+chmodSync(path.join(stage, prefix, 'host-lock-guard.sh'), 0o755);
 mkdirSync(path.join(stage, 'DEBIAN'));
 // dpkg --verify が整合性（欠落・改変）を判定できるよう通常ファイルのmd5sumsを同梱する。
 const sums = execFileSync('find', ['usr', '-type', 'f', '-print0'], { cwd: stage }).toString().split('\0').filter(Boolean).sort();

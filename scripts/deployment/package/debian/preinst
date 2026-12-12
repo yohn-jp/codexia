@@ -6,5 +6,5 @@ case "$1" in install|upgrade) ;; *) exit 0 ;; esac
   echo "codexia-bootstrap は Ubuntu 26.04 amd64 専用です。" >&2
   exit 1
 }
-guard=/usr/lib/codexia-bootstrap/host-lock-guard.py
+guard=/usr/lib/codexia-bootstrap/host-lock-guard.sh
 [ ! -x "$guard" ] || "$guard"
