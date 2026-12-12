@@ -83,9 +83,11 @@ assert.match(dbVerifier, /base_runtime_db_container\.image in \[\s*codexia_db_im
   'database container verification must consume only canonical tagged/untagged image identities');
 assert.doesNotMatch(dbBaseRuntime + dbVerifier, /postgres(?::17-bookworm)?@sha256:[a-f0-9]{64}/u,
   'Ansible database admission must not copy the canonical image digest');
-const backupPostgresImage = /^readonly PG_IMAGE='([^'\r\n]+)'$/mu.exec(await read('deploy/backup/backup.sh'))?.[1];
-assert.equal(backupPostgresImage, databaseImage,
-  'offline backup and isolated restore must use the same pinned PostgreSQL image as production');
+const backupHelper = await read('deploy/backup/backup.sh');
+assert.doesNotMatch(backupHelper, /postgres(?::17-bookworm)?@sha256:[a-f0-9]{64}/u,
+  'offline backup and isolated restore must not copy the canonical PostgreSQL image digest');
+assert.match(backupHelper, /\.\.\/quadlet\/codexia-db\.container/u,
+  'offline backup and isolated restore must resolve the PostgreSQL image from the canonical Quadlet');
 assert.match(databaseQuadlet, /Network=codexia-data\.network/u);
 assert.match(databaseQuadlet, /Volume=codexia-postgres\.volume:\/var\/lib\/postgresql\/data/u);
 assert.match(databaseQuadlet, /POSTGRES_USER=codexia_admin/u);
