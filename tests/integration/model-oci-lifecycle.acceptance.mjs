@@ -136,12 +136,22 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
   const tree = await git(root, "rev-parse", "HEAD^{tree}");
   const image = validateImageReference(configuredImage, "localhost/codexia:p13-full-" + commit.slice(0, 7));
   const port = await choosePort();
+  const prebuiltDirectory = process.env.CODEXIA_OCI_PREBUILT_DIR;
+  if (prebuiltDirectory) assert.equal(image, 'codexia-verification:full', 'Prebuilt OCI Full must use the verified image tag');
   const verifyEnvironment = {
     ...safeBuildEnvironment(),
     OCI_ENGINE: podman,
     CODEXIA_PROFILE: "full",
     CODEXIA_OCI_IMAGE: image,
     CODEXIA_OCI_PORT: String(port),
+    ...(prebuiltDirectory ? {
+      CODEXIA_OCI_PREBUILT_DIR: prebuiltDirectory,
+      CODEXIA_OCI_PRODUCER_ATTEMPT: process.env.CODEXIA_OCI_PRODUCER_ATTEMPT,
+      CODEXIA_EXPECTED_SHA: commit,
+      GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY,
+      GITHUB_RUN_ID: process.env.GITHUB_RUN_ID,
+      GITHUB_RUN_ATTEMPT: process.env.GITHUB_RUN_ATTEMPT,
+    } : {}),
   };
   const { stdout: verifyOutput } = await execFile("bash", ["scripts/verification/runtime/oci.sh"], {
     cwd: root,

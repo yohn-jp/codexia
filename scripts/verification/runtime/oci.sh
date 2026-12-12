@@ -51,7 +51,15 @@ trap 'status=$?; printf "OCI verification failed at line %s (exit %s)\\n" "$LINE
 secret_directory="$(mktemp -d "${TMPDIR:-/tmp}/codexia-oci-secrets.XXXXXX")"
 umask 077
 
-codexia_podman_build_amd64 --pull --build-arg "PROFILE=$profile" --tag "$image" .
+if [[ -n "${CODEXIA_OCI_PREBUILT_DIR:-}" ]]; then
+  [[ "$profile" == full && "$image" == 'codexia-verification:full' ]] || {
+    echo 'Only the certified combined Full image can bypass the duplicate build.' >&2; exit 2;
+  }
+  node scripts/verification/artifacts/oci-image.mjs loaded "$CODEXIA_OCI_PREBUILT_DIR"
+  echo 'Reused independently verified OCI Full image without rebuilding.'
+else
+  codexia_podman_build_amd64 --pull --build-arg "PROFILE=$profile" --tag "$image" .
+fi
 setup_oci_postgres "$engine" "$verification_network" "$database_container" "$secret_directory" 40 0.5
 setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$bootstrap_container" "$oidc_container"
 

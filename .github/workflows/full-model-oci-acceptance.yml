@@ -1,6 +1,12 @@
 name: Full model OCI lifecycle acceptance
 on:
   workflow_call:
+    inputs:
+      reuse-image:
+        description: Load the immutable image from this Verify run's successful OCI Full job
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [main]
     paths:
@@ -43,6 +49,9 @@ on:
       - scripts/shared/read-regular-file.mjs
       - scripts/build/packaging/profile-package.mjs
       - scripts/verification/runtime/oci.sh
+      - scripts/verification/artifacts/oci-image.mjs
+      - scripts/verification/artifacts/oci-image.test.mjs
+      - scripts/ci/evidence/producer-artifact.mjs
       - scripts/verification/runtime/oci-http.mjs
       - scripts/verification/runtime/better-auth-fixture.sh
       - scripts/deployment/lifecycle/auth-oidc.mjs
@@ -82,7 +91,7 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Install frozen CI evidence dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.reuse-image == true
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve reusable independent PR proof
         id: reuse
@@ -103,6 +112,32 @@ jobs:
           podman version
           free -h
           df -h "$RUNNER_TEMP"
+      - name: Select latest exact-run OCI Full producer
+        if: steps.reuse.outputs.eligible != 'true' && inputs.reuse-image == true
+        id: image-producer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/verification/artifacts/oci-image.mjs select
+      - name: Download exact OCI Full artifact by immutable ID
+        if: steps.reuse.outputs.eligible != 'true' && inputs.reuse-image == true
+        uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ steps.image-producer.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/oci-full-image
+      - name: Check and load the certified OCI Full image
+        if: steps.reuse.outputs.eligible != 'true' && inputs.reuse-image == true
+        env:
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          CODEXIA_OCI_PRODUCER_ATTEMPT: ${{ steps.image-producer.outputs.producer-attempt }}
+        run: |
+          set -euo pipefail
+          node scripts/verification/artifacts/oci-image.mjs check "$RUNNER_TEMP/oci-full-image"
+          source scripts/shared/podman.sh
+          codexia_podman_load "$RUNNER_TEMP/oci-full-image/image.tar.gz"
+          node scripts/verification/artifacts/oci-image.mjs loaded "$RUNNER_TEMP/oci-full-image"
       - name: Write the pinned real model file manifest
         if: steps.reuse.outputs.eligible != 'true'
         id: model-manifest
@@ -202,7 +237,7 @@ jobs:
           key: p13-full-models-ubuntu-26.04-manifest-${{ steps.model-manifest.outputs.digest }}
       - name: Test OCI lifecycle harness input validation
         if: steps.reuse.outputs.eligible != 'true'
-        run: node --test tests/integration/model-oci-lifecycle-arguments.test.mjs
+        run: node --test tests/integration/model-oci-lifecycle-arguments.test.mjs scripts/verification/artifacts/oci-image.test.mjs
       - name: Run the real Full model OCI lifecycle acceptance
         if: steps.reuse.outputs.eligible != 'true'
         timeout-minutes: 60
@@ -210,4 +245,8 @@ jobs:
           CODEXIA_P13_MODEL_CACHE: ${{ runner.temp }}/codexia-p13-model-cache
           OCI_ENGINE: podman
           HF_HUB_OFFLINE: '1'
+          CODEXIA_P13_IMAGE: ${{ inputs.reuse-image && 'codexia-verification:full' || '' }}
+          CODEXIA_OCI_PREBUILT_DIR: ${{ inputs.reuse-image && format('{0}/oci-full-image', runner.temp) || '' }}
+          CODEXIA_OCI_PRODUCER_ATTEMPT: ${{ steps.image-producer.outputs.producer-attempt || '' }}
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node --test tests/integration/model-oci-lifecycle.acceptance.mjs

@@ -95,12 +95,16 @@ jobs:
     name: full-model-oci
     needs:
       - plan
-    if: needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true'
+      - oci
+    # A failed OCI producer never suppresses the independent model diagnostics.
+    if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true'
     permissions:
       contents: read
       actions: read
       pull-requests: read
     uses: ./.github/workflows/full-model-oci-acceptance.yml
+    with:
+      reuse-image: ${{ needs.plan.outputs.reuse != 'true' && needs.oci.result == 'success' && contains(fromJSON(needs.plan.outputs.oci), 'full') && github.event_name == 'pull_request' }}
   biome:
     name: biome
     needs:
@@ -538,6 +542,27 @@ jobs:
           CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/oci-${{ matrix.profile }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
         run: node scripts/ci/execution/group.mjs "oci-${{ matrix.profile }}"
+      # The already-smoke-tested image is emitted only when the independent real-model
+      # proof is selected. This adds no producer job or new image build.
+      - name: Pack exact tested OCI Full image for real-model acceptance
+        if: matrix.profile == 'full' && needs.plan.outputs.full_model_oci == 'true' && github.event_name == 'pull_request'
+        env:
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          source scripts/shared/podman.sh
+          mkdir -p "$RUNNER_TEMP/ci-oci-full-image"
+          codexia_podman_save codexia-verification:full "$RUNNER_TEMP/ci-oci-full-image/image.tar.gz"
+          node scripts/verification/artifacts/oci-image.mjs pack "$RUNNER_TEMP/ci-oci-full-image"
+      - name: Upload immutable OCI Full image for exact-run consumer
+        if: matrix.profile == 'full' && needs.plan.outputs.full_model_oci == 'true' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ci-oci-full-image
+          compression-level: 0
+          path: ${{ runner.temp }}/ci-oci-full-image
+          if-no-files-found: error
+          retention-days: 2
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
