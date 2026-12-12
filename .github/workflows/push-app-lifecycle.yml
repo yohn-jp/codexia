@@ -116,7 +116,7 @@ jobs:
           node-version: '24.22.3'
       - name: Install frozen CI evidence artifact reader
         if: github.event_name == 'pull_request'
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Build or reuse and smoke-test SSHFS image with fresh credentials
         env:
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -236,7 +236,7 @@ jobs:
           for script in deploy/ansible/test-push-{app,auth}-lifecycle.sh; do bash -n "$script"; done
           node --check scripts/deployment/lifecycle/auth-oidc.mjs
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select backup extraction comparison
         if: matrix.scenario == 'app'
         env:

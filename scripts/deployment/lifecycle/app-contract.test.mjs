@@ -202,7 +202,7 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   const producer = workflow.jobs.fixture.steps;
   assert.ok(producer.some(step => step.run === 'bash deploy/fixtures/sshfs-server/build.sh' &&
     step.env?.GH_TOKEN === '${{ github.event_name == \'pull_request\' && github.token || \'\' }}'));
-  assert.ok(producer.some(step => step.run?.includes('pnpm@12.21.0 --filter @codexia/ci-evidence')),
+  assert.ok(producer.some(step => step.run?.includes('corepack pnpm --filter @codexia/ci-evidence')),
     'The read-only prior-run artifact selector uses the frozen evidence dependencies');
   assert.ok(producer.some(step => step.uses?.startsWith('actions/upload-artifact@') && step.id === 'archive'));
   const consumer = workflow.jobs.lifecycle.steps;
