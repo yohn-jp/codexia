@@ -1,1 +1,1 @@
-export { extractVoiceProfiles, type VoiceProfile } from "@codexia/module-diagnostics";
+export { extractVoiceProfiles, type VoiceProfile } from '@codexia/module-diagnostics';

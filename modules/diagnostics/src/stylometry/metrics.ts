@@ -1,7 +1,7 @@
-import type { Token } from "@codexia/module-nlp";
-import { tokenBase, isAdjective, isAdverb, isComma, isNoun, isSymbol, isVerb } from "@codexia/module-nlp";
-import { removeDialogueBrackets } from "../voiceStyle.js";
-import type { PosBias, StylometricMetrics } from "./types.js";
+import type { Token } from '@codexia/module-nlp';
+import { isAdjective, isAdverb, isComma, isNoun, isSymbol, isVerb, tokenBase } from '@codexia/module-nlp';
+import { removeDialogueBrackets } from '../voiceStyle.js';
+import type { PosBias, StylometricMetrics } from './types.js';
 
 /** 品詞バイアス判定で「偏向あり」とみなす形容詞比率と動詞比率の差の閾値。 */
 const POS_BIAS_THRESHOLD = 0.15;
@@ -26,16 +26,16 @@ export function computeDialogueMetrics(tokens: Token[]): StylometricMetrics {
     };
   }
 
-  const meaningful = tokens.filter((t) => !isSymbol(t));
+  const meaningful = tokens.filter(t => !isSymbol(t));
   const typeSet = new Set(meaningful.map(tokenBase));
   const typeTokenRatio = meaningful.length > 0 ? typeSet.size / meaningful.length : 0;
 
-  const commaCount = tokens.filter((t) => isComma(t)).length;
+  const commaCount = tokens.filter(t => isComma(t)).length;
   const commaFrequency = commaCount / tokens.length;
 
   const contentWords = tokens.filter(isContentWord);
-  const adjectiveCount = contentWords.filter((t) => isAdjective(t)).length;
-  const verbCount = contentWords.filter((t) => isVerb(t)).length;
+  const adjectiveCount = contentWords.filter(t => isAdjective(t)).length;
+  const verbCount = contentWords.filter(t => isVerb(t)).length;
   const adjectiveRatio = contentWords.length > 0 ? adjectiveCount / contentWords.length : 0;
   const verbRatio = contentWords.length > 0 ? verbCount / contentWords.length : 0;
 
@@ -49,10 +49,7 @@ export function computeDialogueMetrics(tokens: Token[]): StylometricMetrics {
 }
 
 /** セリフ文字列（鉤括弧含む）を形態素解析し、StylometricMetrics を算出するユーティリティ。 */
-export function computeDialogueMetricsFromText(
-  dialogue: string,
-  tokenize: (text: string) => Token[],
-): StylometricMetrics {
+export function computeDialogueMetricsFromText(dialogue: string, tokenize: (text: string) => Token[]): StylometricMetrics {
   const content = removeDialogueBrackets(dialogue);
   return computeDialogueMetrics(tokenize(content));
 }
@@ -60,7 +57,7 @@ export function computeDialogueMetricsFromText(
 /** 形容詞比率と動詞比率の差から、品詞の選択偏向（形容詞主体 / 動詞主体 / 中立）を分類する。 */
 export function classifyPosBias(metrics: StylometricMetrics): PosBias {
   const diff = metrics.adjectiveRatio - metrics.verbRatio;
-  if (diff > POS_BIAS_THRESHOLD) return "adjective-dominant";
-  if (diff < -POS_BIAS_THRESHOLD) return "verb-dominant";
-  return "neutral";
+  if (diff > POS_BIAS_THRESHOLD) return 'adjective-dominant';
+  if (diff < -POS_BIAS_THRESHOLD) return 'verb-dominant';
+  return 'neutral';
 }
