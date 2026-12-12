@@ -234,12 +234,13 @@ jobs:
       - name: Install frozen evidence-reader dependencies
         if: inputs.mode != 'preflight'
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - uses: docker/login-action@v4.8.0
+      - name: Log in to GHCR with rootless Podman
         if: inputs.mode != 'preflight'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Verify candidate pair, Full OCI identity and current main before opening SSH
         if: inputs.mode != 'preflight'
         env:

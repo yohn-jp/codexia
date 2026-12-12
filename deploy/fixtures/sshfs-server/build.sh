@@ -8,9 +8,10 @@ set -Eeuo pipefail
 cd "$GITHUB_WORKSPACE"
 work="$RUNNER_TEMP/lifecycle-sshfs"
 mkdir -p "$work"
+test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
 base='docker.io/library/debian:bookworm-slim'
-docker pull "$base"
-pinned_base="$(docker image inspect "$base" --format '{{json .RepoDigests}}' | node -e '
+podman pull "$base"
+pinned_base="$(podman image inspect "$base" --format '{{json .RepoDigests}}' | node -e '
 let raw="";process.stdin.on("data",c=>raw+=c).on("end",()=>{
   const refs=JSON.parse(raw);
   const normalized=refs.map(x=>x.startsWith("debian@")?"docker.io/library/"+x:x);
@@ -22,41 +23,35 @@ let raw="";process.stdin.on("data",c=>raw+=c).on("end",()=>{
 [[ "$pinned_base" =~ ^docker.io/library/debian@sha256:[0-9a-f]{64}$ ]]
 image="codexia-sshfs-fixture:ci-$CODEXIA_LIFECYCLE_SOURCE_SHA"
 context=deploy/fixtures/sshfs-server
-docker build --platform linux/amd64 --build-arg "BASE_IMAGE=$pinned_base" \
+podman build --format oci --platform linux/amd64 --build-arg "BASE_IMAGE=$pinned_base" \
   -t "$image" -f "$context/Dockerfile" "$context"
-test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+test "$(podman image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
 ssh-keygen -q -t ed25519 -N '' -f "$work/key"
 cp "$work/key.pub" "$work/authorized_keys"
 chmod 0600 "$work/authorized_keys" "$work/key"
-# Rootful Docker bind mounts preserve host ownership; sshd StrictModes requires
-# authorized_keys to be owned by the fixture user or root, not the runner UID.
-backup_uid="$(docker run --rm --entrypoint id "$image" -u codexia-backup)"
-sudo chown "$backup_uid:$backup_uid" "$work/authorized_keys"
+# Map the authorized_keys ownership through the rootless user namespace.
+backup_uid="$(podman run --rm --entrypoint id "$image" -u codexia-backup)"
+podman unshare chown "$backup_uid:$backup_uid" "$work/authorized_keys"
 cleanup() {
-  if [[ ${SSHFS_SMOKE_PASSED:-false} != true ]]; then docker logs --tail 80 codexia-sshfs-smoke >&2 || true; fi
-  docker rm -f codexia-sshfs-smoke >/dev/null 2>&1 || true
+  if [[ ${SSHFS_SMOKE_PASSED:-false} != true ]]; then podman logs --tail 80 codexia-sshfs-smoke >&2 || true; fi
+  podman rm -f codexia-sshfs-smoke >/dev/null 2>&1 || true
   rm -f "$work/key" "$work/key.pub" "$work/authorized_keys" "$work/known_hosts"
 }
 trap cleanup EXIT
-smoke_since=$(date -u +%s)
-docker run -d --name codexia-sshfs-smoke \
+podman run -d --name codexia-sshfs-smoke \
   --mount "type=bind,source=$work/authorized_keys,target=/home/codexia-backup/.ssh/authorized_keys,readonly" \
   --health-interval=1s --health-start-period=5s \
   -p 127.0.0.1:2223:2222 "$image"
-smoke_id=$(docker inspect --format '{{.Id}}' codexia-sshfs-smoke)
-# Docker emits a real health transition; replay from container creation to avoid races.
-if [[ "$(docker inspect --format '{{.State.Health.Status}}' "$smoke_id")" != healthy ]]; then
-  health_event=$(timeout 30s bash -c '(docker events --since "$2" --filter "container=$1" --format "{{.Status}}" || true) | grep -Em1 "health_status: (healthy|unhealthy)"' bash "$smoke_id" "$smoke_since")
-  [[ "$health_event" == 'health_status: healthy' ]] || { echo "SSHFS smoke health failed: $health_event" >&2; exit 1; }
-fi
-docker exec codexia-sshfs-smoke test -s /etc/ssh/fixture-host-keys/ssh_host_ed25519_key.pub
-server_key="$(docker exec codexia-sshfs-smoke cat /etc/ssh/fixture-host-keys/ssh_host_ed25519_key.pub)"
+timeout 30s podman wait --interval 250ms --condition healthy codexia-sshfs-smoke >/dev/null
+[[ "$(podman inspect --format '{{.State.Health.Status}}' codexia-sshfs-smoke)" == healthy ]]
+podman exec codexia-sshfs-smoke test -s /etc/ssh/fixture-host-keys/ssh_host_ed25519_key.pub
+server_key="$(podman exec codexia-sshfs-smoke cat /etc/ssh/fixture-host-keys/ssh_host_ed25519_key.pub)"
 printf '[127.0.0.1]:2223 %s\n' "$server_key" >"$work/known_hosts"
 ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile="$work/known_hosts" -o ConnectTimeout=10 \
   -i "$work/key" -p 2223 codexia-backup@127.0.0.1 true
 SSHFS_SMOKE_PASSED=true
-docker save -o "$work/sshfs-fixture.tar" "$image"
+podman save --format oci-archive -o "$work/sshfs-fixture.tar" "$image"
 PINNED_BASE="$pinned_base" IMAGE="$image" python3 - <<'PY'
 import hashlib, json, os, pathlib, subprocess
 root = pathlib.Path(os.environ['GITHUB_WORKSPACE'])
@@ -75,7 +70,7 @@ value = {
     'runAttempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
     'platform': 'linux/amd64',
     'image': os.environ['IMAGE'],
-    'imageId': subprocess.check_output(['docker', 'image', 'inspect', os.environ['IMAGE'], '--format', '{{.Id}}'], text=True).strip(),
+    'imageId': 'sha256:' + subprocess.check_output(['podman', 'image', 'inspect', os.environ['IMAGE'], '--format', '{{.Id}}'], text=True).strip().removeprefix('sha256:'),
     'baseImage': os.environ['PINNED_BASE'],
     'dockerfileSha256': sha(root / 'deploy/fixtures/sshfs-server/Dockerfile'),
     'entrypointSha256': sha(root / 'deploy/fixtures/sshfs-server/entrypoint.sh'),
