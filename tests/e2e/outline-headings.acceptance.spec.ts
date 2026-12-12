@@ -182,11 +182,11 @@ test('typing in the manuscript changes no other panel and reads nothing from the
         if (panel === 'outline' && outlineMutations.length < 20) {
           const target = record.target instanceof Element ? record.target : record.target.parentElement;
           outlineMutations.push(
-            `${record.type}:${record.attributeName ?? '-'}:${target?.tagName ?? '#text'}:${target?.getAttribute('class') ?? ''}`,
+            `${record.type}:${record.attributeName ?? '-'}:${target?.tagName ?? '#text'}:${record.oldValue ?? '<null>'}->${record.attributeName && target ? target.getAttribute(record.attributeName) ?? '<null>' : '<n/a>'}`,
           );
         }
       }
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
   });
   await page.keyboard.type(' plain sentence typed one key at a time.', { delay: 5 });
   await expect.poll(() => readManuscriptMarkdown(page)).toContain('A plain sentence typed one key at a time.');
