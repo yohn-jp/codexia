@@ -10,6 +10,10 @@ namespace Codexia.Http;
 /** The single declaration of this request header name: the operation header and the CORS declaration both reference it. */
 const RECENT_ACTIVITY_ORDER_HEADER = "X-Codexia-Recent-Activity-Order";
 
+/** The single declaration of the Backup Console write admission header; server hook and Desktop client read it from the generated contract. */
+const BACKUP_CSRF_HEADER = "X-Codexia-Csrf";
+alias BackupCsrfValue = "1";
+
 alias JsonObject = Record<unknown>;
 alias OwnerSessionCookie = ApiKeyAuth<ApiKeyLocation.cookie, "__Host-codexia.session_token">;
 

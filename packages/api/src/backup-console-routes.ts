@@ -11,7 +11,7 @@ import {
 } from './backup-credential-envelope.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
-import { httpContract } from './http-contract.js';
+import { httpContract, httpContractLiteralHeader } from './http-contract.js';
 
 const origin = z
   .string()
@@ -144,6 +144,7 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
 }
 
 const path = '/api/console/backups';
+const CSRF = httpContractLiteralHeader('backup_console_runs_post');
 // Wire constraints (provider-specific shape, bucket/prefix/region/endpoint patterns, IDs) are owned by the generated TypeSpec schema.
 type DraftBody = Omit<BackupDestination, 'endpoint' | 'region' | 'addressing' | 'schedule'> & {
   endpoint?: string;
@@ -197,7 +198,7 @@ export function registerBackupConsole(
         fresh: write && request.routeOptions.url !== path + '/config/probes' && request.routeOptions.url !== path + '/config/draft',
       });
       if (result.status !== 200) reject(result.status, 'BACKUP_OWNER_SESSION_REQUIRED');
-      if (write && request.headers['x-codexia-csrf'] !== '1') reject(403, 'BACKUP_CSRF_REQUIRED');
+      if (write && request.headers[CSRF.name] !== CSRF.value) reject(403, 'BACKUP_CSRF_REQUIRED');
       if (write && isDraining()) reject(503, 'SHUTTING_DOWN');
       if (write && request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
         reject(415, 'JSON_REQUIRED');

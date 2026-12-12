@@ -13,6 +13,13 @@ import {
   backupConsoleRunsPost,
   backupConsoleStatusGet,
 } from '../generated/http/client';
+import { BackupConsoleRunsPostHeaders } from '../generated/http/schemas/backupConsoleRunsPostHeaders.zod';
+
+/** Write admission header name and value come from the generated TypeSpec contract. */
+const [[CSRF_HEADER, CSRF_FIELD]] = Object.entries(BackupConsoleRunsPostHeaders.shape).filter(
+  ([, field]) => field instanceof z.ZodEnum,
+) as [[string, z.ZodEnum<{ 1: '1' }>]];
+const CSRF_VALUE = CSRF_FIELD.options[0];
 
 export const backupId = z.uuid();
 const observedAt = z.iso.datetime({ offset: true });
@@ -127,7 +134,7 @@ export function createBackupConsoleClient(fetcher: typeof fetch = fetch) {
   });
   const write = (headers: Record<string, string>) => ({
     ...options(),
-    headers: { 'x-codexia-csrf': '1', ...headers },
+    headers: { [CSRF_HEADER]: CSRF_VALUE, ...headers },
   });
   const idempotent = (requestId: string) => write({ 'Idempotency-Key': requestId });
   return {
