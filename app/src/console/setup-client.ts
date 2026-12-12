@@ -1,6 +1,9 @@
-import { OWNER_SETUP_TRANSACTION_HEADER } from '@codexia/contracts';
 import { ApiError } from '../api-error';
 import { ownerSetupAuthorizePost, ownerSetupCompletePost, ownerSetupProfilePost, ownerSetupStatusGet } from '../generated/http/client';
+import { OwnerSetupProfilePostHeaders } from '../generated/http/schemas/ownerSetupProfilePostHeaders.zod';
+
+/** Header name comes from the generated TypeSpec contract. */
+export const [SETUP_TRANSACTION_HEADER] = Object.keys(OwnerSetupProfilePostHeaders.shape);
 
 const SETUP_REQUEST = {
   credentials: 'same-origin',
@@ -88,7 +91,7 @@ export async function setOwnerSetupProfile(
   try {
     value = await ownerSetupProfilePost(input, {
       ...SETUP_REQUEST,
-      headers: { accept: 'application/json', [OWNER_SETUP_TRANSACTION_HEADER]: transaction },
+      headers: { accept: 'application/json', [SETUP_TRANSACTION_HEADER as string]: transaction },
       fetcher,
     });
   } catch (error) {
@@ -104,7 +107,7 @@ export async function completeOwnerSetup(transaction: string, fetcher: typeof fe
       {},
       {
         ...SETUP_REQUEST,
-        headers: { accept: 'application/json', [OWNER_SETUP_TRANSACTION_HEADER]: transaction },
+        headers: { accept: 'application/json', [SETUP_TRANSACTION_HEADER as string]: transaction },
         fetcher,
       },
     );

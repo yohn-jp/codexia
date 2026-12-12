@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { isIPv4 } from 'node:net';
-import { OWNER_SETUP_TRANSACTION_HEADER } from '@codexia/contracts';
 import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 import { jwtVerify, SignJWT } from 'jose';
@@ -9,12 +8,13 @@ import { z } from 'zod';
 import { verifyAuthSchema } from './auth-schema.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
-import { httpContract, httpContractSchemaController } from './http-contract.js';
+import { httpContract, httpContractHeaderName, httpContractSchemaController } from './http-contract.js';
 import { readBetterAuthMigrationConfig } from './migrate-auth.js';
 import { grantIsPending, grantMatches, installedSetupOwner, readOwnerSetup, type SetupRegistration } from './owner-setup-store.js';
 import { provisionSetupOAuthClients } from './setup-oauth-clients.js';
 
 export const OWNER_SETUP_PATH = '/api/auth/codexia/setup';
+const SETUP_TRANSACTION_HEADER = httpContractHeaderName('owner_setup_profile_post');
 const TEN_MINUTES = 600;
 const RATE_LIMIT_SECONDS = 60;
 
@@ -323,7 +323,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
       `${OWNER_SETUP_PATH}/profile`,
       { schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/profile`) },
       async (request, reply) => {
-        const tx = await readTransaction(request.headers[OWNER_SETUP_TRANSACTION_HEADER]);
+        const tx = await readTransaction(request.headers[SETUP_TRANSACTION_HEADER]);
         if (!tx || tx.profile) return reply.code(403).send({ code: 'SETUP_TRANSACTION_INVALID' });
         const input = request.body as z.infer<typeof profileBody>;
         if (!grantIsPending(await readOwnerSetup(auth.pool), tx.grantId)) {
@@ -369,12 +369,12 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
     }
 
     setup.get('/api/auth/passkey/generate-register-options', { exposeHeadRoute: false }, async (request, reply) => {
-      const result = await ceremony('GET', request.headers[OWNER_SETUP_TRANSACTION_HEADER], request.headers.cookie, undefined);
+      const result = await ceremony('GET', request.headers[SETUP_TRANSACTION_HEADER], request.headers.cookie, undefined);
       if (!result.ok) return reply.code(result.status).send({ code: 'SETUP_CEREMONY_UNAVAILABLE' });
       return reply.header('Set-Cookie', result.headers.getSetCookie()).send(await result.json());
     });
     setup.post('/api/auth/passkey/verify-registration', async (request, reply) => {
-      const result = await ceremony('POST', request.headers[OWNER_SETUP_TRANSACTION_HEADER], request.headers.cookie, request.body);
+      const result = await ceremony('POST', request.headers[SETUP_TRANSACTION_HEADER], request.headers.cookie, request.body);
       if (!result.ok) {
         const status = result.status === 409 || result.status === 403 ? result.status : 400;
         return reply.code(status).send({ code: 'SETUP_PASSKEY_UNVERIFIED' });
@@ -387,7 +387,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
       `${OWNER_SETUP_PATH}/complete`,
       { schema: setupRouteSchema('POST', `${OWNER_SETUP_PATH}/complete`) },
       async (request, reply) => {
-        const tx = await readTransaction(request.headers[OWNER_SETUP_TRANSACTION_HEADER]);
+        const tx = await readTransaction(request.headers[SETUP_TRANSACTION_HEADER]);
         const state = await readOwnerSetup(auth.pool);
         if (
           !tx?.profile ||

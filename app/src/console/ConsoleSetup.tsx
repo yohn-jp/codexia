@@ -1,10 +1,16 @@
 import { passkeyClient } from '@better-auth/passkey/client';
-import { OWNER_SETUP_TRANSACTION_HEADER } from '@codexia/contracts';
 import { createAuthClient } from 'better-auth/react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import * as styles from './console.css';
-import { authorizeOwnerSetup, completeOwnerSetup, getOwnerSetupStatus, type OwnerSetupStatus, setOwnerSetupProfile } from './setup-client';
+import {
+  authorizeOwnerSetup,
+  completeOwnerSetup,
+  getOwnerSetupStatus,
+  type OwnerSetupStatus,
+  SETUP_TRANSACTION_HEADER,
+  setOwnerSetupProfile,
+} from './setup-client';
 
 type Status = OwnerSetupStatus;
 type Step = 'key' | 'profile' | 'passkey';
@@ -139,7 +145,7 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
             credentials: 'same-origin',
             cache: 'no-store',
             redirect: 'error',
-            headers: { [OWNER_SETUP_TRANSACTION_HEADER]: token },
+            headers: { [SETUP_TRANSACTION_HEADER as string]: token },
             retry: 0,
           },
           plugins: [passkeyClient()],
