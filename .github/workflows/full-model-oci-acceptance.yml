@@ -109,6 +109,13 @@ jobs:
           podman version
           free -h
           df -h "$RUNNER_TEMP"
+      - name: Select latest exact-run OCI Full producer
+        if: steps.reuse.outputs.eligible != 'true' && inputs.reuse_image == true
+        id: image-producer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/verification/artifacts/oci-image.mjs select
       - name: Write the pinned real model file manifest
         if: steps.reuse.outputs.eligible != 'true'
         id: model-manifest
