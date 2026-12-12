@@ -65,6 +65,8 @@ export * from './textAnalysis.js';
 export * from './tone/types.js';
 export * from './voiceStyle.js';
 
+const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
+
 const manifest: ModuleManifest = {
   id: 'diagnostics',
   version: DIAGNOSTICS_MODULE_VERSION,
@@ -72,7 +74,7 @@ const manifest: ModuleManifest = {
   dependencies: ['nlp'],
   provides: [],
   requires: [NLP_TOKENIZER_CAPABILITY],
-  optionalRequires: ['semantic.embedding'],
+  optionalRequires: [SEMANTIC_EMBEDDING_CAPABILITY],
   serverEntry: './dist/index.js',
   browserEntry: './dist/browser.js',
   workerEntry: './dist/worker.js',
@@ -522,7 +524,6 @@ async function readSnapshotAnalysisEntities(context: ModuleActionContext): Promi
   }));
 }
 
-const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 interface SemanticPassage {
   entityId: string;
   sceneId: string;
