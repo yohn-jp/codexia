@@ -16,9 +16,9 @@ import {
 import { BackupConsoleRunsPostHeaders } from '../generated/http/schemas/backupConsoleRunsPostHeaders.zod';
 
 /** Write admission header name and value come from the generated TypeSpec contract. */
-const [[CSRF_HEADER, CSRF_FIELD]] = Object.entries(BackupConsoleRunsPostHeaders.shape).filter(([, field]) => field instanceof z.ZodEnum) as [
-  [string, z.ZodEnum<{ 1: '1' }>],
-];
+const [[CSRF_HEADER, CSRF_FIELD]] = Object.entries(BackupConsoleRunsPostHeaders.shape).filter(
+  ([, field]) => field instanceof z.ZodEnum,
+) as [[string, z.ZodEnum<{ 1: '1' }>]];
 const CSRF_VALUE = CSRF_FIELD.options[0];
 
 export const backupId = z.uuid();
