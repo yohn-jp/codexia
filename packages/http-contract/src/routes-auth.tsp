@@ -133,6 +133,8 @@ model OwnerSetupKeyInput {
   ...Record<never>;
 }
 
+const OWNER_SETUP_TRANSACTION_HEADER = "x-codexia-setup-transaction";
+
 model OwnerSetupProfileInput {
   @minLength(1)
   @maxLength(120)
@@ -242,7 +244,7 @@ op authorizeOwnerSetup(@body body: OwnerSetupKeyInput):
 @extension("x-codexia-principal", "SETUP transaction; same-origin JSON; setup-only runtime")
 @route("/api/auth/codexia/setup/profile") @post @operationId("owner_setup_profile_post")
 op setOwnerSetupProfile(
-  @header("x-codexia-setup-transaction") transaction: string,
+  @header(OWNER_SETUP_TRANSACTION_HEADER) transaction: string,
   @body body: OwnerSetupProfileInput,
 ): OwnerSetupSuccess<OwnerSetupTransaction> | OwnerSetupInvalid | OwnerSetupDenied | OwnerSetupBodyTooLarge |
   { @statusCode statusCode: 409; @header("Cache-Control") cacheControl: "no-store"; @body body: OwnerSetupError; } |
@@ -252,6 +254,6 @@ op setOwnerSetupProfile(
 @extension("x-codexia-principal", "SETUP transaction matched to committed owner; same-origin JSON; setup-only runtime")
 @route("/api/auth/codexia/setup/complete") @post @operationId("owner_setup_complete_post")
 op completeOwnerSetup(
-  @header("x-codexia-setup-transaction") transaction: string,
+  @header(OWNER_SETUP_TRANSACTION_HEADER) transaction: string,
   @body body: Record<never>,
 ): OwnerSetupSuccess<OwnerSetupCompleted> | OwnerSetupInvalid | OwnerSetupDenied | OwnerSetupBodyTooLarge | OwnerSetupUnavailable;

@@ -13,6 +13,10 @@
     "./manuscript": {
       "types": "./dist/manuscript.d.ts",
       "import": "./dist/manuscript.js"
+    },
+    "./text-hash": {
+      "types": "./dist/text-hash.d.ts",
+      "import": "./dist/text-hash.js"
     }
   },
   "scripts": {

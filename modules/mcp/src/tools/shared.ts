@@ -157,3 +157,7 @@ export function structuredRecord(record: Record<string, unknown>, proposalIds?: 
   }
   return { structuredContent: record, content: [{ type: 'text', text: serialized }] };
 }
+
+/** MCP operation ids are caller-supplied stable idempotency tokens; every tool reuses this one bound. */
+export const OPERATION_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
+export const operationIdSchema = z.string().regex(OPERATION_ID_PATTERN);

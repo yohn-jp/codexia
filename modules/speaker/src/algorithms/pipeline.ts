@@ -88,7 +88,7 @@ export function runSpeakerPipeline(input: SpeakerPipelineInput): SpeakerPipeline
     sentences,
     tokenizer,
     candidateEntities: input.candidates,
-    voiceProfiles: input.candidates.flatMap(candidate => extractVoiceProfiles(candidate) ?? []),
+    voiceProfiles: input.candidates.flatMap(candidate => extractVoiceProfiles(candidate.raw) ?? []),
     sceneBreakHints: detectSceneBreakHints(input.text),
     trailCollector,
   };

@@ -44,32 +44,6 @@ const prefix = z
       .every(part => /^[A-Za-z0-9._-]{1,128}$/u.test(part) && !part.includes('..') && part !== '.' && part !== '.codexia-probes'),
   );
 const credentialMode = z.enum(['operator-role', 'sealed-access-key']);
-const credentialValue = z
-  .string()
-  .min(1)
-  .max(4096)
-  .regex(/^[\x21-\x7e]+$/u);
-const draftRequest = z.strictObject({
-  provider: z.enum(['aws-s3', 's3-compatible']),
-  endpoint: origin.optional(),
-  region: region.optional(),
-  bucket,
-  prefix,
-  addressing: z.enum(['path-style', 'virtual-hosted-style']).optional(),
-  credentialMode,
-  offVmPolicy: z.enum(['required', 'secondary']),
-  retentionRequest: z
-    .strictObject({
-      days: z.number().int().min(1).max(3650).optional(),
-      generations: z.number().int().min(1).max(10000).optional(),
-    })
-    .optional(),
-  schedule: z.literal('disabled').default('disabled'),
-  accessKeyId: credentialValue.max(128).optional(),
-  secretAccessKey: credentialValue.max(256).optional(),
-  sessionToken: credentialValue.optional(),
-});
-
 const allowedDestination = z.strictObject({
   provider: z.enum(['aws-s3', 's3-compatible']),
   endpoint: origin.optional(),
@@ -170,13 +144,16 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
 }
 
 const path = '/api/console/backups';
-const requestIdPattern = /^[A-Za-z0-9_-]{16,128}$/u;
+// GET path/cursor/limit constraints are not in the generated contract; tightening them needs an API epoch advance.
 const uuid = z.uuid();
-const revision = z.number().int().positive().max(2147483647);
-const operationRequest = {
-  probe: z.strictObject({ revision }),
-  activate: z.strictObject({ revision, probeId: uuid, confirmed: z.literal(true) }),
-  disable: z.strictObject({ revision, confirmed: z.literal(true) }),
+// Wire constraints (provider-specific shape, bucket/prefix/region/endpoint patterns, IDs) are owned by the generated TypeSpec schema.
+type DraftBody = Omit<BackupDestination, 'endpoint' | 'region' | 'addressing' | 'schedule'> & {
+  endpoint?: string;
+  region?: string;
+  addressing?: BackupDestination['addressing'];
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  sessionToken?: string;
 };
 const reject = (status: number, code: string): never => {
   throw new BackupConsoleError(status, code);
@@ -239,26 +216,18 @@ export function registerBackupConsole(
       const config = await store().config();
       return reply.header('ETag', '"' + config.revision + '"').send(config);
     });
-    app.put(path + '/config/draft', { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
+    app.put<{ Body: DraftBody }>(path + '/config/draft', { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
       const expected = expectedRevision(request);
       if (request.validationError) return invalid();
-      const input = draftRequest.safeParse(request.body);
-      if (!input.success) return invalid();
-      const { accessKeyId, secretAccessKey, sessionToken, endpoint, addressing, region: inputRegion, ...fields } = input.data;
+      const { accessKeyId, secretAccessKey, sessionToken, endpoint, region: inputRegion, ...fields } = request.body;
       const aws = fields.provider === 'aws-s3';
-      const expectedAddressing = aws ? 'virtual-hosted-style' : 'path-style';
-      if (
-        (aws ? endpoint !== undefined || !inputRegion || fields.bucket.includes('.') : !endpoint) ||
-        (addressing && addressing !== expectedAddressing)
-      )
-        return invalid();
       const destinationRegion = inputRegion ?? 'us-east-1';
       const destination: BackupDestination = {
         ...fields,
         region: destinationRegion,
-        ...(fields.retentionRequest ? { retentionRequest: fields.retentionRequest } : {}),
         endpoint: aws ? `https://s3.${destinationRegion}.amazonaws.com` : (endpoint ?? invalid()),
-        addressing: expectedAddressing,
+        addressing: aws ? 'virtual-hosted-style' : 'path-style',
+        schedule: 'disabled',
       };
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
       const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined;
@@ -287,42 +256,45 @@ export function registerBackupConsole(
     });
     for (const kind of ['probe', 'activate', 'disable'] as const) {
       const leaf = kind === 'probe' ? 'probes' : kind;
-      app.post(path + '/config/' + leaf, { ...wire('config_' + leaf + '_post'), bodyLimit: 4096 }, async (request, reply) => {
-        if (request.validationError) return invalid();
-        const id = request.headers['idempotency-key'];
-        const body = operationRequest[kind].safeParse(request.body);
-        if (typeof id !== 'string' || !requestIdPattern.test(id) || !body.success) return invalid();
-        const operation = await store().enqueue(
-          kind,
-          id,
-          body.data.revision,
-          'probeId' in body.data && typeof body.data.probeId === 'string' ? body.data.probeId : undefined,
-        );
-        return reply.code(202).send({
-          [kind === 'probe' ? 'probeId' : 'operationId']: operation.id,
-          requestId: operation.request_id,
-          state: 'queued',
-          status: operation.state,
-          phase: kind,
-          createdAt: operation.created_at.toISOString(),
-          observedAt: operation.observed_at.toISOString(),
-          reasonCode: operation.reason_code,
-        });
-      });
+      app.post<{ Body: { revision: number; probeId?: string } }>(
+        path + '/config/' + leaf,
+        { ...wire('config_' + leaf + '_post'), bodyLimit: 4096 },
+        async (request, reply) => {
+          if (request.validationError) return invalid();
+          const id = request.headers['idempotency-key'];
+          if (typeof id !== 'string') return invalid();
+          const { revision, probeId } = request.body;
+          // Until the epoch-7 generated BackupResourceId contract lands, preserve the existing 422 admission.
+          if (kind === 'activate' && !uuid.safeParse(probeId).success) return invalid();
+          const operation = await store().enqueue(kind, id, revision, kind === 'activate' ? probeId : undefined);
+          return reply.code(202).send({
+            [kind === 'probe' ? 'probeId' : 'operationId']: operation.id,
+            requestId: operation.request_id,
+            state: 'queued',
+            status: operation.state,
+            phase: kind,
+            createdAt: operation.created_at.toISOString(),
+            observedAt: operation.observed_at.toISOString(),
+            reasonCode: operation.reason_code,
+          });
+        },
+      );
     }
-    app.post(path + '/runs', { ...wire('runs_post'), bodyLimit: 4096 }, async (request, reply) => {
-      if (request.validationError) return invalid();
-      const requestId = request.headers['idempotency-key'];
-      const input = z
-        .strictObject({ maintenanceWindowId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u), confirmed: z.literal(true) })
-        .safeParse(request.body);
-      if (typeof requestId !== 'string' || !requestIdPattern.test(requestId) || !input.success) return invalid();
-      const previous = await store().existingRun(requestId, input.data.maintenanceWindowId);
-      if (!previous && !allowedBackupMaintenanceWindow(configuration().policy, input.data.maintenanceWindowId))
-        return reject(409, 'BACKUP_MAINTENANCE_WINDOW_CLOSED');
-      const run = await store().enqueueRun(requestId, input.data.maintenanceWindowId);
-      return reply.code(202).send({ runId: run.id, state: 'queued', createdAt: run.created_at.toISOString() });
-    });
+    app.post<{ Body: { maintenanceWindowId: string } }>(
+      path + '/runs',
+      { ...wire('runs_post'), bodyLimit: 4096 },
+      async (request, reply) => {
+        if (request.validationError) return invalid();
+        const requestId = request.headers['idempotency-key'];
+        if (typeof requestId !== 'string') return invalid();
+        const { maintenanceWindowId } = request.body;
+        const previous = await store().existingRun(requestId, maintenanceWindowId);
+        if (!previous && !allowedBackupMaintenanceWindow(configuration().policy, maintenanceWindowId))
+          return reject(409, 'BACKUP_MAINTENANCE_WINDOW_CLOSED');
+        const run = await store().enqueueRun(requestId, maintenanceWindowId);
+        return reply.code(202).send({ runId: run.id, state: 'queued', createdAt: run.created_at.toISOString() });
+      },
+    );
     app.get(path + '/runs', wire('runs_get'), async request => {
       const query = z
         .strictObject({ cursor: uuid.optional(), limit: z.coerce.number().int().min(1).max(100).default(50) })

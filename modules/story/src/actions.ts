@@ -14,6 +14,7 @@ import {
   snapshotScopeRevision,
   type ValueSchema,
 } from '@codexia/contracts';
+import { fnv1aHash } from '@codexia/contracts/text-hash';
 import YAML from 'yaml';
 import { buildReaderModel } from './actions/reader-model.js';
 import {
@@ -31,7 +32,6 @@ import {
   assertSourceRevision,
   contentRevision,
   entityCollectionRevision,
-  manuscriptTextHash,
   requestedOperationId,
   STATE_PROPOSALS_PATH,
   STORY_STATE_ROOT,
@@ -909,7 +909,7 @@ const adoptScenarioAction: StoryActionHandler = async (input, context) => {
   const scene = story.entities.get(saved.sceneId)!;
   const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   const manuscript = manuscriptPath ? ([...story.entities.values()].find(entity => entity.filePath === manuscriptPath)?.body ?? '') : '';
-  const proposals = (alternative.events as unknown[]).map(event => createStateEvent({ event }, scene, manuscriptTextHash(manuscript)));
+  const proposals = (alternative.events as unknown[]).map(event => createStateEvent({ event }, scene, fnv1aHash(manuscript)));
   for (const proposal of proposals) validateEventReferences(proposal.event, story);
   const pending = await readStateProposals(context);
   const occupied = new Set<unknown>(listRuleStateEvents(story).data.map(event => event.eventId));
@@ -972,7 +972,7 @@ const createStateProposalAction: StoryActionHandler = async (input, context) => 
     typeof scene.raw.manuscript === 'string'
       ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
       : '';
-  const proposal = createStateEvent(input, scene, manuscriptTextHash(manuscript));
+  const proposal = createStateEvent(input, scene, fnv1aHash(manuscript));
   validateEventReferences(proposal.event, story);
   const { rows, revision } = await readStateProposals(context);
   if (rows.some(row => row.id === proposal.id))
@@ -1004,7 +1004,7 @@ const updateStateProposalAction: StoryActionHandler = async (input, context) => 
     typeof scene.raw.manuscript === 'string'
       ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
       : '';
-  const updated = createStateEvent({ id: prior.id, event: input.event }, scene, manuscriptTextHash(manuscript));
+  const updated = createStateEvent({ id: prior.id, event: input.event }, scene, fnv1aHash(manuscript));
   validateEventReferences(updated.event, story);
   updated.createdAt = prior.createdAt;
   updated.history = [...prior.history, { action: 'edited', at: updated.updatedAt, event: updated.event }];
@@ -1034,7 +1034,7 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
   if (scene?.type !== 'scene') throw new TypeError('State proposal scene not found');
   const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   const manuscript = manuscriptPath ? ([...story.entities.values()].find(entity => entity.filePath === manuscriptPath)?.body ?? '') : '';
-  if (manuscriptTextHash(manuscript) !== prior.manuscriptHash)
+  if (fnv1aHash(manuscript) !== prior.manuscriptHash)
     throw Object.assign(new Error('State proposal source manuscript changed; refresh before approval'), { code: 'stale_source' });
   validateEventReferences(prior.event, story);
   const eventId = prior.event.eventId;
@@ -1111,7 +1111,7 @@ const markStaleStateProposalsAction: StoryActionHandler = async (input, context)
     typeof scene.raw.manuscript === 'string'
       ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
       : '';
-  const hash = manuscriptTextHash(manuscript);
+  const hash = fnv1aHash(manuscript);
   const { rows, revision } = await readStateProposals(context);
   const changed: StateProposal[] = [];
   for (let index = 0; index < rows.length; index++) {

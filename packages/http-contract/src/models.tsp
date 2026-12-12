@@ -7,6 +7,9 @@ using TypeSpec.OpenAPI;
 
 namespace Codexia.Http;
 
+/** The single declaration of this request header name: the operation header and the CORS declaration both reference it. */
+const RECENT_ACTIVITY_ORDER_HEADER = "X-Codexia-Recent-Activity-Order";
+
 alias JsonObject = Record<unknown>;
 alias OwnerSessionCookie = ApiKeyAuth<ApiKeyLocation.cookie, "__Host-codexia.session_token">;
 
@@ -1680,8 +1683,12 @@ model BackupConfigResponse {
 @pattern("^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
 scalar BackupRegion extends string;
 
-@pattern("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+@pattern("^(?!.*\\.\\.)(?!\\d+(?:\\.\\d+){3}$)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 scalar BackupBucket extends string;
+
+// AWS virtual-hosted-style addressing cannot use dotted bucket names.
+@pattern("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+scalar AwsS3BackupBucket extends string;
 
 @maxLength(900) @pattern("^(?!.*\\.\\.)(?!(?:.*/)?\\.(?:/|$))(?!(?:.*/)?\\.codexia-probes(?:/|$))[A-Za-z0-9._-]{1,128}(?:/[A-Za-z0-9._-]{1,128})*$")
 scalar BackupPrefix extends string;
@@ -1698,7 +1705,7 @@ model BackupRetentionRequest {
 model AwsS3BackupConfigDraft {
   provider: "aws-s3";
   region: BackupRegion;
-  bucket: BackupBucket;
+  bucket: AwsS3BackupBucket;
   prefix: BackupPrefix;
   credentialMode: "operator-role" | "sealed-access-key";
   addressing?: "virtual-hosted-style";

@@ -837,7 +837,7 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
 
   const audit = parse(readFileSync(new URL('repository-audit.yml', directory), 'utf8'));
   const verify = parse(readFileSync(new URL('verify.yml', directory), 'utf8'));
-  for (const job of ['architecture']) {
+  for (const job of ['audit', 'architecture', 'reference']) {
     assert.equal(
       audit.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
       1,
@@ -849,7 +849,7 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
     0,
     'Biome requires the planned comparison base Git object',
   );
-  for (const job of ['audit', 'reference', 'specification', 'pack']) {
+  for (const job of ['specification', 'pack']) {
     assert.equal(
       audit.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
       0,
@@ -859,7 +859,7 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
   for (const job of ['plan', 'certification']) {
     const checkout = verify.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@'));
     assert.equal(checkout.with['fetch-depth'], 0);
-    assert.equal(checkout.with['sparse-checkout'], 'scripts');
+    assert.equal(checkout.with['sparse-checkout'], 'scripts\n.node-version\n');
   }
 });
 
