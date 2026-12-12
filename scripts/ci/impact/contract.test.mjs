@@ -853,7 +853,7 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
   for (const job of ['plan', 'certification']) {
     const checkout = verify.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@'));
     assert.equal(checkout.with['fetch-depth'], 0);
-    assert.equal(checkout.with['sparse-checkout'], 'scripts');
+    assert.equal(checkout.with['sparse-checkout'], 'scripts\n.node-version\n');
   }
 });
 

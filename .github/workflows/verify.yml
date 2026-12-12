@@ -49,7 +49,9 @@ jobs:
           fetch-depth: 0 # checkout-history: exact-base planning and merged-PR source proof
           # Bootstrap only the shared input selector; checkout uses blobless
           # history for sparse mode. The selector expands the exact tree inputs.
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            .node-version
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
@@ -586,7 +588,9 @@ jobs:
           fetch-depth: 0 # checkout-history: exact-base certification and merged-PR source proof
           # Bootstrap only the shared input selector; checkout uses blobless
           # history for sparse mode. The selector expands the exact tree inputs.
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            .node-version
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
