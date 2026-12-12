@@ -122,7 +122,7 @@ export function taskWorkflowJob(task) {
 function taskOverrides(task) {
   if (task.startsWith('build-')) return { CODEXIA_PROFILE: task.slice('build-'.length) };
   if (task === 'audit-core') return {};
-  if (task.startsWith('oci-')) return { OCI_ENGINE: 'docker', CODEXIA_PROFILE: task.slice('oci-'.length),
+  if (task.startsWith('oci-')) return { OCI_ENGINE: 'podman', CODEXIA_PROFILE: task.slice('oci-'.length),
     CODEXIA_OCI_IMAGE: `codexia-verification:${task.slice('oci-'.length)}` };
   if (task.startsWith('browser-')) {
     return { ...(task.endsWith('-passkey-bootstrap') ? { CODEXIA_PASSKEY_ACCEPTANCE: '1' } : {}),
@@ -239,11 +239,11 @@ function taskProducerRecipe(task, swiftToolchain) {
       ...Object.values(toolchain.tbls.archives).map(archive),
       ...Object.values(toolchain.restoreDrill.age.archives).map(archive));
   }
-  if (task.startsWith('oci-')) external.push('docker:ubuntu-24.04-host');
+  if (task.startsWith('oci-')) external.push('podman:ubuntu-26.04-host');
   if (task === 'architecture-g5') external.push(THREAGILE_IMAGE);
   if (swiftToolchain) external.push(`${swiftToolchain.url}#sha256=${swiftToolchain.sha256}`);
   return { group, task, prerequisites: [...new Set(prerequisites)].sort(), external,
-    runnerClass: group.startsWith('browser-') ? 'ubuntu-24.04-pinned-chromium-squashfs' : 'ubuntu-24.04' };
+    runnerClass: group.startsWith('browser-') ? 'ubuntu-24.04-pinned-chromium-squashfs' : group.startsWith('oci-') ? 'ubuntu-26.04' : 'ubuntu-24.04' };
 }
 
 function readGit(root, ...args) {

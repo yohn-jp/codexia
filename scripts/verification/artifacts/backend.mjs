@@ -15,7 +15,7 @@ import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 
 const PROFILES = ['core', 'full'];
 // Current Core/Full archives are approximately 117/250 MB. Bound the input
-// and extraction separately; no unverified archive reaches docker load.
+// and extraction separately; no unverified archive reaches podman load.
 const MAX_IMAGE_ARCHIVE = 512 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 512 * 1024 * 1024;
 const IMAGE_FILE = 'codexia-backend-image.tar.gz';
