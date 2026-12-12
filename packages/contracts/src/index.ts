@@ -347,9 +347,18 @@ export interface ModuleActionContext {
   proposeOwnModuleRecord?(input: OwnModuleRecordProposal): Promise<NativeChangeSetReference>;
   runJob<T = unknown>(request: JobRequest, signal?: AbortSignal): Promise<JobOutcome<T>>;
 }
+/** Module-declared action, worker task and contribution identifiers share one bounded, path-safe vocabulary. */
+export function isModuleIdentifier(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/u.test(value);
+}
+export const MODULE_EFFECTS = ['read', 'propose', 'compute'] as const;
+export type ModuleEffect = (typeof MODULE_EFFECTS)[number];
+export const UI_CONTRIBUTION_SLOTS = ['editor', 'dock', 'inspection', 'review', 'settings'] as const;
+export const UI_CONTRIBUTION_KINDS = ['panel', 'editor-adornment', 'context-action'] as const;
+export const UI_CONTRIBUTION_CONTEXTS = ['workspace', 'editor', 'reading'] as const;
 export interface ModuleAction {
   id: string;
-  effect: 'read' | 'propose' | 'compute';
+  effect: ModuleEffect;
   /** Declared by the owning module; the host records the exact outer action result privately. */
   job?: DomainJobDescriptor;
   inputSchema: ValueSchema;
@@ -359,12 +368,12 @@ export interface ModuleAction {
 export interface UiContribution {
   /** Versioned composition metadata; absent values retain the original panel semantics. */
   contractVersion?: 1;
-  kind?: 'panel' | 'editor-adornment' | 'context-action';
-  contexts?: Array<'workspace' | 'editor' | 'reading'>;
+  kind?: (typeof UI_CONTRIBUTION_KINDS)[number];
+  contexts?: Array<(typeof UI_CONTRIBUTION_CONTEXTS)[number]>;
   multipleInstances?: boolean;
   id: string;
   module: ModuleId;
-  slot: 'editor' | 'dock' | 'inspection' | 'review' | 'settings';
+  slot: (typeof UI_CONTRIBUTION_SLOTS)[number];
   title: string;
   action: string;
 }
