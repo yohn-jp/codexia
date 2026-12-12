@@ -1680,8 +1680,12 @@ model BackupConfigResponse {
 @pattern("^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
 scalar BackupRegion extends string;
 
-@pattern("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+@pattern("^(?!.*\\.\\.)(?!\\d+(?:\\.\\d+){3}$)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 scalar BackupBucket extends string;
+
+// AWS virtual-hosted-style addressing cannot use dotted bucket names.
+@pattern("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+scalar AwsS3BackupBucket extends string;
 
 @maxLength(900) @pattern("^(?!.*\\.\\.)(?!(?:.*/)?\\.(?:/|$))(?!(?:.*/)?\\.codexia-probes(?:/|$))[A-Za-z0-9._-]{1,128}(?:/[A-Za-z0-9._-]{1,128})*$")
 scalar BackupPrefix extends string;
@@ -1698,7 +1702,7 @@ model BackupRetentionRequest {
 model AwsS3BackupConfigDraft {
   provider: "aws-s3";
   region: BackupRegion;
-  bucket: BackupBucket;
+  bucket: AwsS3BackupBucket;
   prefix: BackupPrefix;
   credentialMode: "operator-role" | "sealed-access-key";
   addressing?: "virtual-hosted-style";
