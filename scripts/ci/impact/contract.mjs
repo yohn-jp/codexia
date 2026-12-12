@@ -1,4 +1,6 @@
 // Canonical verification inventory: workflow matrices, coverage and release eligibility share these names.
+export const testFilePattern = /(?:\.(?:test|spec|acceptance)|-acceptance)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
+
 // These tracked inputs replace the generated YAML, Fastify map and client sources in impact decisions.
 const httpToolchainInputs = new Set(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'packages/http-contract/package.json']);
 /** @param {string} file */

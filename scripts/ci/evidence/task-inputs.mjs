@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { CONFORMANCE_TASKS, VERIFICATION_GROUPS, WORKSPACES, TYPECHECK_TARGETS, requiredBuildProfile, isFastifyGenerationInput, isOpenApiGenerationInput } from '../impact/contract.mjs';
+import { testFilePattern, CONFORMANCE_TASKS, VERIFICATION_GROUPS, WORKSPACES, TYPECHECK_TARGETS, requiredBuildProfile, isFastifyGenerationInput, isOpenApiGenerationInput } from '../impact/contract.mjs';
 import { createWorkspaceGraph } from '../impact/workspace-graph.mjs';
 import { browserRuntimeRequirements, CHROMIUM_SQUASHFS } from '../browser/image-digests.mjs';
 import { THREAGILE_IMAGE } from '../../architecture/constants.mjs';
@@ -11,7 +11,6 @@ import { isTraceTestSource } from '../../strictdoc/test-source-path.mjs';
 import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 
 const sha256 = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const testFilePattern = /\.(?:test|spec)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
 const dependencyPath = file => /(?:^|\/)(?:package\.json|package-lock\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.node-version|\.nvmrc)$/u.test(file) ||
   file === 'tests/conformance/http/requirements.lock.txt' || file === 'scripts/strictdoc/requirements.lock.txt';
 export const ROOT_VERIFICATION_DOCUMENTS = Object.freeze([

@@ -2,31 +2,27 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { testFilePattern } from '../impact/contract.mjs';
 
 const generatedDirectories = new Set(['.git', '.next', '.turbo', 'build', 'coverage', 'dist', 'node_modules', 'out', 'target']);
-const testFilePattern = /\.(?:test|spec)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
 
 function digest(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-async function walkTestFiles(root, directory) {
+export async function discoverTestSources(root) {
   const output = [];
   async function visit(current) {
-    let entries;
-    try { entries = await readdir(current, { withFileTypes: true }); }
-    catch (error) { if (error.code === 'ENOENT') return; throw error; }
-    for (const entry of entries) {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
       const absolute = path.join(current, entry.name);
       if (entry.isDirectory() && !generatedDirectories.has(entry.name)) await visit(absolute);
       else if (entry.isFile() && testFilePattern.test(entry.name)) {
-        const bytes = await readFile(absolute);
-        output.push([path.relative(root, absolute).split(path.sep).join('/'), createHash('sha256').update(bytes).digest('hex')]);
+        output.push(path.relative(root, absolute).split(path.sep).join('/'));
       }
     }
   }
-  await visit(directory);
-  return output.sort(([a], [b]) => a.localeCompare(b));
+  await visit(root);
+  return output.sort();
 }
 
 // Filter the Git index (also available in a sparse checkout). A force-added
@@ -75,16 +71,13 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
   const manifestPaths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/ci/evidence/package.json',
     'scripts/ci/repowise-coverage/package.json', 'scripts/ci/repowise-coverage/pnpm-lock.yaml',
     ...workspaceDirectories.map(directory => `${directory}/package.json`)];
-  const testDirectories = ['scripts', ...workspaceDirectories];
-  const tests = (await Promise.all(testDirectories.map(directory => walkTestFiles(root, path.join(root, directory)))))
-    .flat().sort(([a], [b]) => a.localeCompare(b));
   const fileDigests = async paths => Promise.all([...new Set(paths)].sort().map(async relativePath => {
     const bytes = await readFile(path.join(root, relativePath));
     return [relativePath, createHash('sha256').update(bytes).digest('hex')];
   }));
   const closure = {
     source: digest({ files: await fileDigests(sourcePaths), trackedHttpOutputs: trackedHttpOutputs(root) }),
-    tests: digest(tests),
+    tests: digest(await fileDigests(await discoverTestSources(root))),
     dependencies: digest(await fileDigests(manifestPaths)),
     environment: digest({ cwd: root, platform: runtime.platform, arch: runtime.arch }),
     toolchain: digest({ nodeVersion: runtime.nodeVersion, execPath: runtime.execPath, imageOS: runtime.imageOS ?? null, imageVersion: runtime.imageVersion ?? null }),
