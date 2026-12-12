@@ -27,6 +27,8 @@ on:
       - scripts/shared/python-env.sh
       - .github/workflows/production-bootstrap.yml
       - .github/actions/reviewed-preflight/**
+      - scripts/shared/podman.sh
+      - .github/actions/product-podman/action.yml
       - deploy/product-contract.json
       - deploy/ansible/*managed*secret*
       - deploy/ansible/test_preflight_observe.py
@@ -234,12 +236,13 @@ jobs:
       - name: Install frozen evidence-reader dependencies
         if: inputs.mode != 'preflight'
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - uses: docker/login-action@v4.8.0
+      - name: Log in to GHCR with rootless Podman
         if: inputs.mode != 'preflight'
+        uses: ./.github/actions/product-podman
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+          registry-login: 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
       - name: Verify candidate pair, Full OCI identity and current main before opening SSH
         if: inputs.mode != 'preflight'
         env:
