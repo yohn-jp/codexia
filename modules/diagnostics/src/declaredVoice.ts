@@ -89,13 +89,15 @@ function extractPatternsFromVoiceDefinition(raw: Record<string, unknown>): Voice
   return extractFromDuality(voice);
 }
 
-function extractVoicePatterns(raw: Record<string, unknown>): VoicePatterns | null {
+export function extractVoicePatterns(raw: Record<string, unknown>): VoicePatterns | null {
   if (!raw.voicePatterns) return extractPatternsFromVoiceDefinition(raw);
   const patterns = asRecord(raw.voicePatterns);
   if (!patterns) return null;
   const result: VoicePatterns = {};
-  if (Array.isArray(patterns.firstPerson)) result.firstPerson = patterns.firstPerson as string[];
-  if (Array.isArray(patterns.sentenceEndings)) result.sentenceEndings = patterns.sentenceEndings as string[];
+  if (Array.isArray(patterns.firstPerson))
+    result.firstPerson = patterns.firstPerson.filter((value): value is string => typeof value === 'string');
+  if (Array.isArray(patterns.sentenceEndings))
+    result.sentenceEndings = patterns.sentenceEndings.filter((value): value is string => typeof value === 'string');
   if (typeof patterns.tone === 'string' && patterns.tone.length > 0) result.tone = patterns.tone;
   return result.firstPerson || result.sentenceEndings || result.tone ? result : null;
 }
