@@ -36,7 +36,7 @@ dpkg --verify codexia-bootstrap
 uid="$(id -u codexia)"
 lock="$(getent passwd codexia | cut -d: -f6)/.local/state/codexia-deploy/host.lock"
 as_service() { setpriv --reuid="$uid" --regid="$uid" --init-groups "$@"; }
-as_service flock --exclusive "$lock" sleep 60 2>/logs/holder.log &
+as_service flock --exclusive "$lock" sleep 10 2>/logs/holder.log &
 holder=$!
 for _ in $(seq 100); do
   code=0; as_service flock --nonblock -E 75 "$lock" true 2>>/logs/holder.log || code=$?
@@ -48,7 +48,7 @@ before="$(dpkg-query -W -f="\${Version}" codexia-bootstrap)"
 ! install_entry >/logs/locked.log 2>&1
 grep -q "host.lock" /logs/locked.log
 [[ "$(dpkg-query -W -f="\${Version}" codexia-bootstrap)" == "$before" ]]
-kill "$holder"; wait "$holder" 2>/dev/null || true
+wait "$holder"
 install_entry >/logs/update-after-release.log 2>&1
 dpkg --verify codexia-bootstrap
 set +e
