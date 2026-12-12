@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider';
-import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
 import { createRuntimePostgresPool } from '@codexia/persistence-postgres';
 import { betterAuth } from 'better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -22,7 +21,6 @@ import {
 import { createPasskeyManagementGuard, createPasskeyPlugin } from './better-auth/passkey.js';
 import { resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
-import { CODEXIA_OWNER_SCOPE } from './oauth-owner.js';
 import { ownerSecurity } from './owner-security.js';
 
 export {
@@ -32,9 +30,8 @@ export {
 } from './better-auth/client-registry.js';
 export type { BetterAuthRuntimeConfig } from './better-auth/configuration.js';
 export type { OAuthConsentContext, OwnerSessionCheck } from './better-auth/session.js';
-export { CODEXIA_OWNER_SCOPE, OIDC_PROVIDER_ID };
+export { OIDC_PROVIDER_ID };
 
-export const CODEXIA_MCP_SCOPES = MCP_OAUTH_SCOPES;
 export const CODEXIA_IOS_REDIRECT_URI = 'jp.yohn.codexia:/oauth2redirect';
 
 /** Composition root: validates the configuration, selects the runtime mode once, and wires the maintained plugins. */

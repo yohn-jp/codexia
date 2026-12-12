@@ -20,10 +20,13 @@ export const BUILTIN_MODULE_IDS = Object.freeze([
 export type ModuleId = (typeof BUILTIN_MODULE_IDS)[number];
 export {
   buildMcpProtectedResourceMetadata,
+  CODEXIA_OWNER_SCOPE,
   createMcpProtectedResourceMetadataResponse,
+  MCP_OAUTH_SCOPE_BY_EFFECT,
   MCP_OAUTH_SCOPES,
   type McpProtectedResourceMetadata,
   type McpProtectedResourceOptions,
+  OFFLINE_ACCESS_SCOPE,
   protectedResourceMetadataUrl,
 } from './oauth-metadata.js';
 /** PostgreSQL project revision; never a Git object identity. */
@@ -61,9 +64,15 @@ export function nextOrderKey(orderKeys: readonly string[]): string {
   // the greatest existing key stays after it, and remains a decimal Story order.
   return incremented > last ? incremented : `${last}0`;
 }
+/** The single Story hierarchy vocabulary; the manuscript_documents kind CHECK is the independent database-level guard. */
+export const HIERARCHY_KINDS = ['volume', 'chapter', 'scene'] as const;
+export type HierarchyKind = (typeof HIERARCHY_KINDS)[number];
+export function isHierarchyKind(value: unknown): value is HierarchyKind {
+  return typeof value === 'string' && (HIERARCHY_KINDS as readonly string[]).includes(value);
+}
 /** Binds the canonical PostgreSQL membership of one hierarchy sibling set. */
 export interface DocumentSetRevision {
-  kind: 'volume' | 'chapter' | 'scene';
+  kind: HierarchyKind;
   parentId: string | null;
   documentIds: string[];
 }
@@ -341,9 +350,18 @@ export interface ModuleActionContext {
   proposeOwnModuleRecord?(input: OwnModuleRecordProposal): Promise<NativeChangeSetReference>;
   runJob<T = unknown>(request: JobRequest, signal?: AbortSignal): Promise<JobOutcome<T>>;
 }
+/** Module-declared action, worker task and contribution identifiers share one bounded, path-safe vocabulary. */
+export function isModuleIdentifier(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/u.test(value);
+}
+export const MODULE_EFFECTS = ['read', 'propose', 'compute'] as const;
+export type ModuleEffect = (typeof MODULE_EFFECTS)[number];
+export const UI_CONTRIBUTION_SLOTS = ['editor', 'dock', 'inspection', 'review', 'settings'] as const;
+export const UI_CONTRIBUTION_KINDS = ['panel', 'editor-adornment', 'context-action'] as const;
+export const UI_CONTRIBUTION_CONTEXTS = ['workspace', 'editor', 'reading'] as const;
 export interface ModuleAction {
   id: string;
-  effect: 'read' | 'propose' | 'compute';
+  effect: ModuleEffect;
   /** Declared by the owning module; the host records the exact outer action result privately. */
   job?: DomainJobDescriptor;
   inputSchema: ValueSchema;
@@ -353,12 +371,12 @@ export interface ModuleAction {
 export interface UiContribution {
   /** Versioned composition metadata; absent values retain the original panel semantics. */
   contractVersion?: 1;
-  kind?: 'panel' | 'editor-adornment' | 'context-action';
-  contexts?: Array<'workspace' | 'editor' | 'reading'>;
+  kind?: (typeof UI_CONTRIBUTION_KINDS)[number];
+  contexts?: Array<(typeof UI_CONTRIBUTION_CONTEXTS)[number]>;
   multipleInstances?: boolean;
   id: string;
   module: ModuleId;
-  slot: 'editor' | 'dock' | 'inspection' | 'review' | 'settings';
+  slot: (typeof UI_CONTRIBUTION_SLOTS)[number];
   title: string;
   action: string;
 }
@@ -627,7 +645,7 @@ function assertDocumentSetShape(set: DocumentSetRevision): void {
   if (
     !set ||
     typeof set !== 'object' ||
-    !['volume', 'chapter', 'scene'].includes(set.kind) ||
+    !isHierarchyKind(set.kind) ||
     (set.kind === 'volume' ? set.parentId !== null : typeof set.parentId !== 'string' || !set.parentId) ||
     !Array.isArray(set.documentIds) ||
     set.documentIds.length > 1000 ||

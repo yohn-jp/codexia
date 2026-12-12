@@ -178,9 +178,12 @@ export interface DocumentHeadRevisionHash extends DocumentRevisionKey {
   sha256: string | null;
 }
 
-export type KnowledgeNodeStatus = 'proposed' | 'confirmed' | 'retired';
-export type KnowledgeAliasStatus = 'proposed' | 'confirmed' | 'ambiguous' | 'retired';
-export type KnowledgeRelationStatus = 'proposed' | 'confirmed' | 'rejected' | 'retired';
+export const KNOWLEDGE_NODE_STATUSES = ['proposed', 'confirmed', 'retired'] as const;
+export const KNOWLEDGE_ALIAS_STATUSES = ['proposed', 'confirmed', 'ambiguous', 'retired'] as const;
+export const KNOWLEDGE_RELATION_STATUSES = ['proposed', 'confirmed', 'rejected', 'retired'] as const;
+export type KnowledgeNodeStatus = (typeof KNOWLEDGE_NODE_STATUSES)[number];
+export type KnowledgeAliasStatus = (typeof KNOWLEDGE_ALIAS_STATUSES)[number];
+export type KnowledgeRelationStatus = (typeof KNOWLEDGE_RELATION_STATUSES)[number];
 
 export interface KnowledgeNode {
   id: KnowledgeNodeId;
@@ -263,9 +266,12 @@ export interface SaveKnowledgeRelationCommand {
   expectedVersion: number | null;
 }
 
-export type EvidenceStatus = 'proposed' | 'confirmed' | 'needs_review' | 'orphaned';
-export type MentionStatus = 'proposed' | 'confirmed' | 'ambiguous' | 'rejected';
-export type AssertionStatus = 'proposed' | 'confirmed' | 'rejected' | 'retired';
+export const EVIDENCE_STATUSES = ['proposed', 'confirmed', 'needs_review', 'orphaned'] as const;
+export const MENTION_STATUSES = ['proposed', 'confirmed', 'ambiguous', 'rejected'] as const;
+export const ASSERTION_STATUSES = ['proposed', 'confirmed', 'rejected', 'retired'] as const;
+export type EvidenceStatus = (typeof EVIDENCE_STATUSES)[number];
+export type MentionStatus = (typeof MENTION_STATUSES)[number];
+export type AssertionStatus = (typeof ASSERTION_STATUSES)[number];
 
 /** A text anchor is a revision-bound evidence location, not a semantic conclusion. */
 export interface EvidenceAnchor {
@@ -353,7 +359,8 @@ export interface SaveAssertionCommand {
   expectedVersion: number | null;
 }
 
-export type EvidenceRole = 'supports' | 'contradicts' | 'quotes' | 'context';
+export const EVIDENCE_ROLES = ['supports', 'contradicts', 'quotes', 'context'] as const;
+export type EvidenceRole = (typeof EVIDENCE_ROLES)[number];
 
 export interface AssertionEvidence {
   projectId: ProjectId;

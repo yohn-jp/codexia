@@ -19,7 +19,38 @@ import { createModule as createNlpModule } from '@codexia/module-nlp';
 import { ModuleRuntime } from '@codexia/module-runtime';
 import { createModule as createStoryModule } from '@codexia/module-story';
 import { parse, stringify } from 'yaml';
+import { extractVoiceProfiles } from './algorithms/voice/index.js';
 import { createModule as createSpeakerModule } from './index.js';
+
+test('speaker uses the diagnostics-owned legacy voice profile contract without changing routing data', () => {
+  const raw = {
+    voice_profiles: [
+      {
+        id: 'situational',
+        context_trigger: { type: 'match_metadata', key: 'situation', value: 'battle' },
+        firstPerson: ['俺', 5],
+        sentenceEndings: ['だ', null],
+      },
+      { id: 'monologue', context_trigger: { type: 'text_structure', value: 'monologue' }, sentenceEndings: ['かな'] },
+      { id: 'default', firstPerson: ['僕'] },
+      { id: 'invalid', firstPerson: [] },
+      { id: '', firstPerson: ['私'] },
+      null,
+    ],
+  };
+  assert.deepEqual(extractVoiceProfiles(raw), [
+    {
+      id: 'situational',
+      contextTrigger: { type: 'match_metadata', key: 'situation', value: 'battle' },
+      firstPerson: ['俺'],
+      sentenceEndings: ['だ'],
+    },
+    { id: 'monologue', contextTrigger: { type: 'text_structure', value: 'monologue' }, sentenceEndings: ['かな'] },
+    { id: 'default', firstPerson: ['僕'] },
+  ]);
+  assert.equal(extractVoiceProfiles({ voice_profiles: [] }), null);
+  assert.equal(extractVoiceProfiles({ voice_profiles: 'not-an-array' }), null);
+});
 
 const repository = 'p10-synthetic-speaker';
 

@@ -55,10 +55,9 @@ function removeConsoleSection(text, route) {
   return changed;
 }
 
-function removeConsoleRoute(text, route, value) {
+function removeConsoleRoute(text, route) {
   const quotedRoute = route.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  const quotedValue = value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  const changed = text.replace(new RegExp(`^\\s*(['"])${quotedRoute}\\1:\\s*(['"])${quotedValue}\\2,?\\s*\\n`, 'mu'), '');
+  const changed = text.replace(new RegExp(`^${quotedRoute} /desktop/index\\.html 200\\r?\\n`, 'mu'), '');
   assert.notEqual(changed, text, `Expected the ${route} route entry to be removed`);
   return changed;
 }
@@ -166,9 +165,9 @@ test('removing the backup section declaration removes its navigation transition 
   assert.ok(!projection.controls.some(({ id }) => id === 'CON-00.B'));
 });
 
-test('deleting the canonical route entry removes its route transition even while the JSX href binding remains', () => {
-  const path = 'app/src/console/ConsoleEntry.tsx';
-  const changed = withFileEdit(path, (text) => removeConsoleRoute(text, '/console/backups', 'backups'));
+test('deleting the canonical _redirects console route removes its route transition even while the JSX href binding remains', () => {
+  const path = 'edge/frontend/static/_redirects';
+  const changed = withFileEdit(path, (text) => removeConsoleRoute(text, '/console/backups'));
   const projection = project(changed);
   assert.ok(project(sourceWith()).transitions.some(({ id }) => id === 'console-route-console-to-console-backups'));
   assert.ok(!projection.transitions.some(({ id }) => id === 'console-route-console-to-console-backups'));

@@ -1,7 +1,20 @@
 /** OAuth scopes available to the standalone MCP client. These scopes cap MCP
  * operations; object ownership and author approval remain API responsibilities.
  */
-export const MCP_OAUTH_SCOPES = ['mcp:read', 'mcp:compute', 'mcp:propose'] as const;
+export const MCP_OAUTH_SCOPE_BY_EFFECT = {
+  read: 'mcp:read',
+  compute: 'mcp:compute',
+  propose: 'mcp:propose',
+} as const;
+export const MCP_OAUTH_SCOPES = [
+  MCP_OAUTH_SCOPE_BY_EFFECT.read,
+  MCP_OAUTH_SCOPE_BY_EFFECT.compute,
+  MCP_OAUTH_SCOPE_BY_EFFECT.propose,
+] as const;
+/** Owner API scope; MCP scopes and this scope are never mixed in one authorization. */
+export const CODEXIA_OWNER_SCOPE = 'codexia:api';
+/** OAuth refresh-token scope, not an API capability. */
+export const OFFLINE_ACCESS_SCOPE = 'offline_access';
 
 export interface McpProtectedResourceMetadata {
   resource: string;

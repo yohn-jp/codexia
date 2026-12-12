@@ -1,5 +1,4 @@
-import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
-import { CODEXIA_OWNER_SCOPE } from '../oauth-owner.js';
+import { CODEXIA_OWNER_SCOPE, MCP_OAUTH_SCOPES, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 import { CONFIDENTIAL_TOKEN_AUTH_METHODS, OWNER_PUBLIC_SCOPES } from './oauth-provider.js';
 
 export interface BetterAuthClientRegistry {
@@ -97,7 +96,7 @@ export async function assertBetterAuthClientRegistrations(
     if (!requiredScopes.every(scope => scopes.includes(scope))) {
       throw new Error(`Registered Better Auth ${kind} client is missing required scopes: ${clientId}`);
     }
-    const allowedScopes = kind === 'owner' ? OWNER_PUBLIC_SCOPES : ['offline_access', ...MCP_OAUTH_SCOPES];
+    const allowedScopes = kind === 'owner' ? OWNER_PUBLIC_SCOPES : [OFFLINE_ACCESS_SCOPE, ...MCP_OAUTH_SCOPES];
     if (scopes.some(scope => !(allowedScopes as readonly string[]).includes(scope))) {
       throw new Error(`Registered Better Auth ${kind} client has an unsupported scope: ${clientId}`);
     }

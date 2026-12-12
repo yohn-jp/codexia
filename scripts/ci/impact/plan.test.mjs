@@ -276,52 +276,6 @@ test('official conformance fixtures select their own task and share the DB lane'
   assert.ok((await plan(['modules/mcp/src/stdio.ts'])).tasks.includes('mcp-conformance'));
 });
 
-test('audit Pages PR previews are scoped to Pages-owned inputs; main still publishes', () => {
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/repository-audit.yml', import.meta.url), 'utf8'));
-  const paths = workflow.on.pull_request.paths;
-  assert.deepEqual(workflow.on.push.branches, ['main']);
-  assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
-  for (const file of [
-    'scripts/audit/portal.mjs',
-    'scripts/strictdoc/verify.mjs',
-    'docs/requirements/REQUIREMENT-REGISTER.sdoc',
-    'docs/architecture/likec4/codexia.c4',
-    'scripts/graphify-pages/pack.mjs',
-    'scripts/architecture-diagrams/pack.mjs',
-    'scripts/pages-ui/navigation.mjs',
-    'scripts/pages-api/pack.mjs',
-    'scripts/ux-simulator/generate.mjs',
-    'scripts/ci/dashboard/collect.mjs',
-    'scripts/verification/artifacts/pages-smoke.mjs',
-    'scripts/ci/evidence/trace-receipt.mjs',
-    '.github/workflows/repository-audit.yml',
-    'docs/design/DEVELOPMENT-PAGES-UX.sdoc',
-    'docs/architecture/MCP-V2-MIGRATION.sdoc',
-    'docs/verification/CI-CD.sdoc',
-    'docs/design/screen-catalog.json',
-    'docs/architecture/diagrams/screen-1.mmd',
-    'docs/requirements/codexia.sgra',
-  ])
-    assert.equal(matchesWorkflowPaths(paths, [file]), true, file);
-  for (const file of [
-    'app/src/entries/desktop.tsx',
-    'modules/mcp/src/tools.ts',
-    'packages/api/src/server.ts',
-    'packages/http-contract/src/contract.tsp',
-    'deploy/ansible/deploy.yml',
-    '.github/workflows/verify.yml',
-    '.github/workflows/push-app-lifecycle.yml',
-    'scripts/ci/impact/plan.mjs',
-    'ios/CodexiaApp/Sources/Root.swift',
-  ])
-    assert.equal(matchesWorkflowPaths(paths, [file]), false, file);
-  assert.equal(
-    matchesWorkflowPaths(paths, ['packages/api/src/server.ts', 'scripts/pages-api/pack.mjs']),
-    true,
-    'mixed PR must retain Pages-owned admission',
-  );
-});
-
 test('MCP v2 migration edits select exact-source Verify trace proof', async () => {
   const file = 'docs/architecture/MCP-V2-MIGRATION.sdoc';
   assert.deepEqual((await plan([file])).tasks, ['mcp-conformance', 'coverage', 'architecture-g5', 'requirements-trace']);
@@ -357,10 +311,8 @@ test('Pages pack and deploy consume exact producer outputs across workflow attem
 test('UX projection source and Pages inputs select scoped canonical proofs', async () => {
   const { UX_PROJECTION_DOCUMENTS } = await import('../evidence/task-inputs.mjs');
   const { OPERATIONAL_ROOT_PATHS, OPERATIONAL_ROOT_PREFIXES } = await import('./plan.mjs');
-  const pagesWorkflow = parse(readFileSync(new URL('../../../.github/workflows/repository-audit.yml', import.meta.url), 'utf8'));
   assert.ok(OPERATIONAL_ROOT_PREFIXES.includes('scripts/pages-ui/'));
   assert.ok(OPERATIONAL_ROOT_PREFIXES.includes('scripts/ux-simulator/'));
-  assert.ok(matchesWorkflowPaths(pagesWorkflow.on.pull_request.paths, ['scripts/ux-simulator/generate.mjs']));
   for (const file of [
     'scripts/ux-simulator/generate.mjs',
     'scripts/ux-simulator/compare/browser.mjs',
@@ -376,7 +328,6 @@ test('UX projection source and Pages inputs select scoped canonical proofs', asy
     assert.ok(!selected.tasks.some(task => /^(?:build|oci|browser)-/u.test(task)), file);
   }
   for (const file of UX_PROJECTION_DOCUMENTS) {
-    assert.ok(matchesWorkflowPaths(pagesWorkflow.on.pull_request.paths, [file]), `Pages must rebuild from ${file}`);
     const selected = await plan([file]);
     assert.ok(selected.tasks.includes('unit-root'), file);
     assert.equal(selected.full_model_oci, file === 'app/DESIGN.md', file);
@@ -1011,8 +962,8 @@ test('operational proof remains owned by one exact-head root task and matching i
   assert.ok(!Object.hasOwn(audit.on, 'delete'));
   assert.deepEqual(audit.on.push.branches, ['main']);
   assert.equal(Object.hasOwn(audit.on, 'schedule'), false);
-  assert.ok(Object.hasOwn(audit.on, 'workflow_dispatch'));
-  assert.ok(Object.hasOwn(audit.on, 'pull_request'));
+  assert.equal(Object.hasOwn(audit.on, 'workflow_dispatch'), false);
+  assert.equal(Object.hasOwn(audit.on, 'pull_request'), false);
 });
 
 test('Mitogen launcher changes select the rootless contract on PR and main', async () => {

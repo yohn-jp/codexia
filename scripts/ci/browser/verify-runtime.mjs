@@ -18,7 +18,8 @@ const { imageDigest: expectedImageDigest } = browserRuntimeRequirements(`browser
 assert.equal(process.platform, "linux", "Browser verification requires the Linux Noble host");
 assert.notEqual(process.getuid(), 0, "Browser verification must not execute as root");
 assert.equal(process.arch, "x64", "The pinned Playwright image digest is the Linux amd64 image");
-assert.equal(process.versions.node, "24.22.3", "The browser runner must use pinned Node 24.22.3");
+const nodePin = (await readFile(resolve(root, ".node-version"), "utf8")).trim();
+assert.equal(process.versions.node, nodePin, `The browser runner must use pinned Node ${nodePin}`);
 assert.equal(
   process.env.CODEXIA_PLAYWRIGHT_IMAGE_DIGEST,
   expectedImageDigest,
@@ -42,7 +43,8 @@ assert.match(operatingSystem, /^VERSION_CODENAME="?noble"?$/mu, "The browser run
 
 const { stdout: pnpmVersionOutput } = await execFileAsync("pnpm", ["--version"], { encoding: "utf8" });
 const pnpmVersion = pnpmVersionOutput.trim();
-assert.equal(pnpmVersion, "12.21.0", "The browser runner must use pnpm 12.21.0");
+const { packageManager } = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
+assert.equal(`pnpm@${pnpmVersion}`, packageManager, `The browser runner must use ${packageManager}`);
 
 const playwrightPackage = JSON.parse(await readFile(resolve(root, "node_modules/@playwright/test/package.json"), "utf8"));
 assert.equal(playwrightPackage.version, "1.65.1", "The installed Playwright package must match the pinned browser image");

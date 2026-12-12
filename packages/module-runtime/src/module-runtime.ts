@@ -6,9 +6,11 @@ import {
   type ChangeOperation,
   type ChangeProposal,
   type HttpContribution,
+  isModuleIdentifier,
   type JobOutcome,
   type JobRequest,
   type MachineError,
+  MODULE_EFFECTS,
   type ModuleAction,
   type ModuleActionContext,
   type ModuleAvailability,
@@ -23,9 +25,13 @@ import {
   type SnapshotId,
   type SpeakerStatePort,
   snapshotKey,
+  UI_CONTRIBUTION_CONTEXTS,
+  UI_CONTRIBUTION_KINDS,
+  UI_CONTRIBUTION_SLOTS,
   type WorkerService,
 } from '@codexia/contracts';
 import { type CapabilityLease, type CapabilityProvider, SharedCapabilityPool } from './capability-pool.js';
+import { isValidHttpContributionDescriptor } from './http-descriptor.js';
 import { type ResolvedModulePlan, resolveModulePlan } from './module-plan.js';
 import { isModuleId, MODULE_IDS, ModuleRuntimeError } from './runtime-error.js';
 import { type WorkerJobLifecycleListener, WorkerSupervisor, type WorkerSupervisorOptions } from './worker-supervisor.js';
@@ -160,11 +166,6 @@ function actionIdFor(module: ModuleId | 'core', action: ModuleAction): string {
   return action.id.startsWith(`${module}.`) ? action.id : `${module}.${action.id}`;
 }
 
-function safeHttpPath(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 512 || value.startsWith('/')) return false;
-  return value.split('/').every(segment => segment.length > 0 && segment !== '.' && segment !== '..' && /^[A-Za-z0-9._:-]+$/.test(segment));
-}
-
 function httpFailure(status: number, code: string, message: string): Response {
   return Response.json({ error: machineError(code, message) }, { status });
 }
@@ -186,8 +187,8 @@ function invalidAction(action: ModuleAction): void {
     !action ||
     typeof action !== 'object' ||
     typeof action.id !== 'string' ||
-    !/^[A-Za-z0-9._:-]{1,128}$/.test(action.id) ||
-    !['read', 'propose', 'compute'].includes(action.effect) ||
+    !isModuleIdentifier(action.id) ||
+    !(MODULE_EFFECTS as readonly string[]).includes(action.effect) ||
     typeof action.inputSchema?.parse !== 'function' ||
     typeof action.outputSchema?.parse !== 'function' ||
     typeof action.invoke !== 'function'
@@ -275,16 +276,16 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
     if (
       !contribution ||
       contribution.module !== expected.id ||
-      !/^[A-Za-z0-9._:-]{1,128}$/.test(contribution.id) ||
-      !['editor', 'dock', 'inspection', 'review', 'settings'].includes(contribution.slot) ||
+      !isModuleIdentifier(contribution.id) ||
+      !(UI_CONTRIBUTION_SLOTS as readonly string[]).includes(contribution.slot) ||
       (contribution.contractVersion !== undefined && contribution.contractVersion !== 1) ||
-      (contribution.kind !== undefined && !['panel', 'editor-adornment', 'context-action'].includes(contribution.kind)) ||
+      (contribution.kind !== undefined && !(UI_CONTRIBUTION_KINDS as readonly string[]).includes(contribution.kind)) ||
       (contribution.contexts !== undefined &&
         (!Array.isArray(contribution.contexts) ||
           contribution.contexts.length === 0 ||
           contribution.contexts.length > 3 ||
           new Set(contribution.contexts).size !== contribution.contexts.length ||
-          contribution.contexts.some(context => !['workspace', 'editor', 'reading'].includes(context)))) ||
+          contribution.contexts.some(context => !(UI_CONTRIBUTION_CONTEXTS as readonly string[]).includes(context)))) ||
       (contribution.multipleInstances !== undefined && typeof contribution.multipleInstances !== 'boolean') ||
       typeof contribution.title !== 'string' ||
       contribution.title.length > 256 ||
@@ -299,23 +300,7 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
   const httpPaths = new Map<string, Set<string>>();
   for (const contribution of definition.http ?? []) {
     const methods = contribution?.methods;
-    if (
-      !contribution ||
-      typeof contribution.id !== 'string' ||
-      !/^[A-Za-z0-9._:-]{1,128}$/.test(contribution.id) ||
-      !safeHttpPath(contribution.path) ||
-      !Array.isArray(methods) ||
-      methods.length === 0 ||
-      methods.length > 4 ||
-      methods.some(method => !['GET', 'HEAD', 'POST', 'DELETE'].includes(method)) ||
-      new Set(methods).size !== methods.length ||
-      !['owner', 'public'].includes(contribution.access) ||
-      !['read', 'compute', 'propose'].includes(contribution.effect) ||
-      (contribution.access === 'public' && contribution.effect !== 'read') ||
-      (contribution.effect === 'compute' && methods.some(method => method === 'GET' || method === 'HEAD')) ||
-      typeof contribution.handle !== 'function' ||
-      httpIds.has(contribution.id)
-    ) {
+    if (!isValidHttpContributionDescriptor(contribution) || typeof contribution.handle !== 'function' || httpIds.has(contribution.id)) {
       throw new ModuleRuntimeError('invalid_module_definition', `Module ${expected.id} declares an invalid HTTP contribution`);
     }
     const routeMethods = httpPaths.get(contribution.path) ?? new Set<string>();

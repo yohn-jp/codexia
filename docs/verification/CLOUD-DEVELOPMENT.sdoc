@@ -86,7 +86,7 @@ TITLE: 開発時の検証と追加サービス
 [TEXT]
 MID: 9e92afa98b22fc2256a3eddf87b032d0
 STATEMENT: >>>
-通常のセッションは準備済みのNode/pnpmでAGENTS.mdの影響範囲に応じた検証コマンドを実行する。Cloudのコマンド実行プロセスでPATHが引き継がれる保証はないため、検証・監査コマンドは `bash scripts/dev/exec.sh pnpm test` のように共通入口から実行する。この入口は既存 `env.sh` を読み込み、Verifyの固定NodeとpackageManagerのpnpmを照合してから同じ引数でコマンドを実行する。未準備・不一致の場合はテストを開始せず理由付きで停止する。新規シェルで環境が引き継がれない場合は `source "$HOME/.local/share/codexia-dev/env.sh"` を使用する。branch切替やlockfile変更後は `bash scripts/dev/setup.sh` で再照合する。エージェントが独自にNodeの版を選択したりlockfileを更新したりしない。
+通常のセッションは準備済みのNode/pnpmでAGENTS.mdの影響範囲に応じた検証コマンドを実行する。Cloudのコマンド実行プロセスでPATHが引き継がれる保証はないため、検証・監査コマンドは `bash scripts/dev/exec.sh pnpm test` のように共通入口から実行する。この入口は既存 `env.sh` を読み込み、`.node-version` の固定NodeとpackageManagerのpnpmを照合してから同じ引数でコマンドを実行する。未準備・不一致の場合はテストを開始せず理由付きで停止する。新規シェルで環境が引き継がれない場合は `source "$HOME/.local/share/codexia-dev/env.sh"` を使用する。branch切替やlockfile変更後は `bash scripts/dev/setup.sh` で再照合する。エージェントが独自にNodeの版を選択したりlockfileを更新したりしない。
 
 RTKが利用できる場合は `rtk git status`、`rtk pnpm list`、`rtk test pnpm test` 等を探索・日常検証の出力削減に使う。仕様、レビュー対象diff、機械可読出力、失敗原因、正式な検証証拠は原文を用いる。失敗した副作用のある処理を圧縮の解除だけを目的に再実行しない。`rtk gain` は推定出力削減量の観測に使用し、総消費トークンの実測とは区別する。RTKのHook登録、API Proxy、MCP、独自フィルターは導入しない。`RTK_TELEMETRY=off` を設定する。
 

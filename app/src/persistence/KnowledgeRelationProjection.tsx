@@ -4,19 +4,10 @@ import { api, type PersistenceNodeRead } from '../api';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './KnowledgeContextInspector.css';
+import { knowledgeStatusLabel } from './knowledge-status-label';
 
 const MAX_VISIBLE_RELATIONS = 40;
 const actionButtonClass = `${styles.button} ${styles.actionButton}`;
-
-function statusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    proposed: '候補',
-    confirmed: '確認済み',
-    rejected: '却下',
-    retired: '退役',
-  };
-  return `${status} · ${labels[status] ?? '状態を確認'}`;
-}
 
 function endpointName(id: KnowledgeNodeId, nodesById: Map<KnowledgeNodeId, KnowledgeNode>): string {
   return nodesById.get(id)?.name ?? '未取得のKnowledge';
@@ -156,7 +147,7 @@ export function KnowledgeRelationProjection({
           {visibleRelations.map(relation => {
             const source = nodesById.get(relation.sourceId);
             const target = nodesById.get(relation.targetId);
-            const relationStatus = statusLabel(relation.status);
+            const relationStatus = knowledgeStatusLabel(relation.status);
             return (
               <li className={`kci__graph-row ${styles.graphRow}`} data-status={relation.status} key={relation.id}>
                 <span className={styles.visuallyHidden}>
@@ -309,7 +300,7 @@ export function KnowledgeRelationProjection({
                 </div>
                 <div className={styles.factRow}>
                   <dt className={styles.factTerm}>状態</dt>
-                  <dd className={styles.factValue}>{statusLabel(peek.node.status)}</dd>
+                  <dd className={styles.factValue}>{knowledgeStatusLabel(peek.node.status)}</dd>
                 </div>
                 <div className={styles.factRow}>
                   <dt className={styles.factTerm}>別名</dt>
@@ -324,7 +315,7 @@ export function KnowledgeRelationProjection({
                 <ul className={styles.neighborAliases}>
                   {peek.aliases.map(alias => (
                     <li key={alias.id}>
-                      {alias.surface} · {statusLabel(alias.status)}
+                      {alias.surface} · {knowledgeStatusLabel(alias.status)}
                     </li>
                   ))}
                 </ul>
@@ -339,7 +330,7 @@ export function KnowledgeRelationProjection({
                   {peek.relations.map(relation => (
                     <li key={relation.id}>
                       {endpointName(relation.sourceId, nodesById)} → {relation.type} → {endpointName(relation.targetId, nodesById)} ·{' '}
-                      {statusLabel(relation.status)}
+                      {knowledgeStatusLabel(relation.status)}
                     </li>
                   ))}
                 </ul>

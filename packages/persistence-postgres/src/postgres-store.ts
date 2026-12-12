@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   assertProjectPath,
+  isHierarchyKind,
   isPublishingRecordKey,
   NLP_FEATURE_SETTINGS_KEY,
   NLP_LEGACY_FEATURE_SETTINGS_PATH,
@@ -86,6 +87,7 @@ import {
   type UpdateProjectCommand,
 } from '@codexia/persistence-contracts';
 import { Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
+import { isLiveKnowledgeAlias, isLiveKnowledgeRelation } from './knowledge-merge/conflicts.js';
 import { applyKnowledgeMerge, knowledgeMergeOperation, planKnowledgeMerge, shouldGenerateSourceNameAlias } from './knowledge-merge.js';
 
 type DbRow = QueryResultRow;
@@ -527,11 +529,9 @@ function knowledgeMergeWriteSet(command: KnowledgeMergeChangeCommand): readonly 
   return [
     { resource: 'knowledge_node', id: command.sourceId },
     { resource: 'knowledge_node', id: command.targetId },
-    ...sourceAliases.filter(alias => alias.status !== 'retired').map(alias => ({ resource: 'knowledge_alias' as const, id: alias.id })),
+    ...sourceAliases.filter(isLiveKnowledgeAlias).map(alias => ({ resource: 'knowledge_alias' as const, id: alias.id })),
     ...generatedAlias,
-    ...sourceRelations
-      .filter(relation => relation.status !== 'retired' && relation.status !== 'rejected')
-      .map(relation => ({ resource: 'knowledge_relation' as const, id: relation.id })),
+    ...sourceRelations.filter(isLiveKnowledgeRelation).map(relation => ({ resource: 'knowledge_relation' as const, id: relation.id })),
     ...sourceMentions
       .filter(mention => !targetMentions.some(target => target.evidenceId === mention.evidenceId))
       .map(mention => ({ resource: 'mention_link' as const, id: `${mention.evidenceId}:${command.targetId}` })),
@@ -2625,7 +2625,7 @@ class PostgresTransaction implements PersistenceTransaction {
     if (
       !documentId ||
       kind !== command.kind ||
-      !['volume', 'chapter', 'scene'].includes(kind) ||
+      !isHierarchyKind(kind) ||
       typeof logicalId !== 'string' ||
       !/^[A-Za-z0-9_-]{1,128}$/u.test(logicalId) ||
       (kind !== 'volume' && !volume) ||
