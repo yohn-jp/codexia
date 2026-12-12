@@ -32,7 +32,7 @@ jobs:
   publish:
     name: Publish ${{ matrix.profile }}
     needs: verify-source
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -52,7 +52,6 @@ jobs:
           node-version: '24.22.3'
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - uses: docker/setup-buildx-action@v4.4.1
       - name: Validate release tag and determine image
         id: image
         shell: bash
@@ -69,21 +68,22 @@ jobs:
           echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
       - name: Build and verify the exact release image against PostgreSQL
         env:
-          OCI_ENGINE: docker
+          OCI_ENGINE: podman
           CODEXIA_PROFILE: ${{ matrix.profile }}
           CODEXIA_OCI_IMAGE: codexia-ci:${{ matrix.profile }}
         run: |
           bash scripts/verification/runtime/oci.sh
-          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$CODEXIA_OCI_IMAGE")" = linux/amd64
+          test "$(podman image inspect --format '{{.Os}}/{{.Architecture}}' "$CODEXIA_OCI_IMAGE")" = linux/amd64
       - name: Recheck immutable tag before publication
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/components/verify-source.mjs
-      - uses: docker/login-action@v4.8.0
+      - name: Log in to GHCR with rootless Podman
+        uses: ./.github/actions/product-podman
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry-login: 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish verified image
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,7 +92,10 @@ jobs:
           PROFILE: ${{ matrix.profile }}
         run: |
           node scripts/verification/artifacts/unpublished-image.mjs
-          docker tag "codexia-ci:$PROFILE" "$IMAGE:$TAG"
-          docker push "$IMAGE:$TAG"
-          docker buildx imagetools inspect "$IMAGE:$TAG"
+          source scripts/shared/podman.sh
+          tested_id="$(podman image inspect --format '{{.Id}}' "codexia-ci:$PROFILE")"
+          codexia_podman_push_tag "codexia-ci:$PROFILE" "$IMAGE:$TAG" "$RUNNER_TEMP/published-digest"
+          digest="$(cat "$RUNNER_TEMP/published-digest")"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          test "$(codexia_podman_pull_digest_id "$IMAGE@$digest")" = "$tested_id"
           echo "Published $IMAGE:$TAG from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

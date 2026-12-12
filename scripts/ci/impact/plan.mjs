@@ -32,6 +32,7 @@ import { createWorkspaceGraph } from './workspace-graph.mjs';
 
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
+  'scripts/shared/podman.sh',
   '.dockerignore',
   '.github/workflows/full-model-oci-acceptance.yml',
   'Dockerfile',

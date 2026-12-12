@@ -198,7 +198,7 @@ function httpsRequest(url, { method = "GET", headers = {}, body, ca = readFixtur
         reject(error);
       }
     });
-    request.on("error", reject);
+    request.on("error", (error) => reject(new Error(`HTTPS ${method} ${new URL(url).pathname} failed: ${error.message}`, { cause: error })));
     request.end(body);
   });
 }
