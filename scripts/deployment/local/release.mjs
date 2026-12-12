@@ -367,7 +367,7 @@ export function ghAttestationVerifier({ run, repository, signerWorkflow = `${rep
     let stdout;
     try {
       stdout = await run('gh', ['attestation', 'verify', manifestPath, '--bundle', bundlePath, '--repo', repository,
-        '--signer-workflow', signerWorkflow, '--source-digest', sourceSha, '--deny-self-hosted-runners', '--format', 'json'],
+        '--signer-workflow', signerWorkflow, '--source-ref', 'refs/heads/main', '--source-digest', sourceSha, '--deny-self-hosted-runners', '--format', 'json'],
       { timeoutMs: 120_000, cwd: path.dirname(manifestPath) });
     } catch (error) {
       if (error instanceof BootstrapReleaseError && error.code === 'RELEASE_TRUST_UNAVAILABLE') throw error;

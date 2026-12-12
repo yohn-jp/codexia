@@ -1,0 +1,6 @@
+#!/bin/sh
+# 削除・更新前に、導入入口のhost.lock配下であることだけを確認する。
+set -e
+case "$1" in remove|upgrade|deconfigure) ;; *) exit 0 ;; esac
+guard=/usr/lib/codexia-bootstrap/host-lock-guard.py
+[ ! -x "$guard" ] || "$guard"

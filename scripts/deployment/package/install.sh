@@ -4,7 +4,7 @@
 # rootで実行するのは、Ubuntuアーカイブの署名済みパッケージ、検証済みの.deb（maintainer scriptは対象OS確認のみ）、
 # およびその.debが同梱する固定版の補助スクリプトだけである。
 #
-#   sudo ./install.sh --repository <owner>/codexia [--release-tag bootstrap-vX.Y.Z] [--repository-id <id> --owner-id <id>]
+#   sudo ./install.sh --repository <owner>/codexia [--package-tag bootstrap-package-vX.Y.Z] [--release-tag <製品配備Manifestのtag>] [--repository-id <id> --owner-id <id>]
 #   sudo ./install.sh --repository <owner>/codexia --remove
 #   隔離検証VM専用: --isolated-vm-deb <path>（PR Artifact。Attestationを検証しない。本番認定ではない）
 set -euo pipefail
@@ -17,12 +17,13 @@ readonly GITHUB_API=https://api.github.com
 repository=""
 repository_id=""
 owner_id=""
-release_tag=""
+package_tag=""
 isolated_deb=""
 create_account=false
 switch_sudo=false
 remove=false
 start=true
+locked=false
 passthrough=()
 work=""
 deb=""
@@ -37,19 +38,19 @@ parse_arguments() {
       --repository) [[ $# -ge 2 ]] || die "--repository に <owner>/codexia を指定する"; repository="$2"; shift 2 ;;
       --repository-id) [[ $# -ge 2 ]] || die "--repository-id が必要"; repository_id="$2"; shift 2 ;;
       --owner-id) [[ $# -ge 2 ]] || die "--owner-id が必要"; owner_id="$2"; shift 2 ;;
-      --release-tag) [[ $# -ge 2 ]] || die "--release-tag に tag を指定する"; release_tag="$2"; shift 2 ;;
+      --package-tag) [[ $# -ge 2 ]] || die "--package-tag に tag を指定する"; package_tag="$2"; shift 2 ;;
       --isolated-vm-deb) [[ $# -ge 2 ]] || die "--isolated-vm-deb に .deb を指定する"; isolated_deb="$2"; shift 2 ;;
       --create-service-account) create_account=true; shift ;;
       --switch-sudo-ws) switch_sudo=true; shift ;;
       --remove) remove=true; shift ;;
       --no-start) start=false; shift ;;
-      --locked) shift ;;
+      --locked) locked=true; shift ;;
       --) shift; passthrough+=("$@"); break ;;
       *) passthrough+=("$1"); shift ;;
     esac
   done
   [[ "$repository" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/codexia$ ]] || die "--repository <owner>/codexia が必要（資格・URL・別hostは受け付けない）"
-  [[ -z "$release_tag" || "$release_tag" =~ ^bootstrap-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--release-tag は bootstrap-vX.Y.Z の形式で指定する"
+  [[ -z "$package_tag" || "$package_tag" =~ ^bootstrap-package-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--package-tag は bootstrap-package-vX.Y.Z の形式で指定する"
   [[ -z "$repository_id$owner_id" || ( "$repository_id" =~ ^[1-9][0-9]*$ && "$owner_id" =~ ^[1-9][0-9]*$ ) ]] || die "--repository-id と --owner-id は数値で同時に指定する"
 }
 
@@ -81,17 +82,17 @@ json() { python3 -c 'import json,sys; v=json.load(sys.stdin)
 for key in sys.argv[1].split("."): v=v[int(key)] if key.isdigit() else v[key]
 print(v)' "$1"; }
 
-resolve_release_tag() {
-  [[ -z "$release_tag" ]] || return 0
-  release_tag="$(api "repos/$repository/releases?per_page=100" | python3 -c '
+resolve_package_tag() {
+  [[ -z "$package_tag" ]] || return 0
+  package_tag="$(api "repos/$repository/releases?per_page=100" | python3 -c '
 import json, re, sys
 for release in json.load(sys.stdin):
-    match = re.fullmatch(r"bootstrap-v([0-9]+\.[0-9]+\.[0-9]+)", release["tag_name"])
+    match = re.fullmatch(r"bootstrap-package-v([0-9]+\.[0-9]+\.[0-9]+)", release["tag_name"])
     names = {asset["name"] for asset in release.get("assets", [])}
     if match and not release["draft"] and not release["prerelease"] and f"codexia-bootstrap_{match[1]}_amd64.deb" in names:
         print(release["tag_name"]); break
 else:
-    sys.exit(1)')" || die "公開Bootstrap Releaseを取得できない（$repository）。--release-tag で指定できる"
+    sys.exit(1)')" || die "公開Bootstrap Releaseを取得できない（$repository）。--package-tag で指定できる"
 }
 
 # 検証前の成果物をdpkgへ渡さない。署名者は対象repositoryのmain上の署名workflow、承認するsourceはReleaseのtagが指すmain上のcommit、
@@ -100,6 +101,7 @@ download_and_verify() {
   work="$(mktemp -d /var/tmp/codexia-install.XXXXXX)"
   chmod 0755 "$work"
   if [[ -n "$isolated_deb" ]]; then
+    [[ -f /etc/codexia/isolated-vm && ! -L /etc/codexia/isolated-vm ]] || die "--isolated-vm-deb は隔離検証VMの印（/etc/codexia/isolated-vm）がある環境でだけ使える"
     [[ -f "$isolated_deb" ]] || die "--isolated-vm-deb のファイルがない"
     note "隔離検証VM専用: Attestationを検証しない（本番認定ではない）"
     cp -- "$isolated_deb" "$work/package.deb"
@@ -107,12 +109,12 @@ download_and_verify() {
     [[ "$(dpkg-deb -f "$deb" Package Architecture | tr '\n' ' ')" == "Package: codexia-bootstrap Architecture: amd64 " ]] || die ".debのPackage/Architectureが不正"
     return
   fi
-  resolve_release_tag
-  local version="${release_tag#bootstrap-v}" base="$GITHUB_WEB/$repository/releases/download/$release_tag" name ref sha status official_repo official_id official_owner claims
+  resolve_package_tag
+  local version="${package_tag#bootstrap-package-v}" base="$GITHUB_WEB/$repository/releases/download/$package_tag" name ref sha status official_repo official_id official_owner claims
   name="codexia-bootstrap_${version}_amd64.deb"
   fetch "$base/$name" "$work/$name" || die "$name を取得できない"
   fetch "$base/$name.sigstore.json" "$work/$name.sigstore.json" || die "Attestation を取得できない"
-  ref="$(api "repos/$repository/git/ref/tags/$release_tag")"
+  ref="$(api "repos/$repository/git/ref/tags/$package_tag")"
   [[ "$(printf '%s' "$ref" | json object.type)" == commit ]] || die "Release tag が commit を指していない"
   sha="$(printf '%s' "$ref" | json object.sha)"
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "Release tag のcommitを確認できない"
@@ -183,20 +185,32 @@ ensure_ansible() {
     install -d -m 0755 /opt/codexia
     bash "$PACKAGE_ROOT/scripts/shared/python-env.sh" create python3 "$ANSIBLE_ENV" -r "$PACKAGE_ROOT/deploy/ansible/requirements.txt"
   fi
-  [[ "$("$ANSIBLE_ENV/bin/ansible-playbook" --version 2>/dev/null | head -n 1)" == "ansible-playbook [core 2.21.6]" ]] || die "Ansibleのversionが固定値と一致しない"
+  local pinned
+  pinned="$(sed -n 's/^ansible-core==\(.*\)$/\1/p' "$PACKAGE_ROOT/deploy/ansible/requirements.txt")"
+  [[ "$("$ANSIBLE_ENV/bin/ansible-playbook" --version 2>/dev/null | head -n 1)" == "ansible-playbook [core $pinned]" ]] || die "Ansibleのversionが固定値と一致しない"
+}
+
+# 検証済み.debが同梱するガードで、このプロセスの祖先がhost.lockを保持していることをkernelの/proc/locksから確認する。
+assert_host_lock_held() {
+  local guard="$work/host-lock-guard.py"
+  dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/lib/codexia-bootstrap/host-lock-guard.py >"$guard"
+  python3 -I "$guard"
 }
 
 # 取得・検証・導入・削除・ホスト準備は、この関数の中だけで、取得済みのhost.lock配下で実行する。
 locked_work() {
   if [[ "$remove" == true ]]; then
+    [[ -x "$PACKAGE_ROOT/host-lock-guard.py" ]] && "$PACKAGE_ROOT/host-lock-guard.py"
     note "codexia-bootstrap を削除する（DB・State・資格・原稿・稼働中の製品は対象外）"
     DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq codexia-bootstrap
     return
   fi
   download_and_verify
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$deb"
+  assert_host_lock_held
+  # ホスト変更を伴う承認は、パッケージを導入する前に済ませる（拒否したらapt/dpkgは何も変更しない）。
   ensure_original_sudo
   ensure_service_account
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$deb"
   ensure_ansible
 }
 
@@ -232,7 +246,7 @@ except (OSError, RuntimeError) as error:
 finally:
     os.seteuid(0); os.setegid(0)
 os.set_inheritable(fd, True)
-raise SystemExit(subprocess.run(["/usr/bin/bash", script, "--locked", *args], pass_fds=(fd,), env={**os.environ, "CODEXIA_INSTALL_LOCKED": "1"}).returncode)
+raise SystemExit(subprocess.run(["/usr/bin/bash", script, "--locked", *args], pass_fds=(fd,)).returncode)
 PY
 }
 
@@ -242,7 +256,7 @@ main() {
   trap cleanup EXIT
   parse_arguments "$@"
   check_start
-  if [[ "${CODEXIA_INSTALL_LOCKED:-}" == 1 ]]; then
+  if [[ "$locked" == true ]]; then
     locked_work
     return
   fi
@@ -251,7 +265,7 @@ main() {
   [[ "$remove" == false && "$start" == true ]] || return 0
   trap - EXIT; cleanup
   note "導入が完了した。続けて初回配備（Bootstrap）を開始する"
-  exec /usr/bin/codexia-bootstrap run --repository "$repository" "${passthrough[@]}" <"$approval_tty"
+  exec /usr/bin/codexia-bootstrap run --repository "$repository" ${repository_id:+--repository-id "$repository_id" --owner-id "$owner_id"} "${passthrough[@]}" <"$approval_tty"
 }
 
 if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then main "$@"; fi

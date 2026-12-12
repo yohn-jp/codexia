@@ -11,6 +11,7 @@ exec docker run --rm -v "$debs:/pkg:ro" -v "$here:/installer:ro" -v "$logs:/logs
 export DEBIAN_FRONTEND=noninteractive SUDO_USER=ops
 apt-get update -qq >/dev/null
 useradd --uid 2000 --create-home ops
+mkdir -p /etc/codexia && : >/etc/codexia/isolated-vm
 install_entry() { bash /installer/install.sh --repository example/codexia --isolated-vm-deb /pkg/*.deb --no-start "$@"; }
 if [[ "$MODE" == expect-reject ]]; then
   ! install_entry --create-service-account >/logs/reject.log 2>&1
@@ -31,6 +32,11 @@ pinned="$(python3 -c "import json;print(json.load(open(\"/usr/lib/codexia-bootst
 [[ "$(/usr/lib/codexia-bootstrap/node/bin/node --version)" == "v$pinned" ]]
 # 同じ入口の再実行（更新経路）は、サービスアカウント所有のhost.lockを作成・取得して全体を実行する。
 install_entry >/logs/update.log 2>&1
+dpkg --verify codexia-bootstrap
+# 導入入口を介さない直接のapt/dpkgによる再導入・削除は、host.lockの保持者の配下でないため拒否される。
+! apt-get install -y -qq --reinstall /pkg/*.deb >/logs/direct-reinstall.log 2>&1
+! apt-get remove -y -qq codexia-bootstrap >/logs/direct-remove.log 2>&1
+grep -q "host.lock" /logs/direct-reinstall.log /logs/direct-remove.log
 dpkg --verify codexia-bootstrap
 # 稼働中の配備がhost.lockを保持している間は、更新が何も変えずに停止する。
 uid="$(id -u codexia)"

@@ -11,11 +11,24 @@ on:
       - scripts/deployment/preflight/**
       - scripts/deployment/lifecycle/**
       - scripts/deployment/admission/**
-      - scripts/release/**
+      - scripts/release/frontend/**
+      - scripts/ci/evidence/terminal-prompts.mjs
       - scripts/shared/python-env.sh
-      - deploy/**
+      - deploy/ansible/**
+      - deploy/backup/**
+      - deploy/postgres/**
+      - deploy/cloudflare/**
+      - packages/persistence-postgres/schema/**
+      - packages/api/src/auth-schema.ts
+      - packages/api/package.json
+      - packages/http-contract/src/main.tsp
+      - edge/frontend/package.json
+      - edge/frontend/pnpm-lock.yaml
+      - edge/frontend/wrangler.jsonc
+      - .node-version
       - package.json
       - pnpm-lock.yaml
+      - pnpm-workspace.yaml
       - .github/workflows/bootstrap-package.yml
   workflow_dispatch:
     inputs:
@@ -34,6 +47,8 @@ jobs:
     name: Build the Bootstrap .deb
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -54,11 +69,15 @@ jobs:
           version="$(printf %s "$VERSION" | tr + "~")"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(~pr[0-9]+)?$ ]]
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" node scripts/deployment/package/build-deb.mjs --version "$version" --out "$RUNNER_TEMP/deb"
-          ls -l "$RUNNER_TEMP/deb"
+          cp scripts/deployment/package/install.sh "$RUNNER_TEMP/deb/install.sh"
+          (cd "$RUNNER_TEMP/deb" && sha256sum -- *.deb install.sh | tee "$RUNNER_TEMP/deb.sha256")
+          echo "sha256=$(sha256sum "$RUNNER_TEMP"/deb/*.deb | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: codexia-bootstrap-deb
-          path: ${{ runner.temp }}/deb/*.deb
+          path: |
+            ${{ runner.temp }}/deb/*.deb
+            ${{ runner.temp }}/deb/install.sh
           if-no-files-found: error
   verify:
     name: Install the same .deb on clean Ubuntu
@@ -86,7 +105,7 @@ jobs:
             ${{ runner.temp }}/logs-reject
   publish:
     name: Attest and publish the verified bytes
-    needs: verify
+    needs: [build, verify]
     if: github.event_name == 'workflow_dispatch' && inputs.release_version != '' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -102,14 +121,18 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         id: attest
         with:
-          subject-path: ${{ runner.temp }}/deb/*.deb
+          subject-path: |
+            ${{ runner.temp }}/deb/*.deb
+            ${{ runner.temp }}/deb/install.sh
       - name: Publish an immutable Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: bootstrap-v${{ inputs.release_version }}
+          TAG: bootstrap-package-v${{ inputs.release_version }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          VERIFIED_SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
           set -euo pipefail
           deb="$(ls "$RUNNER_TEMP"/deb/*.deb)"
+          [[ "$(sha256sum "$deb" | cut -d' ' -f1)" == "$VERIFIED_SHA256" ]] || { echo "検証したバイト列と公開対象が一致しない" >&2; exit 1; }
           cp "$BUNDLE" "$deb.sigstore.json"
-          gh release create "$TAG" "$deb" "$deb.sigstore.json" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "Codexia Bootstrap CLI (Ubuntu 26.04 amd64)"
+          gh release create "$TAG" "$deb" "$deb.sigstore.json" "$RUNNER_TEMP/deb/install.sh" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "Codexia Bootstrap CLI (Ubuntu 26.04 amd64)"

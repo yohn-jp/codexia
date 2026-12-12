@@ -120,12 +120,16 @@ for (const playbook of readdirSync(path.join(root, 'deploy/ansible')).filter(nam
 mkdirSync(path.join(stage, 'usr/bin'), { recursive: true });
 copyFileSync(path.join(here, 'bin/codexia-bootstrap'), path.join(stage, 'usr/bin/codexia-bootstrap'));
 chmodSync(path.join(stage, 'usr/bin/codexia-bootstrap'), 0o755);
+copyFileSync(path.join(here, 'host-lock-guard.py'), path.join(stage, prefix, 'host-lock-guard.py'));
+chmodSync(path.join(stage, prefix, 'host-lock-guard.py'), 0o755);
 mkdirSync(path.join(stage, 'DEBIAN'));
 // dpkg --verify が整合性（欠落・改変）を判定できるよう通常ファイルのmd5sumsを同梱する。
 const sums = execFileSync('find', ['usr', '-type', 'f', '-print0'], { cwd: stage }).toString().split('\0').filter(Boolean).sort();
 writeFileSync(path.join(stage, 'DEBIAN/md5sums'), sums.map(file => `${createHash('md5').update(readFileSync(path.join(stage, file))).digest('hex')}  ${file}`).join('\n') + '\n');
-copyFileSync(path.join(here, 'debian/preinst'), path.join(stage, 'DEBIAN/preinst'));
-chmodSync(path.join(stage, 'DEBIAN/preinst'), 0o755);
+for (const script of ['preinst', 'prerm']) {
+  copyFileSync(path.join(here, 'debian', script), path.join(stage, 'DEBIAN', script));
+  chmodSync(path.join(stage, 'DEBIAN', script), 0o755);
+}
 writeFileSync(
   path.join(stage, 'DEBIAN/control'),
   [
