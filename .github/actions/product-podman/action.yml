@@ -1,0 +1,23 @@
+name: Local rootless product Podman
+description: Verify the product OCI engine and optionally authenticate to GHCR on this runner
+inputs:
+  registry-login:
+    description: Authenticate using the caller-provided GHCR_TOKEN environment variable
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        REGISTRY_LOGIN: ${{ inputs.registry-login }}
+      run: |
+        set -euo pipefail
+        source "$GITHUB_ACTION_PATH/../../../scripts/shared/podman.sh"
+        codexia_podman_require_local_rootless
+        case "$REGISTRY_LOGIN" in
+          true) codexia_podman_login_ghcr ;;
+          false) ;;
+          *) exit 2 ;;
+        esac
+        podman version
