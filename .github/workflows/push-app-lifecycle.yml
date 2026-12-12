@@ -112,20 +112,14 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24.22.3'
-      - name: Resolve immutable SSHFS image cache identity
-        id: sshfs-base
+      - name: Install frozen CI evidence artifact reader
+        if: github.event_name == 'pull_request'
+        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+      - name: Build or reuse and smoke-test SSHFS image with fresh credentials
         env:
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash deploy/fixtures/sshfs-server/build.sh --cache-key
-      - name: Restore or save validated SSHFS content cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/lifecycle-sshfs-cache
-          key: ${{ steps.sshfs-base.outputs.key }}
-      - name: Build or reuse and smoke-test SSHFS image with temporary SSH credentials
-        env:
-          CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          CODEXIA_SSHFS_CACHE_DIR: ${{ runner.temp }}/lifecycle-sshfs-cache
+          CODEXIA_LIFECYCLE_PR: ${{ github.event.pull_request.number || '' }}
+          GH_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: bash deploy/fixtures/sshfs-server/build.sh
       - name: Upload immutable producer archive and manifest
         id: archive

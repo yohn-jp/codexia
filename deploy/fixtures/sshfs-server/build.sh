@@ -22,25 +22,15 @@ let raw="";process.stdin.on("data",c=>raw+=c).on("end",()=>{
   console.log(hit.startsWith("docker.io/")?hit:"docker.io/library/"+hit);
 })')"
 [[ "$pinned_base" =~ ^docker.io/library/debian@sha256:[0-9a-f]{64}$ ]]
-if [[ "${1:-}" == --cache-key ]]; then
-  : "${GITHUB_OUTPUT:?}"
-  content_digest="$(sha256sum deploy/fixtures/sshfs-server/Dockerfile deploy/fixtures/sshfs-server/entrypoint.sh deploy/fixtures/sshfs-server/build.sh scripts/shared/podman.sh | sha256sum | cut -d ' ' -f 1)"
-  [[ "$content_digest" =~ ^[0-9a-f]{64}$ ]]
-  printf 'key=sshfs-v1-amd64-%s-%s\n' "${pinned_base##*sha256:}" "$content_digest" >> "$GITHUB_OUTPUT"
-  exit 0
-fi
-[[ $# == 0 ]] || { echo 'Unsupported SSHFS fixture builder option' >&2; exit 2; }
 image="codexia-sshfs-fixture:ci-$CODEXIA_LIFECYCLE_SOURCE_SHA"
 context=deploy/fixtures/sshfs-server
-# A repository/ref-scoped GitHub cache can hold a previously verified immutable
-# image. The cached source/run receipt must still bind the same Dockerfile,
-# entrypoint and pulled base digest. Never restore private keys or skip the
-# fresh SSH/health smoke proof on cache hits.
-cache_dir="${CODEXIA_SSHFS_CACHE_DIR:-}"
+# Reuse only a previously smoke-tested immutable artifact from this exact PR.
+# The read-only selector verifies its original run/job/digest and current input
+# hashes. Every run generates new SSH credentials and repeats the live smoke.
 cache_reused=false
-if [[ -n "$cache_dir" && -f "$cache_dir/manifest.json" && -f "$cache_dir/sshfs-fixture.tar" ]]; then
-  cached_identity=""
-  if cached_identity="$(node scripts/verification/artifacts/sshfs-fixture.mjs cache "$cache_dir" "$pinned_base")"; then
+if [[ -n "${GH_TOKEN:-}" && -n "${GITHUB_HEAD_REF:-}" ]]; then
+  cache_dir="$RUNNER_TEMP/lifecycle-sshfs-reuse"
+  if cached_identity="$(node scripts/verification/artifacts/sshfs-fixture.mjs restore "$cache_dir" "$pinned_base")"; then
     read -r cached_image cached_id <<< "$cached_identity"
     if podman load --input "$cache_dir/sshfs-fixture.tar" >/dev/null 2>&1 &&
        [[ "$(podman image inspect "$cached_image" --format '{{.Id}}' 2>/dev/null)" == "$cached_id" ]]; then
@@ -108,11 +98,4 @@ value = {
 (folder / 'manifest.json').write_text(json.dumps(value, indent=2) + '\n')
 PY
 node scripts/verification/artifacts/sshfs-fixture.mjs "$work"
-# The cache action writes only after this fresh health/SSH smoke and source proof.
-# Cache entries contain no private keys; the run-specific artifact remains separate.
-if [[ -n "$cache_dir" && ! -e "$cache_dir/manifest.json" ]]; then
-  mkdir -p "$cache_dir"
-  cp --reflink=auto "$work/sshfs-fixture.tar" "$cache_dir/sshfs-fixture.tar"
-  cp "$work/manifest.json" "$cache_dir/manifest.json"
-fi
-echo "Prebuilt SSHFS fixture validated: $image (cached=$cache_reused)"
+echo "Prebuilt SSHFS fixture validated: $image (reused=$cache_reused)"

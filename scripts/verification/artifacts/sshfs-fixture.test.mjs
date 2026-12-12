@@ -33,12 +33,8 @@ test('only a complete exact-run, digest-bound prebuilt fixture is accepted', asy
   await save(manifest);
   assert.deepEqual(await verifyFixtureArtifact(dir, identity, { root }), manifest);
   assert.deepEqual(await verifyReusableFixtureArtifact(dir, manifest.baseImage, { root }), manifest);
-  // The consumer of an immutable cross-run cache has another current SHA;
-  // only matching content and the pinned base make this cache reusable.
-  const nextSource = 'f'.repeat(40);
-  assert.notEqual(nextSource, manifest.sourceSha);
-  await assert.rejects(verifyReusableFixtureArtifact(dir,
-    'docker.io/library/debian@sha256:' + 'e'.repeat(64), { root }), /base digest mismatch/u);
+  await assert.rejects(() => verifyReusableFixtureArtifact(dir,
+    'docker.io/library/debian@sha256:' + 'f'.repeat(64), { root }), /base digest mismatch/u);
   assert.throws(() => assertFixtureManifest({ ...manifest, runId: 123 }, identity), /run ID mismatch/);
   assert.throws(() => assertFixtureManifest({ ...manifest, unexpected: 1 }, identity), /manifest fields/);
   assert.throws(() => assertFixtureManifest({ ...manifest, image: 'latest' }, identity), /image tag mismatch/);

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -64,23 +64,75 @@ export async function verifyFixtureArtifact(folder, identity, { root = ROOT } = 
   return manifest;
 }
 
-// Cross-run cache validation reuses the same exact-run manifest format, but
-// admits an older successful source when the pinned build inputs still match.
-// A restored cache is never a substitute for fresh SSH/health acceptance.
+// A previous run uses the same run-bound manifest schema. Current source
+// admission is by Dockerfile, entrypoint, and the resolved immutable base.
 export async function verifyReusableFixtureArtifact(folder, pinnedBase, { root = ROOT } = {}) {
-  const manifest = JSON.parse(await readFile(path.join(folder, 'manifest.json'), 'utf8'));
-  const origin = { sha: manifest.sourceSha, runId: manifest.runId, attempt: manifest.runAttempt };
-  await verifyFixtureArtifact(folder, origin, { root });
-  assert.equal(manifest.baseImage, pinnedBase, 'SSHFS cached base digest mismatch');
-  return manifest;
+  const prior = JSON.parse(await readFile(path.join(folder, 'manifest.json'), 'utf8'));
+  const identity = { sha: prior.sourceSha, runId: prior.runId, attempt: prior.runAttempt };
+  await verifyFixtureArtifact(folder, identity, { root });
+  assert.equal(prior.baseImage, pinnedBase, 'SSHFS cached base digest mismatch');
+  return prior;
+}
+
+async function restorePriorFixture(directory, pinnedBase) {
+  const { actionsRepository, matchesRunRepository } = await import('../../github/repository.mjs');
+  const { fetchLatestProducerArtifact } = await import('../../ci/evidence/producer-artifact.mjs');
+  const { extractArtifactFiles } = await import('../../ci/evidence/download-artifacts.mjs');
+  const { createGitHubOctokit } = await import('../../github/octokit.mjs');
+  const { paginateActionsInventory } = await import('../../github/paginate-actions.mjs');
+  const env = process.env, context = actionsRepository(env);
+  assert.equal(env.GITHUB_EVENT_NAME, 'pull_request', 'Previous SSHFS fixture reuse is PR-only');
+  assert.match(env.GITHUB_HEAD_REF ?? '', /^[A-Za-z0-9._/-]{1,255}$/u);
+  const pr = Number(env.CODEXIA_LIFECYCLE_PR);
+  assert.ok(Number.isSafeInteger(pr) && pr > 0, 'Invalid current fixture PR');
+  assert.ok(env.GH_TOKEN, 'Readonly GitHub token required');
+  const runId = Number(env.GITHUB_RUN_ID);
+  assert.ok(Number.isSafeInteger(runId) && runId > 0, 'Invalid current SSHFS fixture run');
+  const github = createGitHubOctokit({ token: env.GH_TOKEN });
+  const { owner, repo, repository } = context;
+  const runs = await paginateActionsInventory(github, github.rest.actions.listWorkflowRuns, {
+    owner, repo, workflow_id: 'push-app-lifecycle.yml', branch: env.GITHUB_HEAD_REF, event: 'pull_request',
+  }, 'workflow_runs');
+  const candidates = runs.filter(run => run.id !== runId && run.id < runId &&
+    run.status === 'completed' && run.path === '.github/workflows/push-app-lifecycle.yml' &&
+    run.event === 'pull_request' && matchesRunRepository(run, context) &&
+    run.head_branch === env.GITHUB_HEAD_REF &&
+    run.pull_requests?.some(p => p.number === pr && p.base?.ref === 'main'))
+    .sort((a,b) => b.id - a.id).slice(0, 8);
+  for (const run of candidates) {
+    try {
+      const { selected, bytes } = await fetchLatestProducerArtifact({
+        plan: { event: 'pull_request', sha: run.head_sha }, runId: run.id,
+        repository, token: env.GH_TOKEN, producerJob: 'Prebuild and smoke-test source-bound SSHFS fixture',
+        artifactName: 'sshfs-fixture-' + run.id + '-attempt-' + run.run_attempt,
+        workflowPath: '.github/workflows/push-app-lifecycle.yml',
+        maxArchive: 512 * 1024 * 1024, expectedRunAttempt: run.run_attempt,
+      });
+      const extracted = await extractArtifactFiles(bytes, directory, {
+        maxArchive: 512 * 1024 * 1024, maxUncompressed: 512 * 1024 * 1024,
+      });
+      assert.deepEqual(extracted.sort(), ['manifest.json', 'sshfs-fixture.tar'],
+        'Previous SSHFS artifact has unexpected entries');
+      const manifest = await verifyReusableFixtureArtifact(directory, pinnedBase);
+      assert.equal(manifest.sourceSha, run.head_sha, 'Prior SSHFS source mismatch');
+      assert.equal(manifest.runId, run.id, 'Prior SSHFS run mismatch');
+      assert.equal(manifest.runAttempt, run.run_attempt, 'Prior SSHFS attempt mismatch');
+      console.error('Restored verified prior SSHFS fixture artifact ' + selected.id +
+        ' from run ' + run.id + ', same pinned inputs');
+      return manifest.image + ' ' + manifest.imageId;
+    } catch (error) {
+      console.error('Prior SSHFS fixture cannot be reused: ' + String(error).slice(0, 240));
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+  throw new Error('No compatible prior SSHFS fixture; canonical Podman build required');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv[2] === 'cache') {
-      assert.equal(process.argv.length, 5, 'Usage: sshfs-fixture.mjs cache DIR PINNED_BASE');
-      const manifest = await verifyReusableFixtureArtifact(path.resolve(process.argv[3]), process.argv[4]);
-      console.log(manifest.image + ' ' + manifest.imageId);
+    if (process.argv[2] === 'restore') {
+      assert.equal(process.argv.length, 5, 'Usage: sshfs-fixture.mjs restore DIR PINNED_BASE');
+      console.log(await restorePriorFixture(path.resolve(process.argv[3]), process.argv[4]));
     } else {
       assert.equal(process.argv.length, 3, 'Usage: sshfs-fixture.mjs DIR');
       const identity = { sha: process.env.CODEXIA_LIFECYCLE_SOURCE_SHA || process.env.GITHUB_SHA,

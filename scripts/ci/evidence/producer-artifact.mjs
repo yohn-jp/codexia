@@ -19,7 +19,7 @@ export function assertProducerRunIdentity(run,{runId,sourceSha,expectedRunAttemp
 
 /** Exact-run immutable producer selection and verified download. The token is
  * confined to GitHub REST metadata and the existing authenticated redirect path. */
-export async function fetchLatestProducerArtifact({plan,runId,repository,token,producerJob,artifactName,maxArchive,expectedRunAttempt}) {
+export async function fetchLatestProducerArtifact({plan,runId,repository,token,producerJob,artifactName,maxArchive,expectedRunAttempt,workflowPath='.github/workflows/verify.yml'}) {
   assert.match(String(runId),/^\d+$/u);
   const context = actionsRepository();
   assert.equal(repository, context.repository, 'Artifact producer repository mismatch');
@@ -34,7 +34,7 @@ export async function fetchLatestProducerArtifact({plan,runId,repository,token,p
   ]);
   assert.ok(matchesRunRepository(run, context, { sameHead: plan.event !== 'pull_request' }), 'Artifact producer repository mismatch');
   assert.equal(run.event, plan.event, 'Artifact producer event mismatch');
-  assert.equal(run.path, '.github/workflows/verify.yml', 'Artifact producer workflow mismatch');
+  assert.equal(run.path, workflowPath, 'Artifact producer workflow mismatch');
   assertProducerRunIdentity(run,{runId,sourceSha:plan.sha,expectedRunAttempt});
   const jobs=normalizeVerificationJobs(rawJobs);
   const selected=selectLatestJobArtifact(artifactName,producerJob,artifacts,jobs,{runId,sourceSha:plan.sha});
