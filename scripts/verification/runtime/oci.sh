@@ -8,21 +8,11 @@ if [[ "${OCI_ENGINE:-podman}" != podman ]]; then
 fi
 source "$(dirname "$0")/../../shared/podman.sh"
 codexia_podman_require_local_rootless
+source "$(dirname "$0")/better-auth-fixture.sh"
 command -v curl >/dev/null 2>&1 || {
   echo "curl is required for the HTTP startup check." >&2
   exit 2
 }
-command -v od >/dev/null 2>&1 || {
-  echo "od is required to generate disposable database and authentication secrets." >&2
-  exit 2
-}
-
-database_image="$(sed -n '/^Image=/p' "$(dirname "$0")/../../../deploy/quadlet/codexia-db.container")"
-if [[ ! "$database_image" =~ ^Image=[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
-  echo "The database Quadlet must declare one digest-pinned image." >&2
-  exit 2
-fi
-database_image="${database_image#Image=}"
 
 # OCI verification runs on fresh runners without a workspace install.
 # Bootstrap only the locked root parser dependency when it is not already present.
@@ -42,7 +32,6 @@ database_container="codexia-verify-db-$$"
 bootstrap_container="codexia-verify-auth-bootstrap-$$"
 oidc_container="codexia-verify-auth-oidc-$$"
 verification_network="codexia-verify-net-$$"
-database_password="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
 
 case "$profile" in
   core|full) ;;
@@ -61,23 +50,9 @@ trap 'status=$?; printf "OCI verification failed at line %s (exit %s)\\n" "$LINE
 
 secret_directory="$(mktemp -d "${TMPDIR:-/tmp}/codexia-oci-secrets.XXXXXX")"
 umask 077
-printf '%s' "$database_password" > "$secret_directory/postgres-password"
-chmod 0444 "$secret_directory/postgres-password"
 
 codexia_podman_build_amd64 --pull --build-arg "PROFILE=$profile" --tag "$image" .
-"$engine" network create "$verification_network" >/dev/null
-"$engine" run --detach --name "$database_container" --network "$verification_network" \
-  --env POSTGRES_USER=codexia --env POSTGRES_DB=codexia_verify --env POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \
-  --volume "$secret_directory/postgres-password:/run/secrets/postgres-password:ro" \
-  "$database_image"
-for attempt in $(seq 1 40); do
-  # Postgres initialization briefly starts a Unix-socket-only temporary server.
-  # Require TCP readiness so this probe cannot pass before the final server starts.
-  if "$engine" exec "$database_container" pg_isready -h 127.0.0.1 -U codexia -d codexia_verify >/dev/null 2>&1; then break; fi
-  sleep 0.5
-done
-"$engine" exec "$database_container" pg_isready -h 127.0.0.1 -U codexia -d codexia_verify >/dev/null
-source "$(dirname "$0")/better-auth-fixture.sh"
+setup_oci_postgres "$engine" "$verification_network" "$database_container" "$secret_directory" 40 0.5
 setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$bootstrap_container" "$oidc_container"
 
 "$engine" run --detach \
@@ -95,19 +70,7 @@ setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_cont
   --env CODEXIA_DATABASE_MIGRATE_ON_START=1 \
   "$image" >/dev/null
 
-ready=0
-for attempt in $(seq 1 40); do
-  if curl --fail --silent "http://127.0.0.1:${port}/health/ready" >/dev/null; then
-    ready=1
-    break
-  fi
-  sleep 0.5
-done
-if [[ "$ready" != 1 ]]; then
-  "$engine" logs "$container" >&2 || true
-  echo "The OCI image did not become ready against PostgreSQL at /health/ready." >&2
-  exit 1
-fi
+wait_oci_api_ready "$engine" "$container" "$port" 40 0.5
 
 node scripts/verification/runtime/oci-http.mjs "http://127.0.0.1:${port}" "$profile"
 session_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:${port}/api/session")"
@@ -138,17 +101,5 @@ for (const pid of fs.readdirSync("/proc").filter((entry) => /^\d+$/u.test(entry)
 }
 console.log(`Startup process measurement: ${processCount} processes; ${rssKiB} KiB aggregate RSS (measurement helper excluded)`);
 '
-"$engine" kill --signal TERM "$container" >/dev/null
-exit_code="$("$engine" wait "$container")"
-[[ "$exit_code" == 0 ]] || {
-  echo "The OCI process did not exit successfully after SIGTERM (exit $exit_code)." >&2
-  "$engine" logs "$container" >&2 || true
-  exit 1
-}
-logs="$("$engine" logs "$container" 2>&1)"
-if ! grep -Fq "Codexia shutdown complete" <<<"$logs"; then
-  echo "The OCI process exited without completing the API drain callback." >&2
-  printf '%s\n' "$logs" >&2
-  exit 1
-fi
+stop_oci_api_gracefully "$engine" "$container"
 echo "OCI shutdown check passed: SIGTERM invoked the API close/drain path without publishing."
