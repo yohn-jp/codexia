@@ -29,6 +29,9 @@ stat -c "%U %a %n" /usr/lib/codexia-bootstrap /usr/bin/codexia-bootstrap >/logs/
 [[ "$(stat -c %U /usr/lib/codexia-bootstrap)" == root ]]
 pinned="$(python3 -c "import json;print(json.load(open(\"/usr/lib/codexia-bootstrap/scripts/deployment/local/prestart-pins.json\"))[\"node\"][\"version\"])")"
 [[ "$(/usr/lib/codexia-bootstrap/node/bin/node --version)" == "v$pinned" ]]
+# 同じ入口の再実行（更新経路）は、サービスアカウント所有のhost.lockを作成・取得して全体を実行する。
+install_entry >/logs/update.log 2>&1
+dpkg --verify codexia-bootstrap
 # 稼働中の配備がhost.lockを保持している間は、更新が何も変えずに停止する。
 uid="$(id -u codexia)"
 lock="$(getent passwd codexia | cut -d: -f6)/.local/state/codexia-deploy/host.lock"
@@ -46,7 +49,7 @@ before="$(dpkg-query -W -f="\${Version}" codexia-bootstrap)"
 grep -q "host.lock" /logs/locked.log
 [[ "$(dpkg-query -W -f="\${Version}" codexia-bootstrap)" == "$before" ]]
 kill "$holder"; wait "$holder" 2>/dev/null || true
-install_entry >/logs/update.log 2>&1
+install_entry >/logs/update-after-release.log 2>&1
 dpkg --verify codexia-bootstrap
 set +e
 setpriv --reuid="$uid" --regid="$uid" --init-groups env HOME="$(getent passwd codexia | cut -d: -f6)" /usr/bin/codexia-bootstrap doctor >/logs/doctor.log 2>&1
