@@ -141,7 +141,7 @@ jobs:
         id: install
         if: steps.runtime.outcome == 'success'
         continue-on-error: true
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Restore verified Gitleaks evidence
         id: restore
         if: steps.install.outcome == 'success'
