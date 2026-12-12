@@ -41,6 +41,7 @@ jobs:
       browser_core: ${{ steps.taskproof.outputs.browser_core || steps.select.outputs.browser_core }}
       browser_full: ${{ steps.taskproof.outputs.browser_full || steps.select.outputs.browser_full }}
       full_model_oci: ${{ steps.select.outputs.full_model_oci }}
+      postgres_image: ${{ steps.select.outputs.postgres_image }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -183,7 +184,7 @@ jobs:
         image: >-
           ${{ matrix.group != 'architecture' && (matrix.group != 'db' ||
           contains(fromJSON(needs.plan.outputs.plan).tasks, 'http-conformance') ||
-          contains(fromJSON(needs.plan.outputs.plan).tasks, 'mcp-conformance')) && 'docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536' || '' }}
+          contains(fromJSON(needs.plan.outputs.plan).tasks, 'mcp-conformance')) && needs.plan.outputs.postgres_image || '' }}
         env:
           POSTGRES_DB: codexia_test
           POSTGRES_USER: codexia
@@ -260,9 +261,10 @@ jobs:
         id: db_contract_image
         if: matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')
         continue-on-error: true
+        env:
+          image: ${{ needs.plan.outputs.postgres_image }}
         run: |
           set -euo pipefail
-          image=$(node -p "require('./packages/persistence-postgres/tests/db-contract/toolchain.json').postgresImage")
           [[ "$image" =~ @sha256:[a-f0-9]{64}$ ]]
           podman pull "$image"
       - name: Create isolated Better Auth persistence database
@@ -497,6 +499,7 @@ jobs:
     with:
       profile: core
       browser: ${{ needs.plan.outputs.browser_core }}
+      postgres_image: ${{ needs.plan.outputs.postgres_image }}
   profile_full:
     name: profile-full
     needs:
@@ -510,6 +513,7 @@ jobs:
     with:
       profile: full
       browser: ${{ needs.plan.outputs.browser_full }}
+      postgres_image: ${{ needs.plan.outputs.postgres_image }}
   oci:
     name: oci-${{ matrix.profile }}
     needs:

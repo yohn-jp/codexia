@@ -8,12 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 import { actionsRepository } from '../../github/repository.mjs';
+import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 import {
   isDesignProjectionModel,
   isNonExecutableDocumentation,
   isRequirementsTraceInput,
   ROOT_VERIFICATION_DOCUMENTS,
   taskGroup,
+  taskUsesPostgresFixture,
   taskWorkflowJob,
   UX_PROJECTION_DOCUMENTS,
 } from '../evidence/task-inputs.mjs';
@@ -33,6 +35,8 @@ import { createWorkspaceGraph } from './workspace-graph.mjs';
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
   'scripts/shared/podman.sh',
+  'scripts/shared/postgres-image.mjs',
+  'deploy/quadlet/codexia-db.container',
   '.dockerignore',
   '.github/workflows/full-model-oci-acceptance.yml',
   'Dockerfile',
@@ -500,7 +504,9 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     }
     if (DB_CONTRACT_SOURCE_PATHS.has(file) || file.startsWith('packages/persistence-postgres/schema/')) add('db-contract');
     if (file === 'deploy/backup/backup.sh') add('db-contract');
-    if (file === 'deploy/quadlet/codexia-db.container') add('oci-core', 'oci-full');
+    if (file === 'deploy/quadlet/codexia-db.container') {
+      add('oci-core', 'oci-full', ...VERIFICATION_TASKS.filter(taskUsesPostgresFixture));
+    }
     if (file.startsWith('scripts/strictdoc/')) {
       add('requirements-trace');
       continue;
@@ -952,7 +958,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      Object.entries(verificationPlanOutputs(plan))
+      Object.entries({
+        ...verificationPlanOutputs(plan),
+        postgres_image: parsePostgresImage(readFileSync(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8')),
+      })
         .map(([key, value]) => `${key}=${value}\n`)
         .join(''),
     );

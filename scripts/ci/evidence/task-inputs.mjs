@@ -8,6 +8,7 @@ import { createWorkspaceGraph } from '../impact/workspace-graph.mjs';
 import { browserRuntimeRequirements, CHROMIUM_SQUASHFS } from '../browser/image-digests.mjs';
 import { THREAGILE_IMAGE } from '../../architecture/constants.mjs';
 import { isTraceTestSource } from '../../strictdoc/test-source-path.mjs';
+import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 
 const sha256 = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const testFilePattern = /\.(?:test|spec)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
@@ -97,7 +98,9 @@ export function isTaskInputDocument(file, task) {
   return task === 'unit-root' && (uxProjectionDocuments.has(file) || isDesignProjectionModel(file));
 }
 const DB_CONTRACT_TOOLCHAIN = JSON.parse(readFileSync(new URL('../../../packages/persistence-postgres/tests/db-contract/toolchain.json', import.meta.url), 'utf8'));
-const POSTGRES_CI_IMAGE = DB_CONTRACT_TOOLCHAIN.postgresImage;
+export function taskUsesPostgresFixture(task) {
+  return task.startsWith('unit-') || task.startsWith('browser-') || Object.hasOwn(CONFORMANCE_TASKS, task) || task === 'db-contract';
+}
 const SWIFT_LINUX_TOOLCHAIN_PATH = 'scripts/ios/swift-linux-toolchain.json';
 const swiftTestPath = /^ios\/(?:CodexiaEditor|CodexiaTransport)\/Tests\//u;
 const swiftDependencyPath = /^ios\/(?:CodexiaEditor|CodexiaTransport)\/Package\.(?:swift|resolved)$/u;
@@ -215,7 +218,7 @@ function taskEnvironment(task, group, runtime) {
     imageOS: runtime.imageOS ?? null, imageVersion: runtime.imageVersion ?? null }, env };
 }
 
-function taskProducerRecipe(task, swiftToolchain) {
+function taskProducerRecipe(task, swiftToolchain, postgresImage) {
   const group = taskGroup(task);
   const prerequisites = [];
   const profile = requiredBuildProfile(group);
@@ -226,7 +229,7 @@ function taskProducerRecipe(task, swiftToolchain) {
     prerequisites.push('workspace-build-prerequisites');
   }
   const external = [];
-  if (task.startsWith('unit-') || task.startsWith('browser-') || Object.hasOwn(CONFORMANCE_TASKS, task)) external.push(POSTGRES_CI_IMAGE);
+  if (taskUsesPostgresFixture(task)) external.push(postgresImage);
   if (task.startsWith('browser-')) external.push(browserRuntimeRequirements(group).imageDigest, `${CHROMIUM_SQUASHFS.reference}#sha256=${CHROMIUM_SQUASHFS.sha256}`);
   if (task === 'http-conformance') external.push('python:3.12', 'tests/conformance/http/requirements.lock.txt');
   if (task === 'mcp-conformance') external.push('tests/conformance/mcp/pnpm-lock.yaml');
@@ -234,7 +237,7 @@ function taskProducerRecipe(task, swiftToolchain) {
   if (task === 'db-contract') {
     const toolchain = DB_CONTRACT_TOOLCHAIN;
     const archive = entry => `${entry.url}#sha256=${entry.sha256}`;
-    external.push(toolchain.postgresImage, 'podman:ubuntu-24.04-host',
+    external.push('podman:ubuntu-24.04-host',
       `${toolchain.pgtap.archiveUrl}#sha256=${toolchain.pgtap.archiveSha256}`,
       ...Object.values(toolchain.tbls.archives).map(archive),
       ...Object.values(toolchain.restoreDrill.age.archives).map(archive));
@@ -368,7 +371,11 @@ export function captureTaskInputSource({ root, sha, runtime, source = readImmuta
   const toolchain = sha256({ nodeVersion: runtime.nodeVersion, platform: runtime.platform, arch: runtime.arch,
     imageOS: runtime.imageOS ?? null, imageVersion: runtime.imageVersion ?? null, packageManager: packageManager ?? null });
 
+  let postgresImage;
   return (task, invocations = taskInvocation(task, runtime.execPath)) => {
+    if (taskUsesPostgresFixture(task) && postgresImage === undefined) {
+      postgresImage = parsePostgresImage(readGit(root, 'show', sha + ':deploy/quadlet/codexia-db.container'));
+    }
     const group = taskGroup(task);
     const executable = tree.filter(({ file }) => isTaskInputDocument(file, task));
     // Record the resolved workspace input closure using the exact same graph
@@ -399,7 +406,7 @@ export function captureTaskInputSource({ root, sha, runtime, source = readImmuta
       toolchain: swiftToolchain ? sha256({ toolchain, swift: swiftToolchain }) : toolchain,
       recipe: sha256({ task, group, workflowJob: taskWorkflowJob(task), invocation: canonicalInvocations,
         groupPreparation: 'scripts/ci/execution/workspace.mjs prepare selected-group', concurrencyLimit: 2 }),
-      producers: sha256({ ...taskProducerRecipe(task, swiftToolchain), ...(workspaceInputs ? { workspaceInputs } : {}) }),
+      producers: sha256({ ...taskProducerRecipe(task, swiftToolchain, postgresImage), ...(workspaceInputs ? { workspaceInputs } : {}) }),
     };
   };
 }

@@ -18,6 +18,7 @@ import {
   VERIFICATION_TASKS,
 } from './contract.mjs';
 import { createVerificationPlan, matchesFullModelOciPath } from './plan.mjs';
+import { synchronizeRepowisePostgres } from './sync-repowise-postgres.mjs';
 
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
@@ -305,7 +306,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
       `matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, '${task}')`,
     );
   }
-  assert.match(dbImage.run, /toolchain\.json/);
+  assert.equal(dbImage.env.image, '${{ needs.plan.outputs.postgres_image }}');
   assert.match(dbImage.run, /podman pull "\$image"/);
   assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.findIndex(step => step.name === 'Run selected validations'));
   const authDatabase = apiUnitJob.steps.find(step => step.name === 'Create isolated Better Auth persistence database');
@@ -881,4 +882,23 @@ test('product Podman operations have one owner and GHCR login stays in the commo
     }
   }
   assert.ok(consumers > 0, 'the common action must have real registry consumers');
+});
+
+test('Repowise native service image is deterministically derived from the Quadlet without changing the job', () => {
+  const source = readFileSync(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8');
+  const content = readFileSync(new URL('../../../.github/workflows/repowise-runtime-evidence.yml', import.meta.url), 'utf8');
+  const expected = /^Image=(docker\.io\/library\/postgres:17-bookworm@sha256:[a-f0-9]{64})$/mu.exec(source)?.[1];
+  assert.ok(expected, 'The Quadlet must pin exactly one official PostgreSQL 17 image');
+  assert.equal(synchronizeRepowisePostgres(content, source), content, 'Regenerate the native service pin from Quadlet');
+  const definition = parse(content);
+  const service = definition.jobs['runtime-evidence'].services.postgres;
+  assert.equal(service.image, expected);
+  // Changing only the source must regenerate this derived service pin.
+  const changedSource = source.replace(/^Image=.*$/mu, `Image=docker.io/library/postgres:17-bookworm@sha256:${'f'.repeat(64)}`);
+  const generated = synchronizeRepowisePostgres(content, changedSource);
+  assert.notEqual(generated, content);
+  assert.equal(parse(generated).jobs['runtime-evidence'].services.postgres.image, /^Image=(\S+)$/mu.exec(changedSource)?.[1]);
+  assert.throws(() => synchronizeRepowisePostgres(content, source + '\nImage=' + expected), /exactly one/);
+  assert.deepEqual(definition.on, { push: { branches: ['main'] }, workflow_dispatch: null });
+  assert.ok(definition.jobs['runtime-evidence'].steps.every(step => !/podman run|docker run/u.test(step.run ?? '')));
 });

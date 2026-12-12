@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { parsePostgresImage } from "../../shared/postgres-image.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const POLICY_FILE = "docs/architecture/DEPENDENCY-POLICY.sdoc";
@@ -20,6 +21,7 @@ const REQUIRED_SOURCES = [
   "scripts/ci/browser/install-oras.sh",
   "scripts/ci/browser/image-digests.mjs",
   "packages/persistence-postgres/tests/db-contract/toolchain.json",
+  "deploy/quadlet/codexia-db.container",
   "packages/persistence-postgres/schema/toolchain.json"
 ];
 
@@ -112,10 +114,9 @@ function supplyChainPins() {
   const orasChecksum = namedVersion(oras, /'([0-9a-f]{64})'\s+"\$archive"\s*\|\s*sha256sum/, "ORAS checksum");
   add(oras, "ORAS", orasVersion, "toolchain", [orasChecksum]);
   const tools = JSON.parse(load(toolchainPath));
-  if (!/^.+@sha256:[0-9a-f]{64}$/u.test(tools.postgresImage ?? "")) {
-    throw new Error("PostgreSQL contract OCI image must have a pinned digest");
-  }
-  add(toolchainPath, "postgresImage", tools.postgresImage, "oci");
+  const quadletPath = "deploy/quadlet/codexia-db.container";
+  const postgresImage = parsePostgresImage(load(quadletPath));
+  add(quadletPath, "postgresImage", postgresImage, "oci");
   for (const [name, entry, family] of [
     ["pgTAP", tools.pgtap, "verification"],
     ["tbls", tools.tbls, "verification"],

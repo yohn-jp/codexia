@@ -46,4 +46,5 @@ test("all direct external dependency declarations are inventoried", () => {
   assert.ok(report.otherManagedPins.find((entry) => entry.name === "uv").integrity.length === 4);
   assert.ok(report.managedSources.includes("scripts/shared/python-env.sh"));
   assert.ok(report.managedSources.includes("packages/persistence-postgres/tests/db-contract/toolchain.json"));
+  assert.ok(report.managedSources.includes("deploy/quadlet/codexia-db.container"));
 });

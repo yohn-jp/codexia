@@ -8,6 +8,9 @@ on:
       browser:
         required: true
         type: string
+      postgres_image:
+        required: true
+        type: string
 jobs:
   build:
     name: build-${{ inputs.profile }}
@@ -105,7 +108,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536
+        image: ${{ inputs.postgres_image }}
         env:
           POSTGRES_DB: codexia_test
           POSTGRES_USER: codexia

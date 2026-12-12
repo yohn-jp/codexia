@@ -12,14 +12,15 @@ import { buildIdentity, hashTree, sourceIdentity, writeNewJsonResult } from './c
 import { generate } from './dataset.mjs';
 import { assertSyntheticSamples } from './k6-evidence.mjs';
 import { startFixture } from './k6-fixture.mjs';
+import { parsePostgresImage } from '../shared/postgres-image.mjs';
 
 const exec = promisify(execFile);
-const postgresImage = 'docker.io/library/postgres@sha256:223efeb196329b55b3b9a13db144956411dbc18e727e59f681c3e0aede6475cf';
+const postgresImage = parsePostgresImage(await readFile(new URL('../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8'));
 const docker = (args, env) => exec('docker', ['--host', 'unix:///var/run/docker.sock', ...args],
   { timeout: 60_000, env });
 const k6Version = '2.4.0';
 const sha256 = content => createHash('sha256').update(content).digest('hex');
-const scripts = ['k6-run.mjs', 'k6-evidence.mjs', 'k6-fixture.mjs', 'k6-target.mjs', 'k6-scenarios.js'];
+const scripts = ['k6-run.mjs', 'k6-evidence.mjs', 'k6-fixture.mjs', 'k6-target.mjs', 'k6-scenarios.js', '../shared/postgres-image.mjs'];
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 
 async function run() {
