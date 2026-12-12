@@ -9,13 +9,20 @@ import {
   parsePublishingEpisodesRecord,
 } from '@codexia/contracts';
 import {
+  ASSERTION_STATUSES,
   type AssertionId,
   type DocumentId,
+  EVIDENCE_ROLES,
+  EVIDENCE_STATUSES,
   type EvidenceId,
   type JsonObject,
+  KNOWLEDGE_ALIAS_STATUSES,
+  KNOWLEDGE_NODE_STATUSES,
+  KNOWLEDGE_RELATION_STATUSES,
   type KnowledgeAliasId,
   type KnowledgeNodeId,
   type KnowledgeRelationId,
+  MENTION_STATUSES,
   type Persistence,
   PersistenceError,
   type PersistenceReader,
@@ -53,7 +60,7 @@ const nodeSchema = z
     type: nonEmpty,
     name: nonEmpty,
     attributes: jsonObject,
-    status: z.enum(['proposed', 'confirmed', 'retired']),
+    status: z.enum(KNOWLEDGE_NODE_STATUSES),
   })
   .strict();
 const aliasSchema = z
@@ -63,7 +70,7 @@ const aliasSchema = z
     surface: nonEmpty,
     normalized: nonEmpty,
     scope: z.string().nullable(),
-    status: z.enum(['proposed', 'confirmed', 'ambiguous', 'retired']),
+    status: z.enum(KNOWLEDGE_ALIAS_STATUSES),
   })
   .strict();
 const relationSchema = z
@@ -74,7 +81,7 @@ const relationSchema = z
     type: nonEmpty,
     attributes: jsonObject,
     validity: jsonObject,
-    status: z.enum(['proposed', 'confirmed', 'rejected', 'retired']),
+    status: z.enum(KNOWLEDGE_RELATION_STATUSES),
   })
   .strict();
 const anchorSchema = z
@@ -85,14 +92,14 @@ const anchorSchema = z
     fromUtf16: z.number().int().nonnegative(),
     toUtf16: z.number().int().nonnegative(),
     quoteSha256: z.string().regex(/^[0-9a-f]{64}$/u),
-    status: z.enum(['proposed', 'confirmed', 'needs_review', 'orphaned']),
+    status: z.enum(EVIDENCE_STATUSES),
   })
   .strict();
 const mentionSchema = z
   .object({
     evidenceId: id,
     nodeId: id,
-    status: z.enum(['proposed', 'confirmed', 'ambiguous', 'rejected']),
+    status: z.enum(MENTION_STATUSES),
     source: nonEmpty,
     confidence: z.number().min(0).max(1).nullable(),
     extractorVersion: z.string().nullable(),
@@ -106,14 +113,14 @@ const assertionSchema = z
     perspective: nonEmpty,
     narrativeTime: jsonObject,
     confidence: z.number().min(0).max(1).nullable(),
-    status: z.enum(['proposed', 'confirmed', 'rejected', 'retired']),
+    status: z.enum(ASSERTION_STATUSES),
   })
   .strict();
 const assertionEvidenceSchema = z
   .object({
     assertionId: id,
     evidenceId: id,
-    role: z.enum(['supports', 'contradicts', 'quotes', 'context']),
+    role: z.enum(EVIDENCE_ROLES),
   })
   .strict();
 export const unresolvedSchema = z

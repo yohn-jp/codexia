@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { httpContractHeaderName, httpContractHeaderWireName } from '../http-contract.js';
 import { OAUTH_MCP_SCOPES } from '../oauth-mcp.js';
 
 // Pure HTTP request/response helpers shared by the single admission path in server.ts.
@@ -60,7 +61,7 @@ export const CORS_HEADERS = new Map([
   ['content-type', 'Content-Type'],
   ['idempotency-key', 'Idempotency-Key'],
   ['x-client-id', 'X-Client-Id'],
-  ['x-codexia-recent-activity-order', 'X-Codexia-Recent-Activity-Order'],
+  [httpContractHeaderName('project_recent_activity_put'), httpContractHeaderWireName('project_recent_activity_put')],
   ['prefer', 'Prefer'],
 ]);
 export const MCP_CORS_HEADERS = new Map([

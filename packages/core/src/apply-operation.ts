@@ -1,4 +1,4 @@
-import { type ChangeOperation, type ChangeProposal, nextOrderKey, snapshotScopeRevision } from '@codexia/contracts';
+import { type ChangeOperation, type ChangeProposal, type HierarchyKind, nextOrderKey, snapshotScopeRevision } from '@codexia/contracts';
 import {
   type Document,
   type DocumentId,
@@ -82,7 +82,7 @@ type HierarchyWriteTarget = {
 };
 type HierarchyWriteContext = HierarchyWriteTarget & {
   data: JsonObject;
-  kind: 'volume' | 'chapter' | 'scene';
+  kind: HierarchyKind;
   parentId: DocumentId | null;
   title: string;
   manuscriptPath?: string;

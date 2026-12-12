@@ -17,6 +17,7 @@ import {
   type ValueSchema,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
   NLP_MODEL_ID,
@@ -47,7 +48,6 @@ import type { PlotLexiconConfig } from './plot/types.js';
 import { checkProjectConsistency, checkProjectContinuity } from './projectDiagnostics.js';
 import type { StylometricMetrics, StylometricProfile } from './stylometry/types.js';
 import { type CorpusNeighbor, type SynonymsConfig, suggestSynonyms } from './synonymSuggestions.js';
-import { hashManuscriptText } from './textHash.js';
 import type { ToneLexiconConfig } from './tone/types.js';
 import { removeDialogueBrackets, type StyleAttribution, type StyleFingerprint } from './voiceStyle.js';
 
@@ -63,9 +63,10 @@ export * from './stylometry/metrics.js';
 export * from './stylometry/profile.js';
 export * from './stylometry/types.js';
 export * from './textAnalysis.js';
-export * from './textHash.js';
 export * from './tone/types.js';
 export * from './voiceStyle.js';
+
+const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 
 const manifest: ModuleManifest = {
   id: 'diagnostics',
@@ -74,7 +75,7 @@ const manifest: ModuleManifest = {
   dependencies: ['nlp'],
   provides: [],
   requires: [NLP_TOKENIZER_CAPABILITY],
-  optionalRequires: ['semantic.embedding'],
+  optionalRequires: [SEMANTIC_EMBEDDING_CAPABILITY],
   serverEntry: './dist/index.js',
   browserEntry: './dist/browser.js',
   workerEntry: './dist/worker.js',
@@ -523,7 +524,6 @@ async function readSnapshotAnalysisEntities(context: ModuleActionContext): Promi
   }));
 }
 
-const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 interface SemanticPassage {
   entityId: string;
   sceneId: string;
@@ -726,7 +726,7 @@ function sourceFormatterProposal(input: {
         sceneId: input.sceneId,
         manuscriptId: input.manuscriptId,
         manuscriptRevision: input.manuscriptRevision,
-        manuscriptContentHash: hashManuscriptText(input.text),
+        manuscriptContentHash: fnv1aHash(input.text),
         text: input.text,
       }),
     )

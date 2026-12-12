@@ -1,5 +1,6 @@
 import type { AsyncLocalStorage } from 'node:async_hooks';
-import { CODEXIA_IOS_REDIRECT_URI, CODEXIA_OWNER_SCOPE, type createBetterAuthRuntime } from './better-auth.js';
+import { CODEXIA_OWNER_SCOPE, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
+import { CODEXIA_IOS_REDIRECT_URI, type createBetterAuthRuntime } from './better-auth.js';
 
 interface RegisteredClient {
   readonly userId: string;
@@ -31,7 +32,7 @@ export async function provisionSetupOAuthClients(
   const { ios: iosClientId, introspection: introspectionClientId } = clientIds;
   const context = await runtime.auth.$context;
   const audience = new URL(runtime.audience);
-  const ownerScopes = [CODEXIA_OWNER_SCOPE, 'offline_access'];
+  const ownerScopes = [CODEXIA_OWNER_SCOPE, OFFLINE_ACCESS_SCOPE];
   async function ensureClient(
     id: string,
     name: string,

@@ -116,7 +116,7 @@ op getRecentActivity(@path projectId: string): RecentActivityBody | { @statusCod
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/projects/{projectId}/recent-activity") @put @operationId("project_recent_activity_put")
-op putRecentActivity(@path projectId: string, @body body: JsonObject, @header("X-Codexia-Recent-Activity-Order") order?: string): RecentActivityBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
+op putRecentActivity(@path projectId: string, @body body: JsonObject, @header(RECENT_ACTIVITY_ORDER_HEADER) order?: string): RecentActivityBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/modules") @get @operationId("project_modules_get")

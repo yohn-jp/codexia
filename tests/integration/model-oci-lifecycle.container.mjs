@@ -511,7 +511,8 @@ async function runLifecycle() {
     await seedModelFixture(store, PROJECT_ID, files);
     failureStage = "oauth-startup";
     const apiUrl = new URL("file:///app/node_modules/@codexia/api/dist/server.js");
-    const { createBetterAuthRuntime, CODEXIA_OWNER_SCOPE } = await import(new URL("./better-auth.js", apiUrl).href);
+    const { createBetterAuthRuntime } = await import(new URL("./better-auth.js", apiUrl).href);
+    const { CODEXIA_OWNER_SCOPE } = await import("/app/node_modules/.pnpm/node_modules/@codexia/contracts/dist/index.js");
     const { readBetterAuthMigrationConfig } = await import(new URL("./migrate-auth.js", apiUrl).href);
     const authConfig = readBetterAuthMigrationConfig();
     betterAuth = createBetterAuthRuntime(authConfig);

@@ -40,10 +40,9 @@ mkdir -p "$base"
 exec 9>"$base/setup.lock"
 flock -x 9
 started=$SECONDS
-# The exact Verify Node pin is authoritative. Accept YAML scalar quoting but not ranges or expressions.
-mapfile -t versions < <(sed -nE 's/^[[:space:]]*node-version:[[:space:]]*["'"'"']?([0-9]+\.[0-9]+\.[0-9]+)["'"'"']?[[:space:]]*$/\1/p' .github/workflows/verify.yml | sort -u)
-[[ ${#versions[@]} == 1 ]] || { echo 'SETUP_NODE_PIN: Expected one exact Verify Node version' >&2; exit 1; }
-version="${versions[0]}"
+# .node-version is the single exact Node pin shared by CI and the cloud toolchain.
+version="$(tr -d '[:space:]' < .node-version)"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'SETUP_NODE_PIN: .node-version must hold one exact Node version' >&2; exit 1; }
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64) arch=x64 ;;
   Linux:aarch64) arch=arm64 ;;

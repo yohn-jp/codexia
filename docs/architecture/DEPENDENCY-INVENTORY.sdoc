@@ -250,7 +250,7 @@ MID: 7672d3cc6c1cf191f0e72a74dd4e11e9
 STATEMENT: >>>
 | 対象 | 宣言・実装の基準 | 分類／更新条件 |
 | --- | --- | --- |
-| Node.js | root `engines.node >=24`、Verifyでは`24.22.3`、Backend OCIはNode 24 digest固定 | **連動**: 実行版・型定義・CIイメージ・本番OCIを別々に更新しない。Node 26への移行を承認し実証した後で`@types/node` 26へ進む |
+| Node.js | root `engines.node >=24`、`.node-version`が`24.22.3`の単一正本、Backend OCIはNode 24 digest固定 | **連動**: 実行版・型定義・CIイメージ・本番OCIを別々に更新しない。Node 26への移行を承認し実証した後で`@types/node` 26へ進む |
 | Swift OpenAPI Generator | `ios/CodexiaTransport/Package.resolved`: generator `1.14.4`, runtime `1.13.4`, URLSession `1.4.0` | **連動**: TypeSpec由来のOpenAPI 3.1から全operation IDを照合し、再生成、Swift契約テスト、Simulatorを確認 |
 | Swift HTTP Types | `ios/CodexiaEditor`・`ios/CodexiaTransport` の exact `1.8.0`、SwiftPM 3箇所で同じ revision | **連動**: OpenAPI runtime/generatorとの型互換、Swift contract・Simulatorの受入が必要。独立して旧版に戻さない |
 | Swift Crypto | `ios/CodexiaEditor/Package.swift` Linux用 exact `5.2.0` | **連動**: Swift 6.2以上が前提。CryptographyおよびLinux Swift test、`Package.resolved` の依存閉包を検査。iOSのCryptoKitへ二重導入しない |

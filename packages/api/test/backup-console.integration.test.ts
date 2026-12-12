@@ -234,6 +234,7 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
     ['/config/probes', { revision: 1, unknown: true }, randomUUID()],
     ['/config/probes', { revision: 1 }, 'short'],
     ['/config/activate', { revision: 1, probeId: 'not-a-uuid', confirmed: true }, randomUUID()],
+    ['/config/activate', { revision: 1, probeId: 'f47ac10b-58cc-0000-8000-0c0c0c0c0c0c', confirmed: true }, randomUUID()],
     ['/config/disable', { revision: 1, confirmed: false }, randomUUID()],
     ['/runs', { maintenanceWindowId: 'invalid window', confirmed: true }, randomUUID()],
     ['/runs', { maintenanceWindowId: 'fixture-window', confirmed: false }, randomUUID()],
@@ -251,6 +252,18 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
   assert.equal((await put({ ...draft, endpoint: 'https://169.254.169.254' })).status, 422);
   assert.equal((await put({ ...draft, prefix: 'install/backup-other' })).status, 422);
   assert.equal((await put({ ...draft, staging: '/tmp/override' })).status, 422);
+  const { endpoint: _endpoint, ...withoutEndpoint } = draft;
+  for (const body of [
+    withoutEndpoint,
+    { ...draft, bucket: 'codexia..fixture' },
+    { ...draft, bucket: '192.168.0.1' },
+    { ...draft, addressing: 'virtual-hosted-style' },
+    { ...withoutEndpoint, provider: 'aws-s3', bucket: 'codexia.fixture' },
+    { ...withoutEndpoint, provider: 'aws-s3', endpoint: draft.endpoint },
+    { ...withoutEndpoint, provider: 'aws-s3', region: undefined },
+  ]) {
+    assert.equal((await put(body)).status, 422, JSON.stringify(body));
+  }
   for (const outOfScope of ['/restore', '/config/iam']) {
     assert.equal((await get(outOfScope)).status, 404);
   }

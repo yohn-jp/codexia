@@ -5,15 +5,6 @@ import type { ObjectValue } from '../operations.js';
 export const STORY_STATE_ROOT = 'meta/scriptorium/modules/story';
 export const STATE_PROPOSALS_PATH = `${STORY_STATE_ROOT}/state-proposals.jsonl`;
 
-export function manuscriptTextHash(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
 export function requestedOperationId(input: ObjectValue): string | undefined {
   const value = input.operationId ?? input.operation_id;
   if (value === undefined) return undefined;

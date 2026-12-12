@@ -1,4 +1,5 @@
 import type { HttpContributionDescriptor, ModuleManifest } from '@codexia/contracts';
+import { isValidHttpContributionDescriptor } from '@codexia/module-runtime';
 
 export interface FastifyHttpContributionRoute {
   moduleId: string;
@@ -11,28 +12,8 @@ export interface FastifyHttpContributionRoute {
   effect: HttpContributionDescriptor['effect'];
 }
 
-const METHODS = new Set(['GET', 'HEAD', 'POST', 'DELETE']);
-const ID = /^[A-Za-z0-9._:-]{1,128}$/u;
-
 function assertDescriptor(moduleId: string, descriptor: HttpContributionDescriptor): void {
-  if (
-    !descriptor ||
-    typeof descriptor !== 'object' ||
-    !ID.test(descriptor.id) ||
-    typeof descriptor.path !== 'string' ||
-    descriptor.path.length === 0 ||
-    descriptor.path.length > 512 ||
-    descriptor.path.startsWith('/') ||
-    descriptor.path.split('/').some(part => !part || part === '.' || part === '..' || !/^[A-Za-z0-9._:-]+$/u.test(part)) ||
-    !Array.isArray(descriptor.methods) ||
-    descriptor.methods.length === 0 ||
-    descriptor.methods.some(method => !METHODS.has(method)) ||
-    new Set(descriptor.methods).size !== descriptor.methods.length ||
-    !['owner', 'public'].includes(descriptor.access) ||
-    !['read', 'compute', 'propose'].includes(descriptor.effect) ||
-    (descriptor.access === 'public' && descriptor.effect !== 'read') ||
-    (descriptor.effect === 'compute' && descriptor.methods.some(method => method === 'GET' || method === 'HEAD'))
-  ) {
+  if (!isValidHttpContributionDescriptor(descriptor)) {
     throw new Error(`Invalid HTTP contribution descriptor in manifest for ${moduleId}`);
   }
 }
