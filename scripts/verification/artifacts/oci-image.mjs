@@ -68,6 +68,14 @@ export function assertOciImageManifest(manifest, identity) {
   return manifest;
 }
 
+// A Docker archive import may rewrite a local manifest digest without altering
+// the image config or the validated archive bytes. Match the stable config ID.
+export function assertLoadedOciImage(manifest, loaded) {
+  assert.equal(loaded.imageId, manifest.imageId, 'Loaded OCI image ID mismatch');
+  assert.equal(loaded.platform, manifest.platform, 'Loaded OCI image platform mismatch');
+  assert.match(loaded.imageDigest ?? '', DIGEST, 'Invalid loaded OCI manifest digest');
+}
+
 async function regularFile(filename) {
   const info = await lstat(filename);
   assert.ok(info.isFile() && !info.isSymbolicLink(), 'OCI archive entries must be regular files');
@@ -152,9 +160,7 @@ async function main(argv, env = process.env) {
   const manifest = await verifyOciImageArtifact(directory, identity);
   if (command === 'loaded') {
     const loaded = inspectImage();
-    assert.equal(loaded.imageId, manifest.imageId, 'Loaded OCI image ID mismatch');
-    assert.equal(loaded.imageDigest, manifest.imageDigest, 'Loaded OCI image digest mismatch');
-    assert.equal(loaded.platform, manifest.platform, 'Loaded OCI image platform mismatch');
+    assertLoadedOciImage(manifest, loaded);
   }
   console.log('Verified exact-run OCI Full image ' + manifest.imageId);
 }

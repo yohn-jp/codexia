@@ -4,7 +4,7 @@ import { appendFile, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assertOciImageManifest, OCI_IMAGE_TAG, verifyOciImageArtifact } from './oci-image.mjs';
+import { assertLoadedOciImage, assertOciImageManifest, OCI_IMAGE_TAG, verifyOciImageArtifact } from './oci-image.mjs';
 
 const sha = 'a'.repeat(40);
 const tree = 'b'.repeat(40);
@@ -59,4 +59,20 @@ test('OCI image handoff rejects altered archives, unknown files and symlinked ar
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('Podman archive transport may rewrite the manifest digest but not the config identity', () => {
+  assert.doesNotThrow(() => assertLoadedOciImage(manifest, {
+    imageId: manifest.imageId, platform: 'linux/amd64',
+    imageDigest: 'sha256:' + 'f'.repeat(64),
+  }));
+  assert.throws(() => assertLoadedOciImage(manifest, {
+    imageId: 'f'.repeat(64), platform: 'linux/amd64', imageDigest: manifest.imageDigest,
+  }), /image ID mismatch/u);
+  assert.throws(() => assertLoadedOciImage(manifest, {
+    imageId: manifest.imageId, platform: 'linux/arm64', imageDigest: manifest.imageDigest,
+  }), /platform mismatch/u);
+  assert.throws(() => assertLoadedOciImage(manifest, {
+    imageId: manifest.imageId, platform: 'linux/amd64', imageDigest: 'invalid',
+  }), /manifest digest/u);
 });
