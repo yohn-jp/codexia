@@ -101,6 +101,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      actions: read
     outputs:
       artifact_id: ${{ steps.archive.outputs.artifact-id }}
     steps:
