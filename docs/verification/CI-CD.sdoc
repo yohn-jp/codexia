@@ -575,9 +575,11 @@ flowchart TD
 | Supplemental Full-model OCI | Real pinned Full model lifecycle | Owning input selection; independent of certification artifact inventory |
 | certification | Recomputed plan, all selected results, producer identity, digest and permitted reuse | Wait for all required producers to settle; fail closed on missing, failed or blocked proof |
 
-**影響範囲の限定。** 共通authorブラウザーfixture（author-oauth-fixture、author-oauth-server、prepared-author-session）のみの変更は、両profileの全ブラウザー受入・同profile build・E2E型検査・preview/performance等のroot consumer・静的検証を選択する。製品runtimeや未分類入力の全量選択は維持する。Swift LinuxはSwiftPMのソース・試験・依存、OpenAPIの実際の生成入力と生成器、固定toolchainおよび共通実行・認定レシピに影響する場合に選択する。Fastify専用生成器や破壊的変更比較スクリプトだけの変更はSwift生成入力ではない。diff欠落・共通Verify workflowの変更は保守的に扱う。
+**影響範囲の限定。** 共通authorブラウザーfixture（author-oauth-fixture、author-oauth-server、prepared-author-session）のみの変更は、両profileの全ブラウザー受入・同profile build・E2E型検査・preview/performance等のroot consumer・静的検証を選択する。製品runtimeや未分類入力の全量選択は維持する。Swift LinuxはSwiftPMのソース・試験・依存、OpenAPIの実際の生成入力と生成器、固定toolchainおよび共通実行・認定レシピに影響する場合に選択する。Fastify専用生成器や破壊的変更比較スクリプトだけの変更はSwift生成入力ではない。diff欠落は保守的に扱う。共通Verify workflow変更時は、正確なGit比較元・候補のYAMLを解析し、workflow共通設定、plan、unit、certification、およびjob集合が不変で、独立jobのみの変更と証明できる場合に限りSwiftを除外する。認定時に同じ不変入力から独立に照合し、不明・不一致なら除外しない。共有unit/plan/certificationの変更は引き続きSwiftを選択する。
 
 **既存レーン内の再配分。** root統合検証は多数のmodule buildを消費するため、`unit-modules`に配置し、同laneの比較的長いDesktop app・Speaker単体検証を`unit-core`へ移す。各laneのfixtureと前提buildは独立し、既存の22-job上限・task inventory・証拠の全件認定を維持する。性能は実CIで観測し、未達の場合は追加runnerや試験削除を自動採用しない。
+
+**PR再検証の証拠再利用境界。** 現行task input proofは実行可能source全体を拘束し、Workspace graphは補助閉包である。異なるsourceの単体・E2E・DB試験をWorkspace所有者だけで同等と判定する根拠はない。PRで認める再利用は既存のexact-base静的coverage証拠に限定し、merge_groupの同一tree認定およびmainの既存read-only task再利用を維持する。既存証明で全入力・実行条件・provenanceの等価性を確認できない場合は必ず実行する。
 
 **Runner-local task design.** The machine inventory implements the above allocation, not a second design authority. Workspace preparation builds declared dependencies in topological order, once per selected group. Only consumers of failed prerequisites are blocked. Run at most two independent tasks, with exclusive barriers for writers, shared fixtures, CPU-heavy work and performance measurement. Canonical task order is not itself a product dependency.
 
