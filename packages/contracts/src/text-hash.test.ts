@@ -13,6 +13,7 @@ test('shared manuscript hash retains persisted UTF-16 FNV-1a identities', () => 
     ['原稿', '8a993b43'],
     ['😀', 'cb31c4b8'],
     [' A ', 'a0e67ece'],
-  ] as const) assert.equal(fnv1aHash(source), expected, JSON.stringify(source));
+  ] as const)
+    assert.equal(fnv1aHash(source), expected, JSON.stringify(source));
   assert.notEqual(fnv1aHash(' A '), fnv1aHash('A'), 'Only Speaker may trim dialogue text before hashing');
 });
