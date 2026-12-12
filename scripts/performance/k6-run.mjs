@@ -1,7 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { arch, cpus, platform, release } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -16,12 +15,12 @@ import { startFixture } from './k6-fixture.mjs';
 import { parsePostgresImage } from '../shared/postgres-image.mjs';
 
 const exec = promisify(execFile);
-const postgresImage = parsePostgresImage(readFileSync(new URL('../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8'));
+const postgresImage = parsePostgresImage(await readFile(new URL('../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8'));
 const docker = (args, env) => exec('docker', ['--host', 'unix:///var/run/docker.sock', ...args],
   { timeout: 60_000, env });
 const k6Version = '2.4.0';
 const sha256 = content => createHash('sha256').update(content).digest('hex');
-const scripts = ['k6-run.mjs', 'k6-evidence.mjs', 'k6-fixture.mjs', 'k6-target.mjs', 'k6-scenarios.js'];
+const scripts = ['k6-run.mjs', 'k6-evidence.mjs', 'k6-fixture.mjs', 'k6-target.mjs', 'k6-scenarios.js', '../shared/postgres-image.mjs'];
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 
 async function run() {
