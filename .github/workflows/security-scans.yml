@@ -135,7 +135,7 @@ jobs:
         if: github.run_attempt > 1 && steps.evidence.outputs.eligible == 'true'
         continue-on-error: true
         with:
-          node-version: 24.22.3
+          node-version-file: .node-version
           package-manager-cache: false
       - name: Install frozen CI evidence dependencies
         id: install
