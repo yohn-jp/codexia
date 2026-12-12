@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -30,6 +30,11 @@ async function makeWorkspaceFixture(rootTestScript) {
   await copyFile(
     path.join(root, 'scripts/ci/evidence/coverage-inputs.mjs'),
     path.join(projectRoot, 'scripts/ci/evidence/coverage-inputs.mjs'),
+  );
+  await symlink(
+    path.join(root, 'scripts/ci/evidence/node_modules'),
+    path.join(projectRoot, 'scripts/ci/evidence/node_modules'),
+    'junction',
   );
   await copyFile(runner, path.join(projectRoot, 'scripts/ci/execution/workspace.mjs'));
   await copyFile(path.join(root, 'scripts/ci/impact/contract.mjs'), path.join(projectRoot, 'scripts/ci/impact/contract.mjs'));

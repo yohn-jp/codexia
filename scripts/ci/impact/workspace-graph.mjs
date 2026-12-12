@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
-import { CONFORMANCE_TASKS, ROOT_INTEGRATION_WORKSPACES, TEST_TYPECHECK_SCOPES, TYPECHECK_TARGETS, WORKSPACES } from './contract.mjs';
+import { createRequire } from 'node:module';
+import { CONFORMANCE_TASKS, ROOT_INTEGRATION_WORKSPACES, TEST_TYPECHECK_WORKSPACES, TYPECHECK_TARGETS, WORKSPACES } from './contract.mjs';
 
+const requireEvidence = createRequire(new URL('../evidence/package.json', import.meta.url));
 const sections = ['dependencies', 'optionalDependencies', 'devDependencies', 'peerDependencies'];
+
+export function workspaceOwner(file, workspaces = WORKSPACES) {
+  return workspaces.find(workspace => file.startsWith(`${workspace.path}/`));
+}
 
 // The same manifest graph is used for workspace preparation, impact and
 // task fingerprints. Missing/unknown workspace declarations are never an
@@ -18,57 +24,40 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     );
     byName.set(manifest.name, workspace.id);
   }
-  const edges = new Map(
-    workspaces.map(({ id }) => {
-      const dependencies = new Set();
-      for (const section of sections) {
-        for (const [name, version] of Object.entries(manifests.get(id)[section] ?? {})) {
-          const dependency = byName.get(name);
-          if (dependency) dependencies.add(dependency);
-          else if (typeof version === 'string' && version.startsWith('workspace:')) {
-            throw new Error('Unresolved workspace dependency: ' + name);
-          }
-        }
+  const { DepGraph } = requireEvidence('dependency-graph');
+  const { getDependencyVersionFromPackageJson } = requireEvidence('@nx/devkit');
+  const graph = new DepGraph();
+  for (const id of byId.keys()) graph.addNode(id);
+  for (const id of byId.keys()) {
+    const manifest = manifests.get(id);
+    // Nx must read the supplied snapshot. Local edges cannot depend on a checkout's catalog.
+    for (const section of sections) {
+      for (const [name, version] of Object.entries(manifest[section] ?? {})) {
+        if (version.startsWith('workspace:') && !byName.has(name)) throw new Error('Unresolved workspace dependency: ' + name);
+        if (byName.has(name)) assert.ok(version && !version.startsWith('catalog:'), 'Invalid workspace version: ' + name);
       }
-      return [id, [...dependencies]];
-    }),
-  );
-  function dependenciesOf(id) {
-    assert.ok(edges.has(id), 'Unknown workspace: ' + id);
-    return edges.get(id);
+    }
+    for (const [name, target] of byName) {
+      if (getDependencyVersionFromPackageJson(name, process.cwd(), manifest, sections)) graph.addDependency(id, target);
+    }
   }
+  function dependenciesOf(id) {
+    assert.ok(graph.hasNode(id), 'Unknown workspace: ' + id);
+    return graph.directDependenciesOf(id);
+  }
+  const resolved = new Map();
   function buildDependencies(ids) {
-    const required = new Set();
-    const scanned = new Set();
-    const active = new Set();
-    function collect(id) {
-      if (active.has(id)) throw new Error('Workspace build dependency cycle includes ' + id);
-      if (scanned.has(id)) return;
-      active.add(id);
-      for (const dependency of dependenciesOf(id)) {
-        required.add(dependency);
-        collect(dependency);
-      }
-      active.delete(id);
-      scanned.add(id);
-    }
-    for (const id of ids) collect(id);
-    const ordered = [];
-    const built = new Set();
-    function order(id) {
-      if (built.has(id)) return;
-      for (const dependency of dependenciesOf(id)) if (required.has(dependency)) order(dependency);
-      built.add(id);
-      ordered.push(id);
-    }
-    for (const id of required) order(id);
-    return ordered;
+    return [
+      ...new Set(
+        ids.flatMap(id => {
+          if (!resolved.has(id)) resolved.set(id, graph.dependenciesOf(id));
+          return resolved.get(id);
+        }),
+      ),
+    ];
   }
   function closure(ids) {
     return [...new Set([...ids, ...buildDependencies(ids)])].sort();
-  }
-  function owner(file) {
-    return workspaces.find(workspace => file.startsWith(workspace.path + '/'))?.id;
   }
   // One task-to-workspace mapping owns both dependency preparation and
   // the declared part of impact / proof input closure. Non-workspace and
@@ -82,13 +71,11 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     if (task.startsWith('unit-') && byId.has(task.slice(5))) return { roots: [task.slice(5)], buildRoots: [] };
     const target = TYPECHECK_TARGETS.find(item => task === 'typecheck-' + item.id);
     if (target) return { roots: target.workspaces, buildRoots: [] };
-    if (task === 'test-types-app-e2e') return { roots: ['app', 'api'], buildRoots: ['api'] };
     const scope = task.startsWith('test-types-') ? task.slice(11) : null;
-    if (scope && TEST_TYPECHECK_SCOPES.includes(scope)) {
-      return {
-        roots: workspaces.filter(workspace => workspace.path.startsWith(scope + '/')).map(workspace => workspace.id),
-        buildRoots: [],
-      };
+    const checked = TEST_TYPECHECK_WORKSPACES.get(scope);
+    if (checked) {
+      const buildRoots = scope === 'app-e2e' ? ['api'] : [];
+      return { roots: [...checked, ...buildRoots], buildRoots };
     }
     return null;
   }
@@ -101,16 +88,15 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     if (!input) throw new Error('Unknown workspace preparation task: ' + task);
     return [...new Set([...buildDependencies(input.roots), ...input.buildRoots])];
   }
-  function affectedTasks(file, tasks) {
-    const id = owner(file);
-    if (!id) return [];
-    return tasks.filter(task => taskWorkspaceClosure(task)?.includes(id));
+  function affectedTasks(changed, tasks) {
+    return tasks.filter(task => taskWorkspaceClosure(task)?.some(id => changed.has(id)));
   }
-  function affectedTypechecks(file) {
+  function affectedTypechecks(changed) {
     return affectedTasks(
-      file,
+      changed,
       TYPECHECK_TARGETS.map(target => 'typecheck-' + target.id),
     );
   }
+  const owner = file => workspaceOwner(file, workspaces)?.id;
   return { dependenciesOf, buildDependencies, closure, owner, taskWorkspaceClosure, taskPrerequisites, affectedTasks, affectedTypechecks };
 }
