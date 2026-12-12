@@ -125,6 +125,7 @@
     "scripts/release/components/policy.mjs",
     "scripts/ci/impact/contract.mjs",
     "scripts/ci/evidence/artifact-selection.mjs",
+    "scripts/ci/evidence/producer-artifact.mjs",
     "scripts/ci/evidence/download-artifacts*.mjs",
     "scripts/ci/evidence/package.json",
     "scripts/verification/artifacts/backend*.mjs",
