@@ -2,8 +2,15 @@
 set -euo pipefail
 umask 077
 
-readonly version=2026.11.0
-readonly digest=51f7c68b57ed7269164075d7e789efce5b59355982f06392deeb037d982a51fd
+# The release pin (version in the URL and its SHA-256) is owned by deploy/ansible/repository-vars.yml.
+readonly vars_file=${BASH_SOURCE[0]%/*}/../../../deploy/ansible/repository-vars.yml
+readonly url=$(sed -n 's/^codexia_connector_binary_url: //p' "$vars_file")
+readonly digest=$(sed -n 's/^codexia_connector_binary_sha256: //p' "$vars_file")
+readonly version=$(sed -n 's|.*/download/\([0-9.]*\)/cloudflared-linux-amd64$|\1|p' <<<"$url")
+[[ -n $version && $digest =~ ^[a-f0-9]{64}$ ]] || {
+  echo 'The pinned cloudflared release is not declared in repository-vars.yml.' >&2
+  exit 1
+}
 readonly runner_temp=${RUNNER_TEMP:?Missing GitHub Actions runner temporary directory}
 readonly target="$runner_temp/cloudflared"
 [[ -d $runner_temp && ! -L $runner_temp ]] || {
@@ -18,7 +25,7 @@ trap 'rm -f -- "$partial"' EXIT
   exit 1
 }
 curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
-  "https://github.com/cloudflare/cloudflared/releases/download/$version/cloudflared-linux-amd64" \
+  "$url" \
   --output "$partial"
 printf '%s  %s\n' "$digest" "$partial" | sha256sum --check --status
 chmod 0700 "$partial"

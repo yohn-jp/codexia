@@ -31,7 +31,7 @@
   changed_when: false
   failed_when: >-
     base_runtime_cloudflared_version.rc != 0 or
-    base_runtime_cloudflared_version.stdout is not match('^cloudflared version 2026\\.11\\.0(?: |$)')
+    base_runtime_cloudflared_version.stdout is not match('^cloudflared version ' ~ (codexia_connector_binary_url | regex_search('/download/([0-9.]+)/', '\\1') | first | regex_escape) ~ '(?: |$)')
 
 - name: Require the independently managed Tunnel connector to remain active
   become: true
