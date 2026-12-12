@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fnv1aHash } from './text-hash';
+import { fnv1aHash } from './text-hash.js';
 
 // Golden values from the pre-consolidation FNV-1a UTF-16 algorithm. These hashes
 // identify persisted Story proposals, Speaker corrections and module snapshots;
