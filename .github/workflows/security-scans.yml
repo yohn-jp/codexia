@@ -7,6 +7,8 @@ on:
     branches: [main]
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: '47 19 * * 1'
 
 permissions:
   contents: read
@@ -63,8 +65,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
       security-events: write
+    env:
+      GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,28 +121,73 @@ jobs:
             exit 1
           }
           printf 'log_opts=--diff-merges=first-parent %s..%s\n' "$PR_BASE_SHA" "$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - name: Prepare Gitleaks report directory
+        run: mkdir -m 700 "$RUNNER_TEMP/gitleaks-evidence"
+      - name: Bind Gitleaks inputs
+        id: evidence
+        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)
+        continue-on-error: true
+        env:
+          GITLEAKS_LOG_OPTS: ${{ steps.history.outputs.log_opts }}
+        run: node scripts/ci/security/gitleaks-evidence.mjs prepare
+      - uses: actions/setup-node@v7.1.0
+        id: runtime
+        if: github.run_attempt > 1 && steps.evidence.outputs.eligible == 'true'
+        continue-on-error: true
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Install frozen CI evidence dependencies
+        id: install
+        if: steps.runtime.outcome == 'success'
+        continue-on-error: true
+        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+      - name: Restore verified Gitleaks evidence
+        id: restore
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/security/gitleaks-evidence.mjs restore
       - name: Scan Git history
+        id: scan
+        if: steps.restore.outputs.restored != 'true'
         run: |
+          rm -f "$RUNNER_TEMP/gitleaks-evidence/gitleaks.sarif"
           docker run --rm --network none \
             --user "$(id -u):$(id -g)" \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/repo,readonly" \
-            --mount "type=bind,src=$RUNNER_TEMP,dst=/reports" \
+            --mount "type=bind,src=$RUNNER_TEMP/gitleaks-evidence,dst=/reports" \
             --workdir /repo \
-            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            "$GITLEAKS_IMAGE" \
             git --config /repo/.gitleaks.toml --log-opts "${{ steps.history.outputs.log_opts }}" --redact=100 --report-format sarif \
               --report-path /reports/gitleaks.sarif --exit-code 0 /repo
       - name: Upload Gitleaks SARIF
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
-          sarif_file: ${{ runner.temp }}/gitleaks.sarif
+          sarif_file: ${{ runner.temp }}/gitleaks-evidence/gitleaks.sarif
           category: gitleaks-history
           ref: ${{ github.event_name == 'merge_group' && github.ref || '' }}
           sha: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || '' }}
+      - name: Record Gitleaks evidence
+        id: record
+        if: steps.evidence.outputs.eligible == 'true' && steps.scan.outcome == 'success'
+        continue-on-error: true
+        run: node scripts/ci/security/gitleaks-evidence.mjs record
+      - name: Publish Gitleaks evidence
+        if: steps.record.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.2
+        with:
+          name: gitleaks-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gitleaks-evidence
+          if-no-files-found: error
+          retention-days: 7
       - name: Summarize redacted historical findings
         if: always()
         shell: bash
         env:
-          GITLEAKS_SARIF: ${{ runner.temp }}/gitleaks.sarif
+          GITLEAKS_SARIF: ${{ runner.temp }}/gitleaks-evidence/gitleaks.sarif
         run: |
           if [[ -f "$GITLEAKS_SARIF" ]]; then
             jq -r '.runs[].results[]? | [.ruleId, (.locations[0].physicalLocation.artifactLocation.uri // "unknown"), (.locations[0].physicalLocation.region.startLine // 0)] | @tsv' "$GITLEAKS_SARIF"
