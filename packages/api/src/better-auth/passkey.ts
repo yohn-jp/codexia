@@ -9,7 +9,9 @@ import {
   consumeGrant,
   PASSKEY_BOOTSTRAP_CONTEXT,
   PASSKEY_BOOTSTRAP_VERIFICATION_ID,
+  PASSKEY_ENROLLMENT_HEADER,
   PASSKEY_OWNER_RECOVERY_CONTEXT,
+  PASSKEY_RECOVERY_HEADER,
   passkeyOwnerRecoveryVerificationId,
   peekGrant,
 } from './grants.js';
@@ -89,7 +91,7 @@ export function createPasskeyPlugin(options: {
         : mode.kind === 'first-owner-enrollment'
           ? {
               async resolveUser({ ctx, context }) {
-                const suppliedToken = ctx.request?.headers.get('x-codexia-owner-enrollment') ?? '';
+                const suppliedToken = ctx.request?.headers.get(PASSKEY_ENROLLMENT_HEADER) ?? '';
                 if (context !== PASSKEY_BOOTSTRAP_CONTEXT || !suppliedToken) {
                   throw new Error('An operator-granted owner enrollment is required');
                 }
@@ -104,7 +106,7 @@ export function createPasskeyPlugin(options: {
             ? {
                 async resolveUser({ ctx, context }) {
                   const ownerId = mode.ownerId;
-                  const token = ctx.request?.headers.get('x-codexia-owner-recovery') ?? '';
+                  const token = ctx.request?.headers.get(PASSKEY_RECOVERY_HEADER) ?? '';
                   if (context !== PASSKEY_OWNER_RECOVERY_CONTEXT || !token || ownerId !== config.ownerSubject) {
                     throw new Error('An operator-granted owner recovery is required');
                   }
@@ -151,7 +153,7 @@ export function createPasskeyPlugin(options: {
           if (ctx.body.createSession !== true || user.id !== bootstrapOwner.ownerId) {
             throw new Error('Owner enrollment requires an atomic session-creating registration');
           }
-          const suppliedToken = ctx.request?.headers.get('x-codexia-owner-enrollment') ?? '';
+          const suppliedToken = ctx.request?.headers.get(PASSKEY_ENROLLMENT_HEADER) ?? '';
           if (!(await consumeGrant(ctx.context.internalAdapter, PASSKEY_BOOTSTRAP_VERIFICATION_ID, suppliedToken))) {
             throw new Error('The owner enrollment grant was already used or expired');
           }
@@ -186,7 +188,7 @@ export function createPasskeyPlugin(options: {
           ) {
             throw new Error('Owner recovery requires the configured owner and an atomic session-creating registration');
           }
-          const token = ctx.request?.headers.get('x-codexia-owner-recovery') ?? '';
+          const token = ctx.request?.headers.get(PASSKEY_RECOVERY_HEADER) ?? '';
           if (!(await consumeGrant(ctx.context.internalAdapter, passkeyOwnerRecoveryVerificationId(ownerId), token))) {
             throw new Error('The owner recovery grant was already used or expired');
           }
