@@ -18,13 +18,13 @@ import {
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
-import type { MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
+import type { EmbeddablePassage, MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
   NLP_MODEL_ID,
   NLP_MODEL_VERSION,
   NLP_TOKENIZER_CAPABILITY,
   readCanonicalSnapshotEntities,
-  splitIntoSentences,
+  buildEmbeddablePassages,
 } from '@codexia/module-nlp';
 import YAML from 'yaml';
 import {
@@ -524,15 +524,6 @@ async function readSnapshotAnalysisEntities(context: ModuleActionContext): Promi
   }));
 }
 
-interface SemanticPassage {
-  entityId: string;
-  sceneId: string;
-  sentenceIndex: number;
-  text: string;
-  type?: string;
-  name?: string;
-  filePath?: string;
-}
 interface SemanticEmbeddingIdentity {
   snapshot: SnapshotId;
   model: string;
@@ -542,7 +533,7 @@ interface SemanticEmbeddingIdentity {
 interface SemanticEmbeddingCapability {
   readonly model: { readonly id: string; readonly version: string; readonly dimensions: number };
   index(
-    passages: SemanticPassage[],
+    passages: EmbeddablePassage[],
     snapshot: SnapshotId,
     signal: AbortSignal,
   ): Promise<SemanticEmbeddingIdentity & { scanned: number; embedded: number; reused: number; removed: number }>;
@@ -552,36 +543,6 @@ interface SemanticEmbeddingCapability {
     options: { limit?: number; excludeSceneIds?: readonly string[] },
     signal: AbortSignal,
   ): Promise<SemanticEmbeddingIdentity & { hits: CorpusNeighbor[] }>;
-}
-
-const EMBEDDABLE_TYPES = new Set(['scene', 'manuscript', 'character', 'location', 'item', 'faction', 'event', 'thread', 'lore']);
-function collectSemanticPassages(entities: SnapshotAnalysisEntity[]): SemanticPassage[] {
-  const passages: SemanticPassage[] = [];
-  for (const entity of entities) {
-    if (!EMBEDDABLE_TYPES.has(entity.type)) continue;
-    const parts: string[] = [];
-    if (entity.body?.trim()) parts.push(entity.body.trim());
-    if (typeof entity.data.description === 'string' && entity.data.description.trim()) parts.push(entity.data.description.trim());
-    if (typeof entity.data.notes === 'string' && entity.data.notes.trim()) parts.push(entity.data.notes.trim());
-    const text = parts.join('\n');
-    if (!text) continue;
-    const sentences = splitIntoSentences(text)
-      .map(sentence => sentence.trim())
-      .filter(sentence => sentence.length > 0);
-    for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
-      // Source nearest hits identify the indexed entity in their sceneId field.
-      passages.push({
-        entityId: entity.id,
-        sceneId: entity.id,
-        sentenceIndex,
-        text: sentences[sentenceIndex]!,
-        type: entity.type,
-        ...(entity.name ? { name: entity.name } : {}),
-        filePath: entity.filePath,
-      });
-    }
-  }
-  return passages;
 }
 
 function sameSnapshot(left: SnapshotId, right: SnapshotId): boolean {
@@ -599,7 +560,7 @@ async function createCorpusNeighborLookup(
   release?: () => Promise<void>;
 }> {
   if (context.signal.aborted) throw Object.assign(new Error('Corpus synonym mining was cancelled'), { code: 'job_cancelled' });
-  const passages = collectSemanticPassages(entities);
+  const passages = buildEmbeddablePassages(entities.map(entity => ({ ...entity, raw: entity.data })));
   if (passages.length === 0) return {};
   let lease: { value: SemanticEmbeddingCapability; release(): Promise<void> };
   try {

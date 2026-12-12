@@ -17,7 +17,7 @@ import {
 } from "./contracts.js";
 import { collectMentionGroups, detectSourceRuleContradictions, embeddingContradictionsToCandidates } from "./contradictions.js";
 import { createSemanticActions } from "./actions.js";
-import { buildSemanticPassages } from "./passages.js";
+import { buildEmbeddablePassages } from "@codexia/module-nlp";
 import { buildSearchDocuments, combineHybridScores, searchSnapshotLexically } from "./search.js";
 import { clusterSimilarTerms } from "./termClustering.js";
 
@@ -32,7 +32,7 @@ test("source sentence rows preserve embeddable types, body/description/notes ord
     { id: "arc-1", type: "arc", filePath: "plot/arc.yaml", raw: {}, body: "must not be embedded" },
     { id: "char-1", type: "character", filePath: "bible/characters/a.yaml", raw: { notes: "Alone." } },
   ];
-  const rows = buildSemanticPassages(entities);
+  const rows = buildEmbeddablePassages(entities);
   assert.deepEqual(rows.map(({ entityId, sentenceIndex, text }) => ({ entityId, sentenceIndex, text })), [
     { entityId: "sc-1", sentenceIndex: 0, text: "First sentence." },
     { entityId: "sc-1", sentenceIndex: 1, text: "Second sentence." },

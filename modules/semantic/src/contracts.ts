@@ -1,4 +1,5 @@
 import type { SnapshotId } from "@codexia/contracts";
+import type { EmbeddablePassage } from "@codexia/module-nlp";
 
 export const SEMANTIC_MODULE_VERSION = "0.1.0";
 export const SEMANTIC_EMBEDDING_CAPABILITY = "semantic.embedding";
@@ -12,16 +13,7 @@ export const EMBEDDING_DIMENSIONS = 384;
 export const RERANKER_MODEL_ID = "mogolloni/bge-reranker-v2-m3-onnx";
 export const RERANKER_MODEL_VERSION = "e5023553f6c47f09057da7a19cdd79ef850a4985";
 
-export interface SemanticPassage {
-  entityId: string;
-  /** Source `NearestHit.sceneId`; retained as an alias for downstream source APIs. */
-  sceneId: string;
-  sentenceIndex: number;
-  text: string;
-  type?: string;
-  name?: string;
-  filePath?: string;
-}
+export type SemanticPassage = EmbeddablePassage;
 
 export interface SemanticPassageHit {
   entityId: string;

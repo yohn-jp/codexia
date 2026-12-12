@@ -13,6 +13,7 @@ import YAML from "yaml";
 export { aggregateCandidateTerms, extractCompoundNouns, extractCompoundNounsWithReading, isEligibleTerm } from "./candidateDiscovery.js";
 export { buildMorphologyAnalysis, assignTokensToSentences } from "./analyze/primitives.js";
 export { readCanonicalSnapshotEntities, type CanonicalSnapshotEntity } from "./canonicalSnapshot.js";
+export { buildEmbeddablePassages, type EmbeddablePassage } from "./embeddablePassages.js";
 export { isAdjective, isAdverb, isAuxiliaryVerb, isComma, isFinalParticle, isNoun, isNumeral, isParticle, isPronoun, isProperNoun, isSymbol, isTaConjunctive, isUnknown, isVerb } from "./tokenizer/pos.js";
 export { tokenBase, tokenPosDetail1 } from "./tokenizer/types.js";
 export { suggestTermVariants } from "./termVariants.js";

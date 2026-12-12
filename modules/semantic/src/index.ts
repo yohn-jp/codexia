@@ -34,7 +34,6 @@ export function createModule(context: ModuleContext): ModuleDefinition {
 }
 
 export { createSemanticActions } from "./actions.js";
-export { buildSemanticPassages } from "./passages.js";
 export { searchSnapshotLexically, combineHybridScores } from "./search.js";
 export { clusterSimilarTerms, shouldClusterByString } from "./termClustering.js";
 export { collectMentionGroups, detectSourceRuleContradictions, mergeContradictionCandidates } from "./contradictions.js";

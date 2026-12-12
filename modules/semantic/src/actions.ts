@@ -12,6 +12,7 @@ import type {
 } from '@codexia/contracts';
 import { assertProjectPath, snapshotScopeRevision } from '@codexia/contracts';
 import {
+  buildEmbeddablePassages,
   type CandidateTerm,
   isAdjective,
   isAdverb,
@@ -42,7 +43,6 @@ import {
   mergeContradictionCandidates,
   ruleContradictionsToCandidates,
 } from './contradictions.js';
-import { buildSemanticPassages } from './passages.js';
 import { type LexicalHit, type SemanticSearchHit, type SemanticSearchMode, scoreBreakdown, searchSnapshotLexically } from './search.js';
 import { clusterSimilarTerms } from './termClustering.js';
 
@@ -437,7 +437,7 @@ async function rebuildCandidates(
   onProgress?.('checking_rules');
   const ruleCandidates = ruleContradictionsToCandidates(detectSourceRuleContradictions(story));
   const canonical = await readCanonicalSnapshotEntities(context.reader, signal);
-  const passages = buildSemanticPassages(canonical);
+  const passages = buildEmbeddablePassages(canonical);
   const entities = new Map(storyEntities(story).map(entity => [entity.id, entity]));
   onProgress?.('checking_embeddings', 0, passages.length);
   const candidates = await withCapability(moduleContext, async embedding => {
@@ -476,7 +476,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       const task = tasks.begin(context, taskId, 'reading_snapshot');
       try {
         const entities = await readCanonicalSnapshotEntities(context.reader, task.signal);
-        const passages = buildSemanticPassages(entities);
+        const passages = buildEmbeddablePassages(entities);
         task.update('embedding', 0, passages.length);
         const result = await withCapability(moduleContext, embedding =>
           embedding.index(passages, context.reader.snapshot, task.signal, (completed, total) => task.update('embedding', completed, total)),
