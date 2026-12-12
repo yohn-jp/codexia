@@ -13,6 +13,7 @@ import {
   type SemanticPassage,
   type SemanticPassageHit,
 } from "./contracts.js";
+import { fnv1aHash } from "@codexia/contracts/text-hash";
 
 const INDEX_FORMAT = 2;
 const EMBEDDING_BATCH_SIZE = 32;
@@ -99,15 +100,6 @@ function assertRequest(request: JobRequest, signal: AbortSignal): void {
 function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw errorWithCode("invalid_semantic_input", `${label} must be an object`);
   return value as Record<string, unknown>;
-}
-
-function fnv1aHash(input: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 function stableKey(entityId: string, sentenceIndex: number): string {

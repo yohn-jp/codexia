@@ -16,6 +16,7 @@ import {
   type ValueSchema,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
   NLP_MODEL_ID,
@@ -46,7 +47,6 @@ import type { PlotLexiconConfig } from './plot/types.js';
 import { checkProjectConsistency, checkProjectContinuity } from './projectDiagnostics.js';
 import type { StylometricMetrics, StylometricProfile } from './stylometry/types.js';
 import { type CorpusNeighbor, type SynonymsConfig, suggestSynonyms } from './synonymSuggestions.js';
-import { hashManuscriptText } from './textHash.js';
 import type { ToneLexiconConfig } from './tone/types.js';
 import { removeDialogueBrackets, type StyleAttribution, type StyleFingerprint } from './voiceStyle.js';
 
@@ -62,7 +62,6 @@ export * from './stylometry/metrics.js';
 export * from './stylometry/profile.js';
 export * from './stylometry/types.js';
 export * from './textAnalysis.js';
-export * from './textHash.js';
 export * from './tone/types.js';
 export * from './voiceStyle.js';
 
@@ -726,7 +725,7 @@ function sourceFormatterProposal(input: {
         sceneId: input.sceneId,
         manuscriptId: input.manuscriptId,
         manuscriptRevision: input.manuscriptRevision,
-        manuscriptContentHash: hashManuscriptText(input.text),
+        manuscriptContentHash: fnv1aHash(input.text),
         text: input.text,
       }),
     )

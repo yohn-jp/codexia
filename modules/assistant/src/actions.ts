@@ -28,6 +28,7 @@ import {
   buildContinuationRetrievalQuery,
   normalizeContinuationRetrievalHits,
 } from "./continuation-context.js";
+import { fnv1aHash } from "@codexia/contracts/text-hash";
 
 const ASSISTANT_MODULE_VERSION = "0.1.0";
 const outputSchema: ValueSchema = { parse(value) { return record(value, "action output"); } };
@@ -285,11 +286,6 @@ function action(
 }
 
 function sha256(value: string): string { return createHash("sha256").update(value).digest("hex"); }
-function fnv1aHash(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index += 1) { hash ^= value.charCodeAt(index); hash = Math.imul(hash, 0x01000193); }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
 function revisionList(files: readonly StoryFile[], extra: FileRevision[] = []): FileRevision[] {
   const byPath = new Map<string, FileRevision>();
   for (const file of files) byPath.set(file.path, { path: file.path, revision: file.revision });

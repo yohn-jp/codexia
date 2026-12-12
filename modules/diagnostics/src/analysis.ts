@@ -6,7 +6,7 @@ import type { LintRulesConfig } from "./linter/types.js";
 import type { ToneLexiconConfig } from "./tone/types.js";
 import type { TextAnalysisResult } from "./textAnalysis.js";
 import { analyzeText } from "./textAnalysis.js";
-import { hashManuscriptText } from "./textHash.js";
+import { fnv1aHash } from "@codexia/contracts/text-hash";
 import type { SynonymSuggestion } from "./synonyms/types.js";
 import { computeStylometricProfiles } from "./stylometry/profile.js";
 import { detectStylometricDeviations } from "./stylometry/deviationDetector.js";
@@ -67,7 +67,7 @@ export async function analyzeDiagnostics(input: DiagnosticsWorkerInput): Promise
     ? detectPlotSemanticWarnings(input.goalMorphology.tokens, input.morphology.tokens, input.plotLexicon)
     : [];
   const issues = collectDiagnosticIssues(analysis, [], [], [], plotSemanticWarnings, proseBalance, [], input.lintConfig.severity);
-  return { analyzerVersion: DIAGNOSTICS_ANALYZER_VERSION, textHash: hashManuscriptText(input.text), analysis, proseBalance, plotSemanticWarnings, synonymSuggestions: [], issues };
+  return { analyzerVersion: DIAGNOSTICS_ANALYZER_VERSION, textHash: fnv1aHash(input.text), analysis, proseBalance, plotSemanticWarnings, synonymSuggestions: [], issues };
 }
 
 export interface VoiceWorkerInput { dialoguesByCharacter: Record<string, Array<{ text: string; tokens: Token[] }>> }
