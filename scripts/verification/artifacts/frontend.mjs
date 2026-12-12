@@ -14,6 +14,7 @@ import { assertVerificationRunJobs, verifiedSourceRun } from '../../release/comp
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { verifyReusableMainProof } from '../../ci/certification/reuse-merged-pr.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
+import { createSourceProofApi } from '../../github/source-proof-api.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 
@@ -216,37 +217,6 @@ export function selectExactMainVerifyRun(runs, expected) {
   return selected;
 }
 
-function createFrontendApi(context, token, fetchImpl) {
-  const { owner, repo } = context;
-  const octokit = createGitHubOctokit({ ...context, token, fetchImpl });
-  const request = async endpoint => {
-    const commit = /^commits\/([a-f0-9]{40})$/u.exec(endpoint);
-    const run = /^actions\/runs\/([1-9]\d*)$/u.exec(endpoint);
-    const artifact = /^actions\/artifacts\/([1-9]\d*)$/u.exec(endpoint);
-    const workflow = /^actions\/workflows\/(verify\.yml|frontend-release\.yml)$/u.exec(endpoint);
-    if (commit) return (await octokit.rest.repos.getCommit({ owner, repo, ref: commit[1] })).data;
-    if (run) return (await octokit.rest.actions.getWorkflowRun({ owner, repo, run_id: Number(run[1]) })).data;
-    if (artifact) return (await octokit.rest.actions.getArtifact({ owner, repo, artifact_id: Number(artifact[1]) })).data;
-    if (workflow) return (await octokit.rest.actions.getWorkflow({ owner, repo, workflow_id: workflow[1] })).data;
-    throw new Error('Unapproved frontend artifact provenance endpoint');
-  };
-  request.paginate = (endpoint, parameters = {}, key) => {
-    const workflowRuns = /^actions\/workflows\/(verify\.yml|frontend-release\.yml|[1-9]\d*)\/runs$/u.exec(endpoint);
-    const jobs = /^actions\/runs\/([1-9]\d*)\/jobs$/u.exec(endpoint);
-    const artifacts = /^actions\/runs\/([1-9]\d*)\/artifacts$/u.exec(endpoint);
-    const attemptJobs = /^actions\/runs\/([1-9]\d*)\/attempts\/([1-9]\d*)\/jobs$/u.exec(endpoint);
-    if (workflowRuns) return paginateActionsInventory(octokit, octokit.rest.actions.listWorkflowRuns,
-      { owner, repo, workflow_id: workflowRuns[1], ...parameters }, key);
-    if (jobs) return paginateActionsInventory(octokit, octokit.rest.actions.listJobsForWorkflowRun,
-      { owner, repo, run_id: Number(jobs[1]), ...parameters }, key);
-    if (artifacts) return paginateActionsInventory(octokit, octokit.rest.actions.listWorkflowRunArtifacts,
-      { owner, repo, run_id: Number(artifacts[1]), ...parameters }, key);
-    if (attemptJobs) return paginateActionsInventory(octokit, octokit.rest.actions.listJobsForWorkflowRunAttempt,
-      { owner, repo, run_id: Number(attemptJobs[1]), attempt_number: Number(attemptJobs[2]), ...parameters }, key);
-    throw new Error('Unapproved frontend artifact pagination endpoint');
-  };
-  return request;
-}
 
 const apiPages = (request, endpoint, key, parameters = {}) => request.paginate(endpoint, parameters, key);
 
@@ -260,7 +230,7 @@ export async function verifyFrontendMainPromotionProof({env=process.env,fetchImp
   assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),sourceSha,'Frontend promotion checkout source mismatch');
   const configuredRunId=env.CODEXIA_VERIFY_RUN_ID;
   const token=env.GH_TOKEN;assert.ok(typeof token==='string'&&token.length>0,'GitHub Actions read token required for frontend promotion');
-  const request=createFrontendApi(context,token,fetchImpl);
+  const request=createSourceProofApi(context,token,fetchImpl);
   const payload=JSON.parse(await readFile(env.GITHUB_EVENT_PATH,'utf8'));
   let before;
   if(env.GITHUB_EVENT_NAME==='push'){
@@ -319,7 +289,7 @@ export async function verifyFrontendMainPromotionProof({env=process.env,fetchImp
 
 async function selectMergedFrontendArtifact({proof,env,fetchImpl}) {
   const context=actionsRepository(env);
-  const request=createFrontendApi(context,env.GH_TOKEN,fetchImpl);
+  const request=createSourceProofApi(context,env.GH_TOKEN,fetchImpl);
   const workflow=await request('actions/workflows/frontend-release.yml');
   assert.equal(workflow.path,'.github/workflows/frontend-release.yml','Frontend producer workflow path mismatch');
   assert.ok(Number.isSafeInteger(workflow.id)&&workflow.id>0,'Frontend producer workflow ID is invalid');
@@ -438,7 +408,7 @@ export async function verifyLifecycleFrontendArtifact(input, { env = process.env
   const verifyRunId = positiveInteger(input.verifyRunId, 'Frontend Verify run ID');
   const token = env.GH_TOKEN;
   assert.ok(token, 'Actions read token is required');
-  const request = createFrontendApi(context,token,fetchImpl);
+  const request = createSourceProofApi(context,token,fetchImpl);
   const [run, artifact, verifyRun, jobs, verifyJobs] = await Promise.all([
     request('actions/runs/' + runId),
     request('actions/artifacts/' + id),
@@ -550,7 +520,7 @@ export async function verifyFrontendArtifact({ env = process.env, fetchImpl = fe
     assert.equal(expected.artifactName,`codexia-frontend-${expected.sourceSha}-attempt-${expected.producerAttempt}`,'Frontend artifact name does not bind source and producer attempt');
     expected.event=env.GITHUB_EVENT_NAME;
     expected.workflowSha=env.GITHUB_SHA;
-    const request=createFrontendApi(context,token,fetchImpl);
+    const request=createSourceProofApi(context,token,fetchImpl);
     const [run,selectedArtifact,jobs,producerAttemptJobs]=await Promise.all([
       request('actions/runs/'+expected.runId),request('actions/artifacts/'+expected.artifactId),
       apiPages(request,'actions/runs/'+expected.runId+'/jobs','jobs',{filter:'latest'}),
