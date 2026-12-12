@@ -88,7 +88,7 @@ jobs:
         with:
           node-version: '24.22.3'
       - name: Install frozen CI evidence dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.reuse_image == true
         run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve reusable independent PR proof
         id: reuse
@@ -208,7 +208,7 @@ jobs:
           key: p13-full-models-ubuntu-26.04-manifest-${{ steps.model-manifest.outputs.digest }}
       - name: Test OCI lifecycle harness input validation
         if: steps.reuse.outputs.eligible != 'true'
-        run: node --test tests/integration/model-oci-lifecycle-arguments.test.mjs
+        run: node --test tests/integration/model-oci-lifecycle-arguments.test.mjs scripts/verification/artifacts/oci-image.test.mjs
       - name: Run the real Full model OCI lifecycle acceptance
         if: steps.reuse.outputs.eligible != 'true'
         timeout-minutes: 60
@@ -216,4 +216,8 @@ jobs:
           CODEXIA_P13_MODEL_CACHE: ${{ runner.temp }}/codexia-p13-model-cache
           OCI_ENGINE: podman
           HF_HUB_OFFLINE: '1'
+          CODEXIA_P13_IMAGE: ${{ inputs.reuse_image && 'codexia-verification:full' || '' }}
+          CODEXIA_OCI_PREBUILT_DIR: ${{ inputs.reuse_image && format('{0}/oci-full-image', runner.temp) || '' }}
+          CODEXIA_OCI_PRODUCER_ATTEMPT: ${{ inputs.reuse_image && '1' || '' }}
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node --test tests/integration/model-oci-lifecycle.acceptance.mjs
