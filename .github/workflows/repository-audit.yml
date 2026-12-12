@@ -1,54 +1,14 @@
 name: Repository Audit Pages
 on:
-  # Full portal is published on main; PR previews are reserved for changes to
-  # its generators, renderers, direct evidence consumers and portal contracts.
-  # Ordinary product/Verify/host changes get their own checks and the next
-  # full main Pages publication, without a redundant preview.
-  pull_request:
-    paths:
-      - '.gitignore'
-      - '.graphifyignore'
-      - 'scripts/shared/python-env.sh'
-      - 'scripts/shared/read-regular-file.mjs'
-      - 'scripts/audit/**'
-      - 'scripts/strictdoc/**'
-      - 'docs/requirements/**'
-      - 'docs/architecture/likec4/**'
-      - 'scripts/ci/dashboard/**'
-      - 'scripts/graphify-pages/**'
-      - 'scripts/architecture-diagrams/**'
-      - 'scripts/architecture/**'
-      - 'scripts/pages-ui/**'
-      - 'scripts/ux-simulator/**'
-      - 'scripts/pages-api/**'
-      - 'scripts/code-scanning-pages/**'
-      - 'scripts/verification/artifacts/pages-*.mjs'
-      - 'scripts/ci/evidence/trace-receipt*.mjs'
-      - 'scripts/ci/evidence/artifact-selection.mjs'
-      - 'scripts/ci/evidence/download-artifacts.mjs'
-      - 'scripts/ci/evidence/github-rest-sdk.mjs'
-      - 'scripts/ci/evidence/job-name.mjs'
-      - 'scripts/github/octokit.mjs'
-      - 'scripts/github/paginate-actions.mjs'
-      - '.github/workflows/repository-audit.yml'
-      - 'docs/**/*.sdoc'
-      - 'docs/**/*.sgra'
-      - 'docs/**/_assets/**'
-      - 'docs/architecture/diagrams/**'
-      - 'docs/design/screen-*.json'
-      - 'app/DESIGN.md'
-      - 'app/PRODUCT.md'
-      - 'app/.impeccable/**'
   push:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: repository-audit-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'pages' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: repository-audit-pages-main
+  cancel-in-progress: false
 
 jobs:
   audit:
@@ -98,18 +58,10 @@ jobs:
           key: audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs') }}-
-      - name: Pack the exact PR head or all main-observed remote heads
-        env:
-          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+      - name: Pack every remote branch HEAD with the same policy
         run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == 'pull_request' ]]; then
-            node scripts/audit/export.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/audit-cache" "$CODEXIA_AUDIT_REPOMIX_BIN" --pr-preview
-          else
-            node scripts/audit/export.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/audit-cache" "$CODEXIA_AUDIT_REPOMIX_BIN"
-          fi
+          node scripts/audit/export.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/audit-cache" "$CODEXIA_AUDIT_REPOMIX_BIN"
       - name: Generate deterministic per-file OCR Delegate inputs
-        if: github.event_name != 'pull_request'
         run: |
           node scripts/audit/delegate.mjs "$RUNNER_TEMP/site" "$CODEXIA_AUDIT_OCR_BIN"
       - name: Bundle CI dashboard in the existing Pages artifact
@@ -466,6 +418,15 @@ jobs:
         env:
           CODEXIA_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: node scripts/audit/assemble-parts.mjs assemble "$RUNNER_TEMP/pages-parts" "$RUNNER_TEMP/audit-site"
+      - name: Require current PR's review materials
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          REVIEW_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node -e 'const m=require(process.argv[1]); const r=m.reviews?.[process.env.REVIEW_SHA]; if(!r || !["ready","partial","no-diff"].includes(r.status) || (r.selected > 0 && r.published === 0)) throw Error("Current PR has no usable OCR-selected source material");' "$RUNNER_TEMP/audit-site/manifest.json"
+      - name: Require usable main snapshot in PR preview
+        if: github.event_name == 'pull_request'
+        run: node -e 'const m=require(process.argv[1]); const main=m.branches.find(x=>x.branch==="main"); if(!main || m.snapshots[main.sha].status==="blocked") throw new Error("Main audit snapshot is unavailable");' "$RUNNER_TEMP/audit-site/manifest.json"
       - name: Bundle authenticated Code scanning export (no alert data)
         run: node scripts/code-scanning-pages/pack.mjs "$RUNNER_TEMP/audit-site"
       - name: Assemble the integrated Pages artifact
