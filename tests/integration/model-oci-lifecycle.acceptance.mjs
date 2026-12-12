@@ -206,7 +206,7 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
     await run(podman, ["run", "--detach", "--name", databaseName, "--network", network,
       "--env", "POSTGRES_USER=codexia", "--env", "POSTGRES_DB=codexia_test",
       "--env", "POSTGRES_PASSWORD=" + databasePassword,
-      "docker.io/library/postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994"], {timeout:120_000});
+      (await readFile(join(root, "deploy/quadlet/codexia-db.container"), "utf8")).match(/^Image=(\S+)$/mu)?.[1]], {timeout:120_000});
     databaseStarted = true;
     let ready = false;
     for (let attempt = 0; attempt < 60; attempt++) {

@@ -235,6 +235,8 @@ test('browser input proofs bind the Chromium image for every lane', async t => {
     new URL('../../../packages/persistence-postgres/tests/db-contract/toolchain.json', import.meta.url),
     path.join(toolchainDirectory, 'toolchain.json'),
   );
+  await mkdir(path.join(mutatedRoot, 'deploy/quadlet'), { recursive: true });
+  await cp(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), path.join(mutatedRoot, 'deploy/quadlet/codexia-db.container'));
   const digestsFile = path.join(mutatedRoot, 'scripts/ci/browser/image-digests.mjs');
   const digests = await readFile(digestsFile, 'utf8');
   await writeFile(digestsFile, digests.replace(PLAYWRIGHT_IMAGE_DIGESTS.chromium, `sha256:${'f'.repeat(64)}`));

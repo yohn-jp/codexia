@@ -25,8 +25,9 @@ const contractDirectory = path.join(packageRoot, 'tests/db-contract');
 const toolchain = JSON.parse(await readFile(path.join(contractDirectory, 'toolchain.json'), 'utf8'));
 const digest = value => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(24).toString('hex');
-const pgImage = toolchain.postgresImage;
-const contractImage = `codexia-pgtap-contract:${digest(JSON.stringify(toolchain)).slice(0, 16)}`;
+const pgImage = /^Image=(\S+)$/mu.exec(await readFile(path.join(root, 'deploy/quadlet/codexia-db.container'), 'utf8'))?.[1];
+if (!/^docker\.io\/library\/postgres:17-bookworm@sha256:[a-f0-9]{64}$/u.test(pgImage ?? '')) throw new Error('The database Quadlet must pin the official PostgreSQL 17 image');
+const contractImage = `codexia-pgtap-contract:${digest(JSON.stringify([pgImage, toolchain])).slice(0, 16)}`;
 const updateContract = process.argv.slice(2).includes('--update-catalog-contract');
 if (process.argv.slice(2).some(arg => arg !== '--update-catalog-contract')) throw new Error('Unknown database contract runner option');
 
@@ -95,6 +96,7 @@ async function sourceIdentity() {
     'packages/persistence-postgres/tests/db-contract/restore-proof.sh',
     'packages/persistence-postgres/tests/db-contract/run.mjs',
     'packages/persistence-postgres/tests/db-contract/toolchain.json',
+    'deploy/quadlet/codexia-db.container',
     'scripts/postgres-contract/contract-runner.mjs',
     'pnpm-lock.yaml',
   ];

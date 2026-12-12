@@ -97,7 +97,7 @@ export function isTaskInputDocument(file, task) {
   return task === 'unit-root' && (uxProjectionDocuments.has(file) || isDesignProjectionModel(file));
 }
 const DB_CONTRACT_TOOLCHAIN = JSON.parse(readFileSync(new URL('../../../packages/persistence-postgres/tests/db-contract/toolchain.json', import.meta.url), 'utf8'));
-const POSTGRES_CI_IMAGE = DB_CONTRACT_TOOLCHAIN.postgresImage;
+const POSTGRES_CI_IMAGE = /^Image=(\S+)$/mu.exec(readFileSync(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8'))?.[1];
 const SWIFT_LINUX_TOOLCHAIN_PATH = 'scripts/ios/swift-linux-toolchain.json';
 const swiftTestPath = /^ios\/(?:CodexiaEditor|CodexiaTransport)\/Tests\//u;
 const swiftDependencyPath = /^ios\/(?:CodexiaEditor|CodexiaTransport)\/Package\.(?:swift|resolved)$/u;
@@ -234,7 +234,7 @@ function taskProducerRecipe(task, swiftToolchain) {
   if (task === 'db-contract') {
     const toolchain = DB_CONTRACT_TOOLCHAIN;
     const archive = entry => `${entry.url}#sha256=${entry.sha256}`;
-    external.push(toolchain.postgresImage, 'podman:ubuntu-24.04-host',
+    external.push(POSTGRES_CI_IMAGE, 'podman:ubuntu-24.04-host',
       `${toolchain.pgtap.archiveUrl}#sha256=${toolchain.pgtap.archiveSha256}`,
       ...Object.values(toolchain.tbls.archives).map(archive),
       ...Object.values(toolchain.restoreDrill.age.archives).map(archive));

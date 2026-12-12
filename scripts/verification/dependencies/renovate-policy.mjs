@@ -20,6 +20,7 @@ const REQUIRED_SOURCES = [
   "scripts/ci/browser/install-oras.sh",
   "scripts/ci/browser/image-digests.mjs",
   "packages/persistence-postgres/tests/db-contract/toolchain.json",
+  "deploy/quadlet/codexia-db.container",
   "packages/persistence-postgres/schema/toolchain.json"
 ];
 
@@ -112,10 +113,12 @@ function supplyChainPins() {
   const orasChecksum = namedVersion(oras, /'([0-9a-f]{64})'\s+"\$archive"\s*\|\s*sha256sum/, "ORAS checksum");
   add(oras, "ORAS", orasVersion, "toolchain", [orasChecksum]);
   const tools = JSON.parse(load(toolchainPath));
-  if (!/^.+@sha256:[0-9a-f]{64}$/u.test(tools.postgresImage ?? "")) {
-    throw new Error("PostgreSQL contract OCI image must have a pinned digest");
+  const quadletPath = "deploy/quadlet/codexia-db.container";
+  const postgresImage = /^Image=(\S+)$/m.exec(load(quadletPath))?.[1];
+  if (!/^.+@sha256:[0-9a-f]{64}$/u.test(postgresImage ?? "")) {
+    throw new Error("PostgreSQL OCI image must have a pinned digest");
   }
-  add(toolchainPath, "postgresImage", tools.postgresImage, "oci");
+  add(quadletPath, "postgresImage", postgresImage, "oci");
   for (const [name, entry, family] of [
     ["pgTAP", tools.pgtap, "verification"],
     ["tbls", tools.tbls, "verification"],

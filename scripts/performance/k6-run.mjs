@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { arch, cpus, platform, release } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -14,7 +15,7 @@ import { assertSyntheticSamples } from './k6-evidence.mjs';
 import { startFixture } from './k6-fixture.mjs';
 
 const exec = promisify(execFile);
-const postgresImage = 'docker.io/library/postgres@sha256:223efeb196329b55b3b9a13db144956411dbc18e727e59f681c3e0aede6475cf';
+const postgresImage = /^Image=(\S+)$/mu.exec(readFileSync(new URL('../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8'))?.[1];
 const docker = (args, env) => exec('docker', ['--host', 'unix:///var/run/docker.sock', ...args],
   { timeout: 60_000, env });
 const k6Version = '2.4.0';
