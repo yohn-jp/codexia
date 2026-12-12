@@ -1,4 +1,4 @@
-import { extractVoiceProfiles, type VoicePatterns, type VoiceProfile } from '@codexia/module-diagnostics';
+import { extractVoicePatterns, extractVoiceProfiles, type VoiceProfile } from '@codexia/module-diagnostics';
 
 /** Public fields consumed from `speaker.dialogue.list` for one character. */
 export interface PublicSpeakerDialogueLineDto {
@@ -121,46 +121,6 @@ function firstPersonNames(value: unknown): string[] {
   return name ? [name] : [];
 }
 
-function extractDualityPatterns(voice: Record<string, unknown>): VoicePatterns | null {
-  const outer = asRecord(asRecord(voice.duality)?.outer);
-  if (!outer) return null;
-  const first = asRecord(outer.first_person);
-  const firstPerson = first
-    ? [first.name, first.reading].filter((item): item is string => typeof item === 'string' && item.length > 0)
-    : [];
-  const tone = typeof outer.tone === 'string' && outer.tone.length > 0 ? outer.tone : undefined;
-  return firstPerson.length || tone ? { ...(firstPerson.length ? { firstPerson } : {}), ...(tone ? { tone } : {}) } : null;
-}
-
-function patternsFromVoiceDefinition(voice: Record<string, unknown> | null): VoicePatterns | null {
-  if (!voice) return null;
-  if (Array.isArray(voice.first_person)) {
-    const firstPerson = voice.first_person
-      .map(item => {
-        const record = asRecord(item);
-        return record && typeof record.name === 'string' ? record.name : null;
-      })
-      .filter((name): name is string => name !== null);
-    if (firstPerson.length > 0) return { firstPerson };
-  }
-  return extractDualityPatterns(voice);
-}
-
-function voicePatternsFromRaw(raw: Record<string, unknown>, voice: Record<string, unknown> | null): VoicePatterns | null {
-  if (!raw.voicePatterns) return patternsFromVoiceDefinition(voice);
-  const source = asRecord(raw.voicePatterns);
-  if (!source) return null;
-  const result: VoicePatterns = {};
-  if (Array.isArray(source.firstPerson)) {
-    result.firstPerson = source.firstPerson.filter((value): value is string => typeof value === 'string');
-  }
-  if (Array.isArray(source.sentenceEndings)) {
-    result.sentenceEndings = source.sentenceEndings.filter((value): value is string => typeof value === 'string');
-  }
-  if (typeof source.tone === 'string' && source.tone.length > 0) result.tone = source.tone;
-  return result.firstPerson || result.sentenceEndings || result.tone ? result : null;
-}
-
 function formatSecondPerson(value: unknown): string | null {
   const record = asRecord(value);
   if (!record) return null;
@@ -202,7 +162,7 @@ function clipVoiceExcerpt(value: string): string {
 
 function buildVoiceProfileExcerpt(raw: Record<string, unknown>): string | null {
   const voice = asRecord(raw.voice);
-  const patterns = voicePatternsFromRaw(raw, voice);
+  const patterns = extractVoicePatterns(raw);
   const profiles = extractVoiceProfiles(raw);
   const lines: string[] = [];
   const firstPerson: string[] = [];
