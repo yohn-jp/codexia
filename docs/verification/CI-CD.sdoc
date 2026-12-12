@@ -226,11 +226,13 @@ include packaging scripts, profile manifests, dependency locks, workflows and ac
 runtime inputs in the relevant closure. A package filename suffix is not by itself
 proof that a file is irrelevant: generated/test assets consumed by a build remain inputs.
 
-**PR workflow admission.** The full Repository Audit Pages portal is built/published on
-`main`; its non-publishing PR preview and integrated Chromium acceptance run only for
-changes to Pages-owned generators, renderers, direct evidence inputs and portal
-contracts, not every product/runtime/Verify change. Canonical requirements-trace
-validation remains in Verify for relevant PR changes. Audit Pages is an independent observation snapshot: it never waits for Verify or its Certification, and its generation/publication does not depend on product verification success. It uses only available exact-source successful producer artifacts, identifies the observed run status and observation time, and links to the live run. Missing evidence is not success. Keep the single publisher and Pages-owned validation; do not trigger a second publication on Verify completion. The disposable app lifecycle
+**Audit Pages workflow admission.** Repository Audit Pages runs only on pushes to
+`main`, where it builds, validates and publishes the full portal. PR branches do not
+trigger Audit Pages previews or publication. Main publication includes only the exact
+`main` HEAD source snapshot; other branch snapshots and OCR review packets are not
+produced. Pages-owned generator and renderer changes receive full portal verification
+after merging to `main`. Canonical
+requirements-trace validation remains in Verify for relevant PR changes. Audit Pages is an independent observation snapshot: it never waits for Verify or its Certification, and its generation/publication does not depend on product verification success. It uses only available exact-source successful producer artifacts, identifies the observed run status and observation time, and links to the live run. Missing evidence is not success. Keep the single publisher and Pages-owned validation; do not trigger a second publication on Verify completion. The disposable app lifecycle
 workflow runs on PRs touching transaction, host/Quadlet, backup, auth/bootstrap,
 PostgreSQL schema/connection or image packaging/admission inputs. Ordinary module
 feature or core logic changes retain Verify, backend artifact and browser proof but
@@ -312,7 +314,7 @@ flowchart TD
 | Full-model OCI acceptance | Real pinned Full model lifecycle | Selected PR call or matching main/manual event; no required certification artifact |
 | Dependency cache / Chromium CI image | Bounded cache maintenance and pinned browser image qualification/publication | Independent infrastructure owners; cached inputs or tool image cannot certify product behavior |
 
-**Audit Pages job DAG.** Four independent producers validate disjoint outputs against the same source. Pack requires all four successful identity-checked outputs to assemble one portal and test its integrated links and browser behavior. Producer failure blocks Pack and publication, not Verify. PR Pack yields preview only; main deploy requires successful Pack and Pages-specific admission.
+**Audit Pages job DAG.** Four independent producers validate disjoint outputs against the same source. Pack requires all four successful identity-checked outputs to assemble one portal and test its integrated links and browser behavior. Producer failure blocks Pack and publication, not Verify. Main deploy requires successful Pack and Pages-specific admission.
 
 ```mermaid
 flowchart TD
@@ -756,7 +758,7 @@ STATEMENT: >>>
 1. **Checkout不要:** Git treeもGit履歴も参照せず、検証済みartifactとAPI情報だけで完結するjobはcheckoutしない。Git objectを消費する検査を、artifactの存在だけで代替しない。
 2. **単一ソース:** 通常の静的検証・ビルド・ソース内容テストは `fetch-depth: 1`（省略時の既定値も1）を基準とする。PR head、GitHubのmerge result、merge queue head、main、workflow_runの認定済みproducer SHAは異なる対象である。各検証が要求する候補を選択し、checkout後のHEADと証跡のsource identityを一致させる。セキュリティscopeのmerge-result checkoutをPR headへ暗黙に置換しない。
 3. **限定した履歴:** baseとの差分・親・祖先関係が必要なjobは、検証に必要な全commit/refが存在する取得を選ぶ。単なるdepth 2は任意長のPRやmerge-baseの存在を保証しない。必要な境界を確認できない場合は追加取得するか失敗させ、空差分・検証済み・対象外と解釈しない。
-4. **全履歴:** merge-parent/祖先を利用したreuse、release/配備のsource gate、Git履歴スキャン、全ブランチのsource audit等、入力閉包が広いjobにのみ `fetch-depth: 0` を許す。利用箇所には `# checkout-history:` の理由を隣接させ、追加時は実際のGit参照元と失敗時の保証を確認する。PRの新規commitだけを検査するGitleaksとmainの全履歴検査は既存のscan範囲を維持する。
+4. **全履歴:** merge-parent/祖先を利用したreuse、release/配備のsource gate、Git履歴スキャン等、入力閉包が広いjobにのみ `fetch-depth: 0` を許す。利用箇所には `# checkout-history:` の理由を隣接させ、追加時は実際のGit参照元と失敗時の保証を確認する。PRの新規commitだけを検査するGitleaksとmainの全履歴検査は既存のscan範囲を維持する。
 5. **Blobless・Sparse:** `filter: blob:none` はcommit/treeの履歴を保ったまま過去のblobを遅延取得する方式であり、現在のソース全体を展開する場合もHEADのblobは必要。履歴blobを走査・worktree化する処理は遅延fetchを含めた総コストを比較する。 `sparse-checkout` は検証入力の閉包が証明できた場合のみ採用する。actions/checkoutの `filter` は同action内の `sparse-checkout` より優先されるため両指定を混ぜない。既存のPlan/Certificationの `scripts` bootstrapと `evidence-checkout.mjs` の動的展開は、exact Git treeから全workspace manifest・発見されるテスト・移行入力を保持し、未知パスでfull fallbackとする。全ソース監査・coverage・製品/securityの全面検証を根拠なくsparse化しない。
 6. **認証・安全性:** `persist-credentials: false` を全checkoutの既定契約とする。Token権限はjobごとに必要最小限。可変tagやbranchの先端を認定済みSHAの代わりに扱わず、未認証のfork PR codeを権限付き `workflow_run` / `pull_request_target` で許可しない。複数source checkoutは `path` で分離し、認定されたSHAと内容を照合する。
 7. **機械検証と性能採否:** `scripts/ci/impact/contract.test.mjs` は全workflowのcheckoutで資格情報非永続化、履歴例外の明示、filterとsparseの同時指定防止、および今回のdepth最小化対象を検証する。深いcheckoutが不要と分かったときは浅くし、Git履歴参照元・worktree入力・異常系と契約テストを同時に修正する。変更前後は同等のsource class・plan・runner・cacheでcheckout wall time、runner累積秒、critical path、全必須証跡を比較し、単発runの成功を性能改善の認定としない。過去の履歴を浅くしたことだけを性能向上の証明にしない。

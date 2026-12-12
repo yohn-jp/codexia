@@ -1,3 +1,4 @@
+import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { z } from 'zod/v4';
 
 export const MCP_WRITING_CONTEXT_MAX_CHARACTERS = 50_000;
@@ -52,15 +53,6 @@ function takeCharacters(text: string, maximum: number): { text: string; trimmed:
     characters++;
   }
   return { text, trimmed: false };
-}
-
-function fnv1aHash(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 /** Keep the source MCP context identity, limits, and manifest fields intact. */

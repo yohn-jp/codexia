@@ -1,3 +1,4 @@
+import { CODEXIA_OWNER_SCOPE, MCP_OAUTH_SCOPES, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 import { authClient } from './auth-client';
 
 export interface OAuthConsentContext {
@@ -44,14 +45,16 @@ export function parseOAuthConsentContext(value: unknown): OAuthConsentContext {
   return { clientName: clientName || null, requestedScopes: requestedScopes as string[], redirectUri: redirect.toString() };
 }
 
-const MCP_SCOPES = new Set(['mcp:read', 'mcp:compute', 'mcp:propose']);
+const MCP_SCOPES = new Set<string>(MCP_OAUTH_SCOPES);
 
 export function canApproveOAuthConsent(context: OAuthConsentContext): boolean {
   if (!context.clientName || !context.requestedScopes.length) return false;
-  const owner = context.requestedScopes.includes('codexia:api');
+  const owner = context.requestedScopes.includes(CODEXIA_OWNER_SCOPE);
   const mcp = context.requestedScopes.some(scope => MCP_SCOPES.has(scope));
   if (owner === mcp) return false;
-  return context.requestedScopes.every(scope => scope === 'offline_access' || (owner ? scope === 'codexia:api' : MCP_SCOPES.has(scope)));
+  return context.requestedScopes.every(
+    scope => scope === OFFLINE_ACCESS_SCOPE || (owner ? scope === CODEXIA_OWNER_SCOPE : MCP_SCOPES.has(scope)),
+  );
 }
 
 export async function loadOAuthConsentContext(): Promise<OAuthConsentContext> {

@@ -5,8 +5,6 @@ import {
   OAuthAuthenticationError,
 } from './oauth-token.js';
 
-export const CODEXIA_OWNER_SCOPE = 'codexia:api';
-
 export interface OAuthOwnerOptions extends OAuthAccessTokenVerifierOptions {
   readonly ownerSubject: string;
   readonly requiredScopes: readonly string[];

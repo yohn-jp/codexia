@@ -7,6 +7,7 @@ import {
   errorResult,
   guarded,
   invoke,
+  operationIdSchema,
   outputResult,
   scopedClient,
   toolOutputSchema,
@@ -169,10 +170,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
           .string()
           .regex(/^[A-Za-z0-9_-]{1,128}$/u)
           .optional(),
-        operation_id: z
-          .string()
-          .regex(/^[A-Za-z0-9._:-]{1,128}$/u)
-          .optional(),
+        operation_id: operationIdSchema.optional(),
       }),
       outputSchema: toolOutputSchema,
     },
@@ -200,10 +198,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
         id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/u),
         alternative_index: z.number().int().min(0).max(1),
         source_fingerprint: fingerprintSchema,
-        operation_id: z
-          .string()
-          .regex(/^[A-Za-z0-9._:-]{1,128}$/u)
-          .optional(),
+        operation_id: operationIdSchema.optional(),
       }),
       outputSchema: toolOutputSchema,
     },

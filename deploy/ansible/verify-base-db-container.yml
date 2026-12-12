@@ -25,9 +25,10 @@
     that:
       # Podman 5.7 reports a digest-only reference in Config.Image for some
       # rootless containers. Both accepted forms pin the same manifest digest.
+      - codexia_db_image_valid | bool
       - base_runtime_db_container.image in [
-          'docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536',
-          'docker.io/library/postgres@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536'
+          codexia_db_image,
+          codexia_db_image | replace(':17-bookworm@', '@')
         ]
     fail_msg: The existing database container does not use the repository's verified PostgreSQL image pin.
 - name: Inspect both current database secret identities together

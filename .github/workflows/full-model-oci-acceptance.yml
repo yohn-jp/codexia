@@ -89,10 +89,10 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Install frozen CI evidence dependencies
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.reuse_image == true
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve reusable independent PR proof
         id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import {
+  isModuleIdentifier,
   type JobOutcome,
   type JobRequest,
   type JobResult,
@@ -140,8 +141,7 @@ function validRequest(value: unknown): value is JobRequest {
     typeof request.id === 'string' &&
     /^[A-Za-z0-9_-]{1,128}$/.test(request.id) &&
     isModuleId(request.module) &&
-    typeof request.task === 'string' &&
-    /^[A-Za-z0-9._:-]{1,128}$/.test(request.task) &&
+    isModuleIdentifier(request.task) &&
     !!snapshot &&
     typeof snapshot === 'object' &&
     typeof snapshot.projectId === 'string' &&

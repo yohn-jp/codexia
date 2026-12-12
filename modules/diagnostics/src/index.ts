@@ -5,6 +5,7 @@ import {
   assertProjectPath,
   type ChangeOperation,
   type ChangeProposal,
+  isModulePreservationArchivePath,
   type JobRequest,
   MAX_JOB_INPUT_BYTES,
   type ModuleAction,
@@ -16,6 +17,7 @@ import {
   type ValueSchema,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
   NLP_MODEL_ID,
@@ -46,7 +48,6 @@ import type { PlotLexiconConfig } from './plot/types.js';
 import { checkProjectConsistency, checkProjectContinuity } from './projectDiagnostics.js';
 import type { StylometricMetrics, StylometricProfile } from './stylometry/types.js';
 import { type CorpusNeighbor, type SynonymsConfig, suggestSynonyms } from './synonymSuggestions.js';
-import { hashManuscriptText } from './textHash.js';
 import type { ToneLexiconConfig } from './tone/types.js';
 import { removeDialogueBrackets, type StyleAttribution, type StyleFingerprint } from './voiceStyle.js';
 
@@ -62,9 +63,10 @@ export * from './stylometry/metrics.js';
 export * from './stylometry/profile.js';
 export * from './stylometry/types.js';
 export * from './textAnalysis.js';
-export * from './textHash.js';
 export * from './tone/types.js';
 export * from './voiceStyle.js';
+
+const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 
 const manifest: ModuleManifest = {
   id: 'diagnostics',
@@ -73,7 +75,7 @@ const manifest: ModuleManifest = {
   dependencies: ['nlp'],
   provides: [],
   requires: [NLP_TOKENIZER_CAPABILITY],
-  optionalRequires: ['semantic.embedding'],
+  optionalRequires: [SEMANTIC_EMBEDDING_CAPABILITY],
   serverEntry: './dist/index.js',
   browserEntry: './dist/browser.js',
   workerEntry: './dist/worker.js',
@@ -88,7 +90,6 @@ const MAX_VOICE_CORPUS_CHARACTERS = 20_000;
 const MAX_VOICE_ATTRIBUTIONS = 100;
 const LINT_PATH_PREFIX = 'manuscript/';
 const NATIVE_SCENE_BODY_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u;
-const PRESERVATION_ARCHIVE_PATH = /^meta\/scriptorium\/modules\/[^/]+\/legacy(?:\/|$)/u;
 const MAX_WORKER_TIME_MS = 120_000;
 const LINT_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
 const TONE_CONFIG_PATH = 'meta/scriptorium/modules/diagnostics/tone-lexicon.yaml';
@@ -523,7 +524,6 @@ async function readSnapshotAnalysisEntities(context: ModuleActionContext): Promi
   }));
 }
 
-const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 interface SemanticPassage {
   entityId: string;
   sceneId: string;
@@ -726,7 +726,7 @@ function sourceFormatterProposal(input: {
         sceneId: input.sceneId,
         manuscriptId: input.manuscriptId,
         manuscriptRevision: input.manuscriptRevision,
-        manuscriptContentHash: hashManuscriptText(input.text),
+        manuscriptContentHash: fnv1aHash(input.text),
         text: input.text,
       }),
     )
@@ -975,7 +975,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
           document.kind === 'scene' &&
           manuscript === path &&
           (typeof type !== 'string' || type === 'scene') &&
-          !PRESERVATION_ARCHIVE_PATH.test(document.metadataPath)
+          !isModulePreservationArchivePath(document.metadataPath)
         );
       });
       if (!linkedScene) {

@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Log in to GHCR with rootless Podman
         uses: ./.github/actions/product-podman
         with:
@@ -65,7 +65,7 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify main workflow, receipt, artifact digest and OCI identities
         if: github.event_name == 'workflow_run'
         id: verify
@@ -172,10 +172,10 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         if: steps.deployment-gate.outputs.enabled == 'true'
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Install frozen CI evidence dependencies
         if: steps.deployment-gate.outputs.enabled == 'true'
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Recheck the certified backend against main inside the production slot
         id: freshness
         if: steps.deployment-gate.outputs.enabled == 'true'
