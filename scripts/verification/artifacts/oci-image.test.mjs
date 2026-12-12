@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { appendFile, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { assertOciImageManifest, OCI_IMAGE_TAG } from './oci-image.mjs';
+import { assertOciImageManifest, OCI_IMAGE_TAG, verifyOciImageArtifact } from './oci-image.mjs';
 
 const sha = 'a'.repeat(40);
 const tree = 'b'.repeat(40);
@@ -29,4 +33,30 @@ test('OCI image receipt binds exact source, tree, repository, run, attempt and i
   }
   assert.throws(() => assertOciImageManifest({ ...manifest, unexpected: true }, identity), /unknown/u);
   assert.throws(() => assertOciImageManifest({ ...manifest, archiveSha256: 'wrong' }, identity));
+});
+
+test('OCI image handoff rejects altered archives, unknown files and symlinked artifacts', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'codexia-oci-image-proof-'));
+  const archive = path.join(directory, 'image.tar.gz');
+  const receipt = path.join(directory, 'manifest.json');
+  const bytes = Buffer.from('ordinary non-executable fixture archive');
+  const artifact = { ...manifest, archiveSha256: createHash('sha256').update(bytes).digest('hex'), archiveBytes: bytes.length };
+  try {
+    await writeFile(archive, bytes);
+    await writeFile(receipt, JSON.stringify(artifact));
+    assert.deepEqual(await verifyOciImageArtifact(directory, identity), artifact);
+    await appendFile(archive, '!');
+    await assert.rejects(() => verifyOciImageArtifact(directory, identity), /archive size mismatch/u);
+    await writeFile(archive, Buffer.from('ORDINARY non-executable fixture archive'));
+    await assert.rejects(() => verifyOciImageArtifact(directory, identity), /archive SHA-256 mismatch/u);
+    await writeFile(archive, bytes);
+    await writeFile(path.join(directory, 'unexpected.txt'), 'untrusted');
+    await assert.rejects(() => verifyOciImageArtifact(directory, identity), /Unexpected OCI artifact files/u);
+    await rm(path.join(directory, 'unexpected.txt'));
+    await rm(archive);
+    await symlink(receipt, archive);
+    await assert.rejects(() => verifyOciImageArtifact(directory, identity), /regular files/u);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
