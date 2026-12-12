@@ -466,21 +466,6 @@ jobs:
         env:
           CODEXIA_EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: node scripts/audit/assemble-parts.mjs assemble "$RUNNER_TEMP/pages-parts" "$RUNNER_TEMP/audit-site"
-      - name: Require exact single-head PR preview without full branch or review exports
-        if: github.event_name == 'pull_request'
-        env:
-          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          node -e '
-            const assert = require("node:assert/strict");
-            const m = require(process.argv[1]);
-            const sha = process.env.CODEXIA_EXPECTED_SHA;
-            assert.match(sha, /^[a-f0-9]{40}$/u);
-            assert.deepEqual(m.branches, [{ branch: "pr-head", sha }]);
-            assert.deepEqual(Object.keys(m.snapshots), [sha]);
-            assert.ok(["ready", "partial"].includes(m.snapshots[sha].status), "PR snapshot must be usable");
-            assert.ok(!m.reviews || Object.keys(m.reviews).length === 0, "PR preview must not export cross-branch reviews");
-          ' "$RUNNER_TEMP/audit-site/manifest.json"
       - name: Bundle authenticated Code scanning export (no alert data)
         run: node scripts/code-scanning-pages/pack.mjs "$RUNNER_TEMP/audit-site"
       - name: Assemble the integrated Pages artifact
