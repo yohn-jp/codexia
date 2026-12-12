@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isValidHttpContributionDescriptor } from './http-descriptor.js';
 import {
   type ActionDescriptor,
   type ActionResult,
@@ -160,11 +161,6 @@ function actionIdFor(module: ModuleId | 'core', action: ModuleAction): string {
   return action.id.startsWith(`${module}.`) ? action.id : `${module}.${action.id}`;
 }
 
-function safeHttpPath(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 512 || value.startsWith('/')) return false;
-  return value.split('/').every(segment => segment.length > 0 && segment !== '.' && segment !== '..' && /^[A-Za-z0-9._:-]+$/.test(segment));
-}
-
 function httpFailure(status: number, code: string, message: string): Response {
   return Response.json({ error: machineError(code, message) }, { status });
 }
@@ -300,19 +296,7 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
   for (const contribution of definition.http ?? []) {
     const methods = contribution?.methods;
     if (
-      !contribution ||
-      typeof contribution.id !== 'string' ||
-      !/^[A-Za-z0-9._:-]{1,128}$/.test(contribution.id) ||
-      !safeHttpPath(contribution.path) ||
-      !Array.isArray(methods) ||
-      methods.length === 0 ||
-      methods.length > 4 ||
-      methods.some(method => !['GET', 'HEAD', 'POST', 'DELETE'].includes(method)) ||
-      new Set(methods).size !== methods.length ||
-      !['owner', 'public'].includes(contribution.access) ||
-      !['read', 'compute', 'propose'].includes(contribution.effect) ||
-      (contribution.access === 'public' && contribution.effect !== 'read') ||
-      (contribution.effect === 'compute' && methods.some(method => method === 'GET' || method === 'HEAD')) ||
+      !isValidHttpContributionDescriptor(contribution) ||
       typeof contribution.handle !== 'function' ||
       httpIds.has(contribution.id)
     ) {
