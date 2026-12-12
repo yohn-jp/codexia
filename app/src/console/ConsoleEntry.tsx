@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import edgeRedirects from '../../../edge/frontend/static/_redirects?raw';
 import { authClient } from '../auth-client';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability } from '../oauth-login';
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
@@ -19,20 +20,19 @@ const SECTIONS = [
 type ConsoleRoute = 'home' | 'setup' | 'security' | 'identity' | 'backups' | 'not-found';
 type ConsoleAccess = OwnerSessionState | 'checking';
 
-const ROUTES: Record<string, ConsoleRoute> = {
-  '/console': 'home',
-  '/console/setup': 'setup',
-  '/console/security': 'security',
-  '/console/identity': 'identity',
-  '/console/backups': 'backups',
-  '/console/backups/destination': 'backups',
-  '/console/backups/verification': 'backups',
-  '/console/backups/history': 'backups',
-  '/console/backups/recovery': 'backups',
-};
+// The console path set is defined once by the edge static redirects the app is served through.
+const CONSOLE_PATHS = new Set(
+  edgeRedirects
+    .split('\n')
+    .map(line => line.split(' ')[0] ?? '')
+    .filter(path => path === '/console' || path.startsWith('/console/'))
+    .map(path => path.replace(/\/$/u, '')),
+);
 
 function routeFor(pathname: string): ConsoleRoute {
-  return ROUTES[pathname.replace(/\/$/u, '') || '/console'] ?? 'not-found';
+  const path = pathname.replace(/\/$/u, '') || '/console';
+  if (!CONSOLE_PATHS.has(path)) return 'not-found';
+  return (path.split('/')[2] ?? 'home') as ConsoleRoute;
 }
 
 function routeTitle(route: ConsoleRoute): string {
