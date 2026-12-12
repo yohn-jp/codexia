@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { isValidHttpContributionDescriptor } from './http-descriptor.js';
 import {
   type ActionDescriptor,
   type ActionResult,
@@ -27,6 +26,7 @@ import {
   type WorkerService,
 } from '@codexia/contracts';
 import { type CapabilityLease, type CapabilityProvider, SharedCapabilityPool } from './capability-pool.js';
+import { isValidHttpContributionDescriptor } from './http-descriptor.js';
 import { type ResolvedModulePlan, resolveModulePlan } from './module-plan.js';
 import { isModuleId, MODULE_IDS, ModuleRuntimeError } from './runtime-error.js';
 import { type WorkerJobLifecycleListener, WorkerSupervisor, type WorkerSupervisorOptions } from './worker-supervisor.js';
@@ -295,11 +295,7 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
   const httpPaths = new Map<string, Set<string>>();
   for (const contribution of definition.http ?? []) {
     const methods = contribution?.methods;
-    if (
-      !isValidHttpContributionDescriptor(contribution) ||
-      typeof contribution.handle !== 'function' ||
-      httpIds.has(contribution.id)
-    ) {
+    if (!isValidHttpContributionDescriptor(contribution) || typeof contribution.handle !== 'function' || httpIds.has(contribution.id)) {
       throw new ModuleRuntimeError('invalid_module_definition', `Module ${expected.id} declares an invalid HTTP contribution`);
     }
     const routeMethods = httpPaths.get(contribution.path) ?? new Set<string>();
