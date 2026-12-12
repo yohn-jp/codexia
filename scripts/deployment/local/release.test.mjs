@@ -446,14 +446,16 @@ test('public tag acquisition does not require authenticated gh access', async ()
   assert.deepEqual(scratchEntries(w), []);
 });
 
-test('parseAttestationClaims requires exactly one verified result with the expected signer', () => {
+test('parseAttestationClaims accepts identical verified claims and rejects conflicting claims', () => {
   const repository = target.repository;
   const signerWorkflow = `${repository}/${BOOTSTRAP_RELEASE_SIGNER_WORKFLOW}`;
   const one = attestation({ archiveSha256: 'a'.repeat(64), sourceSha: 'b'.repeat(40) });
   assert.deepEqual(parseAttestationClaims(one, { repository, signerWorkflow }),
     { archiveSha256: 'a'.repeat(64), sourceSha: 'b'.repeat(40), repositoryId: target.repositoryId, ownerId: target.ownerId });
   const two = JSON.stringify([JSON.parse(one)[0], JSON.parse(one)[0]]);
-  assert.throws(() => parseAttestationClaims(two, { repository, signerWorkflow }), error => error.code === 'RELEASE_SIGNATURE_INVALID');
+  assert.deepEqual(parseAttestationClaims(two, { repository, signerWorkflow }), parseAttestationClaims(one, { repository, signerWorkflow }));
+  const conflicting = JSON.stringify([JSON.parse(one)[0], JSON.parse(attestation({ archiveSha256: 'c'.repeat(64), sourceSha: 'b'.repeat(40) }))[0]]);
+  assert.throws(() => parseAttestationClaims(conflicting, { repository, signerWorkflow }), error => error.code === 'RELEASE_SIGNATURE_INVALID');
   const otherSigner = attestation({ archiveSha256: 'a'.repeat(64), sourceSha: 'b'.repeat(40), signerWorkflow: `${repository}/.github/workflows/other.yml` });
   assert.throws(() => parseAttestationClaims(otherSigner, { repository, signerWorkflow }), error => error.code === 'RELEASE_SIGNATURE_INVALID');
   assert.throws(() => parseAttestationClaims('not json', { repository, signerWorkflow }), error => error.code === 'RELEASE_SIGNATURE_INVALID');

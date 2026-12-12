@@ -354,8 +354,17 @@ export function parseAttestationClaims(stdout, { repository, signerWorkflow }) {
   } catch {
     fail('RELEASE_SIGNATURE_INVALID', '署名検証の出力を解釈できない');
   }
-  if (!Array.isArray(results) || results.length !== 1) fail('RELEASE_SIGNATURE_INVALID', '署名検証結果が一意ではない');
-  const result = isRecord(results[0]) ? results[0].verificationResult : undefined;
+  if (!Array.isArray(results) || results.length === 0) fail('RELEASE_SIGNATURE_INVALID', '署名検証結果がありません');
+  const claims = results.map((entry) => parseVerifiedAttestation(entry, { repository, signerWorkflow }));
+  const first = claims[0];
+  if (claims.some((claim) => Object.keys(first).some((key) => claim[key] !== first[key]))) {
+    fail('RELEASE_SIGNATURE_INVALID', '署名検証結果が一意ではない');
+  }
+  return first;
+}
+
+function parseVerifiedAttestation(entry, { repository, signerWorkflow }) {
+  const result = isRecord(entry) ? entry.verificationResult : undefined;
   const subjects = isRecord(result) && isRecord(result.statement) ? result.statement.subject : undefined;
   if (!Array.isArray(subjects) || subjects.length !== 1) fail('RELEASE_SIGNATURE_INVALID', '署名の subject が一意ではない');
   const archiveSha256 = subjects[0]?.digest?.sha256;
