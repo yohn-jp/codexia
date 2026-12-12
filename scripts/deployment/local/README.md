@@ -7,34 +7,32 @@
 ## 必要なもの
 
 - Ubuntu 26.04 x86-64の専用VMと、独立確認したSSH host keyで接続できる運用者アカウント。運用者はrootやサービスアカウント `codexia` ではなく、sudoを使えます。
-- 対象リポジトリ（`<owner>/codexia`）の公開Bootstrap Release。認定source SHAは `install.sh` がReleaseから読み取るため、転記は不要です。
+- 対象リポジトリ（`<owner>/codexia`）の公開Bootstrap Release（`bootstrap-vX.Y.Z`の署名済み `.deb`）と、署名済みの製品配備Manifest。
 - 公開HTTPS origin、SSH管理用hostname、Ownerが確認したage公開受信者鍵。
 
-Bootstrapはcheckoutと署名済みReleaseからrepository identityを照合し、実行主体からservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。固定値のCloudflare IDや手動tokenを使って対象を補いません。
+Bootstrapは `--repository <owner>/codexia`（必須）と署名済みReleaseからrepository identityを照合し、実行主体からservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。固定値のCloudflare IDや手動tokenは不要です。
 
-## 1. 一行で導入して起動する
+## 1. 導入して起動する
 
-独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）次の一行を実行します。`<owner>/<repository>` は対象リポジトリの `<owner>/codexia` です。
+独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）、Releaseの `install.sh`（`.deb` と同じ公開Release、またはリポジトリの `scripts/deployment/package/install.sh` を独立に確認したもの）を実行します。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。
 
 ```bash
-sudo bash -c 'set -o pipefail; curl -fsSL https://raw.githubusercontent.com/<owner>/<repository>/main/scripts/deployment/local/install.sh | bash -s -- --repository <owner>/<repository>'
+sudo ./install.sh --repository <owner>/codexia
 ```
 
-`install.sh` は次を順に行い、対話Bootstrapへ引き渡します。取得と既存入口の呼出しだけで、署名検証・認可・承認・配備判断は持ちません。
+導入入口は次を順に行い、対話Bootstrapへ引き渡します。取得・検証・排他・apt/dpkg呼出しだけで、配備判断は持ちません。
 
-1. 公開Releaseの最新 `bootstrap-v*` を選び、`bootstrap-release.json` の認定 `mainSha` を読みます。`--release-tag <tag>` で固定できます。
-2. 運用者本人の権限で、HOME直下の `codexia` に認定checkoutを用意します。既存checkoutはclean・同一repositoryのときだけ更新し、dirtyや別repositoryなら変更せず停止します。`mainSha` が `main` の履歴上に無いcommitは、root権限のコードを実行する前に拒否します。Git操作は運用者として実行し、`safe.directory` は緩和しません。
-3. サービスアカウント `codexia` が無い場合だけ、作成してよいか既定Noで確認します。承認しなければ何も作成せず停止します。
-4. 認定checkoutの `prepare-host.sh` で、固定版Node.js・gh・Ansible環境、サービス側のcheckout、共通入口 `/usr/bin/codexia-bootstrap` を用意します。sshd、authorized_keys、firewall、既存unit、データ、State、秘密、sudoersは変更しません。Podman、PostgreSQL、Cloudflare資源、connectorはR4の配備段階が所有します。
-5. `codexia-bootstrap run --release-tag <tag>` を起動します。公開origin、管理hostname、Cloudflare Account/Zone、Access policyは対話で入力・選択します。`install.sh` に追加した引数（例: `--public-origin`、`--management-hostname`）は、そのまま `run` に渡ります。
+1. 検証に使う `gh` をUbuntuアーカイブ（apt）から導入し、公開Releaseの最新 `bootstrap-v*` の `.deb` とAttestationを取得して検証します（repository・署名workflow・main・自己ホストRunner拒否）。`--release-tag` で固定できます。
+2. 稼働中の配備が `host.lock` を持っていれば停止し、無ければapt/dpkgで導入・更新します。取得からapt/dpkg終了まで排他を保持します。
+3. サービスアカウント `codexia` が無い場合、およびsudoがsudo-rsの場合だけ、既定Noの承認の後に作成・切替します。承認しなければ何も変更せず停止します。
+4. 固定版のAnsibleを既存の `python-env.sh` で `/opt/codexia/ansible` に導入します。
+5. `codexia-bootstrap run --repository <owner>/codexia` を起動します。公開origin、管理hostname、Cloudflare Account/Zone、Access policyは対話で入力・選択します。
 
-`HOME`、`XDG_RUNTIME_DIR`、`DBUS_SESSION_BUS_ADDRESS`、PATHを手で設定する必要はありません。入口がcontractとOS account databaseから導出します。
-
-中断しても、同じ一行をもう一度実行すれば、最新のReleaseと既存checkoutを再観測して続行します。一時領域と作成途中のcheckoutは終了時に削除されます。
+中断しても、同じ入口を再実行すれば再観測して続行します。dpkgはパッケージ全体の原子的更新を保証しないため、中断後に `doctor` が `package.integrity` を要対応と表示した場合は `sudo apt install --reinstall codexia-bootstrap` で標準の回復を行います。DB・State・資格・原稿・稼働中の製品はパッケージ操作の対象外です。
 
 ## 2. 起動条件だけを確認する（任意）
 
-`install.sh` の実行後は、読取り専用の `doctor` と、構成を変更しない `plan` を単独で実行できます。
+導入後は、読取り専用の `doctor` と、構成を変更しない `plan` を単独で実行できます。
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap doctor
