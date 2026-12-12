@@ -64,7 +64,9 @@ jobs:
         id: postgres
         run: |
           set -euo pipefail
-          image="$(sed -n 's/^Image=//p' deploy/quadlet/codexia-db.container)"
+          mapfile -t images < <(sed -n 's/^Image=//p' deploy/quadlet/codexia-db.container)
+          [[ ${#images[@]} -eq 1 ]]
+          image="${images[0]}"
           [[ "$image" =~ ^docker\.io/library/postgres:17-bookworm@sha256:[a-f0-9]{64}$ ]]
           echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Select affected validations
