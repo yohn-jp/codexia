@@ -373,10 +373,11 @@ export function captureTaskInputSource({ root, sha, runtime, source = readImmuta
   let postgresImage;
   return (task, invocations = taskInvocation(task, runtime.execPath)) => {
     if (taskUsesPostgresFixture(task) && postgresImage === undefined) {
-      const images = [...readGit(root, 'show', sha + ':deploy/quadlet/codexia-db.container').matchAll(/^Image=(\S+)$/gmu)];
+      const images = [...readGit(root, 'show', sha + ':deploy/quadlet/codexia-db.container').matchAll(/^Image=(.*)$/gmu)];
       assert.equal(images.length, 1, 'Task proof requires exactly one PostgreSQL image pin');
-      postgresImage = images[0][1];
-      assert.match(postgresImage, /^docker\.io\/library\/postgres:17-bookworm@sha256:[a-f0-9]{64}$/u);
+      const image = images[0][1];
+      assert.match(image, /^docker\.io\/library\/postgres:17-bookworm@sha256:[a-f0-9]{64}$/u);
+      postgresImage = image;
     }
     const group = taskGroup(task);
     const executable = tree.filter(({ file }) => isTaskInputDocument(file, task));
