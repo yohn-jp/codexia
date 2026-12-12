@@ -1,4 +1,18 @@
+import { createHash } from 'node:crypto';
+import type { StoryEntity } from '../domain/types.js';
 import type { ObjectValue } from '../operations.js';
+
+export const STORY_STATE_ROOT = 'meta/scriptorium/modules/story';
+export const STATE_PROPOSALS_PATH = `${STORY_STATE_ROOT}/state-proposals.jsonl`;
+
+export function manuscriptTextHash(value: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
 
 export function requestedOperationId(input: ObjectValue): string | undefined {
   const value = input.operationId ?? input.operation_id;
@@ -38,4 +52,19 @@ export function canonical(value: unknown): unknown {
         .map(([key, item]) => [key, canonical(item)]),
     );
   return value;
+}
+
+export function contentRevision(value: unknown): string {
+  return `"sha256-${createHash('sha256')
+    .update(JSON.stringify(canonical(value)))
+    .digest('hex')}"`;
+}
+export function sourceEntityRevision(entity: Pick<StoryEntity, 'raw' | 'body'>): string {
+  return contentRevision({ raw: entity.raw, body: entity.body ?? null });
+}
+
+export function entityCollectionRevision(entities: Iterable<Pick<StoryEntity, 'id' | 'raw' | 'body'>>): string {
+  return contentRevision(
+    [...entities].map(entity => [entity.id, sourceEntityRevision(entity)]).sort(([a], [b]) => String(a).localeCompare(String(b))),
+  );
 }

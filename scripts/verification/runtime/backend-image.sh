@@ -12,7 +12,12 @@ bootstrap_container="codexia-backend-smoke-auth-bootstrap-${RANDOM}-${RANDOM}"
 oidc_container="codexia-backend-smoke-auth-oidc-${RANDOM}-${RANDOM}"
 verification_network="codexia-backend-smoke-net-${RANDOM}-${RANDOM}"
 database_password="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')"
-database_image="docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536"
+database_image="$(sed -n '/^Image=/p' "$(dirname "$0")/../../../deploy/quadlet/codexia-db.container")"
+if [[ ! "$database_image" =~ ^Image=[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+  echo "The database Quadlet must declare one digest-pinned image." >&2
+  exit 2
+fi
+database_image="${database_image#Image=}"
 secret_directory="$(mktemp -d "${TMPDIR:-/tmp}/codexia-backend-secrets.XXXXXX")"
 umask 077
 

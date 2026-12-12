@@ -925,6 +925,7 @@ test('known operational inputs retain root proof and trace evidence for register
     if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace'))
       expected.push('requirements-trace');
     if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    if (file === 'deploy/quadlet/codexia-db.container') expected.splice(1, 0, 'oci-core', 'oci-full');
     if (SWIFT_LINUX_RECIPES.includes(file)) expected.push('swift-linux');
     assert.deepEqual(selected.tasks, expected, file);
     assert.equal(selected.full_model_oci, false, file);

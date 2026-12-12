@@ -25,6 +25,13 @@ command -v od >/dev/null 2>&1 || {
   exit 2
 }
 
+database_image="$(sed -n '/^Image=/p' "$(dirname "$0")/../../../deploy/quadlet/codexia-db.container")"
+if [[ ! "$database_image" =~ ^Image=[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+  echo "The database Quadlet must declare one digest-pinned image." >&2
+  exit 2
+fi
+database_image="${database_image#Image=}"
+
 # OCI verification runs on fresh runners without a workspace install.
 # Bootstrap only the locked root parser dependency when it is not already present.
 if ! node --input-type=module -e "await import('parse5')" >/dev/null 2>&1; then
@@ -74,7 +81,7 @@ fi
 "$engine" run --detach --name "$database_container" --network "$verification_network" \
   --env POSTGRES_USER=codexia --env POSTGRES_DB=codexia_verify --env POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \
   --volume "$secret_directory/postgres-password:/run/secrets/postgres-password:ro" \
-  docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536
+  "$database_image"
 for attempt in $(seq 1 40); do
   # Postgres initialization briefly starts a Unix-socket-only temporary server.
   # Require TCP readiness so this probe cannot pass before the final server starts.

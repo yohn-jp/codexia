@@ -27,7 +27,18 @@ import {
   seriesOverlay,
   seriesUpdate,
 } from './actions/series.js';
-import { assertSourceRevision, canonical, requestedOperationId, slugifyHint, stringValue } from './actions/support.js';
+import {
+  assertSourceRevision,
+  contentRevision,
+  entityCollectionRevision,
+  manuscriptTextHash,
+  requestedOperationId,
+  STATE_PROPOSALS_PATH,
+  STORY_STATE_ROOT,
+  slugifyHint,
+  sourceEntityRevision,
+  stringValue,
+} from './actions/support.js';
 import { createZukanHandlers, staleSuggestionsForNotesEdit, zukanCreateSchema } from './actions/zukan.js';
 import { buildStoryContextPackage } from './domain/context.js';
 import {
@@ -74,9 +85,7 @@ import { appendProposedTextToNotes, collectNotesPlainTexts, normalizeNotes } fro
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, parseRecord, readTextFile, stableJson } from './operations.js';
 import { type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
 
-const STORY_STATE_ROOT = 'meta/scriptorium/modules/story';
 const SERIES_SETTINGS_PATH = `${STORY_STATE_ROOT}/v1/series.json`;
-const STATE_PROPOSALS_PATH = `${STORY_STATE_ROOT}/state-proposals.jsonl`;
 const ZUKAN_SUGGESTIONS_PATH = `${STORY_STATE_ROOT}/zukan-suggestions.jsonl`;
 const REVIEW_PATH = `${STORY_STATE_ROOT}/v1/narrative-review.json`;
 const SCENARIO_PATH = `${STORY_STATE_ROOT}/v1/scenarios.json`;
@@ -303,15 +312,6 @@ function stateProposalFile(rows: readonly StoredStateProposal[]): string {
   return rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : '');
 }
 
-function manuscriptTextHash(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
 function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash: string): StateProposal {
   const raw = parseRecord(input.event, 'event');
   const kind = raw.kind;
@@ -373,11 +373,6 @@ function validateEventReferences(event: Record<string, unknown>, story: LoadedSt
   if (event.kind === 'knowledge' && subject.type !== 'character') throw new TypeError('Knowledge subject must be a character');
 }
 
-function contentRevision(value: unknown): string {
-  return `"sha256-${createHash('sha256')
-    .update(JSON.stringify(canonical(value)))
-    .digest('hex')}"`;
-}
 function scenarioSaveIdentity(projectId: string, operationId: string): { scenarioId: string; proposalId: string } {
   const trimmedOperationId = operationId.trim();
   const normalizedOperationId = trimmedOperationId.startsWith('story-') ? trimmedOperationId : `story-${trimmedOperationId}`;
@@ -392,15 +387,6 @@ async function storyEntityScopes(reader: ModuleActionContext['reader']) {
       prefix,
       revision: await snapshotScopeRevision(reader, prefix),
     })),
-  );
-}
-function sourceEntityRevision(entity: StoryEntity): string {
-  return contentRevision({ raw: entity.raw, body: entity.body ?? null });
-}
-
-function entityCollectionRevision(entities: Iterable<StoryEntity>): string {
-  return contentRevision(
-    [...entities].map(entity => [entity.id, sourceEntityRevision(entity)]).sort(([a], [b]) => String(a).localeCompare(String(b))),
   );
 }
 function entityWithRevision(

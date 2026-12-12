@@ -471,6 +471,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     }
     if (DB_CONTRACT_SOURCE_PATHS.has(file) || file.startsWith('packages/persistence-postgres/schema/')) add('db-contract');
     if (file === 'deploy/backup/backup.sh') add('db-contract');
+    if (file === 'deploy/quadlet/codexia-db.container') add('oci-core', 'oci-full');
     if (file.startsWith('scripts/strictdoc/')) {
       add('requirements-trace');
       continue;
