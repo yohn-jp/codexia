@@ -264,9 +264,8 @@ export function registerBackupConsole(
           const id = request.headers['idempotency-key'];
           if (typeof id !== 'string') return invalid();
           const { revision, probeId } = request.body;
-          // Until epoch 7, reject UUIDs not admitted by the generated BackupResourceId contract (including the nil UUID).
-          if (kind === 'activate' && (!uuid.safeParse(probeId).success || probeId === '00000000-0000-0000-0000-000000000000'))
-            return invalid();
+          // Until the epoch-7 generated BackupResourceId contract lands, preserve the existing 422 admission.
+          if (kind === 'activate' && !uuid.safeParse(probeId).success) return invalid();
           const operation = await store().enqueue(kind, id, revision, kind === 'activate' ? probeId : undefined);
           return reply.code(202).send({
             [kind === 'probe' ? 'probeId' : 'operationId']: operation.id,
