@@ -814,6 +814,30 @@ test('certification rejects tampered PR base or changed-file inventory without h
   );
 });
 
+test('shared author browser fixture changes retain all browser and root consumers without unrelated tasks', async () => {
+  for (const file of [
+    'tests/e2e/author-oauth-fixture.ts',
+    'tests/e2e/author-oauth-server.ts',
+    'tests/e2e/prepared-author-session.ts',
+  ]) {
+    const selected = await plan([file]);
+    assert.equal(selected.mode, 'affected', file);
+    assert.equal(selected.full_model_oci, false, file);
+    assert.ok(selected.tasks.includes('unit-root'), file);
+    assert.ok(selected.tasks.includes('test-types-app-e2e'), file);
+    for (const profile of ['core', 'full']) {
+      assert.ok(selected.tasks.includes(`build-${profile}`), file);
+      assert.deepEqual(
+        selected.tasks.filter(task => task.startsWith(`browser-${profile}-`)),
+        VERIFICATION_TASKS.filter(task => task.startsWith(`browser-${profile}-`)),
+        file,
+      );
+    }
+    for (const unrelated of ['unit-api', 'unit-persistence-postgres', 'db-contract', 'swift-linux', 'oci-core', 'oci-full'])
+      assert.ok(!selected.tasks.includes(unrelated), file + ': ' + unrelated);
+  }
+});
+
 test('OAuth browser acceptance is selected in both profile browser lanes', async () => {
   const selected = await plan(['tests/e2e/oauth-web.acceptance.spec.ts']);
   assert.ok(selected.tasks.includes('test-types-app-e2e'));
@@ -1229,6 +1253,11 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'ios/CodexiaApp/UITests/AuthoringFlowUITests.swift',
       '.github/workflows/ios-api.yml',
       'packages/api/src/server.ts',
+      'packages/http-contract/src/fastify-schema.mjs',
+      'packages/http-contract/scripts/generate-fastify.mjs',
+      'packages/http-contract/scripts/check-breaking.mjs',
+      'packages/http-contract/scripts/breaking-policy.mjs',
+      'packages/http-contract/test/breaking-policy.test.mjs',
       'scripts/ci/dashboard/timing.mjs',
       'docs/README.md',
     ]) {
