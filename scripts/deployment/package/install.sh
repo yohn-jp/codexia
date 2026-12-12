@@ -4,7 +4,7 @@
 # rootで実行するのは、Ubuntuアーカイブの署名済みパッケージ、検証済みの.deb（maintainer scriptは対象OS確認のみ）、
 # およびその.debが同梱する固定版の補助スクリプトだけである。
 #
-#   sudo ./install.sh --repository <owner>/codexia [--package-tag bootstrap-package-vX.Y.Z] [--release-tag <製品配備Manifestのtag>] [--repository-id <id> --owner-id <id>]
+#   sudo ./install.sh --repository <owner>/codexia [--package-tag bootstrap-vX.Y.Z] [--release-tag <製品配備Manifestのtag>] [--repository-id <id> --owner-id <id>]
 #   sudo ./install.sh --repository <owner>/codexia --remove
 #   隔離検証VM専用: --isolated-vm-deb <path>（PR Artifact。Attestationを検証しない。本番認定ではない）
 set -euo pipefail
@@ -50,7 +50,7 @@ parse_arguments() {
     esac
   done
   [[ "$repository" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/codexia$ ]] || die "--repository <owner>/codexia が必要（資格・URL・別hostは受け付けない）"
-  [[ -z "$package_tag" || "$package_tag" =~ ^bootstrap-package-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--package-tag は bootstrap-package-vX.Y.Z の形式で指定する"
+  [[ -z "$package_tag" || "$package_tag" =~ ^bootstrap-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--package-tag は bootstrap-vX.Y.Z の形式で指定する"
   [[ -z "$repository_id$owner_id" || ( "$repository_id" =~ ^[1-9][0-9]*$ && "$owner_id" =~ ^[1-9][0-9]*$ ) ]] || die "--repository-id と --owner-id は数値で同時に指定する"
 }
 
@@ -87,9 +87,8 @@ resolve_package_tag() {
   package_tag="$(api "repos/$repository/releases?per_page=100" | python3 -c '
 import json, re, sys
 for release in json.load(sys.stdin):
-    match = re.fullmatch(r"bootstrap-package-v([0-9]+\.[0-9]+\.[0-9]+)", release["tag_name"])
-    names = {asset["name"] for asset in release.get("assets", [])}
-    if match and not release["draft"] and not release["prerelease"] and f"codexia-bootstrap_{match[1]}_amd64.deb" in names:
+    match = re.fullmatch(r"bootstrap-v([0-9]+\.[0-9]+\.[0-9]+)", release["tag_name"])
+    if match and not release["draft"] and not release["prerelease"]:
         print(release["tag_name"]); break
 else:
     sys.exit(1)')" || die "公開Bootstrap Releaseを取得できない（$repository）。--package-tag で指定できる"
@@ -110,7 +109,7 @@ download_and_verify() {
     return
   fi
   resolve_package_tag
-  local version="${package_tag#bootstrap-package-v}" base="$GITHUB_WEB/$repository/releases/download/$package_tag" name ref sha status official_repo official_id official_owner claims
+  local version="${package_tag#bootstrap-v}" base="$GITHUB_WEB/$repository/releases/download/$package_tag" name ref sha status official_repo official_id official_owner claims
   name="codexia-bootstrap_${version}_amd64.deb"
   fetch "$base/$name" "$work/$name" || die "$name を取得できない"
   fetch "$base/$name.sigstore.json" "$work/$name.sigstore.json" || die "Attestation を取得できない"

@@ -127,7 +127,7 @@ jobs:
       - name: Publish an immutable Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: bootstrap-package-v${{ inputs.release_version }}
+          TAG: bootstrap-v${{ inputs.release_version }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           VERIFIED_SHA256: ${{ needs.build.outputs.sha256 }}
         run: |

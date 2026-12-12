@@ -7,14 +7,14 @@
 ## 必要なもの
 
 - Ubuntu 26.04 x86-64の専用VMと、独立確認したSSH host keyで接続できる運用者アカウント。運用者はrootやサービスアカウント `codexia` ではなく、sudoを使えます。
-- 対象リポジトリ（`<owner>/codexia`）の公開Bootstrap Release（`bootstrap-package-vX.Y.Z`の署名済み `.deb`）と、署名済みの製品配備Manifest。
+- 対象リポジトリ（`<owner>/codexia`）の公開Bootstrap Release（`bootstrap-vX.Y.Z`の署名済み `.deb`）と、署名済みの製品配備Manifest。
 - 公開HTTPS origin、SSH管理用hostname、Ownerが確認したage公開受信者鍵。
 
 Bootstrapは `--repository <owner>/codexia`（必須）と署名済みReleaseからrepository identityを照合し、実行主体からservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。固定値のCloudflare IDや手動tokenは不要です。
 
 ## 1. 導入して起動する
 
-空のVMでは、まず `sudo apt install gh` で検証ツールを導入し、公開Release（`bootstrap-package-vX.Y.Z`）から `install.sh` とそのAttestation bundleを取得して `gh attestation verify install.sh --bundle <bundle> --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package.yml --source-ref refs/heads/main` で検証します。検証できた `install.sh` を、独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）実行します。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。
+空のVMでは、まず `sudo apt install gh` で検証ツールを導入し、公開Release（`bootstrap-vX.Y.Z`）から `install.sh` とそのAttestation bundleを取得して `gh attestation verify install.sh --bundle <bundle> --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package.yml --source-ref refs/heads/main` で検証します。検証できた `install.sh` を、独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）実行します。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。
 
 ```bash
 sudo ./install.sh --repository <owner>/codexia
@@ -22,7 +22,7 @@ sudo ./install.sh --repository <owner>/codexia
 
 導入入口は次を順に行い、対話Bootstrapへ引き渡します。取得・検証・排他・apt/dpkg呼出しだけで、配備判断は持ちません。
 
-1. 検証に使う `gh` をUbuntuアーカイブ（apt）から導入し、公開Releaseの最新 `bootstrap-package-v*` の `.deb` とAttestationを取得して検証します（repository・署名workflow・main・自己ホストRunner拒否）。`--release-tag` で固定できます。
+1. 検証に使う `gh` をUbuntuアーカイブ（apt）から導入し、公開Releaseの最新 `bootstrap-v*` の `.deb` とAttestationを取得して検証します（repository・署名workflow・main・自己ホストRunner拒否）。`--release-tag` で固定できます。
 2. 稼働中の配備が `host.lock` を持っていれば停止し、無ければapt/dpkgで導入・更新します。取得からapt/dpkg終了まで排他を保持します。
 3. サービスアカウント `codexia` が無い場合、およびsudoがsudo-rsの場合だけ、既定Noの承認の後に作成・切替します。承認しなければ何も変更せず停止します。
 4. 固定版のAnsibleを既存の `python-env.sh` で `/opt/codexia/ansible` に導入します。

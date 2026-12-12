@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
-import { BOOTSTRAP_RELEASE_FORMAT, BOOTSTRAP_RELEASE_MANIFEST, parseBootstrapManifest } from '../../deployment/local/release.mjs';
+import { BOOTSTRAP_RELEASE_FORMAT, BOOTSTRAP_RELEASE_MANIFEST, packageContractDigests, parseBootstrapManifest } from '../../deployment/local/release.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const CERTIFICATE_FILE = 'backend-certificate.json';
@@ -25,7 +25,7 @@ export const FRONTEND_FILE = 'frontend.zip';
  * @param {{certificateFile:string, archiveFile:string, outputDirectory:string, repository:string, repositoryId:number, ownerId:number,
  *   mainSha:string, git:(...args:string[])=>string, producer:{runId:number, attempt:number, artifactId:number}}} input
  */
-export async function assembleBootstrapRelease({ certificateFile, archiveFile, outputDirectory, repository, repositoryId, ownerId, mainSha, git, producer }) {
+export async function assembleBootstrapRelease({ certificateFile, archiveFile, outputDirectory, repository, repositoryId, ownerId, mainSha, git, producer, contractRoot }) {
   const certificateBytes = fs.readFileSync(certificateFile);
   const archive = fs.readFileSync(archiveFile);
   const certificate = JSON.parse(certificateBytes.toString('utf8'));
@@ -42,6 +42,7 @@ export async function assembleBootstrapRelease({ certificateFile, archiveFile, o
   assertCertifiedSources({ backendSourceSha: certificate.verifiedMainSha, frontendSourceSha: frontendIdentity.sourceSha, main: mainSha, git });
   const manifest = {
     format: BOOTSTRAP_RELEASE_FORMAT, repository, repositoryId, ownerId, sourceSha: mainSha, mainSha,
+    packageContract: packageContractDigests(contractRoot),
     backend: { certificate: { name: CERTIFICATE_FILE, sha256: sha256(certificateBytes) }, image: certificate.image, sourceSha: certificate.verifiedMainSha },
     frontend: { archive: { name: FRONTEND_FILE, sha256: sha256(archive) }, sourceSha: frontendIdentity.sourceSha,
       // The workflow run/attempt/artifact that built exactly this archive; the digest is the archive's own.
@@ -65,7 +66,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   assert.equal(git('rev-parse', 'HEAD').trim(), values['main-sha'], 'The release checkout is not the release main');
   const result = await assembleBootstrapRelease({ certificateFile: values.certificate, archiveFile: values.archive, outputDirectory: values.out,
     repository: values.repository, repositoryId: positive(values['repository-id'], 'repository-id'), ownerId: positive(values['owner-id'], 'owner-id'),
-    mainSha: values['main-sha'], git,
+    mainSha: values['main-sha'], git, contractRoot: process.cwd(),
     producer: { runId: positive(values['producer-run-id'], 'producer-run-id'), attempt: positive(values['producer-attempt'], 'producer-attempt'),
       artifactId: positive(values['producer-artifact-id'], 'producer-artifact-id') } });
   process.stdout.write(`manifest-sha256=${result.manifestSha256}\n`);
