@@ -306,7 +306,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
     );
   }
   assert.equal(dbImage.env.image, '${{ needs.plan.outputs.postgres_image }}');
-  assert.match(dbImage.run, /docker pull "\$image"/);
+  assert.match(dbImage.run, /podman pull "\$image"/);
   assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.findIndex(step => step.name === 'Run selected validations'));
   const authDatabase = apiUnitJob.steps.find(step => step.name === 'Create isolated Better Auth persistence database');
   assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'");
@@ -855,4 +855,30 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
     assert.equal(checkout.with['fetch-depth'], 0);
     assert.equal(checkout.with['sparse-checkout'], 'scripts');
   }
+});
+
+// Workflow-local engine setup must not reintroduce copies of the shared contract.
+test('product Podman operations have one owner and GHCR login stays in the common action', () => {
+  const root = new URL('../../../', import.meta.url);
+  const directory = new URL('.github/workflows/', root);
+  const owner = readFileSync(new URL('scripts/shared/podman.sh', root), 'utf8');
+  const action = parse(readFileSync(new URL('.github/actions/product-podman/action.yml', root), 'utf8'));
+  assert.equal(action.runs.using, 'composite');
+  assert.match(action.runs.steps[0].run, /source .*scripts\/shared\/podman\.sh/u);
+  assert.match(action.runs.steps[0].run, /codexia_podman_login_ghcr/u);
+  assert.match(owner, /podman build --format docker --platform linux\/amd64/u);
+  let consumers = 0;
+  for (const name of readdirSync(directory).filter(file => /\.ya?ml$/u.test(file))) {
+    const definition = parse(readFileSync(new URL(name, directory), 'utf8'));
+    for (const job of Object.values(definition.jobs)) {
+      for (const step of job.steps ?? []) {
+        assert.doesNotMatch(step.run ?? '', /\bpodman login\s+ghcr\.io\b/u, name);
+        if (step.uses !== './.github/actions/product-podman') continue;
+        if (step.with?.['registry-login'] !== 'true') continue;
+        assert.ok(step.env?.GHCR_TOKEN, name + ' must explicitly provide the job-scoped token');
+        consumers += 1;
+      }
+    }
+  }
+  assert.ok(consumers > 0, 'the common action must have real registry consumers');
 });
