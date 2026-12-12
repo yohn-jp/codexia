@@ -150,7 +150,7 @@ test('typing in the manuscript changes no other panel and reads nothing from the
     'Render isolation',
     duplicateHeadingManuscript().replaceAll('\n', '\r\n'),
   );
-  // With the clock held, the autosave and the deferred resume report cannot run: what is observed is the input path.
+  // The clock is installed here and paused once the first edit has settled (below), so no timer runs while the keys are typed.
   await page.clock.install();
   await openFixtureScene(authorizeAuthor, page, fixture);
   await expect(page.locator('.pg-outline-heading').first()).toBeVisible();
@@ -175,6 +175,9 @@ test('typing in the manuscript changes no other panel and reads nothing from the
   await page.keyboard.type('A');
   await expectDeviceDraft(page);
   await manuscriptEditor(page).press('ControlOrMeta+End');
+  // `clock.install()` alone leaves time flowing, so the editor's 80 ms idle term resolution would fire in any pause between
+  // two keys on a loaded runner. Pausing the clock holds every timer, so what is observed is the key path itself.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
   await page.evaluate(() => (window as unknown as { __touchedPanels: Set<string> }).__touchedPanels.clear());
   requests.length = 0;
   await page.keyboard.type(' plain sentence typed one key at a time.', { delay: 5 });
