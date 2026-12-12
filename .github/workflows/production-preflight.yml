@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: repository
@@ -89,7 +89,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: repository
@@ -99,7 +99,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Log in to GHCR with rootless Podman
         uses: ./.github/actions/product-podman
         with:
@@ -138,7 +138,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: repository
@@ -230,7 +230,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: repository
@@ -240,7 +240,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v8.0.2
         if: needs.lifecycle-host.result == 'success'
         with:

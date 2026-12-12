@@ -110,7 +110,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Build and test SSHFS image with temporary SSH credentials
         env:
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -171,7 +171,7 @@ jobs:
           fetch-depth: 0 # checkout-history: lifecycle source checks include main merge provenance
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.3'
+          node-version-file: .node-version
       - name: Download source-bound prebuilt SSHFS archive
         uses: actions/download-artifact@v8.0.2
         with:
@@ -228,7 +228,7 @@ jobs:
           for script in deploy/ansible/test-push-{app,auth}-lifecycle.sh; do bash -n "$script"; done
           node --check scripts/deployment/lifecycle/auth-oidc.mjs
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm@12.21.0 --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select backup extraction comparison
         if: matrix.scenario == 'app'
         env:
