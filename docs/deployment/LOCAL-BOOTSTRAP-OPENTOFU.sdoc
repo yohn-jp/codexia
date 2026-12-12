@@ -447,9 +447,9 @@ STATEMENT: >>>
 
 **起動条件。** `sudo` 経由のrootで、`SUDO_USER` がroot・サービスアカウント `codexia` ではない運用者であること。Ubuntu 26.04 x86-64であること。承認と入力のため端末（`/dev/tty`）を読めること。満たさなければ何も変更せず停止する。`--repository <owner>/codexia` は必須で、資格を含むURLや別hostを受け付けない。`--release-tag bootstrap-vX.Y.Z` は任意で、未指定なら公開Release（draft・prereleaseを除く）の最新の `bootstrap-v*` を選ぶ。
 
-**信頼境界。** `.deb` とAttestationは匿名で取得し、導入前にrepository/owner・信頼済みworkflow・source SHA・artifact digestを照合する。検証に必要な `gh` の信頼は、固定版の公式配布物のSHA-256照合により空VMでも確立する。照合に失敗した成果物、別repositoryの成果物、未認定の成果物はdpkgへ渡さない。root権限で実行するのは、検証済みの `.deb` を渡したapt/dpkgだけである。
+**信頼境界。** `.deb` とAttestationは匿名で取得し、導入前に、対象repository、署名workflow（mainの `bootstrap-package.yml`）、Releaseのtagが指すcommit（保護mainの履歴上にあること）と一致するsource SHA、公式APIおよび運用者が独立に確認した（任意）repository ID・owner ID、artifact digestを照合する。この認定はBootstrap CLIの配布だけを対象とし、製品配備の認定は署名済み製品配備Manifestと既存Admissionが別に行う。検証に必要な `gh` の信頼は、固定版の公式配布物のSHA-256照合により空VMでも確立する。照合に失敗した成果物、別repositoryの成果物、未認定の成果物はdpkgへ渡さない。root権限で実行するのは、検証済みの `.deb` を渡したapt/dpkgだけである。
 
-**処理順（各段階は再実行しても安全）。** (1) 前提確認と排他の取得。(2) 公開Releaseの `.deb` とAttestationの取得と検証。(3) host.lock配下でのapt/dpkgによる導入または更新。(4) サービスアカウント `codexia` が無い場合に限り、作成の既定Noの明示承認を得る（sudo-rsからsudo.wsへの切替も同様）。(5) 端末の標準入力を `/dev/tty` に付け替え、`codexia-bootstrap run` を呼ぶ。未指定の公開origin・管理hostname等は入口が対話で聞く。Ctrl+C・SIGTERM・SIGHUP・SSH切断では一時領域を後始末し、既存のサービスアカウント・sudoersを変更しない。同じ入口の再実行で再観測して続行する。
+**処理順（各段階は再実行しても安全）。** (1) 前提確認と排他の取得。(2) 公開Releaseの `.deb` とAttestationの取得と検証。(3) サービスアカウントが存在すれば、既存のhost.lock（無ければ同じ規約で作成）を最初に取得し、取得・検証・apt/dpkgによる導入・更新・削除・ホスト準備の全体をそのロックの下で行う。稼働中の配備がロックを保持していれば何も変えず停止する。アカウントが無い間は、そのアカウントで動く配備が存在し得ないためロックなしで進む。削除も同じ入口（`--remove`）で行い、入口を通さないdpkg/aptの操作は未サポートで、doctorの `package.integrity` が不完全・改変を検出する。PRのArtifactは隔離検証VM専用の `--isolated-vm-deb` で導入でき、Attestation検証・本番資格・本番認定を持たない。(4) サービスアカウント `codexia` が無い場合に限り、作成の既定Noの明示承認を得る（sudo-rsからsudo.wsへの切替も同様）。(5) 端末の標準入力を `/dev/tty` に付け替え、`codexia-bootstrap run` を呼ぶ。未指定の公開origin・管理hostname等は入口が対話で聞く。Ctrl+C・SIGTERM・SIGHUP・SSH切断では一時領域を後始末し、既存のサービスアカウント・sudoersを変更しない。同じ入口の再実行で再観測して続行する。
 
 **秘匿と非変更。** 導入入口自身は資格・秘密・OAuth codeを扱わず、ログ・引数・履歴へ出さない。運用者のHOME・CWDに依存して秘密を探さない。sshd・authorized_keys・firewall・既存unit・データ・sudoersを変更しない。
 <<<
