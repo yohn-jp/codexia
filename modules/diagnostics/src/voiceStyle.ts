@@ -1,7 +1,7 @@
 import type { Token } from "@codexia/module-nlp";
 import { isFinalParticle, isNoun, isParticle, isPronoun, isSymbol } from "@codexia/module-nlp";
 
-export const COMMON_FIRST_PERSON = ["俺", "俺様", "私", "わたし", "わたくし", "僕", "自分", "うち"] as const;
+export const COMMON_FIRST_PERSON: readonly string[] = ["俺", "俺様", "私", "わたし", "わたくし", "僕", "自分", "うち"];
 export const POLITE_FORM_RE = /(です|ます|でした|ました|でしょう|ましょう|ございます)/;
 export const DEFAULT_MIN_DIALOGUE_FOR_PROFILE = 3;
 export const DEFAULT_MIN_DIALOGUE_FOR_DEVIATION = 10;
@@ -97,7 +97,7 @@ export function computeStyleFingerprints(dialoguesByCharacter: Readonly<Record<s
       if (POLITE_FORM_RE.test(content)) politeCount++;
       for (const token of dialogue.tokens) {
         if (isParticle(token)) { particleCounts.set(token.surface, (particleCounts.get(token.surface) ?? 0) + 1); particleTotal++; }
-        if ((isNoun(token) || isPronoun(token)) && (COMMON_FIRST_PERSON as readonly string[]).includes(token.surface)) {
+        if ((isNoun(token) || isPronoun(token)) && COMMON_FIRST_PERSON.includes(token.surface)) {
           firstPersonCounts.set(token.surface, (firstPersonCounts.get(token.surface) ?? 0) + 1);
         }
       }
@@ -170,7 +170,7 @@ export function detectStyleDeviations(
     let firstPersonWarned = false;
     for (const token of attribution.tokens) {
       if (firstPersonWarned) break;
-      if (!(isNoun(token) || isPronoun(token)) || !(COMMON_FIRST_PERSON as readonly string[]).includes(token.surface)) continue;
+      if (!(isNoun(token) || isPronoun(token)) || !COMMON_FIRST_PERSON.includes(token.surface)) continue;
       if (fingerprint.firstPersonDist[token.surface] === undefined) {
         warnings.push({
           sentenceIndex: attribution.sentenceIndex,

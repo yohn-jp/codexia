@@ -1,3 +1,5 @@
+import { COMMON_FIRST_PERSON } from "./voiceStyle.js";
+
 /** Source-derived declared voice checks from core/voiceConsistency.ts and core-shared/voice. */
 export interface VoicePatterns {
   firstPerson?: string[];
@@ -32,14 +34,13 @@ export interface VoiceConsistencyWarning {
 }
 
 type VoicePatternSource = VoicePatterns | VoiceProfile[];
-const COMMON_FIRST_PERSON = ["俺", "俺様", "私", "わたし", "わたくし", "僕", "自分", "うち"] as const;
 const MONOLOGUE_RE = /^[（(].*[）)]$/;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-function extractVoiceProfiles(raw: Record<string, unknown>): VoiceProfile[] | null {
+export function extractVoiceProfiles(raw: Record<string, unknown>): VoiceProfile[] | null {
   if (!Array.isArray(raw.voice_profiles)) return null;
   const profiles: VoiceProfile[] = [];
   for (const candidate of raw.voice_profiles) {

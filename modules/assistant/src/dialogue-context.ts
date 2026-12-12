@@ -1,3 +1,5 @@
+import { extractVoiceProfiles, type VoicePatterns, type VoiceProfile } from "@codexia/module-diagnostics";
+
 /** Public fields consumed from `speaker.dialogue.list` for one character. */
 export interface PublicSpeakerDialogueLineDto {
   text: string;
@@ -67,21 +69,6 @@ export interface BuildDialogueSketchSpeakerContextInput {
   speakerDialogues?: PublicSpeakerDialogueListDto | null;
   /** Result data from `speaker.voice.profiles`; fingerprints are matched by entityId. */
   speakerProfiles?: PublicSpeakerVoiceProfilesDto | null;
-}
-
-interface VoicePatterns {
-  firstPerson?: string[];
-  sentenceEndings?: string[];
-  tone?: string;
-}
-
-interface VoiceProfile {
-  id: string;
-  contextTrigger?:
-    | { type: "match_metadata"; key: string; value: string }
-    | { type: "text_structure"; value: "monologue" };
-  firstPerson?: string[];
-  sentenceEndings?: string[];
 }
 
 type NotesBlock =
@@ -180,39 +167,6 @@ function voicePatternsFromRaw(raw: Record<string, unknown>, voice: Record<string
   }
   if (typeof source.tone === "string" && source.tone.length > 0) result.tone = source.tone;
   return result.firstPerson || result.sentenceEndings || result.tone ? result : null;
-}
-
-function parseContextTrigger(value: unknown): VoiceProfile["contextTrigger"] {
-  const raw = asRecord(value);
-  if (!raw) return undefined;
-  if (raw.type === "match_metadata" && typeof raw.key === "string" && typeof raw.value === "string") {
-    return { type: "match_metadata", key: raw.key, value: raw.value };
-  }
-  if (raw.type === "text_structure" && raw.value === "monologue") {
-    return { type: "text_structure", value: "monologue" };
-  }
-  return undefined;
-}
-
-function extractVoiceProfiles(raw: Record<string, unknown>): VoiceProfile[] | null {
-  if (!Array.isArray(raw.voice_profiles)) return null;
-  const profiles = raw.voice_profiles.flatMap((value): VoiceProfile[] => {
-    const record = asRecord(value);
-    if (!record || typeof record.id !== "string" || record.id.length === 0) return [];
-    const profile: VoiceProfile = { id: record.id };
-    const trigger = parseContextTrigger(record.context_trigger);
-    if (trigger) profile.contextTrigger = trigger;
-    if (Array.isArray(record.firstPerson)) {
-      const values = record.firstPerson.filter((item): item is string => typeof item === "string");
-      if (values.length) profile.firstPerson = values;
-    }
-    if (Array.isArray(record.sentenceEndings)) {
-      const values = record.sentenceEndings.filter((item): item is string => typeof item === "string");
-      if (values.length) profile.sentenceEndings = values;
-    }
-    return profile.firstPerson || profile.sentenceEndings ? [profile] : [];
-  });
-  return profiles.length ? profiles : null;
 }
 
 function formatSecondPerson(value: unknown): string | null {

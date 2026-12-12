@@ -3,7 +3,7 @@ import { isNoun, isPronoun } from "@codexia/module-nlp";
 import type { SpeakerAttribution } from "../speakerAttribution.js";
 import { computeEndingCategory, removeDialogueBrackets } from "../styleFingerprint.js";
 import type { Entity } from "../types.js";
-import { COMMON_FIRST_PERSON, POLITE_FORM_RE } from "../voice/constants.js";
+import { COMMON_FIRST_PERSON, POLITE_FORM_RE } from "@codexia/module-diagnostics";
 import type { VoiceProfile } from "../voice/index.js";
 import type { DialogueRecord, VoiceFeatures } from "./types.js";
 import {

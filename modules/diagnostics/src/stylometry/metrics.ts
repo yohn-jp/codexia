@@ -1,5 +1,6 @@
 import type { Token } from "@codexia/module-nlp";
 import { tokenBase, isAdjective, isAdverb, isComma, isNoun, isSymbol, isVerb } from "@codexia/module-nlp";
+import { removeDialogueBrackets } from "../voiceStyle.js";
 import type { PosBias, StylometricMetrics } from "./types.js";
 
 /** 品詞バイアス判定で「偏向あり」とみなす形容詞比率と動詞比率の差の閾値。 */
@@ -8,11 +9,6 @@ const POS_BIAS_THRESHOLD = 0.15;
 /** 内容語（品詞バイアス算出の分母）とみなすか。 */
 function isContentWord(t: Token): boolean {
   return isNoun(t) || isVerb(t) || isAdjective(t) || isAdverb(t);
-}
-
-/** セリフ文字列から鉤括弧を除去する（styleFingerprint.ts の同名処理と同一仕様）。 */
-function removeBrackets(text: string): string {
-  return text.replace(/^[「『]|[」』]$/g, "").trim();
 }
 
 /**
@@ -57,7 +53,7 @@ export function computeDialogueMetricsFromText(
   dialogue: string,
   tokenize: (text: string) => Token[],
 ): StylometricMetrics {
-  const content = removeBrackets(dialogue);
+  const content = removeDialogueBrackets(dialogue);
   return computeDialogueMetrics(tokenize(content));
 }
 
