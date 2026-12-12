@@ -15,6 +15,7 @@ readonly GITHUB_API=https://api.github.com
 repository=""
 release_tag=""
 create_account=false
+switch_sudo=false
 passthrough=()
 operator=""
 operator_uid=""
@@ -31,6 +32,7 @@ parse_arguments() {
       --repository) [[ $# -ge 2 ]] || die "--repository に <owner>/codexia を指定する"; repository="$2"; shift 2 ;;
       --release-tag) [[ $# -ge 2 ]] || die "--release-tag に tag を指定する"; release_tag="$2"; shift 2 ;;
       --create-service-account) create_account=true; shift ;;
+      --switch-sudo-ws) switch_sudo=true; shift ;;
       --) shift; passthrough+=("$@"); break ;;
       *) passthrough+=("$1"); shift ;;
     esac
@@ -207,6 +209,17 @@ decide_service_account() {
   case "$answer" in y|Y|yes|YES) create_account=true ;; *) die "承認されなかった。サービスアカウントは作成していない。同じ一行を再実行すると再開できる" ;; esac
 }
 
+# The R4 privilege lease needs sudoers `NOTAFTER`, which Ubuntu 26.04's default sudo-rs rejects. Switching the default to the
+# original sudo (sudo.ws) is a host change, so it needs the operator's explicit, default-No approval.
+decide_sudo_provider() {
+  [[ "$(/usr/bin/sudo --version 2>/dev/null | head -n 1)" == sudo-rs* ]] || return 0
+  [[ "$switch_sudo" == true ]] && return 0
+  local answer
+  printf '既定のsudoはsudo-rsで、R4の一時sudoers（NOTAFTER）を扱えない。\n既定のsudoをsudo.wsへ切り替える（sudo-rsは削除しない。update-alternatives）。続けるか [y/N]: ' >>"$approval_tty"
+  read -r answer <"$approval_tty" || answer=""
+  case "$answer" in y|Y|yes|YES) switch_sudo=true ;; *) die "承認されなかった。sudoは変更していない。同じ一行を再実行すると再開できる" ;; esac
+}
+
 main() {
   # The script arrives on stdin when piped from curl; no child may read (consume) it, and prompts use /dev/tty.
   exec 0</dev/null
@@ -222,9 +235,11 @@ main() {
   sha="$(fetch_main_sha)"
   prepare_operator_checkout "$sha"
   decide_service_account
+  decide_sudo_provider
   # --installer-continues: this script prints the single completion line and starts the run itself.
   local flags=(--installer-continues)
   if [[ "$create_account" == true ]]; then flags+=(--create-service-account); fi
+  if [[ "$switch_sudo" == true ]]; then flags+=(--switch-sudo-ws); fi
   bash "$checkout/scripts/deployment/local/prepare-host.sh" "${flags[@]}"
   trap - EXIT
   note "事前準備が完了した。続けて初回配備（Bootstrap）を開始する"

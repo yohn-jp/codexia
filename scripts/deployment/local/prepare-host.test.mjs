@@ -380,6 +380,7 @@ describe('prepare-host main flow reaches the completion notice only after the ho
       SERVICE_HOME=${JSON.stringify(home)} SERVICE_ID=$(id -u) SERVICE_GID=$(id -g)
       check_platform() { :; }
       load_service_identity() { :; }
+      ensure_original_sudo() { echo stage-sudo:$1; }
       install_distribution_packages() { echo stage-packages; }
       ensure_service_account() { echo stage-account; }
       install_toolchain() { echo stage-toolchain; }
@@ -415,6 +416,19 @@ describe('prepare-host main flow reaches the completion notice only after the ho
       assert.doesNotMatch(result.stdout, /準備完了|codexia-bootstrap/u);
       assert.match(result.stderr, /lock-holder-ran/u);
     }
+  });
+
+  test('sudo-rs is switched to sudo.ws only with the explicit flag; sudo.ws is left untouched', () => {
+    const main = runMain(exitWith(0), '--installer-continues --switch-sudo-ws');
+    assert.equal(main.status, 0, main.stderr);
+    assert.match(main.stdout, /stage-sudo:true/u);
+    const refused = bash('sudo_is_rs() { return 0; }; update-alternatives() { echo SWITCHED; }; ensure_original_sudo false');
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /--switch-sudo-ws.*何も変更していない/u);
+    assert.doesNotMatch(refused.stdout, /SWITCHED/u);
+    const original = bash('sudo_is_rs() { return 1; }; update-alternatives() { echo SWITCHED; }; ensure_original_sudo false');
+    assert.equal(original.status, 0, original.stderr);
+    assert.doesNotMatch(original.stdout, /SWITCHED/u);
   });
 
   test('a launcher killed by a signal stops without the completion notice', () => {

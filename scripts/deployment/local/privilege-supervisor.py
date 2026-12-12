@@ -69,7 +69,7 @@ def require_timed_sudoers(run=subprocess.run):
     banner = run(["/usr/bin/sudo", "--version"], capture_output=True, text=True, timeout=15, check=True).stdout
     if "sudo-rs" in banner.lower():
         raise RuntimeError("既定の sudo が sudo-rs で、期限付き sudoers (NOTAFTER) を扱えない。"
-                           "運用者が sudo.ws を既定の sudo に切り替えてから再実行する。何も付与していない")
+                           "prepare-host.sh --switch-sudo-ws（運用者の承認）で sudo.ws に切り替えてから再実行する。何も付与していない")
 
 
 def validate(path):

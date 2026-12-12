@@ -255,6 +255,17 @@ describe('the pre-Node service account approval', () => {
     const flagged = bash('getent() { return 2; }; approval_tty=/nonexistent/tty; create_account=true; decide_service_account; echo ok');
     assert.equal(flagged.status, 0, flagged.stderr);
   });
+  test('sudo-rs needs a default-No approval before the switch flag is passed; sudo.ws or the flag asks nothing', () => {
+    const ask = answer => bash(`/usr/bin/sudo() { echo "sudo-rs 0.2"; }; approval_tty=/dev/stdin; decide_sudo_provider <<<${JSON.stringify(answer)}; echo switch=$switch_sudo`);
+    assert.match(ask('y').stdout, /switch=true/u);
+    for (const answer of ['', 'n', 'yess']) {
+      const result = ask(answer);
+      assert.equal(result.status, 2, JSON.stringify(answer));
+      assert.match(result.stderr, /承認されなかった.*sudoは変更していない/u);
+    }
+    assert.match(bash('/usr/bin/sudo() { echo "Sudo version 1.9"; }; approval_tty=/nonexistent/tty; decide_sudo_provider; echo switch=$switch_sudo').stdout, /switch=false/u);
+    assert.match(bash('/usr/bin/sudo() { echo "sudo-rs 0.2"; }; approval_tty=/nonexistent/tty; switch_sudo=true; decide_sudo_provider; echo switch=$switch_sudo').stdout, /switch=true/u);
+  });
   test('the screen is plain text: no escape or control characters, no colour, whatever NO_COLOR/TERM say', () => {
     for (const env of [{}, { NO_COLOR: '1' }, { TERM: 'dumb' }]) {
       const result = spawnSync('bash', ['-c', `source ${JSON.stringify(script)}; approval_screen 1001 1001`], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
