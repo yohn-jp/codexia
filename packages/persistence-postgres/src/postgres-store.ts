@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   assertProjectPath,
+  isHierarchyKind,
   isPublishingRecordKey,
   NLP_FEATURE_SETTINGS_KEY,
   NLP_LEGACY_FEATURE_SETTINGS_PATH,
@@ -2625,7 +2626,7 @@ class PostgresTransaction implements PersistenceTransaction {
     if (
       !documentId ||
       kind !== command.kind ||
-      !['volume', 'chapter', 'scene'].includes(kind) ||
+      !isHierarchyKind(kind) ||
       typeof logicalId !== 'string' ||
       !/^[A-Za-z0-9_-]{1,128}$/u.test(logicalId) ||
       (kind !== 'volume' && !volume) ||
