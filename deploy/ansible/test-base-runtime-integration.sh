@@ -428,8 +428,10 @@ cat > "$tmp/verify-db-stale-secrets.yml" <<YAML
   gather_facts: false
   become: true
   become_user: $service_user
+  vars_files: ["$repo_root/deploy/ansible/repository-vars.yml"]
   vars:
     home: "$service_home"
+    repo_root: "$repo_root"
   environment:
     PATH: "$db_verifier_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     HOME: "$service_home"
