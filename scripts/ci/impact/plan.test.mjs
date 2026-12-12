@@ -5,7 +5,8 @@ import { matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
 import { isTaskInputDocument, UX_PROJECTION_DOCUMENTS } from '../evidence/task-inputs.mjs';
-import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
+import { PROFILES, VERIFICATION_TASKS, WORKSPACES } from './contract.mjs';
+import { compareDependencyDocuments } from './dependency-impact.mjs';
 
 // Independent of the production trace predicate: every registered test source in these fixtures is named *.test.<ext>.
 const isRegisteredTestFile = file => /\.test\.[cm]?[jt]sx?$/u.test(file);
@@ -1588,8 +1589,6 @@ test('resolved dependency proof selects consumers without weakening the conserva
   assert.throws(() => createVerificationPlan({ ...input, event: 'merge_group', dependencyImpact: app.dependencyImpact }), /Invalid dependency impact/u);
 });
 
-import { WORKSPACES } from './contract.mjs';
-import { compareDependencyDocuments } from './dependency-impact.mjs';
 
 test('resolved lockfile impact includes transitive, optional, peer and integrity changes', () => {
   const manager = { lockfileVersion: '9.0' };

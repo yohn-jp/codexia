@@ -39,6 +39,7 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - scripts/ci/impact/plan.mjs
+      - scripts/ci/impact/dependency-impact.mjs
       - scripts/ci/execution/workspace.mjs
       - scripts/ci/execution/parallel.mjs
       - scripts/build/packaging/profile-build.mjs
