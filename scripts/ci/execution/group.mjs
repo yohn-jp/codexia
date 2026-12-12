@@ -177,7 +177,7 @@ async function executeTaskInContext(task, index, scope) {
       else if (task === 'audit-core') await run('pnpm', ['audit:core']);
       else if (task.startsWith('oci-'))
         await run('bash', ['scripts/verification/runtime/oci.sh'], {
-          OCI_ENGINE: 'docker',
+          OCI_ENGINE: 'podman',
           CODEXIA_PROFILE: task.slice(4),
           CODEXIA_OCI_IMAGE: `codexia-verification:${task.slice(4)}`,
         });
