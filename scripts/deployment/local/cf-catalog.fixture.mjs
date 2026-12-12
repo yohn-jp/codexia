@@ -24,7 +24,7 @@ export function measuredCatalog() {
  * make them selectable by accident: the plan names no such group.
  */
 export function decoyCatalog() {
-  return ['Cloudflare Tunnel Write', 'Access: Apps and Policies Write', 'Access: Service Tokens Write', 'Workers Editor']
+  return ['Cloudflare Tunnel Write', 'Access Apps and Policies Write', 'Access Service Tokens Write', 'Workers Editor']
     .map((name, i) => ({ id: (0xd0 + i).toString(16).padStart(32, '0'), name, scopes: [SCOPE.Account], is_selectable: true }));
 }
 
