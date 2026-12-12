@@ -338,9 +338,14 @@ export function isNativeIosOwnedInput(file) {
 const SWIFT_LINUX_INPUTS = new Set([
   '.github/workflows/verify.yml',
   'scripts/ci/certification/certify.mjs',
+  'scripts/ci/certification/reuse-merged-pr.mjs',
+  'scripts/ci/evidence/package.json',
   'scripts/ci/evidence/task-inputs.mjs',
+  'scripts/ci/evidence/validation.mjs',
   'scripts/ci/execution/group.mjs',
+  'scripts/ci/execution/parallel.mjs',
   'scripts/ci/impact/contract.mjs',
+  'scripts/ci/impact/evidence-checkout.mjs',
   'scripts/ci/impact/plan.mjs',
   'scripts/ios/verify-linux-swift.sh',
   'scripts/ios/swift-linux-toolchain.json',
@@ -407,8 +412,11 @@ function currentWorkspaceGraph() {
 export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity, swiftWorkflowUnchanged }) {
   if (
     swiftWorkflowUnchanged !== undefined &&
-    (swiftWorkflowUnchanged !== true || !['pull_request', 'push', 'merge_group'].includes(event) ||
-      !Array.isArray(files) || !files.includes('.github/workflows/verify.yml') || !/^[a-f0-9]{40}$/u.test(base ?? ''))
+    (swiftWorkflowUnchanged !== true ||
+      !['pull_request', 'push', 'merge_group'].includes(event) ||
+      !Array.isArray(files) ||
+      !files.includes('.github/workflows/verify.yml') ||
+      !/^[a-f0-9]{40}$/u.test(base ?? ''))
   ) {
     throw new Error('Invalid Swift workflow equivalence claim');
   }
@@ -429,7 +437,9 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     event === 'pull_request' && (!Array.isArray(files) || files.some(file => !isChangedPath(file) || matchesFullModelOciPath(file)));
   const swiftLinux =
     !Array.isArray(files) ||
-    files.some(file => !isChangedPath(file) || (isSwiftLinuxInput(file) && !(swiftWorkflowUnchanged && file === '.github/workflows/verify.yml')));
+    files.some(
+      file => !isChangedPath(file) || (isSwiftLinuxInput(file) && !(swiftWorkflowUnchanged && file === '.github/workflows/verify.yml')),
+    );
   const add = (...tasks) => {
     for (const task of tasks) selected.add(task);
   };
@@ -796,8 +806,7 @@ export function readSwiftWorkflowUnchanged({ files, event, base, sha, cwd }) {
     return false;
   }
   try {
-    const git = (...args) =>
-      execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024, ...(cwd ? { cwd } : {}) });
+    const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024, ...(cwd ? { cwd } : {}) });
     const previous = event === 'pull_request' ? git('merge-base', '--all', base, sha).trim() : base;
     if (!/^[a-f0-9]{40}$/u.test(previous)) return false;
     const { parseDocument } = createRequire(new URL('../evidence/package.json', import.meta.url))('yaml');
@@ -807,8 +816,12 @@ export function readSwiftWorkflowUnchanged({ files, event, base, sha, cwd }) {
       const workflow = doc.toJS({ maxAliasCount: 0 });
       const jobs = workflow?.jobs;
       if (
-        !jobs || !jobs.plan || !jobs.unit || !jobs.certification ||
-        jobs.plan.needs !== undefined || !isDeepStrictEqual(jobs.unit.needs, ['plan'])
+        !jobs ||
+        !jobs.plan ||
+        !jobs.unit ||
+        !jobs.certification ||
+        jobs.plan.needs !== undefined ||
+        !isDeepStrictEqual(jobs.unit.needs, ['plan'])
       ) {
         throw new Error('Unrecognized Swift execution dependencies');
       }
@@ -825,7 +838,13 @@ export function readSwiftWorkflowUnchanged({ files, event, base, sha, cwd }) {
 }
 
 export function assertExactSwiftWorkflowImpact(plan, inputs) {
-  if (plan.swiftWorkflowUnchanged && !readSwiftWorkflowUnchanged({ ...inputs, files: plan.files })) {
+  if (
+    plan.swiftWorkflowUnchanged &&
+    (plan.event !== inputs.event ||
+      plan.base !== inputs.base ||
+      plan.sha !== inputs.sha ||
+      !readSwiftWorkflowUnchanged({ ...inputs, files: plan.files }))
+  ) {
     throw new Error('Swift workflow equivalence does not match the exact source');
   }
 }

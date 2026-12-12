@@ -1242,7 +1242,12 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       ...SWIFT_LINUX_RECIPES,
       '.github/workflows/verify.yml',
       'scripts/ci/execution/group.mjs',
+      'scripts/ci/execution/parallel.mjs',
+      'scripts/ci/certification/reuse-merged-pr.mjs',
+      'scripts/ci/evidence/package.json',
       'scripts/ci/evidence/task-inputs.mjs',
+      'scripts/ci/evidence/validation.mjs',
+      'scripts/ci/impact/evidence-checkout.mjs',
     ]) {
       assert.ok((await plan([file], event)).tasks.includes('swift-linux'), event + ': ' + file);
     }
