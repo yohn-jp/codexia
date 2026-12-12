@@ -179,7 +179,7 @@ describe('checkEnvironment', () => {
       for (const { file, options } of calls.filter(call => call.file !== 'sudo')) {
         assert.equal(options.cwd, repositoryRoot);
         assert.equal(options.env.HOME, host.serviceHome);
-        assert.equal(options.env.PATH, '/usr/local/bin:/usr/bin:/bin');
+        assert.equal(options.env.PATH, '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin');
         assert.equal(Object.hasOwn(options.env, 'GH_TOKEN'), false);
       }
     } finally { host.server?.close(); }
@@ -218,7 +218,7 @@ describe('checkEnvironment', () => {
       : file === 'git' ? Promise.resolve({ code: 3, stdout: '', stderr: 'broken' }) : fakeRun(file, args));
     const checks = await check({ run });
     assert.equal(byId(checks, 'tool.gh').status, 'MISSING');
-    assert.match(byId(checks, 'tool.gh').remedy, /prepare-host\.sh/u);
+    assert.match(byId(checks, 'tool.gh').remedy, /codexia-bootstrap/u);
     assert.equal(byId(checks, 'tool.git').status, 'UNKNOWN');
   });
 
@@ -253,23 +253,10 @@ describe('checkEnvironment', () => {
     fs.mkdirSync(path.join(layout, 'bin'));
     const withoutNpm = await check({ os: { nodeExecutable: path.join(layout, 'bin/node') } });
     assert.equal(byId(withoutNpm, 'runtime.npm').status, 'MISSING');
-    assert.match(byId(withoutNpm, 'runtime.npm').remedy, /prepare-host\.sh/u);
+    assert.match(byId(withoutNpm, 'runtime.npm').remedy, /codexia-bootstrap/u);
     fs.mkdirSync(path.join(layout, 'lib/node_modules/npm/bin'), { recursive: true });
     fs.writeFileSync(path.join(layout, 'lib/node_modules/npm/bin/npm-cli.js'), '');
     assert.equal(byId(await check({ os: { nodeExecutable: path.join(layout, 'bin/node') } }), 'runtime.npm').status, 'OK');
-  });
-
-  test('the frozen pnpm install of the evidence package (@zip.js/zip.js) is a checked precondition of the entry', async () => {
-    const checkout = fs.mkdtempSync(path.join(root, 'checkout-'));
-    const options = () => ({ repositoryRoot: checkout, serviceHome: path.join(checkout, 'h'), stateDirectory: path.join(checkout, 's'),
-      socketDirectory: path.join(checkout, 'k'), run: fakeRun,
-      fs: { ...defaultFs, readFile: file => (file === path.join(checkout, 'package.json') ? '{"engines":{"node":">=24.0.0"}}' : fs.readFileSync(file, 'utf8')) },
-      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', nodeExecutable: process.execPath } });
-    const missing = await checkEnvironment(options());
-    assert.equal(byId(missing, 'repository.dependencies').status, 'MISSING');
-    fs.mkdirSync(path.join(checkout, 'scripts/ci/evidence/node_modules/@zip.js/zip.js'), { recursive: true });
-    fs.writeFileSync(path.join(checkout, 'scripts/ci/evidence/node_modules/@zip.js/zip.js/package.json'), '{}');
-    assert.equal(byId(await checkEnvironment(options()), 'repository.dependencies').status, 'OK');
   });
 
   test('a non-Ubuntu 26.04 platform is an explicit MISSING, and an unreadable os-release is UNKNOWN', async () => {

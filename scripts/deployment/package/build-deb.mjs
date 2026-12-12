@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -21,7 +21,7 @@ const assets = [
   'deploy/quadlet',
   'deploy/systemd',
   'deploy/product-contract.json',
-  'deploy/update-compatibility.json',
+  'deploy/update-compatibility.json', 'package.json',
   'deploy/release-impact-paths.json',
   'packages/api/src/auth-schema.ts',
   'packages/api/package.json',
@@ -29,7 +29,7 @@ const assets = [
   'app/package.json',
   'edge/frontend/wrangler.jsonc',
   'scripts/deployment/local/prestart-pins.json',
-  'scripts/deployment/local/privilege-supervisor.py',
+  'scripts/deployment/local/privilege-supervisor.py', 'scripts/shared/python-env.sh', 'deploy/ansible/requirements.txt',
   'scripts/deployment/lifecycle/runtime-continuity.policy.json',
 ];
 
@@ -42,6 +42,8 @@ const disableMainGuards = {
     b.onLoad({ filter: /\.mjs$/ }, args => {
       if (args.path.includes('node_modules') || entries.some(entry => args.path === path.join(root, entry))) return null;
       let text = readFileSync(args.path, 'utf8');
+      // edge/frontendは別のpnpm lockfileを持つ。ソースは遅延requireで解決するため、束ねる際だけ静的に解決できるimportへ置換する。
+      text = text.replace(/createRequire\(new URL\('\.\.\/\.\.\/\.\.\/edge\/frontend\/package\.json', import\.meta\.url\)\)\('mime-types'\)/u, "(await import('mime-types'))");
       for (const match of [...text.matchAll(guardPattern)].reverse()) {
         const open = text.indexOf('(', match.index);
         let depth = 0,
@@ -58,32 +60,35 @@ const disableMainGuards = {
 };
 
 const { values } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' }, 'node-cache': { type: 'string' } } });
-if (!/^\d+\.\d+\.\d+$/.test(values.version ?? '') || !values.out) throw new Error('--version <SemVer> と --out <dir> が必要');
+if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? "") || !values.out) throw new Error("--version <SemVer> と --out <dir> が必要");
 
 const pins = JSON.parse(readFileSync(path.join(root, 'scripts/deployment/local/prestart-pins.json'), 'utf8'));
 const out = path.resolve(values.out);
 mkdirSync(out, { recursive: true });
-// 固定版Node.jsは公式URLのみ受け付け、取得した全バイトのSHA-256を固定値と照合してから使う。
-const nodeUrl = `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`;
-if (pins.node.url !== nodeUrl || !/^[0-9a-f]{64}$/.test(pins.node.sha256))
-  throw new Error('prestart-pins.jsonのNode.js固定値が公式配布物の形式ではない');
 const nodeCache = path.resolve(values['node-cache'] ?? path.join(out, '.node-cache'));
 mkdirSync(nodeCache, { recursive: true });
-const archive = path.join(nodeCache, `node-${pins.node.version}-${pins.node.sha256}.tar.xz`);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-let nodeBytes;
-try {
-  nodeBytes = readFileSync(archive);
-} catch {
-  nodeBytes = undefined;
+// 固定版の公式配布物だけを受け付け、取得した全バイトのSHA-256を固定値と照合してから使う。
+async function pinnedArchive(name, pin, url) {
+  if (pin.url !== url || !/^[0-9a-f]{64}$/.test(pin.sha256)) throw new Error(`prestart-pins.jsonの${name}固定値が公式配布物の形式ではない`);
+  const archive = path.join(nodeCache, `${name}-${pin.version}-${pin.sha256}.tar`);
+  let bytes;
+  try {
+    bytes = readFileSync(archive);
+  } catch {
+    bytes = undefined;
+  }
+  if (bytes === undefined || sha256(bytes) !== pin.sha256) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${name}取得失敗: ${response.status}`);
+    bytes = Buffer.from(await response.arrayBuffer());
+    if (sha256(bytes) !== pin.sha256) throw new Error(`${name}配布物のsha256が固定値と一致しない`);
+    writeFileSync(archive, bytes);
+  }
+  return archive;
 }
-if (nodeBytes === undefined || sha256(nodeBytes) !== pins.node.sha256) {
-  const response = await fetch(nodeUrl);
-  if (!response.ok) throw new Error(`Node.js取得失敗: ${response.status}`);
-  nodeBytes = Buffer.from(await response.arrayBuffer());
-  if (sha256(nodeBytes) !== pins.node.sha256) throw new Error('Node.js配布物のsha256が固定値と一致しない');
-  writeFileSync(archive, nodeBytes);
-}
+const archive = await pinnedArchive('node', pins.node, `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`);
+const ghArchive = await pinnedArchive('gh', pins.gh, `https://github.com/cli/cli/releases/download/v${pins.gh.version}/gh_${pins.gh.version}_linux_amd64.tar.gz`);
 
 const stage = mkdtempSync(path.join(out, '.stage-'));
 const install = path.join(stage, prefix);
@@ -101,6 +106,12 @@ execFileSync('tar', [
   '*/LICENSE',
 ]);
 for (const asset of assets) cpSync(path.join(root, asset), path.join(install, asset), { recursive: true });
+mkdirSync(path.join(install, 'gh'));
+execFileSync('tar', ['-xzf', ghArchive, '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE']);
+mkdirSync(path.join(install, 'bin'));
+symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
+// Ansibleは導入入口が既存のpython-env.shで /opt/codexia/ansible に導入する（版固定・root所有）。
+symlinkSync('/opt/codexia/ansible/bin/ansible-playbook', path.join(install, 'bin/ansible-playbook'));
 for (const entry of entries) {
   await build({
     entryPoints: [path.join(root, entry)],
@@ -110,7 +121,8 @@ for (const entry of entries) {
     format: 'esm',
     target: 'node24',
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
-    logLevel: 'warning',
+    nodePaths: [path.join(root, 'edge/frontend/node_modules')],
+      logLevel: 'warning',
     plugins: [disableMainGuards],
   });
 }
@@ -118,6 +130,9 @@ mkdirSync(path.join(stage, 'usr/bin'), { recursive: true });
 copyFileSync(path.join(here, 'bin/codexia-bootstrap'), path.join(stage, 'usr/bin/codexia-bootstrap'));
 chmodSync(path.join(stage, 'usr/bin/codexia-bootstrap'), 0o755);
 mkdirSync(path.join(stage, 'DEBIAN'));
+// dpkg --verify が整合性（欠落・改変）を判定できるよう通常ファイルのmd5sumsを同梱する。
+const sums = execFileSync('find', ['usr', '-type', 'f', '-print0'], { cwd: stage }).toString().split('\0').filter(Boolean).sort();
+writeFileSync(path.join(stage, 'DEBIAN/md5sums'), sums.map(file => `${createHash('md5').update(readFileSync(path.join(stage, file))).digest('hex')}  ${file}`).join('\n') + '\n');
 copyFileSync(path.join(here, 'debian/preinst'), path.join(stage, 'DEBIAN/preinst'));
 chmodSync(path.join(stage, 'DEBIAN/preinst'), 0o755);
 writeFileSync(
@@ -129,7 +144,7 @@ writeFileSync(
     'Priority: optional',
     'Architecture: amd64',
     'Maintainer: Codexia <noreply@codexia.invalid>',
-    'Depends: ca-certificates, util-linux',
+    'Depends: ca-certificates, util-linux, python3, git',
     'Description: Codexia Bootstrap CLI',
     ' Ubuntu 26.04 amd64 専用の初回配備CLI。固定版Node.jsを同梱する。',
     '',

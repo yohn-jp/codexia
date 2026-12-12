@@ -3,7 +3,7 @@
 # root（sudo経由のrun）は権限管理親へ渡し、それ以外はサービスアカウントとして非特権で起動する。
 set -euo pipefail
 
-export PATH=/usr/local/bin:/usr/bin:/bin
+export PATH=/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin
 package=/usr/lib/codexia-bootstrap
 cd /
 read -r expected_uid expected_gid < <(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["serviceUid"], c["serviceGid"])' "$package/deploy/product-contract.json")
@@ -33,6 +33,6 @@ color_terminal="${COLORTERM:-}"
 [[ "$color_terminal" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || color_terminal=
 environment=("HOME=$service_home" "USER=$username" "LOGNAME=$username" \
   "XDG_RUNTIME_DIR=/run/user/$expected_uid" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$expected_uid/bus" \
-  PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "TERM=$terminal_type" "COLORTERM=$color_terminal")
+  PATH=/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "TERM=$terminal_type" "COLORTERM=$color_terminal")
 [[ -z "${NO_COLOR+x}" ]] || environment+=(NO_COLOR=1)
 exec /usr/bin/env -i "${environment[@]}" "$package/node/bin/node" "$package/scripts/deployment/local/bootstrap.mjs" "$@"

@@ -15,12 +15,12 @@ import { hostLockHeldHere } from '../engine/lock.mjs';
 import { redactText } from './diagnostics.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
 
-export const SAFE_PATH = '/usr/local/bin:/usr/bin:/bin';
-// Pre-start preconditions the Node entry cannot create itself (prepare-host.sh provides them). Podman is not one of them:
+export const SAFE_PATH = '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin';
+// Pre-start preconditions the Node entry cannot create itself (the codexia-bootstrap package and the installer provide them). Podman is not one of them:
 // the R4 host stage installs and verifies it, so its absence on an empty VM is PENDING, never a blocker for R4.
 export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh']);
 export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
-export const PREPARE_HOST_REMEDY = 'scripts/deployment/local/prepare-host.sh を sudo で実行する（固定版の事前準備）';
+export const PREPARE_HOST_REMEDY = 'codexia-bootstrap パッケージを再導入する（sudo apt install --reinstall codexia-bootstrap）';
 const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze(['deploy/ansible/site.yml', 'deploy/opentofu/cloudflare/versions.tf',
   'deploy/opentofu/cloudflare/import-contract.json', 'deploy/opentofu/supply/manifest.json', 'deploy/cloudflare/ui-routes.json']);
@@ -118,12 +118,13 @@ export async function checkEnvironment({
     if (files.lstat(npmCli)) add('runtime.npm', 'OK', 'Node に同梱の npm があります。');
     else add('runtime.npm', 'MISSING', 'Node と同じ配布物の npm-cli.js がありません（cf の固定導入に必要）。', PREPARE_HOST_REMEDY);
   } catch (error) { unknownError('runtime.npm', error, PREPARE_HOST_REMEDY); }
-  // The frozen, script-less pnpm install of the evidence package the entry imports (@zip.js/zip.js).
+  // The code and assets are one dpkg package. An unconfigured, mixed or modified installation never starts a deployment.
   try {
-    const installed = files.lstat(path.join(repositoryRoot, 'scripts/ci/evidence/node_modules/@zip.js/zip.js/package.json'));
-    add('repository.dependencies', installed ? 'OK' : 'MISSING', installed ? 'frozen lockfile の依存（@zip.js/zip.js）が導入済みです。' : 'frozen lockfile の依存が未導入です。',
-      installed ? '' : PREPARE_HOST_REMEDY);
-  } catch (error) { unknownError('repository.dependencies', error, PREPARE_HOST_REMEDY); }
+    const status = await probe('dpkg-query', ['-W', '-f=${db:Status-Abbrev}', 'codexia-bootstrap']);
+    const verified = status.code === 0 && status.stdout.trim() === 'ii' ? await probe('dpkg', ['--verify', 'codexia-bootstrap']) : null;
+    const complete = verified?.code === 0 && verified.stdout.trim() === '';
+    add('package.integrity', complete ? 'OK' : 'MISSING', complete ? 'codexia-bootstrap パッケージは構成済みで、同梱ファイルに欠落・改変がありません。' : 'codexia-bootstrap パッケージが未構成・不完全、または同梱ファイルが改変されています。', complete ? '' : PREPARE_HOST_REMEDY);
+  } catch (error) { unknownError('package.integrity', error, PREPARE_HOST_REMEDY); }
 
   // 3. Ubuntu 26.04 on x86-64. A mismatch is reported explicitly as MISSING, never as a silent warning.
   try {

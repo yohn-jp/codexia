@@ -208,14 +208,14 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
   } finally { f.cleanup(); }
 });
 
-test('R8 prior Backend: the running image is backed by its own signed Release, acquired without the checkout match', async () => {
+test('R8 prior Backend: the running image is backed by its own signed Release', async () => {
   const f = fixture(); const acquired = [];
   const base = f.seams.acquireBootstrapRelease;
   const priorCertificate = { format: 'codexia-backend-deployment-certificate/v1', image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64) };
   f.seams.acquireBootstrapRelease = async input => {
     acquired.push(input);
     const release = await base(input);
-    return input.checkout === false ? { ...release, admission: { ...release.admission, certificate: priorCertificate } } : release;
+    return input.source.directory === '/prior' ? { ...release, admission: { ...release.admission, certificate: priorCertificate } } : release;
   };
   try {
     const { buildDeps } = await import('./bootstrap.mjs');
@@ -226,7 +226,7 @@ test('R8 prior Backend: the running image is backed by its own signed Release, a
     assert.equal(deps.priorBackend, null, 'nothing is trusted before the signed Release is acquired');
     await deps.acquireRelease();
     assert.deepEqual(deps.priorBackend, priorCertificate);
-    assert.deepEqual(acquired.map(input => [input.source.directory, input.checkout]), [['/unused', undefined], ['/prior', false]]);
+    assert.deepEqual(acquired.map(input => input.source.directory), ['/unused', '/prior']);
     await deps.dispose();
   } finally { f.cleanup(); }
 });
@@ -684,7 +684,6 @@ test('a stop request during the final cleanup is part of the result: exit, notic
 
 for (const [code, message] of [
   ['RELEASE_SIGNATURE_INVALID', '署名検証結果が一意ではない'],
-  ['CHECKOUT_MISMATCH', 'リポジトリの HEAD が Bootstrap Release の mainSha と一致しない'],
 ]) {
   test(`${code} stops before Cloudflare and directs the operator to installation`, async () => {
     const f = fixture(); const out = [];
@@ -696,7 +695,7 @@ for (const [code, message] of [
       };
       assert.equal(await run(['run', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), 1);
       const record = JSON.parse(fs.readFileSync(file, 'utf8')).records.find(entry => entry.reason === code);
-      assert.match(record.next, /install\.sh/u);
+      assert.match(record.next, /導入入口/u);
       assert.match(out.join(''), new RegExp(code, 'u'));
       assert.ok(out.join('').includes(`次の操作: ${record.next}`));
       assert.doesNotMatch(out.join(''), /codexia-bootstrap run/u);

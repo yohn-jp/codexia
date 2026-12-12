@@ -8,10 +8,9 @@ import { after, test } from 'node:test';
 import { admitCertifiedDeployment } from '../engine/admission.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import {
-  acquireBootstrapRelease, assertCheckoutMatchesRelease, BOOTSTRAP_RELEASE_BUNDLE, BOOTSTRAP_RELEASE_FORMAT,
+  acquireBootstrapRelease, BOOTSTRAP_RELEASE_BUNDLE, BOOTSTRAP_RELEASE_FORMAT,
   BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_SIGNER_WORKFLOW, BootstrapReleaseError, ghAttestationVerifier,
   fetchPublicRelease, parseAttestationClaims, parseBootstrapManifest,
-  repositoryFromTrustedCheckout,
 } from './release.mjs';
 
 // The real acquisition path: a temporary git repository, a real ZIP, a real digest/manifest binding, and a fake
@@ -198,16 +197,6 @@ test('a fork target can derive repository IDs from the signed manifest when only
   result.cleanup();
 });
 
-test('checkout origin determines canonical fork repository name and rejects credentialed or foreign origins', () => {
-  assert.equal(repositoryFromTrustedCheckout({ git: (...args) => { assert.deepEqual(args, ['remote', 'get-url', 'origin']); return 'git@github.com:some-owner/codexia.git'; } }),
-    'some-owner/codexia');
-  assert.equal(repositoryFromTrustedCheckout({ git: () => 'ssh://git@github.com/some-owner/codexia.git' }), 'some-owner/codexia');
-  for (const origin of ['https://token@github.com/some-owner/codexia.git', 'https://github.example/some-owner/codexia.git',
-    'https://some-owner/codexia.git', 'https://some-owner/codexia-other.git']) {
-    assert.throws(() => repositoryFromTrustedCheckout({ git: () => origin }), error => error.code === 'CHECKOUT_MISMATCH');
-  }
-});
-
 test('a docs-only main after the certified component sources is signed at that main and still admitted', async () => {
   const w = world({ docsOnlyAfter: true });
   assert.notEqual(w.repo.main, w.repo.backend);
@@ -219,13 +208,6 @@ test('a docs-only main after the certified component sources is signed at that m
   assert.equal(admitted.backend.verifiedMainSha, w.repo.backend);
   assert.equal(admitted.bootstrapRelease.sourceSha, w.repo.main);
   result.cleanup();
-
-  // The same signed Release is refused once a later commit supersedes the Backend inputs it certifies.
-  const superseded = world({ docsOnlyAfter: true });
-  superseded.repo.main = superseded.repo.commit('packages/api/src/later.ts', 'newer backend inputs');
-  const stale = await withPath(superseded.bin, () => acquire(superseded, { checkout: false }));
-  await assert.rejects(admitCertifiedDeployment({ mode: 'bootstrap', target, ...stale.admission, main: superseded.repo.main }), /superseded by newer Backend inputs/u);
-  stale.cleanup();
 });
 
 test('without an injected verifier the default gh attestation verifier always runs', async () => {
@@ -336,25 +318,6 @@ test('a mutable Backend image reference is refused', async () => {
   const w = world({ mutateManifest: manifest => { manifest.backend.image = 'ghcr.io/yohn-jp/codexia-backend:latest'; } });
   await assertCode(withPath(w.bin, () => acquire(w)), 'RELEASE_MUTABLE');
   assert.equal(ghLog(w), '');
-});
-
-test('the checkout must be exactly the signed main revision and clean', async () => {
-  const moved = world();
-  moved.repo.commit('later.txt', 'later');
-  await assertCode(withPath(moved.bin, () => acquire(moved)), 'CHECKOUT_MISMATCH');
-  assert.deepEqual(scratchEntries(moved), []);
-
-  const dirty = world();
-  fs.writeFileSync(path.join(dirty.repo.dir, 'untracked.txt'), 'x');
-  await assertCode(withPath(dirty.bin, () => acquire(dirty)), 'CHECKOUT_MISMATCH');
-  assert.deepEqual(scratchEntries(dirty), []);
-});
-
-test('assertCheckoutMatchesRelease accepts a clean matching checkout through the default git reader', () => {
-  const w = world();
-  assert.doesNotThrow(() => assertCheckoutMatchesRelease({ repositoryRoot: w.repo.dir, manifest: { mainSha: w.repo.backend } }));
-  assert.throws(() => assertCheckoutMatchesRelease({ repositoryRoot: w.repo.dir, manifest: { mainSha: w.repo.base } }),
-    error => error.code === 'CHECKOUT_MISMATCH');
 });
 
 test('a tag source uses the public Release client only for an immutable final Release', async () => {

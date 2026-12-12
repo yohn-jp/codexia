@@ -14,7 +14,7 @@ import { backendExpectedByHost, planFromObservations } from '../preflight/observ
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
-import { acquireBootstrapRelease, assertCheckoutMatchesRelease } from './release.mjs';
+import { acquireBootstrapRelease } from './release.mjs';
 import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession, describeAccessPolicyConditions } from './cloudflare-session.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
@@ -52,7 +52,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプシ�
           承認の上でCloudflare上に作成し、終了時に失効する）
   run     初回配備を段階ごとに確認して実行（非対話は単一段階）
 必須(plan/run): --release-tag <tag> または --release-dir <dir>
-対象: checkout の GitHub origin と署名済み Release で確認。--repository / --repository-id / --owner-id は照合用
+対象: --repository <owner>/codexia（必須）と署名済み Release で確認。--repository-id / --owner-id は照合用
 設定: --public-origin <FQDN または https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
@@ -341,9 +341,10 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
 
   let managementHostname;
   const sourceOf = dir => ({ directory: dir });
-  const acquire = async source => seam.acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot: scratch });
+  const acquire = async source => seam.acquireBootstrapRelease({ source, target, scratchRoot: scratch });
   const acquireRelease = async () => {
     const source = values['release-dir'] ? sourceOf(values['release-dir']) : { tag: values['release-tag'], repository: target.repository };
+    assert.ok(target.repository, '--repository <owner>/codexia が必要');
     assert.ok(source.directory || source.tag, '--release-dir か --release-tag が必要');
     state.release = await acquire(source);
     cleanups.push(() => state.release.cleanup());
@@ -353,7 +354,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     // R8: the running Backend's identity must be backed by its own signed Release (never trusted from the host's say-so).
     if (values['prior-release-dir'] || values['prior-release-tag']) {
       const prior = await seam.acquireBootstrapRelease({ source: values['prior-release-dir'] ? sourceOf(values['prior-release-dir']) : { tag: values['prior-release-tag'], repository: target.repository },
-        target, repositoryRoot, scratchRoot: scratch, checkout: false });
+        target, scratchRoot: scratch });
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
     }
@@ -490,17 +491,16 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     }
   };
 
-  const baseEnvironment = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: serviceHome, LANG: 'C.UTF-8' };
+  const baseEnvironment = { PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin', HOME: serviceHome, LANG: 'C.UTF-8' };
   const publisherFor = async ({ admitted, lock }) => {
     const options = state.edgeOptions;
     if (!options) throw new NeedsAction('EDGE_UNAVAILABLE', 'Frontend公開に必要なCloudflare経路が未構成', 'R4のCloudflare収束後に再実行');
     // The engine calls this port only for the admitted publication phase, under its host lock.
     const edge = seam.createDeploymentEdge({ ...options, workerToken: await cloudflare.token('publication') });
     const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
-    const assertCurrentSource = async () => assertCheckoutMatchesRelease({ repositoryRoot, manifest: { mainSha: state.release.admission.main }, git: state.release.admission.git });
     const initial = admitted.mode === 'bootstrap';
     return (initial
-      ? initialFrontendPublisher({ edge, observeEdge, producer: admitted.frontend.producer, recordRelease: recordLocalRelease, assertCurrentSource })
+      ? initialFrontendPublisher({ edge, observeEdge, producer: admitted.frontend.producer, recordRelease: recordLocalRelease })
       : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: true }) }))({ admitted, lock });
   };
 
