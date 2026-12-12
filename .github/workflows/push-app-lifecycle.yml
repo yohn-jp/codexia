@@ -80,6 +80,10 @@ on:
       - 'scripts/ci/evidence/artifact-selection.mjs'
       - 'scripts/ci/evidence/download-artifacts.mjs'
       - 'scripts/ci/evidence/package.json'
+      - 'scripts/ci/impact/dependency-impact.mjs'
+      - 'scripts/ci/impact/plan.mjs'
+      - 'scripts/ci/impact/contract.mjs'
+      - 'scripts/ci/impact/workspace-graph.mjs'
       - '.github/workflows/push-app-lifecycle.yml'
       - '.github/workflows/backend-release.yml'
       # Documentation and isolated tests cannot change this host lifecycle.
@@ -95,7 +99,32 @@ concurrency:
   group: push-app-lifecycle-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
+  impact:
+    name: Select server-only deployment lifecycle inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      selected: ${{ steps.select.outputs.deployment_lifecycle }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0 # checkout-history: exact-base dependency impact
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Install frozen CI evidence dependencies
+        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+      - name: Select affected validations
+        id: select
+        env:
+          CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
+        run: node scripts/ci/impact/plan.mjs
   fixture:
+    needs: impact
+    if: needs.impact.outputs.selected != 'false'
     name: Prebuild and smoke-test source-bound SSHFS fixture
     runs-on: ubuntu-24.04
     timeout-minutes: 20

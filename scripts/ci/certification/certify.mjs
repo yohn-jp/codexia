@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { CERTIFICATION_DEPENDENCIES, assertFullModelOutcome } from '../impact/contract.mjs';
+import { assertExactDependencyImpact } from '../impact/dependency-impact.mjs';
 import { validateVerificationPlan, assertExactPrImpact, assertExactMergeGroupImpact, assertExactSwiftWorkflowImpact, readVerificationFiles } from '../impact/plan.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
@@ -54,6 +55,7 @@ if (run.event === 'pull_request') {
     'Impact plan does not match the exact push diff');
 }
 assertExactSwiftWorkflowImpact(plan, { event: run.event, base: plan.base, sha: plan.sha });
+assertExactDependencyImpact(plan, { event: run.event, base: plan.base, sha: plan.sha });
 const jobs = normalizeVerificationJobs(await paginateActionsInventory(github, github.rest.actions.listJobsForWorkflowRun,
   { owner, repo, run_id: Number(GITHUB_RUN_ID), filter: 'latest' }, 'jobs'));
 const directory = process.env.CODEXIA_CI_EVIDENCE_DIR;
