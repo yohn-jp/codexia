@@ -243,7 +243,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.equal(modelJob.uses, './.github/workflows/full-model-oci-acceptance.yml');
   assert.deepEqual(modelJob.needs, ['plan', 'oci']);
   assert.match(modelJob.if, /always\(\).*needs\.plan\.outputs\.full_model_oci == 'true'/u);
-  assert.match(modelJob.with['reuse-image'], /needs\.oci\.result == 'success'/u);
+  assert.match(modelJob.with['reuse_image'], /needs\.oci\.result == 'success'/u);
   assert.equal(modelJob['continue-on-error'], undefined);
   assert.equal(REQUIRED_VERIFICATION_JOBS.includes(modelJob.name), false);
   assert.equal(workflow.jobs.certification.needs.includes('full_model_oci'), true);
@@ -706,7 +706,7 @@ test('independent main verification reuses exact PR proof without disabling PR o
     const gate = job.steps.find(step => step.id === 'reuse');
     const install = job.steps.find(step => step.name === 'Install frozen CI evidence dependencies');
     assert.ok(install && job.steps.indexOf(install) < job.steps.indexOf(gate), filename);
-    assert.match(install.if, /inputs\.reuse-image == true/u);
+    assert.match(install.if, /inputs\.reuse_image == true/u);
     assert.ok(install.if.includes(gate.if), 'The standalone main gate must retain its frozen evidence dependency');
     assert.equal(gate.if, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
     assert.equal(gate.run, 'node scripts/ci/certification/reuse-merged-pr.mjs dedicated');

@@ -97,14 +97,14 @@ jobs:
       - plan
       - oci
     # A failed OCI producer never suppresses the independent model diagnostics.
-    if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true'
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true' }}
     permissions:
       contents: read
       actions: read
       pull-requests: read
     uses: ./.github/workflows/full-model-oci-acceptance.yml
     with:
-      reuse-image: ${{ needs.plan.outputs.reuse != 'true' && needs.oci.result == 'success' && contains(fromJSON(needs.plan.outputs.oci), 'full') && github.event_name == 'pull_request' }}
+      reuse_image: ${{ needs.plan.outputs.reuse != 'true' && needs.oci.result == 'success' && contains(fromJSON(needs.plan.outputs.oci), 'full') && github.event_name == 'pull_request' }}
   biome:
     name: biome
     needs:
