@@ -163,33 +163,43 @@ test('the connector unit and pinned release have one canonical authority', () =>
   assert.ok(play.includes('prepare-api-gate.yml'));
 });
 
-test('an existing Tunnel without a readable probe credential reports an UNKNOWN edge and still plans the approved R4 (real observeWorld)', async () => {
-  const f = fixture(); const lines = [];
-  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
-    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
-  const original = f.seams.createCloudflareSession;
-  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
-    assert.equal(role, 'observation', 'no write credential for a read-only plan');
-    return { role, token: `token-${role}` };
-  } });
-  f.seams.createDeploymentEdge = options => {
-    assert.equal(options.workerToken, undefined);
-    return { observeDeployment: async () => null };
-  };
-  try {
-    const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
-    const text = lines.join('');
-    assert.equal(status, 0, text);
-    assert.doesNotMatch(text, /PROBE_CREDENTIAL|公開経路の実観測に必要/u);
-    assert.match(text, /R4/u);
-    assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
-  } finally { f.cleanup(); }
+test('an existing Tunnel without a readable probe credential still plans R4 when the Worker or its deployment is positively absent (real observeWorld)', async () => {
+  for (const workerExists of [false, true]) {
+    const f = fixture(); const lines = [];
+    let deploymentReads = 0;
+    f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
+      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing',
+        ...(workerExists ? { 'cloudflare_worker.frontend': 'worker-existing' } : {}) },
+      absent: workerExists ? [] : ['cloudflare_worker.frontend'] }) });
+    const original = f.seams.createCloudflareSession;
+    f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
+      assert.equal(role, 'observation', 'no write credential for a read-only plan');
+      return { role, token: `token-${role}` };
+    } });
+    f.seams.createDeploymentEdge = options => {
+      assert.equal(options.workerToken, undefined);
+      return { observeDeployment: async () => {
+        deploymentReads++;
+        assert.ok(workerExists, 'a missing Worker must not be queried for deployments');
+        return null;
+      } };
+    };
+    try {
+      const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
+      const text = lines.join('');
+      assert.equal(status, 0, text);
+      assert.doesNotMatch(text, /PROBE_CREDENTIAL|公開経路の実観測に必要/u);
+      assert.match(text, /R4/u);
+      assert.equal(deploymentReads > 0, workerExists);
+      assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
+    } finally { f.cleanup(); }
+  }
 });
 
 test('an existing Tunnel with an existing Frontend and no probe credential stops naming the credential, never guessing', async () => {
   const f = fixture(); const lines = [];
   f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
-    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing', 'cloudflare_worker.frontend': 'worker-existing' }, absent: [] }) });
   f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => ({ id: 'd' }) });
   try {
     const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);

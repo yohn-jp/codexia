@@ -446,6 +446,8 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const stateEstablished = stateReachable && (() => { try { assertStateCredentials(serviceHome); return true; } catch { return false; } })();
     const probe = state.probe ?? (stateEstablished ? await readProbe() : null);
     if (!probe) {
+      // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
+      if (observation.absent.includes('cloudflare_worker.frontend')) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
       const unprobed = seam.createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
         authorPolicyId: state.authorPolicyId, ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
         sshHostname: managementHostname, sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],

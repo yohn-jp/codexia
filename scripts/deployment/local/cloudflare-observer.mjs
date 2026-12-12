@@ -84,7 +84,13 @@ function createClient({ token, fetchImpl }) {
     }
     return fail('API_FAILED', `Cloudflare ${label} pagination exceeded its bound`);
   }
-  return { get, list };
+  /** A non-paginated endpoint returns its entire inventory in result. */
+  async function listUnpaginated(label, endpoint) {
+    const body = await get(label, endpoint);
+    if (!Array.isArray(body.result)) fail('API_FAILED', `Cloudflare ${label} list is invalid`);
+    return body.result;
+  }
+  return { get, list, listUnpaginated };
 }
 
 /**
@@ -131,7 +137,8 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
       const policies = await client.list('Access policies', `${account}/access/policies`);
       const apps = await client.list('Access applications', `${account}/access/apps`);
       const workers = await client.list('Worker inventory', `${account}/workers/workers`);
-      const routes = await client.list('Worker routes', `${zone}/workers/routes`);
+      // List Routes has no pagination parameters or result_info in the Cloudflare API contract.
+      const routes = await client.listUnpaginated('Worker routes', `${zone}/workers/routes`);
       const tokens = purposes.length > 0 ? await client.list('Access service tokens', `${account}/access/service_tokens`) : [];
       const dnsFor = async hostname => client.list('DNS records', `${zone}/dns_records?name=${encodeURIComponent(hostname)}`);
       const productDns = await dnsFor(product);
