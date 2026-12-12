@@ -10,6 +10,9 @@ const knownImporters = ['.', ...WORKSPACES.map(workspace => workspace.path), ...
 const ownerPaths = new Set(WORKSPACES.map(workspace => workspace.path));
 const shaPattern = /^[a-f0-9]{40}$/u;
 const registryKey = /^(?:@[^/@()]+\/[^/@()]+|[^/@()]+)@\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/u;
+const npmName = /^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/u;
+const exactVersion = /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/u;
+const catalogSpecifier = /^[~^]?\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/u;
 const mapping = value => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value), 'Expected lockfile mapping');
   return value;
@@ -113,12 +116,82 @@ function linkClosure(links, roots) {
   return seen;
 }
 
+function assertWorkspacePinChanges(before, after, configuration) {
+  if (same(before.settings, after.settings) && (!configuration || same(configuration.before, configuration.after))) return;
+  assert.ok(configuration, 'Shared lockfile settings changed');
+  const pins = input => {
+    const { overrides = {}, catalogs = {}, ...settings } = mapping(input);
+    return { overrides: mapping(overrides), catalogs: mapping(catalogs), settings };
+  };
+  const old = pins(before.settings);
+  const next = pins(after.settings);
+  const oldConfig = pins(configuration.before);
+  const nextConfig = pins(configuration.after);
+  assert.ok(same(old.settings, next.settings) && same(oldConfig.settings, nextConfig.settings), 'Shared lockfile settings changed');
+  assert.deepEqual(old.overrides, oldConfig.overrides);
+  assert.deepEqual(next.overrides, nextConfig.overrides);
+  assert.deepEqual(sortedKeys(old.overrides), sortedKeys(next.overrides), 'Override topology changed');
+
+  function overrideUsed(projection, selector, version) {
+    const parts = selector.split('>');
+    assert.ok(parts.length <= 2 && parts.every(name => npmName.test(name)), 'Unsupported override selector');
+    assert.match(version, exactVersion);
+    const child = parts.at(-1);
+    const matches = entry =>
+      sections.some(section => {
+        const ref = entry[section]?.[child];
+        return (typeof ref === 'string' ? ref : ref?.version)?.split('(')[0] === version;
+      });
+    if (parts.length === 1 && Object.values(projection.importers).some(matches)) return true;
+    return Object.entries(projection.snapshots).some(([key, snapshot]) =>
+      (parts.length === 1 || snapshotIdentity(key).base.startsWith(parts[0] + '@')) && matches(snapshot));
+  }
+  for (const selector of changedKeys(old.overrides, next.overrides)) {
+    assert.ok(
+      overrideUsed(before, selector, old.overrides[selector]) && overrideUsed(after, selector, next.overrides[selector]),
+      'Override has no provable resolved edge: ' + selector,
+    );
+  }
+
+  function catalogSpecs(catalogs) {
+    return Object.fromEntries(
+      Object.entries(catalogs).map(([group, entries]) => [
+        group,
+        Object.fromEntries(Object.entries(mapping(entries)).map(([name, entry]) => {
+          assert.match(name, npmName);
+          assert.deepEqual(sortedKeys(entry), ['specifier', 'version']);
+          assert.match(entry.specifier, catalogSpecifier);
+          assert.match(entry.version, exactVersion);
+          return [name, entry.specifier];
+        })),
+      ]),
+    );
+  }
+  assert.deepEqual(catalogSpecs(old.catalogs), oldConfig.catalogs);
+  assert.deepEqual(catalogSpecs(next.catalogs), nextConfig.catalogs);
+  assert.deepEqual(sortedKeys(old.catalogs), sortedKeys(next.catalogs), 'Catalog topology changed');
+  for (const group of sortedKeys(old.catalogs)) {
+    const oldEntries = old.catalogs[group];
+    const nextEntries = next.catalogs[group];
+    assert.deepEqual(sortedKeys(oldEntries), sortedKeys(nextEntries), 'Catalog topology changed');
+    for (const name of changedKeys(oldEntries, nextEntries)) {
+      for (const [projection, entries] of [[before, oldEntries], [after, nextEntries]]) {
+        const refs = Object.values(projection.importers).flatMap(entry =>
+          sections.map(section => entry[section]?.[name]).filter(ref => ref?.specifier === 'catalog:' + group),
+        );
+        assert.ok(refs.length && refs.every(ref => ref.version.split('(')[0] === entries[name].version), 'Unproven catalog resolution');
+      }
+    }
+  }
+}
+
 // The lockfile itself is the resolution authority. Compare all importers, not
 // the package names in a Renovate title or the changed manifest paths.
-export function compareDependencyDocuments(beforeDocuments, afterDocuments) {
+export function compareDependencyDocuments(beforeDocuments, afterDocuments, configuration) {
   const before = projectLockfile(beforeDocuments);
   const after = projectLockfile(afterDocuments);
-  assert.ok(same(before.manager, after.manager) && same(before.settings, after.settings), 'Shared lockfile settings changed');
+  assert.ok(same(before.manager, after.manager), 'Shared package manager changed');
+  assertWorkspacePinChanges(before, after, configuration);
   assert.ok(same(before.links, after.links), 'Workspace dependency graph changed');
   for (const [field, used] of [['packages', 'usedPackages'], ['snapshots', 'usedSnapshots']]) {
     for (const key of changedKeys(before[field], after[field])) {
@@ -130,10 +203,14 @@ export function compareDependencyDocuments(beforeDocuments, afterDocuments) {
   return { owners, before, after };
 }
 
+const isWorkspaceManifest = file => typeof file === 'string' && file.endsWith('/package.json') && ownerPaths.has(file.slice(0, -13));
+
 export function dependencyFilesEligible(files) {
-  return Array.isArray(files) && files.includes('pnpm-lock.yaml') &&
-    files.every(file => file === 'pnpm-lock.yaml' ||
-      (typeof file === 'string' && file.endsWith('/package.json') && ownerPaths.has(file.slice(0, -13))));
+  return (
+    Array.isArray(files) &&
+    files.includes('pnpm-lock.yaml') &&
+    files.every(file => file === 'pnpm-lock.yaml' || file === 'pnpm-workspace.yaml' || isWorkspaceManifest(file))
+  );
 }
 
 function assertVersionOnlyManifest(before, after, beforeEntry, afterEntry) {
@@ -156,9 +233,10 @@ export function isDependencyImpact(value, files, event) {
   if (event !== 'pull_request' || !dependencyFilesEligible(files) || !value ||
       !same(sortedKeys(value), ['owners', 'scope']) || !Array.isArray(value.owners) ||
       !value.owners.length || !same(value.owners, [...new Set(value.owners)].sort())) return false;
-  if (!files.filter(file => file !== 'pnpm-lock.yaml').every(file => value.owners.includes(file.slice(0, -13)))) return false;
-  return value.scope === 'app' ? same(value.owners, ['app']) :
-    value.scope === 'full' && value.owners.every(owner => ownerPaths.has(owner) && owner.startsWith('modules/'));
+  if (!files.filter(isWorkspaceManifest).every(file => value.owners.includes(file.slice(0, -13)))) return false;
+  if (value.scope === 'app') return same(value.owners, ['app']);
+  if (value.scope === 'http-contract') return same(value.owners, ['packages/http-contract']);
+  return value.scope === 'full' && value.owners.every(owner => ownerPaths.has(owner) && owner.startsWith('modules/'));
 }
 
 export function readDependencyImpact({ files, event, base, sha, cwd }) {
@@ -172,13 +250,20 @@ export function readDependencyImpact({ files, event, base, sha, cwd }) {
       return git('show', revision + ':' + file);
     };
     const { parseAllDocuments } = createRequire(new URL('../evidence/package.json', import.meta.url))('yaml');
-    const lock = revision => parseAllDocuments(read(revision, 'pnpm-lock.yaml'), { strict: true, uniqueKeys: true })
-      .map(document => {
-        assert.ok(!document.errors.length && !document.warnings.length, 'Invalid lockfile YAML');
-        return document.toJS({ maxAliasCount: 0 });
-      });
-    const { owners, before, after } = compareDependencyDocuments(lock(previous), lock(sha));
-    for (const file of files.filter(file => file !== 'pnpm-lock.yaml')) {
+    const yaml = (revision, file) => parseAllDocuments(read(revision, file), { strict: true, uniqueKeys: true }).map(document => {
+      assert.ok(!document.errors.length && !document.warnings.length, 'Invalid dependency YAML');
+      return document.toJS({ maxAliasCount: 0 });
+    });
+    const config = revision => {
+      const documents = yaml(revision, 'pnpm-workspace.yaml');
+      assert.equal(documents.length, 1);
+      return documents[0];
+    };
+    const { owners, before, after } = compareDependencyDocuments(yaml(previous, 'pnpm-lock.yaml'), yaml(sha, 'pnpm-lock.yaml'), {
+      before: config(previous),
+      after: config(sha),
+    });
+    for (const file of files.filter(isWorkspaceManifest)) {
       const owner = file.slice(0, -13);
       assertVersionOnlyManifest(JSON.parse(read(previous, file)), JSON.parse(read(sha, file)), before.importers[owner], after.importers[owner]);
     }
@@ -187,8 +272,10 @@ export function readDependencyImpact({ files, event, base, sha, cwd }) {
       return owners.some(owner => closure.has(owner));
     };
     const backend = PROFILES.filter(profile => affected(['profiles/' + profile]));
-    const scope = same(owners, ['app']) && !backend.length ? 'app' :
-      same(backend, ['full']) && !affected(['app']) ? 'full' : undefined;
+    let scope;
+    if (same(owners, ['app']) && !backend.length) scope = 'app';
+    else if (same(owners, ['packages/http-contract'])) scope = 'http-contract';
+    else if (same(backend, ['full']) && !affected(['app'])) scope = 'full';
     const result = { scope, owners };
     return isDependencyImpact(result, files, event) ? result : undefined;
   } catch {

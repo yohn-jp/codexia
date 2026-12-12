@@ -23,6 +23,7 @@
       "scripts/ci/biome/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
       "scripts/ci/impact/contract.mjs",
       "scripts/ci/impact/contract.test.mjs",
+      "scripts/ci/impact/dependency-impact.mjs",
       "scripts/ci/impact/plan.mjs",
       "scripts/ci/impact/plan.test.mjs",
       "scripts/ci/impact/workspace-graph.mjs",

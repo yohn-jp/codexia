@@ -458,6 +458,14 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       for (const { id } of BROWSER_SHARDS) add(`browser-${profile}-${id}`);
     }
   };
+  const httpGeneration = ({ fastify, openApi }) => {
+    add('unit-http-contract', 'typecheck-http-contract', 'test-types-packages');
+    if (fastify) add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full');
+    if (openApi) {
+      add('unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety');
+      browser(PROFILES);
+    }
+  };
   let graph;
   if (event === 'pull_request' && Array.isArray(files)) {
     try {
@@ -469,11 +477,22 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   if (dependencyImpact && graph) {
     try {
       for (const owner of dependencyImpact.owners) add(...graph.affectedTasks(owner + '/package.json', VERIFICATION_TASKS));
-      add('unit-root', 'architecture-g5', 'requirements-trace', 'unit-app', 'typecheck-app', 'test-types-app-e2e', 'safety');
-      add('build-core', 'audit-core', 'build-full', 'oci-full');
-      if (dependencyImpact.scope === 'app') add('oci-core');
-      browser(dependencyImpact.scope === 'app' ? PROFILES : ['full']);
-      swiftLinux = false;
+      add('unit-root', 'architecture-g5', 'requirements-trace');
+      if (dependencyImpact.scope === 'http-contract') {
+        httpGeneration({ fastify: true, openApi: true });
+      } else {
+        add('unit-app', 'typecheck-app', 'test-types-app-e2e', 'safety', 'build-core', 'audit-core', 'build-full', 'oci-full');
+        if (dependencyImpact.scope === 'app') {
+          add('oci-core');
+          browser(PROFILES);
+        } else {
+          // Module composition dynamically registers API routes and uses the
+          // database, even without a declared API-to-module workspace edge.
+          add('unit-api', 'unit-http-contract', 'typecheck-core-api', 'db-contract', ...Object.keys(CONFORMANCE_TASKS));
+          browser(['full']);
+        }
+        swiftLinux = false;
+      }
     } catch {
       full = true;
     }
@@ -558,16 +577,12 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       file === 'packages/http-contract/tspconfig.yaml' ||
       file === 'packages/http-contract/redocly.yaml'
     ) {
-      add('unit-http-contract', 'typecheck-http-contract', 'test-types-packages');
       // The emitted Fastify routes are packaged in both images. Web builds consume
       // Orval's operations through the app and root deployment route assertions.
-      if (isFastifyGenerationInput(file)) {
-        add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full');
-      }
-      if (isOpenApiGenerationInput(file) || file.startsWith('packages/http-contract/openapi/')) {
-        add('unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety');
-        browser(PROFILES);
-      }
+      httpGeneration({
+        fastify: isFastifyGenerationInput(file),
+        openApi: isOpenApiGenerationInput(file) || file.startsWith('packages/http-contract/openapi/'),
+      });
       continue;
     }
     if (isHttpContractRouteSource(file)) add('unit-http-contract');
