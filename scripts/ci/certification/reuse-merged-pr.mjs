@@ -8,6 +8,7 @@ import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertExactSwiftWorkflowImpact, createVerificationPlan, validateVerificationPlan, planDigest, readSwiftWorkflowUnchanged } from '../impact/plan.mjs';
+import { assertExactDependencyImpact } from '../impact/dependency-impact.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
 import { selectLatestPlanArtifact, selectLatestEvidenceArtifacts, resolveProducerJobAttempts } from '../evidence/artifact-selection.mjs';
@@ -128,6 +129,7 @@ export function assertCandidatePlan(plan, candidate, { allowAffected = false } =
   assert.equal(plan.base, candidate.base, 'PR was not verified against the merged base');
   assert.deepEqual(plan.files, candidate.files, 'PR impact does not cover actual merge diff');
   assertExactSwiftWorkflowImpact(plan, { event: 'pull_request', base: candidate.base, sha: candidate.head });
+  assertExactDependencyImpact(plan, { event: 'pull_request', base: candidate.base, sha: candidate.head });
   // Affected PR checks certify only impacted tasks; compact main reuse requires the complete graph.
   if (!allowAffected) assert.equal(plan.mode, 'full', 'Affected PR proof cannot yet replace complete main verification');
 }

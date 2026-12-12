@@ -5,7 +5,8 @@ import { matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
 import { isTaskInputDocument, UX_PROJECTION_DOCUMENTS } from '../evidence/task-inputs.mjs';
-import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
+import { PROFILES, VERIFICATION_TASKS, WORKSPACES } from './contract.mjs';
+import { compareDependencyDocuments } from './dependency-impact.mjs';
 
 // Independent of the production trace predicate: every registered test source in these fixtures is named *.test.<ext>.
 const isRegisteredTestFile = file => /\.test\.[cm]?[jt]sx?$/u.test(file);
@@ -720,13 +721,17 @@ test('architecture design documents select G5 in the existing Verify unit matrix
     'docs/architecture/likec4/model.likec4',
     'docs/architecture/threagile/model.yaml',
     'scripts/architecture/verify.mjs',
-    'scripts/architecture/pnpm-lock.yaml',
     'scripts/architecture-diagrams/pack.mjs',
   ]) {
     const modelSource = await plan([file]);
     assert.deepEqual(modelSource.tasks, NON_SWIFT_TASKS, file);
     assert.ok(modelSource.tasks.includes('architecture-g5'), file);
   }
+  const tool = await plan(['scripts/architecture/package.json', 'scripts/architecture/pnpm-lock.yaml']);
+  assert.equal(tool.mode, 'affected');
+  assert.equal(tool.full_model_oci, false);
+  assert.ok(tool.tasks.includes('architecture-g5') && tool.tasks.includes('unit-root'));
+  assert.ok(!tool.tasks.some(task => /^(oci|browser|build)-/u.test(task)));
 });
 
 test('impact selection is independent of proof availability; unknown diffs still fail closed', async () => {
@@ -1566,4 +1571,109 @@ test('the plan command refuses manual configuration recertification outside prot
   const wrong = run({ GITHUB_REF: 'refs/heads/main' });
   assert.notEqual(wrong.status, 0);
   assert.match(wrong.stderr, /Manual Verify configuration input does not match the selected repository values/u);
+});
+
+test('resolved dependency proof selects consumers without weakening the conservative fallback', async () => {
+  const { createVerificationPlan, verificationPlanOutputs } = await import('./plan.mjs');
+  const { assertExactDependencyImpact } = await import('./dependency-impact.mjs');
+  const input = { event: 'pull_request', base: 'b'.repeat(40), sha: 'a'.repeat(40), files: ['app/package.json', 'pnpm-lock.yaml'] };
+  const app = createVerificationPlan({ ...input, dependencyImpact: { scope: 'app', owners: ['app'] } });
+  assert.equal(app.mode, 'affected');
+  assert.equal(app.full_model_oci, true);
+  assert.equal(verificationPlanOutputs(app).deployment_lifecycle, 'false');
+  for (const task of [
+    'unit-app',
+    'unit-root',
+    'typecheck-app',
+    'safety',
+    'oci-core',
+    'oci-full',
+    'browser-core-core',
+    'browser-full-core',
+    'coverage',
+  ])
+    assert.ok(app.tasks.includes(task), task);
+  for (const task of ['unit-api', 'db-contract', 'swift-linux']) assert.ok(!app.tasks.includes(task), task);
+  const full = createVerificationPlan({
+    ...input,
+    files: ['pnpm-lock.yaml', 'pnpm-workspace.yaml'],
+    dependencyImpact: { scope: 'full', owners: ['modules/nlp', 'modules/semantic'] },
+  });
+  assert.equal(full.mode, 'affected');
+  for (const task of [
+    'unit-nlp',
+    'unit-semantic',
+    'unit-api',
+    'db-contract',
+    'http-conformance',
+    'mcp-conformance',
+    'audit-core',
+    'oci-full',
+    'browser-full-core',
+  ])
+    assert.ok(full.tasks.includes(task), task);
+  assert.ok(!full.tasks.includes('oci-core') && !full.tasks.includes('browser-core-core'));
+  const http = createVerificationPlan({
+    ...input,
+    files: ['pnpm-lock.yaml', 'packages/http-contract/package.json'],
+    dependencyImpact: { scope: 'http-contract', owners: ['packages/http-contract'] },
+  });
+  for (const task of ['unit-http-contract', 'unit-api', 'unit-app', 'http-conformance', 'swift-linux', 'oci-core', 'oci-full'])
+    assert.ok(http.tasks.includes(task), task);
+  assert.equal(createVerificationPlan(input).mode, 'full');
+  assert.equal(verificationPlanOutputs(createVerificationPlan(input)).deployment_lifecycle, 'true');
+  assert.throws(() => assertExactDependencyImpact(app, input), /exact source/u);
+  assert.throws(
+    () => createVerificationPlan({ ...input, event: 'merge_group', dependencyImpact: app.dependencyImpact }),
+    /Invalid dependency impact/u,
+  );
+});
+
+test('resolved lockfile impact includes transitive, optional, peer and integrity changes', () => {
+  const manager = { lockfileVersion: '9.0' };
+  const importers = Object.fromEntries(
+    ['.', ...WORKSPACES.map(item => item.path), ...PROFILES.map(profile => 'profiles/' + profile), 'scripts/ci/evidence'].map(owner => [
+      owner,
+      {},
+    ]),
+  );
+  importers.app = { dependencies: { ui: { specifier: '1.0.0', version: '1.0.0(peer@2.0.0)' } } };
+  const lock = {
+    lockfileVersion: '9.0',
+    importers,
+    packages: { 'ui@1.0.0': {}, 'peer@2.0.0': {}, 'leaf@1.0.0': { resolution: { integrity: 'before' } } },
+    snapshots: { 'ui@1.0.0(peer@2.0.0)': { optionalDependencies: { leaf: '1.0.0' } }, 'peer@2.0.0': {}, 'leaf@1.0.0': {} },
+  };
+  const before = [manager, lock];
+  const after = structuredClone(before);
+  after[1].packages['leaf@1.0.0'].resolution.integrity = 'after';
+  assert.deepEqual(compareDependencyDocuments(before, after).owners, ['app']);
+  after[1].packages['peer@2.0.0'].resolution = { integrity: 'changed-peer' };
+  assert.deepEqual(compareDependencyDocuments(before, after).owners, ['app']);
+  const shared = structuredClone(before);
+  shared[1].importers['.'] = { devDependencies: { leaf: { specifier: '1.0.0', version: '1.0.0' } } };
+  const changed = structuredClone(shared);
+  changed[1].packages['leaf@1.0.0'].resolution.integrity = 'after';
+  assert.deepEqual(compareDependencyDocuments(shared, changed).owners, ['.', 'app']);
+  const invalid = structuredClone(before);
+  delete invalid[1].snapshots['leaf@1.0.0'];
+  assert.throws(() => compareDependencyDocuments(before, invalid), /Unsupported dependency resolution|Missing resolved snapshot/u);
+  const global = structuredClone(before);
+  global[1].overrides = { leaf: '1.0.1' };
+  assert.throws(() => compareDependencyDocuments(before, global), /Shared lockfile settings/u);
+  const pinned = structuredClone(before);
+  pinned[1].overrides = { 'ui>leaf': '1.0.0' };
+  const bumped = structuredClone(pinned);
+  bumped[1].overrides['ui>leaf'] = '1.0.1';
+  bumped[1].snapshots['ui@1.0.0(peer@2.0.0)'].optionalDependencies.leaf = '1.0.1';
+  bumped[1].packages['leaf@1.0.1'] = bumped[1].packages['leaf@1.0.0'];
+  bumped[1].snapshots['leaf@1.0.1'] = {};
+  delete bumped[1].packages['leaf@1.0.0'];
+  delete bumped[1].snapshots['leaf@1.0.0'];
+  const config = { before: { overrides: pinned[1].overrides }, after: { overrides: bumped[1].overrides } };
+  assert.deepEqual(compareDependencyDocuments(pinned, bumped, config).owners, ['app']);
+  assert.throws(
+    () => compareDependencyDocuments(pinned, bumped, { ...config, after: { ...config.after, allowBuilds: { leaf: true } } }),
+    /Shared lockfile settings/u,
+  );
 });
