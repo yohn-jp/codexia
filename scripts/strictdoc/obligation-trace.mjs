@@ -69,8 +69,8 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
     const requirement = requirementById.get(requirementId);
     if (!requirement) violations.push(`${obligation.UID} refers to unknown requirement ${requirementId}`);
     if (obligation.MID !== deterministicMid(obligation.UID)) violations.push(`MID for ${obligation.UID} is not deterministic`);
-    if (obligation.EXACT_RUN_REFERENCE !== 'NOT_RUN') {
-      violations.push(`${obligation.UID} authored Exact-run reference must be NOT_RUN; observed runs are attached in Verify evidence`);
+    if (Object.hasOwn(obligation, 'EXACT_RUN_REFERENCE') || Object.hasOwn(obligation, 'COMMENT')) {
+      violations.push(`${obligation.UID} must not author observation status or run evidence`);
     }
     const parents = (obligation.RELATIONS ?? []).filter((item) => item.TYPE === 'Parent').map((item) => item.VALUE);
     if (parents.length !== 1 || parents[0] !== requirementId) violations.push(`${obligation.UID} must have exactly one Parent relation to ${requirementId}`);
@@ -80,7 +80,6 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
       return { path: sourcePath, identifier: sourcePath };
     });
     const requirementImplementationIdentifiers = String(requirement?.IMPLEMENTATION_IDENTIFIERS ?? '').split(/\s*;\s*/u).filter(Boolean);
-    const requirementComment = String(requirement?.COMMENT ?? '').trim();
     const surfaceIdentifiers = String(obligation.SURFACE_IDENTIFIERS ?? '').split(/\s*;\s*/u).filter(Boolean).map((item) => {
       const separator = item.indexOf('=');
       const kind = separator > 0 ? item.slice(0, separator) : '';
@@ -124,9 +123,8 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
     rows.push({
       requirementId, obligationId: obligation.UID, obligationText: obligation.STATEMENT ?? obligation.TITLE ?? '',
       decisionStatus: requirement?.DECISION_STATUS ?? 'UNKNOWN',
-      conformanceStatus: requirement?.CONFORMANCE_STATUS ?? 'UNMAPPED',
-      applicability: requirement?.APPLICABILITY ?? 'UNKNOWN',
-      requirementImplementationIdentifiers, requirementComment,
+      mappingStatus: status,
+      requirementImplementationIdentifiers,
       designRefs, sourceRefs,
       implementationIdentifiers: String(obligation.IMPLEMENTATION_IDENTIFIERS ?? '').split(/\s*;\s*/u).filter(Boolean),
       surfaceIdentifiers, testIds, exactRuns, status,

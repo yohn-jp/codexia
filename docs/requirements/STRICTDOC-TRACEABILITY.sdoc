@@ -63,7 +63,7 @@ DECISION_STATUS: ACCEPTED
 STATEMENT: 全ての作品本文・Revision等の永続正本はPostgreSQLとする。
 ~~~
 
-`Decision status`、`Conformance status`、`Applicability`等の属性はrepository grammarとNode verifierで許容値・ID一意性を検証する。実際の要求本文と受入条件は各nodeおよびowner文書が所有する。
+現行の要求登録簿は`Decision status = ACCEPTED`のみを採用ラベルとして保持し、ID一意性を検証する。`Conformance status`・`Applicability`・`Exact-run reference`は登録簿で手入力せず、Traceabilityの生成ビューで観測として分類する。実際の要求本文と受入条件は各nodeおよびowner文書が所有する。
 <<<
 
 [[/SECTION]]

@@ -32,14 +32,6 @@ ELEMENTS:
     HUMAN_TITLE: Decision status
     TYPE: SingleChoice(ACCEPTED)
     REQUIRED: True
-  - TITLE: CONFORMANCE_STATUS
-    HUMAN_TITLE: Conformance status
-    TYPE: SingleChoice(UNMAPPED, MAPPED_UNVERIFIED, PARTIAL, DEVIATION, BLOCKED, VERIFIED, NOT_APPLICABLE)
-    REQUIRED: True
-  - TITLE: APPLICABILITY
-    HUMAN_TITLE: Applicability
-    TYPE: SingleChoice(CURRENT, FUTURE_TARGET, RETIRED)
-    REQUIRED: True
   - TITLE: DESIGN_OWNER
     HUMAN_TITLE: Design owner
     TYPE: String
@@ -56,14 +48,6 @@ ELEMENTS:
     HUMAN_TITLE: Test IDs
     TYPE: String
     REQUIRED: True
-  - TITLE: EXACT_RUN_REFERENCE
-    HUMAN_TITLE: Exact-run reference
-    TYPE: String
-    REQUIRED: True
-  - TITLE: COMMENT
-    HUMAN_TITLE: Comment
-    TYPE: String
-    REQUIRED: False
   - TITLE: STATEMENT
     HUMAN_TITLE: Statement
     TYPE: String
@@ -102,14 +86,6 @@ ELEMENTS:
     HUMAN_TITLE: Test IDs
     TYPE: String
     REQUIRED: True
-  - TITLE: EXACT_RUN_REFERENCE
-    HUMAN_TITLE: Exact-run reference
-    TYPE: String
-    REQUIRED: True
-  - TITLE: COMMENT
-    HUMAN_TITLE: Comment
-    TYPE: String
-    REQUIRED: False
   - TITLE: STATEMENT
     HUMAN_TITLE: Statement
     TYPE: String
@@ -134,10 +110,6 @@ ELEMENTS:
   - TITLE: EXECUTION_SCOPE
     HUMAN_TITLE: Execution scope
     TYPE: SingleChoice(TRACE_NODE, TRACE_BROWSER, PRODUCT)
-    REQUIRED: True
-  - TITLE: EXACT_RUN_REFERENCE
-    HUMAN_TITLE: Exact-run reference
-    TYPE: String
     REQUIRED: True
   - TITLE: STATEMENT
     HUMAN_TITLE: Statement

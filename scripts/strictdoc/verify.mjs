@@ -19,12 +19,8 @@ const EXPECTED_STRICTDOC_VERSION = '0.32.1';
 const REGISTER_PATH = 'docs/requirements/REQUIREMENT-REGISTER.sdoc';
 const CONFIG_PATH = 'scripts/strictdoc/strictdoc_config.py';
 const TRACE_NODE_TYPES = new Set(['REQUIREMENT', 'OBLIGATION', 'TEST']);
-const DECISION_STATES = new Set(['ACCEPTED', 'PROPOSED', 'RETIRED']);
-const CONFORMANCE_STATES = new Set([
-  'UNMAPPED', 'MAPPED_UNVERIFIED', 'PARTIAL', 'DEVIATION', 'BLOCKED', 'VERIFIED', 'NOT_APPLICABLE',
-]);
+const DECISION_STATES = new Set(['ACCEPTED']);
 const EXECUTION_SCOPES = new Set(['TRACE_NODE', 'TRACE_BROWSER', 'PRODUCT']);
-const APPLICABILITY_STATES = new Set(['CURRENT', 'FUTURE_TARGET', 'RETIRED']);
 
 export function deterministicMid(uid) {
   return createHash('sha256').update(uid, 'utf8').digest('hex').slice(0, 32);
@@ -48,11 +44,9 @@ export function validateRequirementNodes(nodes) {
     if (typeof mid === 'string') midCounts.set(mid, (midCounts.get(mid) ?? 0) + 1);
     if (typeof node.TITLE !== 'string' || node.TITLE.trim() === '') violations.push(`Missing title for ${uid}`);
     if (!DECISION_STATES.has(node.DECISION_STATUS)) violations.push(`Invalid decision status for ${uid}`);
-    if (!CONFORMANCE_STATES.has(node.CONFORMANCE_STATUS)) violations.push(`Invalid conformance status for ${uid}`);
-    if (node.CONFORMANCE_STATUS === 'VERIFIED') {
-      violations.push(`${uid} cannot be VERIFIED without authenticated product obligation evidence`);
+    for (const field of ['CONFORMANCE_STATUS', 'APPLICABILITY', 'EXACT_RUN_REFERENCE', 'COMMENT']) {
+      if (Object.hasOwn(node, field)) violations.push(`${uid} must not author observation field ${field} in the accepted requirement canon`);
     }
-    if (!APPLICABILITY_STATES.has(node.APPLICABILITY)) violations.push(`Invalid applicability for ${uid}`);
     if (typeof node.STATEMENT !== 'string' || node.STATEMENT.trim() === '') violations.push(`Missing statement for ${uid}`);
   }
   for (const [uid, count] of uidCounts) {
@@ -166,9 +160,7 @@ export function validateScenarioNodes(scenarios, requirements, testSources) {
     if (parentsByTest.has(uid)) violations.push(`Duplicate test scenario UID ${uid}`);
     if (scenario.MID !== deterministicMid(uid)) violations.push(`MID for ${uid} is not deterministic`);
     if (!EXECUTION_SCOPES.has(scenario.EXECUTION_SCOPE)) violations.push(`${uid} has invalid Execution scope`);
-    if (scenario.EXACT_RUN_REFERENCE !== 'NOT_RUN') {
-      violations.push(`${uid} authored Exact-run reference must be NOT_RUN; observed runs are attached in Verify evidence`);
-    }
+    if (Object.hasOwn(scenario, 'EXACT_RUN_REFERENCE')) violations.push(`${uid} must not author exact-run evidence`);
     const parentRelations = (scenario.RELATIONS ?? []).filter((relation) => relation.TYPE === 'Parent');
     parentsByTest.set(uid, parentRelations[0]?.VALUE);
     if (parentRelations.length === 0) violations.push(`${uid} is missing a parent requirement`);
