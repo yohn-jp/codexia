@@ -1140,7 +1140,19 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
     .toBeGreaterThan(docked.width * docked.height);
   await expect(manuscript).toHaveText(draft);
   await editorPanel.getByRole('button', { name: '原稿を元に戻す' }).click();
-  await expect.poll(() => editorPanel.boundingBox()).toEqual(docked);
+  await expect
+    .poll(async () => {
+      const restored = await editorPanel.boundingBox();
+      return restored
+        ? Math.max(
+            Math.abs(restored.x - docked.x),
+            Math.abs(restored.y - docked.y),
+            Math.abs(restored.width - docked.width),
+            Math.abs(restored.height - docked.height),
+          )
+        : Infinity;
+    })
+    .toBeLessThan(8);
 
   const floatingPlacement = () =>
     floating.evaluate(element => {

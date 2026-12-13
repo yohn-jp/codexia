@@ -2,11 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EvidenceId, RevisionId } from '@codexia/persistence-contracts';
 import { api } from './api.js';
+import {
+  getJobEventsGetUrl,
+  getPersistenceDocumentAnchorsGetUrl,
+  getPersistenceDocumentsGetUrl,
+  getPersistenceStatusGetUrl,
+} from './generated/http/client.js';
 
 test('generated persistence status uses the authenticated transport and preserves response errors', async t => {
   const controller = new AbortController();
   let respond = () => Response.json({ available: false, provider: null, future: 'retained' });
   const fetch = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, getPersistenceStatusGetUrl());
     assert.equal(url, '/api/v1/persistence/status');
     assert.equal(init.method, 'GET');
     assert.equal(init.signal, controller.signal);
@@ -66,6 +73,7 @@ test('the generated document list URL preserves Desktop queries and the response
 
   const root = '/api/v1/persistence/projects/project%2Fwith%20space%3F%23/documents?limit=1000';
   assert.deepEqual(requestedUrls, [root, `${root}&parentId=root`, `${root}&parentId=volume%2Fwith+space%26`]);
+  assert.equal(getPersistenceDocumentsGetUrl(projectId, { limit: 1000, parentId }), requestedUrls[2]);
 
   respond = () => Response.json({ documents: [{ ...document, createdAt: 'not-an-OpenAPI-date' }] });
   await assert.rejects(api.persistenceDocuments(projectId, parentId, controller.signal), { status: 502, code: 'INVALID_RESPONSE' });
@@ -136,6 +144,7 @@ test('generated job events leave the response stream readable and retain admissi
   const response = new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
   let reply = response;
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, getJobEventsGetUrl());
     assert.equal(url, '/api/jobs/events');
     assert.equal(init.method, 'GET');
     assert.equal(init.signal, controller.signal);
@@ -169,6 +178,10 @@ test('generated document anchor reads keep the maximum page independent of cance
   await api.persistenceDocumentAnchors('project-1', 'document-1');
   await api.persistenceDocumentAnchors('project-1', 'document-1', 'revision-1', controller.signal);
 
+  assert.deepEqual(urls, [
+    getPersistenceDocumentAnchorsGetUrl('project-1', 'document-1', { limit: 500 }),
+    getPersistenceDocumentAnchorsGetUrl('project-1', 'document-1', { revision: 'revision-1', limit: 500 }),
+  ]);
   assert.deepEqual(urls, [
     '/api/v1/persistence/projects/project-1/documents/document-1/anchors?limit=500',
     '/api/v1/persistence/projects/project-1/documents/document-1/anchors?revision=revision-1&limit=500',

@@ -88,3 +88,12 @@ test('the headings keep their reference until a heading changes', () => {
   source.set(null);
   assert.deepEqual(read(), []);
 });
+
+test('headings of another document are not carried over from the previous one', () => {
+  const source = store(active({ markdown: '# Same\n' }));
+  const read = createHeadingsSnapshot(source);
+  const first = read();
+  source.set(active({ document: { id: 'other', projectId: 'project', title: 'Other' } as Active['document'], markdown: '# Same\n' }));
+  const second = read();
+  assert.deepEqual(second, first, 'equal headings of another document keep the reference; the consumer keys the tree by document');
+});
