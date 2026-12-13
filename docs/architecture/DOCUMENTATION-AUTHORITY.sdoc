@@ -30,6 +30,17 @@ STATEMENT: >>>
 
 **StrictDocカノンの対象外:** 未採用の構想・提案・実装計画はGitHub Issue、実装差分と議論はPR、現行の宣言値・解決版はManifest/Lockfile/宣言的設定、API・DBの機械的構造はTypeSpec/SQL、実行結果・計測・適合証拠はCI artifact/PR、経緯はGit履歴とClosed Issue/PRがそれぞれ所有する。運用手順は規範的契約を参照する実行方法であり、設計の第二正本にならない。
 
+**状態ラベルと唯一の所有先（規範）:**
+
+| 対象 | 正規ラベル | 唯一の所有先 | 正本への扱い |
+| --- | --- | --- | --- |
+| 正式採用された設計契約 | `ACCEPTED` | 現行の所有カノン（要求はRequirement Register） | 実装の有無に関係なく有効な規範。要件の採用ラベルは`DECISION_STATUS: ACCEPTED` |
+| 未採用・検討中 | `PROPOSED` | GitHub Issue | カノンへ記述・規範的参照しない。採用時のみ所有カノンへ統合 |
+| 廃止・撤回した契約 | `RETIRED` | Git履歴と終了Issue/PR | 現行カノン内で採用済み規範として維持しない。置換先の現行契約はカノンが所有 |
+| 実装・追跡の範囲・適合 | `UNMAPPED`、`MAPPED_UNVERIFIED`、`PARTIAL`、`BLOCKED`、`DEVIATION`、`VERIFIED`、`NOT_APPLICABLE` | ソースと検証結果から導出するTraceability/PR/CI artifact | 対象SHA・環境・証拠に結び付く観測。カノンの静的フィールドではない |
+
+`CANONICAL`は有効なSDocの**文書の権威**を示す分類であり、`ACCEPTED`は要求・決定の採用ラベルである。`RUNBOOK`は手順の**役割**であって採用/検証状態ではない。`CURRENT`、`FUTURE_TARGET`、`INCOMPLETE`をカノンの実装状態ラベルとして使わない。採用済み将来契約は`ACCEPTED`であって未採用提案ではない。実装・運用の現在状態を示したい場合は正規ソースから生成する。
+
 **設計正本:** [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針, StrictDocによる設計正本の全面移行] に従い、意味的な設計文書をネイティブ SDoc で管理する。専門モデル・実行可能契約の所有権は領域に残る。StrictDoc 標準出力と GitHub Pages、Pagefind の検索インデックスは閲覧用の派生物である。ページの公開範囲と、設計正本として管理する範囲は別に定める。
 
 文書の言語、記述方法、階層化、移動時の受入は [LINK: DOC-ARCHITECTURE-SDOC-AUTHORING, SDoc執筆規約と設計文書の階層化] に従う。人間向け記述は日本語を標準とし、機械識別子は維持する。

@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 062a5341738d7a9440a01e403c0efc99
 STATEMENT: >>>
-**種別: 採用済み追跡設計・部分適用。** [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, Requirements governance] と [LINK: DOC-REQUIREMENT-REGISTER, Requirement register] の既存採用REQ-ID 33件をStrictDoc Markdown nodeへ移行し、HTML/JSON生成・relation検査・CI taskを実装した。要求の正しさや製品適合をStrictDoc単独で証明するものではない。現状のgateと残件を末尾の表に記録する。ツール選定は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain]。
+**種別: 規範的な要求・実装・検証の追跡設計。** [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, Requirements governance] と [LINK: DOC-REQUIREMENT-REGISTER, Requirement register] が採用済みREQ-IDと追跡対象を所有する。要求の正しさや製品適合をStrictDoc単独で証明するものではない。ゲートの観測・残件の現在値は生成ビューとIssueに置き、本書は生成と判定の契約を定義する。ツール選定は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain]。
 <<<
 
 [[SECTION]]
@@ -40,7 +40,7 @@ TITLE: 仕様のownershipと1回だけの変換
 [TEXT]
 MID: 65ee74b8568e17ff69ddcb3cfe46c94b
 STATEMENT: >>>
-`docs/requirements/REQUIREMENT-REGISTER.sdoc` はStrictDoc nodeの**唯一の編集正本**である。既存台帳のREQ-ID、要求文、決定状態、設計owner参照を一度だけ移行した。現在のaccepted wordingを優先し、実装候補とテスト候補の参照を適合証拠とみなさない。
+`docs/requirements/REQUIREMENT-REGISTER.sdoc` はStrictDoc nodeの**唯一の編集正本**である。REQ-ID、要求文、採用ラベル、設計owner参照を所有する。採用状態と実装/適合の時点状態は異なり、実装候補とテスト候補の参照を適合証拠とみなさない。
 
 1. 各`REQ-*`は個別のネイティブStrictDoc nodeで管理する。変換時に最新accepted registerと各設計ownerを照合し、`REQ-UI-001`のDesktop React Web / iOS SwiftUI境界を含む現行の要求文と参照を維持した。
 2. `REQ-*` の既存IDは変更・再利用しない。`O01/O02` 等の個々の検証義務もrelation可能なnodeまたは検証IDとして管理する。
