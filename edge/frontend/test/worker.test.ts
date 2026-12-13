@@ -9,9 +9,13 @@ test('the static shell CSP forbids inline scripts', () => {
   const scriptDirectives = new Set(['script-src', 'script-src-elem', 'script-src-attr']);
   for (const [, policy] of policies) {
     const directives = policy.split(';').map(directive => directive.trim().split(/\s+/u));
-    assert.ok(directives.some(([name]) => name.toLowerCase() === 'script-src'), 'the shell CSP must restrict script sources');
+    assert.ok(
+      directives.some(([name]) => name.toLowerCase() === 'script-src'),
+      'the shell CSP must restrict script sources',
+    );
     for (const [name, ...sources] of directives) {
-      if (scriptDirectives.has(name.toLowerCase())) assert.ok(!sources.some(source => source.toLowerCase() === "'unsafe-inline'"), `${name} must forbid inline scripts`);
+      if (scriptDirectives.has(name.toLowerCase()))
+        assert.ok(!sources.some(source => source.toLowerCase() === "'unsafe-inline'"), `${name} must forbid inline scripts`);
     }
   }
 });
