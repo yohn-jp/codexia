@@ -309,6 +309,11 @@ function makeRoutes(site, sourceSha, origin, audit) {
   };
 }
 
+const ARROW_ICON =
+  '<svg class="cx-tool-arrow" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>';
+const SEARCH_ICON =
+  '<svg class="cx-search-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>';
+
 function renderPortal(manifest, audit) {
   const snapshotSet = new Set(manifest.routes.filter(x => x.route.startsWith('/snapshots/')).map(x => x.sourceSha));
   const reviewSet = new Set(manifest.routes.filter(x => x.route.startsWith('/reviews/')).map(x => x.sourceSha));
@@ -356,14 +361,15 @@ function renderPortal(manifest, audit) {
                   '',
                 )}</ul><p><a class="cx-pages-action" href="manifest.json">監査マニフェストを見る</a> <a class="cx-pages-action" href="audit/">ソース監査へ移動</a></p></div></details>`
             : '';
-        return `<li class="cx-tool"><h3><a href="${esc(target)}">${esc(item.label)}<span aria-hidden="true"> →</span></a></h3><p>${esc(item.description)}</p><small>${label(item.dataKind)} · ${label(item.coverageStatus)}</small>${statusBadge(available ? 'ready' : 'unavailable')}${detail}</li>`;
+        const status = available ? '' : `<span class="cx-tool-status" data-state="unavailable">${statusBadge('unavailable')}</span>`;
+        return `<li class="cx-tool"><h3><a href="${esc(target)}">${esc(item.label)}</a>${status}</h3><p>${esc(item.description)}</p><small>${label(item.dataKind)} · ${label(item.coverageStatus)}</small>${ARROW_ICON}${detail}</li>`;
       })
       .join('\n');
   const searchAssets = manifest.designSearch
     ? '<link rel="stylesheet" href="design-search/pagefind-ui.css"><script src="design-search/pagefind-ui.js" defer></script><script src="design-search/init.js" defer></script>'
     : '';
   const search = manifest.designSearch
-    ? '<section class="cx-pages-search" aria-labelledby="design-search-title" lang="ja"><h2 id="design-search-title">設計文書を探す</h2><p class="cx-pages-footnote">設計正本・要求・UIDを横断検索します。検索結果から文書を開けます。</p><div id="design-search"></div></section>'
+    ? `<section class="cx-pages-search" aria-labelledby="design-search-title" lang="ja"><h2 id="design-search-title">設計文書を探す</h2><p class="cx-pages-footnote">設計正本・要求・UIDを横断検索します。検索結果から文書を開けます。</p><div class="cx-search-field">${SEARCH_ICON}<div id="design-search"></div><kbd class="cx-search-hint" aria-hidden="true">/</kbd></div></section>`
     : '';
   const overview = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia 開発ポータル</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><div class="cx-portal-intro"><header class="cx-pages-hero"><h1>Codexia 開発ポータル</h1><p class="cx-pages-lede">設計から実装をたどり、CIの実行記録と監査資料を確認できます。</p></header>${search}</div><section class="cx-tools"><h2>設計と実装</h2><ul>${tools(['/architecture/', '/requirements/html/', '/requirements/traceability/', '/api/'])}</ul></section><section class="cx-tools"><h2>検証と監査</h2><ul>${tools(['/ci/', '/actions/', '/security/', '/audit/'])}</ul></section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>公開サイトのビルド元SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>プロジェクトの参照先</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">設計正本（GitHub）</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">リポジトリ</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions実行履歴</a></div><small>設計図はビルド時点、CIはブラウザーで取得した公開データ、監査資料は観測されたソースの記録です。表示状態はリリース認定や全CI成功を意味しません。</small></footer></main></body></html>\n`;
   return overview;

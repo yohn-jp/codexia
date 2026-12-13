@@ -63,17 +63,30 @@ const CORE_PAGES = new Map([
   ],
 ]);
 
-const NAV_ITEMS = [
-  ['overview', '概要', ''],
-  ['architecture', '設計図', 'architecture/'],
-  ['requirements', '要求・追跡', 'requirements/traceability/'],
-  ['ci', 'CI観測', 'ci/'],
-  ['actions', '手動実行', 'actions/'],
-  ['api', 'API仕様', 'api/'],
-  ['security', 'セキュリティ', 'security/'],
-  ['audit', 'ソース監査', 'audit/'],
-  ['docs', '設計正本（GitHub）', 'https://github.com/yohn-jp/codexia/tree/main/docs'],
+const NAV_GROUPS = [
+  { items: [['overview', '概要', '']] },
+  {
+    label: '設計・仕様',
+    items: [
+      ['architecture', '設計図', 'architecture/'],
+      ['requirements', '要求・追跡', 'requirements/traceability/'],
+      ['api', 'API仕様', 'api/'],
+    ],
+  },
+  {
+    label: '検証・監査',
+    items: [
+      ['ci', 'CI観測', 'ci/'],
+      ['actions', '手動実行', 'actions/'],
+      ['security', 'セキュリティ', 'security/'],
+      ['audit', 'ソース監査', 'audit/'],
+    ],
+  },
+  { items: [['docs', '設計正本（GitHub）', 'https://github.com/yohn-jp/codexia/tree/main/docs']] },
 ];
+
+const EXTERNAL_LINK_ICON =
+  '<svg class="cx-pages-external-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
 
 function escapeHtml(value) {
   return String(value).replace(
@@ -107,16 +120,22 @@ function breadcrumbsFor(_pagePath, page) {
 }
 
 function renderShell(pagePath, page, skipTarget) {
-  const nav = NAV_ITEMS.map(([id, label, target]) => {
+  const renderItem = ([id, label, target]) => {
     const current = page.id === id || ((page.id === 'snapshot' || page.id === 'review') && id === 'audit');
+    const external = target.startsWith('https://');
     const href =
       id === 'docs' && page.sha && !['snapshot', 'review'].includes(page.id)
         ? `https://github.com/yohn-jp/codexia/tree/${page.sha}/docs`
-        : target.startsWith('https://')
+        : external
           ? target
           : pathFromPage(pagePath, target);
-    return `<li><a href="${escapeHtml(href)}"${current ? ' aria-current="page"' : ''}>${escapeHtml(label)}</a></li>`;
-  }).join('');
+    return `<li><a href="${escapeHtml(href)}"${current ? ' aria-current="page"' : ''}>${escapeHtml(label)}${external ? EXTERNAL_LINK_ICON : ''}</a></li>`;
+  };
+  const nav = NAV_GROUPS.map(({ label, items }) =>
+    label
+      ? `<li class="cx-pages-nav-group" role="group" aria-label="${escapeHtml(label)}"><span class="cx-pages-nav-label" aria-hidden="true">${escapeHtml(label)}</span><ul>${items.map(renderItem).join('')}</ul></li>`
+      : items.map(renderItem).join(''),
+  ).join('');
   const crumbs = breadcrumbsFor(pagePath, page)
     .map(item =>
       item.current
@@ -124,19 +143,10 @@ function renderShell(pagePath, page, skipTarget) {
         : `<li><a href="${escapeHtml(pathFromPage(pagePath, item.href))}">${escapeHtml(item.label)}</a></li>`,
     )
     .join('');
-  const provenanceSha = page.id === 'snapshot' || page.id === 'review' ? '' : page.sha;
-  const context =
-    '<div class="cx-pages-context" aria-label="ページ情報"><span class="cx-pages-page-title">' +
-    escapeHtml(page.title) +
-    '</span><span class="cx-pages-source">' +
-    escapeHtml(page.source) +
-    '</span><span class="cx-pages-mode">' +
-    escapeHtml(page.mode) +
-    (provenanceSha ? ` · <code class="cx-pages-code">${escapeHtml(provenanceSha)}</code>` : '') +
-    '</span></div>';
-  const breadcrumb = crumbs
-    ? `<nav class="cx-pages-breadcrumbs" aria-label="パンくず"><ol>${crumbs}</ol></nav>`
-    : '<span class="cx-pages-breadcrumbs" aria-hidden="true">概要</span>';
+  const breadcrumb =
+    page.id === 'snapshot' || page.id === 'review'
+      ? `<nav class="cx-pages-breadcrumbs" aria-label="パンくず"><ol>${crumbs}</ol></nav>\n`
+      : '';
   return (
     '<a class="cx-pages-skip" href="#' +
     escapeHtml(skipTarget) +
@@ -149,11 +159,22 @@ function renderShell(pagePath, page, skipTarget) {
     '  <nav class="cx-pages-navigation" id="cx-pages-navigation" aria-label="サイト内"><ul>' +
     nav +
     '</ul></nav>\n' +
-    '</header>\n' +
-    '<div class="cx-pages-subheader">' +
     breadcrumb +
-    context +
-    '</div>'
+    '</header>'
+  );
+}
+
+function renderProvenance(page) {
+  const provenanceSha = page.id === 'snapshot' || page.id === 'review' ? '' : page.sha;
+  return (
+    '<footer class="cx-pages-provenance" aria-label="ページ情報"><span class="cx-pages-page-title">' +
+    escapeHtml(page.title) +
+    '</span><span class="cx-pages-source">' +
+    escapeHtml(page.source) +
+    '</span><span class="cx-pages-mode">' +
+    escapeHtml(page.mode) +
+    (provenanceSha ? ` · <code class="cx-pages-code">${escapeHtml(provenanceSha)}</code>` : '') +
+    '</span></footer>\n'
   );
 }
 
@@ -204,7 +225,7 @@ export function decoratePage(html, { pagePath, page }) {
     return `<body${addPageClass(bodyAttributes)}>\n${renderShell(pagePath, page, skipTarget)}`;
   });
   if (withHeader === withStyles) throw new Error(`No <body> element found in ${pagePath}`);
-  return withHeader.replace(/<\/body\s*>/i, `<script src="${jsPath}" defer></script>\n</body>`);
+  return withHeader.replace(/<\/body\s*>/i, `${renderProvenance(page)}<script src="${jsPath}" defer></script>\n</body>`);
 }
 
 async function readSourceSha(siteRoot, _pagePath, page) {
