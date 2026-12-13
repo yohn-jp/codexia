@@ -17,7 +17,6 @@ import {
   readImmutableTaskSource,
   taskInvocation,
   taskWorkflowJob,
-  UX_PROJECTION_DOCUMENTS,
 } from './task-inputs.mjs';
 
 function captureTaskInputClosure({ root, sha, task, runtime }) {
@@ -521,15 +520,6 @@ await writeFile(path.join(report, 'observed.json'), JSON.stringify({ report, sou
     'Observed execution must match the certified task recipe',
   );
   assert.deepEqual(Object.fromEntries(result.results.map(({ task, status }) => [task, status])), { 'requirements-trace': 'passed' });
-});
-
-test('projection authority documents are task inputs only for the simulator root proof', () => {
-  for (const file of UX_PROJECTION_DOCUMENTS) {
-    assert.equal(isNonExecutableDocumentation(file), file !== 'app/DESIGN.md', `${file} keeps its existing CI scope`);
-    assert.equal(isTaskInputDocument(file, 'unit-root'), true, `${file} binds simulator proof`);
-    assert.equal(isTaskInputDocument(file, 'coverage'), file === 'app/DESIGN.md', `${file} keeps its existing product proof scope`);
-  }
-  assert.equal(isTaskInputDocument('docs/design/DEVELOPMENT-PAGES-UX.sdoc', 'unit-root'), false);
 });
 
 test('specification authority and native iOS and IaC sources select the existing trace proof', () => {

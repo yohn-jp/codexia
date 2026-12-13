@@ -27,19 +27,19 @@ test('decoratePage uses project-subpath-safe relative assets and destination lin
   assert.match(decorated, /href="https:\/\/github\.com\/yohn-jp\/codexia\/tree\/main\/docs">GitHub Docs<\/a>/);
 });
 
-test('UX Simulator navigation binds GitHub Docs to the exact projection source SHA', () => {
+test('Architecture navigation binds GitHub Docs to the exact diagram source SHA', () => {
   const sha = 'c'.repeat(40);
-  const uxPage = {
-    id: 'ux',
-    title: 'UX Simulator',
+  const atlasPage = {
+    id: 'architecture',
+    title: 'Architecture Atlas',
     section: 'Design',
-    mode: 'source projections',
-    source: 'Design and implementation projections',
+    mode: 'build snapshot',
+    source: 'Architecture design diagrams',
     sha,
   };
-  const decorated = decoratePage('<html><head></head><body><main>UX</main></body></html>', {
-    pagePath: 'ux/index.html',
-    page: uxPage,
+  const decorated = decoratePage('<html><head></head><body><main>Atlas</main></body></html>', {
+    pagePath: 'architecture/index.html',
+    page: atlasPage,
   });
   assert.match(decorated, new RegExp(`href="https://github\\.com/yohn-jp/codexia/tree/${sha}/docs">GitHub Docs`));
   assert.doesNotMatch(decorated, /tree\/main\/docs/);

@@ -25,10 +25,6 @@ const CORE_PAGES = new Map([
   ],
   ['api/index.html', apiReferencePage],
   [
-    'ux/index.html',
-    { id: 'ux', title: 'UX Simulator', section: 'Design', mode: 'source projections', source: 'Design and implementation projections' },
-  ],
-  [
     'security/index.html',
     {
       id: 'security',
@@ -64,7 +60,6 @@ const NAV_ITEMS = [
   ['overview', '概要', ''],
   ['architecture', 'Architecture', 'architecture/'],
   ['requirements', 'Requirements', 'requirements/traceability/'],
-  ['ux', 'UX Simulator', 'ux/'],
   ['ci', 'CI', 'ci/'],
   ['api', 'API', 'api/'],
   ['security', 'Security', 'security/'],
@@ -204,17 +199,11 @@ export function decoratePage(html, { pagePath, page }) {
   return withHeader.replace(/<\/body\s*>/i, `<script src="${jsPath}" defer></script>\n</body>`);
 }
 
-export function decorateUxPage(html, sha) {
-  const pagePath = 'ux/index.html';
-  return decoratePage(html, { pagePath, page: { ...CORE_PAGES.get(pagePath), sha } });
-}
-
 async function readSourceSha(siteRoot, pagePath, page) {
   if (page.sha) return page.sha;
   const manifestPath = {
     api: 'api/manifest.json',
     architecture: 'architecture/manifest.json',
-    ux: 'ux/manifest.json',
   }[page.id];
   if (manifestPath) {
     try {

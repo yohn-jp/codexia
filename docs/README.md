@@ -26,7 +26,6 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Principal/URL/HTTP authorization contract | [Route authorization](architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc) — API privileges by URL, principal, method and setup/owner state |
 | Complete screen, control and user journey catalog | [Screen control catalog](design/SCREEN-CONTROL-CATALOG.sdoc) — route/CTA/error/authorization traceability |
 | Individual screen state diagrams | [Screen State Atlas](design/SCREEN-STATE-ATLAS.sdoc) — all logical screen transitions and recovery paths |
-| Abstract UX journey exploration and design/implementation comparison | [UX Simulator contract](design/UX-SIMULATOR-CONTRACT.sdoc) — derived from design authorities and canonical product sources, generic renderer, no duplicate screens or behavior, independent product acceptance |
 | Official product website | [Product site](design/PRODUCT-SITE.sdoc) — normative product-led editorial experience, truthful demo, visual and interaction acceptance, independent Cloudflare delivery |
 | GitHub Pages feature inventory and publication boundaries | [Pages inventory](verification/CI-CD.sdoc) — generated routes, data sources and publication requirements |
 | Development Pages unified portal and screen navigation | [Pages sitemap and UX design](design/DEVELOPMENT-PAGES-UX.sdoc) — portal and shared navigation design; see the Pages inventory for generated features |

@@ -96,7 +96,6 @@ STATEMENT: >>>
 | Bootstrapの UX・識別/承認/中断/復旧要件 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-ux, Bootstrap の UX・認証・中断復旧契約]（ローカルBootstrap正本の一節） |
 | 初期導入・VM の収束 | [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入遷移]・[LINK: DOC-DEPLOYMENT-IAC, IaC] |
 | 自動更新・復旧 | [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新遷移]・[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] |
-| 設計と正規コードから派生する画面・操作・遷移の抽象表示・探索・差分 | [LINK: DOC-DESIGN-UX-SIMULATOR-CONTRACT, UX Simulator契約]（二重実装禁止。製品の設計正本と実装観測を区別し、実製品受入を置換しない） |
 | GitHub Pages の画面設計、機能、公開 | [LINK: DOC-DESIGN-DEVELOPMENT-PAGES-UX, Pages設計]（表示契約）・[LINK: DOC-VERIFICATION-CI-CD, CI/CD]（公開契約。観測一覧は派生物） |
 | CI・証明・実測 | [LINK: DOC-VERIFICATION-CI-CD, CI/CD]（実行・認定の契約）・[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, Test architecture]（証明配置） |
 <<<

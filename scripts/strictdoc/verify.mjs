@@ -892,7 +892,7 @@ async function runVerifier(args) {
       'scripts/strictdoc/test-sources.test.mjs',
       'scripts/audit/specifications.test.mjs',
       'scripts/ci/evidence/trace-receipt.test.mjs',
-      'scripts/verification/artifacts/pages-live-ux.test.mjs',
+      'scripts/verification/artifacts/pages-live-requirements.test.mjs',
     ];
     const browserTraceTests = ['scripts/strictdoc/verify.browser.mjs'];
     const testsForScope = (scope, supportingFiles) => [

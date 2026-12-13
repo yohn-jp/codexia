@@ -245,9 +245,6 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/site"
       - name: Generate static Scalar OpenAPI reference
         run: node scripts/pages-api/pack.mjs "$RUNNER_TEMP/site" "$(git rev-parse HEAD)"
-      - name: Generate independent UX projection
-        run: |
-          node scripts/ux-simulator/generate.mjs --output "$RUNNER_TEMP/site/ux" --source-sha "$(git rev-parse HEAD)" --observe
       - name: Stamp reference source and content digest
         run: node scripts/audit/assemble-parts.mjs stamp "$RUNNER_TEMP/site" reference "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v7.0.2
@@ -363,7 +360,6 @@ jobs:
           SITE="$RUNNER_TEMP/audit-site"
           node scripts/audit/portal.mjs generate "$SITE" "$(git rev-parse HEAD)" "$PAGES_ORIGIN"
           node scripts/pages-ui/navigation.mjs "$SITE"
-          node scripts/audit/ux-artifact.mjs seal "$SITE/ux" "$(git rev-parse HEAD)"
           node scripts/audit/portal.mjs finalize "$SITE" "$PAGES_ORIGIN"
       - name: Verify generated Pages in Chromium
         env:
@@ -381,9 +377,6 @@ jobs:
             node scripts/architecture-diagrams/smoke.mjs \
               "$RUNNER_TEMP/audit-site/architecture" \
               "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core"
-            node scripts/ux-simulator/projection.browser-test.mjs \
-              "$CODEXIA_AUDIT_TOOL_DIR/node_modules/playwright-core" "$CODEXIA_E2E_CHROMIUM" \
-              "$RUNNER_TEMP/audit-site" "$PAGES_SCREENSHOTS"
             CODEXIA_PAGES_SITE="$RUNNER_TEMP/audit-site" node --test scripts/audit/specifications.browser.mjs
           ) > "$RUNNER_TEMP/pages-other-browser.log" 2>&1 &
           other_pid=$!
@@ -399,7 +392,7 @@ jobs:
         id: publication
         env:
           PAGES_PRODUCER_ATTEMPT: ${{ needs.specification.outputs.producer-attempt }}
-        run: node scripts/verification/artifacts/pages-live-ux.mjs prepare "$RUNNER_TEMP/audit-site" "$GITHUB_SHA"
+        run: node scripts/verification/artifacts/pages-live-requirements.mjs prepare "$RUNNER_TEMP/audit-site" "$GITHUB_SHA"
       - name: Upload Pages site
         uses: actions/upload-pages-artifact@v5.0.0
         with:
@@ -437,7 +430,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/verification/artifacts/pages-live-ux.mjs
+          sparse-checkout: scripts/verification/artifacts/pages-live-requirements.mjs
           sparse-checkout-cone-mode: false
       - name: Verify published Pages (${{ needs.pack.outputs.manifest-sha256 }})
         id: projection
@@ -445,4 +438,4 @@ jobs:
           PAGES_URL: ${{ steps.deployment.outputs.page_url }}
           PAGES_PRODUCER_ATTEMPT: ${{ needs.pack.outputs.producer-attempt }}
           PAGES_MANIFEST_SHA256: ${{ needs.pack.outputs.manifest-sha256 }}
-        run: node scripts/verification/artifacts/pages-live-ux.mjs "$PAGES_URL" "$GITHUB_SHA"
+        run: node scripts/verification/artifacts/pages-live-requirements.mjs "$PAGES_URL" "$GITHUB_SHA"
