@@ -554,18 +554,27 @@ test('navigation is granted only after the exact generation is in the journal an
   env.actor.stop();
 });
 
-test('the same event delivered twice writes the journal once per generation and sends one save', async () => {
+test('manual save during an in-flight autosave waits for the same receipt', async () => {
   const env = environment();
   env.open(docA);
   env.type('once');
-  env.actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
   await env.flush();
-  assert.equal(env.journal.writes.filter(write => write === 'put:1').length >= 1, true);
   env.clock.increment(AUTOSAVE_MS);
   await env.flush();
-  env.actor.send({ type: 'SAVE.MANUAL', identity: docA });
-  env.actor.send({ type: 'SAVE.MANUAL', identity: docA });
+
   assert.equal(env.apiCalls.length, 1);
+  const [autosave] = env.apiCalls;
+  assert.ok(autosave);
+  env.actor.send({ type: 'SAVE.MANUAL', identity: docA });
+  await env.flush();
+  assert.equal(env.apiCalls.length, 1, 'the manual action does not send a parallel save');
+  assert.equal(env.projection().save, 'saving', 'the manual action does not confirm an outstanding save');
+
+  autosave.result.resolve('ok');
+  await env.flush();
+  assert.equal(env.projection().save, 'saved');
+  assert.equal(env.draftOf(docA), undefined);
+  assert.equal(env.apiCalls.length, 1, 'the receipt settles both without another write');
   env.actor.stop();
 });
 
