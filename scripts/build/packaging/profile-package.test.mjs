@@ -21,7 +21,9 @@ test('Core package depends on the API and builds no optional module package', ()
     commands.some(({ args }) => args.some(argument => argument.startsWith('@codexia/module-') && argument !== '@codexia/module-runtime')),
     false,
   );
-  assert.deepEqual(commands.find(({ args }) => args.includes('@codexia/app'))?.env, { CODEXIA_PROFILE: 'core' });
+  const app = commands.find(({ args }) => args.includes('@codexia/app'));
+  assert.deepEqual(app?.env, { CODEXIA_PROFILE: 'core' });
+  assert.equal(app?.args.at(-1), 'build:prepared-openapi');
 
   const backendCommands = createBuildCommands('core', profile, { includeUi: false });
   assert.equal(
@@ -38,10 +40,7 @@ test('Core package depends on the API and builds no optional module package', ()
     frontendCommands.some(({ args }) => args.some(argument => argument.includes('@codexia/api'))),
     false,
   );
-  assert.equal(
-    frontendCommands.some(({ args }) => args.includes('@codexia/app')),
-    true,
-  );
+  assert.equal(frontendCommands.find(({ args }) => args.includes('@codexia/app'))?.args.at(-1), 'build');
   assert.equal(
     frontendCommands.some(({ args }) => args.includes('@codexia/persistence-postgres')),
     false,

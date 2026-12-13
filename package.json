@@ -11,7 +11,7 @@
     "build": "node scripts/build/root.mjs",
     "ui:preview": "node scripts/build/frontend/preview.mjs",
     "ui:scan": "node scripts/build/frontend/scan.mjs",
-    "build:workspace": "node scripts/ci/execution/workspace.mjs build-workspace && node scripts/build/packaging/profile-build.mjs --profile \"${CODEXIA_PROFILE:-core}\" && pnpm --filter @codexia/app build && pnpm --filter @codexia/api build",
+    "build:workspace": "node scripts/ci/execution/workspace.mjs build-workspace --defer-http-contract && node scripts/build/packaging/profile-build.mjs --profile \"${CODEXIA_PROFILE:-core}\" && pnpm --filter @codexia/api build && pnpm --filter @codexia/http-contract build:generated-http && pnpm --filter @codexia/app build:prepared-openapi",
     "typecheck": "node scripts/ci/execution/workspace.mjs typecheck",
     "typecheck:tests": "node scripts/ci/execution/workspace.mjs test-types --prepare",
     "typecheck:safety": "pnpm --filter @codexia/app generate:http && tsc -p tsconfig.safety.json",

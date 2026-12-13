@@ -5,8 +5,9 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { assertCandidateEpoch } from '../../../packages/http-contract/scripts/breaking-policy.mjs';
+import { readGeneratedOpenApi } from '../../../packages/http-contract/scripts/generate-openapi.mjs';
 import { readComponentVersion } from '../../release/components/version.mjs';
-import { readApiEpoch } from '../../shared/api-epoch.mjs';
 import { createBuildCommands } from '../packaging/profile-package.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -32,12 +33,11 @@ async function main() {
   if (!/^[a-f0-9]{40}$/u.test(sourceSha) || !['core', 'full'].includes(profileName))
     throw new Error('Invalid standalone frontend identity');
   const version = readComponentVersion('frontend');
-  const apiEpoch = readApiEpoch(root);
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(version) || !Number.isSafeInteger(apiEpoch) || apiEpoch < 1)
-    throw new Error('Invalid frontend compatibility version');
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(version)) throw new Error('Invalid frontend compatibility version');
   for (const step of createBuildCommands(profileName, profile, { includeApi: false })) {
     run(step.command, step.args, step.env);
   }
+  const apiEpoch = assertCandidateEpoch(readGeneratedOpenApi());
   for (const name of ['_headers', '_redirects']) {
     await copyFile(path.join(root, 'edge/frontend/static', name), path.join(root, 'app/dist', name));
   }

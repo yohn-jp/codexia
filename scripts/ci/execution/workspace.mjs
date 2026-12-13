@@ -114,9 +114,11 @@ function runTestTypecheck(scope, { prepare = false } = {}) {
   run(process.execPath, ['scripts/ci/execution/typecheck-tests.mjs', ...(scope === undefined ? [] : [scope])]);
 }
 
-function buildWorkspace() {
-  // Build the same 15 pre-profile packages as build:workspace, not profiles or the UI.
-  const targets = WORKSPACES.filter(({ id }) => id !== 'app' && id !== 'api').map(({ id }) => id);
+function buildWorkspace({ deferHttpContract = false } = {}) {
+  // Full product builds let the API generate HTTP before checking the contract package.
+  const targets = WORKSPACES.filter(({ id }) => id !== 'app' && id !== 'api' && (!deferHttpContract || id !== 'http-contract')).map(
+    ({ id }) => id,
+  );
   runWorkspaceScript(targets, 'build');
   return targets;
 }
@@ -342,9 +344,10 @@ async function checkCoverage() {
 
 const [command, targetId, scopeOrTarget, ...extra] = process.argv.slice(2);
 const usage =
-  'Usage: node scripts/ci/execution/workspace.mjs <build-workspace|prepare selected-group <report>|unit <target>|typecheck [target]|test-types <scope>|test-types --prepare [scope]|coverage>';
+  'Usage: node scripts/ci/execution/workspace.mjs <build-workspace [--defer-http-contract]|prepare selected-group <report>|unit <target>|typecheck [target]|test-types <scope>|test-types --prepare [scope]|coverage>';
 if (extra.length || !command) fail(usage);
-if (command === 'build-workspace' && !targetId) buildWorkspace();
+if (command === 'build-workspace' && !scopeOrTarget && (!targetId || targetId === '--defer-http-contract'))
+  buildWorkspace({ deferHttpContract: targetId === '--defer-http-contract' });
 else if (command === 'prepare' && targetId === 'selected-group' && scopeOrTarget) await prepareSelectedGroup(scopeOrTarget);
 else if (command === 'unit' && targetId && !scopeOrTarget) await runUnit(targetId);
 else if (command === 'typecheck' && !targetId) typecheckWorkspace();
