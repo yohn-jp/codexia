@@ -2178,10 +2178,18 @@ test('the production MCP module activates and serves modern stateless tools thro
   }
 });
 
-test('module disable bounds a non-cooperative action drain and rejects late proposals', async () => {
+test('module disable bounds the drain and rejects both a late proposal and a late success', async t => {
   const metadata = manifest('assistant');
   let proposalCalls = 0;
-  let finishAction: (() => void) | undefined;
+  let proposalFailure: unknown;
+  let markStarted!: () => void;
+  let finishAction!: () => void;
+  const started = new Promise<void>(resolve => {
+    markStarted = resolve;
+  });
+  const release = new Promise<void>(resolve => {
+    finishAction = resolve;
+  });
   const runtime = new ModuleRuntime({
     manifests: [metadata],
     enabled: ['assistant'],
@@ -2195,14 +2203,22 @@ test('module disable bounds a non-cooperative action drain and rejects late prop
           inputSchema: schema,
           outputSchema: schema,
           async invoke(_input, action) {
-            await new Promise<void>(resolve => {
-              finishAction = resolve;
-            });
-            await action.propose([proposalOperation()]);
-            return { ok: true, snapshot: action.reader.snapshot, data: {} };
+            markStarted();
+            await release;
+            try {
+              await action.propose([proposalOperation()]);
+            } catch (error) {
+              proposalFailure = error;
+            }
+            // Recover from the proposal rejection so the result boundary is exercised independently.
+            return { ok: true, snapshot: action.reader.snapshot, data: { stale: true } };
           },
         }),
     },
+  });
+  t.after(async () => {
+    finishAction();
+    await runtime.shutdown();
   });
   const host = {
     ...readContext(),
@@ -2212,61 +2228,18 @@ test('module disable bounds a non-cooperative action drain and rejects late prop
     },
   };
   const invocation = runtime.invokeAction('assistant', 'assistant.wait', {}, host);
-  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  await Promise.race([started, invocation.then(() => assert.fail('the action must reach the blocked invocation before disable'))]);
   await assert.rejects(
     runtime.disable('assistant'),
     (error: unknown) => error instanceof ModuleRuntimeError && error.code === 'module_drain_timeout',
   );
-  finishAction?.();
+  finishAction();
   const result = await invocation;
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error.code, 'action_cancelled');
+  assert.equal(proposalFailure instanceof ModuleRuntimeError && proposalFailure.code, 'action_cancelled');
   assert.equal(proposalCalls, 0);
   assert.equal(runtime.status('assistant').availability, 'disabled');
-  await runtime.shutdown();
-});
-
-test('a late non-cooperative action cannot return success after disable times out', async () => {
-  const metadata = manifest('assistant');
-  let finishAction: (() => void) | undefined;
-  let markStarted!: () => void;
-  const started = new Promise<void>(resolve => {
-    markStarted = resolve;
-  });
-  const runtime = new ModuleRuntime({
-    manifests: [metadata],
-    enabled: ['assistant'],
-    cacheDirectory: '/tmp/codexia-runtime-test',
-    moduleDrainTimeoutMs: 20,
-    loaders: {
-      assistant: async () =>
-        definition(metadata, {
-          id: 'assistant.late-data',
-          effect: 'compute',
-          inputSchema: schema,
-          outputSchema: schema,
-          async invoke(_input, action) {
-            await new Promise<void>(resolve => {
-              finishAction = resolve;
-              markStarted();
-            });
-            return { ok: true, snapshot: action.reader.snapshot, data: { stale: true } };
-          },
-        }),
-    },
-  });
-
-  const invocation = runtime.invokeAction('assistant', 'assistant.late-data', {}, readContext());
-  await started;
-  await assert.rejects(
-    runtime.disable('assistant'),
-    (error: unknown) => error instanceof ModuleRuntimeError && error.code === 'module_drain_timeout',
-  );
-  finishAction?.();
-  const result = await invocation;
-  assert.equal(result.ok, false);
-  if (!result.ok) assert.equal(result.error.code, 'action_cancelled');
-  await runtime.shutdown();
 });
 
 test('a late HTTP handler cannot return a response after module disable', async () => {
