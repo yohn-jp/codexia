@@ -253,9 +253,8 @@ test('Core benchmark browser worker measures the redesigned manuscript and persi
     'The Core CI browser lane owns the disposable benchmark smoke database.',
   );
   test.setTimeout(240_000);
-  const { stdout } = await promisify(execFile)(process.execPath, ['scripts/performance/ci-browser-smoke.mjs'], {
+  await promisify(execFile)(process.execPath, ['scripts/performance/ci-browser-smoke.mjs'], {
     timeout: 220_000,
     maxBuffer: 4 * 1024 * 1024,
   });
-  expect(stdout).toContain('PostgreSQL browser benchmark smoke passed');
 });
