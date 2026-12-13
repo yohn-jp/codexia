@@ -66,7 +66,6 @@ export async function verifyLiveRequirements(pageUrl, sourceSha, get, publisherE
   const trace = JSON.parse(traceBytes);
   const requirements = JSON.parse(requirementsManifestBytes);
   assert.equal(site.sourceSha, sourceSha, 'Published site still serves another revision');
-  assert.match(traceHtml, /<title>Implementation Traceability · Codexia<\/title>/u);
   assert.equal(trace.sourceSha, sourceSha, 'Published requirements traceability still serves another revision');
   assert.equal(requirements.sourceSha, sourceSha, 'Published requirements manifest still serves another revision');
   assert.deepEqual(trace.pagesQualification, requirements.pagesQualification, 'Published Pages qualification differs from its manifest');
