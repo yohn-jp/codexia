@@ -102,7 +102,7 @@ async function request(endpoint) {
     signal: AbortSignal.timeout(20_000),
     redirect: 'error',
   });
-  if (!response.ok) throw new Error(`GitHub Actions metadata unavailable (HTTP ${response.status})`);
+  if (!response.ok) throw new Error(`GitHub Actionsの情報を取得できません (HTTP ${response.status})`);
   return response.json();
 }
 
@@ -112,16 +112,16 @@ function contextRow(label, value) {
   return row;
 }
 function jobState(job) {
-  if (job.conclusion === 'success') return { label: 'success', className: 'success' };
-  if (job.conclusion === 'skipped') return { label: 'skipped', className: 'skipped' };
-  if (job.conclusion === 'failure' || job.conclusion === 'timed_out') return { label: 'failed', className: 'failed' };
-  if (job.conclusion === 'action_required') return { label: 'blocked · action required', className: 'blocked' };
-  if (job.conclusion === 'cancelled') return { label: 'cancelled', className: 'cancelled' };
-  if (job.conclusion === 'neutral') return { label: 'neutral', className: 'unknown' };
-  if (job.conclusion === 'stale') return { label: 'unknown · stale', className: 'unknown' };
-  if (job.status === 'in_progress') return { label: 'running', className: 'running' };
-  if (job.status === 'queued') return { label: 'queued · cause unknown', className: 'unknown' };
-  return { label: job.conclusion ? `unknown · ${job.conclusion}` : 'unknown', className: 'unknown' };
+  if (job.conclusion === 'success') return { label: '成功', className: 'success' };
+  if (job.conclusion === 'skipped') return { label: 'スキップ', className: 'skipped' };
+  if (job.conclusion === 'failure' || job.conclusion === 'timed_out') return { label: '失敗', className: 'failed' };
+  if (job.conclusion === 'action_required') return { label: '操作待ち', className: 'blocked' };
+  if (job.conclusion === 'cancelled') return { label: '取り消し', className: 'cancelled' };
+  if (job.conclusion === 'neutral') return { label: '中立', className: 'unknown' };
+  if (job.conclusion === 'stale') return { label: '状態不明・期限切れ', className: 'unknown' };
+  if (job.status === 'in_progress') return { label: '実行中', className: 'running' };
+  if (job.status === 'queued') return { label: '待機中・原因不明', className: 'unknown' };
+  return { label: job.conclusion ? `不明 · ${job.conclusion}` : '不明', className: 'unknown' };
 }
 function resetSelectionSummary() {
   const result = el('selection-result');
@@ -156,10 +156,10 @@ function renderContext(pr) {
   clear(out);
   const verify = pr.runs.find(run => run.id === pr.verifyId);
   out.append(
-    contextRow('Executed source SHA', pr.sha),
+    contextRow('実行対象のソースSHA', pr.sha),
     contextRow('Workflow数', String(pr.runs.length)),
-    contextRow('Verify attempt', verify ? `#${verify.attempt}` : '—'),
-    contextRow('Verify result', verify?.conclusion ?? '—'),
+    contextRow('Verify実行回数', verify ? `#${verify.attempt}` : '—'),
+    contextRow('Verify結果', verify?.conclusion ?? '—'),
     contextRow('観測期間', formatTime(pr.createdAt)),
     contextRow('収集時刻', formatTime(coverage.observedAt)),
   );
@@ -187,11 +187,11 @@ function renderContext(pr) {
     out.append(a);
   }
   const workflows = node('div', 'workflow-runs');
-  workflows.append(node('strong', '', 'Observed workflow runs'));
+  workflows.append(node('strong', '', '観測したワークフロー'));
   for (const run of pr.runs) {
     const state = jobState({ status: run.status, conclusion: run.conclusion });
     const item = node('div', 'workflow-run');
-    item.append(link(`${run.name} · attempt #${run.attempt}`, run.url), node('span', `state ${state.className}`, state.label));
+    item.append(link(`${run.name} · 実行 #${run.attempt}`, run.url), node('span', `state ${state.className}`, state.label));
     workflows.append(item);
   }
   out.append(workflows);
@@ -272,7 +272,7 @@ function renderTimeline(pr) {
     for (const job of rows) {
       const row = node('div', 'timeline-row');
       const left = node('div', 'timeline-label');
-      if (job.critical) left.append(node('span', 'flag', 'CHAIN'));
+      if (job.critical) left.append(node('span', 'flag', '依存'));
       const state = jobState(job);
       const jobLink = link(job.name, job.url);
       if (job.name.length > 18) jobLink.className = 'timeline-name-long';
@@ -284,7 +284,7 @@ function renderTimeline(pr) {
         started = date(job.startedAt),
         finished = date(job.completedAt);
       if (created !== null && started !== null && started >= created) {
-        track.append(slot(created, started, 'wait', `Queue: ${duration(job.queueSeconds)}`));
+        track.append(slot(created, started, 'wait', `待機: ${duration(job.queueSeconds)}`));
       }
       if (started !== null && finished !== null && finished >= started) {
         track.append(
@@ -292,7 +292,7 @@ function renderTimeline(pr) {
             started,
             finished,
             job.conclusion === 'success' ? (job.critical ? 'critical' : 'exec') : state.className,
-            `Execution: ${duration(job.durationSeconds)}`,
+            `実行: ${duration(job.durationSeconds)}`,
           ),
         );
       }
@@ -301,7 +301,7 @@ function renderTimeline(pr) {
       row.setAttribute('aria-label', `${job.name}: ${state.label}, ${duration(elapsed)}${job.critical ? ', 推定依存チェーン' : ''}`);
       row.append(left, track, node('div', 'timeline-time', duration(elapsed)));
       const detailRow = node('details', 'job-steps');
-      const summary = node('summary', '', `Steps (${job.steps.length}) · ${state.label}`);
+      const summary = node('summary', '', `ステップ (${job.steps.length}件) · ${state.label}`);
       detailRow.append(summary);
       if (job.steps.length) {
         const list = node('ul', 'job-step-list');
@@ -313,18 +313,18 @@ function renderTimeline(pr) {
           list.append(item);
         }
         detailRow.append(list);
-      } else detailRow.append(node('p', 'empty', 'Step inventory unavailable.'));
+      } else detailRow.append(node('p', 'empty', 'ステップ情報を取得できません。'));
       out.append(row, detailRow);
     }
   }
   el('timeline-foot').textContent =
-    'Range: ' +
+    '対象期間: ' +
     formatTime(new Date(first).toISOString()) +
     ' — ' +
     formatTime(new Date(last).toISOString()) +
     ' · ' +
     jobs.length +
-    ' observed jobs. Job state labels use the Actions API conclusion; queued cause remains unknown.';
+    ' 件の観測ジョブ。結果はActions APIに基づき、待機理由は特定できません。';
 }
 function updateSelectionUrl(pr) {
   const url = new URL(window.location.href);
@@ -428,7 +428,7 @@ function renderHistory(pr) {
         node(
           'small',
           item.sampleTruncated ? 'history-truncated' : 'history-incomplete',
-          item.sampleTruncated ? 'TRUNCATED' : item.verifyId == null ? 'NO VERIFY' : 'INCOMPLETE',
+          item.sampleTruncated ? '切り詰め' : item.verifyId == null ? 'Verifyなし' : '未完了',
         ),
       );
     }
@@ -513,17 +513,17 @@ function inventoryStatus() {
         ? ' · GitHub APIの履歴範囲に未取得分があります。'
         : ' · GitHub APIが返した履歴の読み込みが完了しました。';
   setStatus(
-    'Collected ' +
+    '観測日時 ' +
       formatTime(coverage.observedAt) +
       ' · ' +
       inventoryRuns.length +
-      ' workflow runs' +
+      ' 件のワークフロー' +
       (reportedTotal === null ? '' : ` (初期API報告 ${reportedTotal})`) +
       ' · ' +
       all.length +
-      ' PR revisions · PR対応不明 ' +
+      ' 件のPRリビジョン · PR対応不明 ' +
       coverage.unresolvedRunCount +
-      ' runs' +
+      ' 件のrun' +
       suffix +
       ' Required Checks全体の証明ではありません。',
     incomplete ? 'info' : 'success',
@@ -551,7 +551,7 @@ function refreshInventory() {
   const select = el('pr');
   clear(select);
   for (const [index, group] of groups.entries()) {
-    const label = `#${group.number} / ${group.sha.slice(0, 9)}${group.runs.some(run => run.name === 'Verify Codexia') ? '' : ' · NO VERIFY'}`;
+    const label = `#${group.number} / ${group.sha.slice(0, 9)}${group.runs.some(run => run.name === 'Verify Codexia') ? '' : ' · Verifyなし'}`;
     const option = node('option', '', label);
     option.value = String(index);
     select.append(option);
@@ -698,7 +698,7 @@ async function loadDashboard() {
     }
     if (!all.length) {
       resetPanels('取得した範囲に対応付けられたPRがありません。');
-      setStatus(`公開Actions APIの取得範囲に対応するPRがありません。 Unresolved runs: ${coverage.unresolvedRunCount}.`, 'empty');
+      setStatus(`公開Actions APIの取得範囲に対応するPRがありません。 PRとの対応を特定できないrun: ${coverage.unresolvedRunCount}件。`, 'empty');
       return;
     }
     const match = requestedSelection(all);

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Codexia GitHub Actions timing, critical dependency chains and PR CI history">
-  <title>CI Observatory — Codexia</title>
+  <meta name="description" content="CodexiaのPR単位CI実行時間・ジョブ依存・履歴を観測するダッシュボード">
+  <title>CI観測 — Codexia</title>
   <link rel="stylesheet" href="./dashboard.css">
   <script type="module" src="./dashboard.js"></script>
 </head>
@@ -13,7 +13,7 @@
   <main class="shell" id="analysis">
     <header class="page-heading">
       <div class="heading-copy">
-        <h1>CI Observatory</h1>
+        <h1>CI観測ダッシュボード</h1>
         <p class="intro">実測されたPRの実行時間と依存関係を確認し、認証完了を遅らせるジョブを見つけます。</p>
       </div>
       <div class="control">
@@ -35,11 +35,11 @@
 
     <section class="selection-summary" aria-label="選択中PRのVerify概要">
       <div class="selection-cell">
-        <span class="summary-label">Latest Verify result</span>
+        <span class="summary-label">最新Verify結果</span>
         <strong id="selection-result" class="summary-state">未計測</strong>
       </div>
       <div class="selection-cell bottleneck-cell">
-        <span class="summary-label">Observed bottleneck</span>
+        <span class="summary-label">観測したボトルネック</span>
         <strong id="selection-bottleneck">未計測</strong>
       </div>
       <a id="verify-link" href="#" target="_blank" rel="noopener noreferrer" hidden>最新Verifyを開く</a>
@@ -73,7 +73,7 @@
     <div class="body-grid">
       <section class="panel timeline-panel" aria-labelledby="timeline-title">
         <div class="panel-head">
-          <div><h2 id="timeline-title">Job timeline</h2><p class="panel-subtitle">PR HEADに関連づいたWorkflowの時系列</p></div>
+          <div><h2 id="timeline-title">ジョブのタイムライン</h2><p class="panel-subtitle">PR HEADに関連づいたWorkflowの時系列</p></div>
           <div class="legend" aria-label="タイムラインの凡例"><span class="key"><i class="swatch exec" aria-hidden="true"></i>実行</span><span class="key"><i class="swatch wait" aria-hidden="true"></i>待機</span><span class="key"><i class="swatch critical" aria-hidden="true"></i>推定依存チェーン</span></div>
         </div>
         <p class="panel-note">薄い区間はジョブ作成から開始まで。依存チェーンはVerify certificationへ至る推定経路です。</p>
@@ -84,37 +84,37 @@
       </section>
 
       <aside class="panel insight-panel" aria-labelledby="chain-title">
-        <div class="panel-head"><div><h2 id="chain-title">Blocking chain</h2><p class="panel-subtitle">認証完了までの依存ジョブ</p></div></div>
+        <div class="panel-head"><div><h2 id="chain-title">待機を左右する依存チェーン</h2><p class="panel-subtitle">認証完了までの依存ジョブ</p></div></div>
         <p class="panel-note">実測した依存関係をたどり、最後に完了した必須ジョブを示します。</p>
         <ol id="chain" class="chain"></ol>
         <p class="disclaimer" id="chain-note">未計測</p>
         <div class="divider"></div>
-        <h3 class="context-title">Run context</h3>
+        <h3 class="context-title">実行の詳細</h3>
         <div id="context" class="context"></div>
       </aside>
     </div>
 
     <div class="body-grid lower">
       <section class="panel" aria-labelledby="steps-title">
-        <div class="panel-head"><div><h2 id="steps-title">Longest observed steps</h2><p class="panel-subtitle">計測できた実行時間の上位16件</p></div></div>
+        <div class="panel-head"><div><h2 id="steps-title">実行時間が長いステップ</h2><p class="panel-subtitle">計測できた実行時間の上位16件</p></div></div>
         <p class="panel-note">欠損時刻を含む全ステップは、タイムラインの各ジョブを展開して確認できます。</p>
         <div class="table-scroll" role="region" tabindex="0" aria-labelledby="steps-title">
           <table>
             <caption class="visually-hidden">計測できた実行時間が長いステップと所属ジョブ</caption>
-            <thead><tr><th scope="col">Step / job</th><th scope="col">Phase</th><th scope="col" class="numeric">Elapsed</th></tr></thead>
+            <thead><tr><th scope="col">ステップ / ジョブ</th><th scope="col">区分</th><th scope="col" class="numeric">所要時間</th></tr></thead>
             <tbody id="steps"></tbody>
           </table>
         </div>
       </section>
       <section class="panel" aria-labelledby="history-title">
-        <div class="panel-head"><div><h2 id="history-title">PR revision history</h2><p class="panel-subtitle">詳細を取得したリビジョンの比較サンプル</p></div></div>
+        <div class="panel-head"><div><h2 id="history-title">PRのリビジョン履歴</h2><p class="panel-subtitle">詳細を取得したリビジョンの比較サンプル</p></div></div>
         <p class="panel-note">完了した観測範囲を比較します。Workflowの欠落、再実行、異なる検証計画に注意してください。</p>
         <div class="history-stat" id="history-stat">—</div>
         <div class="history" id="history" role="region" tabindex="0" aria-labelledby="history-title"></div>
       </section>
     </div>
 
-    <footer>READ-ONLY OBSERVATIONS · GitHub Actions job / step timestamps · <a href="https://github.com/yohn-jp/codexia/blob/main/docs/verification/CI-DASHBOARD.sdoc">計測の定義と限界</a></footer>
+    <footer>読み取り専用の観測 · GitHub Actionsのジョブ・ステップ時刻 · <a href="https://github.com/yohn-jp/codexia/blob/main/docs/verification/CI-DASHBOARD.sdoc">計測の定義と限界</a></footer>
   </main>
 </body>
 </html>

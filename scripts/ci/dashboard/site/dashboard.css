@@ -202,3 +202,11 @@ footer a { color: var(--secondary); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Maintain the same page width and panel language as the portal navigation. */
+.shell { width: min(calc(100% - 2.5rem), var(--cx-pages-content-width, 88rem)); }
+.page-heading { padding-bottom: 1.5rem; border-bottom: 1px solid var(--cx-pages-boundary); }
+.panel { transition: border-color .16s ease; }
+.panel:focus-within { border-color: var(--cx-pages-boundary-strong); }
+@media(max-width:48rem){ .shell { width: min(calc(100% - 2rem), 88rem); } }
+@media(prefers-reduced-motion:reduce){ .panel { transition: none; } }

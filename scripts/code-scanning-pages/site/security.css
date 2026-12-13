@@ -28,3 +28,9 @@
 .security-table-wrap tr:last-child td{border-bottom:0}
 .security-table-wrap td:first-child{white-space:nowrap}
 @media(max-width:52rem){.security-layout{grid-template-columns:minmax(0,1fr)}.security-panel{padding:1rem}}
+
+.security-eyebrow { font-size: .78rem; letter-spacing: .075em; font-weight: 700; color: var(--cx-pages-accent); }
+.security-layout + .security-results { margin-block-start: 1.5rem; }
+.security-panel { transition: border-color .16s ease; }
+.security-panel:focus-within { border-color: var(--cx-pages-boundary-strong); }
+@media(prefers-reduced-motion:reduce){ .security-panel { transition: none; } }

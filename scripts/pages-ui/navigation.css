@@ -410,3 +410,10 @@ body.cx-pages-page {
   .cx-pages-hero h1 { font-size: 1.85rem; }
 }
 @media (prefers-reduced-motion: reduce) { .cx-pages-card { transition: none; } }
+
+.cx-pages-workflow-list { list-style: none; padding: 0; margin: 0; }
+.cx-pages-workflow-list > li { gap: .4rem; }
+.cx-pages-workflow-list > li a { justify-self: start; }
+.cx-pages-search { padding: 1.5rem; border: 1px solid var(--cx-pages-boundary); border-radius: .75rem; background: var(--cx-pages-surface); }
+.cx-pages-search #design-search { margin-block-start: 1rem; }
+.cx-pages-search .pagefind-ui { --pagefind-ui-primary: var(--cx-pages-accent); --pagefind-ui-text: var(--cx-pages-text); --pagefind-ui-background: var(--cx-pages-surface-raised); --pagefind-ui-border: var(--cx-pages-boundary-strong); font-family: inherit; }
