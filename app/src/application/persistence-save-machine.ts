@@ -138,7 +138,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       conflict: null,
       operation: null,
       recovered: null,
-      settledGeneration: null,
+      settledOperation: null,
       error: null,
       protecting: null,
       exclusive: null,

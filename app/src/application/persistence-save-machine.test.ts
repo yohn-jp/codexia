@@ -975,3 +975,32 @@ test('a receipt reporting another tab must not start a fresh journal write for t
   assert.equal(projection().canSaveManually, false);
   actor.stop();
 });
+
+test('reopening the same document without a draft restarts autosave at generation one', async () => {
+  const { actor, clock, saves, flush, open, editProtected } = harness();
+  open();
+  await editProtected(docA, 5);
+  clock.increment(AUTOSAVE_MS);
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 5, dirty: false, protection: 'protected' } });
+  await flush();
+  open(docA, 0);
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  assert.equal(saves.length, 2);
+  assert.equal(saves[1]?.operation.generation, 1);
+  actor.stop();
+});
+
+test('a different recovered operation at a reused generation is reconciled under its own ID', async () => {
+  const { actor, saves, flush } = harness();
+  const ready = { type: 'RECOVERY.READY', identity: docA, recovery: 'pending-save', generation: 1, draftProtected: true } as const;
+  actor.send({ ...ready, operationId: 'first-tab' });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  await flush();
+  actor.send({ ...ready, operationId: 'second-tab' });
+  await flush();
+  assert.equal(saves.length, 2);
+  assert.equal(saves[1]?.operation.operationId, 'second-tab');
+  assert.equal(saves[1]?.operation.reconcileReplay, true);
+  actor.stop();
+});

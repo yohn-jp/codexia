@@ -95,7 +95,7 @@ export function eligibleForAutomaticSave(context: PersistenceSaveMachineContext)
     context.dirty &&
     context.conflict === null &&
     !context.explicitSaveRequired &&
-    (context.settledGeneration === null || context.generation > context.settledGeneration)
+    (context.settledOperation === null || context.generation > context.settledOperation.generation)
   );
 }
 

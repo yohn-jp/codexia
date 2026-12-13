@@ -46,8 +46,8 @@ export const guards = {
   newerEditAfterFailure: ({ context }: GuardArgs) =>
     eligibleForAutomaticSave(context) &&
     hasOperationForCurrentDocument(context) &&
-    context.settledGeneration !== null &&
-    context.generation > context.settledGeneration,
+    context.settledOperation !== null &&
+    context.generation > context.settledOperation.generation,
   canSaveManually: ({ context, event }: GuardArgs) =>
     event.type === 'SAVE.MANUAL' &&
     sameIdentity(context.identity, event.identity) &&
