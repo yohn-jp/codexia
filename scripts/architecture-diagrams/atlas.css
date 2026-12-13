@@ -562,3 +562,9 @@ h1 {
   .evidence-details,
   .canvas { border-color: CanvasText; }
 }
+
+/* Portal-wide density and surface rhythm; keep the drawing viewport dominant. */
+.page { color: var(--cx-pages-text); }
+.masthead { background: var(--cx-pages-bg); }
+.masthead-title { max-width: var(--cx-pages-content-width); }
+.workspace { max-width: var(--cx-pages-content-width); }

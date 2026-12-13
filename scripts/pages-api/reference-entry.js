@@ -4,6 +4,8 @@ import '@scalar/api-reference/style.css';
 createApiReference('#scalar-api-reference', {
   url: './codexia.openapi.yaml',
   layout: 'modern',
+  modelsSectionLabel: 'スキーマ',
+  localization: { locale: 'ja', direction: 'ltr' },
   showSidebar: true,
   // The development portal uses a fixed dark surface; Scalar owns its internal palette.
   darkMode: true,
