@@ -86,7 +86,7 @@
     if (!live || !liveStatus || !/^[a-f0-9]{40}$/u.test(expectedSha ?? '')) return;
     if (location.origin !== 'https://yohn-jp.github.io' || location.pathname !== '/codexia/requirements/traceability/') {
       liveStatus.textContent =
-        'Not confirmed for the canonical public URL. This Pages observation is separate from Verify certification and remains pending until the exact-source post-deployment check succeeds.';
+        '公開URLでは未確認です。同じソースの配信後検証が成功するまで保留します。Verifyの認定とは別の観測です。';
       live.dataset.status = 'pending';
       return;
     }
@@ -180,19 +180,19 @@
         throw new Error('exact publisher run has no successful confirmation for this manifest');
       liveStatus.textContent = '';
       const label = document.createElement('strong');
-      label.textContent = 'Confirmed';
+      label.textContent = '確認済み';
       const text = document.createTextNode(
-        ` · public Pages traceability outputs, manifest digests, source SHA, and post-deployment verifier all match ${expectedSha} · `,
+        ` · 公開した追跡資料、マニフェストのダイジェスト、ソースSHA、配信後の検証結果が一致しました。 ${expectedSha} · `,
       );
       const link = document.createElement('a');
       link.href = publisher.runUrl;
-      link.textContent = 'Open publisher and live verification run';
+      link.textContent = '公開と配信後検証の実行記録を開く';
       link.rel = 'noopener noreferrer';
       liveStatus.append(label, text, link);
       live.dataset.status = 'confirmed';
     } catch {
       liveStatus.textContent =
-        'Not confirmed for the canonical public URL. This Pages observation is separate from Verify certification and remains pending until the exact-source post-deployment check succeeds.';
+        '公開URLでは未確認です。同じソースの配信後検証が成功するまで保留します。Verifyの認定とは別の観測です。';
       live.dataset.status = 'pending';
     }
   };

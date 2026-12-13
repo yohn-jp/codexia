@@ -9,6 +9,12 @@ const csvButton = get('download-csv');
 const tokenInput = get('access-token');
 let report = null;
 
+const alertLabels = new Map(Object.entries({
+  open: '未解決', fixed: '修正済み', dismissed: '却下済み', critical: '緊急', high: '高', medium: '中', low: '低',
+  error: 'エラー', warning: '警告', note: '注記', none: 'なし',
+}));
+const alertLabel = value => alertLabels.get(value) ?? '不明';
+
 function reset(message, state = 'idle') {
   report = null;
   jsonButton.disabled = true;
@@ -46,9 +52,9 @@ function render() {
     const position = location?.path ? location.path + (location.start_line ? `:${location.start_line}` : '') : '—';
     row.append(
       id,
-      cell(item.state),
-      cell(item.rule?.security_severity_level ?? item.rule?.severity),
-      cell(`${item.tool?.name ?? 'Unknown'} / ${item.rule?.id ?? 'Unknown'}`),
+      cell(alertLabel(item.state)),
+      cell(alertLabel(item.rule?.security_severity_level ?? item.rule?.severity)),
+      cell(`${item.tool?.name ?? '不明'} / ${item.rule?.id ?? '不明'}`),
       cell(position),
     );
     fragment.append(row);

@@ -135,8 +135,8 @@ function resetSelectionSummary() {
 function renderSelectionSummary(pr) {
   const verify = pr.runs.find(run => run.id === pr.verifyId);
   const result = el('selection-result');
-  const state = verify ? jobState(verify) : { label: 'unknown', className: 'unknown' };
-  result.textContent = verify?.conclusion ?? verify?.status ?? 'Verify未計測';
+  const state = verify ? jobState(verify) : { label: '未計測', className: 'unknown' };
+  result.textContent = state.label;
   result.className = `summary-state ${state.className}`;
   const bottleneck = verify?.bottleneck;
   el('selection-bottleneck').textContent = bottleneck?.available
@@ -159,7 +159,7 @@ function renderContext(pr) {
     contextRow('実行対象のソースSHA', pr.sha),
     contextRow('Workflow数', String(pr.runs.length)),
     contextRow('Verify実行回数', verify ? `#${verify.attempt}` : '—'),
-    contextRow('Verify結果', verify?.conclusion ?? '—'),
+    contextRow('Verify結果', verify ? jobState(verify).label : '—'),
     contextRow('観測期間', formatTime(pr.createdAt)),
     contextRow('収集時刻', formatTime(coverage.observedAt)),
   );
@@ -267,7 +267,7 @@ function renderTimeline(pr) {
     return bar;
   };
   for (const run of pr.runs) {
-    out.append(node('div', 'workflow-header', `${run.name} · attempt ${run.attempt} · ${run.conclusion ?? run.status}`));
+    out.append(node('div', 'workflow-header', `${run.name} · 実行 #${run.attempt} · ${jobState(run).label}`));
     const rows = [...run.jobs].sort((a, b) => (date(a.createdAt) ?? Infinity) - (date(b.createdAt) ?? Infinity));
     for (const job of rows) {
       const row = node('div', 'timeline-row');
@@ -306,7 +306,7 @@ function renderTimeline(pr) {
       if (job.steps.length) {
         const list = node('ul', 'job-step-list');
         for (const step of job.steps) {
-          const stepState = step.conclusion ?? (job.status === 'in_progress' ? 'running' : 'unknown');
+          const stepState = jobState(step).label;
           const item = node('li', 'job-step');
           const elapsed = step.conclusion === 'skipped' ? null : step.durationSeconds;
           item.append(node('span', '', step.name), node('span', 'step-meta', `${stepState} · ${duration(elapsed)}`));
@@ -473,7 +473,7 @@ async function copyDiagnostics() {
   status.textContent = '診断JSONをコピーしています。';
   try {
     if (!window.isSecureContext || !navigator.clipboard?.writeText) {
-      throw new Error('Clipboard API unavailable');
+      throw new Error('クリップボードを利用できません');
     }
     const diagnostic = buildDiagnosticExport(target, all, coverage, workflowGraph);
     await navigator.clipboard.writeText(JSON.stringify(diagnostic, null, 2));
@@ -685,7 +685,7 @@ async function loadDashboard() {
   resetPanels('データを読み込んでいます。');
   try {
     const response = await fetch(WORKFLOW_GRAPH, { signal: AbortSignal.timeout(20_000), redirect: 'error' });
-    if (!response.ok) throw new Error(`Verify workflow graph unavailable (HTTP ${response.status})`);
+    if (!response.ok) throw new Error(`Verifyの依存関係を取得できません (HTTP ${response.status})`);
     workflowGraph = await response.json();
     await appendInventoryPage();
     const url = new URL(window.location.href);

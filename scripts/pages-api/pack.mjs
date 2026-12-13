@@ -158,17 +158,16 @@ export function prepareOpenApi(sourceText, admitted) {
       assert.ok(routeState, `OpenAPI operation has no admitted source state: ${identity}`);
       const pageStatus =
         routeState === 'current'
-          ? 'Current admitted route; Fastify registration uses the generated route and schema inventory. This does not establish full contract conformance.'
-          : 'Target operation; no current runtime implementation is claimed.';
-      const verificationStatus = 'Pages does not assert behavioral verification for this operation.';
+          ? '現行のルートです。生成したルートとスキーマの一覧を使ってFastifyに登録します。契約への完全な適合を示すものではありません。'
+          : '計画中の操作です。現環境での実装は未確認です。';
+      const verificationStatus = 'このページでは動作の検証結果を保証しません。';
       const details = [
-        operation['x-codexia-principal'] && `**Declared principal:** <code>${visibleText(operation['x-codexia-principal'])}</code>`,
-        operation['x-codexia-contract-status'] &&
-          `**Contract status:** <code>${visibleText(operation['x-codexia-contract-status'])}</code>`,
+        operation['x-codexia-principal'] && `**宣言された主体:** <code>${visibleText(operation['x-codexia-principal'])}</code>`,
+        operation['x-codexia-contract-status'] && `**契約の状態:** <code>${visibleText(operation['x-codexia-contract-status'])}</code>`,
         operation['x-codexia-security-deviation'] &&
-          `**Security deviation:** ${visibleText(operation['x-codexia-security-deviation'])}. This records a contract deviation; it does not prove the current runtime matches the declared principal.`,
+          `**セキュリティ上の逸脱:** ${visibleText(operation['x-codexia-security-deviation'])}。契約からの逸脱を示します。実行時の主体と宣言の一致は未確認です。`,
         operation['x-codexia-validation-status'] &&
-          `**Runtime validation evidence:** ${visibleText(operation['x-codexia-validation-status'])}. This evidence is incomplete and is not an implementation claim.`,
+          `**実行時検証の証拠:** ${visibleText(operation['x-codexia-validation-status'])}。証拠が不十分なため、実装済みとは判断できません。`,
       ].filter(Boolean);
       operation['x-codexia-pages-status'] = { routeState, verification: 'not-asserted-by-pages' };
       operation.description = [operation.description, `**Route state:** ${pageStatus} **Verification:** ${verificationStatus}`, ...details]
@@ -183,7 +182,7 @@ export function prepareOpenApi(sourceText, admitted) {
       assert.equal(typeof value['x-codexia-validation-status'], 'string', 'Model validation status must be text');
       value.description = [
         value.description,
-        `**Runtime validation evidence:** ${visibleText(value['x-codexia-validation-status'])}. This evidence is incomplete and the published schema is not a complete runtime-validation claim.`,
+        `**実行時検証の証拠:** ${visibleText(value['x-codexia-validation-status'])}。証拠が不十分なため、公開スキーマから実行時検証の完了は判断できません。`,
       ]
         .filter(Boolean)
         .join('\n\n');
@@ -305,16 +304,17 @@ export async function pack(sitePath, sourceSha) {
 <body>
   <main id="main" tabindex="-1" class="cx-pages-container cx-pages-main">
     <h1>Codexia API仕様</h1>
-    <p class="cx-pages-lede">TypeSpecから生成したOpenAPI 3.1契約を参照します。各操作の現行・計画中の状態は、実行環境での動作・検証とは区別してください。</p>
-    <section class="cx-pages-empty" aria-labelledby="implementation-status">
+    <p class="cx-pages-lede">TypeSpecから生成したOpenAPI 3.1契約を参照します。読み取り専用です。リクエストの送信や認証情報の入力はできません。</p>
+    <details class="cx-pages-disclosure"><summary>契約の対象と認証方式</summary>
       <h2 id="implementation-status">実装・検証の状態</h2>
       <p><strong>契約:</strong> TypeSpec由来のOpenAPI 3.1。公開元のソースSHAに固定しています。</p>
       <p><strong>実装:</strong> 現行と認定された操作は生成済みのルート・スキーマ一覧に基づいてFastifyに登録します。計画中の操作は実装済みとして登録しません。</p>
       <p><strong>検証:</strong> この静的資料は実行時のルート一覧、CI結果、本番APIの受入証拠ではありません。</p>
       <p>認証方式とエラー応答は契約の記述です。認証情報の例を除外しており、APIサーバーへのリクエスト送信・認証値入力はできません。</p>
       <p><a href="./codexia.openapi.yaml">OpenAPI契約の原本を開く</a> · <a href="./THIRD_PARTY_NOTICES.txt">サードパーティーのライセンス情報</a></p>
-    </section>
+
     ${renderSecuritySchemes(document.components.securitySchemes)}
+    </details>
     <div id="scalar-api-reference" aria-label="OpenAPIエンドポイント一覧"></div>
   </main>
   <script src="./scalar-reference.js" defer></script>

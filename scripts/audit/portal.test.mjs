@@ -147,10 +147,7 @@ test('generates and verifies sitemap, SHA landing pages and review integrity aft
     assert.match(home, /公開サイトのビルド元SHA/u);
     assert.match(home, /監査マニフェストを見る/u);
     assert.match(home, new RegExp(`snapshots/${sha}/`, 'u'));
-    assert.match(
-      home,
-      new RegExp(`href="snapshots/${sha}/repomix.json" download="codexia-${sha}-repomix.json">Download Snapshot JSON`, 'u'),
-    );
+    assert.match(home, new RegExp(`href="snapshots/${sha}/repomix.json" download="codexia-${sha}-repomix.json">JSONを保存`, 'u'));
     assert.match(home, new RegExp(`reviews/${sha}/index.html`, 'u'));
     assert.match(readFileSync(join(site, 'snapshots', sha, 'index.html'), 'utf8'), /download="codexia-[a-f0-9]{40}-repomix\.json"/u);
     assert.equal(readFileSync(join(site, 'manifest.json'), 'utf8'), auditManifest);

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Build and verify the public, static Pages entry point and site registry.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -29,6 +28,8 @@ import { verifyDocsMarkdown } from './export.mjs';
 import { generateManualActions } from './manual-actions.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
+// Build and verify the public, static Pages entry point and site registry.
+import { statusBadge } from './status.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
@@ -312,17 +313,10 @@ function makeRoutes(site, sourceSha, origin, audit) {
 function renderPortal(manifest, audit) {
   const snapshotSet = new Set(manifest.routes.filter(x => x.route.startsWith('/snapshots/')).map(x => x.sourceSha));
   const reviewSet = new Set(manifest.routes.filter(x => x.route.startsWith('/reviews/')).map(x => x.sourceSha));
-  const statusText = {
-    ready: '利用可能',
-    partial: '一部収録',
-    blocked: '取得不可',
-    'no-diff': '差分なし',
-    unavailable: '利用不可',
-    empty: '該当なし',
-  };
-  const statusBadge = status =>
-    `<span class="cx-pages-badge" data-state="${['ready', 'partial', 'blocked', 'no-diff'].includes(status) ? status : 'unavailable'}">${esc(statusText[status] ?? status)}</span>`;
   const labels = {
+    'obligation-and-surface-status': '要求と実装の対応',
+    'workflow-dispatch-inventory': '手動実行の対象',
+    empty: '該当なし',
     'build-snapshot': 'ビルド時点',
     'browser-live': 'ブラウザー観測',
     'browser-authenticated': 'ブラウザー内で認証',
@@ -334,59 +328,45 @@ function renderPortal(manifest, audit) {
     'branch-head-snapshots': '観測済みのブランチ',
   };
   const label = value => esc(labels[value] ?? value);
-  const cards = manifest.routes
-    .filter(x =>
-      [
-        '/requirements/html/',
-        '/requirements/traceability/',
-        '/api/',
-        '/architecture/',
-        '/ci/',
-        '/actions/',
-        '/security/',
-        '/audit/',
-      ].includes(x.route),
-    )
-    .sort((a, b) => {
-      const priority = ['/architecture/', '/ci/', '/audit/'];
-      const rank = item => (priority.indexOf(item.route) < 0 ? 99 : priority.indexOf(item.route));
-      return rank(a) - rank(b);
-    })
-    .map(item => {
-      const available = item.generationStatus === 'ready';
-      const target = item.route.slice(1);
-      const detail =
-        item.route === '/audit/'
-          ? `<details class="cx-pages-disclosure"><summary>観測した${(audit.branches ?? []).length}ブランチ・収録状況</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-branch-list">${(
-              audit.branches ?? []
-            )
-              .map(branch => {
-                const sha = branch.sha,
-                  snapshot = audit.snapshots?.[sha],
-                  review = audit.reviews?.[sha];
-                const snapLink = snapshotSet.has(sha)
-                  ? `<a href="snapshots/${sha}/">スナップショット詳細 · ${esc(sha)}</a> · <a href="snapshots/${sha}/repomix.json" download="codexia-${sha}-repomix.json">JSONを保存</a>`
-                  : `スナップショット ${esc(snapshot?.status ?? 'unavailable')} · ${esc(sha)}`;
-                const reviewStatus = review?.status ?? 'unavailable';
-                const reviewText = reviewSet.has(sha)
-                  ? `<a href="reviews/${sha}/index.html">レビュー資料 ${esc(review.status)}</a>`
-                  : statusBadge(reviewStatus);
-                return `<li id="portal-sha-${esc(sha)}"><div class="cx-pages-branch-main"><strong>${esc(branch.branch)}</strong>${statusBadge(snapshot?.status ?? 'unavailable')}</div><p>${snapLink}</p><p>レビュー入力資料 · ${reviewText}</p></li>`;
-              })
-              .join(
-                '',
-              )}</ul><p><a class="cx-pages-action" href="manifest.json">監査マニフェストを見る</a> <a class="cx-pages-action" href="audit/">ソース監査へ移動</a></p></div></details>`
-          : '';
-      return `<article class="cx-pages-card${['/architecture/', '/ci/', '/audit/'].includes(item.route) ? ' cx-pages-card--primary' : ''}"><div class="cx-pages-card-heading"><h2>${esc(item.label)}</h2>${statusBadge(available ? 'ready' : 'unavailable')}</div><p class="cx-pages-card-description">${esc(item.description)}</p><p class="cx-pages-card-meta">${label(item.dataKind)} · ${label(item.coverageStatus)}</p><div class="cx-pages-card-actions"><a class="cx-pages-action cx-pages-action--primary" href="${esc(target)}">${esc(item.label)}を開く</a></div>${detail}</article>`;
-    })
-    .join('\n');
+  const tools = routes =>
+    routes
+      .map(route => manifest.routes.find(item => item.route === route))
+      .filter(Boolean)
+      .map(item => {
+        const available = item.generationStatus === 'ready';
+        const target = item.route.slice(1);
+        const detail =
+          item.route === '/audit/'
+            ? `<details class="cx-pages-disclosure"><summary>観測した${(audit.branches ?? []).length}ブランチ・収録状況</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-branch-list">${(
+                audit.branches ?? []
+              )
+                .map(branch => {
+                  const sha = branch.sha,
+                    snapshot = audit.snapshots?.[sha],
+                    review = audit.reviews?.[sha];
+                  const snapLink = snapshotSet.has(sha)
+                    ? `<a href="snapshots/${sha}/">スナップショット詳細 · ${esc(sha)}</a> · <a href="snapshots/${sha}/repomix.json" download="codexia-${sha}-repomix.json">JSONを保存</a>`
+                    : `スナップショット ${statusBadge(snapshot?.status)} · ${esc(sha)}`;
+                  const reviewStatus = review?.status ?? 'unavailable';
+                  const reviewText = reviewSet.has(sha)
+                    ? `<a href="reviews/${sha}/index.html">レビュー資料 ${statusBadge(review.status)}</a>`
+                    : statusBadge(reviewStatus);
+                  return `<li id="portal-sha-${esc(sha)}"><div class="cx-pages-branch-main"><strong>${esc(branch.branch)}</strong>${statusBadge(snapshot?.status ?? 'unavailable')}</div><p>${snapLink}</p><p>レビュー入力資料 · ${reviewText}</p></li>`;
+                })
+                .join(
+                  '',
+                )}</ul><p><a class="cx-pages-action" href="manifest.json">監査マニフェストを見る</a> <a class="cx-pages-action" href="audit/">ソース監査へ移動</a></p></div></details>`
+            : '';
+        return `<li class="cx-tool"><h3><a href="${esc(target)}">${esc(item.label)}<span aria-hidden="true"> →</span></a></h3><p>${esc(item.description)}</p><small>${label(item.dataKind)} · ${label(item.coverageStatus)}</small>${statusBadge(available ? 'ready' : 'unavailable')}${detail}</li>`;
+      })
+      .join('\n');
   const searchAssets = manifest.designSearch
     ? '<link rel="stylesheet" href="design-search/pagefind-ui.css"><script src="design-search/pagefind-ui.js" defer></script><script src="design-search/init.js" defer></script>'
     : '';
   const search = manifest.designSearch
     ? '<section class="cx-pages-search" aria-labelledby="design-search-title" lang="ja"><h2 id="design-search-title">設計文書を探す</h2><p class="cx-pages-footnote">設計正本・要求・UIDを横断検索します。検索結果から文書を開けます。</p><div id="design-search"></div></section>'
     : '';
-  const overview = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia 開発ポータル</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Codexia 開発ポータル</h1><p class="cx-pages-lede">設計・実装・CIの状態を、根拠となるソースと実行記録から確認する開発者向けポータルです。</p></header>${search}<section aria-labelledby="dev-tools-heading"><h2 id="dev-tools-heading">目的から選ぶ</h2><p class="cx-pages-footnote">設計図・CI観測・ソース監査を優先表示しています。各機能の基準時点と利用可否は個別に確認してください。</p><div class="cx-pages-grid" aria-label="開発ツール">${cards}</div></section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>公開サイトのビルド元SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>プロジェクトの参照先</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">設計正本（GitHub）</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">リポジトリ</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions実行履歴</a></div><small>設計図はビルド時点、CIはブラウザーで取得した公開データ、監査資料は観測されたソースの記録です。表示状態はリリース認定や全CI成功を意味しません。</small></footer></main></body></html>\n`;
+  const overview = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia 開発ポータル</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Codexia 開発ポータル</h1><p class="cx-pages-lede">設計から実装をたどり、CIの実行記録と監査資料を確認できます。</p></header>${search}<section class="cx-tools"><h2>設計と実装</h2><ul>${tools(['/architecture/', '/requirements/html/', '/requirements/traceability/', '/api/'])}</ul></section><section class="cx-tools"><h2>検証と監査</h2><ul>${tools(['/ci/', '/actions/', '/security/', '/audit/'])}</ul></section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>公開サイトのビルド元SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>プロジェクトの参照先</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">設計正本（GitHub）</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">リポジトリ</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions実行履歴</a></div><small>設計図はビルド時点、CIはブラウザーで取得した公開データ、監査資料は観測されたソースの記録です。表示状態はリリース認定や全CI成功を意味しません。</small></footer></main></body></html>\n`;
   return overview;
 }
 
@@ -404,7 +384,7 @@ function renderSnapshotLanding(sha, snapshot, branchLabels) {
         `<li><div class="cx-pages-file-entry"><a class="cx-pages-action" href="${esc(item.name)}" download="codexia-${sha}-${esc(item.name)}">${esc(item.name)}を保存</a><span>${item.bytes} バイト${item.scope ? ` · ${esc(item.scope)}` : ''}</span></div><span class="cx-pages-output-detail">SHA-256 <code class="cx-pages-code">${esc(item.sha256)}</code></span></li>`,
     )
     .join('');
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ソーススナップショット ${sha}</title></head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>ソーススナップショット</h1><p class="cx-pages-lede">観測したブランチHEADから生成したソース資料です。</p><div class="cx-pages-meta"><span class="cx-pages-meta-label">ソースSHA</span><code class="cx-pages-code">${sha}</code><span class="cx-pages-meta-label">観測対象</span><span>${branchLabels.map(esc).join(', ') || 'ブランチHEAD'}</span><span class="cx-pages-badge" data-state="${status}">${esc(snapshot.status)}</span><span>${snapshot.fileCount} ファイル収録 · ${snapshot.excludedCount} 件除外</span></div><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="repomix.json" download="codexia-${sha}-repomix.json">全体JSONを保存</a>${docsLink}<a class="cx-pages-action" href="manifest.json" download="codexia-${sha}-manifest.json">マニフェストを保存</a><a class="cx-pages-action" href="repomix.json">JSONを表示</a><a class="cx-pages-action" href="../../audit/#sha-${sha}">監査画面でこのSHAを開く</a></div><p class="cx-pages-footnote">マニフェストには収録範囲・除外対象・各成果物のSHA-256が記録されています。</p></header><section><h2>スナップショットのファイル</h2>${parts.length ? `<details class="cx-pages-disclosure"><summary>分割ファイルを表示 (${parts.length}件)</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-output-list">${partLinks}</ul></div></details>` : '<p class="cx-pages-footnote">分割ファイルはありません。</p>'}</section></main></body></html>\n`;
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ソーススナップショット ${sha}</title></head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>ソーススナップショット</h1><p class="cx-pages-lede">観測したブランチHEADから生成したソース資料です。</p><div class="cx-pages-meta"><span class="cx-pages-meta-label">ソースSHA</span><code class="cx-pages-code">${sha}</code><span class="cx-pages-meta-label">観測対象</span><span>${branchLabels.map(esc).join(', ') || 'ブランチHEAD'}</span>${statusBadge(status)}<span>${snapshot.fileCount} ファイル収録 · ${snapshot.excludedCount} 件除外</span></div><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="repomix.json" download="codexia-${sha}-repomix.json">全体JSONを保存</a>${docsLink}<a class="cx-pages-action" href="manifest.json" download="codexia-${sha}-manifest.json">マニフェストを保存</a><a class="cx-pages-action" href="repomix.json">JSONを表示</a><a class="cx-pages-action" href="../../audit/#sha-${sha}">監査画面でこのSHAを開く</a></div><p class="cx-pages-footnote">マニフェストには収録範囲・除外対象・各成果物のSHA-256が記録されています。</p></header><section><h2>スナップショットのファイル</h2>${parts.length ? `<details class="cx-pages-disclosure"><summary>分割ファイルを表示 (${parts.length}件)</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-output-list">${partLinks}</ul></div></details>` : '<p class="cx-pages-footnote">分割ファイルはありません。</p>'}</section></main></body></html>\n`;
 }
 
 function generateSnapshotPages(site, audit) {
@@ -427,7 +407,7 @@ function renderUnavailable(item, sourceSha) {
   const fallback = item.externalDocumentationUrl
     ? `<a class="cx-pages-action" href="${esc(item.externalDocumentationUrl)}">関連するGitHubのソースを見る</a>`
     : '';
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(item.label)}は利用できません</title></head><body><main class="cx-pages-container cx-pages-main"><section class="cx-pages-empty"><h1>${esc(item.label)}は利用できません</h1><p>このページはビルド元SHA <code class="cx-pages-code">${esc(sourceSha)}</code> では生成されませんでした。</p><p>別の機能はポータルから開けます。</p><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="${local}">開発ポータルへ戻る</a>${fallback}</div></section></main></body></html>\n`;
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(item.label)}は利用できません</title></head><body><main class="cx-pages-container cx-pages-main"><section class="cx-pages-empty" data-state="unavailable"><h1>${esc(item.label)}は利用できません</h1><p>このページはビルド元SHA <code class="cx-pages-code">${esc(sourceSha)}</code> では生成されませんでした。</p><p>別の機能はポータルから開けます。</p><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="${local}">開発ポータルへ戻る</a>${fallback}</div></section></main></body></html>\n`;
 }
 
 function inventory(site) {
@@ -986,17 +966,15 @@ function verifyScalar(site, sourceSha) {
   const html = readPageFile(join(directory, 'index.html'), 'utf8');
   assert.ok(html.includes("connect-src 'self'"), 'Scalar CSP must prohibit external fetches');
   assert.ok(
-    html.includes('OpenAPI 3.1 contract generated from TypeSpec') && html.includes('current admitted operations register in Fastify'),
+    html.includes('TypeSpecから生成したOpenAPI 3.1契約') &&
+      html.includes('現行と認定された操作は生成済みのルート・スキーマ一覧に基づいてFastifyに登録'),
     'Scalar page must distinguish contract from implementation',
   );
   assert.ok(
-    html.includes('Authentication examples are removed') && html.includes('No API server, credential entry, or Try It request'),
+    html.includes('認証情報の例を除外') && html.includes('APIサーバーへのリクエスト送信・認証値入力はできません'),
     'Scalar publication boundary notice missing',
   );
-  assert.ok(
-    html.includes('Authentication scheme definitions') && html.includes('ApiKeyAuth'),
-    'Read-only authentication scheme details missing',
-  );
+  assert.ok(html.includes('認証方式の定義') && html.includes('ApiKeyAuth'), 'Read-only authentication scheme details missing');
   return manifest;
 }
 

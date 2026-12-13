@@ -236,7 +236,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.equal(traceJson.verificationReceipt.status, 'OBSERVED');
     assert.equal(traceJson.qualificationGates.G7.status, 'PARTIAL');
     assert.equal(traceJson.qualificationGates.G7.runStatus, undefined, 'private gate diagnostics must not be projected');
-    assert.match(tracePage, /Specification qualification gates/u);
+    assert.match(tracePage, /仕様の認定ゲート/u);
     assert.match(tracePage, /Gate 7 evidence/u);
     assert.equal(traceJson.verificationReceipt.artifactId, 987);
     assert.equal(traceJson.caseExecutions[0].verificationArtifact.url, 'https://github.com/yohn-jp/codexia/actions/runs/43/artifacts/987');
@@ -245,7 +245,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
       undefined,
       'artifact identity must only be attached to observed passed case IDs',
     );
-    assert.match(tracePage, /TRC-07 生成時点: <strong>PENDING_PAGES_PUBLISH<\/strong>/u);
+    assert.match(tracePage, /TRC-07 生成時点: <strong>公開待ち<\/strong>/u);
     assert.equal(traceJson.requirements[0].decisionStatus, 'ACCEPTED');
     assert.equal(traceJson.requirements[0].mappingStatus, 'PARTIAL');
     assert.equal(
@@ -300,7 +300,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.match(tracePage, /NOT_RUN/u);
     assert.match(tracePage, /SKIPPED/u);
     assert.match(tracePage, /TRACE.html/u, 'StrictDoc standard trace matrix remains directly linked');
-    assert.match(tracePage, /UNMAPPEDは対応義務・実装参照が未接続/u);
+    assert.match(tracePage, /未対応は対応義務・実装参照が未接続/u);
     assert.match(tracePage, /追跡対応は正規ソースと関係から生成し、実装済みや製品適合を意味しません/u);
 
     const staleReference = structuredClone(report);
@@ -461,7 +461,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.equal(browserTrace.caseExecutions[2].result, 'SKIPPED');
     assert.ok(!browserTrace.gaps.obligations.some(gap => gap.includes('no exact-source run evidence for TEST-TRC-02-001')));
     const browserHtml = readFileSync(join(browserSite, 'requirements/traceability/index.html'), 'utf8');
-    assert.match(browserHtml, /core\/chromium · run 43 \/ attempt 1 · artifact 654/u);
+    assert.match(browserHtml, /core\/chromium · 実行 43 \/ 試行 1 · 成果物 654/u);
     browserReceipt.productBrowser[0].passedCaseIds = ['TEST-TRC-03-001'];
     assert.throws(() => packSpecifications(join(root, 'foreign-browser-case'), output, sha, browserReceipt), /foreign case/u);
     writeFileSync(join(output, 'trace-report.json'), JSON.stringify(report));

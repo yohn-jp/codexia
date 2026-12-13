@@ -1,0 +1,25 @@
+:root {
+  --color-bg-ui: #121925;
+  --color-fg-accent: #087384;
+  --color-bg-accent: #def4f6;
+  --color-fg-main: #192233;
+  --color-bg-main: #f2f5f9;
+  --color-fg-secondary: #49576c;
+}
+.portal-links {
+  display: flex;
+  align-items: center;
+  gap: clamp(.5rem, 2vw, 2rem);
+  padding-inline: clamp(.5rem, 2vw, 2rem);
+  height: 3rem;
+  background: var(--color-bg-ui);
+  font: 600 clamp(.75rem, 1.3vw, .9375rem)/1.4 system-ui, sans-serif;
+}
+.portal-links a { color: #9cdce8; }
+body .layout { height: calc(100dvh - 3rem); }
+.layout_main { line-height: 1.65; }
+@media (max-width: 48rem) {
+  .layout_header { overflow-x: auto; }
+  .layout_main { overflow: auto; }
+  .layout_tree, .layout_toc { max-width: 25vw; }
+}

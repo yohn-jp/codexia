@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { containsCredentialPattern } from './publication-policy.mjs';
+import { statusBadge } from './status.mjs';
 
 export const REPOMIX_VERSION = '1.19.0';
 const config = fileURLToPath(new URL('./repomix.config.json', import.meta.url));
@@ -371,14 +372,6 @@ function downloadLink(base, name, filename, label, className = '') {
 }
 export function renderIndex(manifest, { base = '' } = {}) {
   const anchored = new Set();
-  const statusBadge = status =>
-    '<span class="cx-pages-badge" data-state="' +
-    escapeHtml(['ready', 'partial', 'blocked', 'no-diff'].includes(status) ? status : 'unavailable') +
-    '">' +
-    escapeHtml(
-      { ready: '利用可能', partial: '一部収録', blocked: '取得不可', 'no-diff': '差分なし', unavailable: '利用不可' }[status] ?? status,
-    ) +
-    '</span>';
   const branches = manifest.branches
     .map(branch => {
       const snap = manifest.snapshots[branch.sha];
