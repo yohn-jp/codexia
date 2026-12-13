@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 // Bootstrap .deb生成入口。ローカル・PR・正式公開で同じ入口を使う。
 // 使い方: node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir>
 import { build } from 'esbuild';
+import { APT_IDENTITY } from './apt-identity.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const here = path.join(root, 'scripts/deployment/package');
@@ -263,11 +264,11 @@ for (const script of ['preinst', 'prerm']) {
 writeFileSync(
   path.join(stage, 'DEBIAN/control'),
   [
-    'Package: codexia-bootstrap',
+    `Package: ${APT_IDENTITY.name}`,
     `Version: ${values.version}`,
     'Section: admin',
     'Priority: optional',
-    'Architecture: amd64',
+    `Architecture: ${APT_IDENTITY.architecture}`,
     'Maintainer: Codexia <noreply@codexia.invalid>',
     'Depends: ca-certificates, curl, util-linux, python3, git',
     'Description: Codexia Bootstrap CLI',
@@ -275,7 +276,7 @@ writeFileSync(
     '',
   ].join('\n'),
 );
-const deb = path.join(out, `codexia-bootstrap_${values.version}_amd64.deb`);
+const deb = path.join(out, `${APT_IDENTITY.name}_${values.version}_${APT_IDENTITY.architecture}.deb`);
 // 所有者をrootに固定し、時刻をSOURCE_DATE_EPOCHで固定する。
 execFileSync('dpkg-deb', ['--root-owner-group', '-Zxz', '--build', stage, deb], {
   env: { ...process.env, SOURCE_DATE_EPOCH: process.env.SOURCE_DATE_EPOCH ?? '0' },
