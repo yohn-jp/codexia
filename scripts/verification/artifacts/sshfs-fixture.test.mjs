@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -23,11 +23,20 @@ test('only a complete exact-run, digest-bound prebuilt fixture is accepted', asy
   await writeFile(path.join(sources, 'Dockerfile'), dockerfile);
   await writeFile(path.join(sources, 'entrypoint.sh'), entrypoint);
   await writeFile(path.join(dir, 'sshfs-fixture.tar'), archive);
-  const manifest = { schemaVersion: 1, sourceSha, runId: 42, runAttempt: 1,
-    platform: 'linux/amd64', image: `codexia-sshfs-fixture:ci-${sourceSha}`,
-    imageId: `sha256:${'b'.repeat(64)}`, baseImage: `docker.io/library/debian@sha256:${'c'.repeat(64)}`,
-    dockerfileSha256: hash(dockerfile), entrypointSha256: hash(entrypoint),
-    archiveSha256: hash(archive), archiveBytes: archive.length };
+  const manifest = {
+    schemaVersion: 1,
+    sourceSha,
+    runId: 42,
+    runAttempt: 1,
+    platform: 'linux/amd64',
+    image: `codexia-sshfs-fixture:ci-${sourceSha}`,
+    imageId: `sha256:${'b'.repeat(64)}`,
+    baseImage: `docker.io/library/debian@sha256:${'c'.repeat(64)}`,
+    dockerfileSha256: hash(dockerfile),
+    entrypointSha256: hash(entrypoint),
+    archiveSha256: hash(archive),
+    archiveBytes: archive.length,
+  };
   const manifestPath = path.join(dir, 'manifest.json');
   const save = async value => writeFile(manifestPath, JSON.stringify(value));
   await save(manifest);

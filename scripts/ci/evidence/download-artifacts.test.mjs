@@ -1,30 +1,61 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertTraceArtifact, downloadArtifact, extractArtifactFiles, extractJsonEntry, readArtifactFiles, readBrowserArtifact, selectedArtifacts, validateZipEntryPath } from './download-artifacts.mjs';
+import {
+  assertTraceArtifact,
+  downloadArtifact,
+  extractArtifactFiles,
+  extractJsonEntry,
+  readArtifactFiles,
+  readBrowserArtifact,
+  selectedArtifacts,
+  validateZipEntryPath,
+} from './download-artifacts.mjs';
 
 const identity = { runId: '123', sourceSha: 'a'.repeat(40) };
 const bytes = Buffer.from('archive');
 const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-const artifact = { id: 10, name: 'ci-evidence-browser-full-ui-v1', workflow_run: { id: 123, head_sha: identity.sourceSha }, expired: false, digest, size_in_bytes: bytes.length };
+const artifact = {
+  id: 10,
+  name: 'ci-evidence-browser-full-ui-v1',
+  workflow_run: { id: 123, head_sha: identity.sourceSha },
+  expired: false,
+  digest,
+  size_in_bytes: bytes.length,
+};
 const inventory = { identity, artifacts: [artifact, { ...artifact, id: 20 }] };
 
 /** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */
 const rejectsWith = message => error => error.message.split('\n')[0] === message;
 
 test('selected artifacts are rejected with a reason for every single mismatched inventory, selection or artifact field', () => {
-  const pick = (artifacts, ids = [10], kind = 'evidence', inv = { identity, artifacts }) => () => selectedArtifacts(inv, ids, identity, kind);
+  const pick =
+    (artifacts, ids = [10], kind = 'evidence', inv = { identity, artifacts }) =>
+    () =>
+      selectedArtifacts(inv, ids, identity, kind);
   const planArtifact = { ...artifact, id: 11, name: 'ci-plan' };
   assert.deepEqual(pick([planArtifact], [11], 'plan')(), [planArtifact]);
-  assert.deepEqual(selectedArtifacts(inventory, [10], identity, 'evidence'), [artifact], 'the exact ID is retained beside a same-name artifact');
+  assert.deepEqual(
+    selectedArtifacts(inventory, [10], identity, 'evidence'),
+    [artifact],
+    'the exact ID is retained beside a same-name artifact',
+  );
   const cases = [
     ['kind', pick([artifact], [10], 'other'), 'Invalid artifact kind'],
-    ['inventory run', pick([artifact], [10], 'evidence', { identity: { ...identity, runId: '124' }, artifacts: [artifact] }), 'Inventory run mismatch'],
-    ['inventory source', pick([artifact], [10], 'evidence', { identity: { ...identity, sourceSha: 'b'.repeat(40) }, artifacts: [artifact] }), 'Inventory source mismatch'],
+    [
+      'inventory run',
+      pick([artifact], [10], 'evidence', { identity: { ...identity, runId: '124' }, artifacts: [artifact] }),
+      'Inventory run mismatch',
+    ],
+    [
+      'inventory source',
+      pick([artifact], [10], 'evidence', { identity: { ...identity, sourceSha: 'b'.repeat(40) }, artifacts: [artifact] }),
+      'Inventory source mismatch',
+    ],
     ['inventory artifacts', pick(undefined, [10], 'evidence', { identity, artifacts: {} }), 'Invalid artifact inventory'],
     ['no ids', pick([artifact], []), 'Invalid selected artifact IDs'],
     ['non-positive id', pick([artifact], [-1]), 'Invalid selected artifact IDs'],
@@ -47,9 +78,11 @@ test('selected artifacts are rejected with a reason for every single mismatched 
 
 test('artifact download rejects every single malformed input, redirect, timeout, size and digest', async () => {
   const redirect = new Response(null, { status: 302, headers: { location: 'https://storage.example/archive' } });
-  const storage = body => async url => String(url).startsWith('https://api.github.com/') ? redirect.clone() : body();
-  const download = (changes = {}, { repository = 'yohn-jp/codexia', token = 'token', request = storage(() => new Response(bytes)), limits } = {}) =>
-    () => downloadArtifact({ ...artifact, ...changes }, repository, token, request, limits);
+  const storage = body => async url => (String(url).startsWith('https://api.github.com/') ? redirect.clone() : body());
+  const download =
+    (changes = {}, { repository = 'yohn-jp/codexia', token = 'token', request = storage(() => new Response(bytes)), limits } = {}) =>
+    () =>
+      downloadArtifact({ ...artifact, ...changes }, repository, token, request, limits);
   assert.deepEqual(await download()(), bytes);
   const cases = [
     ['repository', download({}, { repository: 'not a repository' }), /^The input did not match the regular expression/],
@@ -59,26 +92,45 @@ test('artifact download rejects every single malformed input, redirect, timeout,
     ['artifact size', download({ size_in_bytes: 0 }), /^The expression evaluated to a falsy value/],
     ['archive limit', download({}, { limits: { maxArchive: 3 } }), /^The expression evaluated to a falsy value/],
     ['redirect status', download({}, { request: async () => new Response(null, { status: 200 }) }), /^Artifact 10 redirect unavailable/],
-    ['redirect scheme', download({}, { request: async () => new Response(null, { status: 302, headers: { location: 'http://storage.example/archive' } }) }),
-      /^Invalid artifact download redirect/],
-    ['redirect credentials', download({}, { request: async () => new Response(null, { status: 302, headers: { location: 'https://user:pass@storage.example/archive' } }) }),
-      /^Invalid artifact download redirect/],
+    [
+      'redirect scheme',
+      download({}, { request: async () => new Response(null, { status: 302, headers: { location: 'http://storage.example/archive' } }) }),
+      /^Invalid artifact download redirect/,
+    ],
+    [
+      'redirect credentials',
+      download(
+        {},
+        { request: async () => new Response(null, { status: 302, headers: { location: 'https://user:pass@storage.example/archive' } }) },
+      ),
+      /^Invalid artifact download redirect/,
+    ],
     ['download timeout', download({}, { limits: { downloadTimeoutMs: 0 } }), /^Invalid artifact download timeout/],
     ['download timeout too long', download({}, { limits: { downloadTimeoutMs: 300_001 } }), /^Invalid artifact download timeout/],
     ['download failed', download({}, { request: storage(() => new Response(null, { status: 500 })) }), /^Artifact 10 download failed/],
-    ['declared size exceeded', download({}, { request: storage(() => new Response(Buffer.concat([bytes, bytes]))) }), /^Artifact exceeds declared size/],
+    [
+      'declared size exceeded',
+      download({}, { request: storage(() => new Response(Buffer.concat([bytes, bytes]))) }),
+      /^Artifact exceeds declared size/,
+    ],
     ['size mismatch', download({}, { request: storage(() => new Response(Buffer.from('arc'))) }), /^Artifact size mismatch/],
     ['digest mismatch', download({}, { request: storage(() => new Response(Buffer.from('archivE'))) }), /^Artifact digest mismatch/],
   ];
   for (const [label, run, pattern] of cases) await assert.rejects(run(), error => pattern.test(error.message), label);
-  await assert.rejects(download({}, { request: async () => new Response(null, { status: 404 }) })(), error => error.status === 404, 'missing artifact');
+  await assert.rejects(
+    download({}, { request: async () => new Response(null, { status: 404 }) })(),
+    error => error.status === 404,
+    'missing artifact',
+  );
 });
 
 test('Octokit artifact download validates bytes and isolates the GitHub read token', async () => {
   const requests = [];
   const request = async (url, options) => {
     requests.push({ url, options });
-    return requests.length === 1 ? new Response(null, { status: 302, headers: { location: 'https://storage.example/temporary?signature=secret' } }) : new Response(bytes);
+    return requests.length === 1
+      ? new Response(null, { status: 302, headers: { location: 'https://storage.example/temporary?signature=secret' } })
+      : new Response(bytes);
   };
   assert.deepEqual(await downloadArtifact(artifact, 'yohn-jp/codexia', 'test-token', request), bytes);
   assert.equal(String(requests[0].url), 'https://api.github.com/repos/yohn-jp/codexia/actions/artifacts/10/zip');
@@ -88,7 +140,7 @@ test('Octokit artifact download validates bytes and isolates the GitHub read tok
   assert.equal(requests[1].options.redirect, 'error');
 });
 
-test('certification materializes only the selected plan and reports for one or many groups', async (t) => {
+test('certification materializes only the selected plan and reports for one or many groups', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'codexia-exact-evidence-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const { downloadSelectedArtifacts } = await import('./download-artifacts.mjs');
@@ -117,9 +169,18 @@ test('certification materializes only the selected plan and reports for one or m
   const traceGroup = { group: 'types-trace', sha: identity.sourceSha, workflowRunId: 123, workflowAttempt: 2, workflowJob: 'types' };
   const trace = {
     source: { sourceSha: identity.sourceSha, worktreeClean: true },
-    execution: { status: 'IN_PROGRESS', repository: 'yohn-jp/codexia', sourceSha: identity.sourceSha, runId: '123',
-      runAttempt: 2, job: 'types', task: 'requirements-trace', runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/123' },
-    requiredCaseIds: ['TEST-TRC-01-001'], caseExecutions: [{ testId: 'TEST-TRC-01-001', result: 'PASSED' }],
+    execution: {
+      status: 'IN_PROGRESS',
+      repository: 'yohn-jp/codexia',
+      sourceSha: identity.sourceSha,
+      runId: '123',
+      runAttempt: 2,
+      job: 'types',
+      task: 'requirements-trace',
+      runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/123',
+    },
+    requiredCaseIds: ['TEST-TRC-01-001'],
+    caseExecutions: [{ testId: 'TEST-TRC-01-001', result: 'PASSED' }],
     obligationTrace: { rows: [] },
   };
   const tracePath = 'requirements-trace/strictdoc/trace-report.json';
@@ -137,7 +198,9 @@ test('certification materializes only the selected plan and reports for one or m
   let peak = 0;
   const options = {
     inventory: { identity, artifacts: [selectedPlan, selectedReport, olderReport, retainedReport, selectedTrace, missingTrace] },
-    identity, repository: 'yohn-jp/codexia', token: 'fixture-token',
+    identity,
+    repository: 'yohn-jp/codexia',
+    token: 'fixture-token',
     async request(url) {
       const { hostname, pathname } = new URL(String(url));
       if (hostname === 'api.github.com') {
@@ -162,12 +225,17 @@ test('certification materializes only the selected plan and reports for one or m
     const directory = path.join(root, `evidence-${ids.length}`);
     await downloadSelectedArtifacts({ ...options, ids, kind: 'evidence', directory });
     const groups = ids.length === 1 ? ['browser-full-ui-v1'] : ['browser-full-ui-v1', 'unit-core'];
-    assert.deepEqual((await readdir(directory)).sort(), groups.map(group => `ci-evidence-${group}`));
+    assert.deepEqual(
+      (await readdir(directory)).sort(),
+      groups.map(group => `ci-evidence-${group}`),
+    );
     for (const group of groups) {
       const groupDirectory = path.join(directory, `ci-evidence-${group}`);
       assert.deepEqual(await readdir(groupDirectory), ['report.json']);
-      assert.deepEqual(JSON.parse(await readFile(path.join(groupDirectory, 'report.json'), 'utf8')),
-        { group, workflowAttempt: group === 'unit-core' ? 1 : 2 });
+      assert.deepEqual(JSON.parse(await readFile(path.join(groupDirectory, 'report.json'), 'utf8')), {
+        group,
+        workflowAttempt: group === 'unit-core' ? 1 : 2,
+      });
     }
   }
   const traceDirectory = path.join(root, 'evidence-trace');
@@ -175,26 +243,55 @@ test('certification materializes only the selected plan and reports for one or m
   assert.equal(peak, 2, 'Selected archives overlap within the two-download bound');
   assert.deepEqual(await readdir(path.join(traceDirectory, selectedTrace.name)), ['report.json']);
   const partial = path.join(root, 'invalid-batch');
-  await assert.rejects(downloadSelectedArtifacts({ ...options, ids: [5, 2, 3], kind: 'evidence', directory: partial }),
-    /Missing required JSON entry/);
+  await assert.rejects(
+    downloadSelectedArtifacts({ ...options, ids: [5, 2, 3], kind: 'evidence', directory: partial }),
+    /Missing required JSON entry/,
+  );
   assert.deepEqual(await readdir(partial), [selectedReport.name], 'Only the valid sibling finished before rejection');
   assert.deepEqual(requestedIds, [1, 2, 2, 3, 2, 3, 4, 5, 2], 'The next batch was not started');
-  await assert.rejects(downloadSelectedArtifacts({ ...options, ids: [2], kind: 'evidence', directory: partial }),
-    { code: 'EEXIST' }, 'A second writer cannot overwrite existing evidence');
+  await assert.rejects(
+    downloadSelectedArtifacts({ ...options, ids: [2], kind: 'evidence', directory: partial }),
+    { code: 'EEXIST' },
+    'A second writer cannot overwrite existing evidence',
+  );
 });
 
 test('trace proof is rejected with a reason for every single stale, foreign, skipped or unmapped field', () => {
   const repository = 'yohn-jp/codexia';
   const group = { group: 'types-trace', sha: identity.sourceSha, workflowRunId: 123, workflowAttempt: 2, workflowJob: 'types' };
-  const execution = { status: 'IN_PROGRESS', repository, sourceSha: identity.sourceSha, runId: '123',
-    runAttempt: 2, job: 'types', task: 'requirements-trace', runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/123' };
+  const execution = {
+    status: 'IN_PROGRESS',
+    repository,
+    sourceSha: identity.sourceSha,
+    runId: '123',
+    runAttempt: 2,
+    job: 'types',
+    task: 'requirements-trace',
+    runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/123',
+  };
   const testId = 'TEST-TRC-01-001';
-  const run = { testId, repository, sourceSha: identity.sourceSha, runId: '123', attempt: 2,
-    job: 'types', task: 'requirements-trace', url: execution.runUrl, result: 'PASS' };
-  const report = { source: { sourceSha: identity.sourceSha, worktreeClean: true }, execution,
-    requiredCaseIds: [testId], caseExecutions: [{ testId, result: 'PASSED' }],
-    obligationTrace: { rows: [{ testIds: [testId], exactRuns: [run] }] } };
-  const check = (trace, producer = group) => () => assertTraceArtifact(trace, producer, identity, repository);
+  const run = {
+    testId,
+    repository,
+    sourceSha: identity.sourceSha,
+    runId: '123',
+    attempt: 2,
+    job: 'types',
+    task: 'requirements-trace',
+    url: execution.runUrl,
+    result: 'PASS',
+  };
+  const report = {
+    source: { sourceSha: identity.sourceSha, worktreeClean: true },
+    execution,
+    requiredCaseIds: [testId],
+    caseExecutions: [{ testId, result: 'PASSED' }],
+    obligationTrace: { rows: [{ testIds: [testId], exactRuns: [run] }] },
+  };
+  const check =
+    (trace, producer = group) =>
+    () =>
+      assertTraceArtifact(trace, producer, identity, repository);
   const withRows = rows => ({ ...report, obligationTrace: { rows } });
   assert.doesNotThrow(check(report));
   const cases = [
@@ -204,18 +301,44 @@ test('trace proof is rejected with a reason for every single stale, foreign, ski
     ['producer attempt', check(report, { ...group, workflowAttempt: 0 }), 'Invalid trace evidence attempt'],
     ['producer job', check(report, { ...group, workflowJob: 'unit' }), 'Trace evidence producer job mismatch'],
     ['report source', check({ ...report, source: { ...report.source, sourceSha: 'b'.repeat(40) } }), 'Trace report source mismatch'],
-    ['dirty checkout', check({ ...report, source: { ...report.source, worktreeClean: false } }), 'Trace report must come from a clean checkout'],
+    [
+      'dirty checkout',
+      check({ ...report, source: { ...report.source, worktreeClean: false } }),
+      'Trace report must come from a clean checkout',
+    ],
     ['execution identity', check({ ...report, execution: { ...execution, runAttempt: 1 } }), 'Trace report execution identity mismatch'],
-    ['execution repository', check({ ...report, execution: { ...execution, repository: 'foreign/repo' } }), 'Trace report execution identity mismatch'],
+    [
+      'execution repository',
+      check({ ...report, execution: { ...execution, repository: 'foreign/repo' } }),
+      'Trace report execution identity mismatch',
+    ],
     ['case executions', check({ ...report, caseExecutions: undefined }), 'Trace report lacks case execution evidence'],
     ['required cases', check({ ...report, requiredCaseIds: [] }), 'Trace report lacks case execution evidence'],
-    ['duplicate case', check({ ...report, caseExecutions: [{ testId, result: 'PASSED' }, { testId, result: 'PASSED' }] }), 'Trace report contains duplicate TEST IDs'],
+    [
+      'duplicate case',
+      check({
+        ...report,
+        caseExecutions: [
+          { testId, result: 'PASSED' },
+          { testId, result: 'PASSED' },
+        ],
+      }),
+      'Trace report contains duplicate TEST IDs',
+    ],
     ['skipped case', check({ ...report, caseExecutions: [{ testId, result: 'SKIPPED' }] }), `Required trace case did not pass: ${testId}`],
     ['obligation rows', check({ ...report, obligationTrace: {} }), 'Trace report lacks obligation mappings'],
-    ['verified obligation', check(withRows([{ status: 'VERIFIED', testIds: [testId], exactRuns: [run] }])), 'Trace execution cannot certify a product obligation'],
+    [
+      'verified obligation',
+      check(withRows([{ status: 'VERIFIED', testIds: [testId], exactRuns: [run] }])),
+      'Trace execution cannot certify a product obligation',
+    ],
     ['unknown case', check(withRows([{ testIds: ['TEST-TRC-01-404'], exactRuns: [] }])), 'Obligation refers to an unknown case execution'],
     ['exact run set', check(withRows([{ testIds: [testId], exactRuns: [] }])), 'Obligation exact-run cases do not match observed passes'],
-    ['exact run reference', check(withRows([{ testIds: [testId], exactRuns: [{ ...run, attempt: 1 }] }])), 'Obligation exact-run reference mismatch'],
+    [
+      'exact run reference',
+      check(withRows([{ testIds: [testId], exactRuns: [{ ...run, attempt: 1 }] }])),
+      'Obligation exact-run reference mismatch',
+    ],
   ];
   for (const [label, run, message] of cases) assert.throws(run, rejectsWith(message), label);
 });
@@ -243,8 +366,13 @@ test('browser evidence is rejected for an unknown group and for a coverage entry
 
 test('the evidence downloader entry point refuses to run without its exact run, source, paths and artifact IDs', () => {
   const script = path.join(path.dirname(new URL(import.meta.url).pathname), 'download-artifacts.mjs');
-  const complete = { GITHUB_RUN_ID: '123', CODEXIA_EXPECTED_SHA: 'a'.repeat(40), CODEXIA_CI_INVENTORY_PATH: '/nonexistent/inventory.json',
-    CODEXIA_CI_ARTIFACT_DIR: '/nonexistent/output', CODEXIA_CI_ARTIFACT_IDS: '10,11' };
+  const complete = {
+    GITHUB_RUN_ID: '123',
+    CODEXIA_EXPECTED_SHA: 'a'.repeat(40),
+    CODEXIA_CI_INVENTORY_PATH: '/nonexistent/inventory.json',
+    CODEXIA_CI_ARTIFACT_DIR: '/nonexistent/output',
+    CODEXIA_CI_ARTIFACT_IDS: '10,11',
+  };
   const run = changes => {
     const result = spawnSync(process.execPath, [script], { env: { PATH: process.env.PATH, ...complete, ...changes }, encoding: 'utf8' });
     return { status: result.status, stderr: result.stderr };
@@ -273,20 +401,26 @@ test('frontend ZIP extraction refuses an archive without files and a destination
   await mkdir(path.join(root, 'only-directory/empty'), { recursive: true });
   execFileSync('zip', ['-q', '-r', 'directories.zip', 'empty'], { cwd: path.join(root, 'only-directory') });
   const directoriesOnly = await readFile(path.join(root, 'only-directory/directories.zip'));
-  await assert.rejects(extractArtifactFiles(directoriesOnly, path.join(root, 'out-directories')), rejectsWith('ZIP archive contains no files'));
+  await assert.rejects(
+    extractArtifactFiles(directoriesOnly, path.join(root, 'out-directories')),
+    rejectsWith('ZIP archive contains no files'),
+  );
   await mkdir(path.join(root, 'with-file'));
   await writeFile(path.join(root, 'with-file/index.html'), '<!doctype html>');
   execFileSync('zip', ['-q', 'files.zip', 'index.html'], { cwd: path.join(root, 'with-file') });
   const withFile = await readFile(path.join(root, 'with-file/files.zip'));
   await mkdir(path.join(root, 'real-empty'));
   await symlink(path.join(root, 'real-empty'), path.join(root, 'linked'));
-  await assert.rejects(extractArtifactFiles(withFile, path.join(root, 'linked')), rejectsWith('ZIP extraction destination must be a real directory'));
+  await assert.rejects(
+    extractArtifactFiles(withFile, path.join(root, 'linked')),
+    rejectsWith('ZIP extraction destination must be a real directory'),
+  );
   assert.deepEqual(await readdir(path.join(root, 'real-empty')), []);
   await extractArtifactFiles(withFile, path.join(root, 'out'));
   assert.equal(await readFile(path.join(root, 'out/index.html'), 'utf8'), '<!doctype html>');
 });
 
-test('extracts only one requested JSON entry and rejects missing or malformed JSON', async (t) => {
+test('extracts only one requested JSON entry and rejects missing or malformed JSON', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'codexia-ci-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(path.join(dir, 'report.json'), '{"group":"browser-full-ui-v1"}');
@@ -294,7 +428,10 @@ test('extracts only one requested JSON entry and rejects missing or malformed JS
   execFileSync('zip', ['-q', 'artifact.zip', 'report.json', 'extra.txt'], { cwd: dir });
   const zip = await readFile(path.join(dir, 'artifact.zip'));
   assert.equal((await extractJsonEntry(zip, 'report.json')).toString(), '{"group":"browser-full-ui-v1"}');
-  for (const [offset, diagnostic] of [[6, /Multi-disk/], [8, /entry count/]]) {
+  for (const [offset, diagnostic] of [
+    [6, /Multi-disk/],
+    [8, /entry count/],
+  ]) {
     const broken = Buffer.from(zip);
     broken.writeUInt16LE(1, broken.length - 22 + offset);
     await assert.rejects(extractJsonEntry(broken, 'report.json'), diagnostic);
@@ -307,53 +444,56 @@ test('extracts only one requested JSON entry and rejects missing or malformed JS
 
 test('profile ZIP extracts stored and deflated JSON and rejects truncated archives', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'codexia-profile-zip-'));
-  t.after(() => rm(dir, {recursive:true,force:true}));
-  const data = JSON.stringify({files:Array.from({length:100},(_,i)=>'profile output '+i)});
-  await writeFile(path.join(dir,'profile-build.json'),data);
-  await writeFile(path.join(dir,'extra.txt'),'not profile data');
-  for(const method of ['-0','-9']){
-    execFileSync('zip',['-q',method,'profile'+method+'.zip','profile-build.json','extra.txt'],{cwd:dir});
-    const bytes=await readFile(path.join(dir,'profile'+method+'.zip'));
-    assert.equal((await extractJsonEntry(bytes,'profile-build.json')).toString(),data);
-    const broken=Buffer.from(bytes);
-    broken.writeUInt32LE(0xffffffff,broken.length-22+16);
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const data = JSON.stringify({ files: Array.from({ length: 100 }, (_, i) => 'profile output ' + i) });
+  await writeFile(path.join(dir, 'profile-build.json'), data);
+  await writeFile(path.join(dir, 'extra.txt'), 'not profile data');
+  for (const method of ['-0', '-9']) {
+    execFileSync('zip', ['-q', method, 'profile' + method + '.zip', 'profile-build.json', 'extra.txt'], { cwd: dir });
+    const bytes = await readFile(path.join(dir, 'profile' + method + '.zip'));
+    assert.equal((await extractJsonEntry(bytes, 'profile-build.json')).toString(), data);
+    const broken = Buffer.from(bytes);
+    broken.writeUInt32LE(0xffffffff, broken.length - 22 + 16);
     await assert.rejects(extractJsonEntry(broken, 'profile-build.json'), /directory|entry|ZIP/i);
-    await assert.rejects(extractJsonEntry(bytes.subarray(0,bytes.length-8), 'profile-build.json'), /directory|ZIP/i);
+    await assert.rejects(extractJsonEntry(bytes.subarray(0, bytes.length - 8), 'profile-build.json'), /directory|ZIP/i);
   }
 });
 
-test('verified frontend ZIP extraction writes only safe regular files into an empty destination',async t=>{
-  const dir=await mkdtemp(path.join(tmpdir(),'codexia-frontend-zip-'));
-  t.after(()=>rm(dir,{recursive:true,force:true}));
-  await mkdir(path.join(dir,'desktop','assets'),{recursive:true});
-  await writeFile(path.join(dir,'desktop','update-identity.json'),'{}');
-  await writeFile(path.join(dir,'desktop','assets','app.js'),'export {};');
-  execFileSync('zip',['-q','-r','frontend.zip','desktop'],{cwd:dir});
-  const archive=await readFile(path.join(dir,'frontend.zip'));
+test('verified frontend ZIP extraction writes only safe regular files into an empty destination', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'codexia-frontend-zip-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(path.join(dir, 'desktop', 'assets'), { recursive: true });
+  await writeFile(path.join(dir, 'desktop', 'update-identity.json'), '{}');
+  await writeFile(path.join(dir, 'desktop', 'assets', 'app.js'), 'export {};');
+  execFileSync('zip', ['-q', '-r', 'frontend.zip', 'desktop'], { cwd: dir });
+  const archive = await readFile(path.join(dir, 'frontend.zip'));
   const snapshot = await readArtifactFiles(archive);
-  assert.deepEqual(snapshot, new Map([
-    ['desktop/update-identity.json', Buffer.from('{}')],
-    ['desktop/assets/app.js', Buffer.from('export {};')],
-  ]));
-  const destination=path.join(dir,'out');
-  const written=await extractArtifactFiles(archive,destination);
-  assert.deepEqual(written.sort(),['desktop/assets/app.js','desktop/update-identity.json']);
-  assert.equal(await readFile(path.join(destination,'desktop','assets','app.js'),'utf8'),'export {};');
-  await assert.rejects(extractArtifactFiles(archive,destination),/must be empty/);
-  for(const name of ['../outside.txt','/etc/passwd','C:/outside.txt','desktop\\..\\outside.txt','desktop//empty.txt']){
-    assert.throws(()=>validateZipEntryPath(name),/Unsafe ZIP entry path/);
+  assert.deepEqual(
+    snapshot,
+    new Map([
+      ['desktop/update-identity.json', Buffer.from('{}')],
+      ['desktop/assets/app.js', Buffer.from('export {};')],
+    ]),
+  );
+  const destination = path.join(dir, 'out');
+  const written = await extractArtifactFiles(archive, destination);
+  assert.deepEqual(written.sort(), ['desktop/assets/app.js', 'desktop/update-identity.json']);
+  assert.equal(await readFile(path.join(destination, 'desktop', 'assets', 'app.js'), 'utf8'), 'export {};');
+  await assert.rejects(extractArtifactFiles(archive, destination), /must be empty/);
+  for (const name of ['../outside.txt', '/etc/passwd', 'C:/outside.txt', 'desktop\\..\\outside.txt', 'desktop//empty.txt']) {
+    assert.throws(() => validateZipEntryPath(name), /Unsafe ZIP entry path/);
   }
 });
 
-test('frontend ZIP extraction rejects symbolic links',async t=>{
-  const dir=await mkdtemp(path.join(tmpdir(),'codexia-frontend-link-'));
-  t.after(()=>rm(dir,{recursive:true,force:true}));
-  await writeFile(path.join(dir,'target.js'),'export {};');
-  await symlink('target.js',path.join(dir,'linked.js'));
-  execFileSync('zip',['-q','-y','frontend.zip','linked.js'],{cwd:dir});
-  const archive=await readFile(path.join(dir,'frontend.zip'));
-  await assert.rejects(extractArtifactFiles(archive,path.join(dir,'out')),/symlinks and special files/);
-  await assert.rejects(readArtifactFiles(archive),/symlinks and special files/);
+test('frontend ZIP extraction rejects symbolic links', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'codexia-frontend-link-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, 'target.js'), 'export {};');
+  await symlink('target.js', path.join(dir, 'linked.js'));
+  execFileSync('zip', ['-q', '-y', 'frontend.zip', 'linked.js'], { cwd: dir });
+  const archive = await readFile(path.join(dir, 'frontend.zip'));
+  await assert.rejects(extractArtifactFiles(archive, path.join(dir, 'out')), /symlinks and special files/);
+  await assert.rejects(readArtifactFiles(archive), /symlinks and special files/);
 });
 
 test('JSON and frontend artifact extraction reject files with an incorrect CRC', async t => {
@@ -399,7 +539,10 @@ test('evidence JSON retains the report when accompanying trace diagnostics excee
 test('frontend ZIP extraction rejects case and Unicode path collisions', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'codexia-zip-collisions-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  for (const [index, names] of [['Entry.js', 'entry.js'], ['café.js', 'cafe\u0301.js']].entries()) {
+  for (const [index, names] of [
+    ['Entry.js', 'entry.js'],
+    ['café.js', 'cafe\u0301.js'],
+  ].entries()) {
     for (const name of names) await writeFile(path.join(directory, name), 'export {};');
     const filename = `archive-${index}.zip`;
     execFileSync('zip', ['-q', filename, ...names], { cwd: directory });
@@ -418,7 +561,10 @@ test('frontend ZIP extraction bounds both compressed and expanded archive size',
   const destination = path.join(directory, 'out');
   await assert.rejects(extractArtifactFiles(archive, destination, { maxArchive: archive.length - 1 }), /archive|limit/i);
   await assert.rejects(extractArtifactFiles(archive, destination, { maxUncompressed: 2047 }), /size|limit/i);
-  assert.deepEqual((await extractArtifactFiles(archive, path.join(directory, 'valid'), { maxUncompressed: 2048 })).sort(), ['one.txt', 'two.txt']);
+  assert.deepEqual((await extractArtifactFiles(archive, path.join(directory, 'valid'), { maxUncompressed: 2048 })).sort(), [
+    'one.txt',
+    'two.txt',
+  ]);
 
   // An inflated entry must still observe the output limit when it declares less.
   const undersized = Buffer.from(archive);

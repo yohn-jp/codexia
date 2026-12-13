@@ -27,8 +27,10 @@ export function selectLatestJobArtifact(artifactName, jobName, artifacts, jobs, 
   assert.equal(typeof job.completed_at, 'string', `Workflow job completion time is missing: ${jobName}`);
   const jobStartedAt = Date.parse(job.started_at);
   const jobCompletedAt = Date.parse(job.completed_at);
-  assert.ok(Number.isFinite(jobStartedAt) && Number.isFinite(jobCompletedAt) && jobStartedAt <= jobCompletedAt,
-    `Workflow job time window is invalid: ${jobName}`);
+  assert.ok(
+    Number.isFinite(jobStartedAt) && Number.isFinite(jobCompletedAt) && jobStartedAt <= jobCompletedAt,
+    `Workflow job time window is invalid: ${jobName}`,
+  );
 
   const candidates = [];
   for (const value of artifacts) {
@@ -41,7 +43,10 @@ export function selectLatestJobArtifact(artifactName, jobName, artifacts, jobs, 
     const createdAt = Date.parse(artifact.created_at);
     assert.ok(Number.isFinite(createdAt), `Artifact creation time is invalid for ${artifactName}`);
     const workflowRun = artifact.workflow_run;
-    assert.ok(workflowRun && typeof workflowRun === 'object' && !Array.isArray(workflowRun), `Artifact run binding is missing for ${artifactName}`);
+    assert.ok(
+      workflowRun && typeof workflowRun === 'object' && !Array.isArray(workflowRun),
+      `Artifact run binding is missing for ${artifactName}`,
+    );
     assert.equal(String(workflowRun.id), String(identity.runId), `Artifact belongs to a different workflow run: ${artifactName}`);
     assert.equal(workflowRun.head_sha, identity.sourceSha, `Artifact source SHA mismatch: ${artifactName}`);
     if (createdAt >= jobStartedAt && createdAt <= jobCompletedAt) candidates.push({ artifact, createdAt });
@@ -95,9 +100,16 @@ export async function resolveProducerJobAttempts(jobs, run, listAttemptJobs, pro
   for (let attempt = 1; attempt <= run.run_attempt; attempt++) {
     const history = normalizeVerificationJobs(await listAttemptJobs(run.id, attempt));
     for (const job of successful) {
-      const matches = history.filter(old => old.name === job.name && old.head_sha === job.head_sha &&
-        String(old.run_id) === String(job.run_id) && old.status === job.status && old.conclusion === job.conclusion &&
-        old.started_at === job.started_at && old.completed_at === job.completed_at);
+      const matches = history.filter(
+        old =>
+          old.name === job.name &&
+          old.head_sha === job.head_sha &&
+          String(old.run_id) === String(job.run_id) &&
+          old.status === job.status &&
+          old.conclusion === job.conclusion &&
+          old.started_at === job.started_at &&
+          old.completed_at === job.completed_at,
+      );
       assert.ok(matches.length <= 1, 'Ambiguous producer execution window: ' + job.name);
       if (matches.length === 1 && !windows.has(job.name)) {
         assert.equal(matches[0].run_attempt, attempt, 'Producer attempt history mismatch: ' + job.name);

@@ -4,8 +4,12 @@ import { collectRunnerObservation } from './runner-observation.mjs';
 
 test('runner observation records bounded metrics without dumping environment or inventing unavailable data', () => {
   const report = collectRunnerObservation('before', {
-    env: { CODEXIA_EXPECTED_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '42', CODEXIA_CI_BROWSER_GROUP: 'core-reference',
-      SECRET_TOKEN: 'never-export-this' },
+    env: {
+      CODEXIA_EXPECTED_SHA: 'a'.repeat(40),
+      GITHUB_RUN_ID: '42',
+      CODEXIA_CI_BROWSER_GROUP: 'core-reference',
+      SECRET_TOKEN: 'never-export-this',
+    },
     now: () => new Date('2026-11-25T00:00:00Z'),
     read: file => {
       if (file.endsWith('cpu.max')) return '200000 100000\n';

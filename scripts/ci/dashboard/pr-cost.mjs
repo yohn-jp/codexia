@@ -1,11 +1,11 @@
 // Read-only PR-wide CI accounting: unknown job inventories are never zero-cost.
 import { identity } from './collection.mjs';
 
-const measured = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+const measured = value => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
 
 export function summarizePrCost(number, inventory, revisions) {
-  if (!Number.isSafeInteger(number) || number < 1 || !Array.isArray(inventory) ||
-      !Array.isArray(revisions)) throw new Error('Invalid PR cost inputs');
+  if (!Number.isSafeInteger(number) || number < 1 || !Array.isArray(inventory) || !Array.isArray(revisions))
+    throw new Error('Invalid PR cost inputs');
   const runs = new Map();
   for (const run of inventory) {
     if (identity(run)?.number === number && Number.isSafeInteger(run.id) && run.id > 0) {
@@ -19,7 +19,9 @@ export function summarizePrCost(number, inventory, revisions) {
   }
   const results = { success: 0, failure: 0, cancelled: 0, inProgress: 0, other: 0 };
   const heads = new Set();
-  let measuredRuns = 0, measuredRunnerSeconds = 0, cancelledRunnerSeconds = 0;
+  let measuredRuns = 0,
+    measuredRunnerSeconds = 0,
+    cancelledRunnerSeconds = 0;
   for (const run of runs.values()) {
     const sha = identity(run)?.sha;
     if (sha) heads.add(sha);
@@ -35,8 +37,12 @@ export function summarizePrCost(number, inventory, revisions) {
     if (run.conclusion === 'cancelled') cancelledRunnerSeconds += duration;
   }
   return {
-    pr: number, headCount: heads.size, workflowCount: runs.size, results,
-    observedWorkflowCount: measuredRuns, unobservedWorkflowCount: runs.size - measuredRuns,
+    pr: number,
+    headCount: heads.size,
+    workflowCount: runs.size,
+    results,
+    observedWorkflowCount: measuredRuns,
+    unobservedWorkflowCount: runs.size - measuredRuns,
     runnerSecondsObservedLowerBound: measuredRuns ? measuredRunnerSeconds : null,
     cancelledRunnerSecondsObservedLowerBound: measuredRuns ? cancelledRunnerSeconds : null,
     completeRunnerAccounting: measuredRuns === runs.size && runs.size > 0,

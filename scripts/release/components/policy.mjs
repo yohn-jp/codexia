@@ -1,5 +1,5 @@
-import { REQUIRED_VERIFICATION_JOBS, VERIFICATION_LEAF_JOBS } from '../../ci/impact/contract.mjs';
 import { normalizeVerificationJobs } from '../../ci/evidence/job-name.mjs';
+import { REQUIRED_VERIFICATION_JOBS, VERIFICATION_LEAF_JOBS } from '../../ci/impact/contract.mjs';
 
 // Historical publication certificates may contain the retired supplemental lane.
 // Validate its original conclusion; this reader cannot select or execute it.
@@ -11,16 +11,31 @@ const DEPLOYMENT_FIXTURE_JOB = DEPLOYMENT_FIXTURE_CALLER + ' / Verify selected d
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 /** @param {unknown} value @returns {value is VerificationRun} */
 function runRecord(value) {
-  return record(value) && typeof value.id === 'number' && Number.isSafeInteger(value.id) && value.id > 0 &&
-    typeof value.head_sha === 'string' && typeof value.head_branch === 'string' && typeof value.event === 'string' &&
-    typeof value.status === 'string' && (typeof value.conclusion === 'string' || value.conclusion === null);
+  return (
+    record(value) &&
+    typeof value.id === 'number' &&
+    Number.isSafeInteger(value.id) &&
+    value.id > 0 &&
+    typeof value.head_sha === 'string' &&
+    typeof value.head_branch === 'string' &&
+    typeof value.event === 'string' &&
+    typeof value.status === 'string' &&
+    (typeof value.conclusion === 'string' || value.conclusion === null)
+  );
 }
 /** @param {unknown} runs @param {string} sha @returns {VerificationRun} */
 export function verifiedSourceRun(runs, sha) {
   if (!/^[a-f0-9]{40}$/.test(sha) || !Array.isArray(runs)) throw new Error('Invalid release source or verification response');
   for (const run of runs) {
-    if (runRecord(run) && run.head_sha === sha && run.head_branch === 'main' && run.event === 'push' &&
-        run.status === 'completed' && run.conclusion === 'success') return run;
+    if (
+      runRecord(run) &&
+      run.head_sha === sha &&
+      run.head_branch === 'main' &&
+      run.event === 'push' &&
+      run.status === 'completed' &&
+      run.conclusion === 'success'
+    )
+      return run;
   }
   throw new Error('Release source has no successful main verification');
 }
@@ -79,16 +94,24 @@ export function assertVerificationLeafJobs(jobs) {
 // GitHub emits these literal matrix-name placeholders when entire families are skipped.
 // The compact path requires positive certification-step evidence, never skipped status alone.
 export const REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
-  'full-model-oci', 'biome', 'unit-${{ matrix.group }}', 'types-${{ matrix.group }}',
-  'profile-core', 'profile-full', 'oci-${{ matrix.profile }}',
+  'full-model-oci',
+  'biome',
+  'unit-${{ matrix.group }}',
+  'types-${{ matrix.group }}',
+  'profile-core',
+  'profile-full',
+  'oci-${{ matrix.profile }}',
 ]);
 export const LEGACY_REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
-  'full-model-oci', 'biome', 'unit-${{ matrix.group }}', 'types-${{ matrix.group }}',
-  'build-${{ matrix.profile }}', 'oci-${{ matrix.profile }}', 'browser-${{ matrix.group }}',
+  'full-model-oci',
+  'biome',
+  'unit-${{ matrix.group }}',
+  'types-${{ matrix.group }}',
+  'build-${{ matrix.profile }}',
+  'oci-${{ matrix.profile }}',
+  'browser-${{ matrix.group }}',
 ]);
-export const ALLOWED_SKIPPED_VERIFICATION_JOBS = Object.freeze([
-  ...REUSED_MAIN_SKIPPED_JOBS, ...LEGACY_REUSED_MAIN_SKIPPED_JOBS,
-]);
+export const ALLOWED_SKIPPED_VERIFICATION_JOBS = Object.freeze([...REUSED_MAIN_SKIPPED_JOBS, ...LEGACY_REUSED_MAIN_SKIPPED_JOBS]);
 // Supplemental coverage is PR-only and must be skipped on a protected main push.
 // Its presence is optional for historical Verify runs; it is never a release prerequisite.
 const OPTIONAL_MAIN_COVERAGE_JOB = 'repowise-coverage';
@@ -104,13 +127,16 @@ export function assertVerificationJobs(jobs) {
   if (reuseSteps.length > 0 && reuseSteps.some(step => step.conclusion === 'success')) {
     if (reuseSteps.length !== 1 || reuseSteps[0]?.status !== 'completed') throw new Error('Ambiguous reused main certification');
     const normal = steps.filter(step => step.name === 'Certify every required exact-source matrix element');
-    if (normal.length !== 1 || normal[0]?.status !== 'completed' || normal[0]?.conclusion !== 'skipped') throw new Error('Conflicting main certification modes');
-    const hasProfileCallers = jobs.some(job => record(job) &&
-      (job.name === 'profile-core' || job.name === 'profile-full'));
+    if (normal.length !== 1 || normal[0]?.status !== 'completed' || normal[0]?.conclusion !== 'skipped')
+      throw new Error('Conflicting main certification modes');
+    const hasProfileCallers = jobs.some(job => record(job) && (job.name === 'profile-core' || job.name === 'profile-full'));
     const placeholders = hasProfileCallers ? REUSED_MAIN_SKIPPED_JOBS : LEGACY_REUSED_MAIN_SKIPPED_JOBS;
     assertNamedJobs(jobs, ['plan', 'certification'], [...placeholders, DEPLOYMENT_FIXTURE_CALLER, OPTIONAL_MAIN_COVERAGE_JOB]);
     const hasSkippedCoverage = jobs.some(job => record(job) && job.name === OPTIONAL_MAIN_COVERAGE_JOB);
-    if (jobs.filter(job => !record(job) || job.name !== DEPLOYMENT_FIXTURE_CALLER).length !== 2 + placeholders.length + Number(hasSkippedCoverage)) {
+    if (
+      jobs.filter(job => !record(job) || job.name !== DEPLOYMENT_FIXTURE_CALLER).length !==
+      2 + placeholders.length + Number(hasSkippedCoverage)
+    ) {
       throw new Error('Incomplete compact main verification inventory');
     }
     return;
@@ -118,7 +144,8 @@ export function assertVerificationJobs(jobs) {
   // Main Verify skips the PR-only call; the standalone workflow owns matching main pushes.
   const fixtureRan = jobs.some(job => record(job) && job.name === DEPLOYMENT_FIXTURE_JOB);
   const required = fixtureRan ? [...REQUIRED_VERIFICATION_JOBS, DEPLOYMENT_FIXTURE_JOB] : REQUIRED_VERIFICATION_JOBS;
-  const skipped = fixtureRan ? ['full-model-oci', OPTIONAL_MAIN_COVERAGE_JOB]
+  const skipped = fixtureRan
+    ? ['full-model-oci', OPTIONAL_MAIN_COVERAGE_JOB]
     : ['full-model-oci', DEPLOYMENT_FIXTURE_CALLER, OPTIONAL_MAIN_COVERAGE_JOB];
   assertNamedJobs(jobs, required, skipped);
 }
@@ -133,9 +160,15 @@ export function assertVerificationRunJobs(jobs, run) {
     throw new Error('Invalid Verify job inventory or workflow attempt');
   }
   for (const job of jobs) {
-    if (!record(job) || job.run_id !== run.id || job.head_sha !== run.head_sha ||
-        typeof job.run_attempt !== 'number' || !Number.isSafeInteger(job.run_attempt) ||
-        job.run_attempt < 1 || job.run_attempt > run.run_attempt) {
+    if (
+      !record(job) ||
+      job.run_id !== run.id ||
+      job.head_sha !== run.head_sha ||
+      typeof job.run_attempt !== 'number' ||
+      !Number.isSafeInteger(job.run_attempt) ||
+      job.run_attempt < 1 ||
+      job.run_attempt > run.run_attempt
+    ) {
       throw new Error('Verify job run, source or attempt mismatch');
     }
   }
@@ -176,8 +209,12 @@ export async function assertImageTagAbsent(response) {
   if (response.status !== 404) throw new Error(`Cannot establish OCI tag absence (HTTP ${response.status})`);
   /** @type {unknown} */
   const body = await response.json();
-  if (!record(body) || !Array.isArray(body.errors) || body.errors.length === 0 ||
-      !body.errors.every(error => record(error) && (error.code === 'MANIFEST_UNKNOWN' || error.code === 'NAME_UNKNOWN'))) {
+  if (
+    !record(body) ||
+    !Array.isArray(body.errors) ||
+    body.errors.length === 0 ||
+    !body.errors.every(error => record(error) && (error.code === 'MANIFEST_UNKNOWN' || error.code === 'NAME_UNKNOWN'))
+  ) {
     throw new Error('Registry did not confirm an absent OCI version tag');
   }
 }

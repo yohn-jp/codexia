@@ -1,19 +1,21 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { backendExpectedByHost, planFromObservations as observeWithContext } from './observe.mjs';
-import { baseQuadletNames, parsePreflightRequest, frontendCandidateSourceEligible } from './run.mjs';
+import { test } from 'node:test';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
+import { backendExpectedByHost, planFromObservations as observeWithContext } from './observe.mjs';
+import { baseQuadletNames, frontendCandidateSourceEligible, parsePreflightRequest } from './run.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
 const planFromObservations = evidence => observeWithContext({ ...evidence, context });
 
 test('R4 base observation excludes the separately managed setup and production API slot', () => {
-  assert.deepEqual([...baseQuadletNames], ['codexia.network', 'codexia-data.network',
-    'codexia-postgres.volume', 'codexia-data.volume', 'codexia-db.container']);
+  assert.deepEqual(
+    [...baseQuadletNames],
+    ['codexia.network', 'codexia-data.network', 'codexia-postgres.volume', 'codexia-data.volume', 'codexia-db.container'],
+  );
   assert.equal(baseQuadletNames.includes('codexia-api.container'), false);
 });
 
@@ -35,9 +37,15 @@ test('the host observation entrypoint loads from a clean checkout without eviden
       mkdirSync(dirname(target), { recursive: true });
       copyFileSync(new URL('../../../' + path, import.meta.url), target);
     }
-    execFileSync(process.execPath, ['--input-type=module', '--eval',
-      "const entry = await import('./scripts/deployment/preflight/run.mjs'); if (typeof entry.readLifecycleHost !== 'function') process.exit(1);"],
-    { cwd: root });
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        "const entry = await import('./scripts/deployment/preflight/run.mjs'); if (typeof entry.readLifecycleHost !== 'function') process.exit(1);",
+      ],
+      { cwd: root },
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -50,24 +58,54 @@ const schemaFingerprint = 'sha256:' + h('b');
 const schema = 'sha256:' + h('c');
 const image = c => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + h(c);
 function fixture() {
-  const identity = { format: 'codexia-backend-identity/v1', version: '1.0.0', sourceSha: 'a'.repeat(40),
-    profile: 'full', platform: 'linux/amd64', migrationFingerprint: schemaFingerprint,
-    apiEpoch: 2, persistenceFormat: 2 };
-  const frontend = { format: 'codexia-frontend-identity/v1', version: '1.0.0', sourceSha: 'f'.repeat(40),
-    profile: 'full', apiEpoch: 2 };
+  const identity = {
+    format: 'codexia-backend-identity/v1',
+    version: '1.0.0',
+    sourceSha: 'a'.repeat(40),
+    profile: 'full',
+    platform: 'linux/amd64',
+    migrationFingerprint: schemaFingerprint,
+    apiEpoch: 2,
+    persistenceFormat: 2,
+  };
+  const frontend = { format: 'codexia-frontend-identity/v1', version: '1.0.0', sourceSha: 'f'.repeat(40), profile: 'full', apiEpoch: 2 };
   const candidateBackend = { image: image('d'), identity, verifiedMainSha: 'a'.repeat(40) };
   return {
-    host: { format: 'codexia-lifecycle-host/v1', hostId: h('a'), M: 'ready', H: 'ready',
-      observedAt: now.toISOString(), topology: {}, transaction: null,
-      database: { state: 'initialized', clusterId: '123', schemaFingerprint, authState: 'ready',
-        authSchemaSha256: schema, ownerBindingSha256: 'sha256:' + h('d') },
-      backend: { state: 'running', writer: { image: image('d'), identity, authMode: 'better-auth' } } },
-    edge: { observedAt: now.toISOString(), origin: 'https://example.test', ingressDigest: 'sha256:' + h('e'),
-      deployment: { versionId: 'version-one' }, frontendState: 'running',
-      frontend, backend: { name: 'codexia', version: '1.0.0', profile: 'full', apiEpoch: 2, standaloneOAuth: true } },
-    hostPinSha256: h('f'), candidateBackend, candidateFrontend: { identity: frontend, artifactDigest: h('1'),
-      runId: 1, verifyRunId: 2, artifactId: 3 }, priorBackend: candidateBackend, authSchemas: [schema],
-    intent: 'update', window, now,
+    host: {
+      format: 'codexia-lifecycle-host/v1',
+      hostId: h('a'),
+      M: 'ready',
+      H: 'ready',
+      observedAt: now.toISOString(),
+      topology: {},
+      transaction: null,
+      database: {
+        state: 'initialized',
+        clusterId: '123',
+        schemaFingerprint,
+        authState: 'ready',
+        authSchemaSha256: schema,
+        ownerBindingSha256: 'sha256:' + h('d'),
+      },
+      backend: { state: 'running', writer: { image: image('d'), identity, authMode: 'better-auth' } },
+    },
+    edge: {
+      observedAt: now.toISOString(),
+      origin: 'https://example.test',
+      ingressDigest: 'sha256:' + h('e'),
+      deployment: { versionId: 'version-one' },
+      frontendState: 'running',
+      frontend,
+      backend: { name: 'codexia', version: '1.0.0', profile: 'full', apiEpoch: 2, standaloneOAuth: true },
+    },
+    hostPinSha256: h('f'),
+    candidateBackend,
+    candidateFrontend: { identity: frontend, artifactDigest: h('1'), runId: 1, verifyRunId: 2, artifactId: 3 },
+    priorBackend: candidateBackend,
+    authSchemas: [schema],
+    intent: 'update',
+    window,
+    now,
   };
 }
 function absentFrontend(f) {
@@ -85,9 +123,13 @@ test('a verified R2 restoration can only continue through an explicitly approved
   f.intent = 'restore';
   Object.assign(f.host.database, { databaseOid: '456', settingsSha256: h('e') });
   const ready = {
-    operationId: 'restore-20261124-01', evidenceSha256: h('2'),
-    release: { image: f.candidateBackend.image, sourceSha: f.candidateBackend.identity.sourceSha,
-      frontendArtifactSha256: f.candidateFrontend.artifactDigest },
+    operationId: 'restore-20261124-01',
+    evidenceSha256: h('2'),
+    release: {
+      image: f.candidateBackend.image,
+      sourceSha: f.candidateBackend.identity.sourceSha,
+      frontendArtifactSha256: f.candidateFrontend.artifactDigest,
+    },
     window: f.window,
   };
   f.host.recovery = ready;
@@ -118,8 +160,7 @@ test('observed pair: exact no-op, backend-only and frontend-only updates', () =>
   assert.equal(exact.plan.noOp, true);
   assert.equal(exact.plan.authorization, 'pending');
   assert.ok(!JSON.stringify(exact).includes('fixture-public-config'));
-  f.candidateBackend = { ...f.candidateBackend, image: image('9'),
-    identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
+  f.candidateBackend = { ...f.candidateBackend, image: image('9'), identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
   assert.deepEqual(planFromObservations(f).plan.observation.changeAxes, ['backend']);
   const ui = fixture();
   ui.candidateFrontend.identity = { ...ui.candidateFrontend.identity, version: '1.0.1' };
@@ -151,7 +192,8 @@ test('verified missing logical database selects approved fresh bootstrap, not an
 
 test('verified empty and partial infrastructure, owner setup, first activation and missing UI', () => {
   const f = fixture();
-  absentFrontend(f); absentBackend(f);
+  absentFrontend(f);
+  absentBackend(f);
   f.host.H = 'absent';
   f.host.database = { state: 'absent', authState: 'absent' };
   f.intent = 'install';
@@ -189,7 +231,8 @@ test('verified empty and partial infrastructure, owner setup, first activation a
 });
 test('an interrupted first initialization resumes only through the recorded intent of this database and image', () => {
   const f = fixture();
-  absentFrontend(f); absentBackend(f);
+  absentFrontend(f);
+  absentBackend(f);
   f.host.H = 'ready';
   f.host.database = { state: 'unconverged', authState: 'absent', clusterId: '123', databaseOid: '456' };
   f.intent = 'install';
@@ -208,8 +251,11 @@ test('an interrupted first initialization resumes only through the recorded inte
 });
 test('a database schema change is an approved axis of an ordinary update, never an unknown database', () => {
   const f = fixture();
-  f.candidateBackend = { image: image('9'), verifiedMainSha: 'b'.repeat(40),
-    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: 'sha256:' + h('9') } };
+  f.candidateBackend = {
+    image: image('9'),
+    verifiedMainSha: 'b'.repeat(40),
+    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: 'sha256:' + h('9') },
+  };
   const plan = planFromObservations(f).plan;
   assert.equal(plan.observation.state.D, 'compatible');
   assert.equal(plan.observation.state.B, 'compatible');
@@ -222,7 +268,12 @@ test('a database schema change is an approved axis of an ordinary update, never 
   assert.deepEqual(plan.blockers, ['approval-required']);
   // A source difference whose native plan has no step (formatting or comments only) needs no DDL approval.
   const withoutSteps = structuredClone(f);
-  withoutSteps.host.database.schemaPlan = { digest: 'sha256:' + h('7'), from: f.host.database.schemaFingerprint, target: f.candidateBackend.identity.migrationFingerprint, steps: 0 };
+  withoutSteps.host.database.schemaPlan = {
+    digest: 'sha256:' + h('7'),
+    from: f.host.database.schemaFingerprint,
+    target: f.candidateBackend.identity.migrationFingerprint,
+    steps: 0,
+  };
   const zero = planFromObservations(withoutSteps).plan;
   assert.ok(!zero.observation.changeAxes.includes('sql-ledger'));
   assert.ok(!zero.requiredApprovals.includes('database-schema-change'));
@@ -240,12 +291,19 @@ test('a database schema change is an approved axis of an ordinary update, never 
 test('an interrupted schema change is held and resumes only on the ordinary update path for its exact release', () => {
   const f = fixture();
   const target = 'sha256:' + h('9');
-  f.candidateBackend = { image: image('9'), verifiedMainSha: 'b'.repeat(40),
-    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: target } };
+  f.candidateBackend = {
+    image: image('9'),
+    verifiedMainSha: 'b'.repeat(40),
+    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: target },
+  };
   const prior = f.priorBackend;
   f.host.backend = { state: 'held', priorImage: prior.image };
-  f.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'),
-    schemaChange: { from: schemaFingerprint, target, priorImage: prior.image, backupRunId: '00000000-0000-4000-8000-000000000001' } };
+  f.host.transaction = {
+    format: 'codexia-deploy-transaction/v2',
+    phase: 'pending',
+    sha256: h('5'),
+    schemaChange: { from: schemaFingerprint, target, priorImage: prior.image, backupRunId: '00000000-0000-4000-8000-000000000001' },
+  };
   f.host.database.schemaPlan = { digest: 'sha256:' + h('7'), from: schemaFingerprint, target, steps: 3 };
   const plan = planFromObservations(f).plan;
   assert.deepEqual([plan.observation.state.T, plan.observation.state.B, plan.observation.state.D], ['held', 'held', 'compatible']);
@@ -276,8 +334,7 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
 });
 test('noncompatible epoch, persistence and auth changes are observed but never admitted', () => {
   const f = fixture();
-  const prior = { ...f.priorBackend, image: image('9'),
-    identity: { ...f.priorBackend.identity, version: '0.9.0', apiEpoch: 1 } };
+  const prior = { ...f.priorBackend, image: image('9'), identity: { ...f.priorBackend.identity, version: '0.9.0', apiEpoch: 1 } };
   f.priorBackend = prior;
   f.host.backend.writer = { image: prior.image, identity: prior.identity, authMode: 'better-auth' };
   f.edge.backend = { ...f.edge.backend, apiEpoch: 1, version: '0.9.0' };
@@ -315,19 +372,29 @@ test('noncompatible epoch, persistence and auth changes are observed but never a
 });
 test('unknown edge, contradictory identity, unverified publication and recovery never authorize changes', () => {
   for (const change of [
-    f => { f.edge = null; },
-    f => { f.edge.frontendState = 'unknown'; },
-    f => { f.edge.backend.version = '0.1.0'; },
-    f => { f.edge.ingressDigest = null; },
+    f => {
+      f.edge = null;
+    },
+    f => {
+      f.edge.frontendState = 'unknown';
+    },
+    f => {
+      f.edge.backend.version = '0.1.0';
+    },
+    f => {
+      f.edge.ingressDigest = null;
+    },
     f => {
       f.priorBackend = null;
-      f.candidateBackend = { ...f.candidateBackend, image: image('9'),
-        identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
+      f.candidateBackend = { ...f.candidateBackend, image: image('9'), identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
     },
-    f => { f.host.transaction = { phase: 'pending' }; },
+    f => {
+      f.host.transaction = { phase: 'pending' };
+    },
     // A different image of the installed source is not a release the ordinary admission accepts, even with a newer version.
-    f => { f.candidateBackend = { ...f.candidateBackend, image: image('9'),
-      identity: { ...f.candidateBackend.identity, version: '1.0.1' } }; },
+    f => {
+      f.candidateBackend = { ...f.candidateBackend, image: image('9'), identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
+    },
   ]) {
     const f = fixture();
     change(f);
@@ -344,10 +411,18 @@ test('unknown edge, contradictory identity, unverified publication and recovery 
 
 test('candidate pair must be Full, epoch compatible and carry an approved schema and archive identity', () => {
   for (const change of [
-    f => { f.candidateFrontend.identity = { ...f.candidateFrontend.identity, apiEpoch: 3 }; },
-    f => { f.candidateBackend.identity = { ...f.candidateBackend.identity, profile: 'core' }; },
-    f => { f.authSchemas = []; },
-    f => { f.candidateFrontend.artifactDigest = 'unverified'; },
+    f => {
+      f.candidateFrontend.identity = { ...f.candidateFrontend.identity, apiEpoch: 3 };
+    },
+    f => {
+      f.candidateBackend.identity = { ...f.candidateBackend.identity, profile: 'core' };
+    },
+    f => {
+      f.authSchemas = [];
+    },
+    f => {
+      f.candidateFrontend.artifactDigest = 'unverified';
+    },
   ]) {
     const f = fixture();
     change(f);
@@ -356,17 +431,26 @@ test('candidate pair must be Full, epoch compatible and carry an approved schema
 });
 
 test('dispatch accepts only artifact references and explicit intent, not fabricated observations or approvals', () => {
-  const request = { backendPublisherRunId: 123, priorBackendPublisherRunId: 122,
+  const request = {
+    backendPublisherRunId: 123,
+    priorBackendPublisherRunId: 122,
     frontend: { runId: 2, verifyRunId: 3, artifactId: 4, artifactDigest: h('a') },
-    intent: 'maintenance', window };
+    intent: 'maintenance',
+    window,
+  };
   assert.deepEqual(parsePreflightRequest(JSON.stringify(request)), request);
   for (const extra of [
-    { host: {} }, { edge: {} }, { preservationReceipt: {} }, { approval: {} }, { transition: {} },
+    { host: {} },
+    { edge: {} },
+    { preservationReceipt: {} },
+    { approval: {} },
+    { transition: {} },
     { frontend: { ...request.frontend, artifactDigest: 'unverified' } },
-    { intent: 'guess' }, { window: { ...window, notAfter: window.notBefore } },
-  ]) assert.throws(() => parsePreflightRequest(JSON.stringify({ ...request, ...extra })));
+    { intent: 'guess' },
+    { window: { ...window, notAfter: window.notBefore } },
+  ])
+    assert.throws(() => parsePreflightRequest(JSON.stringify({ ...request, ...extra })));
 });
-
 
 test('each present observation must have its own fresh canonical timestamp', () => {
   for (const side of ['host', 'edge']) {
@@ -380,7 +464,6 @@ test('each present observation must have its own fresh canonical timestamp', () 
   f.host.observedAt = '2026-11-23T23:59:00.000Z';
   assert.equal(planFromObservations(f).plan.observation.observedAt, f.host.observedAt);
 });
-
 
 test('frontend evidence binds immutable deployment and archive identity', () => {
   const baseline = fixture();
@@ -398,7 +481,9 @@ test('protected lifecycle refuses stale, missing or fixture-only frontend config
   const request = { ...context, configIdentity: expected };
   const good = fixture();
   good.candidateFrontend.identity = {
-    ...good.candidateFrontend.identity, deploymentConfigIdentity: expected, deploymentConfigMode: 'candidate',
+    ...good.candidateFrontend.identity,
+    deploymentConfigIdentity: expected,
+    deploymentConfigMode: 'candidate',
   };
   const admissible = observeWithContext({ ...good, context: request });
   assert.equal(admissible.evidence.candidate.frontend.deploymentConfigIdentity, expected);
@@ -411,12 +496,13 @@ test('protected lifecycle refuses stale, missing or fixture-only frontend config
   ]) {
     const bad = fixture();
     bad.candidateFrontend.identity = { ...good.candidateFrontend.identity, ...altered };
-    assert.throws(() => observeWithContext({ ...bad, context: request }),
-      /not certified for the protected repository configuration|Frontend deployment configuration identity is invalid/u);
+    assert.throws(
+      () => observeWithContext({ ...bad, context: request }),
+      /not certified for the protected repository configuration|Frontend deployment configuration identity is invalid/u,
+    );
   }
   const nextConfig = { ...context, configIdentity: h('e') };
-  assert.throws(() => observeWithContext({ ...good, context: nextConfig }),
-    /not certified for the protected repository configuration/u);
+  assert.throws(() => observeWithContext({ ...good, context: nextConfig }), /not certified for the protected repository configuration/u);
 });
 
 test('manual configuration-only recertification accepts exact current main but never a foreign or stale candidate', () => {
@@ -432,20 +518,37 @@ test('manual configuration-only recertification accepts exact current main but n
   const identity = { sourceSha: main, deploymentConfigIdentity: config, deploymentConfigMode: 'candidate' };
   assert.equal(frontendCandidateSourceEligible(identity, main, config, selectReleaseSource, git), true);
   assert.equal(frontendCandidateSourceEligible(identity, main, 'd'.repeat(64), selectReleaseSource, git), false);
-  assert.throws(() => frontendCandidateSourceEligible({ ...identity, sourceSha: 'b'.repeat(40) },
-    main, config, selectReleaseSource, git), /first-parent history/u);
-  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, selectReleaseSource, git), false);
-  assert.equal(frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, selectReleaseSource, git), false);
+  assert.throws(
+    () => frontendCandidateSourceEligible({ ...identity, sourceSha: 'b'.repeat(40) }, main, config, selectReleaseSource, git),
+    /first-parent history/u,
+  );
+  assert.equal(
+    frontendCandidateSourceEligible({ ...identity, deploymentConfigMode: 'fixture' }, main, config, selectReleaseSource, git),
+    false,
+  );
+  assert.equal(
+    frontendCandidateSourceEligible({ ...identity, deploymentConfigIdentity: undefined }, main, config, selectReleaseSource, git),
+    false,
+  );
 });
 
 test('a public Backend is expected only for a running writer or a residual API slot over a verified absent database', () => {
   const writer = { state: 'running', writer: { image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'a'.repeat(64) } };
   assert.equal(backendExpectedByHost({ backend: writer }), true);
-  assert.equal(backendExpectedByHost({ backend: { state: 'fault', databaseAbsent: true }, topology: { containers: { 'codexia-api': true } } }), true);
-  for (const host of [null, {}, { backend: { state: 'absent' } }, { backend: { state: 'setup' } }, { backend: { state: 'held' } },
+  assert.equal(
+    backendExpectedByHost({ backend: { state: 'fault', databaseAbsent: true }, topology: { containers: { 'codexia-api': true } } }),
+    true,
+  );
+  for (const host of [
+    null,
+    {},
+    { backend: { state: 'absent' } },
+    { backend: { state: 'setup' } },
+    { backend: { state: 'held' } },
     { backend: { state: 'fault', databaseAbsent: true }, topology: { containers: { 'codexia-api': false } } },
     { backend: { state: 'fault', databaseAbsent: true }, topology: {} },
-    { backend: { state: 'fault' }, topology: { containers: { 'codexia-api': true } } }]) {
+    { backend: { state: 'fault' }, topology: { containers: { 'codexia-api': true } } },
+  ]) {
     assert.equal(backendExpectedByHost(host), false, JSON.stringify(host));
   }
 });

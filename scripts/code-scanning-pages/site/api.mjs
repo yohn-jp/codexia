@@ -28,11 +28,16 @@ export async function fetchAlerts(token, request = fetch) {
     });
     if (!response.ok) {
       const status = response.status;
-      const reason = status === 401 ? '認証に失敗しました。トークンを確認してください。'
-        : status === 403 ? 'アクセス権限またはAPI利用制限を確認してください（Code scanning alerts: Read-only）。'
-          : status === 404 ? '対象のリポジトリまたは Code scanning の利用権限を確認してください。'
-            : status === 429 ? 'GitHub API の利用制限に達しました。'
-              : 'GitHub API への要求に失敗しました。';
+      const reason =
+        status === 401
+          ? '認証に失敗しました。トークンを確認してください。'
+          : status === 403
+            ? 'アクセス権限またはAPI利用制限を確認してください（Code scanning alerts: Read-only）。'
+            : status === 404
+              ? '対象のリポジトリまたは Code scanning の利用権限を確認してください。'
+              : status === 429
+                ? 'GitHub API の利用制限に達しました。'
+                : 'GitHub API への要求に失敗しました。';
       throw new Error(reason + ' (HTTP ' + status + ')');
     }
     const batch = await response.json();
@@ -72,18 +77,44 @@ const csvField = value => {
 
 export function toCsv(alerts) {
   const columns = [
-    'number','state','severity','tool','rule_id','path','start_line','end_line',
-    'message','commit_sha','created_at','updated_at','fixed_at','dismissed_at','html_url',
+    'number',
+    'state',
+    'severity',
+    'tool',
+    'rule_id',
+    'path',
+    'start_line',
+    'end_line',
+    'message',
+    'commit_sha',
+    'created_at',
+    'updated_at',
+    'fixed_at',
+    'dismissed_at',
+    'html_url',
   ];
   const data = alerts.map(alert => {
     const instance = alert.most_recent_instance ?? {};
     const location = instance.location ?? {};
     return [
-      alert.number, alert.state, alert.rule?.security_severity_level ?? alert.rule?.severity,
-      alert.tool?.name, alert.rule?.id, location.path, location.start_line, location.end_line,
-      instance.message?.text, instance.commit_sha,
-      alert.created_at, alert.updated_at, alert.fixed_at, alert.dismissed_at, alert.html_url,
-    ].map(csvField).join(',');
+      alert.number,
+      alert.state,
+      alert.rule?.security_severity_level ?? alert.rule?.severity,
+      alert.tool?.name,
+      alert.rule?.id,
+      location.path,
+      location.start_line,
+      location.end_line,
+      instance.message?.text,
+      instance.commit_sha,
+      alert.created_at,
+      alert.updated_at,
+      alert.fixed_at,
+      alert.dismissed_at,
+      alert.html_url,
+    ]
+      .map(csvField)
+      .join(',');
   });
   return '\uFEFF' + [columns.join(','), ...data].join('\r\n') + '\r\n';
 }

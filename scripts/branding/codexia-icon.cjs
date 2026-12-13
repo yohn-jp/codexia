@@ -14,30 +14,86 @@
   'use strict';
 
   const PALETTES = Object.freeze({
-    dark: Object.freeze({ bg:'#24152F', bgDeep:'#190E24', bgLight:'#342042', gold:'#F1C67D', goldDark:'#BD854D', goldLight:'#FFE2A5', burgundy:'#682D48', burgundyLight:'#B14B67', parchment:'#FFF4DC', parchmentMid:'#F3DDB8', parchmentDark:'#CE9F75', ink:'#53314B', feather:'#FFE6B0', featherShade:'#D5A35D', featherLine:'#6A3F47', hairline:'#AD754F' }),
-    light: Object.freeze({ bg:'#F3E9DC', bgDeep:'#E6D6C5', bgLight:'#FFF7ED', gold:'#714259', goldDark:'#543248', goldLight:'#A97066', burgundy:'#71364C', burgundyLight:'#99465B', parchment:'#563447', parchmentMid:'#714A5B', parchmentDark:'#A27B80', ink:'#F3E9DC', feather:'#71374D', featherShade:'#986275', featherLine:'#FFF4E5', hairline:'#825440' }),
-    mono: Object.freeze({ bg:'#FFFFFF', bgDeep:'#FFFFFF', bgLight:'#FFFFFF', gold:'#17131A', goldDark:'#17131A', goldLight:'#17131A', burgundy:'#17131A', burgundyLight:'#17131A', parchment:'#17131A', parchmentMid:'#17131A', parchmentDark:'#17131A', ink:'#FFFFFF', feather:'#17131A', featherShade:'#17131A', featherLine:'#FFFFFF', hairline:'#FFFFFF' })
+    dark: Object.freeze({
+      bg: '#24152F',
+      bgDeep: '#190E24',
+      bgLight: '#342042',
+      gold: '#F1C67D',
+      goldDark: '#BD854D',
+      goldLight: '#FFE2A5',
+      burgundy: '#682D48',
+      burgundyLight: '#B14B67',
+      parchment: '#FFF4DC',
+      parchmentMid: '#F3DDB8',
+      parchmentDark: '#CE9F75',
+      ink: '#53314B',
+      feather: '#FFE6B0',
+      featherShade: '#D5A35D',
+      featherLine: '#6A3F47',
+      hairline: '#AD754F',
+    }),
+    light: Object.freeze({
+      bg: '#F3E9DC',
+      bgDeep: '#E6D6C5',
+      bgLight: '#FFF7ED',
+      gold: '#714259',
+      goldDark: '#543248',
+      goldLight: '#A97066',
+      burgundy: '#71364C',
+      burgundyLight: '#99465B',
+      parchment: '#563447',
+      parchmentMid: '#714A5B',
+      parchmentDark: '#A27B80',
+      ink: '#F3E9DC',
+      feather: '#71374D',
+      featherShade: '#986275',
+      featherLine: '#FFF4E5',
+      hairline: '#825440',
+    }),
+    mono: Object.freeze({
+      bg: '#FFFFFF',
+      bgDeep: '#FFFFFF',
+      bgLight: '#FFFFFF',
+      gold: '#17131A',
+      goldDark: '#17131A',
+      goldLight: '#17131A',
+      burgundy: '#17131A',
+      burgundyLight: '#17131A',
+      parchment: '#17131A',
+      parchmentMid: '#17131A',
+      parchmentDark: '#17131A',
+      ink: '#FFFFFF',
+      feather: '#17131A',
+      featherShade: '#17131A',
+      featherLine: '#FFFFFF',
+      hairline: '#FFFFFF',
+    }),
   });
 
-  const PROFILES = Object.freeze({micro: {max:20, name:'Micro'}, compact:{max:40,name:'Compact'}, standard:{max:96,name:'Standard'}, premium:{max:Infinity,name:'Premium'}});
+  const PROFILES = Object.freeze({
+    micro: { max: 20, name: 'Micro' },
+    compact: { max: 40, name: 'Compact' },
+    standard: { max: 96, name: 'Standard' },
+    premium: { max: Infinity, name: 'Premium' },
+  });
   const DESCRIPTION = '革装の古書を開き、羽根ペンで物語を書き始めるCodexiaのアイコン';
-  const e = (str) => String(str).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
-  function chooseProfile(size, optical='auto') {
+  const e = str => String(str).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+  function chooseProfile(size, optical = 'auto') {
     if (optical !== 'auto') {
-      if (!Object.hasOwn(PROFILES,optical)) throw new RangeError('Unknown optical profile');
+      if (!Object.hasOwn(PROFILES, optical)) throw new RangeError('Unknown optical profile');
       return optical;
     }
-    if (size<=20) return 'micro';
-    if (size<=40) return 'compact';
-    if (size<=96) return 'standard';
+    if (size <= 20) return 'micro';
+    if (size <= 40) return 'compact';
+    if (size <= 96) return 'standard';
     return 'premium';
   }
-  function validate({size,mode,optical,layer,maskable}) {
-    if (!Number.isInteger(size) || size<1 || size>4096) throw new RangeError('Size must be an integer in [1,4096]');
-    if (!Object.hasOwn(PALETTES,mode)) throw new RangeError('Unknown palette');
-    chooseProfile(size,optical);
-    if (!['composite','background','book','quill','foreground','silhouette'].includes(layer)) throw new RangeError('Unknown layer');
-    if (typeof maskable!=='boolean') throw new TypeError('maskable must be boolean');
+  function validate({ size, mode, optical, layer, maskable }) {
+    if (!Number.isInteger(size) || size < 1 || size > 4096) throw new RangeError('Size must be an integer in [1,4096]');
+    if (!Object.hasOwn(PALETTES, mode)) throw new RangeError('Unknown palette');
+    chooseProfile(size, optical);
+    if (!['composite', 'background', 'book', 'quill', 'foreground', 'silhouette'].includes(layer)) throw new RangeError('Unknown layer');
+    if (typeof maskable !== 'boolean') throw new TypeError('maskable must be boolean');
   }
   const shapeBook = {
     // Optical master, 16px pixel grid: asymmetric crown, thick central V, no thin detail.
@@ -86,7 +142,7 @@
       <path d="M128 139 L128 216" stroke="{goldDark}" stroke-width="4" stroke-linecap="round"/>
       <!-- Gold gilding under the open folios -->
       <path d="M30 200 C63 191 92 198 125 218 M131 218 C165 198 194 191 226 200" fill="none" stroke="{goldLight}" stroke-width="2" stroke-linecap="round"/>
-      <path d="M34 195 C69 185 95 199 120 210 M136 210 C160 198 189 185 222 195" fill="none" stroke="{goldDark}" stroke-width="1.3" opacity=".85"/>`
+      <path d="M34 195 C69 185 95 199 120 210 M136 210 C160 198 189 185 222 195" fill="none" stroke="{goldDark}" stroke-width="1.3" opacity=".85"/>`,
   };
   const shapeQuill = {
     micro: `<path d="M7.5 9.5 C7.5 6 9.5 3 13.5 1 C13 4.5 11 7.5 7.5 9.5 Z" fill="{gold}"/>
@@ -108,7 +164,7 @@
       <path d="M107 138 C131 97 164 57 193 30" fill="none" stroke="{goldLight}" stroke-width="1.4" stroke-linecap="round"/>
       <path d="M140 86 L162 81 M129 101 L150 99 M154 66 L174 62" fill="none" stroke="{featherLine}" stroke-width="2" stroke-linecap="round"/>
       <path d="M107 138 L98 159" fill="none" stroke="{goldDark}" stroke-width="4.5" stroke-linecap="round"/>
-      <path d="M107 138 L100 154" fill="none" stroke="{goldLight}" stroke-width="1.5" stroke-linecap="round"/>`
+      <path d="M107 138 L100 154" fill="none" stroke="{goldLight}" stroke-width="1.5" stroke-linecap="round"/>`,
   };
 
   // Native 24px master: integer/half-pixel geometry rather than a 0.75x-scaled 32px icon.
@@ -121,48 +177,77 @@
       <path d="M12 15.5 V21" stroke="{goldDark}" stroke-width="1"/>`,
     quill: `<path d="M10 14.5 C10 9 13.5 4.5 20 1.5 C19.5 7.5 15.5 12.5 10 14.5 Z" fill="{gold}"/>
       <path d="M10.5 14 Q14.5 7.5 19.5 2" stroke="{ink}" stroke-width="1" fill="none"/>
-      <path d="M10 14.5 L9 16.5" stroke="{goldDark}" stroke-width="1"/>`
+      <path d="M10 14.5 L9 16.5" stroke="{goldDark}" stroke-width="1"/>`,
   });
 
   function interpolate(template, palette, id) {
-    return template.replace(/\{([A-Za-z]+)\}/g, (all,key) => Object.hasOwn(palette,key) ? palette[key] : all).replaceAll('{id}',id);
+    return template.replace(/\{([A-Za-z]+)\}/g, (all, key) => (Object.hasOwn(palette, key) ? palette[key] : all)).replaceAll('{id}', id);
   }
-  function defs(id,p,optical,mode) {
-    if (optical!=='premium') return '';
+  function defs(id, p, optical, mode) {
+    if (optical !== 'premium') return '';
     return `<defs>
       <linearGradient id="${id}-leftPage" x1=".12" y1=".07" x2=".91" y2="1" objectBoundingBox="true"><stop offset="0" stop-color="${p.parchment}"/><stop offset=".60" stop-color="${p.parchment}"/><stop offset="1" stop-color="${p.parchmentMid}"/></linearGradient>
       <linearGradient id="${id}-rightPage" x1=".86" y1=".08" x2=".2" y2="1" objectBoundingBox="true"><stop offset="0" stop-color="${p.parchment}"/><stop offset=".60" stop-color="${p.parchment}"/><stop offset="1" stop-color="${p.parchmentMid}"/></linearGradient>
       <linearGradient id="${id}-feather" x1=".15" y1="1" x2=".88" y2=".1" objectBoundingBox="true"><stop offset="0" stop-color="${p.featherShade}"/><stop offset=".42" stop-color="${p.feather}"/><stop offset="1" stop-color="${p.goldLight}"/></linearGradient>
      </defs>`;
   }
-  function renderIcon({size=1024,mode='dark',optical='auto',maskable=false,accessible=true,layer='composite',id='codexia'}={}) {
-    validate({size,mode,optical,layer,maskable});
-    const profile=chooseProfile(size,optical);
-    const p=PALETTES[mode];
-    const nativeSize24 = optical==='auto' && size===24;
-    const isSmall=profile==='micro'||profile==='compact';
+  function renderIcon({
+    size = 1024,
+    mode = 'dark',
+    optical = 'auto',
+    maskable = false,
+    accessible = true,
+    layer = 'composite',
+    id = 'codexia',
+  } = {}) {
+    validate({ size, mode, optical, layer, maskable });
+    const profile = chooseProfile(size, optical);
+    const p = PALETTES[mode];
+    const nativeSize24 = optical === 'auto' && size === 24;
+    const isSmall = profile === 'micro' || profile === 'compact';
     // Small masters use their native pixel grid: no 256px illustration crushed down.
-    const viewBox=nativeSize24?'0 0 24 24':profile==='micro'?'0 0 16 16':profile==='compact'?'0 0 32 32':'0 0 256 256';
-    const prefix=String(id).replace(/[^A-Za-z0-9_-]/g,'_').slice(0,50) || 'codexia';
-    const attr=accessible?`role="img" aria-label="${e(DESCRIPTION)}"`:'aria-hidden="true" focusable="false"';
-    const book=interpolate(nativeSize24?native24.book:shapeBook[profile],p,prefix);
-    const quill=interpolate(nativeSize24?native24.quill:shapeQuill[profile],p,prefix);
+    const viewBox = nativeSize24 ? '0 0 24 24' : profile === 'micro' ? '0 0 16 16' : profile === 'compact' ? '0 0 32 32' : '0 0 256 256';
+    const prefix =
+      String(id)
+        .replace(/[^A-Za-z0-9_-]/g, '_')
+        .slice(0, 50) || 'codexia';
+    const attr = accessible ? `role="img" aria-label="${e(DESCRIPTION)}"` : 'aria-hidden="true" focusable="false"';
+    const book = interpolate(nativeSize24 ? native24.book : shapeBook[profile], p, prefix);
+    const quill = interpolate(nativeSize24 ? native24.quill : shapeQuill[profile], p, prefix);
     // The composite is exactly the background, book and quill layers in this order.
     // This invariant matters for Apple Icon Composer parity.
-    const artwork=layer==='background'?'':layer==='book'?book:layer==='quill'?quill:layer==='silhouette'?interpolate(nativeSize24?native24.book:shapeBook[profile],{...p,parchment:p.gold,burgundy:p.gold,ink:p.bg,goldDark:p.gold,goldLight:p.gold},prefix)+interpolate(nativeSize24?native24.quill:shapeQuill[profile],{...p,feather:p.gold,featherLine:p.bg},prefix):book+quill;
-    const background=(layer==='composite'||layer==='background') ? `<rect width="${nativeSize24?24:isSmall?(profile==='micro'?16:32):256}" height="${nativeSize24?24:isSmall?(profile==='micro'?16:32):256}" fill="${p.bg}"/>` : '';
-    const vSize=nativeSize24?24:profile==='micro'?16:profile==='compact'?32:256;
-    const scale=maskable?'scale(.76)':'';
-    const center=maskable?vSize/2:0;
-    const transform=maskable?` transform="translate(${center} ${center}) ${scale} translate(${-center} ${-center})"`:'';
-    const body=artwork?`<g${transform}>${artwork}</g>`:'';
-    const title=accessible?`<title>${e(DESCRIPTION)}</title>`:'';
+    const artwork =
+      layer === 'background'
+        ? ''
+        : layer === 'book'
+          ? book
+          : layer === 'quill'
+            ? quill
+            : layer === 'silhouette'
+              ? interpolate(
+                  nativeSize24 ? native24.book : shapeBook[profile],
+                  { ...p, parchment: p.gold, burgundy: p.gold, ink: p.bg, goldDark: p.gold, goldLight: p.gold },
+                  prefix,
+                ) + interpolate(nativeSize24 ? native24.quill : shapeQuill[profile], { ...p, feather: p.gold, featherLine: p.bg }, prefix)
+              : book + quill;
+    const background =
+      layer === 'composite' || layer === 'background'
+        ? `<rect width="${nativeSize24 ? 24 : isSmall ? (profile === 'micro' ? 16 : 32) : 256}" height="${nativeSize24 ? 24 : isSmall ? (profile === 'micro' ? 16 : 32) : 256}" fill="${p.bg}"/>`
+        : '';
+    const vSize = nativeSize24 ? 24 : profile === 'micro' ? 16 : profile === 'compact' ? 32 : 256;
+    const scale = maskable ? 'scale(.76)' : '';
+    const center = maskable ? vSize / 2 : 0;
+    const transform = maskable ? ` transform="translate(${center} ${center}) ${scale} translate(${-center} ${-center})"` : '';
+    const body = artwork ? `<g${transform}>${artwork}</g>` : '';
+    const title = accessible ? `<title>${e(DESCRIPTION)}</title>` : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${viewBox}" ${attr}>
-${title}${defs(prefix,p,profile,mode)}${background}${body}</svg>`;
+${title}${defs(prefix, p, profile, mode)}${background}${body}</svg>`;
   }
-  function renderLayers(opts={}) {
-    const size=opts.size ?? 1024;
-    return Object.freeze(Object.fromEntries(['background','book','quill'].map(layer=>[layer,renderIcon({...opts,size,layer,accessible:false})])));
+  function renderLayers(opts = {}) {
+    const size = opts.size ?? 1024;
+    return Object.freeze(
+      Object.fromEntries(['background', 'book', 'quill'].map(layer => [layer, renderIcon({ ...opts, size, layer, accessible: false })])),
+    );
   }
-  return Object.freeze({PALETTES,PROFILES,DESCRIPTION,chooseProfile,renderIcon,renderLayers});
+  return Object.freeze({ PALETTES, PROFILES, DESCRIPTION, chooseProfile, renderIcon, renderLayers });
 });

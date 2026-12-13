@@ -1,14 +1,24 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { after, before, describe, test } from 'node:test';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { saveDiagnostics } from './bootstrap.mjs';
 import {
-  checkEnvironment, environmentExit, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
+  bootstrapInventoryInputs,
+  checkEnvironment,
+  environmentExit,
+  isEnvironmentReady,
+  localHostObserver,
+  localHostPin,
+  localInventory,
+  nodeMinimumMajor,
+  readAuthSchemaQuery,
+  runCommand,
+  serviceIdentity,
 } from './environment.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
@@ -26,7 +36,9 @@ before(() => {
   }
 });
 
-after(() => { fs.rmSync(root, { recursive: true, force: true }); });
+after(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
 
 const defaultFs = {
   lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
@@ -80,8 +92,14 @@ async function check(overrides = {}) {
 describe('fresh VM state', () => {
   const freshOptions = () => {
     const base = fs.mkdtempSync(path.join(root, 'fresh-'));
-    return { repositoryRoot, serviceHome: path.join(base, 'home'), stateDirectory: path.join(base, 'state'), socketDirectory: path.join(base, 's'),
-      run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } };
+    return {
+      repositoryRoot,
+      serviceHome: path.join(base, 'home'),
+      stateDirectory: path.join(base, 'state'),
+      socketDirectory: path.join(base, 's'),
+      run: fakeRun,
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' },
+    };
   };
   test('absent State artifacts on a new VM are PENDING, not blockers', async () => {
     fs.mkdirSync(path.join(root, 'x'), { recursive: true });
@@ -112,7 +130,9 @@ describe('fresh VM state', () => {
       const resumable = await checkEnvironment(options);
       assert.equal(byId(resumable, 'state.credentials').status, 'PENDING');
       assert.equal(byId(resumable, 'state.directory').status, 'OK');
-    } finally { server.close(); }
+    } finally {
+      server.close();
+    }
   });
   test('a running socket is an interrupted first run only with a verified host.lock; an empty State directory is lost State', async () => {
     const options = freshOptions();
@@ -129,7 +149,9 @@ describe('fresh VM state', () => {
       assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'PENDING', 'host.lock + socket resumes');
       fs.chmodSync(path.join(options.stateDirectory, 'host.lock'), 0o644);
       assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'MISSING', 'an unverified host.lock is no evidence');
-    } finally { server.close(); }
+    } finally {
+      server.close();
+    }
     // a genuine first deployment (no socket yet) with an empty State directory stays PENDING
     const fresh = freshOptions();
     fs.mkdirSync(fresh.stateDirectory, { mode: 0o700 });
@@ -173,16 +195,31 @@ describe('checkEnvironment', () => {
     const host = fixture();
     const calls = [];
     try {
-      await checkEnvironment({ repositoryRoot, serviceHome: host.serviceHome, stateDirectory: host.stateDirectory, socketDirectory: host.socketDirectory,
-        run: async (file, args, options) => { calls.push({ file, args, options }); return { code: 0, stdout: 'ok\n' }; },
-        os: { getuid: () => 1001, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: () => ({ username: 'codexia', uid: 1001, gid: 1001, homedir: host.serviceHome }) } });
+      await checkEnvironment({
+        repositoryRoot,
+        serviceHome: host.serviceHome,
+        stateDirectory: host.stateDirectory,
+        socketDirectory: host.socketDirectory,
+        run: async (file, args, options) => {
+          calls.push({ file, args, options });
+          return { code: 0, stdout: 'ok\n' };
+        },
+        os: {
+          getuid: () => 1001,
+          arch: () => 'x64',
+          nodeVersion: '24.1.0',
+          userInfo: () => ({ username: 'codexia', uid: 1001, gid: 1001, homedir: host.serviceHome }),
+        },
+      });
       for (const { file, options } of calls.filter(call => call.file !== 'sudo')) {
         assert.equal(options.cwd, repositoryRoot);
         assert.equal(options.env.HOME, host.serviceHome);
         assert.equal(options.env.PATH, '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin');
         assert.equal(Object.hasOwn(options.env, 'GH_TOKEN'), false);
       }
-    } finally { host.server?.close(); }
+    } finally {
+      host.server?.close();
+    }
   });
 
   test('reports every required condition with a Japanese detail and remedy, and the tools run through real spawn', async () => {
@@ -202,7 +239,10 @@ describe('checkEnvironment', () => {
       assert.equal(typeof item.remedy, 'string');
     }
     // Readiness is exactly "every condition OK" (platform and user checks depend on the machine running the test).
-    assert.equal(isEnvironmentReady(checks), checks.every(item => item.status === 'OK'));
+    assert.equal(
+      isEnvironmentReady(checks),
+      checks.every(item => item.status === 'OK'),
+    );
   });
 
   test('a root session is refused with a remedy', async () => {
@@ -214,8 +254,12 @@ describe('checkEnvironment', () => {
   const enoent = tool => Object.assign(new Error(`spawn ${tool} ENOENT`), { code: 'ENOENT' });
 
   test('a missing pre-start tool is MISSING with the prepare-host remedy, and a tool that does not answer is UNKNOWN', async () => {
-    const run = (file, args) => (file === 'gh' ? Promise.reject(enoent('gh'))
-      : file === 'git' ? Promise.resolve({ code: 3, stdout: '', stderr: 'broken' }) : fakeRun(file, args));
+    const run = (file, args) =>
+      file === 'gh'
+        ? Promise.reject(enoent('gh'))
+        : file === 'git'
+          ? Promise.resolve({ code: 3, stdout: '', stderr: 'broken' })
+          : fakeRun(file, args);
     const checks = await check({ run });
     assert.equal(byId(checks, 'tool.gh').status, 'MISSING');
     assert.match(byId(checks, 'tool.gh').remedy, /排他付きで apt/u);
@@ -230,12 +274,16 @@ describe('checkEnvironment', () => {
   });
 
   test('privilege is absent during planning regardless of Podman, and residual broad sudo blocks execution', async () => {
-    const noSudo = absentPodman => (file, args) => (file === 'sudo' ? Promise.resolve({ code: 1, stdout: '', stderr: 'a password is required' })
-      : file === 'podman' && absentPodman ? Promise.reject(enoent('podman')) : fakeRun(file, args));
+    const noSudo = absentPodman => (file, args) =>
+      file === 'sudo'
+        ? Promise.resolve({ code: 1, stdout: '', stderr: 'a password is required' })
+        : file === 'podman' && absentPodman
+          ? Promise.reject(enoent('podman'))
+          : fakeRun(file, args);
     for (const absent of [true, false]) {
       assert.equal(byId(await check({ run: noSudo(absent) }), 'privilege.become').status, 'OK');
     }
-    const broad = (file, args) => file === 'sudo' ? Promise.resolve({ code: 0, stdout: '', stderr: '' }) : fakeRun(file, args);
+    const broad = (file, args) => (file === 'sudo' ? Promise.resolve({ code: 0, stdout: '', stderr: '' }) : fakeRun(file, args));
     assert.equal(byId(await check({ run: broad }), 'privilege.become').status, 'MISSING');
   });
 
@@ -263,10 +311,14 @@ describe('checkEnvironment', () => {
     const mismatch = await check({ os: { arch: () => 'arm64' } });
     assert.equal(byId(mismatch, 'platform.ubuntu-2604-x64').status, 'MISSING');
     assert.match(byId(mismatch, 'platform.ubuntu-2604-x64').detail, /arm64/u);
-    const unreadable = await check({ fs: {
-      lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
-      readFile: () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); },
-    } });
+    const unreadable = await check({
+      fs: {
+        lstat: file => fs.lstatSync(file, { throwIfNoEntry: false }),
+        readFile: () => {
+          throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+        },
+      },
+    });
     assert.equal(byId(unreadable, 'platform.ubuntu-2604-x64').status, 'UNKNOWN');
   });
 
@@ -286,8 +338,14 @@ describe('checkEnvironment', () => {
     assert.equal(byId(await check({ fixture: { stateMode: 0o755 } }), 'state.directory').status, 'MISSING');
     const host = fixture();
     fs.mkdirSync(path.join(host.stateDirectory, 'host.lock'));
-    const checks = await checkEnvironment({ repositoryRoot, serviceHome: host.serviceHome, stateDirectory: host.stateDirectory,
-      socketDirectory: host.socketDirectory, run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } });
+    const checks = await checkEnvironment({
+      repositoryRoot,
+      serviceHome: host.serviceHome,
+      stateDirectory: host.stateDirectory,
+      socketDirectory: host.socketDirectory,
+      run: fakeRun,
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' },
+    });
     host.server?.close();
     assert.equal(byId(checks, 'state.directory').status, 'MISSING');
   });
@@ -299,8 +357,18 @@ describe('localInventory', () => {
 
   test('writes a 0600 local-connection inventory without secrets or secret paths', () => {
     const dir = scratch();
-    const file = localInventory({ scratch: dir, target, serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001,
-      serviceGid: 1001, serviceHome: '/home/codexia', stage: 'host', approvals: { codexia_host_approved: true }, uid });
+    const file = localInventory({
+      scratch: dir,
+      target,
+      serviceUser: 'codexia',
+      serviceGroup: 'codexia',
+      serviceUid: 1001,
+      serviceGid: 1001,
+      serviceHome: '/home/codexia',
+      stage: 'host',
+      approvals: { codexia_host_approved: true },
+      uid,
+    });
     assert.equal(path.dirname(file), dir);
     assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     const text = fs.readFileSync(file, 'utf8');
@@ -346,7 +414,10 @@ describe('local host identity and auth catalog query', () => {
       scratchRoot: root,
       authSchemaQuery: 'SELECT 1',
       pin: 'a'.repeat(64),
-      observeLifecycleHost: async args => { calls.push(args); return { host: { ok: true }, hostPinSha256: 'h', authSchemaQuery: 'SELECT 1' }; },
+      observeLifecycleHost: async args => {
+        calls.push(args);
+        return { host: { ok: true }, hostPinSha256: 'h', authSchemaQuery: 'SELECT 1' };
+      },
     });
     const result = await observer.observe();
     assert.equal(result.hostPinSha256, 'h');
@@ -359,10 +430,21 @@ describe('service identity and bootstrap inventory', () => {
   const group = 'codexia:x:1001:\n';
   const info = { username: 'codexia', uid: 1001, gid: 1001, homedir: '/home/codexia' };
   test('the service identity comes from the contract account, never guessed', () => {
-    assert.deepEqual(serviceIdentity({ userInfo: () => info, readGroups: () => group }),
-      { serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia' });
-    assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, username: 'root', uid: 0, gid: 0, homedir: '/root' }), readGroups: () => group }), /codexia/u);
-    assert.deepEqual(serviceIdentity({ userInfo: () => ({ ...info, homedir: '/srv/accounts/codexia' }), readGroups: () => group }).serviceHome, '/srv/accounts/codexia');
+    assert.deepEqual(serviceIdentity({ userInfo: () => info, readGroups: () => group }), {
+      serviceUser: 'codexia',
+      serviceGroup: 'codexia',
+      serviceUid: 1001,
+      serviceGid: 1001,
+      serviceHome: '/home/codexia',
+    });
+    assert.throws(
+      () => serviceIdentity({ userInfo: () => ({ ...info, username: 'root', uid: 0, gid: 0, homedir: '/root' }), readGroups: () => group }),
+      /codexia/u,
+    );
+    assert.deepEqual(
+      serviceIdentity({ userInfo: () => ({ ...info, homedir: '/srv/accounts/codexia' }), readGroups: () => group }).serviceHome,
+      '/srv/accounts/codexia',
+    );
     assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, homedir: 'relative' }), readGroups: () => group }), /絶対パス/u);
     assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, uid: 1002 }), readGroups: () => group }), /product-contract/u);
     assert.throws(() => serviceIdentity({ userInfo: () => info, readGroups: () => 'other:x:5:\n' }), /主グループ/u);
@@ -376,17 +458,29 @@ describe('service identity and bootstrap inventory', () => {
         codexia_managed_bootstrap_secrets: true,
         codexia_public_origin: 'https://example.test',
         codexia_api_audience: 'https://example.test/api',
-        codexia_managed_bootstrap_secrets: true,
         codexia_oauth_introspection_client_id: 'codexia-resource-server',
         codexia_oauth_owner_client_ids: 'codexia-ios',
       });
-      const file = localInventory({ scratch: dir, target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
-        ...serviceIdentity({ userInfo: () => info, readGroups: () => group }), stage: 'bootstrap', ...inputs, name: 'inventory-bootstrap-1.yml' });
+      const file = localInventory({
+        scratch: dir,
+        target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
+        ...serviceIdentity({ userInfo: () => info, readGroups: () => group }),
+        stage: 'bootstrap',
+        ...inputs,
+        name: 'inventory-bootstrap-1.yml',
+      });
       const text = fs.readFileSync(file, 'utf8');
-      for (const expected of ['codexia_host_approved: true', 'codexia_public_origin: "https://example.test"', 'codexia_service_uid: 1001', 'codexia_stage: "bootstrap"']) {
+      for (const expected of [
+        'codexia_host_approved: true',
+        'codexia_public_origin: "https://example.test"',
+        'codexia_service_uid: 1001',
+        'codexia_stage: "bootstrap"',
+      ]) {
         assert.ok(text.includes(expected), expected);
       }
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -394,61 +488,123 @@ describe('Ansible stage contract', () => {
   test('the shared stage list equals the one site.yml accepts, and the real inventory accepts the connector stage', async () => {
     const { SITE_STAGES } = await import('../engine/phases.mjs');
     const site = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/site.yml'), 'utf8');
-    const accepted = /codexia_stage in \[([^\]]+)\]\n/u.exec(site.split('\n').filter(line => line.includes("'inspect', 'bootstrap'")).join('\n') + '\n')[1]
-      .split(',').map(item => item.trim().replaceAll("'", '')).filter(item => item !== 'deploy-lifecycle-fixture').sort();
+    const accepted = /codexia_stage in \[([^\]]+)\]\n/u
+      .exec(
+        site
+          .split('\n')
+          .filter(line => line.includes("'inspect', 'bootstrap'"))
+          .join('\n') + '\n',
+      )[1]
+      .split(',')
+      .map(item => item.trim().replaceAll("'", ''))
+      .filter(item => item !== 'deploy-lifecycle-fixture')
+      .sort();
     assert.deepEqual([...SITE_STAGES].sort(), accepted);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxst-')); fs.chmodSync(dir, 0o700);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxst-'));
+    fs.chmodSync(dir, 0o700);
     try {
       for (const stage of SITE_STAGES) {
-        const file = localInventory({ scratch: dir, target: { repository: 'o/r', repositoryId: 1, ownerId: 2 }, serviceUser: 'codexia', serviceGroup: 'codexia',
-          serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia', stage, name: `i-${stage}.yml` });
+        const file = localInventory({
+          scratch: dir,
+          target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
+          serviceUser: 'codexia',
+          serviceGroup: 'codexia',
+          serviceUid: 1001,
+          serviceGid: 1001,
+          serviceHome: '/home/codexia',
+          stage,
+          name: `i-${stage}.yml`,
+        });
         assert.match(fs.readFileSync(file, 'utf8'), new RegExp(`codexia_stage: "${stage}"`, 'u'));
       }
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
 describe('observation under the engine host lock', () => {
   test('the host observer declares this process as the holder only while the lock is held', async () => {
     const { withHostLock } = await import('../engine/lock.mjs');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxobs-')); fs.chmodSync(dir, 0o700);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxobs-'));
+    fs.chmodSync(dir, 0o700);
     const seen = [];
     try {
-      const observer = localHostObserver({ context: { repository: 'o/r', repositoryId: 1, ownerId: 2 }, inventory: path.join(dir, 'i.yml'), scratchRoot: dir,
-        authSchemaQuery: 'select 1', pin: 'p'.repeat(64), observeLifecycleHost: async input => { seen.push(input.lockHolderPid); return {}; } });
+      const observer = localHostObserver({
+        context: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
+        inventory: path.join(dir, 'i.yml'),
+        scratchRoot: dir,
+        authSchemaQuery: 'select 1',
+        pin: 'p'.repeat(64),
+        observeLifecycleHost: async input => {
+          seen.push(input.lockHolderPid);
+          return {};
+        },
+      });
       await observer.observe();
-      await withHostLock(path.join(dir, 'state'), async () => { await observer.observe(); });
+      await withHostLock(path.join(dir, 'state'), async () => {
+        await observer.observe();
+      });
       await observer.observe();
       assert.deepEqual(seen, [null, process.pid, null]);
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
 describe('interruption between PostgreSQL start and State credentials', () => {
   test('a socket without credentials, with only host.lock in the State directory, is resumable; with State content it stops', async () => {
-    const options = (() => { const o = (() => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxint-')); fs.chmodSync(dir, 0o700); return dir; })(); return o; })();
+    const options = (() => {
+      const o = (() => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxint-'));
+        fs.chmodSync(dir, 0o700);
+        return dir;
+      })();
+      return o;
+    })();
     try {
-      const socketDirectory = path.join(options, 's'); fs.mkdirSync(socketDirectory, { mode: 0o700 });
-      const server = net.createServer(); await new Promise(resolve => server.listen(path.join(socketDirectory, '.s.PGSQL.5432'), resolve));
+      const socketDirectory = path.join(options, 's');
+      fs.mkdirSync(socketDirectory, { mode: 0o700 });
+      const server = net.createServer();
+      await new Promise(resolve => server.listen(path.join(socketDirectory, '.s.PGSQL.5432'), resolve));
       try {
-        const stateDirectory = path.join(options, 'state'); fs.mkdirSync(stateDirectory, { mode: 0o700 });
+        const stateDirectory = path.join(options, 'state');
+        fs.mkdirSync(stateDirectory, { mode: 0o700 });
         fs.writeFileSync(path.join(stateDirectory, 'host.lock'), '', { mode: 0o600 });
-        const home = path.join(options, 'home'); fs.mkdirSync(home, { mode: 0o700 });
-        const base = { repositoryRoot, serviceHome: home, stateDirectory, socketDirectory,
-          run: async () => ({ code: 0, stdout: 'x\n', stderr: '' }), os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } };
+        const home = path.join(options, 'home');
+        fs.mkdirSync(home, { mode: 0o700 });
+        const base = {
+          repositoryRoot,
+          serviceHome: home,
+          stateDirectory,
+          socketDirectory,
+          run: async () => ({ code: 0, stdout: 'x\n', stderr: '' }),
+          os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' },
+        };
         const resumable = await checkEnvironment(base);
         assert.equal(byId(resumable, 'postgres.socket').status, 'OK');
         assert.equal(byId(resumable, 'state.credentials').status, 'PENDING');
         fs.writeFileSync(path.join(stateDirectory, 'deploy-transaction.json'), '{}', { mode: 0o600 });
         assert.equal(byId(await checkEnvironment(base), 'state.credentials').status, 'MISSING');
-      } finally { server.close(); }
-    } finally { fs.rmSync(options, { recursive: true, force: true }); }
+      } finally {
+        server.close();
+      }
+    } finally {
+      fs.rmSync(options, { recursive: true, force: true });
+    }
   });
 });
 
 describe('unobservable inputs are reported, never thrown or misreported as missing', () => {
   test('a service-account lookup that cannot be read is UNKNOWN; only a violated identity is MISSING', async () => {
-    const unreadable = await check({ os: { userInfo: () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); } } });
+    const unreadable = await check({
+      os: {
+        userInfo: () => {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        },
+      },
+    });
     assert.equal(byId(unreadable, 'runtime.service-identity').status, 'UNKNOWN');
     const wrong = await check({ os: { userInfo: () => ({ username: 'someone', uid: 1000, gid: 1000, homedir: '/home/someone' }) } });
     assert.equal(byId(wrong, 'runtime.service-identity').status, 'MISSING');
@@ -459,14 +615,25 @@ describe('unobservable inputs are reported, never thrown or misreported as missi
     const serviceHome = path.join(base, 'home');
     fs.mkdirSync(serviceHome, { mode: 0o700 });
     fs.writeFileSync(path.join(serviceHome, '.config'), 'not a directory');
-    const checks = await checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: path.join(base, 'state'), socketDirectory: path.join(base, 's'),
-      run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' } });
-    assert.equal(byId(checks, 'state.credentials').status, 'MISSING', 'absence of the credential directory is not proven, so it is not the initial-run PENDING');
+    const checks = await checkEnvironment({
+      repositoryRoot,
+      serviceHome,
+      stateDirectory: path.join(base, 'state'),
+      socketDirectory: path.join(base, 's'),
+      run: fakeRun,
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0' },
+    });
+    assert.equal(
+      byId(checks, 'state.credentials').status,
+      'MISSING',
+      'absence of the credential directory is not proven, so it is not the initial-run PENDING',
+    );
   });
 });
 
 test('the exit of the checks is 2 with anything missing, 3 with only unobserved checks and 0 otherwise', () => {
-  const ok = { id: 'a', status: 'OK' }; const pending = { id: 'b', status: 'PENDING' };
+  const ok = { id: 'a', status: 'OK' };
+  const pending = { id: 'b', status: 'PENDING' };
   assert.equal(environmentExit([ok, pending]), 0);
   assert.equal(environmentExit([ok, { id: 'c', status: 'UNKNOWN' }]), 3);
   assert.equal(environmentExit([ok, { id: 'c', status: 'UNKNOWN' }, { id: 'd', status: 'MISSING' }]), 2);
@@ -474,17 +641,37 @@ test('the exit of the checks is 2 with anything missing, 3 with only unobserved 
 });
 
 describe('the inventory keeps identity, stage and approvals out of free variables', () => {
-  const base = () => ({ scratch: fs.mkdtempSync(path.join(root, 'inv-')), target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
-    serviceUser: 'codexia', serviceGroup: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia', uid });
+  const base = () => ({
+    scratch: fs.mkdtempSync(path.join(root, 'inv-')),
+    target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
+    serviceUser: 'codexia',
+    serviceGroup: 'codexia',
+    serviceUid: 1001,
+    serviceGid: 1001,
+    serviceHome: '/home/codexia',
+    uid,
+  });
   test('reserved keys and approval flags are refused in variables', () => {
-    for (const key of ['codexia_target_repository', 'codexia_stage', 'codexia_service_user', 'codexia_service_home', 'codexia_host_approved']) {
-      const options = base(); fs.chmodSync(options.scratch, 0o700);
+    for (const key of [
+      'codexia_target_repository',
+      'codexia_stage',
+      'codexia_service_user',
+      'codexia_service_home',
+      'codexia_host_approved',
+    ]) {
+      const options = base();
+      fs.chmodSync(options.scratch, 0o700);
       assert.throws(() => localInventory({ ...options, variables: { [key]: 'x' } }), /Reserved inventory variable/u, key);
     }
   });
   test('approvals come only from the approvals argument and ordinary variables pass', () => {
-    const options = base(); fs.chmodSync(options.scratch, 0o700);
-    const file = localInventory({ ...options, approvals: { codexia_host_approved: true }, variables: { codexia_public_origin: 'https://example.test' } });
+    const options = base();
+    fs.chmodSync(options.scratch, 0o700);
+    const file = localInventory({
+      ...options,
+      approvals: { codexia_host_approved: true },
+      variables: { codexia_public_origin: 'https://example.test' },
+    });
     const text = fs.readFileSync(file, 'utf8');
     assert.match(text, /codexia_host_approved: true/u);
     assert.match(text, /codexia_public_origin: "https:\/\/example.test"/u);
@@ -495,10 +682,19 @@ describe('the service home is the real home of the service account', () => {
   const userInfo = homedir => () => ({ username: 'codexia', uid: 1001, gid: 1001, homedir });
   test('a different home is refused with the way out; the same, a normalized and a symlinked path pass', async () => {
     const options = fs.mkdtempSync(path.join(root, 'home-'));
-    const real = path.join(options, 'real'); fs.mkdirSync(real);
-    const link = path.join(options, 'link'); fs.symlinkSync(real, link);
-    const run = (serviceHome, homedir) => checkEnvironment({ repositoryRoot, serviceHome, stateDirectory: path.join(options, 'st'), socketDirectory: path.join(options, 's'),
-      run: fakeRun, os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(homedir) } }).then(checks => byId(checks, 'runtime.service-home'));
+    const real = path.join(options, 'real');
+    fs.mkdirSync(real);
+    const link = path.join(options, 'link');
+    fs.symlinkSync(real, link);
+    const run = (serviceHome, homedir) =>
+      checkEnvironment({
+        repositoryRoot,
+        serviceHome,
+        stateDirectory: path.join(options, 'st'),
+        socketDirectory: path.join(options, 's'),
+        run: fakeRun,
+        os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(homedir) },
+      }).then(checks => byId(checks, 'runtime.service-home'));
     const other = await run(path.join(options, 'other'), real);
     assert.equal(other.status, 'MISSING');
     assert.match(other.remedy, /--service-home を外す/u);
@@ -509,12 +705,24 @@ describe('the service home is the real home of the service account', () => {
     // a spelling that matches but is not an observed directory is never OK
     const absent = path.join(options, 'absent');
     assert.equal((await run(absent, absent)).status, 'MISSING', 'the same non-existent path');
-    const regular = path.join(options, 'regular'); fs.writeFileSync(regular, 'x');
+    const regular = path.join(options, 'regular');
+    fs.writeFileSync(regular, 'x');
     assert.equal((await run(regular, regular)).status, 'MISSING', 'a regular file');
     assert.equal((await run(real, absent)).status, 'UNKNOWN', 'the account home cannot be observed');
-    const denied = await checkEnvironment({ repositoryRoot, serviceHome: real, stateDirectory: path.join(options, 'st'), socketDirectory: path.join(options, 's'), run: fakeRun,
-      fs: { ...defaultFs, realpath: () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); } },
-      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(real) } });
+    const denied = await checkEnvironment({
+      repositoryRoot,
+      serviceHome: real,
+      stateDirectory: path.join(options, 'st'),
+      socketDirectory: path.join(options, 's'),
+      run: fakeRun,
+      fs: {
+        ...defaultFs,
+        realpath: () => {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        },
+      },
+      os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(real) },
+    });
     assert.equal(byId(denied, 'runtime.service-home').status, 'UNKNOWN');
   });
 });

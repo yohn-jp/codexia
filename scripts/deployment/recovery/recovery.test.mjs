@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
 import { test } from 'node:test';
 
 const repositoryBinding = { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 };
@@ -25,13 +25,18 @@ test('publication closure persists the reboot fence before either live unit stop
     writeFileSync(path.join(root, unit + '.active'), 'active\n');
   }
   const realSystemctl = (...args) => spawnSync('/usr/bin/systemctl', ['--root=' + root, ...args], { encoding: 'utf8' });
-  for (const args of [['enable', socket], ['--runtime', 'enable', socket]]) {
+  for (const args of [
+    ['enable', socket],
+    ['--runtime', 'enable', socket],
+  ]) {
     const enabled = realSystemctl(...args);
     assert.equal(enabled.status, 0, enabled.stderr);
   }
   const command = (name, body) => writeFileSync(path.join(bin, name), '#!/bin/sh\nset -eu\n' + body, { mode: 0o700 });
   command('id', 'echo 0\n');
-  command('systemctl', `printf '%s\\n' "$*" >> "$FIXTURE_ROOT/trace"
+  command(
+    'systemctl',
+    `printf '%s\\n' "$*" >> "$FIXTURE_ROOT/trace"
 case "$1" in
   show)
     case "$2" in
@@ -50,22 +55,33 @@ case "$1" in
     echo inactive > "$FIXTURE_ROOT/$2.active";;
   *) exit 92;;
 esac
-`);
-  command('sync', `printf '%s\\n' sync >> "$FIXTURE_ROOT/trace"
+`,
+  );
+  command(
+    'sync',
+    `printf '%s\\n' sync >> "$FIXTURE_ROOT/trace"
 test "$(readlink "$FIXTURE_ROOT/etc/systemd/system/$FIXTURE_SOCKET")" = /dev/null
 test "$(readlink "$FIXTURE_ROOT/etc/systemd/system/$FIXTURE_PROXY")" = /dev/null
 test ! -L "$FIXTURE_ROOT/etc/systemd/system/sockets.target.wants/$FIXTURE_SOCKET"
 test ! -L "$FIXTURE_ROOT/run/systemd/system/sockets.target.wants/$FIXTURE_SOCKET"
 /usr/bin/sync -f "$FIXTURE_ROOT/etc/systemd/system"
 touch "$FIXTURE_ROOT/synced"
-`);
+`,
+  );
   const source = readFileSync(new URL('../../../deploy/ansible/codexia-api-gate', import.meta.url), 'utf8');
   const gate = source.replace('readonly systemctl=/usr/bin/systemctl', 'readonly systemctl=systemctl');
-  const invoke = (failedUnit = '') => spawnSync('bash', ['-c', gate, 'codexia-api-gate', 'close'], {
-    encoding: 'utf8',
-    env: { ...process.env, PATH: bin + ':' + process.env.PATH, FIXTURE_ROOT: root,
-      FIXTURE_FAILED_UNIT: failedUnit, FIXTURE_SOCKET: socket, FIXTURE_PROXY: proxy },
-  });
+  const invoke = (failedUnit = '') =>
+    spawnSync('bash', ['-c', gate, 'codexia-api-gate', 'close'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: bin + ':' + process.env.PATH,
+        FIXTURE_ROOT: root,
+        FIXTURE_FAILED_UNIT: failedUnit,
+        FIXTURE_SOCKET: socket,
+        FIXTURE_PROXY: proxy,
+      },
+    });
   const partial = invoke(proxy);
   assert.notEqual(partial.status, 0);
   assert.equal(realSystemctl('is-enabled', socket).stdout.trim(), 'masked');
@@ -103,7 +119,11 @@ function fixture({ phase = 'pending', health = 'healthy' } = {}) {
       `EnvironmentFile=${settingsFile}`,
       '',
     ].join('\n');
-    return { unit, settingsFile, record: { format: 'codexia-push-deployment/v1', ...repositoryBinding, image, authMode: 'better-auth', authSettingsSha256 } };
+    return {
+      unit,
+      settingsFile,
+      record: { format: 'codexia-push-deployment/v1', ...repositoryBinding, image, authMode: 'better-auth', authSettingsSha256 },
+    };
   };
   const previous = releaseFixture(previousImage, 'https://codexia.example.test');
   const candidate = releaseFixture(candidateImage, 'https://candidate.example.test');
@@ -112,21 +132,26 @@ function fixture({ phase = 'pending', health = 'healthy' } = {}) {
   writeFileSync(path.join(stateDir, 'deployed-release.json'), JSON.stringify(candidate.record) + '\n', { mode: 0o600 });
   writeFileSync(path.join(stateDir, 'rollback-release.json'), JSON.stringify(previous.record) + '\n');
   writeFileSync(path.join(stateDir, 'host.lock'), '');
-  writeFileSync(path.join(stateDir, 'deploy-transaction.json'), JSON.stringify({
-    format: 'codexia-deploy-transaction/v2',
-    ...repositoryBinding,
-    phase,
-    hadUnit: true,
-    gateWasOpen: true,
-    apiLinkCreated: false,
-    gateHeldForActivation: false,
-    releasePresent: true,
-    ...(phase === 'committed' && {
-      candidateImage,
-      authSettingsSha256: candidate.record.authSettingsSha256,
+  writeFileSync(
+    path.join(stateDir, 'deploy-transaction.json'),
+    JSON.stringify({
+      format: 'codexia-deploy-transaction/v2',
+      ...repositoryBinding,
+      phase,
+      hadUnit: true,
+      gateWasOpen: true,
+      apiLinkCreated: false,
+      gateHeldForActivation: false,
+      releasePresent: true,
+      ...(phase === 'committed' && {
+        candidateImage,
+        authSettingsSha256: candidate.record.authSettingsSha256,
+      }),
     }),
-  }));
-  writeFileSync(path.join(mockBin, 'systemctl'), `#!/bin/sh
+  );
+  writeFileSync(
+    path.join(mockBin, 'systemctl'),
+    `#!/bin/sh
 printf "systemctl %s\\n" "$*" >> "$CODEXIA_TEST_LOG"
 case "$*" in
   "--user show --property=LoadState --value codexia-api.service")
@@ -142,10 +167,13 @@ case "$*" in
   "--user stop codexia-api.service")
     [ "${'$'}{CODEXIA_TEST_STOP_FAIL:-false}" = false ] || exit 1 ;;
 esac
-`);
+`,
+  );
   const gateStateFile = path.join(root, 'gate-state');
   writeFileSync(gateStateFile, 'open\n');
-  writeFileSync(path.join(mockBin, 'sudo'), `#!/bin/sh
+  writeFileSync(
+    path.join(mockBin, 'sudo'),
+    `#!/bin/sh
 printf "sudo %s\\n" "$*" >> "$CODEXIA_TEST_LOG"
 [ "$1" = -n ] && [ "$2" = /usr/local/sbin/codexia-api-gate ] || exit 90
 case "$3" in
@@ -154,12 +182,18 @@ case "$3" in
   open) printf 'open\\n' > "$CODEXIA_TEST_GATE_STATE_FILE";;
   *) exit 91;;
 esac
-`);
-  writeFileSync(path.join(mockBin, 'curl'), `#!/bin/sh
+`,
+  );
+  writeFileSync(
+    path.join(mockBin, 'curl'),
+    `#!/bin/sh
 printf "curl %s\\n" "$*" >> "$CODEXIA_TEST_LOG"
 printf '200'
-`);
-  writeFileSync(path.join(mockBin, 'podman'), `#!/bin/sh
+`,
+  );
+  writeFileSync(
+    path.join(mockBin, 'podman'),
+    `#!/bin/sh
 printf "podman %s\\n" "$*" >> "$CODEXIA_TEST_LOG"
 case "$*" in
   "container exists codexia-api") [ "$CODEXIA_TEST_API_CONTAINER" = present ] ;;
@@ -169,7 +203,8 @@ case "$*" in
   *ImageName*) printf "%s\\n" "$CODEXIA_TEST_RUNNING_IMAGE" ;;
   *) printf "%s\\n" "$CODEXIA_TEST_HEALTH" ;;
 esac
-`);
+`,
+  );
   writeFileSync(path.join(mockBin, 'sleep'), '#!/bin/sh\nexit 0\n');
   chmodSync(path.join(mockBin, 'systemctl'), 0o755);
   chmodSync(path.join(mockBin, 'podman'), 0o755);
@@ -219,7 +254,11 @@ test('interrupted deployment restores the exact previous unit and release before
     assert.match(result.stdout, /RECOVERED_PREVIOUS_RELEASE/u);
     assert.equal(readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8'), target.previous.unit);
     assert.deepEqual(JSON.parse(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8')), target.previous.record);
-    assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), false, 'pending intent must be removed only after recovery');
+    assert.equal(
+      existsSync(path.join(target.stateDir, 'deploy-transaction.json')),
+      false,
+      'pending intent must be removed only after recovery',
+    );
     const calls = readFileSync(target.logFile, 'utf8');
     assert.match(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate close/u);
     assert.match(calls, /systemctl --user start codexia-api\.service/u);
@@ -235,12 +274,15 @@ test('legacy v1 Tunnel transaction fails closed with owner recovery instructions
   try {
     const intentPath = path.join(target.stateDir, 'deploy-transaction.json');
     const intent = JSON.parse(readFileSync(intentPath, 'utf8'));
-    writeFileSync(intentPath, JSON.stringify({
-      ...intent,
-      format: 'codexia-deploy-transaction/v1',
-      tunnelWasActive: true,
-      tunnelLinkCreated: false,
-    }));
+    writeFileSync(
+      intentPath,
+      JSON.stringify({
+        ...intent,
+        format: 'codexia-deploy-transaction/v1',
+        tunnelWasActive: true,
+        tunnelLinkCreated: false,
+      }),
+    );
     const before = readFileSync(intentPath, 'utf8');
     const result = runRecovery(target);
     assert.equal(result.status, 1);
@@ -274,7 +316,10 @@ test('failed API stop keeps the interrupted transaction and does not claim recov
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Could not stop and verify the active API/u);
     assert.ok(existsSync(path.join(target.stateDir, 'deploy-transaction.json')));
-    assert.equal(readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8').includes(target.env.CODEXIA_TEST_CANDIDATE_IMAGE), true);
+    assert.equal(
+      readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8').includes(target.env.CODEXIA_TEST_CANDIDATE_IMAGE),
+      true,
+    );
     assert.deepEqual(JSON.parse(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8')), target.candidate.record);
     assert.doesNotMatch(readFileSync(target.logFile, 'utf8'), /publication gate open/u);
   } finally {
@@ -286,7 +331,10 @@ test('recovery before first API unit installation does not require a nonexistent
   const target = fixture();
   const intentPath = path.join(target.stateDir, 'deploy-transaction.json');
   const intent = JSON.parse(readFileSync(intentPath, 'utf8'));
-  writeFileSync(intentPath, JSON.stringify({ ...intent, hadUnit: false, gateWasOpen: false, gateHeldForActivation: false, releasePresent: false }));
+  writeFileSync(
+    intentPath,
+    JSON.stringify({ ...intent, hadUnit: false, gateWasOpen: false, gateHeldForActivation: false, releasePresent: false }),
+  );
   writeFileSync(path.join(target.stateDir, 'deployed-release.json.tmp'), 'partial');
   rmSync(path.join(target.stateDir, 'rollback-api.container'));
   rmSync(path.join(target.stateDir, 'rollback-release.json'));
@@ -310,10 +358,18 @@ test('interrupted R3 completes partial publication closure before removing the u
   const target = fixture();
   const intentPath = path.join(target.stateDir, 'deploy-transaction.json');
   const intent = JSON.parse(readFileSync(intentPath, 'utf8'));
-  writeFileSync(intentPath, JSON.stringify({
-    ...intent, hadUnit: false, gateWasOpen: false, gateHeldForActivation: true, releasePresent: false,
-    recoveryOperationId: 'restore-one', recoveryEvidenceSha256: 'c'.repeat(64),
-  }));
+  writeFileSync(
+    intentPath,
+    JSON.stringify({
+      ...intent,
+      hadUnit: false,
+      gateWasOpen: false,
+      gateHeldForActivation: true,
+      releasePresent: false,
+      recoveryOperationId: 'restore-one',
+      recoveryEvidenceSha256: 'c'.repeat(64),
+    }),
+  );
   writeFileSync(target.env.CODEXIA_TEST_GATE_STATE_FILE, 'partial\n');
   try {
     const blocked = runRecovery({ ...target, env: { ...target.env, CODEXIA_TEST_GATE_CLOSE_FAIL: 'true' } });
@@ -336,7 +392,10 @@ test('missing API unit with a running container keeps recovery intent and does n
   const target = fixture();
   const intentPath = path.join(target.stateDir, 'deploy-transaction.json');
   const intent = JSON.parse(readFileSync(intentPath, 'utf8'));
-  writeFileSync(intentPath, JSON.stringify({ ...intent, hadUnit: false, gateWasOpen: false, gateHeldForActivation: false, releasePresent: false }));
+  writeFileSync(
+    intentPath,
+    JSON.stringify({ ...intent, hadUnit: false, gateWasOpen: false, gateHeldForActivation: false, releasePresent: false }),
+  );
   rmSync(path.join(target.stateDir, 'rollback-api.container'));
   rmSync(path.join(target.stateDir, 'rollback-release.json'));
   target.env.CODEXIA_TEST_API_LOAD_STATE = 'not-found';
@@ -401,21 +460,34 @@ test('older pending token deployment is preserved for recovery with its original
   try {
     const priorUnit = path.join(target.stateDir, 'rollback-api.container');
     const priorRelease = path.join(target.stateDir, 'rollback-release.json');
-    writeFileSync(priorUnit, [
-      `Image=${target.env.CODEXIA_TEST_PREVIOUS_IMAGE}`,
-      'Environment=CODEXIA_AUTH_MODE=token',
-      'Environment=CODEXIA_AUTH_TOKEN_FILE=/run/secrets/codexia-auth-token',
-      '',
-    ].join('\n'));
+    writeFileSync(
+      priorUnit,
+      [
+        `Image=${target.env.CODEXIA_TEST_PREVIOUS_IMAGE}`,
+        'Environment=CODEXIA_AUTH_MODE=token',
+        'Environment=CODEXIA_AUTH_TOKEN_FILE=/run/secrets/codexia-auth-token',
+        '',
+      ].join('\n'),
+    );
     writeFileSync(priorRelease, JSON.stringify({ image: target.env.CODEXIA_TEST_PREVIOUS_IMAGE, authMode: 'token' }));
-    const files = [priorUnit, priorRelease, path.join(target.stateDir, 'host.lock'),
-      path.join(target.stateDir, 'deploy-transaction.json'), path.join(target.stateDir, 'deployed-release.json'),
-      path.join(target.quadletDir, 'codexia-api.container'), target.candidate.settingsFile, target.previous.settingsFile];
+    const files = [
+      priorUnit,
+      priorRelease,
+      path.join(target.stateDir, 'host.lock'),
+      path.join(target.stateDir, 'deploy-transaction.json'),
+      path.join(target.stateDir, 'deployed-release.json'),
+      path.join(target.quadletDir, 'codexia-api.container'),
+      target.candidate.settingsFile,
+      target.previous.settingsFile,
+    ];
     const before = files.map(file => readFileSync(file));
     const result = runRecovery(target);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Invalid deployment transaction or prior release snapshot/u);
-    assert.deepEqual(files.map(file => readFileSync(file)), before);
+    assert.deepEqual(
+      files.map(file => readFileSync(file)),
+      before,
+    );
     assert.equal(existsSync(target.logFile), false, 'no service or container command may run');
   } finally {
     rmSync(target.root, { recursive: true, force: true });
@@ -438,10 +510,13 @@ test('recovery rejects changed Better Auth settings before stopping services', (
 
 test('recovery rejects a Better Auth release whose settings digest differs from its Quadlet', () => {
   const target = fixture();
-  writeFileSync(path.join(target.stateDir, 'rollback-release.json'), JSON.stringify({
-    ...target.previous.record,
-    authSettingsSha256: target.candidate.record.authSettingsSha256,
-  }) + '\n');
+  writeFileSync(
+    path.join(target.stateDir, 'rollback-release.json'),
+    JSON.stringify({
+      ...target.previous.record,
+      authSettingsSha256: target.candidate.record.authSettingsSha256,
+    }) + '\n',
+  );
   try {
     const result = runRecovery(target);
     assert.equal(result.status, 1);
@@ -472,7 +547,9 @@ test('committed transaction only cleans snapshots and does not switch a healthy 
 
 test('committed recovery retains its evidence when the live release cannot be reconciled', async t => {
   const cases = {
-    'live image is the prior release': ({ env }) => { env.CODEXIA_TEST_RUNNING_IMAGE = env.CODEXIA_TEST_PREVIOUS_IMAGE; },
+    'live image is the prior release': ({ env }) => {
+      env.CODEXIA_TEST_RUNNING_IMAGE = env.CODEXIA_TEST_PREVIOUS_IMAGE;
+    },
     'healthy prior runtime, Quadlet and release record agree': ({ env, stateDir, quadletDir, previous }) => {
       env.CODEXIA_TEST_RUNNING_IMAGE = env.CODEXIA_TEST_PREVIOUS_IMAGE;
       writeFileSync(path.join(quadletDir, 'codexia-api.container'), previous.unit);
@@ -481,9 +558,13 @@ test('committed recovery retains its evidence when the live release cannot be re
     'candidate image is running with the prior runtime settings': ({ stateDir, quadletDir, previous, candidate }) => {
       const unit = previous.unit.replace(previous.record.image, candidate.record.image);
       writeFileSync(path.join(quadletDir, 'codexia-api.container'), unit);
-      writeFileSync(path.join(stateDir, 'deployed-release.json'), JSON.stringify({
-        ...previous.record, image: candidate.record.image,
-      }));
+      writeFileSync(
+        path.join(stateDir, 'deployed-release.json'),
+        JSON.stringify({
+          ...previous.record,
+          image: candidate.record.image,
+        }),
+      );
     },
     'the committed intent omits its candidate identity': ({ stateDir }) => {
       const intentPath = path.join(stateDir, 'deploy-transaction.json');
@@ -494,36 +575,60 @@ test('committed recovery retains its evidence when the live release cannot be re
     'the restored release disagrees with its protected recovery evidence': ({ stateDir, candidate }) => {
       const intentPath = path.join(stateDir, 'deploy-transaction.json');
       const intent = JSON.parse(readFileSync(intentPath, 'utf8'));
-      writeFileSync(intentPath, JSON.stringify({
-        ...intent, hadUnit: false, gateWasOpen: false, gateHeldForActivation: true, releasePresent: false,
-        recoveryOperationId: 'restore-one', recoveryEvidenceSha256: 'c'.repeat(64),
-      }));
-      writeFileSync(path.join(stateDir, 'deployed-release.json'), JSON.stringify({
-        ...candidate.record, recoveryOperationId: 'restore-one', recoveryEvidenceSha256: 'd'.repeat(64),
-      }));
+      writeFileSync(
+        intentPath,
+        JSON.stringify({
+          ...intent,
+          hadUnit: false,
+          gateWasOpen: false,
+          gateHeldForActivation: true,
+          releasePresent: false,
+          recoveryOperationId: 'restore-one',
+          recoveryEvidenceSha256: 'c'.repeat(64),
+        }),
+      );
+      writeFileSync(
+        path.join(stateDir, 'deployed-release.json'),
+        JSON.stringify({
+          ...candidate.record,
+          recoveryOperationId: 'restore-one',
+          recoveryEvidenceSha256: 'd'.repeat(64),
+        }),
+      );
     },
-    'live image is unhealthy': ({ env }) => { env.CODEXIA_TEST_HEALTH = 'unhealthy'; },
-    'API service is inactive': ({ env }) => { env.CODEXIA_TEST_API_ACTIVE = 'false'; },
-    'loaded API uses another Quadlet': ({ env, quadletDir }) => { env.CODEXIA_TEST_API_SOURCE_PATH = path.join(quadletDir, 'other.container'); },
+    'live image is unhealthy': ({ env }) => {
+      env.CODEXIA_TEST_HEALTH = 'unhealthy';
+    },
+    'API service is inactive': ({ env }) => {
+      env.CODEXIA_TEST_API_ACTIVE = 'false';
+    },
+    'loaded API uses another Quadlet': ({ env, quadletDir }) => {
+      env.CODEXIA_TEST_API_SOURCE_PATH = path.join(quadletDir, 'other.container');
+    },
     'release record disagrees with the Quadlet': ({ stateDir, previous }) => {
       writeFileSync(path.join(stateDir, 'deployed-release.json'), JSON.stringify(previous.record));
     },
-    'runtime settings changed': ({ candidate }) => { writeFileSync(candidate.settingsFile, 'CODEXIA_PUBLIC_ORIGIN=https://other.example.test\n'); },
+    'runtime settings changed': ({ candidate }) => {
+      writeFileSync(candidate.settingsFile, 'CODEXIA_PUBLIC_ORIGIN=https://other.example.test\n');
+    },
   };
   for (const [scenario, change] of Object.entries(cases)) {
     await t.test(scenario, () => {
       const target = fixture({ phase: 'committed' });
       try {
         change(target);
-        const files = [
-          'deploy-transaction.json', 'deployed-release.json', 'rollback-api.container', 'rollback-release.json',
-        ].map(name => path.join(target.stateDir, name));
+        const files = ['deploy-transaction.json', 'deployed-release.json', 'rollback-api.container', 'rollback-release.json'].map(name =>
+          path.join(target.stateDir, name),
+        );
         files.push(path.join(target.quadletDir, 'codexia-api.container'), target.candidate.settingsFile);
         const before = files.map(file => readFileSync(file));
         const result = runRecovery(target);
         assert.equal(result.status, 1, result.stderr);
         assert.doesNotMatch(result.stdout, /CLEANED_COMMITTED_TRANSACTION/u);
-        assert.deepEqual(files.map(file => readFileSync(file)), before);
+        assert.deepEqual(
+          files.map(file => readFileSync(file)),
+          before,
+        );
         if (existsSync(target.logFile)) {
           assert.doesNotMatch(readFileSync(target.logFile, 'utf8'), /systemctl --user (?:start|stop|reset-failed|daemon-reload)/u);
         }
@@ -538,7 +643,8 @@ test('CLI-10 cannot recover transaction evidence from another repository ID', ()
   const target = fixture();
   try {
     const result = spawnSync('node', [recoveryScript.pathname, 'recover'], {
-      encoding: 'utf8', env: { ...target.env, CODEXIA_TARGET_REPOSITORY_ID: '818' },
+      encoding: 'utf8',
+      env: { ...target.env, CODEXIA_TARGET_REPOSITORY_ID: '818' },
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Invalid deployment transaction/u);
@@ -549,15 +655,13 @@ test('CLI-10 cannot recover transaction evidence from another repository ID', ()
   }
 });
 
-
 test('host lock is exclusive across native lifecycle and protected backup transaction processes', async t => {
   const target = fixture();
   t.after(() => rmSync(target.root, { recursive: true, force: true }));
   const lock = path.join(target.stateDir, 'host.lock');
   // Event-driven synchronisation: the marker is printed only after flock owns
   // the same inode used by the native lifecycle and backup executor.
-  const holder = spawn('flock', ['--exclusive', lock, 'sh', '-c',
-    'printf "LOCKED\n"; read answer'], { stdio: ['pipe','pipe','pipe'] });
+  const holder = spawn('flock', ['--exclusive', lock, 'sh', '-c', 'printf "LOCKED\n"; read answer'], { stdio: ['pipe', 'pipe', 'pipe'] });
   t.after(() => holder.kill('SIGKILL'));
   const [chunk] = await once(holder.stdout, 'data', { signal: AbortSignal.timeout(10000) });
   assert.match(chunk.toString(), /LOCKED/u);
@@ -574,7 +678,6 @@ test('host lock is exclusive across native lifecycle and protected backup transa
   assert.match(resumed.stdout, /RECOVERED_PREVIOUS_RELEASE/u);
 });
 
-
 test('publication fence failure preserves the candidate and journal without stopping either writer', () => {
   const target = fixture();
   target.env.CODEXIA_TEST_GATE_CLOSE_FAIL = 'true';
@@ -589,8 +692,11 @@ test('publication fence failure preserves the candidate and journal without stop
     assert.equal(readFileSync(target.env.CODEXIA_TEST_GATE_STATE_FILE, 'utf8'), 'open\n');
     const calls = readFileSync(target.logFile, 'utf8');
     assert.match(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate close/u);
-    assert.doesNotMatch(calls, /systemctl --user (stop|start) codexia-api\.service/u,
-      'writer mutation is forbidden until the publication gate has closed');
+    assert.doesNotMatch(
+      calls,
+      /systemctl --user (stop|start) codexia-api\.service/u,
+      'writer mutation is forbidden until the publication gate has closed',
+    );
     assert.doesNotMatch(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate open/u);
   } finally {
     rmSync(target.root, { recursive: true, force: true });

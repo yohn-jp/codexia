@@ -16,7 +16,8 @@ test('rejects malformed and cross-profile wrappers instead of guessing a logical
     'profile-full / browser-core-writing',
     'profile-other / build-core',
     'profile-core/build-core',
-  ]) assert.equal(normalizeVerificationJobName(name), null);
+  ])
+    assert.equal(normalizeVerificationJobName(name), null);
 });
 
 test('normalizes copied API jobs while retaining their GitHub display names', () => {
@@ -41,6 +42,7 @@ test('normalizeVerificationJobs refuses a non-array inventory and unrecognized p
   // A skipped matrix placeholder and non-profile names pass through untouched.
   const kept = [{ name: 'profile-core / browser', conclusion: 'skipped' }, { name: 'plan' }, { name: 7 }, null];
   assert.deepEqual(normalizeVerificationJobs(kept), kept);
-  assert.throws(() => normalizeVerificationJobs([{ name: 'profile-core / browser', conclusion: 'success' }]),
-    { message: 'Unrecognized or cross-profile verification job name: profile-core / browser' });
+  assert.throws(() => normalizeVerificationJobs([{ name: 'profile-core / browser', conclusion: 'success' }]), {
+    message: 'Unrecognized or cross-profile verification job name: profile-core / browser',
+  });
 });

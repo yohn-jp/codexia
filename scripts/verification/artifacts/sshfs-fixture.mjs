@@ -12,9 +12,20 @@ const imageId = /^sha256:[a-f0-9]{64}$/u;
 const baseImage = /^docker\.io\/library\/debian@sha256:[a-f0-9]{64}$/u;
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const MAX_ARCHIVE = 512 * 1024 * 1024;
-const keys = ['schemaVersion', 'sourceSha', 'runId', 'runAttempt', 'platform',
-  'image', 'imageId', 'baseImage', 'dockerfileSha256', 'entrypointSha256',
-  'archiveSha256', 'archiveBytes'].sort();
+const keys = [
+  'schemaVersion',
+  'sourceSha',
+  'runId',
+  'runAttempt',
+  'platform',
+  'image',
+  'imageId',
+  'baseImage',
+  'dockerfileSha256',
+  'entrypointSha256',
+  'archiveSha256',
+  'archiveBytes',
+].sort();
 
 export function assertFixtureManifest(manifest, { sha, runId, attempt }) {
   assert.ok(manifest && typeof manifest === 'object' && !Array.isArray(manifest), 'Missing fixture manifest');
@@ -31,8 +42,10 @@ export function assertFixtureManifest(manifest, { sha, runId, attempt }) {
   assert.match(manifest.baseImage, baseImage, 'Unpinned fixture base image');
   for (const field of ['dockerfileSha256', 'entrypointSha256', 'archiveSha256'])
     assert.match(manifest[field], sha256, `Invalid fixture ${field}`);
-  assert.ok(Number.isSafeInteger(manifest.archiveBytes) && manifest.archiveBytes > 0 &&
-    manifest.archiveBytes <= MAX_ARCHIVE, 'Invalid fixture archive size');
+  assert.ok(
+    Number.isSafeInteger(manifest.archiveBytes) && manifest.archiveBytes > 0 && manifest.archiveBytes <= MAX_ARCHIVE,
+    'Invalid fixture archive size',
+  );
   return manifest;
 }
 
@@ -59,15 +72,19 @@ export async function verifyFixtureArtifact(folder, identity, { root = ROOT } = 
   for (const [relative, field] of [
     ['deploy/fixtures/sshfs-server/Dockerfile', 'dockerfileSha256'],
     ['deploy/fixtures/sshfs-server/entrypoint.sh', 'entrypointSha256'],
-  ]) assert.equal(await fileHash(path.join(root, relative)), manifest[field], 'Fixture source hash mismatch: ' + relative);
+  ])
+    assert.equal(await fileHash(path.join(root, relative)), manifest[field], 'Fixture source hash mismatch: ' + relative);
   assert.equal(await fileHash(archive), manifest.archiveSha256, 'Fixture archive checksum mismatch');
   return manifest;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   assert.equal(process.argv.length, 3, 'Usage: sshfs-fixture.mjs DIR');
-  const identity = { sha: process.env.CODEXIA_LIFECYCLE_SOURCE_SHA || process.env.GITHUB_SHA,
-    runId: Number(process.env.GITHUB_RUN_ID), attempt: Number(process.env.GITHUB_RUN_ATTEMPT) };
+  const identity = {
+    sha: process.env.CODEXIA_LIFECYCLE_SOURCE_SHA || process.env.GITHUB_SHA,
+    runId: Number(process.env.GITHUB_RUN_ID),
+    attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+  };
   try {
     const manifest = await verifyFixtureArtifact(path.resolve(process.argv[2]), identity);
     console.log(`Verified exact-run SSHFS fixture ${manifest.image} (${manifest.imageId})`);

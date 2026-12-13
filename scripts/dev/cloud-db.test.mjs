@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-test('Cloud PostgreSQL receives a readable init script from a private checkout', (t) => {
+test('Cloud PostgreSQL receives a readable init script from a private checkout', t => {
   const root = mkdtempSync(join(tmpdir(), 'codexia-cloud-db-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const checkout = join(root, 'checkout');
@@ -21,9 +21,15 @@ test('Cloud PostgreSQL receives a readable init script from a private checkout',
   const init = join(checkout, 'init.sql');
   writeFileSync(init, source, { mode: 0o600 });
   writeFileSync(join(bin, 'docker'), '#!/usr/bin/env bash\nprintf "%s\\0" "$@" > "$CODEXIA_TEST_DOCKER_ARGUMENTS"\n', { mode: 0o755 });
-  const run = () => execFileSync('bash', [join(checkout, 'cloud-db.sh')], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CODEXIA_CLOUD_STATE_DIR: state, CODEXIA_TEST_DOCKER_ARGUMENTS: invocation },
-  });
+  const run = () =>
+    execFileSync('bash', [join(checkout, 'cloud-db.sh')], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        CODEXIA_CLOUD_STATE_DIR: state,
+        CODEXIA_TEST_DOCKER_ARGUMENTS: invocation,
+      },
+    });
 
   run();
   const credentials = readFileSync(join(state, 'runtime.env'));

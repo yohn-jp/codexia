@@ -4,53 +4,80 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { readPreservationEvidence } from './preservation.mjs';
-import { actionsRepository } from '../../github/repository.mjs';
-import { digestEvidence } from './evidence-digest.mjs';
-import { classifyEdgeFailure } from './edge-failure.mjs';
-import { classifyPreflightFailure } from './failure-cause.mjs';
-import { baseQuadletNames, observeLifecycleHost } from '../engine/host-observation.mjs';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
+import { actionsRepository } from '../../github/repository.mjs';
+import { baseQuadletNames, observeLifecycleHost } from '../engine/host-observation.mjs';
+import { classifyEdgeFailure } from './edge-failure.mjs';
+import { digestEvidence } from './evidence-digest.mjs';
+import { classifyPreflightFailure } from './failure-cause.mjs';
+import { readPreservationEvidence } from './preservation.mjs';
 
 const run = promisify(execFile);
 const env = process.env;
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const rawHash = /^[a-f0-9]{64}$/u;
 const sha = /^[a-f0-9]{40}$/u;
+
 export { baseQuadletNames };
+
 const output = () => join(env.RUNNER_TEMP, 'codexia-lifecycle-preflight.json');
 
 function runBinding() {
   const { repository, repositoryId, ownerId } = actionsRepository(env);
   assert.equal(env.GITHUB_REF, 'refs/heads/main');
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch');
-  assert.ok(sha.test(env.GITHUB_SHA ?? '') && positive(Number(env.GITHUB_RUN_ID)) &&
-    positive(Number(env.GITHUB_RUN_ATTEMPT)), 'Invalid protected workflow identity');
-  assert.ok(env.CODEXIA_DEPLOYMENT_CONFIG_MODE === 'repository' &&
-    rawHash.test(env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ?? ''), 'Protected preflight requires the reviewed repository configuration identity');
-  return { repository, repositoryId, ownerId, sourceSha: env.GITHUB_SHA, runId: Number(env.GITHUB_RUN_ID),
-    attempt: Number(env.GITHUB_RUN_ATTEMPT), configIdentity: env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY };
+  assert.ok(
+    sha.test(env.GITHUB_SHA ?? '') && positive(Number(env.GITHUB_RUN_ID)) && positive(Number(env.GITHUB_RUN_ATTEMPT)),
+    'Invalid protected workflow identity',
+  );
+  assert.ok(
+    env.CODEXIA_DEPLOYMENT_CONFIG_MODE === 'repository' && rawHash.test(env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ?? ''),
+    'Protected preflight requires the reviewed repository configuration identity',
+  );
+  return {
+    repository,
+    repositoryId,
+    ownerId,
+    sourceSha: env.GITHUB_SHA,
+    runId: Number(env.GITHUB_RUN_ID),
+    attempt: Number(env.GITHUB_RUN_ATTEMPT),
+    configIdentity: env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY,
+  };
 }
 
 export function parsePreflightRequest(raw) {
   const request = JSON.parse(raw);
-  assert.ok(request && typeof request === 'object' && !Array.isArray(request) &&
-    Object.keys(request).every(key => ['backendPublisherRunId', 'priorBackendPublisherRunId',
-      'frontend', 'intent', 'window'].includes(key)), 'Invalid preflight request');
+  assert.ok(
+    request &&
+      typeof request === 'object' &&
+      !Array.isArray(request) &&
+      Object.keys(request).every(key =>
+        ['backendPublisherRunId', 'priorBackendPublisherRunId', 'frontend', 'intent', 'window'].includes(key),
+      ),
+    'Invalid preflight request',
+  );
   assert.ok(positive(request.backendPublisherRunId));
   assert.ok(request.priorBackendPublisherRunId === undefined || positive(request.priorBackendPublisherRunId));
   assert.ok(['install', 'adopt', 'update', 'maintenance', 'restore'].includes(request.intent));
   const front = request.frontend;
-  assert.ok(front && Object.keys(front).sort().join(',') === 'artifactDigest,artifactId,runId,verifyRunId' &&
-    [front.artifactId, front.runId, front.verifyRunId].every(positive) &&
-    typeof front.artifactDigest === 'string' && rawHash.test(front.artifactDigest), 'Invalid frontend artifact reference');
+  assert.ok(
+    front &&
+      Object.keys(front).sort().join(',') === 'artifactDigest,artifactId,runId,verifyRunId' &&
+      [front.artifactId, front.runId, front.verifyRunId].every(positive) &&
+      typeof front.artifactDigest === 'string' &&
+      rawHash.test(front.artifactDigest),
+    'Invalid frontend artifact reference',
+  );
   if (request.window != null) {
     const window = request.window;
-    assert.ok(Object.keys(window).sort().join(',') === 'id,notAfter,notBefore' &&
-      typeof window.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(window.id) &&
-      ['notBefore','notAfter'].every(key => typeof window[key] === 'string' &&
-        new Date(window[key]).toISOString() === window[key]) &&
-      Date.parse(window.notBefore) < Date.parse(window.notAfter), 'Invalid preflight window');
+    assert.ok(
+      Object.keys(window).sort().join(',') === 'id,notAfter,notBefore' &&
+        typeof window.id === 'string' &&
+        /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(window.id) &&
+        ['notBefore', 'notAfter'].every(key => typeof window[key] === 'string' && new Date(window[key]).toISOString() === window[key]) &&
+        Date.parse(window.notBefore) < Date.parse(window.notAfter),
+      'Invalid preflight window',
+    );
   }
   return request;
 }
@@ -61,14 +88,26 @@ export async function readLifecycleHost({ inventory, targetHost, sshDirectory = 
   let authSchemaQuery;
   // Invoke the owning auth catalog definition with a read-only query adapter.
   // The reviewed SQL is executed in the existing PostgreSQL instance.
-  await authSchemaFingerprint({ query: async (sql, parameters) => {
-    assert.deepEqual(parameters, [CODEXIA_AUTH_SCHEMA]);
-    assert.equal(sql.split('$1').length, 2);
-    authSchemaQuery = sql.replace('$1', "'codexia_auth'");
-    return { rows: [] };
-  }});
+  await authSchemaFingerprint({
+    query: async (sql, parameters) => {
+      assert.deepEqual(parameters, [CODEXIA_AUTH_SCHEMA]);
+      assert.equal(sql.split('$1').length, 2);
+      authSchemaQuery = sql.replace('$1', "'codexia_auth'");
+      return { rows: [] };
+    },
+  });
   assert.ok(authSchemaQuery);
-  return observeLifecycleHost({ context, inventory, targetHost, pin, scratchRoot: env.RUNNER_TEMP, authSchemaQuery, environment: env, recovery, adoption });
+  return observeLifecycleHost({
+    context,
+    inventory,
+    targetHost,
+    pin,
+    scratchRoot: env.RUNNER_TEMP,
+    authSchemaQuery,
+    environment: env,
+    recovery,
+    adoption,
+  });
 }
 
 async function hostObservation({ bootstrap = false } = {}) {
@@ -80,8 +119,10 @@ async function hostObservation({ bootstrap = false } = {}) {
     recovery: !bootstrap && env.CODEXIA_PREFLIGHT_INTENT === 'restore',
     adoption: !bootstrap && env.CODEXIA_PREFLIGHT_INTENT === 'adopt',
   });
-  await writeFile(join(env.RUNNER_TEMP, 'codexia-lifecycle-host.json'),
-    JSON.stringify({ ...binding, host, hostPinSha256 }) + '\n', { mode: 0o600, flag: 'wx' });
+  await writeFile(join(env.RUNNER_TEMP, 'codexia-lifecycle-host.json'), JSON.stringify({ ...binding, host, hostPinSha256 }) + '\n', {
+    mode: 0o600,
+    flag: 'wx',
+  });
 }
 
 async function mainSource() {
@@ -90,7 +131,9 @@ async function mainSource() {
   const { createGitHubOctokit } = await import('../../github/octokit.mjs');
   const { owner, repo } = actionsRepository(env);
   const { data: reference } = await createGitHubOctokit({ token, timeout: 30_000 }).rest.git.getRef({
-    owner, repo, ref: 'heads/main',
+    owner,
+    repo,
+    ref: 'heads/main',
   });
   const main = reference.object?.sha;
   assert.equal(main, env.GITHUB_SHA, 'Main changed after protected dispatch');
@@ -102,8 +145,9 @@ async function certifiedAuthSchemas(sourceSha) {
   const { stdout: contract } = await run('git', ['show', sourceSha + ':packages/api/src/auth-schema.ts'], { timeout: 60_000 });
   // Extract fixed catalog identities from certified source. Never execute older
   // source code on the credentialed runner.
-  const values = [...contract.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)]
-    .map(match => match[2]);
+  const values = [...contract.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)].map(
+    match => match[2],
+  );
   assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
   return values;
 }
@@ -116,9 +160,12 @@ async function certifiedAuthSchemas(sourceSha) {
 export function frontendCandidateSourceEligible(identity, main, configurationIdentity, selectSource, git) {
   // A source-affect check is not configuration authority. In particular,
   // selectReleaseSource accepts an exact main SHA without a file diff.
-  if (!['candidate', 'repository'].includes(identity.deploymentConfigMode) ||
-      !/^[a-f0-9]{64}$/u.test(configurationIdentity ?? '') ||
-      identity.deploymentConfigIdentity !== configurationIdentity) return false;
+  if (
+    !['candidate', 'repository'].includes(identity.deploymentConfigMode) ||
+    !/^[a-f0-9]{64}$/u.test(configurationIdentity ?? '') ||
+    identity.deploymentConfigIdentity !== configurationIdentity
+  )
+    return false;
   if (identity.sourceSha === main) return true;
   return selectSource('frontend', identity.sourceSha, main, git, null).affected;
 }
@@ -137,15 +184,18 @@ export async function readLifecycleCandidate(request) {
   });
   const gitSync = (...args) => execFileSync('git', args, { encoding: 'utf8', timeout: 60_000 });
   assert.ok(selectReleaseSource('backend', candidateBackend.verifiedMainSha, main, gitSync, null).affected);
-  assert.ok(frontendCandidateSourceEligible(candidateFrontend.identity, main,
-    env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, selectReleaseSource, gitSync),
-  'Frontend candidate is neither an impacted certified source nor an exact configuration-bound main candidate');
+  assert.ok(
+    frontendCandidateSourceEligible(candidateFrontend.identity, main, env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, selectReleaseSource, gitSync),
+    'Frontend candidate is neither an impacted certified source nor an exact configuration-bound main candidate',
+  );
   let priorBackend = null;
   if (request.priorBackendPublisherRunId === request.backendPublisherRunId) priorBackend = candidateBackend;
   else if (request.priorBackendPublisherRunId) {
     try {
       priorBackend = (await verifyLifecycleBackendPublication(request.priorBackendPublisherRunId)).fullCertificate;
-    } catch { /* normalized plan retains the unverified-source blocker */ }
+    } catch {
+      /* normalized plan retains the unverified-source blocker */
+    }
   }
   await mainSource();
   return { candidateBackend, candidateFrontend, authSchemas, priorBackend };
@@ -153,12 +203,14 @@ export async function readLifecycleCandidate(request) {
 
 async function candidateObservation() {
   const binding = runBinding();
-  const raw = env.CODEXIA_PREFLIGHT_REQUEST ||
-    JSON.stringify(await (await import('./discover.mjs')).discoverRequest(env));
+  const raw = env.CODEXIA_PREFLIGHT_REQUEST || JSON.stringify(await (await import('./discover.mjs')).discoverRequest(env));
   const request = parsePreflightRequest(raw);
   const candidate = await readLifecycleCandidate(request);
-  await writeFile(join(env.RUNNER_TEMP, 'codexia-lifecycle-candidate.json'),
-    JSON.stringify({ ...binding, request, requestSha256: digestEvidence(request), ...candidate }) + '\n', { mode: 0o600, flag: 'wx' });
+  await writeFile(
+    join(env.RUNNER_TEMP, 'codexia-lifecycle-candidate.json'),
+    JSON.stringify({ ...binding, request, requestSha256: digestEvidence(request), ...candidate }) + '\n',
+    { mode: 0o600, flag: 'wx' },
+  );
 }
 
 async function planObservation({ bootstrapMode } = {}) {
@@ -180,24 +232,31 @@ async function planObservation({ bootstrapMode } = {}) {
     const host = receipt.host;
     assert.equal(host.format, 'codexia-lifecycle-host/v1');
     stage = 'edge-observation';
-    const { createDeploymentEdge, deploymentEdgeFromEnvironment, protectedCloudflareTarget } =
-      await import('../../release/frontend/initial-publication.mjs');
+    const { createDeploymentEdge, deploymentEdgeFromEnvironment, protectedCloudflareTarget } = await import(
+      '../../release/frontend/initial-publication.mjs'
+    );
     const config = protectedCloudflareTarget(env);
-    const edgeReader = bootstrapMode === 'publish-frontend'
-      ? createDeploymentEdge({ ...config, origin: env.CODEXIA_PUBLIC_ORIGIN, accessEnv: env,
-        readToken: env.CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN, workerToken: env.CLOUDFLARE_API_TOKEN,
-        // Called only when the approved R5 operation stages the first Worker version.
-        async readInitialWorkerAssets(artifactDigest) {
-          assert.equal(artifactDigest, 'sha256:' + candidateFrontend.artifactDigest);
-          const { verifyLifecycleFrontendArtifact } = await import('../../verification/artifacts/frontend.mjs');
-          const { assets, ...receipt } = await verifyLifecycleFrontendArtifact(request.frontend, {
-            expectedEpoch: candidateBackend.identity.apiEpoch, readPublicAssets: true,
-          });
-          assert.deepEqual(receipt, candidateFrontend, 'The certified frontend artifact receipt changed before upload');
-          return assets;
-        },
-      })
-      : deploymentEdgeFromEnvironment(env);
+    const edgeReader =
+      bootstrapMode === 'publish-frontend'
+        ? createDeploymentEdge({
+            ...config,
+            origin: env.CODEXIA_PUBLIC_ORIGIN,
+            accessEnv: env,
+            readToken: env.CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN,
+            workerToken: env.CLOUDFLARE_API_TOKEN,
+            // Called only when the approved R5 operation stages the first Worker version.
+            async readInitialWorkerAssets(artifactDigest) {
+              assert.equal(artifactDigest, 'sha256:' + candidateFrontend.artifactDigest);
+              const { verifyLifecycleFrontendArtifact } = await import('../../verification/artifacts/frontend.mjs');
+              const { assets, ...receipt } = await verifyLifecycleFrontendArtifact(request.frontend, {
+                expectedEpoch: candidateBackend.identity.apiEpoch,
+                readPublicAssets: true,
+              });
+              assert.deepEqual(receipt, candidateFrontend, 'The certified frontend artifact receipt changed before upload');
+              return assets;
+            },
+          })
+        : deploymentEdgeFromEnvironment(env);
     const { planFromObservations, backendExpectedByHost } = await import('./observe.mjs');
     let edge = null;
     let edgeFailure = null;
@@ -211,39 +270,98 @@ async function planObservation({ bootstrapMode } = {}) {
       edgeFailure = classifyEdgeFailure(error);
     }
     stage = 'plan';
-    const edgeDiagnostics = edgeFailure || edge?.probeFailures ? { ...(edgeFailure ? { observation: edgeFailure } : {}), ...edge?.probeFailures } : null;
+    const edgeDiagnostics =
+      edgeFailure || edge?.probeFailures ? { ...(edgeFailure ? { observation: edgeFailure } : {}), ...edge?.probeFailures } : null;
     // The reviewed, exact-source Preflight artifact carries only redacted proof.
     // For bootstrap adoption, bind that proof again to this live host and DB.
     const reviewed = bootstrapMode
       ? JSON.parse(await readFile(join(env.RUNNER_TEMP, 'reviewed-preflight/codexia-lifecycle-preflight.json'), 'utf8'))
       : null;
-    const preservationReceipt = readPreservationEvidence(reviewed
-      ? JSON.stringify(reviewed.evidence?.preservationReceipt ?? null)
-      : env.CODEXIA_DEPLOYMENT_PRESERVATION, host, context);
-    const result = planFromObservations({ host, edge, hostPinSha256: receipt.hostPinSha256,
-      candidateBackend, candidateFrontend, authSchemas, priorBackend: candidate.priorBackend,
-      intent: request.intent, window: request.window ?? null,
-      preservationReceipt, context: { ...context, configIdentity: binding.configIdentity } });
+    const preservationReceipt = readPreservationEvidence(
+      reviewed ? JSON.stringify(reviewed.evidence?.preservationReceipt ?? null) : env.CODEXIA_DEPLOYMENT_PRESERVATION,
+      host,
+      context,
+    );
+    const result = planFromObservations({
+      host,
+      edge,
+      hostPinSha256: receipt.hostPinSha256,
+      candidateBackend,
+      candidateFrontend,
+      authSchemas,
+      priorBackend: candidate.priorBackend,
+      intent: request.intent,
+      window: request.window ?? null,
+      preservationReceipt,
+      context: { ...context, configIdentity: binding.configIdentity },
+    });
     await mainSource();
     if (bootstrapMode) {
       const { runProtectedBootstrap } = await import('../bootstrap/protected-admission.mjs');
-      await runProtectedBootstrap({ bootstrapMode, env, binding, context, request, host, edge, edgeReader, config,
-        candidateBackend, candidateFrontend, reviewed, result, mainSource, onStage: value => { stage = value; } });
+      await runProtectedBootstrap({
+        bootstrapMode,
+        env,
+        binding,
+        context,
+        request,
+        host,
+        edge,
+        edgeReader,
+        config,
+        candidateBackend,
+        candidateFrontend,
+        reviewed,
+        result,
+        mainSource,
+        onStage: value => {
+          stage = value;
+        },
+      });
       return;
     }
-    await writeFile(output(), JSON.stringify({ ...binding, management: env.CODEXIA_PREFLIGHT_MANAGEMENT, request, ...result,
-      ...(edgeDiagnostics ? { diagnostics: { edge: edgeDiagnostics } } : {}),
-      evidence: { ...result.evidence, ...(result.plan.requiresPreservation && preservationReceipt ? { preservationReceipt } : {}) },
-    }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-    console.log('Read-only lifecycle candidate route: ' + result.plan.candidateRoute +
-      '; evidence blockers: ' + (result.plan.blockers.join(', ') || 'none') +
-      '; no mutation authority granted' + (edgeDiagnostics ? '; edge diagnostics: ' + JSON.stringify(edgeDiagnostics) : ''));
-    if (result.plan.route === 'R0' &&
-      (result.plan.candidateRoute === 'R0' || result.plan.blockers.some(reason => reason !== 'approval-required'))) process.exitCode = 1;
+    await writeFile(
+      output(),
+      JSON.stringify(
+        {
+          ...binding,
+          management: env.CODEXIA_PREFLIGHT_MANAGEMENT,
+          request,
+          ...result,
+          ...(edgeDiagnostics ? { diagnostics: { edge: edgeDiagnostics } } : {}),
+          evidence: { ...result.evidence, ...(result.plan.requiresPreservation && preservationReceipt ? { preservationReceipt } : {}) },
+        },
+        null,
+        2,
+      ) + '\n',
+      { mode: 0o600, flag: 'wx' },
+    );
+    console.log(
+      'Read-only lifecycle candidate route: ' +
+        result.plan.candidateRoute +
+        '; evidence blockers: ' +
+        (result.plan.blockers.join(', ') || 'none') +
+        '; no mutation authority granted' +
+        (edgeDiagnostics ? '; edge diagnostics: ' + JSON.stringify(edgeDiagnostics) : ''),
+    );
+    if (
+      result.plan.route === 'R0' &&
+      (result.plan.candidateRoute === 'R0' || result.plan.blockers.some(reason => reason !== 'approval-required'))
+    )
+      process.exitCode = 1;
   } catch (error) {
     const cause = classifyPreflightFailure(error);
-    await writeFile(output(), JSON.stringify({ ...binding, format: 'codexia-lifecycle-preflight-failure/v1',
-      route: 'R0', reason: stage, cause, observedAt: new Date().toISOString() }) + '\n', { mode: 0o600, flag: 'wx' });
+    await writeFile(
+      output(),
+      JSON.stringify({
+        ...binding,
+        format: 'codexia-lifecycle-preflight-failure/v1',
+        route: 'R0',
+        reason: stage,
+        cause,
+        observedAt: new Date().toISOString(),
+      }) + '\n',
+      { mode: 0o600, flag: 'wx' },
+    );
     console.error('Lifecycle operation stopped at ' + stage + ' (' + cause + ')');
     process.exitCode = 1;
   }
@@ -256,9 +374,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     else if (process.argv[2] === 'plan') await planObservation();
     else if (process.argv[2] === 'bootstrap-host') await hostObservation({ bootstrap: true });
     else if (process.argv[2] === 'initial-frontend') await planObservation({ bootstrapMode: 'publish-frontend' });
-    else if (process.argv[2] === 'bootstrap-admission') await planObservation({
-      bootstrapMode: env.CODEXIA_BOOTSTRAP_MODE,
-    });
+    else if (process.argv[2] === 'bootstrap-admission')
+      await planObservation({
+        bootstrapMode: env.CODEXIA_BOOTSTRAP_MODE,
+      });
     else throw new Error('Unknown lifecycle preflight operation');
   } catch (error) {
     console.error('Protected lifecycle operation failed (' + classifyPreflightFailure(error) + ')');

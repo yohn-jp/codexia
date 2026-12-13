@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { createServer as createHttpServer } from 'node:http';
 import { once } from 'node:events';
+import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+
 // MCP server is owned by the product module; isolated pnpm tools cannot depend on a flat npm hoist.
 const { serveStdio } = await import(
   createRequire(new URL('../../../modules/mcp/package.json', import.meta.url)).resolve('@modelcontextprotocol/server/stdio')
 );
+
 import { createMcpHttpContribution } from '../../../modules/mcp/dist/http.js';
 import { createCodexiaMcpServer } from '../../../modules/mcp/dist/tools.js';
 
@@ -22,28 +24,40 @@ const actions = [
 function actionContext() {
   return {
     projectId,
-    async listActions() { return actions; },
+    async listActions() {
+      return actions;
+    },
     async invoke(actionId, input) {
       if (actionId === 'core.status') return { ok: true, snapshot, data: { status: 'ready' } };
       return { ok: false, snapshot, error: { code: 'not_found', message: `Unknown fixture action ${actionId}`, retryable: false } };
     },
-    async propose() { throw new Error('Fixture does not permit proposals'); },
+    async propose() {
+      throw new Error('Fixture does not permit proposals');
+    },
   };
 }
 
 if (process.argv.includes('--stdio')) {
-  serveStdio(() => createCodexiaMcpServer({
-    projectId,
-    listActions: async () => actions,
-    invoke: async (actionId, input) => actionContext().invoke(actionId, input),
-    propose: async () => { throw new Error('Fixture does not permit proposals'); },
-  }), { legacy: 'reject' });
+  serveStdio(
+    () =>
+      createCodexiaMcpServer({
+        projectId,
+        listActions: async () => actions,
+        invoke: async (actionId, input) => actionContext().invoke(actionId, input),
+        propose: async () => {
+          throw new Error('Fixture does not permit proposals');
+        },
+      }),
+    { legacy: 'reject' },
+  );
 } else {
   const contribution = createMcpHttpContribution({ strict: true });
   const server = createHttpServer(async (incoming, outgoing) => {
     const abort = new AbortController();
     const abortRequest = () => abort.abort(new Error('Conformance client disconnected'));
-    const abortResponse = () => { if (!outgoing.writableEnded) abortRequest(); };
+    const abortResponse = () => {
+      if (!outgoing.writableEnded) abortRequest();
+    };
     const cleanup = () => {
       incoming.removeListener('aborted', abortRequest);
       outgoing.removeListener('close', abortResponse);
@@ -54,8 +68,7 @@ if (process.argv.includes('--stdio')) {
       // This is a loopback-only synthetic host, not the product's Fastify admission layer.
       const host = `127.0.0.1:${server.address().port}`;
       const origin = `http://${host}`;
-      if (incoming.headers.host !== host ||
-          (incoming.headers.origin !== undefined && incoming.headers.origin !== origin)) {
+      if (incoming.headers.host !== host || (incoming.headers.origin !== undefined && incoming.headers.origin !== origin)) {
         outgoing.writeHead(403, { 'content-type': 'application/json' });
         outgoing.end(JSON.stringify({ code: 'FIXTURE_ORIGIN_DENIED' }));
         incoming.resume();
@@ -66,7 +79,11 @@ if (process.argv.includes('--stdio')) {
       const requestBody = chunks.length ? Buffer.concat(chunks) : undefined;
       let parsedBody = null;
       if (process.env.CODEXIA_MCP_FIXTURE_MUTATION && requestBody) {
-        try { parsedBody = JSON.parse(requestBody.toString('utf8')); } catch { /* The stock suite also sends malformed JSON. */ }
+        try {
+          parsedBody = JSON.parse(requestBody.toString('utf8'));
+        } catch {
+          /* The stock suite also sends malformed JSON. */
+        }
       }
       const request = new Request(`${origin}${incoming.url}`, {
         method: incoming.method,

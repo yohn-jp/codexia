@@ -1,20 +1,34 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { packGraph, summarizeGraph } from './pack.mjs';
 import { EXCLUSION_PATTERNS } from './analysis.mjs';
 import { projectCommunities } from './community-data.mjs';
+import { packGraph, summarizeGraph } from './pack.mjs';
 
 const sha = 'a'.repeat(40);
 const trackedFiles = new Set(['packages/api/server.ts', 'packages/core/db.ts', 'modules/story/scene.ts']);
 const graph = {
   nodes: [
     { id: 'a', label: 'server.ts', source_file: 'packages/api/server.ts', file_type: 'code', community: 0, community_name: 'startServer' },
-    { id: 'a2', label: 'startServer', source_file: 'packages/api/server.ts', file_type: 'code', community: 0, community_name: 'startServer' },
+    {
+      id: 'a2',
+      label: 'startServer',
+      source_file: 'packages/api/server.ts',
+      file_type: 'code',
+      community: 0,
+      community_name: 'startServer',
+    },
     { id: 'b', label: 'loadFromDb', source_file: 'packages/core/db.ts', file_type: 'code', community: 1, community_name: 'loadFromDb' },
-    { id: 'c', label: '</script><script>alert(1)</script>$& $$ $` __GRAPHIFY_SOURCE_LINKS__', source_file: 'modules/story/scene.ts', file_type: 'code', community: 0, community_name: 'startServer' },
+    {
+      id: 'c',
+      label: '</script><script>alert(1)</script>$& $$ $` __GRAPHIFY_SOURCE_LINKS__',
+      source_file: 'modules/story/scene.ts',
+      file_type: 'code',
+      community: 0,
+      community_name: 'startServer',
+    },
     { id: 'external', label: 'pkg', file_type: 'concept', external: true },
     { id: 'bad', label: 'secret', source_file: '/private/home/secret.ts', community: 0, community_name: 'startServer' },
     { id: 'artifact', label: 'dist file', source_file: 'packages/core/dist/index.js' },
@@ -38,13 +52,27 @@ test('indexes source files, symbols and directed cross-file references without c
   assert.deepEqual(result.stats, { files: 3, nodes: 8, links: 9, crossFileLinks: 3, symbolEdges: 1 });
   const api = result.files.find(f => f.path === 'packages/api/server.ts');
   const core = result.files.find(f => f.path === 'packages/core/db.ts');
-  assert.deepEqual(api.symbols.map(symbol => symbol.label), ['startServer']);
-  assert.deepEqual(api.incoming.map(x => x.path), ['modules/story/scene.ts']);
-  assert.deepEqual(api.outgoing, [{
-    path: 'packages/core/db.ts', count: 2, relations: ['calls', 'imports'],
-    relationCounts: { calls: 1, imports: 1 }, evidence: [{ path: 'packages/api/server.ts', line: 3, relation: 'imports' }],
-  }]);
-  assert.deepEqual(core.incoming.map(x => x.path), ['packages/api/server.ts']);
+  assert.deepEqual(
+    api.symbols.map(symbol => symbol.label),
+    ['startServer'],
+  );
+  assert.deepEqual(
+    api.incoming.map(x => x.path),
+    ['modules/story/scene.ts'],
+  );
+  assert.deepEqual(api.outgoing, [
+    {
+      path: 'packages/core/db.ts',
+      count: 2,
+      relations: ['calls', 'imports'],
+      relationCounts: { calls: 1, imports: 1 },
+      evidence: [{ path: 'packages/api/server.ts', line: 3, relation: 'imports' }],
+    },
+  ]);
+  assert.deepEqual(
+    core.incoming.map(x => x.path),
+    ['packages/api/server.ts'],
+  );
   assert.ok(!result.files.some(f => f.path.includes('private') || f.path.includes('/dist/') || f.path.startsWith('node:')));
 });
 
@@ -66,13 +94,28 @@ test('publishes a searchable file explorer and augments the native community gra
   assert.match(community, /network\.on\('click'/);
   assert.doesNotMatch(community, /<script>alert\(1\)<\/script>/);
   const communityData = JSON.parse(community.match(/<script id="cx-community-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(communityData.groups.map(group => [group.name, group.total, group.members.length]), [['startServer', 4, 3], ['loadFromDb', 1, 1]]);
+  assert.deepEqual(
+    communityData.groups.map(group => [group.name, group.total, group.members.length]),
+    [
+      ['startServer', 4, 3],
+      ['loadFromDb', 1, 1],
+    ],
+  );
   assert.ok(!communityData.nodes.some(node => node.path.includes('private')));
   assert.equal(communityData.nodes.find(node => node.label === 'startServer').symbol, 'packages/api/server.ts::a2');
   assert.equal(communityData.nodes.find(node => node.label === 'server.ts').symbol, null);
-  assert.ok(communityData.edges.some(([from, to, relation, confidence]) => communityData.nodes[from].community !== communityData.nodes[to].community && relation === 'calls' && confidence === 'INFERRED'));
+  assert.ok(
+    communityData.edges.some(
+      ([from, to, relation, confidence]) =>
+        communityData.nodes[from].community !== communityData.nodes[to].community && relation === 'calls' && confidence === 'INFERRED',
+    ),
+  );
   assert.ok(communityData.edges.some(edge => edge[3] === 'not reported'));
-  assert.ok(communityData.edges.some(([from, to, relation]) => communityData.nodes[from].community === communityData.nodes[to].community && relation === 'calls'));
+  assert.ok(
+    communityData.edges.some(
+      ([from, to, relation]) => communityData.nodes[from].community === communityData.nodes[to].community && relation === 'calls',
+    ),
+  );
   assert.deepEqual(await readFile(join(published, 'analysis.mjs')), await readFile(new URL('./analysis.mjs', import.meta.url)));
   const explorer = await readFile(join(published, 'index.html'), 'utf8');
   assert.match(explorer, /Graphify File Explorer/);
@@ -88,8 +131,13 @@ test('publishes a searchable file explorer and augments the native community gra
   const sourceRecord = JSON.parse(await readFile(join(published, 'source.json'), 'utf8'));
   const expected = summarizeGraph(graph, sha, trackedFiles);
   assert.deepEqual(sourceRecord, {
-    schemaVersion: 1, sourceSha: sha, generator: 'graphifyy', mode: 'code-only', stats: result.stats,
-    coverage: expected.coverage, relations: expected.relations,
+    schemaVersion: 1,
+    sourceSha: sha,
+    generator: 'graphifyy',
+    mode: 'code-only',
+    stats: result.stats,
+    coverage: expected.coverage,
+    relations: expected.relations,
     files: expected.files.map(file => ({ path: file.path })),
   });
 });
@@ -117,8 +165,13 @@ test('validates a same-SHA Graphify candidate inventory and publishes measured c
   await writeFile(join(source, 'graph.html'), '<html><body>' + 'Graphify native '.repeat(30) + '</body></html>');
   await writeFile(join(source, 'graph.json'), JSON.stringify({ ...graph, built_at_commit: sha }));
   const candidates = {
-    schemaVersion: 1, sourceSha: sha, generator: 'graphify.detect', generatorVersion: '0.9.121',
-    codeOnly: true, excludes: [...EXCLUSION_PATTERNS], files: [...trackedFiles],
+    schemaVersion: 1,
+    sourceSha: sha,
+    generator: 'graphify.detect',
+    generatorVersion: '0.9.121',
+    codeOnly: true,
+    excludes: [...EXCLUSION_PATTERNS],
+    files: [...trackedFiles],
   };
   const candidateFile = join(root, 'candidates.json');
   await writeFile(candidateFile, JSON.stringify(candidates));
@@ -130,24 +183,33 @@ test('validates a same-SHA Graphify candidate inventory and publishes measured c
   assert.equal(sourceRecord.coverage.extractedFiles, 3);
   assert.deepEqual(sourceRecord.coverage.unavailableFiles, []);
   assert.equal(sourceRecord.coverage.otherTrackedFiles, 0);
-  await assert.rejects(packGraph(source, join(root, 'invalid-site'), sha, trackedFiles, { ...candidates, sourceSha: 'c'.repeat(40) }), /source SHA/);
+  await assert.rejects(
+    packGraph(source, join(root, 'invalid-site'), sha, trackedFiles, { ...candidates, sourceSha: 'c'.repeat(40) }),
+    /source SHA/,
+  );
   await assert.rejects(packGraph(source, join(root, 'invalid-site'), sha, trackedFiles, { ...candidates, excludes: [] }), /exclusions/);
-  await assert.rejects(packGraph(source, join(root, 'invalid-site'), sha, trackedFiles, { ...candidates, files: [...trackedFiles, '../private'] }), /invalid or excluded/);
+  await assert.rejects(
+    packGraph(source, join(root, 'invalid-site'), sha, trackedFiles, { ...candidates, files: [...trackedFiles, '../private'] }),
+    /invalid or excluded/,
+  );
 });
 
 test('qualifies repeated hubs using observed same-file containment and distinguishes remaining collisions', () => {
   const path = 'ios/CodexiaTransport/Types.swift';
   const tracked = new Set([path, 'scripts/verify.yml']);
   const entries = [
-    ['owner-a', 'Alpha', 0, 'Alpha'], ['owner-b', 'Beta', 0, 'Alpha'],
-    ['key-a', 'CodingKeys', 1, 'CodingKeys'], ['key-b', 'CodingKeys', 2, 'CodingKeys'],
-    ['key-c', 'CodingKeys', 3, 'CodingKeys'], ['key-d', 'CodingKeys', 4, 'CodingKeys'],
+    ['owner-a', 'Alpha', 0, 'Alpha'],
+    ['owner-b', 'Beta', 0, 'Alpha'],
+    ['key-a', 'CodingKeys', 1, 'CodingKeys'],
+    ['key-b', 'CodingKeys', 2, 'CodingKeys'],
+    ['key-c', 'CodingKeys', 3, 'CodingKeys'],
+    ['key-d', 'CodingKeys', 4, 'CodingKeys'],
     ['key-e', 'CodingKeys', 5, 'CodingKeys'],
   ];
   const source = {
-    nodes: entries.map(([id, label, community, community_name]) => ({ id, label, community, community_name, source_file: path })).concat(
-      [{ id: 'steps', label: 'steps', community: 6, community_name: 'steps', source_file: 'scripts/verify.yml' }],
-    ),
+    nodes: entries
+      .map(([id, label, community, community_name]) => ({ id, label, community, community_name, source_file: path }))
+      .concat([{ id: 'steps', label: 'steps', community: 6, community_name: 'steps', source_file: 'scripts/verify.yml' }]),
     links: [
       { source: 'owner-a', target: 'key-a', relation: 'contains', confidence: 'EXTRACTED' },
       { source: 'owner-b', target: 'key-b', relation: 'contains', confidence: 'INFERRED' },
@@ -165,5 +227,8 @@ test('qualifies repeated hubs using observed same-file containment and distingui
   assert.equal(byId.get(1).context, path);
   assert.equal(byId.get(1).name, 'CodingKeys');
   assert.equal(new Set(result.groups.map(group => group.displayName)).size, result.groups.length);
-  assert.deepEqual(result.edges.map(edge => edge[3]), ['EXTRACTED', 'INFERRED', 'AMBIGUOUS']);
+  assert.deepEqual(
+    result.edges.map(edge => edge[3]),
+    ['EXTRACTED', 'INFERRED', 'AMBIGUOUS'],
+  );
 });
