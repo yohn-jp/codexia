@@ -3,21 +3,23 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { generate } from 'orval';
-import { parse } from 'yaml';
 import { generateFastify } from '../../packages/http-contract/scripts/generate-fastify.mjs';
+import { generateOpenApi, openApiPath, readGeneratedOpenApi } from '../../packages/http-contract/scripts/generate-openapi.mjs';
 import { authMethodsClientConfig, authMethodsOperationIds, httpClientConfig, mainOperationIds, operationIds } from '../orval.config.mjs';
 
 const appRoot = fileURLToPath(new URL('../', import.meta.url));
-const input = fileURLToPath(new URL('../../packages/http-contract/openapi/codexia.openapi.yaml', import.meta.url));
 const generatedRoot = path.join(appRoot, 'src', 'generated');
 const target = path.join(generatedRoot, 'http');
 const authTarget = path.join(generatedRoot, 'auth-methods');
 const methods = new Set(['get', 'head', 'post', 'put', 'patch', 'delete', 'options', 'trace']);
 const operations = new Map();
 
-generateFastify({ check: process.argv.includes('--check') });
+const check = process.argv.includes('--check');
+// Only a preceding API build in this checkout can select the explicit prepared path. Checks always regenerate.
+if (process.argv.includes('--include-fastify')) generateFastify({ check });
+else if (check || !process.argv.includes('--prepared-openapi')) generateOpenApi({ check });
 
-for (const [route, pathItem] of Object.entries(parse(readFileSync(input, 'utf8')).paths)) {
+for (const [route, pathItem] of Object.entries(readGeneratedOpenApi().paths)) {
   for (const [method, operation] of Object.entries(pathItem)) {
     if (!methods.has(method)) continue;
     assert.ok(operation.operationId, `Missing operationId for ${method} ${route}`);
@@ -71,8 +73,8 @@ async function readOperationManifest(directory) {
 }
 
 try {
-  await generate(httpClientConfig(input, staging), appRoot);
-  await generate(authMethodsClientConfig(input, authStaging), appRoot);
+  await generate(httpClientConfig(openApiPath, staging), appRoot);
+  await generate(authMethodsClientConfig(openApiPath, authStaging), appRoot);
   const mainOperations = await readOperationManifest(staging);
   const authOperations = await readOperationManifest(authStaging);
   assert.deepEqual(Object.keys(mainOperations).length, mainOperationIds.length, 'Main Orval client emitted an unexpected operation count');
@@ -102,7 +104,7 @@ try {
   const files = generatedFiles(staging);
   const authFiles = generatedFiles(authStaging);
   assert.ok(files.length > 0 && authFiles.length > 0, 'Orval produced no files');
-  if (process.argv.includes('--check')) {
+  if (check) {
     const instruction = 'Fresh Orval generation differs from the materialized clients';
     assert.deepEqual(generatedFiles(target), files, instruction);
     assert.deepEqual(generatedFiles(authTarget), authFiles, instruction);

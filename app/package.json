@@ -4,10 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "pnpm run typecheck && node scripts/build-views.mjs --prepared",
+    "build": "pnpm run generate:http && pnpm run build:generated-http",
+    "build:prepared-openapi": "pnpm run generate:http --prepared-openapi && pnpm run build:generated-http",
+    "build:generated-http": "pnpm run typecheck:generated-http && node scripts/build-views.mjs --prepared",
     "generate:http": "node scripts/generate-http.mjs",
     "check-generated:http": "pnpm run generate:http && node scripts/generate-http.mjs --check",
-    "typecheck": "pnpm run generate:http && tsc -p tsconfig.json --noEmit",
+    "typecheck": "pnpm run generate:http && pnpm run typecheck:generated-http",
+    "typecheck:generated-http": "tsc -p tsconfig.json --noEmit",
     "test": "pnpm run check-generated:http && node --test scripts/orval-desktop-transformer.test.mjs && node --import tsx --test 'src/**/*.test.{ts,tsx}'"
   },
   "dependencies": {

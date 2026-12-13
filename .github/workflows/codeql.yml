@@ -42,12 +42,12 @@ jobs:
         if: steps.scope.outputs.codeql == 'true'
         with:
           node-version-file: .node-version
-      - name: Materialize the Desktop HTTP client for analysis
+      - name: Materialize the Desktop client and API route schemas for analysis
         if: steps.scope.outputs.codeql == 'true'
         run: |
           corepack enable
           pnpm --filter '@codexia/app...' --fail-if-no-match install --frozen-lockfile
-          pnpm --filter @codexia/app generate:http
+          pnpm --filter @codexia/app generate:http --include-fastify
       - uses: github/codeql-action/init@v4
         if: steps.scope.outputs.codeql == 'true'
         with:
