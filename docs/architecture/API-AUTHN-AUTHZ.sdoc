@@ -41,7 +41,7 @@ Codexiaはクライアントの表示方式によらず単一のAPI認可境界�
 | Codexia Fastify API admission | Token verification, trusted principal creation, authorization, origin/CSRF rules, request lifecycle, and error handling |
 | Persistence/Core | Canonical project-scoped data, revision and proposal enforcement; never accept an unverified client identity |
 
-The upstream OIDC issuer is **deploy-time configuration in the current implementation**. The accepted target allows the owner to stage an issuer within the operator's approved origins. Codexia activates the staged provider only after verification of the existing owner's identity and explicit approval. Better Auth is Codexia's downstream authorization server within the API process; it is not a separate IAM service. A self-hosted backend can change the upstream provider without changing the client protocol.
+The owner may stage an upstream OIDC issuer only within the operator's approved origins. Codexia activates the staged provider only after verification of the existing owner's identity and explicit approval. Better Auth is Codexia's downstream authorization server within the API process; it is not a separate IAM service. A self-hosted backend can change the upstream provider without changing the client protocol.
 <<<
 
 [[/SECTION]]
