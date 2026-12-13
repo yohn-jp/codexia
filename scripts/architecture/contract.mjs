@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-export const LIKEC4_VERSION = '1.61.0';
+export const LIKEC4_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).dependencies.likec4;
 export const LIKEC4_GENERATOR = `likec4@${LIKEC4_VERSION}`;
 export const LIKEC4_SOURCE_PATH = 'docs/architecture/likec4/model.likec4';
 export const LIKEC4_VIEW_ID = 'architecture';
