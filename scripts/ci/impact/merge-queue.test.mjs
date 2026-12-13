@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { VERIFICATION_TASKS } from './contract.mjs';
-import { assertExactMergeGroupImpact, assertExactSwiftWorkflowImpact, createVerificationPlan, readSwiftWorkflowUnchanged, readVerificationFiles, validateVerificationPlan } from './plan.mjs';
+import {
+  assertExactMergeGroupImpact,
+  assertExactSwiftWorkflowImpact,
+  createVerificationPlan,
+  readSwiftWorkflowUnchanged,
+  readVerificationFiles,
+  validateVerificationPlan,
+} from './plan.mjs';
 import { assertMergeGroupIdentity, selectScanAdmission } from './security-admission.mjs';
 
 const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
@@ -21,7 +28,10 @@ test('Merge Queue candidates always plan full verification regardless of the dif
     assert.equal(plan.mode, 'full');
     assert.equal(plan.event, 'merge_group');
     assert.equal(plan.base, base);
-    assert.deepEqual(plan.tasks.filter(task => task !== 'swift-linux'), VERIFICATION_TASKS.filter(task => task !== 'swift-linux'));
+    assert.deepEqual(
+      plan.tasks.filter(task => task !== 'swift-linux'),
+      VERIFICATION_TASKS.filter(task => task !== 'swift-linux'),
+    );
     assert.equal(validateVerificationPlan(plan), plan);
   }
 });
@@ -30,8 +40,10 @@ test('Merge Queue plans reject missing, self or malformed identities and recerti
   assert.throws(() => createVerificationPlan({ files: [], event: 'merge_group', sha: head }), /exact base/u);
   assert.throws(() => createVerificationPlan({ files: [], event: 'merge_group', sha: head, base: head }), /exact base/u);
   assert.throws(() => createVerificationPlan({ files: [], event: 'merge_group', sha: head, base: 'bad' }), /identity/u);
-  assert.throws(() => createVerificationPlan({ files: [], event: 'merge_group', sha: head, base, configurationIdentity: 'f'.repeat(64) }),
-    /restricted/u);
+  assert.throws(
+    () => createVerificationPlan({ files: [], event: 'merge_group', sha: head, base, configurationIdentity: 'f'.repeat(64) }),
+    /restricted/u,
+  );
   const plan = createVerificationPlan({ files: [], event: 'merge_group', sha: head, base });
   assert.throws(() => validateVerificationPlan({ ...plan, mode: 'affected' }), /canonical/u);
 });
@@ -50,8 +62,13 @@ test('plan.mjs rejects merge_group events without an exact candidate identity', 
     try {
       execFileSync('node', ['scripts/ci/impact/plan.mjs'], {
         cwd: new URL('../../../', import.meta.url),
-        env: { ...process.env, GITHUB_EVENT_NAME: 'merge_group', GITHUB_EVENT_PATH: file, CODEXIA_EXPECTED_SHA: head,
-          CODEXIA_CI_PLAN_PATH: `${dir}/plan.json` },
+        env: {
+          ...process.env,
+          GITHUB_EVENT_NAME: 'merge_group',
+          GITHUB_EVENT_PATH: file,
+          CODEXIA_EXPECTED_SHA: head,
+          CODEXIA_CI_PLAN_PATH: `${dir}/plan.json`,
+        },
         stdio: 'pipe',
       });
       return 0;
@@ -61,22 +78,35 @@ test('plan.mjs rejects merge_group events without an exact candidate identity', 
       execFileSync('rm', ['-rf', dir]);
     }
   };
-  for (const payload of [{}, { merge_group: {} }, { merge_group: { head_sha: head } }, { merge_group: { base_sha: base } },
-    { merge_group: { head_sha: other, base_sha: base } }, { merge_group: { head_sha: head, base_sha: 'bad' } },
-    { pull_request: { base: { sha: base } } }]) {
+  for (const payload of [
+    {},
+    { merge_group: {} },
+    { merge_group: { head_sha: head } },
+    { merge_group: { base_sha: base } },
+    { merge_group: { head_sha: other, base_sha: base } },
+    { merge_group: { head_sha: head, base_sha: 'bad' } },
+    { pull_request: { base: { sha: base } } },
+  ]) {
     assert.notEqual(run(payload), 0, JSON.stringify(payload));
   }
 });
 
 test('security admission scans a queue candidate fully and rejects incomplete identity', () => {
   assert.deepEqual(selectScanAdmission(['docs/a.sdoc'], 'merge_group'), {
-    codeql: true, trivy: true, reason: 'main, merge group, scheduled, invalid or unavailable PR diff',
+    codeql: true,
+    trivy: true,
+    reason: 'main, merge group, scheduled, invalid or unavailable PR diff',
   });
   assertMergeGroupIdentity({ base, head, checkoutSha: head });
   for (const value of [
-    { base: '', head, checkoutSha: head }, { base, head: '', checkoutSha: head }, { base, head, checkoutSha: other },
-    { base: head, head, checkoutSha: head }, { base: 'x', head, checkoutSha: head }, { head, checkoutSha: head },
-  ]) assert.throws(() => assertMergeGroupIdentity(value), /merge group identity/u);
+    { base: '', head, checkoutSha: head },
+    { base, head: '', checkoutSha: head },
+    { base, head, checkoutSha: other },
+    { base: head, head, checkoutSha: head },
+    { base: 'x', head, checkoutSha: head },
+    { head, checkoutSha: head },
+  ])
+    assert.throws(() => assertMergeGroupIdentity(value), /merge group identity/u);
 });
 
 test('the three required workflows subscribe to checks_requested and keep their required check names', () => {
@@ -116,8 +146,19 @@ test('queue runs never cancel each other and never take PR-only paths', () => {
 });
 
 test('Merge Queue never starts release, publish or deployment workflows', () => {
-  const release = ['backend-release', 'frontend-release', 'publish-oci', 'backend-deployment-handoff', 'production-bootstrap',
-    'bootstrap-release', 'push-host', 'push-app-lifecycle', 'push-backup', 'ansible-host', 'deployment-config'];
+  const release = [
+    'backend-release',
+    'frontend-release',
+    'publish-oci',
+    'backend-deployment-handoff',
+    'production-bootstrap',
+    'bootstrap-release',
+    'push-host',
+    'push-app-lifecycle',
+    'push-backup',
+    'ansible-host',
+    'deployment-config',
+  ];
   for (const file of release) {
     const doc = workflow(file);
     assert.equal(doc.on.merge_group, undefined, `${file} must not run on merge_group`);
@@ -132,16 +173,30 @@ test('Merge Queue never starts release, publish or deployment workflows', () => 
 test('a real generated queue candidate binds base, head, diff and full plan; regenerated groups reject old plans', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'codexia-queue-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  const write = (name, text) => { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), text); };
-  const commit = (message) => { git('add', '.'); git('commit', '-qm', message); return git('rev-parse', 'HEAD'); };
-  const planFor = (base, sha) => createVerificationPlan({ files: readVerificationFiles({ event: 'merge_group', base, sha, cwd: root }), event: 'merge_group', sha, base });
+  const write = (name, text) => {
+    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    writeFileSync(path.join(root, name), text);
+  };
+  const commit = message => {
+    git('add', '.');
+    git('commit', '-qm', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const planFor = (base, sha) =>
+    createVerificationPlan({
+      files: readVerificationFiles({ event: 'merge_group', base, sha, cwd: root }),
+      event: 'merge_group',
+      sha,
+      base,
+    });
   try {
     git('init', '-q', '-b', 'main');
     git('config', 'user.name', 'Codexia CI');
     git('config', 'user.email', 'ci@example.invalid');
     write('README.md', 'base\n');
     const verifyPath = '.github/workflows/verify.yml';
-    const verify = 'name: Verify\njobs:\n  plan:\n    runs-on: ubuntu-24.04\n  unit:\n    needs: [plan]\n    runs-on: ubuntu-24.04\n  certification:\n    needs: [unit]\n    runs-on: ubuntu-24.04\n  repowise_coverage:\n    runs-on: ubuntu-24.04\n';
+    const verify =
+      'name: Verify\njobs:\n  plan:\n    runs-on: ubuntu-24.04\n  unit:\n    needs: [plan]\n    runs-on: ubuntu-24.04\n  certification:\n    needs: [unit]\n    runs-on: ubuntu-24.04\n  repowise_coverage:\n    runs-on: ubuntu-24.04\n';
     write(verifyPath, verify);
     const main0 = commit('base');
     write(verifyPath, verify.replace('repowise_coverage:\n    runs-on: ubuntu-24.04', 'repowise_coverage:\n    runs-on: ubuntu-22.04'));
@@ -174,8 +229,15 @@ test('a real generated queue candidate binds base, head, diff and full plan; reg
     assert.throws(() => assertExactMergeGroupImpact(planA, other, ['docs/a.md']), /base does not match/u);
     assert.throws(() => assertExactMergeGroupImpact(planA, main0, []), /exact merge group diff/u);
     assert.throws(() => assertExactMergeGroupImpact({ ...planA, mode: 'affected' }, main0, ['docs/a.md']), /canonical|every obligation/u);
-    assert.throws(() => assertExactMergeGroupImpact(createVerificationPlan({ files: ['docs/a.md'], event: 'pull_request', sha: groupA, base: main0 }),
-      main0, ['docs/a.md']), /merge group plan/u);
+    assert.throws(
+      () =>
+        assertExactMergeGroupImpact(
+          createVerificationPlan({ files: ['docs/a.md'], event: 'pull_request', sha: groupA, base: main0 }),
+          main0,
+          ['docs/a.md'],
+        ),
+      /merge group plan/u,
+    );
     // The base advances; the group is regenerated with another SHA and diff. The old plan is rejected.
     git('checkout', '-q', 'main');
     git('merge', '--ff-only', '-q', 'queue-a');

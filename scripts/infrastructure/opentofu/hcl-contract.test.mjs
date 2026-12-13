@@ -4,8 +4,16 @@ import path from 'node:path';
 import test from 'node:test';
 
 const directory = 'deploy/opentofu/cloudflare';
-const sources = Object.fromEntries(readdirSync(directory).filter((n) => n.endsWith('.tf')).map((n) => [n, readFileSync(path.join(directory, n), 'utf8')]));
-const code = (text) => text.split('\n').map((l) => l.replace(/#.*$/, '').replace(/\/\/.*$/, '')).join('\n');
+const sources = Object.fromEntries(
+  readdirSync(directory)
+    .filter(n => n.endsWith('.tf'))
+    .map(n => [n, readFileSync(path.join(directory, n), 'utf8')]),
+);
+const code = text =>
+  text
+    .split('\n')
+    .map(l => l.replace(/#.*$/, '').replace(/\/\/.*$/, ''))
+    .join('\n');
 const all = code(Object.values(sources).join('\n'));
 const contract = JSON.parse(readFileSync(path.join(directory, 'import-contract.json'), 'utf8'));
 
@@ -15,15 +23,22 @@ test('no Cloudflare identifier, hostname or credential is hard-coded in the HCL'
   assert.doesNotMatch(all, /"[a-z0-9-]+(\.[a-z0-9-]+)+\.(com|net|org|io|dev|test|example)"/);
   assert.doesNotMatch(all, /api_token|api_key|api_user_service_key|password/i);
   const provider = /provider "cloudflare" \{([\s\S]*?)\n\}/.exec(all)?.[1] ?? '';
-  assert.equal(provider.replace(/\s+/g, ''), '', 'the provider block must not carry credentials; CLOUDFLARE_API_TOKEN comes from the child process environment');
+  assert.equal(
+    provider.replace(/\s+/g, ''),
+    '',
+    'the provider block must not carry credentials; CLOUDFLARE_API_TOKEN comes from the child process environment',
+  );
 });
 
 test('every declared resource has an import contract entry and nothing else is managed', () => {
-  const declared = [...all.matchAll(/^resource "([a-z_]+)" "([a-z_]+)"/gm)].map((m) => `${m[1]}.${m[2]}`).sort();
+  const declared = [...all.matchAll(/^resource "([a-z_]+)" "([a-z_]+)"/gm)].map(m => `${m[1]}.${m[2]}`).sort();
   assert.deepEqual(declared, Object.keys(contract.resources).sort());
   for (const entry of Object.values(contract.resources)) assert.match(entry.importId, /^(accounts\/)?<(account_id|zone_id)>\/<[a-z_]+>$/);
   assert.ok(contract.resources['cloudflare_zero_trust_access_service_token.purpose'].secretNotRestored.includes('client_secret'));
-  assert.deepEqual([...all.matchAll(/^data "([a-z_]+)"/gm)].map((m) => m[1]), ['cloudflare_zero_trust_tunnel_cloudflared_token']);
+  assert.deepEqual(
+    [...all.matchAll(/^data "([a-z_]+)"/gm)].map(m => m[1]),
+    ['cloudflare_zero_trust_tunnel_cloudflared_token'],
+  );
 });
 
 test('identity-bearing resources cannot be destroyed or replaced silently', () => {
@@ -37,7 +52,10 @@ test('identity-bearing resources cannot be destroyed or replaced silently', () =
 test('the Worker is empty and shared policy bodies are never declared', () => {
   const worker = /resource "cloudflare_worker" "frontend" \{[\s\S]*?\n\}/.exec(all)[0];
   assert.doesNotMatch(worker, /content|assets|bindings|script_name/);
-  assert.doesNotMatch(all, /cloudflare_workers_script|cloudflare_worker_version|cloudflare_workers_deployment|cloudflare_ruleset|cloudflare_zone_setting|cloudflare_zero_trust_access_identity_provider/);
+  assert.doesNotMatch(
+    all,
+    /cloudflare_workers_script|cloudflare_worker_version|cloudflare_workers_deployment|cloudflare_ruleset|cloudflare_zone_setting|cloudflare_zero_trust_access_identity_provider/,
+  );
   // The shared author policy is referenced only by id inside application policy links.
   const refs = [...all.matchAll(/var\.author_policy_id/g)].length;
   const links = [...all.matchAll(/\{ id = var\.author_policy_id, precedence = \d \}/g)].length;
@@ -64,7 +82,11 @@ test('the Ansible State backend never places a secret in argv, a fact or a log',
   for (const needle of ['Read the State role password', 'Converge the State database', 'Verify the application role cannot reach']) {
     const at = tasks.indexOf(needle);
     assert.ok(at >= 0, needle);
-    assert.match(tasks.slice(at, tasks.indexOf('\n- name:', at + 1) === -1 ? undefined : tasks.indexOf('\n- name:', at + 1)), /no_log: true/, needle);
+    assert.match(
+      tasks.slice(at, tasks.indexOf('\n- name:', at + 1) === -1 ? undefined : tasks.indexOf('\n- name:', at + 1)),
+      /no_log: true/,
+      needle,
+    );
   }
   assert.doesNotMatch(tasks, /PGPASSWORD:\s*"\{\{\s*state_backend/);
   assert.match(tasks, /has_database_privilege\(current_user, 'codexia', 'CONNECT'\)/u);

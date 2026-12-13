@@ -4,6 +4,6 @@
   "version": "0.0.0",
   "devDependencies": {
     "@mermaid-js/mermaid-cli": "12.2.0",
-    "puppeteer": "25.17.0"
+    "puppeteer": "25.19.0"
   }
 }

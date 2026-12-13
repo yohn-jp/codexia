@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,10 +13,11 @@ function fixture(t) {
   const home = join(root, 'home with spaces');
   const bin = join(root, 'bin');
   const dist = join(root, 'dist');
-  for (const dir of [join(repo, 'scripts/dev/hooks'), join(repo, '.github/workflows'), home, bin, dist]) mkdirSync(dir, { recursive: true });
+  for (const dir of [join(repo, 'scripts/dev/hooks'), join(repo, '.github/workflows'), home, bin, dist])
+    mkdirSync(dir, { recursive: true });
   execFileSync('git', ['init', '-q', '-b', 'fixture-branch'], { cwd: repo });
   const write = (path, content, mode = 0o600) => writeFileSync(path, content, { mode });
-  const pin = (version) => write(join(repo, '.node-version'), `${version}\n`);
+  const pin = version => write(join(repo, '.node-version'), `${version}\n`);
   pin('24.1.2');
   write(join(repo, 'package.json'), '{"packageManager":"pnpm@12.1.2"}\n');
   write(join(repo, 'pnpm-lock.yaml'), 'lockfile fixture\n');
@@ -27,18 +28,44 @@ function fixture(t) {
   // The existing toolchain fixture must not start real cloud services.
   write(join(repo, 'scripts/dev/prepare-validation.sh'), '#!/bin/bash\nprintf "validation-setup\\n" >> "$FIXTURE_TRACE"\n');
   const trace = join(root, 'trace');
-  const env = { ...process.env, CODEXIA_GIT_NAME: 'fixture-user', CODEXIA_GIT_EMAIL: '12345+fixture-user@users.noreply.github.com', GIT_AUTHOR_NAME: 'fixture-user', GIT_AUTHOR_EMAIL: '12345+fixture-user@users.noreply.github.com', GIT_COMMITTER_NAME: 'fixture-user', GIT_COMMITTER_EMAIL: '12345+fixture-user@users.noreply.github.com', HOME: home, PATH: `${bin}:${process.env.PATH}`, FIXTURE_DIST: dist, FIXTURE_TRACE: trace, FIXTURE_NODE: process.execPath, GITHUB_ACTIONS: '' };
+  const env = {
+    ...process.env,
+    CODEXIA_GIT_NAME: 'fixture-user',
+    CODEXIA_GIT_EMAIL: '12345+fixture-user@users.noreply.github.com',
+    GIT_AUTHOR_NAME: 'fixture-user',
+    GIT_AUTHOR_EMAIL: '12345+fixture-user@users.noreply.github.com',
+    GIT_COMMITTER_NAME: 'fixture-user',
+    GIT_COMMITTER_EMAIL: '12345+fixture-user@users.noreply.github.com',
+    HOME: home,
+    PATH: `${bin}:${process.env.PATH}`,
+    FIXTURE_DIST: dist,
+    FIXTURE_TRACE: trace,
+    FIXTURE_NODE: process.execPath,
+    GITHUB_ACTIONS: '',
+  };
   delete env.CLAUDE_ENV_FILE;
   write(join(bin, 'node'), '#!/bin/bash\nif [[ $1 == --version ]]; then echo v22.0.0; else exec "$FIXTURE_NODE" "$@"; fi\n', 0o755);
-  write(join(bin, 'curl'), '#!/bin/bash\nset -eu\nwhile [[ $# -gt 0 ]]; do\n case "$1" in https://*) url="$1";; -o) shift; out="$1";; esac\n shift\ndone\nprintf "download %s\\n" "${url##*/}" >> "$FIXTURE_TRACE"\ncp "$FIXTURE_DIST/${url##*/}" "$out"\n', 0o755);
+  write(
+    join(bin, 'curl'),
+    '#!/bin/bash\nset -eu\nwhile [[ $# -gt 0 ]]; do\n case "$1" in https://*) url="$1";; -o) shift; out="$1";; esac\n shift\ndone\nprintf "download %s\\n" "${url##*/}" >> "$FIXTURE_TRACE"\ncp "$FIXTURE_DIST/${url##*/}" "$out"\n',
+    0o755,
+  );
   function distribution(version) {
     const machine = { x64: 'x64', arm64: 'arm64' }[process.arch];
     assert.ok(machine);
     const name = `node-v${version}-linux-${machine}`;
     const target = join(dist, name, 'bin');
     mkdirSync(target, { recursive: true });
-    write(join(target, 'node'), `#!/bin/bash\nif [[ $1 == --version ]]; then echo v${version}; else exec "$FIXTURE_NODE" "$@"; fi\n`, 0o755);
-    write(join(target, 'corepack'), `#!/bin/bash\nset -eu\n[[ $1 == enable && $2 == --install-directory && $4 == pnpm ]]\ncat > "$3/pnpm" <<'SH'\n#!/bin/bash\nset -eu\nif [[ $1 == --version ]]; then node -p 'require("./package.json").packageManager.split("@")[1]'; exit; fi\nprintf 'install %s\\n' "$*" >> "$FIXTURE_TRACE"\n[[ "${'${FIXTURE_INSTALL_FAIL:-}'}" != 1 ]]\nSH\nchmod +x "$3/pnpm"\n`, 0o755);
+    write(
+      join(target, 'node'),
+      `#!/bin/bash\nif [[ $1 == --version ]]; then echo v${version}; else exec "$FIXTURE_NODE" "$@"; fi\n`,
+      0o755,
+    );
+    write(
+      join(target, 'corepack'),
+      `#!/bin/bash\nset -eu\n[[ $1 == enable && $2 == --install-directory && $4 == pnpm ]]\ncat > "$3/pnpm" <<'SH'\n#!/bin/bash\nset -eu\nif [[ $1 == --version ]]; then node -p 'require("./package.json").packageManager.split("@")[1]'; exit; fi\nprintf 'install %s\\n' "$*" >> "$FIXTURE_TRACE"\n[[ "${'${FIXTURE_INSTALL_FAIL:-}'}" != 1 ]]\nSH\nchmod +x "$3/pnpm"\n`,
+      0o755,
+    );
     execFileSync('tar', ['-cJf', `${name}.tar.xz`, name], { cwd: dist });
     write(join(dist, 'SHASUMS256.txt'), execFileSync('sha256sum', [`${name}.tar.xz`], { cwd: dist }));
   }
@@ -53,22 +80,29 @@ function fixture(t) {
   const digest = execFileSync('sha256sum', ['checksums.txt'], { cwd: dist, encoding: 'utf8' }).split(' ')[0];
   const gitleaksAsset = `gitleaks_8.30.1_linux_${process.arch === 'x64' ? 'x64' : 'arm64'}.tar.gz`;
   mkdirSync(join(dist, 'gitleaks-fixture'));
-  write(join(dist, 'gitleaks-fixture/gitleaks'), '#!/bin/bash\nif [[ $1 == version ]]; then echo 8.30.1; else printf "gitleaks %s\\n" "$*" >> "$FIXTURE_TRACE"; [[ "${FIXTURE_GITLEAKS_FAIL:-}" != 1 ]]; fi\n', 0o755);
+  write(
+    join(dist, 'gitleaks-fixture/gitleaks'),
+    '#!/bin/bash\nif [[ $1 == version ]]; then echo 8.30.1; else printf "gitleaks %s\\n" "$*" >> "$FIXTURE_TRACE"; [[ "${FIXTURE_GITLEAKS_FAIL:-}" != 1 ]]; fi\n',
+    0o755,
+  );
   execFileSync('tar', ['-czf', gitleaksAsset, '-C', 'gitleaks-fixture', 'gitleaks'], { cwd: dist });
   const gitleaksDigest = execFileSync('sha256sum', [gitleaksAsset], { cwd: dist, encoding: 'utf8' }).split(' ')[0];
   const source = readFileSync(script, 'utf8');
   assert.match(source, /^rtk_checksums_sha256=[a-f0-9]{64}$/m);
-  write(script, source
-    .replace(/^rtk_checksums_sha256=[a-f0-9]{64}$/m, `rtk_checksums_sha256=${digest}`)
-    .replace(/^(\s*gitleaks_archive_sha256=)[a-f0-9]{64}$/gm, `$1${gitleaksDigest}`));
+  write(
+    script,
+    source
+      .replace(/^rtk_checksums_sha256=[a-f0-9]{64}$/m, `rtk_checksums_sha256=${digest}`)
+      .replace(/^(\s*gitleaks_archive_sha256=)[a-f0-9]{64}$/gm, `$1${gitleaksDigest}`),
+  );
   const run = (extra = {}, args = []) => spawnSync('bash', [script, ...args], { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' });
   const base = join(home, '.local/share/codexia-dev');
   return { repo, home, base, env, run, pin, distribution, dist, trace, write, archive };
 }
 
-const successful = (result) => assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+const successful = result => assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 
-test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', { skip: process.platform !== 'linux' }, (t) => {
+test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', { skip: process.platform !== 'linux' }, t => {
   const f = fixture(t);
   const hook = join(f.home, 'hook-env');
   const rc = join(f.home, '.bashrc');
@@ -76,7 +110,10 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   const options = { CLAUDE_ENV_FILE: hook };
   successful(f.run(options, ['--persist-shell']));
   assert.equal(execFileSync('git', ['config', '--local', 'user.name'], { cwd: f.repo, encoding: 'utf8' }).trim(), 'fixture-user');
-  assert.equal(execFileSync('git', ['config', '--local', 'user.email'], { cwd: f.repo, encoding: 'utf8' }).trim(), '12345+fixture-user@users.noreply.github.com');
+  assert.equal(
+    execFileSync('git', ['config', '--local', 'user.email'], { cwd: f.repo, encoding: 'utf8' }).trim(),
+    '12345+fixture-user@users.noreply.github.com',
+  );
   assert.equal(execFileSync('git', ['config', '--local', 'user.useConfigOnly'], { cwd: f.repo, encoding: 'utf8' }).trim(), 'true');
   assert.equal(execFileSync('git', ['config', '--local', 'core.hooksPath'], { cwd: f.repo, encoding: 'utf8' }).trim(), 'scripts/dev/hooks');
   const preCommit = join(f.repo, 'scripts/dev/hooks/pre-commit');
@@ -89,17 +126,23 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   assert.equal(readFileSync(f.trace, 'utf8'), beforeMain);
   execFileSync('git', ['symbolic-ref', 'HEAD', 'refs/heads/fixture-branch'], { cwd: f.repo });
   const invalidIdentity = spawnSync('bash', [preCommit], {
-    cwd: f.repo, env: { ...f.env, GIT_AUTHOR_NAME: 'Unexpected name' }, encoding: 'utf8',
+    cwd: f.repo,
+    env: { ...f.env, GIT_AUTHOR_NAME: 'Unexpected name' },
+    encoding: 'utf8',
   });
   assert.notEqual(invalidIdentity.status, 0);
   assert.match(invalidIdentity.stderr, /CODEXIA_GIT_IDENTITY/);
   const scannerFailure = spawnSync('bash', [preCommit], {
-    cwd: f.repo, env: { ...f.env, FIXTURE_GITLEAKS_FAIL: '1' }, encoding: 'utf8',
+    cwd: f.repo,
+    env: { ...f.env, FIXTURE_GITLEAKS_FAIL: '1' },
+    encoding: 'utf8',
   });
   assert.notEqual(scannerFailure.status, 0);
   // A fresh cloud tool subprocess may inherit a stale Node/pnpm PATH; the entry explicitly activates the pin.
   const verified = spawnSync('bash', [join(f.repo, 'scripts/dev/exec.sh'), 'pnpm', '--version'], {
-    cwd: f.repo, env: { ...f.env, ...options }, encoding: 'utf8',
+    cwd: f.repo,
+    env: { ...f.env, ...options },
+    encoding: 'utf8',
   });
   successful(verified);
   assert.equal(verified.stdout, '12.1.2\n');
@@ -110,7 +153,11 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   assert.match(first, /install --frozen-lockfile --prefer-offline --prod=false/);
   assert.match(first, /^validation-setup$/m);
   assert.equal(readFileSync(join(f.repo, 'pnpm-lock.yaml'), 'utf8'), 'lockfile fixture\n');
-  const shell = spawnSync('bash', ['-c', 'source "$HOME/.bashrc"; source "$CLAUDE_ENV_FILE"; node --version; pnpm --version; rtk --version; rtk gain'], { cwd: f.repo, env: { ...f.env, ...options }, encoding: 'utf8' });
+  const shell = spawnSync(
+    'bash',
+    ['-c', 'source "$HOME/.bashrc"; source "$CLAUDE_ENV_FILE"; node --version; pnpm --version; rtk --version; rtk gain'],
+    { cwd: f.repo, env: { ...f.env, ...options }, encoding: 'utf8' },
+  );
   successful(shell);
   assert.equal(shell.stdout, 'v24.1.2\n12.1.2\nrtk 1.3.0\noff\n');
   successful(f.run(options, ['--persist-shell']));
@@ -126,7 +173,7 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   assert.match(readFileSync(join(f.base, 'env.sh'), 'utf8'), /node-v24\.2\.3/);
 });
 
-test('bad checksum and failed dependency install never publish a ready environment', { skip: process.platform !== 'linux' }, (t) => {
+test('bad checksum and failed dependency install never publish a ready environment', { skip: process.platform !== 'linux' }, t => {
   const f = fixture(t);
   const checksum = join(f.dist, 'SHASUMS256.txt');
   const good = readFileSync(checksum, 'utf8');
@@ -143,7 +190,7 @@ test('bad checksum and failed dependency install never publish a ready environme
   successful(f.run());
 });
 
-test('unavailable or corrupt RTK does not block the core setup or publish RTK on PATH', { skip: process.platform !== 'linux' }, (t) => {
+test('unavailable or corrupt RTK does not block the core setup or publish RTK on PATH', { skip: process.platform !== 'linux' }, t => {
   const f = fixture(t);
   const checksums = join(f.dist, 'checksums.txt');
   const good = readFileSync(checksums);
@@ -167,10 +214,14 @@ test('unavailable or corrupt RTK does not block the core setup or publish RTK on
   assert.match(result.stdout, /RTK=1\.3\.0/);
 });
 
-test('cloud command entry rejects a missing prepared environment rather than falling back to host pnpm', { skip: process.platform !== 'linux' }, (t) => {
+test('cloud command entry rejects a missing prepared environment rather than falling back to host pnpm', {
+  skip: process.platform !== 'linux',
+}, t => {
   const f = fixture(t);
   const result = spawnSync('bash', [join(f.repo, 'scripts/dev/exec.sh'), 'pnpm', '--version'], {
-    cwd: f.repo, env: f.env, encoding: 'utf8',
+    cwd: f.repo,
+    env: f.env,
+    encoding: 'utf8',
   });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /CODEXIA_DEV_NOT_READY/u);

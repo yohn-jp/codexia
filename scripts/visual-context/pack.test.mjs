@@ -1,37 +1,61 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createZip, pngDimensions, validateCaptureSet, renderPackDocuments, verifyZip } from './pack.mjs';
+import test from 'node:test';
+import { createZip, pngDimensions, renderPackDocuments, validateCaptureSet, verifyZip } from './pack.mjs';
 
 const digest = 'a'.repeat(64);
 const targets = [
-  { id: 'library-empty', fileName: '001-library-empty.png', screenId: 'LIB-01', scenarioId: 'atlas-lib-01', label: '空の作品一覧', purpose: '作品を作成・選択します。', operations: ['作品を作成'] },
-  { id: 'writing', fileName: '002-writing.png', screenId: 'WRT-01', scenarioId: 'atlas-wrt-01', label: '執筆ワークスペース', purpose: '本文を編集します。', operations: ['保存'] },
+  {
+    id: 'library-empty',
+    fileName: '001-library-empty.png',
+    screenId: 'LIB-01',
+    scenarioId: 'atlas-lib-01',
+    label: '空の作品一覧',
+    purpose: '作品を作成・選択します。',
+    operations: ['作品を作成'],
+  },
+  {
+    id: 'writing',
+    fileName: '002-writing.png',
+    screenId: 'WRT-01',
+    scenarioId: 'atlas-wrt-01',
+    label: '執筆ワークスペース',
+    purpose: '本文を編集します。',
+    operations: ['保存'],
+  },
 ];
 const themes = ['light', 'dark'];
-const shots = targets.flatMap(target => themes.map((theme, themeIndex) => ({
-  targetId: target.id,
-  screenId: target.screenId,
-  scenarioId: target.scenarioId,
-  theme,
-  path: `${theme}/${target.fileName}`,
-  status: 'success',
-  width: 1920,
-  height: 1080,
-  bytes: 512 + themeIndex,
-  sha256: digest,
-})));
+const shots = targets.flatMap(target =>
+  themes.map((theme, themeIndex) => ({
+    targetId: target.id,
+    screenId: target.screenId,
+    scenarioId: target.scenarioId,
+    theme,
+    path: `${theme}/${target.fileName}`,
+    status: 'success',
+    width: 1920,
+    height: 1080,
+    bytes: 512 + themeIndex,
+    sha256: digest,
+  })),
+);
 
 test('capture inventory requires each canonical visual state in every theme exactly once', () => {
   const result = validateCaptureSet({ targets, themes, screenshots: shots });
   assert.deepEqual(result, { targetCount: 2, screenshotTargetCount: 4, successCount: 4 });
   assert.throws(() => validateCaptureSet({ targets, themes, screenshots: shots.slice(1) }), /missing capture/u);
   assert.throws(() => validateCaptureSet({ targets, themes, screenshots: [...shots, shots[0]] }), /Duplicate capture/u);
-  assert.throws(() => validateCaptureSet({ targets, themes, screenshots: shots.map((shot, i) => i === 0 ? { ...shot, status: 'skipped' } : shot) }), /not successful/u);
-  assert.throws(() => validateCaptureSet({ targets, themes, screenshots: shots.map((shot, i) => i === 0 ? { ...shot, width: 1440 } : shot) }), /1920×1080/u);
+  assert.throws(
+    () => validateCaptureSet({ targets, themes, screenshots: shots.map((shot, i) => (i === 0 ? { ...shot, status: 'skipped' } : shot)) }),
+    /not successful/u,
+  );
+  assert.throws(
+    () => validateCaptureSet({ targets, themes, screenshots: shots.map((shot, i) => (i === 0 ? { ...shot, width: 1440 } : shot)) }),
+    /1920×1080/u,
+  );
 });
 
 test('PNG header validation reads the exact viewport dimensions and rejects non-PNG data', () => {
@@ -48,7 +72,14 @@ test('README and manifest are self-contained and map images to canonical screen/
   const documents = renderPackDocuments({
     sourceSha: 'b'.repeat(40),
     generatedAt: '2026-11-25T12:00:00.000Z',
-    environment: { platform: 'desktop', browser: 'Chromium 140.0', viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, locale: 'ja-JP', timezone: 'Asia/Tokyo' },
+    environment: {
+      platform: 'desktop',
+      browser: 'Chromium 140.0',
+      viewport: { width: 1920, height: 1080 },
+      deviceScaleFactor: 1,
+      locale: 'ja-JP',
+      timezone: 'Asia/Tokyo',
+    },
     themes,
     fixture: 'Deterministic synthetic PostgreSQL author fixture.',
     targets,

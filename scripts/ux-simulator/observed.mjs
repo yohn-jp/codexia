@@ -2,7 +2,9 @@ import { platforms } from './authority.mjs';
 import { isPath } from './source.mjs';
 
 const domains = [
-  ['desktop', ['desktop']], ['owner', ['auth', 'console', 'reader']], ['ios', ['ios']],
+  ['desktop', ['desktop']],
+  ['owner', ['auth', 'console', 'reader']],
+  ['ios', ['ios']],
 ];
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,180}$/;
 const codeRoots = ['app/', 'ios/', 'modules/', 'edge/', 'packages/', 'tests/', 'scripts/verification/'];
@@ -20,13 +22,21 @@ function text(value) {
 
 function location(source, ref, gap) {
   const roots = gap ? [...codeRoots, 'docs/'] : codeRoots;
-  if (!isPath(ref?.path) || !roots.some((prefix) => ref.path.startsWith(prefix)) || !Number.isSafeInteger(ref.line) || ref.line < 1) {
+  if (!isPath(ref?.path) || !roots.some(prefix => ref.path.startsWith(prefix)) || !Number.isSafeInteger(ref.line) || ref.line < 1) {
     throw new Error('Invalid canonical source location: ' + ref?.path);
   }
   const lines = source.read(ref.path).split('\n');
   if (ref.line > lines.length) throw new Error('Missing canonical source line: ' + ref.path + ':' + ref.line);
   const symbol = text(ref.symbol);
-  if (symbol && (!symbol.includes('\n') ? !lines[ref.line - 1].includes(symbol) : !lines.slice(ref.line - 1).join('\n').includes(symbol))) {
+  if (
+    symbol &&
+    (!symbol.includes('\n')
+      ? !lines[ref.line - 1].includes(symbol)
+      : !lines
+          .slice(ref.line - 1)
+          .join('\n')
+          .includes(symbol))
+  ) {
     throw new Error('Missing canonical source symbol: ' + ref.path + ':' + ref.line + ' ' + symbol);
   }
   return { path: ref.path, line: ref.line, symbol };
@@ -61,20 +71,44 @@ export async function observedProjection(source, sourceSha, loadAdapter) {
       for (const record of values) {
         const { platform, id, source: ref } = record;
         const base = { id: identifier(id, 'id'), platform, source: location(source, ref, type === 'gaps') };
-        if (!platforms.includes(platform) || !allowed.includes(platform)) throw new Error('Invalid platform for ' + domain + ': ' + platform);
+        if (!platforms.includes(platform) || !allowed.includes(platform))
+          throw new Error('Invalid platform for ' + domain + ': ' + platform);
         if (type === 'screens') {
-          result.screens.push({ ...base, title: text(record.title ?? record.label), route: text(record.route), form: text(record.form),
-            regions: (record.regions ?? []).map(({ id, role, label }) => ({ id: identifier(id, 'region'), role: text(role), label: text(label) })) });
+          result.screens.push({
+            ...base,
+            title: text(record.title ?? record.label),
+            route: text(record.route),
+            form: text(record.form),
+            regions: (record.regions ?? []).map(({ id, role, label }) => ({
+              id: identifier(id, 'region'),
+              role: text(role),
+              label: text(label),
+            })),
+          });
         } else if (type === 'controls') {
-          result.controls.push({ ...base, label: text(record.label), role: text(record.role), handler: text(record.handler), region: text(record.region) });
+          result.controls.push({
+            ...base,
+            label: text(record.label),
+            role: text(record.role),
+            handler: text(record.handler),
+            region: text(record.region),
+          });
         } else if (type === 'gaps') {
-          if (!['unimplemented', 'unextracted'].includes(record.status) || !record.reason) throw new Error('Invalid implementation gap: ' + id);
+          if (!['unimplemented', 'unextracted'].includes(record.status) || !record.reason)
+            throw new Error('Invalid implementation gap: ' + id);
           result.gaps.push({ ...base, status: record.status, reason: text(record.reason) });
         } else {
           if (record.method !== 'static') throw new Error('No independently verified execution evidence for transition: ' + id);
-          result.transitions.push({ ...base, from: identifier(record.from, 'from'), to: identifier(record.to, 'to'),
-            event: text(record.event), screen: text(record.screen), control: text(record.control),
-            condition: text(record.condition), method: record.method });
+          result.transitions.push({
+            ...base,
+            from: identifier(record.from, 'from'),
+            to: identifier(record.to, 'to'),
+            event: text(record.event),
+            screen: text(record.screen),
+            control: text(record.control),
+            condition: text(record.condition),
+            method: record.method,
+          });
         }
       }
     }
@@ -82,11 +116,23 @@ export async function observedProjection(source, sourceSha, loadAdapter) {
   const keys = new Set(result.transitions.map(({ platform, id }) => platform + '/' + id));
   if (keys.size !== result.transitions.length) throw new Error('Duplicate implementation transition');
   result.states = statesFrom(result);
-  result.scenarios = result.screens.filter(({ id }) => !id.startsWith('impl:')).map((screen) => {
-    const initial = result.transitions.find((edge) => edge.platform === screen.platform
-      && (edge.from === screen.id || edge.screen === screen.id || edge.from.startsWith(screen.id + '/')))?.from ?? screen.id;
-    return { id: 'source-' + screen.id.toLowerCase(), label: screen.title ?? screen.id, platforms: [screen.platform],
-      screens: [screen.id], initial, source: screen.source };
-  });
+  result.scenarios = result.screens
+    .filter(({ id }) => !id.startsWith('impl:'))
+    .map(screen => {
+      const initial =
+        result.transitions.find(
+          edge =>
+            edge.platform === screen.platform &&
+            (edge.from === screen.id || edge.screen === screen.id || edge.from.startsWith(screen.id + '/')),
+        )?.from ?? screen.id;
+      return {
+        id: 'source-' + screen.id.toLowerCase(),
+        label: screen.title ?? screen.id,
+        platforms: [screen.platform],
+        screens: [screen.id],
+        initial,
+        source: screen.source,
+      };
+    });
   return result;
 }

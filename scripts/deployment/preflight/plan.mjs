@@ -1,18 +1,39 @@
 import { isDeepStrictEqual } from 'node:util';
-import { digestEvidence } from './evidence-digest.mjs';
 import { STATES, selectRoute, validAxes } from '../policy/decisions.mjs';
+import { digestEvidence } from './evidence-digest.mjs';
+
 export { STATES, selectRoute };
 
 const systems = Object.freeze({
-  R0: null, R1: 'recovery', R2: 'recovery', R3: 'recovery',
-  R4: 'bootstrap', R5: 'bootstrap', R6: 'bootstrap', R8: 'update',
+  R0: null,
+  R1: 'recovery',
+  R2: 'recovery',
+  R3: 'recovery',
+  R4: 'bootstrap',
+  R5: 'bootstrap',
+  R6: 'bootstrap',
+  R8: 'update',
 });
 const hashPattern = /^[a-f0-9]{64}$/u;
-const changes = Object.freeze(['backend', 'frontend', 'api-epoch', 'oauth-contract',
-  'sql-ledger', 'persistence-format', 'auth-schema', 'auth-mode', 'infrastructure']);
+const changes = Object.freeze([
+  'backend',
+  'frontend',
+  'api-epoch',
+  'oauth-contract',
+  'sql-ledger',
+  'persistence-format',
+  'auth-schema',
+  'auth-mode',
+  'infrastructure',
+]);
 const mutationApprovals = Object.freeze({
-  R0: [], R1: ['recovery'], R2: ['recovery'], R3: ['maintenance'],
-  R4: ['bootstrap'], R5: ['owner-enrollment'], R6: ['first-install', 'database-use', 'publication'],
+  R0: [],
+  R1: ['recovery'],
+  R2: ['recovery'],
+  R3: ['maintenance'],
+  R4: ['bootstrap'],
+  R5: ['owner-enrollment'],
+  R6: ['first-install', 'database-use', 'publication'],
   R8: [],
 });
 
@@ -20,110 +41,181 @@ function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
 }
 function record(value, fields) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) &&
-    Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key));
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === fields.length &&
+    fields.every(key => Object.hasOwn(value, key))
+  );
 }
 function timestamp(value) {
   const ms = Date.parse(value);
-  requireCondition(typeof value === 'string' && Number.isFinite(ms) &&
-    new Date(ms).toISOString() === value, 'Invalid deployment timestamp');
+  requireCondition(
+    typeof value === 'string' && Number.isFinite(ms) && new Date(ms).toISOString() === value,
+    'Invalid deployment timestamp',
+  );
   return ms;
 }
 export function assertFreshObservationTime(value, { now = new Date(), maxAgeMs = 5 * 60_000 } = {}) {
-  requireCondition(Number.isSafeInteger(maxAgeMs) && maxAgeMs > 0 &&
-    now instanceof Date && Number.isFinite(now.getTime()), 'Invalid observation freshness policy');
+  requireCondition(
+    Number.isSafeInteger(maxAgeMs) && maxAgeMs > 0 && now instanceof Date && Number.isFinite(now.getTime()),
+    'Invalid observation freshness policy',
+  );
   const observed = timestamp(value);
-  requireCondition(observed <= now.getTime() && now.getTime() - observed <= maxAgeMs,
-    'Stale or future deployment observation');
+  requireCondition(observed <= now.getTime() && now.getTime() - observed <= maxAgeMs, 'Stale or future deployment observation');
   return observed;
 }
 function validateObservation(observation) {
   const fields = ['state', 'observedAt', 'binding', 'frontendAdmission', 'changeAxes'];
   if (Object.hasOwn(observation ?? {}, 'bootstrapResume')) fields.push('bootstrapResume');
   if (Object.hasOwn(observation ?? {}, 'recoveryOperationId')) fields.push('recoveryOperationId');
-  requireCondition(record(observation, fields),
-    'Invalid deployment observation envelope');
+  requireCondition(record(observation, fields), 'Invalid deployment observation envelope');
   requireCondition(validAxes(observation.state), 'Invalid deployment state');
   timestamp(observation.observedAt);
   const { binding, changeAxes, bootstrapResume } = observation;
   if (fields.includes('recoveryOperationId')) {
-    requireCondition(typeof observation.recoveryOperationId === 'string' &&
-      /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(observation.recoveryOperationId) &&
-      hashPattern.test(binding?.backupSha256 ?? ''), 'Invalid protected recovery evidence');
+    requireCondition(
+      typeof observation.recoveryOperationId === 'string' &&
+        /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(observation.recoveryOperationId) &&
+        hashPattern.test(binding?.backupSha256 ?? ''),
+      'Invalid protected recovery evidence',
+    );
   }
   if (fields.includes('bootstrapResume')) {
     const resumeFields = Object.hasOwn(bootstrapResume ?? {}, 'checkpoint')
       ? ['clusterId', 'databaseOid', 'image', 'migrationFingerprint', 'checkpoint']
       : ['clusterId', 'databaseOid', 'image', 'migrationFingerprint'];
-    requireCondition(record(bootstrapResume, resumeFields) &&
-      typeof bootstrapResume.clusterId === 'string' && /^[1-9][0-9]{0,19}$/u.test(bootstrapResume.clusterId) &&
-      typeof bootstrapResume.databaseOid === 'string' && /^[1-9][0-9]{0,9}$/u.test(bootstrapResume.databaseOid) &&
-      typeof bootstrapResume.image === 'string' && /^ghcr\.io\/[a-z0-9-]+\/codexia-backend@sha256:[a-f0-9]{64}$/u.test(bootstrapResume.image) &&
-      typeof bootstrapResume.migrationFingerprint === 'string' && /^sha256:[a-f0-9]{64}$/u.test(bootstrapResume.migrationFingerprint) &&
-      (!Object.hasOwn(bootstrapResume, 'checkpoint') || bootstrapResume.checkpoint === 'empty-auth-schema'),
-    'Invalid bootstrap continuation evidence');
+    requireCondition(
+      record(bootstrapResume, resumeFields) &&
+        typeof bootstrapResume.clusterId === 'string' &&
+        /^[1-9][0-9]{0,19}$/u.test(bootstrapResume.clusterId) &&
+        typeof bootstrapResume.databaseOid === 'string' &&
+        /^[1-9][0-9]{0,9}$/u.test(bootstrapResume.databaseOid) &&
+        typeof bootstrapResume.image === 'string' &&
+        /^ghcr\.io\/[a-z0-9-]+\/codexia-backend@sha256:[a-f0-9]{64}$/u.test(bootstrapResume.image) &&
+        typeof bootstrapResume.migrationFingerprint === 'string' &&
+        /^sha256:[a-f0-9]{64}$/u.test(bootstrapResume.migrationFingerprint) &&
+        (!Object.hasOwn(bootstrapResume, 'checkpoint') || bootstrapResume.checkpoint === 'empty-auth-schema'),
+      'Invalid bootstrap continuation evidence',
+    );
   }
   // Digests refer to verified redacted evidence held by the existing owning
   // components. No credential, raw probe response or arbitrary text belongs here.
-  requireCondition(record(binding, ['environment', 'hostPinSha256', 'hostId', 'databaseSha256',
-    'authSha256', 'backendSha256', 'frontendSha256', 'ingressSha256', 'transactionSha256',
-    'infrastructureSha256', 'backupSha256']) &&
-    binding.environment === 'codexia-production' &&
-    typeof binding.hostPinSha256 === 'string' && hashPattern.test(binding.hostPinSha256) &&
-    Object.keys(binding).filter(key => !['environment', 'hostPinSha256'].includes(key))
-      .every(key => binding[key] === null || (typeof binding[key] === 'string' && hashPattern.test(binding[key]))),
-  'Invalid deployment evidence binding');
-  requireCondition(Array.isArray(changeAxes) && changeAxes.every(key => changes.includes(key)) &&
-    new Set(changeAxes).size === changeAxes.length, 'Invalid deployment change axes');
+  requireCondition(
+    record(binding, [
+      'environment',
+      'hostPinSha256',
+      'hostId',
+      'databaseSha256',
+      'authSha256',
+      'backendSha256',
+      'frontendSha256',
+      'ingressSha256',
+      'transactionSha256',
+      'infrastructureSha256',
+      'backupSha256',
+    ]) &&
+      binding.environment === 'codexia-production' &&
+      typeof binding.hostPinSha256 === 'string' &&
+      hashPattern.test(binding.hostPinSha256) &&
+      Object.keys(binding)
+        .filter(key => !['environment', 'hostPinSha256'].includes(key))
+        .every(key => binding[key] === null || (typeof binding[key] === 'string' && hashPattern.test(binding[key]))),
+    'Invalid deployment evidence binding',
+  );
+  requireCondition(
+    Array.isArray(changeAxes) && changeAxes.every(key => changes.includes(key)) && new Set(changeAxes).size === changeAxes.length,
+    'Invalid deployment change axes',
+  );
 }
 function validateTarget(target) {
-  requireCondition(record(target, ['backendCertificateSha256', 'frontendArtifactSha256', 'identitySha256']) &&
-    Object.values(target).every(value => typeof value === 'string' && hashPattern.test(value)),
-  'Invalid candidate evidence binding');
+  requireCondition(
+    record(target, ['backendCertificateSha256', 'frontendArtifactSha256', 'identitySha256']) &&
+      Object.values(target).every(value => typeof value === 'string' && hashPattern.test(value)),
+    'Invalid candidate evidence binding',
+  );
 }
 function validateWindow(window) {
-  requireCondition(record(window, ['id', 'notBefore', 'notAfter']) &&
-    typeof window.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(window.id) &&
-    timestamp(window.notBefore) < timestamp(window.notAfter), 'Invalid deployment window');
+  requireCondition(
+    record(window, ['id', 'notBefore', 'notAfter']) &&
+      typeof window.id === 'string' &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(window.id) &&
+      timestamp(window.notBefore) < timestamp(window.notAfter),
+    'Invalid deployment window',
+  );
 }
 
 // This is a planning interface, not an approval issuer. The caller must supply
 // evidence from existing authenticated release and state observers. A digest
 // establishes identity, not the authenticity of evidence.
-export function createDeploymentPlan({ observation, target, intent, window = null,
-  now = new Date(), maxAgeMs = 5 * 60_000, evidenceBlockers = [] }) {
+export function createDeploymentPlan({
+  observation,
+  target,
+  intent,
+  window = null,
+  now = new Date(),
+  maxAgeMs = 5 * 60_000,
+  evidenceBlockers = [],
+}) {
   validateObservation(observation);
   validateTarget(target);
   assertFreshObservationTime(observation.observedAt, { now, maxAgeMs });
   if (window !== null) validateWindow(window);
   const restored = intent === 'restore' && observation.recoveryOperationId !== undefined;
-  const candidateRoute = selectRoute(observation.state, intent, observation.frontendAdmission,
-    observation.bootstrapResume !== undefined, restored, observation.changeAxes.includes('infrastructure'));
+  const candidateRoute = selectRoute(
+    observation.state,
+    intent,
+    observation.frontendAdmission,
+    observation.bootstrapResume !== undefined,
+    restored,
+    observation.changeAxes.includes('infrastructure'),
+  );
   const { binding, state } = observation;
-  const knownBlockers = ['unverified-installed-backend-publication', 'stale-backend-candidate',
-    'stale-or-conflicting-frontend-candidate', 'writer-ledger-identity-mismatch', 'recovery-plan-required', 'held-schema-change-mismatch',
-    'unverified-fresh-installation', 'unverified-bootstrap-publication'];
-  requireCondition(Array.isArray(evidenceBlockers) && evidenceBlockers.every(reason => knownBlockers.includes(reason)) &&
-    new Set(evidenceBlockers).size === evidenceBlockers.length, 'Invalid external evidence blockers');
+  const knownBlockers = [
+    'unverified-installed-backend-publication',
+    'stale-backend-candidate',
+    'stale-or-conflicting-frontend-candidate',
+    'writer-ledger-identity-mismatch',
+    'recovery-plan-required',
+    'held-schema-change-mismatch',
+    'unverified-fresh-installation',
+    'unverified-bootstrap-publication',
+  ];
+  requireCondition(
+    Array.isArray(evidenceBlockers) &&
+      evidenceBlockers.every(reason => knownBlockers.includes(reason)) &&
+      new Set(evidenceBlockers).size === evidenceBlockers.length,
+    'Invalid external evidence blockers',
+  );
   const blockers = [...evidenceBlockers].sort();
   if (candidateRoute === 'R0') blockers.push('state-or-intent-not-admitted');
   // All positive paths need a pinned host and edge observation; the adapter
   // represents verified absence by hashing the observation, not by null.
-  if (!binding.hostId || !binding.ingressSha256 || !binding.infrastructureSha256 ||
-      !binding.databaseSha256 || !binding.authSha256 || !binding.backendSha256 ||
-      !binding.frontendSha256 || !binding.transactionSha256) blockers.push('incomplete-state-evidence');
+  if (
+    !binding.hostId ||
+    !binding.ingressSha256 ||
+    !binding.infrastructureSha256 ||
+    !binding.databaseSha256 ||
+    !binding.authSha256 ||
+    !binding.backendSha256 ||
+    !binding.frontendSha256 ||
+    !binding.transactionSha256
+  )
+    blockers.push('incomplete-state-evidence');
   const changeAxes = changes.filter(key => observation.changeAxes.includes(key));
   const migrationAxes = ['api-epoch', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
   const schemaChange = candidateRoute === 'R8' && changeAxes.includes('sql-ledger');
   if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
-  const requiresPreservation = ['R3', 'R2'].includes(candidateRoute) ||
+  const requiresPreservation =
+    ['R3', 'R2'].includes(candidateRoute) ||
     (candidateRoute === 'R4' && state.D === 'compatible' && state.A === 'ready') ||
     (candidateRoute === 'R6' && intent === 'adopt');
   if (requiresPreservation && !binding.backupSha256) blockers.push('missing-preservation-evidence');
-  if (['R1', 'R2', 'R3', 'R5', 'R6'].includes(candidateRoute) &&
-      (window === null || timestamp(window.notAfter) < now.getTime())) blockers.push('missing-or-expired-window');
-  const requiredApprovals = candidateRoute === 'R6' && intent === 'adopt'
-    ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
+  if (['R1', 'R2', 'R3', 'R5', 'R6'].includes(candidateRoute) && (window === null || timestamp(window.notAfter) < now.getTime()))
+    blockers.push('missing-or-expired-window');
+  const requiredApprovals =
+    candidateRoute === 'R6' && intent === 'adopt' ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
   if (candidateRoute === 'R3' && restored) requiredApprovals.push('recovery', 'publication');
   // The pre-change backup of a schema change is made and verified (encrypted, off-VM admission) by the update transaction
   // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
@@ -135,16 +227,24 @@ export function createDeploymentPlan({ observation, target, intent, window = nul
   const candidateSystem = systems[candidateRoute];
   if (requiredApprovals.length) blockers.push('approval-required');
   const route = blockers.length ? 'R0' : candidateRoute;
-  const plan = { format: 'codexia-deployment-plan/v1', observation: { ...observation, changeAxes,
-    binding: requiresPreservation ? binding : { ...binding, backupSha256: null } },
+  const plan = {
+    format: 'codexia-deployment-plan/v1',
+    observation: { ...observation, changeAxes, binding: requiresPreservation ? binding : { ...binding, backupSha256: null } },
     evidenceBlockers: [...evidenceBlockers].sort(),
-    target, intent, window, candidateRoute, candidateSystem, route,
+    target,
+    intent,
+    window,
+    candidateRoute,
+    candidateSystem,
+    route,
     system: route === 'R0' ? null : candidateSystem,
-    requiredApprovals, blockers,
+    requiredApprovals,
+    blockers,
     noOp: route === 'R8' && changeAxes.length === 0,
     authorization: 'pending',
     requiredAcceptance: ['identity', 'health', 'access-boundary', 'single-writer', 'data-and-auth'],
-    requiresPreservation };
+    requiresPreservation,
+  };
   return { plan, planSha256: digestEvidence(plan) };
 }
 
@@ -155,31 +255,45 @@ export function createDeploymentPlan({ observation, target, intent, window = nul
 // own observation time, so freshness is NOT judged here. Every mutation start
 // must use assertDeploymentPlanApproval with a fresh `current` observation.
 export function assertDeploymentPlanBinding({ plan, planSha256, approval, now = new Date() }) {
-  const evidenceReady = value => value?.candidateRoute !== 'R0' && Array.isArray(value?.blockers) &&
-    value.blockers.every(reason => reason === 'approval-required');
-  requireCondition(plan?.format === 'codexia-deployment-plan/v1' && evidenceReady(plan) &&
-    typeof planSha256 === 'string' && hashPattern.test(planSha256) && digestEvidence(plan) === planSha256,
-  'Deployment plan is blocked or altered');
-  requireCondition(record(approval, ['planSha256', 'grants']) && approval.planSha256 === planSha256 &&
-    Array.isArray(approval.grants) && isDeepStrictEqual([...approval.grants].sort(), [...plan.requiredApprovals].sort()),
-  'Approval does not match exact deployment plan and required grants');
+  const evidenceReady = value =>
+    value?.candidateRoute !== 'R0' && Array.isArray(value?.blockers) && value.blockers.every(reason => reason === 'approval-required');
+  requireCondition(
+    plan?.format === 'codexia-deployment-plan/v1' &&
+      evidenceReady(plan) &&
+      typeof planSha256 === 'string' &&
+      hashPattern.test(planSha256) &&
+      digestEvidence(plan) === planSha256,
+    'Deployment plan is blocked or altered',
+  );
+  requireCondition(
+    record(approval, ['planSha256', 'grants']) &&
+      approval.planSha256 === planSha256 &&
+      Array.isArray(approval.grants) &&
+      isDeepStrictEqual([...approval.grants].sort(), [...plan.requiredApprovals].sort()),
+    'Approval does not match exact deployment plan and required grants',
+  );
   // The original plan must have been correctly generated from its own evidence.
   const expected = createDeploymentPlan({ ...plan, now: new Date(plan.observation.observedAt) });
   requireCondition(expected.planSha256 === planSha256, 'Deployment plan does not match route contract');
-  if (plan.window !== null) requireCondition(timestamp(plan.window.notBefore) <= now.getTime() &&
-    now.getTime() <= timestamp(plan.window.notAfter), 'Outside approved deployment window');
+  if (plan.window !== null)
+    requireCondition(
+      timestamp(plan.window.notBefore) <= now.getTime() && now.getTime() <= timestamp(plan.window.notAfter),
+      'Outside approved deployment window',
+    );
   return planSha256;
 }
 
-export function assertDeploymentPlanApproval({ plan, planSha256, approval, current,
-  now = new Date(), maxAgeMs = 5 * 60_000 }) {
+export function assertDeploymentPlanApproval({ plan, planSha256, approval, current, now = new Date(), maxAgeMs = 5 * 60_000 }) {
   assertDeploymentPlanBinding({ plan, planSha256, approval, now });
   const refreshed = createDeploymentPlan({ ...current, now, maxAgeMs });
-  const evidenceReady = refreshed.plan.candidateRoute !== 'R0' &&
-    refreshed.plan.blockers.every(reason => reason === 'approval-required');
-  requireCondition(evidenceReady &&
-    isDeepStrictEqual({ ...plan, observation: { ...plan.observation, observedAt: null } },
-      { ...refreshed.plan, observation: { ...refreshed.plan.observation, observedAt: null } }),
-  'Deployment source, candidate, intent or evidence changed after approval');
+  const evidenceReady = refreshed.plan.candidateRoute !== 'R0' && refreshed.plan.blockers.every(reason => reason === 'approval-required');
+  requireCondition(
+    evidenceReady &&
+      isDeepStrictEqual(
+        { ...plan, observation: { ...plan.observation, observedAt: null } },
+        { ...refreshed.plan, observation: { ...refreshed.plan.observation, observedAt: null } },
+      ),
+    'Deployment source, candidate, intent or evidence changed after approval',
+  );
   return planSha256;
 }

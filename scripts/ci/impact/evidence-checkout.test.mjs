@@ -4,22 +4,46 @@ import { evidenceCheckoutInputs } from './evidence-checkout.mjs';
 
 test('evidence checkout retains the complete test and workspace manifest inventory', () => {
   const files = [
-    'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-    'packages/api/package.json', 'packages/api/src/server.ts', 'packages/api/test/server.test.mjs',
-    'packages/persistence-postgres/package.json', 'packages/persistence-postgres/src/schema-source.ts',
+    'package.json',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    'packages/api/package.json',
+    'packages/api/src/server.ts',
+    'packages/api/test/server.test.mjs',
+    'packages/persistence-postgres/package.json',
+    'packages/persistence-postgres/src/schema-source.ts',
     'packages/persistence-postgres/schema/001.sql',
-    'modules/story/package.json', 'modules/story/src/deep/example.spec.tsx',
-    'app/package.json', 'app/src/index.tsx', 'app/src/application/navigation.test.ts',
-    'tests/e2e/editor.spec.ts', 'other/flow-acceptance.mjs', 'profiles/core/package.json', 'profiles/core.json',
-    'scripts/ci/impact/plan.mjs', 'scripts/ci/evidence/package.json',
-    'deploy/quadlet/codexia-api.container', '.github/workflows/verify.yml',
+    'modules/story/package.json',
+    'modules/story/src/deep/example.spec.tsx',
+    'app/package.json',
+    'app/src/index.tsx',
+    'app/src/application/navigation.test.ts',
+    'tests/e2e/editor.spec.ts',
+    'other/flow-acceptance.mjs',
+    'profiles/core/package.json',
+    'profiles/core.json',
+    'scripts/ci/impact/plan.mjs',
+    'scripts/ci/evidence/package.json',
+    'deploy/quadlet/codexia-api.container',
+    '.github/workflows/verify.yml',
     '.github/workflows/verify-profile.yml',
-    'ios/Sources/App.swift', 'docs/overview.md', '.agents/example.md',
+    'ios/Sources/App.swift',
+    'docs/overview.md',
+    '.agents/example.md',
   ];
   const selected = evidenceCheckoutInputs(files);
   assert.ok(selected);
-  assert.deepEqual(selected.required, files.filter(file =>
-    !['packages/api/src/server.ts', 'app/src/index.tsx', 'ios/Sources/App.swift', 'docs/overview.md', '.agents/example.md'].includes(file)).sort());
+  assert.deepEqual(
+    selected.required,
+    files
+      .filter(
+        file =>
+          !['packages/api/src/server.ts', 'app/src/index.tsx', 'ios/Sources/App.swift', 'docs/overview.md', '.agents/example.md'].includes(
+            file,
+          ),
+      )
+      .sort(),
+  );
 });
 test('unknown workspace directories and unsafe sparse literals require full checkout', () => {
   assert.equal(evidenceCheckoutInputs(['packages/new/src/index.ts']), null);
@@ -50,9 +74,13 @@ test('materialization binds the exact source before touching the checkout', asyn
   git('add', '-A');
   git('commit', '-q', '-m', 'two');
   const second = git('rev-parse', 'HEAD');
-  const refuses = (sha, expected) => assert.throws(() => materializeEvidenceInputs(root, sha),
-    error => error.code === 'ERR_ASSERTION' && expected.test(error.message.split('\n')[0]));
-  for (const bad of [undefined, 'zz', first.toUpperCase(), first.slice(1)]) refuses(bad, /^The input did not match the regular expression/u);
+  const refuses = (sha, expected) =>
+    assert.throws(
+      () => materializeEvidenceInputs(root, sha),
+      error => error.code === 'ERR_ASSERTION' && expected.test(error.message.split('\n')[0]),
+    );
+  for (const bad of [undefined, 'zz', first.toUpperCase(), first.slice(1)])
+    refuses(bad, /^The input did not match the regular expression/u);
   refuses(first, /^Evidence checkout must use the exact source$/u);
   const result = materializeEvidenceInputs(root, second);
   assert.equal(result.sparse, true);

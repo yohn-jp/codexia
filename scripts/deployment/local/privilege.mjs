@@ -27,6 +27,7 @@ export async function withStagePrivilege(stage, operation, { request = exchange,
     assertRunning();
     return await operation();
   } finally {
+    // biome-ignore lint/correctness/noUnsafeFinally: Unconfirmed lease removal takes precedence over every operation result.
     if (!(await request('R'))) throw failure('一時 sudo の撤去または期限内の完了を確認できない');
   }
 }

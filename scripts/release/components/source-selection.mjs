@@ -8,10 +8,21 @@ export function selectReleaseSource(component, source, main, git, before) {
   const history = git('rev-list', '--first-parent', main).trim().split('\n');
   assert.ok(history.includes(source), 'Verified source is outside the first-parent history of main');
   const changed = (revision, base) => {
-    const output = base === undefined
-      ? git('diff-tree', '--root', '--diff-merges=first-parent', '--no-commit-id',
-        '--name-only', '--no-renames', '-r', '-z', revision, '--')
-      : git('diff', '--name-only', '--no-renames', '-z', base, revision, '--');
+    const output =
+      base === undefined
+        ? git(
+            'diff-tree',
+            '--root',
+            '--diff-merges=first-parent',
+            '--no-commit-id',
+            '--name-only',
+            '--no-renames',
+            '-r',
+            '-z',
+            revision,
+            '--',
+          )
+        : git('diff', '--name-only', '--no-renames', '-z', base, revision, '--');
     const files = output.split('\0').filter(Boolean);
     return files.length > 0 && componentReleaseAffected(component, files);
   };

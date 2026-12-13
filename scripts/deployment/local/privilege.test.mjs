@@ -7,15 +7,34 @@ import { withStagePrivilege } from './privilege.mjs';
 test('R4 acquires only during the Ansible call and releases even on failure', async () => {
   for (const stage of ['bootstrap', 'connector']) {
     const calls = [];
-    const request = async value => { calls.push(value); return true; };
-    await assert.rejects(withStagePrivilege(stage, async () => { calls.push('ansible'); throw new Error('failed'); }, { request }), /failed/u);
+    const request = async value => {
+      calls.push(value);
+      return true;
+    };
+    await assert.rejects(
+      withStagePrivilege(
+        stage,
+        async () => {
+          calls.push('ansible');
+          throw new Error('failed');
+        },
+        { request },
+      ),
+      /failed/u,
+    );
     assert.deepEqual(calls, [stage === 'bootstrap' ? 'B' : 'C', 'ansible', 'R']);
   }
 });
 
 test('refusal prevents any operation; failed release prevents advancement; R5/R6 require no broad sudo', async () => {
-  await assert.rejects(withStagePrivilege('bootstrap', () => assert.fail('unapproved'), { request: async () => false }), /承認/u);
-  await assert.rejects(withStagePrivilege('connector', async () => 42, { request: async value => value !== 'R' }), /撤去/u);
+  await assert.rejects(
+    withStagePrivilege('bootstrap', () => assert.fail('unapproved'), { request: async () => false }),
+    /承認/u,
+  );
+  await assert.rejects(
+    withStagePrivilege('connector', async () => 42, { request: async value => value !== 'R' }),
+    /撤去/u,
+  );
   for (const stage of ['deploy', 'auth-runtime', 'inspect']) {
     assert.equal(await withStagePrivilege(stage, async () => 42, { request: () => assert.fail('unexpected sudo') }), 42);
   }
@@ -24,16 +43,29 @@ test('refusal prevents any operation; failed release prevents advancement; R5/R6
 test('interruption after the grant releases the lease without starting Ansible', async () => {
   let calls = 0;
   const requests = [];
-  await assert.rejects(withStagePrivilege('bootstrap', () => assert.fail('interrupted'), {
-    request: async value => { requests.push(value); return true; },
-    assertRunning: () => { if (++calls === 2) throw new Error('stopped'); },
-  }), /stopped/u);
+  await assert.rejects(
+    withStagePrivilege('bootstrap', () => assert.fail('interrupted'), {
+      request: async value => {
+        requests.push(value);
+        return true;
+      },
+      assertRunning: () => {
+        if (++calls === 2) throw new Error('stopped');
+      },
+    }),
+    /stopped/u,
+  );
   assert.deepEqual(requests, ['B', 'R']);
 });
 
 test('root lease policy has a 600-second bound, is atomically installed, and rejects active or unknown residuals', () => {
   const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
-  const result = spawnSync('python3', ['-I', '-c', `
+  const result = spawnSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      `
 import os, pathlib, runpy, sys, tempfile
 m = runpy.run_path(sys.argv[1])
 service = {"username": "codexia", "uid": 4501, "gid": 4502, "home": "/srv/codexia-home"}
@@ -77,13 +109,22 @@ with tempfile.TemporaryDirectory() as root:
     except RuntimeError:
         pass
     assert policy.read_text() == "unrecognized"
-`, file], { encoding: 'utf8' });
+`,
+      file,
+    ],
+    { encoding: 'utf8' },
+  );
   assert.equal(result.status, 0, result.stderr);
 });
 
 test('supervisor derives the service account UID/GID from product contract and HOME from passwd', () => {
   const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
-  const result = spawnSync('python3', ['-I', '-c', `
+  const result = spawnSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      `
 import json, pathlib, runpy, sys, tempfile
 from types import SimpleNamespace
 m = runpy.run_path(sys.argv[1])
@@ -99,13 +140,22 @@ with tempfile.TemporaryDirectory() as root:
         raise AssertionError("contract mismatch was accepted")
     except RuntimeError:
         pass
-`, file], { encoding: 'utf8' });
+`,
+      file,
+    ],
+    { encoding: 'utf8' },
+  );
   assert.equal(result.status, 0, result.stderr);
 });
 
 test('supervisor uses the actual pipe protocol and releases before the next stage and on child exit', () => {
   const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
-  const result = spawnSync('python3', ['-I', '-c', `
+  const result = spawnSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      `
 import os, pathlib, runpy, subprocess, sys, tempfile
 m = runpy.run_path(sys.argv[1])
 service = {"username": "codexia", "uid": 4501, "gid": 4502, "home": "/srv/codexia-home"}
@@ -142,14 +192,23 @@ for stage in (b"B", b"C"):
         assert m["supervise"]([], lease, service=service, launch=launch, confirm=confirm) == expected
         assert not policy.exists()
         assert confirmed == (["bootstrap", "connector"] if kind == "normal" else ["bootstrap"])
-`, file], { encoding: 'utf8', timeout: 15_000 });
+`,
+      file,
+    ],
+    { encoding: 'utf8', timeout: 15_000 },
+  );
   assert.equal(result.status, 0, result.stderr);
 });
 
 test('the real Node client completes both stage leases through the supervisor pipes', () => {
   const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
   const client = fileURLToPath(new URL('./privilege.mjs', import.meta.url));
-  const result = spawnSync('python3', ['-I', '-c', `
+  const result = spawnSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      `
 import json, os, pathlib, runpy, subprocess, sys, tempfile
 m = runpy.run_path(sys.argv[1])
 service = {"username": "codexia", "uid": 4501, "gid": 4502, "home": "/srv/codexia-home"}
@@ -170,14 +229,24 @@ for (const stage of ['bootstrap','connector']) {
                                 env=kwargs["env"], pass_fds=kwargs["pass_fds"])
     assert m["supervise"]([], lease, service=service, launch=launch, confirm=lambda *_: True) == 0
     assert not policy.exists()
-`, file, client, process.execPath], { encoding: 'utf8', timeout: 15_000 });
+`,
+      file,
+      client,
+      process.execPath,
+    ],
+    { encoding: 'utf8', timeout: 15_000 },
+  );
   assert.equal(result.status, 0, result.stderr);
 });
 
-
 test('operator-parent signal is translated to internal graceful stop, not a duplicate termination signal', () => {
   const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
-  const result = spawnSync('python3', ['-I', '-c', `
+  const result = spawnSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      `
 import os, pathlib, runpy, signal, subprocess, sys, tempfile
 m = runpy.run_path(sys.argv[1])
 service = {"username": "codexia", "uid": 4501, "gid": 4502, "home": "/srv/codexia-home"}
@@ -203,6 +272,10 @@ sys.exit(0)
         return True
     assert m["supervise"]([], lease, service=service, launch=launch, confirm=confirm) == 130
     assert not policy.exists()
-`, file], { encoding: 'utf8', timeout: 15_000 });
+`,
+      file,
+    ],
+    { encoding: 'utf8', timeout: 15_000 },
+  );
   assert.equal(result.status, 0, result.stderr);
 });

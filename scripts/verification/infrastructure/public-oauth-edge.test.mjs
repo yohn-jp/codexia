@@ -16,13 +16,18 @@ const authorizationServer = {
   token_endpoint: `${origin}/api/auth/oauth2/token`,
   code_challenge_methods_supported: ['S256'],
 };
-const response = (body, status = 200, headers = {}) => new Response(body === null ? null : JSON.stringify(body), {
-  status,
-  headers: { 'content-type': 'application/json', ...headers },
-});
-const htmlResponse = (assets) => new Response(`<!doctype html><html><head><link rel="icon" href="/oauth/assets/icon.svg"><link rel="stylesheet" href="/oauth/assets/styles.css"></head><body><script type="module" src="${assets}"></script></body></html>`, {
-  headers: { 'content-type': 'text/html; charset=utf-8' },
-});
+const response = (body, status = 200, headers = {}) =>
+  new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+const htmlResponse = assets =>
+  new Response(
+    `<!doctype html><html><head><link rel="icon" href="/oauth/assets/icon.svg"><link rel="stylesheet" href="/oauth/assets/styles.css"></head><body><script type="module" src="${assets}"></script></body></html>`,
+    {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    },
+  );
 
 function fixtureFetch(overrides = {}) {
   const calls = [];
@@ -39,22 +44,36 @@ function fixtureFetch(overrides = {}) {
     }
     if (overrides[url.pathname]) return overrides[url.pathname](url, init);
     switch (url.pathname) {
-      case '/.well-known/oauth-protected-resource/api': return response(resourceMetadata);
-      case '/.well-known/oauth-authorization-server/api/auth': return response(authorizationServer);
-      case '/api/auth/codexia/auth-methods': return response({ passkey: true, oidc: false });
-      case '/api/auth/get-session': return new Response('null', { headers: { 'content-type': 'application/json' } });
-      case '/oauth/login': return htmlResponse('/oauth/assets/login.js');
-      case '/oauth/consent': return htmlResponse('/oauth/assets/consent.js');
-      case '/oauth/assets/login.js': return new Response('login asset', { headers: { 'content-type': 'text/javascript; charset=utf-8' } });
-      case '/oauth/assets/consent.js': return new Response('consent asset', { headers: { 'content-type': 'text/javascript; charset=utf-8' } });
-      case '/oauth/assets/styles.css': return new Response('body{}', { headers: { 'content-type': 'text/css; charset=utf-8' } });
-      case '/oauth/assets/icon.svg': return new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } });
-      case '/mcp': return response({ error: 'UNAUTHORIZED' }, 401, {
-        'www-authenticate': `Bearer resource_metadata="${resourceUrl}", scope="mcp:read mcp:compute mcp:propose"`,
-      });
-      case '/api/projects': return response({ error: 'UNAUTHORIZED' }, 401);
-      case '/desktop': return response(null, 302, { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example' });
-      default: return response({ error: 'not found' }, 404);
+      case '/.well-known/oauth-protected-resource/api':
+        return response(resourceMetadata);
+      case '/.well-known/oauth-authorization-server/api/auth':
+        return response(authorizationServer);
+      case '/api/auth/codexia/auth-methods':
+        return response({ passkey: true, oidc: false });
+      case '/api/auth/get-session':
+        return new Response('null', { headers: { 'content-type': 'application/json' } });
+      case '/oauth/login':
+        return htmlResponse('/oauth/assets/login.js');
+      case '/oauth/consent':
+        return htmlResponse('/oauth/assets/consent.js');
+      case '/oauth/assets/login.js':
+        return new Response('login asset', { headers: { 'content-type': 'text/javascript; charset=utf-8' } });
+      case '/oauth/assets/consent.js':
+        return new Response('consent asset', { headers: { 'content-type': 'text/javascript; charset=utf-8' } });
+      case '/oauth/assets/styles.css':
+        return new Response('body{}', { headers: { 'content-type': 'text/css; charset=utf-8' } });
+      case '/oauth/assets/icon.svg':
+        return new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } });
+      case '/mcp':
+        return response({ error: 'UNAUTHORIZED' }, 401, {
+          'www-authenticate': `Bearer resource_metadata="${resourceUrl}", scope="mcp:read mcp:compute mcp:propose"`,
+        });
+      case '/api/projects':
+        return response({ error: 'UNAUTHORIZED' }, 401);
+      case '/desktop':
+        return response(null, 302, { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example' });
+      default:
+        return response({ error: 'not found' }, 404);
     }
   };
   return { calls, fetchImpl };
@@ -73,38 +92,44 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
     oauthConsentStatus: 200,
     oauthStaticAssetCount: 6,
   });
-  assert.deepEqual(new Set(calls.map(({ url }) => url.href)), new Set([
-    '/.well-known/oauth-protected-resource/api',
-    '/.well-known/oauth-authorization-server/api/auth',
-    '/api/auth/codexia/auth-methods',
-    '/api/auth/get-session',
-    '/oauth/login',
-    '/oauth/consent',
-    '/oauth/assets/icon.svg',
-    '/oauth/assets/styles.css',
-    '/oauth/assets/login.js',
-    '/oauth/assets/consent.js',
-    '/mcp',
-    '/api/projects',
-    '/desktop',
-  ].map(path => origin + path)));
+  assert.deepEqual(
+    new Set(calls.map(({ url }) => url.href)),
+    new Set(
+      [
+        '/.well-known/oauth-protected-resource/api',
+        '/.well-known/oauth-authorization-server/api/auth',
+        '/api/auth/codexia/auth-methods',
+        '/api/auth/get-session',
+        '/oauth/login',
+        '/oauth/consent',
+        '/oauth/assets/icon.svg',
+        '/oauth/assets/styles.css',
+        '/oauth/assets/login.js',
+        '/oauth/assets/consent.js',
+        '/mcp',
+        '/api/projects',
+        '/desktop',
+      ].map(path => origin + path),
+    ),
+  );
 });
 
 test('public OAuth metadata cannot be hidden behind an Access redirect or edge challenge', async () => {
   const { fetchImpl: redirected } = fixtureFetch({
-    [ '/.well-known/oauth-protected-resource/api' ]: () => response(null, 302, { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example' }),
+    ['/.well-known/oauth-protected-resource/api']: () =>
+      response(null, 302, { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example' }),
   });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: redirected }), /Access redirect or edge challenge/u);
 
   const { fetchImpl: challenged } = fixtureFetch({
-    [ '/.well-known/oauth-protected-resource/api' ]: () => response({ challenge: true }, 403, { 'cf-mitigated': 'challenge' }),
+    ['/.well-known/oauth-protected-resource/api']: () => response({ challenge: true }, 403, { 'cf-mitigated': 'challenge' }),
   });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: challenged }), /interactive edge challenge/u);
 });
 
 test('public OAuth probe rejects incorrect resource metadata and missing MCP bearer challenge', async () => {
   const { fetchImpl: wrongResource } = fixtureFetch({
-    [ '/.well-known/oauth-protected-resource/api' ]: () => response({ ...resourceMetadata, resource: `${origin}/` }),
+    ['/.well-known/oauth-protected-resource/api']: () => response({ ...resourceMetadata, resource: `${origin}/` }),
   });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: wrongResource }), /configured API audience/u);
 

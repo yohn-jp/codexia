@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { guard } from '../../infrastructure/opentofu/plan-guard.mjs';
 
 const absolute = value => typeof value === 'string' && path.isAbsolute(value) && !/[\n\0]/u.test(value);
@@ -13,13 +13,17 @@ export function assertStateCredentials(serviceHome) {
   assert.ok(absolute(serviceHome), 'Invalid service home');
   const directory = path.join(serviceHome, '.config/codexia-opentofu');
   const parent = fs.lstatSync(directory, { throwIfNoEntry: false });
-  assert.ok(parent?.isDirectory() && parent.uid === process.getuid() && (parent.mode & 0o777) === 0o700,
-    'State credential directory is missing or not owner-only');
+  assert.ok(
+    parent?.isDirectory() && parent.uid === process.getuid() && (parent.mode & 0o777) === 0o700,
+    'State credential directory is missing or not owner-only',
+  );
   const files = { pgpassFile: path.join(directory, 'state.pgpass'), passphraseFile: path.join(directory, 'state.passphrase') };
   for (const file of Object.values(files)) {
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-    assert.ok(stat?.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600 && stat.size > 0,
-      'State credential file is missing or not an owner-only regular file');
+    assert.ok(
+      stat?.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600 && stat.size > 0,
+      'State credential file is missing or not an owner-only regular file',
+    );
   }
   return files;
 }
@@ -30,8 +34,10 @@ export function assertStateCredentials(serviceHome) {
  */
 export function tofuEnvironment({ serviceHome, socketDirectory, cliConfigFile, dataDirectory, token }) {
   const { pgpassFile, passphraseFile } = assertStateCredentials(serviceHome);
-  assert.ok([socketDirectory, cliConfigFile, dataDirectory].every(absolute) && /^[A-Za-z0-9_./-]+$/u.test(socketDirectory),
-    'OpenTofu paths must be absolute and the socket directory must be URI-safe');
+  assert.ok(
+    [socketDirectory, cliConfigFile, dataDirectory].every(absolute) && /^[A-Za-z0-9_./-]+$/u.test(socketDirectory),
+    'OpenTofu paths must be absolute and the socket directory must be URI-safe',
+  );
   assert.ok(typeof token === 'string' && token.length >= 20 && !/\s/u.test(token), 'A temporary Cloudflare API token is required');
   return {
     PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin',
@@ -47,7 +53,10 @@ export function tofuEnvironment({ serviceHome, socketDirectory, cliConfigFile, d
 }
 
 export class ErroredStateRetained extends Error {
-  constructor(file) { super('OpenTofu retained errored.tfstate; recovery needs the lineage/serial check'); this.file = file; }
+  constructor(file) {
+    super('OpenTofu retained errored.tfstate; recovery needs the lineage/serial check');
+    this.file = file;
+  }
 }
 
 /** errored.tfstate is secret material: owner-only, and further changes stop until it is resolved. */
@@ -63,11 +72,15 @@ export function assertNoErroredState(workingDirectory) {
  * separate empty directories; same lineage, strictly newer serial, same identity. Never forced.
  */
 export function assertErroredStateRecoverable({ errored, remote, expectedIdentity, observedIdentity }) {
-  assert.ok(errored && remote && typeof errored.lineage === 'string' && errored.lineage.length > 0,
-    'Retained or remote State is unreadable');
+  assert.ok(
+    errored && remote && typeof errored.lineage === 'string' && errored.lineage.length > 0,
+    'Retained or remote State is unreadable',
+  );
   assert.equal(errored.lineage, remote.lineage, 'Retained State lineage differs from the remote State');
-  assert.ok(Number.isSafeInteger(errored.serial) && Number.isSafeInteger(remote.serial) && errored.serial > remote.serial,
-    'Retained State is not newer than the remote State');
+  assert.ok(
+    Number.isSafeInteger(errored.serial) && Number.isSafeInteger(remote.serial) && errored.serial > remote.serial,
+    'Retained State is not newer than the remote State',
+  );
   assert.deepEqual(observedIdentity, expectedIdentity, 'Retained State identity differs from the approved target');
   return true;
 }
@@ -81,10 +94,15 @@ const nonEmpty = value => typeof value === 'string' && value.length > 0;
  */
 export function assertObservationTarget({ approvedTarget, observation }) {
   assert.ok(nonEmpty(approvedTarget?.accountId) && nonEmpty(approvedTarget?.zoneId), 'The approved Account and Zone are required');
-  assert.ok(observation && typeof observation.existing === 'object' && Array.isArray(observation.absent),
-    'An independent observation of the real resources is required');
-  assert.deepEqual({ accountId: observation.target?.accountId, zoneId: observation.target?.zoneId }, approvedTarget,
-    'The observed Account/Zone differs from the approved target');
+  assert.ok(
+    observation && typeof observation.existing === 'object' && Array.isArray(observation.absent),
+    'An independent observation of the real resources is required',
+  );
+  assert.deepEqual(
+    { accountId: observation.target?.accountId, zoneId: observation.target?.zoneId },
+    approvedTarget,
+    'The observed Account/Zone differs from the approved target',
+  );
   const overlap = observation.absent.filter(address => address in observation.existing);
   assert.equal(overlap.length, 0, 'A resource is reported both existing and absent');
 }
@@ -110,7 +128,8 @@ export function stateResourceIds(state) {
 export function assertStateBoundToObservation({ state, observation }) {
   const recorded = stateResourceIds(state);
   for (const [address, id] of recorded) {
-    if (address in observation.existing) assert.equal(observation.existing[address], id, `State resource ${address} is not the observed resource`);
+    if (address in observation.existing)
+      assert.equal(observation.existing[address], id, `State resource ${address} is not the observed resource`);
     else assert.ok(observation.absent.includes(address), `State resource ${address} was not observed`);
   }
   for (const address of Object.keys(observation.existing)) {
@@ -120,14 +139,19 @@ export function assertStateBoundToObservation({ state, observation }) {
 
 /** Every create must be at an address whose absence was observed. */
 export function assertCreatesObservedAbsent({ allowCreate, observation }) {
-  for (const address of allowCreate) assert.ok(observation.absent.includes(address), `Create ${address} is not backed by an observation of its absence`);
+  for (const address of allowCreate)
+    assert.ok(observation.absent.includes(address), `Create ${address} is not backed by an observation of its absence`);
 }
 
 /** State DB loss, key loss and an empty State all return to observation and import; apply is never a fallback. */
 export function assertStateAvailableForApply({ stateExists, keyReadable, observation }) {
   assert.ok(keyReadable, 'State encryption key is unavailable');
-  if (!stateExists) assert.equal(Object.keys(observation.existing).length, 0,
-    'State is absent but resources exist: import the observed resources before any change');
+  if (!stateExists)
+    assert.equal(
+      Object.keys(observation.existing).length,
+      0,
+      'State is absent but resources exist: import the observed resources before any change',
+    );
 }
 
 export function redact(text, secrets) {
@@ -137,7 +161,11 @@ export function redact(text, secrets) {
 /** Private, temporary directory for one operation (TF_DATA_DIR, saved Plan); always removed afterwards. */
 export async function withPrivateDirectory(prefix, session) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  try { return await session(directory); } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  try {
+    return await session(directory);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 /** The shipped State/Plan encryption block of `versions.tf`, verbatim (the one source of the key provider). */
@@ -155,33 +183,49 @@ const redactBySensitive = (value, mask) => {
   if (Array.isArray(value)) return value.map((item, index) => redactBySensitive(item, mask[index]));
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactBySensitive(item, mask[key])]));
 };
-const canonical = value => Array.isArray(value) ? value.map(canonical)
-  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+const canonical = value =>
+  Array.isArray(value)
+    ? value.map(canonical)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map(key => [key, canonical(value[key])]),
+        )
+      : value;
 
 /**
  * The reviewable identity of one saved Plan: the approved target, the observed real resources it was made against and
  * every concrete resource change (secrets redacted). An approval bound to this digest cannot authorise a different diff.
  */
 export function planDigest({ plan, observation, approvedTarget }) {
-  const changes = (plan.resource_changes ?? []).filter(change => !(change.change?.actions ?? []).every(action => action === 'no-op')).map(change => ({
-    address: change.address, actions: change.change.actions,
-    before: redactBySensitive(change.change.before, change.change.before_sensitive),
-    after: redactBySensitive(change.change.after, change.change.after_sensitive),
-    unknown: change.change.after_unknown ?? null,
-  })).sort((a, b) => a.address < b.address ? -1 : 1);
+  const changes = (plan.resource_changes ?? [])
+    .filter(change => !(change.change?.actions ?? []).every(action => action === 'no-op'))
+    .map(change => ({
+      address: change.address,
+      actions: change.change.actions,
+      before: redactBySensitive(change.change.before, change.change.before_sensitive),
+      after: redactBySensitive(change.change.after, change.change.after_sensitive),
+      unknown: change.change.after_unknown ?? null,
+    }))
+    .sort((a, b) => (a.address < b.address ? -1 : 1));
   const body = canonical({ target: approvedTarget, existing: observation.existing, absent: [...observation.absent].sort(), changes });
   return createHash('sha256').update(JSON.stringify(body)).digest('hex');
 }
 
-const shown = value => { const text = JSON.stringify(value); return text === undefined ? 'null' : text.length > 120 ? text.slice(0, 117) + '...' : text; };
+const shown = value => {
+  const text = JSON.stringify(value);
+  return text === undefined ? 'null' : text.length > 120 ? text.slice(0, 117) + '...' : text;
+};
 /**
  * The concrete, secret-redacted before/after of every non-no-op resource change of the saved Plan, as reviewable lines.
  * It is derived from the same redacted values the digest binds, so what the operator reads is what the approval authorises.
  */
 export function describeChanges(plan) {
   const lines = [];
-  for (const change of (plan.resource_changes ?? []).filter(item => !(item.change?.actions ?? []).every(action => action === 'no-op'))
-    .sort((a, b) => a.address < b.address ? -1 : 1)) {
+  for (const change of (plan.resource_changes ?? [])
+    .filter(item => !(item.change?.actions ?? []).every(action => action === 'no-op'))
+    .sort((a, b) => (a.address < b.address ? -1 : 1))) {
     const before = redactBySensitive(change.change.before, change.change.before_sensitive) ?? {};
     const after = redactBySensitive(change.change.after, change.change.after_sensitive) ?? {};
     const unknown = change.change.after_unknown && typeof change.change.after_unknown === 'object' ? change.change.after_unknown : {};
@@ -195,30 +239,40 @@ export function describeChanges(plan) {
 }
 
 export class PlanStopped extends Error {
-  constructor(result) { super('OpenTofu plan was stopped by the ownership guard: ' + result.violations.map(v => v.code).join(', ')); this.result = result; }
+  constructor(result) {
+    super('OpenTofu plan was stopped by the ownership guard: ' + result.violations.map(v => v.code).join(', '));
+    this.result = result;
+  }
 }
 
 function execTofu({ lock, config, args, env }) {
   assert.ok(lock?.held?.(), 'OpenTofu may only run while the engine holds the host lock');
   return new Promise((resolve, reject) => {
     const child = spawn(config.tofuBinary, args, { cwd: config.workingDirectory, env, stdio: lock.stdio });
-    let stdout = '', stderr = '';
-    child.stdout.setEncoding('utf8').on('data', part => { stdout += part; });
-    child.stderr.setEncoding('utf8').on('data', part => { stderr += part; });
+    let stdout = '',
+      stderr = '';
+    child.stdout.setEncoding('utf8').on('data', part => {
+      stdout += part;
+    });
+    child.stderr.setEncoding('utf8').on('data', part => {
+      stderr += part;
+    });
     child.on('error', reject);
-    child.on('close', (code, signal) => resolve({ code: code ?? -1, signal,
-      stdout: redact(stdout, [config.token]), stderr: redact(stderr, [config.token]) }));
+    child.on('close', (code, signal) =>
+      resolve({ code: code ?? -1, signal, stdout: redact(stdout, [config.token]), stderr: redact(stderr, [config.token]) }),
+    );
   });
 }
 
-const variableArguments = variables => Object.entries(variables ?? {}).flatMap(([name, value]) => {
-  assert.ok(/^[a-z][a-z0-9_]*$/u.test(name) && typeof value === 'string' && !/[\n\0]/u.test(value), 'Invalid OpenTofu variable');
-  return ['-var', `${name}=${value}`];
-});
+const variableArguments = variables =>
+  Object.entries(variables ?? {}).flatMap(([name, value]) => {
+    assert.ok(/^[a-z][a-z0-9_]*$/u.test(name) && typeof value === 'string' && !/[\n\0]/u.test(value), 'Invalid OpenTofu variable');
+    return ['-var', `${name}=${value}`];
+  });
 
 const openSession = (config, dataDirectory) => ({ env: tofuEnvironment({ ...config, dataDirectory }) });
 
-const asSet = value => value instanceof Set ? value : new Set(value ?? []);
+const asSet = value => (value instanceof Set ? value : new Set(value ?? []));
 
 /**
  * The only mutation path to Cloudflare. One transaction under the caller's host lock:
@@ -231,7 +285,10 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
   assert.equal(typeof confirm, 'function', 'An approval of the reviewed Plan is required before apply');
   assert.equal(typeof observe, 'function', 'An observer of the real resources is required');
   // The HCL identity is derived from the approved target; a caller cannot name a different Account or Zone.
-  for (const [name, expected] of [['account_id', approvedTarget?.accountId], ['zone_id', approvedTarget?.zoneId]]) {
+  for (const [name, expected] of [
+    ['account_id', approvedTarget?.accountId],
+    ['zone_id', approvedTarget?.zoneId],
+  ]) {
     assert.ok(nonEmpty(expected), 'The approved Account and Zone are required');
     assert.ok(!(name in variables) || variables[name] === expected, `The ${name} variable differs from the approved target`);
   }
@@ -269,8 +326,13 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     for (const [name, expected] of Object.entries(identityVariables)) {
       assert.equal(plan.variables?.[name]?.value, expected, `The plan was not made for the approved ${name}`);
     }
-    const review = guard(plan, { contract: rules, allowCreate: asSet(allow.create), allowUpdate: asSet(allow.update),
-      allowRotate: asSet(allow.rotate), allowDelete: asSet(allow.delete) });
+    const review = guard(plan, {
+      contract: rules,
+      allowCreate: asSet(allow.create),
+      allowUpdate: asSet(allow.update),
+      allowRotate: asSet(allow.rotate),
+      allowDelete: asSet(allow.delete),
+    });
     if (review.verdict !== 'PASS') throw new PlanStopped(review);
     // The approval is checked against the exact saved Plan about to be applied, under the same lock; a mismatch applies nothing.
     const digest = planDigest({ plan, observation, approvedTarget });
@@ -323,7 +385,10 @@ export async function importObservedResources(lock, config, { variables = {}, ap
     assert.equal(new Set(list.map(item => item.address)).size, list.length, 'An address may be imported once');
     for (const { address, importId } of list) {
       assert.ok(address in observation.existing, `Import ${address} is not backed by an observation of the real resource`);
-      assert.ok(importId.endsWith('/' + String(observation.existing[address])), `Import ID of ${address} does not carry the observed resource id`);
+      assert.ok(
+        importId.endsWith('/' + String(observation.existing[address])),
+        `Import ID of ${address} does not carry the observed resource id`,
+      );
     }
     const pending = list.filter(({ address }) => !recorded.has(address));
     // Approval of exactly the pending list, checked under the lock against the State just read; refusal imports nothing.
@@ -348,7 +413,10 @@ const OUTPUT_NAMES = Object.freeze(['tunnel_token', 'service_token_credentials',
  */
 export async function readSensitiveOutputs(lock, config, { names } = {}) {
   assert.ok(lock?.held?.(), 'Reading State outputs requires the host lock');
-  assert.ok(Array.isArray(names) && names.length > 0 && names.every(name => OUTPUT_NAMES.includes(name)), 'Only the declared outputs may be read');
+  assert.ok(
+    Array.isArray(names) && names.length > 0 && names.every(name => OUTPUT_NAMES.includes(name)),
+    'Only the declared outputs may be read',
+  );
   assertStateCredentials(config.serviceHome);
   assertNoErroredState(config.workingDirectory);
   return withPrivateDirectory('codexia-tofu-', async directory => {
@@ -385,8 +453,11 @@ export async function recoverErroredState(lock, config, { expectedIdentity, appr
     const recoverDir = path.join(directory, 'recover');
     fs.mkdirSync(recoverDir, { mode: 0o700 });
     fs.copyFileSync(errored, path.join(recoverDir, 'terraform.tfstate'));
-    fs.writeFileSync(path.join(recoverDir, 'main.tf'),
-      `terraform {\n${shippedEncryption(versions)}}\nvariable "state_passphrase_file" { type = string }\n`, { mode: 0o600 });
+    fs.writeFileSync(
+      path.join(recoverDir, 'main.tf'),
+      `terraform {\n${shippedEncryption(versions)}}\nvariable "state_passphrase_file" { type = string }\n`,
+      { mode: 0o600 },
+    );
     const { env } = openSession(config, path.join(directory, 'data'));
     const local = { ...config, workingDirectory: recoverDir };
     const localEnv = { ...env, TF_DATA_DIR: path.join(recoverDir, '.d') };
@@ -396,8 +467,10 @@ export async function recoverErroredState(lock, config, { expectedIdentity, appr
     const remoteInit = await exec(config, ['init', '-input=false', '-lockfile=readonly'], env);
     const pulledRemote = await exec(config, ['state', 'pull'], env);
     assert.ok(pulledLocal.code === 0 && remoteInit.code === 0 && pulledRemote.code === 0, 'Retained or remote State is unreadable');
-    const observedIdentity = { stateDatabase: /\/([A-Za-z0-9_]+)\?/u.exec(env.PG_CONN_STR)?.[1],
-      workingDirectory: fs.realpathSync(config.workingDirectory) };
+    const observedIdentity = {
+      stateDatabase: /\/([A-Za-z0-9_]+)\?/u.exec(env.PG_CONN_STR)?.[1],
+      workingDirectory: fs.realpathSync(config.workingDirectory),
+    };
     const erroredState = JSON.parse(pulledLocal.stdout);
     assertErroredStateRecoverable({ errored: erroredState, remote: JSON.parse(pulledRemote.stdout), expectedIdentity, observedIdentity });
     // The retained State is adopted only if it describes the observed real resources of the approved Account/Zone.

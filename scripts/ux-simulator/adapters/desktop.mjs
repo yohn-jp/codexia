@@ -63,8 +63,7 @@ function gapSource(source, path, symbol) {
   const found = source.exists(path) ? source.location(path, symbol) : null;
   if (found) return found;
   if (source.exists(path)) return { path, line: 1 };
-  return source.location('app/src/entries/desktop.tsx', 'window.location.pathname')
-    ?? { path: 'app/src/entries/desktop.tsx', line: 1 };
+  return source.location('app/src/entries/desktop.tsx', 'window.location.pathname') ?? { path: 'app/src/entries/desktop.tsx', line: 1 };
 }
 
 function jsxEventExpression(tag) {
@@ -88,13 +87,16 @@ function simpleLabel(text, tagEnd, tag, element) {
 
 function taggedControls(source) {
   const found = new Map();
-  for (const path of source.list('app/src').filter((candidate) => /\.(tsx?|jsx?)$/.test(candidate)).sort()) {
+  for (const path of source
+    .list('app/src')
+    .filter(candidate => /\.(tsx?|jsx?)$/.test(candidate))
+    .sort()) {
     const text = source.read(path);
     for (const match of text.matchAll(/data-ux-control(?:-alias)?\s*=\s*\{?[^>]*?["']([A-Z]+-\d{2}\.[A-Z])["']/g)) {
       const id = match[1];
       if (!controlSources.has(id) || found.has(id)) continue;
       const at = match.index;
-      const open = Math.max(...['<button', '<Button', '<form', '<select', '<Select', '<input'].map((tag) => text.lastIndexOf(tag, at)));
+      const open = Math.max(...['<button', '<Button', '<form', '<select', '<Select', '<input'].map(tag => text.lastIndexOf(tag, at)));
       if (open < 0) continue;
       let end = open;
       let braces = 0;
@@ -110,17 +112,25 @@ function taggedControls(source) {
       if (!event || !expectedHandler) continue;
       const expression = jsxEventExpression(tag);
       if (!expression) continue;
-      const calls = [...expression.matchAll(/\b([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\s*\(/g)].map((call) => call[1]);
+      const calls = [...expression.matchAll(/\b([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\s*\(/g)].map(call => call[1]);
       const direct = expression.match(/^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)$/)?.[1];
-      const linkedHandler = calls.find((call) => call === expectedHandler || call.endsWith(`.${expectedHandler}`));
-      const handler = linkedHandler ?? (direct === expectedHandler ? direct : undefined)
-        ?? calls.find((call) => !['preventDefault', 'stopPropagation', 'confirm', 'then', 'requestAnimationFrame', 'mutate'].includes(call.split('.').at(-1)));
+      const linkedHandler = calls.find(call => call === expectedHandler || call.endsWith(`.${expectedHandler}`));
+      const handler =
+        linkedHandler ??
+        (direct === expectedHandler ? direct : undefined) ??
+        calls.find(
+          call =>
+            !['preventDefault', 'stopPropagation', 'confirm', 'then', 'requestAnimationFrame', 'mutate'].includes(call.split('.').at(-1)),
+        );
       if (!handler) continue;
       const reference = source.location(path, id);
       if (!reference) continue;
       found.set(id, {
-        id, platform: 'desktop', source: reference,
-        label: simpleLabel(text, end, tag, element), role: element === 'form' ? 'form' : element === 'button' ? 'button' : 'control',
+        id,
+        platform: 'desktop',
+        source: reference,
+        label: simpleLabel(text, end, tag, element),
+        role: element === 'form' ? 'form' : element === 'button' ? 'button' : 'control',
         handler,
       });
     }
@@ -141,7 +151,7 @@ function skipQuoted(text, index) {
 
 function balancedEnd(text, open, left = '{', right = '}') {
   let depth = 0;
-  for (let cursor = open; cursor < text.length;) {
+  for (let cursor = open; cursor < text.length; ) {
     const char = text[cursor];
     if (char === '"' || char === "'" || char === '`') cursor = skipQuoted(text, cursor);
     else if (char === '/' && text[cursor + 1] === '/') {
@@ -175,12 +185,18 @@ function directProperties(text, open) {
       cursor = end;
     } else {
       const match = text.slice(cursor, close).match(/^([A-Za-z_$][\w$]*)/);
-      if (!match) { cursor += 1; continue; }
+      if (!match) {
+        cursor += 1;
+        continue;
+      }
       key = match[1];
       cursor += key.length;
     }
     while (/\s/.test(text[cursor] ?? '')) cursor += 1;
-    if (text[cursor] !== ':') { cursor += 1; continue; }
+    if (text[cursor] !== ':') {
+      cursor += 1;
+      continue;
+    }
     cursor += 1;
     while (/\s/.test(text[cursor] ?? '')) cursor += 1;
     const valueStart = cursor;
@@ -200,13 +216,25 @@ function expressionEnd(text, start, limit) {
   while (cursor < limit) {
     const char = text[cursor];
     if (char === '"' || char === "'" || char === '`') cursor = skipQuoted(text, cursor);
-    else if (char === '(') { parens += 1; cursor += 1; }
-    else if (char === ')' && parens) { parens -= 1; cursor += 1; }
-    else if (char === '{') { braces += 1; cursor += 1; }
-    else if (char === '}' && braces) { braces -= 1; cursor += 1; }
-    else if (char === '[') { brackets += 1; cursor += 1; }
-    else if (char === ']' && brackets) { brackets -= 1; cursor += 1; }
-    else if ((char === ',' || char === '}') && !parens && !braces && !brackets) return cursor;
+    else if (char === '(') {
+      parens += 1;
+      cursor += 1;
+    } else if (char === ')' && parens) {
+      parens -= 1;
+      cursor += 1;
+    } else if (char === '{') {
+      braces += 1;
+      cursor += 1;
+    } else if (char === '}' && braces) {
+      braces -= 1;
+      cursor += 1;
+    } else if (char === '[') {
+      brackets += 1;
+      cursor += 1;
+    } else if (char === ']' && brackets) {
+      brackets -= 1;
+      cursor += 1;
+    } else if ((char === ',' || char === '}') && !parens && !braces && !brackets) return cursor;
     else cursor += 1;
   }
   return cursor;
@@ -236,7 +264,7 @@ function transitionVariants(text, value) {
   if (value.valueType !== '[') return [];
   const close = balancedEnd(text, value.valueStart, '[', ']');
   const variants = [];
-  for (let cursor = value.valueStart + 1; cursor < close;) {
+  for (let cursor = value.valueStart + 1; cursor < close; ) {
     if (text[cursor] === '{') {
       const detail = transitionDetails(text, cursor);
       if (detail) variants.push(detail);
@@ -262,25 +290,34 @@ function saveTransitions(source) {
       const statePath = parentPath ? `${parentPath}.${state.key}` : state.key;
       const stateProps = directProperties(text, state.valueStart);
       const on = stateProps.find(({ key, valueType }) => key === 'on' && valueType === '{');
-      if (on) for (const event of directProperties(text, on.valueStart)) {
-        const name = event.key;
-        if (!/^[A-Z][A-Z_.]+$/.test(name)) continue;
-        for (const variant of transitionVariants(text, event)) {
-          const parent = statePath.split('.').slice(0, -1).join('.');
-          const toPath = variant.target.startsWith('.') ? `${statePath}${variant.target}`
-            : variant.target.startsWith('#') ? variant.target
-              : [parent, variant.target].filter(Boolean).join('.');
-          const line = text.slice(0, event.keyStart).split('\n').length;
-          const conditionSuffix = variant.condition
-            ? `/guard-${createHash('sha256').update(variant.condition).digest('hex').slice(0, 12)}` : '';
-          transitions.push({
-            id: `WRT-01/${statePath}/${name}/${toPath}${conditionSuffix}`, platform: 'desktop',
-            from: `WRT-01/${statePath}`, to: `WRT-01/${toPath}`, event: name,
-            ...(variant.condition ? { condition: variant.condition } : {}), screen: 'WRT-01',
-            source: { path: SAVE, line, symbol: name }, method: 'static',
-          });
+      if (on)
+        for (const event of directProperties(text, on.valueStart)) {
+          const name = event.key;
+          if (!/^[A-Z][A-Z_.]+$/.test(name)) continue;
+          for (const variant of transitionVariants(text, event)) {
+            const parent = statePath.split('.').slice(0, -1).join('.');
+            const toPath = variant.target.startsWith('.')
+              ? `${statePath}${variant.target}`
+              : variant.target.startsWith('#')
+                ? variant.target
+                : [parent, variant.target].filter(Boolean).join('.');
+            const line = text.slice(0, event.keyStart).split('\n').length;
+            const conditionSuffix = variant.condition
+              ? `/guard-${createHash('sha256').update(variant.condition).digest('hex').slice(0, 12)}`
+              : '';
+            transitions.push({
+              id: `WRT-01/${statePath}/${name}/${toPath}${conditionSuffix}`,
+              platform: 'desktop',
+              from: `WRT-01/${statePath}`,
+              to: `WRT-01/${toPath}`,
+              event: name,
+              ...(variant.condition ? { condition: variant.condition } : {}),
+              screen: 'WRT-01',
+              source: { path: SAVE, line, symbol: name },
+              method: 'static',
+            });
+          }
         }
-      }
       const nested = stateProps.find(({ key, valueType }) => key === 'states' && valueType === '{');
       if (nested) visitStates(nested.valueStart, statePath);
     }
@@ -296,7 +333,14 @@ export function project(source) {
   for (const [id, path, symbol] of screens) {
     const reference = source.exists(path) ? source.location(path, symbol) : null;
     if (reference) projectedScreens.push({ id, platform: 'desktop', source: reference });
-    else gaps.push({ id, platform: 'desktop', status: 'unextracted', reason: 'Canonical Desktop screen source anchor is missing.', source: gapSource(source, path, symbol) });
+    else
+      gaps.push({
+        id,
+        platform: 'desktop',
+        status: 'unextracted',
+        reason: 'Canonical Desktop screen source anchor is missing.',
+        source: gapSource(source, path, symbol),
+      });
   }
 
   const extracted = taggedControls(source);
@@ -304,11 +348,19 @@ export function project(source) {
   for (const [id, [path, symbol]] of controlSources) {
     const record = extracted.get(id);
     if (record) controls.push(record);
-    else gaps.push({ id, platform: 'desktop', status: 'unextracted', reason: id === 'ENTRY-01.A'
-      ? 'Desktop authoring starts from the canonical entry route; no separate interactive entry control is implemented.'
-      : id === 'TOOL-01.A' ? 'Module controls are supplied through dynamic contribution components; no core-owned stable React control attribution was found.'
-        : 'No canonical React element at this source reference carries the stable control ID; handler and label were left unextracted.',
-    source: gapSource(source, path, symbol) });
+    else
+      gaps.push({
+        id,
+        platform: 'desktop',
+        status: 'unextracted',
+        reason:
+          id === 'ENTRY-01.A'
+            ? 'Desktop authoring starts from the canonical entry route; no separate interactive entry control is implemented.'
+            : id === 'TOOL-01.A'
+              ? 'Module controls are supplied through dynamic contribution components; no core-owned stable React control attribution was found.'
+              : 'No canonical React element at this source reference carries the stable control ID; handler and label were left unextracted.',
+        source: gapSource(source, path, symbol),
+      });
   }
 
   const transitions = saveTransitions(source);

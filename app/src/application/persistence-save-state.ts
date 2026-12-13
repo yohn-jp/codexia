@@ -94,7 +94,11 @@ export function resolvePersistenceSaveSuccess<TEvidence>(input: SaveSuccessState
     return {
       kind: 'apply',
       active: { ...current, document: acknowledgedDocument, revision: acknowledgedRevision, remoteHead: acknowledgedRevision },
-      rebase: { generation: current.generation, dirty: true, protection: ownDraft ? 'protected' : remainingDraft ? 'other-tab' : 'pending' },
+      rebase: {
+        generation: current.generation,
+        dirty: true,
+        protection: ownDraft ? 'protected' : remainingDraft ? 'other-tab' : 'pending',
+      },
       conflictRevisionId: acknowledgedRevision.id,
     };
   }

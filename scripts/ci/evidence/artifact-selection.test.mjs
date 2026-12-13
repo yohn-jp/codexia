@@ -3,35 +3,44 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
-import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
-import { assertPlanEvidence } from './validation.mjs';
-import { resolveProducerJobAttempts, selectLatestEvidenceArtifacts, selectLatestJobArtifact, selectLatestPlanArtifact } from './artifact-selection.mjs';
-import { assertProducerRunIdentity, listProducerArtifacts } from './producer-artifact.mjs';
+import { fileURLToPath } from 'node:url';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateGitHubArray } from '../../github/paginate-actions.mjs';
+import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
+import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
+import {
+  resolveProducerJobAttempts,
+  selectLatestEvidenceArtifacts,
+  selectLatestJobArtifact,
+  selectLatestPlanArtifact,
+} from './artifact-selection.mjs';
+import { assertProducerRunIdentity, listProducerArtifacts } from './producer-artifact.mjs';
 import { createGitHubProofClient } from './proof-client.mjs';
+import { assertPlanEvidence } from './validation.mjs';
 
 function octokitForPages(readRows, requested = []) {
-  return createGitHubOctokit({ repository: "yohn-jp/codexia", token: 'fixture-token', fetchImpl: async input => {
-    const url = new URL(String(input));
-    const page = Number(url.searchParams.get('page') ?? '1');
-    requested.push({ path: url.pathname, page });
-    const rows = readRows(url);
-    const start = (page - 1) * 100;
-    const body = { total_count: rows.length, [url.pathname.endsWith('/jobs') ? 'jobs' : 'artifacts']: rows.slice(start, start + 100) };
-    const headers = {};
-    if (start + 100 < rows.length) {
-      const next = new URL(url);
-      next.searchParams.set('page', String(page + 1));
-      headers.link = `<${next.href}>; rel="next"`;
-    }
-    const response = Response.json(body, { headers });
-    Object.defineProperty(response, 'url', { value: url.href });
-    return response;
-  } });
+  return createGitHubOctokit({
+    repository: 'yohn-jp/codexia',
+    token: 'fixture-token',
+    fetchImpl: async input => {
+      const url = new URL(String(input));
+      const page = Number(url.searchParams.get('page') ?? '1');
+      requested.push({ path: url.pathname, page });
+      const rows = readRows(url);
+      const start = (page - 1) * 100;
+      const body = { total_count: rows.length, [url.pathname.endsWith('/jobs') ? 'jobs' : 'artifacts']: rows.slice(start, start + 100) };
+      const headers = {};
+      if (start + 100 < rows.length) {
+        const next = new URL(url);
+        next.searchParams.set('page', String(page + 1));
+        headers.link = `<${next.href}>; rel="next"`;
+      }
+      const response = Response.json(body, { headers });
+      Object.defineProperty(response, 'url', { value: url.href });
+      return response;
+    },
+  });
 }
 
 const sourceSha = 'a'.repeat(40);
@@ -61,9 +70,9 @@ function report(group, failed = false) {
 
 const successfulJobs = [
   job('plan', '2026-10-24T19:40:00Z', '2026-10-24T19:45:00Z'),
-  ...selectedGroups.map(group => job(group,
-    group === 'oci-core' ? '2026-10-24T19:55:00Z' : '2026-10-24T19:49:00Z',
-    '2026-10-24T20:05:00Z')),
+  ...selectedGroups.map(group =>
+    job(group, group === 'oci-core' ? '2026-10-24T19:55:00Z' : '2026-10-24T19:49:00Z', '2026-10-24T20:05:00Z'),
+  ),
 ];
 
 function ordinaryArtifacts() {
@@ -82,19 +91,36 @@ test('certification selector emits exact IDs for selected requirements and full-
   const inventoryPath = path.join(directory, 'inventory.json');
   const outputPath = path.join(directory, 'github-output');
   const affected = createVerificationPlan({
-    files: ['scripts/strictdoc/surface-inventory.json'], event: 'pull_request', sha: sourceSha, base: 'b'.repeat(40),
+    files: ['scripts/strictdoc/surface-inventory.json'],
+    event: 'pull_request',
+    sha: sourceSha,
+    base: 'b'.repeat(40),
   });
   assert.deepEqual(affected.groups, ['types-tests', 'types-trace']);
   const artifacts = ordinaryArtifacts();
   writeFileSync(inventoryPath, JSON.stringify({ artifacts, jobs: successfulJobs, identity }));
-  const affectedIds = ['types-tests', 'types-trace'].map(group => artifacts.find(item => item.name === `ci-evidence-${group}`).id).join(',');
-  const multiple = artifacts.slice(1).map(item => item.id).join(',');
-  for (const [selectedPlan, expectedIds] of [[affected, affectedIds], [plan, multiple]]) {
+  const affectedIds = ['types-tests', 'types-trace']
+    .map(group => artifacts.find(item => item.name === `ci-evidence-${group}`).id)
+    .join(',');
+  const multiple = artifacts
+    .slice(1)
+    .map(item => item.id)
+    .join(',');
+  for (const [selectedPlan, expectedIds] of [
+    [affected, affectedIds],
+    [plan, multiple],
+  ]) {
     writeFileSync(planPath, JSON.stringify(selectedPlan));
     writeFileSync(outputPath, '');
     execFileSync(process.execPath, [fileURLToPath(new URL('../certification/select-evidence.mjs', import.meta.url))], {
-      env: { ...process.env, GITHUB_OUTPUT: outputPath, GITHUB_RUN_ID: runId, CODEXIA_EXPECTED_SHA: sourceSha,
-        CODEXIA_CI_PLAN_PATH: planPath, CODEXIA_CI_INVENTORY_PATH: inventoryPath },
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: outputPath,
+        GITHUB_RUN_ID: runId,
+        CODEXIA_EXPECTED_SHA: sourceSha,
+        CODEXIA_CI_PLAN_PATH: planPath,
+        CODEXIA_CI_INVENTORY_PATH: inventoryPath,
+      },
     });
     assert.equal(readFileSync(outputPath, 'utf8'), `artifact-ids=${expectedIds}\n`);
   }
@@ -126,20 +152,29 @@ test('selection sees latest artifacts on later Octokit pages', async () => {
   assert.equal(artifacts.length, 102);
   const requested = [];
   const octokit = octokitForPages(() => artifacts, requested);
-  const paginated = await paginateGitHubArray(octokit, octokit.rest.actions.listWorkflowRunArtifacts,
-    { owner: 'yohn-jp', repo: 'codexia', run_id: 123 });
-  assert.deepEqual(requested.map(item => item.page), [1, 2]);
+  const paginated = await paginateGitHubArray(octokit, octokit.rest.actions.listWorkflowRunArtifacts, {
+    owner: 'yohn-jp',
+    repo: 'codexia',
+    run_id: 123,
+  });
+  assert.deepEqual(
+    requested.map(item => item.page),
+    [1, 2],
+  );
   const selected = selectLatestEvidenceArtifacts(plan, paginated, successfulJobs, identity);
   assert.equal(selected.find(item => item.name === 'ci-evidence-oci-core').id, 12_572_824_349);
 });
 
 test('producer restore inventories only the exact artifact name and still rejects incomplete pages', async () => {
-  const artifactName='ci-profile-build-core';
-  const records=Array.from({length:101},(_,index)=>artifact(index+1,artifactName,'2026-10-24T19:50:00Z'));
-  const requested=[];
-  const github=octokitForPages(()=>records,requested);
-  assert.deepEqual(await listProducerArtifacts(github,runId,artifactName, { owner: "yohn-jp", repo: "codexia" }),records);
-  assert.deepEqual(requested.map(item=>item.page),[1,2]);
+  const artifactName = 'ci-profile-build-core';
+  const records = Array.from({ length: 101 }, (_, index) => artifact(index + 1, artifactName, '2026-10-24T19:50:00Z'));
+  const requested = [];
+  const github = octokitForPages(() => records, requested);
+  assert.deepEqual(await listProducerArtifacts(github, runId, artifactName, { owner: 'yohn-jp', repo: 'codexia' }), records);
+  assert.deepEqual(
+    requested.map(item => item.page),
+    [1, 2],
+  );
 });
 
 test('a latest failed artifact remains selected and cannot certify', () => {
@@ -161,28 +196,48 @@ test('a latest failed artifact remains selected and cannot certify', () => {
 });
 
 test('partial rerun resolves a carried-over producer to its original execution attempt', async () => {
-  const old = {...job('profile-core / build-core', '2026-11-16T12:53:24Z', '2026-11-16T12:54:14Z'), id: 100, run_attempt: 1};
-  const carried = {...old, id: 200, run_attempt: 2};
-  const fresh = {...job('profile-full / build-full', '2026-11-17T03:37:00Z', '2026-11-17T03:38:00Z'), id: 201, run_attempt: 2};
-  const failed = {...fresh, name: 'oci-core', conclusion: 'failure'};
-  const run = {id: Number(runId), run_attempt: 2};
-  const request = createGitHubProofClient({ repository: 'yohn-jp/codexia', token: 'fixture-token', request: async input => {
-    const url = new URL(String(input));
-    const attempt = Number(url.pathname.match(/attempts\/(\d+)\/jobs/u)?.[1]);
-    const rows = attempt === 1
-      ? [old, {...fresh, id: 101, run_attempt: 1, started_at: old.started_at, completed_at: old.completed_at}]
-      : [carried, fresh, failed];
-    return Response.json({ total_count: rows.length, jobs: rows });
-  } });
-  const resolved = await resolveProducerJobAttempts([carried, fresh, failed], run,
+  const old = { ...job('profile-core / build-core', '2026-11-16T12:53:24Z', '2026-11-16T12:54:14Z'), id: 100, run_attempt: 1 };
+  const carried = { ...old, id: 200, run_attempt: 2 };
+  const fresh = { ...job('profile-full / build-full', '2026-11-17T03:37:00Z', '2026-11-17T03:38:00Z'), id: 201, run_attempt: 2 };
+  const failed = { ...fresh, name: 'oci-core', conclusion: 'failure' };
+  const run = { id: Number(runId), run_attempt: 2 };
+  const request = createGitHubProofClient({
+    repository: 'yohn-jp/codexia',
+    token: 'fixture-token',
+    request: async input => {
+      const url = new URL(String(input));
+      const attempt = Number(url.pathname.match(/attempts\/(\d+)\/jobs/u)?.[1]);
+      const rows =
+        attempt === 1
+          ? [old, { ...fresh, id: 101, run_attempt: 1, started_at: old.started_at, completed_at: old.completed_at }]
+          : [carried, fresh, failed];
+      return Response.json({ total_count: rows.length, jobs: rows });
+    },
+  });
+  const resolved = await resolveProducerJobAttempts(
+    [carried, fresh, failed],
+    run,
     (runId, attempt) => request.paginate('actions/runs/' + runId + '/attempts/' + attempt + '/jobs', {}, 'jobs'),
-    ['build-core','build-full','oci-core']);
-  assert.deepEqual(resolved.map(item => item.run_attempt), [1,2,2]);
+    ['build-core', 'build-full', 'oci-core'],
+  );
+  assert.deepEqual(
+    resolved.map(item => item.run_attempt),
+    [1, 2, 2],
+  );
   assert.equal(resolved[2].conclusion, 'failure');
   assert.equal(resolved[0].name, 'build-core');
   assert.equal(resolved[0].originalName, 'profile-core / build-core');
-  await assert.rejects(resolveProducerJobAttempts([carried], run, async () => { throw new Error('history unavailable'); },
-    ['build-core']), /history unavailable/u);
+  await assert.rejects(
+    resolveProducerJobAttempts(
+      [carried],
+      run,
+      async () => {
+        throw new Error('history unavailable');
+      },
+      ['build-core'],
+    ),
+    /history unavailable/u,
+  );
 });
 
 /** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */
@@ -205,26 +260,69 @@ test('latest job artifact selection rejects every single malformed job, artifact
     ['job failed', () => select([windowArtifact], [{ ...windowJob, conclusion: 'failure' }]), 'Workflow job did not succeed: plan'],
     ['job run', () => select([windowArtifact], [{ ...windowJob, run_id: 1 }]), 'Workflow job belongs to another run: plan'],
     ['job start', () => select([windowArtifact], [{ ...windowJob, started_at: undefined }]), 'Workflow job start time is missing: plan'],
-    ['job completion', () => select([windowArtifact], [{ ...windowJob, completed_at: undefined }]), 'Workflow job completion time is missing: plan'],
-    ['job window order', () => select([windowArtifact], [{ ...windowJob, started_at: windowJob.completed_at, completed_at: windowJob.started_at }]),
-      'Workflow job time window is invalid: plan'],
+    [
+      'job completion',
+      () => select([windowArtifact], [{ ...windowJob, completed_at: undefined }]),
+      'Workflow job completion time is missing: plan',
+    ],
+    [
+      'job window order',
+      () => select([windowArtifact], [{ ...windowJob, started_at: windowJob.completed_at, completed_at: windowJob.started_at }]),
+      'Workflow job time window is invalid: plan',
+    ],
     ['artifact ID', () => select([{ ...windowArtifact, id: 0 }], [windowJob]), 'Invalid artifact ID for ci-plan'],
-    ['artifact expiry', () => select([{ ...windowArtifact, expired: undefined }], [windowJob]), 'Artifact expiry metadata is missing for ci-plan'],
-    ['artifact creation missing', () => select([{ ...windowArtifact, created_at: undefined }], [windowJob]), 'Artifact creation time is missing for ci-plan'],
-    ['artifact creation invalid', () => select([{ ...windowArtifact, created_at: 'yesterday' }], [windowJob]), 'Artifact creation time is invalid for ci-plan'],
-    ['artifact run binding', () => select([{ ...windowArtifact, workflow_run: null }], [windowJob]), 'Artifact run binding is missing for ci-plan'],
-    ['artifact run binding array', () => select([{ ...windowArtifact, workflow_run: [] }], [windowJob]), 'Artifact run binding is missing for ci-plan'],
-    ['artifact run', () => select([{ ...windowArtifact, workflow_run: { id: 1, head_sha: sourceSha } }], [windowJob]),
-      'Artifact belongs to a different workflow run: ci-plan'],
-    ['artifact source', () => select([{ ...windowArtifact, workflow_run: { id: Number(runId), head_sha: 'b'.repeat(40) } }], [windowJob]),
-      'Artifact source SHA mismatch: ci-plan'],
+    [
+      'artifact expiry',
+      () => select([{ ...windowArtifact, expired: undefined }], [windowJob]),
+      'Artifact expiry metadata is missing for ci-plan',
+    ],
+    [
+      'artifact creation missing',
+      () => select([{ ...windowArtifact, created_at: undefined }], [windowJob]),
+      'Artifact creation time is missing for ci-plan',
+    ],
+    [
+      'artifact creation invalid',
+      () => select([{ ...windowArtifact, created_at: 'yesterday' }], [windowJob]),
+      'Artifact creation time is invalid for ci-plan',
+    ],
+    [
+      'artifact run binding',
+      () => select([{ ...windowArtifact, workflow_run: null }], [windowJob]),
+      'Artifact run binding is missing for ci-plan',
+    ],
+    [
+      'artifact run binding array',
+      () => select([{ ...windowArtifact, workflow_run: [] }], [windowJob]),
+      'Artifact run binding is missing for ci-plan',
+    ],
+    [
+      'artifact run',
+      () => select([{ ...windowArtifact, workflow_run: { id: 1, head_sha: sourceSha } }], [windowJob]),
+      'Artifact belongs to a different workflow run: ci-plan',
+    ],
+    [
+      'artifact source',
+      () => select([{ ...windowArtifact, workflow_run: { id: Number(runId), head_sha: 'b'.repeat(40) } }], [windowJob]),
+      'Artifact source SHA mismatch: ci-plan',
+    ],
     ['artifact expired', () => select([{ ...windowArtifact, expired: true }], [windowJob]), 'Latest CI artifact is expired: ci-plan'],
-    ['no artifact inside the job window', () => select([{ ...windowArtifact, created_at: '2026-10-24T19:00:00Z' }], [windowJob]),
-      'Missing fresh CI artifact ci-plan from latest successful job plan'],
-    ['tied latest artifacts', () => select([windowArtifact, { ...windowArtifact, id: 1001 }], [windowJob]), 'Ambiguous latest CI artifact ci-plan from job plan'],
+    [
+      'no artifact inside the job window',
+      () => select([{ ...windowArtifact, created_at: '2026-10-24T19:00:00Z' }], [windowJob]),
+      'Missing fresh CI artifact ci-plan from latest successful job plan',
+    ],
+    [
+      'tied latest artifacts',
+      () => select([windowArtifact, { ...windowArtifact, id: 1001 }], [windowJob]),
+      'Ambiguous latest CI artifact ci-plan from job plan',
+    ],
   ];
   for (const [label, run, message] of cases) assert.throws(run, rejectsWith(message), label);
-  assert.throws(() => selectLatestEvidenceArtifacts(plan, [], [], { runId, sourceSha: 'b'.repeat(40) }), rejectsWith('Plan source SHA mismatch'));
+  assert.throws(
+    () => selectLatestEvidenceArtifacts(plan, [], [], { runId, sourceSha: 'b'.repeat(40) }),
+    rejectsWith('Plan source SHA mismatch'),
+  );
 });
 
 test('producer attempt resolution rejects a missing, ambiguous, mismatched or absent execution history', async () => {
@@ -232,26 +330,48 @@ test('producer attempt resolution rejects a missing, ambiguous, mismatched or ab
   const carried = { ...old, id: 200, run_attempt: 2 };
   const run = { id: Number(runId), run_attempt: 2 };
   const names = ['build-core'];
-  const resolved = await resolveProducerJobAttempts([carried], run, async (_runId, attempt) => attempt === 1 ? [old] : [carried], names);
+  const resolved = await resolveProducerJobAttempts([carried], run, async (_runId, attempt) => (attempt === 1 ? [old] : [carried]), names);
   assert.equal(resolved[0].run_attempt, 1);
   for (const attempt of [0, 1.5, Number.NaN]) {
-    await assert.rejects(resolveProducerJobAttempts([carried], { ...run, run_attempt: attempt }, async () => [], names),
-      rejectsWith('Invalid workflow run attempt'), String(attempt));
+    await assert.rejects(
+      resolveProducerJobAttempts([carried], { ...run, run_attempt: attempt }, async () => [], names),
+      rejectsWith('Invalid workflow run attempt'),
+      String(attempt),
+    );
   }
-  await assert.rejects(resolveProducerJobAttempts([carried], run, undefined, names),
-    rejectsWith('Attempt history reader is required for producer attempt history'));
-  await assert.rejects(resolveProducerJobAttempts([carried], run, async (_runId, attempt) => attempt === 1 ? [old, { ...old, id: 101 }] : [carried], names),
-    rejectsWith('Ambiguous producer execution window: build-core'));
-  await assert.rejects(resolveProducerJobAttempts([carried], run, async (_runId, attempt) => attempt === 1 ? [{ ...old, run_attempt: 2 }] : [carried], names),
-    rejectsWith('Producer attempt history mismatch: build-core'));
-  await assert.rejects(resolveProducerJobAttempts([carried], run, async () => [], names),
-    rejectsWith('Producer execution history unavailable: build-core'));
+  await assert.rejects(
+    resolveProducerJobAttempts([carried], run, undefined, names),
+    rejectsWith('Attempt history reader is required for producer attempt history'),
+  );
+  await assert.rejects(
+    resolveProducerJobAttempts([carried], run, async (_runId, attempt) => (attempt === 1 ? [old, { ...old, id: 101 }] : [carried]), names),
+    rejectsWith('Ambiguous producer execution window: build-core'),
+  );
+  await assert.rejects(
+    resolveProducerJobAttempts(
+      [carried],
+      run,
+      async (_runId, attempt) => (attempt === 1 ? [{ ...old, run_attempt: 2 }] : [carried]),
+      names,
+    ),
+    rejectsWith('Producer attempt history mismatch: build-core'),
+  );
+  await assert.rejects(
+    resolveProducerJobAttempts([carried], run, async () => [], names),
+    rejectsWith('Producer execution history unavailable: build-core'),
+  );
 });
 
 test('producer metadata binds to the exact current workflow run attempt', () => {
-  const run={id:Number(runId),head_sha:sourceSha,run_attempt:2};
-  assert.doesNotThrow(()=>assertProducerRunIdentity(run,{runId,sourceSha,expectedRunAttempt:2}));
-  assert.throws(()=>assertProducerRunIdentity(run,{runId,sourceSha,expectedRunAttempt:1}),/workflow run attempt mismatch/u);
-  assert.throws(()=>assertProducerRunIdentity({...run,head_sha:'b'.repeat(40)},{runId,sourceSha,expectedRunAttempt:2}),/source mismatch/u);
-  assert.throws(()=>assertProducerRunIdentity({...run,id:Number(runId)+1},{runId,sourceSha,expectedRunAttempt:2}),/run mismatch/u);
+  const run = { id: Number(runId), head_sha: sourceSha, run_attempt: 2 };
+  assert.doesNotThrow(() => assertProducerRunIdentity(run, { runId, sourceSha, expectedRunAttempt: 2 }));
+  assert.throws(() => assertProducerRunIdentity(run, { runId, sourceSha, expectedRunAttempt: 1 }), /workflow run attempt mismatch/u);
+  assert.throws(
+    () => assertProducerRunIdentity({ ...run, head_sha: 'b'.repeat(40) }, { runId, sourceSha, expectedRunAttempt: 2 }),
+    /source mismatch/u,
+  );
+  assert.throws(
+    () => assertProducerRunIdentity({ ...run, id: Number(runId) + 1 }, { runId, sourceSha, expectedRunAttempt: 2 }),
+    /run mismatch/u,
+  );
 });

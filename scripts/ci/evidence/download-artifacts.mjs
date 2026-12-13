@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, open, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
-import { MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES, validateZipEntryPath, withArtifactZip } from './artifact-zip.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
+import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
+import { MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES, validateZipEntryPath, withArtifactZip } from './artifact-zip.mjs';
 
 const MAX_ARCHIVE = 16 * 1024 * 1024;
 const MAX_JSON = 4 * 1024 * 1024;
+
 export { MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES, readArtifactFiles, validateZipEntryPath } from './artifact-zip.mjs';
 
 export function selectedArtifacts(inventory, ids, identity, kind) {
@@ -33,12 +34,21 @@ export function selectedArtifacts(inventory, ids, identity, kind) {
     assert.ok(!names.has(artifact.name), 'Duplicate selected artifact name');
     names.add(artifact.name);
     assert.match(artifact.digest, /^sha256:[a-f0-9]{64}$/u, 'Artifact digest missing or invalid');
-    assert.ok(Number.isSafeInteger(artifact.size_in_bytes) && artifact.size_in_bytes > 0 && artifact.size_in_bytes <= MAX_ARCHIVE, 'Invalid artifact size');
+    assert.ok(
+      Number.isSafeInteger(artifact.size_in_bytes) && artifact.size_in_bytes > 0 && artifact.size_in_bytes <= MAX_ARCHIVE,
+      'Invalid artifact size',
+    );
     return artifact;
   });
 }
 
-export async function downloadArtifact(artifact, repository, token, request = fetch, { maxArchive = MAX_ARCHIVE, downloadTimeoutMs = 30_000 } = {}) {
+export async function downloadArtifact(
+  artifact,
+  repository,
+  token,
+  request = fetch,
+  { maxArchive = MAX_ARCHIVE, downloadTimeoutMs = 30_000 } = {},
+) {
   assert.match(repository, /^[\w.-]+\/[\w.-]+$/u);
   assert.ok(typeof token === 'string' && token.length > 0, 'Read token required');
   assert.ok(Number.isSafeInteger(artifact.id) && artifact.id > 0);
@@ -47,13 +57,20 @@ export async function downloadArtifact(artifact, repository, token, request = fe
   const [owner, repo] = repository.split('/');
   const octokit = createGitHubOctokit({ token, repository, fetchImpl: request, timeout: 15_000 });
   const response = await octokit.rest.actions.downloadArtifact({
-    owner, repo, artifact_id: artifact.id, archive_format: 'zip', request: { signal: AbortSignal.timeout(15_000) },
+    owner,
+    repo,
+    artifact_id: artifact.id,
+    archive_format: 'zip',
+    request: { signal: AbortSignal.timeout(15_000) },
   });
   assert.equal(response.status, 302, `Artifact ${artifact.id} redirect unavailable`);
   const location = new URL(response.headers.location ?? '');
   assert.ok(location.protocol === 'https:' && !location.username && !location.password, 'Invalid artifact download redirect');
   // The GitHub token belongs only at api.github.com, never the signed storage URL.
-  assert.ok(Number.isSafeInteger(downloadTimeoutMs) && downloadTimeoutMs > 0 && downloadTimeoutMs <= 300_000, 'Invalid artifact download timeout');
+  assert.ok(
+    Number.isSafeInteger(downloadTimeoutMs) && downloadTimeoutMs > 0 && downloadTimeoutMs <= 300_000,
+    'Invalid artifact download timeout',
+  );
   const archive = await request(location.href, { redirect: 'error', signal: AbortSignal.timeout(downloadTimeoutMs) });
   assert.ok(archive.ok && archive.body, `Artifact ${artifact.id} download failed`);
   const chunks = [];
@@ -76,23 +93,26 @@ export async function downloadArtifact(artifact, repository, token, request = fe
  * @param {string} destination
  * @param {{maxArchive?:number,maxUncompressed?:number}} limits
  */
-export async function extractArtifactFiles(bytes, destination, {maxArchive = MAX_ASSET_ARCHIVE, maxUncompressed = MAX_ASSET_BYTES} = {}) {
-  return withArtifactZip(bytes, {maxArchive, maxUncompressed, maxEntries: 9_999}, async (entries, readEntry) => {
-    assert.ok(entries.some(entry => !entry.isDirectory), 'ZIP archive contains no files');
+export async function extractArtifactFiles(bytes, destination, { maxArchive = MAX_ASSET_ARCHIVE, maxUncompressed = MAX_ASSET_BYTES } = {}) {
+  return withArtifactZip(bytes, { maxArchive, maxUncompressed, maxEntries: 9_999 }, async (entries, readEntry) => {
+    assert.ok(
+      entries.some(entry => !entry.isDirectory),
+      'ZIP archive contains no files',
+    );
     const target = path.resolve(destination);
-    await mkdir(target, {recursive: true});
+    await mkdir(target, { recursive: true });
     const targetInfo = await lstat(target);
     assert.ok(targetInfo.isDirectory() && !targetInfo.isSymbolicLink(), 'ZIP extraction destination must be a real directory');
     assert.equal((await readdir(target)).length, 0, 'ZIP extraction destination must be empty');
 
     const written = [];
-    for (const {entry, pathname, isDirectory} of entries) {
+    for (const { entry, pathname, isDirectory } of entries) {
       const filename = path.join(target, ...pathname.split('/'));
       if (isDirectory) {
         await readEntry(entry, 0);
-        await mkdir(filename, {recursive: true});
+        await mkdir(filename, { recursive: true });
       } else {
-        await mkdir(path.dirname(filename), {recursive: true});
+        await mkdir(path.dirname(filename), { recursive: true });
         const file = await open(filename, 'wx', 0o644);
         try {
           try {
@@ -116,7 +136,10 @@ const TRACE_REPORT_ENTRY = 'requirements-trace/strictdoc/trace-report.json';
 
 async function extractJsonEntries(bytes, filenames) {
   const permitted = ['ci-plan.json', 'report.json', 'profile-build.json', 'native-report.json', TRACE_REPORT_ENTRY];
-  assert.ok(filenames.every(filename => permitted.includes(filename)), 'Invalid evidence filename');
+  assert.ok(
+    filenames.every(filename => permitted.includes(filename)),
+    'Invalid evidence filename',
+  );
   return readArtifactJsonEntries(bytes, filenames);
 }
 
@@ -126,7 +149,7 @@ async function readArtifactJsonEntries(bytes, filenames) {
   const maxJson = profile ? MAX_ASSET_ARCHIVE : MAX_JSON;
   // Diagnostic files still receive ZIP integrity checks but are not materialized.
   const maxUncompressed = MAX_ASSET_BYTES;
-  return withArtifactZip(bytes, {maxArchive, maxUncompressed, maxEntries: 0xfffe}, async (entries, readEntry) => {
+  return withArtifactZip(bytes, { maxArchive, maxUncompressed, maxEntries: 0xfffe }, async (entries, readEntry) => {
     const selected = new Map(filenames.map(filename => [filename, []]));
     const seen = new Set();
     for (const item of entries) {
@@ -141,7 +164,7 @@ async function readArtifactJsonEntries(bytes, filenames) {
     assert.equal(seen.size, selected.size, 'Missing required JSON entry');
     return filenames.map(filename => {
       const json = Buffer.concat(selected.get(filename));
-      JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(json));
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
       return json;
     });
   });
@@ -163,10 +186,15 @@ export async function readBrowserArtifact(bytes, groupName) {
   const group = JSON.parse(await extractJsonEntry(bytes, 'report.json'));
   assert.equal(group.group, groupName, 'Browser evidence group mismatch');
   const executed = group.results.filter(item => item.status === 'passed').map(item => item.task);
-  assert.ok(executed.every(task => tasks.includes(task)) && new Set(executed).size === executed.length,
-    'Browser artifact contains invalid task identities');
+  assert.ok(
+    executed.every(task => tasks.includes(task)) && new Set(executed).size === executed.length,
+    'Browser artifact contains invalid task identities',
+  );
   const entries = executed.length
-    ? await readArtifactJsonEntries(bytes, executed.map(task => `${task}/browser-coverage.json`))
+    ? await readArtifactJsonEntries(
+        bytes,
+        executed.map(task => `${task}/browser-coverage.json`),
+      )
     : [];
   const reports = entries.map((value, index) => {
     const report = JSON.parse(value);
@@ -187,15 +215,33 @@ export function assertTraceArtifact(trace, group, identity, repository) {
   assert.equal(trace.source?.sourceSha, identity.sourceSha, 'Trace report source mismatch');
   assert.equal(trace.source?.worktreeClean, true, 'Trace report must come from a clean checkout');
   const execution = trace.execution;
-  assert.deepEqual({
-    status: execution?.status, repository: execution?.repository, sourceSha: execution?.sourceSha,
-    runId: execution?.runId, runAttempt: execution?.runAttempt, job: execution?.job, task: execution?.task, runUrl: execution?.runUrl,
-  }, {
-    status: 'IN_PROGRESS', repository, sourceSha: identity.sourceSha, runId: identity.runId,
-    runAttempt: group.workflowAttempt, job: group.workflowJob, task, runUrl: url,
-  }, 'Trace report execution identity mismatch');
-  assert.ok(Array.isArray(trace.caseExecutions) && Array.isArray(trace.requiredCaseIds) && trace.requiredCaseIds.length > 0,
-    'Trace report lacks case execution evidence');
+  assert.deepEqual(
+    {
+      status: execution?.status,
+      repository: execution?.repository,
+      sourceSha: execution?.sourceSha,
+      runId: execution?.runId,
+      runAttempt: execution?.runAttempt,
+      job: execution?.job,
+      task: execution?.task,
+      runUrl: execution?.runUrl,
+    },
+    {
+      status: 'IN_PROGRESS',
+      repository,
+      sourceSha: identity.sourceSha,
+      runId: identity.runId,
+      runAttempt: group.workflowAttempt,
+      job: group.workflowJob,
+      task,
+      runUrl: url,
+    },
+    'Trace report execution identity mismatch',
+  );
+  assert.ok(
+    Array.isArray(trace.caseExecutions) && Array.isArray(trace.requiredCaseIds) && trace.requiredCaseIds.length > 0,
+    'Trace report lacks case execution evidence',
+  );
   const results = new Map(trace.caseExecutions.map(({ testId, result }) => [testId, result]));
   assert.equal(results.size, trace.caseExecutions.length, 'Trace report contains duplicate TEST IDs');
   for (const testId of trace.requiredCaseIds) {
@@ -204,19 +250,40 @@ export function assertTraceArtifact(trace, group, identity, repository) {
   assert.ok(Array.isArray(trace.obligationTrace?.rows), 'Trace report lacks obligation mappings');
   for (const row of trace.obligationTrace.rows) {
     assert.notEqual(row.status, 'VERIFIED', 'Trace execution cannot certify a product obligation');
-    assert.ok(row.testIds.every(testId => results.has(testId)), 'Obligation refers to an unknown case execution');
+    assert.ok(
+      row.testIds.every(testId => results.has(testId)),
+      'Obligation refers to an unknown case execution',
+    );
     const passedIds = row.testIds.filter(testId => results.get(testId) === 'PASSED').sort();
     assert.deepEqual(row.exactRuns.map(run => run.testId).sort(), passedIds, 'Obligation exact-run cases do not match observed passes');
     for (const run of row.exactRuns) {
-      assert.ok(row.testIds.includes(run.testId) && results.get(run.testId) === 'PASSED',
-        `Obligation run has no passing case execution: ${run.testId}`);
-      assert.deepEqual({
-        repository: run.repository, sourceSha: run.sourceSha, runId: run.runId, attempt: run.attempt,
-        job: run.job, task: run.task, url: run.url, result: run.result,
-      }, {
-        repository, sourceSha: identity.sourceSha, runId: identity.runId, attempt: group.workflowAttempt,
-        job: group.workflowJob, task, url, result: 'PASS',
-      }, 'Obligation exact-run reference mismatch');
+      assert.ok(
+        row.testIds.includes(run.testId) && results.get(run.testId) === 'PASSED',
+        `Obligation run has no passing case execution: ${run.testId}`,
+      );
+      assert.deepEqual(
+        {
+          repository: run.repository,
+          sourceSha: run.sourceSha,
+          runId: run.runId,
+          attempt: run.attempt,
+          job: run.job,
+          task: run.task,
+          url: run.url,
+          result: run.result,
+        },
+        {
+          repository,
+          sourceSha: identity.sourceSha,
+          runId: identity.runId,
+          attempt: group.workflowAttempt,
+          job: group.workflowJob,
+          task,
+          url,
+          result: 'PASS',
+        },
+        'Obligation exact-run reference mismatch',
+      );
     }
   }
 }
@@ -246,8 +313,16 @@ export async function downloadSelectedArtifacts({ inventory, ids, identity, kind
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, CODEXIA_EXPECTED_SHA,
-    CODEXIA_CI_INVENTORY_PATH, CODEXIA_CI_ARTIFACT_IDS, CODEXIA_CI_ARTIFACT_DIR, CODEXIA_CI_ARTIFACT_KIND } = process.env;
+  const {
+    GH_TOKEN,
+    GITHUB_REPOSITORY,
+    GITHUB_RUN_ID,
+    CODEXIA_EXPECTED_SHA,
+    CODEXIA_CI_INVENTORY_PATH,
+    CODEXIA_CI_ARTIFACT_IDS,
+    CODEXIA_CI_ARTIFACT_DIR,
+    CODEXIA_CI_ARTIFACT_KIND,
+  } = process.env;
   assert.match(GITHUB_RUN_ID ?? '', /^\d+$/u);
   assert.match(CODEXIA_EXPECTED_SHA ?? '', /^[a-f0-9]{40}$/u);
   assert.ok(CODEXIA_CI_INVENTORY_PATH && CODEXIA_CI_ARTIFACT_DIR, 'Inventory and output directory required');

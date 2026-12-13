@@ -7,8 +7,11 @@ const worker = 'codexia-product-site';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 
 export function parseVersionUpload(ndjson) {
-  const records = ndjson.split(/\r?\n/u).filter(Boolean).map((line) => JSON.parse(line));
-  const uploads = records.filter((entry) => entry.type === 'version-upload');
+  const records = ndjson
+    .split(/\r?\n/u)
+    .filter(Boolean)
+    .map(line => JSON.parse(line));
+  const uploads = records.filter(entry => entry.type === 'version-upload');
   assert.equal(uploads.length, 1, 'Exactly one successful version upload is required');
   const upload = uploads[0];
   assert.equal(upload.worker_name, worker);

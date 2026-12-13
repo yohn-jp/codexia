@@ -1,20 +1,20 @@
 #!/usr/bin/env node
-// A completed, exact-source Verify main run authorizes one component release.
-// Evaluate only after Verify completes. Only a net change to the same component supersedes a source.
-import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectReleaseSource } from './source-selection.mjs';
 import { selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { downloadArtifact, extractJsonEntry } from '../../ci/evidence/download-artifacts.mjs';
 import { validateVerificationPlan } from '../../ci/impact/plan.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
+// A completed, exact-source Verify main run authorizes one component release.
+// Evaluate only after Verify completes. Only a net change to the same component supersedes a source.
+import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { assertFrontendConfigurationCertification } from '../frontend/configuration-verification.mjs';
+import { selectReleaseSource } from './source-selection.mjs';
 
 export function verifiedReleaseEvent(payload, env, checkoutSha, { allowFrontendCandidate = false } = {}) {
   const run = payload?.workflow_run;
@@ -22,8 +22,10 @@ export function verifiedReleaseEvent(payload, env, checkoutSha, { allowFrontendC
   assert.equal(env.GITHUB_REF, 'refs/heads/main', 'Release event must run on main');
   const context = actionsRepository(env);
   assert.equal(run?.path, '.github/workflows/verify.yml', 'Unexpected verification workflow');
-  assert.ok(run?.event === 'push' || (allowFrontendCandidate && run?.event === 'workflow_dispatch'),
-    'Only exact main push verification may authorize privileged releases');
+  assert.ok(
+    run?.event === 'push' || (allowFrontendCandidate && run?.event === 'workflow_dispatch'),
+    'Only exact main push verification may authorize privileged releases',
+  );
   assert.equal(run?.head_branch, 'main', 'Release verification must come from main');
   assert.equal(run?.status, 'completed', 'Release verification is not complete');
   assert.equal(run?.conclusion, 'success', 'Unsuccessful verification cannot authorize release');
@@ -43,8 +45,10 @@ export function verifiedReleaseEvent(payload, env, checkoutSha, { allowFrontendC
 export function frontendPushConfigMatches(plan, env) {
   if (!plan || plan.event !== 'push' || !/^[a-f0-9]{64}$/u.test(plan.configurationIdentity ?? '')) return false;
   try {
-    return plan.configurationIdentity === deploymentConfigIdentity(actionsRepository(env),
-      env.CODEXIA_PUBLIC_ORIGIN, env.CODEXIA_MANAGEMENT_HOSTNAME);
+    return (
+      plan.configurationIdentity ===
+      deploymentConfigIdentity(actionsRepository(env), env.CODEXIA_PUBLIC_ORIGIN, env.CODEXIA_MANAGEMENT_HOSTNAME)
+    );
   } catch {
     return false;
   }
@@ -58,10 +62,8 @@ async function readVerifiedPlan(run, runId, repository, token) {
   const { owner, repo } = deploymentRepository(repository);
   const github = createGitHubOctokit({ token });
   const [jobs, artifacts] = await Promise.all([
-    paginateActionsInventory(github, github.rest.actions.listJobsForWorkflowRun,
-      { owner, repo, run_id: runId, filter: 'latest' }, 'jobs'),
-    paginateActionsInventory(github, github.rest.actions.listWorkflowRunArtifacts,
-      { owner, repo, run_id: runId }, 'artifacts'),
+    paginateActionsInventory(github, github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: runId, filter: 'latest' }, 'jobs'),
+    paginateActionsInventory(github, github.rest.actions.listWorkflowRunArtifacts, { owner, repo, run_id: runId }, 'artifacts'),
   ]);
   const planArtifact = selectLatestPlanArtifact(artifacts, jobs, { runId, sourceSha: run.head_sha });
   assertArtifactRunRepository(planArtifact, run);
@@ -76,21 +78,24 @@ const main = async () => {
   const [component, ...rest] = process.argv.slice(2);
   assert.ok(['frontend', 'backend', 'backend-deployment'].includes(component) && rest.length === 0, 'Specify a release gate');
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const git = (...args) => execFileSync('git', args, { cwd:root, encoding:'utf8', timeout:60_000 });
-  const checkoutSha = git('rev-parse','HEAD').trim();
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 60_000 });
+  const checkoutSha = git('rev-parse', 'HEAD').trim();
   if (component === 'backend-deployment') {
     assert.equal(checkoutSha, process.env.CODEXIA_VERIFIED_MAIN_SHA, 'Deployment checkout differs from the certified main revision');
     const currentMain = git('rev-parse', 'refs/remotes/origin/main').trim();
     const current = selectReleaseSource('backend', checkoutSha, currentMain, git, null).affected;
     appendFileSync(process.env.GITHUB_OUTPUT, `current=${current}\n`);
     if (!current) {
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-        `Skipped certified backend ${checkoutSha} because main ${currentMain} has newer backend inputs.\n`);
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `Skipped certified backend ${checkoutSha} because main ${currentMain} has newer backend inputs.\n`,
+      );
     }
     return;
   }
-  const run = verifiedReleaseEvent(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),
-    process.env, checkoutSha, { allowFrontendCandidate: component === 'frontend' });
+  const run = verifiedReleaseEvent(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')), process.env, checkoutSha, {
+    allowFrontendCandidate: component === 'frontend',
+  });
   const runId = Number(process.env.CODEXIA_VERIFY_RUN_ID);
   git('fetch', '--no-tags', 'origin', 'refs/heads/main');
   const remoteMain = git('rev-parse', 'FETCH_HEAD').trim();
@@ -102,39 +107,65 @@ const main = async () => {
     : await readVerifiedPlan(run, runId, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN).catch(() => null);
   if (manualFrontend) {
     assert.equal(checkoutSha, remoteMain, 'Configuration recertification requires current protected main');
-    const expectedIdentity = deploymentConfigIdentity(actionsRepository(process.env),
-      process.env.CODEXIA_PUBLIC_ORIGIN, process.env.CODEXIA_MANAGEMENT_HOSTNAME);
+    const expectedIdentity = deploymentConfigIdentity(
+      actionsRepository(process.env),
+      process.env.CODEXIA_PUBLIC_ORIGIN,
+      process.env.CODEXIA_MANAGEMENT_HOSTNAME,
+    );
     assertFrontendConfigurationCertification(run, verified.plan, checkoutSha, expectedIdentity, verified.jobs);
-    appendFileSync(process.env.GITHUB_OUTPUT,
-      'affected=true\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
-    console.log(JSON.stringify({ component, candidateOnly: true, sourceSha: checkoutSha,
-      configIdentity: expectedIdentity, verifyRunId: runId }));
+    appendFileSync(process.env.GITHUB_OUTPUT, 'affected=true\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
+    console.log(
+      JSON.stringify({ component, candidateOnly: true, sourceSha: checkoutSha, configIdentity: expectedIdentity, verifyRunId: runId }),
+    );
     return;
   }
   if (component === 'frontend' && !frontendPushConfigMatches(verified?.plan, process.env)) {
-    appendFileSync(process.env.GITHUB_OUTPUT,
-      'affected=false\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
-    console.log(JSON.stringify({ component, affected: false, reason: 'configuration-only recertification required',
-      sourceSha: checkoutSha, verifyRunId: runId }));
+    appendFileSync(process.env.GITHUB_OUTPUT, 'affected=false\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
+    console.log(
+      JSON.stringify({
+        component,
+        affected: false,
+        reason: 'configuration-only recertification required',
+        sourceSha: checkoutSha,
+        verifyRunId: runId,
+      }),
+    );
     return;
   }
   let before = verified?.plan.base ?? null;
   if (before !== null) {
-    try { git('cat-file', '-e', before + '^{commit}'); } catch { before = null; }
+    try {
+      git('cat-file', '-e', before + '^{commit}');
+    } catch {
+      before = null;
+    }
   }
   const { affected, successor } = selectReleaseSource(component, checkoutSha, remoteMain, git, before);
   if (affected) {
     assert.ok(process.env.GH_TOKEN, 'Release requires Actions read permission');
     execFileSync(process.execPath, ['scripts/release/components/verify-source.mjs'], {
-      cwd:root,env:{...process.env,CODEXIA_COMMIT_RELEASE:'1',CODEXIA_VERIFY_RUN_ATTEMPT:String(run.run_attempt)},stdio:'inherit',timeout:120_000,
+      cwd: root,
+      env: { ...process.env, CODEXIA_COMMIT_RELEASE: '1', CODEXIA_VERIFY_RUN_ATTEMPT: String(run.run_attempt) },
+      stdio: 'inherit',
+      timeout: 120_000,
     });
   }
-  const output = 'affected=' + String(affected) + '\nsource-sha=' + checkoutSha +
-    '\nverify-run-id=' + runId + '\n';
-  appendFileSync(process.env.GITHUB_OUTPUT,output);
-  console.log(JSON.stringify({component,affected,sourceSha:checkoutSha,verifyRunId:runId,pushBase:before,
-    ...(successor ? {skipped:'superseded by a newer component change',successor} : {})}));
+  const output = 'affected=' + String(affected) + '\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n';
+  appendFileSync(process.env.GITHUB_OUTPUT, output);
+  console.log(
+    JSON.stringify({
+      component,
+      affected,
+      sourceSha: checkoutSha,
+      verifyRunId: runId,
+      pushBase: before,
+      ...(successor ? { skipped: 'superseded by a newer component change', successor } : {}),
+    }),
+  );
 };
-if(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)){
-  main().catch(error => { console.error(error instanceof Error ? error.message : String(error));process.exitCode=1; });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
 }

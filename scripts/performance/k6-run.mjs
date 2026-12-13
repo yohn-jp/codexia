@@ -7,17 +7,16 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { parsePostgresImage } from '../shared/postgres-image.mjs';
 import { createInventory } from './artifacts.mjs';
 import { buildIdentity, hashTree, sourceIdentity, writeNewJsonResult } from './common.mjs';
 import { generate } from './dataset.mjs';
 import { assertSyntheticSamples } from './k6-evidence.mjs';
 import { startFixture } from './k6-fixture.mjs';
-import { parsePostgresImage } from '../shared/postgres-image.mjs';
 
 const exec = promisify(execFile);
 const postgresImage = parsePostgresImage(await readFile(new URL('../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8'));
-const docker = (args, env) => exec('docker', ['--host', 'unix:///var/run/docker.sock', ...args],
-  { timeout: 60_000, env });
+const docker = (args, env) => exec('docker', ['--host', 'unix:///var/run/docker.sock', ...args], { timeout: 60_000, env });
 const k6Version = '2.4.0';
 const sha256 = content => createHash('sha256').update(content).digest('hex');
 const scripts = ['k6-run.mjs', 'k6-evidence.mjs', 'k6-fixture.mjs', 'k6-target.mjs', 'k6-scenarios.js', '../shared/postgres-image.mjs'];
@@ -29,7 +28,7 @@ async function run() {
     throw new Error('Usage: node scripts/performance/k6-run.mjs (smoke|measurement) NEW_OUTPUT K6_BINARY');
   }
   const repository = await realpath(join(scriptDirectory, '../..'));
-  if (await realpath(process.cwd()) !== repository) throw new Error('Run from the repository root');
+  if ((await realpath(process.cwd())) !== repository) throw new Error('Run from the repository root');
   const output = join(await realpath(dirname(resolve(outputPath))), basename(resolve(outputPath)));
   const outputRelative = relative(repository, output);
   if (!(outputRelative === '..' || outputRelative.startsWith('..' + sep) || isAbsolute(outputRelative))) {
@@ -51,8 +50,9 @@ async function run() {
   ]);
   build[contracts.root] = contracts;
   build[persistenceContracts.root] = persistenceContracts;
-  const scriptHashes = Object.fromEntries(await Promise.all(scripts.map(async file =>
-    [file, sha256(await readFile(join(scriptDirectory, file)))])));
+  const scriptHashes = Object.fromEntries(
+    await Promise.all(scripts.map(async file => [file, sha256(await readFile(join(scriptDirectory, file)))])),
+  );
   const datasetPath = join(output, 'dataset');
   const dataset = await generate(datasetPath, 'small');
   await writeNewJsonResult(join(output, 'dataset.json'), dataset);
@@ -66,9 +66,23 @@ async function run() {
   let containerStarted = false;
   let seeded, fixture;
   try {
-    await docker(['create', '--name', container, '--publish', '127.0.0.1::5432',
-      '--env', 'POSTGRES_USER=codexia', '--env', 'POSTGRES_PASSWORD',
-      '--env', `POSTGRES_DB=${databaseName}`, postgresImage], { ...process.env, POSTGRES_PASSWORD: password });
+    await docker(
+      [
+        'create',
+        '--name',
+        container,
+        '--publish',
+        '127.0.0.1::5432',
+        '--env',
+        'POSTGRES_USER=codexia',
+        '--env',
+        'POSTGRES_PASSWORD',
+        '--env',
+        `POSTGRES_DB=${databaseName}`,
+        postgresImage,
+      ],
+      { ...process.env, POSTGRES_PASSWORD: password },
+    );
     containerStarted = true;
     await docker(['start', container]);
     const { stdout: portMapping } = await docker(['port', container, '5432/tcp']);
@@ -97,14 +111,31 @@ async function run() {
     const rssBefore = process.memoryUsage().rss;
     const cpuBefore = process.cpuUsage();
     stop.signal.throwIfAborted();
-    const child = spawn(binary, ['run', '--quiet', '--include-system-env-vars',
-      '--out', `json=${join(output, 'k6-samples.jsonl')}`, '--summary-export', join(output, 'k6-summary.json'),
-      join(scriptDirectory, 'k6-scenarios.js')], {
-      stdio: 'inherit',
-      env: { ...k6Environment, CODEXIA_K6_ORIGIN: fixture.origin, CODEXIA_K6_TOKEN: fixture.token,
-        CODEXIA_K6_SCENE_SHA256: sha256(revision.markdown), CODEXIA_K6_PROFILE: profile, K6_NO_USAGE_REPORT: 'true' },
-      signal: stop.signal,
-    });
+    const child = spawn(
+      binary,
+      [
+        'run',
+        '--quiet',
+        '--include-system-env-vars',
+        '--out',
+        `json=${join(output, 'k6-samples.jsonl')}`,
+        '--summary-export',
+        join(output, 'k6-summary.json'),
+        join(scriptDirectory, 'k6-scenarios.js'),
+      ],
+      {
+        stdio: 'inherit',
+        env: {
+          ...k6Environment,
+          CODEXIA_K6_ORIGIN: fixture.origin,
+          CODEXIA_K6_TOKEN: fixture.token,
+          CODEXIA_K6_SCENE_SHA256: sha256(revision.markdown),
+          CODEXIA_K6_PROFILE: profile,
+          K6_NO_USAGE_REPORT: 'true',
+        },
+        signal: stop.signal,
+      },
+    );
     const [exitCode, signal] = await once(child, 'close');
     const application = {
       rssBeforeBytes: rssBefore,
@@ -113,10 +144,17 @@ async function run() {
       cpuDuringK6Us: process.cpuUsage(cpuBefore),
     };
     await writeNewJsonResult(join(output, 'run.json'), {
-      profile, startedAt, finishedAt: new Date().toISOString(), source, build, scriptHashes,
+      profile,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      source,
+      build,
+      scriptHashes,
       toolchain: { k6: version.trim(), k6BinarySha256: sha256(await readFile(binary)), node: process.version },
       host: { platform: platform(), arch: arch(), release: release(), logicalCpus: cpus().length },
-      fixtureId: dataset.fixtureId, setupMs: seeded.setupMs, inventory: seeded.inventory,
+      fixtureId: dataset.fixtureId,
+      setupMs: seeded.setupMs,
+      inventory: seeded.inventory,
       database: { image: postgresImage, ...seeded.database },
       application,
       k6: { exitCode, signal },

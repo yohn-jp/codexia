@@ -3,29 +3,39 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { assertRuntimeContinuity, continuityPolicies, policySha256 } from './runtime-continuity.mjs';
 
 function snapshot(changes = {}) {
   return {
-    apiContainer: 'api-a', apiImage: 'image-a', apiHealth: 'healthy',
-    apiUnit: 'active', quadletSha: 'quadlet-a', releaseSha: 'release-a',
-    dbContainer: 'db-a', dbImage: 'postgres-a',
+    apiContainer: 'api-a',
+    apiImage: 'image-a',
+    apiHealth: 'healthy',
+    apiUnit: 'active',
+    quadletSha: 'quadlet-a',
+    releaseSha: 'release-a',
+    dbContainer: 'db-a',
+    dbImage: 'postgres-a',
     volumes: {
       postgres: { name: 'pg', mountpoint: '/pg', createdAt: 'pg-created' },
       data: { name: 'data', mountpoint: '/data', createdAt: 'data-created' },
     },
-    apiWriterCount: 1, databaseSentinel: 'preserved', ...changes,
+    apiWriterCount: 1,
+    databaseSentinel: 'preserved',
+    ...changes,
   };
 }
 // Independent domain outcomes: neither the policy nor the evaluator generates
 // these expected successful transitions.
 const same = () => snapshot();
-const updated = () => snapshot({
-  apiContainer: 'api-b', apiImage: 'image-b',
-  quadletSha: 'quadlet-b', releaseSha: 'release-b',
-});
+const updated = () =>
+  snapshot({
+    apiContainer: 'api-b',
+    apiImage: 'image-b',
+    quadletSha: 'quadlet-b',
+    releaseSha: 'release-b',
+  });
 const recovered = () => snapshot({ apiContainer: 'api-b' });
 const socket = () => snapshot({ apiContainer: 'api-b', dbContainer: 'db-b' });
 
@@ -76,11 +86,13 @@ test('declarative comparison operators reject counterexamples for every checkpoi
       }
       if (field === 'apiImage') {
         // Isolate the relation oracle from exact-source image binding.
-        assert.throws(() => prove(checkpoint, { current, previous: pair.previous }, current.apiImage),
-          new RegExp(field, 'u'), checkpoint);
+        assert.throws(() => prove(checkpoint, { current, previous: pair.previous }, current.apiImage), new RegExp(field, 'u'), checkpoint);
       } else {
-        assert.throws(() => prove(checkpoint, { current, previous: pair.previous }, pair.current.apiImage),
-          new RegExp(field, 'u'), `${checkpoint}: ${field}`);
+        assert.throws(
+          () => prove(checkpoint, { current, previous: pair.previous }, pair.current.apiImage),
+          new RegExp(field, 'u'),
+          `${checkpoint}: ${field}`,
+        );
       }
     }
   }
@@ -94,21 +106,41 @@ test('missing, unknown or malformed observations and previous state always fail 
   assert.throws(() => prove('compatible-update', golden['compatible-update'], 'other-image'), /candidate image ID/u);
   assert.throws(() => prove('compatible-update', golden['compatible-update'], ''), /candidate image ID/u);
   for (const [field, value] of [
-    ['apiWriterCount', 0], ['apiWriterCount', 2], ['apiHealth', 'unhealthy'],
-    ['apiUnit', 'inactive'], ['databaseSentinel', 'missing'], ['apiContainer', ''],
-    ['apiImage', null], ['dbImage', undefined],
+    ['apiWriterCount', 0],
+    ['apiWriterCount', 2],
+    ['apiHealth', 'unhealthy'],
+    ['apiUnit', 'inactive'],
+    ['databaseSentinel', 'missing'],
+    ['apiContainer', ''],
+    ['apiImage', null],
+    ['dbImage', undefined],
   ]) {
     const pair = golden['compatible-update'];
-    assert.throws(() => prove('compatible-update', {
-      previous: pair.previous, current: { ...pair.current, [field]: value },
-    }, pair.current.apiImage), undefined, field);
+    assert.throws(
+      () =>
+        prove(
+          'compatible-update',
+          {
+            previous: pair.previous,
+            current: { ...pair.current, [field]: value },
+          },
+          pair.current.apiImage,
+        ),
+      undefined,
+      field,
+    );
   }
   const damaged = structuredClone(golden['compatible-update']);
   damaged.current.volumes.data.createdAt = '';
   assert.throws(() => prove('compatible-update', damaged), /volume/u);
-  assert.throws(() => prove('compatible-update', {
-    previous: { ...snapshot(), volumes: null }, current: updated(),
-  }), /previous/u);
+  assert.throws(
+    () =>
+      prove('compatible-update', {
+        previous: { ...snapshot(), volumes: null },
+        current: updated(),
+      }),
+    /previous/u,
+  );
 });
 
 test('recorder consumes a JSON document, binds exact run evidence, and never records failed proof', t => {
@@ -118,13 +150,19 @@ test('recorder consumes a JSON document, binds exact run evidence, and never rec
   const evidencePath = join(dir, 'evidence.json');
   const runner = fileURLToPath(new URL('./record-runtime-continuity.mjs', import.meta.url));
   const report = { sourceSha: 'a'.repeat(40), runId: 123, runAttempt: 1, scenario: 'app', observations: {} };
-  const evidence = { sourceSha: report.sourceSha, runId: report.runId, runAttempt: report.runAttempt,
-    candidates: { head: { imageId: 'image-a' } } };
+  const evidence = {
+    sourceSha: report.sourceSha,
+    runId: report.runId,
+    runAttempt: report.runAttempt,
+    candidates: { head: { imageId: 'image-a' } },
+  };
   writeFileSync(reportPath, JSON.stringify(report));
   writeFileSync(evidencePath, JSON.stringify(evidence));
-  const run = (value, candidate = 'head') => spawnSync(process.execPath, [
-    runner, reportPath, evidencePath, 'first-activation', candidate,
-  ], { input: JSON.stringify(value), encoding: 'utf8' });
+  const run = (value, candidate = 'head') =>
+    spawnSync(process.execPath, [runner, reportPath, evidencePath, 'first-activation', candidate], {
+      input: JSON.stringify(value),
+      encoding: 'utf8',
+    });
   const first = run(golden['first-activation'].current);
   assert.equal(first.status, 0, first.stderr);
   const saved = readFileSync(reportPath, 'utf8');

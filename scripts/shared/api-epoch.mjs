@@ -21,8 +21,7 @@ export function backendCompatibility(manifestText, epoch) {
   const manifest = JSON.parse(manifestText);
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest))
     throw new Error('Backend compatibility manifest must be an object');
-  if (Object.hasOwn(manifest, 'apiEpoch'))
-    throw new Error('Backend compatibility manifest must not redefine the TypeSpec API epoch');
+  if (Object.hasOwn(manifest, 'apiEpoch')) throw new Error('Backend compatibility manifest must not redefine the TypeSpec API epoch');
   if (!Number.isSafeInteger(manifest.persistenceFormat) || manifest.persistenceFormat < 1)
     throw new Error('Backend compatibility manifest requires a positive persistence format');
   return { ...manifest, apiEpoch: epoch };

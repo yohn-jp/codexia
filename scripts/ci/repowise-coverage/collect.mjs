@@ -4,18 +4,25 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { c8ReportArgs, c8ReporterEnvironment,
-  assertCompleteCoveragePlan, assertCoverageRunIdentity, assertCoverageShardManifest, assertFirstCoverageAttempt,
-  selectCoverageShardArtifacts, sha256 } from './coverage-contract.mjs';
-import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
+import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
+import { MAX_ASSET_ARCHIVE } from '../evidence/artifact-zip.mjs';
+import { downloadArtifact, readArtifactFiles } from '../evidence/download-artifacts.mjs';
 import { assertTaskProducerInventory } from '../evidence/input-proof.mjs';
 import { normalizeVerificationJobs } from '../evidence/job-name.mjs';
-import { selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
-import { downloadArtifact, readArtifactFiles } from '../evidence/download-artifacts.mjs';
-import { MAX_ASSET_ARCHIVE } from '../evidence/artifact-zip.mjs';
+import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
+import {
+  assertCompleteCoveragePlan,
+  assertCoverageRunIdentity,
+  assertCoverageShardManifest,
+  assertFirstCoverageAttempt,
+  c8ReportArgs,
+  c8ReporterEnvironment,
+  selectCoverageShardArtifacts,
+  sha256,
+} from './coverage-contract.mjs';
 import { validateLcov } from './lcov.mjs';
 import { remapRuntimeUrls } from './v8.mjs';
 
@@ -24,13 +31,21 @@ const MAX_ARCHIVE_BYTES = MAX_ASSET_ARCHIVE;
 
 function assertCanonicalPlan(actual, expected) {
   const canonical = ({ coverageReuse: _coverageReuse, mergedTaskReuse: _mergedTaskReuse, ...plan }) => plan;
-  assert.deepEqual(canonical(validateVerificationPlan(actual)), canonical(validateVerificationPlan(expected)),
-    'Plan artifact does not match the verified plan output');
+  assert.deepEqual(
+    canonical(validateVerificationPlan(actual)),
+    canonical(validateVerificationPlan(expected)),
+    'Plan artifact does not match the verified plan output',
+  );
 }
 
 async function readJsonArtifact(artifact, repository, token, request = fetch, { raw = false } = {}) {
-  const bytes = await downloadArtifact(artifact, repository, token, request,
-    raw ? { maxArchive: MAX_ARCHIVE_BYTES, downloadTimeoutMs: 120_000 } : {});
+  const bytes = await downloadArtifact(
+    artifact,
+    repository,
+    token,
+    request,
+    raw ? { maxArchive: MAX_ARCHIVE_BYTES, downloadTimeoutMs: 120_000 } : {},
+  );
   return readArtifactFiles(bytes);
 }
 
@@ -48,10 +63,14 @@ async function collectCoverage({ env = process.env, request = fetch } = {}) {
   assert.equal(event.pull_request?.head?.repo?.full_name, env.GITHUB_REPOSITORY, 'Fork PRs cannot upload coverage');
   assert.equal(String(event.pull_request?.number), env.GITHUB_PR_NUMBER, 'PR number mismatch');
   const { plan, digest } = assertCompleteCoveragePlan(JSON.parse(env.CODEXIA_PLAN_JSON), {
-    event: env.GITHUB_EVENT_NAME, expectedSha,
+    event: env.GITHUB_EVENT_NAME,
+    expectedSha,
   });
-  assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(), expectedSha,
-    'Coverage collector checkout does not match exact PR head');
+  assert.equal(
+    execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(),
+    expectedSha,
+    'Coverage collector checkout does not match exact PR head',
+  );
   const context = actionsRepository(env);
   assert.equal(context.repository, env.GITHUB_REPOSITORY, 'Coverage repository identity mismatch');
   const github = createGitHubOctokit({ token: env.GH_TOKEN, repository: context.repository, fetchImpl: request });
@@ -95,7 +114,10 @@ async function collectCoverage({ env = process.env, request = fetch } = {}) {
     assert.equal(report.workflowRunId, runId, `${group} execution report run mismatch`);
     assert.equal(report.workflowAttempt, 1, `${group} execution report attempt mismatch`);
     assert.equal(report.workflowJob, 'unit', `${group} execution report job mismatch`);
-    assert.ok(report.results.every(item => item.status === 'passed'), `${group} execution report is incomplete`);
+    assert.ok(
+      report.results.every(item => item.status === 'passed'),
+      `${group} execution report is incomplete`,
+    );
     const manifest = JSON.parse(rawFiles.get('manifest.json').toString('utf8'));
     const expectedFiles = assertCoverageShardManifest(manifest, { plan, digest, runId, attempt: 1, group });
     assert.equal(sha256(Buffer.from(JSON.stringify(report))), manifest.reportDigest, `${group} report digest mismatch`);
@@ -119,16 +141,21 @@ async function collectCoverage({ env = process.env, request = fetch } = {}) {
   assert.ok(retainedScriptCount > 0, 'No Node V8 data matched the coverage source scope');
 
   const reporter = path.resolve(ROOT, 'scripts/ci/repowise-coverage/node_modules/c8/bin/c8.js');
-  execFileSync(process.execPath, [reporter, ...c8ReportArgs(mergeDirectory, reportDirectory)],
-    { cwd: ROOT, stdio: 'inherit', env: c8ReporterEnvironment(env) });
+  execFileSync(process.execPath, [reporter, ...c8ReportArgs(mergeDirectory, reportDirectory)], {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env: c8ReporterEnvironment(env),
+  });
   const lcovPath = path.join(reportDirectory, 'lcov.info');
   const { report, summary } = validateLcov(await readFile(lcovPath), ROOT);
   await writeFile(lcovPath, report, { mode: 0o600 });
-  console.log(`Repowise advisory Node line coverage ready: ${summary.files} source files, ${summary.lines} line records, ${summary.bytes} report bytes.`);
+  console.log(
+    `Repowise advisory Node line coverage ready: ${summary.files} source files, ${summary.lines} line records, ${summary.bytes} report bytes.`,
+  );
   return { lcovPath, summary };
 }
 
-export { collectCoverage, validateLcov, remapRuntimeUrls };
+export { collectCoverage, remapRuntimeUrls, validateLcov };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await collectCoverage();

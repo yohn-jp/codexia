@@ -75,9 +75,7 @@ export const REQUIRED_RELATIONSHIPS = Object.freeze([
   ['codexia.backupExecutor', 'offsite.s3'],
 ]);
 
-export const REQUIRED_BIDIRECTIONAL_RELATIONSHIPS = Object.freeze([
-  ['codexia.fastify.core', 'codexia.fastify.modules'],
-]);
+export const REQUIRED_BIDIRECTIONAL_RELATIONSHIPS = Object.freeze([['codexia.fastify.core', 'codexia.fastify.modules']]);
 
 export const FORBIDDEN_RELATIONSHIPS = Object.freeze([
   ['author', 'codexia.ssh'],
@@ -97,8 +95,14 @@ export const FORBIDDEN_RELATIONSHIPS = Object.freeze([
 ]);
 
 const APPROVED_TRUST_BOUNDARIES = new Set([
-  'client', 'edge', 'application-host', 'application', 'data',
-  'host-operations', 'operations', 'offsite-storage',
+  'client',
+  'edge',
+  'application-host',
+  'application',
+  'data',
+  'host-operations',
+  'operations',
+  'offsite-storage',
 ]);
 const PRODUCT_REQUEST_BOUNDARIES = new Set(['client', 'edge', 'application-host', 'application']);
 const PROTECTED_OPERATIONS_BOUNDARIES = new Set(['operations', 'host-operations']);
@@ -143,9 +147,20 @@ export const REQUIRED_RISK_CHECK_IDS = Object.freeze({
   'codexia-false-db-receipt': ['REQ-DATA-002:O01', 'REQ-API-002:O01', 'MCPV-005'],
   'codexia-edge-operations-plane': ['EXT-EDGE-001', 'EXT-EDGE-002', 'EXT-OPS-001', 'AUTH-07'],
   'codexia-backup-key-restore': [
-    'EXT-OPS-003', 'BACKUP-S3-001', 'BACKUP-S3-002', 'BACKUP-S3-003', 'BACKUP-S3-004',
-    'BACKUP-S3-005', 'BACKUP-S3-006', 'BACKUP-S3-007', 'BKC-T04', 'BKC-T05', 'BKC-T06',
-    'BKC-T07', 'BKC-T08', 'BKC-T10',
+    'EXT-OPS-003',
+    'BACKUP-S3-001',
+    'BACKUP-S3-002',
+    'BACKUP-S3-003',
+    'BACKUP-S3-004',
+    'BACKUP-S3-005',
+    'BACKUP-S3-006',
+    'BACKUP-S3-007',
+    'BKC-T04',
+    'BKC-T05',
+    'BKC-T06',
+    'BKC-T07',
+    'BKC-T08',
+    'BKC-T10',
   ],
   'codexia-public-pages-disclosure': ['REQ-QUAL-002', 'AUTH-08', 'G5'],
   'codexia-iac-state-credentials': ['REQ-EXT-001', 'REQ-OPS-001', 'REQ-OPS-002', 'G5'],
@@ -169,12 +184,13 @@ export function validateLikeC4Export(model) {
   for (const [id, boundary] of Object.entries(REQUIRED_TRUST_BOUNDARIES)) {
     const element = model.elements[id];
     assert.ok(element, `LikeC4 model is missing required element ${id}`);
-    assert.equal(element.metadata?.trustBoundary, boundary,
-      `LikeC4 element ${id} must remain in trust boundary ${boundary}`);
+    assert.equal(element.metadata?.trustBoundary, boundary, `LikeC4 element ${id} must remain in trust boundary ${boundary}`);
   }
   for (const element of Object.values(model.elements)) {
-    assert.ok(APPROVED_TRUST_BOUNDARIES.has(element.metadata?.trustBoundary),
-      `LikeC4 element ${element.id ?? '<unknown>'} must use an approved trust boundary`);
+    assert.ok(
+      APPROVED_TRUST_BOUNDARIES.has(element.metadata?.trustBoundary),
+      `LikeC4 element ${element.id ?? '<unknown>'} must use an approved trust boundary`,
+    );
   }
 
   const pairs = new Set();
@@ -186,17 +202,21 @@ export function validateLikeC4Export(model) {
     if (relation.isBidirectional === true) pairs.add(`${target}->${source}`);
   }
   for (const [source, target] of REQUIRED_RELATIONSHIPS) {
-    assert.ok(pairs.has(`${source}->${target}`),
-      `LikeC4 model is missing required trust relationship ${source} -> ${target}`);
+    assert.ok(pairs.has(`${source}->${target}`), `LikeC4 model is missing required trust relationship ${source} -> ${target}`);
   }
   for (const [source, target] of REQUIRED_BIDIRECTIONAL_RELATIONSHIPS) {
-    assert.ok(relations.some(relation => relation.isBidirectional === true &&
-      relation.source?.model === source && relation.target?.model === target),
-    `LikeC4 model is missing the bidirectional relationship ${source} <-> ${target}`);
+    assert.ok(
+      relations.some(
+        relation => relation.isBidirectional === true && relation.source?.model === source && relation.target?.model === target,
+      ),
+      `LikeC4 model is missing the bidirectional relationship ${source} <-> ${target}`,
+    );
   }
   for (const [source, target] of FORBIDDEN_RELATIONSHIPS) {
-    assert.ok(!pairs.has(`${source}->${target}`),
-      `LikeC4 model must not cross the product and protected operations boundary: ${source} -> ${target}`);
+    assert.ok(
+      !pairs.has(`${source}->${target}`),
+      `LikeC4 model must not cross the product and protected operations boundary: ${source} -> ${target}`,
+    );
   }
   for (const relation of relations) {
     const source = relation.source?.model;
@@ -206,15 +226,20 @@ export function validateLikeC4Export(model) {
     const crossesProtectedOperations =
       (PRODUCT_REQUEST_BOUNDARIES.has(sourceBoundary) && PROTECTED_OPERATIONS_BOUNDARIES.has(targetBoundary)) ||
       (PROTECTED_OPERATIONS_BOUNDARIES.has(sourceBoundary) && PRODUCT_REQUEST_BOUNDARIES.has(targetBoundary));
-    assert.ok(!crossesProtectedOperations,
-      `LikeC4 model must not cross from ${sourceBoundary} to ${targetBoundary}: ${source} -> ${target}`);
+    assert.ok(
+      !crossesProtectedOperations,
+      `LikeC4 model must not cross from ${sourceBoundary} to ${targetBoundary}: ${source} -> ${target}`,
+    );
   }
 
-  const modelText = Object.values(model.elements).map(element =>
-    `${element.id ?? ''} ${element.title ?? ''}`).join('\n');
-  assert.doesNotMatch(modelText,
+  const modelText = Object.values(model.elements)
+    .map(element => `${element.id ?? ''} ${element.title ?? ''}`)
+    .join('\n');
+  assert.doesNotMatch(
+    modelText,
     /(?:internal\s+)?(?:llm|model-provider|provider-streaming|inference-queue|token-charging)/iu,
-    'LikeC4 model must not reintroduce retired internal inference services');
+    'LikeC4 model must not reintroduce retired internal inference services',
+  );
   return true;
 }
 
@@ -230,12 +255,17 @@ export function validateThreatRisks(risks) {
     const matches = [...risksById.values()].filter(risk => risk.synthetic_id.startsWith(`${id}@`));
     assert.ok(matches.length > 0, `Threagile output is missing required risk ${id}`);
     for (const risk of matches) {
-      assert.ok(!SUPPRESSED_STATUSES.has(risk.risk_status),
-        `Threagile risk ${id} is suppressed as ${risk.risk_status}`);
-      assert.equal(risk.most_relevant_trust_boundary, REQUIRED_RISK_BOUNDARIES[id],
-        `Threagile risk ${id} must remain in trust boundary ${REQUIRED_RISK_BOUNDARIES[id]}`);
-      assert.equal(risk.most_relevant_technical_asset, REQUIRED_RISK_ASSETS[id],
-        `Threagile risk ${id} must remain attached to asset ${REQUIRED_RISK_ASSETS[id]}`);
+      assert.ok(!SUPPRESSED_STATUSES.has(risk.risk_status), `Threagile risk ${id} is suppressed as ${risk.risk_status}`);
+      assert.equal(
+        risk.most_relevant_trust_boundary,
+        REQUIRED_RISK_BOUNDARIES[id],
+        `Threagile risk ${id} must remain in trust boundary ${REQUIRED_RISK_BOUNDARIES[id]}`,
+      );
+      assert.equal(
+        risk.most_relevant_technical_asset,
+        REQUIRED_RISK_ASSETS[id],
+        `Threagile risk ${id} must remain attached to asset ${REQUIRED_RISK_ASSETS[id]}`,
+      );
     }
   }
   return true;
@@ -253,8 +283,7 @@ export function validateThreatModelCheckIds(threatModelSource) {
     const body = remainder.slice(0, nextRisk?.index ?? remainder.length);
     const check = /^    check:\s*(.+)$/mu.exec(body)?.[1] ?? '';
     for (const checkId of requiredChecks) {
-      assert.ok(check.includes(checkId),
-        `Threagile risk ${id} is missing verification reference ${checkId}`);
+      assert.ok(check.includes(checkId), `Threagile risk ${id} is missing verification reference ${checkId}`);
     }
   }
   return true;
@@ -262,8 +291,7 @@ export function validateThreatModelCheckIds(threatModelSource) {
 
 /** @param {string[]} texts */
 export function assertNoPublicSecrets(texts) {
-  assert.ok(Array.isArray(texts) && texts.every(text => typeof text === 'string'),
-    'Public architecture inputs must be text');
+  assert.ok(Array.isArray(texts) && texts.every(text => typeof text === 'string'), 'Public architecture inputs must be text');
   const combined = texts.join('\n');
   for (const pattern of SECRET_PATTERNS) {
     assert.ok(!pattern.test(combined), 'Public architecture input contains secret-like material');

@@ -1,6 +1,6 @@
-import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { chromium } from '@playwright/test';
@@ -61,7 +61,10 @@ test('[TEST-TRC-07-001] renders every trace UID from the staged StrictDoc HTML d
   const jsonPath = path.join(outputDir, 'json', 'index.json');
   const source = JSON.parse(await readFile(jsonPath, 'utf8'));
   const ids = collectTraceNodes(source).map(node => node.UID);
-  assert.ok(ids.some(id => id.startsWith('REQ-')), 'the staged JSON must contain requirement nodes');
+  assert.ok(
+    ids.some(id => id.startsWith('REQ-')),
+    'the staged JSON must contain requirement nodes',
+  );
   const htmlDocuments = await findTraceHtmlDocuments(outputDir, ids);
 
   const browser = await chromium.launch({
@@ -80,6 +83,6 @@ test('[TEST-TRC-07-001] renders every trace UID from the staged StrictDoc HTML d
     }
   } finally {
     await browser.close();
-    await new Promise((resolve, reject) => staticServer.server.close((error) => error ? reject(error) : resolve()));
+    await new Promise((resolve, reject) => staticServer.server.close(error => (error ? reject(error) : resolve())));
   }
 });

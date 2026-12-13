@@ -1,5 +1,5 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { loadVisualContextCatalog } from './catalog.mjs';
 
 test('visual targets resolve canonical Desktop screen and Atlas scenario IDs, covering every adopted screen', () => {

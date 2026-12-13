@@ -65,14 +65,14 @@ if (source.clean !== true || source.status !== '') {
 
 const sourceText = await readFile(resolve(sourcePath), 'utf8');
 const lines = sourceText.split(/\r?\n/u);
-const classDeclarations = lines.flatMap((line, index) => /^export\s+class\s+CoreStore\b/u.test(line) ? [index] : []);
+const classDeclarations = lines.flatMap((line, index) => (/^export\s+class\s+CoreStore\b/u.test(line) ? [index] : []));
 if (classDeclarations.length !== 1) throw new Error('Could not verify one CoreStore source declaration');
 const harnessText = await readFile(resolve('scripts/performance/core.mjs'), 'utf8');
 
 function methodLine(method) {
   const escaped = method.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const declaration = new RegExp(`^\\s*async\\s+${escaped}\\s*\\(`, 'u');
-  const matches = lines.flatMap((line, index) => declaration.test(line) ? [index] : []);
+  const matches = lines.flatMap((line, index) => (declaration.test(line) ? [index] : []));
   if (matches.length !== 1 || matches[0] <= classDeclarations[0]) {
     throw new Error(`Could not verify one CoreStore.${method} declaration in ${sourcePath}`);
   }

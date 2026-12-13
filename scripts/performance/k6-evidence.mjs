@@ -1,12 +1,7 @@
 import { join } from 'node:path';
 import { readRegularFile } from './common.mjs';
 
-const fixtureMetrics = [
-  'fixture_scene_ms',
-  'fixture_scene_pg_round_trip_ms',
-  'fixture_stream_ms',
-  'fixture_stream_first_byte_ms',
-];
+const fixtureMetrics = ['fixture_scene_ms', 'fixture_scene_pg_round_trip_ms', 'fixture_stream_ms', 'fixture_stream_first_byte_ms'];
 
 export async function assertSyntheticSamples(output) {
   const summary = JSON.parse(await readRegularFile(join(output, 'k6-summary.json')));

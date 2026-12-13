@@ -13,10 +13,16 @@ import { createCredentialStore } from '../../deployment/local/credential-store.m
 
 const supplyDirectory = fileURLToPath(new URL('../../../deploy/opentofu/supply', import.meta.url));
 const REQUIRED = [
-  [['auth', 'login'], ['--device', '--no-browser', '--no-use-keyring', '--scopes']],
+  [
+    ['auth', 'login'],
+    ['--device', '--no-browser', '--no-use-keyring', '--scopes'],
+  ],
   [['auth', 'whoami'], ['--json']],
   [['auth', 'logout'], []],
-  [['accounts', 'tokens', 'create'], ['--policies', '--expires-on']],
+  [
+    ['accounts', 'tokens', 'create'],
+    ['--policies', '--expires-on'],
+  ],
   [['accounts', 'tokens', 'list'], []],
   [['accounts', 'tokens', 'get'], []],
   [['accounts', 'tokens', 'verify'], []],
