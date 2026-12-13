@@ -44,7 +44,7 @@ function splitIntoSentencesWithOffsets(text: string): Array<{ sentence: string; 
 }
 
 /** ルールのflagsに"g"を必ず含めたRegExpを生成する（matchAllに必要なため）。 */
-function buildGlobalRegex(source: string, flags: string | undefined): RegExp {
+export function buildGlobalRegex(source: string, flags: string | undefined): RegExp {
   const base = flags ?? '';
   return new RegExp(source, base.includes('g') ? base : `${base}g`);
 }
@@ -68,17 +68,25 @@ function evaluateRegexSequenceRule(text: string, rule: RegexSequenceRule): LintW
   return warnings;
 }
 
+/** 空行を除き、各行を正規表現の初期位置から判定する。 */
+export function buildLineSpacingMatcher(rule: LineSpacingRule): (line: string) => boolean {
+  const regex = new RegExp(rule.startPattern, rule.flags ?? '');
+  return line => {
+    const trimmed = line.trim();
+    regex.lastIndex = 0;
+    return trimmed !== '' && regex.test(trimmed);
+  };
+}
+
 function evaluateLineSpacingRule(text: string, rule: LineSpacingRule): LintWarning[] {
   const lines = text.split('\n');
   const warnings: LintWarning[] = [];
   let offset = 0;
+  const isBlockStart = buildLineSpacingMatcher(rule);
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const trimmed = line.trim();
-    const isBlockStart = trimmed !== '' && new RegExp(rule.startPattern, rule.flags ?? '').test(trimmed);
-
-    if (isBlockStart) {
+    if (isBlockStart(line)) {
       const prev = i > 0 ? lines[i - 1] : undefined;
       if (prev !== undefined && prev.trim() !== '') {
         warnings.push({

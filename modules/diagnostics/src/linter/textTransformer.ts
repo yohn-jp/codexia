@@ -1,32 +1,13 @@
-import type { LineSpacingRule, LintRule, RegexSequenceRule } from './types.js';
-
-function isRegexSequenceRule(rule: LintRule): rule is RegexSequenceRule {
-  return rule.kind === 'regex_sequence';
-}
-
-function isLineSpacingRule(rule: LintRule): rule is LineSpacingRule {
-  return rule.kind === 'line_spacing';
-}
+import { buildGlobalRegex, buildLineSpacingMatcher } from './rulesEvaluator.js';
+import type { LintRule, RegexSequenceRule } from './types.js';
 
 function applyRegexSequenceRules(text: string, rules: RegexSequenceRule[]): string {
   let result = text;
   for (const rule of rules) {
-    const flags = rule.flags ?? '';
-    const regex = new RegExp(rule.pattern, flags.includes('g') ? flags : `${flags}g`);
+    const regex = buildGlobalRegex(rule.pattern, rule.flags);
     result = result.replace(regex, rule.replacement);
   }
   return result;
-}
-
-/** 複数のline_spacingルールを、いずれか1つでもマッチすれば「ブロック開始行」とみなす判定関数にまとめる。 */
-function buildBlockStartMatcher(rules: LineSpacingRule[]): (line: string) => boolean {
-  const regexes = rules.map(rule => new RegExp(rule.startPattern, rule.flags ?? ''));
-  return (line: string) =>
-    regexes.some(regex => {
-      // Match each line independently, just like the warning evaluator.
-      regex.lastIndex = 0;
-      return regex.test(line.trim());
-    });
 }
 
 /** ブロック開始行（会話文など）の前後に空行を1行だけ確保する。 */
@@ -35,7 +16,7 @@ function insertLineSpacing(lines: string[], isBlockStart: (line: string) => bool
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const isStart = line.trim() !== '' && isBlockStart(line);
+    const isStart = isBlockStart(line);
 
     if (isStart && out.length > 0 && out[out.length - 1].trim() !== '') {
       out.push('');
@@ -87,12 +68,13 @@ function trimBlankEdges(lines: string[]): string[] {
  *   line_spacingルールの有無によらず、連続空行の正規化・先頭末尾の空行trimは常に行う。
  */
 export function transformText(text: string, rules: LintRule[]): string {
-  const regexSequenceRules = rules.filter(isRegexSequenceRule);
-  const lineSpacingRules = rules.filter(isLineSpacingRule);
+  const regexSequenceRules = rules.filter(rule => rule.kind === 'regex_sequence');
+  const lineSpacingRules = rules.filter(rule => rule.kind === 'line_spacing');
 
   const afterRegexFixes = applyRegexSequenceRules(text, regexSequenceRules);
 
-  const isBlockStart = lineSpacingRules.length > 0 ? buildBlockStartMatcher(lineSpacingRules) : () => false;
+  const lineMatchers = lineSpacingRules.map(buildLineSpacingMatcher);
+  const isBlockStart = (line: string) => lineMatchers.some(matches => matches(line));
   const lines = afterRegexFixes.split('\n');
   const withSpacing = insertLineSpacing(lines, isBlockStart);
   const collapsed = collapseBlankRuns(withSpacing);
