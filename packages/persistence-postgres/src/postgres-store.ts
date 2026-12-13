@@ -90,7 +90,7 @@ import {
 } from '@codexia/persistence-contracts';
 import { Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
 import { isLiveKnowledgeAlias, isLiveKnowledgeRelation } from './knowledge-merge/conflicts.js';
-import { applyKnowledgeMerge, knowledgeMergeOperation, planKnowledgeMerge, shouldGenerateSourceNameAlias } from './knowledge-merge.js';
+import { applyKnowledgeMerge, generatedSourceNameAlias, knowledgeMergeOperation, planKnowledgeMerge } from './knowledge-merge.js';
 
 type DbRow = QueryResultRow;
 
@@ -501,9 +501,7 @@ function knowledgeMergeWriteSet(command: KnowledgeMergeChangeCommand): readonly 
   // The command plan is derived and persisted only by proposeKnowledgeMerge.
   const plan = command.plan as unknown as KnowledgeMergePlan;
   const { sourceAliases, sourceRelations, sourceMentions, targetMentions, assertions } = plan;
-  const generatedAlias = shouldGenerateSourceNameAlias(plan)
-    ? [{ resource: 'knowledge_alias' as const, id: command.generatedAliasId }]
-    : [];
+  const generatedAlias = generatedSourceNameAlias(plan) ? [{ resource: 'knowledge_alias' as const, id: command.generatedAliasId }] : [];
   return [
     { resource: 'knowledge_node', id: command.sourceId },
     { resource: 'knowledge_node', id: command.targetId },
