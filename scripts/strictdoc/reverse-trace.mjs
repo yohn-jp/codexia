@@ -1,13 +1,15 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from '@babel/parser';
+import traverseModule from '@babel/traverse';
 import { readRegularFile } from '../shared/read-regular-file.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
-import { stripSourceComments } from './strip-source-comments.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(SCRIPT_DIR, '../..');
 const SCREEN_CATALOG = 'docs/design/screen-catalog.json';
+const traverse = typeof traverseModule === 'function' ? traverseModule : traverseModule.default;
 
 async function walkFiles(root, relative, skipDirectory) {
   const absolute = path.join(root, relative);
@@ -37,12 +39,16 @@ function operationSurfaces(admitted, file) {
 }
 
 export function discoverMcpToolRegistrations(source) {
-  const code = stripSourceComments(source);
-  return [...code.matchAll(/\bserver\.(?:tool|registerTool)\s*\(/gu)].map(match => {
-    const argument = code.slice(match.index + match[0].length);
-    const name = /^\s*(["'])([A-Za-z][A-Za-z0-9_.-]*)\1\s*(?=[,)])/u.exec(argument)?.[2] ?? null;
-    return { name, line: code.slice(0, match.index).split('\n').length };
+  const registrations = [];
+  traverse(parse(source, { sourceType: 'unambiguous', plugins: ['typescript'] }), {
+    CallExpression({ node: { callee, arguments: [argument], loc } }) {
+      if (callee.type !== 'MemberExpression' || callee.computed || callee.object.type !== 'Identifier' ||
+          callee.object.name !== 'server' || !['tool', 'registerTool'].includes(callee.property.name)) return;
+      const name = argument?.type === 'StringLiteral' && /^[A-Za-z][A-Za-z0-9_.-]*$/u.test(argument.value) ? argument.value : null;
+      registrations.push({ name, line: loc.start.line });
+    },
   });
+  return registrations;
 }
 
 function mcpToolSurfaces(source, file) {
