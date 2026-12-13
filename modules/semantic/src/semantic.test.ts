@@ -35,11 +35,16 @@ test('source sentence rows preserve embeddable types, body/description/notes ord
       filePath: 'plot/scene.yaml',
       name: 'Station',
       aliases: [],
-      raw: { description: ' description. ', notes: ' note.' },
+      raw: { description: ' description. ', notes: { lead: [{ type: 'paragraph', text: ' note.' }], sections: [] } },
       body: ' First sentence. Second sentence.',
     },
     { id: 'arc-1', type: 'arc', filePath: 'plot/arc.yaml', raw: {}, body: 'must not be embedded' },
-    { id: 'char-1', type: 'character', filePath: 'bible/characters/a.yaml', raw: { notes: 'Alone.' } },
+    {
+      id: 'char-1',
+      type: 'character',
+      filePath: 'bible/characters/a.yaml',
+      raw: { notes: { lead: [{ type: 'paragraph', text: 'Alone.' }], sections: [] } },
+    },
   ];
   const rows = buildEmbeddablePassages(entities);
   assert.deepEqual(
@@ -54,7 +59,7 @@ test('source sentence rows preserve embeddable types, body/description/notes ord
   );
 });
 
-test('legacy note list parsing retains numbered steps and definition entries', () => {
+test('structured notes index step descriptions and definition terms', () => {
   const documents = buildSearchDocuments([
     {
       id: 'note-owner',
@@ -63,7 +68,19 @@ test('legacy note list parsing retains numbered steps and definition entries', (
       name: 'A',
       aliases: [],
       raw: {
-        notes: { lead: [], sections: [{ heading: 'Notes', body: [{ text: '  1. First step\n* Term: Description' }], children: [] }] },
+        notes: {
+          lead: [],
+          sections: [
+            {
+              heading: 'Notes',
+              body: [
+                { type: 'steps', items: [{ term: '', description: 'First step' }] },
+                { type: 'definitions', items: [{ term: 'Term', description: 'Description' }] },
+              ],
+              children: [],
+            },
+          ],
+        },
       },
     },
   ]);

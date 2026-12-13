@@ -1,19 +1,8 @@
 import type { SnapshotId } from '@codexia/contracts';
 
-export type StoryEntityType =
-  | 'character'
-  | 'location'
-  | 'item'
-  | 'faction'
-  | 'event'
-  | 'thread'
-  | 'scene'
-  | 'chapter'
-  | 'volume'
-  | 'arc'
-  | 'lore'
-  | 'manuscript'
-  | 'dialogue_sketch';
+import type { StoryEntityType } from '@codexia/contracts/story-notes';
+
+export type { StoryEntityType } from '@codexia/contracts/story-notes';
 
 /** Source-derived narrative entity data used by Story's pure domain queries. */
 export interface StoryEntity {

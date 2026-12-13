@@ -1,3 +1,4 @@
+import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import type { CanonicalSnapshotEntity } from './canonicalSnapshot.js';
 import { splitIntoSentences } from './sentenceSplit.js';
 
@@ -22,7 +23,9 @@ export function extractEmbeddableText(entity: Pick<CanonicalSnapshotEntity, 'bod
   const description = entity.raw.description;
   if (typeof description === 'string' && description.trim()) parts.push(description.trim());
   const notes = entity.raw.notes;
-  if (typeof notes === 'string' && notes.trim()) parts.push(notes.trim());
+  if (isStructuredNotes(notes)) {
+    for (const text of collectNotesPlainTexts(notes)) if (text.trim()) parts.push(text.trim());
+  }
   return parts.join('\n');
 }
 

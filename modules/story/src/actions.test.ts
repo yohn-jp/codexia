@@ -49,7 +49,7 @@ function fixtureFiles(extra: Record<string, string> = {}): Map<string, string> {
         type: 'character',
         aliases: ['U'],
         tags: ['lead'],
-        notes: { daily: ['Keep the promise'] },
+        notes: { lead: [{ type: 'paragraph', text: 'Keep the promise' }], sections: [] },
         relations: [],
       }),
       'bible/characters/char-uma/voice.yaml': yaml({ cadence: 'short' }),
@@ -335,7 +335,7 @@ test('entity reads expose source revision and preserve nested notes and characte
   const character = entities.data.find(entity => entity.id === 'char-uma');
   assert.ok(character);
   assert.equal(character.revision.length, 73);
-  assert.deepEqual(character.raw.notes, { daily: ['Keep the promise'] });
+  assert.deepEqual(character.raw.notes, { lead: [{ type: 'paragraph', text: 'Keep the promise' }], sections: [] });
   assert.deepEqual(character.raw.voice, { cadence: 'short' });
   assert.equal((await invoke<{ revision: string }>('story.entities.collection-revision', {}, context)).data.revision.length, 73);
   assert.equal(
@@ -643,6 +643,28 @@ test('entity updates validate source revisions and return a reviewable Core prop
   assert.equal(stale.ok, false);
   if (!stale.ok) assert.equal(stale.error.code, 'operation_precondition_conflict');
   assert.equal(proposals.length, 1);
+});
+
+test('Story note writes reject untyped source shapes instead of converting them', async () => {
+  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const context = makeActionContext(makeReader(fixtureFiles()), { proposals });
+  const oldNotes = [
+    'plain notes',
+    { lead: 'old opening', sections: [] },
+    {
+      lead: [],
+      sections: [{ heading: 'Old section', body: [{ text: 'old block' }], children: [] }],
+    },
+  ];
+  for (const notes of oldNotes) {
+    const create = await actionById('story.entities.create').invoke({ type: 'character', name: 'New person', notes }, context);
+    const update = await actionById('story.entities.update').invoke({ id: 'char-uma', patch: { notes } }, context);
+    for (const result of [create, update]) {
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.match(result.error.message, /notes.*typed blocks/u);
+    }
+  }
+  assert.equal(proposals.length, 0);
 });
 
 test('entity relationship proposals pin referenced entity revisions and participate in thread lifecycle reads', async () => {
@@ -1980,7 +2002,7 @@ test('NarrativeChangeSet preserves unrestricted source IDs and maps unsafe IDs t
       type: 'character',
       aliases: ['U'],
       tags: ['lead'],
-      notes: { daily: ['Keep the promise'] },
+      notes: { lead: [{ type: 'paragraph', text: 'Keep the promise' }], sections: [] },
       relations: [],
     }),
   );

@@ -136,15 +136,18 @@ test('supports missing public speaker data and rejects data for a different char
   });
 });
 
-test('clips voice and notes excerpts to source bounds and accepts legacy notes', () => {
+test('clips voice and structured notes excerpts to source bounds', () => {
   const large = 'x'.repeat(1_300);
   const result = buildDialogueSketchSpeakerContext({
     entityId: 'character-a',
     raw: {
       voicePatterns: { tone: large },
       notes: {
-        lead: `${large}\n\n- 秘密: omitted from paragraph excerpt`,
-        sections: [{ heading: '旧形式', body: [{ text: '旧形式ノート' }], children: [] }],
+        lead: [
+          { type: 'paragraph', text: large },
+          { type: 'definitions', items: [{ term: '秘密', description: 'omitted from paragraph excerpt' }] },
+        ],
+        sections: [{ heading: '補足', body: [{ type: 'paragraph', text: '補足ノート' }], children: [] }],
       },
     },
   });
