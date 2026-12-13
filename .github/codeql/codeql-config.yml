@@ -1,0 +1,13 @@
+# CodeQL解析範囲。製品コードと配備・リリース用スクリプトは解析対象に残す。
+paths-ignore:
+  # テスト・受入ハーネスは固定の検証用プロセスと使い捨て資産だけを扱い、製品の信頼境界ではない。
+  - tests
+  - packages/persistence-postgres/tests
+  - '**/*.test.mjs'
+  - '**/*.test.ts'
+query-filters:
+  # 配備ツールは、ピン留め・検証済みの取得物や管理者が配置した資格情報ファイルを意図してHTTPとファイルの間で受け渡す。
+  - exclude:
+      id: js/file-access-to-http
+  - exclude:
+      id: js/http-to-file-access
