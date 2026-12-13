@@ -13,6 +13,8 @@ on:
         type: string
   pull_request:
     branches: [main]
+    # Test-only paths are excluded before restoring shipped assets and source helpers.
+    # Generated from deploy/release-impact-paths.json by node scripts/ci/impact/sync-release-paths.mjs --write
     paths:
       - app/**
       - edge/frontend/**
@@ -28,7 +30,6 @@ on:
       - packages/module-runtime/**
       - packages/persistence-contracts/**
       - packages/persistence-postgres/**
-      # Test-only files are not source-bound runtime or host-lifecycle inputs.
       - '!app/**/test/**'
       - '!app/**/tests/**'
       - '!app/**/*.test.*'
@@ -38,22 +39,20 @@ on:
       - '!packages/**/test/**'
       - '!packages/**/tests/**'
       - '!packages/**/*.test.*'
-      - 'app/src/**/test/**'
-      - 'app/src/**/tests/**'
-      - 'modules/**/src/**/test/**'
-      - 'modules/**/src/**/tests/**'
-      # Restore shipped public assets and source helpers only within the frontend closure.
-      - 'app/public/**'
-      - 'packages/core/src/**/test/**'
-      - 'packages/core/src/**/tests/**'
-      - 'packages/contracts/src/**/test/**'
-      - 'packages/contracts/src/**/tests/**'
-      - 'packages/module-runtime/src/**/test/**'
-      - 'packages/module-runtime/src/**/tests/**'
-      - 'packages/persistence-postgres/src/**/test/**'
-      - 'packages/persistence-postgres/src/**/tests/**'
-      # Build-emitted source and test files remain runtime package inputs.
-      - 'packages/persistence-contracts/src/**'
+      - app/src/**/test/**
+      - app/src/**/tests/**
+      - modules/**/src/**/test/**
+      - modules/**/src/**/tests/**
+      - app/public/**
+      - packages/core/src/**/test/**
+      - packages/core/src/**/tests/**
+      - packages/contracts/src/**/test/**
+      - packages/contracts/src/**/tests/**
+      - packages/module-runtime/src/**/test/**
+      - packages/module-runtime/src/**/tests/**
+      - packages/persistence-postgres/src/**/test/**
+      - packages/persistence-postgres/src/**/tests/**
+      - packages/persistence-contracts/src/**
       - deploy/cloudflare/**
       - deploy/product-contract.json
       - scripts/deployment/bootstrap/public-env.mjs
