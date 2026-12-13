@@ -158,7 +158,7 @@ describe('prepareToolchain', () => {
       outputDirectory: dirs.output, fetch: net.fetch });
     assert.equal(result.report.failed, false);
     assert.equal(net.calls.length, downloadPlan(fixture.manifest).length);
-    assert.equal(fs.statSync(result.tofuBinary).mode & 0o111 ? true : false, true);
+    assert.equal(Boolean(fs.statSync(result.tofuBinary).mode & 0o111), true);
     assert.match(fs.readFileSync(result.cliConfigFile, 'utf8'), /filesystem_mirror/u);
     assert.ok(fs.existsSync(path.join(result.mirrorDirectory, ...fixture.manifest.cloudflareProvider.address.split('/'), fixture.providerZip)));
   });

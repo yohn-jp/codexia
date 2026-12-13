@@ -9,7 +9,7 @@ import { assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 
 export { assertManualActivationSource, admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from '../engine/backend-admission.mjs';
-import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery, assertAdoptedBackendOnly, assertBackendOnly,
+import { assertManualActivationSource, admitBackendActivation, admitBackendAdoption, admitBackendRecovery, assertAdoptedBackendOnly, assertBackendOnly,
   assertRestoredBackendOnly } from '../engine/backend-admission.mjs';
 
 async function main(stage, env) {

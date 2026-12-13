@@ -281,18 +281,13 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/ios/swift-linux-toolchain.json',
 ]);
 
-// Biome owns its source inventory. Planning uses its ordered glob patterns
-// rather than maintaining a second list of source prefixes and entrypoints.
-const BIOME_INCLUDES = JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8')).files.includes;
-const BIOME_PLUGIN_PREFIX = 'scripts/ci/biome/plugins/';
+// Positive patterns only trigger the job conservatively. Biome itself resolves
+// exclusions (including directory and VCS ignores) for the actual check.
+const BIOME_CANDIDATE_GLOBS = JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8')).files.includes.filter(
+  pattern => !pattern.startsWith('!'),
+);
 function isBiomeInput(file) {
-  if (file === 'biome.json' || file.startsWith(BIOME_PLUGIN_PREFIX)) return true;
-  let included = false;
-  for (const pattern of BIOME_INCLUDES) {
-    const excluded = pattern.startsWith('!');
-    if (path.matchesGlob(file, excluded ? pattern.slice(1) : pattern)) included = !excluded;
-  }
-  return included;
+  return file === 'biome.json' || file.startsWith('scripts/ci/biome/plugins/') || BIOME_CANDIDATE_GLOBS.some(pattern => path.matchesGlob(file, pattern));
 }
 // Reviewed Native inputs keep Apple acceptance in the dedicated workflows.
 // SwiftPM inputs also select the Linux task below. Unknown inputs fail closed.

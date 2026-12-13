@@ -54,6 +54,7 @@ const oneLine = (value, limit = 300) => String(value ?? '').replace(/[\p{Cc}\p{C
  * "censored" and never unwrapped. Warnings (DEPRECATION/WARNING lines) are counted, never mistaken for the failure.
  */
 export function summarizeAnsibleOutput(stdout, stderr = '') {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Strip literal ANSI terminal escapes from Ansible output.
   const text = redactOutput(`${stdout ?? ''}\n${stderr ?? ''}`).replace(/\u001b\[[0-9;?]*[A-Za-z]/gu, '');
   const tasks = [...text.matchAll(/^(?:TASK|RUNNING HANDLER) \[([^\]\n]{1,160})\]/gmu)].map(match => ({ name: match[1], index: match.index }));
   const failures = [];

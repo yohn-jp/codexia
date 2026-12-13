@@ -26,6 +26,7 @@ const policy = () => hash(Buffer.concat([Buffer.from(REPOMIX_VERSION), readFileS
 
 export function exclusion(path, mode, size) {
   const parts = path.split('/');
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Git paths containing control characters are deliberately refused.
   if (parts.some(p => !p || p === '.' || p === '..' || p.toLowerCase() === '.git') || /[\x00-\x1f\x7f\\]/u.test(path)) return 'unsafe-path';
   if (!['100644', '100755'].includes(mode)) return 'non-regular-git-object';
   if (parts.some(p => ['node_modules', 'dist', 'build', 'coverage', '.turbo', '.pnpm-store', 'test-results', 'playwright-report', 'artifacts', 'results', 'data', 'host-history', '.arcadia'].includes(p))) return 'generated-or-private-data';
@@ -210,7 +211,9 @@ function snapshot(root, sha, dest, executable, policyHash) {
     }
     emit('repomix.json', full);
     const parts = splitFiles(pack.files, sha);
-    parts.forEach((part, index) => emit('part-' + String(index + 1).padStart(4, '0') + '.json', part.content, part.scope));
+    for (const [index, part] of parts.entries()) {
+      emit('part-' + String(index + 1).padStart(4, '0') + '.json', part.content, part.scope);
+    }
     const manifest = { schemaVersion: 1, sourceSha: sha, policySha256: policyHash, repomixVersion: REPOMIX_VERSION,
       status: selection.partial ? 'partial' : 'ready', files: selection.included, excluded: selection.excluded, outputs };
     writeFileSync(join(dest, 'manifest.json'), json(manifest), { flag: 'wx' });

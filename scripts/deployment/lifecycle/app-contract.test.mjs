@@ -32,7 +32,7 @@ test('rootless Podman changes into the private service home after dropping privi
   const rootless = source.split('function rootlessPodman(args, options = {}) {')[1]
     ?.split('export function publicError(error) {')[0];
   assert.ok(rootless, 'the rootless Podman invocation must be present');
-  assert.ok(rootless.includes(`'/bin/bash', '-c', 'cd "$HOME" && exec "$@"'`),
+  assert.match(rootless, /'\/bin\/bash',\s*'-c',\s*'cd "\$HOME" && exec "\$@"'/u,
     'the private home chdir must happen after sudo switches to the rootless service UID');
   assert.ok(rootless.includes("cwd: '/'"), 'runner must start sudo from a traversable working directory');
   assert.doesNotMatch(rootless, /cwd:\s*home/u, 'runner cannot enter a 0700 service home before invoking sudo');
@@ -312,7 +312,7 @@ test('off-VM receipt wait outlasts the transfer limit and orphan rollback copies
   const inner = Number(control.match(/timeout: (\d+) \* 60_000/u)?.[1]);
   const outer = Number(lifecycle.match(/OFF_VM_RECEIPT_TIMEOUT_MS = \((\d+) \+ (\d+)\) \* 60_000/u)?.slice(1).reduce((a, b) => a * 1 + b * 1));
   assert.ok(inner >= 60 && outer > inner, 'the outer receipt wait must exceed the inner transfer kill limit');
-  assert.match(lifecycle, /'deploy-finish'[^\n]*\n[^\n]*timeout:OFF_VM_RECEIPT_TIMEOUT_MS/u);
+  assert.match(lifecycle, /command\(\s*backupControl,\s*\['deploy-finish'[^\]]*(?:\[\d+\][^\]]*)*\],\s*\{\s*inheritLock:\s*true,\s*timeout:\s*OFF_VM_RECEIPT_TIMEOUT_MS\b/u);
 });
 
 test('orphan rollback copies are cleared only when proven and otherwise retained, which the next deploy can then reuse', async () => {

@@ -1,6 +1,7 @@
 // Injected only into disposable benchmark pages. Never bundled into Core.
 export function installBrowserProbes() {
-  const metrics = window.__wave0 = { transactions: [], reads: [], reactCommits: [], longTasks: [], inputs: [] };
+  const metrics = { transactions: [], reads: [], reactCommits: [], longTasks: [], inputs: [] };
+  window.__wave0 = metrics;
   try { new PerformanceObserver(list => metrics.longTasks.push(...list.getEntries().map(e => ({ start: e.startTime, ms: e.duration })))).observe({ type: 'longtask', buffered: true }); } catch { /* explicit capability in output */ }
   let renderer = 0;
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {

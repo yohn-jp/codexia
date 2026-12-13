@@ -44,6 +44,7 @@ async function shutdown() {
       lockSampler?.stop(), fixture?.persistence.close(), assets && rm(assets, { recursive: true, force: true }),
     ]);
     const failure = results.find(result => result.status === 'rejected');
+    // biome-ignore lint/correctness/noUnsafeFinally: Cleanup failure must fail the benchmark even when server closure also fails.
     if (failure) throw failure.reason;
   }
 }

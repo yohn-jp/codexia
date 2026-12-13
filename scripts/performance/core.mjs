@@ -180,7 +180,8 @@ try {
   const cleanup = async (action) => {
     try { await action(); }
     catch (error) {
-      (report.cleanupErrors ??= []).push(error.message);
+      report.cleanupErrors ??= [];
+      report.cleanupErrors.push(error.message);
       report.status = 'failed';
       process.exitCode = 1;
     }

@@ -300,6 +300,7 @@ export function diagnoseDeviceFlowOutput(text) {
   }
   if (code === undefined) return { kind: 'TEXT_MISMATCH', bytes, detail: '"enter the code:" の後にコードが見つからない' };
   if (!DEVICE_CODE.test(code)) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: A device code containing an ASCII control character must be refused.
     const reason = /[\x00-\x1f\x7f]/u.test(code) ? '制御文字を含む' : /[^\x20-\x7e]/u.test(code) ? 'ASCII 以外を含む' : '長さが 64 文字を超える';
     return { kind: 'CODE_REJECTED', bytes, detail: `コード長 ${code.length}、${reason}` };
   }

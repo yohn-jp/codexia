@@ -107,6 +107,12 @@ async function scenarioResults(path, scenario) {
   return reports.length ? all : null;
 }
 
+function countStatuses(items) {
+  const counts = {};
+  for (const { status } of items) counts[status] = (counts[status] ?? 0) + 1;
+  return counts;
+}
+
 async function runOfficialScenario({ target, url, scenario, classification, reason, rawRoot, force = false }) {
   const label = scenario.replaceAll('/', '__');
   const directory = resolve(rawRoot, `${target}-${classification}-${label}`);
@@ -135,7 +141,7 @@ async function runOfficialScenario({ target, url, scenario, classification, reas
       discoveredToolNames: checks?.find(check => check.id === 'sep-2575-discover-capabilities-match-handlers')?.details?.response?.result?.tools?.map(tool => tool.name) ?? null,
     } : {}),
     ...(typeof toolCount === 'number' ? { toolCount } : {}),
-    checkCounts: (checks ?? []).reduce((counts, check) => ({ ...counts, [check.status]: (counts[check.status] ?? 0) + 1 }), {}),
+    checkCounts: countStatuses(checks ?? []),
     checks: checks?.map(({ id, status: checkStatus, errorMessage }) => ({ id, status: checkStatus, ...(errorMessage ? { error: errorMessage.slice(0, 600) } : {}) })) ?? null,
     ...(skipped ? { skipReason: result.stdout.slice(0, 400) } : {}),
   };
@@ -154,11 +160,10 @@ async function runOfficialMatrix(target, url, rawRoot) {
     }));
   }
   const eligibleRequiredPassed = required.every(item => item.status === 'SUCCESS' || item.status === 'SUCCESS_WITH_WARNINGS');
-  const counts = items => items.reduce((summary, item) => ({ ...summary, [item.status]: (summary[item.status] ?? 0) + 1 }), {});
   return {
     requirements: '2026-07-28',
-    required: { attempted: required.length, counts: counts(required), results: required },
-    unscored: { attempted: unscored.length, counts: counts(unscored), results: unscored },
+    required: { attempted: required.length, counts: countStatuses(required), results: required },
+    unscored: { attempted: unscored.length, counts: countStatuses(unscored), results: unscored },
     excluded: excludedScenarios,
     eligibleRequiredPassed,
     productProfile: evaluateProductProfile(required),

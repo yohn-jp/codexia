@@ -55,8 +55,8 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     apiEpoch: 1 };
   const oldIdentity = identity('a'.repeat(40), { version: '0.1.1' });
   const clockState = { value: Date.parse('2026-11-24T00:00:00.000Z') };
-  const clock = () => new Date(clockState.value += 1000);
-  const stamp = () => new Date(clockState.value += 400).toISOString();
+  const clock = () => { clockState.value += 1000; return new Date(clockState.value); };
+  const stamp = () => { clockState.value += 400; return new Date(clockState.value).toISOString(); };
 
   const world = { host: null, edge: null, calls: [] };
   const database = { state: 'initialized', clusterId: '123', schemaFingerprint, authState: 'ready', authSchemaSha256: schema, ownerBindingSha256: digest('d') };

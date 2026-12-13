@@ -25,12 +25,11 @@ test('a matching grant approves and prints nothing about the digest', async () =
 });
 
 test('the terminal ports pass question, impact and per-candidate detail through to the presentation', async () => {
-  let approved; let selected;
+  let selected;
   const approver = createTerminalApprover({ isTTY: true, input: {}, output: {} });
   assert.equal(typeof approver, 'function');
   const select = createTerminalSelector({ isTTY: true, presentation: { select: async request => { selected = request; return request.candidates[0]; } } });
   const detail = () => ['x'];
   await select({ id: 'a', title: 't', candidates: [{ id: '1' }], binding: {}, label: item => item.id, detail });
   assert.equal(selected.detail, detail);
-  void approved;
 });

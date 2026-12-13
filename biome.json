@@ -11,7 +11,7 @@
       "app/*.html",
       "modules/*/tests/*.html",
       "tests/e2e/**/*.html",
-      "!.agents/skills/**",
+      "!.agents/skills",
       "!**/dist",
       "!app/**/build",
       "!packages/**/build",
@@ -223,6 +223,14 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["scripts/performance/k6-scenarios.js"],
+      "javascript": { "globals": ["__ENV"] }
+    },
+    {
+      "includes": ["scripts/verification/artifacts/pages-smoke.mjs"],
+      "javascript": { "globals": ["RAW_NODES", "LEGEND", "nodesDS", "network"] }
+    },
     {
       "includes": [
         "tests/e2e/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",

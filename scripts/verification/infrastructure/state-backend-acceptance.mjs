@@ -64,6 +64,7 @@ let passphrase = '';
 const wrongPassphrase = randomBytes(48).toString('base64url');
 const marker = `MARKER-${randomBytes(12).toString('hex')}`;
 const controlMarker = `CONTROL-${randomBytes(12).toString('hex')}`;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: Strip literal ANSI terminal escapes from OpenTofu output.
 const strip = (text) => text.replace(/\u001b\[[0-9;]*m/g, '');
 const flat = (text) => text.replace(/[│╷╵]/g, ' ').replace(/\s+/g, ' ');
 const results = [];

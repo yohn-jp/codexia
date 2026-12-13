@@ -21,7 +21,7 @@ test('TERM=dumb selection retries invalid numbers and accepts only an explicit n
     await turn(); terminal.input.write('invalid\n'); await turn(); terminal.input.write('2\n');
     assert.equal(await selected, 'two');
     assert.match(terminal.rendered, /候補番号を入力してください/u);
-    assert.doesNotMatch(terminal.rendered, /\u001b\[/u);
+    assert.ok(!terminal.rendered.includes('\u001b['));
   } finally {
     terminal.input.destroy(); terminal.output.destroy();
     if (previous === undefined) delete process.env.TERM; else process.env.TERM = previous;
@@ -130,7 +130,7 @@ test('a terminal presentation renders grouped lines and the next operation witho
     terminal.ui.next('run を実行');
     assert.match(terminal.rendered, /a\n.*b/su);
     assert.match(terminal.rendered, /次の操作: run を実行/u);
-    assert.doesNotMatch(terminal.rendered, /\u001b\]0;/u);
+    assert.ok(!terminal.rendered.includes('\u001b]0;'));
   } finally { terminal.input.destroy(); terminal.output.destroy(); }
 });
 
@@ -149,7 +149,7 @@ test('select detail prints a numbered block per candidate in line mode and keeps
       assert.equal(await selected, 'b');
       assert.match(terminal.rendered, /1\. a\n\s+条件 a/u);
       assert.match(terminal.rendered, /2\. b — hint-b/u);
-      assert.doesNotMatch(terminal.rendered, /\u001b/u);
+      assert.ok(!terminal.rendered.includes('\u001b'));
     } finally { terminal.input.destroy(); terminal.output.destroy(); }
   });
 });
@@ -205,7 +205,7 @@ test('device shows URL, code, expiry, scopes and the re-run guidance on one line
   assert.match(rendered, /あと 5 分/u);
   assert.match(rendered, /account:read: 観測/u);
   assert.match(rendered, /codexia-bootstrap run を再実行/u);
-  assert.doesNotMatch(rendered, /\u001b/u);
+  assert.ok(!rendered.includes('\u001b'));
   input.destroy(); output.destroy();
 });
 

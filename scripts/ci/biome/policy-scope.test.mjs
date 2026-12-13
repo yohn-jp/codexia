@@ -143,7 +143,7 @@ test('the source inventory admits build and HTML inputs while excluding generate
   ]) {
     assert.ok(includes.includes(excluded), `${excluded} must remain excluded from the source inventory`);
   }
-  assert.ok(includes.includes('!.agents/skills/**'), 'Vendored skill scripts must remain outside Biome');
+  assert.ok(includes.includes('!.agents/skills'), 'Vendored skill scripts must remain outside Biome');
   assert.ok(!includes.includes('**/*'), 'The inventory must not expand to every repository file');
 });
 

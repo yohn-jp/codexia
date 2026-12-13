@@ -1,4 +1,5 @@
 (() => {
+  // biome-ignore lint/suspicious/noRedundantUseStrict: The generated pages load this as a classic script, not an ES module.
   'use strict';
   const button = document.querySelector('.cx-pages-menu-button');
   const navigation = document.querySelector('.cx-pages-navigation');

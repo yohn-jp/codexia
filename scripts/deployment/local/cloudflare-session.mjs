@@ -202,6 +202,7 @@ function terminalJson(value) {
 }
 
 /** Visible, wrap-friendly rendering of an untrusted string: control and formatting characters become code point escapes. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: Escape control and formatting characters in untrusted display text.
 const visible = (value) => String(value).replace(/[\u0000-\u001f\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
   (character) => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'));
 const quoted = (value) => `「${visible(value)}」`;

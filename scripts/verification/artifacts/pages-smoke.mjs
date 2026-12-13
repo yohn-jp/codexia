@@ -120,8 +120,8 @@ async function assertVisibleCopyableSha(page, selector, expected, label) {
   const result = await locator.evaluate(element => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
-    let text, index = 0;
-    while ((text = walker.nextNode())) {
+    let index = 0;
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
       const clips = [];
       let notRendered = getComputedStyle(text.parentElement).visibility !== 'visible';
       let transparent = false;

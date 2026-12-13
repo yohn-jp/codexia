@@ -364,7 +364,8 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   // Target configuration is a separate step from Release verification: nothing here depends on the Release beyond its
   // having been verified first. Idempotent; `cloudflare.select()` calls it when the session has not.
   let configured = null;
-  const configureTarget = () => configured ??= (async () => {
+  const configureTarget = () => {
+    configured ??= (async () => {
     const asked = ['public-origin', 'management-hostname'].filter(flag => values[flag] === undefined);
     ui.step?.('公開先の設定（公開 FQDN と管理用ホスト名）');
     if (!nonInteractive && asked.length) {
@@ -383,7 +384,9 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       placeholder: 'ssh.example.org', validate: value => hostnameError(value.trim().toLowerCase()) })).trim().toLowerCase();
     state.origin = new URL(approvedOrigin);
     ui.notice(`公開先: 公開 FQDN ${state.origin.hostname} / 管理用 ${managementHostname}`);
-  })();
+    })();
+    return configured;
+  };
 
   let inventory = null;
   let stageRuns = 0;

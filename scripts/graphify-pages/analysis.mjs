@@ -18,6 +18,7 @@ function safeLabel(value) {
 export function repositoryPath(value) {
   if (typeof value !== 'string') return null;
   const path = value.replaceAll('\\', '/').replace(/^\.\//, '');
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Repository paths containing control characters must be refused.
   if (!path || path.startsWith('/') || path.includes('//') || path.split('/').some(p => !p || p === '.' || p === '..') || /[\x00-\x1f\x7f]/.test(path)) return null;
   return path;
 }

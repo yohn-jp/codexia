@@ -178,7 +178,7 @@ function reportVerdict(ui, result, diagnostics) {
     if (state !== 'NOT_RUN' || !ui.step) ui.notice(`${PHASE_NAME[phase] ?? phase}  ${state}${result.errors[phase] && !result.failures?.[phase]?.diagnostic ? ` — ${redactText(result.errors[phase])}` : ''}`);
     const failure = result.failures?.[phase];
     const described = failure?.diagnostic ? describeFailure({ code: failure.code, diagnostic: failure.diagnostic }) : null;
-    if (described) (ui.lines ?? (lines => lines.forEach(line => ui.notice(line))))([...described.lines, `次の操作: ${described.next}`]);
+    if (described) showLines(ui, [...described.lines, `次の操作: ${described.next}`]);
     diagnostics?.record({ id: `phase.${phase}`, stage: phase, status: state, reason: state === 'VERIFIED' ? 'PHASE_VERIFIED' : state === 'NOT_RUN' ? 'PHASE_NOT_RUN'
       : reasonOf(failure, state === 'UNKNOWN' ? 'PHASE_STATE_UNKNOWN' : 'PHASE_FAILED'), detail: described ? described.lines.join(' / ') : result.errors[phase] ?? '',
       expected: 'フェーズ固有の収束条件', observed: state,
@@ -553,8 +553,9 @@ export async function runLocalBootstrap({ command, deps }) {
       }
       const failure = describeFailure(error);
       if (failure.reason === 'RELEASE_SIGNATURE_INVALID') releaseAction = failure.next;
-      ui.error ? ui.error('失敗') : ui.notice('失敗');
-      (ui.lines ?? (lines => lines.forEach(line => ui.notice(line))))([...failure.lines, `次の操作: ${failure.next}`]);
+      if (ui.error) ui.error('失敗');
+      else ui.notice('失敗');
+      showLines(ui, [...failure.lines, `次の操作: ${failure.next}`]);
       diagnostics?.record({ id: 'session', stage: 'session', status: 'FAILED', reason: failure.reason, detail: failure.lines.join(' / '),
         impact: failure.impact, next: failure.next, evidence: failure.evidence });
       return EXIT.FAILED;

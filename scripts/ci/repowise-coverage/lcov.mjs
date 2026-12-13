@@ -25,6 +25,7 @@ export function validateLcov(report, repositoryRoot) {
     if (line.startsWith('SF:')) {
       assert.equal(current, null, 'LCOV source record is nested');
       const source = line.slice(3);
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: LCOV source paths containing control characters are deliberately refused.
       assert.ok(source && !/[\u0000-\u001f\u007f]/u.test(source) && !path.isAbsolute(source) && !source.includes('\\') && !source.split('/').includes('..'),
         'LCOV source path is absolute or unsafe');
       assert.ok(isReportableSource(source), 'LCOV source is outside the documented runtime coverage scope');
@@ -50,13 +51,10 @@ export function validateLcov(report, repositoryRoot) {
         sanitized.push(`LF:${current.lines.size}`, `LH:${hitCount}`, 'end_of_record');
       }
       current = null;
-    } else if (/^(?:FN|FNDA|FNF|FNH|BRDA|BRF|BRH):/u.test(line) || line.startsWith('TN:')) {
-      // Drop function names and branch metadata. The upload contains line counts only.
-      continue;
-    } else if (/^(?:LF|LH):\d+$/u.test(line)) {
-      // Recompute line summaries from DA records so the exported report has one source of truth.
-      continue;
-    } else throw new Error('Repowise report contains an unsupported LCOV record');
+    } else if (!/^(?:FN|FNDA|FNF|FNH|BRDA|BRF|BRH|TN):/u.test(line) && !/^(?:LF|LH):\d+$/u.test(line)) {
+      throw new Error('Repowise report contains an unsupported LCOV record');
+    }
+    // Drop function and branch metadata; line summaries are recomputed from DA records.
   }
   assert.equal(current, null, 'LCOV report ended with an incomplete source record');
   assert.ok(sourceFiles.length > 0 && new Set(sourceFiles).size === sourceFiles.length, 'LCOV report has no unique source paths');

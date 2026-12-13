@@ -25,7 +25,8 @@ const DEFERRED_SETTLE_MS = 2600;
 const TYPED = 40, MOVES = 40, SELECTS = 40;
 
 function installRenderProbe() {
-  const probe = window.__render = { commits: [], renders: {}, active: false, longTasks: [], inputs: [], requests: [] };
+  const probe = { commits: [], renders: {}, active: false, longTasks: [], inputs: [], requests: [] };
+  window.__render = probe;
   const PERFORMED_WORK = 1;
   const nameOf = type => !type ? '#host' : typeof type === 'string' ? type
     : type.displayName || type.name || (type.render && (type.render.displayName || type.render.name)) ||

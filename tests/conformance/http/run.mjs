@@ -183,7 +183,10 @@ try {
       ...(fixture ? [fixture.close()] : []),
     ]);
     const rejected = cleanup.find(result => result.status === 'rejected');
-    if (rejected?.status === 'rejected') throw rejected.reason;
+    if (rejected) {
+      failed = true;
+      report.cleanupError = safeError(rejected.reason);
+    }
   } catch (error) {
     failed = true;
     report.cleanupError = safeError(error);

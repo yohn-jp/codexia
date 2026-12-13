@@ -18,8 +18,10 @@ const proof = assertRuntimeContinuity({
   checkpoint, expectedImageId: evidence.candidates?.[role]?.imageId, current, previous,
 });
 report.observations ||= {};
-(report.observations.continuity ||= []).push({ checkpoint, ...current });
-(report.observations.continuityPolicy ||= []).push({
+report.observations.continuity ||= [];
+report.observations.continuityPolicy ||= [];
+report.observations.continuity.push({ checkpoint, ...current });
+report.observations.continuityPolicy.push({
   checkpoint, dlvIds: proof.dlvIds, policySha256: proof.policySha256,
   sourceSha: report.sourceSha, runId: report.runId, runAttempt: report.runAttempt,
 });

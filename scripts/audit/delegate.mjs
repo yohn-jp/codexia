@@ -127,8 +127,8 @@ function emit(dir, name, content, outputs) {
 }
 
 export function renderReviewIndex(sha, rows) {
-  const escape = value => String(value).replace(/[&<>"]/gu, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
-  const files = rows.map(row => '<li><span class="cx-pages-code">' + escape(row.path) + '</span><span class="cx-pages-badge" data-state="info">' + escape(row.status) + '</span></li>').join('');
+  const escapeHtml = value => String(value).replace(/[&<>"]/gu, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+  const files = rows.map(row => '<li><span class="cx-pages-code">' + escapeHtml(row.path) + '</span><span class="cx-pages-badge" data-state="info">' + escapeHtml(row.status) + '</span></li>').join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gemini review ' + sha + '</title></head><body><main><div class="cx-pages-container cx-pages-main">' +
     '<header class="cx-pages-hero"><h1>Gemini review input</h1><p class="cx-pages-lede">OCR-selected source files, rules, and diffs for a manual review.</p>' +
     '<div class="cx-pages-meta"><span class="cx-pages-meta-label">Source SHA</span><code class="cx-pages-code">' + sha + '</code><span class="cx-pages-badge" data-state="info">' + rows.length + ' files selected</span></div>' +

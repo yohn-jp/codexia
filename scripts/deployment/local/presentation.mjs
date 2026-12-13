@@ -1,6 +1,7 @@
 import * as p from '../../ci/evidence/terminal-prompts.mjs';
 import readline from 'node:readline';
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: Strip terminal control characters from untrusted terminal text.
 const safe = value => String(value).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, ' ');
 const oneLine = value => safe(value).replace(/\s+/gu, ' ').trim();
 const cleanLines = lines => lines.map(line => oneLine(line));
@@ -122,7 +123,7 @@ export function createTerminalPresentation({ input = process.stdin, output = pro
       if (lineMode()) {
         output.write(`\n${oneLine(title)}\n${cleanLines(details).map(line => `  ${line}`).join('\n')}${details.length ? '\n' : ''}`);
         for (const block of blocks) output.write(`\n  ${block.heading}\n${block.lines.map(line => `      ${line}`).join('\n')}${block.lines.length ? '\n' : ''}`);
-        options.forEach((option, index) => output.write(`  ${index + 1}. ${option.label}${option.hint ? ` — ${option.hint}` : ''}\n`));
+        options.forEach((option, index) => { output.write(`  ${index + 1}. ${option.label}${option.hint ? ` — ${option.hint}` : ''}\n`); });
         while (true) {
           const answer = await askLine(input, output, `番号を選択（空欄で取消）: `, signal);
           if (answer === null || answer.trim() === '') return null;

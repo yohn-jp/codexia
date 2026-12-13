@@ -93,7 +93,7 @@ export function publicError(error) {
     .replace(/(?:Bearer\s+)[A-Za-z0-9._-]+/giu, 'Bearer [REDACTED]').slice(0, 1200);
 }
 let github;
-function octokit() { return github ??= createGitHubOctokit({ token, timeout: 20_000 }); }
+function octokit() { github ??= createGitHubOctokit({ token, timeout: 20_000 }); return github; }
 async function readBackendInventory(endpoint, key, parameters = {}) {
   const { owner, repo } = target();
   if (endpoint === 'actions/runs') return paginateActionsInventory(octokit(),
