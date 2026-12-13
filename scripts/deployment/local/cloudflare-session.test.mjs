@@ -93,13 +93,16 @@ else if (has('zero-trust', 'access', 'policies', 'get')) done(0, JSON.stringify(
 else if (has('accounts', 'tokens', 'permission-groups', 'list')) done(0, JSON.stringify(CFG.catalog));
 else if (has('accounts', 'tokens', 'list')) done(0, S.listMalformed ? JSON.stringify([{ foo: 1 }]) : JSON.stringify(state.tokens.filter((t) => t.status !== 'deleted').map(plain)));
 else if (has('accounts', 'tokens', 'create')) {
+  if (S.createRejected) { done(1, '', '┌ APIError\\n│ PRIVATE_FIXTURE_MARKER\\n│ 403 Forbidden · HTTP /accounts/fixture/tokens\\n└'); return; }
   const id = crypto.randomBytes(16).toString('hex');
   const value = 'cfut_' + crypto.randomBytes(16).toString('hex');
   const policies = JSON.parse(flag('--policies'));
   const notBefore = new Date().toISOString();
   state.tokens.push({ id, name: flag('--name'), value, status: 'active', expires_on: flag('--expires-on'), not_before: notBefore, policies });
   const returned = S.tamperCreate ? [{ effect: 'allow', permission_groups: [{ id: CFG.catalog[0].id }], resources: { ['com.cloudflare.api.account.' + CFG.accountId]: '*' } }] : policies;
-  if (S.createLost) { done(1, '', 'HTTP 502 bad gateway'); return; }
+  if (S.createLost) { done(1, '', 'CLI failure PRIVATE_FIXTURE_MARKER'); return; }
+  if (S.createApiFailed) { done(1, '', '┌ APIError\\n│ PRIVATE_FIXTURE_MARKER\\n│ 502 Bad Gateway\\n└'); return; }
+  if (S.createNotJson) { done(0, 'PRIVATE_FIXTURE_MARKER'); return; }
   done(0, JSON.stringify({ id, value, name: S.createNameMismatch ? 'other-name' : flag('--name'), status: 'active', expires_on: flag('--expires-on'), not_before: notBefore, policies: returned }));
 }
 else if (has('accounts', 'tokens', 'verify')) {
@@ -726,18 +729,34 @@ describe('revocation evidence and token tracking', () => {
     assert.ok((await h.state()).tokens.every(t => t.status === 'deleted'));
   });
 
-  it('a lost create response is reported with the residual check and never deletes a token by name', async () => {
-    const h = await harness({ createLost: true });
-    await targeted(h);
-    await assert.rejects(
-      h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }),
-      (/** @type {any} */ e) => e.code === 'ISSUE_FAILED',
-    );
-    const result = await closeResult(h);
-    assert.equal(result.unknown.length, 1);
-    assert.match(result.unknown[0], /id不明/);
-    assert.equal((await h.calls('accounts tokens delete')).length, 0, 'no token is deleted by name');
-    assert.match(h.notices.join('\n'), /残存している可能性/);
+  it('disambiguates unsuccessful create output, never retries or deletes by name, and checks for residual tokens', async t => {
+    const cases = [
+      { scenario: { createLost: true }, code: 'ISSUE_FAILED', message: /確認できませんでした/, found: true },
+      { scenario: { createRejected: true }, code: 'ISSUE_REJECTED', message: /拒否.*HTTP 403/, found: false },
+      { scenario: { createApiFailed: true }, code: 'ISSUE_API_FAILED', message: /サーバーエラー.*HTTP 502/, found: true },
+      { scenario: { createNotJson: true }, code: 'ISSUE_RESULT_INVALID', message: /有効な JSON/, found: true },
+    ];
+    for (const { scenario, code, message, found } of cases) {
+      await t.test(code, async () => {
+        const h = await harness(scenario);
+        await targeted(h);
+        await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), error => {
+          const e = /** @type {{ code: string, message: string }} */ (error);
+          assert.equal(e.code, code);
+          assert.match(e.message, message);
+          assert.doesNotMatch(e.message, /PRIVATE_FIXTURE_MARKER|\/accounts\/fixture/);
+          return true;
+        });
+        const result = await closeResult(h);
+        assert.equal(result.unknown.length, 1);
+        assert.match(result.unknown[0], /id不明/);
+        assert.equal((await h.calls('accounts tokens create')).length, 1);
+        assert.equal((await h.calls('accounts tokens delete')).length, 0, 'no token is deleted by name');
+        const output = h.notices.join('\n');
+        assert.doesNotMatch(output, /PRIVATE_FIXTURE_MARKER|\/accounts\/fixture/);
+        assert.match(output, found ? /残存している可能性/ : /残存は一覧で見つかりませんでした/);
+      });
+    }
   });
 });
 

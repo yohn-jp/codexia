@@ -907,13 +907,24 @@ export function createCloudflareSession({
           ['accounts', 'tokens', 'create', '--name', name, '--expires-on', expiresIso, '--policies', JSON.stringify(policies)],
           { accountId, ...UNINTERRUPTIBLE },
         );
-      } catch {
-        // The response was lost: the token id is unknown. Never delete another session's token by name; report it at close.
+      } catch (error) {
+        // The id is unknown for every failure: keep the residual lookup even when cf reports a rejection.
+        // A failed call is not permission to repeat creation or delete by name.
         lostIssues.push({ name, accountId, expiresIso });
-        throw fail(
-          'ISSUE_FAILED',
-          `Cloudflare が ${name} の発行を確認できませんでした。残存トークンを確認してください（失効できない場合は期限 ${expiresIso} まで有効）`,
-        );
+        const residual = `残存トークンを確認してください（失効できない場合は期限 ${expiresIso} まで有効）`;
+        if (error instanceof CfRuntimeError) {
+          const status = error.httpStatus;
+          const http = typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? `（HTTP ${status}）` : '';
+          if (error.code === 'CF_REJECTED')
+            throw fail('ISSUE_REJECTED', `Cloudflare が ${name} の発行を拒否したと cf が報告しました${http}。${residual}`);
+          if (error.code === 'CF_API_FAILED')
+            throw fail('ISSUE_API_FAILED', `Cloudflare API が ${name} の発行でサーバーエラーを返しました${http}。${residual}`);
+          if (error.code === 'CF_RESULT_INVALID')
+            throw fail('ISSUE_RESULT_INVALID', `cf が ${name} の発行結果を有効な JSON として返しませんでした。${residual}`);
+          if (error.code === 'CF_TIMEOUT')
+            throw fail('ISSUE_FAILED', `cf の期限超過により ${name} の発行結果を確認できませんでした。${residual}`);
+        }
+        throw fail('ISSUE_FAILED', `cf が ${name} の発行結果を確認できませんでした。${residual}`);
       }
       const createdId = isObject(created) && typeof created.id === 'string' && HEX32.test(created.id) ? created.id : null;
       const value = isObject(created) && typeof created.value === 'string' ? created.value : '';

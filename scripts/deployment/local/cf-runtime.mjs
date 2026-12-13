@@ -37,11 +37,13 @@ export class CfRuntimeError extends Error {
   /**
    * @param {string} code
    * @param {string} message
+   * @param {number} [httpStatus] status from the pinned CLI HTTP error footer; no raw output
    */
-  constructor(code, message) {
+  constructor(code, message, httpStatus) {
     super(message);
     this.name = 'CfRuntimeError';
     this.code = code;
+    this.httpStatus = httpStatus;
   }
 }
 
@@ -374,7 +376,7 @@ export function diagnoseDeviceFlowOutput(text) {
  * @param {(diagnosis: ReturnType<typeof diagnoseDeviceFlowOutput>) => void} [options.onDeviceStall] called once when no Device Flow notice was recognized after `deviceWaitMs`
  * @param {number} [options.deviceWaitMs]
  * @param {AbortSignal} [options.signal] aborting kills the child; the result resolves only after the child has exited
- * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, spawnFailed: boolean, aborted: boolean }>}
+ * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, apiStatus: number | null, spawnFailed: boolean, aborted: boolean }>}
  */
 export function runChild({
   spawn,
@@ -424,9 +426,13 @@ export function runChild({
       const stdout = Buffer.concat(out).toString('utf8');
       out.length = 0;
       const rejected = /http 40[13]|unauthorized|forbidden/i.test(errTail);
+      // Pinned cf uses a NO_COLOR APIError block with a status footer. Keep
+      // only its three-digit status, never server notes, URL, or CLI text.
+      const status = /^┌ APIError\r?\n(?:│[^\r\n]*\r?\n)*│ ([45][0-9]{2})(?: [^\r\n]*)?\r?\n└\r?$/mu.exec(errTail)?.[1];
+      const apiStatus = status === undefined ? null : Number(status);
       errTail = '';
       signal?.removeEventListener('abort', onAbort);
-      resolve({ code, stdout, timedOut, overflow, rejected, spawnFailed, aborted });
+      resolve({ code, stdout, timedOut, overflow, rejected, apiStatus, spawnFailed, aborted });
     };
     const kill = () => {
       try {
@@ -712,6 +718,13 @@ export async function prepareCfRuntime({
       if (result.timedOut) throw new CfRuntimeError('CF_TIMEOUT', 'cf の呼出しが期限内に完了しませんでした');
       if (result.spawnFailed) throw new CfRuntimeError('CF_COMMAND_FAILED', 'cf を起動できませんでした');
       if (result.code !== 0) {
+        if (args[0] === 'accounts' && args[1] === 'tokens' && args[2] === 'create' && result.apiStatus !== null) {
+          throw new CfRuntimeError(
+            result.apiStatus >= 500 ? 'CF_API_FAILED' : 'CF_REJECTED',
+            'cf が Account API Token 発行エラーを報告しました',
+            result.apiStatus,
+          );
+        }
         if (result.rejected)
           throw new CfRuntimeError('CF_REJECTED', 'Cloudflare が要求を拒否しました（対象アカウントと権限を確認してください）');
         throw new CfRuntimeError('CF_COMMAND_FAILED', 'cf が要求を完了できませんでした');
