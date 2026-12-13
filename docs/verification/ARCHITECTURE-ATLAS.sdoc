@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 図はカテゴリと検索語で絞り込める。
 画面 ID に対応する操作台帳がある場合は、実装と設計目標の記載を SHA 固定の表の行と共に表示する。
-関連実装ファイルへの Code Map リンクは、同じ SHA の索引に対象パスがある場合に表示する。
+関連実装ファイルは、図の設計メタデータにあるパスから、Atlas と同じコミット SHA に固定した GitHub ソースへリンクする。リンクは実装受入の証拠ではない。
 版不一致、索引外、確認できない状態はビューアー上で確認できる。
 <<<
 
@@ -59,7 +59,7 @@ node scripts/architecture-diagrams/smoke.mjs "$SITE/architecture" "$PLAYWRIGHT_C
 ```
 
 生成物は `$SITE/architecture/` の `index.html`、`atlas.js`、`atlas.css`、`manifest.json`、`likec4/` の bundle とライセンス、`svg/` の Mermaid 出力。
-ブラウザースモークは公開物の外に画像を保存し、LikeC4 と Mermaid の描画、検索、キーボード操作、拡大、再読込、Graphify データ欠損時の表示を確認する。
+ブラウザースモークは公開物の外に画像を保存し、LikeC4 と Mermaid の描画、検索、キーボード操作、拡大、再読込、関連ソースリンクが Atlas と同じコミット SHA に固定されることを確認する。
 PR では統合サイトを `repository-audit-preview` に保存する。
 
 一つでも Mermaid の構文エラー、SVG 生成失敗、未読込、実ブラウザーエラーがあれば、Pages 成果物を成功として公開しない。PR プレビュー成功は main への統合や本番運用を示さない。

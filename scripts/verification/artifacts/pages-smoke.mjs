@@ -10,7 +10,7 @@ assert.ok(site && playwright && chromiumPath, 'Usage: pages-smoke.mjs SITE PLAYW
 
 const root = resolve(site);
 const prefix = '/codexia/';
-const destinations = ['architecture/', 'api/', 'graph/', 'ci/', 'security/', 'audit/'];
+const destinations = ['architecture/', 'api/', 'ci/', 'security/', 'audit/'];
 const viewports = [
   { width: 1440, height: 900 },
   { width: 768, height: 1024 },
@@ -46,7 +46,6 @@ const server = createServer(async (request, response) => {
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(resolve(playwright));
-const source = JSON.parse(await readFile(resolve(root, 'graph/source.json'), 'utf8'));
 const atlas = JSON.parse(await readFile(resolve(root, 'architecture/manifest.json'), 'utf8'));
 const audit = JSON.parse(await readFile(resolve(root, 'manifest.json'), 'utf8'));
 const pagesManifest = JSON.parse(await readFile(resolve(root, 'site-manifest.json'), 'utf8'));
@@ -55,11 +54,9 @@ assert.ok(apiManifest, 'Pages site manifest must include Scalar provenance');
 assert.equal(apiManifest.sourceSha, pagesManifest.sourceSha, 'Scalar must match the Pages source SHA');
 const diagram = atlas.diagrams.find(item => item.id === 'admin-5');
 assert.ok(diagram, 'Established Atlas #admin-5 deep link must be in the manifest');
-assert.equal(source.sourceSha, atlas.sourceSha);
-const indexedFiles = new Set(source.files.map(file => file.path));
-const relatedDiagram = atlas.diagrams.find(item => item.implementationPaths?.some(path => indexedFiles.has(path)));
-assert.ok(relatedDiagram, 'Expected at least one Atlas diagram with same-SHA source evidence');
-const relatedFile = relatedDiagram.implementationPaths.find(path => indexedFiles.has(path));
+const relatedDiagram = atlas.diagrams.find(item => item.implementationPaths?.length);
+assert.ok(relatedDiagram, 'Expected an Atlas diagram with implementation paths');
+const relatedFile = relatedDiagram.implementationPaths[0];
 
 // Check the rendered heading against its effective ancestor background, including
 // transparent layers, so a mixed Scalar/portal theme cannot pass the smoke test.
@@ -449,100 +446,10 @@ try {
     await page.goto(base + 'architecture/#' + relatedDiagram.id);
     const evidence = page.locator('#implementation-evidence');
     await expandContainingDisclosure(evidence);
-    const architectureLink = evidence.locator(`a[href="../graph/?file=${encodeURIComponent(relatedFile)}"]`);
-    await architectureLink.press('Enter');
-    await page.waitForURL(url => url.pathname === prefix + 'graph/' && url.searchParams.get('file') === relatedFile);
-    await page.waitForFunction(path => document.querySelector('#selected-path')?.textContent === path, relatedFile);
-
-    assert.ok(source.files?.length, 'Graph source metadata must contain indexed paths');
-    const graphLink = new URL('graph/', base);
-    const { path: firstFile } = source.files[0];
-    graphLink.searchParams.set('file', firstFile);
-    await page.goto(graphLink.href);
-    await page.reload();
-    await page.waitForFunction(path => document.querySelector('#selected-path')?.textContent === path, firstFile);
-    const graphSearch = page.locator('#search');
-    await expandContainingDisclosure(graphSearch);
-    await graphSearch.fill(firstFile);
-    const selection = page.locator('#file-list .file-button[aria-current="true"]');
-    await selection.waitFor();
-    assert.equal(new URL(page.url()).searchParams.get('file'), firstFile);
-    await page.locator('#direction').selectOption('outgoing');
-    await page.locator('#depth').selectOption('3');
-    assert.ok(await page.locator('#neighbor-graph').isVisible());
-    await assertReflow(page, 'Graphify multihop');
-    await capture('graph-selected');
-    const community = await page.request.get(new URL('graph/communities.html', base).href);
-    assert.equal(community.status(), 200);
-    assert.match(await community.text(), /<html\b/iu);
-    if (viewport.width > 1000) {
-      await page.goto(new URL('graph/communities.html', base).href);
-      const communityData = await page.locator('#cx-community-data').textContent().then(JSON.parse);
-      assert.equal(communityData.sourceSha, source.sourceSha);
-      assert.equal(
-        new Set(communityData.groups.map(group => group.displayName)).size,
-        communityData.groups.length,
-        'Overview names must distinguish communities',
-      );
-      assert.ok(
-        communityData.groups.some(group => group.context && group.displayName !== group.name),
-        'Hub labels must include source context',
-      );
-      const named = communityData.groups.find(group => group.members.length && group.name !== 'Community ' + group.id);
-      assert.ok(named, 'At least one indexed community must have a Graphify hub label');
-      const overview = await page.evaluate(id => {
-        const node = RAW_NODES.find(n => n.community === id);
-        const legendIndex = LEGEND.findIndex(entry => entry.cid === id);
-        return {
-          aggregated: node?.member_count != null,
-          label: node && nodesDS.get(node.id).label,
-          legend: document.querySelectorAll('#legend .legend-label')[legendIndex]?.textContent,
-        };
-      }, named.id);
-      if (overview.aggregated) assert.equal(overview.label, named.displayName);
-      assert.equal(overview.legend, named.displayName);
-      const target = await page.evaluate(id => {
-        network.stopSimulation();
-        const node = RAW_NODES.find(n => n.community === id);
-        if (!node) throw Error('Native graph is missing the community');
-        const position = network.getPositions([node.id])[node.id];
-        network.moveTo({ position, scale: 1, animation: false });
-        return network.canvasToDOM(position);
-      }, named.id);
-      const canvas = await page.locator('#graph canvas').boundingBox();
-      assert.ok(canvas, 'Graphify native canvas must be visible');
-      await page.mouse.click(canvas.x + target.x, canvas.y + target.y);
-      const inspector = page.locator('#cx-community-dialog');
-      await inspector.waitFor({ state: 'visible' });
-      assert.ok(await page.locator('#cx-community-graph canvas').isVisible(), 'Selected members must render as an internal graph');
-      assert.equal(new URL(page.url()).searchParams.get('community'), String(named.id));
-      assert.match(await page.locator('#cx-community-title').textContent(), /#\d+/);
-      await page.reload();
-      await inspector.waitFor({ state: 'visible' });
-      await page.locator('#cx-edge-direction').selectOption('outgoing');
-      const outgoing = communityData.edges.filter(
-        ([from, to]) => communityData.nodes[from].community === named.id && communityData.nodes[to].community !== named.id,
-      );
-      assert.equal(await page.locator('#cx-community-edges a').count(), 2 * Math.min(60, outgoing.length));
-      if (outgoing.length)
-        assert.ok((await page.locator('#cx-community-edges li').first().textContent()).includes('[' + outgoing[0][3] + ']'));
-      const memberLink = page.locator('#cx-community-members a').first();
-      const memberURL = new URL(await memberLink.getAttribute('href'), page.url());
-      assert.ok(source.files.some(file => file.path === memberURL.searchParams.get('file')));
-      await capture('graph-community');
-      await memberLink.click();
-      await page.waitForURL(
-        url => url.pathname === prefix + 'graph/' && url.searchParams.get('file') === memberURL.searchParams.get('file'),
-      );
-      await page.goBack();
-      await inspector.waitFor({ state: 'visible' });
-      await page.locator('#cx-community-close').click();
-      assert.equal(new URL(page.url()).searchParams.has('community'), false);
-      await page.locator('#cx-community-open').press('Enter');
-      await inspector.waitFor({ state: 'visible' });
-      await page.keyboard.press('Escape');
-      await inspector.waitFor({ state: 'hidden' });
-    }
+    const architectureLink = evidence.locator('a').first();
+    await architectureLink.waitFor();
+    const relatedHref = `https://github.com/yohn-jp/codexia/blob/${atlas.sourceSha}/${relatedFile.split('/').map(encodeURIComponent).join('/')}`;
+    assert.equal(await architectureLink.getAttribute('href'), relatedHref, 'Atlas links to the same-commit source');
 
     const main = audit.branches.find(branch => branch.branch === 'main');
     assert.ok(main && ['ready', 'partial'].includes(audit.snapshots[main.sha]?.status));
@@ -592,9 +499,7 @@ try {
         await assertReflow(page, `${url.slice(base.length) || 'Portal'} with 200% text`);
         assert.ok(await page.getByRole('heading', { level: 1 }).first().isVisible());
         if (viewport.width === 320 && url === base) {
-          await assertVisibleCopyableSha(page, '.cx-pages-source-line code', source.sourceSha, 'Portal source SHA at 200%');
-        } else if (viewport.width === 320 && url === base + 'graph/') {
-          await assertVisibleCopyableSha(page, '.cx-pages-mode code', source.sourceSha, 'Code Map source SHA at 200%');
+          await assertVisibleCopyableSha(page, '.cx-pages-source-line code', atlas.sourceSha, 'Portal source SHA at 200%');
         } else if (viewport.width === 320 && url === snapshotUrl.href) {
           await assertVisibleCopyableSha(page, '.cx-pages-hero .cx-pages-meta code', main.sha, 'Snapshot source SHA at 200%');
         }

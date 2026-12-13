@@ -22,7 +22,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     '.svg': 'image/svg+xml',
   };
   const atlasManifest = JSON.parse(await readFile(resolve(root, 'manifest.json'), 'utf8'));
-  const relatedPaths = [...new Set(atlasManifest.diagrams.flatMap(diagram => diagram.implementationPaths ?? []))];
   const directories = [
     ['/architecture/', root],
     ['/pages-ui/', resolve(root, '../pages-ui')],
@@ -31,25 +30,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const server = createServer(async (req, res) => {
     try {
       const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
-      if (pathname === '/graph/source.json') {
-        const mode = process.env.ATLAS_GRAPH_MODE ?? 'match';
-        if (mode === 'unavailable') {
-          res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"unavailable"}');
-          return;
-        }
-        res.writeHead(200, { 'content-type': 'application/json' }).end(
-          JSON.stringify({
-            sourceSha: mode === 'mismatch' ? '0'.repeat(40) : atlasManifest.sourceSha,
-            generator: 'graphifyy',
-            mode: 'code-only',
-            stats: {},
-            coverage: {},
-            relations: [],
-            files: relatedPaths.map(path => ({ path })),
-          }),
-        );
-        return;
-      }
       const matched = directories.find(([prefix]) => pathname.startsWith(prefix));
       if (!matched) {
         res.writeHead(404).end();
@@ -189,8 +169,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await page.locator('#evidence-details > summary').focus();
     await page.keyboard.press('Enter');
     assert.equal(await page.locator('#evidence-details').evaluate(el => el.open), true, 'Evidence disclosure must open from the keyboard');
-    await page.locator('#graph-state[data-state="match"]').waitFor();
-    assert.match(await page.locator('#graph-state').textContent(), /同じSHA/u);
     assert.ok(
       (await page.locator('#implementation-evidence a').count()) > 0,
       'Same-SHA source links should be available in the evidence disclosure',
@@ -202,44 +180,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await page.locator('#implementation-evidence a').first().waitFor();
     assert.equal(
       await page.locator('#implementation-evidence a').first().getAttribute('href'),
-      '../graph/?file=' + encodeURIComponent('app/src/launcher.tsx'),
+      `https://github.com/yohn-jp/codexia/blob/${atlasManifest.sourceSha}/app/src/launcher.tsx`,
     );
-    assert.match(await page.locator('#graph-state').textContent(), /同じSHA/u);
-
-    await page.route('**/graph/source.json', route =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          sourceSha: '0'.repeat(40),
-          generator: 'graphifyy',
-          mode: 'code-only',
-          stats: {},
-          coverage: {},
-          relations: [],
-          files: relatedPaths.map(path => ({ path })),
-        }),
-      }),
-    );
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.locator('#evidence-details > summary').click();
-    await page.locator('#graph-state[data-state=\"mismatch\"]').waitFor();
-    assert.match(await page.locator('#graph-state').textContent(), /異なるSHA|別のSHA/u);
-    assert.equal(await page.locator('#implementation-evidence a').count(), 0, 'Mismatched Graph SHA must not produce source links');
-    await page.unroute('**/graph/source.json');
-
-    await page.route('**/graph/source.json', route =>
-      route.fulfill({
-        status: 503,
-        contentType: 'application/json',
-        body: '{\"error\":\"unavailable\"}',
-      }),
-    );
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.locator('#evidence-details > summary').click();
-    await page.locator('#graph-state[data-state=\"unavailable\"]').waitFor();
-    assert.match(await page.locator('#implementation-evidence').textContent(), /利用できない/u);
-    await page.unroute('**/graph/source.json');
 
     const previousSelection = new URL(page.url()).hash;
     await page.locator('#diagram-query').fill('no-result-xyzz');
