@@ -75,16 +75,6 @@ function publicExactRuns(items, testIds, execution, caseById) {
 }
 
 const TRACE_INPUTS = [
-  'docs/architecture/DOCUMENTATION-AUTHORITY.sdoc',
-  'docs/architecture/MCP-V2-MIGRATION.sdoc',
-  'docs/architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc',
-  'docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc',
-  'docs/requirements/REQUIREMENTS-GOVERNANCE.sdoc',
-  'docs/requirements/REQUIREMENT-REGISTER.sdoc',
-  'docs/requirements/STRICTDOC-TRACEABILITY.sdoc',
-  'docs/requirements/codexia.sgra',
-  'docs/verification/TRACEABILITY-REGISTER.sdoc',
-  'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc',
   'scripts/strictdoc/strictdoc_config.py',
   'scripts/strictdoc/surface-inventory.json',
   'scripts/strictdoc/requirements.lock.txt',
