@@ -56,13 +56,13 @@ const SCREEN_IMPLEMENTATION_PATHS = {
 function screenContracts(catalog) {
   const { screens } = JSON.parse(catalog);
   const entries = new Map();
-  for (const { id, kind } of screens) {
+  for (const { id, adoption } of screens) {
     assert.match(id, /^[A-Z]+-\d{2}$/u, 'Invalid screen ID');
     assert.ok(!entries.has(id), 'Duplicate screen declaration: ' + id);
-    // JSON owns the screen and its status. The text supplies only clickable source coordinates.
+    // The adopted catalog owns design intent, not the observed implementation state.
     const offset = catalog.search(new RegExp('"id"\\s*:\\s*' + JSON.stringify(id), 'u'));
     const line = catalog.slice(0, Math.max(0, offset)).split('\n').length;
-    entries.set(id, { id, path: SCREEN_CONTROL_PATH, line, status: kind ?? '記載なし' });
+    entries.set(id, { id, path: SCREEN_CONTROL_PATH, line, adoption });
   }
   return entries;
 }
@@ -84,11 +84,14 @@ function likeC4Diagrams(modelSource) {
   });
 }
 
-async function mermaidDiagram(root, { id, title, screenIds = [], designStatus = null }, groups, contracts) {
+async function mermaidDiagram(root, { id, title, screenIds = [] }, groups, contracts) {
   const group = DIAGRAM_ID.exec(id)?.[1];
   const section = groups[group];
   assert.ok(section && DESIGN_PATH.test(section.designPath) && typeof section.label === 'string' &&
     typeof title === 'string' && title.length > 0, 'Invalid architecture diagram entry: ' + id);
+  if (group === 'screen' && screenIds.some(screenId => contracts.get(screenId)?.adoption !== 'adopted')) {
+    throw new Error('Non-adopted screen in canonical architecture atlas: ' + id);
+  }
   const sourcePath = DIAGRAM_DIRECTORY + '/' + id + '.mmd';
   const source = await readFile(join(root, sourcePath), 'utf8');
   assert.ok(Buffer.byteLength(source, 'utf8') <= MAX_SOURCE_BYTES,
@@ -99,9 +102,9 @@ async function mermaidDiagram(root, { id, title, screenIds = [], designStatus = 
     id, group, groupLabel: section.label, title,
     designPath: section.designPath, designUid: 'ATLAS-DIAGRAM-' + id,
     sourcePath, line: 1, kind: source.split(/\s/u, 1)[0], renderer: 'mermaid',
-    screenIds, designStatus,
+    screenIds, designStatus: group === 'screen' ? 'ACCEPTED' : null,
     implementationPaths: [...new Set(screenIds.flatMap(screenId => SCREEN_IMPLEMENTATION_PATHS[screenId] ?? []))],
-    screenContracts: screenIds.flatMap(screenId => contracts.get(screenId) ?? []),
+    screenContracts: screenIds.flatMap(screenId => contracts.has(screenId) ? [{ ...contracts.get(screenId), status: 'ACCEPTED' }] : []),
     image: 'svg/' + id + '.svg',
   };
 }

@@ -32,7 +32,7 @@
   {
     "id": "journey-103",
     "label": "KNO",
-    "summary": "候補/根拠→原稿→戻る、stale anchor、統合確認/競合。KNO-03未採用",
+    "summary": "候補/根拠→原稿→戻る、stale anchor、統合確認/競合",
     "screens": [
       "KNO-01",
       "KNO-02"

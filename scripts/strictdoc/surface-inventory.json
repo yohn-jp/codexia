@@ -1092,21 +1092,6 @@
       "tracker": "#664"
     },
     {
-      "id": "DSP-UI-NOT-ADOPTED",
-      "kinds": [
-        "uiControl",
-        "uiControlBindingReference"
-      ],
-      "ids": [
-        "KNO-03.A"
-      ],
-      "disposition": "NOT_APPLICABLE",
-      "rationale": "KNO-03 is an unadopted information-design proposal; no dedicated UI or URL is implemented.",
-      "authority": [
-        "docs/design/screen-catalog.json"
-      ]
-    },
-    {
       "id": "DSP-UI-EXTERNAL-OPS",
       "kinds": [
         "uiControl",
