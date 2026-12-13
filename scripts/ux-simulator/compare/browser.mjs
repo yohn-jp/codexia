@@ -44,8 +44,7 @@ function ref(record, sha) {
     !/^[0-9a-f]{40}$/.test(sha ?? '')
   )
     return null;
-  const destination =
-    `https://github.com/yohn-jp/codexia/blob/${sha}/${path.split('/').map(encodeURIComponent).join('/')}#L${source.line}`;
+  const destination = `https://github.com/yohn-jp/codexia/blob/${sha}/${path.split('/').map(encodeURIComponent).join('/')}#L${source.line}`;
   return h('a', { href: destination }, '根拠');
 }
 

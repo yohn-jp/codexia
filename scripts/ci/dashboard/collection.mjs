@@ -75,9 +75,7 @@ export async function collectRevision(request, source, group) {
     }
     const jobs = [];
     for (let page = 1; page <= MAX_JOB_PAGES; page += 1) {
-      const data = await request(
-        `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=${PAGE_SIZE}&page=${page}`,
-      );
+      const data = await request(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=${PAGE_SIZE}&page=${page}`);
       if (!Array.isArray(data.jobs) || data.jobs.length > PAGE_SIZE) {
         throw new Error('Invalid workflow job inventory');
       }

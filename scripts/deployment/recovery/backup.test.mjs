@@ -343,10 +343,7 @@ test('restored target fingerprints are read-only and require quiescence under th
   assert.match(invoke(lock + command, { gateState: 'open' }).stderr, /product publication gate to be closed/u);
   const verified = invoke(lock + command);
   assert.equal(verified.status, 0, verified.stderr);
-  const sha = content =>
-    createHash('sha256')
-      .update(`${content}\n`)
-      .digest('hex');
+  const sha = content => createHash('sha256').update(`${content}\n`).digest('hex');
   assert.deepEqual(JSON.parse(verified.stdout), {
     databaseFingerprint: sha('restored database'),
   });

@@ -144,10 +144,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       for (const profile of ['core', 'full']) {
         const artifact = receipt.artifacts[profile];
         assert.ok(artifact && typeof artifact === 'object', `Backend ${profile} producer artifact is missing`);
-        assert.ok(
-          positive(artifact.id) && positive(artifact.producerAttempt),
-          `Backend ${profile} producer artifact identity is invalid`,
-        );
+        assert.ok(positive(artifact.id) && positive(artifact.producerAttempt), `Backend ${profile} producer artifact identity is invalid`);
         assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, `Backend ${profile} producer artifact digest is invalid`);
         assert.match(artifact.archiveSha256 ?? '', digest, `Backend ${profile} handoff archive digest is invalid`);
         const identity = validateBackendIdentity(artifact.identity);
@@ -217,10 +214,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       for (const profile of ['core', 'full']) {
         const artifact = receipt.artifacts[profile];
         assert.ok(artifact && typeof artifact === 'object', `Backend ${profile} build artifact is missing`);
-        assert.ok(
-          positive(artifact.id) && positive(artifact.producerAttempt),
-          `Backend ${profile} build artifact identity is invalid`,
-        );
+        assert.ok(positive(artifact.id) && positive(artifact.producerAttempt), `Backend ${profile} build artifact identity is invalid`);
         assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, `Backend ${profile} build artifact digest is invalid`);
         assert.match(artifact.archiveSha256 ?? '', digest, `Backend ${profile} build archive digest is invalid`);
       }

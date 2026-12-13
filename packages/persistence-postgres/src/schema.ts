@@ -237,7 +237,6 @@ async function withScratchDatabase<T>(
   return outcome.value;
 }
 
-
 /** pgschema applies each schema in its own transaction; a plan is bound to the database state it was computed from. */
 async function pgschemaCommand(
   planner: Planner,

@@ -19,20 +19,15 @@ import type {
   ValueSchema,
 } from '@codexia/contracts';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
-import { ModuleRuntime, } from '@codexia/module-runtime';
-import type {
-  ChangeSetApplicationResult,
-  ChangeSetId,
-  ChangeSetResult,
-  JsonObject,
-} from '@codexia/persistence-contracts';
+import { ModuleRuntime } from '@codexia/module-runtime';
+import type { ChangeSetApplicationResult, ChangeSetId, ChangeSetResult, JsonObject } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { fromNodeHeaders } from 'better-auth/node';
 import { Pool } from 'pg';
 import { httpContract } from './http-contract.js';
 import { JobHistoryError, JobHistoryStore, type WorkerJobLifecycle } from './job-history-store.js';
 import type { createOAuthMcpAuthenticator } from './oauth-mcp.js';
-import { type ApiServerOptions, createServer, } from './server.js';
+import { type ApiServerOptions, createServer } from './server.js';
 
 const ACCESS_TOKEN = 'test-access-token-which-is-longer-than-32-characters';
 const SNAPSHOT: SnapshotId = { projectId: 'project-1', projectVersion: 1 };
@@ -119,7 +114,6 @@ async function nativeProject(t: { after(callback: () => Promise<void>): void }, 
   const project = await store.createProject({ title: `${title} ${randomUUID()}` });
   return { persistence, store, project };
 }
-
 
 const TEST_PROJECT = {
   id: 'project-1',

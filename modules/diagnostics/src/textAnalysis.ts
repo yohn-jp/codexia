@@ -1,9 +1,4 @@
-import {
-  extractCompoundNouns,
-  isEligibleTerm,
-  splitIntoSentences,
-  suggestTermVariants,
-} from '@codexia/module-nlp';
+import { extractCompoundNouns, isEligibleTerm, splitIntoSentences, suggestTermVariants } from '@codexia/module-nlp';
 import { isDialogue } from './dialogueDetection.js';
 import { extractEnding, normalizeEnding } from './sentenceEnding.js';
 

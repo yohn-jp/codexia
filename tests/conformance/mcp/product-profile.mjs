@@ -56,12 +56,7 @@ for (const [suffix, id, tool] of [
   ['result-type', 'result-type-included', 'elicitation'],
   ['capability-check', 'respect-client-capabilities', 'capabilities'],
 ])
-  rule(
-    `input-required-result-${suffix}`,
-    `sep-2322-${id}`,
-    'FAILURE',
-    `JSON-RPC error: Tool test_input_required_result_${tool} not found`,
-  );
+  rule(`input-required-result-${suffix}`, `sep-2322-${id}`, 'FAILURE', `JSON-RPC error: Tool test_input_required_result_${tool} not found`);
 rule(
   'input-required-result-multi-round',
   'sep-2322-multi-round-r1',

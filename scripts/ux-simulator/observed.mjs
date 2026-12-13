@@ -71,8 +71,7 @@ export async function observedProjection(source, _sourceSha, loadAdapter) {
       for (const record of values) {
         const { platform, id, source: ref } = record;
         const base = { id: identifier(id, 'id'), platform, source: location(source, ref, type === 'gaps') };
-        if (!platforms.includes(platform) || !allowed.includes(platform))
-          throw new Error(`Invalid platform for ${domain}: ${platform}`);
+        if (!platforms.includes(platform) || !allowed.includes(platform)) throw new Error(`Invalid platform for ${domain}: ${platform}`);
         if (type === 'screens') {
           result.screens.push({
             ...base,

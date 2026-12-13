@@ -748,10 +748,7 @@ async function runLifecycle() {
     }
     const rebuildResult = await rebuildPromise;
     const rebuilt = actionData(rebuildResult, 'semantic.index.rebuild');
-    assert.ok(
-      rebuildSettlement?.ok,
-      'the real Semantic rebuild must succeed independently after Diagnostics cancellation',
-    );
+    assert.ok(rebuildSettlement?.ok, 'the real Semantic rebuild must succeed independently after Diagnostics cancellation');
     assert.ok(rebuilt.embedded > 0);
     outcome.assertions.diagnosticsCancellation = {
       semanticJobActiveAtDisableRequest: true,
@@ -937,10 +934,7 @@ async function runLifecycle() {
     assert.equal(firstStatus.indexAvailable, true);
     assert.equal(firstStatus.modelVersion, MODEL_IDS.embedding.revision);
     const repositoryKey = createHash('sha256').update(firstStatusResult.snapshot.projectId, 'utf8').digest('hex');
-    const modelKey = createHash('sha256')
-      .update(`${MODEL_IDS.embedding.id}@${MODEL_IDS.embedding.revision}`)
-      .digest('hex')
-      .slice(0, 24);
+    const modelKey = createHash('sha256').update(`${MODEL_IDS.embedding.id}@${MODEL_IDS.embedding.revision}`).digest('hex').slice(0, 24);
     const candidateIndex = `/data/module-cache/semantic/semantic/indexes/${repositoryKey}-${modelKey}.json`;
     const fs = await import('node:fs/promises');
     await fs.stat(candidateIndex);
