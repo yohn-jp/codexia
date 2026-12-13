@@ -1036,6 +1036,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
 
   // The state an old Draft import was previewed against. Anything that changed since makes the import refuse.
   let legacyImportTarget: {
+    guard: SessionGuard;
     projectId: string;
     documentId: string;
     revisionId: string;
@@ -1052,8 +1053,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   /** Protects the open text and records exactly what the import is allowed to replace. */
   async function prepareLegacyImport(projectId: string): Promise<PrepareLegacyImportResult> {
     legacyImportTarget = null;
+    const guard = capture();
     if (!journal) return { ok: false, reason: 'journal-unavailable' };
     const protection = await protectTransition();
+    if (!guard.isCurrent()) return { ok: false, reason: 'not-protected', blocked: 'superseded' };
     if (!protection.allowed) return { ok: false, reason: 'not-protected', blocked: protection.reason };
     const current = session;
     if (!current || !projectId || current.document.projectId !== projectId) return { ok: false, reason: 'no-document' };
@@ -1061,6 +1064,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const editorMarkdown = view?.readForNavigation();
     if (editorMarkdown !== undefined && editorMarkdown !== current.markdown) return { ok: false, reason: 'editor-not-synced' };
     legacyImportTarget = {
+      guard,
       projectId,
       documentId: current.document.id,
       revisionId: current.revision.id,
@@ -1087,6 +1091,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const current = session;
     if (
       !target ||
+      !target.guard.isCurrent() ||
       target.projectId !== expected.projectId ||
       target.documentId !== expected.documentId ||
       !current ||
@@ -1104,6 +1109,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (!requestExclusive('legacy-import', identity)) return { kind: 'changed-after-preview' };
     try {
       await view?.settle();
+      if (!target.guard.isCurrent()) return { kind: 'changed-after-preview' };
       const latest = session;
       const editorText = view?.readForNavigation();
       if (
