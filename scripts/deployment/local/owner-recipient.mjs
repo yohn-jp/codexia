@@ -56,7 +56,7 @@ export function checkRecipientEncrypts(value, { spawnFn = spawn, timeoutMs = 10_
   return new Promise(resolve => {
     let child;
     try {
-      child = spawnFn('age', ['-r', value], { stdio: ['pipe', 'ignore', 'ignore'], env: { PATH: '/usr/local/bin:/usr/bin:/bin' } });
+      child = spawnFn('age', ['-r', value], { stdio: ['pipe', 'ignore', 'ignore'], env: { PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin' } });
     } catch { resolve(undefined); return; }
     const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(undefined); }, timeoutMs);
     child.on('error', () => { clearTimeout(timer); resolve(undefined); });

@@ -30,7 +30,7 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
     s.deps.timeZone = process.env.TZ;
     s.deps.ownerAgeRecipient = 'age1a3kggccy94s0ae4u5v6yu4jr8c76f5p3lzc4kv8u95qdyajjpcksaf9dk3';
     s.deps.summaryFacts = () => ({ origin: 'https://example.test', managementHostname: 'ssh.example.test' });
-    s.deps.resumeCommand = () => 'sudo -u codexia -H /usr/local/bin/codexia-bootstrap run --release-tag v0.0.0-fixture --public-origin https://example.test --management-hostname ssh.example.test';
+    s.deps.resumeCommand = () => 'sudo -u codexia -H /usr/bin/codexia-bootstrap run --release-tag v0.0.0-fixture --public-origin https://example.test --management-hostname ssh.example.test';
     s.deps.diagnostics = createDiagnostics({ command: 'run' });
     s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
     r4Infrastructure(s, { outputs: outputsOf });

@@ -92,7 +92,8 @@ export async function admitCertifiedDeployment({ mode = 'update', target, certif
     backend = validatePushDeploymentCertificate(certificate, expectedMainSha, context);
   }
   const certifiedFrontend = assertCertifiedFrontend({ ...frontend, backendIdentity: backend.identity, deployedUiEpoch });
-  assertCertifiedSources({ backendSourceSha: backend.verifiedMainSha, frontendSourceSha: certifiedFrontend.identity.sourceSha, main, git });
+  // 署名済みReleaseは、信頼済みCIが同じ判定（assertCertifiedSources）を済ませた証拠に拘束される。VM上のGit履歴は使わない。
+  if (bootstrapRelease === undefined) assertCertifiedSources({ backendSourceSha: backend.verifiedMainSha, frontendSourceSha: certifiedFrontend.identity.sourceSha, main, git });
   assert.ok(mode !== 'bootstrap' || bootstrapRelease !== undefined, 'The bootstrap route requires a signed Bootstrap Release');
   const release = bootstrapRelease === undefined ? null
     : await assertBootstrapRelease({ release: bootstrapRelease, target: context,

@@ -34,7 +34,7 @@ export function tofuEnvironment({ serviceHome, socketDirectory, cliConfigFile, d
     'OpenTofu paths must be absolute and the socket directory must be URI-safe');
   assert.ok(typeof token === 'string' && token.length >= 20 && !/\s/u.test(token), 'A temporary Cloudflare API token is required');
   return {
-    PATH: '/usr/local/bin:/usr/bin:/bin',
+    PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin',
     HOME: dataDirectory,
     PG_CONN_STR: `postgres://codexia_state@/tofu_state?host=${socketDirectory}&sslmode=disable`,
     PGPASSFILE: pgpassFile,

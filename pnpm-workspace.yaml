@@ -4,6 +4,7 @@ packages:
   - app
   - profiles/*
   - scripts/ci/evidence
+  - scripts/deployment/package
 catalogs:
   # Types and test/build-only dependencies remain in devDependencies.
   development:

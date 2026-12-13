@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
@@ -30,6 +29,13 @@ const api = 'https://api.cloudflare.com/client/v4';
 const publicationService = 'http://127.0.0.1:18080';
 const managementService = 'ssh://127.0.0.1:22';
 const serviceTokenTag = 'codexia-scope';
+// 初回アップロードで使う拡張子別のContent-Type（認定済みFrontend archiveの静的資産）。未登録の拡張子は下で application/null とする。
+const contentTypes = Object.freeze({
+  html: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', map: 'application/json',
+  webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  webp: 'image/webp', avif: 'image/avif', ico: 'image/vnd.microsoft.icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf',
+  otf: 'font/otf', txt: 'text/plain', xml: 'application/xml', wasm: 'application/wasm',
+});
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function parseOrigin(origin) {
@@ -113,8 +119,7 @@ export async function runInitialWorkerUpload({
     'Missing Worker publication credential');
   assert.match(tag, /^frontend-[a-f0-9]{64}$/u);
   assert.ok(assets instanceof Map, 'Initial Worker upload requires the certified frontend archive');
-  const { stdout } = await promisify(execFile)('git', ['show', 'HEAD:edge/frontend/wrangler.jsonc'], { cwd: root, timeout: 10_000 });
-  const config = JSON.parse(stdout);
+  const config = JSON.parse(await readFile(join(root, 'edge/frontend/wrangler.jsonc'), 'utf8'));
   assert.equal(config.name, worker);
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
@@ -122,7 +127,7 @@ export async function runInitialWorkerUpload({
   assert.equal(config.assets.html_handling, 'none');
   assert.equal(config.assets.not_found_handling, 'none');
 
-  const lookup = mimeLookup ?? createRequire(new URL('../../../edge/frontend/package.json', import.meta.url))('mime-types').lookup;
+  const lookup = mimeLookup ?? (name => contentTypes[extname(name).slice(1).toLowerCase()]);
   const modules = publicationControls.map(name => ({
     name, content_type: 'text/plain', content_base64: publicationControl(assets, name).toString('base64'),
   }));

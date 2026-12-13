@@ -25,7 +25,8 @@ const SHA1 = /^[a-f0-9]{40}$/u;
 const SHA256 = /^[a-f0-9]{64}$/u;
 const REPOSITORY = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9_.-]+$/u;
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-const TAG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+// 製品配備Manifestは独立名前空間 deployment-vX.Y.Z（Bootstrap Release（deb）の bootstrap-vX.Y.Z とは別）。
+const TAG = /^deployment-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/u;
 const IMAGE = /^[a-z0-9.-]+(?::[0-9]+)?(?:\/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$/u;
 const POSITIVE = /^[1-9][0-9]{0,15}$/u;
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -42,30 +43,10 @@ export class BootstrapReleaseError extends Error {
 
 const fail = (code, message) => { throw new BootstrapReleaseError(code, message); };
 
-export function repositoryFromTrustedCheckout({ git } = {}) {
-  if (typeof git !== 'function') fail('CHECKOUT_MISMATCH', '認定 checkout の origin を確認する git reader がない');
-  let remote;
-  try { remote = git('remote', 'get-url', 'origin').trim(); } catch { fail('CHECKOUT_MISMATCH', '認定 checkout の origin を確認できない'); }
-  let parsed;
-  try {
-    if (/^git@github\.com:/u.test(remote)) parsed = new URL(`https://github.com/${remote.slice('git@github.com:'.length)}`);
-    else parsed = new URL(remote);
-  } catch { fail('CHECKOUT_MISMATCH', '認定 checkout の GitHub origin が不正'); }
-  const validHttps = parsed.protocol === 'https:' && !parsed.username && !parsed.password;
-  const validSsh = parsed.protocol === 'ssh:' && parsed.username === 'git' && !parsed.password;
-  if ((!validHttps && !validSsh) || parsed.hostname !== 'github.com') {
-    fail('CHECKOUT_MISMATCH', '認定 checkout の origin は資格を含まない GitHub HTTPS/SSH URL である必要がある');
-  }
-  const repository = parsed.pathname.replace(/^\//u, '').replace(/\.git$/u, '');
-  assertRepository(repository, 'CHECKOUT_MISMATCH');
-  return repository;
-}
-
-function requestedTarget(value, checkoutRepository) {
-  if (value !== undefined && !isRecord(value)) fail('RELEASE_IDENTITY_MISMATCH', '配備対象が不正');
-  const repository = value?.repository ?? checkoutRepository;
+function requestedTarget(value) {
+  if (!isRecord(value)) fail('RELEASE_IDENTITY_MISMATCH', '配備対象が不正');
+  const repository = value.repository;
   assertRepository(repository, 'RELEASE_IDENTITY_MISMATCH');
-  if (repository !== checkoutRepository) fail('RELEASE_IDENTITY_MISMATCH', '配備対象 repository が認定 checkout の origin と一致しない');
   const hasRepositoryId = value?.repositoryId !== undefined && value?.repositoryId !== null;
   const hasOwnerId = value?.ownerId !== undefined && value?.ownerId !== null;
   if (hasRepositoryId !== hasOwnerId) fail('RELEASE_IDENTITY_MISMATCH', 'repository ID と owner ID は同時に指定する必要がある');
@@ -92,17 +73,6 @@ export function toolEnvironment() {
   const env = {};
   for (const key of TOOL_ENV_KEYS) if (process.env[key] !== undefined) env[key] = process.env[key];
   return { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' };
-}
-
-/**
- * `(...args) => string` over `git -C repositoryRoot`, with the allowlisted environment. Read-only use only.
- * @param {string} repositoryRoot
- */
-export function createGit(repositoryRoot) {
-  assertAbsolute(repositoryRoot, 'repositoryRoot');
-  return (...args) => execFileSync('git', ['-C', repositoryRoot, ...args], {
-    encoding: 'utf8', env: toolEnvironment(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-  });
 }
 
 const TOOL_OUTPUT_LIMIT = 64 * 1024 * 1024;
@@ -398,7 +368,7 @@ export function ghAttestationVerifier({ run, repository, signerWorkflow = `${rep
     let stdout;
     try {
       stdout = await run('gh', ['attestation', 'verify', manifestPath, '--bundle', bundlePath, '--repo', repository,
-        '--signer-workflow', signerWorkflow, '--source-digest', sourceSha, '--deny-self-hosted-runners', '--format', 'json'],
+        '--signer-workflow', signerWorkflow, '--source-ref', 'refs/heads/main', '--source-digest', sourceSha, '--deny-self-hosted-runners', '--format', 'json'],
       { timeoutMs: 120_000, cwd: path.dirname(manifestPath) });
     } catch (error) {
       if (error instanceof BootstrapReleaseError && error.code === 'RELEASE_TRUST_UNAVAILABLE') throw error;
@@ -437,21 +407,6 @@ function removeScratch(dir) {
   return remove;
 }
 
-/** Checks the checkout is exactly the signed main revision and has no tracked or untracked change. */
-export function assertCheckoutMatchesRelease({ repositoryRoot, manifest, git }) {
-  const read = git ?? createGit(repositoryRoot);
-  let head;
-  let status;
-  try {
-    head = read('rev-parse', '--verify', 'HEAD').trim();
-    status = read('status', '--porcelain', '--untracked-files=all');
-  } catch {
-    fail('CHECKOUT_MISMATCH', 'リポジトリの HEAD または作業ツリーを確認できない');
-  }
-  if (head !== manifest.mainSha) fail('CHECKOUT_MISMATCH', 'リポジトリの HEAD が Bootstrap Release の mainSha と一致しない');
-  if (status.trim() !== '') fail('CHECKOUT_MISMATCH', '作業ツリーに未コミットまたは未追跡の変更がある');
-}
-
 /**
  * Acquires, verifies and binds one Bootstrap Release. Returns the admission input for
  * `admitCertifiedDeployment({mode: 'bootstrap', target, ...admission})` and a `cleanup()` that removes the scratch area.
@@ -459,14 +414,12 @@ export function assertCheckoutMatchesRelease({ repositoryRoot, manifest, git }) 
  * @param {{
  *   source: {directory: string} | {tag: string, repository?: string},
  *   target: {repository: string, repositoryId: number, ownerId: number},
- *   repositoryRoot: string, scratchRoot?: string, run?: Function, signer?: Function, git?: Function
+ *   scratchRoot?: string, run?: Function, signer?: Function
  * }} options
  */
-export async function acquireBootstrapRelease({ source, target, repositoryRoot, scratchRoot = os.tmpdir(), run = defaultRun, signer, git, checkout = true, releaseClient } = {}) {
-  assertAbsolute(repositoryRoot, 'repositoryRoot');
+export async function acquireBootstrapRelease({ source, target, scratchRoot = os.tmpdir(), run = defaultRun, signer, releaseClient } = {}) {
   assertAbsolute(scratchRoot, 'scratchRoot');
-  const gitRead = git ?? createGit(repositoryRoot);
-  let bound = requestedTarget(target, repositoryFromTrustedCheckout({ git: gitRead }));
+  let bound = requestedTarget(target);
   const work = fs.mkdtempSync(path.join(scratchRoot, 'codexia-bootstrap-release-'));
   fs.chmodSync(work, 0o700);
   const cleanup = removeScratch(work);
@@ -481,6 +434,7 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
     // Fork identity is learned from the signed manifest only after the trusted checkout selected its canonical repository.
     // The signature verifier below independently binds those claims to this derived deployment target.
     bound = deploymentTarget({ repository: bound.repository, repositoryId: manifest.repositoryId, ownerId: manifest.ownerId });
+
 
     const certificateName = manifest.backend.certificate.name;
     const archiveName = manifest.frontend.archive.name;
@@ -541,10 +495,6 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
       fail('RELEASE_IDENTITY_MISMATCH', 'Frontend identity が manifest の Full source と一致しない');
     }
 
-    // The candidate Release must match this checkout; a prior Release (the currently installed one) never does, and is used
-    // only as the signed identity evidence of the running Backend.
-    if (checkout) assertCheckoutMatchesRelease({ repositoryRoot, manifest, git: gitRead });
-
     const verifyRelease = async ({ archiveSha256 } = {}) => {
       if (archiveSha256 !== verified.archiveSha256) fail('RELEASE_DIGEST_MISMATCH', '検証対象の Release digest が取得済み manifest と一致しない');
       return verified;
@@ -554,7 +504,6 @@ export async function acquireBootstrapRelease({ source, target, repositoryRoot, 
         certificate,
         expectedMainSha: manifest.backend.sourceSha,
         main: manifest.mainSha,
-        git: gitRead,
         frontend: Object.freeze({
           archive,
           certifiedArchiveSha256: manifest.frontend.archive.sha256,
