@@ -1665,7 +1665,7 @@ DESIGN_REFERENCE: [StrictDoc traceability](STRICTDOC-TRACEABILITY.sdoc)、[Tooli
 IMPLEMENTATION_IDENTIFIERS: .github/workflows/repository-audit.yml; scripts/verification/artifacts/pages-live-requirements.mjs; scripts/audit/traceability-ui.js
 SURFACE_IDENTIFIERS: ciWorkflow=.github/workflows/repository-audit.yml
 TEST_IDS: TEST-TRC-07-002
-STATEMENT: Repository Audit Pagesの公開確認は正規URLで配信中のHTML・JSON・manifestと対象SHAを照合する。PR previewおよび公開後の照合が未完了のsiteはTRC-07の公開確認を保留する。
+STATEMENT: Repository Audit Pagesの公開確認は正規URLで配信中のHTML・JSON・manifestと対象SHAを照合する。公開後の照合が未完了のsiteはTRC-07の公開確認を保留する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001

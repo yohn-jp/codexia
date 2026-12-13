@@ -178,39 +178,11 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.match(strictdocSetup.run, /bash scripts\/shared\/python-env\.sh create python/u);
   assert.match(strictdocSetup.run, /requirements\.lock\.txt/u);
   assert.doesNotMatch(strictdocSetup.run, /(?:-m pip|\/bin\/pip) install/u);
-  assert.match(strictdocSetup.run, /playwright install --with-deps --only-shell chromium/u);
-  // Exercise the workflow shell without installing either dependency.
-  for (const [strictdoc, chromium] of [
-    [0, 0],
-    [17, 0],
-    [0, 23],
-  ]) {
-    const result = spawnSync(
-      'bash',
-      [
-        '-c',
-        `
-      PATH=/nonexistent
-      bash() { return "$STRICTDOC_EXIT"; }
-      pnpm() { return "$CHROMIUM_EXIT"; }
-      ${strictdocSetup.run}
-    `,
-      ],
-      {
-        encoding: 'utf8',
-        env: {
-          PATH: process.env.PATH,
-          STRICTDOC_EXIT: String(strictdoc),
-          CHROMIUM_EXIT: String(chromium),
-          RUNNER_TEMP: '/isolated-runner',
-          GITHUB_ENV: '/dev/null',
-        },
-      },
-    );
-    assert.ifError(result.error);
-    assert.equal(result.signal, null);
-    assert.equal(result.status === 0, strictdoc === 0 && chromium === 0, `StrictDoc=${strictdoc}, Chromium=${chromium}: ${result.stderr}`);
-  }
+  const traceMount = workflow.jobs.types.steps.find(step => step.id === 'chromium-input');
+  const browserMount = profileWorkflow.jobs.browser.steps.find(step => step.id === 'chromium-input');
+  assert.equal(traceMount.if, traceSelected);
+  assert.equal(traceMount.run, browserMount.run);
+  assert.equal(traceMount.run, 'bash scripts/ci/browser/squashfs.sh mount');
   const python = workflow.jobs.types.steps.find(step => step.uses?.startsWith('actions/setup-python@'));
   assert.equal(python.if, traceSelected);
   assert.ok(python.with['python-version'] || python.with['python-version-file'], 'Python must use a declared toolchain');
