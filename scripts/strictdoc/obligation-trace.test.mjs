@@ -13,7 +13,6 @@ const obligation = {
   SURFACE_IDENTIFIERS: 'httpOperation=PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}',
   TEST_IDS: 'TEST-API-001',
   IMPLEMENTATION_IDENTIFIERS: 'API-PERSIST-007',
-  EXACT_RUN_REFERENCE: 'NOT_RUN',
   RELATIONS: [
     { TYPE: 'Parent', VALUE: 'REQ-API-002' },
     { TYPE: 'File', VALUE: 'packages/api/src/persistence-routes.ts' },
@@ -47,14 +46,13 @@ test('accepts an explicit CI workflow surface identifier without implying execut
   assert.deepEqual(result.rows[0].exactRuns, []);
 });
 
-test('retains requirement-level implementation declarations without changing conformance', () => {
+test('retains candidate implementation identifiers without accepting implementation status', () => {
   const result = buildObligationTrace({
-    requirements: [{ ...requirement, CONFORMANCE_STATUS: 'UNMAPPED', IMPLEMENTATION_IDENTIFIERS: 'XState actor 未導入; transition registry', COMMENT: '目標・未実装' }],
+    requirements: [{ ...requirement, IMPLEMENTATION_IDENTIFIERS: 'XState actor target; transition registry' }],
     scenarios: [scenario], obligations: [obligation],
   });
-  assert.equal(result.rows[0].conformanceStatus, 'UNMAPPED');
-  assert.deepEqual(result.rows[0].requirementImplementationIdentifiers, ['XState actor 未導入', 'transition registry']);
-  assert.equal(result.rows[0].requirementComment, '目標・未実装');
+  assert.equal(result.rows[0].mappingStatus, 'MAPPED_UNVERIFIED');
+  assert.deepEqual(result.rows[0].requirementImplementationIdentifiers, ['XState actor target', 'transition registry']);
 });
 
 test('fault injection rejects duplicate obligation IDs and dangling TEST IDs', () => {
@@ -81,7 +79,7 @@ test('fault injection rejects malformed exact-source evidence and unsafe source 
   });
   assert.match(result.violations.join('\n'), /incomplete or invalid exact-source run evidence/);
   assert.match(result.violations.join('\n'), /repository-relative/);
-  assert.match(result.violations.join('\n'), /authored Exact-run reference/);
+  assert.match(result.violations.join('\n'), /must not author observation status or run evidence/);
 });
 
 test('fault injection rejects stale, foreign, duplicated, and unrelated run evidence', () => {
@@ -99,8 +97,7 @@ test('fault injection rejects stale, foreign, duplicated, and unrelated run evid
 test('[TEST-TRC-06-001] passing observed UI case cannot promote an explicitly unimplemented requirement', () => {
   const unimplemented = {
     ...requirement, UID: 'REQ-UI-006', TEST_IDS: 'TEST-UI-006-001',
-    CONFORMANCE_STATUS: 'UNMAPPED', APPLICABILITY: 'FUTURE_TARGET',
-    IMPLEMENTATION_IDENTIFIERS: 'state machine未導入',
+    DECISION_STATUS: 'ACCEPTED', IMPLEMENTATION_IDENTIFIERS: 'state machine target',
   };
   const uiScenario = {
     ...scenario, UID: 'TEST-UI-006-001',
@@ -120,8 +117,8 @@ test('[TEST-TRC-06-001] passing observed UI case cannot promote an explicitly un
   assert.deepEqual(result.violations, []);
   assert.equal(result.rows[0].exactRuns.length, 1);
   assert.equal(result.rows[0].status, 'MAPPED_UNVERIFIED');
-  assert.equal(result.rows[0].conformanceStatus, 'UNMAPPED');
-  assert.deepEqual(result.rows[0].requirementImplementationIdentifiers, ['state machine未導入']);
+  assert.equal(result.rows[0].mappingStatus, 'MAPPED_UNVERIFIED');
+  assert.deepEqual(result.rows[0].requirementImplementationIdentifiers, ['state machine target']);
 });
 
 test('reports missing exact-source evidence for each TEST-ID even when another case passed', () => {

@@ -110,6 +110,7 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
     }
     let status = 'MAPPED_UNVERIFIED';
     if (designRefs.length === 0 || sourceRefs.length === 0 || testIds.length === 0) status = 'PARTIAL';
+    if (designRefs.length === 0 && sourceRefs.length === 0) status = 'UNMAPPED';
     if (testIds.some((id) => !scenarioById.has(id))) status = 'BLOCKED';
     if (designRefs.length === 0) gaps.push(`${obligation.UID}: no design reference`);
     if (sourceRefs.length === 0) gaps.push(`${obligation.UID}: no source file reference`);

@@ -129,13 +129,13 @@ test('[TEST-TRC-01-001] rejects duplicate requirement UIDs and unstable MIDs', (
   assert.match(violations.join('\n'), /MID.*REQ-DATA-002/i);
 });
 
-test('rejects authored VERIFIED status without authenticated product evidence', () => {
+test('rejects observational status labels authored in the accepted requirement canon', () => {
   const uid = 'REQ-DATA-001';
   const violations = validateRequirementNodes([{
     UID: uid, MID: stableMid(uid), TITLE: 'Authoritative data', STATEMENT: 'Use PostgreSQL.',
     DECISION_STATUS: 'ACCEPTED', CONFORMANCE_STATUS: 'VERIFIED', APPLICABILITY: 'CURRENT',
   }]);
-  assert.deepEqual(violations, [`${uid} cannot be VERIFIED without authenticated product obligation evidence`]);
+  assert.deepEqual(violations, [`${uid} must not author observation field CONFORMANCE_STATUS in the accepted requirement canon`, `${uid} must not author observation field APPLICABILITY in the accepted requirement canon`]);
 });
 
 test('rejects missing normative design links in obligation nodes', async t => {
@@ -341,7 +341,6 @@ test('[TEST-TRC-05-003] requires each TEST-ID to resolve to a declared requireme
   const scenario = {
     UID: id,
     MID: stableMid(id),
-    EXACT_RUN_REFERENCE: 'NOT_RUN',
     EXECUTION_SCOPE: 'TRACE_NODE',
     RELATIONS: [{ TYPE: 'Parent', VALUE: parent.UID }],
   };
@@ -349,7 +348,7 @@ test('[TEST-TRC-05-003] requires each TEST-ID to resolve to a declared requireme
   assert.deepEqual(validateScenarioNodes([scenario], [parent], sources), []);
   assert.match(validateScenarioNodes([{
     ...scenario, EXACT_RUN_REFERENCE: 'https://github.com/yohn-jp/codexia/actions/runs/7',
-  }], [parent], sources).join('\n'), /authored Exact-run reference must be NOT_RUN/u);
+  }], [parent], sources).join('\n'), /must not author exact-run evidence/u);
   assert.match(validateScenarioNodes([{
     ...scenario, EXECUTION_SCOPE: 'unknown', RELATIONS: [{ TYPE: 'File', VALUE: 'case.test.mjs' }],
   }], [parent], new Map()).join('\n'), /invalid Execution scope[\s\S]*missing a parent[\s\S]*must be derived[\s\S]*no native test registration/iu);
