@@ -92,7 +92,10 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
   const warm = cache.jobs.warm;
   const warmRestore = warm.steps.find(step => step.id === 'dependencies');
   const warmSave = warm.steps.find(step => step.uses?.startsWith('actions/cache/save@'));
-  assert.equal(warm.if, "github.event_name != 'pull_request_target' && github.ref == 'refs/heads/main'");
+  assert.equal(warm.if, "github.ref == 'refs/heads/main'");
+  assert.deepEqual(Object.keys(cache.on).sort(), ['push', 'workflow_dispatch']);
+  assert.deepEqual(Object.keys(cache.jobs), ['warm']);
+  assert.deepEqual(cache.permissions, { contents: 'read' });
   assert.equal(warmSave.with.key, '${{ steps.dependencies.outputs.cache-primary-key }}');
   for (const job of ['unit', 'types', 'build']) {
     const steps = (job === 'build' ? profileWorkflow : workflow).jobs[job].steps;
@@ -115,16 +118,6 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
       assert.deepEqual(writes, [], job);
     }
   }
-  assert.deepEqual(cache.on.pull_request_target.types, ['closed']);
-  const cleanup = cache.jobs.cleanup;
-  assert.equal(cleanup.if, "github.event_name == 'pull_request_target' && github.event.action == 'closed'");
-  assert.deepEqual(cleanup.permissions, { actions: 'write' });
-  assert.ok(
-    cleanup.steps.every(step => !step.uses),
-    'Privileged cleanup must not checkout or run PR-controlled code',
-  );
-  assert.match(cleanup.steps[0].run, /--ref "refs\/pull\/\$PR_NUMBER\/merge"/u);
-  assert.equal(cleanup.steps[0].env.PR_NUMBER, '${{ github.event.pull_request.number }}');
   assert.ok(
     workflow.jobs.unit.services.postgres.image.includes(
       "matrix.group != 'architecture' && (matrix.group != 'db' || contains(fromJSON(needs.plan.outputs.plan).tasks, 'http-conformance') || contains(fromJSON(needs.plan.outputs.plan).tasks, 'mcp-conformance'))",

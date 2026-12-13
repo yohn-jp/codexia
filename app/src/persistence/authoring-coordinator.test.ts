@@ -1328,3 +1328,20 @@ test('a revalidation answer is dropped when the selection intent, the signal or 
   assert.deepEqual(await m.coordinator.revalidateOpenDocument(new AbortController().signal), { kind: 'dropped' }, 'nothing is open');
   m.coordinator.actor.stop();
 });
+
+for (const phase of ['before import', 'during editor settlement']) {
+  test(`a resumed session refuses an old Draft prepared before session loss (${phase})`, async () => {
+    const w = world();
+    const m = w.mount();
+    await m.open(docA);
+    assert.deepEqual(await m.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
+    const start = () => m.coordinator.importLegacyDraft('old text', docA);
+    const pending = phase === 'before import' ? undefined : start();
+    m.coordinator.setSessionBlocked(true);
+    m.coordinator.setSessionBlocked(false);
+    assert.equal((await (pending ?? start())).kind, 'changed-after-preview');
+    assert.equal(m.coordinator.readSession()?.markdown, 'base');
+    assert.equal(m.coordinator.readProjection().exclusive, null);
+    m.coordinator.actor.stop();
+  });
+}
