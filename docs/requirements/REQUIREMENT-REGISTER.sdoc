@@ -2015,7 +2015,7 @@ MID: 290cc979d9a509fd13d2b4d6ce86b894
 UID: TEST-MCPV-004-003
 TITLE: TEST-MCPV-004-003
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Exercise Better Auth public-client registration, authorization code with PKCE, registered resource, refresh, token revocation, project scope, and 2026 HTTP tool calls through the existing Fastify boundary and PostgreSQL.
+STATEMENT: Exercise Better Auth public-client registration, authorization code with PKCE, registered resource, refresh, token revocation, project scope, and 2026 HTTP tool calls through the existing Fastify boundary and PostgreSQL. This test is partial evidence for MCPV-008; it does not establish admission through an external AI client.
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
