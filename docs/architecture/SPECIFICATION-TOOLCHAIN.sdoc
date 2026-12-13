@@ -164,7 +164,7 @@ STATEMENT: >>>
 1. **適格性検証:** 最新mainの全追跡文書を分類し、旧所有先・UID/anchor・実際の消費先・新所有先を特定する。現在固定のStrictDoc版と公式安定版を照合し、必要な版のnative SDoc/Grammar、複数文書relation、表・コード・図、HTML/JSON、外部参照、検索を代表文書で実行検証する。対象は少なくとも要求台帳、Deployment Lifecycle、Bootstrap UX・認証・中断復旧契約、Route Authorization、Screen Control Catalog、Screen State Atlas、DB Detail、CI/CD、appのImpeccable入力。SDoc/HTML生成の成功だけでは意味的同等性を証明しない。必須要件に不足があれば代替を比較し、結果をPR証拠に残す。未成立のまま全量変換しない。
 2. **共通基盤:** 既存の要求台帳・Grammarをnative形式へ移す。既存UID/MID・関係・適用状態・検証証拠の境界を保存し、単一Markdownファイルや旧パスに依存する解析、基準照合、標準出力へのリンクを新しい正本体系に対応させる。プロジェクト全体を標準exportで扱えるようにし、既存requirements-trace、exact-source Certification、Repository Audit Pagesへ統合する。
 3. **領域移行:** Architecture/Security、API/Data、Deployment/Bootstrap、Design/UX、CI/Verification、Requirements/Governance等を独立した所有範囲で並列化可能とする。既存仕様の正常・異常・例外・禁止・理由・表・図・参照の意味を保存し、未知の設計判断を変換時に行わない。共通基盤・専門モデルの共有変更は統合責務を明確にする。消費側と参照先を同じ変更単位で移行し、受入成立と同時に旧編集正本を除去する。全域を単一PRで移す場合も同じ段階・受入を満たすこと。
-4. **全体統合と撤去:** 全文書を新しい正本体系から閲覧でき、独立した旧Markdown設計正本・一時変換器・二重管理用の照合を残さない。Architecture Atlas、UX Simulator、Scalar、追跡ダッシュボードの契約と正規source SHAの表示を維持する。旧URL/anchorは利用中の参照を修復し、必要な場合だけ内容を持たない導線へ置換する。Impeccable等の固定形式は消費契約を確認し、必要なら正本から生成するか当該ツール形式をその情報の唯一の正本として参照する。壊れた入力を残したまま全移行を完了扱いしない。
+4. **全体統合と撤去:** 全文書を新しい正本体系から閲覧でき、独立した旧Markdown設計正本・一時変換器・二重管理用の照合を残さない。Architecture Atlas、Scalar、追跡ダッシュボードの契約と正規source SHAの表示を維持する。旧URL/anchorは利用中の参照を修復し、必要な場合だけ内容を持たない導線へ置換する。Impeccable等の固定形式は消費契約を確認し、必要なら正本から生成するか当該ツール形式をその情報の唯一の正本として参照する。壊れた入力を残したまま全移行を完了扱いしない。
 
 移行は [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-strictdoc全面移行の受入, 仕様ツールチェーン受入のStrictDoc全面移行ゲート] に従う。採用決定は変換試験・移行・公開の実行証拠を意味しない。
 

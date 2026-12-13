@@ -49,7 +49,7 @@ STATEMENT: >>>
 
 **画面IDは安定した論理識別子。** 採用済み画面の契約を所有する。実装済み・未受入・部分導入の手入力状態を保持しない。ConsoleのCloudflare/VMとNative iOSの適合は、それぞれ対象環境の証拠から判定する。旧Mobile Web `/mobile/`/Ionic authoring shellは不採用とし、互換性を保証しない。iOS Nativeの表示は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, SwiftUI正本]に従い論理IDのみ共通化する。
 
-[画面カタログの正本](https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-catalog.json)。公開ビューでは [UX Simulator](https://yohn-jp.github.io/codexia/ux/) で参照できる。
+[画面カタログの正本](https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-catalog.json)。
 
 **iOS採用目標は独立したSwiftUI画面とUIKit/TextKit 2編集面。** Core/API、作品、Revision、receipt/回復契約を共有するがReact/Ionic部品を共有しない。OAuthはsystem authentication、refresh tokenはKeychainに置き、第二原稿DBは作らない。設計の採用状態とネイティブ実装・実機受入の観測状態を区別する。Capacitor/Ionic Web authoringは旧実装であり、current iOS SwiftUI appの実装根拠ではない。
 <<<
@@ -86,7 +86,7 @@ MID: 5012ceebcf859e6e729bdd852e17444b
 STATEMENT: >>>
 以下の`CTRL` IDは受入時にテスト名やスクリーンショットへ結合する。`method`は**意味上の最小操作**であり、UI固有のサーバー実装がない表示操作は`LOCAL`。すべてのAPI操作は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route authorization] をさらに満たす。
 
-[コントロール・導線台帳の正本](https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-catalog.json)。公開ビューでは [UX Simulator](https://yohn-jp.github.io/codexia/ux/) で参照できる。
+[コントロール・導線台帳の正本](https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-catalog.json)。
 <<<
 
 [[/SECTION]]

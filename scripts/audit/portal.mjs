@@ -29,7 +29,6 @@ import { inspectHtml } from '../shared/html-document.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
-import { inspectUxArtifact } from './ux-artifact.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
@@ -131,7 +130,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
     .filter(([, review]) => ['ready', 'partial'].includes(review.status))
     .map(([sha]) => sha)
     .sort();
-  const uxAvailable = existsSync(join(site, 'ux', 'manifest.json'));
   const requirementsReady = existsSync(page(site, '/requirements/html/'));
   const designSearchReady = requirementsReady && existsSync(join(site, 'design-search', 'pagefind-entry.json'));
   const traceabilityReady = requirementsReady && existsSync(page(site, '/requirements/traceability/'));
@@ -139,7 +137,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
     'requirements/html/',
     ...(existsSync(page(site, '/requirements/traceability/')) ? ['requirements/traceability/'] : []),
     ...(existsSync(page(site, '/api/')) ? ['api/'] : []),
-    ...(uxAvailable ? ['ux/'] : []),
     'architecture/',
     'ci/',
     'security/',
@@ -202,22 +199,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
             dataKind: 'build-snapshot',
             externalDocumentationUrl: `https://github.com/yohn-jp/codexia/tree/${sourceSha}/packages/http-contract/src`,
             internalLinks: ['../', 'codexia.openapi.yaml', 'manifest.json'],
-          },
-        ]
-      : []),
-    ...(uxAvailable
-      ? [
-          {
-            route: '/ux/',
-            label: 'UX Simulator',
-            description: 'Source-bound design and implementation projections with explicit coverage gaps.',
-            category: 'Design',
-            sourceSha,
-            generationStatus: 'ready',
-            coverageStatus: JSON.parse(readPageFile(join(site, 'ux', 'manifest.json'), 'utf8')).status,
-            dataKind: 'build-snapshot',
-            externalDocumentationUrl: `https://github.com/yohn-jp/codexia/tree/${sourceSha}/docs/design/UX-SIMULATOR-CONTRACT.sdoc`,
-            internalLinks: ['../', 'manifest.json', 'snapshot.json'],
           },
         ]
       : []),
@@ -336,9 +317,7 @@ function renderPortal(manifest, audit) {
   const label = value => esc(labels[value] ?? value);
   const cards = manifest.routes
     .filter(x =>
-      ['/requirements/html/', '/requirements/traceability/', '/api/', '/architecture/', '/ux/', '/ci/', '/security/', '/audit/'].includes(
-        x.route,
-      ),
+      ['/requirements/html/', '/requirements/traceability/', '/api/', '/architecture/', '/ci/', '/security/', '/audit/'].includes(x.route),
     )
     .map(item => {
       const available = item.generationStatus === 'ready';
@@ -631,7 +610,6 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
     '/requirements/html/',
     '/requirements/traceability/',
     ...(existsSync(page(site, '/api/')) ? ['/api/'] : []),
-    ...(existsSync(join(site, 'ux', 'manifest.json')) ? ['/ux/'] : []),
     '/architecture/',
     '/ci/',
     '/security/',
@@ -764,18 +742,6 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
     const apiManifest = verifyScalar(site, sourceSha);
     assert.deepEqual(manifest.scalar, apiManifest, 'Top-level Scalar provenance differs from API artifact manifest');
   } else assert.equal(manifest.scalar, undefined, 'Scalar provenance exists without a registered route');
-  const uxRoute = manifest.routes.find(item => item.route === '/ux/');
-  if (uxRoute) {
-    assert.equal(uxRoute.generationStatus, 'ready', 'UX projections must be generated before Pages publication');
-    assert.equal(uxRoute.sourceSha, sourceSha, 'UX route source differs from Pages build');
-    const ux = inspectUxArtifact(join(site, 'ux'), { expectedSourceSha: sourceSha });
-    assert.equal(uxRoute.coverageStatus, ux.manifest.status, 'UX route status differs from its manifest');
-    assert.equal(
-      uxRoute.externalDocumentationUrl,
-      `https://github.com/yohn-jp/codexia/tree/${sourceSha}/docs/design/UX-SIMULATOR-CONTRACT.sdoc`,
-      'UX source link must use the exact Pages source SHA',
-    );
-  } else assert.equal(existsSync(join(site, 'ux', 'manifest.json')), false, 'UX artifact exists without a registered route');
   const architecture = manifest.routes.find(item => item.route === '/architecture/');
   if (architecture.generationStatus === 'ready') {
     const atlas = JSON.parse(readPageFile(join(site, 'architecture', 'manifest.json'), 'utf8'));
