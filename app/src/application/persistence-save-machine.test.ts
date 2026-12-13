@@ -203,10 +203,8 @@ test('after a confirmed save with newer text the next save waits for the pause i
   actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 3, dirty: true });
   saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 3, dirty: true, protection: 'pending' } });
   await flush();
-  const protectsBefore = protects.length;
   protects.at(-1)?.result.resolve('protected');
   await flush();
-  assert.ok(protects.length >= protectsBefore);
   assert.equal(saves.length, 1, 'no immediate re-save');
   clock.increment(AUTOSAVE_MS - 1);
   assert.equal(saves.length, 1);
