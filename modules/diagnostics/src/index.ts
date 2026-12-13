@@ -14,6 +14,7 @@ import {
   type ModuleDefinition,
   type ModuleManifest,
   type SnapshotId,
+  snapshotKey,
   type ValueSchema,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
@@ -523,10 +524,6 @@ interface SemanticEmbeddingCapability {
   ): Promise<SemanticEmbeddingIdentity & { hits: CorpusNeighbor[] }>;
 }
 
-function sameSnapshot(left: SnapshotId, right: SnapshotId): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
 async function createCorpusNeighborLookup(
   moduleContext: ModuleContext,
   context: ModuleActionContext,
@@ -556,7 +553,7 @@ async function createCorpusNeighborLookup(
     ) {
       throw Object.assign(new Error('Semantic index model identity differs from its capability'), { code: 'model_identity_mismatch' });
     }
-    if (!sameSnapshot(indexed.snapshot, context.reader.snapshot))
+    if (!indexed.snapshot || snapshotKey(indexed.snapshot) !== snapshotKey(context.reader.snapshot))
       throw Object.assign(new Error('Semantic index returned a different source snapshot'), { code: 'snapshot_mismatch' });
     const identity = { model: indexed.model, modelVersion: indexed.modelVersion, dimensions: indexed.dimensions };
     return {
@@ -570,7 +567,7 @@ async function createCorpusNeighborLookup(
             { limit: 24, excludeSceneIds: [...excludeSceneIds] },
             context.signal,
           );
-          if (!sameSnapshot(result.snapshot, context.reader.snapshot))
+          if (!result.snapshot || snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot))
             throw Object.assign(new Error('Semantic lookup returned a different source snapshot'), { code: 'snapshot_mismatch' });
           if (
             result.model !== identity.model ||
