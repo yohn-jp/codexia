@@ -91,6 +91,7 @@ MID: 58a5191d6e19a7b223d28517681b56dc
 STATEMENT: >>>
 [LINK: DOC-VERIFICATION-CI-CD, CI/CD正本] は検証、成果物の認定、リリースの入場検査を所有する。以下はコンポーネント成果物、運用設定、配備主体を定める。ビルド成功だけでは公開を許可しない。
 
+- Ubuntu 26.04 amd64向けBootstrap `.deb` の不変成果物、署名済みAPT索引、R2の静的配布、Actions Variablesによる公開先設定は [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APT配布契約] に従う。Bootstrapパッケージの認定と製品配備Manifestの認定は別であり、APT公開はFrontend/Backendの再ビルドを起動しない。
 - CIは環境非依存の `app/dist` Full Frontendを検証・認定し、不変成果物として発行する。VM内の共通配備入口はarchiveのsource・digest・provenanceを確認し、通常Workerのversion・routeを検証して適用する。R5は初回限定Admission、R8は通常互換Admissionを要求する。OpenTofuはZone routesと空Worker構成だけを所有する。
 - FrontendとBackendはそれぞれ `app/package.json`、`packages/api/package.json` の独立SemVerを使用する。CIはcomponent workflowのrun番号を基本patchへ付加する。互換変更にversion-only commitは不要で、major/minorの新系統だけ明示的に更新する。ローカルbuildは宣言済みの基本versionを保持する。Frontend公開成功時はpolicy上不変の `frontend-v<version>` Releaseを、認定Backend発行時はCore/Full不変digestを含む `backend-v<version>` Releaseを作成する。ReleaseにはAPI epochを記録する。既存tag/recordの移動・置換を禁止する。Workflow run番号は独立し、再実行でも同じ番号を使う。PR番号の欠番は許容する。
 - API epochはTypeSpec（`packages/http-contract/src/main.tsp`）の単一宣言を正本とし、FrontendとBackendの成果物identityおよび実行中の `/api/version` はそこから導出して表明する。独立versionの互換性はAPI epochと配備profileが一致する場合に限る。通常更新では互換Backendの実稼働と配備済みFrontend identityを確認し、不在・非互換なら停止する。純新規ではVM内R5 FrontendとR6 Backend-only activationに限って別のAdmissionを使用する。

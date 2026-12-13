@@ -90,6 +90,7 @@ STATEMENT: >>>
 | 所有者の管理 UI | [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication]・[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理・S3制御]（運用設定/ワイヤ/責務。具体画面遷移はScreen State Atlas） |
 | 本番運用サイクル・実行者/実行面・入力/秘密の正本・経路選択・初回配備・更新・復旧・排他/再開 | [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle]（横断契約。個別stage・認証・CI・backupの正本を置換しない） |
 | 初回配備・Cloudflare IaC・専用VM 上のローカル構築・OpenTofu State | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC]（採用済みの統合正本。旧 Go/cf CRUD/初回Runner境界のみ置換） |
+| BootstrapのAPT配布、署名・鍵、R2公開、GitHub Actions Variables、初回ソース登録・更新 | [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APT配布とR2公開]（配布の唯一の詳細正本。R4〜R6本体・認定は別領域が所有） |
 | Bootstrapの UX・識別/承認/中断/復旧要件 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-ux, Bootstrap の UX・認証・中断復旧契約]（ローカルBootstrap正本の一節） |
 | 初期導入・VM の収束 | [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入遷移]・[LINK: DOC-DEPLOYMENT-IAC, IaC] |
 | 自動更新・復旧 | [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新遷移]・[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] |

@@ -6,40 +6,38 @@
 
 ## 必要なもの
 
-- Ubuntu 26.04 x86-64の専用VMと、独立確認したSSH host keyで接続できる運用者アカウント。運用者はrootやサービスアカウント `codexia` ではなく、sudoを使えます。
-- 対象リポジトリ（`<owner>/codexia`）の公開Bootstrap Release（`bootstrap-vX.Y.Z`の署名済み `.deb`）と、署名済みの製品配備Manifest。
-- 公開HTTPS origin、SSH管理用hostname、Ownerが確認したage公開受信者鍵。
+- Ubuntu 26.04 amd64の専用VMと、独立確認済みSSH host keyを用いて接続できるsudo権限の運用者アカウント。
+- [APT配布の正本](../../../docs/deployment/APT-DISTRIBUTION.sdoc)に従ったCodexia用の署名済みAPT配布元。初回だけ署名鍵の指紋を別の信頼済み正本と照合して`signed-by`付きAPTソースを登録します。
+- 対象リポジトリ（`<owner>/codexia`）の署名済み**製品配備Manifest**（`deployment-vX.Y.Z`）。これはAPTパッケージの署名とは別に検証します。
+- 公開HTTPS origin、SSH管理用hostname、Owner本人が確認したage公開受信者鍵。
 
-Bootstrapは `--repository <owner>/codexia`（必須）と署名済みReleaseからrepository identityを照合し、実行主体からservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。固定値のCloudflare IDや手動tokenは不要です。
+Bootstrapは `--repository <owner>/codexia` と製品配備Manifestの出所からrepository identityを照合し、実行主体のservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。
 
-## 1. 導入して起動する
+## 1. APTから導入しBootstrapを起動する
 
-独自のインストーラーはありません。公式ツールの標準コマンドを `&&` で連結した次の1回の貼付けで、取得・検証・導入・起動まで進みます。独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）貼り付けます。検証が失敗すれば、後続の導入・起動は実行されません。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。
+**この手順は採用済みの配布設計です。** APTリポジトリ、公開鍵、R2配布、Actionsの公開処理が実装・公開されるまでは実行可能な手順ではありません。GitHub Releaseの手動ダウンロードを、新しい正規経路として推奨しません。
 
-`<owner>`、`X.Y.Z`、`<sha>`（Release tagが指す保護main上のcommit。Releaseページで独立に確認した値）は読み替えます。検証は `<sha>` と署名workflow・repositoryを固定し、`--jq` の出力（repository ID・owner ID）を、GitHub上で独立に確認した数値IDと目視で照合します。
+独立に認証した公開鍵を `/usr/share/keyrings/codexia-archive-keyring.gpg` に置き、APTソースへ以下の行を一度だけ登録します。URLの実値はActions Variable `APT_BASE_URL` が決め、Gitのカノンには固定しません。鍵を同じ配布URLから取得するだけでは信頼は成立しません。指紋が一致しない場合は停止します。
 
-```bash
-sudo apt-get install -y gh curl ca-certificates && cd "$(mktemp -d)" && B=https://github.com/<owner>/codexia/releases/download/bootstrap-vX.Y.Z && D=codexia-bootstrap_X.Y.Z_amd64.deb \
-&& curl -fLO "$B/$D" -O "$B/$D.sigstore.json" \
-&& gh attestation verify "$D" --bundle "$D.sigstore.json" --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package-release.yml --source-ref refs/heads/main --source-digest <sha> --deny-self-hosted-runners --format json --jq '.[0].verificationResult.signature.certificate | "\(.sourceRepositoryIdentifier) \(.sourceRepositoryOwnerIdentifier)"' \
-&& sudo apt-get install -y "./$D" && sudo codexia-bootstrap run --repository <owner>/codexia
+```text
+deb [arch=amd64 signed-by=/usr/share/keyrings/codexia-archive-keyring.gpg] <APT_BASE_URL>/codexia resolute main
 ```
 
-`sudo codexia-bootstrap run` は、サービスアカウント `codexia` が未作成の空VMでも到達できる運用者の特権起動入口です。パッケージの導入ではホストを変えません。`run` が次を順に行い、承認前には何も変更しません。承認しなければその時点で停止し、再実行で再開できます。
-
-1. sudoがsudo-rsの場合だけ、期限付きsudoers（NOTAFTER）を扱えるsudo.wsへの切替を、明示承認の後に行います（sudo-rsは削除しません）。
-2. サービスアカウント `codexia`（契約のuid/gid）が無い場合だけ、明示承認の後に作成します。契約のuid/gid・名前が他の主体に使われていれば変更せず停止します。
-3. 実行時ディレクトリ（`/run/user/<uid>`）に必要なlingerと、固定版のAnsible（既存の `python-env.sh`）を用意します。その他のホスト構成は既存のAnsible R4が行います。
-4. 既存の特権起動境界の配下で対話Bootstrapを起動します。公開origin、管理hostname、Cloudflare Account/Zone、Access policyは対話で入力・選択します。
-
-**更新・削除・再導入**は、host.lockを保持した状態でaptへ渡します。稼働中の配備が保持していれば何も変えずに終了コード75で停止し、dpkgの途中で配備と混在しません。排他を介さない直接の `apt`/`dpkg` の更新・削除は、preinst/prermが既存のhost.lock検証器で保持を確認できないため拒否されます。サービスアカウントまたはhost.lockが未作成の間は競合する配備が存在しないため、そのまま通ります。
+配布元の初回登録後、Bootstrapの導入と更新は次の**変わらないコマンド**です。Release tag・版番号・`.deb`のファイル名は不要です。
 
 ```bash
-lock="$(getent passwd codexia | cut -d: -f6)/.local/state/codexia-deploy/host.lock"
-sudo sh -c 'if [ -e "$1" ]; then exec 9<"$1" && flock -n 9 || exit 75; fi; shift; CODEXIA_HOST_LOCK_HOLDER_PID=$$ exec apt-get -y "$@"' sh "$lock" install ./codexia-bootstrap_X.Y.Z_amd64.deb   # 削除は install の代わりに remove codexia-bootstrap
+sudo apt update && sudo apt install -y codexia-bootstrap
 ```
 
-中断しても、同じ手順を再実行すれば再観測して続行します。dpkgはパッケージ全体の原子的更新を保証しないため、中断後に `doctor` が `package.integrity` を要対応と表示した場合は、署名確認済みの同じ `.deb` を排他付きaptで再導入して標準の回復を行います。DB・State・資格・原稿・稼働中の製品はパッケージ操作の対象外です。
+APTの署名検証が成功しても、製品配備Manifestの認定、Cloudflare承認、R4〜R6はまだ実行していません。別途、運用者が次を実行します。
+
+```bash
+sudo codexia-bootstrap run --repository <owner>/codexia --release-tag <製品配備Manifestのtag>
+```
+
+`sudo codexia-bootstrap run` はサービスアカウント `codexia` が未作成の空VMから到達できる特権起動入口です。変更前に承認を表示し、承認を得られなければ安全停止します。必要ならsudo-rsからsudo.wsへの明示承認済み切替、サービスアカウントの作成、既存Ansible環境の準備を行い、R4以降は既存の配備正本に従います。パッケージ導入そのものがCloudflareやDBを変更することはありません。
+
+パッケージ更新・削除は既存のhost.lockとの排他を満たすことが前提です。稼働中の配備を妨げる更新は、パッケージ変更前に拒否する契約です。標準APTでこれを実現する実装が未完成の間は、単に更新成功と扱いません。中断・不完全な導入は`doctor`と`dpkg --verify`で状態を確認し、同一APT配布元からの再導入で回復します。DB・State・資格・原稿はパッケージ操作の対象外です。
 
 ## 2. 起動条件だけを確認する（任意）
 
@@ -64,7 +62,7 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap plan \
 
 ## 3. R4からOwnerへの引渡しまで実行する
 
-1の一行がこの段階まで起動します。中断後は同じ一行を再実行するか、運用者の SSH セッションから共通入口を sudo で直接起動できます。入口は署名済みの製品配備Manifestと導入済みパッケージの整合を確認します。
+前節の `run` を実行するとこの段階まで進みます。中断後は同じ一行を再実行するか、運用者の SSH セッションから共通入口を sudo で直接起動できます。入口は署名済みの製品配備Manifestと導入済みパッケージの整合を確認します。
 
 ```bash
 sudo /usr/bin/codexia-bootstrap run \
@@ -85,7 +83,7 @@ R5 Owner登録開始では、本人が確認した `age1…` 公開受信者鍵�
 
 ## 4. 登録後にR6まで進める
 
-OwnerがPasskey登録を完了した後、1の一行をもう一度実行するか、サービスアカウントで共通入口を起動します。
+OwnerがPasskey登録を完了した後、`run` をもう一度実行するか、サービスアカウントで共通入口を起動します。
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap run \

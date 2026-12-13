@@ -1,0 +1,135 @@
+[DOCUMENT]
+MID: b9d321c0a12449d88e16a4e390d17211
+TITLE: APTパッケージ配布とR2公開の設計
+UID: DOC-DEPLOYMENT-APT-DISTRIBUTION
+OPTIONS:
+  ENABLE_MID: True
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @codexia
+
+[TEXT]
+MID: b9d321c0a12449d88e16a4e390d17212
+STATEMENT: >>>
+**種別: 採用済みの規範的設計。** 本書はCodexia BootstrapのUbuntu向けAPT配布、公開先、パッケージ署名、発行・更新、失敗時の扱いを所有する。対象読者は配布基盤管理者、CI実装者、初回導入運用者。設計採用はR2公開、APT設定、実VM導入の完了を意味しない。
+
+[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] はVM上のBootstrap本体・R4〜R6・権限・host lock・復旧を所有し、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] はexact-source認定と公開権限を所有する。本書はそれらの処理を再実装しない。製品配備Manifest（deployment-vX.Y.Z）の認定と署名検証はBootstrapの別の信頼境界であり、APTの署名だけで製品を配備してはならない。
+
+**目的:** 空のUbuntu 26.04 amd64 VMから、初回の信頼設定後はバージョンを指定せず `sudo apt update && sudo apt install -y codexia-bootstrap` を使えること。製品ごとの同一APTドメインを再利用できる構造とし、GitHub Releaseの最新版選択・Asset名の推測・独自ダウンローダー・実行用インストーラーは設けない。対象外OS・CPUへの先行対応はしない。
+<<<
+
+[[SECTION]]
+MID: b9d321c0a12449d88e16a4e390d17213
+UID: DOC-DEPLOYMENT-APT-DISTRIBUTION-addressing
+TITLE: 公開URLと所有領域
+
+[TEXT]
+MID: b9d321c0a12449d88e16a4e390d17214
+STATEMENT: >>>
+公開基盤はCloudflare R2の静的オブジェクトとカスタムドメインを用いる。**ホスト名・バケット名・CloudflareのAccount IDをGit管理の設計・Workflowに固定しない。** GitHub ActionsのRepository Variablesを実行時の唯一の設定入力とする。ホスト名は設定例としてのみ扱い、URL変更時にも配布処理やカノンの改訂を必要としない。
+
+| Actions Variable | 意味・制約 |
+| --- | --- |
+| `APT_BASE_URL` | 公開HTTPSオリジン。例: `https://packages.example.org`。末尾のスラッシュを正規化し、空値・HTTP・path混入を拒否する |
+| `APT_R2_BUCKET` | 公開用R2バケット。製品ごとのprefixを収容する |
+| `APT_R2_ACCOUNT_ID` | 対象Cloudflareアカウントの不変ID。資格の接続先と照合する |
+
+公開配置は `APT_BASE_URL/codexia/` をCodexia専用APTリポジトリのルートとする。R2側のオブジェクトキーは `codexia/` で始まり、ほかの製品は別の製品prefixを使う。バケット全体を製品単位で複製せず、配布ロジックは共通方式を再利用する。他製品の索引・パッケージ・署名をCodexiaの発行処理で更新しない。R2公開URLはHTTPSで直接GET可能とし、ブラウザー向けのログイン、Access challenge、時限URL、専用Worker処理をAPTの取得前提にしない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: b9d321c0a12449d88e16a4e390d17215
+UID: DOC-DEPLOYMENT-APT-DISTRIBUTION-archive
+TITLE: APTアーカイブとバージョン
+
+[TEXT]
+MID: b9d321c0a12449d88e16a4e390d17216
+STATEMENT: >>>
+CodexiaはUbuntu 26.04のディストリビューション名 `resolute`、コンポーネント `main`、アーキテクチャ `amd64` に限る。パッケージ名は `codexia-bootstrap`、パッケージ版は独立SemVerとし、製品Backend/Frontendの版を変えてもBootstrapの再公開は要求しない。
+
+```text
+<APT_BASE_URL>/codexia/
+├── dists/resolute/InRelease
+├── dists/resolute/Release
+├── dists/resolute/main/binary-amd64/Packages.xz
+├── dists/resolute/main/binary-amd64/by-hash/SHA256/...
+└── pool/main/.../codexia-bootstrap_<version>_amd64.deb
+```
+
+APTの`Packages`には実ファイルのパス・容量・SHA-256を記載し、`Release`と`InRelease`には対応する索引のdigestを記載する。署名済み`InRelease`を必須とし、APTの`signed-by`でCodexia用の公開鍵に限定する。索引は標準APTツールの`Acquire-By-Hash`を利用できる形式で生成する。生成は既存の標準ツール（`aptly`の署名付きsnapshot公開・by-hash機能）へ委譲し、独自索引生成器・配布用リダイレクトサービスを作らない。バージョンごとの`.deb`は不変とし、公開後の同一版の置換・タグの移動を禁止する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: b9d321c0a12449d88e16a4e390d17217
+UID: DOC-DEPLOYMENT-APT-DISTRIBUTION-trust
+TITLE: 署名と信頼境界
+
+[TEXT]
+MID: b9d321c0a12449d88e16a4e390d17218
+STATEMENT: >>>
+配布の信頼は二段階に分ける。**発行側**は保護mainの対象SHAから従来どおり`scripts/deployment/package/build-deb.mjs`で`.deb`を一度だけ生成し、その同じバイト列をGitHub Attestationでsource、workflow、repository/ownerの安定identity、digestに結び付けて確認する。認定できない候補はR2へ公開しない。GitHub Releasesの`bootstrap-vX.Y.Z`には認定済みの同一`.deb`と証拠を不変に保存する。Releaseは監査・再取得用の不変記録であり、VMが「latest」を探索する経路にはしない。
+
+**消費側**はAPTによる`InRelease`の署名と`Packages`・`.deb`のdigest検証を行う。R2とTLSの配信だけを信頼の代替にせず、`[trusted=yes]`・`apt-key`・未署名リポジトリ・`curl | sudo bash`・検証不能時の直接`.deb`フォールバックを禁止する。APT導入済みBootstrapでの製品配備Manifest・認定済みFull成果物のAdmissionは従来のまま必須である。
+
+初回だけ運用者がCodexia用公開鍵を**別に認証した正本に記録された指紋**と照合し、`/usr/share/keyrings/`配下の限定鍵を`signed-by`に指定してAPTソースを登録する。署名鍵と指紋のSoTはGitで管理する公開鍵・固定指紋の対とし、R2から取得した鍵を同じR2にある指紋だけで自己証明してはならない。秘密署名鍵は保護されたGitHub Actions Secrets（`APT_SIGNING_PRIVATE_KEY`と必要時の`APT_SIGNING_PASSPHRASE`）でのみ使用し、ログ、Artifact、R2に格納しない。Codexiaの署名鍵を他製品の発行ジョブへ渡さない。鍵の更新は新旧鍵を独立確認して移行する別途承認済み運用とし、無署名切替を認めない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: b9d321c0a12449d88e16a4e390d17219
+UID: DOC-DEPLOYMENT-APT-DISTRIBUTION-publication
+TITLE: 発行・公開・失敗時の扱い
+
+[TEXT]
+MID: b9d321c0a12449d88e16a4e390d1721a
+STATEMENT: >>>
+既存`.deb`発行の責務は`bootstrap-package-release.yml`に残し、mainの手動実行に限る。公開処理は、認定済み`.deb`を再ビルドせずにAPT用の不変パッケージとsnapshotへ取り込む。保護された公開jobだけが`CLOUDFLARE_API_TOKEN`（Actions Secret）を使い、`APT_R2_ACCOUNT_ID`/`APT_R2_BUCKET`に対するR2書込み権限を最小限に制限する。PRや通常VerifyにはR2書込み資格・署名秘密鍵を渡さない。実行時に3つのVariableと必要なSecretを検証し、不足・不一致では公開せず停止する。
+
+公開順序は、(1)認定済み`.deb`とcontent-addressedの索引オブジェクトをアップロード、(2)公開先からdigest・署名・取得可能性を確認、(3)最後に署名済み`InRelease`を公開して新しいindexを有効化、とする。旧版`.deb`と旧indexが参照するby-hashオブジェクトを即時削除しない。途中失敗では旧版の署名済みindexを維持し、既存indexで参照可能なオブジェクトを消さず、安全停止する。R2の複数オブジェクト更新を単一の原子的書込みと誤認しない。更新後に実公開HTTPSから`apt update`で署名・索引・取得を検証する。結果不明なら公開成功と扱わない。
+
+APTへの昇格は認定・不変Releaseの発行とは独立した配布操作である。失敗時にReleaseを作り直したり未認定の別パッケージへ差し替えない。保護された発行jobの更新・再実行は、既存の不変成果物を照合したうえで冪等に扱う。Bootstrapの配布でFrontend/Backendのbuild・Deploy・認定を起動しない。R4〜R6の配備成功と独立復元受入は本配布公開だけでは成立しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: b9d321c0a12449d88e16a4e390d1721b
+UID: DOC-DEPLOYMENT-APT-DISTRIBUTION-installation
+TITLE: VM初回登録・インストール・更新
+
+[TEXT]
+MID: b9d321c0a12449d88e16a4e390d1721c
+STATEMENT: >>>
+初回は運用者が独立認証済みのVMに接続し、配布契約で定めた公開鍵と指紋を独立確認し、APTソースに`deb [arch=amd64 signed-by=/usr/share/keyrings/codexia-archive-keyring.gpg] <APT_BASE_URL>/codexia resolute main`を一度だけ登録する。以後はバージョンやRelease tagを記述しない。
+
+```bash
+sudo apt update && sudo apt install -y codexia-bootstrap
+```
+
+導入はAPTの署名とdigestの検証が成功した同一パッケージを使用する。APT導入が成功しただけではVMのR4構成は変更しない。運用者が別途`codexia-bootstrap doctor`、`plan`、明示承認付き`run`を開始し、製品配備Manifestのrelease tagはBootstrap Releaseと別に入力・検証する。インストール時のmaintainer scriptでCloudflare接続、Ansible、VMの資源変更、秘密生成、Frontend/Backend更新は行わない。
+
+既存`host.lock`による配備排他を維持し、APTからの更新・削除と配備実行を並行させない。ただし運用者に版付き`.deb`の手動取得、独自installer、複雑な`flock`ラッパーを通常の`apt install`に要求しない。パッケージ管理と既存配備入口の境界で同一host lockとの相互排他を実現し、排他が成立しなければパッケージ変更前に拒否する。中断・破損が疑われる場合、`dpkg --verify`と`doctor`で実状態を確認し、承認済みの標準APT再導入で回復する。lockの失敗を「更新成功」と扱わず、既存DB・State・owner資格・原稿・稼働中サービスをパッケージ操作で変更しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: b9d321c0a12449d88e16a4e390d1721d
+UID: DOC-DEPLOYMENT-APT-DISTRIBUTION-acceptance
+TITLE: 設計と実装の受入境界
+
+[TEXT]
+MID: b9d321c0a12449d88e16a4e390d1721e
+STATEMENT: >>>
+**設計PR:** 本書と上位正本・運用手順の矛盾を解消する。R2バケット・DNS・Secrets・署名鍵・APTリポジトリ・公開Workflowを構築したと主張しない。
+
+**実装受入:** mainの保護された発行SHAとGitHub Attestationが一致する単一`.deb`がR2上の公開APTから取得できる。空のUbuntu 26.04 amd64 VMで独立確認済み鍵の初回登録後に上記固定コマンドで導入できる。別の製品ReleaseやBootstrap版の更新があってもコマンドは不変。署名・digest・source・公開job・権限の不一致は失敗して変更しない。公開途中失敗・旧index・キャッシュ・並行配備中の更新を安全に扱い、R4〜R6入口と製品Manifest Admissionを維持する。VMの実導入・Cloudflare公開・独立復元は個別の実サービス証拠によってのみ受け入れる。
+<<<
+
+[[/SECTION]]
