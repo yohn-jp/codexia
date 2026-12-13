@@ -19,7 +19,11 @@ const snapshot: SnapshotId = {
 const initialFiles = new Map<string, { content: string; revision: string; documentKind?: string }>([
   [
     'bible/characters/hero/profile.yaml',
-    { content: 'id: char-hero\nname: 星野\naliases:\n  - 星の剣士\nnotes: 星の剣士は古い遺跡を調べる。\n', revision: 'hero-r1' },
+    {
+      content:
+        'id: char-hero\nname: 星野\naliases:\n  - 星の剣士\nnotes:\n  lead:\n    - type: paragraph\n      text: 星の剣士は古い遺跡を調べる。\n  sections: []\n',
+      revision: 'hero-r1',
+    },
   ],
   [
     'plot/volumes/v1/scenes/scene-1.yaml',

@@ -8,9 +8,11 @@ import {
   parseNlpFeatureSettings,
   parsePublishingEpisodesRecord,
 } from '@codexia/contracts';
+import { isStoryMetadataPath, isStructuredNotes, parseStoryEntityMetadata } from '@codexia/contracts/story-notes';
 import {
   ASSERTION_STATUSES,
   type AssertionId,
+  CORE_DOCUMENT_PATHS,
   type DocumentId,
   EVIDENCE_ROLES,
   EVIDENCE_STATUSES,
@@ -401,6 +403,28 @@ export function parseWorkArchive(value: unknown): WorkArchive {
   return parsed.data;
 }
 
+function validateImportedStoryNotes(archive: WorkArchive): void {
+  const documentKinds = new Map(archive.documents.map(({ id, kind }) => [id, kind]));
+  for (const { moduleId, key, value } of archive.moduleRecords) {
+    let notes: unknown;
+    if (moduleId === CORE_DOCUMENT_PATHS && ['volume', 'chapter', 'scene'].includes(documentKinds.get(key) ?? '')) {
+      const metadata = value.metadata;
+      if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) notes = (metadata as JsonObject).notes;
+    } else if (moduleId === 'core.artifacts' && value.deleted !== true && isStoryMetadataPath(key) && typeof value.content === 'string') {
+      const text = value.encoding === 'base64' ? Buffer.from(value.content, 'base64').toString('utf8') : value.content;
+      try {
+        notes = parseStoryEntityMetadata(key, text)?.notes;
+      } catch {
+        // Unparseable YAML is not an identified Story entity for this notes-only check.
+        continue;
+      }
+    }
+    if (notes !== undefined && !isStructuredNotes(notes)) {
+      fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains Story notes without typed blocks');
+    }
+  }
+}
+
 function checkSnapshotCount(count: number, maximum: number, label: string): void {
   if (count >= maximum) fail(413, 'WORK_ARCHIVE_LIMIT', `${label} exceeds the portable export page limit`);
 }
@@ -577,6 +601,7 @@ function portableProjectId(archive: WorkArchive, canonical = true): { id: Projec
 export async function importWorkArchive(persistence: Persistence, payload: unknown, authorId: string): Promise<WorkImportResult> {
   if (typeof authorId !== 'string' || !authorId.trim()) fail(403, 'AUTHOR_REQUIRED', 'An authenticated author is required');
   const archive = parseWorkArchive(payload);
+  validateImportedStoryNotes(archive);
   const target = portableProjectId(archive);
   // Imports created before canonical JSON hashing used the original object key order.
   // Preserve their IDs for retries that reproduce the original parsed key order.

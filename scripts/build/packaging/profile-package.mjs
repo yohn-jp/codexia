@@ -84,7 +84,11 @@ export function createBuildCommands(profileName, profile, { includeUi = true, in
     args: [path.join(root, 'scripts/build/packaging/profile-build.mjs'), '--profile', profileName],
   });
   if (includeUi) {
-    commands.push({ command: 'pnpm', args: ['--filter', '@codexia/app', 'run', 'build'], env: { CODEXIA_PROFILE: profileName } });
+    commands.push({
+      command: 'pnpm',
+      args: ['--filter', '@codexia/app', 'run', includeApi ? 'build:prepared-openapi' : 'build'],
+      env: { CODEXIA_PROFILE: profileName },
+    });
   }
   return commands;
 }

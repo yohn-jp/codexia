@@ -15,7 +15,8 @@ import {
   type SemanticPassageHit,
 } from './contracts.js';
 
-const INDEX_FORMAT = 2;
+// A derived index must be rebuilt when its stored passage projection changes.
+const INDEX_FORMAT = 3;
 const EMBEDDING_BATCH_SIZE = 32;
 const RERANK_BATCH_SIZE = 8;
 const MAX_PASSAGE_LENGTH = 1_000_000;

@@ -14,6 +14,7 @@ import {
   type ValueSchema,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { isStructuredNotes, type NotesBlock } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { splitIntoSentenceOffsets, splitIntoSentences } from '@codexia/module-nlp';
 import { readStorySnapshot, type StoryEntity } from '@codexia/module-story';
@@ -1424,32 +1425,18 @@ function prepareSandboxZukanPrompt(story: LoadedStorySnapshot, sketchId: string,
 }
 
 function notesPlainExcerpt(value: unknown, maxChars = 2_000): string {
+  if (!isStructuredNotes(value)) return '';
   const parts: string[] = [];
-  const addBlocks = (blocks: unknown) => {
-    if (typeof blocks === 'string') {
-      if (blocks.trim()) parts.push(blocks);
-      return;
-    }
-    if (!Array.isArray(blocks)) return;
-    for (const block of blocks) {
-      if (!block || typeof block !== 'object' || Array.isArray(block)) continue;
-      const row = block as RecordValue;
-      if (row.type === 'paragraph' && typeof row.text === 'string') parts.push(row.text);
-    }
+  const addBlocks = (blocks: readonly NotesBlock[]) => {
+    for (const block of blocks) if (block.type === 'paragraph') parts.push(block.text);
   };
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
-  const notes = value as RecordValue;
-  addBlocks(notes.lead);
-  if (Array.isArray(notes.sections)) {
-    const visit = (section: unknown) => {
-      if (!section || typeof section !== 'object' || Array.isArray(section)) return;
-      const row = section as RecordValue;
-      if (typeof row.heading === 'string' && row.heading) parts.push(`# ${row.heading}`);
-      addBlocks(row.body);
-      if (Array.isArray(row.children)) for (const child of row.children) visit(child);
-    };
-    for (const section of notes.sections) visit(section);
-  }
+  addBlocks(value.lead);
+  const visit = (section: (typeof value.sections)[number]) => {
+    if (section.heading) parts.push(`# ${section.heading}`);
+    addBlocks(section.body);
+    for (const child of section.children) visit(child);
+  };
+  for (const section of value.sections) visit(section);
   const joined = parts.join('\n').trim();
   return joined.length <= maxChars ? joined : `${joined.slice(0, maxChars)}…`;
 }

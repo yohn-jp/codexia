@@ -109,7 +109,10 @@ function fixtureFiles(): Map<string, Buffer | string> {
     ],
     ['manuscript/vol-1/ch-1/sc-1.md', '---\ntitle: 夜の駅\nprivateNote: 保持\n---\n|星《ほし》の駅で、《《彼女》》は待った。 & <物語>。\n'],
     ['manuscript/vol-1/ch-1/sc-2.md', '海から朝日が昇った。\n'],
-    ['bible/characters/character-ari/profile.yaml', 'id: character-ari\nname: アリ\naliases: [あり]\nnotes: 星を読む人\n'],
+    [
+      'bible/characters/character-ari/profile.yaml',
+      'id: character-ari\nname: アリ\naliases: [あり]\nnotes:\n  lead: [{ type: paragraph, text: 星を読む人 }]\n  sections: []\n',
+    ],
   ]);
 }
 

@@ -1257,7 +1257,8 @@ test('a per-call abort cancels a real nested worker while its outer action remai
     async read(path: string) {
       if (path === 'bible/characters/char-1/profile.yaml') {
         return {
-          content: 'id: char-1\nname: Character\nnotes: A character with enough text to request local tokenization.\n',
+          content:
+            'id: char-1\nname: Character\nnotes:\n  lead:\n    - type: paragraph\n      text: A character with enough text to request local tokenization.\n  sections: []\n',
           revision: 'r1',
         };
       }

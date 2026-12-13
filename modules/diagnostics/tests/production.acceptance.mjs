@@ -92,7 +92,7 @@ function syntheticFiles() {
     name: '星野',
     aliases: ['星の剣士'],
     voicePatterns: { firstPerson: ['僕'] },
-    notes: '星野は未知の古文書を探す。',
+    notes: { lead: [{ type: 'paragraph', text: '星野は未知の古文書を探す。' }], sections: [] },
     ownerNote: 'preserve-character-metadata',
   });
   putYaml('bible/locations/loc-a.yaml', { id: 'loc-a', type: 'location', name: '遺跡' });

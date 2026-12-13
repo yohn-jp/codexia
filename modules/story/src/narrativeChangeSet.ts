@@ -8,6 +8,7 @@ import {
   snapshotScopeRevision,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { assertStoryNotes } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import YAML from 'yaml';
 import { entityCollectionRevision, STATE_PROPOSALS_PATH, sourceEntityRevision } from './actions/support.js';
@@ -498,6 +499,7 @@ function workEntity(entity: StoryEntity): WorkEntity {
   };
 }
 function outputYaml(value: ObjectValue): string {
+  assertStoryNotes(value.notes);
   return YAML.stringify(value);
 }
 function assertPrecondition(entity: WorkEntity | undefined, condition: ObjectValue, label: string): void {

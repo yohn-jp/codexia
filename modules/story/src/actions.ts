@@ -12,6 +12,7 @@ import {
   snapshotScopeRevision,
   type ValueSchema,
 } from '@codexia/contracts';
+import { assertStoryNotes, collectNotesPlainTexts } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import YAML from 'yaml';
 import { buildReaderModel } from './actions/reader-model.js';
@@ -72,7 +73,7 @@ import { nativeKnowledge } from './domain/nativeKnowledge.js';
 import { parseWorldTime, temporalScene } from './domain/temporal.js';
 import type { SceneStateEvent } from './domain/worldState.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet } from './narrativeChangeSet.js';
-import { collectNotesPlainTexts, normalizeNotes } from './notes.js';
+import { readStoryNotes } from './notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, parseRecord, readTextFile, stableJson } from './operations.js';
 import { type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
 
@@ -175,7 +176,6 @@ function fieldSchema(required: string[] = [], optionalStrings: string[] = []): V
     },
   };
 }
-
 function failure(context: ModuleActionContext, error: unknown): ActionResult {
   const cause = error instanceof Error ? error : new Error(String(error));
   const code =
@@ -517,6 +517,7 @@ function referencedEntityIds(raw: ObjectValue): string[] {
 }
 
 function yamlContent(value: ObjectValue): string {
+  assertStoryNotes(value.notes);
   return YAML.stringify(value);
 }
 
@@ -552,10 +553,6 @@ async function prepareEntityUpdate(input: {
   if ('name' in next) next.name = sanitizeScalar(next.name);
   if ('title' in next) next.title = sanitizeScalar(next.title);
   for (const [key, value] of Object.entries(patch)) if (value === null) delete next[key];
-  if (next.notes !== undefined) {
-    const normalized = normalizeNotes(next.notes);
-    if (normalized) next.notes = normalized;
-  }
   validateNewRelationDirections(entity.raw.relations, next.relations, entity, input.story);
   validateReferences(next, input.story, entity.id);
   const file = await readForWrite(input.context, entity.filePath);
@@ -593,8 +590,8 @@ function timelineInputs(story: LoadedStorySnapshot) {
 }
 
 function collectTexts(entity: StoryEntity): string[] {
-  const notes = normalizeNotes(entity.raw.notes);
-  const result = notes ? collectNotesPlainTexts(notes) : typeof entity.raw.notes === 'string' ? [entity.raw.notes] : [];
+  const notes = readStoryNotes(entity.raw.notes);
+  const result = notes ? collectNotesPlainTexts(notes) : [];
   if (entity.body) result.push(entity.body);
   return result;
 }
