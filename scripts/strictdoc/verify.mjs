@@ -87,6 +87,19 @@ export function projectTraceabilityGates({ requirementNodes, obligationTrace, re
   };
 }
 
+/** Enforce the adopted-contract boundary before any StrictDoc export or publication. */
+export async function validateCanonicalDocuments(repositoryRoot) {
+  const root = path.join(repositoryRoot, 'docs');
+  const violations = [];
+  for (const relative of await walkFiles(root)) {
+    if (!relative.endsWith('.sdoc')) continue;
+    if (/(?:-PROPOSAL|-EVIDENCE)\.sdoc$/u.test(path.posix.basename(relative))) {
+      violations.push(`Non-canonical StrictDoc document must move to an Issue or evidence owner: docs/${relative}`);
+    }
+  }
+  return violations;
+}
+
 export async function validateRelations(nodes, repositoryRoot) {
   const violations = [];
   const root = await realpath(repositoryRoot);
@@ -739,6 +752,8 @@ async function checkStaticOutput(outputDir, nodeIds, sourceRel, repositoryRoot) 
 
 async function runVerifier(args) {
   const root = path.resolve(args.root);
+  const canonicalViolations = await validateCanonicalDocuments(root);
+  if (canonicalViolations.length > 0) throw new Error(canonicalViolations.join('\n'));
   const sourceRel = args.source.split(path.sep).join('/');
   const inventoryPath = path.resolve(root, args.inventory);
   const versionResult = execute(args.strictdoc, ['--version'], { cwd: root });

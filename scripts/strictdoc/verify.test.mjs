@@ -19,6 +19,7 @@ import {
   validateBaselineTraceIds,
   validateRequirementNodes,
   validateRelations,
+  validateCanonicalDocuments,
   projectTraceabilityGates,
 } from './verify.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
@@ -420,4 +421,18 @@ test('[TEST-TRC-02-002] canonicalizes only StrictDoc search index object keys an
   const expected = 'window.StrictDoc.search.index = {"a":[1,2],"z":[1,2]};\nwindow.other = {"b":2,"a":1};';
   assert.equal(normalizeSearchIndexJavascript(first), expected);
   assert.equal(normalizeSearchIndexJavascript(second), expected);
+});
+
+test('rejects proposal and evidence SDoc documents at the existing StrictDoc gate', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-sot-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'docs', 'design'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'design', 'APPROVED.sdoc'), '[DOCUMENT]');
+  assert.deepEqual(await validateCanonicalDocuments(root), []);
+  await writeFile(path.join(root, 'docs', 'design', 'DRAFT-PROPOSAL.sdoc'), '[DOCUMENT]');
+  await writeFile(path.join(root, 'docs', 'design', 'RUN-EVIDENCE.sdoc'), '[DOCUMENT]');
+  const violations = await validateCanonicalDocuments(root);
+  assert.equal(violations.length, 2);
+  assert.ok(violations.some(message => message.includes('DRAFT-PROPOSAL.sdoc')));
+  assert.ok(violations.some(message => message.includes('RUN-EVIDENCE.sdoc')));
 });

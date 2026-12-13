@@ -74,7 +74,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Test design and proof placement | [Test architecture](verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc) — normative target |
 | CI graph, artifact trust, certification and delivery gates | [CI/CD architecture](verification/CI-CD.sdoc) — normative target |
 | Recovery, MCP and model acceptance | [Integration verification](verification/INTEGRATION.sdoc) |
-| Performance measurement | [Performance](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime Evidence](performance/REPOWISE-RUNTIME-EVIDENCE.sdoc) |
+| Performance measurement | [Performance](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime Measurement](performance/REPOWISE-RUNTIME-MEASUREMENT.sdoc) |
 | Release gates | [OCI releases](verification/OCI-RELEASE.sdoc) |
 
 未採用の設計と文書移行作業は [Issue #1477](https://github.com/yohn-jp/codexia/issues/1477) で扱う。既存のProposal文書を新たな設計正本として参照しない。 The topic owners above are the canonical references; update the owning document rather than adding a competing specification.
