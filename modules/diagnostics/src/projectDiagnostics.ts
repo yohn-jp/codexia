@@ -508,7 +508,8 @@ function detectContinuityWarnings(
 ): ContinuityWarning[] {
   const warnings: ContinuityWarning[] = [];
   const sorted = [...sceneInfos].sort((a, b) => a.order - b.order);
-  const timeline = new Map(estimateSceneTimeline(timelineScenes).map(estimate => [estimate.sceneId, estimate]));
+  const timelineSorted = estimateSceneTimeline(timelineScenes);
+  const timeline = new Map(timelineSorted.map(estimate => [estimate.sceneId, estimate]));
   const locationEntities = new Map([...entities].filter(([, entity]) => entity.type === 'location'));
   for (let i = 0; i < sorted.length - 1; i++) {
     const a = sorted[i];
@@ -614,7 +615,6 @@ function detectContinuityWarnings(
       observed.set(characterId, { locationId: scene.locationId, sceneId: scene.sceneId });
     }
   }
-  const timelineSorted = [...estimateSceneTimeline(timelineScenes)].sort((a, b) => a.order - b.order);
   for (let i = 1; i < timelineSorted.length; i++) {
     const previous = timelineSorted[i - 1];
     const current = timelineSorted[i];
