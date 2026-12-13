@@ -166,10 +166,19 @@ EOF
 fi
 host_identity_expected=true
 grant_mitogen_traversal
+# Capture the distribution skeleton without changing it; the no-copy check must not be vacuous.
+mapfile -d '' -t skeleton_entries < <(find /etc/skel -mindepth 1 -maxdepth 1 -printf '%f\0')
+[[ "${#skeleton_entries[@]}" -gt 0 ]]
 started_ms=$(date +%s%3N)
 apply | tee "$tmp/first.log"
 printf 'HOST_ANSIBLE_TIMING phase=first duration_ms=%s\n' "$(( $(date +%s%3N) - started_ms ))"
 grep -Eq 'changed=[1-9][0-9]*' "$tmp/first.log"
+for entry in "${skeleton_entries[@]}"; do
+  if sudo test -e "$home/$entry" || sudo test -L "$home/$entry"; then
+    echo "The private service home inherited a distribution skeleton entry: $entry" >&2
+    exit 1
+  fi
+done
 started_ms=$(date +%s%3N)
 apply | tee "$tmp/second.log"
 printf 'HOST_ANSIBLE_TIMING phase=idempotent duration_ms=%s\n' "$(( $(date +%s%3N) - started_ms ))"
