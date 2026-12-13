@@ -142,20 +142,16 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
     assert.match(await requirementRows.filter({ visible: true }).first().innerText(), /REQ-OPS-004/u);
     assert.match(page.url(), /[?&]q=REQ-OPS-004/u, 'filters should be addressable in the URL');
     await traceSearch.fill('');
-    await page.getByRole('combobox', { name: '状態', exact: true }).selectOption('EXPLICIT_NOT_IMPLEMENTED');
-    const declaredUnimplemented = trace.requirements.filter(item => item.implementationDeclarationStatus === 'EXPLICIT_NOT_IMPLEMENTED');
-    const unimplementedObligationIds = declaredUnimplemented.flatMap(item => item.obligationIds).sort();
-    assert.ok(unimplementedObligationIds.length > 0, 'published trace must exercise explicit implementation declarations');
-    const visibleUnimplementedIds = await requirementRows.filter({ visible: true }).evaluateAll(rows =>
-      rows.map(row => row.id.replace(/^obligation-/u, '')).sort());
-    assert.deepEqual(visibleUnimplementedIds, unimplementedObligationIds, 'explicit implementation declarations should filter the matching obligations');
-    await page.getByRole('button', { name: '条件を解除' }).click();
-    await page.getByRole('combobox', { name: '状態', exact: true }).selectOption('UNMAPPED');
-    const unmappedRequirementIds = trace.requirements.filter(item => item.conformanceStatus === 'UNMAPPED').map(item => item.requirementId).sort();
-    assert.ok(unmappedRequirementIds.length > 0, 'published trace must exercise unmapped conformance');
-    const visibleUnmappedIds = await page.locator('#requirement-table tbody tr[data-trace-row] > td:first-child > a')
+    assert.ok(trace.requirements.every(item => item.decisionStatus === 'ACCEPTED'), 'the requirement canon must contain only adopted contracts');
+    assert.ok(trace.requirements.every(item => !Object.hasOwn(item, 'applicability') && !Object.hasOwn(item, 'implementationDeclarationStatus')), 'time-dependent status must not be reintroduced');
+    const selectedMapping = ['PARTIAL', 'UNMAPPED', 'MAPPED_UNVERIFIED'].find(status =>
+      trace.requirements.some(item => item.mappingStatus === status));
+    assert.ok(selectedMapping, 'projection must include a derived mapping status');
+    await page.getByRole('combobox', { name: '状態', exact: true }).selectOption(selectedMapping);
+    const matchingRequirementIds = trace.requirements.filter(item => item.mappingStatus === selectedMapping).map(item => item.requirementId).sort();
+    const visibleMatchingIds = await page.locator('#requirement-table tbody tr[data-trace-row] > td:first-child > a')
       .filter({ visible: true }).evaluateAll(links => links.map(link => link.textContent.trim()).sort());
-    assert.deepEqual(visibleUnmappedIds, unmappedRequirementIds, 'conformance UNMAPPED should filter the matching requirements');
+    assert.deepEqual(visibleMatchingIds, matchingRequirementIds, 'derived mapping label must filter the matching requirements');
     await page.getByRole('button', { name: '条件を解除' }).click();
     await page.getByRole('combobox', { name: '領域', exact: true }).selectOption('API');
     assert.ok(await requirementRows.filter({ visible: true }).count() > 0);
