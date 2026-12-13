@@ -102,7 +102,8 @@ function assertJson(value: unknown, label: string): void {
   let count = 0;
   const pending: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
   while (pending.length) {
-    const current = pending.pop()!;
+    const current = pending.pop();
+    if (!current) break;
     if (++count > 10_000 || current.depth > 16) fail(`${label} exceeds source JSON limits`);
     const item = current.value;
     if (item === null || typeof item === 'boolean') continue;
@@ -545,9 +546,9 @@ function entityReferenceIds(raw: ObjectValue): string[] {
 }
 function entityReferences(entities: Map<string, WorkEntity>, raw: ObjectValue, omit?: string): void {
   const require = (value: unknown, label: string, type?: string) => {
-    if (typeof value !== 'string' || !entities.has(value) || value === omit)
-      fail(`${label} must reference an existing entity`, 'operation_precondition_conflict');
-    if (type && entities.get(value)!.type !== type) fail(`${label} must reference a ${type}`, 'operation_precondition_conflict');
+    const referenced = typeof value === 'string' ? entities.get(value) : undefined;
+    if (!referenced || value === omit) fail(`${label} must reference an existing entity`, 'operation_precondition_conflict');
+    if (type && referenced.type !== type) fail(`${label} must reference a ${type}`, 'operation_precondition_conflict');
   };
   for (const id of entityReferenceIds(raw)) require(id, 'Story reference');
   for (const [key, type] of [
@@ -673,7 +674,7 @@ function evidenceIdMap(changeSet: NarrativeChangeSet): Map<string, string> {
   return new Map(changeSet.evidence.map(source => [String(source.id), `story-evidence-${safeHash(`${changeSet.id}\0${source.id}`)}`]));
 }
 function linkedEvidenceIds(op: NarrativeOperation, ids: Map<string, string>): string[] {
-  return op.evidenceIds.map(id => ids.get(id)!).filter(Boolean);
+  return op.evidenceIds.map(id => ids.get(id)).filter((id): id is string => Boolean(id));
 }
 function makeOperation(
   context: ModuleActionContext,

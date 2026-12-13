@@ -12,8 +12,11 @@ function appendToParagraph(block: NotesBlock | undefined, text: string): NotesBl
 }
 
 function ensureSection(notes: StructuredNotes, sectionIndex: number): NotesSection {
-  while (notes.sections.length <= sectionIndex) notes.sections.push({ heading: "", body: [], children: [] });
-  return notes.sections[sectionIndex]!;
+  for (;;) {
+    const section = notes.sections[sectionIndex];
+    if (section) return section;
+    notes.sections.push({ heading: "", body: [], children: [] });
+  }
 }
 
 /** Source-compatible approval behavior for a Zukan suggestion's note block. */
@@ -102,8 +105,8 @@ function normalizeSection(value: unknown): NotesSection | null {
 }
 function parseBody(text: string): NotesBlock[] {
   const lines = text.split("\n");
-  while (lines.length && !lines[0]!.trim()) lines.shift();
-  while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
+  while (lines.length && !lines[0]?.trim()) lines.shift();
+  while (lines.length && !lines.at(-1)?.trim()) lines.pop();
   const blocks: NotesBlock[] = [];
   let chunk: string[] = [];
 
@@ -136,7 +139,7 @@ function parseBody(text: string): NotesBlock[] {
         listType = nextType;
       }
       const match = step ?? definition;
-      if (match) listItems.push(parseItem(match[1]!));
+      if (match) listItems.push(parseItem(match[1] ?? ''));
     }
     flushProse();
     flushList();

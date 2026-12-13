@@ -30,7 +30,8 @@ export function findMentions(dictionary: MentionDictionary, text: string): strin
 export function findUnambiguousMentions(dictionary: MentionDictionary, text: string): string[] {
   const found = new Set<string>();
   for (const candidate of findMentionCandidates(dictionary, text)) {
-    if (candidate.nodeIds.length === 1) found.add(candidate.nodeIds[0]!);
+    const [onlyId] = candidate.nodeIds;
+    if (onlyId !== undefined && candidate.nodeIds.length === 1) found.add(onlyId);
   }
   return [...found];
 }

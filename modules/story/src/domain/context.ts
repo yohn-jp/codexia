@@ -1,6 +1,6 @@
 import type { SnapshotReader } from "@codexia/contracts";
 import type { LoadedStorySnapshot } from "../snapshot.js";
-import { readStorySnapshot } from "../snapshot.js";
+import { readStorySnapshot, requireStoryEntity } from "../snapshot.js";
 import { nativeKnowledge } from "./nativeKnowledge.js";
 import { temporalScene } from "./temporal.js";
 
@@ -99,12 +99,12 @@ function sceneContextPackage(story: LoadedStorySnapshot, sceneId: string, scope:
   if (!Number.isSafeInteger(budget) || budget < 128 || budget > 200000) throw new TypeError("Invalid context budget");
   if (scope === "character" && (!characterId || story.entities.get(characterId)?.type !== "character")) throw new TypeError("Character scope requires a valid character");
   const temporal = temporalScene(story, sceneId);
-  const scene = story.entities.get(sceneId)!;
+  const scene = requireStoryEntity(story, sceneId);
   const parts: Array<{ kind: string; value: unknown }> = [];
   const perspectiveLinks=story.links.filter(link=>link.from===sceneId&&link.kind==="pov").map(link=>({characterId:link.to}));
   const threadLinks = sceneThreadContextLinks(story, sceneId);
   const authorizedFacts=scope==="character"?temporal.beliefs.filter(fact=>fact.subject===characterId):scope==="reader"?temporal.disclosed:[];
-  const acquiredIds=new Set(authorizedFacts.filter(fact=>fact.predicate==="knowledge"&&fact.value!==null).map(fact=>fact.value!));
+  const acquiredIds=new Set(authorizedFacts.filter(fact=>fact.predicate==="knowledge").flatMap(fact=>fact.value===null?[]:[fact.value]));
   // Restricted scopes expose only author-confirmed knowledge, not whole entity notes or scene text.
   if (scope === "author") {
     const manuscript = typeof scene.raw.manuscript === "string" ? story.files.get(scene.raw.manuscript) : undefined;

@@ -1,4 +1,4 @@
-import type { LoadedStorySnapshot } from '../snapshot.js';
+import { type LoadedStorySnapshot, requireStoryEntity } from '../snapshot.js';
 import { buildSceneLocationInfos } from './graph.js';
 import { listRuleStateEvents, type SceneStateEvent } from './worldState.js';
 
@@ -69,7 +69,7 @@ export function temporalScene(story: LoadedStorySnapshot, sceneId: string, hypot
   const info = infos.find(row => row.sceneId === sceneId);
   if (!info) throw new TypeError(`Scene has no narrative position: ${sceneId}`);
   const byScene = new Map(infos.map(row => [row.sceneId, row]));
-  const scene = story.entities.get(sceneId)!;
+  const scene = requireStoryEntity(story, sceneId);
   const targetTime = parseWorldTime(scene.raw.world_time);
   const facts: TemporalFact[] = [];
   const unresolved: TemporalFact[] = [];
@@ -94,7 +94,7 @@ export function temporalScene(story: LoadedStorySnapshot, sceneId: string, hypot
   for (const event of events) {
     const position = byScene.get(event.sceneId);
     if (!position || (event.eventId && replacements.has(event.eventId))) continue;
-    const sourceScene = story.entities.get(event.sceneId)!;
+    const sourceScene = requireStoryEntity(story, event.sceneId);
     const time = parseWorldTime(sourceScene.raw.world_time);
     const fact: TemporalFact = {
       subject: event.subject,
@@ -148,6 +148,8 @@ export function temporalScene(story: LoadedStorySnapshot, sceneId: string, hypot
   }
   const state: TemporalCell[] = [];
   for (const list of groups.values()) {
+    const [head] = list;
+    if (!head) continue;
     // Partial-order maximal facts: overlapping intervals are not silently ordered.
     const maximal = list.filter(
       fact =>
@@ -160,8 +162,8 @@ export function temporalScene(story: LoadedStorySnapshot, sceneId: string, hypot
     );
     const values = new Set(maximal.map(fact => fact.value));
     state.push({
-      subject: list[0]!.subject,
-      predicate: list[0]!.predicate,
+      subject: head.subject,
+      predicate: head.predicate,
       status: values.size > 1 ? 'conflict' : 'confirmed',
       facts: maximal,
     });

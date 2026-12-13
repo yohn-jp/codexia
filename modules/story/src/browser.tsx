@@ -498,7 +498,11 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
     const nextIndex = index + delta;
     if (nextIndex < 0 || nextIndex >= siblings.length) return;
     const orderedIds = siblings.map(item => item.id);
-    [orderedIds[index], orderedIds[nextIndex]] = [orderedIds[nextIndex]!, orderedIds[index]!];
+    const current = orderedIds[index];
+    const next = orderedIds[nextIndex];
+    if (current === undefined || next === undefined) return;
+    orderedIds[index] = next;
+    orderedIds[nextIndex] = current;
     const input = { ...target, orderedIds };
     const intent = JSON.stringify(input);
     if (pendingReorder.current?.intent !== intent) {
@@ -1539,8 +1543,9 @@ function CharacterGraphOverlay({
         {graph.edges
           .filter(edge => names.has(edge.from) && names.has(edge.to) && edge.kind === 'related')
           .map(edge => {
-            const from = positions.get(edge.from)!;
-            const to = positions.get(edge.to)!;
+            const from = positions.get(edge.from);
+            const to = positions.get(edge.to);
+            if (!from || !to) return null;
             return (
               <line
                 key={JSON.stringify([edge.from, edge.to, edge.kind])}
@@ -1557,8 +1562,9 @@ function CharacterGraphOverlay({
         {cooccurrence.edges
           .filter(edge => positions.has(edge.a) && positions.has(edge.b))
           .map(edge => {
-            const from = positions.get(edge.a)!;
-            const to = positions.get(edge.b)!;
+            const from = positions.get(edge.a);
+            const to = positions.get(edge.b);
+            if (!from || !to) return null;
             return (
               <line
                 key={`cooccurrence-${edge.a}-${edge.b}`}
@@ -1578,7 +1584,8 @@ function CharacterGraphOverlay({
             );
           })}
         {nodes.map(node => {
-          const point = positions.get(node.id)!;
+          const point = positions.get(node.id);
+          if (!point) return null;
           return (
             <g key={node.id}>
               <circle cx={point.x} cy={point.y} r="5" fill="currentColor" />

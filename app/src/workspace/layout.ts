@@ -155,8 +155,9 @@ function preferredPanels(preset: Exclude<WorkspacePreset, "custom">, ids: string
 }
 
 function presetPanelNode(panelIds: string[], activePanelId = panelIds[0]): WorkspaceNode | null {
-  if (panelIds.length === 0 || !activePanelId) return null;
-  if (panelIds.length === 1) return leaf(panelIds[0]!);
+  const [first] = panelIds;
+  if (!first || !activePanelId) return null;
+  if (panelIds.length === 1) return leaf(first);
   return {
     type: "stack",
     id: "stack-preset-secondary",
@@ -166,7 +167,8 @@ function presetPanelNode(panelIds: string[], activePanelId = panelIds[0]): Works
 }
 
 function presetSplit(children: WorkspaceNode[], sizes: number[]): WorkspaceNode {
-  if (children.length === 1) return children[0]!;
+  const [first] = children;
+  if (first && children.length === 1) return first;
   return {
     type: "split",
     id: "split-preset-main",
@@ -222,12 +224,13 @@ function removePanel(node: WorkspaceNode, panelId: string): WorkspaceNode | null
   if (node.type === "leaf") return node.panelId === panelId ? null : node;
   if (node.type === "stack") {
     const children = node.children.filter((child) => child.panelId !== panelId);
-    if (children.length === 0) return null;
-    if (children.length === 1) return children[0]!;
+    const [first] = children;
+    if (!first) return null;
+    if (children.length === 1) return first;
     return {
       ...node,
       children,
-      activePanelId: node.activePanelId === panelId ? children[0]!.panelId : node.activePanelId,
+      activePanelId: node.activePanelId === panelId ? first.panelId : node.activePanelId,
     };
   }
   const children: WorkspaceNode[] = [];
@@ -236,11 +239,12 @@ function removePanel(node: WorkspaceNode, panelId: string): WorkspaceNode | null
     const remaining = removePanel(child, panelId);
     if (remaining) {
       children.push(remaining);
-      sizes.push(node.sizes[index]!);
+      sizes.push(node.sizes[index] ?? 0);
     }
   });
-  if (children.length === 0) return null;
-  if (children.length === 1) return children[0]!;
+  const [only] = children;
+  if (!only) return null;
+  if (children.length === 1) return only;
   return { ...node, children, sizes: normalizeSizes(sizes) };
 }
 
@@ -305,7 +309,7 @@ export function hideWorkspacePanel(layout: WorkspaceLayout, panelId: string): Wo
 function addToFirstPanel(node: WorkspaceNode, panelId: string, root: WorkspaceNode): WorkspaceNode {
   if (node.type === "leaf") return stack(root, [node, leaf(panelId)], panelId);
   if (node.type === "stack") return { ...node, children: [...node.children, leaf(panelId)], activePanelId: panelId };
-  return { ...node, children: [addToFirstPanel(node.children[0]!, panelId, root), ...node.children.slice(1)] };
+  return { ...node, children: node.children.map((child, index) => (index === 0 ? addToFirstPanel(child, panelId, root) : child)) };
 }
 
 export function showWorkspacePanel(layout: WorkspaceLayout, panelId: string): WorkspaceLayout {
@@ -334,7 +338,7 @@ export function resizeWorkspaceSplit(layout: WorkspaceLayout, splitId: string, s
     if (node.type !== "split") return node;
     if (node.id === splitId && sizes.length === node.children.length) {
       const normalized = normalizeSizes(sizes);
-      if (node.sizes.every((size, index) => Math.abs(size - normalized[index]!) < 0.01)) return node;
+      if (node.sizes.every((size, index) => Math.abs(size - (normalized[index] ?? Number.NaN)) < 0.01)) return node;
       return { ...node, sizes: normalized };
     }
     const children = node.children.map(update);

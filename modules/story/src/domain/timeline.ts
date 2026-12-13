@@ -103,10 +103,10 @@ export function parseJapaneseNumber(raw: string): number | null {
     } else if (character === "百") {
       total += (current === 0 ? 1 : current) * 100;
       current = 0;
-    } else if (character in digits) {
-      current = digits[character]!;
     } else {
-      return null;
+      const digit = digits[character];
+      if (digit === undefined) return null;
+      current = digit;
     }
   }
   return total + current;
@@ -188,8 +188,9 @@ function pushUnique(out: TimeExpression[], expression: TimeExpression): void {
     return;
   }
   for (let index = out.length - 1; index >= 0; index--) {
-    const item = out[index]!;
+    const item = out[index];
     if (
+      item &&
       item.start >= expression.start &&
       item.end <= expression.end &&
       item.end - item.start < expression.end - expression.start
@@ -244,8 +245,7 @@ function extractTimeExpressionsData(text: string, tokenizer?: StoryTokenizer): T
 
   if (tokenizer) {
     const tokens = tokenizer.tokenize(text);
-    for (let index = 0; index < tokens.length; index++) {
-      const token = tokens[index]!;
+    for (const [index, token] of tokens.entries()) {
       if (!isTimeLikeNoun(token)) continue;
       const surface = token.surface;
       const base = token.baseForm ?? token.surface;
@@ -298,8 +298,7 @@ function estimateSceneTimelineData(
   const estimates: SceneTimelineEstimate[] = [];
   let cumulative: number | null = 0;
   let hasAnyRelative = false;
-  for (let index = 0; index < sorted.length; index++) {
-    const scene = sorted[index]!;
+  for (const [index, scene] of sorted.entries()) {
     const expressions = extractTimeExpressionsData(scene.text, tokenizer);
     const relative = expressions.filter((expression) => expression.deltaDays != null);
     let deltaFromPrevious: number | null = null;
@@ -368,7 +367,7 @@ function isAsciiDigitsOnly(value: string): boolean {
 
 function numberTokenBefore(text: string, end: number, allowed: ReadonlySet<string>, maxDigits: number): string | null {
   let start = end;
-  while (start > 0 && allowed.has(text[start - 1]!)) start--;
+  while (start > 0 && allowed.has(text.charAt(start - 1))) start--;
   if (start === end) return null;
   const token = text.slice(start, end);
   if (isAsciiDigitsOnly(token)) return token.length <= maxDigits ? token : null;
@@ -377,7 +376,7 @@ function numberTokenBefore(text: string, end: number, allowed: ReadonlySet<strin
 
 function numberTokenAt(text: string, start: number, allowed: ReadonlySet<string>, maxDigits: number): number | null {
   let end = start;
-  while (end < text.length && allowed.has(text[end]!)) end++;
+  while (end < text.length && allowed.has(text.charAt(end))) end++;
   if (end === start) return null;
   const token = text.slice(start, end);
   if (isAsciiDigitsOnly(token)) return token.length <= maxDigits ? end : null;

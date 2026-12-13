@@ -57,8 +57,8 @@ function cosineSimilarityDense(a: Float32Array, b: Float32Array): number {
   let normA = 0;
   let normB = 0;
   for (let index = 0; index < a.length; index++) {
-    const x = a[index]!;
-    const y = b[index]!;
+    const x = a[index] ?? 0;
+    const y = b[index] ?? 0;
     dot += x * y;
     normA += x * x;
     normB += y * y;

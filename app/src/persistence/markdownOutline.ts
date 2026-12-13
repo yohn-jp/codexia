@@ -21,8 +21,7 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
   let paragraphLine: SourceLine | undefined;
   let fence: { marker: string; length: number } | null = null;
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]!;
+  for (const [index, line] of lines.entries()) {
     const preceding = paragraphLine;
     paragraphLine = undefined;
     if (line.from < frontmatterEnd) continue;
@@ -34,18 +33,19 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
       continue;
     }
     if (openingFence) {
-      fence = { marker: openingFence[0]!, length: openingFence.length };
+      fence = { marker: openingFence.charAt(0), length: openingFence.length };
       continue;
     }
     if (/^(?: {4}|\t)/u.test(line.content)) continue;
 
     const atx = /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/u.exec(line.content);
     if (atx) {
+      const [, hashes = '', rawTitle = ''] = atx;
       headings.push({
         offset: line.from + (line.content.length - line.content.trimStart().length),
         line: index + 1,
-        level: atx[1]!.length,
-        title: cleanAtxTitle(atx[2]!),
+        level: hashes.length,
+        title: cleanAtxTitle(rawTitle),
       });
       continue;
     }
@@ -55,7 +55,7 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
       headings.push({
         offset: preceding.from + (preceding.content.length - preceding.content.trimStart().length),
         line: index,
-        level: setext[1]![0] === "=" ? 1 : 2,
+        level: setext[1]?.startsWith("=") ? 1 : 2,
         title: preceding.content.trim(),
       });
       continue;

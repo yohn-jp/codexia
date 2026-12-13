@@ -22,9 +22,8 @@ export async function nativeKnowledge(reader: SnapshotReader, story: LoadedStory
   const links = entries.map(({ node }) => {
     const explicit = [...story.entities.values()].filter(entity => entity.raw.knowledge_id === node.id);
     const attribute = node.attributes.storyEntityId;
-    if (typeof attribute === "string" && story.entities.has(attribute) && !explicit.some(entity => entity.id === attribute)) {
-      explicit.push(story.entities.get(attribute)!);
-    }
+    const mapped = typeof attribute === "string" ? story.entities.get(attribute) : undefined;
+    if (mapped && !explicit.some(entity => entity.id === mapped.id)) explicit.push(mapped);
     const matches = explicit.map(entity => entity.id).sort();
     return { knowledgeId: node.id, name: node.name, status: node.status, storyEntityIds: matches,
       mapping: matches.length === 1 ? "explicit" : matches.length > 1 ? "ambiguous" : "unmapped" };
@@ -32,7 +31,8 @@ export async function nativeKnowledge(reader: SnapshotReader, story: LoadedStory
   const parts = entries.flatMap((entry, index) => {
     const { node } = entry;
     if (node.status !== "confirmed" && node.status !== "proposed") return [];
-    const link = links[index]!;
+    const link = links[index];
+    if (!link) return [];
     const evidence = entry.evidence.filter(({ mention, anchor }) => ["confirmed", "proposed", "ambiguous"].includes(mention.status) &&
       ["proposed", "confirmed", "needs_review", "orphaned"].includes(anchor.status));
     const directEvidence = evidence.some(item => item.storySceneId === sceneId && documentMappings.some(mapping =>

@@ -98,7 +98,11 @@ export async function runPersistenceSaveProtocol(input: PersistenceSaveProtocolI
       replayHead.revision.id === confirmed.revision.id && replayHead.revision.markdown !== confirmed.revision.markdown)) {
     throw new Error("再送した保存操作の最新Revisionを確認できませんでした。回復下書きは保持しています。");
   }
-  const replayWasSuperseded = Boolean(replayHead?.revision && replayHead.revision.id !== confirmed.revision.id);
+  const supersedingHead =
+    replayHead?.revision && replayHead.revision.id !== confirmed.revision.id
+      ? { document: replayHead.document, revision: replayHead.revision }
+      : undefined;
+  const replayWasSuperseded = supersedingHead !== undefined;
   const acknowledged = await journal.acknowledgePersistenceDraftSave(
     pending.projectId, pending.documentId, authorScope, operation, confirmed.revision.id, !replayWasSuperseded,
   );
@@ -107,8 +111,8 @@ export async function runPersistenceSaveProtocol(input: PersistenceSaveProtocolI
     : await journal.getPersistenceDraft(pending.projectId, pending.documentId, authorScope);
   return {
     result: confirmed,
-    acknowledgedDocument: replayWasSuperseded ? replayHead!.document : confirmed.document,
-    acknowledgedRevision: replayWasSuperseded ? replayHead!.revision! : confirmed.revision,
+    acknowledgedDocument: supersedingHead ? supersedingHead.document : confirmed.document,
+    acknowledgedRevision: supersedingHead ? supersedingHead.revision : confirmed.revision,
     replayWasSuperseded,
     acknowledgement: acknowledged,
     remainingDraft,

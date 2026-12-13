@@ -65,6 +65,20 @@ export interface LoadedStorySnapshot extends StoryGraphInput {
   duplicateIds: ReadonlyMap<string, readonly string[]>;
 }
 
+/** Resolve an entity that the caller has already established exists in this snapshot. */
+export function requireStoryEntity(story: LoadedStorySnapshot, id: string): StoryEntity {
+  const found = story.entities.get(id);
+  if (!found) throw new TypeError(`Story entity was not found: ${id}`);
+  return found;
+}
+
+/** Resolve a source file that the caller has already established exists in this snapshot. */
+export function requireStoryFile(story: LoadedStorySnapshot, path: string): StoryFile {
+  const found = story.files.get(path);
+  if (!found) throw new TypeError(`Story file was not found: ${path}`);
+  return found;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }

@@ -38,9 +38,9 @@ export function computeCooccurrence(occurrences: readonly SceneCharacterOccurren
     const unique = [...new Set(characterIds)];
     for (const id of unique) sceneCountByCharacter.set(id, (sceneCountByCharacter.get(id) ?? 0) + 1);
     const sorted = [...unique].sort();
-    for (let i = 0; i < sorted.length; i++) {
-      for (let j = i + 1; j < sorted.length; j++) {
-        const key = pairKey(sorted[i]!, sorted[j]!);
+    for (const [i, left] of sorted.entries()) {
+      for (const right of sorted.slice(i + 1)) {
+        const key = pairKey(left, right);
         pairSceneCounts.set(key, (pairSceneCounts.get(key) ?? 0) + 1);
       }
     }
@@ -90,8 +90,7 @@ export function detectRelationGaps(
 
 function registerPair(pairs: Set<string>, a: string, b: string, entities: ReadonlyMap<string, StoryEntity>): void {
   if (a === b || entities.get(a)?.type !== "character" || entities.get(b)?.type !== "character") return;
-  const [first, second] = [a, b].sort();
-  pairs.add(pairKey(first!, second!));
+  pairs.add(a < b ? pairKey(a, b) : pairKey(b, a));
 }
 
 /**

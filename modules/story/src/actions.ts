@@ -74,7 +74,7 @@ import type { SceneStateEvent } from './domain/worldState.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet } from './narrativeChangeSet.js';
 import { collectNotesPlainTexts, normalizeNotes } from './notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, parseRecord, readTextFile, stableJson } from './operations.js';
-import { type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
+import { type LoadedStorySnapshot, readStorySnapshot, requireStoryEntity } from './snapshot.js';
 
 const REVIEW_PATH = `${STORY_STATE_ROOT}/v1/narrative-review.json`;
 const SCENARIO_PATH = `${STORY_STATE_ROOT}/v1/scenarios.json`;
@@ -574,7 +574,7 @@ async function prepareEntityUpdate(input: {
 
 function timelineInputs(story: LoadedStorySnapshot) {
   return buildSceneLocationInfos(story).data.map(info => {
-    const scene = story.entities.get(info.sceneId)!;
+    const scene = requireStoryEntity(story, info.sceneId);
     const chapter = info.chapterId ? story.entities.get(info.chapterId) : undefined;
     const context = buildSceneContext({ ...story, sceneId: scene.id }).data;
     return {
@@ -623,7 +623,8 @@ function buildVoicePatterns(entity: StoryEntity): ObjectValue {
   const patterns = isRecord(entity.raw.voicePatterns) ? entity.raw.voicePatterns : {};
   const result: ObjectValue = {};
   for (const key of ['firstPerson', 'sentenceEndings'] as const) {
-    if (Array.isArray(patterns[key])) result[key] = patterns[key]!.filter((item): item is string => typeof item === 'string');
+    const list = patterns[key];
+    if (Array.isArray(list)) result[key] = list.filter((item): item is string => typeof item === 'string');
   }
   if (typeof patterns.tone === 'string' && patterns.tone.length) result.tone = patterns.tone;
   if (Object.keys(result).length) return result;
@@ -745,8 +746,8 @@ function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
         const replaced = canonicalEvents.filter(item => item.eventId === candidate.replacesEventId);
         if (
           replaced.length !== 1 ||
-          replaced[0]!.source !== 'manual' ||
-          (replaced[0]!.status !== undefined && replaced[0]!.status !== 'confirmed')
+          replaced[0]?.source !== 'manual' ||
+          (replaced[0].status !== undefined && replaced[0].status !== 'confirmed')
         ) {
           throw new TypeError(`Replacement event not found, ambiguous or not confirmed: ${candidate.replacesEventId}`);
         }
@@ -886,7 +887,7 @@ const adoptScenarioAction: StoryActionHandler = async (input, context) => {
     throw new TypeError('Invalid alternative index');
   compareScenario(story, { sceneId: saved.sceneId, alternatives: saved.alternatives });
   const alternative = parseRecord(saved.alternatives[alternativeIndex], 'alternative');
-  const scene = story.entities.get(saved.sceneId)!;
+  const scene = requireStoryEntity(story, saved.sceneId);
   const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   const manuscript = manuscriptPath ? ([...story.entities.values()].find(entity => entity.filePath === manuscriptPath)?.body ?? '') : '';
   const proposals = (alternative.events as unknown[]).map(event => createStateEvent({ event }, scene, fnv1aHash(manuscript)));
@@ -975,8 +976,9 @@ const updateStateProposalAction: StoryActionHandler = async (input, context) => 
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const { rows, revision } = await readStateProposals(context);
   const index = rows.findIndex(row => row.id === input.id);
-  if (index < 0) throw new TypeError(`State proposal not found: ${String(input.id)}`);
-  const prior = normalizeStoredProposal(rows[index]!);
+  const stored = rows[index];
+  if (!stored) throw new TypeError(`State proposal not found: ${String(input.id)}`);
+  const prior = normalizeStoredProposal(stored);
   if (prior.status !== 'proposed' && prior.status !== 'stale') throw new TypeError('State proposal is not editable');
   const scene = story.entities.get(String(prior.event.sceneId));
   if (scene?.type !== 'scene') throw new TypeError('State proposal scene not found');
@@ -1005,8 +1007,9 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const { rows, revision } = await readStateProposals(context);
   const index = rows.findIndex(row => row.id === input.id);
-  if (index < 0) throw new TypeError(`State proposal not found: ${String(input.id)}`);
-  const prior = normalizeStoredProposal(rows[index]!);
+  const stored = rows[index];
+  if (!stored) throw new TypeError(`State proposal not found: ${String(input.id)}`);
+  const prior = normalizeStoredProposal(stored);
   if (prior.status !== 'proposed') throw new TypeError('State proposal is not approvable');
   if (prior.conflictEventIds.length || prior.duplicateOfProposalId)
     throw new TypeError('State proposal has unresolved conflicts or duplicates');
@@ -1061,8 +1064,9 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
 const rejectStateProposalAction: StoryActionHandler = async (input, context) => {
   const { rows, revision } = await readStateProposals(context);
   const index = rows.findIndex(row => row.id === input.id);
-  if (index < 0) throw new TypeError(`State proposal not found: ${String(input.id)}`);
-  const prior = normalizeStoredProposal(rows[index]!);
+  const stored = rows[index];
+  if (!stored) throw new TypeError(`State proposal not found: ${String(input.id)}`);
+  const prior = normalizeStoredProposal(stored);
   if (prior.status !== 'proposed' && prior.status !== 'stale') throw new TypeError('State proposal is not rejectable');
   const updated = {
     ...prior,
@@ -1094,8 +1098,8 @@ const markStaleStateProposalsAction: StoryActionHandler = async (input, context)
   const hash = fnv1aHash(manuscript);
   const { rows, revision } = await readStateProposals(context);
   const changed: StateProposal[] = [];
-  for (let index = 0; index < rows.length; index++) {
-    const proposal = normalizeStoredProposal(rows[index]!);
+  for (const [index, row] of rows.entries()) {
+    const proposal = normalizeStoredProposal(row);
     if (proposal.event.sceneId !== scene.id || proposal.status !== 'proposed' || proposal.manuscriptHash === hash) continue;
     const updated = {
       ...proposal,
@@ -1103,7 +1107,7 @@ const markStaleStateProposalsAction: StoryActionHandler = async (input, context)
       updatedAt: new Date().toISOString(),
       history: [...proposal.history, { action: 'stale', at: new Date().toISOString(), event: proposal.event }],
     };
-    rows[index] = storedProposal(updated, rows[index]);
+    rows[index] = storedProposal(updated, row);
     changed.push(updated);
   }
   if (!changed.length) return [];
@@ -1323,7 +1327,7 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
     if (hasPosition) {
       for (const sceneId of finalIds) {
         if (sceneId === id) continue;
-        const sibling = story.entities.get(sceneId)!;
+        const sibling = requireStoryEntity(story, sceneId);
         const revision = story.revisions.get(sibling.filePath);
         if (!revision) throw new TypeError(`Scene file is missing: ${sibling.filePath}`);
         reads.push({ path: sibling.filePath, revision });
