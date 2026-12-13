@@ -1,4 +1,10 @@
-import type { ChangeSet, ChangeSetOperation, SaveEvidenceAnchorCommand } from '@codexia/persistence-contracts';
+import {
+  type ChangeSet,
+  type ChangeSetOperation,
+  PersistenceError,
+  replayDocumentTextChanges,
+  type SaveEvidenceAnchorCommand,
+} from '@codexia/persistence-contracts';
 import { useActorRef, useSelector } from '@xstate/react';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -259,25 +265,6 @@ function dateLabel(value: string): string {
   return Number.isNaN(parsed.valueOf()) ? value : parsed.toLocaleString('ja-JP');
 }
 
-function applyTextChanges(markdown: string, changes: readonly { fromUtf16: number; toUtf16: number; insert: string }[]): string | null {
-  let next = markdown;
-  let previousStart = markdown.length + 1;
-  for (const change of [...changes].reverse()) {
-    if (
-      !Number.isSafeInteger(change.fromUtf16) ||
-      !Number.isSafeInteger(change.toUtf16) ||
-      change.fromUtf16 < 0 ||
-      change.toUtf16 < change.fromUtf16 ||
-      change.toUtf16 > markdown.length ||
-      change.toUtf16 > previousStart
-    )
-      return null;
-    next = next.slice(0, change.fromUtf16) + change.insert + next.slice(change.toUtf16);
-    previousStart = change.fromUtf16;
-  }
-  return next;
-}
-
 async function sha256(value: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -303,8 +290,7 @@ function DocumentBodyReview({ projectId, operation }: { projectId: string; opera
           ) {
             throw new Error('基準Revisionの識別子を照合できません。');
           }
-          const after = applyTextChanges(revision.markdown, command.changes);
-          if (after === null) throw new Error('変更範囲を基準Revisionに照合できません。');
+          const after = replayDocumentTextChanges(revision.markdown, command.changes);
           if ((await sha256(after)) !== command.resultingSha256) throw new Error('変更後本文のハッシュが提案と一致しません。');
           if (!controller.signal.aborted) setResult({ before: revision.markdown, after });
         } else {
@@ -326,7 +312,14 @@ function DocumentBodyReview({ projectId, operation }: { projectId: string; opera
           if (!controller.signal.aborted) setResult({ before: base.revision.markdown, after: source.revision.markdown });
         }
       } catch (cause) {
-        if (!controller.signal.aborted) setResult({ error: cause instanceof Error ? cause.message : 'Revisionを確認できません。' });
+        if (controller.signal.aborted) return;
+        const error =
+          cause instanceof PersistenceError && cause.code === 'validation'
+            ? '変更範囲を基準Revisionに照合できません。'
+            : cause instanceof Error
+              ? cause.message
+              : 'Revisionを確認できません。';
+        setResult({ error });
       }
     };
     void load();
