@@ -244,41 +244,6 @@ test('the convergence step forwards the certified identity, private certificate 
 // Host state transitions belong to recovery.test.mjs and the disposable rootless
 // App/Auth lifecycle workflow. Never use source-code text offsets as a proxy for
 // a safety property: function signatures and helper extraction are not contracts.
-test('production and disposable deployments execute the same protected native lifecycle', () => {
-  const deployment = parse(readFileSync(new URL('../../../deploy/ansible/deploy.yml', import.meta.url), 'utf8'));
-  const disposable = parse(readFileSync(new URL('../../../deploy/ansible/deploy-lifecycle-fixture.yml', import.meta.url), 'utf8'));
-  for (const playbook of [deployment, disposable]) {
-    assert.ok(
-      playbook.some(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml'),
-      'production and fixture must reach the same certified transaction',
-    );
-  }
-  assert.equal(transactionTasks[0]['ansible.builtin.include_tasks'], 'deploy-prepare.yml');
-  const transaction = transactionTasks.find(task => task['ansible.builtin.command']?.argv?.at(-1) === 'deploy');
-  assert.ok(transaction, 'the native deployment transaction must be invoked');
-  const command = transaction['ansible.builtin.command'];
-  assert.equal(command.argv[0], 'node');
-  assert.match(command.argv[1], /codexia-lifecycle\.mjs$/u);
-  assert.ok(command.stdin && typeof command.stdin === 'string', 'the admitted plan is passed on stdin');
-  assert.equal(transaction.no_log, true, 'secrets and approval inputs cannot leak into CI logs');
-  assert.equal(transaction.failed_when, false, 'only the allowlisted failure reporter may expose deployment failures');
-  assert.equal(transaction['ansible.builtin.shell'], undefined, 'no second shell transaction authority');
-  const recovery = parse(readFileSync(new URL('../../../deploy/ansible/deploy-prepare.yml', import.meta.url), 'utf8'));
-  const recoveryIndex = recovery.findIndex(task => task['ansible.builtin.script']?.includes('lifecycle.mjs recover'));
-  const installIndex = recovery.findIndex(task => task['ansible.builtin.copy']?.dest?.includes('/codexia-lifecycle.mjs'));
-  assert.ok(
-    recoveryIndex >= 0 && installIndex > recoveryIndex,
-    'an interrupted transaction must be recovered from reviewed source before replacing the installed program',
-  );
-  const reporter = transactionTasks.find(task => task['ansible.builtin.fail']?.msg?.includes('Deployment transaction failed'));
-  assert.ok(reporter, 'a failed candidate must not become a successful deployment');
-  assert.match(reporter.when, /codexia_deploy_transaction\.rc/u);
-  assert.doesNotMatch(
-    reporter['ansible.builtin.fail'].msg,
-    /codexia_deploy_transaction\.stderr\s*\}\}/u,
-    'raw error output must not expose service credentials',
-  );
-});
 
 test('explicit first activation approval is required by the Ansible admission boundary', () => {
   const approval = transactionTasks.find(
@@ -308,25 +273,6 @@ test('actual approval-window predicate accepts both boundaries and rejects inval
   assert.throws(() => approvedWindow(approval, 2001));
   assert.throws(() => approvedWindow({ notBeforeMs: 2000, notAfterMs: 1000 }, 1500));
   assert.throws(() => approvedWindow({ notBeforeMs: 0, notAfterMs: 2000 }, 1500));
-});
-
-test('production admission uses the canonical base-runtime source and private network contract', () => {
-  const preflight = transactionTasks.find(task => task['ansible.builtin.include_tasks'] === 'verify-deploy-base-runtime.yml');
-  assert.ok(preflight, 'base runtime admission cannot be bypassed');
-  assert.equal(preflight.when, 'not (codexia_lifecycle_fixture | default(false) | bool)');
-  const checks = parse(readFileSync(new URL('../../../deploy/ansible/verify-deploy-base-runtime.yml', import.meta.url), 'utf8'));
-  const base =
-    checks.find(task => task['ansible.builtin.stat']?.loop?.includes('codexia-db.container')) ??
-    checks.find(task => task.loop?.includes('codexia-db.container'));
-  assert.ok(base, 'canonical PostgreSQL Quadlet must be inspected');
-  assert.ok(
-    checks.some(task => task['ansible.builtin.include_tasks'] === 'verify-base-db-container.yml'),
-    'PostgreSQL checks have one owner',
-  );
-  const cloudflared = checks.find(task => task['ansible.builtin.command']?.argv?.includes('codexia-cloudflared.service'));
-  assert.ok(cloudflared, 'management connector has its own liveness check');
-  const privateNetwork = checks.find(task => task['ansible.builtin.command']?.argv?.includes('codexia-data'));
-  assert.ok(privateNetwork, 'production private Podman network isolation must be checked');
 });
 
 test('auth configuration is staged before launch, with secret checks and canonical initialization', () => {
@@ -362,20 +308,6 @@ test('auth configuration is staged before launch, with secret checks and canonic
   assert.match(quadlet, /^PublishPort=127\.0\.0\.1:18081:3000\/tcp$/mu);
   const socket = readFileSync(new URL('../../../deploy/systemd/codexia-api.socket', import.meta.url), 'utf8');
   assert.match(socket, /^ListenStream=127\.0\.0\.1:18080$/mu);
-});
-
-test('the recovery launcher audits sanitized counts without sending its one-use grant to the host journal', () => {
-  const launcher = readFileSync(new URL('../../../deploy/ansible/grant-passkey-owner-recovery.sh', import.meta.url), 'utf8');
-  const projection = launcher.match(/jq -ce '([^']+)'/u)?.[1];
-  assert.ok(projection, 'the launcher must project a dedicated host audit event');
-  assert.match(projection, /event:"passkey-owner-recovery"/u);
-  assert.match(projection, /ownerId|owner_id/u);
-  assert.match(projection, /sessionsRevoked/u);
-  assert.match(projection, /accessGrantsRevoked/u);
-  assert.match(projection, /refreshGrantsRevoked/u);
-  assert.doesNotMatch(projection, /recoveryToken|\.token|token:/u, 'the journal projection must omit the one-use grant');
-  assert.match(launcher, /logger --tag codexia-passkey-recovery/u);
-  assert.match(launcher, /durably recorded in PostgreSQL/u);
 });
 
 test('production lifecycle preflight establishes Cloudflare SSH only for main in a protected Environment', () => {

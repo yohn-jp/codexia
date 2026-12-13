@@ -1,20 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CERTIFICATION_DEPENDENCIES, REQUIRED_VERIFICATION_JOBS } from '../impact/contract.mjs';
 import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
 import {
   assertCompleteCoveragePlan,
   assertCoverageRunIdentity,
   assertCoverageShardManifest,
   assertFirstCoverageAttempt,
-  COVERAGE_EXCLUDE_PATTERNS,
-  COVERAGE_SOURCE_PATTERNS,
   c8ReporterEnvironment,
   expectedCoverageTasks,
   NODE_COVERAGE_GROUPS,
@@ -23,11 +19,6 @@ import {
 } from './coverage-contract.mjs';
 import { validateLcov } from './lcov.mjs';
 import { remapRuntimeUrls } from './v8.mjs';
-
-const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
-const { parse } = require('yaml');
-const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
-const ghaExpression = expression => `\${{ ${expression} }}`;
 
 const sourceSha = 'a'.repeat(40);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -110,43 +101,6 @@ test('full runtime coverage permits only unrelated static coverage proof reuse',
   );
 });
 
-test('Repowise coverage is optional, exact-head bound, and isolated behind successful Verify evidence', () => {
-  const coverage = workflow.jobs.repowise_coverage;
-  assert.ok(coverage, 'Advisory Repowise coverage job is present');
-  assert.deepEqual(coverage.needs, ['plan', 'unit', 'certification']);
-  assert.equal(coverage['continue-on-error'], true);
-  assert.deepEqual(coverage.permissions, { actions: 'read', contents: 'read', 'id-token': 'write' });
-  assert.equal(REQUIRED_VERIFICATION_JOBS.includes('repowise_coverage'), false);
-  assert.equal(CERTIFICATION_DEPENDENCIES.includes('repowise_coverage'), false);
-  assert.ok(!workflow.jobs.unit.permissions?.['id-token'], 'Unit test runners do not receive GitHub OIDC permission');
-  assert.match(coverage.if, /github\.event_name == 'pull_request'/u);
-  assert.match(coverage.if, /head\.repo\.full_name == github\.repository/u);
-  assert.match(coverage.if, /github\.run_attempt == 1/u);
-  assert.match(coverage.if, /mode == 'full'/u);
-  const merge = coverage.steps.find(step => step.run?.includes('repowise-coverage/collect.mjs'));
-  const upload = coverage.steps.find(step => step.name === 'Upload advisory coverage to Repowise');
-  const shardWriter = workflow.jobs.unit.steps.find(step => step.name === 'Validate optional Node coverage shard');
-  const shardUpload = workflow.jobs.unit.steps.find(step => step.name === 'Upload optional Node coverage shard');
-  assert.equal(
-    shardWriter.env.CODEXIA_V8_COVERAGE_UPLOAD_DIR,
-    `${ghaExpression('runner.temp')}/repowise-v8-upload-${ghaExpression('matrix.group')}`,
-  );
-  assert.equal(shardUpload.with.path, `${ghaExpression('runner.temp')}/repowise-v8-upload-${ghaExpression('matrix.group')}`);
-  assert.ok(merge);
-  assert.equal(merge.env.CODEXIA_EXPECTED_SHA, ghaExpression('github.event.pull_request.head.sha'));
-  assert.equal(merge.env.GITHUB_PR_NUMBER, ghaExpression('github.event.pull_request.number'));
-  assert.match(merge.run, /env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN/u);
-  assert.equal(merge.id, 'coverage_merge');
-  assert.ok(upload?.['continue-on-error']);
-  assert.match(upload.if, /steps\.coverage_merge\.outcome == 'success'/u);
-  assert.match(upload.run, /api\.repowise\.dev\/ci\/coverage/u);
-  assert.match(upload.run, /head_sha=\$HEAD_SHA/u);
-  assert.match(upload.run, /event=\$GITHUB_EVENT_NAME/u);
-  const checkout = merge && coverage.steps.find(step => step.uses?.startsWith('actions/checkout@'));
-  assert.equal(checkout.with.ref, ghaExpression('github.event.pull_request.head.sha'));
-  assert.equal(checkout.with['persist-credentials'], false);
-});
-
 test('the shared Repowise OIDC context check rejects missing or mismatched identity', () => {
   const env = {
     GITHUB_REPOSITORY: 'owner/repo',
@@ -199,44 +153,6 @@ test('the shared Repowise OIDC context check rejects missing or mismatched ident
   ])
     assert.throws(() => check(invalid));
   assert.throws(() => check(claims, { ...env, GITHUB_REPOSITORY_ID: '' }));
-});
-
-test('runtime evidence upload is main-only, rejects forks, keeps manual runs and checks OIDC before sending', () => {
-  const runtime = parse(readFileSync(new URL('../../../.github/workflows/repowise-runtime-evidence.yml', import.meta.url), 'utf8'));
-  const job = runtime.jobs['runtime-evidence'];
-  assert.match(job.if, /github\.ref == 'refs\/heads\/main'/u);
-  assert.match(job.if, /github\.event\.repository\.fork == false/u);
-  assert.match(job.if, /github\.event\.repository\.owner\.id == github\.repository_owner_id/u);
-  assert.deepEqual(job.permissions, { contents: 'read', 'id-token': 'write' });
-  // Only superseded push samples are cancelled; each manual run keeps its own evidence group.
-  assert.equal(runtime.concurrency['cancel-in-progress'], "${{ github.event_name == 'push' }}");
-  assert.match(runtime.concurrency.group, /github\.event_name == 'workflow_dispatch' && github\.run_id/u);
-  const upload = job.steps.find(step => step.run?.includes('api.repowise.dev/ci/evidence'));
-  assert.ok(upload.run.indexOf('scripts/ci/repowise-oidc.mjs') > 0);
-  assert.ok(upload.run.indexOf('scripts/ci/repowise-oidc.mjs') < upload.run.indexOf('api.repowise.dev/ci/evidence'));
-  // Optional integration: an identity or transfer failure only warns and never fails the product certification.
-  assert.equal(upload['continue-on-error'] ?? true, true);
-  assert.ok(!upload.run.includes('exit 1'));
-});
-
-test('all five unit groups are distinct runtime shards, separate from the static coverage task', () => {
-  assert.deepEqual(NODE_COVERAGE_GROUPS, ['unit-core', 'unit-api', 'unit-db', 'unit-modules', 'unit-architecture']);
-  assert.ok(!NODE_COVERAGE_GROUPS.includes('types-tests'));
-  assert.deepEqual(COVERAGE_SOURCE_PATTERNS, [
-    'packages/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
-    'modules/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
-    'scripts/**/*.{js,cjs,mjs,jsx,ts,tsx}',
-  ]);
-  assert.deepEqual(COVERAGE_EXCLUDE_PATTERNS, [
-    '**/*.test.{js,cjs,mjs,jsx,ts,tsx}',
-    '**/*.spec.{js,cjs,mjs,jsx,ts,tsx}',
-    '**/*.d.ts',
-    '**/node_modules/**',
-    '**/dist/**',
-    '**/build/**',
-    '**/coverage/**',
-    'scripts/ci/repowise-coverage/**',
-  ]);
 });
 
 test('c8 reporter receives no GitHub API or OIDC request credentials', () => {

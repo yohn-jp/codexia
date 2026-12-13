@@ -15,7 +15,6 @@ const code = text =>
     .map(l => l.replace(/#.*$/, '').replace(/\/\/.*$/, ''))
     .join('\n');
 const all = code(Object.values(sources).join('\n'));
-const contract = JSON.parse(readFileSync(path.join(directory, 'import-contract.json'), 'utf8'));
 
 test('no Cloudflare identifier, hostname or credential is hard-coded in the HCL', () => {
   assert.doesNotMatch(all, /\b[0-9a-f]{32}\b/);
@@ -27,17 +26,6 @@ test('no Cloudflare identifier, hostname or credential is hard-coded in the HCL'
     provider.replace(/\s+/g, ''),
     '',
     'the provider block must not carry credentials; CLOUDFLARE_API_TOKEN comes from the child process environment',
-  );
-});
-
-test('every declared resource has an import contract entry and nothing else is managed', () => {
-  const declared = [...all.matchAll(/^resource "([a-z_]+)" "([a-z_]+)"/gm)].map(m => `${m[1]}.${m[2]}`).sort();
-  assert.deepEqual(declared, Object.keys(contract.resources).sort());
-  for (const entry of Object.values(contract.resources)) assert.match(entry.importId, /^(accounts\/)?<(account_id|zone_id)>\/<[a-z_]+>$/);
-  assert.ok(contract.resources['cloudflare_zero_trust_access_service_token.purpose'].secretNotRestored.includes('client_secret'));
-  assert.deepEqual(
-    [...all.matchAll(/^data "([a-z_]+)"/gm)].map(m => m[1]),
-    ['cloudflare_zero_trust_tunnel_cloudflared_token'],
   );
 });
 

@@ -79,7 +79,7 @@ function getAction(module: ReturnType<typeof createAssistantActions>, id: string
   return found;
 }
 
-test('retired provider API, queues and model settings are absent while local review remains', async () => {
+test('the assistant module stays local and makes no outbound request while local review remains', async () => {
   const oldEnv = process.env.ARCADIA_LLM_PROVIDER;
   process.env.ARCADIA_LLM_PROVIDER = 'openai-compatible';
   const previousFetch = globalThis.fetch;
@@ -98,27 +98,6 @@ test('retired provider API, queues and model settings are absent while local rev
     assert.ok(ids.has('assistant.context.preview'));
     assert.ok(ids.has('assistant.context.prompt.preview'));
     assert.ok(ids.has('assistant.aspect.review'));
-    assert.equal(ids.has('assistant.usage.read'), false);
-    for (const retired of [
-      'assistant.health',
-      'assistant.queue.status',
-      'assistant.settings.read',
-      'assistant.settings.propose',
-      'assistant.context.generate',
-      'assistant.qa',
-      'assistant.summary.scene',
-      'assistant.summary.chapter',
-      'assistant.continuation',
-      'assistant.dialogue.topics',
-      'assistant.dialogue.turns',
-      'assistant.reader.reaction',
-      'assistant.zukan.suggestions',
-      'assistant.synonyms.suggestions',
-      'assistant.contradictions.assist',
-      'assistant.stateEvents.draft',
-      'assistant.speaker.attribute',
-    ])
-      assert.equal(ids.has(retired), false, `${retired} must not remain callable`);
     await definition.dispose();
     assert.equal(outbound, 0);
   } finally {

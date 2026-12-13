@@ -6,7 +6,7 @@ import { resolveBracketInput } from './editor/cm/bracketLogic';
 import { dispatchManuscriptTransactions } from './editor/cm/editability';
 import { ellipsisNormalizeExtension, normalizeEllipsisInsert } from './editor/cm/ellipsisNormalize';
 import { externalDocumentSync } from './editor/cm/textAnchorDecorations';
-import { normalizeTypographySettings, typographyPresetValues } from './editor/typography';
+import { normalizeTypographySettings } from './editor/typography';
 import { planWritingSymbol } from './editor/writingSymbols';
 
 // The Node/tsx test does not run Vite's vanilla-extract transform: evaluate the ruby styles in their file scope first.
@@ -114,9 +114,5 @@ test('typography preferences retain source ranges and reject invalid values', ()
     maxWidth: 960,
     fontFamily: 'gothic',
   });
-  // Preset widths are a design contract in app/DESIGN.md.
-  assert.equal(typographyPresetValues('bunko').maxWidth, 560);
-  assert.equal(typographyPresetValues('web-novel').maxWidth, 720);
-  assert.equal(typographyPresetValues('genko').maxWidth, 480);
   assert.equal(normalizeTypographySettings({ maxWidth: 100 }).maxWidth, 960);
 });

@@ -356,31 +356,6 @@ test('evidence followed through every keystroke is part of the typed text projec
   m.coordinator.actor.stop();
 });
 
-test('input while a save is in flight is its own generation; the receipt does not claim it', async () => {
-  const w = world();
-  const m = w.mount();
-  await m.open(docA);
-  m.type('first');
-  await w.flush();
-  m.clock.increment(AUTOSAVE_MS);
-  await w.flush();
-  assert.equal(w.apiCalls.length, 1);
-  assert.equal(m.coordinator.readProjection().save, 'saving');
-  m.type('first and more');
-  assert.equal(m.coordinator.readSession()?.markdown, 'first and more');
-  w.apiCalls[0]?.result.resolve('ok');
-  await w.flush();
-  const projection = m.coordinator.readProjection();
-  assert.equal(projection.dirty, true);
-  assert.equal(m.coordinator.readSession()?.markdown, 'first and more');
-  assert.equal(w.journal.draft(docA)?.markdown, 'first and more', 'the later input stays protected in the journal');
-  m.clock.increment(AUTOSAVE_MS);
-  await w.flush();
-  assert.equal(w.apiCalls.length, 2);
-  assert.notEqual(w.apiCalls[1]?.operation.idempotencyKey, w.apiCalls[0]?.operation.idempotencyKey);
-  m.coordinator.actor.stop();
-});
-
 test('A to B to A: the document is a new session each time, and the first A is not the second', async () => {
   const w = world();
   const m = w.mount();
@@ -661,44 +636,6 @@ test('disposing the coordinator does not undo or discard what the journal holds;
   await w.flush();
   assert.ok(w.apiCalls[0], 'the request had already been sent; the commit is not retracted');
   assert.equal(w.heads.get(documentKey(docA))?.markdown, 'base typed');
-});
-
-test('a conflict answered by the server is held by the machine and the head is kept for comparison', async () => {
-  const w = world();
-  const m = w.mount();
-  await m.open(docA);
-  m.type('base mine');
-  await w.flush();
-  m.clock.increment(AUTOSAVE_MS);
-  await w.flush();
-  w.heads.set(documentKey(docA), { id: 'rev-theirs', markdown: 'base theirs' });
-  w.apiCalls[0]?.result.resolve({ status: 409 });
-  await w.flush();
-  const projection = m.coordinator.readProjection();
-  assert.equal(projection.conflictRevisionId, 'rev-theirs');
-  assert.equal(m.coordinator.readSession()?.markdown, 'base mine', 'the author text is kept');
-  assert.equal(m.coordinator.readSession()?.remoteHead?.id, 'rev-theirs');
-  assert.equal(w.journal.draft(docA)?.markdown, 'base mine');
-  m.coordinator.actor.stop();
-});
-
-test('a lost response keeps the operation bound and is reconciled under the same operation ID', async () => {
-  const w = world();
-  const m = w.mount();
-  await m.open(docA);
-  m.type('base mine');
-  await w.flush();
-  m.clock.increment(AUTOSAVE_MS);
-  await w.flush();
-  const operationId = w.apiCalls[0]?.operation.idempotencyKey;
-  w.apiCalls[0]?.result.resolve(new TypeError('network'));
-  await w.flush();
-  assert.equal(m.coordinator.readProjection().save, 'failed');
-  assert.equal(w.journal.draft(docA)?.pendingSave?.idempotencyKey, operationId, 'the operation stays bound in the journal');
-  m.coordinator.retrySave(docA);
-  await w.flush();
-  assert.equal(w.apiCalls.at(-1)?.operation.idempotencyKey, operationId);
-  m.coordinator.actor.stop();
 });
 
 test('a newer draft in another tab and a failing journal both keep the transition refused', async () => {

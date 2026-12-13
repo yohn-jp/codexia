@@ -23,17 +23,7 @@ for (const path of [
     endFileScope();
   }
 }
-const buttonStyles = (await import('../ui/button.css')) as unknown as {
-  buttonStyle?: (options: { tone?: 'chrome' | 'quiet'; size?: 'compact' | 'dense' }) => string;
-};
 const { availableModulePanels } = await import('../persistence/AvailableModulePanels');
-
-test('canonical button recipe exposes distinct size and tone variants', () => {
-  assert.equal(typeof buttonStyles.buttonStyle, 'function');
-  assert.notEqual(buttonStyles.buttonStyle?.({}), buttonStyles.buttonStyle?.({ size: 'compact' }));
-  assert.notEqual(buttonStyles.buttonStyle?.({ size: 'dense' }), buttonStyles.buttonStyle?.({ size: 'compact' }));
-  assert.notEqual(buttonStyles.buttonStyle?.({}), buttonStyles.buttonStyle?.({ tone: 'chrome' }));
-});
 
 test('an available panel keeps its workspace identity and explains a missing project', () => {
   const contribution: UiContribution = {

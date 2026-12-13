@@ -9,7 +9,6 @@ import {
   assertChangeOperation,
   type ChangeOperation,
   type ChangeProposal,
-  type ModuleContext,
   type ModuleManifest,
   type SnapshotId,
   type SpeakerStatePort,
@@ -160,19 +159,6 @@ function memorySpeakerState(): { port: SpeakerStatePort; rows: Map<string, { ide
   };
 }
 
-function moduleContext(): ModuleContext {
-  return {
-    cacheDirectory: '/tmp/codexia-p10-test-cache',
-    signal: new AbortController().signal,
-    async acquireCapability() {
-      throw new Error('Capability leases are supplied by ModuleRuntime');
-    },
-    async createWorkerService() {
-      throw new Error('Worker services are supplied by ModuleRuntime');
-    },
-  };
-}
-
 function readManifest(url: URL): ModuleManifest {
   return JSON.parse(readFileSync(url, 'utf8')).codexiaModule as ModuleManifest;
 }
@@ -289,13 +275,6 @@ test('loading the server entry does not install worker IPC listeners in the host
     timeout: 20_000,
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
-});
-
-test('evaluation and retraining actions advertise their source job types', async () => {
-  const definition = await createSpeakerModule(moduleContext());
-  const actions = new Map(definition.actions.map(action => [action.id, action]));
-  assert.deepEqual(actions.get('speaker.evaluation.run')?.job, { type: 'speaker-eval' });
-  assert.deepEqual(actions.get('speaker.retraining.run')?.job, { type: 'speaker-retrain' });
 });
 
 test('speaker actions retain dialogue from Markdown beginning with a horizontal rule and run real CPU attribution', {

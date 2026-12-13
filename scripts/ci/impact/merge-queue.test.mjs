@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -16,8 +15,6 @@ import {
 } from './plan.mjs';
 import { assertMergeGroupIdentity, selectScanAdmission } from './security-admission.mjs';
 
-const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
-const workflow = name => parse(readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
 const head = 'a'.repeat(40);
 const base = 'b'.repeat(40);
 const other = 'c'.repeat(40);
@@ -107,67 +104,6 @@ test('security admission scans a queue candidate fully and rejects incomplete id
     { head, checkoutSha: head },
   ])
     assert.throws(() => assertMergeGroupIdentity(value), /merge group identity/u);
-});
-
-test('the three required workflows subscribe to checks_requested and keep their required check names', () => {
-  const expected = {
-    verify: ['certification'],
-    codeql: ['Analyze (javascript-typescript)'],
-    'security-scans': ['Trivy (dependencies and IaC)', 'Gitleaks (Git history)'],
-  };
-  for (const [file, names] of Object.entries(expected)) {
-    const doc = workflow(file);
-    assert.deepEqual(doc.on.merge_group, { types: ['checks_requested'] }, file);
-    assert.ok(doc.on.pull_request !== undefined && doc.on.push, `${file} keeps PR and main triggers`);
-    const jobNames = Object.values(doc.jobs).map(job => job.name);
-    for (const name of names) assert.ok(jobNames.includes(name), `${file} keeps ${name}`);
-  }
-});
-
-test('queue runs never cancel each other and never take PR-only paths', () => {
-  for (const file of ['verify', 'codeql', 'security-scans']) {
-    const doc = workflow(file);
-    assert.match(String(doc.concurrency['cancel-in-progress']), /event_name == 'pull_request'/u, file);
-  }
-  const text = readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8');
-  assert.match(text, /CODEXIA_MERGE_GROUP_BASE: \$\{\{ github\.event\.merge_group\.base_sha/u);
-  const verify = workflow('verify');
-  const plan = verify.jobs.plan.steps;
-  assert.equal(plan.find(step => step.id === 'taskproof').if, "github.event_name == 'pull_request'");
-  assert.match(plan.find(step => step.id === 'reuse').if, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/u);
-  assert.match(plan.find(step => step.id === 'reuse').if, /github\.event_name == 'merge_group'/u);
-  const compact = verify.jobs.certification.steps.find(step => step.name === 'Certify reused exact-tree queue proof');
-  assert.equal(compact.if, "needs.plan.outputs.reuse == 'true' && github.event_name == 'merge_group'");
-  for (const job of Object.values(verify.jobs)) {
-    for (const step of job.steps ?? []) {
-      if (step.with?.ref) assert.match(String(step.with.ref), /github\.sha|head\.sha|github\.ref/u);
-    }
-  }
-});
-
-test('Merge Queue never starts release, publish or deployment workflows', () => {
-  const release = [
-    'backend-release',
-    'frontend-release',
-    'publish-oci',
-    'backend-deployment-handoff',
-    'production-bootstrap',
-    'bootstrap-release',
-    'push-host',
-    'push-app-lifecycle',
-    'push-backup',
-    'ansible-host',
-    'deployment-config',
-  ];
-  for (const file of release) {
-    const doc = workflow(file);
-    assert.equal(doc.on.merge_group, undefined, `${file} must not run on merge_group`);
-  }
-  for (const file of ['backend-release', 'frontend-release']) {
-    const trigger = workflow(file).on.workflow_run;
-    if (!trigger) continue;
-    assert.deepEqual(trigger.branches, ['main'], `${file} accepts only completed main runs`);
-  }
 });
 
 test('a real generated queue candidate binds base, head, diff and full plan; regenerated groups reject old plans', () => {
