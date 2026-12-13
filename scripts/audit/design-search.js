@@ -1,6 +1,6 @@
 const search = document.querySelector('#design-search');
 if (search) {
-  new window.PagefindUI({
+  void new window.PagefindUI({
     element: '#design-search',
     bundlePath: new URL('./design-search/', document.baseURI).pathname,
     baseUrl: new URL('./requirements/html/', document.baseURI).pathname,

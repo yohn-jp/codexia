@@ -238,10 +238,14 @@ async function checkTestSourceCoverage() {
     const text = await readFile(path.join(root, owner), 'utf8').catch(() => fail(`CI owner ${owner} of ${file} does not exist`));
     // A file named only in a workflow trigger or a comment is not execution evidence.
     const executableSource = owner.endsWith('.yml') ? (text.split(/^jobs:\s*$/mu)[1] ?? '') : text;
-    const invocationLines = executableSource
-      .split(/\r?\n/u)
-      .filter(line => !/^\s*(?:#|\/\/)/u.test(line) && /\b(?:node|execFileSync|runProcess|execPath|run:)\b/u.test(line));
-    if (!invocationLines.some(line => line.includes(file) || line.includes(path.posix.basename(file)))) {
+    const executableLines = executableSource.split(/\r?\n/u).filter(line => !/^\s*(?:#|\/\/)/u.test(line));
+    const invocations = executableLines.filter(line => /\b(?:node|execFileSync|runProcess|execPath|run:)\b/u.test(line));
+    if (!owner.endsWith('.yml')) {
+      // Biome may wrap a Node subprocess's inline argument list across lines.
+      const nodeCalls = executableLines.join('\n').match(/\b(?:execFileSync|runProcess)\(\s*process\.execPath\s*,\s*\[[^\]]*\]/gu);
+      invocations.push(...(nodeCalls ?? []));
+    }
+    if (!invocations.some(invocation => invocation.includes(file) || invocation.includes(path.posix.basename(file)))) {
       fail(`CI owner ${owner} does not invoke ${file}`);
     }
     if (Object.hasOwn(MANUAL_ONLY_TESTS, file)) fail(`${file} is listed as both CI-owned and manual-only`);

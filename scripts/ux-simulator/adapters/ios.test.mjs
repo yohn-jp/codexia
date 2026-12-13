@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { project } from './ios.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -11,17 +11,19 @@ const overrides = (changes = new Map()) => ({
     if (changes.has(path)) return changes.get(path);
     return readFileSync(resolve(root, path), 'utf8');
   },
-  exists(path) { return existsSync(resolve(root, path)); },
+  exists(path) {
+    return existsSync(resolve(root, path));
+  },
   list(path) {
-    const visit = (absolute, relative) => readdirSync(absolute, { withFileTypes: true })
-      .flatMap((entry) => entry.isDirectory()
-        ? visit(resolve(absolute, entry.name), relative + '/' + entry.name)
-        : [relative + '/' + entry.name]);
+    const visit = (absolute, relative) =>
+      readdirSync(absolute, { withFileTypes: true }).flatMap(entry =>
+        entry.isDirectory() ? visit(resolve(absolute, entry.name), relative + '/' + entry.name) : [relative + '/' + entry.name],
+      );
     return visit(resolve(root, path), path).sort();
   },
   location(path, symbol) {
     const lines = this.read(path).split('\n');
-    const index = lines.findIndex((line) => line.includes(symbol));
+    const index = lines.findIndex(line => line.includes(symbol));
     return index < 0 ? null : { path, line: index + 1, symbol };
   },
 });
@@ -38,15 +40,30 @@ test('iOS projection is derived from source-bound SwiftUI structure and reports 
   assert.ok(screenIds.includes('WRT-01'));
   assert.ok(screenIds.includes('READ-01'));
   assert.ok(screenIds.includes('impl:ios.fixture-project'));
-  assert.deepEqual(projection.controls.map(({ id }) => id), ['LIB-01.A', 'OUT-01.B', 'WRT-01.B']);
-  assert.ok(projection.transitions.some(({ id, from, to, control }) =>
-    id === 'ios.nav.outline.open-editor' && from === 'OUT-01' && to === 'WRT-01' && control === 'OUT-01.B'));
+  assert.deepEqual(
+    projection.controls.map(({ id }) => id),
+    ['LIB-01.A', 'OUT-01.B', 'WRT-01.B'],
+  );
+  assert.ok(
+    projection.transitions.some(
+      ({ id, from, to, control }) => id === 'ios.nav.outline.open-editor' && from === 'OUT-01' && to === 'WRT-01' && control === 'OUT-01.B',
+    ),
+  );
   assert.ok(projection.transitions.some(({ id, to }) => id === 'ios.nav.library.fixtureproject' && to === 'impl:ios.fixture-project'));
-  assert.ok(projection.transitions.some(({ id, from, to, method }) =>
-    id === 'ios.sheet.open.reading' && from === 'WRT-01' && to === 'READ-01' && method === 'static'));
-  assert.deepEqual(projection.gaps.map(({ id, status }) => [id, status]), [
-    ['WRT-02', 'unimplemented'], ['REV-01', 'unimplemented'], ['KNO-01', 'unimplemented'], ['PREF-01', 'unimplemented'],
-  ]);
+  assert.ok(
+    projection.transitions.some(
+      ({ id, from, to, method }) => id === 'ios.sheet.open.reading' && from === 'WRT-01' && to === 'READ-01' && method === 'static',
+    ),
+  );
+  assert.deepEqual(
+    projection.gaps.map(({ id, status }) => [id, status]),
+    [
+      ['WRT-02', 'unimplemented'],
+      ['REV-01', 'unimplemented'],
+      ['KNO-01', 'unimplemented'],
+      ['PREF-01', 'unimplemented'],
+    ],
+  );
   for (const record of [...projection.screens, ...projection.controls, ...projection.transitions, ...projection.gaps]) {
     assert.ok(record.source);
     assert.ok(source.read(record.source.path).split('\n')[record.source.line - 1].includes(record.source.symbol));

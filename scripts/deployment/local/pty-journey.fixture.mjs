@@ -6,12 +6,12 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createTerminalPresentation } from './presentation.mjs';
-import { EXIT, runLocalBootstrap } from './session.mjs';
-import { createLifecycle } from './lifecycle.mjs';
 import { finalExit } from './bootstrap.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
+import { createLifecycle } from './lifecycle.mjs';
+import { createTerminalPresentation } from './presentation.mjs';
+import { EXIT, runLocalBootstrap } from './session.mjs';
 
 if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
   process.stderr.write('PTY fixture only: set CODEXIA_PTY_FIXTURE=1 to enable this synthetic adapter.\n');
@@ -21,7 +21,12 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
   try {
     // The same termination wiring as the real entry (buildDeps): Ctrl+C requests a stop, an answer given while stopping is discarded.
     const lifecycle = createLifecycle();
-    const terminal = createTerminalPresentation({ input: process.stdin, output: process.stdout, signal: lifecycle.signal, onInterrupt: () => lifecycle.requestStop() });
+    const terminal = createTerminalPresentation({
+      input: process.stdin,
+      output: process.stdout,
+      signal: lifecycle.signal,
+      onInterrupt: () => lifecycle.requestStop(),
+    });
     const ui = { ...terminal, approve: request => lifecycle.guard(() => terminal.approve(request)) };
     s.deps.ui = ui;
     s.deps.lifecycle = lifecycle;
@@ -30,11 +35,33 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
     s.deps.timeZone = process.env.TZ;
     s.deps.ownerAgeRecipient = 'age1a3kggccy94s0ae4u5v6yu4jr8c76f5p3lzc4kv8u95qdyajjpcksaf9dk3';
     s.deps.summaryFacts = () => ({ origin: 'https://example.test', managementHostname: 'ssh.example.test' });
-    s.deps.resumeCommand = () => 'sudo -u codexia -H /usr/bin/codexia-bootstrap run --release-tag v0.0.0-fixture --public-origin https://example.test --management-hostname ssh.example.test';
+    s.deps.resumeCommand = () =>
+      'sudo -u codexia -H /usr/bin/codexia-bootstrap run --release-tag v0.0.0-fixture --public-origin https://example.test --management-hostname ssh.example.test';
     s.deps.diagnostics = createDiagnostics({ command: 'run' });
     s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
     r4Infrastructure(s, { outputs: outputsOf });
-    if (process.env.JOURNEY_FAIL_CONNECTOR === '1') s.deps.ports.ansible.run = async () => { throw Object.assign(new Error('x'), { code: 'ANSIBLE_STAGE_FAILED', diagnostic: { label: 'stage connector', kind: 'failed', exitCode: 2, signal: null, task: 'Install the connector unit', message: 'Unit codexia-cloudflared.service failed to start', censored: false, changed: 'REPORTED', origin: null, assertion: null, failures: [], warnings: 1, timeoutMs: null, readOnly: false } }); };
+    if (process.env.JOURNEY_FAIL_CONNECTOR === '1')
+      s.deps.ports.ansible.run = async () => {
+        throw Object.assign(new Error('x'), {
+          code: 'ANSIBLE_STAGE_FAILED',
+          diagnostic: {
+            label: 'stage connector',
+            kind: 'failed',
+            exitCode: 2,
+            signal: null,
+            task: 'Install the connector unit',
+            message: 'Unit codexia-cloudflared.service failed to start',
+            censored: false,
+            changed: 'REPORTED',
+            origin: null,
+            assertion: null,
+            failures: [],
+            warnings: 1,
+            timeoutMs: null,
+            readOnly: false,
+          },
+        });
+      };
     const first = await runLocalBootstrap({ command: 'run', deps: s.deps });
     process.stdout.write(`\n[journey] 1回目の終了値 ${first}\n`);
     let last = first;
@@ -47,5 +74,7 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
       process.stdout.write(`\n[journey] 2回目の終了値 ${last}\n`);
     }
     process.exitCode = finalExit(lifecycle.stopping, last);
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 }

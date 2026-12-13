@@ -1,48 +1,80 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
-import { assertStateCredentials, changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
-import { currentHostLock, withHostLock } from '../engine/lock.mjs';
-import { runDeployment } from '../engine/run.mjs';
-import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
-import { backendExpectedByHost, planFromObservations } from '../preflight/observe.mjs';
-import { digestEvidence } from '../preflight/evidence-digest.mjs';
+import { parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
-import { createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
-import { acquireBootstrapRelease } from './release.mjs';
-import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession, describeAccessPolicyConditions } from './cloudflare-session.mjs';
-import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
-import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
-import { createLifecycle } from './lifecycle.mjs';
-import { createTerminalPresentation, reportChecks } from './presentation.mjs';
-import { createDiagnostics, describeFailure, redactText, writeReport } from './diagnostics.mjs';
-import { showNote } from './ui-helpers.mjs';
-import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
-import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
-import { bootstrapInventoryInputs, checkEnvironment, environmentExit, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
+import { currentHostLock, withHostLock } from '../engine/lock.mjs';
+import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
+import { runDeployment } from '../engine/run.mjs';
+import {
+  assertStateCredentials,
+  changeInfrastructure,
+  importObservedResources,
+  readSensitiveOutputs,
+  withPrivateDirectory,
+} from '../engine/tofu.mjs';
+import { digestEvidence } from '../preflight/evidence-digest.mjs';
+import { backendExpectedByHost, planFromObservations } from '../preflight/observe.mjs';
+import { createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
+import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
+import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
+import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession, describeAccessPolicyConditions } from './cloudflare-session.mjs';
+import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
+import { createDiagnostics, describeFailure, redactText, writeReport } from './diagnostics.mjs';
+import {
+  bootstrapInventoryInputs,
+  checkEnvironment,
+  environmentExit,
+  isEnvironmentReady,
+  localHostObserver,
+  localInventory,
+  readAuthSchemaQuery,
+  serviceIdentity,
+} from './environment.mjs';
+import { createLifecycle } from './lifecycle.mjs';
+import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
+import { createTerminalPresentation, reportChecks } from './presentation.mjs';
+import { withStagePrivilege } from './privilege.mjs';
+import { acquireBootstrapRelease } from './release.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
-import { withStagePrivilege } from './privilege.mjs';
+import { showNote } from './ui-helpers.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const supplyDirectory = path.join(repositoryRoot, 'deploy/opentofu/supply');
 const hclDirectory = path.join(repositoryRoot, 'deploy/opentofu/cloudflare');
 
 const optionSpec = {
-  'release-dir': { type: 'string' }, 'release-tag': { type: 'string' }, 'prior-release-dir': { type: 'string' }, 'prior-release-tag': { type: 'string' }, 'owner-age-recipient': { type: 'string' },
-  repository: { type: 'string' }, 'repository-id': { type: 'string' }, 'owner-id': { type: 'string' },
-  'public-origin': { type: 'string' }, 'management-hostname': { type: 'string' }, 'author-policy-id': { type: 'string' }, 'team-name': { type: 'string' },
-  'account-id': { type: 'string' }, 'zone-id': { type: 'string' },
-  approve: { type: 'string', multiple: true }, 'allow-update': { type: 'string', multiple: true },
-  'allow-rotate': { type: 'string', multiple: true }, 'allow-delete': { type: 'string', multiple: true },
-  'non-interactive': { type: 'boolean' }, 'enable-public-protocol': { type: 'boolean' }, 'diagnostics-file': { type: 'string' }, 'window-minutes': { type: 'string' },
-  'service-home': { type: 'string' }, 'state-dir': { type: 'string' }, 'socket-dir': { type: 'string' },
+  'release-dir': { type: 'string' },
+  'release-tag': { type: 'string' },
+  'prior-release-dir': { type: 'string' },
+  'prior-release-tag': { type: 'string' },
+  'owner-age-recipient': { type: 'string' },
+  repository: { type: 'string' },
+  'repository-id': { type: 'string' },
+  'owner-id': { type: 'string' },
+  'public-origin': { type: 'string' },
+  'management-hostname': { type: 'string' },
+  'author-policy-id': { type: 'string' },
+  'team-name': { type: 'string' },
+  'account-id': { type: 'string' },
+  'zone-id': { type: 'string' },
+  approve: { type: 'string', multiple: true },
+  'allow-update': { type: 'string', multiple: true },
+  'allow-rotate': { type: 'string', multiple: true },
+  'allow-delete': { type: 'string', multiple: true },
+  'non-interactive': { type: 'boolean' },
+  'enable-public-protocol': { type: 'boolean' },
+  'diagnostics-file': { type: 'string' },
+  'window-minutes': { type: 'string' },
+  'service-home': { type: 'string' },
+  'state-dir': { type: 'string' },
+  'socket-dir': { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 };
 
@@ -89,10 +121,14 @@ const originError = value => {
 };
 
 function validHostname(value) {
-  return typeof value === 'string' && value.length <= 253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(value);
+  return (
+    typeof value === 'string' &&
+    value.length <= 253 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(value)
+  );
 }
 
-const hostnameError = value => validHostname(value) ? undefined : 'DNS ホスト名を入力してください（例 ssh.example.org、https:// は不要）';
+const hostnameError = value => (validHostname(value) ? undefined : 'DNS ホスト名を入力してください（例 ssh.example.org、https:// は不要）');
 
 export function parseCli(argv, env = {}) {
   const { values, positionals } = parseArgs({ args: argv, options: optionSpec, allowPositionals: true, strict: true });
@@ -116,38 +152,76 @@ const connectorPin = () => {
   const binarySha = /^codexia_connector_binary_sha256: ([a-f0-9]{64})$/mu.exec(vars)?.[1];
   const version = /\/download\/([0-9.]+)\/cloudflared-linux-amd64$/u.exec(url ?? '')?.[1];
   assert.ok(url && binarySha && version, 'The pinned connector release is not declared');
-  return { version, sha256: binarySha, unitSha256: sha(fs.readFileSync(path.join(repositoryRoot, 'deploy/systemd/codexia-cloudflared.service'))) };
+  return {
+    version,
+    sha256: binarySha,
+    unitSha256: sha(fs.readFileSync(path.join(repositoryRoot, 'deploy/systemd/codexia-cloudflared.service'))),
+  };
 };
 const PROBE_PURPOSES = ['probe'];
 const PROTOCOL_POLICY = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
-const protocolPaths = () => Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8'))).map(item => item.path).sort();
+const protocolPaths = () =>
+  Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
+    .map(item => item.path)
+    .sort();
 /**
  * Whether the approved public-protocol transition has happened, from the real resources: the dedicated Bypass policy and
  * every protocol Application exist. A partial set is never read as either state; it is stopped unless the transition is requested.
  */
 export function protocolObserved(observation) {
-  const declared = 1 + Object.keys(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8'))).length;
-  const found = Object.keys(observation.existing).filter(address => address === PROTOCOL_POLICY ||
-    address.startsWith('cloudflare_zero_trust_access_application.public_protocol[')).length;
+  const declared =
+    1 + Object.keys(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8'))).length;
+  const found = Object.keys(observation.existing).filter(
+    address => address === PROTOCOL_POLICY || address.startsWith('cloudflare_zero_trust_access_application.public_protocol['),
+  ).length;
   return found === declared;
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 
 /** Absent-edge evidence: nothing is deployed in Cloudflare yet, so only the observed inventory binds the plan. */
-const absentEdge = (origin, observation, now) => ({ observedAt: now.toISOString(), origin, deployment: null, frontendState: 'absent', frontend: null,
-  backend: null, ingressDigest: 'sha256:' + sha(JSON.stringify(digestEvidence({ existing: observation.existing, absent: observation.absent }))) });
+const absentEdge = (origin, observation, now) => ({
+  observedAt: now.toISOString(),
+  origin,
+  deployment: null,
+  frontendState: 'absent',
+  frontend: null,
+  backend: null,
+  ingressDigest: 'sha256:' + sha(JSON.stringify(digestEvidence({ existing: observation.existing, absent: observation.absent }))),
+});
 
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
 /** The process-boundary collaborators (external tools and networks); tests substitute only these, never the wiring. */
-export const defaultSeams = Object.freeze({ acquireBootstrapRelease, loadCfApproval, prepareCfRuntime, createCredentialStore, checkCredentialStorage, createTerminalApprover, createTerminalSelector, runDeployment, createCloudflareSession, createCloudflareObserver,
-  localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity, planSchema: planLifecycleSchema, bootstrapInventoryInputs, prepareToolchain, checkEnvironment, createDeploymentEdge });
+export const defaultSeams = Object.freeze({
+  acquireBootstrapRelease,
+  loadCfApproval,
+  prepareCfRuntime,
+  createCredentialStore,
+  checkCredentialStorage,
+  createTerminalApprover,
+  createTerminalSelector,
+  runDeployment,
+  createCloudflareSession,
+  createCloudflareObserver,
+  localHostObserver,
+  localInventory,
+  readAuthSchemaQuery,
+  serviceIdentity,
+  planSchema: planLifecycleSchema,
+  bootstrapInventoryInputs,
+  prepareToolchain,
+  checkEnvironment,
+  createDeploymentEdge,
+});
 
 /** One list of preconditions for doctor, plan and run (the credential storage is part of the environment, never a doctor-only check). */
 export async function environmentChecks(seam, options) {
-  return [...await seam.checkEnvironment(options), seam.checkCredentialStorage()];
+  return [...(await seam.checkEnvironment(options)), seam.checkCredentialStorage()];
 }
 
-export async function buildDeps({ command, values }, { ui, stdin = process.stdin, stdout = process.stderr, clock = () => new Date(), seams = {} }) {
+export async function buildDeps(
+  { command, values },
+  { ui, stdin = process.stdin, stdout = process.stderr, clock = () => new Date(), seams = {} },
+) {
   const seam = { ...defaultSeams, ...seams };
   const target = { repository: values.repository };
   if (values['repository-id'] !== undefined) target.repositoryId = positive(values['repository-id'], '--repository-id');
@@ -160,18 +234,25 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   // The host observation (deploy/ansible/preflight-observe.py) and the host lock read the canonical locations under the service
   // home. A deployment (plan/run) never proceeds with another State or socket: it would compare two different worlds.
   if (command !== 'doctor') {
-    for (const [flag, chosen, canonical] of [['state-dir', stateDirectory, path.join(serviceHome, '.local/state/codexia-deploy')],
-      ['socket-dir', socketDirectory, path.join(serviceHome, '.local/share/codexia-backup-postgres/socket')]]) {
+    for (const [flag, chosen, canonical] of [
+      ['state-dir', stateDirectory, path.join(serviceHome, '.local/state/codexia-deploy')],
+      ['socket-dir', socketDirectory, path.join(serviceHome, '.local/share/codexia-backup-postgres/socket')],
+    ]) {
       if (path.resolve(chosen) !== canonical) {
-        throw new NeedsAction('NONCANONICAL_PLACEMENT', `--${flag} ${chosen} は配備（plan/run）では使えない。観測と host lock は ${canonical} だけを見る`,
-          `--${flag} を外して再実行（例: codexia-bootstrap ${command} --release-tag <tag>）。別の home を使う場合は --service-home を指定`);
+        throw new NeedsAction(
+          'NONCANONICAL_PLACEMENT',
+          `--${flag} ${chosen} は配備（plan/run）では使えない。観測と host lock は ${canonical} だけを見る`,
+          `--${flag} を外して再実行（例: codexia-bootstrap ${command} --release-tag <tag>）。別の home を使う場合は --service-home を指定`,
+        );
       }
     }
   }
   const nonInteractive = values['non-interactive'] === true;
   const lifecycle = createLifecycle();
   const terminal = { input: stdin, output: stdout, signal: lifecycle.signal, onInterrupt: () => lifecycle.requestStop() };
-  const approve = nonInteractive ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice }) : seam.createTerminalApprover(terminal);
+  const approve = nonInteractive
+    ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice })
+    : seam.createTerminalApprover(terminal);
   const selectCandidate = nonInteractive ? null : seam.createTerminalSelector(terminal);
   const presentation = createTerminalPresentation(terminal);
   const onDeviceCode = presentation.device;
@@ -182,31 +263,58 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     let value = supplied ?? null;
     if (value === null && !nonInteractive) {
       try {
-        value = await lifecycle.guard(() => presentation.text({ cancel: `Ctrl+C で中断（何も変更しない）。--${flag} を付けて再実行すれば入力を省略できる`, ...spec }));
+        value = await lifecycle.guard(() =>
+          presentation.text({ cancel: `Ctrl+C で中断（何も変更しない）。--${flag} を付けて再実行すれば入力を省略できる`, ...spec }),
+        );
       } catch (error) {
         // Without a terminal the prompt cannot run: name the exact flag instead of a generic "terminal required".
-        if (error?.code === 'NEEDS_TERMINAL') throw new NeedsAction('INPUT_REQUIRED', `${spec.message}が未指定で、入力できる端末がない: ${spec.purpose}`, `--${flag} を指定するか対話端末で再実行`);
+        if (error?.code === 'NEEDS_TERMINAL')
+          throw new NeedsAction(
+            'INPUT_REQUIRED',
+            `${spec.message}が未指定で、入力できる端末がない: ${spec.purpose}`,
+            `--${flag} を指定するか対話端末で再実行`,
+          );
         throw error;
       }
     }
     const problem = value ? validate(value) : undefined;
     if (!value || problem) {
-      throw new NeedsAction('INPUT_REQUIRED', problem ? `--${flag} の値が使えない: ${problem}` : `${spec.message}が未指定: ${spec.purpose}`, `--${flag} を指定するか対話端末で再実行`);
+      throw new NeedsAction(
+        'INPUT_REQUIRED',
+        problem ? `--${flag} の値が使えない: ${problem}` : `${spec.message}が未指定: ${spec.purpose}`,
+        `--${flag} を指定するか対話端末で再実行`,
+      );
     }
     return value;
   };
   const diagnostics = createDiagnostics({ clock, command, target });
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codexia-local-'));
   const cleanups = [() => fs.rmSync(scratch, { recursive: true, force: true })];
-  let cloudflareSession = null; let runtime = null;
+  let cloudflareSession = null;
+  let runtime = null;
   const issued = new Map();
   // Ansible task progress (task names only) is forwarded to whichever sink the session installs.
   const progress = { sink: null };
   const onProgress = event => progress.sink?.(event);
-  const state = { prior: null, release: null, selection: null, teamName: null, authorPolicyId: null, authorPolicy: null,
-    observer: null, edgeOptions: null, toolchain: null, probe: null, protocolEnabled: false, protocolRequested: false };
-  const ui2 = { ...ui, approve: request => lifecycle.guard(() => approve(request)),
-    select: request => lifecycle.guard(() => selectCandidate ? selectCandidate(request) : Promise.resolve(null)) };
+  const state = {
+    prior: null,
+    release: null,
+    selection: null,
+    teamName: null,
+    authorPolicyId: null,
+    authorPolicy: null,
+    observer: null,
+    edgeOptions: null,
+    toolchain: null,
+    probe: null,
+    protocolEnabled: false,
+    protocolRequested: false,
+  };
+  const ui2 = {
+    ...ui,
+    approve: request => lifecycle.guard(() => approve(request)),
+    select: request => lifecycle.guard(() => (selectCandidate ? selectCandidate(request) : Promise.resolve(null))),
+  };
 
   // cf preparation is side-effect free until login: a stop request kills its child and removes everything it created.
   let preparing = null;
@@ -219,10 +327,25 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       cleanups.push(() => credentialStore.remove());
       const cfDirectory = path.join(scratch, 'cf');
       fs.mkdirSync(cfDirectory, { mode: 0o700 });
-      runtime = await seam.prepareCfRuntime({ approval, credentialStore, directory: cfDirectory, supplyDirectory, signal: lifecycle.signal });
+      runtime = await seam.prepareCfRuntime({
+        approval,
+        credentialStore,
+        directory: cfDirectory,
+        supplyDirectory,
+        signal: lifecycle.signal,
+      });
       cleanups.push(() => runtime.cleanup());
       lifecycle.assertRunning();
-      cloudflareSession = seam.createCloudflareSession({ runtime, repositoryId: target.repositoryId, approve, notice: ui.notice, clock, stopSignal: lifecycle.signal, canDisplayDeviceCode: Boolean(stdin.isTTY && stdout.isTTY), onDeviceCode });
+      cloudflareSession = seam.createCloudflareSession({
+        runtime,
+        repositoryId: target.repositoryId,
+        approve,
+        notice: ui.notice,
+        clock,
+        stopSignal: lifecycle.signal,
+        canDisplayDeviceCode: Boolean(stdin.isTTY && stdout.isTTY),
+        onDeviceCode,
+      });
     })();
     return preparing;
   };
@@ -232,13 +355,17 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       await configureTarget();
       await lazy();
       lifecycle.assertRunning();
-      if (!(await cloudflareSession.isAuthenticated())) await cloudflareSession.login({ scopes: [...new Set([...CF_READ_SCOPES, ...CF_WRITE_SCOPES])] });
+      if (!(await cloudflareSession.isAuthenticated()))
+        await cloudflareSession.login({ scopes: [...new Set([...CF_READ_SCOPES, ...CF_WRITE_SCOPES])] });
       // The operator sees names and the reason for the choice; the UUID is an aid (hint), never the primary label.
       const choose = async ({ id, list, selected, title, noun, basis, empty }) => {
         const known = item => `${item.name}（ID ${item.id}）`;
         if (selected) {
           const found = list.find(candidate => candidate.id === selected);
-          if (found) { ui.notice(`${noun}を指定どおり選択: ${known(found)}`); return selected; }
+          if (found) {
+            ui.notice(`${noun}を指定どおり選択: ${known(found)}`);
+            return selected;
+          }
           throw new NeedsAction('TARGET_MISMATCH', `--${id}-id が観測済みの候補と一致しません`, `--${id}-id を確認して再実行`);
         }
         if (list.length === 1) {
@@ -246,60 +373,139 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
           return list[0].id;
         }
         if (!nonInteractive && list.length > 1) {
-          const candidate = await ui2.select({ id, title, details: [`選択の根拠: ${basis}（候補 ${list.length} 件）`], candidates: list,
-            label: item => item.name, describeCandidate: item => [`ID ${item.id}`], binding: list });
+          const candidate = await ui2.select({
+            id,
+            title,
+            details: [`選択の根拠: ${basis}（候補 ${list.length} 件）`],
+            candidates: list,
+            label: item => item.name,
+            describeCandidate: item => [`ID ${item.id}`],
+            binding: list,
+          });
           if (candidate) return candidate.id;
           throw new NeedsAction('TARGET_SELECTION_CANCELLED', `${title}を取り消しました`, 'codexia-bootstrap run で再開');
         }
         if (list.length === 0) throw new NeedsAction('TARGET_SELECTION', empty, `権限と対象を確認し、必要なら --${id}-id を指定して再実行`);
-        throw new NeedsAction('TARGET_SELECTION', `${title}を確定できません（候補 ${list.length} 件）`, `候補を確認し --${id}-id を指定して再実行: ${list.map(item => `${item.name}=${item.id}`).join(', ')}`);
+        throw new NeedsAction(
+          'TARGET_SELECTION',
+          `${title}を確定できません（候補 ${list.length} 件）`,
+          `候補を確認し --${id}-id を指定して再実行: ${list.map(item => `${item.name}=${item.id}`).join(', ')}`,
+        );
       };
       const accounts = await cloudflareSession.listAccounts();
-      const accountId = await choose({ id: 'account', list: accounts, selected: values['account-id'], title: 'Cloudflare Account の選択', noun: 'Account',
-        basis: 'このログインで操作できる Account', empty: 'このログインで操作できる Cloudflare Account を観測できない' });
+      const accountId = await choose({
+        id: 'account',
+        list: accounts,
+        selected: values['account-id'],
+        title: 'Cloudflare Account の選択',
+        noun: 'Account',
+        basis: 'このログインで操作できる Account',
+        empty: 'このログインで操作できる Cloudflare Account を観測できない',
+      });
       const hostnames = [state.origin.hostname, managementHostname];
-      const zones = (await cloudflareSession.listZones(accountId)).filter(zone => hostnames.every(host => host === zone.name || host.endsWith('.' + zone.name)));
-      const zoneId = await choose({ id: 'zone', list: zones, selected: values['zone-id'], title: 'Cloudflare Zone の選択', noun: 'Zone',
+      const zones = (await cloudflareSession.listZones(accountId)).filter(zone =>
+        hostnames.every(host => host === zone.name || host.endsWith('.' + zone.name)),
+      );
+      const zoneId = await choose({
+        id: 'zone',
+        list: zones,
+        selected: values['zone-id'],
+        title: 'Cloudflare Zone の選択',
+        noun: 'Zone',
         basis: `公開 FQDN (${hostnames[0]}) と管理用ホスト名 (${hostnames[1]}) の両方を含む Zone`,
-        empty: `公開 FQDN (${hostnames[0]}) と管理用ホスト名 (${hostnames[1]}) の両方を含む Zone がこの Account にない` });
+        empty: `公開 FQDN (${hostnames[0]}) と管理用ホスト名 (${hostnames[1]}) の両方を含む Zone がこの Account にない`,
+      });
       await cloudflareSession.verifyTarget({ accountId, zoneId, hostnames });
       state.selection = { accountId, zoneId };
       const organization = await cloudflareSession.getZeroTrustOrganization(accountId);
       const teamName = values['team-name'] ?? organization.teamName;
       if (teamName !== organization.teamName) {
-        throw new NeedsAction('TEAM_MISMATCH', `指定team nameが観測したauth_domainと一致しない: ${organization.authDomain}`, `--team-name ${organization.teamName} を確認して再実行`);
+        throw new NeedsAction(
+          'TEAM_MISMATCH',
+          `指定team nameが観測したauth_domainと一致しない: ${organization.authDomain}`,
+          `--team-name ${organization.teamName} を確認して再実行`,
+        );
       }
-      const dedicatedNames = new Set([`Codexia ${target.repositoryId} identity-probe`, `Codexia SSH (${target.repositoryId})`,
-        `Codexia ${target.repositoryId} public-protocol`]);
+      const dedicatedNames = new Set([
+        `Codexia ${target.repositoryId} identity-probe`,
+        `Codexia SSH (${target.repositoryId})`,
+        `Codexia ${target.repositoryId} public-protocol`,
+      ]);
       const candidates = (await cloudflareSession.listAccessPolicies(accountId))
         .filter(policy => policy.decision === 'allow' && !dedicatedNames.has(policy.name))
         .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-      if (candidates.length === 0) throw new NeedsAction('AUTHOR_POLICY_ABSENT', '共有Allow Access policyを観測できない。既存資源を作成・変更せず停止', '共有Allow policyの承認済み準備後にplanを再実行');
+      if (candidates.length === 0)
+        throw new NeedsAction(
+          'AUTHOR_POLICY_ABSENT',
+          '共有Allow Access policyを観測できない。既存資源を作成・変更せず停止',
+          '共有Allow policyの承認済み準備後にplanを再実行',
+        );
       const requestedPolicy = values['author-policy-id'];
       if (requestedPolicy && !candidates.some(policy => policy.id === requestedPolicy)) {
-        throw new NeedsAction('AUTHOR_POLICY_MISMATCH', '指定author policyが観測済みの共有Allow policy候補に一致しない', `候補のいずれかを --author-policy-id に指定: ${candidates.map(policy => `${policy.name} (${policy.id})`).join(', ')}`);
+        throw new NeedsAction(
+          'AUTHOR_POLICY_MISMATCH',
+          '指定author policyが観測済みの共有Allow policy候補に一致しない',
+          `候補のいずれかを --author-policy-id に指定: ${candidates.map(policy => `${policy.name} (${policy.id})`).join(', ')}`,
+        );
       }
       if (nonInteractive && (!requestedPolicy || !values['team-name'])) {
-        throw new NeedsAction('IDENTITY_INPUT_REQUIRED', '非対話では観測済みauthor policyとteam nameを明示する', '--author-policy-id <観測済みUUID> --team-name <観測済みteam name> を指定');
+        throw new NeedsAction(
+          'IDENTITY_INPUT_REQUIRED',
+          '非対話では観測済みauthor policyとteam nameを明示する',
+          '--author-policy-id <観測済みUUID> --team-name <観測済みteam name> を指定',
+        );
       }
       const selectable = requestedPolicy ? candidates.filter(policy => policy.id === requestedPolicy) : candidates;
       const short = sha256 => String(sha256 ?? '').slice(0, 12) || '不明';
-      const candidate = nonInteractive ? selectable[0] : await ui2.select({ id: 'cloudflare-identity', title: '共有Allow policyの選択（誰が Codexia にアクセスできるか）',
-        details: [`Account ${accounts.find(account => account.id === accountId)?.name ?? ''}（ID ${accountId}） / Zone ${zones.find(zone => zone.id === zoneId)?.name ?? ''}（ID ${zoneId}）`,
-          `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
-          `repository ${target.repository} (${target.repositoryId})`, `公開 origin ${state.origin.origin} / 管理用 ${managementHostname}`,
-          'この policy は「Codexia の画面と API にアクセスできる人」の条件（include / require / exclude）を定めます',
-          '適用先: Codexia の Access Application（公開 FQDN 全体）と本人確認用の経路。管理用ホスト名（SSH）には適用しません',
-          '既存の共有 policy の内容は変更しません。Codexia 専用の policy がこれを参照して使うだけで、この policy を使うアプリが 1 つ増えます',
-          '選択しただけでは何も変更されません。変更は後の承認でのみ行います'],
-        candidates: selectable, label: policy => `${policy.name} (${policy.id.slice(0, 8)})`,
-        describeCandidate: policy => [`適用中 ${policy.appCount === null ? '不明' : `${policy.appCount} アプリ`} · 条件 ${short(policy.conditionsSha256)}`],
-        detail: policy => [`ID ${policy.id}`, `この policy を使う既存アプリ数: ${policy.appCount === null ? '不明' : policy.appCount}`,
-          `条件の識別子 (sha256): ${short(policy.conditionsSha256)}`, ...describeAccessPolicyConditions(policy)],
-        binding: { accountId, zoneId, authDomain: organization.authDomain, teamName, repository: target.repository, repositoryId: target.repositoryId,
-          origin: state.origin.origin, managementHostname, candidates: candidates.map(({ id, name, decision, appCount,
-            include, require, exclude, conditionsSha256 }) => ({ id, name, decision, appCount, include, require, exclude, conditionsSha256 })) } });
-      if (!candidate) throw new NeedsAction('IDENTITY_SELECTION', 'author policy選択は取消または未確定。変更なし', 'codexia-bootstrap run で再開');
+      const candidate = nonInteractive
+        ? selectable[0]
+        : await ui2.select({
+            id: 'cloudflare-identity',
+            title: '共有Allow policyの選択（誰が Codexia にアクセスできるか）',
+            details: [
+              `Account ${accounts.find(account => account.id === accountId)?.name ?? ''}（ID ${accountId}） / Zone ${zones.find(zone => zone.id === zoneId)?.name ?? ''}（ID ${zoneId}）`,
+              `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
+              `repository ${target.repository} (${target.repositoryId})`,
+              `公開 origin ${state.origin.origin} / 管理用 ${managementHostname}`,
+              'この policy は「Codexia の画面と API にアクセスできる人」の条件（include / require / exclude）を定めます',
+              '適用先: Codexia の Access Application（公開 FQDN 全体）と本人確認用の経路。管理用ホスト名（SSH）には適用しません',
+              '既存の共有 policy の内容は変更しません。Codexia 専用の policy がこれを参照して使うだけで、この policy を使うアプリが 1 つ増えます',
+              '選択しただけでは何も変更されません。変更は後の承認でのみ行います',
+            ],
+            candidates: selectable,
+            label: policy => `${policy.name} (${policy.id.slice(0, 8)})`,
+            describeCandidate: policy => [
+              `適用中 ${policy.appCount === null ? '不明' : `${policy.appCount} アプリ`} · 条件 ${short(policy.conditionsSha256)}`,
+            ],
+            detail: policy => [
+              `ID ${policy.id}`,
+              `この policy を使う既存アプリ数: ${policy.appCount === null ? '不明' : policy.appCount}`,
+              `条件の識別子 (sha256): ${short(policy.conditionsSha256)}`,
+              ...describeAccessPolicyConditions(policy),
+            ],
+            binding: {
+              accountId,
+              zoneId,
+              authDomain: organization.authDomain,
+              teamName,
+              repository: target.repository,
+              repositoryId: target.repositoryId,
+              origin: state.origin.origin,
+              managementHostname,
+              candidates: candidates.map(({ id, name, decision, appCount, include, require, exclude, conditionsSha256 }) => ({
+                id,
+                name,
+                decision,
+                appCount,
+                include,
+                require,
+                exclude,
+                conditionsSha256,
+              })),
+            },
+          });
+      if (!candidate)
+        throw new NeedsAction('IDENTITY_SELECTION', 'author policy選択は取消または未確定。変更なし', 'codexia-bootstrap run で再開');
       state.teamName = teamName;
       state.authorPolicyId = candidate.id;
       state.authorPolicy = candidate;
@@ -310,18 +516,31 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     },
     async verifyAuthorPolicy(expected = null) {
       lifecycle.assertRunning();
-      if (!state.selection || !state.authorPolicy) throw new NeedsAction('AUTHOR_POLICY_UNKNOWN', 'author policyの選択結果がありません', 'planを再実行してpolicyを選択');
+      if (!state.selection || !state.authorPolicy)
+        throw new NeedsAction('AUTHOR_POLICY_UNKNOWN', 'author policyの選択結果がありません', 'planを再実行してpolicyを選択');
       const observed = await cloudflareSession.getAccessPolicy(state.selection.accountId, state.authorPolicyId);
-      if (observed.id !== state.authorPolicy.id || observed.name !== state.authorPolicy.name || observed.decision !== 'allow' ||
+      if (
+        observed.id !== state.authorPolicy.id ||
+        observed.name !== state.authorPolicy.name ||
+        observed.decision !== 'allow' ||
         observed.conditionsSha256 !== state.authorPolicy.conditionsSha256 ||
-        (expected && (observed.id !== expected.id || observed.name !== expected.name || observed.conditionsSha256 !== expected.conditionsSha256))) {
-        throw new NeedsAction('AUTHOR_POLICY_CHANGED', '選択後に共有Allow policyの条件が変わった。Cloudflare変更Planは承認せず停止', '条件を再確認してplanを再実行');
+        (expected &&
+          (observed.id !== expected.id || observed.name !== expected.name || observed.conditionsSha256 !== expected.conditionsSha256))
+      ) {
+        throw new NeedsAction(
+          'AUTHOR_POLICY_CHANGED',
+          '選択後に共有Allow policyの条件が変わった。Cloudflare変更Planは承認せず停止',
+          '条件を再確認してplanを再実行',
+        );
       }
       return { id: observed.id, name: observed.name, conditionsSha256: observed.conditionsSha256 };
     },
     async token(role) {
       const existing = issued.get(role);
-      if (existing) { await cloudflareSession.assertUsable(existing); return existing.token; }
+      if (existing) {
+        await cloudflareSession.assertUsable(existing);
+        return existing.token;
+      }
       const handle = await cloudflareSession.issue({ role, ...state.selection });
       issued.set(role, handle);
       return handle.token;
@@ -329,15 +548,32 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     close: async () => (cloudflareSession ? cloudflareSession.close() : { revoked: [], unknown: [] }),
   };
 
-  const variables = () => ({ repository_id: String(target.repositoryId), team_name: state.teamName, product_hostname: state.origin.hostname,
-    management_hostname: managementHostname, author_policy_id: state.authorPolicyId,
+  const variables = () => ({
+    repository_id: String(target.repositoryId),
+    team_name: state.teamName,
+    product_hostname: state.origin.hostname,
+    management_hostname: managementHostname,
+    author_policy_id: state.authorPolicyId,
     // The local first run issues the probe Service Token so the public path can be observed without any manual credential.
     service_token_purposes: JSON.stringify(PROBE_PURPOSES),
     // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
-    public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested) });
-  const observerFor = token => seam.createCloudflareObserver({ token, contract: loadContract(), hcl: { directory: hclDirectory },
-    variables: { repository_id: target.repositoryId, author_policy_id: state.authorPolicyId, product_hostname: state.origin.hostname,
-      management_hostname: managementHostname, tunnel_name: 'codexia', worker_name: 'codexia-frontend', service_token_purposes: PROBE_PURPOSES } });
+    public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested),
+  });
+  const observerFor = token =>
+    seam.createCloudflareObserver({
+      token,
+      contract: loadContract(),
+      hcl: { directory: hclDirectory },
+      variables: {
+        repository_id: target.repositoryId,
+        author_policy_id: state.authorPolicyId,
+        product_hostname: state.origin.hostname,
+        management_hostname: managementHostname,
+        tunnel_name: 'codexia',
+        worker_name: 'codexia-frontend',
+        service_token_purposes: PROBE_PURPOSES,
+      },
+    });
 
   let managementHostname;
   const sourceOf = dir => ({ directory: dir });
@@ -353,8 +589,13 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     target.ownerId ??= state.release.summary.ownerId;
     // R8: the running Backend's identity must be backed by its own signed Release (never trusted from the host's say-so).
     if (values['prior-release-dir'] || values['prior-release-tag']) {
-      const prior = await seam.acquireBootstrapRelease({ source: values['prior-release-dir'] ? sourceOf(values['prior-release-dir']) : { tag: values['prior-release-tag'], repository: target.repository },
-        target, scratchRoot: scratch });
+      const prior = await seam.acquireBootstrapRelease({
+        source: values['prior-release-dir']
+          ? sourceOf(values['prior-release-dir'])
+          : { tag: values['prior-release-tag'], repository: target.repository },
+        target,
+        scratchRoot: scratch,
+      });
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
     }
@@ -364,46 +605,87 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   // Target configuration is a separate step from Release verification: nothing here depends on the Release beyond its
   // having been verified first. Idempotent; `cloudflare.select()` calls it when the session has not.
   let configured = null;
-  const configureTarget = () => configured ??= (async () => {
-    const asked = ['public-origin', 'management-hostname'].filter(flag => values[flag] === undefined);
-    ui.step?.('公開先の設定（公開 FQDN と管理用ホスト名）');
-    if (!nonInteractive && asked.length) {
-      showNote(ui, '2 つの名前の違い', [
-        '公開 FQDN: 利用者がブラウザーで開く Codexia の HTTPS アドレス（例 example.org）。https:// は自動で補います',
-        '管理用ホスト名: 運用者の SSH 管理経路専用の DNS 名（例 ssh.example.org）。公開せず Cloudflare Access で保護します',
-        '2 つとも、同じ Cloudflare Zone（ドメイン）の配下である必要があります。次の工程で両方を含む Zone を選びます',
-        'ここで入力しても Cloudflare や VM は変更されません（変更は承認後のみ）']);
-    }
-    const approvedOrigin = normalizeOrigin(await inputSetting('public-origin', { message: '公開 FQDN',
-      purpose: '利用者が Codexia にアクセスする HTTPS の公開アドレス', example: 'example.org', format: 'FQDN のみ（ポート・パス・末尾の / は不要。https:// は補います）',
-      effect: 'この名前に Access Application / DNS / Worker route を宣言します（承認前は変更なし）', placeholder: 'example.org', validate: originInputError }));
-    managementHostname = (await inputSetting('management-hostname', { message: '管理用 DNS ホスト名',
-      purpose: 'SSH 管理経路用の DNS 名。公開せず Cloudflare Access（専用 policy）で保護', example: 'ssh.example.org',
-      format: 'ホスト名のみ。公開 FQDN と同じ Zone 配下（https:// は不要）', effect: 'この名前に管理用 Access Application と Tunnel 経路を宣言します（承認前は変更なし）',
-      placeholder: 'ssh.example.org', validate: value => hostnameError(value.trim().toLowerCase()) })).trim().toLowerCase();
-    state.origin = new URL(approvedOrigin);
-    ui.notice(`公開先: 公開 FQDN ${state.origin.hostname} / 管理用 ${managementHostname}`);
-  })();
+  const configureTarget = () => {
+    configured ??= (async () => {
+      const asked = ['public-origin', 'management-hostname'].filter(flag => values[flag] === undefined);
+      ui.step?.('公開先の設定（公開 FQDN と管理用ホスト名）');
+      if (!nonInteractive && asked.length) {
+        showNote(ui, '2 つの名前の違い', [
+          '公開 FQDN: 利用者がブラウザーで開く Codexia の HTTPS アドレス（例 example.org）。https:// は自動で補います',
+          '管理用ホスト名: 運用者の SSH 管理経路専用の DNS 名（例 ssh.example.org）。公開せず Cloudflare Access で保護します',
+          '2 つとも、同じ Cloudflare Zone（ドメイン）の配下である必要があります。次の工程で両方を含む Zone を選びます',
+          'ここで入力しても Cloudflare や VM は変更されません（変更は承認後のみ）',
+        ]);
+      }
+      const approvedOrigin = normalizeOrigin(
+        await inputSetting('public-origin', {
+          message: '公開 FQDN',
+          purpose: '利用者が Codexia にアクセスする HTTPS の公開アドレス',
+          example: 'example.org',
+          format: 'FQDN のみ（ポート・パス・末尾の / は不要。https:// は補います）',
+          effect: 'この名前に Access Application / DNS / Worker route を宣言します（承認前は変更なし）',
+          placeholder: 'example.org',
+          validate: originInputError,
+        }),
+      );
+      managementHostname = (
+        await inputSetting('management-hostname', {
+          message: '管理用 DNS ホスト名',
+          purpose: 'SSH 管理経路用の DNS 名。公開せず Cloudflare Access（専用 policy）で保護',
+          example: 'ssh.example.org',
+          format: 'ホスト名のみ。公開 FQDN と同じ Zone 配下（https:// は不要）',
+          effect: 'この名前に管理用 Access Application と Tunnel 経路を宣言します（承認前は変更なし）',
+          placeholder: 'ssh.example.org',
+          validate: value => hostnameError(value.trim().toLowerCase()),
+        })
+      )
+        .trim()
+        .toLowerCase();
+      state.origin = new URL(approvedOrigin);
+      ui.notice(`公開先: 公開 FQDN ${state.origin.hostname} / 管理用 ${managementHostname}`);
+    })();
+    return configured;
+  };
 
   let inventory = null;
   let stageRuns = 0;
   const hostObserver = async ({ skipSchemaPlan = false } = {}) => {
     inventory ??= seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }) });
-    const observed = await seam.localHostObserver({ context: target, inventory, scratchRoot: scratch, authSchemaQuery: await seam.readAuthSchemaQuery(), onProgress }).observe({ onProgress });
+    const observed = await seam
+      .localHostObserver({
+        context: target,
+        inventory,
+        scratchRoot: scratch,
+        authSchemaQuery: await seam.readAuthSchemaQuery(),
+        onProgress,
+      })
+      .observe({ onProgress });
     // A compatible update whose installed release has another schema fingerprint is a physical schema change: the native
     // plans are saved and only their digest joins the observed database evidence, hence the reviewed plan and its approval.
     // A held schema change (writer stopped by an interrupted approved apply) is planned the same way: the residual diff from the
     // retained prior release to the candidate, so the operator reviews and approves exactly what remains.
     const backend = observed.host?.backend;
-    const held = backend?.state === 'held' ? observed.host.transaction?.schemaChange ?? null : null;
+    const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
     const writer = backend?.state === 'running' ? backend.writer : null;
     const priorImage = writer?.image ?? (held ? backend.priorImage : null);
     const priorFingerprint = writer ? writer.identity?.migrationFingerprint : held?.from;
     const candidate = state.release?.admission?.certificate;
-    if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized' &&
-        priorFingerprint !== candidate.identity?.migrationFingerprint) {
-      const schemaPlan = await seam.planSchema({ context: target, inventory, scratchRoot: scratch, environment: process.env,
-        candidateImage: candidate.image, priorImage, onProgress });
+    if (
+      !skipSchemaPlan &&
+      priorImage &&
+      candidate &&
+      observed.host.database?.state === 'initialized' &&
+      priorFingerprint !== candidate.identity?.migrationFingerprint
+    ) {
+      const schemaPlan = await seam.planSchema({
+        context: target,
+        inventory,
+        scratchRoot: scratch,
+        environment: process.env,
+        candidateImage: candidate.image,
+        priorImage,
+        onProgress,
+      });
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
     }
     return observed;
@@ -413,9 +695,19 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
   const readProbe = async () => {
     const prepared = await toolchain();
     const token = await cloudflare.token('observation');
-    const read = lock => readSensitiveOutputs(lock,
-      { serviceHome, socketDirectory, cliConfigFile: prepared.cliConfigFile, tofuBinary: prepared.tofuBinary, workingDirectory: hclDirectory, token },
-      { names: ['service_token_credentials'] });
+    const read = lock =>
+      readSensitiveOutputs(
+        lock,
+        {
+          serviceHome,
+          socketDirectory,
+          cliConfigFile: prepared.cliConfigFile,
+          tofuBinary: prepared.tofuBinary,
+          workingDirectory: hclDirectory,
+          token,
+        },
+        { names: ['service_token_credentials'] },
+      );
     // Inside an engine transaction the host lock is already held by this process: use it (a second open would self-conflict).
     const held = currentHostLock();
     const outputs = held ? await read(held) : await withHostLock(stateDirectory, read);
@@ -444,32 +736,78 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const stateReachable = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false })?.isSocket() === true;
     // The probe exists only after the approved IaC created it in an established State: skip the read when the State
     // credentials or socket are not there yet (a first run, or one interrupted before the State backend existed).
-    const stateEstablished = stateReachable && (() => { try { assertStateCredentials(serviceHome); return true; } catch { return false; } })();
+    const stateEstablished =
+      stateReachable &&
+      (() => {
+        try {
+          assertStateCredentials(serviceHome);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
     const probe = state.probe ?? (stateEstablished ? await readProbe() : null);
     if (!probe) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
-      if (observation.absent.includes('cloudflare_worker.frontend')) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
-      const unprobed = seam.createDeploymentEdge({ origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
-        authorPolicyId: state.authorPolicyId, ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
-        sshHostname: managementHostname, sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
-        tunnelTeamName: state.teamName, publicProtocolEnabled: state.protocolEnabled, readToken: await cloudflare.token('observation'),
-        accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin } });
-      if ((await unprobed.observeDeployment({ allowAbsent: true })) === null) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
-      throw new NeedsAction('PROBE_CREDENTIAL', '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない', 'State復旧後にCloudflare収束（承認）からやり直す');
+      if (observation.absent.includes('cloudflare_worker.frontend'))
+        return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
+      const unprobed = seam.createDeploymentEdge({
+        origin: state.origin.origin,
+        ...state.selection,
+        tunnelId: tunnel,
+        repositoryId: target.repositoryId,
+        authorPolicyId: state.authorPolicyId,
+        ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
+        sshHostname: managementHostname,
+        sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
+        tunnelTeamName: state.teamName,
+        publicProtocolEnabled: state.protocolEnabled,
+        readToken: await cloudflare.token('observation'),
+        accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin },
+      });
+      if ((await unprobed.observeDeployment({ allowAbsent: true })) === null)
+        return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
+      throw new NeedsAction(
+        'PROBE_CREDENTIAL',
+        '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない',
+        'State復旧後にCloudflare収束（承認）からやり直す',
+      );
     }
-    const edgeOptions = { origin: state.origin.origin, ...state.selection, tunnelId: tunnel, repositoryId: target.repositoryId,
-      authorPolicyId: state.authorPolicyId, ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
-      sshHostname: managementHostname, sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
-      tunnelTeamName: state.teamName, publicProtocolEnabled: state.protocolEnabled, readToken: await cloudflare.token('observation'),
-      accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin, CODEXIA_ACCESS_CLIENT_ID: probe.clientId, CODEXIA_ACCESS_CLIENT_SECRET: probe.clientSecret } };
+    const edgeOptions = {
+      origin: state.origin.origin,
+      ...state.selection,
+      tunnelId: tunnel,
+      repositoryId: target.repositoryId,
+      authorPolicyId: state.authorPolicyId,
+      ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
+      sshHostname: managementHostname,
+      sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
+      tunnelTeamName: state.teamName,
+      publicProtocolEnabled: state.protocolEnabled,
+      readToken: await cloudflare.token('observation'),
+      accessEnv: {
+        CODEXIA_PUBLIC_ORIGIN: state.origin.origin,
+        CODEXIA_ACCESS_CLIENT_ID: probe.clientId,
+        CODEXIA_ACCESS_CLIENT_SECRET: probe.clientSecret,
+      },
+    };
     const edge = seam.createDeploymentEdge(edgeOptions);
     state.edgeOptions = edgeOptions;
-    return { ...host, edge: await edge.observeLifecycle({ backendExpected: backendExpectedByHost(host.host), ownerSetup: host.host.backend?.state === 'setup' }) };
+    return {
+      ...host,
+      edge: await edge.observeLifecycle({
+        backendExpected: backendExpectedByHost(host.host),
+        ownerSetup: host.host.backend?.state === 'setup',
+      }),
+    };
   };
 
   const toolchain = async () => {
-    state.toolchain ??= await seam.prepareToolchain({ supplyDirectory, downloadDirectory: path.join(serviceHome, '.cache/codexia-opentofu-supply'),
-      outputDirectory: path.join(serviceHome, '.local/share/codexia-opentofu') });
+    state.toolchain ??= await seam.prepareToolchain({
+      supplyDirectory,
+      downloadDirectory: path.join(serviceHome, '.cache/codexia-opentofu-supply'),
+      outputDirectory: path.join(serviceHome, '.local/share/codexia-opentofu'),
+    });
     return state.toolchain;
   };
 
@@ -486,8 +824,13 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       // Re-open without following a symlink and compare the very file that was opened.
       const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
       try {
-        assert.ok(fs.fstatSync(descriptor).isFile() && fs.readFileSync(descriptor, 'utf8') === text, 'A different Frontend release record already exists');
-      } finally { fs.closeSync(descriptor); }
+        assert.ok(
+          fs.fstatSync(descriptor).isFile() && fs.readFileSync(descriptor, 'utf8') === text,
+          'A different Frontend release record already exists',
+        );
+      } finally {
+        fs.closeSync(descriptor);
+      }
     }
   };
 
@@ -499,45 +842,77 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     const edge = seam.createDeploymentEdge({ ...options, workerToken: await cloudflare.token('publication') });
     const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
     const initial = admitted.mode === 'bootstrap';
-    return (initial
-      ? initialFrontendPublisher({ edge, observeEdge, producer: admitted.frontend.producer, recordRelease: recordLocalRelease })
-      : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: true }) }))({ admitted, lock });
+    return (
+      initial
+        ? initialFrontendPublisher({ edge, observeEdge, producer: admitted.frontend.producer, recordRelease: recordLocalRelease })
+        : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: true }) })
+    )({ admitted, lock });
   };
 
   const ports = {
     observe: observeWorld,
     // The approvals and public identity exist only in the inventory written for the stage run the operator approved.
-    ansible: { run: (stage, ...rest) => {
-      assert.ok(state.origin, 'The signed Frontend origin is required before an Ansible stage runs');
-      const inputs = seam.bootstrapInventoryInputs({ origin: state.origin.origin });
-      stageRuns += 1;
-      const file = seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }), stage,
-        approvals: inputs.approvals, variables: inputs.variables, name: `inventory-${stage}-${stageRuns}.yml` });
-      return withStagePrivilege(stage, () => ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest),
-        { assertRunning: () => lifecycle.assertRunning() });
+    ansible: {
+      run: (stage, ...rest) => {
+        assert.ok(state.origin, 'The signed Frontend origin is required before an Ansible stage runs');
+        const inputs = seam.bootstrapInventoryInputs({ origin: state.origin.origin });
+        stageRuns += 1;
+        const file = seam.localInventory({
+          scratch,
+          target,
+          ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
+          stage,
+          approvals: inputs.approvals,
+          variables: inputs.variables,
+          name: `inventory-${stage}-${stageRuns}.yml`,
+        });
+        return withStagePrivilege(
+          stage,
+          () => ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest),
+          { assertRunning: () => lifecycle.assertRunning() },
+        );
+      },
+      // Protected operator playbooks (owner-setup) run against an inventory carrying only the service account identity; their
+      // approvals come from the approved exact plan through extra-vars.
+      playbook: (playbook, ...rest) => {
+        stageRuns += 1;
+        const file = seam.localInventory({
+          scratch,
+          target,
+          ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
+          stage: 'inspect',
+          name: `inventory-playbook-${stageRuns}.yml`,
+        });
+        return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).playbook(playbook, ...rest);
+      },
     },
-    // Protected operator playbooks (owner-setup) run against an inventory carrying only the service account identity; their
-    // approvals come from the approved exact plan through extra-vars.
-    playbook: (playbook, ...rest) => {
-      stageRuns += 1;
-      const file = seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }), stage: 'inspect', name: `inventory-playbook-${stageRuns}.yml` });
-      return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).playbook(playbook, ...rest);
-    } },
-    lifecycle: lifecyclePort({ stateDirectory, quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
-      lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'), target, baseEnvironment }),
+    lifecycle: lifecyclePort({
+      stateDirectory,
+      quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
+      lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'),
+      target,
+      baseEnvironment,
+    }),
     publishFrontend: publisherFor,
   };
 
   return {
-    clock, ui: ui2, target, stateDirectory, multiStage: !nonInteractive, windowMinutes,
+    clock,
+    ui: ui2,
+    target,
+    stateDirectory,
+    multiStage: !nonInteractive,
+    windowMinutes,
     allow: { update: values['allow-update'] ?? [], rotate: values['allow-rotate'] ?? [], delete: values['allow-delete'] ?? [] },
     // doctor, plan and run judge the same preconditions: the environment and the tmpfs-only credential storage.
     checkEnvironment: () => environmentChecks(seam, { repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
-    diagnostics, progress,
-    acquireRelease, configureTarget,
+    diagnostics,
+    progress,
+    acquireRelease,
+    configureTarget,
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
     resumeCommand: ({ privileged = true } = {}) => {
-      const quote = value => /^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`;
+      const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
       // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
       const parts = [`${privileged ? 'sudo' : 'sudo -u codexia -H'} /usr/bin/codexia-bootstrap run`];
       // 導入時に確認した対象identityを失わない（repository必須。IDは確認済みの場合のみ）。
@@ -548,63 +923,138 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
       if (values['prior-release-dir']) parts.push('--prior-release-dir', quote(values['prior-release-dir']));
       else if (values['prior-release-tag']) parts.push('--prior-release-tag', quote(values['prior-release-tag']));
       // Placement flags are non-secret and decide which State/window/diagnostics the resumed run reads: resume with the same ones.
-      for (const flag of ['service-home', 'state-dir', 'socket-dir']) if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
+      for (const flag of ['service-home', 'state-dir', 'socket-dir'])
+        if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
       if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
       return parts.join(' ');
     },
     // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.
-    summaryFacts: () => ({ origin: state.origin?.origin ?? null, managementHostname: managementHostname ?? null, repository: target.repository ?? null,
-      releaseTag: values['release-tag'] ?? null, sourceSha: state.release?.summary?.sourceSha ?? null }),
+    summaryFacts: () => ({
+      origin: state.origin?.origin ?? null,
+      managementHostname: managementHostname ?? null,
+      repository: target.repository ?? null,
+      releaseTag: values['release-tag'] ?? null,
+      sourceSha: state.release?.summary?.sourceSha ?? null,
+    }),
     // Local-only host observation (no Cloudflare, no credential): lets the session show the host state before authentication.
     preflightHost: async () => hostObserver(),
-    cloudflare, observeWorld, ports, lifecycle,
-    get authSchemas() { return certifiedAuthSchemas(); },
-    get priorBackend() { return state.prior; },
+    cloudflare,
+    observeWorld,
+    ports,
+    lifecycle,
+    get authSchemas() {
+      return certifiedAuthSchemas();
+    },
+    get priorBackend() {
+      return state.prior;
+    },
     ownerAgeRecipient: values['owner-age-recipient']?.trim(),
     // The Owner's age public key: what the Owner Setup Grant is encrypted to. Checked (Bech32 checksum, length, encryptability)
     // before any side effect; a secret key or a mistyped key is refused with the reason and asked again.
     checkOwnerRecipient: value => verifyOwnerRecipient(value),
-    inputOwnerRecipient: nonInteractive ? undefined : async () => {
-      showNote(ui, 'Owner の age 公開鍵', [
-        '用途: Owner Setup Grant を、その Owner だけが復号できるように暗号化する宛先です',
-        '作り方: Owner が自分の端末で `age-keygen` を実行し、表示される公開鍵（age1…）だけをここに渡します',
-        '秘密鍵（AGE-SECRET-KEY-…）は入力しないでください。入力されても拒否し、使いません']);
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const value = (await inputSetting('owner-age-recipient', { message: 'Owner の age 公開鍵', purpose: 'Owner Setup Grant の暗号化先（Owner だけが復号できる）',
-          example: 'age1…（62 文字）', format: 'age1 で始まる公開鍵のみ。秘密鍵 AGE-SECRET-KEY-… は不可', effect: '承認画面にこの公開鍵を表示し、承認後に Grant をこの鍵宛に暗号化します',
-          cancel: 'Ctrl+C で中断（変更なし）。--owner-age-recipient age1… を付けて再実行すれば入力を省略できる', placeholder: 'age1…', validate: ownerRecipientError })).trim();
-        const problem = await verifyOwnerRecipient(value);
-        if (!problem) return value;
-        ui.notice(problem);
-      }
-      throw new NeedsAction('OWNER_RECIPIENT', 'Owner の age 公開鍵を確認できませんでした（3 回）', 'Owner に `age-keygen` の公開鍵（age1…）を確認し、--owner-age-recipient で渡して再実行');
-    },
+    inputOwnerRecipient: nonInteractive
+      ? undefined
+      : async () => {
+          showNote(ui, 'Owner の age 公開鍵', [
+            '用途: Owner Setup Grant を、その Owner だけが復号できるように暗号化する宛先です',
+            '作り方: Owner が自分の端末で `age-keygen` を実行し、表示される公開鍵（age1…）だけをここに渡します',
+            '秘密鍵（AGE-SECRET-KEY-…）は入力しないでください。入力されても拒否し、使いません',
+          ]);
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            const value = (
+              await inputSetting('owner-age-recipient', {
+                message: 'Owner の age 公開鍵',
+                purpose: 'Owner Setup Grant の暗号化先（Owner だけが復号できる）',
+                example: 'age1…（62 文字）',
+                format: 'age1 で始まる公開鍵のみ。秘密鍵 AGE-SECRET-KEY-… は不可',
+                effect: '承認画面にこの公開鍵を表示し、承認後に Grant をこの鍵宛に暗号化します',
+                cancel: 'Ctrl+C で中断（変更なし）。--owner-age-recipient age1… を付けて再実行すれば入力を省略できる',
+                placeholder: 'age1…',
+                validate: ownerRecipientError,
+              })
+            ).trim();
+            const problem = await verifyOwnerRecipient(value);
+            if (!problem) return value;
+            ui.notice(problem);
+          }
+          throw new NeedsAction(
+            'OWNER_RECIPIENT',
+            'Owner の age 公開鍵を確認できませんでした（3 回）',
+            'Owner に `age-keygen` の公開鍵（age1…）を確認し、--owner-age-recipient で渡して再実行',
+          );
+        },
     enablePublicProtocol: values['enable-public-protocol'] === true,
-    protocol: { enabled: () => state.protocolEnabled, request: () => { state.protocolRequested = true; }, paths: protocolPaths },
+    protocol: {
+      enabled: () => state.protocolEnabled,
+      request: () => {
+        state.protocolRequested = true;
+      },
+      paths: protocolPaths,
+    },
     createPlan: input => planFromObservations(input),
-    engine: { runDeployment: input => seam.runDeployment(input), withHostLock, changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory },
+    engine: {
+      runDeployment: input => seam.runDeployment(input),
+      withHostLock,
+      changeInfrastructure,
+      importObservedResources,
+      readSensitiveOutputs,
+      withPrivateDirectory,
+    },
     infrastructure: {
-      get variables() { return variables(); }, contract: loadContract(),
-      observer: token => { const observer = observerFor(token); return { observe: target2 => observer.observe(target2), plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }) }; },
+      get variables() {
+        return variables();
+      },
+      contract: loadContract(),
+      observer: token => {
+        const observer = observerFor(token);
+        return {
+          observe: target2 => observer.observe(target2),
+          plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }),
+        };
+      },
       config: token => {
-        assert.ok(state.toolchain?.tofuBinary && state.toolchain?.cliConfigFile, 'OpenTofuツールチェーンが未準備（prepare前にOpenTofuは実行しない）');
-        return { serviceHome, socketDirectory, cliConfigFile: state.toolchain.cliConfigFile, tofuBinary: state.toolchain.tofuBinary, workingDirectory: hclDirectory, token };
+        assert.ok(
+          state.toolchain?.tofuBinary && state.toolchain?.cliConfigFile,
+          'OpenTofuツールチェーンが未準備（prepare前にOpenTofuは実行しない）',
+        );
+        return {
+          serviceHome,
+          socketDirectory,
+          cliConfigFile: state.toolchain.cliConfigFile,
+          tofuBinary: state.toolchain.tofuBinary,
+          workingDirectory: hclDirectory,
+          token,
+        };
       },
       prepare: toolchain,
-      get connectorPin() { return connectorPin(); },
+      get connectorPin() {
+        return connectorPin();
+      },
     },
-    rememberProbe: probe => { state.probe = probe; },
+    rememberProbe: probe => {
+      state.probe = probe;
+    },
     dispose: async () => {
       lifecycle.requestStop();
-      try { await preparing; } catch { /* preparation failure is reported by the session */ }
+      try {
+        await preparing;
+      } catch {
+        /* preparation failure is reported by the session */
+      }
       let complete = true;
       try {
         const result = await cloudflare.close();
         if (result.unknown.length) complete = false;
-      } catch { complete = false; }
+      } catch {
+        complete = false;
+      }
       for (const clean of cleanups.reverse()) {
-        try { await clean(); } catch { complete = false; }
+        try {
+          await clean();
+        } catch {
+          complete = false;
+        }
       }
       if (!complete) ui.notice('最終後始末: UNKNOWN — 資格・作業領域の残存を確認する');
       return complete;
@@ -621,7 +1071,10 @@ export function saveDiagnostics({ stateDirectory, report, now = new Date(), pid 
   if (!createDirectory && !fs.existsSync(stateDirectory)) throw Object.assign(new Error('State directory absent'), { code: 'ENOENT' });
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   assert.ok(fs.lstatSync(directory).isDirectory(), 'diagnostics is not a directory');
-  const stamp = now.toISOString().replace(/[-:]/gu, '').replace(/\.\d+Z$/u, 'Z');
+  const stamp = now
+    .toISOString()
+    .replace(/[-:]/gu, '')
+    .replace(/\.\d+Z$/u, 'Z');
   const file = path.join(directory, `bootstrap-${stamp}-${pid}.json`);
   writeReport(file, report);
   return file;
@@ -632,11 +1085,18 @@ export const finalExit = (stopping, outcome) => (stopping && outcome !== EXIT.UN
 
 export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   const terminal = createTerminalPresentation({ input: io.stdin, output: io.stdout });
-  const ui = io.stdout.isTTY && (io.stdin ?? process.stdin).isTTY
-    ? terminal : { notice: line => io.stdout.write(line + '\n') };
+  const ui = io.stdout.isTTY && (io.stdin ?? process.stdin).isTTY ? terminal : { notice: line => io.stdout.write(line + '\n') };
   let cli;
-  try { cli = parseCli(argv); } catch (error) { ui.notice(`${error.message}\n${usage}`); return 2; }
-  if (cli.values.help) { ui.notice(usage); return 0; }
+  try {
+    cli = parseCli(argv);
+  } catch (error) {
+    ui.notice(`${error.message}\n${usage}`);
+    return 2;
+  }
+  if (cli.values.help) {
+    ui.notice(usage);
+    return 0;
+  }
   let deps;
   // `doctor` without a target has no session: its own checks are recorded here, from the same typed results.
   const standalone = createDiagnostics({ command: cli.command });
@@ -648,15 +1108,33 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
     try {
       if (cli.command === 'doctor' && !cli.values.repository) {
         const serviceHome = cli.values['service-home'] ?? os.homedir();
-        const checks = await environmentChecks({ ...defaultSeams, ...seams }, { repositoryRoot, serviceHome, stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
-          socketDirectory: cli.values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket') });
+        const checks = await environmentChecks(
+          { ...defaultSeams, ...seams },
+          {
+            repositoryRoot,
+            serviceHome,
+            stateDirectory: cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy'),
+            socketDirectory: cli.values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket'),
+          },
+        );
         reportChecks(ui, checks);
         for (const check of checks) {
-          standalone.record({ id: `environment.${check.id}`, stage: 'environment', status: { OK: 'VERIFIED', PENDING: 'NOT_RUN', MISSING: 'FAILED' }[check.status] ?? 'UNKNOWN',
-            reason: `ENV_${check.id.toUpperCase().replace(/[^A-Z0-9]+/gu, '_').replace(/^_+|_+$/gu, '')}`, detail: check.detail, expected: '前提条件を満たす', observed: check.status,
-            next: check.status === 'OK' || check.status === 'PENDING' ? null : check.remedy });
+          standalone.record({
+            id: `environment.${check.id}`,
+            stage: 'environment',
+            status: { OK: 'VERIFIED', PENDING: 'NOT_RUN', MISSING: 'FAILED' }[check.status] ?? 'UNKNOWN',
+            reason: `ENV_${check.id
+              .toUpperCase()
+              .replace(/[^A-Z0-9]+/gu, '_')
+              .replace(/^_+|_+$/gu, '')}`,
+            detail: check.detail,
+            expected: '前提条件を満たす',
+            observed: check.status,
+            next: check.status === 'OK' || check.status === 'PENDING' ? null : check.remedy,
+          });
         }
-        if (isEnvironmentReady(checks)) ui.next?.('初回配備を始める: codexia-bootstrap run --release-tag <tag>（変更前に内容と承認を確認する）');
+        if (isEnvironmentReady(checks))
+          ui.next?.('初回配備を始める: codexia-bootstrap run --release-tag <tag>（変更前に内容と承認を確認する）');
         return environmentExit(checks);
       }
       deps = await buildDeps(cli, { ui, stdin: io.stdin, stdout: io.stdout, seams });
@@ -680,7 +1158,9 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       // session's own `finally` revokes tokens, logs out and removes the credentials. A second signal stops waiting for a
       // deployment operation that does not finish (the host lock still protects it) and goes straight to cleanup.
       let force = () => {};
-      const forced = new Promise(resolve => { force = () => resolve('FORCED'); });
+      const forced = new Promise(resolve => {
+        force = () => resolve('FORCED');
+      });
       if (process.env.CODEXIA_LEASE_REQUEST_FD !== undefined && process.env.CODEXIA_LEASE_RESPONSE_FD !== undefined) {
         // The root supervisor translates a signal to an idempotent stop request, never a second forced stop.
         // Ordinary terminal signals retain the existing first/second signal semantics below.
@@ -691,7 +1171,13 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
         const handler = () => {
           signals += 1;
-          if (signals === 1) { deps.lifecycle.requestStop(); ui.notice(`${name} を受信。新しい操作を止め、進行中の操作の安全な終了点まで待ってから後始末する（もう一度で待機を打ち切る）`); } else { ui.notice('再度の中断要求。待機を打ち切って後始末する（配備操作が継続している可能性。host lockが保護する）'); force(); }
+          if (signals === 1) {
+            deps.lifecycle.requestStop();
+            ui.notice(`${name} を受信。新しい操作を止め、進行中の操作の安全な終了点まで待ってから後始末する（もう一度で待機を打ち切る）`);
+          } else {
+            ui.notice('再度の中断要求。待機を打ち切って後始末する（配備操作が継続している可能性。host lockが保護する）');
+            force();
+          }
         };
         process.on(name, handler);
         signalHandlers.push([name, handler]);
@@ -712,9 +1198,19 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       if (failure.impact) ui.notice(`  影響: ${redactText(failure.impact)}`);
       if (failure.next) ui.notice(`  次の操作: ${redactText(failure.next)}`);
       try {
-        (deps?.diagnostics ?? standalone).record({ id: 'bootstrap.failure', stage: 'bootstrap', status: error instanceof NeedsAction ? 'NOT_RUN' : 'FAILED',
-          reason: failure.reason, detail: failure.lines.join(' / '), impact: failure.impact, next: failure.next, evidence: failure.evidence ?? {} });
-      } catch { /* recording must never mask the failure */ }
+        (deps?.diagnostics ?? standalone).record({
+          id: 'bootstrap.failure',
+          stage: 'bootstrap',
+          status: error instanceof NeedsAction ? 'NOT_RUN' : 'FAILED',
+          reason: failure.reason,
+          detail: failure.lines.join(' / '),
+          impact: failure.impact,
+          next: failure.next,
+          evidence: failure.evidence ?? {},
+        });
+      } catch {
+        /* recording must never mask the failure */
+      }
       return error instanceof NeedsAction ? EXIT.NEEDS_ACTION : EXIT.FAILED;
     }
   };
@@ -730,12 +1226,22 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   if (interruptedInCleanup) {
     ui.notice('後始末中に中断要求を受けた。後始末は最後まで実行した');
     try {
-      (deps?.diagnostics ?? standalone).record({ id: 'cleanup.interrupted', stage: 'cleanup', status: complete === false ? 'UNKNOWN' : 'NOT_RUN', reason: 'CLEANUP_INTERRUPTED',
-        detail: '後始末の最中に中断要求を受けた', impact: complete === false ? '資格・作業領域の消去を確認できない' : '後始末は完了した。段階の結果は保持される', next: '新しい実観測と別承認から再開する' });
-    } catch { /* recording must never mask the result */ }
+      (deps?.diagnostics ?? standalone).record({
+        id: 'cleanup.interrupted',
+        stage: 'cleanup',
+        status: complete === false ? 'UNKNOWN' : 'NOT_RUN',
+        reason: 'CLEANUP_INTERRUPTED',
+        detail: '後始末の最中に中断要求を受けた',
+        impact: complete === false ? '資格・作業領域の消去を確認できない' : '後始末は完了した。段階の結果は保持される',
+        next: '新しい実観測と別承認から再開する',
+      });
+    } catch {
+      /* recording must never mask the result */
+    }
   }
   const file = cli.values['diagnostics-file'];
-  const report = () => (deps?.diagnostics ?? standalone).report({ exit, cleanup: complete === false ? 'UNKNOWN' : deps ? 'VERIFIED' : 'NOT_RUN' });
+  const report = () =>
+    (deps?.diagnostics ?? standalone).report({ exit, cleanup: complete === false ? 'UNKNOWN' : deps ? 'VERIFIED' : 'NOT_RUN' });
   if (file) {
     try {
       writeReport(file, report());
@@ -751,12 +1257,21 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
     const serviceHome = cli.values['service-home'] ?? os.homedir();
     const stateDirectory = deps?.stateDirectory ?? cli.values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
     try {
-      const saved = saveDiagnostics({ stateDirectory, report: report(), now: new Date(), createDirectory: !(cli.command === 'doctor' && !deps) });
+      const saved = saveDiagnostics({
+        stateDirectory,
+        report: report(),
+        now: new Date(),
+        createDirectory: !(cli.command === 'doctor' && !deps),
+      });
       const account = os.userInfo().username;
       ui.notice(`診断を保存しました（秘密を含みません）: ${saved}`);
-      ui.notice(`  所有者: ${account}（0600）。内容の確認: ${process.getuid?.() === 0 || account === 'codexia' ? '' : `sudo -u ${account} `}cat ${saved}`);
+      ui.notice(
+        `  所有者: ${account}（0600）。内容の確認: ${process.getuid?.() === 0 || account === 'codexia' ? '' : `sudo -u ${account} `}cat ${saved}`,
+      );
     } catch (error) {
-      ui.notice(`診断を自動保存できません（終了コードは変わりません）: ${error.code ?? redactText(error.message)}。--diagnostics-file <新規path> で保存先を指定できます`);
+      ui.notice(
+        `診断を自動保存できません（終了コードは変わりません）: ${error.code ?? redactText(error.message)}。--diagnostics-file <新規path> で保存先を指定できます`,
+      );
     }
   }
   for (const [stream, event, handler] of terminalHandlers) stream.removeListener(event, handler);

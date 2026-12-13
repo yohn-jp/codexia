@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertBackendImageDigest } from '../../github/repository.mjs';
 import { MAX_ASSET_ARCHIVE, readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
+import { assertBackendImageDigest } from '../../github/repository.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { deploymentTarget } from '../engine/target.mjs';
 
@@ -41,7 +41,9 @@ export class BootstrapReleaseError extends Error {
   }
 }
 
-const fail = (code, message) => { throw new BootstrapReleaseError(code, message); };
+const fail = (code, message) => {
+  throw new BootstrapReleaseError(code, message);
+};
 
 function requestedTarget(value) {
   if (!isRecord(value)) fail('RELEASE_IDENTITY_MISMATCH', '配備対象が不正');
@@ -90,27 +92,39 @@ export function defaultRun(file, args, { timeoutMs = 120_000, cwd } = {}) {
     let size = 0;
     let overflow = false;
     let stderrTail = '';
-    child.stderr.setEncoding('utf8').on('data', chunk => { stderrTail = (stderrTail + chunk).slice(-4096); });
+    child.stderr.setEncoding('utf8').on('data', chunk => {
+      stderrTail = (stderrTail + chunk).slice(-4096);
+    });
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stdout.on('data', chunk => {
       size += chunk.length;
-      if (size > TOOL_OUTPUT_LIMIT) { overflow = true; child.kill('SIGKILL'); return; }
+      if (size > TOOL_OUTPUT_LIMIT) {
+        overflow = true;
+        child.kill('SIGKILL');
+        return;
+      }
       chunks.push(chunk);
     });
     child.on('error', error => {
       clearTimeout(timer);
-      reject(error.code === 'ENOENT'
-        ? new BootstrapReleaseError('RELEASE_UNAVAILABLE', `${file} が見つからない`)
-        : new BootstrapReleaseError('RELEASE_TOOL_FAILED', `${file} を起動できない`));
+      reject(
+        error.code === 'ENOENT'
+          ? new BootstrapReleaseError('RELEASE_UNAVAILABLE', `${file} が見つからない`)
+          : new BootstrapReleaseError('RELEASE_TOOL_FAILED', `${file} を起動できない`),
+      );
     });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
       if (overflow) reject(new BootstrapReleaseError('RELEASE_TOOL_FAILED', `${file} の出力が上限を超えた`));
       else if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'));
       else if (file === 'gh' && /public good verifier is not available/u.test(stderrTail)) {
-        reject(new BootstrapReleaseError('RELEASE_TRUST_UNAVAILABLE', 'gh の Sigstore 検証器を初期化できない。VM から Sigstore の信頼情報を取得できることを確認して再実行'));
-      }
-      else reject(new BootstrapReleaseError('RELEASE_TOOL_FAILED', `${file} が失敗した（終了 ${code ?? signal}）`));
+        reject(
+          new BootstrapReleaseError(
+            'RELEASE_TRUST_UNAVAILABLE',
+            'gh の Sigstore 検証器を初期化できない。VM から Sigstore の信頼情報を取得できることを確認して再実行',
+          ),
+        );
+      } else reject(new BootstrapReleaseError('RELEASE_TOOL_FAILED', `${file} が失敗した（終了 ${code ?? signal}）`));
     });
   });
 }
@@ -130,8 +144,12 @@ export function parseBootstrapManifest(bytes) {
   } catch {
     fail('RELEASE_MANIFEST_INVALID', `${BOOTSTRAP_RELEASE_MANIFEST} が JSON として解釈できない`);
   }
-  exactKeys(manifest, ['format', 'repository', 'repositoryId', 'ownerId', 'sourceSha', 'mainSha', 'backend', 'frontend'],
-    'RELEASE_MANIFEST_INVALID', 'manifest');
+  exactKeys(
+    manifest,
+    ['format', 'repository', 'repositoryId', 'ownerId', 'sourceSha', 'mainSha', 'backend', 'frontend'],
+    'RELEASE_MANIFEST_INVALID',
+    'manifest',
+  );
   if (manifest.format !== BOOTSTRAP_RELEASE_FORMAT) fail('RELEASE_MANIFEST_INVALID', 'manifest の format が未知');
   assertRepository(manifest.repository, 'RELEASE_MANIFEST_INVALID');
   assertPositive(manifest.repositoryId, 'RELEASE_MANIFEST_INVALID', 'repositoryId');
@@ -143,11 +161,17 @@ export function parseBootstrapManifest(bytes) {
   exactKeys(manifest.backend, ['certificate', 'image', 'sourceSha'], 'RELEASE_MANIFEST_INVALID', 'manifest.backend');
   // The signing workflow runs on the protected main that is released; the Backend (like the Frontend) is certified at its own
   // component source, which may be an earlier first-parent commit of that main (admission proves its inputs are unchanged).
-  if (manifest.sourceSha !== manifest.mainSha) fail('RELEASE_MANIFEST_INVALID', 'sourceSha（署名 workflow の source）は mainSha と一致する必要がある');
+  if (manifest.sourceSha !== manifest.mainSha)
+    fail('RELEASE_MANIFEST_INVALID', 'sourceSha（署名 workflow の source）は mainSha と一致する必要がある');
   if (!SHA1.test(manifest.backend.sourceSha ?? '')) fail('RELEASE_MANIFEST_INVALID', 'Backend sourceSha は 40 桁の SHA である必要がある');
   exactKeys(manifest.backend.certificate, ['name', 'sha256'], 'RELEASE_MANIFEST_INVALID', 'manifest.backend.certificate');
   exactKeys(manifest.frontend, ['archive', 'producer', 'sourceSha'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend');
-  exactKeys(manifest.frontend.producer, ['artifactDigest', 'artifactId', 'attempt', 'runId'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend.producer');
+  exactKeys(
+    manifest.frontend.producer,
+    ['artifactDigest', 'artifactId', 'attempt', 'runId'],
+    'RELEASE_MANIFEST_INVALID',
+    'manifest.frontend.producer',
+  );
   exactKeys(manifest.frontend.archive, ['name', 'sha256'], 'RELEASE_MANIFEST_INVALID', 'manifest.frontend.archive');
 
   const image = manifest.backend.image;
@@ -162,7 +186,8 @@ export function parseBootstrapManifest(bytes) {
     fail('RELEASE_MANIFEST_INVALID', '成果物の sha256 は 64 桁の 16 進である必要がある');
   }
   // The Frontend producer receipt: the workflow run/attempt/artifact that built exactly this archive (never derived from the Backend).
-  for (const key of ['runId', 'attempt', 'artifactId']) assertPositive(manifest.frontend.producer[key], 'RELEASE_MANIFEST_INVALID', `frontend.producer.${key}`);
+  for (const key of ['runId', 'attempt', 'artifactId'])
+    assertPositive(manifest.frontend.producer[key], 'RELEASE_MANIFEST_INVALID', `frontend.producer.${key}`);
   if (manifest.frontend.producer.artifactDigest !== manifest.frontend.archive.sha256) {
     fail('RELEASE_MANIFEST_INVALID', 'Frontend producer の artifactDigest が archive の sha256 と一致しない');
   }
@@ -199,7 +224,11 @@ export function readReleaseDirectory(directory) {
     const file = path.join(directory, name);
     // One descriptor for the type, size and content checks; a symlink fails to open instead of being followed.
     let descriptor;
-    try { descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); } catch { fail('RELEASE_FILE_INVALID', 'Release に通常ファイル以外（symlink・ディレクトリ）が含まれる'); }
+    try {
+      descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    } catch {
+      fail('RELEASE_FILE_INVALID', 'Release に通常ファイル以外（symlink・ディレクトリ）が含まれる');
+    }
     let bytes;
     try {
       const entry = fs.fstatSync(descriptor);
@@ -208,7 +237,9 @@ export function readReleaseDirectory(directory) {
       if (entry.size > limit) fail('RELEASE_FILE_INVALID', 'Release のファイルがサイズ上限を超える');
       bytes = fs.readFileSync(descriptor);
       if (bytes.length > limit) fail('RELEASE_FILE_INVALID', 'Release のファイルがサイズ上限を超える');
-    } finally { fs.closeSync(descriptor); }
+    } finally {
+      fs.closeSync(descriptor);
+    }
     files.set(name, bytes);
   }
   if (!files.has(BOOTSTRAP_RELEASE_MANIFEST)) fail('RELEASE_FILE_INVALID', `${BOOTSTRAP_RELEASE_MANIFEST} が Release にない`);
@@ -220,9 +251,21 @@ const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
 const allowedAssetHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 function safeHttpsUrl(input, hosts, { allowSignedRedirectQuery = false } = {}) {
   let url;
-  try { url = input instanceof URL ? new URL(input.href) : new URL(input); } catch { fail('RELEASE_FILE_INVALID', 'HTTPS URL が不正'); }
+  try {
+    url = input instanceof URL ? new URL(input.href) : new URL(input);
+  } catch {
+    fail('RELEASE_FILE_INVALID', 'HTTPS URL が不正');
+  }
   const validRedirectQuery = allowSignedRedirectQuery && url.hostname.endsWith('.githubusercontent.com') && url.search.length <= 4096;
-  if (url.protocol !== 'https:' || !hosts.has(url.hostname) || url.username || url.password || url.port || (url.search && !validRedirectQuery) || url.hash) {
+  if (
+    url.protocol !== 'https:' ||
+    !hosts.has(url.hostname) ||
+    url.username ||
+    url.password ||
+    url.port ||
+    (url.search && !validRedirectQuery) ||
+    url.hash
+  ) {
     fail('RELEASE_FILE_INVALID', 'HTTPS URL に許可されない host・port・資格・query がある');
   }
   return url;
@@ -232,14 +275,21 @@ async function fetchWithRedirects(fetchImpl, initialUrl, options, hosts, label) 
   let url = safeHttpsUrl(initialUrl, hosts);
   for (let hop = 0; hop <= 5; hop += 1) {
     let response;
-    try { response = await fetchImpl(url, { ...options, redirect: 'manual' }); }
-    catch { fail('RELEASE_UNAVAILABLE', `${label} を公開 GitHub から取得できない`); }
+    try {
+      response = await fetchImpl(url, { ...options, redirect: 'manual' });
+    } catch {
+      fail('RELEASE_UNAVAILABLE', `${label} を公開 GitHub から取得できない`);
+    }
     const finalUrl = safeHttpsUrl(response.url || url, hosts, { allowSignedRedirectQuery: hop > 0 });
     if (finalUrl.href !== url.href) fail('RELEASE_FILE_INVALID', `${label} の HTTP client が未検証 redirect を追跡した`);
     if (![301, 302, 303, 307, 308].includes(response.status)) return { response, url };
     const location = response.headers.get('location');
     if (!location || hop === 5) fail('RELEASE_UNAVAILABLE', `${label} の HTTPS redirect が不正または上限を超えた`);
-    try { await response.body?.cancel(); } catch { /* discard redirect body */ }
+    try {
+      await response.body?.cancel();
+    } catch {
+      /* discard redirect body */
+    }
     url = safeHttpsUrl(new URL(location, url), hosts, { allowSignedRedirectQuery: true });
   }
   fail('RELEASE_UNAVAILABLE', `${label} の redirect 上限を超えた`);
@@ -258,10 +308,15 @@ async function readBoundedResponse(response, limit, label) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) { await reader.cancel(); fail('RELEASE_FILE_INVALID', `${label} がサイズ上限を超える`); }
+      if (size > limit) {
+        await reader.cancel();
+        fail('RELEASE_FILE_INVALID', `${label} がサイズ上限を超える`);
+      }
       chunks.push(Buffer.from(value));
     }
-  } finally { reader.releaseLock(); }
+  } finally {
+    reader.releaseLock();
+  }
   return Buffer.concat(chunks, size);
 }
 
@@ -270,21 +325,39 @@ export async function fetchPublicRelease({ repository, tag, fetchImpl = globalTh
   assertRepository(repository);
   if (typeof fetchImpl !== 'function') fail('RELEASE_UNAVAILABLE', 'HTTPS fetch が利用できない');
   const metadataUrl = `https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`;
-  const { response } = await fetchWithRedirects(fetchImpl, metadataUrl,
-    { headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal }, new Set(['api.github.com']), 'Release 情報');
+  const { response } = await fetchWithRedirects(
+    fetchImpl,
+    metadataUrl,
+    { headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal },
+    new Set(['api.github.com']),
+    'Release 情報',
+  );
   const metadataBytes = await readBoundedResponse(response, 1024 * 1024, 'Release 情報');
   let metadata;
-  try { metadata = JSON.parse(metadataBytes.toString('utf8')); } catch { fail('RELEASE_UNAVAILABLE', 'Release 情報を JSON として解釈できない'); }
-  if (!isRecord(metadata) || metadata.tag_name !== tag || metadata.draft !== false || metadata.prerelease !== false || metadata.immutable !== true) {
+  try {
+    metadata = JSON.parse(metadataBytes.toString('utf8'));
+  } catch {
+    fail('RELEASE_UNAVAILABLE', 'Release 情報を JSON として解釈できない');
+  }
+  if (
+    !isRecord(metadata) ||
+    metadata.tag_name !== tag ||
+    metadata.draft !== false ||
+    metadata.prerelease !== false ||
+    metadata.immutable !== true
+  ) {
     fail(metadata?.immutable === false ? 'RELEASE_MUTABLE' : 'RELEASE_NOT_FINAL', '対象 tag の immutable な正式 Release を確認できない');
   }
-  if (!Array.isArray(metadata.assets) || metadata.assets.length !== 4) fail('RELEASE_FILE_INVALID', 'Release には署名manifest・bundle・証明書・archiveの4 assetだけが必要');
+  if (!Array.isArray(metadata.assets) || metadata.assets.length !== 4)
+    fail('RELEASE_FILE_INVALID', 'Release には署名manifest・bundle・証明書・archiveの4 assetだけが必要');
   const assetsByName = new Map();
   for (const asset of metadata.assets) {
     const name = asset?.name;
-    if (typeof name !== 'string' || !FILE_NAME.test(name) || assetsByName.has(name)) fail('RELEASE_FILE_INVALID', 'Release asset 名が不正または重複');
+    if (typeof name !== 'string' || !FILE_NAME.test(name) || assetsByName.has(name))
+      fail('RELEASE_FILE_INVALID', 'Release asset 名が不正または重複');
     const limit = sizeLimit(name);
-    if (!Number.isSafeInteger(asset.size) || asset.size < 0 || asset.size > limit) fail('RELEASE_FILE_INVALID', 'Release asset がサイズ上限を超える');
+    if (!Number.isSafeInteger(asset.size) || asset.size < 0 || asset.size > limit)
+      fail('RELEASE_FILE_INVALID', 'Release asset がサイズ上限を超える');
     const url = safeHttpsUrl(asset.browser_download_url, new Set(['github.com']));
     const expectedPath = `/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
     if (url.pathname !== expectedPath) {
@@ -294,12 +367,23 @@ export async function fetchPublicRelease({ repository, tag, fetchImpl = globalTh
   }
   const manifestAsset = assetsByName.get(BOOTSTRAP_RELEASE_MANIFEST);
   if (!manifestAsset) fail('RELEASE_FILE_INVALID', '署名manifest asset がない');
-  const manifestFetch = await fetchWithRedirects(fetchImpl, manifestAsset.url,
-    { headers: { Accept: 'application/octet-stream' }, signal }, allowedAssetHosts, BOOTSTRAP_RELEASE_MANIFEST);
+  const manifestFetch = await fetchWithRedirects(
+    fetchImpl,
+    manifestAsset.url,
+    { headers: { Accept: 'application/octet-stream' }, signal },
+    allowedAssetHosts,
+    BOOTSTRAP_RELEASE_MANIFEST,
+  );
   const manifestBytes = await readBoundedResponse(manifestFetch.response, LIMITS.manifest, BOOTSTRAP_RELEASE_MANIFEST);
-  if (manifestBytes.length !== manifestAsset.size) fail('RELEASE_FILE_INVALID', `${BOOTSTRAP_RELEASE_MANIFEST} の取得サイズがGitHub asset情報と一致しない`);
+  if (manifestBytes.length !== manifestAsset.size)
+    fail('RELEASE_FILE_INVALID', `${BOOTSTRAP_RELEASE_MANIFEST} の取得サイズがGitHub asset情報と一致しない`);
   const manifest = parseBootstrapManifest(manifestBytes);
-  const expectedNames = [BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_BUNDLE, manifest.backend.certificate.name, manifest.frontend.archive.name].sort();
+  const expectedNames = [
+    BOOTSTRAP_RELEASE_MANIFEST,
+    BOOTSTRAP_RELEASE_BUNDLE,
+    manifest.backend.certificate.name,
+    manifest.frontend.archive.name,
+  ].sort();
   if (expectedNames.length !== assetsByName.size || expectedNames.some((name, index) => name !== [...assetsByName.keys()].sort()[index])) {
     fail('RELEASE_FILE_INVALID', 'Release の asset 集合がmanifestと一致しない');
   }
@@ -307,8 +391,13 @@ export async function fetchPublicRelease({ repository, tag, fetchImpl = globalTh
   for (const name of expectedNames) {
     if (name === BOOTSTRAP_RELEASE_MANIFEST) continue;
     const asset = assetsByName.get(name);
-    const { response: assetResponse } = await fetchWithRedirects(fetchImpl, asset.url,
-      { headers: { Accept: 'application/octet-stream' }, signal }, allowedAssetHosts, name);
+    const { response: assetResponse } = await fetchWithRedirects(
+      fetchImpl,
+      asset.url,
+      { headers: { Accept: 'application/octet-stream' }, signal },
+      allowedAssetHosts,
+      name,
+    );
     const bytes = await readBoundedResponse(assetResponse, sizeLimit(name), name);
     if (bytes.length !== asset.size) fail('RELEASE_FILE_INVALID', `${name} の取得サイズがGitHub asset情報と一致しない`);
     files.set(name, bytes);
@@ -325,9 +414,9 @@ export function parseAttestationClaims(stdout, { repository, signerWorkflow }) {
     fail('RELEASE_SIGNATURE_INVALID', '署名検証の出力を解釈できない');
   }
   if (!Array.isArray(results) || results.length === 0) fail('RELEASE_SIGNATURE_INVALID', '署名検証結果がありません');
-  const claims = results.map((entry) => parseVerifiedAttestation(entry, { repository, signerWorkflow }));
+  const claims = results.map(entry => parseVerifiedAttestation(entry, { repository, signerWorkflow }));
   const first = claims[0];
-  if (claims.some((claim) => Object.keys(first).some((key) => claim[key] !== first[key]))) {
+  if (claims.some(claim => Object.keys(first).some(key => claim[key] !== first[key]))) {
     fail('RELEASE_SIGNATURE_INVALID', '署名検証結果が一意ではない');
   }
   return first;
@@ -349,8 +438,12 @@ function parseVerifiedAttestation(entry, { repository, signerWorkflow }) {
   const sourceSha = certificate.sourceRepositoryDigest;
   const repositoryId = Number(String(certificate.sourceRepositoryIdentifier ?? ''));
   const ownerId = Number(String(certificate.sourceRepositoryOwnerIdentifier ?? ''));
-  if (!SHA256.test(archiveSha256 ?? '') || !SHA1.test(sourceSha ?? '') ||
-      !POSITIVE.test(String(certificate.sourceRepositoryIdentifier ?? '')) || !POSITIVE.test(String(certificate.sourceRepositoryOwnerIdentifier ?? ''))) {
+  if (
+    !SHA256.test(archiveSha256 ?? '') ||
+    !SHA1.test(sourceSha ?? '') ||
+    !POSITIVE.test(String(certificate.sourceRepositoryIdentifier ?? '')) ||
+    !POSITIVE.test(String(certificate.sourceRepositoryOwnerIdentifier ?? ''))
+  ) {
     fail('RELEASE_SIGNATURE_INVALID', '署名クレームの形式が不正');
   }
   return Object.freeze({ archiveSha256, sourceSha, repositoryId, ownerId });
@@ -367,9 +460,28 @@ export function ghAttestationVerifier({ run, repository, signerWorkflow = `${rep
   return async function verifyBootstrapRelease({ manifestPath, bundlePath, sourceSha }) {
     let stdout;
     try {
-      stdout = await run('gh', ['attestation', 'verify', manifestPath, '--bundle', bundlePath, '--repo', repository,
-        '--signer-workflow', signerWorkflow, '--source-ref', 'refs/heads/main', '--source-digest', sourceSha, '--deny-self-hosted-runners', '--format', 'json'],
-      { timeoutMs: 120_000, cwd: path.dirname(manifestPath) });
+      stdout = await run(
+        'gh',
+        [
+          'attestation',
+          'verify',
+          manifestPath,
+          '--bundle',
+          bundlePath,
+          '--repo',
+          repository,
+          '--signer-workflow',
+          signerWorkflow,
+          '--source-ref',
+          'refs/heads/main',
+          '--source-digest',
+          sourceSha,
+          '--deny-self-hosted-runners',
+          '--format',
+          'json',
+        ],
+        { timeoutMs: 120_000, cwd: path.dirname(manifestPath) },
+      );
     } catch (error) {
       if (error instanceof BootstrapReleaseError && error.code === 'RELEASE_TRUST_UNAVAILABLE') throw error;
       fail('RELEASE_SIGNATURE_INVALID', 'Bootstrap Release の署名を gh attestation verify で検証できない');
@@ -381,7 +493,8 @@ export function ghAttestationVerifier({ run, repository, signerWorkflow = `${rep
 async function loadRelease({ source, bound, run, work, releaseClient }) {
   if (!isRecord(source)) fail('RELEASE_SOURCE_INVALID', 'Release の取得元が指定されていない');
   if (source.directory !== undefined) {
-    if (source.tag !== undefined || source.repository !== undefined) fail('RELEASE_SOURCE_INVALID', '取得元は directory か tag のどちらか一方');
+    if (source.tag !== undefined || source.repository !== undefined)
+      fail('RELEASE_SOURCE_INVALID', '取得元は directory か tag のどちらか一方');
     assertAbsolute(source.directory, 'source.directory');
     return readReleaseDirectory(source.directory);
   }
@@ -389,7 +502,8 @@ async function loadRelease({ source, bound, run, work, releaseClient }) {
   if (typeof tag !== 'string') fail('RELEASE_SOURCE_INVALID', '取得元の tag が文字列ではない');
   if (MUTABLE_TAGS.has(tag.toLowerCase())) fail('RELEASE_MUTABLE', `${tag} は可変な参照のため拒否する`);
   if (!TAG.test(tag)) fail('RELEASE_SOURCE_INVALID', 'tag の形式が不正');
-  if (source.repository !== undefined && source.repository !== bound.repository) fail('RELEASE_SOURCE_INVALID', '取得元リポジトリが対象と一致しない');
+  if (source.repository !== undefined && source.repository !== bound.repository)
+    fail('RELEASE_SOURCE_INVALID', '取得元リポジトリが対象と一致しない');
 
   if (typeof releaseClient !== 'function') return fetchPublicRelease({ repository: bound.repository, tag });
   return releaseClient({ repository: bound.repository, tag, run, work });
@@ -427,14 +541,15 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
     const files = await loadRelease({ source, bound, run, work, releaseClient });
     const manifestBytes = files.get(BOOTSTRAP_RELEASE_MANIFEST);
     const manifest = parseBootstrapManifest(manifestBytes);
-    if (manifest.repository !== bound.repository ||
-        (bound.repositoryId !== null && (manifest.repositoryId !== bound.repositoryId || manifest.ownerId !== bound.ownerId))) {
+    if (
+      manifest.repository !== bound.repository ||
+      (bound.repositoryId !== null && (manifest.repositoryId !== bound.repositoryId || manifest.ownerId !== bound.ownerId))
+    ) {
       fail('RELEASE_IDENTITY_MISMATCH', 'Release のリポジトリまたは所有者が対象と一致しない');
     }
     // Fork identity is learned from the signed manifest only after the trusted checkout selected its canonical repository.
     // The signature verifier below independently binds those claims to this derived deployment target.
     bound = deploymentTarget({ repository: bound.repository, repositoryId: manifest.repositoryId, ownerId: manifest.ownerId });
-
 
     const certificateName = manifest.backend.certificate.name;
     const archiveName = manifest.frontend.archive.name;
@@ -459,14 +574,25 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
     const claims = await verify({
       manifestPath: path.join(verifiedDir, BOOTSTRAP_RELEASE_MANIFEST),
       bundlePath: path.join(verifiedDir, BOOTSTRAP_RELEASE_BUNDLE),
-      manifestSha256, sourceSha: manifest.sourceSha, repository: bound.repository,
+      manifestSha256,
+      sourceSha: manifest.sourceSha,
+      repository: bound.repository,
     });
-    if (!isRecord(claims) || claims.archiveSha256 !== manifestSha256 || claims.sourceSha !== manifest.sourceSha ||
-        claims.repositoryId !== bound.repositoryId || claims.ownerId !== bound.ownerId) {
+    if (
+      !isRecord(claims) ||
+      claims.archiveSha256 !== manifestSha256 ||
+      claims.sourceSha !== manifest.sourceSha ||
+      claims.repositoryId !== bound.repositoryId ||
+      claims.ownerId !== bound.ownerId
+    ) {
       fail('RELEASE_SIGNATURE_INVALID', '署名クレームが manifest・対象と一致しない');
     }
-    const verified = Object.freeze({ archiveSha256: manifestSha256, sourceSha: manifest.sourceSha,
-      repositoryId: bound.repositoryId, ownerId: bound.ownerId });
+    const verified = Object.freeze({
+      archiveSha256: manifestSha256,
+      sourceSha: manifest.sourceSha,
+      repositoryId: bound.repositoryId,
+      ownerId: bound.ownerId,
+    });
 
     let certificate;
     try {
@@ -474,9 +600,13 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
     } catch {
       fail('RELEASE_MANIFEST_INVALID', '証明書 JSON が解釈できない');
     }
-    if (!isRecord(certificate) || certificate.image !== manifest.backend.image ||
-        certificate.verifiedMainSha !== manifest.backend.sourceSha || !isRecord(certificate.identity) ||
-        certificate.identity.sourceSha !== manifest.backend.sourceSha) {
+    if (
+      !isRecord(certificate) ||
+      certificate.image !== manifest.backend.image ||
+      certificate.verifiedMainSha !== manifest.backend.sourceSha ||
+      !isRecord(certificate.identity) ||
+      certificate.identity.sourceSha !== manifest.backend.sourceSha
+    ) {
       fail('RELEASE_IDENTITY_MISMATCH', '証明書の image・Backend source が manifest と一致しない');
     }
 
@@ -496,7 +626,8 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
     }
 
     const verifyRelease = async ({ archiveSha256 } = {}) => {
-      if (archiveSha256 !== verified.archiveSha256) fail('RELEASE_DIGEST_MISMATCH', '検証対象の Release digest が取得済み manifest と一致しない');
+      if (archiveSha256 !== verified.archiveSha256)
+        fail('RELEASE_DIGEST_MISMATCH', '検証対象の Release digest が取得済み manifest と一致しない');
       return verified;
     };
     return Object.freeze({
@@ -509,8 +640,12 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
           certifiedArchiveSha256: manifest.frontend.archive.sha256,
           identity: frontendIdentity,
           certifiedSourceSha: manifest.frontend.sourceSha,
-          producer: Object.freeze({ runId: manifest.frontend.producer.runId, producerAttempt: manifest.frontend.producer.attempt,
-            artifactId: manifest.frontend.producer.artifactId, artifactDigest: manifest.frontend.producer.artifactDigest }),
+          producer: Object.freeze({
+            runId: manifest.frontend.producer.runId,
+            producerAttempt: manifest.frontend.producer.attempt,
+            artifactId: manifest.frontend.producer.artifactId,
+            artifactDigest: manifest.frontend.producer.artifactDigest,
+          }),
         }),
         bootstrapRelease: Object.freeze({ archiveSha256: manifestSha256, sourceSha: manifest.sourceSha }),
         verifyRelease,

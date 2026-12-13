@@ -62,14 +62,12 @@ function setZoom(next, preservePosition = true, fixedWidthPx = null) {
   const oldMaxY = Math.max(1, canvas.scrollHeight - canvas.clientHeight);
   const horizontalPosition = oldMaxX > 1 ? canvas.scrollLeft / oldMaxX : 0;
   const verticalPosition = oldMaxY > 1 ? canvas.scrollTop / oldMaxY : 0;
-  zoom = Math.min(4, Math.max(.1, next));
-  image.style.width = fixedWidthPx === null
-    ? Number((zoom * 100).toFixed(2)) + '%'
-    : Math.floor(fixedWidthPx) + 'px';
+  zoom = Math.min(4, Math.max(0.1, next));
+  image.style.width = fixedWidthPx === null ? Number((zoom * 100).toFixed(2)) + '%' : Math.floor(fixedWidthPx) + 'px';
   zoomValue.textContent = Math.round(zoom * 100) + '%';
-  zoomOut.disabled = !image.naturalWidth || zoom <= .1;
+  zoomOut.disabled = !image.naturalWidth || zoom <= 0.1;
   zoomIn.disabled = !image.naturalWidth || zoom >= 4;
-  zoomReset.disabled = !image.naturalWidth || Math.abs(zoom - 1) < .01;
+  zoomReset.disabled = !image.naturalWidth || Math.abs(zoom - 1) < 0.01;
   fitDiagram.disabled = !image.naturalWidth;
   if (!preservePosition) {
     canvas.scrollTop = 0;
@@ -89,11 +87,7 @@ function fitWholeDiagram() {
   const paddingY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
   const widthAtFit = Math.max(1, canvas.clientWidth - paddingX);
   const heightAtFit = Math.max(1, canvas.clientHeight - paddingY);
-  const renderedWidth = Math.min(
-    widthAtFit,
-    heightAtFit * image.naturalWidth / image.naturalHeight,
-    image.naturalWidth,
-  );
+  const renderedWidth = Math.min(widthAtFit, (heightAtFit * image.naturalWidth) / image.naturalHeight, image.naturalWidth);
   const scale = renderedWidth / widthAtFit;
   setZoom(scale, false, Math.floor(renderedWidth));
   viewStatus.textContent = '図全体を表示 · ' + zoomValue.textContent;
@@ -101,12 +95,12 @@ function fitWholeDiagram() {
 
 zoomIn.addEventListener('click', () => {
   zoomMode = 'manual';
-  setZoom(zoom + .25);
+  setZoom(zoom + 0.25);
   viewStatus.textContent = '表示倍率 ' + zoomValue.textContent;
 });
 zoomOut.addEventListener('click', () => {
   zoomMode = 'manual';
-  setZoom(zoom - .25);
+  setZoom(zoom - 0.25);
   viewStatus.textContent = '表示倍率 ' + zoomValue.textContent;
 });
 zoomReset.addEventListener('click', () => {
@@ -120,8 +114,13 @@ fitDiagram.addEventListener('click', () => {
 });
 
 function sourceUrl(path, line) {
-  return 'https://github.com/yohn-jp/codexia/blob/' + sourceSha + '/' +
-    path.split('/').map(encodeURIComponent).join('/') + (line ? '#L' + line : '');
+  return (
+    'https://github.com/yohn-jp/codexia/blob/' +
+    sourceSha +
+    '/' +
+    path.split('/').map(encodeURIComponent).join('/') +
+    (line ? '#L' + line : '')
+  );
 }
 
 function addText(parent, tag, text, className) {
@@ -239,8 +238,7 @@ function show(diagram, options = {}) {
   groupTitle.textContent = diagram.groupLabel;
   kind.textContent = diagram.kind;
   sourceLink.href = sourceUrl(diagram.sourcePath, diagram.line);
-  designLink.href = '../requirements/html/' + diagram.designPath +
-    '.html#' + encodeURIComponent(diagram.designUid);
+  designLink.href = '../requirements/html/' + diagram.designPath + '.html#' + encodeURIComponent(diagram.designUid);
   const isNative = diagram.renderer === 'likec4';
   nativeInteract.hidden = !isNative;
   nativeInteract.disabled = isNative;
@@ -358,9 +356,7 @@ function loadSvgView(diagram, options) {
     retryDiagram.hidden = false;
     viewStatus.textContent = 'SVGの表示に失敗';
   };
-  image.src = options.retry
-    ? diagram.image + '?retry=' + Date.now() + '-' + (++imageAttempt)
-    : diagram.image;
+  image.src = options.retry ? diagram.image + '?retry=' + Date.now() + '-' + ++imageAttempt : diagram.image;
 }
 
 function matches(id) {
@@ -369,11 +365,18 @@ function matches(id) {
   const term = query.value.trim().toLocaleLowerCase();
   const groupOk = category.value === 'all' || category.value === diagram.group;
   const haystack = [
-    diagram.id, diagram.title, diagram.groupLabel, diagram.kind, diagram.designPath, diagram.sourcePath,
+    diagram.id,
+    diagram.title,
+    diagram.groupLabel,
+    diagram.kind,
+    diagram.designPath,
+    diagram.sourcePath,
     ...(diagram.screenIds ?? []),
     ...(diagram.screenContracts ?? []).flatMap(contract => [contract.id, contract.status]),
     ...(diagram.implementationPaths ?? []),
-  ].join(' ').toLocaleLowerCase();
+  ]
+    .join(' ')
+    .toLocaleLowerCase();
   return groupOk && (!term || haystack.includes(term));
 }
 
@@ -388,9 +391,7 @@ function filterList() {
   }
   emptyResults.hidden = count !== 0;
   catalogCount.textContent = count + ' / ' + diagrams.length;
-  resultCount.textContent = count
-    ? count + ' / ' + diagrams.length + '件の図'
-    : '一致する図はありません。条件を変更してください。';
+  resultCount.textContent = count ? count + ' / ' + diagrams.length + '件の図' : '一致する図はありません。条件を変更してください。';
   if (current && !matches(current.id) && count) {
     resultCount.textContent += ' · 選択中の図は表示中です。候補を選ぶと切り替わります。';
   }
@@ -460,16 +461,18 @@ function updateGraphStatus() {
   }
   graphState.dataset.state = graphIndex.sourceSha === sourceSha ? 'match' : 'mismatch';
   const status = document.createElement('span');
-  status.textContent = graphIndex.sourceSha === sourceSha
-    ? 'Graphify静的索引 · Atlasと同じSHA'
-    : 'Graphify静的索引 · Atlasとは別のSHA';
+  status.textContent = graphIndex.sourceSha === sourceSha ? 'Graphify静的索引 · Atlasと同じSHA' : 'Graphify静的索引 · Atlasとは別のSHA';
   graphState.append(status, document.createTextNode(' '));
   const hash = document.createElement('code');
   hash.textContent = graphIndex.sourceSha;
   graphState.append(hash);
-  graphState.append(document.createTextNode(graphIndex.sourceSha === sourceSha
-    ? '。ソース探索用で、実装受入の証拠ではありません。'
-    : '。異なる版のため、関連ソースへのリンクは表示しません。'));
+  graphState.append(
+    document.createTextNode(
+      graphIndex.sourceSha === sourceSha
+        ? '。ソース探索用で、実装受入の証拠ではありません。'
+        : '。異なる版のため、関連ソースへのリンクは表示しません。',
+    ),
+  );
 }
 
 async function loadGraphIndex() {
@@ -477,8 +480,12 @@ async function loadGraphIndex() {
     const response = await fetch('../graph/source.json', { cache: 'no-store' });
     if (!response.ok) throw new Error('graph HTTP ' + response.status);
     const data = await response.json();
-    if (!/^[a-f0-9]{40}$/.test(data.sourceSha) || !Array.isArray(data.files) ||
-        !data.files.every(file => file && typeof file.path === 'string')) throw new Error('invalid graph index');
+    if (
+      !/^[a-f0-9]{40}$/.test(data.sourceSha) ||
+      !Array.isArray(data.files) ||
+      !data.files.every(file => file && typeof file.path === 'string')
+    )
+      throw new Error('invalid graph index');
     graphIndex = data;
     graphIndexStatus = 'ready';
   } catch {
@@ -526,28 +533,44 @@ async function load() {
     const response = await fetch('./manifest.json', { cache: 'no-store' });
     if (!response.ok) throw new Error('manifest HTTP ' + response.status);
     const manifest = await response.json();
-    if (manifest.format !== 'codexia-architecture-atlas/v1' ||
-        !/^[a-f0-9]{40}$/.test(manifest.sourceSha) ||
-        !Array.isArray(manifest.diagrams) || manifest.diagrams.length === 0 ||
-        !manifest.diagrams.every(item => /^[a-z]+-\d+$/.test(item.id) &&
+    if (
+      manifest.format !== 'codexia-architecture-atlas/v1' ||
+      !/^[a-f0-9]{40}$/.test(manifest.sourceSha) ||
+      !Array.isArray(manifest.diagrams) ||
+      manifest.diagrams.length === 0 ||
+      !manifest.diagrams.every(
+        item =>
+          /^[a-z]+-\d+$/.test(item.id) &&
           (item.renderer === 'mermaid'
-            ? item.image === 'svg/' + item.id + '.svg' &&
-              item.sourcePath === 'docs/architecture/diagrams/' + item.id + '.mmd'
-            : item.renderer === 'likec4' && /^likec4\/[a-z0-9-]+\.mjs$/.test(item.artifact) &&
+            ? item.image === 'svg/' + item.id + '.svg' && item.sourcePath === 'docs/architecture/diagrams/' + item.id + '.mmd'
+            : item.renderer === 'likec4' &&
+              /^likec4\/[a-z0-9-]+\.mjs$/.test(item.artifact) &&
               /^[a-z][a-z0-9-]*$/.test(item.viewId) &&
-              item.sourceModel === 'docs/architecture/likec4/model.likec4' && item.sourcePath === item.sourceModel &&
+              item.sourceModel === 'docs/architecture/likec4/model.likec4' &&
+              item.sourcePath === item.sourceModel &&
               /^[a-f0-9]{64}$/.test(item.sourceModelSha256)) &&
           /^docs\/(?:architecture|design|deployment)\/[A-Z0-9-]+\.sdoc$/.test(item.designPath) &&
           item.designUid === 'ATLAS-DIAGRAM-' + item.id &&
-          Number.isSafeInteger(item.line) && item.line > 0 &&
-          typeof item.title === 'string' && typeof item.groupLabel === 'string' &&
+          Number.isSafeInteger(item.line) &&
+          item.line > 0 &&
+          typeof item.title === 'string' &&
+          typeof item.groupLabel === 'string' &&
           (!item.screenIds || (Array.isArray(item.screenIds) && item.screenIds.every(id => typeof id === 'string'))) &&
-          (!item.screenContracts || (Array.isArray(item.screenContracts) && item.screenContracts.every(contract =>
-            contract && typeof contract.id === 'string' && contract.path === 'docs/design/screen-catalog.json' &&
-            Number.isSafeInteger(contract.line) &&
-            contract.line > 0 && typeof contract.status === 'string'))) &&
-          (!item.implementationPaths || (Array.isArray(item.implementationPaths) &&
-            item.implementationPaths.every(path => typeof path === 'string'))))) {
+          (!item.screenContracts ||
+            (Array.isArray(item.screenContracts) &&
+              item.screenContracts.every(
+                contract =>
+                  contract &&
+                  typeof contract.id === 'string' &&
+                  contract.path === 'docs/design/screen-catalog.json' &&
+                  Number.isSafeInteger(contract.line) &&
+                  contract.line > 0 &&
+                  typeof contract.status === 'string',
+              ))) &&
+          (!item.implementationPaths ||
+            (Array.isArray(item.implementationPaths) && item.implementationPaths.every(path => typeof path === 'string'))),
+      )
+    ) {
       throw new Error('Invalid architecture manifest');
     }
     diagrams = manifest.diagrams;
@@ -568,10 +591,10 @@ async function load() {
 function navigateFromLocation() {
   let id = '';
   try {
-    id = location.hash
-      ? decodeURIComponent(location.hash.slice(1))
-      : new URLSearchParams(location.search).get('diagram') ?? '';
-  } catch { id = ''; }
+    id = location.hash ? decodeURIComponent(location.hash.slice(1)) : (new URLSearchParams(location.search).get('diagram') ?? '');
+  } catch {
+    id = '';
+  }
   const diagram = diagrams.find(item => item.id === id);
   if (diagram) {
     query.value = '';

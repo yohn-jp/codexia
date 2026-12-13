@@ -4,9 +4,7 @@ import { VERIFICATION_GROUPS, VERIFICATION_TASKS } from '../impact/contract.mjs'
 import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
 import { taskInvocation } from './task-inputs.mjs';
 
-export const TASK_INPUT_DIMENSIONS = Object.freeze([
-  'source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers',
-]);
+export const TASK_INPUT_DIMENSIONS = Object.freeze(['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers']);
 
 const sha256Pattern = /^[a-f0-9]{64}$/u;
 const sourceShaPattern = /^[a-f0-9]{40}$/u;
@@ -41,7 +39,10 @@ function assertIdentity(identity, label) {
 export function assertCompleteTaskInputProofSet({ tasks, proofs, ...identity }) {
   assertIdentity(identity, 'expected');
   assert.ok(Array.isArray(tasks) && tasks.length > 0, 'Invalid task inventory');
-  assert.ok(tasks.every(task => VERIFICATION_TASKS.includes(task)), 'Unknown task in required inventory');
+  assert.ok(
+    tasks.every(task => VERIFICATION_TASKS.includes(task)),
+    'Unknown task in required inventory',
+  );
   assert.equal(new Set(tasks).size, tasks.length, 'Duplicate task in required inventory');
   assert.ok(Array.isArray(proofs), 'Missing task proof inventory');
   assert.equal(proofs.length, tasks.length, 'Incomplete task proof inventory');
@@ -70,8 +71,11 @@ export function assertCompleteTaskInputProofSet({ tasks, proofs, ...identity }) 
 export function selectEquivalentTaskProofs({ tasks, baseline, candidate, baselineIdentity, candidateIdentity }) {
   const baselineProofs = assertCompleteTaskInputProofSet({ tasks, proofs: baseline, ...baselineIdentity });
   const candidateProofs = assertCompleteTaskInputProofSet({ tasks, proofs: candidate, ...candidateIdentity });
-  return tasks.filter(task => TASK_INPUT_DIMENSIONS.every(dimension =>
-    baselineProofs.get(task).inputClosure[dimension] === candidateProofs.get(task).inputClosure[dimension]));
+  return tasks.filter(task =>
+    TASK_INPUT_DIMENSIONS.every(
+      dimension => baselineProofs.get(task).inputClosure[dimension] === candidateProofs.get(task).inputClosure[dimension],
+    ),
+  );
 }
 
 /** Validate the immutable GitHub identities that authorize consuming one task input proof. */
@@ -104,8 +108,10 @@ export function assertTrustedTaskInputProof({ inputProof, identity, run, job, ar
   assert.equal(inputProof.task, expected.task ?? 'coverage', 'Task proof task mismatch');
   assert.equal(inputProof.workflowJob, expected.workflowJob, 'Task proof workflow job ID mismatch');
   assert.equal(inputProof.format, 'codexia-ci-task-input-proof/v2', 'Unknown task input proof format');
-  assert.ok(inputProof.task === 'coverage' ? inputProof.mode === 'static-coverage' : inputProof.mode === 'task-execution',
-    'Unsupported reusable task input proof mode');
+  assert.ok(
+    inputProof.task === 'coverage' ? inputProof.mode === 'static-coverage' : inputProof.mode === 'task-execution',
+    'Unsupported reusable task input proof mode',
+  );
   assert.equal(inputProof.status, 'passed', 'Reusable task input proof did not pass');
   assert.equal(job.status, 'completed', 'Task proof job is unfinished');
   assert.equal(job.conclusion, 'success', 'Task proof job did not succeed');
@@ -121,15 +127,27 @@ export function assertTrustedTaskInputProof({ inputProof, identity, run, job, ar
 }
 
 /** Trust a PR task receipt only when its exact merge source passed main certification. */
-export function assertTrustedCertifiedSourceTaskInputProof({ inputProof, identity, sourceRun, job, artifact,
-  mainRun, certificationJob, certificationStep, certification, expected }) {
+export function assertTrustedCertifiedSourceTaskInputProof({
+  inputProof,
+  identity,
+  sourceRun,
+  job,
+  artifact,
+  mainRun,
+  certificationJob,
+  certificationStep,
+  certification,
+  expected,
+}) {
   assert.ok(identity && expected, 'Missing certified task proof context');
   assertIdentity(identity, 'expected');
   assertCompleteTaskInputProofSet({ tasks: [inputProof?.task], proofs: [inputProof], ...identity });
   assert.equal(inputProof.format, 'codexia-ci-task-input-proof/v2', 'Unknown certified task input proof format');
   assert.equal(inputProof.task, expected.task ?? 'coverage', 'Certified task proof task mismatch');
-  assert.ok(inputProof.task === 'coverage' ? inputProof.mode === 'static-coverage' : inputProof.mode === 'task-execution',
-    'Unsupported certified task input proof mode');
+  assert.ok(
+    inputProof.task === 'coverage' ? inputProof.mode === 'static-coverage' : inputProof.mode === 'task-execution',
+    'Unsupported certified task input proof mode',
+  );
   assert.equal(inputProof.status, 'passed', 'Certified source task proof did not pass');
   assert.equal(inputProof.workflowJob, expected.workflowJob, 'Certified source proof workflow job ID mismatch');
 
@@ -187,9 +205,19 @@ function assertInvocationList(invocations, label, { required = false } = {}) {
   for (const invocation of invocations) {
     assert.ok(invocation && typeof invocation === 'object', `Invalid ${label} invocation`);
     assert.ok(typeof invocation.executable === 'string' && invocation.executable.length > 0, `Invalid ${label} executable`);
-    assert.ok(Array.isArray(invocation.arguments) && invocation.arguments.every(value => typeof value === 'string'), `Invalid ${label} arguments`);
-    assert.ok(Array.isArray(invocation.environmentKeys) && invocation.environmentKeys.every(value => typeof value === 'string'), `Invalid ${label} environment inventory`);
-    assert.deepEqual([...invocation.environmentKeys].sort(), [...new Set(invocation.environmentKeys)].sort(), `Duplicate ${label} environment key`);
+    assert.ok(
+      Array.isArray(invocation.arguments) && invocation.arguments.every(value => typeof value === 'string'),
+      `Invalid ${label} arguments`,
+    );
+    assert.ok(
+      Array.isArray(invocation.environmentKeys) && invocation.environmentKeys.every(value => typeof value === 'string'),
+      `Invalid ${label} environment inventory`,
+    );
+    assert.deepEqual(
+      [...invocation.environmentKeys].sort(),
+      [...new Set(invocation.environmentKeys)].sort(),
+      `Duplicate ${label} environment key`,
+    );
   }
 }
 
@@ -214,14 +242,24 @@ export function assertTaskProducerInventory({ plan, report, inventory }) {
   assert.ok(typeof inventory.workflowRef === 'string' && inventory.workflowRef.length > 0, 'Missing producer workflow ref');
   assert.match(inventory.workflowSha, sourceShaPattern, 'Invalid producer workflow source');
   assert.ok(inventory.runner && typeof inventory.runner === 'object', 'Missing producer runner identity');
-  for (const key of ['os', 'arch', 'nodeVersion']) assert.ok(typeof inventory.runner[key] === 'string' && inventory.runner[key].length > 0, `Missing producer runner ${key}`);
-  for (const key of ['imageOS', 'imageVersion']) assert.ok(inventory.runner[key] === null || typeof inventory.runner[key] === 'string', `Invalid producer runner ${key}`);
+  for (const key of ['os', 'arch', 'nodeVersion'])
+    assert.ok(typeof inventory.runner[key] === 'string' && inventory.runner[key].length > 0, `Missing producer runner ${key}`);
+  for (const key of ['imageOS', 'imageVersion'])
+    assert.ok(inventory.runner[key] === null || typeof inventory.runner[key] === 'string', `Invalid producer runner ${key}`);
 
   const expectedTasks = VERIFICATION_GROUPS[inventory.group].filter(task => plan.tasks.includes(task));
   assert.deepEqual(inventory.selectedTasks, expectedTasks, 'Producer selected-task inventory mismatch');
-  assert.deepEqual(report.results?.map(item => item.task), expectedTasks, 'Producer report task inventory mismatch');
+  assert.deepEqual(
+    report.results?.map(item => item.task),
+    expectedTasks,
+    'Producer report task inventory mismatch',
+  );
   assert.ok(Array.isArray(inventory.taskInvocations), 'Missing task invocation inventory');
-  assert.deepEqual(inventory.taskInvocations.map(item => item.task), expectedTasks, 'Producer task invocation inventory mismatch');
+  assert.deepEqual(
+    inventory.taskInvocations.map(item => item.task),
+    expectedTasks,
+    'Producer task invocation inventory mismatch',
+  );
   for (let index = 0; index < expectedTasks.length; index += 1) {
     const recorded = inventory.taskInvocations[index];
     const result = report.results[index];
@@ -233,8 +271,10 @@ export function assertTaskProducerInventory({ plan, report, inventory }) {
       assert.equal(proof.task, recorded.task, 'Input closure task mismatch');
       assert.equal(result.status, 'passed', 'Input closure requires a passed task');
       assert.equal(proof.format, 'codexia-ci-task-input-proof/v2', 'Unknown task input proof format');
-      assert.ok(proof.task === 'coverage' ? proof.mode === 'static-coverage' : proof.mode === 'task-execution',
-        'Unsupported task input proof mode');
+      assert.ok(
+        proof.task === 'coverage' ? proof.mode === 'static-coverage' : proof.mode === 'task-execution',
+        'Unsupported task input proof mode',
+      );
       assert.equal(proof.status, 'passed', 'Task input proof did not pass');
       assert.equal(proof.sourceSha, plan.sha, 'Task input proof source mismatch');
       assert.equal(proof.planDigest, planDigest(plan), 'Task input proof plan mismatch');
@@ -258,11 +298,16 @@ export function assertTaskProducerInventory({ plan, report, inventory }) {
       for (const key of ['platform', 'arch', 'nodeVersion', 'execPath', 'cwd']) {
         assert.ok(typeof proof.runtime[key] === 'string' && proof.runtime[key].length > 0, `Missing task input proof runtime ${key}`);
       }
-      assert.ok(path.isAbsolute(proof.runtime.execPath) && path.isAbsolute(proof.runtime.cwd), 'Task input proof runtime paths must be absolute');
-      for (const key of ['imageOS', 'imageVersion']) assert.ok(proof.runtime[key] === null || typeof proof.runtime[key] === 'string', `Invalid task input proof runtime ${key}`);
+      assert.ok(
+        path.isAbsolute(proof.runtime.execPath) && path.isAbsolute(proof.runtime.cwd),
+        'Task input proof runtime paths must be absolute',
+      );
+      for (const key of ['imageOS', 'imageVersion'])
+        assert.ok(proof.runtime[key] === null || typeof proof.runtime[key] === 'string', `Invalid task input proof runtime ${key}`);
       assert.ok(proof.inputClosure && typeof proof.inputClosure === 'object', 'Missing task input closure');
       assert.deepEqual(Object.keys(proof.inputClosure).sort(), [...TASK_INPUT_DIMENSIONS].sort(), 'Incomplete task input closure');
-      for (const dimension of TASK_INPUT_DIMENSIONS) assert.match(proof.inputClosure[dimension], sha256Pattern, `Invalid ${dimension} input closure digest`);
+      for (const dimension of TASK_INPUT_DIMENSIONS)
+        assert.match(proof.inputClosure[dimension], sha256Pattern, `Invalid ${dimension} input closure digest`);
       assert.equal(proof.runtime.nodeVersion, inventory.runner.nodeVersion, 'Task input proof Node runtime mismatch');
       assert.equal(proof.runtime.imageOS, inventory.runner.imageOS, 'Task input proof image OS mismatch');
       assert.equal(proof.runtime.imageVersion, inventory.runner.imageVersion, 'Task input proof image version mismatch');
@@ -270,11 +315,16 @@ export function assertTaskProducerInventory({ plan, report, inventory }) {
       assert.equal(proof.runtime.arch, inventory.runner.arch.toLowerCase(), 'Task input proof architecture mismatch');
       if (proof.mode === 'task-execution' && proof.reusedFrom === undefined) {
         const expectedInvocations = taskInvocation(recorded.task, proof.runtime.execPath);
-        assert.deepEqual(recorded.invocations, Array.isArray(expectedInvocations) ? expectedInvocations : [expectedInvocations],
-          'Task input proof invocation does not match the canonical runner');
+        assert.deepEqual(
+          recorded.invocations,
+          Array.isArray(expectedInvocations) ? expectedInvocations : [expectedInvocations],
+          'Task input proof invocation does not match the canonical runner',
+        );
       }
     }
-    assertInvocationList(recorded.invocations, recorded.task, { required: result.status === 'passed' && recorded.inputProof?.reusedFrom === undefined });
+    assertInvocationList(recorded.invocations, recorded.task, {
+      required: result.status === 'passed' && recorded.inputProof?.reusedFrom === undefined,
+    });
   }
   assertInvocationList(inventory.groupInvocations, 'group');
   return inventory;

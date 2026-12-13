@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { selectLatestJobArtifact } from '../evidence/artifact-selection.mjs';
 import { VERIFICATION_GROUPS, VERIFICATION_TASKS } from '../impact/contract.mjs';
 import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
-import { selectLatestJobArtifact } from '../evidence/artifact-selection.mjs';
 
-export const NODE_COVERAGE_GROUPS = Object.freeze(
-  Object.keys(VERIFICATION_GROUPS).filter(group => group.startsWith('unit-')),
-);
+export const NODE_COVERAGE_GROUPS = Object.freeze(Object.keys(VERIFICATION_GROUPS).filter(group => group.startsWith('unit-')));
 export const COVERAGE_SOURCE_PATTERNS = Object.freeze([
   'packages/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
   'modules/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
@@ -33,9 +31,7 @@ export function assertFirstCoverageAttempt(attempt) {
 export function selectCoverageShardArtifacts(artifacts, jobs, identity) {
   return NODE_COVERAGE_GROUPS.map(group => ({
     group,
-    coverageArtifact: selectLatestJobArtifact(
-      `ci-repowise-coverage-${group}-attempt-1`, group, artifacts, jobs, identity,
-    ),
+    coverageArtifact: selectLatestJobArtifact(`ci-repowise-coverage-${group}-attempt-1`, group, artifacts, jobs, identity),
     evidenceArtifact: selectLatestJobArtifact(`ci-evidence-${group}`, group, artifacts, jobs, identity),
   }));
 }
@@ -47,8 +43,10 @@ export function assertCompleteCoveragePlan(value, identity) {
   assert.match(identity.expectedSha ?? '', sourceShaPattern, 'Expected PR head SHA is invalid');
   assert.equal(plan.sha, identity.expectedSha, 'Coverage plan does not match the exact PR head SHA');
   assert.equal(plan.mode, 'full', 'Coverage plan is not a complete full plan');
-  assert.ok(plan.coverageReuse === undefined || plan.coverageReuse.task === 'coverage',
-    'Only the unrelated static coverage task may reuse proof');
+  assert.ok(
+    plan.coverageReuse === undefined || plan.coverageReuse.task === 'coverage',
+    'Only the unrelated static coverage task may reuse proof',
+  );
   assert.equal(plan.mergedTaskReuse, undefined, 'Unit task proof reuse cannot stand in for fresh runtime coverage');
   assert.deepEqual(plan.groups, Object.keys(VERIFICATION_GROUPS), 'Full coverage requires every canonical verification group');
   assert.deepEqual(
@@ -58,7 +56,10 @@ export function assertCompleteCoveragePlan(value, identity) {
   );
   for (const group of NODE_COVERAGE_GROUPS) {
     assert.ok(plan.groups.includes(group), `Full coverage plan omitted required shard ${group}`);
-    assert.ok(VERIFICATION_GROUPS[group].some(task => plan.tasks.includes(task)), `Required shard ${group} selected no tasks`);
+    assert.ok(
+      VERIFICATION_GROUPS[group].some(task => plan.tasks.includes(task)),
+      `Required shard ${group} selected no tasks`,
+    );
   }
   return { plan, digest: planDigest(plan) };
 }
@@ -68,8 +69,20 @@ export function sha256(value) {
 }
 
 export function c8ReportArgs(mergeDirectory, reportDirectory) {
-  const args = ['report', '--all', '--clean=false', '--exclude-after-remap',
-    '--temp-directory', mergeDirectory, '--reports-dir', reportDirectory, '--reporter', 'lcov', '--src', '.'];
+  const args = [
+    'report',
+    '--all',
+    '--clean=false',
+    '--exclude-after-remap',
+    '--temp-directory',
+    mergeDirectory,
+    '--reports-dir',
+    reportDirectory,
+    '--reporter',
+    'lcov',
+    '--src',
+    '.',
+  ];
   for (const pattern of COVERAGE_SOURCE_PATTERNS) args.push('--include', pattern);
   for (const pattern of COVERAGE_EXCLUDE_PATTERNS) args.push('--exclude', pattern);
   for (const extension of ['.js', '.cjs', '.mjs', '.jsx', '.ts', '.tsx']) args.push('--extension', extension);
@@ -78,12 +91,7 @@ export function c8ReportArgs(mergeDirectory, reportDirectory) {
 
 export function c8ReporterEnvironment(env) {
   const reporterEnv = { ...env, NODE_V8_COVERAGE: '' };
-  for (const key of [
-    'GH_TOKEN',
-    'GITHUB_TOKEN',
-    'ACTIONS_ID_TOKEN_REQUEST_URL',
-    'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
-  ]) {
+  for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN']) {
     delete reporterEnv[key];
   }
   return reporterEnv;
@@ -107,10 +115,26 @@ export function assertCoverageRunIdentity(run, { runId, sourceSha }) {
 
 export function assertCoverageShardManifest(manifest, { plan, digest, runId, attempt, group }) {
   assert.ok(manifest && typeof manifest === 'object' && !Array.isArray(manifest), 'Coverage shard manifest is invalid');
-  assert.deepEqual(Object.keys(manifest).sort(), [
-    'format', 'sourceSha', 'planDigest', 'workflowRunId', 'workflowAttempt', 'workflowJob',
-    'group', 'tasks', 'workspace', 'reportDigest', 'rawFileCount', 'scriptCount', 'totalBytes', 'rawFiles',
-  ].sort(), 'Coverage shard manifest schema mismatch');
+  assert.deepEqual(
+    Object.keys(manifest).sort(),
+    [
+      'format',
+      'sourceSha',
+      'planDigest',
+      'workflowRunId',
+      'workflowAttempt',
+      'workflowJob',
+      'group',
+      'tasks',
+      'workspace',
+      'reportDigest',
+      'rawFileCount',
+      'scriptCount',
+      'totalBytes',
+      'rawFiles',
+    ].sort(),
+    'Coverage shard manifest schema mismatch',
+  );
   assert.equal(manifest.format, 'codexia-repowise-coverage-shard/v1', 'Unknown coverage shard manifest format');
   assert.equal(manifest.sourceSha, plan.sha, 'Coverage shard source SHA mismatch');
   assert.equal(manifest.planDigest, digest, 'Coverage shard plan digest mismatch');
@@ -123,9 +147,14 @@ export function assertCoverageShardManifest(manifest, { plan, digest, runId, att
   assert.match(manifest.reportDigest, digestPattern, 'Coverage producer report digest is invalid');
   assert.ok(Number.isSafeInteger(manifest.rawFileCount) && manifest.rawFileCount > 0, 'Coverage shard contains no V8 files');
   assert.ok(Number.isSafeInteger(manifest.scriptCount) && manifest.scriptCount > 0, 'Coverage shard contains no V8 script records');
-  assert.ok(Number.isSafeInteger(manifest.totalBytes) && manifest.totalBytes > 0 && manifest.totalBytes <= 256 * 1024 * 1024,
-    'Coverage shard raw data size is invalid');
-  assert.ok(Array.isArray(manifest.rawFiles) && manifest.rawFiles.length === manifest.rawFileCount, 'Coverage shard raw file inventory is incomplete');
+  assert.ok(
+    Number.isSafeInteger(manifest.totalBytes) && manifest.totalBytes > 0 && manifest.totalBytes <= 256 * 1024 * 1024,
+    'Coverage shard raw data size is invalid',
+  );
+  assert.ok(
+    Array.isArray(manifest.rawFiles) && manifest.rawFiles.length === manifest.rawFileCount,
+    'Coverage shard raw file inventory is incomplete',
+  );
   const files = new Set();
   let totalBytes = 0;
   for (const entry of manifest.rawFiles) {
@@ -140,7 +169,10 @@ export function assertCoverageShardManifest(manifest, { plan, digest, runId, att
     totalBytes += entry.bytes;
   }
   assert.equal(totalBytes, manifest.totalBytes, 'Coverage shard byte total mismatch');
-  assert.equal(manifest.rawFiles.reduce((sum, entry) => sum + entry.scripts, 0), manifest.scriptCount,
-    'Coverage shard script total mismatch');
+  assert.equal(
+    manifest.rawFiles.reduce((sum, entry) => sum + entry.scripts, 0),
+    manifest.scriptCount,
+    'Coverage shard script total mismatch',
+  );
   return files;
 }

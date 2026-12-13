@@ -14,7 +14,12 @@ const DOWNLOAD_TIMEOUT_MS = 600_000;
 
 /** Coded error. Codes: TOOLCHAIN_FAILED, TOOLCHAIN_OUTPUT_CONFLICT, TOOLCHAIN_DOWNLOAD_FAILED, TOOLCHAIN_VERSION_MISMATCH. */
 export class ToolchainError extends Error {
-  constructor(code, message, report) { super(message); this.name = 'ToolchainError'; this.code = code; this.report = report; }
+  constructor(code, message, report) {
+    super(message);
+    this.name = 'ToolchainError';
+    this.code = code;
+    this.report = report;
+  }
 }
 
 const ownerOnlyDirectory = (directory, uid) => {
@@ -33,10 +38,11 @@ export function downloadPlan(manifest) {
   const { opentofu: tofu, cloudflareProvider: provider, cosignTool } = manifest;
   const cosignName = `cosign-${cosignTool.version}-linux-amd64`;
   return [
-    ...[tofu.archive.name, tofu.sums.name, tofu.gpg.signature.name, tofu.cosign.signature.name, tofu.cosign.certificate.name]
-      .map(name => ({ name, url: `${tofu.baseUrl}/${name}` })),
-    ...[provider.zip.name, provider.sums.name, provider.gpg.signature.name]
-      .map(name => ({ name, url: `${provider.baseUrl}/${name}` })),
+    ...[tofu.archive.name, tofu.sums.name, tofu.gpg.signature.name, tofu.cosign.signature.name, tofu.cosign.certificate.name].map(name => ({
+      name,
+      url: `${tofu.baseUrl}/${name}`,
+    })),
+    ...[provider.zip.name, provider.sums.name, provider.gpg.signature.name].map(name => ({ name, url: `${provider.baseUrl}/${name}` })),
     { name: cosignName, url: cosignTool.url, mode: 0o700 },
   ];
 }
@@ -58,17 +64,25 @@ async function download(fetchImpl, directory, entries) {
   }
 }
 
-const allPresent = (directory, entries) => entries.every(entry => fs.lstatSync(path.join(directory, entry.name), { throwIfNoEntry: false })?.isFile());
+const allPresent = (directory, entries) =>
+  entries.every(entry => fs.lstatSync(path.join(directory, entry.name), { throwIfNoEntry: false })?.isFile());
 
 /** The output is reusable only when its binary and provider archive equal the reviewed pins and the CLI config exists. */
 function reusableOutput(outputDirectory, manifest) {
   if (!fs.existsSync(outputDirectory) || fs.readdirSync(outputDirectory).length === 0) return false;
   const tofuBinary = path.join(outputDirectory, 'bin', manifest.opentofu.archive.binaryPath);
-  const providerZip = path.join(outputDirectory, 'providers', ...manifest.cloudflareProvider.address.split('/'), manifest.cloudflareProvider.zip.name);
+  const providerZip = path.join(
+    outputDirectory,
+    'providers',
+    ...manifest.cloudflareProvider.address.split('/'),
+    manifest.cloudflareProvider.zip.name,
+  );
   try {
-    return sha256(fs.readFileSync(tofuBinary)) === manifest.opentofu.archive.binarySha256
-      && sha256(fs.readFileSync(providerZip)) === manifest.cloudflareProvider.zip.sha256
-      && fs.existsSync(path.join(outputDirectory, 'cli.tfrc'));
+    return (
+      sha256(fs.readFileSync(tofuBinary)) === manifest.opentofu.archive.binarySha256 &&
+      sha256(fs.readFileSync(providerZip)) === manifest.cloudflareProvider.zip.sha256 &&
+      fs.existsSync(path.join(outputDirectory, 'cli.tfrc'))
+    );
   } catch {
     return false;
   }
@@ -80,7 +94,9 @@ function reusableOutput(outputDirectory, manifest) {
  * afresh. Any FAILED or BLOCKED check throws ToolchainError (with the report) and leaves no output behind.
  */
 export async function prepareToolchain({
-  supplyDirectory, downloadDirectory, outputDirectory,
+  supplyDirectory,
+  downloadDirectory,
+  outputDirectory,
   run = (file, args, options) => runCommand(file, args, options),
   fetch: fetchImpl = globalThis.fetch,
   uid = process.getuid?.(),

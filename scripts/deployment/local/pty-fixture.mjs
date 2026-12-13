@@ -1,12 +1,12 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
+import { fixture } from './bootstrap.fixture.mjs';
 /**
  * Isolated process/PTY adapter for the Bootstrap terminal acceptance runs.
  * Every external boundary is supplied by bootstrap.fixture.mjs; this entrypoint never contacts Cloudflare,
  * GitHub, OpenTofu, Ansible, SSH, or a deployment host. It is intentionally separate from the production CLI.
  */
 import { main } from './bootstrap.mjs';
-import { fixture } from './bootstrap.fixture.mjs';
-import fs from 'node:fs';
 
 if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
   process.stderr.write('PTY fixture only: set CODEXIA_PTY_FIXTURE=1 to enable this synthetic adapter.\n');
@@ -23,14 +23,19 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
         f.calls.push(['cf.close']);
         return session.close();
       },
-      ...(deviceFlow ? {
-        isAuthenticated: async () => false,
-        login: async () => {
-          options.onDeviceCode?.({ url: 'https://example.test/device?fixture=1\u001b[2J', code: 'ABCD-EFGH',
-            expires: new Date(Date.now() + 5 * 60_000).toISOString() });
-          return {};
-        },
-      } : {}),
+      ...(deviceFlow
+        ? {
+            isAuthenticated: async () => false,
+            login: async () => {
+              options.onDeviceCode?.({
+                url: 'https://example.test/device?fixture=1\u001b[2J',
+                code: 'ABCD-EFGH',
+                expires: new Date(Date.now() + 5 * 60_000).toISOString(),
+              });
+              return {};
+            },
+          }
+        : {}),
     };
   };
   if (process.env.CODEXIA_PTY_FIXTURE_SIGNAL) {
@@ -46,11 +51,19 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
   } finally {
     f.cleanup();
     if (process.env.CODEXIA_PTY_FIXTURE_RECEIPT) {
-      fs.writeFileSync(process.env.CODEXIA_PTY_FIXTURE_RECEIPT, JSON.stringify({
-        exitCode: process.exitCode ?? 0,
-        fixtureDirectoryRemoved: !fs.existsSync(f.home),
-        calls: f.calls.map(call => call.slice(0, 2)),
-      }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+      fs.writeFileSync(
+        process.env.CODEXIA_PTY_FIXTURE_RECEIPT,
+        JSON.stringify(
+          {
+            exitCode: process.exitCode ?? 0,
+            fixtureDirectoryRemoved: !fs.existsSync(f.home),
+            calls: f.calls.map(call => call.slice(0, 2)),
+          },
+          null,
+          2,
+        ) + '\n',
+        { mode: 0o600, flag: 'wx' },
+      );
     }
   }
 }

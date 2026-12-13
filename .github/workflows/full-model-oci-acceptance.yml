@@ -189,7 +189,7 @@ jobs:
             'mogolloni/bge-reranker-v2-m3-onnx e5023553f6c47f09057da7a19cdd79ef850a4985'; do
             read -r model revision <<< "$identity"
             for source in tests/integration/model-oci-lifecycle.acceptance.mjs tests/integration/model-oci-lifecycle.container.mjs; do
-              grep -Fq "id: \"$model\", revision: \"$revision\"" "$source" || {
+              grep -Fq "id: '$model', revision: '$revision'" "$source" || {
                 echo "Pinned model identity differs from $source: $model@$revision" >&2
                 exit 1
               }

@@ -6,7 +6,10 @@
 /** A titled block of related lines: a Clack note on a terminal, plain lines (title first) elsewhere. */
 export function showNote(ui, title, lines) {
   if (typeof ui.note === 'function') ui.note(title, lines);
-  else { ui.notice(title); for (const line of lines) ui.notice(`  ${line}`); }
+  else {
+    ui.notice(title);
+    for (const line of lines) ui.notice(`  ${line}`);
+  }
 }
 
 /**

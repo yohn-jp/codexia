@@ -1,15 +1,23 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchAlerts, makeExport, toCsv, REPOSITORY, SOURCE_REF } from './site/api.mjs';
+import test from 'node:test';
+import { fetchAlerts, makeExport, REPOSITORY, SOURCE_REF, toCsv } from './site/api.mjs';
 
 const alert = (number, overrides = {}) => ({
-  number, state: 'open', rule: { id: 'js/example', security_severity_level: 'high' },
-  tool: { name: 'CodeQL' }, most_recent_instance: {
-    commit_sha: 'a'.repeat(40), message: { text: 'Finding' }, location: { path: 'app/index.ts', start_line: 5 },
-  }, ...overrides,
+  number,
+  state: 'open',
+  rule: { id: 'js/example', security_severity_level: 'high' },
+  tool: { name: 'CodeQL' },
+  most_recent_instance: {
+    commit_sha: 'a'.repeat(40),
+    message: { text: 'Finding' },
+    location: { path: 'app/index.ts', start_line: 5 },
+  },
+  ...overrides,
 });
 const response = (items, status = 200) => ({
-  ok: status === 200, status, json: async () => items,
+  ok: status === 200,
+  status,
+  json: async () => items,
 });
 
 test('paginates all alert states on the exact main ref without forwarding tokens elsewhere', async () => {
@@ -40,26 +48,40 @@ test('paginates all alert states on the exact main ref without forwarding tokens
 
 test('does not return partial alerts when authentication fails or a later page is unavailable', async () => {
   for (const status of [401, 403, 404, 429, 503]) {
-    await assert.rejects(fetchAlerts('token', async () => response({}, status)), new RegExp('HTTP ' + status));
+    await assert.rejects(
+      fetchAlerts('token', async () => response({}, status)),
+      new RegExp('HTTP ' + status),
+    );
   }
   let requests = 0;
-  await assert.rejects(fetchAlerts('token', async () => {
-    requests++;
-    return requests === 1 ? response(Array.from({ length: 100 }, (_, index) => alert(index + 1))) : response({}, 503);
-  }), /HTTP 503/);
-  await assert.rejects(fetchAlerts('token', async () => response({})), /形式が不正/);
-  await assert.rejects(fetchAlerts(' ', async () => response([])), /トークン/);
+  await assert.rejects(
+    fetchAlerts('token', async () => {
+      requests++;
+      return requests === 1 ? response(Array.from({ length: 100 }, (_, index) => alert(index + 1))) : response({}, 503);
+    }),
+    /HTTP 503/,
+  );
+  await assert.rejects(
+    fetchAlerts('token', async () => response({})),
+    /形式が不正/,
+  );
+  await assert.rejects(
+    fetchAlerts(' ', async () => response([])),
+    /トークン/,
+  );
 });
 
 test('CSV escapes spreadsheet formula injection and preserves unicode, quotes, CRLF', () => {
-  const csv = toCsv([alert(6, {
-    state: 'dismissed',
-    rule: { id: 'rule,"quoted"', security_severity_level: 'medium' },
-    most_recent_instance: {
-      message: { text: '=HYPERLINK("https://evil.invalid","危険")' },
-      location: { path: '-injection.ts', start_line: 1, end_line: 2 },
-    },
-  })]);
+  const csv = toCsv([
+    alert(6, {
+      state: 'dismissed',
+      rule: { id: 'rule,"quoted"', security_severity_level: 'medium' },
+      most_recent_instance: {
+        message: { text: '=HYPERLINK("https://evil.invalid","危険")' },
+        location: { path: '-injection.ts', start_line: 1, end_line: 2 },
+      },
+    }),
+  ]);
   assert.ok(csv.startsWith('\uFEFFnumber,state,severity'));
   assert.ok(csv.includes('"' + String.fromCharCode(39) + '=HYPERLINK'));
   assert.ok(csv.includes('"' + String.fromCharCode(39) + '-injection.ts'));
@@ -76,9 +98,12 @@ test('accepts exactly 5000 results, rejects overflow without a partial export', 
   assert.equal(complete.length, 5000);
   assert.equal(page, 51);
   page = 0;
-  await assert.rejects(fetchAlerts('token', async () => {
-    page++;
-    return response(page <= 50 ? batch : [alert(5001)]);
-  }), /5000件を超えた/);
+  await assert.rejects(
+    fetchAlerts('token', async () => {
+      page++;
+      return response(page <= 50 ? batch : [alert(5001)]);
+    }),
+    /5000件を超えた/,
+  );
   assert.equal(page, 51);
 });

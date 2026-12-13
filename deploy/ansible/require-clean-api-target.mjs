@@ -16,11 +16,8 @@ const stale = [
   join(units, 'codexia-tunnel.container'),
   join(units, 'codexia-api.container'),
   join(units, 'default.target.wants/codexia-api.service'),
-  ...['deploy-transaction.json', 'deployed-release.json'].flatMap(name => [
-    join(state, name), join(state, name + '.tmp'),
-  ]),
-  ...['rollback-api.container', 'rollback-release.json', 'backup-transaction']
-    .map(name => join(state, name)),
+  ...['deploy-transaction.json', 'deployed-release.json'].flatMap(name => [join(state, name), join(state, name + '.tmp')]),
+  ...['rollback-api.container', 'rollback-release.json', 'backup-transaction'].map(name => join(state, name)),
 ];
 for (const path of stale) {
   try {
@@ -36,13 +33,14 @@ for (const path of stale) {
 }
 
 function status(command, args) {
-  return new Promise(resolve => execFile(command, args,
-    { encoding: 'utf8', timeout: 30000, maxBuffer: 65536 },
-    (error, stdout) => resolve({
-      code: error ? (typeof error.code === 'number' ? error.code : -1) : 0,
-      out: stdout.replace(/\n+$/u, ''),
-    }),
-  ));
+  return new Promise(resolve =>
+    execFile(command, args, { encoding: 'utf8', timeout: 30000, maxBuffer: 65536 }, (error, stdout) =>
+      resolve({
+        code: error ? (typeof error.code === 'number' ? error.code : -1) : 0,
+        out: stdout.replace(/\n+$/u, ''),
+      }),
+    ),
+  );
 }
 
 // All five commands are independent, read-only observations under the
@@ -60,17 +58,22 @@ const requireState = (condition, message) => {
     process.exit(1);
   }
 };
-requireState(gate.code === 0 && gate.out === 'closed',
-  'Initial setup requires the system publication gate to be closed');
-requireState(connector.code === 0 && connector.out === 'active',
-  'Initial setup requires the independent host Cloudflare connector');
-requireState(api.code === 1, api.code === 0
-  ? 'Initial setup requires a clean API target; the API container already exists'
-  : 'Could not verify that the API container is absent');
-requireState(tunnel.code === 1, tunnel.code === 0
-  ? 'Initial setup requires the obsolete rootless application Tunnel to be retired'
-  : 'Could not verify that the obsolete application Tunnel is absent');
+requireState(gate.code === 0 && gate.out === 'closed', 'Initial setup requires the system publication gate to be closed');
+requireState(connector.code === 0 && connector.out === 'active', 'Initial setup requires the independent host Cloudflare connector');
+requireState(
+  api.code === 1,
+  api.code === 0
+    ? 'Initial setup requires a clean API target; the API container already exists'
+    : 'Could not verify that the API container is absent',
+);
+requireState(
+  tunnel.code === 1,
+  tunnel.code === 0
+    ? 'Initial setup requires the obsolete rootless application Tunnel to be retired'
+    : 'Could not verify that the obsolete application Tunnel is absent',
+);
 const unitStates = userUnit.out.split('\n');
-requireState([0, 4].includes(userUnit.code) &&
-  unitStates.includes('LoadState=not-found') && unitStates.includes('ActiveState=inactive'),
-  'Initial setup requires a reachable user manager with no API service');
+requireState(
+  [0, 4].includes(userUnit.code) && unitStates.includes('LoadState=not-found') && unitStates.includes('ActiveState=inactive'),
+  'Initial setup requires a reachable user manager with no API service',
+);

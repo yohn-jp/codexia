@@ -1,28 +1,34 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
-import { once } from 'node:events';
-import { spawn } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
-import { verifyOwnerReadSuccess, verifySemanticControls } from './semantic-controls.mjs';
 import { tmpdir } from 'node:os';
-import { format } from 'node:util';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { format } from 'node:util';
 import { startBetterAuthFixture } from '../../../packages/api/test/fixtures/better-auth-server.ts';
+import { verifyOwnerReadSuccess, verifySemanticControls } from './semantic-controls.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const openApiPath = resolve(root, 'packages/http-contract/openapi/codexia.openapi.yaml');
 const databaseUrl = process.env.CODEXIA_HTTP_CONFORMANCE_DATABASE_URL;
 assert.ok(databaseUrl, 'CODEXIA_HTTP_CONFORMANCE_DATABASE_URL must point to a dedicated disposable PostgreSQL database');
-assert.match(URL.parse(databaseUrl)?.pathname ?? '', /^\/codexia_perf_http_conformance(?:_[a-z0-9_]+)?$/u,
-  'The database must be dedicated to HTTP conformance');
+assert.match(
+  URL.parse(databaseUrl)?.pathname ?? '',
+  /^\/codexia_perf_http_conformance(?:_[a-z0-9_]+)?$/u,
+  'The database must be dedicated to HTTP conformance',
+);
 
 // Reuse the existing test fixture's explicit disposable database guard.
-assert.equal(process.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1',
-  'CODEXIA_AUTH_TEST_DISPOSABLE=1 is required before the runner may migrate or write its database');
+assert.equal(
+  process.env.CODEXIA_AUTH_TEST_DISPOSABLE,
+  '1',
+  'CODEXIA_AUTH_TEST_DISPOSABLE=1 is required before the runner may migrate or write its database',
+);
 process.env.CODEXIA_AUTH_TEST_DATABASE_URL = databaseUrl;
 
 const reportDir = resolve(process.env.CODEXIA_CI_REPORT_DIR ?? 'test-results/conformance/http');
@@ -36,7 +42,9 @@ const report = {
   sourceSha: await git(['rev-parse', 'HEAD']),
   openapi: {
     path: 'packages/http-contract/openapi/codexia.openapi.yaml',
-    sha256: createHash('sha256').update(await readFile(openApiPath)).digest('hex'),
+    sha256: createHash('sha256')
+      .update(await readFile(openApiPath))
+      .digest('hex'),
     totalOperationCount: (await readFile(openApiPath, 'utf8')).match(/^      operationId:/gmu)?.length ?? 0,
     persistenceOperationCount: (await readFile(openApiPath, 'utf8')).match(/^      operationId: persistence_[\w]+$/gmu)?.length ?? 0,
   },
@@ -46,7 +54,8 @@ const report = {
     includePathRegex: '^/api/v1/persistence(?:/|$)',
     operations: [],
     excludedOperationCount: 0,
-    excludedReason: 'auth, MCP, streaming, module, Backup Console, and mutating owner API operations are outside this pass; they require their own fixture semantics or independent evidence',
+    excludedReason:
+      'auth, MCP, streaming, module, Backup Console, and mutating owner API operations are outside this pass; they require their own fixture semantics or independent evidence',
   },
   phases: [],
 };
@@ -87,7 +96,12 @@ try {
   report.target.operations.push(`all ${report.openapi.persistenceOperationCount} generated persistence operations`);
   report.target.excludedOperationCount = report.openapi.totalOperationCount - report.openapi.persistenceOperationCount;
 
-  const helperTest = await runProcess(process.execPath, ['--import', 'tsx', '--test', resolve(dirname(fileURLToPath(import.meta.url)), 'semantic-preconditions.test.mjs')]);
+  const helperTest = await runProcess(process.execPath, [
+    '--import',
+    'tsx',
+    '--test',
+    resolve(dirname(fileURLToPath(import.meta.url)), 'semantic-preconditions.test.mjs'),
+  ]);
   assert.equal(helperTest.exitCode, 0, helperTest.stdout + helperTest.stderr);
   const base = await executeSchemathesis({
     name: 'baseline',
@@ -96,7 +110,8 @@ try {
     token,
     reportDir,
     includePathRegex: '^/api/v1/persistence(?:/|$)',
-    checks: 'not_a_server_error,status_code_conformance,content_type_conformance,response_headers_conformance,response_schema_conformance,codexia_positive_data_acceptance,negative_data_rejection',
+    checks:
+      'not_a_server_error,status_code_conformance,content_type_conformance,response_headers_conformance,response_schema_conformance,codexia_positive_data_acceptance,negative_data_rejection',
     maxExamples: 3,
     expectedFailure: false,
   });
@@ -132,7 +147,11 @@ try {
     unproven: selectedIds.filter(operationId => !successProven.includes(operationId)),
     outsideSelection: successProven.filter(operationId => !selectedIds.includes(operationId)),
   };
-  if (report.ownerReadSuccess.outsideSelection.length || report.ownerReadSuccess.unproven.some(operationId => operationId !== 'project_proposal_get')) failed = true;
+  if (
+    report.ownerReadSuccess.outsideSelection.length ||
+    report.ownerReadSuccess.unproven.some(operationId => operationId !== 'project_proposal_get')
+  )
+    failed = true;
 
   controlProxy = await startResponseProxy(fixture.apiOrigin, false);
   const control = await executeSchemathesis({
@@ -171,7 +190,8 @@ try {
   driftAssertion.proxyMutationCount = driftProxy.mutationCount;
   report.phases.at(-1).driftAssertion = driftAssertion;
   report.phases.at(-1).gate = validatePhase(drift.phase, { expectedExitCode: 1, selected: 1, requiredFailureCode: 'ST108' });
-  if (!report.phases.at(-1).gate.passed || !driftAssertion.passed || !driftAssertion.har.passed || driftAssertion.proxyMutationCount !== 1) failed = true;
+  if (!report.phases.at(-1).gate.passed || !driftAssertion.passed || !driftAssertion.har.passed || driftAssertion.proxyMutationCount !== 1)
+    failed = true;
 } catch (error) {
   failed = true;
   report.error = safeError(error);
@@ -183,7 +203,10 @@ try {
       ...(fixture ? [fixture.close()] : []),
     ]);
     const rejected = cleanup.find(result => result.status === 'rejected');
-    if (rejected?.status === 'rejected') throw rejected.reason;
+    if (rejected) {
+      failed = true;
+      report.cleanupError = safeError(rejected.reason);
+    }
   } catch (error) {
     failed = true;
     report.cleanupError = safeError(error);
@@ -201,7 +224,20 @@ await writeFile(resolve(reportDir, 'summary.json'), `${JSON.stringify(report, nu
 process.stdout.write(`${report.result}: HTTP Schemathesis conformance; evidence: ${resolve(reportDir, 'summary.json')}\n`);
 if (failed) process.exitCode = 1;
 
-async function executeSchemathesis({ name, schema, url, token, reportDir, includePathRegex, includeOperationId, includeOperationIds = [], checks, maxExamples, expectedFailure, recordHar = false }) {
+async function executeSchemathesis({
+  name,
+  schema,
+  url,
+  token,
+  reportDir,
+  includePathRegex,
+  includeOperationId,
+  includeOperationIds = [],
+  checks,
+  maxExamples,
+  expectedFailure,
+  recordHar = false,
+}) {
   const outputJsonPath = resolve(reportDir, `${name}.schemathesis.json`);
   const outputHarPath = resolve(reportDir, `${name}.har.json`);
   const logPath = resolve(reportDir, `${name}.log`);
@@ -210,32 +246,48 @@ async function executeSchemathesis({ name, schema, url, token, reportDir, includ
   const harPath = resolve(cliOutputDir, 'report.har.json');
   const semanticEvidence = resolve(cliOutputDir, 'semantic-rejections.jsonl');
   const customPositive = name === 'baseline';
-  const hookEnv = customPositive ? {
-    SCHEMATHESIS_HOOKS: resolve(dirname(fileURLToPath(import.meta.url)), 'codexia_checks.py'),
-    CODEXIA_HTTP_SEMANTIC_EVIDENCE: semanticEvidence,
-  } : {};
+  const hookEnv = customPositive
+    ? {
+        SCHEMATHESIS_HOOKS: resolve(dirname(fileURLToPath(import.meta.url)), 'codexia_checks.py'),
+        CODEXIA_HTTP_SEMANTIC_EVIDENCE: semanticEvidence,
+      }
+    : {};
   if (customPositive) await writeFile(semanticEvidence, '');
   const args = [
-    ...schemathesisPrefix, 'run', schema,
-    '--url', url,
-    '--workers', '1',
-    '--phases', 'examples,coverage,fuzzing',
-    '--checks', checks,
+    ...schemathesisPrefix,
+    'run',
+    schema,
+    '--url',
+    url,
+    '--workers',
+    '1',
+    '--phases',
+    'examples,coverage,fuzzing',
+    '--checks',
+    checks,
     ...(includePathRegex ? ['--include-path-regex', includePathRegex] : []),
     ...(includeOperationId ? ['--include-operation-id', includeOperationId] : []),
     ...includeOperationIds.flatMap(operationId => ['--include-operation-id', operationId]),
-    '--max-examples', String(maxExamples),
-    '--seed', '654659',
+    '--max-examples',
+    String(maxExamples),
+    '--seed',
+    '654659',
     '--generation-deterministic',
-    '--request-timeout', '5',
+    '--request-timeout',
+    '5',
     ...(expectedFailure ? ['--max-failures', '1'] : []),
-    '--report', recordHar ? 'json,har' : 'json',
-    '--report-json-path', jsonPath,
+    '--report',
+    recordHar ? 'json,har' : 'json',
+    '--report-json-path',
+    jsonPath,
     ...(recordHar ? ['--report-har-path', harPath] : []),
-    '--output-sanitize', 'true',
-    '--output-truncate', 'true',
+    '--output-sanitize',
+    'true',
+    '--output-truncate',
+    'true',
     '--no-color',
-    '-H', `Authorization: Bearer ${token}`,
+    '-H',
+    `Authorization: Bearer ${token}`,
   ];
   try {
     const result = await runProcess(schemathesisCommand, args, cliOutputDir, hookEnv);
@@ -266,29 +318,33 @@ async function startResponseProxy(upstreamOrigin, mutateProjectsResponse) {
   const upstream = new URL(upstreamOrigin);
   let mutationCount = 0;
   const server = createHttpServer((incoming, outgoing) => {
-    const isProjectsGet = incoming.method === 'GET' && new URL(incoming.url ?? '/', 'http://fixture.local').pathname === '/api/v1/persistence/projects';
-    const upstreamRequest = httpRequest({
-      hostname: upstream.hostname,
-      port: Number(upstream.port),
-      method: incoming.method,
-      path: isProjectsGet ? '/api/v1/persistence/projects' : incoming.url,
-      headers: { ...incoming.headers, host: upstream.host },
-    }, upstreamResponse => {
-      const chunks = [];
-      upstreamResponse.on('data', chunk => chunks.push(chunk));
-      upstreamResponse.on('end', () => {
-        const body = Buffer.concat(chunks);
-        if (isProjectsGet && mutateProjectsResponse && upstreamResponse.statusCode === 200) {
-          // Deliberate fixture-only response contract drift, applied after the real PostgreSQL-backed handler.
-          mutationCount += 1;
-          outgoing.writeHead(200, { 'content-type': 'application/json', 'content-length': '2' });
-          outgoing.end('[]');
-          return;
-        }
-        outgoing.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
-        outgoing.end(body);
-      });
-    });
+    const isProjectsGet =
+      incoming.method === 'GET' && new URL(incoming.url ?? '/', 'http://fixture.local').pathname === '/api/v1/persistence/projects';
+    const upstreamRequest = httpRequest(
+      {
+        hostname: upstream.hostname,
+        port: Number(upstream.port),
+        method: incoming.method,
+        path: isProjectsGet ? '/api/v1/persistence/projects' : incoming.url,
+        headers: { ...incoming.headers, host: upstream.host },
+      },
+      upstreamResponse => {
+        const chunks = [];
+        upstreamResponse.on('data', chunk => chunks.push(chunk));
+        upstreamResponse.on('end', () => {
+          const body = Buffer.concat(chunks);
+          if (isProjectsGet && mutateProjectsResponse && upstreamResponse.statusCode === 200) {
+            // Deliberate fixture-only response contract drift, applied after the real PostgreSQL-backed handler.
+            mutationCount += 1;
+            outgoing.writeHead(200, { 'content-type': 'application/json', 'content-length': '2' });
+            outgoing.end('[]');
+            return;
+          }
+          outgoing.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
+          outgoing.end(body);
+        });
+      },
+    );
     upstreamRequest.on('error', error => {
       outgoing.writeHead(502, { 'content-type': 'text/plain' });
       outgoing.end(error.message);
@@ -299,7 +355,13 @@ async function startResponseProxy(upstreamOrigin, mutateProjectsResponse) {
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  return { server, origin: `http://127.0.0.1:${address.port}`, get mutationCount() { return mutationCount; } };
+  return {
+    server,
+    origin: `http://127.0.0.1:${address.port}`,
+    get mutationCount() {
+      return mutationCount;
+    },
+  };
 }
 
 async function extractTotals(path) {
@@ -323,14 +385,17 @@ function validatePhase(phase, { expectedExitCode, selected, requiredFailureCode 
   const selectedOperations = totals?.operations?.selected ?? null;
   const testedOperations = totals?.operations?.tested ?? null;
   const generatedCases = totals?.testCases?.generated ?? 0;
-  const requiredFailurePresent = requiredFailureCode
-    ? totals?.failures?.some(failure => failure.code === requiredFailureCode)
-    : true;
-  const passed = phase.exitCode === expectedExitCode &&
-    totals?.complete === true && totals?.exitCode === expectedExitCode &&
-    selectedOperations === selected && testedOperations === selected &&
-    (totals?.operations?.errored ?? 1) === 0 && (totals?.operations?.skipped ?? 1) === 0 &&
-    generatedCases > 0 && requiredFailurePresent;
+  const requiredFailurePresent = requiredFailureCode ? totals?.failures?.some(failure => failure.code === requiredFailureCode) : true;
+  const passed =
+    phase.exitCode === expectedExitCode &&
+    totals?.complete === true &&
+    totals?.exitCode === expectedExitCode &&
+    selectedOperations === selected &&
+    testedOperations === selected &&
+    (totals?.operations?.errored ?? 1) === 0 &&
+    (totals?.operations?.skipped ?? 1) === 0 &&
+    generatedCases > 0 &&
+    requiredFailurePresent;
   return {
     passed,
     expectedExitCode,
@@ -350,9 +415,12 @@ async function inspectDriftFailure(path) {
   try {
     const value = JSON.parse(await readFile(path, 'utf8'));
     const failures = value?.failures ?? [];
-    const schemaFailure = failures.find(failure =>
-      failure?.code === 'ST108' && failure?.type === 'JsonSchemaError' &&
-      failure?.operations?.includes('GET /api/v1/persistence/projects'));
+    const schemaFailure = failures.find(
+      failure =>
+        failure?.code === 'ST108' &&
+        failure?.type === 'JsonSchemaError' &&
+        failure?.operations?.includes('GET /api/v1/persistence/projects'),
+    );
     return {
       passed: Boolean(schemaFailure) && value?.complete === true && value?.exit_code === 1,
       operation: schemaFailure?.operations?.[0] ?? null,
@@ -367,14 +435,17 @@ async function inspectHar(path, expectedBodyType) {
   try {
     const value = JSON.parse(await readFile(path, 'utf8'));
     const entries = value?.log?.entries ?? [];
-    const match = entries.find(entry =>
-      entry?.request?.method === 'GET' &&
-      new URL(entry?.request?.url ?? 'http://invalid').pathname === '/api/v1/persistence/projects');
+    const match = entries.find(
+      entry =>
+        entry?.request?.method === 'GET' && new URL(entry?.request?.url ?? 'http://invalid').pathname === '/api/v1/persistence/projects',
+    );
     const body = match?.response?.content?.text;
     const parsedBody = typeof body === 'string' ? JSON.parse(body) : undefined;
     const bodyType = Array.isArray(parsedBody) ? (parsedBody.length === 0 ? 'empty-array' : 'array') : typeof parsedBody;
     return {
-      passed: match?.response?.status === 200 && bodyType === expectedBodyType &&
+      passed:
+        match?.response?.status === 200 &&
+        bodyType === expectedBodyType &&
         (expectedBodyType !== 'empty-array' || body === '[]') &&
         (expectedBodyType !== 'object' || Array.isArray(parsedBody?.projects)),
       operation: match ? 'GET /api/v1/persistence/projects' : null,
@@ -432,7 +503,7 @@ function safeError(error) {
 }
 
 function closeServer(server) {
-  return new Promise((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()));
+  return new Promise((resolveClose, reject) => server.close(error => (error ? reject(error) : resolveClose())));
 }
 
 // Independent selection from the generated contract: owner-principal GETs that are neither event streams nor MCP transport (MCP is covered by tests/conformance/mcp).
@@ -442,7 +513,8 @@ function ownerReadOperations(openApiFile) {
   const operations = [];
   for (const [path, item] of Object.entries(contract.paths)) {
     const operation = item.get;
-    if (!operation?.operationId || path.startsWith('/api/v1/persistence') || path.endsWith('/events') || path.includes('/modules/mcp/')) continue;
+    if (!operation?.operationId || path.startsWith('/api/v1/persistence') || path.endsWith('/events') || path.includes('/modules/mcp/'))
+      continue;
     if (!/^\/api\/(?:session|inbox|review-queue|projects)(?:\/|$)/u.test(path)) continue;
     operations.push({ path, operationId: operation.operationId });
   }

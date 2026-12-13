@@ -27,6 +27,8 @@ test('reject missing, duplicate, and foreign version URLs', () => {
 test('deployment admits only the exact version receiving all traffic', () => {
   verifyDeployedVersion(state, versionId);
   assert.throws(() => verifyDeployedVersion(state, '7ac55a6b-1e76-4235-84ca-57b0d8222b5c'));
-  assert.throws(() => verifyDeployedVersion({ ...state, result: { deployments: [{ versions: [{ version_id: versionId, percentage: 50 }] }] } }, versionId));
+  assert.throws(() =>
+    verifyDeployedVersion({ ...state, result: { deployments: [{ versions: [{ version_id: versionId, percentage: 50 }] }] } }, versionId),
+  );
   assert.throws(() => verifyDeployedVersion({ success: false }, versionId));
 });

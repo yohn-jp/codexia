@@ -6,13 +6,23 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CERTIFICATION_DEPENDENCIES, REQUIRED_VERIFICATION_JOBS } from '../impact/contract.mjs';
 import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
-import { COVERAGE_EXCLUDE_PATTERNS, COVERAGE_SOURCE_PATTERNS, NODE_COVERAGE_GROUPS, c8ReporterEnvironment,
-  assertCompleteCoveragePlan, assertCoverageRunIdentity, assertCoverageShardManifest, assertFirstCoverageAttempt,
-  expectedCoverageTasks, selectCoverageShardArtifacts, sha256 } from './coverage-contract.mjs';
+import {
+  assertCompleteCoveragePlan,
+  assertCoverageRunIdentity,
+  assertCoverageShardManifest,
+  assertFirstCoverageAttempt,
+  COVERAGE_EXCLUDE_PATTERNS,
+  COVERAGE_SOURCE_PATTERNS,
+  c8ReporterEnvironment,
+  expectedCoverageTasks,
+  NODE_COVERAGE_GROUPS,
+  selectCoverageShardArtifacts,
+  sha256,
+} from './coverage-contract.mjs';
 import { validateLcov } from './lcov.mjs';
 import { remapRuntimeUrls } from './v8.mjs';
-import { CERTIFICATION_DEPENDENCIES, REQUIRED_VERIFICATION_JOBS } from '../impact/contract.mjs';
 
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
@@ -59,20 +69,45 @@ test('full runtime coverage permits only unrelated static coverage proof reuse',
     artifactId: 91,
     artifactName: 'ci-evidence-types-tests',
     artifactDigest: `sha256:${'c'.repeat(64)}`,
-    inputClosure: Object.fromEntries(['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers']
-      .map(name => [name, 'd'.repeat(64)])),
-    runtime: { platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', execPath: '/opt/node/bin/node',
-      cwd: '/home/runner/work/codexia/codexia', imageOS: null, imageVersion: null },
-    certification: { sourceSha: plan.base, workflowRunId: 42, workflowAttempt: 1, workflowId: 7, repositoryId: 9,
-      jobId: 85, step: 'Certify every required exact-source matrix element' },
+    inputClosure: Object.fromEntries(
+      ['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers'].map(name => [name, 'd'.repeat(64)]),
+    ),
+    runtime: {
+      platform: 'linux',
+      arch: 'x64',
+      nodeVersion: 'v24.22.3',
+      execPath: '/opt/node/bin/node',
+      cwd: '/home/runner/work/codexia/codexia',
+      imageOS: null,
+      imageVersion: null,
+    },
+    certification: {
+      sourceSha: plan.base,
+      workflowRunId: 42,
+      workflowAttempt: 1,
+      workflowId: 7,
+      repositoryId: 9,
+      jobId: 85,
+      step: 'Certify every required exact-source matrix element',
+    },
   };
   const planWithStaticReuse = { ...plan, coverageReuse: reuse };
-  assert.equal(assertCompleteCoveragePlan(planWithStaticReuse, { event: 'pull_request', expectedSha: sourceSha }).digest,
-    planDigest(planWithStaticReuse));
-  assert.throws(() => assertCompleteCoveragePlan({ ...plan, coverageReuse: { ...reuse, task: 'unit-core' } },
-    { event: 'pull_request', expectedSha: sourceSha }), /proof identity/u);
-  assert.throws(() => assertCompleteCoveragePlan({ ...plan, mergedTaskReuse: { proofs: [] } },
-    { event: 'pull_request', expectedSha: sourceSha }), /Invalid merged task reuse boundary/u);
+  assert.equal(
+    assertCompleteCoveragePlan(planWithStaticReuse, { event: 'pull_request', expectedSha: sourceSha }).digest,
+    planDigest(planWithStaticReuse),
+  );
+  assert.throws(
+    () =>
+      assertCompleteCoveragePlan(
+        { ...plan, coverageReuse: { ...reuse, task: 'unit-core' } },
+        { event: 'pull_request', expectedSha: sourceSha },
+      ),
+    /proof identity/u,
+  );
+  assert.throws(
+    () => assertCompleteCoveragePlan({ ...plan, mergedTaskReuse: { proofs: [] } }, { event: 'pull_request', expectedSha: sourceSha }),
+    /Invalid merged task reuse boundary/u,
+  );
 });
 
 test('Repowise coverage is optional, exact-head bound, and isolated behind successful Verify evidence', () => {
@@ -92,10 +127,11 @@ test('Repowise coverage is optional, exact-head bound, and isolated behind succe
   const upload = coverage.steps.find(step => step.name === 'Upload advisory coverage to Repowise');
   const shardWriter = workflow.jobs.unit.steps.find(step => step.name === 'Validate optional Node coverage shard');
   const shardUpload = workflow.jobs.unit.steps.find(step => step.name === 'Upload optional Node coverage shard');
-  assert.equal(shardWriter.env.CODEXIA_V8_COVERAGE_UPLOAD_DIR,
-    `${ghaExpression('runner.temp')}/repowise-v8-upload-${ghaExpression('matrix.group')}`);
-  assert.equal(shardUpload.with.path,
-    `${ghaExpression('runner.temp')}/repowise-v8-upload-${ghaExpression('matrix.group')}`);
+  assert.equal(
+    shardWriter.env.CODEXIA_V8_COVERAGE_UPLOAD_DIR,
+    `${ghaExpression('runner.temp')}/repowise-v8-upload-${ghaExpression('matrix.group')}`,
+  );
+  assert.equal(shardUpload.with.path, `${ghaExpression('runner.temp')}/repowise-v8-upload-${ghaExpression('matrix.group')}`);
   assert.ok(merge);
   assert.equal(merge.env.CODEXIA_EXPECTED_SHA, ghaExpression('github.event.pull_request.head.sha'));
   assert.equal(merge.env.GITHUB_PR_NUMBER, ghaExpression('github.event.pull_request.number'));
@@ -134,20 +170,34 @@ test('the shared Repowise OIDC context check rejects missing or mismatched ident
     run_attempt: '1',
     sha: sourceSha,
   };
-  const check = (value, environment = env) => execFileSync(
-    process.execPath, [path.join(ROOT, 'scripts/ci/repowise-oidc.mjs')],
-    { env: environment, input: 'e30.' + Buffer.from(JSON.stringify(value)).toString('base64url') + '.fixture', stdio: ['pipe', 'pipe', 'pipe'] },
-  );
+  const check = (value, environment = env) =>
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/ci/repowise-oidc.mjs')], {
+      env: environment,
+      input: 'e30.' + Buffer.from(JSON.stringify(value)).toString('base64url') + '.fixture',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
   assert.doesNotThrow(() => check(claims));
-  assert.doesNotThrow(() => check({ ...claims, event_name: 'pull_request', ref: 'refs/pull/12/merge' }, {
-    ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/12/merge',
-  }));
+  assert.doesNotThrow(() =>
+    check(
+      { ...claims, event_name: 'pull_request', ref: 'refs/pull/12/merge' },
+      {
+        ...env,
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_REF: 'refs/pull/12/merge',
+      },
+    ),
+  );
   for (const invalid of [
-    { ...claims, iss: 'https://wrong.invalid' }, { ...claims, aud: 'wrong' },
-    { ...claims, repository: 'fork/repo' }, { ...claims, repository_owner_id: '777' },
-    { ...claims, ref: 'refs/heads/other' }, { ...claims, sha: undefined },
-    { ...claims, run_id: '999' }, { ...claims, run_attempt: '2' },
-  ]) assert.throws(() => check(invalid));
+    { ...claims, iss: 'https://wrong.invalid' },
+    { ...claims, aud: 'wrong' },
+    { ...claims, repository: 'fork/repo' },
+    { ...claims, repository_owner_id: '777' },
+    { ...claims, ref: 'refs/heads/other' },
+    { ...claims, sha: undefined },
+    { ...claims, run_id: '999' },
+    { ...claims, run_attempt: '2' },
+  ])
+    assert.throws(() => check(invalid));
   assert.throws(() => check(claims, { ...env, GITHUB_REPOSITORY_ID: '' }));
 });
 
@@ -222,47 +272,76 @@ test('coverage shard completeness binds its exact files, selected tasks, plan, r
     totalBytes: 17,
     rawFiles: files,
   };
-  assert.deepEqual([...assertCoverageShardManifest(manifest, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group })],
-    ['coverage-1-2-0.json']);
-  assert.throws(() => assertCoverageShardManifest(manifest, { plan, digest: planDigest(plan), runId: 42, attempt: 2, group }), /attempt mismatch/);
-  assert.throws(() => assertCoverageShardManifest({ ...manifest, rawFileCount: 0 }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }), /no V8 files/);
-  assert.throws(() => assertCoverageShardManifest({ ...manifest, tasks: [] }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }), /task inventory mismatch/);
-  assert.throws(() => assertCoverageShardManifest({ ...manifest, rawFiles: [] }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }), /raw file inventory is incomplete/);
+  assert.deepEqual(
+    [...assertCoverageShardManifest(manifest, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group })],
+    ['coverage-1-2-0.json'],
+  );
+  assert.throws(
+    () => assertCoverageShardManifest(manifest, { plan, digest: planDigest(plan), runId: 42, attempt: 2, group }),
+    /attempt mismatch/,
+  );
+  assert.throws(
+    () => assertCoverageShardManifest({ ...manifest, rawFileCount: 0 }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }),
+    /no V8 files/,
+  );
+  assert.throws(
+    () => assertCoverageShardManifest({ ...manifest, tasks: [] }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }),
+    /task inventory mismatch/,
+  );
+  assert.throws(
+    () => assertCoverageShardManifest({ ...manifest, rawFiles: [] }, { plan, digest: planDigest(plan), runId: 42, attempt: 1, group }),
+    /raw file inventory is incomplete/,
+  );
 });
 
 test('Repowise export strips source-adjacent function and branch metadata and keeps safe line-only paths', () => {
-  const input = Buffer.from([
-    'TN:',
-    'SF:packages/core/src/sample.ts',
-    'FN:1,exampleFunction',
-    'FNDA:1,exampleFunction',
-    'BRDA:2,0,0,1',
-    'DA:1,1,abcd1234',
-    'DA:2,0',
-    'LF:2',
-    'LH:1',
-    'end_of_record',
-  ].join('\n') + '\n');
+  const input = Buffer.from(
+    [
+      'TN:',
+      'SF:packages/core/src/sample.ts',
+      'FN:1,exampleFunction',
+      'FNDA:1,exampleFunction',
+      'BRDA:2,0,0,1',
+      'DA:1,1,abcd1234',
+      'DA:2,0',
+      'LF:2',
+      'LH:1',
+      'end_of_record',
+    ].join('\n') + '\n',
+  );
   const { report, summary } = validateLcov(input, '/workspace/codexia');
   assert.deepEqual(summary, { bytes: report.length, files: 1, lines: 2 });
-  assert.equal(report.toString('utf8'), [
-    'SF:packages/core/src/sample.ts',
-    'DA:1,1',
-    'DA:2,0',
-    'LF:2',
-    'LH:1',
-    'end_of_record',
-    '',
-  ].join('\n'));
+  assert.equal(
+    report.toString('utf8'),
+    ['SF:packages/core/src/sample.ts', 'DA:1,1', 'DA:2,0', 'LF:2', 'LH:1', 'end_of_record', ''].join('\n'),
+  );
   assert.ok(!report.includes('exampleFunction'));
   assert.ok(!report.includes('BRDA'));
   assert.throws(() => validateLcov(Buffer.from('SF:/etc/passwd\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /absolute or unsafe/);
-  assert.throws(() => validateLcov(Buffer.from('SF:docs/private.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
-  assert.throws(() => validateLcov(Buffer.from('SF:app/src/main.tsx\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
-  assert.throws(() => validateLcov(Buffer.from('SF:edge/frontend/src/index.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
-  assert.throws(() => validateLcov(Buffer.from('SF:scripts/ci/repowise-coverage/lcov.mjs\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
-  assert.throws(() => validateLcov(Buffer.from('SF:packages/api/src/server.test.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
-  assert.throws(() => validateLcov(Buffer.from('SF:packages/api/src/types.d.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /outside the documented runtime coverage scope/);
+  assert.throws(
+    () => validateLcov(Buffer.from('SF:docs/private.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
+    /outside the documented runtime coverage scope/,
+  );
+  assert.throws(
+    () => validateLcov(Buffer.from('SF:app/src/main.tsx\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
+    /outside the documented runtime coverage scope/,
+  );
+  assert.throws(
+    () => validateLcov(Buffer.from('SF:edge/frontend/src/index.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
+    /outside the documented runtime coverage scope/,
+  );
+  assert.throws(
+    () => validateLcov(Buffer.from('SF:scripts/ci/repowise-coverage/lcov.mjs\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
+    /outside the documented runtime coverage scope/,
+  );
+  assert.throws(
+    () => validateLcov(Buffer.from('SF:packages/api/src/server.test.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
+    /outside the documented runtime coverage scope/,
+  );
+  assert.throws(
+    () => validateLcov(Buffer.from('SF:packages/api/src/types.d.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
+    /outside the documented runtime coverage scope/,
+  );
 });
 
 test('the current reporter accepts its in-progress Verify run only by exact source/event/repository identity', () => {
@@ -296,20 +375,38 @@ test('coverage selection fails closed unless every exact-run unit shard and evid
     completed_at: '2026-12-05T00:01:00Z',
   }));
   const artifacts = NODE_COVERAGE_GROUPS.flatMap((group, index) => [
-    { id: index * 2 + 1, name: `ci-repowise-coverage-${group}-attempt-1`, created_at: '2026-12-05T00:00:30Z', expired: false,
-      workflow_run: { id: 42, head_sha: sourceSha } },
-    { id: index * 2 + 2, name: `ci-evidence-${group}`, created_at: '2026-12-05T00:00:30Z', expired: false,
-      workflow_run: { id: 42, head_sha: sourceSha } },
+    {
+      id: index * 2 + 1,
+      name: `ci-repowise-coverage-${group}-attempt-1`,
+      created_at: '2026-12-05T00:00:30Z',
+      expired: false,
+      workflow_run: { id: 42, head_sha: sourceSha },
+    },
+    {
+      id: index * 2 + 2,
+      name: `ci-evidence-${group}`,
+      created_at: '2026-12-05T00:00:30Z',
+      expired: false,
+      workflow_run: { id: 42, head_sha: sourceSha },
+    },
   ]);
   assert.equal(selectCoverageShardArtifacts(artifacts, jobs, { runId: 42, sourceSha }).length, 5);
   const missing = artifacts.filter(item => item.name !== 'ci-repowise-coverage-unit-api-attempt-1');
   assert.throws(() => selectCoverageShardArtifacts(missing, jobs, { runId: 42, sourceSha }), /Missing fresh CI artifact/);
   const missingEvidence = artifacts.filter(item => item.name !== 'ci-evidence-unit-modules');
   assert.throws(() => selectCoverageShardArtifacts(missingEvidence, jobs, { runId: 42, sourceSha }), /Missing fresh CI artifact/);
-  assert.throws(() => selectCoverageShardArtifacts(artifacts, jobs.map(job => job.name === 'unit-db'
-    ? { ...job, conclusion: 'failure' } : job), { runId: 42, sourceSha }), /did not succeed/);
-  const foreign = artifacts.map(item => item.name === 'ci-evidence-unit-core'
-    ? { ...item, workflow_run: { ...item.workflow_run, head_sha: 'c'.repeat(40) } } : item);
+  assert.throws(
+    () =>
+      selectCoverageShardArtifacts(
+        artifacts,
+        jobs.map(job => (job.name === 'unit-db' ? { ...job, conclusion: 'failure' } : job)),
+        { runId: 42, sourceSha },
+      ),
+    /did not succeed/,
+  );
+  const foreign = artifacts.map(item =>
+    item.name === 'ci-evidence-unit-core' ? { ...item, workflow_run: { ...item.workflow_run, head_sha: 'c'.repeat(40) } } : item,
+  );
   assert.throws(() => selectCoverageShardArtifacts(foreign, jobs, { runId: 42, sourceSha }), /source SHA mismatch/);
 });
 
@@ -342,15 +439,18 @@ test('unit runner writer emits only bounded reportable V8 records without rerunn
     const tasks = expectedCoverageTasks(writerPlan, 'unit-core');
     writeFileSync(path.join(temp, 'ci-plan.json'), `${JSON.stringify(writerPlan)}\n`);
     const reportPath = path.join(reportDirectory, 'report.json');
-    writeFileSync(reportPath, `${JSON.stringify({
-      group: 'unit-core',
-      sha,
-      planDigest: planDigest(writerPlan),
-      workflowRunId: 42,
-      workflowAttempt: 1,
-      workflowJob: 'unit',
-      results: tasks.map(task => ({ task, status: 'passed' })),
-    })}\n`);
+    writeFileSync(
+      reportPath,
+      `${JSON.stringify({
+        group: 'unit-core',
+        sha,
+        planDigest: planDigest(writerPlan),
+        workflowRunId: 42,
+        workflowAttempt: 1,
+        workflowJob: 'unit',
+        results: tasks.map(task => ({ task, status: 'passed' })),
+      })}\n`,
+    );
     const writerCommand = [path.join(ROOT, 'scripts/ci/repowise-coverage/write-shard.mjs')];
     const writerEnv = {
       ...process.env,
@@ -373,13 +473,18 @@ test('unit runner writer emits only bounded reportable V8 records without rerunn
     assert.match(result.toString(), /retained 1\/2 scripts/u);
     const uploadDirectory = writerEnv.CODEXIA_V8_COVERAGE_UPLOAD_DIR;
     const manifest = JSON.parse(readFileSync(path.join(uploadDirectory, 'manifest.json'), 'utf8'));
-    assert.deepEqual([...assertCoverageShardManifest(manifest, {
-      plan: writerPlan,
-      digest: planDigest(writerPlan),
-      runId: 42,
-      attempt: 1,
-      group: 'unit-core',
-    })], [rawPath]);
+    assert.deepEqual(
+      [
+        ...assertCoverageShardManifest(manifest, {
+          plan: writerPlan,
+          digest: planDigest(writerPlan),
+          runId: 42,
+          attempt: 1,
+          group: 'unit-core',
+        }),
+      ],
+      [rawPath],
+    );
     assert.equal(manifest.sourceSha, sha);
     assert.deepEqual(manifest.tasks, tasks);
     assert.equal(manifest.rawFiles[0].path, rawPath);
@@ -388,15 +493,20 @@ test('unit runner writer emits only bounded reportable V8 records without rerunn
     assert.equal(filtered.result[0].url, raw.result[0].url);
     assert.equal(manifest.rawFiles[0].scripts, 1);
     assert.equal(manifest.rawFiles[0].sha256, sha256(Buffer.from(`${JSON.stringify(filtered)}\n`)));
-    assert.equal(readFileSync(path.join(rawDirectory, rawPath), 'utf8'), `${JSON.stringify(raw)}\n`,
-      'The test runner raw coverage directory remains untouched');
+    assert.equal(
+      readFileSync(path.join(rawDirectory, rawPath), 'utf8'),
+      `${JSON.stringify(raw)}\n`,
+      'The test runner raw coverage directory remains untouched',
+    );
 
     rmSync(uploadDirectory, { recursive: true, force: true });
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
     report.results[0].inputProof = { reusedFrom: { task: report.results[0].task } };
     writeFileSync(reportPath, `${JSON.stringify(report)}\n`);
-    assert.throws(() => execFileSync(process.execPath, writerCommand, { cwd: ROOT, env: writerEnv, stdio: 'pipe' }),
-      error => error.status === 1 && /cannot use reused task evidence/u.test(error.stderr.toString()));
+    assert.throws(
+      () => execFileSync(process.execPath, writerCommand, { cwd: ROOT, env: writerEnv, stdio: 'pipe' }),
+      error => error.status === 1 && /cannot use reused task evidence/u.test(error.stderr.toString()),
+    );
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -416,15 +526,18 @@ test('unit runner writer rejects symlink and oversized raw files before loading 
     const tasks = expectedCoverageTasks(writerPlan, 'unit-core');
     const planPath = path.join(temp, 'ci-plan.json');
     writeFileSync(planPath, `${JSON.stringify(writerPlan)}\n`);
-    writeFileSync(path.join(reportDirectory, 'report.json'), `${JSON.stringify({
-      group: 'unit-core',
-      sha,
-      planDigest: planDigest(writerPlan),
-      workflowRunId: 42,
-      workflowAttempt: 1,
-      workflowJob: 'unit',
-      results: tasks.map(task => ({ task, status: 'passed' })),
-    })}\n`);
+    writeFileSync(
+      path.join(reportDirectory, 'report.json'),
+      `${JSON.stringify({
+        group: 'unit-core',
+        sha,
+        planDigest: planDigest(writerPlan),
+        workflowRunId: 42,
+        workflowAttempt: 1,
+        workflowJob: 'unit',
+        results: tasks.map(task => ({ task, status: 'passed' })),
+      })}\n`,
+    );
     const env = {
       ...process.env,
       CODEXIA_V8_COVERAGE_DIR: rawDirectory,
@@ -465,21 +578,27 @@ test('Node V8 dist coverage maps only into matching source paths and drops unmap
   const report = {
     result: [{ scriptId: '1', url: distUrl, functions: [{ functionName: 'server', ranges: [], isBlockCoverage: true }] }],
     'source-map-cache': {
-      [distUrl]: { url: 'data:application/json;base64,not-retained', lineLengths: [12, 10], data: {
-        version: 3,
-        sourceRoot: '..',
-        sources: ['src/server.ts'],
-        names: [],
-        mappings: 'AAAA',
-        sourcesContent: ['const privateSource = true;'],
-      } },
-      [unusedMapUrl]: { data: {
-        version: 3,
-        sourceRoot: '..',
-        sources: ['src/unused.ts'],
-        names: [],
-        mappings: 'AAAA',
-      } },
+      [distUrl]: {
+        url: 'data:application/json;base64,not-retained',
+        lineLengths: [12, 10],
+        data: {
+          version: 3,
+          sourceRoot: '..',
+          sources: ['src/server.ts'],
+          names: [],
+          mappings: 'AAAA',
+          sourcesContent: ['const privateSource = true;'],
+        },
+      },
+      [unusedMapUrl]: {
+        data: {
+          version: 3,
+          sourceRoot: '..',
+          sources: ['src/unused.ts'],
+          names: [],
+          mappings: 'AAAA',
+        },
+      },
     },
   };
   assert.equal(remapRuntimeUrls(report, sourceWorkspace, checkoutWorkspace), 1);
@@ -494,7 +613,9 @@ test('Node V8 dist coverage maps only into matching source paths and drops unmap
   assert.equal(remapRuntimeUrls(unmapped, sourceWorkspace, checkoutWorkspace), 0);
   const escaping = {
     result: [{ url: distUrl, functions: [] }],
-    'source-map-cache': { [distUrl]: { lineLengths: [10], data: { version: 3, sourceRoot: '..', sources: ['../../../../etc/passwd'], mappings: '' } } },
+    'source-map-cache': {
+      [distUrl]: { lineLengths: [10], data: { version: 3, sourceRoot: '..', sources: ['../../../../etc/passwd'], mappings: '' } },
+    },
   };
   assert.equal(remapRuntimeUrls(escaping, sourceWorkspace, checkoutWorkspace), 0);
 
