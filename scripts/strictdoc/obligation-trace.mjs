@@ -7,7 +7,7 @@ export const TEST_ID = /^TEST-(?:[A-Z0-9]+-)+\d{3}$/u;
 const SHA = /^[0-9a-f]{40}$/u;
 const RUN_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/u;
 
-export function testIdReferences(node) {
+function testIdReferences(node) {
   return String(node.TEST_IDS ?? '').split(/[\s,;]+/u)
     .filter(value => value.startsWith('TEST-') && value !== 'TEST-ID');
 }
@@ -101,7 +101,6 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
       }
       const scenarioParents = (scenario.RELATIONS ?? []).filter((item) => item.TYPE === 'Parent').map((item) => item.VALUE);
       if (!scenarioParents.includes(requirementId)) violations.push(`${obligation.UID} TEST-ID ${id} is not parented by ${requirementId}`);
-      if (requirement && !testIdReferences(requirement).includes(id)) violations.push(`${obligation.UID} TEST-ID ${id} is not declared by ${requirementId}`);
     }
     if (new Set(testIds).size !== testIds.length) violations.push(`${obligation.UID} contains duplicate TEST-ID references`);
     const exactRuns = runEvidence.filter((evidence) => testIds.includes(evidence.testId) && exactRunIsSourceBound(evidence, evidence.testId, { expectedRepository, expectedSourceSha }));
@@ -134,9 +133,6 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
   for (const requirement of requirements) {
     const mapped = rows.filter((row) => row.requirementId === requirement.UID);
     if (mapped.length === 0) gaps.push(`${requirement.UID}: no individual obligation mapping`);
-    for (const testId of testIdReferences(requirement)) {
-      if (!scenarioById.has(testId)) violations.push(`${requirement.UID} declares missing TEST-ID ${testId}`);
-    }
   }
   return { rows, gaps, violations: [...new Set(violations)] };
 }

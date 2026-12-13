@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 4d894a40d11383e320294292729b533a
 STATEMENT: >>>
-**種別: 採用済みの機能・安全設計、部分導入。** 本書は `/console/backups` の**運用設定・S3保管先・ジョブ要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, Screen control catalog]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, Backup]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] に従う。
+**種別: 採用済みの機能・安全設計。** 本書は `/console/backups` の**運用設定・S3保管先・ジョブ要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, Screen control catalog]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, Backup]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] に従う。
 
 対象は**単一ownerのインストール**。BKC-001〜010のAPIとexecutorはオペレーターによる明示的な設定で有効になる。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Backup console provisioning] を参照。
 
@@ -112,24 +112,22 @@ MID: 46c5f53ad5173728fb564390c62800d7
 STATEMENT: >>>
 **BKC-001〜010はoperatorによる明示的な有効化が必要。** `/api/console/backups/*` はCloudflare Tunnelを経由するFastify上の**OWNER-SESSION専用のcookie/CSRF保護経路**。OWNER-API bearer、MCP bearer、SETUP、ANON、SHARE-READER、EDGE-CIには権限を与えない。fresh reauthenticationはcredentialの登録/再設定、activate、disable、手動バックアップ要求時に**API側で**検査する。新しい外部管理APIやshell実行RPCは作らない。
 
-| Operation ID | Method / path | 行為・成功応答 | 必須の拒否条件 |
-| --- | --- | --- | --- |
-| BKC-001 | `GET /api/console/backups/status` | 200。最新のactive revision、enabled/degraded、last verified off-VM backup、restore drillの有無・日時、staging状態の**非機密**情報。未取得は`unknown` | owner不足401/403、private credential露出禁止 |
-| BKC-002 | `GET /api/console/backups/config` | 200。active/draftの非機密設定、version、secret=`configured`/`missing`の状態のみ | credentials、secret値、署名済みS3 URLを絶対返さない |
-| BKC-003 | `PUT /api/console/backups/config/draft` | 200。If-Matchで対象revisionを確認し、妥当性検査後にdraft保存。秘密値はwrite-only | 412 stale、422 input、403 unauthorized、operator allowlist外、送信中の二重操作 |
-| BKC-004 | `POST /api/console/backups/config/probes` | 202＋`probeId`。draft revisionを固定し、executorにS3検査を依頼。probeは専用一時keyでPUT/GET/checkし、検査後は権限に応じて安全に片付ける | 未設定・古いrevision、実運用prefixの既存object上書き、未知endpoint、資格失効 |
-| BKC-005 | `GET /api/console/backups/config/probes/:id` | 200。QUEUED/RUNNING/PASSED/FAILED/BLOCKEDと証拠分類。認証情報なし | 他owner/別run、不明ID、安全情報を超える例外 |
-| BKC-006 | `POST /api/console/backups/config/activate` | 202＋`operationId`。draft revisionとPASSED probeの一致、fresh再認証、再承認後にactiveへの適用を要求。**202は有効化成功ではない** | 409 stale/unverified、403、失効したprobe、実policyと矛盾 |
-| BKC-007 | `POST /api/console/backups/config/disable` | 202＋operationId。影響（オフVM保護喪失）を明示確認し、別の保護経路がなくrequiredなら拒否 | requiredのDR保全を無検証に空にする操作、遠隔object削除要求 |
-| BKC-008 | `POST /api/console/backups/runs` | 202＋runId。手動保全をdurable queueへ要求。maintenance window・writer停止の確認が必要。**バックアップ成功ではない** | 重複request identity、lock競合、未承認live writer停止、executor不在 |
-| BKC-009 | `GET /api/console/backups/runs` / `GET /api/console/backups/runs/:id` | 200。実行履歴、source/version、active revision、phase、manifest digest、off-VM confirmation、詳細エラー区分をredactedで返す | 未存在/他identity、receiptなきsuccess、秘密露出 |
-| BKC-010 | `GET /api/console/backups/recovery` | 200。restore drillの最終成功・対象と不足条件。実復旧のOPERATOR手順への導線のみ | Webからの本番復元、age private keyダウンロード、VM操作不可 |
+| 要求ID | 行為・意味 | 必須の拒否条件 |
+| --- | --- | --- |
+| BKC-001 | active revision、有効・劣化状態、最後に確認したオフVM保全、復元演習の有無・日時、stagingの非機密状態を参照できる。未観測を成功として扱わない | 認可範囲外、資格情報の露出 |
+| BKC-002 | active/draft、版、資格設定の有無だけを参照できる | 資格、秘密値、署名済みS3 URLの露出 |
+| BKC-003 | 対象revisionの一致と入力の妥当性を確認してdraftを保存する。秘密値はwrite-only | 古いrevision、無効な入力、認可範囲外、operator allowlist外、送信中の二重操作 |
+| BKC-004 | draft revisionを固定してexecutorにS3検査を要求する。probeは専用一時keyでPUT/GET/照合し、検査後は権限に応じて安全に片付ける | 未設定・古いrevision、実運用prefixの既存object上書き、未知endpoint、資格失効 |
+| BKC-005 | 指定したprobeの状態と証拠分類を資格情報なしで参照できる | 他owner・別run、不明ID、安全情報を超える例外の露出 |
+| BKC-006 | draft revisionと合格したprobeの一致、fresh再認証、再承認を確かめてactiveへの適用を要求する。受付は有効化成功ではない | 古いrevision、未検証・失効したprobe、認可範囲外、実policyと矛盾 |
+| BKC-007 | オフVM保護を失う影響を明示確認して無効化を要求する | 代替保全のない必須DRの無効化、遠隔object削除要求 |
+| BKC-008 | maintenance windowとwriter停止の確認後、手動保全をdurable queueへ要求する。受付はバックアップ成功ではない | 重複request identity、lock競合、未承認のlive writer停止、executor不在 |
+| BKC-009 | 実行履歴、source/version、active revision、phase、manifest digest、オフVM保全の確認、詳細エラー区分をマスキングして参照できる | 未存在・他identity、receiptのない成功、秘密の露出 |
+| BKC-010 | 復元演習の最終成功・対象と不足条件を参照できる。実復旧はOPERATOR手順への導線だけとする | Webからの本番復元、age private keyダウンロード、VM操作 |
 
-**共通DTO・エラー:** `requestId`/Idempotency-Key、`revision`/If-Match、明示的な`status`と`phase`、`reasonCode`、`observedAt`。資格・endpoint/バケット詳細のログ/応答は安全なマスキングを適用。401未認証、403権限不足、404存在隠蔽、409稼働状態不整合、412 revision、422妥当性、429頻度、503 executor/DB/S3停止を区分。タイムアウト/応答不明時は`requestId`による再取得を必須とし、二重実行しない。API operationの詳細wire Schemaは [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] と将来のTypeSpecが所有する。BKC-IDは安定した要求識別子であり、任意のHTTP handler名に依存しない。
+既知の対象revision、明示確認、probeやmaintenance windowの指定は上記の操作の意味に従う。未知のリクエスト項目は受け付けない。同じ冪等キーで同じ入力を再送したときは同じ受付結果を返し、異なる入力は拒否する。タイムアウト・応答不明時は受付を再照会し、二重実行しない。資格・endpoint・バケット詳細は応答とログで安全にマスキングする。未認証、権限不足、存在隠蔽、稼働状態不整合、revision不一致、入力不正、頻度超過、executor/DB/S3停止を区別する。
 
-**Backup Consoleの採用済み受付条件:** `probes`は`revision`、`activate`は`revision`・`probeId`・`confirmed: true`、`disable`は`revision`・`confirmed: true`、手動`runs`は`maintenanceWindowId`・`confirmed: true`を必須とする。4つのPOSTはすべて`Idempotency-Key`を必須とし、英数字・`_`・`-`の16〜128文字に限定する。`revision`は1〜2147483647の整数、`probeId`はUUID、`maintenanceWindowId`は英数字・`_`・`-`の1〜64文字とする。未知のJSON本文フィールドを422で拒否し、同一キーと同一入力は同じ受付結果、異なる入力は拒否する。公開TypeSpec/OpenAPIの必須条件は、この実行時の受付と一致しなければならない。
-
-**公開認証契約:** Consoleの11操作はすべて`OwnerSessionCookie`を使用し、Bearerを認証宣言として継承しない。誤った認証方式を示す`x-codexia-security-deviation`等の注記を残さず、生成OpenAPIと公開API参照画面も同じowner session契約を示す。
+公開ワイヤ（操作一覧、HTTP method、path、認証宣言、受付項目、制約、ヘッダー、応答）は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] が指すTypeSpecが所有する。生成OpenAPIと公開API参照画面はそこから導出し、実行時の受付と一致させる。Backup ConsoleはOWNER-SESSION専用であり、公開認証宣言にBearerを継承しない。BKC-IDは安定した要求識別子であり、HTTP handler名に依存しない。
 <<<
 
 [[/SECTION]]

@@ -45,6 +45,8 @@ STATEMENT: >>>
 
 文書の言語、記述方法、階層化、移動時の受入は [LINK: DOC-ARCHITECTURE-SDOC-AUTHORING, SDoc執筆規約と設計文書の階層化] に従う。人間向け記述は日本語を標準とし、機械識別子は維持する。
 
+追跡と適合は別の判定である。追跡の `UNMAPPED` は明示的な関係なし、`PARTIAL` は関係の一部不足、`MAPPED_UNVERIFIED` は関係があるが観測から適合を認定していない状態、`BLOCKED` は参照や検証を阻む条件を示す。適合の `VERIFIED` は対象ソース・範囲・実行証拠で成立した判定、`DEVIATION` は規範と観測の相違、`NOT_APPLICABLE` は対象外の根拠を伴う判定とする。
+
 カノンには採用済み規範だけを記述する。採用前の提案はIssueで扱い、採用された契約だけを該当所有文書へ反映する。実装済みか否かは採用状態の判定に使わない。構造・現在値・観測・履歴を表に手動転記して第二正本にしない。
 
 文書の名称、分量、作成順序によって優先順位を決めない。所有対象ごとの正本を決め、別の文書から参照する。ドメインを横断する新しい決定は `SYSTEM-DESIGN.sdoc` を更新する。サブシステム内の決定は所有文書を更新し、必要に応じて相互リンクを追加する。
@@ -82,12 +84,12 @@ STATEMENT: >>>
 | 外部IF・trust/障害/復旧 | [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, External interfaces]（OAuth/MCP/配備の詳細は既存所有文書が正本） |
 | システム構成と責務 | [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]・[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries] |
 | PostgreSQL とドメイン ID | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]・[LINK: DOC-ARCHITECTURE-CORE, Core] |
-| URL/HTTP method・principal別のアクセス境界 | [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization contract]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication] |
+| principal別のアクセス境界 | [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization contract]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication] |
 | 画面ID・操作ボタン・状態遷移の全体台帳 | [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, Screen control catalog]・[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas] |
 | API admission / Better Auth / OAuth / project 認可 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication]・[LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth] |
 | Module と外部 AI | [LINK: DOC-ARCHITECTURE-MODULES, Modules]・[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP-first]・[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace] |
 | UI/UX と利用者操作 | [LINK: DOC-DESIGN-UX-CONTRACT, UX contract]・[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] |
-| 所有者の管理 UI | [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication]・[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理・S3制御]（運用設定/ワイヤ/責務。具体画面遷移はScreen State Atlas） |
+| 所有者の管理 UI | [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication]・[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理・S3制御]（運用設定と意味上の責務。公開ワイヤはTypeSpec、具体画面遷移はScreen State Atlas） |
 | 本番運用サイクル・実行者/実行面・入力/秘密の正本・経路選択・初回配備・更新・復旧・排他/再開 | [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle]（横断契約。個別stage・認証・CI・backupの正本を置換しない） |
 | 初回配備・Cloudflare IaC・専用VM 上のローカル構築・OpenTofu State | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC]（採用済みの統合正本。旧 Go/cf CRUD/初回Runner境界のみ置換） |
 | BootstrapのAPT配布、署名・鍵、R2公開、GitHub Actions Variables、初回ソース登録・更新 | [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APT配布とR2公開]（配布の唯一の詳細正本。R4〜R6本体・認定は別領域が所有） |

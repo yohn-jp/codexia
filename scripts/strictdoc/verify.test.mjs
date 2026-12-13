@@ -26,7 +26,7 @@ import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 
 test('projects unauthenticated or incomplete gates as partial and preserves missing case evidence', () => {
   const gates = projectTraceabilityGates({
-    requirementNodes: [{ UID: 'REQ-API-001', TEST_IDS: 'TEST-API-001 TEST-API-002' }],
+    scenarioNodes: [{ UID: 'TEST-API-001' }, { UID: 'TEST-API-002' }],
     obligationTrace: { violations: [], gaps: ['OBL-REQ-API-001-O01: no exact-source run evidence'] },
     reverseTrace: { violations: [], gaps: ['surface link missing'] },
     caseExecutions: [{ testId: 'TEST-API-001', result: 'SKIPPED' }],
@@ -43,7 +43,7 @@ test('projects unauthenticated or incomplete gates as partial and preserves miss
 
 test('blocks the trace gate when relation validation finds injected defects', () => {
   const gates = projectTraceabilityGates({
-    requirementNodes: [],
+    scenarioNodes: [],
     obligationTrace: { violations: ['duplicate UID'], gaps: [] },
     reverseTrace: { violations: [], gaps: [] },
     caseExecutions: [], run: { status: 'NOT_RUN' },
@@ -104,7 +104,7 @@ test('[TEST-TRC-04-003] fault injection rejects stale route, tool, and database 
 
 test('[TEST-TRC-06-002] missing S3 receipt remains a blocked trace limitation and G5 remains NOT_RUN', () => {
   const gates = projectTraceabilityGates({
-    requirementNodes: [], obligationTrace: { violations: [], gaps: [] },
+    scenarioNodes: [], obligationTrace: { violations: [], gaps: [] },
     reverseTrace: { violations: [], gaps: [{ kind: 'BLOCKED', provenance: 'Discovery limitation', area: 'backup-receipt', reason: 'No run-bound S3 receipt or isolated restore result.' }] },
     caseExecutions: [], run: { status: 'NOT_RUN' },
   });
@@ -336,7 +336,6 @@ test('[TEST-TRC-05-003] requires each TEST-ID to resolve to a declared requireme
   const id = 'TEST-TRC-06-001';
   const parent = {
     UID: 'REQ-TRACE-001',
-    TEST_IDS: 'TEST-TRC-06-001, NOT_ASSIGNED (no standalone TEST-ID exists)',
   };
   const scenario = {
     UID: id,
@@ -352,12 +351,12 @@ test('[TEST-TRC-05-003] requires each TEST-ID to resolve to a declared requireme
   assert.match(validateScenarioNodes([{
     ...scenario, EXECUTION_SCOPE: 'unknown', RELATIONS: [{ TYPE: 'File', VALUE: 'case.test.mjs' }],
   }], [parent], new Map()).join('\n'), /invalid Execution scope[\s\S]*missing a parent[\s\S]*must be derived[\s\S]*no native test registration/iu);
-  assert.match(validateScenarioNodes([], [parent], sources).join('\n'), /missing test scenario/u);
+  assert.match(validateScenarioNodes([], [parent], sources).join('\n'), /Native test registration refers to unknown TEST-ID/u);
   assert.match(validateScenarioNodes([scenario, scenario], [parent], sources).join('\n'), /Duplicate test scenario UID/u);
-  assert.match(validateScenarioNodes([scenario], [{ ...parent, TEST_IDS: `${id} ${id} TEST-INVALID` }], sources).join('\n'),
-    /duplicate TEST-ID references[\s\S]*invalid TEST-ID TEST-INVALID/u);
-  assert.match(validateScenarioNodes([scenario], [parent, { ...parent, UID: 'REQ-TRACE-002' }], sources).join('\n'),
-    /REQ-TRACE-002 declares TEST-TRC-06-001 parented by REQ-TRACE-001/u);
+  assert.match(validateScenarioNodes([{ ...scenario, RELATIONS: [{ TYPE: 'Parent', VALUE: 'REQ-TRACE-002' }] }], [parent], sources).join('\n'),
+    /points to unknown parent requirement REQ-TRACE-002/u);
+  assert.match(validateScenarioNodes([{ ...scenario, RELATIONS: [...scenario.RELATIONS, { TYPE: 'Parent', VALUE: 'REQ-TRACE-002' }] }], [parent, { UID: 'REQ-TRACE-002' }], sources).join('\n'),
+    /multiple parent requirements/u);
   const unknownSources = new Map([...sources, ['TEST-TRC-99-999', { file: 'other.test.mjs', line: 1 }]]);
   assert.match(validateScenarioNodes([scenario], [parent], unknownSources).join('\n'), /unknown TEST-ID TEST-TRC-99-999/u);
 });

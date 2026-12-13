@@ -42,8 +42,8 @@ STATEMENT: >>>
 | --- | --- |
 | 製品要求の登録・採用元・要求ID | [LINK: DOC-REQUIREMENT-REGISTER, Requirement register] |
 | システムの構成・責務・不変条件 | [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] と既存領域正本 |
-| URL、HTTP method、principal と認可 | [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization] |
-| APIの公開ワイヤ・Operation ID | `packages/http-contract/src/`のTypeSpecと生成OpenAPI |
+| principal と認可 | [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization] |
+| APIの公開ワイヤ・Operation ID | `packages/http-contract/src/`のTypeSpec（OpenAPIは派生物） |
 | APIの業務上の意味・競合・冪等性・復旧 | [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] |
 | PostgreSQL の論理設計 | [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] |
 | PostgreSQL物理オブジェクト・列・制約 | `packages/persistence-postgres/schema/`の宣言的SQL |
@@ -71,7 +71,7 @@ STATEMENT: >>>
 - 要求ID: `REQ-<領域>-NNN`（例: `REQ-DATA-001`）。IDは安定・一意・永久欠番。改名・移動・分割でも既存IDを再利用しない。
 - 設計ID: 既存の `S-xx`、`SCREEN-xx`、`CTRL-xx`、`IF-xx` などは所有文書が管理する。新規設計IDは、その文書内で一意とする。画面IDは既存台帳の実値に従う。
 - API Operation ID: `API-...`、DB object ID: `DB-...`、外部IF ID: `EXT-...`。IDの見かけだけの統一のため、既存の物理名・URL・テーブル名を改名しない。
-- テストID: `TEST-...` は検証**シナリオ**の安定ID。ネイティブなテスト登録の文字列リテラルに `[TEST-...]` prefix を付け、AST discovery がsource path、行、表示名を派生する。Requirement RegisterではobligationとのTEST-ID relationだけを編集し、case name、TEST nodeのFile relation、source行番号を手入力しない。
+- テストID: `TEST-...` は検証**シナリオ**の安定ID。ネイティブなテスト登録の文字列リテラルに `[TEST-...]` prefix を付け、AST discovery がsource path、行、表示名を派生する。TESTは親要求をStrictDocのParent relationで示し、義務とシナリオの対応はOBLIGATIONだけが所有する。要求別のテスト一覧はParent relationから導出する。REQUIREMENTにTEST-ID一覧を記載せず、case name、TEST nodeのFile relation、source行番号も手入力しない。
 - 要求は独立した合否判定が可能な単位まで分割する。失敗・拒否・回復が独立に重要なら別 obligation として分ける。
 - パスだけでは不十分。実装参照にはパスと関数・export・ルート・DDLオブジェクトなどの安定識別子を書く。行番号・commit SHAは生成時の補助情報であり、Requirement Registerへ手入力しない。
 - 多対多を許す。複数設計・実装・テストにまたがる要求を、都合よく一つの実装に帰属させない。
@@ -90,7 +90,7 @@ MID: 480ee3d837565b6ee750bd82e7462bb9
 STATEMENT: >>>
 **カノン側の採用ラベル:** 現行Requirement Registerに記載する要求は正式採用済みの`DECISION_STATUS: ACCEPTED`に限る。未採用`PROPOSED`はIssue、廃止`RETIRED`は終了Issue/PRとGit履歴が管理する。採用済み未実装目標も`ACCEPTED`であり、カノンに`CURRENT`/`FUTURE_TARGET`の時点ラベルを保持しない。採用・廃止判断で既存REQ-IDを再利用しない。
 
-**正本外で導出する追跡・適合ラベル:** `UNMAPPED`（明示的追跡関係なし）、`MAPPED_UNVERIFIED`（関係はあるが実動作未証明）、`PARTIAL`（追跡/受入の一部不足）、`DEVIATION`（規範と観測が相違）、`BLOCKED`（検証を阻む条件）、`VERIFIED`（対象ソース・範囲・実行証拠による成立）、`NOT_APPLICABLE`（対象外の根拠あり）。静的なRequirementsの`CONFORMANCE_STATUS`や`EXACT_RUN_REFERENCE`から読み取らず、実装ソース・実行証拠・対象SHAに結び付けて生成する。追跡関係の有無だけで`VERIFIED`を宣言しない。詳細の唯一の定義先は [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY-文書の種別, 状態ラベルの所有先] とする。
+**正本外で導出する追跡・適合ラベル:** 分類・意味・所有先は [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY-文書の種別, 状態ラベルの所有先] に従う。静的な要求フィールドを適合の根拠にせず、実装ソース・実行証拠・対象SHAに結び付けて生成する。追跡関係の有無だけで適合を認定しない。
 
 実装状況を「ある/ない」だけで表さない。**観測した基準commit**と検証された環境を記録し、main更新で失効し得る証拠は再判定する。テストの存在、CI green、画面のスクリーンショット単体は全体 `VERIFIED` の根拠にならない。
 <<<

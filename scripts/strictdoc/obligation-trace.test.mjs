@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { buildObligationTrace } from './obligation-trace.mjs';
 
-const requirement = { UID: 'REQ-API-002', TEST_IDS: 'TEST-API-001' };
+const requirement = { UID: 'REQ-API-002' };
 const scenario = { UID: 'TEST-API-001', RELATIONS: [{ TYPE: 'Parent', VALUE: 'REQ-API-002' }] };
 const obligation = {
   UID: 'OBL-REQ-API-002-O01',
@@ -94,9 +94,9 @@ test('fault injection rejects stale, foreign, duplicated, and unrelated run evid
   assert.match(violations, /incomplete or invalid exact-source run evidence/);
 });
 
-test('[TEST-TRC-06-001] passing observed UI case cannot promote an explicitly unimplemented requirement', () => {
-  const unimplemented = {
-    ...requirement, UID: 'REQ-UI-006', TEST_IDS: 'TEST-UI-006-001',
+test('[TEST-TRC-06-001] passing observed UI case does not establish UI conformance', () => {
+  const acceptedRequirement = {
+    ...requirement, UID: 'REQ-UI-006',
     DECISION_STATUS: 'ACCEPTED', IMPLEMENTATION_IDENTIFIERS: 'state machine target',
   };
   const uiScenario = {
@@ -110,7 +110,7 @@ test('[TEST-TRC-06-001] passing observed UI case cannot promote an explicitly un
     RELATIONS: [{ TYPE: 'Parent', VALUE: 'REQ-UI-006' }, { TYPE: 'File', VALUE: 'app/src/state.test.ts' }],
   };
   const result = buildObligationTrace({
-    requirements: [unimplemented], obligations: [uiObligation], scenarios: [uiScenario],
+    requirements: [acceptedRequirement], obligations: [uiObligation], scenarios: [uiScenario],
     runEvidence: [{ ...candidate, testId: 'TEST-UI-006-001' }],
     expectedRepository: 'yohn-jp/codexia', expectedSourceSha: 'a'.repeat(40),
   });
@@ -124,7 +124,7 @@ test('[TEST-TRC-06-001] passing observed UI case cannot promote an explicitly un
 test('reports missing exact-source evidence for each TEST-ID even when another case passed', () => {
   const missing = { ...scenario, UID: 'TEST-API-002' };
   const result = buildObligationTrace({
-    requirements: [{ ...requirement, TEST_IDS: 'TEST-API-001 TEST-API-002' }],
+    requirements: [requirement],
     obligations: [{ ...obligation, TEST_IDS: 'TEST-API-001 TEST-API-002' }],
     scenarios: [scenario, missing], runEvidence: [candidate],
     expectedRepository: 'yohn-jp/codexia', expectedSourceSha: 'a'.repeat(40),

@@ -44,10 +44,6 @@ ELEMENTS:
     HUMAN_TITLE: Verification identifiers
     TYPE: String
     REQUIRED: False
-  - TITLE: TEST_IDS
-    HUMAN_TITLE: Test IDs
-    TYPE: String
-    REQUIRED: False
   - TITLE: STATEMENT
     HUMAN_TITLE: Statement
     TYPE: String

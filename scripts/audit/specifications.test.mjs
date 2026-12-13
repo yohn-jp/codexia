@@ -158,8 +158,8 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.match(tracePage, /NOT_RUN/u);
     assert.match(tracePage, /SKIPPED/u);
     assert.match(tracePage, /TRACE.html/u, 'StrictDoc standard trace matrix remains directly linked');
-    assert.match(tracePage, /明示: 未実装/u);
-    assert.match(tracePage, /宣言なしを実装済みとは扱いません/u);
+    assert.match(tracePage, /UNMAPPEDは対応義務・実装参照が未接続/u);
+    assert.match(tracePage, /追跡対応は正規ソースと関係から生成し、実装済みや製品適合を意味しません/u);
 
     const staleReference = structuredClone(report);
     staleReference.obligationTrace.rows[0].implementationIdentifiers.push('packages/api/src/missing-implementation.ts: MissingImplementation');
