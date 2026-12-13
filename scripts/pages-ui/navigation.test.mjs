@@ -24,7 +24,7 @@ test('decoratePage uses project-subpath-safe relative assets and destination lin
   assert.match(decorated, /class="cx-pages-page"/);
   assert.match(decorated, /<main id="main-content" tabindex="-1">/);
   assert.match(decorated, /aria-current="page"/);
-  assert.match(decorated, /href="https:\/\/github\.com\/yohn-jp\/codexia\/tree\/main\/docs">設計正本（GitHub）<\/a>/);
+  assert.match(decorated, /href="https:\/\/github\.com\/yohn-jp\/codexia\/tree\/main\/docs">設計正本（GitHub）/);
 });
 
 test('Architecture navigation binds 設計正本（GitHub） to the exact diagram source SHA', () => {
