@@ -154,7 +154,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.ok(!VERIFICATION_GROUPS['types-tests'].includes('requirements-trace'));
   assert.deepEqual(VERIFICATION_GROUPS['types-trace'], ['requirements-trace']);
   assert.equal(VERIFICATION_TASKS.filter(task => task === 'requirements-trace').length, 1);
-  const strictdocSetup = workflow.jobs.types.steps.find(step => step.name === 'Install pinned StrictDoc and Chromium');
+  const strictdocSetup = workflow.jobs.types.steps.find(step => step.run?.includes('scripts/strictdoc/requirements.lock.txt'));
   const traceSelected = "matrix.group == 'trace'";
   assert.equal(strictdocSetup.if, traceSelected);
   for (const [files, expected] of [
@@ -179,8 +179,38 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.match(strictdocSetup.run, /requirements\.lock\.txt/u);
   assert.doesNotMatch(strictdocSetup.run, /(?:-m pip|\/bin\/pip) install/u);
   assert.match(strictdocSetup.run, /playwright install --with-deps --only-shell chromium/u);
-  assert.match(strictdocSetup.run, /wait "\$strictdoc_pid"/u);
-  assert.match(strictdocSetup.run, /strictdoc_status != 0 \|\| browser_status != 0/u);
+  // Exercise the workflow shell without installing either dependency.
+  for (const [strictdoc, chromium] of [
+    [0, 0],
+    [17, 0],
+    [0, 23],
+  ]) {
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        `
+      PATH=/nonexistent
+      bash() { return "$STRICTDOC_EXIT"; }
+      pnpm() { return "$CHROMIUM_EXIT"; }
+      ${strictdocSetup.run}
+    `,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          STRICTDOC_EXIT: String(strictdoc),
+          CHROMIUM_EXIT: String(chromium),
+          RUNNER_TEMP: '/isolated-runner',
+          GITHUB_ENV: '/dev/null',
+        },
+      },
+    );
+    assert.ifError(result.error);
+    assert.equal(result.signal, null);
+    assert.equal(result.status === 0, strictdoc === 0 && chromium === 0, `StrictDoc=${strictdoc}, Chromium=${chromium}: ${result.stderr}`);
+  }
   const python = workflow.jobs.types.steps.find(step => step.uses?.startsWith('actions/setup-python@'));
   assert.equal(python.if, traceSelected);
   assert.ok(python.with['python-version'] || python.with['python-version-file'], 'Python must use a declared toolchain');
@@ -195,10 +225,10 @@ test('the certified graph covers every declared obligation and admits trace-owne
   const apiUnitJob = workflow.jobs.unit;
   assert.equal(apiUnitJob.env.CODEXIA_AUTH_TEST_DATABASE_URL, 'postgres://codexia:codexia@127.0.0.1:5432/codexia_auth_test');
   assert.equal(apiUnitJob.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1');
-  const dbImage = apiUnitJob.steps.find(step => step.name === 'Materialize pinned DB contract restore image');
+  const dbImage = apiUnitJob.steps.find(step => step.id === 'db_contract_image');
   assert.equal(dbImage.if, "matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')");
   assert.equal(dbImage['continue-on-error'], true);
-  const validations = apiUnitJob.steps.find(step => step.name === 'Run selected validations');
+  const validations = apiUnitJob.steps.find(step => step.env?.CODEXIA_CI_DB_CONTRACT_IMAGE);
   assert.equal(validations.env.CODEXIA_CI_DB_CONTRACT_IMAGE, '${{ steps.db_contract_image.outcome }}');
   assert.match(groupRunner, /task === 'db-contract'.*CODEXIA_CI_DB_CONTRACT_IMAGE !== 'success'/u);
   for (const [id, task] of [
@@ -212,8 +242,8 @@ test('the certified graph covers every declared obligation and admits trace-owne
   }
   assert.equal(dbImage.env.image, '${{ needs.plan.outputs.postgres_image }}');
   assert.match(dbImage.run, /podman pull "\$image"/);
-  assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.findIndex(step => step.name === 'Run selected validations'));
-  const authDatabase = apiUnitJob.steps.find(step => step.name === 'Create isolated Better Auth persistence database');
+  assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.indexOf(validations));
+  const authDatabase = apiUnitJob.steps.find(step => step.env?.POSTGRES_CONTAINER);
   assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'");
   assert.equal(authDatabase.env.POSTGRES_CONTAINER, '${{ job.services.postgres.id }}');
   assert.match(authDatabase.run, /createdb -U codexia codexia_auth_test/u);
