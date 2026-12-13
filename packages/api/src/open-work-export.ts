@@ -3,6 +3,7 @@ import type { ReadStream } from 'node:fs';
 import { type FileHandle, mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { OPEN_WORK_EXPORT_BYTES } from '@codexia/contracts';
 import {
   type DocumentId,
   type OpenWorkExportRows,
@@ -16,7 +17,6 @@ import { omitPortableModuleRecord, safeSettings, unresolvedSchema, WorkArchiveEr
 
 export { WorkArchiveError };
 
-export const OPEN_WORK_EXPORT_BYTES = 128 * 1024 * 1024;
 export const OPEN_WORK_EXPORT_GENERATE_MS = 60_000;
 export const OPEN_WORK_EXPORT_SEND_MS = 300_000;
 const MAX_ENTRIES = 32_000;
