@@ -39,15 +39,15 @@ ELEMENTS:
   - TITLE: IMPLEMENTATION_IDENTIFIERS
     HUMAN_TITLE: Implementation identifiers
     TYPE: String
-    REQUIRED: True
+    REQUIRED: False
   - TITLE: VERIFICATION_IDENTIFIERS
     HUMAN_TITLE: Verification identifiers
     TYPE: String
-    REQUIRED: True
+    REQUIRED: False
   - TITLE: TEST_IDS
     HUMAN_TITLE: Test IDs
     TYPE: String
-    REQUIRED: True
+    REQUIRED: False
   - TITLE: STATEMENT
     HUMAN_TITLE: Statement
     TYPE: String
@@ -77,7 +77,7 @@ ELEMENTS:
   - TITLE: IMPLEMENTATION_IDENTIFIERS
     HUMAN_TITLE: Implementation identifiers
     TYPE: String
-    REQUIRED: True
+    REQUIRED: False
   - TITLE: SURFACE_IDENTIFIERS
     HUMAN_TITLE: Surface identifiers
     TYPE: String
@@ -85,7 +85,7 @@ ELEMENTS:
   - TITLE: TEST_IDS
     HUMAN_TITLE: Test IDs
     TYPE: String
-    REQUIRED: True
+    REQUIRED: False
   - TITLE: STATEMENT
     HUMAN_TITLE: Statement
     TYPE: String

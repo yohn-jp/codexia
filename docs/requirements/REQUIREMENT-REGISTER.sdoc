@@ -488,8 +488,6 @@ MID: a6fa24ddd1cfa0669806801115d74834
 UID: OBL-REQ-AUTH-005-O02
 TITLE: OBL-REQ-AUTH-005-O02
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: `owner_oidc_get` はownerに限りactive/candidate概要、revisionと検証状態を返し、秘密値・raw ID tokenを返さずno-storeとする。
 RELATIONS:
 - TYPE: Parent
@@ -502,8 +500,6 @@ MID: 2774a9d1a184f026355d15be2a41480f
 UID: OBL-REQ-AUTH-005-O03
 TITLE: OBL-REQ-AUTH-005-O03
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: `owner_oidc_stage_post` はowner cookie・Origin・CSRF・fresh auth、revision、operation IDとOPERATOR許可issuer境界を検証し、失敗時も従来activeを保持する。
 RELATIONS:
 - TYPE: Parent
@@ -516,8 +512,6 @@ MID: cd5f676bdd41e9a189993b685238d211
 UID: OBL-REQ-AUTH-005-O04
 TITLE: OBL-REQ-AUTH-005-O04
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: `owner_oidc_link_start_post` は正確なcandidate revisionと起動owner session・Better Auth stateに短寿命一回限りlinkを結び、callbackの消費とissuer/sub bindingを同一DBトランザクションで確定する。
 RELATIONS:
 - TYPE: Parent
@@ -530,8 +524,6 @@ MID: ff8207a1dee9ce606efec39ad502632d
 UID: OBL-REQ-AUTH-005-O05
 TITLE: OBL-REQ-AUTH-005-O05
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: `owner_oidc_activate_post` はfresh owner承認と同一candidateのowner検証を要求し、active referenceを原子的に更新する。
 RELATIONS:
 - TYPE: Parent
@@ -544,8 +536,6 @@ MID: cd2a6a4b4a6a0037d890a77328487a6c
 UID: OBL-REQ-AUTH-005-O06
 TITLE: OBL-REQ-AUTH-005-O06
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: `owner_oidc_disable_post` はfresh owner承認とrevisionを検証し、active sign-inを停止して検証済み設定とPasskeyを維持する。
 RELATIONS:
 - TYPE: Parent
@@ -558,8 +548,6 @@ MID: 22c01031f057bd48f16817d55c7ed0a5
 UID: OBL-REQ-AUTH-005-O07
 TITLE: OBL-REQ-AUTH-005-O07
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: `owner_oidc_remove_post` はdisabled/stagedの対象のみを承認付きで削除し、同じownerと独立した利用可能な認証経路を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -1072,8 +1060,8 @@ UID: REQ-EXT-001
 TITLE: REQ-EXT-001
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [Deployment](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[System design](../architecture/SYSTEM-DESIGN.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; deploy/cloudflare/identity-probes.json; deploy/cloudflare/public-protocol-paths.json; OpenTofu/HCL (target, implementation mapping pending)
-VERIFICATION_IDENTIFIERS: scripts/verification/infrastructure/deployment-config.mjs; Provider適格性検証 (target, mapping pending)
+IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; deploy/cloudflare/identity-probes.json; deploy/cloudflare/public-protocol-paths.json; OpenTofu/HCL (design target)
+VERIFICATION_IDENTIFIERS: scripts/verification/infrastructure/deployment-config.mjs; Provider適格性検証 (design target)
 TEST_IDS: TEST-EXT-001-001
 STATEMENT: Edgeの静的UI配信とAPI/Tunnelのルーティングを分け、AccessをCore認可の代わりにしない
 RELATIONS:
@@ -1091,7 +1079,7 @@ MID: 38f8a579218352387edacbee564f0d62
 UID: OBL-REQ-EXT-001-O01
 TITLE: OBL-REQ-EXT-001-O01
 DESIGN_REFERENCE: [Deployment](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[System design](../architecture/SYSTEM-DESIGN.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; OpenTofu/HCL (target, implementation mapping pending)
+IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; OpenTofu/HCL (design target)
 SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareRoute.origin:/api*; iacResource=cloudflareRoute.origin:/health*; iacResource=cloudflareRoute.origin:/mcp*; iacResource=cloudflareRoute.origin:/.well-known/*; iacResource=cloudflareAccess.probe:/api/version; iacResource=cloudflareAccess.probe:/desktop/update-identity.json; iacResource=cloudflareAccess.protocol:/mcp; iacResource=cloudflareAccess.protocol:/.well-known/oauth-protected-resource/api; iacResource=cloudflareAccess.protocol:/.well-known/oauth-authorization-server/api/auth; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/authorize; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/token; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/introspect; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/revoke; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent-context; iacResource=cloudflareAccess.protocol:/api/auth/codexia/auth-methods; iacResource=cloudflareAccess.protocol:/api/auth/get-session; iacResource=cloudflareAccess.protocol:/api/auth/passkey/generate-authenticate-options; iacResource=cloudflareAccess.protocol:/api/auth/passkey/verify-authentication; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/social; iacResource=cloudflareAccess.protocol:/api/auth/callback/workspace-oidc; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/sso; iacResource=cloudflareAccess.protocol:/api/auth/sso/callback/codexia-owner-oidc; iacResource=cloudflareAccess.protocol:/oauth/login; iacResource=cloudflareAccess.protocol:/oauth/consent; iacResource=cloudflareAccess.protocol:/oauth/assets/*
 TEST_IDS: TEST-EXT-001-001
 STATEMENT: Edgeの静的UI配信とAPI/Tunnelのルーティングを分け、AccessをCore認可の代わりにしない
@@ -1162,7 +1150,6 @@ TITLE: REQ-OPS-001
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [Initial deployment](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; auth-runtime.yml
-VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (initial trace ledger has no resolvable test file)
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う。R4〜R6は専用VMローカルのみ。
 RELATIONS:
@@ -1219,8 +1206,6 @@ MID: cb27b407c7973bbd49d24c26765176d7
 UID: OBL-REQ-OPS-001-O02
 TITLE: OBL-REQ-OPS-001-O02
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 独立SSHのVMローカルR4〜R6はGitHub App・Actions・Environment・管理Tunnel SSHを必須にせず、認定済み不変Full成果物と配備先identityを検証し、初回Frontend配備・Passkey登録・Backend activationを順に実行する。
 RELATIONS:
 - TYPE: Parent
@@ -1233,8 +1218,6 @@ MID: 1dd15d998eb7f1350b3d4d54672ba648
 UID: OBL-REQ-OPS-001-O03
 TITLE: OBL-REQ-OPS-001-O03
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 公式cf Device Flowから最小権限・短寿命Account API Tokenを事前取得してOpenTofuに渡し、利用後に失効する。資格値をログやGitへ出さない。
 RELATIONS:
 - TYPE: Parent
@@ -1247,8 +1230,6 @@ MID: c8e6b0c97ba2d35ede30f0fbc6982622
 UID: OBL-REQ-OPS-001-O04
 TITLE: OBL-REQ-OPS-001-O04
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: OpenTofuのpg Backendを同一PostgreSQLクラスタの専用DB/Role/Schema、Unix SocketのSCRAM、公式State/Plan暗号化、DB外の保護鍵で構成し、製品roleとの相互アクセスを拒否する。
 RELATIONS:
 - TYPE: Parent
@@ -1261,8 +1242,6 @@ MID: 2c1d988af5c2ca068a8d45441c492323
 UID: OBL-REQ-OPS-001-O05
 TITLE: OBL-REQ-OPS-001-O05
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: State・鍵喪失時はCloudflare実資源の同一性確認・import・planで回復し、秘密値の再配置が必要なService Tokenのみ承認付きrotation/再発行・疎通後の旧資格失効を行う。専用外部State backupや互換経路を設けない。
 RELATIONS:
 - TYPE: Parent
@@ -1275,8 +1254,6 @@ MID: e04db70924719cd594c7481b87e0f179
 UID: OBL-REQ-OPS-001-O06
 TITLE: OBL-REQ-OPS-001-O06
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
-IMPLEMENTATION_IDENTIFIERS: NOT_ASSIGNED (adopted target; implementation mapping pending)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: Actions復旧時はOpenTofu管理の用途別Service Tokenの秘密値を対応するGitHub Environment Secretsへ直接登録し、読戻しや第三保管先を要求しない。初回ローカル配備の必須条件にしない。
 RELATIONS:
 - TYPE: Parent
@@ -1342,7 +1319,6 @@ TITLE: REQ-OPS-003
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [Backup](../deployment/BACKUP.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `deploy/backup/s3_transfer.py`, `deploy/ansible/restore-drill.yml
-VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (initial trace ledger has no resolvable test file)
 TEST_IDS: TEST-OPS-003-001
 STATEMENT: >>>
 バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
@@ -1377,7 +1353,6 @@ UID: OBL-REQ-OPS-003-O02
 TITLE: OBL-REQ-OPS-003-O02
 DESIGN_REFERENCE: [Backup](../deployment/BACKUP.sdoc)、[Backup console contract](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: S3BackupTransfer.upload_artifact`, `S3BackupTransfer.download_artifact`, `restore-drill.yml
-TEST_IDS: NOT_ASSIGNED
 STATEMENT: S3互換ストレージへのage暗号化済みバックアップの転送、検証、取得、および隔離復元をサポートする。
 RELATIONS:
 - TYPE: Parent
@@ -1490,7 +1465,6 @@ TITLE: REQ-QUAL-001
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [Test architecture](../verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)
 IMPLEMENTATION_IDENTIFIERS: tests/e2e/; tests/integration/; packages/配下test
-VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (initial trace ledger has no resolvable test file)
 TEST_IDS: TEST-QUAL-001-001
 STATEMENT: テストは契約の正常/異常/境界と実DB/API/UI/hostを分け、モックでは境界統合を証明しない
 RELATIONS:
@@ -1520,7 +1494,6 @@ TITLE: REQ-QUAL-002
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: .github/workflows/verify.yml; scripts/ci/impact/plan.mjs
-VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (initial trace ledger has no resolvable test file)
 TEST_IDS: TEST-QUAL-002-001
 STATEMENT: CIは選択タスク、exact-source、成果物IDと必須gateを証明し、未実行/欠落をPASSとしない
 RELATIONS:
@@ -1555,8 +1528,6 @@ TITLE: REQ-QUAL-003
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [UX contract](../design/UX-CONTRACT.sdoc)、[Performance](../performance/PERFORMANCE-MEASUREMENT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: scripts/performance/
-VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (initial trace ledger has no resolvable test file)
-TEST_IDS: NOT_ASSIGNED (no standalone TEST-ID exists in the initial trace ledger)
 STATEMENT: INP p75、CLS p75の品質目安に加え、原稿入力・保存・復旧の別々の実測で評価する
 RELATIONS:
 - TYPE: File
@@ -1570,7 +1541,6 @@ UID: OBL-REQ-QUAL-003-O01
 TITLE: OBL-REQ-QUAL-003-O01
 DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)、[Performance](../performance/PERFORMANCE-MEASUREMENT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: UNMAPPED (candidate source file not identified)
-TEST_IDS: NOT_ASSIGNED (no standalone TEST-ID exists in the initial trace ledger)
 STATEMENT: INP p75、CLS p75の品質目安に加え、原稿入力・保存・復旧の別々の実測で評価する
 RELATIONS:
 - TYPE: Parent
@@ -2499,8 +2469,6 @@ TITLE: REQ-DATA-005
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: JobHistoryStore; RecentActivityStore; PostgreSQL persistence and approved declarative schema updates; Quadlet volume lifecycle (design target)
-VERIFICATION_IDENTIFIERS: NOT_ASSIGNED (future acceptance scenarios in owning design)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 復旧に必要な確定済みサーバーアプリケーション状態を単一PostgreSQLクラスタに集約し、DB外のアプリケーション領域は再生成可能なデータまたは一時領域に限定する。初回本番運用受入に先行し、旧データのない正規新規構築で完成させる。
 RELATIONS:
 - TYPE: File
@@ -2512,7 +2480,6 @@ UID: OBL-REQ-DATA-005-O01
 TITLE: OBL-REQ-DATA-005-O01
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/; packages/api/src/backup-console-store.ts (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 全runtime profileの永続状態を棚卸しし、作品、認証、ユーザー状態、運用記録を単一クラスタに保存する。スキーマ・role・owner/project境界を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2524,7 +2491,6 @@ UID: OBL-REQ-DATA-005-O02
 TITLE: OBL-REQ-DATA-005-O02
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/job-history-store.ts: JobHistoryStore (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: ジョブ、結果、通知、既読と状態遷移を原子的に確定し、既存の状態・保持・中断契約を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2536,7 +2502,6 @@ UID: OBL-REQ-DATA-005-O03
 TITLE: OBL-REQ-DATA-005-O03
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/recent-activity-store.ts: RecentActivityStore (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: Recent Activityのcursorとwriter/page順序を同一DBトランザクションで更新し、競合と遅延応答で新しい状態を失わない。
 RELATIONS:
 - TYPE: Parent
@@ -2548,7 +2513,6 @@ UID: OBL-REQ-DATA-005-O04
 TITLE: OBL-REQ-DATA-005-O04
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/; deploy/quadlet/codexia-api.container (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 正規新規構築で空のDBを初期化し、旧history・旧ファイル移行、dual-write、互換分岐を設けない。既存または不明なデータは無変更停止し、DB障害時の代替ファイル書込みを禁止する。DB専用受入後に旧ストア・volume・保守CLIを廃止する。
 RELATIONS:
 - TYPE: Parent
@@ -2560,7 +2524,6 @@ UID: OBL-REQ-DATA-005-O05
 TITLE: OBL-REQ-DATA-005-O05
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh; deploy/ansible/restore-drill.yml (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 独立保全されたDB、再配備した構成/秘密情報、空の派生cacheだけで新規VMの確定済み状態を復旧できることを実証する。初回本番運用受入に先行し、単一のpg_dump＋age＋S3保全経路で証明する。PITR・旧形式の予防的互換処理は対象外。既存保全物の削除は許可しない。
 RELATIONS:
 - TYPE: Parent
@@ -2610,7 +2573,6 @@ UID: OBL-REQ-DATA-006-O03
 TITLE: OBL-REQ-DATA-006-O03
 DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/open-work-export.ts; packages/api/src/open-work-export-v1.schema.json
-TEST_IDS: NOT_ASSIGNED (独立した全種別・参照照合が未割当)
 STATEMENT: Knowledge、Evidence、Assertion、未解決参照、許可された作者所有module recordsを構造化出力し、参照の真正な対応を保持する。
 RELATIONS:
 - TYPE: Parent
@@ -2699,7 +2661,6 @@ UID: OBL-REQ-DATA-002-O04
 TITLE: OBL-REQ-DATA-002-O04
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/; deploy/postgres/010-create-app-role.sh (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 実runtimeログインによるimmutable Revisionと確定receiptのUPDATE/DELETE/TRUNCATE、trigger変更・無効化を拒否し、正規の新Revision作成と読取を許可する。
 RELATIONS:
 - TYPE: Parent
@@ -2711,7 +2672,6 @@ UID: OBL-REQ-DATA-004-O02
 TITLE: OBL-REQ-DATA-004-O02
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: deploy/postgres/010-create-app-role.sh; packages/persistence-postgres/src/schema.ts (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: runtimeログインはDB・schema・tableの所有権、DDL、所有者へのSET ROLE、grant、release binding改変を持たない。正規初期化とbinding照合は別権限で成立する。
 RELATIONS:
 - TYPE: Parent
@@ -2723,7 +2683,6 @@ UID: OBL-REQ-API-002-O03
 TITLE: OBL-REQ-API-002-O03
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.ts; packages/api/src/persistence-routes.ts (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 書込のlock／statement／idle待機を有限にし、timeoutや接続断後のrollback、接続解放、同一IDでの再送とreceipt照合を実DBで証明する。
 RELATIONS:
 - TYPE: Parent
@@ -2735,7 +2694,6 @@ UID: OBL-REQ-AUTH-002-O02
 TITLE: OBL-REQ-AUTH-002-O02
 DESIGN_REFERENCE: docs/architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/; packages/api/src/server.ts (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 全Operationの明示principal・effect・project bindingを生成metadataと中央admissionで強制し、未知policy・越権・別project・作者専用操作を独立認可行列で拒否する。
 RELATIONS:
 - TYPE: Parent
@@ -2747,7 +2705,6 @@ UID: OBL-REQ-API-001-O02
 TITLE: OBL-REQ-API-001-O02
 DESIGN_REFERENCE: docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/; packages/api/src/server.ts (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: Codexia所有JSON成功応答のschema例外を廃止し、宣言外private fieldの不露出と正規生成clientとの整合を実APIで証明する。7操作の200応答是正を含む全operationの契約収束を、正式リリース前の単一契約として行う。
 RELATIONS:
 - TYPE: Parent
@@ -2759,7 +2716,6 @@ UID: OBL-REQ-API-001-O03
 TITLE: OBL-REQ-API-001-O03
 DESIGN_REFERENCE: docs/architecture/API-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/better-auth.ts (target candidate); packages/api/src/better-auth/passkey.ts (target candidate); packages/api/src/better-auth/auth-plugins.ts (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 公開認証入口の有限body上限、濫用時制御、正常OAuth/Passkeyを既存SDK・edgeを含めて検証する。未確認のedge緩和を成功としない。
 RELATIONS:
 - TYPE: Parent
@@ -2771,7 +2727,6 @@ UID: OBL-REQ-UI-002-O03
 TITLE: OBL-REQ-UI-002-O03
 DESIGN_REFERENCE: docs/design/UX-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: Desktop journalの永続化要求の結果と容量／書込失敗を観測し、拒否・未対応時に保護の限界を表示し、DB確定を偽装しない。
 RELATIONS:
 - TYPE: Parent
@@ -2783,7 +2738,6 @@ UID: OBL-REQ-UI-002-O04
 TITLE: OBL-REQ-UI-002-O04
 DESIGN_REFERENCE: docs/design/INTERACTION-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts; app/src/application/ (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 同一owner/project/documentのWeb Locksによるwriter排他、複数タブ、close/reload/crash後の安全な再取得と原稿保持を実ブラウザで証明する。
 RELATIONS:
 - TYPE: Parent
@@ -2795,7 +2749,6 @@ UID: OBL-REQ-OPS-002-O02
 TITLE: OBL-REQ-OPS-002-O02
 DESIGN_REFERENCE: docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc
 IMPLEMENTATION_IDENTIFIERS: .github/workflows/backend-deployment-handoff.yml; scripts/deployment/ (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 認定対象とoperation intentの重複通知で本番副作用を重複させず、同一SHAの正当な再試行／復旧、未知状態の停止、適用済みno-opを証明する。
 RELATIONS:
 - TYPE: Parent
@@ -2807,7 +2760,6 @@ UID: OBL-REQ-QUAL-002-O02
 TITLE: OBL-REQ-QUAL-002-O02
 DESIGN_REFERENCE: docs/verification/CI-CD.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/ci/evidence/; scripts/ci/certification/ (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 証拠の共通validationとsource-bound入力閉包を統合し、異source・欠落・改変・古いattemptを拒否し、既存認定能力と実測結果を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2819,7 +2771,6 @@ UID: OBL-REQ-QUAL-003-O02
 TITLE: OBL-REQ-QUAL-003-O02
 DESIGN_REFERENCE: docs/performance/PERFORMANCE-MEASUREMENT.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/performance/ (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: INP/CLSを正しい観測定義で計測し、field p75とlab proxy、Windows Chromium実機とLinux CI、未計測を区別する。
 RELATIONS:
 - TYPE: Parent
@@ -2831,7 +2782,6 @@ UID: OBL-REQ-QUAL-003-O03
 TITLE: OBL-REQ-QUAL-003-O03
 DESIGN_REFERENCE: docs/performance/PERFORMANCE-MEASUREMENT.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/performance/; tests/e2e/ (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
 STATEMENT: 日本語入力・caret/focus、journal-to-receipt、offline/応答不明、reload/crash復旧を別々に測定し、sourceと環境に結び付ける。
 RELATIONS:
 - TYPE: Parent
@@ -2843,8 +2793,7 @@ UID: OBL-REQ-TRACE-001-O10
 TITLE: OBL-REQ-TRACE-001-O10
 DESIGN_REFERENCE: docs/verification/TRACEABILITY-REGISTER.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/; scripts/ci/evidence/ (target candidate)
-TEST_IDS: NOT_ASSIGNED (implementation and test mapping pending)
-STATEMENT: 同一sourceのTEST-ID discoveryを共通化し、生成artifact側の実行証拠を要求別に追跡する。手書きEXACT_RUN_REFERENCEはNOT_RUNのまま維持する。
+STATEMENT: 同一sourceのTEST-ID discoveryを共通化し、実行証拠を正規レポートから要求別に投影する。時点値を要求カノンへ書き戻さない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
