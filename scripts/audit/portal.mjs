@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approved-openapi.mjs';
 import { LIKEC4_OPERATIONS_VIEW_ID, LIKEC4_SOURCE_PATH, LIKEC4_VERSION, LIKEC4_VIEW_ID } from '../architecture/contract.mjs';
 import { LIKEC4_PUBLIC_BUNDLE, LIKEC4_PUBLIC_LICENSE } from '../architecture/webcomponent.mjs';
+import { inspectHtml } from '../shared/html-document.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
@@ -543,24 +544,15 @@ function verifyOutputs(directory, outputs, allowed, extra = []) {
   return names;
 }
 
-function assertFragment(target, fragmentsByPath) {
-  if (!target.fragment) return;
-  let anchors = fragmentsByPath.get(target.path);
-  if (!anchors) {
-    const content = readPageFile(target.path, 'utf8');
-    anchors = new Set();
-    for (const match of content.matchAll(/\b(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
-      anchors.add(match[1] ?? match[2]);
-    }
-    fragmentsByPath.set(target.path, anchors);
+function inspectPage(path, pagesByPath) {
+  if (!pagesByPath.has(path)) pagesByPath.set(path, inspectHtml(readPageFile(path, 'utf8')));
+  return pagesByPath.get(path);
+}
+
+function assertFragment(target, pagesByPath) {
+  if (target.fragment) {
+    assert.ok(inspectPage(target.path, pagesByPath).anchors.has(target.fragment), 'Internal HTML fragment target is missing');
   }
-  if (anchors.has(target.fragment)) return;
-  // The original literal matcher also accepts overlapping matches inside quoted text.
-  // Retain it for index misses without retaining the complete HTML of every target.
-  const content = readPageFile(target.path, 'utf8');
-  const fragment = target.fragment.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  assert.ok(new RegExp(`(?:\\bid|\\bname)\\s*=\\s*(["'])${fragment}\\1`, 'u').test(content), 'Internal HTML fragment target is missing');
-  anchors.add(target.fragment);
 }
 
 export function generate(siteDir, sourceSha, originValue) {
@@ -668,7 +660,7 @@ function verifyAuditArtifacts(site, audit) {
   return { readySnapshots, readyReviews };
 }
 
-function validateRegistry(site, manifest, audit, origin, fragmentsByPath) {
+function validateRegistry(site, manifest, audit, origin, pagesByPath) {
   const base = [
     '/',
     '/requirements/html/',
@@ -741,7 +733,7 @@ function validateRegistry(site, manifest, audit, origin, fragmentsByPath) {
     for (const link of item.internalLinks) {
       const local = localTarget(site, target, link, origin);
       assert.ok(local && existsSync(local.path), 'Registered internal link is missing');
-      assertFragment(local, fragmentsByPath);
+      assertFragment(local, pagesByPath);
     }
   }
   const requirements = manifest.routes.find(item => item.route === '/requirements/html/');
@@ -1102,16 +1094,15 @@ export function verify(siteDir, originValue) {
   );
   const audit = JSON.parse(readFileSync(join(site, 'manifest.json'), 'utf8'));
   verifyAuditArtifacts(site, audit);
-  const fragmentsByPath = new Map();
-  validateRegistry(site, manifest, audit, origin, fragmentsByPath);
+  const pagesByPath = new Map();
+  validateRegistry(site, manifest, audit, origin, pagesByPath);
   for (const { absolute, rel } of files) {
     if (!/\.html?$/iu.test(rel)) continue;
-    const html = readFileSync(absolute, 'utf8');
-    for (const match of html.matchAll(/\b(?:href|src)\s*=\s*(["'])(.*?)\1/giu)) {
-      const target = localTarget(site, absolute, match[2], origin);
+    for (const href of inspectPage(absolute, pagesByPath).references) {
+      const target = localTarget(site, absolute, href, origin);
       if (target) {
-        assert.ok(existsSync(target.path), `Broken internal link in generated HTML: ${rel} ${match[2]}`);
-        assertFragment(target, fragmentsByPath);
+        assert.ok(existsSync(target.path), `Broken internal link in generated HTML: ${rel} ${href}`);
+        assertFragment(target, pagesByPath);
       }
     }
   }
