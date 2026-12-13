@@ -25,7 +25,6 @@ import { JobInbox } from '../components/JobInbox';
 import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
-import type { DocumentEvidenceState } from '../editor/evidence';
 import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, ManuscriptPosition } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
 import { loadWritingResume } from '../resume/continueCandidates';
@@ -39,7 +38,7 @@ import { Button } from '../ui/Button';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
 import { availableModulePanels } from './AvailableModulePanels';
-import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
+import { readWorkspaceEvidence, type WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
 import {
@@ -64,6 +63,7 @@ import { type ContinuePosition, type ContinueRequest, type EvidenceJump, Manuscr
 import { OutlinePanelSection } from './panels/OutlinePanelSection';
 import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog';
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
+import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { workspaceSelectionPath, writeWorkspaceSelection } from './selection';
 import {
@@ -82,7 +82,7 @@ import { useRevisionHistory } from './useRevisionHistory';
 import { useWorkCreation } from './useWorkCreation';
 import { useWorkTransfer } from './useWorkTransfer';
 
-type ActiveDocument = PersistenceActiveDocument<DocumentEvidenceState>;
+type ActiveDocument = PersistenceActiveDocument<WorkspaceEvidence>;
 
 type RevisionChange = { kind: 'discard' } | { kind: 'restore'; source: DocumentRevision };
 type RevisionConfirmation = RevisionChange & { current: ActiveDocument };
@@ -233,8 +233,16 @@ export function PersistenceWorkspace({
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
   const documentEvidence = useDocumentEvidence(
     coordinator,
-    active ? { projectId: active.document.projectId, documentId: active.document.id } : null,
+    active
+      ? {
+          projectId: active.document.projectId,
+          documentId: active.document.id,
+          revisionId: active.revision.id,
+          saved: active.savedEvidence,
+        }
+      : null,
     sessionBlocked,
+    readWorkspaceEvidence,
   );
   const { reload: reloadEvidence } = documentEvidence;
   const revisionHistory = useRevisionHistory(coordinator, project?.id ?? '', sessionBlocked);
@@ -1312,6 +1320,7 @@ export function PersistenceWorkspace({
         saveProjection={saveProjection}
         hasConflict={hasConflict}
         selectedEvidenceId={selectedEvidenceId}
+        documentEvidence={documentEvidence}
         openNodeEvidence={openNodeEvidence}
       />
       <EvidenceSection

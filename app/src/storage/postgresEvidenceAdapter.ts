@@ -1,5 +1,5 @@
 import type { RevisionId } from '@codexia/persistence-contracts';
-import { api } from '../api';
+import { api, type PersistenceAnchorView } from '../api';
 import {
   applyTextChanges,
   composeTextChanges,
@@ -18,13 +18,16 @@ export function createPostgresEditorEvidenceAdapter() {
     async read(
       { projectId, documentId, revisionId, markdown }: EditorEvidenceIdentity,
       signal: AbortSignal,
-    ): Promise<EditorEvidenceSnapshot> {
+    ): Promise<{ snapshot: EditorEvidenceSnapshot; savedAnchors: PersistenceAnchorView[] | null }> {
       const read = await api.persistenceDocument(projectId, documentId, signal, revisionId);
-      if (!read.revision) throw new Error('PostgreSQL にこの原稿Revisionがありません。');
+      if (read.revision?.id !== revisionId || read.revision.projectId !== projectId || read.revision.documentId !== documentId) {
+        throw new Error('PostgreSQL にこの原稿Revisionがありません。');
+      }
       if (markdown !== undefined && read.revision.markdown !== markdown) {
-        return { revisionId: read.revision.id, markdown: read.revision.markdown, blocks: [], anchors: [] };
+        return { snapshot: { revisionId, markdown: read.revision.markdown, blocks: [], anchors: [] }, savedAnchors: null };
       }
       const evidence = await api.persistenceDocumentAnchors(projectId, documentId, read.revision.id, signal);
+      if (evidence.revisionId !== revisionId) throw new Error('PostgreSQL の根拠が原稿Revisionと一致しません。');
       const blocks = parseMarkdownBlocks(
         read.revision.markdown,
         (() => {
@@ -81,7 +84,7 @@ export function createPostgresEditorEvidenceAdapter() {
           } satisfies TextAnchor,
         ];
       });
-      return { revisionId: read.revision.id, markdown: read.revision.markdown, blocks, anchors };
+      return { snapshot: { revisionId, markdown: read.revision.markdown, blocks, anchors }, savedAnchors: evidence.anchors };
     },
 
     async save(

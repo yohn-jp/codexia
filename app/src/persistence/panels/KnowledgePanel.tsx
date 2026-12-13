@@ -58,6 +58,7 @@ export function KnowledgeSection({
   saveProjection,
   hasConflict,
   selectedEvidenceId,
+  documentEvidence,
   openNodeEvidence,
 }: {
   idPrefix: string;
@@ -72,9 +73,11 @@ export function KnowledgeSection({
   saveProjection: WorkspaceSaveProjection;
   hasConflict: boolean;
   selectedEvidenceId: string;
+  documentEvidence: Pick<DocumentEvidence, 'savedAnchors' | 'issue' | 'reload' | 'ensureRevision' | 'reloadAfterNodeConfirmation'>;
   openNodeEvidence: (item: NodeEvidenceTarget) => Promise<void>;
 }) {
   const { nodes, nodeId, selectedNode } = knowledge;
+  const document = active?.document.projectId === selectedNode?.projectId ? active?.document : undefined;
   return (
     <section className={knowledgeStyle.panel}>
       <h2 className={knowledgeStyle.heading}>作品内の知識</h2>
@@ -217,7 +220,14 @@ export function KnowledgeSection({
               </small>
             </button>
             {node.status === 'proposed' && (
-              <Button tone="outline" size="control" type="button" onClick={() => void knowledge.confirm(node)}>
+              <Button
+                tone="outline"
+                size="control"
+                type="button"
+                onClick={async () => {
+                  if (await knowledge.confirm(node)) await documentEvidence.reloadAfterNodeConfirmation(node.projectId, node.id);
+                }}
+              >
                 内容を確認して確定
               </Button>
             )}
@@ -258,14 +268,19 @@ export function KnowledgeSection({
           nodes={nodes}
           draft={knowledge.draft}
           onDraftChange={knowledge.updateDraft}
-          documentId={active?.document.id}
-          revisionId={active?.revision.id}
+          documentId={document?.id}
+          revisionId={document ? active?.revision.id : undefined}
           clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
           selectedEvidenceId={selectedEvidenceId ?? ''}
-          evidenceLoadKey={active?.evidenceLoadKey ?? 0}
+          anchors={document ? documentEvidence.savedAnchors : []}
+          anchorsError={document ? (documentEvidence.issue?.message ?? '') : ''}
+          ensureRevision={documentEvidence.ensureRevision}
           onOpenEvidence={item => void openNodeEvidence(item)}
           onDataChanged={() => knowledge.refresh({ projectId: selectedNode.projectId })}
-          onChanged={() => knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id })}
+          onChanged={() => {
+            knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id });
+            void documentEvidence.reload({ projectId: selectedNode.projectId });
+          }}
           detail={knowledge.detail}
           linked={knowledge.linkedEvidence ?? []}
           readError={knowledge.detailError || knowledge.evidenceError}

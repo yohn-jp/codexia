@@ -113,7 +113,9 @@ export function ManuscriptView({
           onEvidenceRangeResult={onEvidenceRangeResult}
           onEvidenceChange={evidence => {
             const current = coordinator.readSession();
-            if (current?.document.id === active.document.id) coordinator.replaceEvidence(current.document.id, evidence);
+            if (current?.document.id === active.document.id) {
+              coordinator.replaceEvidence(current.document.id, { ...current.evidence, editor: evidence });
+            }
           }}
           labelledBy={`${idPrefix}-pg-manuscript-label`}
           placeholder="物語の続きを書く"

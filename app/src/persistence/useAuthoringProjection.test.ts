@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ActiveDocument } from '../application/persistence-save-state';
-import type { DocumentEvidenceState } from '../editor/evidence';
+import type { WorkspaceEvidence } from './saved-evidence';
 import { createHeadingsSnapshot, createStructureSnapshot } from './useAuthoringProjection';
 
-type Active = ActiveDocument<DocumentEvidenceState>;
+type Active = ActiveDocument<WorkspaceEvidence>;
 
 function active(overrides: Partial<Active> = {}): Active {
   return {
@@ -15,7 +15,7 @@ function active(overrides: Partial<Active> = {}): Active {
     markdown: '# One\n',
     generation: 0,
     remoteHead: null,
-    evidence: { anchors: [] },
+    evidence: { editor: { anchors: [] }, saved: null },
     evidenceLoadKey: 0,
     ...overrides,
   } as unknown as Active;
@@ -50,13 +50,17 @@ test('the structure keeps its reference while only the text, generation and evid
 
 test('the structure changes with the document, the revision, the remote head and the evidence load key', () => {
   const base = active();
+  const saved = { projectId: base.document.projectId, documentId: base.document.id, revisionId: base.revision.id, anchors: [] };
+  base.evidence.saved = saved;
   const source = store(base);
   const read = createStructureSnapshot(source);
   const first = read();
+  assert.equal(first?.savedEvidence, saved);
   source.set({ ...base, revision: { ...base.revision, id: 'rev-2' } } as Active);
   const second = read();
   assert.ok(second);
   assert.notEqual(second, first);
+  assert.equal(second.savedEvidence, null);
   source.set({ ...base, revision: second.revision, evidenceLoadKey: 1 } as Active);
   const third = read();
   assert.notEqual(third, second);

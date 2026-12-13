@@ -2,9 +2,9 @@ import { useMemo, useSyncExternalStore } from 'react';
 import type { PersistenceSaveSnapshot } from '../application/persistence-save-machine';
 import { type PersistenceSaveProjection, selectPersistenceSaveProjection } from '../application/persistence-save-machine';
 import type { ActiveDocument } from '../application/persistence-save-state';
-import type { DocumentEvidenceState } from '../editor/evidence';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { extractMarkdownHeadings, type MarkdownHeading } from './markdownOutline';
+import { savedEvidenceFor, type WorkspaceEvidence } from './saved-evidence';
 
 /**
  * Views of the coordinator's session projection for the display layer. The coordinator publishes the open document
@@ -13,13 +13,16 @@ import { extractMarkdownHeadings, type MarkdownHeading } from './markdownOutline
  * the components that show it and nothing else. None of them holds state of its own.
  */
 
-type ActiveProjection = ActiveDocument<DocumentEvidenceState>;
+type ActiveProjection = ActiveDocument<WorkspaceEvidence>;
 
 /** The open document without what editing changes: its text, edit generation and the evidence that follows the text. */
-export type ActiveStructure = Omit<ActiveProjection, 'markdown' | 'textChanges' | 'generation' | 'evidence'>;
+export type ActiveStructure = Omit<ActiveProjection, 'markdown' | 'textChanges' | 'generation' | 'evidence'> & {
+  savedEvidence: WorkspaceEvidence['saved'];
+};
 
-function structureOf({ document, revision, baseRevisionId, baseMarkdown, remoteHead, evidenceLoadKey }: ActiveProjection): ActiveStructure {
-  return { document, revision, baseRevisionId, baseMarkdown, remoteHead, evidenceLoadKey };
+function structureOf(active: ActiveProjection): ActiveStructure {
+  const { document, revision, baseRevisionId, baseMarkdown, remoteHead, evidenceLoadKey } = active;
+  return { document, revision, baseRevisionId, baseMarkdown, remoteHead, evidenceLoadKey, savedEvidence: savedEvidenceFor(active) };
 }
 
 function sameStructure(left: ActiveStructure | null, right: ActiveStructure | null): boolean {
@@ -30,7 +33,8 @@ function sameStructure(left: ActiveStructure | null, right: ActiveStructure | nu
     left.baseRevisionId === right.baseRevisionId &&
     left.baseMarkdown === right.baseMarkdown &&
     left.remoteHead === right.remoteHead &&
-    left.evidenceLoadKey === right.evidenceLoadKey
+    left.evidenceLoadKey === right.evidenceLoadKey &&
+    left.savedEvidence === right.savedEvidence
   );
 }
 
