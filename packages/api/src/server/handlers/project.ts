@@ -6,7 +6,7 @@ import { httpContractHeaderName } from '../../http-contract.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
-import { boundedInt, httpFailure, isHttpFailure, isPostgresRevisionId, isRecord, MAX_SNAPSHOT_BYTES } from '../http-support.js';
+import { boundedInt, httpFailure, isHttpFailure, isPostgresRevisionId, isRecord, MAX_SNAPSHOT_BYTES, requirePathParam } from '../http-support.js';
 import type { ProjectAccess } from '../project-access.js';
 import { isVisibleProposal, optionalSnapshot, parseRecentActivityInput } from '../request-input.js';
 import { createScratch } from '../scratch.js';
@@ -183,7 +183,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       return;
     },
     project_scene_get: async ({ params, query, projectId, json }) => {
-      const sceneId = params.sceneId!;
+      const sceneId = requirePathParam(params, 'sceneId');
       const selected = optionalSnapshot(query, projectId);
       json(200, await store.readSceneSnapshot(projectId, sceneId, selected.pinned));
       return;
@@ -191,7 +191,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
     project_proposal_get: async ({ params, projectId, canReviewPrivateChangeSets, json }) => {
       if (!store.getProposal)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
-      const proposal = await store.getProposal(projectId, params.proposalId!);
+      const proposal = await store.getProposal(projectId, requirePathParam(params, 'proposalId'));
       if (!proposal || !isVisibleProposal(proposal, canReviewPrivateChangeSets))
         throw httpFailure(404, 'PROPOSAL_NOT_FOUND', 'Proposal not found');
       json(200, proposal);
@@ -203,17 +203,17 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       const selected = optionalSnapshot(query, projectId);
       const sceneId = query.get('sceneId') ?? undefined;
       if (sceneId !== undefined && (!sceneId || sceneId.length > 256)) throw httpFailure(400, 'INVALID_ID', 'Scene identifier is invalid');
-      json(200, await store.listManuscriptSnapshots(projectId, params.manuscriptId!, sceneId, selected.pinned));
+      json(200, await store.listManuscriptSnapshots(projectId, requirePathParam(params, 'manuscriptId'), sceneId, selected.pinned));
       return;
     },
     manuscript_snapshot_get: async ({ params, query, projectId, json }) => {
       if (!store.readManuscriptSnapshot)
         throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
       const selected = optionalSnapshot(query, projectId);
-      const snapshotId = params.snapshotId!;
+      const snapshotId = requirePathParam(params, 'snapshotId');
       if (!isPostgresRevisionId(snapshotId))
         throw httpFailure(400, 'INVALID_SNAPSHOT', 'Manuscript revision ID must be a canonical PostgreSQL revision UUID');
-      const result = await store.readManuscriptSnapshot(projectId, snapshotId, params.manuscriptId!, undefined, selected.pinned);
+      const result = await store.readManuscriptSnapshot(projectId, snapshotId, requirePathParam(params, 'manuscriptId'), undefined, selected.pinned);
       if (!result)
         throw httpFailure(
           404,
@@ -272,9 +272,10 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
               ? /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):([1-9][0-9]{0,15})$/u.exec(header)
               : null;
           const sequence = Number(match?.[2]);
-          if (!match || !Number.isSafeInteger(sequence))
+          const writer = match?.[1];
+          if (writer === undefined || !Number.isSafeInteger(sequence))
             throw httpFailure(400, 'INVALID_RECENT_ACTIVITY', 'Recent activity order is invalid');
-          order = { writer: match[1]!, sequence };
+          order = { writer, sequence };
         }
         json(200, { items: await recentActivity.upsert(activityAuthorScope, projectId, input, order) });
         return;

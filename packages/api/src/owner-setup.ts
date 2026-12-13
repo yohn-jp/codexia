@@ -87,6 +87,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
   ) {
     throw new Error('Setup requires the production origin, no existing owner, and distinct preapproved iOS and introspection clients');
   }
+  const iosClientId = ios;
 
   const app = Fastify({ bodyLimit: 128 * 1024, logger: false, exposeHeadRoutes: false, schemaController: httpContractSchemaController });
   // The setup wire contract is generated from TypeSpec just like the normal API.
@@ -155,7 +156,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
 
   async function clientsReady(ownerId: string) {
     try {
-      await provisionSetupOAuthClients(auth, clientId, new Headers(), ownerId, { ios: ios!, introspection }, httpFixture, true);
+      await provisionSetupOAuthClients(auth, clientId, new Headers(), ownerId, { ios: iosClientId, introspection }, httpFixture, true);
       return true;
     } catch {
       return false;
@@ -187,7 +188,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
           clientId,
           new Headers({ cookie, origin: origin.origin }),
           ownerId,
-          { ios: ios!, introspection },
+          { ios: iosClientId, introspection },
           httpFixture,
         );
       } finally {

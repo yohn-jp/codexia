@@ -52,7 +52,7 @@ function assertJsonbTextIsRepresentable(value: JsonObject): void {
   // PostgreSQL JSONB rejects NUL and unpaired surrogates in both keys and values.
   const hasUnsupportedText = (text: string): boolean => {
     for (const character of text) {
-      const code = character.codePointAt(0)!;
+      const code = character.codePointAt(0) ?? 0;
       if (code === 0 || (code >= 0xd800 && code <= 0xdfff)) return true;
     }
     return false;

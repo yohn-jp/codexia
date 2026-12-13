@@ -51,6 +51,7 @@ export function readBetterAuthMigrationConfig(requireOwner = true): BetterAuthRu
         }
       : undefined;
   const configuredOwner = readCodexiaEnvironment('OAUTH_OWNER_SUBJECT')?.trim();
+  const apiAudience = readCodexiaEnvironment('API_AUDIENCE');
   if (requireOwner && !passkeyBootstrap && !configuredOwner) requiredSetting('OAUTH_OWNER_SUBJECT');
   return {
     databaseUrl: requiredSetting('AUTH_DATABASE_URL'),
@@ -65,7 +66,7 @@ export function readBetterAuthMigrationConfig(requireOwner = true): BetterAuthRu
       .split(',')
       .map(value => value.trim())
       .filter(Boolean),
-    ...(readCodexiaEnvironment('API_AUDIENCE') ? { apiAudience: readCodexiaEnvironment('API_AUDIENCE')! } : {}),
+    ...(apiAudience ? { apiAudience } : {}),
     ...(passkeyBootstrap ? { passkeyBootstrap } : {}),
   };
 }

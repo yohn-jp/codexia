@@ -669,18 +669,21 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
           status: relation.status,
           expectedVersion: null,
         });
-      for (const anchor of archive.evidence.anchors)
+      for (const anchor of archive.evidence.anchors) {
+        const revisionId = newRevisionByDocument.get(anchor.documentId);
+        if (!revisionId) throw new Error(`Archived anchor ${anchor.id} references a document without an imported revision`);
         await tx.saveEvidenceAnchor({
           projectId: project.id,
           id: anchor.id as EvidenceId,
           documentId: anchor.documentId as DocumentId,
-          revisionId: newRevisionByDocument.get(anchor.documentId)!,
+          revisionId,
           fromUtf16: anchor.fromUtf16,
           toUtf16: anchor.toUtf16,
           quoteSha256: anchor.quoteSha256,
           status: anchor.status,
           expectedVersion: null,
         });
+      }
       for (const mention of archive.evidence.mentions)
         await tx.saveMentionLink({
           projectId: project.id,

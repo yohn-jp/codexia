@@ -482,7 +482,8 @@ async function admitJob(client: PoolClient, entry: StoredJob): Promise<void> {
   const reserve = entry.kind === 'domain' ? DOMAIN_RESERVATION_BYTES : WORKER_RESERVATION_BYTES;
   const retained = isFinalStatus(entry.job.status) ? recordBytes(entry) : null;
   const counted = (retained ?? reserve) + 1;
-  const left = (await client.query<{ n: number; total: number }>(JOB_EVICT_SQL, [counted])).rows[0]!;
+  const [left] = (await client.query<{ n: number; total: number }>(JOB_EVICT_SQL, [counted])).rows;
+  if (!left) throw new Error('Job history eviction returned no totals');
   if (left.n > MAX_RETAINED_JOBS || left.total > MAX_STATE_BYTES) {
     throw new JobHistoryError('job_history_full', 'Host job history cannot retain another job beside unfinished work');
   }

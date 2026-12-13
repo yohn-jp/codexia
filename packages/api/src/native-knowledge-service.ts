@@ -294,15 +294,19 @@ function target(operation: ChangeSetOperation): { resource: ChangeSetResource; i
     expectedVersion?: number | null;
     idempotencyKey?: string;
   };
+  const id = (): string => {
+    if (c.id === undefined) throw new Error(`Change set operation ${operation.type} requires an identifier`);
+    return c.id;
+  };
   switch (operation.type) {
     case 'knowledge.node.save':
-      return { resource: 'knowledge_node', id: c.id!, expected: c.expectedVersion ?? null };
+      return { resource: 'knowledge_node', id: id(), expected: c.expectedVersion ?? null };
     case 'knowledge.alias.save':
-      return { resource: 'knowledge_alias', id: c.id!, expected: null };
+      return { resource: 'knowledge_alias', id: id(), expected: null };
     case 'knowledge.relation.save':
-      return { resource: 'knowledge_relation', id: c.id!, expected: c.expectedVersion ?? null };
+      return { resource: 'knowledge_relation', id: id(), expected: c.expectedVersion ?? null };
     case 'evidence.anchor.save':
-      return { resource: 'evidence_anchor', id: c.id!, expected: c.expectedVersion ?? null };
+      return { resource: 'evidence_anchor', id: id(), expected: c.expectedVersion ?? null };
     case 'evidence.mention.save':
       return { resource: 'mention_link', id: `${operation.command.evidenceId}:${operation.command.nodeId}`, expected: null };
     case 'evidence.assertion.save':

@@ -73,7 +73,8 @@ function manuscriptPath(
     current = documents.get(current.parentId);
     if (!current) incomplete();
   }
-  const leaf = parts[0]!;
+  const leaf = parts[0];
+  if (leaf === undefined) incomplete();
   const full = parts.reverse().join('/');
   return `manuscript/${Buffer.byteLength(full) <= 170 ? full : leaf}/index.md`;
 }
