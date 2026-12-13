@@ -33,17 +33,17 @@ export function selectRuns(runs) {
 }
 
 export async function collectInventoryPage(request, page = 1, createdBefore = null) {
-  if (!Number.isSafeInteger(page) || page < 1 || page > 10) throw new Error('Invalid inventory page');
+  if (!Number.isSafeInteger(page) || page < 1 || page > 10) throw new Error('履歴のページ番号が不正です');
   if (
     createdBefore !== null &&
     (typeof createdBefore !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/u.test(createdBefore))
   ) {
-    throw new Error('Invalid inventory cursor');
+    throw new Error('履歴の取得位置が不正です');
   }
   const cursor = createdBefore === null ? '' : `&created=${encodeURIComponent(`<=${createdBefore}`)}`;
   const data = await request(`actions/runs?event=pull_request&per_page=${PAGE_SIZE}&page=${page}${cursor}`);
   if (!Array.isArray(data.workflow_runs) || data.workflow_runs.length > PAGE_SIZE) {
-    throw new Error('Invalid workflow inventory');
+    throw new Error('ワークフロー一覧の形式が不正です');
   }
   return {
     runs: data.workflow_runs,
@@ -68,21 +68,21 @@ async function parallel(items, callback) {
 
 export async function collectRevision(request, workflowGraph, group) {
   if (!group || !Number.isSafeInteger(group.number) || !/^[a-f0-9]{40}$/iu.test(group.sha) || !Array.isArray(group.runs))
-    throw new Error('Invalid PR revision');
+    throw new Error('PRのリビジョンが不正です');
   const observations = await parallel(group.runs, async run => {
     if (!Number.isSafeInteger(run.id) || run.id < 1 || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) {
-      throw new Error('Invalid workflow run identity');
+      throw new Error('ワークフロー実行の識別子が不正です');
     }
     const jobs = [];
     for (let page = 1; page <= MAX_JOB_PAGES; page += 1) {
       const data = await request(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=${PAGE_SIZE}&page=${page}`);
       if (!Array.isArray(data.jobs) || data.jobs.length > PAGE_SIZE) {
-        throw new Error('Invalid workflow job inventory');
+        throw new Error('ジョブ一覧の形式が不正です');
       }
       jobs.push(...data.jobs);
       if (data.jobs.length < PAGE_SIZE) return observeRun(run, jobs, workflowGraph);
     }
-    throw new Error('Job inventory exceeds supported pagination');
+    throw new Error('取得可能なジョブ数の上限を超えました');
   });
   return summarizePR(group.number, group.sha, observations);
 }

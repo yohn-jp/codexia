@@ -231,11 +231,11 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
     assert.ok(visibleAreas.every(area => area === 'API'));
     await page.getByRole('button', { name: '条件を解除' }).click();
 
-    await page.getByRole('combobox', { name: 'surface種別', exact: true }).selectOption('mcpTool');
+    await page.getByRole('combobox', { name: '実装面の種類', exact: true }).selectOption('mcpTool');
     const surfaceRows = page.locator('#surface-table tbody tr[data-trace-row]');
     const visibleSurfaceKinds = await surfaceRows.filter({ visible: true }).evaluateAll(rows => rows.map(row => row.dataset.kind));
     assert.ok(visibleSurfaceKinds.length > 0 && visibleSurfaceKinds.every(kind => kind === 'mcpTool'));
-    await page.getByRole('combobox', { name: 'surface種別', exact: true }).selectOption('');
+    await page.getByRole('combobox', { name: '実装面の種類', exact: true }).selectOption('');
     await page.getByRole('combobox', { name: '状態', exact: true }).selectOption('MAPPED_UNVERIFIED');
     const visibleSurfaceStatuses = await surfaceRows
       .filter({ visible: true })

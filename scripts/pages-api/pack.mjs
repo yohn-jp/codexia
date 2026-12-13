@@ -306,6 +306,7 @@ export async function pack(sitePath, sourceSha) {
     <h1>Codexia API仕様</h1>
     <p class="cx-pages-lede">TypeSpecから生成したOpenAPI 3.1契約を参照します。読み取り専用です。リクエストの送信や認証情報の入力はできません。</p>
     <details class="cx-pages-disclosure"><summary>契約の対象と認証方式</summary>
+    <div class="cx-pages-disclosure-content">
       <h2 id="implementation-status">実装・検証の状態</h2>
       <p><strong>契約:</strong> TypeSpec由来のOpenAPI 3.1。公開元のソースSHAに固定しています。</p>
       <p><strong>実装:</strong> 現行と認定された操作は生成済みのルート・スキーマ一覧に基づいてFastifyに登録します。計画中の操作は実装済みとして登録しません。</p>
@@ -314,6 +315,7 @@ export async function pack(sitePath, sourceSha) {
       <p><a href="./codexia.openapi.yaml">OpenAPI契約の原本を開く</a> · <a href="./THIRD_PARTY_NOTICES.txt">サードパーティーのライセンス情報</a></p>
 
     ${renderSecuritySchemes(document.components.securitySchemes)}
+    </div>
     </details>
     <div id="scalar-api-reference" aria-label="OpenAPIエンドポイント一覧"></div>
   </main>

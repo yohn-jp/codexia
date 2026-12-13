@@ -374,12 +374,12 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
       assert.equal(readFileSync(await download.path(), 'utf8'), content);
       assert.equal(page.url(), url);
     };
-    await verify('Download full JSON', `codexia-${sha}-repomix.json`, full);
-    await verify('Gemini review', `codexia-${sha}-review.md`, geminiMarkdown);
-    await verify('Download manifest', `codexia-${sha}-manifest.json`, snapshotManifest);
+    await verify('全体JSONを保存', `codexia-${sha}-repomix.json`, full);
+    await verify('レビュー入力 · Markdown', `codexia-${sha}-review.md`, geminiMarkdown);
+    await verify('マニフェストを保存', `codexia-${sha}-manifest.json`, snapshotManifest);
     await page.getByText('分割ファイルを保存 (1)', { exact: true }).click();
     await verify('frontend ·', `codexia-${sha}-part-0001.json`, part);
-    await verify('Download branch index', 'codexia-branches.json', '{"branches":[]}');
+    await verify('ブランチ一覧JSONを保存', 'codexia-branches.json', '{"branches":[]}');
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

@@ -1,3 +1,11 @@
+const diagramTypes = new Map([
+  ['flowchart', 'フローチャート'],
+  ['erDiagram', 'ER図'],
+  ['stateDiagram-v2', '状態遷移図'],
+]);
+const diagramType = kind => diagramTypes.get(kind) ?? kind;
+const designState = status => (status === 'ACCEPTED' ? '採用済み' : status || '状態未記載');
+
 const list = document.getElementById('diagram-list');
 const loading = document.getElementById('loading');
 const loadingMessage = document.getElementById('loading-message');
@@ -167,7 +175,7 @@ function renderContract(diagram) {
     addText(screenContract, 'p', 'この図は画面IDを直接識別していません。個別画面との対応は未確認です。');
     return;
   }
-  const status = diagram.designStatus || '状態未記載';
+  const status = designState(diagram.designStatus);
   addText(screenContract, 'p', '設計状態: ' + status + '。実装状態は別途確認が必要です。');
   const contracts = diagram.screenContracts ?? [];
   const contractById = new Map(contracts.map(contract => [contract.id, contract]));
@@ -186,7 +194,7 @@ function renderContract(diagram) {
       item.append(link);
       const statusText = document.createElement('span');
       statusText.className = 'screen-contract-status';
-      statusText.textContent = ' · ' + contract.status;
+      statusText.textContent = ' · ' + designState(contract.status);
       item.append(statusText);
     } else {
       const code = document.createElement('code');
@@ -209,7 +217,7 @@ function show(diagram, options = {}) {
   title.textContent = diagram.title;
   canvasDescription.textContent = '図全体は上下左右にスクロールして確認できます。';
   groupTitle.textContent = diagram.groupLabel;
-  kind.textContent = diagram.kind;
+  kind.textContent = diagramType(diagram.kind);
   sourceLink.href = sourceUrl(diagram.sourcePath, diagram.line);
   designLink.href = '../requirements/html/' + diagram.designPath + '.html#' + encodeURIComponent(diagram.designUid);
   const isNative = diagram.renderer === 'likec4';
@@ -342,6 +350,8 @@ function matches(id) {
     diagram.title,
     diagram.groupLabel,
     diagram.kind,
+    diagramType(diagram.kind),
+    designState(diagram.designStatus),
     diagram.designPath,
     diagram.sourcePath,
     ...(diagram.screenIds ?? []),
@@ -404,7 +414,7 @@ function addButtons() {
     button.dataset.diagramId = diagram.id;
     button.textContent = diagram.title;
     const detail = document.createElement('small');
-    detail.textContent = diagram.id + ' · ' + diagram.kind;
+    detail.textContent = diagram.id + ' · ' + diagramType(diagram.kind);
     button.append(detail);
     button.addEventListener('click', () => show(diagram, { fromUser: true }));
     buttons.set(diagram.id, button);

@@ -28,7 +28,6 @@ import { verifyDocsMarkdown } from './export.mjs';
 import { generateManualActions } from './manual-actions.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
-// Build and verify the public, static Pages entry point and site registry.
 import { statusBadge } from './status.mjs';
 
 const self = fileURLToPath(import.meta.url);
@@ -366,7 +365,7 @@ function renderPortal(manifest, audit) {
   const search = manifest.designSearch
     ? '<section class="cx-pages-search" aria-labelledby="design-search-title" lang="ja"><h2 id="design-search-title">設計文書を探す</h2><p class="cx-pages-footnote">設計正本・要求・UIDを横断検索します。検索結果から文書を開けます。</p><div id="design-search"></div></section>'
     : '';
-  const overview = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia 開発ポータル</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Codexia 開発ポータル</h1><p class="cx-pages-lede">設計から実装をたどり、CIの実行記録と監査資料を確認できます。</p></header>${search}<section class="cx-tools"><h2>設計と実装</h2><ul>${tools(['/architecture/', '/requirements/html/', '/requirements/traceability/', '/api/'])}</ul></section><section class="cx-tools"><h2>検証と監査</h2><ul>${tools(['/ci/', '/actions/', '/security/', '/audit/'])}</ul></section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>公開サイトのビルド元SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>プロジェクトの参照先</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">設計正本（GitHub）</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">リポジトリ</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions実行履歴</a></div><small>設計図はビルド時点、CIはブラウザーで取得した公開データ、監査資料は観測されたソースの記録です。表示状態はリリース認定や全CI成功を意味しません。</small></footer></main></body></html>\n`;
+  const overview = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia 開発ポータル</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><div class="cx-portal-intro"><header class="cx-pages-hero"><h1>Codexia 開発ポータル</h1><p class="cx-pages-lede">設計から実装をたどり、CIの実行記録と監査資料を確認できます。</p></header>${search}</div><section class="cx-tools"><h2>設計と実装</h2><ul>${tools(['/architecture/', '/requirements/html/', '/requirements/traceability/', '/api/'])}</ul></section><section class="cx-tools"><h2>検証と監査</h2><ul>${tools(['/ci/', '/actions/', '/security/', '/audit/'])}</ul></section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>公開サイトのビルド元SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>プロジェクトの参照先</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">設計正本（GitHub）</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">リポジトリ</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions実行履歴</a></div><small>設計図はビルド時点、CIはブラウザーで取得した公開データ、監査資料は観測されたソースの記録です。表示状態はリリース認定や全CI成功を意味しません。</small></footer></main></body></html>\n`;
   return overview;
 }
 

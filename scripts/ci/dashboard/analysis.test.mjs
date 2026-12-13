@@ -362,14 +362,14 @@ test('inventory continues with a dated cursor after the 1000-run search window',
   };
   await collectInventoryPage(request, 10, '2026-11-23T09:00:00Z');
   assert.match(paths[0], /page=10&created=%3C%3D2026-11-23T09%3A00%3A00Z/u);
-  await assert.rejects(collectInventoryPage(request, 11), /Invalid inventory page/u);
-  await assert.rejects(collectInventoryPage(request, 1, 'invalid'), /Invalid inventory cursor/u);
+  await assert.rejects(collectInventoryPage(request, 11), /履歴のページ番号が不正です/u);
+  await assert.rejects(collectInventoryPage(request, 1, 'invalid'), /履歴の取得位置が不正です/u);
 });
 
 test('collector rejects invalid page and partial job inventory', async () => {
   await assert.rejects(
     collectInventoryPage(async () => ({ workflow_runs: [] }), 0),
-    /Invalid inventory page/u,
+    /履歴のページ番号が不正です/u,
   );
   const metadata = { ...run(), workflow_id: 7, pull_requests: [{ number: 42 }] };
   await assert.rejects(
@@ -378,7 +378,7 @@ test('collector rejects invalid page and partial job inventory', async () => {
       sha: 'a'.repeat(40),
       runs: [metadata],
     }),
-    /Job inventory exceeds supported pagination/u,
+    /取得可能なジョブ数の上限を超えました/u,
   );
 });
 
@@ -571,11 +571,11 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   const copyButton = page.getByRole('button', { name: '診断JSONをコピー' });
   assert.equal(await copyButton.isDisabled(), true);
   releaseInventory();
-  const timeline = page.getByRole('region', { name: 'Job timeline' });
+  const timeline = page.getByRole('region', { name: 'ジョブのタイムライン' });
   await timeline.getByText('browser-core-ui-v1', { exact: false }).first().waitFor();
-  assert.equal(await page.locator('#selection-result').textContent(), 'success');
-  assert.match(await page.locator('#pr-cost-summary').textContent(), /1 HEAD \/ 1 Workflow/u);
-  assert.match(await page.locator('#pr-cost-runner').textContent(), /Runner時間の下限/u);
+  assert.equal(await page.locator('#selection-result').textContent(), '成功');
+  assert.match(await page.locator('#pr-cost-summary').textContent(), /1 HEAD \/ 1 ワークフロー/u);
+  assert.match(await page.locator('#pr-cost-runner').textContent(), /ランナー時間の下限/u);
   assert.match(await page.locator('#performance-comparison').textContent(), /比較条件を確認できません|過去の観測が不足/u);
   assert.match(await page.locator('#selection-bottleneck').textContent(), /browser-core-ui-v1/u);
   assert.equal(await page.getByRole('link', { name: '最新Verifyを開く' }).count(), 1);
@@ -583,22 +583,22 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   assert.equal(await stepsRegion.getAttribute('tabindex'), '0');
   await stepsRegion.focus();
   assert.equal(await stepsRegion.evaluate(element => document.activeElement === element), true);
-  const history = page.getByRole('region', { name: 'PR revision history' });
+  const history = page.getByRole('region', { name: 'PRのリビジョン履歴' });
   await history.getByRole('button', { name: /#42/u }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('pr'), '42');
   assert.equal(new URL(page.url()).searchParams.get('sha'), 'a'.repeat(40));
-  assert.equal(await page.getByText('Executed source SHA').locator('..').locator('strong').textContent(), 'a'.repeat(40));
-  assert.ok((await timeline.getByText('skipped', { exact: true }).count()) >= 1);
-  await timeline.getByText('blocked · action required', { exact: true }).waitFor();
-  await timeline.getByText('queued · cause unknown', { exact: true }).waitFor();
-  await timeline.getByText('unknown', { exact: true }).waitFor();
+  assert.equal(await page.getByText('実行対象のソースSHA').locator('..').locator('strong').textContent(), 'a'.repeat(40));
+  assert.ok((await timeline.getByText('スキップ', { exact: true }).count()) >= 1);
+  await timeline.getByText('操作待ち', { exact: true }).waitFor();
+  await timeline.getByText('待機中・原因不明', { exact: true }).waitFor();
+  await timeline.getByText('不明', { exact: true }).waitFor();
   const skippedDetails = timeline.locator('details').filter({ hasText: 'Skipped command' });
   await skippedDetails.locator('summary').press('Enter');
   await skippedDetails.getByText('Skipped command').waitFor();
-  await skippedDetails.getByText('skipped · 未計測').waitFor();
+  await skippedDetails.getByText('スキップ · 未計測').waitFor();
   const workflowLink = page.getByRole('link', { name: 'GitHubでVerifyを開く' });
   assert.match(await workflowLink.getAttribute('href'), /^https:\/\/github\.com\/yohn-jp\/codexia\/actions\/runs\/1$/u);
-  const workflowListLink = page.getByRole('link', { name: 'Verify Codexia · attempt #1' });
+  const workflowListLink = page.getByRole('link', { name: 'Verify Codexia · 実行 #1' });
   assert.equal(await workflowListLink.getAttribute('href'), await workflowLink.getAttribute('href'));
   await copyButton.click();
   await page.getByRole('status').filter({ hasText: 'PR #42 の診断JSONをコピーしました。' }).waitFor();
@@ -617,7 +617,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   await page.getByRole('button', { name: '残りのPR・リビジョンを全件読み込む' }).waitFor();
   assert.equal(await page.locator('#pr option').count(), 100);
   t.diagnostic('first 100 revision inventory entries rendered');
-  await page.locator('#timeline-foot').filter({ hasText: 'Range:' }).waitFor();
+  await page.locator('#timeline-foot').filter({ hasText: '対象期間:' }).waitFor();
   const beforeInventoryExpansion = jobRequests;
   await page.getByRole('button', { name: '残りのPR・リビジョンを全件読み込む' }).click();
   await page.waitForFunction(() => document.querySelectorAll('#pr option').length === 101);
@@ -628,15 +628,15 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   const requestedIndex = revisionOptions.findIndex(value => value.startsWith('#42 / '));
   assert.ok(requestedIndex >= 0, 'Older PR must be present after full-history loading');
   await page.locator('#pr').selectOption(String(requestedIndex));
-  await page.locator('#timeline-foot').filter({ hasText: 'Range:' }).waitFor();
+  await page.locator('#timeline-foot').filter({ hasText: '対象期間:' }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('pr'), '42');
   t.diagnostic('older revision selection and lazy details passed');
 
   // Switching to a revision with no completed jobs must not retain the prior timeline range.
   mode = 'two-revisions';
   await page.reload();
-  await page.getByRole('status').filter({ hasText: 'Collected' }).waitFor();
-  await page.locator('#timeline-foot').filter({ hasText: 'Range:' }).waitFor();
+  await page.getByRole('status').filter({ hasText: '観測日時' }).waitFor();
+  await page.locator('#timeline-foot').filter({ hasText: '対象期間:' }).waitFor();
   await page.locator('#pr').selectOption('0');
   assert.equal(await page.locator('#timeline-foot').textContent(), '未計測');
   await timeline.getByText('表示可能なジョブ時刻がありません。').waitFor();
@@ -658,11 +658,11 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
       mode = 'measured';
       await page.getByRole('button', { name: '再試行' }).focus();
       await page.keyboard.press('Enter');
-      await page.getByRole('status').filter({ hasText: 'Collected' }).waitFor();
+      await page.getByRole('status').filter({ hasText: '観測日時' }).waitFor();
     } else {
       mode = 'measured';
       await page.getByRole('button', { name: '再試行' }).click();
-      await page.getByRole('status').filter({ hasText: 'Collected' }).waitFor();
+      await page.getByRole('status').filter({ hasText: '観測日時' }).waitFor();
     }
   }
   t.diagnostic('HTTP error/retry cases passed');
@@ -675,7 +675,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   await page.reload();
   await page
     .getByRole('status')
-    .filter({ hasText: /Job inventory exceeds supported pagination/u })
+    .filter({ hasText: /取得可能なジョブ数の上限を超えました/u })
     .waitFor();
   assert.equal(await copyButton.isDisabled(), true);
   assert.equal(await timeline.getByText('browser-core-ui-v1', { exact: false }).count(), 0);

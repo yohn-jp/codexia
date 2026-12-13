@@ -184,12 +184,12 @@ async function assertDownload(page, link, { name, sha256 }) {
 }
 
 async function selectScalarOperation(page, path, method) {
-  if (!(await page.getByRole('button', { name: /Open Search/u }).count())) {
-    await page.getByRole('button', { name: /Open Menu/u }).press('Enter');
-    await page.getByRole('button', { name: /Open Search/u }).waitFor();
+  if (!(await page.getByRole('button', { name: /検索を開く/u }).count())) {
+    await page.getByRole('button', { name: /メニューを開く/u }).press('Enter');
+    await page.getByRole('button', { name: /検索を開く/u }).waitFor();
   }
-  await page.getByRole('button', { name: /Open Search/u }).press('Enter');
-  const search = page.locator('input[aria-label="Enter search query"]');
+  await page.getByRole('button', { name: /検索を開く/u }).press('Enter');
+  const search = page.locator('input[aria-label="検索キーワードを入力"]');
   await search.fill(path);
   const operation = page.locator(`[role="option"][id$="/${method}${path}"]`);
   await operation.waitFor();
@@ -336,15 +336,16 @@ try {
         apiStatus = 429;
       } else if (destination === 'api/') {
         await assertScalarTitleContrast(page);
+        await page.getByText('契約の対象と認証方式', { exact: true }).click();
         let body = await page.locator('body').innerText();
-        assert.match(body, /OpenAPI 3.1 contract generated from TypeSpec/u);
-        assert.match(body, /current admitted operations register in Fastify/u);
-        assert.match(body, /this static reference is not a runtime inventory, CI result, or production API acceptance report/u);
-        assert.match(body, /Authentication scheme definitions/u);
+        assert.match(body, /TypeSpecから生成したOpenAPI 3.1契約/u);
+        assert.match(body, /現行と認定された操作は生成済みのルート・スキーマ一覧に基づいてFastifyに登録/u);
+        assert.match(body, /この静的資料は実行時のルート一覧、CI結果、本番APIの受入証拠ではありません/u);
+        assert.match(body, /認証方式の定義/u);
         assert.match(body, /BearerAuth[\s\S]*HTTP Bearer/u);
         assert.match(body, /ApiKeyAuth[\s\S]*__Host-codexia\.session_token/u);
         assert.equal(
-          await page.getByRole('button', { name: /Ask AI/u }).count(),
+          await page.getByRole('button', { name: /Ask AI|AIに質問/u }).count(),
           0,
           'Scalar assistant controls must stay disabled for the public contract',
         );
@@ -355,12 +356,16 @@ try {
           0,
           'Scalar must not expose credential entry fields',
         );
-        assert.equal(await page.getByRole('button', { name: /Authorize/u }).count(), 0, 'Scalar must not expose authorization controls');
+        assert.equal(
+          await page.getByRole('button', { name: /Authorize|認証する/u }).count(),
+          0,
+          'Scalar must not expose authorization controls',
+        );
         await selectScalarOperation(page, '/api/auth/oauth2/consent-context', 'POST');
         body = await page.locator('body').innerText();
-        assert.match(body, /Declared principal:[\s\S]*OWNER-SESSION; same-origin request/u);
+        assert.match(body, /宣言された主体:[\s\S]*OWNER-SESSION; same-origin request/u);
         // The declared owner-session cookie is the actual scheme now; no security deviation may remain on this operation.
-        assert.doesNotMatch(body, /Security deviation:/u);
+        assert.doesNotMatch(body, /Security deviation:|セキュリティ上の逸脱:/u);
         assert.match(body, /401[\s\S]*unauthorized|unauthorized[\s\S]*401/iu);
         assert.match(body, /403[\s\S]*forbidden|forbidden[\s\S]*403/iu);
         await selectScalarOperation(page, '/api/public/projects/{projectId}/modules/publishing/share/{token}/scenes/{sceneId}', 'GET');
@@ -369,11 +374,14 @@ try {
         assert.match(body, /404[\s\S]*cannot find/iu);
         await selectScalarOperation(page, '/api/v1/persistence/projects/{projectId}/documents/{documentId}/anchors', 'POST');
         body = await page.locator('body').innerText();
-        assert.match(body, /Current admitted route; Fastify registration uses the generated route and schema inventory/u);
+        assert.match(body, /現行のルートです。生成したルートとスキーマの一覧を使ってFastifyに登録します/u);
         await assertReflow(page, 'API operation details');
-        assert.equal(await page.getByRole('link', { name: 'Third-party notices' }).getAttribute('href'), './THIRD_PARTY_NOTICES.txt');
         assert.equal(
-          await page.getByRole('button', { name: /Try it|Send API Request|Test Request/i }).count(),
+          await page.getByRole('link', { name: 'サードパーティーのライセンス' }).getAttribute('href'),
+          './THIRD_PARTY_NOTICES.txt',
+        );
+        assert.equal(
+          await page.getByRole('button', { name: /Try it|Send API Request|Test Request|試す|送信/i }).count(),
           0,
           'Static API reference must not expose request execution controls',
         );

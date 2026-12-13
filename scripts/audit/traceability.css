@@ -36,7 +36,7 @@
 .traceability .state[data-state="VERIFIED"], .traceability .state[data-state="PASSED"], .traceability .state[data-state="LINKED"] { border-color: var(--cx-pages-positive); color: var(--cx-pages-positive); }
 .traceability .state[data-state*="UNMAPPED"], .traceability .state[data-state="UNCLASSIFIED"], .traceability .state[data-state="NOT_RUN"], .traceability .state[data-state="SKIPPED"], .traceability .state[data-state="TODO"] { border-color: var(--cx-pages-muted); color: var(--cx-pages-secondary); }
 .traceability .status-key, .traceability .summary-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-block: 0.75rem 0; color: var(--cx-pages-secondary); }
-.traceability .trace-search { position: sticky; inset-block-start: 0.4rem; z-index: 2; margin-block: 2rem; padding: 0.85rem; border: 1px solid var(--cx-pages-boundary-strong); border-radius: 0.45rem; background: color-mix(in srgb, var(--cx-pages-bg) 95%, transparent); box-shadow: 0 0.7rem 1.5rem rgb(0 0 0 / 0.18); }
+.traceability .trace-search { position: sticky; inset-block-start: 0.4rem; z-index: 2; margin-block: 0 1rem; padding: 0.85rem; border: 1px solid var(--cx-pages-boundary-strong); border-radius: 0.45rem; background: color-mix(in srgb, var(--cx-pages-bg) 95%, transparent); box-shadow: 0 0.7rem 1.5rem rgb(0 0 0 / 0.18); }
 .traceability .filter-grid { display: grid; grid-template-columns: minmax(15rem, 2fr) repeat(3, minmax(9rem, 1fr)) auto; align-items: end; gap: 0.6rem; }
 .traceability .filter-grid label { display: grid; gap: 0.3rem; color: var(--cx-pages-secondary); font-size: 0.82rem; font-weight: 650; }
 .traceability input, .traceability select, .traceability button { width: 100%; min-width: 0; padding: 0.5rem 0.65rem; border: 1px solid var(--cx-pages-boundary-strong); border-radius: 0.35rem; background: var(--cx-pages-surface-raised); color: var(--cx-pages-text); font: inherit; }
@@ -74,3 +74,9 @@
 .traceability .trace-search { border-radius: .75rem; }
 .traceability :where(input, select, button) { border-radius: .5rem; }
 .traceability :where(section) { scroll-margin-block-start: 1.5rem; }
+
+.traceability h2[id] { scroll-margin-block-start: 10rem; }
+@media (max-width: 64rem), (max-height: 38rem) {
+  .traceability .trace-search { position: static; }
+  .traceability h2[id] { scroll-margin-block-start: 1rem; }
+}

@@ -19,7 +19,13 @@
 body .layout { height: calc(100dvh - 3rem); }
 .layout_main { line-height: 1.65; }
 @media (max-width: 48rem) {
-  .layout_header { overflow-x: auto; }
+  .layout_nav, .layout_tree, .header__project_name, .pagetype { display: none; }
+  .layout_main .main { padding: .875rem; scrollbar-gutter: auto; }
+  [data-viewtype="document"] .main .content { min-width: 0; overflow-wrap: anywhere; }
+  [data-viewtype="document"] :is(table, pre) { display: block; max-width: 100%; overflow: auto; }
+  .layout_main { --base-padding: .75rem; --card-width: min(75vw, 22rem); }
+  .layout_header .header { gap: .25rem; }
+  .layout_header .search-box { max-width: 45vw; }
   .layout_main { overflow: auto; }
   .layout_tree, .layout_toc { max-width: 25vw; }
 }

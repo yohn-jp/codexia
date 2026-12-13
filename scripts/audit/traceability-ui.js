@@ -85,8 +85,7 @@
   const verifyLivePublication = async () => {
     if (!live || !liveStatus || !/^[a-f0-9]{40}$/u.test(expectedSha ?? '')) return;
     if (location.origin !== 'https://yohn-jp.github.io' || location.pathname !== '/codexia/requirements/traceability/') {
-      liveStatus.textContent =
-        '公開URLでは未確認です。同じソースの配信後検証が成功するまで保留します。Verifyの認定とは別の観測です。';
+      liveStatus.textContent = '公開URLでは未確認です。同じソースの配信後検証が成功するまで保留します。Verifyの認定とは別の観測です。';
       live.dataset.status = 'pending';
       return;
     }
@@ -191,8 +190,7 @@
       liveStatus.append(label, text, link);
       live.dataset.status = 'confirmed';
     } catch {
-      liveStatus.textContent =
-        '公開URLでは未確認です。同じソースの配信後検証が成功するまで保留します。Verifyの認定とは別の観測です。';
+      liveStatus.textContent = '公開URLでは未確認です。同じソースの配信後検証が成功するまで保留します。Verifyの認定とは別の観測です。';
       live.dataset.status = 'pending';
     }
   };

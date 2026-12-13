@@ -92,6 +92,7 @@ const TRACE_INPUTS = [
   'scripts/ci/browser/shards.mjs',
   'scripts/ci/impact/contract.mjs',
   'scripts/audit/specifications.mjs',
+  'scripts/audit/strictdoc.css',
   'scripts/audit/traceability.css',
   'scripts/audit/traceability-ui.js',
   'scripts/pages-ui/navigation.mjs',
@@ -238,6 +239,7 @@ function implementationLinksFor(identifiers, sourceSha, audit, obligationId) {
   }
   return links;
 }
+const gateNames = ['文書と参照', 'TypeSpecとOpenAPI', 'HTTPとMCP', 'DBと移行', '製品UIとホスト', 'LikeC4', '性能', '要求と実装の追跡'];
 const traceStates = new Map(
   Object.entries({
     UNMAPPED: '未対応',
@@ -274,8 +276,38 @@ const traceStates = new Map(
     SUCCESS: '成功',
     FAILURE: '失敗',
     CANCELLED: '取り消し',
+    QUEUED: '待機中',
+    WAITING: '待機中',
+    REQUESTED: '要求済み',
+    COMPLETED: '完了',
+    TIMED_OUT: '時間切れ',
+    ACTION_REQUIRED: '操作待ち',
+    NEUTRAL: '中立',
+    STALE: '期限切れ',
+    STARTUP_FAILURE: '起動失敗',
   }),
 );
+const surfaceLabels = new Map(
+  Object.entries({
+    ansibleSource: 'Ansibleソース',
+    backupInterface: 'バックアップ接続口',
+    ciWorkflow: 'CIワークフロー',
+    databaseCatalogObject: 'DBカタログ',
+    databaseMigrationObject: 'DB移行対象',
+    databaseObject: 'DBオブジェクト',
+    httpBoundedRoute: 'HTTP境界ルート',
+    httpExternalOperation: '外部HTTP操作',
+    httpOperation: 'HTTP操作',
+    httpRuntimeRoute: '実行時HTTPルート',
+    iacResource: 'IaCリソース',
+    mcpRuntimeTool: '実行時MCPツール',
+    mcpTool: 'MCPツール',
+    nativeIosView: 'iOSビュー',
+    uiControl: 'UI操作要素',
+    uiControlBindingReference: 'UI操作の接続先',
+  }),
+);
+const surfaceLabel = kind => esc(surfaceLabels.get(kind) ?? kind);
 const stateLabel = value => esc(traceStates.get(String(value).toUpperCase()) ?? value);
 
 function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABLE', sourceSha }) {
@@ -298,7 +330,7 @@ function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABL
     report.publication?.status === 'NOT_PUBLISHED' && report.publication.publisher === '.github/workflows/repository-audit.yml',
     'StrictDoc report has a foreign or invalid Pages publication claim',
   );
-  assert.ok(sourceGates && typeof sourceGates === 'object', '仕様の認定ゲート are missing');
+  assert.ok(sourceGates && typeof sourceGates === 'object', 'Specification qualification gates are missing');
   const gateStatuses = new Set(['LOCAL_PASS', 'NOT_RUN', 'BLOCKED', 'PARTIAL', 'PASS', 'FAIL', 'IN_PROGRESS']);
   const gates = Object.fromEntries(
     Array.from({ length: 8 }, (_, index) => {
@@ -754,7 +786,7 @@ function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABL
     .join('');
   const kindOptions = [...new Set(reverse.map(row => row.surface.kind))]
     .sort()
-    .map(kind => `<option value="${esc(kind)}">${stateLabel(kind)}</option>`)
+    .map(kind => `<option value="${esc(kind)}">${surfaceLabel(kind)}</option>`)
     .join('');
   const attr = (row, searchText, kind = '') =>
     `data-trace-row data-area="${esc(row.area ?? 'OTHER')}" data-status="${esc(Array.isArray(row.status) ? row.status.join(' ') : (row.status ?? ''))}" data-kind="${esc(kind)}" data-search="${esc(searchText.toLowerCase())}"`;
@@ -784,14 +816,14 @@ function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABL
         relatedSurfaces
           .map(
             surface =>
-              `<li><a href="#${esc(surface.surfaceKey)}">${esc(surface.surface.kind)} · ${esc(surface.surface.id)}</a> · ${stateLabel(surface.status)}</li>`,
+              `<li><a href="#${esc(surface.surfaceKey)}">${surfaceLabel(surface.surface.kind)} · ${esc(surface.surface.id)}</a> · ${stateLabel(surface.status)}</li>`,
           )
           .join('') || '<li>実装面との明示リンクなし</li>';
       const runHtml =
         row.exactRuns
           .map(
             item =>
-              `<li><a href="${esc(item.url)}">${stateLabel(item.result)} · 実行 ${esc(item.runId)} / 試行 ${esc(item.attempt)}</a> · source ${esc(item.sourceSha)}</li>`,
+              `<li><a href="${esc(item.url)}">${stateLabel(item.result)} · 実行 ${esc(item.runId)} / 試行 ${esc(item.attempt)}</a> · ソース ${esc(item.sourceSha)}</li>`,
           )
           .join('') || '<li>同じソースの実行証拠なし</li>';
       const requirementHref = `../html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TRACE.html#${encodeURIComponent(row.requirementId)}`;
@@ -818,7 +850,7 @@ function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABL
             : `<span class="candidate">${esc(id)} candidate</span>`,
         )
         .join('<br>');
-      return `<tr id="${esc(row.surfaceKey)}" ${attr({ area: row.area, status: [row.status, row.disposition] }, `${row.surface.kind} ${row.surface.id} ${row.operationId ?? ''} ${row.contractStatus ?? ''} ${row.requirementId ?? ''} ${row.obligationId ?? ''} ${row.inventoryClassification ?? ''} ${row.provenance}`, row.surface.kind)}><td><code>${esc(row.surface.kind)}</code><br><small>${esc(SURFACE_AREA_LABELS[row.area] ?? row.area)}</small></td><td><strong>${esc(row.surface.id)}</strong>${row.operationId ? `<p><code>Operation ID: ${esc(row.operationId)}</code> · ${esc(row.contractStatus ?? '')}</p>` : ''}<p>${esc(row.provenance)}</p></td><td>${relationLink}${candidates ? `<div>${candidates}</div>` : ''}</td><td><span class="state" data-state="${esc(row.status)}">${stateLabel(row.disposition)}</span><br><small>${esc(row.status)}</small>${row.inventoryClassification ? `<p>${esc(row.inventoryClassification)}</p>` : '<p>分類なし</p>'}</td><td>${row.sourceLink ? `<a href="${esc(row.sourceLink.url)}">${esc(row.sourceLink.path)}${row.sourceLink.line ? `:L${row.sourceLink.line}` : ''}</a>` : '<span class="missing">ソースリンクなし</span>'}</td></tr>`;
+      return `<tr id="${esc(row.surfaceKey)}" ${attr({ area: row.area, status: [row.status, row.disposition] }, `${row.surface.kind} ${row.surface.id} ${row.operationId ?? ''} ${row.contractStatus ?? ''} ${row.requirementId ?? ''} ${row.obligationId ?? ''} ${row.inventoryClassification ?? ''} ${row.provenance}`, row.surface.kind)}><td><code>${surfaceLabel(row.surface.kind)}</code><br><small>${esc(SURFACE_AREA_LABELS[row.area] ?? row.area)}</small></td><td><strong>${esc(row.surface.id)}</strong>${row.operationId ? `<p><code>Operation ID: ${esc(row.operationId)}</code> · ${esc(row.contractStatus ?? '')}</p>` : ''}<p>${esc(row.provenance)}</p></td><td>${relationLink}${candidates ? `<div>${candidates}</div>` : ''}</td><td><span class="state" data-state="${esc(row.status)}">${stateLabel(row.disposition)}</span><br><small>${esc(row.status)}</small>${row.inventoryClassification ? `<p>${esc(row.inventoryClassification)}</p>` : '<p>分類なし</p>'}</td><td>${row.sourceLink ? `<a href="${esc(row.sourceLink.url)}">${esc(row.sourceLink.path)}${row.sourceLink.line ? `:L${row.sourceLink.line}` : ''}</a>` : '<span class="missing">ソースリンクなし</span>'}</td></tr>`;
     })
     .join('');
   const areaHtml = Object.entries(areaCounts)
@@ -867,7 +899,7 @@ function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABL
               reference: item.source,
             })
           : null;
-      const links = `${obligation ? `<a href="#obligation-${esc(obligation.obligationId)}">${esc(obligation.obligationId)}</a>` : ''}${surface ? ` <a href="#${esc(surface.surfaceKey)}">${esc(surface.surface.kind)} ${esc(surface.surface.id)}</a>` : ''}${sourceLink ? ` <a href="${esc(sourceLink.url)}">ソース</a>` : ''}`;
+      const links = `${obligation ? `<a href="#obligation-${esc(obligation.obligationId)}">${esc(obligation.obligationId)}</a>` : ''}${surface ? ` <a href="#${esc(surface.surfaceKey)}">${surfaceLabel(surface.surface.kind)} ${esc(surface.surface.id)}</a>` : ''}${sourceLink ? ` <a href="${esc(sourceLink.url)}">ソース</a>` : ''}`;
       return `<tr ${attr({ area, status: kind }, `${source} ${kind} ${text}`)}><td>${esc(source)}</td><td><span class="state" data-state="${esc(kind)}">${stateLabel(kind)}</span></td><td>${esc(text.replace(': no exact-source run evidence for ', '：同一ソースの実行証拠なし · '))}${links ? `<p>${links}</p>` : ''}</td></tr>`;
     })
     .join('');
@@ -905,22 +937,22 @@ function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABL
       .join('') || '<li>検出したリンク切れはありません。</li>';
   const runNote =
     execution.status === 'IN_PROGRESS'
-      ? `Actionsの実行 <a href="${esc(execution.runUrl)}">${esc(execution.runId)}</a> / 試行 ${esc(execution.attempt)} / ${esc(execution.job)} / ${esc(execution.task)} をソース <code>${esc(sourceSha)}</code>で観測。既存のVerify certifierがartifactを別途照合する。`
+      ? `Actionsの実行 <a href="${esc(execution.runUrl)}">${esc(execution.runId)}</a> / 試行 ${esc(execution.attempt)} / ${esc(execution.job)} / ${esc(execution.task)} をソース <code>${esc(sourceSha)}</code>で観測。Verifyの認定処理で成果物を別途照合します。`
       : `このソースSHAに対応するGitHub Actionsの実行はレポートにありません。`;
   const observationHtml = `<p id="verify-observation">Verify観測: <strong>${stateLabel(verifyObservation.status)}</strong> / ${stateLabel(verifyObservation.conclusion ?? '—')} · ${esc(verifyObservation.observedAt ?? '未観測')} · ${hasRun ? `<a href="${esc(verifyObservation.runUrl)}">現在の実行状況</a>` : `<a href="https://github.com/${TRACE_REPOSITORY}/actions/workflows/verify.yml">Verify実行履歴</a>`}。個別実行証跡は製品認定とは別です。</p>`;
   const gateHtml = Object.entries(gates)
     .map(
       ([id, gate]) =>
-        `<tr><th scope="row">${esc(id)}</th><td><span class="state" data-state="${esc(gate.status)}">${stateLabel(gate.status)}</span></td><td>${esc(gate.evidence)}</td></tr>`,
+        `<tr><th scope="row">${esc(id)} · ${gateNames[Number(id.slice(1))]}</th><td><span class="state" data-state="${esc(gate.status)}">${stateLabel(gate.status)}</span></td><td>${esc(gate.evidence)}</td></tr>`,
     )
     .join('');
-  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Codexiaの要求義務と実装面、テスト、実行証拠をソースSHAに結び付けて探索する静的ダッシュボード"><title>実装トレーサビリティ · Codexia</title><link rel="stylesheet" href="./traceability.css"></head><body><main id="main" class="traceability"><header class="page-heading"><p class="eyebrow">要求 / 実装 / 実行証拠</p><h1>実装トレーサビリティ</h1><p>要求台帳の要求・個別義務と、対象ソースから抽出した実装面、テスト、実行記録を同じSHAで探索します。</p></header><section class="source-summary" aria-labelledby="source-heading"><h2 id="source-heading">対象ソースと証拠</h2><p>ソースSHA <code>${esc(sourceSha)}</code></p><p>生成時刻 <time datetime="${esc(report.generatedAt ?? '')}">${esc(report.generatedAt ?? '不明')}</time> · ${runNote}</p>${observationHtml}<p>TRC-07 生成時点: <strong>${stateLabel(trace.pagesQualification.status)}</strong> · StrictDoc静的生成 ${stateLabel(trace.pagesQualification.strictDocStaticStaging)} · StrictDocブラウザー受入 ${stateLabel(trace.pagesQualification.strictDocBrowserAcceptance)}. 公開URL確認はビルド後の別観測です。</p><div id="pages-live-confirmation" data-source-sha="${esc(sourceSha)}" aria-live="polite"><h3>TRC-07 公開時点の確認</h3><p data-live-status>未確認。このPages公開観測はStrictDoc Verifyの認定とは別に表示します。</p></div><section aria-labelledby="qualification-gates"><h2 id="qualification-gates">仕様の認定ゲート</h2><div class="table-scroll"><table><thead><tr><th scope="col">ゲート</th><th scope="col">状態</th><th scope="col">根拠</th></tr></thead><tbody>${gateHtml}</tbody></table></div><p>G7の成果物は上部のStrictDocリンクから参照できます。公開Pagesの観測とVerify認定は異なる証拠に基づきます。</p></section><p>このページのソース参照とケース結果は追跡情報です。テスト成功やCI実行の存在だけで製品適合を認定しません。未対応は対応義務・実装参照が未接続である状態を示し、コード不存在の断定ではありません。候補REQは手掛かりであり、採用関係ではありません。</p><nav class="standard-links" aria-label="StrictDoc出力"><a href="../html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TRACE.html">要求のトレーサビリティ表</a><a href="../html/docs/requirements/REQUIREMENT-REGISTER.sdoc-DEEP-TRACE.html">要求の詳細追跡</a><a href="../html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TABLE.html">要求の収録範囲</a><a href="../html/">StrictDoc文書一覧</a><a href="../json/index.json">StrictDoc JSON一覧</a><a href="./traceability.json">このページのJSON</a></nav></section><section aria-labelledby="summary-heading"><h2 id="summary-heading">領域別の追跡対応状況</h2><div class="table-scroll" tabindex="0" aria-label="領域別状況テーブル"><table><caption>要求・個別義務のソースから導出した対応状態。実行数は同じソースに紐付いた実行の数。</caption><thead><tr><th scope="col">領域</th><th scope="col">要求</th><th scope="col">義務</th><th scope="col">未対応</th><th scope="col">一部対応</th><th scope="col">対応済み・未検証</th><th scope="col">TEST-IDあり</th><th scope="col">同一ソースの実行</th></tr></thead><tbody>${areaHtml}</tbody></table></div><p class="summary-line">要求 ${trace.summary.requirementCount}件 · 義務 ${trace.summary.obligationCount}件 · ソース上の面 ${trace.summary.reverseSurfaceCount}件 · 接続済み ${trace.summary.linkedSurfaceCount}件 · 未解決 ${trace.summary.obligationGapCount + trace.summary.reverseGapCount}件 · 明示的対象外 ${trace.summary.explicitNotApplicableSurfaceCount}件</p><p class="status-key">追跡対応状態: ${Object.entries(
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Codexiaの要求義務と実装面、テスト、実行証拠をソースSHAに結び付けて探索する静的ダッシュボード"><title>実装トレーサビリティ · Codexia</title><link rel="stylesheet" href="./traceability.css"></head><body><main id="main" class="traceability"><header class="page-heading"><p class="eyebrow">要求 / 実装 / 実行証拠</p><h1>実装トレーサビリティ</h1><p>要求台帳の要求・個別義務と、対象ソースから抽出した実装面、テスト、実行記録を同じSHAで探索します。</p></header><search class="trace-search"><form id="trace-filter"><div class="filter-grid"><label>追跡データを検索<input type="search" name="q" aria-label="追跡データを検索" autocomplete="off" placeholder="要求ID、義務、実装面、ソース、テスト"></label><label>領域<select name="area" aria-label="領域"><option value="">全領域</option>${areaOptions}</select></label><label>状態<select name="status" aria-label="状態"><option value="">全状態</option>${statusOptions}</select></label><label>実装面の種類<select name="kind" aria-label="実装面の種類"><option value="">全実装面の種類</option>${kindOptions}</select></label><button type="button" id="clear-filters">条件を解除</button></div></form><p id="filter-count" aria-live="polite"></p></search><nav class="standard-links" aria-label="追跡ページ内"><a href="#requirements-heading">要求</a><a href="#obligations-heading">個別義務</a><a href="#surfaces-heading">実装面</a><a href="#gaps-heading">未解決項目</a><a href="#tests-heading">テスト</a><a href="#references-heading">参照欠落</a></nav><section class="source-summary" aria-labelledby="source-heading"><h2 id="source-heading">対象ソースと証拠</h2><p>ソースSHA <code>${esc(sourceSha)}</code></p><p>生成時刻 <time datetime="${esc(report.generatedAt ?? '')}">${esc(report.generatedAt ?? '不明')}</time> · ${runNote}</p>${observationHtml}<p>TRC-07 生成時点: <strong>${stateLabel(trace.pagesQualification.status)}</strong> · StrictDoc静的生成 ${stateLabel(trace.pagesQualification.strictDocStaticStaging)} · StrictDocブラウザー受入 ${stateLabel(trace.pagesQualification.strictDocBrowserAcceptance)}. 公開URL確認はビルド後の別観測です。</p><div id="pages-live-confirmation" data-source-sha="${esc(sourceSha)}" aria-live="polite"><h3>TRC-07 公開時点の確認</h3><p data-live-status>未確認。このPages公開観測はStrictDoc Verifyの認定とは別に表示します。</p></div><section aria-labelledby="qualification-gates"><h2 id="qualification-gates">仕様の認定ゲート</h2><div class="table-scroll"><table><thead><tr><th scope="col">ゲート</th><th scope="col">状態</th><th scope="col">根拠</th></tr></thead><tbody>${gateHtml}</tbody></table></div><p>G7の成果物は上部のStrictDocリンクから参照できます。公開Pagesの観測とVerify認定は異なる証拠に基づきます。</p></section><p>このページのソース参照とケース結果は追跡情報です。テスト成功やCI実行の存在だけで製品適合を認定しません。未対応は対応義務・実装参照が未接続である状態を示し、コード不存在の断定ではありません。候補REQは手掛かりであり、採用関係ではありません。</p><nav class="standard-links" aria-label="StrictDoc出力"><a href="../html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TRACE.html">要求のトレーサビリティ表</a><a href="../html/docs/requirements/REQUIREMENT-REGISTER.sdoc-DEEP-TRACE.html">要求の詳細追跡</a><a href="../html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TABLE.html">要求の収録範囲</a><a href="../html/">StrictDoc文書一覧</a><a href="../json/index.json">StrictDoc JSON一覧</a><a href="./traceability.json">このページのJSON</a></nav></section><section aria-labelledby="summary-heading"><h2 id="summary-heading">領域別の追跡対応状況</h2><div class="table-scroll" tabindex="0" aria-label="領域別状況テーブル"><table><caption>要求・個別義務のソースから導出した対応状態。実行数は同じソースに紐付いた実行の数。</caption><thead><tr><th scope="col">領域</th><th scope="col">要求</th><th scope="col">義務</th><th scope="col">未対応</th><th scope="col">一部対応</th><th scope="col">対応済み・未検証</th><th scope="col">TEST-IDあり</th><th scope="col">同一ソースの実行</th></tr></thead><tbody>${areaHtml}</tbody></table></div><p class="summary-line">要求 ${trace.summary.requirementCount}件 · 義務 ${trace.summary.obligationCount}件 · ソース上の面 ${trace.summary.reverseSurfaceCount}件 · 接続済み ${trace.summary.linkedSurfaceCount}件 · 未解決 ${trace.summary.obligationGapCount + trace.summary.reverseGapCount}件 · 明示的対象外 ${trace.summary.explicitNotApplicableSurfaceCount}件</p><p class="status-key">追跡対応状態: ${Object.entries(
     mappingCounts,
   )
     .map(([status, count]) => `<span class="state" data-state="${esc(status)}">${stateLabel(status)} · ${count}</span>`)
     .join(
       ' ',
-    )}。対応付けは製品適合を保証しません。</p></section><section aria-labelledby="surface-area-heading"><h2 id="surface-area-heading">実装面の領域別接続状況</h2><div class="table-scroll" tabindex="0" aria-label="実装面の領域別接続テーブル"><table><caption>ソースから検出した実装面と個別義務の対応です。候補だけの項目は接続済みに含めません。</caption><thead><tr><th scope="col">領域</th><th scope="col">検出面</th><th scope="col">義務リンク</th><th scope="col">リンクなし・分類あり</th><th scope="col">候補のみ</th><th scope="col">対象外</th><th scope="col">未分類</th></tr></thead><tbody>${surfaceAreaHtml}</tbody></table></div></section><search class="trace-search"><form id="trace-filter"><div class="filter-grid"><label>追跡データを検索<input type="search" name="q" aria-label="追跡データを検索" autocomplete="off" placeholder="REQ、義務、surface、source、test"></label><label>領域<select name="area" aria-label="領域"><option value="">全領域</option>${areaOptions}</select></label><label>状態<select name="status" aria-label="状態"><option value="">全状態</option>${statusOptions}</select></label><label>実装面の種類<select name="kind" aria-label="実装面の種類"><option value="">全実装面の種類</option>${kindOptions}</select></label><button type="button" id="clear-filters">条件を解除</button></div></form><p id="filter-count" aria-live="polite"></p></search><section aria-labelledby="requirements-heading"><h2 id="requirements-heading">要求から義務へ</h2><p>採用ラベルACCEPTEDは要件正本の決定です。ここに示す追跡対応は正規ソースと関係から生成し、実装済みや製品適合を意味しません。</p><div class="table-scroll" tabindex="0" aria-label="要求一覧テーブル"><table id="requirement-table"><thead><tr><th scope="col">要求</th><th scope="col">領域</th><th scope="col">追跡対応</th><th scope="col">個別義務</th></tr></thead><tbody>${requirementHtml}</tbody></table></div></section><section aria-labelledby="obligations-heading"><h2 id="obligations-heading">要求・個別義務の実装と検証</h2><div class="table-scroll" id="obligation-table-scroll" tabindex="0" aria-label="個別義務の横スクロールテーブル"><table id="obligation-table"><thead><tr><th scope="col">要求</th><th scope="col">個別義務・根拠リンク</th><th scope="col">追跡対応</th><th scope="col">採用判断</th></tr></thead><tbody>${obligationHtml}</tbody></table></div></section><section aria-labelledby="surfaces-heading"><h2 id="surfaces-heading">実装面の逆引き</h2><p>source上のAPI operation、MCP tool、DB object、UI control、iOSアプリ view、IaC resource、Ansible/運用面を個別義務へ逆引きします。候補REQ・未分類・要求リンクなしは別状態です。</p><div class="table-scroll" tabindex="0" aria-label="実装面の逆引きテーブル"><table id="surface-table"><thead><tr><th scope="col">領域・種別</th><th scope="col">識別子・抽出根拠</th><th scope="col">要求 / 義務</th><th scope="col">分類・状態</th><th scope="col">ソースSHAのリンク</th></tr></thead><tbody>${reverseHtml}</tbody></table></div></section><section aria-labelledby="gaps-heading"><h2 id="gaps-heading">未達・逸脱・観測制約・参照欠落</h2><div class="table-scroll" tabindex="0" aria-label="未解決trace gapテーブル"><table id="gap-table"><thead><tr><th scope="col">一覧</th><th scope="col">状態</th><th scope="col">詳細 / 対象</th></tr></thead><tbody>${gapRows}</tbody></table></div></section><section aria-labelledby="tests-heading"><h2 id="tests-heading">テストから個別義務・実行証拠へ</h2><p>観測した${trace.summary.observedCaseCount}ケースのうち${trace.summary.passedCaseCount}件がPASSED。 NOT_RUN、SKIPPED、TODO、AMBIGUOUS、FAILEDは個別の結果として残し、PASSに合算しません。</p><div class="table-scroll" tabindex="0" aria-label="テスト実行一覧テーブル"><table id="test-table"><thead><tr><th scope="col">テストID / ケース</th><th scope="col">観測結果</th><th scope="col">宣言元</th><th scope="col">個別義務</th><th scope="col">同一ソースの実行</th></tr></thead><tbody>${caseHtml}</tbody></table></div></section><section aria-labelledby="references-heading"><h2 id="references-heading">参照欠落</h2><p>設計正本・宣言済み実装・ソース・テスト参照のうち、作業ツリー内の正規ファイルへ解決できないものを表示します。</p><ul class="reference-gaps">${brokenHtml}</ul></section><footer class="page-footer">同一ソースの観測 · ${esc(sourceSha)} · 生成日時 ${esc(report.generatedAt ?? '不明')}</footer></main><script src="./traceability-ui.js" defer></script></body></html>\n`;
+    )}。対応付けは製品適合を保証しません。</p></section><section aria-labelledby="surface-area-heading"><h2 id="surface-area-heading">実装面の領域別接続状況</h2><div class="table-scroll" tabindex="0" aria-label="実装面の領域別接続テーブル"><table><caption>ソースから検出した実装面と個別義務の対応です。候補だけの項目は接続済みに含めません。</caption><thead><tr><th scope="col">領域</th><th scope="col">検出面</th><th scope="col">義務リンク</th><th scope="col">リンクなし・分類あり</th><th scope="col">候補のみ</th><th scope="col">対象外</th><th scope="col">未分類</th></tr></thead><tbody>${surfaceAreaHtml}</tbody></table></div></section><section aria-labelledby="requirements-heading"><h2 id="requirements-heading">要求から義務へ</h2><p>採用ラベルACCEPTEDは要件正本の決定です。ここに示す追跡対応は正規ソースと関係から生成し、実装済みや製品適合を意味しません。</p><div class="table-scroll" tabindex="0" aria-label="要求一覧テーブル"><table id="requirement-table"><thead><tr><th scope="col">要求</th><th scope="col">領域</th><th scope="col">追跡対応</th><th scope="col">個別義務</th></tr></thead><tbody>${requirementHtml}</tbody></table></div></section><section aria-labelledby="obligations-heading"><h2 id="obligations-heading">要求・個別義務の実装と検証</h2><div class="table-scroll" id="obligation-table-scroll" tabindex="0" aria-label="個別義務の横スクロールテーブル"><table id="obligation-table"><thead><tr><th scope="col">要求</th><th scope="col">個別義務・根拠リンク</th><th scope="col">追跡対応</th><th scope="col">採用判断</th></tr></thead><tbody>${obligationHtml}</tbody></table></div></section><section aria-labelledby="surfaces-heading"><h2 id="surfaces-heading">実装面の逆引き</h2><p>source上のAPI operation、MCP tool、DB object、UI control、iOSアプリ view、IaC resource、Ansible/運用面を個別義務へ逆引きします。候補REQ・未分類・要求リンクなしは別状態です。</p><div class="table-scroll" tabindex="0" aria-label="実装面の逆引きテーブル"><table id="surface-table"><thead><tr><th scope="col">領域・種別</th><th scope="col">識別子・抽出根拠</th><th scope="col">要求 / 義務</th><th scope="col">分類・状態</th><th scope="col">ソースSHAのリンク</th></tr></thead><tbody>${reverseHtml}</tbody></table></div></section><section aria-labelledby="gaps-heading"><h2 id="gaps-heading">未達・逸脱・観測制約・参照欠落</h2><div class="table-scroll" tabindex="0" aria-label="未解決の追跡項目"><table id="gap-table"><thead><tr><th scope="col">一覧</th><th scope="col">状態</th><th scope="col">詳細 / 対象</th></tr></thead><tbody>${gapRows}</tbody></table></div></section><section aria-labelledby="tests-heading"><h2 id="tests-heading">テストから個別義務・実行証拠へ</h2><p>観測した${trace.summary.observedCaseCount}ケースのうち${trace.summary.passedCaseCount}件がPASSED。 NOT_RUN、SKIPPED、TODO、AMBIGUOUS、FAILEDは個別の結果として残し、PASSに合算しません。</p><div class="table-scroll" tabindex="0" aria-label="テスト実行一覧テーブル"><table id="test-table"><thead><tr><th scope="col">テストID / ケース</th><th scope="col">観測結果</th><th scope="col">宣言元</th><th scope="col">個別義務</th><th scope="col">同一ソースの実行</th></tr></thead><tbody>${caseHtml}</tbody></table></div></section><section aria-labelledby="references-heading"><h2 id="references-heading">参照欠落</h2><p>設計正本・宣言済み実装・ソース・テスト参照のうち、作業ツリー内の正規ファイルへ解決できないものを表示します。</p><ul class="reference-gaps">${brokenHtml}</ul></section><footer class="page-footer">同一ソースの観測 · ${esc(sourceSha)} · 生成日時 ${esc(report.generatedAt ?? '不明')}</footer></main><script src="./traceability-ui.js" defer></script></body></html>\n`;
   const decorated = decoratePage(html, {
     pagePath: 'requirements/traceability/index.html',
     page: {
@@ -955,7 +987,7 @@ function files(root) {
 // StrictDoc's static export has no Japanese catalog. Limit substitutions to
 // generated controls, keeping authored titles, node bodies and IDs intact.
 function localizeStrictDoc(html, name) {
-  const root = posix.relative(posix.dirname(name), '.').replace(/.+/u, '$&/');
+  const root = '../'.repeat(name.split('/').length - 1);
   const nav = `<nav class="portal-links" aria-label="開発ポータル"><a href="${root}../../">開発ポータル</a><a href="${root}index.html">設計書一覧</a><a href="${root}../traceability/">実装トレーサビリティ</a></nav>`;
   const views = { Document: '文書', Table: '表', Traceability: '追跡表', 'Deep Traceability': '詳細追跡表' };
   return html
@@ -964,6 +996,11 @@ function localizeStrictDoc(html, name) {
     .replace(/<body\b[^>]*>/iu, `$&${nav}`)
     .replace(/ - Project index(?=\s*<\/title>)/u, ' - 設計書一覧')
     .replaceAll('title="Project index"', 'title="設計書一覧"')
+    .replace('Project tree configuration', '文書ツリーの設定')
+    .replace('<b>Input paths:</b>', '<b>入力パス</b>')
+    .replace('<p>Document paths:</p>', '<p>文書パス</p>')
+    .replace('<b>Source root path:</b>', '<b>ソースのルート</b>')
+    .replace('        Built with\n', '        生成ツール\n')
     .replace('class="pagetype">Project index', 'class="pagetype">設計書一覧')
     .replace('placeholder="Search"', 'placeholder="文書を検索" aria-label="文書を検索"')
     .replaceAll('title="Click to copy a stable node link to the clipboard"', 'title="固定リンクをコピー"')

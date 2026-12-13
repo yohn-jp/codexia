@@ -43,7 +43,7 @@ function renderWorkflow(item) {
   const fields = item.inputs.length
     ? `<details><summary>入力: ${item.inputs.length}件</summary><ul>${item.inputs.map(renderInput).join('')}</ul></details>`
     : '<span>追加入力なし</span>';
-  return `<li class="cx-pages-card"><a class="cx-pages-action" href="${url}">${escapeHtml(item.name)}</a> <code class="cx-pages-code">${escapeHtml(item.file)}</code><div>${fields}</div></li>`;
+  return `<li><a href="${url}">${escapeHtml(item.name)}</a> <code class="cx-pages-code">${escapeHtml(item.file)}</code><div>${fields}</div></li>`;
 }
 
 export function generateManualActions(site) {
@@ -60,10 +60,10 @@ export function generateManualActions(site) {
         item => pattern.test(item.file) && !categories.slice(0, index).some(([, earlier]) => earlier.test(item.file)),
       );
       if (!selected.length) return '';
-      return `<section><h2>${escapeHtml(title)}</h2><ul class="cx-pages-grid cx-pages-workflow-list">${selected.map(renderWorkflow).join('')}</ul></section>`;
+      return `<section><h2>${escapeHtml(title)}</h2><ul class="cx-pages-workflow-list">${selected.map(renderWorkflow).join('')}</ul></section>`;
     })
     .join('\n');
-  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>手動Actions | Codexia</title></head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>手動実行するGitHub Actions</h1><p>mainのWorkflow YAMLにworkflow_dispatchがあるものを自動列挙しています。実行可否・ブランチ制約・承認はGitHub側の設定とWorkflowで決まります。ここからは実行せず、GitHub Actionsの画面を開きます。</p><p>入力内容・保護環境・実行前提は各Workflowの定義を確認してください。<a href="https://github.com/yohn-jp/codexia/actions">GitHub Actions一覧</a></p></header>${groups}</main></body></html>\n`;
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>手動Actions | Codexia</title></head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>手動実行ワークフロー</h1><p>mainで手動実行を定義したワークフロー（workflow_dispatch）の一覧です。名前を選ぶとGitHub Actionsが開きます。</p><p>実行権限、対象ブランチ、承認条件はGitHubで確認してください。<a href="https://github.com/yohn-jp/codexia/actions">GitHub Actions一覧</a></p></header>${groups}</main></body></html>\n`;
   mkdirSync(join(site, 'actions'), { recursive: true });
   writeFileSync(join(site, 'actions', 'index.html'), html);
   return items.length;
