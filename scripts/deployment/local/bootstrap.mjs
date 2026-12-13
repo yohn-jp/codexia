@@ -341,7 +341,7 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
 
   let managementHostname;
   const sourceOf = dir => ({ directory: dir });
-  const acquire = async source => seam.acquireBootstrapRelease({ source, target, scratchRoot: scratch, packageRoot: repositoryRoot });
+  const acquire = async source => seam.acquireBootstrapRelease({ source, target, scratchRoot: scratch });
   const acquireRelease = async () => {
     const source = values['release-dir'] ? sourceOf(values['release-dir']) : { tag: values['release-tag'], repository: target.repository };
     assert.ok(target.repository, '--repository <owner>/codexia が必要');

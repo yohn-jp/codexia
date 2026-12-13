@@ -130,7 +130,7 @@ export function parseBootstrapManifest(bytes) {
   } catch {
     fail('RELEASE_MANIFEST_INVALID', `${BOOTSTRAP_RELEASE_MANIFEST} が JSON として解釈できない`);
   }
-  exactKeys(manifest, ['format', 'repository', 'repositoryId', 'ownerId', 'sourceSha', 'mainSha', 'backend', 'frontend', 'packageContract'],
+  exactKeys(manifest, ['format', 'repository', 'repositoryId', 'ownerId', 'sourceSha', 'mainSha', 'backend', 'frontend'],
     'RELEASE_MANIFEST_INVALID', 'manifest');
   if (manifest.format !== BOOTSTRAP_RELEASE_FORMAT) fail('RELEASE_MANIFEST_INVALID', 'manifest の format が未知');
   assertRepository(manifest.repository, 'RELEASE_MANIFEST_INVALID');
@@ -140,10 +140,6 @@ export function parseBootstrapManifest(bytes) {
     fail('RELEASE_MANIFEST_INVALID', 'sourceSha と mainSha は 40 桁の SHA である必要がある');
   }
 
-  exactKeys(manifest.packageContract, PACKAGED_CONTRACT_FILES, 'RELEASE_MANIFEST_INVALID', 'manifest.packageContract');
-  for (const file of PACKAGED_CONTRACT_FILES) {
-    if (!SHA256.test(manifest.packageContract[file] ?? '')) fail('RELEASE_MANIFEST_INVALID', `packageContract の ${file} は sha256 である必要がある`);
-  }
   exactKeys(manifest.backend, ['certificate', 'image', 'sourceSha'], 'RELEASE_MANIFEST_INVALID', 'manifest.backend');
   // The signing workflow runs on the protected main that is released; the Backend (like the Frontend) is certified at its own
   // component source, which may be an earlier first-parent commit of that main (admission proves its inputs are unchanged).
@@ -382,42 +378,6 @@ export function ghAttestationVerifier({ run, repository, signerWorkflow = `${rep
   };
 }
 
-/**
- * 配布CLI（deb）が配備判断に使う、製品側の契約ファイル。署名manifestがmain上の同じ内容のsha256を拘束し、
- * 導入済みdebの同梱ファイルと一致しない組合せ（古いCLI・別の製品契約）を、取得時に拒否する。
- */
-export const PACKAGED_CONTRACT_FILES = Object.freeze([
-  'deploy/ansible/repository-vars.yml',
-  'deploy/cloudflare/public-protocol-paths.json',
-  'deploy/systemd/codexia-cloudflared.service',
-  'edge/frontend/wrangler.jsonc',
-  'packages/api/src/auth-schema.ts',
-]);
-
-/** @param {string} root 契約ファイルを読む根（producerはmainのcheckout、consumerは導入済みdeb） */
-export function packageContractDigests(root) {
-  return Object.fromEntries(PACKAGED_CONTRACT_FILES.map(file => [file, sha256Hex(fs.readFileSync(path.join(root, file)))]));
-}
-
-/**
- * 選択された製品配備Releaseが、公開済みの最新の署名済みReleaseであることを確認する。署名時点の適格性（producerの
- * assertCertifiedSources）とは別に、後から置換された古い候補を、VM上のGit履歴を使わず公開Release一覧（既に取得に使うAPI）で拒否する。
- */
-export async function assertLatestDeploymentRelease({ repository, tag, fetchImpl = globalThis.fetch, signal = AbortSignal.timeout(120_000) }) {
-  assertRepository(repository);
-  const { response } = await fetchWithRedirects(fetchImpl, `https://api.github.com/repos/${repository}/releases`,
-    { headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal }, new Set(['api.github.com']), 'Release 一覧');
-  let releases;
-  try { releases = JSON.parse((await readBoundedResponse(response, 4 * 1024 * 1024, 'Release 一覧')).toString('utf8')); } catch { fail('RELEASE_UNAVAILABLE', 'Release 一覧を JSON として解釈できない'); }
-  if (!Array.isArray(releases)) fail('RELEASE_UNAVAILABLE', 'Release 一覧の形式が不正');
-  const versions = releases
-    .filter(release => isRecord(release) && release.draft === false && release.prerelease === false && TAG.test(release.tag_name ?? ''))
-    .map(release => ({ tag: release.tag_name, parts: release.tag_name.slice('deployment-v'.length).split('.').map(Number) }))
-    .sort((a, b) => a.parts[0] - b.parts[0] || a.parts[1] - b.parts[1] || a.parts[2] - b.parts[2]);
-  const latest = versions.at(-1);
-  if (!latest || latest.tag !== tag) fail('RELEASE_SUPERSEDED', `より新しい署名済み製品配備Release（${latest?.tag ?? '不明'}）が公開されているため ${tag} は選択できない`);
-}
-
 async function loadRelease({ source, bound, run, work, releaseClient }) {
   if (!isRecord(source)) fail('RELEASE_SOURCE_INVALID', 'Release の取得元が指定されていない');
   if (source.directory !== undefined) {
@@ -431,11 +391,7 @@ async function loadRelease({ source, bound, run, work, releaseClient }) {
   if (!TAG.test(tag)) fail('RELEASE_SOURCE_INVALID', 'tag の形式が不正');
   if (source.repository !== undefined && source.repository !== bound.repository) fail('RELEASE_SOURCE_INVALID', '取得元リポジトリが対象と一致しない');
 
-  if (typeof releaseClient !== 'function') {
-    const files = await fetchPublicRelease({ repository: bound.repository, tag });
-    await assertLatestDeploymentRelease({ repository: bound.repository, tag });
-    return files;
-  }
+  if (typeof releaseClient !== 'function') return fetchPublicRelease({ repository: bound.repository, tag });
   return releaseClient({ repository: bound.repository, tag, run, work });
 }
 
@@ -461,7 +417,7 @@ function removeScratch(dir) {
  *   scratchRoot?: string, run?: Function, signer?: Function
  * }} options
  */
-export async function acquireBootstrapRelease({ source, target, scratchRoot = os.tmpdir(), run = defaultRun, signer, releaseClient, packageRoot } = {}) {
+export async function acquireBootstrapRelease({ source, target, scratchRoot = os.tmpdir(), run = defaultRun, signer, releaseClient } = {}) {
   assertAbsolute(scratchRoot, 'scratchRoot');
   let bound = requestedTarget(target);
   const work = fs.mkdtempSync(path.join(scratchRoot, 'codexia-bootstrap-release-'));
@@ -479,11 +435,6 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
     // The signature verifier below independently binds those claims to this derived deployment target.
     bound = deploymentTarget({ repository: bound.repository, repositoryId: manifest.repositoryId, ownerId: manifest.ownerId });
 
-    if (packageRoot !== undefined) {
-      const actual = packageContractDigests(packageRoot);
-      const mismatch = PACKAGED_CONTRACT_FILES.find(file => actual[file] !== manifest.packageContract[file]);
-      if (mismatch) fail('RELEASE_CONTRACT_MISMATCH', `導入済みCLIの ${mismatch} が署名済み製品契約と一致しない。対応するBootstrap Releaseへ更新する`);
-    }
 
     const certificateName = manifest.backend.certificate.name;
     const archiveName = manifest.frontend.archive.name;

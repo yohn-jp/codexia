@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { zipOf } from '../../deployment/engine/zip-fixture.mjs';
-import { acquireBootstrapRelease, PACKAGED_CONTRACT_FILES, parseBootstrapManifest } from '../../deployment/local/release.mjs';
+import { acquireBootstrapRelease, parseBootstrapManifest } from '../../deployment/local/release.mjs';
 import { assembleBootstrapRelease } from './assemble-release.mjs';
 
 const target = { repository: 'yohn-jp/codexia', repositoryId: 7, ownerId: 9 };
@@ -29,7 +29,6 @@ function repository() {
     return git('rev-parse', 'HEAD').trim();
   };
   commit('docs/readme.md', 'base');
-  for (const file of PACKAGED_CONTRACT_FILES) commit(file, 'contract input');
   const frontend = commit('app/src/main.tsx', 'frontend inputs');
   const backend = commit('packages/api/src/server.ts', 'backend inputs');
   return { dir, git, commit, frontend, backend };
@@ -44,7 +43,7 @@ function inputs(repo, { main = repo.backend, backendSource = repo.backend, front
     sourceSha: frontendSource, profile: 'full', apiEpoch: 1, ...identity }), 'index.html': 'x' }));
   const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'assemble-out-'));
   roots.push(outputDirectory, certificateFile, archiveFile);
-  return { certificateFile, archiveFile, outputDirectory: path.join(outputDirectory, 'out'), ...target, mainSha: main, git: repo.git, contractRoot: process.cwd(), producer: { runId: 5, attempt: 2, artifactId: 6 } };
+  return { certificateFile, archiveFile, outputDirectory: path.join(outputDirectory, 'out'), ...target, mainSha: main, git: repo.git, producer: { runId: 5, attempt: 2, artifactId: 6 } };
 }
 
 test('the assembled release is accepted by the consumer parser and carries the Frontend producer receipt of the archive', async () => {

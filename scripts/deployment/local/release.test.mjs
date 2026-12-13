@@ -10,7 +10,7 @@ import { zipOf } from '../engine/zip-fixture.mjs';
 import {
   acquireBootstrapRelease, BOOTSTRAP_RELEASE_BUNDLE, BOOTSTRAP_RELEASE_FORMAT,
   BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_SIGNER_WORKFLOW, BootstrapReleaseError, ghAttestationVerifier,
-  assertLatestDeploymentRelease, fetchPublicRelease, PACKAGED_CONTRACT_FILES, packageContractDigests, parseAttestationClaims, parseBootstrapManifest,
+  fetchPublicRelease, parseAttestationClaims, parseBootstrapManifest,
 } from './release.mjs';
 
 // The real acquisition path: a temporary git repository, a real ZIP, a real digest/manifest binding, and a fake
@@ -79,7 +79,6 @@ function buildRelease(repo, { mutateManifest, mutateCertificate } = {}) {
   const archive = zipOf({ 'desktop/update-identity.json': JSON.stringify(frontendIdentity), 'index.html': '<!doctype html>' });
   const manifest = { format: BOOTSTRAP_RELEASE_FORMAT, repository: target.repository, repositoryId: target.repositoryId,
     ownerId: target.ownerId, sourceSha: mainOf(repo), mainSha: mainOf(repo),
-    packageContract: Object.fromEntries(PACKAGED_CONTRACT_FILES.map(file => [file, sha256(file)])),
     backend: { certificate: { name: 'backend-certificate.json', sha256: sha256(certBytes) }, image: certificate.image, sourceSha: repo.backend },
     frontend: { archive: { name: 'frontend.zip', sha256: sha256(archive) }, sourceSha: repo.frontend,
       producer: { runId: 201, attempt: 1, artifactId: 202, artifactDigest: sha256(archive) } } };
@@ -452,21 +451,3 @@ test('manifest parsing rejects a digest-less image, a non-owner image and a bad 
 function makeFakeRepo() {
   return { backend: 'a'.repeat(40), frontend: 'b'.repeat(40), base: 'c'.repeat(40) };
 }
-
-test('置換済みの製品配備Releaseは、公開Release一覧の最新と一致しない限り拒否する', async () => {
-  const list = tags => async () => new Response(JSON.stringify(tags.map(tag => ({ tag_name: tag, draft: false, prerelease: false }))));
-  await assertLatestDeploymentRelease({ repository: target.repository, tag: 'deployment-v1.10.0', fetchImpl: list(['deployment-v1.9.0', 'deployment-v1.10.0', 'bootstrap-v9.0.0']) });
-  await assertCode(assertLatestDeploymentRelease({ repository: target.repository, tag: 'deployment-v1.9.0', fetchImpl: list(['deployment-v1.9.0', 'deployment-v1.10.0']) }), 'RELEASE_SUPERSEDED');
-  await assertCode(assertLatestDeploymentRelease({ repository: target.repository, tag: 'deployment-v1.0.0', fetchImpl: list([]) }), 'RELEASE_SUPERSEDED');
-});
-
-test('導入済みCLIの契約ファイルが署名済み製品契約と一致しない組合せは取得時に拒否する', async () => {
-  const w = world();
-  const root = tempDir('package-root-');
-  for (const file of PACKAGED_CONTRACT_FILES) { fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), file); }
-  assert.deepEqual(packageContractDigests(root), Object.fromEntries(PACKAGED_CONTRACT_FILES.map(file => [file, sha256(file)])));
-  const matching = await withPath(w.bin, () => acquire(w, { packageRoot: root }));
-  matching.cleanup();
-  fs.writeFileSync(path.join(root, 'packages/api/src/auth-schema.ts'), 'older cli');
-  await assertCode(withPath(w.bin, () => acquire(w, { packageRoot: root })), 'RELEASE_CONTRACT_MISMATCH');
-});

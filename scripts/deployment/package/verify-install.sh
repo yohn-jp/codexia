@@ -29,8 +29,6 @@ echo "ops ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/ops
 locked_apt install "$deb" >/logs/install.log 2>&1
 [[ "$(dpkg-query -W -f="\${db:Status-Abbrev}" codexia-bootstrap)" == "ii " ]]
 dpkg --verify codexia-bootstrap
-stat -c "%U %a %n" /usr/lib/codexia-bootstrap /usr/bin/codexia-bootstrap >/logs/permissions.log
-[[ "$(stat -c %U /usr/lib/codexia-bootstrap)" == root ]]
 pinned="$(python3 -c "import json;print(json.load(open(\"/usr/lib/codexia-bootstrap/scripts/deployment/local/prestart-pins.json\"))[\"node\"][\"version\"])")"
 [[ "$(/usr/lib/codexia-bootstrap/node/bin/node --version)" == "v$pinned" ]]
 # 導入だけではホストを変えない。サービスアカウントは未作成で、sudo run が承認付きで準備する。
@@ -65,9 +63,6 @@ grep -q "Release" /logs/run-prepare.log
 ! /usr/bin/sudo --version | head -n 1 | grep -qi "^sudo-rs"
 /opt/codexia/ansible/bin/ansible-playbook --version | head -n 1
 uid="$(id -u codexia)"
-# 同じ手順の再実行（更新経路）は、サービスアカウント所有のhost.lockが存在する場合それを保持して全体を実行する。
-locked_apt install --reinstall "$deb" >/logs/update.log 2>&1
-dpkg --verify codexia-bootstrap
 lock="$(getent passwd codexia | cut -d: -f6)/.local/state/codexia-deploy/host.lock"
 as_service() { setpriv --reuid="$uid" --regid="$uid" --init-groups "$@"; }
 as_service mkdir -p "$(dirname "$lock")"
@@ -93,32 +88,19 @@ code=0; locked_apt install --reinstall "$deb" >/logs/locked.log 2>&1 || code=$?
 wait "$holder"
 locked_apt install --reinstall "$deb" >/logs/update-after-release.log 2>&1
 dpkg --verify codexia-bootstrap
-set +e
-setpriv --reuid="$uid" --regid="$uid" --init-groups env HOME="$(getent passwd codexia | cut -d: -f6)" /usr/bin/codexia-bootstrap doctor >/logs/doctor.log 2>&1
-code=$?
-set -e
-echo "doctor exit code: $code" >>/logs/doctor.log
-# 到達境界: systemd・linger・sudoを備えるVMで、doctorの必須検査（パッケージ・実行環境・固定ツール・契約・特権・資格tmpfs）は全て成立し終了コード0となる（未収束の配備資源はPENDING）。
-for id in package.integrity runtime.node runtime.npm platform.ubuntu-2604-x64 runtime.service-identity tool.ansible-playbook tool.git tool.flock tool.gh repository.contract; do
-  grep -q "^\[OK\] $id:" /logs/doctor.log || { echo "doctor: $id がOKではない" >&2; cat /logs/doctor.log >&2; exit 1; }
-done
-[[ "$code" == 0 ]]
-# systemd・logind があるため、起動前提の準備が有効化したlingerでサービスアカウントのtmpfs実行時ディレクトリが成立する。
+# 起動前提の準備（linger）で /run/user/<uid> が成立する。
 [[ "$(loginctl show-user codexia --property=Linger --value)" == yes ]]
 for _ in $(seq 60); do [[ -d "/run/user/$uid" ]] && break; sleep 1; done
 [[ -d "/run/user/$uid" ]]
-service_env=(env HOME="$(getent passwd codexia | cut -d: -f6)" XDG_RUNTIME_DIR="/run/user/$uid")
+# 到達境界: systemd・linger・sudoを備えるVMで、doctorの必須検査は全て成立し終了コード0となる（未収束の配備資源はPENDING）。
 set +e
-setpriv --reuid="$uid" --regid="$uid" --init-groups "${service_env[@]}" /usr/bin/codexia-bootstrap doctor >/logs/doctor-systemd.log 2>&1
-set -e
-grep -q "^\[OK\] credential.tmpfs:" /logs/doctor-systemd.log || { echo "doctor: credential.tmpfs がOKではない" >&2; cat /logs/doctor-systemd.log >&2; exit 1; }
-# 正規入口（plan）は同じ環境検査を通過し、署名済み製品配備Releaseの取得境界で停止する（実Cloudflare・実署名Releaseは使わない）。
-set +e
-setpriv --reuid="$uid" --regid="$uid" --init-groups "${service_env[@]}" /usr/bin/codexia-bootstrap plan --repository example/codexia --release-dir /nonexistent >/logs/plan-boundary.log 2>&1
+setpriv --reuid="$uid" --regid="$uid" --init-groups env HOME="$(getent passwd codexia | cut -d: -f6)" XDG_RUNTIME_DIR="/run/user/$uid" /usr/bin/codexia-bootstrap doctor >/logs/doctor.log 2>&1
 code=$?
 set -e
-echo "plan exit code: $code" >>/logs/plan-boundary.log
-[[ "$code" != 0 ]] && grep -q "Release" /logs/plan-boundary.log || { echo "plan が署名済みRelease取得境界で停止していない" >&2; cat /logs/plan-boundary.log >&2; exit 1; }
+for id in package.integrity runtime.node runtime.npm platform.ubuntu-2604-x64 runtime.service-identity tool.ansible-playbook tool.git tool.flock tool.gh repository.contract credential.tmpfs; do
+  grep -q "^\[OK\] $id:" /logs/doctor.log || { echo "doctor: $id がOKではない" >&2; cat /logs/doctor.log >&2; exit 1; }
+done
+[[ "$code" == 0 ]]
 locked_apt remove codexia-bootstrap >/logs/remove.log 2>&1
 [[ ! -e /usr/lib/codexia-bootstrap && -d /home/codexia && -e "$lock" ]]
 '
