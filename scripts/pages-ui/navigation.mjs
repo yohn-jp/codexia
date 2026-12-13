@@ -38,7 +38,6 @@ const CORE_PAGES = new Map([
       source: 'GitHub Code scanning API (authorized locally)',
     },
   ],
-  ['graph/index.html', { id: 'graph', title: 'Code Map', section: 'Code Map', mode: 'build snapshot', source: 'Graphify static analysis' }],
   [
     'architecture/index.html',
     {
@@ -65,7 +64,6 @@ const NAV_ITEMS = [
   ['overview', '概要', ''],
   ['architecture', 'Architecture', 'architecture/'],
   ['requirements', 'Requirements', 'requirements/traceability/'],
-  ['graph', 'Code Map', 'graph/'],
   ['ux', 'UX Simulator', 'ux/'],
   ['ci', 'CI', 'ci/'],
   ['api', 'API', 'api/'],
@@ -216,7 +214,6 @@ async function readSourceSha(siteRoot, pagePath, page) {
   const manifestPath = {
     api: 'api/manifest.json',
     architecture: 'architecture/manifest.json',
-    graph: 'graph/source.json',
     ux: 'ux/manifest.json',
   }[page.id];
   if (manifestPath) {

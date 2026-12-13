@@ -92,7 +92,7 @@ These maintained documents supplement the topic owners above. The classification
 | Release and handoff | [Push deployment runbook](deployment/PUSH-DEPLOYMENT.sdoc) · [Handoff revalidation](deployment/BACKEND-HANDOFF-REVALIDATION.sdoc) | Operational procedures, subordinate to update design |
 | Recovery | [Encrypted backup, S3-compatible storage and isolated restore](deployment/BACKUP.sdoc) · [Disposable host acceptance](deployment/PUSH-HOST-CI.sdoc) | Operational procedures and recovery acceptance requirements |
 | Architecture decisions | [Optimization boundaries](architecture/decisions/OPTIMIZATION-BOUNDARIES.sdoc) | Adopted bounded decisions; no legacy runtime authority |
-| CI observability | [CI dashboard](verification/CI-DASHBOARD.sdoc) · [Graphify Pages](verification/GRAPHIFY-PAGES.sdoc) | Verification / visualization guidance, not runtime authority |
+| CI observability | [CI dashboard](verification/CI-DASHBOARD.sdoc) | Verification / visualization guidance, not runtime authority |
 | Module runtime | [Module runtime](architecture/MODULE-RUNTIME.sdoc) · [Diagnostics lexicon provenance](../modules/diagnostics/src/data/README.md) | Library guidance and provenance |
 | Assets and performance fixtures | [Icon design](design/BRAND-ICON.sdoc) · [Performance harness](performance/PERFORMANCE-HARNESS.sdoc) | Implementation and verification guidance |
 

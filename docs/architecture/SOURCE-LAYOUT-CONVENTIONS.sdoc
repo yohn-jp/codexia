@@ -107,7 +107,6 @@ scripts/
 ├── performance/           # retain existing performance subdomain
 ├── branding/              # retain existing branding subdomain
 ├── ios/                   # retain existing native tooling
-├── graphify-pages/        # retain existing Graphify publisher
 ├── architecture-diagrams/ # retain existing diagram publisher
 └── pages-ui/              # retain existing Pages navigation tooling
 ```

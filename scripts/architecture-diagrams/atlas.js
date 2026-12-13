@@ -40,15 +40,12 @@ const clearEmptySearch = document.getElementById('clear-empty-search');
 const screenContract = document.getElementById('screen-contract');
 const evidence = document.getElementById('implementation-evidence');
 const evidenceSummary = document.getElementById('evidence-summary-status');
-const graphState = document.getElementById('graph-state');
 const diagramTotal = document.getElementById('diagram-total');
 const sourceShaElement = document.getElementById('source-sha');
 
 let diagrams = [];
 let current = null;
 let zoom = 1;
-let graphIndex = null;
-let graphIndexStatus = 'pending';
 let zoomMode = 'width';
 let imageAttempt = 0;
 let sourceSha = '';
@@ -137,47 +134,23 @@ function updateEvidenceSummary(diagram) {
   const parts = [];
   parts.push(ids.length ? ids.join(' · ') : '画面IDなし');
   parts.push(paths.length ? paths.length + ' source path' : '関連パスなし');
-  if (graphIndexStatus === 'ready' && graphIndex) {
-    parts.push(graphIndex.sourceSha === sourceSha ? 'SHA一致' : 'SHA不一致');
-  } else if (graphIndexStatus === 'unavailable') {
-    parts.push('Graphify索引未取得');
-  }
   evidenceSummary.textContent = parts.join(' · ');
 }
 
-function graphEvidence(diagram) {
+function sourceEvidence(diagram) {
   evidence.replaceChildren();
   const paths = Array.isArray(diagram.implementationPaths) ? diagram.implementationPaths : [];
   if (!paths.length) {
     addText(evidence, 'p', 'この図には実装ファイルを結び付ける設計メタデータがありません。実装状態は未確認です。');
     return;
   }
-  if (graphIndexStatus === 'pending') {
-    addText(evidence, 'p', '同じ版のGraphify静的索引を確認しています。');
-    return;
-  }
-  if (graphIndexStatus === 'unavailable' || !graphIndex) {
-    addText(evidence, 'p', 'Graphify静的索引を利用できないため、関連ファイルは未確認です。');
-    return;
-  }
-  if (graphIndex.sourceSha !== sourceSha) {
-    addText(evidence, 'p', 'AtlasとGraphifyのSHAが異なるため、別の版のソースリンクは表示しません。');
-    return;
-  }
-  const indexed = new Set(graphIndex.files.map(file => file.path));
-  const matches = paths.filter(path => indexed.has(path));
-  if (!matches.length) {
-    addText(evidence, 'p', '同じSHAのGraphify索引に対象ファイルがありません。実装根拠は未確認です。');
-    return;
-  }
-  addText(evidence, 'p', '同じSHAのGraphify静的索引にある関連ソースです。設計の実装受入を証明するものではありません。');
+  addText(evidence, 'p', '図と同じコミットの関連ソースです。設計の実装受入を証明するものではありません。');
   const links = document.createElement('ul');
-  for (const path of matches) {
+  for (const path of paths) {
     const item = document.createElement('li');
     const link = document.createElement('a');
-    link.href = '../graph/?file=' + encodeURIComponent(path);
-    link.textContent = path;
-    link.setAttribute('aria-label', 'Code Mapで関連ソース ' + path + ' を開く');
+    link.href = sourceUrl(path);
+    link.setAttribute('aria-label', 'GitHubで関連ソース ' + path + ' を開く');
     const code = document.createElement('code');
     code.textContent = path;
     link.replaceChildren(code);
@@ -276,7 +249,7 @@ function show(diagram, options = {}) {
     group.hidden = ![...group.querySelectorAll('button')].some(button => !button.hidden);
   }
   renderContract(diagram);
-  graphEvidence(diagram);
+  sourceEvidence(diagram);
   updateEvidenceSummary(diagram);
   if (updateHash && location.hash !== '#' + diagram.id) history.replaceState(null, '', '#' + diagram.id);
   if ((fromUser || reveal) && narrowViewport.matches) {
@@ -447,58 +420,6 @@ function addButtons() {
   }
 }
 
-function updateGraphStatus() {
-  graphState.replaceChildren();
-  if (graphIndexStatus === 'pending') {
-    graphState.dataset.state = 'pending';
-    graphState.textContent = 'Graphify静的索引を確認しています。';
-    return;
-  }
-  if (graphIndexStatus === 'unavailable' || !graphIndex) {
-    graphState.dataset.state = 'unavailable';
-    graphState.textContent = 'Graphify静的索引を利用できません。関連ソースは未確認です。';
-    return;
-  }
-  graphState.dataset.state = graphIndex.sourceSha === sourceSha ? 'match' : 'mismatch';
-  const status = document.createElement('span');
-  status.textContent = graphIndex.sourceSha === sourceSha ? 'Graphify静的索引 · Atlasと同じSHA' : 'Graphify静的索引 · Atlasとは別のSHA';
-  graphState.append(status, document.createTextNode(' '));
-  const hash = document.createElement('code');
-  hash.textContent = graphIndex.sourceSha;
-  graphState.append(hash);
-  graphState.append(
-    document.createTextNode(
-      graphIndex.sourceSha === sourceSha
-        ? '。ソース探索用で、実装受入の証拠ではありません。'
-        : '。異なる版のため、関連ソースへのリンクは表示しません。',
-    ),
-  );
-}
-
-async function loadGraphIndex() {
-  try {
-    const response = await fetch('../graph/source.json', { cache: 'no-store' });
-    if (!response.ok) throw new Error('graph HTTP ' + response.status);
-    const data = await response.json();
-    if (
-      !/^[a-f0-9]{40}$/.test(data.sourceSha) ||
-      !Array.isArray(data.files) ||
-      !data.files.every(file => file && typeof file.path === 'string')
-    )
-      throw new Error('invalid graph index');
-    graphIndex = data;
-    graphIndexStatus = 'ready';
-  } catch {
-    graphIndex = null;
-    graphIndexStatus = 'unavailable';
-  }
-  updateGraphStatus();
-  if (current) {
-    graphEvidence(current);
-    updateEvidenceSummary(current);
-  }
-}
-
 function setLoadFailure(message) {
   loading.hidden = false;
   image.hidden = true;
@@ -582,7 +503,6 @@ async function load() {
     catalogResults.open = !narrowViewport.matches;
     navigateFromLocation();
     window.addEventListener('hashchange', navigateFromLocation);
-    void loadGraphIndex();
   } catch {
     setLoadFailure('図の一覧を取得できませんでした。再試行するか、GitHubの設計書を確認してください。');
   }

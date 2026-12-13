@@ -5,11 +5,17 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { decoratePage, decoratePages } from './navigation.mjs';
 
-const page = { id: 'graph', title: 'Code Map', section: 'Code Map', mode: 'build snapshot', source: 'Graphify static analysis' };
+const page = {
+  id: 'architecture',
+  title: 'Architecture Atlas',
+  section: 'Architecture',
+  mode: 'build snapshot',
+  source: 'Canonical designs',
+};
 
 test('decoratePage uses project-subpath-safe relative assets and destination links', () => {
-  const html = '<!doctype html><html><head></head><body><main id="main-content"><h1>Graph</h1></main></body></html>';
-  const decorated = decoratePage(html, { pagePath: 'graph/index.html', page });
+  const html = '<!doctype html><html><head></head><body><main id="main-content"><h1>Architecture</h1></main></body></html>';
+  const decorated = decoratePage(html, { pagePath: 'architecture/index.html', page });
   assert.match(decorated, /href="\.\.\/pages-ui\/navigation\.css"/);
   assert.match(decorated, /src="\.\.\/pages-ui\/navigation\.js"/);
   assert.match(decorated, /href="\.\.\/architecture\/"/);
@@ -77,19 +83,19 @@ test('shared metadata allows unbroken SHA text to wrap on narrow screens', async
   assert.doesNotMatch(css, /!important/u);
 });
 
-test('CLI decorates only selected entry points and preserves community HTML bytes', async () => {
+test('CLI decorates only selected entry points and preserves non-entry HTML bytes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codexia-pages-ui-'));
   try {
-    await mkdir(join(root, 'graph'), { recursive: true });
+    await mkdir(join(root, 'architecture'), { recursive: true });
     await mkdir(join(root, 'reviews', 'a'.repeat(40)), { recursive: true });
     await writeFile(join(root, 'index.html'), '<html><head></head><body><main>Portal</main></body></html>');
-    await writeFile(join(root, 'graph', 'index.html'), '<html><head></head><body><main>Graph</main></body></html>');
+    await writeFile(join(root, 'architecture', 'index.html'), '<html><head></head><body><main>Architecture</main></body></html>');
     const native = '<html><body>upstream bytes <script>keep()</script></body></html>\n';
-    await writeFile(join(root, 'graph', 'communities.html'), native);
+    await writeFile(join(root, 'architecture', 'diagram-detail.html'), native);
     await writeFile(join(root, 'reviews', 'a'.repeat(40), 'index.html'), '<html><head></head><body>Review</body></html>');
     const changed = await decoratePages(root);
-    assert.deepEqual(changed, ['index.html', 'graph/index.html', `reviews/${'a'.repeat(40)}/index.html`]);
-    assert.equal(await readFile(join(root, 'graph', 'communities.html'), 'utf8'), native);
+    assert.deepEqual(changed, ['index.html', 'architecture/index.html', `reviews/${'a'.repeat(40)}/index.html`]);
+    assert.equal(await readFile(join(root, 'architecture', 'diagram-detail.html'), 'utf8'), native);
     assert.match(await readFile(join(root, 'reviews', 'a'.repeat(40), 'index.html'), 'utf8'), /Review Materials/);
     assert.match(await readFile(join(root, 'pages-ui', 'navigation.js'), 'utf8'), /aria-expanded/);
     assert.deepEqual(await decoratePages(root), []);
