@@ -1,18 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  chmodSync,
-  copyFileSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -20,12 +9,11 @@ import { parseArgs } from 'node:util';
 // 使い方: node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir> [--default-release <dir>]
 import { build } from 'esbuild';
 import {
-  BOOTSTRAP_DEFAULT_RELEASE_DESCRIPTOR,
   BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY,
   BOOTSTRAP_RELEASE_BUNDLE,
   BOOTSTRAP_RELEASE_MANIFEST,
   parseBootstrapManifest,
-  parseDefaultBootstrapRelease,
+  readReleaseDirectory,
 } from '../local/release.mjs';
 import { APT_IDENTITY } from './apt-identity.mjs';
 
@@ -160,25 +148,20 @@ if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 function readDefaultRelease(directory) {
-  const files = new Map();
-  const read = (name, limit) => {
-    const input = path.join(directory, name);
-    const entry = lstatSync(input);
-    if (!entry.isFile() || entry.size < 1 || entry.size > limit) throw new Error(`標準Releaseの通常ファイルまたはサイズが不正: ${name}`);
-    const bytes = readFileSync(input);
-    files.set(name, bytes);
-    return bytes;
-  };
-  const descriptor = parseDefaultBootstrapRelease(read(BOOTSTRAP_DEFAULT_RELEASE_DESCRIPTOR, 4096));
-  const manifest = parseBootstrapManifest(read(BOOTSTRAP_RELEASE_MANIFEST, 64 * 1024));
+  const files = readReleaseDirectory(directory);
+  const manifest = parseBootstrapManifest(files.get(BOOTSTRAP_RELEASE_MANIFEST));
   const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  if (descriptor.repository !== manifest.repository || descriptor.tag !== `deployment-v${values.version}` || manifest.mainSha !== sourceSha)
-    throw new Error('標準ReleaseのID・tag・リポジトリ・sourceとパッケージ版が一致しない');
-  read(BOOTSTRAP_RELEASE_BUNDLE, 1024 * 1024);
-  const certificate = manifest.backend.certificate;
-  if (sha256(read(certificate.name, 1024 * 1024)) !== certificate.sha256)
-    throw new Error('同梱Backend証明書のsha256が署名Manifestと一致しない');
-  if (files.size !== 4 || readdirSync(directory).length !== files.size) throw new Error('標準Releaseの同梱証拠は4ファイルに限定する');
+  const expected = [
+    BOOTSTRAP_RELEASE_MANIFEST,
+    BOOTSTRAP_RELEASE_BUNDLE,
+    manifest.backend.certificate.name,
+    manifest.frontend.archive.name,
+  ];
+  if (manifest.mainSha !== sourceSha || files.size !== expected.length || expected.some(name => !files.has(name)))
+    throw new Error('同梱の配備セットがビルド元または署名済み4ファイルと一致しない');
+  for (const asset of [manifest.backend.certificate, manifest.frontend.archive]) {
+    if (sha256(files.get(asset.name)) !== asset.sha256) throw new Error(`同梱成果物のsha256が署名Manifestと一致しない: ${asset.name}`);
+  }
   return files;
 }
 const defaultRelease = values['default-release'] ? readDefaultRelease(path.resolve(values['default-release'])) : null;

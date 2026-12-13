@@ -4,16 +4,12 @@ name: Codexia Bootstrap Release
 # by the existing certified verification path (scripts/deployment/handoff/verify-push.mjs). Each component is certified at
 # the newest first-parent commit of this main that changed its inputs (a docs/CI-only main has no newer certification), found
 # by scripts/release/bootstrap/resolve-sources.mjs; nothing is built here and no production Access, Environment, SSH or running
-# Backend is used. Manual and main-only; the Release it creates is final and carries no mutable reference.
+# Backend is used. Main-only; publish a Release only when explicitly dispatched with a tag.
 on:
   workflow_call:
-    inputs:
-      release_tag:
-        required: true
-        type: string
     outputs:
       package-input-id:
-        value: ${{ jobs.release.outputs.package-input-id }}
+        value: ${{ jobs.assemble.outputs.artifact-id }}
   workflow_dispatch:
     inputs:
       release_tag:
@@ -50,10 +46,6 @@ jobs:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - name: Validate the exact deployment tag
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: '[[ "$RELEASE_TAG" =~ ^deployment-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]'
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -115,8 +107,13 @@ jobs:
             --main-sha "$GITHUB_SHA" \
             --producer-run-id "$RUN_ID" --producer-attempt "$ATTEMPT" --producer-artifact-id "$ARTIFACT_ID"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest
         with:
           subject-path: ${{ runner.temp }}/release/bootstrap-release.json
+      - name: Save the signature bundle with the deployment set
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp -- "$BUNDLE" "$RUNNER_TEMP/release/bootstrap-release.json.sigstore.jsonl"
       - uses: actions/upload-artifact@v7.0.2
         id: upload
         with:
@@ -125,8 +122,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   release:
-    outputs:
-      package-input-id: ${{ steps.package-input.outputs.artifact-id }}
+    if: inputs.release_tag
     name: Publish the final Release with its signature bundle
     needs: assemble
     runs-on: ubuntu-24.04
@@ -147,44 +143,11 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^deployment-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           cd "$RUNNER_TEMP/release"
-          files=(bootstrap-release.json bootstrap-release.json.sigstore.jsonl backend-certificate.json frontend.zip)
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            # Reuse only byte-identical immutable artifacts. The byte-identical manifest and archive below bind the same component producers.
-            mkdir -p "$RUNNER_TEMP/existing"
-            for asset in "${files[@]}"; do
-              gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP/existing"
-              if [[ "$asset" != "bootstrap-release.json.sigstore.jsonl" ]]; then
-                cmp -- "$asset" "$RUNNER_TEMP/existing/$asset"
-              fi
-            done
-            cp "$RUNNER_TEMP/existing/bootstrap-release.json.sigstore.jsonl" .
-          else
-            gh attestation download bootstrap-release.json --repo "$GITHUB_REPOSITORY"
-            mv sha256:*.jsonl bootstrap-release.json.sigstore.jsonl
-          fi
           gh attestation verify bootstrap-release.json --bundle bootstrap-release.json.sigstore.jsonl --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/bootstrap-release.yml" --source-digest "$GITHUB_SHA" \
-            --source-ref refs/heads/main --deny-self-hosted-runners --format json |
-            jq -e 'any(.[].verificationResult.signature.certificate; .sourceRepositoryIdentifier == "${{ github.repository_id }}" and .sourceRepositoryOwnerIdentifier == "${{ github.repository_owner_id }}")' >/dev/null
-          if [[ ! -d "$RUNNER_TEMP/existing" ]]; then
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "$RELEASE_TAG" --notes "Signed Bootstrap Release for $GITHUB_SHA" "${files[@]}"
-          fi
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq .sha)" == "$GITHUB_SHA" ]]
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" |
-            jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" \
-              'select(.tag_name == $tag and .target_commitish == $sha and .immutable == true and .draft == false and .prerelease == false)
-               | select(.id > 0 and ([.assets[].name] | sort) == ["backend-certificate.json","bootstrap-release.json","bootstrap-release.json.sigstore.jsonl","frontend.zip"])
-               | {repository: $repository, tag: $tag, releaseId: .id}' > default-release.json
-      - uses: actions/upload-artifact@v7.0.2
-        id: package-input
-        with:
-          name: bootstrap-default-release-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/release/default-release.json
-            ${{ runner.temp }}/release/bootstrap-release.json
-            ${{ runner.temp }}/release/bootstrap-release.json.sigstore.jsonl
-            ${{ runner.temp }}/release/backend-certificate.json
-          if-no-files-found: error
-          retention-days: 7
+            --source-ref refs/heads/main --deny-self-hosted-runners --format json > /dev/null
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$RELEASE_TAG" --notes "Signed Bootstrap Release for $GITHUB_SHA" \
+            bootstrap-release.json bootstrap-release.json.sigstore.jsonl backend-certificate.json frontend.zip

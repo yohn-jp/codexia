@@ -83,7 +83,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプシ�
   plan    認定Release検証・実観測・Plan提示まで（配備資源は変更しない。観測用の一時Account API Tokenを
           承認の上でCloudflare上に作成し、終了時に失効する）
   run     初回配備を段階ごとに確認して実行（非対話は単一段階）
-インストール済みパッケージ: plan/run は同梱の製品配備セットを検証し、指定済みのimmutable ReleaseからFrontendだけを取得
+インストール済みパッケージ: plan/run は同梱の署名済み製品配備セットを検証して使用
 開発用checkout: --repository <owner>/codexia と --release-tag <tag> または --release-dir <dir> が必要
 対象: 署名済み Release で確認。--repository / --repository-id / --owner-id の明示は照合用
 設定: --public-origin <FQDN または https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
@@ -232,7 +232,7 @@ export function currentReleaseSource(values, root = repositoryRoot) {
         '現在の対象にはパッケージ同梱セットを使う。--release-dir / --release-tag を外して再実行',
       );
     }
-    return { packagedDirectory };
+    return { directory: packagedDirectory };
   }
   assert.ok(values.repository, '--repository <owner>/codexia が必要');
   assert.ok(Boolean(directory) !== Boolean(tag), '--release-dir か --release-tag のいずれか一方が必要');
@@ -953,7 +953,7 @@ export async function buildDeps(
       origin: state.origin?.origin ?? null,
       managementHostname: managementHostname ?? null,
       repository: target.repository ?? null,
-      releaseTag: state.release?.summary.releaseTag ?? values['release-tag'] ?? null,
+      releaseTag: values['release-tag'] ?? null,
       sourceSha: state.release?.summary?.sourceSha ?? null,
     }),
     // Local-only host observation (no Cloudflare, no credential): lets the session show the host state before authentication.

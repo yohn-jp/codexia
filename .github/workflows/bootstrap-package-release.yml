@@ -16,14 +16,12 @@ jobs:
   standard:
     if: github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
     permissions:
-      contents: write
+      contents: read
       actions: read
       packages: read
       id-token: write
       attestations: write
     uses: ./.github/workflows/bootstrap-release.yml
-    with:
-      release_tag: deployment-v${{ inputs.release_version }}
   publish:
     name: Build, attest and store the exact Bootstrap .deb
     needs: standard
@@ -51,12 +49,12 @@ jobs:
           artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
           digest="$(gh api "$artifact" | jq -er \
             --argjson artifact "$ARTIFACT_ID" --argjson run "$GITHUB_RUN_ID" --arg source "$GITHUB_SHA" \
-            --arg name "bootstrap-default-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --arg name "bootstrap-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             'select(.id == $artifact and .workflow_run.id == $run and .workflow_run.head_sha == $source and .name == $name and .expired == false and .size_in_bytes > 0 and .size_in_bytes <= 3145728) | .digest')"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           gh api "$artifact/zip" > "$RUNNER_TEMP/default-release.zip"
           echo "${digest#sha256:}  $RUNNER_TEMP/default-release.zip" | sha256sum -c
-          files=(backend-certificate.json bootstrap-release.json bootstrap-release.json.sigstore.jsonl default-release.json)
+          files=(backend-certificate.json bootstrap-release.json bootstrap-release.json.sigstore.jsonl frontend.zip)
           diff <(printf '%s\n' "${files[@]}") <(unzip -Z1 "$RUNNER_TEMP/default-release.zip" | LC_ALL=C sort)
           mkdir "$RUNNER_TEMP/default-release"
           unzip -q "$RUNNER_TEMP/default-release.zip" "${files[@]}" -d "$RUNNER_TEMP/default-release"

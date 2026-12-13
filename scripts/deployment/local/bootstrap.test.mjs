@@ -35,7 +35,7 @@ test('installed planning starts at the package deployment set without a source o
     };
     const noSource = omitOptions(flags, new Set(['--release-dir', '--release-tag', '--repository', '--repository-id', '--owner-id']));
     assert.equal(await run(['plan', ...noSource, '--service-home', f.home], seams, lines), 0, lines.join(''));
-    assert.deepEqual(acquisition, [{ source: { packagedDirectory }, repository: undefined }]);
+    assert.deepEqual(acquisition, [{ source: { directory: packagedDirectory }, repository: undefined }]);
     const override = [];
     assert.equal(await run(['plan', ...flags, '--service-home', f.home], seams, override), 2, override.join(''));
     assert.match(override.join(''), /差し替えできません/u);
