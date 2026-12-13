@@ -43,9 +43,11 @@ STATEMENT: >>>
 | 製品要求の登録・採用元・要求ID | [LINK: DOC-REQUIREMENT-REGISTER, Requirement register] |
 | システムの構成・責務・不変条件 | [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] と既存領域正本 |
 | URL、HTTP method、principal と認可 | [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization] |
-| API のrequest/response/error、Operation ID | [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] |
+| APIの公開ワイヤ・Operation ID | `packages/http-contract/src/`のTypeSpecと生成OpenAPI |
+| APIの業務上の意味・競合・冪等性・復旧 | [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] |
 | PostgreSQL の論理設計 | [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] |
-| PostgreSQL 物理オブジェクトとschema lifecycle | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, Database detail contract] |
+| PostgreSQL物理オブジェクト・列・制約 | `packages/persistence-postgres/schema/`の宣言的SQL |
+| Schemaの承認・適用・復旧に関する設計契約 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, Database detail contract] |
 | 外部依存・接続境界・異常時の契約 | [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, External interfaces] |
 | 画面ID、CTRL ID、状態遷移 | [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, Screen control catalog] と [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas] |
 | 要求/設計/実装/試験/証拠を結ぶ関係と適合状態 | [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, Traceability register] |
@@ -81,7 +83,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 902368cd0187e0dbdf1da00bc5e89371
 UID: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE-状態は二軸で管理する
-TITLE: 状態は二軸で管理する
+TITLE: 状態ラベルの正本分離
 
 [TEXT]
 MID: 480ee3d837565b6ee750bd82e7462bb9
@@ -118,7 +120,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 62bd2a3a80547cdf0fe29cb54b2b4b4b
 UID: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE-現段階での完了範囲
-TITLE: 現段階での完了範囲
+TITLE: 追跡データの生成と観測境界
 
 [TEXT]
 MID: 8b448d176d44a46a74fdd59ecd2e3425
