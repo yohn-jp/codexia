@@ -5,7 +5,6 @@
       "title": "/ Desktop-only start → /desktop/",
       "principal": "ANON",
       "purpose": "Desktop React Webを起動。iOSはnative app entryという採用目標",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -18,7 +17,6 @@
       "title": "/oauth/login",
       "principal": "正しいsigned request→OWNER-SESSION",
       "purpose": "Passkey/連携IdPログイン → AUTH-02／中止→ENTRY",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -30,7 +28,6 @@
       "title": "/oauth/consent",
       "principal": "OWNER-SESSION＋登録済みclient",
       "purpose": "scopeとclientを確認→許可/拒否→検証済みcallback",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -42,7 +39,6 @@
       "title": "Desktop Web /desktop/・iOS Native Library（旧/mobile/廃止）",
       "principal": "OWNER-API",
       "purpose": "作品を選択/作成/取込/書出→構成・本文",
-      "kind": "Desktop実装・iOS未受入",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -55,7 +51,6 @@
       "title": "Desktop構成panel・iOS native Outline",
       "principal": "OWNER-API",
       "purpose": "巻/章/シーン選択・移動・検索 → 本文",
-      "kind": "Desktop実装・iOS未受入",
       "adoption": "adopted",
       "form": "panel",
       "platforms": [
@@ -68,7 +63,6 @@
       "title": "Desktop Web /desktop/projects/:projectId/scenes/:documentId・iOS native navigation target",
       "principal": "OWNER-API",
       "purpose": "編集、保存、閲覧、根拠、Revision。元の本文へ",
-      "kind": "Desktop実装・iOS未受入",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -81,7 +75,6 @@
       "title": "Desktop reader・iOS native Reader",
       "principal": "OWNER-API",
       "purpose": "文字組み/縦横/参照→同じRevisionの編集位置へ",
-      "kind": "Desktop実装・iOS未受入",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -94,7 +87,6 @@
       "title": "WRT-01のRevision履歴・差分",
       "principal": "OWNER-API",
       "purpose": "差分表示・履歴復元→元の本文",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -107,7 +99,6 @@
       "title": "WRT-01の保存状態・競合/回復/失効",
       "principal": "OWNER-API＋browser local journal",
       "purpose": "確定状態を照合・復旧→同じ文書",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -120,7 +111,6 @@
       "title": "Desktop Knowledge panel・iOS Native Knowledge",
       "principal": "OWNER-API",
       "purpose": "候補一覧、検索、確定→KNO-02／原稿へ",
-      "kind": "Desktop実装・iOS未受入",
       "adoption": "adopted",
       "form": "panel",
       "platforms": [
@@ -133,7 +123,6 @@
       "title": "Knowledge node詳細・Evidence inspector",
       "principal": "OWNER-API",
       "purpose": "Relation/Assertion/Text Anchor/根拠への遷移→元の文書",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -142,21 +131,10 @@
       ]
     },
     {
-      "id": "KNO-03",
-      "title": "選択nodeを中心にした局所関係グラフ/一覧",
-      "principal": "OWNER-API（当該projectのreadのみ）",
-      "purpose": "KNO-02から開き、同じnode/元原稿へ戻す",
-      "kind": "情報設計の未採用提案。専用UI/URLは未実装",
-      "adoption": "proposal",
-      "form": "page",
-      "platforms": []
-    },
-    {
       "id": "REV-01",
       "title": "Desktop ChangeSet/Module proposal・iOS Native Review",
       "principal": "OWNER-API",
       "purpose": "内容・作者の判断対象を選択 → REV-02",
-      "kind": "Desktop実装・iOS未受入",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -169,7 +147,6 @@
       "title": "提案の前後差分・承認/却下/適用",
       "principal": "OWNER-API",
       "purpose": "receiptを照合し反映された原稿/知識へ",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -182,7 +159,6 @@
       "title": "Workspaceのmodule:*可変panel",
       "principal": "OWNER-API、MCPは独立tool側",
       "purpose": "Moduleのread/compute/proposeと非同期job→同じ作品",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "panel",
       "platforms": [
@@ -195,7 +171,6 @@
       "title": "ヘッダーの受信箱/ジョブdialog",
       "principal": "OWNER-API",
       "purpose": "通知とjob確認/既読 → 元の作業",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "dialog",
       "platforms": [
@@ -208,7 +183,6 @@
       "title": "Theme、組版、Workspace配置",
       "principal": "本人のbrowser UI state",
       "purpose": "見た目・レイアウト変更→元の作業。原稿は無変更",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -221,7 +195,6 @@
       "title": "Desktop 認証ダイアログと /console/security、iOS Native 設定",
       "principal": "OWNER-SESSION（実APIはowner確認）",
       "purpose": "Passkey/セッション→元の作業",
-      "kind": "Desktop実装・iOS未受入",
       "adoption": "adopted",
       "form": "dialog",
       "platforms": [
@@ -234,7 +207,6 @@
       "title": "/r/:module/:project/:slug",
       "principal": "SHARE-READER",
       "purpose": "許された公開版の読書→公開画面内で終了",
-      "kind": "実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -246,7 +218,6 @@
       "title": "/console",
       "principal": "OWNER-SESSION",
       "purpose": "認証状況・各管理項目へのハブ",
-      "kind": "Desktop Web 実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -258,7 +229,6 @@
       "title": "/console/setup開始・登録キー入力",
       "principal": "SETUP",
       "purpose": "状態確認、キー認可→CON-02",
-      "kind": "Desktop Web 実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -270,7 +240,6 @@
       "title": "/console/setup Passkey ceremony/確認",
       "principal": "SETUP",
       "purpose": "WebAuthn、owner一意確定→CON-03",
-      "kind": "Desktop Web 実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -282,7 +251,6 @@
       "title": "/console/setup client登録と公開待ち",
       "principal": "SETUPのread-only状態（本人作成後は本人session）",
       "purpose": "準備確認→通常owner login",
-      "kind": "Desktop Web 実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -294,7 +262,6 @@
       "title": "/console/security Passkey管理",
       "principal": "OWNER-SESSION＋fresh確認",
       "purpose": "追加・改名・削除、現在の認証手段維持→CON-00",
-      "kind": "Desktop Web 実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -306,7 +273,6 @@
       "title": "/console/security session管理",
       "principal": "OWNER-SESSION＋fresh確認（操作による）",
       "purpose": "他端末終了、全他セッション終了→CON-00",
-      "kind": "Desktop Web 実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -318,7 +284,6 @@
       "title": "/console/identity OIDC管理",
       "principal": "OWNER-SESSION＋fresh確認",
       "purpose": "issuer/client登録・検証・リンク・有効化/無効化→CON-00",
-      "kind": "運用者設定状態の参照を実装。管理操作は目標",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -330,7 +295,6 @@
       "title": "/console/identity OAuth client/grants",
       "principal": "OWNER-SESSION＋object/scope認可",
       "purpose": "クライアント・同意の参照/許可された失効→CON-00",
-      "kind": "Desktop Web で保存済み同意の参照と取消しを実装",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -342,7 +306,6 @@
       "title": "/console/backups",
       "principal": "OWNER-SESSION",
       "purpose": "S3保存先/適用状態・off-VM保全・復旧検証の状態→各バックアップ画面",
-      "kind": "Desktop Web 実装、運用受入は別",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -354,7 +317,6 @@
       "title": "/console/backups/destination",
       "principal": "OWNER-SESSION＋fresh（secret/active変更時）",
       "purpose": "S3 provider/endpoint/bucket/prefix/credential（write-only）を編集→CON-32",
-      "kind": "Desktop Web 実装、運用受入は別",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -366,7 +328,6 @@
       "title": "/console/backups/verification",
       "principal": "OWNER-SESSION＋fresh（activate時）",
       "purpose": "probe→revision照合→activeの適用結果再取得→CON-30",
-      "kind": "Desktop Web 実装、運用受入は別",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -378,7 +339,6 @@
       "title": "/console/backups/history",
       "principal": "OWNER-SESSION",
       "purpose": "backup run/暗号文receiptと失敗・未確認を表示→CON-30/34",
-      "kind": "Desktop Web 実装、運用受入は別",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -390,7 +350,6 @@
       "title": "/console/backups/recovery",
       "principal": "OWNER-SESSIONのread-only",
       "purpose": "隔離restore drillの証拠、OPERATOR復旧手順への説明。実本番復元はしない",
-      "kind": "Desktop Web 実装、運用受入は別",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -402,7 +361,6 @@
       "title": "Webではなくprotected workflow/SSH",
       "principal": "OPERATOR",
       "purpose": "VM構築・更新・本番復旧（設計はデプロイ文書に委任）。保管先設定はCON-30〜34のowner UI、実際のhost backup/restoreはprotected executor/operator",
-      "kind": "実装/目標分離",
       "adoption": "external",
       "form": "page",
       "platforms": []
@@ -653,14 +611,6 @@
       "prerequisite": "OWNER-API、previewDigest+projectVersion+confirm",
       "success": "影響/receipt表示",
       "recovery": "preview古さ、競合、未確認は適用不可"
-    },
-    {
-      "id": "KNO-03.A",
-      "screen": "KNO-03",
-      "label": "（提案）関係グラフ/一覧へ切替・対象nodeを選択",
-      "prerequisite": "OWNER-APIの同一project readのみ。新規mutationなし",
-      "success": "KNO-02の選択node・原稿への復帰文脈を保持",
-      "recovery": "現時点では未実装。存在しないグラフを表示済みとしない"
     },
     {
       "id": "REV-01.A",
