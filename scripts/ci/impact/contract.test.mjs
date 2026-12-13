@@ -469,7 +469,15 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.match(CHROMIUM_SQUASHFS.sha256, /^[0-9a-f]{64}$/u);
   const download = browser.steps.find(step => step.name === 'Pull pinned Chromium SquashFS OCI artifact');
   const mount = browser.steps.find(step => step.name === 'Verify and mount read-only Chromium SquashFS');
-  assert.equal(download.env.BUNDLE_REFERENCE, CHROMIUM_SQUASHFS.reference);
+  const pins = browser.steps.find(step => step.id === 'chromium-pins');
+  const checkout = browser.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+  const node = browser.steps.find(step => step.uses?.startsWith('actions/setup-node@'));
+  assert.ok(pins, 'Browser setup must project the canonical Chromium pins');
+  assert.equal(node.with['node-version-file'], '.node-version');
+  assert.ok(browser.steps.indexOf(checkout) < browser.steps.indexOf(node));
+  assert.ok(browser.steps.indexOf(node) < browser.steps.indexOf(pins));
+  assert.ok(browser.steps.indexOf(pins) < browser.steps.indexOf(download));
+  assert.equal(download.env.BUNDLE_REFERENCE, ghaExpression('steps.chromium-pins.outputs.reference'));
   assert.match(CHROMIUM_SQUASHFS.reference, /^ghcr\.io\/yohn-jp\/codexia\/chromium-squashfs@sha256:[0-9a-f]{64}$/u);
   const oras = browser.steps.find(step => step.name === 'Install pinned ORAS');
   assert.ok(browser.steps.indexOf(oras) < browser.steps.indexOf(download));
@@ -483,7 +491,7 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.match(bundleProducer.run, /publish-squashfs\.sh/u);
   assert.match(bundleProducer.run, /containerimage\.digest/u);
   assert.ok(!publication.jobs['verify-ubuntu'].steps.some(step => step.run?.includes('publish-squashfs.sh')));
-  assert.equal(mount.env.EXPECTED_DIGEST, CHROMIUM_SQUASHFS.sha256);
+  assert.equal(mount.env.EXPECTED_DIGEST, ghaExpression('steps.chromium-pins.outputs.sha256'));
   assert.ok(browser.steps.indexOf(download) < browser.steps.indexOf(mount));
   assert.ok(mount.run.indexOf('sha256sum --check') < mount.run.indexOf('sudo mount'));
   const selected = browser.steps.find(step => step.name === 'Run selected validations');
@@ -502,7 +510,20 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   assert.equal(browser.env.CODEXIA_E2E_DATABASE_URL, 'postgres://codexia:codexia@postgres:5432/codexia_test');
   assert.ok(browser.steps.indexOf(alias) < browser.steps.indexOf(download));
   assert.equal(browser.env.CODEXIA_CI_BROWSER_GROUP, '${{ matrix.group }}');
-  assert.equal(browser.env.CODEXIA_PLAYWRIGHT_IMAGE_DIGEST, chromiumDigest);
+  assert.equal(browser.env.CODEXIA_PLAYWRIGHT_IMAGE_DIGEST, undefined);
+  const pinDirectory = mkdtempSync(path.join(tmpdir(), 'codexia-browser-pins-'));
+  try {
+    const outputs = path.join(pinDirectory, 'output');
+    const environment = path.join(pinDirectory, 'env');
+    execFileSync('bash', ['-e', '-c', pins.run], {
+      cwd: fileURLToPath(new URL('../../../', import.meta.url)),
+      env: { ...process.env, GITHUB_OUTPUT: outputs, GITHUB_ENV: environment },
+    });
+    assert.equal(readFileSync(outputs, 'utf8'), `reference=${CHROMIUM_SQUASHFS.reference}\nsha256=${CHROMIUM_SQUASHFS.sha256}\n`);
+    assert.equal(readFileSync(environment, 'utf8'), `CODEXIA_PLAYWRIGHT_IMAGE_DIGEST=${chromiumDigest}\n`);
+  } finally {
+    rmSync(pinDirectory, { recursive: true, force: true });
+  }
   const diagnostics = browser.steps.find(
     step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.startsWith('playwright-failure-'),
   );
