@@ -161,7 +161,8 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
         throw new OAuthAuthenticationError(403, 'OAUTH_MCP_SCOPE_INVALID', 'Access token must grant only explicit MCP operation scopes');
       }
       const projectIds = assignments.get(claims.clientId);
-      if (!projectIds) throw new OAuthAuthenticationError(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'OAuth client is not registered for MCP access');
+      if (!projectIds)
+        throw new OAuthAuthenticationError(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'OAuth client is not registered for MCP access');
       return {
         kind: 'external-mcp',
         issuer: claims.issuer,

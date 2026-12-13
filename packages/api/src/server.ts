@@ -866,7 +866,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     !betterAuthValues.ownerClientIds
   ) {
     throw new Error(
-      'Standalone Better Auth requires AUTH_DATABASE_URL, PUBLIC_ORIGIN, AUTH_SECRET, OAUTH_INTROSPECTION_CLIENT_ID, OAUTH_INTROSPECTION_CLIENT_SECRET, OAUTH_OWNER_SUBJECT, and OAUTH_OWNER_CLIENT_IDS'
+      'Standalone Better Auth requires AUTH_DATABASE_URL, PUBLIC_ORIGIN, AUTH_SECRET, OAUTH_INTROSPECTION_CLIENT_ID, OAUTH_INTROSPECTION_CLIENT_SECRET, OAUTH_OWNER_SUBJECT, and OAUTH_OWNER_CLIENT_IDS',
     );
   }
   const mcpClientIds = (betterAuthValues.mcpClientIds ?? '')

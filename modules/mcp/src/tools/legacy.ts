@@ -213,7 +213,10 @@ function changeSetRecordFromProposalStatus(value: unknown): Record<string, unkno
   const approvedOperationIds = selectedSourceIds;
   let status = approvedOperationIds.length ? 'approved' : 'proposed';
   let result: Record<string, unknown> | undefined;
-  if (approvedOperationIds.length > 0 && approvedOperationIds.every(sourceId => applied.has(requiredEntry(details.operationMap, sourceId)))) {
+  if (
+    approvedOperationIds.length > 0 &&
+    approvedOperationIds.every(sourceId => applied.has(requiredEntry(details.operationMap, sourceId)))
+  ) {
     const appliedOperations = approvedOperationIds.map(sourceId => {
       const sourceOperation = sourceOperations.find(item => item.id === sourceId);
       if (!sourceOperation) throw new ToolFailure('INVALID_RESPONSE', 'Core proposal does not preserve the source operation map');

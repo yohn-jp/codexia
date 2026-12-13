@@ -1,8 +1,8 @@
-import { snapshotResult, type StorySnapshotResult } from "./types.js";
-import type { SnapshotId } from "@codexia/contracts";
+import type { SnapshotId } from '@codexia/contracts';
+import { type StorySnapshotResult, snapshotResult } from './types.js';
 
-export type TimeOfDay = "dawn" | "morning" | "noon" | "evening" | "dusk" | "night";
-export type TimeExpressionKind = "relative-forward" | "relative-backward" | "time-of-day" | "unknown";
+export type TimeOfDay = 'dawn' | 'morning' | 'noon' | 'evening' | 'dusk' | 'night';
+export type TimeExpressionKind = 'relative-forward' | 'relative-backward' | 'time-of-day' | 'unknown';
 
 export interface TimeExpression {
   surface: string;
@@ -13,8 +13,8 @@ export interface TimeExpression {
   kind: TimeExpressionKind;
 }
 
-export type SceneTimeRelation = "forward" | "backward" | "same-day" | "unknown";
-export type TimelineConfidence = "confirmed" | "estimated" | "unknown";
+export type SceneTimeRelation = 'forward' | 'backward' | 'same-day' | 'unknown';
+export type TimelineConfidence = 'confirmed' | 'estimated' | 'unknown';
 
 export interface SceneTimelineEstimate {
   sceneId: string;
@@ -92,15 +92,15 @@ export function parseJapaneseNumber(raw: string): number | null {
     八: 8,
     九: 9,
   };
-  if (trimmed === "十") return 10;
-  if (trimmed === "百") return 100;
+  if (trimmed === '十') return 10;
+  if (trimmed === '百') return 100;
   let total = 0;
   let current = 0;
   for (const character of trimmed) {
-    if (character === "十") {
+    if (character === '十') {
       total += (current === 0 ? 1 : current) * 10;
       current = 0;
-    } else if (character === "百") {
+    } else if (character === '百') {
       total += (current === 0 ? 1 : current) * 100;
       current = 0;
     } else {
@@ -121,80 +121,72 @@ interface LexiconEntry {
 
 const FIXED_LEXICON: LexiconEntry[] = (
   [
-    { surface: "一週間後", deltaDays: 7, kind: "relative-forward" },
-    { surface: "翌週", deltaDays: 7, kind: "relative-forward" },
-    { surface: "数日後", deltaDays: 3, kind: "relative-forward" },
-    { surface: "翌朝", deltaDays: 1, timeOfDay: "morning", kind: "relative-forward" },
-    { surface: "翌日", deltaDays: 1, kind: "relative-forward" },
-    { surface: "前日", deltaDays: -1, kind: "relative-backward" },
-    { surface: "昨日", deltaDays: -1, kind: "relative-backward" },
-    { surface: "今朝", deltaDays: 0, timeOfDay: "morning", kind: "relative-forward" },
-    { surface: "夕暮れ", deltaDays: null, timeOfDay: "dusk", kind: "time-of-day" },
-    { surface: "夜明け", deltaDays: null, timeOfDay: "dawn", kind: "time-of-day" },
-    { surface: "真夜中", deltaDays: null, timeOfDay: "night", kind: "time-of-day" },
-    { surface: "正午", deltaDays: null, timeOfDay: "noon", kind: "time-of-day" },
-    { surface: "夕方", deltaDays: null, timeOfDay: "evening", kind: "time-of-day" },
-    { surface: "夜", deltaDays: null, timeOfDay: "night", kind: "time-of-day" },
-    { surface: "朝", deltaDays: null, timeOfDay: "morning", kind: "time-of-day" },
+    { surface: '一週間後', deltaDays: 7, kind: 'relative-forward' },
+    { surface: '翌週', deltaDays: 7, kind: 'relative-forward' },
+    { surface: '数日後', deltaDays: 3, kind: 'relative-forward' },
+    { surface: '翌朝', deltaDays: 1, timeOfDay: 'morning', kind: 'relative-forward' },
+    { surface: '翌日', deltaDays: 1, kind: 'relative-forward' },
+    { surface: '前日', deltaDays: -1, kind: 'relative-backward' },
+    { surface: '昨日', deltaDays: -1, kind: 'relative-backward' },
+    { surface: '今朝', deltaDays: 0, timeOfDay: 'morning', kind: 'relative-forward' },
+    { surface: '夕暮れ', deltaDays: null, timeOfDay: 'dusk', kind: 'time-of-day' },
+    { surface: '夜明け', deltaDays: null, timeOfDay: 'dawn', kind: 'time-of-day' },
+    { surface: '真夜中', deltaDays: null, timeOfDay: 'night', kind: 'time-of-day' },
+    { surface: '正午', deltaDays: null, timeOfDay: 'noon', kind: 'time-of-day' },
+    { surface: '夕方', deltaDays: null, timeOfDay: 'evening', kind: 'time-of-day' },
+    { surface: '夜', deltaDays: null, timeOfDay: 'night', kind: 'time-of-day' },
+    { surface: '朝', deltaDays: null, timeOfDay: 'morning', kind: 'time-of-day' },
   ] satisfies LexiconEntry[]
 ).sort((a, b) => b.surface.length - a.surface.length);
 
-const RELATIVE_NUMBER_CHARS = new Set([..."一二三四五六七八九十百零〇", ..."0123456789"]);
+const RELATIVE_NUMBER_CHARS = new Set([...'一二三四五六七八九十百零〇', ...'0123456789']);
 
 function isRelativeNumberCharacter(character: string | undefined): boolean {
   return character !== undefined && RELATIVE_NUMBER_CHARS.has(character);
 }
 
 function tokenPosDetail1(token: StoryToken): string {
-  return token.posDetail?.[0] ?? "";
+  return token.posDetail?.[0] ?? '';
 }
 
 function isNoun(token: StoryToken): boolean {
-  return token.pos === "名詞";
+  return token.pos === '名詞';
 }
 
 function isProperNoun(token: StoryToken): boolean {
-  return tokenPosDetail1(token) === "固有名詞";
+  return tokenPosDetail1(token) === '固有名詞';
 }
 
 function isNumeral(token: StoryToken): boolean {
-  return tokenPosDetail1(token) === "数";
+  return tokenPosDetail1(token) === '数';
 }
 
 function isTimeLikeNoun(token: StoryToken): boolean {
   if (!isNoun(token)) return false;
   const detail = tokenPosDetail1(token);
   return (
-    detail === "副詞可能" ||
-    detail === "接尾" ||
+    detail === '副詞可能' ||
+    detail === '接尾' ||
     isProperNoun(token) ||
-    detail === "一般" ||
+    detail === '一般' ||
     isNumeral(token) ||
-    detail === "" ||
-    detail === "サ変接続"
+    detail === '' ||
+    detail === 'サ変接続'
   );
 }
 
 function pushUnique(out: TimeExpression[], expression: TimeExpression): void {
-  if (out.some((item) => item.start === expression.start && item.end === expression.end)) return;
+  if (out.some(item => item.start === expression.start && item.end === expression.end)) return;
   if (
     out.some(
-      (item) =>
-        expression.start >= item.start &&
-        expression.end <= item.end &&
-        expression.end - expression.start < item.end - item.start,
+      item => expression.start >= item.start && expression.end <= item.end && expression.end - expression.start < item.end - item.start,
     )
   ) {
     return;
   }
   for (let index = out.length - 1; index >= 0; index--) {
     const item = out[index];
-    if (
-      item &&
-      item.start >= expression.start &&
-      item.end <= expression.end &&
-      item.end - item.start < expression.end - expression.start
-    ) {
+    if (item && item.start >= expression.start && item.end <= expression.end && item.end - item.start < expression.end - expression.start) {
       out.splice(index, 1);
     }
   }
@@ -222,12 +214,15 @@ function extractTimeExpressionsData(text: string, tokenizer?: StoryTokenizer): T
     }
   }
 
-  for (let start = 0; start < text.length;) {
-    if (!isRelativeNumberCharacter(text[start])) { start++; continue; }
+  for (let start = 0; start < text.length; ) {
+    if (!isRelativeNumberCharacter(text[start])) {
+      start++;
+      continue;
+    }
     let numberEnd = start + 1;
     while (isRelativeNumberCharacter(text[numberEnd])) numberEnd++;
     const suffix = text.slice(numberEnd, numberEnd + 2);
-    if (suffix === "日後" || suffix === "日前") {
+    if (suffix === '日後' || suffix === '日前') {
       const days = parseJapaneseNumber(text.slice(start, numberEnd));
       if (days != null) {
         const surface = text.slice(start, numberEnd + 2);
@@ -235,8 +230,8 @@ function extractTimeExpressionsData(text: string, tokenizer?: StoryTokenizer): T
           surface,
           start,
           end: numberEnd + 2,
-          deltaDays: suffix === "日後" ? days : -days,
-          kind: suffix === "日後" ? "relative-forward" : "relative-backward",
+          deltaDays: suffix === '日後' ? days : -days,
+          kind: suffix === '日後' ? 'relative-forward' : 'relative-backward',
         });
       }
     }
@@ -249,7 +244,7 @@ function extractTimeExpressionsData(text: string, tokenizer?: StoryTokenizer): T
       if (!isTimeLikeNoun(token)) continue;
       const surface = token.surface;
       const base = token.baseForm ?? token.surface;
-      const entry = FIXED_LEXICON.find((item) => item.surface === surface || item.surface === base);
+      const entry = FIXED_LEXICON.find(item => item.surface === surface || item.surface === base);
       if (entry) {
         pushUnique(out, {
           surface,
@@ -263,16 +258,16 @@ function extractTimeExpressionsData(text: string, tokenizer?: StoryTokenizer): T
       if (isNumeral(token) || /^\d+$/.test(surface) || /^[一二三四五六七八九十百]+$/.test(surface)) {
         const dayToken = tokens[index + 1];
         const relativeToken = tokens[index + 2];
-        if (dayToken?.surface === "日" && (relativeToken?.surface === "後" || relativeToken?.surface === "前")) {
+        if (dayToken?.surface === '日' && (relativeToken?.surface === '後' || relativeToken?.surface === '前')) {
           const days = parseJapaneseNumber(surface);
           if (days != null) {
-            const forward = relativeToken.surface === "後";
+            const forward = relativeToken.surface === '後';
             pushUnique(out, {
               surface: `${surface}日${relativeToken.surface}`,
               start: token.start,
               end: relativeToken.end,
               deltaDays: forward ? days : -days,
-              kind: forward ? "relative-forward" : "relative-backward",
+              kind: forward ? 'relative-forward' : 'relative-backward',
             });
           }
         }
@@ -290,33 +285,30 @@ export function extractTimeExpressions(input: {
   return snapshotResult(input.snapshot, extractTimeExpressionsData(input.text, input.tokenizer));
 }
 
-function estimateSceneTimelineData(
-  scenes: readonly TimelineSceneInput[],
-  tokenizer?: StoryTokenizer,
-): SceneTimelineEstimate[] {
+function estimateSceneTimelineData(scenes: readonly TimelineSceneInput[], tokenizer?: StoryTokenizer): SceneTimelineEstimate[] {
   const sorted = [...scenes].sort((a, b) => a.order - b.order);
   const estimates: SceneTimelineEstimate[] = [];
   let cumulative: number | null = 0;
   let hasAnyRelative = false;
   for (const [index, scene] of sorted.entries()) {
     const expressions = extractTimeExpressionsData(scene.text, tokenizer);
-    const relative = expressions.filter((expression) => expression.deltaDays != null);
+    const relative = expressions.filter(expression => expression.deltaDays != null);
     let deltaFromPrevious: number | null = null;
     if (relative.length > 0) {
-      const backward = relative.find((expression) => (expression.deltaDays ?? 0) < 0);
-      const forward = relative.find((expression) => (expression.deltaDays ?? 0) > 0);
-      const zero = relative.find((expression) => expression.deltaDays === 0);
+      const backward = relative.find(expression => (expression.deltaDays ?? 0) < 0);
+      const forward = relative.find(expression => (expression.deltaDays ?? 0) > 0);
+      const zero = relative.find(expression => expression.deltaDays === 0);
       if (backward) deltaFromPrevious = backward.deltaDays;
       else if (forward) deltaFromPrevious = forward.deltaDays;
       else if (zero) deltaFromPrevious = 0;
       hasAnyRelative = true;
     }
 
-    let relation: SceneTimeRelation = "unknown";
+    let relation: SceneTimeRelation = 'unknown';
     if (deltaFromPrevious != null) {
-      if (deltaFromPrevious < 0) relation = "backward";
-      else if (deltaFromPrevious === 0) relation = "same-day";
-      else relation = "forward";
+      if (deltaFromPrevious < 0) relation = 'backward';
+      else if (deltaFromPrevious === 0) relation = 'same-day';
+      else relation = 'forward';
     }
 
     if (index === 0) {
@@ -339,7 +331,7 @@ function estimateSceneTimelineData(
       expressions,
       cumulativeDayOffset: cumulative,
       deltaFromPrevious: index === 0 ? null : deltaFromPrevious,
-      relation: index === 0 && deltaFromPrevious == null ? "unknown" : relation,
+      relation: index === 0 && deltaFromPrevious == null ? 'unknown' : relation,
     });
   }
   return estimates;
@@ -353,8 +345,8 @@ export function estimateSceneTimeline(input: {
   return snapshotResult(input.snapshot, estimateSceneTimelineData(input.scenes, input.tokenizer));
 }
 
-const YEAR_NUMBER_CHARS = new Set([..."一二三四五六七八九十百", ..."0123456789"]);
-const DATE_NUMBER_CHARS = new Set([..."一二三四五六七八九十", ..."0123456789"]);
+const YEAR_NUMBER_CHARS = new Set([...'一二三四五六七八九十百', ...'0123456789']);
+const DATE_NUMBER_CHARS = new Set([...'一二三四五六七八九十', ...'0123456789']);
 
 function isAsciiDigitsOnly(value: string): boolean {
   if (!value) return false;
@@ -371,7 +363,7 @@ function numberTokenBefore(text: string, end: number, allowed: ReadonlySet<strin
   if (start === end) return null;
   const token = text.slice(start, end);
   if (isAsciiDigitsOnly(token)) return token.length <= maxDigits ? token : null;
-  return token.split("").every((character) => allowed.has(character) && (character < "0" || character > "9")) ? token : null;
+  return token.split('').every(character => allowed.has(character) && (character < '0' || character > '9')) ? token : null;
 }
 
 function numberTokenAt(text: string, start: number, allowed: ReadonlySet<string>, maxDigits: number): number | null {
@@ -380,40 +372,40 @@ function numberTokenAt(text: string, start: number, allowed: ReadonlySet<string>
   if (end === start) return null;
   const token = text.slice(start, end);
   if (isAsciiDigitsOnly(token)) return token.length <= maxDigits ? end : null;
-  if (token.split("").some((character) => !allowed.has(character) || (character >= "0" && character <= "9"))) return null;
+  if (token.split('').some(character => !allowed.has(character) || (character >= '0' && character <= '9'))) return null;
   return end;
 }
 
 export function hasAbsoluteDateMention(text: string): boolean {
-  let yearMarker = text.indexOf("年");
+  let yearMarker = text.indexOf('年');
   while (yearMarker >= 0) {
     const year = numberTokenBefore(text, yearMarker, YEAR_NUMBER_CHARS, 4);
     if (year) {
       const monthStart = yearMarker + 1;
       const monthEnd = numberTokenAt(text, monthStart, DATE_NUMBER_CHARS, 2);
-      if (monthEnd !== null && text[monthEnd] === "月") {
+      if (monthEnd !== null && text[monthEnd] === '月') {
         const dayEnd = numberTokenAt(text, monthEnd + 1, DATE_NUMBER_CHARS, 2);
-        if (dayEnd !== null && text[dayEnd] === "日") return true;
+        if (dayEnd !== null && text[dayEnd] === '日') return true;
       }
     }
-    yearMarker = text.indexOf("年", yearMarker + 1);
+    yearMarker = text.indexOf('年', yearMarker + 1);
   }
   return false;
 }
 
 function deriveTimelineConfidenceData(
-  estimate: Pick<SceneTimelineEstimate, "expressions">,
+  estimate: Pick<SceneTimelineEstimate, 'expressions'>,
   options?: { text?: string; explicitDateMeta?: boolean },
 ): TimelineConfidence {
-  if (options?.explicitDateMeta) return "confirmed";
-  if (options?.text && hasAbsoluteDateMention(options.text)) return "confirmed";
-  if (estimate.expressions.length === 0) return "unknown";
-  return "estimated";
+  if (options?.explicitDateMeta) return 'confirmed';
+  if (options?.text && hasAbsoluteDateMention(options.text)) return 'confirmed';
+  if (estimate.expressions.length === 0) return 'unknown';
+  return 'estimated';
 }
 
 export function deriveTimelineConfidence(input: {
   snapshot: SnapshotId;
-  estimate: Pick<SceneTimelineEstimate, "expressions">;
+  estimate: Pick<SceneTimelineEstimate, 'expressions'>;
   options?: { text?: string; explicitDateMeta?: boolean };
 }): StorySnapshotResult<TimelineConfidence> {
   return snapshotResult(input.snapshot, deriveTimelineConfidenceData(input.estimate, input.options));
@@ -425,7 +417,7 @@ export function buildSceneTimelineEntries(input: {
   tokenizer?: StoryTokenizer;
 }): StorySnapshotResult<SceneTimelineEntry[]> {
   const estimates = estimateSceneTimelineData(input.scenes, input.tokenizer);
-  const byId = new Map(input.scenes.map((scene) => [scene.sceneId, scene]));
+  const byId = new Map(input.scenes.map(scene => [scene.sceneId, scene]));
   const data = estimates.map((estimate): SceneTimelineEntry => {
     const scene = byId.get(estimate.sceneId);
     return {
@@ -439,7 +431,7 @@ export function buildSceneTimelineEntries(input: {
         text: scene?.text,
         explicitDateMeta: scene?.explicitDateMeta,
       }),
-      expressionSurfaces: estimate.expressions.map((expression) => expression.surface),
+      expressionSurfaces: estimate.expressions.map(expression => expression.surface),
       locationId: scene?.locationId,
       locationName: scene?.locationName,
       characters: scene?.characters,

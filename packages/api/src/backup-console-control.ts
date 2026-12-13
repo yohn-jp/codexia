@@ -720,8 +720,7 @@ async function main(argv: string[]) {
     // Each branch below checks the exact argument count before using these.
     const [arg0 = '', arg1 = '', arg2 = '', arg3 = '', arg4 = ''] = args;
     let output = '';
-    if (command === 'deploy-start' && args.length === 5)
-      output = await control.deployStart(arg0, arg1, arg2, arg3, arg4);
+    if (command === 'deploy-start' && args.length === 5) output = await control.deployStart(arg0, arg1, arg2, arg3, arg4);
     else if (command === 'deploy-finish' && args.length === 3) await control.finish(arg0, arg1, arg2, 'deploy');
     else if (command === 'deploy-interrupted' && args.length === 1) await control.deployInterrupted(arg0);
     else if (command === 'deploy-finished' && args.length === 1) output = await control.deployFinished(arg0);

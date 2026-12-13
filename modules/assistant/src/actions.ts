@@ -1104,7 +1104,9 @@ async function buildDialogueTopicsPrompt(context: ModuleActionContext, input: { 
       promptJson('{"topics":[{"title":"...","situation":"..."},{"title":"...","situation":"..."},{"title":"...","situation":"..."}]}'),
     ].join('\n'),
   );
-  const sourceRevisions = revisionList(participantEntities.map(participant => story.files.get(participant.filePath)).filter((file): file is StoryFile => file !== undefined));
+  const sourceRevisions = revisionList(
+    participantEntities.map(participant => story.files.get(participant.filePath)).filter((file): file is StoryFile => file !== undefined),
+  );
   const citations = participantEntities.map(participant => {
     const file = sourceFile(story, participant.filePath);
     return sourceCitation(file, file.content.slice(0, 300), undefined, `${participant.name ?? participant.id} profile`);
@@ -1173,7 +1175,9 @@ async function buildDialogueTurnPrompt(context: ModuleActionContext, input: Dial
   const situation = cleanShort(input.situation) || '（白紙）';
   const profileFiles = [
     ...participants.map(({ participant }) => story.files.get(participant.filePath)).filter((file): file is StoryFile => file !== undefined),
-    ...(input.sketchId ? [story.files.get(entity(story, input.sketchId).filePath)].filter((file): file is StoryFile => file !== undefined) : []),
+    ...(input.sketchId
+      ? [story.files.get(entity(story, input.sketchId).filePath)].filter((file): file is StoryFile => file !== undefined)
+      : []),
   ];
   const dialogueSources = participants.flatMap(({ dialogues }) =>
     (dialogues?.lines ?? []).slice(0, 6).flatMap(line => {
@@ -1325,12 +1329,7 @@ async function buildReaderReactionContext(context: ModuleActionContext, chapterI
       summaryLines: (chapterSummary.summaryLines as unknown[]).filter((line): line is string => typeof line === 'string'),
     });
     citations.push(
-      sourceCitation(
-        { ...chapterFile, path: chapterPath },
-        chapterSummary.summaryLines.join('\n'),
-        chapter.id,
-        'accepted chapter summary',
-      ),
+      sourceCitation({ ...chapterFile, path: chapterPath }, chapterSummary.summaryLines.join('\n'), chapter.id, 'accepted chapter summary'),
     );
   }
   const prepared = await buildReaderReactionPrompt(chapterId, cumulative);

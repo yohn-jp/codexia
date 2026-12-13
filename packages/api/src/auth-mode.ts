@@ -9,7 +9,9 @@ export function resolveBetterAuthOidcSettings(values: BetterAuthOidcSettings): B
   const { oidcIssuer, oidcClientId, oidcClientSecret } = values;
   if (oidcIssuer === undefined && oidcClientId === undefined && oidcClientSecret === undefined) return {};
   if (oidcIssuer === undefined || oidcClientId === undefined || oidcClientSecret === undefined) {
-    throw new Error("Better Auth OIDC settings require CODEXIA_OIDC_ISSUER, CODEXIA_OIDC_CLIENT_ID, and CODEXIA_OIDC_CLIENT_SECRET together");
+    throw new Error(
+      'Better Auth OIDC settings require CODEXIA_OIDC_ISSUER, CODEXIA_OIDC_CLIENT_ID, and CODEXIA_OIDC_CLIENT_SECRET together',
+    );
   }
   return { oidcIssuer, oidcClientId, oidcClientSecret };
 }

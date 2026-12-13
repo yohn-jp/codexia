@@ -6,7 +6,15 @@ import { httpContractHeaderName } from '../../http-contract.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
-import { boundedInt, httpFailure, isHttpFailure, isPostgresRevisionId, isRecord, MAX_SNAPSHOT_BYTES, requirePathParam } from '../http-support.js';
+import {
+  boundedInt,
+  httpFailure,
+  isHttpFailure,
+  isPostgresRevisionId,
+  isRecord,
+  MAX_SNAPSHOT_BYTES,
+  requirePathParam,
+} from '../http-support.js';
 import type { ProjectAccess } from '../project-access.js';
 import { isVisibleProposal, optionalSnapshot, parseRecentActivityInput } from '../request-input.js';
 import { createScratch } from '../scratch.js';
@@ -213,7 +221,13 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       const snapshotId = requirePathParam(params, 'snapshotId');
       if (!isPostgresRevisionId(snapshotId))
         throw httpFailure(400, 'INVALID_SNAPSHOT', 'Manuscript revision ID must be a canonical PostgreSQL revision UUID');
-      const result = await store.readManuscriptSnapshot(projectId, snapshotId, requirePathParam(params, 'manuscriptId'), undefined, selected.pinned);
+      const result = await store.readManuscriptSnapshot(
+        projectId,
+        snapshotId,
+        requirePathParam(params, 'manuscriptId'),
+        undefined,
+        selected.pinned,
+      );
       if (!result)
         throw httpFailure(
           404,

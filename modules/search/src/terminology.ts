@@ -183,7 +183,14 @@ export function resolveTermSpans(text: string, terms: readonly ResolutionTerm[],
       aliases.set(normalized, matches);
     }
   }
-  const candidates: Array<{ start: number; end: number; alias: string; primary: ResolutionTerm; terms: ResolutionTerm[]; ambiguous: boolean }> = [];
+  const candidates: Array<{
+    start: number;
+    end: number;
+    alias: string;
+    primary: ResolutionTerm;
+    terms: ResolutionTerm[];
+    ambiguous: boolean;
+  }> = [];
   for (const [normalized, entries] of aliases) {
     const [first] = entries;
     if (!first) continue;

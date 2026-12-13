@@ -1,4 +1,4 @@
-import { splitManuscriptMarkdown } from "@codexia/contracts/manuscript";
+import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 
 export interface MarkdownHeading {
   /** UTF-16 position in CodeMirror, where each line break occupies one unit. */
@@ -14,7 +14,7 @@ interface SourceLine {
 }
 
 export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
-  const editorText = markdown.replace(/\r\n?/gu, "\n");
+  const editorText = markdown.replace(/\r\n?/gu, '\n');
   const lines = sourceLines(editorText);
   const headings: MarkdownHeading[] = [];
   const frontmatterEnd = splitManuscriptMarkdown(editorText, { allowYamlDocumentEnd: true }).prefix.length;
@@ -28,7 +28,7 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
 
     const openingFence = /^ {0,3}(`{3,}|~{3,})/u.exec(line.content)?.[1];
     if (fence) {
-      const closingFence = new RegExp(`^ {0,3}${fence.marker}{${fence.length},}[ \\t]*$`, "u");
+      const closingFence = new RegExp(`^ {0,3}${fence.marker}{${fence.length},}[ \\t]*$`, 'u');
       if (closingFence.test(line.content)) fence = null;
       continue;
     }
@@ -55,7 +55,7 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
       headings.push({
         offset: preceding.from + (preceding.content.length - preceding.content.trimStart().length),
         line: index,
-        level: setext[1]?.startsWith("=") ? 1 : 2,
+        level: setext[1]?.startsWith('=') ? 1 : 2,
         title: preceding.content.trim(),
       });
       continue;
@@ -71,7 +71,7 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
 
 function sourceLines(markdown: string): SourceLine[] {
   let from = 0;
-  return markdown.split("\n").map((content) => {
+  return markdown.split('\n').map(content => {
     const line = { from, content };
     from += content.length + 1;
     return line;
@@ -79,5 +79,8 @@ function sourceLines(markdown: string): SourceLine[] {
 }
 
 function cleanAtxTitle(title: string): string {
-  return title.trim().replace(/[ \t]+#+[ \t]*$/u, "").trim();
+  return title
+    .trim()
+    .replace(/[ \t]+#+[ \t]*$/u, '')
+    .trim();
 }

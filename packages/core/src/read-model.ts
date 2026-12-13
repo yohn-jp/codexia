@@ -474,9 +474,7 @@ export class CoreReadModel {
       document = this.findDocument(manifest, sceneId ?? manuscriptId, index);
     const headRevisionId = document.headRevisionId;
     const revision = headRevisionId
-      ? await this.persistence.read(reader =>
-          reader.getRevision(pid(projectId), document.id, snapshotId as RevisionId, headRevisionId),
-        )
+      ? await this.persistence.read(reader => reader.getRevision(pid(projectId), document.id, snapshotId as RevisionId, headRevisionId))
       : undefined;
     if (!revision) fail(404, 'revision_not_found', 'Revision not found');
     const path = index.pathsByDocumentId.get(document.id)?.bodyPath,

@@ -1163,7 +1163,8 @@ export class ModuleRuntime {
 
   private manifestFor(id: ModuleId): Readonly<ModuleManifest> {
     const manifest = this.manifests.get(id);
-    if (!manifest) throw new ModuleRuntimeError('redeployment_required', `Module ${id} is not included in this profile; redeployment is required`);
+    if (!manifest)
+      throw new ModuleRuntimeError('redeployment_required', `Module ${id} is not included in this profile; redeployment is required`);
     return manifest;
   }
 

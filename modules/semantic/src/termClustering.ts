@@ -1,7 +1,7 @@
-import type { SnapshotId } from "@codexia/contracts";
-import type { CandidateTerm } from "@codexia/module-nlp";
-import { cosineSimilarityDense } from "./cosine.js";
-import type { SemanticEmbeddingCapability } from "./contracts.js";
+import type { SnapshotId } from '@codexia/contracts';
+import type { CandidateTerm } from '@codexia/module-nlp';
+import type { SemanticEmbeddingCapability } from './contracts.js';
+import { cosineSimilarityDense } from './cosine.js';
 
 export interface TermCluster {
   canonical: string;
@@ -60,14 +60,22 @@ function shouldCluster(a: CandidateTerm, b: CandidateTerm): boolean {
   return shouldClusterByString(a.term, b.term);
 }
 
-async function buildEmbeddingCache(candidates: CandidateTerm[], options: ClusterSimilarTermsOptions): Promise<Map<number, Float32Array> | null> {
+async function buildEmbeddingCache(
+  candidates: CandidateTerm[],
+  options: ClusterSimilarTermsOptions,
+): Promise<Map<number, Float32Array> | null> {
   if (!options.embedding || !options.snapshot || !options.signal) return null;
   const vectors = new Map<number, Float32Array>();
   try {
     for (let offset = 0; offset < candidates.length; offset += 32) {
-      if (options.signal.aborted) throw options.signal.reason ?? Object.assign(new Error("Term clustering was cancelled"), { code: "job_cancelled" });
+      if (options.signal.aborted)
+        throw options.signal.reason ?? Object.assign(new Error('Term clustering was cancelled'), { code: 'job_cancelled' });
       const batch = candidates.slice(offset, offset + 32);
-      const result = await options.embedding.embed(batch.map((candidate) => candidate.term), options.snapshot, options.signal);
+      const result = await options.embedding.embed(
+        batch.map(candidate => candidate.term),
+        options.snapshot,
+        options.signal,
+      );
       if (result.vectors.length !== batch.length) return null;
       for (const [index, vector] of result.vectors.entries()) vectors.set(offset + index, Float32Array.from(vector));
     }
@@ -85,22 +93,24 @@ export async function clusterSimilarTerms(candidates: CandidateTerm[], options: 
   const union = new UnionFind();
   const unstringedPairs: Array<[number, number]> = [];
   const semanticEdges = new Set<string>();
-  for (const [i, left] of candidates.entries()) for (let j = i + 1; j < candidates.length; j++) {
-    const right = candidates[j];
-    if (!right) continue;
-    if (shouldCluster(left, right)) union.union(i, j);
-    else unstringedPairs.push([i, j]);
-  }
+  for (const [i, left] of candidates.entries())
+    for (let j = i + 1; j < candidates.length; j++) {
+      const right = candidates[j];
+      if (!right) continue;
+      if (shouldCluster(left, right)) union.union(i, j);
+      else unstringedPairs.push([i, j]);
+    }
   if (options.useEmbedding) {
     const cache = await buildEmbeddingCache(candidates, options);
-    if (cache) for (const [i, j] of unstringedPairs) {
-      const left = cache.get(i);
-      const right = cache.get(j);
-      if (left && right && cosineSimilarityDense(left, right) >= EMBEDDING_SIMILARITY_THRESHOLD) {
-        union.union(i, j);
-        semanticEdges.add(`${i}-${j}`);
+    if (cache)
+      for (const [i, j] of unstringedPairs) {
+        const left = cache.get(i);
+        const right = cache.get(j);
+        if (left && right && cosineSimilarityDense(left, right) >= EMBEDDING_SIMILARITY_THRESHOLD) {
+          union.union(i, j);
+          semanticEdges.add(`${i}-${j}`);
+        }
       }
-    }
   }
   const clusters = new Map<number, number[]>();
   for (let index = 0; index < candidates.length; index++) {
@@ -110,7 +120,7 @@ export async function clusterSimilarTerms(candidates: CandidateTerm[], options: 
     clusters.set(root, indices);
   }
   const semanticRoots = new Set<number>();
-  for (const edge of semanticEdges) semanticRoots.add(union.find(Number(edge.split("-")[0])));
+  for (const edge of semanticEdges) semanticRoots.add(union.find(Number(edge.split('-')[0])));
   const result: TermCluster[] = [];
   for (const [root, indices] of clusters) {
     if (indices.length < 2) continue;
@@ -121,14 +131,26 @@ export async function clusterSimilarTerms(candidates: CandidateTerm[], options: 
     for (const index of rest) {
       const candidate = candidates[index];
       if (!candidate) continue;
-      if (candidate.occurrenceCount > current.occurrenceCount ||
-          (candidate.occurrenceCount === current.occurrenceCount && candidate.sourceEntityIds.length > current.sourceEntityIds.length) ||
-          (candidate.occurrenceCount === current.occurrenceCount && candidate.sourceEntityIds.length === current.sourceEntityIds.length && candidate.term.length < current.term.length)) {
+      if (
+        candidate.occurrenceCount > current.occurrenceCount ||
+        (candidate.occurrenceCount === current.occurrenceCount && candidate.sourceEntityIds.length > current.sourceEntityIds.length) ||
+        (candidate.occurrenceCount === current.occurrenceCount &&
+          candidate.sourceEntityIds.length === current.sourceEntityIds.length &&
+          candidate.term.length < current.term.length)
+      ) {
         canonical = index;
         current = candidate;
       }
     }
-    const cluster: TermCluster = { canonical: current.term, variants: indices.filter((index) => index !== canonical).flatMap((index) => { const variant = candidates[index]; return variant ? [variant.term] : []; }) };
+    const cluster: TermCluster = {
+      canonical: current.term,
+      variants: indices
+        .filter(index => index !== canonical)
+        .flatMap(index => {
+          const variant = candidates[index];
+          return variant ? [variant.term] : [];
+        }),
+    };
     if (semanticRoots.has(root)) cluster.semanticOnly = true;
     result.push(cluster);
   }

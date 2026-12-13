@@ -1,5 +1,5 @@
-import { normalizeKnowledgeName, normalizeKnowledgeSurface } from "../knowledge/identity.js";
-import type { KnowledgeNodeStatus } from "../knowledge/types.js";
+import { normalizeKnowledgeName, normalizeKnowledgeSurface } from '../knowledge/identity.js';
+import type { KnowledgeNodeStatus } from '../knowledge/types.js';
 
 const MIN_TOKEN_LENGTH = 2;
 
@@ -24,7 +24,7 @@ export interface MentionCandidate {
   toUtf16: number;
   surface: string;
   nodeIds: readonly string[];
-  status: "candidate" | "ambiguous";
+  status: 'candidate' | 'ambiguous';
 }
 
 interface NormalizedText {
@@ -58,7 +58,7 @@ function normalizeText(text: string): NormalizedText {
   const characters: string[] = [];
   const sourceStarts: number[] = [];
   const sourceEnds: number[] = [];
-  const segments = new Intl.Segmenter("ja", { granularity: "grapheme" }).segment(text);
+  const segments = new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text);
   for (const { segment, index } of segments) {
     const normalized = normalizeKnowledgeSurface(segment);
     for (const character of normalized) {
@@ -74,7 +74,7 @@ function normalizeText(text: string): NormalizedText {
 export function buildMentionDictionary(nodes: Iterable<MentionDictionaryEntry>): MentionDictionary {
   const root = createTrieNode();
   for (const node of nodes) {
-    if (node.status !== "canonical") continue;
+    if (node.status !== 'canonical') continue;
     const tokens = [...(node.name ? [node.name] : []), ...(node.aliases ?? [])];
     for (const surface of tokens) {
       const normalized = normalizeKnowledgeName(surface);
@@ -114,7 +114,7 @@ export function findMentionCandidates(dictionary: MentionDictionary, text: strin
       toUtf16,
       surface: text.slice(fromUtf16, toUtf16),
       nodeIds,
-      status: nodeIds.length > 1 ? "ambiguous" : "candidate",
+      status: nodeIds.length > 1 ? 'ambiguous' : 'candidate',
     });
     start = lastMatchEnd;
   }
