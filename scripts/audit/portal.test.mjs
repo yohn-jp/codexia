@@ -144,8 +144,8 @@ test('generates and verifies sitemap, SHA landing pages and review integrity aft
     assert.equal(registry.routes.find(route => route.route === '/security/').sourceSha, undefined);
     assert.ok(readFileSync(join(site, 'snapshots', sha, 'index.html'), 'utf8').includes(sha));
     const home = readFileSync(join(site, 'index.html'), 'utf8');
-    assert.match(home, /Pages build source SHA/u);
-    assert.match(home, /Open audit branch manifest/u);
+    assert.match(home, /公開サイトのビルド元SHA/u);
+    assert.match(home, /監査マニフェストを見る/u);
     assert.match(home, new RegExp(`snapshots/${sha}/`, 'u'));
     assert.match(
       home,

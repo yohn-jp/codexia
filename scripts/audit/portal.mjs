@@ -149,9 +149,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
   const routes = [
     {
       route: '/',
-      label: 'Development Portal',
-      description: 'Site map for Codexia design, code structure, CI observation and source audit.',
-      category: 'Overview',
+      label: '開発ポータル',
+      description: '設計・要求・API契約・CI観測・ソース監査への入口。',
+      category: '概要',
       sourceSha,
       generationStatus: 'ready',
       coverageStatus: 'site-routes',
@@ -161,9 +161,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
     },
     {
       route: '/requirements/html/',
-      label: 'Design and requirements',
-      description: 'StrictDoc design, requirements and trace matrix.',
-      category: 'Verification',
+      label: '設計書・要求一覧',
+      description: 'StrictDocの設計正本・要求・トレーサビリティを閲覧します。',
+      category: '検証',
       sourceSha,
       generationStatus: existsSync(page(site, '/requirements/html/')) ? 'ready' : 'unavailable',
       coverageStatus: 'see-manifest',
@@ -175,10 +175,10 @@ function makeRoutes(site, sourceSha, origin, audit) {
     },
     {
       route: '/requirements/traceability/',
-      label: 'Traceability status',
+      label: '実装トレーサビリティ',
       description:
-        'Requirement conformance, obligations, reverse source inventory, exact-source observations and visible gaps for this Pages build.',
-      category: 'Verification',
+        '要求と実装の対応関係、実行証拠、未解決の追跡不足をソースSHA別に確認します。',
+      category: '検証',
       sourceSha,
       generationStatus: traceabilityReady ? 'ready' : 'unavailable',
       coverageStatus: 'obligation-and-surface-status',
@@ -190,10 +190,10 @@ function makeRoutes(site, sourceSha, origin, audit) {
       ? [
           {
             route: '/api/',
-            label: 'API Reference',
+            label: 'API仕様',
             description:
-              'Read-only TypeSpec-generated OpenAPI contract with current and target operations. Runtime verification is separate.',
-            category: 'Contracts',
+              'TypeSpecから生成した現行・計画中のOpenAPI契約。実際の稼働状況とは区別します。',
+            category: '契約',
             sourceSha,
             generationStatus: 'ready',
             coverageStatus: 'current-and-target-contract',
@@ -205,9 +205,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
       : []),
     {
       route: '/architecture/',
-      label: 'Architecture Atlas',
-      description: 'Interactive LikeC4 architecture and diagrams from approved designs.',
-      category: 'Architecture',
+      label: '設計アトラス',
+      description: 'LikeC4と設計正本から生成した構成図・関連図を探索します。',
+      category: '設計',
       sourceSha,
       generationStatus: existsSync(page(site, '/architecture/')) ? 'ready' : 'unavailable',
       coverageStatus: 'see-manifest',
@@ -217,9 +217,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
     },
     {
       route: '/ci/',
-      label: 'CI Observatory',
-      description: 'Public GitHub Actions run and job observations, fetched by the browser.',
-      category: 'Verification',
+      label: 'CI観測',
+      description: 'PR単位のGitHub Actions実行時間・待機・依存関係を観測します。',
+      category: '検証',
       generationStatus: existsSync(page(site, '/ci/')) ? 'ready' : 'unavailable',
       coverageStatus: 'live-public-actions-api',
       dataKind: 'browser-live',
@@ -228,9 +228,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
     },
     {
       route: '/actions/',
-      label: 'Manual Actions',
-      description: 'Manual workflow_dispatch entry points derived from the repository workflow YAML.',
-      category: 'Operations',
+      label: '手動実行ワークフロー',
+      description: '手動実行可能なワークフローを探してGitHub Actionsへ移動します。',
+      category: '運用',
       sourceSha,
       generationStatus: existsSync(page(site, '/actions/')) ? 'ready' : 'unavailable',
       coverageStatus: 'workflow-dispatch-inventory',
@@ -240,9 +240,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
     },
     {
       route: '/security/',
-      label: 'Code scanning export',
-      description: 'Authorized GitHub Code scanning alerts, downloadable as JSON or CSV. Findings are never published by Pages.',
-      category: 'Security',
+      label: 'コードスキャン',
+      description: 'GitHubのコードスキャン結果を認証付きで取得し、端末に保存します。結果は公開しません。',
+      category: 'セキュリティ',
       generationStatus: existsSync(page(site, '/security/')) ? 'ready' : 'unavailable',
       coverageStatus: 'authorized-main-alerts',
       dataKind: 'browser-authenticated',
@@ -251,9 +251,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
     },
     {
       route: '/audit/',
-      label: 'Source Audit',
-      description: 'Repomix branch snapshots and OCR-selected review input materials. Review input is not an AI review result.',
-      category: 'Audit',
+      label: 'ソース監査',
+      description: 'ソーススナップショットとレビュー入力資料を取得します。レビュー済みとは扱いません。',
+      category: '監査',
       generationStatus: existsSync(page(site, '/audit/')) ? 'ready' : 'unavailable',
       coverageStatus: audit.branches?.length ? 'branch-head-snapshots' : 'empty',
       dataKind: 'branch-head-snapshot',
@@ -265,9 +265,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
     const snapshot = audit.snapshots[sha];
     routes.push({
       route: `/snapshots/${sha}/`,
-      label: `Source Snapshot ${sha.slice(0, 12)}`,
-      description: 'Repomix source snapshot files and integrity manifest.',
-      category: 'Audit',
+      label: `ソーススナップショット ${sha.slice(0, 12)}`,
+      description: 'Repomixソース一覧と完全性マニフェスト。',
+      category: '監査',
       sourceSha: sha,
       generationStatus: 'ready',
       coverageStatus: snapshot.status,
@@ -282,9 +282,9 @@ function makeRoutes(site, sourceSha, origin, audit) {
       outputs = JSON.parse(readFileSync(join(site, 'reviews', sha, 'manifest.json'), 'utf8')).outputs;
     routes.push({
       route: `/reviews/${sha}/`,
-      label: `Review Materials ${sha.slice(0, 12)}`,
-      description: 'OCR-selected review input materials. These are not AI review findings.',
-      category: 'Audit',
+      label: `レビュー入力資料 ${sha.slice(0, 12)}`,
+      description: 'レビュー用に選定した資料。AIレビューの結果ではありません。',
+      category: '監査',
       sourceSha: sha,
       generationStatus: 'ready',
       coverageStatus: review.status,
@@ -314,18 +314,19 @@ function makeRoutes(site, sourceSha, origin, audit) {
 function renderPortal(manifest, audit) {
   const snapshotSet = new Set(manifest.routes.filter(x => x.route.startsWith('/snapshots/')).map(x => x.sourceSha));
   const reviewSet = new Set(manifest.routes.filter(x => x.route.startsWith('/reviews/')).map(x => x.sourceSha));
+  const statusText = { ready: '利用可能', partial: '一部収録', blocked: '取得不可', 'no-diff': '差分なし', unavailable: '利用不可', empty: '該当なし' };
   const statusBadge = status =>
-    `<span class="cx-pages-badge" data-state="${['ready', 'partial', 'blocked', 'no-diff'].includes(status) ? status : 'unavailable'}">${esc(status)}</span>`;
+    `<span class="cx-pages-badge" data-state="${['ready', 'partial', 'blocked', 'no-diff'].includes(status) ? status : 'unavailable'}">${esc(statusText[status] ?? status)}</span>`;
   const labels = {
-    'build-snapshot': 'Build snapshot',
-    'browser-live': 'Live public data',
-    'browser-authenticated': 'Authorized in browser',
-    'authorized-main-alerts': 'Read-only GitHub API · main',
-    'branch-head-snapshot': 'Branch snapshots',
-    'see-manifest': 'Coverage in manifest',
-    'current-and-target-contract': 'Current and target operations',
-    'live-public-actions-api': 'Public Actions API',
-    'branch-head-snapshots': 'Observed branch heads',
+    'build-snapshot': 'ビルド時点',
+    'browser-live': 'ブラウザー観測',
+    'browser-authenticated': 'ブラウザー内で認証',
+    'authorized-main-alerts': 'GitHub API読み取り専用・main',
+    'branch-head-snapshot': 'ブランチの記録時点',
+    'see-manifest': '収録範囲はマニフェスト参照',
+    'current-and-target-contract': '現行・計画中のAPI契約',
+    'live-public-actions-api': '公開Actions API',
+    'branch-head-snapshots': '観測済みのブランチ',
   };
   const label = value => esc(labels[value] ?? value);
   const cards = manifest.routes
@@ -341,12 +342,17 @@ function renderPortal(manifest, audit) {
         '/audit/',
       ].includes(x.route),
     )
+    .sort((a, b) => {
+      const priority = ['/architecture/', '/ci/', '/audit/'];
+      const rank = item => priority.indexOf(item.route) < 0 ? 99 : priority.indexOf(item.route);
+      return rank(a) - rank(b);
+    })
     .map(item => {
       const available = item.generationStatus === 'ready';
       const target = item.route.slice(1);
       const detail =
         item.route === '/audit/'
-          ? `<details class="cx-pages-disclosure"><summary>${(audit.branches ?? []).length} observed branches · snapshot and review status</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-branch-list">${(
+          ? `<details class="cx-pages-disclosure"><summary>観測した${(audit.branches ?? []).length}ブランチ・収録状況</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-branch-list">${(
               audit.branches ?? []
             )
               .map(branch => {
@@ -354,28 +360,28 @@ function renderPortal(manifest, audit) {
                   snapshot = audit.snapshots?.[sha],
                   review = audit.reviews?.[sha];
                 const snapLink = snapshotSet.has(sha)
-                  ? `<a href="snapshots/${sha}/">Snapshot details · ${esc(sha)}</a> · <a href="snapshots/${sha}/repomix.json" download="codexia-${sha}-repomix.json">Download Snapshot JSON</a>`
-                  : `Snapshot ${esc(snapshot?.status ?? 'unavailable')} · ${esc(sha)}`;
+                  ? `<a href="snapshots/${sha}/">スナップショット詳細 · ${esc(sha)}</a> · <a href="snapshots/${sha}/repomix.json" download="codexia-${sha}-repomix.json">JSONを保存</a>`
+                  : `スナップショット ${esc(snapshot?.status ?? 'unavailable')} · ${esc(sha)}`;
                 const reviewStatus = review?.status ?? 'unavailable';
                 const reviewText = reviewSet.has(sha)
-                  ? `<a href="reviews/${sha}/index.html">Review ${esc(review.status)}</a>`
+                  ? `<a href="reviews/${sha}/index.html">レビュー資料 ${esc(review.status)}</a>`
                   : statusBadge(reviewStatus);
-                return `<li id="portal-sha-${esc(sha)}"><div class="cx-pages-branch-main"><strong>${esc(branch.branch)}</strong>${statusBadge(snapshot?.status ?? 'unavailable')}</div><p>${snapLink}</p><p>Review materials · ${reviewText}</p></li>`;
+                return `<li id="portal-sha-${esc(sha)}"><div class="cx-pages-branch-main"><strong>${esc(branch.branch)}</strong>${statusBadge(snapshot?.status ?? 'unavailable')}</div><p>${snapLink}</p><p>レビュー入力資料 · ${reviewText}</p></li>`;
               })
               .join(
                 '',
-              )}</ul><p><a class="cx-pages-action" href="manifest.json">Open audit branch manifest</a> <a class="cx-pages-action" href="audit/">Open full Source Audit</a></p></div></details>`
+              )}</ul><p><a class="cx-pages-action" href="manifest.json">監査マニフェストを見る</a> <a class="cx-pages-action" href="audit/">ソース監査へ移動</a></p></div></details>`
           : '';
-      return `<article class="cx-pages-card"><div class="cx-pages-card-heading"><h2>${esc(item.label)}</h2>${statusBadge(available ? 'ready' : 'unavailable')}</div><p class="cx-pages-card-description">${esc(item.description)}</p><p class="cx-pages-card-meta">${label(item.dataKind)} · ${label(item.coverageStatus)}</p><div class="cx-pages-card-actions"><a class="cx-pages-action cx-pages-action--primary" href="${esc(target)}">Open ${esc(item.label)}</a></div>${detail}</article>`;
+      return `<article class="cx-pages-card${['/architecture/', '/ci/', '/audit/'].includes(item.route) ? ' cx-pages-card--primary' : ''}"><div class="cx-pages-card-heading"><h2>${esc(item.label)}</h2>${statusBadge(available ? 'ready' : 'unavailable')}</div><p class="cx-pages-card-description">${esc(item.description)}</p><p class="cx-pages-card-meta">${label(item.dataKind)} · ${label(item.coverageStatus)}</p><div class="cx-pages-card-actions"><a class="cx-pages-action cx-pages-action--primary" href="${esc(target)}">${esc(item.label)}を開く</a></div>${detail}</article>`;
     })
     .join('\n');
   const searchAssets = manifest.designSearch
     ? '<link rel="stylesheet" href="design-search/pagefind-ui.css"><script src="design-search/pagefind-ui.js" defer></script><script src="design-search/init.js" defer></script>'
     : '';
   const search = manifest.designSearch
-    ? '<section aria-labelledby="design-search-title" lang="ja"><h2 id="design-search-title">設計文書検索</h2><div id="design-search"></div></section>'
+    ? '<section class="cx-pages-search" aria-labelledby="design-search-title" lang="ja"><h2 id="design-search-title">設計文書を探す</h2><p class="cx-pages-footnote">設計正本・要求・UIDを横断検索します。検索結果から文書を開けます。</p><div id="design-search"></div></section>'
     : '';
-  const overview = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia Development Portal</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Codexia Development Portal</h1><p class="cx-pages-lede">Explore architecture, UX flows, and the API contract. Check CI activity and follow the source behind each view.</p></header>${search}<section class="cx-pages-grid" aria-label="Development tools">${cards}</section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>Pages build source SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>Project links</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">GitHub Docs</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">Repository</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions</a></div><small>Architecture diagrams are build snapshots. CI reads public Actions data in the browser. Audit lists observed branch HEAD snapshots. Status describes generated inputs, not release certification.</small></footer></main></body></html>\n`;
+  const overview = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia 開発ポータル</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Codexia 開発ポータル</h1><p class="cx-pages-lede">設計・実装・CIの状態を、根拠となるソースと実行記録から確認する開発者向けポータルです。</p></header>${search}<section aria-labelledby="dev-tools-heading"><h2 id="dev-tools-heading">目的から選ぶ</h2><p class="cx-pages-footnote">設計図・CI観測・ソース監査を優先表示しています。各機能の基準時点と利用可否は個別に確認してください。</p><div class="cx-pages-grid" aria-label="開発ツール">${cards}</div></section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>公開サイトのビルド元SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>プロジェクトの参照先</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">設計正本（GitHub）</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">リポジトリ</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions実行履歴</a></div><small>設計図はビルド時点、CIはブラウザーで取得した公開データ、監査資料は観測されたソースの記録です。表示状態はリリース認定や全CI成功を意味しません。</small></footer></main></body></html>\n`;
   return overview;
 }
 
@@ -384,16 +390,16 @@ function renderSnapshotLanding(sha, snapshot, branchLabels) {
   const full = (snapshot.outputs ?? []).find(item => item.name === 'repomix.json');
   assert.ok(full, 'Snapshot full export is missing');
   const docsLink = (snapshot.outputs ?? []).some(item => item.name === 'docs.md')
-    ? `<a class="cx-pages-action" href="docs.md" download="codexia-${sha}-docs.md">Download main docs Markdown</a>`
+    ? `<a class="cx-pages-action" href="docs.md" download="codexia-${sha}-docs.md">mainの設計文書を保存</a>`
     : '';
   const status = ['ready', 'partial'].includes(snapshot.status) ? snapshot.status : 'unavailable';
   const partLinks = parts
     .map(
       item =>
-        `<li><div class="cx-pages-file-entry"><a class="cx-pages-action" href="${esc(item.name)}" download="codexia-${sha}-${esc(item.name)}">Download ${esc(item.name)}</a><span>${item.bytes} bytes${item.scope ? ` · ${esc(item.scope)}` : ''}</span></div><span class="cx-pages-output-detail">SHA-256 <code class="cx-pages-code">${esc(item.sha256)}</code></span></li>`,
+        `<li><div class="cx-pages-file-entry"><a class="cx-pages-action" href="${esc(item.name)}" download="codexia-${sha}-${esc(item.name)}">${esc(item.name)}を保存</a><span>${item.bytes} バイト${item.scope ? ` · ${esc(item.scope)}` : ''}</span></div><span class="cx-pages-output-detail">SHA-256 <code class="cx-pages-code">${esc(item.sha256)}</code></span></li>`,
     )
     .join('');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Source Snapshot ${sha}</title></head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Source Snapshot</h1><p class="cx-pages-lede">A source export from an observed branch head.</p><div class="cx-pages-meta"><span class="cx-pages-meta-label">Source SHA</span><code class="cx-pages-code">${sha}</code><span class="cx-pages-meta-label">Observed for</span><span>${branchLabels.map(esc).join(', ') || 'branch HEAD'}</span><span class="cx-pages-badge" data-state="${status}">${esc(snapshot.status)}</span><span>${snapshot.fileCount} files included · ${snapshot.excludedCount} excluded</span></div><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="repomix.json" download="codexia-${sha}-repomix.json">Download full JSON</a>${docsLink}<a class="cx-pages-action" href="manifest.json" download="codexia-${sha}-manifest.json">Download manifest</a><a class="cx-pages-action" href="repomix.json">View JSON</a><a class="cx-pages-action" href="../../audit/#sha-${sha}">Return to this exact SHA in Source Audit</a></div><p class="cx-pages-footnote">The manifest records file coverage, exclusions, and SHA-256 digests for each published output.</p></header><section><h2>Snapshot files</h2>${parts.length ? `<details class="cx-pages-disclosure"><summary>Download snapshot parts (${parts.length})</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-output-list">${partLinks}</ul></div></details>` : '<p class="cx-pages-footnote">No split snapshot parts are available.</p>'}</section></main></body></html>\n`;
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ソーススナップショット ${sha}</title></head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>ソーススナップショット</h1><p class="cx-pages-lede">観測したブランチHEADから生成したソース資料です。</p><div class="cx-pages-meta"><span class="cx-pages-meta-label">ソースSHA</span><code class="cx-pages-code">${sha}</code><span class="cx-pages-meta-label">観測対象</span><span>${branchLabels.map(esc).join(', ') || 'ブランチHEAD'}</span><span class="cx-pages-badge" data-state="${status}">${esc(snapshot.status)}</span><span>${snapshot.fileCount} ファイル収録 · ${snapshot.excludedCount} 件除外</span></div><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="repomix.json" download="codexia-${sha}-repomix.json">全体JSONを保存</a>${docsLink}<a class="cx-pages-action" href="manifest.json" download="codexia-${sha}-manifest.json">マニフェストを保存</a><a class="cx-pages-action" href="repomix.json">JSONを表示</a><a class="cx-pages-action" href="../../audit/#sha-${sha}">監査画面でこのSHAを開く</a></div><p class="cx-pages-footnote">マニフェストには収録範囲・除外対象・各成果物のSHA-256が記録されています。</p></header><section><h2>スナップショットのファイル</h2>${parts.length ? `<details class="cx-pages-disclosure"><summary>分割ファイルを表示 (${parts.length}件)</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-output-list">${partLinks}</ul></div></details>` : '<p class="cx-pages-footnote">分割ファイルはありません。</p>'}</section></main></body></html>\n`;
 }
 
 function generateSnapshotPages(site, audit) {
@@ -414,9 +420,9 @@ function generateSnapshotPages(site, audit) {
 function renderUnavailable(item, sourceSha) {
   const local = item.route.split('/').filter(Boolean).length >= 2 ? '../../' : '../';
   const fallback = item.externalDocumentationUrl
-    ? `<a class="cx-pages-action" href="${esc(item.externalDocumentationUrl)}">Open the related GitHub source</a>`
+    ? `<a class="cx-pages-action" href="${esc(item.externalDocumentationUrl)}">関連するGitHubのソースを見る</a>`
     : '';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(item.label)} unavailable</title></head><body><main class="cx-pages-container cx-pages-main"><section class="cx-pages-empty"><h1>${esc(item.label)} unavailable</h1><p>This page was not generated for Pages build source SHA <code class="cx-pages-code">${esc(sourceSha)}</code>.</p><p>Return to the portal to open another project route.</p><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="${local}">Return to the Development Portal</a>${fallback}</div></section></main></body></html>\n`;
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(item.label)}は利用できません</title></head><body><main class="cx-pages-container cx-pages-main"><section class="cx-pages-empty"><h1>${esc(item.label)}は利用できません</h1><p>このページはビルド元SHA <code class="cx-pages-code">${esc(sourceSha)}</code> では生成されませんでした。</p><p>別の機能はポータルから開けます。</p><div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="${local}">開発ポータルへ戻る</a>${fallback}</div></section></main></body></html>\n`;
 }
 
 function inventory(site) {
@@ -435,21 +441,21 @@ function inventory(site) {
           'Sensitive filename in Pages artifact',
         );
         assert.ok(!/\.(?:pem|key|p12|pfx|sqlite(?:-wal|-shm)?|db)$/iu.test(rel), 'Private or database artifact');
-        files.push({ absolute, rel, bytes: stat.size });
+        files.push({ absolute, rel, バイト: stat.size });
       }
     }
   }
   walk(site);
   const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0);
-  assert.ok(totalBytes <= MAX_SITE_BYTES, `Pages artifact exceeds the 900 MiB publication budget (${totalBytes} bytes)`);
+  assert.ok(totalBytes <= MAX_SITE_BYTES, `Pages artifact exceeds the 900 MiB publication budget (${totalBytes} バイト)`);
   return files;
 }
 
 function inspectSecrets(files) {
   for (const file of files) {
-    const bytes = readPageFile(file.absolute);
+    const バイト = readPageFile(file.absolute);
     if (bytes.includes(0)) continue;
-    const content = bytes.toString('utf8');
+    const content = バイト.toString('utf8');
     assert.ok(!containsCredentialPattern(content), `Credential-like value in public artifact: ${file.rel}`);
   }
 }
@@ -500,7 +506,7 @@ function verifyOutputs(directory, outputs, allowed, extra = []) {
   const names = allowedOutputs(outputs, allowed);
   assert.ok(names.size > 0, 'No declared outputs');
   for (const output of outputs) {
-    const bytes = readPageFile(join(directory, output.name), undefined, 'Output is not a regular file');
+    const バイト = readPageFile(join(directory, output.name), undefined, 'Output is not a regular file');
     assert.equal(bytes.length, output.bytes, 'Output size mismatch');
     assert.equal(sha256(bytes), output.sha256, 'Output digest mismatch');
   }
@@ -1009,9 +1015,9 @@ export function finalize(siteDir, originValue) {
     assert.ok(detail.sourceSha === sha && detail.status === top.reviews[sha].status, 'Review manifest identity mismatch');
     const names = allowedOutputs(detail.outputs, name => REVIEW_OUTPUTS.has(name));
     assert.ok(names.has('index.html'), 'Review index output is not declared');
-    const bytes = readPageFile(join(folder, 'index.html'), undefined, 'Review index is not a regular file');
+    const バイト = readPageFile(join(folder, 'index.html'), undefined, 'Review index is not a regular file');
     const record = detail.outputs.find(output => output.name === 'index.html');
-    record.bytes = bytes.length;
+    record.bytes = バイト.length;
     record.sha256 = sha256(bytes);
     const staging = mkdtempSync(join(folder, '.review-manifest-'));
     try {
