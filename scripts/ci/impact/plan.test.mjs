@@ -574,12 +574,16 @@ test('architecture design documents select G5 in the existing Verify unit matrix
     'docs/architecture/likec4/model.likec4',
     'docs/architecture/threagile/model.yaml',
     'scripts/architecture/verify.mjs',
-    'scripts/architecture/pnpm-lock.yaml',
     'scripts/architecture-diagrams/pack.mjs',
   ]) {
     const modelSource = await plan([file]);
     assert.deepEqual(modelSource.tasks, NON_SWIFT_TASKS, file);
     assert.ok(modelSource.tasks.includes('architecture-g5'), file);
+  }
+  for (const file of ['scripts/architecture/package.json', 'scripts/architecture/pnpm-lock.yaml']) {
+    const tooling = await plan([file]);
+    assert.deepEqual(tooling.tasks, ['unit-root', 'coverage', 'architecture-g5'], file);
+    assert.equal(tooling.full_model_oci, false, file);
   }
 });
 
@@ -735,6 +739,7 @@ test('known operational inputs retain root proof and trace evidence for register
       ].includes(file)
     )
       expected.push('requirements-trace');
+    if (file.startsWith('scripts/architecture/')) expected.push('architecture-g5');
     if (file.startsWith('deploy/ansible/') && /\.ya?ml$/u.test(file) && !expected.includes('requirements-trace'))
       expected.push('requirements-trace');
     if (file === 'deploy/ansible/lifecycle.mjs' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
