@@ -112,6 +112,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
     strategy:
       fail-fast: false
       matrix:
