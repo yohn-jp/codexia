@@ -22,8 +22,14 @@ export function inspectHtml(html) {
       if (src) references.push(src);
       if (href) references.push(href);
       if (node.tagName === 'script' && src) scripts.push(src);
-      if (node.tagName === 'link' && href &&
-          attrs.get('rel')?.split(/\s+/u).some((part) => part.toLowerCase() === 'stylesheet')) {
+      if (
+        node.tagName === 'link' &&
+        href &&
+        attrs
+          .get('rel')
+          ?.split(/\s+/u)
+          .some(part => part.toLowerCase() === 'stylesheet')
+      ) {
         stylesheets.push(href);
       }
       if (node.tagName === 'title' && title === null) title = textContent(node);

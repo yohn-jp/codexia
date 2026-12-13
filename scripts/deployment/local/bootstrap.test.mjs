@@ -5,16 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { zipOf } from '../engine/zip-fixture.mjs';
-import { buildDeps, main, parseCli } from './bootstrap.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
+import { buildDeps, main, parseCli } from './bootstrap.mjs';
 
 const run = async (argv, seams, lines) => main(argv, { stdout: { write: line => lines.push(line) } }, seams);
 const omitOptions = (args, omitted) => {
   const result = [];
   for (let index = 0; index < args.length; index += 1) {
-    if (omitted.has(args[index])) { if (args[index] !== '--non-interactive') index += 1; }
-    else result.push(args[index]);
+    if (omitted.has(args[index])) {
+      if (args[index] !== '--non-interactive') index += 1;
+    } else result.push(args[index]);
   }
   return result;
 };
@@ -24,9 +25,23 @@ test('terminal selector delegates cursor choice while retaining candidate-set di
   const binding = { accountId: 'a'.repeat(32), teamName: 'team', candidates: [candidate] };
   const expectedDigest = approvalDigest('cloudflare-identity', { binding, candidate });
   let prompt;
-  const select = createTerminalSelector({ isTTY: true, presentation: { select: async request => { prompt = request; return request.candidates[0]; } } });
-  const result = await select({ id: 'cloudflare-identity', title: 'shared policy', candidates: [candidate], binding, label: item => item.name,
-    describeCandidate: () => ['include (OR): [{"everyone":{}}]', 'require (AND): []', 'exclude (NOT): []'] });
+  const select = createTerminalSelector({
+    isTTY: true,
+    presentation: {
+      select: async request => {
+        prompt = request;
+        return request.candidates[0];
+      },
+    },
+  });
+  const result = await select({
+    id: 'cloudflare-identity',
+    title: 'shared policy',
+    candidates: [candidate],
+    binding,
+    label: item => item.name,
+    describeCandidate: () => ['include (OR): [{"everyone":{}}]', 'require (AND): []', 'exclude (NOT): []'],
+  });
   assert.deepEqual(await result, candidate);
   assert.equal(prompt.title, 'shared policy');
   assert.deepEqual(prompt.details, []);
@@ -36,13 +51,19 @@ test('terminal selector delegates cursor choice while retaining candidate-set di
 
 test('terminal selector cancellation does not select the first candidate by default', async () => {
   const select = createTerminalSelector({ isTTY: true, presentation: { select: async () => null } });
-  const result = select({ id: 'cloudflare-identity', title: 'shared policy', candidates: [{ id: 'id', name: 'candidate' }],
-    binding: {}, label: item => item.name });
+  const result = select({
+    id: 'cloudflare-identity',
+    title: 'shared policy',
+    candidates: [{ id: 'id', name: 'candidate' }],
+    binding: {},
+    label: item => item.name,
+  });
   assert.equal(await result, null);
 });
 
 test('plan through the canonical entry reaches the plan with a lazily-derived origin, real selection and observation', async () => {
-  const f = fixture(); const lines = [];
+  const f = fixture();
+  const lines = [];
   try {
     const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
     assert.equal(status, 0, lines.join(''));
@@ -50,43 +71,88 @@ test('plan through the canonical entry reaches the plan with a lazily-derived or
     assert.match(text, /認定Release検証済み/u);
     assert.match(text, /対象: Account a{32} \/ Zone b{32}/u);
     assert.match(text, /経路: .*R4|ホスト/u);
-    assert.deepEqual(f.calls.find(call => call[0] === 'observer').slice(1), ['token-observation', 'example.test'], 'the observer is wired lazily with the origin from the signed Frontend');
+    assert.deepEqual(
+      f.calls.find(call => call[0] === 'observer').slice(1),
+      ['token-observation', 'example.test'],
+      'the observer is wired lazily with the origin from the signed Frontend',
+    );
     assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('plan asks for the observation role only and a declined token never becomes an absent-resource plan', async () => {
-  const granted = fixture(); const grantedLines = [];
+  const granted = fixture();
+  const grantedLines = [];
   try {
     assert.equal(await run(['plan', ...flags, '--service-home', granted.home], granted.seams, grantedLines), 0, grantedLines.join(''));
-    assert.deepEqual(granted.calls.filter(call => call[0] === 'issue'), [['issue', 'observation']], 'plan issues no infrastructure or publication role');
-  } finally { granted.cleanup(); }
+    assert.deepEqual(
+      granted.calls.filter(call => call[0] === 'issue'),
+      [['issue', 'observation']],
+      'plan issues no infrastructure or publication role',
+    );
+  } finally {
+    granted.cleanup();
+  }
 
-  const declined = fixture(); const lines = [];
+  const declined = fixture();
+  const lines = [];
   const create = declined.seams.createCloudflareSession;
-  declined.seams.createCloudflareSession = (...args) => ({ ...create(...args), issue: async ({ role }) => { declined.calls.push(['issue', role]); throw new Error('NOT_APPROVED'); } });
+  declined.seams.createCloudflareSession = (...args) => ({
+    ...create(...args),
+    issue: async ({ role }) => {
+      declined.calls.push(['issue', role]);
+      throw new Error('NOT_APPROVED');
+    },
+  });
   try {
     const status = await run(['plan', ...flags, '--service-home', declined.home], declined.seams, lines);
     assert.notEqual(status, 0, 'a declined observation token stops the plan');
-    assert.deepEqual(declined.calls.filter(call => call[0] === 'issue'), [['issue', 'observation']]);
-    assert.ok(!declined.calls.some(call => call[0] === 'observer' || call[0] === 'toolchain'), 'nothing is observed or changed without the token');
+    assert.deepEqual(
+      declined.calls.filter(call => call[0] === 'issue'),
+      [['issue', 'observation']],
+    );
+    assert.ok(
+      !declined.calls.some(call => call[0] === 'observer' || call[0] === 'toolchain'),
+      'nothing is observed or changed without the token',
+    );
     assert.doesNotMatch(lines.join(''), /変更なし|資源なし|経路: /u, 'the failure is never reported as an empty or unchanged world');
-  } finally { declined.cleanup(); }
+  } finally {
+    declined.cleanup();
+  }
 });
 
 test('interactive plan discovers team and policy through Device Flow and selects an observed candidate by digest', async () => {
-  const f = fixture(); const lines = []; let choice;
-  f.seams.createTerminalSelector = () => async request => { choice = request; return request.candidates[0]; };
+  const f = fixture();
+  const lines = [];
+  let choice;
+  f.seams.createTerminalSelector = () => async request => {
+    choice = request;
+    return request.candidates[0];
+  };
   try {
     const interactiveFlags = omitOptions(flags, new Set(['--non-interactive', '--author-policy-id', '--team-name']));
-    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home]), { ui: { notice: line => lines.push(line) }, seams: f.seams });
+    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home]), {
+      ui: { notice: line => lines.push(line) },
+      seams: f.seams,
+    });
     try {
       await deps.acquireRelease();
       await deps.cloudflare.select();
-      assert.deepEqual([deps.infrastructure.variables.author_policy_id, deps.infrastructure.variables.team_name], ['11111111-1111-4111-8111-111111111111', 'team']);
+      assert.deepEqual(
+        [deps.infrastructure.variables.author_policy_id, deps.infrastructure.variables.team_name],
+        ['11111111-1111-4111-8111-111111111111', 'team'],
+      );
       const policy = await deps.cloudflare.verifyAuthorPolicy();
-      assert.deepEqual(policy, { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', conditionsSha256: 'c'.repeat(64) });
-    } finally { await deps.dispose(); }
+      assert.deepEqual(policy, {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Shared author policy',
+        conditionsSha256: 'c'.repeat(64),
+      });
+    } finally {
+      await deps.dispose();
+    }
     assert.equal(choice.id, 'cloudflare-identity');
     assert.equal(choice.candidates[0].name, 'Shared author policy');
     assert.deepEqual(choice.candidates[0].include, [{ email_domain: { domain: 'example.test' } }]);
@@ -98,43 +164,58 @@ test('interactive plan discovers team and policy through Device Flow and selects
     assert.ok(f.calls.some(call => call[0] === 'organization'));
     assert.ok(f.calls.some(call => call[0] === 'policies'));
     assert.ok(f.calls.some(call => call[0] === 'get-policy'));
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('a supplied team name must match the Device Flow observation before any token or resource observer is used', async () => {
-  const f = fixture(); const lines = [];
+  const f = fixture();
+  const lines = [];
   try {
-    const args = [...flags]; args[args.indexOf('--team-name') + 1] = 'wrong-team';
+    const args = [...flags];
+    args[args.indexOf('--team-name') + 1] = 'wrong-team';
     const status = await run(['plan', ...args, '--service-home', f.home], f.seams, lines);
     assert.notEqual(status, 0);
     assert.match(lines.join(''), /TEAM_MISMATCH|一致しない/u);
     assert.ok(!f.calls.some(call => call[0] === 'observer'));
     assert.ok(!f.calls.some(call => call[0] === 'issue'));
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('a changed shared-policy condition stops before the Cloudflare change approval or token issuance', async () => {
   const f = fixture();
   f.seams.createTerminalSelector = () => async request => request.candidates[0];
   const interactiveFlags = omitOptions(flags, new Set(['--non-interactive', '--author-policy-id', '--team-name']));
-  const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home]), { ui: { notice: () => {} }, seams: f.seams });
+  const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home]), {
+    ui: { notice: () => {} },
+    seams: f.seams,
+  });
   try {
     await deps.acquireRelease();
     await deps.cloudflare.select();
     f.setPolicyConditionsSha256('d'.repeat(64));
     await assert.rejects(deps.cloudflare.verifyAuthorPolicy(), /選択後に共有Allow policyの条件が変わった/u);
     assert.ok(!f.calls.some(call => call[0] === 'issue'), 'a policy mismatch is detected before short-lived token issuance');
-  } finally { await deps.dispose(); f.cleanup(); }
+  } finally {
+    await deps.dispose();
+    f.cleanup();
+  }
 });
 
 test('run without a grant stops at the approval with the exact grant to pass, and changes nothing', async () => {
-  const f = fixture(); const lines = [];
+  const f = fixture();
+  const lines = [];
   try {
     const status = await run(['run', ...flags, '--service-home', f.home], f.seams, lines);
     assert.equal(status, 2, lines.join(''));
     assert.match(lines.join(''), /--approve r4@[a-f0-9]{64}/u);
     assert.ok(!f.calls.some(call => call[0] === 'toolchain'));
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('OpenTofu configuration is unavailable until the toolchain is prepared, then carries the real binary and CLI config', async () => {
@@ -148,9 +229,17 @@ test('OpenTofu configuration is unavailable until the toolchain is prepared, the
       const config = deps.infrastructure.config('token');
       assert.equal(config.tofuBinary, '/tofu');
       assert.equal(config.cliConfigFile, '/cli.tfrc');
-      assert.throws(() => deps.infrastructure.variables, /origin|undefined|null/u, 'variables need the signed origin and are not evaluated eagerly');
-    } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+      assert.throws(
+        () => deps.infrastructure.variables,
+        /origin|undefined|null/u,
+        'variables need the signed origin and are not evaluated eagerly',
+      );
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('the connector unit and pinned release have one canonical authority', () => {
@@ -165,24 +254,36 @@ test('the connector unit and pinned release have one canonical authority', () =>
 
 test('an existing Tunnel without a readable probe credential still plans R4 when the Worker or its deployment is positively absent (real observeWorld)', async () => {
   for (const workerExists of [false, true]) {
-    const f = fixture(); const lines = [];
+    const f = fixture();
+    const lines = [];
     let deploymentReads = 0;
-    f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
-      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing',
-        ...(workerExists ? { 'cloudflare_worker.frontend': 'worker-existing' } : {}) },
-      absent: workerExists ? [] : ['cloudflare_worker.frontend'] }) });
+    f.seams.createCloudflareObserver = () => ({
+      observe: async target => ({
+        target,
+        existing: {
+          'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing',
+          ...(workerExists ? { 'cloudflare_worker.frontend': 'worker-existing' } : {}),
+        },
+        absent: workerExists ? [] : ['cloudflare_worker.frontend'],
+      }),
+    });
     const original = f.seams.createCloudflareSession;
-    f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
-      assert.equal(role, 'observation', 'no write credential for a read-only plan');
-      return { role, token: `token-${role}` };
-    } });
+    f.seams.createCloudflareSession = () => ({
+      ...original(),
+      issue: async ({ role }) => {
+        assert.equal(role, 'observation', 'no write credential for a read-only plan');
+        return { role, token: `token-${role}` };
+      },
+    });
     f.seams.createDeploymentEdge = options => {
       assert.equal(options.workerToken, undefined);
-      return { observeDeployment: async () => {
-        deploymentReads++;
-        assert.ok(workerExists, 'a missing Worker must not be queried for deployments');
-        return null;
-      } };
+      return {
+        observeDeployment: async () => {
+          deploymentReads++;
+          assert.ok(workerExists, 'a missing Worker must not be queried for deployments');
+          return null;
+        },
+      };
     };
     try {
       const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
@@ -192,43 +293,79 @@ test('an existing Tunnel without a readable probe credential still plans R4 when
       assert.match(text, /R4/u);
       assert.equal(deploymentReads > 0, workerExists);
       assert.ok(!f.calls.some(call => call[0] === 'toolchain'), 'plan never prepares or runs OpenTofu');
-    } finally { f.cleanup(); }
+    } finally {
+      f.cleanup();
+    }
   }
 });
 
 test('an existing Tunnel with an existing Frontend and no probe credential stops naming the credential, never guessing', async () => {
-  const f = fixture(); const lines = [];
-  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
-    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing', 'cloudflare_worker.frontend': 'worker-existing' }, absent: [] }) });
+  const f = fixture();
+  const lines = [];
+  f.seams.createCloudflareObserver = () => ({
+    observe: async target => ({
+      target,
+      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing', 'cloudflare_worker.frontend': 'worker-existing' },
+      absent: [],
+    }),
+  });
   f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => ({ id: 'd' }) });
   try {
     const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
     assert.notEqual(status, 0);
     assert.match(lines.join(''), /probe Service Token/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('R8 prior Backend: the running image is backed by its own signed Release', async () => {
-  const f = fixture(); const acquired = [];
+  const f = fixture();
+  const acquired = [];
   const base = f.seams.acquireBootstrapRelease;
-  const priorCertificate = { format: 'codexia-backend-deployment-certificate/v1', image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64) };
+  const priorCertificate = {
+    format: 'codexia-backend-deployment-certificate/v1',
+    image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64),
+  };
   f.seams.acquireBootstrapRelease = async input => {
     acquired.push(input);
     const release = await base(input);
-    return input.source.directory === '/prior' ? { ...release, admission: { ...release.admission, certificate: priorCertificate } } : release;
+    return input.source.directory === '/prior'
+      ? { ...release, admission: { ...release.admission, certificate: priorCertificate } }
+      : release;
   };
   try {
     const { buildDeps } = await import('./bootstrap.mjs');
-    const deps = await buildDeps({ command: 'plan', values: { repository: 'yohn-jp/codexia', 'repository-id': '1450072993', 'owner-id': '405',
-      'public-origin': 'https://example.test', 'management-hostname': 'ssh.example.test', 'author-policy-id': '11111111-1111-4111-8111-111111111111', 'team-name': 'team',
-      'release-dir': '/unused', 'prior-release-dir': '/prior', 'service-home': f.home, 'non-interactive': true } },
-    { ui: { notice() {} }, seams: f.seams });
+    const deps = await buildDeps(
+      {
+        command: 'plan',
+        values: {
+          repository: 'yohn-jp/codexia',
+          'repository-id': '1450072993',
+          'owner-id': '405',
+          'public-origin': 'https://example.test',
+          'management-hostname': 'ssh.example.test',
+          'author-policy-id': '11111111-1111-4111-8111-111111111111',
+          'team-name': 'team',
+          'release-dir': '/unused',
+          'prior-release-dir': '/prior',
+          'service-home': f.home,
+          'non-interactive': true,
+        },
+      },
+      { ui: { notice() {} }, seams: f.seams },
+    );
     assert.equal(deps.priorBackend, null, 'nothing is trusted before the signed Release is acquired');
     await deps.acquireRelease();
     assert.deepEqual(deps.priorBackend, priorCertificate);
-    assert.deepEqual(acquired.map(input => input.source.directory), ['/unused', '/prior']);
+    assert.deepEqual(
+      acquired.map(input => input.source.directory),
+      ['/unused', '/prior'],
+    );
     await deps.dispose();
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('the public origin may be given as a bare FQDN; anything that is not a bare host or an https origin is refused', async () => {
@@ -236,16 +373,48 @@ test('the public origin may be given as a bare FQDN; anything that is not a bare
   const attempt = async origin => {
     const f = fixture();
     try {
-      const deps = await buildDeps({ command: 'plan', values: { repository: 'yohn-jp/codexia', 'repository-id': '1450072993', 'owner-id': '405',
-        'public-origin': origin, 'management-hostname': 'ssh.example.test', 'author-policy-id': '11111111-1111-4111-8111-111111111111', 'team-name': 'team',
-        'release-dir': '/unused', 'service-home': f.home, 'non-interactive': true } }, { ui: { notice() {} }, seams: f.seams });
-      try { await deps.acquireRelease(); await deps.configureTarget(); return 'accepted'; } finally { await deps.dispose(); }
-    } catch (error) { return error.code ?? 'refused'; } finally { f.cleanup(); }
+      const deps = await buildDeps(
+        {
+          command: 'plan',
+          values: {
+            repository: 'yohn-jp/codexia',
+            'repository-id': '1450072993',
+            'owner-id': '405',
+            'public-origin': origin,
+            'management-hostname': 'ssh.example.test',
+            'author-policy-id': '11111111-1111-4111-8111-111111111111',
+            'team-name': 'team',
+            'release-dir': '/unused',
+            'service-home': f.home,
+            'non-interactive': true,
+          },
+        },
+        { ui: { notice() {} }, seams: f.seams },
+      );
+      try {
+        await deps.acquireRelease();
+        await deps.configureTarget();
+        return 'accepted';
+      } finally {
+        await deps.dispose();
+      }
+    } catch (error) {
+      return error.code ?? 'refused';
+    } finally {
+      f.cleanup();
+    }
   };
   assert.equal(await attempt('codexia.example.test'), 'accepted');
   assert.equal(await attempt('Codexia.Example.TEST'), 'accepted');
   assert.equal(await attempt('https://codexia.example.test'), 'accepted');
-  for (const bad of ['http://codexia.example.test', 'codexia.example.test/path', 'codexia.example.test:8443', 'https://codexia.example.test/', 'localhost', 'exa mple.test']) {
+  for (const bad of [
+    'http://codexia.example.test',
+    'codexia.example.test/path',
+    'codexia.example.test:8443',
+    'https://codexia.example.test/',
+    'localhost',
+    'exa mple.test',
+  ]) {
     assert.notEqual(await attempt(bad), 'accepted', bad);
   }
 });
@@ -261,64 +430,99 @@ test('R5 selects Frontend publication while the Frontend is absent and Owner set
 });
 
 test('a non-tmpfs credential location stops before cf is prepared or started', async () => {
-  const f = fixture(); const lines = [];
+  const f = fixture();
+  const lines = [];
   let prepared = false;
-  f.seams.createCredentialStore = () => { throw Object.assign(new Error('保存先が tmpfs ではありません（ext4）'), { code: 'CRED_NOT_TMPFS' }); };
-  f.seams.prepareCfRuntime = async () => { prepared = true; return { cleanup: async () => {} }; };
+  f.seams.createCredentialStore = () => {
+    throw Object.assign(new Error('保存先が tmpfs ではありません（ext4）'), { code: 'CRED_NOT_TMPFS' });
+  };
+  f.seams.prepareCfRuntime = async () => {
+    prepared = true;
+    return { cleanup: async () => {} };
+  };
   try {
     const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
     assert.notEqual(status, 0);
     assert.equal(prepared, false, 'cf must not be prepared without a verified tmpfs store');
     assert.match(lines.join(''), /tmpfs/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('the tmpfs credential store is removed when cf preparation fails', async () => {
-  const f = fixture(); const lines = [];
-  f.seams.prepareCfRuntime = async () => { throw new Error('署名を検証できません'); };
+  const f = fixture();
+  const lines = [];
+  f.seams.prepareCfRuntime = async () => {
+    throw new Error('署名を検証できません');
+  };
   try {
     const status = await run(['plan', ...flags, '--service-home', f.home], f.seams, lines);
     assert.notEqual(status, 0);
-    assert.ok(f.calls.some(call => call[0] === 'credentialStore.remove'), 'residue removed on the failure path');
-  } finally { f.cleanup(); }
+    assert.ok(
+      f.calls.some(call => call[0] === 'credentialStore.remove'),
+      'residue removed on the failure path',
+    );
+  } finally {
+    f.cleanup();
+  }
 });
 
-
 test('the canonical entry reports unknown rather than success when token revocation is unconfirmed', async () => {
-  const f = fixture(); const lines = [];
+  const f = fixture();
+  const lines = [];
   const original = f.seams.createCloudflareSession;
   f.seams.createCloudflareSession = () => ({ ...original(), close: async () => ({ revoked: [], unknown: ['token-id'] }) });
   try {
     assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
     assert.match(lines.join(''), /後始末: UNKNOWN/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('a cleanup rejection still attempts credential removal and cannot report success', async () => {
-  const f = fixture(); const lines = [];
+  const f = fixture();
+  const lines = [];
   const original = f.seams.createCloudflareSession;
-  f.seams.createCloudflareSession = () => ({ ...original(), close: async () => { throw new Error('private detail'); } });
-  f.seams.createCredentialStore = () => ({ directory: '/run/test', remove: () => { f.calls.push(['remove-attempt']); throw new Error('private detail'); } });
+  f.seams.createCloudflareSession = () => ({
+    ...original(),
+    close: async () => {
+      throw new Error('private detail');
+    },
+  });
+  f.seams.createCredentialStore = () => ({
+    directory: '/run/test',
+    remove: () => {
+      f.calls.push(['remove-attempt']);
+      throw new Error('private detail');
+    },
+  });
   try {
     assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
     assert.ok(f.calls.some(call => call[0] === 'remove-attempt'));
     assert.match(lines.join(''), /後始末: UNKNOWN/u);
     assert.doesNotMatch(lines.join(''), /private detail/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
-
 
 test('an existing probe supports read-only observation without requesting a publication credential', async () => {
   const f = fixture();
   const roles = [];
   const original = f.seams.createCloudflareSession;
-  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
-    roles.push(role);
-    assert.equal(role, 'observation');
-    return { role, token: 'token-observation' };
-  } });
-  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
-    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  f.seams.createCloudflareSession = () => ({
+    ...original(),
+    issue: async ({ role }) => {
+      roles.push(role);
+      assert.equal(role, 'observation');
+      return { role, token: 'token-observation' };
+    },
+  });
+  f.seams.createCloudflareObserver = () => ({
+    observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
+  });
   const observedEdge = { marker: 'observed' };
   f.seams.createDeploymentEdge = options => {
     assert.equal(options.workerToken, undefined);
@@ -334,37 +538,69 @@ test('an existing probe supports read-only observation without requesting a publ
       deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
       assert.equal((await deps.observeWorld()).edge, observedEdge);
       assert.deepEqual(roles, ['observation']);
-    } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
-
 
 test('the local observation expects a public Backend over a residual API slot with a verified absent database, as the common Preflight does', async () => {
   const f = fixture();
   const original = f.seams.createCloudflareSession;
   f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => ({ role, token: `token-${role}` }) });
-  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
-    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  f.seams.createCloudflareObserver = () => ({
+    observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
+  });
   const requests = [];
-  f.seams.createDeploymentEdge = () => ({ observeLifecycle: async request => { requests.push(request); return { marker: 'observed' }; } });
-  const hostFor = backend => () => ({ observe: async () => ({
-    host: { format: 'codexia-lifecycle-host/v1', hostId: 'a'.repeat(64), M: 'ready', H: 'ready', observedAt: new Date().toISOString(),
-      transaction: null, topology: { containers: { 'codexia-api': true } }, database: { state: 'missing', authState: 'absent' }, backend },
-    hostPinSha256: 'f'.repeat(64), authSchemaQuery: 'select 1',
-  }) });
+  f.seams.createDeploymentEdge = () => ({
+    observeLifecycle: async request => {
+      requests.push(request);
+      return { marker: 'observed' };
+    },
+  });
+  const hostFor = backend => () => ({
+    observe: async () => ({
+      host: {
+        format: 'codexia-lifecycle-host/v1',
+        hostId: 'a'.repeat(64),
+        M: 'ready',
+        H: 'ready',
+        observedAt: new Date().toISOString(),
+        transaction: null,
+        topology: { containers: { 'codexia-api': true } },
+        database: { state: 'missing', authState: 'absent' },
+        backend,
+      },
+      hostPinSha256: 'f'.repeat(64),
+      authSchemaQuery: 'select 1',
+    }),
+  });
   try {
-    for (const [backend, expected] of [[{ state: 'fault', databaseAbsent: true }, true], [{ state: 'fault' }, false], [{ state: 'absent' }, false]]) {
+    for (const [backend, expected] of [
+      [{ state: 'fault', databaseAbsent: true }, true],
+      [{ state: 'fault' }, false],
+      [{ state: 'absent' }, false],
+    ]) {
       f.seams.localHostObserver = hostFor(backend);
-      const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {}, step() {} }, seams: f.seams });
+      const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
+        ui: { notice() {}, step() {} },
+        seams: f.seams,
+      });
       try {
         await deps.acquireRelease();
         await deps.cloudflare.select();
         deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
         await deps.observeWorld();
         assert.equal(requests.at(-1).backendExpected, expected, JSON.stringify(backend));
-      } finally { await deps.dispose(); }
+      } finally {
+        await deps.dispose();
+      }
     }
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('the publication port obtains its write credential only after read-only observation, and publishes the admitted archive', async () => {
@@ -372,12 +608,16 @@ test('the publication port obtains its write credential only after read-only obs
   const roles = [];
   const published = [];
   const original = f.seams.createCloudflareSession;
-  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => {
-    roles.push(role);
-    return { role, token: `token-${role}` };
-  } });
-  f.seams.createCloudflareObserver = () => ({ observe: async target => ({ target,
-    existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }) });
+  f.seams.createCloudflareSession = () => ({
+    ...original(),
+    issue: async ({ role }) => {
+      roles.push(role);
+      return { role, token: `token-${role}` };
+    },
+  });
+  f.seams.createCloudflareObserver = () => ({
+    observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
+  });
   const observed = { backend: { state: 'running' }, deployment: { versionId: 'previous' } };
   f.seams.createDeploymentEdge = options => ({
     observeLifecycle: async () => observed,
@@ -404,28 +644,49 @@ test('the publication port obtains its write credential only after read-only obs
       assert.deepEqual(roles, ['observation']);
       const frontend = release.admission.frontend;
       // Exercise the actual publication adapter, substituting only the external edge.
-      await deps.ports.publishFrontend({ admitted: { mode: 'normal', frontend: {
-        archive: frontend.archive, archiveSha256: frontend.certifiedArchiveSha256, identity: frontend.identity,
-      } } });
+      await deps.ports.publishFrontend({
+        admitted: {
+          mode: 'normal',
+          frontend: {
+            archive: frontend.archive,
+            archiveSha256: frontend.certifiedArchiveSha256,
+            identity: frontend.identity,
+          },
+        },
+      });
       assert.deepEqual(roles, ['observation', 'publication']);
       assert.deepEqual(published, ['sha256:' + frontend.certifiedArchiveSha256, 'deployed']);
-    } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('a failed final credential removal prevents a successful exit even if session close succeeds', async () => {
-  const f = fixture(); const lines = [];
-  f.seams.createCredentialStore = () => ({ directory: '/run/test', remove: () => { throw new Error('private detail'); } });
+  const f = fixture();
+  const lines = [];
+  f.seams.createCredentialStore = () => ({
+    directory: '/run/test',
+    remove: () => {
+      throw new Error('private detail');
+    },
+  });
   try {
     assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 3);
     assert.match(lines.join(''), /最終後始末: UNKNOWN/u);
     assert.doesNotMatch(lines.join(''), /private detail/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('the public protocol is observed enabled only when the dedicated policy and every declared Application exist; a partial set is not enabled', async () => {
   const { protocolObserved } = await import('./bootstrap.mjs');
-  const paths = Object.keys(JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')));
+  const paths = Object.keys(
+    JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
+  );
   const apps = Object.fromEntries(paths.map(key => [`cloudflare_zero_trust_access_application.public_protocol["${key}"]`, key]));
   const policy = { 'cloudflare_zero_trust_access_policy.public_protocol[0]': 'p' };
   assert.equal(protocolObserved({ existing: {} }), false);
@@ -435,11 +696,21 @@ test('the public protocol is observed enabled only when the dedicated policy and
 });
 
 test('doctor, plan and run judge the same preconditions, including credential storage, and write one machine-readable report', async () => {
-  const f = fixture(); const lines = [];
+  const f = fixture();
+  const lines = [];
   try {
-    const seams = { ...f.seams, checkCredentialStorage: () => ({ id: 'credential.tmpfs', status: 'MISSING', detail: 'XDG_RUNTIME_DIR 未設定', remedy: 'ログインし直す' }) };
+    const seams = {
+      ...f.seams,
+      checkCredentialStorage: () => ({
+        id: 'credential.tmpfs',
+        status: 'MISSING',
+        detail: 'XDG_RUNTIME_DIR 未設定',
+        remedy: 'ログインし直す',
+      }),
+    };
     for (const command of ['doctor', 'plan', 'run']) {
-      const out = []; const file = path.join(f.home, `diag-${command}.json`);
+      const out = [];
+      const file = path.join(f.home, `diag-${command}.json`);
       const status = await run([command, ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out);
       assert.equal(status, 2, `${command}: ${out.join('')}`);
       assert.match(out.join(''), /\[MISSING\] credential\.tmpfs/u, `${command} reports the credential storage`);
@@ -454,12 +725,14 @@ test('doctor, plan and run judge the same preconditions, including credential st
     const file = path.join(f.home, 'diag-plan.json');
     assert.equal(await run(['plan', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, lines), 2);
     assert.match(lines.join(''), /診断レポートを書けない/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
-
 test('supervisor internal signal requests graceful stop without consuming the force-stop counter', async () => {
-  const f = fixture(); const output = [];
+  const f = fixture();
+  const output = [];
   const original = f.seams.acquireBootstrapRelease;
   const priorRequest = process.env.CODEXIA_LEASE_REQUEST_FD;
   const priorResponse = process.env.CODEXIA_LEASE_RESPONSE_FD;
@@ -487,9 +760,13 @@ test('supervisor internal signal requests graceful stop without consuming the fo
 });
 
 test('Account and Zone are shown by name with the reason, and a single candidate is announced as auto-selected', async () => {
-  const f = fixture(); const lines = [];
+  const f = fixture();
+  const lines = [];
   try {
-    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice: line => lines.push(line) }, seams: f.seams });
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
+      ui: { notice: line => lines.push(line) },
+      seams: f.seams,
+    });
     try {
       await deps.acquireRelease();
       await deps.cloudflare.select();
@@ -497,16 +774,27 @@ test('Account and Zone are shown by name with the reason, and a single candidate
       assert.match(text, /Accountを自動選択: acct（ID a{32}）.*根拠: このログインで操作できる Account（候補は 1 件のみ）/u);
       assert.match(text, /Zoneを自動選択: example\.test.*ssh\.example\.test.*両方を含む Zone/u);
       assert.match(text, /公開先: 公開 FQDN example\.test \/ 管理用 ssh\.example\.test/u);
-    } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('the shared policy is explained and compared per candidate before selection', async () => {
-  const f = fixture(); let request;
-  f.seams.createTerminalSelector = () => async req => { request = req; return req.candidates[0]; };
+  const f = fixture();
+  let request;
+  f.seams.createTerminalSelector = () => async req => {
+    request = req;
+    return req.candidates[0];
+  };
   try {
     const interactiveFlags = omitOptions(flags, new Set(['--non-interactive', '--author-policy-id', '--team-name']));
-    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home]), {
+      ui: { notice() {} },
+      seams: f.seams,
+    });
     try {
       await deps.acquireRelease();
       await deps.cloudflare.select();
@@ -517,14 +805,22 @@ test('the shared policy is explained and compared per candidate before selection
       assert.match(detail, /既存アプリ数: 2/u);
       assert.match(detail, /sha256\): c{12}/u);
       assert.match(request.label(request.candidates[0]), /Shared author policy \(11111111\)/u);
-    } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('Release verification and target configuration are separate steps; preflightHost, resumeCommand and summaryFacts expose only non-secret values', async () => {
-  const f = fixture(); const steps = [];
+  const f = fixture();
+  const steps = [];
   try {
-    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {}, step: line => steps.push(line) }, seams: f.seams });
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
+      ui: { notice() {}, step: line => steps.push(line) },
+      seams: f.seams,
+    });
     try {
       assert.equal(deps.summaryFacts().origin, null);
       await deps.acquireRelease();
@@ -532,14 +828,30 @@ test('Release verification and target configuration are separate steps; prefligh
       assert.equal(deps.summaryFacts().origin, null);
       await deps.configureTarget();
       assert.match(steps[0], /公開先の設定/u);
-      assert.equal(deps.resumeCommand({ privileged: false }), `sudo -u codexia -H /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`);
-      assert.deepEqual(deps.summaryFacts(), { origin: 'https://example.test', managementHostname: 'ssh.example.test', repository: 'yohn-jp/codexia', releaseTag: null, sourceSha: 'a'.repeat(40) });
-      assert.equal(deps.resumeCommand(), `sudo /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`);
+      assert.equal(
+        deps.resumeCommand({ privileged: false }),
+        `sudo -u codexia -H /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`,
+      );
+      assert.deepEqual(deps.summaryFacts(), {
+        origin: 'https://example.test',
+        managementHostname: 'ssh.example.test',
+        repository: 'yohn-jp/codexia',
+        releaseTag: null,
+        sourceSha: 'a'.repeat(40),
+      });
+      assert.equal(
+        deps.resumeCommand(),
+        `sudo /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`,
+      );
       assert.doesNotMatch(deps.resumeCommand(), /--approve|token|secret/u);
       assert.equal((await deps.preflightHost()).host.M, 'ready');
       assert.equal(typeof deps.progress, 'object');
-    } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('preliminary host observation skips native schema planning without weakening the next full observation', async () => {
@@ -548,21 +860,32 @@ test('preliminary host observation skips native schema planning without weakenin
   const candidateFingerprint = 'sha256:' + 'b'.repeat(64);
   const priorImage = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64);
   let planCount = 0;
-  f.seams.localHostObserver = () => ({ observe: async () => ({
-    host: {
-      format: 'codexia-lifecycle-host/v1', hostId: 'a'.repeat(64), M: 'ready', H: 'ready',
-      observedAt: new Date().toISOString(), transaction: null, topology: {},
-      database: { state: 'initialized', authState: 'ready', schemaFingerprint: priorFingerprint },
-      backend: { state: 'running', writer: { image: priorImage, identity: { migrationFingerprint: priorFingerprint } } },
-    },
-    hostPinSha256: 'f'.repeat(64), authSchemaQuery: 'select 1',
-  }) });
+  f.seams.localHostObserver = () => ({
+    observe: async () => ({
+      host: {
+        format: 'codexia-lifecycle-host/v1',
+        hostId: 'a'.repeat(64),
+        M: 'ready',
+        H: 'ready',
+        observedAt: new Date().toISOString(),
+        transaction: null,
+        topology: {},
+        database: { state: 'initialized', authState: 'ready', schemaFingerprint: priorFingerprint },
+        backend: { state: 'running', writer: { image: priorImage, identity: { migrationFingerprint: priorFingerprint } } },
+      },
+      hostPinSha256: 'f'.repeat(64),
+      authSchemaQuery: 'select 1',
+    }),
+  });
   f.seams.planSchema = async () => {
     planCount += 1;
     return { from: priorFingerprint, target: candidateFingerprint, steps: 1, digest: 'sha256:' + 'c'.repeat(64) };
   };
   try {
-    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {}, step() {} }, seams: f.seams });
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
+      ui: { notice() {}, step() {} },
+      seams: f.seams,
+    });
     try {
       await deps.acquireRelease();
       await deps.cloudflare.select();
@@ -573,14 +896,24 @@ test('preliminary host observation skips native schema planning without weakenin
       assert.equal(planCount, 1, 'full observation must invoke the native planner');
       assert.equal(reviewed.host.database.schemaPlan.steps, 1);
       assert.equal(reviewed.host.database.schemaPlan.digest, 'sha256:' + 'c'.repeat(64));
-    } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('an unexpected failure is explained in structure and saved as redacted diagnostics under the State directory; success writes none', async () => {
-  const f = fixture(); const out = [];
+  const f = fixture();
+  const out = [];
   try {
-    const failing = { ...f.seams, acquireBootstrapRelease: async () => { throw Object.assign(new Error('署名検証に失敗'), { code: 'RELEASE_REJECTED', next: 'Release を確認' }); } };
+    const failing = {
+      ...f.seams,
+      acquireBootstrapRelease: async () => {
+        throw Object.assign(new Error('署名検証に失敗'), { code: 'RELEASE_REJECTED', next: 'Release を確認' });
+      },
+    };
     // an error that escapes the session (here: option validation in buildDeps) reaches the entry's own structured report
     const status = await run(['plan', ...flags.map(flag => (flag === '1450072993' ? 'x' : flag)), '--service-home', f.home], failing, out);
     assert.equal(status, 1);
@@ -597,33 +930,55 @@ test('an unexpected failure is explained in structure and saved as redacted diag
     const ok = await run(['doctor', ...flags.slice(0, 0), '--service-home', path.join(f.home, 'other')], f.seams, []);
     assert.equal(ok, 0);
     assert.equal(fs.existsSync(path.join(f.home, 'other')), false);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('--help works without a command and the usage names every option; a missing input without a terminal names its flag; resume keeps the State placement', async () => {
   assert.equal(parseCli(['--help']).values.help, true);
   const lines = [];
   assert.equal(await run(['--help'], {}, lines), 0);
-  for (const option of ['--account-id', '--zone-id', '--allow-update', '--window-minutes', '--service-home', '--state-dir', '--socket-dir']) assert.ok(lines.join('').includes(option), option);
-  const f = fixture(); const out = [];
+  for (const option of ['--account-id', '--zone-id', '--allow-update', '--window-minutes', '--service-home', '--state-dir', '--socket-dir'])
+    assert.ok(lines.join('').includes(option), option);
+  const f = fixture();
+  const out = [];
   try {
-    const noInput = flags.filter((flag, index) => !['--public-origin', '--management-hostname'].includes(flag) && !['--public-origin', '--management-hostname'].includes(flags[index - 1]));
+    const noInput = flags.filter(
+      (flag, index) =>
+        !['--public-origin', '--management-hostname'].includes(flag) &&
+        !['--public-origin', '--management-hostname'].includes(flags[index - 1]),
+    );
     assert.equal(await run(['run', ...noInput, '--service-home', f.home], f.seams, out), 2);
     assert.match(out.join(''), /--public-origin を指定するか対話端末で再実行/u);
-    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home, '--state-dir', path.join(f.home, '.local/state/codexia-deploy')]), { ui: { notice() {} }, seams: f.seams });
-    try { assert.match(deps.resumeCommand(), /--service-home \S+ --state-dir \S+/u); } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+    const deps = await buildDeps(
+      parseCli(['plan', ...flags, '--service-home', f.home, '--state-dir', path.join(f.home, '.local/state/codexia-deploy')]),
+      { ui: { notice() {} }, seams: f.seams },
+    );
+    try {
+      assert.match(deps.resumeCommand(), /--service-home \S+ --state-dir \S+/u);
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('doctor, plan and run exit 3 for unobserved checks, 2 when anything is missing, and the report states it', async () => {
   const f = fixture();
   try {
     const checks = statuses => async () => statuses.map((status, index) => ({ id: `c${index}`, status, detail: status, remedy: 'fix' }));
-    for (const [statuses, exit, state] of [[['OK', 'UNKNOWN'], 3, 'UNKNOWN'], [['UNKNOWN', 'MISSING'], 2, 'NOT_RUN'], [['OK', 'PENDING'], null, null]]) {
+    for (const [statuses, exit, state] of [
+      [['OK', 'UNKNOWN'], 3, 'UNKNOWN'],
+      [['UNKNOWN', 'MISSING'], 2, 'NOT_RUN'],
+      [['OK', 'PENDING'], null, null],
+    ]) {
       for (const command of ['doctor-standalone', 'doctor', 'plan', 'run']) {
         if (exit === null) continue;
         const standalone = command === 'doctor-standalone';
-        const out = []; const file = path.join(f.home, `d-${statuses.join('')}-${command}.json`);
+        const out = [];
+        const file = path.join(f.home, `d-${statuses.join('')}-${command}.json`);
         const argv = [standalone ? 'doctor' : command, ...(standalone ? [] : flags), '--service-home', f.home, '--diagnostics-file', file];
         const status = await run(argv, { ...f.seams, checkEnvironment: checks(statuses) }, out);
         assert.equal(status, exit, `${command} ${statuses}: ${out.join('')}`);
@@ -633,13 +988,18 @@ test('doctor, plan and run exit 3 for unobserved checks, 2 when anything is miss
     }
     // nothing is missing or unobserved: the first run proceeds (no precondition stop)
     assert.equal(await run(['doctor', '--service-home', f.home], { ...f.seams, checkEnvironment: checks(['OK', 'PENDING']) }, []), 0);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('a deployment accepts only the canonical State and socket locations; other values are refused with the way out, doctor may inspect them', async () => {
   const f = fixture();
   try {
-    for (const [flag, value] of [['--state-dir', path.join(f.home, 'elsewhere')], ['--socket-dir', path.join(f.home, 'sock')]]) {
+    for (const [flag, value] of [
+      ['--state-dir', path.join(f.home, 'elsewhere')],
+      ['--socket-dir', path.join(f.home, 'sock')],
+    ]) {
       for (const command of ['plan', 'run']) {
         const out = [];
         assert.equal(await run([command, ...flags, '--service-home', f.home, flag, value], f.seams, out), 2, `${command} ${flag}`);
@@ -648,49 +1008,93 @@ test('a deployment accepts only the canonical State and socket locations; other 
       }
     }
     const canonical = path.join(f.home, '.local/state/codexia-deploy');
-    assert.equal(await run(['plan', ...flags, '--service-home', f.home, '--state-dir', canonical], f.seams, []), 0, 'the canonical path is accepted');
-    assert.equal(await run(['doctor', ...flags, '--service-home', f.home, '--state-dir', path.join(f.home, 'elsewhere')], f.seams, []), 0, 'doctor only inspects');
-  } finally { f.cleanup(); }
+    assert.equal(
+      await run(['plan', ...flags, '--service-home', f.home, '--state-dir', canonical], f.seams, []),
+      0,
+      'the canonical path is accepted',
+    );
+    assert.equal(
+      await run(['doctor', ...flags, '--service-home', f.home, '--state-dir', path.join(f.home, 'elsewhere')], f.seams, []),
+      0,
+      'doctor only inspects',
+    );
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('without a terminal the prompt itself reports NEEDS_TERMINAL as the missing input with its flag', async () => {
   const f = fixture();
   try {
-    const interactive = omitOptions(flags, new Set(['--non-interactive', '--author-policy-id', '--team-name', '--public-origin', '--management-hostname']));
-    const deps = await buildDeps(parseCli(['plan', ...interactive, '--service-home', f.home]), { ui: { notice() {} }, stdin: { isTTY: false }, stdout: { isTTY: false, write() {} }, seams: f.seams });
+    const interactive = omitOptions(
+      flags,
+      new Set(['--non-interactive', '--author-policy-id', '--team-name', '--public-origin', '--management-hostname']),
+    );
+    const deps = await buildDeps(parseCli(['plan', ...interactive, '--service-home', f.home]), {
+      ui: { notice() {} },
+      stdin: { isTTY: false },
+      stdout: { isTTY: false, write() {} },
+      seams: f.seams,
+    });
     try {
       await deps.acquireRelease();
-      await assert.rejects(deps.configureTarget(), error => error.code === 'INPUT_REQUIRED' && /--public-origin を指定するか対話端末で再実行/u.test(error.next));
-    } finally { await deps.dispose(); }
-  } finally { f.cleanup(); }
+      await assert.rejects(
+        deps.configureTarget(),
+        error => error.code === 'INPUT_REQUIRED' && /--public-origin を指定するか対話端末で再実行/u.test(error.next),
+      );
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test('a stop request during the final cleanup is part of the result: exit, notice and diagnostics; an unconfirmed cleanup keeps exit 3', async () => {
-  for (const [removeFails, expected] of [[false, 130], [true, 3]]) {
-    const f = fixture(); const out = []; const file = path.join(f.home, `cleanup-${expected}.json`);
+  for (const [removeFails, expected] of [
+    [false, 130],
+    [true, 3],
+  ]) {
+    const f = fixture();
+    const out = [];
+    const file = path.join(f.home, `cleanup-${expected}.json`);
     try {
-      const seams = { ...f.seams, createCredentialStore: options => {
-        const store = f.seams.createCredentialStore(options);
-        return { ...store, remove: () => { process.emit('SIGTERM'); if (removeFails) throw new Error('remove failed'); return store.remove?.(); } };
-      } };
+      const seams = {
+        ...f.seams,
+        createCredentialStore: options => {
+          const store = f.seams.createCredentialStore(options);
+          return {
+            ...store,
+            remove: () => {
+              process.emit('SIGTERM');
+              if (removeFails) throw new Error('remove failed');
+              return store.remove?.();
+            },
+          };
+        },
+      };
       assert.equal(await run(['plan', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), expected, out.join(''));
       assert.match(out.join(''), /後始末中に中断要求を受けた/u);
       const report = JSON.parse(fs.readFileSync(file, 'utf8'));
       assert.equal(report.exit, expected);
       assert.equal(report.records.find(entry => entry.id === 'cleanup.interrupted').reason, 'CLEANUP_INTERRUPTED');
-    } finally { f.cleanup(); }
+    } finally {
+      f.cleanup();
+    }
   }
 });
 
-for (const [code, message] of [
-  ['RELEASE_SIGNATURE_INVALID', '署名検証結果が一意ではない'],
-]) {
+for (const [code, message] of [['RELEASE_SIGNATURE_INVALID', '署名検証結果が一意ではない']]) {
   test(`${code} stops before Cloudflare and directs the operator to installation`, async () => {
-    const f = fixture(); const out = [];
+    const f = fixture();
+    const out = [];
     try {
       const file = path.join(f.home, 'release-error.json');
-      const seams = { ...f.seams,
-        acquireBootstrapRelease: async () => { throw Object.assign(new Error(message), { code }); },
+      const seams = {
+        ...f.seams,
+        acquireBootstrapRelease: async () => {
+          throw Object.assign(new Error(message), { code });
+        },
         createCloudflareSession: () => assert.fail('Cloudflare must not start'),
       };
       assert.equal(await run(['run', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), 1);
@@ -699,6 +1103,8 @@ for (const [code, message] of [
       assert.match(out.join(''), new RegExp(code, 'u'));
       assert.ok(out.join('').includes(`次の操作: ${record.next}`));
       assert.doesNotMatch(out.join(''), /codexia-bootstrap run/u);
-    } finally { f.cleanup(); }
+    } finally {
+      f.cleanup();
+    }
   });
 }

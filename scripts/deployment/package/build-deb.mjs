@@ -80,7 +80,7 @@ const runtimeAssets = [
     'backup-runner.sh',
     'backup.sh',
     'codexia-backup-executor.service',
-      'requirements.lock',
+    'requirements.lock',
     's3_probe.py',
     's3_transfer.py',
     'verify-console-roles.sql',
@@ -134,7 +134,7 @@ const runtimeAssets = [
 const vendored = ['@clack/prompts', '@zip.js/zip.js'];
 
 const { values } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' } } });
-if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw new Error("--version <SemVer> と --out <dir> が必要");
+if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw new Error('--version <SemVer> と --out <dir> が必要');
 
 const pins = JSON.parse(readFileSync(path.join(root, 'scripts/deployment/local/prestart-pins.json'), 'utf8'));
 const out = path.resolve(values.out);
@@ -149,32 +149,67 @@ async function pinnedArchive(name, pin, url) {
   if (sha256(bytes) !== pin.sha256) throw new Error(`${name}配布物のsha256が固定値と一致しない`);
   return bytes;
 }
-const nodeArchive = await pinnedArchive('node', pins.node, `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`);
-const ghArchive = await pinnedArchive('gh', pins.gh, `https://github.com/cli/cli/releases/download/v${pins.gh.version}/gh_${pins.gh.version}_linux_amd64.tar.gz`);
+const nodeArchive = await pinnedArchive(
+  'node',
+  pins.node,
+  `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`,
+);
+const ghArchive = await pinnedArchive(
+  'gh',
+  pins.gh,
+  `https://github.com/cli/cli/releases/download/v${pins.gh.version}/gh_${pins.gh.version}_linux_amd64.tar.gz`,
+);
 
 const stage = mkdtempSync(path.join(out, '.stage-'));
 const install = path.join(stage, prefix);
 mkdirSync(path.join(install, 'node'), { recursive: true });
 // cf-runtimeがnpm-cli.jsを使うためbin/nodeとlib/node_modules/npmだけを残す。
-execFileSync('tar', ['-xJf', '-', '-C', path.join(install, 'node'), '--strip-components=1',
-  '--exclude=*/lib/node_modules/npm/docs', '--exclude=*/lib/node_modules/npm/man',
-  '--wildcards', '*/bin/node', '*/lib/node_modules/npm', '*/LICENSE'], {
-  input: nodeArchive,
-});
+execFileSync(
+  'tar',
+  [
+    '-xJf',
+    '-',
+    '-C',
+    path.join(install, 'node'),
+    '--strip-components=1',
+    '--exclude=*/lib/node_modules/npm/docs',
+    '--exclude=*/lib/node_modules/npm/man',
+    '--wildcards',
+    '*/bin/node',
+    '*/lib/node_modules/npm',
+    '*/LICENSE',
+  ],
+  {
+    input: nodeArchive,
+  },
+);
 // esbuildは依存の探索だけに利用する。実行時には認定済みの元ファイルをそのまま配置する。
 const graph = await build({
   absWorkingDir: root,
   entryPoints: runtimeEntries,
   outdir: path.join(stage, 'dependency-scan'),
-  bundle: true, write: false, metafile: true,
-  platform: 'node', format: 'esm', target: 'node24', packages: 'external', logLevel: 'error',
+  bundle: true,
+  write: false,
+  metafile: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node24',
+  packages: 'external',
+  logLevel: 'error',
 });
 const shipped = new Set([...runtimeEntries, ...runtimeAssets, ...Object.keys(graph.metafile.inputs)]);
 for (const relative of [...shipped].sort()) {
   const absolute = path.resolve(root, relative);
-  const forbidden = relative.split('/').some(segment =>
-    segment.startsWith('test_') || segment.includes('.test.') || segment.includes('.fixture.') ||
-    segment === '__pycache__' || segment === 'node_modules');
+  const forbidden = relative
+    .split('/')
+    .some(
+      segment =>
+        segment.startsWith('test_') ||
+        segment.includes('.test.') ||
+        segment.includes('.fixture.') ||
+        segment === '__pycache__' ||
+        segment === 'node_modules',
+    );
   if (!absolute.startsWith(root + path.sep) || forbidden) {
     throw new Error(`Bootstrapの配布対象外ファイル: ${relative}`);
   }
@@ -183,7 +218,9 @@ for (const relative of [...shipped].sort()) {
   copyFileSync(absolute, target);
 }
 mkdirSync(path.join(install, 'gh'));
-execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE'], { input: ghArchive });
+execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE'], {
+  input: ghArchive,
+});
 mkdirSync(path.join(install, 'bin'));
 symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
 // Ansibleは `sudo codexia-bootstrap run` の起動前提の準備が既存のpython-env.shで /opt/codexia/ansible に導入する（版固定・root所有）。
@@ -193,7 +230,11 @@ for (const name of vendored) {
   await build({
     stdin: { contents: `export * from '${name}';`, resolveDir: path.join(root, 'scripts/ci/evidence') },
     outfile: path.join(directory, 'index.mjs'),
-    bundle: true, platform: 'node', format: 'esm', target: 'node24', logLevel: 'warning',
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    logLevel: 'warning',
   });
   writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name, type: 'module', exports: './index.mjs' }));
 }
@@ -203,12 +244,21 @@ chmodSync(path.join(stage, 'usr/bin/codexia-bootstrap'), 0o755);
 mkdirSync(path.join(stage, 'DEBIAN'));
 // dpkg --verify が整合性（欠落・改変）を判定できるよう通常ファイルのmd5sumsを同梱する。
 const sums = execFileSync('find', ['usr', '-type', 'f', '-print0'], { cwd: stage }).toString().split('\0').filter(Boolean).sort();
-writeFileSync(path.join(stage, 'DEBIAN/md5sums'), sums.map(file => `${createHash('md5').update(readFileSync(path.join(stage, file))).digest('hex')}  ${file}`).join('\n') + '\n');
+writeFileSync(
+  path.join(stage, 'DEBIAN/md5sums'),
+  sums
+    .map(
+      file =>
+        `${createHash('md5')
+          .update(readFileSync(path.join(stage, file)))
+          .digest('hex')}  ${file}`,
+    )
+    .join('\n') + '\n',
+);
 const hostLockGuard = readFileSync(path.join(here, 'host-lock-guard.sh'), 'utf8');
 for (const script of ['preinst', 'prerm']) {
   const hook = readFileSync(path.join(here, 'debian', script), 'utf8');
-  writeFileSync(path.join(stage, 'DEBIAN', script),
-    hook + hostLockGuard + 'codexia_assert_host_lock_free\n', { mode: 0o755 });
+  writeFileSync(path.join(stage, 'DEBIAN', script), hook + hostLockGuard + 'codexia_assert_host_lock_free\n', { mode: 0o755 });
 }
 writeFileSync(
   path.join(stage, 'DEBIAN/control'),

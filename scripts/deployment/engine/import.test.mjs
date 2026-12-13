@@ -38,13 +38,29 @@ function workspace() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'import-work-'));
   const tofuBinary = path.join(work, 'tofu');
   fs.writeFileSync(tofuBinary, fakeTofu, { mode: 0o700 });
-  return { home, work, config: { serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: '/c/cli.tfrc', tofuBinary, workingDirectory: work, token: 'x'.repeat(30) },
-    cleanup: () => { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(work, { recursive: true, force: true }); } };
+  return {
+    home,
+    work,
+    config: {
+      serviceHome: home,
+      socketDirectory: '/run/pg',
+      cliConfigFile: '/c/cli.tfrc',
+      tofuBinary,
+      workingDirectory: work,
+      token: 'x'.repeat(30),
+    },
+    cleanup: () => {
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(work, { recursive: true, force: true });
+    },
+  };
 }
 
-const observation = { target: approvedTarget,
+const observation = {
+  target: approvedTarget,
   existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tun-1', 'cloudflare_zero_trust_access_application.probe["a"]': 'app-1' },
-  absent: ['cloudflare_dns_record.product'] };
+  absent: ['cloudflare_dns_record.product'],
+};
 const imports = [
   { address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', importId: 'acc/tun-1' },
   { address: 'cloudflare_zero_trust_access_application.probe["a"]', importId: 'accounts/acc/app-1' },
@@ -53,7 +69,10 @@ const imports = [
 test('observed resources are imported once, bound to the observation, and a rerun is a no-op', async () => {
   const w = workspace();
   try {
-    const run = () => withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true }));
+    const run = () =>
+      withHostLock(w.work, lock =>
+        importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true }),
+      );
     const first = await run();
     assert.equal(first.status, 'IMPORTED');
     assert.equal(first.imported.length, 2);
@@ -63,62 +82,119 @@ test('observed resources are imported once, bound to the observation, and a reru
     const second = await run();
     assert.equal(second.status, 'NOOP');
     assert.equal(fs.readFileSync(path.join(w.work, 'calls.log'), 'utf8'), logged, 'converged State is not imported again');
-  } finally { w.cleanup(); }
+  } finally {
+    w.cleanup();
+  }
 });
 
 test('an import that is not backed by the observation, or whose ID differs, never reaches OpenTofu', async () => {
   const w = workspace();
   try {
-    const attempt = list => withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports: list, confirm: async () => true }));
+    const attempt = list =>
+      withHostLock(w.work, lock =>
+        importObservedResources(lock, w.config, { approvedTarget, observation, imports: list, confirm: async () => true }),
+      );
     await assert.rejects(attempt([{ address: 'cloudflare_dns_record.product', importId: 'zone/rec' }]), /not backed by an observation/u);
-    await assert.rejects(attempt([{ address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', importId: 'acc/other' }]), /observed resource id/u);
-    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config,
-      { approvedTarget: { accountId: 'x', zoneId: 'zone' }, observation, imports, confirm: async () => true })), /differs from the approved target/u);
+    await assert.rejects(
+      attempt([{ address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', importId: 'acc/other' }]),
+      /observed resource id/u,
+    );
+    await assert.rejects(
+      withHostLock(w.work, lock =>
+        importObservedResources(lock, w.config, {
+          approvedTarget: { accountId: 'x', zoneId: 'zone' },
+          observation,
+          imports,
+          confirm: async () => true,
+        }),
+      ),
+      /differs from the approved target/u,
+    );
     assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')));
-  } finally { w.cleanup(); }
+  } finally {
+    w.cleanup();
+  }
 });
 
 test('an unreadable State (lost database or key) imports nothing', async () => {
   const w = workspace();
   try {
     fs.writeFileSync(path.join(w.work, 'broken'), '');
-    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true })), /State is unreadable/u);
+    await assert.rejects(
+      withHostLock(w.work, lock =>
+        importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true }),
+      ),
+      /State is unreadable/u,
+    );
     assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')));
-  } finally { w.cleanup(); }
+  } finally {
+    w.cleanup();
+  }
 });
 
 test('the import needs the held host lock and the owner-only State credentials', async () => {
   const w = workspace();
   try {
-    await assert.rejects(importObservedResources({ held: () => false }, w.config, { approvedTarget, observation, imports, confirm: async () => true }), /host lock/u);
+    await assert.rejects(
+      importObservedResources({ held: () => false }, w.config, { approvedTarget, observation, imports, confirm: async () => true }),
+      /host lock/u,
+    );
     fs.chmodSync(path.join(w.home, '.config/codexia-opentofu/state.pgpass'), 0o644);
-    await assert.rejects(withHostLock(w.work, lock => importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true })), /owner-only/u);
-  } finally { w.cleanup(); }
+    await assert.rejects(
+      withHostLock(w.work, lock =>
+        importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true }),
+      ),
+      /owner-only/u,
+    );
+  } finally {
+    w.cleanup();
+  }
 });
 
 test('a refused import approval imports nothing and the approval sees exactly the pending list', async () => {
   const w = workspace();
   try {
     let seen = null;
-    const result = await withHostLock(w.work, lock => importObservedResources(lock, w.config,
-      { approvedTarget, observation, imports, confirm: async ({ pending }) => { seen = pending; return false; } }));
+    const result = await withHostLock(w.work, lock =>
+      importObservedResources(lock, w.config, {
+        approvedTarget,
+        observation,
+        imports,
+        confirm: async ({ pending }) => {
+          seen = pending;
+          return false;
+        },
+      }),
+    );
     assert.equal(result.status, 'NOT_APPROVED');
     assert.deepEqual(seen.map(item => item.address).sort(), imports.map(item => item.address).sort());
     assert.ok(!fs.existsSync(path.join(w.work, 'calls.log')), 'nothing reached OpenTofu import');
-  } finally { w.cleanup(); }
+  } finally {
+    w.cleanup();
+  }
 });
 
-import { describeChanges as describePlanChanges } from './tofu.mjs';
 import assert2 from 'node:assert/strict';
 import { test as test2 } from 'node:test';
+import { describeChanges as describePlanChanges } from './tofu.mjs';
 
 test2('the approval shows the concrete redacted before/after of each change, never a secret', () => {
-  const lines = describePlanChanges({ resource_changes: [
-    { address: 'a.noop', change: { actions: ['no-op'], before: { x: 1 }, after: { x: 1 } } },
-    { address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', change: { actions: ['update'],
-      before: { name: 'old', secret: 'S3CRET', ttl: 1 }, after: { name: 'new', secret: 'N3WSECRET', ttl: 1 },
-      before_sensitive: { secret: true }, after_sensitive: { secret: true }, after_unknown: { id: true } } },
-  ] });
+  const lines = describePlanChanges({
+    resource_changes: [
+      { address: 'a.noop', change: { actions: ['no-op'], before: { x: 1 }, after: { x: 1 } } },
+      {
+        address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia',
+        change: {
+          actions: ['update'],
+          before: { name: 'old', secret: 'S3CRET', ttl: 1 },
+          after: { name: 'new', secret: 'N3WSECRET', ttl: 1 },
+          before_sensitive: { secret: true },
+          after_sensitive: { secret: true },
+          after_unknown: { id: true },
+        },
+      },
+    ],
+  });
   const text = lines.join('\n');
   assert2.match(text, /変更: cloudflare_zero_trust_tunnel_cloudflared\.codexia \[update\]/u);
   assert2.match(text, /name: "old" -> "new"/u);

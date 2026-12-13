@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
 import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
+import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
 import { assertPlanEvidence } from './validation.mjs';
 
 const sha = 'a'.repeat(40);
@@ -10,42 +10,84 @@ const fixture = (event, files = ['modules/search/src/browser.ts']) => {
   return {
     plan,
     jobs: ['plan', ...plan.groups].map(name => ({ name, head_sha: sha, status: 'completed', conclusion: 'success' })),
-    reports: plan.groups.map(group => ({ group, sha, planDigest: planDigest(plan), results: VERIFICATION_GROUPS[group].filter(task => plan.tasks.includes(task)).map(task => ({ task, status: 'passed' })) })),
+    reports: plan.groups.map(group => ({
+      group,
+      sha,
+      planDigest: planDigest(plan),
+      results: VERIFICATION_GROUPS[group].filter(task => plan.tasks.includes(task)).map(task => ({ task, status: 'passed' })),
+    })),
   };
 };
 test('supplemental Full-model OCI results stay outside authenticated artifact certification', () => {
   const plan = createVerificationPlan({ files: ['profiles/full/profile.json'], event: 'pull_request', sha });
   const jobs = ['plan', ...plan.groups].map(name => ({ name, head_sha: sha, status: 'completed', conclusion: 'success' }));
-  const reports = plan.groups.map(group => ({ group, sha, planDigest: planDigest(plan), results: VERIFICATION_GROUPS[group].filter(task => plan.tasks.includes(task)).map(task => ({ task, status: 'passed' })) }));
+  const reports = plan.groups.map(group => ({
+    group,
+    sha,
+    planDigest: planDigest(plan),
+    results: VERIFICATION_GROUPS[group].filter(task => plan.tasks.includes(task)).map(task => ({ task, status: 'passed' })),
+  }));
   assert.equal(plan.full_model_oci, true);
   for (const result of [
     { status: 'completed', conclusion: 'success' },
     { status: 'completed', conclusion: 'failure' },
     { status: 'in_progress', conclusion: null },
   ]) {
-    assert.doesNotThrow(() => assertPlanEvidence(plan, [...jobs,
-      { name: 'full-model-oci', head_sha: sha, ...result },
-      { name: 'full-model-oci / Run pinned Full model lifecycle on rootless Podman', head_sha: sha, ...result },
-    ], reports));
+    assert.doesNotThrow(() =>
+      assertPlanEvidence(
+        plan,
+        [
+          ...jobs,
+          { name: 'full-model-oci', head_sha: sha, ...result },
+          { name: 'full-model-oci / Run pinned Full model lifecycle on rootless Podman', head_sha: sha, ...result },
+        ],
+        reports,
+      ),
+    );
   }
-  assert.throws(() => assertPlanEvidence(plan, [...jobs,
-    { name: 'full-model-oci', head_sha: sha, status: 'completed', conclusion: 'success' },
-    { name: 'full-model-oci', head_sha: sha, status: 'completed', conclusion: 'success' },
-  ], reports), /Duplicate supplemental Full-model OCI job/);
+  assert.throws(
+    () =>
+      assertPlanEvidence(
+        plan,
+        [
+          ...jobs,
+          { name: 'full-model-oci', head_sha: sha, status: 'completed', conclusion: 'success' },
+          { name: 'full-model-oci', head_sha: sha, status: 'completed', conclusion: 'success' },
+        ],
+        reports,
+      ),
+    /Duplicate supplemental Full-model OCI job/,
+  );
 });
 test('[TEST-QUAL-002-001] missing, stale, failed, skipped and duplicate evidence cannot certify selected work', () => {
   for (const mutate of [
     data => data.jobs.pop(),
-    data => { data.jobs[1].conclusion = 'skipped'; },
-    data => { data.jobs[1].status = 'in_progress'; },
-    data => { data.jobs[1].head_sha = 'b'.repeat(40); },
+    data => {
+      data.jobs[1].conclusion = 'skipped';
+    },
+    data => {
+      data.jobs[1].status = 'in_progress';
+    },
+    data => {
+      data.jobs[1].head_sha = 'b'.repeat(40);
+    },
     data => data.reports.pop(),
-    data => { data.reports[0].sha = 'b'.repeat(40); },
-    data => { data.reports[0].planDigest = 'stale'; },
+    data => {
+      data.reports[0].sha = 'b'.repeat(40);
+    },
+    data => {
+      data.reports[0].planDigest = 'stale';
+    },
     data => data.reports[0].results.pop(),
-    data => { data.reports[0].results[0].status = 'skipped'; },
-    data => { data.reports[0].results[0].status = 'failed'; },
-    data => { data.reports[1] = data.reports[0]; },
+    data => {
+      data.reports[0].results[0].status = 'skipped';
+    },
+    data => {
+      data.reports[0].results[0].status = 'failed';
+    },
+    data => {
+      data.reports[1] = data.reports[0];
+    },
     data => data.plan.tasks.pop(),
     data => data.plan.excluded.pop(),
   ]) {
@@ -74,12 +116,22 @@ test('certification maps profile-prefixed jobs to logical evidence names and acc
     return job;
   });
   assert.doesNotThrow(() => assertPlanEvidence(plan, prefixed, reports));
-  assert.doesNotThrow(() => assertPlanEvidence(plan, [...prefixed,
-    { name: 'profile-core / browser', head_sha: sha, status: 'completed', conclusion: 'skipped' },
-  ], reports));
-  assert.throws(() => assertPlanEvidence(plan, [...prefixed,
-    { name: 'profile-core / build-full', head_sha: sha, status: 'completed', conclusion: 'skipped' },
-  ], reports), /cross-profile/u);
+  assert.doesNotThrow(() =>
+    assertPlanEvidence(
+      plan,
+      [...prefixed, { name: 'profile-core / browser', head_sha: sha, status: 'completed', conclusion: 'skipped' }],
+      reports,
+    ),
+  );
+  assert.throws(
+    () =>
+      assertPlanEvidence(
+        plan,
+        [...prefixed, { name: 'profile-core / build-full', head_sha: sha, status: 'completed', conclusion: 'skipped' }],
+        reports,
+      ),
+    /cross-profile/u,
+  );
 });
 
 test('Swift Linux evidence is required only for a selected task in the shared unit group', () => {
@@ -87,24 +139,31 @@ test('Swift Linux evidence is required only for a selected task in the shared un
     const source = ['docs/architecture/SYSTEM-DESIGN.sdoc'];
     const unrelated = fixture(event, source);
     const architecture = unrelated.reports.find(report => report.group === 'unit-architecture');
-    assert.deepEqual(architecture.results.map(result => result.task), ['architecture-g5']);
+    assert.deepEqual(
+      architecture.results.map(result => result.task),
+      ['architecture-g5'],
+    );
     assert.doesNotThrow(() => assertPlanEvidence(unrelated.plan, unrelated.jobs, unrelated.reports));
     architecture.results.push({ task: 'swift-linux', status: 'passed' });
     assert.throws(() => assertPlanEvidence(unrelated.plan, unrelated.jobs, unrelated.reports), /omitted or duplicated/);
 
     const selected = fixture(event, [...source, 'ios/CodexiaTransport/Package.swift']);
     const shared = selected.reports.find(report => report.group === 'unit-architecture');
-    assert.deepEqual(shared.results.map(result => result.task), ['architecture-g5', 'swift-linux']);
+    assert.deepEqual(
+      shared.results.map(result => result.task),
+      ['architecture-g5', 'swift-linux'],
+    );
     assert.doesNotThrow(() => assertPlanEvidence(selected.plan, selected.jobs, selected.reports));
     shared.results.splice(1, 1);
     assert.throws(() => assertPlanEvidence(selected.plan, selected.jobs, selected.reports), /omitted or duplicated/);
   }
 });
 
-
 test('a duplicated verification job is refused for its own reason', () => {
   const data = fixture('pull_request');
   data.jobs.push({ ...data.jobs[1] });
-  assert.throws(() => assertPlanEvidence(data.plan, data.jobs, data.reports),
-    error => error.message.split('\n')[0] === `Duplicate verification job: ${data.jobs[1].name}`);
+  assert.throws(
+    () => assertPlanEvidence(data.plan, data.jobs, data.reports),
+    error => error.message.split('\n')[0] === `Duplicate verification job: ${data.jobs[1].name}`,
+  );
 });

@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { createDeploymentEdge, runInitialWorkerUpload } from './initial-publication.mjs';
 import { publishInitialFrontend } from '../../deployment/bootstrap/publish-frontend.mjs';
 import { initialFrontendPublisher, normalFrontendPublisher } from '../../deployment/engine/ports.mjs';
 import { zipOf } from '../../deployment/engine/zip-fixture.mjs';
+import { createDeploymentEdge, runInitialWorkerUpload } from './initial-publication.mjs';
 
 const origin = 'https://deploy.example.com';
 const accountId = 'a'.repeat(32);
@@ -36,26 +36,63 @@ const apps = [hostname, hostname + '/api/version', hostname + '/desktop/update-i
   type: 'self_hosted',
 }));
 const controls = { _headers: 'certified headers', _redirects: 'certified redirects' };
-const controlsSha256 = Object.fromEntries(Object.entries(controls).map(([name, content]) =>
-  [name, createHash('sha256').update(content).digest('hex')]));
-const certifiedAssets = () => new Map(Object.entries({ ...controls, 'index.html': '<html>test</html>',
-  'assets/app.js': 'export {};' }).map(([name, content]) => [name, Buffer.from(content)]));
+const controlsSha256 = Object.fromEntries(
+  Object.entries(controls).map(([name, content]) => [name, createHash('sha256').update(content).digest('hex')]),
+);
+const certifiedAssets = () =>
+  new Map(
+    Object.entries({ ...controls, 'index.html': '<html>test</html>', 'assets/app.js': 'export {};' }).map(([name, content]) => [
+      name,
+      Buffer.from(content),
+    ]),
+  );
 
 function fixture() {
   const writes = [];
-  const state = { preview: false, activeVersion: oldVersion, uploadTag: null, replyLost: false, alias: false,
-    scriptAbsent: false, inventoryDenied: false, backendAbsent: false, frontendDenied: false,
-    workerId, initialUpload: null, previousDeploymentEvidence: false, controlsChanged: false,
-    setupRoutes: false, setupExposed: false, foreignSshTag: false, bypassPublicationGate: false,
-    omitTunnelMetadata: false, wrongTunnelMetadata: false,
-    candidateIdentity: null, rejectPromotion: false, uploadCount: 0, initialUploadReplyLost: false, initialVersionId: newVersion,
+  const state = {
+    preview: false,
+    activeVersion: oldVersion,
+    uploadTag: null,
+    replyLost: false,
+    alias: false,
+    scriptAbsent: false,
+    inventoryDenied: false,
+    backendAbsent: false,
+    frontendDenied: false,
+    workerId,
+    initialUpload: null,
+    previousDeploymentEvidence: false,
+    controlsChanged: false,
+    setupRoutes: false,
+    setupExposed: false,
+    foreignSshTag: false,
+    bypassPublicationGate: false,
+    omitTunnelMetadata: false,
+    wrongTunnelMetadata: false,
+    candidateIdentity: null,
+    rejectPromotion: false,
+    uploadCount: 0,
+    initialUploadReplyLost: false,
+    initialVersionId: newVersion,
     uploadedInitialVersions: new Set(),
-    publicEpoch: 1, publicAuth: ['cookie-owner', 'bearer-read-compute-propose'] };
+    publicEpoch: 1,
+    publicAuth: ['cookie-owner', 'bearer-read-compute-propose'],
+  };
   const apiResponse = result => Response.json({ success: true, errors: [], result });
   const client = createDeploymentEdge({
-    origin, accountId, zoneId, tunnelId, repositoryId,
-    authorPolicyId, ciPolicyId, sshHostname, sshPolicyId, tunnelTeamName: 'codexia-test', publicProtocolEnabled: false,
-    readToken: 'read-secret', workerToken: 'worker-secret',
+    origin,
+    accountId,
+    zoneId,
+    tunnelId,
+    repositoryId,
+    authorPolicyId,
+    ciPolicyId,
+    sshHostname,
+    sshPolicyId,
+    tunnelTeamName: 'codexia-test',
+    publicProtocolEnabled: false,
+    readToken: 'read-secret',
+    workerToken: 'worker-secret',
     accessEnv: { CODEXIA_PUBLIC_ORIGIN: origin, CODEXIA_ACCESS_CLIENT_ID: 'identity-id', CODEXIA_ACCESS_CLIENT_SECRET: 'identity-secret' },
     uploadVersion: async ({ tag }) => {
       state.uploadCount++;
@@ -86,7 +123,13 @@ function fixture() {
         if (init.headers['CF-Access-Client-Id'] && target.pathname === '/desktop/update-identity.json') {
           if (state.frontendDenied) return new Response('Denied', { status: 403 });
           if (state.candidateIdentity && state.activeVersion === newVersion) return Response.json(state.candidateIdentity);
-          return Response.json({ format: 'codexia-frontend-identity/v1', version: '1.0.0', profile: 'full', sourceSha: 'f'.repeat(40), apiEpoch: 1 });
+          return Response.json({
+            format: 'codexia-frontend-identity/v1',
+            version: '1.0.0',
+            profile: 'full',
+            sourceSha: 'f'.repeat(40),
+            apiEpoch: 1,
+          });
         }
         return new Response('Cloudflare Access denied', { status: 403 });
       }
@@ -100,9 +143,16 @@ function fixture() {
       if (path === accountPath + '/workers/workers') {
         if (state.inventoryDenied) return new Response('Denied', { status: 403 });
         return apiResponse([
-          ...(!state.scriptAbsent ? [{ id: state.workerId, name: 'codexia-frontend',
-            deployed_on: state.activeVersion || state.previousDeploymentEvidence ? '2026-11-23T12:00:00Z' : null,
-            subdomain: { enabled: false, previews_enabled: state.preview } }] : []),
+          ...(!state.scriptAbsent
+            ? [
+                {
+                  id: state.workerId,
+                  name: 'codexia-frontend',
+                  deployed_on: state.activeVersion || state.previousDeploymentEvidence ? '2026-11-23T12:00:00Z' : null,
+                  subdomain: { enabled: false, previews_enabled: state.preview },
+                },
+              ]
+            : []),
         ]);
       }
       if (path === workerPath + '/deployments') {
@@ -111,7 +161,12 @@ function fixture() {
           state.activeVersion = writes.at(-1).body.versions[0].version_id;
           if (state.replyLost) throw new Error('connection reset');
         }
-        const deployment = { id: deploymentId, created_on: '2026-11-23T12:00:00Z', strategy: 'percentage', versions: [{ version_id: state.activeVersion, percentage: 100 }] };
+        const deployment = {
+          id: deploymentId,
+          created_on: '2026-11-23T12:00:00Z',
+          strategy: 'percentage',
+          versions: [{ version_id: state.activeVersion, percentage: 100 }],
+        };
         return apiResponse(method === 'GET' ? { deployments: state.activeVersion === null ? [] : [deployment] } : deployment);
       }
       if (path === workerResource || path.startsWith(workerResource + '/versions/')) {
@@ -119,26 +174,36 @@ function fixture() {
       }
       if ([newVersion, retriedVersion].some(versionId => path === workerResourceById + '/versions/' + versionId)) {
         const includeModules = target.searchParams.get('include') === 'modules';
-        return apiResponse({ id: path.split('/').at(-1), urls: [], annotations: { 'workers/tag': state.uploadTag },
-          ...(includeModules ? { assets: { config: { html_handling: 'none', not_found_handling: 'none' } },
-            modules: Object.entries(controls).map(([name, content]) => ({ name, content_type: 'text/plain',
-              content_base64: Buffer.from(state.controlsChanged && name === '_headers' ? 'altered' : content).toString('base64') })),
-          } : {}),
+        return apiResponse({
+          id: path.split('/').at(-1),
+          urls: [],
+          annotations: { 'workers/tag': state.uploadTag },
+          ...(includeModules
+            ? {
+                assets: { config: { html_handling: 'none', not_found_handling: 'none' } },
+                modules: Object.entries(controls).map(([name, content]) => ({
+                  name,
+                  content_type: 'text/plain',
+                  content_base64: Buffer.from(state.controlsChanged && name === '_headers' ? 'altered' : content).toString('base64'),
+                })),
+              }
+            : {}),
         });
       }
       if (path === workerResourceById + '/versions/' + oldVersion) return apiResponse({ id: oldVersion, urls: [] });
       if (path === zonePath + '/dns_records') {
         const name = target.searchParams.get('name');
-        return apiResponse([{ id: (name === hostname ? 'f' : 'd').repeat(32), name, proxied: true, type: 'CNAME',
-          content: tunnelId + '.cfargotunnel.com' }]);
+        return apiResponse([
+          { id: (name === hostname ? 'f' : 'd').repeat(32), name, proxied: true, type: 'CNAME', content: tunnelId + '.cfargotunnel.com' },
+        ]);
       }
       if (path === zonePath + '/workers/routes') {
-        if (state.setupRoutes) return apiResponse([
-          { pattern: hostname + '/console/setup', script: 'unexpected-setup-worker' },
-        ]);
+        if (state.setupRoutes) return apiResponse([{ pattern: hostname + '/console/setup', script: 'unexpected-setup-worker' }]);
         if (state.scriptAbsent) return apiResponse([]);
-        const routes = [{ pattern: hostname + '/*', script: 'codexia-frontend' },
-          ...['/api*', '/health*', '/mcp*', '/.well-known/*'].map(route => ({ pattern: hostname + route, script: null }))];
+        const routes = [
+          { pattern: hostname + '/*', script: 'codexia-frontend' },
+          ...['/api*', '/health*', '/mcp*', '/.well-known/*'].map(route => ({ pattern: hostname + route, script: null })),
+        ];
         if (state.alias) routes.push({ pattern: 'alias.example.com/*', script: 'codexia-frontend' });
         return apiResponse(routes);
       }
@@ -149,9 +214,17 @@ function fixture() {
         assert.ok(index >= 0);
         const include = value => ({ service_token_tag: { key: 'codexia-scope', value } });
         if (apps[index].domain === sshHostname) {
-          return apiResponse([{ id: sshPolicyId, decision: 'non_identity', precedence: 1,
-            include: [include('repo-10-ssh-codexia-bootstrap'),
-              include(state.foreignSshTag ? 'repo-11-ssh-codexia-production' : 'repo-10-ssh-codexia-production')] }]);
+          return apiResponse([
+            {
+              id: sshPolicyId,
+              decision: 'non_identity',
+              precedence: 1,
+              include: [
+                include('repo-10-ssh-codexia-bootstrap'),
+                include(state.foreignSshTag ? 'repo-11-ssh-codexia-production' : 'repo-10-ssh-codexia-production'),
+              ],
+            },
+          ]);
         }
         const allow = { id: authorPolicyId, decision: 'allow', precedence: index ? 2 : 1 };
         const service = { id: ciPolicyId, decision: 'non_identity', precedence: 1, include: [include('repo-10-probe-codexia-production')] };
@@ -159,18 +232,34 @@ function fixture() {
       }
       if (path === accountPath + '/cfd_tunnel/' + tunnelId + '/configurations') {
         const ingress = ['^/api/version$', '^/desktop/update-identity\\.json$', undefined].map((path, index) => ({
-          hostname, path, service: state.bypassPublicationGate ? 'http://127.0.0.1:18081' : 'http://127.0.0.1:18080',
-          originRequest: { httpHostHeader: hostname, access: { required: true, teamName: 'codexia-test',
-            audTag: path ? [apps[index + 1].aud, apps[0].aud] : [apps[0].aud] } },
+          hostname,
+          path,
+          service: state.bypassPublicationGate ? 'http://127.0.0.1:18081' : 'http://127.0.0.1:18080',
+          originRequest: {
+            httpHostHeader: hostname,
+            access: { required: true, teamName: 'codexia-test', audTag: path ? [apps[index + 1].aud, apps[0].aud] : [apps[0].aud] },
+          },
         }));
-        return apiResponse({ ...(state.omitTunnelMetadata ? {} : {
-          tunnel_id: tunnelId, account_id: state.wrongTunnelMetadata ? 'c'.repeat(32) : accountId,
-          source: 'cloudflare',
-        }),
-          config: { ingress: [...ingress,
-            { hostname: sshHostname, service: 'ssh://127.0.0.1:22',
-              originRequest: { access: { required: true, teamName: 'codexia-test', audTag: [apps.at(-1).aud] } } },
-            { service: 'http_status:404' }] } });
+        return apiResponse({
+          ...(state.omitTunnelMetadata
+            ? {}
+            : {
+                tunnel_id: tunnelId,
+                account_id: state.wrongTunnelMetadata ? 'c'.repeat(32) : accountId,
+                source: 'cloudflare',
+              }),
+          config: {
+            ingress: [
+              ...ingress,
+              {
+                hostname: sshHostname,
+                service: 'ssh://127.0.0.1:22',
+                originRequest: { access: { required: true, teamName: 'codexia-test', audTag: [apps.at(-1).aud] } },
+              },
+              { service: 'http_status:404' },
+            ],
+          },
+        });
       }
       assert.fail('Unexpected API request: ' + path);
     },
@@ -284,7 +373,10 @@ test('a lost first-version response leaves traffic unchanged and retry promotes 
   assert.deepEqual(writes, []);
   await client.deployForOwnerEnrollment({ observed, staged, artifactDigest });
   assert.equal(state.activeVersion, retriedVersion);
-  assert.deepEqual(writes.map(entry => entry.body.versions), [[{ version_id: retriedVersion, percentage: 100 }]]);
+  assert.deepEqual(
+    writes.map(entry => entry.body.versions),
+    [[{ version_id: retriedVersion, percentage: 100 }]],
+  );
 });
 
 test('candidate upload fails before using the upload credential when previews are enabled', async () => {
@@ -348,9 +440,11 @@ test('a failed backend probe is unknown evidence with a fixed class, never an ab
 // Execute the same R5 publication controller and Cloudflare adapter used by the
 // protected dispatch, with only the external HTTP/upload/record boundaries replaced.
 const enrollmentCandidate = {
-  identity: { format: 'codexia-frontend-identity/v1', sourceSha: 'a'.repeat(40),
-    version: '1.2.3', profile: 'full', apiEpoch: 3 },
-  artifactDigest: artifactDigest.slice(7), artifactId: 70, runId: 80, producerAttempt: 2,
+  identity: { format: 'codexia-frontend-identity/v1', sourceSha: 'a'.repeat(40), version: '1.2.3', profile: 'full', apiEpoch: 3 },
+  artifactDigest: artifactDigest.slice(7),
+  artifactId: 70,
+  runId: 80,
+  producerAttempt: 2,
 };
 
 async function enrollmentFixture({ empty = false } = {}) {
@@ -360,12 +454,16 @@ async function enrollmentFixture({ empty = false } = {}) {
   if (empty) f.state.activeVersion = null;
   const records = [];
   const observe = () => f.client.observeLifecycle({ backendExpected: false, ownerSetup: true });
-  const publish = async (overrides = {}) => publishInitialFrontend({
-    edge: f.client, observed: await observe(), candidate: enrollmentCandidate,
-    context: { repository: 'example-org/codexia', repositoryId: 321, ownerId: 123 },
-    assertCurrentSource: async () => {}, recordRelease: async record => records.push(record),
-    ...overrides,
-  });
+  const publish = async (overrides = {}) =>
+    publishInitialFrontend({
+      edge: f.client,
+      observed: await observe(),
+      candidate: enrollmentCandidate,
+      context: { repository: 'example-org/codexia', repositoryId: 321, ownerId: 123 },
+      assertCurrentSource: async () => {},
+      recordRelease: async record => records.push(record),
+      ...overrides,
+    });
   return { ...f, records, observe, publish };
 }
 
@@ -375,7 +473,10 @@ test('R5 publishes the first version of the canonical private Worker and records
   assert.equal(f.state.initialUpload.targetWorker, workerId);
   assert.equal(f.state.activeVersion, newVersion);
   assert.equal(f.state.uploadCount, 1);
-  assert.deepEqual(f.writes.map(({ method, auth }) => [method, auth]), [['POST', 'Bearer worker-secret']]);
+  assert.deepEqual(
+    f.writes.map(({ method, auth }) => [method, auth]),
+    [['POST', 'Bearer worker-secret']],
+  );
   assert.equal(f.records[0].targetSha, enrollmentCandidate.identity.sourceSha);
   assert.equal(f.records[0].metadata.worker, 'codexia-frontend');
   assert.equal(f.records[0].metadata.repository, 'example-org/codexia');
@@ -406,7 +507,14 @@ test('R5 never records failed publication; retries an already active version whe
   assert.equal(f.state.activeVersion, null);
   assert.equal(f.records.length, 0);
   f.state.rejectPromotion = false;
-  await assert.rejects(f.publish({ recordRelease: async () => { throw new Error('record unavailable'); } }), /record unavailable/u);
+  await assert.rejects(
+    f.publish({
+      recordRelease: async () => {
+        throw new Error('record unavailable');
+      },
+    }),
+    /record unavailable/u,
+  );
   assert.equal(f.state.activeVersion, newVersion);
   const uploads = f.state.uploadCount;
   const writes = f.writes.length;
@@ -419,9 +527,14 @@ test('R5 never records failed publication; retries an already active version whe
 test('R5 refuses changed ingress before promotion and never records an unverified candidate', async () => {
   const f = await enrollmentFixture();
   let sourceChecks = 0;
-  await assert.rejects(f.publish({ assertCurrentSource: async () => {
-    if (++sourceChecks === 2) f.state.alias = true;
-  } }), /alternate ingress/u);
+  await assert.rejects(
+    f.publish({
+      assertCurrentSource: async () => {
+        if (++sourceChecks === 2) f.state.alias = true;
+      },
+    }),
+    /alternate ingress/u,
+  );
   assert.equal(f.writes.length, 0);
   assert.equal(f.records.length, 0);
   f.state.alias = false;
@@ -435,8 +548,12 @@ test('first Worker upload registers certified assets and creates a version witho
   let hashes;
   const tag = 'frontend-' + artifactDigest.slice(7);
   const version = await runInitialWorkerUpload({
-    accountId, workerId, workerToken: 'worker-secret', tag, assets: certifiedAssets(),
-    mimeLookup: name => name.endsWith('.html') ? 'text/html' : 'text/javascript',
+    accountId,
+    workerId,
+    workerToken: 'worker-secret',
+    tag,
+    assets: certifiedAssets(),
+    mimeLookup: name => (name.endsWith('.html') ? 'text/html' : 'text/javascript'),
     async fetchImpl(url, init) {
       const target = new URL(url);
       assert.equal(target.origin, 'https://api.cloudflare.com');
@@ -450,8 +567,13 @@ test('first Worker upload registers certified assets and creates a version witho
         const { manifest } = JSON.parse(init.body);
         assert.deepEqual(Object.keys(manifest).sort(), ['/assets/app.js', '/index.html']);
         assert.equal(manifest['/index.html'].size, 17);
-        assert.equal(manifest['/index.html'].hash,
-          createHash('sha256').update(Buffer.from('<html>test</html>').toString('base64') + 'html').digest('hex').slice(0, 32));
+        assert.equal(
+          manifest['/index.html'].hash,
+          createHash('sha256')
+            .update(Buffer.from('<html>test</html>').toString('base64') + 'html')
+            .digest('hex')
+            .slice(0, 32),
+        );
         hashes = [manifest['/index.html'].hash, manifest['/assets/app.js'].hash];
         return response({ jwt: 'upload-token', buckets: hashes.map(hash => [hash]) });
       }
@@ -473,8 +595,14 @@ test('first Worker upload registers certified assets and creates a version witho
       assert.equal(body.assets.jwt, 'completion-token');
       assert.deepEqual(body.assets.config, { html_handling: 'none', not_found_handling: 'none' });
       assert.equal(body.annotations['workers/tag'], tag);
-      assert.deepEqual(body.modules, Object.entries(controls).map(([name, content]) =>
-        ({ name, content_type: 'text/plain', content_base64: Buffer.from(content).toString('base64') })));
+      assert.deepEqual(
+        body.modules,
+        Object.entries(controls).map(([name, content]) => ({
+          name,
+          content_type: 'text/plain',
+          content_base64: Buffer.from(content).toString('base64'),
+        })),
+      );
       return response({ id: newVersion, urls: [] });
     },
   });
@@ -490,38 +618,60 @@ test('first Worker upload rejects unknown buckets and incomplete uploads without
     { unknown: false, result: null, status: 201, error: /asset upload failed/u },
   ]) {
     const paths = [];
-    await assert.rejects(runInitialWorkerUpload({
-      accountId, workerId, workerToken: 'worker-secret', tag: 'frontend-' + artifactDigest.slice(7),
-      assets: certifiedAssets(), mimeLookup: () => 'text/html',
-      async fetchImpl(url, init) {
-        const path = new URL(url).pathname;
-        paths.push(path);
-        assert.ok(!path.endsWith('/versions'));
-        if (paths.length === 1) {
-          return Response.json({ success: true, errors: [], result: {
-            jwt: 'upload-token',
-            buckets: [[unknown ? 'unknown' : JSON.parse(init.body).manifest['/index.html'].hash]],
-          } });
-        }
-        return Response.json({ success: true, errors: [], result }, { status });
-      },
-    }), error);
+    await assert.rejects(
+      runInitialWorkerUpload({
+        accountId,
+        workerId,
+        workerToken: 'worker-secret',
+        tag: 'frontend-' + artifactDigest.slice(7),
+        assets: certifiedAssets(),
+        mimeLookup: () => 'text/html',
+        async fetchImpl(url, init) {
+          const path = new URL(url).pathname;
+          paths.push(path);
+          assert.ok(!path.endsWith('/versions'));
+          if (paths.length === 1) {
+            return Response.json({
+              success: true,
+              errors: [],
+              result: {
+                jwt: 'upload-token',
+                buckets: [[unknown ? 'unknown' : JSON.parse(init.body).manifest['/index.html'].hash]],
+              },
+            });
+          }
+          return Response.json({ success: true, errors: [], result }, { status });
+        },
+      }),
+      error,
+    );
     assert.equal(paths.length, unknown ? 1 : 2);
   }
   const assets = certifiedAssets();
   assets.delete('_headers');
-  await assert.rejects(runInitialWorkerUpload({
-    accountId, workerId, workerToken: 'worker-secret', tag: 'frontend-' + artifactDigest.slice(7),
-    assets, mimeLookup: () => 'text/html',
-    fetchImpl: () => assert.fail('Missing publication controls must be rejected before any API request'),
-  }), /Missing certified frontend publication control/u);
+  await assert.rejects(
+    runInitialWorkerUpload({
+      accountId,
+      workerId,
+      workerToken: 'worker-secret',
+      tag: 'frontend-' + artifactDigest.slice(7),
+      assets,
+      mimeLookup: () => 'text/html',
+      fetchImpl: () => assert.fail('Missing publication controls must be rejected before any API request'),
+    }),
+    /Missing certified frontend publication control/u,
+  );
 });
 
 test('first Worker version uses a completed asset session without reuploading assets', async () => {
   const calls = [];
   const version = await runInitialWorkerUpload({
-    accountId, workerId, workerToken: 'worker-secret', tag: 'frontend-' + artifactDigest.slice(7),
-    assets: certifiedAssets(), mimeLookup: () => 'text/plain',
+    accountId,
+    workerId,
+    workerToken: 'worker-secret',
+    tag: 'frontend-' + artifactDigest.slice(7),
+    assets: certifiedAssets(),
+    mimeLookup: () => 'text/plain',
     async fetchImpl(url, init) {
       const { pathname, search } = new URL(url);
       calls.push(pathname + search);
@@ -546,24 +696,37 @@ test('first Worker upload stops on an HTTP redirect before forwarding credential
   server.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
-  await assert.rejects(runInitialWorkerUpload({
-    accountId, workerId, workerToken: 'worker-secret', tag: 'frontend-' + artifactDigest.slice(7),
-    assets: certifiedAssets(), mimeLookup: () => 'text/plain',
-    fetchImpl(url, init) {
-      const { origin: destination, pathname, search } = new URL(url);
-      assert.equal(destination, 'https://api.cloudflare.com');
-      return fetch(`http://127.0.0.1:${server.address().port}${pathname}${search}`, init);
-    },
-  }), { message: 'Cloudflare asset upload session response could not be verified' });
+  await assert.rejects(
+    runInitialWorkerUpload({
+      accountId,
+      workerId,
+      workerToken: 'worker-secret',
+      tag: 'frontend-' + artifactDigest.slice(7),
+      assets: certifiedAssets(),
+      mimeLookup: () => 'text/plain',
+      fetchImpl(url, init) {
+        const { origin: destination, pathname, search } = new URL(url);
+        assert.equal(destination, 'https://api.cloudflare.com');
+        return fetch(`http://127.0.0.1:${server.address().port}${pathname}${search}`, init);
+      },
+    }),
+    { message: 'Cloudflare asset upload session response could not be verified' },
+  );
   assert.deepEqual(requests, [{ url: workerPath + '/assets-upload-session', method: 'POST', authorization: 'Bearer worker-secret' }]);
 });
 
 // The engine's real Frontend adapters against the same Cloudflare API fake: R5 (no Backend) and R8 (running Backend).
 const enrolledIdentity = enrollmentCandidate.identity;
-const verifiedArchive = zipOf({ ...controls, 'index.html': '<html>certified</html>', 'desktop/update-identity.json': JSON.stringify(enrolledIdentity) });
+const verifiedArchive = zipOf({
+  ...controls,
+  'index.html': '<html>certified</html>',
+  'desktop/update-identity.json': JSON.stringify(enrolledIdentity),
+});
 const verifiedSha = createHash('sha256').update(verifiedArchive).digest('hex');
-const admittedFrontend = (archive = verifiedArchive, sha = verifiedSha) => ({ target: { repository: 'example-org/codexia', repositoryId: 321, ownerId: 123 },
-  frontend: { identity: enrolledIdentity, archive: Uint8Array.from(archive), archiveSha256: sha } });
+const admittedFrontend = (archive = verifiedArchive, sha = verifiedSha) => ({
+  target: { repository: 'example-org/codexia', repositoryId: 321, ownerId: 123 },
+  frontend: { identity: enrolledIdentity, archive: Uint8Array.from(archive), archiveSha256: sha },
+});
 const uploaded = assets => Object.fromEntries([...assets].map(([name, bytes]) => [name, bytes.toString()]));
 
 test('engine adapter R8: the verified archive is the only upload input and promotion needs a running Backend', async () => {
@@ -571,45 +734,81 @@ test('engine adapter R8: the verified archive is the only upload input and promo
   const publish = normalFrontendPublisher({ edge: f.client, observeEdge: () => f.client.observeLifecycle({ backendExpected: true }) });
   assert.deepEqual(await publish({ admitted: admittedFrontend() }), { deployed: true });
   assert.equal(f.state.initialUpload.targetWorker, workerId, 'the direct certified upload targets the existing Worker');
-  assert.deepEqual(uploaded(f.state.initialUpload.assets), { ...controls, 'index.html': '<html>certified</html>',
-    'desktop/update-identity.json': JSON.stringify(enrolledIdentity) }, 'Cloudflare receives exactly the verified archive files');
+  assert.deepEqual(
+    uploaded(f.state.initialUpload.assets),
+    { ...controls, 'index.html': '<html>certified</html>', 'desktop/update-identity.json': JSON.stringify(enrolledIdentity) },
+    'Cloudflare receives exactly the verified archive files',
+  );
   assert.equal(f.state.uploadTag, 'frontend-' + verifiedSha);
   assert.equal(f.state.activeVersion, newVersion);
-  assert.deepEqual(f.writes.map(({ method, auth }) => [method, auth]), [['POST', 'Bearer worker-secret']]);
+  assert.deepEqual(
+    f.writes.map(({ method, auth }) => [method, auth]),
+    [['POST', 'Bearer worker-secret']],
+  );
   // a version whose publication controls differ from the certified archive is never promoted
   const altered = fixture();
   altered.state.controlsChanged = true;
-  await assert.rejects(normalFrontendPublisher({ edge: altered.client, observeEdge: () => altered.client.observeLifecycle({ backendExpected: true }) })({ admitted: admittedFrontend() }),
-    /publication controls differ/u);
+  await assert.rejects(
+    normalFrontendPublisher({ edge: altered.client, observeEdge: () => altered.client.observeLifecycle({ backendExpected: true }) })({
+      admitted: admittedFrontend(),
+    }),
+    /publication controls differ/u,
+  );
   assert.equal(altered.state.activeVersion, oldVersion);
   assert.deepEqual(altered.writes, []);
   // no running Backend: not an ordinary update, nothing is uploaded
   const initial = fixture();
   initial.state.backendAbsent = true;
-  await assert.rejects(normalFrontendPublisher({ edge: initial.client, observeEdge: () => initial.client.observeLifecycle({ backendExpected: false }) })({ admitted: admittedFrontend() }), /running Backend/u);
+  await assert.rejects(
+    normalFrontendPublisher({ edge: initial.client, observeEdge: () => initial.client.observeLifecycle({ backendExpected: false }) })({
+      admitted: admittedFrontend(),
+    }),
+    /running Backend/u,
+  );
   assert.equal(initial.state.uploadCount, 0);
   // other bytes than the admitted digest never reach the upload
   const other = fixture();
-  await assert.rejects(normalFrontendPublisher({ edge: other.client, observeEdge: () => other.client.observeLifecycle({ backendExpected: true }) })({
-    admitted: admittedFrontend(zipOf({ ...controls, 'index.html': '<html>local</html>', 'desktop/update-identity.json': JSON.stringify(enrolledIdentity) })) }), /changed after verification/u);
+  await assert.rejects(
+    normalFrontendPublisher({ edge: other.client, observeEdge: () => other.client.observeLifecycle({ backendExpected: true }) })({
+      admitted: admittedFrontend(
+        zipOf({ ...controls, 'index.html': '<html>local</html>', 'desktop/update-identity.json': JSON.stringify(enrolledIdentity) }),
+      ),
+    }),
+    /changed after verification/u,
+  );
   assert.equal(other.state.uploadCount, 0);
 });
 
 test('engine adapter R5: the verified archive reaches the first-version upload and the release is recorded', async () => {
   const f = await enrollmentFixture({ empty: true });
-  f.state.expectedDigest = 'sha256:' + 'f'.repeat(64);   // the edge callback would refuse any other digest: the adapter bypasses it with the verified files
+  f.state.expectedDigest = 'sha256:' + 'f'.repeat(64); // the edge callback would refuse any other digest: the adapter bypasses it with the verified files
   const records = [];
-  const publish = initialFrontendPublisher({ edge: f.client, observeEdge: f.observe, recordRelease: async record => records.push(record), assertCurrentSource: async () => {},
-    producer: { artifactDigest: verifiedSha, runId: 80, producerAttempt: 2, artifactId: 70 } });
+  const publish = initialFrontendPublisher({
+    edge: f.client,
+    observeEdge: f.observe,
+    recordRelease: async record => records.push(record),
+    assertCurrentSource: async () => {},
+    producer: { artifactDigest: verifiedSha, runId: 80, producerAttempt: 2, artifactId: 70 },
+  });
   assert.deepEqual(await publish({ admitted: admittedFrontend() }), { deployed: true, releaseTag: 'frontend-v1.2.3' });
-  assert.deepEqual(uploaded(f.state.initialUpload.assets), { ...controls, 'index.html': '<html>certified</html>',
-    'desktop/update-identity.json': JSON.stringify(enrolledIdentity) });
+  assert.deepEqual(uploaded(f.state.initialUpload.assets), {
+    ...controls,
+    'index.html': '<html>certified</html>',
+    'desktop/update-identity.json': JSON.stringify(enrolledIdentity),
+  });
   assert.equal(f.state.activeVersion, newVersion);
   assert.equal(records.length, 1);
   // the R5 adapter never serves an ordinary update
   const running = fixture();
-  await assert.rejects(initialFrontendPublisher({ edge: running.client, observeEdge: () => running.client.observeLifecycle({ backendExpected: true }), recordRelease: async () => {},
-    assertCurrentSource: async () => {}, producer: { artifactDigest: verifiedSha, runId: 80, producerAttempt: 2, artifactId: 70 } })({ admitted: admittedFrontend() }),
-  /protected canonical ingress|no ordinary API writer/u);
+  await assert.rejects(
+    initialFrontendPublisher({
+      edge: running.client,
+      observeEdge: () => running.client.observeLifecycle({ backendExpected: true }),
+      recordRelease: async () => {},
+      assertCurrentSource: async () => {},
+      producer: { artifactDigest: verifiedSha, runId: 80, producerAttempt: 2, artifactId: 70 },
+    })({ admitted: admittedFrontend() }),
+    /protected canonical ingress|no ordinary API writer/u,
+  );
   assert.deepEqual(running.writes, []);
 });

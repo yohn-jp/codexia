@@ -1,6 +1,7 @@
 // Observational browser-runner telemetry; never certification or release evidence.
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, cpus, freemem, loadavg, release, totalmem } from 'node:os';
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,12 +40,21 @@ export function collectRunnerObservation(phase, { read = readFileSync, env = pro
     squashfsReference: env.CODEXIA_CHROMIUM_SQUASHFS_REFERENCE ?? null,
     imageOS: env.ImageOS ?? null,
     imageVersion: env.ImageVersion ?? null,
-    runner: { platform: process.platform, arch: process.arch, kernel: release(),
-      node: process.version, cpuModel: cpus()[0]?.model ?? null, reportedLogicalCpus: cpus().length,
-      availableParallelism: availableParallelism(), totalMemoryBytes: totalmem(), freeMemoryBytes: freemem(),
-      loadAverage: loadavg() },
+    runner: {
+      platform: process.platform,
+      arch: process.arch,
+      kernel: release(),
+      node: process.version,
+      cpuModel: cpus()[0]?.model ?? null,
+      reportedLogicalCpus: cpus().length,
+      availableParallelism: availableParallelism(),
+      totalMemoryBytes: totalmem(),
+      freeMemoryBytes: freemem(),
+      loadAverage: loadavg(),
+    },
     cgroup: Object.fromEntries(Object.entries(paths).map(([name, file]) => [name, readMetric(read, file)])),
-    caveat: 'Runner-visible metrics are observations, not a causal diagnosis. Provider/region is not supplied by the Actions environment; consult the job provisioner log.',
+    caveat:
+      'Runner-visible metrics are observations, not a causal diagnosis. Provider/region is not supplied by the Actions environment; consult the job provisioner log.',
   };
 }
 

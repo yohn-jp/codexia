@@ -1,23 +1,69 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertBackendImageIdentity, expectedBackendMigrationFingerprint } from './image-inspection.mjs';
-import { createHash } from 'node:crypto';
 import { schemaSourceNames } from '../../../packages/persistence-postgres/src/schema-source.ts';
+import { assertBackendImageIdentity, expectedBackendMigrationFingerprint } from './image-inspection.mjs';
 import { verifyBuiltBackendImageIdentity } from './verify-image-identity.mjs';
 
-test('static backend image identity binds producer, profile, platform and compatibility',()=>{
-  const sourceSha='a'.repeat(40),version='0.1.90',fingerprint='sha256:'+'b'.repeat(64),image='ghcr.io/yohn-jp/codexia-backend@sha256:'+'c'.repeat(64);
-  const identity={format:'codexia-backend-identity/v1',version,sourceSha,profile:'core',platform:'linux/amd64',migrationFingerprint:fingerprint,apiEpoch:1,persistenceFormat:1};
-  const observed={Os:'linux',Architecture:'amd64',Config:{Labels:{'org.opencontainers.image.revision':sourceSha}},RepoDigests:[image]};
-  assert.deepEqual(assertBackendImageIdentity(identity,observed,{image,sourceSha,version,profile:'core',migrationFingerprint:fingerprint,
-    compatibility:{apiEpoch:1,persistenceFormat:1}}),identity);
-  for(const patch of [{sourceSha:'d'.repeat(40)},{version:'0.1.91'},{profile:'full'},{migrationFingerprint:'sha256:'+'e'.repeat(64)}])
-    assert.throws(()=>assertBackendImageIdentity(identity,observed,{sourceSha,version,profile:'core',migrationFingerprint:fingerprint,compatibility:{apiEpoch:1,persistenceFormat:1},...patch}));
-  assert.throws(()=>assertBackendImageIdentity(identity,{...observed,Config:{Labels:{'org.opencontainers.image.revision':'d'.repeat(40)}}},{sourceSha,version,profile:'core'}));
+test('static backend image identity binds producer, profile, platform and compatibility', () => {
+  const sourceSha = 'a'.repeat(40),
+    version = '0.1.90',
+    fingerprint = 'sha256:' + 'b'.repeat(64),
+    image = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'c'.repeat(64);
+  const identity = {
+    format: 'codexia-backend-identity/v1',
+    version,
+    sourceSha,
+    profile: 'core',
+    platform: 'linux/amd64',
+    migrationFingerprint: fingerprint,
+    apiEpoch: 1,
+    persistenceFormat: 1,
+  };
+  const observed = {
+    Os: 'linux',
+    Architecture: 'amd64',
+    Config: { Labels: { 'org.opencontainers.image.revision': sourceSha } },
+    RepoDigests: [image],
+  };
+  assert.deepEqual(
+    assertBackendImageIdentity(identity, observed, {
+      image,
+      sourceSha,
+      version,
+      profile: 'core',
+      migrationFingerprint: fingerprint,
+      compatibility: { apiEpoch: 1, persistenceFormat: 1 },
+    }),
+    identity,
+  );
+  for (const patch of [
+    { sourceSha: 'd'.repeat(40) },
+    { version: '0.1.91' },
+    { profile: 'full' },
+    { migrationFingerprint: 'sha256:' + 'e'.repeat(64) },
+  ])
+    assert.throws(() =>
+      assertBackendImageIdentity(identity, observed, {
+        sourceSha,
+        version,
+        profile: 'core',
+        migrationFingerprint: fingerprint,
+        compatibility: { apiEpoch: 1, persistenceFormat: 1 },
+        ...patch,
+      }),
+    );
+  assert.throws(() =>
+    assertBackendImageIdentity(
+      identity,
+      { ...observed, Config: { Labels: { 'org.opencontainers.image.revision': 'd'.repeat(40) } } },
+      { sourceSha, version, profile: 'core' },
+    ),
+  );
 });
 
 test('inspects the image without running it and discards the container even when its identity is missing', async t => {
@@ -39,7 +85,9 @@ test('inspects the image without running it and discards the container even when
   };
   const image = 'example.invalid/test-image:fixture';
   const podman = path.join(root, 'podman');
-  await writeFile(podman, `#!${process.execPath}
+  await writeFile(
+    podman,
+    `#!${process.execPath}
 const fs = require('node:fs');
 const [command, ...args] = process.argv.slice(2);
 fs.appendFileSync(process.env.COMMAND_LOG, command + '\\n');
@@ -71,14 +119,20 @@ switch (command) {
   default:
     process.exit(2);
 }
-`);
+`,
+  );
   await chmod(podman, 0o755);
 
   const module = new URL('./image-inspection.mjs', import.meta.url);
   const invoke = async (name, missingIdentity) => {
     const log = path.join(root, name + '.log');
     const container = path.join(root, name + '.container');
-    const result = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    const result = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
       import { inspectBackendImageWithoutExecution } from ${JSON.stringify(module.href)};
       try {
         const identity = await inspectBackendImageWithoutExecution(process.env.IMAGE, {
@@ -89,19 +143,22 @@ switch (command) {
       } catch {
         console.log(JSON.stringify({ rejected: true }));
       }
-    `], {
-      encoding: 'utf8',
-      env: {
-        PATH: root,
-        IMAGE: image,
-        SOURCE_SHA: sourceSha,
-        SCRATCH: scratch,
-        IDENTITY: JSON.stringify(identity),
-        COMMAND_LOG: log,
-        CONTAINER: container,
-        ...(missingIdentity && { MISSING_IDENTITY: '1' }),
+    `,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: root,
+          IMAGE: image,
+          SOURCE_SHA: sourceSha,
+          SCRATCH: scratch,
+          IDENTITY: JSON.stringify(identity),
+          COMMAND_LOG: log,
+          CONTAINER: container,
+          ...(missingIdentity && { MISSING_IDENTITY: '1' }),
+        },
       },
-    });
+    );
     assert.doesNotMatch(await readFile(log, 'utf8'), /^(?:run|start|exec)$/mu);
     await assert.rejects(readFile(container), { code: 'ENOENT' });
     assert.deepEqual(await readdir(scratch), []);
@@ -112,9 +169,9 @@ switch (command) {
   assert.deepEqual(await invoke('missing', true), { rejected: true });
 });
 
-test('built-image identity CLI rejects malformed producer data before Podman inspection',async()=>{
-  await assert.rejects(()=>verifyBuiltBackendImageIdentity({args:['image','a'.repeat(40),'bad','core']}),/version is invalid/);
-  await assert.rejects(()=>verifyBuiltBackendImageIdentity({args:['image','bad','0.1.1','core']}),/source SHA is invalid/);
+test('built-image identity CLI rejects malformed producer data before Podman inspection', async () => {
+  await assert.rejects(() => verifyBuiltBackendImageIdentity({ args: ['image', 'a'.repeat(40), 'bad', 'core'] }), /version is invalid/);
+  await assert.rejects(() => verifyBuiltBackendImageIdentity({ args: ['image', 'bad', '0.1.1', 'core'] }), /source SHA is invalid/);
 });
 
 test('historical release migration identity is computed from certified Git tree, never current files', async t => {
@@ -129,7 +186,8 @@ test('historical release migration identity is computed from certified Git tree,
   const file = path.join(directory, 'public.sql');
   const original = 'SELECT 1;\n';
   await Promise.all(schemaSourceNames.map(name => writeFile(path.join(directory, name), original)));
-  git('add', '.'); git('commit', '-qm', 'certified source');
+  git('add', '.');
+  git('commit', '-qm', 'certified source');
   const sha = git('rev-parse', 'HEAD');
   await writeFile(file, 'SELECT 2;\n');
   // Independent oracle: the documented fingerprint format (sha256 over the name-sorted
@@ -140,19 +198,28 @@ test('historical release migration identity is computed from certified Git tree,
   await assert.rejects(expectedBackendMigrationFingerprint('HEAD', { cwd: root }), /Invalid certified schema source/);
 });
 
-
 test('disposable cutover host can verify embedded image identity with its minimal source archive', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'codexia-minimal-image-identity-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const relative of ['scripts/release/backend/image-inspection.mjs',
-    'scripts/release/backend/update-identity.mjs', 'scripts/release/components/version.mjs', 'scripts/shared/api-epoch.mjs']) {
+  for (const relative of [
+    'scripts/release/backend/image-inspection.mjs',
+    'scripts/release/backend/update-identity.mjs',
+    'scripts/release/components/version.mjs',
+    'scripts/shared/api-epoch.mjs',
+  ]) {
     const destination = path.join(root, relative);
     await mkdir(path.dirname(destination), { recursive: true });
     await writeFile(destination, await readFile(new URL('../../../' + relative, import.meta.url)));
   }
   const module = new URL('file://' + path.join(root, 'scripts/release/backend/image-inspection.mjs'));
-  const result = execFileSync(process.execPath, ['--input-type=module', '-e',
-    'import { assertBackendImageIdentity } from ' + JSON.stringify(module.href) + '; console.log(typeof assertBackendImageIdentity)'],
-  { cwd: root, encoding: 'utf8' });
+  const result = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      'import { assertBackendImageIdentity } from ' + JSON.stringify(module.href) + '; console.log(typeof assertBackendImageIdentity)',
+    ],
+    { cwd: root, encoding: 'utf8' },
+  );
   assert.equal(result.trim(), 'function');
 });

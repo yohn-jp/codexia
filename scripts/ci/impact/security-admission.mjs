@@ -3,18 +3,21 @@
 // Git history scanning (Gitleaks), main and scheduled checks are not affected.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { changedPaths, isOpenApiGenerationInput } from './contract.mjs';
 
 const sha = /^[0-9a-f]{40}$/u;
 const compiledCode = /\.(?:mjs|cjs|js|jsx|mts|cts|ts|tsx|vue|svelte|html)$/iu;
-const dependency = /(?:^|\/)(?:package\.json|package-lock\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig(?:\.[^/]+)?\.json|\.npmrc|\.pnp\..*|bun\.lockb?|yarn\.lock)$/iu;
+const dependency =
+  /(?:^|\/)(?:package\.json|package-lock\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig(?:\.[^/]+)?\.json|\.npmrc|\.pnp\..*|bun\.lockb?|yarn\.lock)$/iu;
 const codeqlConfiguration = /^(?:\.github\/codeql\/|\.github\/workflows\/codeql\.yml$|\.codeql\/|codeql\.)/u;
 const nativeSource = /^ios\/(?:CodexiaTransport|CodexiaApp|CodexiaEditor)\//u;
 const ignoredText = /^(?:docs\/.*\.(?:md|sdoc|sgra|mmd)|README(?:\.[^/]+)?\.md|AGENTS\.md|CONTRIBUTING\.md|LICENSE)$/iu;
-const knownNotCodeql = /\.(?:swift|pbxproj|xcscheme|entitlements|xcconfig|plist|py|sh|sql|md|mdx|css|scss|svg|png|jpe?g|webp|gif|ico|lock|toml|yaml|yml|json|tf|hcl|txt|gra)$/iu;
-const trivySourceRoots = /^(?:app\/src\/|modules\/[^/]+\/src\/|packages\/[^/]+\/src\/|packages\/[^/]+\/test\/|packages\/[^/]+\/tests\/|scripts\/|tests\/|ios\/)/u;
+const knownNotCodeql =
+  /\.(?:swift|pbxproj|xcscheme|entitlements|xcconfig|plist|py|sh|sql|md|mdx|css|scss|svg|png|jpe?g|webp|gif|ico|lock|toml|yaml|yml|json|tf|hcl|txt|gra)$/iu;
+const trivySourceRoots =
+  /^(?:app\/src\/|modules\/[^/]+\/src\/|packages\/[^/]+\/src\/|packages\/[^/]+\/test\/|packages\/[^/]+\/tests\/|scripts\/|tests\/|ios\/)/u;
 const codeSource = /\.(?:mjs|cjs|js|jsx|mts|cts|ts|tsx|swift|css|scss|html|svg)$/iu;
 
 export function codeqlInput(file) {
@@ -27,9 +30,19 @@ export function codeqlInput(file) {
 
 export function trivyInput(file) {
   if (ignoredText.test(file)) return false;
-  if (dependency.test(file) || /(?:^|\/)(?:Dockerfile[^/]*|Containerfile[^/]*|requirements[^/]*|Cargo\.lock|Cargo\.toml|go\.(?:mod|sum)|pyproject\.toml|Pipfile(?:\.lock)?|Package\.(?:swift|resolved))$/iu.test(file)) return true;
-  if (file.startsWith('.github/') || file.startsWith('deploy/') ||
-      /(?:^|\/)(?:\.trivyignore(?:\.yaml)?|\.gitleaks\.toml|\.gitleaksignore)$/iu.test(file)) return true;
+  if (
+    dependency.test(file) ||
+    /(?:^|\/)(?:Dockerfile[^/]*|Containerfile[^/]*|requirements[^/]*|Cargo\.lock|Cargo\.toml|go\.(?:mod|sum)|pyproject\.toml|Pipfile(?:\.lock)?|Package\.(?:swift|resolved))$/iu.test(
+      file,
+    )
+  )
+    return true;
+  if (
+    file.startsWith('.github/') ||
+    file.startsWith('deploy/') ||
+    /(?:^|\/)(?:\.trivyignore(?:\.yaml)?|\.gitleaks\.toml|\.gitleaksignore)$/iu.test(file)
+  )
+    return true;
   if (/\.(?:yml|yaml|json|tf|tfvars|hcl|toml|lock|dockerignore)$/iu.test(file)) return true;
   if (trivySourceRoots.test(file) && codeSource.test(file)) return false;
   if (nativeSource.test(file) && /\.(?:pbxproj|xcscheme|entitlements|xcconfig|plist)$/iu.test(file)) return false;
@@ -38,9 +51,11 @@ export function trivyInput(file) {
 }
 
 export function selectScanAdmission(files, event = 'pull_request') {
-  if (event !== 'pull_request' || !Array.isArray(files) ||
-      files.some(f => typeof f !== 'string' || !f || f.startsWith('/') ||
-        f.includes('\\') || f.split('/').includes('..'))) {
+  if (
+    event !== 'pull_request' ||
+    !Array.isArray(files) ||
+    files.some(f => typeof f !== 'string' || !f || f.startsWith('/') || f.includes('\\') || f.split('/').includes('..'))
+  ) {
     return { codeql: true, trivy: true, reason: 'main, merge group, scheduled, invalid or unavailable PR diff' };
   }
   return {
@@ -90,12 +105,16 @@ export function main() {
   }
   const choice = selectScanAdmission(files, event);
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT,
-      'codeql=' + choice.codeql + '\ntrivy=' + choice.trivy + '\n');
+    appendFileSync(process.env.GITHUB_OUTPUT, 'codeql=' + choice.codeql + '\ntrivy=' + choice.trivy + '\n');
   }
-  const summary = 'Exact-source security admission: CodeQL ' +
-    (choice.codeql ? 'SELECTED' : 'NOT_SELECTED') + ', Trivy ' +
-    (choice.trivy ? 'SELECTED' : 'NOT_SELECTED') + ' (' + choice.reason + ').\n';
+  const summary =
+    'Exact-source security admission: CodeQL ' +
+    (choice.codeql ? 'SELECTED' : 'NOT_SELECTED') +
+    ', Trivy ' +
+    (choice.trivy ? 'SELECTED' : 'NOT_SELECTED') +
+    ' (' +
+    choice.reason +
+    ').\n';
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 }

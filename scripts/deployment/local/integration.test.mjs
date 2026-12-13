@@ -1,20 +1,22 @@
-import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
-import { withHostLock, hostLockFree } from '../engine/lock.mjs';
-import { changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
-import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
+import { hostLockFree, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
-import { createGrantApprover } from './approvals.mjs';
-import { EXIT, runLocalBootstrap } from './session.mjs';
+import { changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
+import { approvalDigest, createGrantApprover } from './approvals.mjs';
+import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
-import { approvalDigest } from './approvals.mjs';
+import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
+import { EXIT, runLocalBootstrap } from './session.mjs';
 
-const approvePlan = (s, sink) => async request => { sink.push(request); return true; };
+const approvePlan = (s, sink) => async request => {
+  sink.push(request);
+  return true;
+};
 
 test('an ordinary update (R8) runs through the real engine, uploads exactly the certified archive and does not run OpenTofu', async () => {
   const s = scenario('r8');
@@ -24,7 +26,10 @@ test('an ordinary update (R8) runs through the real engine, uploads exactly the 
     s.deps.infrastructure = { observer: () => assert.fail('R8 must not observe or change Cloudflare infrastructure') };
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.equal(status, EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(s.calls().map(call => call.stage), ['deploy']);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['deploy'],
+    );
     assert.equal(requests.length, 1);
     assert.equal(requests[0].id, 'r8');
     // the Worker upload is the certified archive's own files
@@ -34,7 +39,8 @@ test('an ordinary update (R8) runs through the real engine, uploads exactly the 
     for (const [name, bytes] of s.uploads[0].assets) assert.ok(bytes.equals(certified.get(name)), name);
     assert.ok(hostLockFree(s.state));
     // rerun on the converged state: nothing runs again
-    const before = s.calls().length; s.uploads.length = 0;
+    const before = s.calls().length;
+    s.uploads.length = 0;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
     assert.equal(s.calls().length, before);
     assert.equal(s.uploads.length, 0);
@@ -42,19 +48,27 @@ test('an ordinary update (R8) runs through the real engine, uploads exactly the 
     const summary = s.notices.join('\n');
     assert.match(summary, /状態: 完了: 通常 Backend が稼働しています/u);
     assert.doesNotMatch(summary, /通常利用は未開始/u);
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('R4 runs host configuration (connector deferred), then approved Cloudflare convergence and connector install, and stops before Frontend/activation', async () => {
   const s = scenario('r4');
   try {
     const approvals = [];
-    s.deps.ui.approve = async request => { approvals.push(request.id); return true; };
+    s.deps.ui.approve = async request => {
+      approvals.push(request.id);
+      return true;
+    };
     r4Infrastructure(s, { outputs: outputsOf });
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.equal(status, EXIT.OK, s.notices.join('\n'));
     const calls = s.calls();
-    assert.deepEqual(calls.map(call => call.stage), ['bootstrap', 'connector']);
+    assert.deepEqual(
+      calls.map(call => call.stage),
+      ['bootstrap', 'connector'],
+    );
     assert.equal(calls[0].vars.codexia_connector_deferred, true, 'the host stage defers the connector (it needs the IaC credential)');
     assert.equal(calls[1].locked, true, 'the connector stage runs under the host lock');
     assert.equal(calls[1].vars.codexia_connector_approved, true);
@@ -66,7 +80,9 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
     assert.equal(s.readWorld().host.H, 'ready');
     assert.ok(hostLockFree(s.state));
     assert.ok(s.notices.some(line => /次の段階は新しい実観測と別承認/u.test(line)));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('R4 stays unknown when connector execution succeeds but protected publication is not verified', async () => {
@@ -87,7 +103,10 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
       return observed;
     };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
-    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap', 'connector']);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['bootstrap', 'connector'],
+    );
     assert.ok(diagnostics.records().some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
     assert.ok(!diagnostics.records().some(entry => entry.id === 'phase.connector' && entry.status === 'VERIFIED'));
     assert.ok(diagnostics.records().some(entry => entry.reason === 'CONNECTOR_UNVERIFIED'));
@@ -96,7 +115,10 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     openGate = true;
     s.deps.ui.approve = async () => assert.fail('An open gate must not admit a stage');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
-    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap', 'connector']);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['bootstrap', 'connector'],
+    );
     openGate = false;
 
     // The same failed observation on a new run must re-enter R4, not publish the Frontend.
@@ -108,9 +130,14 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(approvals, ['connector-install']);
-    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap', 'connector', 'connector']);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['bootstrap', 'connector', 'connector'],
+    );
     assert.equal(s.uploads.length, 0);
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('guided runs stop at Owner handoff, then resume through independent preparation and activation approvals', async () => {
@@ -119,11 +146,17 @@ test('guided runs stop at Owner handoff, then resume through independent prepara
     const ids = [];
     let selections = 0;
     const select = s.deps.cloudflare.select;
-    s.deps.cloudflare.select = () => { selections += 1; return select(); };
+    s.deps.cloudflare.select = () => {
+      selections += 1;
+      return select();
+    };
     s.deps.multiStage = true;
     s.deps.ownerAgeRecipient = recipientA;
     s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
-    s.deps.ui.approve = async request => { ids.push(request.id); return true; };
+    s.deps.ui.approve = async request => {
+      ids.push(request.id);
+      return true;
+    };
     r4Infrastructure(s, { outputs: outputsOf });
 
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
@@ -140,7 +173,9 @@ test('guided runs stop at Owner handoff, then resume through independent prepara
     assert.equal(selections, 2);
     assert.equal(s.readWorld().host.backend.state, 'running');
     assert.ok(hostLockFree(s.state));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('an interrupted R4 (connector refused) resumes: the rerun converges the remaining stage without redoing approved work', async () => {
@@ -153,7 +188,11 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     s.deps.resumeCommand = ({ privileged }) => (privileged ? 'RESUME-VIA-OPERATOR-SUDO' : 'RESUME-VIA-SERVICE-ACCOUNT');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
     // R4 is unconverged: the resume line must use the operator's privileged entry, never the service account's.
-    assert.ok(s.notices.some(line => line.includes('RESUME-VIA-OPERATOR-SUDO')) || diagnostics.records().some(entry => String(entry.next ?? '').includes('RESUME-VIA-OPERATOR-SUDO')), s.notices.join('\n'));
+    assert.ok(
+      s.notices.some(line => line.includes('RESUME-VIA-OPERATOR-SUDO')) ||
+        diagnostics.records().some(entry => String(entry.next ?? '').includes('RESUME-VIA-OPERATOR-SUDO')),
+      s.notices.join('\n'),
+    );
     assert.ok(!s.notices.some(line => line.includes('RESUME-VIA-SERVICE-ACCOUNT')));
     const records = diagnostics.records();
     assert.ok(records.some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
@@ -162,28 +201,37 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     assert.match(stopped.impact, /ホスト設定, Cloudflare 収束/u);
     assert.doesNotMatch(stopped.impact, /変更は行っていない/u);
     assert.ok(s.notices.some(line => /部分完了: .*ホスト設定, Cloudflare 収束/u.test(line)));
-    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap']);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['bootstrap'],
+    );
     assert.equal(s.readWorld().host.H, 'partial');
     assert.ok(hostLockFree(s.state));
     s.deps.ui.approve = async () => true;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.equal(s.calls().at(-1).stage, 'connector');
     assert.equal(s.readWorld().host.H, 'ready');
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('a failed host preflight (before any Plan) still resumes through the operator sudo entry', async () => {
   const s = scenario('r4');
   try {
     s.deps.resumeCommand = ({ privileged }) => (privileged ? 'RESUME-VIA-OPERATOR-SUDO' : 'RESUME-VIA-SERVICE-ACCOUNT');
-    s.deps.preflightHost = async () => { throw Object.assign(new Error('host unreachable'), { code: 'HOST_UNOBSERVABLE' }); };
+    s.deps.preflightHost = async () => {
+      throw Object.assign(new Error('host unreachable'), { code: 'HOST_UNOBSERVABLE' });
+    };
     s.deps.ui.approve = async () => true;
     const exit = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.notEqual(exit, EXIT.OK, s.notices.join('\n'));
     const text = s.notices.join('\n');
     assert.match(text, /RESUME-VIA-OPERATOR-SUDO/u, text);
     assert.doesNotMatch(text, /RESUME-VIA-SERVICE-ACCOUNT/u);
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('a missing connector credential in the State stops without re-issuing anything', async () => {
@@ -192,9 +240,14 @@ test('a missing connector credential in the State stops without re-issuing anyth
     r4Infrastructure(s, { outputs: { tunnel_id: 'tunnel-1' } });
     s.deps.ui.approve = async () => true;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
-    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap']);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['bootstrap'],
+    );
     assert.ok(s.notices.some(line => /CONNECTOR_CREDENTIAL/u.test(line)));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('a refused or mismatched approval changes nothing and leaves the host lock free', async () => {
@@ -209,29 +262,40 @@ test('a refused or mismatched approval changes nothing and leaves the host lock 
     assert.equal(s.calls().length, 0);
     assert.equal(s.uploads.length, 0);
     assert.ok(hostLockFree(s.state));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('the exact grant printed for the plan approves it non-interactively; a changed artifact invalidates it', async () => {
   const s = scenario('r8');
   try {
     let printed = null;
-    s.deps.ui.approve = async request => { printed = `${request.id}@${approvalDigest(request.id, request.binding)}`; return false; };
+    s.deps.ui.approve = async request => {
+      printed = `${request.id}@${approvalDigest(request.id, request.binding)}`;
+      return false;
+    };
     await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.match(printed, /^r8@[a-f0-9]{64}$/u);
     s.deps.ui.approve = createGrantApprover([printed]);
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('an unknown host observation is never approved or run', async () => {
   const s = scenario('r8');
   try {
-    const value = s.readWorld(); value.host.H = 'unknown'; fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(value));
+    const value = s.readWorld();
+    value.host.H = 'unknown';
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(value));
     s.deps.ui.approve = async () => assert.fail('an unknown state must not reach approval');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.equal(s.calls().length, 0);
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 const fakeTofu = `#!${process.execPath}
@@ -252,26 +316,51 @@ process.exit(1);
 test('Cloudflare convergence creates only what was observed absent, only after its own approval, under the host lock', async () => {
   const s = scenario('r8');
   try {
-    const home = path.join(s.dir, 'home'); const creds = path.join(home, '.config/codexia-opentofu');
+    const home = path.join(s.dir, 'home');
+    const creds = path.join(home, '.config/codexia-opentofu');
     fs.mkdirSync(creds, { recursive: true, mode: 0o700 });
     for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(creds, name), 'secret\n', { mode: 0o600 });
-    const work = path.join(s.dir, 'hcl'); fs.mkdirSync(work);
-    const tofuBinary = path.join(work, 'tofu'); fs.writeFileSync(tofuBinary, fakeTofu, { mode: 0o700 });
+    const work = path.join(s.dir, 'hcl');
+    fs.mkdirSync(work);
+    const tofuBinary = path.join(work, 'tofu');
+    fs.writeFileSync(tofuBinary, fakeTofu, { mode: 0o700 });
     const approvals = [];
     const { convergeCloudflare } = await import('./session.mjs');
     const t = { accountId: 'a'.repeat(32), zoneId: 'b'.repeat(32) };
     const observation = { target: t, existing: {}, absent: ['terraform_data.a'] };
-    const deps = { ...s.deps, ui: { notice: s.deps.ui.notice, approve: async request => { approvals.push(request); return false; } },
-      infrastructure: { variables: {}, contract: { resources: { 'terraform_data.a': {} } },
-        observer: () => ({ observe: async () => observation, plannedImports: () => [] }), prepare: async () => {},
-        config: token => ({ serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: path.join(work, 'cli.tfrc'), tofuBinary, workingDirectory: work, token }) } };
+    const deps = {
+      ...s.deps,
+      ui: {
+        notice: s.deps.ui.notice,
+        approve: async request => {
+          approvals.push(request);
+          return false;
+        },
+      },
+      infrastructure: {
+        variables: {},
+        contract: { resources: { 'terraform_data.a': {} } },
+        observer: () => ({ observe: async () => observation, plannedImports: () => [] }),
+        prepare: async () => {},
+        config: token => ({
+          serviceHome: home,
+          socketDirectory: '/run/pg',
+          cliConfigFile: path.join(work, 'cli.tfrc'),
+          tofuBinary,
+          workingDirectory: work,
+          token,
+        }),
+      },
+    };
     await assert.rejects(convergeCloudflare({ deps, target: t }), /承認されなかった/u);
     assert.ok(!fs.existsSync(path.join(work, 'applied')), 'a refused approval never applies');
     assert.equal(approvals[0].id, 'cloudflare-change');
     assert.match(approvals[0].binding.planDigest, /^[a-f0-9]{64}$/u, 'the approval is bound to the saved Plan digest');
-    assert.deepEqual(approvals[0].binding.authorPolicy,
+    assert.deepEqual(
+      approvals[0].binding.authorPolicy,
       { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', conditionsSha256: 'c'.repeat(64) },
-      'the existing exact Plan approval is also bound to the observed author-policy conditions');
+      'the existing exact Plan approval is also bound to the observed author-policy conditions',
+    );
     assert.ok(approvals[0].details.some(line => line.includes('conditions sha256')));
     // an approval for one Plan never authorises a different one: the Plan changes after review and the digest differs
     const approvedDigest = approvals[0].binding.planDigest;
@@ -290,8 +379,11 @@ test('Cloudflare convergence creates only what was observed absent, only after i
     fs.rmSync(path.join(work, 'applied'));
     let verification = 0;
     deps.cloudflare.verifyAuthorPolicy = async expected => {
-      const observed = { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy',
-        conditionsSha256: verification++ === 0 ? 'c'.repeat(64) : 'd'.repeat(64) };
+      const observed = {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Shared author policy',
+        conditionsSha256: verification++ === 0 ? 'c'.repeat(64) : 'd'.repeat(64),
+      };
       if (expected && JSON.stringify(expected) !== JSON.stringify(observed)) throw new Error('author policy changed');
       return observed;
     };
@@ -299,14 +391,20 @@ test('Cloudflare convergence creates only what was observed absent, only after i
     await assert.rejects(convergeCloudflare({ deps, target: t }), /author policy changed/u);
     assert.ok(!fs.existsSync(path.join(work, 'applied')), 'a policy change while approval was pending prevents apply');
     assert.ok(hostLockFree(s.state));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
-const recipientA = 'age1a3kggccy94s0ae4u5v6yu4jr8c76f5p3lzc4kv8u95qdyajjpcksaf9dk3'; const recipientB = 'age1dm58wp9pj0luu0t77hkxfweenyqt0htx30rqdhvhkejgyjx9guvq98ayzh';
+const recipientA = 'age1a3kggccy94s0ae4u5v6yu4jr8c76f5p3lzc4kv8u95qdyajjpcksaf9dk3';
+const recipientB = 'age1dm58wp9pj0luu0t77hkxfweenyqt0htx30rqdhvhkejgyjx9guvq98ayzh';
 const printedGrant = async (s, recipient) => {
   let printed = null;
   s.deps.ownerAgeRecipient = recipient;
-  s.deps.ui.approve = async request => { printed = `${request.id}@${approvalDigest(request.id, request.binding)}`; return false; };
+  s.deps.ui.approve = async request => {
+    printed = `${request.id}@${approvalDigest(request.id, request.binding)}`;
+    return false;
+  };
   await runLocalBootstrap({ command: 'run', deps: s.deps });
   return printed;
 };
@@ -316,7 +414,10 @@ test('R5 end to end: initial Frontend publication, re-observation, a separate re
   try {
     // Operation 1: the Frontend is absent. Only the Frontend is published; no playbook runs and no owner grant is issued.
     const first = [];
-    s.deps.ui.approve = async request => { first.push(request.id); return true; };
+    s.deps.ui.approve = async request => {
+      first.push(request.id);
+      return true;
+    };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(first, ['r5']);
     assert.equal(s.uploads.length, 1);
@@ -328,9 +429,15 @@ test('R5 end to end: initial Frontend publication, re-observation, a separate re
     const grantA = await printedGrant(s, recipientA);
     assert.match(grantA, /^r5-owner-setup@[a-f0-9]{64}$/u);
     const details = [];
-    s.deps.ui.approve = async request => { details.push(...request.details); return false; };
+    s.deps.ui.approve = async request => {
+      details.push(...request.details);
+      return false;
+    };
     await runLocalBootstrap({ command: 'run', deps: s.deps });
-    assert.ok(details.some(line => line.includes(recipientA)), 'the approval screen shows the recipient');
+    assert.ok(
+      details.some(line => line.includes(recipientA)),
+      'the approval screen shows the recipient',
+    );
 
     // A's approval cannot be replayed for recipient B: stopped before the playbook, no side effect.
     s.deps.ownerAgeRecipient = recipientB;
@@ -344,17 +451,19 @@ test('R5 end to end: initial Frontend publication, re-observation, a separate re
     s.deps.ui.approve = async () => false;
     s.deps.ownerAgeRecipient = recipientA;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
-    s.deps.ownerAgeRecipient = undefined; s.deps.ui.approve = async () => assert.fail('no recipient: must not reach approval');
+    s.deps.ownerAgeRecipient = undefined;
+    s.deps.ui.approve = async () => assert.fail('no recipient: must not reach approval');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.equal(s.calls().length, 0);
 
     // The playbook runs but the host does not show the encrypted handoff: never reported as success.
-    s.deps.ownerAgeRecipient = recipientA; s.deps.ui.approve = createGrantApprover([grantA]);
+    s.deps.ownerAgeRecipient = recipientA;
+    s.deps.ui.approve = createGrantApprover([grantA]);
     s.env.NO_HANDOFF = '1';
     assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, 'no observed handoff must not be success');
     assert.equal(s.calls().length, 1);
     assert.ok(hostLockFree(s.state));
-    delete s.env.NO_HANDOFF; 
+    delete s.env.NO_HANDOFF;
 
     // A's own approval proceeds through the existing path: the playbook, under the engine host lock, for recipient A.
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
@@ -365,7 +474,9 @@ test('R5 end to end: initial Frontend publication, re-observation, a separate re
     assert.equal(calls.at(-1).vars.codexia_owner_setup_operation, 'owner-setup');
     assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, true);
     assert.ok(hostLockFree(s.state));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 // ---- Adopting an existing Cloudflare Tunnel (R4): base → settle → import → connector, with the real engine functions ----
@@ -374,31 +485,68 @@ test('R5 end to end: initial Frontend publication, re-observation, a separate re
 // stand-in keeping its State in the working directory) and the Cloudflare REST API (a fake `fetch`).
 const adoptRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../');
 const adoptJson = name => JSON.parse(fs.readFileSync(path.join(adoptRoot, 'deploy/cloudflare', `${name}.json`), 'utf8'));
-const ADOPT = { account: 'a'.repeat(32), zone: 'b'.repeat(32), tunnel: '11111111-2222-4333-8444-555555555555', author: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
-  product: 'codexia.example.test', management: 'ssh.example.test', repo: 1450072993 };
+const ADOPT = {
+  account: 'a'.repeat(32),
+  zone: 'b'.repeat(32),
+  tunnel: '11111111-2222-4333-8444-555555555555',
+  author: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+  product: 'codexia.example.test',
+  management: 'ssh.example.test',
+  repo: 1450072993,
+};
 
 function existingCloudflareWorld() {
-  const probes = adoptJson('identity-probes'); const publics = adoptJson('public-protocol-paths'); const ui = adoptJson('ui-routes');
+  const probes = adoptJson('identity-probes');
+  const publics = adoptJson('public-protocol-paths');
+  const ui = adoptJson('ui-routes');
   const cname = { type: 'CNAME', content: `${ADOPT.tunnel}.cfargotunnel.com`, proxied: true };
-  const apps = [{ id: 'app-product', domain: ADOPT.product, type: 'self_hosted' }, { id: 'app-management', domain: ADOPT.management, type: 'self_hosted' },
+  const apps = [
+    { id: 'app-product', domain: ADOPT.product, type: 'self_hosted' },
+    { id: 'app-management', domain: ADOPT.management, type: 'self_hosted' },
     ...Object.keys(probes).map(key => ({ id: `app-probe-${key}`, domain: `${ADOPT.product}${probes[key].path}`, type: 'self_hosted' })),
-    ...Object.keys(publics).map(key => ({ id: `app-public-${key}`, domain: `${ADOPT.product}${publics[key].path}`, type: 'self_hosted' }))];
-  const routes = [...ui.routes.map(item => ({ script: 'codexia-frontend', pattern: `${ADOPT.product}${item}` })),
-    ...ui.originRoutes.map(item => ({ script: null, pattern: `${ADOPT.product}${item}` }))].map((route, index) => ({ id: `route-${index}`, ...route }));
-  return { tunnels: [{ id: ADOPT.tunnel, name: 'codexia', config_src: 'cloudflare', deleted_at: null }], tags: [{ name: `codexia-${ADOPT.repo}` }],
-    policies: [{ id: 'pol-probe', name: `Codexia ${ADOPT.repo} identity-probe` }, { id: 'pol-ssh', name: `Codexia SSH (${ADOPT.repo})` },
-      { id: 'pol-public', name: `Codexia ${ADOPT.repo} public-protocol` }, { id: ADOPT.author, name: 'Shared author policy' }],
-    apps, workers: [{ id: 'worker-1', name: 'codexia-frontend', subdomain: { enabled: false, previews_enabled: false } }], routes,
+    ...Object.keys(publics).map(key => ({ id: `app-public-${key}`, domain: `${ADOPT.product}${publics[key].path}`, type: 'self_hosted' })),
+  ];
+  const routes = [
+    ...ui.routes.map(item => ({ script: 'codexia-frontend', pattern: `${ADOPT.product}${item}` })),
+    ...ui.originRoutes.map(item => ({ script: null, pattern: `${ADOPT.product}${item}` })),
+  ].map((route, index) => ({ id: `route-${index}`, ...route }));
+  return {
+    tunnels: [{ id: ADOPT.tunnel, name: 'codexia', config_src: 'cloudflare', deleted_at: null }],
+    tags: [{ name: `codexia-${ADOPT.repo}` }],
+    policies: [
+      { id: 'pol-probe', name: `Codexia ${ADOPT.repo} identity-probe` },
+      { id: 'pol-ssh', name: `Codexia SSH (${ADOPT.repo})` },
+      { id: 'pol-public', name: `Codexia ${ADOPT.repo} public-protocol` },
+      { id: ADOPT.author, name: 'Shared author policy' },
+    ],
+    apps,
+    workers: [{ id: 'worker-1', name: 'codexia-frontend', subdomain: { enabled: false, previews_enabled: false } }],
+    routes,
     tokens: [{ id: 'tok-probe', name: `codexia-${ADOPT.repo}-probe` }],
-    dns: { [ADOPT.product]: [{ id: 'dns-product', name: ADOPT.product, ...cname }], [ADOPT.management]: [{ id: 'dns-management', name: ADOPT.management, ...cname }] } };
+    dns: {
+      [ADOPT.product]: [{ id: 'dns-product', name: ADOPT.product, ...cname }],
+      [ADOPT.management]: [{ id: 'dns-management', name: ADOPT.management, ...cname }],
+    },
+  };
 }
 
 const adoptFetch = data => async url => {
-  const u = new URL(url); const p = u.pathname.replace('/client/v4', '');
-  const body = items => new Response(JSON.stringify({ success: true, errors: [], messages: [], result: items, result_info: { page: 1, total_pages: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
-  const map = { [`/accounts/${ADOPT.account}/cfd_tunnel`]: data.tunnels, [`/accounts/${ADOPT.account}/access/tags`]: data.tags, [`/accounts/${ADOPT.account}/access/policies`]: data.policies,
-    [`/accounts/${ADOPT.account}/access/apps`]: data.apps, [`/accounts/${ADOPT.account}/workers/workers`]: data.workers, [`/accounts/${ADOPT.account}/access/service_tokens`]: data.tokens,
-    [`/zones/${ADOPT.zone}/workers/routes`]: data.routes };
+  const u = new URL(url);
+  const p = u.pathname.replace('/client/v4', '');
+  const body = items =>
+    new Response(JSON.stringify({ success: true, errors: [], messages: [], result: items, result_info: { page: 1, total_pages: 1 } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  const map = {
+    [`/accounts/${ADOPT.account}/cfd_tunnel`]: data.tunnels,
+    [`/accounts/${ADOPT.account}/access/tags`]: data.tags,
+    [`/accounts/${ADOPT.account}/access/policies`]: data.policies,
+    [`/accounts/${ADOPT.account}/access/apps`]: data.apps,
+    [`/accounts/${ADOPT.account}/workers/workers`]: data.workers,
+    [`/accounts/${ADOPT.account}/access/service_tokens`]: data.tokens,
+    [`/zones/${ADOPT.zone}/workers/routes`]: data.routes,
+  };
   if (p in map) return body(map[p]);
   if (p === `/zones/${ADOPT.zone}/dns_records`) return body(data.dns[u.searchParams.get('name')] ?? []);
   return new Response('{}', { status: 404 });
@@ -425,62 +573,126 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
   const s = scenario('r4');
   s.env.SETUP_IMAGE = `ghcr.io/yohn-jp/codexia-backend@sha256:${'f'.repeat(64)}`; // the converged base leaves the Owner-setup precondition for the next route
   try {
-    const home = path.join(s.dir, 'home'); const creds = path.join(home, '.config/codexia-opentofu');
+    const home = path.join(s.dir, 'home');
+    const creds = path.join(home, '.config/codexia-opentofu');
     fs.mkdirSync(creds, { recursive: true, mode: 0o700 });
     for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(creds, name), 'secret\n', { mode: 0o600 });
-    const work = path.join(s.dir, 'hcl'); fs.mkdirSync(work);
-    const tofuBinary = path.join(work, 'tofu'); fs.writeFileSync(tofuBinary, statefulTofu, { mode: 0o700 });
-    fs.writeFileSync(path.join(work, 'outputs.json'), JSON.stringify({ tunnel_id: { value: ADOPT.tunnel }, tunnel_token: { value: 'tunnel-secret-token' },
-      service_token_credentials: { value: { probe: { client_id: 'probe-id', client_secret: 'probe-secret' } } } }));
+    const work = path.join(s.dir, 'hcl');
+    fs.mkdirSync(work);
+    const tofuBinary = path.join(work, 'tofu');
+    fs.writeFileSync(tofuBinary, statefulTofu, { mode: 0o700 });
+    fs.writeFileSync(
+      path.join(work, 'outputs.json'),
+      JSON.stringify({
+        tunnel_id: { value: ADOPT.tunnel },
+        tunnel_token: { value: 'tunnel-secret-token' },
+        service_token_credentials: { value: { probe: { client_id: 'probe-id', client_secret: 'probe-secret' } } },
+      }),
+    );
     const world = existingCloudflareWorld();
-    const variables = { repository_id: ADOPT.repo, author_policy_id: ADOPT.author, product_hostname: ADOPT.product, management_hostname: ADOPT.management,
-      tunnel_name: 'codexia', worker_name: 'codexia-frontend', service_token_purposes: ['probe'] };
+    const variables = {
+      repository_id: ADOPT.repo,
+      author_policy_id: ADOPT.author,
+      product_hostname: ADOPT.product,
+      management_hostname: ADOPT.management,
+      tunnel_name: 'codexia',
+      worker_name: 'codexia-frontend',
+      service_token_purposes: ['probe'],
+    };
     const contract = loadContract();
-    const config = { serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: path.join(work, 'cli.tfrc'), tofuBinary, workingDirectory: work };
+    const config = {
+      serviceHome: home,
+      socketDirectory: '/run/pg',
+      cliConfigFile: path.join(work, 'cli.tfrc'),
+      tofuBinary,
+      workingDirectory: work,
+    };
     s.deps.cloudflare.select = async () => ({ accountId: ADOPT.account, zoneId: ADOPT.zone });
-    s.deps.infrastructure = { variables: {}, contract, prepare: async () => {}, config: token => ({ ...config, token }),
+    s.deps.infrastructure = {
+      variables: {},
+      contract,
+      prepare: async () => {},
+      config: token => ({ ...config, token }),
       connectorPin: { version: '2026.11.0', sha256: h('1'), unitSha256: h('2') },
-      observer: token => ({ observe: createCloudflareObserver({ token, fetch: adoptFetch(world), contract, hcl: { directory: path.join(adoptRoot, 'deploy/opentofu/cloudflare') }, variables }).observe,
-        plannedImports: ({ observation, state }) => plannedImports({ observation, state, contract }) }) };
-    s.deps.rememberProbe = probe => { s.probe = probe; };
+      observer: token => ({
+        observe: createCloudflareObserver({
+          token,
+          fetch: adoptFetch(world),
+          contract,
+          hcl: { directory: path.join(adoptRoot, 'deploy/opentofu/cloudflare') },
+          variables,
+        }).observe,
+        plannedImports: ({ observation, state }) => plannedImports({ observation, state, contract }),
+      }),
+    };
+    s.deps.rememberProbe = probe => {
+      s.probe = probe;
+    };
     s.deps.engine = { ...s.deps.engine, readSensitiveOutputs };
     const approvals = [];
-    s.deps.ui.approve = async request => { approvals.push(request); return true; };
+    s.deps.ui.approve = async request => {
+      approvals.push(request);
+      return true;
+    };
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.equal(status, EXIT.OK, s.notices.join('\n'));
     // base then connector, in order; the connector runs under the host lock with the State's credential, delivered by file
-    assert.deepEqual(s.calls().map(call => call.stage), ['bootstrap', 'connector']);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['bootstrap', 'connector'],
+    );
     assert.equal(s.calls()[1].locked, true);
     assert.equal(s.calls()[1].vars.codexia_connector_token, 'tunnel-secret-token');
     assert.deepEqual(s.probe, { clientId: 'probe-id', clientSecret: 'probe-secret' });
     // the import is its own approval, bound to exactly the observed resources, and every one was imported through `tofu import`
-    assert.deepEqual(approvals.map(request => request.id), ['r4', 'cloudflare-adopt', 'connector-install']);
+    assert.deepEqual(
+      approvals.map(request => request.id),
+      ['r4', 'cloudflare-adopt', 'connector-install'],
+    );
     const adopt = approvals.find(request => request.id === 'cloudflare-adopt');
     assert.ok(adopt.binding.imports.some(item => item.includes(ADOPT.tunnel)));
     const log = fs.readFileSync(path.join(work, 'tofu.log'), 'utf8').split('\n').filter(Boolean);
     const imported = log.filter(line => line.startsWith('import'));
     assert.equal(imported.length, adopt.binding.imports.length);
     assert.ok(imported.some(line => line.endsWith(`${ADOPT.account}/${ADOPT.tunnel}`)));
-    assert.ok(log.some(line => line.startsWith('plan')), 'the residual difference is planned (and found converged)');
+    assert.ok(
+      log.some(line => line.startsWith('plan')),
+      'the residual difference is planned (and found converged)',
+    );
     assert.ok(!log.some(line => line.startsWith('apply')), 'adopting existing resources applies nothing');
     assert.doesNotMatch(log.join('\n'), /tunnel-secret-token/u);
     assert.ok(hostLockFree(s.state));
     // Re-observe and re-run through the real session and engine, approving everything that is asked (no denial involved).
     // The adopted Cloudflare resources and the connector are already converged, so the next operation is the Owner route R5.
     const tofuLogBefore = fs.readFileSync(path.join(work, 'tofu.log'), 'utf8');
-    const callsBefore = s.calls().length; const approvalsBefore = approvals.length; s.notices.length = 0;
-    s.deps.ui.approve = async request => { approvals.push(request); return true; };
+    const callsBefore = s.calls().length;
+    const approvalsBefore = approvals.length;
+    s.notices.length = 0;
+    s.deps.ui.approve = async request => {
+      approvals.push(request);
+      return true;
+    };
     const rerun = await runLocalBootstrap({ command: 'run', deps: s.deps });
     const rerunText = s.notices.join('\n');
     assert.equal(rerun, EXIT.OK, rerunText);
     assert.match(rerunText, /経路: R5 /u, 'the converged host moves on to the next route instead of repeating R4');
     assert.match(rerunText, /結果: VERIFIED/u);
     assert.match(rerunText, /次の段階は新しい実観測と別承認で開始する/u, 'the following operation stays separately approved');
-    assert.deepEqual(approvals.slice(approvalsBefore).map(request => request.id), ['r5'], 'only the R5 stage approval is requested: no R4, cloudflare-adopt or connector-install');
+    assert.deepEqual(
+      approvals.slice(approvalsBefore).map(request => request.id),
+      ['r5'],
+      'only the R5 stage approval is requested: no R4, cloudflare-adopt or connector-install',
+    );
     assert.equal(s.calls().length, callsBefore, 'no Ansible stage (base, connector) is placed again');
-    assert.equal(fs.readFileSync(path.join(work, 'tofu.log'), 'utf8'), tofuLogBefore, 'no re-import, plan or apply runs against the converged State');
+    assert.equal(
+      fs.readFileSync(path.join(work, 'tofu.log'), 'utf8'),
+      tofuLogBefore,
+      'no re-import, plan or apply runs against the converged State',
+    );
     assert.ok(hostLockFree(s.state));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('R5 preparation cannot verify an open gate or admit the next activation', async () => {
@@ -501,26 +713,45 @@ test('R5 preparation cannot verify an open gate or admit the next activation', a
     };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
     assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
-    assert.deepEqual(s.calls().map(call => call.vars.codexia_owner_setup_operation), ['owner-setup', 'prepare-activation']);
-  } finally { s.cleanup(); }
+    assert.deepEqual(
+      s.calls().map(call => call.vars.codexia_owner_setup_operation),
+      ['owner-setup', 'prepare-activation'],
+    );
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('after the owner registers (A=unprepared) the same entry prepares activation under its own approval, never re-issues a grant, then reaches R6', async () => {
   const s = scenario('r5');
   try {
-    s.deps.ui.approve = async () => true; s.deps.ownerAgeRecipient = recipientA;
+    s.deps.ui.approve = async () => true;
+    s.deps.ownerAgeRecipient = recipientA;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // Frontend publication
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // owner-setup (grant handoff)
-    assert.deepEqual(s.calls().map(call => call.vars.codexia_owner_setup_operation), ['owner-setup']);
+    assert.deepEqual(
+      s.calls().map(call => call.vars.codexia_owner_setup_operation),
+      ['owner-setup'],
+    );
 
     // The Owner registers over the setup-only HTTPS route: the host now observes a consumed grant with exactly one owner (A=unprepared).
-    const registered = s.readWorld(); registered.host.database.authState = 'unprepared'; fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
-    const ids = []; let planned = null;
-    s.deps.ui.approve = async request => { ids.push(request.id); planned ??= request; return false; };
+    const registered = s.readWorld();
+    registered.host.database.authState = 'unprepared';
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+    const ids = [];
+    let planned = null;
+    s.deps.ui.approve = async request => {
+      ids.push(request.id);
+      planned ??= request;
+      return false;
+    };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.deepEqual(ids, ['r5-prepare-activation'], 'a registered owner gets the preparation gate, not the grant issuing gate');
     assert.equal(s.calls().length, 1, 'declining runs nothing');
-    assert.ok(!s.notices.some(line => /--owner-age-recipient/u.test(line) && /停止\[OWNER_RECIPIENT\]/u.test(line)), 'no recipient is asked for');
+    assert.ok(
+      !s.notices.some(line => /--owner-age-recipient/u.test(line) && /停止\[OWNER_RECIPIENT\]/u.test(line)),
+      'no recipient is asked for',
+    );
 
     // An approval of the owner-setup gate cannot be replayed for the preparation.
     s.deps.ui.approve = createGrantApprover([`r5-owner-setup@${approvalDigest('r5-owner-setup', planned.binding)}`], { notice: () => {} });
@@ -528,8 +759,11 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.equal(s.calls().length, 1);
 
     // The approval of the preparation is bound to its issued R5 window: replayed after the window it is refused and nothing runs.
-    let at = Date.now() + 61 * 60_000; s.deps.clock = () => new Date(at);
-    s.deps.ui.approve = createGrantApprover([`r5-prepare-activation@${approvalDigest('r5-prepare-activation', planned.binding)}`], { notice: () => {} });
+    let at = Date.now() + 61 * 60_000;
+    s.deps.clock = () => new Date(at);
+    s.deps.ui.approve = createGrantApprover([`r5-prepare-activation@${approvalDigest('r5-prepare-activation', planned.binding)}`], {
+      notice: () => {},
+    });
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.equal(s.calls().length, 1, 'an expired R5 approval changes nothing');
     assert.ok(fs.existsSync(path.join(s.state, 'r5-approval-window.json')), 'the renewed window is kept for the next approval');
@@ -548,9 +782,15 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.ok(hostLockFree(s.state));
 
     // Re-run on the prepared host: observed A=ready/B=absent is R6, never R5 again, and a second prepare never runs.
-    const ids2 = []; const requests = [];
-    let now = at; s.deps.clock = () => new Date(now);
-    s.deps.ui.approve = async request => { ids2.push(request.id); requests.push(request); return false; };
+    const ids2 = [];
+    const requests = [];
+    let now = at;
+    s.deps.clock = () => new Date(now);
+    s.deps.ui.approve = async request => {
+      ids2.push(request.id);
+      requests.push(request);
+      return false;
+    };
     s.notices.length = 0;
     await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.deepEqual(ids2, ['r6'], s.notices.join('\n'));
@@ -563,7 +803,10 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     s.deps.ui.approve = grant(requests[0]);
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.equal(s.calls().length, 2, 'an expired approval changes nothing');
-    s.deps.ui.approve = async request => { requests.push(request); return false; };
+    s.deps.ui.approve = async request => {
+      requests.push(request);
+      return false;
+    };
     await runLocalBootstrap({ command: 'run', deps: s.deps });
     now += 10 * 60_000;
     await runLocalBootstrap({ command: 'run', deps: s.deps });
@@ -573,44 +816,69 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     // R6 under its own approval activates the certified Backend once; a re-run neither prepares, issues nor deploys again.
     s.deps.ui.approve = grant(requests[2]);
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(s.calls().map(call => call.stage), ['prepare-owner-activation.yml', 'prepare-owner-activation.yml', 'deploy']);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['prepare-owner-activation.yml', 'prepare-owner-activation.yml', 'deploy'],
+    );
     assert.equal(s.readWorld().host.backend.state, 'running');
     assert.ok(!fs.existsSync(path.join(s.state, 'r6-approval-window.json')), 'a consumed window is not kept');
     s.notices.length = 0;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.equal(s.calls().length, 3, 'the activated installation never returns to registration or activation');
     assert.ok(hostLockFree(s.state));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });
 
 test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {
   const protocol = { enabled: false, requested: false };
   const deploy = s => {
-    s.deps.infrastructure = { variables: {}, contract: { resources: {} }, config: () => ({}), prepare: async () => {},
-      observer: () => ({ observe: async t => ({ target: t, existing: {}, absent: [] }), plannedImports: () => [] }) };
-    s.deps.protocol = { enabled: () => protocol.enabled, request: () => { protocol.requested = true; }, paths: () => ['/mcp'] };
+    s.deps.infrastructure = {
+      variables: {},
+      contract: { resources: {} },
+      config: () => ({}),
+      prepare: async () => {},
+      observer: () => ({ observe: async t => ({ target: t, existing: {}, absent: [] }), plannedImports: () => [] }),
+    };
+    s.deps.protocol = {
+      enabled: () => protocol.enabled,
+      request: () => {
+        protocol.requested = true;
+      },
+      paths: () => ['/mcp'],
+    };
     const converge = [];
-    s.deps.engine = { ...s.deps.engine, importObservedResources: async () => ({ status: 'NOOP' }),
+    s.deps.engine = {
+      ...s.deps.engine,
+      importObservedResources: async () => ({ status: 'NOOP' }),
       changeInfrastructure: async (lock, config, input) => {
         assert.ok(lock.held(), 'the transition runs under the engine host lock');
         converge.push({ update: [...input.allow.update] });
         assert.equal(protocol.requested, true, 'the desired value is requested before the plan');
-        const world = s.readWorld(); world.edge = { ...world.edge, publicProtocolEnabled: true }; fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+        const world = s.readWorld();
+        world.edge = { ...world.edge, publicProtocolEnabled: true };
+        fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
         protocol.enabled = true;
         return { status: 'APPLIED' };
-      } };
+      },
+    };
     return converge;
   };
 
   // R5 (Owner registration pending): the transition is refused with no side effect and no approval.
   const early = scenario('r5');
   try {
-    const converge = deploy(early); early.deps.enablePublicProtocol = true;
+    const converge = deploy(early);
+    early.deps.enablePublicProtocol = true;
     early.deps.ui.approve = async () => assert.fail('R5 must not reach the public-protocol approval');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: early.deps }), EXIT.NEEDS_ACTION);
     assert.ok(early.notices.some(line => /PROTOCOL_NOT_ADMITTED/u.test(line)));
-    assert.equal(converge.length, 0); assert.equal(protocol.requested, false);
-  } finally { early.cleanup(); }
+    assert.equal(converge.length, 0);
+    assert.equal(protocol.requested, false);
+  } finally {
+    early.cleanup();
+  }
 
   // A converged runtime: refused approval changes nothing; the approval then applies exactly the ingress update.
   const s = scenario('r8');
@@ -618,11 +886,18 @@ test('public protocol: only a converged runtime may take the approved transition
     // converge the runtime first so that the plan is a no-op
     s.deps.ui.approve = async () => true;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    const converge = deploy(s); s.deps.enablePublicProtocol = true;
+    const converge = deploy(s);
+    s.deps.enablePublicProtocol = true;
     const asked = [];
-    s.deps.ui.approve = async request => { asked.push(request); return false; };
+    s.deps.ui.approve = async request => {
+      asked.push(request);
+      return false;
+    };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
-    assert.deepEqual(asked.map(request => request.id), ['public-protocol']);
+    assert.deepEqual(
+      asked.map(request => request.id),
+      ['public-protocol'],
+    );
     assert.equal(converge.length, 0, 'a refused approval applies nothing');
     s.deps.ui.approve = async () => true;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
@@ -633,5 +908,7 @@ test('public protocol: only a converged runtime may take the approved transition
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
     assert.equal(converge.length, 1);
     assert.ok(hostLockFree(s.state));
-  } finally { s.cleanup(); }
+  } finally {
+    s.cleanup();
+  }
 });

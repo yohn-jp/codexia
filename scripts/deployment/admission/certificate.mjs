@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { actionsRepository, matchesRunRepository, assertBackendImageDigest } from '../../github/repository.mjs';
+import { actionsRepository, assertBackendImageDigest, matchesRunRepository } from '../../github/repository.mjs';
 import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
 import { validatePushDeploymentCertificate } from './validate.mjs';
 
@@ -8,7 +8,16 @@ const digest = /^sha256:[a-f0-9]{64}$/u;
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
 /** Create the credential-free artifact that a later protected deploy workflow consumes. */
-export function buildPushDeploymentCertificate({ verifiedMainSha, verifiedMainTree, verifyRun, producerReceipt, profile, image: imageRef, identity, context = actionsRepository() }) {
+export function buildPushDeploymentCertificate({
+  verifiedMainSha,
+  verifiedMainTree,
+  verifyRun,
+  producerReceipt,
+  profile,
+  image: imageRef,
+  identity,
+  context = actionsRepository(),
+}) {
   assert.match(verifiedMainSha ?? '', sha, 'Verified main revision is invalid');
   assert.match(verifiedMainTree ?? '', sha, 'Verified main tree is invalid');
   assert.ok(verifyRun && typeof verifyRun === 'object', 'Verify run evidence is missing');
@@ -27,7 +36,11 @@ export function buildPushDeploymentCertificate({ verifiedMainSha, verifiedMainTr
   assert.equal(candidate.profile, profile, 'OCI image profile differs from selected profile');
   const receipt = producerReceipt;
   const promotion = receipt?.format === 'codexia-backend-promotion/v1';
-  assert.equal(receipt?.format, promotion ? 'codexia-backend-promotion/v1' : 'codexia-backend-build/v1', 'Producer receipt format is invalid');
+  assert.equal(
+    receipt?.format,
+    promotion ? 'codexia-backend-promotion/v1' : 'codexia-backend-build/v1',
+    'Producer receipt format is invalid',
+  );
   assert.equal(receipt.event, promotion ? 'pull_request' : receipt.event, 'Producer receipt event is invalid');
   if (!promotion) assert.ok(['push', 'workflow_run'].includes(receipt.event), 'Main producer event is invalid');
   assert.match(receipt.sourceSha ?? '', sha, 'Producer source SHA is invalid');
@@ -43,8 +56,15 @@ export function buildPushDeploymentCertificate({ verifiedMainSha, verifiedMainTr
   assert.match(producerArtifact.archiveSha256 ?? '', /^[a-f0-9]{64}$/u, 'Producer archive digest is invalid');
   if (promotion) {
     assert.equal(receipt.mainSha, verifiedMainSha, 'Promotion receipt main authority mismatch');
-    assert.ok(positive(receipt.workflowId) && positive(receipt.prNumber) && positive(receipt.workflowAttempt), 'PR producer provenance is incomplete');
-    assert.deepEqual(validateBackendIdentity(producerArtifact.identity), candidate, 'Promoted artifact identity differs from inspected OCI image');
+    assert.ok(
+      positive(receipt.workflowId) && positive(receipt.prNumber) && positive(receipt.workflowAttempt),
+      'PR producer provenance is incomplete',
+    );
+    assert.deepEqual(
+      validateBackendIdentity(producerArtifact.identity),
+      candidate,
+      'Promoted artifact identity differs from inspected OCI image',
+    );
   }
 
   const certificate = {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
@@ -59,13 +59,17 @@ test('production deployment consumes the verified Full digest and provenance cer
 });
 
 test('the convergence step forwards the certified identity, private certificate and typed approvals to Ansible', t => {
-  const converge = handoff.jobs['deploy-production'].steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));
+  const converge = handoff.jobs['deploy-production'].steps.find(
+    step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'),
+  );
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-handoff-converge-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'codexia-ansible', 'bin');
   const invocation = path.join(directory, 'ansible-invocation');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(path.join(bin, 'ansible-playbook'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$RUNNER_TEMP/ansible-invocation"\n', { mode: 0o700 });
+  writeFileSync(path.join(bin, 'ansible-playbook'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$RUNNER_TEMP/ansible-invocation"\n', {
+    mode: 0o700,
+  });
   symlinkSync(process.execPath, path.join(bin, 'node'));
   for (const command of ['base64', 'cat', 'chmod']) {
     const lookup = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', command], { encoding: 'utf8' });
@@ -75,8 +79,10 @@ test('the convergence step forwards the certified identity, private certificate 
   }
 
   mkdirSync(path.join(directory, 'scripts', 'github'), { recursive: true });
-  writeFileSync(path.join(directory, 'scripts', 'github', 'repository.mjs'),
-    readFileSync(new URL('../../github/repository.mjs', import.meta.url)));
+  writeFileSync(
+    path.join(directory, 'scripts', 'github', 'repository.mjs'),
+    readFileSync(new URL('../../github/repository.mjs', import.meta.url)),
+  );
   const digest = `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}`;
   const verified = 'b'.repeat(40);
   const producer = 'c'.repeat(40);
@@ -85,7 +91,9 @@ test('the convergence step forwards the certified identity, private certificate 
     PATH: bin,
     RUNNER_TEMP: directory,
     GITHUB_STEP_SUMMARY: path.join(directory, 'summary'),
-    GITHUB_REPOSITORY: 'yohn-jp/codexia', GITHUB_REPOSITORY_ID: '401', GITHUB_REPOSITORY_OWNER_ID: '502',
+    GITHUB_REPOSITORY: 'yohn-jp/codexia',
+    GITHUB_REPOSITORY_ID: '401',
+    GITHUB_REPOSITORY_OWNER_ID: '502',
     CODEXIA_CERTIFIED_FULL_IMAGE: digest,
     CODEXIA_DEPLOYMENT_CERTIFICATE_B64: certificateBytes.toString('base64'),
     CODEXIA_VERIFIED_MAIN_SHA: verified,
@@ -107,14 +115,21 @@ test('the convergence step forwards the certified identity, private certificate 
     CODEXIA_DATABASE_ADOPTION_APPROVED: 'yes',
   })) {
     const result = spawnSync('/bin/bash', ['-c', converge.run], {
-      cwd: directory, env: { ...admitted, [key]: value }, encoding: 'utf8',
+      cwd: directory,
+      env: { ...admitted, [key]: value },
+      encoding: 'utf8',
     });
     assert.ifError(result.error);
     assert.equal(result.status, 1, `invalid ${key} must be rejected`);
     assert.equal(existsSync(invocation), false, `invalid ${key} reached Ansible`);
   }
 
-  for (const [installApproved, databaseApproved] of [[false, false], [true, false], [false, true], [true, true]]) {
+  for (const [installApproved, databaseApproved] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ]) {
     rmSync(invocation, { force: true });
     const env = {
       ...admitted,
@@ -133,8 +148,7 @@ test('the convergence step forwards the certified identity, private certificate 
 
     const inventory = parse(readFileSync(args[1], 'utf8'));
     assert.equal(inventory.all.hosts.codexia.codexia_stage, 'deploy');
-    const { codexia_deployment_certificate_file: certificate, ...variables } =
-      JSON.parse(readFileSync(args[4].slice(1), 'utf8'));
+    const { codexia_deployment_certificate_file: certificate, ...variables } = JSON.parse(readFileSync(args[4].slice(1), 'utf8'));
     assert.deepEqual(readFileSync(certificate), certificateBytes);
     assert.equal(statSync(certificate).mode & 0o777, 0o600);
     assert.deepEqual(variables, {
@@ -151,9 +165,13 @@ test('the convergence step forwards the certified identity, private certificate 
 
   rmSync(invocation, { force: true });
   const manual = {
-    ...admitted, CODEXIA_MANUAL_ACTIVATION: 'true', CODEXIA_DATABASE_INITIALIZATION_APPROVED: 'true',
-    CODEXIA_BACKUP_DESTINATION: '', CODEXIA_BACKUP_AGE_RECIPIENT: '',
-    GITHUB_SHA: 'd'.repeat(40), GITHUB_REPOSITORY: 'yohn-jp/codexia',
+    ...admitted,
+    CODEXIA_MANUAL_ACTIVATION: 'true',
+    CODEXIA_DATABASE_INITIALIZATION_APPROVED: 'true',
+    CODEXIA_BACKUP_DESTINATION: '',
+    CODEXIA_BACKUP_AGE_RECIPIENT: '',
+    GITHUB_SHA: 'd'.repeat(40),
+    GITHUB_REPOSITORY: 'yohn-jp/codexia',
   };
   writeFileSync(path.join(bin, 'gh'), '#!/bin/bash\nprintf "%s\\n" "$GITHUB_SHA"\n', { mode: 0o700 });
   let result = spawnSync('/bin/bash', ['-c', converge.run], { cwd: directory, env: manual, encoding: 'utf8' });
@@ -161,8 +179,13 @@ test('the convergence step forwards the certified identity, private certificate 
   assert.notEqual(result.status, 0);
   assert.equal(existsSync(invocation), false, 'manual invocation needs the verified R6 receipt');
   const binding = {
-    hostId: 'a'.repeat(64), clusterId: '123', databaseOid: '456', settingsSha256: 'b'.repeat(64),
-    ownerBindingSha256: 'sha256:' + 'c'.repeat(64), notBeforeMs: 1, notAfterMs: 2,
+    hostId: 'a'.repeat(64),
+    clusterId: '123',
+    databaseOid: '456',
+    settingsSha256: 'b'.repeat(64),
+    ownerBindingSha256: 'sha256:' + 'c'.repeat(64),
+    notBeforeMs: 1,
+    notAfterMs: 2,
   };
   writeFileSync(path.join(directory, 'codexia-first-activation.json'), JSON.stringify(binding), { mode: 0o600 });
   result = spawnSync('/bin/bash', ['-c', converge.run], { cwd: directory, env: manual, encoding: 'utf8' });
@@ -195,9 +218,13 @@ test('the convergence step forwards the certified identity, private certificate 
   // An existing Better Auth owner is adopted through an independent reviewed
   // receipt and distinct approval; the fresh-install flags must stay false.
   rmSync(invocation);
-  const adoption = { ...manual, CODEXIA_FIRST_ACTIVATION_APPROVAL: 'ADOPT_EXISTING_CODEXIA_BACKEND',
-    CODEXIA_INITIAL_INSTALL_APPROVED: 'false', CODEXIA_DATABASE_INITIALIZATION_APPROVED: 'false',
-    CODEXIA_DATABASE_ADOPTION_APPROVED: 'true' };
+  const adoption = {
+    ...manual,
+    CODEXIA_FIRST_ACTIVATION_APPROVAL: 'ADOPT_EXISTING_CODEXIA_BACKEND',
+    CODEXIA_INITIAL_INSTALL_APPROVED: 'false',
+    CODEXIA_DATABASE_INITIALIZATION_APPROVED: 'false',
+    CODEXIA_DATABASE_ADOPTION_APPROVED: 'true',
+  };
   result = spawnSync('/bin/bash', ['-c', converge.run], { cwd: directory, env: adoption, encoding: 'utf8' });
   assert.ifError(result.error);
   assert.notEqual(result.status, 0, 'adoption cannot consume the first-install R6 receipt');
@@ -222,8 +249,10 @@ test('production and disposable deployments execute the same protected native li
   const deployment = parse(readFileSync(new URL('../../../deploy/ansible/deploy.yml', import.meta.url), 'utf8'));
   const disposable = parse(readFileSync(new URL('../../../deploy/ansible/deploy-lifecycle-fixture.yml', import.meta.url), 'utf8'));
   for (const playbook of [deployment, disposable]) {
-    assert.ok(playbook.some(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml'),
-      'production and fixture must reach the same certified transaction');
+    assert.ok(
+      playbook.some(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml'),
+      'production and fixture must reach the same certified transaction',
+    );
   }
   assert.equal(transactionTasks[0]['ansible.builtin.include_tasks'], 'deploy-prepare.yml');
   const transaction = transactionTasks.find(task => task['ansible.builtin.command']?.argv?.at(-1) === 'deploy');
@@ -237,30 +266,38 @@ test('production and disposable deployments execute the same protected native li
   assert.equal(transaction['ansible.builtin.shell'], undefined, 'no second shell transaction authority');
   const recovery = parse(readFileSync(new URL('../../../deploy/ansible/deploy-prepare.yml', import.meta.url), 'utf8'));
   const recoveryIndex = recovery.findIndex(task => task['ansible.builtin.script']?.includes('lifecycle.mjs recover'));
-  const installIndex = recovery.findIndex(task =>
-    task['ansible.builtin.copy']?.dest?.includes('/codexia-lifecycle.mjs'));
-  assert.ok(recoveryIndex >= 0 && installIndex > recoveryIndex,
-    'an interrupted transaction must be recovered from reviewed source before replacing the installed program');
+  const installIndex = recovery.findIndex(task => task['ansible.builtin.copy']?.dest?.includes('/codexia-lifecycle.mjs'));
+  assert.ok(
+    recoveryIndex >= 0 && installIndex > recoveryIndex,
+    'an interrupted transaction must be recovered from reviewed source before replacing the installed program',
+  );
   const reporter = transactionTasks.find(task => task['ansible.builtin.fail']?.msg?.includes('Deployment transaction failed'));
   assert.ok(reporter, 'a failed candidate must not become a successful deployment');
   assert.match(reporter.when, /codexia_deploy_transaction\.rc/u);
-  assert.doesNotMatch(reporter['ansible.builtin.fail'].msg, /codexia_deploy_transaction\.stderr\s*\}\}/u,
-    'raw error output must not expose service credentials');
+  assert.doesNotMatch(
+    reporter['ansible.builtin.fail'].msg,
+    /codexia_deploy_transaction\.stderr\s*\}\}/u,
+    'raw error output must not expose service credentials',
+  );
 });
 
 test('explicit first activation approval is required by the Ansible admission boundary', () => {
-  const approval = transactionTasks.find(task => Array.isArray(task['ansible.builtin.assert']?.that) && task['ansible.builtin.assert'].that.some(rule =>
-    rule.includes('codexia_initial_install_approved')));
+  const approval = transactionTasks.find(
+    task =>
+      Array.isArray(task['ansible.builtin.assert']?.that) &&
+      task['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_initial_install_approved')),
+  );
   assert.ok(approval, 'fresh installation needs explicit approval');
   assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_database_initialization_approved')));
   assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_expected_first_activation')));
   const deploy = handoff.jobs['deploy-production'];
   assert.equal(deploy.concurrency.group, 'codexia-production');
   const admit = deploy.steps.find(step => step.run?.includes('activate-backend.mjs admit'));
-  const apply = deploy.steps.find(step => step.run?.includes('ansible-playbook') &&
-    step.run.includes('deploy/ansible/site.yml'));
-  assert.ok(admit && apply && deploy.steps.indexOf(admit) < deploy.steps.indexOf(apply),
-    'protected production admission runs after entering the queue, before application');
+  const apply = deploy.steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));
+  assert.ok(
+    admit && apply && deploy.steps.indexOf(admit) < deploy.steps.indexOf(apply),
+    'protected production admission runs after entering the queue, before application',
+  );
 });
 
 test('actual approval-window predicate accepts both boundaries and rejects invalid windows', async () => {
@@ -275,16 +312,18 @@ test('actual approval-window predicate accepts both boundaries and rejects inval
 });
 
 test('production admission uses the canonical base-runtime source and private network contract', () => {
-  const preflight = transactionTasks.find(task =>
-    task['ansible.builtin.include_tasks'] === 'verify-deploy-base-runtime.yml');
+  const preflight = transactionTasks.find(task => task['ansible.builtin.include_tasks'] === 'verify-deploy-base-runtime.yml');
   assert.ok(preflight, 'base runtime admission cannot be bypassed');
   assert.equal(preflight.when, 'not (codexia_lifecycle_fixture | default(false) | bool)');
   const checks = parse(readFileSync(new URL('../../../deploy/ansible/verify-deploy-base-runtime.yml', import.meta.url), 'utf8'));
-  const base = checks.find(task => task['ansible.builtin.stat']?.loop?.includes('codexia-db.container')) ??
+  const base =
+    checks.find(task => task['ansible.builtin.stat']?.loop?.includes('codexia-db.container')) ??
     checks.find(task => task.loop?.includes('codexia-db.container'));
   assert.ok(base, 'canonical PostgreSQL Quadlet must be inspected');
-  assert.ok(checks.some(task => task['ansible.builtin.include_tasks'] === 'verify-base-db-container.yml'),
-    'PostgreSQL checks have one owner');
+  assert.ok(
+    checks.some(task => task['ansible.builtin.include_tasks'] === 'verify-base-db-container.yml'),
+    'PostgreSQL checks have one owner',
+  );
   const cloudflared = checks.find(task => task['ansible.builtin.command']?.argv?.includes('codexia-cloudflared.service'));
   assert.ok(cloudflared, 'management connector has its own liveness check');
   const privateNetwork = checks.find(task => task['ansible.builtin.command']?.argv?.includes('codexia-data'));
@@ -292,28 +331,31 @@ test('production admission uses the canonical base-runtime source and private ne
 });
 
 test('auth configuration is staged before launch, with secret checks and canonical initialization', () => {
-  const installGuard = transactionTasks.find(task => Array.isArray(task['ansible.builtin.assert']?.that) && task['ansible.builtin.assert'].that.some(rule =>
-    rule.includes('CODEXIA_OIDC_')));
+  const installGuard = transactionTasks.find(
+    task =>
+      Array.isArray(task['ansible.builtin.assert']?.that) &&
+      task['ansible.builtin.assert'].that.some(rule => rule.includes('CODEXIA_OIDC_')),
+  );
   assert.ok(installGuard, 'OIDC public configuration must be checked at admission');
   const secretProof = transactionTasks.find(task => {
     const argv = task['ansible.builtin.command']?.argv;
-    return typeof argv === 'string' && argv.includes('codexia_auth_secret_names') &&
-      argv.includes('podman') && argv.includes('secret') && argv.includes('inspect');
+    return (
+      typeof argv === 'string' &&
+      argv.includes('codexia_auth_secret_names') &&
+      argv.includes('podman') &&
+      argv.includes('secret') &&
+      argv.includes('inspect')
+    );
   });
   assert.ok(secretProof, 'Podman must inspect every required secret by name');
   assert.equal(secretProof.no_log, true, 'secret admission results stay private');
-  assert.match(secretProof.failed_when, /codexia_auth_secret_names/u,
-    'missing or replaced Podman secrets must prevent API activation');
-  const candidate = transactionTasks.find(task =>
-    task['ansible.builtin.copy']?.dest?.includes('codexia_candidate_unit_filename'));
+  assert.match(secretProof.failed_when, /codexia_auth_secret_names/u, 'missing or replaced Podman secrets must prevent API activation');
+  const candidate = transactionTasks.find(task => task['ansible.builtin.copy']?.dest?.includes('codexia_candidate_unit_filename'));
   assert.ok(candidate, 'a digest-specific candidate is prepared outside the running writer');
   const authRuntime = parse(readFileSync(new URL('../../../deploy/ansible/auth-runtime.yml', import.meta.url), 'utf8'));
-  const initialize = authRuntime.findIndex(task =>
-    task['ansible.builtin.command']?.argv?.includes('initialize-application'));
-  const converge = authRuntime.findIndex(task =>
-    task['ansible.builtin.command']?.argv?.includes('converge'));
-  assert.ok(initialize >= 0 && converge > initialize,
-    'application ledger initialization must precede Better Auth convergence');
+  const initialize = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('initialize-application'));
+  const converge = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('converge'));
+  assert.ok(initialize >= 0 && converge > initialize, 'application ledger initialization must precede Better Auth convergence');
   const quadlet = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
   assert.match(quadlet, /^Environment=CODEXIA_AUTH_MODE=better-auth$/mu);
   assert.doesNotMatch(quadlet, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);
@@ -368,25 +410,40 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   const pins = host + ' ' + publicKey;
   const script = new URL('../../../deploy/ansible/prepare-deploy-ssh.sh', import.meta.url).pathname;
   const targetContract = JSON.stringify({
-    repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502,
-    sshHostname: host, sshPolicyId: 'policy-789',
+    repository: 'yohn-jp/codexia',
+    repositoryId: 401,
+    ownerId: 502,
+    sshHostname: host,
+    sshPolicyId: 'policy-789',
   });
   const targetMismatchesManagementHostname = JSON.stringify({
-    repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502,
-    sshHostname: 'other.example.test', sshPolicyId: 'policy-789',
+    repository: 'yohn-jp/codexia',
+    repositoryId: 401,
+    ownerId: 502,
+    sshHostname: 'other.example.test',
+    sshPolicyId: 'policy-789',
   });
   function prepare(knownHosts, target) {
     const runner = mkdtempSync(path.join(directory, 'runner-'));
     const output = path.join(runner, 'output');
     const cloudflared = path.join(runner, 'cloudflared');
     writeFileSync(cloudflared, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-    const result = spawnSync('bash', [script], { encoding: 'utf8', env: {
-      ...process.env, RUNNER_TEMP: runner, GITHUB_OUTPUT: output, CODEXIA_DEPLOY_HOST: target,
-      CODEXIA_MANAGEMENT_HOSTNAME: host,
-      GITHUB_REPOSITORY: 'yohn-jp/codexia', GITHUB_REPOSITORY_ID: '401', GITHUB_REPOSITORY_OWNER_ID: '502',
-      CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: targetContract,
-      CODEXIA_DEPLOY_SSH_KNOWN_HOSTS: knownHosts, CODEXIA_DEPLOY_SSH_PRIVATE_KEY: readFileSync(key, 'utf8'),
-    } });
+    const result = spawnSync('bash', [script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        RUNNER_TEMP: runner,
+        GITHUB_OUTPUT: output,
+        CODEXIA_DEPLOY_HOST: target,
+        CODEXIA_MANAGEMENT_HOSTNAME: host,
+        GITHUB_REPOSITORY: 'yohn-jp/codexia',
+        GITHUB_REPOSITORY_ID: '401',
+        GITHUB_REPOSITORY_OWNER_ID: '502',
+        CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: targetContract,
+        CODEXIA_DEPLOY_SSH_KNOWN_HOSTS: knownHosts,
+        CODEXIA_DEPLOY_SSH_PRIVATE_KEY: readFileSync(key, 'utf8'),
+      },
+    });
     return { result, runner, output, cloudflared };
   }
   const prepared = prepare(pins, host);
@@ -394,37 +451,56 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   assert.equal(readFileSync(prepared.output, 'utf8'), 'host=' + host + '\n');
   const config = spawnSync('ssh', ['-G', '-F', path.join(prepared.runner, 'codexia-ssh/config'), 'codexia-target'], { encoding: 'utf8' });
   assert.equal(config.status, 0);
-  for (const line of ['hostname ' + host, 'user codexia', 'stricthostkeychecking true', 'identitiesonly yes',
-    'globalknownhostsfile /dev/null', 'userknownhostsfile ' + path.join(prepared.runner, 'codexia-ssh/known_hosts'),
-    'proxycommand "' + new URL('../../../scripts/deployment/ssh/cloudflared-proxy.sh', import.meta.url).pathname + '" %h']) {
+  for (const line of [
+    'hostname ' + host,
+    'user codexia',
+    'stricthostkeychecking true',
+    'identitiesonly yes',
+    'globalknownhostsfile /dev/null',
+    'userknownhostsfile ' + path.join(prepared.runner, 'codexia-ssh/known_hosts'),
+    'proxycommand "' + new URL('../../../scripts/deployment/ssh/cloudflared-proxy.sh', import.meta.url).pathname + '" %h',
+  ]) {
     assert.ok(config.stdout.split('\n').includes(line), line);
   }
   const capture = path.join(prepared.runner, 'cloudflared-capture');
-  writeFileSync(prepared.cloudflared, [
-    '#!/bin/sh',
-    'printf "client_id=%s\\nclient_secret=%s\\nbrowser=%s\\nargs=%s\\n" "$TUNNEL_SERVICE_TOKEN_ID" "$TUNNEL_SERVICE_TOKEN_SECRET" "$BROWSER" "$*" > "$CLOUDFLARED_CAPTURE"',
-    'case "$*" in *"$TUNNEL_SERVICE_TOKEN_SECRET"*) printf "secret_in_argv=yes\\n" >> "$CLOUDFLARED_CAPTURE";; *) printf "secret_in_argv=no\\n" >> "$CLOUDFLARED_CAPTURE";; esac',
-    'test -z "$TUNNEL_SERVICE_DESTINATION$TUNNEL_SERVICE_URL$DISPLAY$WAYLAND_DISPLAY" || exit 24',
-    'test "$HOME" = "$PATH" && test "$HOME" = "$XDG_CONFIG_HOME" && test "$HOME" != "$INHERITED_HOME" || exit 25',
-    'test -d "$HOME" && test ! -e "$HOME/.cloudflared" || exit 26',
-    'printf "%s\\n" "$HOME" >> "$CLOUDFLARED_CAPTURE"',
-    'exit 23',
-    '',
-  ].join('\n'), { mode: 0o700 });
+  writeFileSync(
+    prepared.cloudflared,
+    [
+      '#!/bin/sh',
+      'printf "client_id=%s\\nclient_secret=%s\\nbrowser=%s\\nargs=%s\\n" "$TUNNEL_SERVICE_TOKEN_ID" "$TUNNEL_SERVICE_TOKEN_SECRET" "$BROWSER" "$*" > "$CLOUDFLARED_CAPTURE"',
+      'case "$*" in *"$TUNNEL_SERVICE_TOKEN_SECRET"*) printf "secret_in_argv=yes\\n" >> "$CLOUDFLARED_CAPTURE";; *) printf "secret_in_argv=no\\n" >> "$CLOUDFLARED_CAPTURE";; esac',
+      'test -z "$TUNNEL_SERVICE_DESTINATION$TUNNEL_SERVICE_URL$DISPLAY$WAYLAND_DISPLAY" || exit 24',
+      'test "$HOME" = "$PATH" && test "$HOME" = "$XDG_CONFIG_HOME" && test "$HOME" != "$INHERITED_HOME" || exit 25',
+      'test -d "$HOME" && test ! -e "$HOME/.cloudflared" || exit 26',
+      'printf "%s\\n" "$HOME" >> "$CLOUDFLARED_CAPTURE"',
+      'exit 23',
+      '',
+    ].join('\n'),
+    { mode: 0o700 },
+  );
   const connection = spawnSync('ssh', ['-F', path.join(prepared.runner, 'codexia-ssh/config'), 'codexia-target', 'true'], {
-    encoding: 'utf8', env: {
-      ...process.env, RUNNER_TEMP: prepared.runner,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      RUNNER_TEMP: prepared.runner,
       TUNNEL_SERVICE_TOKEN_ID: 'fixture-service-id',
-      TUNNEL_SERVICE_TOKEN_SECRET: 'fixture-service-secret', CLOUDFLARED_CAPTURE: capture,
-      TUNNEL_SERVICE_DESTINATION: 'forbidden-destination', TUNNEL_SERVICE_URL: 'forbidden-listener',
-      DISPLAY: ':1', WAYLAND_DISPLAY: 'forbidden-wayland', INHERITED_HOME: process.env.HOME ?? '',
+      TUNNEL_SERVICE_TOKEN_SECRET: 'fixture-service-secret',
+      CLOUDFLARED_CAPTURE: capture,
+      TUNNEL_SERVICE_DESTINATION: 'forbidden-destination',
+      TUNNEL_SERVICE_URL: 'forbidden-listener',
+      DISPLAY: ':1',
+      WAYLAND_DISPLAY: 'forbidden-wayland',
+      INHERITED_HOME: process.env.HOME ?? '',
     },
   });
   assert.notEqual(connection.status, 0, 'the fake connector exits before any network connection');
   const proxyCapture = readFileSync(capture, 'utf8').split('\n');
   assert.deepEqual(proxyCapture.slice(0, 5), [
-    'client_id=fixture-service-id', 'client_secret=fixture-service-secret', 'browser=/usr/bin/false',
-    'args=access ssh --hostname ' + host, 'secret_in_argv=no',
+    'client_id=fixture-service-id',
+    'client_secret=fixture-service-secret',
+    'browser=/usr/bin/false',
+    'args=access ssh --hostname ' + host,
+    'secret_in_argv=no',
   ]);
   assert.equal(path.dirname(proxyCapture[5]), prepared.runner);
   assert.equal(existsSync(proxyCapture[5]), false, 'the isolated client profile is removed even on failure');
@@ -432,13 +508,21 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   assert.notEqual(prepare(pins, '192.0.2.1').result.status, 0, 'management transport must use a DNS name');
   assert.notEqual(prepare(pins, 'different.example.test').result.status, 0);
   assert.notEqual(prepare(pins, 'invalid\nHost other').result.status, 0);
-  assert.notEqual(prepare('other.example.test ' + publicKey, host).result.status, 0,
-    'the reviewed management hostname must match an explicit pinned host key');
+  assert.notEqual(
+    prepare('other.example.test ' + publicKey, host).result.status,
+    0,
+    'the reviewed management hostname must match an explicit pinned host key',
+  );
   const targetEnvironment = {
-    ...process.env, RUNNER_TEMP: directory, GITHUB_OUTPUT: path.join(directory, 'invalid-output'), CODEXIA_DEPLOY_HOST: host,
+    ...process.env,
+    RUNNER_TEMP: directory,
+    GITHUB_OUTPUT: path.join(directory, 'invalid-output'),
+    CODEXIA_DEPLOY_HOST: host,
     CODEXIA_MANAGEMENT_HOSTNAME: host,
     CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: targetMismatchesManagementHostname,
-    GITHUB_REPOSITORY: 'yohn-jp/codexia', GITHUB_REPOSITORY_ID: '401', GITHUB_REPOSITORY_OWNER_ID: '502',
+    GITHUB_REPOSITORY: 'yohn-jp/codexia',
+    GITHUB_REPOSITORY_ID: '401',
+    GITHUB_REPOSITORY_OWNER_ID: '502',
     CODEXIA_DEPLOY_SSH_KNOWN_HOSTS: pins,
     CODEXIA_DEPLOY_SSH_PRIVATE_KEY: readFileSync(key, 'utf8'),
   };
