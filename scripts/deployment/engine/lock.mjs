@@ -37,14 +37,12 @@ export const currentHostLock = () => activeLocks.at(-1) ?? null;
 /** True while this process holds the host lock through a transaction (children verify this process as the holder instead of re-locking). */
 export const hostLockHeldHere = () => heldHere.size > 0;
 
-/** True while apt/dpkg holds its package-database lock (readable without privilege via /proc/locks). */
+/** True while apt/dpkg holds its package-database lock (readable without privilege via /proc/locks). Throws when it cannot be observed (fail-closed); a missing lock file means no dpkg lock exists. */
 function packageManagerBusy() {
-  try {
-    const locks = fs.readFileSync('/proc/locks', 'utf8');
-    return ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock'].some(file => {
-      try { return locks.includes(`:${fs.statSync(file).ino} `); } catch { return false; }
-    });
-  } catch { return false; }
+  const locks = fs.readFileSync('/proc/locks', 'utf8');
+  return ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock'].some(file => {
+    try { return locks.includes(`:${fs.statSync(file).ino} `); } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  });
 }
 
 export function acquireHostLock(stateDirectory) {
@@ -58,7 +56,9 @@ export function acquireHostLock(stateDirectory) {
     throw new Error('Host lock could not be acquired');
   }
   // host.lockを取得した後でパッケージ操作の有無を確認する。パッケージ側はdpkgロック保持後にhost.lockを確認するため、どちらが先でも一方が必ず拒否される。
-  if (packageManagerBusy()) { fs.closeSync(fd); throw new Error('apt/dpkg is changing packages; retry the deployment after it finishes'); }
+  let busy;
+  try { busy = packageManagerBusy(); } catch (error) { fs.closeSync(fd); throw new Error(`The package manager lock could not be observed; deployment refused: ${error.message}`); }
+  if (busy) { fs.closeSync(fd); throw new Error('apt/dpkg is changing packages; retry the deployment after it finishes'); }
   let open = true;
   const token = Symbol('host-lock'); heldHere.add(token);
   const lock = Object.freeze({
