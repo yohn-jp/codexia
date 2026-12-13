@@ -15,12 +15,9 @@ import { componentReleaseAffected } from '../components/impact.mjs';
  * Which certified Backend and Frontend a Bootstrap Release of the protected `main` describes, without any production Access,
  * Environment, SSH or running Backend and without a manual run/artifact ID.
  *
- * Component publication is change-impact driven: a main that only advanced docs or CI has no new certification of its own.
- * The admitted source of a component is therefore the newest first-parent commit of main that changed that component's inputs
- * (`deploy/release-impact-paths.json`): by construction its inputs are unchanged up to main, which is exactly what
- * `assertCertifiedSources` requires of the consumer. The existing certified producers (backend-release.yml, frontend-release.yml)
- * are looked up for those sources; nothing is built or certified here, and the existing verification (certificate artifact digest,
- * OCI identity, Verify provenance) still runs afterwards on what is found.
+ * Publication uses actual main-push sources, not each commit landed by the merge queue. Resolve only producers
+ * on the first-parent range starting at the last change to the component's inputs. The same admission rule as
+ * the consumer still checks the selected source, and the existing publication and artifact verifiers remain.
  */
 export class SourceResolutionError extends Error {
   constructor(code, message) {
@@ -39,10 +36,12 @@ const FRONTEND_WORKFLOW = '.github/workflows/frontend-release.yml';
 const VERIFY_WORKFLOW = '.github/workflows/verify.yml';
 const FRONTEND_ARTIFACT = sha => new RegExp(`^codexia-frontend-${sha}-attempt-([1-9][0-9]{0,5})$`, 'u');
 
-/** Newest first-parent commit of `main` whose own change touches the component's release inputs, or null. */
-export function newestComponentSource(component, main, git) {
+// Keep only first-parent commits at or after the last input change for each component.
+function componentSourceRanges(main, git) {
   assert.match(main ?? '', SHA1, 'The release main is invalid');
-  for (const commit of git('rev-list', '--first-parent', main).trim().split('\n').filter(Boolean)) {
+  const ranges = { backend: [], frontend: [] };
+  const waiting = new Set(Object.keys(ranges));
+  for (const commit of git('rev-list', '--first-parent', main).trim().split('\n')) {
     const files = git(
       'diff-tree',
       '--root',
@@ -57,37 +56,42 @@ export function newestComponentSource(component, main, git) {
     )
       .split('\0')
       .filter(Boolean);
-    if (files.length > 0 && componentReleaseAffected(component, files)) return commit;
+    for (const component of waiting) {
+      ranges[component].push(commit);
+      if (files.length && componentReleaseAffected(component, files)) waiting.delete(component);
+    }
+    if (waiting.size === 0) return { backend: ranges.backend.reverse(), frontend: ranges.frontend.reverse() };
   }
-  return null;
-}
-
-export function selectComponentSources({ main, git }) {
-  const backendSource = newestComponentSource('backend', main, git);
-  const frontendSource = newestComponentSource('frontend', main, git);
-  if (!backendSource || !frontendSource) fail('SOURCE_NOT_FOUND', 'main の履歴に Backend または Frontend の入力変更がない');
-  // The same rule the consumer applies at admission.
-  assertCertifiedSources({ backendSourceSha: backendSource, frontendSourceSha: frontendSource, main, git });
-  return { backendSource, frontendSource };
+  fail('SOURCE_NOT_FOUND', 'main の履歴に Backend または Frontend の入力変更がない');
 }
 
 const newestFirst = (a, b) => Date.parse(b.created_at ?? 0) - Date.parse(a.created_at ?? 0) || b.id - a.id;
 
-async function regenerationHint({ github, source, component }) {
-  const verify = (await github.runs('verify.yml', source))
-    .filter(run => run.path === VERIFY_WORKFLOW && run.event === 'push' && run.head_branch === 'main' && run.conclusion === 'success')
-    .sort(newestFirst)[0];
-  return verify
-    ? `${component} source ${source} の認定成果物が存在しない（期限切れまたは未生成）。そのsourceのVerify run ${verify.id} を再実行する（gh run rerun ${verify.id}）と既存の release workflow が同じsourceの成果物を再生成する。完了後にこの workflow を再実行`
-    : `${component} source ${source} の成功した main push Verify run が見つからない。mainのVerifyを成功させてから再実行`;
+async function regenerationHint({ github, sources, component, context }) {
+  for (const source of sources) {
+    const verify = (await github.runs('verify.yml', source))
+      .filter(
+        run =>
+          run.path === VERIFY_WORKFLOW &&
+          run.event === 'push' &&
+          run.head_branch === 'main' &&
+          run.head_sha === source &&
+          matchesRunRepository(run, context),
+      )
+      .sort(newestFirst)[0];
+    if (verify?.conclusion === 'success')
+      return `${component} source ${source} の認定成果物が存在しない。release workflow の完了を確認し、未生成・期限切れの場合だけ Verify run ${verify.id} を再実行する（gh run rerun ${verify.id}）`;
+    if (verify)
+      return `${component} source ${source} の main push Verify run ${verify.id} が成功していない。完了と認定成果物を確認してから再実行`;
+  }
+  return `${component} の現行入力を含む保護 main の範囲（${sources[0]} 以降）に main push Verify run が見つからない`;
 }
 
 /**
  * The successful backend-release.yml publication of the Backend source. A run whose publication job did not succeed is not a
  * candidate (the change-impact gate may skip a run). `override` (the dispatch input) must be one of the candidates.
  */
-export async function resolveBackendPublisher({ github, source, context, override }) {
-  const candidates = [];
+async function findBackendPublisher({ github, source, context, override }) {
   for (const run of (await github.runs('backend-release.yml', source)).sort(newestFirst)) {
     if (
       run.path !== BACKEND_WORKFLOW ||
@@ -96,25 +100,19 @@ export async function resolveBackendPublisher({ github, source, context, overrid
       run.head_sha !== source ||
       run.status !== 'completed' ||
       run.conclusion !== 'success' ||
-      !matchesRunRepository(run, context)
+      !matchesRunRepository(run, context) ||
+      (override !== undefined && run.id !== override)
     )
       continue;
     const publication = (await github.jobs(run.id)).filter(job => job?.name === 'Publish immutable GHCR image');
-    if (publication.length === 1 && publication[0].conclusion === 'success') candidates.push(run);
+    if (publication.length === 1 && publication[0].conclusion === 'success') return run;
   }
-  if (override !== undefined) {
-    const chosen = candidates.find(run => run.id === override);
-    if (!chosen) fail('PRODUCER_MISMATCH', `指定の Backend publisher run ${override} は source ${source} の成功した公開 run ではない`);
-    return chosen;
-  }
-  if (candidates.length === 0) fail('PRODUCER_NOT_FOUND', await regenerationHint({ github, source, component: 'Backend' }));
-  return candidates[0];
+  return null;
 }
 
 /** The unexpired Frontend artifact of a successful frontend-release.yml build at the Frontend source. */
-export async function resolveFrontendArtifact({ github, source, context, override }) {
+async function findFrontendArtifact({ github, source, context, override }) {
   const pattern = FRONTEND_ARTIFACT(source);
-  const candidates = [];
   for (const run of (await github.runs('frontend-release.yml', source)).sort(newestFirst)) {
     if (
       run.path !== FRONTEND_WORKFLOW ||
@@ -132,6 +130,7 @@ export async function resolveFrontendArtifact({ github, source, context, overrid
       const match = pattern.exec(artifact.name ?? '');
       if (
         !match ||
+        (override !== undefined && artifact.id !== override) ||
         artifact.expired !== false ||
         !/^sha256:[a-f0-9]{64}$/u.test(artifact.digest ?? '') ||
         artifact.workflow_run?.id !== run.id ||
@@ -143,23 +142,39 @@ export async function resolveFrontendArtifact({ github, source, context, overrid
       } catch {
         continue;
       }
-      candidates.push({ run, artifact, attempt: Number(match[1]) });
+      return { run, artifact, attempt: Number(match[1]) };
     }
   }
-  if (override !== undefined) {
-    const chosen = candidates.find(item => item.artifact.id === override);
-    if (!chosen)
-      fail('PRODUCER_MISMATCH', `指定の Frontend artifact ${override} は Frontend source ${source} の期限内の認定 artifact ではない`);
-    return chosen;
+  return null;
+}
+
+async function resolveProducer(find, { github, sources, context, override, component }) {
+  for (const source of sources) {
+    const producer = await find({ github, source, context, override });
+    if (producer) return { source, producer };
   }
-  if (candidates.length === 0) fail('PRODUCER_NOT_FOUND', await regenerationHint({ github, source, context, component: 'Frontend' }));
-  return candidates[0];
+  if (override !== undefined)
+    fail('PRODUCER_MISMATCH', `${component} の指定 ID ${override} は現行入力に対する保護 main の認定成果物ではない`);
+  fail('PRODUCER_NOT_FOUND', await regenerationHint({ github, sources, component, context }));
 }
 
 export async function resolveBootstrapSources({ main, git, github, context, backendPublisherRunId, frontendArtifactId }) {
-  const { backendSource, frontendSource } = selectComponentSources({ main, git });
-  const backend = await resolveBackendPublisher({ github, source: backendSource, context, override: backendPublisherRunId });
-  const frontend = await resolveFrontendArtifact({ github, source: frontendSource, context, override: frontendArtifactId });
+  const sources = componentSourceRanges(main, git);
+  const { source: backendSource, producer: backend } = await resolveProducer(findBackendPublisher, {
+    github,
+    sources: sources.backend,
+    context,
+    override: backendPublisherRunId,
+    component: 'Backend',
+  });
+  const { source: frontendSource, producer: frontend } = await resolveProducer(findFrontendArtifact, {
+    github,
+    sources: sources.frontend,
+    context,
+    override: frontendArtifactId,
+    component: 'Frontend',
+  });
+  assertCertifiedSources({ backendSourceSha: backendSource, frontendSourceSha: frontendSource, main, git });
   return {
     backendSource,
     frontendSource,

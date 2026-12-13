@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { newestComponentSource, resolveBootstrapSources, SourceResolutionError, selectComponentSources } from './resolve-sources.mjs';
+import { resolveBootstrapSources, SourceResolutionError } from './resolve-sources.mjs';
 
 const context = { repository: 'yohn-jp/codexia', repositoryId: 7, ownerId: 9 };
 const repo = { id: 7, full_name: context.repository, owner: { id: 9 } };
@@ -73,20 +73,10 @@ function port({ backend = [], frontend = [], verify = [], jobs = {}, artifacts =
 const published = id => ({ [id]: [{ name: 'Publish immutable GHCR image', conclusion: 'success' }] });
 const built = id => ({ [id]: [{ name: 'Build and verify UI assets', conclusion: 'success' }] });
 
-test('docs/CI-only commits do not move the component sources: they stay the newest commits that changed their inputs', () => {
+test('the certified producers of those sources are found without any manual ID', async () => {
   const h = history();
   h.commit('docs/more.md', 'docs');
   const main = h.commit('.github/workflows/ci.yml', 'ci');
-  assert.equal(newestComponentSource('backend', main, h.git), h.backend);
-  assert.equal(newestComponentSource('frontend', main, h.git), h.frontend);
-  assert.deepEqual(selectComponentSources({ main, git: h.git }), { backendSource: h.backend, frontendSource: h.frontend });
-  const newer = h.commit('packages/api/src/more.ts', 'newer backend');
-  assert.deepEqual(selectComponentSources({ main: newer, git: h.git }), { backendSource: newer, frontendSource: h.frontend });
-});
-
-test('the certified producers of those sources are found without any manual ID', async () => {
-  const h = history();
-  const main = h.commit('docs/more.md', 'docs');
   const github = port({
     backend: [run(11, h.backend, 'backend-release.yml')],
     frontend: [run(21, h.frontend, 'frontend-release.yml')],
@@ -105,19 +95,37 @@ test('the certified producers of those sources are found without any manual ID',
   });
 });
 
+test('a batched main push uses the actual producers after both component input changes', async () => {
+  const h = history();
+  // One main ref update lands both component-changing commits and this unrelated final commit.
+  const source = h.commit('docs/batch.md', 'batch ends here');
+  const main = h.commit('docs/later.md', 'no further product change');
+  const github = port({
+    backend: [run(11, source, 'backend-release.yml')],
+    frontend: [run(21, source, 'frontend-release.yml')],
+    jobs: { ...published(11), ...built(21) },
+    artifacts: { 21: [artifact(31, source, 21)] },
+  });
+  const resolve = (main, ids = {}) => resolveBootstrapSources({ main, git: h.git, github, context, ...ids });
+  const selected = await resolve(main);
+  assert.deepEqual(selected, {
+    backendSource: source,
+    frontendSource: source,
+    backendPublisherRunId: 11,
+    frontendArtifactId: 31,
+    frontendRunId: 21,
+    frontendAttempt: 1,
+    frontendDigest: 'd'.repeat(64),
+  });
+  assert.deepEqual(await resolve(main, { backendPublisherRunId: 11, frontendArtifactId: 31 }), selected);
+  const superseded = h.commit('packages/api/src/server.ts', 'new backend inputs');
+  await assert.rejects(resolve(superseded), { code: 'PRODUCER_NOT_FOUND' });
+});
+
 test('a missing, skipped, expired, foreign or other-source producer is refused with the Verify rerun that regenerates it', async () => {
   const h = history();
   const main = h.commit('docs/more.md', 'docs');
-  const verify = [
-    {
-      id: 99,
-      path: '.github/workflows/verify.yml',
-      event: 'push',
-      head_branch: 'main',
-      conclusion: 'success',
-      created_at: '2026-12-01T00:00:00Z',
-    },
-  ];
+  const verify = [run(99, h.backend, 'verify.yml', { event: 'push' })];
   const refused = (github, message) =>
     assert.rejects(
       resolveBootstrapSources({ main, git: h.git, github, context }),

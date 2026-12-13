@@ -39,6 +39,20 @@ JS
     mount_dir="$RUNNER_TEMP/chromium-mounted"
     mountpoint -q "$mount_dir" || exit 0
     sudo umount "$mount_dir" && exit 0
+    # The disposable GitHub host can keep a read descriptor after Chromium exits.
+    # Detach only for its root observer, never for a job-owned holder or an unknown host.
+    if [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] &&
+      sudo lsof -w -Fpcu +f -- "$mount_dir" | awk '
+        function allowed() { return command ~ /^provjobd[0-9]*$/ && uid == "0" }
+        /^p/ { if (holders && !allowed()) refused = 1; holders++; command = uid = "" }
+        /^c/ { command = substr($0, 2) }
+        /^u/ { uid = substr($0, 2) }
+        END { exit !(holders && !refused && allowed()) }
+      ' &&
+      sudo umount --lazy -- "$mount_dir" && ! mountpoint -q "$mount_dir"; then
+      echo "Detached the Chromium SquashFS from the disposable runner; only the host observer retains a reference."
+      exit 0
+    fi
     # Keep the failure; name the holders (no command lines, which may carry secrets).
     set +e
     echo "::group::Chromium SquashFS holders"
