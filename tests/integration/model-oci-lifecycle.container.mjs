@@ -8,6 +8,7 @@ import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { modelRefs as MODEL_IDS } from "./model-oci-lifecycle-arguments.mjs";
 import { seedModelFixture } from "./model-postgres-fixture.mjs";
 
 const OUTPUT_DIRECTORY = "/p13-output";
@@ -19,10 +20,6 @@ const PROJECT_ID = process.env.P13_PROJECT_ID;
 const OWNER_SUBJECT = process.env.CODEXIA_OAUTH_OWNER_SUBJECT;
 const IOS_CLIENT_ID = process.env.P13_OAUTH_IOS_CLIENT;
 const execFile = promisify(execFileCallback);
-const MODEL_IDS = {
-  embedding: { id: "Xenova/multilingual-e5-small", revision: "761b726dd34fb83930e26aab4e9ac3899aa1fa78" },
-  reranker: { id: "mogolloni/bge-reranker-v2-m3-onnx", revision: "e5023553f6c47f09057da7a19cdd79ef850a4985" },
-};
 const EXPECTED_MODULES = ["story", "nlp", "diagnostics", "semantic", "speaker", "assistant", "publishing", "mcp", "search"];
 const SETTINGS_PATHS = [
   "meta/scriptorium/modules/semantic/settings.json",

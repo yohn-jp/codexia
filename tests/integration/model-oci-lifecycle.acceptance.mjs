@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { parsePostgresImage } from "../../scripts/shared/postgres-image.mjs";
-import { isRealDirectory, validateImageReference, validateModelCachePath, validateOciEngine } from "./model-oci-lifecycle-arguments.mjs";
+import { isRealDirectory, modelRefs, validateImageReference, validateModelCachePath, validateOciEngine } from "./model-oci-lifecycle-arguments.mjs";
 
 const execFile = promisify(execFileCallback);
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -17,10 +17,6 @@ const helperDirectory = dirname(fileURLToPath(import.meta.url));
 const helperFilename = join(helperDirectory, "model-oci-lifecycle.container.mjs");
 const defaultModelCache = "/tmp/codexia-model-runtime-edc033c/home/.arcadia/models";
 const modelCache = validateModelCachePath(process.env.CODEXIA_P13_MODEL_CACHE, defaultModelCache);
-const modelRefs = {
-  embedding: { id: "Xenova/multilingual-e5-small", revision: "761b726dd34fb83930e26aab4e9ac3899aa1fa78" },
-  reranker: { id: "mogolloni/bge-reranker-v2-m3-onnx", revision: "e5023553f6c47f09057da7a19cdd79ef850a4985" },
-};
 // The production image runs as UID/GID 1000 (`node`). Map the rootless
 // runner's owned private bind mounts to that identity while preserving the
 // image's configured user; bare keep-id maps the runner to its own UID instead.

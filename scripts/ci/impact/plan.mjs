@@ -83,6 +83,7 @@ export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'tests/integration/model-oci-lifecycle-arguments.mjs',
   'tests/integration/model-oci-lifecycle-arguments.test.mjs',
   'tests/integration/model-oci-lifecycle.container.mjs',
+  'tests/integration/model-oci-lifecycle.models.json',
   'tests/integration/model-postgres-fixture.mjs',
   '.github/workflows/verify.yml',
 ]);

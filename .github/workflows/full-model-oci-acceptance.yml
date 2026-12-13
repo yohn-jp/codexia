@@ -52,6 +52,7 @@ on:
       - tests/integration/model-oci-lifecycle-arguments.mjs
       - tests/integration/model-oci-lifecycle-arguments.test.mjs
       - tests/integration/model-oci-lifecycle.container.mjs
+      - tests/integration/model-oci-lifecycle.models.json
       - tests/integration/model-postgres-fixture.mjs
   workflow_dispatch:
 permissions:
@@ -110,21 +111,8 @@ jobs:
         id: model-manifest
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/p13-model-files.tsv" <<'MODEL_FILES'
-          Xenova/multilingual-e5-small	761b726dd34fb83930e26aab4e9ac3899aa1fa78	config.json	658	cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1
-          Xenova/multilingual-e5-small	761b726dd34fb83930e26aab4e9ac3899aa1fa78	tokenizer.json	17082730	0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39
-          Xenova/multilingual-e5-small	761b726dd34fb83930e26aab4e9ac3899aa1fa78	tokenizer_config.json	443	a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b
-          Xenova/multilingual-e5-small	761b726dd34fb83930e26aab4e9ac3899aa1fa78	special_tokens_map.json	167	d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7
-          Xenova/multilingual-e5-small	761b726dd34fb83930e26aab4e9ac3899aa1fa78	sentencepiece.bpe.model	5069051	cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865
-          Xenova/multilingual-e5-small	761b726dd34fb83930e26aab4e9ac3899aa1fa78	onnx/model.onnx	470268533	4aa845c27760e06e9a686b9d8b5d440eae4b6612cd09e5b522b716d3941f77ff
-          mogolloni/bge-reranker-v2-m3-onnx	e5023553f6c47f09057da7a19cdd79ef850a4985	config.json	756	acdbf9ee9fe3710ee1c275e674c6bf4367e73a50711c02e3edba038047ccd526
-          mogolloni/bge-reranker-v2-m3-onnx	e5023553f6c47f09057da7a19cdd79ef850a4985	tokenizer.json	17082900	8bf8afbfd11306bd872018c53bfdf2e160a56f8edbcf49933324404791c148d3
-          mogolloni/bge-reranker-v2-m3-onnx	e5023553f6c47f09057da7a19cdd79ef850a4985	tokenizer_config.json	1203	b87c8703482b0300d3da30e201519aa641f6a450f5eb5bf1e624afbf70c74d80
-          mogolloni/bge-reranker-v2-m3-onnx	e5023553f6c47f09057da7a19cdd79ef850a4985	special_tokens_map.json	964	8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835
-          mogolloni/bge-reranker-v2-m3-onnx	e5023553f6c47f09057da7a19cdd79ef850a4985	sentencepiece.bpe.model	5069051	cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865
-          mogolloni/bge-reranker-v2-m3-onnx	e5023553f6c47f09057da7a19cdd79ef850a4985	onnx/model.onnx	489245	ed283424d9a40dbd6fe2f3081386848a88cc8057b7ab43e02d84077d6b69ba42
-          mogolloni/bge-reranker-v2-m3-onnx	e5023553f6c47f09057da7a19cdd79ef850a4985	onnx/model.onnx_data	2271088656	9a748c82efb2079d24650c489e053dbb3c71d8acbbcf04d7b2340db66f2748f7
-          MODEL_FILES
+          jq -er '.[] | .identity as $model | .files[] | [$model.id, $model.revision, .path, .size, .sha256] | @tsv' \
+            tests/integration/model-oci-lifecycle.models.json > "$RUNNER_TEMP/p13-model-files.tsv"
           echo "digest=$(sha256sum "$RUNNER_TEMP/p13-model-files.tsv" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Restore the exact pinned model artifacts
         if: steps.reuse.outputs.eligible != 'true'
@@ -144,30 +132,33 @@ jobs:
           bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/huggingface-cli" 'huggingface_hub==0.36.0'
           mkdir -p "$CODEXIA_P13_MODEL_CACHE" "$HF_HOME"
 
-          while IFS=$'\t' read -r model revision _; do
+          manifest="$RUNNER_TEMP/p13-model-files.tsv"
+          while IFS=$'\t' read -r model revision; do
             destination="$CODEXIA_P13_MODEL_CACHE/$model/$revision"
+            mapfile -t files < <(awk -F '\t' -v id="$model" -v rev="$revision" '$1 == id && $2 == rev {print $3}' "$manifest")
+            test "${#files[@]}" -gt 0
             "$RUNNER_TEMP/huggingface-cli/bin/hf" download "$model" \
               --revision "$revision" \
               --local-dir "$destination" \
-              --include \
-                config.json tokenizer.json tokenizer_config.json special_tokens_map.json \
-                sentencepiece.bpe.model onnx/model.onnx onnx/model.onnx_data \
+              --include "${files[@]}" \
               --max-workers 4
-          done < <(cut -f1,2 "$RUNNER_TEMP/p13-model-files.tsv" | sort -u)
+          done < <(cut -f1,2 "$manifest" | sort -u)
       - name: Expose the pinned tokenizer at the configured local model path
         if: steps.reuse.outputs.eligible != 'true'
         env:
           CODEXIA_P13_MODEL_CACHE: ${{ runner.temp }}/codexia-p13-model-cache
         run: |
           set -euo pipefail
-          model='Xenova/multilingual-e5-small'
-          revision='761b726dd34fb83930e26aab4e9ac3899aa1fa78'
+          manifest=tests/integration/model-oci-lifecycle.models.json
+          model_identity=$(jq -er '.embedding.identity | [.id, .revision] | @tsv' "$manifest")
+          IFS=$'\t' read -r model revision <<< "$model_identity"
           model_root="$CODEXIA_P13_MODEL_CACHE/$model"
           pinned_root="$model_root/$revision"
-          for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model; do
+          tokenizer_files=$(jq -er '.embedding.files[].path | select(contains("/") | not)' "$manifest")
+          while IFS= read -r file; do
             test -s "$pinned_root/$file"
             ln -sfn "$revision/$file" "$model_root/$file"
-          done
+          done <<< "$tokenizer_files"
       - name: Fail on missing or altered model cache files
         if: steps.reuse.outputs.eligible != 'true'
         env:
@@ -184,17 +175,6 @@ jobs:
             printf '%s  %s\n' "$expected_sha" "$artifact"
           done < "$manifest" > "$RUNNER_TEMP/p13-model-checksums.txt"
           sha256sum --check --strict "$RUNNER_TEMP/p13-model-checksums.txt"
-          for identity in \
-            'Xenova/multilingual-e5-small 761b726dd34fb83930e26aab4e9ac3899aa1fa78' \
-            'mogolloni/bge-reranker-v2-m3-onnx e5023553f6c47f09057da7a19cdd79ef850a4985'; do
-            read -r model revision <<< "$identity"
-            for source in tests/integration/model-oci-lifecycle.acceptance.mjs tests/integration/model-oci-lifecycle.container.mjs; do
-              grep -Fq "id: \"$model\", revision: \"$revision\"" "$source" || {
-                echo "Pinned model identity differs from $source: $model@$revision" >&2
-                exit 1
-              }
-            done
-          done
           printf 'Verified %s pinned real model files outside the checkout.\n' "$(wc -l < "$RUNNER_TEMP/p13-model-files.tsv")"
       - name: Save only the checksum-verified pinned model cache
         if: success() && steps.model-cache.outputs.cache-hit != 'true' && steps.reuse.outputs.eligible != 'true'
