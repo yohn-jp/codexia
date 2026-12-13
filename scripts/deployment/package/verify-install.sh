@@ -25,7 +25,7 @@ if [[ "$MODE" == expect-reject ]]; then
   grep -q "Ubuntu 26.04 amd64 専用" /logs/reject.log
   exit 0
 fi
-echo "ops ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/ops
+echo "ops ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/ops && chmod 0440 /etc/sudoers.d/ops
 locked_apt install "$deb" >/logs/install.log 2>&1
 [[ "$(dpkg-query -W -f="\${db:Status-Abbrev}" codexia-bootstrap)" == "ii " ]]
 dpkg --verify codexia-bootstrap
