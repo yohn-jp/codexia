@@ -33,6 +33,7 @@ import {
   type RevisionId,
 } from '@codexia/persistence-contracts';
 import { z } from 'zod';
+import { httpContract } from './http-contract.js';
 
 /**
  * Portable author-owned current-state exchange, not a PostgreSQL/WAL backup.
@@ -44,7 +45,24 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const id = z.string().regex(UUID);
 const nonEmpty = z.string().min(1).max(512);
 const jsonObject = z.record(z.string(), z.unknown());
-const bounded = <T extends z.ZodTypeAny>(schema: T, limit: number) => z.array(schema).max(limit);
+// The portable wire models own collection limits; Zod still normalizes property
+// order for the historical receipt digest and validates the retained records.
+function archiveArrayLimits(model: string) {
+  const schema = httpContract.schemas.find(({ $id }) => $id === `urn:codexia:http-contract:${model}`);
+  const properties = schema?.properties as Record<string, { maxItems?: number }> | undefined;
+  return (property: string): number => {
+    const limit = properties?.[property]?.maxItems;
+    if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0) {
+      throw new Error(`Missing portable archive array bound: ${model}.${property}`);
+    }
+    return limit;
+  };
+}
+
+const archiveLimit = archiveArrayLimits('WorkArchiveExport');
+const knowledgeLimit = archiveArrayLimits('WorkArchiveExportKnowledge');
+const evidenceLimit = archiveArrayLimits('WorkArchiveExportEvidence');
+const unresolvedLimit = archiveArrayLimits('WorkArchiveExportUnresolvedEvidence');
 const documentSchema = z
   .object({
     id,
@@ -127,9 +145,9 @@ const assertionEvidenceSchema = z
   .strict();
 export const unresolvedSchema = z
   .object({
-    anchors: bounded(anchorSchema, 20000),
-    mentions: bounded(mentionSchema, 40000),
-    assertionEvidence: bounded(assertionEvidenceSchema, 40000),
+    anchors: z.array(anchorSchema).max(unresolvedLimit('anchors')),
+    mentions: z.array(mentionSchema).max(unresolvedLimit('mentions')),
+    assertionEvidence: z.array(assertionEvidenceSchema).max(unresolvedLimit('assertionEvidence')),
   })
   .strict();
 const moduleRecordSchema = z.object({ moduleId: nonEmpty, key: nonEmpty, value: jsonObject }).strict();
@@ -139,25 +157,25 @@ export const workArchiveSchema = z
   .object({
     format: z.literal(WORK_ARCHIVE_FORMAT),
     project: z.object({ title: nonEmpty, settings: jsonObject }).strict(),
-    documents: bounded(documentSchema, 999),
+    documents: z.array(documentSchema).max(archiveLimit('documents')),
     knowledge: z
       .object({
-        nodes: bounded(nodeSchema, 999),
-        aliases: bounded(aliasSchema, 10000),
-        relations: bounded(relationSchema, 10000),
+        nodes: z.array(nodeSchema).max(knowledgeLimit('nodes')),
+        aliases: z.array(aliasSchema).max(knowledgeLimit('aliases')),
+        relations: z.array(relationSchema).max(knowledgeLimit('relations')),
       })
       .strict(),
     evidence: z
       .object({
-        anchors: bounded(anchorSchema, 10000),
-        mentions: bounded(mentionSchema, 40000),
-        assertions: bounded(assertionSchema, 999),
-        assertionEvidence: bounded(assertionEvidenceSchema, 40000),
+        anchors: z.array(anchorSchema).max(evidenceLimit('anchors')),
+        mentions: z.array(mentionSchema).max(evidenceLimit('mentions')),
+        assertions: z.array(assertionSchema).max(evidenceLimit('assertions')),
+        assertionEvidence: z.array(assertionEvidenceSchema).max(evidenceLimit('assertionEvidence')),
         unresolved: unresolvedSchema,
       })
       .strict(),
-    moduleRecords: bounded(moduleRecordSchema, 10000),
-    omittedRecords: bounded(z.string().max(1024), 10000),
+    moduleRecords: z.array(moduleRecordSchema).max(archiveLimit('moduleRecords')),
+    omittedRecords: z.array(z.string().max(1024)).max(archiveLimit('omittedRecords')),
   })
   .strict();
 
