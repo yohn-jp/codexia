@@ -443,13 +443,13 @@ TITLE: 標準コマンドによる導入（.deb）
 [TEXT]
 MID: ad0f2026120500000000000000000002
 STATEMENT: >>>
-**採用決定（CLI-15）。** 運用者は、独立に確認したSSH接続で、公開Releaseの署名付き `.deb` を公式ツールの標準コマンドで取得・検証・導入し、`sudo codexia-bootstrap run` で対話Bootstrapまで進む。独自のインストーラー・導入スクリプト・ラッパーCLIはReleaseにも本体にも持たない（操作手順は `scripts/deployment/local/README.md` に置く）。`git clone`、認定SHAの転記、依存導入を運用者に実行させない。署名検証の契約・認可・承認・配備判断は `bootstrap.mjs` とAdmissionが所有する。手順の簡潔さのために安全保証を省略したり、独自インストーラーで包んだりしない。
+**採用決定（CLI-15）。** 運用者は、独立に確認したSSH接続で、[LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APTパッケージ配布正本] に従い標準APTで `codexia-bootstrap` を導入し、`sudo codexia-bootstrap run` で対話Bootstrapまで進む。独自インストーラー・導入スクリプト・ラッパーCLIは設けない。操作手順は `scripts/deployment/local/README.md` を参照する。`git clone`、認定SHAの転記、依存導入を運用者に実行させない。
 
 **起動条件。** `sudo codexia-bootstrap run` は、`sudo` 経由のrootで、`SUDO_USER` がroot・サービスアカウント `codexia` ではない運用者であること、Ubuntu 26.04 x86-64であること、承認と入力のため端末（`/dev/tty`）を読めることを要する。満たさなければ何も変更せず停止する。サービスアカウントが未作成の空VMでも到達できる。`--repository <owner>/codexia` は必須で、資格を含むURLや別hostを受け付けない。`--release-tag deployment-vX.Y.Z` は署名済み製品配備Manifestの指定である。
 
-**信頼境界。** `.deb` とAttestationは匿名で取得し、導入前に `gh attestation verify` で、対象repository、署名workflow（mainの `bootstrap-package-release.yml`）、Releaseのtagが指すcommitと一致するsource SHA（運用者がReleaseページで独立に確認する）、自己ホストRunnerの拒否、artifact digestを照合する。repository ID・owner IDは検証出力（証明書の値）を運用者が独立に確認した値と照合する。この認定はBootstrap CLIの配布だけを対象とし、製品配備の認定は署名済み製品配備Manifestと既存Admissionが別に行う。`gh` の信頼はUbuntuアーカイブの署名に置き、導入済みのものは更新も削除もしない。照合に失敗した成果物、別repositoryの成果物、未認定の成果物はaptへ渡さない。root権限で実行するのは、検証済みの `.deb` を渡したapt/dpkgと、同梱の固定版補助コードだけである。
+**信頼境界。** APT登録・取得・署名検証・公開側のexact-source認定、および更新・削除と配備との相互排他の利用者契約は [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APTパッケージ配布正本] を参照する。パッケージの信頼は、署名済み製品配備Manifestと既存Admissionによる別個の配備認定を代替しない。
 
-**処理順（各段階は再実行しても安全）。** (1) 取得と検証（副作用がなく、排他の必須対象にしない）。(2) 検証した同じ `.deb` をaptへ渡す導入。サービスアカウントまたはhost.lockが未作成の初回は競合する配備が存在し得ないため排他なしで進み、更新・削除・再導入は標準の `flock` で既存のhost.lockを保持した状態でaptを実行する。稼働中の配備が保持していれば何も変えず終了コード75で停止する。排他を介さない直接のapt/dpkgはpreinst/prermのガードが拒否する。(3) `sudo codexia-bootstrap run` の既存の特権起動境界が、承認前には何も変更せずに起動前提を準備する。sudoがsudo-rsの場合だけsudo.wsへの切替、サービスアカウントが無い場合だけ作成を、それぞれ明示承認の後に行い、契約のuid/gid・名前が他の主体に使われていれば変更せず停止する。続けて実行時ディレクトリに必要なlingerと固定版Ansible（既存の `python-env.sh`）を用意し、他のホスト構成は既存のAnsible R4へ委ねる。(4) 非特権のBootstrapを起動する。未指定の公開origin・管理hostname等は対話で聞く。Ctrl+C・SIGTERM・SIGHUP・SSH切断では既存の中断契約で停止する。同じ手順の再実行で再観測して続行する。
+**処理順（各段階は再実行しても安全）。** (1) APT配布正本に従い登録・導入する。この時点では配備しない。(2) `sudo codexia-bootstrap run` の既存の特権起動境界が、承認前には何も変更せずに起動前提を準備する。sudoがsudo-rsの場合だけsudo.wsへの切替、サービスアカウントが無い場合だけ作成を、それぞれ明示承認の後に行い、契約のuid/gid・名前が他の主体に使われていれば変更せず停止する。続けて実行時ディレクトリに必要なlingerと固定版Ansible（既存の `python-env.sh`）を用意し、他のホスト構成は既存のAnsible R4へ委ねる。(3) 非特権のBootstrapを起動する。未指定の公開origin・管理hostname等は対話で聞く。Ctrl+C・SIGTERM・SIGHUP・SSH切断では既存の中断契約で停止する。同じ手順の再実行で再観測して続行する。
 
 **秘匿と非変更。** 導入手順自身は資格・秘密・OAuth codeを扱わず、ログ・引数・履歴へ出さない。運用者のHOME・CWDに依存して秘密を探さない。sshd・authorized_keys・firewall・既存unit・データ・sudoersを変更しない。
 <<<
