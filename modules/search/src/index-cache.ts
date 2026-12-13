@@ -278,7 +278,7 @@ export class SnapshotIndexCache {
     if (bytes > MAX_INDEX_BYTES) throw Object.assign(new Error("Search index exceeds its bounded memory budget"), { code: "search_index_limit" });
     checkAborted(signal);
     if (generation !== this.generation) throw Object.assign(new Error("Search cache was closed"), { code: "job_cancelled" });
-    const entry: IndexedSnapshot = { key, snapshot, documents, revisions: new Map(revisions.map(({ path, revision }) => [path, revision!])), revisionList: revisions, bytes };
+    const entry: IndexedSnapshot = { key, snapshot, documents, revisions: new Map(revisions.flatMap(({ path, revision }) => (revision ? [[path, revision] as const] : []))), revisionList: revisions, bytes };
     this.rememberIndex(key, entry);
     this.rememberPaths(key, new Set(revisions.map(({ path }) => path)));
     return entry;

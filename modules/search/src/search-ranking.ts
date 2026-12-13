@@ -31,7 +31,7 @@ export function lexicalTokens(value: string): string[] {
     const token = match[0];
     if (/^[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+$/u.test(token)) {
       const chars = Array.from(token);
-      if (chars.length === 1) output.add(chars[0]!);
+      if (chars.length === 1) output.add(token);
       for (let index = 0; index < chars.length - 1; index += 1) output.add(chars.slice(index, index + 2).join(""));
     } else output.add(token);
   }
@@ -143,6 +143,6 @@ export function searchTerms(
     hits.push({ kind: "term", path: term.targetPath, title: term.canonical, revision, score: exact ? 1_000 : prefix ? 500 : 250,
       snippet: term.aliases.length ? `別名: ${term.aliases.join("、")}` : "", termId: term.id, aliases: [...term.aliases] });
   }
-  return hits.sort((left, right) => right.score - left.score || left.title.localeCompare(right.title) || left.termId!.localeCompare(right.termId!));
+  return hits.sort((left, right) => right.score - left.score || left.title.localeCompare(right.title) || (left.termId ?? '').localeCompare(right.termId ?? ''));
 }
 

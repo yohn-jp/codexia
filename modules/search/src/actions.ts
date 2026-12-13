@@ -105,7 +105,11 @@ export function createSearchActions(moduleContext: ModuleContext, indexes: Snaps
     if (cached) return cached;
     const pending = readRegistry(reader).then(({ registry }) => registry);
     registries.set(key, pending);
-    while (registries.size > 4) registries.delete(registries.keys().next().value!);
+    while (registries.size > 4) {
+      const oldest = registries.keys().next();
+      if (oldest.done) break;
+      registries.delete(oldest.value);
+    }
     void pending.catch(() => { if (registries.get(key) === pending) registries.delete(key); });
     return pending;
   };
@@ -230,7 +234,8 @@ export function createSearchActions(moduleContext: ModuleContext, indexes: Snaps
       const { registry, revision } = await readRegistry(context.reader);
       const existing = registry.terms.find((term) => term.id === input.id);
       const ref=registry.knowledgeReferences?.find(ref=>`knowledge-${ref.knowledgeId}`===input.id);
-      if (!existing&&!ref) throw Object.assign(new Error("Search term was not found"), { code: "term_not_found" });
+      const canonical = existing?.canonical ?? ref?.knowledgeId;
+      if (canonical === undefined) throw Object.assign(new Error("Search term was not found"), { code: "term_not_found" });
       const next = parseTermRegistry({ ...registry, terms: registry.terms.filter((term) => term.id !== input.id),knowledgeReferences:(registry.knowledgeReferences??[]).filter(item=>item!==ref) });
       const content = `${JSON.stringify(next, null, 2)}\n`;
       const operation: ChangeOperation = {
@@ -239,11 +244,11 @@ export function createSearchActions(moduleContext: ModuleContext, indexes: Snaps
         baseProjectVersion: context.reader.snapshot.projectVersion,
         effect: "settings", reads: [{ path: TERM_REGISTRY_PATH, revision }],
         writes: [{ path: TERM_REGISTRY_PATH, revision, content }],
-        message: `Remove terminology entry: ${(existing?.canonical??ref!.knowledgeId)}`,
+        message: `Remove terminology entry: ${canonical}`,
       };
       const proposal = await context.propose([operation], [{
         id: randomUUID(), snapshot: context.reader.snapshot, module: "search", kind: "term_registry_remove",
-        paths: [{ path: TERM_REGISTRY_PATH, revision }], details: { termId: input.id, canonical: existing?.canonical ?? ref!.knowledgeId },
+        paths: [{ path: TERM_REGISTRY_PATH, revision }], details: { termId: input.id, canonical },
       }]);
       registries.delete(snapshotKey(context.reader.snapshot));
       return { ok: true, snapshot: context.reader.snapshot, data: { removed: input.id, proposal } } as ActionResult;

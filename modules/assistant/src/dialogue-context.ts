@@ -252,8 +252,8 @@ function parseListItem(value: string): { term: string; description: string } {
 
 function parseBodyTextToBlocks(value: string): NotesBlock[] {
   const lines = value.split('\n');
-  while (lines.length && !lines[0]!.trim()) lines.shift();
-  while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
+  while (lines.length && !lines[0]?.trim()) lines.shift();
+  while (lines.length && !lines.at(-1)?.trim()) lines.pop();
   const blocks: NotesBlock[] = [];
   let chunk: string[] = [];
   const flushChunk = () => {
@@ -285,7 +285,7 @@ function parseBodyTextToBlocks(value: string): NotesBlock[] {
         listType = nextType;
       }
       const match = step ?? definition;
-      if (match) items.push(parseListItem(match[1]!));
+      if (match) items.push(parseListItem(match[1] ?? ''));
     }
     flushProse();
     flushList();

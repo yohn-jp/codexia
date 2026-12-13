@@ -687,7 +687,10 @@ async function speakerDialogueList(
   } else {
     const ids = await orderedSceneIds(context);
     const sceneById = new Map(scenes.map(item => [item.scene.id, item]));
-    selectedScenes = ids.flatMap(id => (sceneById.has(id) ? [sceneById.get(id)!] : []));
+    selectedScenes = ids.flatMap(id => {
+      const found = sceneById.get(id);
+      return found ? [found] : [];
+    });
   }
 
   const minRank = CONFIDENCE_RANK[input.minConfidence];

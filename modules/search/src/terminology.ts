@@ -136,8 +136,9 @@ function normalizeWithOffsets(text: string): NormalizedText {
   const ends: number[] = [];
   for (const segment of segmenter.segment(decomposed.join(''))) {
     const end = segment.index + segment.segment.length;
-    const startOffset = sourceStarts[segment.index]!;
-    const endOffset = sourceEnds[end - 1]!;
+    const startOffset = sourceStarts[segment.index];
+    const endOffset = sourceEnds[end - 1];
+    if (startOffset === undefined || endOffset === undefined) throw new TypeError('Normalized text offsets do not cover every segment');
     const normalizedLength = segment.segment.normalize('NFC').toLowerCase().length;
     for (let index = 0; index < normalizedLength; index += 1) {
       starts.push(startOffset);
@@ -182,8 +183,10 @@ export function resolveTermSpans(text: string, terms: readonly ResolutionTerm[],
       aliases.set(normalized, matches);
     }
   }
-  const candidates: Array<{ start: number; end: number; alias: string; terms: ResolutionTerm[]; ambiguous: boolean }> = [];
+  const candidates: Array<{ start: number; end: number; alias: string; primary: ResolutionTerm; terms: ResolutionTerm[]; ambiguous: boolean }> = [];
   for (const [normalized, entries] of aliases) {
+    const [first] = entries;
+    if (!first) continue;
     let at = normalizedText.value.indexOf(normalized);
     while (at !== -1) {
       const last = at + normalized.length;
@@ -193,7 +196,8 @@ export function resolveTermSpans(text: string, terms: readonly ResolutionTerm[],
         candidates.push({
           start,
           end,
-          alias: entries[0]!.alias,
+          alias: first.alias,
+          primary: first.term,
           terms: entries.map(({ term }) => term),
           ambiguous: entries.some(entry => entry.ambiguous),
         });
@@ -206,7 +210,7 @@ export function resolveTermSpans(text: string, terms: readonly ResolutionTerm[],
       right.end - right.start - (left.end - left.start) ||
       left.start - right.start ||
       left.alias.localeCompare(right.alias) ||
-      left.terms[0]!.id.localeCompare(right.terms[0]!.id),
+      left.primary.id.localeCompare(right.primary.id),
   );
   const spans: TermSpan[] = [];
   const ambiguities: AmbiguousTermSpan[] = [];
@@ -217,8 +221,8 @@ export function resolveTermSpans(text: string, terms: readonly ResolutionTerm[],
     accepted.push({ start: match.start, end: match.end });
     const termIds = [...new Set(match.terms.map(term => term.id))].sort();
     if (termIds.length > 1 || match.ambiguous) ambiguities.push({ start: match.start, end: match.end, alias: match.alias, termIds });
-    else if (match.terms[0]!.candidateOnly) unresolved.push({ start: match.start, end: match.end, termId: termIds[0]! });
-    else spans.push({ start: match.start, end: match.end, termId: termIds[0]!, targetPath: match.terms[0]!.targetPath });
+    else if (match.primary.candidateOnly) unresolved.push({ start: match.start, end: match.end, termId: match.primary.id });
+    else spans.push({ start: match.start, end: match.end, termId: match.primary.id, targetPath: match.primary.targetPath });
   }
   spans.sort((left, right) => left.start - right.start || left.end - right.end);
   ambiguities.sort((left, right) => left.start - right.start || left.end - right.end);

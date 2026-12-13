@@ -26,7 +26,7 @@ export function loadPromptTemplate(name: string): Promise<PromptTemplate> {
     if (raw === undefined) throw lastError ?? new Error(`Prompt asset ${filename} is unavailable`);
     const frontMatter = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n/.exec(raw);
     if (!frontMatter) throw new TypeError(`Prompt asset ${filename} has no versioned front matter`);
-    const version = /^version:\s*([^\r\n]+)\s*$/m.exec(frontMatter[1]!)?.[1]?.trim();
+    const version = /^version:\s*([^\r\n]+)\s*$/m.exec(frontMatter[1] ?? '')?.[1]?.trim();
     const body = raw.slice(frontMatter[0].length).trim();
     if (!version || !body) throw new TypeError(`Prompt asset ${filename} is missing a version or prompt body`);
     return { version, body };
@@ -38,8 +38,9 @@ export function loadPromptTemplate(name: string): Promise<PromptTemplate> {
 export async function renderPromptTemplate(name: string, values: Record<string, string>): Promise<PromptTemplate> {
   const template = await loadPromptTemplate(name);
   const body = template.body.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => {
-    if (!(key in values)) throw new TypeError(`Prompt ${name} is missing template value ${key}`);
-    return values[key]!;
+    const value = values[key];
+    if (value === undefined) throw new TypeError(`Prompt ${name} is missing template value ${key}`);
+    return value;
   });
   return { version: template.version, body };
 }

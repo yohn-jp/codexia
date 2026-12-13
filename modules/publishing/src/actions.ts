@@ -23,6 +23,8 @@ function object(value: unknown, label = "input"): RecordValue {
   return value as RecordValue;
 }
 
+function string(value: unknown, label: string): string;
+function string(value: unknown, label: string, optional: boolean): string | undefined;
 function string(value: unknown, label: string, optional = false): string | undefined {
   if (optional && value === undefined) return undefined;
   if (typeof value !== "string") throw new Error(`${label} must be a string`);
@@ -107,7 +109,7 @@ function parseEpisodeInput(value: unknown): { episodes: unknown[] } {
 function parseShareCreateInput(value: unknown): { scope: ShareScope; label?: string; expiresInHours?: number } {
   const data = object(value);
   if (data.kind !== "volume" && data.kind !== "chapter" && data.kind !== "scene") throw new Error("kind must be volume, chapter, or scene");
-  const id = string(data.id, "id")!;
+  const id = string(data.id, "id");
   if (!id.trim()) throw new Error("A share scope ID is required");
   const label = string(data.label, "label", true);
   const expiresInHours = data.expiresInHours === undefined ? undefined : Number(data.expiresInHours);
@@ -117,7 +119,7 @@ function parseShareCreateInput(value: unknown): { scope: ShareScope; label?: str
 
 function parseShareRevokeInput(value: unknown): { id: string } {
   const data = object(value);
-  const id = string(data.id, "id")!;
+  const id = string(data.id, "id");
   if (!id.trim()) throw new Error("A share grant ID is required");
   return { id };
 }
@@ -212,18 +214,21 @@ export function createPublishingActions(): ModuleAction[] {
   actions.push(defineAction(valueSchema(parseShareRevokeInput), "publishing.shares.revoke", "propose", async (input, context) => {
     const existing = await readShareGrants(context);
     const index = existing.grants.findIndex((grant) => grant.id === input.id);
-    if (index < 0) throw new Error("Share grant not found");
-    const prior = existing.grants[index]!;
+    const prior = existing.grants[index];
+    if (!prior) throw new Error("Share grant not found");
+    let revokedAt = prior.revokedAt;
     if (!prior.revokedAt) {
-      existing.grants[index] = {
+      const revoked = {
         ...prior,
         grantVersion: prior.grantVersion + 1,
         revocationVersion: prior.revocationVersion + 1,
         revokedAt: new Date().toISOString(),
       };
+      existing.grants[index] = revoked;
+      revokedAt = revoked.revokedAt;
     }
     const changeSet = await proposeShareGrants(context, existing.grants, existing.version);
-    return { id: input.id, revokedAt: existing.grants[index]!.revokedAt, proposalId: changeSet.id, changeSet, activation: "Revocation reaches public readers after the change is approved and applied." };
+    return { id: input.id, revokedAt, proposalId: changeSet.id, changeSet, activation: "Revocation reaches public readers after the change is approved and applied." };
   }));
 
   return actions;

@@ -217,8 +217,9 @@ function useScopeIds(tree: ProjectTree | null) {
   const [volumeId, setVolumeId] = useState('');
   const [chapterId, setChapterId] = useState('');
   useEffect(() => {
-    if (!tree?.volumes.length) return;
-    setVolumeId(prior => (tree.volumes.some(item => item.id === prior) ? prior : tree.volumes[0]!.id));
+    const firstVolume = tree?.volumes[0];
+    if (!tree || !firstVolume) return;
+    setVolumeId(prior => (tree.volumes.some(item => item.id === prior) ? prior : firstVolume.id));
   }, [tree]);
   const volume = tree?.volumes.find(item => item.id === volumeId);
   useEffect(() => {

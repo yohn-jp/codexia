@@ -44,7 +44,7 @@ function notesBlocksFromText(text: string): NotesBlock[] {
     flushParagraph();
     if (listType !== type) flushList();
     listType = type;
-    const content = (step ?? definition)![1];
+    const content = (step ?? definition)?.[1] ?? '';
     const colon = content.search(/[：:]/);
     if (colon < 0) items.push({ term: "", description: content.trim() });
     else items.push({ term: content.slice(0, colon).trim().replace(/^\*\*(.*)\*\*$/, "$1").trim(), description: content.slice(colon + 1).trim() });

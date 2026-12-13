@@ -144,9 +144,10 @@ function createTellToShowSuggestion(
   const hasTellExpression = TELL_TO_SHOW_REPLACEMENTS.some(([pattern]) =>
     new RegExp(pattern.source, pattern.flags.replace("g", "")).test(sentence),
   );
-  if (corpusActionDescriptions.length > 0 && hasTellExpression) {
+  const [firstAction] = corpusActionDescriptions;
+  if (firstAction !== undefined && hasTellExpression) {
     return {
-      text: corpusActionDescriptions[0]!,
+      text: firstAction,
       rationale: "自作品コーパスにある所作描写を、tell→show の参考候補として提示します。",
       source: "corpus",
     };

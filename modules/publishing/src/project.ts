@@ -200,8 +200,9 @@ export async function readPublishingProjectFromCore(
   }));
   const rootScenes: PublishingScene[] = [];
   for (const document of sceneDocuments.values()) {
-    if (seenSceneIds.has(document.id) || !isRootScene(document)) continue;
-    rootScenes.push({ ...sceneMetadata.get(document.id)!, volumeId: "", chapterId: "" });
+    const metadata = sceneMetadata.get(document.id);
+    if (!metadata || seenSceneIds.has(document.id) || !isRootScene(document)) continue;
+    rootScenes.push({ ...metadata, volumeId: "", chapterId: "" });
   }
   const project = { title: hierarchy.title, ...(subtitle ? { subtitle } : {}), volumes, rootScenes: rootScenes.sort(compareOrdered) };
   if (includeManuscripts) await loadPublishingSceneBodies(reader, collectPublishingScenes(project, scope, id));

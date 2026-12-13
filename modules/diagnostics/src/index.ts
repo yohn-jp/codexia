@@ -846,10 +846,11 @@ async function checkPlotSemanticsAction(value: unknown, context: ModuleActionCon
       throw Object.assign(new Error('Scene manuscript path does not identify a canonical scene body'), { code: 'invalid_path' });
     text = splitManuscriptMarkdown(file.content).body.trim();
   }
+  const bodyText: string = text;
   return withTokenizer(moduleContext, context.signal, async tokenizer => {
     const [goal, body, plotLexicon] = await Promise.all([
       tokenizer.analyze(goalConflictText, context.reader.snapshot, context.signal),
-      tokenizer.analyze(text!, context.reader.snapshot, context.signal),
+      tokenizer.analyze(bodyText, context.reader.snapshot, context.signal),
       loadPlotLexiconConfig(context.reader),
     ]);
     const workerInput: PlotSemanticWorkerInput = { goalTokens: goal.tokens, bodyTokens: body.tokens, plotLexicon };

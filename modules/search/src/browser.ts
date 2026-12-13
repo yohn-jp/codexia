@@ -184,9 +184,10 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
         item.append(element("small", `${path} · ${available ? "参照可能" : "参照先がありません"}`));
         if (available && context.navigateDocument) {
           const open = button(`用語「${name}」の参照先を開く`);
+          const navigateDocument = context.navigateDocument;
           const onOpen = () => {
             if (context.signal.aborted) return;
-            void context.navigateDocument!(path).catch((error) => { if (!context.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
+            void navigateDocument.call(context, path).catch((error) => { if (!context.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
           };
           open.addEventListener("click", onOpen);
           cleanup.push(() => open.removeEventListener("click", onOpen));
