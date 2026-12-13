@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parsePostgresImage } from '../../shared/postgres-image.mjs';
@@ -7,6 +8,7 @@ import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const POLICY_FILE = 'docs/architecture/DEPENDENCY-POLICY.sdoc';
 const MARKER = 'codexia-renovate-config-v1';
+const requireEvidence = createRequire(new URL('../../ci/evidence/package.json', import.meta.url));
 const REQUIRED_SOURCES = [
   'pnpm-workspace.yaml',
   '.github/workflows/actions.lock',
@@ -72,22 +74,6 @@ function trackedFiles() {
     .filter(Boolean);
 }
 
-function catalogEntries() {
-  const result = { production: {}, development: {} };
-  let section = '';
-  for (const line of load('pnpm-workspace.yaml').split(/\r?\n/)) {
-    const heading = line.match(/^  (production|development):\s*$/);
-    if (heading) {
-      section = heading[1];
-      continue;
-    }
-    if (section && /^\S/.test(line)) section = '';
-    const value = line.match(/^    ['"]?([^'":]+)['"]?:\s*([^\s#]+)/);
-    if (section && value) result[section][value[1]] = value[2];
-  }
-  return result;
-}
-
 function matchesRule(rule, name) {
   return (rule.matchPackageNames ?? []).some(
     pattern => pattern === name || (pattern.endsWith('/**') && name.startsWith(pattern.slice(0, -2))),
@@ -100,7 +86,7 @@ function namedVersion(source, pattern, label) {
   return match[1];
 }
 
-function supplyChainPins() {
+function supplyChainPins(sharpOverride) {
   const python = 'scripts/shared/python-env.sh';
   const oras = 'scripts/ci/browser/install-oras.sh';
   const toolchainPath = 'packages/persistence-postgres/tests/db-contract/toolchain.json';
@@ -154,16 +140,14 @@ function supplyChainPins() {
   const squashfs = namedVersion(browser, /reference:\s*'(ghcr\.io\/[^']+@sha256:[0-9a-f]{64})'/, 'SquashFS');
   add(browser, 'chromium', chromiumDigest, 'oci');
   add(browser, 'chromium-squashfs', squashfs, 'oci');
-  add(
-    'pnpm-workspace.yaml',
-    'sharp-override',
-    namedVersion('pnpm-workspace.yaml', /["']?@huggingface\/transformers>sharp["']?:\s*(\d+\.\d+\.\d+)/, 'sharp override'),
-    'supply',
-  );
+  if (typeof sharpOverride !== 'string' || !/^\d+\.\d+\.\d+$/.test(sharpOverride)) {
+    throw new Error('Missing exact sharp override version in pnpm-workspace.yaml');
+  }
+  add('pnpm-workspace.yaml', 'sharp-override', sharpOverride, 'supply');
   return pins;
 }
 
-function nonJavaScriptPins(paths) {
+function nonJavaScriptPins(paths, actions, sharpOverride) {
   const pins = [];
   const add = (source, name, version, family) => pins.push({ source, name, version, family });
   for (const path of paths) {
@@ -185,10 +169,11 @@ function nonJavaScriptPins(paths) {
       }
     }
   }
-  const actions = load('.github/workflows/actions.lock');
-  const dependencySection = actions.slice(actions.indexOf('\ndependencies:\n') + '\ndependencies:\n'.length);
-  for (const match of dependencySection.matchAll(/^    '([^']+)':\r?\n        ref: '([^']+)'/gm)) {
-    add('.github/workflows/actions.lock', match[1], match[2], 'github-actions');
+  for (const [name, dependency] of Object.entries(actions.dependencies)) {
+    if (typeof dependency?.ref !== 'string' || !dependency.ref) {
+      throw new Error(`Missing ref for GitHub Actions dependency: ${name}`);
+    }
+    add('.github/workflows/actions.lock', name, dependency.ref, 'github-actions');
   }
   const supply = JSON.parse(load('deploy/opentofu/supply/manifest.json'));
   for (const field of ['opentofu', 'cloudflareProvider', 'cosignTool']) {
@@ -197,7 +182,7 @@ function nonJavaScriptPins(paths) {
   const root = JSON.parse(load('package.json'));
   add('package.json', 'pnpm', root.packageManager, 'toolchain');
   add('package.json', 'node', root.engines?.node ?? 'unknown', 'toolchain');
-  return [...pins, ...supplyChainPins()].sort((a, b) => a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
+  return [...pins, ...supplyChainPins(sharpOverride)].sort((a, b) => a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
 }
 
 export function dependencyInventory() {
@@ -206,7 +191,10 @@ export function dependencyInventory() {
   for (const path of REQUIRED_SOURCES) {
     if (!existing.has(path)) throw new Error('Untracked dependency source: ' + path);
   }
-  const catalog = catalogEntries();
+  const { parse } = requireEvidence('yaml');
+  const workspace = parse(load('pnpm-workspace.yaml'));
+  const catalog = workspace.catalogs;
+  const actions = parse(load('.github/workflows/actions.lock'));
   const rules = canonicalRenovateConfig().packageRules;
   const entries = [];
   const manifests = paths.filter(path => path === 'package.json' || path.endsWith('/package.json'));
@@ -259,7 +247,7 @@ export function dependencyInventory() {
     directDeclarationCount: entries.length,
     uniqueExternalPackages: new Set(entries.map(row => row.package)).size,
     managedSources,
-    otherManagedPins: nonJavaScriptPins(paths),
+    otherManagedPins: nonJavaScriptPins(paths, actions, workspace.overrides?.['@huggingface/transformers>sharp']),
     dependencies: entries,
   };
 }

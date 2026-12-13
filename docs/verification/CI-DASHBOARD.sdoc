@@ -28,7 +28,7 @@ STATEMENT: >>>
 - Existing Pages upload/deploy actions and the **github-pages** environment are reused. Pages Source must be GitHub Actions.
 - The packaging workflow needs only **contents: read**. The browser requests public Actions metadata directly from GitHub's unauthenticated API.
 - Published URL: the repository's configured Pages base plus **/ci/** (typically https://yohn-jp.github.io/codexia/ci/ unless a custom domain is configured).
-- Data is fetched when a visitor opens **/ci/**, so it reflects current public run metadata without publishing a generated data file. The initial request reads up to 100 workflow runs. **残りのPR・リビジョンを全件読み込む** fetches successive inventory pages without the former 20-PR/20-workflow cap. Job/step requests are made only for the selected revision (up to 20 job pages per workflow, failing rather than silently truncating beyond that bound). API rate limits, history retention and API search-result limits can still prevent a truly complete historical inventory; the UI must report that it is partial, not assert completeness.
+- Data is fetched when a visitor opens **/ci/**, so it reflects current public run metadata without publishing a generated run-data file. The initial request reads up to 100 workflow runs. **残りのPR・リビジョンを全件読み込む** fetches successive inventory pages without the former 20-PR/20-workflow cap. Job/step requests are made only for the selected revision (up to 20 job pages per workflow, failing rather than silently truncating beyond that bound). API rate limits, history retention and API search-result limits can still prevent a truly complete historical inventory; the UI must report that it is partial, not assert completeness.
 <<<
 
 [[/SECTION]]
@@ -135,7 +135,7 @@ STATEMENT: >>>
 | Verify certification | Certification job completion minus attempt boundary. Separate from whole Verify workflow elapsed. |
 | Runner time | Sum of current-attempt job execution intervals, excluding skipped/carried jobs. Not billed minutes. |
 | Queue intervals | Sum of recorded job creation-to-start intervals. Does not isolate runner capacity, dependency waiting or network pulls. |
-| Blocking chain | Walk the current Verify and reusable profile workflow needs graphs backwards from successful certification, selecting each latest completed predecessor. The DAG comes from those workflow files; reusable call identities and dynamic matrix job names are matched to their templates. |
+| Blocking chain | Walk the current Verify and reusable profile workflow needs graphs backwards from successful certification, selecting each latest completed predecessor. The Pages collector projects both workflow files once into a static JSON dependency graph using the pinned YAML parser. The browser uses this graph, not the YAML; reusable call identities and dynamic matrix job names are matched to their templates. |
 | Longest steps | API step start-to-end intervals. Install/container phases are not pure download timings. |
 | History p50 / p90 | Nearest-rank of **inspected** complete initial-attempt PR/source groups containing Verify; uninspected, incomplete or Verify-less groups are excluded. Not normalized for full/affected plans, runner/image, cache or missing external checks. |
 

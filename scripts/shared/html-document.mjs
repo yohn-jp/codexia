@@ -1,4 +1,4 @@
-import { parse } from 'parse5';
+import { parse, html as syntax } from 'parse5';
 
 function textContent(node) {
   if (node.nodeName === '#text') return node.value ?? '';
@@ -11,6 +11,7 @@ export function inspectHtml(html) {
   const scripts = [];
   const stylesheets = [];
   const references = [];
+  const anchors = new Set();
   let title = null;
   let nonce = null;
 
@@ -19,6 +20,10 @@ export function inspectHtml(html) {
       const attrs = new Map((node.attrs ?? []).map(({ name, value }) => [name, value]));
       const src = attrs.get('src');
       const href = attrs.get('href');
+      const id = attrs.get('id');
+      const name = attrs.get('name');
+      if (id) anchors.add(id);
+      if (name && node.tagName === 'a' && node.namespaceURI === syntax.NS.HTML) anchors.add(name);
       if (src) references.push(src);
       if (href) references.push(href);
       if (node.tagName === 'script' && src) scripts.push(src);
@@ -40,5 +45,5 @@ export function inspectHtml(html) {
     for (const child of node.childNodes ?? []) visit(child);
   }
   visit(document);
-  return { title, nonce, scripts, stylesheets, references };
+  return { title, nonce, scripts, stylesheets, references, anchors };
 }

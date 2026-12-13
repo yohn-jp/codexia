@@ -6,8 +6,7 @@ import { summarizePrCost } from './dashboard/pr-cost.mjs';
 
 const REPOSITORY = 'yohn-jp/codexia';
 const API = 'https://api.github.com/repos/' + REPOSITORY + '/';
-const WORKFLOW_SOURCE = './verify.yml';
-const PROFILE_WORKFLOW_SOURCE = './verify-profile.yml';
+const WORKFLOW_GRAPH = './workflow-graph.json';
 
 const el = id => document.getElementById(id);
 const date = input => {
@@ -83,7 +82,7 @@ function quantile(numbers, p) {
 let all = [],
   selected = null,
   coverage = {},
-  verifySource = { verify: '', profile: '' };
+  workflowGraph = null;
 let inventoryRuns = [],
   groups = [],
   inventoryPage = 0,
@@ -478,7 +477,7 @@ async function copyDiagnostics() {
     if (!window.isSecureContext || !navigator.clipboard?.writeText) {
       throw new Error('Clipboard API unavailable');
     }
-    const diagnostic = buildDiagnosticExport(target, all, coverage, verifySource);
+    const diagnostic = buildDiagnosticExport(target, all, coverage, workflowGraph);
     await navigator.clipboard.writeText(JSON.stringify(diagnostic, null, 2));
     status.textContent = 'PR #' + target.number + ' の診断JSONをコピーしました。';
   } catch {
@@ -627,7 +626,7 @@ async function chooseRevision(item) {
   resetPanels('PR #' + item.number + ' のジョブ詳細を取得しています。');
   setStatus('PR #' + item.number + ' / ' + item.sha.slice(0, 9) + ' のジョブ詳細を取得しています。', 'loading');
   try {
-    const summary = await collectRevision(request, verifySource, group);
+    const summary = await collectRevision(request, workflowGraph, group);
     if (version !== selectionVersion) return;
     const currentGroup = groups.find(candidate => revisionKey(candidate) === key);
     if (!currentGroup || groupSignature(currentGroup) !== groupSignature(group)) {
@@ -688,14 +687,9 @@ async function loadDashboard() {
   observed = new Map();
   resetPanels('データを読み込んでいます。');
   try {
-    const [workflowResponse, profileWorkflowResponse] = await Promise.all([
-      fetch(WORKFLOW_SOURCE, { signal: AbortSignal.timeout(20_000), redirect: 'error' }),
-      fetch(PROFILE_WORKFLOW_SOURCE, { signal: AbortSignal.timeout(20_000), redirect: 'error' }),
-    ]);
-    if (!workflowResponse.ok) throw new Error('Verify workflow source unavailable (HTTP ' + workflowResponse.status + ')');
-    if (!profileWorkflowResponse.ok)
-      throw new Error('Verify profile workflow source unavailable (HTTP ' + profileWorkflowResponse.status + ')');
-    [verifySource.verify, verifySource.profile] = await Promise.all([workflowResponse.text(), profileWorkflowResponse.text()]);
+    const response = await fetch(WORKFLOW_GRAPH, { signal: AbortSignal.timeout(20_000), redirect: 'error' });
+    if (!response.ok) throw new Error('Verify workflow graph unavailable (HTTP ' + response.status + ')');
+    workflowGraph = await response.json();
     await appendInventoryPage();
     const url = new URL(window.location.href);
     const requestedPR = Number(url.searchParams.get('pr'));

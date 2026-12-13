@@ -4,6 +4,7 @@ import { access, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFi
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { readRegularFile } from '../shared/read-regular-file.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import { associateTraceCases } from './case-results.mjs';
@@ -507,38 +508,22 @@ export function normalizeSearchIndexJavascript(script) {
   return `${script.slice(0, start)}${JSON.stringify(sorted)};${script.slice(end)}`;
 }
 
-function parseArgs(argv) {
-  const args = {
-    root: REPO_ROOT,
-    source: REGISTER_PATH,
-    baseRef: process.env.CODEXIA_TRACE_BASE_REF ?? 'origin/main',
-    outputDir: undefined,
-    report: undefined,
-    strictdoc: process.env.STRICTDOC_BIN ?? 'strictdoc',
-    inventory: 'scripts/strictdoc/surface-inventory.json',
-  };
-  for (let index = 0; index < argv.length; index += 1) {
-    const item = argv[index];
-    if (item === '--help' || item === '-h') {
-      args.help = true;
-      continue;
-    }
-    const key = {
-      '--root': 'root',
-      '--source': 'source',
-      '--base-ref': 'baseRef',
-      '--output-dir': 'outputDir',
-      '--report': 'report',
-      '--strictdoc': 'strictdoc',
-      '--inventory': 'inventory',
-    }[item];
-    if (!key || argv[index + 1] === undefined || argv[index + 1].startsWith('--')) {
-      throw new Error(`Unknown or incomplete argument: ${item}`);
-    }
-    args[key] = argv[index + 1];
-    index += 1;
-  }
-  return args;
+function parseVerifierArgs(args) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      root: { type: 'string', default: REPO_ROOT },
+      source: { type: 'string', default: REGISTER_PATH },
+      'base-ref': { type: 'string', default: process.env.CODEXIA_TRACE_BASE_REF ?? 'origin/main' },
+      'output-dir': { type: 'string' },
+      report: { type: 'string' },
+      strictdoc: { type: 'string', default: process.env.STRICTDOC_BIN ?? 'strictdoc' },
+      inventory: { type: 'string', default: 'scripts/strictdoc/surface-inventory.json' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  const { 'base-ref': baseRef, 'output-dir': outputDir, ...rest } = values;
+  return { ...rest, baseRef, outputDir };
 }
 
 function printHelp() {
@@ -1085,7 +1070,7 @@ async function runVerifier(args) {
 
 async function main() {
   try {
-    const args = parseArgs(process.argv.slice(2));
+    const args = parseVerifierArgs(process.argv.slice(2));
     if (args.help) return printHelp();
     const report = await runVerifier(args);
     const root = path.resolve(args.root);

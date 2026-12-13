@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decorateUxPage } from '../pages-ui/navigation.mjs';
+import { inspectHtml } from '../shared/html-document.mjs';
 
 const REPOSITORY = 'yohn-jp/codexia';
 const SHA = /^[a-f0-9]{40}$/u;
@@ -355,8 +356,7 @@ function validatePageHtml(html, sourceSha) {
   assert.ok(/form-action\s+'none'/iu.test(html) && /object-src\s+'none'/iu.test(html), 'UX CSP must deny form and object actions');
   assert.ok(!/\bon[a-z]+\s*=/iu.test(html), 'Inline event handlers are prohibited in UX HTML');
   assert.ok(!/<(?:form|iframe|object|embed)\b/iu.test(html), 'Forms and embedded active content are prohibited in UX HTML');
-  for (const match of html.matchAll(/\b(?:href|src)\s*=\s*(["'])(.*?)\1/giu)) {
-    const value = match[2];
+  for (const value of inspectHtml(html).references) {
     if (/^(?:https?:|\/\/)/iu.test(value)) {
       const url = new URL(value, 'https://yohn-jp.github.io/codexia/ux/');
       assert.ok(/^https:\/\/github\.com\/yohn-jp\/codexia\//u.test(value), `Unexpected external UX URL: ${value}`);
