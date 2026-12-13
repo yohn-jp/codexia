@@ -67,11 +67,16 @@ test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs
   assert.ok(check('scripts/ci/execution/group.mjs', 'push').tasks.includes('biome-ci'));
   const biomeJob = workflow.jobs.biome;
   assert.equal(biomeJob.permissions['security-events'], 'write');
-  assert.equal(biomeJob.steps.find(step => step.name === 'Publish Biome Lint results to Code Scanning').with.category, 'biome-lint');
-  assert.equal(biomeJob.steps.find(step => step.name === 'Publish Biome Lint results to Code Scanning').if, 'always()');
-  assert.equal(
-    biomeJob.steps.find(step => step.name === 'Run exact-source Biome CI and emit Lint-only SARIF').run,
-    'node scripts/ci/execution/group.mjs biome',
+  const sarif = biomeJob.steps.find(step => step.uses?.startsWith('github/codeql-action/upload-sarif@'));
+  assert.equal(sarif?.with.category, 'biome-lint');
+  assert.equal(sarif.if, 'always()');
+  assert.equal(sarif.with.sha, `\${{ github.event.pull_request.head.sha || github.sha }}`);
+  assert.ok(
+    biomeJob.steps
+      .slice(0, biomeJob.steps.indexOf(sarif))
+      .some(
+        step => step.env?.CODEXIA_CI_REPORT_DIR && sarif.with.sarif_file === `${step.env.CODEXIA_CI_REPORT_DIR}/biome-ci/biome-lint.sarif`,
+      ),
   );
 });
 
