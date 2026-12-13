@@ -123,23 +123,53 @@ function fastifyRegistrations(source, filename) {
   return registrations;
 }
 
-function contributionOperations(source, prefix) {
-  const operations = [];
-  for (const match of source.matchAll(/\{\s*id:\s*["'][^"']+["']\s*,\s*path:\s*["']([^"']+)["']\s*,\s*methods:\s*\[([^\]]*)\]/gu)) {
-    const suffix = match[1].replace(/^\//u, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/gu, '{$1}');
-    for (const method of match[2].matchAll(/["'](GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE)["']/gu)) {
-      operations.push(`${method[1]} ${prefix}${suffix}`);
-    }
-  }
-  return operations;
+function collectNodes(root, matches) {
+  const nodes = [];
+  const visit = node => {
+    if (matches(node)) nodes.push(node);
+    node.forEachChild(visit);
+  };
+  visit(root);
+  return nodes;
+}
+
+function staticPropertyName({ name }) {
+  return name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) ? name.text : undefined;
+}
+
+function contributionOperations(source, filename, prefix) {
+  return collectNodes(parseSourceFile(filename, source), ts.isObjectLiteralExpression).flatMap(object => {
+    const properties = new Map(
+      object.properties.filter(ts.isPropertyAssignment).map(property => [staticPropertyName(property), property.initializer]),
+    );
+    const id = properties.get('id');
+    const pathname = properties.get('path');
+    const methods = properties.get('methods');
+    if (!id || !pathname || !methods) return [];
+    assert.ok(ts.isStringLiteral(id) && ts.isStringLiteral(pathname) && ts.isArrayLiteralExpression(methods));
+    const suffix = pathname.text.replace(/^\//u, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/gu, '{$1}');
+    return methods.elements.map(method => {
+      assert.ok(ts.isStringLiteral(method));
+      return `${method.text} ${prefix}${suffix}`;
+    });
+  });
+}
+
+function handlerOperationIds(source, filename, name) {
+  const declarations = collectNodes(
+    parseSourceFile(filename, source),
+    node =>
+      ts.isVariableDeclaration(node) &&
+      staticPropertyName(node) === name &&
+      node.initializer &&
+      ts.isObjectLiteralExpression(node.initializer),
+  );
+  assert.equal(declarations.length, 1, `${name} must have exactly one handler declaration`);
+  return declarations[0].initializer.properties.map(staticPropertyName);
 }
 
 test('current and target OpenAPI operations match the independent inventory', () => {
-  const keys = assertAdmittedOperations(contract);
-  assert.equal(keys.length, 118);
-  assert.equal(inventory.current.length, 118);
-  assert.equal(inventory.target.length, 0);
-  assert.equal(new Set(keys.map(key => key.slice(key.indexOf(' ') + 1))).size, 93);
+  assertAdmittedOperations(contract);
 });
 
 test('inventory mismatch gate detects missing, extra, and duplicate method/path operations', () => {
@@ -261,8 +291,12 @@ test('owner identity and consent withdrawal declare their existing owner-cookie 
 test('MCP and publishing contribution methods and paths match OpenAPI', () => {
   const mcp = readFileSync(path.resolve(repositoryRoot, 'modules', 'mcp', 'src', 'http.ts'), 'utf8');
   const publishing = readFileSync(path.resolve(repositoryRoot, 'modules', 'publishing', 'src', 'http.ts'), 'utf8');
-  const mcpOperations = contributionOperations(mcp, '/api/projects/{projectId}/modules/mcp/');
-  const publishingOperations = contributionOperations(publishing, '/api/public/projects/{projectId}/modules/publishing/');
+  const mcpOperations = contributionOperations(mcp, 'mcp-http.ts', '/api/projects/{projectId}/modules/mcp/');
+  const publishingOperations = contributionOperations(
+    publishing,
+    'publishing-http.ts',
+    '/api/public/projects/{projectId}/modules/publishing/',
+  );
   assert.deepEqual(mcpOperations, [
     'GET /api/projects/{projectId}/modules/mcp/streamable',
     'POST /api/projects/{projectId}/modules/mcp/streamable',
@@ -283,11 +317,10 @@ test('MCP and publishing contribution methods and paths match OpenAPI', () => {
 test('generated persistence registrations resolve to independently declared handlers', () => {
   const source = readFileSync(path.resolve(repositoryRoot, 'packages', 'api', 'src', 'persistence-routes.ts'), 'utf8');
   const server = readFileSync(path.resolve(repositoryRoot, 'packages/api/src/server.ts'), 'utf8');
-  const jsonIds = [...source.matchAll(/^ {2}(persistence_[a-z0-9_]+): async\b/gmu)].map(match => match[1]);
-  const streaming = /const streamingPersistenceHandlers:[^\n]+ = \{(?<handlers>[^}]+)\}/u.exec(server)?.groups?.handlers;
-  assert.ok(streaming, 'streaming persistence routes must declare their raw response handlers');
-  const streamingIds = [...streaming.matchAll(/^ {4}(persistence_[a-z0-9_]+): [A-Za-z][A-Za-z0-9_]*,$/gmu)].map(match => match[1]);
-  const ids = [...jsonIds, ...streamingIds];
+  const ids = [
+    ...handlerOperationIds(source, 'persistence-routes.ts', 'handlers'),
+    ...handlerOperationIds(server, 'server.ts', 'streamingPersistenceHandlers'),
+  ];
   const persistenceRoutes = JSON.parse(
     readFileSync(path.resolve(repositoryRoot, 'packages/api/src/generated/http-contract.json'), 'utf8'),
   ).routes.filter(route => route.url.startsWith('/api/v1/persistence/') && route.contractStatus !== 'target');

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createRequire } from 'node:module';
@@ -11,6 +10,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { format } from 'node:util';
 import { startBetterAuthFixture } from '../../../packages/api/test/fixtures/better-auth-server.ts';
+import { assertOpenApiContract } from '../../../packages/http-contract/src/fastify-schema.mjs';
 import { verifyOwnerReadSuccess, verifySemanticControls } from './semantic-controls.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -31,6 +31,11 @@ assert.equal(
 );
 process.env.CODEXIA_AUTH_TEST_DATABASE_URL = databaseUrl;
 
+const { parse } = createRequire(resolve(root, 'packages/http-contract/package.json'))('yaml');
+const openApiBytes = await readFile(openApiPath);
+const operations = assertOpenApiContract(parse(openApiBytes.toString('utf8')));
+const persistencePathPattern = /^\/api\/v1\/persistence(?:\/|$)/u;
+
 const reportDir = resolve(process.env.CODEXIA_CI_REPORT_DIR ?? 'test-results/conformance/http');
 await mkdir(reportDir, { recursive: true });
 const schemathesisBin = process.env.SCHEMATHESIS_BIN;
@@ -42,16 +47,14 @@ const report = {
   sourceSha: await git(['rev-parse', 'HEAD']),
   openapi: {
     path: 'packages/http-contract/openapi/codexia.openapi.yaml',
-    sha256: createHash('sha256')
-      .update(await readFile(openApiPath))
-      .digest('hex'),
-    totalOperationCount: (await readFile(openApiPath, 'utf8')).match(/^      operationId:/gmu)?.length ?? 0,
-    persistenceOperationCount: (await readFile(openApiPath, 'utf8')).match(/^      operationId: persistence_[\w]+$/gmu)?.length ?? 0,
+    sha256: createHash('sha256').update(openApiBytes).digest('hex'),
+    totalOperationCount: operations.length,
+    persistenceOperationCount: operations.filter(({ path }) => persistencePathPattern.test(path)).length,
   },
   tool: { name: 'Schemathesis', version: null },
   target: {
     kind: 'loopback Fastify API + disposable PostgreSQL',
-    includePathRegex: '^/api/v1/persistence(?:/|$)',
+    includePathRegex: persistencePathPattern.source,
     operations: [],
     excludedOperationCount: 0,
     excludedReason:
@@ -109,7 +112,7 @@ try {
     url: fixture.apiOrigin,
     token,
     reportDir,
-    includePathRegex: '^/api/v1/persistence(?:/|$)',
+    includePathRegex: persistencePathPattern.source,
     checks:
       'not_a_server_error,status_code_conformance,content_type_conformance,response_headers_conformance,response_schema_conformance,codexia_positive_data_acceptance,negative_data_rejection',
     maxExamples: 3,
@@ -122,7 +125,7 @@ try {
 
   // Owner API reads share the fixture, bearer and state already prepared for persistence; mutation and SSE
   // operations keep their dedicated evidence.
-  const ownerRead = ownerReadOperations(openApiPath);
+  const ownerRead = ownerReadOperations(operations);
   report.target.operations.push(`${ownerRead.length} owner API GET operations outside persistence`);
   report.target.excludedOperationCount -= ownerRead.length;
   const ownerReadPhase = await executeSchemathesis({
@@ -507,16 +510,16 @@ function closeServer(server) {
 }
 
 // Independent selection from the generated contract: owner-principal GETs that are neither event streams nor MCP transport (MCP is covered by tests/conformance/mcp).
-function ownerReadOperations(openApiFile) {
-  const { parse } = createRequire(resolve(root, 'packages/http-contract/package.json'))('yaml');
-  const contract = parse(readFileSync(openApiFile, 'utf8'));
-  const operations = [];
-  for (const [path, item] of Object.entries(contract.paths)) {
-    const operation = item.get;
-    if (!operation?.operationId || path.startsWith('/api/v1/persistence') || path.endsWith('/events') || path.includes('/modules/mcp/'))
-      continue;
-    if (!/^\/api\/(?:session|inbox|review-queue|projects)(?:\/|$)/u.test(path)) continue;
-    operations.push({ path, operationId: operation.operationId });
-  }
-  return operations;
+function ownerReadOperations(operations) {
+  return operations
+    .filter(
+      ({ method, path, operation }) =>
+        method === 'GET' &&
+        operation.operationId &&
+        !persistencePathPattern.test(path) &&
+        !path.endsWith('/events') &&
+        !path.includes('/modules/mcp/') &&
+        /^\/api\/(?:session|inbox|review-queue|projects)(?:\/|$)/u.test(path),
+    )
+    .map(({ path, operation }) => ({ path, operationId: operation.operationId }));
 }
