@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 64664a7d0e6a0e047c0ed90c9d94a428
 STATEMENT: >>>
-Status: accepted architecture contract. This defines the target architecture, not a claim of implementation or deployment acceptance. It refines [LINK: DOC-ARCHITECTURE-CORE, Core], [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries], [LINK: DOC-ARCHITECTURE-MODULES, Modules], [LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace] and [LINK: DOC-ARCHITECTURE-NEXT-DEVELOPMENT-PLAN, Integrated creative design]. Where older proposals describe expanding internal LLM execution, this contract takes precedence. Existing storage, authoring, authorization and release invariants remain authoritative.
+Status: accepted architecture contract. This defines the target architecture, not a claim of implementation or deployment acceptance. It refines [LINK: DOC-ARCHITECTURE-CORE, Core], [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries], [LINK: DOC-ARCHITECTURE-MODULES, Modules], [LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace] and [Issue #1479](https://github.com/yohn-jp/codexia/issues/1479)（未採用提案）. Where older proposals describe expanding internal LLM execution, this contract takes precedence. Existing storage, authoring, authorization and release invariants remain authoritative.
 <<<
 
 [[SECTION]]

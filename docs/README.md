@@ -62,7 +62,6 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | External AI integration and internal LLM freeze | [MCP-first creative architecture](architecture/MCP-FIRST.sdoc) |
 | Optional module ownership and lifecycle | [Modules](architecture/MODULES.sdoc) |
 | Native iOS interaction rules | [Native interactions](architecture/MOBILE-INTERACTION-UX.sdoc) |
-| External plugin design requirements | [Plugin platform proposal](architecture/PLUGIN-PLATFORM.sdoc) |
 | Source ownership and licensing | [Source provenance](architecture/SOURCE-PROVENANCE.md) |
 | Standalone image checks | [OCI verification](verification/OCI.sdoc) |
 | Edge UI, API service and operations | [Deployment](deployment/DEPLOYMENT-REFERENCE.sdoc) |
@@ -77,7 +76,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Performance measurement | [Performance](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime Measurement](performance/REPOWISE-RUNTIME-MEASUREMENT.sdoc) |
 | Release gates | [OCI releases](verification/OCI-RELEASE.sdoc) |
 
-未採用の設計と文書移行作業は [Issue #1477](https://github.com/yohn-jp/codexia/issues/1477) で扱う。既存のProposal文書を新たな設計正本として参照しない。 The topic owners above are the canonical references; update the owning document rather than adding a competing specification.
+未採用の設計と文書移行作業は [Issue #1477](https://github.com/yohn-jp/codexia/issues/1477) で扱う。公開Plugin Platformの提案は [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)、将来の統合創作基盤は [Issue #1479](https://github.com/yohn-jp/codexia/issues/1479) に移管した。既存のProposal文書を新たな設計正本として参照しない。 The topic owners above are the canonical references; update the owning document rather than adding a competing specification.
 
 採用済み設計の正本はStrictDocに限定する。未採用案・時点情報・証拠・履歴はそれぞれIssue、Manifest、CI/PR、Gitが所有する。 Execution results belong to test reports and build artifacts; contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
@@ -96,7 +95,6 @@ These maintained documents supplement the topic owners above. The classification
 | Release and handoff | [Push deployment runbook](deployment/PUSH-DEPLOYMENT.sdoc) · [Handoff revalidation](deployment/BACKEND-HANDOFF-REVALIDATION.sdoc) | Operational procedures, subordinate to update design |
 | Recovery | [Encrypted backup, S3-compatible storage and isolated restore](deployment/BACKUP.sdoc) · [Disposable host acceptance](deployment/PUSH-HOST-CI.sdoc) | Operational procedures and recovery acceptance requirements |
 | Architecture decisions | [Optimization boundaries](architecture/decisions/OPTIMIZATION-BOUNDARIES.sdoc) | Adopted bounded decisions; no legacy runtime authority |
-| Feature expansion | [Development inventory](architecture/NEXT-DEVELOPMENT-INVENTORY.sdoc) · [Headless Tree outline](design/HEADLESS-TREE-OUTLINE.sdoc) | Proposal and acceptance targets |
 | CI observability | [CI dashboard](verification/CI-DASHBOARD.sdoc) · [Graphify Pages](verification/GRAPHIFY-PAGES.sdoc) | Verification / visualization guidance, not runtime authority |
 | Module runtime | [Module runtime](architecture/MODULE-RUNTIME.sdoc) · [Diagnostics lexicon provenance](../modules/diagnostics/src/data/README.md) | Library guidance and provenance |
 | Assets and performance fixtures | [Icon design](design/BRAND-ICON.sdoc) · [Performance harness](performance/PERFORMANCE-HARNESS.sdoc) | Implementation and verification guidance |

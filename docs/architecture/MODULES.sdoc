@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 566a2f4b71eee3a7c8c04450312b7e14
 STATEMENT: >>>
-The module runtime composes trusted built-in packages around public Core contracts. JavaScript imports and child processes are not security sandboxes for untrusted third-party code. External plugin isolation belongs to the [LINK: DOC-ARCHITECTURE-PLUGIN-PLATFORM, Plugin platform proposal].
+The module runtime composes trusted built-in packages around public Core contracts. JavaScript imports and child processes are not security sandboxes for untrusted third-party code. External plugin isolation belongs to the [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)（未採用の外部Plugin設計）.
 <<<
 
 [[SECTION]]

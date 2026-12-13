@@ -314,7 +314,7 @@ STATEMENT: >>>
    `pnpm --filter @codexia/app generate:http` と `pnpm --filter @codexia/app check-generated:http` でDesktop Webの生成クライアントとoperation照合を更新・検査する。
    iOS の API 生成契約への影響も確認する。Native iOS 開発と IPA CI の凍結はそのまま適用する。
 4. 廃止予定を告知する場合はTypeSpecに廃止予定を記載する。互換性を壊す削除や変更は、利用者の移行とAPI epochの切替を規定する互換手順で扱う。
-5. 互換性を壊す変更は API epoch を 1 進める場合に限り認める。epoch が基準と同一の破壊的変更、epoch の後退、2 以上の前進は拒否する。oasdiff は基準コミットから動的に生成して実行し、結果を保存する。固定の基準 SHA、承認済み `ERR` の fingerprint 一覧、旧 schema の併存は持たない。対象と手順は [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, HTTP API契約の改訂条件] に従う。
+5. 互換性を壊す変更は API epoch を 1 進める場合に限り認める。epoch が基準と同一の破壊的変更、epoch の後退、2 以上の前進は拒否する。oasdiff は基準コミットから動的に生成して実行し、結果を保存する。固定の基準 SHA、承認済み `ERR` の fingerprint 一覧、旧 schema の併存は持たない。比較元は変更のbase commitからTypeSpecと固定生成器で再生成し、`oasdiff breaking --format json --allow-external-refs=false --fail-on ERR` で候補との差異を判定する。epochが据置ならERRを拒否し、変更時は正確に1段階だけ進める。結果はPRに保存し、カノンへ特定SHAやERRの一覧を写さない。
 <<<
 
 [[/SECTION]]
