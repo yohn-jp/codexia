@@ -117,6 +117,9 @@ export async function createManifest(sha, root = ROOT) {
     readFile(join(root, LIKEC4_SOURCE_PATH), 'utf8'),
   ]);
   const { groups, diagrams } = JSON.parse(catalog);
+  if (diagrams.some(diagram => Object.hasOwn(diagram, 'designStatus'))) {
+    throw new Error('Manually authored implementation status is forbidden in diagram catalog');
+  }
   const contracts = screenContracts(screenCatalog);
   assertNoPublicSecrets([catalog, screenCatalog, modelSource]);
   const mermaid = await Promise.all(diagrams.map(diagram => mermaidDiagram(root, diagram, groups, contracts)));

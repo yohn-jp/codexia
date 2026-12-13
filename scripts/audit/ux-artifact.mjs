@@ -15,7 +15,7 @@ const OBSERVED_COLLECTIONS = Object.freeze(['screens', 'controls', 'transitions'
 const GAP_STATUSES = new Set(['unextracted', 'unimplemented', 'unobserved']);
 const COVERAGE_STATUSES = new Set([
   'observed', 'unobserved', 'unextracted', 'unimplemented', 'implementation-only',
-  'excluded', 'proposal', 'external', 'conceptual',
+  'excluded', 'external', 'conceptual',
 ]);
 const digest = value => createHash('sha256').update(value).digest('hex');
 const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -172,7 +172,7 @@ function validateProjection(snapshot, manifest, inputLines) {
       assert.ok(row.implementation && trace, `Observed coverage must include an exact-source passing trace: ${key}`);
     }
     if (row.status === 'implementation-only') assert.ok(row.implementation, `Implementation-only row has no source: ${key}`);
-    if (['excluded', 'proposal', 'external', 'conceptual'].includes(row.status)) {
+    if (['excluded', 'external', 'conceptual'].includes(row.status)) {
       assert.ok(typeof row.reason === 'string' && row.reason.trim(), `Non-target reason is missing: ${key}`);
     }
     const designKey = row.platform ? `${row.platform}/${row.id}` : row.id;

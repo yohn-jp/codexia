@@ -15,6 +15,7 @@ export function readAuthority(source) {
   if (!Array.isArray(data.screens) || !data.screens.length || !Array.isArray(data.controls)) {
     throw new Error('Invalid screen catalog');
   }
+  if (data.screens.some(screen => Object.hasOwn(screen, 'kind'))) throw new Error('Implementation labels are forbidden in the canonical screen catalog');
   const locate = jsonRecordLocator(catalogPath, text);
   const byScreen = new Map();
   const screens = data.screens.map(({ id, title, principal, purpose, adoption, form, platforms: scope }) => {

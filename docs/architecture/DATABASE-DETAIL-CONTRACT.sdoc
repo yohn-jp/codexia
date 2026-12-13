@@ -12,9 +12,9 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: c664c5ed3f7ecd0627e41dff5ac70d22
 STATEMENT: >>>
-**種別: 規範的データ詳細設計。** 概念上の関係、author-owned data、immutable revision、プロジェクト境界は [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] と [LINK: DOC-ARCHITECTURE-CORE, Core] が正本。本書はテーブル・列・制約・index・schema release identity・権限境界を、具体的なSQLオブジェクトおよび検証項目に対応付ける。**既存の宣言的SQLの存在が新しい設計決定になるわけではない。** 実SQLと規範設計の差異は変更要求または逸脱として扱う。
+**種別: PostgreSQLの意味・schema変更ライフサイクルを定義する規範的設計契約。** 概念関係・author-owned data・immutable revision・project境界は [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] と [LINK: DOC-ARCHITECTURE-CORE, Core] が所有する。物理テーブル・列・DDL制約・索引の唯一の定義元は宣言的SQLであり、本書のDB-ID・表は意味上の責務・権限・schema変更の受入条件を説明する。物理構造を独立して再定義しない。設計と実SQLが矛盾した場合は変更判断を所有正本へ戻す。
 
-**照合対象:** 宣言的DDL正本は packages/persistence-postgres/schema/ の public.sql、codexia_job_history.sql、codexia_activity.sql、codexia_speaker_state.sql、backup/codexia_backup.sql。統合は src/schema.ts と src/schema-source.ts、認証は packages/api/src/auth-schema.ts。既存本番DBの実DDL出力とのdiffは未取得。
+**物理正本:** `packages/persistence-postgres/schema/` の宣言的DDL、統合器は `src/schema.ts` と `src/schema-source.ts`、認証スキーマは `packages/api/src/auth-schema.ts` が所有する。live DBのDDL差分と適合状況は対象環境から観測し、本書へ手入力しない。
 <<<
 
 [[SECTION]]
