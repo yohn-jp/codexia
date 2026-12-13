@@ -281,45 +281,18 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/ios/swift-linux-toolchain.json',
 ]);
 
-const BIOME_SOURCE_PREFIXES = Object.freeze([
-  'app/',
-  'packages/',
-  'modules/',
-  'edge/frontend/',
-  'tests/e2e/',
-  'scripts/build/',
-  'scripts/ci/biome/',
-]);
-const BIOME_ACTIVE_ENTRYPOINTS = new Set([
-  'scripts/dev/test-changed-units.mjs',
-  'scripts/dev/test-changed-units.test.mjs',
-  'scripts/verification/run.mjs',
-  'scripts/ci/evidence/task-inputs.test.mjs',
-  'scripts/ci/execution/group.mjs',
-  'scripts/ci/execution/parallel.mjs',
-  'scripts/ci/execution/parallel.test.mjs',
-  'scripts/ci/execution/typecheck-tests.mjs',
-  'scripts/ci/execution/typecheck-tests.test.mjs',
-  'scripts/ci/execution/workspace.mjs',
-  'scripts/ci/execution/workspace.test.mjs',
-  'scripts/ci/impact/contract.mjs',
-  'scripts/ci/impact/contract.test.mjs',
-  'scripts/ci/impact/plan.mjs',
-  'scripts/ci/impact/plan.test.mjs',
-  'scripts/ci/impact/workspace-graph.mjs',
-  'scripts/ci/impact/workspace-graph.test.mjs',
-]);
+// Biome owns its source inventory. Planning uses its ordered glob patterns
+// rather than maintaining a second list of source prefixes and entrypoints.
+const BIOME_INCLUDES = JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8')).files.includes;
 const BIOME_PLUGIN_PREFIX = 'scripts/ci/biome/plugins/';
 function isBiomeInput(file) {
-  return (
-    file === 'biome.json' ||
-    file.startsWith(BIOME_PLUGIN_PREFIX) ||
-    BIOME_ACTIVE_ENTRYPOINTS.has(file) ||
-    (BIOME_SOURCE_PREFIXES.some(prefix => file.startsWith(prefix)) && /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u.test(file)) ||
-    /^app\/[^/]+\.html$/u.test(file) ||
-    /^modules\/[^/]+\/tests\/[^/]+\.html$/u.test(file) ||
-    /^tests\/e2e\/.+\.html$/u.test(file)
-  );
+  if (file === 'biome.json' || file.startsWith(BIOME_PLUGIN_PREFIX)) return true;
+  let included = false;
+  for (const pattern of BIOME_INCLUDES) {
+    const excluded = pattern.startsWith('!');
+    if (path.matchesGlob(file, excluded ? pattern.slice(1) : pattern)) included = !excluded;
+  }
+  return included;
 }
 // Reviewed Native inputs keep Apple acceptance in the dedicated workflows.
 // SwiftPM inputs also select the Linux task below. Unknown inputs fail closed.

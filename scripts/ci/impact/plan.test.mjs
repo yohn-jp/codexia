@@ -834,26 +834,22 @@ test('every selected task has one execution group and every exclusion has a reas
   assert.ok(selected.excluded.every(item => item.reason && !selected.tasks.includes(item.task)));
 });
 
+test('new JS and TS paths select Biome without a second source inventory', async () => {
+  for (const file of [
+    'scripts/ci/evidence/new-source.mjs',
+    'scripts/deployment/local/new-source.mjs',
+    'scripts/release/components/new-source.mjs',
+    'deploy/ansible/new-source.mjs',
+    'edge/product-site/new-source.js',
+    'tests/conformance/http/new-source.mjs',
+  ]) {
+    assert.ok((await plan([file])).tasks.includes('biome-ci'), file);
+  }
+  assert.ok(!(await plan(['.agents/skills/impeccable/scripts/new-vendor.js'])).tasks.includes('biome-ci'));
+});
+
 test('known operational inputs retain root proof and trace evidence for registered test sources', async () => {
   const { OPERATIONAL_ROOT_PATHS } = await import('./plan.mjs');
-  const biomeSourceFiles = [
-    'scripts/ci/biome/check.mjs',
-    'scripts/ci/biome/policy-scope.test.mjs',
-    'scripts/ci/evidence/task-inputs.test.mjs',
-    'scripts/ci/impact/contract.mjs',
-    'scripts/ci/impact/contract.test.mjs',
-    'scripts/ci/impact/plan.mjs',
-    'scripts/ci/impact/plan.test.mjs',
-    'scripts/ci/impact/workspace-graph.mjs',
-    'scripts/ci/impact/workspace-graph.test.mjs',
-    'scripts/ci/execution/group.mjs',
-    'scripts/ci/execution/parallel.mjs',
-    'scripts/ci/execution/parallel.test.mjs',
-    'scripts/ci/execution/typecheck-tests.mjs',
-    'scripts/ci/execution/typecheck-tests.test.mjs',
-    'scripts/ci/execution/workspace.mjs',
-    'scripts/ci/execution/workspace.test.mjs',
-  ];
   for (const file of [
     'deploy/systemd/codexia-api.socket',
     'deploy/systemd/codexia-api-gate.service',
@@ -870,11 +866,9 @@ test('known operational inputs retain root proof and trace evidence for register
         ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
         : file.startsWith('docs/deployment/')
           ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
-          : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
+          : /\.[cm]?[jt]sx?$/u.test(file)
             ? ['unit-root', 'coverage', 'biome-ci']
-            : biomeSourceFiles.includes(file)
-              ? ['unit-root', 'coverage', 'biome-ci']
-              : ['unit-root', 'coverage'];
+            : ['unit-root', 'coverage'];
     if (
       !expected.includes('requirements-trace') &&
       [

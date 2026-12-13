@@ -129,7 +129,7 @@ test('configured HTML source is selected by the pinned CLI while full support an
 test('the source inventory admits build and HTML inputs while excluding generated and dependency trees', () => {
   const config = JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8'));
   const includes = config.files.includes;
-  for (const source of ['scripts/build/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}', 'app/*.html', 'modules/*/tests/*.html']) {
+  for (const source of ['**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}', 'app/*.html', 'modules/*/tests/*.html']) {
     assert.ok(includes.includes(source), `${source} must remain in the configured source inventory`);
   }
   for (const excluded of [
@@ -143,18 +143,22 @@ test('the source inventory admits build and HTML inputs while excluding generate
   ]) {
     assert.ok(includes.includes(excluded), `${excluded} must remain excluded from the source inventory`);
   }
+  assert.ok(includes.includes('!.agents/skills/**'), 'Vendored skill scripts must remain outside Biome');
   assert.ok(!includes.includes('**/*'), 'The inventory must not expand to every repository file');
 });
 
-test('configured build scripts are selected by the pinned CLI', { skip: !available }, () => {
-  const fixture = path.resolve('scripts/build/__biome-scope-fixture.mjs');
-  writeFileSync(fixture, 'export const scopeFixture = true;\n');
-  try {
-    const result = spawnSync('biome', ['ci', fixture, '--verbose', '--colors=off'], { encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.stdout, /Files processed:[\s\S]*scripts\/build\/__biome-scope-fixture\.mjs/u);
-  } finally {
-    rmSync(fixture, { force: true });
+test('configured build and deployment scripts are selected by the pinned CLI', { skip: !available }, () => {
+  for (const source of ['scripts/build', 'scripts/deployment/local']) {
+    const fixture = path.resolve(source, '__biome-scope-fixture.mjs');
+    writeFileSync(fixture, 'export const scopeFixture = true;\n');
+    try {
+      const result = spawnSync('biome', ['ci', fixture, '--verbose', '--colors=off'], { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /Files processed:/u);
+      assert.ok(result.stdout.includes(source + '/__biome-scope-fixture.mjs'), result.stdout);
+    } finally {
+      rmSync(fixture, { force: true });
+    }
   }
 });
 
