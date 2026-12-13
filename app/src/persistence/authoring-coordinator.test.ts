@@ -1291,6 +1291,26 @@ test('a 401 answered to a request sent before the session was confirmed again is
   m.coordinator.actor.stop();
 });
 
+test('a revalidation started before a save cannot turn the previous head into a conflict with new typing', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const slow = gate(w, docA.documentId);
+  const checking = m.coordinator.revalidateOpenDocument(new AbortController().signal);
+  m.type('base saved');
+  await w.flush();
+  m.clock.increment(AUTOSAVE_MS);
+  await w.flush();
+  w.apiCalls[0]?.result.resolve('ok');
+  await w.flush();
+  assert.notEqual(m.coordinator.readSession()?.revision.id, 'rev-1');
+  m.type('base saved more');
+  slow.resolve();
+  assert.equal((await checking).kind, 'dropped');
+  assert.equal(m.coordinator.readProjection().conflictRevisionId, undefined);
+  m.coordinator.actor.stop();
+});
+
 test('revalidation of the open document: an unchanged head is quiet, a moved head over clean text asks for a re-read, and over unsent text it is held as a conflict', async () => {
   const w = world();
   const m = w.mount();

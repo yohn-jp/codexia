@@ -817,7 +817,8 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (disposed || isBlocked() || pendingSelection !== undefined || !captured) return { kind: 'dropped' };
     const guard = capture();
     const intent = selectionIntent;
-    const isCurrent = () => !signal.aborted && guard.isCurrent() && intent === selectionIntent;
+    const isCurrent = () =>
+      !signal.aborted && guard.isCurrent() && intent === selectionIntent && session?.revision.id === captured.revision.id;
     const identity = { projectId: captured.document.projectId, documentId: captured.document.id };
     try {
       const read = await input.readDocument(identity.projectId, identity.documentId, signal);
