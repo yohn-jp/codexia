@@ -109,14 +109,14 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: '1'
         run: |
-          corepack pnpm --dir scripts/architecture/ci-renderer install --frozen-lockfile --ignore-scripts --prefer-offline
+          corepack pnpm --dir scripts/audit/architecture-renderer install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Install locked LikeC4 CLI
         run: corepack pnpm --dir scripts/architecture install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Render all canonical architecture diagrams
         run: |
           node scripts/architecture-diagrams/pack.mjs \
             "$RUNNER_TEMP/site" "$(git rev-parse HEAD)" \
-            "scripts/architecture/ci-renderer/node_modules/.bin/mmdc"
+            "scripts/audit/architecture-renderer/node_modules/.bin/mmdc"
       - name: Stamp architecture source and content digest
         run: node scripts/audit/assemble-parts.mjs stamp "$RUNNER_TEMP/site" architecture "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v7.0.2
