@@ -1,3 +1,4 @@
+import { isStructuredNotes, type NotesBlock, type NotesSection, type StructuredNotes } from '@codexia/contracts/story-notes';
 import { extractVoicePatterns, extractVoiceProfiles, type VoiceProfile } from '@codexia/module-diagnostics';
 
 /** Public fields consumed from `speaker.dialogue.list` for one character. */
@@ -71,24 +72,9 @@ export interface BuildDialogueSketchSpeakerContextInput {
   speakerProfiles?: PublicSpeakerVoiceProfilesDto | null;
 }
 
-type NotesBlock =
-  | { type: 'paragraph'; text: string }
-  | { type: 'definitions' | 'steps'; items: Array<{ term: string; description: string }> };
-interface NotesSection {
-  heading: string;
-  body: NotesBlock[];
-  children: NotesSection[];
-}
-interface StructuredNotes {
-  lead: NotesBlock[];
-  sections: NotesSection[];
-}
-
 const MAX_VOICE_EXCERPT_CHARS = 1_200;
 const MAX_NOTE_CHARS = 800;
 const EXAMPLE_DIALOGUE_LIMIT = 6;
-const STEP_RE = /^\s*\d+[.、．)]\s+(.+)$/u;
-const DEFINITION_RE = /^\s*[*・-]\s+(.+)$/u;
 const META_LINE_PATTERNS = [/^声紋の詳細.*voice\.yaml/u, /^voice\.yaml/u, /^同ディレクトリの voice\.yaml/u];
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -203,144 +189,6 @@ function buildVoiceProfileExcerpt(raw: Record<string, unknown>): string | null {
   return unique.length ? clipVoiceExcerpt(unique.join('\n')) : null;
 }
 
-function isNotesBlock(value: unknown): value is NotesBlock {
-  const record = asRecord(value);
-  if (!record) return false;
-  if (record.type === 'paragraph') return typeof record.text === 'string';
-  return (
-    (record.type === 'definitions' || record.type === 'steps') &&
-    Array.isArray(record.items) &&
-    record.items.every(item => {
-      const row = asRecord(item);
-      return !!row && typeof row.term === 'string' && typeof row.description === 'string';
-    })
-  );
-}
-
-function isNotesSection(value: unknown): value is NotesSection {
-  const record = asRecord(value);
-  return (
-    !!record &&
-    typeof record.heading === 'string' &&
-    Array.isArray(record.body) &&
-    record.body.every(isNotesBlock) &&
-    Array.isArray(record.children) &&
-    record.children.every(isNotesSection)
-  );
-}
-
-function isStructuredNotes(value: unknown): value is StructuredNotes {
-  const record = asRecord(value);
-  return (
-    !!record &&
-    Array.isArray(record.lead) &&
-    record.lead.every(isNotesBlock) &&
-    Array.isArray(record.sections) &&
-    record.sections.every(isNotesSection)
-  );
-}
-
-function parseListItem(value: string): { term: string; description: string } {
-  const colon = value.search(/[：:]/u);
-  if (colon < 0) return { term: '', description: value.trim() };
-  const rawTerm = value.slice(0, colon).trim();
-  return {
-    term: rawTerm.replace(/^\*\*(.*)\*\*$/u, '$1').trim(),
-    description: value.slice(colon + 1).trim(),
-  };
-}
-
-function parseBodyTextToBlocks(value: string): NotesBlock[] {
-  const lines = value.split('\n');
-  while (lines.length && !lines[0]?.trim()) lines.shift();
-  while (lines.length && !lines.at(-1)?.trim()) lines.pop();
-  const blocks: NotesBlock[] = [];
-  let chunk: string[] = [];
-  const flushChunk = () => {
-    if (!chunk.length) return;
-    let prose: string[] = [];
-    let listType: 'definitions' | 'steps' | null = null;
-    let items: Array<{ term: string; description: string }> = [];
-    const flushProse = () => {
-      if (prose.length) blocks.push({ type: 'paragraph', text: prose.join('\n') });
-      prose = [];
-    };
-    const flushList = () => {
-      if (listType && items.length) blocks.push({ type: listType, items });
-      listType = null;
-      items = [];
-    };
-    for (const line of chunk) {
-      const step = STEP_RE.exec(line);
-      const definition = step ? null : DEFINITION_RE.exec(line);
-      const nextType = step ? 'steps' : definition ? 'definitions' : null;
-      if (!nextType) {
-        flushList();
-        prose.push(line);
-        continue;
-      }
-      flushProse();
-      if (listType !== nextType) {
-        flushList();
-        listType = nextType;
-      }
-      const match = step ?? definition;
-      if (match) items.push(parseListItem(match[1] ?? ''));
-    }
-    flushProse();
-    flushList();
-    chunk = [];
-  };
-  for (const line of lines) {
-    if (!line.trim()) flushChunk();
-    else chunk.push(line);
-  }
-  flushChunk();
-  return blocks;
-}
-
-function normalizeLegacySection(value: unknown): NotesSection | null {
-  const record = asRecord(value);
-  if (
-    !record ||
-    typeof record.heading !== 'string' ||
-    !Array.isArray(record.body) ||
-    !record.body.every(block => {
-      const row = asRecord(block);
-      return !!row && !('type' in row) && typeof row.text === 'string';
-    }) ||
-    !Array.isArray(record.children)
-  )
-    return null;
-  const children = record.children.map(normalizeSection);
-  if (children.some(child => child === null)) return null;
-  return {
-    heading: record.heading,
-    body: parseBodyTextToBlocks(record.body.map(block => (block as { text: string }).text).join('\n\n')),
-    children: children as NotesSection[],
-  };
-}
-
-function normalizeSection(value: unknown): NotesSection | null {
-  return isNotesSection(value) ? value : normalizeLegacySection(value);
-}
-
-function normalizeLead(value: unknown): NotesBlock[] | null {
-  if (typeof value === 'string') return parseBodyTextToBlocks(value);
-  return Array.isArray(value) && value.every(isNotesBlock) ? value : null;
-}
-
-function normalizeNotes(value: unknown): StructuredNotes | null {
-  if (isStructuredNotes(value)) return value;
-  const raw = asRecord(value);
-  if (!raw) return null;
-  const lead = normalizeLead(raw.lead);
-  if (!lead || !Array.isArray(raw.sections)) return null;
-  const sections = raw.sections.map(normalizeSection);
-  if (sections.some(section => section === null)) return null;
-  return { lead, sections: sections as NotesSection[] };
-}
-
 function notesPlainExcerpt(notes: StructuredNotes | null): string {
   if (!notes) return '';
   const parts: string[] = [];
@@ -370,8 +218,8 @@ function blankHeadings(sections: NotesSection[], out: string[]): void {
 }
 
 function buildNotes(raw: Record<string, unknown>): { excerpt: string | null; blankHeadings: string[] } {
-  const notes = normalizeNotes(raw.notes);
-  if (!notes) return { excerpt: null, blankHeadings: [] };
+  const notes = raw.notes;
+  if (!isStructuredNotes(notes)) return { excerpt: null, blankHeadings: [] };
   const excerpt = notesPlainExcerpt(notes)
     .split('\n')
     .map(line => line.trim())

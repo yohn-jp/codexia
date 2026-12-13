@@ -1,3 +1,4 @@
+import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import { type CanonicalSnapshotEntity, expandSearchTerms } from '@codexia/module-nlp';
 
 export type SemanticSearchMode = 'scene' | 'sentence' | 'expression';
@@ -44,161 +45,6 @@ interface SearchDocument {
 
 const FIELD_SCORE: Record<LexicalHit['field'], number> = { name: 10, notes: 6, memo: 5, body: 4 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
-}
-
-type NoteBlock =
-  | { type: 'paragraph'; text: string }
-  | { type: 'definitions' | 'steps'; items: Array<{ term: string; description: string }> };
-type NoteSection = { heading: string; body: NoteBlock[]; children: NoteSection[] };
-type StructuredNotes = { lead: NoteBlock[]; sections: NoteSection[] };
-
-function isNoteBlock(value: unknown): value is NoteBlock {
-  if (!isRecord(value)) return false;
-  if (value.type === 'paragraph') return typeof value.text === 'string';
-  return (
-    (value.type === 'definitions' || value.type === 'steps') &&
-    Array.isArray(value.items) &&
-    value.items.every(item => isRecord(item) && typeof item.term === 'string' && typeof item.description === 'string')
-  );
-}
-
-function isNoteSection(value: unknown): value is NoteSection {
-  return (
-    isRecord(value) &&
-    typeof value.heading === 'string' &&
-    Array.isArray(value.body) &&
-    value.body.every(isNoteBlock) &&
-    Array.isArray(value.children) &&
-    value.children.every(isNoteSection)
-  );
-}
-
-function parseLegacyNotesBody(value: string): NoteBlock[] {
-  const lines = value.split('\n');
-  while (lines.length && !lines[0]?.trim()) lines.shift();
-  while (lines.length && !lines.at(-1)?.trim()) lines.pop();
-  const blocks: NoteBlock[] = [];
-  let chunk: string[] = [];
-  const flush = () => {
-    if (!chunk.length) return;
-    let prose: string[] = [];
-    let listType: 'definitions' | 'steps' | null = null;
-    let listItems: Array<{ term: string; description: string }> = [];
-    const flushProse = () => {
-      if (prose.length) blocks.push({ type: 'paragraph', text: prose.join('\n') });
-      prose = [];
-    };
-    const flushList = () => {
-      if (listType && listItems.length) blocks.push({ type: listType, items: listItems });
-      listType = null;
-      listItems = [];
-    };
-    for (const line of chunk) {
-      const leadingTrimmed = line.trimStart();
-      let markerEnd = 0;
-      while (markerEnd < leadingTrimmed.length && leadingTrimmed.charCodeAt(markerEnd) >= 48 && leadingTrimmed.charCodeAt(markerEnd) <= 57)
-        markerEnd++;
-      const stepPunctuation = leadingTrimmed[markerEnd];
-      const isStepMarker = markerEnd > 0 && stepPunctuation !== undefined && '.、．)'.includes(stepPunctuation);
-      if (isStepMarker) markerEnd++;
-      else if (leadingTrimmed[0] !== undefined && '*・-'.includes(leadingTrimmed[0])) markerEnd = 1;
-      else markerEnd = 0;
-      const remainder = markerEnd > 0 ? leadingTrimmed.slice(markerEnd) : '';
-      const entry = remainder.trimStart();
-      const hasSeparator = remainder.length > entry.length;
-      const isListEntry = markerEnd > 0 && hasSeparator && entry.length > 0;
-      const step = isListEntry && isStepMarker;
-      const definition = isListEntry && !isStepMarker;
-      const nextType = step ? 'steps' : definition ? 'definitions' : null;
-      if (!nextType) {
-        flushList();
-        prose.push(line);
-        continue;
-      }
-      flushProse();
-      if (listType !== nextType) {
-        flushList();
-        listType = nextType;
-      }
-      const colon = entry.search(/[：:]/);
-      let term = colon < 0 ? '' : entry.slice(0, colon).trim();
-      if (term.startsWith('**') && term.endsWith('**')) term = term.slice(2, -2).trim();
-      listItems.push({ term, description: colon < 0 ? entry.trim() : entry.slice(colon + 1).trim() });
-    }
-    flushProse();
-    flushList();
-    chunk = [];
-  };
-  for (const line of lines) {
-    if (!line.trim()) flush();
-    else chunk.push(line);
-  }
-  flush();
-  return blocks;
-}
-
-function normalizeNoteBlocks(value: unknown): NoteBlock[] | null {
-  if (typeof value === 'string') return parseLegacyNotesBody(value);
-  if (Array.isArray(value) && value.every(isNoteBlock)) return value;
-  return null;
-}
-
-function normalizeNoteSection(value: unknown): NoteSection | null {
-  if (isNoteSection(value)) return value;
-  if (
-    !isRecord(value) ||
-    typeof value.heading !== 'string' ||
-    !Array.isArray(value.body) ||
-    !value.body.every(block => isRecord(block) && !('type' in block) && typeof block.text === 'string') ||
-    !Array.isArray(value.children)
-  )
-    return null;
-  const children = value.children.map(normalizeNoteSection);
-  if (children.some(child => child === null)) return null;
-  return {
-    heading: value.heading,
-    body: parseLegacyNotesBody(value.body.map(block => (block as { text: string }).text).join('\n\n')),
-    children: children as NoteSection[],
-  };
-}
-
-/** Match source normalizeNotes + collectNotesPlainTexts before indexing notes. */
-function collectNotes(value: unknown, output: string[]): void {
-  let notes: StructuredNotes | null = null;
-  if (
-    isRecord(value) &&
-    Array.isArray(value.lead) &&
-    value.lead.every(isNoteBlock) &&
-    Array.isArray(value.sections) &&
-    value.sections.every(isNoteSection)
-  ) {
-    notes = { lead: value.lead, sections: value.sections } as StructuredNotes;
-  } else if (isRecord(value)) {
-    const lead = normalizeNoteBlocks(value.lead);
-    if (lead && Array.isArray(value.sections)) {
-      const sections = value.sections.map(normalizeNoteSection);
-      if (sections.every(section => section !== null)) notes = { lead, sections: sections as NoteSection[] };
-    }
-  }
-  if (!notes) return;
-  const collectBlocks = (blocks: NoteBlock[]) => {
-    for (const block of blocks) {
-      if (block.type === 'paragraph') output.push(block.text);
-      else for (const item of block.items) output.push(item.term, item.description);
-    }
-  };
-  const collectSections = (sections: NoteSection[]) => {
-    for (const section of sections) {
-      collectBlocks(section.body);
-      collectSections(section.children);
-    }
-  };
-  collectBlocks(notes.lead);
-  collectSections(notes.sections);
-}
-
 /** Source index-db fields, reconstructed only from the immutable canonical reader. */
 export function buildSearchDocuments(entities: readonly CanonicalSnapshotEntity[]): SearchDocument[] {
   const documents: SearchDocument[] = [];
@@ -220,9 +66,14 @@ export function buildSearchDocuments(entities: readonly CanonicalSnapshotEntity[
     };
     if (nameParts.length) add('name', nameParts.join('\n'));
     if (entity.body?.trim()) add('body', entity.body);
-    const notes: string[] = [];
-    collectNotes(entity.raw.notes, notes);
-    if (notes.some(text => text.trim())) add('notes', notes.filter(text => text.trim()).join('\n'));
+    if (isStructuredNotes(entity.raw.notes)) {
+      add(
+        'notes',
+        collectNotesPlainTexts(entity.raw.notes)
+          .filter(text => text.trim())
+          .join('\n'),
+      );
+    }
     if (typeof entity.raw.memo === 'string' && entity.raw.memo.trim()) add('memo', entity.raw.memo);
   }
   return documents;
@@ -274,9 +125,9 @@ function bm25Scores(
   for (const document of matching) {
     const dl = lengths.get(document) ?? 0;
     let rank = 0;
-    for (const [termIndex, group] of groups.entries()) {
+    for (let termIndex = 0; termIndex < groups.length; termIndex++) {
       // The source FTS expression ORs spelling variants inside each query-token group.
-      const frequency = Math.max(0, ...group.map(term => ftsPhraseFrequency(document, term)));
+      const frequency = Math.max(0, ...(groups[termIndex] ?? []).map(term => ftsPhraseFrequency(document, term)));
       if (!frequency) continue;
       const df = documentFrequency[termIndex] ?? 0;
       const numerator = documents.length - df + 0.5;

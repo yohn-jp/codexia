@@ -35,6 +35,8 @@ STATEMENT: >>>
 | MCP | Stdio and Streamable HTTP tool adapters using shared actions |
 | Search | Lightweight lexical index, terminology registry and editor links |
 
+Storyエンティティの任意の `notes` は、`lead` と入れ子の `sections[].body` に型付きブロック（`paragraph`、`definitions`、`steps`）を持つ構造に限定する。作成・更新、変更提案の適用、作品アーカイブ取込では不適合なノートを拒否する。読み手は同じ形を参照し、旧テキスト形式や型なしブロックを変換しない。バックアップ・保全データの保存バイトはこの契約で書き換えない。
+
 Profiles select packages at build time. The Core profile excludes optional modules. Full includes the module composition. Module resolution rejects unknown modules, cycles, incompatible contracts and missing required capabilities.
 <<<
 

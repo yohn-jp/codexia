@@ -1,3 +1,4 @@
+import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import { isNoun } from './tokenizer/pos.js';
 import type { Token } from './tokenizer/types.js';
 
@@ -19,137 +20,11 @@ export interface CandidateEntityInput {
   body?: string;
 }
 
-type NotesBlock =
-  | { type: 'paragraph'; text: string }
-  | { type: 'definitions' | 'steps'; items: Array<{ term: string; description: string }> };
-const STEP_RE = /^\s*\d+[.、．)]\s+(.+)$/;
-const DEFINITION_RE = /^\s*[*・-]\s+(.+)$/;
-
-function notesBlocksFromText(text: string): NotesBlock[] {
-  const blocks: NotesBlock[] = [];
-  let paragraph: string[] = [];
-  let listType: 'definitions' | 'steps' | null = null;
-  let items: Array<{ term: string; description: string }> = [];
-  const flushParagraph = () => {
-    if (paragraph.length) blocks.push({ type: 'paragraph', text: paragraph.join('\n') });
-    paragraph = [];
-  };
-  const flushList = () => {
-    if (listType && items.length) blocks.push({ type: listType, items });
-    listType = null;
-    items = [];
-  };
-  const lines = text.split('\n');
-  let start = 0;
-  let end = lines.length;
-  while (start < end && lines[start].trim() === '') start++;
-  while (end > start && lines[end - 1].trim() === '') end--;
-  for (const line of lines.slice(start, end)) {
-    if (line.trim() === '') {
-      flushParagraph();
-      flushList();
-      continue;
-    }
-    const step = STEP_RE.exec(line);
-    const definition = step ? null : DEFINITION_RE.exec(line);
-    const type = step ? 'steps' : definition ? 'definitions' : null;
-    if (!type) {
-      flushList();
-      paragraph.push(line);
-      continue;
-    }
-    flushParagraph();
-    if (listType !== type) flushList();
-    listType = type;
-    const content = (step ?? definition)?.[1] ?? '';
-    const colon = content.search(/[：:]/);
-    if (colon < 0) items.push({ term: '', description: content.trim() });
-    else
-      items.push({
-        term: content
-          .slice(0, colon)
-          .trim()
-          .replace(/^\*\*(.*)\*\*$/, '$1')
-          .trim(),
-        description: content.slice(colon + 1).trim(),
-      });
-  }
-  flushParagraph();
-  flushList();
-  return blocks;
-}
-
-function blocksFromRaw(value: unknown): NotesBlock[] | null {
-  if (typeof value === 'string') return notesBlocksFromText(value);
-  if (!Array.isArray(value)) return null;
-  const output: NotesBlock[] = [];
-  for (const item of value) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
-    const block = item as Record<string, unknown>;
-    if (block.type === 'paragraph' && typeof block.text === 'string') output.push({ type: 'paragraph', text: block.text });
-    else if (
-      (block.type === 'definitions' || block.type === 'steps') &&
-      Array.isArray(block.items) &&
-      block.items.every(
-        row =>
-          !!row &&
-          typeof row === 'object' &&
-          typeof (row as Record<string, unknown>).term === 'string' &&
-          typeof (row as Record<string, unknown>).description === 'string',
-      )
-    ) {
-      output.push({ type: block.type, items: block.items as Array<{ term: string; description: string }> });
-    } else return null;
-  }
-  return output;
-}
-
-function collectBlockTexts(blocks: NotesBlock[], out: string[]): void {
-  for (const block of blocks) {
-    if (block.type === 'paragraph') out.push(block.text);
-    else for (const item of block.items) out.push(item.term, item.description);
-  }
-}
-
-function collectSectionTexts(value: unknown, out: string[]): boolean {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const section = value as Record<string, unknown>;
-  if (typeof section.heading !== 'string' || !Array.isArray(section.children)) return false;
-  const blocks = blocksFromRaw(section.body);
-  if (blocks) collectBlockTexts(blocks, out);
-  else if (
-    Array.isArray(section.body) &&
-    section.body.every(
-      item =>
-        !!item &&
-        typeof item === 'object' &&
-        typeof (item as Record<string, unknown>).text === 'string' &&
-        !('type' in (item as Record<string, unknown>)),
-    )
-  ) {
-    const legacyText = (section.body as Array<{ text: string }>).map(item => item.text).join('\n\n');
-    collectBlockTexts(notesBlocksFromText(legacyText), out);
-  } else return false;
-  for (const child of section.children) if (!collectSectionTexts(child, out)) return false;
-  return true;
-}
-
 /** Exact source candidate input: entity name/aliases plus notes and body text. */
 export function collectEntityTexts(entity: CandidateEntityInput): string[] {
   const texts: string[] = [];
   const notes = entity.raw?.notes;
-  if (typeof notes === 'string') texts.push(notes);
-  else if (notes && typeof notes === 'object' && !Array.isArray(notes)) {
-    const root = notes as Record<string, unknown>;
-    const lead = blocksFromRaw(root.lead);
-    if (lead && Array.isArray(root.sections)) {
-      const sections: string[] = [];
-      if (root.sections.every(section => collectSectionTexts(section, sections))) {
-        collectBlockTexts(lead, texts);
-        texts.push(...sections);
-      }
-    }
-  }
+  if (isStructuredNotes(notes)) texts.push(...collectNotesPlainTexts(notes));
   if (entity.body) texts.push(entity.body);
   return texts;
 }

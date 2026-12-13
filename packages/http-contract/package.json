@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "pnpm run check-generated && tsc -p tsconfig.json && pnpm run lint:generated",
+    "build": "pnpm run check-generated && pnpm run build:generated-http",
+    "build:generated-http": "tsc -p tsconfig.json && pnpm run lint:generated",
     "check-breaking": "pnpm run generate:openapi && node scripts/check-breaking.mjs",
     "check-generated": "pnpm run generate && node scripts/generate-fastify.mjs --check",
     "lint": "pnpm run generate:openapi && pnpm run lint:generated",

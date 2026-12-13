@@ -308,6 +308,11 @@ test('pre-profile builds cover the pnpm workspaces needed before building API an
     assert.deepEqual(filters.sort(), expected.sort());
     assert.deepEqual(commands[0].slice(0, 3), ['--recursive', '--sort', '--workspace-concurrency=2']);
     assert.deepEqual(commands[0].slice(-2), ['run', 'build']);
+    const deferred = runProject(fixture.projectRoot, ['build-workspace', '--defer-http-contract'], fixture.env);
+    assert.equal(deferred.status, 0, deferred.stderr);
+    const deferredCommand = JSON.parse((await readFile(fixture.record, 'utf8')).trim().split('\n').at(-1));
+    const deferredFilters = deferredCommand.flatMap((arg, index) => (arg === '--filter' ? [deferredCommand[index + 1]] : []));
+    assert.deepEqual(deferredFilters.sort(), expected.filter(name => name !== '@codexia/http-contract').sort());
   } finally {
     await rm(fixture.projectRoot, { recursive: true, force: true });
   }

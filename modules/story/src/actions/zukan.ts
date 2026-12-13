@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { FileRevision, ModuleActionContext, ProposalStatus, ValueSchema } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
+import { assertStoryNotes } from '@codexia/contracts/story-notes';
 import type { StoryEntity } from '../domain/index.js';
-import { appendProposedTextToNotes, normalizeNotes } from '../notes.js';
+import { appendProposedTextToNotes, readStoryNotes } from '../notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, parseRecord, readTextFile } from '../operations.js';
 import type { LoadedStorySnapshot } from '../snapshot.js';
 import { readStorySnapshot } from '../snapshot.js';
@@ -264,8 +265,8 @@ function suggestionForWrite(row: StoredZukanSuggestion, status: StoredZukanSugge
 }
 
 function changedNotesBlockPaths(beforeValue: unknown, afterValue: unknown): string[] {
-  const before = normalizeNotes(beforeValue),
-    after = normalizeNotes(afterValue);
+  const before = readStoryNotes(beforeValue),
+    after = readStoryNotes(afterValue);
   const changed: string[] = [];
   const key = (block: unknown): string => (block === undefined ? '' : JSON.stringify(block));
   const beforeLead = before?.lead ?? [],
@@ -346,7 +347,7 @@ export function zukanCreateSchema(): ValueSchema<ObjectValue> {
 }
 
 function defaultZukanBlockPath(notesValue: unknown): string {
-  const notes = normalizeNotes(notesValue);
+  const notes = readStoryNotes(notesValue);
   if (!notes || notes.lead.length === 0) return 'lead.0';
   for (let index = notes.lead.length - 1; index >= 0; index--) {
     if (notes.lead[index]?.type === 'paragraph') return `lead.${index}`;
@@ -438,7 +439,7 @@ function zukanDigest(value: unknown): string {
 }
 
 function zukanNoteBlock(notesValue: unknown, blockPath: string): unknown {
-  const notes = normalizeNotes(notesValue);
+  const notes = readStoryNotes(notesValue);
   const lead = /^lead\.(\d+)$/u.exec(blockPath);
   if (lead) return notes?.lead[Number(lead[1])] ?? null;
   const section = /^sections\.(\d+)\.body\.(\d+)$/u.exec(blockPath);
@@ -666,7 +667,9 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
         code: 'operation_precondition_conflict',
       });
     }
-    const notes = appendProposedTextToNotes(normalizeNotes(entity.raw.notes), prior.blockPath, prior.proposedText);
+    const previousNotes = entity.raw.notes;
+    assertStoryNotes(previousNotes);
+    const notes = appendProposedTextToNotes(previousNotes, prior.blockPath, prior.proposedText);
     const update = await prepareEntityUpdate({ story, context, id: entity.id, patch: { notes }, effect: 'metadata' });
     const changedBlocks = new Set(changedNotesBlockPaths(entity.raw.notes, notes));
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {

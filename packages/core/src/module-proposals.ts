@@ -10,6 +10,7 @@ import {
   type ProposalStatus,
   type SnapshotId,
 } from '@codexia/contracts';
+import { isStoryMetadataPath, isStructuredNotes, parseStoryEntityMetadata } from '@codexia/contracts/story-notes';
 import {
   type ChangeSet,
   type ChangeSetApplicationResult,
@@ -27,13 +28,24 @@ import { constructCurrentManifest } from './snapshot-construction.js';
 
 const AUTHORITY = 'core.authority.proposals';
 function assertCurrentOperationPaths(operation: ChangeOperation): void {
-  for (const { path } of operation.writes) {
+  for (const { path, content, encoding } of operation.writes) {
     if (path === RETIRED_PROJECT_SETTINGS_PATH)
       fail(409, 'project_settings_reproposal_required', 'Submit the project settings update using the current project version');
     if (isPrivatePublishingPath(path))
       fail(409, 'publishing_reproposal_required', 'Propose this update from the Publishing panel using the current project state');
     if (path === NLP_LEGACY_FEATURE_SETTINGS_PATH)
       fail(409, 'nlp_feature_settings_reproposal_required', 'Propose the NLP settings update using the current project snapshot');
+    if (content === null || !isStoryMetadataPath(path)) continue;
+    const text = encoding === 'base64' ? Buffer.from(content, 'base64').toString('utf8') : content;
+    let metadata: Record<string, unknown> | null = null;
+    try {
+      metadata = parseStoryEntityMetadata(path, text);
+    } catch {
+      // Opaque artifacts that aren't valid Story metadata keep their original byte contract.
+    }
+    if (metadata?.notes !== undefined && !isStructuredNotes(metadata.notes)) {
+      fail(422, 'invalid_story_notes', 'Story notes must use typed blocks in lead and sections');
+    }
   }
 }
 /** Projects both durable proposal authorities while preserving distinct approval and receipt semantics. */

@@ -1,8 +1,9 @@
 import type { ActionResult, BrowserModuleContext, BrowserModuleDefinition, SnapshotId } from '@codexia/contracts';
+import type { NotesBlock, NotesSection, StructuredNotes } from '@codexia/contracts/story-notes';
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { type NotesBlock, type NotesSection, normalizeNotes, type StructuredNotes } from './notes.js';
+import { readStoryNotes } from './notes.js';
 
 type Entity = {
   id: string;
@@ -718,7 +719,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
         }),
       ),
     );
-    setNotes(normalizeNotes(found.raw.notes));
+    setNotes(readStoryNotes(found.raw.notes));
     setNotesDirty(false);
     setRelations(
       Array.isArray(found.raw.relations)
@@ -1094,7 +1095,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                 {Array.isArray(selectedBibleEntity.raw.tags) && selectedBibleEntity.raw.tags.length > 0 && (
                   <p>Tags: {selectedBibleEntity.raw.tags.filter((value): value is string => typeof value === 'string').join(', ')}</p>
                 )}
-                <ReadOnlyNotes value={normalizeNotes(selectedBibleEntity.raw.notes)} />
+                <ReadOnlyNotes value={readStoryNotes(selectedBibleEntity.raw.notes)} />
                 {workEntityIds.has(selectedBibleEntity.id) && (
                   <p style={mutedStyle}>
                     A work entity has this ID and takes precedence in the combined overlay. The linked Bible record remains unchanged and

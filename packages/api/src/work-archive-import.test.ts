@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import type {
-  ModuleRecord,
-  Persistence,
-  PersistenceReader,
-  PersistenceTransaction,
-  Project,
-  ProjectId,
+import {
+  CORE_DOCUMENT_PATHS,
+  type ModuleRecord,
+  type Persistence,
+  type PersistenceReader,
+  type PersistenceTransaction,
+  type Project,
+  type ProjectId,
 } from '@codexia/persistence-contracts';
 import { importWorkArchive, type WorkArchive, WorkArchiveError } from './work-archive.js';
 
@@ -169,4 +170,50 @@ test('portable import rejects sensitive project settings before opening a write 
   );
   assert.equal(store.transactions, 0);
   assert.equal(store.projects.size, 0);
+});
+
+test('portable import rejects retired Story notes before writes, without changing generic data', async () => {
+  const documentId = '00000000-0000-4000-8000-000000000001';
+  const revisionId = '00000000-0000-4000-8000-000000000002';
+  const characterPath = 'bible/characters/char-owner.yaml';
+  const coreArtifacts = 'core.artifacts';
+  const legacyYaml = 'id: char-owner\nnotes: private prose\n';
+  const structuredYaml = 'id: char-owner\nnotes:\n  lead: [{type: paragraph, text: note}]\n  sections: []\n';
+
+  const hierarchy = emptyArchive();
+  hierarchy.documents.push({ id: documentId, parentId: null, kind: 'scene', title: 'Scene', orderKey: '1', markdown: '', revisionId });
+  hierarchy.moduleRecords.push({
+    moduleId: CORE_DOCUMENT_PATHS,
+    key: documentId,
+    value: { metadata: { notes: { lead: 'old', sections: [] } } },
+  });
+
+  const artifact = emptyArchive();
+  artifact.moduleRecords.push({
+    moduleId: coreArtifacts,
+    key: characterPath,
+    value: { encoding: 'base64', content: Buffer.from(legacyYaml).toString('base64') },
+  });
+
+  const store = memoryPersistence();
+  for (const archive of [hierarchy, artifact]) {
+    await assert.rejects(importWorkArchive(store.persistence, archive, 'owner'), {
+      status: 400,
+      code: 'INVALID_WORK_ARCHIVE',
+      message: 'Archive contains Story notes without typed blocks',
+    });
+  }
+  assert.equal(store.transactions, 0);
+  assert.equal(store.projects.size, 0);
+
+  const accepted = emptyArchive();
+  accepted.moduleRecords.push(
+    { moduleId: coreArtifacts, key: characterPath, value: { content: structuredYaml } },
+    { moduleId: coreArtifacts, key: 'meta/config.yaml', value: { content: 'notes: generic prose\n' } },
+    { moduleId: 'generic', key: 'settings', value: { notes: 'generic prose' } },
+  );
+  const result = await importWorkArchive(store.persistence, accepted, 'owner');
+  for (const { moduleId, key, value } of accepted.moduleRecords) {
+    assert.deepEqual(store.records.get(`${result.project.id}/${moduleId}/${key}`)?.value, value);
+  }
 });

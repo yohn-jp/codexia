@@ -32,7 +32,9 @@ test('test typecheck inherits workspace settings and reports a type error in Des
     ),
     writeFile(
       path.join(fixture, 'app/generate.mjs'),
-      `import { writeFileSync } from 'node:fs';
+      `import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+assert.ok(process.argv.includes('--include-fastify'));
 writeFileSync('src/generated-client.ts', 'export type Operation = "example";\\n');
 `,
     ),

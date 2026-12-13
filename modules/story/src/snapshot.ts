@@ -6,36 +6,9 @@ import {
   type SnapshotReader,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { inferStoryEntityType, STORY_SOURCE_PREFIXES } from '@codexia/contracts/story-notes';
 import YAML from 'yaml';
 import type { StoryEntity, StoryGraphInput, StoryLink } from './domain/index.js';
-
-const ENTITY_DIRS: ReadonlyArray<[string, StoryEntity['type']]> = [
-  ['bible/characters', 'character'],
-  ['bible/locations', 'location'],
-  ['bible/items', 'item'],
-  ['bible/factions', 'faction'],
-  ['bible/timeline/events', 'event'],
-  ['bible/lore', 'lore'],
-  ['plot/threads', 'thread'],
-  ['plot/arcs', 'arc'],
-  ['bible/dialogue_sketches', 'dialogue_sketch'],
-];
-
-const ENTITY_TYPES = new Set<StoryEntity['type']>([
-  'character',
-  'location',
-  'item',
-  'faction',
-  'event',
-  'thread',
-  'scene',
-  'chapter',
-  'volume',
-  'arc',
-  'lore',
-  'manuscript',
-  'dialogue_sketch',
-]);
 
 const LINK_FIELDS: Readonly<Record<string, string>> = {
   appears: 'appears',
@@ -81,19 +54,6 @@ export function requireStoryFile(story: LoadedStorySnapshot, path: string): Stor
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-}
-
-function inferType(filePath: string, raw: Record<string, unknown>): StoryEntity['type'] | null {
-  if (typeof raw.type === 'string' && ENTITY_TYPES.has(raw.type as StoryEntity['type'])) {
-    return raw.type as StoryEntity['type'];
-  }
-  for (const [prefix, type] of ENTITY_DIRS) {
-    if (filePath.startsWith(`${prefix}/`)) return type;
-  }
-  if (/^plot\/volumes\/[^/]+\/volume\.ya?ml$/i.test(filePath)) return 'volume';
-  if (/^plot\/volumes\/[^/]+\/chapters\/[^/]+\/chapter\.ya?ml$/i.test(filePath)) return 'chapter';
-  if (/^plot\/volumes\/[^/]+\/chapters\/[^/]+\/scenes\/[^/]+\.ya?ml$/i.test(filePath)) return 'scene';
-  return null;
 }
 
 function appendLink(links: StoryLink[], from: string, to: unknown, kind: string, note?: unknown): void {
@@ -201,7 +161,7 @@ function parseStoryEntity(file: StoryFile): StoryEntity | null {
   if (file.documentKind === 'note') return null;
   if (!file.path.endsWith('.yaml') && !file.path.endsWith('.yml')) return null;
   const raw = asRecord(YAML.parse(file.content));
-  return raw ? entityFromMetadata(file.path, raw, raw.id, inferType(file.path, raw)) : null;
+  return raw ? entityFromMetadata(file.path, raw, raw.id, inferStoryEntityType(file.path, raw)) : null;
 }
 
 interface StorySnapshotOptions {
@@ -214,7 +174,7 @@ async function readFiles(
   options: StorySnapshotOptions,
   nativeByPath: ReadonlyMap<string, NativeStoryDocument>,
 ): Promise<Map<string, StoryFile>> {
-  const prefixes = ['bible', 'plot', 'meta'];
+  const prefixes: string[] = [...STORY_SOURCE_PREFIXES];
   if (options.includeManuscripts !== false) {
     prefixes.push('manuscript');
     if (options.includeNativeDocuments !== false) prefixes.push('documents');
