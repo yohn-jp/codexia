@@ -488,7 +488,7 @@ test('corpus synonym suggestions acquire the optional snapshot-indexed provider 
           assert.ok(passages.some(passage => passage.entityId === 'ms-v1-scene-1' && passage.type === 'manuscript'));
           assert.ok(passages.some(passage => passage.entityId === 'char-hero' && passage.text.includes('星の剣士')));
           return {
-            snapshot: target,
+            snapshot: { projectVersion: target.projectVersion, projectId: target.projectId },
             model: model.id,
             modelVersion: model.version,
             dimensions: model.dimensions,
@@ -508,7 +508,7 @@ test('corpus synonym suggestions acquire the optional snapshot-indexed provider 
           assert.equal(target.projectVersion, snapshot.projectVersion);
           providerCalls.push({ kind: 'nearest', values: [query, options] });
           return {
-            snapshot: target,
+            snapshot: { projectVersion: target.projectVersion, projectId: target.projectId },
             model: model.id,
             modelVersion: model.version,
             dimensions: model.dimensions,

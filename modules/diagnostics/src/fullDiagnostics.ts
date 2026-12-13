@@ -1,4 +1,4 @@
-import type { ActionResult, ModuleActionContext, SnapshotId } from '@codexia/contracts';
+import { type ActionResult, type ModuleActionContext, snapshotKey } from '@codexia/contracts';
 import { readCanonicalSnapshotEntities } from '@codexia/module-nlp';
 import type { DiagnosticIssue, DiagnosticsWorkerOutput } from './analysis.js';
 import { loadLintRulesConfig } from './config.js';
@@ -44,10 +44,6 @@ function fail(code: string, message: string): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
-function sameSnapshot(left: SnapshotId, right: SnapshotId): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
 function asRecord(value: unknown, label: string): DataRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
   return value as DataRecord;
@@ -60,7 +56,7 @@ function arrayField<T>(value: DataRecord, key: string, label: string): T[] {
 
 async function invoke(context: ModuleActionContext, actionId: string, input: unknown): Promise<unknown> {
   const result: ActionResult = await context.invoke(actionId, input, context.signal);
-  if (!sameSnapshot(result.snapshot, context.reader.snapshot))
+  if (!result.snapshot || snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot))
     throw fail('snapshot_mismatch', `${actionId} returned data for a different snapshot`);
   if (!result.ok) throw fail(result.error.code, `${actionId} failed: ${result.error.message}`);
   return result.data;
