@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import type { DocumentId, ProjectId, RevisionId } from '@codexia/persistence-contracts';
+import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page, Request, Route } from '@playwright/test';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { createOAuthWritingFixture, expectDeviceDraft, manuscriptEditor, replaceManuscript } from './postgres-fixture';
@@ -189,6 +192,60 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await expect(editor).toHaveText(draft);
   const document = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}`);
   expect(((await document.json()) as { revision: { markdown: string } }).revision.markdown).not.toContain(draft);
+});
+
+test('native save preview rejects a change that splits the immutable revision emoji', async ({ page, authorizeAuthor }) => {
+  if (!databaseUrl) throw new Error('native save preview requires a disposable PostgreSQL fixture');
+  const { project, scene } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Native save preview', '前😀後');
+  const projectId = project.id as ProjectId;
+  const documentId = scene.id as DocumentId;
+  const headRevisionId = scene.headRevisionId as RevisionId | null;
+  if (!headRevisionId) throw new Error('native save preview fixture has no head revision');
+
+  const persistence = createPostgresPersistence(databaseUrl);
+  const create = async (offset: number, resulting: string) =>
+    persistence.transaction(transaction =>
+      transaction.createChangeSet({
+        projectId,
+        authorId: 'author',
+        idempotencyKey: crypto.randomUUID(),
+        readSet: [{ resource: 'document', id: documentId, expectedVersion: 1, expectedRevisionId: headRevisionId }],
+        writeSet: [{ resource: 'document', id: documentId }],
+        provenance: { source: 'author', actorId: 'author', details: {} },
+        operations: [
+          {
+            type: 'document.save',
+            command: {
+              projectId,
+              documentId,
+              baseRevisionId: headRevisionId,
+              changes: [{ fromUtf16: offset, toUtf16: offset, insert: '新' }],
+              resultingSha256: createHash('sha256').update(resulting).digest('hex'),
+              authorId: 'author',
+              clientId: 'preview-browser-test',
+              idempotencyKey: crypto.randomUUID(),
+            },
+          },
+        ],
+      }),
+    );
+  const [valid, invalid] = await (async () => {
+    try {
+      // The public native proposal API does not create document-write ChangeSets.
+      // Use the real persistence ingress for stored proposals and the real browser read path.
+      const valid = await create(3, '前😀新後');
+      const invalid = await create(2, '前\ud83d新\ude00後');
+      return [valid.changeSet.id, invalid.changeSet.id];
+    } finally {
+      await persistence.close();
+    }
+  })();
+  await openReview(page);
+  await page.locator('.native-changeset-select').filter({ hasText: valid }).click();
+  await expect(page.getByRole('region', { name: '検証済み原稿差分' })).toContainText('新');
+  await page.locator('.native-changeset-select').filter({ hasText: invalid }).click();
+  await expect(page.getByText('変更範囲を基準Revisionに照合できません。', { exact: false })).toBeVisible();
+  await expect(page.getByRole('region', { name: '検証済み原稿差分' })).toHaveCount(0);
 });
 
 test('native rejection leaves canonical Knowledge unchanged and stale application remains recoverable', async ({

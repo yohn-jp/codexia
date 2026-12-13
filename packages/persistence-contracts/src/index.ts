@@ -116,6 +116,38 @@ export interface TextChange {
   insert: string;
 }
 
+export function splitsUtf16SurrogatePair(text: string, offset: number): boolean {
+  const previous = text.charCodeAt(offset - 1);
+  const next = text.charCodeAt(offset);
+  return previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
+}
+
+export function assertRevisionUtf16Boundary(text: string, offset: number): void {
+  if (!Number.isInteger(offset) || offset < 0 || offset > text.length)
+    throw new PersistenceError('validation', 'Text offset is outside the revision');
+  if (splitsUtf16SurrogatePair(text, offset)) {
+    throw new PersistenceError('validation', 'Text offset splits a UTF-16 surrogate pair');
+  }
+}
+
+/** Replay sorted, non-overlapping edits against their immutable base revision. */
+export function replayDocumentTextChanges(markdown: string, changes: readonly TextChange[]): string {
+  const result: string[] = [];
+  let previousEnd = 0;
+  for (const change of changes) {
+    if (!Number.isInteger(change.fromUtf16) || !Number.isInteger(change.toUtf16) || change.fromUtf16 > change.toUtf16) {
+      throw new PersistenceError('validation', 'Text changes must use non-negative integer ranges');
+    }
+    if (change.fromUtf16 < previousEnd) throw new PersistenceError('validation', 'Text changes must be sorted and non-overlapping');
+    assertRevisionUtf16Boundary(markdown, change.fromUtf16);
+    assertRevisionUtf16Boundary(markdown, change.toUtf16);
+    result.push(markdown.slice(previousEnd, change.fromUtf16), change.insert);
+    previousEnd = change.toUtf16;
+  }
+  result.push(markdown.slice(previousEnd));
+  return result.join('');
+}
+
 export interface CreateDocumentCommand {
   projectId: ProjectId;
   documentId?: DocumentId;

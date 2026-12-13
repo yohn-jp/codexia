@@ -16,6 +16,7 @@ import {
   type Assertion,
   type AssertionEvidence,
   type AssertionId,
+  assertRevisionUtf16Boundary,
   type ChangeSet,
   type ChangeSetApplicationResult,
   type ChangeSetId,
@@ -73,6 +74,7 @@ import {
   PUBLISHING_CHANGESET_SOURCE,
   type RestoreDocumentRevisionCommand,
   type RevisionId,
+  replayDocumentTextChanges,
   type SaveAssertionCommand,
   type SaveDocumentCommand,
   type SaveEvidenceAnchorCommand,
@@ -81,6 +83,7 @@ import {
   type SaveKnowledgeRelationCommand,
   type SaveMentionLinkCommand,
   type SaveModuleRecordCommand,
+  splitsUtf16SurrogatePair,
   type TextChange,
   type UpdateDocumentCommand,
   type UpdateProjectCommand,
@@ -337,36 +340,6 @@ function assertConfidence(value: number | null): void {
   if (value !== null && (!Number.isFinite(value) || value < 0 || value > 1)) {
     throw validationError('confidence must be between zero and one');
   }
-}
-
-function splitsUtf16SurrogatePair(text: string, offset: number): boolean {
-  const previous = text.charCodeAt(offset - 1);
-  const next = text.charCodeAt(offset);
-  return previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
-}
-
-function assertUtf16Boundary(text: string, offset: number): void {
-  if (!Number.isInteger(offset) || offset < 0 || offset > text.length) throw validationError('Text offset is outside the revision');
-  if (splitsUtf16SurrogatePair(text, offset)) {
-    throw validationError('Text offset splits a UTF-16 surrogate pair');
-  }
-}
-
-function applyTextChanges(markdown: string, changes: readonly TextChange[]): string {
-  const result: string[] = [];
-  let previousEnd = 0;
-  for (const change of changes) {
-    if (!Number.isInteger(change.fromUtf16) || !Number.isInteger(change.toUtf16) || change.fromUtf16 > change.toUtf16) {
-      throw validationError('Text changes must use non-negative integer ranges');
-    }
-    if (change.fromUtf16 < previousEnd) throw validationError('Text changes must be sorted and non-overlapping');
-    assertUtf16Boundary(markdown, change.fromUtf16);
-    assertUtf16Boundary(markdown, change.toUtf16);
-    result.push(markdown.slice(previousEnd, change.fromUtf16), change.insert);
-    previousEnd = change.toUtf16;
-  }
-  result.push(markdown.slice(previousEnd));
-  return result.join('');
 }
 
 function restoreTextChanges(before: string, after: string): TextChange[] {
@@ -1866,7 +1839,7 @@ class PostgresTransaction implements PersistenceTransaction {
     }
     const base = await this.getRevision(command.projectId, command.documentId, command.baseRevisionId);
     if (!base) throw notFound('document revision', command.baseRevisionId);
-    const markdown = applyTextChanges(base.markdown, command.changes);
+    const markdown = replayDocumentTextChanges(base.markdown, command.changes);
     const actualHash = bodyDigest(markdown);
     if (actualHash !== command.resultingSha256) {
       throw validationError('The supplied changes do not produce resultingSha256');
@@ -2066,8 +2039,8 @@ class PostgresTransaction implements PersistenceTransaction {
     if (document.headRevisionId !== command.revisionId) {
       throw conflict('document_revision', command.documentId, command.revisionId, document.headRevisionId);
     }
-    assertUtf16Boundary(revision.markdown, command.fromUtf16);
-    assertUtf16Boundary(revision.markdown, command.toUtf16);
+    assertRevisionUtf16Boundary(revision.markdown, command.fromUtf16);
+    assertRevisionUtf16Boundary(revision.markdown, command.toUtf16);
     if (bodyDigest(revision.markdown.slice(command.fromUtf16, command.toUtf16)) !== command.quoteSha256) {
       throw validationError('Evidence quote hash does not match the referenced revision range');
     }
@@ -2591,8 +2564,8 @@ class PostgresTransaction implements PersistenceTransaction {
           if (document.headRevisionId !== c.revisionId)
             throw conflict('document_revision', c.documentId, c.revisionId, document.headRevisionId);
           if (c.fromUtf16 >= c.toUtf16) throw validationError('Evidence anchors require a non-empty UTF-16 range');
-          assertUtf16Boundary(revision.markdown, c.fromUtf16);
-          assertUtf16Boundary(revision.markdown, c.toUtf16);
+          assertRevisionUtf16Boundary(revision.markdown, c.fromUtf16);
+          assertRevisionUtf16Boundary(revision.markdown, c.toUtf16);
           if (bodyDigest(revision.markdown.slice(c.fromUtf16, c.toUtf16)) !== c.quoteSha256)
             throw validationError('Evidence quote hash does not match the referenced revision range');
           const current = await this.getEvidenceAnchor(projectId, c.id);
