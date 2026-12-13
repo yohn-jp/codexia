@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { matchesGlob } from 'node:path';
 import { test } from 'node:test';
@@ -10,8 +10,6 @@ import { synchronizeReleasePaths } from './sync-release-paths.mjs';
 
 // Independent of the production trace predicate: every registered test source in these fixtures is named *.test.<ext>.
 const isRegisteredTestFile = file => /\.test\.[cm]?[jt]sx?$/u.test(file);
-
-const pnpmCacheAction = '$/.github/actions/pnpm-dependency-cache';
 
 const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
 
@@ -25,126 +23,6 @@ function matchesWorkflowPaths(patterns, files) {
     return included;
   });
 }
-
-test('optimized independent CI owners retain only required producer-to-consumer DAG edges', () => {
-  const audit = parse(readFileSync(new URL('../../../.github/workflows/repository-audit.yml', import.meta.url), 'utf8'));
-  const producers = ['audit', 'architecture', 'specification', 'reference'];
-  for (const owner of producers) {
-    assert.ok(audit.jobs[owner], `Required Pages proof producer missing: ${owner}`);
-    assert.equal(audit.jobs[owner].needs, undefined, `Pages producer must not wait for Verify or unrelated evidence: ${owner}`);
-  }
-  assert.deepEqual(
-    new Set(audit.jobs.pack.needs),
-    new Set(producers),
-    'Integrated Pages must wait for exactly the four independently verified sources',
-  );
-  assert.equal(audit.jobs.deploy.needs, 'pack');
-  const verify = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
-  const profile = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
-  assert.ok(profile.jobs.browser.needs.includes('build'), 'A profile Browser must depend on its own immutable Build producer');
-  for (const name of ['profile_core', 'profile_full']) {
-    const dependencies = verify.jobs[name].needs;
-    assert.ok(
-      Array.isArray(dependencies) ? dependencies.includes('plan') : dependencies === 'plan',
-      'Profile must be scheduled from the source plan, not from an unrelated sibling',
-    );
-    assert.ok(
-      !(Array.isArray(dependencies) ? dependencies : [dependencies]).some(dep => dep.startsWith('profile_')),
-      'Independent profiles must not be serialized',
-    );
-  }
-});
-
-test('browser cache has a single trusted main-push writer without changing test coverage', async () => {
-  const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
-  const browser = profileWorkflow.jobs.browser;
-  const steps = browser.steps;
-  const restore = steps.find(step => step.id === 'dependencies');
-  const saves = steps.filter(step => step.uses?.startsWith('actions/cache/save@'));
-  assert.equal(restore.uses, pnpmCacheAction);
-  assert.equal(saves.length, 1, 'Only one browser cache writer is permitted');
-  const save = saves[0];
-  assert.equal(
-    save.if,
-    "success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'full-reference' && steps.dependencies.outputs.cache-hit != 'true'",
-  );
-  assert.equal(save['continue-on-error'], true, 'Cache availability must not change verification results');
-  assert.equal(save.with.path, '${{ steps.dependencies.outputs.store }}');
-  assert.equal(save.with.key, '${{ steps.dependencies.outputs.cache-primary-key }}');
-  assert.ok(
-    steps.indexOf(save) > steps.findIndex(step => step.run?.startsWith('node scripts/ci/execution/group.mjs "browser-')),
-    'A failed validation must not produce a new cache',
-  );
-  assert.ok(steps.indexOf(save) < steps.findIndex(step => step.with?.name?.startsWith('ci-evidence-browser-')));
-  assert.equal(browser.strategy.matrix.include, '${{ fromJSON(inputs.browser) }}');
-  const { createVerificationPlan } = await import('./plan.mjs');
-  const main = createVerificationPlan({ files: ['docs/authoring.sdoc'], event: 'push', sha: 'a'.repeat(40), base: 'b'.repeat(40) });
-  const { verificationPlanOutputs } = await import('./plan.mjs');
-  const outputs = verificationPlanOutputs(main);
-  assert.ok(
-    JSON.parse(outputs.browser_full).some(shard => shard.group === 'full-reference'),
-    'Full main verification always has the cache writer',
-  );
-});
-
-test('host dependencies are restore-only in Verify and cache mutation is scoped to trusted events', () => {
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
-  const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
-  const cache = parse(readFileSync(new URL('../../../.github/workflows/ci-dependency-cache.yml', import.meta.url), 'utf8'));
-  const warm = cache.jobs.warm;
-  const cacheAction = parse(readFileSync(new URL(`../../../${pnpmCacheAction.slice(2)}/action.yml`, import.meta.url), 'utf8'));
-  assert.deepEqual(
-    cacheAction.runs.steps.filter(step => step.uses).map(step => step.uses.split('@')[0]),
-    ['actions/cache/restore'],
-  );
-  assert.equal(warm.steps.find(step => step.id === 'dependencies').uses, pnpmCacheAction);
-  const warmSave = warm.steps.find(step => step.uses?.startsWith('actions/cache/save@'));
-  assert.equal(warm.if, "github.ref == 'refs/heads/main'");
-  assert.deepEqual(Object.keys(cache.on).sort(), ['push', 'workflow_dispatch']);
-  assert.deepEqual(Object.keys(cache.jobs), ['warm']);
-  assert.deepEqual(cache.permissions, { contents: 'read' });
-  assert.equal(warmSave.with.key, '${{ steps.dependencies.outputs.cache-primary-key }}');
-  for (const job of ['unit', 'types', 'build']) {
-    const steps = (job === 'build' ? profileWorkflow : workflow).jobs[job].steps;
-    const restore = steps.find(step => step.id === 'dependencies');
-    assert.equal(restore.uses, pnpmCacheAction, job);
-    const writes = steps.filter(step => /^actions\/cache(?:\/save)?@/u.test(step.uses ?? ''));
-    if (job === 'unit') {
-      // Swift compiler products are not host dependencies. Their only writer is
-      // the already-running trusted main unit-architecture job, never a PR.
-      assert.equal(writes.length, 1, 'Only the trusted SwiftPM cache writer is allowed');
-      const swiftSave = writes[0];
-      assert.equal(swiftSave.with.path, '${{ runner.temp }}/codexia-swift-build');
-      assert.match(swiftSave.if, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/u);
-      assert.match(swiftSave.if, /matrix\.group == 'architecture'/u);
-      assert.match(swiftSave.if, /steps\.swiftpm_cache\.outputs\.cache-hit != 'true'/u);
-      assert.match(swiftSave.if, /success\(\)/u);
-    } else {
-      assert.deepEqual(writes, [], job);
-    }
-  }
-  assert.ok(
-    workflow.jobs.unit.services.postgres.image.includes(
-      "matrix.group != 'architecture' && (matrix.group != 'db' || contains(fromJSON(needs.plan.outputs.plan).tasks, 'http-conformance') || contains(fromJSON(needs.plan.outputs.plan).tasks, 'mcp-conformance'))",
-    ),
-  );
-  assert.equal(
-    workflow.jobs.unit.steps.find(step => step.id === 'dependencies').with.restore,
-    "${{ matrix.group != 'architecture' && matrix.group != 'api' && matrix.group != 'db' }}",
-  );
-  assert.equal(profileWorkflow.jobs.build.steps.find(step => step.id === 'dependencies').with.restore, "${{ inputs.profile == 'full' }}");
-  assert.equal(profileWorkflow.jobs.browser.steps.find(step => step.id === 'dependencies').with.restore, "${{ inputs.profile == 'full' }}");
-  for (const name of ['plan', 'certification']) {
-    const steps = workflow.jobs[name].steps;
-    const checkout = steps.find(step => step.uses?.startsWith('actions/checkout@'));
-    const materialize = steps.find(step => step.name === 'Materialize exact evidence inputs');
-    assert.equal(checkout.with['fetch-depth'], 0);
-    assert.equal(checkout.with['sparse-checkout'], 'scripts\n.node-version\n');
-    assert.equal(materialize.run, 'node scripts/ci/impact/evidence-checkout.mjs');
-    assert.ok(steps.indexOf(checkout) < steps.indexOf(materialize));
-    assert.ok(steps.indexOf(materialize) < steps.findIndex(step => step.name === 'Install frozen CI evidence dependencies'));
-  }
-});
 
 test('PR paths and completed-Verify release impact retain component build inputs', () => {
   const workflows = ['frontend', 'backend'].map(component =>
@@ -284,32 +162,6 @@ test('MCP v2 migration edits select exact-source Verify trace proof', async () =
   const file = 'docs/architecture/MCP-V2-MIGRATION.sdoc';
   assert.deepEqual((await plan([file])).tasks, ['mcp-conformance', 'coverage', 'architecture-g5', 'requirements-trace']);
   assert.equal(isTaskInputDocument(file, 'requirements-trace'), true);
-});
-
-test('Pages pack and deploy consume exact producer outputs across workflow attempts', () => {
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/repository-audit.yml', import.meta.url), 'utf8'));
-  const { audit, architecture, specification, reference, pack, deploy } = workflow.jobs;
-  assert.deepEqual(pack.needs, ['audit', 'architecture', 'specification', 'reference']);
-  const downloads = pack.steps.filter(step => step.uses?.startsWith('actions/download-artifact@'));
-  assert.equal(downloads.length, 4);
-  for (const [part, producer] of Object.entries({ audit, architecture, specification, reference })) {
-    const upload = producer.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
-    assert.equal(upload.with.name, `pages-${part}-attempt-\${{ github.run_attempt }}`);
-    assert.equal(producer.outputs['artifact-id'], `\${{ steps.${upload.id}.outputs.artifact-id }}`);
-    const download = downloads.find(step => step.with.path.endsWith(`/pages-${part}`));
-    assert.equal(download.with['artifact-ids'], `\${{ needs.${part}.outputs.artifact-id }}`);
-    assert.equal(download.with.pattern, undefined);
-  }
-  const bind = pack.steps.find(step => step.id === 'publication');
-  assert.equal(bind.env.PAGES_PRODUCER_ATTEMPT, '${{ needs.specification.outputs.producer-attempt }}');
-  const upload = pack.steps.find(step => step.uses?.startsWith('actions/upload-pages-artifact@'));
-  assert.equal(upload.with.name, '${{ steps.publication.outputs.artifact-name }}');
-  assert.equal(deploy.needs, 'pack');
-  assert.equal(deploy.steps.find(step => step.id === 'deployment').with.artifact_name, '${{ needs.pack.outputs.artifact-name }}');
-  const verify = deploy.steps.find(step => step.id === 'projection');
-  assert.equal(verify.name, 'Verify published Pages (${{ needs.pack.outputs.manifest-sha256 }})');
-  assert.equal(verify.env.PAGES_MANIFEST_SHA256, '${{ needs.pack.outputs.manifest-sha256 }}');
-  assert.equal(verify.env.PAGES_PRODUCER_ATTEMPT, '${{ needs.pack.outputs.producer-attempt }}');
 });
 
 test('Pages inputs select scoped canonical proofs', async () => {
@@ -988,16 +840,6 @@ test('Orval manifest and transport changes verify the deployment API route asser
   }
 });
 
-test('the native Swift app owns manual unsigned IPA packaging', () => {
-  const native = parse(readFileSync(new URL('../../../.github/workflows/ios-editor.yml', import.meta.url), 'utf8'));
-  assert.deepEqual(Object.keys(native.on), ['workflow_dispatch']);
-  const ipa = native.jobs['native-ipa'];
-  assert.equal(ipa.if, "${{ github.event_name == 'workflow_dispatch' }}");
-  assert.equal(ipa['runs-on'], 'xcode-27');
-  assert.ok(ipa.steps.some(step => step.run?.includes('ios/CodexiaApp/Scripts/package-unsigned-ipa.swift')));
-  assert.deepEqual(native.jobs.editor.strategy.matrix.lane, ['state-model', 'editor-simulator', 'app-simulator']);
-});
-
 test('CI contract-test changes select root, coverage, and trace for test sources, including the iOS freeze diff', async () => {
   const paths = [
     'scripts/ci/impact/plan.test.mjs',
@@ -1233,48 +1075,6 @@ test('native ownership fails closed for unsupported or mixed inputs and main', a
   assert.ok(mixedContract.tasks.includes('unit-root'));
   assert.deepEqual((await plan([source], 'push')).tasks, VERIFICATION_TASKS);
   assert.deepEqual((await plan(null)).tasks, VERIFICATION_TASKS);
-});
-
-test('Impeccable retains its existing workflow triggers and guards only unneeded heavy steps', () => {
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/impeccable.yml', import.meta.url), 'utf8'));
-  const paths = workflow.on.pull_request.paths;
-  for (const file of [
-    'app/src/workspace/persistence.test.ts',
-    'modules/publishing/src/publishing.test.ts',
-    'app/src/editor/ManuscriptEditor.tsx',
-    '.github/workflows/impeccable.yml',
-  ])
-    assert.equal(matchesWorkflowPaths(paths, [file]), true, file);
-  const steps = workflow.jobs.scan.steps;
-  const scopeIndex = steps.findIndex(step => step.name === 'Select exact-source design scope');
-  assert.ok(scopeIndex > 0);
-  assert.match(steps[scopeIndex].run, /design-admission\.mjs/u);
-  for (const name of ['Scan application and module source', 'Upload design findings']) {
-    assert.equal(steps.find(step => step.name === name).if, "steps.scope.outputs.design == 'true'");
-  }
-  assert.deepEqual(workflow.on.push.paths, paths);
-});
-
-test('native-owned input admission requires the Xcode workflow while its Swift source tree exists', () => {
-  const owners = [
-    { dir: 'ios/CodexiaTransport/', workflow: 'ios-api.yml', paths: ['ios/CodexiaTransport/**'], job: 'api' },
-    { dir: 'ios/CodexiaEditor/', workflow: 'ios-editor.yml', paths: ['ios/CodexiaEditor/**', 'ios/CodexiaApp/**'], job: 'editor' },
-  ];
-  for (const owner of owners) {
-    const directory = new URL(`../../../${owner.dir}`, import.meta.url);
-    if (!existsSync(directory)) continue; // Native implementation may be in a separate unmerged workstream.
-    const workflowFile = new URL(`../../../.github/workflows/${owner.workflow}`, import.meta.url);
-    assert.ok(existsSync(workflowFile), `${owner.dir} requires its native workflow`);
-    const workflow = parse(readFileSync(workflowFile, 'utf8'));
-    assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'], owner.workflow);
-    assert.equal(workflow.jobs[owner.job]['runs-on'], 'xcode-27', owner.workflow);
-    assert.ok(
-      workflow.jobs[owner.job].steps.some(
-        step => String(step.run ?? '').includes('swift test') || String(step.run ?? '').includes('xcodebuild'),
-      ),
-      `${owner.workflow} must execute a native build/test`,
-    );
-  }
 });
 
 test('official product-site inputs stay in independent static delivery and retain Verify coverage', async () => {

@@ -72,7 +72,6 @@ on:
       - scripts/release/frontend/initial-publication.mjs
       - scripts/verification/infrastructure/deployment-config.mjs
       - scripts/verification/artifacts/frontend*.mjs
-      - scripts/release/frontend/promotion-contract.test.mjs
       - scripts/release/frontend/promotion-handoff.test.mjs
       - scripts/release/components/record-model*.mjs
       - scripts/ci/certification/reuse-merged-pr*.mjs

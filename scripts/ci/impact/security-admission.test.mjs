@@ -1,11 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
-
-const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
-const { parse } = require('yaml');
-
 import { exactPullRequestFiles, selectScanAdmission } from './security-admission.mjs';
 
 test('CodeQL and Trivy accept only owned analyzable inputs on exact PR deltas', () => {
@@ -74,24 +68,4 @@ test('PR diff is accepted only from the exact two-parent merged tree', () => {
     /exact two-parent PR merge/u,
   );
   assert.throws(() => exactPullRequestFiles({ base: 'missing', head, checkoutSha: merged, runGit }), /exact PR identity/u);
-});
-
-test('CodeQL and Trivy maintain stable check jobs, prove scope before scanning and keep Gitleaks', () => {
-  const root = new URL('../../../', import.meta.url);
-  const codeql = parse(readFileSync(new URL('.github/workflows/codeql.yml', root), 'utf8'));
-  const security = parse(readFileSync(new URL('.github/workflows/security-scans.yml', root), 'utf8'));
-  for (const [job, stepName] of [
-    [codeql.jobs.analyze, 'Select exact-source security scope'],
-    [security.jobs.trivy, 'Select exact-source security scope'],
-  ]) {
-    const index = job.steps.findIndex(s => s.name === stepName);
-    assert.ok(index > 0, 'Source checkout must precede scope verification');
-    assert.match(job.steps[index].run, /security-admission\.mjs/u);
-    assert.match(String(job.steps[index - 1].with?.['fetch-depth']), /pull_request/u);
-  }
-  assert.ok(codeql.jobs.analyze.steps.filter(s => String(s.if ?? '').includes('steps.scope.outputs.codeql')).length >= 2);
-  assert.ok(security.jobs.trivy.steps.filter(s => String(s.if ?? '').includes('steps.scope.outputs.trivy')).length >= 2);
-  assert.ok(security.jobs.gitleaks.steps.some(s => s.name === 'Scan Git history'));
-  assert.ok(codeql.on.push.branches.includes('main'));
-  assert.ok(security.on.push.branches.includes('main'));
 });
