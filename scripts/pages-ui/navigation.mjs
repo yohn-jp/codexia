@@ -23,6 +23,10 @@ const CORE_PAGES = new Map([
     'ci/index.html',
     { id: 'ci', title: 'CI Observatory', section: 'CI', mode: 'live public Actions metadata', source: 'GitHub Actions public API' },
   ],
+  [
+    'actions/index.html',
+    { id: 'actions', title: 'Manual Actions', section: 'Operations', mode: 'workflow_dispatch inventory', source: 'GitHub workflow YAML' },
+  ],
   ['api/index.html', apiReferencePage],
   [
     'security/index.html',
@@ -61,6 +65,7 @@ const NAV_ITEMS = [
   ['architecture', 'Architecture', 'architecture/'],
   ['requirements', 'Requirements', 'requirements/traceability/'],
   ['ci', 'CI', 'ci/'],
+  ['actions', 'Actions', 'actions/'],
   ['api', 'API', 'api/'],
   ['security', 'Security', 'security/'],
   ['audit', 'Source Audit', 'audit/'],

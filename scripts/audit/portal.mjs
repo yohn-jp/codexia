@@ -26,6 +26,7 @@ import { LIKEC4_OPERATIONS_VIEW_ID, LIKEC4_SOURCE_PATH, LIKEC4_VERSION, LIKEC4_V
 import { LIKEC4_PUBLIC_BUNDLE, LIKEC4_PUBLIC_LICENSE } from '../architecture/webcomponent.mjs';
 import { inspectHtml } from '../shared/html-document.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
+import { generateManualActions } from './manual-actions.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
 
@@ -138,6 +139,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
     ...(existsSync(page(site, '/api/')) ? ['api/'] : []),
     'architecture/',
     'ci/',
+    'actions/',
     'security/',
     'audit/',
     'manifest.json',
@@ -221,6 +223,18 @@ function makeRoutes(site, sourceSha, origin, audit) {
       generationStatus: existsSync(page(site, '/ci/')) ? 'ready' : 'unavailable',
       coverageStatus: 'live-public-actions-api',
       dataKind: 'browser-live',
+      externalDocumentationUrl: 'https://github.com/yohn-jp/codexia/actions',
+      internalLinks: ['../'],
+    },
+    {
+      route: '/actions/',
+      label: 'Manual Actions',
+      description: 'Manual workflow_dispatch entry points derived from the repository workflow YAML.',
+      category: 'Operations',
+      sourceSha,
+      generationStatus: existsSync(page(site, '/actions/')) ? 'ready' : 'unavailable',
+      coverageStatus: 'workflow-dispatch-inventory',
+      dataKind: 'build-snapshot',
       externalDocumentationUrl: 'https://github.com/yohn-jp/codexia/actions',
       internalLinks: ['../'],
     },
@@ -316,7 +330,16 @@ function renderPortal(manifest, audit) {
   const label = value => esc(labels[value] ?? value);
   const cards = manifest.routes
     .filter(x =>
-      ['/requirements/html/', '/requirements/traceability/', '/api/', '/architecture/', '/ci/', '/security/', '/audit/'].includes(x.route),
+      [
+        '/requirements/html/',
+        '/requirements/traceability/',
+        '/api/',
+        '/architecture/',
+        '/ci/',
+        '/actions/',
+        '/security/',
+        '/audit/',
+      ].includes(x.route),
     )
     .map(item => {
       const available = item.generationStatus === 'ready';
@@ -508,6 +531,7 @@ export function generate(siteDir, sourceSha, originValue) {
   assert.ok(existsSync(auditIndex), 'Audit exporter must write /audit/index.html before portal generation');
   const audit = JSON.parse(readFileSync(join(site, 'manifest.json'), 'utf8'));
   generateSnapshotPages(site, audit);
+  generateManualActions(site);
   const manifest = makeRoutes(site, sourceSha, origin, audit);
   assert.equal(manifest.routes.find(x => x.route === '/audit/').generationStatus, 'ready');
   for (const item of manifest.routes) {
@@ -611,6 +635,7 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
     ...(existsSync(page(site, '/api/')) ? ['/api/'] : []),
     '/architecture/',
     '/ci/',
+    '/actions/',
     '/security/',
     '/audit/',
   ];
