@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
@@ -47,29 +48,44 @@ jobs:
           mkdir -p "$RUNNER_TEMP/debs"
           for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName | select(test("^bootstrap-v[0-9]+\\.[0-9]+\\.[0-9]+$"))'); do
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.deb*' --dir "$RUNNER_TEMP/debs"
+            sha="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)"
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$sha" origin/main
+            deb="$(ls "$RUNNER_TEMP"/debs/codexia-bootstrap_${tag#bootstrap-v}_amd64.deb)"
+            gh attestation verify "$deb" --bundle "$deb.sigstore.json" --repo "$GITHUB_REPOSITORY" --source-digest "$sha" --source-ref refs/heads/main \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/bootstrap-package-release.yml" --format json \
+              --jq '.[0].verificationResult.signature.certificate | select(.sourceRepositoryIdentifier == "${{ github.repository_id }}" and .sourceRepositoryOwnerIdentifier == "${{ github.repository_owner_id }}")' | grep -q .
           done
           [ -e "$RUNNER_TEMP/debs/codexia-bootstrap_${VERSION}_amd64.deb" ]
-          for deb in "$RUNNER_TEMP"/debs/*.deb; do
-            gh attestation verify "$deb" --bundle "$deb.sigstore.json" --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/bootstrap-package-release.yml" --source-ref refs/heads/main
-          done
           rm -f "$RUNNER_TEMP"/debs/*.sigstore.json
-      - name: Sign with the pinned key and build the repository with aptly
+      - name: Check the pinned public key, sign and build the repository with aptly
         run: |
           sudo apt-get install -y --no-install-recommends aptly
+          pin="$(tr -d ' \n' < deploy/apt/codexia-archive-keyring.fingerprint)"
+          pub="$(gpg --show-keys --with-colons deploy/apt/codexia-archive-keyring.asc | awk -F: '/^fpr/{print $10; exit}')"
           printf %s "$APT_SIGNING_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback ${APT_SIGNING_PASSPHRASE:+--passphrase "$APT_SIGNING_PASSPHRASE"} --import
           fpr="$(gpg --batch --with-colons --fingerprint --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')"
-          [ "$fpr" = "$(tr -d ' \n' < deploy/apt/codexia-archive-keyring.fingerprint)" ] || { echo "署名鍵がGit正本の指紋と一致しない"; exit 1; }
+          [ "$pin" = "$pub" ] && [ "$pin" = "$fpr" ] || { echo "公開鍵・秘密鍵・固定指紋が一致しない"; exit 1; }
           export APT_SIGNING_FINGERPRINT="$fpr"
           scripts/deployment/package/build-apt-repo.sh "$RUNNER_TEMP/debs" "$RUNNER_TEMP/repo"
-      - name: Upload to R2 (indexes last)
+          gpg --dearmor < deploy/apt/codexia-archive-keyring.asc > "$RUNNER_TEMP/k.gpg"
+          gpgv --keyring "$RUNNER_TEMP/k.gpg" "$RUNNER_TEMP/repo/dists/resolute/InRelease"
+      - name: Upload to R2 (immutable objects, verify, then indexes, InRelease last)
         run: |
           corepack pnpm --filter codexia-frontend-edge install --frozen-lockfile --ignore-scripts
           cd "$RUNNER_TEMP/repo"
           put() { corepack pnpm --dir "$GITHUB_WORKSPACE/edge/frontend" exec wrangler r2 object put "$APT_R2_BUCKET/codexia/$1" --file "$PWD/$1" --remote; }
-          find . -type f ! -path './dists/resolute/InRelease' ! -path './dists/resolute/Release' ! -path './dists/resolute/Release.gpg' | sed 's|^\./||' | sort | while read -r f; do put "$f"; done
-          for f in dists/resolute/Release dists/resolute/Release.gpg dists/resolute/InRelease; do put "$f"; done
-      - name: Verify with standard apt against the public URL
+          # 不変領域（pool/by-hash）: 既存があれば同一バイト列であることを確認し、不一致は停止。無ければ配置する。
+          find pool dists -type f \( -path '*by-hash*' -o -path 'pool/*' \) | sort > "$RUNNER_TEMP/immutable"
+          while read -r f; do
+            code="$(curl -sS -o "$RUNNER_TEMP/remote" -w '%{http_code}' "$APT_BASE_URL/codexia/$f")"
+            if [ "$code" = 200 ]; then cmp -s "$RUNNER_TEMP/remote" "$f" || { echo "公開済みの$fが異なるバイト列: 上書き拒否"; exit 1; }
+            elif [ "$code" = 404 ]; then put "$f"; else echo "$f: HTTP $code"; exit 1; fi
+          done < "$RUNNER_TEMP/immutable"
+          # InRelease公開前に、公開先の全不変オブジェクトを取得してdigestを照合する。
+          while read -r f; do curl -fsS "$APT_BASE_URL/codexia/$f" | cmp -s - "$f" || { echo "公開先の$fが不一致: InReleaseを公開しない"; exit 1; }; done < "$RUNNER_TEMP/immutable"
+          find dists -type f ! -path '*by-hash*' ! -name InRelease | sort | while read -r f; do put "$f"; done
+          put dists/resolute/InRelease
+      - name: Smoke test with standard apt against the public URL
         run: |
           d="$RUNNER_TEMP/aptcheck"; mkdir -p "$d/state/lists/partial" "$d/cache/archives/partial" "$d/keys"
           gpg --dearmor < deploy/apt/codexia-archive-keyring.asc > "$d/keys/k.gpg"
