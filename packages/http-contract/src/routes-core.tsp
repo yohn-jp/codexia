@@ -5,6 +5,17 @@ using TypeSpec.OpenAPI;
 
 namespace Codexia.Http;
 
+alias ApiAdmissionUnauthorized = {
+  @statusCode _: 401;
+  @header("WWW-Authenticate") challenge?: string;
+  @body body: ApiError;
+};
+alias ApiAdmissionForbidden = {
+  @statusCode _: 403;
+  @header("WWW-Authenticate") challenge?: string;
+  @body body: ApiError;
+};
+
 @tag("health")
 @useAuth(NoAuth)
 @route("/api/health") @get @operationId("api_health_get")
@@ -64,11 +75,11 @@ op headBrowserVersion(): HeadJsonResponse;
 
 @tag("owner") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/session") @get @operationId("api_session_get")
-op getSession(): ApiSessionBody;
+op getSession(): ApiSessionBody | ApiAdmissionUnauthorized | ApiAdmissionForbidden | { @statusCode _: 503; @body body: ApiError; };
 
 @tag("events") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/projects/events") @get @operationId("project_events_get")
-op getProjectEvents(): EventStream | { @statusCode _: 503; @body body: ApiError; };
+op getProjectEvents(): EventStream | ApiAdmissionUnauthorized | ApiAdmissionForbidden | { @statusCode _: 503; @body body: ApiError; };
 
 @tag("events") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/jobs/events") @get @operationId("job_events_get")
@@ -104,7 +115,7 @@ op createProject(@body body: CoreProjectCreateRequest): { @statusCode _: 201; @b
 
 @tag("reviews") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/review-queue") @get @operationId("review_queue_get")
-op getReviewQueue(): GlobalReviewQueueBody | { @statusCode _: 503; @body body: ApiError; };
+op getReviewQueue(): GlobalReviewQueueBody | ApiAdmissionUnauthorized | ApiAdmissionForbidden | { @statusCode _: 503; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}") @get @operationId("project_get")

@@ -1,0 +1,25 @@
+openapi/codexia.openapi.yaml:
+  operation-4xx-response:
+    # Public platform probes have no operation-specific client rejection; shared
+    # request-target and CORS admission are independent of the probe outcome.
+    # Setup-only throttling on GET /health/ready remains documented as 429.
+    - '#/paths/~1api~1browser~1version/get/responses'
+    - '#/paths/~1api~1browser~1version/head/responses'
+    - '#/paths/~1api~1health/get/responses'
+    - '#/paths/~1api~1health/head/responses'
+    - '#/paths/~1api~1ready/get/responses'
+    - '#/paths/~1api~1ready/head/responses'
+    - '#/paths/~1api~1version/get/responses'
+    - '#/paths/~1api~1version/head/responses'
+    - '#/paths/~1health~1live/get/responses'
+    - '#/paths/~1health~1live/head/responses'
+    - '#/paths/~1health~1ready/head/responses'
+    - '#/paths/~1health~1startup/get/responses'
+    - '#/paths/~1health~1startup/head/responses'
+  operation-2xx-response:
+    # API-CONTRACT.sdoc and MCP-V2-MIGRATION.sdoc: admitted GET and DELETE
+    # deliberately return SDK 405 with Allow: POST, never a 2xx.
+    - '#/paths/~1api~1projects~1{projectId}~1modules~1mcp~1streamable/get/responses'
+    - '#/paths/~1api~1projects~1{projectId}~1modules~1mcp~1streamable/delete/responses'
+    - '#/paths/~1mcp/get/responses'
+    - '#/paths/~1mcp/delete/responses'
