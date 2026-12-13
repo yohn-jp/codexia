@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import {
   collectTraceNodes,
   deterministicMid,
@@ -12,17 +13,16 @@ import {
   findTraceHtmlDocuments,
   normalizeHtml,
   normalizeSearchIndexJavascript,
+  projectTraceabilityGates,
   resolveRunIdentity,
-  validateScenarioNodes,
+  validateBaselineTraceIds,
+  validateCanonicalDocuments,
   validateInventory,
   validateObligationDesignRefs,
-  validateBaselineTraceIds,
-  validateRequirementNodes,
   validateRelations,
-  validateCanonicalDocuments,
-  projectTraceabilityGates,
+  validateRequirementNodes,
+  validateScenarioNodes,
 } from './verify.mjs';
-import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 
 test('projects unauthenticated or incomplete gates as partial and preserves missing case evidence', () => {
   const gates = projectTraceabilityGates({
@@ -46,7 +46,8 @@ test('blocks the trace gate when relation validation finds injected defects', ()
     scenarioNodes: [],
     obligationTrace: { violations: ['duplicate UID'], gaps: [] },
     reverseTrace: { violations: [], gaps: [] },
-    caseExecutions: [], run: { status: 'NOT_RUN' },
+    caseExecutions: [],
+    run: { status: 'NOT_RUN' },
   });
   assert.equal(gates.G7.status, 'BLOCKED');
 });
@@ -56,35 +57,38 @@ test('compares trace IDs and MIDs across standard JSON document boundaries', () 
   const obligation = { _NODE_TYPE: 'OBLIGATION', UID: 'OBL-REQ-UI-001-O01', MID: 'obligation-mid' };
   const scenario = { _NODE_TYPE: 'TEST', UID: 'TEST-UI-001-001', MID: 'scenario-mid' };
   const baseline = collectTraceNodes({ DOCUMENTS: [{ NODES: [requirement, obligation, scenario] }] });
-  const current = collectTraceNodes({ DOCUMENTS: [
-    { NODES: [requirement] },
-    { NODES: [{ _NODE_TYPE: 'SECTION', NODES: [scenario, obligation] }] },
-  ] });
+  const current = collectTraceNodes({
+    DOCUMENTS: [{ NODES: [requirement] }, { NODES: [{ _NODE_TYPE: 'SECTION', NODES: [scenario, obligation] }] }],
+  });
   assert.deepEqual(validateBaselineTraceIds(baseline, current), []);
-  assert.deepEqual(validateBaselineTraceIds(baseline, [
-    { ...requirement, MID: 'changed' },
-    { ...obligation, _NODE_TYPE: 'REQUIREMENT' },
-  ]), [
-    'Baseline MID changed: REQ-UI-001',
-    'Baseline node type changed: OBL-REQ-UI-001-O01',
-    'Baseline TEST UID removed: TEST-UI-001-001',
-  ]);
+  assert.deepEqual(
+    validateBaselineTraceIds(baseline, [
+      { ...requirement, MID: 'changed' },
+      { ...obligation, _NODE_TYPE: 'REQUIREMENT' },
+    ]),
+    ['Baseline MID changed: REQ-UI-001', 'Baseline node type changed: OBL-REQ-UI-001-O01', 'Baseline TEST UID removed: TEST-UI-001-001'],
+  );
 });
 
-test('requires each trace UID to have an actual anchor in one native document', async (t) => {
+test('requires each trace UID to have an actual anchor in one native document', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'codexia-trace-html-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, 'html/requirements'), { recursive: true });
-  await writeFile(path.join(root, 'html/requirements/requirements.sdoc.html'),
-    '<sdoc-anchor id="REQ-UI-001"></sdoc-anchor> <a href="verification.sdoc.html#TEST-UI-001-001">TEST-UI-001-001</a>');
+  await writeFile(
+    path.join(root, 'html/requirements/requirements.sdoc.html'),
+    '<sdoc-anchor id="REQ-UI-001"></sdoc-anchor> <a href="verification.sdoc.html#TEST-UI-001-001">TEST-UI-001-001</a>',
+  );
   const ids = ['REQ-UI-001', 'TEST-UI-001-001'];
   await assert.rejects(findTraceHtmlDocuments(root, ids), /missing UID anchors: TEST-UI-001-001/u);
   const verification = path.join(root, 'html/requirements/verification.sdoc.html');
   await writeFile(verification, '<sdoc-anchor id="TEST-UI-001-001"></sdoc-anchor>');
-  assert.deepEqual(await findTraceHtmlDocuments(root, ids), new Map([
-    ['html/requirements/requirements.sdoc.html', ['REQ-UI-001']],
-    ['html/requirements/verification.sdoc.html', ['TEST-UI-001-001']],
-  ]));
+  assert.deepEqual(
+    await findTraceHtmlDocuments(root, ids),
+    new Map([
+      ['html/requirements/requirements.sdoc.html', ['REQ-UI-001']],
+      ['html/requirements/verification.sdoc.html', ['TEST-UI-001-001']],
+    ]),
+  );
   await writeFile(verification, '<sdoc-anchor id="REQ-UI-001"></sdoc-anchor>');
   await assert.rejects(findTraceHtmlDocuments(root, ids), /repeats UID anchor REQ-UI-001/u);
 });
@@ -104,9 +108,21 @@ test('[TEST-TRC-04-003] fault injection rejects stale route, tool, and database 
 
 test('[TEST-TRC-06-002] missing S3 receipt remains a blocked trace limitation and G5 remains NOT_RUN', () => {
   const gates = projectTraceabilityGates({
-    scenarioNodes: [], obligationTrace: { violations: [], gaps: [] },
-    reverseTrace: { violations: [], gaps: [{ kind: 'BLOCKED', provenance: 'Discovery limitation', area: 'backup-receipt', reason: 'No run-bound S3 receipt or isolated restore result.' }] },
-    caseExecutions: [], run: { status: 'NOT_RUN' },
+    scenarioNodes: [],
+    obligationTrace: { violations: [], gaps: [] },
+    reverseTrace: {
+      violations: [],
+      gaps: [
+        {
+          kind: 'BLOCKED',
+          provenance: 'Discovery limitation',
+          area: 'backup-receipt',
+          reason: 'No run-bound S3 receipt or isolated restore result.',
+        },
+      ],
+    },
+    caseExecutions: [],
+    run: { status: 'NOT_RUN' },
   });
   assert.equal(gates.G4.status, 'NOT_RUN');
   assert.equal(gates.G5.status, 'NOT_RUN');
@@ -115,7 +131,7 @@ test('[TEST-TRC-06-002] missing S3 receipt remains a blocked trace limitation an
   assert.match(JSON.stringify(gates.G7.blockers), /No run-bound S3 receipt/u);
 });
 
-const stableMid = (uid) => createHash('sha256').update(uid).digest('hex').slice(0, 32);
+const stableMid = uid => createHash('sha256').update(uid).digest('hex').slice(0, 32);
 
 test('[TEST-TRC-01-001] rejects duplicate requirement UIDs and unstable MIDs', () => {
   assert.equal(deterministicMid('REQ-DATA-001'), stableMid('REQ-DATA-001'));
@@ -131,11 +147,21 @@ test('[TEST-TRC-01-001] rejects duplicate requirement UIDs and unstable MIDs', (
 
 test('rejects observational status labels authored in the accepted requirement canon', () => {
   const uid = 'REQ-DATA-001';
-  const violations = validateRequirementNodes([{
-    UID: uid, MID: stableMid(uid), TITLE: 'Authoritative data', STATEMENT: 'Use PostgreSQL.',
-    DECISION_STATUS: 'ACCEPTED', CONFORMANCE_STATUS: 'VERIFIED', APPLICABILITY: 'CURRENT',
-  }]);
-  assert.deepEqual(violations, [`${uid} must not author observation field CONFORMANCE_STATUS in the accepted requirement canon`, `${uid} must not author observation field APPLICABILITY in the accepted requirement canon`]);
+  const violations = validateRequirementNodes([
+    {
+      UID: uid,
+      MID: stableMid(uid),
+      TITLE: 'Authoritative data',
+      STATEMENT: 'Use PostgreSQL.',
+      DECISION_STATUS: 'ACCEPTED',
+      CONFORMANCE_STATUS: 'VERIFIED',
+      APPLICABILITY: 'CURRENT',
+    },
+  ]);
+  assert.deepEqual(violations, [
+    `${uid} must not author observation field CONFORMANCE_STATUS in the accepted requirement canon`,
+    `${uid} must not author observation field APPLICABILITY in the accepted requirement canon`,
+  ]);
 });
 
 test('rejects missing normative design links in obligation nodes', async t => {
@@ -143,27 +169,36 @@ test('rejects missing normative design links in obligation nodes', async t => {
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, 'docs/requirements'), { recursive: true });
   await writeFile(path.join(root, 'docs/requirements/authority.sdoc'), '[DOCUMENT]\nTITLE: Authority\n');
-  const violations = await validateObligationDesignRefs([{
-    UID: 'OBL-REQ-DATA-001-O01',
-    DESIGN_REFERENCE: '[Authority](authority.sdoc)、[Missing](../architecture/missing.sdoc); docs/requirements/authority.sdoc',
-  }], 'docs/requirements/REQUIREMENT-REGISTER.sdoc', root);
+  const violations = await validateObligationDesignRefs(
+    [
+      {
+        UID: 'OBL-REQ-DATA-001-O01',
+        DESIGN_REFERENCE: '[Authority](authority.sdoc)、[Missing](../architecture/missing.sdoc); docs/requirements/authority.sdoc',
+      },
+    ],
+    'docs/requirements/REQUIREMENT-REGISTER.sdoc',
+    root,
+  );
   assert.deepEqual(violations, ['OBL-REQ-DATA-001-O01: File relation target is missing: docs/architecture/missing.sdoc']);
 });
 
-test('[TEST-TRC-03-001] rejects missing files and authored source ranges', async (t) => {
+test('[TEST-TRC-03-001] rejects missing files and authored source ranges', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-trace-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(path.join(root, 'tiny.ts'), 'line one\nline two\n');
-  const violations = await validateRelations([
-    { UID: 'REQ-DATA-001', RELATIONS: [{ TYPE: 'File', VALUE: 'missing.ts' }] },
-    { UID: 'REQ-DATA-002', RELATIONS: [{ TYPE: 'File', VALUE: 'tiny.ts', LINE_RANGE: '1, 8' }] },
-  ], root);
+  const violations = await validateRelations(
+    [
+      { UID: 'REQ-DATA-001', RELATIONS: [{ TYPE: 'File', VALUE: 'missing.ts' }] },
+      { UID: 'REQ-DATA-002', RELATIONS: [{ TYPE: 'File', VALUE: 'tiny.ts', LINE_RANGE: '1, 8' }] },
+    ],
+    root,
+  );
 
   assert.match(violations.join('\n'), /missing\.ts/i);
   assert.match(violations.join('\n'), /line range.*tiny\.ts/i);
 });
 
-test('accepts file relations through repository-local links and rejects other file targets', async (t) => {
+test('accepts file relations through repository-local links and rejects other file targets', async t => {
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-relation-targets-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   const root = path.join(scratch, 'repo');
@@ -173,11 +208,14 @@ test('accepts file relations through repository-local links and rejects other fi
   await symlink('source.ts', path.join(root, 'inside-link.ts'));
   await symlink('../outside.ts', path.join(root, 'outside-link.ts'));
 
-  const violations = await validateRelations([
-    { UID: 'REQ-DATA-001', RELATIONS: [{ TYPE: 'File', VALUE: 'inside-link.ts' }] },
-    { UID: 'REQ-DATA-002', RELATIONS: [{ TYPE: 'File', VALUE: 'outside-link.ts' }] },
-    { UID: 'REQ-DATA-003', RELATIONS: [{ TYPE: 'File', VALUE: 'directory' }] },
-  ], root);
+  const violations = await validateRelations(
+    [
+      { UID: 'REQ-DATA-001', RELATIONS: [{ TYPE: 'File', VALUE: 'inside-link.ts' }] },
+      { UID: 'REQ-DATA-002', RELATIONS: [{ TYPE: 'File', VALUE: 'outside-link.ts' }] },
+      { UID: 'REQ-DATA-003', RELATIONS: [{ TYPE: 'File', VALUE: 'directory' }] },
+    ],
+    root,
+  );
 
   assert.deepEqual(violations, [
     'REQ-DATA-002: File relation resolves outside repository: outside-link.ts',
@@ -185,7 +223,7 @@ test('accepts file relations through repository-local links and rejects other fi
   ]);
 });
 
-test('identifies invalid reverse-inventory source paths by their inventory kind', async (t) => {
+test('identifies invalid reverse-inventory source paths by their inventory kind', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-inventory-targets-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, 'directory'));
@@ -193,29 +231,30 @@ test('identifies invalid reverse-inventory source paths by their inventory kind'
   await assert.rejects(discoverSourceInventory(root, { routes: ['directory'] }), /Inventory route source.*directory/u);
 });
 
-test('rejects FIFO relations and inventory paths without blocking', { skip: process.platform === 'win32', timeout: 5000 }, async (t) => {
+test('rejects FIFO relations and inventory paths without blocking', { skip: process.platform === 'win32', timeout: 5000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-fifo-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fifo = path.join(root, 'named.pipe');
   const created = spawnSync('mkfifo', [fifo], { encoding: 'utf8' });
   assert.equal(created.status, 0, created.stderr);
-  const violations = await validateRelations([
-    { UID: 'REQ-FIFO-001', RELATIONS: [{ TYPE: 'File', VALUE: 'named.pipe' }] },
-  ], root);
+  const violations = await validateRelations([{ UID: 'REQ-FIFO-001', RELATIONS: [{ TYPE: 'File', VALUE: 'named.pipe' }] }], root);
   assert.deepEqual(violations, ['REQ-FIFO-001: File relation target is not a file: named.pipe']);
   await assert.rejects(discoverSourceInventory(root, { routes: ['named.pipe'] }), /Inventory route source.*named.pipe/u);
 });
 
 test('[TEST-TRC-04-001] reports discovered runtime surfaces that lack an explicit classification', () => {
-  const violations = validateInventory({
-    routes: ['GET /api/v1/projects', 'DELETE /api/v1/projects/:id'],
-    tools: ['project_read'],
-    databaseObjects: ['public.project', 'public.document_revision'],
-  }, [
-    { kind: 'route', id: 'GET /api/v1/projects', classification: 'REQ-DATA-001' },
-    { kind: 'tool', id: 'project_read', classification: 'REQ-CORE-001' },
-    { kind: 'databaseObject', id: 'public.project', classification: 'REQ-DATA-001' },
-  ]);
+  const violations = validateInventory(
+    {
+      routes: ['GET /api/v1/projects', 'DELETE /api/v1/projects/:id'],
+      tools: ['project_read'],
+      databaseObjects: ['public.project', 'public.document_revision'],
+    },
+    [
+      { kind: 'route', id: 'GET /api/v1/projects', classification: 'REQ-DATA-001' },
+      { kind: 'tool', id: 'project_read', classification: 'REQ-CORE-001' },
+      { kind: 'databaseObject', id: 'public.project', classification: 'REQ-DATA-001' },
+    ],
+  );
 
   assert.match(violations.join('\n'), /DELETE \/api\/v1\/projects/);
   assert.match(violations.join('\n'), /public\.document_revision/);
@@ -223,7 +262,9 @@ test('[TEST-TRC-04-001] reports discovered runtime surfaces that lack an explici
 
 test('requires explicit inventory classifications for native iOS and IaC surfaces', () => {
   const discovered = {
-    routes: [], tools: [], databaseObjects: [],
+    routes: [],
+    tools: [],
+    databaseObjects: [],
     nativeIosViews: ['AuthoringView'],
     iacResources: ['cloudflareRoute.static:/*'],
     ansibleFiles: ['deploy/ansible/site.yml'],
@@ -232,10 +273,14 @@ test('requires explicit inventory classifications for native iOS and IaC surface
   assert.ok(missing.some(item => item === 'Unclassified nativeIosView AuthoringView'));
   assert.ok(missing.some(item => item === 'Unclassified iacResource cloudflareRoute.static:/*'));
   assert.ok(missing.some(item => item === 'Unclassified ansibleSource deploy/ansible/site.yml'));
-  const complete = validateInventory(discovered, [
-    { kind: 'nativeIosView', id: 'AuthoringView', classification: 'candidate REQ-UI-001; behavior unverified' },
-    { kind: 'iacResource', id: 'cloudflareRoute.static:/*', classification: 'candidate REQ-EXT-001; applied state unverified' },
-  ], { surfaces: [{ id: 'deploy/ansible/site.yml' }], violations: [] });
+  const complete = validateInventory(
+    discovered,
+    [
+      { kind: 'nativeIosView', id: 'AuthoringView', classification: 'candidate REQ-UI-001; behavior unverified' },
+      { kind: 'iacResource', id: 'cloudflareRoute.static:/*', classification: 'candidate REQ-EXT-001; applied state unverified' },
+    ],
+    { surfaces: [{ id: 'deploy/ansible/site.yml' }], violations: [] },
+  );
   assert.deepEqual(complete, []);
 });
 
@@ -246,35 +291,62 @@ test('Ansible projection follows parsed literal include graphs and rejects orpha
     await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
     await writeFile(path.join(root, relative), source);
   };
-  await write('deploy/ansible/site.yml', [
-    '- name: Site stage', '  hosts: all', '  vars_files: [repository-vars.yml]', '  tasks:',
-    '    - name: Include base tasks', '      ansible.builtin.include_tasks:',
-    '        file: tasks/base.yml',
-  ].join('\n'));
+  await write(
+    'deploy/ansible/site.yml',
+    [
+      '- name: Site stage',
+      '  hosts: all',
+      '  vars_files: [repository-vars.yml]',
+      '  tasks:',
+      '    - name: Include base tasks',
+      '      ansible.builtin.include_tasks:',
+      '        file: tasks/base.yml',
+    ].join('\n'),
+  );
   await write('deploy/ansible/repository-vars.yml', 'deployment_repository: fixture/codexia\n');
-  await write('deploy/ansible/tasks/base.yml', [
-    '- name: Import nested tasks', '  ansible.builtin.import_tasks: nested/runtime.yml',
-  ].join('\n'));
+  await write(
+    'deploy/ansible/tasks/base.yml',
+    ['- name: Import nested tasks', '  ansible.builtin.import_tasks: nested/runtime.yml'].join('\n'),
+  );
   await write('deploy/ansible/tasks/nested/runtime.yml', '- name: Runtime task\n  ansible.builtin.debug:\n    msg: ready\n');
   await write('deploy/ansible/prepare-owner-activation.yml', '- name: Owner handoff\n  hosts: codexia\n  tasks: []\n');
   await write('deploy/ansible/inventory.example.yml', 'all:\n  hosts: {}\n');
-  await write('deploy/ansible/roles/new-role/tasks/main.yml', '- name: Unreferenced role task\n  ansible.builtin.debug:\n    msg: orphan\n');
+  await write(
+    'deploy/ansible/roles/new-role/tasks/main.yml',
+    '- name: Unreferenced role task\n  ansible.builtin.debug:\n    msg: orphan\n',
+  );
 
   const projection = await discoverAnsibleSourceGraph({
     repositoryRoot: root,
     groups: [
-      { id: 'site', entrypoint: 'deploy/ansible/site.yml', mappingBasis: 'derivable', classification: 'Candidate REQ-OPS-001 / REQ-OPS-002' },
-      { id: 'owner-handoff', entrypoint: 'deploy/ansible/prepare-owner-activation.yml', mappingBasis: 'derivable', classification: 'Candidate REQ-OPS-001 / REQ-OPS-002' },
+      {
+        id: 'site',
+        entrypoint: 'deploy/ansible/site.yml',
+        mappingBasis: 'derivable',
+        classification: 'Candidate REQ-OPS-001 / REQ-OPS-002',
+      },
+      {
+        id: 'owner-handoff',
+        entrypoint: 'deploy/ansible/prepare-owner-activation.yml',
+        mappingBasis: 'derivable',
+        classification: 'Candidate REQ-OPS-001 / REQ-OPS-002',
+      },
     ],
-    overrides: [{
-      id: 'example-inventory', path: 'deploy/ansible/inventory.example.yml', mappingBasis: 'semantic',
-      classification: 'Candidate REQ-OPS-001 / REQ-OPS-002; example only',
-    }],
+    overrides: [
+      {
+        id: 'example-inventory',
+        path: 'deploy/ansible/inventory.example.yml',
+        mappingBasis: 'semantic',
+        classification: 'Candidate REQ-OPS-001 / REQ-OPS-002; example only',
+      },
+    ],
   });
   assert.ok(projection.surfaces.find(item => item.id === 'deploy/ansible/tasks/nested/runtime.yml')?.inventoryGroups.includes('site'));
   assert.ok(projection.surfaces.find(item => item.id === 'deploy/ansible/repository-vars.yml')?.inventoryGroups.includes('site'));
   assert.ok(projection.surfaces.find(item => item.id === 'deploy/ansible/inventory.example.yml')?.mappingBasis === 'semantic');
-  assert.ok(projection.violations.some(item => item.includes('not reachable') && item.endsWith('deploy/ansible/roles/new-role/tasks/main.yml')));
+  assert.ok(
+    projection.violations.some(item => item.includes('not reachable') && item.endsWith('deploy/ansible/roles/new-role/tasks/main.yml')),
+  );
 
   await write('deploy/ansible/dynamic.yml', '- name: Dynamic include\n  ansible.builtin.include_tasks: "{{ task_path }}"\n');
   const dynamicProjection = await discoverAnsibleSourceGraph({
@@ -284,32 +356,45 @@ test('Ansible projection follows parsed literal include graphs and rejects orpha
   assert.ok(dynamicProjection.violations.some(item => item.includes('Unresolved ansible.builtin.include_tasks')));
 });
 
-test('[TEST-TRC-04-002] discovers an unclassified SQL object from source instead of trusting cached inventory data', async (t) => {
+test('[TEST-TRC-04-002] discovers an unclassified SQL object from source instead of trusting cached inventory data', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-inventory-source-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, 'packages', 'persistence-postgres', 'schema'), { recursive: true });
   await mkdir(path.join(root, 'packages', 'api', 'src', 'generated'), { recursive: true });
   await mkdir(path.join(root, 'modules', 'mcp', 'src'), { recursive: true });
-  await writeFile(path.join(root, 'packages', 'api', 'src', 'generated', 'http-contract.json'), JSON.stringify({
-    routes: [
-      { method: 'GET', url: '/api/projects', operationId: 'projects_list_get' },
-      { method: 'POST', url: '/api/spec01-inventory-fixture', operationId: 'spec01_inventory_fixture_post' },
-    ],
-  }));
-  await writeFile(path.join(root, 'modules', 'mcp', 'src', 'tools.ts'), [
-    'server.tool("list_projects", "existing tool", {});',
-    'server.registerTool("spec01_inventory_fixture", { description: "unclassified tool", inputSchema: {} }, async () => {});',
-  ].join('\n'));
-  await writeFile(path.join(root, 'packages', 'persistence-postgres', 'schema', 'public.sql'), [
-    'CREATE TABLE project (id integer PRIMARY KEY);',
-    'CREATE FUNCTION fixture_guard() RETURNS void AS $$',
-    'CREATE TABLE hidden_inside_function_body (id integer PRIMARY KEY);',
-    '$$ LANGUAGE plpgsql;',
-    'CREATE TABLE spec01_inventory_review_fixture (id integer PRIMARY KEY);',
-  ].join('\n'));
+  await writeFile(
+    path.join(root, 'packages', 'api', 'src', 'generated', 'http-contract.json'),
+    JSON.stringify({
+      routes: [
+        { method: 'GET', url: '/api/projects', operationId: 'projects_list_get' },
+        { method: 'POST', url: '/api/spec01-inventory-fixture', operationId: 'spec01_inventory_fixture_post' },
+      ],
+    }),
+  );
+  await writeFile(
+    path.join(root, 'modules', 'mcp', 'src', 'tools.ts'),
+    [
+      'server.tool("list_projects", "existing tool", {});',
+      'server.registerTool("spec01_inventory_fixture", { description: "unclassified tool", inputSchema: {} }, async () => {});',
+    ].join('\n'),
+  );
+  await writeFile(
+    path.join(root, 'packages', 'persistence-postgres', 'schema', 'public.sql'),
+    [
+      'CREATE TABLE project (id integer PRIMARY KEY);',
+      'CREATE FUNCTION fixture_guard() RETURNS void AS $$',
+      'CREATE TABLE hidden_inside_function_body (id integer PRIMARY KEY);',
+      '$$ LANGUAGE plpgsql;',
+      'CREATE TABLE spec01_inventory_review_fixture (id integer PRIMARY KEY);',
+    ].join('\n'),
+  );
 
   const verifier = await import('./verify.mjs');
-  assert.equal(typeof verifier.verifySourceInventory, 'function', 'the verifier must expose the same source-bound inventory check used by runVerifier');
+  assert.equal(
+    typeof verifier.verifySourceInventory,
+    'function',
+    'the verifier must expose the same source-bound inventory check used by runVerifier',
+  );
   const result = await verifier.verifySourceInventory(root, {
     scope: {
       routes: ['packages/api/src/generated/http-contract.json'],
@@ -345,18 +430,47 @@ test('[TEST-TRC-05-003] requires each TEST-ID to resolve to a declared requireme
   };
   const sources = new Map([[id, { file: 'case.test.mjs', line: 3, name: `[${id}] case`, runner: 'node' }]]);
   assert.deepEqual(validateScenarioNodes([scenario], [parent], sources), []);
-  assert.match(validateScenarioNodes([{
-    ...scenario, EXACT_RUN_REFERENCE: 'https://github.com/yohn-jp/codexia/actions/runs/7',
-  }], [parent], sources).join('\n'), /must not author exact-run evidence/u);
-  assert.match(validateScenarioNodes([{
-    ...scenario, EXECUTION_SCOPE: 'unknown', RELATIONS: [{ TYPE: 'File', VALUE: 'case.test.mjs' }],
-  }], [parent], new Map()).join('\n'), /invalid Execution scope[\s\S]*missing a parent[\s\S]*must be derived[\s\S]*no native test registration/iu);
+  assert.match(
+    validateScenarioNodes(
+      [
+        {
+          ...scenario,
+          EXACT_RUN_REFERENCE: 'https://github.com/yohn-jp/codexia/actions/runs/7',
+        },
+      ],
+      [parent],
+      sources,
+    ).join('\n'),
+    /must not author exact-run evidence/u,
+  );
+  assert.match(
+    validateScenarioNodes(
+      [
+        {
+          ...scenario,
+          EXECUTION_SCOPE: 'unknown',
+          RELATIONS: [{ TYPE: 'File', VALUE: 'case.test.mjs' }],
+        },
+      ],
+      [parent],
+      new Map(),
+    ).join('\n'),
+    /invalid Execution scope[\s\S]*missing a parent[\s\S]*must be derived[\s\S]*no native test registration/iu,
+  );
   assert.match(validateScenarioNodes([], [parent], sources).join('\n'), /Native test registration refers to unknown TEST-ID/u);
   assert.match(validateScenarioNodes([scenario, scenario], [parent], sources).join('\n'), /Duplicate test scenario UID/u);
-  assert.match(validateScenarioNodes([{ ...scenario, RELATIONS: [{ TYPE: 'Parent', VALUE: 'REQ-TRACE-002' }] }], [parent], sources).join('\n'),
-    /points to unknown parent requirement REQ-TRACE-002/u);
-  assert.match(validateScenarioNodes([{ ...scenario, RELATIONS: [...scenario.RELATIONS, { TYPE: 'Parent', VALUE: 'REQ-TRACE-002' }] }], [parent, { UID: 'REQ-TRACE-002' }], sources).join('\n'),
-    /multiple parent requirements/u);
+  assert.match(
+    validateScenarioNodes([{ ...scenario, RELATIONS: [{ TYPE: 'Parent', VALUE: 'REQ-TRACE-002' }] }], [parent], sources).join('\n'),
+    /points to unknown parent requirement REQ-TRACE-002/u,
+  );
+  assert.match(
+    validateScenarioNodes(
+      [{ ...scenario, RELATIONS: [...scenario.RELATIONS, { TYPE: 'Parent', VALUE: 'REQ-TRACE-002' }] }],
+      [parent, { UID: 'REQ-TRACE-002' }],
+      sources,
+    ).join('\n'),
+    /multiple parent requirements/u,
+  );
   const unknownSources = new Map([...sources, ['TEST-TRC-99-999', { file: 'other.test.mjs', line: 1 }]]);
   assert.match(validateScenarioNodes([scenario], [parent], unknownSources).join('\n'), /unknown TEST-ID TEST-TRC-99-999/u);
 });
@@ -386,10 +500,7 @@ test('[TEST-TRC-05-001] requires complete exact GitHub run identity when running
     runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/12345',
   });
 
-  assert.throws(
-    () => resolveRunIdentity({ GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '12345' }),
-    /incomplete.*GitHub Actions/i,
-  );
+  assert.throws(() => resolveRunIdentity({ GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '12345' }), /incomplete.*GitHub Actions/i);
 });
 
 test('[TEST-TRC-05-002] keeps local execution as NOT_RUN instead of inventing a CI link', () => {
@@ -421,7 +532,7 @@ test('[TEST-TRC-02-002] canonicalizes only StrictDoc search index object keys an
   assert.equal(normalizeSearchIndexJavascript(second), expected);
 });
 
-test('rejects proposal and evidence SDoc documents at the existing StrictDoc gate', async (t) => {
+test('rejects proposal and evidence SDoc documents at the existing StrictDoc gate', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-sot-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, 'docs', 'design'), { recursive: true });

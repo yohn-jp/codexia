@@ -1,7 +1,7 @@
-import { readRegularFile } from '../shared/read-regular-file.mjs';
-import path from 'node:path';
-import { createRequire } from 'node:module';
 import { readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { readRegularFile } from '../shared/read-regular-file.mjs';
 
 const repositoryRequire = createRequire(new URL('../../packages/core/package.json', import.meta.url));
 const { parse } = repositoryRequire('yaml');
@@ -49,13 +49,24 @@ function collectIncludes(value, sourcePath, violations, includes = new Set()) {
       }
       continue;
     }
-    if (['ansible.builtin.include_tasks', 'include_tasks', 'ansible.builtin.import_tasks', 'import_tasks', 'ansible.builtin.include', 'include'].includes(key)) {
+    if (
+      [
+        'ansible.builtin.include_tasks',
+        'include_tasks',
+        'ansible.builtin.import_tasks',
+        'import_tasks',
+        'ansible.builtin.include',
+        'include',
+      ].includes(key)
+    ) {
       const target = staticIncludeValue(item, sourcePath, key, violations);
       if (target) includes.add(target);
       continue;
     }
     if (['ansible.builtin.include_role', 'include_role', 'ansible.builtin.import_role', 'import_role', 'roles'].includes(key)) {
-      violations.push(`Unsupported Ansible role inclusion in ${sourcePath}; StrictDoc source graph currently requires literal task/playbook file includes.`);
+      violations.push(
+        `Unsupported Ansible role inclusion in ${sourcePath}; StrictDoc source graph currently requires literal task/playbook file includes.`,
+      );
       continue;
     }
     if (key === 'import_playbook') {
@@ -78,26 +89,31 @@ export async function discoverAnsibleSourceGraph({
 } = {}) {
   const root = path.resolve(repositoryRoot);
   const violations = [];
-  const filePaths = yamlFiles.length > 0
-    ? [...yamlFiles]
-    : await (async () => {
-      async function walk(relative) {
-        const absolute = path.join(root, relative);
-        let entries;
-        try { entries = await readdir(absolute, { withFileTypes: true }); }
-        catch (error) { if (error.code === 'ENOENT') return []; throw error; }
-        const files = [];
-        for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-          const child = path.posix.join(relative, entry.name);
-          if (entry.isDirectory()) files.push(...await walk(child));
-          else if (entry.isFile() && /\.ya?ml$/u.test(entry.name)) files.push(child);
-          else if (entry.isSymbolicLink()) throw new Error(`Ansible source tree contains a symbolic link: ${child}`);
-          else if (/\.ya?ml$/u.test(entry.name)) throw new Error(`Ansible YAML source is not a regular file: ${child}`);
-        }
-        return files;
-      }
-      return walk(ansibleRoot);
-    })();
+  const filePaths =
+    yamlFiles.length > 0
+      ? [...yamlFiles]
+      : await (async () => {
+          async function walk(relative) {
+            const absolute = path.join(root, relative);
+            let entries;
+            try {
+              entries = await readdir(absolute, { withFileTypes: true });
+            } catch (error) {
+              if (error.code === 'ENOENT') return [];
+              throw error;
+            }
+            const files = [];
+            for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+              const child = path.posix.join(relative, entry.name);
+              if (entry.isDirectory()) files.push(...(await walk(child)));
+              else if (entry.isFile() && /\.ya?ml$/u.test(entry.name)) files.push(child);
+              else if (entry.isSymbolicLink()) throw new Error(`Ansible source tree contains a symbolic link: ${child}`);
+              else if (/\.ya?ml$/u.test(entry.name)) throw new Error(`Ansible YAML source is not a regular file: ${child}`);
+            }
+            return files;
+          }
+          return walk(ansibleRoot);
+        })();
   const sources = new Map();
   for (const file of filePaths) {
     try {
@@ -117,7 +133,8 @@ export async function discoverAnsibleSourceGraph({
     }
     groupIds.add(group.id);
     if (group.mappingBasis !== 'derivable') violations.push(`Ansible entrypoint group ${group.id} must declare mappingBasis "derivable"`);
-    if (typeof group.classification !== 'string' || !group.classification.trim()) violations.push(`Missing classification for Ansible entrypoint group ${group.id}`);
+    if (typeof group.classification !== 'string' || !group.classification.trim())
+      violations.push(`Missing classification for Ansible entrypoint group ${group.id}`);
     const entrypoint = group.entrypoint;
     if (typeof entrypoint !== 'string' || !entrypoint.startsWith(`${ansibleRoot}/`) || path.posix.normalize(entrypoint) !== entrypoint) {
       violations.push(`Ansible entrypoint group ${group.id} must name a normalized source under ${ansibleRoot}`);
@@ -138,9 +155,15 @@ export async function discoverAnsibleSourceGraph({
       continue;
     }
     groupIds.add(override.id);
-    if (override.mappingBasis !== 'semantic') violations.push(`Ansible source override ${override.id} must declare mappingBasis "semantic"`);
-    if (typeof override.classification !== 'string' || !override.classification.trim()) violations.push(`Missing classification for Ansible source override ${override.id}`);
-    if (typeof override.path !== 'string' || !override.path.startsWith(`${ansibleRoot}/`) || path.posix.normalize(override.path) !== override.path) {
+    if (override.mappingBasis !== 'semantic')
+      violations.push(`Ansible source override ${override.id} must declare mappingBasis "semantic"`);
+    if (typeof override.classification !== 'string' || !override.classification.trim())
+      violations.push(`Missing classification for Ansible source override ${override.id}`);
+    if (
+      typeof override.path !== 'string' ||
+      !override.path.startsWith(`${ansibleRoot}/`) ||
+      path.posix.normalize(override.path) !== override.path
+    ) {
       violations.push(`Ansible source override ${override.id} must name a normalized source under ${ansibleRoot}`);
       continue;
     }
@@ -176,9 +199,7 @@ export async function discoverAnsibleSourceGraph({
   const surfaces = [];
   for (const [file] of sources) {
     const override = overridesByPath.get(file);
-    const inventoryGroups = override
-      ? [override]
-      : groups.filter(group => memberships.get(file)?.has(group.id));
+    const inventoryGroups = override ? [override] : groups.filter(group => memberships.get(file)?.has(group.id));
     if (inventoryGroups.length === 0) {
       violations.push(`Ansible source is not reachable from a declared entrypoint or semantic override: ${file}`);
     }
@@ -187,7 +208,8 @@ export async function discoverAnsibleSourceGraph({
       kind: 'ansibleSource',
       id: file,
       source: { path: file },
-      provenance: 'Parsed Ansible YAML source; membership is derived from declared playbook entrypoints and literal include reachability. This does not prove host execution or desired-state convergence.',
+      provenance:
+        'Parsed Ansible YAML source; membership is derived from declared playbook entrypoints and literal include reachability. This does not prove host execution or desired-state convergence.',
       inventoryGroups: inventoryGroups.map(group => group.id),
       inventoryClassification: inventoryGroups.map(group => group.classification).join(' | '),
       candidateRequirementIds,

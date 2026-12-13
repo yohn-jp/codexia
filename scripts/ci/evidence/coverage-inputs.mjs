@@ -10,15 +10,20 @@ function digest(value) {
 
 function listFiles(root, ...args) {
   return execFileSync('git', ['-c', 'safe.directory=' + path.resolve(root), 'ls-files', '-z', ...args], {
-    cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-  }).split('\0').filter(Boolean);
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  })
+    .split('\0')
+    .filter(Boolean);
 }
 
 // Tracked tests always count, including force-added files in ignored directories.
 // Local untracked inputs follow Git's ignore rules, including the scripts/build exception.
 export async function discoverTestSources(root) {
   const files = listFiles(root, '--cached', '--others', '--exclude-standard')
-    .filter(file => testFilePattern.test(file)).sort();
+    .filter(file => testFilePattern.test(file))
+    .sort();
   for (const file of files) {
     if (!(await lstat(path.join(root, file))).isFile()) throw new Error('Expected a regular test source: ' + file);
   }
@@ -30,9 +35,16 @@ export async function discoverTestSources(root) {
 export function trackedHttpOutputs(root) {
   const swiftRoot = 'ios/CodexiaTransport/Sources/CodexiaAPI/';
   const outputs = [
-    'packages/http-contract/openapi/codexia.openapi.yaml', 'packages/api/src/generated/http-contract.json',
-    'app/src/generated/http/', 'app/src/generated/auth-methods/', swiftRoot + 'Generated/',
-    ...['Client', 'Types', 'Types+Operations', 'Types+Components',
+    'packages/http-contract/openapi/codexia.openapi.yaml',
+    'packages/api/src/generated/http-contract.json',
+    'app/src/generated/http/',
+    'app/src/generated/auth-methods/',
+    swiftRoot + 'Generated/',
+    ...[
+      'Client',
+      'Types',
+      'Types+Operations',
+      'Types+Components',
       ...['Headers', 'Parameters', 'RequestBodies', 'Responses', 'Schemas'].map(type => 'Types+Components+' + type),
     ].map(name => swiftRoot + name + '.swift'),
   ];
@@ -53,32 +65,61 @@ export async function discoverWorkspacePaths(root) {
 
 /** Build a conservative report-only closure for the static full-plan coverage task. */
 export async function captureCoverageInputClosure({ root, runtime, invocation, workflowJob }) {
-  const sourcePaths = ['scripts/ci/execution/workspace.mjs', 'scripts/ci/impact/contract.mjs', 'scripts/ci/execution/parallel.mjs',
-    'scripts/ci/impact/plan.mjs', 'scripts/ci/impact/workspace-graph.mjs', 'scripts/ci/execution/group.mjs', 'scripts/ci/evidence/profile-artifact.mjs',
-    'scripts/ci/evidence/download-artifacts.mjs', 'scripts/ci/evidence/stage-receipt.mjs', 'scripts/ci/evidence/job-name.mjs',
+  const sourcePaths = [
+    'scripts/ci/execution/workspace.mjs',
+    'scripts/ci/impact/contract.mjs',
+    'scripts/ci/execution/parallel.mjs',
+    'scripts/ci/impact/plan.mjs',
+    'scripts/ci/impact/workspace-graph.mjs',
+    'scripts/ci/execution/group.mjs',
+    'scripts/ci/evidence/profile-artifact.mjs',
+    'scripts/ci/evidence/download-artifacts.mjs',
+    'scripts/ci/evidence/stage-receipt.mjs',
+    'scripts/ci/evidence/job-name.mjs',
     'scripts/ci/evidence/producer-artifact.mjs',
     'scripts/ci/evidence/artifact-selection.mjs',
-    'scripts/ci/browser/fixture.mjs', 'scripts/ci/browser/image-digests.mjs', 'scripts/ci/evidence/input-proof.mjs',
-    'scripts/ci/evidence/task-inputs.mjs', 'scripts/ci/evidence/coverage-inputs.mjs',
-    'scripts/ci/repowise-coverage/coverage-contract.mjs', 'scripts/ci/repowise-coverage/write-shard.mjs',
+    'scripts/ci/browser/fixture.mjs',
+    'scripts/ci/browser/image-digests.mjs',
+    'scripts/ci/evidence/input-proof.mjs',
+    'scripts/ci/evidence/task-inputs.mjs',
+    'scripts/ci/evidence/coverage-inputs.mjs',
+    'scripts/ci/repowise-coverage/coverage-contract.mjs',
+    'scripts/ci/repowise-coverage/write-shard.mjs',
     'scripts/ci/repowise-coverage/collect.mjs',
-    'scripts/ci/repowise-coverage/lcov.mjs', 'scripts/ci/repowise-coverage/v8.mjs',
+    'scripts/ci/repowise-coverage/lcov.mjs',
+    'scripts/ci/repowise-coverage/v8.mjs',
     'scripts/ci/repowise-coverage/remap.integration.mjs',
-    '.github/workflows/verify.yml', '.github/workflows/verify-profile.yml'];
+    '.github/workflows/verify.yml',
+    '.github/workflows/verify-profile.yml',
+  ];
   const workspaceDirectories = await discoverWorkspacePaths(root);
-  const manifestPaths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/ci/evidence/package.json',
-    'scripts/ci/repowise-coverage/package.json', 'scripts/ci/repowise-coverage/pnpm-lock.yaml',
-    ...workspaceDirectories.map(directory => `${directory}/package.json`)];
-  const fileDigests = async paths => Promise.all([...new Set(paths)].sort().map(async relativePath => {
-    const bytes = await readFile(path.join(root, relativePath));
-    return [relativePath, createHash('sha256').update(bytes).digest('hex')];
-  }));
+  const manifestPaths = [
+    'package.json',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    'scripts/ci/evidence/package.json',
+    'scripts/ci/repowise-coverage/package.json',
+    'scripts/ci/repowise-coverage/pnpm-lock.yaml',
+    ...workspaceDirectories.map(directory => `${directory}/package.json`),
+  ];
+  const fileDigests = async paths =>
+    Promise.all(
+      [...new Set(paths)].sort().map(async relativePath => {
+        const bytes = await readFile(path.join(root, relativePath));
+        return [relativePath, createHash('sha256').update(bytes).digest('hex')];
+      }),
+    );
   const closure = {
     source: digest({ files: await fileDigests(sourcePaths), trackedHttpOutputs: trackedHttpOutputs(root) }),
     tests: digest(await fileDigests(await discoverTestSources(root))),
     dependencies: digest(await fileDigests(manifestPaths)),
     environment: digest({ cwd: root, platform: runtime.platform, arch: runtime.arch }),
-    toolchain: digest({ nodeVersion: runtime.nodeVersion, execPath: runtime.execPath, imageOS: runtime.imageOS ?? null, imageVersion: runtime.imageVersion ?? null }),
+    toolchain: digest({
+      nodeVersion: runtime.nodeVersion,
+      execPath: runtime.execPath,
+      imageOS: runtime.imageOS ?? null,
+      imageVersion: runtime.imageVersion ?? null,
+    }),
     recipe: digest({ invocation, workflowJob, mode: 'static-coverage' }),
     producers: digest({ prerequisites: [], workspaceDirectories }),
   };
@@ -86,8 +127,19 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
 }
 
 export function coverageInputProof({ closure, sourceSha, planDigest, workflowRunId, workflowAttempt, workflowJob, runtime, reusedFrom }) {
-  const proof = { format: 'codexia-ci-task-input-proof/v2', task: 'coverage', mode: 'static-coverage', status: 'passed',
-    sourceSha, planDigest, workflowRunId, workflowAttempt, workflowJob, runtime, inputClosure: closure };
+  const proof = {
+    format: 'codexia-ci-task-input-proof/v2',
+    task: 'coverage',
+    mode: 'static-coverage',
+    status: 'passed',
+    sourceSha,
+    planDigest,
+    workflowRunId,
+    workflowAttempt,
+    workflowJob,
+    runtime,
+    inputClosure: closure,
+  };
   return reusedFrom ? { ...proof, reusedFrom } : proof;
 }
 
@@ -96,6 +148,13 @@ export function coverageInvocation(executable) {
 }
 
 export function coverageRuntime(env = process.env) {
-  return { platform: process.platform, arch: process.arch, nodeVersion: process.version,
-    execPath: process.execPath, cwd: process.cwd(), imageOS: env.ImageOS ?? null, imageVersion: env.ImageVersion ?? null };
+  return {
+    platform: process.platform,
+    arch: process.arch,
+    nodeVersion: process.version,
+    execPath: process.execPath,
+    cwd: process.cwd(),
+    imageOS: env.ImageOS ?? null,
+    imageVersion: env.ImageVersion ?? null,
+  };
 }

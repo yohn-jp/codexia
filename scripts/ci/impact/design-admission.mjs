@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Keep stable Impeccable check status while skipping only isolated UI test inputs.
 import { appendFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { exactPullRequestFiles } from './security-admission.mjs';
 
 export function isDesignFixture(file) {
@@ -11,9 +11,11 @@ export function isDesignFixture(file) {
 }
 
 export function selectDesignAdmission(files, event = 'pull_request') {
-  if (event !== 'pull_request' || !Array.isArray(files) ||
-      files.some(file => typeof file !== 'string' || !file || file.startsWith('/') ||
-        file.includes('\\') || file.split('/').includes('..'))) {
+  if (
+    event !== 'pull_request' ||
+    !Array.isArray(files) ||
+    files.some(file => typeof file !== 'string' || !file || file.startsWith('/') || file.includes('\\') || file.split('/').includes('..'))
+  ) {
     return { selected: true, reason: 'main, manual, invalid or unavailable PR diff' };
   }
   return {
@@ -38,8 +40,7 @@ export function main() {
   }
   const scope = selectDesignAdmission(files, event);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'design=' + scope.selected + '\n');
-  const message = 'Exact-source Impeccable admission: ' + (scope.selected ? 'SELECTED' : 'NOT_SELECTED') +
-    ' (' + scope.reason + ').\n';
+  const message = 'Exact-source Impeccable admission: ' + (scope.selected ? 'SELECTED' : 'NOT_SELECTED') + ' (' + scope.reason + ').\n';
   console.log(message);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message);
 }

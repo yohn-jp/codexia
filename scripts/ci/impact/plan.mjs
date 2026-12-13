@@ -287,7 +287,11 @@ const BIOME_CANDIDATE_GLOBS = JSON.parse(readFileSync(new URL('../../../biome.js
   pattern => !pattern.startsWith('!'),
 );
 function isBiomeInput(file) {
-  return file === 'biome.json' || file.startsWith('scripts/ci/biome/plugins/') || BIOME_CANDIDATE_GLOBS.some(pattern => path.matchesGlob(file, pattern));
+  return (
+    file === 'biome.json' ||
+    file.startsWith('scripts/ci/biome/plugins/') ||
+    BIOME_CANDIDATE_GLOBS.some(pattern => path.matchesGlob(file, pattern))
+  );
 }
 // Reviewed Native inputs keep Apple acceptance in the dedicated workflows.
 // SwiftPM inputs also select the Linux task below. Unknown inputs fail closed.

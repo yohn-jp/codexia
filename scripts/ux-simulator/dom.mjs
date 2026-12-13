@@ -1,5 +1,4 @@
-const renderable = (children) => children.flat(Infinity)
-  .filter((child) => child !== null && child !== undefined && child !== false);
+const renderable = children => children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false);
 
 export function replace(node, ...children) {
   node.replaceChildren(...renderable(children));
@@ -23,13 +22,25 @@ export function button(label, onClick, attributes = {}) {
 export function confirmAction(title, body, confirmLabel, onConfirm, onCancel) {
   const dialog = h('dialog', { 'aria-label': title });
   const cancel = button('取消', () => dialog.close(), { autofocus: true });
-  dialog.append(h('h2', {}, title), h('p', {}, body), h('div', { class: 'actions' }, cancel,
-    button(confirmLabel, () => dialog.close('confirmed'), { class: 'primary' })));
-  dialog.addEventListener('close', () => {
-    if (dialog.returnValue === 'confirmed') onConfirm();
-    else onCancel?.();
-    dialog.remove();
-  }, { once: true });
+  dialog.append(
+    h('h2', {}, title),
+    h('p', {}, body),
+    h(
+      'div',
+      { class: 'actions' },
+      cancel,
+      button(confirmLabel, () => dialog.close('confirmed'), { class: 'primary' }),
+    ),
+  );
+  dialog.addEventListener(
+    'close',
+    () => {
+      if (dialog.returnValue === 'confirmed') onConfirm();
+      else onCancel?.();
+      dialog.remove();
+    },
+    { once: true },
+  );
   document.body.append(dialog);
   dialog.showModal();
 }

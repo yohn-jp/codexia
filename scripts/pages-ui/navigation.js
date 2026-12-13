@@ -25,8 +25,11 @@
   const revealHashTarget = () => {
     if (!window.location.hash) return;
     let id;
-    try { id = decodeURIComponent(window.location.hash.slice(1)); }
-    catch { return; }
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return;
+    }
     const target = document.getElementById(id);
     if (!target) return;
     let current = target;

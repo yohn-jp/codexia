@@ -3,6 +3,7 @@
 import { cp, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 export { collectInventoryPage, collectRevision, identity, selectRuns } from './collection.mjs';
 
 const SOURCE = fileURLToPath(new URL('./site/', import.meta.url));
@@ -36,5 +37,8 @@ async function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(error => { console.error(error); process.exitCode = 1; });
+  main().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

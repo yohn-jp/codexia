@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { prepareToolchain, downloadPlan } from './toolchain.mjs';
+import { downloadPlan, prepareToolchain } from './toolchain.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const TOFU_VERSION = '1.13.11';
@@ -26,27 +26,39 @@ before(() => {
   const gnupg = path.join(root, 'gnupg');
   fs.mkdirSync(gnupg, { mode: 0o700 });
   const gpg = (args, input) => {
-    const result = spawnSync('gpg', ['--batch', '--yes', '--pinentry-mode', 'loopback', '--passphrase', '', ...args],
-      { env: { PATH: process.env.PATH, GNUPGHOME: gnupg, LC_ALL: 'C' }, encoding: 'utf8', input });
+    const result = spawnSync('gpg', ['--batch', '--yes', '--pinentry-mode', 'loopback', '--passphrase', '', ...args], {
+      env: { PATH: process.env.PATH, GNUPGHOME: gnupg, LC_ALL: 'C' },
+      encoding: 'utf8',
+      input,
+    });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   };
   gpg(['--quick-gen-key', 'Codexia Toolchain Fixture <fixture.invalid>', 'ed25519', 'sign', 'never']);
-  const fingerprint = gpg(['--with-colons', '--fingerprint']).split('\n').find(line => line.startsWith('fpr:')).split(':')[9];
+  const fingerprint = gpg(['--with-colons', '--fingerprint'])
+    .split('\n')
+    .find(line => line.startsWith('fpr:'))
+    .split(':')[9];
 
   const release = path.join(root, 'release');
   fs.mkdirSync(release);
   const tofuSource = path.join(root, 'tofu-source');
   fs.mkdirSync(tofuSource);
-  fs.writeFileSync(path.join(tofuSource, 'tofu'), [
-    '#!/bin/sh',
-    'case "$1" in',
-    `  version) echo "OpenTofu v${TOFU_VERSION}"; exit 0 ;;`,
-    '  providers) printf \'provider "registry.opentofu.org/cloudflare/cloudflare" {\\n  version     = "5.29.0"\\n  hashes = [\\n    "' + H1 + '",\\n  ]\\n}\\n\' > .terraform.lock.hcl; exit 0 ;;',
-    'esac',
-    'exit 1',
-    '',
-  ].join('\n'), { mode: 0o755 });
+  fs.writeFileSync(
+    path.join(tofuSource, 'tofu'),
+    [
+      '#!/bin/sh',
+      'case "$1" in',
+      `  version) echo "OpenTofu v${TOFU_VERSION}"; exit 0 ;;`,
+      '  providers) printf \'provider "registry.opentofu.org/cloudflare/cloudflare" {\\n  version     = "5.29.0"\\n  hashes = [\\n    "' +
+        H1 +
+        '",\\n  ]\\n}\\n\' > .terraform.lock.hcl; exit 0 ;;',
+      'esac',
+      'exit 1',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
   const archive = `tofu_${TOFU_VERSION}_linux_amd64.tar.gz`;
   assert.equal(spawnSync('tar', ['-czf', path.join(release, archive), '-C', tofuSource, 'tofu']).status, 0);
   const providerZip = `terraform-provider-cloudflare_${CF_VERSION}_linux_amd64.zip`;
@@ -69,14 +81,18 @@ before(() => {
   fs.writeFileSync(path.join(supply, 'trust/cloudflare-provider-signing.asc'), key);
   const cloudflare = path.join(root, 'cloudflare');
   fs.mkdirSync(cloudflare);
-  fs.writeFileSync(path.join(cloudflare, '.terraform.lock.hcl'),
-    `provider "${PROVIDER_ADDRESS}" {\n  version     = "${CF_VERSION}"\n  hashes = [\n    "${H1}",\n  ]\n}\n`);
+  fs.writeFileSync(
+    path.join(cloudflare, '.terraform.lock.hcl'),
+    `provider "${PROVIDER_ADDRESS}" {\n  version     = "${CF_VERSION}"\n  hashes = [\n    "${H1}",\n  ]\n}\n`,
+  );
   fixture = { release, supply, archive, providerZip, tofuSums, cfSums, cosignBinary, fingerprint, gnupg, key };
   fixture.manifest = manifestFor(fixture);
   writeManifest(supply, fixture.manifest);
 });
 
-after(() => { fs.rmSync(root, { recursive: true, force: true }); });
+after(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
 
 function manifestFor(f) {
   const bytes = name => fs.readFileSync(path.join(f.release, name));
@@ -87,14 +103,24 @@ function manifestFor(f) {
     opentofu: {
       version: TOFU_VERSION,
       baseUrl: 'https://fixture.test/tofu',
-      archive: { name: f.archive, sha256: sha(bytes(f.archive)), binaryPath: 'tofu',
-        binarySha256: sha(fs.readFileSync(path.join(root, 'tofu-source', 'tofu'))) },
+      archive: {
+        name: f.archive,
+        sha256: sha(bytes(f.archive)),
+        binaryPath: 'tofu',
+        binarySha256: sha(fs.readFileSync(path.join(root, 'tofu-source', 'tofu'))),
+      },
       sums: { name: f.tofuSums, sha256: sha(bytes(f.tofuSums)) },
-      gpg: { signature: { name: `${f.tofuSums}.gpgsig`, sha256: sha(bytes(`${f.tofuSums}.gpgsig`)) },
-        fingerprint: f.fingerprint, key: { path: 'trust/opentofu-release-signing.asc', sha256: keySha } },
-      cosign: { signature: { name: `${f.tofuSums}.sig`, sha256: sha(bytes(`${f.tofuSums}.sig`)) },
+      gpg: {
+        signature: { name: `${f.tofuSums}.gpgsig`, sha256: sha(bytes(`${f.tofuSums}.gpgsig`)) },
+        fingerprint: f.fingerprint,
+        key: { path: 'trust/opentofu-release-signing.asc', sha256: keySha },
+      },
+      cosign: {
+        signature: { name: `${f.tofuSums}.sig`, sha256: sha(bytes(`${f.tofuSums}.sig`)) },
         certificate: { name: `${f.tofuSums}.pem`, sha256: sha(bytes(`${f.tofuSums}.pem`)) },
-        identity: 'https://fixture.test/identity', issuer: 'https://fixture.test/issuer' },
+        identity: 'https://fixture.test/identity',
+        issuer: 'https://fixture.test/issuer',
+      },
     },
     cloudflareProvider: {
       version: CF_VERSION,
@@ -102,8 +128,11 @@ function manifestFor(f) {
       baseUrl: 'https://fixture.test/cf',
       zip: { name: f.providerZip, sha256: sha(bytes(f.providerZip)) },
       sums: { name: f.cfSums, sha256: sha(bytes(f.cfSums)) },
-      gpg: { signature: { name: `${f.cfSums}.sig`, sha256: sha(bytes(`${f.cfSums}.sig`)) },
-        fingerprint: f.fingerprint, key: { path: 'trust/cloudflare-provider-signing.asc', sha256: keySha } },
+      gpg: {
+        signature: { name: `${f.cfSums}.sig`, sha256: sha(bytes(`${f.cfSums}.sig`)) },
+        fingerprint: f.fingerprint,
+        key: { path: 'trust/cloudflare-provider-signing.asc', sha256: keySha },
+      },
       lockFile: '../cloudflare/.terraform.lock.hcl',
     },
     cosignTool: { version: COSIGN_VERSION, url: 'https://fixture.test/cosign', sha256: sha(fs.readFileSync(f.cosignBinary)) },
@@ -130,7 +159,14 @@ function supplyVariant(name, mutate) {
 function releaseFetch(override = {}) {
   const served = new Map();
   const add = (base, name) => served.set(`${base}/${name}`, fs.readFileSync(path.join(fixture.release, name)));
-  for (const name of [fixture.archive, fixture.tofuSums, `${fixture.tofuSums}.gpgsig`, `${fixture.tofuSums}.sig`, `${fixture.tofuSums}.pem`]) add('https://fixture.test/tofu', name);
+  for (const name of [
+    fixture.archive,
+    fixture.tofuSums,
+    `${fixture.tofuSums}.gpgsig`,
+    `${fixture.tofuSums}.sig`,
+    `${fixture.tofuSums}.pem`,
+  ])
+    add('https://fixture.test/tofu', name);
   for (const name of [fixture.providerZip, fixture.cfSums, `${fixture.cfSums}.sig`]) add('https://fixture.test/cf', name);
   served.set('https://fixture.test/cosign', fs.readFileSync(fixture.cosignBinary));
   for (const [url, bytes] of Object.entries(override)) served.set(url, bytes);
@@ -154,23 +190,38 @@ describe('prepareToolchain', () => {
     const dirs = workDirectories('success');
     fs.mkdirSync(dirs.download, { mode: 0o700 });
     const net = releaseFetch();
-    const result = await prepareToolchain({ supplyDirectory: fixture.supply, downloadDirectory: dirs.download,
-      outputDirectory: dirs.output, fetch: net.fetch });
+    const result = await prepareToolchain({
+      supplyDirectory: fixture.supply,
+      downloadDirectory: dirs.download,
+      outputDirectory: dirs.output,
+      fetch: net.fetch,
+    });
     assert.equal(result.report.failed, false);
     assert.equal(net.calls.length, downloadPlan(fixture.manifest).length);
     assert.equal(Boolean(fs.statSync(result.tofuBinary).mode & 0o111), true);
     assert.match(fs.readFileSync(result.cliConfigFile, 'utf8'), /filesystem_mirror/u);
-    assert.ok(fs.existsSync(path.join(result.mirrorDirectory, ...fixture.manifest.cloudflareProvider.address.split('/'), fixture.providerZip)));
+    assert.ok(
+      fs.existsSync(path.join(result.mirrorDirectory, ...fixture.manifest.cloudflareProvider.address.split('/'), fixture.providerZip)),
+    );
   });
 
   test('a verified download and output are reused without any new download', async () => {
     const dirs = workDirectories('reuse');
     fs.mkdirSync(dirs.download, { mode: 0o700 });
     const first = releaseFetch();
-    await prepareToolchain({ supplyDirectory: fixture.supply, downloadDirectory: dirs.download, outputDirectory: dirs.output, fetch: first.fetch });
+    await prepareToolchain({
+      supplyDirectory: fixture.supply,
+      downloadDirectory: dirs.download,
+      outputDirectory: dirs.output,
+      fetch: first.fetch,
+    });
     const second = releaseFetch();
-    const again = await prepareToolchain({ supplyDirectory: fixture.supply, downloadDirectory: dirs.download,
-      outputDirectory: dirs.output, fetch: second.fetch });
+    const again = await prepareToolchain({
+      supplyDirectory: fixture.supply,
+      downloadDirectory: dirs.download,
+      outputDirectory: dirs.output,
+      fetch: second.fetch,
+    });
     assert.equal(second.calls.length, 0);
     assert.equal(again.report.failed, false);
   });
@@ -179,12 +230,19 @@ describe('prepareToolchain', () => {
     const dirs = workDirectories('tampered');
     fs.mkdirSync(dirs.download, { mode: 0o700 });
     const tampered = releaseFetch({ [`https://fixture.test/tofu/${fixture.archive}`]: Buffer.from('not the archive') });
-    await assert.rejects(prepareToolchain({ supplyDirectory: fixture.supply, downloadDirectory: dirs.download,
-      outputDirectory: dirs.output, fetch: tampered.fetch }), error => {
-      assert.equal(error.code, 'TOOLCHAIN_FAILED');
-      assert.ok(error.report.checks.some(check => check.id === 'opentofu.archive.pin' && check.status === 'FAILED'));
-      return true;
-    });
+    await assert.rejects(
+      prepareToolchain({
+        supplyDirectory: fixture.supply,
+        downloadDirectory: dirs.download,
+        outputDirectory: dirs.output,
+        fetch: tampered.fetch,
+      }),
+      error => {
+        assert.equal(error.code, 'TOOLCHAIN_FAILED');
+        assert.ok(error.report.checks.some(check => check.id === 'opentofu.archive.pin' && check.status === 'FAILED'));
+        return true;
+      },
+    );
     assert.equal(fs.existsSync(path.join(dirs.output, 'bin')), false);
   });
 
@@ -193,20 +251,36 @@ describe('prepareToolchain', () => {
     fs.rmSync(path.join(supply, 'trust/opentofu-release-signing.asc'));
     const dirs = workDirectories('blocked');
     fs.mkdirSync(dirs.download, { mode: 0o700 });
-    await assert.rejects(prepareToolchain({ supplyDirectory: supply, downloadDirectory: dirs.download,
-      outputDirectory: dirs.output, fetch: releaseFetch().fetch }), error => {
-      assert.equal(error.code, 'TOOLCHAIN_FAILED');
-      assert.ok(error.report.checks.some(check => check.id === 'policy.require-full' && check.status === 'FAILED'));
-      return true;
-    });
+    await assert.rejects(
+      prepareToolchain({
+        supplyDirectory: supply,
+        downloadDirectory: dirs.download,
+        outputDirectory: dirs.output,
+        fetch: releaseFetch().fetch,
+      }),
+      error => {
+        assert.equal(error.code, 'TOOLCHAIN_FAILED');
+        assert.ok(error.report.checks.some(check => check.id === 'policy.require-full' && check.status === 'FAILED'));
+        return true;
+      },
+    );
   });
 
   test('a cosign binary that differs from its reviewed pin is refused', async () => {
-    const supply = supplyVariant('cosign-pin', manifest => { manifest.cosignTool.sha256 = '0'.repeat(64); });
+    const supply = supplyVariant('cosign-pin', manifest => {
+      manifest.cosignTool.sha256 = '0'.repeat(64);
+    });
     const dirs = workDirectories('cosign-pin');
     fs.mkdirSync(dirs.download, { mode: 0o700 });
-    await assert.rejects(prepareToolchain({ supplyDirectory: supply, downloadDirectory: dirs.download,
-      outputDirectory: dirs.output, fetch: releaseFetch().fetch }), error => error.code === 'TOOLCHAIN_FAILED');
+    await assert.rejects(
+      prepareToolchain({
+        supplyDirectory: supply,
+        downloadDirectory: dirs.download,
+        outputDirectory: dirs.output,
+        fetch: releaseFetch().fetch,
+      }),
+      error => error.code === 'TOOLCHAIN_FAILED',
+    );
   });
 
   test('a non-empty output that is not a verified toolchain is refused before any download', async () => {
@@ -215,8 +289,15 @@ describe('prepareToolchain', () => {
     fs.mkdirSync(dirs.output, { mode: 0o700 });
     fs.writeFileSync(path.join(dirs.output, 'unexpected'), 'x');
     const net = releaseFetch();
-    await assert.rejects(prepareToolchain({ supplyDirectory: fixture.supply, downloadDirectory: dirs.download,
-      outputDirectory: dirs.output, fetch: net.fetch }), error => error.code === 'TOOLCHAIN_OUTPUT_CONFLICT');
+    await assert.rejects(
+      prepareToolchain({
+        supplyDirectory: fixture.supply,
+        downloadDirectory: dirs.download,
+        outputDirectory: dirs.output,
+        fetch: net.fetch,
+      }),
+      error => error.code === 'TOOLCHAIN_OUTPUT_CONFLICT',
+    );
     assert.equal(net.calls.length, 0);
   });
 
@@ -224,7 +305,14 @@ describe('prepareToolchain', () => {
     const dirs = workDirectories('shared');
     fs.mkdirSync(dirs.download, { mode: 0o755 });
     fs.chmodSync(dirs.download, 0o755);
-    await assert.rejects(prepareToolchain({ supplyDirectory: fixture.supply, downloadDirectory: dirs.download,
-      outputDirectory: dirs.output, fetch: releaseFetch().fetch }), /0700/u);
+    await assert.rejects(
+      prepareToolchain({
+        supplyDirectory: fixture.supply,
+        downloadDirectory: dirs.download,
+        outputDirectory: dirs.output,
+        fetch: releaseFetch().fetch,
+      }),
+      /0700/u,
+    );
   });
 });

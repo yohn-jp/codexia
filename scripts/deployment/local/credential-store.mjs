@@ -36,7 +36,8 @@ export const hostFs = Object.freeze({
   lstat: (/** @type {string} */ file) => fs.lstatSync(file, { throwIfNoEntry: false }),
   readdir: (/** @type {string} */ directory) => fs.readdirSync(directory),
   mkdir: (/** @type {string} */ directory, /** @type {fs.MakeDirectoryOptions} */ options) => fs.mkdirSync(directory, options),
-  writeFile: (/** @type {string} */ file, /** @type {string} */ data, /** @type {fs.WriteFileOptions} */ options) => fs.writeFileSync(file, data, options),
+  writeFile: (/** @type {string} */ file, /** @type {string} */ data, /** @type {fs.WriteFileOptions} */ options) =>
+    fs.writeFileSync(file, data, options),
   rename: (/** @type {string} */ from, /** @type {string} */ to) => fs.renameSync(from, to),
   rm: (/** @type {string} */ target) => fs.rmSync(target, { recursive: true, force: true }),
   uid: () => process.getuid?.(),
@@ -74,7 +75,11 @@ export function mountFor(mountinfo, target) {
  * True when the host has no active swap (/proc/swaps lists only the header).
  * @param {string} swaps
  */
-export const swapDisabled = swaps => swaps.split('\n').slice(1).every(line => line.trim() === '');
+export const swapDisabled = swaps =>
+  swaps
+    .split('\n')
+    .slice(1)
+    .every(line => line.trim() === '');
 
 /**
  * Verifies that `directory` is an existing, exclusively owned (0700) directory on a swap-proof tmpfs.
@@ -84,12 +89,15 @@ export const swapDisabled = swaps => swaps.split('\n').slice(1).every(line => li
  * @returns {{ realPath: string, mountPoint: string, swap: 'disabled' | 'noswap' }}
  */
 export function assertTmpfsDirectory(directory, { fs: host = hostFs } = {}) {
-  const fail = (/** @type {string} */ code, /** @type {string} */ message) => { throw new CredentialStoreError(code, message); };
+  const fail = (/** @type {string} */ code, /** @type {string} */ message) => {
+    throw new CredentialStoreError(code, message);
+  };
   if (typeof directory !== 'string' || !path.isAbsolute(directory)) fail('CRED_PATH', '資格情報の保存先が絶対パスではありません');
   const stat = host.lstat(directory);
   if (!stat) fail('CRED_MISSING', '資格情報の保存先ディレクトリがありません');
   if (stat.isSymbolicLink() || !stat.isDirectory()) fail('CRED_NOT_DIRECTORY', '資格情報の保存先が通常のディレクトリではありません');
-  if (stat.uid !== host.uid() || (stat.mode & 0o777) !== 0o700) fail('CRED_PERMISSIONS', '資格情報の保存先が所有者限定（0700）ではありません');
+  if (stat.uid !== host.uid() || (stat.mode & 0o777) !== 0o700)
+    fail('CRED_PERMISSIONS', '資格情報の保存先が所有者限定（0700）ではありません');
   let realPath;
   let mounts;
   let swaps;
@@ -103,10 +111,12 @@ export function assertTmpfsDirectory(directory, { fs: host = hostFs } = {}) {
   const mount = mountFor(mounts, realPath);
   if (!mount) fail('CRED_UNVERIFIABLE', '保存先のマウントを特定できません（fail closed）');
   const found = /** @type {NonNullable<typeof mount>} */ (mount);
-  if (found.fsType !== 'tmpfs') fail('CRED_NOT_TMPFS', `保存先が tmpfs ではありません（${found.fsType}）。永続ディスクへのフォールバックは禁止です`);
+  if (found.fsType !== 'tmpfs')
+    fail('CRED_NOT_TMPFS', `保存先が tmpfs ではありません（${found.fsType}）。永続ディスクへのフォールバックは禁止です`);
   // tmpfs pages can be swapped out. Accept only a host without swap or a mount that forbids it (noswap, Linux 6.4+).
   const swap = swapDisabled(swaps) ? 'disabled' : found.options.includes('noswap') ? 'noswap' : null;
-  if (!swap) fail('CRED_SWAP', 'swap が有効で tmpfs が swap されうるため、資格情報を保存できません（swap を無効化するか noswap の tmpfs を使用）');
+  if (!swap)
+    fail('CRED_SWAP', 'swap が有効で tmpfs が swap されうるため、資格情報を保存できません（swap を無効化するか noswap の tmpfs を使用）');
   return { realPath, mountPoint: found.mountPoint, swap: /** @type {'disabled' | 'noswap'} */ (swap) };
 }
 
@@ -125,7 +135,8 @@ function assertTreePrivate(directory, host, device) {
     if (stat.uid !== host.uid()) throw new CredentialStoreError('CRED_TREE', '資格情報ディレクトリに他ユーザー所有の項目があります');
     if (stat.dev !== device) throw new CredentialStoreError('CRED_TREE', '資格情報ディレクトリ内に別のファイルシステムがあります');
     if (stat.isDirectory()) {
-      if ((stat.mode & 0o077) !== 0) throw new CredentialStoreError('CRED_PERMISSIONS', '資格情報ディレクトリ内のディレクトリが所有者限定ではありません');
+      if ((stat.mode & 0o077) !== 0)
+        throw new CredentialStoreError('CRED_PERMISSIONS', '資格情報ディレクトリ内のディレクトリが所有者限定ではありません');
       assertTreePrivate(file, host, device);
     } else if (stat.isFile()) {
       if ((stat.mode & 0o177) !== 0) throw new CredentialStoreError('CRED_PERMISSIONS', '資格情報ファイルのmodeが0600を超えています');
@@ -176,7 +187,10 @@ export function isResidue(entryPid, ownerText, state) {
 export function createCredentialStore({ env = process.env, fs: host = hostFs, notice = () => {} } = {}) {
   const runtimeDirectory = env.XDG_RUNTIME_DIR;
   if (!runtimeDirectory || !path.isAbsolute(runtimeDirectory)) {
-    throw new CredentialStoreError('CRED_NO_RUNTIME_DIR', 'XDG_RUNTIME_DIR がありません。tmpfs の実行時ディレクトリが無い環境では cf を実行しません（永続ディスクへのフォールバックなし）');
+    throw new CredentialStoreError(
+      'CRED_NO_RUNTIME_DIR',
+      'XDG_RUNTIME_DIR がありません。tmpfs の実行時ディレクトリが無い環境では cf を実行しません（永続ディスクへのフォールバックなし）',
+    );
   }
   assertTmpfsDirectory(runtimeDirectory, { fs: host });
 
@@ -201,13 +215,19 @@ export function createCredentialStore({ env = process.env, fs: host = hostFs, no
     if (!info?.isDirectory() || info.isSymbolicLink() || info.uid !== host.uid()) continue;
     /** @type {string | null} */
     let owner = null;
-    try { owner = host.readFile(path.join(dir, OWNER_FILE)); } catch { /* absent while the session initializes */ }
+    try {
+      owner = host.readFile(path.join(dir, OWNER_FILE));
+    } catch {
+      /* absent while the session initializes */
+    }
     if (!isResidue(match[1], owner, processState(Number(match[1]), host))) continue;
     host.rm(dir);
     stale.push(entry);
   }
   if (stale.length) {
-    notice(`異常終了した過去セッションの資格情報残骸を削除しました（${stale.length}件）。サーバー側のOAuth失効は未検証です。Cloudflareのダッシュボードで該当グラントを確認してください`);
+    notice(
+      `異常終了した過去セッションの資格情報残骸を削除しました（${stale.length}件）。サーバー側のOAuth失効は未検証です。Cloudflareのダッシュボードで該当グラントを確認してください`,
+    );
   }
 
   const pid = host.pid();
@@ -225,7 +245,8 @@ export function createCredentialStore({ env = process.env, fs: host = hostFs, no
     if (removed) throw new CredentialStoreError('CRED_REMOVED', '資格情報ディレクトリは既に破棄されています');
     assertTmpfsDirectory(parent, { fs: host });
     const info = assertTmpfsDirectory(directory, { fs: host });
-    if (info.realPath !== path.join(parentInfo.realPath, path.basename(directory))) throw new CredentialStoreError('CRED_TREE', '資格情報ディレクトリの実体が移動されています');
+    if (info.realPath !== path.join(parentInfo.realPath, path.basename(directory)))
+      throw new CredentialStoreError('CRED_TREE', '資格情報ディレクトリの実体が移動されています');
     assertTreePrivate(directory, host, device);
   };
 
@@ -253,11 +274,17 @@ export function createCredentialStore({ env = process.env, fs: host = hostFs, no
  */
 export function checkCredentialStorage({ env = process.env, fs: host = hostFs } = {}) {
   const id = 'credential.tmpfs';
-  const remedy = 'swap を無効化した tmpfs の XDG_RUNTIME_DIR（例: systemd-logind の /run/user/<uid>）でログインし直してください。永続ディスクへの保存は許可されません。';
+  const remedy =
+    'swap を無効化した tmpfs の XDG_RUNTIME_DIR（例: systemd-logind の /run/user/<uid>）でログインし直してください。永続ディスクへの保存は許可されません。';
   try {
     if (!env.XDG_RUNTIME_DIR) return { id, status: 'MISSING', detail: 'XDG_RUNTIME_DIR が未設定です。', remedy };
     const info = assertTmpfsDirectory(env.XDG_RUNTIME_DIR, { fs: host });
-    return { id, status: 'OK', detail: `OAuth一時資格情報の保存先は tmpfs です（${info.mountPoint}、swap: ${info.swap === 'disabled' ? '無効' : 'noswap'}）。`, remedy: '' };
+    return {
+      id,
+      status: 'OK',
+      detail: `OAuth一時資格情報の保存先は tmpfs です（${info.mountPoint}、swap: ${info.swap === 'disabled' ? '無効' : 'noswap'}）。`,
+      remedy: '',
+    };
   } catch (error) {
     const code = /** @type {any} */ (error)?.code;
     return { id, status: code === 'CRED_UNVERIFIABLE' ? 'UNKNOWN' : 'MISSING', detail: `${/** @type {Error} */ (error).message}`, remedy };

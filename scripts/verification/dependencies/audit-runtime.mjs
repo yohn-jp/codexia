@@ -3,11 +3,13 @@
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
-import { productionClosure } from './runtime-package-closure.mjs';
 import { readRegularFile } from '../../shared/read-regular-file.mjs';
+import { productionClosure } from './runtime-package-closure.mjs';
 
-const deniedCorePackage = /(?:^|[/.+@_-])(?:onnx(?:runtime(?:-(?:node|web))?)?|transformers?|tokenizers?|gpt-tokenizer|tiktoken|sentencepiece|fastembed|embedding|reranker|nlp|wink-nlp|natural|compromise|speaker(?:-attribution)?|diarization|pyannote|speechbrain|whisper|openai|anthropic|langchain|ollama)(?:$|[/.+@_-])/i;
-const deniedBuildPackage = /(?:^|[/.+@_-])(?:typescript|tsx|@types|playwright|vitest|jest|eslint|prettier|turbo|vite|esbuild)(?:$|[/.+@_-])/i;
+const deniedCorePackage =
+  /(?:^|[/.+@_-])(?:onnx(?:runtime(?:-(?:node|web))?)?|transformers?|tokenizers?|gpt-tokenizer|tiktoken|sentencepiece|fastembed|embedding|reranker|nlp|wink-nlp|natural|compromise|speaker(?:-attribution)?|diarization|pyannote|speechbrain|whisper|openai|anthropic|langchain|ollama)(?:$|[/.+@_-])/i;
+const deniedBuildPackage =
+  /(?:^|[/.+@_-])(?:typescript|tsx|@types|playwright|vitest|jest|eslint|prettier|turbo|vite|esbuild)(?:$|[/.+@_-])/i;
 const packageImport = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["']([^"']+)["']/g;
 
 function usage() {
@@ -64,7 +66,7 @@ for (const entry of await readdir(virtualStore, { withFileTypes: true })) {
   const virtualNodeModules = path.join(virtualStore, entry.name, 'node_modules');
   for (const packageDir of await packageDirsIn(virtualNodeModules)) {
     const manifestPath = path.join(packageDir, 'package.json');
-    const manifestText = await readRegularFile(manifestPath).catch((error) => {
+    const manifestText = await readRegularFile(manifestPath).catch(error => {
       if (error?.code === 'ENOENT' || error?.code === 'ERR_NOT_REGULAR_FILE') return undefined;
       throw error;
     });
@@ -81,9 +83,11 @@ if (installed.size === 0) {
 // A development workspace may contain optional modules without putting them in
 // Core's production closure. Walk the actual installed dependency graph from
 // the Core application roots; production mode still audits the entire image.
-const productionPackages = production ? [...installed].map(([identity, name]) => ({ identity, name })) : await productionClosure([
-  path.resolve('packages/core'), path.resolve('packages/api'), path.resolve('app'),
-]).then(closure => [...closure.values()].map(({ name, version }) => ({ identity: `${name}@${version}`, name })));
+const productionPackages = production
+  ? [...installed].map(([identity, name]) => ({ identity, name }))
+  : await productionClosure([path.resolve('packages/core'), path.resolve('packages/api'), path.resolve('app')]).then(closure =>
+      [...closure.values()].map(({ name, version }) => ({ identity: `${name}@${version}`, name })),
+    );
 const forbidden = name => deniedCorePackage.test(name) || /^@codexia\/module-(?!runtime$)/.test(name);
 const violations = [];
 for (const { identity, name } of productionPackages) {
@@ -93,7 +97,7 @@ for (const { identity, name } of productionPackages) {
 }
 
 async function scanDist(current) {
-  const entries = await readdir(current, { withFileTypes: true }).catch((error) => {
+  const entries = await readdir(current, { withFileTypes: true }).catch(error => {
     throw new Error(`cannot scan compiled output ${current}: ${error.message}`);
   });
   for (const entry of entries) {
@@ -107,9 +111,7 @@ async function scanDist(current) {
       for (const match of source.matchAll(packageImport)) {
         const specifier = match[1];
         if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('node:')) continue;
-        const name = specifier.startsWith('@')
-          ? specifier.split('/').slice(0, 2).join('/')
-          : specifier.split('/')[0];
+        const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0];
         if (forbidden(name) || (production && deniedBuildPackage.test(name))) {
           violations.push(`compiled import ${specifier} in ${filePath}`);
         }
@@ -126,5 +128,12 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log(`${production ? 'Production runtime' : 'Core'} dependency audit passed: ${productionPackages.length} production dependency versions scanned.`);
-console.log(`Packages: ${productionPackages.map(({ identity }) => identity).sort().join(', ')}`);
+console.log(
+  `${production ? 'Production runtime' : 'Core'} dependency audit passed: ${productionPackages.length} production dependency versions scanned.`,
+);
+console.log(
+  `Packages: ${productionPackages
+    .map(({ identity }) => identity)
+    .sort()
+    .join(', ')}`,
+);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 
 const sha = process.argv[2];
 assert.match(sha ?? '', /^[a-f0-9]{40}$/u);
@@ -19,7 +19,7 @@ assert.deepEqual((await readdir(new URL('codexia/', dist))).sort(), ['favicon.sv
 const html = await readFile(new URL('codexia/index.html', dist), 'utf8');
 assert.ok(html.includes('<meta name="codexia-source" content="' + sha + '">'));
 assert.ok(html.includes('href="https://products.yohn.jp/codexia/"'));
-for (const id of ['workspace','workflow','principles','status']) {
+for (const id of ['workspace', 'workflow', 'principles', 'status']) {
   assert.ok(html.includes('id="' + id + '"'), 'Required product explanation: ' + id);
 }
 assert.equal((html.match(/role="tab"/gu) ?? []).length, 3);

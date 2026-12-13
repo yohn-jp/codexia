@@ -25,10 +25,13 @@ export function bootstrapAnsibleVariables({ admission, image, host, plan, candid
     codexia_auth_bootstrap_image: image,
     // The connector needs the credential of the approved Cloudflare IaC, which needs the State database created by this run.
     codexia_connector_deferred: true,
-    ...(admission.installIntent && plan.observation.state.D === 'absent' &&
-      (host.database.state === 'missing' || (host.database.state === 'absent' && host.topology?.storagePresent === true)) ? {
-      codexia_expected_absent_database: host.database.state === 'missing' ? host.database.clusterId : 'absent',
-    } : {}),
+    ...(admission.installIntent &&
+    plan.observation.state.D === 'absent' &&
+    (host.database.state === 'missing' || (host.database.state === 'absent' && host.topology?.storagePresent === true))
+      ? {
+          codexia_expected_absent_database: host.database.state === 'missing' ? host.database.clusterId : 'absent',
+        }
+      : {}),
     ...(plan.observation.bootstrapResume ? { codexia_expected_bootstrap_resume: plan.observation.bootstrapResume } : {}),
   };
   if (admission.installIntent || admission.route === 'R5') {
@@ -38,7 +41,17 @@ export function bootstrapAnsibleVariables({ admission, image, host, plan, candid
 }
 
 /** `deploy` stage variables for the certified Full image, as the handoff workflow builds them. */
-export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, evidence = null, deployedUiEpoch, priorImage, schemaPlan = null, schemaChangeApproved = false, heldSchemaChange = null }) {
+export function deployAnsibleVariables({
+  admitted,
+  certificateFile,
+  flags = {},
+  evidence = null,
+  deployedUiEpoch,
+  priorImage,
+  schemaPlan = null,
+  schemaChangeApproved = false,
+  heldSchemaChange = null,
+}) {
   assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
   const { mode, certificate } = admitted;
   assert.ok(certificateFile?.startsWith('/'), 'The certificate file must be absolute');
@@ -57,29 +70,50 @@ export function deployAnsibleVariables({ admitted, certificateFile, flags = {}, 
     // The native pgschema plan, bound by digest to the reviewed Deployment plan (updates only). Applying DDL needs the
     // explicit database-schema-change approval; a plan without steps only updates the receipt after verification.
     codexia_database_schema_change_approved: schemaPlan !== null && schemaPlan.steps > 0 && schemaChangeApproved === true,
-    ...(schemaPlan === null ? {} : { codexia_expected_schema_change: { planDigest: schemaPlan.digest, from: schemaPlan.from, target: schemaPlan.target, steps: schemaPlan.steps } }),
+    ...(schemaPlan === null
+      ? {}
+      : {
+          codexia_expected_schema_change: {
+            planDigest: schemaPlan.digest,
+            from: schemaPlan.from,
+            target: schemaPlan.target,
+            steps: schemaPlan.steps,
+          },
+        }),
   };
   if (schemaPlan !== null) {
     assert.equal(mode, 'update', 'Only an ordinary update applies an approved schema change');
     assert.ok(Number.isSafeInteger(schemaPlan.steps) && schemaPlan.steps >= 0, 'The schema plan step count is required');
-    assert.ok(schemaPlan.steps === 0 || schemaChangeApproved === true, 'A schema plan with steps needs the explicit database-schema-change approval');
+    assert.ok(
+      schemaPlan.steps === 0 || schemaChangeApproved === true,
+      'A schema plan with steps needs the explicit database-schema-change approval',
+    );
     assert.match(schemaPlan.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The approved schema plan digest is required');
   }
   if (heldSchemaChange !== null) {
     // An interrupted approved change resumes only as the residual plan of the exact journal that was observed and approved.
     assert.ok(schemaPlan !== null, 'A held schema change resumes only with its re-planned residual change');
     assert.equal(heldSchemaChange.priorImage, priorImage, 'The held prior release must be the approved prior release');
-    assert.ok([heldSchemaChange.from, heldSchemaChange.target].includes(schemaPlan.from), 'The residual plan must start from the held release');
+    assert.ok(
+      [heldSchemaChange.from, heldSchemaChange.target].includes(schemaPlan.from),
+      'The residual plan must start from the held release',
+    );
     assert.equal(heldSchemaChange.target, schemaPlan.target, 'The residual plan must reach the held target release');
-    vars.codexia_expected_held_schema_change = { from: heldSchemaChange.from, target: heldSchemaChange.target,
-      prior: heldSchemaChange.priorImage, backupRunId: heldSchemaChange.backupRunId };
+    vars.codexia_expected_held_schema_change = {
+      from: heldSchemaChange.from,
+      target: heldSchemaChange.target,
+      prior: heldSchemaChange.priorImage,
+      backupRunId: heldSchemaChange.backupRunId,
+    };
   }
-  const key = { activation: 'codexia_expected_first_activation', adoption: 'codexia_expected_adopt_activation',
-    recovery: 'codexia_expected_recovery_activation' }[mode];
+  const key = {
+    activation: 'codexia_expected_first_activation',
+    adoption: 'codexia_expected_adopt_activation',
+    recovery: 'codexia_expected_recovery_activation',
+  }[mode];
   if (key) {
     assert.ok(evidence && typeof evidence === 'object', 'The mode-specific admission evidence is required');
     vars[key] = evidence;
   } else assert.equal(mode, 'update', 'Only an update runs without activation evidence');
   return vars;
 }
-

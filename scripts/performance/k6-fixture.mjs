@@ -19,10 +19,12 @@ export async function startFixture(readScene) {
         try {
           const started = performance.now();
           const body = await readScene();
-          response.writeHead(200, {
-            'content-type': 'text/plain; charset=utf-8',
-            'server-timing': `pg;dur=${(performance.now() - started).toFixed(3)}`,
-          }).end(body);
+          response
+            .writeHead(200, {
+              'content-type': 'text/plain; charset=utf-8',
+              'server-timing': `pg;dur=${(performance.now() - started).toFixed(3)}`,
+            })
+            .end(body);
         } catch {
           response.writeHead(500).end();
         }

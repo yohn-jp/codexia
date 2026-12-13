@@ -49,19 +49,23 @@ export function setup() {
 export default function () {
   const scene = get('/scene', 'fixture_scene');
   const timing = /^pg;dur=(\d+\.\d+)$/.exec(scene.headers['Server-Timing'] ?? '');
-  if (check(scene, {
-    'synthetic scene body matches': r => r.status === 200 && crypto.sha256(r.body, 'hex') === sceneSha256,
-    'PostgreSQL round trip recorded': () => timing !== null,
-  })) {
+  if (
+    check(scene, {
+      'synthetic scene body matches': r => r.status === 200 && crypto.sha256(r.body, 'hex') === sceneSha256,
+      'PostgreSQL round trip recorded': () => timing !== null,
+    })
+  ) {
     sceneMs.add(scene.timings.duration);
     scenePgMs.add(Number(timing[1]));
   }
 
   const stream = get('/stream', 'fixture_stream');
-  if (check(stream, {
-    'finite event stream completes': r => r.status === 200 &&
-      r.headers['Content-Type'] === 'text/event-stream' && r.body === 'data: ready\n\ndata: complete\n\n',
-  })) {
+  if (
+    check(stream, {
+      'finite event stream completes': r =>
+        r.status === 200 && r.headers['Content-Type'] === 'text/event-stream' && r.body === 'data: ready\n\ndata: complete\n\n',
+    })
+  ) {
     streamMs.add(stream.timings.duration);
     streamFirstByteMs.add(stream.timings.waiting);
   }

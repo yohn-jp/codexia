@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -9,9 +9,9 @@ const DIGEST = /^[a-f0-9]{64}$/u;
 const THEME = /^[a-z0-9-]+$/u;
 const CAPTURE_ID = /^[a-z0-9-]+$/u;
 const SCREEN_ID = /^[A-Z]+-\d{2}$/u;
-const ORDER = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-const json = (value) => JSON.stringify(value, null, 2) + '\n';
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const ORDER = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const json = value => JSON.stringify(value, null, 2) + '\n';
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function pngDimensions(bytes) {
   assert.ok(Buffer.isBuffer(bytes) && bytes.length >= 24, 'Invalid PNG file');
@@ -51,8 +51,13 @@ export function validateCaptureSet({ targets, themes, screenshots }) {
     assert.equal(shot.height, 1080, `Capture ${shot.targetId}/${shot.theme} is not 1920×1080`);
     assert.ok(Number.isSafeInteger(shot.bytes) && shot.bytes > 64, 'Capture file is empty or invalid');
     assert.ok(DIGEST.test(shot.sha256), 'Capture digest is invalid');
-    assert.ok(typeof shot.path === 'string' && shot.path === shot.path.replaceAll('\\', '/')
-      && !shot.path.startsWith('/') && !shot.path.split('/').some(part => part === '.' || part === '..' || !part), 'Unsafe screenshot path');
+    assert.ok(
+      typeof shot.path === 'string' &&
+        shot.path === shot.path.replaceAll('\\', '/') &&
+        !shot.path.startsWith('/') &&
+        !shot.path.split('/').some(part => part === '.' || part === '..' || !part),
+      'Unsafe screenshot path',
+    );
     assert.ok(shot.path.startsWith(`${shot.theme}/`) && shot.path.endsWith('.png'), 'Screenshot path does not match its theme');
     assert.ok(!paths.has(shot.path), 'Duplicate screenshot path');
     paths.add(shot.path);
@@ -89,22 +94,38 @@ export function inspectCaptureFiles({ captureDirectory, targets, themes, screens
   const plannedPaths = new Set(targets.flatMap(target => themes.map(theme => `${theme}/${target.fileName}`)));
   const files = safeTree(root);
   const actualPngs = files.filter(file => file.path.endsWith('.png')).map(file => file.path);
-  assert.deepEqual(actualPngs.sort(ORDER), [...plannedPaths].sort(ORDER), 'Capture directory does not match the planned screenshot inventory');
+  assert.deepEqual(
+    actualPngs.sort(ORDER),
+    [...plannedPaths].sort(ORDER),
+    'Capture directory does not match the planned screenshot inventory',
+  );
   const capturedByPath = new Map(screenshots.map(shot => [shot.path, shot]));
-  return files.filter(file => file.path.endsWith('.png')).map(file => {
-    const bytes = readFileSync(file.absolute);
-    const dimensions = pngDimensions(bytes);
-    const record = capturedByPath.get(file.path);
-    assert.ok(record, `Screenshot is missing capture metadata: ${file.path}`);
-    assert.equal(dimensions.width, record.width, `PNG header width differs from capture record: ${file.path}`);
-    assert.equal(dimensions.height, record.height, `PNG header height differs from capture record: ${file.path}`);
-    assert.equal(bytes.length, record.bytes, `PNG byte length differs from capture record: ${file.path}`);
-    assert.equal(sha256(bytes), record.sha256, `PNG digest differs from capture record: ${file.path}`);
-    return { ...record, width: dimensions.width, height: dimensions.height, bytes: bytes.length, sha256: sha256(bytes) };
-  });
+  return files
+    .filter(file => file.path.endsWith('.png'))
+    .map(file => {
+      const bytes = readFileSync(file.absolute);
+      const dimensions = pngDimensions(bytes);
+      const record = capturedByPath.get(file.path);
+      assert.ok(record, `Screenshot is missing capture metadata: ${file.path}`);
+      assert.equal(dimensions.width, record.width, `PNG header width differs from capture record: ${file.path}`);
+      assert.equal(dimensions.height, record.height, `PNG header height differs from capture record: ${file.path}`);
+      assert.equal(bytes.length, record.bytes, `PNG byte length differs from capture record: ${file.path}`);
+      assert.equal(sha256(bytes), record.sha256, `PNG digest differs from capture record: ${file.path}`);
+      return { ...record, width: dimensions.width, height: dimensions.height, bytes: bytes.length, sha256: sha256(bytes) };
+    });
 }
 
-export function renderPackDocuments({ sourceSha, generatedAt, environment, themes, fixture, targets, screenshots, exclusions, timings = {} }) {
+export function renderPackDocuments({
+  sourceSha,
+  generatedAt,
+  environment,
+  themes,
+  fixture,
+  targets,
+  screenshots,
+  exclusions,
+  timings = {},
+}) {
   assert.ok(SHA.test(sourceSha), 'Expected a full commit SHA');
   assert.ok(Number.isFinite(Date.parse(generatedAt)), 'Invalid generation timestamp');
   const coverage = validateCaptureSet({ targets, themes, screenshots });
@@ -119,7 +140,14 @@ export function renderPackDocuments({ sourceSha, generatedAt, environment, theme
     themes,
     fixture,
     captureTargets: targets.map(({ id, screenId, scenarioId, label, screenTitle, purpose, operations, fileName }) => ({
-      id, screenId, scenarioId, label, screenTitle, purpose, operations, fileName,
+      id,
+      screenId,
+      scenarioId,
+      label,
+      screenTitle,
+      purpose,
+      operations,
+      fileName,
     })),
     screenshots: screenshots.map(({ targetId, theme, path, status, width, height, bytes, sha256: digest }) => {
       const { screenId, scenarioId } = targetById.get(targetId);
@@ -142,13 +170,16 @@ export function renderPackDocuments({ sourceSha, generatedAt, environment, theme
     },
     exclusions,
   };
-  const targetRows = targets.map(target => {
-    const paths = screenshots.filter(shot => shot.targetId === target.id).map(shot => `\`${shot.path}\``).join(', ');
-    return `| ${target.screenId} | ${target.scenarioId} | ${target.label} | ${target.purpose} | ${target.operations.join('、') || '—'} | ${paths} |`;
-  }).join('\n');
-  const exclusionRows = exclusions.length
-    ? exclusions.map(item => `| ${item.id} | ${item.reason} |`).join('\n')
-    : '| — | — |';
+  const targetRows = targets
+    .map(target => {
+      const paths = screenshots
+        .filter(shot => shot.targetId === target.id)
+        .map(shot => `\`${shot.path}\``)
+        .join(', ');
+      return `| ${target.screenId} | ${target.scenarioId} | ${target.label} | ${target.purpose} | ${target.operations.join('、') || '—'} | ${paths} |`;
+    })
+    .join('\n');
+  const exclusionRows = exclusions.length ? exclusions.map(item => `| ${item.id} | ${item.reason} |`).join('\n') : '| — | — |';
   const readme = `# Codexia Visual Context Pack\n\n\
 Codexiaは、執筆者が作品の構成・本文・知識参照・提案レビューを行うDesktop執筆ワークスペースです。このPackは、外部AIによるUI/UX監査とデザイン改善に使う、実プロダクトUIのスクリーンショット集です。UX Simulatorの画面ではなく、CodexiaのDesktopアプリをPlaywrightで描画しています。\n\n\
 ## Source and capture conditions\n\n\
@@ -179,7 +210,10 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 function zipPath(path) {
-  assert.ok(path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), 'Unsafe ZIP entry path');
+  assert.ok(
+    path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    'Unsafe ZIP entry path',
+  );
   return Buffer.from(path, 'utf8');
 }
 

@@ -8,9 +8,13 @@ import { releaseRepositoryBinding } from '../../github/repository.mjs';
  */
 export function deploymentTarget(value) {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value), 'Deployment target is missing');
-  return Object.freeze(releaseRepositoryBinding({
-    repository: value.repository, repositoryId: value.repositoryId, ownerId: value.ownerId,
-  }));
+  return Object.freeze(
+    releaseRepositoryBinding({
+      repository: value.repository,
+      repositoryId: value.repositoryId,
+      ownerId: value.ownerId,
+    }),
+  );
 }
 
 const positiveInteger = /^[1-9][0-9]{0,15}$/u;

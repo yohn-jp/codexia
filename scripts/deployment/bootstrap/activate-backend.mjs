@@ -1,16 +1,29 @@
 import assert from 'node:assert/strict';
-import { actionsRepository } from '../../github/repository.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createGitHubOctokit } from '../../github/octokit.mjs';
+import { actionsRepository } from '../../github/repository.mjs';
 import { createHandoffDeploymentOutputs, verifyLifecycleBackendPublication } from '../handoff/verify-push.mjs';
 import { assertDeploymentPlanBinding } from '../preflight/plan.mjs';
-import { createGitHubOctokit } from '../../github/octokit.mjs';
 
-export { assertManualActivationSource, admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from '../engine/backend-admission.mjs';
-import { assertManualActivationSource, admitBackendActivation, admitBackendAdoption, admitBackendRecovery, assertAdoptedBackendOnly, assertBackendOnly,
-  assertRestoredBackendOnly } from '../engine/backend-admission.mjs';
+export {
+  admitBackendActivation,
+  admitBackendAdoption,
+  admitBackendRecovery,
+  assertManualActivationSource,
+} from '../engine/backend-admission.mjs';
+
+import {
+  admitBackendActivation,
+  admitBackendAdoption,
+  admitBackendRecovery,
+  assertAdoptedBackendOnly,
+  assertBackendOnly,
+  assertManualActivationSource,
+  assertRestoredBackendOnly,
+} from '../engine/backend-admission.mjs';
 
 async function main(stage, env) {
   const { owner, repo, repository, repositoryId, ownerId } = actionsRepository(env);
@@ -21,7 +34,9 @@ async function main(stage, env) {
     const token = env.GH_TOKEN || env.GITHUB_TOKEN;
     assert.ok(token, 'Protected source freshness requires GitHub Actions read access');
     const { data: reference } = await createGitHubOctokit({ token, repository, repositoryId, timeout: 30_000 }).rest.git.getRef({
-      owner, repo, ref: 'heads/main',
+      owner,
+      repo,
+      ref: 'heads/main',
     });
     const liveMain = reference.object?.sha;
     assertManualActivationSource(env.CODEXIA_VERIFIED_MAIN_SHA, env.GITHUB_SHA, liveMain, git);
@@ -46,14 +61,20 @@ async function main(stage, env) {
   }
   assert.equal(request.intent, plan.intent);
   assert.deepEqual(request.window, plan.window);
-  const grants = recovery ? ['maintenance', 'recovery', 'publication']
-    : adoption ? ['database-adoption', 'publication'] : ['first-install', 'database-use', 'publication'];
+  const grants = recovery
+    ? ['maintenance', 'recovery', 'publication']
+    : adoption
+      ? ['database-adoption', 'publication']
+      : ['first-install', 'database-use', 'publication'];
   const deployment = { plan, planSha256, approval: { planSha256, grants } };
   assertDeploymentPlanBinding(deployment);
   if (stage === 'certify') {
     const release = createHandoffDeploymentOutputs(await verifyLifecycleBackendPublication(request.backendPublisherRunId));
-    await appendFile(env.GITHUB_OUTPUT, `full-image=${release.fullImage}\nfull-api-epoch=${release.fullApiEpoch}\n` +
-      `verified-main-sha=${release.verifiedMainSha}\nproducer-sha=${release.producerSha}\nfull-certificate=${release.fullCertificate}\n`);
+    await appendFile(
+      env.GITHUB_OUTPUT,
+      `full-image=${release.fullImage}\nfull-api-epoch=${release.fullApiEpoch}\n` +
+        `verified-main-sha=${release.verifiedMainSha}\nproducer-sha=${release.producerSha}\nfull-certificate=${release.fullCertificate}\n`,
+    );
     return;
   }
 
@@ -61,40 +82,68 @@ async function main(stage, env) {
   const { deploymentEdgeFromEnvironment } = await import('../../release/frontend/initial-publication.mjs');
   const { planFromObservations, backendExpectedByHost } = await import('../preflight/observe.mjs');
   const releases = await readLifecycleCandidate(request);
-  assert.deepEqual(releases.candidateBackend, JSON.parse(Buffer.from(env.CODEXIA_DEPLOYMENT_CERTIFICATE_B64, 'base64')),
-    'Reverified backend certificate differs from the verified deployment handoff');
+  assert.deepEqual(
+    releases.candidateBackend,
+    JSON.parse(Buffer.from(env.CODEXIA_DEPLOYMENT_CERTIFICATE_B64, 'base64')),
+    'Reverified backend certificate differs from the verified deployment handoff',
+  );
   const { host, hostPinSha256, authSchemaQuery } = await readLifecycleHost({
     inventory: join(env.RUNNER_TEMP, 'codexia-first-activation-inventory.yml'),
-    targetHost: env.CODEXIA_PREFLIGHT_TARGET_HOST, recovery, adoption,
+    targetHost: env.CODEXIA_PREFLIGHT_TARGET_HOST,
+    recovery,
+    adoption,
   });
   const edge = await deploymentEdgeFromEnvironment(env).observeLifecycle({ backendExpected: backendExpectedByHost(host) });
   const { readPreservationEvidence } = await import('../preflight/preservation.mjs');
   const preservationReceipt = adoption
     ? readPreservationEvidence(JSON.stringify(receipt.evidence?.preservationReceipt ?? null), host, { repository, repositoryId, ownerId })
     : null;
-  const { plan: current } = planFromObservations({ host, edge, hostPinSha256, ...releases,
-    intent: request.intent, window: request.window, preservationReceipt,
-    context: { repository, repositoryId, ownerId } });
-  if (!recovery && !adoption) assert.equal(host.database.setupImage, releases.candidateBackend.image,
-    'First activation must use the certified owner setup image');
+  const { plan: current } = planFromObservations({
+    host,
+    edge,
+    hostPinSha256,
+    ...releases,
+    intent: request.intent,
+    window: request.window,
+    preservationReceipt,
+    context: { repository, repositoryId, ownerId },
+  });
+  if (!recovery && !adoption)
+    assert.equal(host.database.setupImage, releases.candidateBackend.image, 'First activation must use the certified owner setup image');
   const evidence = recovery
     ? admitBackendRecovery({ deployment, current, host })
-    : adoption ? admitBackendAdoption({ deployment, current, host, flags: {
-      databaseAdoption: env.CODEXIA_DATABASE_ADOPTION_APPROVED === 'true',
-      initialInstall: env.CODEXIA_INITIAL_INSTALL_APPROVED === 'true',
-      databaseInitialization: env.CODEXIA_DATABASE_INITIALIZATION_APPROVED === 'true',
-    } })
-    : admitBackendActivation({ deployment, current, host, flags: {
-      initialInstall: env.CODEXIA_INITIAL_INSTALL_APPROVED === 'true',
-      databaseUse: env.CODEXIA_DATABASE_INITIALIZATION_APPROVED === 'true',
-    } });
-  const name = recovery ? 'codexia-recovery-activation.json'
-    : adoption ? 'codexia-adopt-activation.json' : 'codexia-first-activation.json';
-  await writeFile(join(env.RUNNER_TEMP, name), JSON.stringify(recovery || adoption ? { ...evidence, authSchemaQuery } : evidence) + '\n',
-    { flag: 'wx', mode: 0o600 });
-  console.log(recovery ? 'Protected R3 restored Backend publication admitted against the deployed Frontend.' :
-    adoption ? 'Protected R6 existing-owner adoption admitted against the deployed Frontend.' :
-      'Protected R6 Backend-only activation admitted against the deployed Frontend.');
+    : adoption
+      ? admitBackendAdoption({
+          deployment,
+          current,
+          host,
+          flags: {
+            databaseAdoption: env.CODEXIA_DATABASE_ADOPTION_APPROVED === 'true',
+            initialInstall: env.CODEXIA_INITIAL_INSTALL_APPROVED === 'true',
+            databaseInitialization: env.CODEXIA_DATABASE_INITIALIZATION_APPROVED === 'true',
+          },
+        })
+      : admitBackendActivation({
+          deployment,
+          current,
+          host,
+          flags: {
+            initialInstall: env.CODEXIA_INITIAL_INSTALL_APPROVED === 'true',
+            databaseUse: env.CODEXIA_DATABASE_INITIALIZATION_APPROVED === 'true',
+          },
+        });
+  const name = recovery ? 'codexia-recovery-activation.json' : adoption ? 'codexia-adopt-activation.json' : 'codexia-first-activation.json';
+  await writeFile(join(env.RUNNER_TEMP, name), JSON.stringify(recovery || adoption ? { ...evidence, authSchemaQuery } : evidence) + '\n', {
+    flag: 'wx',
+    mode: 0o600,
+  });
+  console.log(
+    recovery
+      ? 'Protected R3 restored Backend publication admitted against the deployed Frontend.'
+      : adoption
+        ? 'Protected R6 existing-owner adoption admitted against the deployed Frontend.'
+        : 'Protected R6 Backend-only activation admitted against the deployed Frontend.',
+  );
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

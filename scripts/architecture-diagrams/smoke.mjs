@@ -1,7 +1,7 @@
 // Visual and interaction acceptance for the generated Atlas and shared Pages assets.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,15 +37,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"unavailable"}');
           return;
         }
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-          sourceSha: mode === 'mismatch' ? '0'.repeat(40) : atlasManifest.sourceSha,
-          generator: 'graphifyy',
-          mode: 'code-only',
-          stats: {},
-          coverage: {},
-          relations: [],
-          files: relatedPaths.map(path => ({ path })),
-        }));
+        res.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            sourceSha: mode === 'mismatch' ? '0'.repeat(40) : atlasManifest.sourceSha,
+            generator: 'graphifyy',
+            mode: 'code-only',
+            stats: {},
+            coverage: {},
+            relations: [],
+            files: relatedPaths.map(path => ({ path })),
+          }),
+        );
         return;
       }
       const matched = directories.find(([prefix]) => pathname.startsWith(prefix));
@@ -75,9 +77,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', response => {
       const path = new URL(response.url()).pathname;
-      if (response.status() >= 400 &&
-          (path.startsWith('/pages-ui/') || path.startsWith('/architecture/')) &&
-          !(expectedManifestFailure && path === '/architecture/manifest.json')) {
+      if (
+        response.status() >= 400 &&
+        (path.startsWith('/pages-ui/') || path.startsWith('/architecture/')) &&
+        !(expectedManifestFailure && path === '/architecture/manifest.json')
+      ) {
         errors.push(response.status() + ' ' + path);
       }
     });
@@ -86,8 +90,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await page.goto(base + '/#entry-does-not-exist', { waitUntil: 'networkidle' });
     const native = page.locator('likec4-view[view-id="architecture"]');
     await native.locator('.react-flow__node').first().waitFor({ timeout: 20000 });
-    assert.ok(await native.locator('.react-flow__node').count() >= 20,
-      'Native system context should render its model nodes');
+    assert.ok((await native.locator('.react-flow__node').count()) >= 20, 'Native system context should render its model nodes');
     const operateButton = page.getByRole('button', { name: 'LikeC4の操作画面を開く' });
     assert.ok(await operateButton.isVisible(), 'Native views need a visible interactive entry');
     await operateButton.focus();
@@ -96,10 +99,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await nativeDialog.waitFor({ timeout: 10000 });
     const nativeZoomControls = nativeDialog.locator('.react-flow__controls button');
     await nativeZoomControls.first().waitFor({ timeout: 10000 });
-    assert.ok(await nativeZoomControls.count() >= 3,
-      'Keyboard-opened LikeC4 view should expose zoom and fit controls');
+    assert.ok((await nativeZoomControls.count()) >= 3, 'Keyboard-opened LikeC4 view should expose zoom and fit controls');
     const graphMode = nativeDialog.getByText('Graph', { exact: true });
-    assert.ok(await graphMode.count() > 0, 'LikeC4 browser should expose the related graph view');
+    assert.ok((await graphMode.count()) > 0, 'LikeC4 browser should expose the related graph view');
     await page.keyboard.press('Escape');
     await nativeDialog.waitFor({ state: 'hidden', timeout: 5000 });
     assert.ok(atlasManifest.diagrams.length > 0, 'Atlas manifest must contain diagrams');
@@ -114,8 +116,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await page.locator('#diagram-category').selectOption('all');
 
     await page.goto(base + '/?diagram=screen-23', { waitUntil: 'networkidle' });
-    assert.equal(await page.locator('#svg-image').getAttribute('src'), 'svg/screen-23.svg',
-      'A generated specification link must open its Mermaid diagram');
+    assert.equal(
+      await page.locator('#svg-image').getAttribute('src'),
+      'svg/screen-23.svg',
+      'A generated specification link must open its Mermaid diagram',
+    );
     await page.locator('#svg-image:not([hidden])').waitFor();
     const longDiagram = await page.locator('#canvas').evaluate(el => ({
       scrollWidth: el.scrollWidth,
@@ -142,81 +147,94 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       el.scrollTop = el.scrollHeight;
     });
     // A late zoom-position restoration must not undo a subsequent user scroll.
-    await page.evaluate(() => new Promise(resolve =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const scrollAfterZoom = await page.locator('#canvas').evaluate(el => ({
       left: el.scrollLeft,
       top: el.scrollTop,
       maxLeft: el.scrollWidth - el.clientWidth,
       maxTop: el.scrollHeight - el.clientHeight,
     }));
-    assert.ok(scrollAfterZoom.maxLeft > 0 && scrollAfterZoom.left > 0,
-      'Zoomed diagrams must scroll horizontally: ' + JSON.stringify(scrollAfterZoom));
-    assert.ok(scrollAfterZoom.maxTop > 0 && scrollAfterZoom.top > 0,
-      'Zoomed diagrams must scroll vertically: ' + JSON.stringify(scrollAfterZoom));
+    assert.ok(
+      scrollAfterZoom.maxLeft > 0 && scrollAfterZoom.left > 0,
+      'Zoomed diagrams must scroll horizontally: ' + JSON.stringify(scrollAfterZoom),
+    );
+    assert.ok(
+      scrollAfterZoom.maxTop > 0 && scrollAfterZoom.top > 0,
+      'Zoomed diagrams must scroll vertically: ' + JSON.stringify(scrollAfterZoom),
+    );
 
     await page.locator('#diagram-category').selectOption('screen');
     await page.locator('#diagram-query').fill('AUTH-01');
-    assert.ok(await page.locator('#diagram-list button:visible').count() > 0, 'Screen ID search should find diagrams');
+    assert.ok((await page.locator('#diagram-list button:visible').count()) > 0, 'Screen ID search should find diagrams');
     await page.locator('#diagram-list button:visible').first().focus();
     await page.keyboard.press('Enter');
     await page.locator('#svg-image:not([hidden])').waitFor();
     assert.match(new URL(page.url()).hash, /^#screen-\d+$/u);
     assert.match(await page.locator('#diagram-title').textContent(), /AUTH-01/u);
     assert.equal(await page.locator('#diagram-list button[aria-current="true"]').count(), 1);
-    assert.match(await page.locator('#source-link').getAttribute('href'),
-      new RegExp(atlasManifest.sourceSha + '/docs/architecture/diagrams/screen-\\d+\\.mmd#L1$', 'u'));
+    assert.match(
+      await page.locator('#source-link').getAttribute('href'),
+      new RegExp(atlasManifest.sourceSha + '/docs/architecture/diagrams/screen-\\d+\\.mmd#L1$', 'u'),
+    );
     const design = new URL(await page.locator('#design-link').getAttribute('href'), page.url());
     assert.match(design.pathname, /\/requirements\/html\/docs\/design\/SCREEN-STATE-ATLAS\.sdoc\.html$/u);
     assert.match(design.hash, /^#ATLAS-DIAGRAM-screen-\d+$/u);
     const designResponse = await page.request.get(design.href);
     assert.equal(designResponse.status(), 200, 'The StrictDoc detail link must resolve in assembled Pages');
     assert.match(await designResponse.text(), new RegExp('id="' + design.hash.slice(1) + '"', 'u'));
-    assert.ok(await page.locator('#screen-contract a[href*="screen-catalog.json"]').count() > 0,
-      'Screen IDs should link to their source contract record');
+    assert.ok(
+      (await page.locator('#screen-contract a[href*="screen-catalog.json"]').count()) > 0,
+      'Screen IDs should link to their source contract record',
+    );
     await page.locator('#evidence-details > summary').focus();
     await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#evidence-details').evaluate(el => el.open), true,
-      'Evidence disclosure must open from the keyboard');
+    assert.equal(await page.locator('#evidence-details').evaluate(el => el.open), true, 'Evidence disclosure must open from the keyboard');
     await page.locator('#graph-state[data-state="match"]').waitFor();
     assert.match(await page.locator('#graph-state').textContent(), /同じSHA/u);
-    assert.ok(await page.locator('#implementation-evidence a').count() > 0,
-      'Same-SHA source links should be available in the evidence disclosure');
+    assert.ok(
+      (await page.locator('#implementation-evidence a').count()) > 0,
+      'Same-SHA source links should be available in the evidence disclosure',
+    );
 
     await page.locator('#diagram-query').fill('ENTRY-01');
     await page.locator('#diagram-category').selectOption('screen');
     await page.locator('#diagram-list button:visible').first().click();
     await page.locator('#implementation-evidence a').first().waitFor();
-    assert.equal(await page.locator('#implementation-evidence a').first().getAttribute('href'),
-      '../graph/?file=' + encodeURIComponent('app/src/launcher.tsx'));
+    assert.equal(
+      await page.locator('#implementation-evidence a').first().getAttribute('href'),
+      '../graph/?file=' + encodeURIComponent('app/src/launcher.tsx'),
+    );
     assert.match(await page.locator('#graph-state').textContent(), /同じSHA/u);
 
-    await page.route('**/graph/source.json', route => route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        sourceSha: '0'.repeat(40),
-        generator: 'graphifyy',
-        mode: 'code-only',
-        stats: {},
-        coverage: {},
-        relations: [],
-        files: relatedPaths.map(path => ({ path })),
+    await page.route('**/graph/source.json', route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          sourceSha: '0'.repeat(40),
+          generator: 'graphifyy',
+          mode: 'code-only',
+          stats: {},
+          coverage: {},
+          relations: [],
+          files: relatedPaths.map(path => ({ path })),
+        }),
       }),
-    }));
+    );
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('#evidence-details > summary').click();
     await page.locator('#graph-state[data-state=\"mismatch\"]').waitFor();
     assert.match(await page.locator('#graph-state').textContent(), /異なるSHA|別のSHA/u);
-    assert.equal(await page.locator('#implementation-evidence a').count(), 0,
-      'Mismatched Graph SHA must not produce source links');
+    assert.equal(await page.locator('#implementation-evidence a').count(), 0, 'Mismatched Graph SHA must not produce source links');
     await page.unroute('**/graph/source.json');
 
-    await page.route('**/graph/source.json', route => route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: '{\"error\":\"unavailable\"}',
-    }));
+    await page.route('**/graph/source.json', route =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: '{\"error\":\"unavailable\"}',
+      }),
+    );
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('#evidence-details > summary').click();
     await page.locator('#graph-state[data-state=\"unavailable\"]').waitFor();
@@ -240,11 +258,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await page.locator('#svg-image:not([hidden])').waitFor();
 
     expectedManifestFailure = true;
-    await page.route('**/manifest.json', route => route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: '{\"error\":\"unavailable\"}',
-    }));
+    await page.route('**/manifest.json', route =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: '{\"error\":\"unavailable\"}',
+      }),
+    );
     await page.goto(base + '/', { waitUntil: 'networkidle' });
     await page.locator('#retry-load').waitFor();
     assert.match(await page.locator('#loading-message').textContent(), /再試行/u);
@@ -253,18 +273,26 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await page.locator('#retry-load').click();
     await page.locator('likec4-view[view-id="architecture"] .react-flow__node').first().waitFor();
 
-    for (const [width, height] of [[768, 1024], [390, 844], [320, 800]]) {
+    for (const [width, height] of [
+      [768, 1024],
+      [390, 844],
+      [320, 800],
+    ]) {
       await page.setViewportSize({ width, height });
       await page.goto(base + '/#screen-23', { waitUntil: 'networkidle' });
       await page.locator('#svg-image:not([hidden])').waitFor();
       const viewport = await page.evaluate(() => ({
         pageWidth: document.documentElement.scrollWidth,
         catalogOpen: document.querySelector('#catalog-results').open,
-        buttonHeights: [...document.querySelectorAll('#zoom-out, #zoom-in, #zoom-reset, #fit-diagram, #svg-link')]
-          .map(element => element.getBoundingClientRect().height),
+        buttonHeights: [...document.querySelectorAll('#zoom-out, #zoom-in, #zoom-reset, #fit-diagram, #svg-link')].map(
+          element => element.getBoundingClientRect().height,
+        ),
       }));
       assert.ok(viewport.pageWidth <= width, width + 'px viewport must not overflow horizontally');
-      assert.ok(viewport.buttonHeights.every(height => height >= 44), width + 'px viewer controls must be touch-sized');
+      assert.ok(
+        viewport.buttonHeights.every(height => height >= 44),
+        width + 'px viewer controls must be touch-sized',
+      );
       assert.equal(viewport.catalogOpen, false, width + 'px catalog should start collapsed for diagram viewing');
       await page.locator('#catalog-summary').click();
       await page.locator('#diagram-query').fill('AUTH-01');
@@ -273,9 +301,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         document.querySelector('#diagram-query').getBoundingClientRect().height,
         document.querySelector('#diagram-category').getBoundingClientRect().height,
       ]);
-      assert.ok(searchTargetHeights.every(height => height >= 44), width + 'px search controls must be touch-sized');
-      assert.equal(await page.locator('#catalog-results').evaluate(el => el.open), true,
-        width + 'px search should reveal matching diagrams');
+      assert.ok(
+        searchTargetHeights.every(height => height >= 44),
+        width + 'px search controls must be touch-sized',
+      );
+      assert.equal(
+        await page.locator('#catalog-results').evaluate(el => el.open),
+        true,
+        width + 'px search should reveal matching diagrams',
+      );
       await page.locator('#diagram-list button:visible').first().click();
       await page.locator('#svg-image:not([hidden])').waitFor();
       await page.waitForFunction(() => document.querySelector('#diagram-title').getBoundingClientRect().top < 220);
@@ -287,13 +321,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       assert.ok(selectedView.top >= 0 && selectedView.top < 220, width + 'px diagram selection should scroll the viewer into view');
       assert.equal(selectedView.activeId, 'diagram-title', width + 'px selection should announce the chosen diagram');
       assert.equal(selectedView.catalogOpen, false, width + 'px selection should close the catalog');
-      await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
       await page.locator('#catalog-summary').click();
       await page.locator('#diagram-query').fill('');
       await page.locator('#diagram-category').selectOption('all');
       const enlargedCatalog = await page.evaluate(() => {
-        const visible = [...document.querySelectorAll('#diagram-list .group button')]
-          .filter(element => element.getBoundingClientRect().width > 0);
+        const visible = [...document.querySelectorAll('#diagram-list .group button')].filter(
+          element => element.getBoundingClientRect().width > 0,
+        );
         return {
           pageWidth: document.documentElement.scrollWidth,
           viewportWidth: window.innerWidth,
@@ -313,12 +350,21 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
             })),
         };
       });
-      assert.ok(enlargedCatalog.pageWidth <= width && enlargedCatalog.furthestRight <= width + 1,
-        width + 'px catalog must reflow without horizontal overflow at 200% text size (page ' +
-        enlargedCatalog.pageWidth + 'px, content right ' + enlargedCatalog.furthestRight + 'px, overflow ' +
-        JSON.stringify(enlargedCatalog.overflowElements) + ')');
+      assert.ok(
+        enlargedCatalog.pageWidth <= width && enlargedCatalog.furthestRight <= width + 1,
+        width +
+          'px catalog must reflow without horizontal overflow at 200% text size (page ' +
+          enlargedCatalog.pageWidth +
+          'px, content right ' +
+          enlargedCatalog.furthestRight +
+          'px, overflow ' +
+          JSON.stringify(enlargedCatalog.overflowElements) +
+          ')',
+      );
       assert.ok(enlargedCatalog.inputHeight >= 44, width + 'px search remains touch-sized at 200% text size');
-      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
     }
 
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -332,10 +378,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     assert.equal(focusStyle.offset, '2px');
     const groupContrast = await page.locator('#diagram-group').evaluate(element => {
       const parse = value => (value.match(/[\d.]+/gu) ?? []).slice(0, 3).map(Number);
-      const luminance = color => color.map(channel => {
-        const value = channel / 255;
-        return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
-      }).reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
+      const luminance = color =>
+        color
+          .map(channel => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          })
+          .reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
       let background = getComputedStyle(element).backgroundColor;
       let ancestor = element.parentElement;
       while (background === 'rgba(0, 0, 0, 0)' && ancestor) {
@@ -344,27 +393,28 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       const foregroundLuminance = luminance(parse(getComputedStyle(element).color));
       const backgroundLuminance = luminance(parse(background));
-      return (Math.max(foregroundLuminance, backgroundLuminance) + .05) /
-        (Math.min(foregroundLuminance, backgroundLuminance) + .05);
+      return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) / (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
     });
     assert.ok(groupContrast >= 4.5, 'Diagram group text should meet 4.5:1 contrast');
     assert.equal(await page.locator('.footer a').evaluate(el => getComputedStyle(el).textDecorationLine), 'underline');
     assert.deepEqual(errors, [], 'Browser reported unexpected errors');
-    console.log(JSON.stringify({
-      outcome: 'PASS',
-      diagrams: atlasManifest.diagrams.length,
-      viewportWidths: [1440, 768, 390, 320],
-      categorySearch: true,
-      keyboardSelection: true,
-      evidenceContracts: true,
-      sameShaGraphLinks: true,
-      mismatchAndUnavailableStates: true,
-      emptyAndRetryStates: true,
-      zoomFitAndTwoAxisScroll: true,
-      touchTargets: true,
-      reducedMotionAndFocus: true,
-      groupLabelContrast: Math.round(groupContrast * 100) / 100,
-    }));
+    console.log(
+      JSON.stringify({
+        outcome: 'PASS',
+        diagrams: atlasManifest.diagrams.length,
+        viewportWidths: [1440, 768, 390, 320],
+        categorySearch: true,
+        keyboardSelection: true,
+        evidenceContracts: true,
+        sameShaGraphLinks: true,
+        mismatchAndUnavailableStates: true,
+        emptyAndRetryStates: true,
+        zoomFitAndTwoAxisScroll: true,
+        touchTargets: true,
+        reducedMotionAndFocus: true,
+        groupLabelContrast: Math.round(groupContrast * 100) / 100,
+      }),
+    );
   } finally {
     await browser?.close();
     await new Promise(ok => server.close(ok));

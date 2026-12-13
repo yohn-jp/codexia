@@ -15,8 +15,11 @@ const OAUTH_CONSENT_PATH = '/oauth/consent';
 
 function assertOrigin(value) {
   let origin;
-  try { origin = new URL(value); }
-  catch { throw new Error('CODEXIA_PUBLIC_ORIGIN must be an absolute HTTPS origin.'); }
+  try {
+    origin = new URL(value);
+  } catch {
+    throw new Error('CODEXIA_PUBLIC_ORIGIN must be an absolute HTTPS origin.');
+  }
   if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) {
     throw new Error('CODEXIA_PUBLIC_ORIGIN must be an HTTPS origin without credentials, path, query or fragment.');
   }
@@ -45,8 +48,11 @@ async function readJson(response, path) {
   if (!contentType.toLowerCase().includes('application/json')) {
     throw new Error(`${path} did not return JSON (${evidence(response)}).`);
   }
-  try { return await response.json(); }
-  catch { throw new Error(`${path} returned invalid JSON (${evidence(response)}).`); }
+  try {
+    return await response.json();
+  } catch {
+    throw new Error(`${path} returned invalid JSON (${evidence(response)}).`);
+  }
 }
 
 /**
@@ -94,14 +100,17 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
     }
     const html = await response.text();
     if (!/<html\b/iu.test(html)) throw new Error(`${path} did not return an HTML document.`);
-    const references = [...html.matchAll(/\b(?:src|href)=["']([^"']+)["']/giu)].map((match) => match[1]);
+    const references = [...html.matchAll(/\b(?:src|href)=["']([^"']+)["']/giu)].map(match => match[1]);
     if (references.length === 0) throw new Error(`${path} has no dedicated OAuth assets.`);
 
     const assets = new Set();
     for (const reference of references) {
       let assetUrl;
-      try { assetUrl = new URL(reference, origin); }
-      catch { throw new Error(`${path} contains an invalid asset reference.`); }
+      try {
+        assetUrl = new URL(reference, origin);
+      } catch {
+        throw new Error(`${path} contains an invalid asset reference.`);
+      }
       if (assetUrl.origin !== origin.origin || !assetUrl.pathname.startsWith('/oauth/assets/') || assetUrl.search || assetUrl.hash) {
         throw new Error(`${path} references an asset outside the dedicated /oauth/assets/ prefix.`);
       }
@@ -121,22 +130,27 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
   }
 
   const resource = await readPublicJson(PROTECTED_RESOURCE_PATH);
-  if (resource?.resource !== expectedResource ||
-      !Array.isArray(resource.authorization_servers) ||
-      resource.authorization_servers.length !== 1 || resource.authorization_servers[0] !== expectedIssuer ||
-      !Array.isArray(resource.scopes_supported) ||
-      resource.scopes_supported.length !== MCP_SCOPES.length ||
-      !MCP_SCOPES.every((scope) => resource.scopes_supported.includes(scope)) ||
-      JSON.stringify(resource.bearer_methods_supported) !== JSON.stringify(['header'])) {
+  if (
+    resource?.resource !== expectedResource ||
+    !Array.isArray(resource.authorization_servers) ||
+    resource.authorization_servers.length !== 1 ||
+    resource.authorization_servers[0] !== expectedIssuer ||
+    !Array.isArray(resource.scopes_supported) ||
+    resource.scopes_supported.length !== MCP_SCOPES.length ||
+    !MCP_SCOPES.every(scope => resource.scopes_supported.includes(scope)) ||
+    JSON.stringify(resource.bearer_methods_supported) !== JSON.stringify(['header'])
+  ) {
     throw new Error(`${PROTECTED_RESOURCE_PATH} does not publish the configured API audience, issuer and limited MCP scopes.`);
   }
 
   const authorizationServer = await readPublicJson(AS_METADATA_PATH);
-  if (authorizationServer?.issuer !== expectedIssuer ||
-      authorizationServer.authorization_endpoint !== new URL('/api/auth/oauth2/authorize', origin).toString() ||
-      authorizationServer.token_endpoint !== new URL('/api/auth/oauth2/token', origin).toString() ||
-      !Array.isArray(authorizationServer.code_challenge_methods_supported) ||
-      !authorizationServer.code_challenge_methods_supported.includes('S256')) {
+  if (
+    authorizationServer?.issuer !== expectedIssuer ||
+    authorizationServer.authorization_endpoint !== new URL('/api/auth/oauth2/authorize', origin).toString() ||
+    authorizationServer.token_endpoint !== new URL('/api/auth/oauth2/token', origin).toString() ||
+    !Array.isArray(authorizationServer.code_challenge_methods_supported) ||
+    !authorizationServer.code_challenge_methods_supported.includes('S256')
+  ) {
     throw new Error('Authorization server metadata advertises an unexpected issuer, OAuth endpoint or PKCE method.');
   }
 
@@ -168,8 +182,11 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
   const location = ui.headers.get('location');
   if ([301, 302, 303, 307, 308].includes(ui.status)) {
     let target;
-    try { target = new URL(location ?? '', origin); }
-    catch { throw new Error(`${PROTECTED_UI_PATH} redirected to an invalid destination.`); }
+    try {
+      target = new URL(location ?? '', origin);
+    } catch {
+      throw new Error(`${PROTECTED_UI_PATH} redirected to an invalid destination.`);
+    }
     if (target.hostname !== origin.hostname && !target.hostname.endsWith('.cloudflareaccess.com')) {
       throw new Error(`${PROTECTED_UI_PATH} redirected outside the Access login boundary.`);
     }
@@ -192,11 +209,13 @@ async function main() {
   const origin = process.env.CODEXIA_PUBLIC_ORIGIN;
   if (!origin) throw new Error('Set CODEXIA_PUBLIC_ORIGIN to the HTTPS production origin. No credentials are needed.');
   await probePublicOAuthEdge({ origin });
-  console.log('Verified public OAuth metadata, dedicated login/consent HTML and assets, MCP challenge, protected API denial, and UI Access boundary.');
+  console.log(
+    'Verified public OAuth metadata, dedicated login/consent HTML and assets, MCP challenge, protected API denial, and UI Access boundary.',
+  );
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main().catch((error) => {
+  main().catch(error => {
     console.error(error instanceof Error ? error.message : 'Public OAuth edge verification failed.');
     process.exitCode = 1;
   });

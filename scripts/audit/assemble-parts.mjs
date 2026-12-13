@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 const PRODUCERS = ['audit', 'architecture', 'specification', 'reference'];
@@ -41,10 +41,14 @@ if (mode === 'stamp') {
   const root = resolve(first);
   assert.ok(!existsSync(join(root, RECEIPT)), 'Duplicate Pages part receipt');
   const entries = files(root);
-  writeFileSync(join(root, RECEIPT), JSON.stringify({ version: 1, producer: second, sourceSha: third, count: entries.length, contentSha256: contentDigest(entries) }) + '\n');
+  writeFileSync(
+    join(root, RECEIPT),
+    JSON.stringify({ version: 1, producer: second, sourceSha: third, count: entries.length, contentSha256: contentDigest(entries) }) + '\n',
+  );
 } else if (mode === 'assemble') {
   assert.ok(first && second && process.argv.length === 5, 'Expected artifact root and destination');
-  const parts = resolve(first), destination = resolve(second);
+  const parts = resolve(first),
+    destination = resolve(second);
   const expectedSha = process.env.CODEXIA_EXPECTED_SHA;
   assert.match(expectedSha ?? '', SHA, 'Invalid expected source SHA');
   mkdirSync(destination, { recursive: true });

@@ -1,8 +1,8 @@
 // Projection of upstream community membership, not a second clustering algorithm.
 import { repositoryPath } from './analysis.mjs';
 
-const label = value => typeof value === 'string' ? value.slice(0, 240) : '';
-const identity = value => typeof value === 'string' || Number.isFinite(value) ? String(value) : null;
+const label = value => (typeof value === 'string' ? value.slice(0, 240) : '');
+const identity = value => (typeof value === 'string' || Number.isFinite(value) ? String(value) : null);
 
 export function projectCommunities(graph, index) {
   const indexed = new Map(index.files.map(file => [file.path, new Set(file.symbols.map(symbol => symbol.id))]));
@@ -64,8 +64,7 @@ export function projectCommunities(graph, index) {
     const dominant = top(paths);
     // Use observed file context when a single file contains a majority of members.
     // Otherwise use the dominant source scope; never imply an inferred subsystem.
-    group.context = dominant && dominant[1] > group.members.length / 2
-      ? dominant[0] : group.scope;
+    group.context = dominant && dominant[1] > group.members.length / 2 ? dominant[0] : group.scope;
     let qualified = group.name;
     if (nameCounts.get(group.name) > 1) {
       // Only qualify a repeated hub by a uniquely observed containment chain.

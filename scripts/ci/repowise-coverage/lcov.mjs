@@ -25,9 +25,15 @@ export function validateLcov(report, repositoryRoot) {
     if (line.startsWith('SF:')) {
       assert.equal(current, null, 'LCOV source record is nested');
       const source = line.slice(3);
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: LCOV source paths containing control characters are deliberately refused.
-      assert.ok(source && !/[\u0000-\u001f\u007f]/u.test(source) && !path.isAbsolute(source) && !source.includes('\\') && !source.split('/').includes('..'),
-        'LCOV source path is absolute or unsafe');
+      assert.ok(
+        source &&
+          // biome-ignore lint/suspicious/noControlCharactersInRegex: LCOV source paths containing control characters are deliberately refused.
+          !/[\u0000-\u001f\u007f]/u.test(source) &&
+          !path.isAbsolute(source) &&
+          !source.includes('\\') &&
+          !source.split('/').includes('..'),
+        'LCOV source path is absolute or unsafe',
+      );
       assert.ok(isReportableSource(source), 'LCOV source is outside the documented runtime coverage scope');
       assert.ok(/\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u.test(source), 'LCOV source has an unsupported extension');
       sourceFiles.push(source);
@@ -38,8 +44,10 @@ export function validateLcov(report, repositoryRoot) {
       const [, lineNumber, hits] = /^DA:(\d+),(\d+)/u.exec(line);
       const lineNo = Number(lineNumber);
       const hitCount = Number(hits);
-      assert.ok(Number.isSafeInteger(lineNo) && lineNo > 0 && Number.isSafeInteger(hitCount) && hitCount >= 0 &&
-        !current.lines.has(lineNumber), 'LCOV line number or hit count is invalid or duplicated');
+      assert.ok(
+        Number.isSafeInteger(lineNo) && lineNo > 0 && Number.isSafeInteger(hitCount) && hitCount >= 0 && !current.lines.has(lineNumber),
+        'LCOV line number or hit count is invalid or duplicated',
+      );
       current.lines.set(lineNumber, hitCount);
       lineRecords += 1;
     } else if (line === 'end_of_record') {
@@ -65,5 +73,8 @@ export function validateLcov(report, repositoryRoot) {
     assert.ok(relative && !relative.startsWith('..') && isReportableSource(relative), 'LCOV path escapes the checkout');
   }
   const output = Buffer.from(`${sanitized.join('\n')}\n`, 'utf8');
-  return { report: output, summary: { bytes: output.length, files: sanitized.filter(line => line.startsWith('SF:')).length, lines: lineRecords } };
+  return {
+    report: output,
+    summary: { bytes: output.length, files: sanitized.filter(line => line.startsWith('SF:')).length, lines: lineRecords },
+  };
 }

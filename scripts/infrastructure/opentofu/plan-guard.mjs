@@ -21,20 +21,34 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const defaultContract = path.resolve(here, '../../../deploy/opentofu/cloudflare/import-contract.json');
 
-const baseAddress = (address) => address.replace(/\[[^\]]*\]$/u, '');
-const csv = (value) => new Set((value ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+const baseAddress = address => address.replace(/\[[^\]]*\]$/u, '');
+const csv = value =>
+  new Set(
+    (value ?? '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean),
+  );
 
-export function guard(plan, { contract, allowCreate = new Set(), allowUpdate = new Set(), allowRotate = new Set(), allowDelete = new Set() }) {
+export function guard(
+  plan,
+  { contract, allowCreate = new Set(), allowUpdate = new Set(), allowRotate = new Set(), allowDelete = new Set() },
+) {
   const violations = [];
   const summary = { create: 0, update: 0, delete: 0, replace: 0, noop: 0, read: 0 };
   const known = new Set(Object.keys(contract.resources));
   const note = (code, address, detail) => violations.push({ code, address, detail });
-  if (plan.format_version === undefined || !Array.isArray(plan.resource_changes)) note('invalid-plan', '-', 'input is not an OpenTofu JSON plan');
+  if (plan.format_version === undefined || !Array.isArray(plan.resource_changes))
+    note('invalid-plan', '-', 'input is not an OpenTofu JSON plan');
   for (const change of plan.resource_changes ?? []) {
     const { address, mode } = change;
     const actions = change.change?.actions ?? [];
-    if (mode === 'data') { summary.read += 1; continue; }
-    if (!known.has(baseAddress(address))) note('unmanaged-resource', address, 'not declared in the import contract; shared or foreign resources are never managed');
+    if (mode === 'data') {
+      summary.read += 1;
+      continue;
+    }
+    if (!known.has(baseAddress(address)))
+      note('unmanaged-resource', address, 'not declared in the import contract; shared or foreign resources are never managed');
     if (actions.includes('delete')) {
       if (actions.includes('create')) {
         summary.replace += 1;
@@ -43,24 +57,53 @@ export function guard(plan, { contract, allowCreate = new Set(), allowUpdate = n
         summary.delete += 1;
         const entry = contract.resources[baseAddress(address)];
         if (!entry?.transitionDelete) note('deletion', address, 'only declared transition resources may be deleted');
-        else if (!allowDelete.has(address)) note('unapproved-deletion', address, 'deleting a dedicated optional resource needs an explicit approved transition (--allow-delete)');
+        else if (!allowDelete.has(address))
+          note(
+            'unapproved-deletion',
+            address,
+            'deleting a dedicated optional resource needs an explicit approved transition (--allow-delete)',
+          );
       }
       continue;
     }
-    if (actions.length === 1 && actions[0] === 'no-op') { summary.noop += 1; continue; }
-    if (actions.length === 1 && actions[0] === 'read') { summary.read += 1; continue; }
+    if (actions.length === 1 && actions[0] === 'no-op') {
+      summary.noop += 1;
+      continue;
+    }
+    if (actions.length === 1 && actions[0] === 'read') {
+      summary.read += 1;
+      continue;
+    }
     if (actions.includes('create')) {
       summary.create += 1;
-      if (!allowCreate.has(address)) note('unattested-create', address, 'creation requires a prior observation that no such resource exists (State loss is not proof of absence)');
+      if (!allowCreate.has(address))
+        note(
+          'unattested-create',
+          address,
+          'creation requires a prior observation that no such resource exists (State loss is not proof of absence)',
+        );
     } else if (actions.includes('update')) {
       summary.update += 1;
       const secret = contract.resources[baseAddress(address)]?.secretNotRestored;
       const { before, after, after_unknown: unknown } = change.change;
       // A Secret-bearing attribute that changes, or that the plan cannot prove unchanged, is a rotation.
-      const rotates = Boolean(secret) && (before?.client_secret_version !== after?.client_secret_version
-        || secret.some((attribute) => unknown?.[attribute] === true) || unknown?.client_secret_version === true);
-      if (rotates && !allowRotate.has(address)) note('secret-rotation', address, 'the Service Token secret changes or is unknown after apply; rotation needs its own explicit independent approval (--allow-rotate)');
-      else if (!rotates && !allowUpdate.has(address)) note('unapproved-update', address, 'an in-place update was not approved (import residue, drift or an intended change must be reviewed first)');
+      const rotates =
+        Boolean(secret) &&
+        (before?.client_secret_version !== after?.client_secret_version ||
+          secret.some(attribute => unknown?.[attribute] === true) ||
+          unknown?.client_secret_version === true);
+      if (rotates && !allowRotate.has(address))
+        note(
+          'secret-rotation',
+          address,
+          'the Service Token secret changes or is unknown after apply; rotation needs its own explicit independent approval (--allow-rotate)',
+        );
+      else if (!rotates && !allowUpdate.has(address))
+        note(
+          'unapproved-update',
+          address,
+          'an in-place update was not approved (import residue, drift or an intended change must be reviewed first)',
+        );
     } else {
       note('unknown-action', address, `unsupported actions: ${actions.join(',')}`);
     }
@@ -69,7 +112,13 @@ export function guard(plan, { contract, allowCreate = new Set(), allowUpdate = n
 }
 
 function parse(argv) {
-  const options = { contract: defaultContract, allowCreate: new Set(), allowUpdate: new Set(), allowRotate: new Set(), allowDelete: new Set() };
+  const options = {
+    contract: defaultContract,
+    allowCreate: new Set(),
+    allowUpdate: new Set(),
+    allowRotate: new Set(),
+    allowDelete: new Set(),
+  };
   for (let i = 0; i < argv.length; i += 2) {
     if (argv[i] === '--contract') options.contract = path.resolve(argv[i + 1]);
     else if (argv[i] === '--allow-create') options.allowCreate = csv(argv[i + 1]);

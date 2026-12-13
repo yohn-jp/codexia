@@ -12,15 +12,13 @@ export function normalizeVerificationJobName(name) {
   const match = /^profile-(core|full) \/ (.+)$/u.exec(name);
   if (!match) return null;
   const [, profile, child] = match;
-  if (child && (child === `build-${profile}` ||
-      (child.startsWith(`browser-${profile}-`) && canonicalJobs.has(child)))) return child;
+  if (child && (child === `build-${profile}` || (child.startsWith(`browser-${profile}-`) && canonicalJobs.has(child)))) return child;
   return null;
 }
 
 /** @param {unknown} name */
 export function isSkippedProfileBrowserPlaceholder(name) {
-  return typeof name === 'string' &&
-    /^profile-(core|full) \/ browser-?(?:\$\{\{ matrix\.group \}\})?$/u.test(name);
+  return typeof name === 'string' && /^profile-(core|full) \/ browser-?(?:\$\{\{ matrix\.group \}\})?$/u.test(name);
 }
 
 /** Normalize job API records without mutating the API response. Keep the

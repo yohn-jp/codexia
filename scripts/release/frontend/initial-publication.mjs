@@ -6,11 +6,16 @@ import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { actionsRepository, assertReleaseRepositoryBinding } from '../../github/repository.mjs';
-import { classifyEdgeFailure } from '../../deployment/preflight/edge-failure.mjs';
 import { promisify } from 'node:util';
+import { classifyEdgeFailure } from '../../deployment/preflight/edge-failure.mjs';
+import { actionsRepository, assertReleaseRepositoryBinding } from '../../github/repository.mjs';
+import {
+  assertProbeDenied,
+  IDENTITY_PROBE_PATHS,
+  probeScopedIdentityAccess,
+  readLiveJson,
+} from '../../verification/infrastructure/identity-probe-client.mjs';
 import { assertFrontendIdentity, readFrontendReleaseConfiguration } from '../frontend/verify-compatibility.mjs';
-import { assertProbeDenied, IDENTITY_PROBE_PATHS, probeScopedIdentityAccess, readLiveJson } from '../../verification/infrastructure/identity-probe-client.mjs';
 
 const readConfig = async name => JSON.parse(await readFile(new URL(`../../../deploy/cloudflare/${name}.json`, import.meta.url), 'utf8'));
 const [identities, routes, protocols] = await Promise.all([
@@ -31,35 +36,77 @@ const managementService = 'ssh://127.0.0.1:22';
 const serviceTokenTag = 'codexia-scope';
 // 初回アップロードで使う拡張子別のContent-Type（認定済みFrontend archiveの静的資産）。未登録の拡張子は下で application/null とする。
 const contentTypes = Object.freeze({
-  html: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', map: 'application/json',
-  webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
-  webp: 'image/webp', avif: 'image/avif', ico: 'image/vnd.microsoft.icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf',
-  otf: 'font/otf', txt: 'text/plain', xml: 'application/xml', wasm: 'application/wasm',
+  html: 'text/html',
+  css: 'text/css',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  json: 'application/json',
+  map: 'application/json',
+  webmanifest: 'application/manifest+json',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  ico: 'image/vnd.microsoft.icon',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  txt: 'text/plain',
+  xml: 'application/xml',
+  wasm: 'application/wasm',
 });
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function parseOrigin(origin) {
   let parsed;
-  try { parsed = new URL(origin); } catch { throw new Error('Deployment requires a valid HTTPS application origin'); }
-  assert.ok(parsed.protocol === 'https:' && parsed.href === `https://${parsed.hostname}/` &&
-    /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])$/u.test(parsed.hostname) && !isIP(parsed.hostname),
-  'Deployment requires a valid HTTPS application origin');
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new Error('Deployment requires a valid HTTPS application origin');
+  }
+  assert.ok(
+    parsed.protocol === 'https:' &&
+      parsed.href === `https://${parsed.hostname}/` &&
+      /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])$/u.test(parsed.hostname) &&
+      !isIP(parsed.hostname),
+    'Deployment requires a valid HTTPS application origin',
+  );
   return parsed;
 }
 
 export function protectedCloudflareTarget(env = process.env) {
   const target = JSON.parse(env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET || 'null');
-  const keys = ['repository', 'repositoryId', 'ownerId', 'origin',
-    'accountId', 'zoneId', 'tunnelId', 'authorPolicyId', 'ciPolicyId',
-    'sshHostname', 'sshPolicyId', 'tunnelTeamName', 'publicProtocolEnabled', 'configIdentity'];
-  assert.ok(target && keys.every(key => Object.hasOwn(target, key)) &&
-    Object.keys(target).length === keys.length, 'Invalid protected Cloudflare target');
+  const keys = [
+    'repository',
+    'repositoryId',
+    'ownerId',
+    'origin',
+    'accountId',
+    'zoneId',
+    'tunnelId',
+    'authorPolicyId',
+    'ciPolicyId',
+    'sshHostname',
+    'sshPolicyId',
+    'tunnelTeamName',
+    'publicProtocolEnabled',
+    'configIdentity',
+  ];
+  assert.ok(
+    target && keys.every(key => Object.hasOwn(target, key)) && Object.keys(target).length === keys.length,
+    'Invalid protected Cloudflare target',
+  );
   assertReleaseRepositoryBinding(target, actionsRepository(env));
   assert.equal(target.origin, env.CODEXIA_PUBLIC_ORIGIN, 'Protected Cloudflare origin differs from the certified source');
   assert.equal(target.sshHostname, env.CODEXIA_MANAGEMENT_HOSTNAME, 'Protected SSH hostname differs from the certified source');
-  assert.ok(/^[a-f0-9]{64}$/u.test(target.configIdentity) &&
-    target.configIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY,
-  'Protected Cloudflare target configuration identity differs from the certified repository settings');
+  assert.ok(
+    /^[a-f0-9]{64}$/u.test(target.configIdentity) && target.configIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY,
+    'Protected Cloudflare target configuration identity differs from the certified repository settings',
+  );
   return target;
 }
 
@@ -73,8 +120,10 @@ export function deploymentEdgeFromEnvironment(env = process.env, fetchImpl = fet
 }
 
 function candidateTag(artifactDigest) {
-  assert.ok(typeof artifactDigest === 'string' && /^sha256:[a-f0-9]{64}$/u.test(artifactDigest),
-    'Frontend artifact SHA-256 digest is invalid');
+  assert.ok(
+    typeof artifactDigest === 'string' && /^sha256:[a-f0-9]{64}$/u.test(artifactDigest),
+    'Frontend artifact SHA-256 digest is invalid',
+  );
   return `frontend-${artifactDigest.slice(7)}`;
 }
 
@@ -88,18 +137,36 @@ async function runWranglerUpload({ accountId, workerToken, tag }) {
   const output = await mkdtemp(join(tmpdir(), 'codexia-frontend-wrangler-'));
   const outputFile = join(output, 'versions.ndjson');
   try {
-    await promisify(execFile)(join(root, 'edge/frontend/node_modules/.bin/wrangler'), [
-      'versions', 'upload', '--config', join(root, 'edge/frontend/wrangler.jsonc'), '--tag', tag,
-    ], {
-      cwd: root,
-      timeout: 5 * 60_000,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, CI: 'true', WRANGLER_SEND_METRICS: 'false',
-        WRANGLER_OUTPUT_FILE_PATH: outputFile, CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_API_TOKEN: workerToken },
-    });
-    const entries = (await readFile(outputFile, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    await promisify(execFile)(
+      join(root, 'edge/frontend/node_modules/.bin/wrangler'),
+      ['versions', 'upload', '--config', join(root, 'edge/frontend/wrangler.jsonc'), '--tag', tag],
+      {
+        cwd: root,
+        timeout: 5 * 60_000,
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          CI: 'true',
+          WRANGLER_SEND_METRICS: 'false',
+          WRANGLER_OUTPUT_FILE_PATH: outputFile,
+          CLOUDFLARE_ACCOUNT_ID: accountId,
+          CLOUDFLARE_API_TOKEN: workerToken,
+        },
+      },
+    );
+    const entries = (await readFile(outputFile, 'utf8'))
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
     const uploads = entries.filter(entry => entry.type === 'version-upload' && entry.version === 1);
-    assert.ok(uploads.length === 1 && uploads[0].worker_name === worker && !uploads[0].preview_url &&
-      !uploads[0].preview_alias_url && uuid.test(uploads[0].version_id), 'Invalid Wrangler upload receipt');
+    assert.ok(
+      uploads.length === 1 &&
+        uploads[0].worker_name === worker &&
+        !uploads[0].preview_url &&
+        !uploads[0].preview_alias_url &&
+        uuid.test(uploads[0].version_id),
+      'Invalid Wrangler upload receipt',
+    );
     return uploads[0].version_id;
   } catch {
     throw new Error('Wrangler candidate upload could not be verified');
@@ -111,12 +178,12 @@ async function runWranglerUpload({ accountId, workerToken, tag }) {
 // The first version must be created without a deployment, even when no
 // previous version exists. Do not use a script upload or wrangler deploy here.
 // https://developers.cloudflare.com/workers/static-assets/direct-upload/
-export async function runInitialWorkerUpload({
-  accountId, workerId, workerToken, tag, assets, fetchImpl = fetch, mimeLookup,
-}) {
+export async function runInitialWorkerUpload({ accountId, workerId, workerToken, tag, assets, fetchImpl = fetch, mimeLookup }) {
   assert.ok(hexId.test(accountId) && workerIdPattern.test(workerId), 'Invalid initial Worker target');
-  assert.ok(typeof workerToken === 'string' && workerToken.length > 0 && workerToken.trim() === workerToken,
-    'Missing Worker publication credential');
+  assert.ok(
+    typeof workerToken === 'string' && workerToken.length > 0 && workerToken.trim() === workerToken,
+    'Missing Worker publication credential',
+  );
   assert.match(tag, /^frontend-[a-f0-9]{64}$/u);
   assert.ok(assets instanceof Map, 'Initial Worker upload requires the certified frontend archive');
   const config = JSON.parse(await readFile(join(root, 'edge/frontend/wrangler.jsonc'), 'utf8'));
@@ -129,7 +196,9 @@ export async function runInitialWorkerUpload({
 
   const lookup = mimeLookup ?? (name => contentTypes[extname(name).slice(1).toLowerCase()]);
   const modules = publicationControls.map(name => ({
-    name, content_type: 'text/plain', content_base64: publicationControl(assets, name).toString('base64'),
+    name,
+    content_type: 'text/plain',
+    content_base64: publicationControl(assets, name).toString('base64'),
   }));
   const manifest = {};
   const byHash = new Map();
@@ -152,8 +221,11 @@ export async function runInitialWorkerUpload({
       const headers = { Authorization: 'Bearer ' + token };
       if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
       response = await fetchImpl(api + path, {
-        method: 'POST', headers, body: body instanceof FormData ? body : JSON.stringify(body),
-        redirect: 'error', signal: AbortSignal.timeout(120_000),
+        method: 'POST',
+        headers,
+        body: body instanceof FormData ? body : JSON.stringify(body),
+        redirect: 'error',
+        signal: AbortSignal.timeout(120_000),
       });
       envelope = await response.json();
     } catch {
@@ -162,14 +234,20 @@ export async function runInitialWorkerUpload({
     const result = envelope?.result;
     // Only a successful intermediate asset upload may omit its result.
     const validResult = result !== null && typeof result === 'object' && !Array.isArray(result);
-    assert.ok(response.ok && envelope?.success === true && !envelope.errors?.length &&
-      (validResult || (allowMissingResult && response.status === 200 && result == null)), 'Cloudflare ' + label + ' failed');
+    assert.ok(
+      response.ok &&
+        envelope?.success === true &&
+        !envelope.errors?.length &&
+        (validResult || (allowMissingResult && response.status === 200 && result == null)),
+      'Cloudflare ' + label + ' failed',
+    );
     return { status: response.status, result: result ?? {} };
   }
   const validJwt = value => typeof value === 'string' && value.length > 0 && value.trim() === value;
   const account = '/accounts/' + accountId + '/workers';
-  const { result: session } = await post('asset upload session', account + '/scripts/' + worker + '/assets-upload-session',
-    workerToken, { manifest });
+  const { result: session } = await post('asset upload session', account + '/scripts/' + worker + '/assets-upload-session', workerToken, {
+    manifest,
+  });
   assert.ok(validJwt(session.jwt) && Array.isArray(session.buckets), 'Invalid asset upload session');
   const requested = new Set();
   for (const bucket of session.buckets) {
@@ -187,8 +265,9 @@ export async function runInitialWorkerUpload({
       form.append(hash, new Blob([bytes.toString('base64')], { type }), hash);
     }
     const last = index === session.buckets.length - 1;
-    const { result, status } = await post('asset upload', account + '/assets/upload?base64=true', session.jwt, form,
-      { allowMissingResult: !last });
+    const { result, status } = await post('asset upload', account + '/assets/upload?base64=true', session.jwt, form, {
+      allowMissingResult: !last,
+    });
     if (last) {
       assert.ok(status === 201 && validJwt(result.jwt), 'Missing completed asset upload token');
       completionJwt = result.jwt;
@@ -196,66 +275,106 @@ export async function runInitialWorkerUpload({
       assert.ok(status === 200 && !result.jwt, 'Asset upload completed before all requested buckets');
     }
   }
-  const { result: version } = await post('initial Worker version', account + '/workers/' +
-    encodeURIComponent(workerId) + '/versions?deploy=false', workerToken, {
-    compatibility_date: config.compatibility_date,
-    annotations: { 'workers/tag': tag },
-    assets: { jwt: completionJwt, config: { html_handling: 'none', not_found_handling: 'none' } },
-    modules,
-  });
-  assert.ok(uuid.test(version.id) && Array.isArray(version.urls) && version.urls.length === 0,
-    'Invalid or publicly addressable staged first Worker version');
+  const { result: version } = await post(
+    'initial Worker version',
+    account + '/workers/' + encodeURIComponent(workerId) + '/versions?deploy=false',
+    workerToken,
+    {
+      compatibility_date: config.compatibility_date,
+      annotations: { 'workers/tag': tag },
+      assets: { jwt: completionJwt, config: { html_handling: 'none', not_found_handling: 'none' } },
+      modules,
+    },
+  );
+  assert.ok(
+    uuid.test(version.id) && Array.isArray(version.urls) && version.urls.length === 0,
+    'Invalid or publicly addressable staged first Worker version',
+  );
   return version.id;
 }
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map(key => [key, canonical(value[key])]),
+    );
   }
   return value;
 }
 
 function allowsHostname(pattern, hostname) {
-  const host = pattern.replace(/^https?:\/\//u, '').split('/')[0].toLowerCase();
+  const host = pattern
+    .replace(/^https?:\/\//u, '')
+    .split('/')[0]
+    .toLowerCase();
   if (!host.includes('*')) return host === hostname;
-  const escaped = host.split('*').map(part => part.replaceAll('.', '\\.')).join('.*');
+  const escaped = host
+    .split('*')
+    .map(part => part.replaceAll('.', '\\.'))
+    .join('.*');
   if (!/^[a-z0-9.*\\-]+$/u.test(escaped)) return true;
   return new RegExp(`^${escaped}$`, 'u').test(hostname);
 }
 
 function assertPolicyIds(policies, expected) {
-  assert.ok(Array.isArray(policies) && policies.length === expected.length, 'Cloudflare Access application policies differ from the intended boundary');
+  assert.ok(
+    Array.isArray(policies) && policies.length === expected.length,
+    'Cloudflare Access application policies differ from the intended boundary',
+  );
   for (const [index, [decision, id, tags]] of expected.entries()) {
     const policy = policies.find(item => Number(item.precedence) === index + 1);
-    assert.ok(policy?.decision === decision && (!id || policy.id === id), 'Cloudflare Access application policy decision or identity changed');
+    assert.ok(
+      policy?.decision === decision && (!id || policy.id === id),
+      'Cloudflare Access application policy decision or identity changed',
+    );
     if (decision === 'bypass') {
       assert.deepEqual(policy.include, [{ everyone: {} }], 'Cloudflare protocol Bypass policy is not the reviewed policy');
       assert.ok(!policy.require?.length && !policy.exclude?.length, 'Cloudflare protocol Bypass policy constraints changed');
     }
     if (decision === 'non_identity') {
-      assert.ok(!policy.require?.length && !policy.exclude?.length && Array.isArray(policy.include),
-        'Cloudflare Service Auth policy constraints changed');
-      assert.deepEqual(policy.include.map(canonical).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+      assert.ok(
+        !policy.require?.length && !policy.exclude?.length && Array.isArray(policy.include),
+        'Cloudflare Service Auth policy constraints changed',
+      );
+      assert.deepEqual(
+        policy.include.map(canonical).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
         tags.toSorted().map(value => ({ service_token_tag: { key: serviceTokenTag, value } })),
-        'Cloudflare Service Auth policy must select only the repository and purpose tags');
+        'Cloudflare Service Auth policy must select only the repository and purpose tags',
+      );
     }
   }
 }
 
 export function createDeploymentEdge({
-  origin, accountId, zoneId, tunnelId, repositoryId,
-  authorPolicyId, ciPolicyId, sshHostname, sshPolicyId, tunnelTeamName, publicProtocolEnabled,
-  readToken, workerToken, accessEnv = process.env, fetchImpl = fetch,
-  uploadVersion = runWranglerUpload, uploadInitialVersion = runInitialWorkerUpload,
+  origin,
+  accountId,
+  zoneId,
+  tunnelId,
+  repositoryId,
+  authorPolicyId,
+  ciPolicyId,
+  sshHostname,
+  sshPolicyId,
+  tunnelTeamName,
+  publicProtocolEnabled,
+  readToken,
+  workerToken,
+  accessEnv = process.env,
+  fetchImpl = fetch,
+  uploadVersion = runWranglerUpload,
+  uploadInitialVersion = runInitialWorkerUpload,
   readInitialWorkerAssets,
 }) {
   const target = parseOrigin(origin);
   const managementHost = parseOrigin('https://' + sshHostname).hostname;
-  assert.ok(sshHostname === managementHost && managementHost !== target.hostname &&
-    Number.isSafeInteger(repositoryId) && repositoryId > 0, 'Invalid certified SSH hostname or repository identity');
-  assert.ok(hexId.test(accountId) && hexId.test(zoneId) && uuid.test(tunnelId),
-    'Cloudflare deployment resource IDs are invalid');
+  assert.ok(
+    sshHostname === managementHost && managementHost !== target.hostname && Number.isSafeInteger(repositoryId) && repositoryId > 0,
+    'Invalid certified SSH hostname or repository identity',
+  );
+  assert.ok(hexId.test(accountId) && hexId.test(zoneId) && uuid.test(tunnelId), 'Cloudflare deployment resource IDs are invalid');
   const accountPath = `/accounts/${accountId}`;
   const zonePath = `/zones/${zoneId}`;
   const workerPath = `${accountPath}/workers/scripts/${worker}`;
@@ -304,11 +423,19 @@ export function createDeploymentEdge({
     if (allowAbsent && Array.isArray(deployments) && deployments.length === 0) return null;
     const latest = deployments?.[0];
     const created = latest?.created_on;
-    const timestamp = typeof created === 'string' &&
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(created) ? Date.parse(created) : NaN;
-    assert.ok(latest?.strategy === 'percentage' && uuid.test(latest.id) && latest.versions?.length === 1 &&
-      uuid.test(latest.versions[0].version_id) && latest.versions[0].percentage === 100 &&
-      Number.isFinite(timestamp), 'Expected one Worker version serving 100% of traffic with a deployment timestamp');
+    const timestamp =
+      typeof created === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(created)
+        ? Date.parse(created)
+        : NaN;
+    assert.ok(
+      latest?.strategy === 'percentage' &&
+        uuid.test(latest.id) &&
+        latest.versions?.length === 1 &&
+        uuid.test(latest.versions[0].version_id) &&
+        latest.versions[0].percentage === 100 &&
+        Number.isFinite(timestamp),
+      'Expected one Worker version serving 100% of traffic with a deployment timestamp',
+    );
     return { id: latest.id, versionId: latest.versions[0].version_id, createdAt: new Date(timestamp).toISOString() };
   }
 
@@ -325,10 +452,14 @@ export function createDeploymentEdge({
 
   async function readWorkerInventory() {
     const workers = await list('Worker inventory', `${accountPath}/workers/workers`);
-    assert.ok(workers.every(item => typeof item?.id === 'string' && workerIdPattern.test(item.id) &&
-      typeof item.name === 'string' && item.name.length > 0) &&
-      new Set(workers.map(item => item.id)).size === workers.length &&
-      new Set(workers.map(item => item.name)).size === workers.length, 'Worker inventory is ambiguous');
+    assert.ok(
+      workers.every(
+        item => typeof item?.id === 'string' && workerIdPattern.test(item.id) && typeof item.name === 'string' && item.name.length > 0,
+      ) &&
+        new Set(workers.map(item => item.id)).size === workers.length &&
+        new Set(workers.map(item => item.name)).size === workers.length,
+      'Worker inventory is ambiguous',
+    );
     return workers;
   }
 
@@ -336,8 +467,7 @@ export function createDeploymentEdge({
     const resource = (await readWorkerInventory()).find(item => item.name === worker);
     assert.ok(resource && (!initialWorkerId || resource.id === initialWorkerId), 'Normal Worker resource identity changed');
     assertPrivateWorker(resource.subdomain);
-    return readVersion(versionId, `${accountPath}/workers/workers/${resource.id}`,
-      { includeModules });
+    return readVersion(versionId, `${accountPath}/workers/workers/${resource.id}`, { includeModules });
   }
 
   async function assertWorkerArtifact({ versionId, artifactDigest, initialWorkerId, initialControls }) {
@@ -347,15 +477,22 @@ export function createDeploymentEdge({
     assert.ok(Array.isArray(version.urls) && version.urls.length === 0, 'Candidate Worker must not have a public preview');
     if (initialControls !== undefined) {
       const settings = version.assets?.config;
-      assert.ok(initialControls && Object.keys(initialControls).length === publicationControls.length &&
-        settings?.html_handling === 'none' && settings.not_found_handling === 'none' && !version.main_module &&
-        Array.isArray(version.modules) && version.modules.length === publicationControls.length,
-      'Initial Worker version must contain only static assets and the certified publication controls');
+      assert.ok(
+        initialControls &&
+          Object.keys(initialControls).length === publicationControls.length &&
+          settings?.html_handling === 'none' &&
+          settings.not_found_handling === 'none' &&
+          !version.main_module &&
+          Array.isArray(version.modules) &&
+          version.modules.length === publicationControls.length,
+        'Initial Worker version must contain only static assets and the certified publication controls',
+      );
       for (const name of publicationControls) {
         const module = version.modules.find(entry => entry.name === name && entry.content_type === 'text/plain');
-        assert.ok(typeof module?.content_base64 === 'string' &&
-          sha256(Buffer.from(module.content_base64, 'base64')) === initialControls[name],
-          'Initial Worker publication controls differ from the certified archive');
+        assert.ok(
+          typeof module?.content_base64 === 'string' && sha256(Buffer.from(module.content_base64, 'base64')) === initialControls[name],
+          'Initial Worker publication controls differ from the certified archive',
+        );
       }
     }
     return { versionId, tag };
@@ -373,22 +510,29 @@ export function createDeploymentEdge({
     const tag = candidateTag(artifactDigest);
     const initial = previousVersionId === null ? await observeIngress({ lifecycle: true }) : null;
     if (initial) {
-      assert.ok(initial.workerId && initial.routesReady && initial.workerNeverDeployed &&
-        initial.deployment === null, 'Prepare the unused private Worker and canonical routes before the initial candidate upload');
+      assert.ok(
+        initial.workerId && initial.routesReady && initial.workerNeverDeployed && initial.deployment === null,
+        'Prepare the unused private Worker and canonical routes before the initial candidate upload',
+      );
     }
-    const [before] = initial ? [initial.deployment] : await Promise.all([observeDeployment({ allowAbsent: true }),
-      readNormalVersion(previousVersionId)]);
+    const [before] = initial
+      ? [initial.deployment]
+      : await Promise.all([observeDeployment({ allowAbsent: true }), readNormalVersion(previousVersionId)]);
     assert.ok((before?.versionId ?? null) === previousVersionId, 'Active Worker version changed before candidate upload');
-    assert.ok(typeof workerToken === 'string' && workerToken.length > 0 && workerToken.trim() === workerToken,
-      'Missing Cloudflare credential for candidate upload');
+    assert.ok(
+      typeof workerToken === 'string' && workerToken.length > 0 && workerToken.trim() === workerToken,
+      'Missing Cloudflare credential for candidate upload',
+    );
     const assets = certifiedAssets ?? (initial ? await readInitialWorkerAssets?.(artifactDigest) : undefined);
     if (initial || certifiedAssets) assert.ok(assets instanceof Map, 'Worker upload requires the certified frontend archive');
     const direct = Boolean(initial || certifiedAssets);
     const normalWorkerId = !initial && certifiedAssets ? (await readWorkerInventory()).find(item => item.name === worker)?.id : undefined;
     assert.ok(initial || !certifiedAssets || normalWorkerId, 'Normal Worker resource is missing');
-    const initialControls = direct ? Object.fromEntries(publicationControls.map(name =>
-      [name, sha256(publicationControl(assets, name))])) : undefined;
-    const versionId = direct ? await uploadInitialVersion({ accountId, workerId: initial?.workerId ?? normalWorkerId, workerToken, tag, assets, fetchImpl })
+    const initialControls = direct
+      ? Object.fromEntries(publicationControls.map(name => [name, sha256(publicationControl(assets, name))]))
+      : undefined;
+    const versionId = direct
+      ? await uploadInitialVersion({ accountId, workerId: initial?.workerId ?? normalWorkerId, workerToken, tag, assets, fetchImpl })
       : await uploadVersion({ accountId, workerToken, tag });
     const [staged, after] = await Promise.all([
       assertStaged({ versionId, artifactDigest, initialWorkerId: initial?.workerId ?? normalWorkerId, initialControls }),
@@ -397,8 +541,10 @@ export function createDeploymentEdge({
     assert.deepEqual(after, before, 'Active Worker deployment changed during candidate upload');
     if (initial) {
       const latest = await observeIngress({ lifecycle: true });
-      assert.ok(latest.ingressDigest === initial.ingressDigest && latest.workerNeverDeployed && latest.deployment === null,
-        'Initial Worker or ingress changed during candidate upload');
+      assert.ok(
+        latest.ingressDigest === initial.ingressDigest && latest.workerNeverDeployed && latest.deployment === null,
+        'Initial Worker or ingress changed during candidate upload',
+      );
     }
     return direct ? { ...staged, initialControls } : staged;
   }
@@ -407,10 +553,14 @@ export function createDeploymentEdge({
     await assertBoundary(false);
     const [before] = await Promise.all([observeDeployment({ allowAbsent: true }), readNormalVersion(toVersionId)]);
     if (before?.versionId === toVersionId) return before;
-    assert.ok((fromVersionId === null || uuid.test(fromVersionId)) && (before?.versionId ?? null) === fromVersionId, 'Cloudflare has an unexpected live Worker version');
+    assert.ok(
+      (fromVersionId === null || uuid.test(fromVersionId)) && (before?.versionId ?? null) === fromVersionId,
+      'Cloudflare has an unexpected live Worker version',
+    );
     try {
       await result('Worker deployment update', `${workerPath}/deployments`, {
-        method: 'POST', token: workerToken,
+        method: 'POST',
+        token: workerToken,
         body: { strategy: 'percentage', versions: [{ version_id: toVersionId, percentage: 100 }] },
       });
     } catch {
@@ -425,15 +575,19 @@ export function createDeploymentEdge({
   // The R5 controller has already admitted a certified fresh installation.
   // The normal Access topology is required throughout publication.
   async function deployForOwnerEnrollment({ observed, staged, artifactDigest }) {
-    assert.ok(observed?.workerId && observed.routesReady && observed.publicProtocolEnabled === false &&
-      observed.backend === null, 'Owner enrollment requires protected canonical ingress');
+    assert.ok(
+      observed?.workerId && observed.routesReady && observed.publicProtocolEnabled === false && observed.backend === null,
+      'Owner enrollment requires protected canonical ingress',
+    );
     await assertWorkerArtifact({ ...staged, artifactDigest, initialWorkerId: observed.workerId });
     const fromVersionId = observed.deployment?.versionId ?? null;
     const toVersionId = staged.versionId;
     return promoteVersion({ fromVersionId, toVersionId }, async after => {
       const current = await observeLifecycle({ backendExpected: false, ownerSetup: true });
-      assert.ok(current.routesReady && current.ingressDigest === observed.ingressDigest &&
-        current.workerId === observed.workerId, 'Canonical ingress changed during owner enrollment publication');
+      assert.ok(
+        current.routesReady && current.ingressDigest === observed.ingressDigest && current.workerId === observed.workerId,
+        'Canonical ingress changed during owner enrollment publication',
+      );
       if (!after) assert.deepEqual(current.deployment, observed.deployment, 'Approved Worker deployment changed before publication');
       else assert.equal(current.deployment?.versionId, toVersionId, 'Owner enrollment Worker version changed after publication');
     });
@@ -442,15 +596,19 @@ export function createDeploymentEdge({
   // Ordinary update: a staged candidate replaces the existing Worker version while the Backend serves traffic. The
   // same version promotion and ingress/Worker boundary checks as owner enrollment, with the Backend expected live.
   async function deployNormalVersion({ observed, staged, artifactDigest }) {
-    assert.ok(observed?.workerId && observed.routesReady && observed.backend && observed.deployment?.versionId,
-      'An ordinary Frontend update requires a running Backend and an existing Worker version');
+    assert.ok(
+      observed?.workerId && observed.routesReady && observed.backend && observed.deployment?.versionId,
+      'An ordinary Frontend update requires a running Backend and an existing Worker version',
+    );
     await assertWorkerArtifact({ ...staged, artifactDigest, initialWorkerId: observed.workerId });
     const fromVersionId = observed.deployment.versionId;
     const toVersionId = staged.versionId;
     return promoteVersion({ fromVersionId, toVersionId }, async after => {
       const current = await observeLifecycle({ backendExpected: true });
-      assert.ok(current.routesReady && current.ingressDigest === observed.ingressDigest &&
-        current.workerId === observed.workerId, 'Canonical ingress changed during Frontend publication');
+      assert.ok(
+        current.routesReady && current.ingressDigest === observed.ingressDigest && current.workerId === observed.workerId,
+        'Canonical ingress changed during Frontend publication',
+      );
       if (!after) assert.deepEqual(current.deployment, observed.deployment, 'Approved Worker deployment changed before publication');
       else assert.equal(current.deployment?.versionId, toVersionId, 'Frontend Worker version changed after publication');
     });
@@ -458,12 +616,20 @@ export function createDeploymentEdge({
 
   async function observeIngress({ lifecycle = false } = {}) {
     const policyIds = [authorPolicyId, ciPolicyId, sshPolicyId];
-    assert.ok(policyIds.every(id => uuid.test(id)) && new Set(policyIds).size === policyIds.length &&
-      typeof publicProtocolEnabled === 'boolean' && /^[a-z0-9-]+$/u.test(tunnelTeamName ?? ''),
-    'Access policy IDs, Tunnel team and protocol ingress setting must be pinned');
+    assert.ok(
+      policyIds.every(id => uuid.test(id)) &&
+        new Set(policyIds).size === policyIds.length &&
+        typeof publicProtocolEnabled === 'boolean' &&
+        /^[a-z0-9-]+$/u.test(tunnelTeamName ?? ''),
+      'Access policy IDs, Tunnel team and protocol ingress setting must be pinned',
+    );
     const host = target.hostname;
     // Match the canonical protocol entry order before the protected catch-all.
-    const enabledProtocols = publicProtocolEnabled ? Object.keys(protocols).sort().map(key => protocols[key]) : [];
+    const enabledProtocols = publicProtocolEnabled
+      ? Object.keys(protocols)
+          .sort()
+          .map(key => protocols[key])
+      : [];
     const expectedPaths = ['', ...identityPaths, ...enabledProtocols.map(item => item.path)];
     // Positive absence requires an authenticated inventory, not a 404, failed
     // identity probe, or denied token.
@@ -487,14 +653,31 @@ export function createDeploymentEdge({
       result('Tunnel configuration', `${accountPath}/cfd_tunnel/${tunnelId}/configurations`),
       scriptPresent ? observeDeployment({ allowAbsent: lifecycle }) : null,
     ]);
-    assert.ok(dns.length === 1 && dns[0].name === host && dns[0].proxied === true && dns[0].type === 'CNAME' &&
-      dns[0].content === `${tunnelId}.cfargotunnel.com`, 'Application DNS must be the pinned proxied Tunnel CNAME');
-    assert.ok(managementDns.length === 1 && managementDns[0].name === managementHost && managementDns[0].proxied === true &&
-      managementDns[0].type === 'CNAME' && managementDns[0].content === dns[0].content,
-    'SSH DNS must point to the same pinned proxied Tunnel');
-    assert.ok(domains.every(items => items.length === 0), 'Worker custom domains permit alternate ingress');
+    assert.ok(
+      dns.length === 1 &&
+        dns[0].name === host &&
+        dns[0].proxied === true &&
+        dns[0].type === 'CNAME' &&
+        dns[0].content === `${tunnelId}.cfargotunnel.com`,
+      'Application DNS must be the pinned proxied Tunnel CNAME',
+    );
+    assert.ok(
+      managementDns.length === 1 &&
+        managementDns[0].name === managementHost &&
+        managementDns[0].proxied === true &&
+        managementDns[0].type === 'CNAME' &&
+        managementDns[0].content === dns[0].content,
+      'SSH DNS must point to the same pinned proxied Tunnel',
+    );
+    assert.ok(
+      domains.every(items => items.length === 0),
+      'Worker custom domains permit alternate ingress',
+    );
     assert.ok(Array.isArray(workerRoutes), 'Cloudflare Worker route inventory is invalid');
-    assert.ok(workerRoutes.every(route => !allowsHostname(route.pattern, managementHost)), 'Worker routes overlap the SSH hostname');
+    assert.ok(
+      workerRoutes.every(route => !allowsHostname(route.pattern, managementHost)),
+      'Worker routes overlap the SSH hostname',
+    );
     const relevantRoutes = workerRoutes.filter(route => route.script === worker || allowsHostname(route.pattern, host));
     const canonicalRoutes = [
       ...routes.routes.map(path => ({ pattern: host + path, script: worker })),
@@ -502,32 +685,57 @@ export function createDeploymentEdge({
     ];
     const routePlan = lifecycle && deployment === null && relevantRoutes.length === 0 ? [] : canonicalRoutes;
     assert.ok(scriptPresent || routePlan.length === 0, 'Normal frontend routes require an existing Worker');
-    assert.deepEqual(relevantRoutes.map(route => ({ pattern: route.pattern, script: route.script ?? null }))
-      .sort((a, b) => a.pattern.localeCompare(b.pattern)), routePlan.sort((a, b) => a.pattern.localeCompare(b.pattern)),
-    'Worker routes expose alternate ingress or differ from the canonical routing contract');
+    assert.deepEqual(
+      relevantRoutes
+        .map(route => ({ pattern: route.pattern, script: route.script ?? null }))
+        .sort((a, b) => a.pattern.localeCompare(b.pattern)),
+      routePlan.sort((a, b) => a.pattern.localeCompare(b.pattern)),
+      'Worker routes expose alternate ingress or differ from the canonical routing contract',
+    );
 
-    const relevantApps = applications.filter(app => [app.domain, ...(app.self_hosted_domains ?? []),
-      ...(app.destinations ?? []).filter(destination => destination.type === 'public').map(destination => destination.uri),
-    ].some(domain => typeof domain === 'string' && (allowsHostname(domain, host) || allowsHostname(domain, managementHost))));
-    assert.deepEqual(relevantApps.map(app => app.domain).sort(), [...expectedPaths.map(path => host + path), managementHost].sort(),
-      'Cloudflare Access application paths differ from the reviewed topology');
-    const relevantPolicies = await Promise.all(relevantApps.map(async app => {
-      const domains = [...(app.self_hosted_domains ?? []),
-        ...(app.destinations ?? []).filter(destination => destination.type === 'public').map(destination => destination.uri)];
-      assert.ok(app.type === 'self_hosted' && uuid.test(app.id) && /^[a-f0-9]{64}$/u.test(app.aud) &&
-        domains.every(domain => domain === app.domain) && !(app.destinations ?? []).some(destination => destination.overrides?.length),
-      'Cloudflare Access application identity or destinations are invalid');
-      const management = app.domain === managementHost;
-      const path = management ? null : app.domain.slice(host.length);
-      const policies = await list('Access policies', `${accountPath}/access/apps/${app.id}/policies`);
-      const expected = management
-        ? [['non_identity', sshPolicyId, ['bootstrap', 'production'].map(stage => `repo-${repositoryId}-ssh-codexia-${stage}`)]]
-        : path === '' ? [['allow', authorPolicyId]]
-          : identityPaths.includes(path) ? [['non_identity', ciPolicyId, [`repo-${repositoryId}-probe-codexia-production`]], ['allow', authorPolicyId]]
-            : [['bypass']];
-      assertPolicyIds(policies, expected);
-      return { path, app, policies: policies.sort((a, b) => a.precedence - b.precedence) };
-    }));
+    const relevantApps = applications.filter(app =>
+      [
+        app.domain,
+        ...(app.self_hosted_domains ?? []),
+        ...(app.destinations ?? []).filter(destination => destination.type === 'public').map(destination => destination.uri),
+      ].some(domain => typeof domain === 'string' && (allowsHostname(domain, host) || allowsHostname(domain, managementHost))),
+    );
+    assert.deepEqual(
+      relevantApps.map(app => app.domain).sort(),
+      [...expectedPaths.map(path => host + path), managementHost].sort(),
+      'Cloudflare Access application paths differ from the reviewed topology',
+    );
+    const relevantPolicies = await Promise.all(
+      relevantApps.map(async app => {
+        const domains = [
+          ...(app.self_hosted_domains ?? []),
+          ...(app.destinations ?? []).filter(destination => destination.type === 'public').map(destination => destination.uri),
+        ];
+        assert.ok(
+          app.type === 'self_hosted' &&
+            uuid.test(app.id) &&
+            /^[a-f0-9]{64}$/u.test(app.aud) &&
+            domains.every(domain => domain === app.domain) &&
+            !(app.destinations ?? []).some(destination => destination.overrides?.length),
+          'Cloudflare Access application identity or destinations are invalid',
+        );
+        const management = app.domain === managementHost;
+        const path = management ? null : app.domain.slice(host.length);
+        const policies = await list('Access policies', `${accountPath}/access/apps/${app.id}/policies`);
+        const expected = management
+          ? [['non_identity', sshPolicyId, ['bootstrap', 'production'].map(stage => `repo-${repositoryId}-ssh-codexia-${stage}`)]]
+          : path === ''
+            ? [['allow', authorPolicyId]]
+            : identityPaths.includes(path)
+              ? [
+                  ['non_identity', ciPolicyId, [`repo-${repositoryId}-probe-codexia-production`]],
+                  ['allow', authorPolicyId],
+                ]
+              : [['bypass']];
+        assertPolicyIds(policies, expected);
+        return { path, app, policies: policies.sort((a, b) => a.precedence - b.precedence) };
+      }),
+    );
     const audits = Object.fromEntries(relevantPolicies.map(({ path, app }) => [path ?? managementHost, app.aud]));
     const expectedIngress = [
       ...enabledProtocols.filter(entry => entry.tunnelPath).map(entry => [entry.tunnelPath, null]),
@@ -538,41 +746,82 @@ export function createDeploymentEdge({
     // The account-scoped request and independently pinned Tunnel identity are
     // authoritative. Configuration GET response metadata are optional in the
     // provider schema; any supplied contradiction remains fatal.
-    assert.ok(tunnel && (tunnel.tunnel_id === undefined || tunnel.tunnel_id === tunnelId) &&
-      (tunnel.account_id === undefined || tunnel.account_id === accountId) &&
-      (tunnel.source === undefined || tunnel.source === 'cloudflare') &&
-      Array.isArray(ingress) && ingress.length === expectedIngress.length + 2,
-    'Cloudflare Tunnel authority or ingress list differs from the reviewed topology');
+    assert.ok(
+      tunnel &&
+        (tunnel.tunnel_id === undefined || tunnel.tunnel_id === tunnelId) &&
+        (tunnel.account_id === undefined || tunnel.account_id === accountId) &&
+        (tunnel.source === undefined || tunnel.source === 'cloudflare') &&
+        Array.isArray(ingress) &&
+        ingress.length === expectedIngress.length + 2,
+      'Cloudflare Tunnel authority or ingress list differs from the reviewed topology',
+    );
     for (const [index, [path, aud]] of expectedIngress.entries()) {
       const item = ingress[index];
       const access = item.originRequest?.access;
-      assert.ok(item.hostname === host && (item.path || null) === path && item.service === publicationService &&
-        item.originRequest?.httpHostHeader === host, 'Cloudflare Tunnel ingress endpoint differs from the reviewed topology');
+      assert.ok(
+        item.hostname === host &&
+          (item.path || null) === path &&
+          item.service === publicationService &&
+          item.originRequest?.httpHostHeader === host,
+        'Cloudflare Tunnel ingress endpoint differs from the reviewed topology',
+      );
       if (aud) {
-        assert.ok(access?.required === true && access.teamName === tunnelTeamName && Array.isArray(access.audTag) &&
-          aud.length === access.audTag.length && aud.every(tag => access.audTag.includes(tag)),
-        'Cloudflare Tunnel Access audience differs from the reviewed topology');
+        assert.ok(
+          access?.required === true &&
+            access.teamName === tunnelTeamName &&
+            Array.isArray(access.audTag) &&
+            aud.length === access.audTag.length &&
+            aud.every(tag => access.audTag.includes(tag)),
+          'Cloudflare Tunnel Access audience differs from the reviewed topology',
+        );
       } else {
         assert.ok(!access || access.required === false, 'Cloudflare public protocol Tunnel entry has unexpected Access settings');
       }
     }
     const sshIngress = ingress.at(-2);
     const sshAccess = sshIngress.originRequest?.access;
-    assert.ok(sshIngress.hostname === managementHost && !sshIngress.path && sshIngress.service === managementService &&
-      sshAccess?.required === true && sshAccess.teamName === tunnelTeamName && Array.isArray(sshAccess.audTag) &&
-      sshAccess.audTag.length === 1 && sshAccess.audTag[0] === audits[managementHost],
-    'Cloudflare SSH ingress target or Access audience differs from the reviewed topology');
-    assert.ok(!ingress.at(-1).hostname && !ingress.at(-1).path && ingress.at(-1).service === 'http_status:404',
-      'Cloudflare Tunnel must end with an unconditional 404');
+    assert.ok(
+      sshIngress.hostname === managementHost &&
+        !sshIngress.path &&
+        sshIngress.service === managementService &&
+        sshAccess?.required === true &&
+        sshAccess.teamName === tunnelTeamName &&
+        Array.isArray(sshAccess.audTag) &&
+        sshAccess.audTag.length === 1 &&
+        sshAccess.audTag[0] === audits[managementHost],
+      'Cloudflare SSH ingress target or Access audience differs from the reviewed topology',
+    );
+    assert.ok(
+      !ingress.at(-1).hostname && !ingress.at(-1).path && ingress.at(-1).service === 'http_status:404',
+      'Cloudflare Tunnel must end with an unconditional 404',
+    );
     const workerId = normalWorker?.id ?? null;
-    const topology = { dns: dns[0].id, managementDns: managementDns[0].id, workerId, workerRoutes: routePlan,
-      access: relevantPolicies.sort((a, b) => a.app.domain.localeCompare(b.app.domain)), tunnel: tunnel.config,
+    const topology = {
+      dns: dns[0].id,
+      managementDns: managementDns[0].id,
+      workerId,
+      workerRoutes: routePlan,
+      access: relevantPolicies.sort((a, b) => a.app.domain.localeCompare(b.app.domain)),
+      tunnel: tunnel.config,
     };
-    const ingressDigest = `sha256:${createHash('sha256').update(JSON.stringify(canonical(topology))).digest('hex')}`;
-    return { observedAt: new Date().toISOString(), origin: target.origin, deployment, ingressDigest, workerId,
-      ...(lifecycle ? { scriptPresent, workerNeverDeployed: normalWorker?.deployed_on === null,
-        routesReady: scriptPresent && routePlan.length > 0,
-        publicProtocolEnabled } : {}) };
+    const ingressDigest = `sha256:${createHash('sha256')
+      .update(JSON.stringify(canonical(topology)))
+      .digest('hex')}`;
+    return {
+      observedAt: new Date().toISOString(),
+      origin: target.origin,
+      deployment,
+      ingressDigest,
+      workerId,
+      ...(lifecycle
+        ? {
+            scriptPresent,
+            workerNeverDeployed: normalWorker?.deployed_on === null,
+            routesReady: scriptPresent && routePlan.length > 0,
+            publicProtocolEnabled,
+          }
+        : {}),
+    };
   }
 
   async function observeLifecycle({ backendExpected, ownerSetup = false }) {
@@ -583,16 +832,23 @@ export function createDeploymentEdge({
     const credentials = { clientId, clientSecret };
     // Check both anonymous identity paths and author-route denial even when a
     // component is absent. A failed authenticated probe never proves absence.
-    const boundary = await probeScopedIdentityAccess({ origin: liveOrigin, credentials, fetchImpl,
-      checkBoundary: true, includeBackend: false, includeFrontend: false });
+    const boundary = await probeScopedIdentityAccess({
+      origin: liveOrigin,
+      credentials,
+      fetchImpl,
+      checkBoundary: true,
+      includeBackend: false,
+      includeFrontend: false,
+    });
     assert.deepEqual(boundary, {});
     if (ownerSetup) {
       assert.ok(!ingress.publicProtocolEnabled, 'Owner setup requires protected canonical ingress');
-      await Promise.all(['/console/setup', '/api/auth/codexia/setup/status', '/api/projects',
-        '/api/auth/oauth2/authorize', '/mcp'].flatMap(path => [
-        assertProbeDenied(path, liveOrigin, null, fetchImpl),
-        assertProbeDenied(path, liveOrigin, credentials, fetchImpl),
-      ]));
+      await Promise.all(
+        ['/console/setup', '/api/auth/codexia/setup/status', '/api/projects', '/api/auth/oauth2/authorize', '/mcp'].flatMap(path => [
+          assertProbeDenied(path, liveOrigin, null, fetchImpl),
+          assertProbeDenied(path, liveOrigin, credentials, fetchImpl),
+        ]),
+      );
     }
     // A failed identity probe is unknown, never absence; only its fixed class is kept for diagnosis.
     const probeFailures = {};
@@ -603,37 +859,64 @@ export function createDeploymentEdge({
         const value = assertFrontendIdentity(await readLiveJson(IDENTITY_PROBE_PATHS.frontend, liveOrigin, credentials, fetchImpl));
         // Expose only canonical identity fields, with the public OAuth
         // configuration reduced to its digest by the lifecycle controller.
-        frontend = { format: value.format, sourceSha: value.sourceSha, version: value.version,
-          profile: value.profile, apiEpoch: value.apiEpoch,
-          ...(value.deploymentConfigIdentity === undefined ? {} : {
-            deploymentConfigIdentity: value.deploymentConfigIdentity,
-            deploymentConfigMode: value.deploymentConfigMode,
-          }) };
+        frontend = {
+          format: value.format,
+          sourceSha: value.sourceSha,
+          version: value.version,
+          profile: value.profile,
+          apiEpoch: value.apiEpoch,
+          ...(value.deploymentConfigIdentity === undefined
+            ? {}
+            : {
+                deploymentConfigIdentity: value.deploymentConfigIdentity,
+                deploymentConfigMode: value.deploymentConfigMode,
+              }),
+        };
         frontendState = 'running';
-      } catch (error) { probeFailures.frontend = classifyEdgeFailure(error); }
+      } catch (error) {
+        probeFailures.frontend = classifyEdgeFailure(error);
+      }
     }
     let backend = null;
     {
       try {
         const value = await readLiveJson(IDENTITY_PROBE_PATHS.backend, liveOrigin, credentials, fetchImpl);
-        assert.ok(value?.name === 'codexia' && value.profile === 'full' &&
-          typeof value.version === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value.version) &&
-          Number.isSafeInteger(value.apiEpoch) && value.apiEpoch > 0, 'Invalid protected backend identity');
-        const standaloneOAuth = Array.isArray(value.auth) && value.auth.length === 2 &&
-          value.auth.includes('oauth-owner') && value.auth.includes('oauth-mcp');
-        backend = { name: value.name, profile: value.profile, version: value.version,
-          apiEpoch: value.apiEpoch, standaloneOAuth };
-      } catch (error) { probeFailures.backend = classifyEdgeFailure(error); }
+        assert.ok(
+          value?.name === 'codexia' &&
+            value.profile === 'full' &&
+            typeof value.version === 'string' &&
+            /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value.version) &&
+            Number.isSafeInteger(value.apiEpoch) &&
+            value.apiEpoch > 0,
+          'Invalid protected backend identity',
+        );
+        const standaloneOAuth =
+          Array.isArray(value.auth) && value.auth.length === 2 && value.auth.includes('oauth-owner') && value.auth.includes('oauth-mcp');
+        backend = { name: value.name, profile: value.profile, version: value.version, apiEpoch: value.apiEpoch, standaloneOAuth };
+      } catch (error) {
+        probeFailures.backend = classifyEdgeFailure(error);
+      }
     }
     if (!backendExpected && backend !== null) throw new Error('Public backend contradicts observed host absence');
     const after = await observeIngress({ lifecycle: true });
-    assert.deepEqual({ deployment: ingress.deployment, ingressDigest: ingress.ingressDigest,
-      scriptPresent: ingress.scriptPresent }, { deployment: after.deployment,
-      ingressDigest: after.ingressDigest, scriptPresent: after.scriptPresent }, 'Ingress changed during observation');
+    assert.deepEqual(
+      { deployment: ingress.deployment, ingressDigest: ingress.ingressDigest, scriptPresent: ingress.scriptPresent },
+      { deployment: after.deployment, ingressDigest: after.ingressDigest, scriptPresent: after.scriptPresent },
+      'Ingress changed during observation',
+    );
     return { ...after, frontendState, frontend, backend, ...(Object.keys(probeFailures).length ? { probeFailures } : {}) };
   }
 
-  return { observeLifecycle, observeIngress, observeDeployment, stage, assertStaged, assertWorkerArtifact, deployForOwnerEnrollment, deployNormalVersion };
+  return {
+    observeLifecycle,
+    observeIngress,
+    observeDeployment,
+    stage,
+    assertStaged,
+    assertWorkerArtifact,
+    deployForOwnerEnrollment,
+    deployNormalVersion,
+  };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

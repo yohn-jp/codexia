@@ -72,13 +72,25 @@ function approvalShapeProblem(value) {
   if (!hasExactKeys(value, ['format', 'releaseCandidate', 'oauthPlaintextStorage'])) return 'approval record has unexpected keys';
   if (value.format !== CF_APPROVAL_FORMAT) return 'approval format is not supported';
   const rc = value.releaseCandidate;
-  if (!isPlainObject(rc) || !hasExactKeys(rc, ['approved', 'version', 'approvedBy', 'reference'])) return 'releaseCandidate shape is invalid';
-  if (typeof rc.approved !== 'boolean' || typeof rc.version !== 'string' || typeof rc.approvedBy !== 'string' || typeof rc.reference !== 'string') {
+  if (!isPlainObject(rc) || !hasExactKeys(rc, ['approved', 'version', 'approvedBy', 'reference']))
+    return 'releaseCandidate shape is invalid';
+  if (
+    typeof rc.approved !== 'boolean' ||
+    typeof rc.version !== 'string' ||
+    typeof rc.approvedBy !== 'string' ||
+    typeof rc.reference !== 'string'
+  ) {
     return 'releaseCandidate field types are invalid';
   }
   const oauth = value.oauthPlaintextStorage;
-  if (!isPlainObject(oauth) || !hasExactKeys(oauth, ['approved', 'scope', 'approvedBy', 'reference'])) return 'oauthPlaintextStorage shape is invalid';
-  if (typeof oauth.approved !== 'boolean' || typeof oauth.scope !== 'string' || typeof oauth.approvedBy !== 'string' || typeof oauth.reference !== 'string') {
+  if (!isPlainObject(oauth) || !hasExactKeys(oauth, ['approved', 'scope', 'approvedBy', 'reference']))
+    return 'oauthPlaintextStorage shape is invalid';
+  if (
+    typeof oauth.approved !== 'boolean' ||
+    typeof oauth.scope !== 'string' ||
+    typeof oauth.approvedBy !== 'string' ||
+    typeof oauth.reference !== 'string'
+  ) {
     return 'oauthPlaintextStorage field types are invalid';
   }
   return null;
@@ -127,7 +139,8 @@ export function assertCfApproved(approval, pinnedVersion = CF_PINNED_VERSION) {
     throw new CfNotApproved('release candidate の承認者または参照が空です');
   }
   if (record.oauthPlaintextStorage.approved !== true) throw new CfNotApproved('OAuth 一時平文保存（tmpfs限定）の承認が未記録です');
-  if (record.oauthPlaintextStorage.scope !== CF_OAUTH_STORAGE_SCOPE) throw new CfNotApproved('OAuth 平文保存の承認範囲が tmpfs 限定ではありません');
+  if (record.oauthPlaintextStorage.scope !== CF_OAUTH_STORAGE_SCOPE)
+    throw new CfNotApproved('OAuth 平文保存の承認範囲が tmpfs 限定ではありません');
   if (record.oauthPlaintextStorage.approvedBy.trim() === '' || record.oauthPlaintextStorage.reference.trim() === '') {
     throw new CfNotApproved('OAuth 平文保存の承認者または参照が空です');
   }
@@ -189,7 +202,8 @@ function sha256Matches(actual, expectedHex) {
  */
 export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_PINNED_VERSION) {
   const base = join(supplyDirectory, 'cf-runtime');
-  const invalid = (/** @type {string} */ detail) => new CfRuntimeError('CF_ASSET_INVALID', `Cloudflare CLI の固定パッケージが不正です: ${detail}`);
+  const invalid = (/** @type {string} */ detail) =>
+    new CfRuntimeError('CF_ASSET_INVALID', `Cloudflare CLI の固定パッケージが不正です: ${detail}`);
   let manifestBytes;
   let lockBytes;
   try {
@@ -211,8 +225,14 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
   } catch {
     throw invalid('JSON として解釈できません');
   }
-  if (!isPlainObject(manifest) || manifest.private !== true || typeof manifest.name !== 'string' || typeof manifest.version !== 'string' ||
-    !isPlainObject(manifest.dependencies) || manifest.dependencies.cf !== pinnedVersion) {
+  if (
+    !isPlainObject(manifest) ||
+    manifest.private !== true ||
+    typeof manifest.name !== 'string' ||
+    typeof manifest.version !== 'string' ||
+    !isPlainObject(manifest.dependencies) ||
+    manifest.dependencies.cf !== pinnedVersion
+  ) {
     throw invalid('manifest の cf 依存が固定版と一致しません');
   }
   if (!isPlainObject(lock) || lock.lockfileVersion !== 3 || lock.name !== manifest.name || !isPlainObject(lock.packages)) {
@@ -221,7 +241,12 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
   const entries = Object.entries(lock.packages);
   if (entries.length < 2 || entries.length > 128) throw invalid('lock の package 数が許容範囲外です');
   const root = lock.packages[''];
-  if (!isPlainObject(root) || root.version !== manifest.version || !isPlainObject(root.dependencies) || root.dependencies.cf !== pinnedVersion) {
+  if (
+    !isPlainObject(root) ||
+    root.version !== manifest.version ||
+    !isPlainObject(root.dependencies) ||
+    root.dependencies.cf !== pinnedVersion
+  ) {
     throw invalid('lock の root が manifest と一致しません');
   }
   const cfPackage = lock.packages['node_modules/cf'];
@@ -230,7 +255,12 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
   }
   for (const [name, entry] of entries) {
     if (name === '') continue;
-    if (!isPlainObject(entry) || typeof entry.resolved !== 'string' || typeof entry.integrity !== 'string' || typeof entry.version !== 'string') {
+    if (
+      !isPlainObject(entry) ||
+      typeof entry.resolved !== 'string' ||
+      typeof entry.integrity !== 'string' ||
+      typeof entry.version !== 'string'
+    ) {
       throw invalid(`${name} の記述が不完全です`);
     }
     let url;
@@ -239,7 +269,15 @@ export async function verifyCfPackageAssets(supplyDirectory, pinnedVersion = CF_
     } catch {
       throw invalid(`${name} の取得元が不正です`);
     }
-    if (url.protocol !== 'https:' || url.host !== 'registry.npmjs.org' || url.username || url.password || url.search || url.hash || !url.pathname.startsWith('/')) {
+    if (
+      url.protocol !== 'https:' ||
+      url.host !== 'registry.npmjs.org' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !url.pathname.startsWith('/')
+    ) {
       throw invalid(`${name} の取得元が許可されていません`);
     }
     if (!SHA512_PATTERN.test(entry.integrity) || Buffer.from(entry.integrity.slice('sha512-'.length), 'base64').length !== 64) {
@@ -265,8 +303,15 @@ function splitDeviceFlow(text) {
 
 const officialDeviceUrl = (/** @type {string} */ url) => {
   const parsed = URL.parse(url);
-  return parsed !== null && parsed.origin === 'https://dash.cloudflare.com' && !parsed.username && !parsed.password &&
-    !parsed.search && !parsed.hash && !/[^!-~]/u.test(url);
+  return (
+    parsed !== null &&
+    parsed.origin === 'https://dash.cloudflare.com' &&
+    !parsed.username &&
+    !parsed.password &&
+    !parsed.search &&
+    !parsed.hash &&
+    !/[^!-~]/u.test(url)
+  );
 };
 
 /**
@@ -301,11 +346,16 @@ export function diagnoseDeviceFlowOutput(text) {
   if (code === undefined) return { kind: 'TEXT_MISMATCH', bytes, detail: '"enter the code:" の後にコードが見つからない' };
   if (!DEVICE_CODE.test(code)) {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: A device code containing an ASCII control character must be refused.
-    const reason = /[\x00-\x1f\x7f]/u.test(code) ? '制御文字を含む' : /[^\x20-\x7e]/u.test(code) ? 'ASCII 以外を含む' : '長さが 64 文字を超える';
+    const reason = /[\x00-\x1f\x7f]/u.test(code)
+      ? '制御文字を含む'
+      : /[^\x20-\x7e]/u.test(code)
+        ? 'ASCII 以外を含む'
+        : '長さが 64 文字を超える';
     return { kind: 'CODE_REJECTED', bytes, detail: `コード長 ${code.length}、${reason}` };
   }
   if (expires === undefined) return { kind: 'TEXT_MISMATCH', bytes, detail: '"You have … to approve this request." が見つからない' };
-  if (!DEVICE_EXPIRY.test(expires)) return { kind: 'EXPIRY_REJECTED', bytes, detail: `期限の表記: ${expires.replace(/[^A-Za-z0-9 ,.:-]/gu, '?').slice(0, 40)}` };
+  if (!DEVICE_EXPIRY.test(expires))
+    return { kind: 'EXPIRY_REJECTED', bytes, detail: `期限の表記: ${expires.replace(/[^A-Za-z0-9 ,.:-]/gu, '?').slice(0, 40)}` };
   return { kind: 'FORMAT_UNRECOGNIZED', bytes };
 }
 
@@ -326,8 +376,20 @@ export function diagnoseDeviceFlowOutput(text) {
  * @param {AbortSignal} [options.signal] aborting kills the child; the result resolves only after the child has exited
  * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, spawnFailed: boolean, aborted: boolean }>}
  */
-export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'pipe', signal, onDeviceCode, onDeviceStall, deviceWaitMs = 15_000 }) {
-  return new Promise((resolve) => {
+export function runChild({
+  spawn,
+  command,
+  args,
+  cwd,
+  env,
+  timeoutMs,
+  stdio = 'pipe',
+  signal,
+  onDeviceCode,
+  onDeviceStall,
+  deviceWaitMs = 15_000,
+}) {
+  return new Promise(resolve => {
     /** @type {Buffer[]} */
     const out = [];
     let outBytes = 0;
@@ -373,7 +435,10 @@ export function runChild({ spawn, command, args, cwd, env, timeoutMs, stdio = 'p
         // The process may already have exited.
       }
     };
-    const onAbort = () => { aborted = true; kill(); };
+    const onAbort = () => {
+      aborted = true;
+      kill();
+    };
     if (signal?.aborted) {
       aborted = true;
       finish(null, false);
@@ -493,7 +558,12 @@ export async function prepareCfRuntime({
     throw new CfNotApproved('tmpfs 限定の資格情報ストアが渡されていません');
   }
   credentialStore.assertSafe();
-  if (typeof directory !== 'string' || !directory.startsWith('/') || typeof supplyDirectory !== 'string' || !supplyDirectory.startsWith('/')) {
+  if (
+    typeof directory !== 'string' ||
+    !directory.startsWith('/') ||
+    typeof supplyDirectory !== 'string' ||
+    !supplyDirectory.startsWith('/')
+  ) {
     throw new CfRuntimeError('CF_ARGUMENT_INVALID', 'cf の作業ディレクトリと供給ディレクトリは絶対パスで指定してください');
   }
   await verifyCfPackageAssets(supplyDirectory, pinnedVersion);
@@ -519,7 +589,8 @@ export async function prepareCfRuntime({
     closed = true;
   };
   try {
-    for (const name of ['home', 'config', 'cache', 'data', 'state', 'work', 'npm-cache', 'tmp']) {  // npm only; cf credential paths are in the tmpfs store
+    for (const name of ['home', 'config', 'cache', 'data', 'state', 'work', 'npm-cache', 'tmp']) {
+      // npm only; cf credential paths are in the tmpfs store
       await mkdir(join(root, name), { recursive: true, mode: 0o700 });
     }
     for (const name of ['npmrc', 'global-npmrc']) {
@@ -544,19 +615,41 @@ export async function prepareCfRuntime({
     };
     const installMs = timeouts.installMs ?? INSTALL_TIMEOUT_MS;
     const install = await runChild({
-      spawn, command: nodeExecutable, cwd: workDir, env: npmEnv, timeoutMs: installMs, signal,
-      args: [npmEntry, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--no-progress',
-        '--fetch-retries=1', '--fetch-timeout=120000', `--registry=${NPM_REGISTRY}`],
+      spawn,
+      command: nodeExecutable,
+      cwd: workDir,
+      env: npmEnv,
+      timeoutMs: installMs,
+      signal,
+      args: [
+        npmEntry,
+        'ci',
+        '--ignore-scripts',
+        '--no-audit',
+        '--no-fund',
+        '--no-progress',
+        '--fetch-retries=1',
+        '--fetch-timeout=120000',
+        `--registry=${NPM_REGISTRY}`,
+      ],
     });
     if (install.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の準備は中断されました');
     if (install.code !== 0 || install.timedOut || install.overflow || install.spawnFailed) {
-      throw new CfRuntimeError('CF_INSTALL_FAILED', '固定版 cf の依存導入が完了しませんでした（integrity・registry・期限を確認してください）');
+      throw new CfRuntimeError(
+        'CF_INSTALL_FAILED',
+        '固定版 cf の依存導入が完了しませんでした（integrity・registry・期限を確認してください）',
+      );
     }
 
     // Provenance is checked against the registry's signing trust root. Any
     // unreachable or blocked check is a failure, never a skipped verification.
     const signatures = await runChild({
-      spawn, command: nodeExecutable, cwd: workDir, env: npmEnv, timeoutMs: installMs, signal,
+      spawn,
+      command: nodeExecutable,
+      cwd: workDir,
+      env: npmEnv,
+      timeoutMs: installMs,
+      signal,
       args: [npmEntry, 'audit', 'signatures', `--registry=${NPM_REGISTRY}`],
     });
     if (signatures.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の準備は中断されました');
@@ -579,7 +672,7 @@ export async function prepareCfRuntime({
      */
     const run = async (args, options = {}) => {
       if (closedRuntime || closed) throw new CfRuntimeError('CF_RUNTIME_CLOSED', 'cf の実行環境は既に破棄されています');
-      if (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string')) {
+      if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string')) {
         throw new CfRuntimeError('CF_ARGUMENT_INVALID', 'cf の引数が不正です');
       }
       // Fail closed immediately before every cf start: tmpfs, swap, owner and permissions must still hold.
@@ -591,17 +684,24 @@ export async function prepareCfRuntime({
       let pending;
       try {
         pending = runChild({
-        spawn,
-        command: nodeExecutable,
-        cwd: workDir,
-        env: childEnvironment({ root, home: (name) => credentialStore.environment(name), nodeBin, inherit, token: options.token, accountId: options.accountId }),
-        timeoutMs: options.timeoutMs ?? timeouts.callMs ?? CALL_TIMEOUT_MS,
-        signal: options.signal,
-        onDeviceCode: options.onDeviceCode,
-        onDeviceStall: options.onDeviceStall,
-        deviceWaitMs: options.deviceWaitMs,
-        stdio: inherit ? 'inherit' : 'pipe',
-        args: [cli, ...args],
+          spawn,
+          command: nodeExecutable,
+          cwd: workDir,
+          env: childEnvironment({
+            root,
+            home: name => credentialStore.environment(name),
+            nodeBin,
+            inherit,
+            token: options.token,
+            accountId: options.accountId,
+          }),
+          timeoutMs: options.timeoutMs ?? timeouts.callMs ?? CALL_TIMEOUT_MS,
+          signal: options.signal,
+          onDeviceCode: options.onDeviceCode,
+          onDeviceStall: options.onDeviceStall,
+          deviceWaitMs: options.deviceWaitMs,
+          stdio: inherit ? 'inherit' : 'pipe',
+          args: [cli, ...args],
         });
       } finally {
         process.umask(previousUmask);
@@ -612,7 +712,8 @@ export async function prepareCfRuntime({
       if (result.timedOut) throw new CfRuntimeError('CF_TIMEOUT', 'cf の呼出しが期限内に完了しませんでした');
       if (result.spawnFailed) throw new CfRuntimeError('CF_COMMAND_FAILED', 'cf を起動できませんでした');
       if (result.code !== 0) {
-        if (result.rejected) throw new CfRuntimeError('CF_REJECTED', 'Cloudflare が要求を拒否しました（対象アカウントと権限を確認してください）');
+        if (result.rejected)
+          throw new CfRuntimeError('CF_REJECTED', 'Cloudflare が要求を拒否しました（対象アカウントと権限を確認してください）');
         throw new CfRuntimeError('CF_COMMAND_FAILED', 'cf が要求を完了できませんでした');
       }
       return { stdout: inherit ? '' : result.stdout };

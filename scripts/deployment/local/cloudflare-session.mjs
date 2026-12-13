@@ -11,17 +11,33 @@
  * (no time, expiry or random values) so that non-interactive approvals can bind
  * to sha256(JSON(id, binding)). Expiry is shown in `details` only.
  */
-import { CfRuntimeError, parseCfJson } from './cf-runtime.mjs';
+
 import { createHash } from 'node:crypto';
+import { CfRuntimeError, parseCfJson } from './cf-runtime.mjs';
 
 /** Official cf scopes permitted for login. */
 export const CF_READ_SCOPES = Object.freeze([
-  'access-app.read', 'access-idp.read', 'access-org.read', 'access-policy.read', 'access-service-token.read',
-  'account:read', 'argotunnel.read', 'dns.read', 'workers-routes.read', 'workers-scripts.read', 'zone:read',
+  'access-app.read',
+  'access-idp.read',
+  'access-org.read',
+  'access-policy.read',
+  'access-service-token.read',
+  'account:read',
+  'argotunnel.read',
+  'dns.read',
+  'workers-routes.read',
+  'workers-scripts.read',
+  'zone:read',
 ]);
 export const CF_WRITE_SCOPES = Object.freeze([
-  'access-app.write', 'access-policy.write', 'access-service-token.write', 'account_api_tokens:create',
-  'argotunnel.write', 'dns.write', 'workers-routes.write', 'workers-scripts.write',
+  'access-app.write',
+  'access-policy.write',
+  'access-service-token.write',
+  'account_api_tokens:create',
+  'argotunnel.write',
+  'dns.write',
+  'workers-routes.write',
+  'workers-scripts.write',
 ]);
 const ALLOWED_SCOPES = new Set([...CF_READ_SCOPES, ...CF_WRITE_SCOPES]);
 /** Scopes reported by whoami that are not part of the requested product grant. */
@@ -58,18 +74,29 @@ const LOGIN_TIMEOUT_MS = 20 * 60 * 1000;
 export const ROLE_PLANS = Object.freeze({
   infrastructure: {
     account: [
-      'Cloudflare One Connector: cloudflared Read', 'Cloudflare One Connector: cloudflared Write',
-      'Access: Apps and Policies Read', 'Access: Apps and Policies Write',
-      'Access: Tags Read', 'Access: Tags Write',
-      'Access: Service Tokens Read', 'Access: Service Tokens Write',
-      'Workers Scripts Read', 'Workers Scripts Write',
+      'Cloudflare One Connector: cloudflared Read',
+      'Cloudflare One Connector: cloudflared Write',
+      'Access: Apps and Policies Read',
+      'Access: Apps and Policies Write',
+      'Access: Tags Read',
+      'Access: Tags Write',
+      'Access: Service Tokens Read',
+      'Access: Service Tokens Write',
+      'Workers Scripts Read',
+      'Workers Scripts Write',
     ],
     zone: ['DNS Read', 'DNS Write', 'Workers Routes Read', 'Workers Routes Write'],
   },
   // Every GET of `cloudflare-observer.mjs` and the Worker deployment read: cfd_tunnel list, access/tags, access/policies and access/apps,
   // access/service_tokens, workers/workers, then zone dns_records and workers/routes. Read groups only.
   observation: {
-    account: ['Cloudflare One Connector: cloudflared Read', 'Access: Apps and Policies Read', 'Access: Tags Read', 'Access: Service Tokens Read', 'Workers Scripts Read'],
+    account: [
+      'Cloudflare One Connector: cloudflared Read',
+      'Access: Apps and Policies Read',
+      'Access: Tags Read',
+      'Access: Service Tokens Read',
+      'Workers Scripts Read',
+    ],
     zone: ['DNS Read', 'Workers Routes Read'],
   },
   publication: { account: ['Workers Scripts Write'], zone: [] },
@@ -197,40 +224,45 @@ function accessPolicyConditions(policy) {
  * @param {unknown} value
  */
 function terminalJson(value) {
-  return JSON.stringify(value).replace(/[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
-    character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'));
+  return JSON.stringify(value).replace(
+    /[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
+    character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'),
+  );
 }
 
 /** Visible, wrap-friendly rendering of an untrusted string: control and formatting characters become code point escapes. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: Escape control and formatting characters in untrusted display text.
-const visible = (value) => String(value).replace(/[\u0000-\u001f\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
-  (character) => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'));
-const quoted = (value) => `「${visible(value)}」`;
-const idp = (v) => v?.identity_provider_id && `IdP ${v.identity_provider_id}`;
+const visible = value =>
+  String(value).replace(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Escape control and formatting characters in untrusted display text.
+    /[\u0000-\u001f\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
+    character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'),
+  );
+const quoted = value => `「${visible(value)}」`;
+const idp = v => v?.identity_provider_id && `IdP ${v.identity_provider_id}`;
 /** Known Access rule kinds -> [label, value extractor]. Full values are kept; only formatting is added. */
 const RULE_LABELS = Object.freeze({
-  email: ['メールアドレス完全一致', (v) => v?.email],
-  email_domain: ['メールドメイン', (v) => v?.domain],
-  email_list: ['メールリスト', (v) => v?.id],
+  email: ['メールアドレス完全一致', v => v?.email],
+  email_domain: ['メールドメイン', v => v?.domain],
+  email_list: ['メールリスト', v => v?.id],
   everyone: ['全員（認証済みか否かを問わない）', () => undefined],
-  ip: ['IP範囲', (v) => v?.ip],
-  ip_list: ['IPリスト', (v) => v?.id],
-  geo: ['国コード', (v) => v?.country_code],
-  group: ['Accessグループ', (v) => v?.id],
-  service_token: ['サービストークン', (v) => v?.token_id],
+  ip: ['IP範囲', v => v?.ip],
+  ip_list: ['IPリスト', v => v?.id],
+  geo: ['国コード', v => v?.country_code],
+  group: ['Accessグループ', v => v?.id],
+  service_token: ['サービストークン', v => v?.token_id],
   any_valid_service_token: ['有効なサービストークンすべて', () => undefined],
   certificate: ['クライアント証明書', () => undefined],
-  common_name: ['証明書のコモンネーム', (v) => v?.common_name],
-  login_method: ['ログイン方法（IdP）', (v) => v?.id],
-  device_posture: ['デバイス姿勢', (v) => v?.integration_uid],
-  auth_method: ['認証方式', (v) => v?.auth_method],
+  common_name: ['証明書のコモンネーム', v => v?.common_name],
+  login_method: ['ログイン方法（IdP）', v => v?.id],
+  device_posture: ['デバイス姿勢', v => v?.integration_uid],
+  auth_method: ['認証方式', v => v?.auth_method],
   warp: ['WARP接続', () => undefined],
-  gsuite: ['Google Workspace グループ', (v) => [v?.email, idp(v)]],
-  github_organization: ['GitHub organization', (v) => [v?.name, v?.team && `team ${v.team}`, idp(v)]],
-  okta: ['Okta グループ', (v) => [v?.name, idp(v)]],
-  azureAD: ['Entra ID グループ', (v) => [v?.id, idp(v)]],
-  saml: ['SAML 属性', (v) => [v?.attribute_name && `${v.attribute_name}=${v.attribute_value}`, idp(v)]],
-  oidc: ['OIDC クレーム', (v) => [v?.claim_name && `${v.claim_name}=${v.claim_value}`, idp(v)]],
+  gsuite: ['Google Workspace グループ', v => [v?.email, idp(v)]],
+  github_organization: ['GitHub organization', v => [v?.name, v?.team && `team ${v.team}`, idp(v)]],
+  okta: ['Okta グループ', v => [v?.name, idp(v)]],
+  azureAD: ['Entra ID グループ', v => [v?.id, idp(v)]],
+  saml: ['SAML 属性', v => [v?.attribute_name && `${v.attribute_name}=${v.attribute_value}`, idp(v)]],
+  oidc: ['OIDC クレーム', v => [v?.claim_name && `${v.claim_name}=${v.claim_value}`, idp(v)]],
 });
 /** @param {unknown} rule one-key observed rule */
 function describeRule(rule) {
@@ -239,7 +271,7 @@ function describeRule(rule) {
   const known = Object.hasOwn(RULE_LABELS, kind) ? RULE_LABELS[kind] : undefined;
   if (!known) return `未知の条件種別 ${visible(kind)} ${quoted(JSON.stringify(value))}`;
   const shown = known[1](value);
-  const parts = (Array.isArray(shown) ? shown : [shown]).filter((part) => part !== undefined && part !== '');
+  const parts = (Array.isArray(shown) ? shown : [shown]).filter(part => part !== undefined && part !== '');
   // A known kind whose value we could not extract must still show its full observed value.
   if (parts.length === 0 && isObject(value) && Object.keys(value).length > 0) return `${known[0]} ${quoted(JSON.stringify(value))}`;
   return parts.length ? `${known[0]} ${parts.map(quoted).join(' ')}` : known[0];
@@ -257,7 +289,7 @@ const SECTION_TEXT = Object.freeze({
  * @returns {string[]}
  */
 export function describeAccessPolicyConditions(policy) {
-  return ACCESS_RULE_SECTIONS.map((section) => {
+  return ACCESS_RULE_SECTIONS.map(section => {
     const [label, meaning] = SECTION_TEXT[section];
     const rules = Array.isArray(policy[section]) ? policy[section] : [];
     return `${label}: ${rules.length === 0 ? 'なし（条件なし）' : `${rules.map(describeRule).join(' ／ ')}（${meaning}）`}`;
@@ -292,8 +324,10 @@ const SCOPE_PURPOSE = Object.freeze({
  * @returns {string[]}
  */
 export function describeOAuthScopes(scopes) {
-  return scopes.map((scope) => {
-    const purpose = Object.hasOwn(SCOPE_PURPOSE, scope) ? SCOPE_PURPOSE[scope] : '用途不明（このBootstrapの想定外の権限です。承認しないでください）';
+  return scopes.map(scope => {
+    const purpose = Object.hasOwn(SCOPE_PURPOSE, scope)
+      ? SCOPE_PURPOSE[scope]
+      : '用途不明（このBootstrapの想定外の権限です。承認しないでください）';
     return `${visible(scope)}: ${purpose}`;
   });
 }
@@ -313,15 +347,17 @@ function policiesMatch(policies, expected) {
     if (resources.length !== 1 || resources[0][1] !== '*') return false;
     const resource = resources[0][0];
     if (!Array.isArray(policy.permission_groups)) return false;
-    const ids = policy.permission_groups.map((group) => (isObject(group) ? group.id : undefined));
-    if (ids.some((id) => typeof id !== 'string')) return false;
+    const ids = policy.permission_groups.map(group => (isObject(group) ? group.id : undefined));
+    if (ids.some(id => typeof id !== 'string')) return false;
     if (observed[resource]) return false;
     observed[resource] = /** @type {string[]} */ (ids).sort();
   }
   const expectedKeys = Object.keys(expected).sort();
   const observedKeys = Object.keys(observed).sort();
   if (expectedKeys.length !== observedKeys.length || expectedKeys.some((key, index) => key !== observedKeys[index])) return false;
-  return expectedKeys.every((key) => expected[key].length === observed[key].length && expected[key].every((id, index) => id === observed[key][index]));
+  return expectedKeys.every(
+    key => expected[key].length === observed[key].length && expected[key].every((id, index) => id === observed[key][index]),
+  );
 }
 
 /**
@@ -348,20 +384,21 @@ function resolvePermissions(groups, plan, accountId, zoneId) {
     /** @type {string[]} */
     const ids = [];
     for (const name of names_) {
-      const named = groups.filter((group) => isObject(group) && group.name === name);
+      const named = groups.filter(group => isObject(group) && group.name === name);
       if (named.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」がカタログにありません（必要 scope: ${scope}）`);
-      const matches = named.filter((group) => Array.isArray(group.scopes) && group.scopes.includes(scope));
+      const matches = named.filter(group => Array.isArray(group.scopes) && group.scopes.includes(scope));
       if (matches.length === 0) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」の scope が一致しません（必要: ${scope}）`);
       // Token creation is the authoritative authorization check; is_selectable is not a rejection condition.
       if (matches.length > 1) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" が一意に解決できません`);
       const id = matches[0].id;
-      if (typeof id !== 'string' || !HEX32.test(id)) throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」に正規 ID がありません（scope: ${scope}）`);
+      if (typeof id !== 'string' || !HEX32.test(id))
+        throw fail('PERMISSION_UNRESOLVED', `権限グループ「${name}」に正規 ID がありません（scope: ${scope}）`);
       if (ids.includes(id)) throw fail('PERMISSION_UNRESOLVED', `権限グループ "${name}" が重複しています`);
       ids.push(id);
       names.push(`${kind}:${name}`);
     }
     expected[resource] = [...ids].sort();
-    policies.push({ effect: 'allow', permission_groups: ids.map((id) => ({ id })), resources: { [resource]: '*' } });
+    policies.push({ effect: 'allow', permission_groups: ids.map(id => ({ id })), resources: { [resource]: '*' } });
   }
   if (policies.length === 0) throw fail('PERMISSION_UNRESOLVED', '権限の対象が空です');
   return { policies, expected, names: names.sort() };
@@ -400,7 +437,18 @@ export function describeDeviceStall({ kind, bytes, host, detail }) {
  *   onDeviceCode?: (result: {url: string, code: string, expires: string, scopes: string[], scopeDescriptions: string[]}) => void,
  * }} options
  */
-export function createCloudflareSession({ runtime, repositoryId, approve, notice, clock = () => new Date(), ttlMs = 3600_000, stopSignal, canDisplayDeviceCode = true, onDeviceCode = () => {}, deviceWaitMs }) {
+export function createCloudflareSession({
+  runtime,
+  repositoryId,
+  approve,
+  notice,
+  clock = () => new Date(),
+  ttlMs = 3600_000,
+  stopSignal,
+  canDisplayDeviceCode = true,
+  onDeviceCode = () => {},
+  deviceWaitMs,
+}) {
   if (!runtime || typeof runtime.run !== 'function' || typeof runtime.cleanup !== 'function') {
     throw fail('CF_ARGUMENT_INVALID', 'cf の実行環境が渡されていません');
   }
@@ -408,7 +456,8 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
   if (typeof approve !== 'function' || typeof notice !== 'function' || typeof clock !== 'function') {
     throw fail('CF_ARGUMENT_INVALID', '承認・通知・時計の各ポートが必要です');
   }
-  if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > MAX_TTL_MS) throw fail('CF_ARGUMENT_INVALID', 'トークンの有効期限が許容範囲外です');
+  if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > MAX_TTL_MS)
+    throw fail('CF_ARGUMENT_INVALID', 'トークンの有効期限が許容範囲外です');
 
   /** @type {Map<string, CloudflareTokenHandle>} */
   const issued = new Map();
@@ -437,11 +486,11 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
    * @returns {Promise<T>}
    */
   // An explicit `signal` key (even undefined) opts out of the session's abort signal.
-  const withSignal = (options) => (options && 'signal' in options ? options : { ...options, signal: controller.signal });
+  const withSignal = options => (options && 'signal' in options ? options : { ...options, signal: controller.signal });
   const json = async (args, options) => parseCfJson(/** @type {string} */ ((await runtime.run(args, withSignal(options))).stdout));
 
   /** An approval wait ends when the session closes, and an answer that arrives after that is never acted on. */
-  const ask = async (request) => {
+  const ask = async request => {
     open();
     const pending = approve(request);
     pending.catch(() => {});
@@ -453,7 +502,10 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       controller.signal.addEventListener('abort', onClose, { once: true });
       stopSignal?.addEventListener('abort', onStop, { once: true });
       if (stopSignal?.aborted) onStop();
-      release = () => { controller.signal.removeEventListener('abort', onClose); stopSignal?.removeEventListener('abort', onStop); };
+      release = () => {
+        controller.signal.removeEventListener('abort', onClose);
+        stopSignal?.removeEventListener('abort', onStop);
+      };
     });
     closing.catch(() => {});
     try {
@@ -461,7 +513,9 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       open();
       if (stopSignal?.aborted) throw fail('INTERRUPTED', '中断要求を受けたため承認結果を使いません');
       return answer;
-    } finally { release(); }
+    } finally {
+      release();
+    }
   };
 
   /**
@@ -473,10 +527,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
     /** @type {any[]} */
     const items = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const batch = await json(
-        [...baseArgs, '--page', String(page), '--per-page', String(PAGE_SIZE)],
-        options,
-      );
+      const batch = await json([...baseArgs, '--page', String(page), '--per-page', String(PAGE_SIZE)], options);
       if (!Array.isArray(batch) || batch.length > PAGE_SIZE) throw fail('CF_RESULT_INVALID', 'Cloudflare の一覧結果が不正です');
       items.push(...batch);
       if (batch.length < PAGE_SIZE) return items;
@@ -486,8 +537,13 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
 
   /** @param {unknown} identity */
   const verifyIdentity = (identity, scopes) => {
-    if (!isObject(identity) || identity.authenticated !== true || identity.tokenValid !== true ||
-      typeof identity.authSource !== 'string' || !identity.authSource.startsWith('OAuth token from ')) {
+    if (
+      !isObject(identity) ||
+      identity.authenticated !== true ||
+      identity.tokenValid !== true ||
+      typeof identity.authSource !== 'string' ||
+      !identity.authSource.startsWith('OAuth token from ')
+    ) {
       throw fail('NOT_AUTHENTICATED', 'Cloudflare cf の認証を隔離プロファイルで確認できませんでした');
     }
     const profile = isObject(identity.profile) ? identity.profile : {};
@@ -495,7 +551,9 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       throw fail('NOT_AUTHENTICATED', 'Cloudflare cf のプロファイルが隔離された既定値ではありません');
     }
     if (scopes !== undefined) {
-      const granted = Array.isArray(identity.scopes) ? identity.scopes.filter((s) => typeof s === 'string' && !IGNORED_GRANT_SCOPES.has(s)).sort() : [];
+      const granted = Array.isArray(identity.scopes)
+        ? identity.scopes.filter(s => typeof s === 'string' && !IGNORED_GRANT_SCOPES.has(s)).sort()
+        : [];
       const requested = [...scopes].sort();
       if (granted.length !== requested.length || granted.some((s, i) => s !== requested[i])) {
         throw fail('SCOPE_MISMATCH', '付与された scope が承認された集合と一致しません');
@@ -551,7 +609,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
    */
   const revocationEvidence = async (id, accountId, token) => {
     /** @param {unknown} status */
-    const classify = (status) => (status === 'active' ? 'ACTIVE' : status === 'disabled' || status === 'expired' ? 'REVOKED' : 'UNKNOWN');
+    const classify = status => (status === 'active' ? 'ACTIVE' : status === 'disabled' || status === 'expired' ? 'REVOKED' : 'UNKNOWN');
     if (token) {
       try {
         const verified = await json(['accounts', 'tokens', 'verify'], { token, accountId, ...UNINTERRUPTIBLE });
@@ -565,8 +623,8 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
     }
     try {
       const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId, ...UNINTERRUPTIBLE });
-      if (!inventory.every((entry) => isObject(entry) && typeof entry.id === 'string')) return 'UNKNOWN';
-      const entry = inventory.find((item) => item.id === id);
+      if (!inventory.every(entry => isObject(entry) && typeof entry.id === 'string')) return 'UNKNOWN';
+      const entry = inventory.find(item => item.id === id);
       if (!entry) return 'REVOKED';
       return classify(entry.status);
     } catch {
@@ -578,7 +636,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
    * @param {CloudflareTokenHandle} handle
    * @returns {Promise<'REVOKED' | 'UNKNOWN'>}
    */
-  const revoke = async (handle) => {
+  const revoke = async handle => {
     const deleted = await deleteToken(handle.id, handle.accountId);
     const evidence = await revocationEvidence(handle.id, handle.accountId, handle.token);
     if (evidence === 'REVOKED') {
@@ -586,7 +644,10 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       notice(`一時トークンの失効を確認しました: ${handle.name}`);
       return 'REVOKED';
     }
-    const why = evidence === 'ACTIVE' ? `削除後も有効です${deleted ? '' : '（delete コマンドも失敗）'}` : `${deleted ? '失効の証拠を得られません' : 'delete が失敗し失効の証拠もありません'}`;
+    const why =
+      evidence === 'ACTIVE'
+        ? `削除後も有効です${deleted ? '' : '（delete コマンドも失敗）'}`
+        : `${deleted ? '失効の証拠を得られません' : 'delete が失敗し失効の証拠もありません'}`;
     notice(`一時トークンの失効を確認できません（${why}。期限 ${handle.expiresOn.toISOString()} まで有効な可能性）: ${handle.name}`);
     return 'UNKNOWN';
   };
@@ -599,8 +660,12 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
      */
     async login({ scopes }) {
       open();
-      if (!Array.isArray(scopes) || scopes.length === 0 || new Set(scopes).size !== scopes.length ||
-        scopes.some((scope) => typeof scope !== 'string' || !ALLOWED_SCOPES.has(scope))) {
+      if (
+        !Array.isArray(scopes) ||
+        scopes.length === 0 ||
+        new Set(scopes).size !== scopes.length ||
+        scopes.some(scope => typeof scope !== 'string' || !ALLOWED_SCOPES.has(scope))
+      ) {
         throw fail('SCOPE_NOT_ALLOWED', '要求された cf scope が許可リストと一致しません');
       }
       const sorted = [...scopes].sort();
@@ -609,19 +674,30 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         notice('既存の Cloudflare 認証を再利用します（再ログインなし）');
         return { status: 'ALREADY_AUTHENTICATED' };
       }
-      if (!canDisplayDeviceCode) throw fail('NEEDS_TERMINAL', 'Cloudflare 本人認証に対話端末が必要です。SSH の TTY を割り当てて再実行してください（ssh -t）');
+      if (!canDisplayDeviceCode)
+        throw fail('NEEDS_TERMINAL', 'Cloudflare 本人認証に対話端末が必要です。SSH の TTY を割り当てて再実行してください（ssh -t）');
       notice('Cloudflare 本人認証を開始します。公式ページで本人確認と権限同意を行います');
       for (const line of describeOAuthScopes(sorted)) notice(`要求する権限 ${line}`);
       // A cancelled login can still create a profile, so cleanup must always run.
       loginStarted = true;
       try {
-        await runtime.run(
-          ['auth', 'login', '--device', '--no-browser', '--no-use-keyring', '--scopes', ...sorted],
-          { onDeviceCode: (device) => onDeviceCode({ ...device, scopes: sorted, scopeDescriptions: describeOAuthScopes(sorted) }), onDeviceStall: stall => notice(describeDeviceStall(stall)), deviceWaitMs, timeoutMs: LOGIN_TIMEOUT_MS, signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal },
-        );
+        await runtime.run(['auth', 'login', '--device', '--no-browser', '--no-use-keyring', '--scopes', ...sorted], {
+          onDeviceCode: device => onDeviceCode({ ...device, scopes: sorted, scopeDescriptions: describeOAuthScopes(sorted) }),
+          onDeviceStall: stall => notice(describeDeviceStall(stall)),
+          deviceWaitMs,
+          timeoutMs: LOGIN_TIMEOUT_MS,
+          signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal,
+        });
       } catch (error) {
-        if (stopSignal?.aborted) throw fail('INTERRUPTED', '中断要求により Cloudflare 認証を中止しました（子プロセスは終了済み）。再開するには codexia-bootstrap run を再実行してください');
-        throw fail('LOGIN_FAILED', 'Cloudflare 認証が完了しませんでした（期限切れ・中断・拒否のいずれか）。codexia-bootstrap run を再実行し、新しいコードで認証してください');
+        if (stopSignal?.aborted)
+          throw fail(
+            'INTERRUPTED',
+            '中断要求により Cloudflare 認証を中止しました（子プロセスは終了済み）。再開するには codexia-bootstrap run を再実行してください',
+          );
+        throw fail(
+          'LOGIN_FAILED',
+          'Cloudflare 認証が完了しませんでした（期限切れ・中断・拒否のいずれか）。codexia-bootstrap run を再実行し、新しいコードで認証してください',
+        );
       }
       verifyIdentity(await whoami(), sorted);
       authenticated = true;
@@ -636,7 +712,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       open();
       await requireAuthenticated();
       const accounts = await listAll(['accounts', 'list'], BEFORE_USE);
-      return accounts.map((account) => {
+      return accounts.map(account => {
         if (!isObject(account) || typeof account.id !== 'string' || !HEX32.test(account.id) || typeof account.name !== 'string') {
           throw fail('CF_RESULT_INVALID', 'Cloudflare のアカウント一覧が不正です');
         }
@@ -653,7 +729,7 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       if (typeof accountId !== 'string' || !HEX32.test(accountId)) throw fail('CF_ARGUMENT_INVALID', 'アカウントIDが不正です');
       await requireAuthenticated();
       const zones = await listAll(['zones', 'list', '--account-id', accountId], BEFORE_USE);
-      return zones.map((zone) => {
+      return zones.map(zone => {
         if (!isObject(zone) || typeof zone.id !== 'string' || !HEX32.test(zone.id) || typeof zone.name !== 'string') {
           throw fail('CF_RESULT_INVALID', 'Cloudflare のゾーン一覧が不正です');
         }
@@ -673,8 +749,11 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       if (typeof accountId !== 'string' || !HEX32.test(accountId)) throw fail('CF_ARGUMENT_INVALID', 'アカウントIDが不正です');
       await requireAuthenticated();
       const organization = await json(['zero-trust', 'organization', 'get'], { accountId, ...BEFORE_USE });
-      if (!isObject(organization) || typeof organization.auth_domain !== 'string' ||
-        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(organization.auth_domain)) {
+      if (
+        !isObject(organization) ||
+        typeof organization.auth_domain !== 'string' ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(organization.auth_domain)
+      ) {
         throw fail('CF_RESULT_INVALID', 'Zero Trust organizationの観測結果が不正です');
       }
       const match = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.cloudflareaccess\.com$/u.exec(organization.auth_domain.toLowerCase());
@@ -695,15 +774,25 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       await requireAuthenticated();
       const policies = await listAll(['zero-trust', 'access', 'policies', 'list'], { accountId, ...BEFORE_USE });
       return policies.map(policy => {
-        if (!isObject(policy) || typeof policy.id !== 'string' || !ACCESS_POLICY_ID.test(policy.id) ||
-          typeof policy.name !== 'string' || policy.name.length === 0 || policy.name.length > 256 ||
+        if (
+          !isObject(policy) ||
+          typeof policy.id !== 'string' ||
+          !ACCESS_POLICY_ID.test(policy.id) ||
+          typeof policy.name !== 'string' ||
+          policy.name.length === 0 ||
+          policy.name.length > 256 ||
           /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(policy.name) ||
           !['allow', 'deny', 'non_identity', 'bypass'].includes(policy.decision) ||
-          (policy.app_count !== undefined && (!Number.isSafeInteger(policy.app_count) || policy.app_count < 0))) {
+          (policy.app_count !== undefined && (!Number.isSafeInteger(policy.app_count) || policy.app_count < 0))
+        ) {
           throw fail('CF_RESULT_INVALID', 'Access policy一覧の観測結果が不正です');
         }
-        const identity = { id: policy.id, name: policy.name, decision: policy.decision,
-          appCount: Number.isSafeInteger(policy.app_count) ? policy.app_count : null };
+        const identity = {
+          id: policy.id,
+          name: policy.name,
+          decision: policy.decision,
+          appCount: Number.isSafeInteger(policy.app_count) ? policy.app_count : null,
+        };
         return policy.decision === 'allow' ? { ...identity, ...accessPolicyConditions(policy) } : identity;
       });
     },
@@ -716,19 +805,30 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
      */
     async getAccessPolicy(accountId, policyId) {
       open();
-      if (typeof accountId !== 'string' || !HEX32.test(accountId) ||
-        typeof policyId !== 'string' || !ACCESS_POLICY_ID.test(policyId)) {
+      if (typeof accountId !== 'string' || !HEX32.test(accountId) || typeof policyId !== 'string' || !ACCESS_POLICY_ID.test(policyId)) {
         throw fail('CF_ARGUMENT_INVALID', 'Access policyの指定が不正です');
       }
       await requireAuthenticated();
       const policy = await json(['zero-trust', 'access', 'policies', 'get', policyId], { accountId, ...BEFORE_USE });
-      if (!isObject(policy) || policy.id !== policyId || typeof policy.name !== 'string' || policy.name.length === 0 ||
-        policy.name.length > 256 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(policy.name) ||
-        policy.decision !== 'allow' || (policy.app_count !== undefined && (!Number.isSafeInteger(policy.app_count) || policy.app_count < 0))) {
+      if (
+        !isObject(policy) ||
+        policy.id !== policyId ||
+        typeof policy.name !== 'string' ||
+        policy.name.length === 0 ||
+        policy.name.length > 256 ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(policy.name) ||
+        policy.decision !== 'allow' ||
+        (policy.app_count !== undefined && (!Number.isSafeInteger(policy.app_count) || policy.app_count < 0))
+      ) {
         throw fail('CF_RESULT_INVALID', '選択した共有Allow policyの再観測結果が不正です');
       }
-      return { id: policy.id, name: policy.name, decision: policy.decision,
-        appCount: Number.isSafeInteger(policy.app_count) ? policy.app_count : null, ...accessPolicyConditions(policy) };
+      return {
+        id: policy.id,
+        name: policy.name,
+        decision: policy.decision,
+        appCount: Number.isSafeInteger(policy.app_count) ? policy.app_count : null,
+        ...accessPolicyConditions(policy),
+      };
     },
 
     /**
@@ -737,12 +837,12 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
      */
     async verifyTarget({ accountId, zoneId, hostnames }) {
       open();
-      if (!Array.isArray(hostnames) || hostnames.length === 0 || hostnames.some((h) => typeof h !== 'string')) {
+      if (!Array.isArray(hostnames) || hostnames.length === 0 || hostnames.some(h => typeof h !== 'string')) {
         throw fail('CF_ARGUMENT_INVALID', 'ホスト名の指定が不正です');
       }
       if (typeof zoneId !== 'string' || !HEX32.test(zoneId)) throw fail('CF_ARGUMENT_INVALID', 'ゾーンIDが不正です');
       const zones = await session.listZones(accountId);
-      const zone = zones.find((entry) => entry.id === zoneId);
+      const zone = zones.find(entry => entry.id === zoneId);
       if (!zone || (zone.accountId !== undefined && zone.accountId !== accountId)) {
         target = null;
         throw fail('TARGET_MISMATCH', '指定のゾーンが指定のアカウントに属していません');
@@ -778,9 +878,13 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       const name = `codexia-${repositoryId}-${zoneId.slice(0, 8)}-${role}`;
       const now = clock();
       const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId, ...BEFORE_USE });
-      const live = inventory.some((entry) => isObject(entry) && entry.name === name && (
-        entry.status !== 'expired' && (typeof entry.expires_on !== 'string' || Date.parse(entry.expires_on) > now.getTime())
-      ));
+      const live = inventory.some(
+        entry =>
+          isObject(entry) &&
+          entry.name === name &&
+          entry.status !== 'expired' &&
+          (typeof entry.expires_on !== 'string' || Date.parse(entry.expires_on) > now.getTime()),
+      );
       if (live) throw fail('TOKEN_EXISTS', `同名の未失効トークンが既にあります（${name}）。無断で失効せず停止します`);
 
       const expiresOn = new Date(Math.floor((now.getTime() + ttlMs) / 1000) * 1000);
@@ -812,33 +916,55 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       } catch {
         // The response was lost: the token id is unknown. Never delete another session's token by name; report it at close.
         lostIssues.push({ name, accountId, expiresIso });
-        throw fail('ISSUE_FAILED', `Cloudflare が ${name} の発行を確認できませんでした。残存トークンを確認してください（失効できない場合は期限 ${expiresIso} まで有効）`);
+        throw fail(
+          'ISSUE_FAILED',
+          `Cloudflare が ${name} の発行を確認できませんでした。残存トークンを確認してください（失効できない場合は期限 ${expiresIso} まで有効）`,
+        );
       }
       const createdId = isObject(created) && typeof created.id === 'string' && HEX32.test(created.id) ? created.id : null;
       const value = isObject(created) && typeof created.value === 'string' ? created.value : '';
       if (createdId === null) {
         lostIssues.push({ name, accountId, expiresIso });
-        throw fail('TOKEN_UNVERIFIED', `${name} の発行結果にトークンIDがなく、検証できません。残存トークンを確認してください（期限 ${expiresIso}）`);
+        throw fail(
+          'TOKEN_UNVERIFIED',
+          `${name} の発行結果にトークンIDがなく、検証できません。残存トークンを確認してください（期限 ${expiresIso}）`,
+        );
       }
       // From the moment the id is known the token is tracked, so every later failure (and close) can still revoke it.
-      const early = new CloudflareTokenHandle({ id: createdId, name, role, accountId, zoneId, expiresOn }, /^\S+$/.test(value) ? value : '');
+      const early = new CloudflareTokenHandle(
+        { id: createdId, name, role, accountId, zoneId, expiresOn },
+        /^\S+$/.test(value) ? value : '',
+      );
       issued.set(createdId, early);
       const stopUnverified = async (/** @type {string} */ reason) => {
         const outcome = await revoke(early);
-        throw fail('TOKEN_UNVERIFIED', outcome === 'REVOKED'
-          ? `${name} の${reason}を検証できず、失効を確認しました`
-          : `${name} の${reason}を検証できず、失効も確認できません（期限 ${expiresIso} まで有効な可能性。終了時に再試行します）`);
+        throw fail(
+          'TOKEN_UNVERIFIED',
+          outcome === 'REVOKED'
+            ? `${name} の${reason}を検証できず、失効を確認しました`
+            : `${name} の${reason}を検証できず、失効も確認できません（期限 ${expiresIso} まで有効な可能性。終了時に再試行します）`,
+        );
       };
-      const receiptOk = value.length > 0 && /^\S+$/.test(value) && created.name === name &&
-        created.status === 'active' && typeof created.expires_on === 'string' && Date.parse(created.expires_on) === expiresOn.getTime() &&
+      const receiptOk =
+        value.length > 0 &&
+        /^\S+$/.test(value) &&
+        created.name === name &&
+        created.status === 'active' &&
+        typeof created.expires_on === 'string' &&
+        Date.parse(created.expires_on) === expiresOn.getTime() &&
         policiesMatch(created.policies, expected);
       if (!receiptOk) await stopUnverified('発行結果');
       const id = createdId;
 
       try {
         const verified = await json(['accounts', 'tokens', 'verify'], { token: value, accountId, ...BEFORE_USE });
-        if (!isObject(verified) || verified.id !== id || verified.status !== 'active' ||
-          typeof verified.expires_on !== 'string' || Date.parse(verified.expires_on) !== expiresOn.getTime()) {
+        if (
+          !isObject(verified) ||
+          verified.id !== id ||
+          verified.status !== 'active' ||
+          typeof verified.expires_on !== 'string' ||
+          Date.parse(verified.expires_on) !== expiresOn.getTime()
+        ) {
           await stopUnverified('有効性');
         }
       } catch (error) {
@@ -847,9 +973,15 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       }
       try {
         const metadata = await json(['accounts', 'tokens', 'get', id], { accountId, ...BEFORE_USE });
-        if (!isObject(metadata) || metadata.id !== id || metadata.name !== name || metadata.status !== 'active' ||
-          typeof metadata.expires_on !== 'string' || Date.parse(metadata.expires_on) !== expiresOn.getTime() ||
-          !policiesMatch(metadata.policies, expected)) {
+        if (
+          !isObject(metadata) ||
+          metadata.id !== id ||
+          metadata.name !== name ||
+          metadata.status !== 'active' ||
+          typeof metadata.expires_on !== 'string' ||
+          Date.parse(metadata.expires_on) !== expiresOn.getTime() ||
+          !policiesMatch(metadata.policies, expected)
+        ) {
           await stopUnverified('権限・期限');
         }
       } catch (error) {
@@ -908,9 +1040,19 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       const now = clock().getTime();
       const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId: target.accountId });
       return inventory
-        .filter((entry) => isObject(entry) && typeof entry.name === 'string' && entry.name.startsWith(prefix) &&
-          entry.status !== 'expired' && (typeof entry.expires_on !== 'string' || Date.parse(entry.expires_on) > now))
-        .map((entry) => ({ id: String(entry.id), name: String(entry.name), expiresOn: typeof entry.expires_on === 'string' ? entry.expires_on : undefined }));
+        .filter(
+          entry =>
+            isObject(entry) &&
+            typeof entry.name === 'string' &&
+            entry.name.startsWith(prefix) &&
+            entry.status !== 'expired' &&
+            (typeof entry.expires_on !== 'string' || Date.parse(entry.expires_on) > now),
+        )
+        .map(entry => ({
+          id: String(entry.id),
+          name: String(entry.name),
+          expiresOn: typeof entry.expires_on === 'string' ? entry.expires_on : undefined,
+        }));
     },
 
     /**
@@ -938,11 +1080,16 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
         for (const lost of lostIssues) {
           unknown.push(`${lost.name}(id不明)`);
           try {
-            const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId: lost.accountId, ...UNINTERRUPTIBLE });
-            const found = inventory.filter((entry) => isObject(entry) && entry.name === lost.name && entry.status !== 'expired');
-            notice(found.length
-              ? `発行応答を失ったトークンが残存している可能性があります: ${found.map((entry) => String(entry.id)).join(', ')}（無断で削除しません。期限 ${lost.expiresIso}）`
-              : `発行応答を失ったトークンの残存は一覧で見つかりませんでした: ${lost.name}（確定ではありません。期限 ${lost.expiresIso}）`);
+            const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], {
+              accountId: lost.accountId,
+              ...UNINTERRUPTIBLE,
+            });
+            const found = inventory.filter(entry => isObject(entry) && entry.name === lost.name && entry.status !== 'expired');
+            notice(
+              found.length
+                ? `発行応答を失ったトークンが残存している可能性があります: ${found.map(entry => String(entry.id)).join(', ')}（無断で削除しません。期限 ${lost.expiresIso}）`
+                : `発行応答を失ったトークンの残存は一覧で見つかりませんでした: ${lost.name}（確定ではありません。期限 ${lost.expiresIso}）`,
+            );
           } catch {
             notice(`発行応答を失ったトークンの残存を確認できません: ${lost.name}（期限 ${lost.expiresIso} まで有効な可能性）`);
           }
@@ -964,7 +1111,17 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
     },
   };
   // Every operation is tracked so that close() can stop new work, abort what is interruptible and wait for the rest.
-  for (const name of /** @type {const} */ (['login', 'isAuthenticated', 'listAccounts', 'listZones', 'verifyTarget', 'issue', 'status', 'assertUsable', 'residual'])) {
+  for (const name of /** @type {const} */ ([
+    'login',
+    'isAuthenticated',
+    'listAccounts',
+    'listZones',
+    'verifyTarget',
+    'issue',
+    'status',
+    'assertUsable',
+    'residual',
+  ])) {
     const original = /** @type {(...args: any[]) => Promise<any>} */ (/** @type {any} */ (session)[name]);
     /** @type {any} */ (session)[name] = (/** @type {any[]} */ ...args) => {
       let pending;
@@ -974,7 +1131,11 @@ export function createCloudflareSession({ runtime, repositoryId, approve, notice
       } catch (error) {
         return Promise.reject(error);
       }
-      const settled = pending.catch(() => {}).then(() => { inflight.delete(settled); });
+      const settled = pending
+        .catch(() => {})
+        .then(() => {
+          inflight.delete(settled);
+        });
       inflight.add(settled);
       return pending;
     };

@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { digestEvidence } from './evidence-digest.mjs';
 import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
-import { assertFrontendIdentity, assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
 import { compareComponentVersions } from '../../release/components/version.mjs';
+import { assertFrontendIdentity, assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
+import { digestEvidence } from './evidence-digest.mjs';
 import { assertFreshObservationTime, createDeploymentPlan } from './plan.mjs';
 
 const rawHash = /^[a-f0-9]{64}$/u;
 const taggedHash = /^sha256:[a-f0-9]{64}$/u;
+
 import { actionsRepository, assertBackendImageDigest } from '../../github/repository.mjs';
+
 const unknown = { M: 'unknown', H: 'unknown', D: 'unknown', A: 'unknown', B: 'unknown', F: 'unknown', T: 'unknown' };
-const hash = value => value == null ? null : digestEvidence(value);
+const hash = value => (value == null ? null : digestEvidence(value));
 const fields = ['format', 'sourceSha', 'version', 'profile', 'apiEpoch', 'deploymentConfigIdentity', 'deploymentConfigMode'];
 
 // A public Backend identity is legitimate only where the host observation says an API writer exists: a running
 // writer, or a residual API slot whose database is verified absent. Every entry that reads the edge uses this one rule.
-export const backendExpectedByHost = host => host?.backend?.state === 'running' ||
-  (host?.backend?.databaseAbsent === true && host.topology?.containers?.['codexia-api'] === true);
+export const backendExpectedByHost = host =>
+  host?.backend?.state === 'running' || (host?.backend?.databaseAbsent === true && host.topology?.containers?.['codexia-api'] === true);
 
 function frontendIdentity(value) {
   assertFrontendIdentity(value);
@@ -30,26 +32,34 @@ function candidateIdentity(backend, frontend, authSchemas, context) {
   assert.equal(identity.profile, 'full');
   assertBackendImageDigest(backend.image, context.repository);
   assert.equal(identity.apiEpoch, ui.apiEpoch, 'Candidate artifacts do not form a compatible Full pair');
-  if (context.configIdentity !== undefined &&
-      (ui.deploymentConfigIdentity !== context.configIdentity ||
-        !['repository', 'candidate'].includes(ui.deploymentConfigMode))) {
+  if (
+    context.configIdentity !== undefined &&
+    (ui.deploymentConfigIdentity !== context.configIdentity || !['repository', 'candidate'].includes(ui.deploymentConfigMode))
+  ) {
     throw new Error('Candidate frontend is not certified for the protected repository configuration');
   }
-  assert.ok(Array.isArray(authSchemas) && authSchemas.length > 0 &&
-    authSchemas.every(value => taggedHash.test(value)), 'Candidate auth schema contract is missing');
+  assert.ok(
+    Array.isArray(authSchemas) && authSchemas.length > 0 && authSchemas.every(value => taggedHash.test(value)),
+    'Candidate auth schema contract is missing',
+  );
   assert.ok(rawHash.test(frontend.artifactDigest ?? ''), 'Invalid candidate frontend archive digest');
   return { backend: identity, image: backend.image, frontend: ui, authSchemas: [...new Set(authSchemas)].sort() };
 }
 
 export function publicFrontendEvidence(value) {
   if (!value) return null;
-  const { format, sourceSha, version, profile, apiEpoch,
-    deploymentConfigIdentity, deploymentConfigMode } = assertFrontendIdentity(value);
+  const { format, sourceSha, version, profile, apiEpoch, deploymentConfigIdentity, deploymentConfigMode } = assertFrontendIdentity(value);
   assert.equal(profile, 'full');
   // The exact archive digest or immutable Worker deployment binds these
   // public settings. Keep only release identity fields in the plan evidence.
-  return { format, sourceSha, version, profile, apiEpoch,
-    ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }) };
+  return {
+    format,
+    sourceSha,
+    version,
+    profile,
+    apiEpoch,
+    ...(deploymentConfigIdentity === undefined ? {} : { deploymentConfigIdentity, deploymentConfigMode }),
+  };
 }
 
 function stateDatabase(database, target, intent, installedFingerprint = null) {
@@ -61,15 +71,20 @@ function stateDatabase(database, target, intent, installedFingerprint = null) {
   // exact database and image; without it the database is an unexplained, unconverged state and nothing runs.
   if (database.state === 'unconverged') {
     const { bootstrapIntent: recorded } = database;
-    return recorded && recorded.clusterId === database.clusterId && recorded.databaseOid === database.databaseOid &&
-      recorded.image === target.image ? 'pristine' : 'incompatible';
+    return recorded &&
+      recorded.clusterId === database.clusterId &&
+      recorded.databaseOid === database.databaseOid &&
+      recorded.image === target.image
+      ? 'pristine'
+      : 'incompatible';
   }
   if (database.state !== 'initialized') return 'unknown';
   assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
   // The database is compatible with the target, or is exactly the certified release the installed writer runs, so
   // that the difference is a schema change to approve rather than an unknown database.
   return database.schemaFingerprint === target.backend.migrationFingerprint || database.schemaFingerprint === installedFingerprint
-    ? 'compatible' : 'incompatible';
+    ? 'compatible'
+    : 'incompatible';
 }
 
 /**
@@ -84,16 +99,27 @@ function deriveHost(host, intent, target, ctx) {
   state.M = host.M;
   state.H = host.H;
   const held = host.backend?.state === 'held' && host.transaction?.phase === 'pending' && host.transaction.schemaChange;
-  state.D = stateDatabase(host.database, target, intent,
-    host.backend?.state === 'running' ? host.backend.writer?.identity?.migrationFingerprint ?? null : held ? held.from : null);
+  state.D = stateDatabase(
+    host.database,
+    target,
+    intent,
+    host.backend?.state === 'running' ? (host.backend.writer?.identity?.migrationFingerprint ?? null) : held ? held.from : null,
+  );
   state.A = host.database?.authState ?? 'unknown';
   // Only a trusted host observation of a missing database can establish this
   // fresh install; old DB-bound owner state cannot be used as an identity.
   if (intent === 'install' && state.D === 'absent') state.A = 'absent';
   // Only the producer's own phases are admitted; an unknown record is not a resumable one.
   const phase = host.transaction?.phase;
-  state.T = !host.transaction ? 'none' : held ? 'held' : ['recovering', 'pending'].includes(phase) ? 'recover'
-    : phase === 'committed' ? 'resume' : 'unknown';
+  state.T = !host.transaction
+    ? 'none'
+    : held
+      ? 'held'
+      : ['recovering', 'pending'].includes(phase)
+        ? 'recover'
+        : phase === 'committed'
+          ? 'resume'
+          : 'unknown';
   // A held schema change is resumed on the ordinary update path, and only for the exact release it was approved for.
   if (held && held.target !== target.backend.migrationFingerprint) blockers.push('held-schema-change-mismatch');
   if (state.T !== 'none' && state.T !== 'held') blockers.push('recovery-plan-required');
@@ -107,7 +133,8 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
   if (installed?.state === 'running' || heldRelease) {
     // A held writer is stopped: its release is the certified prior release the interrupted transaction retained.
     const writer = heldRelease
-      ? { image: installed.priorImage, identity: installedCertificate?.identity, authMode: 'better-auth' } : installed.writer;
+      ? { image: installed.priorImage, identity: installedCertificate?.identity, authMode: 'better-auth' }
+      : installed.writer;
     if (heldRelease && !installedCertificate) {
       blockers.push('unverified-installed-backend-publication');
       state.B = 'unknown';
@@ -116,15 +143,18 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
     const identity = validateBackendIdentity(writer.identity);
     assert.equal(identity.profile, 'full');
     assertBackendImageDigest(writer.image, context.repository);
-    if (!installedCertificate || installedCertificate.image !== writer.image ||
-        !isDeepStrictEqual(installedCertificate.identity, identity)) {
+    if (
+      !installedCertificate ||
+      installedCertificate.image !== writer.image ||
+      !isDeepStrictEqual(installedCertificate.identity, identity)
+    ) {
       blockers.push('unverified-installed-backend-publication');
     }
     if (writer.image !== target.image) {
       changeAxes.push('backend');
       // A different image of the same source is not a release the ordinary admission accepts.
-      if (target.backend.sourceSha === identity.sourceSha ||
-          compareComponentVersions(target.backend.version, identity.version) <= 0) blockers.push('stale-backend-candidate');
+      if (target.backend.sourceSha === identity.sourceSha || compareComponentVersions(target.backend.version, identity.version) <= 0)
+        blockers.push('stale-backend-candidate');
     }
     if (identity.apiEpoch !== target.backend.apiEpoch) changeAxes.push('api-epoch');
     if (identity.persistenceFormat !== target.backend.persistenceFormat) {
@@ -136,19 +166,29 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
     if (heldRelease) {
       // Publication is closed, so the public identity cannot be read; the retained prior release stands in for it.
       if (identity.migrationFingerprint !== host.transaction?.schemaChange?.from) blockers.push('unverified-installed-backend-publication');
-      state.B = identity.apiEpoch === target.backend.apiEpoch && identity.persistenceFormat === target.backend.persistenceFormat
-        ? 'held' : 'incompatible';
+      state.B =
+        identity.apiEpoch === target.backend.apiEpoch && identity.persistenceFormat === target.backend.persistenceFormat
+          ? 'held'
+          : 'incompatible';
       return;
     }
     const publicIdentity = edge?.backend;
-    if (!publicIdentity || publicIdentity.apiEpoch !== identity.apiEpoch || publicIdentity.version !== identity.version ||
-        publicIdentity.profile !== identity.profile) {
+    if (
+      !publicIdentity ||
+      publicIdentity.apiEpoch !== identity.apiEpoch ||
+      publicIdentity.version !== identity.version ||
+      publicIdentity.profile !== identity.profile
+    ) {
       state.B = 'unknown';
     } else {
       if (!publicIdentity.standaloneOAuth) changeAxes.push('oauth-contract');
-      state.B = identity.apiEpoch === target.backend.apiEpoch &&
+      state.B =
+        identity.apiEpoch === target.backend.apiEpoch &&
         identity.persistenceFormat === target.backend.persistenceFormat &&
-        writer.authMode === 'better-auth' && publicIdentity.standaloneOAuth ? 'compatible' : 'incompatible';
+        writer.authMode === 'better-auth' &&
+        publicIdentity.standaloneOAuth
+          ? 'compatible'
+          : 'incompatible';
     }
   } else if (['absent', 'setup', 'fault'].includes(installed?.state)) {
     state.B = installed.state;
@@ -159,8 +199,8 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
 function deriveDatabaseAndAuth(host, target, ctx) {
   const { state, changeAxes } = ctx;
   const database = host.database;
-  if (database?.state === 'initialized' &&
-      database.schemaFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host)) changeAxes.push('sql-ledger');
+  if (database?.state === 'initialized' && database.schemaFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host))
+    changeAxes.push('sql-ledger');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
   if (['ready', 'pending', 'unprepared', 'recovery'].includes(state.A)) {
     if (!taggedHash.test(database.authSchemaSha256 ?? '')) {
@@ -197,9 +237,13 @@ function deriveFrontend(edge, target, ctx) {
 }
 
 // The local R4 connector completion and the next preflight must use the same publication evidence.
-export const r4PublicationReady = (host, edge) => host?.H === 'ready' &&
-  host.topology?.systemUnits?.gateState === 'closed' && host.backend?.state === 'absent' &&
-  edge?.routesReady === true && edge.publicProtocolEnabled === false && edge.backend === null;
+export const r4PublicationReady = (host, edge) =>
+  host?.H === 'ready' &&
+  host.topology?.systemUnits?.gateState === 'closed' &&
+  host.backend?.state === 'absent' &&
+  edge?.routesReady === true &&
+  edge.publicProtocolEnabled === false &&
+  edge.backend === null;
 
 // Continuations that must be proven against the live database and recovery record:
 // a protected restoration and an interrupted fresh installation. Neither is inferred from state alone.
@@ -207,39 +251,64 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   const { state, blockers } = ctx;
   const database = host?.database;
   const recovery = host?.recovery;
-  const restored = Boolean(intent === 'restore' && recovery && state.D === 'compatible' && state.A === 'ready' &&
-    rawHash.test(recovery.evidenceSha256 ?? '') &&
-    isDeepStrictEqual(recovery.release, {
-      image: target.image,
-      sourceSha: target.backend.sourceSha,
-      frontendArtifactSha256: candidateFrontend.artifactDigest,
-    }) &&
-    window !== null && isDeepStrictEqual(recovery.window, window));
+  const restored = Boolean(
+    intent === 'restore' &&
+      recovery &&
+      state.D === 'compatible' &&
+      state.A === 'ready' &&
+      rawHash.test(recovery.evidenceSha256 ?? '') &&
+      isDeepStrictEqual(recovery.release, {
+        image: target.image,
+        sourceSha: target.backend.sourceSha,
+        frontendArtifactSha256: candidateFrontend.artifactDigest,
+      }) &&
+      window !== null &&
+      isDeepStrictEqual(recovery.window, window),
+  );
   const bootstrapIntent = database?.bootstrapIntent;
-  const matchesFreshInstallation = Boolean(bootstrapIntent &&
-    typeof database.clusterId === 'string' && /^[1-9][0-9]{0,19}$/u.test(database.clusterId) &&
-    typeof database.databaseOid === 'string' && /^[1-9][0-9]{0,9}$/u.test(database.databaseOid) &&
-    bootstrapIntent.clusterId === database.clusterId && bootstrapIntent.databaseOid === database.databaseOid &&
-    bootstrapIntent.image === target.image);
-  if (intent === 'install' && state.B === 'absent' && state.A === 'ready' &&
-      state.F === 'compatible' && !matchesFreshInstallation) {
+  const matchesFreshInstallation = Boolean(
+    bootstrapIntent &&
+      typeof database.clusterId === 'string' &&
+      /^[1-9][0-9]{0,19}$/u.test(database.clusterId) &&
+      typeof database.databaseOid === 'string' &&
+      /^[1-9][0-9]{0,9}$/u.test(database.databaseOid) &&
+      bootstrapIntent.clusterId === database.clusterId &&
+      bootstrapIntent.databaseOid === database.databaseOid &&
+      bootstrapIntent.image === target.image,
+  );
+  if (intent === 'install' && state.B === 'absent' && state.A === 'ready' && state.F === 'compatible' && !matchesFreshInstallation) {
     blockers.push('unverified-fresh-installation');
   }
-  if (host?.database?.state === 'initialized' && host.backend?.state === 'running' &&
-      host.backend.writer.identity.migrationFingerprint !== host.database.schemaFingerprint) {
+  if (
+    host?.database?.state === 'initialized' &&
+    host.backend?.state === 'running' &&
+    host.backend.writer.identity.migrationFingerprint !== host.database.schemaFingerprint
+  ) {
     blockers.push('writer-ledger-identity-mismatch');
   }
   // A connector may be healthy locally while its protected route is still unconverged.
   // Only the certified, pre-grant installation may return to the remaining R4 work.
-  if (intent === 'install' && state.H === 'ready' && state.D === 'compatible' &&
-      state.A === 'pending' && state.B === 'absent' && state.T === 'none' &&
-      database?.setupImage === target.image && host.topology?.hostReadyExceptConnector === true &&
-      !r4PublicationReady(host, edge)) {
+  if (
+    intent === 'install' &&
+    state.H === 'ready' &&
+    state.D === 'compatible' &&
+    state.A === 'pending' &&
+    state.B === 'absent' &&
+    state.T === 'none' &&
+    database?.setupImage === target.image &&
+    host.topology?.hostReadyExceptConnector === true &&
+    !r4PublicationReady(host, edge)
+  ) {
     const checkpoint = database.ownerSetupCheckpoint;
-    if (state.F === 'absent' && host.topology.systemUnits?.gateState === 'closed' &&
-        edge?.backend === null && edge.publicProtocolEnabled !== true &&
-        checkpoint?.grantBindingSha256 === null && checkpoint.pendingHandoff === false &&
-        checkpoint.encryptedHandoffPresent === false) {
+    if (
+      state.F === 'absent' &&
+      host.topology.systemUnits?.gateState === 'closed' &&
+      edge?.backend === null &&
+      edge.publicProtocolEnabled !== true &&
+      checkpoint?.grantBindingSha256 === null &&
+      checkpoint.pendingHandoff === false &&
+      checkpoint.encryptedHandoffPresent === false
+    ) {
       ctx.changeAxes.push('infrastructure');
     } else {
       blockers.push('unverified-bootstrap-publication');
@@ -248,30 +317,53 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   const emptyAuthResume = database?.emptyAuthSchema === true;
   // The R4 base and Auth stages precede connector installation on a fresh VM.
   const hostReady = state.H === 'ready' || (state.H === 'partial' && host.topology?.hostReadyExceptConnector === true);
-  const bootstrapResume = intent === 'install' && hostReady && state.D === 'compatible' &&
-    state.A === 'absent' && state.B === 'absent' && state.T === 'none' && matchesFreshInstallation &&
+  const bootstrapResume =
+    intent === 'install' &&
+    hostReady &&
+    state.D === 'compatible' &&
+    state.A === 'absent' &&
+    state.B === 'absent' &&
+    state.T === 'none' &&
+    matchesFreshInstallation &&
     (emptyAuthResume || database.emptyAuthSchema === undefined);
   return {
     restored,
     ...(restored ? { recoveryOperationId: recovery.operationId } : {}),
-    ...(bootstrapResume ? { bootstrapResume: {
-      ...(emptyAuthResume ? { checkpoint: 'empty-auth-schema' } : {}),
-      clusterId: database.clusterId, databaseOid: database.databaseOid, image: target.image,
-      migrationFingerprint: target.backend.migrationFingerprint,
-    } } : {}),
+    ...(bootstrapResume
+      ? {
+          bootstrapResume: {
+            ...(emptyAuthResume ? { checkpoint: 'empty-auth-schema' } : {}),
+            clusterId: database.clusterId,
+            databaseOid: database.databaseOid,
+            image: target.image,
+            migrationFingerprint: target.backend.migrationFingerprint,
+          },
+        }
+      : {}),
   };
 }
 
 // Digests of redacted evidence only; no credential or raw response is bound.
 function bindEvidence({ host, edge, hostPinSha256, installedCertificate, backupSha256 }) {
   return {
-    environment: 'codexia-production', hostPinSha256,
-    hostId: host?.hostId ?? null, databaseSha256: hash(host?.database),
-    authSha256: hash(host?.database ? { state: host.database.authState, schema: host.database.authSchemaSha256 ?? null,
-      owner: host.database.ownerBindingSha256 ?? null, settings: host.database.settingsSha256 ?? null } : null),
+    environment: 'codexia-production',
+    hostPinSha256,
+    hostId: host?.hostId ?? null,
+    databaseSha256: hash(host?.database),
+    authSha256: hash(
+      host?.database
+        ? {
+            state: host.database.authState,
+            schema: host.database.authSchemaSha256 ?? null,
+            owner: host.database.ownerBindingSha256 ?? null,
+            settings: host.database.settingsSha256 ?? null,
+          }
+        : null,
+    ),
     backendSha256: hash(host ? { observed: host.backend, publication: hash(installedCertificate) } : null),
-    frontendSha256: hash(edge ? { state: edge.frontendState, deployment: edge.deployment,
-      identity: publicFrontendEvidence(edge.frontend) } : null),
+    frontendSha256: hash(
+      edge ? { state: edge.frontendState, deployment: edge.deployment, identity: publicFrontendEvidence(edge.frontend) } : null,
+    ),
     ingressSha256: hash(edge ? { origin: edge.origin, ingressDigest: edge.ingressDigest } : null),
     transactionSha256: host ? digestEvidence(host.transaction) : null,
     infrastructureSha256: host ? digestEvidence({ state: host.H, topology: host.topology }) : null,
@@ -281,35 +373,66 @@ function bindEvidence({ host, edge, hostPinSha256, installedCertificate, backupS
 
 function planEvidence({ host, edge, installedCertificate, target, candidateBackend, candidateFrontend }) {
   return {
-    host, edge: edge ? { observedAt: edge.observedAt, origin: edge.origin, deployment: edge.deployment,
-      ingressDigest: edge.ingressDigest, frontendState: edge.frontendState,
-      routesReady: edge.routesReady, publicProtocolEnabled: edge.publicProtocolEnabled,
-      frontend: publicFrontendEvidence(edge.frontend), backend: edge.backend } : null,
+    host,
+    edge: edge
+      ? {
+          observedAt: edge.observedAt,
+          origin: edge.origin,
+          deployment: edge.deployment,
+          ingressDigest: edge.ingressDigest,
+          frontendState: edge.frontendState,
+          routesReady: edge.routesReady,
+          publicProtocolEnabled: edge.publicProtocolEnabled,
+          frontend: publicFrontendEvidence(edge.frontend),
+          backend: edge.backend,
+        }
+      : null,
     sourceBackendCertificateSha256: hash(installedCertificate),
-    candidate: { backendImage: target.image, backendIdentity: target.backend,
-      backendVerifiedMainSha: candidateBackend.verifiedMainSha, frontend: publicFrontendEvidence(target.frontend),
-      frontendRunId: candidateFrontend.runId, frontendVerifyRunId: candidateFrontend.verifyRunId,
-      frontendArtifactId: candidateFrontend.artifactId, authSchemas: target.authSchemas },
+    candidate: {
+      backendImage: target.image,
+      backendIdentity: target.backend,
+      backendVerifiedMainSha: candidateBackend.verifiedMainSha,
+      frontend: publicFrontendEvidence(target.frontend),
+      frontendRunId: candidateFrontend.runId,
+      frontendVerifyRunId: candidateFrontend.verifyRunId,
+      frontendArtifactId: candidateFrontend.artifactId,
+      authSchemas: target.authSchemas,
+    },
   };
 }
 
 // Called only with observations from the protected Ansible/Cloudflare readers
 // and authenticated publication/artifact verification. Never accept an operator-
 // supplied state, certificate body, digest-only backup claim or transition.
-export function planFromObservations({ host, edge, hostPinSha256, candidateBackend,
-  candidateFrontend, authSchemas, priorBackend = null, intent, window = null,
-  preservationReceipt = null, now = new Date(), context }) {
+export function planFromObservations({
+  host,
+  edge,
+  hostPinSha256,
+  candidateBackend,
+  candidateFrontend,
+  authSchemas,
+  priorBackend = null,
+  intent,
+  window = null,
+  preservationReceipt = null,
+  now = new Date(),
+  context,
+}) {
   assert.ok(context?.repository && context.repositoryId && context.ownerId, 'The deployment target must be explicit');
   assert.ok(rawHash.test(hostPinSha256));
   const installed = host?.backend;
-  const installedCertificate = installed?.state === 'running' && installed.writer.image === candidateBackend.image
-    ? candidateBackend : priorBackend;
+  const installedCertificate =
+    installed?.state === 'running' && installed.writer.image === candidateBackend.image ? candidateBackend : priorBackend;
   const targetIdentity = candidateIdentity(candidateBackend, candidateFrontend, authSchemas, context);
   const target = {
     backendCertificateSha256: digestEvidence(candidateBackend),
     frontendArtifactSha256: candidateFrontend.artifactDigest,
-    identitySha256: digestEvidence({ backend: targetIdentity.backend, image: targetIdentity.image,
-      frontend: publicFrontendEvidence(targetIdentity.frontend), authSchemas: targetIdentity.authSchemas }),
+    identitySha256: digestEvidence({
+      backend: targetIdentity.backend,
+      image: targetIdentity.image,
+      frontend: publicFrontendEvidence(targetIdentity.frontend),
+      authSchemas: targetIdentity.authSchemas,
+    }),
   };
   const ctx = { state: { ...unknown }, changeAxes: [], blockers: [] };
   const { state, changeAxes, blockers } = ctx;
@@ -319,19 +442,29 @@ export function planFromObservations({ host, edge, hostPinSha256, candidateBacke
     deriveDatabaseAndAuth(host, targetIdentity, ctx);
   }
   const frontendAdmission = deriveFrontend(edge, targetIdentity, ctx);
-  const times = [host, edge].filter(value => value != null)
-    .map(value => assertFreshObservationTime(value.observedAt, { now }));
+  const times = [host, edge].filter(value => value != null).map(value => assertFreshObservationTime(value.observedAt, { now }));
   const observedAt = times.length ? new Date(Math.min(...times)).toISOString() : now.toISOString();
   const continuation = deriveContinuations(host, edge, intent, window, targetIdentity, candidateFrontend, ctx);
   const { restored, ...continuationFields } = continuation;
   const observation = {
-    state, observedAt, frontendAdmission, changeAxes: [...new Set(changeAxes)], ...continuationFields,
-    binding: bindEvidence({ host, edge, hostPinSha256, installedCertificate,
+    state,
+    observedAt,
+    frontendAdmission,
+    changeAxes: [...new Set(changeAxes)],
+    ...continuationFields,
+    binding: bindEvidence({
+      host,
+      edge,
+      hostPinSha256,
+      installedCertificate,
       // Only an authenticated preservation receipt can be supplied by the owning
       // recovery adapter. A request hash is not a receipt.
-      backupSha256: restored ? host.recovery.evidenceSha256 : hash(preservationReceipt) }),
+      backupSha256: restored ? host.recovery.evidenceSha256 : hash(preservationReceipt),
+    }),
   };
   const result = createDeploymentPlan({ observation, target, intent, window, now, evidenceBlockers: blockers });
-  return { ...result, evidence: planEvidence({ host, edge, installedCertificate, target: targetIdentity,
-    candidateBackend, candidateFrontend }) };
+  return {
+    ...result,
+    evidence: planEvidence({ host, edge, installedCertificate, target: targetIdentity, candidateBackend, candidateFrontend }),
+  };
 }

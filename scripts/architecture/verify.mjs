@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { THREAGILE_IMAGE } from './constants.mjs';
 import {
   assertNoPublicSecrets,
   LIKEC4_GENERATOR,
@@ -12,12 +13,11 @@ import {
   LIKEC4_VERSION,
   REQUIRED_RISK_CHECK_IDS,
   REQUIRED_RISK_IDS,
+  validateArchitectureView,
   validateLikeC4Export,
   validateThreatModelCheckIds,
   validateThreatRisks,
-  validateArchitectureView,
 } from './contract.mjs';
-import { THREAGILE_IMAGE } from './constants.mjs';
 export const THREAT_MODEL_PATH = 'docs/architecture/threagile/model.yaml';
 export const THREAT_MODEL_DOC_PATH = 'docs/architecture/THREAT-MODEL.sdoc';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -52,25 +52,39 @@ function runThreagile(dockerBin, modelFile, outputDirectory) {
   // rather than the non-root UID baked into the pinned Threagile image.
   const uid = process.getuid?.();
   const gid = process.getgid?.();
-  assert.ok(Number.isSafeInteger(uid) && Number.isSafeInteger(gid),
-    'Threagile requires a Unix host UID/GID for private evidence mounts');
-  return run(dockerBin, [
-    'run', '--rm', '--network', 'none', '--read-only',
-    '--user', `${uid}:${gid}`,
-    '--tmpfs', '/tmp:rw,nosuid,nodev,size=64m',
-    '--mount', `type=bind,src=${resolve(modelFile)},dst=/model.yaml,readonly`,
-    '--mount', `type=bind,src=${resolve(outputDirectory)},dst=/output`,
-    THREAGILE_IMAGE,
-    '-model', '/model.yaml', '-output', '/output',
-    '-generate-report-pdf=false',
-    '-generate-risks-excel=false',
-    '-generate-tags-excel=false',
-    '-generate-data-flow-diagram=false',
-    '-generate-data-asset-diagram=false',
-    '-generate-risks-json=true',
-    '-generate-stats-json=true',
-    '-generate-technical-assets-json=true',
-  ], { timeout: DOCKER_TIMEOUT });
+  assert.ok(Number.isSafeInteger(uid) && Number.isSafeInteger(gid), 'Threagile requires a Unix host UID/GID for private evidence mounts');
+  return run(
+    dockerBin,
+    [
+      'run',
+      '--rm',
+      '--network',
+      'none',
+      '--read-only',
+      '--user',
+      `${uid}:${gid}`,
+      '--tmpfs',
+      '/tmp:rw,nosuid,nodev,size=64m',
+      '--mount',
+      `type=bind,src=${resolve(modelFile)},dst=/model.yaml,readonly`,
+      '--mount',
+      `type=bind,src=${resolve(outputDirectory)},dst=/output`,
+      THREAGILE_IMAGE,
+      '-model',
+      '/model.yaml',
+      '-output',
+      '/output',
+      '-generate-report-pdf=false',
+      '-generate-risks-excel=false',
+      '-generate-tags-excel=false',
+      '-generate-data-flow-diagram=false',
+      '-generate-data-asset-diagram=false',
+      '-generate-risks-json=true',
+      '-generate-stats-json=true',
+      '-generate-technical-assets-json=true',
+    ],
+    { timeout: DOCKER_TIMEOUT },
+  );
 }
 
 /** @param {string} label @param {() => unknown} action @param {RegExp} expected */
@@ -92,8 +106,10 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
   const dockerBin = options.dockerBin ?? process.env.DOCKER_BIN ?? 'docker';
   const evidence = resolve(evidenceDirectory);
   const evidenceRelativeToRoot = relative(root, evidence);
-  assert.ok(evidenceRelativeToRoot && (evidenceRelativeToRoot.startsWith('..') || isAbsolute(evidenceRelativeToRoot)),
-    'Architecture evidence output must be outside the repository');
+  assert.ok(
+    evidenceRelativeToRoot && (evidenceRelativeToRoot.startsWith('..') || isAbsolute(evidenceRelativeToRoot)),
+    'Architecture evidence output must be outside the repository',
+  );
 
   const sourceSha = run('git', ['rev-parse', 'HEAD'], { cwd: root }).trim();
   assert.match(sourceSha, /^[a-f0-9]{40}$/u, 'Expected an exact checked-out source SHA');
@@ -119,10 +135,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
   const temp = await mkdtemp(join(process.env.TMPDIR || '/tmp', 'codexia-architecture-g5-'));
   try {
     const exportFile = join(temp, 'likec4-export.json');
-    run(likec4Bin, [
-      'export', 'json', '--pretty', '--skip-layout', '-o', exportFile,
-      join(root, 'docs/architecture/likec4'),
-    ]);
+    run(likec4Bin, ['export', 'json', '--pretty', '--skip-layout', '-o', exportFile, join(root, 'docs/architecture/likec4')]);
 
     const modelExport = JSON.parse(await readFile(exportFile, 'utf8'));
     validateLikeC4Export(modelExport);
@@ -139,39 +152,38 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
     const injectedExport = join(temp, 'invalid-boundary.json');
     run(likec4Bin, ['export', 'json', '--pretty', '--skip-layout', '-o', injectedExport, invalidModelDir]);
     const invalidBoundaryExport = JSON.parse(await readFile(injectedExport, 'utf8'));
-    const boundaryControl = expectRejection('invalid-trust-boundary', () =>
-      validateLikeC4Export(invalidBoundaryExport),
-    /trust boundary application/u);
+    const boundaryControl = expectRejection(
+      'invalid-trust-boundary',
+      () => validateLikeC4Export(invalidBoundaryExport),
+      /trust boundary application/u,
+    );
 
     const invalidOperationsDir = join(temp, 'invalid-operations-route');
     await mkdir(invalidOperationsDir);
     // Keep the relationship endpoint IDs stable while ignoring translated relation labels.
     const operationsRouteAnchor = /^  author -> web '[^'\n]+'$/mu;
-    const injectedOperationsRoute = modelSource.replace(operationsRouteAnchor,
-      (line) => `${line}\n  web -> codexia.ssh '禁止された管理SSHへの直接接続'`);
-    assert.notEqual(injectedOperationsRoute, modelSource,
-      'Protected operations route failure injection target was not found');
+    const injectedOperationsRoute = modelSource.replace(
+      operationsRouteAnchor,
+      line => `${line}\n  web -> codexia.ssh '禁止された管理SSHへの直接接続'`,
+    );
+    assert.notEqual(injectedOperationsRoute, modelSource, 'Protected operations route failure injection target was not found');
     await writeFile(join(invalidOperationsDir, 'model.likec4'), injectedOperationsRoute);
     run(likec4Bin, ['validate', '--max-warnings', '0', invalidOperationsDir]);
     const injectedOperationsExportFile = join(temp, 'invalid-operations-route.json');
-    run(likec4Bin, [
-      'export', 'json', '--pretty', '--skip-layout', '-o', injectedOperationsExportFile,
-      invalidOperationsDir,
-    ]);
+    run(likec4Bin, ['export', 'json', '--pretty', '--skip-layout', '-o', injectedOperationsExportFile, invalidOperationsDir]);
     const invalidOperationsExport = JSON.parse(await readFile(injectedOperationsExportFile, 'utf8'));
-    const operationsRouteControl = expectRejection('public-to-protected-operations-route', () =>
-      validateLikeC4Export(invalidOperationsExport),
-    /web -> codexia\.ssh/u);
+    const operationsRouteControl = expectRejection(
+      'public-to-protected-operations-route',
+      () => validateLikeC4Export(invalidOperationsExport),
+      /web -> codexia\.ssh/u,
+    );
 
-    const imageDigest = execFileSync(dockerBin, [
-      'image', 'inspect', '--format', '{{index .RepoDigests 0}}', THREAGILE_IMAGE,
-    ], {
+    const imageDigest = execFileSync(dockerBin, ['image', 'inspect', '--format', '{{index .RepoDigests 0}}', THREAGILE_IMAGE], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
-    assert.equal(imageDigest, THREAGILE_IMAGE.replace(/^docker\.io\//u, ''),
-      'Docker must use the exact pinned Threagile image digest');
+    assert.equal(imageDigest, THREAGILE_IMAGE.replace(/^docker\.io\//u, ''), 'Docker must use the exact pinned Threagile image digest');
     const riskOutputDirectory = join(temp, 'threagile');
     await mkdir(riskOutputDirectory);
     runThreagile(dockerBin, threatModelFile, riskOutputDirectory);
@@ -189,12 +201,17 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
     await mkdir(suppressedOutputDirectory);
     runThreagile(dockerBin, suppressedModelFile, suppressedOutputDirectory);
     const suppressedRisks = JSON.parse(await readFile(join(suppressedOutputDirectory, 'risks.json'), 'utf8'));
-    const riskControl = expectRejection('required-risk-suppression', () =>
-      validateThreatRisks(suppressedRisks), /codexia-bola-project-isolation.*suppressed as mitigated/u);
+    const riskControl = expectRejection(
+      'required-risk-suppression',
+      () => validateThreatRisks(suppressedRisks),
+      /codexia-bola-project-isolation.*suppressed as mitigated/u,
+    );
 
-    const secretControl = expectRejection('public-secret-exposure', () =>
-      assertNoPublicSecrets(['Authorization: Bearer ' + 'fixture-token-which-must-never-be-published']),
-    /secret-like material/u);
+    const secretControl = expectRejection(
+      'public-secret-exposure',
+      () => assertNoPublicSecrets(['Authorization: Bearer ' + 'fixture-token-which-must-never-be-published']),
+      /secret-like material/u,
+    );
 
     await mkdir(evidence, { recursive: true });
     const evidenceFiles = new Map([
@@ -230,8 +247,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
         likec4LockSha256: await sha256Path(toolLockFile),
         threagileImage: THREAGILE_IMAGE,
       },
-      inputs: Object.fromEntries(await Promise.all(sourceInputs.map(async path =>
-        [path, await sha256Path(join(root, path))]))),
+      inputs: Object.fromEntries(await Promise.all(sourceInputs.map(async path => [path, await sha256Path(join(root, path))]))),
       likec4: {
         view: architectureView.title,
         elementCount: Object.keys(modelExport.elements).length,
@@ -257,11 +273,16 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const evidenceDirectory = process.argv[2] ?? process.env.CODEXIA_ARCHITECTURE_EVIDENCE_DIR;
   if (process.argv.length > 3 || !evidenceDirectory) {
-    console.error('Usage: node scripts/architecture/verify.mjs <evidence-directory-outside-repository> (or CODEXIA_ARCHITECTURE_EVIDENCE_DIR)');
+    console.error(
+      'Usage: node scripts/architecture/verify.mjs <evidence-directory-outside-repository> (or CODEXIA_ARCHITECTURE_EVIDENCE_DIR)',
+    );
     process.exitCode = 2;
   } else {
     verifyArchitecture(evidenceDirectory)
       .then(report => console.log(JSON.stringify(report)))
-      .catch(error => { console.error(error); process.exitCode = 1; });
+      .catch(error => {
+        console.error(error);
+        process.exitCode = 1;
+      });
   }
 }

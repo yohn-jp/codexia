@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { test } from 'node:test';
 import path from 'node:path';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BUILTIN_MODULE_IDS } from '@codexia/contracts';
-import {
-  PROFILES,
-  TYPECHECK_TARGETS,
-  UNIT_TARGETS,
-  WORKSPACES,
-} from '../../ci/impact/contract.mjs';
+import { PROFILES, TYPECHECK_TARGETS, UNIT_TARGETS, WORKSPACES } from '../../ci/impact/contract.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const modulePackagePrefix = '@codexia/module-';
@@ -69,7 +64,10 @@ test('supported profiles and profile packages register their declared modules ex
     assert.equal(profile.profile, profileName);
     assert.ok(Array.isArray(profile.modules), `${profileName} profile must enumerate module IDs`);
     assert.equal(profile.modules.length, new Set(profile.modules).size, `${profileName} profile contains duplicate module IDs`);
-    assert.ok(profile.modules.every(id => builtinSet.has(id)), `${profileName} profile contains an unknown module ID`);
+    assert.ok(
+      profile.modules.every(id => builtinSet.has(id)),
+      `${profileName} profile contains an unknown module ID`,
+    );
 
     const expectedProfileIds = profileName === 'core' ? [] : BUILTIN_MODULE_IDS;
     assertSameIds(profile.modules, expectedProfileIds, `${profileName} profile`);

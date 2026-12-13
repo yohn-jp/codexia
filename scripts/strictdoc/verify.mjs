@@ -1,16 +1,22 @@
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { spawnSync, execFile } from 'node:child_process';
+import { access, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readRegularFile } from '../shared/read-regular-file.mjs';
-import { associateTraceCases } from './case-results.mjs';
-import { discoverTestSources } from './test-sources.mjs';
-import { buildObligationTrace, TEST_ID } from './obligation-trace.mjs';
-import { buildReverseTrace, checkDispositionAuthorities, discoverMcpToolRegistrations, discoverPlatformSurfaces, discoverReverseSurfaces } from './reverse-trace.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
+import { associateTraceCases } from './case-results.mjs';
+import { buildObligationTrace, TEST_ID } from './obligation-trace.mjs';
+import {
+  buildReverseTrace,
+  checkDispositionAuthorities,
+  discoverMcpToolRegistrations,
+  discoverPlatformSurfaces,
+  discoverReverseSurfaces,
+} from './reverse-trace.mjs';
 import { stripSourceComments } from './strip-source-comments.mjs';
+import { discoverTestSources } from './test-sources.mjs';
 import { readStrictDocToolchain } from './toolchain.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -44,7 +50,8 @@ export function validateRequirementNodes(nodes) {
     if (typeof node.TITLE !== 'string' || node.TITLE.trim() === '') violations.push(`Missing title for ${uid}`);
     if (!DECISION_STATES.has(node.DECISION_STATUS)) violations.push(`Invalid decision status for ${uid}`);
     for (const field of ['CONFORMANCE_STATUS', 'APPLICABILITY', 'EXACT_RUN_REFERENCE', 'COMMENT']) {
-      if (Object.hasOwn(node, field)) violations.push(`${uid} must not author observation field ${field} in the accepted requirement canon`);
+      if (Object.hasOwn(node, field))
+        violations.push(`${uid} must not author observation field ${field} in the accepted requirement canon`);
     }
     if (typeof node.STATEMENT !== 'string' || node.STATEMENT.trim() === '') violations.push(`Missing statement for ${uid}`);
   }
@@ -58,7 +65,14 @@ export function validateRequirementNodes(nodes) {
 }
 
 /** Project gate observations without promoting partial evidence to a product verdict. */
-export function projectTraceabilityGates({ scenarioNodes, obligationTrace, reverseTrace, caseExecutions, run, publisherStatus = 'NOT_PUBLISHED' }) {
+export function projectTraceabilityGates({
+  scenarioNodes,
+  obligationTrace,
+  reverseTrace,
+  caseExecutions,
+  run,
+  publisherStatus = 'NOT_PUBLISHED',
+}) {
   const byId = new Map(caseExecutions.map(item => [item.testId, item]));
   const required = scenarioNodes.map(node => node.UID);
   const unresolvedCases = required.filter(id => byId.get(id)?.result !== 'PASSED');
@@ -67,16 +81,30 @@ export function projectTraceabilityGates({ scenarioNodes, obligationTrace, rever
   const blockers = reverseTrace.gaps.filter(gap => gap.kind === 'BLOCKED');
   const runStatus = run.status === 'IN_PROGRESS' ? 'OBSERVED_PENDING_ARTIFACT_CERTIFICATION' : 'NOT_RUN';
   return {
-    G0: { status: 'PARTIAL', evidence: 'StrictDoc parse, UID/relation validation, and deterministic HTML/JSON export passed. This task does not authenticate the remaining G0 checks.' },
+    G0: {
+      status: 'PARTIAL',
+      evidence:
+        'StrictDoc parse, UID/relation validation, and deterministic HTML/JSON export passed. This task does not authenticate the remaining G0 checks.',
+    },
     G1: { status: 'NOT_RUN', evidence: 'No TypeSpec/OpenAPI runtime contract gate is authenticated by this trace task.' },
     G2: { status: 'NOT_RUN', evidence: 'No isolated HTTP/MCP runtime contract execution is authenticated by this trace task.' },
     G3: { status: 'NOT_RUN', evidence: 'No live database catalog or migration execution is authenticated by this trace task.' },
     G4: { status: 'NOT_RUN', evidence: 'No product UI/host acceptance execution is authenticated by this trace task.' },
-    G5: { status: 'NOT_RUN', evidence: 'No authenticated LikeC4 validation or Threagile risk analysis is included in this trace producer run.' },
+    G5: {
+      status: 'NOT_RUN',
+      evidence: 'No authenticated LikeC4 validation or Threagile risk analysis is included in this trace producer run.',
+    },
     G6: { status: 'NOT_RUN', evidence: 'No performance execution is authenticated by this trace task.' },
-    G7: { status: hasTraceFailures ? 'BLOCKED' : 'PARTIAL',
-      runStatus, publisherStatus, unresolvedCases, gapCount, blockers,
-      evidence: 'Requirement/source/test relations are projections. Verify certification authenticates the trace artifact. Product cases without matching execution evidence remain NOT_RUN.' },
+    G7: {
+      status: hasTraceFailures ? 'BLOCKED' : 'PARTIAL',
+      runStatus,
+      publisherStatus,
+      unresolvedCases,
+      gapCount,
+      blockers,
+      evidence:
+        'Requirement/source/test relations are projections. Verify certification authenticates the trace artifact. Product cases without matching execution evidence remain NOT_RUN.',
+    },
   };
 }
 
@@ -135,13 +163,17 @@ export function validateObligationDesignRefs(nodes, registerPath, repositoryRoot
   const from = path.posix.dirname(registerPath);
   const withRelations = nodes.map(node => ({
     UID: node.UID,
-    RELATIONS: String(node.DESIGN_REFERENCE ?? '').split(/[;、]/u).map(reference => reference.trim()).filter(Boolean).map(reference => {
-      const link = /^\[[^\]]+\]\(([^)]+)\)$/u.exec(reference);
-      const [, target] = link ?? ['', reference];
-      const [file] = target.split('#');
-      const value = link && !path.posix.isAbsolute(file) ? path.posix.join(from, file) : file;
-      return { TYPE: 'File', VALUE: value };
-    }),
+    RELATIONS: String(node.DESIGN_REFERENCE ?? '')
+      .split(/[;、]/u)
+      .map(reference => reference.trim())
+      .filter(Boolean)
+      .map(reference => {
+        const link = /^\[[^\]]+\]\(([^)]+)\)$/u.exec(reference);
+        const [, target] = link ?? ['', reference];
+        const [file] = target.split('#');
+        const value = link && !path.posix.isAbsolute(file) ? path.posix.join(from, file) : file;
+        return { TYPE: 'File', VALUE: value };
+      }),
   }));
   return validateRelations(withRelations, repositoryRoot);
 }
@@ -160,7 +192,7 @@ export function validateScenarioNodes(scenarios, requirements, testSources) {
     if (scenario.MID !== deterministicMid(uid)) violations.push(`MID for ${uid} is not deterministic`);
     if (!EXECUTION_SCOPES.has(scenario.EXECUTION_SCOPE)) violations.push(`${uid} has invalid Execution scope`);
     if (Object.hasOwn(scenario, 'EXACT_RUN_REFERENCE')) violations.push(`${uid} must not author exact-run evidence`);
-    const parentRelations = (scenario.RELATIONS ?? []).filter((relation) => relation.TYPE === 'Parent');
+    const parentRelations = (scenario.RELATIONS ?? []).filter(relation => relation.TYPE === 'Parent');
     scenarioIds.add(uid);
     if (parentRelations.length === 0) violations.push(`${uid} is missing a parent requirement`);
     if (parentRelations.length > 1) violations.push(`${uid} has multiple parent requirements`);
@@ -195,8 +227,11 @@ export function validateInventory(discovered, classifications, ansibleProjection
   }
 
   const kindMap = {
-    routes: 'route', tools: 'tool', databaseObjects: 'databaseObject',
-    nativeIosViews: 'nativeIosView', iacResources: 'iacResource',
+    routes: 'route',
+    tools: 'tool',
+    databaseObjects: 'databaseObject',
+    nativeIosViews: 'nativeIosView',
+    iacResources: 'iacResource',
   };
   for (const [bucket, kind] of Object.entries(kindMap)) {
     for (const id of discovered[bucket] ?? []) {
@@ -207,7 +242,9 @@ export function validateInventory(discovered, classifications, ansibleProjection
     }
   }
   for (const entry of classifications) {
-    const hasDiscoveredSurface = Object.entries(kindMap).some(([bucket, kind]) => kind === entry.kind && (discovered[bucket] ?? []).includes(entry.id));
+    const hasDiscoveredSurface = Object.entries(kindMap).some(
+      ([bucket, kind]) => kind === entry.kind && (discovered[bucket] ?? []).includes(entry.id),
+    );
     if (!hasDiscoveredSurface) {
       violations.push(`Stale inventory classification for ${entry.kind} ${entry.id}`);
     }
@@ -269,14 +306,16 @@ function maskSqlLiterals(source) {
       if (characters[index] !== '\n' && characters[index] !== '\r') characters[index] = ' ';
     }
   };
-  for (let index = 0; index < source.length;) {
+  for (let index = 0; index < source.length; ) {
     if (source[index] === "'") {
       const start = index++;
       while (index < source.length) {
         if (source[index] === '\\') index += 2;
         else if (source[index] === "'" && source[index + 1] === "'") index += 2;
-        else if (source[index] === "'") { index += 1; break; }
-        else index += 1;
+        else if (source[index] === "'") {
+          index += 1;
+          break;
+        } else index += 1;
       }
       mask(start, Math.min(index, source.length));
       continue;
@@ -300,7 +339,10 @@ function maskSqlLiterals(source) {
 function discoverSqlObjects(source) {
   const objects = [];
   const identifier = '[A-Za-z_][A-Za-z0-9_$]*(?:\\.[A-Za-z_][A-Za-z0-9_$]*)?';
-  const createPattern = new RegExp(`^\\s*CREATE\\s+(?:(?:OR\\s+REPLACE)\\s+)?(?:UNIQUE\\s+)?(TABLE|FUNCTION|TRIGGER|INDEX)\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${identifier})\\b`, 'iu');
+  const createPattern = new RegExp(
+    `^\\s*CREATE\\s+(?:(?:OR\\s+REPLACE)\\s+)?(?:UNIQUE\\s+)?(TABLE|FUNCTION|TRIGGER|INDEX)\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${identifier})\\b`,
+    'iu',
+  );
   const constraintPattern = new RegExp(`^\\s*ALTER\\s+TABLE\\s+(${identifier})\\s+ADD\\s+CONSTRAINT\\s+(${identifier})\\b`, 'iu');
   const lines = maskSqlLiterals(stripSourceComments(source)).split(/\r?\n/u);
   for (let index = 0; index < lines.length; index += 1) {
@@ -403,10 +445,16 @@ export async function verifySourceInventory(root, inventory) {
 export function resolveRunIdentity(env) {
   if (env.GITHUB_ACTIONS !== 'true') return { status: 'NOT_RUN' };
   const required = [
-    'GITHUB_SERVER_URL', 'GITHUB_REPOSITORY', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT',
-    'GITHUB_JOB', 'GITHUB_SHA', 'CODEXIA_CI_SOURCE_SHA', 'CODEXIA_CI_TASK',
+    'GITHUB_SERVER_URL',
+    'GITHUB_REPOSITORY',
+    'GITHUB_RUN_ID',
+    'GITHUB_RUN_ATTEMPT',
+    'GITHUB_JOB',
+    'GITHUB_SHA',
+    'CODEXIA_CI_SOURCE_SHA',
+    'CODEXIA_CI_TASK',
   ];
-  const missing = required.filter((key) => !env[key]);
+  const missing = required.filter(key => !env[key]);
   if (missing.length > 0) throw new Error(`Incomplete GitHub Actions identity: missing ${missing.join(', ')}`);
   if (!/^https:\/\/[A-Za-z0-9.-]+$/u.test(env.GITHUB_SERVER_URL)) throw new Error('Invalid GitHub server URL');
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(env.GITHUB_REPOSITORY)) throw new Error('Invalid GitHub repository identity');
@@ -431,10 +479,7 @@ export function resolveRunIdentity(env) {
 export function normalizeHtml(html) {
   const timestamps = [...html.matchAll(/<meta name="strictdoc-search-index-timestamp" content="([^"]+)">/gu)];
   if (timestamps.length > 1) throw new Error(`Expected at most one StrictDoc search timestamp, found ${timestamps.length}`);
-  return html.replace(
-    /(<meta name="strictdoc-search-index-timestamp" content=")[^"]+(">)/u,
-    '$1<TIMESTAMP>$2',
-  );
+  return html.replace(/(<meta name="strictdoc-search-index-timestamp" content=")[^"]+(">)/u, '$1<TIMESTAMP>$2');
 }
 
 export function normalizeSearchIndexJavascript(script) {
@@ -449,14 +494,16 @@ export function normalizeSearchIndexJavascript(script) {
     throw new Error('StrictDoc search index assignment does not contain a JSON object');
   }
   const index = JSON.parse(value.slice(0, -1));
-  const sorted = Object.fromEntries(Object.entries(index)
-    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
-    .map(([term, documentNumbers]) => {
-      if (!Array.isArray(documentNumbers) || documentNumbers.some(item => !Number.isSafeInteger(item) || item < 1)) {
-        throw new Error(`Invalid StrictDoc search index membership for ${term}`);
-      }
-      return [term, documentNumbers.toSorted((left, right) => left - right)];
-    }));
+  const sorted = Object.fromEntries(
+    Object.entries(index)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([term, documentNumbers]) => {
+        if (!Array.isArray(documentNumbers) || documentNumbers.some(item => !Number.isSafeInteger(item) || item < 1)) {
+          throw new Error(`Invalid StrictDoc search index membership for ${term}`);
+        }
+        return [term, documentNumbers.toSorted((left, right) => left - right)];
+      }),
+  );
   return `${script.slice(0, start)}${JSON.stringify(sorted)};${script.slice(end)}`;
 }
 
@@ -476,10 +523,15 @@ function parseArgs(argv) {
       args.help = true;
       continue;
     }
-    const key = ({
-      '--root': 'root', '--source': 'source', '--base-ref': 'baseRef', '--output-dir': 'outputDir',
-      '--report': 'report', '--strictdoc': 'strictdoc', '--inventory': 'inventory',
-    })[item];
+    const key = {
+      '--root': 'root',
+      '--source': 'source',
+      '--base-ref': 'baseRef',
+      '--output-dir': 'outputDir',
+      '--report': 'report',
+      '--strictdoc': 'strictdoc',
+      '--inventory': 'inventory',
+    }[item];
     if (!key || argv[index + 1] === undefined || argv[index + 1].startsWith('--')) {
       throw new Error(`Unknown or incomplete argument: ${item}`);
     }
@@ -490,18 +542,20 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  process.stdout.write([
-    'Usage: node scripts/strictdoc/verify.mjs [options]',
-    '',
-    'Options:',
-    '  --root <path>         Repository root (default: this checkout)',
-    '  --source <path>       Native requirement register link in the report',
-    '  --base-ref <ref>      Git ref used to protect existing trace UIDs and MIDs',
-    '  --output-dir <path>   Static HTML/JSON staging directory',
-    '  --report <path>       JSON report path',
-    '  --strictdoc <path>    StrictDoc executable (default: strictdoc)',
-    '  --inventory <path>    Reverse inventory manifest',
-  ].join('\n') + '\n');
+  process.stdout.write(
+    [
+      'Usage: node scripts/strictdoc/verify.mjs [options]',
+      '',
+      'Options:',
+      '  --root <path>         Repository root (default: this checkout)',
+      '  --source <path>       Native requirement register link in the report',
+      '  --base-ref <ref>      Git ref used to protect existing trace UIDs and MIDs',
+      '  --output-dir <path>   Static HTML/JSON staging directory',
+      '  --report <path>       JSON report path',
+      '  --strictdoc <path>    StrictDoc executable (default: strictdoc)',
+      '  --inventory <path>    Reverse inventory manifest',
+    ].join('\n') + '\n',
+  );
 }
 
 function execute(command, args, { cwd, encoding = 'utf8', env = process.env } = {}) {
@@ -555,12 +609,18 @@ export function validateBaselineTraceIds(baselineNodes, currentNodes) {
 
 async function executeTraceTests(root, tempRoot, reportName, testFiles, env = process.env) {
   const resultPath = path.join(tempRoot, `${reportName}.ndjson`);
-  const result = await executeAsync(process.execPath, [
-    '--test',
-    '--test-reporter=tap', '--test-reporter-destination=stdout',
-    '--test-reporter=./scripts/strictdoc/case-results.mjs', `--test-reporter-destination=${resultPath}`,
-    ...testFiles,
-  ], { cwd: root, env });
+  const result = await executeAsync(
+    process.execPath,
+    [
+      '--test',
+      '--test-reporter=tap',
+      '--test-reporter-destination=stdout',
+      '--test-reporter=./scripts/strictdoc/case-results.mjs',
+      `--test-reporter-destination=${resultPath}`,
+      ...testFiles,
+    ],
+    { cwd: root, env },
+  );
   if (result.status !== 0) {
     throw new Error(`StrictDoc ${reportName} tests failed:\n${String(result.stdout)}\n${String(result.stderr)}`);
   }
@@ -584,7 +644,10 @@ async function exportBaselineTraceNodes(command, root, baseRef, tempRoot) {
   executeChecked('tar', ['-xf', archive, '-C', source], root);
   // Export the predecessor's exact authored files with its own config. The
   // initial Markdown ledger and later native projects use the same stock exporter.
-  const native = await access(path.join(source, REGISTER_PATH)).then(() => true, () => false);
+  const native = await access(path.join(source, REGISTER_PATH)).then(
+    () => true,
+    () => false,
+  );
   const env = { ...process.env };
   delete env.CODEXIA_STRICTDOC_PUBLIC;
   await runStrictDoc(command, source, native ? 'docs' : 'docs/requirements', output, { formats: 'json', env });
@@ -597,29 +660,39 @@ async function walkFiles(root, relative = '') {
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const child = path.posix.join(relative.split(path.sep).join('/'), entry.name);
     if (entry.isSymbolicLink()) throw new Error(`Static output may not contain symlinks: ${child}`);
-    if (entry.isDirectory()) files.push(...await walkFiles(root, child));
+    if (entry.isDirectory()) files.push(...(await walkFiles(root, child)));
     else if (entry.isFile()) files.push(child);
   }
   return files;
 }
 
 async function runStrictDoc(command, root, inputPath, outputDir, { formats = 'html,json', env = process.env } = {}) {
-  const result = await executeAsync(command, [
-    'export', path.resolve(root, inputPath),
-    '--config', path.join(root, CONFIG_PATH),
-    '--formats', formats,
-    '--output-dir', outputDir,
-    '--no-parallelization',
-  ], { cwd: root, env: { ...env, PYTHONDONTWRITEBYTECODE: '1' } });
-  if (result.status !== 0) throw new Error(`StrictDoc export failed (${result.status ?? 'signal'}):\n${String(result.stdout)}\n${String(result.stderr)}`);
+  const result = await executeAsync(
+    command,
+    [
+      'export',
+      path.resolve(root, inputPath),
+      '--config',
+      path.join(root, CONFIG_PATH),
+      '--formats',
+      formats,
+      '--output-dir',
+      outputDir,
+      '--no-parallelization',
+    ],
+    { cwd: root, env: { ...env, PYTHONDONTWRITEBYTECODE: '1' } },
+  );
+  if (result.status !== 0)
+    throw new Error(`StrictDoc export failed (${result.status ?? 'signal'}):\n${String(result.stdout)}\n${String(result.stderr)}`);
   return `${String(result.stdout)}\n${String(result.stderr)}`;
 }
 
 async function compareExports(firstDir, secondDir) {
-  const firstFiles = (await walkFiles(firstDir)).filter((file) => file.startsWith('html/') || file.startsWith('json/'));
-  const secondFiles = (await walkFiles(secondDir)).filter((file) => file.startsWith('html/') || file.startsWith('json/'));
+  const firstFiles = (await walkFiles(firstDir)).filter(file => file.startsWith('html/') || file.startsWith('json/'));
+  const secondFiles = (await walkFiles(secondDir)).filter(file => file.startsWith('html/') || file.startsWith('json/'));
   const violations = [];
-  if (JSON.stringify(firstFiles) !== JSON.stringify(secondFiles)) violations.push('StrictDoc output file sets differ between identical exports');
+  if (JSON.stringify(firstFiles) !== JSON.stringify(secondFiles))
+    violations.push('StrictDoc output file sets differ between identical exports');
   const files = [...new Set([...firstFiles, ...secondFiles])].sort();
   const firstHashes = {};
   for (const relative of files) {
@@ -667,7 +740,7 @@ async function readGitIdentity(root) {
 async function findHtmlDocument(root, sourceRel) {
   const files = await walkFiles(root);
   const expectedName = `${path.basename(sourceRel)}.html`;
-  const candidates = files.filter((file) => file.endsWith(`/${expectedName}`));
+  const candidates = files.filter(file => file.endsWith(`/${expectedName}`));
   if (candidates.length !== 1) throw new Error(`Expected one generated requirement HTML page, found ${candidates.length}`);
   return path.join(root, candidates[0]);
 }
@@ -678,8 +751,7 @@ export async function findTraceHtmlDocuments(outputDir, nodeIds) {
   for (const file of await walkFiles(outputDir)) {
     if (!file.startsWith('html/') || !file.endsWith('.sdoc.html')) continue;
     const html = await readFile(path.join(outputDir, file), 'utf8');
-    const ids = [...html.matchAll(/<sdoc-anchor\b[^>]*?\sid="([^"]+)"/gu)]
-      .map(match => match[1]).filter(id => expected.has(id));
+    const ids = [...html.matchAll(/<sdoc-anchor\b[^>]*?\sid="([^"]+)"/gu)].map(match => match[1]).filter(id => expected.has(id));
     if (ids.length > 0) byFile.set(file, ids);
   }
   const seen = new Set();
@@ -708,9 +780,10 @@ async function checkStaticOutput(outputDir, nodeIds, sourceRel, repositoryRoot) 
     /\bsk-[A-Za-z0-9]{20,}\b/u,
     /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/u,
   ];
-  for (const file of files.filter((entry) => /\.(?:html|json|js|css|svg)$/u.test(entry))) {
+  for (const file of files.filter(entry => /\.(?:html|json|js|css|svg)$/u.test(entry))) {
     const content = await readFile(path.join(outputDir, file), 'utf8');
-    if (sensitivePatterns.some((pattern) => pattern.test(content))) throw new Error(`Generated static output contains a credential-like value: ${file}`);
+    if (sensitivePatterns.some(pattern => pattern.test(content)))
+      throw new Error(`Generated static output contains a credential-like value: ${file}`);
     if (content.includes(repositoryRoot)) throw new Error(`Generated static output contains a local repository path: ${file}`);
   }
   return { files, htmlPath: path.relative(outputDir, htmlPath), jsonPath: path.relative(outputDir, jsonPath) };
@@ -726,7 +799,9 @@ async function runVerifier(args) {
   const versionResult = execute(args.strictdoc, ['--version'], { cwd: root });
   const version = String(versionResult.stdout).trim();
   if (versionResult.status !== 0 || version !== toolchain.strictdocVersion) {
-    throw new Error(`StrictDoc must be ${toolchain.strictdocVersion}; got ${version || String(versionResult.stderr).trim() || 'unavailable'}`);
+    throw new Error(
+      `StrictDoc must be ${toolchain.strictdocVersion}; got ${version || String(versionResult.stderr).trim() || 'unavailable'}`,
+    );
   }
 
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'codexia-strictdoc-'));
@@ -771,26 +846,27 @@ async function runVerifier(args) {
       const completeNodes = collectTraceNodes(completeJson);
       const scopeViolations = validateBaselineTraceIds(completeNodes, traceNodes);
       if (traceNodes.length !== completeNodes.length || scopeViolations.length > 0) {
-        throw new Error(`Published StrictDoc export must preserve all trace nodes from the complete project: ${scopeViolations.join('; ')}`);
+        throw new Error(
+          `Published StrictDoc export must preserve all trace nodes from the complete project: ${scopeViolations.join('; ')}`,
+        );
       }
     }
     const authoredDocumentCount = (await walkFiles(path.join(root, 'docs'))).filter(file => file.endsWith('.sdoc')).length;
     if (completeJson.DOCUMENTS.length !== authoredDocumentCount) {
-      throw new Error(`Complete StrictDoc export contains ${completeJson.DOCUMENTS.length} documents from ${authoredDocumentCount} native sources`);
+      throw new Error(
+        `Complete StrictDoc export contains ${completeJson.DOCUMENTS.length} documents from ${authoredDocumentCount} native sources`,
+      );
     }
     const requirementNodes = traceNodes.filter(node => node._NODE_TYPE === 'REQUIREMENT');
     const scenarioNodes = traceNodes.filter(node => node._NODE_TYPE === 'TEST');
     const obligationNodes = traceNodes.filter(node => node._NODE_TYPE === 'OBLIGATION');
     const exportedObligationIds = obligationNodes.map(node => node.UID);
-    const nodeViolations = [
-      ...validateBaselineTraceIds(baselineNodes, traceNodes),
-      ...validateRequirementNodes(requirementNodes),
-    ];
+    const nodeViolations = [...validateBaselineTraceIds(baselineNodes, traceNodes), ...validateRequirementNodes(requirementNodes)];
     if (nodeViolations.length > 0) throw new Error(nodeViolations.join('\n'));
     const { sources: testSources, violations: discoveryViolations } = await discoverTestSources(root);
     const scenarioViolations = [...discoveryViolations, ...validateScenarioNodes(scenarioNodes, requirementNodes, testSources)];
     if (scenarioViolations.length > 0) throw new Error(scenarioViolations.join('\n'));
-    const exportedIds = requirementNodes.map((node) => node.UID);
+    const exportedIds = requirementNodes.map(node => node.UID);
     const relationViolations = await validateRelations(traceNodes, root);
     if (relationViolations.length > 0) throw new Error(relationViolations.join('\n'));
     const designViolations = await validateObligationDesignRefs(obligationNodes, sourceRel, root);
@@ -824,17 +900,22 @@ async function runVerifier(args) {
     const allNodeIds = [...exportedIds, ...exportedObligationIds, ...scenarioNodes.map(node => node.UID)];
     const staticOutput = await checkStaticOutput(finalOutput, allNodeIds, sourceRel, root);
     const nodeTraceTests = [
-      'scripts/strictdoc/verify.test.mjs', 'scripts/strictdoc/case-results.test.mjs',
-      'scripts/strictdoc/obligation-trace.test.mjs', 'scripts/strictdoc/reverse-trace.test.mjs',
+      'scripts/strictdoc/verify.test.mjs',
+      'scripts/strictdoc/case-results.test.mjs',
+      'scripts/strictdoc/obligation-trace.test.mjs',
+      'scripts/strictdoc/reverse-trace.test.mjs',
       'scripts/strictdoc/test-sources.test.mjs',
-      'scripts/audit/specifications.test.mjs', 'scripts/ci/evidence/trace-receipt.test.mjs',
+      'scripts/audit/specifications.test.mjs',
+      'scripts/ci/evidence/trace-receipt.test.mjs',
       'scripts/verification/artifacts/pages-live-ux.test.mjs',
     ];
     const browserTraceTests = ['scripts/strictdoc/verify.browser.mjs'];
-    const testsForScope = (scope, supportingFiles) => [...new Set([
-      ...supportingFiles,
-      ...scenarioNodes.filter(node => node.EXECUTION_SCOPE === scope).map(node => testSources.get(node.UID).file),
-    ])];
+    const testsForScope = (scope, supportingFiles) => [
+      ...new Set([
+        ...supportingFiles,
+        ...scenarioNodes.filter(node => node.EXECUTION_SCOPE === scope).map(node => testSources.get(node.UID).file),
+      ]),
+    ];
     const nodeFiles = testsForScope('TRACE_NODE', nodeTraceTests);
     const browserFiles = testsForScope('TRACE_BROWSER', browserTraceTests);
     const nodeFileSet = new Set(nodeFiles);
@@ -862,8 +943,11 @@ async function runVerifier(args) {
     const caseById = new Map(caseExecutions.map(outcome => [outcome.testId, outcome]));
     const casesWithoutPass = requiredCases.filter(node => caseById.get(node.UID)?.result !== 'PASSED');
     if (casesWithoutPass.length > 0) {
-      throw new Error(`Required StrictDoc cases lacked a passing execution: ${casesWithoutPass.map(node =>
-        `${node.UID} (${caseById.get(node.UID)?.result ?? 'NOT_RUN'})`).join(', ')}`);
+      throw new Error(
+        `Required StrictDoc cases lacked a passing execution: ${casesWithoutPass
+          .map(node => `${node.UID} (${caseById.get(node.UID)?.result ?? 'NOT_RUN'})`)
+          .join(', ')}`,
+      );
     }
     const git = await readGitIdentity(root);
     const run = resolveRunIdentity(process.env);
@@ -875,18 +959,35 @@ async function runVerifier(args) {
     }
     // The producer can identify a case execution and its current run. The existing
     // CI certifier verifies the uploaded artifact's job, attempt and digest later.
-    const runEvidence = run.status === 'IN_PROGRESS' ? caseExecutions.filter(item => item.result === 'PASSED').map(item => ({
-      testId: item.testId, url: run.runUrl, sourceSha: run.sourceSha, runId: run.runId,
-      attempt: run.runAttempt, repository: run.repository, job: run.job, task: run.task, result: 'PASS',
-    })) : [];
+    const runEvidence =
+      run.status === 'IN_PROGRESS'
+        ? caseExecutions
+            .filter(item => item.result === 'PASSED')
+            .map(item => ({
+              testId: item.testId,
+              url: run.runUrl,
+              sourceSha: run.sourceSha,
+              runId: run.runId,
+              attempt: run.runAttempt,
+              repository: run.repository,
+              job: run.job,
+              task: run.task,
+              result: 'PASS',
+            }))
+        : [];
     const obligationTrace = await buildObligationTrace({
-      requirements: requirementNodes, obligations: obligationNodes, scenarios: scenarioNodes,
-      repositoryRoot: root, expectedRepository: run.repository, expectedSourceSha: git.sourceSha, runEvidence,
+      requirements: requirementNodes,
+      obligations: obligationNodes,
+      scenarios: scenarioNodes,
+      repositoryRoot: root,
+      expectedRepository: run.repository,
+      expectedSourceSha: git.sourceSha,
+      runEvidence,
     });
     if (obligationTrace.violations.length > 0) throw new Error(obligationTrace.violations.join('\n'));
     const reverseDiscovery = await discoverReverseSurfaces({ repositoryRoot: root, boundedDiscovery: discovered, ansibleProjection });
     const reverseTrace = await buildReverseTrace({ discovered: reverseDiscovery, inventory, obligations: obligationTrace.rows });
-    const reverseViolations = [...await checkDispositionAuthorities(root, inventory.dispositions), ...reverseTrace.violations];
+    const reverseViolations = [...(await checkDispositionAuthorities(root, inventory.dispositions)), ...reverseTrace.violations];
     if (reverseViolations.length > 0) throw new Error(reverseViolations.join('\n'));
     const report = {
       schemaVersion: 1,
@@ -905,10 +1006,15 @@ async function runVerifier(args) {
         htmlPath: staticOutput.htmlPath,
         jsonPath: staticOutput.jsonPath,
         stagedFileCount: staticOutput.files.length,
-        rawFiles: await Promise.all(staticOutput.files.filter(file => file.startsWith('html/') || file.startsWith('json/')).sort().map(async name => {
-          const bytes = await readFile(path.join(finalOutput, name));
-          return { name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-        })),
+        rawFiles: await Promise.all(
+          staticOutput.files
+            .filter(file => file.startsWith('html/') || file.startsWith('json/'))
+            .sort()
+            .map(async name => {
+              const bytes = await readFile(path.join(finalOutput, name));
+              return { name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+            }),
+        ),
         redactions: ['Exact absolute repository root string in generated text artifacts replaced with REPOSITORY_ROOT'],
         deterministic: true,
         normalizationRules: [
@@ -927,13 +1033,35 @@ async function runVerifier(args) {
         limitations: inventory.limitations ?? [],
       },
       traceability: {
-        TRC01: { status: 'LOCAL_PASS', detail: 'All baseline REQ, OBL and TEST nodes preserve their UID, MID and type in the standard StrictDoc export.' },
-        TRC02: { status: 'LOCAL_PASS', detail: 'Two exports match after only recorded StrictDoc timestamp and search-index key and unordered membership normalization.' },
-        TRC03: { status: 'PARTIAL', detail: 'See obligationTrace for resolved design and source references, and the remaining mapping gaps.' },
-        TRC04: { status: inventory.coverageStatus ?? 'PARTIAL', detail: 'See reverseTrace for discovered surfaces, obligation links, deviations and discovery limitations.' },
-        TRC05: { status: run.status === 'NOT_RUN' ? 'LOCAL_PASS_NO_RUN' : 'IN_PROGRESS', nodeTests: 'PASSED', browserTests: 'PASSED', detail: 'See caseExecutions for observed TEST IDs. The existing CI certifier binds the uploaded report to its job and artifact.' },
+        TRC01: {
+          status: 'LOCAL_PASS',
+          detail: 'All baseline REQ, OBL and TEST nodes preserve their UID, MID and type in the standard StrictDoc export.',
+        },
+        TRC02: {
+          status: 'LOCAL_PASS',
+          detail: 'Two exports match after only recorded StrictDoc timestamp and search-index key and unordered membership normalization.',
+        },
+        TRC03: {
+          status: 'PARTIAL',
+          detail: 'See obligationTrace for resolved design and source references, and the remaining mapping gaps.',
+        },
+        TRC04: {
+          status: inventory.coverageStatus ?? 'PARTIAL',
+          detail: 'See reverseTrace for discovered surfaces, obligation links, deviations and discovery limitations.',
+        },
+        TRC05: {
+          status: run.status === 'NOT_RUN' ? 'LOCAL_PASS_NO_RUN' : 'IN_PROGRESS',
+          nodeTests: 'PASSED',
+          browserTests: 'PASSED',
+          detail: 'See caseExecutions for observed TEST IDs. The existing CI certifier binds the uploaded report to its job and artifact.',
+        },
         TRC06: { status: 'LOCAL_PASS', detail: 'Fault injection is exercised by the scoped Node test suite.' },
-        TRC07: { status: 'PENDING_PAGES_PUBLISH', staticStaging: 'PASSED', browserAcceptance: 'PASSED', detail: 'Static output is staged safely; publication remains with the existing Repository Audit Pages publisher and DOC-01.' },
+        TRC07: {
+          status: 'PENDING_PAGES_PUBLISH',
+          staticStaging: 'PASSED',
+          browserAcceptance: 'PASSED',
+          detail: 'Static output is staged safely; publication remains with the existing Repository Audit Pages publisher and DOC-01.',
+        },
         gates: projectTraceabilityGates({ scenarioNodes, obligationTrace, reverseTrace, caseExecutions, run }),
       },
       tests: {
@@ -967,7 +1095,9 @@ async function main() {
         ? path.join(path.resolve(process.env.CODEXIA_CI_REPORT_DIR), 'strictdoc')
         : path.join(root, 'work/strictdoc');
     const reportPath = args.report ? path.resolve(root, args.report) : path.join(outputDir, 'trace-report.json');
-    process.stdout.write(`${JSON.stringify({ report: reportPath, sourceSha: report.source.sourceSha, requirementCount: report.source.requirementCount, traceability: report.traceability }, null, 2)}\n`);
+    process.stdout.write(
+      `${JSON.stringify({ report: reportPath, sourceSha: report.source.sourceSha, requirementCount: report.source.requirementCount, traceability: report.traceability }, null, 2)}\n`,
+    );
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

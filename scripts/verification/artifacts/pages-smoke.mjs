@@ -82,10 +82,12 @@ async function assertScalarTitleContrast(page) {
       context.fillRect(0, 0, 1, 1);
     }
     const luminance = () => {
-      const channels = Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).map(value => {
-        const channel = value / 255;
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-      });
+      const channels = Array.from(context.getImageData(0, 0, 1, 1).data)
+        .slice(0, 3)
+        .map(value => {
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
       return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
     };
     const background = luminance();
@@ -136,13 +138,21 @@ async function assertVisibleCopyableSha(page, selector, expected, label) {
       if (notRendered) continue;
       if (transparent) return { error: `SHA character ${index} is hidden` };
       for (let offset = 0; offset < text.length; offset++, index++) {
-        range.setStart(text, offset); range.setEnd(text, offset + 1);
+        range.setStart(text, offset);
+        range.setEnd(text, offset + 1);
         const rects = [...range.getClientRects()];
         if (rects.length === 0) return { error: `SHA character ${index} has no rendered geometry` };
         for (const rect of rects) {
-          if (rect.width <= 0 || rect.left < -1 || rect.right > innerWidth + 1 ||
-              clips.some(clip => (clip.x && (rect.left < clip.rect.left - 1 || rect.right > clip.rect.right + 1)) ||
-                (clip.y && (rect.top < clip.rect.top - 1 || rect.bottom > clip.rect.bottom + 1)))) {
+          if (
+            rect.width <= 0 ||
+            rect.left < -1 ||
+            rect.right > innerWidth + 1 ||
+            clips.some(
+              clip =>
+                (clip.x && (rect.left < clip.rect.left - 1 || rect.right > clip.rect.right + 1)) ||
+                (clip.y && (rect.top < clip.rect.top - 1 || rect.bottom > clip.rect.bottom + 1)),
+            )
+          ) {
             return { error: `SHA character ${index} is clipped or outside the viewport` };
           }
         }
@@ -150,7 +160,9 @@ async function assertVisibleCopyableSha(page, selector, expected, label) {
     }
     if (index === 0) return { error: 'SHA has no selectable text' };
     range.selectNodeContents(element);
-    const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
     return { selected: selection.toString(), copied: document.execCommand('copy') };
   });
   assert.equal(result.error, undefined, `${label}: ${result.error}`);
@@ -161,7 +173,7 @@ async function assertVisibleCopyableSha(page, selector, expected, label) {
 
 async function expandContainingDisclosure(locator) {
   const disclosure = locator.locator('xpath=ancestor::details[1]');
-  if (await disclosure.count() && !(await disclosure.evaluate(details => details.open))) {
+  if ((await disclosure.count()) && !(await disclosure.evaluate(details => details.open))) {
     await disclosure.locator(':scope > summary').press('Enter');
   }
 }
@@ -205,9 +217,13 @@ try {
       const { root } = await cdp.send('DOM.getDocument');
       const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#font-proof' });
       const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
-      assert.ok(fonts.length && fonts.every(font => font.familyName.includes('Noto Sans CJK JP') && font.glyphCount > 0),
-        'Chromium did not render the Japanese glyphs with the pinned font');
-    } finally { await fontPage.close(); }
+      assert.ok(
+        fonts.length && fonts.every(font => font.familyName.includes('Noto Sans CJK JP') && font.glyphCount > 0),
+        'Chromium did not render the Japanese glyphs with the pinned font',
+      );
+    } finally {
+      await fontPage.close();
+    }
   }
   for (const viewport of viewports) {
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce', hasTouch: viewport.width <= 390 });
@@ -218,7 +234,10 @@ try {
     const capture = async name => {
       if (!screenshots) return;
       await page.evaluate(() => document.fonts.ready);
-      await page.screenshot({ path: resolve(screenshots, `${name}-${viewport.width}x${viewport.height}.png`), fullPage: name === 'security-export' });
+      await page.screenshot({
+        path: resolve(screenshots, `${name}-${viewport.width}x${viewport.height}.png`),
+        fullPage: name === 'security-export',
+      });
     };
     const errors = [];
     const externalRequests = [];
@@ -236,11 +255,15 @@ try {
     let apiRequests = 0;
     let scanningStatus = 401;
     let scanningRequests = 0;
-    const findings = [{
-      number: 12, state: 'open', tool: { name: 'CodeQL' },
-      rule: { id: 'js/example', security_severity_level: 'high' },
-      most_recent_instance: { location: { path: '-unsafe.ts', start_line: 5 }, message: { text: '=FORMULA(1)' } },
-    }];
+    const findings = [
+      {
+        number: 12,
+        state: 'open',
+        tool: { name: 'CodeQL' },
+        rule: { id: 'js/example', security_severity_level: 'high' },
+        most_recent_instance: { location: { path: '-unsafe.ts', start_line: 5 }, message: { text: '=FORMULA(1)' } },
+      },
+    ];
     await page.route('https://api.github.com/**', route => {
       const cors = {
         'access-control-allow-origin': '*',
@@ -253,7 +276,11 @@ try {
       if (route.request().url().includes('/code-scanning/alerts')) {
         scanningRequests++;
         assert.equal(route.request().headers().authorization, 'Bearer test-read-only-token');
-        return route.fulfill(scanningStatus === 200 ? { status: 200, headers: cors, json: findings } : { status: scanningStatus, headers: cors, json: { message: 'invalid' } });
+        return route.fulfill(
+          scanningStatus === 200
+            ? { status: 200, headers: cors, json: findings }
+            : { status: scanningStatus, headers: cors, json: { message: 'invalid' } },
+        );
       }
       apiRequests++;
       return route.fulfill({ status: apiStatus, headers: cors, json: { message: 'API fixture (' + apiStatus + ')' } });
@@ -319,12 +346,19 @@ try {
         assert.match(body, /Authentication scheme definitions/u);
         assert.match(body, /BearerAuth[\s\S]*HTTP Bearer/u);
         assert.match(body, /ApiKeyAuth[\s\S]*__Host-codexia\.session_token/u);
-        assert.equal(await page.getByRole('button', { name: /Ask AI/u }).count(), 0,
-          'Scalar assistant controls must stay disabled for the public contract');
-        assert.equal(await page.locator('input[type="password"], input[autocomplete*="password"], input[placeholder*="token" i], input[aria-label*="token" i]').count(), 0,
-          'Scalar must not expose credential entry fields');
-        assert.equal(await page.getByRole('button', { name: /Authorize/u }).count(), 0,
-          'Scalar must not expose authorization controls');
+        assert.equal(
+          await page.getByRole('button', { name: /Ask AI/u }).count(),
+          0,
+          'Scalar assistant controls must stay disabled for the public contract',
+        );
+        assert.equal(
+          await page
+            .locator('input[type="password"], input[autocomplete*="password"], input[placeholder*="token" i], input[aria-label*="token" i]')
+            .count(),
+          0,
+          'Scalar must not expose credential entry fields',
+        );
+        assert.equal(await page.getByRole('button', { name: /Authorize/u }).count(), 0, 'Scalar must not expose authorization controls');
         await selectScalarOperation(page, '/api/auth/oauth2/consent-context', 'POST');
         body = await page.locator('body').innerText();
         assert.match(body, /Declared principal:[\s\S]*OWNER-SESSION; same-origin request/u);
@@ -341,8 +375,11 @@ try {
         assert.match(body, /Current admitted route; Fastify registration uses the generated route and schema inventory/u);
         await assertReflow(page, 'API operation details');
         assert.equal(await page.getByRole('link', { name: 'Third-party notices' }).getAttribute('href'), './THIRD_PARTY_NOTICES.txt');
-        assert.equal(await page.getByRole('button', { name: /Try it|Send API Request|Test Request/i }).count(), 0,
-          'Static API reference must not expose request execution controls');
+        assert.equal(
+          await page.getByRole('button', { name: /Try it|Send API Request|Test Request/i }).count(),
+          0,
+          'Static API reference must not expose request execution controls',
+        );
         assert.deepEqual(externalRequests, [], 'Static Scalar page must not request an external origin');
         await capture('api-reference');
       } else if (destination === 'security/') {
@@ -350,24 +387,26 @@ try {
         const token = page.locator('#access-token');
         await token.fill('test-read-only-token');
         await page.getByRole('button', { name: 'アラートを取得' }).press('Enter');
-        await page.locator('#status').filter({ hasText: /HTTP 401/u }).waitFor();
+        await page
+          .locator('#status')
+          .filter({ hasText: /HTTP 401/u })
+          .waitFor();
         assert.ok(await page.locator('#download-json').isDisabled(), 'Failed request must not enable download');
         assert.equal(await token.inputValue(), '', 'Credential must be cleared after request');
         scanningStatus = 200;
         await token.fill('test-read-only-token');
         await page.getByRole('button', { name: 'アラートを取得' }).press('Enter');
-        await page.locator('#status').filter({ hasText: /取得に成功/u }).waitFor();
+        await page
+          .locator('#status')
+          .filter({ hasText: /取得に成功/u })
+          .waitFor();
         assert.equal(await page.locator('#alerts tr').count(), 1);
-        const [jsonDownload] = await Promise.all([
-          page.waitForEvent('download'), page.locator('#download-json').click(),
-        ]);
+        const [jsonDownload] = await Promise.all([page.waitForEvent('download'), page.locator('#download-json').click()]);
         const report = JSON.parse(await readFile(await jsonDownload.path(), 'utf8'));
         assert.equal(report.schemaVersion, 'codexia-code-scanning-alerts/v1');
         assert.equal(report.alertCount, 1);
         assert.equal(report.alerts[0].number, 12);
-        const [csvDownload] = await Promise.all([
-          page.waitForEvent('download'), page.locator('#download-csv').click(),
-        ]);
+        const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.locator('#download-csv').click()]);
         const csv = await readFile(await csvDownload.path(), 'utf8');
         assert.ok(csv.includes('"' + String.fromCharCode(39) + '=FORMULA(1)'));
         assert.ok(csv.includes('"' + String.fromCharCode(39) + '-unsafe.ts'));
@@ -403,7 +442,7 @@ try {
     const svg = page.locator('#svg-image');
     const imageWidth = await svg.evaluate(image => image.getBoundingClientRect().width);
     await page.locator('#zoom-in').press('Enter');
-    assert.ok(await svg.evaluate(image => image.getBoundingClientRect().width) > imageWidth, 'Atlas zoom must enlarge the diagram');
+    assert.ok((await svg.evaluate(image => image.getBoundingClientRect().width)) > imageWidth, 'Atlas zoom must enlarge the diagram');
     await assertReflow(page, 'Atlas zoom');
     await capture('atlas-zoomed');
 
@@ -440,14 +479,25 @@ try {
       await page.goto(new URL('graph/communities.html', base).href);
       const communityData = await page.locator('#cx-community-data').textContent().then(JSON.parse);
       assert.equal(communityData.sourceSha, source.sourceSha);
-      assert.equal(new Set(communityData.groups.map(group => group.displayName)).size, communityData.groups.length, 'Overview names must distinguish communities');
-      assert.ok(communityData.groups.some(group => group.context && group.displayName !== group.name), 'Hub labels must include source context');
+      assert.equal(
+        new Set(communityData.groups.map(group => group.displayName)).size,
+        communityData.groups.length,
+        'Overview names must distinguish communities',
+      );
+      assert.ok(
+        communityData.groups.some(group => group.context && group.displayName !== group.name),
+        'Hub labels must include source context',
+      );
       const named = communityData.groups.find(group => group.members.length && group.name !== 'Community ' + group.id);
       assert.ok(named, 'At least one indexed community must have a Graphify hub label');
       const overview = await page.evaluate(id => {
         const node = RAW_NODES.find(n => n.community === id);
         const legendIndex = LEGEND.findIndex(entry => entry.cid === id);
-        return { aggregated: node?.member_count != null, label: node && nodesDS.get(node.id).label, legend: document.querySelectorAll('#legend .legend-label')[legendIndex]?.textContent };
+        return {
+          aggregated: node?.member_count != null,
+          label: node && nodesDS.get(node.id).label,
+          legend: document.querySelectorAll('#legend .legend-label')[legendIndex]?.textContent,
+        };
       }, named.id);
       if (overview.aggregated) assert.equal(overview.label, named.displayName);
       assert.equal(overview.legend, named.displayName);
@@ -470,15 +520,20 @@ try {
       await page.reload();
       await inspector.waitFor({ state: 'visible' });
       await page.locator('#cx-edge-direction').selectOption('outgoing');
-      const outgoing = communityData.edges.filter(([from, to]) => communityData.nodes[from].community === named.id && communityData.nodes[to].community !== named.id);
+      const outgoing = communityData.edges.filter(
+        ([from, to]) => communityData.nodes[from].community === named.id && communityData.nodes[to].community !== named.id,
+      );
       assert.equal(await page.locator('#cx-community-edges a').count(), 2 * Math.min(60, outgoing.length));
-      if (outgoing.length) assert.ok((await page.locator('#cx-community-edges li').first().textContent()).includes('[' + outgoing[0][3] + ']'));
+      if (outgoing.length)
+        assert.ok((await page.locator('#cx-community-edges li').first().textContent()).includes('[' + outgoing[0][3] + ']'));
       const memberLink = page.locator('#cx-community-members a').first();
       const memberURL = new URL(await memberLink.getAttribute('href'), page.url());
       assert.ok(source.files.some(file => file.path === memberURL.searchParams.get('file')));
       await capture('graph-community');
       await memberLink.click();
-      await page.waitForURL(url => url.pathname === prefix + 'graph/' && url.searchParams.get('file') === memberURL.searchParams.get('file'));
+      await page.waitForURL(
+        url => url.pathname === prefix + 'graph/' && url.searchParams.get('file') === memberURL.searchParams.get('file'),
+      );
       await page.goBack();
       await inspector.waitFor({ state: 'visible' });
       await page.locator('#cx-community-close').click();
@@ -531,7 +586,9 @@ try {
     if (viewport.width <= 768) {
       for (const url of [base, ...destinations.map(destination => base + destination), ...detailRoutes]) {
         await page.goto(url);
-        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '200%';
+        });
         await assertReflow(page, `${url.slice(base.length) || 'Portal'} with 200% text`);
         assert.ok(await page.getByRole('heading', { level: 1 }).first().isVisible());
         if (viewport.width === 320 && url === base) {
@@ -542,7 +599,7 @@ try {
           await assertVisibleCopyableSha(page, '.cx-pages-hero .cx-pages-meta code', main.sha, 'Snapshot source SHA at 200%');
         }
         const menu = page.locator('.cx-pages-menu-button');
-        if (url === base && await menu.isVisible()) {
+        if (url === base && (await menu.isVisible())) {
           await menu.press('Enter');
           await assertReflow(page, 'Expanded navigation with 200% text');
         }
@@ -552,8 +609,9 @@ try {
     assert.deepEqual(errors, [], 'Browser or generated asset errors at width ' + viewport.width);
     await page.close();
   }
-  console.log('Chromium Pages smoke passed under ' + prefix + ' at ' +
-    viewports.map(({ width, height }) => `${width}×${height}`).join(', '));
+  console.log(
+    'Chromium Pages smoke passed under ' + prefix + ' at ' + viewports.map(({ width, height }) => `${width}×${height}`).join(', '),
+  );
 } finally {
   await browser?.close();
   if (server.listening) await new Promise(done => server.close(done));
