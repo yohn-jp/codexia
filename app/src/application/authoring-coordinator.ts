@@ -926,10 +926,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (!captured || isBlocked()) return { kind: 'refused', blocked: null };
     if (source.projectId !== captured.document.projectId || source.documentId !== captured.document.id)
       return { kind: 'refused', blocked: null };
+    const guard = capture();
     const protection = await protectTransition();
     if (!protection.allowed) return { kind: 'refused', blocked: protection.reason };
-    if (!session || session !== captured || isBlocked()) return { kind: 'refused', blocked: null };
-    const guard = capture();
+    if (session !== captured || !guard.isCurrent()) return { kind: 'refused', blocked: null };
     const { projectId } = captured.document;
     const documentId = captured.document.id;
     const identity = { projectId, documentId };

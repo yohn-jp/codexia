@@ -1011,6 +1011,19 @@ test('a restore applies on an unchanged text, resends an unknown result under th
   m.coordinator.actor.stop();
 });
 
+test('a restore never sends a write if the session was lost and resumed during protection', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const restoring = m.coordinator.restoreRevision(revisionOf(docA, 'rev-old', 'old text') as never);
+  m.coordinator.setSessionBlocked(true);
+  m.coordinator.setSessionBlocked(false);
+  await w.flush();
+  assert.equal(w.apiCalls.length, 0);
+  assert.equal((await restoring).kind, 'refused');
+  m.coordinator.actor.stop();
+});
+
 test('a restore that finishes after the document was switched is not applied to the new session', async () => {
   const w = world();
   const m = w.mount();
