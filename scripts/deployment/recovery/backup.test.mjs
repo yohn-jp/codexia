@@ -811,6 +811,9 @@ else if (verb === 'volume' && action === 'inspect' || verb === 'inspect') {
 }
 else if (verb === 'run' && args.includes('--name')) state.resources[args[args.indexOf('--name') + 1]] = id(args[args.indexOf('--label') + 1]);
 else if (verb === 'run' && (args.at(-1).includes('verifyPostgresSchema') || args.at(-1).includes('assertPostgresSchemaConverged'))) process.stdout.write(process.env.DRILL_FIXTURE_LEDGER + '\\n');
+else if (verb === 'run' && args.at(-1).includes('reconcilePostgresPrivileges')) {
+  if (process.env.DRILL_FIXTURE_FAIL_PRIVILEGES) process.exit(125);
+}
 else if (verb === 'exec' && args.some(value => value.includes('/health/ready'))) {
   if (process.env.DRILL_FIXTURE_FAIL_API_READINESS) process.exit(125);
 }
@@ -834,6 +837,7 @@ save();
         emptyDatabase = false,
         failDatabaseFingerprint = false,
         failApiReadiness = false,
+        failPrivileges = false,
         ledgerResult = ledger,
       } = {},
     ) => {
@@ -861,6 +865,7 @@ save();
           DRILL_FIXTURE_EMPTY_DATABASE: emptyDatabase ? '1' : '',
           DRILL_FIXTURE_FAIL_DATABASE_FINGERPRINT: failDatabaseFingerprint ? '1' : '',
           DRILL_FIXTURE_FAIL_API_READINESS: failApiReadiness ? '1' : '',
+          DRILL_FIXTURE_FAIL_PRIVILEGES: failPrivileges ? '1' : '',
           DRILL_FIXTURE_API_EXITED: failApiReadiness ? '1' : '',
         },
       });
@@ -923,6 +928,11 @@ save();
     const restoredDatabase = apiReady.calls.find(call => call[0] === 'run' && call[1] === '-d');
     const apiDatabaseName = restoredDatabase[restoredDatabase.indexOf('--name') + 1];
     assert.equal(apiStart[apiStart.indexOf('--network') + 1], `container:${apiDatabaseName}`);
+    const privilegeApply = apiReady.calls.find(call => call[0] === 'run' && call.at(-1).includes('reconcilePostgresPrivileges'));
+    assert.ok(privilegeApply?.includes(candidate));
+    assert.equal(privilegeApply[privilegeApply.indexOf('--network') + 1], `container:${apiDatabaseName}`);
+    assert.ok(privilegeApply.includes('--read-only') && privilegeApply.includes('--pull=never'));
+    assert.ok(apiReady.calls.indexOf(privilegeApply) < apiReady.calls.indexOf(apiStart));
     assert.ok(apiStart.includes('--read-only') && apiStart.includes('--pull=never'));
     assert.ok(apiStart.some(argument => argument.startsWith('--env-file')));
     // The candidate must use the protected root secret, never a drill-generated value.
@@ -930,6 +940,11 @@ save();
     assert.ok(candidateEnv.includes('CODEXIA_AUTH_SECRET=fixture-protected-root-auth-secret-with-enough-length\n'));
     assert.equal(candidateEnv.match(/^CODEXIA_AUTH_SECRET=/gmu)?.length, 1);
     assert.doesNotMatch(apiReady.stdout + apiReady.stderr, /fixture-protected-root-auth-secret/u);
+    const deniedPrivileges = await run(apiReadyArgs, { failPrivileges: true });
+    assert.equal(deniedPrivileges.status, 1);
+    assert.match(deniedPrivileges.stderr, /Could not apply the production database ownership model/u);
+    assert.ok(!deniedPrivileges.calls.some(call => call[0] === 'run' && call.includes('--name') && call.includes(candidate)));
+    assert.doesNotMatch(deniedPrivileges.stdout, /Isolated candidate API readiness verified/u);
     await chmod(authSecret, 0o644);
     const exposedAuthSecret = await run(apiReadyArgs);
     assert.equal(exposedAuthSecret.status, 1);
@@ -1017,18 +1032,4 @@ save();
   } finally {
     await rm(fixture.directory, { recursive: true, force: true });
   }
-});
-
-test('the restore drill applies the same ownership and privilege script as production', async () => {
-  const canonical = await readFile(
-    new URL('../../../packages/persistence-postgres/privileges/application-privileges.sql', import.meta.url),
-    'utf8',
-  );
-  const embedded = await readFile(backupProgram, 'utf8');
-  const statements = canonical
-    .split('\n')
-    .filter(line => !line.startsWith('--'))
-    .join('\n')
-    .trim();
-  assert.ok(embedded.includes(statements), 'deploy/backup/backup.sh must embed application-privileges.sql verbatim');
 });
