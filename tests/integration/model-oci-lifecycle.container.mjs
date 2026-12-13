@@ -8,10 +8,10 @@ import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { modelRefs as MODEL_IDS } from "./model-oci-lifecycle-arguments.mjs";
 import { seedModelFixture } from "./model-postgres-fixture.mjs";
 
 const OUTPUT_DIRECTORY = "/p13-output";
+const { modelRefs: MODEL_IDS, embeddingDimensions } = JSON.parse(process.env.P13_MODEL_IDENTITIES);
 const LOCAL_API_ORIGIN = "http://127.0.0.1:3000";
 const API_ORIGIN = "https://codexia-lifecycle-proxy:4443";
 assert.equal(new URL(process.env.CODEXIA_PUBLIC_ORIGIN).origin, API_ORIGIN,
@@ -765,7 +765,7 @@ async function runLifecycle() {
     assert.ok(actualDiagnostics.analysis.habitualPhraseWarnings.some((warning) => warning.phrase === "彼は悲しい"),
       "Diagnostics input must exercise the corpus-neighbor path");
     assert.deepEqual(actualDiagnostics.semanticEmbedding, {
-      model: MODEL_IDS.embedding.id, modelVersion: MODEL_IDS.embedding.revision, dimensions: 384,
+      model: MODEL_IDS.embedding.id, modelVersion: MODEL_IDS.embedding.revision, dimensions: embeddingDimensions,
     }, "Diagnostics must report the real shared model identity");
     assert.equal(actualSemantic.warning, undefined, "Semantic search must complete the real E5 nearest inference without fallback");
     assert.equal(actualSemantic.model, MODEL_IDS.embedding.id);
@@ -794,7 +794,7 @@ async function runLifecycle() {
       {
         model: MODEL_IDS.embedding.id,
         modelVersion: MODEL_IDS.embedding.revision,
-        dimensions: 384,
+        dimensions: embeddingDimensions,
         snapshot: JSON.stringify(actualDiagnosticsResponse.snapshot),
       },
       "Diagnostics must complete an actual nearest call with the pinned E5 result identity",
@@ -810,7 +810,7 @@ async function runLifecycle() {
       {
         model: MODEL_IDS.embedding.id,
         modelVersion: MODEL_IDS.embedding.revision,
-        dimensions: 384,
+        dimensions: embeddingDimensions,
         snapshot: JSON.stringify(actualSemanticResponse.snapshot),
       },
       "Semantic search must complete an actual nearest call with the pinned E5 result identity",

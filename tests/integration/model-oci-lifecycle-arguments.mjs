@@ -1,8 +1,5 @@
 import { lstat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
-import modelManifest from "./model-oci-lifecycle.models.json" with { type: "json" };
-
-export const modelRefs = Object.fromEntries(Object.entries(modelManifest).map(([role, { identity }]) => [role, identity]));
 
 export function validateOciEngine(value) {
   // Reject executable paths from the environment rather than executing them.

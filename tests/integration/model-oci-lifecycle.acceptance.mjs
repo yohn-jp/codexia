@@ -8,8 +8,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { EMBEDDING_DIMENSIONS, MODEL_IDENTITIES as modelRefs } from "../../modules/semantic/src/contracts.ts";
 import { parsePostgresImage } from "../../scripts/shared/postgres-image.mjs";
-import { isRealDirectory, modelRefs, validateImageReference, validateModelCachePath, validateOciEngine } from "./model-oci-lifecycle-arguments.mjs";
+import { isRealDirectory, validateImageReference, validateModelCachePath, validateOciEngine } from "./model-oci-lifecycle-arguments.mjs";
 
 const execFile = promisify(execFileCallback);
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -253,6 +254,7 @@ test("full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       "--env", "CODEXIA_PROFILE=full",
       "--env", "CODEXIA_DATA_DIR=/data",
       "--env", "CODEXIA_MODEL_ACCEPTANCE_DIAGNOSTICS=1",
+      "--env", "P13_MODEL_IDENTITIES=" + JSON.stringify({ modelRefs, embeddingDimensions: EMBEDDING_DIMENSIONS }),
       "--env", "ARCADIA_TOKENIZER_BACKEND=auto",
       "--env", "HF_HUB_OFFLINE=1",
     ];

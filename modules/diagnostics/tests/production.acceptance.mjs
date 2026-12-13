@@ -10,6 +10,7 @@ import YAML from "yaml";
 import { CoreStore } from "../../../packages/core/dist/index.js";
 import { ModuleRuntime } from "../../../packages/module-runtime/dist/index.js";
 import { createPostgresPersistence } from "../../../packages/persistence-postgres/dist/index.js";
+import { EMBEDDING_MODEL_ID, EMBEDDING_MODEL_VERSION } from "../../semantic/src/contracts.ts";
 import { postgresFixture } from "../../../tests/helpers/postgres-fixture.mjs";
 
 const nlpPackageUrl = new URL("../../nlp/package.json", import.meta.url);
@@ -185,10 +186,10 @@ async function currentReader(store, projectId) {
 }
 
 test("the supervised NLP tokenizer uses the pinned model and releases its child on success and fallback", { timeout: 60_000 }, async (t) => {
-  const model = "Xenova/multilingual-e5-small";
+  const model = EMBEDDING_MODEL_ID;
   const cachedTokenizerModels = process.env.CODEXIA_TOKENIZER_MODELS_DIR;
   assert.ok(cachedTokenizerModels, "CODEXIA_TOKENIZER_MODELS_DIR must provide the pinned tokenizer");
-  await stat(join(cachedTokenizerModels, model, "761b726dd34fb83930e26aab4e9ac3899aa1fa78", "tokenizer.json"));
+  await stat(join(cachedTokenizerModels, model, EMBEDDING_MODEL_VERSION, "tokenizer.json"));
 
   const root = await mkdtemp(join(tmpdir(), "codexia-tokenizer-acceptance-"));
   const fixture = await postgresFixture({}, "Tokenizer worker acceptance");

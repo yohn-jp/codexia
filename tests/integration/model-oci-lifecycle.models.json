@@ -1,6 +1,5 @@
 {
   "embedding": {
-    "identity": {"id": "Xenova/multilingual-e5-small", "revision": "761b726dd34fb83930e26aab4e9ac3899aa1fa78"},
     "files": [
       { "path": "config.json", "size": 658, "sha256": "cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1" },
       { "path": "tokenizer.json", "size": 17082730, "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39" },
@@ -11,7 +10,6 @@
     ]
   },
   "reranker": {
-    "identity": {"id": "mogolloni/bge-reranker-v2-m3-onnx", "revision": "e5023553f6c47f09057da7a19cdd79ef850a4985"},
     "files": [
       { "path": "config.json", "size": 756, "sha256": "acdbf9ee9fe3710ee1c275e674c6bf4367e73a50711c02e3edba038047ccd526" },
       { "path": "tokenizer.json", "size": 17082900, "sha256": "8bf8afbfd11306bd872018c53bfdf2e160a56f8edbcf49933324404791c148d3" },

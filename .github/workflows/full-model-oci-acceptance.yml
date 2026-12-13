@@ -111,8 +111,24 @@ jobs:
         id: model-manifest
         run: |
           set -euo pipefail
-          jq -er '.[] | .identity as $model | .files[] | [$model.id, $model.revision, .path, .size, .sha256] | @tsv' \
-            tests/integration/model-oci-lifecycle.models.json > "$RUNNER_TEMP/p13-model-files.tsv"
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { writeFileSync } from "node:fs";
+            import { join } from "node:path";
+            import { MODEL_IDENTITIES } from "./modules/semantic/src/contracts.ts";
+            import artifacts from "./tests/integration/model-oci-lifecycle.models.json" with { type: "json" };
+            const rows = [];
+            for (const [role, { id, revision }] of Object.entries(MODEL_IDENTITIES)) {
+              const { files } = artifacts[role];
+              assert.ok(files.length > 0, "Missing pinned model files for " + role);
+              for (const { path, size, sha256 } of files) rows.push([id, revision, path, size, sha256].join("\t"));
+            }
+            const tokenizer = artifacts.embedding.files.filter(({ path }) => !path.includes("/"));
+            assert.ok(tokenizer.length > 0, "Missing pinned tokenizer files");
+            const { id, revision } = MODEL_IDENTITIES.embedding;
+            writeFileSync(join(process.argv[1], "p13-model-files.tsv"), rows.join("\n") + "\n");
+            writeFileSync(join(process.argv[1], "p13-tokenizer.tsv"), tokenizer.map(({ path }) => [id, revision, path].join("\t")).join("\n") + "\n");
+          ' "$RUNNER_TEMP"
           echo "digest=$(sha256sum "$RUNNER_TEMP/p13-model-files.tsv" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Restore the exact pinned model artifacts
         if: steps.reuse.outputs.eligible != 'true'
@@ -149,16 +165,11 @@ jobs:
           CODEXIA_P13_MODEL_CACHE: ${{ runner.temp }}/codexia-p13-model-cache
         run: |
           set -euo pipefail
-          manifest=tests/integration/model-oci-lifecycle.models.json
-          model_identity=$(jq -er '.embedding.identity | [.id, .revision] | @tsv' "$manifest")
-          IFS=$'\t' read -r model revision <<< "$model_identity"
-          model_root="$CODEXIA_P13_MODEL_CACHE/$model"
-          pinned_root="$model_root/$revision"
-          tokenizer_files=$(jq -er '.embedding.files[].path | select(contains("/") | not)' "$manifest")
-          while IFS= read -r file; do
-            test -s "$pinned_root/$file"
+          while IFS=$'\t' read -r model revision file; do
+            model_root="$CODEXIA_P13_MODEL_CACHE/$model"
+            test -s "$model_root/$revision/$file"
             ln -sfn "$revision/$file" "$model_root/$file"
-          done <<< "$tokenizer_files"
+          done < "$RUNNER_TEMP/p13-tokenizer.tsv"
       - name: Fail on missing or altered model cache files
         if: steps.reuse.outputs.eligible != 'true'
         env:

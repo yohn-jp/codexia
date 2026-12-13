@@ -5,13 +5,18 @@ export const SEMANTIC_MODULE_VERSION = '0.1.0';
 export const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 export const SEMANTIC_EMBEDDING_CAPABILITY_VERSION = '1.0.0';
 
-/** Source model identity, pinned to the artifacts verified by the P13 preflight. */
-export const EMBEDDING_MODEL_ID = 'Xenova/multilingual-e5-small';
-export const EMBEDDING_MODEL_VERSION = '761b726dd34fb83930e26aab4e9ac3899aa1fa78';
+/** Source identities for the production models and their pinned acceptance artifacts. */
+export const MODEL_IDENTITIES = {
+  embedding: { id: 'Xenova/multilingual-e5-small', revision: '761b726dd34fb83930e26aab4e9ac3899aa1fa78' },
+  reranker: { id: 'mogolloni/bge-reranker-v2-m3-onnx', revision: 'e5023553f6c47f09057da7a19cdd79ef850a4985' },
+} as const;
+
+export const EMBEDDING_MODEL_ID = MODEL_IDENTITIES.embedding.id;
+export const EMBEDDING_MODEL_VERSION = MODEL_IDENTITIES.embedding.revision;
 export const EMBEDDING_DIMENSIONS = 384;
 
-export const RERANKER_MODEL_ID = 'mogolloni/bge-reranker-v2-m3-onnx';
-export const RERANKER_MODEL_VERSION = 'e5023553f6c47f09057da7a19cdd79ef850a4985';
+export const RERANKER_MODEL_ID = MODEL_IDENTITIES.reranker.id;
+export const RERANKER_MODEL_VERSION = MODEL_IDENTITIES.reranker.revision;
 
 export type SemanticPassage = EmbeddablePassage;
 
