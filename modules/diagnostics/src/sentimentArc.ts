@@ -1,7 +1,7 @@
 import sentimentLexicon from "./data/sentimentLexicon.json" with { type: "json" };
 import type { Token } from "@codexia/module-nlp";
 import { tokenBase } from "@codexia/module-nlp";
-import { isDialogue } from "./textAnalysis.js";
+import { isDialogue } from "./dialogueDetection.js";
 
 /** 感情アーク上の1文分のスコア。 */
 export interface SentimentPoint {
