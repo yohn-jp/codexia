@@ -144,13 +144,10 @@ MID: 77545fc053dda6f904e92a37fccb12cc
 STATEMENT: >>>
 Better Auth の公式ルートと OAuth/OIDC discovery はプロトコル実装が返す status、header、cookie、body stream を引き継ぐ。
 MCP とモジュールの応答は runtime のアクセス制御を通過した Web Response を転送する。
-公開 reader の 404 は OpenAPI の `x-codexia-runtime-response-deviation` に記載された既存の応答を維持する。
+公開 reader の 404 と setup 専用 readiness の応答は、該当する TypeSpec の操作契約に従う。
 SSE は Fastify の入場処理後に raw stream を開始し、切断とサーバー終了でクローズする。
 
-ジョブ一覧、モジュール一覧、contribution 一覧、履歴、OAuth 同意一覧は既存の top-level array を返す。
-現行 API epoch の OpenAPI baseline に記録されたオブジェクトとの応答差分が解消されるまで、これらの 200 応答は Fastify の通常の JSON 出力を使用する。
-バージョン確認の 2 経路も通常の JSON 出力を使用し、OCI が検査する数値の `contractVersion` を維持する。
-setup 専用 readiness の応答差分も TypeSpec に記録する。
+Codexia が所有する一覧・バージョン確認の JSON 応答は [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION-operation-authorization-and-response-closure, 生成admissionと応答契約の完全化] に従う。OCI が検査する数値の `contractVersion` を維持する。
 静的 Web ファイルの配信は Fastify の未一致ハンドラーで GET/HEAD に限定する。
 <<<
 

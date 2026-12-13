@@ -18,12 +18,11 @@ Codexiaが所有するHTTPのmethodとpath、DTO、header、ステータス、�
 公開中の [API Reference](https://yohn-jp.github.io/codexia/api/) で各操作のHTTP表現を参照できる。ローカルでは `pnpm --filter @codexia/http-contract generate` で同じリビジョンのOpenAPIを生成する。
 
 [ルート照合用のテストフィクスチャ](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/test/fixtures/admitted-routes.json) は、TypeSpecから導出した契約と実装を独立に照合するために用いる。公開範囲はTypeSpecが定義する。
-`x-codexia-security-deviation` と `x-codexia-runtime-response-deviation` は、承認済みの互換基準と設計または実装の差を示す。
-現行のジョブ一覧とOAuth同意一覧は配列を返し、互換基準ではオブジェクトとして定義されている。
+公開契約と実応答の照合は [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION-operation-authorization-and-response-closure, 生成admissionと応答契約の完全化] に従う。
 MCP の HTTP 入口は TypeSpec で定義し、JSON-RPC のペイロードは [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP プロトコル契約] に従う。
 `POST /mcp` と作品別の POST 入口を公式 SDK に委譲する。
 同じ二つの URL に対する GET と DELETE は、認可されたリクエストにも 405 を返す。 405 は公式MCP SDKが生成するJSON-RPCエラーと `Allow: POST` を返し、認証失敗・作品割当失敗の入場前拒否は別のHTTP契約として維持する。
-API epoch 4 で承認した契約是正では persistence の UUID、版番号、必須項目、長さ・範囲制約およびポータブルアーカイブの形状を TypeSpec 正本に記述する。MCP POST の 400 応答は、認可等の ApiError と JSON-RPC parse error の両方を明示する。Persistence の JSON body を要求する操作は未対応メディア型に415を返す。 PostgreSQLに永続化するpersistenceのJSON入力ではU+0000を含む文字列・object keyを任意深度で禁止する。TypeSpecで明示した書込操作の `x-codexia-postgres-nul-free-input` 宣言を生成時に再帰JSON Schemaへ反映し、公開OpenAPIとFastify/Ajvの入力検証を同一とする。NULを黙示的に削除・置換・符号化せず、正常な改行・タブ・日本語・絵文字は保持する。非永続化の応答・認証JSONへは適用しない。opaque cursorはAPIから返された値を使用する。保存はX-Client-Idまたは本文clientIdを必須とし、ChangeSetは7種のnative operationの形状、pathとcommandのproject一致およびwrite identity一意性を要求する。アーカイブの参照整合性、自己merge禁止等の業務制約は静的スキーマとは別に実行時に検証する。
+Persistence の UUID、版番号、必須項目、長さ・範囲制約およびポータブルアーカイブの形状を TypeSpec 正本に記述する。MCP POST の 400 応答は、認可等の ApiError と JSON-RPC parse error の両方を明示する。Persistence の JSON body を要求する操作は未対応メディア型に415を返す。 PostgreSQLに永続化するpersistenceのJSON入力ではU+0000を含む文字列・object keyを任意深度で禁止する。TypeSpecで明示した書込操作の `x-codexia-postgres-nul-free-input` 宣言を生成時に再帰JSON Schemaへ反映し、公開OpenAPIとFastify/Ajvの入力検証を同一とする。NULを黙示的に削除・置換・符号化せず、正常な改行・タブ・日本語・絵文字は保持する。非永続化の応答・認証JSONへは適用しない。opaque cursorはAPIから返された値を使用する。保存はX-Client-Idまたは本文clientIdを必須とし、ChangeSetは7種のnative operationの形状、pathとcommandのproject一致およびwrite identity一意性を要求する。アーカイブの参照整合性、自己merge禁止等の業務制約は静的スキーマとは別に実行時に検証する。
 <<<
 
 [[SECTION]]
@@ -295,9 +294,9 @@ TITLE: バックアップ管理API
 [TEXT]
 MID: 0d4b53e768e8a059f6cb3de469663955
 STATEMENT: >>>
-`/api/console/backups/*` は通常の `OWNER-API` 作品APIでもMCPのtool/actionでもない。Cloudflare Workers配信 `/console/backups` から**OWNER-SESSION専用・CSRF/Origin保護**で呼ぶ。fresh proofが必要なmutationと、各method、status/error、version/idempotency、secretの非表示は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract] の `BKC-001`〜`BKC-010` が所有する。
+`/api/console/backups/*` は通常の `OWNER-API` 作品APIでもMCPのtool/actionでもない。Cloudflare Workers配信 `/console/backups` から**OWNER-SESSION専用・CSRF/Origin保護**で呼ぶ。fresh proofが必要な変更、revision・冪等性の判定、秘密情報の取扱いを含む操作の意味は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract] が所有する。HTTP method、status、エラー形式はTypeSpecに従う。
 
-- [Backup ConsoleのTypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-backup-console.tsp) の11操作は、Fastifyのバックアップ管理プラグインが登録する。公開ワイヤはTypeSpecから一意に生成し、認証宣言・受付条件の既存認可およびAPIの実行時契約との一致を要求する。手書きの乖離注記や時点ごとの適合状態を第二正本にしない。バックアップ実行基盤の有効化手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Backup Console provisioning] を参照する。
+- [Backup ConsoleのTypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-backup-console.tsp) が定義する操作を、Fastifyのバックアップ管理プラグインが登録する。公開ワイヤはTypeSpecから一意に生成し、認証宣言・受付条件の既存認可およびAPIの実行時契約との一致を要求する。手書きの乖離注記や時点ごとの適合状態を第二正本にしない。バックアップ実行基盤の有効化手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Backup Console provisioning] を参照する。
 - 秘密を含む入力は書き込み専用とし、公開契約の例やScalarへ秘密値を含めない。
 - `202`のprobe・activate・manual backup要求は`operationId`/`probeId`/`runId`を返し、成功は**実executor receiptをGETで再取得して**初めて判断する。別にPOST本番復元エンドポイントは存在しない。
 - 異常系として401/403/404/409/412/422/429/503と、重複/応答不明、S3 credential失効、metadata SSRF、bucket越境、CSRF、owner session expirationを実APIで検証する。
