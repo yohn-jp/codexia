@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { access, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { spawnSync, execFile } from 'node:child_process';
 import os from 'node:os';
@@ -12,10 +11,10 @@ import { buildObligationTrace, TEST_ID } from './obligation-trace.mjs';
 import { buildReverseTrace, checkDispositionAuthorities, discoverMcpToolRegistrations, discoverPlatformSurfaces, discoverReverseSurfaces } from './reverse-trace.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import { stripSourceComments } from './strip-source-comments.mjs';
+import { readStrictDocToolchain } from './toolchain.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../..');
-const EXPECTED_STRICTDOC_VERSION = '0.32.1';
 const REGISTER_PATH = 'docs/requirements/REQUIREMENT-REGISTER.sdoc';
 const CONFIG_PATH = 'scripts/strictdoc/strictdoc_config.py';
 const TRACE_NODE_TYPES = new Set(['REQUIREMENT', 'OBLIGATION', 'TEST']);
@@ -592,17 +591,6 @@ async function exportBaselineTraceNodes(command, root, baseRef, tempRoot) {
   return collectTraceNodes(JSON.parse(await readFile(path.join(output, 'json/index.json'), 'utf8')));
 }
 
-async function sha256File(filePath) {
-  const hash = createHash('sha256');
-  await new Promise((resolvePromise, rejectPromise) => {
-    const stream = createReadStream(filePath);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('error', rejectPromise);
-    stream.on('end', resolvePromise);
-  });
-  return hash.digest('hex');
-}
-
 async function walkFiles(root, relative = '') {
   const entries = await readdir(path.join(root, relative), { withFileTypes: true });
   const files = [];
@@ -734,10 +722,11 @@ async function runVerifier(args) {
   if (canonicalViolations.length > 0) throw new Error(canonicalViolations.join('\n'));
   const sourceRel = args.source.split(path.sep).join('/');
   const inventoryPath = path.resolve(root, args.inventory);
+  const toolchain = readStrictDocToolchain();
   const versionResult = execute(args.strictdoc, ['--version'], { cwd: root });
   const version = String(versionResult.stdout).trim();
-  if (versionResult.status !== 0 || version !== EXPECTED_STRICTDOC_VERSION) {
-    throw new Error(`StrictDoc must be ${EXPECTED_STRICTDOC_VERSION}; got ${version || String(versionResult.stderr).trim() || 'unavailable'}`);
+  if (versionResult.status !== 0 || version !== toolchain.strictdocVersion) {
+    throw new Error(`StrictDoc must be ${toolchain.strictdocVersion}; got ${version || String(versionResult.stderr).trim() || 'unavailable'}`);
   }
 
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'codexia-strictdoc-'));
@@ -899,8 +888,6 @@ async function runVerifier(args) {
     const reverseTrace = await buildReverseTrace({ discovered: reverseDiscovery, inventory, obligations: obligationTrace.rows });
     const reverseViolations = [...await checkDispositionAuthorities(root, inventory.dispositions), ...reverseTrace.violations];
     if (reverseViolations.length > 0) throw new Error(reverseViolations.join('\n'));
-    const lockPath = path.join(SCRIPT_DIR, 'requirements.lock.txt');
-    const lockDigest = await sha256File(lockPath);
     const report = {
       schemaVersion: 1,
       generatedAt: new Date().toISOString(),
@@ -913,7 +900,7 @@ async function runVerifier(args) {
         requirementCount: exportedIds.length,
         requirementIds: [...exportedIds].sort(),
       },
-      toolchain: { strictdocVersion: version, requirementsLockSha256: lockDigest },
+      toolchain,
       exports: {
         htmlPath: staticOutput.htmlPath,
         jsonPath: staticOutput.jsonPath,

@@ -49,7 +49,7 @@ STATEMENT: >>>
 | 領域 | 選択する目標 | 二択の相手 | 具体的な選択理由・不採用理由 |
 | --- | --- | --- | --- |
 | 要求・設計文書/追跡 | **StrictDoc（ネイティブSDoc）** | Sphinx-Needs | 要求と設計文書、source relation、trace matrix、coverage、標準静的HTML/JSONを既存基盤で扱う。Markdown文書形式はexperimentalであり新しい設計正本には選ばない。Sphinx-Needsとの二重管理はしない。TypeScript symbol解析とNode test ID discoveryはStrictDocの機能とみなさず、repository側のAST discoveryを独立gateで検証する |
-| HTTP wire仕様 | **TypeSpec + OpenAPI 3.1.0 emitter** | OpenAPI YAML直接編集 | model/operationの一意の宣言と再利用、OpenAPI生成が可能。YAML手編集は型・共通DTO更新に重複を生みやすい |
+| HTTP wire仕様 | **TypeSpec + OpenAPI emitter** | OpenAPI YAML直接編集 | model/operationの一意の宣言と再利用、OpenAPI生成が可能。YAML手編集は型・共通DTO更新に重複を生みやすい |
 | HTTP runtime | **Fastify（Node.js、継続採用）** | Hono | Schema/response serialization、plugin encapsulation、hook/close lifecycleとNodeのストリーム境界を維持。HonoのWeb標準APIとOrval Hono generatorは魅力だが、VM上のAPIで置換する合理性は不足。現行catch-allの廃止はFastify標準routeへ移行して実施 |
 | server/client生成 | **Orval（client/Zod生成に限定）** | Hey API | TypeSpec由来OpenAPIからclient/Schema生成を行う。Orval Hono server generatorは採用しない。Fastifyのroute schemaはOpenAPI/JSON Schemaから生成・照合し、二重の手書きDTOを作らない |
 | runtime Schema | **Zod v4（業務/MCP/client）＋ Fastify JSON Schema/Ajv（HTTP境界）** | TypeBoxをHTTPの別正本とする方式 | ZodとJSON Schemaは異なる責務。HTTPワイヤ契約はTypeSpec→OpenAPI/JSON Schemaに一方向生成し、Fastifyの標準validator/serializerで実行。Zodを独立編集可能なHTTP正本にしない |

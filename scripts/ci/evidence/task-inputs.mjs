@@ -180,7 +180,6 @@ function taskEnvironment(task, group, runtime) {
   if (task === 'requirements-trace') Object.assign(env, {
     CODEXIA_CI_TASK: task,
     CODEXIA_STRICTDOC_PUBLIC: '1',
-    STRICTDOC_VERSION: '0.32.1',
     PYTHON_VERSION: '3.12',
     PLAYWRIGHT_BROWSER: 'chromium',
   });

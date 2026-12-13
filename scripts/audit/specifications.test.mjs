@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { packSpecifications, verifySpecifications } from './specifications.mjs';
+import { readStrictDocToolchain } from '../strictdoc/toolchain.mjs';
 
 const REPOSITORY_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
@@ -69,7 +70,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     const report = {
       exports: { rawFiles },
       source: { sourceSha: sha, worktreeClean: true, documentScope: 'public', registerPath: 'docs/requirements/REQUIREMENT-REGISTER.sdoc' },
-      toolchain: { strictdocVersion: '0.32.1', requirementsLockSha256: createHash('sha256').update(readFileSync('scripts/strictdoc/requirements.lock.txt')).digest('hex') },
+      toolchain: readStrictDocToolchain(),
       traceability: { TRC01: { status: 'LOCAL_PASS' }, TRC02: { status: 'LOCAL_PASS' }, TRC07: { status: 'PENDING_PAGES_PUBLISH', staticStaging: 'PASSED', browserAcceptance: 'PASSED' }, gates: Object.fromEntries(Array.from({length: 8}, (_, index) => [`G${index}`, {status: index === 0 ? 'LOCAL_PASS' : index === 7 ? 'PARTIAL' : 'NOT_RUN', evidence: `Gate ${index} evidence` }])) },
       obligationTrace: { rows: [{ requirementId: 'REQ-UI-001', obligationId: 'OBL-REQ-UI-001-O01', obligationText: 'Native UI remains separately accepted', decisionStatus: 'ACCEPTED', mappingStatus: 'PARTIAL', requirementImplementationIdentifiers: ['Native state machine design target'], status: 'PARTIAL', designRefs: ['[Traceability design](STRICTDOC-TRACEABILITY.sdoc)'], sourceRefs: [{ path: 'scripts/strictdoc/case-results.mjs', range: '17, 28', LINE_RANGE: '17, 28' }], implementationIdentifiers: ['packages/api/src/job-history-store.ts: JobHistoryStore (target candidate)'], surfaceIdentifiers: [], testIds: ['TEST-TRC-01-001', 'TEST-TRC-02-001', 'TEST-TRC-03-001'], exactRuns: [exactRun] }], gaps: ['OBL-REQ-UI-001-O01: no semantic/device acceptance'] },
       reverseTrace: { rows: [
@@ -180,6 +181,8 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     writeFileSync(join(output, 'trace-report.json'), JSON.stringify(report));
 
     for (const [name, mutate, message] of [
+      ['wrong-strictdoc-version', data => { data.toolchain.strictdocVersion = '0.0.0'; }, /toolchain lock mismatch/iu],
+      ['wrong-strictdoc-lock', data => { data.toolchain.requirementsLockSha256 = '0'.repeat(64); }, /toolchain lock mismatch/iu],
       ['pages-complete-without-public-proof', data => { data.traceability.TRC07.status = 'PASSED'; }, /TRC-07/iu],
       ['foreign-publisher-claim', data => { data.publication.publisher = 'other-workflow.yml'; }, /publication claim/iu],
       ['obligation-job', data => { data.obligationTrace.rows[0].exactRuns[0].job = 'other-job'; }, /job/iu],
