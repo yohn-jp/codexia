@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approved-openapi.mjs';
+import pagesApiPackage from './package.json' with { type: 'json' };
 import { containsCredentialPattern } from '../audit/publication-policy.mjs';
 import { apiReferencePage, decoratePage } from '../pages-ui/navigation.mjs';
 
@@ -18,7 +19,7 @@ const contractRelative = 'packages/http-contract/openapi/codexia.openapi.yaml';
 const routesRelative = 'packages/http-contract/test/fixtures/admitted-routes.json';
 const contractPackageRelative = 'packages/http-contract/package.json';
 const lockRelative = 'pnpm-lock.yaml';
-const scalarVersion = JSON.parse(readFileSync(join(root, 'scripts/pages-api/package.json'), 'utf8')).devDependencies['@scalar/api-reference'];
+const scalarVersion = pagesApiPackage.devDependencies['@scalar/api-reference'];
 const scalarPackagePath = join(root, 'scripts/pages-api/node_modules/@scalar/api-reference/package.json');
 const lockPath = join(root, 'scripts/pages-api/pnpm-lock.yaml');
 const lock = readFileSync(lockPath);
