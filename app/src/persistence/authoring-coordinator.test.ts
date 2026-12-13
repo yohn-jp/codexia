@@ -138,7 +138,7 @@ interface ApiCall {
 /** The server and the browser: shared between coordinators, as they are between two mounts of the workspace. */
 function world() {
   const journal = new FakeJournal();
-  const heads = new Map<string, { id: string; markdown: string }>();
+  const heads = new Map<string, { id: string; markdown: string; responseIdentity?: PersistenceSaveIdentity }>();
   const apiCalls: ApiCall[] = [];
   const readGates = new Map<string, Deferred<void>[]>();
   const restoreSources = new Map<string, { markdown: string; sha256: string }>();
@@ -179,7 +179,8 @@ function world() {
       reads.push(documentId);
       const gate = readGates.get(documentId)?.shift();
       const head = headOf(identity);
-      const result = { document: documentOf(identity, head.id) as never, revision: revisionOf(identity, head.id, head.markdown) as never };
+      const response = head.responseIdentity ?? identity;
+      const result = { document: documentOf(response, head.id) as never, revision: revisionOf(response, head.id, head.markdown) as never };
       if (gate) await gate.promise;
       return result;
     };
@@ -1092,6 +1093,31 @@ test('adopting the database head removes exactly the held draft and replaces the
   assert.equal(n.coordinator.readSession()?.markdown, 'base mine');
   m.coordinator.actor.stop();
   n.coordinator.actor.stop();
+});
+
+test('a mismatched database response cannot discard the recovery draft or replace the open document', async () => {
+  const w = world();
+  const m = w.mount();
+  await conflicted(w, m);
+  w.heads.set(documentKey(docA), { id: 'rev-b', markdown: 'unrelated', responseIdentity: docB });
+  assert.equal((await m.coordinator.adoptDatabaseRevision()).kind, 'failed');
+  assert.equal(w.journal.draft(docA)?.markdown, 'base mine');
+  assert.equal(m.coordinator.readSession()?.document.id, docA.documentId);
+  assert.equal(m.coordinator.readProjection().conflictRevisionId, 'rev-theirs');
+  m.coordinator.actor.stop();
+});
+
+test('a failed database adoption read is ignored after leaving the document', async () => {
+  const w = world();
+  const m = w.mount();
+  await conflicted(w, m);
+  const slow = gate(w, docA.documentId);
+  const adopting = m.coordinator.adoptDatabaseRevision();
+  m.coordinator.closeDocument();
+  slow.reject(new Error('offline'));
+  assert.equal((await adopting).kind, 'dropped');
+  assert.equal(w.journal.draft(docA)?.markdown, 'base mine');
+  m.coordinator.actor.stop();
 });
 
 test('adopting the database head is dropped when text is typed while it is read', async () => {

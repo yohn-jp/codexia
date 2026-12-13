@@ -66,6 +66,18 @@ export interface AuthoringDocumentRead {
   revision: DocumentRevision | null;
 }
 
+function assertDocumentHead(read: AuthoringDocumentRead, projectId: string, documentId: string): void {
+  const { document, revision } = read;
+  if (
+    document.id !== documentId ||
+    document.projectId !== projectId ||
+    revision?.documentId !== documentId ||
+    revision.projectId !== projectId ||
+    revision.id !== document.headRevisionId
+  )
+    throw new Error('読み込んだ文書の識別子が一致しません。');
+}
+
 export interface AuthoringSelection {
   projectId: string;
   documentId: string;
@@ -742,14 +754,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         ]);
         if (!isCurrent()) return null;
         if (!next.revision) throw new Error('この文書にRevisionがありません。');
-        if (
-          next.document.id !== documentId ||
-          next.document.projectId !== projectId ||
-          next.revision.documentId !== documentId ||
-          next.revision.projectId !== projectId ||
-          next.revision.id !== next.document.headRevisionId
-        )
-          throw new Error('読み込んだ文書の識別子が一致しません。');
+        assertDocumentHead(next, projectId, documentId);
         return { read: next, revision: next.revision, draft: nextDraft };
       };
       const target = await readTarget();
@@ -823,6 +828,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     try {
       const read = await input.readDocument(identity.projectId, identity.documentId, signal);
       if (isBlocked() || !isCurrent() || !read.revision) return { kind: 'dropped' };
+      assertDocumentHead(read, identity.projectId, identity.documentId);
       const latest = session;
       if (!latest || latest.document.id !== identity.documentId) return { kind: 'dropped' };
       if (latest.revision.id === read.revision.id) {
@@ -965,6 +971,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         throw new Error('復元結果の識別子が一致しません。');
       if (restored.replayed && unchanged()) {
         const live = await input.readDocument(projectId, documentId);
+        assertDocumentHead(live, projectId, documentId);
         if (live.revision?.id !== restored.revision.id) return { kind: 'reload', newerHead: stillSelected() };
       }
       if (!unchanged()) return supersededBy(restored.revision);
@@ -980,6 +987,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
           const latest = await input.readDocument(projectId, documentId);
           if (!stillSelected()) return { kind: 'dropped' };
           if (!latest.revision) throw new Error('競合した最新Revisionを確認できませんでした。');
+          assertDocumentHead(latest, projectId, documentId);
           observeConflict(identity, latest.revision);
           return { kind: 'conflict' };
         } catch (cause) {
@@ -1017,7 +1025,9 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const stillCurrent = () => guard.isCurrent() && sameIdentities(session, current);
     try {
       const read = await input.readDocument(projectId, documentId);
+      if (!stillCurrent()) return { kind: 'dropped' };
       if (!read.revision) throw new Error('最新Revisionを読み込めませんでした。');
+      assertDocumentHead(read, projectId, documentId);
       const evidence = await input.readEvidence(read.revision);
       if (!stillCurrent()) return { kind: 'dropped' };
       const existing = await currentJournal.getPersistenceDraft(projectId, documentId, authorScope);
@@ -1034,7 +1044,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         ? { kind: 'adopted' }
         : { kind: 'dropped' };
     } catch (error) {
-      return { kind: 'failed', error };
+      return stillCurrent() ? { kind: 'failed', error } : { kind: 'dropped' };
     }
   }
 
