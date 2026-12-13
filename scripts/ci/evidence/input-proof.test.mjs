@@ -485,7 +485,11 @@ test('producer inventory rejects every single field that stops binding it to its
       status: 'passed',
       seconds: i + 1,
       invocations: [
-        { executable: '/opt/node/bin/node', arguments: ['scripts/ci/execution/workspace.mjs', 'unit', task.slice(5)], environmentKeys: [] },
+        {
+          executable: '/opt/node/bin/node',
+          arguments: ['scripts/ci/execution/workspace.mjs', 'unit', task.slice(5), '--prepared'],
+          environmentKeys: [],
+        },
       ],
       ...(task === 'unit-contracts' ? { inputProof: taskInputProof } : {}),
     })),

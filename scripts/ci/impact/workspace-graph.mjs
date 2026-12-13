@@ -59,7 +59,10 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     if (task === 'db-contract' || Object.hasOwn(CONFORMANCE_TASKS, task) || task === 'safety') {
       return { roots: ['api'], buildRoots: ['api'] };
     }
-    if (task.startsWith('unit-') && graph.hasNode(task.slice(5))) return { roots: [task.slice(5)], buildRoots: [] };
+    if (task.startsWith('unit-') && graph.hasNode(task.slice(5))) {
+      const id = task.slice(5);
+      return { roots: [id], buildRoots: manifests.get(id).scripts?.['test:built'] ? [id] : [] };
+    }
     const target = TYPECHECK_TARGETS.find(item => task === `typecheck-${item.id}`);
     if (target) return { roots: target.workspaces, buildRoots: [] };
     const scope = task.startsWith('test-types-') ? task.slice(11) : null;

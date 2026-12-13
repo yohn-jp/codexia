@@ -72,7 +72,7 @@ function getTypecheckTarget(targetId) {
   return target;
 }
 
-async function runUnit(targetId) {
+async function runUnit(targetId, prepared = false) {
   const target = getUnitTarget(targetId);
   if (target.path === '.') {
     if (target.id !== 'root' || !rootManifest.scripts?.['test:scripts'])
@@ -86,7 +86,8 @@ async function runUnit(targetId) {
   if (!workspace) fail(`Unit target ${targetId} does not match a canonical workspace path`);
   const manifest = packageManifests.get(workspace.id);
   if (!manifest.scripts?.test) fail(`Workspace unit target ${targetId} has no package.json test script`);
-  run('pnpm', ['--filter', manifest.name, 'run', 'test']);
+  const script = prepared && manifest.scripts['test:built'] ? 'test:built' : 'test';
+  run('pnpm', ['--filter', manifest.name, 'run', script]);
 }
 
 function typecheckWorkspaceIds(targetId) {
@@ -344,12 +345,13 @@ async function checkCoverage() {
 
 const [command, targetId, scopeOrTarget, ...extra] = process.argv.slice(2);
 const usage =
-  'Usage: node scripts/ci/execution/workspace.mjs <build-workspace [--defer-http-contract]|prepare selected-group <report>|unit <target>|typecheck [target]|test-types <scope>|test-types --prepare [scope]|coverage>';
+  'Usage: node scripts/ci/execution/workspace.mjs <build-workspace [--defer-http-contract]|prepare selected-group <report>|unit <target> [--prepared]|typecheck [target]|test-types <scope>|test-types --prepare [scope]|coverage>';
 if (extra.length || !command) fail(usage);
 if (command === 'build-workspace' && !scopeOrTarget && (!targetId || targetId === '--defer-http-contract'))
   buildWorkspace({ deferHttpContract: targetId === '--defer-http-contract' });
 else if (command === 'prepare' && targetId === 'selected-group' && scopeOrTarget) await prepareSelectedGroup(scopeOrTarget);
-else if (command === 'unit' && targetId && !scopeOrTarget) await runUnit(targetId);
+else if (command === 'unit' && targetId && (!scopeOrTarget || scopeOrTarget === '--prepared'))
+  await runUnit(targetId, scopeOrTarget === '--prepared');
 else if (command === 'typecheck' && !targetId) typecheckWorkspace();
 else if (command === 'typecheck' && targetId && !scopeOrTarget) await runTypecheck(targetId);
 else if (command === 'test-types' && targetId === '--prepare') runTestTypecheck(scopeOrTarget, { prepare: true });

@@ -232,6 +232,10 @@ test('real workspace preparation overlaps independent builds and blocks dependen
     const observed = observedLines.map(JSON.parse);
     const started = observed.filter(event => event.event === 'start').map(event => event.id);
     assert.equal(new Set(started).size, started.length, 'tasks share a single build per workspace');
+    const preparedUnit = runProject(fixture.projectRoot, ['unit', 'diagnostics', '--prepared'], fixture.env);
+    assert.equal(preparedUnit.status, 0, preparedUnit.stderr);
+    const commands = (await readFile(fixture.record, 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(commands.at(-1), ['--filter', '@codexia/module-diagnostics', 'run', 'test:built']);
     assert.ok(
       observed.some(event => event.id === 'api' && event.event === 'end'),
       'root tests prepare the API',

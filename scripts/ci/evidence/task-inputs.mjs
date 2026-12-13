@@ -185,7 +185,7 @@ export function taskInvocation(task, executable = process.execPath) {
       environmentKeys: ['CODEXIA_CI_REPORT_DIR', 'CODEXIA_CI_SOURCE_SHA', 'CODEXIA_CI_TASK', 'CODEXIA_STRICTDOC_PUBLIC', 'STRICTDOC_BIN'],
     };
   if (task.startsWith('unit-'))
-    return { executable, arguments: ['scripts/ci/execution/workspace.mjs', 'unit', task.slice(5)], environmentKeys };
+    return { executable, arguments: ['scripts/ci/execution/workspace.mjs', 'unit', task.slice(5), '--prepared'], environmentKeys };
   if (task.startsWith('typecheck-'))
     return { executable, arguments: ['scripts/ci/execution/workspace.mjs', 'typecheck', task.slice(10)], environmentKeys };
   if (task.startsWith('test-types-'))
