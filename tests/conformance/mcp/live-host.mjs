@@ -1,18 +1,22 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-
-import { CoreStore } from '../../../packages/core/dist/index.js';
-import { createHostDatabasePool, createPostgresPersistence, initializeFreshPostgresSchema } from '../../../packages/persistence-postgres/dist/index.js';
-import { ModuleRuntime } from '../../../packages/module-runtime/dist/index.js';
 import { createServer } from '../../../packages/api/dist/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from '../../../packages/api/test/fixtures/better-auth-server.ts';
+import { CoreStore } from '../../../packages/core/dist/index.js';
+import { ModuleRuntime } from '../../../packages/module-runtime/dist/index.js';
+import {
+  createHostDatabasePool,
+  createPostgresPersistence,
+  initializeFreshPostgresSchema,
+} from '../../../packages/persistence-postgres/dist/index.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export async function startLiveHost(databaseUrl, tempRoot) {
   if (!databaseUrl) throw new Error('CODEXIA_MCP_CONFORMANCE_DATABASE_URL must name a dedicated disposable PostgreSQL database');
-  if (process.env.CODEXIA_AUTH_TEST_DISPOSABLE !== '1') throw new Error('CODEXIA_AUTH_TEST_DISPOSABLE=1 is required before database writes');
+  if (process.env.CODEXIA_AUTH_TEST_DISPOSABLE !== '1')
+    throw new Error('CODEXIA_AUTH_TEST_DISPOSABLE=1 is required before database writes');
   if (!/^\/codexia_perf_mcp_conformance(?:_[a-z0-9_]+)?$/u.test(URL.parse(databaseUrl)?.pathname ?? '')) {
     throw new Error('The database must be dedicated to MCP conformance');
   }
@@ -25,16 +29,24 @@ export async function startLiveHost(databaseUrl, tempRoot) {
   try {
     const cacheDirectory = resolve(tempRoot, 'module-cache');
     const directory = resolve(root, 'modules/mcp');
-    const metadata = JSON.parse(await (await import('node:fs/promises')).readFile(resolve(directory, 'package.json'), 'utf8')).codexiaModule;
+    const metadata = JSON.parse(
+      await (await import('node:fs/promises')).readFile(resolve(directory, 'package.json'), 'utf8'),
+    ).codexiaModule;
     runtime = new ModuleRuntime({
-      manifests: [metadata], enabled: ['mcp'], moduleDirectories: { mcp: directory },
+      manifests: [metadata],
+      enabled: ['mcp'],
+      moduleDirectories: { mcp: directory },
       loaders: { mcp: async () => (await import(pathToFileURL(resolve(directory, metadata.serverEntry)).href)).createModule({}) },
-      cacheDirectory, workerEntries: {},
+      cacheDirectory,
+      workerEntries: {},
     });
     const store = new CoreStore({ persistence });
     const project = { id: randomUUID(), title: 'MCP conformance isolated project' };
     const unassignedProject = { id: randomUUID(), title: 'MCP conformance unassigned project' };
-    await persistence.transaction(async tx => { await tx.createProject(project); await tx.createProject(unassignedProject); });
+    await persistence.transaction(async tx => {
+      await tx.createProject(project);
+      await tx.createProject(unassignedProject);
+    });
 
     const issuer = 'https://mcp-conformance.codexia.test/api/auth';
     const resource = 'https://mcp-conformance.codexia.test/api';
@@ -58,7 +70,11 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     const introspectAccessToken = async token => tokenStates.get(token) ?? { active: false };
     const verifier = { issuer, audience: resource, ownerSubject: 'owner', introspectAccessToken };
     const options = {
-      store, persistence, hostDatabase, runtime, staticDir: resolve(root, 'app/dist'),
+      store,
+      persistence,
+      hostDatabase,
+      runtime,
+      staticDir: resolve(root, 'app/dist'),
       profile: 'mcp-conformance-isolated',
       betterAuth: { issuer, audience: resource },
       oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [iosClientId] },
@@ -72,7 +88,10 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     server = createServer(options);
     await new Promise((resolveListen, reject) => {
       server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolveListen(); });
+      server.listen(0, '127.0.0.1', () => {
+        server.removeListener('error', reject);
+        resolveListen();
+      });
     });
     const address = server.address();
     const baseUrl = `http://127.0.0.1:${address.port}`;
@@ -83,23 +102,23 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     await readiness.body?.cancel();
     if (!readiness.ok) throw new Error(`Live MCP fixture readiness returned HTTP ${readiness.status}`);
     const tokens = {
-    full: await issue(mcpClientId, 'mcp:read mcp:compute mcp:propose'),
-    read: await issue(mcpClientId, 'mcp:read'),
-    owner: await issue(iosClientId, 'codexia:api'),
-    expired: await issue(mcpClientId, 'mcp:read', { expired: true }),
-    wrongScope: await issue(mcpClientId, 'codexia:api'),
-  };
+      full: await issue(mcpClientId, 'mcp:read mcp:compute mcp:propose'),
+      read: await issue(mcpClientId, 'mcp:read'),
+      owner: await issue(iosClientId, 'codexia:api'),
+      expired: await issue(mcpClientId, 'mcp:read', { expired: true }),
+      wrongScope: await issue(mcpClientId, 'codexia:api'),
+    };
     return {
-    baseUrl,
-    projectId: project.id,
-    unassignedProjectId: unassignedProject.id,
-    tokens,
-    async close() {
-      await new Promise((resolveClose, rejectClose) => server.close(error => error ? rejectClose(error) : resolveClose()));
-      await runtime.shutdown();
-      await persistence.close();
-      await hostDatabase.end();
-    },
+      baseUrl,
+      projectId: project.id,
+      unassignedProjectId: unassignedProject.id,
+      tokens,
+      async close() {
+        await new Promise((resolveClose, rejectClose) => server.close(error => (error ? rejectClose(error) : resolveClose())));
+        await runtime.shutdown();
+        await persistence.close();
+        await hostDatabase.end();
+      },
     };
   } catch (error) {
     if (server?.listening) await new Promise(resolveClose => server.close(() => resolveClose()));

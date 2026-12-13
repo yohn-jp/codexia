@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { test } from 'node:test';
+
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
-import { selectScanAdmission, exactPullRequestFiles } from './security-admission.mjs';
+
+import { exactPullRequestFiles, selectScanAdmission } from './security-admission.mjs';
 
 test('CodeQL and Trivy accept only owned analyzable inputs on exact PR deltas', () => {
   for (const [files, codeql, trivy] of [
@@ -35,21 +37,23 @@ test('CodeQL and Trivy accept only owned analyzable inputs on exact PR deltas', 
 
 test('bad identities, invalid diffs and non-PR events cannot waive scanners', () => {
   for (const files of [null, ['../src/example.ts'], ['/etc/passwd'], [''], ['test\\escape']]) {
-    assert.deepEqual(
-      Object.fromEntries(Object.entries(selectScanAdmission(files)).filter(([key]) => key !== 'reason')),
-      { codeql: true, trivy: true }
-    );
+    assert.deepEqual(Object.fromEntries(Object.entries(selectScanAdmission(files)).filter(([key]) => key !== 'reason')), {
+      codeql: true,
+      trivy: true,
+    });
   }
   for (const event of ['push', 'schedule', 'workflow_dispatch']) {
-    assert.deepEqual(
-      Object.fromEntries(Object.entries(selectScanAdmission(['docs/only.md'], event)).filter(([key]) => key !== 'reason')),
-      { codeql: true, trivy: true }
-    );
+    assert.deepEqual(Object.fromEntries(Object.entries(selectScanAdmission(['docs/only.md'], event)).filter(([key]) => key !== 'reason')), {
+      codeql: true,
+      trivy: true,
+    });
   }
 });
 
 test('PR diff is accepted only from the exact two-parent merged tree', () => {
-  const base = 'a'.repeat(40), head = 'b'.repeat(40), merged = 'c'.repeat(40);
+  const base = 'a'.repeat(40),
+    head = 'b'.repeat(40),
+    merged = 'c'.repeat(40);
   const calls = [];
   const runGit = (...args) => {
     calls.push(args);
@@ -57,14 +61,19 @@ test('PR diff is accepted only from the exact two-parent merged tree', () => {
     if (args[0] === 'diff') return 'ios/CodexiaApp/Sources/CodexiaApp.swift\0';
     throw new Error('Unexpected Git command');
   };
-  assert.deepEqual(exactPullRequestFiles({ base, head, checkoutSha: merged, runGit }),
-    ['ios/CodexiaApp/Sources/CodexiaApp.swift']);
+  assert.deepEqual(exactPullRequestFiles({ base, head, checkoutSha: merged, runGit }), ['ios/CodexiaApp/Sources/CodexiaApp.swift']);
   assert.deepEqual(calls[1], ['diff', '--name-only', '--no-renames', '-z', base, merged, '--']);
-  assert.throws(() => exactPullRequestFiles({
-    base, head, checkoutSha: merged, runGit: () => merged + ' ' + head + ' ' + base
-  }), /exact two-parent PR merge/u);
-  assert.throws(() => exactPullRequestFiles({ base: 'missing', head, checkoutSha: merged, runGit }),
-    /exact PR identity/u);
+  assert.throws(
+    () =>
+      exactPullRequestFiles({
+        base,
+        head,
+        checkoutSha: merged,
+        runGit: () => merged + ' ' + head + ' ' + base,
+      }),
+    /exact two-parent PR merge/u,
+  );
+  assert.throws(() => exactPullRequestFiles({ base: 'missing', head, checkoutSha: merged, runGit }), /exact PR identity/u);
 });
 
 test('CodeQL and Trivy maintain stable check jobs, prove scope before scanning and keep Gitleaks', () => {

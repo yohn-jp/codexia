@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
 import assert from 'node:assert/strict';
-import { inspectHtml } from '../../shared/html-document.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspectHtml } from '../../shared/html-document.mjs';
 
 const [baseUrlValue, profileName] = process.argv.slice(2);
 if (!baseUrlValue || !['core', 'full'].includes(profileName)) {
@@ -40,10 +40,15 @@ assert.equal(version.name, 'codexia');
 assert.equal(version.profile, profileName);
 assert.equal(version.contractVersion, 1);
 assert.ok(Array.isArray(version.modules));
-const included = version.modules.filter((module) => module.availability !== 'not-included').map((module) => module.id).sort();
+const included = version.modules
+  .filter(module => module.availability !== 'not-included')
+  .map(module => module.id)
+  .sort();
 assert.deepEqual(included, [...profile.modules].sort(), 'runtime module metadata matches the selected profile');
-assert.ok(version.modules.every((module) => module.availability === 'not-included' || module.availability === 'enabled-idle'),
-  'image starts with included modules idle');
+assert.ok(
+  version.modules.every(module => module.availability === 'not-included' || module.availability === 'enabled-idle'),
+  'image starts with included modules idle',
+);
 
 const assetUrls = new Set();
 for (const entry of ['/', '/desktop/']) {
@@ -56,9 +61,19 @@ for (const entry of ['/', '/desktop/']) {
   assert.ok(nonce && nonce !== '__CODEXIA_STYLE_NONCE__', `${entry} has a request-specific style nonce`);
   assert.ok(htmlResponse.headers.get('content-security-policy')?.includes(`'nonce-${nonce}'`));
   const entryAssets = [...document.scripts, ...document.stylesheets];
-  assert.ok(entryAssets.some((asset) => /\.js(?:\?|$)/u.test(asset)), `${entry} references JavaScript`);
-  assert.ok(entryAssets.some((asset) => /\.css(?:\?|$)/u.test(asset)), `${entry} references CSS`);
-  if (entry !== '/') assert.ok(entryAssets.every((asset) => asset.startsWith(entry)), `${entry} assets are isolated`);
+  assert.ok(
+    entryAssets.some(asset => /\.js(?:\?|$)/u.test(asset)),
+    `${entry} references JavaScript`,
+  );
+  assert.ok(
+    entryAssets.some(asset => /\.css(?:\?|$)/u.test(asset)),
+    `${entry} references CSS`,
+  );
+  if (entry !== '/')
+    assert.ok(
+      entryAssets.every(asset => asset.startsWith(entry)),
+      `${entry} assets are isolated`,
+    );
   for (const asset of entryAssets) assetUrls.add(asset);
 }
 
@@ -68,13 +83,23 @@ for (const route of ['/mobile', '/mobile/', '/mobile/writing', '/mobile/index.ht
 }
 
 const checkedAssets = new Set();
-const pendingAssets = [...assetUrls].map((url) => ({ url, from: baseUrl }));
+const pendingAssets = [...assetUrls].map(url => ({ url, from: baseUrl }));
 const assetTypes = new Map([
-  ['.js', /^text\/javascript(?:;|$)/u], ['.mjs', /^text\/javascript(?:;|$)/u], ['.css', /^text\/css(?:;|$)/u],
-  ['.svg', /^image\/svg\+xml(?:;|$)/u], ['.png', /^image\/png(?:;|$)/u], ['.jpg', /^image\/jpeg(?:;|$)/u],
-  ['.jpeg', /^image\/jpeg(?:;|$)/u], ['.webp', /^image\/webp(?:;|$)/u], ['.avif', /^image\/avif(?:;|$)/u],
-  ['.gif', /^image\/gif(?:;|$)/u], ['.woff', /^font\/woff(?:;|$)/u], ['.woff2', /^font\/woff2(?:;|$)/u],
-  ['.ttf', /^font\/ttf(?:;|$)/u], ['.otf', /^font\/otf(?:;|$)/u], ['.ico', /^image\/x-icon(?:;|$)/u],
+  ['.js', /^text\/javascript(?:;|$)/u],
+  ['.mjs', /^text\/javascript(?:;|$)/u],
+  ['.css', /^text\/css(?:;|$)/u],
+  ['.svg', /^image\/svg\+xml(?:;|$)/u],
+  ['.png', /^image\/png(?:;|$)/u],
+  ['.jpg', /^image\/jpeg(?:;|$)/u],
+  ['.jpeg', /^image\/jpeg(?:;|$)/u],
+  ['.webp', /^image\/webp(?:;|$)/u],
+  ['.avif', /^image\/avif(?:;|$)/u],
+  ['.gif', /^image\/gif(?:;|$)/u],
+  ['.woff', /^font\/woff(?:;|$)/u],
+  ['.woff2', /^font\/woff2(?:;|$)/u],
+  ['.ttf', /^font\/ttf(?:;|$)/u],
+  ['.otf', /^font\/otf(?:;|$)/u],
+  ['.ico', /^image\/x-icon(?:;|$)/u],
 ]);
 while (pendingAssets.length > 0) {
   const nextAsset = pendingAssets.shift();
@@ -92,9 +117,13 @@ while (pendingAssets.length > 0) {
   assert.match(contentType, expectedType, `${assetPath} has the expected MIME type`);
   const body = await response.text();
   assert.ok(body.length > 0, `${assetPath} is non-empty`);
-  for (const match of body.matchAll(/["']((?:\/(?:desktop\/)?assets\/|\.{1,2}\/)[A-Za-z0-9._/-]{1,220}\.(?:m?js|css|svg|png|jpe?g|webp|avif|gif|woff2?|ttf|otf|ico)(?:\?[^"']*)?)["']/gu)) {
+  for (const match of body.matchAll(
+    /["']((?:\/(?:desktop\/)?assets\/|\.{1,2}\/)[A-Za-z0-9._/-]{1,220}\.(?:m?js|css|svg|png|jpe?g|webp|avif|gif|woff2?|ttf|otf|ico)(?:\?[^"']*)?)["']/gu,
+  )) {
     pendingAssets.push({ url: match[1], from: assetUrl });
   }
 }
 
-console.info(`OCI HTTP checks passed: ${profileName} profile, ${included.length} included module(s) idle, health/readiness, launcher/Desktop HTML nonces, and ${checkedAssets.size} built asset(s).`);
+console.info(
+  `OCI HTTP checks passed: ${profileName} profile, ${included.length} included module(s) idle, health/readiness, launcher/Desktop HTML nonces, and ${checkedAssets.size} built asset(s).`,
+);

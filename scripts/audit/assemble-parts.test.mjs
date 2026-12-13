@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('./assemble-parts.mjs', import.meta.url));
 const sha = 'a'.repeat(40);
@@ -21,7 +21,10 @@ function setup() {
   return { root, parts, destination: join(root, 'site') };
 }
 function assemble({ parts, destination }, expectedSha = sha) {
-  return spawnSync(process.execPath, [script, 'assemble', parts, destination], { encoding: 'utf8', env: { ...process.env, CODEXIA_EXPECTED_SHA: expectedSha } });
+  return spawnSync(process.execPath, [script, 'assemble', parts, destination], {
+    encoding: 'utf8',
+    env: { ...process.env, CODEXIA_EXPECTED_SHA: expectedSha },
+  });
 }
 test('Pages parts assemble independent paths with verified source and content digest', () => {
   const context = setup();
@@ -32,7 +35,9 @@ test('Pages parts assemble independent paths with verified source and content di
       assert.equal(readFileSync(join(context.destination, name + '.txt'), 'utf8'), name + ' contents');
     }
     assert.equal(existsSync(join(context.destination, '.codexia-part-receipt.json')), false);
-  } finally { rmSync(context.root, { recursive: true, force: true }); }
+  } finally {
+    rmSync(context.root, { recursive: true, force: true });
+  }
 });
 test('Pages assembly rejects altered content and wrong source SHA', () => {
   const context = setup();
@@ -42,5 +47,7 @@ test('Pages assembly rejects altered content and wrong source SHA', () => {
     const result = assemble(context);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /digest mismatch/u);
-  } finally { rmSync(context.root, { recursive: true, force: true }); }
+  } finally {
+    rmSync(context.root, { recursive: true, force: true });
+  }
 });

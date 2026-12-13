@@ -28,6 +28,8 @@ test('an age secret key is refused without echoing it', () => {
 
 test('encryptability is checked through the age executable when present and skipped when it is absent', async () => {
   assert.equal(await verifyOwnerRecipient('age1bad'), ownerRecipientError('age1bad'));
-  const absent = () => { throw Object.assign(new Error('no age'), { code: 'ENOENT' }); };
+  const absent = () => {
+    throw Object.assign(new Error('no age'), { code: 'ENOENT' });
+  };
   assert.equal(await verifyOwnerRecipient(VALID, { spawnFn: absent }), undefined);
 });

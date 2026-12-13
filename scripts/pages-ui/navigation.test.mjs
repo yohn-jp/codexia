@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -23,16 +23,27 @@ test('decoratePage uses project-subpath-safe relative assets and destination lin
 
 test('UX Simulator navigation binds GitHub Docs to the exact projection source SHA', () => {
   const sha = 'c'.repeat(40);
-  const uxPage = { id: 'ux', title: 'UX Simulator', section: 'Design', mode: 'source projections', source: 'Design and implementation projections', sha };
+  const uxPage = {
+    id: 'ux',
+    title: 'UX Simulator',
+    section: 'Design',
+    mode: 'source projections',
+    source: 'Design and implementation projections',
+    sha,
+  };
   const decorated = decoratePage('<html><head></head><body><main>UX</main></body></html>', {
-    pagePath: 'ux/index.html', page: uxPage,
+    pagePath: 'ux/index.html',
+    page: uxPage,
   });
   assert.match(decorated, new RegExp(`href="https://github\\.com/yohn-jp/codexia/tree/${sha}/docs">GitHub Docs`));
   assert.doesNotMatch(decorated, /tree\/main\/docs/);
 });
 
 test('decoratePage adds a focusable main target without duplicating landmarks', () => {
-  const decorated = decoratePage('<html><head></head><body><main>Content</main></body></html>', { pagePath: 'index.html', page: { ...page, id: 'overview' } });
+  const decorated = decoratePage('<html><head></head><body><main>Content</main></body></html>', {
+    pagePath: 'index.html',
+    page: { ...page, id: 'overview' },
+  });
   assert.match(decorated, /href="#main"/);
   assert.match(decorated, /<main id="main" tabindex="-1">/);
   assert.equal((decorated.match(/<main\b/g) ?? []).length, 1);

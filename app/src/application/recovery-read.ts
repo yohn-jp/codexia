@@ -81,7 +81,7 @@ export async function readyTargetForApply<T extends { draft: RecoveryRecord | un
       readTarget: input.readTarget,
       isCurrent: input.isCurrent,
     });
-    if (!settled) return null;
+    if (!settled || !input.isCurrent()) return null;
     target = settled;
     if (input.confirm()) return input.apply(target);
     // Without a grant there is nothing to ask for again: the source changed, so the refresh is dropped.

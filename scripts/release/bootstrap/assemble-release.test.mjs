@@ -12,13 +12,23 @@ import { assembleBootstrapRelease } from './assemble-release.mjs';
 const target = { repository: 'yohn-jp/codexia', repositoryId: 7, ownerId: 9 };
 const here = path.dirname(fileURLToPath(import.meta.url));
 const roots = [];
-after(() => { for (const root of roots) fs.rmSync(root, { recursive: true, force: true }); });
+after(() => {
+  for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+});
 
 /** A real repository whose first-parent history is: docs → frontend inputs → backend inputs (the main of the first test). */
 function repository() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assemble-'));
   roots.push(dir);
-  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const env = {
+    PATH: process.env.PATH,
+    HOME: dir,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 't',
+    GIT_AUTHOR_EMAIL: 't@t',
+    GIT_COMMITTER_NAME: 't',
+    GIT_COMMITTER_EMAIL: 't@t',
+  };
   const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env });
   git('init', '-q', '-b', 'main');
   const commit = (file, text) => {
@@ -34,16 +44,47 @@ function repository() {
   return { dir, git, commit, frontend, backend };
 }
 
-function inputs(repo, { main = repo.backend, backendSource = repo.backend, frontendSource = repo.frontend, certificate = {}, identity = {} } = {}) {
+function inputs(
+  repo,
+  { main = repo.backend, backendSource = repo.backend, frontendSource = repo.frontend, certificate = {}, identity = {} } = {},
+) {
   const certificateFile = path.join(repo.dir, '..', `c-${backendSource.slice(0, 7)}-${main.slice(0, 7)}.json`);
   const archiveFile = path.join(repo.dir, '..', `f-${frontendSource.slice(0, 7)}-${main.slice(0, 7)}.zip`);
-  fs.writeFileSync(certificateFile, JSON.stringify({ format: 'codexia-backend-deployment-certificate/v1', verifiedMainSha: backendSource,
-    image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'f'.repeat(64)}`, identity: { sourceSha: backendSource }, ...certificate }));
-  fs.writeFileSync(archiveFile, zipOf({ 'desktop/update-identity.json': JSON.stringify({ format: 'codexia-frontend-identity/v1', version: '0.1.2',
-    sourceSha: frontendSource, profile: 'full', apiEpoch: 1, ...identity }), 'index.html': 'x' }));
+  fs.writeFileSync(
+    certificateFile,
+    JSON.stringify({
+      format: 'codexia-backend-deployment-certificate/v1',
+      verifiedMainSha: backendSource,
+      image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'f'.repeat(64)}`,
+      identity: { sourceSha: backendSource },
+      ...certificate,
+    }),
+  );
+  fs.writeFileSync(
+    archiveFile,
+    zipOf({
+      'desktop/update-identity.json': JSON.stringify({
+        format: 'codexia-frontend-identity/v1',
+        version: '0.1.2',
+        sourceSha: frontendSource,
+        profile: 'full',
+        apiEpoch: 1,
+        ...identity,
+      }),
+      'index.html': 'x',
+    }),
+  );
   const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'assemble-out-'));
   roots.push(outputDirectory, certificateFile, archiveFile);
-  return { certificateFile, archiveFile, outputDirectory: path.join(outputDirectory, 'out'), ...target, mainSha: main, git: repo.git, producer: { runId: 5, attempt: 2, artifactId: 6 } };
+  return {
+    certificateFile,
+    archiveFile,
+    outputDirectory: path.join(outputDirectory, 'out'),
+    ...target,
+    mainSha: main,
+    git: repo.git,
+    producer: { runId: 5, attempt: 2, artifactId: 6 },
+  };
 }
 
 test('the assembled release is accepted by the consumer parser and carries the Frontend producer receipt of the archive', async () => {
@@ -51,7 +92,10 @@ test('the assembled release is accepted by the consumer parser and carries the F
   const input = inputs(repo);
   const { manifest, manifestSha256 } = await assembleBootstrapRelease(input);
   assert.deepEqual(manifest.frontend.producer, { runId: 5, attempt: 2, artifactId: 6, artifactDigest: manifest.frontend.archive.sha256 });
-  assert.deepEqual([manifest.sourceSha, manifest.mainSha, manifest.backend.sourceSha, manifest.frontend.sourceSha], [repo.backend, repo.backend, repo.backend, repo.frontend]);
+  assert.deepEqual(
+    [manifest.sourceSha, manifest.mainSha, manifest.backend.sourceSha, manifest.frontend.sourceSha],
+    [repo.backend, repo.backend, repo.backend, repo.frontend],
+  );
   assert.deepEqual(fs.readdirSync(input.outputDirectory).sort(), ['backend-certificate.json', 'bootstrap-release.json', 'frontend.zip']);
   assert.match(manifestSha256, /^[a-f0-9]{64}$/u);
   assert.ok(acquireBootstrapRelease, 'the consumer entry exists');
@@ -96,7 +140,10 @@ test('a Backend certificate whose identity differs from its source, a non-Full F
     await assert.rejects(assembleBootstrapRelease(input), message);
     assert.ok(!fs.existsSync(input.outputDirectory));
   }
-  await assert.rejects(assembleBootstrapRelease({ ...inputs(repo), producer: { runId: 0, attempt: 1, artifactId: 1 } }), /RELEASE_MANIFEST_INVALID|正の/u);
+  await assert.rejects(
+    assembleBootstrapRelease({ ...inputs(repo), producer: { runId: 0, attempt: 1, artifactId: 1 } }),
+    /RELEASE_MANIFEST_INVALID|正の/u,
+  );
 });
 
 test('the command line entry writes the release from the exact main checkout and prints its manifest digest', () => {
@@ -104,9 +151,34 @@ test('the command line entry writes the release from the exact main checkout and
   repo.commit('docs/later.md', 'docs only');
   const main = repo.git('rev-parse', 'HEAD').trim();
   const i = inputs(repo, { main });
-  const run = mainSha => execFileSync(process.execPath, [path.join(here, 'assemble-release.mjs'), '--certificate', i.certificateFile, '--archive', i.archiveFile, '--out', i.outputDirectory,
-    '--repository', target.repository, '--repository-id', '7', '--owner-id', '9', '--main-sha', mainSha,
-    '--producer-run-id', '5', '--producer-attempt', '2', '--producer-artifact-id', '6'], { encoding: 'utf8', cwd: repo.dir, stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = mainSha =>
+    execFileSync(
+      process.execPath,
+      [
+        path.join(here, 'assemble-release.mjs'),
+        '--certificate',
+        i.certificateFile,
+        '--archive',
+        i.archiveFile,
+        '--out',
+        i.outputDirectory,
+        '--repository',
+        target.repository,
+        '--repository-id',
+        '7',
+        '--owner-id',
+        '9',
+        '--main-sha',
+        mainSha,
+        '--producer-run-id',
+        '5',
+        '--producer-attempt',
+        '2',
+        '--producer-artifact-id',
+        '6',
+      ],
+      { encoding: 'utf8', cwd: repo.dir, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
   assert.throws(() => run(repo.backend), /not the release main/u, 'a checkout other than the release main is refused');
   assert.match(run(main), /^manifest-sha256=[a-f0-9]{64}\n$/u);
 });

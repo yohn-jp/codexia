@@ -1,8 +1,15 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertCompleteTaskInputProofSet, assertTaskProducerInventory, assertTrustedCertifiedSourceTaskInputProof, assertTrustedTaskInputProof, sanitizeProducerArguments, selectEquivalentTaskProofs } from './input-proof.mjs';
-import { createVerificationPlan, planDigest as createPlanDigest, validateVerificationPlan } from '../impact/plan.mjs';
+import test from 'node:test';
 import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
+import { planDigest as createPlanDigest, createVerificationPlan, validateVerificationPlan } from '../impact/plan.mjs';
+import {
+  assertCompleteTaskInputProofSet,
+  assertTaskProducerInventory,
+  assertTrustedCertifiedSourceTaskInputProof,
+  assertTrustedTaskInputProof,
+  sanitizeProducerArguments,
+  selectEquivalentTaskProofs,
+} from './input-proof.mjs';
 import { taskGroup, taskWorkflowJob } from './task-inputs.mjs';
 
 const sourceSha = 'a'.repeat(40);
@@ -20,8 +27,15 @@ function proof(task, overrides = {}) {
     workflowRunId: 42,
     workflowAttempt: 1,
     workflowJob: 'types',
-    runtime: { platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', execPath: '/opt/node/bin/node',
-      cwd: '/home/runner/work/codexia/codexia', imageOS: 'ubuntu24', imageVersion: '20261115.1' },
+    runtime: {
+      platform: 'linux',
+      arch: 'x64',
+      nodeVersion: 'v24.22.3',
+      execPath: '/opt/node/bin/node',
+      cwd: '/home/runner/work/codexia/codexia',
+      imageOS: 'ubuntu24',
+      imageVersion: '20261115.1',
+    },
     inputClosure: Object.fromEntries(dimensions.map(name => [name, name.charCodeAt(0).toString(16).padStart(64, '0')])),
     ...overrides,
   };
@@ -29,52 +43,108 @@ function proof(task, overrides = {}) {
 
 test('complete task proofs require every declared input dimension and exact run identity', () => {
   const proofs = [proof('unit-contracts'), proof('build-core')];
-  assert.doesNotThrow(() => assertCompleteTaskInputProofSet({
-    tasks: ['unit-contracts', 'build-core'], proofs, sourceSha, planDigest,
-    workflowRunId: 42, workflowAttempt: 1,
-  }));
+  assert.doesNotThrow(() =>
+    assertCompleteTaskInputProofSet({
+      tasks: ['unit-contracts', 'build-core'],
+      proofs,
+      sourceSha,
+      planDigest,
+      workflowRunId: 42,
+      workflowAttempt: 1,
+    }),
+  );
   const incomplete = proof('unit-contracts', { inputClosure: { source: '0'.repeat(64) } });
-  assert.throws(() => assertCompleteTaskInputProofSet({
-    tasks: ['unit-contracts'], proofs: [incomplete], sourceSha, planDigest,
-    workflowRunId: 42, workflowAttempt: 1,
-  }), /input closure/);
-  assert.throws(() => assertCompleteTaskInputProofSet({
-    tasks: ['unit-contracts'], proofs: [proof('unit-contracts', { workflowAttempt: 2 })], sourceSha, planDigest,
-    workflowRunId: 42, workflowAttempt: 1,
-  }), /attempt/);
+  assert.throws(
+    () =>
+      assertCompleteTaskInputProofSet({
+        tasks: ['unit-contracts'],
+        proofs: [incomplete],
+        sourceSha,
+        planDigest,
+        workflowRunId: 42,
+        workflowAttempt: 1,
+      }),
+    /input closure/,
+  );
+  assert.throws(
+    () =>
+      assertCompleteTaskInputProofSet({
+        tasks: ['unit-contracts'],
+        proofs: [proof('unit-contracts', { workflowAttempt: 2 })],
+        sourceSha,
+        planDigest,
+        workflowRunId: 42,
+        workflowAttempt: 1,
+      }),
+    /attempt/,
+  );
 });
 
 test('task proof selection fails closed on missing, duplicate, stale, or changed evidence', () => {
   const baseline = [proof('unit-contracts'), proof('build-core')];
   const candidate = [proof('unit-contracts'), proof('build-core')];
-  assert.deepEqual(selectEquivalentTaskProofs({
-    tasks: ['unit-contracts', 'build-core'], baseline, candidate,
-    baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-    candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-  }), ['unit-contracts', 'build-core']);
-  assert.throws(() => selectEquivalentTaskProofs({
-    tasks: ['unit-contracts', 'build-core'], baseline, candidate: candidate.slice(0, 1),
-    baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-    candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-  }), /task proof inventory/);
-  assert.throws(() => selectEquivalentTaskProofs({
-    tasks: ['unit-contracts', 'build-core'], baseline: [...baseline, baseline[0]], candidate,
-    baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-    candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-  }), /task proof inventory/);
-  assert.throws(() => selectEquivalentTaskProofs({
-    tasks: ['unit-contracts', 'build-core'], baseline, candidate: [proof('unit-contracts'), proof('build-core', { sourceSha: 'c'.repeat(40) })],
-    baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-    candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-  }), /source mismatch/);
-  const changed = [proof('unit-contracts'), proof('build-core', { inputClosure: {
-    ...proof('build-core').inputClosure, environment: 'f'.repeat(64),
-  } })];
-  assert.deepEqual(selectEquivalentTaskProofs({
-    tasks: ['unit-contracts', 'build-core'], baseline, candidate: changed,
-    baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-    candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
-  }), ['unit-contracts']);
+  assert.deepEqual(
+    selectEquivalentTaskProofs({
+      tasks: ['unit-contracts', 'build-core'],
+      baseline,
+      candidate,
+      baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+      candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+    }),
+    ['unit-contracts', 'build-core'],
+  );
+  assert.throws(
+    () =>
+      selectEquivalentTaskProofs({
+        tasks: ['unit-contracts', 'build-core'],
+        baseline,
+        candidate: candidate.slice(0, 1),
+        baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+        candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+      }),
+    /task proof inventory/,
+  );
+  assert.throws(
+    () =>
+      selectEquivalentTaskProofs({
+        tasks: ['unit-contracts', 'build-core'],
+        baseline: [...baseline, baseline[0]],
+        candidate,
+        baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+        candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+      }),
+    /task proof inventory/,
+  );
+  assert.throws(
+    () =>
+      selectEquivalentTaskProofs({
+        tasks: ['unit-contracts', 'build-core'],
+        baseline,
+        candidate: [proof('unit-contracts'), proof('build-core', { sourceSha: 'c'.repeat(40) })],
+        baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+        candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+      }),
+    /source mismatch/,
+  );
+  const changed = [
+    proof('unit-contracts'),
+    proof('build-core', {
+      inputClosure: {
+        ...proof('build-core').inputClosure,
+        environment: 'f'.repeat(64),
+      },
+    }),
+  ];
+  assert.deepEqual(
+    selectEquivalentTaskProofs({
+      tasks: ['unit-contracts', 'build-core'],
+      baseline,
+      candidate: changed,
+      baselineIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+      candidateIdentity: { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 1 },
+    }),
+    ['unit-contracts'],
+  );
 });
 
 /** Matches the contract message on the first line; `assert.equal` appends its own value diff after it. */
@@ -91,14 +161,34 @@ test('main task proof trust rejects every single field that stops binding the pr
   const identity = { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 2 };
   const valid = {
     inputProof: proof('coverage', { workflowAttempt: 2 }),
-    run: { id: 42, workflow_id: 7, event: 'push', head_branch: 'main', head_sha: sourceSha,
-      run_attempt: 2, status: 'completed', conclusion: 'success', repository: { id: 9 } },
-    job: { id: 84, run_id: 42, run_attempt: 2, head_sha: sourceSha, name: 'types-tests',
-      status: 'completed', conclusion: 'success' },
-    artifact: { id: 91, name: 'ci-evidence-types-tests', digest: `sha256:${'c'.repeat(64)}`, expired: false,
-      workflow_run: { id: 42, head_sha: sourceSha } },
-    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types',
-      artifactName: 'ci-evidence-types-tests', artifactId: 91, artifactDigest: `sha256:${'c'.repeat(64)}` },
+    run: {
+      id: 42,
+      workflow_id: 7,
+      event: 'push',
+      head_branch: 'main',
+      head_sha: sourceSha,
+      run_attempt: 2,
+      status: 'completed',
+      conclusion: 'success',
+      repository: { id: 9 },
+    },
+    job: { id: 84, run_id: 42, run_attempt: 2, head_sha: sourceSha, name: 'types-tests', status: 'completed', conclusion: 'success' },
+    artifact: {
+      id: 91,
+      name: 'ci-evidence-types-tests',
+      digest: `sha256:${'c'.repeat(64)}`,
+      expired: false,
+      workflow_run: { id: 42, head_sha: sourceSha },
+    },
+    expected: {
+      repositoryId: 9,
+      workflowId: 7,
+      jobName: 'types-tests',
+      workflowJob: 'types',
+      artifactName: 'ci-evidence-types-tests',
+      artifactId: 91,
+      artifactDigest: `sha256:${'c'.repeat(64)}`,
+    },
   };
   const trust = parts => assertTrustedTaskInputProof({ identity, ...parts });
   assert.doesNotThrow(() => trust(valid));
@@ -140,8 +230,11 @@ test('main task proof trust rejects every single field that stops binding the pr
     assert.throws(() => trust({ ...valid, [part]: withValue(valid[part], rest.join('.'), value) }), rejectsWith(message), path);
   }
   const malformed = `sha256:${'z'.repeat(64)}`;
-  assert.throws(() => trust({ ...valid, artifact: { ...valid.artifact, digest: malformed },
-    expected: { ...valid.expected, artifactDigest: malformed } }), rejectsWith('Task proof artifact digest is invalid'));
+  assert.throws(
+    () =>
+      trust({ ...valid, artifact: { ...valid.artifact, digest: malformed }, expected: { ...valid.expected, artifactDigest: malformed } }),
+    rejectsWith('Task proof artifact digest is invalid'),
+  );
 });
 
 test('certified PR task proof trust rejects every single field that stops binding the proof to its exact source and main certification', () => {
@@ -149,22 +242,74 @@ test('certified PR task proof trust rejects every single field that stops bindin
   const certificationStep = { name: 'Certify reused merged PR proof', conclusion: 'success' };
   const valid = {
     inputProof: proof('coverage', { sourceSha: identity.sourceSha, workflowRunId: 52, workflowAttempt: 1 }),
-    sourceRun: { id: 52, workflow_id: 7, path: '.github/workflows/verify.yml', repository: { id: 9 },
-      head_repository: { id: 9 }, head_sha: identity.sourceSha, event: 'pull_request', run_attempt: 1,
-      status: 'completed', conclusion: 'success' },
-    job: { id: 84, run_id: 52, run_attempt: 1, head_sha: identity.sourceSha, name: 'types-tests',
-      status: 'completed', conclusion: 'success' },
-    artifact: { id: 91, name: 'ci-evidence-types-tests', digest: `sha256:${'c'.repeat(64)}`, expired: false,
-      workflow_run: { id: 52, head_sha: identity.sourceSha } },
-    mainRun: { id: 53, workflow_id: 7, repository: { id: 9 }, head_sha: sourceSha, event: 'push',
-      head_branch: 'main', run_attempt: 3, status: 'completed', conclusion: 'success' },
-    certificationJob: { id: 85, run_id: 53, run_attempt: 3, head_sha: sourceSha, name: 'certification',
-      status: 'completed', conclusion: 'success' },
+    sourceRun: {
+      id: 52,
+      workflow_id: 7,
+      path: '.github/workflows/verify.yml',
+      repository: { id: 9 },
+      head_repository: { id: 9 },
+      head_sha: identity.sourceSha,
+      event: 'pull_request',
+      run_attempt: 1,
+      status: 'completed',
+      conclusion: 'success',
+    },
+    job: {
+      id: 84,
+      run_id: 52,
+      run_attempt: 1,
+      head_sha: identity.sourceSha,
+      name: 'types-tests',
+      status: 'completed',
+      conclusion: 'success',
+    },
+    artifact: {
+      id: 91,
+      name: 'ci-evidence-types-tests',
+      digest: `sha256:${'c'.repeat(64)}`,
+      expired: false,
+      workflow_run: { id: 52, head_sha: identity.sourceSha },
+    },
+    mainRun: {
+      id: 53,
+      workflow_id: 7,
+      repository: { id: 9 },
+      head_sha: sourceSha,
+      event: 'push',
+      head_branch: 'main',
+      run_attempt: 3,
+      status: 'completed',
+      conclusion: 'success',
+    },
+    certificationJob: {
+      id: 85,
+      run_id: 53,
+      run_attempt: 3,
+      head_sha: sourceSha,
+      name: 'certification',
+      status: 'completed',
+      conclusion: 'success',
+    },
     certificationStep,
-    certification: { sourceSha, workflowRunId: 53, workflowAttempt: 3, workflowId: 7, repositoryId: 9,
-      jobId: 85, step: certificationStep.name },
-    expected: { repositoryId: 9, workflowId: 7, jobName: 'types-tests', workflowJob: 'types', jobId: 84,
-      artifactId: 91, artifactName: 'ci-evidence-types-tests', artifactDigest: `sha256:${'c'.repeat(64)}` },
+    certification: {
+      sourceSha,
+      workflowRunId: 53,
+      workflowAttempt: 3,
+      workflowId: 7,
+      repositoryId: 9,
+      jobId: 85,
+      step: certificationStep.name,
+    },
+    expected: {
+      repositoryId: 9,
+      workflowId: 7,
+      jobName: 'types-tests',
+      workflowJob: 'types',
+      jobId: 84,
+      artifactId: 91,
+      artifactName: 'ci-evidence-types-tests',
+      artifactDigest: `sha256:${'c'.repeat(64)}`,
+    },
   };
   const trust = parts => assertTrustedCertifiedSourceTaskInputProof({ identity, ...parts });
   assert.doesNotThrow(() => trust(valid));
@@ -226,41 +371,80 @@ test('certified PR task proof trust rejects every single field that stops bindin
 test('task execution proof trust accepts a non-coverage task only from its exact main evidence artifact', () => {
   const identity = { sourceSha, planDigest, workflowRunId: 42, workflowAttempt: 2 };
   const inputProof = proof('unit-core', { workflowAttempt: 2, workflowJob: 'unit', mode: 'task-execution' });
-  const run = { id: 42, workflow_id: 7, event: 'push', head_branch: 'main', head_sha: sourceSha,
-    run_attempt: 2, status: 'completed', conclusion: 'success', repository: { id: 9 } };
-  const job = { id: 84, run_id: 42, run_attempt: 2, head_sha: sourceSha, name: 'unit-core',
-    status: 'completed', conclusion: 'success' };
-  const artifact = { id: 91, name: 'ci-evidence-unit-core', digest: `sha256:${'c'.repeat(64)}`, expired: false,
-    workflow_run: { id: 42, head_sha: sourceSha } };
-  const expected = { repositoryId: 9, workflowId: 7, task: 'unit-core', jobName: 'unit-core', workflowJob: 'unit',
-    artifactName: 'ci-evidence-unit-core', artifactId: 91, artifactDigest: artifact.digest };
+  const run = {
+    id: 42,
+    workflow_id: 7,
+    event: 'push',
+    head_branch: 'main',
+    head_sha: sourceSha,
+    run_attempt: 2,
+    status: 'completed',
+    conclusion: 'success',
+    repository: { id: 9 },
+  };
+  const job = { id: 84, run_id: 42, run_attempt: 2, head_sha: sourceSha, name: 'unit-core', status: 'completed', conclusion: 'success' };
+  const artifact = {
+    id: 91,
+    name: 'ci-evidence-unit-core',
+    digest: `sha256:${'c'.repeat(64)}`,
+    expired: false,
+    workflow_run: { id: 42, head_sha: sourceSha },
+  };
+  const expected = {
+    repositoryId: 9,
+    workflowId: 7,
+    task: 'unit-core',
+    jobName: 'unit-core',
+    workflowJob: 'unit',
+    artifactName: 'ci-evidence-unit-core',
+    artifactId: 91,
+    artifactDigest: artifact.digest,
+  };
   assert.doesNotThrow(() => assertTrustedTaskInputProof({ inputProof, identity, run, job, artifact, expected }));
-  assert.throws(() => assertTrustedTaskInputProof({ inputProof: { ...inputProof, mode: 'static-coverage' },
-    identity, run, job, artifact, expected }), /Unsupported reusable task input proof mode/);
+  assert.throws(
+    () => assertTrustedTaskInputProof({ inputProof: { ...inputProof, mode: 'static-coverage' }, identity, run, job, artifact, expected }),
+    /Unsupported reusable task input proof mode/,
+  );
 });
 
 test('only selected coverage can reuse certified evidence; omitted tasks require no receipts', () => {
   const base = 'd'.repeat(40);
-  const receipt = { task: 'coverage', sourceSha: base, proofSourceSha: base, planDigest: 'e'.repeat(64), workflowRunId: 42,
-    workflowAttempt: 1, workflowId: 7, repositoryId: 9, jobId: 84, workflowJob: 'types',
-    artifactId: 91, artifactName: 'ci-evidence-types-tests', artifactDigest: `sha256:${'c'.repeat(64)}`,
-    inputClosure: proof('coverage').inputClosure, runtime: proof('coverage').runtime,
-    certification: { sourceSha: base, workflowRunId: 42, workflowAttempt: 1, workflowId: 7, repositoryId: 9,
-      jobId: 85, step: 'Certify every required exact-source matrix element' } };
+  const receipt = {
+    task: 'coverage',
+    sourceSha: base,
+    proofSourceSha: base,
+    planDigest: 'e'.repeat(64),
+    workflowRunId: 42,
+    workflowAttempt: 1,
+    workflowId: 7,
+    repositoryId: 9,
+    jobId: 84,
+    workflowJob: 'types',
+    artifactId: 91,
+    artifactName: 'ci-evidence-types-tests',
+    artifactDigest: `sha256:${'c'.repeat(64)}`,
+    inputClosure: proof('coverage').inputClosure,
+    runtime: proof('coverage').runtime,
+    certification: {
+      sourceSha: base,
+      workflowRunId: 42,
+      workflowAttempt: 1,
+      workflowId: 7,
+      repositoryId: 9,
+      jobId: 85,
+      step: 'Certify every required exact-source matrix element',
+    },
+  };
   for (const files of [['package.json'], ['docs/README.md']]) {
     const plan = createVerificationPlan({ files, event: 'pull_request', sha: sourceSha, base });
     const reusedPlan = { ...plan, coverageReuse: receipt };
     assert.doesNotThrow(() => validateVerificationPlan(plan), 'Proofs must not be mandatory for impact selection');
     assert.doesNotThrow(() => validateVerificationPlan(reusedPlan));
     assert.equal(createPlanDigest(reusedPlan), createPlanDigest(plan));
-    assert.throws(() => validateVerificationPlan({ ...plan, coverageReuse: { ...receipt, task: 'unit-root' } }),
-      /coverage proof identity/);
-    assert.throws(() => validateVerificationPlan({ ...plan, coverageReuse: { ...receipt, artifactDigest: 'invalid' } }),
-      /artifact digest/);
-    assert.throws(() => validateVerificationPlan({ ...plan, coverageReuse: { ...receipt, omitted: {} } }),
-      /coverage reuse receipt schema/);
-    assert.throws(() => validateVerificationPlan({ ...plan, taskInputReuse: { omitted: {} } }),
-      /canonical impact rules/);
+    assert.throws(() => validateVerificationPlan({ ...plan, coverageReuse: { ...receipt, task: 'unit-root' } }), /coverage proof identity/);
+    assert.throws(() => validateVerificationPlan({ ...plan, coverageReuse: { ...receipt, artifactDigest: 'invalid' } }), /artifact digest/);
+    assert.throws(() => validateVerificationPlan({ ...plan, coverageReuse: { ...receipt, omitted: {} } }), /coverage reuse receipt schema/);
+    assert.throws(() => validateVerificationPlan({ ...plan, taskInputReuse: { omitted: {} } }), /canonical impact rules/);
   }
 });
 
@@ -269,124 +453,493 @@ test('producer inventory rejects every single field that stops binding it to its
   const tasks = VERIFICATION_GROUPS['unit-core'].filter(task => plan.tasks.includes(task));
   const digest = createPlanDigest(plan);
   const workflowIdentity = {
-    workflowRunId: 501, workflowAttempt: 2, workflowJob: 'unit',
-    workflowRef: 'yohn-jp/codexia/.github/workflows/verify.yml@refs/heads/main', workflowSha: sourceSha,
+    workflowRunId: 501,
+    workflowAttempt: 2,
+    workflowJob: 'unit',
+    workflowRef: 'yohn-jp/codexia/.github/workflows/verify.yml@refs/heads/main',
+    workflowSha: sourceSha,
   };
-  const runtime = { platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', execPath: '/opt/node/bin/node',
-    cwd: '/home/runner/work/codexia/codexia', imageOS: 'ubuntu24', imageVersion: '20261115.1' };
-  const taskInputProof = proof('unit-contracts', { planDigest: digest, workflowRunId: 501, workflowAttempt: 2,
-    workflowJob: 'unit', mode: 'task-execution', runtime });
+  const runtime = {
+    platform: 'linux',
+    arch: 'x64',
+    nodeVersion: 'v24.22.3',
+    execPath: '/opt/node/bin/node',
+    cwd: '/home/runner/work/codexia/codexia',
+    imageOS: 'ubuntu24',
+    imageVersion: '20261115.1',
+  };
+  const taskInputProof = proof('unit-contracts', {
+    planDigest: digest,
+    workflowRunId: 501,
+    workflowAttempt: 2,
+    workflowJob: 'unit',
+    mode: 'task-execution',
+    runtime,
+  });
   const baseReport = {
-    group: 'unit-core', sha: sourceSha, planDigest: digest, ...workflowIdentity,
+    group: 'unit-core',
+    sha: sourceSha,
+    planDigest: digest,
+    ...workflowIdentity,
     results: tasks.map((task, i) => ({
-      task, status: 'passed', seconds: i + 1,
-      invocations: [{ executable: '/opt/node/bin/node', arguments: ['scripts/ci/execution/workspace.mjs', 'unit', task.slice(5)], environmentKeys: [] }],
+      task,
+      status: 'passed',
+      seconds: i + 1,
+      invocations: [
+        { executable: '/opt/node/bin/node', arguments: ['scripts/ci/execution/workspace.mjs', 'unit', task.slice(5)], environmentKeys: [] },
+      ],
       ...(task === 'unit-contracts' ? { inputProof: taskInputProof } : {}),
     })),
   };
   const baseInventory = {
-    format: 'codexia-ci-task-producer-inventory/v1', group: 'unit-core', sourceSha, planDigest: digest, ...workflowIdentity,
+    format: 'codexia-ci-task-producer-inventory/v1',
+    group: 'unit-core',
+    sourceSha,
+    planDigest: digest,
+    ...workflowIdentity,
     runner: { os: 'Linux', arch: 'X64', imageOS: 'ubuntu24', imageVersion: '20261115.1', nodeVersion: 'v24.22.3' },
-    selectedTasks: tasks, groupInvocations: [],
-    taskInvocations: baseReport.results.map(({ task, status, invocations, inputProof: taskProof }) =>
-      ({ task, status, invocations, ...(taskProof ? { inputProof: taskProof } : {}) })),
+    selectedTasks: tasks,
+    groupInvocations: [],
+    taskInvocations: baseReport.results.map(({ task, status, invocations, inputProof: taskProof }) => ({
+      task,
+      status,
+      invocations,
+      ...(taskProof ? { inputProof: taskProof } : {}),
+    })),
   };
   const proofIndex = tasks.indexOf('unit-contracts');
   assert.ok(proofIndex >= 0 && tasks.length > 1, 'the unit-core group must select the proof-carrying task and at least one other');
   const plainIndex = proofIndex === 0 ? 1 : 0;
   const other = 'd'.repeat(40);
-  const both = change => ({ report, inventory }) => {
-    change(report.results[proofIndex].inputProof);
-    change(inventory.taskInvocations[proofIndex].inputProof);
-  };
-  const bothTop = (key, value) => ({ report, inventory }) => { report[key] = value; inventory[key] = value; };
-  const bothTask = change => ({ report, inventory }) => {
-    change(report.results[proofIndex]);
-    change(inventory.taskInvocations[proofIndex]);
-  };
+  const both =
+    change =>
+    ({ report, inventory }) => {
+      change(report.results[proofIndex].inputProof);
+      change(inventory.taskInvocations[proofIndex].inputProof);
+    };
+  const bothTop =
+    (key, value) =>
+    ({ report, inventory }) => {
+      report[key] = value;
+      inventory[key] = value;
+    };
+  const bothTask =
+    change =>
+    ({ report, inventory }) => {
+      change(report.results[proofIndex]);
+      change(inventory.taskInvocations[proofIndex]);
+    };
   const cases = [
-    ['inventory.format', ({ inventory }) => { inventory.format = 'codexia-ci-task-producer-inventory/v0'; }, 'Unknown producer inventory format'],
-    ['inventory.group', ({ inventory }) => { inventory.group = 'unknown-group'; }, 'Invalid producer inventory group'],
-    ['report.group', ({ report }) => { report.group = 'unit-api'; }, 'Producer inventory report group mismatch'],
-    ['report.sha', ({ report }) => { report.sha = other; }, 'Producer inventory report source mismatch'],
-    ['report.planDigest', ({ report }) => { report.planDigest = 'e'.repeat(64); }, 'Producer inventory report plan mismatch'],
-    ['inventory.workflowRunId', ({ inventory }) => { inventory.workflowRunId = 502; }, 'Producer inventory workflowRunId mismatch'],
-    ['inventory.workflowAttempt', ({ inventory }) => { inventory.workflowAttempt = 1; }, 'Producer inventory workflowAttempt mismatch'],
-    ['inventory.workflowJob', ({ inventory }) => { inventory.workflowJob = 'types'; }, 'Producer inventory workflowJob mismatch'],
-    ['inventory.workflowRef', ({ inventory }) => { inventory.workflowRef = 'other'; }, 'Producer inventory workflowRef mismatch'],
-    ['inventory.workflowSha', ({ inventory }) => { inventory.workflowSha = other; }, 'Producer inventory workflowSha mismatch'],
-    ['inventory.sourceSha', ({ inventory }) => { inventory.sourceSha = other; }, 'Producer inventory source mismatch'],
-    ['inventory.planDigest', ({ inventory }) => { inventory.planDigest = 'e'.repeat(64); }, 'Producer inventory plan mismatch'],
+    [
+      'inventory.format',
+      ({ inventory }) => {
+        inventory.format = 'codexia-ci-task-producer-inventory/v0';
+      },
+      'Unknown producer inventory format',
+    ],
+    [
+      'inventory.group',
+      ({ inventory }) => {
+        inventory.group = 'unknown-group';
+      },
+      'Invalid producer inventory group',
+    ],
+    [
+      'report.group',
+      ({ report }) => {
+        report.group = 'unit-api';
+      },
+      'Producer inventory report group mismatch',
+    ],
+    [
+      'report.sha',
+      ({ report }) => {
+        report.sha = other;
+      },
+      'Producer inventory report source mismatch',
+    ],
+    [
+      'report.planDigest',
+      ({ report }) => {
+        report.planDigest = 'e'.repeat(64);
+      },
+      'Producer inventory report plan mismatch',
+    ],
+    [
+      'inventory.workflowRunId',
+      ({ inventory }) => {
+        inventory.workflowRunId = 502;
+      },
+      'Producer inventory workflowRunId mismatch',
+    ],
+    [
+      'inventory.workflowAttempt',
+      ({ inventory }) => {
+        inventory.workflowAttempt = 1;
+      },
+      'Producer inventory workflowAttempt mismatch',
+    ],
+    [
+      'inventory.workflowJob',
+      ({ inventory }) => {
+        inventory.workflowJob = 'types';
+      },
+      'Producer inventory workflowJob mismatch',
+    ],
+    [
+      'inventory.workflowRef',
+      ({ inventory }) => {
+        inventory.workflowRef = 'other';
+      },
+      'Producer inventory workflowRef mismatch',
+    ],
+    [
+      'inventory.workflowSha',
+      ({ inventory }) => {
+        inventory.workflowSha = other;
+      },
+      'Producer inventory workflowSha mismatch',
+    ],
+    [
+      'inventory.sourceSha',
+      ({ inventory }) => {
+        inventory.sourceSha = other;
+      },
+      'Producer inventory source mismatch',
+    ],
+    [
+      'inventory.planDigest',
+      ({ inventory }) => {
+        inventory.planDigest = 'e'.repeat(64);
+      },
+      'Producer inventory plan mismatch',
+    ],
     ['both.workflowRunId', bothTop('workflowRunId', 0), 'Invalid producer workflow run'],
     ['both.workflowAttempt', bothTop('workflowAttempt', 0), 'Invalid producer workflow attempt'],
     ['both.workflowJob', bothTop('workflowJob', 'not a job'), 'Invalid producer workflow job'],
     ['both.workflowRef', bothTop('workflowRef', ''), 'Missing producer workflow ref'],
     ['both.workflowSha', bothTop('workflowSha', 'not-a-sha'), 'Invalid producer workflow source'],
-    ['inventory.runner', ({ inventory }) => { inventory.runner = null; }, 'Missing producer runner identity'],
-    ['inventory.runner.os', ({ inventory }) => { inventory.runner.os = ''; }, 'Missing producer runner os'],
-    ['inventory.runner.arch', ({ inventory }) => { inventory.runner.arch = ''; }, 'Missing producer runner arch'],
-    ['inventory.runner.nodeVersion', ({ inventory }) => { inventory.runner.nodeVersion = ''; }, 'Missing producer runner nodeVersion'],
-    ['inventory.runner.imageOS', ({ inventory }) => { inventory.runner.imageOS = 5; }, 'Invalid producer runner imageOS'],
-    ['inventory.runner.imageVersion', ({ inventory }) => { inventory.runner.imageVersion = 5; }, 'Invalid producer runner imageVersion'],
-    ['inventory.selectedTasks', ({ inventory }) => { inventory.selectedTasks = []; }, 'Producer selected-task inventory mismatch'],
-    ['report.results', ({ report }) => { report.results = report.results.slice(1); }, 'Producer report task inventory mismatch'],
-    ['inventory.taskInvocations missing', ({ inventory }) => { inventory.taskInvocations = undefined; }, 'Missing task invocation inventory'],
-    ['inventory.taskInvocations order', ({ inventory }) => { inventory.taskInvocations.reverse(); }, 'Producer task invocation inventory mismatch'],
-    ['inventory task status', ({ inventory }) => { inventory.taskInvocations[0].status = 'failed'; }, 'Producer task result mismatch'],
-    ['inventory task invocations', ({ inventory }) => { inventory.taskInvocations[0].invocations = []; }, 'Producer task invocation mismatch'],
-    ['inventory task input proof', ({ inventory }) => {
-      inventory.taskInvocations[proofIndex].inputProof = { ...inventory.taskInvocations[proofIndex].inputProof, status: 'failed' };
-    }, 'Producer task input proof mismatch'],
-    ['proof.task', both(item => { item.task = 'unit-core'; }), 'Input closure task mismatch'],
-    ['task not passed', bothTask(item => { item.status = 'failed'; }), 'Input closure requires a passed task'],
-    ['proof.format', both(item => { item.format = 'codexia-ci-task-input-proof/v1'; }), 'Unknown task input proof format'],
-    ['proof.mode', both(item => { item.mode = 'static-coverage'; }), 'Unsupported task input proof mode'],
-    ['proof.status', both(item => { item.status = 'failed'; }), 'Task input proof did not pass'],
-    ['proof.sourceSha', both(item => { item.sourceSha = other; }), 'Task input proof source mismatch'],
-    ['proof.planDigest', both(item => { item.planDigest = 'e'.repeat(64); }), 'Task input proof plan mismatch'],
-    ['proof.workflowRunId', both(item => { item.workflowRunId = 502; }), 'Task input proof run mismatch'],
-    ['proof.workflowAttempt', both(item => { item.workflowAttempt = 1; }), 'Task input proof attempt mismatch'],
-    ['proof.workflowJob', both(item => { item.workflowJob = 'types'; }), 'Task input proof job mismatch'],
-    ['proof.runtime', both(item => { item.runtime = null; }), 'Missing task input proof runtime'],
-    ['proof.runtime.platform', both(item => { item.runtime = { ...item.runtime, platform: '' }; }), 'Missing task input proof runtime platform'],
-    ['proof.runtime.execPath relative', both(item => { item.runtime = { ...item.runtime, execPath: 'bin/node' }; }), 'Task input proof runtime paths must be absolute'],
-    ['proof.runtime.cwd relative', both(item => { item.runtime = { ...item.runtime, cwd: 'work' }; }), 'Task input proof runtime paths must be absolute'],
-    ['proof.runtime.imageOS', both(item => { item.runtime = { ...item.runtime, imageOS: 5 }; }), 'Invalid task input proof runtime imageOS'],
-    ['proof.inputClosure missing', both(item => { item.inputClosure = null; }), 'Missing task input closure'],
-    ['proof.inputClosure incomplete', both(item => { delete item.inputClosure.producers; }), 'Incomplete task input closure'],
-    ['proof.inputClosure digest', both(item => { item.inputClosure.source = 'not-a-digest'; }), 'Invalid source input closure digest'],
-    ['proof.runtime.nodeVersion', both(item => { item.runtime = { ...item.runtime, nodeVersion: 'v1.0.0' }; }), 'Task input proof Node runtime mismatch'],
-    ['proof.runtime.imageOS mismatch', both(item => { item.runtime = { ...item.runtime, imageOS: 'ubuntu22' }; }), 'Task input proof image OS mismatch'],
-    ['proof.runtime.imageVersion mismatch', both(item => { item.runtime = { ...item.runtime, imageVersion: '1' }; }), 'Task input proof image version mismatch'],
-    ['proof.runtime.platform mismatch', both(item => { item.runtime = { ...item.runtime, platform: 'darwin' }; }), 'Task input proof platform mismatch'],
-    ['proof.runtime.arch mismatch', both(item => { item.runtime = { ...item.runtime, arch: 'arm64' }; }), 'Task input proof architecture mismatch'],
-    ['non-canonical runner invocation', bothTask(item => { item.invocations = []; }), 'Task input proof invocation does not match the canonical runner'],
-    ['group invocations missing', ({ inventory }) => { inventory.groupInvocations = undefined; }, 'Missing group invocation inventory'],
-    ['group invocation shape', ({ inventory }) => { inventory.groupInvocations = [null]; }, 'Invalid group invocation'],
-    ['group invocation executable', ({ inventory }) => {
-      inventory.groupInvocations = [{ executable: '', arguments: [], environmentKeys: [] }];
-    }, 'Invalid group executable'],
-    ['group invocation arguments', ({ inventory }) => {
-      inventory.groupInvocations = [{ executable: '/opt/node/bin/node', arguments: [1], environmentKeys: [] }];
-    }, 'Invalid group arguments'],
-    ['group invocation environment keys', ({ inventory }) => {
-      inventory.groupInvocations = [{ executable: '/opt/node/bin/node', arguments: [], environmentKeys: [1] }];
-    }, 'Invalid group environment inventory'],
-    ['group invocation duplicate environment key', ({ inventory }) => {
-      inventory.groupInvocations = [{ executable: '/opt/node/bin/node', arguments: [], environmentKeys: ['PATH', 'PATH'] }];
-    }, 'Duplicate group environment key'],
-    ['task invocations missing', ({ report, inventory }) => {
-      report.results[plainIndex].invocations = undefined;
-      inventory.taskInvocations[plainIndex].invocations = undefined;
-    }, `Missing ${tasks[plainIndex]} invocation inventory`],
+    [
+      'inventory.runner',
+      ({ inventory }) => {
+        inventory.runner = null;
+      },
+      'Missing producer runner identity',
+    ],
+    [
+      'inventory.runner.os',
+      ({ inventory }) => {
+        inventory.runner.os = '';
+      },
+      'Missing producer runner os',
+    ],
+    [
+      'inventory.runner.arch',
+      ({ inventory }) => {
+        inventory.runner.arch = '';
+      },
+      'Missing producer runner arch',
+    ],
+    [
+      'inventory.runner.nodeVersion',
+      ({ inventory }) => {
+        inventory.runner.nodeVersion = '';
+      },
+      'Missing producer runner nodeVersion',
+    ],
+    [
+      'inventory.runner.imageOS',
+      ({ inventory }) => {
+        inventory.runner.imageOS = 5;
+      },
+      'Invalid producer runner imageOS',
+    ],
+    [
+      'inventory.runner.imageVersion',
+      ({ inventory }) => {
+        inventory.runner.imageVersion = 5;
+      },
+      'Invalid producer runner imageVersion',
+    ],
+    [
+      'inventory.selectedTasks',
+      ({ inventory }) => {
+        inventory.selectedTasks = [];
+      },
+      'Producer selected-task inventory mismatch',
+    ],
+    [
+      'report.results',
+      ({ report }) => {
+        report.results = report.results.slice(1);
+      },
+      'Producer report task inventory mismatch',
+    ],
+    [
+      'inventory.taskInvocations missing',
+      ({ inventory }) => {
+        inventory.taskInvocations = undefined;
+      },
+      'Missing task invocation inventory',
+    ],
+    [
+      'inventory.taskInvocations order',
+      ({ inventory }) => {
+        inventory.taskInvocations.reverse();
+      },
+      'Producer task invocation inventory mismatch',
+    ],
+    [
+      'inventory task status',
+      ({ inventory }) => {
+        inventory.taskInvocations[0].status = 'failed';
+      },
+      'Producer task result mismatch',
+    ],
+    [
+      'inventory task invocations',
+      ({ inventory }) => {
+        inventory.taskInvocations[0].invocations = [];
+      },
+      'Producer task invocation mismatch',
+    ],
+    [
+      'inventory task input proof',
+      ({ inventory }) => {
+        inventory.taskInvocations[proofIndex].inputProof = { ...inventory.taskInvocations[proofIndex].inputProof, status: 'failed' };
+      },
+      'Producer task input proof mismatch',
+    ],
+    [
+      'proof.task',
+      both(item => {
+        item.task = 'unit-core';
+      }),
+      'Input closure task mismatch',
+    ],
+    [
+      'task not passed',
+      bothTask(item => {
+        item.status = 'failed';
+      }),
+      'Input closure requires a passed task',
+    ],
+    [
+      'proof.format',
+      both(item => {
+        item.format = 'codexia-ci-task-input-proof/v1';
+      }),
+      'Unknown task input proof format',
+    ],
+    [
+      'proof.mode',
+      both(item => {
+        item.mode = 'static-coverage';
+      }),
+      'Unsupported task input proof mode',
+    ],
+    [
+      'proof.status',
+      both(item => {
+        item.status = 'failed';
+      }),
+      'Task input proof did not pass',
+    ],
+    [
+      'proof.sourceSha',
+      both(item => {
+        item.sourceSha = other;
+      }),
+      'Task input proof source mismatch',
+    ],
+    [
+      'proof.planDigest',
+      both(item => {
+        item.planDigest = 'e'.repeat(64);
+      }),
+      'Task input proof plan mismatch',
+    ],
+    [
+      'proof.workflowRunId',
+      both(item => {
+        item.workflowRunId = 502;
+      }),
+      'Task input proof run mismatch',
+    ],
+    [
+      'proof.workflowAttempt',
+      both(item => {
+        item.workflowAttempt = 1;
+      }),
+      'Task input proof attempt mismatch',
+    ],
+    [
+      'proof.workflowJob',
+      both(item => {
+        item.workflowJob = 'types';
+      }),
+      'Task input proof job mismatch',
+    ],
+    [
+      'proof.runtime',
+      both(item => {
+        item.runtime = null;
+      }),
+      'Missing task input proof runtime',
+    ],
+    [
+      'proof.runtime.platform',
+      both(item => {
+        item.runtime = { ...item.runtime, platform: '' };
+      }),
+      'Missing task input proof runtime platform',
+    ],
+    [
+      'proof.runtime.execPath relative',
+      both(item => {
+        item.runtime = { ...item.runtime, execPath: 'bin/node' };
+      }),
+      'Task input proof runtime paths must be absolute',
+    ],
+    [
+      'proof.runtime.cwd relative',
+      both(item => {
+        item.runtime = { ...item.runtime, cwd: 'work' };
+      }),
+      'Task input proof runtime paths must be absolute',
+    ],
+    [
+      'proof.runtime.imageOS',
+      both(item => {
+        item.runtime = { ...item.runtime, imageOS: 5 };
+      }),
+      'Invalid task input proof runtime imageOS',
+    ],
+    [
+      'proof.inputClosure missing',
+      both(item => {
+        item.inputClosure = null;
+      }),
+      'Missing task input closure',
+    ],
+    [
+      'proof.inputClosure incomplete',
+      both(item => {
+        delete item.inputClosure.producers;
+      }),
+      'Incomplete task input closure',
+    ],
+    [
+      'proof.inputClosure digest',
+      both(item => {
+        item.inputClosure.source = 'not-a-digest';
+      }),
+      'Invalid source input closure digest',
+    ],
+    [
+      'proof.runtime.nodeVersion',
+      both(item => {
+        item.runtime = { ...item.runtime, nodeVersion: 'v1.0.0' };
+      }),
+      'Task input proof Node runtime mismatch',
+    ],
+    [
+      'proof.runtime.imageOS mismatch',
+      both(item => {
+        item.runtime = { ...item.runtime, imageOS: 'ubuntu22' };
+      }),
+      'Task input proof image OS mismatch',
+    ],
+    [
+      'proof.runtime.imageVersion mismatch',
+      both(item => {
+        item.runtime = { ...item.runtime, imageVersion: '1' };
+      }),
+      'Task input proof image version mismatch',
+    ],
+    [
+      'proof.runtime.platform mismatch',
+      both(item => {
+        item.runtime = { ...item.runtime, platform: 'darwin' };
+      }),
+      'Task input proof platform mismatch',
+    ],
+    [
+      'proof.runtime.arch mismatch',
+      both(item => {
+        item.runtime = { ...item.runtime, arch: 'arm64' };
+      }),
+      'Task input proof architecture mismatch',
+    ],
+    [
+      'non-canonical runner invocation',
+      bothTask(item => {
+        item.invocations = [];
+      }),
+      'Task input proof invocation does not match the canonical runner',
+    ],
+    [
+      'group invocations missing',
+      ({ inventory }) => {
+        inventory.groupInvocations = undefined;
+      },
+      'Missing group invocation inventory',
+    ],
+    [
+      'group invocation shape',
+      ({ inventory }) => {
+        inventory.groupInvocations = [null];
+      },
+      'Invalid group invocation',
+    ],
+    [
+      'group invocation executable',
+      ({ inventory }) => {
+        inventory.groupInvocations = [{ executable: '', arguments: [], environmentKeys: [] }];
+      },
+      'Invalid group executable',
+    ],
+    [
+      'group invocation arguments',
+      ({ inventory }) => {
+        inventory.groupInvocations = [{ executable: '/opt/node/bin/node', arguments: [1], environmentKeys: [] }];
+      },
+      'Invalid group arguments',
+    ],
+    [
+      'group invocation environment keys',
+      ({ inventory }) => {
+        inventory.groupInvocations = [{ executable: '/opt/node/bin/node', arguments: [], environmentKeys: [1] }];
+      },
+      'Invalid group environment inventory',
+    ],
+    [
+      'group invocation duplicate environment key',
+      ({ inventory }) => {
+        inventory.groupInvocations = [{ executable: '/opt/node/bin/node', arguments: [], environmentKeys: ['PATH', 'PATH'] }];
+      },
+      'Duplicate group environment key',
+    ],
+    [
+      'task invocations missing',
+      ({ report, inventory }) => {
+        report.results[plainIndex].invocations = undefined;
+        inventory.taskInvocations[plainIndex].invocations = undefined;
+      },
+      `Missing ${tasks[plainIndex]} invocation inventory`,
+    ],
   ];
   assert.doesNotThrow(() => assertTaskProducerInventory({ plan, report: baseReport, inventory: baseInventory }));
   const docsPlan = createVerificationPlan({ files: ['docs/README.md'], event: 'pull_request', sha: sourceSha, base: other });
   assert.ok(!docsPlan.groups.includes('unit-core'), 'a documentation-only plan must not select the unit-core group');
-  assert.throws(() => assertTaskProducerInventory({ plan: docsPlan, report: baseReport, inventory: baseInventory }),
-    rejectsWith('Producer inventory group is not selected'));
-  assert.throws(() => assertTaskProducerInventory({ plan, report: baseReport, inventory: null }),
-    rejectsWith('Missing producer inventory'));
+  assert.throws(
+    () => assertTaskProducerInventory({ plan: docsPlan, report: baseReport, inventory: baseInventory }),
+    rejectsWith('Producer inventory group is not selected'),
+  );
+  assert.throws(
+    () => assertTaskProducerInventory({ plan, report: baseReport, inventory: null }),
+    rejectsWith('Missing producer inventory'),
+  );
   for (const [label, change, message] of cases) {
     const copy = structuredClone({ report: baseReport, inventory: baseInventory });
     change(copy);
@@ -399,35 +952,78 @@ test('report-only coverage input closure is accepted only for the full-plan stat
   const tasks = VERIFICATION_GROUPS['types-tests'].filter(task => plan.tasks.includes(task));
   const digest = createPlanDigest(plan);
   const workflowIdentity = {
-    workflowRunId: 701, workflowAttempt: 1, workflowJob: 'types',
-    workflowRef: 'yohn-jp/codexia/.github/workflows/verify.yml@refs/heads/main', workflowSha: sourceSha,
+    workflowRunId: 701,
+    workflowAttempt: 1,
+    workflowJob: 'types',
+    workflowRef: 'yohn-jp/codexia/.github/workflows/verify.yml@refs/heads/main',
+    workflowSha: sourceSha,
   };
-  const runtime = { platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', execPath: '/opt/node/bin/node',
-    cwd: '/home/runner/work/codexia/codexia', imageOS: 'ubuntu24', imageVersion: '20261115.1' };
+  const runtime = {
+    platform: 'linux',
+    arch: 'x64',
+    nodeVersion: 'v24.22.3',
+    execPath: '/opt/node/bin/node',
+    cwd: '/home/runner/work/codexia/codexia',
+    imageOS: 'ubuntu24',
+    imageVersion: '20261115.1',
+  };
   const inputProof = {
-    format: 'codexia-ci-task-input-proof/v2', task: 'coverage', mode: 'static-coverage', status: 'passed', runtime,
-    sourceSha, planDigest: digest, workflowRunId: 701, workflowAttempt: 1, workflowJob: 'types',
+    format: 'codexia-ci-task-input-proof/v2',
+    task: 'coverage',
+    mode: 'static-coverage',
+    status: 'passed',
+    runtime,
+    sourceSha,
+    planDigest: digest,
+    workflowRunId: 701,
+    workflowAttempt: 1,
+    workflowJob: 'types',
     inputClosure: Object.fromEntries(dimensions.map(name => [name, name.charCodeAt(0).toString(16).padStart(64, '0')])),
   };
   const report = {
-    group: 'types-tests', sha: sourceSha, planDigest: digest, ...workflowIdentity,
-    results: tasks.map(task => ({ task, status: 'passed', seconds: 1,
-      invocations: [{ executable: 'node', arguments: ['scripts/ci/execution/workspace.mjs', task === 'coverage' ? 'coverage' : 'test-types'], environmentKeys: [] }],
+    group: 'types-tests',
+    sha: sourceSha,
+    planDigest: digest,
+    ...workflowIdentity,
+    results: tasks.map(task => ({
+      task,
+      status: 'passed',
+      seconds: 1,
+      invocations: [
+        {
+          executable: 'node',
+          arguments: ['scripts/ci/execution/workspace.mjs', task === 'coverage' ? 'coverage' : 'test-types'],
+          environmentKeys: [],
+        },
+      ],
       ...(task === 'coverage' ? { inputProof } : {}),
     })),
   };
   const inventory = {
-    format: 'codexia-ci-task-producer-inventory/v1', group: 'types-tests', sourceSha, planDigest: digest, ...workflowIdentity,
+    format: 'codexia-ci-task-producer-inventory/v1',
+    group: 'types-tests',
+    sourceSha,
+    planDigest: digest,
+    ...workflowIdentity,
     runner: { os: 'Linux', arch: 'X64', imageOS: 'ubuntu24', imageVersion: '20261115.1', nodeVersion: 'v24.22.3' },
-    selectedTasks: tasks, groupInvocations: [],
-    taskInvocations: report.results.map(({ task, status, invocations, inputProof }) => ({ task, status, invocations, ...(inputProof ? { inputProof } : {}) })),
+    selectedTasks: tasks,
+    groupInvocations: [],
+    taskInvocations: report.results.map(({ task, status, invocations, inputProof }) => ({
+      task,
+      status,
+      invocations,
+      ...(inputProof ? { inputProof } : {}),
+    })),
   };
   assert.doesNotThrow(() => assertTaskProducerInventory({ plan, report, inventory }));
   const unsupported = structuredClone(report);
   unsupported.results.find(item => item.task === 'coverage').inputProof.mode = 'supplemental-tests';
   const unsupportedInventory = structuredClone(inventory);
   unsupportedInventory.taskInvocations.find(item => item.task === 'coverage').inputProof.mode = 'supplemental-tests';
-  assert.throws(() => assertTaskProducerInventory({ plan, report: unsupported, inventory: unsupportedInventory }), /Unsupported task input proof mode/);
+  assert.throws(
+    () => assertTaskProducerInventory({ plan, report: unsupported, inventory: unsupportedInventory }),
+    /Unsupported task input proof mode/,
+  );
 });
 
 test('producer command inventory redacts secret-like argument values', () => {

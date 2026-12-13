@@ -4,9 +4,9 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-export const isPath = (path) => typeof path === 'string' && /^[\w./@+-]+$/.test(path)
-  && path.split('/').every((part) => part && part !== '.' && part !== '..');
+export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+export const isPath = path =>
+  typeof path === 'string' && /^[\w./@+-]+$/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..');
 
 export function jsonRecordLocator(path, text) {
   const lines = new Map();

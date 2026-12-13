@@ -138,7 +138,7 @@ interface ApiCall {
 /** The server and the browser: shared between coordinators, as they are between two mounts of the workspace. */
 function world() {
   const journal = new FakeJournal();
-  const heads = new Map<string, { id: string; markdown: string }>();
+  const heads = new Map<string, { id: string; markdown: string; responseIdentity?: PersistenceSaveIdentity }>();
   const apiCalls: ApiCall[] = [];
   const readGates = new Map<string, Deferred<void>[]>();
   const restoreSources = new Map<string, { markdown: string; sha256: string }>();
@@ -179,7 +179,8 @@ function world() {
       reads.push(documentId);
       const gate = readGates.get(documentId)?.shift();
       const head = headOf(identity);
-      const result = { document: documentOf(identity, head.id) as never, revision: revisionOf(identity, head.id, head.markdown) as never };
+      const response = head.responseIdentity ?? identity;
+      const result = { document: documentOf(response, head.id) as never, revision: revisionOf(response, head.id, head.markdown) as never };
       if (gate) await gate.promise;
       return result;
     };
@@ -1011,6 +1012,19 @@ test('a restore applies on an unchanged text, resends an unknown result under th
   m.coordinator.actor.stop();
 });
 
+test('a restore never sends a write if the session was lost and resumed during protection', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const restoring = m.coordinator.restoreRevision(revisionOf(docA, 'rev-old', 'old text') as never);
+  m.coordinator.setSessionBlocked(true);
+  m.coordinator.setSessionBlocked(false);
+  await w.flush();
+  assert.equal(w.apiCalls.length, 0);
+  assert.equal((await restoring).kind, 'refused');
+  m.coordinator.actor.stop();
+});
+
 test('a restore that finishes after the document was switched is not applied to the new session', async () => {
   const w = world();
   const m = w.mount();
@@ -1079,6 +1093,31 @@ test('adopting the database head removes exactly the held draft and replaces the
   assert.equal(n.coordinator.readSession()?.markdown, 'base mine');
   m.coordinator.actor.stop();
   n.coordinator.actor.stop();
+});
+
+test('a mismatched database response cannot discard the recovery draft or replace the open document', async () => {
+  const w = world();
+  const m = w.mount();
+  await conflicted(w, m);
+  w.heads.set(documentKey(docA), { id: 'rev-b', markdown: 'unrelated', responseIdentity: docB });
+  assert.equal((await m.coordinator.adoptDatabaseRevision()).kind, 'failed');
+  assert.equal(w.journal.draft(docA)?.markdown, 'base mine');
+  assert.equal(m.coordinator.readSession()?.document.id, docA.documentId);
+  assert.equal(m.coordinator.readProjection().conflictRevisionId, 'rev-theirs');
+  m.coordinator.actor.stop();
+});
+
+test('a failed database adoption read is ignored after leaving the document', async () => {
+  const w = world();
+  const m = w.mount();
+  await conflicted(w, m);
+  const slow = gate(w, docA.documentId);
+  const adopting = m.coordinator.adoptDatabaseRevision();
+  m.coordinator.closeDocument();
+  slow.reject(new Error('offline'));
+  assert.equal((await adopting).kind, 'dropped');
+  assert.equal(w.journal.draft(docA)?.markdown, 'base mine');
+  m.coordinator.actor.stop();
 });
 
 test('adopting the database head is dropped when text is typed while it is read', async () => {
@@ -1163,6 +1202,20 @@ test('requests that still fail while the session is blocked do not start another
   await call(401);
   assert.deepEqual(counts(), { blocks: 1, reconfirmations: 1 });
   stop();
+  m.coordinator.actor.stop();
+});
+
+test('a document selection cannot carry its protection across session loss and resumption', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const selecting = m.select(docB);
+  m.coordinator.setSessionBlocked(true);
+  m.coordinator.setSessionBlocked(false);
+  const result = await selecting;
+  assert.equal(result.opened, false);
+  assert.equal(result.current, false);
+  assert.deepEqual(w.reads, [docA.documentId]);
   m.coordinator.actor.stop();
 });
 
@@ -1278,6 +1331,26 @@ test('a 401 answered to a request sent before the session was confirmed again is
   m.coordinator.actor.stop();
 });
 
+test('a revalidation started before a save cannot turn the previous head into a conflict with new typing', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const slow = gate(w, docA.documentId);
+  const checking = m.coordinator.revalidateOpenDocument(new AbortController().signal);
+  m.type('base saved');
+  await w.flush();
+  m.clock.increment(AUTOSAVE_MS);
+  await w.flush();
+  w.apiCalls[0]?.result.resolve('ok');
+  await w.flush();
+  assert.notEqual(m.coordinator.readSession()?.revision.id, 'rev-1');
+  m.type('base saved more');
+  slow.resolve();
+  assert.equal((await checking).kind, 'dropped');
+  assert.equal(m.coordinator.readProjection().conflictRevisionId, undefined);
+  m.coordinator.actor.stop();
+});
+
 test('revalidation of the open document: an unchanged head is quiet, a moved head over clean text asks for a re-read, and over unsent text it is held as a conflict', async () => {
   const w = world();
   const m = w.mount();
@@ -1328,3 +1401,20 @@ test('a revalidation answer is dropped when the selection intent, the signal or 
   assert.deepEqual(await m.coordinator.revalidateOpenDocument(new AbortController().signal), { kind: 'dropped' }, 'nothing is open');
   m.coordinator.actor.stop();
 });
+
+for (const phase of ['before import', 'during editor settlement']) {
+  test(`a resumed session refuses an old Draft prepared before session loss (${phase})`, async () => {
+    const w = world();
+    const m = w.mount();
+    await m.open(docA);
+    assert.deepEqual(await m.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
+    const start = () => m.coordinator.importLegacyDraft('old text', docA);
+    const pending = phase === 'before import' ? undefined : start();
+    m.coordinator.setSessionBlocked(true);
+    m.coordinator.setSessionBlocked(false);
+    assert.equal((await (pending ?? start())).kind, 'changed-after-preview');
+    assert.equal(m.coordinator.readSession()?.markdown, 'base');
+    assert.equal(m.coordinator.readProjection().exclusive, null);
+    m.coordinator.actor.stop();
+  });
+}

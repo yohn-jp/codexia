@@ -19,15 +19,22 @@ export function observeOciStartup(input) {
     }
   }
   attempts.sort((a, b) => a.sinceContainerStartMs - b.sinceContainerStartMs);
-  return { status: attempts.length ? 'OBSERVED' : 'NOT_CHECKED', ociCreateToStartMs: started - created, attempts,
-    coverage: 'retained-health-history-only' };
+  return {
+    status: attempts.length ? 'OBSERVED' : 'NOT_CHECKED',
+    ociCreateToStartMs: started - created,
+    attempts,
+    coverage: 'retained-health-history-only',
+  };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [checkpoint, containerId] = process.argv.slice(2);
   if (!/^[a-z0-9-]+$/u.test(checkpoint) || !/^(?:sha256:)?[a-f0-9]{64}$/u.test(containerId)) throw new Error('Invalid runtime identity');
   let observation;
-  try { observation = observeOciStartup(readFileSync(0, 'utf8')); }
-  catch { observation = { status: 'NOT_CHECKED', attempts: [] }; }
+  try {
+    observation = observeOciStartup(readFileSync(0, 'utf8'));
+  } catch {
+    observation = { status: 'NOT_CHECKED', attempts: [] };
+  }
   console.log(JSON.stringify({ checkpoint, containerId, ...observation }));
 }

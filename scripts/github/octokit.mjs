@@ -1,13 +1,17 @@
-import { deploymentRepository } from './repository.mjs';
 import assert from 'node:assert/strict';
 import { Octokit } from '../ci/evidence/github-rest-sdk.mjs';
+import { deploymentRepository } from './repository.mjs';
 
 const API_ORIGIN = 'https://api.github.com';
 
 /** Construct the repository-scoped Octokit instance used by automation scripts. */
-export function createGitHubOctokit({ token, repository = process.env.GITHUB_REPOSITORY,
+export function createGitHubOctokit({
+  token,
+  repository = process.env.GITHUB_REPOSITORY,
   repositoryId = repository === process.env.GITHUB_REPOSITORY ? process.env.GITHUB_REPOSITORY_ID : undefined,
-  fetchImpl = fetch, timeout = 15_000 } = {}) {
+  fetchImpl = fetch,
+  timeout = 15_000,
+} = {}) {
   deploymentRepository(repository);
   const repositoryPath = '/repos/' + repository;
   // GitHub can return pagination links that address a repository by its numeric ID.
@@ -30,8 +34,8 @@ export function createGitHubOctokit({ token, repository = process.env.GITHUB_REP
     const timeoutSignal = AbortSignal.timeout(timeout);
     const signal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
     const response = await fetchImpl(input, { ...init, signal, redirect: 'manual' });
-    const artifactDownload = method === 'GET' && canonicalPath &&
-      /^\/actions\/artifacts\/[1-9]\d*\/zip$/u.test(url.pathname.slice(repositoryPath.length));
+    const artifactDownload =
+      method === 'GET' && canonicalPath && /^\/actions\/artifacts\/[1-9]\d*\/zip$/u.test(url.pathname.slice(repositoryPath.length));
     if (response.status >= 300 && response.status < 400 && !artifactDownload) {
       throw new Error('GitHub REST redirects are forbidden');
     }

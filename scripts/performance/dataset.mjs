@@ -1,14 +1,20 @@
-import { createHash } from 'node:crypto';
-import { mkdir, writeFile, readFile, stat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const scenarios = {
   small: { documentCount: 8, volumes: 1, chapters: 1, defaultBodyBytes: 4096, historyRevisions: 3 },
   'long-form': { documentCount: 400, volumes: 2, chapters: 20, defaultBodyBytes: 4096, historyRevisions: 10 },
-  'knowledge-dense': { documentCount: 100, volumes: 1, chapters: 5, defaultBodyBytes: 2048, historyRevisions: 5,
-    knowledge: { nodes: 100, aliasesPerNode: 2, evidencePerNode: 4, assertionsPerNode: 1 } },
+  'knowledge-dense': {
+    documentCount: 100,
+    volumes: 1,
+    chapters: 5,
+    defaultBodyBytes: 2048,
+    historyRevisions: 5,
+    knowledge: { nodes: 100, aliasesPerNode: 2, evidencePerNode: 4, assertionsPerNode: 1 },
+  },
   'limit-999': { documentCount: 999, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
   'limit-1000': { documentCount: 1000, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
   'limit-1001': { documentCount: 1001, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
@@ -17,11 +23,23 @@ const scenarios = {
 export const sizes = Object.fromEntries(Object.entries(scenarios).map(([name, spec]) => [name, spec.documentCount]));
 
 export function git(cwd, ...args) {
-  return execFileSync('git', ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_AUTHOR_NAME: 'Synthetic Benchmark', GIT_AUTHOR_EMAIL: 'benchmark@example.invalid',
-      GIT_COMMITTER_NAME: 'Synthetic Benchmark', GIT_COMMITTER_EMAIL: 'benchmark@example.invalid',
-      GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' } }).trim();
+  return execFileSync('git', ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_AUTHOR_NAME: 'Synthetic Benchmark',
+      GIT_AUTHOR_EMAIL: 'benchmark@example.invalid',
+      GIT_COMMITTER_NAME: 'Synthetic Benchmark',
+      GIT_COMMITTER_EMAIL: 'benchmark@example.invalid',
+      GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
+      GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
+    },
+  }).trim();
 }
 
 function sceneBody(index, bytes) {
@@ -31,11 +49,12 @@ function sceneBody(index, bytes) {
   return (header + prose.repeat(Math.ceil((bytes - header.length) / prose.length))).slice(0, bytes);
 }
 
-function sha256(value) { return createHash('sha256').update(value).digest('hex'); }
+function sha256(value) {
+  return createHash('sha256').update(value).digest('hex');
+}
 
 function fixtureIdentity(plan, bodies, seedFiles) {
-  return sha256(JSON.stringify({ plan, sceneHashes: plan.scenes.map(scene =>
-    [scene.name, sha256(bodies.get(scene.name))]), seedFiles }));
+  return sha256(JSON.stringify({ plan, sceneHashes: plan.scenes.map(scene => [scene.name, sha256(bodies.get(scene.name))]), seedFiles }));
 }
 
 /** Bind the actual input bytes and plan to the manifest before any database mutation. */
@@ -43,9 +62,13 @@ export async function verifyFixture(root) {
   const manifest = JSON.parse(await readFile(join(root, 'dataset.json'), 'utf8'));
   const plan = JSON.parse(await readFile(join(root, 'seed', 'fixture-plan.json'), 'utf8'));
   const { fixtureId, fixtureSha256, transport, documentBodyBytes, generatedBy, ...manifestPlan } = manifest;
-  if (plan.schemaVersion !== 2 || !Array.isArray(plan.scenes) ||
-      JSON.stringify(plan) !== JSON.stringify(manifestPlan) ||
-      !/^[a-f0-9]{64}$/u.test(fixtureId) || fixtureId !== fixtureSha256) {
+  if (
+    plan.schemaVersion !== 2 ||
+    !Array.isArray(plan.scenes) ||
+    JSON.stringify(plan) !== JSON.stringify(manifestPlan) ||
+    !/^[a-f0-9]{64}$/u.test(fixtureId) ||
+    fixtureId !== fixtureSha256
+  ) {
     throw new Error('Fixture manifest and transport plan mismatch');
   }
   const bodies = new Map();
@@ -60,8 +83,10 @@ export async function verifyFixture(root) {
     bodies.set(scene.name, bytes);
   }
   const seedFiles = [...bodies.keys(), 'fixture-plan.json'].sort();
-  if (fixtureIdentity(plan, bodies, seedFiles) !== fixtureId ||
-      [...bodies.values()].reduce((sum, body) => sum + body.byteLength, 0) !== documentBodyBytes) {
+  if (
+    fixtureIdentity(plan, bodies, seedFiles) !== fixtureId ||
+    [...bodies.values()].reduce((sum, body) => sum + body.byteLength, 0) !== documentBodyBytes
+  ) {
     throw new Error('Fixture content identity mismatch');
   }
   return { manifest, bodies };
@@ -84,13 +109,26 @@ export async function generate(root, scenario) {
     if (Buffer.byteLength(markdown) !== bytes) throw new Error(`Scene ${index} byte count changed during generation`);
     await writeFile(join(seed, name), markdown, { flag: 'wx', mode: 0o600 });
     documentBytes += bytes;
-    scenes.push({ index, name, title: `Scene ${String(index).padStart(4, '0')}`, bodyBytes: bytes,
-      historyRevisions: index === 1 ? spec.historyRevisions : 0 });
+    scenes.push({
+      index,
+      name,
+      title: `Scene ${String(index).padStart(4, '0')}`,
+      bodyBytes: bytes,
+      historyRevisions: index === 1 ? spec.historyRevisions : 0,
+    });
   }
-  const plan = { schemaVersion: 2, datasetId: scenario, documentCount: spec.documentCount, volumeCount: spec.volumes,
-    chapterCount: spec.chapters, sceneCount, defaultBodyBytes: spec.defaultBodyBytes,
+  const plan = {
+    schemaVersion: 2,
+    datasetId: scenario,
+    documentCount: spec.documentCount,
+    volumeCount: spec.volumes,
+    chapterCount: spec.chapters,
+    sceneCount,
+    defaultBodyBytes: spec.defaultBodyBytes,
     historyTarget: { sceneIndex: 1, additionalRevisions: spec.historyRevisions },
-    knowledge: spec.knowledge ?? { nodes: 0, aliasesPerNode: 0, evidencePerNode: 0, assertionsPerNode: 0 }, scenes };
+    knowledge: spec.knowledge ?? { nodes: 0, aliasesPerNode: 0, evidencePerNode: 0, assertionsPerNode: 0 },
+    scenes,
+  };
   await writeFile(join(seed, 'fixture-plan.json'), `${JSON.stringify(plan, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   const seedFiles = [...scenes.map(scene => scene.name), 'fixture-plan.json'].sort();
   git(seed, 'init', '--initial-branch=main');
@@ -102,9 +140,14 @@ export async function generate(root, scenario) {
   const commit = git(seed, 'rev-parse', 'HEAD');
   const bodies = new Map(await Promise.all(scenes.map(async scene => [scene.name, await readFile(join(seed, scene.name))])));
   const fixtureId = fixtureIdentity(plan, bodies, seedFiles);
-  const manifest = { ...plan, fixtureId, fixtureSha256: fixtureId,
+  const manifest = {
+    ...plan,
+    fixtureId,
+    fixtureSha256: fixtureId,
     transport: { kind: 'synthetic-git', commit, trackedFiles: actualFiles.length, bytes: transportBytes },
-    documentBodyBytes: documentBytes, generatedBy: 'scripts/performance/dataset.mjs' };
+    documentBodyBytes: documentBytes,
+    generatedBy: 'scripts/performance/dataset.mjs',
+  };
   await writeFile(join(root, 'dataset.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   return manifest;
 }

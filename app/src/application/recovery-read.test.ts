@@ -164,3 +164,20 @@ test('a refused or voided grant never reaches apply', async () => {
   await assert.rejects(voided.run());
   assert.equal(voided.calls.includes('apply'), false);
 });
+
+test('a newer selection between journal settlement and apply cancels the old read', async () => {
+  let current = true;
+  const pending = readyTargetForApply({
+    target: head1,
+    readDraft: async () => undefined,
+    readTarget: async () => head1,
+    isCurrent: () => current,
+    confirm: () => true,
+    apply: () => 'opened',
+  });
+  // The journal continuation runs first, then this selection, then the apply continuation.
+  queueMicrotask(() => {
+    current = false;
+  });
+  assert.equal(await pending, null);
+});

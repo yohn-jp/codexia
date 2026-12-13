@@ -20,9 +20,15 @@ export function createLifecycle() {
   return {
     /** Aborts side-effect-free work (preparation, waits). */
     signal: controller.signal,
-    get stopping() { return controller.signal.aborted; },
-    assertRunning() { if (controller.signal.aborted) throw new Interrupted(); },
-    requestStop() { controller.abort(); },
+    get stopping() {
+      return controller.signal.aborted;
+    },
+    assertRunning() {
+      if (controller.signal.aborted) throw new Interrupted();
+    },
+    requestStop() {
+      controller.abort();
+    },
     /**
      * Waits for an operator answer without outliving a stop request. An answer that arrives after the stop was
      * requested is discarded, so an approval granted while shutting down never starts the approved operation.
@@ -42,7 +48,9 @@ export function createLifecycle() {
         const answer = await Promise.race([pending, stopped]);
         this.assertRunning();
         return answer;
-      } finally { release(); }
+      } finally {
+        release();
+      }
     },
   };
 }

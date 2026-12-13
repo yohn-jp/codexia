@@ -8,9 +8,19 @@ const assertCurrentCertifiedVerify = (runs, certificate) => verify(runs, certifi
 
 const sha = 'a'.repeat(40);
 const certificate = { verifiedMainSha: sha, verifyRun: { id: 23, attempt: 1 } };
-const valid = { id: 23, run_number: 12, run_attempt: 1, status: 'completed', conclusion: 'success',
-  path: '.github/workflows/verify.yml', head_sha: sha, head_branch: 'main', event: 'push',
-  repository: { full_name: context.repository, id: context.repositoryId, owner: { id: context.ownerId } }, head_repository: { full_name: context.repository, id: context.repositoryId, owner: { id: context.ownerId } } };
+const valid = {
+  id: 23,
+  run_number: 12,
+  run_attempt: 1,
+  status: 'completed',
+  conclusion: 'success',
+  path: '.github/workflows/verify.yml',
+  head_sha: sha,
+  head_branch: 'main',
+  event: 'push',
+  repository: { full_name: context.repository, id: context.repositoryId, owner: { id: context.ownerId } },
+  head_repository: { full_name: context.repository, id: context.repositoryId, owner: { id: context.ownerId } },
+};
 
 test('backend queue gate accepts only the exact certified latest successful Verify attempt', () => {
   assert.equal(assertCurrentCertifiedVerify([valid], certificate).id, 23);
@@ -22,7 +32,8 @@ test('backend queue gate accepts only the exact certified latest successful Veri
   ]) {
     assert.throws(() => assertCurrentCertifiedVerify([valid, bad], certificate));
   }
-  assert.throws(() => assertCurrentCertifiedVerify([
-    { ...valid, head_repository: { full_name: 'untrusted/codexia' } },
-  ], certificate), /No exact-main/u);
+  assert.throws(
+    () => assertCurrentCertifiedVerify([{ ...valid, head_repository: { full_name: 'untrusted/codexia' } }], certificate),
+    /No exact-main/u,
+  );
 });

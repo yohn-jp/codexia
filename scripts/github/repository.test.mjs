@@ -3,9 +3,14 @@ import test from 'node:test';
 import { actionsRepository, assertBackendImageDigest, backendImageName, matchesRunRepository } from './repository.mjs';
 
 test('an upstream or fork run must match its Actions repository and owner IDs', () => {
-  for (const [name, id, ownerId] of [['yohn-jp/codexia', 10, 20], ['Fork-Owner/codexia', 30, 40]]) {
+  for (const [name, id, ownerId] of [
+    ['yohn-jp/codexia', 10, 20],
+    ['Fork-Owner/codexia', 30, 40],
+  ]) {
     const target = actionsRepository({
-      GITHUB_REPOSITORY: name, GITHUB_REPOSITORY_ID: String(id), GITHUB_REPOSITORY_OWNER_ID: String(ownerId),
+      GITHUB_REPOSITORY: name,
+      GITHUB_REPOSITORY_ID: String(id),
+      GITHUB_REPOSITORY_OWNER_ID: String(ownerId),
     });
     const repository = { full_name: name, id, owner: { id: ownerId } };
     const run = { repository, head_repository: repository };

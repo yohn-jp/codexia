@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { decoratePages } from '../pages-ui/navigation.mjs';
 import { generate } from '../ux-simulator/generate.mjs';
 import { inspectUxArtifact, sealUxArtifact } from './ux-artifact.mjs';
-import { decoratePages } from '../pages-ui/navigation.mjs';
 
-test('generated UX projection is source-bound and cannot assert product verification', async (t) => {
+test('generated UX projection is source-bound and cannot assert product verification', async t => {
   const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const directory = mkdtempSync(join(tmpdir(), 'codexia-ux-artifact-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -31,7 +31,7 @@ test('generated UX projection is source-bound and cannot assert product verifica
   editedSnapshot.expected.transitions[0].event = 'fabricated action';
   const edited = JSON.stringify(editedSnapshot, null, 2) + '\n';
   const editedBrowser = originalBrowser.replace(originalSnapshot.trimEnd() + ';\n', edited.trimEnd() + ';\n');
-  const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
   const editedManifest = JSON.parse(sealed);
   editedManifest.outputs['snapshot.json'] = digest(edited);
   editedManifest.inputs.projection = digest(edited);

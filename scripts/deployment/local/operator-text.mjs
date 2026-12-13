@@ -7,18 +7,48 @@
 const AXIS = {
   M: ['管理方式', { unprepared: '未準備', ready: '準備済み', unknown: '不明' }],
   H: ['VM基盤', { absent: '未構築', partial: '一部のみ構築', ready: '構築済み', drift: '想定と差異あり', unknown: '不明' }],
-  D: ['データベース', { absent: '未作成', pristine: '作成直後（未使用）', compatible: '稼働・互換', incompatible: '互換なし', lost: '喪失', unknown: '不明' }],
-  A: ['Owner 登録', { absent: '未開始', pending: '登録待ち', unprepared: '登録済み（有効化の準備前）', ready: '有効化の準備済み', legacy: '旧方式', incompatible: '互換なし', recovery: '復旧が必要', unknown: '不明' }],
-  B: ['Backend', { absent: '停止中・未配備', setup: '登録専用で稼働', compatible: '通常稼働・互換', incompatible: '互換なし', fault: '異常', unknown: '不明' }],
+  D: [
+    'データベース',
+    { absent: '未作成', pristine: '作成直後（未使用）', compatible: '稼働・互換', incompatible: '互換なし', lost: '喪失', unknown: '不明' },
+  ],
+  A: [
+    'Owner 登録',
+    {
+      absent: '未開始',
+      pending: '登録待ち',
+      unprepared: '登録済み（有効化の準備前）',
+      ready: '有効化の準備済み',
+      legacy: '旧方式',
+      incompatible: '互換なし',
+      recovery: '復旧が必要',
+      unknown: '不明',
+    },
+  ],
+  B: [
+    'Backend',
+    {
+      absent: '停止中・未配備',
+      setup: '登録専用で稼働',
+      compatible: '通常稼働・互換',
+      incompatible: '互換なし',
+      fault: '異常',
+      unknown: '不明',
+    },
+  ],
   F: ['Frontend', { absent: '未公開', compatible: '公開済み・互換', incompatible: '互換なし', fault: '異常', unknown: '不明' }],
   T: ['中断された作業', { none: 'なし', resume: '再開待ちあり', recover: '復旧が必要', unknown: '不明' }],
 };
 
-const text = value => String(value ?? '').replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+const text = value =>
+  String(value ?? '')
+    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
 
 /** The observed state axes as operator sentences (`VM基盤: 構築済み`). The raw axis letters remain in diagnostics. */
 export function describeState(state) {
-  return Object.entries(AXIS).filter(([axis]) => axis !== 'M' || state?.M === 'unknown')
+  return Object.entries(AXIS)
+    .filter(([axis]) => axis !== 'M' || state?.M === 'unknown')
     .map(([axis, [name, values]]) => `${name}: ${values[state?.[axis]] ?? `不明（${text(state?.[axis])}）`}`);
 }
 
@@ -46,7 +76,8 @@ const APPROVAL = {
   'first-install': '初回インストール（通常 Backend の初回有効化）',
   'database-use': '既存データベースの使用',
   publication: '認定 release の公開',
-  recovery: '復旧', maintenance: '保守',
+  recovery: '復旧',
+  maintenance: '保守',
 };
 export const describeApprovals = codes => codes.map(code => APPROVAL[code] ?? text(code));
 
@@ -55,15 +86,24 @@ export function describeWindow(window, { timeZone } = {}) {
   const format = value => {
     const date = new Date(value);
     if (Number.isNaN(date.valueOf())) return text(value);
-    const local = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-      hour12: false, timeZoneName: 'short', ...(timeZone ? { timeZone } : {}) }).format(date);
+    const local = new Intl.DateTimeFormat('ja-JP', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZoneName: 'short',
+      ...(timeZone ? { timeZone } : {}),
+    }).format(date);
     return `${local}（UTC ${date.toISOString().slice(0, 16).replace('T', ' ')}）`;
   };
   return [`この承認の有効期間: ${format(window.notBefore)} から ${format(window.notAfter)} まで`];
 }
 
 /** Local time of one instant with its zone name (Device Flow expiry, approval expiry). */
-export const localTime = (value, { timeZone } = {}) => describeWindow({ notBefore: value, notAfter: value }, { timeZone })[0].split(' から ')[0].replace('この承認の有効期間: ', '');
+export const localTime = (value, { timeZone } = {}) =>
+  describeWindow({ notBefore: value, notAfter: value }, { timeZone })[0].split(' から ')[0].replace('この承認の有効期間: ', '');
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Cloudflare resources (UX-18): the IaC address and UUID are secondary to the real name and kind.
@@ -111,9 +151,12 @@ export function describeResource(address, names = {}) {
 }
 
 const ACTION = { create: '新規作成', update: '変更', delete: '削除', read: '読取り', 'no-op': '変更なし（再利用）' };
-export const describeActions = actions => (actions.length === 2 && actions[0] === 'delete' && actions[1] === 'create' ? '置換（削除して作成）'
-  : actions.length === 2 && actions[0] === 'create' && actions[1] === 'delete' ? '置換（作成して削除）'
-    : actions.map(action => ACTION[action] ?? text(action)).join('＋'));
+export const describeActions = actions =>
+  actions.length === 2 && actions[0] === 'delete' && actions[1] === 'create'
+    ? '置換（削除して作成）'
+    : actions.length === 2 && actions[0] === 'create' && actions[1] === 'delete'
+      ? '置換（作成して削除）'
+      : actions.map(action => ACTION[action] ?? text(action)).join('＋');
 
 /** Existing resources adopted into the OpenTofu State: Cloudflare itself is not changed by an import. */
 export function describeImports(pending, names) {
@@ -132,12 +175,21 @@ export function describePlanResources(plan, lines, names) {
   const reused = [];
   for (const change of plan.resource_changes ?? []) {
     const actions = change.change?.actions ?? [];
-    if (actions.every(action => action === 'no-op')) { reused.push(describeResource(change.address, names)); continue; }
+    if (actions.every(action => action === 'no-op')) {
+      reused.push(describeResource(change.address, names));
+      continue;
+    }
     const label = describeActions(actions);
     counts[label] = (counts[label] ?? 0) + 1;
   }
-  const out = [Object.keys(counts).length ? `変更の内訳: ${Object.entries(counts).map(([label, count]) => `${label} ${count} 件`).join(' / ')}` : '変更はありません',
-    ...(reused.length ? [`変更なしで再利用: ${reused.map(item => `${item.kind}「${item.name}」`).join('、')}`] : [])];
+  const out = [
+    Object.keys(counts).length
+      ? `変更の内訳: ${Object.entries(counts)
+          .map(([label, count]) => `${label} ${count} 件`)
+          .join(' / ')}`
+      : '変更はありません',
+    ...(reused.length ? [`変更なしで再利用: ${reused.map(item => `${item.kind}「${item.name}」`).join('、')}`] : []),
+  ];
   for (const line of lines) {
     const heading = /^変更: (\S+) \[([^\]]+)\]$/u.exec(line);
     if (heading) {

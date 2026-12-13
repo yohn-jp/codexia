@@ -480,7 +480,7 @@ await writeFile(path.join(report, 'observed.json'), JSON.stringify({ report, sou
   await git(root, 'commit', '-qm', 'affected trace');
   const sha = await git(root, 'rev-parse', 'HEAD');
   const plan = createVerificationPlan({ files: ['scripts/strictdoc/verify.mjs'], event: 'pull_request', sha, base });
-  assert.deepEqual(plan.groups, ['types-tests', 'types-trace']);
+  assert.deepEqual(plan.groups, ['biome', 'types-tests', 'types-trace']);
   assert.ok(plan.tasks.includes('coverage') && plan.tasks.includes('requirements-trace'));
   const planPath = path.join(root, 'plan.json');
   const report = path.join(root, 'reports');

@@ -34,9 +34,16 @@ export function routeMatch(source, path, route, pattern) {
 export function transition({ id, platform, from, to, event, screen, control: controlId, condition, location }) {
   if (!location) return null;
   return {
-    id, platform, from, to, event,
-    ...(screen ? { screen } : {}), ...(controlId ? { control: controlId } : {}),
-    ...(condition ? { condition } : {}), source: sourceRef(location), method: 'static',
+    id,
+    platform,
+    from,
+    to,
+    event,
+    ...(screen ? { screen } : {}),
+    ...(controlId ? { control: controlId } : {}),
+    ...(condition ? { condition } : {}),
+    source: sourceRef(location),
+    method: 'static',
   };
 }
 

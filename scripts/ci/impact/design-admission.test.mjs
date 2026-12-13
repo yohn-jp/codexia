@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { selectDesignAdmission, isDesignFixture } from './design-admission.mjs';
+import { isDesignFixture, selectDesignAdmission } from './design-admission.mjs';
 
 test('Impeccable selects source changes but skips isolated design test inputs', () => {
   for (const file of [
@@ -19,7 +19,8 @@ test('Impeccable selects source changes but skips isolated design test inputs', 
     '.impeccable/overrides.json',
     '.github/workflows/impeccable.yml',
     'app/package.json',
-  ]) assert.equal(selectDesignAdmission([file]).selected, true, file);
+  ])
+    assert.equal(selectDesignAdmission([file]).selected, true, file);
   assert.equal(selectDesignAdmission(['app/src/workspace/persistence.test.ts', 'app/src/shells/editorial.css']).selected, true);
 });
 test('unavailable, unknown and main input scopes require the design scan', () => {

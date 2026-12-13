@@ -1,17 +1,23 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn } from 'node:child_process';
-import { mkdir, readdir, readFile, rm, writeFile, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { describe, it, afterEach } from 'node:test';
-
-import { CF_PINNED_VERSION, prepareCfRuntime } from './cf-runtime.mjs';
-import { createCredentialStore } from './credential-store.mjs';
-import { scriptedHost } from './credential-store.fixture.mjs';
-import { CF_READ_SCOPES, CF_WRITE_SCOPES, ROLE_PLANS, createCloudflareSession, describeAccessPolicyConditions, describeOAuthScopes } from './cloudflare-session.mjs';
 import { catalogWithDecoys, measuredCatalog } from './cf-catalog.fixture.mjs';
+import { CF_PINNED_VERSION, prepareCfRuntime } from './cf-runtime.mjs';
+import {
+  CF_READ_SCOPES,
+  CF_WRITE_SCOPES,
+  createCloudflareSession,
+  describeAccessPolicyConditions,
+  describeOAuthScopes,
+  ROLE_PLANS,
+} from './cloudflare-session.mjs';
+import { scriptedHost } from './credential-store.fixture.mjs';
+import { createCredentialStore } from './credential-store.mjs';
 
 const defaultCatalog = catalogWithDecoys;
 
@@ -25,7 +31,7 @@ const TTL = 3600_000;
 const PROD_HOST = 'codexia.example.test';
 
 /** @param {number} i */
-const hex32 = (i) => i.toString(16).padStart(32, '0');
+const hex32 = i => i.toString(16).padStart(32, '0');
 
 /**
  * Fake official cf. State lives in a JSON file so tests can observe every call.
@@ -36,10 +42,15 @@ function fakeCfSource(cfg) {
   return `#!/usr/bin/env node
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const CFG = ${JSON.stringify({ accountId: ACCOUNT, zones: [
-    { id: ZONE, name: PROD_HOST.split('.').slice(1).join('.'), account: { id: ACCOUNT } },
-    { id: OTHER_ZONE, name: 'other.example.net', account: { id: '11111111111111111111111111111111' } },
-  ], accounts: [{ id: ACCOUNT, name: 'test' }], ...cfg })};
+const CFG = ${JSON.stringify({
+    accountId: ACCOUNT,
+    zones: [
+      { id: ZONE, name: PROD_HOST.split('.').slice(1).join('.'), account: { id: ACCOUNT } },
+      { id: OTHER_ZONE, name: 'other.example.net', account: { id: '11111111111111111111111111111111' } },
+    ],
+    accounts: [{ id: ACCOUNT, name: 'test' }],
+    ...cfg,
+  })};
 const args = process.argv.slice(2);
 const has = (...p) => p.every((v, i) => args[i] === v);
 let state;
@@ -129,7 +140,9 @@ async function harness(scenario = {}, extra = {}) {
   const catalog = extra.catalog ?? defaultCatalog();
   const npmPath = join(dir, 'fake-npm.mjs');
   const cfSource = fakeCfSource({ statePath, catalog, scenario });
-  await writeFile(npmPath, `import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+  await writeFile(
+    npmPath,
+    `import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 if (process.argv[2] === 'ci') {
   const d = join(process.cwd(), 'node_modules', 'cf');
@@ -140,15 +153,20 @@ if (process.argv[2] === 'ci') {
   process.exit(0);
 }
 process.exit(0);
-`);
+`,
+  );
   /** @type {Array<{ args: string[], stdout: string, stderr: string }>} */
   const children = [];
   const spawn = (/** @type {string} */ command, /** @type {string[]} */ args, /** @type {any} */ options) => {
     const child = nodeSpawn(command, args, options);
     const record = { args: [...args], stdout: '', stderr: '' };
     children.push(record);
-    child.stdout?.on('data', (/** @type {Buffer} */ c) => { record.stdout += c.toString('utf8'); });
-    child.stderr?.on('data', (/** @type {Buffer} */ c) => { record.stderr += c.toString('utf8'); });
+    child.stdout?.on('data', (/** @type {Buffer} */ c) => {
+      record.stdout += c.toString('utf8');
+    });
+    child.stderr?.on('data', (/** @type {Buffer} */ c) => {
+      record.stderr += c.toString('utf8');
+    });
     return child;
   };
   const approval = {
@@ -156,7 +174,8 @@ process.exit(0);
     releaseCandidate: { approved: true, version: CF_PINNED_VERSION, approvedBy: 'test-operator', reference: 'TEST-RC' },
     oauthPlaintextStorage: { approved: true, scope: 'tmpfs-only', approvedBy: 'test-operator', reference: 'TEST-OAUTH' },
   };
-  const xdg = join(dir, 'xdg-runtime'); await mkdir(xdg, { mode: 0o700 });
+  const xdg = join(dir, 'xdg-runtime');
+  await mkdir(xdg, { mode: 0o700 });
   const credentialStore = createCredentialStore({ env: { XDG_RUNTIME_DIR: xdg }, fs: scriptedHost(xdg) });
   const runtime = await prepareCfRuntime({ approval, credentialStore, directory: dir, supplyDirectory: SUPPLY, npmCli: npmPath, spawn });
   /** @type {any[]} */
@@ -171,16 +190,38 @@ process.exit(0);
   };
   let now = NOW;
   const session = createCloudflareSession({
-    runtime, repositoryId: REPO_ID, approve, notice: (line) => notices.push(line),
-    clock: () => new Date(now.getTime()), ttlMs: TTL,
+    runtime,
+    repositoryId: REPO_ID,
+    approve,
+    notice: line => notices.push(line),
+    clock: () => new Date(now.getTime()),
+    ttlMs: TTL,
   });
-  const state = async () => JSON.parse(await readFile(statePath, 'utf8').catch(() => '{"loggedIn":false,"scopes":[],"tokens":[],"calls":[]}'));
+  const state = async () =>
+    JSON.parse(await readFile(statePath, 'utf8').catch(() => '{"loggedIn":false,"scopes":[],"tokens":[],"calls":[]}'));
   return {
-    dir, runtime, session, approvals, notices, children, policy, state,
-    setNow: (/** @type {Date} */ d) => { now = d; },
+    dir,
+    runtime,
+    session,
+    approvals,
+    notices,
+    children,
+    policy,
+    state,
+    setNow: (/** @type {Date} */ d) => {
+      now = d;
+    },
     /** @param {string} prefix */
-    calls: async (prefix) => (await state()).calls.filter((c) => c.args.startsWith(prefix)),
-    session2: () => createCloudflareSession({ runtime, repositoryId: REPO_ID, approve, notice: (line) => notices.push(line), clock: () => new Date(now.getTime()), ttlMs: TTL }),
+    calls: async prefix => (await state()).calls.filter(c => c.args.startsWith(prefix)),
+    session2: () =>
+      createCloudflareSession({
+        runtime,
+        repositoryId: REPO_ID,
+        approve,
+        notice: line => notices.push(line),
+        clock: () => new Date(now.getTime()),
+        ttlMs: TTL,
+      }),
   };
 }
 
@@ -202,7 +243,10 @@ describe('login', () => {
   it('rejects scopes outside the allowlist before any child starts', async () => {
     const h = await harness();
     const before = h.children.length;
-    await assert.rejects(h.session.login({ scopes: ['account_api_tokens:create', 'user:delete'] }), (/** @type {any} */ e) => e.code === 'SCOPE_NOT_ALLOWED');
+    await assert.rejects(
+      h.session.login({ scopes: ['account_api_tokens:create', 'user:delete'] }),
+      (/** @type {any} */ e) => e.code === 'SCOPE_NOT_ALLOWED',
+    );
     await assert.rejects(h.session.login({ scopes: ['dns.read', 'dns.read'] }), (/** @type {any} */ e) => e.code === 'SCOPE_NOT_ALLOWED');
     assert.equal(h.children.length, before);
     assert.equal(h.approvals.length, 0);
@@ -241,7 +285,7 @@ describe('login', () => {
       await loggedIn(h);
       const calls = (await h.state()).calls;
       assert.ok(calls.length > 0);
-      assert.ok(calls.every((c) => c.token === false));
+      assert.ok(calls.every(c => c.token === false));
     } finally {
       if (previous === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
       else process.env.CLOUDFLARE_API_TOKEN = previous;
@@ -262,9 +306,18 @@ describe('target verification', () => {
   it('rejects a zone that does not belong to the account and a hostname outside the zone', async () => {
     const h = await harness();
     await loggedIn(h);
-    await assert.rejects(h.session.verifyTarget({ accountId: ACCOUNT, zoneId: OTHER_ZONE, hostnames: [PROD_HOST] }), (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH');
-    await assert.rejects(h.session.verifyTarget({ accountId: ACCOUNT, zoneId: ZONE, hostnames: ['evil.test'] }), (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH');
-    await assert.rejects(h.session.verifyTarget({ accountId: ACCOUNT, zoneId: ZONE, hostnames: ['fooexample.test'] }), (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH');
+    await assert.rejects(
+      h.session.verifyTarget({ accountId: ACCOUNT, zoneId: OTHER_ZONE, hostnames: [PROD_HOST] }),
+      (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH',
+    );
+    await assert.rejects(
+      h.session.verifyTarget({ accountId: ACCOUNT, zoneId: ZONE, hostnames: ['evil.test'] }),
+      (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH',
+    );
+    await assert.rejects(
+      h.session.verifyTarget({ accountId: ACCOUNT, zoneId: ZONE, hostnames: ['fooexample.test'] }),
+      (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH',
+    );
   });
 
   it('accepts hostnames that are the zone or a subdomain of it', async () => {
@@ -277,7 +330,10 @@ describe('target verification', () => {
   it('refuses to issue tokens before the target is verified', async () => {
     const h = await harness();
     await loggedIn(h);
-    await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH');
+    await assert.rejects(
+      h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'TARGET_MISMATCH',
+    );
     assert.equal((await h.calls('accounts tokens create')).length, 0);
   });
 });
@@ -286,7 +342,8 @@ describe('read-only identity discovery through the official cf OAuth session', (
   it('renders include/require/exclude rules with their logic and escapes terminal formatting characters', () => {
     const lines = describeAccessPolicyConditions({
       include: [{ email: { email: 'author' + String.fromCharCode(0x202e) + '@example.test' } }],
-      require: [{ login_method: { id: 'idp-1' } }], exclude: [],
+      require: [{ login_method: { id: 'idp-1' } }],
+      exclude: [],
     });
     assert.equal(lines.length, 3);
     assert.match(lines[0], /include \(OR\):/u);
@@ -298,8 +355,15 @@ describe('read-only identity discovery through the official cf OAuth session', (
 
   it('describes known, empty and unknown conditions without dropping any and keeps one line per section', () => {
     const lines = describeAccessPolicyConditions({
-      include: [{ email_domain: { domain: 'yohn.jp' } }, { github_organization: { name: 'org', team: 't', identity_provider_id: 'i1' } }, { any_valid_service_token: {} }, { everyone: {} }, { mystery: { v: 'x\nlong'.repeat(30) } }],
-      require: [], exclude: [{ ip: { ip: '10.0.0.0/8' } }, { certificate: {} }],
+      include: [
+        { email_domain: { domain: 'yohn.jp' } },
+        { github_organization: { name: 'org', team: 't', identity_provider_id: 'i1' } },
+        { any_valid_service_token: {} },
+        { everyone: {} },
+        { mystery: { v: 'x\nlong'.repeat(30) } },
+      ],
+      require: [],
+      exclude: [{ ip: { ip: '10.0.0.0/8' } }, { certificate: {} }],
     });
     assert.equal(lines.length, 3);
     assert.ok(lines.every(line => !line.includes('\n')));
@@ -328,13 +392,16 @@ describe('read-only identity discovery through the official cf OAuth session', (
     assert.deepEqual(await h.session.getZeroTrustOrganization(ACCOUNT), { authDomain: 'team.cloudflareaccess.com', teamName: 'team' });
     const policies = await h.session.listAccessPolicies(ACCOUNT);
     const { conditionsSha256, ...policy } = policies[0];
-    assert.deepEqual(policy,
-      { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2,
-        include: [{ email_domain: { domain: 'yohn.jp' } }], require: [{ login_method: { id: 'idp-1' } }],
-        exclude: [{ email: { email: 'blocked@yohn.jp' } }] });
-    assert.deepEqual(policies[1],
-      { id: '22222222-2222-4222-8222-222222222222', name: 'Service policy', decision: 'deny', appCount: 0 },
-    );
+    assert.deepEqual(policy, {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Shared author policy',
+      decision: 'allow',
+      appCount: 2,
+      include: [{ email_domain: { domain: 'yohn.jp' } }],
+      require: [{ login_method: { id: 'idp-1' } }],
+      exclude: [{ email: { email: 'blocked@yohn.jp' } }],
+    });
+    assert.deepEqual(policies[1], { id: '22222222-2222-4222-8222-222222222222', name: 'Service policy', decision: 'deny', appCount: 0 });
     assert.match(conditionsSha256, /^[a-f0-9]{64}$/u);
     const refreshed = await h.session.getAccessPolicy(ACCOUNT, policies[0].id);
     assert.equal(refreshed.conditionsSha256, conditionsSha256);
@@ -342,15 +409,24 @@ describe('read-only identity discovery through the official cf OAuth session', (
     assert.ok(calls.some(call => call.args.startsWith('zero-trust organization get') && call.account === ACCOUNT));
     assert.ok(calls.some(call => call.args.startsWith('zero-trust access policies list') && call.account === ACCOUNT));
     assert.ok(calls.some(call => call.args.startsWith('zero-trust access policies get') && call.account === ACCOUNT));
-    assert.ok(calls.every(call => call.token === false), 'identity discovery uses cf OAuth and never exports its token');
+    assert.ok(
+      calls.every(call => call.token === false),
+      'identity discovery uses cf OAuth and never exports its token',
+    );
   });
 
   it('rejects malformed organization and policy identities instead of guessing', async () => {
     const h = await harness();
     await loggedIn(h);
-    h.runtime.run = async args => ({ stdout: JSON.stringify(args.includes('organization') ? { auth_domain: 'external.example.test' }
-      : args.includes('list') ? [{ id: 'bad', name: 'Shared', decision: 'allow' }]
-        : { id: args[4], name: 'Shared', decision: 'allow', include: [], require: [], exclude: [] }) });
+    h.runtime.run = async args => ({
+      stdout: JSON.stringify(
+        args.includes('organization')
+          ? { auth_domain: 'external.example.test' }
+          : args.includes('list')
+            ? [{ id: 'bad', name: 'Shared', decision: 'allow' }]
+            : { id: args[4], name: 'Shared', decision: 'allow', include: [], require: [], exclude: [] },
+      ),
+    });
     await assert.rejects(h.session.getZeroTrustOrganization(ACCOUNT), (/** @type {any} */ error) => error.code === 'CF_RESULT_INVALID');
     await assert.rejects(h.session.listAccessPolicies(ACCOUNT), (/** @type {any} */ error) => error.code === 'CF_RESULT_INVALID');
   });
@@ -358,9 +434,11 @@ describe('read-only identity discovery through the official cf OAuth session', (
   it('refuses to summarize an Allow policy when any rule section is not observed', async () => {
     const h = await harness();
     await loggedIn(h);
-    h.runtime.run = async () => ({ stdout: JSON.stringify([
-      { id: '11111111-1111-4111-8111-111111111111', name: 'Shared', decision: 'allow', include: [{ everyone: {} }], require: [] },
-    ]) });
+    h.runtime.run = async () => ({
+      stdout: JSON.stringify([
+        { id: '11111111-1111-4111-8111-111111111111', name: 'Shared', decision: 'allow', include: [{ everyone: {} }], require: [] },
+      ]),
+    });
     await assert.rejects(h.session.listAccessPolicies(ACCOUNT), (/** @type {any} */ error) => error.code === 'CF_RESULT_INVALID');
   });
 });
@@ -369,19 +447,28 @@ describe('issue, verify and revoke', () => {
   it('rejects unknown roles', async () => {
     const h = await harness();
     await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'admin', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'ROLE_UNKNOWN');
+    await assert.rejects(
+      h.session.issue({ role: 'admin', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'ROLE_UNKNOWN',
+    );
   });
 
   it('does not create a token when the operator declines, and binds approval without time values', async () => {
     const h = await harness();
     await targeted(h);
     h.policy.allow = false;
-    await assert.rejects(h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'NOT_APPROVED');
+    await assert.rejects(
+      h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'NOT_APPROVED',
+    );
     assert.equal((await h.calls('accounts tokens create')).length, 0);
     const request = h.approvals.at(-1);
     assert.equal(request.id, 'cf-token:infrastructure');
     assert.ok(!JSON.stringify(request.binding).includes(NOW.toISOString().slice(0, 10)), 'binding must not contain time values');
-    assert.ok(request.details.some((/** @type {string} */ line) => line.includes('期限')), 'expiry is displayed in details');
+    assert.ok(
+      request.details.some((/** @type {string} */ line) => line.includes('期限')),
+      'expiry is displayed in details',
+    );
   });
 
   it('issues, verifies and returns a handle whose secret is non-enumerable', async () => {
@@ -415,11 +502,11 @@ describe('issue, verify and revoke', () => {
       assert.ok(!child.args.join(' ').includes(secret));
       assert.ok(!child.stderr.includes(secret));
     }
-    const createChild = h.children.find((c) => c.args.includes('create'));
+    const createChild = h.children.find(c => c.args.includes('create'));
     assert.ok(createChild?.stdout.includes(secret), 'secret is only in the create response that the session consumes');
-    for (const child of h.children.filter((c) => c !== createChild)) assert.ok(!child.stdout.includes(secret));
-    assert.ok(h.notices.every((line) => !line.includes(secret)));
-    assert.ok(h.approvals.every((request) => !JSON.stringify(request).includes(secret)));
+    for (const child of h.children.filter(c => c !== createChild)) assert.ok(!child.stdout.includes(secret));
+    assert.ok(h.notices.every(line => !line.includes(secret)));
+    assert.ok(h.approvals.every(request => !JSON.stringify(request).includes(secret)));
   });
 
   it('gives the approval a binding that is identical across repeated requests', async () => {
@@ -429,28 +516,37 @@ describe('issue, verify and revoke', () => {
     assert.equal(await h.session.revoke(first), 'REVOKED');
     h.setNow(new Date(NOW.getTime() + 5 * 60_000));
     await h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE });
-    const binding = h.approvals.filter((r) => r.id === 'cf-token:publication').map((r) => JSON.stringify(r.binding));
+    const binding = h.approvals.filter(r => r.id === 'cf-token:publication').map(r => JSON.stringify(r.binding));
     assert.equal(binding.length, 2);
     assert.equal(binding[0], binding[1], 'binding must be deterministic across time');
   });
 
   it('stops when a permission group name is ambiguous', async () => {
     for (const id of [hex32(99), 'not-a-hex-id']) {
-      const catalog = [...defaultCatalog(), { id, name: 'Workers Scripts Write', scopes: ['com.cloudflare.api.account'], is_selectable: true }];
+      const catalog = [
+        ...defaultCatalog(),
+        { id, name: 'Workers Scripts Write', scopes: ['com.cloudflare.api.account'], is_selectable: true },
+      ];
       const h = await harness({}, { catalog });
       await targeted(h);
-      await assert.rejects(h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
+      await assert.rejects(
+        h.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }),
+        (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED',
+      );
     }
   });
 
   it('resolves a group whose is_selectable is false and stops when its ID is not canonical', async () => {
-    const mark = (/** @type {any} */ patch) => defaultCatalog().map((g) => (g.name === 'Workers Scripts Write' ? { ...g, ...patch } : g));
+    const mark = (/** @type {any} */ patch) => defaultCatalog().map(g => (g.name === 'Workers Scripts Write' ? { ...g, ...patch } : g));
     const ok = await harness({}, { catalog: mark({ is_selectable: false }) });
     await targeted(ok);
     await ok.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE });
     const bad = await harness({}, { catalog: mark({ id: 'not-a-hex-id' }) });
     await targeted(bad);
-    await assert.rejects(bad.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
+    await assert.rejects(
+      bad.session.issue({ role: 'publication', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED',
+    );
   });
 
   it('does not issue a duplicate while a same-name token is live, and does not revoke it', async () => {
@@ -459,7 +555,10 @@ describe('issue, verify and revoke', () => {
     await h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE });
     const second = h.session2();
     await second.verifyTarget({ accountId: ACCOUNT, zoneId: ZONE, hostnames: [PROD_HOST] });
-    await assert.rejects(second.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'TOKEN_EXISTS');
+    await assert.rejects(
+      second.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'TOKEN_EXISTS',
+    );
     assert.equal((await h.calls('accounts tokens create')).length, 1);
     assert.equal((await h.calls('accounts tokens delete')).length, 0);
   });
@@ -467,7 +566,10 @@ describe('issue, verify and revoke', () => {
   it('revokes a token whose returned policy does not match and fails closed', async () => {
     const h = await harness({ tamperCreate: true });
     await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'TOKEN_UNVERIFIED');
+    await assert.rejects(
+      h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'TOKEN_UNVERIFIED',
+    );
     const state = await h.state();
     assert.ok(state.tokens.length === 1 && state.tokens[0].status === 'deleted', 'mismatched token must be revoked');
   });
@@ -475,7 +577,10 @@ describe('issue, verify and revoke', () => {
   it('revokes a token whose verified expiry differs from the approved expiry', async () => {
     const h = await harness({ verifyExpiresTamper: true });
     await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'TOKEN_UNVERIFIED');
+    await assert.rejects(
+      h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'TOKEN_UNVERIFIED',
+    );
     assert.equal((await h.state()).tokens[0].status, 'deleted');
   });
 });
@@ -547,9 +652,13 @@ describe('status, usability, revoke, residual and close', () => {
     const result = await h.session.close();
     assert.equal(result.revoked.length, 2);
     assert.deepEqual(result.unknown, []);
-    assert.ok((await h.state()).tokens.every((t) => t.status === 'deleted'));
+    assert.ok((await h.state()).tokens.every(t => t.status === 'deleted'));
     assert.equal((await h.calls('auth logout')).length, 1);
-    assert.deepEqual((await readdir(h.dir)).filter((n) => n.startsWith('cf-')), [], 'isolated profile must be removed');
+    assert.deepEqual(
+      (await readdir(h.dir)).filter(n => n.startsWith('cf-')),
+      [],
+      'isolated profile must be removed',
+    );
     assert.deepEqual(await h.session.close(), result, 'closing again returns the same settled result and repeats nothing');
     assert.equal((await h.calls('auth logout')).length, 1);
     await assert.rejects(h.session.listAccounts(), (/** @type {any} */ e) => e.code === 'SESSION_CLOSED');
@@ -566,7 +675,10 @@ describe('status, usability, revoke, residual and close', () => {
 });
 
 describe('revocation evidence and token tracking', () => {
-  const issueOne = async (/** @type {any} */ h) => { await targeted(h); return h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }); };
+  const issueOne = async (/** @type {any} */ h) => {
+    await targeted(h);
+    return h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE });
+  };
   const closeResult = async (/** @type {any} */ h) => h.session.close();
 
   it('treats an empty or mismatched verify response as no evidence and falls back to a well-formed listing', async () => {
@@ -607,15 +719,21 @@ describe('revocation evidence and token tracking', () => {
   it('a mismatched receipt is revoked and confirmed when delete works', async () => {
     const h = await harness({ createNameMismatch: true });
     await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'TOKEN_UNVERIFIED' && /失効を確認しました/.test(e.message));
+    await assert.rejects(
+      h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'TOKEN_UNVERIFIED' && /失効を確認しました/.test(e.message),
+    );
     assert.deepEqual((await closeResult(h)).revoked, []);
-    assert.ok((await h.state()).tokens.every((t) => t.status === 'deleted'));
+    assert.ok((await h.state()).tokens.every(t => t.status === 'deleted'));
   });
 
   it('a lost create response is reported with the residual check and never deletes a token by name', async () => {
     const h = await harness({ createLost: true });
     await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'ISSUE_FAILED');
+    await assert.rejects(
+      h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'ISSUE_FAILED',
+    );
     const result = await closeResult(h);
     assert.equal(result.unknown.length, 1);
     assert.match(result.unknown[0], /id不明/);
@@ -630,7 +748,10 @@ describe('listing', () => {
     await loggedIn(h);
     assert.deepEqual(await h.session.listAccounts(), [{ id: ACCOUNT, name: 'test' }]);
     const zones = await h.session.listZones(ACCOUNT);
-    assert.deepEqual(zones.map((z) => z.id), [ZONE]);
+    assert.deepEqual(
+      zones.map(z => z.id),
+      [ZONE],
+    );
     await assert.rejects(h.session.listZones('not-an-id'), (/** @type {any} */ e) => e.code === 'CF_ARGUMENT_INVALID');
   });
 
@@ -642,31 +763,46 @@ describe('listing', () => {
 
 describe('role permission plans against the measured catalog', () => {
   const measured = measuredCatalog();
-  const byName = new Map(measured.map((g) => [`${g.scopes[0]}:${g.name}`, g]));
+  const byName = new Map(measured.map(g => [`${g.scopes[0]}:${g.name}`, g]));
   const ACCOUNT_SCOPE = 'com.cloudflare.api.account';
   const ZONE_SCOPE = 'com.cloudflare.api.account.zone';
 
   it('names only groups of the measured catalog, with the scope the measurement used (no Write for a Read need)', () => {
     for (const [role, plan] of Object.entries(ROLE_PLANS)) {
-      for (const [scope, names] of [[ACCOUNT_SCOPE, plan.account], [ZONE_SCOPE, plan.zone]]) {
+      for (const [scope, names] of [
+        [ACCOUNT_SCOPE, plan.account],
+        [ZONE_SCOPE, plan.zone],
+      ]) {
         for (const name of names) assert.ok(byName.has(`${scope}:${name}`), `${role}: "${name}" is not a measured ${scope} group`);
         assert.equal(new Set(names).size, names.length, `${role}: duplicate group`);
       }
     }
-    assert.ok([...ROLE_PLANS.observation.account, ...ROLE_PLANS.observation.zone].every((name) => name.endsWith(' Read')), 'observation is Read only');
+    assert.ok(
+      [...ROLE_PLANS.observation.account, ...ROLE_PLANS.observation.zone].every(name => name.endsWith(' Read')),
+      'observation is Read only',
+    );
     assert.ok(!JSON.stringify(ROLE_PLANS).includes('Workers Editor'), 'Workers Editor is not a measured group');
   });
 
   it('gives the infrastructure role Read and Write for every resource family OpenTofu manages and the observer re-reads', () => {
     const families = [
-      ['Cloudflare One Connector: cloudflared', 'account'], ['Access: Apps and Policies', 'account'], ['Access: Tags', 'account'],
-      ['Access: Service Tokens', 'account'], ['Workers Scripts', 'account'], ['DNS', 'zone'], ['Workers Routes', 'zone'],
+      ['Cloudflare One Connector: cloudflared', 'account'],
+      ['Access: Apps and Policies', 'account'],
+      ['Access: Tags', 'account'],
+      ['Access: Service Tokens', 'account'],
+      ['Workers Scripts', 'account'],
+      ['DNS', 'zone'],
+      ['Workers Routes', 'zone'],
     ];
     for (const [family, kind] of families) {
       const names = ROLE_PLANS.infrastructure[/** @type {'account' | 'zone'} */ (kind)];
       assert.ok(names.includes(`${family} Read`) && names.includes(`${family} Write`), `${family} needs Read and Write`);
     }
-    assert.equal(ROLE_PLANS.infrastructure.account.length + ROLE_PLANS.infrastructure.zone.length, families.length * 2, 'no group beyond the resource families');
+    assert.equal(
+      ROLE_PLANS.infrastructure.account.length + ROLE_PLANS.infrastructure.zone.length,
+      families.length * 2,
+      'no group beyond the resource families',
+    );
   });
 
   for (const role of /** @type {const} */ (['observation', 'infrastructure', 'publication'])) {
@@ -675,8 +811,14 @@ describe('role permission plans against the measured catalog', () => {
       await targeted(h);
       const handle = await h.session.issue({ role, accountId: ACCOUNT, zoneId: ZONE });
       const token = (await h.state()).tokens.find((/** @type {any} */ t) => t.id === handle.id);
-      const ids = (/** @type {string} */ scope, /** @type {readonly string[]} */ names) => names.map((n) => byName.get(`${scope}:${n}`)?.id).sort();
-      const observed = Object.fromEntries(token.policies.map((/** @type {any} */ p) => [Object.keys(p.resources)[0], p.permission_groups.map((/** @type {any} */ g) => g.id).sort()]));
+      const ids = (/** @type {string} */ scope, /** @type {readonly string[]} */ names) =>
+        names.map(n => byName.get(`${scope}:${n}`)?.id).sort();
+      const observed = Object.fromEntries(
+        token.policies.map((/** @type {any} */ p) => [
+          Object.keys(p.resources)[0],
+          p.permission_groups.map((/** @type {any} */ g) => g.id).sort(),
+        ]),
+      );
       const plan = ROLE_PLANS[role];
       /** @type {Record<string, unknown>} */
       const want = {};
@@ -687,21 +829,26 @@ describe('role permission plans against the measured catalog', () => {
   }
 
   it('does not fall back to a decoy of the earlier plan when a measured group is missing', async () => {
-    const catalog = defaultCatalog().filter((g) => g.name !== 'Cloudflare One Connector: cloudflared Write');
+    const catalog = defaultCatalog().filter(g => g.name !== 'Cloudflare One Connector: cloudflared Write');
     const h = await harness({}, { catalog });
     await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED' && /cloudflared Write/u.test(e.message));
+    await assert.rejects(
+      h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED' && /cloudflared Write/u.test(e.message),
+    );
     assert.equal((await h.calls('accounts tokens create')).length, 0);
   });
 
   it('stops when a group exists only for the other scope', async () => {
-    const catalog = defaultCatalog().map((g) => (g.name === 'DNS Write' ? { ...g, scopes: [ACCOUNT_SCOPE] } : g));
+    const catalog = defaultCatalog().map(g => (g.name === 'DNS Write' ? { ...g, scopes: [ACCOUNT_SCOPE] } : g));
     const h = await harness({}, { catalog });
     await targeted(h);
-    await assert.rejects(h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }), (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED');
+    await assert.rejects(
+      h.session.issue({ role: 'infrastructure', accountId: ACCOUNT, zoneId: ZONE }),
+      (/** @type {any} */ e) => e.code === 'PERMISSION_UNRESOLVED',
+    );
     assert.equal((await h.calls('accounts tokens create')).length, 0);
   });
-
 });
 
 /** @param {unknown} value */
@@ -709,4 +856,3 @@ function require_inspect(value) {
   const inspect = /** @type {any} */ (value)[Symbol.for('nodejs.util.inspect.custom')];
   return typeof inspect === 'function' ? String(inspect()) : '';
 }
-

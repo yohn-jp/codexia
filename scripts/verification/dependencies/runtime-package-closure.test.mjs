@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -34,15 +34,30 @@ test('runtime dependency audit follows the same transitive symlinks as Node', as
   };
 
   try {
-    const api = await makePackage('@codexia+api@1.0.0', '@codexia/api', { 'runtime-leaf': '1.0.0' }, {
-      'index.js': 'module.exports = require("runtime-leaf");',
-    });
-    const leaf = await makePackage('runtime-leaf@1.0.0', 'runtime-leaf', { 'runtime-deep': '1.0.0' }, {
-      'index.js': 'module.exports = require("runtime-deep");',
-    });
-    const deep = await makePackage('runtime-deep@1.0.0', 'runtime-deep', {}, {
-      'index.js': 'module.exports = "production dependency reached";',
-    });
+    const api = await makePackage(
+      '@codexia+api@1.0.0',
+      '@codexia/api',
+      { 'runtime-leaf': '1.0.0' },
+      {
+        'index.js': 'module.exports = require("runtime-leaf");',
+      },
+    );
+    const leaf = await makePackage(
+      'runtime-leaf@1.0.0',
+      'runtime-leaf',
+      { 'runtime-deep': '1.0.0' },
+      {
+        'index.js': 'module.exports = require("runtime-deep");',
+      },
+    );
+    const deep = await makePackage(
+      'runtime-deep@1.0.0',
+      'runtime-deep',
+      {},
+      {
+        'index.js': 'module.exports = "production dependency reached";',
+      },
+    );
     const excluded = await makePackage('onnxruntime-node@1.0.0', 'onnxruntime-node', {}, { 'native.node': 'excluded-by-selection' });
     await rootLink('@codexia/api', api);
     await rootLink('runtime-leaf', leaf);
@@ -54,9 +69,7 @@ test('runtime dependency audit follows the same transitive symlinks as Node', as
     await linkPackage(path.join(store), 'onnxruntime-node', excluded);
 
     const expected = await productionClosure([path.join(nodeModules, '@codexia/api')]);
-    assert.deepEqual(new Set([...expected.values()].map(({ name }) => name)), new Set([
-      '@codexia/api', 'runtime-leaf', 'runtime-deep',
-    ]));
+    assert.deepEqual(new Set([...expected.values()].map(({ name }) => name)), new Set(['@codexia/api', 'runtime-leaf', 'runtime-deep']));
     const requireFromApplication = createRequire(path.join(root, 'application.cjs'));
     assert.equal(requireFromApplication('@codexia/api'), 'production dependency reached');
   } finally {
