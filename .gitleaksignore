@@ -6,3 +6,55 @@
 37789b7d97d71b8730cb2a070f58535a4304e7a6:packages/api/src/server.test.ts:generic-api-key:1377
 # Historical design prose about routing and credentials; no secret value exists on this line.
 338e24df1bbc135a1912d4d849ac6d82f9c30ddc:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:135
+# 環境変数名の定数であり、トークン値は含まない。
+35471fd5b722a69f82fd9a8f90b532b5a0ae47ea:cmd/codexiactl/cloudflare_credentials.go:cloudflare-api-key:27
+# テスト用の合成nodekey固定値。
+35471fd5b722a69f82fd9a8f90b532b5a0ae47ea:cmd/codexiactl/tailscale_test.go:generic-api-key:21
+# ルーティング説明の散文であり、秘密値は含まない。
+30e605ef10b1954f957bc34b76037828bb52443c:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:135
+46eb8e5cfd9af089fb7c3e4e7b023c7d05aa94c7:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:147
+5d58fc45114dfdb066abf506b170b7a5080d6504:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:135
+7a180d87a7b918b8cb94a620dbfcb61af0ea2b0b:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:147
+7c500476c13a2c0922fe1a15ff1ff11be64f429b:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:147
+7f567d371efd4b0b06f1bbef461444e112218d6d:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:147
+bdc89161b039226de543953787ed589e5ffb1bd2:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:147
+f4ffe00a9ffcbbfcb26314ae524a337c8d18b0cc:docs/architecture/API-AUTHN-AUTHZ.md:generic-api-key:135
+# ルーティング説明の散文であり、秘密値は含まない。
+34bfcd5b65aab20807a0a159efb260b83ee494a8:docs/architecture/API-AUTHN-AUTHZ.sdoc:generic-api-key:274
+70e6917bb70f06cf993a3364dd3053c9158db623:docs/architecture/API-AUTHN-AUTHZ.sdoc:generic-api-key:274
+# テスト用の合成Passkey credential IDで、秘密値ではない。
+289408a8aa6fb760f0ffc2192d77e10c539c8cc7:packages/api/src/owner-security.test.ts:generic-api-key:106
+289408a8aa6fb760f0ffc2192d77e10c539c8cc7:packages/api/src/owner-security.test.ts:generic-api-key:111
+3e22c98337ddb777d463dacf23364d60d8640715:packages/api/src/owner-security.test.ts:generic-api-key:106
+3e22c98337ddb777d463dacf23364d60d8640715:packages/api/src/owner-security.test.ts:generic-api-key:111
+5d552d223c4e4d42b5077162634cd8a9432f8fd5:packages/api/src/owner-security.test.ts:generic-api-key:124
+5d552d223c4e4d42b5077162634cd8a9432f8fd5:packages/api/src/owner-security.test.ts:generic-api-key:129
+63c42d9afb3f37ce38fdb2c88720045098f739eb:packages/api/src/owner-security.test.ts:generic-api-key:106
+63c42d9afb3f37ce38fdb2c88720045098f739eb:packages/api/src/owner-security.test.ts:generic-api-key:111
+65592307ba34edd179b24f51c25741d934f2d9f0:packages/api/src/owner-security.test.ts:generic-api-key:106
+65592307ba34edd179b24f51c25741d934f2d9f0:packages/api/src/owner-security.test.ts:generic-api-key:111
+8f9af126b7a4450f036c94ce64859ca9956627e2:packages/api/src/owner-security.test.ts:generic-api-key:124
+8f9af126b7a4450f036c94ce64859ca9956627e2:packages/api/src/owner-security.test.ts:generic-api-key:129
+c8b2f8a5cca45987f06c2def1044e444013b3acc:packages/api/src/owner-security.test.ts:generic-api-key:106
+c8b2f8a5cca45987f06c2def1044e444013b3acc:packages/api/src/owner-security.test.ts:generic-api-key:111
+efa6cf4bb0540072ab10afd5d2fab227cc0b504a:packages/api/src/owner-security.test.ts:generic-api-key:106
+efa6cf4bb0540072ab10afd5d2fab227cc0b504a:packages/api/src/owner-security.test.ts:generic-api-key:111
+# ブラウザーテストの見出しと合成アセット名。
+42696e3c7dbf9af92001f3564d67a6b7b1cc8948:packages/api/src/server.test.ts:generic-api-key:1377
+# 秘密値の伏せ字処理を検証する合成文字列。
+0d132598ffacb9870bf37a7077f23ea5ee77d2e6:scripts/deployment/engine/ansible-process.test.mjs:generic-api-key:57
+9f2a5f2bb5c34bf8cbd8a67f8e860411eb845270:scripts/deployment/engine/ansible-process.test.mjs:generic-api-key:57
+f2753c577ceaf30ca67bc8787e8000699269bd0a:scripts/deployment/engine/ansible-process.test.mjs:generic-api-key:57
+# テスト用の合成アカウントID（0123456789abcdef反復）。
+3bcab28f3c51188d512c39156704c0dcbecbf8d3:scripts/deployment/local/cf-runtime.test.mjs:generic-api-key:218
+768792caddd2e7361714f109396e935f25ec756a:scripts/deployment/local/cf-runtime.test.mjs:generic-api-key:288
+af78fe0bc0184fb022dc38c1b94c2bebe62c9605:scripts/deployment/local/cf-runtime.test.mjs:generic-api-key:288
+c20156593212a44bb9c027622b615c8dd8bb2d7e:scripts/deployment/local/cf-runtime.test.mjs:generic-api-key:218
+c86739317abe0cf6230327606aef49a59c8458c7:scripts/deployment/local/cf-runtime.test.mjs:generic-api-key:288
+ee8a84c23dbac1346cd5272bc0dfb044d7342dc4:scripts/deployment/local/cf-runtime.test.mjs:generic-api-key:218
+# 拒否動作を検証する合成のage鍵形式（Q反復）。
+69d6443c7525322d99d64a0a8dd88b93a9ef1f63:scripts/deployment/local/owner-recipient.test.mjs:age-secret-key:23
+# 互換性検証用のGit commit ID。
+8a836b63320166db1d7047e9a43b06cc3a1a768a:scripts/push-app-lifecycle.mjs:generic-api-key:35
+# 使い捨てDBへ投入する合成share digest。
+9fa0b59eed47bc427aaa8fa0f7eb4c8d0132cb0b:scripts/verify-backend-image.sh:generic-api-key:165

@@ -16,8 +16,8 @@ import { dirname, join } from 'node:path';
 /** Pinned official cf release (approval record: deploy/opentofu/supply/cf-approval.json). */
 export const CF_PINNED_VERSION = '1.0.0-rc.7';
 /** SHA-256 of the committed deploy/opentofu/supply/cf-runtime package.json and package-lock.json. */
-export const CF_NPM_MANIFEST_SHA256 = '63fa2d9f3811fe5eec653a6f63aa618d4129ab380d573bdd73b7484425c4ec70';
-export const CF_NPM_LOCK_SHA256 = 'd305516b2d2372841d1b047d8497f538059a40ff1a5f3891ac3cb5979e221631';
+export const CF_NPM_MANIFEST_SHA256 = '2d5761d3daa303209e1b55408d9268e23e047c7fd0357621fb4732ba797d40da';
+export const CF_NPM_LOCK_SHA256 = 'c941554b429bceaad41b12a234932edfcaeb12ff7c1217e952fb23499236e0a3';
 /** Integrity of the `cf` package tarball itself. */
 export const CF_NPM_PACKAGE_SRI = 'sha512-UE+XKdKo6ka2G/Du+B/ei6RyCBB3Tiy8170My9f8+0/ql52p4G1TOKHDLRYYTDmb4i1fNbYFkPkC6rUikLfxZg==';
 export const CF_APPROVAL_FORMAT = 'codexia-cf-approval/v2';
