@@ -485,7 +485,7 @@ MID: c5ff9234b7069c25ed8a1dd8677f4985
 STATEMENT: >>>
 - 「初回配備の順序と状態遷移」節 の操作と観測結果を唯一の進捗源とする。コマンド別に適用される工程を表示し、対象外は理由付き SKIPPED、未到達は NOT RUN とする。固定分母や番号飛びによって別の操作が同じ見出しに隠れないようにする。成功・阻害の表示には明示的な結果ラベルを使用し、通常の読み取り・対象確認は既定 Cancel の選択を使用する。保護書込みの確認は既定 Cancel の明示肯定だけを承認とする。TERM=dumb 等では既定 No の行入力に退避する。秘密入力は echo 無効の TTY 経路を維持する。工程番号・名称、現在の作業、完了・待機・不足・失敗・未実行を明記する。成功の観測がない段階を完了表示にしない。待機中は対象と承認先・待機理由を表示し、計測していない進捗率や完了時刻を表示しない。
 - 最初の認証・対象確定後は repository、確認済み VM・origin を表示する。複数候補は完全修飾名と識別情報を表示して選択させ、選択後も 「GitHub非依存の対象発見」節 の対象確認を省略しない。変更前には対象、意図、差分、影響、必要な権限を示す。
-- 診断・失敗は工程と観測した原因、影響、次に必要な具体的操作（設定箇所・公式 URL・不足権限・再実行コマンドのうち該当するもの）を一緒に示す。既存値や事実が不明なら不明と表示する。一般的な失敗メッセージだけにしない。ACTIVE と ACCEPTED の区別を保持する。機械可読の診断出力は版管理し、現行実装は `--diagnostics-file` による新規・所有者限定JSONファイルの書込みを提供する。実端末と実VMでの受入は未完了である。
+- 診断・失敗は工程と観測した原因、影響、次に必要な具体的操作（設定箇所・公式 URL・不足権限・再実行コマンドのうち該当するもの）を一緒に示す。既存値や事実が不明なら不明と表示する。一般的な失敗メッセージだけにしない。ACTIVE と ACCEPTED の区別を保持する。機械可読の診断出力は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-ux-commands, 診断の意味契約] に従う。表示の受入は実端末と実VMの証拠で判定する。
 - 状態と選択・フォーカスは色だけに依存させず、文字・記号・明示ラベルでも識別可能にする。狭幅・Unicode 幅・ASCII 端末でも情報を欠落させず折り返す。画面消去や別画面への常時切替を通常表示にせず、SSH の scrollback に非秘密の工程結果・修復案内を残す。Desktop Web の CSS・テーマ実装の共有は要求しない。
 
 進捗表示は実際の待機・観測処理に従属させる。表示側が副作用を実行する第二の worker や同一処理の並列 retry を作らず、待機終了・中断・エラー時は停止する。秘密入力・承認中に別描画処理が同じ TTY を読み書きしない。
@@ -509,7 +509,7 @@ SSH 上の対話端末（controlling TTY）を対話の入出力とする。TTY 
 
 承認フォームには必須/任意、取得元、既存値、入力エラー、取消を表示する。枠や余白を統一し、色だけで意味を伝えない。内部 ID/SHA は通常画面では一意な短縮表記、詳細では完全値。承認対象、host fingerprint、曖昧な ID の照合には完全値を提示する。ユーザーの操作が必要な情報を先頭、内部の scope catalogue・排他実装名等を詳細へ置く。承認では対象・操作・影響・排他の必要性と期限/解放条件を先に表示する。既存排他制御を弱めない。
 
-状態は VERIFIED（実証済み）、FAILED（実行失敗）、UNKNOWN（観測不能）、NOT RUN（未実行）を最低限区別し、現行契約はこの 4 値である。さらに NOT CONFIGURED（存在しないことを確認）、CHANGE REQUIRED（差分あり）、PLANNED（未適用の具体的変更）、WAITING（承認/外部処理待ち）、BLOCKED（安全・技術上の継続不能）、SKIPPED（対象外）を区別する表示契約は旧設計から引き継ぐが、現行では一部のみ実装されている。計画と観測を混同しない。診断項目は対象・工程・理由・観測可能な expected/observed・影響・次の具体的操作・再開条件を示す（安定した reason code の型付き出力は未実装）。Secret や token response を含めず、非公開値は存在/不一致のみ示す。独立した診断を前段失敗で打ち切らず、依存して観測不能な項目はその理由を表示する。末尾は現在の状態、変更済み/未変更/不明、次の操作を簡潔に示す。
+端末表示は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-ux-commands, 診断の意味契約] の結果を区別する。表示上はさらに NOT CONFIGURED（存在しないことを確認）、CHANGE REQUIRED（差分あり）、PLANNED（未適用の具体的変更）、WAITING（承認・外部処理待ち）、BLOCKED（安全・技術上の継続不能）、SKIPPED（対象外）を区別する。計画と観測を混同しない。診断項目は対象・工程・理由・観測可能な expected/observed・影響・次の具体的操作・再開条件を示す。Secret や token response を含めず、非公開値は存在/不一致のみ示す。独立した診断を前段失敗で打ち切らず、依存して観測不能な項目はその理由を表示する。末尾は現在の状態、変更済み/未変更/不明、次の操作を簡潔に示す。
 
 保護操作は確認対象と差分を表示し、既定 No の明示肯定を取得した時だけ実行する。未選択・空入力・曖昧な入力・EOF・中断・タイムアウト・入力障害を承認に変換しない。承認は対象の digest に拘束され、包括承認はない。選択も正常に明示 submit された観測済み候補だけ受理し、終了時の既定値・未確定値では進めない。中断後に入力方式を切り替えて承認を再取得する等の暗黙の再試行を行わない。
 
@@ -802,7 +802,7 @@ Node.js の標準 crypto/https、Cloudflare 公式 `cf`（固定版）、OpenTof
 | CLI-04 | 新規 install で R4→R5→R5 Owner 登録開始の段階を順に実行し、毎回新しい観測と digest の承認を使う。Grant 引き渡しで終了し、Owner 登録を待たず R6 を起動しない。未実行・古い観測・拒否された承認を成功にしない | `approvals`/`session` の単体、段階承認の回帰。実 VM は Phase F |
 | CLI-05 | R4/R5 の各境界で切断/中断/応答喪失から再開。既存 owner/DB/有効鍵/資格を再生成しない。二重実行、別 VM、未知 DB、既存 writer、失われた age handoff を安全に処理 | host lock/State lock と再観測の単体。実中断は Phase F |
 | CLI-06 | 終了後に管理 token/一時鍵が残らず、後続 Actions による通常配備が Bootstrap 非依存、ローカル R8 は共通 Engine を起動。保全未受入で R8 が停止し、独立受入後は既存の compatible update が成功 | 単体（残存検査）。R8 の実受入は Phase F |
-| CLI-07 | `plan`/`doctor` は構成を変更せず、ログに秘密がない。失敗した実ステップ・不足する権限を表示し、不明状態を成功としない。版管理された機械可読診断・安定した reason code を要求として保持する。現行実装は `--diagnostics-file`（`codexia-bootstrap-diagnostics/v1`、所有者限定の新規ファイル）を提供する。旧 CLI 固有のコマンド構文は廃止 | `bootstrap.test.mjs`（`doctor`・`plan`・`run` が同一の前提判定で `ENV_CREDENTIAL_TMPFS` と `codexia-bootstrap-diagnostics/v1` レポートを書き、既存ファイルを上書きしない）と `diagnostics.test.mjs`（版・ACTIVE/ACCEPTED の区別・終了コードと状態の対応・0600・symbolic link 拒否・Ansible失敗task保持・秘匿）の単体証明。実VM・実PTYでの診断と、全 reason code の網羅は Phase F |
+| CLI-07 | `plan`/`doctor` は構成を変更せず、ログに秘密がない。失敗した実ステップ・不足する権限を表示し、不明状態を成功としない。版管理、安定した reason code、および `--diagnostics-file` の生成・権限・上書き禁止は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-ux-commands, 診断の意味契約] と照合する。旧 CLI 固有のコマンド構文は廃止 | `bootstrap.test.mjs`（`doctor`・`plan`・`run` が同一の前提判定で `ENV_CREDENTIAL_TMPFS` と `codexia-bootstrap-diagnostics/v1` レポートを書き、既存ファイルを上書きしない）と `diagnostics.test.mjs`（版・ACTIVE/ACCEPTED の区別・終了コードと状態の対応・0600・symbolic link 拒否・Ansible失敗task保持・秘匿）の単体証明。実VM・実PTYでの診断と、全 reason code の網羅は Phase F |
 | CLI-08 | 運用入口を照合し、Bootstrap と重複する設定同期・手作業だけの通常経路を除去。Bootstrap/OpenTofu、Ansible、認定、復旧の正本が二重化されず、旧 Terraform・旧 Go CLI の実装と依存が撤去されている | Phase E の残存参照スキャンと impact/contract テスト |
 | CLI-09 | 公式 repo および他の個人/Organization の `codexia` を対象として検出・選択し初回導入を完走する。0/1/複数候補、取消・非対象名・権限不足・別 repo の状態・別 repo からの証跡を検証。PAT や任意 URL での迂回は不可。GitHub App 前提は廃止（「GitHub非依存の対象発見」節）で、対象は Cloudflare 実観測と運用者承認の組で確定する | 対象確定の単体。実 Fork/VM は Phase F |
 | CLI-10 | 配備対象ごとに owner/repo ID、公開 origin、管理 hostname、Access app・credential、host pin、証跡と product image を一貫して分離。不適合契約・別 repo/用途の token・古い証拠・改名/移転・別 repo への書込みを拒否。管理 Access app が両用途 token を受理することと OS 利用者の鍵・権限の分離を独立に検証 | 単体・契約検査。実環境は Phase F |
