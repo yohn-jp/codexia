@@ -14,8 +14,7 @@ export function readPreservationEvidence(raw, host, context = actionsRepository(
     return null;
   }
   if (
-    !evidence ||
-    evidence.format !== 'codexia-deployment-preservation/v1' ||
+    evidence?.format !== 'codexia-deployment-preservation/v1' ||
     evidence.repository !== context.repository ||
     evidence.repositoryId !== context.repositoryId ||
     evidence.ownerId !== context.ownerId ||

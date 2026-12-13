@@ -10,8 +10,7 @@ function completedVerify(pr) {
   if (!pr?.complete || pr.sampleTruncated || !Array.isArray(pr.runs)) return null;
   const run = pr.runs.find(item => item.id === pr.verifyId);
   if (
-    !run ||
-    run.status !== 'completed' ||
+    run?.status !== 'completed' ||
     run.conclusion !== 'success' ||
     run.attempt !== 1 ||
     !run.chain?.verified ||

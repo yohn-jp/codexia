@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { assertProjectPath, snapshotKey, type ActionResult, type ChangeOperation, type ModuleAction, type ModuleActionContext, type ModuleContext, type ModuleDefinition, type ModuleManifest, type SnapshotReader, type ValueSchema } from "@codexia/contracts";
 import { nativeTerms, combineTerms, searchableTerms } from "./native-terms.js";
 import { SnapshotIndexCache } from "./index-cache.js";
-import { normalizeSearchText, searchDocuments, searchTerms, type SearchMode } from "./search-ranking.js";
+import { searchDocuments, searchTerms, type SearchMode } from "./search-ranking.js";
 import { normalizeTerm, parseTermRegistry, resolveTermSpans, TERM_REGISTRY_PATH, type SearchTerm, type TermRegistry } from "./terminology.js";
 
 const MAX_QUERY_LENGTH = 512;
@@ -220,8 +220,8 @@ export function createSearchActions(moduleContext: ModuleContext, indexes: Snaps
       if(!target)throw new TypeError("Target document unavailable");
       const next=parseTermRegistry({...registry,knowledgeReferences:[...(registry.knowledgeReferences??[]).filter(ref=>ref.knowledgeId!==input.knowledgeId),input]});
       const reads=[{path:TERM_REGISTRY_PATH,revision},{path:input.targetPath,revision:target.revision}];
-      const operation:ChangeOperation={id:"search-"+randomUUID(),generation:0,projectId:context.reader.snapshot.projectId,baseProjectVersion:context.reader.snapshot.projectVersion,
-        effect:"settings",reads,readKnowledgeRevision:native.revision,writes:[{path:TERM_REGISTRY_PATH,revision,content:JSON.stringify(next,null,2)+"\n"}],message:"Link Knowledge terminology to document"};
+      const operation:ChangeOperation={id:`search-${randomUUID()}`,generation:0,projectId:context.reader.snapshot.projectId,baseProjectVersion:context.reader.snapshot.projectVersion,
+        effect:"settings",reads,readKnowledgeRevision:native.revision,writes:[{path:TERM_REGISTRY_PATH,revision,content:`${JSON.stringify(next,null,2)}\n`}],message:"Link Knowledge terminology to document"};
       const proposal=await context.propose([operation]);
       return {ok:true,snapshot:context.reader.snapshot,data:{reference:input,proposal}} as ActionResult;
     }),
@@ -229,7 +229,7 @@ export function createSearchActions(moduleContext: ModuleContext, indexes: Snaps
       const input = raw as ReturnType<typeof parseTermRemoval>;
       const { registry, revision } = await readRegistry(context.reader);
       const existing = registry.terms.find((term) => term.id === input.id);
-      const ref=registry.knowledgeReferences?.find(ref=>"knowledge-"+ref.knowledgeId===input.id);
+      const ref=registry.knowledgeReferences?.find(ref=>`knowledge-${ref.knowledgeId}`===input.id);
       if (!existing&&!ref) throw Object.assign(new Error("Search term was not found"), { code: "term_not_found" });
       const next = parseTermRegistry({ ...registry, terms: registry.terms.filter((term) => term.id !== input.id),knowledgeReferences:(registry.knowledgeReferences??[]).filter(item=>item!==ref) });
       const content = `${JSON.stringify(next, null, 2)}\n`;
@@ -274,4 +274,4 @@ export function createSearchDefinition(context: ModuleContext): ModuleDefinition
   };
 }
 
-export { type TermResolution } from "./terminology.js";
+export type { TermResolution } from "./terminology.js";

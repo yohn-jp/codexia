@@ -541,7 +541,7 @@ test('merge preview and write-set handle an already existing source-name alias a
   await initializeFreshPostgresSchema(connectionString!);
   const persistence = createPostgresPersistence(connectionString!);
   t.after(() => persistence.close());
-  const project = await persistence.transaction(tx => tx.createProject({ title: 'merge-alias-' + randomUUID() }));
+  const project = await persistence.transaction(tx => tx.createProject({ title: `merge-alias-${randomUUID()}` }));
   const sourceId = randomUUID() as KnowledgeNodeId;
   const targetId = randomUUID() as KnowledgeNodeId;
   const aliasId = randomUUID() as KnowledgeAliasId;

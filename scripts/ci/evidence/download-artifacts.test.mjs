@@ -445,12 +445,12 @@ test('extracts only one requested JSON entry and rejects missing or malformed JS
 test('profile ZIP extracts stored and deflated JSON and rejects truncated archives', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'codexia-profile-zip-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const data = JSON.stringify({ files: Array.from({ length: 100 }, (_, i) => 'profile output ' + i) });
+  const data = JSON.stringify({ files: Array.from({ length: 100 }, (_, i) => `profile output ${i}`) });
   await writeFile(path.join(dir, 'profile-build.json'), data);
   await writeFile(path.join(dir, 'extra.txt'), 'not profile data');
   for (const method of ['-0', '-9']) {
-    execFileSync('zip', ['-q', method, 'profile' + method + '.zip', 'profile-build.json', 'extra.txt'], { cwd: dir });
-    const bytes = await readFile(path.join(dir, 'profile' + method + '.zip'));
+    execFileSync('zip', ['-q', method, `profile${method}.zip`, 'profile-build.json', 'extra.txt'], { cwd: dir });
+    const bytes = await readFile(path.join(dir, `profile${method}.zip`));
     assert.equal((await extractJsonEntry(bytes, 'profile-build.json')).toString(), data);
     const broken = Buffer.from(bytes);
     broken.writeUInt32LE(0xffffffff, broken.length - 22 + 16);

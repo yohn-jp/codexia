@@ -145,7 +145,7 @@ export function coverMediaTypeForPath(filePath: string): string | null {
 export async function loadCoverImage(reader: SnapshotReader, coverPath: string): Promise<EpubCoverImage | null> {
   const safe = sanitizeProjectRelativePath(coverPath);
   if (!safe) {
-    throw new EpubExportError("Invalid coverPath " + coverPath + ": expected a project-relative path without ..");
+    throw new EpubExportError(`Invalid coverPath ${coverPath}: expected a project-relative path without ..`);
   }
   const mediaType = coverMediaTypeForPath(safe);
   if (!mediaType) return null;
@@ -156,7 +156,7 @@ export async function loadCoverImage(reader: SnapshotReader, coverPath: string):
   return {
     data: Buffer.from(file.content, "base64"),
     mediaType,
-    href: "images/cover" + ext,
+    href: `images/cover${ext}`,
   };
 }
 
@@ -235,8 +235,8 @@ function collectChapterTree(
         : `.${usedKeys.size + 1}`;
       usedKeys.add(key.toLowerCase());
       return [{
-        itemId: "item-" + key,
-        href: "scene-" + key + ".xhtml",
+        itemId: `item-${key}`,
+        href: `scene-${key}.xhtml`,
         title: scene.title,
         bodyHtml: manuscriptBodyToXhtml(body),
       }];
@@ -259,12 +259,12 @@ function collectChapterTree(
       label: "all",
     };
   }
-  if (!id || !id.trim()) throw new EpubExportError("A volume or chapter ID is required for this scope");
+  if (!id?.trim()) throw new EpubExportError("A volume or chapter ID is required for this scope");
   const selectedId = id.trim();
 
   if (scope === "volume") {
     const volume = project.volumes.find((item) => item.id === selectedId);
-    if (!volume) throw new EpubExportError("Volume not found: " + selectedId);
+    if (!volume) throw new EpubExportError(`Volume not found: ${selectedId}`);
     return {
       chapters: volume.chapters.map(toDocs).filter((chapter) => chapter.scenes.length > 0),
       label: volume.title,
@@ -277,11 +277,11 @@ function collectChapterTree(
       const nav = toDocs(chapter);
       return {
         chapters: nav.scenes.length > 0 ? [nav] : [],
-        label: volume.title + "_" + chapter.title,
+        label: `${volume.title}_${chapter.title}`,
       };
     }
   }
-  throw new EpubExportError("Chapter not found: " + selectedId);
+  throw new EpubExportError(`Chapter not found: ${selectedId}`);
 }
 
 function buildStylesCss(): string {
@@ -519,18 +519,18 @@ function buildBibleAppendixXhtml(entries: EpubBibleEntry[]): string {
       const aliases = (entry.aliases ?? []).map((alias) => alias.trim()).filter(Boolean);
       const notes = notesSummaryText(entry.notes);
       const aliasHtml = aliases.length
-        ? "    <p class=\"aliases\">別名: " + escapeXml(aliases.join("、")) + "</p>\n"
+        ? `    <p class=\"aliases\">別名: ${escapeXml(aliases.join("、"))}</p>\n`
         : "";
       const notesHtml = notes
-        ? "    <div class=\"notes\">" + manuscriptBodyToXhtml(notes) + "</div>\n"
+        ? `    <div class=\"notes\">${manuscriptBodyToXhtml(notes)}</div>\n`
         : "";
       return "  <section class=\"bible-entry\" id=\"" + escapeXml(sanitizeNCName(entry.id)) + "\">\n" +
         "    <h3>" + escapeXml(name) + "</h3>\n" + aliasHtml + notesHtml + "  </section>";
     }).join("\n");
-    sections.push("  <h2>" + escapeXml(typeLabels[type]) + "</h2>\n" + rendered);
+    sections.push(`  <h2>${escapeXml(typeLabels[type])}</h2>\n${rendered}`);
   }
   const inner = sections.length ? sections.join("\n") : "  <p>図鑑に掲載する項目がありません。</p>";
-  return xhtmlDocument("図鑑付録", "  <h1>図鑑付録</h1>\n" + inner);
+  return xhtmlDocument("図鑑付録", `  <h1>図鑑付録</h1>\n${inner}`);
 }
 
 /**
@@ -553,7 +553,7 @@ export async function buildEpubExport(
     includeBibleAppendix = false,
   } = options;
   if (scope !== "all" && scope !== "volume" && scope !== "chapter") {
-    throw new EpubExportError('Invalid scope "' + String(scope) + '": expected all, volume, or chapter');
+    throw new EpubExportError(`Invalid scope "${String(scope)}": expected all, volume, or chapter`);
   }
 
   let cover: EpubCoverImage | null = coverImageOpt ?? null;
@@ -561,7 +561,7 @@ export async function buildEpubExport(
   if (cover && !cover.href) {
     const mediaType = cover.mediaType;
     const ext = Object.entries(COVER_MEDIA_TYPES).find(([, candidate]) => candidate === mediaType)?.[0] ?? ".jpg";
-    cover = { ...cover, href: "images/cover" + ext };
+    cover = { ...cover, href: `images/cover${ext}` };
   }
 
   const { chapters, label } = collectChapterTree(project, scope, id);
@@ -569,7 +569,7 @@ export async function buildEpubExport(
   const subtitle = subtitleOpt?.trim() || project.subtitle;
   const bookTitle = (titleValue || label || "Codexia").trim();
   const includeColophon = Boolean(titleValue?.trim() || subtitle?.trim());
-  const uuid = createHash("sha1").update("arcadia-epub:" + bookTitle + ":" + label).digest("hex");
+  const uuid = createHash("sha1").update(`arcadia-epub:${bookTitle}:${label}`).digest("hex");
   const uuidFmt = [
     uuid.slice(0, 8),
     uuid.slice(8, 12),

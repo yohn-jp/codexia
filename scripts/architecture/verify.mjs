@@ -144,7 +144,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
     const invalidModelDir = join(temp, 'invalid-boundary');
     await mkdir(invalidModelDir);
     // Inject by stable model element ID, not by the display label (which is localized).
-    const boundaryAnchor = /(fastify = container '[^'\n]+' \{\n      #application\n      metadata \{ trustBoundary ')application(' \})/u;
+    const boundaryAnchor = /(fastify = container '[^'\n]+' \{\n {6}#application\n {6}metadata \{ trustBoundary ')application(' \})/u;
     const injectedModel = modelSource.replace(boundaryAnchor, '$1edge$2');
     assert.notEqual(injectedModel, modelSource, 'Trust boundary failure injection target was not found');
     await writeFile(join(invalidModelDir, 'model.likec4'), injectedModel);
@@ -161,7 +161,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
     const invalidOperationsDir = join(temp, 'invalid-operations-route');
     await mkdir(invalidOperationsDir);
     // Keep the relationship endpoint IDs stable while ignoring translated relation labels.
-    const operationsRouteAnchor = /^  author -> web '[^'\n]+'$/mu;
+    const operationsRouteAnchor = /^ {2}author -> web '[^'\n]+'$/mu;
     const injectedOperationsRoute = modelSource.replace(
       operationsRouteAnchor,
       line => `${line}\n  web -> codexia.ssh '禁止された管理SSHへの直接接続'`,
@@ -263,7 +263,7 @@ export async function verifyArchitecture(evidenceDirectory, options = {}) {
       outputs: outputDigests,
       note: 'This report is model/tooling evidence for the exact source SHA; it does not certify live API, OAuth, deployment, backup or restore behavior.',
     };
-    await writeFile(join(evidence, 'architecture-g5-evidence.json'), JSON.stringify(report, null, 2) + '\n');
+    await writeFile(join(evidence, 'architecture-g5-evidence.json'), `${JSON.stringify(report, null, 2)}\n`);
     return report;
   } finally {
     await rm(temp, { recursive: true, force: true });

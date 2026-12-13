@@ -9,7 +9,6 @@ import {
   expectServerSaved,
   expectServerSaveFailure,
   manuscriptEditor,
-  openRevisionHistory,
   replaceManuscript,
 } from './postgres-fixture';
 

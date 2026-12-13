@@ -18,7 +18,7 @@ export function jsonRecordLocator(path, text) {
     lines.set(match[1], line);
   }
   return id => {
-    if (!lines.has(id)) throw new Error('Missing source location for design record: ' + id);
+    if (!lines.has(id)) throw new Error(`Missing source location for design record: ${id}`);
     return { path, line: lines.get(id) };
   };
 }
@@ -27,11 +27,11 @@ export function createSource(rootLocation) {
   const root = rootLocation instanceof URL ? fileURLToPath(rootLocation) : resolve(rootLocation);
   const inputs = new Map();
   function filename(path) {
-    if (!isPath(path)) throw new Error('Invalid repository path: ' + path);
+    if (!isPath(path)) throw new Error(`Invalid repository path: ${path}`);
     let current = root;
     for (const segment of path.split('/')) {
       current = join(current, segment);
-      if (lstatSync(current).isSymbolicLink()) throw new Error('Unexpected symlink: ' + path);
+      if (lstatSync(current).isSymbolicLink()) throw new Error(`Unexpected symlink: ${path}`);
     }
     return current;
   }
@@ -51,7 +51,7 @@ export function createSource(rootLocation) {
   function list(dir) {
     filename(dir);
     // A published source location must refer to a tracked path at the certified SHA.
-    const tracked = execFileSync('git', ['-c', 'safe.directory=' + root, 'ls-files', '-z', '--', dir], { cwd: root, encoding: 'utf8' });
+    const tracked = execFileSync('git', ['-c', `safe.directory=${root}`, 'ls-files', '-z', '--', dir], { cwd: root, encoding: 'utf8' });
     return tracked.split('\0').filter(isPath).sort();
   }
   function location(path, needle) {

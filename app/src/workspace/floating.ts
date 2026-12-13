@@ -12,7 +12,7 @@ export function validateFloatingPanels(value: unknown, knownIds: readonly string
   for(const item of value){
     if(!item||typeof item!=="object"||Array.isArray(item))return false;
     const v=item as Record<string,unknown>;
-    if(Object.keys(v).length!==5||!["panelId","left","top","width","height"].every(k=>Object.prototype.hasOwnProperty.call(v,k)))return false;
+    if(Object.keys(v).length!==5||!["panelId","left","top","width","height"].every(k=>Object.hasOwn(v,k)))return false;
     if(typeof v.panelId!=="string"||!panelIdPattern.test(v.panelId)||!known.has(v.panelId)||!hidden.has(v.panelId)||found.has(v.panelId))return false;
     found.add(v.panelId);
     for(const key of ["left","top","width","height"] as const)if(typeof v[key]!=="number"||!Number.isFinite(v[key]))return false;

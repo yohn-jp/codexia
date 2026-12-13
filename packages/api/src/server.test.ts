@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { get as httpGet, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -19,7 +19,7 @@ import type {
   ValueSchema,
 } from '@codexia/contracts';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
-import { ModuleRuntime, type ModuleRuntimeOptions } from '@codexia/module-runtime';
+import { ModuleRuntime, } from '@codexia/module-runtime';
 import type {
   ChangeSetApplicationResult,
   ChangeSetId,
@@ -34,7 +34,7 @@ import { Pool } from 'pg';
 import { httpContract } from './http-contract.js';
 import { JobHistoryError, JobHistoryStore, type WorkerJobLifecycle } from './job-history-store.js';
 import type { createOAuthMcpAuthenticator } from './oauth-mcp.js';
-import { type ApiServerOptions, createServer, start } from './server.js';
+import { type ApiServerOptions, createServer, } from './server.js';
 
 const ACCESS_TOKEN = 'test-access-token-which-is-longer-than-32-characters';
 const SNAPSHOT: SnapshotId = { projectId: 'project-1', projectVersion: 1 };

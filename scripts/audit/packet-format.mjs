@@ -18,7 +18,7 @@ export function codeFence(value, language = '') {
   let width = 3;
   for (const match of value.matchAll(/`+/gu)) width = Math.max(width, match[0].length + 1);
   const ticks = '`'.repeat(width);
-  return `${ticks}${language}\n${value.endsWith('\n') ? value : value + '\n'}${ticks}`;
+  return `${ticks}${language}\n${value.endsWith('\n') ? value : `${value}\n`}${ticks}`;
 }
 
 export function numberedSource(value) {
@@ -205,7 +205,7 @@ export function renderReviewPacket({ base, head, mergeBase, preview, files, skip
     'Do not describe omitted or OCR-excluded paths as reviewed. Do not invent tests, dependencies, or validations.',
     '',
   );
-  const contentSha256 = sha256(lines.join('\n') + '\n');
+  const contentSha256 = sha256(`${lines.join('\n')}\n`);
   lines.push(`CONTENT_SHA256: ${contentSha256}`, `END_OF_PACKET ${packetId} INCLUDED=${files.length} HEAD=${head}`, '');
   return { content: lines.join('\n'), packetId, contentSha256, ruleCount: ruleSet.size };
 }

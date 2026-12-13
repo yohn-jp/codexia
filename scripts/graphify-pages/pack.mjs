@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 // Publish a file-level explorer derived from Graphify's AST graph and preserve its native overview.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXCLUSION_PATTERNS, exclusionCategory, repositoryPath, summarizeGraph } from './analysis.mjs';
 
@@ -124,7 +124,7 @@ export async function packGraph(sourceDir, pagesDir, sha, trackedFiles = tracked
   const explorerBytes = Buffer.from(explorer, 'utf8');
   if (explorerBytes.byteLength > MAX_INDEX_BYTES) throw new Error('Graph explorer exceeds 16 MiB limit');
   const sourceBytes = Buffer.from(
-    JSON.stringify({
+    `${JSON.stringify({
       schemaVersion: 1,
       sourceSha: sha,
       generator: 'graphifyy',
@@ -134,7 +134,7 @@ export async function packGraph(sourceDir, pagesDir, sha, trackedFiles = tracked
       relations: index.relations,
       // Atlas may resolve only paths actually present in this same-SHA graph index.
       files: index.files.map(file => ({ path: file.path })),
-    }) + '\n',
+    })}\n`,
     'utf8',
   );
   if (sourceBytes.byteLength > MAX_SOURCE_BYTES) throw new Error('Graph source manifest exceeds 16 MiB limit');

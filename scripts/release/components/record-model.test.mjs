@@ -53,7 +53,7 @@ test('frontend release metadata separates the merge source from immutable promot
     workflowRunId: 123,
     workflowAttempt: 2,
     artifactId: 456,
-    artifactDigest: 'sha256:' + digest,
+    artifactDigest: `sha256:${digest}`,
     profile: 'full',
     apiEpoch: 1,
     prNumber: 17,
@@ -96,7 +96,7 @@ test('main-built frontend release binds the target and keeps its lowercase relea
   };
   assert.equal(release.title, 'frontend v0.1.77');
   assert.deepEqual(release.metadata, metadata);
-  assert.equal(release.body, 'Certified component release.\n\n```json\n' + JSON.stringify(metadata, null, 2) + '\n```');
+  assert.equal(release.body, `Certified component release.\n\n\`\`\`json\n${JSON.stringify(metadata, null, 2)}\n\`\`\``);
 });
 
 test('backend promotion records main authority separately from both immutable image producers', () => {
@@ -106,14 +106,14 @@ test('backend promotion records main authority separately from both immutable im
     base = '4'.repeat(40);
   const version = readComponentVersion('backend', '450');
   const compatibility = { apiEpoch: 1, persistenceFormat: 1 };
-  const image = char => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + char.repeat(64);
+  const image = char => `ghcr.io/yohn-jp/codexia-backend@sha256:${char.repeat(64)}`;
   const identity = profile => ({
     format: 'codexia-backend-identity/v1',
     version,
     sourceSha: producerSha,
     profile,
     platform: 'linux/amd64',
-    migrationFingerprint: 'sha256:' + '5'.repeat(64),
+    migrationFingerprint: `sha256:${'5'.repeat(64)}`,
     apiEpoch: 1,
     persistenceFormat: 1,
   });
@@ -136,8 +136,8 @@ test('backend promotion records main authority separately from both immutable im
     mergeBaseSha: base,
     mainSha,
     artifacts: {
-      core: { id: 701, digest: 'sha256:' + '7'.repeat(64), producerAttempt: 2, archiveSha256: '8'.repeat(64), identity: identity('core') },
-      full: { id: 702, digest: 'sha256:' + '9'.repeat(64), producerAttempt: 2, archiveSha256: 'a'.repeat(64), identity: identity('full') },
+      core: { id: 701, digest: `sha256:${'7'.repeat(64)}`, producerAttempt: 2, archiveSha256: '8'.repeat(64), identity: identity('core') },
+      full: { id: 702, digest: `sha256:${'9'.repeat(64)}`, producerAttempt: 2, archiveSha256: 'a'.repeat(64), identity: identity('full') },
     },
   };
   const release = buildRecord('backend', mainSha, null, {
@@ -149,7 +149,7 @@ test('backend promotion records main authority separately from both immutable im
     mainTree: tree,
   });
   assert.equal(release.targetSha, mainSha);
-  assert.equal(release.tag, 'backend-v' + version);
+  assert.equal(release.tag, `backend-v${version}`);
   assert.equal(release.metadata.sourceSha, mainSha);
   assert.deepEqual(release.metadata.images, { core: image('b'), full: image('c') });
   assert.deepEqual(release.metadata.producer, {
@@ -168,8 +168,8 @@ test('backend promotion records main authority separately from both immutable im
     sourceTree: tree,
     mergeBaseSha: base,
     artifacts: {
-      core: { id: 701, digest: 'sha256:' + '7'.repeat(64), producerAttempt: 2, archiveSha256: '8'.repeat(64) },
-      full: { id: 702, digest: 'sha256:' + '9'.repeat(64), producerAttempt: 2, archiveSha256: 'a'.repeat(64) },
+      core: { id: 701, digest: `sha256:${'7'.repeat(64)}`, producerAttempt: 2, archiveSha256: '8'.repeat(64) },
+      full: { id: 702, digest: `sha256:${'9'.repeat(64)}`, producerAttempt: 2, archiveSha256: 'a'.repeat(64) },
     },
   });
   assert.throws(
@@ -190,9 +190,9 @@ test('main-built backend release binds the target and version', () => {
   const sourceSha = 'a'.repeat(40),
     compatibility = { apiEpoch: 1, persistenceFormat: 1 };
   const version = readComponentVersion('backend');
-  const image = char => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + char.repeat(64);
+  const image = char => `ghcr.io/yohn-jp/codexia-backend@sha256:${char.repeat(64)}`;
   const release = buildRecord('backend', sourceSha, null, { core: image('b'), full: image('c'), compatibility });
-  assert.equal(release.tag, 'backend-v' + version);
+  assert.equal(release.tag, `backend-v${version}`);
   assert.equal(release.targetSha, sourceSha);
   assert.deepEqual(release.metadata, {
     component: 'backend',
@@ -210,7 +210,7 @@ test('main fallback release records the exact build artifacts separately from ma
     tree = 'c'.repeat(40),
     compatibility = { apiEpoch: 1, persistenceFormat: 1 };
   const version = readComponentVersion('backend', '451'),
-    image = char => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + char.repeat(64);
+    image = char => `ghcr.io/yohn-jp/codexia-backend@sha256:${char.repeat(64)}`;
   const receipt = {
     ...context,
     format: 'codexia-backend-build/v1',
@@ -221,8 +221,8 @@ test('main fallback release records the exact build artifacts separately from ma
     workflowRunNumber: 451,
     sourceTree: tree,
     artifacts: {
-      core: { id: 701, digest: 'sha256:' + '1'.repeat(64), producerAttempt: 2, archiveSha256: '2'.repeat(64) },
-      full: { id: 702, digest: 'sha256:' + '3'.repeat(64), producerAttempt: 2, archiveSha256: '4'.repeat(64) },
+      core: { id: 701, digest: `sha256:${'1'.repeat(64)}`, producerAttempt: 2, archiveSha256: '2'.repeat(64) },
+      full: { id: 702, digest: `sha256:${'3'.repeat(64)}`, producerAttempt: 2, archiveSha256: '4'.repeat(64) },
     },
   };
   const record = buildRecord('backend', sourceSha, null, {
@@ -244,8 +244,8 @@ test('main fallback release records the exact build artifacts separately from ma
     workflowRunNumber: 451,
     sourceTree: tree,
     artifacts: {
-      core: { id: 701, digest: 'sha256:' + '1'.repeat(64), producerAttempt: 2, archiveSha256: '2'.repeat(64) },
-      full: { id: 702, digest: 'sha256:' + '3'.repeat(64), producerAttempt: 2, archiveSha256: '4'.repeat(64) },
+      core: { id: 701, digest: `sha256:${'1'.repeat(64)}`, producerAttempt: 2, archiveSha256: '2'.repeat(64) },
+      full: { id: 702, digest: `sha256:${'3'.repeat(64)}`, producerAttempt: 2, archiveSha256: '4'.repeat(64) },
     },
   });
   const completion = buildRecord('backend', sourceSha, null, {
@@ -307,8 +307,8 @@ test('main fallback release records the exact build artifacts separately from ma
 test('a fork publishes only Backend digests in its own owner namespace', () => {
   const fork = { repository: 'Fork-Owner/codexia', repositoryId: 200, ownerId: 60 };
   const producer = {
-    core: 'ghcr.io/fork-owner/codexia-backend@sha256:' + 'a'.repeat(64),
-    full: 'ghcr.io/fork-owner/codexia-backend@sha256:' + 'b'.repeat(64),
+    core: `ghcr.io/fork-owner/codexia-backend@sha256:${'a'.repeat(64)}`,
+    full: `ghcr.io/fork-owner/codexia-backend@sha256:${'b'.repeat(64)}`,
     compatibility: { apiEpoch: 1, persistenceFormat: 1 },
   };
   const source = 'a'.repeat(40);
@@ -350,7 +350,7 @@ test('a denied component tag or release operation identifies the failing step wi
       },
     };
     await assert.rejects(recordComponentRelease(release, { github, context }), {
-      message: 'Cannot ' + description + ' ' + tag + ': HTTP 403',
+      message: `Cannot ${description} ${tag}: HTTP 403`,
     });
     assert.equal(calls.at(-1), operation);
   }

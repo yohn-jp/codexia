@@ -3,7 +3,7 @@ import type { FileRevision } from "@codexia/contracts";
 import type { LoadedStorySnapshot } from "../snapshot.js";
 import { analyzeThreadLifecycles } from "./threadLifecycle.js";
 import { buildSceneLocationInfos, collectSceneTextInputs } from "./index.js";
-import { temporalScene, type TemporalEvidence } from "./temporal.js";
+import { temporalScene, } from "./temporal.js";
 
 export type NarrativeDisposition = "confirmed" | "rejected" | "held" | "exception";
 export interface NarrativeFinding {
@@ -47,7 +47,7 @@ export async function narrativeFindings(story:LoadedStorySnapshot,sceneId?:strin
     const state=temporalScene(story,scene.sceneId);
     for(const cell of state.state){
       const evidence=cell.facts.flatMap(fact=>entityEvidence(story,fact.sceneId));
-      if(cell.status==="conflict")result.push(finding({rule:"STATE_CONFLICT",severity:"error",certainty:"rule",sceneId:scene.sceneId,targets:[cell.subject],message:"Conflicting confirmed "+cell.predicate+" values",evidence:[...entityEvidence(story,scene.sceneId),...evidence]}));
+      if(cell.status==="conflict")result.push(finding({rule:"STATE_CONFLICT",severity:"error",certainty:"rule",sceneId:scene.sceneId,targets:[cell.subject],message:`Conflicting confirmed ${cell.predicate} values`,evidence:[...entityEvidence(story,scene.sceneId),...evidence]}));
       if(cell.predicate==="life"&&cell.status==="confirmed"&&cell.facts.length>0&&cell.facts.every(f=>["dead","deceased","死亡"].includes((f.value??"").toLowerCase()))&&scene.characterIds.includes(cell.subject)){
         // Explicitly labelled non-objective appearances and unknown chronology are not contradictions.
         const modes=entity.raw.appearance_modes;

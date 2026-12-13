@@ -10,7 +10,7 @@ const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,180}$/;
 const codeRoots = ['app/', 'ios/', 'modules/', 'edge/', 'packages/', 'tests/', 'scripts/verification/'];
 
 function identifier(value, field) {
-  if (typeof value !== 'string' || !idPattern.test(value)) throw new Error('Invalid projection ' + field + ': ' + value);
+  if (typeof value !== 'string' || !idPattern.test(value)) throw new Error(`Invalid projection ${field}: ${value}`);
   return value;
 }
 
@@ -23,10 +23,10 @@ function text(value) {
 function location(source, ref, gap) {
   const roots = gap ? [...codeRoots, 'docs/'] : codeRoots;
   if (!isPath(ref?.path) || !roots.some(prefix => ref.path.startsWith(prefix)) || !Number.isSafeInteger(ref.line) || ref.line < 1) {
-    throw new Error('Invalid canonical source location: ' + ref?.path);
+    throw new Error(`Invalid canonical source location: ${ref?.path}`);
   }
   const lines = source.read(ref.path).split('\n');
-  if (ref.line > lines.length) throw new Error('Missing canonical source line: ' + ref.path + ':' + ref.line);
+  if (ref.line > lines.length) throw new Error(`Missing canonical source line: ${ref.path}:${ref.line}`);
   const symbol = text(ref.symbol);
   if (
     symbol &&
@@ -37,7 +37,7 @@ function location(source, ref, gap) {
           .join('\n')
           .includes(symbol))
   ) {
-    throw new Error('Missing canonical source symbol: ' + ref.path + ':' + ref.line + ' ' + symbol);
+    throw new Error(`Missing canonical source symbol: ${ref.path}:${ref.line} ${symbol}`);
   }
   return { path: ref.path, line: ref.line, symbol };
 }
@@ -45,7 +45,7 @@ function location(source, ref, gap) {
 function statesFrom(implementation) {
   const entries = new Map();
   const track = (platform, id, location, screen, label) => {
-    const key = platform + '/' + id;
+    const key = `${platform}/${id}`;
     if (!entries.has(key)) entries.set(key, { id, platform, source: location, screen, label: label ?? id.split('/').at(-1) });
   };
   for (const screen of implementation.screens) {
@@ -67,12 +67,12 @@ export async function observedProjection(source, sourceSha, loadAdapter) {
     const projection = adapter.project(source);
     for (const type of ['screens', 'controls', 'transitions', 'gaps']) {
       const values = projection[type] ?? [];
-      if (!Array.isArray(values)) throw new Error('Invalid ' + domain + ' projection ' + type);
+      if (!Array.isArray(values)) throw new Error(`Invalid ${domain} projection ${type}`);
       for (const record of values) {
         const { platform, id, source: ref } = record;
         const base = { id: identifier(id, 'id'), platform, source: location(source, ref, type === 'gaps') };
         if (!platforms.includes(platform) || !allowed.includes(platform))
-          throw new Error('Invalid platform for ' + domain + ': ' + platform);
+          throw new Error(`Invalid platform for ${domain}: ${platform}`);
         if (type === 'screens') {
           result.screens.push({
             ...base,
@@ -95,10 +95,10 @@ export async function observedProjection(source, sourceSha, loadAdapter) {
           });
         } else if (type === 'gaps') {
           if (!['unimplemented', 'unextracted'].includes(record.status) || !record.reason)
-            throw new Error('Invalid implementation gap: ' + id);
+            throw new Error(`Invalid implementation gap: ${id}`);
           result.gaps.push({ ...base, status: record.status, reason: text(record.reason) });
         } else {
-          if (record.method !== 'static') throw new Error('No independently verified execution evidence for transition: ' + id);
+          if (record.method !== 'static') throw new Error(`No independently verified execution evidence for transition: ${id}`);
           result.transitions.push({
             ...base,
             from: identifier(record.from, 'from'),
@@ -113,7 +113,7 @@ export async function observedProjection(source, sourceSha, loadAdapter) {
       }
     }
   }
-  const keys = new Set(result.transitions.map(({ platform, id }) => platform + '/' + id));
+  const keys = new Set(result.transitions.map(({ platform, id }) => `${platform}/${id}`));
   if (keys.size !== result.transitions.length) throw new Error('Duplicate implementation transition');
   result.states = statesFrom(result);
   result.scenarios = result.screens
@@ -123,10 +123,10 @@ export async function observedProjection(source, sourceSha, loadAdapter) {
         result.transitions.find(
           edge =>
             edge.platform === screen.platform &&
-            (edge.from === screen.id || edge.screen === screen.id || edge.from.startsWith(screen.id + '/')),
+            (edge.from === screen.id || edge.screen === screen.id || edge.from.startsWith(`${screen.id}/`)),
         )?.from ?? screen.id;
       return {
-        id: 'source-' + screen.id.toLowerCase(),
+        id: `source-${screen.id.toLowerCase()}`,
         label: screen.title ?? screen.id,
         platforms: [screen.platform],
         screens: [screen.id],

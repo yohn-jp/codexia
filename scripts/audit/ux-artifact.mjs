@@ -35,7 +35,7 @@ const COVERAGE_STATUSES = new Set([
   'conceptual',
 ]);
 const digest = value => createHash('sha256').update(value).digest('hex');
-const json = value => JSON.stringify(value, null, 2) + '\n';
+const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const safePath = value =>
   typeof value === 'string' && /^[\w./@+-]+$/u.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..');
 
@@ -269,7 +269,7 @@ function verifyBrowserProjection(root, snapshot, manifest) {
   const compareBase = Object.hasOwn(manifest.outputs, 'compare/base.mjs')
     ? '\nexport { default as comparisonBase } from "./compare/base.mjs";'
     : '\nexport const comparisonBase = null;';
-  const suffix = '\nexport const snapshot = ' + json(snapshot).trimEnd() + ';\n';
+  const suffix = `\nexport const snapshot = ${json(snapshot).trimEnd()};\n`;
   const matchesLegacyV2 = !Object.hasOwn(manifest.outputs, 'compare/base.mjs') && browser === prefix + suffix;
   assert.ok(browser === prefix + compareBase + suffix || matchesLegacyV2, 'Rendered UX projection differs from the verified snapshot');
 }
@@ -281,7 +281,7 @@ function verifyComparisonBase(root, manifest) {
   const serialized = /^export default (.+);\n$/u.exec(data)?.[1];
   assert.ok(serialized && serialized.length <= 4 * 1024 * 1024, 'Invalid UX comparison base module');
   const { manifest: base, raw } = JSON.parse(serialized);
-  assert.equal(data, 'export default ' + JSON.stringify({ manifest: base, raw }) + ';\n');
+  assert.equal(data, `export default ${JSON.stringify({ manifest: base, raw })};\n`);
   assert.equal(base.schemaVersion, 2);
   assert.equal(base.repository, REPOSITORY);
   assert.equal(base.route, '/ux/');
@@ -317,7 +317,7 @@ function verifyRegeneration(snapshotBytes, manifest, snapshot) {
     );
     for (const [path, hash] of Object.entries(regenerated)) {
       if (path === 'build.mjs' || path === 'index.html') continue;
-      assert.equal(manifest.outputs[path], hash, 'UX asset does not reproduce from its canonical source: ' + path);
+      assert.equal(manifest.outputs[path], hash, `UX asset does not reproduce from its canonical source: ${path}`);
     }
     const raw = readFileSync(join(scratch, 'index.html'), 'utf8');
     assert.ok(
@@ -360,7 +360,7 @@ function validatePageHtml(html, sourceSha) {
     if (/^(?:https?:|\/\/)/iu.test(value)) {
       const url = new URL(value, 'https://yohn-jp.github.io/codexia/ux/');
       assert.ok(/^https:\/\/github\.com\/yohn-jp\/codexia\//u.test(value), `Unexpected external UX URL: ${value}`);
-      assert.ok(url.pathname.includes('/' + sourceSha + '/'), 'UX source links must bind the exact artifact SHA');
+      assert.ok(url.pathname.includes(`/${sourceSha}/`), 'UX source links must bind the exact artifact SHA');
       assert.ok(
         url.pathname.startsWith('/yohn-jp/codexia/blob/') || url.pathname.startsWith('/yohn-jp/codexia/tree/'),
         `Invalid UX source link: ${value}`,

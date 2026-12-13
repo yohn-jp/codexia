@@ -4,14 +4,14 @@ import { readComponentVersion } from '../../release/components/version.mjs';
 import { assertBackendProducerAttempt, buildBackendBuildReceipt, selectBackendArtifacts } from './backend.mjs';
 
 const sha = 'a'.repeat(40),
-  digest = 'sha256:' + 'b'.repeat(64);
+  digest = `sha256:${'b'.repeat(64)}`;
 const expected = { runId: 123, currentAttempt: 3, sourceSha: sha };
 const run = { id: 123, run_attempt: 3, event: 'push', head_branch: 'main', head_sha: sha };
 const window1 = { started_at: '2026-11-15T00:00:00Z', completed_at: '2026-11-15T00:05:00Z' };
 const window3 = { started_at: '2026-11-15T01:00:00Z', completed_at: '2026-11-15T01:05:00Z' };
 function job(profile, attempt, window) {
   return {
-    name: 'Build and test backend OCI image (' + profile + ')',
+    name: `Build and test backend OCI image (${profile})`,
     head_sha: sha,
     run_id: 123,
     run_attempt: attempt,
@@ -23,7 +23,7 @@ function job(profile, attempt, window) {
 function artifact(profile, attempt, id, created) {
   return {
     id,
-    name: 'codexia-backend-image-' + sha + '-' + profile + '-attempt-' + attempt,
+    name: `codexia-backend-image-${sha}-${profile}-attempt-${attempt}`,
     created_at: created,
     expired: false,
     digest,
@@ -149,7 +149,7 @@ test('main build receipt binds the exact source tree, artifacts and partial reru
       sourceTree: 'c'.repeat(40),
       artifacts: [
         { profile: 'core', id: 10, digest, producerAttempt: 1, archiveSha256: 'd'.repeat(64) },
-        { profile: 'full', id: 12, digest: 'sha256:' + 'e'.repeat(64), producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
+        { profile: 'full', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
       ],
     },
     context,
@@ -164,7 +164,7 @@ test('main build receipt binds the exact source tree, artifacts and partial reru
       event: 'workflow_run',
       artifacts: [
         { profile: 'core', id: 10, digest, producerAttempt: 1, archiveSha256: 'd'.repeat(64) },
-        { profile: 'full', id: 12, digest: 'sha256:' + 'e'.repeat(64), producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
+        { profile: 'full', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
       ],
     },
     context,
@@ -183,7 +183,7 @@ test('main build receipt binds the exact source tree, artifacts and partial reru
           sourceTree: 'c'.repeat(40),
           artifacts: [
             { profile: 'core', id: 10, digest, producerAttempt: 1, archiveSha256: 'd'.repeat(64) },
-            { profile: 'core', id: 12, digest: 'sha256:' + 'e'.repeat(64), producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
+            { profile: 'core', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
           ],
         },
         context,

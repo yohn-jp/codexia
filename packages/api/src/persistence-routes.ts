@@ -812,7 +812,7 @@ const handlers: Record<string, PersistenceHandler> = {
         const node =
           typeof existing.proposition.nodeId === 'string' &&
           (await transaction.getKnowledgeNode(projectId, existing.proposition.nodeId as KnowledgeNodeId));
-        if (!node || node.status !== 'confirmed' || node.deletedAt)
+        if (node?.status !== 'confirmed' || node.deletedAt)
           failure(409, 'KNOWLEDGE_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm the Knowledge node before confirming this assertion');
       }
       return transaction.saveAssertion({

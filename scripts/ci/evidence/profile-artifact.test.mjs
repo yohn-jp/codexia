@@ -14,7 +14,7 @@ async function fixture(t, profile = 'core') {
   const output = path.join(root, 'producer');
   const consumer = path.join(root, 'consumer');
   const fullProfile = JSON.parse(await readFile(new URL('../../../profiles/full.json', import.meta.url), 'utf8'));
-  const optionalOutputs = fullProfile.modules.map(module => 'modules/' + module + '/dist/index.js');
+  const optionalOutputs = fullProfile.modules.map(module => `modules/${module}/dist/index.js`);
   const entries = [
     'packages/contracts/dist/index.js',
     'packages/persistence-contracts/dist/index.js',
@@ -26,17 +26,17 @@ async function fixture(t, profile = 'core') {
     'app/dist/desktop/index.html',
     'packages/api/src/generated/http-contract.json',
     ...['http', 'auth-methods'].flatMap(client =>
-      ['client.ts', 'client.operations.ts', 'schemas/index.ts'].map(file => 'app/src/generated/' + client + '/' + file),
+      ['client.ts', 'client.operations.ts', 'schemas/index.ts'].map(file => `app/src/generated/${client}/${file}`),
     ),
     'packages/api/dist/server.js',
-    'profiles/' + profile + '/generated/server.mjs',
-    'profiles/' + profile + '/generated/browser.mjs',
-    'profiles/' + profile + '/generated/module-manifests.json',
+    `profiles/${profile}/generated/server.mjs`,
+    `profiles/${profile}/generated/browser.mjs`,
+    `profiles/${profile}/generated/module-manifests.json`,
     ...optionalOutputs,
   ];
   for (const entry of entries) {
     await mkdir(path.dirname(path.join(output, entry)), { recursive: true });
-    await writeFile(path.join(output, entry), 'fixture ' + entry);
+    await writeFile(path.join(output, entry), `fixture ${entry}`);
   }
   await mkdir(consumer);
   const identity = { profile, sourceSha: 'a'.repeat(40), producerAttempt: 1 };
@@ -59,7 +59,7 @@ test('exact profile output round trips, with no optional modules in core', async
       'app/src/generated/http/client.ts',
       'app/src/generated/auth-methods/schemas/index.ts',
     ]) {
-      assert.equal(await readFile(path.join(consumer, input), 'utf8'), 'fixture ' + input);
+      assert.equal(await readFile(path.join(consumer, input), 'utf8'), `fixture ${input}`);
     }
     await assert.rejects(readFile(path.join(consumer, 'app/dist/mobile/index.html')), { code: 'ENOENT' });
     const migration = path.join(consumer, 'packages/migration/dist/index.js');
@@ -83,7 +83,7 @@ test('certification rejects missing, failed, stale or wrong producer evidence', 
     name: 'ci-profile-build-full',
     created_at: '2026-01-01T00:01:00Z',
     expired: false,
-    digest: 'sha256:' + 'a'.repeat(64),
+    digest: `sha256:${'a'.repeat(64)}`,
     workflow_run: { id: 123, head_sha: sourceSha },
   };
   const job = {
@@ -113,7 +113,7 @@ test('certification rejects missing, failed, stale or wrong producer evidence', 
   assert.throws(() => assertProfileArtifactEvidence(plan, [job], reports, [{ ...artifact, id: 11 }], runId), /stale/);
   assert.throws(() => assertProfileArtifactEvidence(plan, [{ ...job, run_attempt: 2 }], reports, [artifact], runId), /attempt/);
   assert.throws(
-    () => assertProfileArtifactEvidence(plan, [job], reports, [{ ...artifact, digest: 'sha256:' + 'b'.repeat(64) }], runId),
+    () => assertProfileArtifactEvidence(plan, [job], reports, [{ ...artifact, digest: `sha256:${'b'.repeat(64)}` }], runId),
     /digest/,
   );
 });
@@ -123,7 +123,7 @@ test('each browser group requires evidence from the matching verified Core or Fu
     runId = '123';
   const plan = createVerificationPlan({ files: null, event: 'push', sha: sourceSha });
   const jobs = ['core', 'full'].map(profile => ({
-    name: 'build-' + profile,
+    name: `build-${profile}`,
     head_sha: sourceSha,
     run_id: 123,
     run_attempt: 1,
@@ -134,10 +134,10 @@ test('each browser group requires evidence from the matching verified Core or Fu
   }));
   const artifacts = ['core', 'full'].map((profile, i) => ({
     id: 10 + i,
-    name: 'ci-profile-build-' + profile,
+    name: `ci-profile-build-${profile}`,
     created_at: '2026-01-01T00:01:00Z',
     expired: false,
-    digest: 'sha256:' + (i ? 'b' : 'a').repeat(64),
+    digest: `sha256:${(i ? 'b' : 'a').repeat(64)}`,
     workflow_run: { id: 123, head_sha: sourceSha },
   }));
   const reports = plan.groups
@@ -152,7 +152,7 @@ test('each browser group requires evidence from the matching verified Core or Fu
           sourceSha,
           planDigest: planDigest(plan),
           runId,
-          producerJob: 'build-' + profile,
+          producerJob: `build-${profile}`,
           producerAttempt: 1,
           artifactId: artifact.id,
           artifactDigest: artifact.digest,
@@ -338,7 +338,7 @@ test('profile receipts name the exact reason for every single field', () => {
     producerJob: 'build-full',
     producerAttempt: 1,
     artifactId: 10,
-    artifactDigest: 'sha256:' + 'a'.repeat(64),
+    artifactDigest: `sha256:${'a'.repeat(64)}`,
   };
   assert.doesNotThrow(() => assertProfileReceipt(receipt, plan, 'full', 123));
   const cases = [
@@ -348,7 +348,7 @@ test('profile receipts name the exact reason for every single field', () => {
     ['Profile receipt run mismatch', { runId: '124' }],
     ['Invalid profile artifact ID', { artifactId: 0 }],
     ['Invalid profile artifact ID', { artifactId: 1.5 }],
-    [/did not match/, { artifactDigest: 'sha256:' + 'a'.repeat(63) }],
+    [/did not match/, { artifactDigest: `sha256:${'a'.repeat(63)}` }],
     [/did not match/, { artifactDigest: 'a'.repeat(64) }],
     ['Invalid producer attempt', { producerAttempt: 0 }],
     [EQUAL, { producerJob: 'build-core' }],
@@ -361,7 +361,7 @@ test('profile receipts name the exact reason for every single field', () => {
 test('profile artifact command refuses bad usage, run identity and plan before touching anything', async t => {
   const script = fileURLToPath(new URL('./profile-artifact.mjs', import.meta.url));
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const head = execFileSync('git', ['-c', 'safe.directory=' + root.replace(/\/$/u, ''), 'rev-parse', 'HEAD'], {
+  const head = execFileSync('git', ['-c', `safe.directory=${root.replace(/\/$/u, '')}`, 'rev-parse', 'HEAD'], {
     cwd: root,
     encoding: 'utf8',
   }).trim();

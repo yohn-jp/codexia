@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { WORKSPACES } from './contract.mjs';
 import { createWorkspaceGraph } from './workspace-graph.mjs';
 
-const manifests = () => new Map(WORKSPACES.map(({ id }) => [id, { name: '@fixture/' + id }]));
+const manifests = () => new Map(WORKSPACES.map(({ id }) => [id, { name: `@fixture/${id}` }]));
 test('dependency closure and affected consumers use the same transitive workspace edges', () => {
   const data = manifests();
   data.get('app').dependencies = { '@fixture/api': 'workspace:*' };

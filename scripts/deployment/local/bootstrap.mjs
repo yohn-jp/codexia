@@ -115,7 +115,7 @@ const originInputError = value => originError(normalizeOrigin(value));
 
 const originError = value => {
   const url = URL.parse(value);
-  if (!url || url.protocol !== 'https:' || url.origin !== value || url.port || !validHostname(url.hostname)) {
+  if (url?.protocol !== 'https:' || url.origin !== value || url.port || !validHostname(url.hostname)) {
     return '公開 FQDN を入力してください（例 example.org。https://example.org も可。ポート・パス・末尾の / は不要）';
   }
 };
@@ -186,7 +186,7 @@ const absentEdge = (origin, observation, now) => ({
   frontendState: 'absent',
   frontend: null,
   backend: null,
-  ingressDigest: 'sha256:' + sha(JSON.stringify(digestEvidence({ existing: observation.existing, absent: observation.absent }))),
+  ingressDigest: `sha256:${sha(JSON.stringify(digestEvidence({ existing: observation.existing, absent: observation.absent })))}`,
 });
 
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
@@ -404,7 +404,7 @@ export async function buildDeps(
       });
       const hostnames = [state.origin.hostname, managementHostname];
       const zones = (await cloudflareSession.listZones(accountId)).filter(zone =>
-        hostnames.every(host => host === zone.name || host.endsWith('.' + zone.name)),
+        hostnames.every(host => host === zone.name || host.endsWith(`.${zone.name}`)),
       );
       const zoneId = await choose({
         id: 'zone',
@@ -816,7 +816,7 @@ export async function buildDeps(
   // separately authorised step.
   const recordLocalRelease = async release => {
     const file = path.join(stateDirectory, 'frontend-release-record.json');
-    const text = JSON.stringify(release, null, 2) + '\n';
+    const text = `${JSON.stringify(release, null, 2)}\n`;
     try {
       fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
     } catch (error) {
@@ -1085,7 +1085,7 @@ export const finalExit = (stopping, outcome) => (stopping && outcome !== EXIT.UN
 
 export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
   const terminal = createTerminalPresentation({ input: io.stdin, output: io.stdout });
-  const ui = io.stdout.isTTY && (io.stdin ?? process.stdin).isTTY ? terminal : { notice: line => io.stdout.write(line + '\n') };
+  const ui = io.stdout.isTTY && (io.stdin ?? process.stdin).isTTY ? terminal : { notice: line => io.stdout.write(`${line}\n`) };
   let cli;
   try {
     cli = parseCli(argv);

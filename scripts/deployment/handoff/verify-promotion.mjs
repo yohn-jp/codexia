@@ -20,7 +20,7 @@ const DIRECTORY = process.env.CODEXIA_BACKEND_PROMOTION_DIR;
 const RECORD = 'codexia-backend-promotion.json';
 
 function positive(value, label) {
-  assert.ok(Number.isSafeInteger(Number(value)) && Number(value) > 0, label + ' is invalid');
+  assert.ok(Number.isSafeInteger(Number(value)) && Number(value) > 0, `${label} is invalid`);
   return Number(value);
 }
 
@@ -65,7 +65,7 @@ export async function verifyBackendPromotionHandoff({ env = process.env } = {}) 
     ['workflowRunNumber', run.run_number],
     ['workflowAttempt', run.run_attempt],
   ])
-    assert.equal(receipt[key], value, 'Backend producer ' + key + ' changed');
+    assert.equal(receipt[key], value, `Backend producer ${key} changed`);
   const [latestJobs, artifacts] = await Promise.all([
     paginateActionsInventory(github, github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: run.id, filter: 'latest' }, 'jobs'),
     paginateActionsInventory(github, github.rest.actions.listWorkflowRunArtifacts, { owner, repo, run_id: run.id }, 'artifacts'),
@@ -93,7 +93,7 @@ export async function verifyBackendPromotionHandoff({ env = process.env } = {}) 
   for (const item of selected) {
     assertBackendProducerAttempt(item, producerAttempts.get(item.producerAttempt), { runId: run.id, sourceSha: proof.headSha });
     const expected = receipt.artifacts?.[item.profile];
-    assert.ok(expected && typeof expected === 'object', 'Missing handoff artifact receipt for ' + item.profile);
+    assert.ok(expected && typeof expected === 'object', `Missing handoff artifact receipt for ${item.profile}`);
     assert.equal(expected.id, item.artifact.id, 'Backend producer artifact ID changed');
     assert.equal(expected.digest, item.artifact.digest, 'Backend producer artifact digest changed');
     assert.equal(expected.producerAttempt, item.producerAttempt, 'Backend producer attempt changed');
@@ -106,7 +106,7 @@ export async function verifyBackendPromotionHandoff({ env = process.env } = {}) 
     let firstIdentity;
     for (const profile of ['core', 'full']) {
       const item = receipt.artifacts[profile];
-      const archive = path.join(DIRECTORY, profile + '-codexia-backend-image.tar.gz');
+      const archive = path.join(DIRECTORY, `${profile}-codexia-backend-image.tar.gz`);
       const bytes = await readFile(archive);
       assert.equal(createHash('sha256').update(bytes).digest('hex'), item.archiveSha256, 'Backend handoff archive digest mismatch');
       const identity = await inspectBackendImageWithoutExecution(
@@ -121,7 +121,7 @@ export async function verifyBackendPromotionHandoff({ env = process.env } = {}) 
       assert.deepEqual(identity, item.identity, 'Backend image identity differs from the verified receipt');
       if (firstIdentity) {
         for (const key of ['version', 'sourceSha', 'platform', 'migrationFingerprint', 'apiEpoch', 'persistenceFormat'])
-          assert.equal(identity[key], firstIdentity[key], 'Core and Full image identities differ: ' + key);
+          assert.equal(identity[key], firstIdentity[key], `Core and Full image identities differ: ${key}`);
       } else firstIdentity = identity;
     }
   } finally {

@@ -21,14 +21,14 @@ export function browserFixtureSettings(task, index, serviceURL, database, stateD
     'Browser fixtures require the canonical disposable CI service',
   );
   const target = new URL(service);
-  target.pathname = '/' + database;
+  target.pathname = `/${database}`;
   return {
     CODEXIA_E2E_ADMIN_DATABASE_URL: service.toString(),
     CODEXIA_E2E_DATABASE_URL: target.toString(),
     CODEXIA_E2E_PORT: String(4173 + index * 2),
     CODEXIA_E2E_STATE_DIR: stateDir,
     CODEXIA_E2E_OUTPUT_DIR: path.resolve('tests/e2e/test-results', task),
-    CODEXIA_E2E_PROJECT_TITLE: 'Acceptance manuscript ' + database,
+    CODEXIA_E2E_PROJECT_TITLE: `Acceptance manuscript ${database}`,
   };
 }
 
@@ -39,7 +39,7 @@ export async function withBrowserFixture(task, index, execute) {
     'External browser fixtures are forbidden in CI',
   );
   const started = performance.now();
-  const database = 'codexia_ci_' + randomUUID().replaceAll('-', '');
+  const database = `codexia_ci_${randomUUID().replaceAll('-', '')}`;
   const stateDir = await mkdtemp(path.join(tmpdir(), 'codexia-ci-browser-'));
   let control,
     created = false;

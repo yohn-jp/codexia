@@ -82,12 +82,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         (path.startsWith('/pages-ui/') || path.startsWith('/architecture/')) &&
         !(expectedManifestFailure && path === '/architecture/manifest.json')
       ) {
-        errors.push(response.status() + ' ' + path);
+        errors.push(`${response.status()} ${path}`);
       }
     });
-    const base = 'http://127.0.0.1:' + server.address().port + '/architecture';
+    const base = `http://127.0.0.1:${server.address().port}/architecture`;
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(base + '/#entry-does-not-exist', { waitUntil: 'networkidle' });
+    await page.goto(`${base}/#entry-does-not-exist`, { waitUntil: 'networkidle' });
     const native = page.locator('likec4-view[view-id="architecture"]');
     await native.locator('.react-flow__node').first().waitFor({ timeout: 20000 });
     assert.ok((await native.locator('.react-flow__node').count()) >= 20, 'Native system context should render its model nodes');
@@ -105,7 +105,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await page.keyboard.press('Escape');
     await nativeDialog.waitFor({ state: 'hidden', timeout: 5000 });
     assert.ok(atlasManifest.diagrams.length > 0, 'Atlas manifest must contain diagrams');
-    assert.equal(await page.locator('#diagram-total').textContent(), atlasManifest.diagrams.length + '件');
+    assert.equal(await page.locator('#diagram-total').textContent(), `${atlasManifest.diagrams.length}件`);
     assert.ok(atlasManifest.diagrams.some(item => item.id === 'screen-23'));
     assert.ok(atlasManifest.diagrams.some(item => item.id === 'admin-5'));
     assert.ok(atlasManifest.diagrams.some(item => item.id === 'first-3'));
@@ -115,7 +115,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     assert.equal(await page.locator('#diagram-list .group:visible').count(), 1, 'Category selector filters to one group');
     await page.locator('#diagram-category').selectOption('all');
 
-    await page.goto(base + '/?diagram=screen-23', { waitUntil: 'networkidle' });
+    await page.goto(`${base}/?diagram=screen-23`, { waitUntil: 'networkidle' });
     assert.equal(
       await page.locator('#svg-image').getAttribute('src'),
       'svg/screen-23.svg',
@@ -156,11 +156,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }));
     assert.ok(
       scrollAfterZoom.maxLeft > 0 && scrollAfterZoom.left > 0,
-      'Zoomed diagrams must scroll horizontally: ' + JSON.stringify(scrollAfterZoom),
+      `Zoomed diagrams must scroll horizontally: ${JSON.stringify(scrollAfterZoom)}`,
     );
     assert.ok(
       scrollAfterZoom.maxTop > 0 && scrollAfterZoom.top > 0,
-      'Zoomed diagrams must scroll vertically: ' + JSON.stringify(scrollAfterZoom),
+      `Zoomed diagrams must scroll vertically: ${JSON.stringify(scrollAfterZoom)}`,
     );
 
     await page.locator('#diagram-category').selectOption('screen');
@@ -174,14 +174,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     assert.equal(await page.locator('#diagram-list button[aria-current="true"]').count(), 1);
     assert.match(
       await page.locator('#source-link').getAttribute('href'),
-      new RegExp(atlasManifest.sourceSha + '/docs/architecture/diagrams/screen-\\d+\\.mmd#L1$', 'u'),
+      new RegExp(`${atlasManifest.sourceSha}/docs/architecture/diagrams/screen-\\d+\\.mmd#L1$`, 'u'),
     );
     const design = new URL(await page.locator('#design-link').getAttribute('href'), page.url());
     assert.match(design.pathname, /\/requirements\/html\/docs\/design\/SCREEN-STATE-ATLAS\.sdoc\.html$/u);
     assert.match(design.hash, /^#ATLAS-DIAGRAM-screen-\d+$/u);
     const designResponse = await page.request.get(design.href);
     assert.equal(designResponse.status(), 200, 'The StrictDoc detail link must resolve in assembled Pages');
-    assert.match(await designResponse.text(), new RegExp('id="' + design.hash.slice(1) + '"', 'u'));
+    assert.match(await designResponse.text(), new RegExp(`id="${design.hash.slice(1)}"`, 'u'));
     assert.ok(
       (await page.locator('#screen-contract a[href*="screen-catalog.json"]').count()) > 0,
       'Screen IDs should link to their source contract record',
@@ -202,7 +202,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await page.locator('#implementation-evidence a').first().waitFor();
     assert.equal(
       await page.locator('#implementation-evidence a').first().getAttribute('href'),
-      '../graph/?file=' + encodeURIComponent('app/src/launcher.tsx'),
+      `../graph/?file=${encodeURIComponent('app/src/launcher.tsx')}`,
     );
     assert.match(await page.locator('#graph-state').textContent(), /同じSHA/u);
 
@@ -223,7 +223,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     );
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('#evidence-details > summary').click();
-    await page.locator('#graph-state[data-state=\"mismatch\"]').waitFor();
+    await page.locator('#graph-state[data-state="mismatch"]').waitFor();
     assert.match(await page.locator('#graph-state').textContent(), /異なるSHA|別のSHA/u);
     assert.equal(await page.locator('#implementation-evidence a').count(), 0, 'Mismatched Graph SHA must not produce source links');
     await page.unroute('**/graph/source.json');
@@ -232,12 +232,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       route.fulfill({
         status: 503,
         contentType: 'application/json',
-        body: '{\"error\":\"unavailable\"}',
+        body: '{"error":"unavailable"}',
       }),
     );
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('#evidence-details > summary').click();
-    await page.locator('#graph-state[data-state=\"unavailable\"]').waitFor();
+    await page.locator('#graph-state[data-state="unavailable"]').waitFor();
     assert.match(await page.locator('#implementation-evidence').textContent(), /利用できない/u);
     await page.unroute('**/graph/source.json');
 
@@ -250,7 +250,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     assert.equal(await page.locator('#diagram-query').inputValue(), '');
 
     await page.route('**/svg/screen-23.svg', route => route.abort('failed'));
-    await page.goto(base + '/#screen-23', { waitUntil: 'networkidle' });
+    await page.goto(`${base}/#screen-23`, { waitUntil: 'networkidle' });
     await page.locator('#loading-message').filter({ hasText: '読み込めませんでした' }).waitFor();
     assert.ok(await page.locator('#retry-diagram').isVisible(), 'Missing SVG should offer a retry');
     await page.unroute('**/svg/screen-23.svg');
@@ -262,10 +262,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       route.fulfill({
         status: 503,
         contentType: 'application/json',
-        body: '{\"error\":\"unavailable\"}',
+        body: '{"error":"unavailable"}',
       }),
     );
-    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    await page.goto(`${base}/`, { waitUntil: 'networkidle' });
     await page.locator('#retry-load').waitFor();
     assert.match(await page.locator('#loading-message').textContent(), /再試行/u);
     await page.unroute('**/manifest.json');
@@ -279,7 +279,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       [320, 800],
     ]) {
       await page.setViewportSize({ width, height });
-      await page.goto(base + '/#screen-23', { waitUntil: 'networkidle' });
+      await page.goto(`${base}/#screen-23`, { waitUntil: 'networkidle' });
       await page.locator('#svg-image:not([hidden])').waitFor();
       const viewport = await page.evaluate(() => ({
         pageWidth: document.documentElement.scrollWidth,
@@ -288,12 +288,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           element => element.getBoundingClientRect().height,
         ),
       }));
-      assert.ok(viewport.pageWidth <= width, width + 'px viewport must not overflow horizontally');
+      assert.ok(viewport.pageWidth <= width, `${width}px viewport must not overflow horizontally`);
       assert.ok(
         viewport.buttonHeights.every(height => height >= 44),
-        width + 'px viewer controls must be touch-sized',
+        `${width}px viewer controls must be touch-sized`,
       );
-      assert.equal(viewport.catalogOpen, false, width + 'px catalog should start collapsed for diagram viewing');
+      assert.equal(viewport.catalogOpen, false, `${width}px catalog should start collapsed for diagram viewing`);
       await page.locator('#catalog-summary').click();
       await page.locator('#diagram-query').fill('AUTH-01');
       await page.locator('#diagram-category').selectOption('screen');
@@ -303,12 +303,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       ]);
       assert.ok(
         searchTargetHeights.every(height => height >= 44),
-        width + 'px search controls must be touch-sized',
+        `${width}px search controls must be touch-sized`,
       );
       assert.equal(
         await page.locator('#catalog-results').evaluate(el => el.open),
         true,
-        width + 'px search should reveal matching diagrams',
+        `${width}px search should reveal matching diagrams`,
       );
       await page.locator('#diagram-list button:visible').first().click();
       await page.locator('#svg-image:not([hidden])').waitFor();
@@ -318,9 +318,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         activeId: document.activeElement.id,
         catalogOpen: document.querySelector('#catalog-results').open,
       }));
-      assert.ok(selectedView.top >= 0 && selectedView.top < 220, width + 'px diagram selection should scroll the viewer into view');
-      assert.equal(selectedView.activeId, 'diagram-title', width + 'px selection should announce the chosen diagram');
-      assert.equal(selectedView.catalogOpen, false, width + 'px selection should close the catalog');
+      assert.ok(selectedView.top >= 0 && selectedView.top < 220, `${width}px diagram selection should scroll the viewer into view`);
+      assert.equal(selectedView.activeId, 'diagram-title', `${width}px selection should announce the chosen diagram`);
+      assert.equal(selectedView.catalogOpen, false, `${width}px selection should close the catalog`);
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '200%';
       });
@@ -361,7 +361,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           JSON.stringify(enlargedCatalog.overflowElements) +
           ')',
       );
-      assert.ok(enlargedCatalog.inputHeight >= 44, width + 'px search remains touch-sized at 200% text size');
+      assert.ok(enlargedCatalog.inputHeight >= 44, `${width}px search remains touch-sized at 200% text size`);
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '';
       });

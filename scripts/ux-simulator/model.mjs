@@ -13,7 +13,7 @@ export function begin(snapshot, projection, platform, scenario, checkpoint = 'st
       (!scope || scope === platform) &&
       (!platforms || platforms.includes(platform)),
   );
-  if (!state || (checkpoint !== 'start' && projection === 'expected' && !state.id.startsWith(chosen.id + '/'))) {
+  if (!state || (checkpoint !== 'start' && projection === 'expected' && !state.id.startsWith(`${chosen.id}/`))) {
     throw new Error('定義済みの開始位置を選択してください。');
   }
   return {
@@ -86,7 +86,7 @@ export function back(state) {
 }
 
 export function share({ snapshot, origin }) {
-  return '?' + new URLSearchParams({ sha: snapshot.sourceSha, ...origin }).toString();
+  return `?${new URLSearchParams({ sha: snapshot.sourceSha, ...origin }).toString()}`;
 }
 
 export function replay(snapshot, search) {

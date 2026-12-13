@@ -1,4 +1,4 @@
-import type { ActionResult, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from "@codexia/contracts";
+import type { ActionResult, ModuleAction, ModuleActionContext, ValueSchema } from "@codexia/contracts";
 import type { ActorId, ChangeSetId, ChangeSetOperation, EvidenceId, KnowledgeNodeId, Persistence, ProjectId, RevisionId } from "@codexia/persistence-contracts";
 import {
   getNativeAssertion, getNativeChangeSet, getNativeEvidenceAnchor, getNativeKnowledgeNode,

@@ -226,7 +226,7 @@ function accessPolicyConditions(policy) {
 function terminalJson(value) {
   return JSON.stringify(value).replace(
     /[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
-    character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'),
+    character => `\\u${character.codePointAt(0).toString(16).padStart(4, '0')}`,
   );
 }
 
@@ -235,7 +235,7 @@ const visible = value =>
   String(value).replace(
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Escape control and formatting characters in untrusted display text.
     /[\u0000-\u001f\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
-    character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'),
+    character => `\\u${character.codePointAt(0).toString(16).padStart(4, '0')}`,
   );
 const quoted = value => `「${visible(value)}」`;
 const idp = v => v?.identity_provider_id && `IdP ${v.identity_provider_id}`;
@@ -866,7 +866,7 @@ export function createCloudflareSession({
      */
     async issue({ role, accountId, zoneId }) {
       open();
-      const plan = Object.prototype.hasOwnProperty.call(ROLE_PLANS, role) ? ROLE_PLANS[role] : undefined;
+      const plan = Object.hasOwn(ROLE_PLANS, role) ? ROLE_PLANS[role] : undefined;
       if (!plan) throw fail('ROLE_UNKNOWN', '未知のトークン役割です');
       await requireAuthenticated();
       if (!target || target.accountId !== accountId || target.zoneId !== zoneId) {

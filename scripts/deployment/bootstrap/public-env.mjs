@@ -107,7 +107,7 @@ export async function loadPublicEnvironment(env = process.env) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const settings = await loadPublicEnvironment();
   for (const [key, value] of Object.entries(settings)) {
-    if (typeof value !== 'string' || !value || /[\r\n]/u.test(value)) throw new Error('Invalid production setting ' + key);
-    appendFileSync(process.env.GITHUB_ENV, key + '=' + value + '\n');
+    if (typeof value !== 'string' || !value || /[\r\n]/u.test(value)) throw new Error(`Invalid production setting ${key}`);
+    appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\n`);
   }
 }

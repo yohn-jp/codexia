@@ -1104,8 +1104,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     legacyImportTarget = null;
     const current = session;
     if (
-      !target ||
-      !target.guard.isCurrent() ||
+      !target?.guard.isCurrent() ||
       target.projectId !== expected.projectId ||
       target.documentId !== expected.documentId ||
       !current ||

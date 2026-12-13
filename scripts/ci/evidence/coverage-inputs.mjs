@@ -9,7 +9,7 @@ function digest(value) {
 }
 
 function listFiles(root, ...args) {
-  return execFileSync('git', ['-c', 'safe.directory=' + path.resolve(root), 'ls-files', '-z', ...args], {
+  return execFileSync('git', ['-c', `safe.directory=${path.resolve(root)}`, 'ls-files', '-z', ...args], {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
@@ -25,7 +25,7 @@ export async function discoverTestSources(root) {
     .filter(file => testFilePattern.test(file))
     .sort();
   for (const file of files) {
-    if (!(await lstat(path.join(root, file))).isFile()) throw new Error('Expected a regular test source: ' + file);
+    if (!(await lstat(path.join(root, file))).isFile()) throw new Error(`Expected a regular test source: ${file}`);
   }
   return files;
 }
@@ -39,14 +39,14 @@ export function trackedHttpOutputs(root) {
     'packages/api/src/generated/http-contract.json',
     'app/src/generated/http/',
     'app/src/generated/auth-methods/',
-    swiftRoot + 'Generated/',
+    `${swiftRoot}Generated/`,
     ...[
       'Client',
       'Types',
       'Types+Operations',
       'Types+Components',
-      ...['Headers', 'Parameters', 'RequestBodies', 'Responses', 'Schemas'].map(type => 'Types+Components+' + type),
-    ].map(name => swiftRoot + name + '.swift'),
+      ...['Headers', 'Parameters', 'RequestBodies', 'Responses', 'Schemas'].map(type => `Types+Components+${type}`),
+    ].map(name => `${swiftRoot + name}.swift`),
   ];
   return listFiles(root, '--', ...outputs);
 }

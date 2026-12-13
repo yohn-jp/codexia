@@ -10,7 +10,7 @@ const THEME = /^[a-z0-9-]+$/u;
 const CAPTURE_ID = /^[a-z0-9-]+$/u;
 const SCREEN_ID = /^[A-Z]+-\d{2}$/u;
 const ORDER = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-const json = value => JSON.stringify(value, null, 2) + '\n';
+const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function pngDimensions(bytes) {

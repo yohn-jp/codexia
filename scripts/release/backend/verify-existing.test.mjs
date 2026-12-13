@@ -15,7 +15,7 @@ import {
 } from './verify-existing.mjs';
 
 const sha = char => char.repeat(40),
-  image = char => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + char.repeat(64);
+  image = char => `ghcr.io/yohn-jp/codexia-backend@sha256:${char.repeat(64)}`;
 const compatibility = { apiEpoch: 1, persistenceFormat: 1 };
 const context = { repository: 'yohn-jp/codexia', repositoryId: 100, ownerId: 50 };
 const buildRecord = (component, source, identity, producer, tree) =>
@@ -73,7 +73,7 @@ function promotedFixture() {
     sourceSha,
     profile,
     platform: 'linux/amd64',
-    migrationFingerprint: 'sha256:' + 'd'.repeat(64),
+    migrationFingerprint: `sha256:${'d'.repeat(64)}`,
     apiEpoch: 1,
     persistenceFormat: 1,
   });
@@ -96,8 +96,8 @@ function promotedFixture() {
     mergeBaseSha: sha('f'),
     mainSha,
     artifacts: {
-      core: { id: 454, digest: 'sha256:' + '1'.repeat(64), producerAttempt: 2, archiveSha256: '2'.repeat(64), identity: identity('core') },
-      full: { id: 455, digest: 'sha256:' + '3'.repeat(64), producerAttempt: 2, archiveSha256: '4'.repeat(64), identity: identity('full') },
+      core: { id: 454, digest: `sha256:${'1'.repeat(64)}`, producerAttempt: 2, archiveSha256: '2'.repeat(64), identity: identity('core') },
+      full: { id: 455, digest: `sha256:${'3'.repeat(64)}`, producerAttempt: 2, archiveSha256: '4'.repeat(64), identity: identity('full') },
     },
   };
   const record = buildRecord('backend', mainSha, null, {
@@ -135,7 +135,7 @@ test('immutable digest retry requires a prior release with the exact producer re
   assert.deepEqual(assertReleaseBinding(fixture.release, fixture.tagRef, expected), fixture.record.metadata);
   const changed = JSON.parse(fixture.release.body.match(/```json\s*\n([\s\S]*?)\n```/u)[1]);
   changed.producer.artifacts.core.id += 100;
-  const forged = { ...fixture.release, body: 'Certified component release.\n\n```json\n' + JSON.stringify(changed) + '\n```' };
+  const forged = { ...fixture.release, body: `Certified component release.\n\n\`\`\`json\n${JSON.stringify(changed)}\n\`\`\`` };
   assert.throws(() => assertReleaseBinding(forged, fixture.tagRef, expected), /exact promoted producer receipt/);
   assert.throws(
     () => assertReleaseBinding(fixture.release, { object: { type: 'commit', sha: sha('9') } }, expected),
@@ -161,8 +161,8 @@ test('main fallback digest retry requires the exact build artifact receipt', () 
     workflowRunNumber: 450,
     sourceTree: tree,
     artifacts: {
-      core: { id: 452, digest: 'sha256:' + '1'.repeat(64), producerAttempt: 2, archiveSha256: '2'.repeat(64) },
-      full: { id: 453, digest: 'sha256:' + '3'.repeat(64), producerAttempt: 2, archiveSha256: '4'.repeat(64) },
+      core: { id: 452, digest: `sha256:${'1'.repeat(64)}`, producerAttempt: 2, archiveSha256: '2'.repeat(64) },
+      full: { id: 453, digest: `sha256:${'3'.repeat(64)}`, producerAttempt: 2, archiveSha256: '4'.repeat(64) },
     },
   };
   const core = image('5'),
@@ -201,7 +201,7 @@ test('main fallback digest retry requires the exact build artifact receipt', () 
     completedRecord.metadata,
   );
   const changed = structuredClone(receipt);
-  changed.artifacts.core.digest = 'sha256:' + '7'.repeat(64);
+  changed.artifacts.core.digest = `sha256:${'7'.repeat(64)}`;
   assert.throws(() => assertReleaseBinding(release, tagRef, { ...expected, receipt: changed }), /exact main build receipt/);
   assert.throws(() => assertReleaseBinding(release, tagRef, { ...expected, mainTree: sha('9') }), /tree differs/);
 });
@@ -222,8 +222,8 @@ test('verifies a backend release when the tag prefix matches more than one REST 
     workflowRunId: 451,
     workflowRunNumber: 450,
     artifacts: {
-      core: { id: 452, digest: 'sha256:' + '1'.repeat(64), producerAttempt: 1, archiveSha256: '2'.repeat(64) },
-      full: { id: 453, digest: 'sha256:' + '3'.repeat(64), producerAttempt: 1, archiveSha256: '4'.repeat(64) },
+      core: { id: 452, digest: `sha256:${'1'.repeat(64)}`, producerAttempt: 1, archiveSha256: '2'.repeat(64) },
+      full: { id: 453, digest: `sha256:${'3'.repeat(64)}`, producerAttempt: 1, archiveSha256: '4'.repeat(64) },
     },
   };
   const record = buildRecord('backend', sourceSha, null, {
@@ -237,8 +237,8 @@ test('verifies a backend release when the tag prefix matches more than one REST 
   const manifest = path.join(dir, 'build.json');
   await writeFile(manifest, JSON.stringify(receipt));
   const release = { tag_name: record.tag, draft: false, prerelease: false, body: record.body, published_at: '2026-01-01T00:01:00Z' };
-  const tag = { ref: 'refs/tags/' + record.tag, object: { type: 'commit', sha: sourceSha } };
-  const otherTags = Array.from({ length: 104 }, (_, index) => ({ ref: 'refs/tags/backend-v0.0.' + index, object: tag.object }));
+  const tag = { ref: `refs/tags/${record.tag}`, object: { type: 'commit', sha: sourceSha } };
+  const otherTags = Array.from({ length: 104 }, (_, index) => ({ ref: `refs/tags/backend-v0.0.${index}`, object: tag.object }));
   const jobs = [
     'Resolve verified backend promotion',
     'Build and test backend OCI image (core)',
@@ -259,9 +259,9 @@ test('verifies a backend release when the tag prefix matches more than one REST 
         return Response.json([release]);
       case 'git/matching-refs/tags/backend-v':
         return Response.json([...otherTags, tag]);
-      case 'releases/tags/' + record.tag:
+      case `releases/tags/${record.tag}`:
         return Response.json(release);
-      case 'git/ref/tags/' + record.tag:
+      case `git/ref/tags/${record.tag}`:
         return Response.json(tag);
       case 'actions/workflows/backend-release.yml/runs':
         return Response.json({
@@ -287,7 +287,7 @@ test('verifies a backend release when the tag prefix matches more than one REST 
       case 'actions/runs/451/jobs':
         return Response.json({ total_count: jobs.length, jobs });
       default:
-        assert.fail('Unexpected GitHub API path: ' + endpoint);
+        assert.fail(`Unexpected GitHub API path: ${endpoint}`);
     }
   });
 

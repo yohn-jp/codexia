@@ -39,7 +39,7 @@ try {
   await server.listen();
   const address = server.httpServer.address();
   assert.ok(address && typeof address !== "string");
-  const origin = "http://127.0.0.1:" + address.port;
+  const origin = `http://127.0.0.1:${address.port}`;
   const page = await browser.newPage();
   const pageErrors = [];
   const outbound = [];
@@ -47,18 +47,18 @@ try {
   page.on("request", (request) => {
     if (request.url().includes("/api/") || request.url().includes("provider")) outbound.push(request.url());
   });
-  await page.goto(origin + "/tests/browser-workflow.html");
+  await page.goto(`${origin}/tests/browser-workflow.html`);
   await page.exposeFunction("assistantInvoke", async (actionId, input) => {
     calls.push({ actionId, input });
     if (!(actionId in actionData)) {
       unexpected.push(actionId);
-      throw new Error("unexpected assistant action: " + actionId);
+      throw new Error(`unexpected assistant action: ${actionId}`);
     }
     const data = actionData[actionId];
     return { ok: true, snapshot, data, ...(data.proposal ? { proposals: [data.proposal] } : {}) };
   });
   await page.evaluate(async (base) => {
-    const { browserModule } = await import(base + "/src/browser.ts");
+    const { browserModule } = await import(`${base}/src/browser.ts`);
     const context = {
       projectId: "assistant-browser-fixture",
       snapshot: { projectId: "assistant-browser-fixture", projectVersion: 1 },

@@ -72,7 +72,7 @@ test('task proof Octokit client accepts only the canonical read-only API paths',
     const pathname = new URL(address).pathname;
     const data = pathname.endsWith('/actions/workflows/7/runs')
       ? { total_count: 0, workflow_runs: [] }
-      : pathname.endsWith('/commits/' + sourceSha + '/pulls')
+      : pathname.endsWith(`/commits/${sourceSha}/pulls`)
         ? []
         : { accepted: true };
     return responseFor(address, data);
@@ -82,9 +82,9 @@ test('task proof Octokit client accepts only the canonical read-only API paths',
   for (const path of paths) assert.deepEqual(await client.get(path), { accepted: true });
   const runs = await client.paginate('actions/workflows/7/runs', { head_sha: sourceSha, event: 'push' }, 'workflow_runs');
   assert.deepEqual(runs, []);
-  assert.deepEqual(await client.paginate('commits/' + sourceSha + '/pulls', {}, null), []);
+  assert.deepEqual(await client.paginate(`commits/${sourceSha}/pulls`, {}, null), []);
   assert.equal(client.get.paginate, client.paginate);
-  assert.deepEqual(await client.get.paginate('commits/' + sourceSha + '/pulls', {}, null), []);
+  assert.deepEqual(await client.get.paginate(`commits/${sourceSha}/pulls`, {}, null), []);
   await assert.rejects(client.get.paginate('https://evil.example/upload', {}, null), /Unexpected GitHub task proof API endpoint/);
   assert.deepEqual(
     await client.paginate('/repos/yohn-jp/codexia/actions/workflows/7/runs', { head_sha: sourceSha, event: 'push' }, 'workflow_runs'),
@@ -112,7 +112,7 @@ test('task proof Octokit client blocks arbitrary file data and destinations with
     'actions/workflows/7/runs?head_sha=../private&event=push&per_page=100&page=1',
     'actions/runs/0',
     'pulls/1/merge',
-    'commits/' + sourceSha + '/pulls?per_page=100&page=1&secret=extra',
+    `commits/${sourceSha}/pulls?per_page=100&page=1&secret=extra`,
   ])
     await assert.rejects(client.get(path), /Unexpected GitHub task proof API endpoint/);
   assert.equal(calls, 0);
@@ -614,7 +614,7 @@ test('a partial rerun certifies reused coverage from its original successful pro
     const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
     await writer.add(isPlan ? 'ci-plan.json' : 'report.json', new TextReader(JSON.stringify(content)));
     const bytes = await writer.close();
-    artifact.digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+    artifact.digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
     artifact.size_in_bytes = bytes.length;
     archives.set(artifact.id, bytes);
   }
@@ -623,7 +623,7 @@ test('a partial rerun certifies reused coverage from its original successful pro
     const { hostname, pathname } = new URL(String(url));
     if (hostname === 'storage.example') return new Response(archives.get(Number(pathname.slice(1))));
     const artifactId = pathname.match(/\/actions\/artifacts\/(\d+)\/zip$/u)?.[1];
-    if (artifactId) return new Response(null, { status: 302, headers: { location: 'https://storage.example/' + artifactId } });
+    if (artifactId) return new Response(null, { status: 302, headers: { location: `https://storage.example/${artifactId}` } });
     return requestMetadata(url, options);
   };
   const current = { ...evidence.run, id: 600, event: 'pull_request', head_sha: candidateSha };

@@ -84,7 +84,7 @@ function fixture() {
   }
   mkdirSync(join(site, 'security'), { recursive: true });
   for (const name of ['index.html', 'app.mjs', 'api.mjs', 'security.css']) {
-    copyFileSync(new URL('../code-scanning-pages/site/' + name, import.meta.url), join(site, 'security', name));
+    copyFileSync(new URL(`../code-scanning-pages/site/${name}`, import.meta.url), join(site, 'security', name));
   }
   mkdirSync(join(site, 'architecture', 'svg'), { recursive: true });
   put(join(site, 'architecture', 'atlas.css'), '');
@@ -160,7 +160,7 @@ test('generates and verifies sitemap, SHA landing pages and review integrity aft
     assert.deepEqual(verify(site, origin).routes, 11);
     put(
       join(site, 'reviews', sha, 'index.html'),
-      readFileSync(join(site, 'reviews', sha, 'index.html'), 'utf8') + '<nav>Shared navigation</nav>',
+      `${readFileSync(join(site, 'reviews', sha, 'index.html'), 'utf8')}<nav>Shared navigation</nav>`,
     );
     assert.throws(() => verify(site, origin), /Output (?:size|digest) mismatch/u);
     assert.deepEqual(finalize(site, origin), { finalizedReviews: 1 });
@@ -191,7 +191,7 @@ test('rejects sitemap drift, invalid origins, missing internal links and hash ta
     put(join(site, 'audit', 'index.html'), `<a href="../manifest.json#missing-${sha}">bad fragment</a>`);
     assert.throws(() => verify(site, origin), /fragment target is missing/u);
     put(join(site, 'audit', 'index.html'), `<tr id="sha-${sha}"></tr>`);
-    put(join(site, 'index.html'), readFileSync(join(site, 'index.html'), 'utf8') + '<a href="missing.html">bad link</a>');
+    put(join(site, 'index.html'), `${readFileSync(join(site, 'index.html'), 'utf8')}<a href="missing.html">bad link</a>`);
     assert.throws(() => verify(site, origin), /Broken internal link/u);
   } finally {
     cleanup(site);
@@ -261,7 +261,7 @@ test('rejects credential-like values and symlinked publication files', () => {
   const site = fixture();
   try {
     generate(site, sha, origin);
-    put(join(site, 'ci', 'leak.txt'), 'ghp_' + 'A'.repeat(40));
+    put(join(site, 'ci', 'leak.txt'), `ghp_${'A'.repeat(40)}`);
     assert.throws(() => verify(site, origin), /Credential-like value/u);
     unlinkSync(join(site, 'ci', 'leak.txt'));
     symlinkSync(join(site, 'manifest.json'), join(site, 'ci', 'redirect.json'));
@@ -281,7 +281,7 @@ test('review finalization rejects symlinked files before updating integrity meta
       ['index.html', /Review index is not a regular file/u],
     ]) {
       const path = join(folder, name);
-      const original = join(site, name + '.original');
+      const original = join(site, `${name}.original`);
       renameSync(path, original);
       const bytes = readFileSync(original);
       symlinkSync(original, path);

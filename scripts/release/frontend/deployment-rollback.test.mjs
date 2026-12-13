@@ -7,7 +7,7 @@ import { assertSingleDeployment, frontendPublicationContext, reconcileFrontendDe
 
 const previous = { deploymentId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', versionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' };
 const candidate = { deploymentId: 'cccccccc-cccc-cccc-cccc-cccccccccccc', versionId: 'dddddddd-dddd-dddd-dddd-dddddddddddd' };
-const expectedTag = 'frontend-' + 'e'.repeat(64);
+const expectedTag = `frontend-${'e'.repeat(64)}`;
 const cloudflareTarget = {
   accountId: 'a'.repeat(32),
   zoneId: 'b'.repeat(32),
@@ -22,21 +22,21 @@ const cloudflareTarget = {
 function publicationEnvironment(owner, ownerId, repositoryId, hostname) {
   const sshHostname = `ssh-${hostname}`;
   return {
-    GITHUB_REPOSITORY: owner + '/codexia',
+    GITHUB_REPOSITORY: `${owner}/codexia`,
     GITHUB_REPOSITORY_OWNER_ID: ownerId,
     GITHUB_REPOSITORY_ID: repositoryId,
     GITHUB_RUN_ID: '1234',
     GITHUB_RUN_ATTEMPT: '1',
     CODEXIA_SOURCE_SHA: 'a'.repeat(40),
-    CODEXIA_PUBLIC_ORIGIN: 'https://' + hostname,
+    CODEXIA_PUBLIC_ORIGIN: `https://${hostname}`,
     CODEXIA_MANAGEMENT_HOSTNAME: sshHostname,
     CODEXIA_DEPLOYMENT_CONFIG_IDENTITY: 'd'.repeat(64),
     CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: JSON.stringify({
       ...cloudflareTarget,
-      repository: owner + '/codexia',
+      repository: `${owner}/codexia`,
       repositoryId: Number(repositoryId),
       ownerId: Number(ownerId),
-      origin: 'https://' + hostname,
+      origin: `https://${hostname}`,
       sshHostname,
       configIdentity: 'd'.repeat(64),
     }),
@@ -125,7 +125,7 @@ test('frontend recovery refuses a rollback record from another repository or att
 
 test('frontend rollback accepts only a version proven to belong to this exact archive', () => {
   assert.equal(selectRollback(previous, candidate, expectedTag, expectedTag), 'rollback');
-  assert.throws(() => selectRollback(previous, candidate, 'frontend-' + 'f'.repeat(64), expectedTag), /different Worker version/u);
+  assert.throws(() => selectRollback(previous, candidate, `frontend-${'f'.repeat(64)}`, expectedTag), /different Worker version/u);
   assert.equal(selectRollback(previous, previous, null, expectedTag), 'unchanged');
 });
 

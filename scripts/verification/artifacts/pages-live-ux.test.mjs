@@ -109,10 +109,10 @@ test('[TEST-TRC-07-002] live Pages proof checks public response revision, route 
   urls.set('/codexia/requirements/manifest.json', manifestBytes);
   await assert.rejects(verifyLiveUx(base, sourceSha, get), /pack manifest digest/);
   await assert.rejects(verifyLiveUx(base, sourceSha, get, { ...expected, deploymentAttempt: 0 }), /deployment attempt/);
-  urls.set('/codexia/ux/snapshot.json', snapshot + ' ');
+  urls.set('/codexia/ux/snapshot.json', `${snapshot} `);
   await assert.rejects(verifyLiveUx(base, sourceSha, get, expected), /projection digest/);
   urls.set('/codexia/ux/snapshot.json', snapshot);
-  urls.set('/codexia/ux/', html + '<p>Older page</p>');
+  urls.set('/codexia/ux/', `${html}<p>Older page</p>`);
   await assert.rejects(verifyLiveUx(base, sourceSha, get, expected), /page digest/);
   urls.set('/codexia/ux/', html);
   urls.set('/codexia/requirements/traceability/traceability.json', JSON.stringify({ ...trace, sourceSha: 'b'.repeat(40) }));

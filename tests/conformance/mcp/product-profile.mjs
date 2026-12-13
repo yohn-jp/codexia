@@ -29,7 +29,7 @@ for (const [scenario, tool] of Object.entries({
   'tools-call-error': 'test_error_handling',
   'tools-call-with-progress': 'test_tool_with_progress',
 }))
-  rule(scenario, scenario, 'FAILURE', 'Failed: Tool ' + tool + ' not found');
+  rule(scenario, scenario, 'FAILURE', `Failed: Tool ${tool} not found`);
 for (const [id, error] of Object.entries({
   'sep-2575-server-rejects-undeclared-capability':
     "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list and the probe call did not exercise it (required for the undeclared-capability rejection)",
@@ -46,7 +46,7 @@ for (const [id, method] of Object.entries({
   'sep-2549-resources-list-caching-hints': 'resources/list',
   'sep-2549-resources-templates-list-caching-hints': 'resources/templates/list',
 }))
-  rule('caching', id, 'FAILURE', method + ' returned JSON-RPC error -32601: Method not found');
+  rule('caching', id, 'FAILURE', `${method} returned JSON-RPC error -32601: Method not found`);
 for (const [suffix, id, tool] of [
   ['basic-elicitation', 'elicitation-incomplete', 'elicitation'],
   ['basic-sampling', 'sampling-incomplete', 'sampling'],
@@ -57,10 +57,10 @@ for (const [suffix, id, tool] of [
   ['capability-check', 'respect-client-capabilities', 'capabilities'],
 ])
   rule(
-    'input-required-result-' + suffix,
-    'sep-2322-' + id,
+    `input-required-result-${suffix}`,
+    `sep-2322-${id}`,
     'FAILURE',
-    'JSON-RPC error: Tool test_input_required_result_' + tool + ' not found',
+    `JSON-RPC error: Tool test_input_required_result_${tool} not found`,
   );
 rule(
   'input-required-result-multi-round',

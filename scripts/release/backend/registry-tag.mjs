@@ -6,7 +6,7 @@ import { assertImageTagAbsent } from '../components/policy.mjs';
 
 export function assertBackendRegistryTag({ tag, sourceSha, repository, ref }) {
   assert.match(sourceSha ?? '', /^[a-f0-9]{40}$/u, 'Verified source SHA is invalid');
-  assert.ok(tag === 'sha-' + sourceSha || tag === 'sha-' + sourceSha + '-full', 'Registry lookup requires exact verified source SHA tag');
+  assert.ok(tag === `sha-${sourceSha}` || tag === `sha-${sourceSha}-full`, 'Registry lookup requires exact verified source SHA tag');
   deploymentRepository(repository);
   assert.equal(ref, 'refs/heads/main', 'GitHub ref mismatch');
 }
@@ -23,17 +23,17 @@ async function main() {
     token = process.env.GH_TOKEN;
   assert.ok(actor && token);
   const repository = backendImageName(actionsRepository().repository).slice('ghcr.io/'.length);
-  const auth = await fetch('https://ghcr.io/token?service=ghcr.io&scope=' + encodeURIComponent('repository:' + repository + ':pull'), {
-    headers: { Authorization: 'Basic ' + Buffer.from(actor + ':' + token).toString('base64') },
+  const auth = await fetch(`https://ghcr.io/token?service=ghcr.io&scope=${encodeURIComponent(`repository:${repository}:pull`)}`, {
+    headers: { Authorization: `Basic ${Buffer.from(`${actor}:${token}`).toString('base64')}` },
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
   });
-  if (!auth.ok) throw Error('Registry authentication failed: HTTP ' + auth.status);
+  if (!auth.ok) throw Error(`Registry authentication failed: HTTP ${auth.status}`);
   const credentials = await auth.json();
   assert.ok(typeof credentials?.token === 'string' && credentials.token);
-  const response = await fetch('https://ghcr.io/v2/' + repository + '/manifests/' + encodeURIComponent(tag), {
+  const response = await fetch(`https://ghcr.io/v2/${repository}/manifests/${encodeURIComponent(tag)}`, {
     headers: {
-      Authorization: 'Bearer ' + credentials.token,
+      Authorization: `Bearer ${credentials.token}`,
       Accept:
         'application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json',
     },

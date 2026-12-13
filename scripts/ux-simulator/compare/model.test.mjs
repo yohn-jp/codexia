@@ -41,7 +41,7 @@ test('same-source comparison keeps an extracted screen distinct from execution p
 test('verified structured operands reject schema, digest, repository and duplicate identities', async () => {
   const input = await operand(snapshot());
   assert.equal((await validateOperand(input)).sourceSha, sha);
-  await assert.rejects(validateOperand({ ...input, raw: input.raw + ' ' }), /digest/);
+  await assert.rejects(validateOperand({ ...input, raw: `${input.raw} ` }), /digest/);
   await assert.rejects(validateOperand({ ...input, manifest: { ...input.manifest, schemaVersion: 1 } }), /schema/);
   await assert.rejects(validateOperand(await operand({ ...snapshot(), repository: 'elsewhere/codexia' })), /repository/);
   const data = snapshot();

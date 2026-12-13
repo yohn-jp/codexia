@@ -292,7 +292,7 @@ export class JobHistoryStore {
       );
       if (started.rows[0]) return jobEvent(decodeJobRow(started.rows[0]).job);
       const current = await findJob(database, id, JOB_META_SQL);
-      if (!current || current.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
+      if (current?.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (current.job.status === 'running') return jobEvent(current.job);
       throw new JobHistoryError('job_lifecycle_conflict', 'A finished domain job cannot start again');
     });
@@ -322,7 +322,7 @@ export class JobHistoryStore {
         };
       }
       const current = await findJob(database, id, JOB_META_SQL);
-      if (!current || current.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
+      if (current?.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (current.job.status !== 'running')
         throw new JobHistoryError('job_lifecycle_conflict', 'Only a running domain job can report progress');
       return null;
@@ -334,7 +334,7 @@ export class JobHistoryStore {
     return this.exclusive(async client => {
       // FOR UPDATE: progress and running updates are lock-free single statements, so the finish holds the row from read to commit.
       const current = await findJob(client, id, JOB_ROW_SQL, true);
-      if (!current || current.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
+      if (current?.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (isFinalStatus(current.job.status)) {
         const expected = domainResultJob(current.job, result);
         if (!sameJson(expected, current.job))

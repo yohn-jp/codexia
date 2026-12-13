@@ -53,7 +53,7 @@ test('actual c8 remaps executed and unexecuted lines from a generated file absen
     writeFileSync(path.join(checkout, source), ts);
     writeFileSync(path.join(producer, generated), js);
     writeFileSync(
-      path.join(producer, generated + '.map'),
+      path.join(producer, `${generated}.map`),
       JSON.stringify({
         version: 3,
         file: 'choose.js',
@@ -87,7 +87,7 @@ test('actual c8 remaps executed and unexecuted lines from a generated file absen
     const lines = sanitized.toString('utf8').split('\n');
     assert.deepEqual(
       lines.filter(line => line.startsWith('SF:')),
-      ['SF:' + source],
+      [`SF:${source}`],
     );
     assert.ok(lines.includes('DA:3,1'), 'the taken return line must have exactly one hit');
     assert.ok(lines.includes('DA:5,0'), 'the untaken return line must have zero hits');

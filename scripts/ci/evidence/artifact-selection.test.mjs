@@ -217,7 +217,7 @@ test('partial rerun resolves a carried-over producer to its original execution a
   const resolved = await resolveProducerJobAttempts(
     [carried, fresh, failed],
     run,
-    (runId, attempt) => request.paginate('actions/runs/' + runId + '/attempts/' + attempt + '/jobs', {}, 'jobs'),
+    (runId, attempt) => request.paginate(`actions/runs/${runId}/attempts/${attempt}/jobs`, {}, 'jobs'),
     ['build-core', 'build-full', 'oci-core'],
   );
   assert.deepEqual(

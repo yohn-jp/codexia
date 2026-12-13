@@ -25,7 +25,7 @@ export function installNativeSelectCspCompatibility(doc: Document): void {
       const template = Reflect.apply(nativeCreateElement, doc, ["template"]) as HTMLTemplateElement;
       template.innerHTML = "<select></select>";
       const select = template.content.firstElementChild;
-      if (!select || select.localName !== "select" || select.namespaceURI !== XHTML_NAMESPACE) {
+      if (select?.localName !== "select" || select.namespaceURI !== XHTML_NAMESPACE) {
         throw new Error("Could not create a native select from the static HTML template.");
       }
       return doc.adoptNode(select) as HTMLSelectElement;

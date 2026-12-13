@@ -23,7 +23,7 @@ import type { MorphologyAnalysis, Token } from '@codexia/module-nlp';
 import { NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_TOKENIZER_CAPABILITY, type NlpTokenizerCapability } from '@codexia/module-nlp';
 import type { StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
-import { runSpeakerPipeline, type SpeakerPipelineInput, type SpeakerPipelineResult } from './algorithms/pipeline.js';
+import { type SpeakerPipelineInput, type SpeakerPipelineResult } from './algorithms/pipeline.js';
 import { hashDialogueText, type SpeakerAttribution, type SpeakerOverride } from './algorithms/speakerAttribution.js';
 import { parseSpeakerCorrections, type SpeakerCorrectionRecord } from './algorithms/speakerCorrectionLog.js';
 import type { SpeakerEvalReport } from './algorithms/speakerEval.js';

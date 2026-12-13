@@ -490,10 +490,10 @@ describe('Ansible stage contract', () => {
     const site = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/site.yml'), 'utf8');
     const accepted = /codexia_stage in \[([^\]]+)\]\n/u
       .exec(
-        site
+        `${site
           .split('\n')
           .filter(line => line.includes("'inspect', 'bootstrap'"))
-          .join('\n') + '\n',
+          .join('\n')}\n`,
       )[1]
       .split(',')
       .map(item => item.trim().replaceAll("'", ''))

@@ -36,4 +36,4 @@ report.observations.continuityPolicy.push({
 });
 report.updatedAt = new Date().toISOString();
 // Only write after all checks pass. Real host test failures never become PASS.
-writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });

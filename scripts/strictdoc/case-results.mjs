@@ -7,12 +7,12 @@ export default async function* reportCases(events) {
     let result = type === 'test:pass' ? 'PASSED' : 'FAILED';
     if (Object.hasOwn(data, 'skip') && data.skip !== false) result = 'SKIPPED';
     else if (Object.hasOwn(data, 'todo') && data.todo !== false) result = 'TODO';
-    yield JSON.stringify({
+    yield `${JSON.stringify({
       name: data.name,
       file: path.relative(process.cwd(), data.file).split(path.sep).join('/'),
       line: data.line,
       result,
-    }) + '\n';
+    })}\n`;
   }
 }
 

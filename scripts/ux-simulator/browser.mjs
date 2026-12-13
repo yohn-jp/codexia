@@ -55,8 +55,8 @@ let activeMode = 'expected';
 function ref(location, label = '根拠') {
   if (!location) return null;
   const path = location.path.split('/').map(encodeURIComponent).join('/');
-  const anchor = location.anchor ? '#' + encodeURIComponent(location.anchor) : location.line ? '#L' + location.line : '';
-  return h('a', { href: 'https://github.com/yohn-jp/codexia/blob/' + snapshot.sourceSha + '/' + path + anchor }, label);
+  const anchor = location.anchor ? `#${encodeURIComponent(location.anchor)}` : location.line ? `#L${location.line}` : '';
+  return h('a', { href: `https://github.com/yohn-jp/codexia/blob/${snapshot.sourceSha}/${path}${anchor}` }, label);
 }
 
 function showCompare(active) {
@@ -114,7 +114,7 @@ function changeMode(projection) {
     open(projection, platform, next.id);
   } else {
     activeMode = projection;
-    problem = 'この画面の' + modeLabels[projection] + 'は利用できません。カタログで対応状況を確認できます。';
+    problem = `この画面の${modeLabels[projection]}は利用できません。カタログで対応状況を確認できます。`;
     state = null;
     selectedControl = null;
     paint();
@@ -181,7 +181,7 @@ function paintStage() {
     ({ platform, platforms }) => (!platform || platform === state.platform) && (!platforms || platforms.includes(state.platform)),
   );
   const graphStates = platformStates.filter(
-    ({ id, screen }) => id === state.at || (state.projection === 'expected' ? id.startsWith(flow.id + '/') : flow.screens.includes(screen)),
+    ({ id, screen }) => id === state.at || (state.projection === 'expected' ? id.startsWith(`${flow.id}/`) : flow.screens.includes(screen)),
   );
   const stateLabels = new Map(platformStates.map(({ id, label }) => [id, label ?? id]));
   const stateLabel = id => stateLabels.get(id) ?? id ?? '遷移先未取得';
@@ -196,7 +196,7 @@ function paintStage() {
   replace(
     stage,
     h('p', { class: 'ux-source' }, [labels[state.platform], modeLabels[state.projection], flow.label].join(' · ')),
-    h('p', { class: 'ux-current-label' }, '現在の状態 · ' + state.history.filter(({ edge }) => edge).length + ' 回の遷移操作'),
+    h('p', { class: 'ux-current-label' }, `現在の状態 · ${state.history.filter(({ edge }) => edge).length} 回の遷移操作`),
     heading,
     h(
       'section',
@@ -235,19 +235,19 @@ function paintStage() {
                           ? button(edge.event ?? edge.id, () => apply(step(state, edge.id)), {
                               class: 'ux-route-event ux-route-action',
                               'aria-describedby': [
-                                'ux-route-target-' + edge.id,
-                                edge.condition && 'ux-route-condition-' + edge.id,
-                                'ux-route-evidence-' + edge.id,
+                                `ux-route-target-${edge.id}`,
+                                edge.condition && `ux-route-condition-${edge.id}`,
+                                `ux-route-evidence-${edge.id}`,
                               ]
                                 .filter(Boolean)
                                 .join(' '),
                             })
                           : h('span', { class: 'ux-route-event' }, edge.event ?? edge.id),
                         h('span', { 'aria-hidden': 'true', class: 'ux-route-arrow' }, '→'),
-                        h('span', { id: 'ux-route-target-' + edge.id }, '遷移先: ' + stateLabel(edge.to)),
+                        h('span', { id: `ux-route-target-${edge.id}` }, `遷移先: ${stateLabel(edge.to)}`),
                         edge.condition &&
-                          h('small', { id: 'ux-route-condition-' + edge.id, class: 'ux-route-condition' }, '条件: ' + edge.condition),
-                        h('small', { id: 'ux-route-evidence-' + edge.id, class: 'ux-route-evidence' }, edgeEvidence(edge)),
+                          h('small', { id: `ux-route-condition-${edge.id}`, class: 'ux-route-condition' }, `条件: ${edge.condition}`),
+                        h('small', { id: `ux-route-evidence-${edge.id}`, class: 'ux-route-evidence' }, edgeEvidence(edge)),
                       ),
                     ),
                   )
@@ -275,7 +275,7 @@ function paintStage() {
               h(
                 'li',
                 {},
-                button(control.id + '　' + (control.label ?? control.role ?? ''), () => {
+                button(`${control.id}　${control.label ?? control.role ?? ''}`, () => {
                   selectedControl = control;
                   paintInspector();
                   inspector.open = true;
@@ -291,13 +291,13 @@ function paintStage() {
       { class: 'actions' },
       button('一つ戻る', () => apply(back(state)), { disabled: !state.stack.length }),
       linked &&
-        button('参照先 ' + item.linkedScreen + ' の図', () =>
+        button(`参照先 ${item.linkedScreen} の図`, () =>
           apply(visit(state, linked.platforms.includes(state.platform) ? state.platform : linked.platforms[0], linked.id)),
         ),
     ),
     linked &&
       !linked.platforms.includes(state.platform) &&
-      h('p', { class: 'ux-source' }, '外部画面の根拠を参照 · ' + labels[linked.platforms[0]]),
+      h('p', { class: 'ux-source' }, `外部画面の根拠を参照 · ${labels[linked.platforms[0]]}`),
   );
   const map = stage.querySelector('.ux-route-scroll');
   const selectedState = map?.querySelector('[aria-current="step"]');
@@ -345,8 +345,8 @@ function paintInspector() {
         h('h3', {}, selectedControl.id),
         h('p', {}, selectedControl.label),
         h('p', {}, selectedControl.prerequisite ?? selectedControl.handler ?? '条件未抽出'),
-        selectedControl.success && h('p', {}, '正常経路　' + selectedControl.success),
-        selectedControl.recovery && h('p', {}, '復帰　' + selectedControl.recovery),
+        selectedControl.success && h('p', {}, `正常経路　${selectedControl.success}`),
+        selectedControl.recovery && h('p', {}, `復帰　${selectedControl.recovery}`),
         ...(selectedControl.references ?? []).map(reference => h('p', {}, ref(reference, reference.label))),
         ref(selectedControl.source),
       ),
@@ -369,7 +369,7 @@ function paintInspector() {
               h(
                 'li',
                 {},
-                h('div', {}, entry.from + ' → ' + entry.to),
+                h('div', {}, `${entry.from} → ${entry.to}`),
                 h(
                   'small',
                   {},
@@ -502,7 +502,7 @@ function paintCatalog() {
                     snapshot.expected.states
                       .filter(
                         ({ id, platforms }) =>
-                          id.startsWith(flow.id + '/') && (!platform.value || !platforms || platforms.includes(platform.value)),
+                          id.startsWith(`${flow.id}/`) && (!platform.value || !platforms || platforms.includes(platform.value)),
                       )
                       .map(node => {
                         const available = node.platforms ?? flow.platforms;
@@ -528,7 +528,7 @@ function paintCatalog() {
         {},
         snapshot.expected.journeys
           .filter(matches)
-          .map(journey => h('li', {}, h('strong', {}, journey.label + ' '), journey.summary, ' ', ref(journey.source))),
+          .map(journey => h('li', {}, h('strong', {}, `${journey.label} `), journey.summary, ' ', ref(journey.source))),
       ),
     ),
     h('h2', {}, '画面と操作の対応'),
@@ -536,7 +536,7 @@ function paintCatalog() {
       h(
         'details',
         { class: 'ux-screen-details' },
-        h('summary', {}, screen.id + ' · ' + screen.purpose),
+        h('summary', {}, `${screen.id} · ${screen.purpose}`),
         coverage(status(screen.id)),
         ref(screen.source, '設計正本'),
         h(
@@ -544,7 +544,7 @@ function paintCatalog() {
           {},
           controls
             .filter(({ screen: id }) => id === screen.id)
-            .map(control => h('li', {}, control.id + ' ' + control.label, coverage(status(control.id)))),
+            .map(control => h('li', {}, `${control.id} ${control.label}`, coverage(status(control.id)))),
         ),
       ),
     ),

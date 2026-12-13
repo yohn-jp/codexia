@@ -89,5 +89,5 @@ export async function readTextFile(reader: SnapshotReader, path: string): Promis
 }
 
 export function stableJson(value: unknown): string {
-  return JSON.stringify(value, null, 2) + "\n";
+  return `${JSON.stringify(value, null, 2)}\n`;
 }

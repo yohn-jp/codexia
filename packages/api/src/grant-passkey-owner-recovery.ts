@@ -13,7 +13,7 @@ async function main(): Promise<void> {
   try {
     await assertAuthMigrationDatabaseIdentity(runtime.pool);
     const result = await runtime.createPasskeyOwnerRecoveryGrant();
-    process.stdout.write(JSON.stringify({
+    process.stdout.write(`${JSON.stringify({
       recoveryToken: result.token,
       expiresInSeconds: result.expiresInSeconds,
       ownerId: result.ownerId,
@@ -22,7 +22,7 @@ async function main(): Promise<void> {
       accessGrantsRevoked: result.accessGrantsRevoked,
       refreshGrantsRevoked: result.refreshGrantsRevoked,
       setupPath: "/passkey",
-    }) + "\n");
+    })}\n`);
   } finally {
     await runtime.pool.end();
   }

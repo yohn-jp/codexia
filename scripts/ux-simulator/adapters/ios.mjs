@@ -1,9 +1,9 @@
 const appRoot = 'ios/CodexiaApp/Sources';
 const editorRoot = 'ios/CodexiaEditor/Sources';
-const appPath = appRoot + '/CodexiaApp.swift';
-const authoringPath = editorRoot + '/CodexiaEditor/AuthoringView.swift';
-const statePath = editorRoot + '/CodexiaEditor/EditorState.swift';
-const editorPath = editorRoot + '/CodexiaEditor/ManuscriptEditor.swift';
+const appPath = `${appRoot}/CodexiaApp.swift`;
+const authoringPath = `${editorRoot}/CodexiaEditor/AuthoringView.swift`;
+const statePath = `${editorRoot}/CodexiaEditor/EditorState.swift`;
+const editorPath = `${editorRoot}/CodexiaEditor/ManuscriptEditor.swift`;
 
 const screenIDs = new Map([
   ['library', 'LIB-01'],
@@ -115,7 +115,7 @@ function regionsFor(body) {
     const role = roleForContainer(match[1]);
     const count = (seen.get(role) ?? 0) + 1;
     seen.set(role, count);
-    regions.push({ id: role + '-' + count, role });
+    regions.push({ id: `${role}-${count}`, role });
   }
   if (/\.sheet\s*\(/.test(body)) regions.push({ id: 'sheet', role: 'sheet' });
   if (/\.alert\s*\(/.test(body)) regions.push({ id: 'alert', role: 'alert' });
@@ -230,8 +230,8 @@ function extractTransitions(source, app, authoring, state, editor, controlIds) {
       const marker = body
         .slice(match.index + match[0].length, match.index + match[0].length + 100)
         .match(/\.accessibilityIdentifier\("(CTRL-[A-Z]+-\d{2}\.[A-Z])"\)/)?.[1];
-      const id = 'ios.nav.' + name.replace(/View$/, '').toLowerCase() + '.' + destination.replace(/View$/, '').toLowerCase();
-      addTransition(transitions, source, appPath, id, from, to, 'open:' + match[1], match[0], {
+      const id = `ios.nav.${name.replace(/View$/, '').toLowerCase()}.${destination.replace(/View$/, '').toLowerCase()}`;
+      addTransition(transitions, source, appPath, id, from, to, `open:${match[1]}`, match[0], {
         ...(marker ? { control: marker.slice(5) } : {}),
         screen: from,
       });
@@ -268,12 +268,12 @@ function extractTransitions(source, app, authoring, state, editor, controlIds) {
       const to = referenceTarget[name];
       if (!to) continue;
       const control = name === 'reading' && controlIds.has('WRT-01.B') ? 'WRT-01.B' : undefined;
-      addTransition(transitions, source, authoringPath, 'ios.sheet.open.' + name, 'WRT-01', to, 'selectReference:' + name, sheetNeedle, {
+      addTransition(transitions, source, authoringPath, `ios.sheet.open.${name}`, 'WRT-01', to, `selectReference:${name}`, sheetNeedle, {
         ...(control ? { control } : {}),
         screen: 'WRT-01',
       });
       const dismiss = 'Button("閉じる") { reference = nil }';
-      addTransition(transitions, source, authoringPath, 'ios.sheet.dismiss.' + name, to, 'WRT-01', 'dismissReference', dismiss, {
+      addTransition(transitions, source, authoringPath, `ios.sheet.dismiss.${name}`, to, 'WRT-01', 'dismissReference', dismiss, {
         screen: to,
       });
     }
@@ -298,7 +298,7 @@ function extractTransitions(source, app, authoring, state, editor, controlIds) {
 
   for (const match of state.matchAll(/\bfunc\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
     const signature = match[0];
-    addTransition(transitions, source, statePath, 'ios.state.EditorState.' + match[1], 'EditorState', 'EditorState', match[1], signature);
+    addTransition(transitions, source, statePath, `ios.state.EditorState.${match[1]}`, 'EditorState', 'EditorState', match[1], signature);
   }
   for (const match of editor.matchAll(/\bpublic\s+func\s+(textViewDid[A-Za-z]+)\s*\(/g)) {
     const signature = match[0];
@@ -306,7 +306,7 @@ function extractTransitions(source, app, authoring, state, editor, controlIds) {
       transitions,
       source,
       editorPath,
-      'ios.editor.callback.' + match[1],
+      `ios.editor.callback.${match[1]}`,
       'ManuscriptEditor',
       'EditorState',
       match[1],
@@ -338,8 +338,8 @@ export function project(source) {
     .list('ios')
     .filter(path => path.endsWith('.swift'))
     .sort();
-  const appFiles = iosFiles.filter(path => path.startsWith(appRoot + '/'));
-  const editorFiles = iosFiles.filter(path => path.startsWith(editorRoot + '/'));
+  const appFiles = iosFiles.filter(path => path.startsWith(`${appRoot}/`));
+  const editorFiles = iosFiles.filter(path => path.startsWith(`${editorRoot}/`));
   const allFiles = [...appFiles, ...editorFiles];
   const textByPath = new Map(allFiles.map(path => [path, sourceText(source, path)]));
   const structsByFile = new Map(allFiles.map(path => [path, viewStructs(textByPath.get(path))]));

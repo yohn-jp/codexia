@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -217,7 +217,7 @@ const sizeLimit = name => {
 export function readReleaseDirectory(directory) {
   assertAbsolute(directory, 'Release directory');
   const info = fs.lstatSync(directory, { throwIfNoEntry: false });
-  if (!info || !info.isDirectory()) fail('RELEASE_SOURCE_INVALID', 'Release の取得元がディレクトリではない');
+  if (!info?.isDirectory()) fail('RELEASE_SOURCE_INVALID', 'Release の取得元がディレクトリではない');
   const files = new Map();
   for (const name of fs.readdirSync(directory)) {
     if (!FILE_NAME.test(name)) fail('RELEASE_FILE_INVALID', 'Release に想定外の名前のファイルがある');

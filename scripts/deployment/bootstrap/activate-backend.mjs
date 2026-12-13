@@ -133,7 +133,7 @@ async function main(stage, env) {
           },
         });
   const name = recovery ? 'codexia-recovery-activation.json' : adoption ? 'codexia-adopt-activation.json' : 'codexia-first-activation.json';
-  await writeFile(join(env.RUNNER_TEMP, name), JSON.stringify(recovery || adoption ? { ...evidence, authSchemaQuery } : evidence) + '\n', {
+  await writeFile(join(env.RUNNER_TEMP, name), `${JSON.stringify(recovery || adoption ? { ...evidence, authSchemaQuery } : evidence)}\n`, {
     flag: 'wx',
     mode: 0o600,
   });

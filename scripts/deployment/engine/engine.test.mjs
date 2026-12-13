@@ -279,7 +279,7 @@ function serviceHome() {
 test('State credentials are verified before OpenTofu and the child environment is closed', () => {
   const { home, directory } = serviceHome();
   try {
-    const token = 'cf-' + 'x'.repeat(30);
+    const token = `cf-${'x'.repeat(30)}`;
     process.env.CLOUDFLARE_API_TOKEN = 'ambient';
     process.env.GITHUB_TOKEN = 'ambient';
     process.env.PGPASSWORD = 'ambient';
@@ -378,7 +378,7 @@ test('APT excludes both lock owners before mutation and neither path leaks the h
   `;
   // A real flock is acquired by each entry point; only the host's unrelated dpkg observation is substituted.
   const lockRecord = '1: POSIX  ADVISORY  WRITE  449 08:20:1234 0 EOF\n';
-  const preload = 'data:text/javascript,' + encodeURIComponent(fixture(lockRecord));
+  const preload = `data:text/javascript,${encodeURIComponent(fixture(lockRecord))}`;
   const run = (...args) =>
     spawnSync(process.execPath, ['--import', preload, ...args], {
       encoding: 'utf8',

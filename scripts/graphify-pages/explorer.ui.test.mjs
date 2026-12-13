@@ -256,7 +256,7 @@ test('Graphify explorer supports desktop, 320px, keyboard, deep links and covera
       return media;
     };
   });
-  await page.goto((await serveFixture(fixture, t)) + '?file=packages/a.ts', { waitUntil: 'domcontentloaded' });
+  await page.goto(`${await serveFixture(fixture, t)}?file=packages/a.ts`, { waitUntil: 'domcontentloaded' });
   assert.equal(await page.locator('#selected-path').textContent(), 'packages/a.ts');
   assert.equal(await page.locator('#graph-target').inputValue(), '');
   await page.locator('#graph-target').selectOption('a-symbol');
@@ -436,7 +436,7 @@ test('Graphify neighbor graph caps dense directions and preserves the chosen lim
     files,
   };
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto((await serveFixture(graphFixture, t)) + '?file=' + encodeURIComponent(rootPath), { waitUntil: 'domcontentloaded' });
+  await page.goto(`${await serveFixture(graphFixture, t)}?file=${encodeURIComponent(rootPath)}`, { waitUntil: 'domcontentloaded' });
   assert.equal(await page.locator('#neighbor-graph .node.in').count(), 8);
   assert.equal(await page.locator('#neighbor-graph .node.out').count(), 4);
   assert.match(await page.locator('#graph-limit-summary').innerText(), /参照元 8\/12/);
@@ -513,20 +513,20 @@ test('Graphify explorer pins selected files beyond the result cap and explains u
     },
     files: [...manyFiles, requested],
   };
-  await page.goto((await serveFixture(fullIndex, t)) + '?file=' + encodeURIComponent(requested.path));
+  await page.goto(`${await serveFixture(fullIndex, t)}?file=${encodeURIComponent(requested.path)}`);
   assert.equal(await page.locator('#selected-path').textContent(), requested.path);
   assert.equal(await page.locator('#file-list .file-button[aria-current="true"]').count(), 1);
   assert.equal(await page.locator('#file-list .file-button:not(.unavailable)').count(), 200);
   assert.match(await page.locator('#file-count').innerText(), /選択中の項目を含む/);
 
-  await page.goto((await serveFixture(fixture, t)) + '?file=' + encodeURIComponent('.github/dependabot.yml'));
+  await page.goto(`${await serveFixture(fixture, t)}?file=${encodeURIComponent('.github/dependabot.yml')}`);
   assert.equal(await page.locator('#selected-path').textContent(), '.github/dependabot.yml');
   assert.equal(await page.locator('#file-list .file-button[aria-current="true"]').isDisabled(), false);
   assert.match(await page.locator('#file-list .file-button[aria-current="true"]').innerText(), /索引にありません/);
   assert.match(await page.locator('#page-status').innerText(), /Graphifyの索引にありません/);
   await page.reload();
   assert.equal(await page.locator('#selected-path').textContent(), '.github/dependabot.yml');
-  await page.goto((await serveFixture(fixture, t)) + '?file=packages%2Fa.ts&symbol=missing-symbol');
+  await page.goto(`${await serveFixture(fixture, t)}?file=packages%2Fa.ts&symbol=missing-symbol`);
   assert.match(await page.locator('#page-status').innerText(), /指定シンボル ID/);
 });
 
@@ -551,7 +551,7 @@ test('mobile collapse check rejects a missing media-query event', {
       return media;
     };
   });
-  await page.goto((await serveFixture(fixture, t)) + '?file=packages/a.ts');
+  await page.goto(`${await serveFixture(fixture, t)}?file=packages/a.ts`);
   await page.setViewportSize({ width: 320, height: 800 });
   await assert.rejects(
     page.waitForFunction(() => !document.querySelector('#file-explorer').open, null, { timeout: 300 }),

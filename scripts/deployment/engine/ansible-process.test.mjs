@@ -289,7 +289,7 @@ test(
           cwd: root,
           env: closed,
           readOnly: true,
-          args: ['-i', inventory, 'deploy/ansible/preflight-observe.yml', '--extra-vars', '@' + vars],
+          args: ['-i', inventory, 'deploy/ansible/preflight-observe.yml', '--extra-vars', `@${vars}`],
         }),
         error => {
           assert.equal(error.diagnostic.task, 'Require a single pinned target and controller output');

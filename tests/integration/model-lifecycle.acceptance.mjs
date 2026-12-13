@@ -36,7 +36,7 @@ function writeText(files, path, content) {
   files[path] = content;
 }
 function writeYaml(files, path, value) {
-  writeText(files, path, JSON.stringify(value) + '\n');
+  writeText(files, path, `${JSON.stringify(value)}\n`);
 }
 async function createSyntheticFixture() {
   const seed = {};

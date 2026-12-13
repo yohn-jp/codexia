@@ -10,7 +10,7 @@ assert.match(sha ?? '', /^[a-f0-9]{40}$/u);
 const evidence = path.resolve(process.env.PRODUCT_SITE_EVIDENCE ?? 'test-results/product-site');
 await mkdir(evidence, { recursive: true });
 const base = 'http://127.0.0.1:18766';
-const site = base + '/codexia/';
+const site = `${base}/codexia/`;
 const child = spawn(
   'edge/frontend/node_modules/.bin/wrangler',
   ['dev', '--config', 'edge/product-site/wrangler.jsonc', '--local', '--ip', '127.0.0.1', '--port', '18766'],
@@ -28,7 +28,7 @@ try {
   let ready = false;
   while (Date.now() < deadline) {
     if (launchError) throw launchError;
-    if (child.exitCode !== null) throw new Error('Wrangler exited before readiness: ' + child.exitCode);
+    if (child.exitCode !== null) throw new Error(`Wrangler exited before readiness: ${child.exitCode}`);
     const response = await fetch(site, { signal: AbortSignal.timeout(1000) }).catch(() => null);
     if (response?.ok) {
       ready = true;
@@ -41,8 +41,8 @@ try {
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-security-policy') ?? '', /script-src 'self'/u);
   assert.match(response.headers.get('content-security-policy') ?? '', /connect-src 'none'/u);
-  assert.match(await response.text(), new RegExp('<meta name="codexia-source" content="' + sha + '">'));
-  const slash = await fetch(base + '/codexia', { redirect: 'manual' });
+  assert.match(await response.text(), new RegExp(`<meta name="codexia-source" content="${sha}">`));
+  const slash = await fetch(`${base}/codexia`, { redirect: 'manual' });
   assert.ok([301, 302, 307, 308].includes(slash.status), 'Canonical slash redirect');
   assert.equal(new URL(slash.headers.get('location'), base).pathname, '/codexia/');
   for (const route of ['/codexia/no-such.js', '/other-product/', '/']) {
@@ -51,7 +51,7 @@ try {
   for (const file of ['site.css', 'site.js', 'favicon.svg']) {
     const asset = await fetch(site + file);
     assert.equal(asset.status, 200, file);
-    assert.deepEqual(Buffer.from(await asset.arrayBuffer()), await readFile('edge/product-site/dist/codexia/' + file));
+    assert.deepEqual(Buffer.from(await asset.arrayBuffer()), await readFile(`edge/product-site/dist/codexia/${file}`));
   }
 
   browser = await chromium.launch({ headless: true });
@@ -75,12 +75,12 @@ try {
       if (message.type() === 'error') errors.push(message.text());
     });
     page.on('request', request => {
-      if (!request.url().startsWith(base + '/')) external.push(request.url());
+      if (!request.url().startsWith(`${base}/`)) external.push(request.url());
     });
     const noOverflow = async label =>
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
-        name + ': ' + label + ' horizontal overflow',
+        `${name}: ${label} horizontal overflow`,
       );
 
     try {
@@ -92,8 +92,8 @@ try {
       await page.evaluate(() => document.activeElement?.blur());
       assert.match(await page.locator('h1').innerText(), /物語の脈絡を手放さない/);
       await noOverflow('hero');
-      await page.screenshot({ path: path.join(evidence, name + '-hero.png'), animations: 'disabled' });
-      await page.locator('#workspace-frame').screenshot({ path: path.join(evidence, name + '-workspace.png'), animations: 'disabled' });
+      await page.screenshot({ path: path.join(evidence, `${name}-hero.png`), animations: 'disabled' });
+      await page.locator('#workspace-frame').screenshot({ path: path.join(evidence, `${name}-workspace.png`), animations: 'disabled' });
       await page.locator('#tab-proposal').click();
       await page.locator('#btn-prop-approve').click();
       assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第3稿/);
@@ -113,8 +113,8 @@ try {
       assert.equal(await page.locator('#segment-pending-count').innerText(), '(2)');
       await noOverflow('after actions');
       const metrics = { source: sha };
-      assert.deepEqual(errors, [], name + ': browser exceptions');
-      assert.deepEqual(external, [], name + ': unexpected external traffic');
+      assert.deepEqual(errors, [], `${name}: browser exceptions`);
+      assert.deepEqual(external, [], `${name}: unexpected external traffic`);
       results.push({ name, width, height, reducedMotion, status: 'pass', metrics });
     } finally {
       await context.close();
@@ -148,7 +148,7 @@ try {
     await noJs.close();
   }
 } finally {
-  await writeFile(path.join(evidence, 'report.json'), JSON.stringify({ sha, results }, null, 2) + '\n');
+  await writeFile(path.join(evidence, 'report.json'), `${JSON.stringify({ sha, results }, null, 2)}\n`);
   if (browser) await browser.close();
   child.kill('SIGTERM');
 }

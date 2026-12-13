@@ -181,7 +181,7 @@ export class SnapshotIndexCache {
 
   private sourceFor(reader: SnapshotReader): DocumentSource {
     const source = this.makeSource(reader);
-    if (!source || source.version !== 1 || !source.snapshot || snapshotKey(source.snapshot) !== snapshotKey(reader.snapshot)) {
+    if (source?.version !== 1 || !source.snapshot || snapshotKey(source.snapshot) !== snapshotKey(reader.snapshot)) {
       throw Object.assign(new Error("Document source is not bound to the requested snapshot"), { code: "invalid_document_source" });
     }
     return source;
@@ -238,7 +238,7 @@ export class SnapshotIndexCache {
     checkAborted(signal);
     const repo = repositoryKey(snapshot);
     const previous = [...this.entries.values()].reverse().find((entry) => repositoryKey(entry.snapshot) === repo);
-    let documents = new Map(previous?.documents ?? []);
+    const documents = new Map(previous?.documents ?? []);
     let revisions: FileRevision[];
     let upserts: FileRevision[];
     if (previous) {

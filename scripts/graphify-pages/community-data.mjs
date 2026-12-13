@@ -18,14 +18,14 @@ export function projectCommunities(graph, index) {
     const cid = node?.community;
     if (!Number.isSafeInteger(cid) || cid < 0) continue;
     const name = label(node.community_name);
-    if (!groups.has(cid)) groups.set(cid, { id: cid, name: name || 'Community ' + cid, total: 0, members: [] });
+    if (!groups.has(cid)) groups.set(cid, { id: cid, name: name || `Community ${cid}`, total: 0, members: [] });
     const group = groups.get(cid);
     group.total++;
     const path = repositoryPath(node.source_file);
     const raw = identity(node.id);
     if (!indexed.has(path) || raw === null) continue;
     const id = nodes.length;
-    const candidate = path + '::' + raw;
+    const candidate = `${path}::${raw}`;
     const unique = occurrences.get(raw) === 1;
     const symbol = unique && indexed.get(path).has(candidate) ? candidate : null;
     nodes.push({ id, community: cid, label: label(node.label) || path.split('/').at(-1), path, symbol });
@@ -88,7 +88,7 @@ export function projectCommunities(graph, index) {
     }
     // Keep full path for the detail, but use a concise, source-derived map label.
     const context = group.context && group.context !== group.scope ? group.context.split('/').at(-1) : group.context;
-    group.displayName = context ? context + ' · ' + qualified : qualified;
+    group.displayName = context ? `${context} · ${qualified}` : qualified;
     group.members.sort((a, b) => nodes[a].path.localeCompare(nodes[b].path) || nodes[a].label.localeCompare(nodes[b].label) || a - b);
   }
   // A repeated basename/owner can still occur. Add snapshot-local IDs only
@@ -96,7 +96,7 @@ export function projectCommunities(graph, index) {
   const displayCounts = new Map();
   for (const group of ordered) displayCounts.set(group.displayName, (displayCounts.get(group.displayName) || 0) + 1);
   for (const group of ordered) {
-    if (displayCounts.get(group.displayName) > 1) group.displayName += ' (#' + group.id + ')';
+    if (displayCounts.get(group.displayName) > 1) group.displayName += ` (#${group.id})`;
   }
   return { sourceSha: index.sourceSha, groups: ordered, nodes, edges };
 }

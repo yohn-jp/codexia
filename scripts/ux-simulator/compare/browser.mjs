@@ -45,7 +45,7 @@ function ref(record, sha) {
   )
     return null;
   const destination =
-    'https://github.com/yohn-jp/codexia/blob/' + sha + '/' + path.split('/').map(encodeURIComponent).join('/') + '#L' + source.line;
+    `https://github.com/yohn-jp/codexia/blob/${sha}/${path.split('/').map(encodeURIComponent).join('/')}#L${source.line}`;
   return h('a', { href: destination }, '根拠');
 }
 
@@ -79,13 +79,13 @@ function loadOperand(legend, available, onChange, verifiedSnapshot) {
     'p',
     { role: 'status' },
     verifiedSnapshot
-      ? 'このビルドの検証済み投影 · ' + verifiedSnapshot.sourceSha
+      ? `このビルドの検証済み投影 · ${verifiedSnapshot.sourceSha}`
       : available
         ? '検証済みのビルド入力を読み込み中'
         : '比較元は未取得です。',
   );
-  const manifest = h('input', { type: 'file', accept: '.json,application/json', 'aria-label': legend + ' の manifest.json' });
-  const snapshot = h('input', { type: 'file', accept: '.json,application/json', 'aria-label': legend + ' の snapshot.json' });
+  const manifest = h('input', { type: 'file', accept: '.json,application/json', 'aria-label': `${legend} の manifest.json` });
+  const snapshot = h('input', { type: 'file', accept: '.json,application/json', 'aria-label': `${legend} の snapshot.json` });
   let generation = 0;
   async function accept(input, trusted) {
     const active = ++generation;
@@ -98,7 +98,7 @@ function loadOperand(legend, available, onChange, verifiedSnapshot) {
       }
       const value = await validateOperand(data);
       if (active !== generation) return;
-      status.textContent = (trusted ? 'ビルドで確認済み' : 'ファイルの SHA と整合性を確認 · 配布元は未確認') + ' · ' + value.sourceSha;
+      status.textContent = `${trusted ? 'ビルドで確認済み' : 'ファイルの SHA と整合性を確認 · 配布元は未確認'} · ${value.sourceSha}`;
       onChange(value);
     } catch {
       if (active === generation) status.textContent = '比較元を利用できません。版、形式、ダイジェストを確認してください。';
@@ -172,7 +172,7 @@ export function renderCompare(root, { snapshot, left, right, rightSnapshot } = {
       [JSON.stringify(row), labels[row.status ?? row.change]].join(' ').toLowerCase().includes(search),
     );
     resultStatus.textContent = rows.length
-      ? String(rows.length) + ' 件'
+      ? `${String(rows.length)} 件`
       : mode === 'design'
         ? '検索条件に一致する項目がありません。'
         : '表示条件に該当する差分はありません。';

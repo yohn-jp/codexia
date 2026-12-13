@@ -138,7 +138,7 @@ export function initialFrontendPublisher({ edge, observeEdge, producer, recordRe
 export function normalFrontendPublisher({ edge, observeEdge }) {
   return async ({ admitted }) => {
     const assets = await verifiedAssets(admitted);
-    const artifactDigest = 'sha256:' + admitted.frontend.archiveSha256;
+    const artifactDigest = `sha256:${admitted.frontend.archiveSha256}`;
     const observed = await observeEdge();
     assert.ok(
       observed?.backend && observed.deployment?.versionId,

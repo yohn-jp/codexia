@@ -7,7 +7,6 @@ import {
   type ChangeOperation,
   type FileRevision,
   type KnowledgeProjectionRef,
-  type MachineError,
   type ModuleAction,
   type ModuleActionContext,
   type SnapshotId,
@@ -727,7 +726,7 @@ async function runRewrite(
     model: 'codexia-rewrite-heuristics',
     modelVersion: 'source-heuristic-v1',
     moduleVersion: ASSISTANT_MODULE_VERSION,
-    promptVersion: CUSTOM_PROMPT_VERSIONS.rewrite + ':local-only-v1',
+    promptVersion: `${CUSTOM_PROMPT_VERSIONS.rewrite}:local-only-v1`,
     generatedAt: new Date().toISOString(),
     sourceRevisions,
   };
@@ -937,7 +936,7 @@ async function prepareContinuationContext(context: ModuleActionContext, input: C
   }
   const tokenTexts = new Set<string>([
     '\n\n',
-    ...(chapterSummary ? [String(chapterSummary.summaryLines instanceof Array ? chapterSummary.summaryLines.join('\n').trim() : '')] : []),
+    ...(chapterSummary ? [String(Array.isArray(chapterSummary.summaryLines) ? chapterSummary.summaryLines.join('\n').trim() : '')] : []),
     ...retrievalHits.map(hit => hit.text),
   ]);
   for (let count = 1; count <= Math.min(input.k, recentSentences.length); count += 1)

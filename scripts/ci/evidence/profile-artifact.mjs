@@ -35,7 +35,7 @@ export function profileRoots(profile) {
     ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'api', 'app'].includes(id),
   );
   const extra = profile === 'full' ? WORKSPACES.filter(({ path }) => path.startsWith('modules/')) : [];
-  return [...common, ...extra].map(({ path }) => path + '/dist').concat('profiles/' + profile + '/generated', clientDirectories);
+  return [...common, ...extra].map(({ path }) => `${path}/dist`).concat(`profiles/${profile}/generated`, clientDirectories);
 }
 
 const requiredEntries = profile => [
@@ -45,8 +45,8 @@ const requiredEntries = profile => [
   'packages/core/dist/index.js',
   'packages/persistence-postgres/dist/index.js',
   fastifySource,
-  ...clientDirectories.flatMap(dir => ['client.ts', 'client.operations.ts', 'schemas/index.ts'].map(entry => dir + '/' + entry)),
-  ...['server.mjs', 'browser.mjs', 'module-manifests.json'].map(file => 'profiles/' + profile + '/generated/' + file),
+  ...clientDirectories.flatMap(dir => ['client.ts', 'client.operations.ts', 'schemas/index.ts'].map(entry => `${dir}/${entry}`)),
+  ...['server.mjs', 'browser.mjs', 'module-manifests.json'].map(file => `profiles/${profile}/generated/${file}`),
 ];
 
 async function assertPlainAncestors(root, relative, { missing = false } = {}) {
@@ -58,7 +58,7 @@ async function assertPlainAncestors(root, relative, { missing = false } = {}) {
       throw error;
     });
     if (!info && missing) return;
-    assert.ok(info.isDirectory() && !info.isSymbolicLink(), 'Unsafe directory: ' + relative);
+    assert.ok(info.isDirectory() && !info.isSymbolicLink(), `Unsafe directory: ${relative}`);
   }
 }
 
@@ -66,9 +66,9 @@ export async function packProfile(root, identity) {
   const files = [];
   let total = 0;
   async function addFile(file) {
-    assert.ok(!/\.(node|so|dll|dylib|exe)$/iu.test(file), 'Native binary cannot be shared: ' + file);
+    assert.ok(!/\.(node|so|dll|dylib|exe)$/iu.test(file), `Native binary cannot be shared: ${file}`);
     const info = await lstat(path.join(root, file));
-    assert.ok(info.isFile() && !info.isSymbolicLink(), 'Nonregular build output: ' + file);
+    assert.ok(info.isFile() && !info.isSymbolicLink(), `Nonregular build output: ${file}`);
     assert.ok(info.size <= MAX_BYTES - total && files.length < MAX_FILES, 'Profile build exceeds bounds');
     const bytes = await readFile(path.join(root, file));
     total += bytes.length;
@@ -76,8 +76,8 @@ export async function packProfile(root, identity) {
   }
   async function visit(relative) {
     for (const item of (await readdir(path.join(root, relative), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-      const file = relative + '/' + item.name;
-      assert.ok(safeRelative(file), 'Unsafe artifact path: ' + file);
+      const file = `${relative}/${item.name}`;
+      assert.ok(safeRelative(file), `Unsafe artifact path: ${file}`);
       if (item.isDirectory()) await visit(file);
       else await addFile(file);
     }
@@ -102,7 +102,7 @@ export function validateBundle(bundle, expected) {
   let total = 0;
   for (const file of bundle.files) {
     assert.ok(
-      safeRelative(file.path) && (file.path === fastifySource || roots.some(dir => file.path.startsWith(dir + '/'))),
+      safeRelative(file.path) && (file.path === fastifySource || roots.some(dir => file.path.startsWith(`${dir}/`))),
       'Unsafe profile artifact path',
     );
     assert.ok(!/\.(node|so|dll|dylib|exe)$/iu.test(file.path), 'Native binary cannot be shared');
@@ -122,10 +122,10 @@ export function validateBundle(bundle, expected) {
   }
   for (const dir of roots)
     assert.ok(
-      [...seen].some(file => file.startsWith(dir + '/')),
-      'Missing profile output: ' + dir,
+      [...seen].some(file => file.startsWith(`${dir}/`)),
+      `Missing profile output: ${dir}`,
     );
-  for (const file of requiredEntries(expected.profile)) assert.ok(seen.has(file), 'Missing profile entry: ' + file);
+  for (const file of requiredEntries(expected.profile)) assert.ok(seen.has(file), `Missing profile entry: ${file}`);
   // Reject a file that is also another file's directory before writing anything.
   for (const file of seen) {
     const segments = file.split('/');
@@ -142,7 +142,7 @@ export async function restoreProfile(root, bundle, expected) {
       if (error.code === 'ENOENT') return null;
       throw error;
     });
-    assert.equal(existing, null, 'Profile output already exists: ' + dir);
+    assert.equal(existing, null, `Profile output already exists: ${dir}`);
   }
   for (const file of bundle.files) {
     const target = path.join(root, file.path);
@@ -159,7 +159,7 @@ export function assertProfileReceipt(receipt, plan, profile, runId) {
   assert.ok(Number.isSafeInteger(receipt.artifactId) && receipt.artifactId > 0, 'Invalid profile artifact ID');
   assert.match(receipt.artifactDigest, /^sha256:[a-f0-9]{64}$/u);
   assert.ok(Number.isSafeInteger(receipt.producerAttempt) && receipt.producerAttempt > 0, 'Invalid producer attempt');
-  assert.equal(receipt.producerJob, 'build-' + profile);
+  assert.equal(receipt.producerJob, `build-${profile}`);
 }
 
 export function assertProfileArtifactEvidence(plan, jobs, reports, artifacts, runId) {
@@ -168,11 +168,11 @@ export function assertProfileArtifactEvidence(plan, jobs, reports, artifacts, ru
     const profile = requiredBuildProfile(group);
     const receipt = reports.find(report => report.group === group)?.profileArtifact;
     assertProfileReceipt(receipt, plan, profile, runId);
-    const artifact = selectLatestJobArtifact('ci-profile-build-' + profile, 'build-' + profile, artifacts, jobs, {
+    const artifact = selectLatestJobArtifact(`ci-profile-build-${profile}`, `build-${profile}`, artifacts, jobs, {
       runId,
       sourceSha: plan.sha,
     });
-    const job = jobs.find(job => job.name === 'build-' + profile);
+    const job = jobs.find(job => job.name === `build-${profile}`);
     assert.equal(receipt.artifactId, artifact.id, 'Consumer used a stale producer artifact');
     assert.equal(receipt.artifactDigest, artifact.digest, 'Profile artifact digest mismatch');
     assert.equal(receipt.producerAttempt, job.run_attempt, 'Profile producer attempt mismatch');
@@ -191,20 +191,20 @@ async function main() {
   assert.match(GITHUB_RUN_ATTEMPT ?? '', /^[1-9]\d*$/u);
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   const git = ref =>
-    execFileSync('git', ['-c', 'safe.directory=' + path.resolve(root), 'rev-parse', ref], { cwd: root, encoding: 'utf8' }).trim();
+    execFileSync('git', ['-c', `safe.directory=${path.resolve(root)}`, 'rev-parse', ref], { cwd: root, encoding: 'utf8' }).trim();
   const plan = validateVerificationPlan(JSON.parse(await readFile(CODEXIA_CI_PLAN_PATH, 'utf8')));
   assert.equal(git('HEAD'), plan.sha);
-  assert.ok(plan.tasks.includes('build-' + profile), 'Profile build not selected');
+  assert.ok(plan.tasks.includes(`build-${profile}`), 'Profile build not selected');
   const identity = {
     sourceSha: plan.sha,
     sourceTree: git('HEAD^{tree}'),
     planDigest: planDigest(plan),
     runId: GITHUB_RUN_ID,
-    producerJob: 'build-' + profile,
+    producerJob: `build-${profile}`,
     producerAttempt: Number(GITHUB_RUN_ATTEMPT),
     profile,
     lockDigest: sha256(await readFile(path.join(root, 'pnpm-lock.yaml'))),
-    profileDigest: sha256(await readFile(path.join(root, 'profiles', profile + '.json'))),
+    profileDigest: sha256(await readFile(path.join(root, 'profiles', `${profile}.json`))),
     node: process.version,
     pnpm: execFileSync('pnpm', ['--version'], { cwd: root, encoding: 'utf8' }).trim(),
     platform: process.platform,
@@ -216,7 +216,7 @@ async function main() {
   if (command === 'pack') {
     const bundle = await packProfile(root, identity);
     await writeFile(filename, JSON.stringify(bundle), { flag: 'wx', mode: 0o600 });
-    console.log('Packed ' + bundle.files.length + ' files for ' + profile);
+    console.log(`Packed ${bundle.files.length} files for ${profile}`);
     return;
   }
   const { selected, job, bytes } = await fetchLatestProducerArtifact({
@@ -225,7 +225,7 @@ async function main() {
     repository: GITHUB_REPOSITORY,
     token: GH_TOKEN,
     producerJob: identity.producerJob,
-    artifactName: 'ci-profile-build-' + profile,
+    artifactName: `ci-profile-build-${profile}`,
     maxArchive: MAX_BYTES,
     expectedRunAttempt: Number(GITHUB_RUN_ATTEMPT),
   });
@@ -245,7 +245,7 @@ async function main() {
   };
   assertProfileReceipt(receipt, plan, profile, GITHUB_RUN_ID);
   await writeFile(filename, JSON.stringify(receipt), { flag: 'wx', mode: 0o600 });
-  console.log('Restored ' + bundle.files.length + ' files from exact artifact ' + selected.id + ' for ' + profile);
+  console.log(`Restored ${bundle.files.length} files from exact artifact ${selected.id} for ${profile}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

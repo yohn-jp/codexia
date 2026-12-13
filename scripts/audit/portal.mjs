@@ -16,7 +16,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -38,7 +37,7 @@ const SHA = /^[a-f0-9]{40}$/u;
 const SNAPSHOT_OUTPUT = /^(?:repomix\.json|docs\.md|part-\d{4,}\.json)$/u;
 const REVIEW_OUTPUTS = new Set(['gemini-review.md', 'gemini-diff.md', 'preview.json', 'rules.json', 'index.md', 'index.html']);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
-const json = value => JSON.stringify(value, null, 2) + '\n';
+const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const esc = value => String(value).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function readPageFile(path, encoding, message = 'Expected a regular Pages file') {
@@ -61,7 +60,7 @@ function canonicalOrigin(value) {
 }
 
 function page(site, route) {
-  const path = route === '/' ? 'index.html' : route.endsWith('/') ? route.slice(1) + 'index.html' : route.slice(1);
+  const path = route === '/' ? 'index.html' : route.endsWith('/') ? `${route.slice(1)}index.html` : route.slice(1);
   return join(site, path);
 }
 
@@ -87,14 +86,14 @@ function likec4Provenance(site, sourceSha) {
   const lockText = lock.toString('utf8');
   const version = JSON.parse(atSource('scripts/architecture/package.json').toString('utf8')).dependencies?.likec4;
   assert.equal(version, LIKEC4_VERSION, 'Unexpected LikeC4 generator version');
-  const imported = lockText.match(/^      likec4:\r?\n        specifier: ([^\r\n]+)\r?\n        version: ([^\r\n]+)/mu);
+  const imported = lockText.match(/^ {6}likec4:\r?\n {8}specifier: ([^\r\n]+)\r?\n {8}version: ([^\r\n]+)/mu);
   assert.ok(imported, 'LikeC4 is missing from the isolated pnpm importer');
   assert.equal(imported[1], version, 'LikeC4 pnpm specifier mismatch');
-  assert.ok(imported[2] === version || imported[2].startsWith(version + '('), 'LikeC4 pnpm resolution differs from the pinned version');
+  assert.ok(imported[2] === version || imported[2].startsWith(`${version}(`), 'LikeC4 pnpm resolution differs from the pinned version');
   const entries = lockText.split(`\n  likec4@${version}:\n`);
   assert.equal(entries.length, 2, 'Expected exactly one pinned LikeC4 pnpm package');
-  const packageBlock = entries[1].split(/(?=\n  [^\s])/u, 1)[0];
-  const integrity = packageBlock.match(/^    resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)\}$/mu)?.[1];
+  const packageBlock = entries[1].split(/(?=\n {2}[^\s])/u, 1)[0];
+  const integrity = packageBlock.match(/^ {4}resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)\}$/mu)?.[1];
   assert.ok(integrity, 'LikeC4 pnpm lock integrity missing');
   const views = new Set();
   for (const diagram of diagrams) {
@@ -493,12 +492,12 @@ function localTarget(site, htmlPath, href, origin) {
   const pageDir = pageRel;
   let targetUrl;
   try {
-    targetUrl = new URL(href, origin + '/' + pageDir);
+    targetUrl = new URL(href, `${origin}/${pageDir}`);
   } catch {
     throw new Error('Invalid local HTML link');
   }
   if (targetUrl.origin !== new URL(origin).origin) return null;
-  const prefix = new URL(origin + '/').pathname;
+  const prefix = new URL(`${origin}/`).pathname;
   assert.ok(targetUrl.pathname.startsWith(prefix), 'Same-origin link escapes the project base path');
   let relPath = decodeURIComponent(targetUrl.pathname.slice(prefix.length));
   if (!relPath || targetUrl.pathname.endsWith('/')) relPath += 'index.html';
@@ -944,11 +943,11 @@ function verifyScalar(site, sourceSha) {
   const admitted = JSON.parse(routes.toString('utf8'));
   const routeStates = Object.fromEntries([
     ...admitted.current.map(value => [
-      value.slice(0, value.indexOf(' ')).toLowerCase() + ' ' + value.slice(value.indexOf(' ') + 1),
+      `${value.slice(0, value.indexOf(' ')).toLowerCase()} ${value.slice(value.indexOf(' ') + 1)}`,
       'current',
     ]),
     ...admitted.target.map(value => [
-      value.slice(0, value.indexOf(' ')).toLowerCase() + ' ' + value.slice(value.indexOf(' ') + 1),
+      `${value.slice(0, value.indexOf(' ')).toLowerCase()} ${value.slice(value.indexOf(' ') + 1)}`,
       'target',
     ]),
   ]);

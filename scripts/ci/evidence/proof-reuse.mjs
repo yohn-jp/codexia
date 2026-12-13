@@ -4,7 +4,7 @@ import { assertArtifactRunRepository, deploymentRepository, matchesRunRepository
 import { readReusableMainEvidence } from '../certification/reuse-merged-pr.mjs';
 import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
 import { selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from './artifact-selection.mjs';
-import { captureCoverageInputClosure, coverageInvocation, coverageRuntime } from './coverage-inputs.mjs';
+import { captureCoverageInputClosure, coverageInvocation, } from './coverage-inputs.mjs';
 import { downloadArtifact, extractJsonEntry, selectedArtifacts } from './download-artifacts.mjs';
 import {
   assertTaskProducerInventory,

@@ -47,7 +47,7 @@ test('design navigation walks only projected edges, tracks history and replays e
   assert.equal(replay(data, share(next)).at, initial.at);
   assert.equal(trace(next).history[0].edge, edge.id);
   assert.throws(() => replay({ ...data, sourceSha: 'b'.repeat(40) }, share(next)), /版/);
-  assert.throws(() => replay(data, share(next) + '&extra=1'), /識別子/);
+  assert.throws(() => replay(data, `${share(next)}&extra=1`), /識別子/);
 });
 
 test('editing an Atlas branch changes only the independent design projection', () => {
@@ -85,7 +85,7 @@ test('design projection resolves screen, transition and journey evidence without
   const current = designProjection({
     ...source,
     read(path) {
-      assert.ok(!legacyFiles.has(path.split('/').at(-1)), 'Legacy design source read: ' + path);
+      assert.ok(!legacyFiles.has(path.split('/').at(-1)), `Legacy design source read: ${path}`);
       return source.read(path);
     },
   });

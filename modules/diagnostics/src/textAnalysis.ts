@@ -1,7 +1,6 @@
 import {
   extractCompoundNouns,
   isEligibleTerm,
-  splitIntoSentenceOffsets,
   splitIntoSentences,
   suggestTermVariants,
 } from '@codexia/module-nlp';
@@ -15,7 +14,6 @@ export { DIALOGUE_RE, isDialogue } from './dialogueDetection.js';
 import type { MorphologyAnalysis, TermVariantSuggestion } from '@codexia/module-nlp';
 import { evaluateLintRules } from './linter/rulesEvaluator.js';
 import type { LintRule, LintWarning } from './linter/types.js';
-import { DEFAULT_LINT_RULES } from './linter/types.js';
 import type { HabitualPhraseWarning } from './mining/index.js';
 import { mineContextualHabitualPhrases } from './mining/index.js';
 import type { FrequentPhrase } from './phraseMining.js';

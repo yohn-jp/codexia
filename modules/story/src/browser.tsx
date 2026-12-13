@@ -1885,7 +1885,7 @@ function SharedContextExecution({
           </p>
           <details open>
             <summary>Source-bound context and prompt</summary>
-            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{preview.system + '\n' + preview.prompt}</pre>
+            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`${preview.system}\n${preview.prompt}`}</pre>
           </details>
         </>
       ) : null}

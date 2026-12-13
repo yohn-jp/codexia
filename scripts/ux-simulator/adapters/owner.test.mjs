@@ -21,9 +21,9 @@ function sourceWith(overrides = new Map()) {
       const result = [];
       const visit = path => {
         for (const name of readdirSync(absolute(path))) {
-          const child = path + '/' + name;
+          const child = `${path}/${name}`;
           const stat = statSync(absolute(child));
-          if (stat.isSymbolicLink()) throw new Error('Unexpected symlink: ' + child);
+          if (stat.isSymbolicLink()) throw new Error(`Unexpected symlink: ${child}`);
           if (stat.isDirectory()) visit(child);
           else result.push(child);
         }

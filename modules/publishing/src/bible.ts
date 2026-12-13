@@ -11,11 +11,11 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 function pathsFor(reader: SnapshotReader, type: BibleType): Promise<string[]> {
-  const prefix = "bible/" + (type === "character" ? "characters" : type === "lore" ? "lore" : "locations");
+  const prefix = `bible/${type === "character" ? "characters" : type === "lore" ? "lore" : "locations"}`;
   return reader.list(prefix).then((paths) => paths.filter((path) => {
     if (!path.endsWith(".yaml")) return false;
     if (type !== "character") return true;
-    const relative = path.startsWith(prefix + "/") ? path.slice(prefix.length + 1) : "";
+    const relative = path.startsWith(`${prefix}/`) ? path.slice(prefix.length + 1) : "";
     // New source characters use nested profile.yaml. Older source projects also
     // have direct-child character records; voice.yaml and other nested helpers
     // are not separate character entities.
@@ -35,10 +35,10 @@ export async function readEpubBibleEntries(reader: SnapshotReader): Promise<Epub
       try {
         parsed = YAML.parse(file.content);
       } catch {
-        throw new Error("Invalid YAML in " + path);
+        throw new Error(`Invalid YAML in ${path}`);
       }
       const data = record(parsed);
-      if (!data) throw new Error("Expected a YAML mapping in " + path);
+      if (!data) throw new Error(`Expected a YAML mapping in ${path}`);
       // Core's source loader ignores YAML without an explicit entity ID. That
       // excludes id-less voice.yaml helpers instead of inventing a filename ID.
       if (typeof data.id !== "string" || !data.id.trim()) continue;

@@ -31,7 +31,7 @@ function workspacePanelIds(layout: WorkspaceLayout): string[] {
 function isWorkspaceSnapshot(value: unknown): value is WorkspaceSnapshot & { version: 2 } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
-  if (Object.keys(record).length !== 3 || !["version", "layout", "floating"].every((key) => Object.prototype.hasOwnProperty.call(record, key)) ||
+  if (Object.keys(record).length !== 3 || !["version", "layout", "floating"].every((key) => Object.hasOwn(record, key)) ||
       record.version !== 2 || !validateWorkspaceLayout(record.layout) || !Array.isArray(record.floating)) return false;
   return validateFloatingPanels(record.floating, workspacePanelIds(record.layout), record.layout.hiddenPanelIds);
 }

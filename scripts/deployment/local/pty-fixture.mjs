@@ -53,7 +53,7 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
     if (process.env.CODEXIA_PTY_FIXTURE_RECEIPT) {
       fs.writeFileSync(
         process.env.CODEXIA_PTY_FIXTURE_RECEIPT,
-        JSON.stringify(
+        `${JSON.stringify(
           {
             exitCode: process.exitCode ?? 0,
             fixtureDirectoryRemoved: !fs.existsSync(f.home),
@@ -61,7 +61,7 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
           },
           null,
           2,
-        ) + '\n',
+        )}\n`,
         { mode: 0o600, flag: 'wx' },
       );
     }

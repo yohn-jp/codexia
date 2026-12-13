@@ -55,7 +55,7 @@ test('promotion receipt retains the complete validated OCI identity schema', () 
     sourceSha: sha,
     profile: 'full',
     platform: 'linux/amd64',
-    migrationFingerprint: 'sha256:' + 'b'.repeat(64),
+    migrationFingerprint: `sha256:${'b'.repeat(64)}`,
     apiEpoch: 1,
     persistenceFormat: 1,
   };

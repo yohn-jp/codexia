@@ -49,7 +49,7 @@ export async function verifyLiveUx(pageUrl, sourceSha, get, publisherExecution) 
     url.searchParams.set('source', sourceSha);
     url.searchParams.set('manifest', publisherExecution.manifestSha256);
     const response = await get(url, { redirect: 'error', signal: AbortSignal.timeout(6000) });
-    assert.ok(response.ok, 'Published route did not return a successful response: ' + url.pathname);
+    assert.ok(response.ok, `Published route did not return a successful response: ${url.pathname}`);
     return response.text();
   };
   const [html, siteBytes, uxBytes, snapshotBytes, traceHtml, traceBytes, requirementsManifestBytes] = await Promise.all(
@@ -156,7 +156,7 @@ async function main() {
   for (let attempt = 1; attempt <= 18; attempt++) {
     try {
       await verifyLiveUx(pageUrl, sourceSha, fetch, { ...publisher, manifestSha256 });
-      process.stdout.write('Verified public /ux/ for ' + sourceSha + '\n');
+      process.stdout.write(`Verified public /ux/ for ${sourceSha}\n`);
       break;
     } catch (error) {
       if (attempt === 18) throw error;

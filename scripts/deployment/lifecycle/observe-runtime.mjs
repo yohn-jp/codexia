@@ -6,7 +6,7 @@ import { join } from 'node:path';
 // Run as the existing isolated fixture user. Do not replace real Podman,
 // systemd or PostgreSQL observation with a fake transport or test-only API.
 const [home] = process.argv.slice(2);
-if (!home || !home.startsWith('/home/')) throw new Error('Fixture home is required');
+if (!home?.startsWith('/home/')) throw new Error('Fixture home is required');
 const podman = '/usr/bin/podman';
 const systemctl = '/usr/bin/systemctl';
 
@@ -74,4 +74,4 @@ const current = {
   apiWriterCount: writers === '' ? 0 : writers.split(/\r?\n/u).length,
   databaseSentinel,
 };
-process.stdout.write(JSON.stringify(current) + '\n');
+process.stdout.write(`${JSON.stringify(current)}\n`);

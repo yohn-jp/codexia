@@ -21,10 +21,10 @@ test('publication closure persists the reboot fence before either live unit stop
   mkdirSync(bin);
   mkdirSync(units, { recursive: true });
   for (const unit of [socket, proxy]) {
-    copyFileSync(new URL('../../../deploy/systemd/' + unit, import.meta.url), path.join(units, unit));
-    writeFileSync(path.join(root, unit + '.active'), 'active\n');
+    copyFileSync(new URL(`../../../deploy/systemd/${unit}`, import.meta.url), path.join(units, unit));
+    writeFileSync(path.join(root, `${unit}.active`), 'active\n');
   }
-  const realSystemctl = (...args) => spawnSync('/usr/bin/systemctl', ['--root=' + root, ...args], { encoding: 'utf8' });
+  const realSystemctl = (...args) => spawnSync('/usr/bin/systemctl', [`--root=${root}`, ...args], { encoding: 'utf8' });
   for (const args of [
     ['enable', socket],
     ['--runtime', 'enable', socket],
@@ -32,7 +32,7 @@ test('publication closure persists the reboot fence before either live unit stop
     const enabled = realSystemctl(...args);
     assert.equal(enabled.status, 0, enabled.stderr);
   }
-  const command = (name, body) => writeFileSync(path.join(bin, name), '#!/bin/sh\nset -eu\n' + body, { mode: 0o700 });
+  const command = (name, body) => writeFileSync(path.join(bin, name), `#!/bin/sh\nset -eu\n${body}`, { mode: 0o700 });
   command('id', 'echo 0\n');
   command(
     'systemctl',
@@ -75,7 +75,7 @@ touch "$FIXTURE_ROOT/synced"
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: bin + ':' + process.env.PATH,
+        PATH: `${bin}:${process.env.PATH}`,
         FIXTURE_ROOT: root,
         FIXTURE_FAILED_UNIT: failedUnit,
         FIXTURE_SOCKET: socket,
@@ -129,8 +129,8 @@ function fixture({ phase = 'pending', health = 'healthy' } = {}) {
   const candidate = releaseFixture(candidateImage, 'https://candidate.example.test');
   writeFileSync(path.join(quadletDir, 'codexia-api.container'), candidate.unit, { mode: 0o600 });
   writeFileSync(path.join(stateDir, 'rollback-api.container'), previous.unit);
-  writeFileSync(path.join(stateDir, 'deployed-release.json'), JSON.stringify(candidate.record) + '\n', { mode: 0o600 });
-  writeFileSync(path.join(stateDir, 'rollback-release.json'), JSON.stringify(previous.record) + '\n');
+  writeFileSync(path.join(stateDir, 'deployed-release.json'), `${JSON.stringify(candidate.record)}\n`, { mode: 0o600 });
+  writeFileSync(path.join(stateDir, 'rollback-release.json'), `${JSON.stringify(previous.record)}\n`);
   writeFileSync(path.join(stateDir, 'host.lock'), '');
   writeFileSync(
     path.join(stateDir, 'deploy-transaction.json'),
@@ -442,7 +442,7 @@ test('healthy candidate image cannot satisfy prior release recovery', () => {
 
 test('recovery refuses a release record that disagrees with its prior Quadlet', () => {
   const target = fixture();
-  writeFileSync(path.join(target.stateDir, 'rollback-release.json'), JSON.stringify(target.candidate.record) + '\n');
+  writeFileSync(path.join(target.stateDir, 'rollback-release.json'), `${JSON.stringify(target.candidate.record)}\n`);
   try {
     const result = runRecovery(target);
     assert.equal(result.status, 1);
@@ -512,10 +512,10 @@ test('recovery rejects a Better Auth release whose settings digest differs from 
   const target = fixture();
   writeFileSync(
     path.join(target.stateDir, 'rollback-release.json'),
-    JSON.stringify({
+    `${JSON.stringify({
       ...target.previous.record,
       authSettingsSha256: target.candidate.record.authSettingsSha256,
-    }) + '\n',
+    })}\n`,
   );
   try {
     const result = runRecovery(target);

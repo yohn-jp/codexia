@@ -81,7 +81,7 @@ test('publishes a searchable file explorer and augments the native community gra
   t.after(() => rm(root, { recursive: true, force: true }));
   const source = join(root, 'source');
   await mkdir(source);
-  const generatedHtml = Buffer.from('<!doctype html><html><body>' + 'original Graphify native '.repeat(20) + '</body></html>\r\n');
+  const generatedHtml = Buffer.from(`<!doctype html><html><body>${'original Graphify native '.repeat(20)}</body></html>\r\n`);
   await writeFile(join(source, 'graph.html'), generatedHtml);
   await writeFile(join(source, 'graph.json'), JSON.stringify(graph));
   const result = await packGraph(source, join(root, 'site'), sha, trackedFiles);
@@ -121,7 +121,7 @@ test('publishes a searchable file explorer and augments the native community gra
   assert.match(explorer, /Graphify File Explorer/);
   assert.match(explorer, /packages\/api\/server.ts/);
   assert.match(explorer, /参照元/);
-  assert.ok(explorer.includes('https://github.com/yohn-jp/codexia/blob/' + sha + '/packages/api/server.ts'));
+  assert.ok(explorer.includes(`https://github.com/yohn-jp/codexia/blob/${sha}/packages/api/server.ts`));
   assert.doesNotMatch(explorer, /<script>alert\(1\)<\/script>/);
   assert.match(explorer, /\\u003c\/script>/);
   const embedded = explorer.match(/<script id="graph-data" type="application\/json">([\s\S]*?)<\/script>/);
@@ -148,7 +148,7 @@ test('rejects invalid or incomplete inputs without publishing output', async t =
   await writeFile(join(root, 'graph.html'), 'not HTML'.repeat(30));
   await assert.rejects(packGraph(root, join(root, 'site'), 'main', trackedFiles), /full commit SHA/);
   await assert.rejects(packGraph(root, join(root, 'site'), sha, trackedFiles), /complete HTML/);
-  await writeFile(join(root, 'graph.html'), '<html>' + 'ok '.repeat(40) + '</html>');
+  await writeFile(join(root, 'graph.html'), `<html>${'ok '.repeat(40)}</html>`);
   await assert.rejects(packGraph(root, join(root, 'site'), sha, trackedFiles), /ENOENT/);
   await writeFile(join(root, 'graph.json'), '{}');
   await assert.rejects(packGraph(root, join(root, 'site'), sha, trackedFiles), /nodes and links arrays/);
@@ -162,7 +162,7 @@ test('validates a same-SHA Graphify candidate inventory and publishes measured c
   t.after(() => rm(root, { recursive: true, force: true }));
   const source = join(root, 'source');
   await mkdir(source);
-  await writeFile(join(source, 'graph.html'), '<html><body>' + 'Graphify native '.repeat(30) + '</body></html>');
+  await writeFile(join(source, 'graph.html'), `<html><body>${'Graphify native '.repeat(30)}</body></html>`);
   await writeFile(join(source, 'graph.json'), JSON.stringify({ ...graph, built_at_commit: sha }));
   const candidates = {
     schemaVersion: 1,

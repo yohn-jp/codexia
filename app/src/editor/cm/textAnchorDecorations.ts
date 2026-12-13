@@ -1,6 +1,6 @@
 import { Annotation, StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
-import { type DocumentEvidenceState, emptyDocumentEvidence, type TextAnchor, type TextChange, trackTextChanges } from '../evidence';
+import { type DocumentEvidenceState, emptyDocumentEvidence, type TextChange, trackTextChanges } from '../evidence';
 import { editorOffsetReader, sourceEdit, sourceOffsetReader } from '../sourceText';
 
 export const setDocumentEvidence = StateEffect.define<DocumentEvidenceState>();

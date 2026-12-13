@@ -28,7 +28,7 @@ test('a publish-only rerun downloads the retained promotion job artifact by ID',
   const promotion = workflow.jobs.promotion;
   const artifacts = promotion.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   assert.ok(artifacts);
-  assert.equal(promotion.outputs['handoff-artifact-id'], '${{ steps.' + artifacts.id + '.outputs.artifact-id }}');
+  assert.equal(promotion.outputs['handoff-artifact-id'], `\${{ steps.${artifacts.id}.outputs.artifact-id }}`);
   assert.match(
     promotion.outputs.promoted,
     /steps\.handoff\.outputs\.artifact-id != ''/u,

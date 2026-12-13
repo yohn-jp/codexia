@@ -40,7 +40,7 @@ export async function publishInitialFrontend({
   const needsPublication = initialFrontendNeedsPublication(observed, candidate.identity);
   await assertCurrentSource();
   if (needsPublication) {
-    const artifactDigest = 'sha256:' + candidate.artifactDigest;
+    const artifactDigest = `sha256:${candidate.artifactDigest}`;
     const staged = await edge.stage({
       previousVersionId: observed.deployment?.versionId ?? null,
       artifactDigest,

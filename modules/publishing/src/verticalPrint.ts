@@ -21,7 +21,7 @@ export function composeVerticalPrintText(sections: VerticalPrintSection[]): stri
   for (const section of sections) {
     const body = section.body.trimEnd();
     if (!body) continue;
-    parts.push(section.title + "\n\n" + body);
+    parts.push(`${section.title}\n\n${body}`);
   }
-  return parts.length > 0 ? parts.join("\n\n") + "\n" : "";
+  return parts.length > 0 ? `${parts.join("\n\n")}\n` : "";
 }

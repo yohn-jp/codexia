@@ -50,7 +50,7 @@ export async function seedModelFixture(store, projectId, files) {
   for (let offset = 0; offset < grouped.length; offset += 100) await apply(grouped.slice(offset, offset + 100).flat());
   const reader = await store.reader(projectId);
   for (const [path, content] of grouped.flat().filter(([path]) => path.endsWith('.md'))) {
-    assert.equal((await reader.read(path))?.content, content, 'seeded canonical manuscript must match ' + path);
+    assert.equal((await reader.read(path))?.content, content, `seeded canonical manuscript must match ${path}`);
   }
   return reader;
 }

@@ -95,11 +95,11 @@ export function validatePushDeploymentCertificatePair(values, expectedMainSha, c
     assert.equal(core[key], full[key], 'Backend certificates differ in main source');
   assert.deepEqual(core.verifyRun, full.verifyRun, 'Backend certificates differ in Verify run identity');
   for (const key of ['event', 'sourceSha', 'sourceTree', 'runId', 'attempt']) {
-    assert.equal(core.producer[key], full.producer[key], 'Backend certificates differ in producer provenance: ' + key);
+    assert.equal(core.producer[key], full.producer[key], `Backend certificates differ in producer provenance: ${key}`);
   }
   assert.deepEqual(core.producer.receipt, full.producer.receipt, 'Backend certificates differ in complete producer receipt');
   for (const key of ['version', 'sourceSha', 'platform', 'migrationFingerprint', 'apiEpoch', 'persistenceFormat']) {
-    assert.equal(core.identity[key], full.identity[key], 'Core and Full identities differ: ' + key);
+    assert.equal(core.identity[key], full.identity[key], `Core and Full identities differ: ${key}`);
   }
   return [core, full];
 }
@@ -222,7 +222,7 @@ async function verifyArtifactAndRelease({ env, context, payload, run, token, fet
       'A newer backend change superseded the certified source',
     );
   }
-  const sourceTree = git('rev-parse', sourceSha + '^{tree}').trim();
+  const sourceTree = git('rev-parse', `${sourceSha}^{tree}`).trim();
   const bytes = await downloadArtifact(artifact, context.repository, token, fetchImpl, {
     maxArchive: ARTIFACT_MAX_BYTES,
     downloadTimeoutMs: 30_000,
@@ -245,7 +245,7 @@ async function verifyArtifactAndRelease({ env, context, payload, run, token, fet
       selected.producer.event === 'pull_request'
         ? path.join(scratch, 'codexia-backend-promotion.json')
         : path.join(scratch, 'codexia-backend-build.json');
-    await writeFile(receiptPath, JSON.stringify(selected.producer.receipt) + '\n', { mode: 0o600, flag: 'wx' });
+    await writeFile(receiptPath, `${JSON.stringify(selected.producer.receipt)}\n`, { mode: 0o600, flag: 'wx' });
     const backendWorkflowEvent = payload?.workflow_run?.event;
     assert.equal(backendWorkflowEvent, 'workflow_run', 'Backend publication was not triggered by the completed Verify workflow');
     const releaseEnv = {
@@ -304,7 +304,7 @@ export async function verifyLifecycleBackendPublication(publisherRunId, { env = 
   assert.ok(positive(publisherRunId), 'Lifecycle backend publisher run ID is invalid');
   const token = env.GH_TOKEN;
   assert.ok(token, 'Actions read token is required');
-  const selected = await githubJson(context, 'actions/runs/' + publisherRunId, token, fetchImpl);
+  const selected = await githubJson(context, `actions/runs/${publisherRunId}`, token, fetchImpl);
   const run = assertTrustedBackendPublicationRun(
     selected,
     {

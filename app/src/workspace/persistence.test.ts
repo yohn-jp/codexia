@@ -143,7 +143,7 @@ test("oversized or non-declarative payloads are rejected without storage writes"
   const atLimit = JSON.stringify({ version: 2, layout, floating: [] }).padEnd(72 * 1024 + 128, " ");
   storage.values.set(key, atLimit);
   assert.equal(loadWorkspaceSnapshot(storage, "author:one", "desktop", panelIds).state, "valid");
-  const oversized = atLimit + " ";
+  const oversized = `${atLimit} `;
   storage.values.set(key, oversized);
   assert.equal(loadWorkspaceSnapshot(storage, "author:one", "desktop", panelIds).state, "invalid");
   assert.equal(storage.getItem(key), oversized);

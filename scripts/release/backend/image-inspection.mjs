@@ -11,14 +11,14 @@ export async function expectedBackendMigrationFingerprint(sourceSha, { cwd = pro
   );
   if (sourceSha === undefined) return packagedSchemaFingerprint();
   assert.match(sourceSha, /^[a-f0-9]{40}$/u, 'Invalid certified schema source');
-  const directory = sourceSha + ':packages/persistence-postgres/schema/';
+  const directory = `${sourceSha}:packages/persistence-postgres/schema/`;
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 60_000 });
   return schemaSourceFingerprint(schemaSourceNames.map(name => [name, git('show', directory + name)]));
 }
 
 export function assertBackendImageIdentity(identityValue, observed, expected) {
   const identity = validateBackendIdentity(identityValue);
-  assert.equal(observed.Os + '/' + observed.Architecture, identity.platform, 'Backend image platform differs from embedded identity');
+  assert.equal(`${observed.Os}/${observed.Architecture}`, identity.platform, 'Backend image platform differs from embedded identity');
   assert.equal(
     observed.Config?.Labels?.['org.opencontainers.image.revision'],
     identity.sourceSha,
@@ -48,7 +48,7 @@ export async function inspectBackendImageWithoutExecution(imageRef, expected, { 
     }).trim();
     const identityPath = path.join(directory, 'update-identity.json');
     try {
-      execFileSync('podman', ['cp', container + ':/app/update-identity.json', identityPath], { stdio: 'ignore' });
+      execFileSync('podman', ['cp', `${container}:/app/update-identity.json`, identityPath], { stdio: 'ignore' });
     } finally {
       execFileSync('podman', ['rm', '--force', '--volumes', container], { stdio: 'ignore' });
     }

@@ -30,7 +30,7 @@ test('handoff consumer verifies successful same-repository main publication befo
     'producer-sha': 'producer-sha',
     'deployment-certificate': 'full-certificate',
   })) {
-    assert.equal(job.outputs[output], '${{ steps.verify.outputs.' + field + ' || steps.manual.outputs.' + field + ' }}');
+    assert.equal(job.outputs[output], `\${{ steps.verify.outputs.${field} || steps.manual.outputs.${field} }}`);
   }
   assert.equal(handoff.jobs['verify-handoff'].steps[0].with.ref, '${{ github.event.workflow_run.head_sha || github.sha }}');
   assert.equal(handoff.jobs['verify-handoff'].steps[0].with['persist-credentials'], false);

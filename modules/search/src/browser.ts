@@ -194,7 +194,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
         }
         if (typeof term.knowledgeId === "string") {
           item.append(element("small","Knowledge正本からの投影 · 別名はKnowledge側で管理"));
-          if (Array.isArray(term.ambiguousAliases)&&term.ambiguousAliases.length) item.append(element("p","曖昧・スコープ付き別名: "+term.ambiguousAliases.join("、")));
+          if (Array.isArray(term.ambiguousAliases)&&term.ambiguousAliases.length) item.append(element("p",`曖昧・スコープ付き別名: ${term.ambiguousAliases.join("、")}`));
           const link=button(`Knowledge「${name}」の参照先を提案`);
           const onLink=async()=>{
             if(context.signal.aborted)return;

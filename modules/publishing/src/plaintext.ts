@@ -29,13 +29,13 @@ export function stripManuscriptMarkup(text: string): string {
 }
 
 export function toKakuyomuDialect(text: string): string {
-  return text.replace(RUBY_RE, (_match, base: string, reading: string) => "｜" + base + "《" + reading + "》");
+  return text.replace(RUBY_RE, (_match, base: string, reading: string) => `｜${base}《${reading}》`);
 }
 
 export function toNarouDialect(text: string): string {
-  const withRuby = text.replace(RUBY_RE, (_match, base: string, reading: string) => "|" + base + "《" + reading + "》");
+  const withRuby = text.replace(RUBY_RE, (_match, base: string, reading: string) => `|${base}《${reading}》`);
   return withRuby.replace(BOUTEN_RE, (_match, inner: string) =>
-    [...inner].map((character) => "|" + character + "《・》").join(""));
+    [...inner].map((character) => `|${character}《・》`).join(""));
 }
 
 export const SITE_DIALECTS: Record<PlaintextDialect, (text: string) => string> = {
@@ -61,7 +61,7 @@ function applyMarkupMode(body: string, stripMarkup: boolean, dialect?: Plaintext
   if (stripMarkup) return stripManuscriptMarkup(body);
   if (dialect) {
     const convert = SITE_DIALECTS[dialect];
-    if (!convert) throw new PlaintextExportError("Invalid dialect: expected " + PLAINTEXT_EXPORT_DIALECTS.join(", "));
+    if (!convert) throw new PlaintextExportError(`Invalid dialect: expected ${PLAINTEXT_EXPORT_DIALECTS.join(", ")}`);
     return convert(body);
   }
   return body;
@@ -77,13 +77,13 @@ function filenameSuffix(stripMarkup: boolean, dialect?: PlaintextDialect): strin
 export function buildPlaintextExport(project: PublishingProject, options: PlaintextOptions): PlaintextResult {
   const { scope, id, stripMarkup = false, dialect } = options;
   if (scope !== "all" && scope !== "volume" && scope !== "chapter") {
-    throw new PlaintextExportError('Invalid scope "' + String(scope) + '": expected all, volume, or chapter');
+    throw new PlaintextExportError(`Invalid scope "${String(scope)}": expected all, volume, or chapter`);
   }
   if (stripMarkup && dialect) {
     throw new PlaintextExportError("stripMarkup and dialect are mutually exclusive; choose one markup mode");
   }
   if (dialect !== undefined && !(dialect in SITE_DIALECTS)) {
-    throw new PlaintextExportError('Invalid dialect "' + String(dialect) + '": expected ' + PLAINTEXT_EXPORT_DIALECTS.join(", "));
+    throw new PlaintextExportError(`Invalid dialect "${String(dialect)}": expected ${PLAINTEXT_EXPORT_DIALECTS.join(", ")}`);
   }
 
   const scenes = collectPublishingScenes(project, scope, id);
@@ -91,7 +91,7 @@ export function buildPlaintextExport(project: PublishingProject, options: Plaint
   for (const scene of scenes) {
     const body = applyMarkupMode(scene.body, stripMarkup, dialect).trimEnd();
     if (!body) continue;
-    parts.push("# " + scene.title + "\n\n" + body);
+    parts.push(`# ${scene.title}\n\n${body}`);
   }
 
   let label = "all";
@@ -101,14 +101,14 @@ export function buildPlaintextExport(project: PublishingProject, options: Plaint
     for (const volume of project.volumes) {
       const chapter = volume.chapters.find((item) => item.id === id);
       if (chapter) {
-        label = volume.title + "_" + chapter.title;
+        label = `${volume.title}_${chapter.title}`;
         break;
       }
     }
   }
   const suffix = filenameSuffix(stripMarkup, dialect);
   return {
-    text: parts.length > 0 ? parts.join("\n\n") + "\n" : "",
-    filename: "arcadia-" + safeFilenamePart(label) + "-" + suffix + ".txt",
+    text: parts.length > 0 ? `${parts.join("\n\n")}\n` : "",
+    filename: `arcadia-${safeFilenamePart(label)}-${suffix}.txt`,
   };
 }

@@ -13,7 +13,7 @@ export const OCR_VERSION = '1.13.13';
 const self = fileURLToPath(import.meta.url);
 const shaPattern = /^[a-f0-9]{40}$/u;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
-const json = value => JSON.stringify(value, null, 2) + '\n';
+const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 72 * 1024 * 1024 });
 const cleanPath = path => typeof path === 'string' && exclusion(path, '100644', 0) === null;
 // Repomix JSON drops terminal line breaks; preserve all nonterminal source bytes.
@@ -123,7 +123,7 @@ function recordFile(root, entry, head, mergeBase, headFiles, mainFiles, rule, ol
   const oldStillExists =
     oldPath &&
     oldPath !== path &&
-    git(root, ['ls-tree', '-r', '--name-only', head, '--', ':(literal)' + oldPath])
+    git(root, ['ls-tree', '-r', '--name-only', head, '--', `:(literal)${oldPath}`])
       .trim()
       .split('\n')
       .includes(oldPath);
@@ -138,7 +138,7 @@ function recordFile(root, entry, head, mergeBase, headFiles, mainFiles, rule, ol
     mergeBase,
     head,
     '--',
-    ...diffPaths.map(x => ':(literal)' + x),
+    ...diffPaths.map(x => `:(literal)${x}`),
   ]);
   if (oldPath && !verifiedOld) {
     // Unverified historical content may appear in both removed (-) and context
@@ -300,9 +300,9 @@ function oneBranch({ root, site, bin, base, head, mainFiles, headFiles }) {
       '`).\n\n' +
       'OCR preview and rules select review inputs; no AI review is executed here.\n\n' +
       'For Gemini App, download **one** [complete Markdown review packet](gemini-review.md), or optionally [one diff-only packet](gemini-diff.md) when the context is limited.\n\n' +
-      files.map(file => '- ' + JSON.stringify(file.path) + ' (' + file.status + ')').join('\n') +
+      files.map(file => `- ${JSON.stringify(file.path)} (${file.status})`).join('\n') +
       '\n\n' +
-      (skipped.length ? '## Not published\n\n' + skipped.map(x => '- ' + JSON.stringify(x.path) + ': ' + x.reason).join('\n') + '\n' : '') +
+      (skipped.length ? `## Not published\n\n${skipped.map(x => `- ${JSON.stringify(x.path)}: ${x.reason}`).join('\n')}\n` : '') +
       '\nRefer to `preview.json` for OCR-excluded files and `manifest.json` for publication coverage.\n',
     outputs,
   );
@@ -341,7 +341,7 @@ export function buildDelegation({ root, site, bin }) {
   const main = manifest.branches.find(b => b.branch === 'main');
   assert.ok(main && shaPattern.test(main.sha), 'Main branch not found');
   const version = execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 15_000 }).trim();
-  assert.ok(version.includes(OCR_VERSION), 'Unexpected OCR version: ' + version);
+  assert.ok(version.includes(OCR_VERSION), `Unexpected OCR version: ${version}`);
   manifest.ocrVersion = OCR_VERSION;
   manifest.reviews = {};
   const base = main.sha;
@@ -361,7 +361,7 @@ export function buildDelegation({ root, site, bin }) {
     } catch (error) {
       rmSync(join(site, 'reviews', head), { recursive: true, force: true });
       manifest.reviews[head] = { status: 'blocked', reason: 'delegate-export-failed' };
-      console.error('OCR delegation blocked for SHA ' + head + ': ' + error.message.split('\n')[0]);
+      console.error(`OCR delegation blocked for SHA ${head}: ${error.message.split('\n')[0]}`);
     }
   }
   // Preserve the existing 900 MB Pages budget; there is no per-file splitting or size limit.

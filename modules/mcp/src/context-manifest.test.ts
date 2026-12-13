@@ -18,7 +18,7 @@ test("selection character limits count Unicode code points while offsets count U
     assert.equal(selectionPart.size.included_character_count, manifestOnly ? 0 : 5_000);
   }
   assert.throws(() => createMcpWritingContext({ ...input, selection: { ...selection, to: 5_000 } }), McpWritingContextInputError);
-  const overLimit = selectedText + "𠮷";
+  const overLimit = `${selectedText}𠮷`;
   assert.throws(() => createMcpWritingContext({ ...input, selection: { from: 0, to: overLimit.length, text: overLimit } }), McpWritingContextInputError);
 });
 
@@ -31,7 +31,7 @@ test("writing context preserves source identity, bounds, and selection provenanc
     sceneTitle: "一場面",
     manuscriptId: "manuscript-one",
     manuscriptRevision: "manuscript-rev-1",
-    manuscriptText: retainedText + "末尾",
+    manuscriptText: `${retainedText}末尾`,
     selection: { from: 1, to: 3, text: "本文" },
     capturedAt: 123,
   };

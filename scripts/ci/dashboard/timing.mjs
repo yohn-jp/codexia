@@ -66,7 +66,7 @@ export function summarizeCiTiming(run, jobs) {
     skippedJobCount: skipped.length,
     carriedJobCount: carried.length,
     certificationElapsedSeconds,
-    criticalPath: run.name === 'Verify Codexia' && gate && leaf ? leaf.name + ' -> certification' : null,
+    criticalPath: run.name === 'Verify Codexia' && gate && leaf ? `${leaf.name} -> certification` : null,
     criticalPathNote:
       'Last current-attempt canonical leaf completed before certification starts, not a calculated dependency chain. Supplemental calls are excluded from the certification path but included in workflow elapsed and runner time.',
     attemptMeasurementNote:

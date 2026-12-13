@@ -10,7 +10,7 @@ import {
 const fromB64 = (value: string) => Buffer.from(value, 'base64url');
 
 export function openBackupCredential(privateKeyPem: string, envelope: SealedBackupCredential, binding = ''): BackupCredential {
-  if (!envelope || envelope.version !== 1 || envelope.algorithm !== 'RSA-OAEP-256+A256GCM') {
+  if (envelope?.version !== 1 || envelope.algorithm !== 'RSA-OAEP-256+A256GCM') {
     throw new TypeError('Unsupported backup credential envelope');
   }
   const key = privateDecrypt(

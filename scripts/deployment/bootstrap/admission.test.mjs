@@ -147,9 +147,9 @@ test('owner setup binds only the observed public origin', () => {
   assert.throws(() => ownerSetupFrontendBindings(undefined, origin), /Certified frontend identity is required/);
 });
 
-const schema = 'sha256:' + 'b'.repeat(64);
-const backendImage = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'c'.repeat(64);
-const schemaFingerprint = 'sha256:' + 'd'.repeat(64);
+const schema = `sha256:${'b'.repeat(64)}`;
+const backendImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${'c'.repeat(64)}`;
+const schemaFingerprint = `sha256:${'d'.repeat(64)}`;
 const installation = { clusterId: '123', databaseOid: '456', image: backendImage };
 
 function observedSetup(database, backend = { state: 'absent' }, intent = 'install', frontendReady = false, host = {}) {
@@ -182,7 +182,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
       edge: {
         observedAt: at,
         origin,
-        ingressDigest: 'sha256:' + hash,
+        ingressDigest: `sha256:${hash}`,
         deployment: frontendReady ? { versionId: 'version' } : null,
         frontendState: frontendReady ? 'running' : 'absent',
         frontend: frontendReady
@@ -315,7 +315,7 @@ test('Preflight stops at R0 when an initialized database lacks matching installa
     'missing intent': undefined,
     'different PostgreSQL system identifier': { ...installation, clusterId: '999' },
     'different database OID': { ...installation, databaseOid: '999' },
-    'different image digest': { ...installation, image: backendImage.slice(0, -1) + 'f' },
+    'different image digest': { ...installation, image: `${backendImage.slice(0, -1)}f` },
   })) {
     const input = observedSetup({ ...schemaWithoutMarker, bootstrapIntent });
     assert.equal(input.plan.route, 'R0', checkpoint);
@@ -325,7 +325,7 @@ test('Preflight stops at R0 when an initialized database lacks matching installa
   const adopting = observedSetup(schemaWithoutMarker, { state: 'absent' }, 'adopt');
   assert.equal(adopting.plan.route, 'R0');
   assert.deepEqual(adopting.plan.blockers, ['state-or-intent-not-admitted']);
-  const changedLedger = observedSetup({ ...schemaWithoutMarker, schemaFingerprint: 'sha256:' + 'f'.repeat(64) });
+  const changedLedger = observedSetup({ ...schemaWithoutMarker, schemaFingerprint: `sha256:${'f'.repeat(64)}` });
   assert.equal(changedLedger.plan.route, 'R0');
   assert.ok(changedLedger.plan.blockers.includes('state-or-intent-not-admitted'));
   assert.throws(() => admitBootstrap({ ...changedLedger, mode: 'bootstrap', initializeDatabase: true }), /does not admit/u);
@@ -391,7 +391,7 @@ test('Preflight stops when grant issuance is incomplete and invalidates earlier 
 });
 
 test('Preflight admits resuming activation preparation without owner reissuance across setup shutdown', () => {
-  const enrolled = { ...setupWithGrant, authState: 'unprepared', ownerBindingSha256: 'sha256:' + hash };
+  const enrolled = { ...setupWithGrant, authState: 'unprepared', ownerBindingSha256: `sha256:${hash}` };
   for (const [checkpoint, backend] of Object.entries({
     'after owner enrolls and before setup shutdown': { state: 'setup', containerSha256: hash },
     'after setup shutdown and before preparation marker': { state: 'absent' },

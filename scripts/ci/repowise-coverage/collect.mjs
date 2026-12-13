@@ -12,7 +12,7 @@ import { MAX_ASSET_ARCHIVE } from '../evidence/artifact-zip.mjs';
 import { downloadArtifact, readArtifactFiles } from '../evidence/download-artifacts.mjs';
 import { assertTaskProducerInventory } from '../evidence/input-proof.mjs';
 import { normalizeVerificationJobs } from '../evidence/job-name.mjs';
-import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
+import { validateVerificationPlan } from '../impact/plan.mjs';
 import {
   assertCompleteCoveragePlan,
   assertCoverageRunIdentity,

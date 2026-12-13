@@ -29,7 +29,7 @@ before(() => initializeFreshPostgresSchema(connectionString));
 after(() => persistence.close());
 
 async function createProject() {
-  return core.createProject({ title: 'Snapshot reuse ' + randomUUID() });
+  return core.createProject({ title: `Snapshot reuse ${randomUUID()}` });
 }
 
 function countSnapshotReads(base: Persistence, afterSnapshotMiss: () => Promise<void>) {
@@ -108,7 +108,7 @@ test('current reads reuse the durable snapshot, concurrent cold builders agree, 
   assert.deepEqual(concurrent[0], concurrent[1]);
   assert.equal(instrumented.counts.snapshotMisses, 2);
   const durable = await persistence.read(reader =>
-    reader.getModuleRecord(project.id as ProjectId, 'core.authority.snapshots', 'snapshot:' + concurrent[0]!.snapshot.projectVersion),
+    reader.getModuleRecord(project.id as ProjectId, 'core.authority.snapshots', `snapshot:${concurrent[0]!.snapshot.projectVersion}`),
   );
   assert.ok(durable);
 
@@ -122,7 +122,7 @@ test('current reads reuse the durable snapshot, concurrent cold builders agree, 
     'getDocumentHeadRevisionHashes',
     'listModuleRecords',
   ] as const) {
-    assert.equal(instrumented.counts[key], beforeWarm[key], 'warm current reads must not repeat ' + key);
+    assert.equal(instrumented.counts[key], beforeWarm[key], `warm current reads must not repeat ${key}`);
   }
 
   await persistence.transaction(transaction =>
@@ -751,7 +751,7 @@ test('every persisted snapshot dependency advances the project version, while au
     transaction.saveModuleRecord({
       projectId: project.id as ProjectId,
       moduleId: 'core.authority.proposals',
-      key: 'proposal:' + randomUUID(),
+      key: `proposal:${randomUUID()}`,
       value: { state: 'proposed' },
       expectedVersion: null,
     }),
@@ -892,7 +892,7 @@ test('writing statistics include root scenes once without changing chapter and v
           idempotencyKey: randomUUID(),
         })
       ).document;
-    const root = await create('scene', '直下', '𠮷'.repeat(400) + '\n');
+    const root = await create('scene', '直下', `${'𠮷'.repeat(400)}\n`);
     const empty = await create('scene', '空', '');
     const volume = await create('volume', '巻', '巻のメモ');
     const chapter = await create('chapter', '章', '章のメモ', volume.id);

@@ -160,7 +160,7 @@ test('a real ansible-playbook task started by the engine under its lock passes t
   }
 });
 
-const FULL_IMAGE = 'ghcr.io/o/codexia-backend@sha256:' + 'a'.repeat(64);
+const FULL_IMAGE = `ghcr.io/o/codexia-backend@sha256:${'a'.repeat(64)}`;
 const ownerSetupEnv = (home, extra = {}) => ({
   HOME: home,
   CODEXIA_IMAGE_REPOSITORY: 'ghcr.io/o/codexia-backend',
@@ -179,7 +179,7 @@ test('the real owner-setup operation passes its lock step under the engine lock 
       const held = await run('bash', [script, '--initialize', FULL_IMAGE], {
         env: ownerSetupEnv(home, { CODEXIA_HOST_LOCK_HOLDER_PID: String(process.pid), CODEXIA_HOST_LOCK_VERIFIER: verifier }),
       });
-      assert.match(held.err, /Protected owner setup inputs are missing/u, 'it got past the lock to the next step: ' + held.err);
+      assert.match(held.err, /Protected owner setup inputs are missing/u, `it got past the lock to the next step: ${held.err}`);
       const nested = await run('bash', [script, '--initialize', FULL_IMAGE], { env: ownerSetupEnv(home) });
       assert.match(
         nested.err,

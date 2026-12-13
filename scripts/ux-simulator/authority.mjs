@@ -31,7 +31,7 @@ export function readAuthority(source) {
       scope.some(platform => !platforms.includes(platform)) ||
       (adoption === 'adopted') !== Boolean(scope.length)
     ) {
-      throw new Error('Invalid screen record: ' + id);
+      throw new Error(`Invalid screen record: ${id}`);
     }
     const location = locate(id);
     const platformSource = scope.includes('ios') ? { path: nativePath, line: 1 } : location;
@@ -60,13 +60,13 @@ export function readAuthority(source) {
       controlIds.has(id) ||
       ![label, prerequisite, success, recovery].every(hasText)
     )
-      throw new Error('Invalid control record: ' + id);
+      throw new Error(`Invalid control record: ${id}`);
     if (
       references !== undefined &&
       (!Array.isArray(references) ||
         references.some(({ path, label }) => !isPath(path) || !path.startsWith('docs/') || !path.endsWith('.sdoc') || !hasText(label)))
     ) {
-      throw new Error('Invalid control reference: ' + id);
+      throw new Error(`Invalid control reference: ${id}`);
     }
     controlIds.add(id);
     return {
@@ -84,13 +84,13 @@ export function readAuthority(source) {
   });
   for (const screen of screens.filter(({ adoption }) => adoption === 'adopted')) {
     if (!controls.some(control => control.screen === screen.id || (screen.id === 'READ-01' && control.id === 'WRT-01.B'))) {
-      throw new Error('Missing controls for adopted screen: ' + screen.id);
+      throw new Error(`Missing controls for adopted screen: ${screen.id}`);
     }
   }
   return { screens, controls };
 }
 
-const key = ({ id, platform }) => platform + '/' + id;
+const key = ({ id, platform }) => `${platform}/${id}`;
 
 export function reconcile(expected, observed) {
   const coverage = [];
@@ -107,12 +107,12 @@ export function reconcile(expected, observed) {
       .flatMap(({ id, platforms }) => platforms.map(platform => key({ id, platform }))),
   );
   for (const identity of gaps.keys()) {
-    if (!expectedKeys.has(identity)) throw new Error('Unknown or excluded implementation gap: ' + identity);
+    if (!expectedKeys.has(identity)) throw new Error(`Unknown or excluded implementation gap: ${identity}`);
   }
   for (const type of ['screens', 'controls']) {
     const registry = new Map();
     for (const record of observed[type]) {
-      if (registry.has(key(record))) throw new Error('Duplicate implementation record: ' + key(record));
+      if (registry.has(key(record))) throw new Error(`Duplicate implementation record: ${key(record)}`);
       registry.set(key(record), record);
     }
     for (const { id, adoption, platforms: scope, source } of expected[type]) {
@@ -146,7 +146,7 @@ export function reconcile(expected, observed) {
         let status;
         let reason;
         if (implementation) {
-          if (gap) throw new Error('Conflicting implementation gap and record: ' + identity);
+          if (gap) throw new Error(`Conflicting implementation gap and record: ${identity}`);
           status = observedTrace.has(identity) ? 'observed' : 'unobserved';
           if (status === 'unobserved') reason = '正規ソースに対応。実行 trace 未確認';
         } else if (gap?.status === 'unimplemented') {
@@ -160,7 +160,7 @@ export function reconcile(expected, observed) {
       }
     }
     for (const record of registry.values()) {
-      if (!record.id.startsWith('impl:')) throw new Error('Unknown or excluded implementation ID: ' + key(record));
+      if (!record.id.startsWith('impl:')) throw new Error(`Unknown or excluded implementation ID: ${key(record)}`);
       coverage.push({
         id: record.id,
         platform: record.platform,

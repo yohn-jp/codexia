@@ -119,7 +119,7 @@ async function hostObservation({ bootstrap = false } = {}) {
     recovery: !bootstrap && env.CODEXIA_PREFLIGHT_INTENT === 'restore',
     adoption: !bootstrap && env.CODEXIA_PREFLIGHT_INTENT === 'adopt',
   });
-  await writeFile(join(env.RUNNER_TEMP, 'codexia-lifecycle-host.json'), JSON.stringify({ ...binding, host, hostPinSha256 }) + '\n', {
+  await writeFile(join(env.RUNNER_TEMP, 'codexia-lifecycle-host.json'), `${JSON.stringify({ ...binding, host, hostPinSha256 })}\n`, {
     mode: 0o600,
     flag: 'wx',
   });
@@ -142,7 +142,7 @@ async function mainSource() {
 
 async function certifiedAuthSchemas(sourceSha) {
   assert.ok(sha.test(sourceSha));
-  const { stdout: contract } = await run('git', ['show', sourceSha + ':packages/api/src/auth-schema.ts'], { timeout: 60_000 });
+  const { stdout: contract } = await run('git', ['show', `${sourceSha}:packages/api/src/auth-schema.ts`], { timeout: 60_000 });
   // Extract fixed catalog identities from certified source. Never execute older
   // source code on the credentialed runner.
   const values = [...contract.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)].map(
@@ -208,7 +208,7 @@ async function candidateObservation() {
   const candidate = await readLifecycleCandidate(request);
   await writeFile(
     join(env.RUNNER_TEMP, 'codexia-lifecycle-candidate.json'),
-    JSON.stringify({ ...binding, request, requestSha256: digestEvidence(request), ...candidate }) + '\n',
+    `${JSON.stringify({ ...binding, request, requestSha256: digestEvidence(request), ...candidate })}\n`,
     { mode: 0o600, flag: 'wx' },
   );
 }
@@ -246,7 +246,7 @@ async function planObservation({ bootstrapMode } = {}) {
             workerToken: env.CLOUDFLARE_API_TOKEN,
             // Called only when the approved R5 operation stages the first Worker version.
             async readInitialWorkerAssets(artifactDigest) {
-              assert.equal(artifactDigest, 'sha256:' + candidateFrontend.artifactDigest);
+              assert.equal(artifactDigest, `sha256:${candidateFrontend.artifactDigest}`);
               const { verifyLifecycleFrontendArtifact } = await import('../../verification/artifacts/frontend.mjs');
               const { assets, ...receipt } = await verifyLifecycleFrontendArtifact(request.frontend, {
                 expectedEpoch: candidateBackend.identity.apiEpoch,
@@ -321,7 +321,7 @@ async function planObservation({ bootstrapMode } = {}) {
     }
     await writeFile(
       output(),
-      JSON.stringify(
+      `${JSON.stringify(
         {
           ...binding,
           management: env.CODEXIA_PREFLIGHT_MANAGEMENT,
@@ -332,7 +332,7 @@ async function planObservation({ bootstrapMode } = {}) {
         },
         null,
         2,
-      ) + '\n',
+      )}\n`,
       { mode: 0o600, flag: 'wx' },
     );
     console.log(
@@ -341,7 +341,7 @@ async function planObservation({ bootstrapMode } = {}) {
         '; evidence blockers: ' +
         (result.plan.blockers.join(', ') || 'none') +
         '; no mutation authority granted' +
-        (edgeDiagnostics ? '; edge diagnostics: ' + JSON.stringify(edgeDiagnostics) : ''),
+        (edgeDiagnostics ? `; edge diagnostics: ${JSON.stringify(edgeDiagnostics)}` : ''),
     );
     if (
       result.plan.route === 'R0' &&
@@ -352,17 +352,17 @@ async function planObservation({ bootstrapMode } = {}) {
     const cause = classifyPreflightFailure(error);
     await writeFile(
       output(),
-      JSON.stringify({
+      `${JSON.stringify({
         ...binding,
         format: 'codexia-lifecycle-preflight-failure/v1',
         route: 'R0',
         reason: stage,
         cause,
         observedAt: new Date().toISOString(),
-      }) + '\n',
+      })}\n`,
       { mode: 0o600, flag: 'wx' },
     );
-    console.error('Lifecycle operation stopped at ' + stage + ' (' + cause + ')');
+    console.error(`Lifecycle operation stopped at ${stage} (${cause})`);
     process.exitCode = 1;
   }
 }
@@ -380,7 +380,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       });
     else throw new Error('Unknown lifecycle preflight operation');
   } catch (error) {
-    console.error('Protected lifecycle operation failed (' + classifyPreflightFailure(error) + ')');
+    console.error(`Protected lifecycle operation failed (${classifyPreflightFailure(error)})`);
     process.exitCode = 1;
   }
 }

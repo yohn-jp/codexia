@@ -29,8 +29,8 @@ test('generated UX projection is source-bound and cannot assert product verifica
   const sealed = readFileSync(metadata, 'utf8');
   const editedSnapshot = JSON.parse(originalSnapshot);
   editedSnapshot.expected.transitions[0].event = 'fabricated action';
-  const edited = JSON.stringify(editedSnapshot, null, 2) + '\n';
-  const editedBrowser = originalBrowser.replace(originalSnapshot.trimEnd() + ';\n', edited.trimEnd() + ';\n');
+  const edited = `${JSON.stringify(editedSnapshot, null, 2)}\n`;
+  const editedBrowser = originalBrowser.replace(`${originalSnapshot.trimEnd()};\n`, `${edited.trimEnd()};\n`);
   const digest = bytes => createHash('sha256').update(bytes).digest('hex');
   const editedManifest = JSON.parse(sealed);
   editedManifest.outputs['snapshot.json'] = digest(edited);
@@ -47,7 +47,7 @@ test('generated UX projection is source-bound and cannot assert product verifica
 
   const assetPath = join(uxDir, 'browser.mjs');
   const asset = readFileSync(assetPath, 'utf8');
-  const changedAsset = asset + '\nvoid 0;\n';
+  const changedAsset = `${asset}\nvoid 0;\n`;
   const changedMetadata = JSON.parse(sealed);
   changedMetadata.outputs['browser.mjs'] = digest(changedAsset);
   changedMetadata.inputs.asset = digest(JSON.stringify(changedMetadata.outputs));
@@ -65,6 +65,6 @@ test('generated UX projection is source-bound and cannot assert product verifica
 
   writeFileSync(manifestPath, JSON.stringify(manifest));
   const projectionPath = join(uxDir, 'snapshot.json');
-  writeFileSync(projectionPath, readFileSync(projectionPath, 'utf8') + ' ');
+  writeFileSync(projectionPath, `${readFileSync(projectionPath, 'utf8')} `);
   assert.throws(() => inspectUxArtifact(uxDir, { expectedSourceSha: sourceSha }), /output digest mismatch/u);
 });

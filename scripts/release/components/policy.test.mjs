@@ -40,7 +40,7 @@ test('release gate requires the exact successful job set including every matrix 
   for (const required of ['plan', 'browser-full-ui-v1', 'certification']) {
     assert.ok(
       jobs.some(job => job.name === required),
-      required + ' is a release obligation',
+      `${required} is a release obligation`,
     );
     assert.throws(() => assertVerificationJobs(jobs.filter(job => job.name !== required)), /exact required job set/);
   }
@@ -66,9 +66,9 @@ test('release gate requires the exact successful job set including every matrix 
 test('release gate normalizes reusable profile jobs but rejects cross-profile aliases', () => {
   const jobs = REQUIRED_VERIFICATION_JOBS.map(name => {
     if (name === 'build-core' || name.startsWith('browser-core-'))
-      return { name: 'profile-core / ' + name, status: 'completed', conclusion: 'success' };
+      return { name: `profile-core / ${name}`, status: 'completed', conclusion: 'success' };
     if (name === 'build-full' || name.startsWith('browser-full-'))
-      return { name: 'profile-full / ' + name, status: 'completed', conclusion: 'success' };
+      return { name: `profile-full / ${name}`, status: 'completed', conclusion: 'success' };
     return { name, status: 'completed', conclusion: 'success' };
   });
   assert.doesNotThrow(() => assertVerificationJobs(jobs));

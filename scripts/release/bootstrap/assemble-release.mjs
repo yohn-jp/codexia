@@ -76,7 +76,7 @@ export async function assembleBootstrapRelease({
       producer: { runId: producer.runId, attempt: producer.attempt, artifactId: producer.artifactId, artifactDigest: sha256(archive) },
     },
   };
-  const bytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
+  const bytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
   parseBootstrapManifest(bytes); // the consumer's own strict parser must accept it
   fs.mkdirSync(outputDirectory, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(outputDirectory, BOOTSTRAP_RELEASE_MANIFEST), bytes, { mode: 0o600, flag: 'wx' });

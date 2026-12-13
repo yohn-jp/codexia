@@ -151,7 +151,7 @@ async function createPublishing() {
 
 async function invokeAction(definition: Awaited<ReturnType<typeof createModule>>, id: string, input: unknown, context: ModuleActionContext) {
   const action = definition.actions.find((candidate) => candidate.id === id);
-  assert.ok(action, "expected action " + id);
+  assert.ok(action, `expected action ${id}`);
   const parsed = action.inputSchema.parse(input);
   const result = await action.invoke(parsed, context);
   assert.equal(result.ok, true, result.ok ? "" : result.error.message);
@@ -370,10 +370,10 @@ test("public scene and volume shares follow a chapter moved to a later volume", 
     { scope: { kind: "volume", id: "vol-z" } },
     { scope: { kind: "scene", id: "sc-1" }, revokedAt: "2026-01-02T00:00:00.000Z" },
   ];
-  const tokens = grants.map((_, index) => "share_" + String(index).repeat(43));
+  const tokens = grants.map((_, index) => `share_${String(index).repeat(43)}`);
   const descriptors: ShareGrant[] = grants.map((grant, index) => ({
     version: 1, grantVersion: 2, revocationVersion: grant.revokedAt ? 1 : 0,
-    id: "grant-" + index, tokenHash: fixtureTokenDigest(tokens[index]!), label: "fixture",
+    id: `grant-${index}`, tokenHash: fixtureTokenDigest(tokens[index]!), label: "fixture",
     createdAt: "2026-01-01T00:00:00.000Z", expiresAt: "2030-01-01T00:00:00.000Z", ...grant,
   }));
   const reader = new MemoryReader(files, makeSnapshot(), undefined, { version: 1, value: { version: 1, grants: descriptors } });
@@ -451,11 +451,11 @@ test("publishing keeps Core's string order-key sequence in volume, chapter, text
 
 test("EPUB keeps distinct scene bodies reachable from the table of contents and spine", async () => {
   const longPrefix = "x".repeat(80);
-  const ids = ["a__b", "a_b", "1", "id-1", longPrefix + "a", longPrefix + "b"];
+  const ids = ["a__b", "a_b", "1", "id-1", `${longPrefix}a`, `${longPrefix}b`];
   const book = structuredClone(project);
   const chapter = book.volumes[0]!.chapters[0]!;
   const template = chapter.scenes[0]!;
-  chapter.scenes = ids.map((id) => ({ ...template, id, title: id, body: "本文 " + id }));
+  chapter.scenes = ids.map((id) => ({ ...template, id, title: id, body: `本文 ${id}` }));
   const { buffer } = await buildEpubExport(book, { scope: "all" }, new MemoryReader(new Map()));
   const zip = await JSZip.loadAsync(buffer);
   assert.equal(zip.file(/^OEBPS\/scene-.*\.xhtml$/u).length, ids.length);
@@ -475,9 +475,9 @@ test("EPUB keeps distinct scene bodies reachable from the table of contents and 
     .map(([, reference]) => manifest.get(reference));
   assert.deepEqual(spinePaths.filter((target) => paths.includes(target ?? "")), paths);
   for (const [index, location] of paths.entries()) {
-    const resource = zip.file("OEBPS/" + location);
+    const resource = zip.file(`OEBPS/${location}`);
     assert.ok(resource, `TOC target ${location} exists in the archive`);
-    assert.ok((await resource.async("string")).includes("本文 " + ids[index]));
+    assert.ok((await resource.async("string")).includes(`本文 ${ids[index]}`));
   }
 });
 
@@ -651,7 +651,7 @@ episodes:
     id: "pilot", number: 1, title: "第一話", scope: "chapter", scopeId: "ch-1", publishedAt: "2026-01-01",
     annotations: { language: "ja" },
   }] } });
-  assert.throws(() => convertPublishingEpisodesYaml(source + "extension: !!timestamp 2026-01-01\n"), /non-JSON data/);
+  assert.throws(() => convertPublishingEpisodesYaml(`${source}extension: !!timestamp 2026-01-01\n`), /non-JSON data/);
 });
 
 test("public read uses only the applied snapshot and rechecks grant revocation", async () => {
@@ -686,7 +686,7 @@ test("public read uses only the applied snapshot and rechecks grant revocation",
     } });
     return context;
   };
-  const url = "https://codexia.invalid/api/public/projects/local-publishing-7/modules/publishing/share/" + encodeURIComponent(token);
+  const url = `https://codexia.invalid/api/public/projects/local-publishing-7/modules/publishing/share/${encodeURIComponent(token)}`;
   const beforePublish = await publicBase.handle(new Request(url), publicContext(remote));
   assert.equal(beforePublish.status, 404, "proposing a share does not apply it");
   assert.deepEqual(remote.batches, []);
@@ -701,9 +701,9 @@ test("public read uses only the applied snapshot and rechecks grant revocation",
   assert.deepEqual(metadata.tree[0]!.chapters[0]!.scenes.map((scene) => scene.id), ["sc-1", "sc-2"]);
   assert.doesNotMatch(JSON.stringify(metadata), /Private Author Note|Private note body/u);
   assert.deepEqual(remote.batches, [], "a public catalogue returns metadata without loading bodies");
-  const sceneUrl = url + "/scenes/sc-1";
+  const sceneUrl = `${url}/scenes/sc-1`;
   assert.equal((await publicScene.handle(new Request(sceneUrl), publicContext(remote))).status, 200);
-  assert.equal((await publicScene.handle(new Request(url + "/scenes/out-of-scope"), publicContext(remote))).status, 404);
+  assert.equal((await publicScene.handle(new Request(`${url}/scenes/out-of-scope`), publicContext(remote))).status, 404);
   assert.deepEqual(remote.batches, [["manuscript/vol-1/ch-1/sc-1.md"]]);
   assert.deepEqual(remote.scalarManuscriptReads, []);
 
@@ -740,7 +740,7 @@ test("public read uses only the applied snapshot and rechecks grant revocation",
   assert.deepEqual(remote.batches, []);
   assert.deepEqual(remote.scalarManuscriptReads, []);
 
-  const expiredToken = "share_" + "x".repeat(43);
+  const expiredToken = `share_${"x".repeat(43)}`;
   const expired: ShareGrant = {
     version: 1, grantVersion: 2, revocationVersion: 0, id: "expired-grant",
     tokenHash: fixtureTokenDigest(expiredToken), scope: { kind: "scene", id: "sc-1" },
@@ -754,7 +754,7 @@ test("public read uses only the applied snapshot and rechecks grant revocation",
 });
 
 test("the one-time share conversion preserves existing link identity, revocation, and extension data", async () => {
-  const token = "share_" + "p".repeat(43);
+  const token = `share_${"p".repeat(43)}`;
   const legacy = JSON.stringify({
     id: "prior-grant", label: "既存リンク", tokenHash: fixtureTokenDigest(token).toUpperCase(),
     scope: "ch-1", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: "2099-01-01T00:00:00.000Z",
@@ -785,8 +785,8 @@ test("project-wide public shares include root scenes in their catalogue and scen
   files.set("plot/volumes/root/chapters/root/chapter.yaml", "kind: chapter\nid: root-chapter\ntitle: Root\nvolume: root\n");
   files.set("plot/volumes/root/chapters/root/scenes/root-scene.yaml", "kind: scene\nid: root-scene\ntitle: 作品直下のシーン\nmanuscript: manuscript/root-scene.md\n");
   files.set("manuscript/root-scene.md", "作品直下の本文。\n");
-  const token = "share_" + "r".repeat(43);
-  const rootSceneToken = "share_" + "s".repeat(43);
+  const token = `share_${"r".repeat(43)}`;
+  const rootSceneToken = `share_${"s".repeat(43)}`;
   const grants: ShareGrant[] = [
     { version: 1, grantVersion: 1, revocationVersion: 0, id: "project-share",
       tokenHash: fixtureTokenDigest(token), scope: { kind: "project", id: "*" }, label: "Project preview",
@@ -847,7 +847,7 @@ test("a proposed root-scene share publishes only the selected same-title manuscr
     } });
     return context;
   };
-  const url = "https://codexia.invalid/api/public/projects/local-publishing-7/modules/publishing/share/" + encodeURIComponent(token);
+  const url = `https://codexia.invalid/api/public/projects/local-publishing-7/modules/publishing/share/${encodeURIComponent(token)}`;
   assert.equal((await publicBase.handle(new Request(url), publicContext(remote))).status, 404, "the proposed share is not public before apply");
 
   remote = appliedShare(remote, createOperation, NEXT_VERSION);
@@ -863,10 +863,10 @@ test("a proposed root-scene share publishes only the selected same-title manuscr
   assert.deepEqual(catalogue.tree, []);
   assert.doesNotMatch(JSON.stringify(catalogue), /PRIVATE NOTE BODY/u);
 
-  const rootResponse = await publicScene.handle(new Request(url + "/scenes/root-scene"), publicContext(remote));
+  const rootResponse = await publicScene.handle(new Request(`${url}/scenes/root-scene`), publicContext(remote));
   assert.equal(rootResponse.status, 200);
   assert.equal((await rootResponse.json() as { body: string }).body, "ROOT-ONLY BODY\n");
-  assert.equal((await publicScene.handle(new Request(url + "/scenes/sc-1"), publicContext(remote))).status, 404,
+  assert.equal((await publicScene.handle(new Request(`${url}/scenes/sc-1`), publicContext(remote))).status, 404,
     "the same-title chapter scene is outside the selected root-scene scope");
 });
 
@@ -875,7 +875,7 @@ test("public share refuses a root scene that collides with an existing chapter s
   files.set("plot/volumes/root/chapters/root/scenes/duplicate.yaml",
     "kind: scene\\nid: sc-1\\ntitle: Conflicting root\\nmanuscript: documents/conflict.md\\n".replaceAll("\\n", "\n"));
   files.set("documents/conflict.md", "A distinct manuscript must not be exposed.\n");
-  const token = "share_" + "d".repeat(43);
+  const token = `share_${"d".repeat(43)}`;
   const grant: ShareGrant = {
     version: 1, grantVersion: 1, revocationVersion: 0, id: "conflict-share",
     tokenHash: fixtureTokenDigest(token), scope: { kind: "scene", id: "sc-1" }, label: "Collision",

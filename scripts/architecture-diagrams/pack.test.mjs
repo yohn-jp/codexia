@@ -52,7 +52,7 @@ test('all canonical system, UI, administration and delivery diagrams retain thei
     assert.equal(diagram.sourcePath, LIKEC4_SOURCE_PATH);
     assert.equal(diagram.sourceModel, LIKEC4_SOURCE_PATH);
     assert.equal(diagram.sourceModelSha256, modelDigest);
-    assert.equal(modelSource.split(/\r?\n/u)[diagram.line - 1].trim(), 'view ' + viewId + ' {');
+    assert.equal(modelSource.split(/\r?\n/u)[diagram.line - 1].trim(), `view ${viewId} {`);
   }
   assert.ok(
     manifest.diagrams.some(d => d.id === 'system-2' && d.title === '運用プレーンと更新'),
@@ -63,8 +63,8 @@ test('all canonical system, UI, administration and delivery diagrams retain thei
     manifest.diagrams.every(
       d =>
         d.designPath.endsWith('.sdoc') &&
-        d.designUid === 'ATLAS-DIAGRAM-' + d.id &&
-        (d.renderer === 'likec4' || (d.image === 'svg/' + d.id + '.svg' && d.line === 1)) &&
+        d.designUid === `ATLAS-DIAGRAM-${d.id}` &&
+        (d.renderer === 'likec4' || (d.image === `svg/${d.id}.svg` && d.line === 1)) &&
         d.title.length > 0 &&
         !('source' in d),
     ),

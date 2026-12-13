@@ -10,7 +10,6 @@ import { catalogWithDecoys, measuredCatalog } from './cf-catalog.fixture.mjs';
 import { CF_PINNED_VERSION, prepareCfRuntime } from './cf-runtime.mjs';
 import {
   CF_READ_SCOPES,
-  CF_WRITE_SCOPES,
   createCloudflareSession,
   describeAccessPolicyConditions,
   describeOAuthScopes,
@@ -341,7 +340,7 @@ describe('target verification', () => {
 describe('read-only identity discovery through the official cf OAuth session', () => {
   it('renders include/require/exclude rules with their logic and escapes terminal formatting characters', () => {
     const lines = describeAccessPolicyConditions({
-      include: [{ email: { email: 'author' + String.fromCharCode(0x202e) + '@example.test' } }],
+      include: [{ email: { email: `author${String.fromCharCode(0x202e)}@example.test` } }],
       require: [{ login_method: { id: 'idp-1' } }],
       exclude: [],
     });

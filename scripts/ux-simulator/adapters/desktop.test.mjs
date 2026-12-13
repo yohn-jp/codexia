@@ -45,7 +45,7 @@ function fixture() {
       return files.has(path);
     },
     list(dir) {
-      return [...files.keys()].filter(path => path.startsWith(dir + '/')).sort();
+      return [...files.keys()].filter(path => path.startsWith(`${dir}/`)).sort();
     },
     location(path, needle) {
       const content = files.get(path);

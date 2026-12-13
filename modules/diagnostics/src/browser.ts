@@ -60,7 +60,7 @@ function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext,
       });
       const analysis = data.analysis as { charCount: number; sentenceCount: number; sentimentArc: { mean: number } };
       const issues = data.issues as Array<{ kind: string; severity: string; message: string; sentenceIndex?: number; range?: { start: number; end: number } }>;
-      const stats = element("p", `${analysis.charCount}文字・${analysis.sentenceCount}文 · 感情平均 ${analysis.sentimentArc.mean.toFixed(3)} · ${String(data.speakerAttributions instanceof Array ? data.speakerAttributions.length : 0)} 件の話者帰属`);
+      const stats = element("p", `${analysis.charCount}文字・${analysis.sentenceCount}文 · 感情平均 ${analysis.sentimentArc.mean.toFixed(3)} · ${String(Array.isArray(data.speakerAttributions) ? data.speakerAttributions.length : 0)} 件の話者帰属`);
       const list = element("ol");
       for (const issue of issues) {
         list.append(element("li", `[${issue.severity}/${issue.kind}] ${issue.message}${issue.sentenceIndex ? ` (文 ${issue.sentenceIndex})` : ""}${issue.range ? ` (位置 ${issue.range.start}–${issue.range.end})` : ""}`));

@@ -36,7 +36,7 @@ export function normalizeVerificationJobs(jobs) {
     if (name !== null && name !== originalName) return { ...job, name, originalName };
     if (isSkippedProfileBrowserPlaceholder(originalName) && record?.conclusion === 'skipped') return job;
     if (/^profile-(?:core|full) \/ /u.test(originalName)) {
-      throw new Error('Unrecognized or cross-profile verification job name: ' + originalName);
+      throw new Error(`Unrecognized or cross-profile verification job name: ${originalName}`);
     }
     return job;
   });

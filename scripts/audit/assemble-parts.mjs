@@ -43,7 +43,7 @@ if (mode === 'stamp') {
   const entries = files(root);
   writeFileSync(
     join(root, RECEIPT),
-    JSON.stringify({ version: 1, producer: second, sourceSha: third, count: entries.length, contentSha256: contentDigest(entries) }) + '\n',
+    `${JSON.stringify({ version: 1, producer: second, sourceSha: third, count: entries.length, contentSha256: contentDigest(entries) })}\n`,
   );
 } else if (mode === 'assemble') {
   assert.ok(first && second && process.argv.length === 5, 'Expected artifact root and destination');
@@ -54,19 +54,19 @@ if (mode === 'stamp') {
   mkdirSync(destination, { recursive: true });
   const seen = new Set();
   for (const name of PRODUCERS) {
-    const root = join(parts, 'pages-' + name);
+    const root = join(parts, `pages-${name}`);
     const receipt = JSON.parse(readFileSync(join(root, RECEIPT), 'utf8'));
     const entries = files(root);
     assert.equal(receipt.version, 1, 'Unknown part receipt version');
     assert.equal(receipt.producer, name, 'Wrong producer identity');
-    assert.equal(receipt.sourceSha, expectedSha, 'Wrong source SHA: ' + name);
-    assert.equal(receipt.count, entries.length, 'Wrong Pages file count: ' + name);
-    assert.equal(receipt.contentSha256, contentDigest(entries), 'Pages part digest mismatch: ' + name);
+    assert.equal(receipt.sourceSha, expectedSha, `Wrong source SHA: ${name}`);
+    assert.equal(receipt.count, entries.length, `Wrong Pages file count: ${name}`);
+    assert.equal(receipt.contentSha256, contentDigest(entries), `Pages part digest mismatch: ${name}`);
     for (const { key, abs } of entries) {
-      assert.ok(!seen.has(key), 'Colliding Pages artifact path: ' + key);
+      assert.ok(!seen.has(key), `Colliding Pages artifact path: ${key}`);
       seen.add(key);
       const target = join(destination, key);
-      assert.ok(!existsSync(target), 'Existing Pages artifact path: ' + key);
+      assert.ok(!existsSync(target), `Existing Pages artifact path: ${key}`);
       mkdirSync(dirname(target), { recursive: true });
       cpSync(abs, target, { force: false });
     }

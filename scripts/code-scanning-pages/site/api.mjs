@@ -1,7 +1,7 @@
 // Browser-only Code scanning export. Never send a token to a Pages artifact or third-party endpoint.
 export const REPOSITORY = 'yohn-jp/codexia';
 export const SOURCE_REF = 'refs/heads/main';
-const ENDPOINT = 'https://api.github.com/repos/' + REPOSITORY + '/code-scanning/alerts';
+const ENDPOINT = `https://api.github.com/repos/${REPOSITORY}/code-scanning/alerts`;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
 
@@ -16,7 +16,7 @@ export async function fetchAlerts(token, request = fetch) {
     const response = await request(url.href, {
       method: 'GET',
       headers: {
-        Authorization: 'Bearer ' + token,
+        Authorization: `Bearer ${token}`,
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
       },
@@ -38,7 +38,7 @@ export async function fetchAlerts(token, request = fetch) {
               : status === 429
                 ? 'GitHub API の利用制限に達しました。'
                 : 'GitHub API への要求に失敗しました。';
-      throw new Error(reason + ' (HTTP ' + status + ')');
+      throw new Error(`${reason} (HTTP ${status})`);
     }
     const batch = await response.json();
     if (!Array.isArray(batch) || batch.length > PAGE_SIZE || batch.some(item => !item || !Number.isSafeInteger(item.number))) {
@@ -71,8 +71,8 @@ export function makeExport(alerts, observedAt = new Date().toISOString()) {
 const csvField = value => {
   const text = String(value ?? '');
   // Quoting alone does not prevent formulas from executing in spreadsheet applications.
-  const safe = /^[\s]*[=+\-@]/u.test(text) || /^[\t\r\n]/u.test(text) ? "'" + text : text;
-  return '"' + safe.replaceAll('"', '""') + '"';
+  const safe = /^[\s]*[=+\-@]/u.test(text) || /^[\t\r\n]/u.test(text) ? `'${text}` : text;
+  return `"${safe.replaceAll('"', '""')}"`;
 };
 
 export function toCsv(alerts) {
@@ -116,5 +116,5 @@ export function toCsv(alerts) {
       .map(csvField)
       .join(',');
   });
-  return '\uFEFF' + [columns.join(','), ...data].join('\r\n') + '\r\n';
+  return `\uFEFF${[columns.join(','), ...data].join('\r\n')}\r\n`;
 }

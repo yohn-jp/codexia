@@ -91,17 +91,17 @@ function homeNavigation(source, route, target, label, canonicalControl) {
     handler &&
     section &&
     transition({
-      id: 'console-route-' + route.slice(1).replaceAll('/', '-') + '-to-' + target.slice(1).replaceAll('/', '-'),
+      id: `console-route-${route.slice(1).replaceAll('/', '-')}-to-${target.slice(1).replaceAll('/', '-')}`,
       platform: 'console',
       from:
         route === '/console'
           ? 'CON-00/ready'
-          : 'CON-' + ({ '/console/security': '10', '/console/identity': '20', '/console/backups': '30' }[route] ?? '00') + '/ready',
+          : `CON-${{ '/console/security': '10', '/console/identity': '20', '/console/backups': '30' }[route] ?? '00'}/ready`,
       to:
         target === '/console'
           ? 'CON-00/ready'
-          : 'CON-' + ({ '/console/security': '10', '/console/identity': '20', '/console/backups': '30' }[target] ?? '00') + '/ready',
-      event: 'navigate ' + target,
+          : `CON-${{ '/console/security': '10', '/console/identity': '20', '/console/backups': '30' }[target] ?? '00'}/ready`,
+      event: `navigate ${target}`,
       screen:
         route === '/console'
           ? 'CON-00'
@@ -133,7 +133,7 @@ function homeSecurityControl(source, routes) {
     source: sourceRef(sourceLink),
     label: 'セキュリティ・連携IDを開く',
     role: 'link',
-    handler: 'SECTIONS[' + path + ' · ' + identityPath + '] → href={consoleHref(section.path)}',
+    handler: `SECTIONS[${path} · ${identityPath}] → href={consoleHref(section.path)}`,
     region: SETTINGS_REGION,
   };
 }
@@ -152,12 +152,12 @@ export function projectConsole(source) {
     ['CON-34', '/recovery', 'BackupRecovery', backup, '復旧の証拠'],
   ];
   const backupEntry = sourceAt(source, entry, '<BackupConsole href={consoleHref}');
-  const backupRegion = id => 'backup-' + id.slice(4);
+  const backupRegion = id => `backup-${id.slice(4)}`;
   const backupScreens = records(
     backupRoutes.map(([id, suffix, component, path, label]) => {
-      const branch = suffix ? sourceAt(source, backup, 'pathname === `${root}' + suffix + '`') : backupEntry;
-      if (!backupEntry || !branch || !sourceAt(source, backup, '<' + component + ' ')) return null;
-      const heading = '<h2>' + label + '</h2>';
+      const branch = suffix ? sourceAt(source, backup, `pathname === \`\${root}${suffix}\``) : backupEntry;
+      if (!backupEntry || !branch || !sourceAt(source, backup, `<${component} `)) return null;
+      const heading = `<h2>${label}</h2>`;
       return screen(
         source,
         routes,
@@ -165,7 +165,7 @@ export function projectConsole(source) {
         path,
         heading,
         [{ id: backupRegion(id), role: 'section', label, source: sourceRef(sourceAt(source, path, heading)) }],
-        '/console/backups' + suffix,
+        `/console/backups${suffix}`,
       );
     }),
   );
@@ -439,7 +439,7 @@ export function projectConsole(source) {
       transition({
         id,
         platform: 'console',
-        from: screenId + '/ready',
+        from: `${screenId}/ready`,
         to: 'CON-00/ready',
         event: 'navigate /console',
         screen: screenId,
@@ -457,7 +457,7 @@ export function projectConsole(source) {
           id,
           platform: 'console',
           status: 'unextracted',
-          reason: 'The canonical route or source view for ' + id + ' could not be located; no implementation behavior is inferred.',
+          reason: `The canonical route or source view for ${id} could not be located; no implementation behavior is inferred.`,
           location: catalogLocation(source, id),
         }),
       ),
@@ -480,7 +480,7 @@ export function projectConsole(source) {
           id,
           platform: 'console',
           status: 'unextracted',
-          reason: 'The backup view or control binding for ' + id + ' could not be located.',
+          reason: `The backup view or control binding for ${id} could not be located.`,
           location: catalogLocation(source, id),
         }),
       ),

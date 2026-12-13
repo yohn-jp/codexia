@@ -17,7 +17,7 @@ const overrides = (changes = new Map()) => ({
   list(path) {
     const visit = (absolute, relative) =>
       readdirSync(absolute, { withFileTypes: true }).flatMap(entry =>
-        entry.isDirectory() ? visit(resolve(absolute, entry.name), relative + '/' + entry.name) : [relative + '/' + entry.name],
+        entry.isDirectory() ? visit(resolve(absolute, entry.name), `${relative}/${entry.name}`) : [`${relative}/${entry.name}`],
       );
     return visit(resolve(root, path), path).sort();
   },

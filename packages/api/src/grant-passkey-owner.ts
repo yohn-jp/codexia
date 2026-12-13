@@ -14,12 +14,12 @@ async function main(): Promise<void> {
   try {
     await assertAuthMigrationDatabaseIdentity(runtime.pool);
     const token = await runtime.createPasskeyBootstrapGrant();
-    process.stdout.write(JSON.stringify({
+    process.stdout.write(`${JSON.stringify({
       enrollmentToken: token,
       expiresInSeconds: 600,
       ownerId: config.passkeyBootstrap.ownerId,
       setupPath: "/passkey",
-    }) + "\n");
+    })}\n`);
   } finally {
     await runtime.pool.end();
   }

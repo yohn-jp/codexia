@@ -69,7 +69,7 @@ function gapSource(source, path, symbol) {
 function jsxEventExpression(tag) {
   const property = tag.match(/\bon(?:Click|Submit|Change|Select)\s*=\s*/);
   if (!property) return null;
-  let cursor = property.index + property[0].length;
+  const cursor = property.index + property[0].length;
   if (tag[cursor] !== '{') return null;
   const close = balancedEnd(tag, cursor);
   return tag.slice(cursor + 1, close).trim();

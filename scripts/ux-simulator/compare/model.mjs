@@ -36,7 +36,7 @@ function canonical(value, ignoreSourcePositions = false) {
 }
 
 const serialize = (value, ignoreSourcePositions) => JSON.stringify(canonical(value, ignoreSourcePositions));
-const identity = row => (row.platform ?? row.platforms?.join(',') ?? '') + '/' + row.id;
+const identity = row => `${row.platform ?? row.platforms?.join(',') ?? ''}/${row.id}`;
 
 function indexed(values) {
   if (!Array.isArray(values)) throw new Error('Missing projection collection');
@@ -46,7 +46,7 @@ function indexed(values) {
       throw new Error('Invalid projection ID');
     }
     const key = identity(value);
-    if (map.has(key)) throw new Error('Duplicate projection ID: ' + key);
+    if (map.has(key)) throw new Error(`Duplicate projection ID: ${key}`);
     map.set(key, value);
   }
   return map;
@@ -118,8 +118,8 @@ export function compareDesign(snapshot) {
 }
 
 export function compareVersions(left, right) {
-  const categories = projectionModes.flatMap(mode => groups.map(group => [mode + '.' + group, left[mode][group], right[mode][group]]));
-  categories.push(...expectedOnlyGroups.map(group => ['expected.' + group, left.expected[group], right.expected[group]]));
+  const categories = projectionModes.flatMap(mode => groups.map(group => [`${mode}.${group}`, left[mode][group], right[mode][group]]));
+  categories.push(...expectedOnlyGroups.map(group => [`expected.${group}`, left.expected[group], right.expected[group]]));
   categories.push(['coverage', left.coverage, right.coverage]);
   return categories.flatMap(([type, previous, current]) => {
     const before = indexed(previous);

@@ -22,14 +22,14 @@
     for (const row of rows) {
       const statusValues = row.dataset.status.split(/\s+/u).filter(Boolean);
       const matches =
-        (!q || (row.dataset.search + ' ' + row.textContent).toLocaleLowerCase().includes(q)) &&
+        (!q || (`${row.dataset.search} ${row.textContent}`).toLocaleLowerCase().includes(q)) &&
         (!selectedArea || row.dataset.area === selectedArea) &&
         (!selectedStatus || statusValues.includes(selectedStatus)) &&
         (!selectedKind || row.dataset.kind === selectedKind);
       row.hidden = !matches;
       if (matches) visible += 1;
     }
-    if (count) count.textContent = '表示 ' + visible + ' / ' + rows.length + ' 件';
+    if (count) count.textContent = `表示 ${visible} / ${rows.length} 件`;
     if (updateUrl) {
       const next = new URLSearchParams();
       for (const [key, value] of [
@@ -41,7 +41,7 @@
         if (value) next.set(key, value);
       }
       const search = next.toString();
-      history.replaceState(null, '', window.location.pathname + (search ? '?' + search : '') + window.location.hash);
+      history.replaceState(null, '', window.location.pathname + (search ? `?${search}` : '') + window.location.hash);
     }
   };
 
@@ -118,8 +118,7 @@
       }
       const publisher = trace.pagesQualification?.publisherExecution;
       if (
-        !publisher ||
-        publisher.status !== 'IN_PROGRESS' ||
+        publisher?.status !== 'IN_PROGRESS' ||
         publisher.repository !== 'yohn-jp/codexia' ||
         publisher.sourceSha !== expectedSha ||
         publisher.job !== 'specification' ||
@@ -183,7 +182,7 @@
       const label = document.createElement('strong');
       label.textContent = 'Confirmed';
       const text = document.createTextNode(
-        ' · public Pages traceability outputs, manifest digests, source SHA, and post-deployment verifier all match ' + expectedSha + ' · ',
+        ` · public Pages traceability outputs, manifest digests, source SHA, and post-deployment verifier all match ${expectedSha} · `,
       );
       const link = document.createElement('a');
       link.href = publisher.runUrl;

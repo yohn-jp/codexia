@@ -27,7 +27,7 @@ export async function discoverPublication(
     const candidates = [];
     for (const run of matches) {
       assert.equal(run.head_sha, workflowSha);
-      assert.equal(run.path, '.github/workflows/' + component + '-release.yml');
+      assert.equal(run.path, `.github/workflows/${component}-release.yml`);
       assert.equal(run.event, 'workflow_run');
       assert.equal(run.head_branch, 'main');
       assert.ok(matchesRunRepository(run, context), 'Release producer repository mismatch');
@@ -35,7 +35,7 @@ export async function discoverPublication(
       if (run.status !== 'completed') throw new Error('Release producer is still running');
       const inventory = await artifacts(run.id);
       if (component === 'backend') {
-        const name = 'codexia-backend-deployment-certificate-' + workflowSha + '-run-' + run.id + '-attempt-' + run.run_attempt;
+        const name = `codexia-backend-deployment-certificate-${workflowSha}-run-${run.id}-attempt-${run.run_attempt}`;
         if (inventory.some(item => item.name === name)) {
           assert.equal(run.conclusion, 'success');
           candidates.push(run.id);
@@ -77,7 +77,7 @@ export async function discoverPublication(
       // earlier attempts. Identity and digest are still checked independently
       // at protected readLifecycleCandidate before any mutation.
       if (!inspectFrontend || new Set(candidates.map(candidate => candidate.runId)).size !== candidates.length) {
-        throw new Error('Ambiguous certified ' + component + ' producers');
+        throw new Error(`Ambiguous certified ${component} producers`);
       }
       candidates.sort((a, b) => b.runId - a.runId);
     }
@@ -87,7 +87,7 @@ export async function discoverPublication(
       return { ...selected, verifyRunId: await verify(sourceSha, verificationMode) };
     }
   }
-  throw new Error('No certified ' + component + ' artifact matches current production source');
+  throw new Error(`No certified ${component} artifact matches current production source`);
 }
 
 export async function discoverRequest(env, fetchImpl = fetch) {
@@ -113,7 +113,7 @@ export async function discoverRequest(env, fetchImpl = fetch) {
     runs: (component, source) =>
       pages(
         actions.listWorkflowRuns,
-        { workflow_id: component + '-release.yml', head_sha: source, branch: 'main', event: 'workflow_run' },
+        { workflow_id: `${component}-release.yml`, head_sha: source, branch: 'main', event: 'workflow_run' },
         'workflow_runs',
       ),
     artifacts: id => pages(actions.listWorkflowRunArtifacts, { run_id: id }, 'artifacts'),
@@ -180,7 +180,7 @@ export async function discoverRequest(env, fetchImpl = fetch) {
   );
   const window = hasWindow
     ? {
-        id: env.CODEXIA_WINDOW_ID || 'preflight-' + env.GITHUB_RUN_ID,
+        id: env.CODEXIA_WINDOW_ID || `preflight-${env.GITHUB_RUN_ID}`,
         notBefore: env.CODEXIA_WINDOW_START,
         notAfter: env.CODEXIA_WINDOW_END,
       }

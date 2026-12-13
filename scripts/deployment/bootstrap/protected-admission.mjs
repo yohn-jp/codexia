@@ -111,10 +111,10 @@ export async function runProtectedBootstrap({
   if (admission.installIntent || admission.route === 'R5') {
     Object.assign(overrides, ownerSetupFrontendBindings(candidateFrontend.identity, edge.origin));
   }
-  await writeFile(join(env.RUNNER_TEMP, 'codexia-bootstrap/control/admission.json'), JSON.stringify(overrides) + '\n', {
+  await writeFile(join(env.RUNNER_TEMP, 'codexia-bootstrap/control/admission.json'), `${JSON.stringify(overrides)}\n`, {
     mode: 0o600,
     flag: 'wx',
   });
-  console.log('Protected operation admitted for ' + admission.route);
+  console.log(`Protected operation admitted for ${admission.route}`);
   return;
 }

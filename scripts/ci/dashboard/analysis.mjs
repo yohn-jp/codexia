@@ -27,7 +27,7 @@ function parseWorkflowGraph(source) {
     }
     if (!inJobs) continue;
     if (/^[^\s#]/u.test(line)) break;
-    const job = /^  ([\w-]+):\s*$/u.exec(line);
+    const job = /^ {2}([\w-]+):\s*$/u.exec(line);
     if (job) {
       active = { id: job[1], template: null, needs: [] };
       graph.push(active);
@@ -35,13 +35,13 @@ function parseWorkflowGraph(source) {
       continue;
     }
     if (!active) continue;
-    const name = /^    name:\s*(.*?)\s*$/u.exec(line);
+    const name = /^ {4}name:\s*(.*?)\s*$/u.exec(line);
     if (name) {
       active.template = name[1].replace(/^['"]|['"]$/gu, '');
       readingNeeds = false;
       continue;
     }
-    const needs = /^    needs:\s*(.*?)\s*$/u.exec(line);
+    const needs = /^ {4}needs:\s*(.*?)\s*$/u.exec(line);
     if (needs) {
       readingNeeds = !needs[1];
       if (needs[1])
@@ -53,11 +53,11 @@ function parseWorkflowGraph(source) {
         );
       continue;
     }
-    if (readingNeeds && /^      - ([\w-]+)\s*$/u.test(line)) {
-      active.needs.push(/^      - ([\w-]+)\s*$/u.exec(line)[1]);
+    if (readingNeeds && /^ {6}- ([\w-]+)\s*$/u.test(line)) {
+      active.needs.push(/^ {6}- ([\w-]+)\s*$/u.exec(line)[1]);
       continue;
     }
-    if (/^    [^\s#]/u.test(line)) readingNeeds = false;
+    if (/^ {4}[^\s#]/u.test(line)) readingNeeds = false;
   }
   return graph;
 }
@@ -121,7 +121,7 @@ export function nameMatches(template, name) {
   if (/^profile-(?:core|full) \/ /u.test(name) && !wrappedTemplate) return false;
   const parts = template.split(/\$\{\{[^}]*\}\}/u);
   const quote = part => part.replace(/[|\\{}()[\]^$+*?.]/gu, '\\$&');
-  return new RegExp('^' + parts.map(quote).join('.+') + '$', 'u').test(name);
+  return new RegExp(`^${parts.map(quote).join('.+')}$`, 'u').test(name);
 }
 
 export function blockingChain(run, jobs, workflowSource) {

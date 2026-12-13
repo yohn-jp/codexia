@@ -68,7 +68,7 @@ export async function createBackendDeploymentCertificates({ env = process.env, p
       identity,
       context,
     });
-    await writeFile(path.join(destination, profile + '.json'), JSON.stringify(certificate, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    await writeFile(path.join(destination, `${profile}.json`), `${JSON.stringify(certificate, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     certificates.push(certificate);
   }
   return certificates;

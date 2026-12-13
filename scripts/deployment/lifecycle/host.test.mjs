@@ -14,9 +14,9 @@ test('push-host fixture is a manual, isolated Ansible bootstrap proof', async ()
   const hostHelper = await readFile(path.join(root, 'deploy/ansible/test-host-integration.sh'), 'utf8');
   const doc = await readFile(path.join(root, 'docs/deployment/PUSH-HOST-CI.sdoc'), 'utf8');
 
-  assert.match(workflow, /^on:\n  workflow_dispatch:\n  pull_request:/mu);
+  assert.match(workflow, /^on:\n {2}workflow_dispatch:\n {2}pull_request:/mu);
   assert.match(workflow, /\.github\/workflows\/push-host\.yml/u);
-  assert.doesNotMatch(workflow, /^  (?:push|schedule|workflow_run):/mu);
+  assert.doesNotMatch(workflow, /^ {2}(?:push|schedule|workflow_run):/mu);
   assert.match(workflow, /runs-on: ubuntu-26\.04/u);
   assert.match(workflow, /contents: read/u);
   assert.doesNotMatch(workflow, /(?:contents|actions|packages):\s*write|codexia-production|CODEXIA_.*(?:TOKEN|KEY|SECRET)|legacy-updater/u);

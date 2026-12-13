@@ -63,6 +63,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!output || extra.length) throw new Error('Usage: runner-observation.mjs before|after output-directory');
   const observation = collectRunnerObservation(phase);
   mkdirSync(output, { recursive: true });
-  writeFileSync(path.join(output, phase + '.json'), JSON.stringify(observation, null, 2) + '\n');
-  console.log('RUNNER_OBSERVATION ' + JSON.stringify(observation));
+  writeFileSync(path.join(output, `${phase}.json`), `${JSON.stringify(observation, null, 2)}\n`);
+  console.log(`RUNNER_OBSERVATION ${JSON.stringify(observation)}`);
 }

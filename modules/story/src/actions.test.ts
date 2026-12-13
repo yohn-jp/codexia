@@ -761,7 +761,7 @@ test('Zukan suggestions list by status and approve/reject as snapshot-bound prop
   ];
   const files = fixtureFiles({
     [profilePath]: yaml(original),
-    [suggestionsPath]: rows.map(row => JSON.stringify(row)).join('\n') + '\n',
+    [suggestionsPath]: `${rows.map(row => JSON.stringify(row)).join('\n')}\n`,
   });
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
   const context = makeActionContext(makeReader(files), { proposals });
@@ -1074,7 +1074,7 @@ test('manual note edits stale matching pending Zukan rows in the same Story prop
     zukanRow({ id: 'keep-other-entity', entity_id: 'loc-cafe', block_path: 'lead.0' }),
     zukanRow({ id: 'keep-rejected', status: 'rejected', block_path: 'lead.0' }),
   ];
-  const suggestionsContent = rows.map(row => JSON.stringify(row)).join('\n') + '\n';
+  const suggestionsContent = `${rows.map(row => JSON.stringify(row)).join('\n')}\n`;
   const files = fixtureFiles({
     [profilePath]: yaml(sourceEntity),
     [ZUKAN_SUGGESTIONS_PATH]: suggestionsContent,
@@ -1310,7 +1310,7 @@ test('series bindings use stable repository identity and preserve unknown settin
     bindings: [{ projectId: 'repo-work', seriesId: 'series-main', futureBindingField: 12 }],
     futureRootField: { keep: true },
   };
-  const reader = makeReader(fixtureFiles({ [SERIES_PATH]: JSON.stringify(settings) + '\n' }));
+  const reader = makeReader(fixtureFiles({ [SERIES_PATH]: `${JSON.stringify(settings)}\n` }));
   const linkedReader = makeReader(
     fixtureFiles({
       'bible/characters/char-uma/profile.yaml': yaml({
@@ -1354,7 +1354,7 @@ test('series bindings use stable repository identity and preserve unknown settin
 
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
   const settingsContext = makeActionContext(reader, { proposals, projectId: 'different-transient-id' });
-  const fileRevision = revision(JSON.stringify(settings) + '\n');
+  const fileRevision = revision(`${JSON.stringify(settings)}\n`);
   const updated = await invoke(
     'story.series.update',
     { id: 'series-main', patch: { name: 'Renamed' }, base_revision: fileRevision, operation_id: 'series-update-1' },

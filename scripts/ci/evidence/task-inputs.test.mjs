@@ -72,7 +72,7 @@ async function fixture(t) {
           ? JSON.stringify({ name: '@codexia/core', dependencies: {} })
           : file.endsWith('pnpm-workspace.yaml')
             ? 'packages:\n  - .\n'
-            : file + '\n';
+            : `${file}\n`;
     await writeFile(target, content);
   }
   await mkdir(path.join(root, 'deploy/quadlet'), { recursive: true });
@@ -121,7 +121,7 @@ test('task input closure binds source, test, dependency, environment, toolchain,
   ]) {
     await writeFile(path.join(root, file), nextSha);
     await git(root, 'add', '.');
-    await git(root, 'commit', '-qm', 'change ' + dimension);
+    await git(root, 'commit', '-qm', `change ${dimension}`);
     const changed = captureTaskInputClosure({ ...input, sha: await git(root, 'rev-parse', 'HEAD') });
     assert.notEqual(changed[dimension], original[dimension], `${dimension} change must invalidate the proof`);
     await git(root, 'reset', '--hard', sha);
@@ -355,7 +355,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
   for (const directory of [bin, tools, 'scripts/ios', 'scripts/shared', 'ios/CodexiaTransport']) {
     await mkdir(path.resolve(root, directory), { recursive: true });
   }
-  const shell = (file, body) => writeFile(file, '#!/bin/sh\nset -eu\n' + body + '\n', { mode: 0o755 });
+  const shell = (file, body) => writeFile(file, `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
   for (const name of ['pnpm', 'docker']) await shell(path.join(bin, name), 'exit 0');
   await shell(
     path.join(tools, 'swift'),
@@ -421,7 +421,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
       CODEXIA_CI_CONCURRENCY: mode === 'serial' ? '1' : '2',
     };
     const result = spawnSync(process.execPath, [runner, 'unit-architecture'], { cwd: root, env, encoding: 'utf8', timeout: 15_000 });
-    assert.equal(result.status, ['g5', 'swift'].includes(mode) ? 1 : 0, mode + ': ' + result.stdout + result.stderr);
+    assert.equal(result.status, ['g5', 'swift'].includes(mode) ? 1 : 0, `${mode}: ${result.stdout}${result.stderr}`);
     const { results } = JSON.parse(await readFile(path.join(state, 'report.json'), 'utf8'));
     assert.deepEqual(
       results.map(({ task, status }) => [task, status]),
@@ -475,7 +475,7 @@ await writeFile(path.join(report, 'observed.json'), JSON.stringify({ report, sou
   await git(root, 'add', '-A');
   await git(root, 'commit', '-qm', 'fixture baseline');
   const base = await git(root, 'rev-parse', 'HEAD');
-  await writeFile(trace, (await readFile(trace, 'utf8')) + '// affected requirements trace\n');
+  await writeFile(trace, `${await readFile(trace, 'utf8')}// affected requirements trace\n`);
   await git(root, 'add', 'scripts/strictdoc/verify.mjs');
   await git(root, 'commit', '-qm', 'affected trace');
   const sha = await git(root, 'rev-parse', 'HEAD');
@@ -570,7 +570,7 @@ test('task invocation and source capture reject each malformed request with its 
 
   const root = await fixture(t);
   const sha = await git(root, 'rev-parse', 'HEAD');
-  for (const bad of [undefined, sha.toUpperCase(), sha.slice(1), sha + '0'])
+  for (const bad of [undefined, sha.toUpperCase(), sha.slice(1), `${sha}0`])
     rejectsWithReason(() => captureTaskInputSource({ root, sha: bad, runtime }), 'Invalid task proof source SHA');
   for (const bad of [undefined, null, 'linux'])
     rejectsWithReason(() => captureTaskInputSource({ root, sha, runtime: bad }), 'Task proof runtime is required');

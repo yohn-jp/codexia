@@ -34,7 +34,7 @@ export function sourceEdit(source: string, editorText: string, changes: TextChan
   let lastCharacter: string | undefined;
   for (const [index, change] of sourceChanges.entries()) {
     if (change.from > previousEnd) lastCharacter = source[change.from - 1];
-    if (lastCharacter === "\r" && change.insert.startsWith("\n")) change.insert = "\n" + change.insert;
+    if (lastCharacter === "\r" && change.insert.startsWith("\n")) change.insert = `\n${change.insert}`;
     lastCharacter = change.insert.at(-1) ?? lastCharacter;
     const next = sourceChanges[index + 1];
     if (lastCharacter === "\r" && source[change.to] === "\n" && next?.from !== change.to) {

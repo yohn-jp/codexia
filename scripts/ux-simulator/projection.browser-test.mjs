@@ -36,7 +36,7 @@ try {
   assert.ok(!Object.keys(manifest.outputs).some(path => /^adapters\/|^features\//.test(path)));
   if (screenshots) await mkdir(screenshots, { recursive: true });
   await new Promise(ready => server.listen(0, '127.0.0.1', ready));
-  const origin = 'http://127.0.0.1:' + server.address().port;
+  const origin = `http://127.0.0.1:${server.address().port}`;
   const pageUrl = origin + (site ? '/codexia/ux/' : '/');
   const link = (platform, scenario, checkpoint = 'start', projection = 'expected') =>
     pageUrl +
@@ -55,7 +55,7 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
       if (new URL(route.request().url()).origin === origin) return route.continue();
-      errors.push('External request: ' + route.request().url());
+      errors.push(`External request: ${route.request().url()}`);
       return route.abort();
     });
     const stage = page.locator('.ux-stage');
@@ -81,9 +81,9 @@ try {
     const projectedEdge = stage.getByRole('button', { name: 'APIと認証を照合', exact: true });
     const edgeDescription = await projectedEdge.getAttribute('aria-describedby');
     assert.ok(edgeDescription.split(' ').length >= 2, 'The graph action describes its target and evidence');
-    for (const id of edgeDescription.split(' ')) assert.equal(await page.locator('[id="' + id + '"]').count(), 1);
+    for (const id of edgeDescription.split(' ')) assert.equal(await page.locator(`[id="${id}"]`).count(), 1);
     assert.match(
-      await Promise.all(edgeDescription.split(' ').map(id => page.locator('[id="' + id + '"]').innerText())).then(values =>
+      await Promise.all(edgeDescription.split(' ').map(id => page.locator(`[id="${id}"]`).innerText())).then(values =>
         values.join(' '),
       ),
       /遷移先: APIと認証を照合/u,
@@ -143,7 +143,7 @@ try {
     await page.getByRole('button', { name: 'リセット' }).click();
     await assertHeading('iOS Native SwiftUI App');
     await fits();
-    if (screenshots) await page.screenshot({ path: join(screenshots, 'ux-ios-' + width + '.png') });
+    if (screenshots) await page.screenshot({ path: join(screenshots, `ux-ios-${width}.png`) });
 
     await page.goto(link('console', 'atlas-con-31-con-32'));
     await button('LoadDraft').click();
@@ -166,7 +166,7 @@ try {
         .first()
         .waitFor();
       assert.equal(await stage.getAttribute('data-projection'), 'observed');
-      if (screenshots) await page.screenshot({ path: join(screenshots, 'ux-observed-' + width + '.png') });
+      if (screenshots) await page.screenshot({ path: join(screenshots, `ux-observed-${width}.png`) });
     }
     const saveObservation = snapshot.observed.scenarios.find(({ id }) => id === 'observed-save-receipt');
     if (site && snapshot.observed.screens.some(({ id, platform }) => id === 'WRT-01' && platform === 'desktop')) {
@@ -202,8 +202,8 @@ try {
       }
       if (width === 1440) {
         for (const side of ['比較元', '比較先']) {
-          await panel.getByLabel(side + ' の manifest.json').setInputFiles(join(output, 'manifest.json'));
-          await panel.getByLabel(side + ' の snapshot.json').setInputFiles(join(output, 'snapshot.json'));
+          await panel.getByLabel(`${side} の manifest.json`).setInputFiles(join(output, 'manifest.json'));
+          await panel.getByLabel(`${side} の snapshot.json`).setInputFiles(join(output, 'snapshot.json'));
         }
         await panel.getByText('表示条件に該当する差分はありません。').waitFor();
         await panel.getByLabel('比較先 の snapshot.json').setInputFiles({
@@ -233,7 +233,7 @@ try {
     );
     assert.deepEqual(errors, []);
     await page.close();
-    console.log('Projection UX Chromium proof passed at ' + width + 'px');
+    console.log(`Projection UX Chromium proof passed at ${width}px`);
   }
 } finally {
   await browser?.close();

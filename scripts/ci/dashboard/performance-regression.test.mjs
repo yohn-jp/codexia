@@ -17,7 +17,7 @@ function revision(n, seconds, at, { cache = 'false', status = 'success', attempt
         name: 'unit-architecture',
         conclusion: 'success',
         runnerLabels: ['ubuntu-24.04'],
-        steps: [{ name: 'SwiftPM compilation cache hit=' + cache }],
+        steps: [{ name: `SwiftPM compilation cache hit=${cache}` }],
       },
     ],
   };

@@ -171,7 +171,7 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
 
   await writeFile(
     join(captureDirectory, 'performance.json'),
-    JSON.stringify(
+    `${JSON.stringify(
       {
         method: 'Local Chromium headless navigation timing; lab evidence, not field Core Web Vitals.',
         observations: performanceRecords,
@@ -179,7 +179,7 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
       },
       null,
       2,
-    ) + '\n',
+    )}\n`,
   );
 });
 

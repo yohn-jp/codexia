@@ -207,7 +207,7 @@ export function renderRecord(entry) {
 export function writeReport(file, report) {
   const descriptor = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
   try {
-    fs.writeFileSync(descriptor, JSON.stringify(report, null, 2) + '\n');
+    fs.writeFileSync(descriptor, `${JSON.stringify(report, null, 2)}\n`);
   } finally {
     fs.closeSync(descriptor);
   }

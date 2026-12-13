@@ -97,7 +97,7 @@ function requireRoleName(role: string): string {
 }
 
 function quoteIdentifier(name: string): string {
-  return '"' + name.replaceAll('"', '""') + '"';
+  return `"${name.replaceAll('"', '""')}"`;
 }
 
 function poolFor(config: PoolConfig | string): Pool {
@@ -121,8 +121,8 @@ async function readBinding(client: PoolClient): Promise<Binding> {
 async function setBinding(client: PoolClient, owner: string | undefined, fingerprint: string | null): Promise<void> {
   await client.query('BEGIN');
   try {
-    if (owner) await client.query('SET LOCAL ROLE ' + requireRoleName(owner));
-    await client.query('COMMENT ON SCHEMA public IS ' + (fingerprint === null ? 'NULL' : "'" + boundPrefix + fingerprint + "'"));
+    if (owner) await client.query(`SET LOCAL ROLE ${requireRoleName(owner)}`);
+    await client.query(`COMMENT ON SCHEMA public IS ${fingerprint === null ? 'NULL' : `'${boundPrefix}${fingerprint}'`}`);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -209,11 +209,11 @@ async function withScratchDatabase<T>(
   work: (scratch: string) => Promise<T>,
 ): Promise<T> {
   // A database name is never evidence of ownership: nothing that already exists is touched, only this run's own scratch database is removed.
-  const prefix = 'codexia_plan_' + createHash('sha256').update(database).digest('hex').slice(0, 12) + '_';
+  const prefix = `codexia_plan_${createHash('sha256').update(database).digest('hex').slice(0, 12)}_`;
   const scratch = prefix + randomUUID().replaceAll('-', '');
   const createStarted = performance.now();
   try {
-    await client.query('CREATE DATABASE ' + scratch + ' TEMPLATE template0' + (owner ? ' OWNER ' + requireRoleName(owner) : ''));
+    await client.query(`CREATE DATABASE ${scratch} TEMPLATE template0${owner ? ` OWNER ${requireRoleName(owner)}` : ''}`);
   } finally {
     reportSchemaTiming('scratch_create', createStarted);
   }
@@ -225,7 +225,7 @@ async function withScratchDatabase<T>(
   }
   const dropStarted = performance.now();
   try {
-    await client.query('DROP DATABASE ' + scratch + ' WITH (FORCE)');
+    await client.query(`DROP DATABASE ${scratch} WITH (FORCE)`);
   } catch (cleanupError) {
     // Never report success after a failed cleanup; preserve the original work failure if both fail.
     if (!outcome.ok) throw new AggregateError([outcome.error, cleanupError], 'Schema plan and disposable database cleanup both failed');
@@ -240,7 +240,7 @@ async function withScratchDatabase<T>(
 function databaseConfig(config: PoolConfig | string, database: string): PoolConfig | string {
   if (typeof config !== 'string') return { ...config, database };
   const url = new URL(config);
-  url.pathname = '/' + database;
+  url.pathname = `/${database}`;
   return url.toString();
 }
 
@@ -291,7 +291,7 @@ async function pgschemaCommand(
           '--schema',
           schema,
           '--file',
-          path.join(planner.directory, schema + '.sql'),
+          path.join(planner.directory, `${schema}.sql`),
           '--output-json',
           plan,
         ]
@@ -300,7 +300,7 @@ async function pgschemaCommand(
     ...process.env,
     PGPASSWORD: connection.password ?? '',
     PGSCHEMA_PLAN_PASSWORD: connection.password ?? '',
-    PGOPTIONS: planner.owner ? '-c role=' + requireRoleName(planner.owner) : '',
+    PGOPTIONS: planner.owner ? `-c role=${requireRoleName(planner.owner)}` : '',
   };
   const commandStarted = performance.now();
   try {
@@ -311,7 +311,7 @@ async function pgschemaCommand(
       .map(line => line.trim())
       .filter(Boolean);
     const detail = lines.find(line => line.startsWith('Error:')) ?? lines.at(-1) ?? String((error as Error).message);
-    throw new Error('pgschema ' + command + ' failed for ' + schema + (detail ? ': ' + detail.slice(0, 300) : ''));
+    throw new Error(`pgschema ${command} failed for ${schema}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
   } finally {
     reportSchemaTiming(command === 'plan' ? 'native_plan' : 'native_apply', commandStarted);
   }
@@ -340,7 +340,7 @@ async function readPlan(file: string, schema: string): Promise<SchemaStepPlan> {
 }
 
 async function planSchema(planner: Planner, schema: string, temporary: string, target = planner.database): Promise<SchemaStepPlan> {
-  const file = path.join(temporary, schema + '.json');
+  const file = path.join(temporary, `${schema}.json`);
   await pgschemaCommand(planner, 'plan', schema, file, target);
   return readPlan(file, schema);
 }
@@ -387,12 +387,12 @@ function requireApprovableSteps(steps: readonly Step[], extraTypes: readonly str
       (step.operation !== 'create' || !(approvableTypes.has(step.type) || extraTypes.includes(step.type))),
   );
   if (unsafe)
-    throw new Error('pgschema plan contains an operation outside the additive policy: ' + (unsafe.operation + ' ' + unsafe.type).trim());
+    throw new Error(`pgschema plan contains an operation outside the additive policy: ${(`${unsafe.operation} ${unsafe.type}`).trim()}`);
 }
 
 async function requireZeroDiff(planner: Planner, temporary: string): Promise<void> {
   for (const plan of await planAll(planner, applicationSchemas, temporary)) {
-    if (plan.steps.length > 0) throw new Error('Physical schema drift detected in ' + plan.schema);
+    if (plan.steps.length > 0) throw new Error(`Physical schema drift detected in ${plan.schema}`);
   }
   const invalid = await planner.client.query('SELECT 1 FROM pg_index WHERE NOT indisvalid LIMIT 1');
   if (invalid.rowCount) throw new Error('Physical schema drift detected: invalid index');
@@ -401,8 +401,8 @@ async function requireZeroDiff(planner: Planner, temporary: string): Promise<voi
 async function createManagedSchemas(client: PoolClient, owner: string | undefined): Promise<void> {
   await client.query('BEGIN');
   try {
-    if (owner) await client.query('SET LOCAL ROLE ' + requireRoleName(owner));
-    for (const schema of applicationSchemas.slice(1)) await client.query('CREATE SCHEMA IF NOT EXISTS ' + quoteIdentifier(schema));
+    if (owner) await client.query(`SET LOCAL ROLE ${requireRoleName(owner)}`);
+    for (const schema of applicationSchemas.slice(1)) await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteIdentifier(schema)}`);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -433,7 +433,7 @@ function canonicalPlan(text: string): string {
 export async function savedPlanDigest(directory: string): Promise<string> {
   const entries: [string, string][] = [];
   for (const schema of [...applicationSchemas].sort()) {
-    const file = path.join(directory, schema + '.json');
+    const file = path.join(directory, `${schema}.json`);
     entries.push([
       schema,
       createHash('sha256')
@@ -441,7 +441,7 @@ export async function savedPlanDigest(directory: string): Promise<string> {
         .digest('hex'),
     ]);
   }
-  return 'sha256:' + createHash('sha256').update(JSON.stringify(entries), 'utf8').digest('hex');
+  return `sha256:${createHash('sha256').update(JSON.stringify(entries), 'utf8').digest('hex')}`;
 }
 
 async function readSavedPlans(directory: string, digest: string | undefined): Promise<SchemaStepPlan[]> {
@@ -449,7 +449,7 @@ async function readSavedPlans(directory: string, digest: string | undefined): Pr
     throw new Error('The saved schema plan does not match the approved digest');
   }
   const plans: SchemaStepPlan[] = [];
-  for (const schema of applicationSchemas) plans.push(await readPlan(path.join(directory, schema + '.json'), schema));
+  for (const schema of applicationSchemas) plans.push(await readPlan(path.join(directory, `${schema}.json`), schema));
   requireApprovableSteps(stepsOf(plans));
   return plans;
 }
@@ -624,9 +624,9 @@ export async function planPostgresSchemaChange(
           () => undefined,
         );
         if (kept !== fresh) {
-          for (const plan of plans) await rm(path.join(options.outputDirectory, plan.schema + '.json'), { force: true });
+          for (const plan of plans) await rm(path.join(options.outputDirectory, `${plan.schema}.json`), { force: true });
           for (const plan of plans)
-            await copyFile(plan.file, path.join(options.outputDirectory, plan.schema + '.json'), constants.COPYFILE_EXCL);
+            await copyFile(plan.file, path.join(options.outputDirectory, `${plan.schema}.json`), constants.COPYFILE_EXCL);
         }
         return {
           digest: fresh,
@@ -770,7 +770,7 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
           await client.query(`COMMENT ON SCHEMA codexia_backup IS '${backupInitializing}'`);
           await client.query('REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC');
           await client.query('GRANT USAGE ON SCHEMA codexia_backup TO codexia_backup_api, codexia_backup_executor');
-          await client.query('GRANT CONNECT ON DATABASE ' + quoteIdentifier(database) + ' TO codexia_backup_api, codexia_backup_executor');
+          await client.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(database)} TO codexia_backup_api, codexia_backup_executor`);
           await client.query('COMMIT');
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);

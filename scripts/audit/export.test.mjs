@@ -17,15 +17,15 @@ test('snapshot labels are escaped as data in the source audit portal', () => {
   const html = renderIndex({ observedAt: 'now', branches: heads, snapshots: { [sha]: { status: 'blocked' } } });
   assert.ok(html.includes('feature/&lt;example&gt;'));
   assert.ok(!html.includes('<example>'));
-  assert.ok(!html.includes('snapshots/' + sha));
-  assert.equal([...html.matchAll(new RegExp('id="sha-' + sha + '"', 'gu'))].length, 1);
+  assert.ok(!html.includes(`snapshots/${sha}`));
+  assert.equal([...html.matchAll(new RegExp(`id="sha-${sha}"`, 'gu'))].length, 1);
   assert.match(html, /<main>/u);
   const readyHtml = renderIndex({
     observedAt: 'now',
     branches: [{ branch: 'main', sha }],
     snapshots: { [sha]: { status: 'ready', outputs: [{ name: 'repomix.json', bytes: 10 }] } },
   });
-  assert.ok(readyHtml.includes('<a class="cx-pages-action" href="snapshots/' + sha + '/">Snapshot details</a>'));
+  assert.ok(readyHtml.includes(`<a class="cx-pages-action" href="snapshots/${sha}/">Snapshot details</a>`));
   assert.doesNotMatch(readyHtml, /actions\/workflows\/visual-context-pack\.yml/u);
   assert.match(readyHtml, /<details class="cx-pages-branch" id="sha-[a-f0-9]{40}">/u);
   assert.doesNotMatch(readyHtml, /<table/u);
@@ -197,7 +197,7 @@ test('real Repomix packs immutable Git blobs, skips unsafe input, reuses only ve
     const first = git('rev-parse', 'HEAD');
     writeFileSync(join(repo, 'source.ts'), 'export const value = 2;\n');
     const fixtureBearer = ['Bearer', ['local', 'fixture', 'not', 'a', 'credential', '0123456789'].join('-')].join(' ');
-    writeFileSync(join(repo, 'bearer-fixture.ts'), 'export const auth = ' + JSON.stringify(fixtureBearer) + ';\n');
+    writeFileSync(join(repo, 'bearer-fixture.ts'), `export const auth = ${JSON.stringify(fixtureBearer)};\n`);
     git('add', 'source.ts', 'bearer-fixture.ts');
     git('commit', '-qm', 'second');
     const second = git('rev-parse', 'HEAD');
@@ -230,7 +230,7 @@ test('real Repomix packs immutable Git blobs, skips unsafe input, reuses only ve
     const manifest = read('site1', second, 'manifest.json');
     assert.ok(manifest.excluded.some(x => x.path === 'evidence/run/scene.md' && x.reason === 'historical-evidence'));
     for (const skill of ['modern-web-guidance', 'chrome-extensions']) {
-      const path = '.agents/skills/' + skill + '/SKILL.md';
+      const path = `.agents/skills/${skill}/SKILL.md`;
       assert.equal(Object.hasOwn(files, path), false);
       assert.ok(manifest.excluded.some(x => x.path === path && x.reason === 'vendored-agent-skill'));
     }
@@ -332,13 +332,13 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
       },
     },
   });
-  const base = '/snapshots/' + sha + '/';
+  const base = `/snapshots/${sha}/`;
   const files = new Map([
-    [base + 'repomix.json', full],
-    [base + 'part-0001.json', part],
-    [base + 'manifest.json', snapshotManifest],
+    [`${base}repomix.json`, full],
+    [`${base}part-0001.json`, part],
+    [`${base}manifest.json`, snapshotManifest],
     ['/manifest.json', '{"branches":[]}'],
-    ['/reviews/' + sha + '/gemini-review.md', geminiMarkdown],
+    [`/reviews/${sha}/gemini-review.md`, geminiMarkdown],
   ]);
   const server = createServer((req, res) => {
     if (req.url === '/') {
@@ -363,7 +363,7 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
         : { channel: 'chrome', headless: true },
     );
     const page = await browser.newPage({ acceptDownloads: true });
-    const url = 'http://127.0.0.1:' + server.address().port + '/';
+    const url = `http://127.0.0.1:${server.address().port}/`;
     await page.goto(url);
     await page.locator('details.cx-pages-branch > summary').click();
     const verify = async (name, filename, content) => {
@@ -374,11 +374,11 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
       assert.equal(readFileSync(await download.path(), 'utf8'), content);
       assert.equal(page.url(), url);
     };
-    await verify('Download full JSON', 'codexia-' + sha + '-repomix.json', full);
-    await verify('Gemini review', 'codexia-' + sha + '-review.md', geminiMarkdown);
-    await verify('Download manifest', 'codexia-' + sha + '-manifest.json', snapshotManifest);
+    await verify('Download full JSON', `codexia-${sha}-repomix.json`, full);
+    await verify('Gemini review', `codexia-${sha}-review.md`, geminiMarkdown);
+    await verify('Download manifest', `codexia-${sha}-manifest.json`, snapshotManifest);
     await page.getByText('Download snapshot parts (1)', { exact: true }).click();
-    await verify('frontend ·', 'codexia-' + sha + '-part-0001.json', part);
+    await verify('frontend ·', `codexia-${sha}-part-0001.json`, part);
     await verify('Download branch index', 'codexia-branches.json', '{"branches":[]}');
   } finally {
     await browser?.close();

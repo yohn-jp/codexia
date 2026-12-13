@@ -13,13 +13,13 @@ export function createGitHubOctokit({
   timeout = 15_000,
 } = {}) {
   deploymentRepository(repository);
-  const repositoryPath = '/repos/' + repository;
+  const repositoryPath = `/repos/${repository}`;
   // GitHub can return pagination links that address a repository by its numeric ID.
   if (repositoryId !== undefined) {
     assert.match(String(repositoryId), /^[1-9]\d*$/u, 'Invalid GitHub repository ID');
     assert.ok(Number.isSafeInteger(Number(repositoryId)), 'Invalid GitHub repository ID');
   }
-  const repositoryIdPath = repositoryId === undefined ? null : '/repositories/' + repositoryId + '/';
+  const repositoryIdPath = repositoryId === undefined ? null : `/repositories/${repositoryId}/`;
   assert.ok(typeof token === 'string' && token.length > 0, 'GitHub REST token is required');
   assert.equal(typeof fetchImpl, 'function', 'GitHub REST fetch implementation is invalid');
   assert.ok(Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 300_000, 'GitHub REST timeout is invalid');
@@ -28,7 +28,7 @@ export function createGitHubOctokit({
     const url = new URL(input instanceof Request ? input.url : String(input));
     assert.equal(url.origin, API_ORIGIN, 'GitHub REST requests must stay on api.github.com');
     const method = (init.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-    const canonicalPath = url.pathname === repositoryPath || url.pathname.startsWith(repositoryPath + '/');
+    const canonicalPath = url.pathname === repositoryPath || url.pathname.startsWith(`${repositoryPath}/`);
     const canonicalReadAlias = method === 'GET' && repositoryIdPath && url.pathname.startsWith(repositoryIdPath);
     assert.ok(canonicalPath || canonicalReadAlias, 'GitHub REST request is outside the canonical repository');
     const timeoutSignal = AbortSignal.timeout(timeout);

@@ -98,7 +98,7 @@ try {
 }
 
 const output = outputDirectory ?? path.join(root, 'profiles', profileName, 'generated');
-const metadataJson = JSON.stringify({ profile: profileName, modules: includedManifests }, null, 2) + '\n';
+const metadataJson = `${JSON.stringify({ profile: profileName, modules: includedManifests }, null, 2)}\n`;
 const serverImports = includedIds.map(id => {
   const { packageName, metadata } = packageById.get(id);
   const loader =

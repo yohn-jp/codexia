@@ -3,9 +3,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const dist = '/app/node_modules/@codexia/api/dist/';
-const { migrateBetterAuth, readBetterAuthMigrationConfig } = await import(dist + 'migrate-auth.js');
-const { createBetterAuthRuntime } = await import(dist + 'better-auth.js');
-const { provisionSetupOAuthClients } = await import(dist + 'setup-oauth-clients.js');
+const { migrateBetterAuth, readBetterAuthMigrationConfig } = await import(`${dist}migrate-auth.js`);
+const { createBetterAuthRuntime } = await import(`${dist}better-auth.js`);
+const { provisionSetupOAuthClients } = await import(`${dist}setup-oauth-clients.js`);
 
 const identity = { sub: 'codexia-fixture-owner', email: 'codexia-fixture-owner@example.test', name: 'Codexia Fixture Owner' };
 const config = readBetterAuthMigrationConfig(true);
@@ -52,7 +52,7 @@ try {
     await context.internalAdapter.deleteSession(session.response.token);
   }
   process.stdout.write(
-    JSON.stringify({ ownerSubject: ownerId, iosClientId, introspectionClientId: config.oauthIntrospectionClientId }) + '\n',
+    `${JSON.stringify({ ownerSubject: ownerId, iosClientId, introspectionClientId: config.oauthIntrospectionClientId })}\n`,
   );
 } finally {
   await runtime.pool.end();

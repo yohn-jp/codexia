@@ -63,7 +63,7 @@ async function main() {
     console.log(`Checking ${scan.name}...`);
     const result = await detector(scan.args);
     if (!Array.isArray(result.findings)) throw new Error(`Unexpected JSON shape for ${scan.name}`);
-    await writeFile(path.join(directory, `${scan.name}.json`), JSON.stringify(result.findings, null, 2) + '\n');
+    await writeFile(path.join(directory, `${scan.name}.json`), `${JSON.stringify(result.findings, null, 2)}\n`);
     report.scans[scan.name] = {
       findings: result.findings.length,
       primary: result.findings.filter(item => !item.advisory).length,
@@ -71,7 +71,7 @@ async function main() {
       detectorExitCode: result.exitCode,
     };
   }
-  await writeFile(path.join(directory, 'summary.json'), JSON.stringify(report, null, 2) + '\n');
+  await writeFile(path.join(directory, 'summary.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify(report, null, 2));
   console.log(`Reports saved in ${path.relative(root, directory)}`);
 }

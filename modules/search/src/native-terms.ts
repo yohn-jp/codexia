@@ -25,7 +25,7 @@ export async function nativeTerms(reader: SnapshotReader, registry: TermRegistry
       else if (alias.status === "ambiguous" || (alias.status === "confirmed" && alias.scope !== null)) ambiguousAliases.add(alias.surface);
     }
     const reference = registry.knowledgeReferences?.find(ref => ref.knowledgeId === node.id);
-    terms.push({ id: "knowledge-" + node.id, knowledgeId: node.id, canonical: node.name, aliases: [...aliases],
+    terms.push({ id: `knowledge-${node.id}`, knowledgeId: node.id, canonical: node.name, aliases: [...aliases],
       ambiguousAliases: [...ambiguousAliases], targetPath: reference?.targetPath ?? "", candidateOnly: !reference || projection.nodeLimitReached });
   }
   const nodeTruncated = projection.nodeLimitReached;

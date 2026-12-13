@@ -44,7 +44,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (command === 'upload') {
     assert.equal(process.argv.length, 5);
     const result = parseVersionUpload(readFileSync(process.argv[3], 'utf8'));
-    appendFileSync(process.argv[4], 'version_id=' + result.versionId + '\nversion_url=' + result.versionUrl + '\n');
+    appendFileSync(process.argv[4], `version_id=${result.versionId}\nversion_url=${result.versionUrl}\n`);
   } else if (command === 'deployment') {
     assert.equal(process.argv.length, 4);
     verifyDeployedVersion(JSON.parse(readFileSync(0, 'utf8')), process.argv[3]);

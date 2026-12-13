@@ -142,7 +142,7 @@ export function createBackupConsoleClient(fetcher: typeof fetch = fetch) {
       return displayData(status, await backupConsoleStatusGet(requestId === undefined ? undefined : { requestId }, options(signal)));
     },
     config: (signal?: AbortSignal) => backupConsoleConfigGet(options(signal)),
-    saveDraft: (body: BackupDraftInput, revision: number) => backupConsoleConfigDraftPut(body, write({ 'If-Match': '"' + revision + '"' })),
+    saveDraft: (body: BackupDraftInput, revision: number) => backupConsoleConfigDraftPut(body, write({ 'If-Match': `"${revision}"` })),
     probeRequest: (revision: number, requestId: string) => backupConsoleConfigProbesPost({ revision }, idempotent(requestId)),
     async probe(probeId: string, signal?: AbortSignal) {
       return displayData(operation, await backupConsoleConfigProbeGet(probeId, options(signal)));

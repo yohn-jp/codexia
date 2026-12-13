@@ -210,7 +210,7 @@ const contributions: Record<string, { title: string; mount: (root: HTMLElement, 
 export const browserModule: BrowserModuleDefinition = {
   async mount(id, root, context) {
     const contribution = contributions[id];
-    if (!contribution) throw new Error("Unknown assistant contribution: " + id);
+    if (!contribution) throw new Error(`Unknown assistant contribution: ${id}`);
     const cleanup: Cleanup = [];
     root.replaceChildren(element("h3", contribution.title));
     contribution.mount(root, context, cleanup);

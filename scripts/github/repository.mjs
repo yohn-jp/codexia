@@ -71,12 +71,12 @@ export function assertReleaseRepositoryBinding(value, context) {
 /** @param {string} repository */
 export function backendImageName(repository) {
   const { owner } = deploymentRepository(repository);
-  return 'ghcr.io/' + owner.toLowerCase() + '/codexia-backend';
+  return `ghcr.io/${owner.toLowerCase()}/codexia-backend`;
 }
 
 /** @param {string | undefined} image @param {string} repository */
 export function assertBackendImageDigest(image, repository) {
-  const prefix = backendImageName(repository) + '@sha256:';
+  const prefix = `${backendImageName(repository)}@sha256:`;
   assert.ok(
     typeof image === 'string' && image.startsWith(prefix) && /^[a-f0-9]{64}$/u.test(image.slice(prefix.length)),
     'Backend digest must belong to the deployment repository owner',

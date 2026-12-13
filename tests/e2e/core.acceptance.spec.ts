@@ -1892,7 +1892,7 @@ test('a root-only public share renders selectable scenes without an owner sessio
   // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'The publishing browser module is selected by the full profile.');
   const projectId = randomUUID();
-  const token = 'share_' + 'r'.repeat(43);
+  const token = `share_${'r'.repeat(43)}`;
   const base = `/api/public/projects/${projectId}/modules/publishing/share/${token}`;
   const requests: string[] = [];
   const publicRequestHeaders: Record<string, string>[] = [];

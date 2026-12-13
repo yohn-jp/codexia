@@ -50,7 +50,7 @@ test('does not return partial alerts when authentication fails or a later page i
   for (const status of [401, 403, 404, 429, 503]) {
     await assert.rejects(
       fetchAlerts('token', async () => response({}, status)),
-      new RegExp('HTTP ' + status),
+      new RegExp(`HTTP ${status}`),
     );
   }
   let requests = 0;
@@ -83,8 +83,8 @@ test('CSV escapes spreadsheet formula injection and preserves unicode, quotes, C
     }),
   ]);
   assert.ok(csv.startsWith('\uFEFFnumber,state,severity'));
-  assert.ok(csv.includes('"' + String.fromCharCode(39) + '=HYPERLINK'));
-  assert.ok(csv.includes('"' + String.fromCharCode(39) + '-injection.ts'));
+  assert.ok(csv.includes(`"${String.fromCharCode(39)}=HYPERLINK`));
+  assert.ok(csv.includes(`"${String.fromCharCode(39)}-injection.ts`));
   assert.ok(csv.endsWith('\r\n'));
 });
 

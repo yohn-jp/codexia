@@ -37,7 +37,7 @@ test("standalone runtime can select a mounted read-only tokenizer cache", () => 
 test("token count batches accept their resource limits and reject the first excess input", () => {
   const perTextLimit = "é".repeat(32_768);
   assert.deepEqual(validateTokenCountTexts([perTextLimit]), [perTextLimit]);
-  assert.throws(() => validateTokenCountTexts([perTextLimit + "x"]), /UTF-8 bytes/);
+  assert.throws(() => validateTokenCountTexts([`${perTextLimit}x`]), /UTF-8 bytes/);
 
   const halfSizePassage = "x".repeat(32_768);
   const batchLimit = Array.from({ length: 32 }, () => halfSizePassage);

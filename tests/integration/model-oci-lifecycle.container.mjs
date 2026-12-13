@@ -85,7 +85,7 @@ async function waitForGateOrAbort(gate, signal, timeoutMs, message) {
 
 async function readProcess(pid) {
   try {
-    const [status, rawCommand] = await Promise.all([readFile('/proc/' + pid + '/status', 'utf8'), readFile('/proc/' + pid + '/cmdline')]);
+    const [status, rawCommand] = await Promise.all([readFile(`/proc/${pid}/status`, 'utf8'), readFile(`/proc/${pid}/cmdline`)]);
     const rss = /^VmRSS:\s+(\d+)\s+kB$/mu.exec(status);
     const command = rawCommand.toString('utf8').split('\0').filter(Boolean).join(' ');
     return { pid: Number(pid), rssMiB: rss ? Number(rss[1]) / 1024 : 0, command };
@@ -96,7 +96,7 @@ async function readProcess(pid) {
 
 async function readCgroupValue(name) {
   try {
-    return (await readFile('/sys/fs/cgroup/' + name, 'utf8')).trim();
+    return (await readFile(`/sys/fs/cgroup/${name}`, 'utf8')).trim();
   } catch {
     return null;
   }
@@ -174,7 +174,7 @@ function createSampler(runtime, workerEntries) {
     healthInFlight = true;
     const started = performance.now();
     try {
-      const response = await fetch(LOCAL_API_ORIGIN + '/health/live', { signal: AbortSignal.timeout(2_000) });
+      const response = await fetch(`${LOCAL_API_ORIGIN}/health/live`, { signal: AbortSignal.timeout(2_000) });
       if (!response.ok) healthFailures += 1;
       await response.arrayBuffer();
       healthLatencies.push(Number((performance.now() - started).toFixed(2)));
@@ -266,7 +266,7 @@ function ownerAccessToken() {
 }
 
 async function api(path, options = {}) {
-  const headers = { authorization: 'Bearer ' + (await ownerAccessToken()), origin: API_ORIGIN };
+  const headers = { authorization: `Bearer ${await ownerAccessToken()}`, origin: API_ORIGIN };
   const init = { method: options.method ?? 'GET', headers, redirect: 'error' };
   if (options.body !== undefined) {
     headers['content-type'] = 'application/json';
@@ -280,31 +280,31 @@ async function api(path, options = {}) {
   try {
     value = text ? JSON.parse(text) : null;
   } catch {
-    throw new Error('API returned a non-JSON response at ' + path);
+    throw new Error(`API returned a non-JSON response at ${path}`);
   }
-  assert.equal(response.status, options.status ?? 200, 'unexpected HTTP status for ' + path + ': ' + response.status);
+  assert.equal(response.status, options.status ?? 200, `unexpected HTTP status for ${path}: ${response.status}`);
   return value;
 }
 
 async function assertOwnerAuthorization() {
-  const anonymous = await fetch(API_ORIGIN + '/api/session', { redirect: 'error' });
+  const anonymous = await fetch(`${API_ORIGIN}/api/session`, { redirect: 'error' });
   assert.equal(anonymous.status, 401, 'the protected API must deny anonymous requests');
   await anonymous.arrayBuffer();
   assert.deepEqual(await api('/api/session'), { authenticated: true, ownerId: OWNER_SUBJECT, authorScope: 'owner' });
 }
 
-const projectPath = '/api/projects/' + encodeURIComponent(PROJECT_ID);
+const projectPath = `/api/projects/${encodeURIComponent(PROJECT_ID)}`;
 
 async function invoke(actionId, input) {
-  return api(projectPath + '/actions/' + encodeURIComponent(actionId), {
+  return api(`${projectPath}/actions/${encodeURIComponent(actionId)}`, {
     method: 'POST',
     body: { input },
   });
 }
 
 function actionData(result, actionId) {
-  assert.equal(result.ok, true, actionId + ' action failed: ' + JSON.stringify(result.error ?? null));
-  assert.ok(result.data && typeof result.data === 'object', actionId + ' must return action data');
+  assert.equal(result.ok, true, `${actionId} action failed: ${JSON.stringify(result.error ?? null)}`);
+  assert.ok(result.data && typeof result.data === 'object', `${actionId} must return action data`);
   return result.data;
 }
 
@@ -316,17 +316,17 @@ async function persistNlpConsent(settings) {
   }
   const { changeSet: reference } = actionData(await invoke('nlp.updateExternalConsent', settings), 'nlp.updateExternalConsent');
   assert.equal(reference.projectId, PROJECT_ID);
-  const path = '/api/v1/persistence/projects/' + encodeURIComponent(PROJECT_ID) + '/changesets/' + encodeURIComponent(reference.id);
+  const path = `/api/v1/persistence/projects/${encodeURIComponent(PROJECT_ID)}/changesets/${encodeURIComponent(reference.id)}`;
   const { changeSet } = await api(path);
   assert.equal(changeSet.status, 'proposed');
-  const { changeSet: approved } = await api(path + '/approve', {
+  const { changeSet: approved } = await api(`${path}/approve`, {
     method: 'POST',
     body: { expectedVersion: changeSet.version },
   });
   assert.equal(approved.status, 'approved');
   const beforeApply = actionData(await invoke('nlp.features', {}), 'nlp.features before consent application');
   assert.deepEqual(beforeApply.settings, defaults.settings, 'approval alone does not persist consent');
-  const applied = await api(path + '/apply', { method: 'POST', body: { expectedVersion: approved.version } });
+  const applied = await api(`${path}/apply`, { method: 'POST', body: { expectedVersion: approved.version } });
   assert.equal(applied.changeSet.id, reference.id);
   assert.equal(applied.changeSet.status, 'applied');
 }
@@ -346,14 +346,14 @@ async function readNlpConsent(store, snapshot) {
 
 function statusFor(statuses, id) {
   const status = statuses.find(item => item.id === id);
-  assert.ok(status, 'full profile must include module ' + id);
+  assert.ok(status, `full profile must include module ${id}`);
   return status;
 }
 
 function workerPids(runtime, workerEntry) {
   return runtime.workerSupervisor.activeWorkerPids.filter(pid => {
     try {
-      const command = readFileSync('/proc/' + pid + '/cmdline');
+      const command = readFileSync(`/proc/${pid}/cmdline`);
       return command.toString('utf8').includes(workerEntry);
     } catch {
       return false;
@@ -516,14 +516,14 @@ async function runLifecycle() {
   });
   assert.equal(await readlink('/data/module-cache/semantic/semantic/models'), '/models');
   const fs = await import('node:fs/promises');
-  const e5ModelDirectory = '/models/' + MODEL_IDS.embedding.id + '/' + MODEL_IDS.embedding.revision + '/onnx';
-  const bgeModelDirectory = '/models/' + MODEL_IDS.reranker.id + '/' + MODEL_IDS.reranker.revision + '/onnx';
+  const e5ModelDirectory = `/models/${MODEL_IDS.embedding.id}/${MODEL_IDS.embedding.revision}/onnx`;
+  const bgeModelDirectory = `/models/${MODEL_IDS.reranker.id}/${MODEL_IDS.reranker.revision}/onnx`;
   assert.ok((await fs.readdir(e5ModelDirectory)).length > 0);
   assert.ok((await fs.readdir(bgeModelDirectory)).length > 0);
   failureStage = 'fixture-seed';
   const databaseUrl = process.env.CODEXIA_DATABASE_URL;
   assert.ok(databaseUrl, 'disposable PostgreSQL URL is required');
-  const { projectTitle, files, nlpSettings } = JSON.parse(await readFile(OUTPUT_DIRECTORY + '/fixture.json', 'utf8'));
+  const { projectTitle, files, nlpSettings } = JSON.parse(await readFile(`${OUTPUT_DIRECTORY}/fixture.json`, 'utf8'));
   await initializeFreshPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
   const store = new CoreStore({ persistence });
@@ -586,7 +586,7 @@ async function runLifecycle() {
     failureStage = 'consent-review';
     await persistNlpConsent(nlpSettings);
     failureStage = 'model-lifecycle';
-    const initialStatuses = await api(projectPath + '/modules');
+    const initialStatuses = await api(`${projectPath}/modules`);
     assert.deepEqual([...initialStatuses.map(item => item.id)].sort(), [...EXPECTED_MODULES].sort());
     for (const id of EXPECTED_MODULES) statusFor(initialStatuses, id);
     assert.equal(statusFor(initialStatuses, 'assistant').availability, 'disabled');
@@ -596,7 +596,7 @@ async function runLifecycle() {
     assert.equal(statusFor(initialStatuses, 'search').availability, 'disabled');
 
     sampler.setPhase('full-installed-disabled-and-enabled-idle-baseline');
-    const initialActions = (await api(projectPath + '/actions')).actions;
+    const initialActions = (await api(`${projectPath}/actions`)).actions;
     assert.ok(Array.isArray(initialActions));
     assert.ok(!initialActions.some(item => item.id.startsWith('speaker.')), 'disabled Speaker actions must not be exposed');
     assert.ok(!initialActions.some(item => item.id.startsWith('assistant.')), 'disabled Assistant actions must not be exposed');
@@ -749,7 +749,7 @@ async function runLifecycle() {
     const rebuildResult = await rebuildPromise;
     const rebuilt = actionData(rebuildResult, 'semantic.index.rebuild');
     assert.ok(
-      rebuildSettlement && rebuildSettlement.ok,
+      rebuildSettlement?.ok,
       'the real Semantic rebuild must succeed independently after Diagnostics cancellation',
     );
     assert.ok(rebuilt.embedded > 0);
@@ -823,9 +823,9 @@ async function runLifecycle() {
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(message + '; final shared-use trace=' + sharedUseTrace());
+      throw new Error(`${message}; final shared-use trace=${sharedUseTrace()}`);
     }
-    assert.ok(semanticNearestObserved(), 'Semantic search did not invoke its real nearest provider: ' + sharedUseTrace());
+    assert.ok(semanticNearestObserved(), `Semantic search did not invoke its real nearest provider: ${sharedUseTrace()}`);
     assert.deepEqual(
       sharedUseObservation.semanticNearestWorkerState?.semanticPids,
       [sharedSemanticPid],
@@ -938,10 +938,10 @@ async function runLifecycle() {
     assert.equal(firstStatus.modelVersion, MODEL_IDS.embedding.revision);
     const repositoryKey = createHash('sha256').update(firstStatusResult.snapshot.projectId, 'utf8').digest('hex');
     const modelKey = createHash('sha256')
-      .update(MODEL_IDS.embedding.id + '@' + MODEL_IDS.embedding.revision)
+      .update(`${MODEL_IDS.embedding.id}@${MODEL_IDS.embedding.revision}`)
       .digest('hex')
       .slice(0, 24);
-    const candidateIndex = '/data/module-cache/semantic/semantic/indexes/' + repositoryKey + '-' + modelKey + '.json';
+    const candidateIndex = `/data/module-cache/semantic/semantic/indexes/${repositoryKey}-${modelKey}.json`;
     const fs = await import('node:fs/promises');
     await fs.stat(candidateIndex);
 
@@ -1014,7 +1014,7 @@ async function runLifecycle() {
     outcome.workerEntries = composition.moduleWorkerEntries;
     outcome.runtimeStatusesAtEnd = runtime.statuses();
     outcome.resourceMeasurements = await sampler.stop();
-    await writeFile(OUTPUT_DIRECTORY + '/lifecycle.json', JSON.stringify(outcome, null, 2) + '\n', { mode: 0o600 });
+    await writeFile(`${OUTPUT_DIRECTORY}/lifecycle.json`, `${JSON.stringify(outcome, null, 2)}\n`, { mode: 0o600 });
   } finally {
     diagnosticGate.open();
     sharedUseObservation.semanticNearestSettled.open();
@@ -1035,7 +1035,7 @@ async function preservedFiles(reader) {
   return Promise.all(
     SETTINGS_PATHS.map(async path => {
       const file = await reader.read(path);
-      assert.ok(file, 'canonical settings record is missing: ' + path);
+      assert.ok(file, `canonical settings record is missing: ${path}`);
       return { path, sha256: createHash('sha256').update(file.content).digest('hex') };
     }),
   );
@@ -1044,7 +1044,7 @@ async function replacementProbe() {
   failureStage = 'replacement-startup';
   const composition = await import('/app/generated/server.mjs');
   assert.equal(composition.profile, 'full');
-  const projectPathname = '/api/projects/' + encodeURIComponent(PROJECT_ID);
+  const projectPathname = `/api/projects/${encodeURIComponent(PROJECT_ID)}`;
   const probe = createSampler(undefined, composition.moduleWorkerEntries);
   const outcome = {
     profile: composition.profile,
@@ -1057,17 +1057,17 @@ async function replacementProbe() {
     await assertOwnerAuthorization();
     const version = await api('/api/version');
     assert.equal(version.profile, 'full');
-    const statuses = await api(projectPathname + '/modules');
+    const statuses = await api(`${projectPathname}/modules`);
     assert.deepEqual([...statuses.map(item => item.id)].sort(), [...EXPECTED_MODULES].sort());
     assert.ok(
       statuses.every(item => item.availability === 'enabled-idle'),
       'production full profile should start all installed modules enabled-idle',
     );
-    const actions = (await api(projectPathname + '/actions')).actions;
+    const actions = (await api(`${projectPathname}/actions`)).actions;
     for (const moduleId of EXPECTED_MODULES.filter(id => id !== 'mcp')) {
       assert.ok(
-        actions.some(item => item.id.startsWith(moduleId + '.')),
-        'production API must expose ' + moduleId + ' actions',
+        actions.some(item => item.id.startsWith(`${moduleId}.`)),
+        `production API must expose ${moduleId} actions`,
       );
     }
 
@@ -1081,7 +1081,7 @@ async function replacementProbe() {
     failureStage = 'replacement-inference';
     probe.setPhase('replacement-semantic-index-restored');
     const status = actionData(
-      await api(projectPathname + '/actions/semantic.index.status', {
+      await api(`${projectPathname}/actions/semantic.index.status`, {
         method: 'POST',
         body: { input: {} },
       }),
@@ -1094,7 +1094,7 @@ async function replacementProbe() {
 
     probe.setPhase('replacement-production-e5-bge-inference');
     const result = actionData(
-      await api(projectPathname + '/actions/semantic.search', {
+      await api(`${projectPathname}/actions/semantic.search`, {
         method: 'POST',
         body: { input: { query: '夜遅く駅に着き、青い切符を握りしめた。', mode: 'scene', limit: 5, rerank: true } },
       }),
@@ -1137,7 +1137,7 @@ async function replacementProbe() {
   } finally {
     outcome.resourceMeasurements = await probe.stop();
   }
-  await writeFile(OUTPUT_DIRECTORY + '/replacement.json', JSON.stringify(outcome, null, 2) + '\n', { mode: 0o600 });
+  await writeFile(`${OUTPUT_DIRECTORY}/replacement.json`, `${JSON.stringify(outcome, null, 2)}\n`, { mode: 0o600 });
 }
 
 const mode = process.argv[2];
@@ -1148,7 +1148,7 @@ try {
 } catch (error) {
   const code = reportedFailureCodes.has(error?.code) ? error.code : undefined;
   const failure = { status: 'failed', stage: failureStage, ...(code ? { code } : {}) };
-  await writeFile(OUTPUT_DIRECTORY + '/failure.json', JSON.stringify(failure) + '\n', { mode: 0o600 }).catch(() => {});
-  console.error('P13 OCI acceptance failed: ' + JSON.stringify(failure));
+  await writeFile(`${OUTPUT_DIRECTORY}/failure.json`, `${JSON.stringify(failure)}\n`, { mode: 0o600 }).catch(() => {});
+  console.error(`P13 OCI acceptance failed: ${JSON.stringify(failure)}`);
   process.exitCode = 1;
 }

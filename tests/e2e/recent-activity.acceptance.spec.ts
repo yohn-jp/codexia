@@ -180,7 +180,7 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
     expect(read.ok()).toBe(true);
     const { revision } = (await read.json()) as { revision: { id: string; markdown: string } };
     const prefix = '第一文です。第二文です。';
-    const body = prefix + '第三文の始めです。\n\n' + '続きの原稿を読書ページへ表示します。\n\n'.repeat(120);
+    const body = `${prefix}第三文の始めです。\n\n${'続きの原稿を読書ページへ表示します。\n\n'.repeat(120)}`;
     const patched = await author.fetch(path, {
       method: 'PATCH',
       headers: { Origin: author.origin, 'Idempotency-Key': randomUUID(), 'X-Client-Id': 'handoff-fixture' },

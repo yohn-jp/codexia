@@ -114,7 +114,7 @@ test('mounted backup extraction preserves the canonical tree and only falls back
     { mode: 0o700 },
   );
   const script = path.join(root, 'deploy/ansible/backup-extract-runtime.sh');
-  const digest = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'a'.repeat(64);
+  const digest = `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}`;
   for (const fault of ['none', 'unsupported', 'denied', 'archive', 'unmount', 'symlink-directory']) {
     const target = path.join(fixture.directory, fault);
     await mkdir(target);
@@ -123,12 +123,12 @@ test('mounted backup extraction preserves the canonical tree and only falls back
       await rename(localBin, redirected);
       await symlink(redirected, localBin);
     }
-    const trace = path.join(fixture.directory, fault + '.log');
+    const trace = path.join(fixture.directory, `${fault}.log`);
     const result = spawnSync('bash', [script, digest, target], {
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: fixture.bin + ':' + process.env.PATH,
+        PATH: `${fixture.bin}:${process.env.PATH}`,
         IMAGE_ROOT: imageRoot,
         TRACE: trace,
         FAULT: fault,
@@ -159,7 +159,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
   const playbook = await readFile(path.join(root, 'deploy/ansible/backup-release.yml'), 'utf8');
   // This workflow also runs from a checkout without installed workspace packages.
-  const shell = /^  ansible\.builtin\.shell: \|\n((?: {4}[^\n]*\n|\n)+)/mu.exec(playbook)?.[1];
+  const shell = /^ {2}ansible\.builtin\.shell: \|\n((?: {4}[^\n]*\n|\n)+)/mu.exec(playbook)?.[1];
   assert.ok(shell, 'The backup release task must provide its Bash program');
   const extractor = await readFile(path.join(root, 'deploy/ansible/backup-extract-runtime.sh'), 'utf8');
   const installer = shell
@@ -169,7 +169,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
     .replace("{{ lookup('ansible.builtin.file', playbook_dir + '/backup-extract-runtime.sh') }}", () => extractor);
   const digest = 'a'.repeat(64);
   const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'b'.repeat(40) };
-  const record = JSON.stringify({ image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + digest, identity });
+  const record = JSON.stringify({ image: `ghcr.io/yohn-jp/codexia-backend@sha256:${digest}`, identity });
   await writeFile(path.join(fixture.stateDir, 'deployed-release.json'), record, { mode: 0o600 });
   const runtime = path.join(fixture.home, '.local/share/codexia-backup');
   const release = path.join(runtime, 'releases', digest);
@@ -244,7 +244,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
     await rm(timings, { force: true });
     await rm(current, { force: true });
     await symlink(selected, current);
-    await writeFile(workerState, active + '\n');
+    await writeFile(workerState, `${active}\n`);
     const result = spawnSync('bash', ['-c', installer], {
       encoding: 'utf8',
       env: {
@@ -313,27 +313,27 @@ test('restored target fingerprints are read-only and require quiescence under th
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
   await writeFile(
     path.join(fixture.bin, 'podman'),
-    [
+    `${[
       '#!/bin/sh',
       'case "$*" in',
       '  "container exists codexia-api") exit 1;;',
       '  "secret inspect"*) printf "%064d\\n" 1;;',
       '  *) exit 2;;',
       'esac',
-    ].join('\n') + '\n',
+    ].join('\n')}\n`,
   );
   await writeFile(path.join(fixture.bin, 'psql'), '#!/bin/sh\ncat >/dev/null; printf "restored database\\n"\n', { mode: 0o700 });
   const command = [backupProgram, 'fingerprint-restored-target', '--lock-file', fixture.lockFile, '--lock-fd', '9']
     .map(shellQuote)
     .join(' ');
-  const lock = 'exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ';
+  const lock = `exec 9>${shellQuote(fixture.lockFile)}; flock -nx 9 && `;
   const invoke = (line, { apiState = 'inactive', gateState = 'closed' } = {}) =>
     spawnSync('bash', ['-c', line], {
       encoding: 'utf8',
       env: {
         ...process.env,
         CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
-        PATH: fixture.bin + ':' + process.env.PATH,
+        PATH: `${fixture.bin}:${process.env.PATH}`,
         CODEXIA_TEST_API_STATE: apiState,
         CODEXIA_TEST_GATE_STATE: gateState,
       },
@@ -345,7 +345,7 @@ test('restored target fingerprints are read-only and require quiescence under th
   assert.equal(verified.status, 0, verified.stderr);
   const sha = content =>
     createHash('sha256')
-      .update(content + '\n')
+      .update(`${content}\n`)
       .digest('hex');
   assert.deepEqual(JSON.parse(verified.stdout), {
     databaseFingerprint: sha('restored database'),
@@ -373,51 +373,51 @@ test('update backup uses the private executor settings and inherited deployment 
   await writeFile(entrypoint, 'throw new Error("Unexpected control command");\n');
   await writeFile(
     settings,
-    ['CODEXIA_BACKUP_DESTINATION=' + fixture.backupDestination, 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n') + '\n',
+    `${[`CODEXIA_BACKUP_DESTINATION=${fixture.backupDestination}`, 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n')}\n`,
     { mode: 0o600 },
   );
   await writeFile(
     path.join(localBin, 'codexia-backup'),
-    [
+    `${[
       '#!/bin/bash',
       'set -eu',
       'case "$1" in',
-      '  validate-destination) [[ "$2" == ' + shellQuote(fixture.backupDestination) + ' ]];;',
+      `  validate-destination) [[ "$2" == ${shellQuote(fixture.backupDestination)} ]];;`,
       '  backup-locked)',
-      '    [[ "$2" == ' + shellQuote(fixture.backupDestination) + ' && "$3" == age1private ]]',
-      '    [[ "$4 $5 $6 $7 $8" == ' + shellQuote('--approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
+      `    [[ "$2" == ${shellQuote(fixture.backupDestination)} && "$3" == age1private ]]`,
+      `    [[ "$4 $5 $6 $7 $8" == ${shellQuote(`--approved --lock-file ${fixture.lockFile} --lock-fd 9`)} ]]`,
       '    test -e /proc/self/fd/9 || exit 1',
       '    flock --exclusive --nonblock 9',
-      '    [[ "${10}" == *-' + runId + ' ]]',
-      '    printf "Encrypted backup committed: %s/%s\nPublished checksum manifest sha256: %s\n" "$2" "${10}" ' + digest,
+      `    [[ "\${10}" == *-${runId} ]]`,
+      `    printf "Encrypted backup committed: %s/%s\nPublished checksum manifest sha256: %s\n" "$2" "\${10}" ${digest}`,
       '    ;;',
-      '  validate-artifact) printf "%s\n" ' + digest + ';;',
+      `  validate-artifact) printf "%s\n" ${digest};;`,
       '  *) exit 2;;',
       'esac',
-    ].join('\n') + '\n',
+    ].join('\n')}\n`,
     { mode: 0o700 },
   );
   const env = {
     ...process.env,
     HOME: fixture.home,
-    PATH: fixture.bin + ':' + process.env.PATH,
+    PATH: `${fixture.bin}:${process.env.PATH}`,
     CODEXIA_BACKUP_DESTINATION: '/untrusted',
     CODEXIA_BACKUP_AGE_RECIPIENT: 'age1untrusted',
   };
   const invoke = command => spawnSync('bash', ['-c', command], { encoding: 'utf8', env });
   const launcher = shellQuote(backupControl);
-  const validate = invoke(launcher + ' deploy-check');
+  const validate = invoke(`${launcher} deploy-check`);
   assert.equal(validate.status, 0, validate.stderr);
-  assert.notEqual(invoke(launcher + ' deploy-backup ' + runId).status, 0);
-  const locked = invoke('exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ' + launcher + ' deploy-backup ' + runId);
+  assert.notEqual(invoke(`${launcher} deploy-backup ${runId}`).status, 0);
+  const locked = invoke(`exec 9>${shellQuote(fixture.lockFile)}; flock -nx 9 && ${launcher} deploy-backup ${runId}`);
   assert.equal(locked.status, 0, locked.stderr);
   const [artifact, manifest, end] = locked.stdout.split('\n');
   assert.equal(path.dirname(artifact), fixture.backupDestination);
-  assert.match(path.basename(artifact), new RegExp('^codexia-[0-9]{8}T[0-9]{6}Z-' + runId + '$', 'u'));
+  assert.match(path.basename(artifact), new RegExp(`^codexia-[0-9]{8}T[0-9]{6}Z-${runId}$`, 'u'));
   assert.equal(manifest, digest);
   assert.equal(end, '');
   await chmod(settings, 0o644);
-  assert.notEqual(invoke(launcher + ' deploy-check').status, 0);
+  assert.notEqual(invoke(`${launcher} deploy-check`).status, 0);
 });
 
 test('the protected run shares the deploy lock and recovers the API and its publication gate after SIGKILL', async t => {
@@ -427,7 +427,7 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   const publishedRun = '1485f702-eb68-4854-979d-fad9fd12d90e';
   const transferRun = '1485f702-eb68-4854-979d-fad9fd12d90f';
   const source = 'a'.repeat(40);
-  const digest = 'sha256:' + 'b'.repeat(64);
+  const digest = `sha256:${'b'.repeat(64)}`;
   const manifest = 'c'.repeat(64);
   const trace = path.join(fixture.directory, 'trace');
   const localBin = path.join(fixture.home, '.local/bin');
@@ -436,7 +436,7 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   await writeFile(
     path.join(fixture.stateDir, 'deployed-release.json'),
     JSON.stringify({
-      image: 'ghcr.io/isolated-org/codexia-backend@' + digest,
+      image: `ghcr.io/isolated-org/codexia-backend@${digest}`,
       identity: { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: source },
     }),
     { mode: 0o600 },
@@ -464,13 +464,13 @@ test('the protected run shares the deploy lock and recovers the API and its publ
     ],
     [path.join(fixture.bin, 'podman')]: [
       'case "$*" in',
-      '*update-identity.json) echo \'{"format":"codexia-backend-identity/v1","profile":"full","sourceSha":"' + source + '"}\';;',
-      '*{{.Id}}*|*{{.Image}}*) echo ' + digest + ';;',
+      `*update-identity.json) echo \'{"format":"codexia-backend-identity/v1","profile":"full","sourceSha":"${source}"}\';;`,
+      `*{{.Id}}*|*{{.Image}}*) echo ${digest};;`,
       '*Health.Status*) [[ -f "$FIXTURE/api" ]] && echo healthy;;',
       '*) exit 4;; esac',
     ],
     [path.join(localBin, 'codexia-backup')]: [
-      'case "$1" in validate-destination) exit 0;; validate-artifact) echo ' + manifest + '; exit 0;; backup-locked) :;; *) exit 2;; esac',
+      `case "$1" in validate-destination) exit 0;; validate-artifact) echo ${manifest}; exit 0;; backup-locked) :;; *) exit 2;; esac`,
       '[[ ! -e "$FIXTURE/api" && $(cat "$FIXTURE/gate") == closed ]] || exit 2',
       'echo backup >> "$FIXTURE/trace"',
       'if [[ "$KILL_RUNNER" == 1 ]]; then kill -KILL "$RUNNER_PID"; exit 137; fi',
@@ -478,7 +478,7 @@ test('the protected run shares the deploy lock and recovers the API and its publ
       'archive="$2/$artifact_id"',
       'mkdir -p "$archive"',
       'if [[ "$KILL_PUBLISHED" == 1 ]]; then kill -KILL "$RUNNER_PID"; exit 137; fi',
-      'printf "Encrypted backup committed: %s\\nPublished checksum manifest sha256: %s\\n" "$archive" ' + manifest,
+      `printf "Encrypted backup committed: %s\\nPublished checksum manifest sha256: %s\\n" "$archive" ${manifest}`,
     ],
     [path.join(localBin, 'codexia-backup-control')]: [
       'echo "$*" >> "$FIXTURE/trace"',
@@ -489,7 +489,7 @@ test('the protected run shares the deploy lock and recovers the API and its publ
     ],
   };
   for (const [file, lines] of Object.entries(scripts)) {
-    await writeFile(file, '#!/bin/bash\n' + lines.join('\n') + '\n');
+    await writeFile(file, `#!/bin/bash\n${lines.join('\n')}\n`);
     await chmod(file, 0o700);
   }
   const env = {
@@ -521,7 +521,7 @@ test('the protected run shares the deploy lock and recovers the API and its publ
 
   const killed = invoke('before-publication', run);
   assert.equal(killed.signal, 'SIGKILL', killed.stderr);
-  assert.deepEqual((await readFile(trace, 'utf8')).trim().split('\n'), ['manual-start ' + run + ' ' + source + ' ' + digest, 'backup']);
+  assert.deepEqual((await readFile(trace, 'utf8')).trim().split('\n'), [`manual-start ${run} ${source} ${digest}`, 'backup']);
   const intent = path.join(fixture.stateDir, 'backup-transaction');
   const expectedIntent = await readFile(intent, 'utf8');
   await writeFile(intent, expectedIntent.replace('isolated-org', 'yohn-jp'));
@@ -531,7 +531,7 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   await writeFile(intent, expectedIntent);
   const recovered = invoke('recover', 'recover');
   assert.equal(recovered.status, 0, recovered.stderr);
-  assert.match(await readFile(trace, 'utf8'), new RegExp('manual-interrupted ' + run));
+  assert.match(await readFile(trace, 'utf8'), new RegExp(`manual-interrupted ${run}`));
   assert.equal(await readFile(gate, 'utf8'), 'open');
   await readFile(path.join(fixture.directory, 'api'));
 
@@ -539,13 +539,13 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   assert.equal(publicationKilled.signal, 'SIGKILL', publicationKilled.stderr);
   const publicationRecovered = invoke('recover', 'recover');
   assert.equal(publicationRecovered.status, 0, publicationRecovered.stderr);
-  assert.match(await readFile(trace, 'utf8'), new RegExp('manual-finish ' + publishedRun + ' .+ ' + manifest));
+  assert.match(await readFile(trace, 'utf8'), new RegExp(`manual-finish ${publishedRun} .+ ${manifest}`));
 
   const transferKilled = invoke('during-upload', transferRun);
   assert.equal(transferKilled.signal, 'SIGKILL', transferKilled.stderr);
   const completed = invoke('recover', 'recover');
   assert.equal(completed.status, 0, completed.stderr);
-  const transfers = (await readFile(trace, 'utf8')).split('\n').filter(line => line.startsWith('manual-finish ' + transferRun));
+  const transfers = (await readFile(trace, 'utf8')).split('\n').filter(line => line.startsWith(`manual-finish ${transferRun}`));
   assert.equal(transfers.length, 2, 'recovery must retry the same run after local publication');
   assert.equal(transfers[0], transfers[1], 'the run UUID, artifact path and manifest digest remain fixed');
 });
@@ -658,7 +658,7 @@ test('encrypted backup verification accepts read-only artifacts without weakenin
     const independent = () =>
       spawnSync('bash', [backupProgram, 'validate-independent-artifact', fixture.backupDestination, archive], {
         encoding: 'utf8',
-        env: { PATH: fixture.bin + ':/usr/bin:/bin', LANG: 'C.UTF-8' },
+        env: { PATH: `${fixture.bin}:/usr/bin:/bin`, LANG: 'C.UTF-8' },
       });
     const onRemoteMount = independent();
     assert.equal(onRemoteMount.status, 0, onRemoteMount.stderr);
@@ -829,7 +829,7 @@ save();
 `,
     );
     const candidate = `ghcr.io/isolated-org/codexia-backend@sha256:${'a'.repeat(64)}`;
-    const ledger = 'sha256:' + 'b'.repeat(64);
+    const ledger = `sha256:${'b'.repeat(64)}`;
     const run = async (
       options,
       {
@@ -970,7 +970,7 @@ save();
     assert.equal(unhealthyApi.status, 1);
     assert.match(unhealthyApi.stderr, /candidate API readiness/u);
     assert.doesNotMatch(unhealthyApi.stdout, /Isolated candidate API readiness verified/u);
-    const wrongLedger = await run(readOnlyArgs, { ledgerResult: 'sha256:' + 'c'.repeat(64) });
+    const wrongLedger = await run(readOnlyArgs, { ledgerResult: `sha256:${'c'.repeat(64)}` });
     assert.equal(wrongLedger.status, 1);
     assert.doesNotMatch(wrongLedger.stdout, /verified/u);
     const unknownMigration = await run([...readOnlyArgs, '--migration', 'arbitrary-command']);

@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  type ActionResult,
-  type BrowserEditorDocument,
-  type ChangeOperation,
-  type ChangeProposal,
-  type KnowledgeProjectionRef,
-  type ModuleActionContext,
-  type SnapshotId,
+import type {
+  ActionResult,
+  ChangeOperation,
+  ChangeProposal,
+  KnowledgeProjectionRef,
+  ModuleActionContext,
+  SnapshotId,
 } from "@codexia/contracts";
 import { createAssistantActions } from "./actions.js";
 import { createModule } from "./index.js";
@@ -94,7 +93,7 @@ test("retired provider API, queues and model settings are absent while local rev
       "assistant.dialogue.topics", "assistant.dialogue.turns", "assistant.reader.reaction",
       "assistant.zukan.suggestions", "assistant.synonyms.suggestions",
       "assistant.contradictions.assist", "assistant.stateEvents.draft", "assistant.speaker.attribute",
-    ]) assert.equal(ids.has(retired), false, retired + " must not remain callable");
+    ]) assert.equal(ids.has(retired), false, `${retired} must not remain callable`);
     await definition.dispose();
     assert.equal(outbound, 0);
   } finally {
@@ -122,7 +121,7 @@ test("local rewrite returns source-grounded candidates without external API or m
       },
       async invoke(actionId) {
         if (actionId === "semantic.search") return { ok: true, snapshot, data: { results: [] } };
-        throw new Error("unexpected action " + actionId);
+        throw new Error(`unexpected action ${actionId}`);
       },
       onPropose() { assert.fail("local suggestions must not apply an unapproved proposal"); },
     }));

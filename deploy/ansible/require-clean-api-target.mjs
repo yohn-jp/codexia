@@ -6,7 +6,7 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
 const home = process.env.HOME;
-if (!home || !home.startsWith('/') || home.includes('\n')) {
+if (!home?.startsWith('/') || home.includes('\n')) {
   console.error('A canonical service home is required');
   process.exit(1);
 }
@@ -16,14 +16,14 @@ const stale = [
   join(units, 'codexia-tunnel.container'),
   join(units, 'codexia-api.container'),
   join(units, 'default.target.wants/codexia-api.service'),
-  ...['deploy-transaction.json', 'deployed-release.json'].flatMap(name => [join(state, name), join(state, name + '.tmp')]),
+  ...['deploy-transaction.json', 'deployed-release.json'].flatMap(name => [join(state, name), join(state, `${name}.tmp`)]),
   ...['rollback-api.container', 'rollback-release.json', 'backup-transaction'].map(name => join(state, name)),
 ];
 for (const path of stale) {
   try {
     // lstat also detects dangling symlinks, which must never be admitted.
     if (lstatSync(path, { throwIfNoEntry: false })) {
-      console.error('Initial setup requires a clean API target; installation state exists at ' + path);
+      console.error(`Initial setup requires a clean API target; installation state exists at ${path}`);
       process.exit(1);
     }
   } catch {

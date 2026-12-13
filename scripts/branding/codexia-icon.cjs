@@ -5,12 +5,12 @@
  * Browser: window.CodexiaIcon.renderIcon(...)
  * No SVG icons depend on raster images, web fonts, filters, scripts or remote resources.
  */
-(function (root, factory) {
+((root, factory) => {
   'use strict';
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.CodexiaIcon = api;
-})(typeof globalThis !== 'undefined' ? globalThis : undefined, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : undefined, () => {
   'use strict';
 
   const PALETTES = Object.freeze({

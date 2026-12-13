@@ -28,7 +28,7 @@ export async function captureSaveEvidence(source, repositoryRoot, sourceSha, obs
   const states = new Map();
   const transitions = [];
   let previous;
-  const stateKey = value => screen + '/server/' + states.size + '/' + value;
+  const stateKey = value => `${screen}/server/${states.size}/${value}`;
   const actor = createActor(
     createPersistenceSaveMachine({
       createOperationId: () => 'synthetic-new-operation',
@@ -53,9 +53,9 @@ export async function captureSaveEvidence(source, repositoryRoot, sourceSha, obs
         const currentId = stateKey(current);
         states.set(currentId, { id: currentId, platform, screen, label: current, source: definition });
         if (previous) {
-          const codeLocation = source.location(machinePath, '"' + event.event.type + '"') ?? definition;
+          const codeLocation = source.location(machinePath, `"${event.event.type}"`) ?? definition;
           transitions.push({
-            id: 'executed-save.' + previous.state + '.' + current + '.' + transitions.length,
+            id: `executed-save.${previous.state}.${current}.${transitions.length}`,
             platform,
             screen,
             from: previous.id,

@@ -28,7 +28,7 @@ const job = {
 };
 const selected = {
   id: 98,
-  digest: 'sha256:' + 'b'.repeat(64),
+  digest: `sha256:${'b'.repeat(64)}`,
   workflow_run: { id: run.id, head_sha: sourceSha, repository_id: 81, head_repository_id: 81 },
 };
 const inputs = {
@@ -218,7 +218,7 @@ test('a failed or unavailable trace producer does not suppress an independently 
   const testId = 'TEST-UI-001-001';
   const title = '[TEST-UI-001-001] opens Desktop';
   const producer = { ...job, name, run_attempt: 1, started_at: '2026-11-29T05:00:00Z', completed_at: '2026-11-29T05:01:00Z' };
-  const artifact = { ...selected, name: 'ci-evidence-' + name, expired: false, created_at: '2026-11-29T05:00:30Z' };
+  const artifact = { ...selected, name: `ci-evidence-${name}`, expired: false, created_at: '2026-11-29T05:00:30Z' };
   const group = {
     group: name,
     sha: sourceSha,
@@ -300,8 +300,8 @@ test('independently rejects missing, stale, foreign, duplicate and unbound trace
   reject({ selected: { ...selected, workflow_run: { ...selected.workflow_run, head_sha: stale } } }, /source SHA/iu);
   reject({ selected: { ...selected, workflow_run: { ...selected.workflow_run, head_repository_id: 99 } } }, /source repository/iu);
   reject({ selected: { ...selected, digest: undefined } }, /digest/iu);
-  reject({ selected: { ...selected, digest: 'sha256:' + 'B'.repeat(64) } }, /digest/iu);
-  reject({ selected: { ...selected, digest: 'md5:' + 'b'.repeat(32) } }, /digest/iu);
+  reject({ selected: { ...selected, digest: `sha256:${'B'.repeat(64)}` } }, /digest/iu);
+  reject({ selected: { ...selected, digest: `md5:${'b'.repeat(32)}` } }, /digest/iu);
   reject({ selected: { ...selected, id: 0 } }, /artifact ID/iu);
   reject({ group: { ...inputs.group, workflowAttempt: 2 } }, /producer attempt/iu);
   reject(

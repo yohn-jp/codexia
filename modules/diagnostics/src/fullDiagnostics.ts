@@ -159,7 +159,7 @@ export async function composeSceneDiagnostics(
     ...(entity.body !== undefined ? { body: entity.body } : {}),
   })), storyData);
   const storyScene = storyData?.find((entity) => entity.id === input.sceneId && entity.type === "scene");
-  const sceneMetadata = storyScene && storyScene.raw && typeof storyScene.raw === "object" && !Array.isArray(storyScene.raw)
+  const sceneMetadata = storyScene?.raw && typeof storyScene.raw === "object" && !Array.isArray(storyScene.raw)
     ? storyScene.raw as DataRecord
     : scene.raw;
   const fingerprints = arrayField(profilesData, "fingerprints", "speaker.voice.profiles");

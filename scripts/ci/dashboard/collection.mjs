@@ -19,10 +19,10 @@ export function selectRuns(runs) {
   const groups = new Map();
   for (const run of sorted) {
     const id = identity(run);
-    const key = id.number + ':' + id.sha;
+    const key = `${id.number}:${id.sha}`;
     if (!groups.has(key)) groups.set(key, { ...id, runs: new Map() });
     const group = groups.get(key);
-    const workflow = Number.isSafeInteger(run.workflow_id) && run.workflow_id > 0 ? String(run.workflow_id) : 'run:' + run.id;
+    const workflow = Number.isSafeInteger(run.workflow_id) && run.workflow_id > 0 ? String(run.workflow_id) : `run:${run.id}`;
     if (!group.runs.has(workflow)) group.runs.set(workflow, run);
   }
   return [...groups.values()].map(group => ({
@@ -40,8 +40,8 @@ export async function collectInventoryPage(request, page = 1, createdBefore = nu
   ) {
     throw new Error('Invalid inventory cursor');
   }
-  const cursor = createdBefore === null ? '' : '&created=' + encodeURIComponent('<=' + createdBefore);
-  const data = await request('actions/runs?event=pull_request&per_page=' + PAGE_SIZE + '&page=' + page + cursor);
+  const cursor = createdBefore === null ? '' : `&created=${encodeURIComponent(`<=${createdBefore}`)}`;
+  const data = await request(`actions/runs?event=pull_request&per_page=${PAGE_SIZE}&page=${page}${cursor}`);
   if (!Array.isArray(data.workflow_runs) || data.workflow_runs.length > PAGE_SIZE) {
     throw new Error('Invalid workflow inventory');
   }
@@ -76,7 +76,7 @@ export async function collectRevision(request, source, group) {
     const jobs = [];
     for (let page = 1; page <= MAX_JOB_PAGES; page += 1) {
       const data = await request(
-        'actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=' + PAGE_SIZE + '&page=' + page,
+        `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=${PAGE_SIZE}&page=${page}`,
       );
       if (!Array.isArray(data.jobs) || data.jobs.length > PAGE_SIZE) {
         throw new Error('Invalid workflow job inventory');

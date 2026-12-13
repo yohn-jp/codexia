@@ -42,12 +42,12 @@ function observePhase(stage: string, started: number, profile: string): void {
 function compareAuthorAssets(producer: string, fixture: string, profile: string): void {
   const entries = ['launcher', 'desktop', 'oauth', 'owner-setup'];
   const partition = (file: string) =>
-    file.startsWith('console/setup/') ? 'owner-setup' : (['desktop', 'oauth'].find(entry => file.startsWith(entry + '/')) ?? 'launcher');
+    file.startsWith('console/setup/') ? 'owner-setup' : (['desktop', 'oauth'].find(entry => file.startsWith(`${entry}/`)) ?? 'launcher');
   const inventory = (directory: string) => {
     const files = new Map<string, string>();
     function visit(relative: string): void {
       for (const item of readdirSync(join(directory, relative), { withFileTypes: true })) {
-        const file = relative ? relative + '/' + item.name : item.name;
+        const file = relative ? `${relative}/${item.name}` : item.name;
         if (item.isDirectory()) visit(file);
         else if (item.isFile())
           files.set(

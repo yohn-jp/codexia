@@ -14,7 +14,7 @@ const schemaVersion = 2;
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const here = dirname(fileURLToPath(import.meta.url));
 const shaPattern = /^[0-9a-f]{40}$/;
-const json = value => JSON.stringify(value, null, 2) + '\n';
+const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const coreModules = ['authority.mjs', 'design.mjs', 'execution.mjs', 'generate.mjs', 'observed.mjs', 'source.mjs'];
 const browserModules = ['browser.mjs', 'dom.mjs', 'model.mjs', 'style.css'];
 const compareModules = ['compare/browser.mjs', 'compare/model.mjs', 'compare/style.css'];
@@ -31,14 +31,14 @@ export async function generate({ output, sourceSha, repositoryRoot = root, obser
   ]);
   for (const path of designReferences) authority.read(path);
   const observed = await observedProjection(canonical, sourceSha, domain => {
-    const path = 'scripts/ux-simulator/adapters/' + domain + '.mjs';
+    const path = `scripts/ux-simulator/adapters/${domain}.mjs`;
     return generator.exists(path) ? import(pathToFileURL(join(root, path))) : null;
   });
   if (observe) await captureSaveEvidence(canonical, repositoryRoot, sourceSha, observed);
   const coverage = reconcile(expected, observed);
   const snapshot = { schemaVersion, repository, sourceSha, expected, observed, coverage };
   const outputs = new Map(browserModules.map(path => [path, readFileSync(join(here, path))]));
-  const compare = compareModules.every(path => generator.exists('scripts/ux-simulator/' + path));
+  const compare = compareModules.every(path => generator.exists(`scripts/ux-simulator/${path}`));
   if (compare) {
     for (const path of compareModules) outputs.set(path, readFileSync(join(here, path)));
   }
@@ -54,7 +54,7 @@ export async function generate({ output, sourceSha, repositoryRoot = root, obser
     ) {
       throw new Error('Invalid verified comparison base');
     }
-    outputs.set('compare/base.mjs', 'export default ' + JSON.stringify({ manifest, raw }) + ';\n');
+    outputs.set('compare/base.mjs', `export default ${JSON.stringify({ manifest, raw })};\n`);
   }
   outputs.set('snapshot.json', json(snapshot));
   outputs.set(
@@ -69,7 +69,7 @@ export async function generate({ output, sourceSha, repositoryRoot = root, obser
   );
   outputs.set('index.html', html(compare));
   for (const path of [...coreModules, ...browserModules, ...(compare ? compareModules : [])]) {
-    generator.read('scripts/ux-simulator/' + path);
+    generator.read(`scripts/ux-simulator/${path}`);
   }
   if (
     generator.exists('scripts/ux-simulator/adapters/desktop.mjs') ||
@@ -77,8 +77,8 @@ export async function generate({ output, sourceSha, repositoryRoot = root, obser
     generator.exists('scripts/ux-simulator/adapters/ios.mjs')
   ) {
     for (const entry of readdirSync(join(here, 'adapters'), { withFileTypes: true })) {
-      if (!entry.isFile() || !/^[\w-]+(?:\.test)?\.mjs$/.test(entry.name)) throw new Error('Invalid source adapter asset ' + entry.name);
-      if (!entry.name.endsWith('.test.mjs')) generator.read('scripts/ux-simulator/adapters/' + entry.name);
+      if (!entry.isFile() || !/^[\w-]+(?:\.test)?\.mjs$/.test(entry.name)) throw new Error(`Invalid source adapter asset ${entry.name}`);
+      if (!entry.name.endsWith('.test.mjs')) generator.read(`scripts/ux-simulator/adapters/${entry.name}`);
     }
   }
   if (generator.list('scripts/ux-simulator').some(path => path.startsWith('scripts/ux-simulator/features/'))) {

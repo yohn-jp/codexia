@@ -44,7 +44,7 @@ export function fixture() {
       sourceSha: main40,
       profile: 'full',
       platform: 'linux/amd64',
-      migrationFingerprint: 'sha256:' + h('b'),
+      migrationFingerprint: `sha256:${h('b')}`,
       persistenceFormat: 1,
       apiEpoch: 1,
     },

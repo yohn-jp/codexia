@@ -114,13 +114,13 @@ function renderShell(pagePath, page, skipTarget) {
         : target.startsWith('https://')
           ? target
           : pathFromPage(pagePath, target);
-    return '<li><a href="' + escapeHtml(href) + '"' + (current ? ' aria-current="page"' : '') + '>' + escapeHtml(label) + '</a></li>';
+    return `<li><a href="${escapeHtml(href)}"${current ? ' aria-current="page"' : ''}>${escapeHtml(label)}</a></li>`;
   }).join('');
   const crumbs = breadcrumbsFor(pagePath, page)
     .map(item =>
       item.current
-        ? '<li aria-current="page"><span>' + escapeHtml(item.label) + '</span></li>'
-        : '<li><a href="' + escapeHtml(pathFromPage(pagePath, item.href)) + '">' + escapeHtml(item.label) + '</a></li>',
+        ? `<li aria-current="page"><span>${escapeHtml(item.label)}</span></li>`
+        : `<li><a href="${escapeHtml(pathFromPage(pagePath, item.href))}">${escapeHtml(item.label)}</a></li>`,
     )
     .join('');
   const provenanceSha = page.id === 'snapshot' || page.id === 'review' ? '' : page.sha;
@@ -131,10 +131,10 @@ function renderShell(pagePath, page, skipTarget) {
     escapeHtml(page.source) +
     '</span><span class="cx-pages-mode">' +
     escapeHtml(page.mode) +
-    (provenanceSha ? ' · <code class="cx-pages-code">' + escapeHtml(provenanceSha) + '</code>' : '') +
+    (provenanceSha ? ` · <code class="cx-pages-code">${escapeHtml(provenanceSha)}</code>` : '') +
     '</span></div>';
   const breadcrumb = crumbs
-    ? '<nav class="cx-pages-breadcrumbs" aria-label="パンくず"><ol>' + crumbs + '</ol></nav>'
+    ? `<nav class="cx-pages-breadcrumbs" aria-label="パンくず"><ol>${crumbs}</ol></nav>`
     : '<span class="cx-pages-breadcrumbs" aria-hidden="true">概要</span>';
   return (
     '<a class="cx-pages-skip" href="#' +
@@ -160,8 +160,8 @@ function addPageClass(attributes) {
   const match = attributes.match(/\bclass\s*=\s*(["'])(.*?)\1/i);
   const classes = match ? match[2].split(/\s+/u).filter(Boolean) : [];
   if (!classes.includes('cx-pages-page')) classes.push('cx-pages-page');
-  if (match) return attributes.replace(match[0], 'class="' + escapeHtml(classes.join(' ')) + '"');
-  return attributes + ' class="cx-pages-page"';
+  if (match) return attributes.replace(match[0], `class="${escapeHtml(classes.join(' '))}"`);
+  return `${attributes} class="cx-pages-page"`;
 }
 
 export function decoratePage(html, { pagePath, page }) {
@@ -200,7 +200,7 @@ export function decoratePage(html, { pagePath, page }) {
       ? attributes
       : `${attributes}${bodyId ? '' : ' id="cx-pages-content"'}${bodyFocusable ? '' : ' tabindex="-1"'}`;
     if (!mainOpening && bodyId) skipTarget = bodyId;
-    return '<body' + addPageClass(bodyAttributes) + '>\n' + renderShell(pagePath, page, skipTarget);
+    return `<body${addPageClass(bodyAttributes)}>\n${renderShell(pagePath, page, skipTarget)}`;
   });
   if (withHeader === withStyles) throw new Error(`No <body> element found in ${pagePath}`);
   return withHeader.replace(/<\/body\s*>/i, `<script src="${jsPath}" defer></script>\n</body>`);

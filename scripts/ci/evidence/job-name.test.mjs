@@ -38,7 +38,7 @@ test('normalizeVerificationJobs refuses a non-array inventory and unrecognized p
   for (const jobs of [undefined, null, {}, 'build-core'])
     assert.throws(() => normalizeVerificationJobs(jobs), { message: 'Invalid verification job inventory' });
   for (const name of ['profile-core / build-full', 'profile-core / unknown'])
-    assert.throws(() => normalizeVerificationJobs([{ name }]), { message: 'Unrecognized or cross-profile verification job name: ' + name });
+    assert.throws(() => normalizeVerificationJobs([{ name }]), { message: `Unrecognized or cross-profile verification job name: ${name}` });
   // A skipped matrix placeholder and non-profile names pass through untouched.
   const kept = [{ name: 'profile-core / browser', conclusion: 'skipped' }, { name: 'plan' }, { name: 7 }, null];
   assert.deepEqual(normalizeVerificationJobs(kept), kept);

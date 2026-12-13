@@ -171,7 +171,7 @@ async function openWorkspaceContributionPanel(page: Page, id: string, title: str
   await menu.locator('summary').click();
   await menu.getByRole('searchbox', { name: 'パネルを検索' }).fill(title);
   await menu.getByRole('button', { name: `${title}を表示`, exact: true }).click();
-  const panel = page.locator('[data-workspace-panel="module:' + id + '"]');
+  const panel = page.locator(`[data-workspace-panel="module:${id}"]`);
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -359,7 +359,7 @@ test('full profile renders Story and Speaker review queues and turns both author
     .getByRole('treeitem', { name: /Review Scene/u })
     .click();
   await expect(page.getByRole('heading', { name: 'Review Scene' })).toBeVisible();
-  await expect(page).toHaveURL(new RegExp('/desktop/projects/' + encodeURIComponent(project.id) + '/scenes/[0-9a-f-]+'));
+  await expect(page).toHaveURL(new RegExp(`/desktop/projects/${encodeURIComponent(project.id)}/scenes/[0-9a-f-]+`));
   const selectedSceneId = new URL(page.url()).pathname.split('/scenes/')[1];
   expect(selectedSceneId).toBeTruthy();
   await openWorkspaceReviewPanel(page);
@@ -380,7 +380,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   expect(approvedZukanStatus.applications).toHaveLength(zukanOperationIds.length);
 
   await page.reload();
-  await expect(page).toHaveURL(new RegExp('/desktop/projects/' + encodeURIComponent(project.id) + '/scenes/' + selectedSceneId));
+  await expect(page).toHaveURL(new RegExp(`/desktop/projects/${encodeURIComponent(project.id)}/scenes/${selectedSceneId}`));
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openWorkspaceReviewPanel(page);
   await expect(zukanCard).toContainText('PostgreSQL 保存済み');

@@ -33,17 +33,17 @@ const repository = 'yohn-jp/codexia',
 const start = '2026-11-17T10:00:00Z',
   end = '2026-11-17T10:05:00Z',
   merged = '2026-11-17T10:06:00Z';
-const digest = 'sha256:' + 'e'.repeat(64);
+const digest = `sha256:${'e'.repeat(64)}`;
 const workflowPath = '.github/workflows/verify.yml';
 const status = { status: 'completed', conclusion: 'success' };
 
 function fixture(files = ['package.json'], { queue = false } = {}) {
   const proof = queue ? sourceSha : head;
   const git = args => {
-    if (args[0] === 'rev-list') return [sourceSha, base, head].join(' ') + '\n';
-    if (args[0] === 'merge-base') return base + '\n';
-    if (args[0] === 'rev-parse') return (args[1] === 'HEAD' ? sourceSha : tree) + '\n';
-    if (args[0] === 'diff') return files.join('\0') + '\0';
+    if (args[0] === 'rev-list') return `${[sourceSha, base, head].join(' ')}\n`;
+    if (args[0] === 'merge-base') return `${base}\n`;
+    if (args[0] === 'rev-parse') return `${args[1] === 'HEAD' ? sourceSha : tree}\n`;
+    if (args[0] === 'diff') return `${files.join('\0')}\0`;
     throw new Error('unexpected git command');
   };
   const common = { ...status, workflow_id, path: workflowPath, repository: repo, head_repository: repo, run_attempt: 1 };
@@ -73,7 +73,7 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
         id: 20,
         run_number: 20,
         head_sha: sourceSha,
-        head_branch: 'gh-readonly-queue/main/pr-7-' + base,
+        head_branch: `gh-readonly-queue/main/pr-7-${base}`,
         event: 'merge_group',
         pull_requests: [],
       }
@@ -126,8 +126,8 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
   add('ci-plan', plan);
   const profileArtifacts = Object.fromEntries(
     ['core', 'full']
-      .filter(profile => plan.groups.includes('build-' + profile))
-      .map(profile => [profile, add('ci-profile-build-' + profile, null)]),
+      .filter(profile => plan.groups.includes(`build-${profile}`))
+      .map(profile => [profile, add(`ci-profile-build-${profile}`, null)]),
   );
   const reports = new Map(
     plan.groups.map(group => [
@@ -140,7 +140,7 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
       },
     ]),
   );
-  for (const [group, report] of reports) add('ci-evidence-' + group, report);
+  for (const [group, report] of reports) add(`ci-evidence-${group}`, report);
   for (const [group, report] of reports) {
     const profile = requiredBuildProfile(group);
     if (profile) {
@@ -149,7 +149,7 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
         sourceSha: proof,
         planDigest: planDigest(plan),
         runId: String(prRun.id),
-        producerJob: 'build-' + profile,
+        producerJob: `build-${profile}`,
         producerAttempt: 1,
         artifactId: profileArtifacts[profile].id,
         artifactDigest: digest,
@@ -160,15 +160,15 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
   const page = (key, values) => ({ total_count: values.length, [key]: values });
   const request = async endpoint => {
     if (endpoint.startsWith('actions/workflows/')) {
-      assert.ok(endpoint.includes('head_sha=' + proof));
-      assert.ok(endpoint.includes('event=' + (queue ? 'merge_group' : 'pull_request')));
+      assert.ok(endpoint.includes(`head_sha=${proof}`));
+      assert.ok(endpoint.includes(`event=${queue ? 'merge_group' : 'pull_request'}`));
       return page('workflow_runs', state.runs);
     }
     if (endpoint === 'pulls/7') return state.pr;
-    if (endpoint.startsWith('commits/' + sourceSha + '/pulls?')) return state.mergedPulls;
+    if (endpoint.startsWith(`commits/${sourceSha}/pulls?`)) return state.mergedPulls;
     if (endpoint.startsWith('actions/runs/20/jobs?')) return page('jobs', state.jobs);
     if (endpoint.startsWith('actions/runs/20/artifacts?')) return page('artifacts', state.artifacts);
-    throw new Error('unexpected API endpoint: ' + endpoint);
+    throw new Error(`unexpected API endpoint: ${endpoint}`);
   };
   request.paginate = async (endpoint, parameters = {}, key = null) => {
     const url = new URL(endpoint, 'https://api.github.com/');
@@ -255,7 +255,7 @@ test('compact main proof accepts a full PR plan with optional coverage reuse and
 test('compact main evidence resolves from an exact PR checkout without relaxing main identity', async () => {
   const { args, git } = fixture();
   const currentPrHead = 'f'.repeat(40);
-  const prGit = command => (command[0] === 'rev-parse' && command[1] === 'HEAD' ? currentPrHead + '\n' : git(command));
+  const prGit = command => (command[0] === 'rev-parse' && command[1] === 'HEAD' ? `${currentPrHead}\n` : git(command));
   await assert.rejects(verifyReusableMainProof({ ...args, git: prGit }), /Checkout is not the expected exact source/);
   const receipt = await verifyReusableMainProof({ ...args, git: prGit, checkoutSha: currentPrHead });
   assert.equal(receipt.sourceSha, sourceSha);
@@ -331,7 +331,7 @@ test('merge identity uses actual Git ancestry and rejects missing history or alt
   const mergeBranch = (name, commits) => {
     const before = git(['rev-parse', 'main']).trim();
     git(['switch', '--quiet', '-c', name, 'main']);
-    for (let index = 0; index < commits; index++) git(['commit', '--quiet', '--allow-empty', '-m', name + ' ' + index]);
+    for (let index = 0; index < commits; index++) git(['commit', '--quiet', '--allow-empty', '-m', `${name} ${index}`]);
     git(['switch', '--quiet', 'main']);
     git(['merge', '--quiet', '--no-ff', '--no-edit', name]);
     return { before, merge: git(['rev-parse', 'HEAD']).trim() };
@@ -341,7 +341,7 @@ test('merge identity uses actual Git ancestry and rejects missing history or alt
     ['bounded-long', 40, false],
   ]) {
     const { before, merge } = mergeBranch(name, commits);
-    const bounded = path.join(directory, name + '-clone');
+    const bounded = path.join(directory, `${name}-clone`);
     git(['clone', '--quiet', '--depth=32', pathToFileURL(directory).href, bounded]);
     const inspect = () => mergeCandidate(merge, before, args => runGit(args, bounded));
     if (accepted) assert.equal(inspect().base, before);
@@ -617,7 +617,7 @@ test('rejected merge queue proof never falls back to a weaker or older result', 
     await assert.rejects(verifyReusableMainProof({ ...args, allowQueue: true }), undefined, String(mutate));
   }
   const { args, git } = fixture(['package.json'], { queue: true });
-  const octopus = command => (command[0] === 'rev-list' ? [sourceSha, base].join(' ') + '\n' : git(command));
+  const octopus = command => (command[0] === 'rev-list' ? `${[sourceSha, base].join(' ')}\n` : git(command));
   await assert.rejects(verifyReusableMainProof({ ...args, git: octopus, allowQueue: true }), /two-parent merge commit/u);
 });
 
@@ -672,7 +672,7 @@ function openQueueFixture(files = ['package.json']) {
   args.currentRun = {
     ...args.currentRun,
     event: 'merge_group',
-    head_branch: 'gh-readonly-queue/main/pr-7-' + base,
+    head_branch: `gh-readonly-queue/main/pr-7-${base}`,
     created_at: '2026-11-17T10:05:30Z',
   };
   return { args, state, plan };
@@ -1003,7 +1003,7 @@ test('queue candidate proof refuses every single malformed field for its own rea
       'queue ref names another base',
       'Queue ref does not identify the exact base and PR',
       ({ args }) => {
-        args.currentRun.head_branch = 'gh-readonly-queue/main/pr-7-' + tree;
+        args.currentRun.head_branch = `gh-readonly-queue/main/pr-7-${tree}`;
       },
     ],
     [
@@ -1017,7 +1017,7 @@ test('queue candidate proof refuses every single malformed field for its own rea
       'queue ref pr zero',
       'Queue ref does not identify the exact base and PR',
       ({ args }) => {
-        args.currentRun.head_branch = 'gh-readonly-queue/main/pr-0-' + base;
+        args.currentRun.head_branch = `gh-readonly-queue/main/pr-0-${base}`;
       },
     ],
     [
@@ -1140,7 +1140,7 @@ test('candidate and plan helpers refuse every single malformed argument for its 
     rejectsReason(() => candidate(sourceSha, tree, git), 'Push must advance exactly one merge commit');
     rejectsReason(() => candidate(sourceSha, base, c => (c[0] === 'rev-list' ? [head, base, head].join(' ') : git(c))), 'EQ');
     rejectsReason(() => candidate(sourceSha, base, c => (c[0] === 'rev-list' ? [sourceSha, base, 'zz'].join(' ') : git(c))), MATCH);
-    rejectsReason(() => candidate(sourceSha, base, c => (c[1] === sourceSha + '^{tree}' ? 'zz' : git(c))), MATCH);
+    rejectsReason(() => candidate(sourceSha, base, c => (c[1] === `${sourceSha}^{tree}` ? 'zz' : git(c))), MATCH);
   }
   const prPlan = createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: head, base });
   const merge = mergeCandidate(sourceSha, base, git);
@@ -1279,7 +1279,7 @@ test('proof commands refuse a wrong event, ref, identity or payload before trust
   const directory = await mkdtemp(path.join(tmpdir(), 'codexia-reuse-cli-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const script = new URL('./reuse-merged-pr.mjs', import.meta.url).pathname;
-  const queueRef = 'refs/heads/gh-readonly-queue/main/pr-7-' + base;
+  const queueRef = `refs/heads/gh-readonly-queue/main/pr-7-${base}`;
   let counter = 0;
   const run = async ({ command = 'plan', env = {}, payload = {} }) => {
     const eventPath = path.join(directory, `event-${counter}.json`);
@@ -1372,7 +1372,7 @@ function compactQueueFixture() {
     id: 40,
     run_number: 40,
     head_sha: sourceSha,
-    head_branch: 'gh-readonly-queue/main/pr-7-' + base,
+    head_branch: `gh-readonly-queue/main/pr-7-${base}`,
     event: 'merge_group',
     pull_requests: [],
     created_at: '2026-11-17T10:05:30Z',
@@ -1450,7 +1450,7 @@ test('compact queue certification revalidates the merged PR proof and refuses ev
       'queue names another PR',
       'Merged PR differs from the compact queue candidate',
       ({ state }) => {
-        state.queueRun.head_branch = 'gh-readonly-queue/main/pr-8-' + base;
+        state.queueRun.head_branch = `gh-readonly-queue/main/pr-8-${base}`;
       },
     ],
     [

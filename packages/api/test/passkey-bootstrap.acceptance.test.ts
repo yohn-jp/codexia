@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, } from 'node:fs/promises';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
@@ -1422,7 +1421,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       });
       assert.equal(documentResponse.status, 201, await documentResponse.clone().text());
       const created = (await documentResponse.json()) as { document: { id: string }; revision: { id: string } };
-      const saved = '追記 ' + initial;
+      const saved = `追記 ${initial}`;
       const saveResponse = await fetch(`${manuscriptBase}/projects/${project.id}/documents/${created.document.id}`, {
         method: 'PATCH',
         headers: { ...ownerHeaders, 'Idempotency-Key': `edit-${randomUUID()}`, 'X-Client-Id': 'passkey-first-acceptance' },

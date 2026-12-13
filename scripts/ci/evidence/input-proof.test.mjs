@@ -10,7 +10,6 @@ import {
   sanitizeProducerArguments,
   selectEquivalentTaskProofs,
 } from './input-proof.mjs';
-import { taskGroup, taskWorkflowJob } from './task-inputs.mjs';
 
 const sourceSha = 'a'.repeat(40);
 const planDigest = 'b'.repeat(64);

@@ -96,7 +96,7 @@ function readPublishingHierarchy(reader: SnapshotReader) {
     if (document.kind === "volume") volumes.push(document);
     if (document.kind === "chapter") chapters.push(document);
     if (document.kind === "scene") {
-      if (scenes.has(document.id)) throw new Error("Duplicate scene identity in publishing snapshot: " + document.id);
+      if (scenes.has(document.id)) throw new Error(`Duplicate scene identity in publishing snapshot: ${document.id}`);
       scenes.set(document.id, document);
     }
   }
@@ -165,7 +165,7 @@ export async function readPublishingProjectFromCore(
 ): Promise<PublishingProject> {
   const { reader } = context;
   const coreResult = await context.invoke("core.tree", {}, context.signal);
-  if (!coreResult.ok) throw new Error("Core hierarchy read failed: " + coreResult.error.message);
+  if (!coreResult.ok) throw new Error(`Core hierarchy read failed: ${coreResult.error.message}`);
   if (!sameSnapshot(coreResult.snapshot, reader.snapshot)) {
     throw new Error("Core hierarchy belongs to another snapshot");
   }
@@ -190,10 +190,10 @@ export async function readPublishingProjectFromCore(
       id: chapter.id,
       title: chapter.title,
       scenes: chapter.scenes.map((scene) => {
-        if (seenSceneIds.has(scene.id)) throw new Error("Duplicate scene identity in Core hierarchy: " + scene.id);
+        if (seenSceneIds.has(scene.id)) throw new Error(`Duplicate scene identity in Core hierarchy: ${scene.id}`);
         seenSceneIds.add(scene.id);
         const metadata = sceneMetadata.get(scene.id);
-        if (!metadata) throw new Error("Scene metadata is missing from the publishing snapshot: " + scene.id);
+        if (!metadata) throw new Error(`Scene metadata is missing from the publishing snapshot: ${scene.id}`);
         return { ...metadata, title: scene.title, volumeId: volume.id, chapterId: chapter.id };
       }),
     })),
@@ -257,7 +257,7 @@ export function collectPublishingScenes(
   const pickedId = id.trim();
   if (scope === "volume") {
     const volume = project.volumes.find((item) => item.id === pickedId);
-    if (!volume) throw new Error("Volume not found: " + pickedId);
+    if (!volume) throw new Error(`Volume not found: ${pickedId}`);
     return volume.chapters.flatMap((chapter) => chapter.scenes);
   }
   if (scope === "chapter") {
@@ -265,7 +265,7 @@ export function collectPublishingScenes(
       const chapter = volume.chapters.find((item) => item.id === pickedId);
       if (chapter) return chapter.scenes;
     }
-    throw new Error("Chapter not found: " + pickedId);
+    throw new Error(`Chapter not found: ${pickedId}`);
   }
   throw new Error("Invalid export scope");
 }
@@ -274,7 +274,7 @@ export function resolveShareScope(project: PublishingProject, scope: ShareScope)
   if (!scope.id.trim()) throw new Error("A share scope ID is required");
   if (scope.kind === "volume") {
     const volume = project.volumes.find((item) => item.id === scope.id);
-    if (!volume) throw new Error("Volume not found: " + scope.id);
+    if (!volume) throw new Error(`Volume not found: ${scope.id}`);
     return volume.chapters.flatMap((chapter) => chapter.scenes);
   }
   if (scope.kind === "chapter") {
@@ -282,12 +282,12 @@ export function resolveShareScope(project: PublishingProject, scope: ShareScope)
       const chapter = volume.chapters.find((item) => item.id === scope.id);
       if (chapter) return chapter.scenes;
     }
-    throw new Error("Chapter not found: " + scope.id);
+    throw new Error(`Chapter not found: ${scope.id}`);
   }
   if (scope.kind === "scene") {
     const scene = [...(project.rootScenes ?? []), ...project.volumes.flatMap((volume) => volume.chapters.flatMap((chapter) => chapter.scenes))]
       .find((item) => item.id === scope.id);
-    if (!scene) throw new Error("Scene not found: " + scope.id);
+    if (!scene) throw new Error(`Scene not found: ${scope.id}`);
     return [scene];
   }
   if (scope.kind === "project") return [

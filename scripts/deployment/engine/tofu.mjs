@@ -170,7 +170,7 @@ export async function withPrivateDirectory(prefix, session) {
 
 /** The shipped State/Plan encryption block of `versions.tf`, verbatim (the one source of the key provider). */
 export function shippedEncryption(versionsTf) {
-  const block = /  encryption \{[\s\S]*?\n  \}\n/.exec(versionsTf)?.[0];
+  const block = / {2}encryption \{[\s\S]*?\n {2}\}\n/.exec(versionsTf)?.[0];
   assert.ok(block, 'The shipped encryption block was not found');
   return block;
 }
@@ -215,7 +215,7 @@ export function planDigest({ plan, observation, approvedTarget }) {
 
 const shown = value => {
   const text = JSON.stringify(value);
-  return text === undefined ? 'null' : text.length > 120 ? text.slice(0, 117) + '...' : text;
+  return text === undefined ? 'null' : text.length > 120 ? `${text.slice(0, 117)}...` : text;
 };
 /**
  * The concrete, secret-redacted before/after of every non-no-op resource change of the saved Plan, as reviewable lines.
@@ -240,7 +240,7 @@ export function describeChanges(plan) {
 
 export class PlanStopped extends Error {
   constructor(result) {
-    super('OpenTofu plan was stopped by the ownership guard: ' + result.violations.map(v => v.code).join(', '));
+    super(`OpenTofu plan was stopped by the ownership guard: ${result.violations.map(v => v.code).join(', ')}`);
     this.result = result;
   }
 }
@@ -309,7 +309,7 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     };
     const vars = variableArguments({ ...variables, ...identityVariables });
     const init = await run(['init', '-input=false', '-lockfile=readonly']);
-    if (init.code !== 0) throw new Error('OpenTofu initialisation failed: ' + init.stderr.split('\n')[0]);
+    if (init.code !== 0) throw new Error(`OpenTofu initialisation failed: ${init.stderr.split('\n')[0]}`);
     const pulled = await run(['state', 'pull']);
     if (pulled.code !== 0) throw new Error('State is unreadable (missing database, key or credentials): no change was made');
     const state = pulled.stdout.trim() === '' ? null : JSON.parse(pulled.stdout);
@@ -371,7 +371,7 @@ export async function importObservedResources(lock, config, { variables = {}, ap
     };
     const vars = variableArguments({ ...variables, ...identityVariables });
     const init = await run(['init', '-input=false', '-lockfile=readonly']);
-    if (init.code !== 0) throw new Error('OpenTofu initialisation failed: ' + init.stderr.split('\n')[0]);
+    if (init.code !== 0) throw new Error(`OpenTofu initialisation failed: ${init.stderr.split('\n')[0]}`);
     const read = async () => {
       const pulled = await run(['state', 'pull']);
       if (pulled.code !== 0) throw new Error('State is unreadable (missing database, key or credentials): nothing was imported');
@@ -386,7 +386,7 @@ export async function importObservedResources(lock, config, { variables = {}, ap
     for (const { address, importId } of list) {
       assert.ok(address in observation.existing, `Import ${address} is not backed by an observation of the real resource`);
       assert.ok(
-        importId.endsWith('/' + String(observation.existing[address])),
+        importId.endsWith(`/${String(observation.existing[address])}`),
         `Import ID of ${address} does not carry the observed resource id`,
       );
     }
@@ -427,7 +427,7 @@ export async function readSensitiveOutputs(lock, config, { names } = {}) {
       return result;
     };
     const init = await run(['init', '-input=false', '-lockfile=readonly']);
-    if (init.code !== 0) throw new Error('OpenTofu initialisation failed: ' + init.stderr.split('\n')[0]);
+    if (init.code !== 0) throw new Error(`OpenTofu initialisation failed: ${init.stderr.split('\n')[0]}`);
     const read = await run(['output', '-json']);
     if (read.code !== 0) throw new Error('State outputs are unreadable (missing database, key or credentials)');
     const all = JSON.parse(read.stdout.trim() || '{}');

@@ -121,7 +121,7 @@ async function main(): Promise<void> {
 if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   main().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : 'Snapshot projection maintenance failed';
-    process.stderr.write(message.replace(/\bpostgres(?:ql)?:\/\/\S+/gu, '[redacted database URL]') + '\n');
+    process.stderr.write(`${message.replace(/\bpostgres(?:ql)?:\/\/\S+/gu, '[redacted database URL]')}\n`);
     process.exitCode = 1;
   });
 }

@@ -23,7 +23,7 @@ type Kind = PendingBackupAction['kind'];
 type Input<T> = T extends PendingBackupAction ? Omit<T, 'requestId' | 'resultId'> : never;
 
 function actionKey(kind: Kind) {
-  return 'codexia:backup-console:' + kind;
+  return `codexia:backup-console:${kind}`;
 }
 
 export function readBackupAction(kind: Kind): PendingBackupAction | null {

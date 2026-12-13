@@ -443,7 +443,7 @@ export function readImmutableTaskSource({ root, sha }) {
   let graphManifests;
   try {
     const entries = WORKSPACES.map(workspace => {
-      const entry = manifestByPath.get(workspace.path + '/package.json');
+      const entry = manifestByPath.get(`${workspace.path}/package.json`);
       assert.ok(entry?.mode === '100644' || entry?.mode === '100755');
       return { workspace, entry };
     });
@@ -502,7 +502,7 @@ export function captureTaskInputSource({ root, sha, runtime, source = readImmuta
   let postgresImage;
   return (task, invocations = taskInvocation(task, runtime.execPath)) => {
     if (taskUsesPostgresFixture(task) && postgresImage === undefined) {
-      postgresImage = parsePostgresImage(readGit(root, 'show', sha + ':deploy/quadlet/codexia-db.container'));
+      postgresImage = parsePostgresImage(readGit(root, 'show', `${sha}:deploy/quadlet/codexia-db.container`));
     }
     const group = taskGroup(task);
     const swift = task === 'swift-linux';
@@ -536,7 +536,7 @@ export function captureTaskInputSource({ root, sha, runtime, source = readImmuta
     } catch {
       workspaceInputs = null;
     }
-    const swiftToolchain = swift ? JSON.parse(readGit(root, 'show', sha + ':' + SWIFT_LINUX_TOOLCHAIN_PATH)) : null;
+    const swiftToolchain = swift ? JSON.parse(readGit(root, 'show', `${sha}:${SWIFT_LINUX_TOOLCHAIN_PATH}`)) : null;
     const normalizedInvocations = Array.isArray(invocations) ? invocations : [invocations];
     const canonicalInvocations = normalizedInvocations.map(invocation => ({
       ...invocation,
@@ -571,7 +571,7 @@ export function isReadOnlyMergedTask(root, sha, task, source) {
     const workspace = WORKSPACES.find(item => item.id === id);
     if (!workspace) return false;
     const text = source?.root === root && source.sha === sha ? source.workspaceManifestText(workspace.path) : undefined;
-    const manifest = JSON.parse(text ?? readGit(root, 'show', sha + ':' + workspace.path + '/package.json'));
+    const manifest = JSON.parse(text ?? readGit(root, 'show', `${sha}:${workspace.path}/package.json`));
     const scripts = manifest.scripts ?? {};
     // Admit the existing plain no-emit TypeScript commands, not arbitrary shell
     // programs, lifecycle hooks, generators or build fallbacks.

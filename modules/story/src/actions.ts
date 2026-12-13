@@ -1,14 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   type ActionResult,
-  type ChangeOperation,
   type ChangeProposal,
   type FileRevision,
   type ModuleAction,
   type ModuleActionContext,
   type ModuleContext,
   nextOrderKey,
-  type ProposalStatus,
   type SnapshotId,
   snapshotKey,
   snapshotScopeRevision,
@@ -50,9 +48,6 @@ import {
   buildSceneTimelineEntries,
   buildStoryCooccurrence,
   collectSceneTextInputs,
-  computeThreadForgetRisks,
-  diffReaderAndCharacterKnowledge,
-  extractReaderDisclosures,
   findMentions,
   getBacklinks,
   getEntityAppearances,
@@ -62,10 +57,7 @@ import {
   getThreadsOverview,
   getVolumeTree,
   getWorldStateAtScene,
-  listByType,
   listRuleStateEvents,
-  mergeSeriesOverlay,
-  type SceneTextForDisclosure,
   type StoryEntity,
   type StoryEntityType,
 } from './domain/index.js';
@@ -73,7 +65,6 @@ import {
   applyNarrativeDecisions,
   type NarrativeDecision,
   type NarrativeDisposition,
-  type NarrativeFinding,
   narrativeFindings,
   narrativeSourceFingerprint,
 } from './domain/narrativeReview.js';
@@ -81,7 +72,7 @@ import { nativeKnowledge } from './domain/nativeKnowledge.js';
 import { parseWorldTime, temporalScene } from './domain/temporal.js';
 import type { SceneStateEvent } from './domain/worldState.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet } from './narrativeChangeSet.js';
-import { appendProposedTextToNotes, collectNotesPlainTexts, normalizeNotes } from './notes.js';
+import { collectNotesPlainTexts, normalizeNotes } from './notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, parseRecord, readTextFile, stableJson } from './operations.js';
 import { type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
 
@@ -835,7 +826,7 @@ async function reviewFindings(context: ModuleActionContext, story: LoadedStorySn
         .digest('hex');
       findings.push({
         id,
-        rule: 'DIAGNOSTICS_' + rule,
+        rule: `DIAGNOSTICS_${rule}`,
         version: 1,
         severity: issue.severity === 'error' ? 'error' : 'warning',
         certainty: 'candidate',
@@ -885,7 +876,7 @@ const saveScenarioAction: StoryActionHandler = async (input, context) => {
     SCENARIO_PATH,
     revision,
     [...rows.filter(row => row.id !== id), saved],
-    'Save hypothetical scenario ' + label,
+    `Save hypothetical scenario ${label}`,
     operationId,
     [],
     identity?.proposalId,
@@ -978,7 +969,7 @@ const createStateProposalAction: StoryActionHandler = async (input, context) => 
   if (rows.some(row => row.id === proposal.id))
     throw Object.assign(new Error(`State proposal already exists: ${proposal.id}`), { code: 'proposal_conflict' });
   const row = storedProposal(proposal);
-  const writes = [...rows, row].map(value => JSON.stringify(value)).join('\n') + '\n';
+  const writes = `${[...rows, row].map(value => JSON.stringify(value)).join('\n')}\n`;
   const operation = buildOperation({
     reader: context.reader,
     reads: [{ path: STATE_PROPOSALS_PATH, revision }],
@@ -1649,7 +1640,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
           REVIEW_PATH,
           revision,
           [...rows.filter(row => row.id !== item.id), decision],
-          'Review narrative finding ' + item.id,
+          `Review narrative finding ${item.id}`,
           requestedOperationId(input),
           item.evidence,
         );
