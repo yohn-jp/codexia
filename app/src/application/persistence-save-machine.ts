@@ -73,7 +73,11 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
     },
     delays: { AUTOSAVE: autosaveDelayMs },
     actors: createActors(services, writeControl),
-    guards: { ...guards, serverIsSaving: stateIn({ server: 'saving' }) },
+    guards: {
+      ...guards,
+      serverIsSaving: stateIn({ server: 'saving' }),
+      dirtyInOtherTab: and([stateIn({ journal: 'other-tab' }), ({ context }) => context.dirty]),
+    },
     actions: {
       acceptRecovery: assign(actions.acceptRecovery),
       closeDocument: assign(actions.closeDocument),
@@ -110,6 +114,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       recordNavigation: assign(actions.recordNavigation),
       blockNavigationEditor: assign(actions.blockNavigationEditor),
       blockNavigationEdited: assign(actions.blockNavigationEdited),
+      blockNavigationOtherTab: assign({ navigationBlock: 'other-tab' }),
       blockNavigationFromOutcome: assign(actions.blockNavigationFromOutcome),
       markNavigationProtected: assign(actions.markNavigationProtected),
       raiseDocumentObserved: raise({ type: 'OBSERVED.DOCUMENT' }),
@@ -290,6 +295,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         states: {
           idle: {},
           protecting: {
+            always: { guard: 'dirtyInOtherTab', target: 'blocked', actions: 'blockNavigationOtherTab' },
             invoke: {
               src: 'protectNavigation',
               input: ({ context }) => ({
@@ -319,6 +325,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
             },
           },
           allowed: {
+            always: { guard: 'dirtyInOtherTab', target: 'blocked', actions: 'blockNavigationOtherTab' },
             on: {
               'OBSERVED.EDIT': { target: 'idle' },
               // Consume a matching grant at most once; invalid editor readiness blocks it.

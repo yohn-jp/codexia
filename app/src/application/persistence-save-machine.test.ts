@@ -932,3 +932,31 @@ test('acting on a grant observes the editor again: input, composition or a newer
   assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'g4'), { state: 'blocked', reason: 'editor-unavailable' });
   actor.stop();
 });
+
+test('navigation cannot overwrite another tab after further local edits advance the generation', async () => {
+  const { actor, protects, navigations, flush, open } = harness();
+  open();
+  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
+  protects[0]?.result.resolve('other-tab');
+  await flush();
+  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 2, dirty: true });
+  actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'leave' });
+  assert.equal(navigations.length, 0);
+  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave'), { state: 'blocked', reason: 'other-tab' });
+  actor.stop();
+});
+
+test('an other-tab result cancels pending navigation protection before it can claim the journal', async () => {
+  const { actor, protects, navigations, flush, open, projection } = harness();
+  open();
+  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
+  actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'leave' });
+  protects[0]?.result.resolve('other-tab');
+  await flush();
+  assert.equal(navigations[0]?.signal.aborted, true);
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: true });
+  await flush();
+  assert.equal(projection().protection, 'other-tab');
+  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave'), { state: 'blocked', reason: 'other-tab' });
+  actor.stop();
+});
