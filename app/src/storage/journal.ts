@@ -644,6 +644,8 @@ export class BrowserJournal {
       const existing = (await requestValue(store.get(key))) as PersistenceDraftEntry | undefined;
       if (
         !existing ||
+        // A different tab may have bound a save without changing the generation or text.
+        existing.pendingSave ||
         (expectedGeneration !== undefined && existing.generation !== expectedGeneration) ||
         (expectedContent &&
           (existing.baseRevisionId !== expectedContent.baseRevisionId ||

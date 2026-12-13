@@ -120,3 +120,31 @@ test('closing the journal ourselves does not report a host close', async () => {
   assert.equal(request.result.onclose, null);
   assert.equal(closed, 0);
 });
+
+test('draft cleanup preserves an operation bound by another tab even when generation and text match', async () => {
+  install();
+  const opened = BrowserJournal.open();
+  const request = firstRequest();
+  request.onsuccess?.();
+  const journal = await opened;
+  const content = { baseRevisionId: 'r', baseMarkdown: 'a', markdown: 'ab' };
+  const read = { result: { ...content, generation: 1, pendingSave: { idempotencyKey: 'save-1' } }, onsuccess: null as Handler };
+  let deleted = false;
+  const transaction = {
+    oncomplete: null as Handler,
+    objectStore: () => ({
+      get: () => read,
+      delete: () => {
+        deleted = true;
+      },
+    }),
+  };
+  Object.assign(request.result, { transaction: () => transaction });
+  const removing = journal.removePersistenceDraft('p', 'd', 'author', 1, content);
+  read.onsuccess?.();
+  await Promise.resolve();
+  transaction.oncomplete?.();
+  assert.equal(await removing, false);
+  assert.equal(deleted, false);
+  journal.close();
+});
