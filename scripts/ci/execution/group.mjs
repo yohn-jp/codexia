@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { withBrowserFixture } from '../browser/fixture.mjs';
+import { createBrowserTemplate, usesBrowserTemplate, withBrowserFixture } from '../browser/fixture.mjs';
 import { captureCoverageInputClosure, coverageInputProof, coverageInvocation, coverageRuntime } from '../evidence/coverage-inputs.mjs';
 import { assertTaskProducerInventory, sanitizeProducerArguments, selectEquivalentTaskProofs } from '../evidence/input-proof.mjs';
 import { assertProfileReceipt } from '../evidence/profile-artifact.mjs';
@@ -69,6 +69,7 @@ const run = (command, args, extraEnv = {}, workspaceReady) =>
 const node = (...args) => run(process.execPath, args);
 let preparationError;
 let profileArtifact;
+let browserTemplate;
 try {
   const requiredProfile = requiredBuildProfile(group);
   if (requiredProfile) {
@@ -77,7 +78,11 @@ try {
     profileArtifact = JSON.parse(readFileSync(process.env.CODEXIA_CI_PROFILE_RECEIPT, 'utf8'));
     assertProfileReceipt(profileArtifact, plan, requiredProfile, process.env.GITHUB_RUN_ID);
   }
-  if (group.startsWith('browser-')) await node('scripts/ci/browser/verify-runtime.mjs');
+  if (group.startsWith('browser-')) {
+    await node('scripts/ci/browser/verify-runtime.mjs');
+    const templateTasks = tasks.filter(usesBrowserTemplate);
+    if (templateTasks.length > 1) browserTemplate = await createBrowserTemplate(templateTasks[0]);
+  }
 } catch (error) {
   preparationError = String(error);
 }
@@ -185,18 +190,23 @@ async function executeTaskInContext(task, index, scope) {
         const [, profile, ...suite] = task.split('-');
         let executing = false;
         try {
-          await withBrowserFixture(task, index, async env => {
-            executing = true;
-            await run(
-              process.execPath,
-              ['scripts/ci/browser/run-shard.mjs', '--profile', profile, '--suite', suite.join('-'), '--prebuilt'],
-              {
-                ...env,
-                ...(task.endsWith('-passkey-bootstrap') ? { CODEXIA_PASSKEY_ACCEPTANCE: '1' } : {}),
-                CODEXIA_CI_REPORT_DIR: path.join(reportDirectory, task),
-              },
-            );
-          });
+          await withBrowserFixture(
+            task,
+            index,
+            async env => {
+              executing = true;
+              await run(
+                process.execPath,
+                ['scripts/ci/browser/run-shard.mjs', '--profile', profile, '--suite', suite.join('-'), '--prebuilt'],
+                {
+                  ...env,
+                  ...(task.endsWith('-passkey-bootstrap') ? { CODEXIA_PASSKEY_ACCEPTANCE: '1' } : {}),
+                  CODEXIA_CI_REPORT_DIR: path.join(reportDirectory, task),
+                },
+              );
+            },
+            usesBrowserTemplate(task) ? browserTemplate : undefined,
+          );
         } catch (error) {
           if (!executing) blocked = true;
           throw error;
@@ -350,7 +360,12 @@ const exclusive = task => {
   return true;
 };
 const executionStarted = Date.now();
-const settled = await runBounded(tasks, executeTask, { limit, exclusive });
+let settled;
+try {
+  settled = await runBounded(tasks, executeTask, { limit, exclusive });
+} finally {
+  if (browserTemplate) await browserTemplate.close();
+}
 const executionSeconds = (Date.now() - executionStarted) / 1000;
 const results = settled.map((entry, index) =>
   entry.status === 'fulfilled' ? entry.value : { task: tasks[index], status: 'failed', seconds: 0, error: String(entry.reason) },
