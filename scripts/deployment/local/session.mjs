@@ -59,8 +59,7 @@ export class NeedsAction extends Error {
 /** A stop whose real state could not be observed: exit 3 (UNKNOWN), never the safe-stop 2. */
 export class UnknownState extends NeedsAction {}
 
-const FALLBACK_RESUME =
-  'sudo -u codexia -H /usr/bin/codexia-bootstrap run --repository <owner>/codexia --release-tag <製品配備Manifestのtag>';
+const FALLBACK_RESUME = 'sudo /usr/bin/codexia-bootstrap run';
 /** The operator's sudo entry is the default: only an observation that proves the host converged (`resumePrivileged === false`) resumes as the service account. A failure before any Plan (preflight, authentication) therefore never points at a path that stops with R4_PRIVILEGE_LEASE. */
 const resumeOf = deps => deps.resumeCommand?.({ privileged: deps.resumePrivileged !== false }) ?? FALLBACK_RESUME;
 

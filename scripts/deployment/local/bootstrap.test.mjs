@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
+import { BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
 
 const run = async (argv, seams, lines) => main(argv, { stdout: { write: line => lines.push(line) } }, seams);
 const omitOptions = (args, omitted) => {
@@ -16,6 +17,33 @@ const omitOptions = (args, omitted) => {
   }
   return result;
 };
+
+test('installed planning starts at the package deployment set without a source or repository flag', async () => {
+  const f = fixture();
+  const lines = [];
+  try {
+    const packagedDirectory = path.join(f.home, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY);
+    fs.mkdirSync(packagedDirectory, { recursive: true });
+    const acquisition = [];
+    const seams = {
+      ...f.seams,
+      runtimeRoot: f.home,
+      acquireBootstrapRelease: options => {
+        acquisition.push({ source: options.source, repository: options.target.repository });
+        return f.seams.acquireBootstrapRelease(options);
+      },
+    };
+    const noSource = omitOptions(flags, new Set(['--release-dir', '--release-tag', '--repository', '--repository-id', '--owner-id']));
+    assert.equal(await run(['plan', ...noSource, '--service-home', f.home], seams, lines), 0, lines.join(''));
+    assert.deepEqual(acquisition, [{ source: { packagedDirectory }, repository: undefined }]);
+    const override = [];
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], seams, override), 2, override.join(''));
+    assert.match(override.join(''), /差し替えできません/u);
+    assert.equal(acquisition.length, 1, 'an explicit current source cannot bypass the installed package proof');
+  } finally {
+    f.cleanup();
+  }
+});
 
 test('terminal selector delegates cursor choice while retaining candidate-set digest binding', async () => {
   const candidate = { id: '11111111-1111-4111-8111-111111111111', name: 'Shared author policy', decision: 'allow', appCount: 2 };

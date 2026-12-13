@@ -9,6 +9,7 @@ import { admitCertifiedDeployment } from '../engine/admission.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import {
   acquireBootstrapRelease,
+  BOOTSTRAP_DEFAULT_RELEASE_DESCRIPTOR,
   BOOTSTRAP_RELEASE_BUNDLE,
   BOOTSTRAP_RELEASE_FORMAT,
   BOOTSTRAP_RELEASE_MANIFEST,
@@ -598,6 +599,89 @@ test('fetchPublicRelease uses anonymous HTTPS metadata/assets, validates origin,
     return new Response(null, { status: 302, headers: { location: 'https://evil.example/manifest?sig=opaque' } });
   };
   await assertCode(fetchPublicRelease({ repository: target.repository, tag: TAG, fetchImpl: hostileRedirect }), 'RELEASE_FILE_INVALID');
+});
+
+test('installed release verifies its local proof before downloading only the exact immutable frontend ZIP', async () => {
+  const w = world();
+  const releaseId = 45231;
+  const { repository } = target;
+  const packagedDirectory = path.join(w.base, 'packaged');
+  fs.mkdirSync(packagedDirectory);
+  fs.writeFileSync(path.join(packagedDirectory, BOOTSTRAP_DEFAULT_RELEASE_DESCRIPTOR), JSON.stringify({ repository, tag: TAG, releaseId }));
+  const files = w.release.files;
+  for (const [name, bytes] of files) if (name !== 'frontend.zip') fs.writeFileSync(path.join(packagedDirectory, name), bytes);
+  const assets = [...files].map(([name, bytes]) => ({
+    name,
+    size: bytes.length,
+    browser_download_url: `https://github.com/${repository}/releases/download/${TAG}/${name}`,
+  }));
+  const metadataUrl = `https://api.github.com/repos/${repository}/releases/tags/${TAG}`;
+  const archiveUrl = `https://github.com/${repository}/releases/download/${TAG}/frontend.zip`;
+  const options = { source: { packagedDirectory }, target: {}, scratchRoot: w.scratch };
+  const fixtureClient = ({ id = releaseId, archive = w.release.archive, immutable = true } = {}) => {
+    const calls = [];
+    return {
+      calls,
+      releaseClient: input =>
+        fetchPublicRelease({
+          ...input,
+          fetchImpl: async url => {
+            assert.match(ghLog(w), /attestation verify/u, 'the local manifest is verified before the first network request');
+            calls.push(String(url));
+            if (String(url) === metadataUrl) {
+              return Response.json({ id, tag_name: TAG, draft: false, prerelease: false, immutable, assets });
+            }
+            assert.equal(String(url), archiveUrl, 'no local proof or fallback asset may be fetched');
+            return new Response(archive);
+          },
+        }),
+    };
+  };
+  const valid = fixtureClient();
+  const result = await withPath(w.bin, () => acquireBootstrapRelease({ ...options, releaseClient: valid.releaseClient }));
+  assert.deepEqual(valid.calls, [metadataUrl, archiveUrl]);
+  assert.equal(result.summary.repository, repository);
+  assert.equal(result.summary.releaseTag, TAG);
+  assert.deepEqual(result.admission.frontend.archive, w.release.archive);
+  result.cleanup();
+
+  const mismatch = fixtureClient({ id: releaseId + 1 });
+  await assertCode(
+    withPath(w.bin, () => acquireBootstrapRelease({ ...options, releaseClient: mismatch.releaseClient })),
+    'RELEASE_IDENTITY_MISMATCH',
+  );
+  assert.deepEqual(mismatch.calls, [metadataUrl]);
+  const mutable = fixtureClient({ immutable: false });
+  await assertCode(
+    withPath(w.bin, () => acquireBootstrapRelease({ ...options, releaseClient: mutable.releaseClient })),
+    'RELEASE_MUTABLE',
+  );
+  assert.deepEqual(mutable.calls, [metadataUrl]);
+
+  const corrupted = Buffer.from(w.release.archive);
+  corrupted[0] ^= 1;
+  const badBytes = fixtureClient({ archive: corrupted });
+  await assertCode(
+    withPath(w.bin, () => acquireBootstrapRelease({ ...options, releaseClient: badBytes.releaseClient })),
+    'RELEASE_DIGEST_MISMATCH',
+  );
+  assert.deepEqual(badBytes.calls, [metadataUrl, archiveUrl]);
+
+  const noFetch = fixtureClient();
+  await assertCode(
+    acquireBootstrapRelease({ ...options, target: { repository: 'another/codexia' }, releaseClient: noFetch.releaseClient }),
+    'RELEASE_IDENTITY_MISMATCH',
+  );
+  await assertCode(
+    acquireBootstrapRelease({
+      ...options,
+      signer: async () => ({ archiveSha256: '0'.repeat(64) }),
+      releaseClient: noFetch.releaseClient,
+    }),
+    'RELEASE_SIGNATURE_INVALID',
+  );
+  assert.deepEqual(noFetch.calls, []);
+  assert.deepEqual(scratchEntries(w), []);
 });
 
 test('public tag acquisition does not require authenticated gh access', async () => {

@@ -15,6 +15,8 @@ import { deploymentTarget } from '../engine/target.mjs';
 export const BOOTSTRAP_RELEASE_FORMAT = 'codexia-bootstrap-release/v1';
 export const BOOTSTRAP_RELEASE_MANIFEST = 'bootstrap-release.json';
 export const BOOTSTRAP_RELEASE_BUNDLE = 'bootstrap-release.json.sigstore.jsonl';
+export const BOOTSTRAP_DEFAULT_RELEASE_DESCRIPTOR = 'default-release.json';
+export const BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY = 'deploy/default-release';
 /** Workflow path only; the verifier binds it to the target repository (`<owner>/<repo>/<path>`). */
 export const BOOTSTRAP_RELEASE_SIGNER_WORKFLOW = '.github/workflows/bootstrap-release.yml';
 
@@ -202,7 +204,23 @@ export function parseBootstrapManifest(bytes) {
   return manifest;
 }
 
+/** Package metadata selects an immutable Release; it never supplies a URL or a digest. */
+export function parseDefaultBootstrapRelease(bytes) {
+  let value;
+  try {
+    value = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    fail('RELEASE_SOURCE_INVALID', 'インストール済み製品配備セットの記述子がないか不正');
+  }
+  exactKeys(value, ['repository', 'tag', 'releaseId'], 'RELEASE_SOURCE_INVALID', 'インストール済み製品配備セットの記述子');
+  assertRepository(value.repository);
+  if (typeof value.tag !== 'string' || !TAG.test(value.tag)) fail('RELEASE_SOURCE_INVALID', 'インストール済み製品配備セットの tag が不正');
+  assertPositive(value.releaseId, 'RELEASE_SOURCE_INVALID', 'releaseId');
+  return Object.freeze(value);
+}
+
 const sizeLimit = name => {
+  if (name === BOOTSTRAP_DEFAULT_RELEASE_DESCRIPTOR) return 4096;
   if (name === BOOTSTRAP_RELEASE_MANIFEST) return LIMITS.manifest;
   if (name === BOOTSTRAP_RELEASE_BUNDLE) return LIMITS.bundle;
   return LIMITS.archive;
@@ -321,7 +339,14 @@ async function readBoundedResponse(response, limit, label) {
 }
 
 /** Fetches a public immutable GitHub Release without credentials. The signed manifest remains the authority for its bytes. */
-export async function fetchPublicRelease({ repository, tag, fetchImpl = globalThis.fetch, signal = AbortSignal.timeout(600_000) }) {
+export async function fetchPublicRelease({
+  repository,
+  tag,
+  releaseId,
+  packagedManifest,
+  fetchImpl = globalThis.fetch,
+  signal = AbortSignal.timeout(600_000),
+}) {
   assertRepository(repository);
   if (typeof fetchImpl !== 'function') fail('RELEASE_UNAVAILABLE', 'HTTPS fetch が利用できない');
   const metadataUrl = `https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`;
@@ -348,6 +373,9 @@ export async function fetchPublicRelease({ repository, tag, fetchImpl = globalTh
   ) {
     fail(metadata?.immutable === false ? 'RELEASE_MUTABLE' : 'RELEASE_NOT_FINAL', '対象 tag の immutable な正式 Release を確認できない');
   }
+  if (releaseId !== undefined && metadata.id !== releaseId) {
+    fail('RELEASE_IDENTITY_MISMATCH', '正式 Release の ID がインストール済み製品配備セットと一致しない');
+  }
   if (!Array.isArray(metadata.assets) || metadata.assets.length !== 4)
     fail('RELEASE_FILE_INVALID', 'Release には署名manifest・bundle・証明書・archiveの4 assetだけが必要');
   const assetsByName = new Map();
@@ -367,14 +395,23 @@ export async function fetchPublicRelease({ repository, tag, fetchImpl = globalTh
   }
   const manifestAsset = assetsByName.get(BOOTSTRAP_RELEASE_MANIFEST);
   if (!manifestAsset) fail('RELEASE_FILE_INVALID', '署名manifest asset がない');
-  const manifestFetch = await fetchWithRedirects(
-    fetchImpl,
-    manifestAsset.url,
-    { headers: { Accept: 'application/octet-stream' }, signal },
-    allowedAssetHosts,
-    BOOTSTRAP_RELEASE_MANIFEST,
-  );
-  const manifestBytes = await readBoundedResponse(manifestFetch.response, LIMITS.manifest, BOOTSTRAP_RELEASE_MANIFEST);
+  const download = async name => {
+    const asset = assetsByName.get(name);
+    const { response: assetResponse } = await fetchWithRedirects(
+      fetchImpl,
+      asset.url,
+      { headers: { Accept: 'application/octet-stream' }, signal },
+      allowedAssetHosts,
+      name,
+    );
+    const bytes = await readBoundedResponse(assetResponse, sizeLimit(name), name);
+    if (bytes.length !== asset.size) fail('RELEASE_FILE_INVALID', `${name} の取得サイズがGitHub asset情報と一致しない`);
+    return bytes;
+  };
+  if ((packagedManifest === undefined) !== (releaseId === undefined)) {
+    fail('RELEASE_SOURCE_INVALID', 'インストール済みの取得元には署名manifestとRelease IDが必要');
+  }
+  const manifestBytes = packagedManifest ?? (await download(BOOTSTRAP_RELEASE_MANIFEST));
   if (manifestBytes.length !== manifestAsset.size)
     fail('RELEASE_FILE_INVALID', `${BOOTSTRAP_RELEASE_MANIFEST} の取得サイズがGitHub asset情報と一致しない`);
   const manifest = parseBootstrapManifest(manifestBytes);
@@ -387,21 +424,12 @@ export async function fetchPublicRelease({ repository, tag, fetchImpl = globalTh
   if (expectedNames.length !== assetsByName.size || expectedNames.some((name, index) => name !== [...assetsByName.keys()].sort()[index])) {
     fail('RELEASE_FILE_INVALID', 'Release の asset 集合がmanifestと一致しない');
   }
-  const files = new Map([[BOOTSTRAP_RELEASE_MANIFEST, manifestBytes]]);
-  for (const name of expectedNames) {
-    if (name === BOOTSTRAP_RELEASE_MANIFEST) continue;
-    const asset = assetsByName.get(name);
-    const { response: assetResponse } = await fetchWithRedirects(
-      fetchImpl,
-      asset.url,
-      { headers: { Accept: 'application/octet-stream' }, signal },
-      allowedAssetHosts,
-      name,
-    );
-    const bytes = await readBoundedResponse(assetResponse, sizeLimit(name), name);
-    if (bytes.length !== asset.size) fail('RELEASE_FILE_INVALID', `${name} の取得サイズがGitHub asset情報と一致しない`);
-    files.set(name, bytes);
+  if (packagedManifest !== undefined) {
+    const archiveName = manifest.frontend.archive.name;
+    return new Map([[archiveName, await download(archiveName)]]);
   }
+  const files = new Map([[BOOTSTRAP_RELEASE_MANIFEST, manifestBytes]]);
+  for (const name of expectedNames) if (name !== BOOTSTRAP_RELEASE_MANIFEST) files.set(name, await download(name));
   return files;
 }
 
@@ -490,6 +518,15 @@ export function ghAttestationVerifier({ run, repository, signerWorkflow = `${rep
   };
 }
 
+function readPackagedDefault(source) {
+  if (source?.packagedDirectory === undefined) return null;
+  exactKeys(source, ['packagedDirectory'], 'RELEASE_SOURCE_INVALID', 'インストール済み取得元');
+  const files = readReleaseDirectory(source.packagedDirectory);
+  const descriptor = parseDefaultBootstrapRelease(files.get(BOOTSTRAP_DEFAULT_RELEASE_DESCRIPTOR));
+  files.delete(BOOTSTRAP_DEFAULT_RELEASE_DESCRIPTOR);
+  return { descriptor, files };
+}
+
 async function loadRelease({ source, bound, run, work, releaseClient }) {
   if (!isRecord(source)) fail('RELEASE_SOURCE_INVALID', 'Release の取得元が指定されていない');
   if (source.directory !== undefined) {
@@ -526,19 +563,23 @@ function removeScratch(dir) {
  * `admitCertifiedDeployment({mode: 'bootstrap', target, ...admission})` and a `cleanup()` that removes the scratch area.
  * The scratch area is removed on any failure before this function rejects.
  * @param {{
- *   source: {directory: string} | {tag: string, repository?: string},
- *   target: {repository: string, repositoryId: number, ownerId: number},
- *   scratchRoot?: string, run?: Function, signer?: Function
+ *   source: {directory: string} | {tag: string, repository?: string} | {packagedDirectory: string},
+ *   target: {repository?: string, repositoryId?: number, ownerId?: number},
+ *   scratchRoot?: string, run?: Function, signer?: Function, releaseClient?: Function
  * }} options
  */
 export async function acquireBootstrapRelease({ source, target, scratchRoot = os.tmpdir(), run = defaultRun, signer, releaseClient } = {}) {
   assertAbsolute(scratchRoot, 'scratchRoot');
-  let bound = requestedTarget(target);
+  const packaged = readPackagedDefault(source);
+  let bound = requestedTarget(packaged ? { ...target, repository: target?.repository ?? packaged.descriptor.repository } : target);
+  if (packaged && bound.repository !== packaged.descriptor.repository) {
+    fail('RELEASE_IDENTITY_MISMATCH', 'インストール済み製品配備セットのリポジトリが指定された対象と一致しない');
+  }
   const work = fs.mkdtempSync(path.join(scratchRoot, 'codexia-bootstrap-release-'));
   fs.chmodSync(work, 0o700);
   const cleanup = removeScratch(work);
   try {
-    const files = await loadRelease({ source, bound, run, work, releaseClient });
+    const files = packaged?.files ?? (await loadRelease({ source, bound, run, work, releaseClient }));
     const manifestBytes = files.get(BOOTSTRAP_RELEASE_MANIFEST);
     const manifest = parseBootstrapManifest(manifestBytes);
     if (
@@ -553,13 +594,16 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
 
     const certificateName = manifest.backend.certificate.name;
     const archiveName = manifest.frontend.archive.name;
-    const expected = [BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_BUNDLE, certificateName, archiveName].sort();
+    const expected = [BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_BUNDLE, certificateName, ...(packaged ? [] : [archiveName])].sort();
     if (files.size !== expected.length || [...files.keys()].sort().some((name, index) => name !== expected[index])) {
       fail('RELEASE_FILE_INVALID', 'Release のファイル集合が manifest と一致しない（欠落または追加）');
     }
     const certificateBytes = files.get(certificateName);
-    const archive = files.get(archiveName);
-    if (sha256Hex(certificateBytes) !== manifest.backend.certificate.sha256 || sha256Hex(archive) !== manifest.frontend.archive.sha256) {
+    let archive = files.get(archiveName);
+    if (
+      sha256Hex(certificateBytes) !== manifest.backend.certificate.sha256 ||
+      (!packaged && sha256Hex(archive) !== manifest.frontend.archive.sha256)
+    ) {
       fail('RELEASE_DIGEST_MISMATCH', 'Release の成果物 sha256 が manifest と一致しない');
     }
     if (certificateBytes.length > LIMITS.certificate) fail('RELEASE_FILE_INVALID', '証明書 JSON がサイズ上限を超える');
@@ -610,6 +654,15 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
       fail('RELEASE_IDENTITY_MISMATCH', '証明書の image・Backend source が manifest と一致しない');
     }
 
+    if (packaged) {
+      const fetchPackageArchive = releaseClient ?? fetchPublicRelease;
+      const downloaded = await fetchPackageArchive({ ...packaged.descriptor, packagedManifest: manifestBytes, run, work });
+      archive = downloaded.get(archiveName);
+      if (!archive || sha256Hex(archive) !== manifest.frontend.archive.sha256) {
+        fail('RELEASE_DIGEST_MISMATCH', 'Frontend archive の sha256 がインストール済み署名manifest と一致しない');
+      }
+    }
+
     let frontendIdentity;
     try {
       const frontendFiles = await readArtifactFiles(archive);
@@ -652,6 +705,7 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
       }),
       summary: Object.freeze({
         repository: manifest.repository,
+        ...(packaged ? { releaseTag: packaged.descriptor.tag } : {}),
         repositoryId: bound.repositoryId,
         ownerId: bound.ownerId,
         sourceSha: manifest.sourceSha,
