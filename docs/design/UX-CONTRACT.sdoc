@@ -23,7 +23,7 @@ TITLE: 1. この文書の位置付け
 [TEXT]
 MID: 2bc567acc61ad8445266789306f33c05
 STATEMENT: >>>
-本書はCodexiaが作者に保証する体験の正本であり、実装済み機能や本番受入の報告ではない。MUST／禁止は受入条件、SHOULDは例外理由と代替の証拠を要する設計原則とする。画像モックや外部製品の外観は仕様ではない。ビジュアルデザインの方向と合意事項は [app design system](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) を参照する。具体的な過去の再設計案・比較は [Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)（未採用のDesktop・Knowledge再設計）、[LINK: DOC-DESIGN-VISUAL-SYSTEM, 視覚設計の履歴]、[LINK: DOC-DESIGN-MOBILE-AUTHORING, Mobile]、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧] を参照する。本書のUX・操作・アクセシビリティ契約が優先される。
+本書はCodexiaが作者に保証する体験の正本であり、実装済み機能や本番受入の報告ではない。MUST／禁止は受入条件、SHOULDは例外理由と代替の証拠を要する設計原則とする。画像モックや外部製品の外観は仕様ではない。ビジュアルデザインの方向と合意事項は [app design system](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) を参照する。具体的な過去の再設計案・比較は [Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)（未採用のDesktop・Knowledge再設計）、[過去の視覚設計履歴](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)、[LINK: DOC-DESIGN-MOBILE-AUTHORING, Mobile]、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧] を参照する。本書のUX・操作・アクセシビリティ契約が優先される。
 
 最新の明示的なオーナー指示と受入済み製品契約を優先する。本書は情報設計・表示・操作の判断を固定し、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries]、[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace]、[LINK: DOC-ARCHITECTURE-MODULES, Modules]の正本・保存・認可の意味を変更しない。[LINK: DOC-AUTHORING, Authoring]と[LINK: DOC-ARCHITECTURE-MOBILE-INTERACTION-UX, Mobile interactions]も併読する。
 

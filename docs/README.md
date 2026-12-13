@@ -28,7 +28,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Individual screen state diagrams | [Screen State Atlas](design/SCREEN-STATE-ATLAS.sdoc) — all logical screen transitions and recovery paths |
 | Abstract UX journey exploration and design/implementation comparison | [UX Simulator contract](design/UX-SIMULATOR-CONTRACT.sdoc) — derived from design authorities and canonical product sources, generic renderer, no duplicate screens or behavior, independent product acceptance |
 | Official product website | [Product site](design/PRODUCT-SITE.sdoc) — normative product-led editorial experience, truthful demo, visual and interaction acceptance, independent Cloudflare delivery |
-| GitHub Pages feature inventory and publication boundaries | [Pages inventory](verification/PAGES-FUNCTION-INVENTORY.sdoc) — generated routes, data sources and publication requirements |
+| GitHub Pages feature inventory and publication boundaries | [Pages inventory](verification/CI-CD.sdoc) — generated routes, data sources and publication requirements |
 | Development Pages unified portal and screen navigation | [Pages sitemap and UX design](design/DEVELOPMENT-PAGES-UX.sdoc) — portal and shared navigation design; see the Pages inventory for generated features |
 | Graphical, source-bound diagrams | [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/) · [viewer and verification](verification/ARCHITECTURE-ATLAS.sdoc) — SVG diagram viewer, built and validated by Repository Audit Pages |
 | Overall architecture and trust boundaries | [System design](architecture/SYSTEM-DESIGN.sdoc) — canonical system design |
@@ -42,7 +42,6 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Visual design system | [App design system](../app/DESIGN.md) — canonical visual direction and owner-confirmed decisions |
 | Design, information architecture and UX acceptance | [Design and UX contract](design/UX-CONTRACT.sdoc) — normative target, not a runtime certification |
 | iOS native writing | [iOS authoring](design/MOBILE-AUTHORING.sdoc) — SwiftUI/TextKit target; development and automatic Xcode validation paused, not accepted on device |
-| Visual system history | [Visual system](design/VISUAL-SYSTEM.sdoc) — existing proposals, comparisons and decision history; not the visual source of truth |
 | Interaction and recovery states | [Interaction contract](design/INTERACTION-CONTRACT.sdoc) — adopted interaction contract |
 | Trial-reading files and reader links | [Publishing design](design/PUBLISHING.sdoc) |
 | Installation and local startup | [Repository README](../README.md) |

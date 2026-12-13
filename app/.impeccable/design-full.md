@@ -8,7 +8,7 @@
 
 - [DESIGN.md](../DESIGN.md) is the visual design authority and token map; this file retains its expanded detail.
 - [UX contract](../../docs/design/UX-CONTRACT.sdoc) は、UX・操作・体験とアクセシビリティ契約の正本である。適用可能な契約を視覚判断で弱めない。
-- [Visual system](../../docs/design/VISUAL-SYSTEM.sdoc) は、既存案、比較、検討履歴を保管する。合意済みのデザイン仕様と異なる過去の提案は、現在の採用仕様として扱わない。
+- [Visual system](../https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc) は、既存案、比較、検討履歴を保管する。合意済みのデザイン仕様と異なる過去の提案は、現在の採用仕様として扱わない。
 - [Product](../PRODUCT.md) は、対象利用者、製品の目的、プラットフォームを定める。
 
 本書は、合意済みの視覚原則と未決定事項を区別する。CSSの現状やスクリーンショットは検討材料であり、それだけで採用判断とはみなさない。デザイン文書は実装状況や実機受入を証明しない。

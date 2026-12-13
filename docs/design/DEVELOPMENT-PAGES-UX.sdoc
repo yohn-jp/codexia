@@ -13,7 +13,7 @@ IMPORT_FROM_FILE: @codexia
 MID: 4161ffe8b73d62b1a5b4dc93d0dfae09
 STATEMENT: >>>
 **文書種別は設計詳細。** Codexia の GitHub Pages が提供する開発ポータルの画面と操作を扱う。
-運用と出典は各機能の資料を参照する。[LINK: DOC-VERIFICATION-PAGES-FUNCTION-INVENTORY, Pages 機能棚卸し] ／ [LINK: DOC-VERIFICATION-CI-CD, CI/CD] ／ [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] ／ [LINK: DOC-VERIFICATION-CI-DASHBOARD, CI Observatory] ／ [LINK: DOC-VERIFICATION-GRAPHIFY-PAGES, Graphify]
+運用と出典は各機能の資料を参照する。[LINK: DOC-VERIFICATION-CI-CD, Pages公開契約] ／ [LINK: DOC-VERIFICATION-CI-CD, CI/CD] ／ [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] ／ [LINK: DOC-VERIFICATION-CI-DASHBOARD, CI Observatory] ／ [LINK: DOC-VERIFICATION-GRAPHIFY-PAGES, Graphify]
 
 公開設計は既存ポータルで、公式 Pagefind UI による日本語本文・UID・英数字の検索を提供する。検索結果は生成済みの StrictDoc 文書を開く。索引の入力と版管理は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-public-design-search, 仕様ツールチェーン] に従う。
 <<<

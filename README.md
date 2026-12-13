@@ -116,7 +116,7 @@ pnpm audit:core
 - [CI Observatory](https://yohn-jp.github.io/codexia/ci/) — Actions の観測
 - [Source Audit](https://yohn-jp.github.io/codexia/audit/) — 観測したブランチ HEAD とレビュー入力の取得
 
-開発ポータルは**執筆アプリの本番環境ではありません**。Source Audit の資料は観測した SHA と除外範囲を伴うレビュー用入力であり、その生成自体が AI レビュー完了や全ソースの検証を証明するものではありません。公開物と出典の一覧は [Pages 機能台帳](docs/verification/PAGES-FUNCTION-INVENTORY.sdoc) を参照してください。
+開発ポータルは**執筆アプリの本番環境ではありません**。Source Audit の資料は観測した SHA と除外範囲を伴うレビュー用入力であり、その生成自体が AI レビュー完了や全ソースの検証を証明するものではありません。公開物と出典の一覧は [Pages公開契約](docs/verification/CI-CD.sdoc) を参照してください。
 
 ## ライセンスとセキュリティ
 

@@ -149,7 +149,7 @@ STATEMENT: >>>
 | 根拠 | 確定・古い・曖昧・孤立anchor、同名ノード | 正確な対象、偽の位置確定なし | persistence-database.acceptance.spec.ts |
 | レビュー | 未承認、承認のみ、適用、stale、応答損失、replay | 正本とreceipt一致、許可されない変更なし | native-review.acceptance.spec.ts / review-contributions.acceptance.spec.ts |
 | iOS Native | SwiftUI sheet、TextKit IME、back、背景復帰、長文編集 | editor/draft/selection保持、receipt/guard、物理iPhone受入 | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]（未検証） |
-| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで重心、contrast、focus、overflow確認 | [LINK: DOC-DESIGN-VISUAL-SYSTEM, Visual system] |
+| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで重心、contrast、focus、overflow確認 | [過去の視覚設計履歴](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc) |
 
 全体の受入はUX-CONTRACTのS-A各条件と[Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md)を維持する。ブラウザの実操作、DB状態・receipt、スクリーンショットを別種の証拠として確認する。外部IdP・本番Tunnel、物理端末・実IME等の環境固有要件はシミュレーション結果と区別する。
 <<<

@@ -179,7 +179,7 @@ CI/CDは責務・依存・認定と、その領域固有の実行設計を分離
 | TEST-ARCHITECTURE-OPTIMIZATION.sdoc | 検証義務とテスト配置・品質。存在理由、削除・統合条件 |
 | E2E-EXECUTION.sdoc | Browser固有のfixture、プロファイル消費、実行と受入 |
 | CI-DASHBOARD.sdoc | 実測の収集、比較、可視化、クリティカルパス観測。設計DAGの第二正本ではない |
-| ARCHITECTURE-ATLAS.sdoc / PAGES-FUNCTION-INVENTORY.sdoc | 設計図の閲覧、Pagesの生成・観測・公開契約 |
+| ARCHITECTURE-ATLAS.sdoc と生成site-manifest | 設計図の閲覧、Pagesの生成・観測・公開契約 |
 | OCI-RELEASE.sdoc / deployment領域の既存正本 | コンポーネント公開・配備の詳細と運用認可 |
 
 依存関係を要求する理由は、先行処理の成功、成果物消費、認定・認可、資源排他、非阻害の観測に分類する。観測は必須実行依存に変えない。CIの各検証は対応する要件・リスク・保証対象を持ち、検証の廃止・統合は保証の維持を示す。計算の重複は避けるが、独立信頼境界での再検証を省かない。性能は開発者への結果返却、マージ判断、失敗検出、累積Runner時間、公開・配備を別々に評価する。詳細の変更・採否は既存CI/CD契約を変更する承認に従い、文書分割だけで実行条件を緩和しない。

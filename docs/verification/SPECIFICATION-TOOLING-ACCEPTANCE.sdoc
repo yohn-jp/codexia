@@ -191,7 +191,7 @@ STATEMENT: >>>
 `.github/workflows/repository-audit.yml` が唯一の Pages 公開者である。
 ポータルは `/`、ソース監査の索引は `/audit/` に配置する。
 別の Pages 公開者や VM、Cloudflare のシークレットは追加しない。
-[LINK: DOC-VERIFICATION-PAGES-FUNCTION-INVENTORY, Pages inventory] ／ [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] ／ [LINK: DOC-DESIGN-DEVELOPMENT-PAGES-UX, Development Pages UX design]
+[LINK: DOC-VERIFICATION-CI-CD, Pages公開契約] ／ [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] ／ [LINK: DOC-DESIGN-DEVELOPMENT-PAGES-UX, Development Pages UX design]
 
 - Repository Audit PagesはStrictDoc、Scalar、LikeC4の公開用生成物を組み立てる。
 - Scalarリファレンスはサイト相対 `/api/` に置く。
