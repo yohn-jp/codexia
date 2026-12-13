@@ -2660,10 +2660,7 @@ class PostgresTransaction implements PersistenceTransaction {
     const currentVolume = volume && documentById.get(volume.documentId);
     const currentChapter = chapter && documentById.get(chapter.documentId);
     if (
-      (volume &&
-        (currentVolume?.kind !== 'volume' ||
-          currentVolume.parentId !== null ||
-          !matchesLookup(currentVolume, volume.lookupId))) ||
+      (volume && (currentVolume?.kind !== 'volume' || currentVolume.parentId !== null || !matchesLookup(currentVolume, volume.lookupId))) ||
       (chapter &&
         (currentChapter?.kind !== 'chapter' ||
           currentChapter.parentId !== volume?.documentId ||

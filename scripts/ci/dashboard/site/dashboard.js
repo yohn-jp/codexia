@@ -217,9 +217,7 @@ function renderChain(pr) {
     chain.reason +
     '。共有Runnerの競合・未記録の外部Workflow依存はこのチェーンに含まれません。' +
     (near.length
-      ? ' 最終ジョブの15秒以内に終了した別ジョブ: ' +
-        near.map(item => `${item.name} (${duration(item.behindSeconds)}差)`).join('、') +
-        '。'
+      ? ' 最終ジョブの15秒以内に終了した別ジョブ: ' + near.map(item => `${item.name} (${duration(item.behindSeconds)}差)`).join('、') + '。'
       : '') +
     ' 個別タスク時間はActionsのステップAPIだけでは取得できません。';
 }
@@ -554,15 +552,14 @@ function refreshInventory() {
   const select = el('pr');
   clear(select);
   for (const [index, group] of groups.entries()) {
-    const label =
-      `#${group.number} / ${group.sha.slice(0, 9)}${group.runs.some(run => run.name === 'Verify Codexia') ? '' : ' · NO VERIFY'}`;
+    const label = `#${group.number} / ${group.sha.slice(0, 9)}${group.runs.some(run => run.name === 'Verify Codexia') ? '' : ' · NO VERIFY'}`;
     const option = node('option', '', label);
     option.value = String(index);
     select.append(option);
   }
   select.disabled = !all.length;
   const index = previous ? all.findIndex(item => revisionKey(item) === previous) : requestedSelection(all);
-  selected = all[Math.max(index , 0)] ?? null;
+  selected = all[Math.max(index, 0)] ?? null;
   if (selected) {
     select.value = String(all.indexOf(selected));
     if (selected.runs.length) {
@@ -693,8 +690,7 @@ async function loadDashboard() {
       fetch(PROFILE_WORKFLOW_SOURCE, { signal: AbortSignal.timeout(20_000), redirect: 'error' }),
     ]);
     if (!workflowResponse.ok) throw new Error(`Verify workflow source unavailable (HTTP ${workflowResponse.status})`);
-    if (!profileWorkflowResponse.ok)
-      throw new Error(`Verify profile workflow source unavailable (HTTP ${profileWorkflowResponse.status})`);
+    if (!profileWorkflowResponse.ok) throw new Error(`Verify profile workflow source unavailable (HTTP ${profileWorkflowResponse.status})`);
     [verifySource.verify, verifySource.profile] = await Promise.all([workflowResponse.text(), profileWorkflowResponse.text()]);
     await appendInventoryPage();
     const url = new URL(window.location.href);
@@ -725,7 +721,7 @@ async function loadDashboard() {
       );
       return;
     }
-    await chooseRevision(all[Math.max(match , 0)]);
+    await chooseRevision(all[Math.max(match, 0)]);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     const guidance = /HTTP 429/u.test(detail)

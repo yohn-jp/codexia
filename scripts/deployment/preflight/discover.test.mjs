@@ -147,9 +147,7 @@ test('the production REST reader recovers a first-install pair even with an unav
       data = { jobs: [{ name: 'Build and verify UI assets', run_attempt: 1, conclusion: 'success' }] };
     } else if (endpoint === 'runs/10/artifacts' || endpoint === 'runs/11/artifacts') {
       const backend = endpoint === 'runs/10/artifacts';
-      const name = backend
-        ? `codexia-backend-deployment-certificate-${sha}-run-10-attempt-2`
-        : `codexia-frontend-${sha}-attempt-1`;
+      const name = backend ? `codexia-backend-deployment-certificate-${sha}-run-10-attempt-2` : `codexia-frontend-${sha}-attempt-1`;
       data = { artifacts: [{ id: 15, name, expired: false, digest: `sha256:${'e'.repeat(64)}` }] };
     } else assert.fail(`Unexpected REST endpoint ${endpoint}`);
     return Response.json({ total_count: 1, ...data });

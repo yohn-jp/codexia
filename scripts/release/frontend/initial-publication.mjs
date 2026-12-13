@@ -878,23 +878,23 @@ export function createDeploymentEdge({
       }
     }
     let backend = null;
-      try {
-        const value = await readLiveJson(IDENTITY_PROBE_PATHS.backend, liveOrigin, credentials, fetchImpl);
-        assert.ok(
-          value?.name === 'codexia' &&
-            value.profile === 'full' &&
-            typeof value.version === 'string' &&
-            /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value.version) &&
-            Number.isSafeInteger(value.apiEpoch) &&
-            value.apiEpoch > 0,
-          'Invalid protected backend identity',
-        );
-        const standaloneOAuth =
-          Array.isArray(value.auth) && value.auth.length === 2 && value.auth.includes('oauth-owner') && value.auth.includes('oauth-mcp');
-        backend = { name: value.name, profile: value.profile, version: value.version, apiEpoch: value.apiEpoch, standaloneOAuth };
-      } catch (error) {
-        probeFailures.backend = classifyEdgeFailure(error);
-      }
+    try {
+      const value = await readLiveJson(IDENTITY_PROBE_PATHS.backend, liveOrigin, credentials, fetchImpl);
+      assert.ok(
+        value?.name === 'codexia' &&
+          value.profile === 'full' &&
+          typeof value.version === 'string' &&
+          /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value.version) &&
+          Number.isSafeInteger(value.apiEpoch) &&
+          value.apiEpoch > 0,
+        'Invalid protected backend identity',
+      );
+      const standaloneOAuth =
+        Array.isArray(value.auth) && value.auth.length === 2 && value.auth.includes('oauth-owner') && value.auth.includes('oauth-mcp');
+      backend = { name: value.name, profile: value.profile, version: value.version, apiEpoch: value.apiEpoch, standaloneOAuth };
+    } catch (error) {
+      probeFailures.backend = classifyEdgeFailure(error);
+    }
     if (!backendExpected && backend !== null) throw new Error('Public backend contradicts observed host absence');
     const after = await observeIngress({ lifecycle: true });
     assert.deepEqual(

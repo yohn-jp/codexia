@@ -83,9 +83,7 @@ try {
     assert.ok(edgeDescription.split(' ').length >= 2, 'The graph action describes its target and evidence');
     for (const id of edgeDescription.split(' ')) assert.equal(await page.locator(`[id="${id}"]`).count(), 1);
     assert.match(
-      await Promise.all(edgeDescription.split(' ').map(id => page.locator(`[id="${id}"]`).innerText())).then(values =>
-        values.join(' '),
-      ),
+      await Promise.all(edgeDescription.split(' ').map(id => page.locator(`[id="${id}"]`).innerText())).then(values => values.join(' ')),
       /遷移先: APIと認証を照合/u,
     );
     const readability = await stage.evaluate(stage => {

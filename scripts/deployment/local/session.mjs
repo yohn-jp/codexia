@@ -4,7 +4,7 @@ import { describeChanges } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { r4PublicationReady } from '../preflight/observe.mjs';
 import { approvalDigest } from './approvals.mjs';
-import { describeFailure, redactText, } from './diagnostics.mjs';
+import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
 import {
   describeApprovals,

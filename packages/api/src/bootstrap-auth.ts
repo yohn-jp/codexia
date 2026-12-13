@@ -83,9 +83,7 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
     {
       ...config,
       clientSecretStorageRoot: config.authSecret,
-      authSecret: createHmac('sha256', config.authSecret)
-        .update(`codexia-auth-bootstrap:${origin.origin}`)
-        .digest('hex'),
+      authSecret: createHmac('sha256', config.authSecret).update(`codexia-auth-bootstrap:${origin.origin}`).digest('hex'),
     },
     {
       ...(options.ownerOidcSubject ? { ownerOidcSubject: options.ownerOidcSubject } : {}),

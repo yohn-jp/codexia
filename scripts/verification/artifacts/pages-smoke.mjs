@@ -524,8 +524,7 @@ try {
         ([from, to]) => communityData.nodes[from].community === named.id && communityData.nodes[to].community !== named.id,
       );
       assert.equal(await page.locator('#cx-community-edges a').count(), 2 * Math.min(60, outgoing.length));
-      if (outgoing.length)
-        assert.ok((await page.locator('#cx-community-edges li').first().textContent()).includes(`[${outgoing[0][3]}]`));
+      if (outgoing.length) assert.ok((await page.locator('#cx-community-edges li').first().textContent()).includes(`[${outgoing[0][3]}]`));
       const memberLink = page.locator('#cx-community-members a').first();
       const memberURL = new URL(await memberLink.getAttribute('href'), page.url());
       assert.ok(source.files.some(file => file.path === memberURL.searchParams.get('file')));
@@ -609,9 +608,7 @@ try {
     assert.deepEqual(errors, [], `Browser or generated asset errors at width ${viewport.width}`);
     await page.close();
   }
-  console.log(
-    `Chromium Pages smoke passed under ${prefix} at ${viewports.map(({ width, height }) => `${width}×${height}`).join(', ')}`,
-  );
+  console.log(`Chromium Pages smoke passed under ${prefix} at ${viewports.map(({ width, height }) => `${width}×${height}`).join(', ')}`);
 } finally {
   await browser?.close();
   if (server.listening) await new Promise(done => server.close(done));

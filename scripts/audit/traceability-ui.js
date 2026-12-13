@@ -22,7 +22,7 @@
     for (const row of rows) {
       const statusValues = row.dataset.status.split(/\s+/u).filter(Boolean);
       const matches =
-        (!q || (`${row.dataset.search} ${row.textContent}`).toLocaleLowerCase().includes(q)) &&
+        (!q || `${row.dataset.search} ${row.textContent}`.toLocaleLowerCase().includes(q)) &&
         (!selectedArea || row.dataset.area === selectedArea) &&
         (!selectedStatus || statusValues.includes(selectedStatus)) &&
         (!selectedKind || row.dataset.kind === selectedKind);

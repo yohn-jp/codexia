@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
-import path from "node:path";
-import JSZip from "jszip";
-import type { SnapshotReader } from "@codexia/contracts";
-import type { PublishingProject, PublishingScene, PublishingScope } from "./project.js";
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import type { SnapshotReader } from '@codexia/contracts';
+import JSZip from 'jszip';
+import type { PublishingProject, PublishingScene, PublishingScope } from './project.js';
 
 /** Aozora / カクヨム系: `|漢字《かんじ》` または全角 `｜`（plaintextExport と同型）。 */
 const RUBY_RE = /[|｜]([^《|\n｜]+?)《([^》]+)》/g;
@@ -10,17 +10,17 @@ const RUBY_RE = /[|｜]([^《|\n｜]+?)《([^》]+)》/g;
 const BOUTEN_RE = /《《([^》]+)》》/g;
 
 /** 既定の表紙パス（プロジェクトルート相対）。 */
-export const DEFAULT_EPUB_COVER_PATH = "meta/scriptorium/modules/publishing/assets/cover.jpg";
+export const DEFAULT_EPUB_COVER_PATH = 'meta/scriptorium/modules/publishing/assets/cover.jpg';
 
 /** 図鑑付録に載せる entity type（character 必須、lore/location は余裕分）。 */
-const BIBLE_APPENDIX_TYPES = ["character", "lore", "location"] as const;
+const BIBLE_APPENDIX_TYPES = ['character', 'lore', 'location'] as const;
 
 const COVER_MEDIA_TYPES: Record<string, string> = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
 };
 
 export type EpubExportScope = PublishingScope;
@@ -44,7 +44,7 @@ export interface EpubExportOptions {
 
 export interface EpubBibleEntry {
   id: string;
-  type: "character" | "lore" | "location";
+  type: 'character' | 'lore' | 'location';
   name: string;
   aliases?: string[];
   notes?: unknown;
@@ -59,7 +59,7 @@ export interface EpubExportResult {
 export class EpubExportError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "EpubExportError";
+    this.name = 'EpubExportError';
   }
 }
 
@@ -78,20 +78,15 @@ interface EpubChapterNav {
 
 function safeFilenamePart(value: string): string {
   const cleaned = value
-    .replace(/[\\/:*?"<>|]/g, "_")
-    .replace(/\s+/g, "_")
-    .replace(/_+/g, "_")
-    .replace(/^_|_$/g, "");
-  return cleaned.slice(0, 80) || "export";
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '');
+  return cleaned.slice(0, 80) || 'export';
 }
 
 function escapeXml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
 /**
@@ -107,8 +102,8 @@ function escapeXml(text: string): string {
  * 許可し、それ以外は `_` に置換する保守的な実装とする。
  */
 export function sanitizeNCName(value: string): string {
-  let sanitized = (value ?? "").replace(/[^A-Za-z0-9._-]/g, "_");
-  if (!sanitized) sanitized = "id";
+  let sanitized = (value ?? '').replace(/[^A-Za-z0-9._-]/g, '_');
+  if (!sanitized) sanitized = 'id';
   if (!/^[A-Za-z_]/.test(sanitized)) sanitized = `id-${sanitized}`;
   return sanitized;
 }
@@ -118,18 +113,18 @@ export function sanitizeNCName(value: string): string {
  * 拒否時は null（呼び出し側で 400 等）。
  */
 export function sanitizeProjectRelativePath(relativePath: string): string | null {
-  if (typeof relativePath !== "string") return null;
+  if (typeof relativePath !== 'string') return null;
   const trimmed = relativePath.trim();
-  if (!trimmed || trimmed.includes("\0")) return null;
-  const unified = trimmed.replace(/\\/g, "/");
+  if (!trimmed || trimmed.includes('\0')) return null;
+  const unified = trimmed.replace(/\\/g, '/');
   if (path.isAbsolute(trimmed) || path.win32.isAbsolute(trimmed)) return null;
-  if (unified.startsWith("/") || /^[a-zA-Z]:/.test(unified)) return null;
-  const segments = unified.split("/");
-  if (segments.some((seg) => seg === "..")) return null;
+  if (unified.startsWith('/') || /^[a-zA-Z]:/.test(unified)) return null;
+  const segments = unified.split('/');
+  if (segments.some(seg => seg === '..')) return null;
   // 先頭の "./" を除去し、空セグメントを落とす
-  const cleaned = segments.filter((seg) => seg !== "" && seg !== ".");
+  const cleaned = segments.filter(seg => seg !== '' && seg !== '.');
   if (cleaned.length === 0) return null;
-  return cleaned.join("/");
+  return cleaned.join('/');
 }
 
 /** 拡張子から cover 用 media-type を返す。未知は null。 */
@@ -150,11 +145,11 @@ export async function loadCoverImage(reader: SnapshotReader, coverPath: string):
   const mediaType = coverMediaTypeForPath(safe);
   if (!mediaType) return null;
 
-  const file = await reader.read(safe, "base64");
+  const file = await reader.read(safe, 'base64');
   if (!file) return null;
-  const ext = path.extname(safe).toLowerCase() || ".jpg";
+  const ext = path.extname(safe).toLowerCase() || '.jpg';
   return {
-    data: Buffer.from(file.content, "base64"),
+    data: Buffer.from(file.content, 'base64'),
     mediaType,
     href: `images/cover${ext}`,
   };
@@ -167,33 +162,29 @@ export async function loadCoverImage(reader: SnapshotReader, coverPath: string):
 export function manuscriptMarkupToHtml(text: string): string {
   const withRuby = text.replace(
     RUBY_RE,
-    (_m, base: string, reading: string) =>
-      `<ruby>${escapeXml(base)}<rt>${escapeXml(reading)}</rt></ruby>`,
+    (_m, base: string, reading: string) => `<ruby>${escapeXml(base)}<rt>${escapeXml(reading)}</rt></ruby>`,
   );
-  return withRuby.replace(
-    BOUTEN_RE,
-    (_m, inner: string) => `<span class="bouten">${escapeXml(inner)}</span>`,
-  );
+  return withRuby.replace(BOUTEN_RE, (_m, inner: string) => `<span class="bouten">${escapeXml(inner)}</span>`);
 }
 
 /** 段落分割: 空行で区切る。行内は `<br/>`。 */
 export function manuscriptBodyToXhtml(body: string): string {
   const trimmed = body.trimEnd();
-  if (!trimmed) return "";
+  if (!trimmed) return '';
   const paragraphs = trimmed.split(/\n{2,}/);
   return paragraphs
-    .map((para) => {
-      const lines = para.split(/\n/).map((line) => escapeXmlKeepMarkup(line));
-      return `<p>${lines.join("<br/>")}</p>`;
+    .map(para => {
+      const lines = para.split(/\n/).map(line => escapeXmlKeepMarkup(line));
+      return `<p>${lines.join('<br/>')}</p>`;
     })
-    .join("\n");
+    .join('\n');
 }
 
 /** Escape literal text and render markup ranges without reserving any manuscript characters. */
 function escapeXmlKeepMarkup(line: string): string {
-  const markup = new RegExp(`${RUBY_RE.source}|${BOUTEN_RE.source}`, "g");
+  const markup = new RegExp(`${RUBY_RE.source}|${BOUTEN_RE.source}`, 'g');
   let cursor = 0;
-  let output = "";
+  let output = '';
   for (const match of line.matchAll(markup)) {
     const start = match.index!;
     output += escapeXml(line.slice(cursor, start)) + manuscriptMarkupToHtml(match[0]);
@@ -202,7 +193,7 @@ function escapeXmlKeepMarkup(line: string): string {
   return output + escapeXml(line.slice(cursor));
 }
 
-function xhtmlDocument(title: string, bodyInner: string, cssHref = "styles.css"): string {
+function xhtmlDocument(title: string, bodyInner: string, cssHref = 'styles.css'): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="ja" xml:lang="ja">
@@ -224,55 +215,56 @@ function collectChapterTree(
   id?: string,
 ): { chapters: EpubChapterNav[]; label: string } {
   const usedKeys = new Set<string>();
-  const toSceneDocs = (source: readonly PublishingScene[]): EpubSceneDoc[] => source.flatMap((scene) => {
+  const toSceneDocs = (source: readonly PublishingScene[]): EpubSceneDoc[] =>
+    source.flatMap(scene => {
       const body = scene.body.trimEnd();
       if (!body) return [];
       // Keep Core IDs verbatim. Reserve a separate namespace for legacy IDs
       // and collisions on case-insensitive EPUB readers.
       const foldedId = scene.id.toLowerCase();
-      const key = /^[A-Za-z0-9_-]{1,128}$/u.test(scene.id) && !usedKeys.has(foldedId)
-        ? scene.id
-        : `.${usedKeys.size + 1}`;
+      const key = /^[A-Za-z0-9_-]{1,128}$/u.test(scene.id) && !usedKeys.has(foldedId) ? scene.id : `.${usedKeys.size + 1}`;
       usedKeys.add(key.toLowerCase());
-      return [{
-        itemId: `item-${key}`,
-        href: `scene-${key}.xhtml`,
-        title: scene.title,
-        bodyHtml: manuscriptBodyToXhtml(body),
-      }];
+      return [
+        {
+          itemId: `item-${key}`,
+          href: `scene-${key}.xhtml`,
+          title: scene.title,
+          bodyHtml: manuscriptBodyToXhtml(body),
+        },
+      ];
     });
-  const toDocs = (chapter: PublishingProject["volumes"][number]["chapters"][number]): EpubChapterNav => {
+  const toDocs = (chapter: PublishingProject['volumes'][number]['chapters'][number]): EpubChapterNav => {
     const scenes = toSceneDocs(chapter.scenes);
     return { id: chapter.id, title: chapter.title, scenes };
   };
 
-  if (scope === "all") {
+  if (scope === 'all') {
     const rootScenes = toSceneDocs(project.rootScenes ?? []);
-    const chapterIds = new Set(project.volumes.flatMap((volume) => volume.chapters.map((chapter) => chapter.id)));
-    let rootSectionId = "project-root";
-    while (chapterIds.has(rootSectionId)) rootSectionId += "-";
+    const chapterIds = new Set(project.volumes.flatMap(volume => volume.chapters.map(chapter => chapter.id)));
+    let rootSectionId = 'project-root';
+    while (chapterIds.has(rootSectionId)) rootSectionId += '-';
     return {
       chapters: [
-        ...(rootScenes.length ? [{ id: rootSectionId, title: "作品直下", scenes: rootScenes }] : []),
-        ...project.volumes.flatMap((volume) => volume.chapters.map(toDocs)).filter((chapter) => chapter.scenes.length > 0),
+        ...(rootScenes.length ? [{ id: rootSectionId, title: '作品直下', scenes: rootScenes }] : []),
+        ...project.volumes.flatMap(volume => volume.chapters.map(toDocs)).filter(chapter => chapter.scenes.length > 0),
       ],
-      label: "all",
+      label: 'all',
     };
   }
-  if (!id?.trim()) throw new EpubExportError("A volume or chapter ID is required for this scope");
+  if (!id?.trim()) throw new EpubExportError('A volume or chapter ID is required for this scope');
   const selectedId = id.trim();
 
-  if (scope === "volume") {
-    const volume = project.volumes.find((item) => item.id === selectedId);
+  if (scope === 'volume') {
+    const volume = project.volumes.find(item => item.id === selectedId);
     if (!volume) throw new EpubExportError(`Volume not found: ${selectedId}`);
     return {
-      chapters: volume.chapters.map(toDocs).filter((chapter) => chapter.scenes.length > 0),
+      chapters: volume.chapters.map(toDocs).filter(chapter => chapter.scenes.length > 0),
       label: volume.title,
     };
   }
 
   for (const volume of project.volumes) {
-    const chapter = volume.chapters.find((item) => item.id === selectedId);
+    const chapter = volume.chapters.find(item => item.id === selectedId);
     if (chapter) {
       const nav = toDocs(chapter);
       return {
@@ -327,10 +319,8 @@ function buildNavDocument(
   includeBibleAppendix: boolean,
 ): string {
   const chapterItems = chapters
-    .map((ch) => {
-      const sceneItems = ch.scenes
-        .map((s) => `        <li><a href="${s.href}">${escapeXml(s.title)}</a></li>`)
-        .join("\n");
+    .map(ch => {
+      const sceneItems = ch.scenes.map(s => `        <li><a href="${s.href}">${escapeXml(s.title)}</a></li>`).join('\n');
       return `      <li>
         <span>${escapeXml(ch.title)}</span>
         <ol>
@@ -338,17 +328,13 @@ ${sceneItems}
         </ol>
       </li>`;
     })
-    .join("\n");
+    .join('\n');
 
-  const coverLi = includeCover ? `      <li><a href="cover.xhtml">表紙</a></li>\n` : "";
-  const colophonLi = includeColophon ? `      <li><a href="colophon.xhtml">奥付</a></li>\n` : "";
-  const bibleLi = includeBibleAppendix
-    ? `      <li><a href="bible-appendix.xhtml">図鑑付録</a></li>\n`
-    : "";
+  const coverLi = includeCover ? `      <li><a href="cover.xhtml">表紙</a></li>\n` : '';
+  const colophonLi = includeColophon ? `      <li><a href="colophon.xhtml">奥付</a></li>\n` : '';
+  const bibleLi = includeBibleAppendix ? `      <li><a href="bible-appendix.xhtml">図鑑付録</a></li>\n` : '';
 
-  const landmarkCover = includeCover
-    ? `      <li><a epub:type="cover" href="cover.xhtml">表紙</a></li>\n`
-    : "";
+  const landmarkCover = includeCover ? `      <li><a epub:type="cover" href="cover.xhtml">表紙</a></li>\n` : '';
 
   const body = `  <nav epub:type="toc" id="toc">
     <h1>目次</h1>
@@ -359,12 +345,12 @@ ${bibleLi}${colophonLi}    </ol>
   </nav>
   <nav epub:type="landmarks" id="landmarks" hidden="hidden">
     <ol>
-${landmarkCover}      <li><a epub:type="bodymatter" href="${chapters[0]?.scenes[0]?.href ?? "title.xhtml"}">本文</a></li>
+${landmarkCover}      <li><a epub:type="bodymatter" href="${chapters[0]?.scenes[0]?.href ?? 'title.xhtml'}">本文</a></li>
       <li><a epub:type="toc" href="nav.xhtml">目次</a></li>
     </ol>
   </nav>`;
 
-  return xhtmlDocument("目次", body);
+  return xhtmlDocument('目次', body);
 }
 
 function buildPackageOpf(
@@ -376,34 +362,29 @@ function buildPackageOpf(
   includeBibleAppendix: boolean,
 ): string {
   const manifestScenes = chapters
-    .flatMap((ch) => ch.scenes)
-    .map(
-      (s) =>
-        `    <item id="${s.itemId}" href="${s.href}" media-type="application/xhtml+xml"/>`,
-    )
-    .join("\n");
+    .flatMap(ch => ch.scenes)
+    .map(s => `    <item id="${s.itemId}" href="${s.href}" media-type="application/xhtml+xml"/>`)
+    .join('\n');
 
   const spineScenes = chapters
-    .flatMap((ch) => ch.scenes)
-    .map((s) => `    <itemref idref="${s.itemId}"/>`)
-    .join("\n");
+    .flatMap(ch => ch.scenes)
+    .map(s => `    <itemref idref="${s.itemId}"/>`)
+    .join('\n');
 
-  const colophonManifest = includeColophon
-    ? `    <item id="colophon" href="colophon.xhtml" media-type="application/xhtml+xml"/>\n`
-    : "";
-  const colophonSpine = includeColophon ? `    <itemref idref="colophon"/>\n` : "";
+  const colophonManifest = includeColophon ? `    <item id="colophon" href="colophon.xhtml" media-type="application/xhtml+xml"/>\n` : '';
+  const colophonSpine = includeColophon ? `    <itemref idref="colophon"/>\n` : '';
 
-  const coverHref = cover?.href ?? "images/cover.jpg";
+  const coverHref = cover?.href ?? 'images/cover.jpg';
   const coverManifest = cover
     ? `    <item id="cover-image" href="${escapeXml(coverHref)}" media-type="${escapeXml(cover.mediaType)}" properties="cover-image"/>
     <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>\n`
-    : "";
-  const coverSpine = cover ? `    <itemref idref="cover"/>\n` : "";
+    : '';
+  const coverSpine = cover ? `    <itemref idref="cover"/>\n` : '';
 
   const bibleManifest = includeBibleAppendix
     ? `    <item id="bible-appendix" href="bible-appendix.xhtml" media-type="application/xhtml+xml"/>\n`
-    : "";
-  const bibleSpine = includeBibleAppendix ? `    <itemref idref="bible-appendix"/>\n` : "";
+    : '';
+  const bibleSpine = includeBibleAppendix ? `    <itemref idref="bible-appendix"/>\n` : '';
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="ja">
@@ -411,7 +392,7 @@ function buildPackageOpf(
     <dc:identifier id="bookid">urn:uuid:${uuid}</dc:identifier>
     <dc:title>${escapeXml(bookTitle)}</dc:title>
     <dc:language>ja</dc:language>
-    <meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}</meta>
+    <meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')}</meta>
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
@@ -429,12 +410,17 @@ ${bibleSpine}${colophonSpine}  </spine>
 
 function notesSummaryText(notes: unknown): string {
   const structured = structuredNotesPlainTexts(notes);
-  if (structured) return structured.map((text) => text.trim()).filter(Boolean).join(" ").slice(0, 800);
-  if (typeof notes === "string") return notes.trim().slice(0, 800);
-  if (!notes || typeof notes !== "object") return "";
+  if (structured)
+    return structured
+      .map(text => text.trim())
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 800);
+  if (typeof notes === 'string') return notes.trim().slice(0, 800);
+  if (!notes || typeof notes !== 'object') return '';
   const values: string[] = [];
   const visit = (value: unknown): void => {
-    if (typeof value === "string") {
+    if (typeof value === 'string') {
       if (value.trim()) values.push(value.trim());
       return;
     }
@@ -442,55 +428,77 @@ function notesSummaryText(notes: unknown): string {
       for (const item of value) visit(item);
       return;
     }
-    if (value && typeof value === "object") {
+    if (value && typeof value === 'object') {
       for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-        if (["text", "body", "content", "value"].includes(key)) visit(item);
+        if (['text', 'body', 'content', 'value'].includes(key)) visit(item);
         else if (Array.isArray(item)) visit(item);
       }
     }
   };
   visit(notes);
-  return values.join(" ").slice(0, 800);
+  return values.join(' ').slice(0, 800);
 }
 
-interface NotesTextBlock { type: "paragraph"; text: string }
-interface NotesLabeledBlock { type: "definitions" | "steps"; items: Array<{ term: string; description: string }> }
+interface NotesTextBlock {
+  type: 'paragraph';
+  text: string;
+}
+interface NotesLabeledBlock {
+  type: 'definitions' | 'steps';
+  items: Array<{ term: string; description: string }>;
+}
 type NotesBlock = NotesTextBlock | NotesLabeledBlock;
-interface NotesSection { heading: string; body: NotesBlock[]; children: NotesSection[] }
+interface NotesSection {
+  heading: string;
+  body: NotesBlock[];
+  children: NotesSection[];
+}
 
 function notesRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 function notesBlock(value: unknown): value is NotesBlock {
   const block = notesRecord(value);
   if (!block) return false;
-  if (block.type === "paragraph") return typeof block.text === "string";
-  if (block.type !== "definitions" && block.type !== "steps") return false;
-  return Array.isArray(block.items) && block.items.every((item) => {
-    const labeled = notesRecord(item);
-    return Boolean(labeled && typeof labeled.term === "string" && typeof labeled.description === "string");
-  });
+  if (block.type === 'paragraph') return typeof block.text === 'string';
+  if (block.type !== 'definitions' && block.type !== 'steps') return false;
+  return (
+    Array.isArray(block.items) &&
+    block.items.every(item => {
+      const labeled = notesRecord(item);
+      return Boolean(labeled && typeof labeled.term === 'string' && typeof labeled.description === 'string');
+    })
+  );
 }
 
 function notesSection(value: unknown): value is NotesSection {
   const section = notesRecord(value);
-  return Boolean(section && typeof section.heading === "string" &&
-    Array.isArray(section.body) && section.body.every(notesBlock) &&
-    Array.isArray(section.children) && section.children.every(notesSection));
+  return Boolean(
+    section &&
+      typeof section.heading === 'string' &&
+      Array.isArray(section.body) &&
+      section.body.every(notesBlock) &&
+      Array.isArray(section.children) &&
+      section.children.every(notesSection),
+  );
 }
 
 /** Source-compatible flattening for typed StructuredNotes and nested sections. */
 function structuredNotesPlainTexts(value: unknown): string[] | null {
   const notes = notesRecord(value);
-  if (!notes || !Array.isArray(notes.lead) || !notes.lead.every(notesBlock) ||
-      !Array.isArray(notes.sections) || !notes.sections.every(notesSection)) return null;
+  if (
+    !notes ||
+    !Array.isArray(notes.lead) ||
+    !notes.lead.every(notesBlock) ||
+    !Array.isArray(notes.sections) ||
+    !notes.sections.every(notesSection)
+  )
+    return null;
   const texts: string[] = [];
   const collectBlocks = (blocks: NotesBlock[]) => {
     for (const block of blocks) {
-      if (block.type === "paragraph") texts.push(block.text);
+      if (block.type === 'paragraph') texts.push(block.text);
       else for (const item of block.items) texts.push(item.term, item.description);
     }
   };
@@ -504,33 +512,41 @@ function structuredNotesPlainTexts(value: unknown): string[] | null {
 }
 
 function buildBibleAppendixXhtml(entries: EpubBibleEntry[]): string {
-  const typeLabels: Record<EpubBibleEntry["type"], string> = {
-    character: "登場人物",
-    lore: "設定",
-    location: "場所",
+  const typeLabels: Record<EpubBibleEntry['type'], string> = {
+    character: '登場人物',
+    lore: '設定',
+    location: '場所',
   };
   const sections: string[] = [];
   for (const type of BIBLE_APPENDIX_TYPES) {
-    const list = entries.filter((entry) => entry.type === type)
-      .sort((left, right) => left.name.localeCompare(right.name, "ja") || left.id.localeCompare(right.id));
+    const list = entries
+      .filter(entry => entry.type === type)
+      .sort((left, right) => left.name.localeCompare(right.name, 'ja') || left.id.localeCompare(right.id));
     if (!list.length) continue;
-    const rendered = list.map((entry) => {
-      const name = entry.name.trim() || entry.id;
-      const aliases = (entry.aliases ?? []).map((alias) => alias.trim()).filter(Boolean);
-      const notes = notesSummaryText(entry.notes);
-      const aliasHtml = aliases.length
-        ? `    <p class="aliases">別名: ${escapeXml(aliases.join("、"))}</p>\n`
-        : "";
-      const notesHtml = notes
-        ? `    <div class="notes">${manuscriptBodyToXhtml(notes)}</div>\n`
-        : "";
-      return "  <section class=\"bible-entry\" id=\"" + escapeXml(sanitizeNCName(entry.id)) + "\">\n" +
-        "    <h3>" + escapeXml(name) + "</h3>\n" + aliasHtml + notesHtml + "  </section>";
-    }).join("\n");
+    const rendered = list
+      .map(entry => {
+        const name = entry.name.trim() || entry.id;
+        const aliases = (entry.aliases ?? []).map(alias => alias.trim()).filter(Boolean);
+        const notes = notesSummaryText(entry.notes);
+        const aliasHtml = aliases.length ? `    <p class="aliases">別名: ${escapeXml(aliases.join('、'))}</p>\n` : '';
+        const notesHtml = notes ? `    <div class="notes">${manuscriptBodyToXhtml(notes)}</div>\n` : '';
+        return (
+          '  <section class="bible-entry" id="' +
+          escapeXml(sanitizeNCName(entry.id)) +
+          '">\n' +
+          '    <h3>' +
+          escapeXml(name) +
+          '</h3>\n' +
+          aliasHtml +
+          notesHtml +
+          '  </section>'
+        );
+      })
+      .join('\n');
     sections.push(`  <h2>${escapeXml(typeLabels[type])}</h2>\n${rendered}`);
   }
-  const inner = sections.length ? sections.join("\n") : "  <p>図鑑に掲載する項目がありません。</p>";
-  return xhtmlDocument("図鑑付録", `  <h1>図鑑付録</h1>\n${inner}`);
+  const inner = sections.length ? sections.join('\n') : '  <p>図鑑に掲載する項目がありません。</p>';
+  return xhtmlDocument('図鑑付録', `  <h1>図鑑付録</h1>\n${inner}`);
 }
 
 /**
@@ -543,16 +559,8 @@ export async function buildEpubExport(
   reader: SnapshotReader,
   bibleEntries: EpubBibleEntry[] = [],
 ): Promise<EpubExportResult> {
-  const {
-    scope,
-    id,
-    title: titleOpt,
-    subtitle: subtitleOpt,
-    coverPath,
-    coverImage: coverImageOpt,
-    includeBibleAppendix = false,
-  } = options;
-  if (scope !== "all" && scope !== "volume" && scope !== "chapter") {
+  const { scope, id, title: titleOpt, subtitle: subtitleOpt, coverPath, coverImage: coverImageOpt, includeBibleAppendix = false } = options;
+  if (scope !== 'all' && scope !== 'volume' && scope !== 'chapter') {
     throw new EpubExportError(`Invalid scope "${String(scope)}": expected all, volume, or chapter`);
   }
 
@@ -560,28 +568,22 @@ export async function buildEpubExport(
   if (!cover && coverPath) cover = await loadCoverImage(reader, coverPath);
   if (cover && !cover.href) {
     const mediaType = cover.mediaType;
-    const ext = Object.entries(COVER_MEDIA_TYPES).find(([, candidate]) => candidate === mediaType)?.[0] ?? ".jpg";
+    const ext = Object.entries(COVER_MEDIA_TYPES).find(([, candidate]) => candidate === mediaType)?.[0] ?? '.jpg';
     cover = { ...cover, href: `images/cover${ext}` };
   }
 
   const { chapters, label } = collectChapterTree(project, scope, id);
   const titleValue = titleOpt?.trim() || project.title;
   const subtitle = subtitleOpt?.trim() || project.subtitle;
-  const bookTitle = (titleValue || label || "Codexia").trim();
+  const bookTitle = (titleValue || label || 'Codexia').trim();
   const includeColophon = Boolean(titleValue?.trim() || subtitle?.trim());
-  const uuid = createHash("sha1").update(`arcadia-epub:${bookTitle}:${label}`).digest("hex");
-  const uuidFmt = [
-    uuid.slice(0, 8),
-    uuid.slice(8, 12),
-    uuid.slice(12, 16),
-    uuid.slice(16, 20),
-    uuid.slice(20, 32),
-  ].join("-");
+  const uuid = createHash('sha1').update(`arcadia-epub:${bookTitle}:${label}`).digest('hex');
+  const uuidFmt = [uuid.slice(0, 8), uuid.slice(8, 12), uuid.slice(12, 16), uuid.slice(16, 20), uuid.slice(20, 32)].join('-');
 
   const zip = new JSZip();
-  zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
   zip.file(
-    "META-INF/container.xml",
+    'META-INF/container.xml',
     `<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles>
@@ -591,61 +593,55 @@ export async function buildEpubExport(
 `,
   );
 
-  const oebps = zip.folder("OEBPS");
-  if (!oebps) throw new EpubExportError("Failed to create OEBPS folder");
+  const oebps = zip.folder('OEBPS');
+  if (!oebps) throw new EpubExportError('Failed to create OEBPS folder');
 
-  oebps.file("styles.css", buildStylesCss());
+  oebps.file('styles.css', buildStylesCss());
 
   if (cover?.href) {
     oebps.file(cover.href, cover.data);
     oebps.file(
-      "cover.xhtml",
+      'cover.xhtml',
       xhtmlDocument(
-        "表紙",
+        '表紙',
         `  <div class="cover" epub:type="cover">
     <img src="${escapeXml(cover.href)}" alt="表紙"/>
   </div>`,
-        "styles.css",
+        'styles.css',
       ),
     );
   }
 
   oebps.file(
-    "title.xhtml",
+    'title.xhtml',
     xhtmlDocument(
       bookTitle,
       `  <div class="title-page" epub:type="titlepage">
     <h1>${escapeXml(bookTitle)}</h1>
-${subtitle?.trim() ? `    <p>${escapeXml(subtitle.trim())}</p>\n` : ""}  </div>`,
+${subtitle?.trim() ? `    <p>${escapeXml(subtitle.trim())}</p>\n` : ''}  </div>`,
     ),
   );
 
   if (includeColophon) {
     oebps.file(
-      "colophon.xhtml",
+      'colophon.xhtml',
       xhtmlDocument(
-        "奥付",
+        '奥付',
         `  <div class="colophon" epub:type="colophon">
     <h1>奥付</h1>
     <p>${escapeXml(bookTitle)}</p>
-${subtitle?.trim() ? `    <p>${escapeXml(subtitle.trim())}</p>\n` : ""}    <p>Exported from Codexia</p>
+${subtitle?.trim() ? `    <p>${escapeXml(subtitle.trim())}</p>\n` : ''}    <p>Exported from Codexia</p>
   </div>`,
       ),
     );
   }
 
   if (includeBibleAppendix) {
-    oebps.file("bible-appendix.xhtml", buildBibleAppendixXhtml(bibleEntries));
+    oebps.file('bible-appendix.xhtml', buildBibleAppendixXhtml(bibleEntries));
   }
 
-  oebps.file(
-    "nav.xhtml",
-    buildNavDocument(bookTitle, chapters, includeColophon, Boolean(cover), includeBibleAppendix),
-  );
-  oebps.file(
-    "content.opf",
-    buildPackageOpf(bookTitle, uuidFmt, chapters, includeColophon, cover, includeBibleAppendix),
-  );
+  oebps.file('nav.xhtml', buildNavDocument(bookTitle, chapters, includeColophon, Boolean(cover), includeBibleAppendix));
+  oebps.file('content.opf', buildPackageOpf(bookTitle, uuidFmt, chapters, includeColophon, cover, includeBibleAppendix));
 
   for (const ch of chapters) {
     for (const scene of ch.scenes) {
@@ -661,9 +657,9 @@ ${scene.bodyHtml}`,
   }
 
   const buffer = await zip.generateAsync({
-    type: "nodebuffer",
-    mimeType: "application/epub+zip",
-    compression: "DEFLATE",
+    type: 'nodebuffer',
+    mimeType: 'application/epub+zip',
+    compression: 'DEFLATE',
     compressionOptions: { level: 9 },
   });
 

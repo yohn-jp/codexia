@@ -434,8 +434,7 @@ async function selectMergedFrontendArtifact({ proof, env, fetchImpl }) {
     apiPages(request, `actions/runs/${producerRun.id}/attempts/${producerRun.run_attempt}/jobs`, 'jobs'),
     apiPages(request, `actions/runs/${producerRun.id}/artifacts`, 'artifacts'),
   ]);
-  const artifactName =
-    `codexia-frontend-pr-${proof.prNumber}-${producerRun.id}-${proof.headSha}-attempt-${producerRun.run_attempt}`;
+  const artifactName = `codexia-frontend-pr-${proof.prNumber}-${producerRun.id}-${proof.headSha}-attempt-${producerRun.run_attempt}`;
   const artifact = assertFrontendPromotionArtifactEvidence(producerRun, producerJobs, artifacts, proof, {
     repositoryId,
     workflowId: workflow.id,
