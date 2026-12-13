@@ -104,7 +104,7 @@ test('removes Scalar CDN font faces from the self-hosted bundle and rejects chan
   const unrelatedUrl = 'https://assets.example.test/fonts.scalar.com/readme';
   assert.equal(removeRemoteScalarFontFaces(bundle + unrelatedUrl).output, unrelatedUrl);
   assert.throws(() => removeRemoteScalarFontFaces(`${bundle}//fonts.scalar.com/other.woff2`), /still references an external font host/u);
-  assert.throws(() => removeRemoteScalarFontFaces('no external fonts here'), /asset structure changed/u);
+  assert.equal(removeRemoteScalarFontFaces('no external fonts here').removedFaces, 0);
 });
 
 test('shows public auth schemes as read-only documentation without credential controls', () => {

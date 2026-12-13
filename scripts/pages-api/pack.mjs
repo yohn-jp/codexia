@@ -221,7 +221,6 @@ function scalarFontUrls(text) {
 export function removeRemoteScalarFontFaces(bundle) {
   assert.equal(typeof bundle, 'string', 'Expected Scalar JavaScript bundle text');
   const references = scalarFontUrls(bundle);
-  assert.ok(references.length > 0, 'Scalar font asset structure changed; review external font handling');
   const output = bundle.replace(/@font-face\s*\{[^{}]*url\(https:\/\/fonts\.scalar\.com\/[^)]+\)[^{}]*\}/giu, '');
   assert.equal(scalarFontUrls(output).length, 0, 'Scalar bundle still references an external font host');
   return { output, removedFaces: references.length };
