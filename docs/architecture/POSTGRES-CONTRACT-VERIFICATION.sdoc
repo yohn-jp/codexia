@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 70b151900e858e52e84145696d3c98aa
 STATEMENT: >>>
-**種別: 採用済み・物理契約検証を実装済み。** データの意味・正本・整合性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model]、SQLオブジェクト別の契約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB detail]、schemaを更新してよい条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] / [LINK: DOC-DEPLOYMENT-BACKUP, Backup] / [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。SQL-first + pgTAP + `pg_catalog` + tblsを**仕様と実DBを照合する方式**として採用する。PostgreSQL正本がGit/ORMへ移るわけではない。
+**種別: 物理契約検証の規範。** データの意味・正本・整合性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model]、PostgreSQL固有の保存・復旧契約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB detail]、schemaを更新してよい条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] / [LINK: DOC-DEPLOYMENT-BACKUP, Backup] / [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。SQL-first + pgTAP + `pg_catalog` + tblsを**仕様と実DBを照合する方式**として採用する。PostgreSQL正本がGit/ORMへ移るわけではない。
 
 実装は `packages/persistence-postgres/tests/db-contract/` と `scripts/postgres-contract/` に置く。各実行は検証対象文書、API auth schema、宣言的DDL正本、pgschema固定版、lockfile、runner、期待catalogのexact-source identityを記録し、schema fingerprintと実DB catalogを照合する。
 <<<
@@ -27,9 +27,9 @@ MID: 34939204fadc42f6ce09cab82b9a8a00
 STATEMENT: >>>
 - **採用:** 固定版pgschemaによる宣言的DDL正本（schema/*.sql）とpgTAP / pg_catalog検査。revision不変trigger、複合FK、CHECK、index、release binding/fingerprint、認証の別schemaを同じ正本から再現し、catalog・pgTAP・pgschema plan差分ゼロで独立に検証する。
 - **不採用:** Drizzle Schema/Drizzle Kitを物理schemaの正本にする方式。TypeScriptで型安全な構築は有用だが、PostgreSQL固有DDLとBetter Auth schemaの完全再現で別の手書きSQLが残るなら正本が二重化する。
-- **クエリ層:** 現行 `pg` を採用、Kyselyは現段階では不採用。Query Builderは運用上のSQL契約とschema release identityを直接検証しない。
+- **クエリ層:** `pg`を採用し、Kyselyは採用しない。Query Builderは運用上のSQL契約とschema release identityを直接検証しない。
 - **可視化:** tblsで隔離した実DBからデータ辞書/ERDを生成。手書きDBMLは導入しない。
-- **Atlas:** 外部の比較検証器として将来評価の余地はあるが、無償版だけでfunction/triggerまで完全に検証できるとは仮定しない。DBスキーマ管理はpgschemaを採用済みで、Atlasとの併用や二重管理をしない。
+- **Atlas:** 比較検証器の採否は設計判断として管理する。DBスキーマ管理はpgschemaを採用済みで、Atlasとの併用や二重管理をしない。
 
 公式: [pgTAP](https://pgtap.org/)、[tbls](https://github.com/k1LoW/tbls)、[Atlas features](https://atlasgo.io/features)、[PostgreSQL catalog](https://www.postgresql.org/docs/current/catalogs.html)。
 <<<
@@ -46,7 +46,7 @@ MID: bbae74171556a0f1888676d05c5f9a6c
 STATEMENT: >>>
 | 対象 | 正本/変更責務 | 照合方式 |
 | --- | --- | --- |
-| データ不変条件と採否 | DATA-MODEL.md、CORE.md、DATABASE-DETAIL-CONTRACT.md | 要求/受入シナリオを明文化 |
+| データ不変条件と採否 | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] | 要求/受入シナリオを明文化 |
 | 正式なアプリDDL | packages/persistence-postgres/schema/*.sql（4アプリschemaとbackup/） | 隔離DBへpgschemaで適用しschema catalogを取得し、再planの差分ゼロを確認 |
 | release identity | schema-source.ts、schema.ts、public schemaのcomment | DDL正本ファイルSHA-256から成るfingerprintとbindingの完全一致。物理一致はpgschema plan差分ゼロで別に証明 |
 | 認証DDL | Better Auth公式migration + Codexiaのrevocation追加、独立したcodexia_auth schema | 専用role/schema、catalog fingerprint、公式バージョン間の変更の明示承認 |
@@ -62,21 +62,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: f03fe38b69282dad4ed6102ab803e8ec
 UID: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION-現行の物理不変条件
-TITLE: 現行の物理不変条件
+TITLE: 物理不変条件の照合
 
 [TEXT]
 MID: c90c8cee238c4fdca88a27f79f61965e
 STATEMENT: >>>
-1. `project` は作品の境界。document/revision/knowledge/evidence/assertion/change_setはほぼすべて `project_id` を複合キー/FK/lookupに含み、他作品への関連付けを拒否する。
-2. `document_revision` に `document_revision_immutable` trigger（function `reject_document_revision_mutation()`）があり、UPDATE/DELETEを拒否。本文保存や復元は新revisionとreceiptを作る。
-3. `edit_operation` は (project_id,idempotency_key) を主キーとして操作の再送を追跡。response_documentとrequest hashを維持する。
-4. `text_anchor`、`anchor_history` のrangeは0002適用後 `to_utf16 >= from_utf16`。0001の古い `>` を現在の最終schemaとして扱わない。
-5. `change_set` はproposed/approved/applied/rejectedのstatusと、approved_by、applied_at、application_result等の整合をCHECKで保証。
-6. `module_record` は0003追加。module IDとkeyをproject単位で管理。認証表と混在させない。
-7. public schemaのcommentは `codexia-schema:` + fingerprint（収束の受領印）だけを受理する。DDL正本の改変、未知の受領印、受領印のない未収束状態はreject し、中断した初期化・保守は受領印なしの未収束として観測されることを実DBで検証する。
-8. Better Auth用 `codexia_auth` は `CODEXIA_AUTH_RUNTIME_ROLE` の管理下にあり、owner credentialと原稿tableのrole/scopeを分ける。
+照合対象の物理定義は [宣言的DDL](https://github.com/yohn-jp/codexia/tree/main/packages/persistence-postgres/schema) と専用の認証スキーマとする。プロジェクト境界、Revision不変性、再送、Evidenceの範囲、ChangeSetの整合、module記録の所有と認証スキーマとの分離を検証する。受領印の意味と発行条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] に従い、未収束時の拒否と受領印なしの観測を実DBで検証する。
 
-これらは**構造契約**であり、APIにおけるowner権限、snapshotの固定、保存のTOCTOU防止は実DB/サービス統合テストで別途証明する。
+構造検査は、APIにおけるowner権限、snapshotの固定、保存のTOCTOU防止を証明しない。これらは実DBとサービスの統合テストで別途証明する。
 <<<
 
 [[/SECTION]]
@@ -167,24 +160,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: c689a3fcfa8b1cde8ed6f7fa5f8c8239
 UID: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION-完了基準と未検証
-TITLE: 完了基準と未検証
+TITLE: 検証証拠と完了基準
 
 [TEXT]
 MID: b85b2ed1182b42d3d6fb836ed6029a22
 STATEMENT: >>>
-物理schemaの**全**table/column/index/PK/FK/CHECK/trigger/function/roleを正本へ結び付け、独立した実DBのtest evidenceを記録する。#655 は PostgreSQL 17 の使い捨てDBで宣言的スキーマとBetter Auth schemaを適用し、92 pgTAP assertions、全物理catalog fixture、drift拒否、read-only tbls生成、および暗号化backupの隔離復元を実装する。tbls生成物は検証taskのreport directoryに保存し、schema正本やrepositoryへ書き戻さない。
+物理スキーマのすべての表、列、索引、キー、制約、trigger、function、roleを所有正本へ結び付け、実DBの構造・権限・drift拒否を検証する。生成した辞書とERDは検証タスクのreport directoryに保存し、スキーマ正本やリポジトリへ書き戻さない。
 
-既存API/maintenanceテストもDBVの証拠として維持する。これらはpgTAPの代替ではなく、transaction、再送、メンテナンス承認、OCI起動時の挙動をそれぞれの責務で検証する。
-
-| DBV | 物理契約の証拠 | 既存 transaction / deploy 証拠 |
-| --- | --- | --- |
-| DBV-001 | `tests/db-contract/application-contract.sql` のrevision UPDATE/DELETE拒否 | `src/postgres-store.test.ts`: `migrations are repeatable and document revisions stay immutable`、`UTF-16 edits, idempotency, revision restoration and stale-head conflicts` |
-| DBV-004 | `tests/db-contract/application-contract.sql` の重複receipt key拒否 | `src/postgres-store.test.ts`: `concurrent exact retries replay one document creation and one edit`、`transaction failures roll back document, revision and idempotency rows` |
-| DBV-005 | `tests/db-contract/run.mjs` のcatalog・schema binding・auth-schema drift拒否 | `src/postgres-store.test.ts`: `fresh schema initialization is repeatable and rejects untracked database objects`、`read-only schema verification rejects missing, altered and newer release bindings`、`src/schema-maintenance.test.ts`: certified prior→target・retry・加算外操作の拒否。API auth driftは `packages/api/src/better-auth.persistence.test.ts` の `Better Auth PostgreSQL restart preserves JWKS signing key, session and refresh continuity` テスト内で未適用schema、型・column・index・constraint driftを検知する各 `verifyAuthSchema` assertionで検証する |
-| DBV-007 | `tests/db-contract/run.mjs` はsynthetic owner・project・original manuscript/revisionを使い捨てsource DBへ作成し、age暗号化v3 artifactを作る。復元はcanonical `deploy/backup/backup.sh drill` を通し、別のnetwork-none PostgreSQLへ復元してschema binding、auth fingerprint、ownerと原稿/Revision identityを照合する。fixture構築は合成データの準備であり、drillの代替ではない。production backupやcredentialは使わない。 |
-| DBV-008 | pgTAP/pg_catalog taskとは分け、既存の明示maintenance contractを参照 | `scripts/deployment/admission/contract.test.mjs`: `first activation verifies the initialized database before startup under both explicit approvals` は純新規起動前のone-shot verificationとrecurring startup migrationの不在を確認。`src/schema-maintenance.test.ts`: `certified additive migration applies only a forward prefix and retries the target` はcertified forward prefixとtransactional rollbackを確認する |
-
-CIの実結果とsource/run identityはPR #688の `db-contract` task reportに結び付ける。ここに列挙した既存テストが全API routeのDB影響を網羅する意味ではなく、その横断的traceabilityは別途管理する。
+トランザクション、再送、明示承認、起動時の挙動は実行経路ごとのテストで検証し、pgTAPの代替にしない。独立復元では合成owner・作品の正規バックアップを隔離環境へ戻し、受領印、認証、作者と原稿・Revisionの同一性を照合する。検証データの準備は復元drillの代替にせず、本番のバックアップや資格情報は使わない。実行対象と証拠は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡規約] および対象ソースに紐付くCI証拠を参照する。
 <<<
 
 [[/SECTION]]

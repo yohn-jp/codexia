@@ -42,32 +42,27 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 7ed12981a4b75ebd9302a23408438286
 UID: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-アプリschemaの物理オブジェクト台帳
-TITLE: アプリschemaの物理オブジェクト台帳
+TITLE: アプリスキーマの定義元と意味索引
 
 [TEXT]
 MID: f953e515638054c3182f6855d4c75971
 STATEMENT: >>>
-以下は**観測した最終DDLの列と主制約の要約**。全列のnullability、default、CHECK/FK、index methodまで検証可能なSQLが詳細契約の最終形であり、この表をSQLの完全な代替にはしない。
+公開アプリケーションデータの表、列、型、default、nullability、キー、制約、索引、triggerの唯一の定義元は [公開アプリスキーマの宣言的SQL](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/public.sql) とする。データの意味と所有範囲は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、作者が確定する操作と正本の意味は [LINK: DOC-ARCHITECTURE-CORE, Core] が所有する。実DBのデータ辞書・ERDは正規SQLを適用した使い捨てDBから導出し、手書きの物理台帳を設けない。
 
-| DB ID | table・主キー | フィールド（実SQLの代表型） | 守る条件と接続先 |
-| --- | --- | --- | --- |
-| DB-T001 | project / id uuid | title text、settings jsonb、version integer、created_at/updated_at timestamptz | 非空title、object settings、正のversion。作者作品の基点 |
-| DB-T002 | document / (project_id,id) uuid | parent_id uuid nullable、kind/title/order_key text、head_revision_id uuid nullable、version integer、created_at/updated_at timestamptz、deleted_at timestamptz nullable（0003追加） | parentが同一project、自己親不可、headは同document revision。階層・soft deletion |
-| DB-T003 | document_revision / (project_id,document_id,id) uuid | parent_revision_id uuid nullable、markdown text、sha256 char(64)、author_id text、created_at timestamptz | 参照先document/revisionのscope一致、SHA形式、UPDATE/DELETE不可のimmutable trigger |
-| DB-T004 | edit_operation / (project_id,idempotency_key) | operation_type text、document_id/base_revision_id/new_revision_id uuid、request_sha256 char(64)、change_desc jsonb、client_id text、response_document jsonb、created_at | 同一projectのrequest identityと保存receipt。operation_typeは document.create/document.save/document.restore |
-| DB-T005 | knowledge_node / (project_id,id) | type/name text、attributes jsonb、status text、version integer、deleted_at timestamptz nullable、created_at/updated_at | status proposed/confirmed/retired、曖昧名をID同一性と混同しない |
-| DB-T006 | knowledge_alias / (project_id,id) | node_id uuid、surface/normalized text、scope text nullable、status text、created_at/updated_at | nodeは同一project、status proposed/confirmed/ambiguous/retired |
-| DB-T007 | knowledge_relation / (project_id,id) | source_id/target_id uuid、type text、attributes/validity jsonb、status text、version integer、created_at/updated_at | 同一projectの両端FK、status proposed/confirmed/rejected/retired |
-| DB-T008 | text_anchor / (project_id,id) | document_id/current_revision_id uuid、from_utf16/to_utf16 integer、quote_sha256 char(64)、status text、version integer、created_at/updated_at | revision位置とhashの結合。最終的なrange CHECKは0002を適用した値 |
-| DB-T009 | anchor_history / (project_id,evidence_id,version) | document_id/revision_id uuid、from_utf16/to_utf16 integer、status text、recorded_at timestamptz | Evidenceの位置履歴と版・project拘束、0002でrange CHECK変更 |
-| DB-T010 | mention_link / (project_id,evidence_id,node_id) | status/source text、confidence double precision nullable、extractor_version text nullable、created_at/updated_at | Anchorとnodeが同一project。confidenceは0〜1、status proposed/confirmed/ambiguous/rejected |
-| DB-T011 | assertion / (project_id,id) | proposition jsonb、modality/perspective text、narrative_time jsonb、confidence double precision nullable、status text、version integer、created_at/updated_at | structured proposition、status proposed/confirmed/rejected/retired |
-| DB-T012 | assertion_evidence / (project_id,assertion_id,evidence_id) | evidence_role text、created_at timestamptz | assertionとanchorが同一project、role supports/contradicts/quotes/context |
-| DB-T013 | change_set / (project_id,id) | author_id/status text、operations/read_set/write_set jsonb、provenance jsonb、version integer、idempotency_key text、request_sha256 char(64)、created_at/approved_at/applied_at/rejected_at、approved_by/rejected_by、application_result jsonb | status proposed/approved/applied/rejectedと承認者/時刻/適用結果の一致。project+idempotency_keyはunique |
-| DB-T014 | module_record / (project_id,module_id,key) | value jsonb、version integer、created_at/updated_at | module所有のauthor-approvedなobject値。0003追加。派生cacheと混同しない |
-| DB-T015 | （廃止）適用台帳表 | なし | 版管理migrationと台帳表は存在しない。物理形状は schema/*.sql の宣言的所望状態が唯一の正本 |
+DB-T001〜DB-T014は次の領域内の識別子を指す。対応するDDLは上記のSQLで参照し、この索引へ再掲しない。
 
-**列型の表記:** 複合PKの各構成要素の型は原則uuid。全列挙の物理契約は schema/public.sql と他の宣言的SQLのCREATE TABLEによる。text_anchor / anchor_history は to_utf16 >= from_utf16 かつ from_utf16 >= 0 を満たす。列変更の互換性/既存データへの影響は別途受入が必要。
+| DB ID | 意味上の対象 |
+| --- | --- |
+| DB-T001 | 作品 |
+| DB-T002 | 文書・階層・論理削除 |
+| DB-T003 | 不変Revision |
+| DB-T004 | 編集要求の同一性・保存receipt |
+| DB-T005〜007 | Knowledgeのnode・alias・relation（曖昧な名前をID同一性の証明に使わない） |
+| DB-T008〜009 | EvidenceのRevision上の位置・引用照合と位置履歴 |
+| DB-T010 | Evidenceとnodeの紐付け |
+| DB-T011〜012 | 構造化されたAssertionと、その根拠との関係 |
+| DB-T013 | ChangeSetの承認と適用 |
+| DB-T014 | moduleが所有するauthor-approvedな記録（再構築可能なcacheとは分離） |
 <<<
 
 [[/SECTION]]
@@ -80,21 +75,7 @@ TITLE: 主な参照整合性・index・trigger
 [TEXT]
 MID: f4536be74d975ced6642d2673431366b
 STATEMENT: >>>
-- Document: document.parent_id は同一(project_id,id)の親を参照。document.head_revision_id は同一(project_id,document_id)のrevisionを参照する遅延可能FK。document_revisionは同一documentの親revisionを参照。
-- Edit operation: documentとbase/new revisionへ複合FK。idempotency_keyはproject単位に一意。
-- Knowledge: alias.node_id、relation.source_id/target_id はprojectを含めてFK。Evidenceのdocument/revision、mentionのanchor/node、assertion_evidenceの双方にも同じproject IDが含まれる。
-- ChangeSet: version/status/approved_by/applied_at/rejected_by/application_resultのCHECKが採用済み状態遷移に一致しなければならない。
-- Immutable revision: 0001の reject_document_revision_mutation() と document_revision_immutable trigger は UPDATE/DELETEを拒否する。
-
-| 参照/検索の目的 | 観測したindex |
-| --- | --- |
-| documentの親・表示順 | document_parent_order_idx |
-| revisionの履歴 | document_revision_history_idx、edit_operation_document_idx |
-| Knowledge名・alias・relation | knowledge_node_name_idx、knowledge_alias_same_node_idx、knowledge_alias_lookup_idx、knowledge_relation_source_type_target_idx、knowledge_relation_target_type_source_idx |
-| Evidenceのrevision/位置・参照 | text_anchor_document_revision_position_idx、mention_link_node_evidence_idx |
-| ChangeSetのstatus/時刻 | change_set_project_status_created_idx |
-
-indexの存在、定義、重複、選択度、実クエリ計画は別々に検査する。表示名や説明だけでは性能要求を満たしたことにならない。期待catalogを書き換えて実DBに合わせない。
+参照・履歴・承認の意味は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] に従う。索引・外部キー・triggerの名前や定義は [公開アプリスキーマの宣言的SQL](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/public.sql) が所有する。索引の存在、定義、重複、選択度、実クエリ計画は別々に検査する。表示名や説明だけでは性能要求を満たしたことにならない。期待catalogを実DBに追従させて逸脱を容認してはならない。
 <<<
 
 [[/SECTION]]
@@ -107,7 +88,7 @@ TITLE: Migration・互換性・実行条件
 [TEXT]
 MID: 9c3b0a3b305318572efd232aa19dd79c
 STATEMENT: >>>
-- DDLの正本は schema/ の宣言的SQL（public、codexia_job_history、codexia_activity、codexia_speaker_state、backup/codexia_backup）だけである。番号付きmigration、適用台帳表、journal、独自のSQL列挙、独自の移行engineは持たない。差分算出・DDL生成・依存順・plan時点のDB状態照合は固定された pgschema v2.0.0 のネイティブ plan/apply（`--output-json`、`--plan`、fingerprint照合）が担い、src/schema.ts は呼び出し、advisory lock、検証用DBの隔離、承認planの照合、所有者・未管理objectの判定だけを統合する。単一トランザクションでの適用は要求しない。部分適用は許容するが、未収束状態を公開してはならず、正常状態として扱ってはならない。
+- DDLの正本は schema/ の宣言的SQL（public、codexia_job_history、codexia_activity、codexia_speaker_state、backup/codexia_backup）だけである。番号付きmigration、適用台帳表、journal、独自のSQL列挙、独自の移行engineは持たない。差分算出・DDL生成・依存順・plan時点のDB状態照合は[ツールチェーン宣言](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/toolchain.json) で固定した pgschema のネイティブ plan/apply（`--output-json`、`--plan`、fingerprint照合）が担い、src/schema.ts は呼び出し、advisory lock、検証用DBの隔離、承認planの照合、所有者・未管理objectの判定だけを統合する。単一トランザクションでの適用は要求しない。部分適用は許容するが、未収束状態を公開してはならず、正常状態として扱ってはならない。
 - 収束の受領印はfingerprintをpublic schemaのcommentに記録するだけで、全schemaの適用、plan差分ゼロの確認、実効権限（所有者roleとアプリケーションroleのACL）の確定が済んだ後にだけ書く。権限の確定に失敗した場合は受領印を発行せず未収束のままにする。適用を始める前に受領印を外すため、中断した状態は常に「受領印なし」の未収束として観測される。受領印の一致は物理schemaの一致を意味しない。runtimeは読取りだけで受領印を照合し、一致しなければ起動を拒否する。
 - 物理一致は管理者権限の assertPostgresSchemaConverged が、受領印の一致、全schemaのpgschema plan差分ゼロ、無効indexの不在で証明する。受領印が一致していても、未管理object、列・制約・indexの差異、削除されたobjectはdriftとして停止し、自動修復も採用もしない。
 - plan・検証は対象DBとは別の使い捨てDB（`codexia_plan_*`）で行う。対象DBへ一時schemaを作らない。使い捨てDBは実行ごとに作成し、その実行が作ったものだけを破棄する。DB名は所有・生成・用途の証拠ではないため、既存の同名prefixのDBや異常終了で残ったDBを自動で削除せず、運用者の判断に委ねる。CREATEDB権限は管理者だけが持つ。
@@ -171,8 +152,8 @@ STATEMENT: >>>
 
 | 境界 | 必須の事前条件・実行 | 禁止・失敗時の帰結 |
 | --- | --- | --- |
-| Plan作成 | 固定checksumのpgschema v2.0.0を用い、対象DBとは別の同一PG17クラスタ内の使い捨てplan DBでnative planを生成する。計画は本番対象DBのread-only観測であり、検証用DBだけを当該操作が所有する | 対象DBに一時schemaを作らない。名前prefixを根拠とする既存/異常残存DBのDROPは禁止。検証不能な計画を承認可能にしない |
-| 非破壊判定 | 保存native planのステップ種別・操作を保守的許可リストで検査し、認定済みprior版の実構造が欠けていないことを確認する | 未知・drop・alter・rewrite・対象外権限変更、失われた既存objectの再createを拒否。createという語だけを安全性の証明にしない |
+| Plan作成 | [ツールチェーン宣言](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/toolchain.json) に定めた配布物・checksumのpgschemaを用い、対象DBとは別の同一PG17クラスタ内の使い捨てplan DBでnative planを生成する。計画は本番対象DBのread-only観測であり、検証用DBだけを当該操作が所有する | 対象DBに一時schemaを作らない。名前prefixを根拠とする既存/異常残存DBのDROPは禁止。検証不能な計画を承認可能にしない |
+| 非破壊判定 | 保存native planのステップ種別・操作を保守的許可リストで検査し、認定済みprior版の実構造が欠けていないことを確認する | 許可範囲と例外は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-migration互換性実行条件, 更新の実行条件] に従う。失われた既存objectの再createは拒否し、createという語だけを安全性の証明にしない |
 | 承認 | 物理stepがある変更だけ、同じ対象・同じ候補・同じPlan digestに対する既存Deployment承認を要求する | 独自SchemaPlanApproval、stepハッシュ、部分集合再利用、別controller、第二journalを作らない |
 | 適用前の最終観測 | 同じhost lock、対象DB identity・候補OCI・Planファイルとdigestを再検証。writerを停止、公開gateを閉じ、既存backup契約で変更前の保全証拠を確定する | 変更前の保全や排他を省略したDDL実行、通常API起動経路からの暗黙DDL実行を拒否 |
 | 適用 | 承認済み保存ファイルそのものをpgschema native apply --planへ渡す。pgschemaのplan時点状態fingerprint照合・依存順・schemaごとの適用トランザクションを利用する。管理用roleとアプリDML用roleを分離し、ACLは別責務の正本で収束させる | 独自SQL逐次runner・別の差分エンジンを作らない。planが変化/期限切れ/対象不一致なら無変更停止し、再plan・再承認を要する |
@@ -223,17 +204,7 @@ TITLE: データ型・制約の詳細化と合否
 [TEXT]
 MID: 1f80f3925f75372811f0428155e2b890
 STATEMENT: >>>
-| 検証IDの候補 | 対象 | 実際に証明すべきこと |
-| --- | --- | --- |
-| TEST-DB-001 | 空DB + 宣言的スキーマ初期化 | schema、全column type/default/nullability、PK/UK/FK/CHECK/index/triggerが設計に一致 |
-| TEST-DB-002 | project分離 | 他projectのdocument、revision、node、anchor、change_setのFK・読取/書込拒否 |
-| TEST-DB-003 | revision不変・receipt | UPDATE/DELETE拒否、保存は新Revision、冪等replayで重複書込みなし |
-| TEST-DB-004 | Evidence範囲 | UTF-16範囲の境界、0002適用後の空range、revision不一致、古いanchor |
-| TEST-DB-005 | ChangeSet状態 | 不正なapproval/applicationの組合せをDBが拒否、author確認がAPI側で強制 |
-| TEST-DB-006 | schema identity | 未適用/改変/新しいDB/未管理object/物理drift/認証schema不一致で停止、正規の明示的な加算更新のみ許可 |
-| TEST-DB-007 | backup→restore | 隔離DBで同じ正本データ・schema fingerprint・owner境界を再現 |
-
-検証候補の所在: packages/persistence-postgres/src/postgres-store.test.ts、schema-maintenance.test.ts、tests/e2e/persistence-database.acceptance.spec.ts、packages/api/src/auth-schema.tsに対応するBetter Auth tests。**これらのテストが上記すべてを証明済みかは未確認。** IDとテスト名・exact-source runを後続の [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, Traceability] へ対応付ける。
+物理構造と実DBの照合は [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL契約検証] が所有する。宣言的DDLの全要素、プロジェクト分離、Revision不変性と保存receipt、空範囲を含むEvidenceの境界とRevisionの一致、ChangeSetの承認と適用、APIでの作者認可、スキーマの同一性、隔離復元を同書の検証経路で照合する。
 <<<
 
 [[/SECTION]]
@@ -254,17 +225,17 @@ STATEMENT: >>>
 Core と Full は同じ API のジョブ履歴と Recent Activity を使い、Full にはモジュールの派生物が加わる。
 同一 PostgreSQL クラスタ内の既存スキーマは引き続きそれぞれの状態を所有する。
 
-| 対象 | 移行前の保持先 | 採用する復旧境界 |
-| --- | --- | --- |
-| 作品、確定済みリビジョン、保存 receipt、作者が採用した Speaker モデルや訂正 | `public` のドメイン表と module record | 既存の PostgreSQL 正本 |
-| owner、Passkey、OAuth、失効、共有許可 | `codexia_auth` と既存ドメイン記録 | 既存のロールと権限境界 |
-| バックアップ設定、封印済み資格情報、実行状態、receipt | `codexia_backup` | API と executor の既存権限分離。封印解除鍵と独立保全証拠は別途管理 |
-| ジョブ、保持対象の結果、通知、既読 | `/history/jobs/jobs-state.json` | `codexia_job_history` |
-| 編集位置、読書位置、端末別の更新順序 | `/history/recent-activity/recent-activity-state.json` と `recent-activity-order.json` | `codexia_activity` |
-| Speaker の適用済み推論ルール、表示対象の評価結果 | `/data/module-cache/speaker` | `codexia_speaker_state` |
-| Semantic の検索索引と埋め込み、取得可能なモデル | `/data/module-cache` とモデルキャッシュ | 文書 revision と固定モデルから空のキャッシュへ再構築。対象ごとに実測 |
-| ジョブの実行コンテキスト、SSE 接続、転送用一時ファイル | プロセス内または一時領域 | ジョブの確定記録は DB から回復し、実行途中のジョブは既存の中断状態へ収束 |
-| VM 設定、運用資格情報、OS ログ、独立復旧証拠 | 各運用面 | 既存手順で再配備または取得 |
+| 対象 | 復旧境界 |
+| --- | --- |
+| 作品、確定済みリビジョン、保存 receipt、作者が採用した Speaker モデルや訂正 | PostgreSQLのアプリケーション正本 |
+| owner、Passkey、OAuth、失効、共有許可 | 認証スキーマとドメイン記録。それぞれのロールと権限境界を維持する |
+| バックアップ設定、封印済み資格情報、実行状態、receipt | バックアップスキーマ。APIとexecutorの権限を分離し、封印解除鍵と独立保全証拠は別に管理する |
+| ジョブ、保持対象の結果、通知、既読 | ジョブ履歴スキーマ |
+| 編集位置、読書位置、端末別の更新順序 | Recent Activityスキーマ |
+| Speakerの適用済み推論ルール、表示対象の評価結果 | Speaker状態スキーマ |
+| Semanticの検索索引と埋め込み、取得可能なモデル | 文書Revisionと固定モデルから空のキャッシュへ再構築できることを対象ごとに検証する |
+| ジョブの実行コンテキスト、SSE接続、転送用一時ファイル | プロセス内または一時領域。ジョブの確定記録はDBから回復し、実行途中のジョブは中断状態へ収束させる |
+| VM設定、運用資格情報、OSログ、独立復旧証拠 | 運用手順に従って再配備または取得する |
 
 Speaker の推論と再学習は、存在する gate を読み、欠損時には空の gate を使う。
 同じ原稿を復元しても gate の有無で結果が変わるため、適用済み gate と表示対象の評価結果を PostgreSQL に保持する。
@@ -276,32 +247,23 @@ Speaker の推論と再学習は、存在する gate を読み、欠損時には
 [[SECTION]]
 MID: dcb77e44f3ba272292ff62a17e4ba72f
 UID: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-postgresql-の物理定義
-TITLE: PostgreSQL の物理定義
+TITLE: サーバー記録の保存契約とDDLの定義元
 
 [TEXT]
 MID: b707ee18e489f67a897648f9e774aaa6
 STATEMENT: >>>
-スキーマを分けた行指向の表を使う。
-単一 JSONB スナップショットでも旧ファイルの原子的な置換はできるが、ジョブの識別子、cursor と writer の所属を SQL で検査できず、一つの cursor 更新で無関係なデータを一括更新する。
-行を分け、可変の結果や評価本文だけを上限付き JSONB とする。
+ジョブ履歴、Recent Activity、Speaker状態には別のスキーマを使い、独立した記録を同じスナップショットにまとめない。可変の結果や評価本文に限り、上限付きのJSONを使う。表・列・型・キー・制約は [ジョブ履歴](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/codexia_job_history.sql)、[Recent Activity](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/codexia_activity.sql)、[Speaker状態](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/codexia_speaker_state.sql) の宣言的SQLが所有する。
 
-| 表 | 主キーと主要列 | 制約 |
-| --- | --- | --- |
-| `codexia_job_history.job` | `id text`。種別、owner key、project key、type、status、progress、result JSONB、エラー、作成時刻、更新時刻、終了時刻、終了記録の論理容量 `retained_bytes` | 現行の全体 ID 一意性と terminal 状態の不変性。終了時刻と `retained_bytes` は terminal 状態と対応し、未完了では空。再送は同一 identity と内容を要求 |
-| `codexia_job_history.inbox` | `id text`。job ID、type、project key、通知文、状態、既読、作成時刻、既存 user ID | 独立した保持期限。元ジョブが既に保持対象外の通知があり得るため、job の削除と連動させない |
-| `codexia_activity.cursor` | `(owner_key, project_id, device_type)`。scene ID、sentence offset、page index、更新時刻、現行 writer key | 端末種別、入力範囲、scope を検証。現行 writer は同じ cursor の writer 行を遅延外部キーで参照 |
-| `codexia_activity.writer` | `(owner_key, project_id, device_type, writer_key)`。sequence、page sequence を `bigint` で格納 | 対応する cursor への外部キー。sequence は JavaScript の正の安全整数範囲、page sequence は 0 以上で sequence 以下 |
-| `codexia_speaker_state.evaluation` | `(project_id, project_version, engine_identity)`。評価結果 JSONB、評価時刻 | project と source revision に結合。engine identity は module、engine、tokenizer と採用モデル revision を含む |
-| `codexia_speaker_state.rule_gate` | `(project_id, project_version, engine_identity)`。gate JSONB、適用時刻 | 評価のみの操作で既存 gate を変更しない。空の gate の適用と未作成を区別 |
+| 領域 | 保存・読み出しの不変条件 |
+| --- | --- |
+| ジョブと通知 | 保持中のジョブIDは全体で一意。終端状態は変更しない。終了時刻と終了記録の論理容量は終端状態にだけ対応する。再送は同一の要求identityと内容に限る。通知と既読は元ジョブの削除から独立して保持する。 |
+| Recent Activity | owner・作品・端末種別で位置を分離し、writerの順序はその位置の範囲内で管理する。現行writerとして別の位置のwriterを指定できない。順序は正の安全な整数で、ページ側の順序は0以上かつ当該writerの順序以下とする。 |
+| Speaker | 評価とgateを作品・作品版・engine identityに束縛する。identityはmodule、engine、tokenizer、モデルRevisionを含む。評価だけの操作で適用済みgateは変更しない。空のgateが適用された状態と、gateが存在しない状態を区別する。 |
 
-新規ジョブ・最近活動のscopeは正規のproject/owner/writer契約に従って計算・保存する。
-関連する公開IDを推定して補わず、検証済みscopeのみを使用する。
-旧ジョブのimport・変換・移行元のkey保全処理は実装しない。
-Recent Activityは正規のcursorとwriterの組を新規状態として保存する。
-
+ジョブとRecent Activityでは、正規契約に従って検証したproject・owner・writerのscopeだけを使い、関連する公開IDを推定で補わない。
 
 ジョブの結果確定、通知生成、未読通知の置換と保持上限の適用を同じトランザクションで行う。
-競合する書込みは DB 内で直列化する。ジョブ履歴は上限付きの実行履歴であり、監査証跡の正本ではない。ジョブは最大 500 件、論理容量 32 MiB、個別の結果 8 MiB とする。通知は最大 200 件、独立した論理容量 4 MiB とし、既存の項目長上限を維持する。いずれも PostgreSQL の物理サイズではなく、保持する値をコンパクトな JSON に直列化した UTF-8 バイト数（識別子・状態・メタデータ・構造上の付加分を含む）を尺度とする。結果に対する既存の JSONB 制約も維持する。終了記録の論理容量は、永続化する正規化済みの記録に対して JavaScript の `JSON.stringify` の UTF-8 バイト数として一度だけ算出し、同じ行の整数 `retained_bytes` に結果確定と同一トランザクションで保存する。受付と削除の判定はこの整数と未完了ジョブの予約だけで行い、結果本文の読込みや SQL での再計測を行わない。`retained_bytes` は公開 DTO に含めない。新規 DB の CREATE TABLE に含め、既存 DB への適用は承認済みの schema plan に従う。
+競合する書込みは DB 内で直列化する。ジョブ履歴は上限付きの実行履歴であり、監査証跡の正本ではない。ジョブは最大 500 件、論理容量 32 MiB、個別の結果 8 MiB とする。通知は最大 200 件、独立した論理容量 4 MiB とし、既存の項目長上限を維持する。いずれも PostgreSQL の物理サイズではなく、保持する値をコンパクトな JSON に直列化した UTF-8 バイト数（識別子・状態・メタデータ・構造上の付加分を含む）を尺度とする。結果に対する既存の JSONB 制約も維持する。終了記録の論理容量は、永続化する正規化済みの記録に対して JavaScript の `JSON.stringify` の UTF-8 バイト数として一度だけ算出し、結果確定と同一トランザクションで保存する。受付と削除の判定はこの整数と未完了ジョブの予約だけで行い、結果本文の読込みや SQL での再計測を行わない。終了記録の論理容量は公開DTOに含めない。
 
 - 受付時に、未完了ジョブの正常終了・異常終了・中断記録に必要な最大の論理容量を予約する。結果上限を超える出力も既存の機械可読な失敗として記録できるようにする。受付済みジョブの終了記録を通常の保持容量制限で拒否してはならない。未完了ジョブは自身の記録ではなく予約だけを計上する。予約は終了記録の最大値であり実行中・進捗の記録を上回るため、受付後の状態遷移で予約込み容量は増えない。
 - 件数または予約込み容量の超過を防ぐため、完了済みジョブを終了時刻の昇順、同時刻では ID の昇順（決定的な順序）で削除する。実行中・待機中のジョブとその予約は削除しない。新規受付は、削除可能な履歴を除いても収容できない場合に限り拒否する。終了処理では今回確定したジョブを保護する。
@@ -313,7 +275,7 @@ SSE に publish する時点はコミット後とし、API 再起動時は未完
 Recent Activity は対象 cursor をロックし、cursor と writer の順序を同じトランザクションで更新する。
 古い再送による変更を拒否し、既存の同一 writer と同一 scene の条件を満たす遅延ページだけを、新しい cursor の時刻や位置を変えずに反映する。
 順序ヘッダーを送らないクライアントの書込みは現行 writer を解除し、過去の sequence は保持する。
-維持すべき旧ファイルの上限は 20,000 partition と、cursor および order の各 16 MiB。
+保持上限は20,000 partitionと、cursor・orderそれぞれ16 MiB。
 DB の物理サイズに依存せず、従来と同じ論理サイズの尺度で上限を検証する。
 <<<
 
@@ -343,7 +305,7 @@ public のアプリドメイン表・Revisionおよびジョブ、Recent Activit
 [[SECTION]]
 MID: 8985e47b96f90c6b309c50b113810548
 UID: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-構築と既存データの移行
-TITLE: 構築と既存データの移行
+TITLE: 新規構築と未知状態の扱い
 
 [TEXT]
 MID: 7dc875368530563bdb80e7396c34bf0c
@@ -354,13 +316,13 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 452eaf2d0c5198d703c39bed98fc7270
 UID: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-history-の読み取りとバックアップの切替順
-TITLE: history の読み取りとバックアップの切替順
+TITLE: 確定状態の保存と独立復旧
 
 [TEXT]
 MID: 5cb0dcfeb076fbd225d67b14b657f2ee
 STATEMENT: >>>
-1. 正規新規構築で全確定状態をDBに保存し、旧history mount・旧ストア・旧形式読取・旧保守CLIを製品経路から除く。
-2. 既存の唯一のbackup producerをDB専用へ収束し、age・S3・独立receipt・host lock・復元時の権限検証を維持する。新しい恒常的な二重producerを作らない。
+1. 正規新規構築で全確定状態をDBに保存する。ファイルベースのhistory mount、ストア、形式読取、保守CLIを製品経路に置かない。
+2. backup producerはDB専用の単一経路とし、age・S3・独立receipt・host lock・復元時の権限検証は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] に従う。
 3. PostgreSQL 17と空の派生cacheから新規隔離VMを復元する受入を先行させ、その構成で実S3・独立復元の本番運用受入を行う。保全物や独立鍵は削除しない。旧v2 reader・予防的互換実装は設けない。
 <<<
 
@@ -404,7 +366,7 @@ STATEMENT: >>>
 - **採用済みの検証経路:** [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL contract verification] に従い、使い捨て DB に正規 SQL を適用する。pgTAP と pg_catalog で物理 schema を照合し、tbls で可視化を生成する。対象コミットの検証結果は対応する CI 証拠で確認する。
 - ERDとデータ辞書はこの規範契約とSQLを適用した実DBから生成・照合する派生物であり、新しい独立DB正本としない。
 - DBスキーマ管理は固定版pgschemaの宣言的plan/applyに限る。OpenTofuはインフラ正本のまま、DBスキーマとは独立する。pgschemaが扱わないrole・ACL・認証schemaは既存の保護された経路が所有し、独自のmigration engineや旧方式との二重運用を作らない。
-- 実DBのpg_catalogと宣言的DDLの全フィールド突合、認証schemaの全文物理項目の一覧・権限の実検証、CRUD→実DB traceの完全網羅は**未実施**。初期索引の整備だけで完了としない。
+- 物理形状、認証スキーマの権限、CRUDから実DBへの追跡はそれぞれ独立に検証する。索引の照合だけで全体の適合を認定しない。
 <<<
 
 [[/SECTION]]
