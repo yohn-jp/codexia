@@ -441,21 +441,21 @@ function inventory(site) {
           'Sensitive filename in Pages artifact',
         );
         assert.ok(!/\.(?:pem|key|p12|pfx|sqlite(?:-wal|-shm)?|db)$/iu.test(rel), 'Private or database artifact');
-        files.push({ absolute, rel, バイト: stat.size });
+        files.push({ absolute, rel, bytes: stat.size });
       }
     }
   }
   walk(site);
   const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0);
-  assert.ok(totalBytes <= MAX_SITE_BYTES, `Pages artifact exceeds the 900 MiB publication budget (${totalBytes} バイト)`);
+  assert.ok(totalBytes <= MAX_SITE_BYTES, `Pages artifact exceeds the 900 MiB publication budget (${totalBytes} bytes)`);
   return files;
 }
 
 function inspectSecrets(files) {
   for (const file of files) {
-    const バイト = readPageFile(file.absolute);
+    const bytes = readPageFile(file.absolute);
     if (bytes.includes(0)) continue;
-    const content = バイト.toString('utf8');
+    const content = bytes.toString('utf8');
     assert.ok(!containsCredentialPattern(content), `Credential-like value in public artifact: ${file.rel}`);
   }
 }
@@ -506,7 +506,7 @@ function verifyOutputs(directory, outputs, allowed, extra = []) {
   const names = allowedOutputs(outputs, allowed);
   assert.ok(names.size > 0, 'No declared outputs');
   for (const output of outputs) {
-    const バイト = readPageFile(join(directory, output.name), undefined, 'Output is not a regular file');
+    const bytes = readPageFile(join(directory, output.name), undefined, 'Output is not a regular file');
     assert.equal(bytes.length, output.bytes, 'Output size mismatch');
     assert.equal(sha256(bytes), output.sha256, 'Output digest mismatch');
   }
@@ -1015,9 +1015,9 @@ export function finalize(siteDir, originValue) {
     assert.ok(detail.sourceSha === sha && detail.status === top.reviews[sha].status, 'Review manifest identity mismatch');
     const names = allowedOutputs(detail.outputs, name => REVIEW_OUTPUTS.has(name));
     assert.ok(names.has('index.html'), 'Review index output is not declared');
-    const バイト = readPageFile(join(folder, 'index.html'), undefined, 'Review index is not a regular file');
+    const bytes = readPageFile(join(folder, 'index.html'), undefined, 'Review index is not a regular file');
     const record = detail.outputs.find(output => output.name === 'index.html');
-    record.bytes = バイト.length;
+    record.bytes = bytes.length;
     record.sha256 = sha256(bytes);
     const staging = mkdtempSync(join(folder, '.review-manifest-'));
     try {

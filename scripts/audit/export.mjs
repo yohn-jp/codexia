@@ -156,7 +156,7 @@ export function validatePack(pack, inventory) {
     expected.delete(path);
   }
   // Repomix may exclude a secret or another unsupported file. Never reconstruct
-  // 件除外 content from Git or silently describe the export as complete.
+  // excluded content from Git or silently describe the export as complete.
   const excluded = [
     ...inventory.excluded,
     ...[...expected.keys()].map(path => ({ path, reason: 'repomix-omitted (security or packer filtering)' })),
