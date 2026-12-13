@@ -83,9 +83,9 @@ MID: b7759d9e6c7b9b78e4ab4447e09a3e04
 STATEMENT: >>>
 - 全runtime profile、ファイル書込み、外部依存、volumeを棚卸しし、永続／派生／一時／独立保全を分類する。派生物は空のcacheから復元でき、作者の確定判断を失わないことを実際に検証する。Speaker の適用済み gate と表示対象の評価結果は PostgreSQL から復旧し、検索索引などの派生物は空の cache から再生成する。
 - 対象は旧DB・旧history・旧Speaker状態が存在しない正規新規構築とする。DB不在と初期化承認を既存R4で確認し、認定済みの宣言的schemaを空のDBから構築する。旧ファイルimport、旧台帳変換、移行receipt、dual-write、互換分岐は実装しない。既存または不明なデータを検出した場合は無変更停止し、別途判断を求める。
-- 隔離した実PostgreSQL 17で状態遷移、同時更新、順序逆転、DB停止、初期化失敗、API再起動、同一ID再送、権限拒否を検証する。実ログインとpgTAPで実効権限を確認する。DB専用producer・独立復元の受入後に旧history volume、旧ファイルストアと関連保守処理を廃止する。既存保全物の削除は許可しない。
+- 隔離した実PostgreSQL 17で状態遷移、同時更新、順序逆転、DB停止、初期化失敗、API再起動、同一ID再送、権限拒否を検証する。実ログインとpgTAPで実効権限を確認する。DB専用producerで独立復元を受入検証する。旧history volume・ファイルストアと関連保守処理は製品経路に置かない。既存保全物の削除は許可しない。
 - 空のVMに構成・秘密情報を正規経路で再配備し、独立保全されたPostgreSQLクラスタを復元する。確定済み原稿／履歴、owner認証、運用設定、ジョブ・通知、編集位置の同一性とAPI readiness、派生データの再生成を照合する。旧 `/history` や `/data` のコピーなしで成立することを受入条件とする。
-- [LINK: DOC-DEPLOYMENT-BACKUP, Backup] が現行保全経路と後続のDB専用バックアップへの切替条件を所有する。集約だけで独立復旧試験や従来の保護義務を免除しない。
+- [LINK: DOC-DEPLOYMENT-BACKUP, Backup] がDB専用の保全・独立復旧を所有する。集約だけで独立復旧試験や従来の保護義務を免除しない。
 <<<
 
 [[/SECTION]]
@@ -100,13 +100,13 @@ TITLE: 正規化された実体関係
 [TEXT]
 MID: 401d1e54b6dc674fc8dd32216e4d13d9
 STATEMENT: >>>
-以下は概念 ER 図であり、列名の全列挙ではない。複合主キーは原則として `(project_id, id)` または domain 固有キーとする。
+以下は論理関係の図である。物理キー・列・制約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] が参照する宣言的SQLに従う。
 
 [ANCHOR: ATLAS-DIAGRAM-data-1]
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/data-1.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=data-1)
 
-文書の `parent_id` は同じ project の親 Document のみを参照できる。`head_revision_id` は同一文書の immutable Revision のみを参照する。`document_revision` の UPDATE/DELETE は DB trigger で拒否する。Knowledge の関係は source と target の双方が同一 project に存在することを要求する。Text Anchor は UTF-16 範囲、quote hash、対応 Revision によって根拠の同一性を検証する。
+文書の親は同じ作品の別文書に限る。文書のheadと親Revisionは同じ文書に属し、確定済みRevisionの更新・削除を認めない。保存receiptは作品内の操作の同一性に束縛する。Knowledgeのalias・relation、Evidenceの文書・Revision・node、Assertionと根拠の関係、ChangeSetの対象は作品境界を越えない。Text AnchorはUTF-16範囲、引用のhash、対応Revisionによって根拠の同一性を確認する。
 <<<
 
 [[/SECTION]]
@@ -143,9 +143,7 @@ TITLE: スキーマの更新と回復
 [TEXT]
 MID: 4a859aac0cd617edff3579cf631a14cd
 STATEMENT: >>>
-物理スキーマは schema/*.sql の宣言的所望状態として管理し、差分算出と適用は固定版pgschemaのplan/applyが行う。DDL正本のSHA-256から成るfingerprintをpublic schemaのcommentに記録し、収束完了後にだけ収束済みbindingとする。bindingの一致だけでは物理一致とみなさず、管理者側の検証でpgschema planの差分ゼロを確認する。既存より新しいDB、未管理object、物理drift、別fingerprintのDBは**互換とみなさない**。
-
-通常の OCI イメージ更新はスキーマ変更を実行せず、互換性を観測するだけとする。DBスキーマ（宣言的DDL）、認証 schema、persistence format の変更が必要なら、独立した設計・暗号化バックアップ・隔離復元ドリル・停止中の加算的schema更新・再検証・失敗時のデータ復旧計画を承認してから実行する。コンテナー image rollback と database restore は別操作である。
+物理スキーマの正本、収束判定、変更承認、中断復旧は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] に従う。コンテナーのイメージ切戻しとデータベースの復元は別操作であり、独立保全と隔離復元は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] が所有する。
 
 - 読取性能と Snapshot: [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model]
 - 認証 schema: [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API 認証・認可]
