@@ -26,14 +26,20 @@ const runtime = createBetterAuthRuntime(config, {
 try {
   const context = await runtime.auth.$context;
   if (!(await context.internalAdapter.findUserById(ownerId))) {
-    await context.internalAdapter.createUser({ id: ownerId, name: identity.name, email: identity.email, emailVerified: true }, { method: 'fixture' });
+    await context.internalAdapter.createUser(
+      { id: ownerId, name: identity.name, email: identity.email, emailVerified: true },
+      { method: 'fixture' },
+    );
   }
   if (!(await context.internalAdapter.findAccountByKey({ providerId: 'workspace-oidc', accountId: identity.sub }))) {
     await context.internalAdapter.linkAccount({ userId: ownerId, providerId: 'workspace-oidc', accountId: identity.sub });
   }
   const session = await provisioningOwner.run(ownerId, () => runtime.auth.api.setupProvisioningSession({ returnHeaders: true }));
   try {
-    const cookie = session.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = session.headers
+      .getSetCookie()
+      .map(value => value.split(';')[0])
+      .join('; ');
     await provisionSetupOAuthClients(
       runtime,
       registrationId,
@@ -45,7 +51,9 @@ try {
   } finally {
     await context.internalAdapter.deleteSession(session.response.token);
   }
-  process.stdout.write(JSON.stringify({ ownerSubject: ownerId, iosClientId, introspectionClientId: config.oauthIntrospectionClientId }) + '\n');
+  process.stdout.write(
+    JSON.stringify({ ownerSubject: ownerId, iosClientId, introspectionClientId: config.oauthIntrospectionClientId }) + '\n',
+  );
 } finally {
   await runtime.pool.end();
 }

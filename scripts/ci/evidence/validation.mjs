@@ -37,7 +37,14 @@ export function assertPlanEvidence(plan, jobs, reports) {
     assert.equal(report.sha, plan.sha);
     assert.equal(report.planDigest, planDigest(plan));
     const expected = VERIFICATION_GROUPS[report.group].filter(task => plan.tasks.includes(task));
-    assert.deepEqual(report.results.map(item => item.task), expected, 'Execution evidence omitted or duplicated a validation');
-    assert.ok(report.results.every(item => item.status === 'passed'), 'A selected validation failed, was blocked or skipped');
+    assert.deepEqual(
+      report.results.map(item => item.task),
+      expected,
+      'Execution evidence omitted or duplicated a validation',
+    );
+    assert.ok(
+      report.results.every(item => item.status === 'passed'),
+      'A selected validation failed, was blocked or skipped',
+    );
   }
 }

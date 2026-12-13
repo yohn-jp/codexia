@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { selectReleaseSource } from '../../release/components/source-gate.mjs';
-import { selectExactMainVerifyRun } from '../../verification/artifacts/frontend.mjs';
 import { selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { downloadArtifact, extractJsonEntry, readArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
+import { createGitHubOctokit } from '../../github/octokit.mjs';
+import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { actionsRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
+import { selectExactMainVerifyRun } from '../../verification/artifacts/frontend.mjs';
 
-import { actionsRepository, matchesRunRepository } from '../../github/repository.mjs';
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
 // An artifact is only a locator. readLifecycleCandidate independently verifies
 // both producers, the archive, the Verify source, OCI contents and compatibility.
-export async function discoverPublication(component, { main, history, currentSource, runs, artifacts, jobs, verify,
-  inspectFrontend, context = actionsRepository() }) {
+export async function discoverPublication(
+  component,
+  { main, history, currentSource, runs, artifacts, jobs, verify, inspectFrontend, context = actionsRepository() },
+) {
   for (const [dispatchIndex, workflowSha] of history.entries()) {
     if (!currentSource(component, workflowSha, main)) break;
     const matches = await runs(component, workflowSha);
@@ -61,8 +63,13 @@ export async function discoverPublication(component, { main, history, currentSou
         assert.match(archive.digest, /^sha256:[a-f0-9]{64}$/u);
         const inspected = inspectFrontend ? await inspectFrontend(archive, sourceSha) : null;
         if (inspectFrontend && !inspected) continue; // A different certified config remains in history.
-        candidates.push({ runId: run.id, artifactId: archive.id, artifactDigest: archive.digest.slice(7),
-          sourceSha, verificationMode: inspected?.mode });
+        candidates.push({
+          runId: run.id,
+          artifactId: archive.id,
+          artifactDigest: archive.digest.slice(7),
+          sourceSha,
+          verificationMode: inspected?.mode,
+        });
       }
     }
     if (candidates.length > 1) {
@@ -99,58 +106,90 @@ export async function discoverRequest(env, fetchImpl = fetch) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', timeout: 60_000 });
   const main = env.GITHUB_SHA;
   const readers = {
-    main, context, history: git('rev-list', '--first-parent', main).trim().split('\n'),
+    main,
+    context,
+    history: git('rev-list', '--first-parent', main).trim().split('\n'),
     currentSource: (component, source) => selectReleaseSource(component, source, main, git, null).affected,
-    runs: (component, source) => pages(actions.listWorkflowRuns,
-      { workflow_id: component + '-release.yml', head_sha: source, branch: 'main', event: 'workflow_run' }, 'workflow_runs'),
+    runs: (component, source) =>
+      pages(
+        actions.listWorkflowRuns,
+        { workflow_id: component + '-release.yml', head_sha: source, branch: 'main', event: 'workflow_run' },
+        'workflow_runs',
+      ),
     artifacts: id => pages(actions.listWorkflowRunArtifacts, { run_id: id }, 'artifacts'),
     jobs: id => pages(actions.listJobsForWorkflowRun, { run_id: id, filter: 'latest' }, 'jobs'),
-    inspectFrontend: env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY ? async (archive, expectedSource) => {
-      const files = await readArtifactFiles(await downloadArtifact(archive, context.repository, env.GH_TOKEN, fetchImpl));
-      const bytes = files.get('desktop/update-identity.json');
-      assert.ok(bytes, 'Frontend candidate archive is missing its signed-off identity');
-      const identity = assertFrontendIdentity(JSON.parse(bytes.toString('utf8')));
-      assert.equal(identity.sourceSha, expectedSource, 'Frontend candidate source is inconsistent');
-      return identity.deploymentConfigIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY
-        ? { mode: identity.deploymentConfigMode } : null;
-    } : undefined,
+    inspectFrontend: env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY
+      ? async (archive, expectedSource) => {
+          const files = await readArtifactFiles(await downloadArtifact(archive, context.repository, env.GH_TOKEN, fetchImpl));
+          const bytes = files.get('desktop/update-identity.json');
+          assert.ok(bytes, 'Frontend candidate archive is missing its signed-off identity');
+          const identity = assertFrontendIdentity(JSON.parse(bytes.toString('utf8')));
+          assert.equal(identity.sourceSha, expectedSource, 'Frontend candidate source is inconsistent');
+          return identity.deploymentConfigIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY
+            ? { mode: identity.deploymentConfigMode }
+            : null;
+        }
+      : undefined,
     verify: async (source, mode) => {
       if (mode === 'candidate' && env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY) {
-        const manual = await pages(actions.listWorkflowRuns,
-          { workflow_id: 'verify.yml', head_sha: source, branch: 'main', event: 'workflow_dispatch' }, 'workflow_runs');
+        const manual = await pages(
+          actions.listWorkflowRuns,
+          { workflow_id: 'verify.yml', head_sha: source, branch: 'main', event: 'workflow_dispatch' },
+          'workflow_runs',
+        );
         for (const run of manual.sort((a, b) => b.id - a.id)) {
-          if (run.head_sha !== source || run.head_branch !== 'main' || !matchesRunRepository(run, context) ||
-              run.status !== 'completed' || run.conclusion !== 'success') continue;
+          if (
+            run.head_sha !== source ||
+            run.head_branch !== 'main' ||
+            !matchesRunRepository(run, context) ||
+            run.status !== 'completed' ||
+            run.conclusion !== 'success'
+          )
+            continue;
           const [inventory, verificationJobs] = await Promise.all([
             pages(actions.listWorkflowRunArtifacts, { run_id: run.id }, 'artifacts'),
             pages(actions.listJobsForWorkflowRun, { run_id: run.id, filter: 'latest' }, 'jobs'),
           ]);
           const artifact = selectLatestPlanArtifact(inventory, verificationJobs, { runId: run.id, sourceSha: source });
-          const plan = JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, context.repository,
-            env.GH_TOKEN, fetchImpl), 'ci-plan.json'));
+          const plan = JSON.parse(
+            await extractJsonEntry(await downloadArtifact(artifact, context.repository, env.GH_TOKEN, fetchImpl), 'ci-plan.json'),
+          );
           try {
-            assertFrontendConfigurationCertification(run, plan, source,
-              env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, verificationJobs);
+            assertFrontendConfigurationCertification(run, plan, source, env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, verificationJobs);
             return run.id;
           } catch (error) {
             if (plan.configurationIdentity === env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY) throw error;
           }
         }
       }
-      const pushRuns = await pages(actions.listWorkflowRuns,
-        { workflow_id: 'verify.yml', head_sha: source, branch: 'main', event: 'push' }, 'workflow_runs');
+      const pushRuns = await pages(
+        actions.listWorkflowRuns,
+        { workflow_id: 'verify.yml', head_sha: source, branch: 'main', event: 'push' },
+        'workflow_runs',
+      );
       const run = selectExactMainVerifyRun(pushRuns, {
-        ...context, sourceSha: source,
+        ...context,
+        sourceSha: source,
       });
       assert.equal(run.status, 'completed');
       return run.id;
     },
   };
   const [backendPublisherRunId, frontend] = await Promise.all(
-    ['backend', 'frontend'].map(component => discoverPublication(component, readers)));
+    ['backend', 'frontend'].map(component => discoverPublication(component, readers)),
+  );
   const window = hasWindow
-    ? { id: env.CODEXIA_WINDOW_ID || 'preflight-' + env.GITHUB_RUN_ID, notBefore: env.CODEXIA_WINDOW_START, notAfter: env.CODEXIA_WINDOW_END }
+    ? {
+        id: env.CODEXIA_WINDOW_ID || 'preflight-' + env.GITHUB_RUN_ID,
+        notBefore: env.CODEXIA_WINDOW_START,
+        notAfter: env.CODEXIA_WINDOW_END,
+      }
     : null;
-  return { backendPublisherRunId, frontend, intent: env.CODEXIA_PREFLIGHT_INTENT, window,
-    ...(env.CODEXIA_PRIOR_PUBLISHER ? { priorBackendPublisherRunId: Number(env.CODEXIA_PRIOR_PUBLISHER) } : {}) };
+  return {
+    backendPublisherRunId,
+    frontend,
+    intent: env.CODEXIA_PREFLIGHT_INTENT,
+    window,
+    ...(env.CODEXIA_PRIOR_PUBLISHER ? { priorBackendPublisherRunId: Number(env.CODEXIA_PRIOR_PUBLISHER) } : {}),
+  };
 }

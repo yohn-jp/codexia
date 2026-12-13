@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { assertPackageManagerIdle } from '../../../deploy/ansible/lifecycle.mjs';
 
 /** flock(1) exit status for "another holder" (lifecycle.mjs uses the same value). */
 export const HOST_LOCK_BUSY = 75;
 
 export class HostLockBusy extends Error {
-  constructor() { super('Another Codexia deployment, recovery or infrastructure change holds the host lock'); }
+  constructor() {
+    super('Another Codexia deployment, recovery or infrastructure change holds the host lock');
+  }
 }
 
 const regularPrivate = stat => stat?.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600;
@@ -41,22 +43,36 @@ export const hostLockHeldHere = () => heldHere.size > 0;
 export function acquireHostLock(stateDirectory) {
   const file = hostLockFile(stateDirectory);
   const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
-  const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', String(HOST_LOCK_BUSY), '9'],
-    { stdio: ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), fd] });
+  const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', String(HOST_LOCK_BUSY), '9'], {
+    stdio: ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), fd],
+  });
   if (acquired.status !== 0) {
     fs.closeSync(fd);
     if (acquired.status === HOST_LOCK_BUSY) throw new HostLockBusy();
     throw new Error('Host lock could not be acquired');
   }
-  try { assertPackageManagerIdle(); } catch (error) { fs.closeSync(fd); throw error; }
+  try {
+    assertPackageManagerIdle();
+  } catch (error) {
+    fs.closeSync(fd);
+    throw error;
+  }
   let open = true;
-  const token = Symbol('host-lock'); heldHere.add(token);
+  const token = Symbol('host-lock');
+  heldHere.add(token);
   const lock = Object.freeze({
     file,
     /** stdio for a child that must keep the lock alive after the engine ends. */
     stdio: ['ignore', 'pipe', 'pipe', ...Array(6).fill('ignore'), fd],
     held: () => open,
-    release() { if (open) { open = false; heldHere.delete(token); activeLocks.splice(activeLocks.indexOf(lock), 1); fs.closeSync(fd); } },
+    release() {
+      if (open) {
+        open = false;
+        heldHere.delete(token);
+        activeLocks.splice(activeLocks.indexOf(lock), 1);
+        fs.closeSync(fd);
+      }
+    },
   });
   activeLocks.push(lock);
   return lock;
@@ -65,7 +81,11 @@ export function acquireHostLock(stateDirectory) {
 /** Run one transaction while holding the host lock; the lock is released when it ends, however it ends. */
 export async function withHostLock(stateDirectory, transaction) {
   const lock = acquireHostLock(stateDirectory);
-  try { return await transaction(lock); } finally { lock.release(); }
+  try {
+    return await transaction(lock);
+  } finally {
+    lock.release();
+  }
 }
 
 /** Observation (not a delay): true when nobody holds the host lock right now. */

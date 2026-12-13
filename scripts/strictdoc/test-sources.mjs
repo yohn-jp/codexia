@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from '@babel/parser';
 import traverseModule from '@babel/traverse';
@@ -17,7 +17,7 @@ const traverse = typeof traverseModule === 'function' ? traverseModule : travers
 export function testIdsFromName(name) {
   if (typeof name !== 'string') return [];
   const prefix = name.match(/^(?:\[TEST-(?:[A-Z0-9]+-)+\d{3}\] )+/u)?.[0];
-  return prefix ? [...prefix.matchAll(TEST_PREFIX)].map((match) => match[1]) : [];
+  return prefix ? [...prefix.matchAll(TEST_PREFIX)].map(match => match[1]) : [];
 }
 
 function literalString(node) {
@@ -33,13 +33,14 @@ function staticPropertyName(node) {
     return node.node.computed ? literalString(node.node.property) : node.node.property?.name;
   }
   if (node.isObjectProperty?.()) {
-    return node.node.computed ? literalString(node.node.key) : node.node.key?.name ?? node.node.key?.value;
+    return node.node.computed ? literalString(node.node.key) : (node.node.key?.name ?? node.node.key?.value);
   }
   return undefined;
 }
 
 function requireKind(pathRef) {
-  if (!pathRef?.isCallExpression?.() || !pathRef.get('callee').isIdentifier({ name: 'require' }) || pathRef.scope.getBinding('require')) return undefined;
+  if (!pathRef?.isCallExpression?.() || !pathRef.get('callee').isIdentifier({ name: 'require' }) || pathRef.scope.getBinding('require'))
+    return undefined;
   const kind = RUNNERS.get(literalString(pathRef.node.arguments[0]));
   return kind ? { module: kind } : undefined;
 }
@@ -48,13 +49,19 @@ async function sourceFiles(root) {
   let candidates;
   try {
     const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
-      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
     });
-    candidates = tracked.split('\0').filter(Boolean).filter(isTraceTestSource).map(file => path.resolve(root, file));
+    candidates = tracked
+      .split('\0')
+      .filter(Boolean)
+      .filter(isTraceTestSource)
+      .map(file => path.resolve(root, file));
   } catch {
     candidates = [];
     const excluded = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.next', 'target']);
-    const walk = async (directory) => {
+    const walk = async directory => {
       const entries = await readdir(directory, { withFileTypes: true });
       entries.sort((a, b) => a.name.localeCompare(b.name));
       for (const entry of entries) {
@@ -69,16 +76,24 @@ async function sourceFiles(root) {
   }
   const result = [];
   for (const file of [...new Set(candidates)].sort()) {
-    try { if ((await lstat(file)).isFile()) result.push(file); }
-    catch { /* A tracked file deleted from the worktree is not a source candidate. */ }
+    try {
+      if ((await lstat(file)).isFile()) result.push(file);
+    } catch {
+      /* A tracked file deleted from the worktree is not a source candidate. */
+    }
   }
   return result;
 }
 
 function unwrap(pathRef) {
   let current = pathRef;
-  while (current?.isTSAsExpression?.() || current?.isTSTypeAssertion?.() || current?.isTSNonNullExpression?.() ||
-      current?.isTSInstantiationExpression?.() || current?.isParenthesizedExpression?.()) {
+  while (
+    current?.isTSAsExpression?.() ||
+    current?.isTSTypeAssertion?.() ||
+    current?.isTSNonNullExpression?.() ||
+    current?.isTSInstantiationExpression?.() ||
+    current?.isParenthesizedExpression?.()
+  ) {
     current = current.get('expression');
   }
   return current;
@@ -88,7 +103,7 @@ function makeResolver(importBindings) {
   const cache = new Map();
   const resolving = new Set();
 
-  const resolveBinding = (binding) => {
+  const resolveBinding = binding => {
     if (!binding) return undefined;
     // Babel 8.1.5 marks non-namespace ES import bindings as non-constant (live bindings),
     // so imports are judged by the absence of constant violations instead.
@@ -107,8 +122,13 @@ function makeResolver(importBindings) {
         const module = requireKind(init);
         if (module) {
           const localName = binding.identifier.name;
-          const property = id.get('properties').find(item => item.isObjectProperty() &&
-            (item.get('value').isIdentifier({ name: localName }) || item.get('key').isIdentifier({ name: localName })));
+          const property = id
+            .get('properties')
+            .find(
+              item =>
+                item.isObjectProperty() &&
+                (item.get('value').isIdentifier({ name: localName }) || item.get('key').isIdentifier({ name: localName })),
+            );
           if (property) {
             const imported = staticPropertyName(property);
             if (imported === 'test' || imported === 'it') result = { runner: module.module };
@@ -121,7 +141,7 @@ function makeResolver(importBindings) {
     return result;
   };
 
-  const resolveExpression = (pathRef) => {
+  const resolveExpression = pathRef => {
     const current = unwrap(pathRef);
     if (!current?.node) return undefined;
     if (current.isIdentifier()) return resolveBinding(current.scope.getBinding(current.node.name));
@@ -158,12 +178,18 @@ function importNames(specifierPath) {
 
 async function modulePath(root, fromFile, specifier) {
   const base = path.resolve(path.dirname(fromFile), specifier);
-  const candidates = [base, ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].map(ext => `${base}${ext}`),
-    ...['index.ts', 'index.tsx', 'index.js', 'index.mjs'].map(name => path.join(base, name))];
+  const candidates = [
+    base,
+    ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].map(ext => `${base}${ext}`),
+    ...['index.ts', 'index.tsx', 'index.js', 'index.mjs'].map(name => path.join(base, name)),
+  ];
   for (const candidate of candidates) {
     if (candidate !== root && !candidate.startsWith(`${root}${path.sep}`)) continue;
-    try { if ((await lstat(candidate)).isFile()) return candidate; }
-    catch { /* Try the next standard source extension. */ }
+    try {
+      if ((await lstat(candidate)).isFile()) return candidate;
+    } catch {
+      /* Try the next standard source extension. */
+    }
   }
   return undefined;
 }
@@ -198,7 +224,11 @@ async function prepareBindings(ast, file, root, analyzeFile) {
       if (!binding) continue;
       if (directRunner) {
         if (names.imported === '*' && directRunner === 'node') importBindings.set(binding, { module: directRunner });
-        else if ((names.imported === 'test' || (names.imported === 'it' && directRunner === 'node')) || (names.imported === 'default' && directRunner === 'node')) {
+        else if (
+          names.imported === 'test' ||
+          (names.imported === 'it' && directRunner === 'node') ||
+          (names.imported === 'default' && directRunner === 'node')
+        ) {
           importBindings.set(binding, { runner: directRunner });
         } else if (names.imported === 'default' && directRunner === 'playwright') {
           importBindings.set(binding, { unsupportedDefaultRunner: directRunner });
@@ -259,8 +289,13 @@ async function analyzeFile(file, root, findings, violations, active, cache) {
         if (matches.length === 0 && !name.includes('[TEST-')) return;
         const prefix = matches.map(id => `[${id}] `).join('');
         const occurrences = [...name.matchAll(TEST_PREFIX)].map(match => match[1]);
-        if (matches.length === 0 || occurrences.length !== matches.length || matches.some(id => !TEST_ID.test(id)) ||
-            !name.startsWith(prefix) || new Set(matches).size !== matches.length) {
+        if (
+          matches.length === 0 ||
+          occurrences.length !== matches.length ||
+          matches.some(id => !TEST_ID.test(id)) ||
+          !name.startsWith(prefix) ||
+          new Set(matches).size !== matches.length
+        ) {
           violations.push(`${relativeFile}:${sourcePosition} TEST-ID title must begin with canonical contiguous [TEST-ID] prefixes`);
           return;
         }

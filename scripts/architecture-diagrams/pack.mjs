@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import {
   assertNoPublicSecrets,
   LIKEC4_OPERATIONS_VIEW_ID,
@@ -74,12 +74,24 @@ function likeC4Diagrams(modelSource) {
     const line = lines.findIndex(item => item.trim().startsWith('view ' + viewId + ' {')) + 1;
     assert.ok(line > 0, 'Missing canonical LikeC4 view: ' + viewId);
     return {
-      id, group: 'system', groupLabel, title,
-      designPath: SYSTEM_DESIGN_PATH, designUid: 'ATLAS-DIAGRAM-' + id,
-      sourcePath: LIKEC4_SOURCE_PATH, line, kind: 'LikeC4',
-      screenIds: [], designStatus: null, implementationPaths: [], screenContracts: [],
-      renderer: 'likec4', viewId, artifact: LIKEC4_PUBLIC_BUNDLE,
-      sourceModel: LIKEC4_SOURCE_PATH, sourceModelSha256,
+      id,
+      group: 'system',
+      groupLabel,
+      title,
+      designPath: SYSTEM_DESIGN_PATH,
+      designUid: 'ATLAS-DIAGRAM-' + id,
+      sourcePath: LIKEC4_SOURCE_PATH,
+      line,
+      kind: 'LikeC4',
+      screenIds: [],
+      designStatus: null,
+      implementationPaths: [],
+      screenContracts: [],
+      renderer: 'likec4',
+      viewId,
+      artifact: LIKEC4_PUBLIC_BUNDLE,
+      sourceModel: LIKEC4_SOURCE_PATH,
+      sourceModelSha256,
     };
   });
 }
@@ -87,24 +99,33 @@ function likeC4Diagrams(modelSource) {
 async function mermaidDiagram(root, { id, title, screenIds = [] }, groups, contracts) {
   const group = DIAGRAM_ID.exec(id)?.[1];
   const section = groups[group];
-  assert.ok(section && DESIGN_PATH.test(section.designPath) && typeof section.label === 'string' &&
-    typeof title === 'string' && title.length > 0, 'Invalid architecture diagram entry: ' + id);
+  assert.ok(
+    section && DESIGN_PATH.test(section.designPath) && typeof section.label === 'string' && typeof title === 'string' && title.length > 0,
+    'Invalid architecture diagram entry: ' + id,
+  );
   if (group === 'screen' && screenIds.some(screenId => contracts.get(screenId)?.adoption !== 'adopted')) {
     throw new Error('Non-adopted screen in canonical architecture atlas: ' + id);
   }
   const sourcePath = DIAGRAM_DIRECTORY + '/' + id + '.mmd';
   const source = await readFile(join(root, sourcePath), 'utf8');
-  assert.ok(Buffer.byteLength(source, 'utf8') <= MAX_SOURCE_BYTES,
-    'Oversized diagram: ' + sourcePath);
+  assert.ok(Buffer.byteLength(source, 'utf8') <= MAX_SOURCE_BYTES, 'Oversized diagram: ' + sourcePath);
   assert.match(source, ALLOWED, 'Unexpected diagram type: ' + sourcePath);
   assertNoPublicSecrets([source]);
   return {
-    id, group, groupLabel: section.label, title,
-    designPath: section.designPath, designUid: 'ATLAS-DIAGRAM-' + id,
-    sourcePath, line: 1, kind: source.split(/\s/u, 1)[0], renderer: 'mermaid',
-    screenIds, designStatus: group === 'screen' ? 'ACCEPTED' : null,
+    id,
+    group,
+    groupLabel: section.label,
+    title,
+    designPath: section.designPath,
+    designUid: 'ATLAS-DIAGRAM-' + id,
+    sourcePath,
+    line: 1,
+    kind: source.split(/\s/u, 1)[0],
+    renderer: 'mermaid',
+    screenIds,
+    designStatus: group === 'screen' ? 'ACCEPTED' : null,
     implementationPaths: [...new Set(screenIds.flatMap(screenId => SCREEN_IMPLEMENTATION_PATHS[screenId] ?? []))],
-    screenContracts: screenIds.flatMap(screenId => contracts.has(screenId) ? [{ ...contracts.get(screenId), status: 'ACCEPTED' }] : []),
+    screenContracts: screenIds.flatMap(screenId => (contracts.has(screenId) ? [{ ...contracts.get(screenId), status: 'ACCEPTED' }] : [])),
     image: 'svg/' + id + '.svg',
   };
 }
@@ -126,25 +147,39 @@ export async function createManifest(sha, root = ROOT) {
   const allDiagrams = [...likeC4Diagrams(modelSource), ...mermaid];
   assert.equal(new Set(allDiagrams.map(({ id }) => id)).size, allDiagrams.length, 'Duplicate architecture diagram ID');
   assert.ok(allDiagrams.length >= 40 && allDiagrams.length <= 64, 'Incomplete or excessive architecture diagram catalog');
-  assert.ok(mermaid.some(({ id }) => id === 'system-2'),
-    'Incomplete architecture atlas: system operations Mermaid must remain registered');
-  assert.ok(mermaid.filter(({ group }) => group === 'screen').length >= 23,
-    'Accepted logical screens require their individual state diagrams');
+  assert.ok(
+    mermaid.some(({ id }) => id === 'system-2'),
+    'Incomplete architecture atlas: system operations Mermaid must remain registered',
+  );
+  assert.ok(
+    mermaid.filter(({ group }) => group === 'screen').length >= 23,
+    'Accepted logical screens require their individual state diagrams',
+  );
   for (const group of ['system', 'data', 'user', 'admin', 'screen', 'first', 'update', 'lifecycle']) {
-    assert.ok(allDiagrams.some(diagram => diagram.group === group), 'Missing required diagram group: ' + group);
+    assert.ok(
+      allDiagrams.some(diagram => diagram.group === group),
+      'Missing required diagram group: ' + group,
+    );
   }
   for (const { id } of contracts.values()) {
     if (id === 'OPS-01' || id === 'CFG-01') continue;
-    assert.ok(mermaid.some(({ group, screenIds }) => group === 'screen' && screenIds.includes(id)),
-      'Missing transition diagram for cataloged screen: ' + id);
+    assert.ok(
+      mermaid.some(({ group, screenIds }) => group === 'screen' && screenIds.includes(id)),
+      'Missing transition diagram for cataloged screen: ' + id,
+    );
   }
 
-  const designFiles = new Map(await Promise.all([...new Set(allDiagrams.map(({ designPath }) => designPath))]
-    .map(async path => [path, await readFile(join(root, path), 'utf8')])));
+  const designFiles = new Map(
+    await Promise.all(
+      [...new Set(allDiagrams.map(({ designPath }) => designPath))].map(async path => [path, await readFile(join(root, path), 'utf8')]),
+    ),
+  );
   assertNoPublicSecrets([designFiles.get(SYSTEM_DESIGN_PATH)]);
   for (const { designPath, designUid } of allDiagrams) {
-    assert.ok(designFiles.get(designPath).includes('[ANCHOR: ' + designUid + ']'),
-      'Missing StrictDoc design anchor: ' + designPath + '#' + designUid);
+    assert.ok(
+      designFiles.get(designPath).includes('[ANCHOR: ' + designUid + ']'),
+      'Missing StrictDoc design anchor: ' + designPath + '#' + designUid,
+    );
   }
   return { format: 'codexia-architecture-atlas/v1', sourceSha: sha, diagrams: allDiagrams };
 }
@@ -160,39 +195,49 @@ export async function buildAtlas(siteDir, sha, rendererPath, root = ROOT) {
     await mkdir(likec4Dir, { recursive: true });
     generateLikeC4Webcomponent(join(root, 'docs/architecture/likec4'), join(output, LIKEC4_PUBLIC_BUNDLE));
     const themeConfig = join(stage, 'mermaid-theme.json');
-    await writeFile(themeConfig, JSON.stringify({
-      theme: 'base',
-      themeVariables: {
-        background: '#ffffff',
-        primaryColor: '#dbeafe',
-        primaryTextColor: '#10213e',
-        primaryBorderColor: '#5172a4',
-        secondaryColor: '#e9f2ff',
-        tertiaryColor: '#f1f5f9',
-        lineColor: '#475569',
-        textColor: '#172033',
-        edgeLabelBackground: '#ffffff',
-        clusterBkg: '#f8fafc',
-        clusterBorder: '#71839c',
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '16px',
-      },
-    }));
+    await writeFile(
+      themeConfig,
+      JSON.stringify({
+        theme: 'base',
+        themeVariables: {
+          background: '#ffffff',
+          primaryColor: '#dbeafe',
+          primaryTextColor: '#10213e',
+          primaryBorderColor: '#5172a4',
+          secondaryColor: '#e9f2ff',
+          tertiaryColor: '#f1f5f9',
+          lineColor: '#475569',
+          textColor: '#172033',
+          edgeLabelBackground: '#ffffff',
+          clusterBkg: '#f8fafc',
+          clusterBorder: '#71839c',
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: '16px',
+        },
+      }),
+    );
     const diagrams = manifest.diagrams.filter(diagram => diagram.renderer !== 'likec4');
     const render = promisify(execFile);
     async function renderDiagram(diagram) {
       const input = join(root, diagram.sourcePath);
       const dest = join(output, diagram.image);
       const rendererArgs = ['-i', input, '-o', dest, '-c', themeConfig, '-t', 'base', '-b', 'white'];
-      await render(rendererPath.endsWith('.mjs') ? process.execPath : rendererPath,
-        rendererPath.endsWith('.mjs') ? [rendererPath, ...rendererArgs] : rendererArgs, {
-        timeout: 90000, maxBuffer: 2 * 1024 * 1024,
-      });
+      await render(
+        rendererPath.endsWith('.mjs') ? process.execPath : rendererPath,
+        rendererPath.endsWith('.mjs') ? [rendererPath, ...rendererArgs] : rendererArgs,
+        {
+          timeout: 90000,
+          maxBuffer: 2 * 1024 * 1024,
+        },
+      );
       const rendered = await readFile(dest);
-      assert.ok(rendered.length > 100 && rendered.length <= MAX_SVG_BYTES &&
-        /<svg(?:\s|>)/u.test(rendered.toString('utf8', 0, 2048)) &&
-        /<\/svg>/u.test(rendered.toString('utf8', Math.max(0, rendered.length - 2048))),
-        'Mermaid CLI did not produce a valid SVG: ' + diagram.id);
+      assert.ok(
+        rendered.length > 100 &&
+          rendered.length <= MAX_SVG_BYTES &&
+          /<svg(?:\s|>)/u.test(rendered.toString('utf8', 0, 2048)) &&
+          /<\/svg>/u.test(rendered.toString('utf8', Math.max(0, rendered.length - 2048))),
+        'Mermaid CLI did not produce a valid SVG: ' + diagram.id,
+      );
     }
     // Settle both child processes before removing their shared configuration.
     for (let index = 0; index < diagrams.length; index += 2) {
@@ -217,6 +262,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     buildAtlas(process.argv[2], process.argv[3], process.argv[4])
       .then(result => console.log(JSON.stringify(result)))
-      .catch(error => { console.error(error); process.exitCode = 1; });
+      .catch(error => {
+        console.error(error);
+        process.exitCode = 1;
+      });
   }
 }

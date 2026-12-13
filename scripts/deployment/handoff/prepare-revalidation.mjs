@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
-import { assertTrustedBackendPublicationRun } from './verify-push.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
-
 import { actionsRepository } from '../../github/repository.mjs';
+import { assertTrustedBackendPublicationRun } from './verify-push.mjs';
+
 const sha = /^[a-f0-9]{40}$/u;
 
 async function readPublisherRun(context, id, token, fetchImpl = fetch) {
@@ -35,12 +35,16 @@ export async function resolveManualPublisherRun({ env, checkoutSha, fetchImpl = 
   const token = env.GH_TOKEN || env.GITHUB_TOKEN;
   assert.ok(typeof token === 'string' && token.length > 0, 'Actions read token is required');
   const run = await readPublisherRun(context, id, token, fetchImpl);
-  assertTrustedBackendPublicationRun(run, {
-    id,
-    attempt: run.run_attempt,
-    runNumber: run.run_number,
-    headSha: env.CODEXIA_PUBLISHER_SHA,
-  }, context);
+  assertTrustedBackendPublicationRun(
+    run,
+    {
+      id,
+      attempt: run.run_attempt,
+      runNumber: run.run_number,
+      headSha: env.CODEXIA_PUBLISHER_SHA,
+    },
+    context,
+  );
   return {
     id: run.id,
     run_attempt: run.run_attempt,

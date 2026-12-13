@@ -1,13 +1,16 @@
-import { counts, gitCommands, startLockSampler } from './instrument-node.mjs';
-import { hashTree, io } from './common.mjs';
-import { postgresFixture } from './postgres-fixture.mjs';
+// Install the benchmark-process instrumentation before any other import can load its targets.
+import './instrument-node.mjs';
+
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { createServer } from '../../packages/api/dist/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.ts';
 import { buildAuthorBrowserAssets } from '../../tests/e2e/author-oauth-server.ts';
-import { tmpdir } from 'node:os';
-import { performance } from 'node:perf_hooks';
-import { resolve, join } from 'node:path';
+import { hashTree, io } from './common.mjs';
+import { counts, gitCommands, startLockSampler } from './instrument-node.mjs';
+import { postgresFixture } from './postgres-fixture.mjs';
 
 const requests = [];
 let fixture, lockSampler, author, assets;
@@ -22,16 +25,37 @@ function observeRequests(server) {
     };
     const write = response.write;
     const end = response.end;
-    response.write = function(chunk, ...args) { addBytes(chunk); return Reflect.apply(write, this, [chunk, ...args]); };
-    response.end = function(chunk, ...args) { addBytes(chunk); return Reflect.apply(end, this, [chunk, ...args]); };
-    response.once('finish', () => requests.push({ method: request.method, path: request.url.split('?')[0],
-      startMs: at, ms: performance.now() - at, status: response.statusCode, responseBytes }));
+    response.write = function (chunk, ...args) {
+      addBytes(chunk);
+      return Reflect.apply(write, this, [chunk, ...args]);
+    };
+    response.end = function (chunk, ...args) {
+      addBytes(chunk);
+      return Reflect.apply(end, this, [chunk, ...args]);
+    };
+    response.once('finish', () =>
+      requests.push({
+        method: request.method,
+        path: request.url.split('?')[0],
+        startMs: at,
+        ms: performance.now() - at,
+        status: response.statusCode,
+        responseBytes,
+      }),
+    );
   });
 }
 
 function snapshot() {
-  return { requests: [...requests], counts: { ...counts }, gitCommands: [...gitCommands],
-    cpu: process.cpuUsage(), memory: process.memoryUsage(), usage: process.resourceUsage(), io: null };
+  return {
+    requests: [...requests],
+    counts: { ...counts },
+    gitCommands: [...gitCommands],
+    cpu: process.cpuUsage(),
+    memory: process.memoryUsage(),
+    usage: process.resourceUsage(),
+    io: null,
+  };
 }
 
 async function shutdown() {
@@ -41,9 +65,12 @@ async function shutdown() {
     await author?.close();
   } finally {
     const results = await Promise.allSettled([
-      lockSampler?.stop(), fixture?.persistence.close(), assets && rm(assets, { recursive: true, force: true }),
+      lockSampler?.stop(),
+      fixture?.persistence.close(),
+      assets && rm(assets, { recursive: true, force: true }),
     ]);
     const failure = results.find(result => result.status === 'rejected');
+    // biome-ignore lint/correctness/noUnsafeFinally: Cleanup failure must fail the benchmark even when server closure also fails.
     if (failure) throw failure.reason;
   }
 }
@@ -72,13 +99,30 @@ try {
   buildAuthorBrowserAssets('core', assets);
   const browserAssetBuildMs = performance.now() - buildStart;
   const { files, sha256 } = await hashTree(assets);
-  const sceneSummaries = fixture.sceneRecords.map(row => ({ id: row.document.id, title: row.title,
-    revisionId: row.revision.id, bytes: Buffer.byteLength(row.revision.markdown) }));
-  process.send({ ready: true, origin: author.apiOrigin, ownerSessionCookie: author.ownerSessionCookie(), startupMs: buildStart - serverStart,
-    authFixtureSetupMs: serverStart - authStart, browserAssetBuildMs, browserAssets: { files, sha256 },
-    fixtureSetupMs: fixture.setupMs, profile: dataset.datasetId,
-    fixture: { project: { id: fixture.project.id, title: fixture.project.title }, scenes: sceneSummaries,
-      persisted: fixture.inventory, database: fixture.database, knowledgeSeed: fixture.knowledgeSeed ?? null } });
+  const sceneSummaries = fixture.sceneRecords.map(row => ({
+    id: row.document.id,
+    title: row.title,
+    revisionId: row.revision.id,
+    bytes: Buffer.byteLength(row.revision.markdown),
+  }));
+  process.send({
+    ready: true,
+    origin: author.apiOrigin,
+    ownerSessionCookie: author.ownerSessionCookie(),
+    startupMs: buildStart - serverStart,
+    authFixtureSetupMs: serverStart - authStart,
+    browserAssetBuildMs,
+    browserAssets: { files, sha256 },
+    fixtureSetupMs: fixture.setupMs,
+    profile: dataset.datasetId,
+    fixture: {
+      project: { id: fixture.project.id, title: fixture.project.title },
+      scenes: sceneSummaries,
+      persisted: fixture.inventory,
+      database: fixture.database,
+      knowledgeSeed: fixture.knowledgeSeed ?? null,
+    },
+  });
 } catch (error) {
   process.send({ ready: false, error: error.stack ?? error.message });
   await shutdown().catch(() => undefined);
@@ -91,8 +135,15 @@ process.on('message', async message => {
     process.send({ ...snapshot(), io: await io(), lockWaitSamplingIntervalMs: lockSampler.intervalMs });
   }
   if (message === 'stop') {
-    try { await shutdown(); process.exit(0); }
-    catch (error) { process.send({ stopped: false, error: error.message }); process.exitCode = 1; }
+    try {
+      await shutdown();
+      process.exit(0);
+    } catch (error) {
+      process.send({ stopped: false, error: error.message });
+      process.exitCode = 1;
+    }
   }
 });
-process.on('disconnect', () => { void shutdown().catch(() => undefined); });
+process.on('disconnect', () => {
+  void shutdown().catch(() => undefined);
+});

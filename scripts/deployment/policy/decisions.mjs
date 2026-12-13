@@ -20,51 +20,81 @@ function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
 }
 function record(value, fields) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) &&
-    Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key));
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === fields.length &&
+    fields.every(key => Object.hasOwn(value, key))
+  );
 }
 export function validAxes(state) {
   return record(state, axes) && axes.every(key => STATES[key].includes(state[key]));
 }
 
-
 // Ordered lifecycle decision table. Admission evidence and change details are
 // checked separately; no R0 result confers permission to mutate.
 export function selectRoute(state, intent, frontendAdmission, bootstrapResume = false, restored = false, infrastructurePending = false) {
-  requireCondition(validAxes(state) && intents.includes(intent) &&
-    ['allowed', 'denied', 'not-applicable', 'unknown'].includes(frontendAdmission),
-  'Invalid normalized deployment observation');
+  requireCondition(
+    validAxes(state) && intents.includes(intent) && ['allowed', 'denied', 'not-applicable', 'unknown'].includes(frontendAdmission),
+    'Invalid normalized deployment observation',
+  );
   const { M, H, D, A, B, F, T } = state;
   if (M !== 'ready' || T === 'unknown') return 'R0';
   // An interrupted approved schema change keeps publication closed and the writer stopped. Its residual change is planned and
   // approved again on the ordinary update path; every other interrupted transaction still needs protected recovery.
   if (T === 'held') {
-    return intent === 'update' && B === 'held' && H === 'ready' && D === 'compatible' && A === 'ready' && F === 'compatible' &&
-      frontendAdmission === 'allowed' && !axes.some(key => state[key] === 'unknown') ? 'R8' : 'R0';
+    return intent === 'update' &&
+      B === 'held' &&
+      H === 'ready' &&
+      D === 'compatible' &&
+      A === 'ready' &&
+      F === 'compatible' &&
+      frontendAdmission === 'allowed' &&
+      !axes.some(key => state[key] === 'unknown')
+      ? 'R8'
+      : 'R0';
   }
   if (T !== 'none') return 'R1';
   if (D === 'lost') return intent === 'restore' ? 'R2' : 'R0';
   if (axes.some(key => state[key] === 'unknown')) return 'R0';
   if (B === 'held') return 'R0';
   if (intent === 'restore') {
-    return restored && H === 'ready' && D === 'compatible' && A === 'ready' &&
-      B === 'absent' && F === 'compatible' ? 'R3' : 'R0';
+    return restored && H === 'ready' && D === 'compatible' && A === 'ready' && B === 'absent' && F === 'compatible' ? 'R3' : 'R0';
   }
   // A positively absent database has no prior schema or owner to migrate.
-  if (intent === 'install' && D === 'absent' && A === 'absent' &&
-      ['ready', 'partial'].includes(H) && ['absent', 'fault'].includes(B) && F !== 'fault') return 'R4';
+  if (
+    intent === 'install' &&
+    D === 'absent' &&
+    A === 'absent' &&
+    ['ready', 'partial'].includes(H) &&
+    ['absent', 'fault'].includes(B) &&
+    F !== 'fault'
+  )
+    return 'R4';
   if (H === 'absent' && (['compatible', 'incompatible'].includes(D) || B !== 'absent')) return 'R0';
   // A clean database cannot substantiate an existing installed writer or owner.
-  if (['absent', 'pristine'].includes(D) &&
-      (['ready', 'legacy', 'unprepared'].includes(A) || ['setup', 'compatible', 'incompatible'].includes(B))) return 'R0';
+  if (
+    ['absent', 'pristine'].includes(D) &&
+    (['ready', 'legacy', 'unprepared'].includes(A) || ['setup', 'compatible', 'incompatible'].includes(B))
+  )
+    return 'R0';
   if (['compatible', 'incompatible'].includes(B) && ['absent', 'pending', 'unprepared'].includes(A)) return 'R0';
   if (D === 'incompatible' || ['legacy', 'incompatible'].includes(A) || B === 'incompatible') return 'R0';
   if (H === 'drift' || A === 'recovery' || B === 'fault' || F === 'fault') return 'R3';
-  if (bootstrapResume && intent === 'install' && ['ready', 'partial'].includes(H) && D === 'compatible' &&
-      A === 'absent' && B === 'absent') return 'R4';
+  if (bootstrapResume && intent === 'install' && ['ready', 'partial'].includes(H) && D === 'compatible' && A === 'absent' && B === 'absent')
+    return 'R4';
   // Preflight verified the initial base and found remaining protected-publication work.
-  if (infrastructurePending && intent === 'install' && H === 'ready' && D === 'compatible' &&
-      A === 'pending' && B === 'absent' && F === 'absent') return 'R4';
+  if (
+    infrastructurePending &&
+    intent === 'install' &&
+    H === 'ready' &&
+    D === 'compatible' &&
+    A === 'pending' &&
+    B === 'absent' &&
+    F === 'absent'
+  )
+    return 'R4';
   if (['absent', 'partial'].includes(H) || ['absent', 'pristine'].includes(D) || A === 'absent') {
     if (!['install', 'adopt'].includes(intent)) return 'R0';
     if (intent === 'adopt' && ['absent', 'pristine'].includes(D)) return 'R0';
@@ -74,8 +104,7 @@ export function selectRoute(state, intent, frontendAdmission, bootstrapResume = 
     return 'R4';
   }
   if (['pending', 'unprepared'].includes(A) || B === 'setup') {
-    return intent === 'install' && ['pending', 'unprepared'].includes(A) &&
-      ['absent', 'setup'].includes(B) ? 'R5' : 'R0';
+    return intent === 'install' && ['pending', 'unprepared'].includes(A) && ['absent', 'setup'].includes(B) ? 'R5' : 'R0';
   }
   if (A !== 'ready' || H !== 'ready' || D !== 'compatible') return 'R0';
   if (B === 'absent') return ['install', 'adopt'].includes(intent) && F === 'compatible' ? 'R6' : 'R0';
@@ -95,8 +124,10 @@ export function bootstrapDecision({ mode, plan, initializeDatabase = false, resu
   assert.equal(plan.candidateRoute, route, 'Observed deployment route does not admit this operation');
   const grants = route === 'R4' ? ['bootstrap'] : ['owner-enrollment'];
   if (resumeAuthOnly) {
-    assert.ok(route === 'R4' && plan.observation.bootstrapResume && !initializeDatabase,
-      'Auth-only continuation requires the verified R4 checkpoint and no database initialization request');
+    assert.ok(
+      route === 'R4' && plan.observation.bootstrapResume && !initializeDatabase,
+      'Auth-only continuation requires the verified R4 checkpoint and no database initialization request',
+    );
   }
   if (initializeDatabase || resumeAuthOnly) {
     assert.equal(route, 'R4', 'Only bootstrap can authorize database initialization or continuation');
@@ -109,13 +140,26 @@ export function bootstrapDecision({ mode, plan, initializeDatabase = false, resu
 export function assertOwnerSetupState(state, mode) {
   const expected = mode === 'prepare-activation' ? 'unprepared' : 'pending';
   assert.equal(state.A, expected, 'Observed owner state does not admit this operation');
-  assert.ok(state.H === 'ready' && state.D === 'compatible' && ['absent', 'setup'].includes(state.B),
-    'Owner operation requires a ready host, compatible database and no ordinary API writer');
+  assert.ok(
+    state.H === 'ready' && state.D === 'compatible' && ['absent', 'setup'].includes(state.B),
+    'Owner operation requires a ready host, compatible database and no ordinary API writer',
+  );
 }
 
-export function assertDeploymentCompatibility({ candidate, installed, candidateImage, installedImage, deployedUiEpoch, schemaChangeApproved = false }) {
-  if (!Number.isSafeInteger(deployedUiEpoch) || deployedUiEpoch <= 0 ||
-      installed.apiEpoch !== deployedUiEpoch || candidate.apiEpoch !== deployedUiEpoch) {
+export function assertDeploymentCompatibility({
+  candidate,
+  installed,
+  candidateImage,
+  installedImage,
+  deployedUiEpoch,
+  schemaChangeApproved = false,
+}) {
+  if (
+    !Number.isSafeInteger(deployedUiEpoch) ||
+    deployedUiEpoch <= 0 ||
+    installed.apiEpoch !== deployedUiEpoch ||
+    candidate.apiEpoch !== deployedUiEpoch
+  ) {
     throw new Error('Push deployment frontend/API epoch mismatch');
   }
   if (candidate.profile !== installed.profile || candidate.platform !== installed.platform) {

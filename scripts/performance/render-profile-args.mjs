@@ -3,7 +3,10 @@ export function parseRenderProfileArgs(args) {
   const positional = [];
   let runs = 1;
   for (let index = 0; index < args.length; index++) {
-    if (args[index] !== '--runs') { positional.push(args[index]); continue; }
+    if (args[index] !== '--runs') {
+      positional.push(args[index]);
+      continue;
+    }
     const value = args[++index];
     if (!/^[1-9][0-9]*$/u.test(value ?? '')) throw new Error('--runs requires a positive integer');
     runs = Number(value);

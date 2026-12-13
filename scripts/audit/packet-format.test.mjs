@@ -1,26 +1,47 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { test } from 'node:test';
 import { codeFence, numberedSource, renderReviewPacket } from './packet-format.mjs';
 
 const sha256 = s => createHash('sha256').update(s).digest('hex');
-const preview = { reviewable_count: 2, excluded_count: 1,
+const preview = {
+  reviewable_count: 2,
+  excluded_count: 1,
   reviewable_files: [{ path: 'src/a.ts' }, { path: 'src/b.ts' }],
-  excluded_files: [{ path: 'private/data.md', exclude_reason: 'security' }] };
+  excluded_files: [{ path: 'private/data.md', exclude_reason: 'security' }],
+};
 function fixture() {
   const text = 'Review ownership and error handling. Do not invent missing dependencies.';
   return {
-    base: 'a'.repeat(40), head: 'b'.repeat(40), mergeBase: 'c'.repeat(40), ocrVersion: '1.13.13', preview,
+    base: 'a'.repeat(40),
+    head: 'b'.repeat(40),
+    mergeBase: 'c'.repeat(40),
+    ocrVersion: '1.13.13',
+    preview,
     files: [
-      { path: 'src/a.ts', status: 'modified', insertions: 2, deletions: 1, preimage: 'verified',
+      {
+        path: 'src/a.ts',
+        status: 'modified',
+        insertions: 2,
+        deletions: 1,
+        preimage: 'verified',
         rule: { text, source: 'custom', pattern: '*' },
         patch: 'diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1,2 @@\n+x = "```"\n',
-        source: 'const a = "```";\n# Full file at head\n' },
-      { path: 'src/b.ts', status: 'added', insertions: 1, deletions: 0, preimage: 'none',
+        source: 'const a = "```";\n# Full file at head\n',
+      },
+      {
+        path: 'src/b.ts',
+        status: 'added',
+        insertions: 1,
+        deletions: 0,
+        preimage: 'none',
         rule: { text, source: 'custom', pattern: '*' },
         patch: 'diff --git a/src/b.ts b/src/b.ts\n@@ -0,0 +1 @@\n+const b = 2;\n',
-        source: 'const b = 2;\n' },
-    ], skipped: [], guidance: [{ path: 'AGENTS.md', content: '# Canonical context\nDo not rewrite core.\n' }],
+        source: 'const b = 2;\n',
+      },
+    ],
+    skipped: [],
+    guidance: [{ path: 'AGENTS.md', content: '# Canonical context\nDo not rewrite core.\n' }],
   };
 }
 
@@ -28,9 +49,13 @@ test('full packet has consistent headings, numbered sources, deduplicated rules,
   const fixtureArgs = fixture();
   const { content, packetId, contentSha256, ruleCount } = renderReviewPacket(fixtureArgs);
   assert.equal(ruleCount, 1);
-  let inFence = false, roots = 0;
+  let inFence = false,
+    roots = 0;
   for (const line of content.split('\n')) {
-    if (/^`{3,}/u.test(line)) { inFence = !inFence; continue; }
+    if (/^`{3,}/u.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
     if (!inFence && line.startsWith('# ')) roots++;
   }
   assert.equal(roots, 1, 'single root heading outside code fences');
@@ -93,7 +118,7 @@ test('partial coverage and OCR exclusions cannot be presented as complete', () =
 });
 
 test('large markdown with many separate backtick runs does not exhaust call stack', () => {
-  const raw = ('`backtick`\n').repeat(120000);
+  const raw = '`backtick`\n'.repeat(120000);
   const result = codeFence(raw, 'markdown');
   assert.ok(result.startsWith('```markdown\n'));
   assert.ok(result.endsWith('\n```'));

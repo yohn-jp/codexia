@@ -26,14 +26,24 @@ function volume(name) {
   return { name: data.Name, mountpoint: data.Mountpoint, createdAt: data.CreatedAt };
 }
 function hash(relative) {
-  return createHash('sha256').update(readFileSync(join(home, relative))).digest('hex');
+  return createHash('sha256')
+    .update(readFileSync(join(home, relative)))
+    .digest('hex');
 }
 function database(query) {
-  return run(podman, [
-    'exec', 'codexia-db', 'sh', '-ec',
-    'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "$1"',
-    'sh', query,
-  ], 'PostgreSQL sentinel');
+  return run(
+    podman,
+    [
+      'exec',
+      'codexia-db',
+      'sh',
+      '-ec',
+      'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "$1"',
+      'sh',
+      query,
+    ],
+    'PostgreSQL sentinel',
+  );
 }
 
 const api = inspect('codexia-api');

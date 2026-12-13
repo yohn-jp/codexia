@@ -9,17 +9,23 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { assertSyntheticSamples } from './k6-evidence.mjs';
-import { fixtureOrigin } from './k6-target.mjs';
 import { startFixture } from './k6-fixture.mjs';
+import { fixtureOrigin } from './k6-target.mjs';
 
 test('accepts only a numeric loopback HTTP origin with an explicit port', () => {
   assert.equal(fixtureOrigin('http://127.0.0.1:12345'), 'http://127.0.0.1:12345');
   for (const invalid of [
-    undefined, 'http://localhost:12345', 'http://127.1:12345',
-    'http://127.0.0.1:0', 'http://127.0.0.1:65536',
-    'https://127.0.0.1:12345', 'http://127.0.0.1:12345/',
-    'http://127.0.0.1:12345@host.invalid', 'http://127.0.0.1:12345?next=elsewhere',
-  ]) assert.throws(() => fixtureOrigin(invalid), /loopback/);
+    undefined,
+    'http://localhost:12345',
+    'http://127.1:12345',
+    'http://127.0.0.1:0',
+    'http://127.0.0.1:65536',
+    'https://127.0.0.1:12345',
+    'http://127.0.0.1:12345/',
+    'http://127.0.0.1:12345@host.invalid',
+    'http://127.0.0.1:12345?next=elsewhere',
+  ])
+    assert.throws(() => fixtureOrigin(invalid), /loopback/);
 });
 
 test('only serves the synthetic workload with the per-run token', async () => {
@@ -52,11 +58,11 @@ test('k6 evidence requires matching summary and raw samples for all fixture metr
     fixture_stream_ms: { count: 2 },
     fixture_stream_first_byte_ms: { count: 2 },
   };
-  const points = Object.keys(metrics).filter(name => name !== 'iterations').flatMap(metric =>
-    [0, 1].map(value => ({ type: 'Point', metric, data: { value } })));
+  const points = Object.keys(metrics)
+    .filter(name => name !== 'iterations')
+    .flatMap(metric => [0, 1].map(value => ({ type: 'Point', metric, data: { value } })));
   const writeSummary = () => writeFile(join(output, 'k6-summary.json'), JSON.stringify({ metrics }));
-  const writePoints = entries => writeFile(join(output, 'k6-samples.jsonl'),
-    entries.map(entry => JSON.stringify(entry) + '\n').join(''));
+  const writePoints = entries => writeFile(join(output, 'k6-samples.jsonl'), entries.map(entry => JSON.stringify(entry) + '\n').join(''));
 
   await writeSummary();
   await writePoints(points);
@@ -84,24 +90,26 @@ const exec = promisify(execFile);
 test('real k6 fails the smoke when the fixture body does not match', { skip: !k6Binary }, async () => {
   const fixture = await startFixture(async () => 'Wrong synthetic body');
   try {
-    await assert.rejects(exec(k6Binary, ['run', '--quiet', '--include-system-env-vars',
-      fileURLToPath(new URL('./k6-scenarios.js', import.meta.url))], {
-      timeout: 10_000,
-      env: {
-        PATH: process.env.PATH,
-        K6_NO_USAGE_REPORT: 'true',
-        CODEXIA_K6_ORIGIN: fixture.origin,
-        CODEXIA_K6_TOKEN: fixture.token,
-        CODEXIA_K6_PROFILE: 'smoke',
-        CODEXIA_K6_SCENE_SHA256: createHash('sha256').update('Expected synthetic body').digest('hex'),
+    await assert.rejects(
+      exec(k6Binary, ['run', '--quiet', '--include-system-env-vars', fileURLToPath(new URL('./k6-scenarios.js', import.meta.url))], {
+        timeout: 10_000,
+        env: {
+          PATH: process.env.PATH,
+          K6_NO_USAGE_REPORT: 'true',
+          CODEXIA_K6_ORIGIN: fixture.origin,
+          CODEXIA_K6_TOKEN: fixture.token,
+          CODEXIA_K6_PROFILE: 'smoke',
+          CODEXIA_K6_SCENE_SHA256: createHash('sha256').update('Expected synthetic body').digest('hex'),
+        },
+      }),
+      error => {
+        assert.equal(error.code, 99, error.stderr);
+        assert.match(error.stderr, /thresholds on metrics 'checks' have been crossed/u);
+        assert.match(error.stdout, /finite event stream completes/u);
+        assert.doesNotMatch(error.stdout, /fixture_scene_ms/u);
+        return true;
       },
-    }), error => {
-      assert.equal(error.code, 99, error.stderr);
-      assert.match(error.stderr, /thresholds on metrics 'checks' have been crossed/u);
-      assert.match(error.stdout, /finite event stream completes/u);
-      assert.doesNotMatch(error.stdout, /fixture_scene_ms/u);
-      return true;
-    });
+    );
   } finally {
     const closed = once(fixture.server, 'close');
     fixture.server.close();

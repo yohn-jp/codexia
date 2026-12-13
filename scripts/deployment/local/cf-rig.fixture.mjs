@@ -3,18 +3,19 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { main } from './bootstrap.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
+import { main } from './bootstrap.mjs';
+import { catalogWithDecoys } from './cf-catalog.fixture.mjs';
 import { CF_PINNED_VERSION, loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareSession } from './cloudflare-session.mjs';
-import { catalogWithDecoys } from './cf-catalog.fixture.mjs';
-import { CREDENTIAL_PARENT, createCredentialStore } from './credential-store.mjs';
 import { scriptedHost } from './credential-store.fixture.mjs';
+import { CREDENTIAL_PARENT, createCredentialStore } from './credential-store.mjs';
 
 // Rig for tests that drive the real `main` with a scripted cf: real session, real cf runtime and real credential store. Only the external boundaries are
 // replaced: the cf and npm executables (scripted, gate files let the test hold a command at a chosen point), the terminal
 // approver, and the deployment transaction's process (a real child process held by the test).
-const ACCOUNT = 'a'.repeat(32); const ZONE = 'b'.repeat(32);
+const ACCOUNT = 'a'.repeat(32);
+const ZONE = 'b'.repeat(32);
 export const catalog = catalogWithDecoys;
 
 const fakeCf = ctl => `#!/usr/bin/env node
@@ -99,12 +100,28 @@ if (cmd === 'ci') {
 `;
 
 const dirs = [];
-export const cleanupRigs = () => { while (dirs.length) fs.rmSync(dirs.pop(), { recursive: true, force: true }); };
-const scratches = () => fs.readdirSync(os.tmpdir()).filter(name => name.startsWith('codexia-local-')).sort();
-const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+export const cleanupRigs = () => {
+  while (dirs.length) fs.rmSync(dirs.pop(), { recursive: true, force: true });
+};
+const scratches = () =>
+  fs
+    .readdirSync(os.tmpdir())
+    .filter(name => name.startsWith('codexia-local-'))
+    .sort();
+const alive = pid => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 export const waitFor = async (file, ms = 20_000, diagnose = () => '') => {
   const deadline = Date.now() + ms;
-  while (!fs.existsSync(file)) { assert.ok(Date.now() < deadline, `timed out waiting for ${file}: ${diagnose()}`); await new Promise(resolve => setTimeout(resolve, 10)); }
+  while (!fs.existsSync(file)) {
+    assert.ok(Date.now() < deadline, `timed out waiting for ${file}: ${diagnose()}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
 };
 
 export function rig({ holds = [], command = 'plan', approver, seamOverrides = () => ({}) } = {}) {
@@ -114,34 +131,60 @@ export function rig({ holds = [], command = 'plan', approver, seamOverrides = ()
   // The scratch directory of this run lives under its own TMPDIR, so concurrent test files cannot disturb the leak check.
   const previousTmp = process.env.TMPDIR;
   process.env.TMPDIR = root;
-  const ctl = path.join(root, 'ctl'); fs.mkdirSync(ctl);
-  const xdg = path.join(root, 'xdg'); fs.mkdirSync(xdg, { mode: 0o700 });
-  const npmCli = path.join(root, 'fake-npm.mjs'); fs.writeFileSync(npmCli, fakeNpm(ctl));
+  const ctl = path.join(root, 'ctl');
+  fs.mkdirSync(ctl);
+  const xdg = path.join(root, 'xdg');
+  fs.mkdirSync(xdg, { mode: 0o700 });
+  const npmCli = path.join(root, 'fake-npm.mjs');
+  fs.writeFileSync(npmCli, fakeNpm(ctl));
   for (const hold of holds) fs.writeFileSync(path.join(ctl, `hold-${hold}`), '');
   const approvals = [];
   const children = [];
-  const terminal = approver ?? (async request => { approvals.push(request.id); return true; });
-  const seams = { ...f.seams,
+  const terminal =
+    approver ??
+    (async request => {
+      approvals.push(request.id);
+      return true;
+    });
+  const seams = {
+    ...f.seams,
     loadCfApproval: loadCfApproval,
-    createCredentialStore: options => createCredentialStore({ env: { XDG_RUNTIME_DIR: xdg }, fs: scriptedHost(xdg), notice: options.notice }),
+    createCredentialStore: options =>
+      createCredentialStore({ env: { XDG_RUNTIME_DIR: xdg }, fs: scriptedHost(xdg), notice: options.notice }),
     prepareCfRuntime: input => prepareCfRuntime({ ...input, npmCli }),
     createCloudflareSession: options => createCloudflareSession({ ...options, canDisplayDeviceCode: true }),
-    createTerminalApprover: () => async request => { approvals.push(request.id); return terminal(request); },
-    createTerminalSelector: () => async request => { approvals.push(request.id); return request.candidates[0] ?? null; },
+    createTerminalApprover: () => async request => {
+      approvals.push(request.id);
+      return terminal(request);
+    },
+    createTerminalSelector: () => async request => {
+      approvals.push(request.id);
+      return request.candidates[0] ?? null;
+    },
     // The deployment transaction's process boundary: a real child the test holds until it releases it.
     runDeployment: async () => {
-      const holder = "const fs=require('fs');const [started,release]=process.argv.slice(1);fs.writeFileSync(started,String(process.pid));const t=setInterval(()=>{if(fs.existsSync(release)){clearInterval(t);process.exit(0)}},10)";
-      const child = spawn(process.execPath, ['-e', holder, path.join(ctl, 'deploy-started'), path.join(ctl, 'deploy-release')], { stdio: 'ignore' });
+      const holder =
+        "const fs=require('fs');const [started,release]=process.argv.slice(1);fs.writeFileSync(started,String(process.pid));const t=setInterval(()=>{if(fs.existsSync(release)){clearInterval(t);process.exit(0)}},10)";
+      const child = spawn(process.execPath, ['-e', holder, path.join(ctl, 'deploy-started'), path.join(ctl, 'deploy-release')], {
+        stdio: 'ignore',
+      });
       children.push(child);
       await new Promise(resolve => child.on('close', resolve));
       fs.appendFileSync(path.join(ctl, 'events.log'), 'deployment-finished\n');
       return { verdict: 'VERIFIED', phases: { 'host-config': 'VERIFIED' }, errors: {} };
     },
-    ...seamOverrides({ ctl }) };
+    ...seamOverrides({ ctl }),
+  };
   const baseFlags = flags.filter(flag => flag !== '--non-interactive');
   const lines = [];
-  const events = () => (fs.existsSync(path.join(ctl, 'events.log')) ? fs.readFileSync(path.join(ctl, 'events.log'), 'utf8').split('\n').filter(Boolean) : []);
-  const baseline = { scratch: scratches(), term: process.listenerCount('SIGTERM'), int: process.listenerCount('SIGINT'), hup: process.listenerCount('SIGHUP') };
+  const events = () =>
+    fs.existsSync(path.join(ctl, 'events.log')) ? fs.readFileSync(path.join(ctl, 'events.log'), 'utf8').split('\n').filter(Boolean) : [];
+  const baseline = {
+    scratch: scratches(),
+    term: process.listenerCount('SIGTERM'),
+    int: process.listenerCount('SIGINT'),
+    hup: process.listenerCount('SIGHUP'),
+  };
   const start = () => main([command, ...baseFlags, '--service-home', f.home], { stdout: { write: line => lines.push(line) } }, seams);
   const liveChildren = () => {
     const pidDir = path.join(ctl, 'pids');
@@ -160,10 +203,27 @@ export function rig({ holds = [], command = 'plan', approver, seamOverrides = ()
     assert.equal(process.listenerCount('SIGINT'), baseline.int);
     assert.equal(process.listenerCount('SIGHUP'), baseline.hup);
     const tokens = fs.existsSync(path.join(ctl, 'tokens.json')) ? JSON.parse(fs.readFileSync(path.join(ctl, 'tokens.json'), 'utf8')) : [];
-    assert.ok(tokens.every(token => token.status === 'deleted'), 'every issued token is revoked');
+    assert.ok(
+      tokens.every(token => token.status === 'deleted'),
+      'every issued token is revoked',
+    );
   };
-  return { f, ctl, xdg, events, lines, approvals, start, assertShutdown, ctlFile: name => path.join(ctl, name), release: name => fs.writeFileSync(path.join(ctl, `${name}-release`), ''),
-    cleanup: () => { if (previousTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previousTmp; f.cleanup(); } };
+  return {
+    f,
+    ctl,
+    xdg,
+    events,
+    lines,
+    approvals,
+    start,
+    assertShutdown,
+    ctlFile: name => path.join(ctl, name),
+    release: name => fs.writeFileSync(path.join(ctl, `${name}-release`), ''),
+    cleanup: () => {
+      if (previousTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previousTmp;
+      f.cleanup();
+    },
+  };
 }
 export const index = (events, pattern) => events.findIndex(event => pattern.test(event));
-

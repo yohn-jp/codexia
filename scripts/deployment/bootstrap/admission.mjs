@@ -2,17 +2,27 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
+import { assertOwnerSetupState, bootstrapDecision } from '../policy/decisions.mjs';
 import { assertDeploymentPlanApproval, assertFreshObservationTime } from '../preflight/plan.mjs';
-import { bootstrapDecision, assertOwnerSetupState } from '../policy/decisions.mjs';
 
 const stages = ['host', 'secrets', 'base', 'auth-runtime'];
 
-export function admitBootstrap({ mode, plan, planSha256, current, topology,
-  initializeDatabase = false, resumeAuthOnly = false, now = new Date() }) {
+export function admitBootstrap({
+  mode,
+  plan,
+  planSha256,
+  current,
+  topology,
+  initializeDatabase = false,
+  resumeAuthOnly = false,
+  now = new Date(),
+}) {
   const { route, grants } = bootstrapDecision({ mode, plan, initializeDatabase, resumeAuthOnly });
   assertFreshObservationTime(current.observation.observedAt, { now });
-  assert.ok(Date.parse(plan?.observation?.observedAt) <= Date.parse(current.observation.observedAt),
-    'Invalid approved observation timestamp');
+  assert.ok(
+    Date.parse(plan?.observation?.observedAt) <= Date.parse(current.observation.observedAt),
+    'Invalid approved observation timestamp',
+  );
   assertDeploymentPlanApproval({ plan, planSha256, approval: { planSha256, grants }, current, now });
 
   const state = plan.observation.state;
@@ -22,13 +32,15 @@ export function admitBootstrap({ mode, plan, planSha256, current, topology,
   }
   if (plan.observation.bootstrapResume) return { route, stages: ['auth-runtime'], installIntent: true };
   const needsHost = topology?.hostReady !== true;
-  const needsSecrets = ['codexia-postgres-admin-password', 'codexia-postgres-app-password']
-    .some(secret => topology?.secrets?.[secret] !== true);
+  const needsSecrets = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'].some(
+    secret => topology?.secrets?.[secret] !== true,
+  );
   const needsBase = state.H !== 'ready' || state.D !== 'compatible';
   const needsAuth = state.A === 'absent';
   const required = [needsHost, needsSecrets, needsBase, needsAuth];
   return {
-    route, stages: stages.filter((_, index) => required[index]),
+    route,
+    stages: stages.filter((_, index) => required[index]),
     installIntent: needsAuth && plan.intent === 'install' && initializeDatabase,
   };
 }
@@ -44,20 +56,19 @@ export function ownerSetupFrontendBindings(identity, origin) {
 
 /** R5 has its own exact-plan admission; the ordinary release gate is unchanged. */
 export function initialFrontendNeedsPublication(edge, candidate) {
-  assert.ok(edge?.routesReady && edge.publicProtocolEnabled === false &&
-    edge.backend === null,
-  'Initial frontend requires protected canonical ingress and no ordinary API writer');
+  assert.ok(
+    edge?.routesReady && edge.publicProtocolEnabled === false && edge.backend === null,
+    'Initial frontend requires protected canonical ingress and no ordinary API writer',
+  );
   if (edge.frontendState === 'absent') {
     assert.equal(edge.deployment, null, 'Frontend absence must be positively observed');
     return true;
   }
-  assert.ok(edge.frontendState === 'running' && edge.deployment && edge.frontend,
-    'Existing frontend identity must be observed');
+  assert.ok(edge.frontendState === 'running' && edge.deployment && edge.frontend, 'Existing frontend identity must be observed');
   return assertFrontendReleaseAdmission(edge.frontend, candidate);
 }
 
 export function assertInitialFrontendReady(edge, candidate) {
-  assert.equal(initialFrontendNeedsPublication(edge, candidate), false,
-    'The canonical frontend must serve the certified candidate');
+  assert.equal(initialFrontendNeedsPublication(edge, candidate), false, 'The canonical frontend must serve the certified candidate');
   assert.ok(isDeepStrictEqual(edge.frontend, candidate), 'Live frontend differs from the certified identity');
 }

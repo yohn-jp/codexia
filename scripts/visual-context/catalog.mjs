@@ -48,11 +48,18 @@ export function loadVisualContextCatalog(repositoryRoot = new URL('../../', impo
   // READ-01 is the selected state of the canonical WRT-01.B read control.
   const readControl = expected.controls.find(control => control.id === 'WRT-01.B');
   if (readControl) controlsByScreen.set('READ-01', [readControl.label]);
-  const desktopScreens = expected.screens.filter(screen => screen.adoption === 'adopted' && screen.platforms?.includes('desktop') && screen.id !== 'ENTRY-01');
+  const desktopScreens = expected.screens.filter(
+    screen => screen.adoption === 'adopted' && screen.platforms?.includes('desktop') && screen.id !== 'ENTRY-01',
+  );
   const targets = captureStates.map((entry, index) => {
     const screen = screens.get(entry.screenId);
-    assert.ok(screen && screen.adoption === 'adopted' && screen.platforms.includes('desktop'), `Capture state ${entry.id} does not point to an adopted Desktop screen`);
-    const scenario = projection.scenarios.find(candidate => candidate.screens.includes(entry.screenId) && candidate.platforms.includes('desktop'));
+    assert.ok(
+      screen && screen.adoption === 'adopted' && screen.platforms.includes('desktop'),
+      `Capture state ${entry.id} does not point to an adopted Desktop screen`,
+    );
+    const scenario = projection.scenarios.find(
+      candidate => candidate.screens.includes(entry.screenId) && candidate.platforms.includes('desktop'),
+    );
     assert.ok(scenario, `Capture state ${entry.id} has no canonical Desktop Atlas scenario`);
     return {
       ...entry,
@@ -66,7 +73,11 @@ export function loadVisualContextCatalog(repositoryRoot = new URL('../../', impo
   });
   const coveredScreens = new Set(targets.map(target => target.screenId));
   const uncovered = desktopScreens.filter(screen => !coveredScreens.has(screen.id));
-  assert.deepEqual(uncovered.map(screen => screen.id), [], 'An adopted Desktop screen is missing from the visual capture states');
+  assert.deepEqual(
+    uncovered.map(screen => screen.id),
+    [],
+    'An adopted Desktop screen is missing from the visual capture states',
+  );
 
   const themeSource = source.read('app/src/theme.ts');
   const themeType = themeSource.match(/export type ThemeMode\s*=\s*([^;]+);/u)?.[1];
@@ -85,7 +96,10 @@ export function loadVisualContextCatalog(repositoryRoot = new URL('../../', impo
       continue;
     }
     if (scenario.screens.includes('ENTRY-01')) {
-      exclusions.push({ id: 'ENTRY-01', reason: 'The authenticated Desktop entry resolves to the LIB-01 launcher; it has no separate visual surface.' });
+      exclusions.push({
+        id: 'ENTRY-01',
+        reason: 'The authenticated Desktop entry resolves to the LIB-01 launcher; it has no separate visual surface.',
+      });
       continue;
     }
     if (!scenario.platforms.includes('desktop')) {
@@ -96,15 +110,26 @@ export function loadVisualContextCatalog(repositoryRoot = new URL('../../', impo
   }
   for (const screen of expected.screens) {
     if (coveredScreens.has(screen.id) || exclusions.some(item => item.id === screen.id)) continue;
-    if (screen.adoption !== 'adopted') exclusions.push({ id: screen.id, reason: 'Not adopted: the screen is a proposal or conceptual grouping.' });
+    if (screen.adoption !== 'adopted')
+      exclusions.push({ id: screen.id, reason: 'Not adopted: the screen is a proposal or conceptual grouping.' });
     else if (!screen.platforms?.includes('desktop')) exclusions.push({ id: screen.id, reason: platformReason(screen.platforms ?? []) });
-    else if (screen.id === 'ENTRY-01') exclusions.push({ id: screen.id, reason: 'The authenticated Desktop entry resolves to the LIB-01 launcher; it has no separate visual surface.' });
+    else if (screen.id === 'ENTRY-01')
+      exclusions.push({
+        id: screen.id,
+        reason: 'The authenticated Desktop entry resolves to the LIB-01 launcher; it has no separate visual surface.',
+      });
     else assert.fail(`Adopted Desktop screen ${screen.id} has no capture target and no exclusion reason`);
   }
   exclusions.push(
     { id: 'focus-mode', reason: 'No adopted focus-mode screen or active Desktop control exists in the current product catalog.' },
-    { id: 'mobile-native-multibrowser-video', reason: 'Mobile/native platforms, additional resolutions, other browsers, and video are outside this pack.' },
-    { id: 'ux-simulator-navigation-debug', reason: 'Simulator navigation and developer/debug UI are not product screens and are never captured.' },
+    {
+      id: 'mobile-native-multibrowser-video',
+      reason: 'Mobile/native platforms, additional resolutions, other browsers, and video are outside this pack.',
+    },
+    {
+      id: 'ux-simulator-navigation-debug',
+      reason: 'Simulator navigation and developer/debug UI are not product screens and are never captured.',
+    },
   );
   return {
     themes,

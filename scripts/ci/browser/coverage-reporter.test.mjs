@@ -16,15 +16,19 @@ function runPlaywright(t, sources) {
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-browser-coverage-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const outputFile = path.join(directory, 'coverage.json');
-  writeFileSync(path.join(directory, 'playwright.config.cjs'), 'module.exports = ' + JSON.stringify({
-    testDir: directory,
-    workers: 1,
-    reporter: [[reporter, { outputFile }]],
-  }));
-  writeFileSync(path.join(directory, 'browser.spec.cjs'), [
-    `const { test } = require(${JSON.stringify(playwright)});`,
-    ...sources,
-  ].join('\n'));
+  writeFileSync(
+    path.join(directory, 'playwright.config.cjs'),
+    'module.exports = ' +
+      JSON.stringify({
+        testDir: directory,
+        workers: 1,
+        reporter: [[reporter, { outputFile }]],
+      }),
+  );
+  writeFileSync(
+    path.join(directory, 'browser.spec.cjs'),
+    [`const { test } = require(${JSON.stringify(playwright)});`, ...sources].join('\n'),
+  );
   const result = spawnSync(process.execPath, [cli, 'test'], { cwd: directory, encoding: 'utf8' });
   assert.ifError(result.error);
   const report = JSON.parse(readFileSync(outputFile, 'utf8'));
@@ -40,10 +44,7 @@ test('a Playwright shard with only skipped cases exits unsuccessfully', t => {
 });
 
 test('a passing shard can retain an inapplicable case without counting it as passed', t => {
-  const { result, report } = runPlaywright(t, [
-    'test("active case", () => {});',
-    'test.skip("outside this profile", () => {});',
-  ]);
+  const { result, report } = runPlaywright(t, ['test("active case", () => {});', 'test.skip("outside this profile", () => {});']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(report.outcome, 'PASS');
   assert.equal(report.passed, 1);
@@ -70,9 +71,7 @@ test('failed phases identify the first violated boundary without serializing err
 });
 
 test('failure diagnostics do not infer a product defect from an unnamed failure', t => {
-  const { result, report } = runPlaywright(t, [
-    'test("unclassified failure", () => { throw new Error("private fixture text"); });',
-  ]);
+  const { result, report } = runPlaywright(t, ['test("unclassified failure", () => { throw new Error("private fixture text"); });']);
   assert.equal(result.status, 1, result.stderr || result.stdout);
   assert.equal(report.outcome, 'FAIL');
   assert.equal(report.tests[0].attempts[0].failure.phase, 'unclassified');

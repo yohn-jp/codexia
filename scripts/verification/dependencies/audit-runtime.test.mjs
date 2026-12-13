@@ -1,10 +1,11 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+
 const audit = fileURLToPath(new URL('./audit-runtime.mjs', import.meta.url));
 test('Core audit distinguishes installed optional modules from its actual production closure', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'codexia-audit-'));
@@ -12,7 +13,8 @@ test('Core audit distinguishes installed optional modules from its actual produc
     await mkdir(path.join(root, dir), { recursive: true });
     await writeFile(path.join(root, dir, 'package.json'), JSON.stringify(value));
   };
-  const run = (...extra) => spawnSync(process.execPath, [audit, '--node-modules', 'node_modules', ...extra], { cwd: root, encoding: 'utf8' });
+  const run = (...extra) =>
+    spawnSync(process.execPath, [audit, '--node-modules', 'node_modules', ...extra], { cwd: root, encoding: 'utf8' });
   try {
     for (const name of ['core', 'api']) await manifest(`packages/${name}`, { name: `@codexia/${name}`, version: '1.0.0' });
     await manifest('app', { name: '@codexia/app', version: '1.0.0' });
@@ -28,11 +30,18 @@ test('Core audit distinguishes installed optional modules from its actual produc
     assert.match(dependency.stderr, /runtime dependency @codexia\/module-story/);
     await manifest('packages/core', { name: '@codexia/core', version: '1.0.0', peerDependencies: { '@codexia/module-story': '1.0.0' } });
     assert.notEqual(run().status, 0, 'peer-only runtime dependency must enter Core closure');
-    await manifest('packages/core', { name: '@codexia/core', version: '1.0.0', peerDependencies: { 'absent-optional-peer': '1.0.0' }, peerDependenciesMeta: { 'absent-optional-peer': { optional: true } } });
+    await manifest('packages/core', {
+      name: '@codexia/core',
+      version: '1.0.0',
+      peerDependencies: { 'absent-optional-peer': '1.0.0' },
+      peerDependenciesMeta: { 'absent-optional-peer': { optional: true } },
+    });
     assert.equal(run().status, 0, 'missing optional peer does not enter closure');
     await manifest('packages/core', { name: '@codexia/core', version: '1.0.0' });
     await mkdir(path.join(root, 'compiled'), { recursive: true });
     await writeFile(path.join(root, 'compiled/index.js'), 'import "@codexia/module-story";');
     assert.notEqual(run('--dist', 'compiled').status, 0, 'undeclared compiled module imports are forbidden too');
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

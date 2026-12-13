@@ -20,12 +20,14 @@ export function browserRuntimeRequirements(group) {
   const groupTasks = VERIFICATION_GROUPS[group];
   assert.ok(group.startsWith('browser-') && Array.isArray(groupTasks) && groupTasks.length > 0, 'Unknown CI browser group');
   const taskPrefix = `browser-${group.split('-')[1]}-`;
-  const projects = new Set(groupTasks.map(task => {
-    assert.ok(task.startsWith(taskPrefix), 'Browser group contains a foreign profile task');
-    const project = projectByShard.get(task.slice(taskPrefix.length));
-    assert.ok(project === 'chromium', `Unknown browser project: ${task}`);
-    return project;
-  }));
+  const projects = new Set(
+    groupTasks.map(task => {
+      assert.ok(task.startsWith(taskPrefix), 'Browser group contains a foreign profile task');
+      const project = projectByShard.get(task.slice(taskPrefix.length));
+      assert.ok(project === 'chromium', `Unknown browser project: ${task}`);
+      return project;
+    }),
+  );
   assert.ok(projects.has('chromium'), 'Every browser group must validate Chromium');
   return { projects, imageDigest: PLAYWRIGHT_IMAGE_DIGESTS.chromium };
 }

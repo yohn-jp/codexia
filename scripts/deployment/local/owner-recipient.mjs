@@ -30,7 +30,8 @@ export function ownerRecipientError(value) {
     return 'これは age の秘密鍵です。秘密鍵は入力しないでください（端末の履歴・ログに残さない）。公開鍵 age1… だけを渡してください。age-keygen の出力の "Public key:" の行、または age-keygen -y <鍵ファイル> で得られます';
   }
   if (/\s/u.test(text)) return '空白や改行を含んでいます。age1 で始まる公開鍵 1 つだけを入力してください';
-  if (text !== text.toLowerCase() && text.toLowerCase().startsWith('age1')) return '大文字が含まれています。age の公開鍵は小文字です。コピーし直してください';
+  if (text !== text.toLowerCase() && text.toLowerCase().startsWith('age1'))
+    return '大文字が含まれています。age の公開鍵は小文字です。コピーし直してください';
   if (!text.startsWith('age1')) return 'age1 で始まる公開鍵を入力してください（age-keygen の "Public key:" の値）';
   if (text !== text.toLowerCase()) return '大文字が含まれています。age の公開鍵は小文字です。コピーし直してください';
   if (!/^[a-z0-9]+$/u.test(text)) return '使えない文字が含まれています（英数字のみ）。コピーし直してください';
@@ -43,7 +44,8 @@ export function ownerRecipientError(value) {
     if (index < 0) return `公開鍵に使えない文字 "${char}" が含まれています。コピーし直してください`;
     data.push(index);
   }
-  if (polymod([...expandHrp('age'), ...data]) !== 1) return 'チェックサムが一致しません。1 文字でも違うと使えません。age-keygen の出力から公開鍵をコピーし直してください';
+  if (polymod([...expandHrp('age'), ...data]) !== 1)
+    return 'チェックサムが一致しません。1 文字でも違うと使えません。age-keygen の出力から公開鍵をコピーし直してください';
   return undefined;
 }
 
@@ -56,10 +58,22 @@ export function checkRecipientEncrypts(value, { spawnFn = spawn, timeoutMs = 10_
   return new Promise(resolve => {
     let child;
     try {
-      child = spawnFn('age', ['-r', value], { stdio: ['pipe', 'ignore', 'ignore'], env: { PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin' } });
-    } catch { resolve(undefined); return; }
-    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(undefined); }, timeoutMs);
-    child.on('error', () => { clearTimeout(timer); resolve(undefined); });
+      child = spawnFn('age', ['-r', value], {
+        stdio: ['pipe', 'ignore', 'ignore'],
+        env: { PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin' },
+      });
+    } catch {
+      resolve(undefined);
+      return;
+    }
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      resolve(undefined);
+    }, timeoutMs);
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(undefined);
+    });
     child.on('close', code => {
       clearTimeout(timer);
       resolve(code === 0 ? undefined : 'age がこの公開鍵で暗号化できませんでした。公開鍵をコピーし直してください');
@@ -71,5 +85,5 @@ export function checkRecipientEncrypts(value, { spawnFn = spawn, timeoutMs = 10_
 
 /** Full validation: the offline checks first, then the encryptability check. Resolves to an error string or undefined. */
 export async function verifyOwnerRecipient(value, options) {
-  return ownerRecipientError(value) ?? await checkRecipientEncrypts(String(value).trim(), options);
+  return ownerRecipientError(value) ?? (await checkRecipientEncrypts(String(value).trim(), options));
 }

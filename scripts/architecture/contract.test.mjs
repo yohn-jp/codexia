@@ -1,36 +1,48 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import test from 'node:test';
 import {
   assertNoPublicSecrets,
   LIKEC4_OPERATIONS_VIEW_ID,
   LIKEC4_OPERATIONS_VIEW_TITLE,
   LIKEC4_VIEW_ID,
   LIKEC4_VIEW_TITLE,
+  REQUIRED_BIDIRECTIONAL_RELATIONSHIPS,
+  REQUIRED_RELATIONSHIPS,
   REQUIRED_RISK_ASSETS,
   REQUIRED_RISK_BOUNDARIES,
   REQUIRED_RISK_CHECK_IDS,
-  REQUIRED_RELATIONSHIPS,
-  REQUIRED_BIDIRECTIONAL_RELATIONSHIPS,
   REQUIRED_TRUST_BOUNDARIES,
+  validateArchitectureView,
   validateLikeC4Export,
   validateThreatModelCheckIds,
   validateThreatRisks,
-  validateArchitectureView,
 } from './contract.mjs';
 
 function likeC4Export() {
   const ids = Object.keys(REQUIRED_TRUST_BOUNDARIES);
-  const elements = Object.fromEntries(ids.map(id => [id, {
-    id,
-    title: id,
-    metadata: { trustBoundary: REQUIRED_TRUST_BOUNDARIES[id] },
-  }]));
+  const elements = Object.fromEntries(
+    ids.map(id => [
+      id,
+      {
+        id,
+        title: id,
+        metadata: { trustBoundary: REQUIRED_TRUST_BOUNDARIES[id] },
+      },
+    ]),
+  );
   const allPairs = [...REQUIRED_RELATIONSHIPS, ...REQUIRED_BIDIRECTIONAL_RELATIONSHIPS];
-  const relations = Object.fromEntries(allPairs.map(([source, target], index) => [String(index), {
-    id: String(index), source: { model: source }, target: { model: target },
-    isBidirectional: REQUIRED_BIDIRECTIONAL_RELATIONSHIPS.some(([from, to]) => from === source && to === target),
-  }]));
+  const relations = Object.fromEntries(
+    allPairs.map(([source, target], index) => [
+      String(index),
+      {
+        id: String(index),
+        source: { model: source },
+        target: { model: target },
+        isBidirectional: REQUIRED_BIDIRECTIONAL_RELATIONSHIPS.some(([from, to]) => from === source && to === target),
+      },
+    ]),
+  );
   return { elements, relations };
 }
 
@@ -62,7 +74,9 @@ test('LikeC4 export keeps approved element boundaries and trust relationships', 
 
   const crossedPlane = likeC4Export();
   crossedPlane.relations.untrusted = {
-    id: 'untrusted', source: { model: 'web' }, target: { model: 'codexia.backupExecutor' },
+    id: 'untrusted',
+    source: { model: 'web' },
+    target: { model: 'codexia.backupExecutor' },
   };
   assert.throws(() => validateLikeC4Export(crossedPlane), /web -> codexia\.backupExecutor/u);
 
@@ -94,8 +108,7 @@ test('each Threagile risk retains its existing verification references', () => {
   assert.deepEqual(Object.keys(REQUIRED_RISK_CHECK_IDS).sort(), Object.keys(REQUIRED_RISK_BOUNDARIES).sort());
 
   const missingReference = source.replace('AUTH-06', 'AUTH-X6');
-  assert.throws(() => validateThreatModelCheckIds(missingReference),
-    /codexia-bola-project-isolation.*verification reference AUTH-06/u);
+  assert.throws(() => validateThreatModelCheckIds(missingReference), /codexia-bola-project-isolation.*verification reference AUTH-06/u);
 });
 
 test('public architecture inputs reject credential exposure', () => {

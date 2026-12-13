@@ -282,44 +282,16 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/ios/swift-linux-toolchain.json',
 ]);
 
-const BIOME_SOURCE_PREFIXES = Object.freeze([
-  'app/',
-  'packages/',
-  'modules/',
-  'edge/frontend/',
-  'tests/e2e/',
-  'scripts/build/',
-  'scripts/ci/biome/',
-]);
-const BIOME_ACTIVE_ENTRYPOINTS = new Set([
-  'scripts/dev/test-changed-units.mjs',
-  'scripts/dev/test-changed-units.test.mjs',
-  'scripts/verification/run.mjs',
-  'scripts/ci/evidence/task-inputs.test.mjs',
-  'scripts/ci/execution/group.mjs',
-  'scripts/ci/execution/parallel.mjs',
-  'scripts/ci/execution/parallel.test.mjs',
-  'scripts/ci/execution/typecheck-tests.mjs',
-  'scripts/ci/execution/typecheck-tests.test.mjs',
-  'scripts/ci/execution/workspace.mjs',
-  'scripts/ci/execution/workspace.test.mjs',
-  'scripts/ci/impact/contract.mjs',
-  'scripts/ci/impact/contract.test.mjs',
-  'scripts/ci/impact/plan.mjs',
-  'scripts/ci/impact/plan.test.mjs',
-  'scripts/ci/impact/workspace-graph.mjs',
-  'scripts/ci/impact/workspace-graph.test.mjs',
-]);
-const BIOME_PLUGIN_PREFIX = 'scripts/ci/biome/plugins/';
+// Positive patterns only trigger the job conservatively. Biome itself resolves
+// exclusions (including directory and VCS ignores) for the actual check.
+const BIOME_CANDIDATE_GLOBS = JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8')).files.includes.filter(
+  pattern => !pattern.startsWith('!'),
+);
 function isBiomeInput(file) {
   return (
     file === 'biome.json' ||
-    file.startsWith(BIOME_PLUGIN_PREFIX) ||
-    BIOME_ACTIVE_ENTRYPOINTS.has(file) ||
-    (BIOME_SOURCE_PREFIXES.some(prefix => file.startsWith(prefix)) && /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u.test(file)) ||
-    /^app\/[^/]+\.html$/u.test(file) ||
-    /^modules\/[^/]+\/tests\/[^/]+\.html$/u.test(file) ||
-    /^tests\/e2e\/.+\.html$/u.test(file)
+    file.startsWith('scripts/ci/biome/plugins/') ||
+    BIOME_CANDIDATE_GLOBS.some(pattern => path.matchesGlob(file, pattern))
   );
 }
 // Reviewed Native inputs keep Apple acceptance in the dedicated workflows.

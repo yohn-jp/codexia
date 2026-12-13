@@ -13,9 +13,12 @@ export const LIKEC4_PUBLIC_BUNDLE = 'likec4/codexia-architecture.mjs';
 export const LIKEC4_PUBLIC_LICENSE = 'likec4/LICENSE';
 
 export function generateLikeC4Webcomponent(modelDir, outputFile) {
-  const run = (args) => execFileSync(process.execPath, [cli, ...args], {
-    encoding: 'utf8', timeout: 90_000, maxBuffer: 2 * 1024 * 1024,
-  });
+  const run = args =>
+    execFileSync(process.execPath, [cli, ...args], {
+      encoding: 'utf8',
+      timeout: 90_000,
+      maxBuffer: 2 * 1024 * 1024,
+    });
   const modelName = basename(LIKEC4_SOURCE_PATH);
   const model = readFileSync(join(modelDir, modelName), 'utf8');
   assertNoPublicSecrets([model]);
@@ -29,7 +32,8 @@ export function generateLikeC4Webcomponent(modelDir, outputFile) {
     run(['gen', 'webcomponent', '--no-app-config', '-o', resolve(outputFile), stage]);
     // The locked generator injects optional CDN font faces. Use its system font fallback on Pages.
     const bundle = readFileSync(outputFile, 'utf8').replace(
-      /@font-face\{[^{}]*url\(https:\/\/cdn\.jsdelivr\.net\/fontsource\/fonts\/ibm-plex-sans:[^)]*\)[^{}]*\}/gu, '',
+      /@font-face\{[^{}]*url\(https:\/\/cdn\.jsdelivr\.net\/fontsource\/fonts\/ibm-plex-sans:[^)]*\)[^{}]*\}/gu,
+      '',
     );
     assert.doesNotMatch(bundle, /url\(https?:\/\//u, 'LikeC4 bundle contains remote CSS resources');
     writeFileSync(outputFile, bundle);
