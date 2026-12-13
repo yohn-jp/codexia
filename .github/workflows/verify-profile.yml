@@ -30,7 +30,8 @@ jobs:
         uses: $/.github/actions/pnpm-dependency-cache
         with:
           restore: ${{ inputs.profile == 'full' }}
-      - name: Install frozen dependencies
+      - &install-profile-dependencies
+        name: Install frozen dependencies
         env:
           PROFILE: ${{ inputs.profile }}
         run: |
@@ -182,18 +183,7 @@ jobs:
         uses: $/.github/actions/pnpm-dependency-cache
         with:
           restore: ${{ inputs.profile == 'full' }}
-      - name: Install frozen dependencies
-        env:
-          PROFILE: ${{ inputs.profile }}
-        run: |
-          set -eu
-          case "$PROFILE" in
-            core)
-              pnpm --filter '@codexia/profile-core...' --filter '@codexia/app...' --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --prefer-offline
-              ;;
-            full) pnpm install --frozen-lockfile --prefer-offline ;;
-            *) exit 2 ;;
-          esac
+      - *install-profile-dependencies
       - name: Install pinned pgschema (native binaries are not part of the shared profile build)
         run: node packages/persistence-postgres/scripts/install-pgschema.mjs
       - name: Dependency cache hit=${{ steps.dependencies.outputs.cache-hit || 'false' }}
