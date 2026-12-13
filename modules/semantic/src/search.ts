@@ -64,8 +64,8 @@ function isNoteSection(value: unknown): value is NoteSection {
 
 function parseLegacyNotesBody(value: string): NoteBlock[] {
   const lines = value.split("\n");
-  while (lines.length && !lines[0]!.trim()) lines.shift();
-  while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
+  while (lines.length && !lines[0]?.trim()) lines.shift();
+  while (lines.length && !lines.at(-1)?.trim()) lines.pop();
   const blocks: NoteBlock[] = [];
   let chunk: string[] = [];
   const flush = () => {
@@ -207,9 +207,9 @@ function bm25Scores(documents: readonly SearchDocument[], groups: readonly strin
   for (const document of matching) {
     const dl = lengths.get(document) ?? 0;
     let rank = 0;
-    for (let termIndex = 0; termIndex < groups.length; termIndex++) {
+    for (const [termIndex, group] of groups.entries()) {
       // The source FTS expression ORs spelling variants inside each query-token group.
-      const frequency = Math.max(0, ...groups[termIndex]!.map((term) => ftsPhraseFrequency(document, term)));
+      const frequency = Math.max(0, ...group.map((term) => ftsPhraseFrequency(document, term)));
       if (!frequency) continue;
       const df = documentFrequency[termIndex] ?? 0;
       const numerator = documents.length - df + 0.5;

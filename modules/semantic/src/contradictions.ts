@@ -109,10 +109,11 @@ export function detectSourceRuleContradictions(input: StoryGraphInput): StateCon
   const snapshots = new Map<string, { itemOwners: Map<string, { ownerCharacterId: string | null; sinceSceneId: string }>; characterLocations: Map<string, { locationId: string; sinceSceneId: string }> }>();
   for (const entry of sorted) {
     for (const effect of entry.effects) {
-      if (effect.action === "move_to") characterLocations.set(effect.characterId!, { locationId: effect.toLocationId!, sinceSceneId: entry.sceneId });
-      else if (effect.action === "transfer_item") itemOwners.set(effect.itemId!, { ownerCharacterId: effect.toCharacterId!, sinceSceneId: entry.sceneId });
-      else if (effect.action === "acquire_item") itemOwners.set(effect.itemId!, { ownerCharacterId: effect.characterId!, sinceSceneId: entry.sceneId });
-      else if (effect.action === "drop_item") itemOwners.set(effect.itemId!, { ownerCharacterId: null, sinceSceneId: entry.sceneId });
+      const { action, characterId, itemId, toLocationId, toCharacterId } = effect;
+      if (action === "move_to" && characterId !== undefined && toLocationId !== undefined) characterLocations.set(characterId, { locationId: toLocationId, sinceSceneId: entry.sceneId });
+      else if (action === "transfer_item" && itemId !== undefined && toCharacterId !== undefined) itemOwners.set(itemId, { ownerCharacterId: toCharacterId, sinceSceneId: entry.sceneId });
+      else if (action === "acquire_item" && itemId !== undefined && characterId !== undefined) itemOwners.set(itemId, { ownerCharacterId: characterId, sinceSceneId: entry.sceneId });
+      else if (action === "drop_item" && itemId !== undefined) itemOwners.set(itemId, { ownerCharacterId: null, sinceSceneId: entry.sceneId });
     }
     snapshots.set(entry.sceneId, { itemOwners: new Map(itemOwners), characterLocations: new Map(characterLocations) });
   }
@@ -120,17 +121,18 @@ export function detectSourceRuleContradictions(input: StoryGraphInput): StateCon
   const contradictions: StateContradiction[] = [];
   for (const entry of sorted) {
     const previousIndex = sorted.findIndex((candidate) => candidate.sceneId === entry.sceneId) - 1;
-    const before = previousIndex >= 0 ? snapshots.get(sorted[previousIndex]!.sceneId) : undefined;
+    const previous = previousIndex >= 0 ? sorted[previousIndex] : undefined;
+    const before = previous ? snapshots.get(previous.sceneId) : undefined;
     for (const effect of entry.effects) {
-      if (effect.action !== "use_item") continue;
-      const owner = before?.itemOwners.get(effect.itemId!);
+      if (effect.action !== "use_item" || effect.itemId === undefined || effect.characterId === undefined) continue;
+      const owner = before?.itemOwners.get(effect.itemId);
       if (!owner || owner.ownerCharacterId === null || owner.ownerCharacterId === effect.characterId) continue;
       contradictions.push({
         sceneId: entry.sceneId,
         previousSceneId: owner.sinceSceneId,
         reason: "item-owner-mismatch",
-        characterEntityId: effect.characterId!,
-        itemId: effect.itemId!,
+        characterEntityId: effect.characterId,
+        itemId: effect.itemId,
         expectedOwnerId: owner.ownerCharacterId,
         detail: `アイテム「${effect.itemId}」はシーン「${owner.sinceSceneId}」以降キャラ「${owner.ownerCharacterId}」が所持しているはずだが、シーン「${entry.sceneId}」でキャラ「${effect.characterId}」が使用した。`,
       });

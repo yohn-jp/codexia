@@ -326,7 +326,8 @@ function vectorsFrom(output: FeatureTensor | number[][] | Float32Array, count: n
     for (let i = 0; i < count; i++) rows.push(Array.from(output.slice(i * EMBEDDING_DIMENSIONS, (i + 1) * EMBEDDING_DIMENSIONS)));
     return rows;
   }
-  const list = typeof (output as FeatureTensor).tolist === 'function' ? (output as FeatureTensor).tolist!() : (output as number[][]);
+  const tolist = (output as FeatureTensor).tolist;
+  const list = typeof tolist === 'function' ? tolist.call(output) : (output as number[][]);
   if (!Array.isArray(list)) throw errorWithCode('semantic_invalid_model_output', 'Embedding model returned an unsupported tensor');
   if (list.length > 0 && typeof list[0] === 'number') return [list as number[]];
   return list as number[][];
@@ -441,8 +442,9 @@ async function indexBatch(input: Record<string, unknown>, signal: AbortSignal): 
       String(input.cacheDirectory),
       signal,
     );
-    for (let index = 0; index < batch.length; index++) {
-      const entry = batch[index]!;
+    for (const [index, entry] of batch.entries()) {
+      const embedding = vectors[index];
+      if (!embedding) throw errorWithCode('semantic_invalid_model_output', 'Embedding model returned fewer vectors than passages');
       build.vectors.set(entry.key, {
         entityId: entry.passage.entityId,
         sceneId: entry.passage.sceneId,
@@ -451,7 +453,7 @@ async function indexBatch(input: Record<string, unknown>, signal: AbortSignal): 
         modelId: EMBEDDING_MODEL_ID,
         modelVersion: EMBEDDING_MODEL_VERSION,
         dimensions: EMBEDDING_DIMENSIONS,
-        embedding: vectors[index]!,
+        embedding,
       });
     }
     build.embedded += batch.length;
@@ -496,8 +498,8 @@ function cosineSimilarityDense(a: readonly number[], b: readonly number[]): numb
   let normA = 0;
   let normB = 0;
   for (let i = 0; i < a.length; i++) {
-    const x = a[i]!;
-    const y = b[i]!;
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
     dot += x * y;
     normA += x * x;
     normB += y * y;
@@ -529,7 +531,8 @@ async function nearest(request: JobRequest, input: Record<string, unknown>, sign
   if (!membership)
     throw errorWithCode('semantic_index_missing', 'No semantic passage index exists for this snapshot; rebuild the index first');
   const vectors = await embedPassages([input.query], input.cacheDirectory, signal);
-  const query = vectors[0]!;
+  const query = vectors[0];
+  if (!query) throw errorWithCode('semantic_invalid_model_output', 'Embedding model returned no query vector');
   const excluded = new Set(input.excludeSceneIds as string[]);
   const hits: SemanticPassageHit[] = [];
   for (const passage of membership.passages) {
@@ -629,10 +632,8 @@ async function contradictionPairs(
       }
       items.push({ sceneId: anchor.sceneId, sentenceIndex: anchor.sentenceIndex, text: passage.text, embedding: vector.embedding });
     }
-    for (let left = 0; left < items.length; left++)
-      for (let right = left + 1; right < items.length; right++) {
-        const a = items[left]!;
-        const b = items[right]!;
+    for (const [left, a] of items.entries())
+      for (const b of items.slice(left + 1)) {
         if (a.sceneId === b.sceneId && a.sentenceIndex === b.sentenceIndex) continue;
         const score = cosineSimilarityDense(a.embedding, b.embedding);
         if (score < (input.minimum as number) || score >= (input.maximum as number)) continue;

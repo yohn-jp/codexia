@@ -338,7 +338,7 @@ async function applyRerank(
     const scores = await withCapability(moduleContext, embedding =>
       embedding.rerank(
         query,
-        withText.map(hit => (hit.snippet ?? hit.text)!.trim()),
+        withText.map(hit => (hit.snippet ?? hit.text ?? '').trim()),
         snapshot,
         signal,
       ),
@@ -520,7 +520,8 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         let lexical: LexicalHit[] = [];
         if (input.mode !== 'expression') {
           const allEntities = await readCanonicalSnapshotEntities(context.reader, task.signal);
-          const entities = input.scope ? allEntities.filter(entity => inSearchScope(entity.filePath, input.scope!)) : allEntities;
+          const { scope } = input;
+          const entities = scope ? allEntities.filter(entity => inSearchScope(entity.filePath, scope)) : allEntities;
           lexical = searchSnapshotLexically(entities, input.query, input.limit * 2, getKnownTerms(allEntities));
         }
         let nearest: SemanticPassageHit[] = [];
@@ -539,7 +540,8 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
                 task.signal,
               ),
             );
-            nearest = input.scope ? result.hits.filter(hit => inSearchScope(hit.filePath, input.scope!)) : result.hits;
+            const { scope } = input;
+            nearest = scope ? result.hits.filter(hit => inSearchScope(hit.filePath, scope)) : result.hits;
           } catch (error) {
             if (task.signal.aborted) throw error;
             vectorUnavailable = true;
@@ -618,7 +620,9 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       },
       async (raw, context) => {
         const input = raw as ReturnType<typeof parseSearch>;
-        return actions.find(item => item.id === 'semantic.search')!.invoke(input, context);
+        const search = actions.find(item => item.id === 'semantic.search');
+        if (!search) throw new Error('semantic.search is not registered');
+        return search.invoke(input, context);
       },
     ),
     action('semantic.terms.clusters', 'compute', parseClusters, async (raw, context) => {
@@ -633,9 +637,10 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
           if (!Array.isArray(data.candidates)) throw new TypeError('NLP candidate action returned an invalid candidate list');
           candidates = data.candidates as CandidateTerm[];
         }
+        const clusterInput = candidates;
         const clusters = input.useEmbedding
           ? await withCapability(moduleContext, embedding =>
-              clusterSimilarTerms(candidates!, {
+              clusterSimilarTerms(clusterInput, {
                 useEmbedding: true,
                 snapshot: context.reader.snapshot,
                 signal: task?.signal ?? context.signal,
