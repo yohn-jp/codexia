@@ -683,7 +683,7 @@ jobs:
         run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install frozen c8 reporter dependencies
         working-directory: scripts/ci/repowise-coverage
-        run: corepack pnpm install --prod --frozen-lockfile --ignore-scripts
+        run: corepack pnpm --ignore-workspace install --prod --frozen-lockfile --ignore-scripts
       - name: Verify source-map hit counts with the pinned c8 reporter
         run: node --test scripts/ci/repowise-coverage/remap.integration.mjs
       - name: Validate exact Verify plan, shards and merge Node coverage
