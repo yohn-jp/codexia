@@ -40,12 +40,12 @@ export function buildEmbeddablePassages(
     const sentences = splitIntoSentences(content)
       .map(sentence => sentence.trim())
       .filter(sentence => sentence.length > 0);
-    for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex++) {
+    for (const [sentenceIndex, sentence] of sentences.entries()) {
       passages.push({
         entityId: entity.id,
         sceneId: entity.id,
         sentenceIndex,
-        text: sentences[sentenceIndex]!,
+        text: sentence,
         type: entity.type,
         ...(entity.name ? { name: entity.name } : {}),
         filePath: entity.filePath,

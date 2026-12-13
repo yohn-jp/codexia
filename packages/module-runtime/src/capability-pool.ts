@@ -1,4 +1,4 @@
-import { ModuleRuntimeError } from "./runtime-error.js";
+import { ModuleRuntimeError } from './runtime-error.js';
 
 export interface CapabilityProvider<T = unknown> {
   create(): T | Promise<T>;
@@ -35,25 +35,25 @@ export class SharedCapabilityPool {
 
   constructor(hostProviders: ReadonlyMap<string, CapabilityProvider> | Readonly<Record<string, CapabilityProvider>> = {}) {
     const entries = hostProviders instanceof Map ? hostProviders.entries() : Object.entries(hostProviders);
-    for (const [id, provider] of entries) this.register(id, "host", provider);
+    for (const [id, provider] of entries) this.register(id, 'host', provider);
   }
 
   register(id: string, version: string, provider: CapabilityProvider, owner?: string): void {
-    if (this.closed) throw new ModuleRuntimeError("runtime_shutdown", "Capability pool is shut down", true);
+    if (this.closed) throw new ModuleRuntimeError('runtime_shutdown', 'Capability pool is shut down', true);
     const current = this.registrations.get(id);
     if (current) {
       if (current.owner === owner && current.version === version && current.provider === provider) return;
-      throw new ModuleRuntimeError("duplicate_capability_provider", `Capability ${id} already has a provider`);
+      throw new ModuleRuntimeError('duplicate_capability_provider', `Capability ${id} already has a provider`);
     }
     this.registrations.set(id, { id, version, owner, provider });
   }
 
   async unregisterOwner(owner: string): Promise<void> {
-    const owned = [...this.registrations.values()].filter((registration) => registration.owner === owner);
+    const owned = [...this.registrations.values()].filter(registration => registration.owner === owner);
     for (const registration of owned) {
       const entry = this.entries.get(this.entryKey(registration));
       if (entry && (entry.references > 0 || entry.pending > 0)) {
-        throw new ModuleRuntimeError("capability_in_use", `Capability ${registration.id} still has active consumers`);
+        throw new ModuleRuntimeError('capability_in_use', `Capability ${registration.id} still has active consumers`);
       }
       if (entry) await this.disposeEntry(entry);
       if (this.registrations.get(registration.id) === registration) this.registrations.delete(registration.id);
@@ -61,10 +61,10 @@ export class SharedCapabilityPool {
   }
 
   async acquire<T>(id: string, signal?: AbortSignal): Promise<CapabilityLease<T>> {
-    if (this.closed) throw new ModuleRuntimeError("runtime_shutdown", "Capability pool is shut down", true);
-    if (signal?.aborted) throw new ModuleRuntimeError("module_disabled", "Capability acquisition was cancelled");
+    if (this.closed) throw new ModuleRuntimeError('runtime_shutdown', 'Capability pool is shut down', true);
+    if (signal?.aborted) throw new ModuleRuntimeError('module_disabled', 'Capability acquisition was cancelled');
     const registration = this.registrations.get(id);
-    if (!registration) throw new ModuleRuntimeError("missing_capability", `No provider is registered for capability ${id}`);
+    if (!registration) throw new ModuleRuntimeError('missing_capability', `No provider is registered for capability ${id}`);
     const key = this.entryKey(registration);
     let entry = this.entries.get(key);
     if (entry?.disposing) {
@@ -91,17 +91,18 @@ export class SharedCapabilityPool {
       pending = false;
       if (signal?.aborted || this.closed || entry.disposed || this.registrations.get(id) !== registration) {
         await this.disposeIfUnused(entry);
-        throw new ModuleRuntimeError("module_disabled", "Capability acquisition was cancelled");
+        throw new ModuleRuntimeError('module_disabled', 'Capability acquisition was cancelled');
       }
       entry.references += 1;
+      const held = entry;
       let released = false;
       return {
         value: value as T,
         release: async () => {
           if (released) return;
           released = true;
-          entry!.references -= 1;
-          await this.disposeIfUnused(entry!);
+          held.references -= 1;
+          await this.disposeIfUnused(held);
         },
       };
     } catch (error) {
@@ -119,10 +120,10 @@ export class SharedCapabilityPool {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    const results = await Promise.allSettled([...this.entries.values()].map((entry) => this.disposeEntry(entry)));
+    const results = await Promise.allSettled([...this.entries.values()].map(entry => this.disposeEntry(entry)));
     this.entries.clear();
     this.registrations.clear();
-    const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
     if (failure) throw failure.reason;
   }
 

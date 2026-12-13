@@ -1,7 +1,7 @@
 import { createMcpProtectedResourceMetadataResponse } from '@codexia/contracts';
 import type { createBetterAuthRuntime } from '../../better-auth.js';
 import type { Handler } from '../handler-context.js';
-import { hasOnlyKeys, isRecord, requestProtocol, sameOrigin } from '../http-support.js';
+import { hasOnlyKeys, httpFailure, isRecord, requestProtocol, sameOrigin } from '../http-support.js';
 import { sendWebResponse } from '../web-bridge.js';
 
 // Better Auth owner-session adapters and OAuth metadata. Better Auth keeps its own protocol validation and error bodies.
@@ -75,7 +75,8 @@ export function createAuthHandlers(deps: AuthHandlerDependencies): Record<string
       return;
     },
     protectedResourceMetadata: async ({ reply }) => {
-      await sendWebResponse(reply, createMcpProtectedResourceMetadataResponse(oauthMcpMetadata!));
+      if (!oauthMcpMetadata) throw httpFailure(404, 'NOT_FOUND', 'MCP protected resource metadata is not configured');
+      await sendWebResponse(reply, createMcpProtectedResourceMetadataResponse(oauthMcpMetadata));
       return;
     },
     betterAuthWeb: async ({ request, reply, parsedBody, signal }) => {

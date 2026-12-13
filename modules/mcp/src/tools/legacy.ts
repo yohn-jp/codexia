@@ -86,6 +86,12 @@ interface NarrativeChangeSetDetails {
   affectedEntities: Record<string, Array<{ id: string; revision: string }>>;
 }
 
+function requiredEntry<T>(record: Record<string, T>, key: string): T {
+  const found = record[key];
+  if (found === undefined) throw new ToolFailure('INVALID_RESPONSE', 'Core proposal does not preserve the source operation map');
+  return found;
+}
+
 function stringRecord(value: unknown): value is Record<string, string> {
   return isRecord(value) && Object.values(value).every(item => typeof item === 'string');
 }
@@ -158,14 +164,14 @@ function changeSetRecordFromProposalStatus(value: unknown): Record<string, unkno
   }
   for (const sourceOperation of sourceOperations) {
     const sourceId = sourceOperation.id as string;
-    const coreId = details.operationMap[sourceId]!;
+    const coreId = requiredEntry(details.operationMap, sourceId);
     const operation = coreOperations.get(coreId);
     if (!operation || !Array.isArray(operation.writes)) {
       throw new ToolFailure('INVALID_RESPONSE', 'Core proposal does not preserve the source operation map');
     }
     const writes = operation.writes as unknown[];
     const corePaths = writes.map(write => (isRecord(write) ? write.path : undefined));
-    const expectedPaths = details.resultPaths[sourceId]!;
+    const expectedPaths = requiredEntry(details.resultPaths, sourceId);
     if (corePaths.some(path => typeof path !== 'string') || JSON.stringify(corePaths) !== JSON.stringify(expectedPaths)) {
       throw new ToolFailure('INVALID_RESPONSE', 'Story source result paths do not match the Core proposal');
     }
@@ -189,7 +195,8 @@ function changeSetRecordFromProposalStatus(value: unknown): Record<string, unkno
     ) {
       throw new ToolFailure('INVALID_RESPONSE', 'Core checkpoint receipt does not match the source operation map');
     }
-    const operation = coreOperations.get(receipt.operationId)!;
+    const operation = coreOperations.get(receipt.operationId);
+    if (!operation) throw new ToolFailure('INVALID_RESPONSE', 'Core checkpoint receipt does not match the source operation map');
     const paths = receipt.revisions.map(revision => (isRecord(revision) ? revision.path : undefined));
     const writes = operation.writes as unknown[];
     const expectedPaths = writes.map(write => (isRecord(write) ? write.path : undefined));
@@ -201,14 +208,18 @@ function changeSetRecordFromProposalStatus(value: unknown): Record<string, unkno
   }
 
   const selectedSourceIds = sourceOperations
-    .filter(operation => approved.has(details.operationMap[operation.id as string]!))
+    .filter(operation => approved.has(requiredEntry(details.operationMap, operation.id as string)))
     .map(operation => operation.id as string);
   const approvedOperationIds = selectedSourceIds;
   let status = approvedOperationIds.length ? 'approved' : 'proposed';
   let result: Record<string, unknown> | undefined;
-  if (approvedOperationIds.length > 0 && approvedOperationIds.every(sourceId => applied.has(details.operationMap[sourceId]!))) {
+  if (
+    approvedOperationIds.length > 0 &&
+    approvedOperationIds.every(sourceId => applied.has(requiredEntry(details.operationMap, sourceId)))
+  ) {
     const appliedOperations = approvedOperationIds.map(sourceId => {
-      const sourceOperation = sourceOperations.find(item => item.id === sourceId)!;
+      const sourceOperation = sourceOperations.find(item => item.id === sourceId);
+      if (!sourceOperation) throw new ToolFailure('INVALID_RESPONSE', 'Core proposal does not preserve the source operation map');
       const affectedEntities = details.affectedEntities[sourceId];
       return {
         operationId: sourceId,
@@ -414,7 +425,7 @@ export function registerLegacyTools(server: McpServer, baseClient: McpActionClie
     manifestOnly: boolean,
   ) => {
     const { result, context } = await savedScene(client, sceneId);
-    if (context.manuscriptBody === undefined) {
+    if (context.manuscriptBody === undefined || context.manuscriptId === undefined || context.manuscriptRevision === undefined) {
       throw new ToolFailure('NOT_FOUND', `Scene manuscript body not found: ${sceneId}`);
     }
     const writingContext = createMcpWritingContext({
@@ -422,8 +433,8 @@ export function registerLegacyTools(server: McpServer, baseClient: McpActionClie
       sceneId: context.sceneId,
       sceneRevision: context.sceneRevision,
       sceneTitle: context.sceneTitle,
-      manuscriptId: context.manuscriptId!,
-      manuscriptRevision: context.manuscriptRevision!,
+      manuscriptId: context.manuscriptId,
+      manuscriptRevision: context.manuscriptRevision,
       manuscriptText: context.manuscriptBody,
       selection,
       manifestOnly,

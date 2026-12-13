@@ -119,8 +119,9 @@ export class NativeChangeSets {
         (parentId === undefined || document.parentId === parentId) &&
         (document.id === lookupId || this.hierarchyLogicalId(document, mappings) === lookupId),
     );
-    if (matches.length !== 1) fail(422, 'invalid_hierarchy_parent', 'The selected parent is missing or ambiguous');
-    return matches[0]!;
+    const [match] = matches;
+    if (matches.length !== 1 || !match) fail(422, 'invalid_hierarchy_parent', 'The selected parent is missing or ambiguous');
+    return match;
   }
   private async hierarchyReplay(
     tx: PersistenceTransaction,
@@ -246,9 +247,10 @@ export class NativeChangeSets {
       const { documents, mappings } = await this.readHierarchy(tx, projectId);
       const resolve = (id: string): Document => {
         const matches = documents.filter(document => document.id === id || this.hierarchyLogicalId(document, mappings) === id);
-        if (!matches.length) fail(404, 'scene_not_found', 'Document not found');
+        const [match] = matches;
+        if (!match) fail(404, 'scene_not_found', 'Document not found');
         if (matches.length !== 1) fail(422, 'invalid_hierarchy_target', 'Hierarchy identity is ambiguous');
-        return matches[0]!;
+        return match;
       };
       const target = resolve(input.id);
       if (target.kind !== input.kind) fail(422, 'invalid_hierarchy_target', 'Hierarchy kind mismatch');
@@ -271,8 +273,8 @@ export class NativeChangeSets {
       }
       const subtree = [target];
       const selected = new Set([target.id]);
-      for (let index = 0; index < subtree.length; index++) {
-        for (const child of children.get(subtree[index]!.id) ?? []) {
+      for (const node of subtree) {
+        for (const child of children.get(node.id) ?? []) {
           if (selected.has(child.id)) continue;
           selected.add(child.id);
           subtree.push(child);
@@ -342,7 +344,7 @@ export class NativeChangeSets {
       const logicalId = (document: Document) => this.hierarchyLogicalId(document, mappings);
       const volume = kind === 'volume' ? undefined : this.resolveHierarchyParent(documents, mappings, input.volumeId, 'volume');
       const chapter =
-        kind === 'scene' ? this.resolveHierarchyParent(documents, mappings, input.chapterId, 'chapter', volume!.id) : undefined;
+        kind === 'scene' && volume ? this.resolveHierarchyParent(documents, mappings, input.chapterId, 'chapter', volume.id) : undefined;
       const parentId = chapter?.id ?? volume?.id ?? null;
       const siblings = documents.filter(document => document.parentId === parentId && document.kind === kind);
       if (orderedIds.length !== siblings.length) fail(422, 'invalid_hierarchy_order', 'Reorder must include every sibling exactly once');

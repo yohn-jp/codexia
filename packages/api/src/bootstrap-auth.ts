@@ -57,7 +57,8 @@ export function assertInitialAuthBootstrapMode(
 
 export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, options: BootstrapOptions) {
   const origin = new URL(config.publicOrigin);
-  const audience = new URL(config.apiAudience!);
+  if (!config.apiAudience) throw new Error('Better Auth bootstrap requires the API audience');
+  const audience = new URL(config.apiAudience);
   const [iosClientId] = config.ownerClientIds;
   const introspectionClientId = config.oauthIntrospectionClientId;
   const disposableLoopback =
@@ -116,6 +117,7 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
     }
     const ownerSubject = session.user.id;
     if (registering) return new Response('Registration is already in progress', { status: 409 });
+    if (!iosClientId) return new Response('The preapproved iOS client is not configured', { status: 500 });
 
     registering = true;
     try {
@@ -124,7 +126,7 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
         registrationId,
         headers,
         ownerSubject,
-        { ios: iosClientId!, introspection: introspectionClientId },
+        { ios: iosClientId, introspection: introspectionClientId },
         disposableLoopback,
       );
       return Response.json({ ownerSubject, iosClientId, introspectionClientId });
@@ -307,7 +309,8 @@ async function main(): Promise<void> {
   if (enrollmentMode) {
     assertInitialAuthBootstrapMode(staged, process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT);
   }
-  const origin = process.env.CODEXIA_AUTH_BOOTSTRAP_ORIGIN!;
+  const origin = process.env.CODEXIA_AUTH_BOOTSTRAP_ORIGIN;
+  if (!origin) throw new Error('CODEXIA_AUTH_BOOTSTRAP_ORIGIN is required');
   const passkeySetup = Boolean(staged.passkeyBootstrap || recoveryMode);
   const config = {
     ...staged,

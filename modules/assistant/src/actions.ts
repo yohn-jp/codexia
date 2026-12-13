@@ -567,12 +567,13 @@ function locateRewriteSelection(
   if (sentenceIndex === undefined) {
     if (!selectedText) throw codeError('assistant_rewrite_selection_missing', 'A selected sentence is required');
     const matches = offsets.flatMap((span, index) => (body.slice(span.start, span.end).includes(selectedText) ? [index] : []));
-    if (matches.length !== 1)
+    const [onlyMatch] = matches;
+    if (matches.length !== 1 || onlyMatch === undefined)
       throw codeError(
         'assistant_rewrite_selection_ambiguous',
         'Selected text must identify one sentence or provide its zero-based sentence index',
       );
-    sentenceIndex = matches[0]!;
+    sentenceIndex = onlyMatch;
   }
   const span = offsets[sentenceIndex];
   if (!span) throw codeError('assistant_rewrite_sentence_missing', `Sentence ${sentenceIndex} was not found in the scene`);
@@ -759,7 +760,7 @@ async function proposeRewrite(context: ModuleActionContext, input: ReturnType<ty
     throw codeError('assistant_rewrite_selection_unchanged', 'The selected candidate is unchanged');
   const updatedContent = `${source.manuscript.content.slice(0, start)}${input.replacementText}${source.manuscript.content.slice(start + input.selectedText.length)}`;
   const reads = [
-    { path: source.scene.filePath, revision: story.files.get(source.scene.filePath)!.revision },
+    { path: source.scene.filePath, revision: sourceFile(story, source.scene.filePath).revision },
     { path: source.manuscript.path, revision: source.manuscript.revision },
   ];
   const operation = makeOperation(context, 'manuscript', `Propose author-selected Assistant rewrite for ${source.scene.id}`, reads, [
@@ -982,7 +983,7 @@ async function prepareContinuationContext(context: ModuleActionContext, input: C
   });
   const prepared = await buildContinuationPrompt(built.text);
   const sourceRevisions = revisionList([
-    ...(source ? [sceneFile!, source.manuscript] : []),
+    ...(source && sceneFile ? [sceneFile, source.manuscript] : []),
     ...(chapter?.type === 'chapter' && typeof chapterSummary?.path === 'string' && typeof chapterSummary.revision === 'string'
       ? [{ path: chapterSummary.path, revision: chapterSummary.revision, content: '' }]
       : []),
@@ -1104,9 +1105,11 @@ async function buildDialogueTopicsPrompt(context: ModuleActionContext, input: { 
       promptJson('{"topics":[{"title":"...","situation":"..."},{"title":"...","situation":"..."},{"title":"...","situation":"..."}]}'),
     ].join('\n'),
   );
-  const sourceRevisions = revisionList(participantEntities.map(participant => story.files.get(participant.filePath)!).filter(Boolean));
+  const sourceRevisions = revisionList(
+    participantEntities.map(participant => story.files.get(participant.filePath)).filter((file): file is StoryFile => file !== undefined),
+  );
   const citations = participantEntities.map(participant => {
-    const file = story.files.get(participant.filePath)!;
+    const file = sourceFile(story, participant.filePath);
     return sourceCitation(file, file.content.slice(0, 300), undefined, `${participant.name ?? participant.id} profile`);
   });
   return { prompt, sourceRevisions, citations, participantEntityIds: participantIds };
@@ -1172,8 +1175,10 @@ async function buildDialogueTurnPrompt(context: ModuleActionContext, input: Dial
   const topic = cleanShort(input.topic) || '（白紙）';
   const situation = cleanShort(input.situation) || '（白紙）';
   const profileFiles = [
-    ...participants.map(({ participant }) => story.files.get(participant.filePath)!).filter(Boolean),
-    ...(input.sketchId ? [story.files.get(entity(story, input.sketchId).filePath)!].filter(Boolean) : []),
+    ...participants.map(({ participant }) => story.files.get(participant.filePath)).filter((file): file is StoryFile => file !== undefined),
+    ...(input.sketchId
+      ? [story.files.get(entity(story, input.sketchId).filePath)].filter((file): file is StoryFile => file !== undefined)
+      : []),
   ];
   const dialogueSources = participants.flatMap(({ dialogues }) =>
     (dialogues?.lines ?? []).slice(0, 6).flatMap(line => {
@@ -1194,11 +1199,12 @@ async function buildDialogueTurnPrompt(context: ModuleActionContext, input: Dial
     ...dialogueSources.map(item => sourceCitation(item.file, item.quote, item.sceneId, 'confirmed dialogue example')),
   ];
   const single = input.speakerEntityId !== undefined;
-  const lineCount = single ? 1 : input.lineCount!;
+  const lineCount = input.lineCount ?? 1;
   let template: { version: string; body: string };
   let prompt: string;
   if (single) {
-    const selected = participants.find(({ participant }) => participant.id === input.speakerEntityId)!.speaker;
+    const selected = participants.find(({ participant }) => participant.id === input.speakerEntityId)?.speaker;
+    if (!selected) throw codeError('assistant_source_missing', `Speaker ${String(input.speakerEntityId)} is not a participant`);
     const voiceBlock = selected.voiceProfileExcerpt?.trim() || '（未登録 — 図鑑ノートと本編セリフ例を優先すること）';
     const fp = selected.fingerprintSummary;
     const fingerprintBlock = fp
@@ -1303,6 +1309,7 @@ async function buildReaderReactionContext(context: ModuleActionContext, chapterI
     // When a summary is present, bind it to the current ordered manuscript snapshot so a
     // stale accepted record is never sent to an external provider as reader context.
     if (
+      !chapterFile ||
       !chapterSummary ||
       chapterSummary.id !== chapter.id ||
       !Array.isArray(chapterSummary.summaryLines) ||
@@ -1314,21 +1321,16 @@ async function buildReaderReactionContext(context: ModuleActionContext, chapterI
       throw codeError('assistant_summary_stale', `Accepted summary for chapter ${chapter.id} is stale for this manuscript snapshot`);
     for (const scene of scenes)
       sourceRevisions.push(
-        { path: scene.scene.filePath, revision: story.files.get(scene.scene.filePath)!.revision },
+        { path: scene.scene.filePath, revision: sourceFile(story, scene.scene.filePath).revision },
         { path: scene.manuscript.path, revision: scene.manuscript.revision },
       );
-    sourceRevisions.push({ path: chapterPath, revision: chapterFile!.revision });
+    sourceRevisions.push({ path: chapterPath, revision: chapterFile.revision });
     cumulative.push({
       chapterId: chapter.id,
       summaryLines: (chapterSummary.summaryLines as unknown[]).filter((line): line is string => typeof line === 'string'),
     });
     citations.push(
-      sourceCitation(
-        { ...chapterFile!, path: chapterPath },
-        chapterSummary.summaryLines.join('\n'),
-        chapter.id,
-        'accepted chapter summary',
-      ),
+      sourceCitation({ ...chapterFile, path: chapterPath }, chapterSummary.summaryLines.join('\n'), chapter.id, 'accepted chapter summary'),
     );
   }
   const prepared = await buildReaderReactionPrompt(chapterId, cumulative);

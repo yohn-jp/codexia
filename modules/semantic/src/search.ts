@@ -127,7 +127,7 @@ function bm25Scores(
     let rank = 0;
     for (let termIndex = 0; termIndex < groups.length; termIndex++) {
       // The source FTS expression ORs spelling variants inside each query-token group.
-      const frequency = Math.max(0, ...groups[termIndex]!.map(term => ftsPhraseFrequency(document, term)));
+      const frequency = Math.max(0, ...(groups[termIndex] ?? []).map(term => ftsPhraseFrequency(document, term)));
       if (!frequency) continue;
       const df = documentFrequency[termIndex] ?? 0;
       const numerator = documents.length - df + 0.5;

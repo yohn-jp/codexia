@@ -100,8 +100,7 @@ function pieceLength(piece: TextPiece): number {
 
 function splitPiecesAt(pieces: TextPiece[], offset: number): number {
   let cursor = 0;
-  for (let index = 0; index < pieces.length; index += 1) {
-    const piece = pieces[index]!;
+  for (const [index, piece] of pieces.entries()) {
     const length = pieceLength(piece);
     if (offset === cursor) return index;
     if (offset === cursor + length) return index + 1;
@@ -110,11 +109,11 @@ function splitPiecesAt(pieces: TextPiece[], offset: number): number {
       const left: TextPiece =
         piece.kind === 'source'
           ? { kind: 'source', from: piece.from, to: piece.from + leftLength }
-          : { kind: 'inserted', from: 0, to: 0, text: piece.text!.slice(0, leftLength) };
+          : { kind: 'inserted', from: 0, to: 0, text: (piece.text ?? '').slice(0, leftLength) };
       const right: TextPiece =
         piece.kind === 'source'
           ? { kind: 'source', from: piece.from + leftLength, to: piece.to }
-          : { kind: 'inserted', from: 0, to: 0, text: piece.text!.slice(leftLength) };
+          : { kind: 'inserted', from: 0, to: 0, text: (piece.text ?? '').slice(leftLength) };
       pieces.splice(index, 1, left, right);
       return index + 1;
     }
@@ -302,8 +301,7 @@ export function parseMarkdownBlocks(text: string, makeId: CreateBlockId = create
     if (to > from) blocks.push({ id: makeId(), from, to, kind: blockKind });
   };
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]!;
+  for (const [index, line] of lines.entries()) {
     if (frontmatter) {
       if (index === 0) start = line.from;
       if (index > 0 && (line.content === '---' || line.content === '...')) {
@@ -322,7 +320,7 @@ export function parseMarkdownBlocks(text: string, makeId: CreateBlockId = create
     if (start === null && fenceOpening) {
       start = line.from;
       kind = 'code';
-      fence = { marker: fenceOpening[0]!, length: fenceOpening.length };
+      fence = { marker: fenceOpening.charAt(0), length: fenceOpening.length };
       continue;
     }
     if (fence) {

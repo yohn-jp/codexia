@@ -3,7 +3,7 @@ import type { Persistence } from '@codexia/persistence-contracts';
 import type { EventStreams } from '../../event-streams.js';
 import type { JobHistoryStore } from '../../job-history-store.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
-import { httpFailure, isHttpFailure } from '../http-support.js';
+import { httpFailure, isHttpFailure, requirePathParam } from '../http-support.js';
 import { type ServerLifecycle, startupMark } from '../lifecycle.js';
 
 // Liveness, readiness, release identity, owner job history/inbox and module-runtime metadata routes.
@@ -169,7 +169,7 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Job history requires an owner identity');
         return;
       }
-      const jobId = params.jobId!;
+      const jobId = requirePathParam(params, 'jobId');
       try {
         const job = await jobHistory.getJob(jobId);
         if (!job) throw httpFailure(404, 'JOB_NOT_FOUND', 'Job was not found');
@@ -182,7 +182,7 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
     },
     inbox_item_read_post: async ({ params, requireAuthorSession, json }) => {
       await requireAuthorSession();
-      const inboxId = params.inboxId!;
+      const inboxId = requirePathParam(params, 'inboxId');
       try {
         const item = await jobHistory.markInboxRead(inboxId);
         if (!item) throw httpFailure(404, 'INBOX_ITEM_NOT_FOUND', 'Inbox item was not found');

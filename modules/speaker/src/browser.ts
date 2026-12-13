@@ -353,7 +353,8 @@ function mountCharacterDialogue(root: HTMLElement, context: BrowserModuleContext
   const status = statusNode();
   const character = characterPicker();
   const scene = scenePicker([]);
-  scene.options[0]!.textContent = 'すべてのシーン';
+  const allScenes = scene.options[0];
+  if (allScenes) allScenes.textContent = 'すべてのシーン';
   const confidence = el('select');
   confidence.setAttribute('aria-label', '最低信頼度');
   confidence.append(new Option('高・低信頼', 'low'), new Option('高信頼のみ', 'high'));
@@ -436,7 +437,7 @@ function distributionList(title: string, raw: unknown): HTMLElement {
     sectionNode.append(el('p', 'データなし'));
     return sectionNode;
   }
-  const max = Number(entries[0]![1]);
+  const max = Number(entries[0]?.[1]);
   const list = el('ul');
   for (const [label, rawValue] of entries) {
     const value = Number(rawValue);

@@ -25,7 +25,7 @@ export function sourceSelection(source: string, from: number, to: number) {
 export function sourceEdit(source: string, editorText: string, changes: TextChange[]) {
   if (!source.includes('\r')) return { markdown: editorText, changes };
   const offset = sourceOffsetReader(source);
-  const separator = source.match(/\r\n?|\n/u)![0];
+  const separator = /\r\n?|\n/u.exec(source)?.[0] ?? '\n';
   const sourceChanges = changes.map(({ from, to, insert }) => ({
     from: offset(from),
     to: offset(to),
@@ -58,7 +58,7 @@ export function editorOffsetReader(source: string) {
     let high = pairs.length;
     while (low < high) {
       const mid = (low + high) >>> 1;
-      if (pairs[mid]! < offset) low = mid + 1;
+      if ((pairs[mid] ?? Number.POSITIVE_INFINITY) < offset) low = mid + 1;
       else high = mid;
     }
     if (low > 0 && pairs[low - 1] === offset - 1) return null;

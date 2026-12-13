@@ -271,10 +271,8 @@ function extractRuleStateEventsData(input: StoryGraphInput): SceneStateEvent[] {
     }
 
     const uniqueCharacterIds = [...new Set(scene.characterIds)].sort();
-    for (let leftIndex = 0; leftIndex < uniqueCharacterIds.length; leftIndex++) {
-      for (let rightIndex = leftIndex + 1; rightIndex < uniqueCharacterIds.length; rightIndex++) {
-        const left = uniqueCharacterIds[leftIndex]!;
-        const right = uniqueCharacterIds[rightIndex]!;
+    for (const [leftIndex, left] of uniqueCharacterIds.entries()) {
+      for (const right of uniqueCharacterIds.slice(leftIndex + 1)) {
         const key = `${left}|${right}`;
         if (knownPairs.has(key)) continue;
         knownPairs.add(key);

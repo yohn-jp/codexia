@@ -187,7 +187,7 @@ function escapeXmlKeepMarkup(line: string): string {
   let cursor = 0;
   let output = '';
   for (const match of line.matchAll(markup)) {
-    const start = match.index!;
+    const start = match.index ?? cursor;
     output += escapeXml(line.slice(cursor, start)) + manuscriptMarkupToHtml(match[0]);
     cursor = start + match[0].length;
   }

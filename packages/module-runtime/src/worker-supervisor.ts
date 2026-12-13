@@ -561,8 +561,9 @@ export class WorkerSupervisor {
 
   private pumpJobs(): void {
     if (this.closed) return;
-    while (this.jobs.size < this.maxConcurrentJobs && this.jobQueue.length > 0) {
-      const record = this.jobQueue.shift()!;
+    while (this.jobs.size < this.maxConcurrentJobs) {
+      const record = this.jobQueue.shift();
+      if (!record) break;
       if (this.queuedJobs.get(record.request.id) !== record || record.state !== 'queued') continue;
       this.queuedJobs.delete(record.request.id);
       record.state = 'starting';
@@ -1106,8 +1107,9 @@ class SupervisedWorkerService implements WorkerService {
 
   private pumpJobs(): void {
     if (this.disposed) return;
-    while (this.jobs.size < this.maxConcurrentServiceJobs && this.jobQueue.length > 0) {
-      const record = this.jobQueue.shift()!;
+    while (this.jobs.size < this.maxConcurrentServiceJobs) {
+      const record = this.jobQueue.shift();
+      if (!record) break;
       if (this.records.get(record.request.id) !== record || record.state !== 'queued') continue;
       record.state = 'active';
       this.jobs.set(record.request.id, record);
@@ -1219,9 +1221,9 @@ class SupervisedWorkerService implements WorkerService {
     if (record.deadlineTimer) clearTimeout(record.deadlineTimer);
     if (record.graceTimer) clearTimeout(record.graceTimer);
     if (record.abortSignal && record.abortListener) record.abortSignal.removeEventListener('abort', record.abortListener);
-    const finalError =
-      record.stopError ?? error ?? (!result ? machineError('worker_protocol_error', 'Worker service returned no result') : undefined);
-    const outcome: JobOutcome = finalError ? failure(record.request, finalError) : { ok: true, result: result! };
+    const missingResult = machineError('worker_protocol_error', 'Worker service returned no result');
+    const finalError = record.stopError ?? error ?? (result ? undefined : missingResult);
+    const outcome: JobOutcome = result && !finalError ? { ok: true, result } : failure(record.request, finalError ?? missingResult);
     void this.publishLifecycle(record.request, record.lifecycle, terminalState(finalError), finalError).then(() => record.resolve(outcome));
     this.pumpJobs();
   }

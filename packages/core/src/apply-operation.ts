@@ -131,7 +131,7 @@ export class ApplyOperation {
       ? (state.logicalDocuments.get(volumeId) ?? documentAtPath(`plot/volumes/${volumeId}/volume.yaml`))
       : undefined;
     const chapterDocument = chapterId
-      ? (state.logicalDocuments.get(chapterId) ?? documentAtPath(`plot/volumes/${scene![1]}/chapters/${chapterId}/chapter.yaml`))
+      ? (state.logicalDocuments.get(chapterId) ?? documentAtPath(`plot/volumes/${scene?.[1]}/chapters/${chapterId}/chapter.yaml`))
       : undefined;
     if (!existing && volumeId && volumeDocument?.kind !== 'volume') fail(422, 'missing_hierarchy_parent', 'Hierarchy parent is missing');
     if (!existing && chapterId && (chapterDocument?.kind !== 'chapter' || chapterDocument.parentId !== volumeDocument?.id)) {
@@ -162,10 +162,10 @@ export class ApplyOperation {
     const title =
       typeof data.title === 'string' ? data.title : typeof data.name === 'string' ? data.name : String(data.id ?? existing?.id ?? '');
     const manuscriptPath =
-      kind === 'scene'
+      kind === 'scene' && scene
         ? typeof data.manuscript === 'string'
           ? data.manuscript
-          : `manuscript/${scene![1]}/${scene![2]}/${scene![3]}.md`
+          : `manuscript/${scene[1]}/${scene[2]}/${scene[3]}.md`
         : undefined;
     if (manuscriptPath) safePath(manuscriptPath);
 
@@ -303,7 +303,7 @@ export class ApplyOperation {
       fail(422, 'invalid_document_delete', 'Delete a scene using its hierarchy metadata');
     }
     if (write.encoding === 'base64') fail(422, 'invalid_manuscript_encoding', 'Manuscripts must be UTF-8');
-    const revision = await tx.getRevision(projectId, document.id, document.headRevisionId!);
+    const revision = document.headRevisionId ? await tx.getRevision(projectId, document.id, document.headRevisionId) : undefined;
     if (!revision) fail(409, 'missing_revision', 'Document head is missing');
     await tx.saveDocument({
       projectId,

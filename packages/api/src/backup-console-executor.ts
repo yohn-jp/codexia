@@ -164,11 +164,12 @@ export class BackupConsoleExecutor {
       }
       const revision = await readBackupRevision(client, operation.revision);
       const before = await this.blockedReason(client, operation, revision);
-      const verdict = before
-        ? { state: 'BLOCKED' as const, reason: before }
-        : operation.kind === 'disable'
-          ? { state: 'PASSED' as const, reason: null }
-          : await this.runProbe(client, revision!);
+      const verdict =
+        before || !revision
+          ? { state: 'BLOCKED' as const, reason: before ?? 'revision_missing' }
+          : operation.kind === 'disable'
+            ? { state: 'PASSED' as const, reason: null }
+            : await this.runProbe(client, revision);
       await backupTransaction(client, async () => {
         const after = await this.blockedReason(client, operation, revision);
         const evidence = 'evidence' in verdict ? verdict.evidence : undefined;

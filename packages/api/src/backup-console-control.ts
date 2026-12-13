@@ -717,17 +717,18 @@ async function main(argv: string[]) {
   });
   try {
     const [command, ...args] = argv;
+    // Each branch below checks the exact argument count before using these.
+    const [arg0 = '', arg1 = '', arg2 = '', arg3 = '', arg4 = ''] = args;
     let output = '';
-    if (command === 'deploy-start' && args.length === 5)
-      output = await control.deployStart(args[0]!, args[1]!, args[2]!, args[3]!, args[4]!);
-    else if (command === 'deploy-finish' && args.length === 3) await control.finish(args[0]!, args[1]!, args[2]!, 'deploy');
-    else if (command === 'deploy-interrupted' && args.length === 1) await control.deployInterrupted(args[0]!);
-    else if (command === 'deploy-finished' && args.length === 1) output = await control.deployFinished(args[0]!);
-    else if (command === 'deploy-fail' && args.length === 2) await control.deployFail(args[0]!, args[1]!);
-    else if (command === 'manual-start' && args.length === 3) await control.manualStart(args[0]!, args[1]!, args[2]!);
+    if (command === 'deploy-start' && args.length === 5) output = await control.deployStart(arg0, arg1, arg2, arg3, arg4);
+    else if (command === 'deploy-finish' && args.length === 3) await control.finish(arg0, arg1, arg2, 'deploy');
+    else if (command === 'deploy-interrupted' && args.length === 1) await control.deployInterrupted(arg0);
+    else if (command === 'deploy-finished' && args.length === 1) output = await control.deployFinished(arg0);
+    else if (command === 'deploy-fail' && args.length === 2) await control.deployFail(arg0, arg1);
+    else if (command === 'manual-start' && args.length === 3) await control.manualStart(arg0, arg1, arg2);
     else if (command === 'manual-finish' && args.length === 3) {
       try {
-        await control.finish(args[0]!, args[1]!, args[2]!, 'manual');
+        await control.finish(arg0, arg1, arg2, 'manual');
       } catch (error) {
         if (error instanceof RetryableControlError) throw error;
         let current: { state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null } | undefined;
@@ -736,25 +737,25 @@ async function main(argv: string[]) {
             rows: [row],
           } = await pool.query<{ state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null }>(
             "SELECT state, manifest_sha256, evidence FROM codexia_backup.runs WHERE id = $1 AND kind IN ('manual', 'scheduled')",
-            [args[0]],
+            [arg0],
           );
           current = row;
         } catch {
           throw new RetryableControlError('manual_finish_unresolved');
         }
-        if (current?.manifest_sha256 === args[2] && current.state === 'REMOTE_VERIFIED') return;
-        if (current?.manifest_sha256 === args[2] && current.state === 'FAILED' && current.evidence?.offVmMethod === 'independent_mount')
+        if (current?.manifest_sha256 === arg2 && current.state === 'REMOTE_VERIFIED') return;
+        if (current?.manifest_sha256 === arg2 && current.state === 'FAILED' && current.evidence?.offVmMethod === 'independent_mount')
           return;
         if (current?.state === 'FAILED') throw new TerminalControlError('Backup run failed with a durable receipt');
         throw new RetryableControlError('manual_finish_unresolved');
       }
-    } else if (command === 'manual-interrupted' && args.length === 1) await control.manualInterrupted(args[0]!);
-    else if (command === 'manual-fail' && args.length === 2) await control.manualFail(args[0]!, args[1]!);
-    else if (command === 'record-restore' && args.length === 2) await control.recordRestore(args[0]!, args[1]!);
+    } else if (command === 'manual-interrupted' && args.length === 1) await control.manualInterrupted(arg0);
+    else if (command === 'manual-fail' && args.length === 2) await control.manualFail(arg0, arg1);
+    else if (command === 'record-restore' && args.length === 2) await control.recordRestore(arg0, arg1);
     else if (command === 'reconcile-restored-journal' && args.length === 3) {
-      await control.reconcileRestoredJournal(args[0]!, args[1]!, args[2]!);
+      await control.reconcileRestoredJournal(arg0, arg1, arg2);
     } else if (command === 'reconcile-restored-absence' && args.length === 2) {
-      await control.reconcileRestoredAbsence(args[0]!, args[1]!);
+      await control.reconcileRestoredAbsence(arg0, arg1);
     } else if (command === 'recover' && args.length === 0) {
       // The host runner owns durable intent replay and service restoration. Unknown rows are
       // not rewritten here: recovery must attach a validated receipt or remain visibly unknown.

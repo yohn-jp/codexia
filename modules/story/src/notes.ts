@@ -8,8 +8,11 @@ function appendToParagraph(block: NotesBlock | undefined, text: string): NotesBl
 }
 
 function ensureSection(notes: StructuredNotes, sectionIndex: number): NotesSection {
-  while (notes.sections.length <= sectionIndex) notes.sections.push({ heading: '', body: [], children: [] });
-  return notes.sections[sectionIndex]!;
+  for (;;) {
+    const section = notes.sections[sectionIndex];
+    if (section) return section;
+    notes.sections.push({ heading: '', body: [], children: [] });
+  }
 }
 
 /** Approval behavior for a Zukan suggestion's note block. */

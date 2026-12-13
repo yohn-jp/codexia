@@ -312,7 +312,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
       .map(url => new URL(url).host),
   );
   const checkRequestTarget = (request: IncomingMessage, mcp: boolean): void => {
-    const rawPath = (request.url ?? '/').split('?', 1)[0]!;
+    const rawPath = (request.url ?? '/').split('?', 1)[0] ?? '/';
     if (
       !rawPath.startsWith('/') ||
       rawPath.startsWith('//') ||
@@ -472,7 +472,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     const canReviewPrivateChangeSets = isAuthor;
     const hasAuth = isAuthor || isBearer;
     const mcpAllowedEffects: readonly ActionDescriptor['effect'][] | undefined = admittedMcpClient
-      ? (['read', 'compute', 'propose'] as const).filter(effect => admittedMcpClient!.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT[effect]))
+      ? (['read', 'compute', 'propose'] as const).filter(effect => admittedMcpClient.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT[effect]))
       : undefined;
     const requireMcpEffect = (effect: ActionDescriptor['effect']): void => {
       if (!admittedMcpClient) return;
@@ -584,16 +584,18 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
             throw httpFailure(403, 'CROSS_ORIGIN_REQUEST', 'The authentication operation requires the exact same origin');
         }
         const admission = await admit(input, response, params, query, policy);
-        if ((contract?.requestContentTypes.length ?? 0) > 0) {
+        const requestContentTypes = contract?.requestContentTypes ?? [];
+        if (requestContentTypes.length > 0) {
           const contentType = input.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-          if (!contract!.requestContentTypes.includes(contentType)) {
+          if (!requestContentTypes.includes(contentType)) {
             throw httpFailure(415, 'JSON_REQUIRED', 'Send a supported request body');
           }
         }
         routeContexts.set(request, { ...admission, params, query, crossOrigin });
       },
       handler: async (request, reply) => {
-        const admission = routeContexts.get(request)!;
+        const admission = routeContexts.get(request);
+        if (!admission) throw new Error('The request was not admitted before its handler ran');
         const json: SendJson = (status, value) => {
           void reply.code(status).type('application/json; charset=utf-8').send(value);
         };
@@ -628,9 +630,14 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     'owner_session_confirm_post',
     'owner_setup_status_get',
   ]);
-  for (const operationId of ownerSecurityAdapters) handlers[operationId] = handlers.betterAuthWeb!;
-  handlers.auth_methods_get = handlers.betterAuthWeb!;
-  handlers.api_browser_version_get = handlers.api_version_get!;
+  const requiredHandler = (operationId: string) => {
+    const found = handlers[operationId];
+    if (!found) throw new Error(`Handler ${operationId} is not registered`);
+    return found;
+  };
+  for (const operationId of ownerSecurityAdapters) handlers[operationId] = requiredHandler('betterAuthWeb');
+  handlers.auth_methods_get = requiredHandler('betterAuthWeb');
+  handlers.api_browser_version_get = requiredHandler('api_version_get');
 
   const invokeContribution = createContributionInvoker({ runtime, actionHost, access, trustProxy });
   const moduleHttpRoutes = deriveModuleHttpRoutes(runtime.httpRegistrationManifests());
@@ -673,7 +680,8 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
 
   registerBackupConsole(app, options.betterAuth, options.backupConsole, () => lifecycle.shuttingDown);
   if (options.backupConsole?.closeStoreOnShutdown) {
-    app.addHook('onClose', () => options.backupConsole!.store.close());
+    const backupStore = options.backupConsole.store;
+    app.addHook('onClose', () => backupStore.close());
   }
 
   app.register(async auth => {
@@ -683,14 +691,14 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
       if (authAdapters.has(route.operationId)) {
         // Preserve Better Auth's request validation, session checks and error body for its owner-security plugin.
         const contract = ownerSecurityAdapters.has(route.operationId) ? undefined : route;
-        register(auth, route.method, route.url, handlers[route.operationId]!, contract);
+        register(auth, route.method, route.url, requiredHandler(route.operationId), contract);
       }
     }
-    register(auth, 'GET', '/.well-known/oauth-authorization-server/api/auth', handlers.authorizationServerMetadata!);
-    for (const [method, url] of BETTER_AUTH_HTTP_ROUTES) register(auth, method, url, handlers.betterAuthWeb!);
+    register(auth, 'GET', '/.well-known/oauth-authorization-server/api/auth', requiredHandler('authorizationServerMetadata'));
+    for (const [method, url] of BETTER_AUTH_HTTP_ROUTES) register(auth, method, url, requiredHandler('betterAuthWeb'));
   });
   if (oauthMcpMetadataUrl && oauthMcpMetadata) {
-    register(app, 'GET', new URL(oauthMcpMetadataUrl).pathname, handlers.protectedResourceMetadata!);
+    register(app, 'GET', new URL(oauthMcpMetadataUrl).pathname, requiredHandler('protectedResourceMetadata'));
   }
   for (const route of moduleHttpRoutes) {
     const contract = contractByRoute.get(`${route.method} ${route.url}`);
@@ -742,7 +750,8 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     }
     const path = requestPath(request.raw);
     if (['GET', 'HEAD'].includes(request.method) && !path.startsWith('/api/') && path !== '/mcp') {
-      if (await serveStatic(request.raw, reply.raw, staticDir, STYLE_NONCES.get(request.raw)!)) {
+      const styleNonce = STYLE_NONCES.get(request.raw);
+      if (styleNonce !== undefined && (await serveStatic(request.raw, reply.raw, staticDir, styleNonce))) {
         reply.hijack();
         return;
       }
@@ -846,16 +855,16 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     oidcClientId: betterAuthValues.oidcClientId,
     oidcClientSecret: betterAuthValues.oidcClientSecret,
   });
-  const requiredBetterAuthValues = [
-    betterAuthValues.databaseUrl,
-    betterAuthValues.publicOrigin,
-    betterAuthValues.authSecret,
-    betterAuthValues.introspectionClientId,
-    betterAuthValues.introspectionClientSecret,
-    betterAuthValues.ownerSubject,
-    betterAuthValues.ownerClientIds,
-  ];
-  if (requiredBetterAuthValues.some(value => !value)) {
+  const { databaseUrl, publicOrigin, authSecret, introspectionClientId, introspectionClientSecret, ownerSubject } = betterAuthValues;
+  if (
+    !databaseUrl ||
+    !publicOrigin ||
+    !authSecret ||
+    !introspectionClientId ||
+    !introspectionClientSecret ||
+    !ownerSubject ||
+    !betterAuthValues.ownerClientIds
+  ) {
     throw new Error(
       'Standalone Better Auth requires AUTH_DATABASE_URL, PUBLIC_ORIGIN, AUTH_SECRET, OAUTH_INTROSPECTION_CLIENT_ID, OAUTH_INTROSPECTION_CLIENT_SECRET, OAUTH_OWNER_SUBJECT, and OAUTH_OWNER_CLIENT_IDS',
     );
@@ -865,20 +874,21 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     .map(value => value.trim())
     .filter(Boolean);
   const mcpProjectAssignments = parseOAuthMcpProjectAssignments(betterAuthValues.mcpProjectAssignments, mcpClientIds);
-  const ownerClientIds = betterAuthValues
-    .ownerClientIds!.split(',')
+  const ownerClientIds = betterAuthValues.ownerClientIds
+    .split(',')
     .map(value => value.trim())
     .filter(Boolean);
   const { CODEXIA_IOS_REDIRECT_URI, createBetterAuthRuntime } = await import('./better-auth.js');
-  if (ownerClientIds.length !== 1) throw new Error('Exactly one iOS OAuth owner client is required');
+  const [iosClientId] = ownerClientIds;
+  if (ownerClientIds.length !== 1 || !iosClientId) throw new Error('Exactly one iOS OAuth owner client is required');
   const betterAuth = createBetterAuthRuntime({
-    databaseUrl: betterAuthValues.databaseUrl!,
-    publicOrigin: betterAuthValues.publicOrigin!,
+    databaseUrl: databaseUrl,
+    publicOrigin: publicOrigin,
     ...betterAuthOidcSettings,
-    authSecret: betterAuthValues.authSecret!,
-    oauthIntrospectionClientId: betterAuthValues.introspectionClientId!,
-    oauthIntrospectionClientSecret: betterAuthValues.introspectionClientSecret!,
-    ownerSubject: betterAuthValues.ownerSubject!,
+    authSecret: authSecret,
+    oauthIntrospectionClientId: introspectionClientId,
+    oauthIntrospectionClientSecret: introspectionClientSecret,
+    ownerSubject: ownerSubject,
     ...(betterAuthValues.apiAudience ? { apiAudience: betterAuthValues.apiAudience } : {}),
     ownerClientIds,
     mcpClientIds,
@@ -890,14 +900,14 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     await verifyAuthSchema(betterAuth.pool);
     startupMark('auth_schema_verified');
     const { installedSetupOwner } = await import('./owner-setup-store.js');
-    await installedSetupOwner(betterAuth.pool, betterAuthValues.ownerSubject);
-    await betterAuth.assertRegisteredClients(undefined, { [ownerClientIds[0]!]: [CODEXIA_IOS_REDIRECT_URI] });
+    await installedSetupOwner(betterAuth.pool, ownerSubject);
+    await betterAuth.assertRegisteredClients(undefined, { [iosClientId]: [CODEXIA_IOS_REDIRECT_URI] });
     await betterAuth.verifyIntrospectionCredentials();
     startupMark('auth_verified');
     const oauthOwner: OAuthOwnerOptions = {
       issuer: betterAuth.issuer,
       audience: betterAuth.audience,
-      ownerSubject: betterAuthValues.ownerSubject!,
+      ownerSubject: ownerSubject,
       requiredScopes: [CODEXIA_OWNER_SCOPE],
       allowedClientIds: ownerClientIds,
       introspectAccessToken: betterAuth.introspectAccessToken,
@@ -911,7 +921,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
             allowedClientIds: betterAuth.mcpClientIds,
             projectIdsByClient: mcpProjectAssignments,
             ownerClientIds,
-            ownerSubject: betterAuthValues.ownerSubject!,
+            ownerSubject: ownerSubject,
           }
         : undefined;
     const corsAllowedOrigins: string[] | undefined =
@@ -929,7 +939,9 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     startupMark('profile_loaded');
     persistenceOptions = await postgresPersistenceOptions();
     if (Object.keys(mcpProjectAssignments).length > 0) {
-      const missingMcpProjects = await persistenceOptions.persistence!.read(async reader => {
+      const { persistence } = persistenceOptions;
+      if (!persistence) throw new Error('MCP project assignments require PostgreSQL persistence');
+      const missingMcpProjects = await persistence.read(async reader => {
         const missing: string[] = [];
         for (const projectIds of Object.values(mcpProjectAssignments)) {
           for (const projectId of projectIds) {
@@ -1041,14 +1053,15 @@ async function loadProfileRuntimeOptions(profile: string): Promise<Omit<ModuleRu
   if (composition?.profile !== profile || !Array.isArray(composition.moduleManifests))
     throw new Error(`Generated composition does not match profile ${profile}`);
   const enabledByEnvironment = readCodexiaEnvironment('ENABLED_MODULES');
+  const manifests = composition.moduleManifests;
   const enabled =
     enabledByEnvironment === undefined
-      ? composition.moduleManifests.map(manifest => manifest.id)
+      ? manifests.map(manifest => manifest.id)
       : enabledByEnvironment
           .split(',')
           .map(id => id.trim())
           .filter(Boolean);
-  if (new Set(enabled).size !== enabled.length || enabled.some(id => !composition!.moduleManifests!.some(manifest => manifest.id === id))) {
+  if (new Set(enabled).size !== enabled.length || enabled.some(id => !manifests.some(manifest => manifest.id === id))) {
     throw new Error('Requested enabled module set does not match the immutable composition');
   }
   return {

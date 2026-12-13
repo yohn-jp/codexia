@@ -16,6 +16,13 @@ export function httpFailure(status: number, code: string, message: string): Http
   return { status, code, message };
 }
 
+/** Read a path parameter that the route pattern guarantees; a missing value is a malformed request. */
+export function requirePathParam(params: Readonly<Record<string, string | undefined>>, name: string): string {
+  const value = params[name];
+  if (value === undefined) throw httpFailure(400, 'INVALID_PATH_PARAMETER', `Path parameter ${name} is required`);
+  return value;
+}
+
 export function mcpChallenge(metadataUrl: string, requiredScope?: string): string {
   return `Bearer ${[
     ...(requiredScope ? ['error="insufficient_scope"'] : []),

@@ -2,7 +2,7 @@ import type { ActionDescriptor, ActionResult, ChangeProposal, ModuleActionContex
 import type { JobHistoryStore } from '../../job-history-store.js';
 import type { ActionHostFactory } from '../action-host.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
-import { httpFailure, isRecord } from '../http-support.js';
+import { httpFailure, isRecord, requirePathParam } from '../http-support.js';
 import type { ProjectAccess } from '../project-access.js';
 
 // Action discovery and invocation. Core actions run in-process; module actions go through the runtime with the admitted host context.
@@ -83,14 +83,14 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
     }) => {
       const body = parsedBody;
       if (!isRecord(body) || !('input' in body)) throw httpFailure(400, 'INVALID_ACTION', 'Action input is required');
-      const actionId = params.actionId!;
+      const actionId = requirePathParam(params, 'actionId');
       if (isBearer && actionId.startsWith('assistant.')) {
         throw httpFailure(403, 'external_agent_assistant_denied', 'External agents cannot invoke Assistant');
       }
       const descriptors = await listActionDescriptors(
         projectId,
         signal,
-        isBearer || params.actionId!.startsWith('mcp.') ? 'mcp' : 'author',
+        isBearer || requirePathParam(params, 'actionId').startsWith('mcp.') ? 'mcp' : 'author',
         mcpAllowedEffects,
         admittedMcpClient?.projectIds,
         resolveNativeProposalActor,
@@ -181,7 +181,10 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
             error: { code: 'ACTION_UNAVAILABLE', message: 'Core host actions cannot dispatch module actions', retryable: false },
           }),
           listActions: async () => descriptors,
-          linkedReader: async (repositoryId: string) => host.linkedReader!(repositoryId),
+          linkedReader: async (repositoryId: string) => {
+            if (!host.linkedReader) throw new Error('Linked repository readers are not available');
+            return host.linkedReader(repositoryId);
+          },
           propose: async (operations, evidence, proposalId) => {
             if (coreAction.effect !== 'propose')
               throw httpFailure(403, 'ACTION_EFFECT_DENIED', 'Read-only Core actions cannot propose changes');

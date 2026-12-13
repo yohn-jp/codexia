@@ -125,7 +125,8 @@ export function signalAwareClient(client: McpActionClient): McpActionClient {
       return signalAwareClient(client.forProject(projectId));
     },
   };
-  if (client.listProjectPage) wrapped.listProjectPage = (limit, cursor) => client.listProjectPage!(limit, cursor, signal());
+  const listProjectPage = client.listProjectPage;
+  if (listProjectPage) wrapped.listProjectPage = (limit, cursor) => listProjectPage.call(client, limit, cursor, signal());
   return wrapped;
 }
 
