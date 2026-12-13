@@ -73,7 +73,7 @@ function fixture() {
   );
   put(
     join(site, 'audit', 'index.html'),
-    `<!doctype html><html><head><title>Audit</title></head><body><tr id="sha-${sha}"></tr><a href="../manifest.json">Manifest</a></body></html>`,
+    `<!doctype html><html><head><title>Audit</title></head><body><table><tr id="sha-${sha}"><td>Snapshot</td></tr></table><a href="../manifest.json">Manifest</a></body></html>`,
   );
   for (const route of ['architecture', 'graph', 'ci']) {
     mkdirSync(join(site, route), { recursive: true });
@@ -188,9 +188,11 @@ test('rejects sitemap drift, invalid origins, missing internal links and hash ta
         })),
       ),
     );
-    put(join(site, 'audit', 'index.html'), `<a href="../manifest.json#missing-${sha}">bad fragment</a>`);
+    const auditPage = join(site, 'audit', 'index.html');
+    const auditHtml = readFileSync(auditPage, 'utf8');
+    put(auditPage, `${auditHtml}<a href="../manifest.json#missing-${sha}">bad fragment</a>`);
     assert.throws(() => verify(site, origin), /fragment target is missing/u);
-    put(join(site, 'audit', 'index.html'), `<tr id="sha-${sha}"></tr>`);
+    put(auditPage, auditHtml);
     put(join(site, 'index.html'), `${readFileSync(join(site, 'index.html'), 'utf8')}<a href="missing.html">bad link</a>`);
     assert.throws(() => verify(site, origin), /Broken internal link/u);
   } finally {
@@ -198,19 +200,34 @@ test('rejects sitemap drift, invalid origins, missing internal links and hash ta
   }
 });
 
-test('resolves quoted id and name fragments per file and per verification', () => {
+test('resolves only actual HTML links and fragment targets in each file and verification', () => {
   const site = fixture();
   try {
     generate(site, sha, origin);
     const links = join(site, 'links.html');
     const target = join(site, 'targets.html');
-    put(links, '<a href="targets.html#%E7%AB%A0.%2B">id</a><a href="targets.html#legacy">name</a><a href="targets.html#nested">nested</a>');
-    put(target, `<h2 id = "章.+"></h2><a name='legacy'></a><div id="text name='nested'"></div>`);
+    put(
+      links,
+      '<a href="targets.html#%E7%AB%A0.%2B">id</a><a href=targets.html#legacy>name</a>' +
+        '<a href="targets.html#a&amp;b">entity</a><!-- <a href="missing.html">comment</a> -->',
+    );
+    put(target, '<h2 id="章.+"></h2><a name=legacy></a><div id=a&amp;b></div>');
     verify(site, origin);
 
-    put(join(site, 'other.html'), '<h2 id="章.+"></h2>');
-    put(target, `<a name='legacy'></a><a name='nested'></a>`);
-    assert.throws(() => verify(site, origin), /fragment target is missing/u);
+    put(links, '<a href=missing.html>unquoted broken link</a>');
+    assert.throws(() => verify(site, origin), /Broken internal link/u);
+
+    put(links, '<a href="targets.html#nested">fragment</a>');
+    put(join(site, 'other.html'), '<h2 id=nested></h2>');
+    for (const fake of [
+      '<!-- <h2 id="nested"></h2> -->',
+      '<div data-id="nested"></div>',
+      '<div name="nested"></div>',
+      `<div id="text name='nested'"></div>`,
+    ]) {
+      put(target, fake);
+      assert.throws(() => verify(site, origin), /fragment target is missing/u);
+    }
   } finally {
     cleanup(site);
   }

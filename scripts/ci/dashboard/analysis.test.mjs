@@ -6,30 +6,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { blockingChain, comparableHistory, nameMatches, observeRun, readVerifyGraph, summarizePR } from './analysis.mjs';
-import { collectInventoryPage, collectRevision, identity, selectRuns } from './collect.mjs';
+import { blockingChain, comparableHistory, nameMatches, observeRun, summarizePR } from './analysis.mjs';
+import { collectInventoryPage, collectRevision, identity, projectVerifyGraph, selectRuns } from './collect.mjs';
 
 const at = offset => new Date(Date.UTC(2026, 10, 21, 10, 0, 0) + offset * 1000).toISOString();
-const graph = [
-  'jobs:',
-  '  plan:',
-  '    name: plan',
-  '  build:',
-  '    name: build-' + '$' + '{{ matrix.profile }}',
-  '    needs:',
-  '      - plan',
-  '  browser:',
-  '    name: browser-' + '$' + '{{ matrix.group }}',
-  '    needs:',
-  '      - plan',
-  '      - build',
-  '  certification:',
-  '    name: certification',
-  '    needs:',
-  '      - plan',
-  '      - build',
-  '      - browser',
-].join('\n');
+const graph = projectVerifyGraph(
+  [
+    'jobs:',
+    '  plan:',
+    '    name: plan',
+    '  build:',
+    '    name: build-' + '$' + '{{ matrix.profile }}',
+    '    needs:',
+    '      - plan',
+    '  browser:',
+    '    name: browser-' + '$' + '{{ matrix.group }}',
+    '    needs:',
+    '      - plan',
+    '      - "build" # a quoted predecessor',
+    '  certification:',
+    '    name: certification',
+    '    needs: [plan, "build", browser] # a flow sequence',
+  ].join('\n'),
+);
 const run = (override = {}) => ({
   id: 1,
   name: 'Verify Codexia',
@@ -63,11 +62,10 @@ const jobs = [
 ];
 
 test('graph reads workflow job templates and needs, including matrix jobs', () => {
-  const parsed = readVerifyGraph(graph);
-  assert.deepEqual(parsed.find(x => x.id === 'browser').needs, ['plan', 'build']);
-  assert.equal(nameMatches(parsed.find(x => x.id === 'browser').template, 'browser-core-ui-v1'), true);
-  assert.equal(nameMatches(parsed.find(x => x.id === 'browser').template, 'unit-core'), false);
-  assert.throws(() => readVerifyGraph('jobs:\n  plan:\n    name: plan\n'), /Unrecognized/u);
+  assert.deepEqual(graph.find(x => x.id === 'browser').needs, ['plan', 'build']);
+  assert.equal(nameMatches(graph.find(x => x.id === 'browser').template, 'browser-core-ui-v1'), true);
+  assert.equal(nameMatches(graph.find(x => x.id === 'browser').template, 'unit-core'), false);
+  assert.throws(() => projectVerifyGraph('jobs:\n  plan:\n    name: plan\n'), /Unrecognized/u);
 });
 
 test('dashboard reconstructs nested profile dependencies for current and historical job names', () => {
@@ -101,6 +99,7 @@ test('dashboard reconstructs nested profile dependencies for current and histori
       '      - build',
     ].join('\n'),
   };
+  const profileGraph = projectVerifyGraph(workflowSource.verify, workflowSource.profile);
   const currentJobs = [
     job(1, 'plan', 0, 1, 4),
     job(2, 'profile-core / build-core', 4, 6, 18),
@@ -109,7 +108,7 @@ test('dashboard reconstructs nested profile dependencies for current and histori
     job(5, 'profile-full / browser-full-ui-v1', 24, 26, 45),
     job(6, 'certification', 45, 47, 51),
   ];
-  const currentChain = blockingChain(run(), currentJobs, workflowSource);
+  const currentChain = blockingChain(run(), currentJobs, profileGraph);
   assert.equal(currentChain.verified, true);
   assert.deepEqual(currentChain.names, ['plan', 'profile-full / build-full', 'profile-full / browser-full-ui-v1', 'certification']);
   const historicalJobs = [
@@ -118,7 +117,7 @@ test('dashboard reconstructs nested profile dependencies for current and histori
     job(3, 'browser-full-ui-v1', 18, 20, 40),
     job(4, 'certification', 40, 42, 47),
   ];
-  assert.deepEqual(blockingChain(run(), historicalJobs, workflowSource).names, ['plan', 'browser-full-ui-v1', 'certification']);
+  assert.deepEqual(blockingChain(run(), historicalJobs, profileGraph).names, ['plan', 'browser-full-ui-v1', 'certification']);
 });
 
 test('observed dependency chain chooses latest completed prerequisite', () => {
@@ -411,8 +410,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
     'timing.mjs': 'text/javascript',
     'contract.mjs': 'text/javascript',
     'job-name.mjs': 'text/javascript',
-    'verify.yml': 'text/plain',
-    'verify-profile.yml': 'text/plain',
+    'workflow-graph.json': 'application/json',
   };
   await page.route('http://localhost/**', async route => {
     const path = new URL(route.request().url()).pathname;

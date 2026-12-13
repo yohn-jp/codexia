@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { Pool, type PoolClient, type PoolConfig } from 'pg';
+import { escapeIdentifier, Pool, type PoolClient, type PoolConfig } from 'pg';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
 
 export { packagedSchemaFingerprint } from './schema-source.js';
@@ -94,10 +94,6 @@ interface SchemaStepPlan {
 function requireRoleName(role: string): string {
   if (!roleName.test(role)) throw new Error('Invalid PostgreSQL role name');
   return role;
-}
-
-function quoteIdentifier(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
 }
 
 function poolFor(config: PoolConfig | string): Pool {
@@ -395,7 +391,7 @@ async function createManagedSchemas(client: PoolClient, owner: string | undefine
   await client.query('BEGIN');
   try {
     if (owner) await client.query(`SET LOCAL ROLE ${requireRoleName(owner)}`);
-    for (const schema of applicationSchemas.slice(1)) await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteIdentifier(schema)}`);
+    for (const schema of applicationSchemas.slice(1)) await client.query(`CREATE SCHEMA IF NOT EXISTS ${escapeIdentifier(schema)}`);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -763,7 +759,7 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
           await client.query(`COMMENT ON SCHEMA codexia_backup IS '${backupInitializing}'`);
           await client.query('REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC');
           await client.query('GRANT USAGE ON SCHEMA codexia_backup TO codexia_backup_api, codexia_backup_executor');
-          await client.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(database)} TO codexia_backup_api, codexia_backup_executor`);
+          await client.query(`GRANT CONNECT ON DATABASE ${escapeIdentifier(database)} TO codexia_backup_api, codexia_backup_executor`);
           await client.query('COMMIT');
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);
