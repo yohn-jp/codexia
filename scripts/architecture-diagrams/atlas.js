@@ -1,3 +1,11 @@
+const diagramTypes = new Map([
+  ['flowchart', 'フローチャート'],
+  ['erDiagram', 'ER図'],
+  ['stateDiagram-v2', '状態遷移図'],
+]);
+const diagramType = kind => diagramTypes.get(kind) ?? kind;
+const designState = status => (status === 'ACCEPTED' ? '採用済み' : status || '状態未記載');
+
 const list = document.getElementById('diagram-list');
 const loading = document.getElementById('loading');
 const loadingMessage = document.getElementById('loading-message');
@@ -60,8 +68,8 @@ function setZoom(next, preservePosition = true, fixedWidthPx = null) {
   const horizontalPosition = oldMaxX > 1 ? canvas.scrollLeft / oldMaxX : 0;
   const verticalPosition = oldMaxY > 1 ? canvas.scrollTop / oldMaxY : 0;
   zoom = Math.min(4, Math.max(0.1, next));
-  image.style.width = fixedWidthPx === null ? Number((zoom * 100).toFixed(2)) + '%' : Math.floor(fixedWidthPx) + 'px';
-  zoomValue.textContent = Math.round(zoom * 100) + '%';
+  image.style.width = fixedWidthPx === null ? `${Number((zoom * 100).toFixed(2))}%` : `${Math.floor(fixedWidthPx)}px`;
+  zoomValue.textContent = `${Math.round(zoom * 100)}%`;
   zoomOut.disabled = !image.naturalWidth || zoom <= 0.1;
   zoomIn.disabled = !image.naturalWidth || zoom >= 4;
   zoomReset.disabled = !image.naturalWidth || Math.abs(zoom - 1) < 0.01;
@@ -87,18 +95,18 @@ function fitWholeDiagram() {
   const renderedWidth = Math.min(widthAtFit, (heightAtFit * image.naturalWidth) / image.naturalHeight, image.naturalWidth);
   const scale = renderedWidth / widthAtFit;
   setZoom(scale, false, Math.floor(renderedWidth));
-  viewStatus.textContent = '図全体を表示 · ' + zoomValue.textContent;
+  viewStatus.textContent = `図全体を表示 · ${zoomValue.textContent}`;
 }
 
 zoomIn.addEventListener('click', () => {
   zoomMode = 'manual';
   setZoom(zoom + 0.25);
-  viewStatus.textContent = '表示倍率 ' + zoomValue.textContent;
+  viewStatus.textContent = `表示倍率 ${zoomValue.textContent}`;
 });
 zoomOut.addEventListener('click', () => {
   zoomMode = 'manual';
   setZoom(zoom - 0.25);
-  viewStatus.textContent = '表示倍率 ' + zoomValue.textContent;
+  viewStatus.textContent = `表示倍率 ${zoomValue.textContent}`;
 });
 zoomReset.addEventListener('click', () => {
   zoomMode = 'width';
@@ -116,7 +124,7 @@ function sourceUrl(path, line) {
     sourceSha +
     '/' +
     path.split('/').map(encodeURIComponent).join('/') +
-    (line ? '#L' + line : '')
+    (line ? `#L${line}` : '')
   );
 }
 
@@ -133,7 +141,7 @@ function updateEvidenceSummary(diagram) {
   const paths = Array.isArray(diagram?.implementationPaths) ? diagram.implementationPaths : [];
   const parts = [];
   parts.push(ids.length ? ids.join(' · ') : '画面IDなし');
-  parts.push(paths.length ? paths.length + ' source path' : '関連パスなし');
+  parts.push(paths.length ? `${paths.length} source path` : '関連パスなし');
   evidenceSummary.textContent = parts.join(' · ');
 }
 
@@ -150,7 +158,7 @@ function sourceEvidence(diagram) {
     const item = document.createElement('li');
     const link = document.createElement('a');
     link.href = sourceUrl(path);
-    link.setAttribute('aria-label', 'GitHubで関連ソース ' + path + ' を開く');
+    link.setAttribute('aria-label', `GitHubで関連ソース ${path} を開く`);
     const code = document.createElement('code');
     code.textContent = path;
     link.replaceChildren(code);
@@ -167,8 +175,8 @@ function renderContract(diagram) {
     addText(screenContract, 'p', 'この図は画面IDを直接識別していません。個別画面との対応は未確認です。');
     return;
   }
-  const status = diagram.designStatus || '状態未記載';
-  addText(screenContract, 'p', '設計状態: ' + status + '。実装状態は別途確認が必要です。');
+  const status = designState(diagram.designStatus);
+  addText(screenContract, 'p', `設計状態: ${status}。実装状態は別途確認が必要です。`);
   const contracts = diagram.screenContracts ?? [];
   const contractById = new Map(contracts.map(contract => [contract.id, contract]));
   const items = document.createElement('ul');
@@ -186,7 +194,7 @@ function renderContract(diagram) {
       item.append(link);
       const statusText = document.createElement('span');
       statusText.className = 'screen-contract-status';
-      statusText.textContent = ' · ' + contract.status;
+      statusText.textContent = ` · ${designState(contract.status)}`;
       item.append(statusText);
     } else {
       const code = document.createElement('code');
@@ -209,9 +217,9 @@ function show(diagram, options = {}) {
   title.textContent = diagram.title;
   canvasDescription.textContent = '図全体は上下左右にスクロールして確認できます。';
   groupTitle.textContent = diagram.groupLabel;
-  kind.textContent = diagram.kind;
+  kind.textContent = diagramType(diagram.kind);
   sourceLink.href = sourceUrl(diagram.sourcePath, diagram.line);
-  designLink.href = '../requirements/html/' + diagram.designPath + '.html#' + encodeURIComponent(diagram.designUid);
+  designLink.href = `../requirements/html/${diagram.designPath}.html#${encodeURIComponent(diagram.designUid)}`;
   const isNative = diagram.renderer === 'likec4';
   nativeInteract.hidden = !isNative;
   nativeInteract.disabled = isNative;
@@ -245,13 +253,13 @@ function show(diagram, options = {}) {
     if (id === diagram.id) button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
   }
-  for (const [id, group] of groups) {
+  for (const [_id, group] of groups) {
     group.hidden = ![...group.querySelectorAll('button')].some(button => !button.hidden);
   }
   renderContract(diagram);
   sourceEvidence(diagram);
   updateEvidenceSummary(diagram);
-  if (updateHash && location.hash !== '#' + diagram.id) history.replaceState(null, '', '#' + diagram.id);
+  if (updateHash && location.hash !== `#${diagram.id}`) history.replaceState(null, '', `#${diagram.id}`);
   if ((fromUser || reveal) && narrowViewport.matches) {
     catalogResults.open = false;
     if (fromUser) title.focus({ preventScroll: true });
@@ -284,7 +292,7 @@ function findInOpenShadowTree(root, selector) {
 
 async function loadNativeView(diagram) {
   try {
-    await import('./' + diagram.artifact);
+    await import(`./${diagram.artifact}`);
     if (current?.id !== diagram.id) return;
     await customElements.whenDefined('likec4-view');
     if (current?.id !== diagram.id) return;
@@ -292,7 +300,7 @@ async function loadNativeView(diagram) {
     component.setAttribute('view-id', diagram.viewId);
     component.setAttribute('browser', 'true');
     component.setAttribute('color-scheme', 'dark');
-    component.setAttribute('aria-label', diagram.groupLabel + ' — ' + diagram.title);
+    component.setAttribute('aria-label', `${diagram.groupLabel} — ${diagram.title}`);
     nativeRenderer.append(component);
     nativeRenderer.hidden = false;
     nativeInteract.disabled = false;
@@ -311,7 +319,7 @@ async function loadNativeView(diagram) {
 }
 
 function loadSvgView(diagram, options) {
-  image.alt = diagram.groupLabel + ' — ' + diagram.title + ' の設計図。全内容はリンク先の設計正本で確認できます。';
+  image.alt = `${diagram.groupLabel} — ${diagram.title} の設計図。全内容はリンク先の設計正本で確認できます。`;
   image.onload = () => {
     if (current?.id !== diagram.id) return;
     image.hidden = false;
@@ -329,7 +337,7 @@ function loadSvgView(diagram, options) {
     retryDiagram.hidden = false;
     viewStatus.textContent = 'SVGの表示に失敗';
   };
-  image.src = options.retry ? diagram.image + '?retry=' + Date.now() + '-' + ++imageAttempt : diagram.image;
+  image.src = options.retry ? `${diagram.image}?retry=${Date.now()}-${++imageAttempt}` : diagram.image;
 }
 
 function matches(id) {
@@ -342,6 +350,8 @@ function matches(id) {
     diagram.title,
     diagram.groupLabel,
     diagram.kind,
+    diagramType(diagram.kind),
+    designState(diagram.designStatus),
     diagram.designPath,
     diagram.sourcePath,
     ...(diagram.screenIds ?? []),
@@ -363,8 +373,8 @@ function filterList() {
     group.hidden = ![...group.querySelectorAll('button')].some(button => !button.hidden);
   }
   emptyResults.hidden = count !== 0;
-  catalogCount.textContent = count + ' / ' + diagrams.length;
-  resultCount.textContent = count ? count + ' / ' + diagrams.length + '件の図' : '一致する図はありません。条件を変更してください。';
+  catalogCount.textContent = `${count} / ${diagrams.length}`;
+  resultCount.textContent = count ? `${count} / ${diagrams.length}件の図` : '一致する図はありません。条件を変更してください。';
   if (current && !matches(current.id) && count) {
     resultCount.textContent += ' · 選択中の図は表示中です。候補を選ぶと切り替わります。';
   }
@@ -404,14 +414,14 @@ function addButtons() {
     button.dataset.diagramId = diagram.id;
     button.textContent = diagram.title;
     const detail = document.createElement('small');
-    detail.textContent = diagram.id + ' · ' + diagram.kind;
+    detail.textContent = `${diagram.id} · ${diagramType(diagram.kind)}`;
     button.append(detail);
     button.addEventListener('click', () => show(diagram, { fromUser: true }));
     buttons.set(diagram.id, button);
     item.append(button);
     group.querySelector('ul').append(item);
   }
-  for (const [id, group] of groups) {
+  for (const [id, _group] of groups) {
     const first = diagrams.find(item => item.group === id);
     const option = document.createElement('option');
     option.value = id;
@@ -452,7 +462,7 @@ async function load() {
   retryLoad.hidden = true;
   try {
     const response = await fetch('./manifest.json', { cache: 'no-store' });
-    if (!response.ok) throw new Error('manifest HTTP ' + response.status);
+    if (!response.ok) throw new Error(`manifest HTTP ${response.status}`);
     const manifest = await response.json();
     if (
       manifest.format !== 'codexia-architecture-atlas/v1' ||
@@ -463,7 +473,7 @@ async function load() {
         item =>
           /^[a-z]+-\d+$/.test(item.id) &&
           (item.renderer === 'mermaid'
-            ? item.image === 'svg/' + item.id + '.svg' && item.sourcePath === 'docs/architecture/diagrams/' + item.id + '.mmd'
+            ? item.image === `svg/${item.id}.svg` && item.sourcePath === `docs/architecture/diagrams/${item.id}.mmd`
             : item.renderer === 'likec4' &&
               /^likec4\/[a-z0-9-]+\.mjs$/.test(item.artifact) &&
               /^[a-z][a-z0-9-]*$/.test(item.viewId) &&
@@ -471,7 +481,7 @@ async function load() {
               item.sourcePath === item.sourceModel &&
               /^[a-f0-9]{64}$/.test(item.sourceModelSha256)) &&
           /^docs\/(?:architecture|design|deployment)\/[A-Z0-9-]+\.sdoc$/.test(item.designPath) &&
-          item.designUid === 'ATLAS-DIAGRAM-' + item.id &&
+          item.designUid === `ATLAS-DIAGRAM-${item.id}` &&
           Number.isSafeInteger(item.line) &&
           item.line > 0 &&
           typeof item.title === 'string' &&
@@ -497,7 +507,7 @@ async function load() {
     diagrams = manifest.diagrams;
     sourceSha = manifest.sourceSha;
     sourceShaElement.textContent = sourceSha;
-    diagramTotal.textContent = diagrams.length + '件';
+    diagramTotal.textContent = `${diagrams.length}件`;
     addButtons();
     filterList();
     catalogResults.open = !narrowViewport.matches;

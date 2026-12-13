@@ -54,13 +54,13 @@ export function blockingChain(run, jobs, workflowGraph) {
     const mapped = nodes.filter(node => node.spec);
     const finish = mapped.find(node => node.spec.id === 'certification' && node.job.conclusion === 'success');
     if (!finish) {
-      return { names: [], verified: false, reason: 'Certification or job-to-DAG mapping unavailable' };
+      return { names: [], verified: false, reason: '認定結果または依存関係とジョブの対応を確認できません' };
     }
     const names = [],
       seen = new Set();
     let at = finish;
     while (at) {
-      if (seen.has(at.job.id)) return { names: [], verified: false, reason: 'Dependency cycle' };
+      if (seen.has(at.job.id)) return { names: [], verified: false, reason: '依存関係が循環しています' };
       seen.add(at.job.id);
       names.unshift(at.job.name);
       if (!at.spec.needs.length) break;
@@ -69,18 +69,18 @@ export function blockingChain(run, jobs, workflowGraph) {
           (at.spec.needs.includes(p.spec.id) || at.spec.needs.includes(p.spec.family)) &&
           stamp(p.job.completed_at) <= stamp(at.job.started_at),
       );
-      if (!parents.length) return { names: [], verified: false, reason: 'Predecessor timing unavailable' };
+      if (!parents.length) return { names: [], verified: false, reason: '前のジョブの終了時刻が不明です' };
       parents.sort((a, b) => stamp(b.job.completed_at) - stamp(a.job.completed_at));
       at = parents[0];
     }
     return {
       names,
       verified: true,
-      reason: 'Observed latest-finishing dependency chain; not a counterfactual CPM speedup',
+      reason: '終了が最も遅い前提ジョブを順にたどった結果です。短縮可能な時間は推定していません',
       certificationSeconds: elapsed(run.run_attempt > 1 ? run.run_started_at : run.created_at, finish.job.completed_at),
     };
   } catch (error) {
-    return { names: [], verified: false, reason: error instanceof Error ? error.message : 'Graph unavailable' };
+    return { names: [], verified: false, reason: error instanceof Error ? error.message : '依存関係を取得できません' };
   }
 }
 
@@ -94,7 +94,7 @@ export function diagnoseVerifyBottleneck(run, jobs, chain) {
     Number(run.run_attempt) !== 1 ||
     !chain?.verified
   ) {
-    return unavailable('A completed, successful first-attempt Verify chain is required');
+    return unavailable('初回のVerifyが成功し、依存関係を確認できた場合に表示します');
   }
   const certification = jobs.find(job => current(run, job) && job.name === 'certification' && job.conclusion === 'success');
   const leafName = chain.names.at(-2);
@@ -107,7 +107,7 @@ export function diagnoseVerifyBottleneck(run, jobs, chain) {
     stamp(leaf.completed_at) === null ||
     stamp(leaf.started_at) === null
   )
-    return unavailable('Certification or leaf timestamps unavailable');
+    return unavailable('認定時刻または末端ジョブの時刻を確認できません');
 
   // Only jobs eligible to gate certification may compete for the last leaf.
   const candidates = jobs
@@ -122,7 +122,7 @@ export function diagnoseVerifyBottleneck(run, jobs, chain) {
     )
     .sort((a, b) => stamp(b.completed_at) - stamp(a.completed_at));
   if (!candidates.length || candidates[0].name !== leaf.name) {
-    return unavailable('Last canonical leaf does not match the observed dependency chain');
+    return unavailable('最後の必須ジョブと観測した依存関係が一致しません');
   }
   const runnerUp = candidates.find(job => job.id !== leaf.id);
   const validation = (leaf.steps ?? []).find(step => step.name === 'Run selected validations' && step.started_at && step.completed_at);

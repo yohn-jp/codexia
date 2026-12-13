@@ -39,15 +39,15 @@ export function renderSecuritySchemes(schemes) {
   const rows = Object.entries(schemes)
     .map(([name, scheme]) => {
       assert.ok(scheme && typeof scheme.type === 'string', `Invalid public authentication scheme: ${name}`);
-      let description = `${esc(scheme.type)} authentication`;
+      let description = `${esc(scheme.type)} 認証`;
       if (scheme.type === 'http' && typeof scheme.scheme === 'string') description = `HTTP ${esc(scheme.scheme)}`;
       if (scheme.type === 'apiKey' && typeof scheme.in === 'string' && typeof scheme.name === 'string') {
-        description = `API key in ${esc(scheme.in)}; name: <code class="cx-pages-code">${esc(scheme.name)}</code>`;
+        description = `APIキーの指定先: ${esc(scheme.in)}、名前: <code class="cx-pages-code">${esc(scheme.name)}</code>`;
       }
       return `<li><strong>${esc(name)}</strong>: ${description}</li>`;
     })
     .join('\n');
-  return `<section aria-labelledby="security-schemes"><h2 id="security-schemes">Authentication scheme definitions</h2><p>Read-only contract details. This page does not accept credential values.</p><ul>${rows}</ul></section>`;
+  return `<section aria-labelledby="security-schemes"><h2 id="security-schemes">認証方式の定義</h2><p>読み取り専用の契約情報です。このページでは認証情報を入力できません。</p><ul>${rows}</ul></section>`;
 }
 
 function removeAuthExamples(value) {
@@ -158,17 +158,16 @@ export function prepareOpenApi(sourceText, admitted) {
       assert.ok(routeState, `OpenAPI operation has no admitted source state: ${identity}`);
       const pageStatus =
         routeState === 'current'
-          ? 'Current admitted route; Fastify registration uses the generated route and schema inventory. This does not establish full contract conformance.'
-          : 'Target operation; no current runtime implementation is claimed.';
-      const verificationStatus = 'Pages does not assert behavioral verification for this operation.';
+          ? '現行のルートです。生成したルートとスキーマの一覧を使ってFastifyに登録します。契約への完全な適合を示すものではありません。'
+          : '計画中の操作です。現環境での実装は未確認です。';
+      const verificationStatus = 'このページでは動作の検証結果を保証しません。';
       const details = [
-        operation['x-codexia-principal'] && `**Declared principal:** <code>${visibleText(operation['x-codexia-principal'])}</code>`,
-        operation['x-codexia-contract-status'] &&
-          `**Contract status:** <code>${visibleText(operation['x-codexia-contract-status'])}</code>`,
+        operation['x-codexia-principal'] && `**宣言された主体:** <code>${visibleText(operation['x-codexia-principal'])}</code>`,
+        operation['x-codexia-contract-status'] && `**契約の状態:** <code>${visibleText(operation['x-codexia-contract-status'])}</code>`,
         operation['x-codexia-security-deviation'] &&
-          `**Security deviation:** ${visibleText(operation['x-codexia-security-deviation'])}. This records a contract deviation; it does not prove the current runtime matches the declared principal.`,
+          `**セキュリティ上の逸脱:** ${visibleText(operation['x-codexia-security-deviation'])}。契約からの逸脱を示します。実行時の主体と宣言の一致は未確認です。`,
         operation['x-codexia-validation-status'] &&
-          `**Runtime validation evidence:** ${visibleText(operation['x-codexia-validation-status'])}. This evidence is incomplete and is not an implementation claim.`,
+          `**実行時検証の証拠:** ${visibleText(operation['x-codexia-validation-status'])}。証拠が不十分なため、実装済みとは判断できません。`,
       ].filter(Boolean);
       operation['x-codexia-pages-status'] = { routeState, verification: 'not-asserted-by-pages' };
       operation.description = [operation.description, `**Route state:** ${pageStatus} **Verification:** ${verificationStatus}`, ...details]
@@ -183,7 +182,7 @@ export function prepareOpenApi(sourceText, admitted) {
       assert.equal(typeof value['x-codexia-validation-status'], 'string', 'Model validation status must be text');
       value.description = [
         value.description,
-        `**Runtime validation evidence:** ${visibleText(value['x-codexia-validation-status'])}. This evidence is incomplete and the published schema is not a complete runtime-validation claim.`,
+        `**実行時検証の証拠:** ${visibleText(value['x-codexia-validation-status'])}。証拠が不十分なため、公開スキーマから実行時検証の完了は判断できません。`,
       ]
         .filter(Boolean)
         .join('\n\n');
@@ -293,29 +292,32 @@ export async function pack(sitePath, sourceSha) {
   const stylesheet = join(directory, 'scalar-reference.css');
   assert.equal(scalarFontUrls(readOutputFile(stylesheet).toString('utf8')).length, 0, 'Scalar stylesheet references an external font host');
   const index = `<!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
-  <title>Codexia API Reference</title>
+  <title>Codexia API仕様</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./scalar-reference.css">
 </head>
 <body>
   <main id="main" tabindex="-1" class="cx-pages-container cx-pages-main">
-    <h1>Codexia API Reference</h1>
-    <p class="cx-pages-lede">A read-only view of the OpenAPI 3.1 contract generated from TypeSpec. Each operation identifies its current or target state; this reference does not claim runtime behavior or verification.</p>
-    <section class="cx-pages-empty" aria-labelledby="implementation-status">
-      <h2 id="implementation-status">Implementation and verification status</h2>
-      <p><strong>Contract:</strong> OpenAPI 3.1 generated from TypeSpec and pinned to this Pages build source SHA.</p>
-      <p><strong>Runtime:</strong> current admitted operations register in Fastify from the generated route and schema inventory. Target operations are not registered as implemented routes.</p>
-      <p><strong>Verification:</strong> this static reference is not a runtime inventory, CI result, or production API acceptance report.</p>
-      <p>Authentication schemes and error response shapes are documentation only. Authentication examples are removed. No API server, credential entry, or Try It request is available here.</p>
-      <p><a href="./codexia.openapi.yaml">Open the static OpenAPI contract</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></p>
-    </section>
+    <h1>Codexia API仕様</h1>
+    <p class="cx-pages-lede">TypeSpecから生成したOpenAPI 3.1契約を参照します。読み取り専用です。リクエストの送信や認証情報の入力はできません。</p>
+    <details class="cx-pages-disclosure"><summary>契約の対象と認証方式</summary>
+    <div class="cx-pages-disclosure-content">
+      <h2 id="implementation-status">実装・検証の状態</h2>
+      <p><strong>契約:</strong> TypeSpec由来のOpenAPI 3.1。公開元のソースSHAに固定しています。</p>
+      <p><strong>実装:</strong> 現行と認定された操作は生成済みのルート・スキーマ一覧に基づいてFastifyに登録します。計画中の操作は実装済みとして登録しません。</p>
+      <p><strong>検証:</strong> この静的資料は実行時のルート一覧、CI結果、本番APIの受入証拠ではありません。</p>
+      <p>認証方式とエラー応答は契約の記述です。認証情報の例を除外しており、APIサーバーへのリクエスト送信・認証値入力はできません。</p>
+      <p><a href="./codexia.openapi.yaml">OpenAPI契約の原本を開く</a> · <a href="./THIRD_PARTY_NOTICES.txt">サードパーティーのライセンス情報</a></p>
+
     ${renderSecuritySchemes(document.components.securitySchemes)}
-    <div id="scalar-api-reference" aria-label="OpenAPI endpoint reference"></div>
+    </div>
+    </details>
+    <div id="scalar-api-reference" aria-label="OpenAPIエンドポイント一覧"></div>
   </main>
   <script src="./scalar-reference.js" defer></script>
 </body>
