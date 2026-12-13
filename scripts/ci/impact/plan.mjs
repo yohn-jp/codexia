@@ -17,7 +17,6 @@ import {
   taskGroup,
   taskUsesPostgresFixture,
   taskWorkflowJob,
-  UX_PROJECTION_DOCUMENTS,
 } from '../evidence/task-inputs.mjs';
 import {
   BROWSER_SHARDS,
@@ -201,8 +200,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/audit/export.mjs',
   'scripts/audit/export.test.mjs',
   'scripts/audit/portal.mjs',
-  'scripts/audit/ux-artifact.mjs',
-  'scripts/audit/ux-artifact.test.mjs',
   // Reviewed root-only CI contract tests; orchestration implementations still fail closed.
   'scripts/ci/browser/coverage-reporter.test.mjs',
   'scripts/ci/browser/shards.test.mjs',
@@ -230,8 +227,8 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/pages-api/package.json',
   'scripts/pages-api/reference-entry.js',
   'scripts/verification/artifacts/pages-smoke.mjs',
-  'scripts/verification/artifacts/pages-live-ux.mjs',
-  'scripts/verification/artifacts/pages-live-ux.test.mjs',
+  'scripts/verification/artifacts/pages-live-requirements.mjs',
+  'scripts/verification/artifacts/pages-live-requirements.test.mjs',
   'scripts/pages-ui/navigation.mjs',
   'scripts/audit/repomix.config.json',
   '.github/workflows/production-preflight.yml',
@@ -354,13 +351,7 @@ const AUTHOR_BROWSER_FIXTURE_INPUTS = new Set([
   'tests/e2e/prepared-author-session.ts',
 ]);
 const operationalRootPaths = new Set(OPERATIONAL_ROOT_PATHS);
-export const OPERATIONAL_ROOT_PREFIXES = Object.freeze([
-  'scripts/ci/dashboard/',
-  'scripts/pages-ui/',
-  'scripts/ux-simulator/',
-  'scripts/audit/',
-]);
-const uxProjectionDocuments = new Set(UX_PROJECTION_DOCUMENTS);
+export const OPERATIONAL_ROOT_PREFIXES = Object.freeze(['scripts/ci/dashboard/', 'scripts/pages-ui/', 'scripts/audit/']);
 const DB_CONTRACT_SOURCE_PATHS = new Set([
   'docs/architecture/POSTGRES-CONTRACT-VERIFICATION.sdoc',
   'docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc',
@@ -455,11 +446,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     )
       add('http-conformance');
     if (file === 'docs/architecture/MCP-V2-MIGRATION.sdoc' || file.startsWith('modules/mcp/')) add('mcp-conformance');
-    if (file.startsWith('scripts/ux-simulator/')) {
-      add('unit-root');
-      continue;
-    }
-    if (uxProjectionDocuments.has(file) || isDesignProjectionModel(file)) add('unit-root');
+    if (isDesignProjectionModel(file)) add('unit-root');
     if (/^packages\/persistence-postgres\/tests\/db-contract\//u.test(file) || file.startsWith('scripts/postgres-contract/')) {
       add('db-contract', 'unit-persistence-postgres', 'typecheck-foundations');
       continue;

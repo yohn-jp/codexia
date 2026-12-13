@@ -540,7 +540,7 @@ STATEMENT: >>>
 | feature の所有 | 一つの読み取り状態（対象・scope・query key・鮮度の契約）の所有者が一つで、同一目的・同一条件の不要な重複取得がない。契約上必要な再取得を区別して説明できる。key の変化と unmount で旧応答が棄却される。feature 間の import がない | 単体テスト、Chromium の request 観測（件数の削減だけを成功条件にしない）、Biome |
 | Effect と render の規律 | render 中の ref 書込・非決定的な値の読み取りがない。Effect が §12.6 の分類に適合する | Biome（`useExhaustiveDependencies` を含む）、GritQL `scripts/ci/biome/plugins/no-render-ref-write.grit`（`function` で宣言した component と hook の本体の ref 書込。アロー関数の component、`ref.current++`、`useMemo`・`useState` の初期化関数内の書込、`Date.now`・storage・URL の読取は検出しないため、構造レビューで保証する）、構造レビュー |
 | レンダリング | §12.7 の構造要件が成立する（root の state を打鍵で更新しない、入力経路で無関係な feature の処理を行わない、購読が限定されている）。比較指標は同一 fixture・同一条件で変更前後を報告する | 構造レビュー、Chromium acceptance（React の commit 観測）、[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] による比較 |
-| 検査の追従 | 構造の移動で UX simulator などの source 所有 inventory が実在の宣言を指す | 同一変更内の更新と既存テスト |
+| 検査の追従 | 構造の移動で 既存の source 所有 inventory が実在の宣言を指す | 同一変更内の更新と既存テスト |
 
 構造の変更は、各 boundary の焦点テストを先に実行し、統合検証はその後に行う。作業の分割は、各段階が単独で build・test・受入を満たし、後続の変更による修復や暫定の互換層を前提にしない。変更した既存ファイルは、Biome の変更差分ゲート（`biome ci`）を満たす形式にする。
 <<<

@@ -28,7 +28,6 @@ import { inspectHtml } from '../shared/html-document.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
-import { inspectUxArtifact } from './ux-artifact.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
@@ -130,7 +129,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
     .filter(([, review]) => ['ready', 'partial'].includes(review.status))
     .map(([sha]) => sha)
     .sort();
-  const uxAvailable = existsSync(join(site, 'ux', 'manifest.json'));
   const requirementsReady = existsSync(page(site, '/requirements/html/'));
   const designSearchReady = requirementsReady && existsSync(join(site, 'design-search', 'pagefind-entry.json'));
   const traceabilityReady = requirementsReady && existsSync(page(site, '/requirements/traceability/'));
@@ -138,9 +136,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
     'requirements/html/',
     ...(existsSync(page(site, '/requirements/traceability/')) ? ['requirements/traceability/'] : []),
     ...(existsSync(page(site, '/api/')) ? ['api/'] : []),
-    ...(uxAvailable ? ['ux/'] : []),
     'architecture/',
-    'graph/',
     'ci/',
     'security/',
     'audit/',
@@ -205,22 +201,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
           },
         ]
       : []),
-    ...(uxAvailable
-      ? [
-          {
-            route: '/ux/',
-            label: 'UX Simulator',
-            description: 'Source-bound design and implementation projections with explicit coverage gaps.',
-            category: 'Design',
-            sourceSha,
-            generationStatus: 'ready',
-            coverageStatus: JSON.parse(readPageFile(join(site, 'ux', 'manifest.json'), 'utf8')).status,
-            dataKind: 'build-snapshot',
-            externalDocumentationUrl: `https://github.com/yohn-jp/codexia/tree/${sourceSha}/docs/design/UX-SIMULATOR-CONTRACT.sdoc`,
-            internalLinks: ['../', 'manifest.json', 'snapshot.json'],
-          },
-        ]
-      : []),
     {
       route: '/architecture/',
       label: 'Architecture Atlas',
@@ -232,18 +212,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
       dataKind: 'build-snapshot',
       externalDocumentationUrl: `https://github.com/yohn-jp/codexia/tree/${sourceSha}/docs`,
       internalLinks: ['../'],
-    },
-    {
-      route: '/graph/',
-      label: 'Code Map',
-      description: 'Static code relationships extracted by Graphify.',
-      category: 'Code',
-      sourceSha,
-      generationStatus: existsSync(page(site, '/graph/')) ? 'ready' : 'unavailable',
-      coverageStatus: 'see-graph-data',
-      dataKind: 'build-snapshot',
-      externalDocumentationUrl: 'https://github.com/yohn-jp/codexia/tree/main',
-      internalLinks: ['../', 'communities.html'],
     },
     {
       route: '/ci/',
@@ -277,18 +245,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
       dataKind: 'branch-head-snapshot',
       observedAt: audit.observedAt,
       internalLinks: ['../', '../manifest.json'],
-    },
-    {
-      route: '/graph/communities.html',
-      label: 'Community Overview',
-      description: 'Graphify community view.',
-      category: 'Code',
-      sourceSha,
-      generationStatus: existsSync(page(site, '/graph/communities.html')) ? 'ready' : 'unavailable',
-      coverageStatus: 'see-graph-data',
-      dataKind: 'build-snapshot',
-      externalDocumentationUrl: 'https://github.com/yohn-jp/codexia/tree/main',
-      internalLinks: ['./', '../'],
     },
   ];
   for (const sha of snapshotBranches) {
@@ -353,7 +309,6 @@ function renderPortal(manifest, audit) {
     'authorized-main-alerts': 'Read-only GitHub API · main',
     'branch-head-snapshot': 'Branch snapshots',
     'see-manifest': 'Coverage in manifest',
-    'see-graph-data': 'Coverage in graph data',
     'current-and-target-contract': 'Current and target operations',
     'live-public-actions-api': 'Public Actions API',
     'branch-head-snapshots': 'Observed branch heads',
@@ -361,17 +316,7 @@ function renderPortal(manifest, audit) {
   const label = value => esc(labels[value] ?? value);
   const cards = manifest.routes
     .filter(x =>
-      [
-        '/requirements/html/',
-        '/requirements/traceability/',
-        '/api/',
-        '/architecture/',
-        '/graph/',
-        '/ux/',
-        '/ci/',
-        '/security/',
-        '/audit/',
-      ].includes(x.route),
+      ['/requirements/html/', '/requirements/traceability/', '/api/', '/architecture/', '/ci/', '/security/', '/audit/'].includes(x.route),
     )
     .map(item => {
       const available = item.generationStatus === 'ready';
@@ -398,8 +343,7 @@ function renderPortal(manifest, audit) {
                 '',
               )}</ul><p><a class="cx-pages-action" href="manifest.json">Open audit branch manifest</a> <a class="cx-pages-action" href="audit/">Open full Source Audit</a></p></div></details>`
           : '';
-      const community = item.route === '/graph/' ? `<p><a href="graph/communities.html">Community overview</a></p>` : '';
-      return `<article class="cx-pages-card"><div class="cx-pages-card-heading"><h2>${esc(item.label)}</h2>${statusBadge(available ? 'ready' : 'unavailable')}</div><p class="cx-pages-card-description">${esc(item.description)}</p><p class="cx-pages-card-meta">${label(item.dataKind)} · ${label(item.coverageStatus)}</p><div class="cx-pages-card-actions"><a class="cx-pages-action cx-pages-action--primary" href="${esc(target)}">Open ${esc(item.label)}</a></div>${community}${detail}</article>`;
+      return `<article class="cx-pages-card"><div class="cx-pages-card-heading"><h2>${esc(item.label)}</h2>${statusBadge(available ? 'ready' : 'unavailable')}</div><p class="cx-pages-card-description">${esc(item.description)}</p><p class="cx-pages-card-meta">${label(item.dataKind)} · ${label(item.coverageStatus)}</p><div class="cx-pages-card-actions"><a class="cx-pages-action cx-pages-action--primary" href="${esc(target)}">Open ${esc(item.label)}</a></div>${detail}</article>`;
     })
     .join('\n');
   const searchAssets = manifest.designSearch
@@ -408,7 +352,7 @@ function renderPortal(manifest, audit) {
   const search = manifest.designSearch
     ? '<section aria-labelledby="design-search-title" lang="ja"><h2 id="design-search-title">設計文書検索</h2><div id="design-search"></div></section>'
     : '';
-  const overview = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia Development Portal</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Codexia Development Portal</h1><p class="cx-pages-lede">Explore architecture, code relationships, UX flows, and the API contract. Check CI activity and follow the source behind each view.</p></header>${search}<section class="cx-pages-grid" aria-label="Development tools">${cards}</section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>Pages build source SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>Project links</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">GitHub Docs</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">Repository</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions</a></div><small>Architecture and code maps are build snapshots. CI reads public Actions data in the browser. Audit lists observed branch HEAD snapshots. Status describes generated inputs, not release certification.</small></footer></main></body></html>\n`;
+  const overview = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia Development Portal</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Codexia Development Portal</h1><p class="cx-pages-lede">Explore architecture, UX flows, and the API contract. Check CI activity and follow the source behind each view.</p></header>${search}<section class="cx-pages-grid" aria-label="Development tools">${cards}</section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>Pages build source SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>Project links</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">GitHub Docs</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">Repository</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions</a></div><small>Architecture diagrams are build snapshots. CI reads public Actions data in the browser. Audit lists observed branch HEAD snapshots. Status describes generated inputs, not release certification.</small></footer></main></body></html>\n`;
   return overview;
 }
 
@@ -445,7 +389,7 @@ function generateSnapshotPages(site, audit) {
 }
 
 function renderUnavailable(item, sourceSha) {
-  const local = item.route === '/graph/communities.html' ? '../' : item.route.split('/').filter(Boolean).length >= 2 ? '../../' : '../';
+  const local = item.route.split('/').filter(Boolean).length >= 2 ? '../../' : '../';
   const fallback = item.externalDocumentationUrl
     ? `<a class="cx-pages-action" href="${esc(item.externalDocumentationUrl)}">Open the related GitHub source</a>`
     : '';
@@ -665,13 +609,10 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
     '/requirements/html/',
     '/requirements/traceability/',
     ...(existsSync(page(site, '/api/')) ? ['/api/'] : []),
-    ...(existsSync(join(site, 'ux', 'manifest.json')) ? ['/ux/'] : []),
     '/architecture/',
-    '/graph/',
     '/ci/',
     '/security/',
     '/audit/',
-    '/graph/communities.html',
   ];
   const snapshotRoutes = Object.keys(audit.snapshots)
     .filter(sha => audit.snapshots[sha].status !== 'blocked')
@@ -800,18 +741,6 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
     const apiManifest = verifyScalar(site, sourceSha);
     assert.deepEqual(manifest.scalar, apiManifest, 'Top-level Scalar provenance differs from API artifact manifest');
   } else assert.equal(manifest.scalar, undefined, 'Scalar provenance exists without a registered route');
-  const uxRoute = manifest.routes.find(item => item.route === '/ux/');
-  if (uxRoute) {
-    assert.equal(uxRoute.generationStatus, 'ready', 'UX projections must be generated before Pages publication');
-    assert.equal(uxRoute.sourceSha, sourceSha, 'UX route source differs from Pages build');
-    const ux = inspectUxArtifact(join(site, 'ux'), { expectedSourceSha: sourceSha });
-    assert.equal(uxRoute.coverageStatus, ux.manifest.status, 'UX route status differs from its manifest');
-    assert.equal(
-      uxRoute.externalDocumentationUrl,
-      `https://github.com/yohn-jp/codexia/tree/${sourceSha}/docs/design/UX-SIMULATOR-CONTRACT.sdoc`,
-      'UX source link must use the exact Pages source SHA',
-    );
-  } else assert.equal(existsSync(join(site, 'ux', 'manifest.json')), false, 'UX artifact exists without a registered route');
   const architecture = manifest.routes.find(item => item.route === '/architecture/');
   if (architecture.generationStatus === 'ready') {
     const atlas = JSON.parse(readPageFile(join(site, 'architecture', 'manifest.json'), 'utf8'));
@@ -863,16 +792,6 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
     assert.ok(
       JSON.stringify(readdirSync(join(site, 'architecture', 'svg')).sort()) === JSON.stringify(images.map(image => image.slice(4)).sort()),
       'Architecture SVG directory differs from manifest',
-    );
-  }
-  const graphRoute = manifest.routes.find(item => item.route === '/graph/');
-  if (graphRoute.generationStatus === 'ready') {
-    const graph = JSON.parse(readFileSync(join(site, 'graph', 'source.json'), 'utf8'));
-    assert.ok(graph.sourceSha === sourceSha, 'Graph source SHA differs from Pages build');
-    assert.deepEqual(
-      readdirSync(join(site, 'graph')).sort(),
-      ['analysis.mjs', 'communities.html', 'index.html', 'source.json'],
-      'Unexpected Graph build output',
     );
   }
   const securityRoute = manifest.routes.find(item => item.route === '/security/');
