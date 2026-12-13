@@ -23,7 +23,9 @@ import {
   buildEmbeddablePassages,
   NLP_MODEL_ID,
   NLP_MODEL_VERSION,
+  NLP_SYNONYM_DICTIONARY_PATH,
   NLP_TOKENIZER_CAPABILITY,
+  parseSynonymGroups,
   readCanonicalSnapshotEntities,
 } from '@codexia/module-nlp';
 import YAML from 'yaml';
@@ -46,7 +48,7 @@ import { formatManuscript } from './linter/manuscriptFormat.js';
 import type { LintWarning } from './linter/types.js';
 import { checkProjectConsistency, checkProjectContinuity } from './projectDiagnostics.js';
 import type { StylometricMetrics, StylometricProfile } from './stylometry/types.js';
-import { type CorpusNeighbor, type SynonymsConfig, suggestSynonyms } from './synonymSuggestions.js';
+import { type CorpusNeighbor, suggestSynonyms } from './synonymSuggestions.js';
 import { removeDialogueBrackets, type StyleAttribution, type StyleFingerprint } from './voiceStyle.js';
 
 export * from './analysis.js';
@@ -89,7 +91,6 @@ const MAX_VOICE_ATTRIBUTIONS = 100;
 const LINT_PATH_PREFIX = 'manuscript/';
 const NATIVE_SCENE_BODY_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u;
 const MAX_WORKER_TIME_MS = 120_000;
-const SYNONYMS_PATH = 'meta/scriptorium/modules/nlp/synonyms.yaml';
 
 type RecordValue = Record<string, unknown>;
 function record(value: unknown, label: string): RecordValue {
@@ -447,24 +448,6 @@ async function runDiagnosticsWorker<T>(
   }
 }
 
-function parseSynonymGroups(data: unknown): Array<{ words: string[]; context?: 'negative' | 'positive' }> {
-  if (data === undefined) return [];
-  const root = record(data, SYNONYMS_PATH);
-  const groups = root.groups ?? [];
-  if (!Array.isArray(groups)) throw new TypeError(`${SYNONYMS_PATH}.groups must be an array`);
-  return groups.map((value, index) => {
-    const group = record(value, `synonym group ${index + 1}`);
-    if (!Array.isArray(group.words) || group.words.length < 2 || group.words.some(word => typeof word !== 'string' || !word.trim()))
-      throw new TypeError(`synonym group ${index + 1} must contain at least two words`);
-    if (group.context !== undefined && group.context !== 'negative' && group.context !== 'positive')
-      throw new TypeError(`synonym group ${index + 1} has invalid context`);
-    return {
-      words: group.words as string[],
-      ...(group.context === 'negative' || group.context === 'positive' ? { context: group.context } : {}),
-    };
-  });
-}
-
 async function readYaml(context: ModuleActionContext, path: string): Promise<unknown> {
   const file = await context.reader.read(path);
   if (!file) return undefined;
@@ -758,7 +741,7 @@ async function analyzeAction(value: unknown, context: ModuleActionContext, modul
       loadLintRulesConfig(context.reader),
       loadToneLexiconConfig(context.reader),
       loadPlotLexiconConfig(context.reader),
-      readYaml(context, SYNONYMS_PATH),
+      readYaml(context, NLP_SYNONYM_DICTIONARY_PATH),
     ]);
     const workerInput: DiagnosticsWorkerInput = {
       text: input.text,
@@ -789,7 +772,15 @@ async function analyzeAction(value: unknown, context: ModuleActionContext, modul
         signal: context.signal,
         tokenizer,
         toneLexicon,
-        synonymsConfig: { groups: parseSynonymGroups(synonymData) } as SynonymsConfig,
+        synonymsConfig: {
+          groups:
+            synonymData === undefined
+              ? []
+              : parseSynonymGroups(
+                  record(synonymData, NLP_SYNONYM_DICTIONARY_PATH),
+                  `${NLP_SYNONYM_DICTIONARY_PATH}.groups must be an array`,
+                ),
+        },
         ...(corpus.neighbors ? { corpusNeighbors: corpus.neighbors } : {}),
         ...(input.sceneId ? { excludeSceneIds: new Set([input.sceneId]) } : {}),
       });

@@ -95,7 +95,7 @@ const manifest: ModuleManifest = {
 };
 
 const MAX_TEXT_LENGTH = 1_000_000;
-const SYNONYMS_PATH = 'meta/scriptorium/modules/nlp/synonyms.yaml';
+export const NLP_SYNONYM_DICTIONARY_PATH = 'meta/scriptorium/modules/nlp/synonyms.yaml';
 const IGNORED_PATH = 'meta/scriptorium/modules/nlp/candidate-ignore-list.yaml';
 
 type ObjectValue = Record<string, unknown>;
@@ -230,9 +230,12 @@ function parseIgnored(value: ObjectValue): Set<string> {
   return new Set(ignored as string[]);
 }
 
-function parseSynonymGroups(value: ObjectValue): Array<Record<string, unknown> & { words: string[]; context?: string }> {
+export function parseSynonymGroups(
+  value: ObjectValue,
+  invalidGroupsMessage = 'synonym dictionary groups must be an array',
+): Array<ObjectValue & { words: string[]; context?: 'negative' | 'positive' }> {
   const groups = value.groups ?? [];
-  if (!Array.isArray(groups)) throw new TypeError('synonym dictionary groups must be an array');
+  if (!Array.isArray(groups)) throw new TypeError(invalidGroupsMessage);
   return groups.map((item, index) => {
     const group = record(item, `synonym group ${index + 1}`);
     if (!Array.isArray(group.words) || group.words.length < 2 || group.words.some(word => typeof word !== 'string' || !word.trim())) {
@@ -240,7 +243,7 @@ function parseSynonymGroups(value: ObjectValue): Array<Record<string, unknown> &
     }
     if (group.context !== undefined && group.context !== 'negative' && group.context !== 'positive')
       throw new TypeError(`synonym group ${index + 1} has invalid context`);
-    return { ...group, words: group.words as string[], ...(typeof group.context === 'string' ? { context: group.context } : {}) };
+    return { ...group, words: group.words as string[], ...(group.context !== undefined ? { context: group.context } : {}) };
   });
 }
 
@@ -390,7 +393,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       },
       async (value, context) => {
         const { term } = value as { term: string };
-        const { value: config } = await readYaml(context.reader, SYNONYMS_PATH);
+        const { value: config } = await readYaml(context.reader, NLP_SYNONYM_DICTIONARY_PATH);
         const groups = parseSynonymGroups(config);
         const group = groups.find(item => item.words.includes(term));
         return {
@@ -428,7 +431,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       },
       async (value, context) => {
         const input = value as { words: string[]; context?: 'negative' | 'positive'; mergeGroupIndex?: number };
-        const { value: current, revision } = await readYaml(context.reader, SYNONYMS_PATH);
+        const { value: current, revision } = await readYaml(context.reader, NLP_SYNONYM_DICTIONARY_PATH);
         const groups = parseSynonymGroups(current);
         const existingIndex =
           input.mergeGroupIndex !== undefined && groups[input.mergeGroupIndex]
@@ -442,14 +445,14 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         }
         const content = YAML.stringify({ ...current, groups });
         const proposal = await context.propose(
-          [operation(context, SYNONYMS_PATH, revision, content, 'Update the NLP synonym dictionary')],
+          [operation(context, NLP_SYNONYM_DICTIONARY_PATH, revision, content, 'Update the NLP synonym dictionary')],
           [
             {
               id: randomUUID(),
               snapshot: context.reader.snapshot,
               module: 'nlp',
               kind: 'synonym_dictionary_update',
-              paths: [{ path: SYNONYMS_PATH, revision }],
+              paths: [{ path: NLP_SYNONYM_DICTIONARY_PATH, revision }],
               details: { words: input.words },
             },
           ],
