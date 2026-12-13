@@ -5,6 +5,7 @@ import { access, cp, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const modulePackagePrefix = '@codexia/module-';
@@ -88,19 +89,24 @@ export function createBuildCommands(profileName, profile, { includeUi = true, in
   return commands;
 }
 
-function parseArgs(argv) {
-  let profileName;
-  let serverOnly = false;
-  let outputDirectory;
-  for (let index = 0; index < argv.length; index += 1) {
-    if (argv[index] === '--profile' && argv[index + 1]) profileName = argv[++index];
-    else if (argv[index] === '--out' && argv[index + 1]) outputDirectory = path.resolve(argv[++index]);
-    else if (argv[index] === '--server-only') serverOnly = true;
-    else if (argv[index] === '--help') usage();
-    else usage();
+function parsePackageArgs(args) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args,
+      options: {
+        profile: { type: 'string' },
+        out: { type: 'string' },
+        'server-only': { type: 'boolean', default: false },
+        help: { type: 'boolean' },
+      },
+    }));
+  } catch {
+    usage();
   }
-  if (!['core', 'full'].includes(profileName) || !outputDirectory) usage();
-  return { profileName, serverOnly, outputDirectory };
+  const { profile: profileName, out, 'server-only': serverOnly, help } = values;
+  if (help || !['core', 'full'].includes(profileName) || !out) usage();
+  return { profileName, serverOnly, outputDirectory: path.resolve(out) };
 }
 
 async function readJson(filename) {
@@ -141,7 +147,7 @@ async function ensureNewOutputDirectory(directory) {
 }
 
 async function main() {
-  const { profileName, serverOnly, outputDirectory } = parseArgs(process.argv.slice(2));
+  const { profileName, serverOnly, outputDirectory } = parsePackageArgs(process.argv.slice(2));
   const profile = await readJson(path.join(root, 'profiles', `${profileName}.json`));
   const packageManifest = await readJson(path.join(root, 'profiles', profileName, 'package.json'));
   validateProfilePackage(profileName, profile, packageManifest, await installedModuleIds());

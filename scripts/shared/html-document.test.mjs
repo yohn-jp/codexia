@@ -7,9 +7,10 @@ test('reads case-insensitive HTML tags, stylesheet rel tokens and decoded attrib
     '<!DOCTYPE html><HTML><HEAD><TITLE>Codexia &amp; More</TITLE>' +
     '<META NAME=codexia-style-nonce CONTENT="nonce>with&gt;angle">' +
     "<LINK REL='Preload STYLESHEET' HREF='/assets/style.css?x=1&amp;y=2'></HEAD>" +
-    "<BODY><SCRIPT SRC='/assets/app.js?x=1&amp;y=2'></SCRIPT></BODY></HTML>";
+    "<BODY><SCRIPT SRC='/assets/app.js?x=1&amp;y=2'></SCRIPT><h2 id=real&amp;id></h2><a name=old></a></BODY></HTML>";
   assert.deepEqual(inspectHtml(html), {
     title: 'Codexia & More',
+    anchors: new Set(['real&id', 'old']),
     nonce: 'nonce>with>angle',
     scripts: ['/assets/app.js?x=1&y=2'],
     stylesheets: ['/assets/style.css?x=1&y=2'],

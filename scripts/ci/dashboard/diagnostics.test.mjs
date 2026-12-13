@@ -1,29 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { observeRun, summarizePR } from './analysis.mjs';
+import { projectVerifyGraph } from './collect.mjs';
 import { buildDiagnosticExport, distribution } from './diagnostics.mjs';
 
 const at = offset => new Date(Date.UTC(2026, 10, 22, 2, 0, 0) + offset * 1000).toISOString();
-const graph = [
-  'jobs:',
-  '  plan:',
-  '    name: plan',
-  '  build:',
-  '    name: build-${{ matrix.profile }}',
-  '    needs:',
-  '      - plan',
-  '  browser:',
-  '    name: browser-${{ matrix.group }}',
-  '    needs:',
-  '      - plan',
-  '      - build',
-  '  certification:',
-  '    name: certification',
-  '    needs:',
-  '      - plan',
-  '      - build',
-  '      - browser',
-].join('\n');
+const graph = projectVerifyGraph(
+  [
+    'jobs:',
+    '  plan:',
+    '    name: plan',
+    '  build:',
+    '    name: build-${{ matrix.profile }}',
+    '    needs:',
+    '      - plan',
+    '  browser:',
+    '    name: browser-${{ matrix.group }}',
+    '    needs:',
+    '      - plan',
+    '      - build',
+    '  certification:',
+    '    name: certification',
+    '    needs:',
+    '      - plan',
+    '      - build',
+    '      - browser',
+  ].join('\n'),
+);
 const run = (id = 44, sha = 'a'.repeat(40)) => ({
   id,
   name: 'Verify Codexia',
