@@ -38,7 +38,7 @@ pinned="$(python3 -c "import json;print(json.load(open(\"/usr/lib/codexia-bootst
 # 空VMからの特権起動入口: 承認（sudo.wsへの切替が必要な場合のみ。次にアカウント作成）を端末で与え、署名済み製品Releaseの取得境界まで進む。
 python3 - >/logs/run-prepare.log 2>&1 <<PY
 import os, pty, select, sys, time
-answers = [(b"sudo.ws と入力", b"sudo.ws\n"), (b"codexia と入力", b"codexia\n")]
+answers = [("sudo.ws と入力".encode(), b"sudo.ws\n"), ("codexia と入力".encode(), b"codexia\n")]
 pid, fd = pty.fork()
 if pid == 0:
     os.execv("/usr/bin/setpriv", ["setpriv", "--reuid=2000", "--regid=2000", "--init-groups", "env", "HOME=/home/ops", "/usr/bin/sudo", "/usr/bin/codexia-bootstrap", "run", "--repository", "example/codexia", "--release-dir", "/nonexistent"])
