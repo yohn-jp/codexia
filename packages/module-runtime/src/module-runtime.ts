@@ -404,9 +404,9 @@ export class ModuleRuntime {
     if (!this.plan.enabled.has(id)) return;
     const requested = new Set(this.requested);
     requested.delete(id);
-    const providerCapabilities = new Set(this.manifests.get(id)!.provides);
+    const providerCapabilities = new Set(this.manifestFor(id).provides);
     const capabilityConsumers = [...this.plan.enabled].filter(
-      consumerId => consumerId !== id && this.manifests.get(consumerId)!.requires.some(capability => providerCapabilities.has(capability)),
+      consumerId => consumerId !== id && this.manifestFor(consumerId).requires.some(capability => providerCapabilities.has(capability)),
     );
     if (capabilityConsumers.length) {
       throw new ModuleRuntimeError(
@@ -417,7 +417,7 @@ export class ModuleRuntime {
     const optionalCapabilityConsumers = [...this.plan.enabled].filter(
       consumerId =>
         consumerId !== id &&
-        this.manifests.get(consumerId)!.optionalRequires?.some(capability => providerCapabilities.has(capability)) &&
+        this.manifestFor(consumerId).optionalRequires?.some(capability => providerCapabilities.has(capability)) &&
         [...providerCapabilities].some(capability => {
           const consumer = this.sessions.get(consumerId);
           return (consumer?.capabilityLeases.get(capability) ?? 0) > 0 || (consumer?.pendingCapabilityIds.get(capability) ?? 0) > 0;
@@ -536,7 +536,7 @@ export class ModuleRuntime {
   /** Manifest-declared HTTP registrations for enabled modules, available without activating their code. */
   httpRegistrationManifests(): readonly Pick<ModuleManifest, 'id' | 'http'>[] {
     return this.plan.order.map(id => {
-      const manifest = this.manifests.get(id)!;
+      const manifest = this.manifestFor(id);
       return { id, http: (manifest.http ?? []).map(descriptor => ({ ...descriptor, methods: [...descriptor.methods] })) };
     });
   }
@@ -569,7 +569,8 @@ export class ModuleRuntime {
       invalidAction(entry.action);
       actions.push({ id: actionIdFor('core', entry.action), module: 'core', effect: entry.action.effect });
     }
-    const filtered = host?.allowedEffects ? actions.filter(action => host.allowedEffects!.includes(action.effect)) : actions;
+    const allowedEffects = host?.allowedEffects;
+    const filtered = allowedEffects ? actions.filter(action => allowedEffects.includes(action.effect)) : actions;
     const ids = new Set<string>();
     for (const action of filtered) {
       if (ids.has(action.id)) throw new ModuleRuntimeError('duplicate_action_id', `Action ${action.id} is registered more than once`);
@@ -617,11 +618,11 @@ export class ModuleRuntime {
     const finishCall = () => {
       if (callFinished) return;
       callFinished = true;
-      session!.calls -= 1;
-      if (session!.calls === 0) {
-        session!.finishDrain?.();
-        session!.finishDrain = undefined;
-        session!.drain = undefined;
+      session.calls -= 1;
+      if (session.calls === 0) {
+        session.finishDrain?.();
+        session.finishDrain = undefined;
+        session.drain = undefined;
       }
     };
     const requestController = new AbortController();
@@ -745,9 +746,10 @@ export class ModuleRuntime {
       if (!this.effectAllowed(policy, action.effect))
         throw new ModuleRuntimeError('action_effect_denied', `Action ${actionIdFor(manifest.id, action)} exceeds its caller's effect`);
       const parsed = action.inputSchema.parse(input);
+      const activeSession = session;
       if (session.calls === 0)
         session.drain = new Promise<void>(resolve => {
-          session!.finishDrain = resolve;
+          activeSession.finishDrain = resolve;
         });
       session.calls += 1;
       callStarted = true;
@@ -935,22 +937,23 @@ export class ModuleRuntime {
       effect === 'propose' &&
       inheritedEffect === 'propose' &&
       (!host.allowedEffects || host.allowedEffects.includes('propose'));
+    const { readOwnModuleRecord, proposeOwnModuleRecord } = host;
     return {
-      ...(host.readOwnModuleRecord
+      ...(readOwnModuleRecord
         ? {
             readOwnModuleRecord: async key => {
               assertActive();
-              const record = await host.readOwnModuleRecord!(scope, key, signal);
+              const record = await readOwnModuleRecord.call(host, scope, key, signal);
               assertActive();
               return record && { value: record.value, version: record.version };
             },
           }
         : {}),
-      ...(canPropose && host.proposeOwnModuleRecord
+      ...(canPropose && proposeOwnModuleRecord
         ? {
             proposeOwnModuleRecord: async ({ key, value, expectedVersion, idempotencyKey }) => {
               assertActive();
-              const reference = await host.proposeOwnModuleRecord!(scope, { key, value, expectedVersion, idempotencyKey }, signal);
+              const reference = await proposeOwnModuleRecord.call(host, scope, { key, value, expectedVersion, idempotencyKey }, signal);
               assertActive();
               if (reference.projectId !== snapshot.projectId) {
                 throw new ModuleRuntimeError('action_snapshot_mismatch', 'Module record proposal belongs to another project');
@@ -1158,6 +1161,12 @@ export class ModuleRuntime {
     return manifest;
   }
 
+  private manifestFor(id: ModuleId): Readonly<ModuleManifest> {
+    const manifest = this.manifests.get(id);
+    if (!manifest) throw new ModuleRuntimeError('redeployment_required', `Module ${id} is not included in this profile; redeployment is required`);
+    return manifest;
+  }
+
   private hostCapabilityIds(): readonly string[] {
     return this.hostCapabilities;
   }
@@ -1166,7 +1175,7 @@ export class ModuleRuntime {
     if (session.controller.signal.aborted || !this.plan.enabled.has(session.id)) {
       throw new ModuleRuntimeError('module_disabled', `Module ${session.id} is disabled`);
     }
-    const manifest = this.manifests.get(session.id)!;
+    const manifest = this.manifestFor(session.id);
     const optional = manifest.optionalRequires?.includes(id) ?? false;
     if (!manifest.requires.includes(id) && !manifest.provides.includes(id) && !optional) {
       throw new ModuleRuntimeError('undeclared_capability', `Module ${session.id} did not declare required capability ${id}`);
@@ -1251,7 +1260,7 @@ export class ModuleRuntime {
     if (session.controller.signal.aborted || !this.plan.enabled.has(session.id)) {
       throw new ModuleRuntimeError('module_disabled', `Module ${session.id} is disabled`);
     }
-    const manifest = this.manifests.get(session.id)!;
+    const manifest = this.manifestFor(session.id);
     const workerEntry = this.workerEntries[session.id] ?? this.resolveWorkerEntry(manifest);
     if (!workerEntry) throw new ModuleRuntimeError('worker_unavailable', `Module ${session.id} has no installed worker entry`);
     const service = await this.workers.createService(session.id, manifest.version, workerEntry, session.controller.signal);

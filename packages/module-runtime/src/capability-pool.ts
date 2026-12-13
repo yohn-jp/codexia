@@ -94,14 +94,15 @@ export class SharedCapabilityPool {
         throw new ModuleRuntimeError("module_disabled", "Capability acquisition was cancelled");
       }
       entry.references += 1;
+      const held = entry;
       let released = false;
       return {
         value: value as T,
         release: async () => {
           if (released) return;
           released = true;
-          entry!.references -= 1;
-          await this.disposeIfUnused(entry!);
+          held.references -= 1;
+          await this.disposeIfUnused(held);
         },
       };
     } catch (error) {

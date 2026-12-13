@@ -158,6 +158,12 @@ export function resolveModulePlan(
     installed.set(manifest.id, manifest);
   }
 
+  const installedManifest = (id: ModuleId): Readonly<ModuleManifest> => {
+    const found = installed.get(id);
+    if (!found) throw new ModuleRuntimeError('missing_dependency', `Module ${id} is not installed`);
+    return found;
+  };
+
   const capabilityOwners = new Map<string, ModuleId>();
   for (const manifest of installed.values()) {
     for (const capability of manifest.provides) {
@@ -191,7 +197,7 @@ export function resolveModulePlan(
   const enable = (id: ModuleId): void => {
     if (enabled.has(id)) return;
     enabled.add(id);
-    for (const dependency of installed.get(id)!.dependencies) enable(dependency);
+    for (const dependency of installedManifest(id).dependencies) enable(dependency);
   };
   for (const id of requested) enable(id);
 
@@ -202,7 +208,7 @@ export function resolveModulePlan(
     if (visited.has(id)) return;
     if (visiting.has(id)) throw new ModuleRuntimeError('dependency_cycle', `Module or capability dependency cycle includes ${id}`);
     visiting.add(id);
-    const manifest = installed.get(id)!;
+    const manifest = installedManifest(id);
     for (const dependency of manifest.dependencies) visit(dependency);
     for (const capability of manifest.requires) {
       const provider = capabilityOwners.get(capability);
@@ -228,9 +234,9 @@ export function resolveModulePlan(
         `Capability ${capability} is provided by both the host and ${moduleProvider}`,
       );
   }
-  for (const id of enabled) for (const capability of installed.get(id)!.provides) availableCapabilities.add(capability);
+  for (const id of enabled) for (const capability of installedManifest(id).provides) availableCapabilities.add(capability);
   for (const id of enabled) {
-    const missing = installed.get(id)!.requires.filter(capability => !availableCapabilities.has(capability));
+    const missing = installedManifest(id).requires.filter(capability => !availableCapabilities.has(capability));
     if (missing.length)
       throw new ModuleRuntimeError('missing_capability', `Module ${id} requires unavailable capabilities: ${missing.join(', ')}`);
   }
