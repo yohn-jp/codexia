@@ -177,8 +177,10 @@ const graph = await build({
 const shipped = new Set([...runtimeEntries, ...runtimeAssets, ...Object.keys(graph.metafile.inputs)]);
 for (const relative of [...shipped].sort()) {
   const absolute = path.resolve(root, relative);
-  if (!absolute.startsWith(root + path.sep) ||
-      /(?:^|\\/)(?:test_[^/]*|[^/]*\\.test\\.[^/]*|[^/]*\\.fixture\\.[^/]*|__pycache__|node_modules)(?:\\/|$)/u.test(relative)) {
+  const forbidden = relative.split('/').some(segment =>
+    segment.startsWith('test_') || segment.includes('.test.') || segment.includes('.fixture.') ||
+    segment === '__pycache__' || segment === 'node_modules');
+  if (!absolute.startsWith(root + path.sep) || forbidden) {
     throw new Error(`Bootstrapの配布対象外ファイル: ${relative}`);
   }
   const target = path.join(install, relative);
