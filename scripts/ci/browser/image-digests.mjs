@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { BROWSER_SHARDS, VERIFICATION_GROUPS } from '../impact/contract.mjs';
 
 // Runtime image identities shared by task input proofs and live browser preflight.
-// The immutable workflow distribution pins are independently checked for parity.
+// Workflow download/mount and preflight consume these values from the exact checkout.
 export const PLAYWRIGHT_IMAGE_DIGESTS = Object.freeze({
   chromium: 'sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725',
 });
