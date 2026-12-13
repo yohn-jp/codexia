@@ -28,7 +28,7 @@ function assertAdmittedOperations(openapi) {
   const expected = [...inventory.current, ...inventory.target].sort();
   const actualSet = new Set(actual);
   const expectedSet = new Set(expected);
-  assert.equal(expected.length, expectedSet.size, "the admitted inventory contains duplicate method/path operations");
+  assert.equal(expected.length, expectedSet.size, 'the admitted inventory contains duplicate method/path operations');
   const missing = expected.filter(operation => !actualSet.has(operation));
   const unexpected = actual.filter(operation => !expectedSet.has(operation));
   assert.equal(actual.length, actualSet.size, 'generated OpenAPI contains duplicate method/path operations');
