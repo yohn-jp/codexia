@@ -25,7 +25,7 @@ TITLE: 初回導入
 [TEXT]
 MID: 70dea02104b62424998e7344b56480c5
 STATEMENT: >>>
-専用Ubuntu VMに、提供者コンソール等で独立に確認したhost keyを用いてSSH接続する。運用者は、公開Bootstrap Releaseの署名付き `.deb` を標準コマンド（`gh attestation verify`、`apt-get install`）で検証して導入する（Git checkoutを取得しない）。続けてサービスアカウントで `codexia-bootstrap doctor`、`plan` を実行し、変更は独立した運用者から `sudo codexia-bootstrap run` で開始する。R4の特権Ansible実行直前だけ10分の期限付きsudoを承認し、終了時に自動撤去する。入口は署名済みの製品配備Manifest（成分のsource・digest・Backend証明書・認定された組合せ）を共通Admissionで検証する。導入の範囲・手順・起動コマンドは [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] が所有する。
+専用Ubuntu VMに、提供者コンソール等で独立に確認したhost keyを用いてSSH接続する。運用者は、[LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, 署名付きAPT配布契約]に従い、独立確認済みの公開鍵と `signed-by` で初回だけAPTソースを登録し、`sudo apt update && sudo apt install -y codexia-bootstrap` で導入する（Git checkoutを取得しない）。APTの署名・digest検証と、別途行う製品配備Manifestの認定・署名検証を混同しない。続けてサービスアカウントで `codexia-bootstrap doctor`、`plan` を実行し、変更は独立した運用者から `sudo codexia-bootstrap run` で開始する。R4の特権Ansible実行直前だけ10分の期限付きsudoを承認し、終了時に自動撤去する。入口は署名済みの製品配備Manifest（成分のsource・digest・Backend証明書・認定された組合せ）を共通Admissionで検証する。導入の範囲・手順・起動コマンドは [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] が所有する。
 
 公式cf Device FlowでCloudflareの対象・権限を確認し、短期Account API Tokenを発行する。共通Ansibleのhost/secrets/baseでPostgreSQL 17と独立State DB/Roleを準備し、OpenTofuが承認されたHCLにより対象資源をplanし、必要な既存資源をimportしたうえでapplyする。別source・不明な資源・過剰権限・未承認差分は停止する。独立SSH経路は維持する。
 
