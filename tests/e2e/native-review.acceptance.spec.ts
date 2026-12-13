@@ -197,8 +197,9 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
 test('native save preview rejects a change that splits the immutable revision emoji', async ({ page, authorizeAuthor }) => {
   if (!databaseUrl) throw new Error('native save preview requires a disposable PostgreSQL fixture');
   const { project, scene } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Native save preview', '前😀後');
-  const { id: projectId } = project as { id: ProjectId };
-  const { id: documentId, headRevisionId } = scene as { id: DocumentId; headRevisionId: RevisionId | null };
+  const projectId = project.id as ProjectId;
+  const documentId = scene.id as DocumentId;
+  const headRevisionId = scene.headRevisionId as RevisionId | null;
   if (!headRevisionId) throw new Error('native save preview fixture has no head revision');
 
   const persistence = createPostgresPersistence(databaseUrl);
