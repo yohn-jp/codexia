@@ -1,0 +1,32 @@
+name: Prepare and restore pnpm dependencies
+description: Resolve the exact lockfile and toolchain cache identity without writing cache entries
+inputs:
+  restore:
+    description: Whether this job should restore the shared cache
+    default: 'true'
+outputs:
+  store:
+    description: Path of the pinned pnpm store
+    value: ${{ steps.pnpm.outputs.store }}
+  cache-hit:
+    description: Whether the exact dependency cache was restored
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-primary-key:
+    description: Cache key used for the restore attempt
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    - id: pnpm
+      shell: bash
+      run: |
+        corepack enable
+        echo "version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
+        echo "node-major=$(node -p 'process.versions.node.split(".")[0]')" >> "$GITHUB_OUTPUT"
+        echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+    - id: restore
+      if: inputs.restore == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: ${{ steps.pnpm.outputs.store }}
+        key: pnpm-${{ runner.os }}-node${{ steps.pnpm.outputs.node-major }}-pnpm${{ steps.pnpm.outputs.version }}-${{ hashFiles('pnpm-lock.yaml') }}
