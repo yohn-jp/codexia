@@ -176,8 +176,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
     {
       route: '/requirements/traceability/',
       label: '実装トレーサビリティ',
-      description:
-        '要求と実装の対応関係、実行証拠、未解決の追跡不足をソースSHA別に確認します。',
+      description: '要求と実装の対応関係、実行証拠、未解決の追跡不足をソースSHA別に確認します。',
       category: '検証',
       sourceSha,
       generationStatus: traceabilityReady ? 'ready' : 'unavailable',
@@ -191,8 +190,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
           {
             route: '/api/',
             label: 'API仕様',
-            description:
-              'TypeSpecから生成した現行・計画中のOpenAPI契約。実際の稼働状況とは区別します。',
+            description: 'TypeSpecから生成した現行・計画中のOpenAPI契約。実際の稼働状況とは区別します。',
             category: '契約',
             sourceSha,
             generationStatus: 'ready',
@@ -314,7 +312,14 @@ function makeRoutes(site, sourceSha, origin, audit) {
 function renderPortal(manifest, audit) {
   const snapshotSet = new Set(manifest.routes.filter(x => x.route.startsWith('/snapshots/')).map(x => x.sourceSha));
   const reviewSet = new Set(manifest.routes.filter(x => x.route.startsWith('/reviews/')).map(x => x.sourceSha));
-  const statusText = { ready: '利用可能', partial: '一部収録', blocked: '取得不可', 'no-diff': '差分なし', unavailable: '利用不可', empty: '該当なし' };
+  const statusText = {
+    ready: '利用可能',
+    partial: '一部収録',
+    blocked: '取得不可',
+    'no-diff': '差分なし',
+    unavailable: '利用不可',
+    empty: '該当なし',
+  };
   const statusBadge = status =>
     `<span class="cx-pages-badge" data-state="${['ready', 'partial', 'blocked', 'no-diff'].includes(status) ? status : 'unavailable'}">${esc(statusText[status] ?? status)}</span>`;
   const labels = {
@@ -344,7 +349,7 @@ function renderPortal(manifest, audit) {
     )
     .sort((a, b) => {
       const priority = ['/architecture/', '/ci/', '/audit/'];
-      const rank = item => priority.indexOf(item.route) < 0 ? 99 : priority.indexOf(item.route);
+      const rank = item => (priority.indexOf(item.route) < 0 ? 99 : priority.indexOf(item.route));
       return rank(a) - rank(b);
     })
     .map(item => {

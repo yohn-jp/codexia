@@ -375,7 +375,9 @@ export function renderIndex(manifest, { base = '' } = {}) {
     '<span class="cx-pages-badge" data-state="' +
     escapeHtml(['ready', 'partial', 'blocked', 'no-diff'].includes(status) ? status : 'unavailable') +
     '">' +
-    escapeHtml(({ready:'利用可能',partial:'一部収録',blocked:'取得不可','no-diff':'差分なし',unavailable:'利用不可'})[status] ?? status) +
+    escapeHtml(
+      { ready: '利用可能', partial: '一部収録', blocked: '取得不可', 'no-diff': '差分なし', unavailable: '利用不可' }[status] ?? status,
+    ) +
     '</span>';
   const branches = manifest.branches
     .map(branch => {

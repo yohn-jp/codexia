@@ -698,7 +698,10 @@ async function loadDashboard() {
     }
     if (!all.length) {
       resetPanels('取得した範囲に対応付けられたPRがありません。');
-      setStatus(`公開Actions APIの取得範囲に対応するPRがありません。 PRとの対応を特定できないrun: ${coverage.unresolvedRunCount}件。`, 'empty');
+      setStatus(
+        `公開Actions APIの取得範囲に対応するPRがありません。 PRとの対応を特定できないrun: ${coverage.unresolvedRunCount}件。`,
+        'empty',
+      );
       return;
     }
     const match = requestedSelection(all);

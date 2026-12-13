@@ -19,13 +19,16 @@ const CORE_PAGES = new Map([
     'audit/index.html',
     { id: 'audit', title: 'ソース監査', section: 'ソース監査', mode: 'ブランチの記録時点', source: '監査用スナップショット' },
   ],
-  [
-    'ci/index.html',
-    { id: 'ci', title: 'CI観測', section: 'CI観測', mode: '公開APIから観測', source: 'GitHub Actions公開API' },
-  ],
+  ['ci/index.html', { id: 'ci', title: 'CI観測', section: 'CI観測', mode: '公開APIから観測', source: 'GitHub Actions公開API' }],
   [
     'actions/index.html',
-    { id: 'actions', title: '手動実行ワークフロー', section: '手動実行', mode: '実行可能なワークフロー一覧', source: 'GitHubワークフロー定義' },
+    {
+      id: 'actions',
+      title: '手動実行ワークフロー',
+      section: '手動実行',
+      mode: '実行可能なワークフロー一覧',
+      source: 'GitHubワークフロー定義',
+    },
   ],
   ['api/index.html', apiReferencePage],
   [
