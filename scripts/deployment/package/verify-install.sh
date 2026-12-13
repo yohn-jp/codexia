@@ -34,13 +34,13 @@ pinned="$(python3 -c "import json;print(json.load(open(\"/usr/lib/codexia-bootst
 # 導入だけではホストを変えない。サービスアカウントは未作成で、sudo run が承認付きで準備する。
 ! getent passwd codexia >/dev/null
 # 空VMからの特権起動入口: 承認（sudo.wsへの切替が必要な場合のみ。次にアカウント作成）を端末で与え、署名済み製品Releaseの取得境界まで進む。
-python3 - >/logs/run-prepare.log 2>&1 <<PY
+timeout 400 python3 - >/logs/run-prepare.log 2>&1 <<PY
 import os, pty, select, sys, time
 answers = [("sudo.ws と入力".encode(), b"sudo.ws\n"), ("codexia と入力".encode(), b"codexia\n")]
 pid, fd = pty.fork()
 if pid == 0:
     os.execv("/usr/bin/setpriv", ["setpriv", "--reuid=2000", "--regid=2000", "--init-groups", "env", "HOME=/home/ops", "/usr/bin/sudo", "/usr/bin/codexia-bootstrap", "run", "--repository", "example/codexia", "--release-dir", "/nonexistent"])
-seen, output, deadline = 0, b"", time.time() + 900
+output, deadline = b"", time.time() + 300
 while time.time() < deadline:
     if select.select([fd], [], [], 1)[0]:
         try:
@@ -51,8 +51,9 @@ while time.time() < deadline:
             break
         output += chunk
         sys.stdout.buffer.write(chunk); sys.stdout.flush()
-        while seen < len(answers) and answers[seen][0] in output:
-            os.write(fd, answers[seen][1]); output = output.split(answers[seen][0], 1)[1]; seen += 1
+        for prompt, answer in answers:
+            if prompt in output:
+                os.write(fd, answer); output = output.split(prompt, 1)[1]
 _, status = os.waitpid(pid, 0)
 print(f"run exit code: {os.waitstatus_to_exitcode(status)}")
 PY
