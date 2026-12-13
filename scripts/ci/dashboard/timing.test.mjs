@@ -5,12 +5,18 @@ import { summarizeCiTiming } from './timing.mjs';
 const time = seconds => new Date(Date.UTC(2026, 10, 17, 12, 0, seconds)).toISOString();
 const run = { name: 'Verify Codexia', created_at: time(0), run_started_at: time(0), run_attempt: 1, status: 'completed' };
 const job = (name, created, started, completed, conclusion = 'success', run_attempt = 1) => ({
-  name, created_at: time(created), started_at: time(started), completed_at: time(completed), conclusion, run_attempt,
+  name,
+  created_at: time(created),
+  started_at: time(started),
+  completed_at: time(completed),
+  conclusion,
+  run_attempt,
 });
 
 test('supplemental and skipped jobs are not certification predecessors or runner usage', () => {
   const rows = [
-    job('plan', 0, 1, 3), job('unit-core', 3, 5, 10),
+    job('plan', 0, 1, 3),
+    job('unit-core', 3, 5, 10),
     job('certification', 10, 11, 13),
     job('full-model-oci / Run pinned Full model lifecycle on rootless Podman', 3, 6, 20),
     job('browser-full-ui-v1', 3, 22, 22, 'skipped'),
@@ -27,7 +33,7 @@ test('supplemental and skipped jobs are not certification predecessors or runner
 });
 
 test('partial reruns exclude carried execution even when GitHub relabels its attempt', () => {
-  const rerun = {...run, run_attempt: 2, run_started_at: time(30)};
+  const rerun = { ...run, run_attempt: 2, run_started_at: time(30) };
   const report = summarizeCiTiming(rerun, [
     job('plan', 0, 1, 3, 'success', 2),
     job('unit-core', 3, 5, 10, 'success', 1),
@@ -52,9 +58,9 @@ test('a reusable profile browser can be the last certification predecessor', () 
 });
 
 test('unknown timestamps and in-progress work do not become complete timing evidence', () => {
-  const report = summarizeCiTiming({...run, status: 'in_progress'}, [
-    {...job('unit-core', 0, 2, 5), completed_at: null, conclusion: null},
-    {...job('unit-modules', 0, 0, 7), created_at: null},
+  const report = summarizeCiTiming({ ...run, status: 'in_progress' }, [
+    { ...job('unit-core', 0, 2, 5), completed_at: null, conclusion: null },
+    { ...job('unit-modules', 0, 0, 7), created_at: null },
   ]);
   assert.equal(report.runnerSeconds, null);
   assert.equal(report.queueSeconds, null);

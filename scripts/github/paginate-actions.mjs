@@ -45,8 +45,7 @@ export async function paginateActionsInventory(octokit, endpoint, parameters, it
     assert.equal(page.length, Math.min(PAGE_SIZE, expectedCount - items.length), `Incomplete GitHub pagination response for ${itemsKey}`);
     const linkHeader = response.headers?.link ?? response.headers?.Link ?? response.headers?.get?.('link') ?? '';
     const hasNextPage = /rel\s*=\s*["']next["']/iu.test(linkHeader);
-    assert.equal(hasNextPage, items.length + page.length < expectedCount,
-      `Incomplete GitHub pagination links for ${itemsKey}`);
+    assert.equal(hasNextPage, items.length + page.length < expectedCount, `Incomplete GitHub pagination links for ${itemsKey}`);
     items.push(...page);
   }
   assert.equal(items.length, expectedCount, `Incomplete GitHub pagination response for ${itemsKey}`);

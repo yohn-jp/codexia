@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { appendFile, readFile } from 'node:fs/promises';
-import { validateVerificationPlan } from '../impact/plan.mjs';
 import { selectLatestEvidenceArtifacts } from '../evidence/artifact-selection.mjs';
+import { validateVerificationPlan } from '../impact/plan.mjs';
 
 const { GITHUB_OUTPUT, CODEXIA_EXPECTED_SHA } = process.env;
 assert.ok(GITHUB_OUTPUT, 'GitHub output path is required');
@@ -18,4 +18,6 @@ const selected = selectLatestEvidenceArtifacts(plan, inventory.artifacts, invent
 const artifactIds = selected.map(artifact => artifact.id).join(',');
 assert.ok(artifactIds.length > 0, 'No selected CI evidence artifact IDs');
 await appendFile(GITHUB_OUTPUT, `artifact-ids=${artifactIds}\n`);
-console.log(`Selected latest exact-run CI evidence for ${selected.map(artifact => artifact.name.slice('ci-evidence-'.length)).join(', ')} at ${CODEXIA_EXPECTED_SHA}.`);
+console.log(
+  `Selected latest exact-run CI evidence for ${selected.map(artifact => artifact.name.slice('ci-evidence-'.length)).join(', ')} at ${CODEXIA_EXPECTED_SHA}.`,
+);

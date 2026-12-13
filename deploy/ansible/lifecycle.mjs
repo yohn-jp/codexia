@@ -1,16 +1,16 @@
 #!/usr/bin/env node
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 /**
  * Single-writer host lifecycle authority. Ansible supplies the admitted source
  * binding; this file owns host-lock lifetime, durable journal and restoration.
  * All paths are verified, no dynamic shell evaluation is ever performed.
  */
 import fs from 'node:fs';
-import path from 'node:path';
 import { homedir } from 'node:os';
-import { execFile, spawn, spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const HOME = process.env.HOME ?? homedir();
 const state = process.env.CODEXIA_PUSH_STATE_DIR ?? path.join(HOME, '.local/state/codexia-deploy');
@@ -35,57 +35,106 @@ const owner = /^([A-Za-z0-9-]+)\/codexia$/.exec(target.repository ?? '')?.[1];
 const imageRepo = owner ? 'ghcr.io/' + owner.toLowerCase() + '/codexia-backend' : '';
 const hash64 = /^[a-f0-9]{64}$/u;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
-const digestImage = image => typeof image === 'string' && image.startsWith(imageRepo + '@sha256:') &&
-  hash64.test(image.slice(imageRepo.length + '@sha256:'.length));
+const digestImage = image =>
+  typeof image === 'string' && image.startsWith(imageRepo + '@sha256:') && hash64.test(image.slice(imageRepo.length + '@sha256:'.length));
 
-function requireState(condition, message) { if (!condition) throw Error(message); }
-function info(file) { return fs.lstatSync(file, { throwIfNoEntry: false }); }
-function exists(file) { return Boolean(info(file)); }
+function requireState(condition, message) {
+  if (!condition) throw Error(message);
+}
+function info(file) {
+  return fs.lstatSync(file, { throwIfNoEntry: false });
+}
+function exists(file) {
+  return Boolean(info(file));
+}
 function regular(file, strict = true) {
   const stat = info(file);
   return Boolean(stat?.isFile() && (!strict || (stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600)));
 }
-function read(file) { return fs.readFileSync(file, 'utf8'); }
-function sha(content) { return createHash('sha256').update(content).digest('hex'); }
-function json(file) { return JSON.parse(read(file)); }
-function matchTarget(v) { return v?.repository === target.repository && v.repositoryId === target.repositoryId && v.ownerId === target.ownerId; }
+function read(file) {
+  return fs.readFileSync(file, 'utf8');
+}
+function sha(content) {
+  return createHash('sha256').update(content).digest('hex');
+}
+function json(file) {
+  return JSON.parse(read(file));
+}
+function matchTarget(v) {
+  return v?.repository === target.repository && v.repositoryId === target.repositoryId && v.ownerId === target.ownerId;
+}
 function fields(text, prefix) {
   return [...text.matchAll(new RegExp('^' + prefix + '=([^\\r\\n]*)$', 'gm'))].map(m => m[1]);
 }
-function only(text, prefix) { const v = fields(text, prefix); requireState(v.length === 1, 'Noncanonical Quadlet identity'); return v[0]; }
+function only(text, prefix) {
+  const v = fields(text, prefix);
+  requireState(v.length === 1, 'Noncanonical Quadlet identity');
+  return v[0];
+}
 function snapshot(file, copy) {
   const record = fs.statSync(file);
   fs.copyFileSync(file, copy, fs.constants.COPYFILE_EXCL);
   fs.chmodSync(copy, record.mode & 0o777);
 }
-function install(file, destination) { requireState(regular(file, false), 'Missing regular deployment snapshot'); fs.copyFileSync(file, destination); fs.chmodSync(destination, 0o600); }
+function install(file, destination) {
+  requireState(regular(file, false), 'Missing regular deployment snapshot');
+  fs.copyFileSync(file, destination);
+  fs.chmodSync(destination, 0o600);
+}
 // deploy-finish owns the off-VM transfer, whose inner SIGKILL limit is 60 minutes (backup-console-control.ts);
 // the outer limit adds time for that kill and for the control to record the failure before the candidate is refused.
 const OFF_VM_RECEIPT_TIMEOUT_MS = (60 + 5) * 60_000;
-function remove(...files) { for (const file of files) fs.rmSync(file, { force: true }); }
+function remove(...files) {
+  for (const file of files) fs.rmSync(file, { force: true });
+}
 function durableWrite(file, data, exclusive = true) {
-  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | (exclusive ? fs.constants.O_EXCL : fs.constants.O_TRUNC), 0o600);
-  try { fs.writeFileSync(fd, typeof data === 'string' ? data : JSON.stringify(data) + '\n'); fs.fsyncSync(fd); }
-  finally { fs.closeSync(fd); }
+  const fd = fs.openSync(
+    file,
+    fs.constants.O_WRONLY | fs.constants.O_CREAT | (exclusive ? fs.constants.O_EXCL : fs.constants.O_TRUNC),
+    0o600,
+  );
+  try {
+    fs.writeFileSync(fd, typeof data === 'string' ? data : JSON.stringify(data) + '\n');
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 function fsyncDirectory(directory) {
   const fd = fs.openSync(directory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
-  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
-function commitJSON(file, value, tmp = file + '.tmp') { durableWrite(tmp, value); fs.renameSync(tmp, file); fsyncDirectory(path.dirname(file)); }
-function cleanJournal() { remove(intent, intent + '.tmp', release + '.tmp', path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json')); }
+function commitJSON(file, value, tmp = file + '.tmp') {
+  durableWrite(tmp, value);
+  fs.renameSync(tmp, file);
+  fsyncDirectory(path.dirname(file));
+}
+function cleanJournal() {
+  remove(intent, intent + '.tmp', release + '.tmp', path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'));
+}
 
 function command(program, args, { allow = [0], input, timeout = 120000, log = false, inheritLock = false, env = process.env } = {}) {
   return new Promise(resolve => {
     if (inheritLock) {
       const stdio = ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), lockFd];
       const child = spawn(program, args, { stdio, env });
-      let stdout = '', stderr = '';
+      let stdout = '',
+        stderr = '';
       const deadline = setTimeout(() => child.kill('SIGKILL'), timeout);
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
-      child.stdout.on('data', part => { stdout += part; if (stdout.length > 8 * 1024 * 1024) child.kill(); });
-      child.stderr.on('data', part => { stderr += part; if (stderr.length > 8 * 1024 * 1024) child.kill(); });
+      child.stdout.on('data', part => {
+        stdout += part;
+        if (stdout.length > 8 * 1024 * 1024) child.kill();
+      });
+      child.stderr.on('data', part => {
+        stderr += part;
+        if (stderr.length > 8 * 1024 * 1024) child.kill();
+      });
       child.on('error', () => {});
       child.on('close', rc => {
         clearTimeout(deadline);
@@ -117,10 +166,14 @@ const attachGate = (...args) => checked('sudo', ['-n', gateTool, ...args], { inh
 const health = async () => {
   // Preserve the exact host loopback/timeout proof while moving its control
   // flow into the native transaction authority.
-  await checked('curl', ['--noproxy', '*', '--fail', '--silent', '--show-error',
-    '--max-time', '3', 'http://127.0.0.1:18081/health/ready'], { timeout: 4000 });
+  await checked(
+    'curl',
+    ['--noproxy', '*', '--fail', '--silent', '--show-error', '--max-time', '3', 'http://127.0.0.1:18081/health/ready'],
+    { timeout: 4000 },
+  );
 };
-const assertClosed = () => requireState(!exists(path.join(state, 'cutover-transaction.json')), 'Coordinated API epoch maintenance is pending');
+const assertClosed = () =>
+  requireState(!exists(path.join(state, 'cutover-transaction.json')), 'Coordinated API epoch maintenance is pending');
 function reviewedRelease(unitPath, releasePath, phase) {
   requireState(regular(unitPath, false), 'Prior unit is not a regular file');
   const text = read(unitPath);
@@ -128,19 +181,28 @@ function reviewedRelease(unitPath, releasePath, phase) {
   const mode = only(text, 'Environment=CODEXIA_AUTH_MODE');
   const digest = only(text, 'Environment=CODEXIA_AUTH_SETTINGS_SHA256');
   const envFile = only(text, 'EnvironmentFile');
-  requireState(digestImage(image) && mode === 'better-auth' && hash64.test(digest) &&
-    envFile.startsWith('/') && envFile.endsWith('/.config/codexia-auth/runtime-' + digest + '.env'),
-  'Unreviewed previous release identity');
+  requireState(
+    digestImage(image) &&
+      mode === 'better-auth' &&
+      hash64.test(digest) &&
+      envFile.startsWith('/') &&
+      envFile.endsWith('/.config/codexia-auth/runtime-' + digest + '.env'),
+    'Unreviewed previous release identity',
+  );
   requireState(regular(envFile) && sha(fs.readFileSync(envFile)) === digest, 'Previous Auth settings changed');
   requireState(regular(releasePath, false), 'Previous release record is not regular');
   const record = json(releasePath);
   const binding = ['repository', 'repositoryId', 'ownerId'].some(key => Object.hasOwn(record, key));
   requireState((!binding && phase !== 'committed') || matchTarget(record), 'Previous release owner mismatch');
-  requireState(record.authMode === 'better-auth' && record.authSettingsSha256 === digest && record.image === image,
-    'Previous release and Quadlet mismatch');
+  requireState(
+    record.authMode === 'better-auth' && record.authSettingsSha256 === digest && record.image === image,
+    'Previous release and Quadlet mismatch',
+  );
   if (phase === 'committed') {
-    requireState(record.format === 'codexia-push-deployment/v1' && regular(unitPath) && regular(releasePath),
-      'Committed release has invalid protection');
+    requireState(
+      record.format === 'codexia-push-deployment/v1' && regular(unitPath) && regular(releasePath),
+      'Committed release has invalid protection',
+    );
   }
   return { image, record, digest };
 }
@@ -148,53 +210,90 @@ function parseIntent() {
   const v = json(intent);
   if (v.format === 'codexia-deploy-transaction/v1')
     throw Error('Legacy v1 transaction requires the exact prior source revision that wrote this pending v1 journal; state retained');
-  requireState(matchTarget(v) && v.format === 'codexia-deploy-transaction/v2' &&
-    ['pending', 'committed'].includes(v.phase) &&
-    ['hadUnit', 'gateWasOpen', 'apiLinkCreated', 'gateHeldForActivation', 'releasePresent']
-      .every(k => typeof v[k] === 'boolean') &&
-    (v.hadUnit || !v.gateWasOpen) && (!v.gateHeldForActivation || !v.gateWasOpen) &&
-    (v.backupRunId === undefined || (typeof v.backupRunId === 'string' && uuid.test(v.backupRunId))) &&
-    (v.schemaChange === undefined || (v.hadUnit && /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? '') &&
-      /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.from ?? '') && /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.schemaChange.image ?? ''))),
-    'Invalid deployment transaction intent');
+  requireState(
+    matchTarget(v) &&
+      v.format === 'codexia-deploy-transaction/v2' &&
+      ['pending', 'committed'].includes(v.phase) &&
+      ['hadUnit', 'gateWasOpen', 'apiLinkCreated', 'gateHeldForActivation', 'releasePresent'].every(k => typeof v[k] === 'boolean') &&
+      (v.hadUnit || !v.gateWasOpen) &&
+      (!v.gateHeldForActivation || !v.gateWasOpen) &&
+      (v.backupRunId === undefined || (typeof v.backupRunId === 'string' && uuid.test(v.backupRunId))) &&
+      (v.schemaChange === undefined ||
+        (v.hadUnit &&
+          /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? '') &&
+          /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.from ?? '') &&
+          /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.schemaChange.image ?? ''))),
+    'Invalid deployment transaction intent',
+  );
   if (v.recoveryOperationId !== undefined || v.recoveryEvidenceSha256 !== undefined)
-    requireState(!v.hadUnit && !v.gateWasOpen && !v.releasePresent && v.gateHeldForActivation &&
-      /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(v.recoveryOperationId ?? '') &&
-      hash64.test(v.recoveryEvidenceSha256 ?? ''), 'Invalid restored deployment intent');
+    requireState(
+      !v.hadUnit &&
+        !v.gateWasOpen &&
+        !v.releasePresent &&
+        v.gateHeldForActivation &&
+        /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(v.recoveryOperationId ?? '') &&
+        hash64.test(v.recoveryEvidenceSha256 ?? ''),
+      'Invalid restored deployment intent',
+    );
   if (v.backupAttach !== undefined)
-    requireState(v.phase === 'pending' && v.hadUnit && v.releasePresent && !v.apiLinkCreated &&
-      !v.gateHeldForActivation && v.backupRunId === undefined && v.schemaChange === undefined &&
-      typeof v.backupAttach?.digest === 'string' && hash64.test(v.backupAttach.digest) &&
-      typeof v.backupAttach.wasInstalled === 'boolean', 'Invalid backup attachment intent');
-  const prior = v.phase === 'committed'
-    ? reviewedRelease(active, release, v.phase)
-    : v.hadUnit
-      ? reviewedRelease(path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'), v.phase)
-      : null;
+    requireState(
+      v.phase === 'pending' &&
+        v.hadUnit &&
+        v.releasePresent &&
+        !v.apiLinkCreated &&
+        !v.gateHeldForActivation &&
+        v.backupRunId === undefined &&
+        v.schemaChange === undefined &&
+        typeof v.backupAttach?.digest === 'string' &&
+        hash64.test(v.backupAttach.digest) &&
+        typeof v.backupAttach.wasInstalled === 'boolean',
+      'Invalid backup attachment intent',
+    );
+  const prior =
+    v.phase === 'committed'
+      ? reviewedRelease(active, release, v.phase)
+      : v.hadUnit
+        ? reviewedRelease(path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'), v.phase)
+        : null;
   if (v.phase === 'pending') requireState(!v.hadUnit || v.releasePresent, 'Previous release snapshot missing');
   if (v.phase === 'committed')
-    requireState(prior && v.candidateImage === prior.image &&
-      v.authSettingsSha256 === prior.digest &&
-      v.recoveryOperationId === prior.record.recoveryOperationId &&
-      v.recoveryEvidenceSha256 === prior.record.recoveryEvidenceSha256,
-    'Committed deployment identity mismatch');
+    requireState(
+      prior &&
+        v.candidateImage === prior.image &&
+        v.authSettingsSha256 === prior.digest &&
+        v.recoveryOperationId === prior.record.recoveryOperationId &&
+        v.recoveryEvidenceSha256 === prior.record.recoveryEvidenceSha256,
+      'Committed deployment identity mismatch',
+    );
   return { ...v, prior: prior?.image };
 }
 async function stopLoadedAPI(systemctl = sys) {
-  const load = await systemctl('--user', 'show', '--property=LoadState', '--value', 'codexia-api.service').catch(() => { throw Error('Could not inspect systemd load state for codexia-api.service'); });
+  const load = await systemctl('--user', 'show', '--property=LoadState', '--value', 'codexia-api.service').catch(() => {
+    throw Error('Could not inspect systemd load state for codexia-api.service');
+  });
   if (load === 'not-found') return false;
   requireState(load === 'loaded', 'Unexpected systemd load state during recovery');
-  await systemctl('--user', 'stop', 'codexia-api.service').catch(() => { throw Error('Could not stop and verify the active API'); });
-  const stopped = await systemctl('--user', 'show', '--property=ActiveState', '--value', 'codexia-api.service').catch(() => { throw Error('Could not stop and verify the active API'); });
+  await systemctl('--user', 'stop', 'codexia-api.service').catch(() => {
+    throw Error('Could not stop and verify the active API');
+  });
+  const stopped = await systemctl('--user', 'show', '--property=ActiveState', '--value', 'codexia-api.service').catch(() => {
+    throw Error('Could not stop and verify the active API');
+  });
   requireState(stopped === 'inactive', 'Could not stop and verify the active API');
   return true;
 }
 /** What the database says about its release now, read-only. `null` when it cannot be read. */
 async function schemaReceipt(image) {
-  const result = await command(path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
-    ['schema-receipt', lock, image], { inheritLock: true, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } });
+  const result = await command(path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'), ['schema-receipt', lock, image], {
+    inheritLock: true,
+    env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo },
+  });
   if (!result.ok) return null;
-  try { return JSON.parse(result.stdout.split(/\r?\n/u).at(-1)); } catch { return null; }
+  try {
+    return JSON.parse(result.stdout.split(/\r?\n/u).at(-1));
+  } catch {
+    return null;
+  }
 }
 /**
  * True only when the database still carries exactly the prior release: its receipt and a zero native diff against the
@@ -208,37 +307,46 @@ async function schemaUntouched(change, priorImage) {
 // the Quadlet before failing, but it must never be restarted against the changed database.
 async function parkPriorQuadlet(priorImage) {
   const snapshot = path.join(state, 'rollback-api.container');
-  requireState(regular(snapshot, false) && (!exists(active) || regular(active, false)),
-    'Cannot restore the retained prior Quadlet while the schema change is held');
+  requireState(
+    regular(snapshot, false) && (!exists(active) || regular(active, false)),
+    'Cannot restore the retained prior Quadlet while the schema change is held',
+  );
   requireState(only(read(snapshot), 'Image') === priorImage, 'Held prior Quadlet image differs from the journal');
   if (!exists(active) || !fs.readFileSync(active).equals(fs.readFileSync(snapshot))) {
     install(snapshot, active);
     await sys('--user', 'daemon-reload');
   }
-  requireState(!(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
-    'The prior API must remain stopped while the schema change is held');
+  requireState(
+    !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
+    'The prior API must remain stopped while the schema change is held',
+  );
 }
 async function recover({ backupOnly = false } = {}) {
   assertClosed();
   if (!exists(intent)) return;
   requireState(regular(intent, false), 'Deployment journal is not a regular file');
   let v;
-  try { v = parseIntent(); }
-  catch (err) {
+  try {
+    v = parseIntent();
+  } catch (err) {
     if (err.message?.includes('Legacy v1 transaction')) throw err;
     throw Error('Invalid deployment transaction or prior release snapshot; recovery state retained');
   }
   requireState(!backupOnly || v.backupAttach !== undefined, 'Pending deployment requires normal recovery before backup attachment');
   if (v.phase === 'committed') {
     const [stateGate, source, activeStatus, running] = await Promise.all([
-      gate('status'), sys('--user', 'show', '--property=SourcePath', '--value', 'codexia-api.service'),
+      gate('status'),
+      sys('--user', 'show', '--property=SourcePath', '--value', 'codexia-api.service'),
       command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
       pod('inspect', '--format', '{{.State.Running}} {{.State.Health.Status}} {{.ImageName}}', 'codexia-api'),
     ]);
-    requireState(stateGate === 'open' && source === active && activeStatus.ok &&
-      running === 'true healthy ' + v.prior, 'Committed transaction does not match live healthy API');
+    requireState(
+      stateGate === 'open' && source === active && activeStatus.ok && running === 'true healthy ' + v.prior,
+      'Committed transaction does not match live healthy API',
+    );
     await health();
-    cleanJournal(); fsyncDirectory(state);
+    cleanJournal();
+    fsyncDirectory(state);
     console.log('CLEANED_COMMITTED_TRANSACTION');
     return;
   }
@@ -263,16 +371,21 @@ async function recover({ backupOnly = false } = {}) {
     const presence = await command('podman', ['container', 'exists', 'codexia-api'], { allow: [0, 1] });
     requireState(presence.ok, 'Could not inspect orphan API container');
     if (presence.code === 0)
-      requireState((await pod('inspect', '--format', '{{.State.Running}}', 'codexia-api')) === 'false',
-        'API container may still be running without a loaded systemd unit; recovery intent retained');
+      requireState(
+        (await pod('inspect', '--format', '{{.State.Running}}', 'codexia-api')) === 'false',
+        'API container may still be running without a loaded systemd unit; recovery intent retained',
+      );
   }
   if (v.backupAttach) {
     // Attach never changes the base Quadlet or release record. Drift requires
     // operator reconciliation and cannot be overwritten by attachment recovery.
-    requireState(regular(active, false) && regular(release) &&
-      read(active) === read(path.join(state, 'rollback-api.container')) &&
-      read(release) === read(path.join(state, 'rollback-release.json')),
-    'Backup attachment release changed during recovery; publication remains closed');
+    requireState(
+      regular(active, false) &&
+        regular(release) &&
+        read(active) === read(path.join(state, 'rollback-api.container')) &&
+        read(release) === read(path.join(state, 'rollback-release.json')),
+      'Backup attachment release changed during recovery; publication remains closed',
+    );
     const installed = exists(backupDropin);
     const staged = exists(backupDropinTemp);
     const matches = file => regular(file) && sha(fs.readFileSync(file)) === v.backupAttach.digest;
@@ -280,8 +393,10 @@ async function recover({ backupOnly = false } = {}) {
     if (v.backupAttach.wasInstalled) {
       // Preserve the original file across restart and across another interruption.
       // The prior running API used no attachment, so park the file during restart.
-      requireState(installed !== staged && matches(installed ? backupDropin : backupDropinTemp),
-        'Prior backup API drop-in cannot be proven; publication remains closed');
+      requireState(
+        installed !== staged && matches(installed ? backupDropin : backupDropinTemp),
+        'Prior backup API drop-in cannot be proven; publication remains closed',
+      );
       if (installed) fs.renameSync(backupDropin, backupDropinTemp);
     } else {
       requireState(!staged || regular(backupDropinTemp), 'Unexpected backup API staging file; publication remains closed');
@@ -295,15 +410,16 @@ async function recover({ backupOnly = false } = {}) {
     await recoverySystemctl('--user', 'reset-failed', 'codexia-api.service');
     await recoverySystemctl('--user', 'start', 'codexia-api.service');
     // One Podman snapshot proves health and image identity at the same instant.
-    const [healthState, image] = (await pod('inspect', '--format',
-      '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api')).split(' ');
+    const [healthState, image] = (await pod('inspect', '--format', '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api')).split(' ');
     requireState(healthState === 'healthy', 'Prior API did not recover from interrupted deployment');
     requireState(image === v.prior, 'Recovered API image does not match the recorded prior release');
   } else {
     remove(active);
     if (v.apiLinkCreated && exists(link)) {
-      requireState(info(link)?.isSymbolicLink() && fs.readlinkSync(link) === '../codexia-api.service',
-        'Unexpected API activation link during recovery');
+      requireState(
+        info(link)?.isSymbolicLink() && fs.readlinkSync(link) === '../codexia-api.service',
+        'Unexpected API activation link during recovery',
+      );
       remove(link);
     }
     await sys('--user', 'daemon-reload');
@@ -333,7 +449,8 @@ async function recover({ backupOnly = false } = {}) {
     requireState((await gate('status')) === 'closed', 'API-less recovery must keep publication closed');
   }
   if (v.backupRunId) await checked(backupControl, ['deploy-interrupted', v.backupRunId]);
-  cleanJournal(); fsyncDirectory(state);
+  cleanJournal();
+  fsyncDirectory(state);
   console.log('RECOVERED_PREVIOUS_RELEASE');
 }
 async function confirmAPISource() {
@@ -343,23 +460,34 @@ async function confirmAPISource() {
 }
 
 async function attachBackup(image) {
-  requireState(!exists(intent) && !exists(path.join(state, 'backup-transaction')),
-    'Pending transaction requires recovery before backup attachment');
+  requireState(
+    !exists(intent) && !exists(path.join(state, 'backup-transaction')),
+    'Pending transaction requires recovery before backup attachment',
+  );
   const current = reviewedRelease(active, release, 'pending');
-  requireState(current.image === image && current.record.format === 'codexia-push-deployment/v1' && regular(release),
-    'Backup attachment requires the installed reviewed release');
+  requireState(
+    current.image === image && current.record.format === 'codexia-push-deployment/v1' && regular(release),
+    'Backup attachment requires the installed reviewed release',
+  );
   const expected = (await pod('image', 'inspect', '--format', '{{.Id}}', image)).replace(/^sha256:/u, '');
   const confirmAPI = async () => {
     const live = await pod('inspect', '--format', '{{.Image}} {{.State.Health.Status}}', 'codexia-api');
-    requireState(hash64.test(expected) && live.replace(/^sha256:/u, '') === expected + ' healthy',
-      'Backup attachment requires the expected healthy API image');
+    requireState(
+      hash64.test(expected) && live.replace(/^sha256:/u, '') === expected + ' healthy',
+      'Backup attachment requires the expected healthy API image',
+    );
     await confirmAPISource();
     await priorRelease(true, image, read(active));
     await health();
   };
   const attached = async () => {
-    const observed = await command('podman', ['exec', 'codexia-api', 'sh', '-ec',
-      'test -n "$CODEXIA_BACKUP_API_DATABASE_URL" && test -r "$CODEXIA_BACKUP_PUBLIC_KEY_FILE" && test -r "$CODEXIA_BACKUP_POLICY_FILE"']);
+    const observed = await command('podman', [
+      'exec',
+      'codexia-api',
+      'sh',
+      '-ec',
+      'test -n "$CODEXIA_BACKUP_API_DATABASE_URL" && test -r "$CODEXIA_BACKUP_PUBLIC_KEY_FILE" && test -r "$CODEXIA_BACKUP_POLICY_FILE"',
+    ]);
     return observed.ok;
   };
   await confirmAPI();
@@ -370,8 +498,10 @@ async function attachBackup(image) {
   const digest = sha(content);
   const installed = exists(backupDropin);
   requireState(!exists(backupDropinTemp) || (!installed && regular(backupDropinTemp)), 'Unexpected backup API staging file');
-  requireState(!installed || (regular(backupDropin) && sha(fs.readFileSync(backupDropin)) === digest),
-    'Installed backup API settings differ from reviewed settings');
+  requireState(
+    !installed || (regular(backupDropin) && sha(fs.readFileSync(backupDropin)) === digest),
+    'Installed backup API settings differ from reviewed settings',
+  );
   const installDropin = () => {
     if (installed) return;
     fs.mkdirSync(path.dirname(backupDropin), { recursive: true, mode: 0o700 });
@@ -396,11 +526,21 @@ async function attachBackup(image) {
   // can remain. Same-image deployment already verifies and clears those copies.
   requireState(!exists(backupAttachStaging) || regular(backupAttachStaging), 'Unexpected backup attachment intent staging file');
   remove(backupAttachStaging);
-  commitJSON(intent, {
-    format: 'codexia-deploy-transaction/v2', phase: 'pending', ...target,
-    hadUnit: true, releasePresent: true, apiLinkCreated: false, gateHeldForActivation: false,
-    gateWasOpen: gateState === 'open', backupAttach: { digest, wasInstalled: installed },
-  }, backupAttachStaging);
+  commitJSON(
+    intent,
+    {
+      format: 'codexia-deploy-transaction/v2',
+      phase: 'pending',
+      ...target,
+      hadUnit: true,
+      releasePresent: true,
+      apiLinkCreated: false,
+      gateHeldForActivation: false,
+      gateWasOpen: gateState === 'open',
+      backupAttach: { digest, wasInstalled: installed },
+    },
+    backupAttachStaging,
+  );
   try {
     await attachGate('close');
     requireState((await gate('status')) === 'closed', 'Could not fence publication for backup attachment');
@@ -412,8 +552,11 @@ async function attachBackup(image) {
     if (gateState === 'open') await attachGate('open');
     requireState((await gate('status')) === gateState, 'Could not restore publication after backup attachment');
   } catch (error) {
-    try { await recover(); }
-    catch (recoveryError) { throw Error(error.message + '; backup attachment recovery pending: ' + recoveryError.message); }
+    try {
+      await recover();
+    } catch (recoveryError) {
+      throw Error(error.message + '; backup attachment recovery pending: ' + recoveryError.message);
+    }
     throw error;
   }
   cleanJournal();
@@ -429,16 +572,19 @@ export function assertPackageManagerIdle() {
     const locks = fs.readFileSync('/proc/locks', 'utf8');
     busy = ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock'].some(file => {
       let stat;
-      try { stat = fs.statSync(file, { bigint: true }); }
-      catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+      try {
+        stat = fs.statSync(file, { bigint: true });
+      } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      }
       if (!stat.isFile()) throw Error('The package manager lock is not a regular file');
       // Linux major()/minor(); /proc/locks identifies the lock by device and inode, not inode alone.
       const major = ((stat.dev >> 8n) & 0xfffn) | ((stat.dev >> 32n) & ~0xfffn);
       const minor = (stat.dev & 0xffn) | ((stat.dev >> 12n) & ~0xffn);
       return locks.split('\n').some(line => {
         const match = /^\d+:\s+POSIX\s+ADVISORY\s+WRITE\s+\d+\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/u.exec(line);
-        return match && BigInt('0x' + match[1]) === major && BigInt('0x' + match[2]) === minor &&
-          BigInt(match[3]) === stat.ino;
+        return match && BigInt('0x' + match[1]) === major && BigInt('0x' + match[2]) === minor && BigInt(match[3]) === stat.ino;
       });
     });
   } catch (error) {
@@ -452,8 +598,14 @@ async function entry() {
   if (![state, quadlet].every(p => p.startsWith('/') && !p.includes('\n'))) throw Error('Invalid deployment paths');
   const mode = process.argv[2];
   const recovery = mode === 'recover' || mode === 'recover-backup';
-  if (!owner || !Number.isSafeInteger(target.repositoryId) || target.repositoryId <= 0 ||
-      !Number.isSafeInteger(target.ownerId) || target.ownerId <= 0) throw Error('Missing repository identity');
+  if (
+    !owner ||
+    !Number.isSafeInteger(target.repositoryId) ||
+    target.repositoryId <= 0 ||
+    !Number.isSafeInteger(target.ownerId) ||
+    target.ownerId <= 0
+  )
+    throw Error('Missing repository identity');
   requireState(recovery || mode === 'deploy' || mode === 'attach-backup', 'Unexpected lifecycle command');
   assertClosed();
   if (recovery) {
@@ -463,8 +615,7 @@ async function entry() {
     requireState(regular(lock, false), 'Deployment lock is missing or not regular');
   } else {
     fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-    fs.closeSync(fs.openSync(lock,
-      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600));
+    fs.closeSync(fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600));
   }
   // Linux flock(2) attaches the lock to the shared open-file description.
   // The parent keeps this descriptor until the native lifecycle operation ends.
@@ -472,8 +623,7 @@ async function entry() {
   lockFd = fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
   try {
     const descriptors = ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), lockFd];
-    const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9'],
-      { stdio: descriptors, encoding: 'utf8' });
+    const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9'], { stdio: descriptors, encoding: 'utf8' });
     requireState(acquired.status === 0, 'Another Codexia deployment or backup holds the host lock');
     assertPackageManagerIdle();
     if (recovery) await recover({ backupOnly: mode === 'recover-backup' });
@@ -485,61 +635,85 @@ async function entry() {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  entry().catch(err => { console.error(err.message ?? 'Host lifecycle failed'); process.exit(1); });
-
-
+  entry().catch(err => {
+    console.error(err.message ?? 'Host lifecycle failed');
+    process.exit(1);
+  });
 
 async function ownerDatabase() {
-  const sql = 'SELECT system_identifier || \' \' || (SELECT oid FROM pg_database WHERE datname=current_database()) ||' +
-    ' \' sha256:\' || encode(sha256(convert_to(setup.owner_id::text,\'UTF8\')),\'hex\') ' +
+  const sql =
+    "SELECT system_identifier || ' ' || (SELECT oid FROM pg_database WHERE datname=current_database()) ||" +
+    " ' sha256:' || encode(sha256(convert_to(setup.owner_id::text,'UTF8')),'hex') " +
     'FROM pg_control_system() CROSS JOIN codexia_auth.owner_setup setup ' +
-    'WHERE setup.id=\'first-owner\' AND setup.consumed_at IS NOT NULL ' +
+    "WHERE setup.id='first-owner' AND setup.consumed_at IS NOT NULL " +
     'AND (SELECT count(*) FROM codexia_auth."user") = 1 ' +
     'AND EXISTS (SELECT FROM codexia_auth."user" u JOIN codexia_auth."passkey" p ON p."userId"=u.id ' +
     'WHERE u.id=setup.owner_id);';
   const password = await checked('podman', [
-    'secret', 'inspect', '--showsecret', '--format', '{{.SecretData}}',
+    'secret',
+    'inspect',
+    '--showsecret',
+    '--format',
+    '{{.SecretData}}',
     'codexia-postgres-admin-password',
   ]);
   requireState(hash64.test(password), 'Invalid PostgreSQL administrator secret');
-  return checked('psql', [
-    '-X', '-qAtw', '-v', 'ON_ERROR_STOP=1',
-    '-h', path.join(HOME, '.local/share/codexia-backup-postgres/socket'),
-    '-U', 'codexia_admin', '-d', 'codexia',
-  ], { input: sql + '\n', env: {
-    ...process.env, PGPASSWORD: password,
-    PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000',
-  } });
+  return checked(
+    'psql',
+    [
+      '-X',
+      '-qAtw',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-h',
+      path.join(HOME, '.local/share/codexia-backup-postgres/socket'),
+      '-U',
+      'codexia_admin',
+      '-d',
+      'codexia',
+    ],
+    {
+      input: sql + '\n',
+      env: {
+        ...process.env,
+        PGPASSWORD: password,
+        PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000',
+      },
+    },
+  );
 }
 export function approvedWindow(record, now = Date.now()) {
-  requireState(Number.isSafeInteger(record.notBeforeMs) && Number.isSafeInteger(record.notAfterMs) &&
-    record.notBeforeMs > 0 && record.notAfterMs > record.notBeforeMs, 'Invalid first activation window');
-  requireState(now >= record.notBeforeMs && now <= record.notAfterMs,
-    'First activation approval window expired before publication');
+  requireState(
+    Number.isSafeInteger(record.notBeforeMs) &&
+      Number.isSafeInteger(record.notAfterMs) &&
+      record.notBeforeMs > 0 &&
+      record.notAfterMs > record.notBeforeMs,
+    'Invalid first activation window',
+  );
+  requireState(now >= record.notBeforeMs && now <= record.notAfterMs, 'First activation approval window expired before publication');
 }
 function approvedHost(record) {
-  requireState(hash64.test(record.hostId) &&
-    sha(read('/etc/machine-id').trim()) === record.hostId, 'Approved host identity changed');
+  requireState(hash64.test(record.hostId) && sha(read('/etc/machine-id').trim()) === record.hostId, 'Approved host identity changed');
 }
 function ownerMarkers(cluster) {
   for (const name of ['owner-setup.installation', 'owner-setup.intent', 'owner-setup.promoted'])
     requireState(regular(path.join(state, name)), 'Prepared owner markers are unavailable');
-  requireState(read(path.join(state, 'owner-setup.installation')).trimEnd() === cluster,
-    'Prepared cluster identity changed');
+  requireState(read(path.join(state, 'owner-setup.installation')).trimEnd() === cluster, 'Prepared cluster identity changed');
 }
 function verifySettings(file, digest) {
   return hash64.test(digest) && regular(file) && sha(fs.readFileSync(file)) === digest;
 }
 function approvedDatabaseRecord(record) {
-  requireState(/^[1-9][0-9]{0,19}$/u.test(record.clusterId) &&
-    /^[1-9][0-9]{0,9}$/u.test(record.databaseOid) &&
-    /^sha256:[a-f0-9]{64}$/u.test(record.ownerBindingSha256),
-  'Invalid approved database binding');
+  requireState(
+    /^[1-9][0-9]{0,19}$/u.test(record.clusterId) &&
+      /^[1-9][0-9]{0,9}$/u.test(record.databaseOid) &&
+      /^sha256:[a-f0-9]{64}$/u.test(record.ownerBindingSha256),
+    'Invalid approved database binding',
+  );
 }
 async function verifySecretSet(digest) {
   requireState(hash64.test(digest), 'Approved secret-set identity is missing');
-  await checked(path.join(HOME, '.local/bin/codexia-preflight-observe'),
-    ['verify-secret-identities', digest]);
+  await checked(path.join(HOME, '.local/bin/codexia-preflight-observe'), ['verify-secret-identities', digest]);
 }
 async function approvedActivation(cfg, hadUnit) {
   const first = cfg.firstActivation;
@@ -547,49 +721,61 @@ async function approvedActivation(cfg, hadUnit) {
   const restored = cfg.recoveryActivation;
   const approvals = [first, adoption, restored].filter(Boolean);
   requireState(approvals.length <= 1, 'Conflicting protected activation approvals');
-  if (!hadUnit && cfg.production) requireState(approvals.length === 1,
-    'First activation requires an approved R6 or restored R3 plan');
+  if (!hadUnit && cfg.production) requireState(approvals.length === 1, 'First activation requires an approved R6 or restored R3 plan');
   if (first || adoption) {
     const v = first || adoption;
     requireState(!hadUnit && hash64.test(v.settingsSha256), 'Unexpected existing API for approved activation');
-    approvedWindow(v); approvedHost(v); approvedDatabaseRecord(v);
-    requireState(cfg.authSettingsDigest === v.settingsSha256 &&
-      verifySettings(path.join(HOME, '.config/codexia-auth/runtime.env'), v.settingsSha256),
-      'Approved Better Auth runtime settings changed');
+    approvedWindow(v);
+    approvedHost(v);
+    approvedDatabaseRecord(v);
+    requireState(
+      cfg.authSettingsDigest === v.settingsSha256 && verifySettings(path.join(HOME, '.config/codexia-auth/runtime.env'), v.settingsSha256),
+      'Approved Better Auth runtime settings changed',
+    );
     if (first) {
       ownerMarkers(first.clusterId);
       const setupUnit = path.join(HOME, '.config/codexia-auth/owner-setup.container');
-      requireState(regular(setupUnit) && only(read(setupUnit), 'Image') === cfg.image,
-        'The prepared owner setup image changed');
-      requireState(read(path.join(state, 'owner-setup.intent')).trimEnd() ===
-        target.repository + ':' + target.repositoryId + ':' + target.ownerId + ':' +
-          v.clusterId + ':' + v.databaseOid + ':' + cfg.image,
-        'The fresh installation identity changed');
-      requireState(read(path.join(state, 'owner-setup.promoted')).trimEnd() === 'activation-ready',
-        'The owner readiness marker changed');
+      requireState(regular(setupUnit) && only(read(setupUnit), 'Image') === cfg.image, 'The prepared owner setup image changed');
+      requireState(
+        read(path.join(state, 'owner-setup.intent')).trimEnd() ===
+          target.repository + ':' + target.repositoryId + ':' + target.ownerId + ':' + v.clusterId + ':' + v.databaseOid + ':' + cfg.image,
+        'The fresh installation identity changed',
+      );
+      requireState(read(path.join(state, 'owner-setup.promoted')).trimEnd() === 'activation-ready', 'The owner readiness marker changed');
     } else {
-      requireState(hash64.test(v.secretSetSha256) && hash64.test(v.preservationSha256),
-        'Existing-owner adoption lacks preservation proof');
+      requireState(hash64.test(v.secretSetSha256) && hash64.test(v.preservationSha256), 'Existing-owner adoption lacks preservation proof');
     }
-    requireState((await ownerDatabase()) === v.clusterId + ' ' + v.databaseOid + ' ' + v.ownerBindingSha256,
-      'Approved database or owner identity changed');
+    requireState(
+      (await ownerDatabase()) === v.clusterId + ' ' + v.databaseOid + ' ' + v.ownerBindingSha256,
+      'Approved database or owner identity changed',
+    );
     await verifySecretSet(first ? v.secretSetSha256 : adoption.secretSetSha256);
   }
   if (restored) {
-    requireState(!hadUnit && hash64.test(restored.settingsSha256) &&
-      hash64.test(restored.evidenceSha256) && cfg.authSettingsDigest === restored.settingsSha256 &&
-      /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(restored.operationId) &&
-      typeof restored.authSchemaQuery === 'string' && restored.authSchemaQuery.length > 0,
-    'Invalid restored R3 approval');
+    requireState(
+      !hadUnit &&
+        hash64.test(restored.settingsSha256) &&
+        hash64.test(restored.evidenceSha256) &&
+        cfg.authSettingsDigest === restored.settingsSha256 &&
+        /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(restored.operationId) &&
+        typeof restored.authSchemaQuery === 'string' &&
+        restored.authSchemaQuery.length > 0,
+      'Invalid restored R3 approval',
+    );
     const observer = path.join(HOME, '.local/bin/codexia-preflight-observe');
-    const result = await command(observer,
+    const result = await command(
+      observer,
       ['verify-recovery-handoff', restored.evidenceSha256, restored.operationId, cfg.image, cfg.sourceSha],
-      { timeout: 30000, env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } });
+      { timeout: 30000, env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } },
+    );
     // command() uses a fixed inherited host environment; the extra reviewed
     // schema observer is a source-bound control input. It must be supplied.
     requireState(result.ok, 'Restored target identity, fence or approval changed');
-    const fingerprint = await checked(path.join(HOME, '.local/bin/codexia-backup'),
-      ['fingerprint-restored-target', '--lock-file', lock, '--lock-fd', '9'], { inheritLock: true });
+    const fingerprint = await checked(
+      path.join(HOME, '.local/bin/codexia-backup'),
+      ['fingerprint-restored-target', '--lock-file', lock, '--lock-fd', '9'],
+      { inheritLock: true },
+    );
     requireState(fingerprint === result.stdout, 'Restored database fingerprint changed');
   }
   return approvals.length ? approvals[0] : null;
@@ -603,8 +789,11 @@ function profileReporter(enabled, startedAt = process.hrtime.bigint()) {
   const record = (stage, started, ended) => {
     if (!enabled) return;
     const milliseconds = Number((ended - started) / 1000000n);
-    try { fs.appendFileSync(path.join(state, 'deploy-transaction.timings'), stage + ' ' + milliseconds + '\n', { mode: 0o600 }); }
-    catch { /* profiling must not affect lifecycle acceptance */ }
+    try {
+      fs.appendFileSync(path.join(state, 'deploy-transaction.timings'), stage + ' ' + milliseconds + '\n', { mode: 0o600 });
+    } catch {
+      /* profiling must not affect lifecycle acceptance */
+    }
   };
   const checkpoint = stage => {
     if (!enabled) return;
@@ -617,8 +806,11 @@ function profileReporter(enabled, startedAt = process.hrtime.bigint()) {
   checkpoint.measure = async (stage, operation) => {
     if (!enabled) return operation();
     const start = process.hrtime.bigint();
-    try { return await operation(); }
-    finally { record('detail_' + stage, start, process.hrtime.bigint()); }
+    try {
+      return await operation();
+    } finally {
+      record('detail_' + stage, start, process.hrtime.bigint());
+    }
   };
   return checkpoint;
 }
@@ -627,11 +819,30 @@ async function runAuth(cfg, script, args = []) {
     '--secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL',
     '--secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET',
   ];
-  if (read(cfg.authSettingsFile).split(/\r?\n/u).some(line => line.startsWith('CODEXIA_OIDC_ISSUER=')))
+  if (
+    read(cfg.authSettingsFile)
+      .split(/\r?\n/u)
+      .some(line => line.startsWith('CODEXIA_OIDC_ISSUER='))
+  )
     secrets.push('--secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET');
   secrets.push('--secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET');
-  return command('podman', ['run', '--rm', '--network', 'codexia-data', ...secrets,
-    '--env-file', cfg.authSettingsFile, '--entrypoint=node', cfg.image, script, ...args], { timeout: 120000 });
+  return command(
+    'podman',
+    [
+      'run',
+      '--rm',
+      '--network',
+      'codexia-data',
+      ...secrets,
+      '--env-file',
+      cfg.authSettingsFile,
+      '--entrypoint=node',
+      cfg.image,
+      script,
+      ...args,
+    ],
+    { timeout: 120000 },
+  );
 }
 async function priorRelease(hadUnit, currentImage, priorUnit) {
   const present = exists(release);
@@ -641,12 +852,18 @@ async function priorRelease(hadUnit, currentImage, priorUnit) {
     const value = json(release);
     const digest = only(priorUnit, 'Environment=CODEXIA_AUTH_SETTINGS_SHA256');
     const identity = JSON.parse(await pod('exec', 'codexia-api', 'cat', '/app/update-identity.json'));
-    const bound = ['repository','repositoryId','ownerId'].some(k => Object.hasOwn(value, k));
-    requireState((!bound || matchTarget(value)) && value.format === 'codexia-push-deployment/v1' &&
-      value.authMode === 'better-auth' && value.authSettingsSha256 === digest &&
-      value.image === currentImage && isDeepStrictEqual(value.identity, identity) &&
-      identity.format === 'codexia-backend-identity/v1' && identity.profile === 'full',
-    'Prior deployment record mismatches Quadlet, identity or settings');
+    const bound = ['repository', 'repositoryId', 'ownerId'].some(k => Object.hasOwn(value, k));
+    requireState(
+      (!bound || matchTarget(value)) &&
+        value.format === 'codexia-push-deployment/v1' &&
+        value.authMode === 'better-auth' &&
+        value.authSettingsSha256 === digest &&
+        value.image === currentImage &&
+        isDeepStrictEqual(value.identity, identity) &&
+        identity.format === 'codexia-backend-identity/v1' &&
+        identity.profile === 'full',
+      'Prior deployment record mismatches Quadlet, identity or settings',
+    );
   }
   return present;
 }
@@ -655,15 +872,20 @@ async function backendHealth() {
   return result === 'healthy';
 }
 async function currentAPI() {
-  const presence = await command('podman', ['container', 'exists', 'codexia-api'], { allow: [0,1] });
+  const presence = await command('podman', ['container', 'exists', 'codexia-api'], { allow: [0, 1] });
   requireState(presence.ok, 'Unable to inspect running API presence');
   if (presence.code === 1) return '';
-  return pod('inspect', '--format', '{{.Id}} {{.Image}} {{.ImageName}} {{.State.Running}} {{.State.Health.Status}}',
-    'codexia-api');
+  return pod('inspect', '--format', '{{.Id}} {{.Image}} {{.ImageName}} {{.State.Running}} {{.State.Health.Status}}', 'codexia-api');
 }
 async function restorePrevious(s) {
   let failed = false;
-  const tryStep = async fn => { try { await fn(); } catch { failed = true; } };
+  const tryStep = async fn => {
+    try {
+      await fn();
+    } catch {
+      failed = true;
+    }
+  };
   await tryStep(() => s.checkpoint.measure('rollback_gate_close', () => gate('close')));
   if (failed) {
     // Fail closed. Never stop/restart a writer unless the host publication
@@ -679,10 +901,10 @@ async function restorePrevious(s) {
       await s.checkpoint.measure('rollback_reload', () => sys('--user', 'daemon-reload'));
       await s.checkpoint.measure('rollback_reset_failed', () => sys('--user', 'reset-failed', 'codexia-api.service'));
       await s.checkpoint.measure('rollback_start', () => sys('--user', 'start', 'codexia-api.service'));
-      const restored = await s.checkpoint.measure('rollback_inspect', () => pod('inspect', '--format',
-        '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api'));
-      requireState(restored === 'healthy ' + s.rollbackImage,
-        'Previous API failed to recover with exact image');
+      const restored = await s.checkpoint.measure('rollback_inspect', () =>
+        pod('inspect', '--format', '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api'),
+      );
+      requireState(restored === 'healthy ' + s.rollbackImage, 'Previous API failed to recover with exact image');
       if (s.gateWasOpen) await s.checkpoint.measure('rollback_gate_open', () => gate('open'));
     });
   } else {
@@ -700,9 +922,17 @@ async function restorePrevious(s) {
       });
     });
     if (s.backupPendingId)
-      await tryStep(() => s.checkpoint.measure('rollback_backup', () => checked(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true })));
+      await tryStep(() =>
+        s.checkpoint.measure('rollback_backup', () =>
+          checked(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true }),
+        ),
+      );
   }
-  if (!failed) await s.checkpoint.measure('rollback_cleanup', () => { cleanJournal(); fsyncDirectory(state); });
+  if (!failed)
+    await s.checkpoint.measure('rollback_cleanup', () => {
+      cleanJournal();
+      fsyncDirectory(state);
+    });
   s.checkpoint('rollback');
   return !failed;
 }
@@ -719,14 +949,18 @@ export function clearOrphanRollbackCopies(verifiedPreviousImage) {
   // The previous image comes only from a current release that locked admission already verified against the running
   // Quadlet, identity and settings (priorRelease); this function never reads an unverified release record.
   const previousImage = verifiedPreviousImage;
-  const refuse = () => { throw Error('Unrecognized rollback snapshot without a deployment journal'); };
+  const refuse = () => {
+    throw Error('Unrecognized rollback snapshot without a deployment journal');
+  };
   for (const file of [unitCopy, releaseCopy]) if (exists(file) && !regular(file, false)) refuse();
   // Each file is read once and compared from those bytes, so nothing is checked and then re-read.
   const prefixOfLive = (file, live) => {
     try {
       const copy = fs.readFileSync(file);
       return fs.readFileSync(live).subarray(0, copy.length).equals(copy);
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   };
   // The prior release as it was committed: both copies agree (reviewedRelease) and are the recorded previous image.
   // Cleanup removes the Quadlet copy first, so a lone release copy is checked on the same Auth and owner facts.
@@ -738,15 +972,23 @@ export function clearOrphanRollbackCopies(verifiedPreviousImage) {
         const record = json(releaseCopy);
         const binding = ['repository', 'repositoryId', 'ownerId'].some(key => Object.hasOwn(record, key));
         const envFile = path.join(HOME, '.config/codexia-auth', 'runtime-' + record.authSettingsSha256 + '.env');
-        return record.image === previousImage && record.authMode === 'better-auth' && hash64.test(record.authSettingsSha256) &&
-          (!binding || matchTarget(record)) && regular(envFile) && sha(fs.readFileSync(envFile)) === record.authSettingsSha256;
+        return (
+          record.image === previousImage &&
+          record.authMode === 'better-auth' &&
+          hash64.test(record.authSettingsSha256) &&
+          (!binding || matchTarget(record)) &&
+          regular(envFile) &&
+          sha(fs.readFileSync(envFile)) === record.authSettingsSha256
+        );
       }
-    } catch { /* an unverifiable copy is not proven */ }
+    } catch {
+      /* an unverifiable copy is not proven */
+    }
     return false;
   };
   const present = [unitCopy, releaseCopy].filter(exists);
   if (!present.length) return [];
-  const proven = priorProven() || (present.every((file, i) => prefixOfLive(file, file === unitCopy ? active : release)));
+  const proven = priorProven() || present.every((file, i) => prefixOfLive(file, file === unitCopy ? active : release));
   if (!proven) refuse();
   remove(...present);
   fsyncDirectory(state);
@@ -761,23 +1003,38 @@ async function heldJournal(cfg) {
   const held = cfg.heldSchemaChange;
   requireState(held && cfg.schemaChange && exists(intent) && regular(intent, false), 'No held schema change to resume');
   let v;
-  try { v = parseIntent(); } catch { throw Error('Held deployment journal is invalid; recovery state retained'); }
-  requireState(v.phase === 'pending' && v.hadUnit && v.schemaChange && v.backupRunId === held.backupRunId &&
-    v.schemaChange.from === held.from && v.schemaChange.target === held.target &&
-    // The residual plan starts at the receipt the database carries now: still the prior release, or already the target.
-    [held.from, held.target].includes(cfg.schemaChange.from) && cfg.schemaChange.target === held.target &&
-    v.prior === held.prior && v.prior === cfg.admittedUnitImage,
-  'Held schema change does not match the approved resumption');
-  requireState((await gate('status')) === 'closed' &&
-    !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
-  'A held schema change requires publication closed and the API stopped');
+  try {
+    v = parseIntent();
+  } catch {
+    throw Error('Held deployment journal is invalid; recovery state retained');
+  }
+  requireState(
+    v.phase === 'pending' &&
+      v.hadUnit &&
+      v.schemaChange &&
+      v.backupRunId === held.backupRunId &&
+      v.schemaChange.from === held.from &&
+      v.schemaChange.target === held.target &&
+      // The residual plan starts at the receipt the database carries now: still the prior release, or already the target.
+      [held.from, held.target].includes(cfg.schemaChange.from) &&
+      cfg.schemaChange.target === held.target &&
+      v.prior === held.prior &&
+      v.prior === cfg.admittedUnitImage,
+    'Held schema change does not match the approved resumption',
+  );
+  requireState(
+    (await gate('status')) === 'closed' && !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
+    'A held schema change requires publication closed and the API stopped',
+  );
   const [atPrior, atTarget] = await Promise.all([schemaReceipt(v.prior), schemaReceipt(cfg.image)]);
   // The receipt is removed before the first DDL, so a part-applied database carries no release binding at all; the approved
   // residual plan's own proof (prior structure plus only declared additions) and its digest then bind the apply.
-  requireState((atPrior?.state === 'converged' && atPrior.fingerprint === held.from) ||
-    (atTarget?.state === 'converged' && atTarget.fingerprint === held.target) ||
-    (atPrior?.state === 'unconverged' && atTarget?.state === 'unconverged'),
-  'Database release identity does not match the held schema change');
+  requireState(
+    (atPrior?.state === 'converged' && atPrior.fingerprint === held.from) ||
+      (atTarget?.state === 'converged' && atTarget.fingerprint === held.target) ||
+      (atPrior?.state === 'unconverged' && atTarget?.state === 'unconverged'),
+    'Database release identity does not match the held schema change',
+  );
   await checked(backupControl, ['deploy-finished', v.backupRunId], { inheritLock: true });
   const { prior, ...raw } = v;
   return { ...held, raw, gateWasOpen: v.gateWasOpen, apiLinkCreated: v.apiLinkCreated, releasePresent: v.releasePresent };
@@ -785,109 +1042,139 @@ async function heldJournal(cfg) {
 async function deploy(lockStartedAt = process.hrtime.bigint()) {
   assertClosed();
   const cfg = JSON.parse(fs.readFileSync(0, 'utf8'));
-  requireState(cfg && typeof cfg === 'object' && (digestImage(cfg.image) ||
-    (cfg.production === false && typeof cfg.fixtureImageRepository === 'string' &&
-      cfg.image.startsWith(cfg.fixtureImageRepository + '@sha256:') &&
-      hash64.test(cfg.image.split('@sha256:')[1] ?? ''))) &&
-    /^[a-f0-9]{40}$/u.test(cfg.sourceSha) && /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
-    cfg.candidateUnit?.startsWith(state + '/') && cfg.authSettingsFile?.startsWith(HOME + '/.config/codexia-auth/'),
-  'Invalid signed deployment inputs');
+  requireState(
+    cfg &&
+      typeof cfg === 'object' &&
+      (digestImage(cfg.image) ||
+        (cfg.production === false &&
+          typeof cfg.fixtureImageRepository === 'string' &&
+          cfg.image.startsWith(cfg.fixtureImageRepository + '@sha256:') &&
+          hash64.test(cfg.image.split('@sha256:')[1] ?? ''))) &&
+      /^[a-f0-9]{40}$/u.test(cfg.sourceSha) &&
+      /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
+      cfg.candidateUnit?.startsWith(state + '/') &&
+      cfg.authSettingsFile?.startsWith(HOME + '/.config/codexia-auth/'),
+    'Invalid signed deployment inputs',
+  );
   const checkpoint = profileReporter(cfg.profile === true, lockStartedAt);
   checkpoint('lock_acquire');
   const held = cfg.heldSchemaChange ? await heldJournal(cfg) : null;
-  requireState((held || !exists(intent)) && !exists(path.join(state,'backup-transaction')),
-    'Stale deployment admission: pending journal requires recovery');
+  requireState(
+    (held || !exists(intent)) && !exists(path.join(state, 'backup-transaction')),
+    'Stale deployment admission: pending journal requires recovery',
+  );
   // A crash between the durable temporary write and rename leaves only our own temporary files.
   // The held journal, prior release, backup and host lock have already been verified; do not let stale
   // scratch files block the next explicitly approved resumption.
   if (held) remove(intent + '.tmp', release + '.tmp');
   const [dbActive, dbHealth, dbSource, connector, gateState, observed] = await Promise.all([
-    command('systemctl', ['--user','is-active','--quiet','codexia-db.service']),
-    command('podman', ['inspect','--format','{{.State.Health.Status}}','codexia-db']),
-    sys('--user','show','--property=SourcePath','--value','codexia-db.service'),
-    command('systemctl', ['is-active','codexia-cloudflared.service']),
+    command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-db.service']),
+    command('podman', ['inspect', '--format', '{{.State.Health.Status}}', 'codexia-db']),
+    sys('--user', 'show', '--property=SourcePath', '--value', 'codexia-db.service'),
+    command('systemctl', ['is-active', 'codexia-cloudflared.service']),
     gate('status'),
     currentAPI(),
   ]);
-  requireState(dbActive.ok && dbHealth.ok && dbHealth.stdout === 'healthy',
-    'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet');
-  requireState(dbSource === path.join(quadlet,'codexia-db.container'),
-    'Deployment base runtime requires the canonical generated PostgreSQL unit');
+  requireState(
+    dbActive.ok && dbHealth.ok && dbHealth.stdout === 'healthy',
+    'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet',
+  );
+  requireState(
+    dbSource === path.join(quadlet, 'codexia-db.container'),
+    'Deployment base runtime requires the canonical generated PostgreSQL unit',
+  );
   requireState(connector.ok && connector.stdout === 'active', 'Deployment requires the independent host Cloudflare connector');
-  requireState(['open','closed'].includes(gateState), 'Publication gate state is not canonical');
+  requireState(['open', 'closed'].includes(gateState), 'Publication gate state is not canonical');
   // A held schema change stopped the writer on purpose: it is admitted from the retained journal, never from a live container.
-  requireState(held ? !observed.split(' ')[3]?.startsWith('true') : observed === cfg.admittedContainer,
-    'Stale deployment admission: API container changed');
+  requireState(
+    held ? !observed.split(' ')[3]?.startsWith('true') : observed === cfg.admittedContainer,
+    'Stale deployment admission: API container changed',
+  );
   const hadUnit = Boolean(cfg.admittedUnitSha256);
   let priorUnit = '';
   let rollbackImage = '';
   let currentImage = '';
   if (hadUnit) {
-    requireState(regular(active,false), 'Stale deployment admission: prior Quadlet unavailable');
+    requireState(regular(active, false), 'Stale deployment admission: prior Quadlet unavailable');
     priorUnit = read(active);
     requireState(sha(fs.readFileSync(active)) === cfg.admittedUnitSha256, 'Stale deployment admission: Quadlet changed');
     rollbackImage = only(priorUnit, 'Image');
-    requireState((digestImage(rollbackImage) ||
-      (cfg.production === false && rollbackImage.startsWith(cfg.fixtureImageRepository + '@sha256:'))) &&
-      rollbackImage === cfg.admittedUnitImage,
-      'Stale deployment admission: prior image changed');
+    requireState(
+      (digestImage(rollbackImage) || (cfg.production === false && rollbackImage.startsWith(cfg.fixtureImageRepository + '@sha256:'))) &&
+        rollbackImage === cfg.admittedUnitImage,
+      'Stale deployment admission: prior image changed',
+    );
     if (held) {
       // The writer was stopped by the interrupted transaction: the prior release is proven by its retained snapshot.
-      requireState(rollbackImage === held.prior &&
-        fs.readFileSync(active).equals(fs.readFileSync(path.join(state, 'rollback-api.container'))),
-      'Stale deployment admission: held prior Quadlet changed');
+      requireState(
+        rollbackImage === held.prior && fs.readFileSync(active).equals(fs.readFileSync(path.join(state, 'rollback-api.container'))),
+        'Stale deployment admission: held prior Quadlet changed',
+      );
     } else {
       const parts = observed.split(' ');
-      requireState(parts.length === 5 && parts[2] === rollbackImage &&
-        parts[3] === 'true' && parts[4] === 'healthy',
-        'Stale deployment admission: running API identity changed');
+      requireState(
+        parts.length === 5 && parts[2] === rollbackImage && parts[3] === 'true' && parts[4] === 'healthy',
+        'Stale deployment admission: running API identity changed',
+      );
       const [activeService, liveHealth] = await Promise.all([
-        command('systemctl', ['--user','is-active','--quiet','codexia-api.service']),
-        pod('inspect','--format','{{.State.Health.Status}}',parts[0]),
+        command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
+        pod('inspect', '--format', '{{.State.Health.Status}}', parts[0]),
       ]);
-      requireState(activeService.ok && liveHealth === 'healthy',
-        'Stale deployment admission: API is no longer healthy');
+      requireState(activeService.ok && liveHealth === 'healthy', 'Stale deployment admission: API is no longer healthy');
     }
     currentImage = rollbackImage;
   } else {
     requireState(await nativeCleanTarget(), 'Stale deployment admission: first activation requires a clean API target');
   }
   const approval = await approvedActivation(cfg, hadUnit);
-  const releasePresent = held ? held.releasePresent && (() => {
-    requireState(fs.readFileSync(release).equals(fs.readFileSync(path.join(state, 'rollback-release.json'))),
-      'Stale deployment admission: held previous release record changed');
-    return true;
-  })() : await priorRelease(hadUnit, currentImage, priorUnit);
-  requireState(verifySettings(cfg.authSettingsFile, cfg.authSettingsDigest),
-    'Candidate Better Auth settings snapshot is invalid');
+  const releasePresent = held
+    ? held.releasePresent &&
+      (() => {
+        requireState(
+          fs.readFileSync(release).equals(fs.readFileSync(path.join(state, 'rollback-release.json'))),
+          'Stale deployment admission: held previous release record changed',
+        );
+        return true;
+      })()
+    : await priorRelease(hadUnit, currentImage, priorUnit);
+  requireState(verifySettings(cfg.authSettingsFile, cfg.authSettingsDigest), 'Candidate Better Auth settings snapshot is invalid');
   if (hadUnit) {
     const priorDigest = only(priorUnit, 'Environment=CODEXIA_AUTH_SETTINGS_SHA256');
     const priorPath = path.join(HOME, '.config/codexia-auth/runtime-' + priorDigest + '.env');
-    requireState(hash64.test(priorDigest) && priorUnit.split(/\r?\n/u).includes('EnvironmentFile=' + priorPath) &&
-      verifySettings(priorPath, priorDigest), 'Prior Better Auth settings snapshot is invalid');
-    requireState((await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok,
-      'Better Auth schema or registered clients failed verification before service changes');
+    requireState(
+      hash64.test(priorDigest) &&
+        priorUnit.split(/\r?\n/u).includes('EnvironmentFile=' + priorPath) &&
+        verifySettings(priorPath, priorDigest),
+      'Prior Better Auth settings snapshot is invalid',
+    );
+    requireState(
+      (await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok,
+      'Better Auth schema or registered clients failed verification before service changes',
+    );
   }
   // Only now, with the current release, running identity and Auth settings verified under the host lock, can a leftover
   // rollback copy be classified against the recorded previous image. A held resumption keeps its own retained snapshots.
   if (!held) clearOrphanRollbackCopies(hadUnit && releasePresent ? json(release).previousImage : undefined);
   requireState(regular(cfg.candidateUnit), 'Staged candidate Quadlet is not protected');
-  const unchanged = hadUnit && currentImage === cfg.image &&
-    fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
+  const unchanged = hadUnit && currentImage === cfg.image && fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
   // Admission completes only after owner approval, prior-release binding,
   // Better Auth verification and candidate snapshot checks. This is the
   // same mutation boundary that the former Bash checkpoint measured.
   checkpoint('locked_admission');
   const wants = path.dirname(link);
-  fs.mkdirSync(wants, {recursive: true, mode: 0o700});
+  fs.mkdirSync(wants, { recursive: true, mode: 0o700 });
   const existingLink = info(link);
-  requireState(!existingLink || (existingLink.isSymbolicLink() && fs.readlinkSync(link) === '../codexia-api.service'),
-    'Unexpected systemd activation link');
+  requireState(
+    !existingLink || (existingLink.isSymbolicLink() && fs.readlinkSync(link) === '../codexia-api.service'),
+    'Unexpected systemd activation link',
+  );
   const apiLinkCreated = held ? held.apiLinkCreated : !existingLink;
-  const installLink = () => { if (apiLinkCreated && !info(link)) fs.symlinkSync('../codexia-api.service',link); };
+  const installLink = () => {
+    if (apiLinkCreated && !info(link)) fs.symlinkSync('../codexia-api.service', link);
+  };
   if (unchanged) {
     installLink();
-    if (apiLinkCreated) await sys('--user','daemon-reload');
+    if (apiLinkCreated) await sys('--user', 'daemon-reload');
     // Both proofs are independent and read-only under the existing host lock.
     // Do not serialize a systemd round trip ahead of the Podman health proof.
     const [service, healthy] = await Promise.all([
@@ -905,36 +1192,60 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   checkpoint('backup_admission');
   const s = {
-    hadUnit, gateWasOpen: held ? held.gateWasOpen : gateState === 'open', apiLinkCreated, releasePresent, rollbackImage,
-    backupPendingId: held ? held.raw.backupRunId : hadUnit ? randomUUID() : '', checkpoint,
+    hadUnit,
+    gateWasOpen: held ? held.gateWasOpen : gateState === 'open',
+    apiLinkCreated,
+    releasePresent,
+    rollbackImage,
+    backupPendingId: held ? held.raw.backupRunId : hadUnit ? randomUUID() : '',
+    checkpoint,
   };
   if (approval && s.gateWasOpen) throw Error('Stale deployment admission: initial publication gate opened before activation');
-  if (hadUnit && !held) snapshot(active, path.join(state,'rollback-api.container'));
-  if (releasePresent && !held) snapshot(release, path.join(state,'rollback-release.json'));
+  if (hadUnit && !held) snapshot(active, path.join(state, 'rollback-api.container'));
+  if (releasePresent && !held) snapshot(release, path.join(state, 'rollback-release.json'));
   const activationHold = Boolean(approval);
-  const journal = held ? {
-    // The journal, prior snapshot and backup run of the interrupted transaction stay; only the approved residual plan changes.
-    ...held.raw,
-    schemaChange: {planDigest: cfg.schemaChange.planDigest, from: held.from, target: held.target, image: cfg.image},
-  } : {
-    format: 'codexia-deploy-transaction/v2', phase: 'pending', ...target,
-    hadUnit, gateWasOpen: s.gateWasOpen, apiLinkCreated,
-    gateHeldForActivation: activationHold, releasePresent,
-    ...(cfg.schemaChange && {schemaChange: {planDigest: cfg.schemaChange.planDigest, from: cfg.schemaChange.from,
-      target: cfg.schemaChange.target, image: cfg.image}}),
-    ...(s.backupPendingId && {backupRunId: s.backupPendingId}),
-    ...(cfg.recoveryActivation && {
-      recoveryOperationId: cfg.recoveryActivation.operationId,
-      recoveryEvidenceSha256: cfg.recoveryActivation.evidenceSha256,
-    }),
-  };
+  const journal = held
+    ? {
+        // The journal, prior snapshot and backup run of the interrupted transaction stay; only the approved residual plan changes.
+        ...held.raw,
+        schemaChange: { planDigest: cfg.schemaChange.planDigest, from: held.from, target: held.target, image: cfg.image },
+      }
+    : {
+        format: 'codexia-deploy-transaction/v2',
+        phase: 'pending',
+        ...target,
+        hadUnit,
+        gateWasOpen: s.gateWasOpen,
+        apiLinkCreated,
+        gateHeldForActivation: activationHold,
+        releasePresent,
+        ...(cfg.schemaChange && {
+          schemaChange: {
+            planDigest: cfg.schemaChange.planDigest,
+            from: cfg.schemaChange.from,
+            target: cfg.schemaChange.target,
+            image: cfg.image,
+          },
+        }),
+        ...(s.backupPendingId && { backupRunId: s.backupPendingId }),
+        ...(cfg.recoveryActivation && {
+          recoveryOperationId: cfg.recoveryActivation.operationId,
+          recoveryEvidenceSha256: cfg.recoveryActivation.evidenceSha256,
+        }),
+      };
   if (held) commitJSON(intent, journal);
-  else { durableWrite(intent, journal); fsyncDirectory(state); }
+  else {
+    durableWrite(intent, journal);
+    fsyncDirectory(state);
+  }
   if (hadUnit && !held) {
-    const start = await command(backupControl, ['deploy-start',s.backupPendingId,cfg.priorSourceSha,
-      currentImage.split('@').at(-1),cfg.sourceSha,cfg.image.split('@').at(-1)], { inheritLock: true });
+    const start = await command(
+      backupControl,
+      ['deploy-start', s.backupPendingId, cfg.priorSourceSha, currentImage.split('@').at(-1), cfg.sourceSha, cfg.image.split('@').at(-1)],
+      { inheritLock: true },
+    );
     if (!start.ok || start.stdout !== s.backupPendingId) {
-      const stop = await command(backupControl, ['deploy-interrupted',s.backupPendingId], { inheritLock: true });
+      const stop = await command(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true });
       if (stop.ok) cleanJournal();
       throw Error('Off-VM backup admission failed; candidate was not applied');
     }
@@ -943,45 +1254,62 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   try {
     await gate('close');
     installLink();
-    if (hadUnit) await checkpoint.measure('quiesce_stop', () => sys('--user','stop','codexia-api.service'));
+    if (hadUnit) await checkpoint.measure('quiesce_stop', () => sys('--user', 'stop', 'codexia-api.service'));
   } catch {
     throw Error('Could not close publication or stop API; transaction retained for recovery');
   }
   checkpoint('quiesce');
-  const fail = async (error) => {
-    if ((s.schemaApplying || held) && !(await schemaUntouched({from: held ? held.from : cfg.schemaChange.from}, rollbackImage))) {
+  const fail = async error => {
+    if ((s.schemaApplying || held) && !(await schemaUntouched({ from: held ? held.from : cfg.schemaChange.from }, rollbackImage))) {
       // The database may already carry the approved DDL: never restart the prior image on it. Close publication and
       // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
       let closed = true;
-      await gate('close').catch(() => { closed = false; });
-      await sys('--user', 'stop', 'codexia-api.service').catch(() => { closed = false; });
+      await gate('close').catch(() => {
+        closed = false;
+      });
+      await sys('--user', 'stop', 'codexia-api.service').catch(() => {
+        closed = false;
+      });
       const [gateNow, activeNow] = await Promise.all([
         gate('status').catch(() => ''),
         command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
       ]);
       closed = closed && gateNow === 'closed' && !activeNow.ok;
       if (closed) {
-        try { await parkPriorQuadlet(rollbackImage); }
-        catch { throw Error(error + '; prior Quadlet could not be parked safely; publication remains closed and journal retained'); }
+        try {
+          await parkPriorQuadlet(rollbackImage);
+        } catch {
+          throw Error(error + '; prior Quadlet could not be parked safely; publication remains closed and journal retained');
+        }
       }
-      throw Error(error + (closed
-        ? '; publication closed, API stopped and prior Quadlet parked; the database may carry part of the approved change. Plan and approve the residual change again, or restore explicitly; journal retained'
-        : '; could not verify that publication is closed and the API stopped; journal retained'));
+      throw Error(
+        error +
+          (closed
+            ? '; publication closed, API stopped and prior Quadlet parked; the database may carry part of the approved change. Plan and approve the residual change again, or restore explicitly; journal retained'
+            : '; could not verify that publication is closed and the API stopped; journal retained'),
+      );
     }
     const restored = await checkpoint.measure('rollback_total', () => restorePrevious(s));
     if (!restored) throw Error(error + '; rollback is unverified and journal retained');
     throw Error(error);
   };
   if (hadUnit && !held) {
-    const artifact = await command(backupControl,['deploy-backup',s.backupPendingId],{inheritLock:true, timeout:600000});
+    const artifact = await command(backupControl, ['deploy-backup', s.backupPendingId], { inheritLock: true, timeout: 600000 });
     if (!artifact.ok) {
-      await command(backupControl,['deploy-fail',s.backupPendingId,'backup_failed'],{inheritLock:true});
+      await command(backupControl, ['deploy-fail', s.backupPendingId, 'backup_failed'], { inheritLock: true });
       return fail('Encrypted backup failed; candidate was not applied');
     }
     const fields = artifact.stdout.split(/\r?\n/u);
-    if (fields.length < 2 ||
-      !(await command(backupControl,['deploy-finish',s.backupPendingId,fields[0],fields[1]],
-        {inheritLock:true, timeout:OFF_VM_RECEIPT_TIMEOUT_MS})).ok) return fail('Off-VM backup admission failed; candidate was not applied');
+    if (
+      fields.length < 2 ||
+      !(
+        await command(backupControl, ['deploy-finish', s.backupPendingId, fields[0], fields[1]], {
+          inheritLock: true,
+          timeout: OFF_VM_RECEIPT_TIMEOUT_MS,
+        })
+      ).ok
+    )
+      return fail('Off-VM backup admission failed; candidate was not applied');
   }
   checkpoint('backup');
   if (cfg.schemaChange) {
@@ -989,14 +1317,17 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     // and publication closed. There is no global transaction: a failure keeps everything closed.
     requireState(hadUnit && /^sha256:[a-f0-9]{64}$/u.test(cfg.schemaChange.planDigest ?? ''), 'Invalid approved schema change');
     s.schemaApplying = true;
-    const applied = await checkpoint.measure('schema_maintenance', () => command(
-      path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
-      ['apply-maintenance', lock, cfg.image, cfg.schemaChange.planDigest],
-      { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } }));
+    const applied = await checkpoint.measure('schema_maintenance', () =>
+      command(
+        path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
+        ['apply-maintenance', lock, cfg.image, cfg.schemaChange.planDigest],
+        { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } },
+      ),
+    );
     if (!applied.ok) return fail('Approved schema maintenance failed');
     checkpoint('schema_maintenance');
   }
-  if (!(await runAuth(cfg,'/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok)
+  if (!(await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok)
     return fail('Better Auth schema or registered clients failed verification');
   if (!hadUnit || cfg.schemaChange) {
     const verifyCode =
@@ -1005,10 +1336,24 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       'const pw = readFileSync(process.env.CODEXIA_DATABASE_PASSWORD_FILE, "utf8").trim();' +
       'if (!/^[a-fA-F0-9]{64}$/u.test(pw)) throw Error("Invalid database application secret");' +
       'await verifyPostgresSchema("postgres://codexia:" + pw + "@codexia-db:5432/codexia");';
-    const schema = await command('podman',['run','--rm','--network','codexia-data',
-      '--secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password',
-      '--env','CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password',
-      '--entrypoint=node',cfg.image,'--input-type=module','-e',verifyCode], { timeout:120000 });
+    const schema = await command(
+      'podman',
+      [
+        'run',
+        '--rm',
+        '--network',
+        'codexia-data',
+        '--secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password',
+        '--env',
+        'CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password',
+        '--entrypoint=node',
+        cfg.image,
+        '--input-type=module',
+        '-e',
+        verifyCode,
+      ],
+      { timeout: 120000 },
+    );
     if (!schema.ok) return fail('Fresh database schema verification failed; no API was activated');
   }
   checkpoint('auth_schema');
@@ -1016,51 +1361,73 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     if (cfg.firstActivation || cfg.adoptionActivation) approvedWindow(cfg.firstActivation ?? cfg.adoptionActivation);
     if (cfg.recoveryActivation) {
       const restored = cfg.recoveryActivation;
-      const observed = await command(path.join(HOME, '.local/bin/codexia-preflight-observe'),
-        ['verify-recovery-handoff',restored.evidenceSha256,restored.operationId,cfg.image,cfg.sourceSha],
-        { env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } });
+      const observed = await command(
+        path.join(HOME, '.local/bin/codexia-preflight-observe'),
+        ['verify-recovery-handoff', restored.evidenceSha256, restored.operationId, cfg.image, cfg.sourceSha],
+        { env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } },
+      );
       requireState(observed.ok, 'Restored target approval or fence changed before publication');
     }
   };
-  try { await approvalCurrent(); }
-  catch { return fail('First activation approval window expired before publication'); }
   try {
-    await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit,active));
-    await checkpoint.measure('candidate_reload', () => sys('--user','daemon-reload'));
-    if (held) await sys('--user','reset-failed','codexia-api.service');
-    await checkpoint.measure('candidate_start', () => sys('--user','start','codexia-api.service'));
-  } catch { return fail('Candidate API failed to start'); }
+    await approvalCurrent();
+  } catch {
+    return fail('First activation approval window expired before publication');
+  }
+  try {
+    await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit, active));
+    await checkpoint.measure('candidate_reload', () => sys('--user', 'daemon-reload'));
+    if (held) await sys('--user', 'reset-failed', 'codexia-api.service');
+    await checkpoint.measure('candidate_start', () => sys('--user', 'start', 'codexia-api.service'));
+  } catch {
+    return fail('Candidate API failed to start');
+  }
   try {
     // Capture both observations in a single Podman invocation. The health
     // and immutable image proof must refer to the same container snapshot.
-    const [status, image] = (await checkpoint.measure('candidate_inspect', () => pod('inspect', '--format',
-      '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api'))).split(' ');
+    const [status, image] = (
+      await checkpoint.measure('candidate_inspect', () =>
+        pod('inspect', '--format', '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api'),
+      )
+    ).split(' ');
     if (status !== 'healthy') return fail('Candidate API readiness failed');
     if (image !== cfg.image) return fail('Candidate API image identity did not match the certified digest');
     checkpoint('candidate_start');
     await health();
     await approvalCurrent();
     await gate('open');
-  } catch { return fail('Candidate API readiness failed; publication gate remains closed'); }
+  } catch {
+    return fail('Candidate API readiness failed; publication gate remains closed');
+  }
   checkpoint('publication');
   try {
     durableWrite(release + '.tmp', {
-      format:'codexia-push-deployment/v1', image:cfg.image, previousImage:currentImage,
-      ...target, identity:cfg.identity, authMode:'better-auth', authSettingsSha256:cfg.authSettingsDigest,
-      ...(s.backupPendingId && {backupRunId:s.backupPendingId}),
+      format: 'codexia-push-deployment/v1',
+      image: cfg.image,
+      previousImage: currentImage,
+      ...target,
+      identity: cfg.identity,
+      authMode: 'better-auth',
+      authSettingsSha256: cfg.authSettingsDigest,
+      ...(s.backupPendingId && { backupRunId: s.backupPendingId }),
       ...(cfg.recoveryActivation && {
-        recoveryOperationId:cfg.recoveryActivation.operationId,
-        recoveryEvidenceSha256:cfg.recoveryActivation.evidenceSha256,
+        recoveryOperationId: cfg.recoveryActivation.operationId,
+        recoveryEvidenceSha256: cfg.recoveryActivation.evidenceSha256,
       }),
     });
-    fs.renameSync(release + '.tmp',release);
+    fs.renameSync(release + '.tmp', release);
     fsyncDirectory(state);
     const pending = json(intent);
     requireState(pending.phase === 'pending', 'Unexpected commit phase');
-    commitJSON(intent,{
-      ...pending, phase:'committed', candidateImage:cfg.image, authSettingsSha256:cfg.authSettingsDigest,
+    commitJSON(intent, {
+      ...pending,
+      phase: 'committed',
+      candidateImage: cfg.image,
+      authSettingsSha256: cfg.authSettingsDigest,
     });
-  } catch { return fail('Could not commit the successful deployment record'); }
+  } catch {
+    return fail('Could not commit the successful deployment record');
+  }
   cleanJournal();
   checkpoint('commit');
   console.log('UPDATED ' + cfg.image);

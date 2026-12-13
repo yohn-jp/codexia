@@ -25,8 +25,12 @@ export function stripSourceComments(source) {
         index += 1;
         continue;
       }
-      if ((state === 'single' && character === "'") || (state === 'double' && character === '"') ||
-          (state === 'template' && character === '`')) state = 'code';
+      if (
+        (state === 'single' && character === "'") ||
+        (state === 'double' && character === '"') ||
+        (state === 'template' && character === '`')
+      )
+        state = 'code';
       continue;
     }
     if (character === '/' && next === '/') {

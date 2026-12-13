@@ -1,49 +1,115 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { admitCertifiedDeployment, assertBootstrapRelease } from './admission.mjs';
 import { acquireHostLock, HostLockBusy, hostLockFile, hostLockFree, withHostLock } from './lock.mjs';
-import { ANSIBLE_STAGES, PHASES, ansibleCommand, ansibleStages, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
+import { ANSIBLE_STAGES, ansibleCommand, ansibleStages, PHASES, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
 import { targetFromEnvironment } from './target.mjs';
-import { assertErroredStateRecoverable, assertNoErroredState, assertStateAvailableForApply, assertStateCredentials,
-  assertCreatesObservedAbsent, assertObservationTarget, assertStateBoundToObservation, changeInfrastructure, redact, stateResourceIds,
-  planDigest, tofuEnvironment } from './tofu.mjs';
+import {
+  assertCreatesObservedAbsent,
+  assertErroredStateRecoverable,
+  assertNoErroredState,
+  assertObservationTarget,
+  assertStateAvailableForApply,
+  assertStateBoundToObservation,
+  assertStateCredentials,
+  changeInfrastructure,
+  planDigest,
+  redact,
+  stateResourceIds,
+  tofuEnvironment,
+} from './tofu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 const sha = char => char.repeat(40);
 const digest = char => `sha256:${char.repeat(64)}`;
-const identity = (sourceSha, extra = {}) => ({ format: 'codexia-backend-identity/v1', version: '0.1.2', sourceSha,
-  profile: 'full', platform: 'linux/amd64', migrationFingerprint: digest('a'), persistenceFormat: 1, apiEpoch: 1, ...extra });
+const identity = (sourceSha, extra = {}) => ({
+  format: 'codexia-backend-identity/v1',
+  version: '0.1.2',
+  sourceSha,
+  profile: 'full',
+  platform: 'linux/amd64',
+  migrationFingerprint: digest('a'),
+  persistenceFormat: 1,
+  apiEpoch: 1,
+  ...extra,
+});
 const installed = () => ({ image: `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`, identity: identity(sha('a'), { version: '0.1.1' }) });
-const certificate = (extra = {}) => ({ format: 'codexia-backend-deployment-certificate/v1',
-  verifiedMainSha: sha('b'), verifiedMainTree: sha('c'),
-  verifyRun: { event: 'push', branch: 'main', conclusion: 'success', ...target, repository: target.repository, headSha: sha('b'), id: 100, attempt: 1 },
-  producer: { event: 'workflow_run', sourceSha: sha('d'), sourceTree: sha('c'), runId: 101, attempt: 1, artifactId: 102,
-    artifactDigest: digest('e'), receipt: { format: 'codexia-backend-build/v1', ...target, event: 'workflow_run', sourceSha: sha('d'),
-      sourceTree: sha('c'), workflowRunId: 101, workflowRunNumber: 4, version: '0.1.2',
-      artifacts: { full: { id: 102, digest: digest('e'), producerAttempt: 1, archiveSha256: 'e'.repeat(64) } } } },
-  image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`, identity: identity(sha('d')), ...extra });
+const certificate = (extra = {}) => ({
+  format: 'codexia-backend-deployment-certificate/v1',
+  verifiedMainSha: sha('b'),
+  verifiedMainTree: sha('c'),
+  verifyRun: {
+    event: 'push',
+    branch: 'main',
+    conclusion: 'success',
+    ...target,
+    repository: target.repository,
+    headSha: sha('b'),
+    id: 100,
+    attempt: 1,
+  },
+  producer: {
+    event: 'workflow_run',
+    sourceSha: sha('d'),
+    sourceTree: sha('c'),
+    runId: 101,
+    attempt: 1,
+    artifactId: 102,
+    artifactDigest: digest('e'),
+    receipt: {
+      format: 'codexia-backend-build/v1',
+      ...target,
+      event: 'workflow_run',
+      sourceSha: sha('d'),
+      sourceTree: sha('c'),
+      workflowRunId: 101,
+      workflowRunNumber: 4,
+      version: '0.1.2',
+      artifacts: { full: { id: 102, digest: digest('e'), producerAttempt: 1, archiveSha256: 'e'.repeat(64) } },
+    },
+  },
+  image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`,
+  identity: identity(sha('d')),
+  ...extra,
+});
 const archive = Buffer.from('certified frontend archive');
-const frontend = (extra = {}) => ({ archive, certifiedArchiveSha256: createHash('sha256').update(archive).digest('hex'),
+const frontend = (extra = {}) => ({
+  archive,
+  certifiedArchiveSha256: createHash('sha256').update(archive).digest('hex'),
   identity: { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: sha('d'), profile: 'full', apiEpoch: 1 },
-  certifiedSourceSha: sha('d'), ...extra });
+  certifiedSourceSha: sha('d'),
+  ...extra,
+});
 const git = operation => (operation === 'rev-list' ? [sha('b'), sha('d')].join('\n') : '');
-const inputs = (extra = {}) => ({ target, main: sha('b'), git, certificate: certificate(), installed: installed(), expectedMainSha: sha('b'),
-  deployedUiEpoch: 1, frontend: frontend(), ...extra });
+const inputs = (extra = {}) => ({
+  target,
+  main: sha('b'),
+  git,
+  certificate: certificate(),
+  installed: installed(),
+  expectedMainSha: sha('b'),
+  deployedUiEpoch: 1,
+  frontend: frontend(),
+  ...extra,
+});
 
 test('admission is a pure function of explicit inputs and works with no GitHub variables at all', () => {
   const script = `import { admitCertifiedDeployment } from ${JSON.stringify(path.join(here, 'admission.mjs'))};
     const input = JSON.parse(process.argv[1]); input.frontend.archive = Buffer.from(input.frontend.archive, 'base64'); input.git = operation => (operation === 'rev-list' ? [input.main, 'dddddddddddddddddddddddddddddddddddddddd'].join('\\n') : '');
     const admitted = await admitCertifiedDeployment(input); console.log(admitted.backend.image);`;
-  const wire = inputs(); wire.frontend = { ...wire.frontend, archive: archive.toString('base64') };
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(wire)],
-    { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  const wire = inputs();
+  wire.frontend = { ...wire.frontend, archive: archive.toString('base64') };
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(wire)], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH },
+  });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /codexia-backend@sha256:f{64}/u);
 });
@@ -70,11 +136,22 @@ test('Bootstrap Release needs a verifier whose claims match the certified source
   const claims = { archiveSha256: 'a'.repeat(64), sourceSha: sha('d'), ...target };
   const ok = await admitCertifiedDeployment(inputs({ bootstrapRelease: release, verifyRelease: async () => claims }));
   assert.equal(ok.bootstrapRelease.sourceSha, sha('d'));
-  for (const bad of [{ ...claims, sourceSha: sha('9') }, { ...claims, archiveSha256: 'b'.repeat(64) }, { ...claims, repositoryId: 2 }, null]) {
-    await assert.rejects(assertBootstrapRelease({ release, target, certifiedSourceSha: sha('d'), verifyRelease: async () => bad }), /not signed|Bootstrap/u);
+  for (const bad of [
+    { ...claims, sourceSha: sha('9') },
+    { ...claims, archiveSha256: 'b'.repeat(64) },
+    { ...claims, repositoryId: 2 },
+    null,
+  ]) {
+    await assert.rejects(
+      assertBootstrapRelease({ release, target, certifiedSourceSha: sha('d'), verifyRelease: async () => bad }),
+      /not signed|Bootstrap/u,
+    );
   }
   await assert.rejects(assertBootstrapRelease({ release, target, certifiedSourceSha: sha('d') }), /unavailable/u);
-  await assert.rejects(assertBootstrapRelease({ release: {}, target, certifiedSourceSha: sha('d'), verifyRelease: async () => claims }), /digest/u);
+  await assert.rejects(
+    assertBootstrapRelease({ release: {}, target, certifiedSourceSha: sha('d'), verifyRelease: async () => claims }),
+    /digest/u,
+  );
 });
 
 test('the engine source carries no GitHub Actions or ambient environment dependency', () => {
@@ -87,16 +164,29 @@ test('the engine source carries no GitHub Actions or ambient environment depende
 });
 
 test('the neutral target variables, not GitHub ones, identify the deployment target', () => {
-  assert.deepEqual({ ...targetFromEnvironment({ CODEXIA_TARGET_REPOSITORY: target.repository,
-    CODEXIA_TARGET_REPOSITORY_ID: '1450072993', CODEXIA_TARGET_OWNER_ID: '405' }) }, target);
-  assert.throws(() => targetFromEnvironment({ GITHUB_REPOSITORY: target.repository, GITHUB_REPOSITORY_ID: '1', GITHUB_REPOSITORY_OWNER_ID: '2' }));
+  assert.deepEqual(
+    {
+      ...targetFromEnvironment({
+        CODEXIA_TARGET_REPOSITORY: target.repository,
+        CODEXIA_TARGET_REPOSITORY_ID: '1450072993',
+        CODEXIA_TARGET_OWNER_ID: '405',
+      }),
+    },
+    target,
+  );
+  assert.throws(() =>
+    targetFromEnvironment({ GITHUB_REPOSITORY: target.repository, GITHUB_REPOSITORY_ID: '1', GITHUB_REPOSITORY_OWNER_ID: '2' }),
+  );
 });
 
 test('an ordinary update never selects OpenTofu; Cloudflare changes need their own approval', () => {
   assert.deepEqual(selectPhases({ changes: { frontend: true, backend: true } }), ['frontend', 'backend']);
   assert.throws(() => selectPhases({ changes: { cloudflare: true } }), /own approval/u);
-  assert.deepEqual(selectPhases({ changes: { hostConfig: true, cloudflare: true, backend: true }, approvals: ['cloudflare-change'] }),
-    ['host-config', 'cloudflare', 'backend']);
+  assert.deepEqual(selectPhases({ changes: { hostConfig: true, cloudflare: true, backend: true }, approvals: ['cloudflare-change'] }), [
+    'host-config',
+    'cloudflare',
+    'backend',
+  ]);
   assert.throws(() => selectPhases({ changes: {} }), /No deployment change/u);
   assert.deepEqual([...PHASES], ['host-config', 'cloudflare', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 });
@@ -104,42 +194,78 @@ test('an ordinary update never selects OpenTofu; Cloudflare changes need their o
 test('Ansible keeps host → secrets → base and receives the target without GitHub variables', () => {
   assert.deepEqual(ansibleStages(['host', 'secrets', 'base']), [...ANSIBLE_STAGES]);
   assert.deepEqual(ansibleStages(['secrets', 'base']), ['secrets', 'base']);
-  for (const bad of [['base', 'host'], ['host', 'base', 'secrets'], ['auth-runtime'], ['host', 'host']]) assert.throws(() => ansibleStages(bad));
+  for (const bad of [['base', 'host'], ['host', 'base', 'secrets'], ['auth-runtime'], ['host', 'host']])
+    assert.throws(() => ansibleStages(bad));
   const command = ansibleCommand({ inventory: '/i.yml', stage: 'base', target });
   assert.deepEqual(command.args.slice(-2), ['-e', 'codexia_stage=base']);
-  assert.deepEqual(Object.keys(command.env).sort(), ['CODEXIA_TARGET_OWNER_ID', 'CODEXIA_TARGET_REPOSITORY', 'CODEXIA_TARGET_REPOSITORY_ID']);
+  assert.deepEqual(Object.keys(command.env).sort(), [
+    'CODEXIA_TARGET_OWNER_ID',
+    'CODEXIA_TARGET_REPOSITORY',
+    'CODEXIA_TARGET_REPOSITORY_ID',
+  ]);
 });
 
 test('phases observe first, skip converged work, stop on unknown and never retry a failure', async () => {
   const calls = [];
   const handler = (name, observations, apply = async () => {}) => ({
-    observe: async () => { calls.push(`observe:${name}`); return observations.shift(); },
-    apply: async () => { calls.push(`apply:${name}`); await apply(); },
+    observe: async () => {
+      calls.push(`observe:${name}`);
+      return observations.shift();
+    },
+    apply: async () => {
+      calls.push(`apply:${name}`);
+      await apply();
+    },
   });
   const done = await runPhases(['host-config', 'backend'], {
-    'host-config': handler('host-config', ['converged']), backend: handler('backend', ['pending', 'converged']) });
-  assert.deepEqual(done, { 'host-config': 'VERIFIED', cloudflare: 'NOT_RUN', frontend: 'NOT_RUN', 'owner-setup': 'NOT_RUN', 'prepare-activation': 'NOT_RUN', backend: 'VERIFIED' });
+    'host-config': handler('host-config', ['converged']),
+    backend: handler('backend', ['pending', 'converged']),
+  });
+  assert.deepEqual(done, {
+    'host-config': 'VERIFIED',
+    cloudflare: 'NOT_RUN',
+    frontend: 'NOT_RUN',
+    'owner-setup': 'NOT_RUN',
+    'prepare-activation': 'NOT_RUN',
+    backend: 'VERIFIED',
+  });
   assert.deepEqual(calls, ['observe:host-config', 'observe:backend', 'apply:backend', 'observe:backend']);
   calls.length = 0;
   const failed = await runPhases(['frontend', 'backend'], {
-    frontend: handler('frontend', ['pending'], async () => { throw new Error('boom'); }), backend: handler('backend', ['pending']) });
-  assert.equal(failed.frontend, 'FAILED'); assert.equal(failed.backend, 'NOT_RUN');
-  const unknown = await runPhases(['cloudflare', 'backend'], { cloudflare: handler('cloudflare', ['unknown']), backend: handler('backend', []) });
-  assert.equal(unknown.cloudflare, 'UNKNOWN'); assert.equal(unknown.backend, 'NOT_RUN');
+    frontend: handler('frontend', ['pending'], async () => {
+      throw new Error('boom');
+    }),
+    backend: handler('backend', ['pending']),
+  });
+  assert.equal(failed.frontend, 'FAILED');
+  assert.equal(failed.backend, 'NOT_RUN');
+  const unknown = await runPhases(['cloudflare', 'backend'], {
+    cloudflare: handler('cloudflare', ['unknown']),
+    backend: handler('backend', []),
+  });
+  assert.equal(unknown.cloudflare, 'UNKNOWN');
+  assert.equal(unknown.backend, 'NOT_RUN');
   const partial = await runPhases(['frontend'], { frontend: handler('frontend', ['pending', 'pending']) });
   assert.equal(partial.frontend, 'UNKNOWN');
 });
 
 test('an interrupted lifecycle journal is recovered first and the live release must be the previous or target one', async () => {
-  const run = (journalPresent, live, recover = async () => {}) => reconcileLifecycle({ journalPresent, recover, observeRelease: async () => live,
-    previousRelease: 'old', targetRelease: 'new' });
+  const run = (journalPresent, live, recover = async () => {}) =>
+    reconcileLifecycle({ journalPresent, recover, observeRelease: async () => live, previousRelease: 'old', targetRelease: 'new' });
   assert.equal(await run(false, 'new'), 'converged');
   assert.equal(await run(true, 'old'), 'pending');
   let recovered = false;
-  await run(true, 'new', async () => { recovered = true; });
+  await run(true, 'new', async () => {
+    recovered = true;
+  });
   assert.ok(recovered);
   await assert.rejects(run(true, 'other'), /neither/u);
-  await assert.rejects(run(true, 'old', async () => { throw new Error('recovery failed'); }), /recovery failed/u);
+  await assert.rejects(
+    run(true, 'old', async () => {
+      throw new Error('recovery failed');
+    }),
+    /recovery failed/u,
+  );
 });
 
 function serviceHome() {
@@ -154,14 +280,37 @@ test('State credentials are verified before OpenTofu and the child environment i
   const { home, directory } = serviceHome();
   try {
     const token = 'cf-' + 'x'.repeat(30);
-    process.env.CLOUDFLARE_API_TOKEN = 'ambient'; process.env.GITHUB_TOKEN = 'ambient'; process.env.PGPASSWORD = 'ambient';
-    const env = tofuEnvironment({ serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: '/c/cli.tfrc', dataDirectory: '/tmp/d', token });
-    assert.deepEqual(Object.keys(env).sort(), ['CLOUDFLARE_API_TOKEN', 'HOME', 'PATH', 'PGPASSFILE', 'PG_CONN_STR', 'TF_CLI_CONFIG_FILE',
-      'TF_DATA_DIR', 'TF_IN_AUTOMATION', 'TF_VAR_state_passphrase_file']);
+    process.env.CLOUDFLARE_API_TOKEN = 'ambient';
+    process.env.GITHUB_TOKEN = 'ambient';
+    process.env.PGPASSWORD = 'ambient';
+    const env = tofuEnvironment({
+      serviceHome: home,
+      socketDirectory: '/run/pg',
+      cliConfigFile: '/c/cli.tfrc',
+      dataDirectory: '/tmp/d',
+      token,
+    });
+    assert.deepEqual(Object.keys(env).sort(), [
+      'CLOUDFLARE_API_TOKEN',
+      'HOME',
+      'PATH',
+      'PGPASSFILE',
+      'PG_CONN_STR',
+      'TF_CLI_CONFIG_FILE',
+      'TF_DATA_DIR',
+      'TF_IN_AUTOMATION',
+      'TF_VAR_state_passphrase_file',
+    ]);
     assert.equal(env.CLOUDFLARE_API_TOKEN, token);
     assert.equal(env.PG_CONN_STR, 'postgres://codexia_state@/tofu_state?host=/run/pg&sslmode=disable');
-    assert.throws(() => tofuEnvironment({ serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: '/c', dataDirectory: '/d', token: 'short' }), /token/u);
-    assert.throws(() => tofuEnvironment({ serviceHome: home, socketDirectory: '/run/p g?x', cliConfigFile: '/c', dataDirectory: '/d', token }), /URI-safe/u);
+    assert.throws(
+      () => tofuEnvironment({ serviceHome: home, socketDirectory: '/run/pg', cliConfigFile: '/c', dataDirectory: '/d', token: 'short' }),
+      /token/u,
+    );
+    assert.throws(
+      () => tofuEnvironment({ serviceHome: home, socketDirectory: '/run/p g?x', cliConfigFile: '/c', dataDirectory: '/d', token }),
+      /URI-safe/u,
+    );
     fs.chmodSync(path.join(directory, 'state.pgpass'), 0o640);
     assert.throws(() => assertStateCredentials(home), /owner-only/u);
     fs.chmodSync(path.join(directory, 'state.pgpass'), 0o600);
@@ -186,7 +335,12 @@ test('the host lock is held for a whole transaction, refused to a second holder 
       assert.ok(lock.held());
     });
     assert.ok(hostLockFree(state), 'released when the transaction ends');
-    await assert.rejects(withHostLock(state, async () => { throw new Error('boom'); }), /boom/u);
+    await assert.rejects(
+      withHostLock(state, async () => {
+        throw new Error('boom');
+      }),
+      /boom/u,
+    );
     assert.ok(hostLockFree(state), 'released when the transaction fails');
     // A child that outlives the engine keeps the lock through the inherited open file description.
     const lock = acquireHostLock(state);
@@ -198,7 +352,9 @@ test('the host lock is held for a whole transaction, refused to a second holder 
     child.kill('SIGKILL');
     await new Promise(resolve => child.on('close', resolve));
     assert.ok(hostLockFree(state));
-  } finally { fs.rmSync(state, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true });
+  }
 });
 
 const approvedTarget = { accountId: 'acc', zoneId: 'zone' };
@@ -211,7 +367,7 @@ test('APT excludes both lock owners before mutation and neither path leaks the h
   const journal = path.join(state, 'deploy-transaction.json');
   fs.writeFileSync(journal, 'not-a-valid-journal');
   const lifecycle = path.resolve(here, '../../../deploy/ansible/lifecycle.mjs');
-  const fixture = (lockTable) => String.raw`
+  const fixture = lockTable => String.raw`
     import fs from 'node:fs';
     const read = fs.readFileSync;
     const stat = fs.statSync;
@@ -223,11 +379,17 @@ test('APT excludes both lock owners before mutation and neither path leaks the h
   // A real flock is acquired by each entry point; only the host's unrelated dpkg observation is substituted.
   const lockRecord = '1: POSIX  ADVISORY  WRITE  449 08:20:1234 0 EOF\n';
   const preload = 'data:text/javascript,' + encodeURIComponent(fixture(lockRecord));
-  const run = (...args) => spawnSync(process.execPath, ['--import', preload, ...args], {
-    encoding: 'utf8',
-    env: { ...process.env, CODEXIA_PUSH_STATE_DIR: state, CODEXIA_TARGET_REPOSITORY: target.repository, CODEXIA_TARGET_REPOSITORY_ID: String(target.repositoryId),
-    CODEXIA_TARGET_OWNER_ID: String(target.ownerId) },
-  });
+  const run = (...args) =>
+    spawnSync(process.execPath, ['--import', preload, ...args], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CODEXIA_PUSH_STATE_DIR: state,
+        CODEXIA_TARGET_REPOSITORY: target.repository,
+        CODEXIA_TARGET_REPOSITORY_ID: String(target.repositoryId),
+        CODEXIA_TARGET_OWNER_ID: String(target.ownerId),
+      },
+    });
   for (const operation of ['deploy', 'recover']) {
     const result = run(lifecycle, operation);
     assert.equal(result.status, 1, result.stderr);
@@ -235,10 +397,14 @@ test('APT excludes both lock owners before mutation and neither path leaks the h
     assert.equal(hostLockFree(state), true);
     assert.equal(fs.readFileSync(journal, 'utf8'), 'not-a-valid-journal');
   }
-  const engine = run('--input-type=module', '-e', `
+  const engine = run(
+    '--input-type=module',
+    '-e',
+    `
     import { acquireHostLock } from ${JSON.stringify(path.join(here, 'lock.mjs'))};
     acquireHostLock(${JSON.stringify(path.dirname(file))}).release();
-  `);
+  `,
+  );
   assert.equal(engine.status, 1);
   assert.match(engine.stderr, /apt\/dpkg is changing packages/u);
   assert.equal(hostLockFree(state), true);
@@ -251,14 +417,36 @@ test('a retained errored.tfstate blocks further changes and is made owner-only',
     fs.writeFileSync(path.join(work, 'errored.tfstate'), '{}', { mode: 0o644 });
     assert.throws(() => assertNoErroredState(work), /errored\.tfstate/u);
     assert.equal(fs.statSync(path.join(work, 'errored.tfstate')).mode & 0o777, 0o600);
-    await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, { serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c',
-      tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) }, { contract: { resources: {} }, approvedTarget, confirm: async () => false, observe: async () => observation })), /State credential|errored\.tfstate/u);
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+    await assert.rejects(
+      withHostLock(work, lock =>
+        changeInfrastructure(
+          lock,
+          {
+            serviceHome: work,
+            socketDirectory: '/s',
+            cliConfigFile: '/c',
+            tofuBinary: '/bin/true',
+            workingDirectory: work,
+            token: 'x'.repeat(30),
+          },
+          { contract: { resources: {} }, approvedTarget, confirm: async () => false, observe: async () => observation },
+        ),
+      ),
+      /State credential|errored\.tfstate/u,
+    );
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test('retained State recovery needs the same lineage, a newer serial and the same identity; absent State needs import', () => {
   const identityOf = { account: 'a', database: 'tofu_state' };
-  const ok = { errored: { lineage: 'L', serial: 5 }, remote: { lineage: 'L', serial: 4 }, expectedIdentity: identityOf, observedIdentity: { ...identityOf } };
+  const ok = {
+    errored: { lineage: 'L', serial: 5 },
+    remote: { lineage: 'L', serial: 4 },
+    expectedIdentity: identityOf,
+    observedIdentity: { ...identityOf },
+  };
   assert.equal(assertErroredStateRecoverable(ok), true);
   assert.throws(() => assertErroredStateRecoverable({ ...ok, remote: { lineage: 'M', serial: 4 } }), /lineage/u);
   assert.throws(() => assertErroredStateRecoverable({ ...ok, remote: { lineage: 'L', serial: 5 } }), /newer/u);
@@ -273,13 +461,29 @@ test('retained State recovery needs the same lineage, a newer serial and the sam
 
 test('real-resource evidence is bound to the approved target, the State content and every create', () => {
   assertObservationTarget({ approvedTarget, observation });
-  assert.throws(() => assertObservationTarget({ approvedTarget, observation: { ...observation, target: { ...approvedTarget, zoneId: 'other' } } }), /approved target/u);
+  assert.throws(
+    () => assertObservationTarget({ approvedTarget, observation: { ...observation, target: { ...approvedTarget, zoneId: 'other' } } }),
+    /approved target/u,
+  );
   assert.throws(() => assertObservationTarget({ approvedTarget: { accountId: 'acc' }, observation }), /Account and Zone/u);
   assert.throws(() => assertObservationTarget({ approvedTarget, observation: undefined }), /independent observation/u);
-  assert.throws(() => assertObservationTarget({ approvedTarget, observation: { ...observation, absent: ['terraform_data.a'] } }), /both existing and absent/u);
-  const state = { resources: [{ mode: 'managed', type: 'terraform_data', name: 'a', instances: [{ attributes: { id: 'id-a' } }] },
-    { mode: 'managed', type: 'terraform_data', name: 'g', instances: [{ index_key: 'x', attributes: { id: 'id-x' } }] }] };
-  assert.deepEqual([...stateResourceIds(state)], [['terraform_data.a', 'id-a'], ['terraform_data.g["x"]', 'id-x']]);
+  assert.throws(
+    () => assertObservationTarget({ approvedTarget, observation: { ...observation, absent: ['terraform_data.a'] } }),
+    /both existing and absent/u,
+  );
+  const state = {
+    resources: [
+      { mode: 'managed', type: 'terraform_data', name: 'a', instances: [{ attributes: { id: 'id-a' } }] },
+      { mode: 'managed', type: 'terraform_data', name: 'g', instances: [{ index_key: 'x', attributes: { id: 'id-x' } }] },
+    ],
+  };
+  assert.deepEqual(
+    [...stateResourceIds(state)],
+    [
+      ['terraform_data.a', 'id-a'],
+      ['terraform_data.g["x"]', 'id-x'],
+    ],
+  );
   assertStateBoundToObservation({ state, observation });
   const mismatch = { ...observation, existing: { 'terraform_data.a': 'other-id' } };
   assert.throws(() => assertStateBoundToObservation({ state, observation: mismatch }), /not the observed resource/u);
@@ -292,17 +496,43 @@ test('real-resource evidence is bound to the approved target, the State content 
 test('the IaC identity is derived from the approved target and the observation is taken under the lock', async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-work-'));
   try {
-    const config = { serviceHome: work, socketDirectory: '/s', cliConfigFile: '/c', tofuBinary: '/bin/true', workingDirectory: work, token: 'x'.repeat(30) };
+    const config = {
+      serviceHome: work,
+      socketDirectory: '/s',
+      cliConfigFile: '/c',
+      tofuBinary: '/bin/true',
+      workingDirectory: work,
+      token: 'x'.repeat(30),
+    };
     const base = { contract: { resources: {} }, approvedTarget, confirm: async () => false, observe: async () => observation };
     for (const variables of [{ account_id: 'other-account' }, { zone_id: 'other-zone' }]) {
-      await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, variables })), /differs from the approved target/u);
+      await assert.rejects(
+        withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, variables })),
+        /differs from the approved target/u,
+      );
     }
     let observedUnderLock = null;
-    await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, observe: async () => { observedUnderLock = lock.held(); return observation; } })), /State credential/u);
+    await assert.rejects(
+      withHostLock(work, lock =>
+        changeInfrastructure(lock, config, {
+          ...base,
+          observe: async () => {
+            observedUnderLock = lock.held();
+            return observation;
+          },
+        }),
+      ),
+      /State credential/u,
+    );
     assert.equal(observedUnderLock, true, 'the observer runs while the host lock is held');
     await assert.rejects(changeInfrastructure({ held: () => false }, config, base), /host lock/u);
-    await assert.rejects(withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, observe: undefined })), /observer/u);
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+    await assert.rejects(
+      withHostLock(work, lock => changeInfrastructure(lock, config, { ...base, observe: undefined })),
+      /observer/u,
+    );
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test('the admitted Frontend carries a snapshot of the verified bytes', async () => {
@@ -310,14 +540,21 @@ test('the admitted Frontend carries a snapshot of the verified bytes', async () 
   assert.ok(admitted.frontend.archive instanceof Uint8Array);
   assert.equal(createHash('sha256').update(admitted.frontend.archive).digest('hex'), admitted.frontend.archiveSha256);
   archive[0] ^= 0xff;
-  assert.equal(createHash('sha256').update(admitted.frontend.archive).digest('hex'), admitted.frontend.archiveSha256, 'a later change of the caller buffer does not reach the snapshot');
+  assert.equal(
+    createHash('sha256').update(admitted.frontend.archive).digest('hex'),
+    admitted.frontend.archiveSha256,
+    'a later change of the caller buffer does not reach the snapshot',
+  );
   archive[0] ^= 0xff;
 });
 
 test('the deploy transaction binds the running API to the approved prior release before lifecycle.mjs admits it', () => {
   const text = fs.readFileSync(path.join(here, '../../../deploy/ansible/deploy-transaction.yml'), 'utf8');
   const bind = text.indexOf('Bind the running API to the release the approved deployment plan observed');
-  assert.ok(bind > 0 && bind < text.indexOf('Admit the published candidate against installed API'), 'the binding precedes the candidate admission and the locked lifecycle step');
+  assert.ok(
+    bind > 0 && bind < text.indexOf('Admit the published candidate against installed API'),
+    'the binding precedes the candidate admission and the locked lifecycle step',
+  );
   assert.match(text.slice(bind, bind + 700), /codexia_expected_prior_image is defined/u);
 });
 
@@ -326,15 +563,35 @@ test('the token is redacted from any returned output', () => {
 });
 
 test('planDigest binds target, observation and concrete changes, and redacts sensitive values', () => {
-  const plan = secret => ({ resource_changes: [
-    { address: 'a.b', change: { actions: ['update'], before: { v: 1, token: 'old' }, after: { v: 2, token: secret }, before_sensitive: { token: true }, after_sensitive: { token: true } } },
-    { address: 'a.c', change: { actions: ['no-op'], before: {}, after: {} } },
-  ] });
-  const digest = (p, extra = {}) => planDigest({ plan: p, observation: { existing: { 'a.b': '1' }, absent: [], ...extra }, approvedTarget });
+  const plan = secret => ({
+    resource_changes: [
+      {
+        address: 'a.b',
+        change: {
+          actions: ['update'],
+          before: { v: 1, token: 'old' },
+          after: { v: 2, token: secret },
+          before_sensitive: { token: true },
+          after_sensitive: { token: true },
+        },
+      },
+      { address: 'a.c', change: { actions: ['no-op'], before: {}, after: {} } },
+    ],
+  });
+  const digest = (p, extra = {}) =>
+    planDigest({ plan: p, observation: { existing: { 'a.b': '1' }, absent: [], ...extra }, approvedTarget });
   assert.equal(digest(plan('s1')), digest(plan('s2')), 'sensitive values never enter the digest');
-  const changed = plan('s1'); changed.resource_changes[0].change.after.v = 3;
+  const changed = plan('s1');
+  changed.resource_changes[0].change.after.v = 3;
   assert.notEqual(digest(plan('s1')), digest(changed), 'a different concrete diff changes the digest');
   assert.notEqual(digest(plan('s1')), digest(plan('s1'), { existing: { 'a.b': '2' } }), 'a different observation changes the digest');
-  assert.notEqual(digest(plan('s1')), planDigest({ plan: plan('s1'), observation: { existing: { 'a.b': '1' }, absent: [] }, approvedTarget: { ...approvedTarget, zoneId: 'z2' } }));
+  assert.notEqual(
+    digest(plan('s1')),
+    planDigest({
+      plan: plan('s1'),
+      observation: { existing: { 'a.b': '1' }, absent: [] },
+      approvedTarget: { ...approvedTarget, zoneId: 'z2' },
+    }),
+  );
   assert.match(digest(plan('s1')), /^[a-f0-9]{64}$/u);
 });

@@ -2,11 +2,17 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { publicError, readBackendInventoryWithTimeoutRetry, readExactBackendProducerArtifacts, selectPriorPublication, selectLifecycleTransition } from './app.mjs';
+import {
+  publicError,
+  readBackendInventoryWithTimeoutRetry,
+  readExactBackendProducerArtifacts,
+  selectLifecycleTransition,
+  selectPriorPublication,
+} from './app.mjs';
 
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
@@ -29,28 +35,46 @@ function selectsPath(patterns, file) {
 
 test('rootless Podman changes into the private service home after dropping privileges', () => {
   const source = readFileSync(new URL('./app.mjs', import.meta.url), 'utf8');
-  const rootless = source.split('function rootlessPodman(args, options = {}) {')[1]
-    ?.split('export function publicError(error) {')[0];
+  const rootless = source.split('function rootlessPodman(args, options = {}) {')[1]?.split('export function publicError(error) {')[0];
   assert.ok(rootless, 'the rootless Podman invocation must be present');
-  assert.ok(rootless.includes(`'/bin/bash', '-c', 'cd "$HOME" && exec "$@"'`),
-    'the private home chdir must happen after sudo switches to the rootless service UID');
+  assert.match(
+    rootless,
+    /'\/bin\/bash',\s*'-c',\s*'cd "\$HOME" && exec "\$@"'/u,
+    'the private home chdir must happen after sudo switches to the rootless service UID',
+  );
   assert.ok(rootless.includes("cwd: '/'"), 'runner must start sudo from a traversable working directory');
   assert.doesNotMatch(rootless, /cwd:\s*home/u, 'runner cannot enter a 0700 service home before invoking sudo');
 });
 
 function completedBackendProducer() {
   const sourceSha = 'a'.repeat(40);
-  const run = { id: 123, run_attempt: 1, status: 'completed', conclusion: 'success',
-    event: 'pull_request', head_branch: 'audit/example', head_sha: sourceSha };
+  const run = {
+    id: 123,
+    run_attempt: 1,
+    status: 'completed',
+    conclusion: 'success',
+    event: 'pull_request',
+    head_branch: 'audit/example',
+    head_sha: sourceSha,
+  };
   const expected = { sourceSha, runId: run.id, currentAttempt: 1, event: run.event, workflowSha: sourceSha, headBranch: run.head_branch };
   const jobs = ['core', 'full'].map(profile => ({
     name: `Build and test backend OCI image (${profile})`,
-    run_id: run.id, run_attempt: 1, head_sha: sourceSha, status: 'completed', conclusion: 'success',
-    started_at: '2026-11-22T14:28:35Z', completed_at: '2026-11-22T14:31:22Z',
+    run_id: run.id,
+    run_attempt: 1,
+    head_sha: sourceSha,
+    status: 'completed',
+    conclusion: 'success',
+    started_at: '2026-11-22T14:28:35Z',
+    completed_at: '2026-11-22T14:31:22Z',
   }));
   const artifacts = ['core', 'full'].map((profile, index) => ({
-    id: 20 + index, name: `codexia-backend-image-${sourceSha}-${profile}-attempt-1`, expired: false,
-    created_at: '2026-11-22T14:31:03Z', digest: `sha256:${'b'.repeat(64)}`, size_in_bytes: 100,
+    id: 20 + index,
+    name: `codexia-backend-image-${sourceSha}-${profile}-attempt-1`,
+    expired: false,
+    created_at: '2026-11-22T14:31:03Z',
+    digest: `sha256:${'b'.repeat(64)}`,
+    size_in_bytes: 100,
     workflow_run: { id: run.id, head_sha: sourceSha },
   }));
   return { run, expected, jobs, artifacts };
@@ -59,11 +83,18 @@ function completedBackendProducer() {
 test('a transient GitHub inventory timeout retries the same read without weakening exact-source evidence', async () => {
   let calls = 0;
   const pauses = [];
-  const result = await readBackendInventoryWithTimeoutRetry(async () => {
-    calls++;
-    if (calls < 3) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
-    return [{ head_sha: 'a'.repeat(40) }];
-  }, { pause: async ms => { pauses.push(ms); } });
+  const result = await readBackendInventoryWithTimeoutRetry(
+    async () => {
+      calls++;
+      if (calls < 3) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+      return [{ head_sha: 'a'.repeat(40) }];
+    },
+    {
+      pause: async ms => {
+        pauses.push(ms);
+      },
+    },
+  );
   assert.equal(calls, 3);
   assert.deepEqual(pauses, [2000, 2000]);
   assert.equal(result[0].head_sha, 'a'.repeat(40));
@@ -71,19 +102,35 @@ test('a transient GitHub inventory timeout retries the same read without weakeni
 
 test('GitHub inventory failures other than a timeout fail closed without retry', async () => {
   let calls = 0;
-  await assert.rejects(readBackendInventoryWithTimeoutRetry(async () => {
-    calls++;
-    throw Object.assign(new Error('Access denied'), { status: 403 });
-  }, { pause: async () => { throw new Error('unexpected retry'); } }), /Access denied/);
+  await assert.rejects(
+    readBackendInventoryWithTimeoutRetry(
+      async () => {
+        calls++;
+        throw Object.assign(new Error('Access denied'), { status: 403 });
+      },
+      {
+        pause: async () => {
+          throw new Error('unexpected retry');
+        },
+      },
+    ),
+    /Access denied/,
+  );
   assert.equal(calls, 1);
 });
 
 test('persistent GitHub inventory timeouts fail closed after a bounded number of reads', async () => {
   let calls = 0;
-  await assert.rejects(readBackendInventoryWithTimeoutRetry(async () => {
-    calls++;
-    throw Object.assign(new Error('Timed out'), { name: 'TimeoutError' });
-  }, { pause: async () => {} }), /Timed out/);
+  await assert.rejects(
+    readBackendInventoryWithTimeoutRetry(
+      async () => {
+        calls++;
+        throw Object.assign(new Error('Timed out'), { name: 'TimeoutError' });
+      },
+      { pause: async () => {} },
+    ),
+    /Timed out/,
+  );
   assert.equal(calls, 3);
 });
 
@@ -102,29 +149,43 @@ test('a completed backend run waits for its own producer job window to become av
   });
   assert.equal(jobReads, 2);
   assert.ok(requests.every(resource => resource.startsWith('actions/runs/123/')));
-  assert.deepEqual(selected.map(item => [item.profile, item.artifact.id]), [['core', 20], ['full', 21]]);
+  assert.deepEqual(
+    selected.map(item => [item.profile, item.artifact.id]),
+    [
+      ['core', 20],
+      ['full', 21],
+    ],
+  );
 });
 
 test('an unavailable producer window stays unresolved and invalid artifact evidence fails immediately', async () => {
   const { run, expected, jobs, artifacts } = completedBackendProducer();
   let polls = 0;
-  await assert.rejects(readExactBackendProducerArtifacts(run, expected, {
-    async readCollection(_resource, key) {
-      if (key === 'artifacts') return artifacts;
-      polls++;
-      return [jobs[0], { ...jobs[1], completed_at: null }];
-    },
-    async pause() {},
-  }), /Invalid backend producer time window/u);
+  await assert.rejects(
+    readExactBackendProducerArtifacts(run, expected, {
+      async readCollection(_resource, key) {
+        if (key === 'artifacts') return artifacts;
+        polls++;
+        return [jobs[0], { ...jobs[1], completed_at: null }];
+      },
+      async pause() {},
+    }),
+    /Invalid backend producer time window/u,
+  );
   assert.equal(polls, 4);
 
   let pauses = 0;
-  await assert.rejects(readExactBackendProducerArtifacts(run, expected, {
-    async readCollection(_resource, key) {
-      return key === 'jobs' ? jobs : [artifacts[0], { ...artifacts[1], digest: 'invalid' }];
-    },
-    async pause() { pauses++; },
-  }), /Backend artifact digest is invalid/u);
+  await assert.rejects(
+    readExactBackendProducerArtifacts(run, expected, {
+      async readCollection(_resource, key) {
+        return key === 'jobs' ? jobs : [artifacts[0], { ...artifacts[1], digest: 'invalid' }];
+      },
+      async pause() {
+        pauses++;
+      },
+    }),
+    /Backend artifact digest is invalid/u,
+  );
   assert.equal(pauses, 0);
 });
 
@@ -173,8 +234,10 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   assert.ok(selectsPath(workflow.on.pull_request.paths, 'deploy/ansible/site.yml'));
   assert.equal(selectsPath(workflow.on.pull_request.paths, 'packages/core/src/formatter.ts'), false);
   assert.equal(selectsPath(workflow.on.pull_request.paths, 'docs/deployment/PUSH-DEPLOYMENT.sdoc'), false);
-  assert.ok(!workflow.on.pull_request.paths.includes('scripts/ci/impact/contract.mjs'),
-    'generic CI planner edits must not launch the real-host lifecycle');
+  assert.ok(
+    !workflow.on.pull_request.paths.includes('scripts/ci/impact/contract.mjs'),
+    'generic CI planner edits must not launch the real-host lifecycle',
+  );
   assert.ok(backendWorkflow.on.pull_request.paths.includes('deploy/ansible/**'));
   assert.ok(backendWorkflow.on.pull_request.paths.includes('deploy/postgres/**'));
   assert.equal(workflow.jobs.lifecycle['runs-on'], 'ubuntu-26.04');
@@ -182,15 +245,15 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   assert.deepEqual(workflow.jobs.lifecycle.permissions, { contents: 'read', actions: 'read', 'pull-requests': 'read' });
   assert.equal(workflow.jobs.lifecycle.needs, 'fixture');
   const scenarios = workflow.jobs.lifecycle.strategy.matrix.scenario;
-  assert.ok(Array.isArray(scenarios) && scenarios.length > 0,
-    'Lifecycle CI must select at least one executable proof owner');
-  assert.equal(new Set(scenarios).size, scenarios.length,
-    'Each disposable host scenario must have a unique proof owner');
+  assert.ok(Array.isArray(scenarios) && scenarios.length > 0, 'Lifecycle CI must select at least one executable proof owner');
+  assert.equal(new Set(scenarios).size, scenarios.length, 'Each disposable host scenario must have a unique proof owner');
   const fixtureSource = readFileSync(new URL('../../../deploy/ansible/test-push-app-lifecycle.sh', import.meta.url), 'utf8');
   for (const scenario of scenarios) {
     assert.match(scenario, /^[a-z][a-z0-9-]*$/u);
-    assert.ok(fixtureSource.split('\n').some(line => line.trim() === scenario + ')'),
-      'Every selected scenario must have a real executable lifecycle branch: ' + scenario);
+    assert.ok(
+      fixtureSource.split('\n').some(line => line.trim() === scenario + ')'),
+      'Every selected scenario must have a real executable lifecycle branch: ' + scenario,
+    );
   }
   assert.match(fixtureSource, /Unknown lifecycle scenario/u, 'Unknown scenarios must fail closed');
   // DLV obligations live in the verification canon. The matrix is only their
@@ -202,18 +265,27 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   assert.ok(producer.some(step => step.uses?.startsWith('actions/upload-artifact@') && step.id === 'archive'));
   const consumer = workflow.jobs.lifecycle.steps;
   assert.ok(consumer.some(step => step.run === 'bash deploy/ansible/test-push-app-lifecycle.sh'));
-  assert.ok(consumer.some(step => step.uses?.startsWith('actions/download-artifact@') &&
-    step.with['artifact-ids'] === '${{ needs.fixture.outputs.artifact_id }}'));
+  assert.ok(
+    consumer.some(
+      step =>
+        step.uses?.startsWith('actions/download-artifact@') && step.with['artifact-ids'] === '${{ needs.fixture.outputs.artifact_id }}',
+    ),
+  );
   assert.ok(consumer.some(step => step.run?.includes('scripts/verification/artifacts/sshfs-fixture.mjs')));
-  assert.ok(consumer.some(step => step.uses?.startsWith('actions/upload-artifact@') &&
-    step.with.name.includes('${{ matrix.scenario }}')));
-  assert.doesNotMatch(consumer.find(step => step.name === 'Install disposable host and filesystem capabilities').run,
-    /docker info|docker build/u, 'lifecycle consumers must not rebuild the key-free fixture');
+  assert.ok(consumer.some(step => step.uses?.startsWith('actions/upload-artifact@') && step.with.name.includes('${{ matrix.scenario }}')));
+  assert.doesNotMatch(
+    consumer.find(step => step.name === 'Install disposable host and filesystem capabilities').run,
+    /docker info|docker build/u,
+    'lifecycle consumers must not rebuild the key-free fixture',
+  );
 });
 
 test('both lifecycle shells and the prebuild shell parse as executable Bash', () => {
-  for (const filename of ['../../../deploy/ansible/test-push-app-lifecycle.sh',
-    '../../../deploy/ansible/test-push-auth-lifecycle.sh', '../../../deploy/fixtures/sshfs-server/build.sh']) {
+  for (const filename of [
+    '../../../deploy/ansible/test-push-app-lifecycle.sh',
+    '../../../deploy/ansible/test-push-auth-lifecycle.sh',
+    '../../../deploy/fixtures/sshfs-server/build.sh',
+  ]) {
     const source = new URL(filename, import.meta.url);
     const result = spawnSync('bash', ['-n', source.pathname], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
@@ -238,20 +310,21 @@ test('lifecycle CI activates pinned Mitogen and profiles stage-specific Ansible 
   assert.ok(gather, 'host fact collection remains explicit');
   assert.match(gather['ansible.builtin.setup'].gather_subset, /'distribution', 'architecture', 'service_mgr'/u);
   assert.match(gather['ansible.builtin.setup'].gather_subset, /'!all', '!min', 'user'/u);
-  assert.doesNotMatch(gather['ansible.builtin.setup'].gather_subset, /\['all'\]/u,
-    'repeated lifecycle deployment must not discover the entire host');
+  assert.doesNotMatch(
+    gather['ansible.builtin.setup'].gather_subset,
+    /\['all'\]/u,
+    'repeated lifecycle deployment must not discover the entire host',
+  );
 
   const fixture = readFileSync(new URL('../../../deploy/ansible/test-push-app-lifecycle.sh', import.meta.url), 'utf8');
   assert.match(fixture, /grant_mitogen_traversal/u);
   assert.match(fixture, /setfacl -m "u:\$fixture_uid:--x"/u);
   assert.match(fixture, /setfacl -x "u:\$fixture_uid"/u);
-  assert.match(fixture, /\[\[ -n "\$dir" \]\] \|\| dir=\//u,
-    'Mitogen fixture directory traversal must terminate at the filesystem root');
+  assert.match(fixture, /\[\[ -n "\$dir" \]\] \|\| dir=\//u, 'Mitogen fixture directory traversal must terminate at the filesystem root');
   assert.match(fixture, /LIFECYCLE_ANSIBLE_TIMING stage=/u);
   const profile = readFileSync(new URL('../../../deploy/ansible/callback_plugins/codexia_profile.py', import.meta.url), 'utf8');
   assert.match(profile, /CODEXIA_ANSIBLE_TASK_TIME/u);
-  assert.doesNotMatch(profile, /result\._result|module_args|env\[/u,
-    'task timing must not expose secret-bearing arguments or results');
+  assert.doesNotMatch(profile, /result\._result|module_args|env\[/u, 'task timing must not expose secret-bearing arguments or results');
 });
 
 test('real app and Better Auth transitions execute independently and missing states cannot pass', () => {
@@ -263,12 +336,17 @@ test('real app and Better Auth transitions execute independently and missing sta
   assert.ok(fixture.includes('run_application_lifecycle'));
   assert.ok(fixture.includes('run_better_auth_lifecycle'));
   const authShell = readFileSync(new URL('../../../deploy/ansible/test-push-auth-lifecycle.sh', import.meta.url), 'utf8');
-  assert.match(authShell, /if \[\[ "\$\{1:-auth\}" == app \]\]; then\n    run_application_lifecycle/u,
-    'only the app scenario should run generic application transitions');
-  assert.match(authShell, /run_deploy auth-primary true '' auth-verified-activation/u,
-    'the auth lane must activate its own initially empty database');
-  assert.match(authShell, /seed_database_sentinel/u,
-    'auth must independently prove PostgreSQL continuity');
+  assert.match(
+    authShell,
+    /if \[\[ "\$\{1:-auth\}" == app \]\]; then\n    run_application_lifecycle/u,
+    'only the app scenario should run generic application transitions',
+  );
+  assert.match(
+    authShell,
+    /run_deploy auth-primary true '' auth-verified-activation/u,
+    'the auth lane must activate its own initially empty database',
+  );
+  assert.match(authShell, /seed_database_sentinel/u, 'auth must independently prove PostgreSQL continuity');
   assert.ok(fixture.includes("r.status=required.length>0&&[...required,'fixture_cleanup'].every"));
   assert.ok(fixture.includes('Lifecycle report has unverified required transitions'));
   assert.ok(fixture.includes('run_deploy "$initial_key" false "$fault_dir"'));
@@ -299,8 +377,7 @@ test('lifecycle readiness uses real conditions without time-based sleep loops', 
   const healthCommand = api.match(/^HealthCmd=(.+)$/mu)?.[1];
   const startupCommand = api.match(/^HealthStartupCmd=(.+)$/mu)?.[1];
   assert.ok(healthCommand && startupCommand, 'startup requires an explicit healthcheck command');
-  assert.equal(startupCommand, healthCommand,
-    'the faster startup readiness probe must be identical to the regular API readiness probe');
+  assert.equal(startupCommand, healthCommand, 'the faster startup readiness probe must be identical to the regular API readiness probe');
   assert.match(api, /^StartLimitBurst=3$/mu);
   assert.match(db, /^Tmpfs=\/run\/postgresql:rw,nosuid,nodev,noexec,size=16m$/mu);
   assert.doesNotMatch(db, /^Tmpfs=\/var\/run\/postgresql:/mu);
@@ -310,9 +387,17 @@ test('off-VM receipt wait outlasts the transfer limit and orphan rollback copies
   const lifecycle = readFileSync(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url), 'utf8');
   const control = readFileSync(new URL('../../../packages/api/src/backup-console-control.ts', import.meta.url), 'utf8');
   const inner = Number(control.match(/timeout: (\d+) \* 60_000/u)?.[1]);
-  const outer = Number(lifecycle.match(/OFF_VM_RECEIPT_TIMEOUT_MS = \((\d+) \+ (\d+)\) \* 60_000/u)?.slice(1).reduce((a, b) => a * 1 + b * 1));
+  const outer = Number(
+    lifecycle
+      .match(/OFF_VM_RECEIPT_TIMEOUT_MS = \((\d+) \+ (\d+)\) \* 60_000/u)
+      ?.slice(1)
+      .reduce((a, b) => a * 1 + b * 1),
+  );
   assert.ok(inner >= 60 && outer > inner, 'the outer receipt wait must exceed the inner transfer kill limit');
-  assert.match(lifecycle, /'deploy-finish'[^\n]*\n[^\n]*timeout:OFF_VM_RECEIPT_TIMEOUT_MS/u);
+  assert.match(
+    lifecycle,
+    /command\(\s*backupControl,\s*\['deploy-finish'[^\]]*(?:\[\d+\][^\]]*)*\],\s*\{\s*inheritLock:\s*true,\s*timeout:\s*OFF_VM_RECEIPT_TIMEOUT_MS\b/u,
+  );
 });
 
 test('orphan rollback copies are cleared only when proven and otherwise retained, which the next deploy can then reuse', async () => {
@@ -320,13 +405,16 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
   const { mkdirSync, writeFileSync, existsSync } = await import('node:fs');
   const lifecycleUrl = new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url).href;
   const imageOf = n => `ghcr.io/yohn-jp/codexia-backend@sha256:${String(n).repeat(64)}`;
-  const quadletOf = (image, digest) => `[Container]\nImage=${image}\nEnvironment=CODEXIA_AUTH_MODE=better-auth\n` +
+  const quadletOf = (image, digest) =>
+    `[Container]\nImage=${image}\nEnvironment=CODEXIA_AUTH_MODE=better-auth\n` +
     `Environment=CODEXIA_AUTH_SETTINGS_SHA256=${digest}\nEnvironmentFile=__HOME__/.config/codexia-auth/runtime-${digest}.env\n`;
   const target = { repository: 'yohn-jp/codexia', repositoryId: 1, ownerId: 2 };
   const run = async (arrange, verifiedPrevious = '') => {
     const home = await mkdtemp(join(tmpdir(), 'codexia-orphan-'));
     try {
-      const state = join(home, 'state'); const quadlet = join(home, 'quadlet'); const auth = join(home, '.config/codexia-auth');
+      const state = join(home, 'state');
+      const quadlet = join(home, 'quadlet');
+      const auth = join(home, '.config/codexia-auth');
       for (const dir of [state, quadlet, auth]) mkdirSync(dir, { recursive: true, mode: 0o700 });
       const settings = text => {
         const digest = createHash('sha256').update(text).digest('hex');
@@ -334,23 +422,44 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
         return digest;
       };
       arrange({ state, quadlet, settings, write: (file, text) => writeFileSync(file, text.replaceAll('__HOME__', home), { mode: 0o600 }) });
-      const result = spawnSync(process.execPath, ['--input-type=module', '-e',
-        `const { clearOrphanRollbackCopies } = await import(${JSON.stringify(lifecycleUrl)}); console.log(JSON.stringify(clearOrphanRollbackCopies(process.env.VERIFIED_PREVIOUS || undefined)));`], {
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH, HOME: home, VERIFIED_PREVIOUS: verifiedPrevious, CODEXIA_PUSH_STATE_DIR: state, CODEXIA_PUSH_QUADLET_DIR: quadlet,
-          CODEXIA_TARGET_REPOSITORY: target.repository, CODEXIA_TARGET_REPOSITORY_ID: '1', CODEXIA_TARGET_OWNER_ID: '2' },
-      });
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `const { clearOrphanRollbackCopies } = await import(${JSON.stringify(lifecycleUrl)}); console.log(JSON.stringify(clearOrphanRollbackCopies(process.env.VERIFIED_PREVIOUS || undefined)));`,
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH,
+            HOME: home,
+            VERIFIED_PREVIOUS: verifiedPrevious,
+            CODEXIA_PUSH_STATE_DIR: state,
+            CODEXIA_PUSH_QUADLET_DIR: quadlet,
+            CODEXIA_TARGET_REPOSITORY: target.repository,
+            CODEXIA_TARGET_REPOSITORY_ID: '1',
+            CODEXIA_TARGET_OWNER_ID: '2',
+          },
+        },
+      );
       return { result, left: ['rollback-api.container', 'rollback-release.json'].filter(name => existsSync(join(state, name))) };
-    } finally { await rm(home, { recursive: true, force: true }); }
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   };
   const committed = ({ state, quadlet, settings, write }, { copyDigest, previous = imageOf(1) }) => {
     const liveDigest = settings('live auth settings');
     write(join(quadlet, 'codexia-api.container'), quadletOf(imageOf(2), liveDigest));
-    write(join(state, 'deployed-release.json'), JSON.stringify({ image: imageOf(2), previousImage: previous, ...target,
-      authMode: 'better-auth', authSettingsSha256: liveDigest }));
+    write(
+      join(state, 'deployed-release.json'),
+      JSON.stringify({ image: imageOf(2), previousImage: previous, ...target, authMode: 'better-auth', authSettingsSha256: liveDigest }),
+    );
     write(join(state, 'rollback-api.container'), quadletOf(imageOf(1), copyDigest(settings)));
-    write(join(state, 'rollback-release.json'), JSON.stringify({ image: imageOf(1), ...target, authMode: 'better-auth',
-      authSettingsSha256: copyDigest(settings) }));
+    write(
+      join(state, 'rollback-release.json'),
+      JSON.stringify({ image: imageOf(1), ...target, authMode: 'better-auth', authSettingsSha256: copyDigest(settings) }),
+    );
   };
   // Proven: a truncated prefix of the live Quadlet.
   let seen = await run(({ state, quadlet, settings, write }) => {
@@ -376,7 +485,10 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
   assert.match(seen.result.stderr, /Unrecognized rollback snapshot without a deployment journal/u);
   assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json'], 'unproven evidence is preserved');
   // Counterexample: a different image than the committed record's previous image.
-  seen = await run(arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings'), previous: imageOf(3) }), imageOf(3));
+  seen = await run(
+    arranged => committed(arranged, { copyDigest: settings => settings('prior auth settings'), previous: imageOf(3) }),
+    imageOf(3),
+  );
   assert.notEqual(seen.result.status, 0);
   assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json']);
   // No orphan: nothing to clear.
@@ -408,18 +520,39 @@ test('interrupted Backup API attachment restores its prior publication before sa
   const target = { repository: 'yohn-jp/codexia', repositoryId: 1, ownerId: 2 };
   const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'c'.repeat(40) };
   const releaseRecord = JSON.stringify({
-    ...target, format: 'codexia-push-deployment/v1', authMode: 'better-auth', authSettingsSha256: hash, image, identity,
+    ...target,
+    format: 'codexia-push-deployment/v1',
+    authMode: 'better-auth',
+    authSettingsSha256: hash,
+    image,
+    identity,
   });
-  const unit = '[Container]\nImage=' + image + '\nEnvironment=CODEXIA_AUTH_MODE=better-auth\n' +
-    'Environment=CODEXIA_AUTH_SETTINGS_SHA256=' + hash + '\nEnvironmentFile=' + authFile + '\n';
+  const unit =
+    '[Container]\nImage=' +
+    image +
+    '\nEnvironment=CODEXIA_AUTH_MODE=better-auth\n' +
+    'Environment=CODEXIA_AUTH_SETTINGS_SHA256=' +
+    hash +
+    '\nEnvironmentFile=' +
+    authFile +
+    '\n';
   const files = [
-    [join(state, 'host.lock'), ''], [gate, 'open'], [release, releaseRecord], [authFile, settings],
-    [join(quadlet, 'codexia-api.container'), unit], [join(backup, 'api-quadlet.conf'), '[Container]\n'],
+    [join(state, 'host.lock'), ''],
+    [gate, 'open'],
+    [release, releaseRecord],
+    [authFile, settings],
+    [join(quadlet, 'codexia-api.container'), unit],
+    [join(backup, 'api-quadlet.conf'), '[Container]\n'],
   ];
   await Promise.all(files.map(([path, value]) => writeFile(path, value, { mode: 0o600 })));
   // Keep real processes and flock, substituting only host operations.
   const fake = join(bin, 'fixture-command');
-  await writeFile(fake, '#!' + process.execPath + '\n' + `
+  await writeFile(
+    fake,
+    '#!' +
+      process.execPath +
+      '\n' +
+      `
 const { existsSync, fstatSync, readFileSync, writeFileSync, rmSync } = require('node:fs');
 const { basename, join } = require('node:path');
 const args = process.argv.slice(2);
@@ -471,15 +604,22 @@ switch (basename(process.argv[1])) {
   case 'codexia-backup-control': break;
   default: process.exit(1);
 }
-`, { mode: 0o700 });
-  await Promise.all(['sudo', 'systemctl', 'podman', 'curl', 'codexia-backup-control']
-    .map(name => symlink(fake, join(bin, name))));
-  const run = (args, extra = {}) => spawnSync(process.execPath, [lifecycle, ...args], {
-    encoding: 'utf8', env: {
-      PATH: bin + ':' + process.env.PATH, HOME: home,
-      CODEXIA_TARGET_REPOSITORY: target.repository, CODEXIA_TARGET_REPOSITORY_ID: '1', CODEXIA_TARGET_OWNER_ID: '2', ...extra,
-    },
-  });
+`,
+    { mode: 0o700 },
+  );
+  await Promise.all(['sudo', 'systemctl', 'podman', 'curl', 'codexia-backup-control'].map(name => symlink(fake, join(bin, name))));
+  const run = (args, extra = {}) =>
+    spawnSync(process.execPath, [lifecycle, ...args], {
+      encoding: 'utf8',
+      env: {
+        PATH: bin + ':' + process.env.PATH,
+        HOME: home,
+        CODEXIA_TARGET_REPOSITORY: target.repository,
+        CODEXIA_TARGET_REPOSITORY_ID: '1',
+        CODEXIA_TARGET_OWNER_ID: '2',
+        ...extra,
+      },
+    });
 
   const interrupted = run(['attach-backup', image], { INJECT_KILL: '1' });
   assert.equal(interrupted.signal, 'SIGKILL', interrupted.stderr);
@@ -553,8 +693,7 @@ test('every selected lifecycle source also selects an exact-source backend artif
   for (const file of candidates) {
     if (!selectsPath(consumerPaths, file)) continue;
     admitted++;
-    assert.ok(selectsPath(producerPaths, file),
-      `Lifecycle would run without an exact-source backend artifact: ${file}`);
+    assert.ok(selectsPath(producerPaths, file), `Lifecycle would run without an exact-source backend artifact: ${file}`);
   }
   assert.ok(admitted > 0, 'the lifecycle source selection must not be empty');
 });
@@ -565,21 +704,35 @@ test('runtime verification uses a separate proof stage and shares the production
   assert.match(accepted['ansible.builtin.assert'].that.join(' '), /deploy-lifecycle-fixture/u);
   assert.match(accepted['ansible.builtin.assert'].that.join(' '), /inventory_hostname == 'localhost'/u);
   assert.match(accepted['ansible.builtin.assert'].that.join(' '), /ansible_connection == 'local'/u);
-  assert.ok(site.tasks.some(task => task.name === 'Run the shared deployment transaction for verified disposable OCI images' &&
-    task['ansible.builtin.include_tasks']?.file === 'deploy-lifecycle-fixture.yml'));
+  assert.ok(
+    site.tasks.some(
+      task =>
+        task.name === 'Run the shared deployment transaction for verified disposable OCI images' &&
+        task['ansible.builtin.include_tasks']?.file === 'deploy-lifecycle-fixture.yml',
+    ),
+  );
   assert.ok(deploy.some(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml'));
   assert.ok(deploy[0]['ansible.builtin.assert'].that.includes('not (codexia_lifecycle_fixture | default(false) | bool)'));
   const transaction = parse(readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8'));
   const prepare = parse(readFileSync(new URL('../../../deploy/ansible/deploy-prepare.yml', import.meta.url), 'utf8'));
   assert.equal(transaction[0]['ansible.builtin.include_tasks'], 'deploy-prepare.yml');
   const productionDigestGate = transaction.find(task => task.name === 'Require one canonical immutable digest for the installed API image');
-  assert.ok(productionDigestGate.when.includes('not (codexia_lifecycle_fixture | default(false) | bool)'),
-    'production must retain its unique canonical GHCR digest admission');
-  const fixtureDigestGate = transaction.find(task => task.name === 'Require the exact immutable running image reference in the disposable registry');
+  assert.ok(
+    productionDigestGate.when.includes('not (codexia_lifecycle_fixture | default(false) | bool)'),
+    'production must retain its unique canonical GHCR digest admission',
+  );
+  const fixtureDigestGate = transaction.find(
+    task => task.name === 'Require the exact immutable running image reference in the disposable registry',
+  );
   assert.ok(fixtureDigestGate, 'the disposable registry must admit only its exact immutable running image reference');
-  assert.ok(fixtureDigestGate['ansible.builtin.assert'].that.some(condition => condition.includes('codexia_current_api_image_name.stdout in')));
-  assert.match(fixtureDigestGate['ansible.builtin.assert'].that.join(' '), /match\(codexia_image_pattern\).+match\(.+codexia_fixture_image_repository/u,
-    'the exact digest may retain its GHCR source name after the fixture registry rewrite');
+  assert.ok(
+    fixtureDigestGate['ansible.builtin.assert'].that.some(condition => condition.includes('codexia_current_api_image_name.stdout in')),
+  );
+  assert.match(
+    fixtureDigestGate['ansible.builtin.assert'].that.join(' '),
+    /match\(codexia_image_pattern\).+match\(.+codexia_fixture_image_repository/u,
+    'the exact digest may retain its GHCR source name after the fixture registry rewrite',
+  );
   assert.ok(prepare.some(task => task.name === 'Install the interrupted deployment recovery helper'));
   const transactionCommand = transaction.find(task => task.name === 'Apply or recover the API Quadlet under the host lock');
   assert.equal(typeof transactionCommand['ansible.builtin.command'], 'object');
@@ -594,16 +747,23 @@ test('runtime verification uses a separate proof stage and shares the production
   const fixture = parse(readFileSync(new URL('../../../deploy/ansible/deploy-lifecycle-fixture.yml', import.meta.url), 'utf8'));
   const fixtureMode = fixture.findIndex(task => task['ansible.builtin.set_fact']?.codexia_lifecycle_fixture === true);
   const fixtureTransaction = fixture.findIndex(task => task['ansible.builtin.include_tasks'] === 'deploy-transaction.yml');
-  assert.ok(fixtureMode >= 0 && fixtureMode < fixtureTransaction,
-    'the disposable lane must establish its verified scope before the shared transaction');
+  assert.ok(
+    fixtureMode >= 0 && fixtureMode < fixtureTransaction,
+    'the disposable lane must establish its verified scope before the shared transaction',
+  );
   const digestGate = transaction.find(task => task.name === 'Require the pulled image to retain the certified immutable digest');
   assert.equal(digestGate.when, undefined, 'both production and fixture must verify the observed image digest');
   assert.match(digestGate['ansible.builtin.assert'].that.join(' '), /codexia_fixture_image_repository/u);
-  const identityGate = transaction.find(task => task.name === 'Require candidate image source, profile and database compatibility identity');
+  const identityGate = transaction.find(
+    task => task.name === 'Require candidate image source, profile and database compatibility identity',
+  );
   assert.ok(identityGate['ansible.builtin.assert'].that.includes('codexia_candidate_identity == codexia_deployment_certificate.identity'));
   assert.equal(identityGate.when, undefined, 'the observed embedded identity must be bound in both lanes');
-  assert.ok(parse(readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8'))
-    .some(task => task.name === 'Admit the published candidate against installed API and deployed UI identities'));
+  assert.ok(
+    parse(readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8')).some(
+      task => task.name === 'Admit the published candidate against installed API and deployed UI identities',
+    ),
+  );
 });
 
 test('rollback proof requires a candidate startup or readiness failure and a restored writer', () => {
@@ -616,26 +776,46 @@ test('rollback proof requires a candidate startup or readiness failure and a res
 
 test('Better Auth checkpoints identify their exact installed image, including the restored writer', () => {
   const script = readFileSync(new URL('../../../deploy/ansible/test-push-auth-lifecycle.sh', import.meta.url), 'utf8');
-  assert.deepEqual([...script.matchAll(/^ {2}observe_runtime (\S+) (\S+)$/gmu)].map(match => match.slice(1)), [
-    ['better-auth-activation', 'auth-primary'],
-    ['better-auth-same-digest', 'auth-primary'],
-    ['private-backup-socket-restart', 'auth-primary'],
-    ['better-auth-compatible-update', 'auth-update'],
-    ['better-auth-rollback', 'auth-update'],
-  ]);
+  assert.deepEqual(
+    [...script.matchAll(/^ {2}observe_runtime (\S+) (\S+)$/gmu)].map(match => match.slice(1)),
+    [
+      ['better-auth-activation', 'auth-primary'],
+      ['better-auth-same-digest', 'auth-primary'],
+      ['private-backup-socket-restart', 'auth-primary'],
+      ['better-auth-compatible-update', 'auth-update'],
+      ['better-auth-rollback', 'auth-update'],
+    ],
+  );
 });
 
 test('only the newest strictly earlier release matching API and storage metadata is selected for certificate lookup', () => {
   const head = { sourceSha: 'a'.repeat(40), version: '1.0.101', apiEpoch: 2, persistenceFormat: 3 };
   function release(version, overrides = {}) {
-    const metadata = { component: 'backend', version, sourceSha: 'b'.repeat(40), providedApiEpoch: 2, persistenceFormat: 3,
-      producer: { sourceSha: 'c'.repeat(40) }, ...overrides };
-    return { tag_name: 'backend-v' + version, draft: false, prerelease: false,
-      body: ['```json', JSON.stringify(metadata), '```'].join('\n') };
+    const metadata = {
+      component: 'backend',
+      version,
+      sourceSha: 'b'.repeat(40),
+      providedApiEpoch: 2,
+      persistenceFormat: 3,
+      producer: { sourceSha: 'c'.repeat(40) },
+      ...overrides,
+    };
+    return {
+      tag_name: 'backend-v' + version,
+      draft: false,
+      prerelease: false,
+      body: ['```json', JSON.stringify(metadata), '```'].join('\n'),
+    };
   }
-  const rejected = [release('1.0.101'), release('1.0.102'), release('1.0.96', { providedApiEpoch: 1 }),
-    release('1.0.97', { persistenceFormat: 1 }), release('1.0.98', { producer: { sourceSha: head.sourceSha } }),
-    { ...release('1.0.99'), draft: true }, { ...release('1.0.100'), body: 'missing release metadata' }];
+  const rejected = [
+    release('1.0.101'),
+    release('1.0.102'),
+    release('1.0.96', { providedApiEpoch: 1 }),
+    release('1.0.97', { persistenceFormat: 1 }),
+    release('1.0.98', { producer: { sourceSha: head.sourceSha } }),
+    { ...release('1.0.99'), draft: true },
+    { ...release('1.0.100'), body: 'missing release metadata' },
+  ];
   assert.equal(selectPriorPublication(rejected, head), undefined);
   assert.equal(selectPriorPublication([release('1.0.10'), ...rejected, release('1.0.9')], head).metadata.version, '1.0.10');
 });
@@ -645,8 +825,14 @@ test('published transitions require an upwards version and matching certified da
   const prior = { ...head, version: '1.0.100' };
   assert.deepEqual(selectLifecycleTransition(head, prior), { from: 'prior', to: 'head', kind: 'published-upgrade' });
   assert.deepEqual(selectLifecycleTransition(head), { from: 'head', to: 'app-update', kind: 'test-only-digest' });
-  for (const mismatch of [{ version: head.version }, { version: '1.0.102' }, { profile: 'core' },
-    { apiEpoch: 3 }, { persistenceFormat: 4 }, { migrationFingerprint: 'sha256:' + 'b'.repeat(64) }]) {
+  for (const mismatch of [
+    { version: head.version },
+    { version: '1.0.102' },
+    { profile: 'core' },
+    { apiEpoch: 3 },
+    { persistenceFormat: 4 },
+    { migrationFingerprint: 'sha256:' + 'b'.repeat(64) },
+  ]) {
     assert.throws(() => selectLifecycleTransition(head, { ...prior, ...mismatch }), /compatible database and API/u);
   }
 });
@@ -655,8 +841,11 @@ test('image selection binds the exact-source Full artifact and verified publicat
   const source = readFileSync(new URL('./app.mjs', import.meta.url), 'utf8');
   const fixture = readFileSync(new URL('../../../deploy/ansible/test-push-app-lifecycle.sh', import.meta.url), 'utf8');
   assert.match(source, /selectBackendArtifacts/u);
-  assert.match(source, /paginateGitHubArray\(octokit\(\), octokit\(\)\.rest\.repos\.listReleases/u,
-    'the GitHub releases endpoint must use Octokit array pagination');
+  assert.match(
+    source,
+    /paginateGitHubArray\(octokit\(\), octokit\(\)\.rest\.repos\.listReleases/u,
+    'the GitHub releases endpoint must use Octokit array pagination',
+  );
   assert.match(source, /metadata\.publication\?\.workflowHeadSha \?\? metadata\.sourceSha/u);
   assert.match(source, /run\.head_sha === workflowHead/u, 'a publication must bind its recorded workflow head');
   assert.match(fixture, /run_deploy "\$initial_key" true/u);
@@ -672,18 +861,27 @@ test('image selection binds the exact-source Full artifact and verified publicat
   assert.match(fixture, /CAPABILITY_UNAVAILABLE/u);
   assert.match(fixture, /rootless_podman --version/u);
   assert.doesNotMatch(fixture, /\.Host\.Version/u);
-  assert.match(fixture, /prefix = "localhost:5000"\nlocation = "localhost:5000"\ninsecure = true/u,
-    'the isolated plain-HTTP registry must be explicitly insecure for rootless Podman pushes');
+  assert.match(
+    fixture,
+    /prefix = "localhost:5000"\nlocation = "localhost:5000"\ninsecure = true/u,
+    'the isolated plain-HTTP registry must be explicitly insecure for rootless Podman pushes',
+  );
   assert.match(fixture, /trap 'record_failure .* ERR/u);
   assert.match(fixture, /capture_failure_runtime/u, 'failed deploys must collect runtime context before fixture cleanup');
   assert.match(fixture, /runtime-failure-bounded\.log/u, 'runtime diagnostics must be redacted before artifact upload');
   assert.match(fixture, /Cleanup check failed at script line/u, 'fixture cleanup failures must identify their failed check');
   assert.match(fixture, /cleanup-errors-bounded\.log/u, 'cleanup diagnostics must be included in the run artifact');
   assert.match(fixture, /Last sanitized fixture log/u);
-  assert.match(fixture, /managementConnector:\{status:'LOOPBACK_FIXTURE'/u,
-    'the fixture must distinguish host readiness from live Cloudflare acceptance');
+  assert.match(
+    fixture,
+    /managementConnector:\{status:'LOOPBACK_FIXTURE'/u,
+    'the fixture must distinguish host readiness from live Cloudflare acceptance',
+  );
   assert.match(fixture, /codexia-api-gate status\)" == open/u);
-  assert.match(fixture, /http:\/\/127\.0\.0\.1:18080\/health\/ready[^\n]+\n  assert_fixture_management_continues/u,
-    'observed product readiness must use the publication socket alongside management continuity');
+  assert.match(
+    fixture,
+    /http:\/\/127\.0\.0\.1:18080\/health\/ready[^\n]+\n  assert_fixture_management_continues/u,
+    'observed product readiness must use the publication socket alongside management continuity',
+  );
   // Runtime writer replacement is proven by runtime-continuity.test.mjs, not shell text.
 });

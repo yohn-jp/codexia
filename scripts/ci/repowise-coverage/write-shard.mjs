@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { assertCompleteCoveragePlan, assertFirstCoverageAttempt, expectedCoverageTasks, sha256 } from './coverage-contract.mjs';
 import { planDigest } from '../impact/plan.mjs';
+import { assertCompleteCoveragePlan, assertFirstCoverageAttempt, expectedCoverageTasks, sha256 } from './coverage-contract.mjs';
 import { remapRuntimeUrls } from './v8.mjs';
 
 const coverageDirectory = process.env.CODEXIA_V8_COVERAGE_DIR;
@@ -45,10 +45,19 @@ assert.equal(report.planDigest, planDigest(plan), 'Runtime coverage producer rep
 assert.equal(report.workflowRunId, runId, 'Runtime coverage producer report run mismatch');
 assert.equal(report.workflowAttempt, attempt, 'Runtime coverage producer report attempt mismatch');
 assert.equal(report.workflowJob, 'unit', 'Runtime coverage producer report job mismatch');
-assert.deepEqual(report.results?.map(item => item.task), expectedTasks, 'Runtime coverage producer task inventory mismatch');
-assert.ok(report.results.every(item => item.status === 'passed'), 'Runtime coverage producer contains a failed or skipped task');
-assert.ok(expectedTasks.every(task => !report.results.find(item => item.task === task)?.inputProof?.reusedFrom),
-  'Runtime coverage shard cannot use reused task evidence');
+assert.deepEqual(
+  report.results?.map(item => item.task),
+  expectedTasks,
+  'Runtime coverage producer task inventory mismatch',
+);
+assert.ok(
+  report.results.every(item => item.status === 'passed'),
+  'Runtime coverage producer contains a failed or skipped task',
+);
+assert.ok(
+  expectedTasks.every(task => !report.results.find(item => item.task === task)?.inputProof?.reusedFrom),
+  'Runtime coverage shard cannot use reused task evidence',
+);
 
 const rawFiles = [];
 let inputBytes = 0;
@@ -65,10 +74,14 @@ for (const entry of await readdir(coverageDirectory, { withFileTypes: true })) {
   try {
     const info = await handle.stat();
     assert.ok(info.isFile() && info.size > 0, 'V8 coverage file is empty or unsafe');
-    assert.ok(info.size <= MAX_INPUT_FILE_BYTES,
-      `V8 input file is too large to process safely: ${entry.name}=${info.size} bytes (limit ${MAX_INPUT_FILE_BYTES})`);
-    assert.ok(inputBytes + info.size <= MAX_INPUT_BYTES,
-      `V8 input shard exceeds the bounded processing limit: ${inputBytes + info.size} bytes (limit ${MAX_INPUT_BYTES})`);
+    assert.ok(
+      info.size <= MAX_INPUT_FILE_BYTES,
+      `V8 input file is too large to process safely: ${entry.name}=${info.size} bytes (limit ${MAX_INPUT_FILE_BYTES})`,
+    );
+    assert.ok(
+      inputBytes + info.size <= MAX_INPUT_BYTES,
+      `V8 input shard exceeds the bounded processing limit: ${inputBytes + info.size} bytes (limit ${MAX_INPUT_BYTES})`,
+    );
     bytes = Buffer.alloc(info.size);
     let offset = 0;
     while (offset < bytes.length) {
@@ -79,21 +92,25 @@ for (const entry of await readdir(coverageDirectory, { withFileTypes: true })) {
     const growthProbe = Buffer.alloc(1);
     const { bytesRead: extraBytes } = await handle.read(growthProbe, 0, 1, info.size);
     assert.equal(extraBytes, 0, 'V8 coverage file grew while being read');
-    assert.ok(bytes.length === info.size && bytes.length <= MAX_INPUT_FILE_BYTES,
-      'V8 coverage file changed or is too large');
+    assert.ok(bytes.length === info.size && bytes.length <= MAX_INPUT_FILE_BYTES, 'V8 coverage file changed or is too large');
   } finally {
     await handle.close();
   }
   const parsed = JSON.parse(bytes.toString('utf8'));
   assert.ok(Array.isArray(parsed.result) && parsed.result.length > 0, 'V8 coverage file contains no script records');
-  assert.ok(parsed.result.every(script => typeof script.url === 'string' && Array.isArray(script.functions)), 'V8 coverage file schema is invalid');
+  assert.ok(
+    parsed.result.every(script => typeof script.url === 'string' && Array.isArray(script.functions)),
+    'V8 coverage file schema is invalid',
+  );
   inputBytes += bytes.length;
   inputScriptCount += parsed.result.length;
   const retainedScripts = remapRuntimeUrls(parsed, workspace, workspace);
   if (retainedScripts === 0) continue;
   const retained = Buffer.from(`${JSON.stringify(parsed)}\n`);
-  assert.ok(retainedBytes + retained.length <= MAX_RETAINED_BYTES,
-    `Reportable V8 coverage shard exceeds the artifact limit: ${retainedBytes + retained.length} bytes (limit ${MAX_RETAINED_BYTES})`);
+  assert.ok(
+    retainedBytes + retained.length <= MAX_RETAINED_BYTES,
+    `Reportable V8 coverage shard exceeds the artifact limit: ${retainedBytes + retained.length} bytes (limit ${MAX_RETAINED_BYTES})`,
+  );
   retainedBytes += retained.length;
   scriptCount += retainedScripts;
   await writeFile(path.join(uploadDirectory, entry.name), retained, { flag: 'wx', mode: 0o600 });
@@ -119,4 +136,6 @@ const manifest = {
 };
 await writeFile(path.join(uploadDirectory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
 const collectionMs = Math.round(performance.now() - collectionStarted);
-console.log(`Validated optional runtime coverage shard ${group}: retained ${scriptCount}/${inputScriptCount} scripts across ${rawFiles.length} files (${retainedBytes}/${inputBytes} bytes, ${collectionMs} ms).`);
+console.log(
+  `Validated optional runtime coverage shard ${group}: retained ${scriptCount}/${inputScriptCount} scripts across ${rawFiles.length} files (${retainedBytes}/${inputBytes} bytes, ${collectionMs} ms).`,
+);

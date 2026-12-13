@@ -257,8 +257,8 @@ test('official conformance fixtures select their own task and share the DB lane'
   for (const kind of ['http', 'mcp']) {
     const task = `${kind}-conformance`;
     const result = await plan([`tests/conformance/${kind}/run.mjs`]);
-    assert.deepEqual(result.tasks, [task, 'coverage']);
-    assert.deepEqual(result.groups, ['unit-db', 'types-tests']);
+    assert.deepEqual(result.tasks, [task, 'coverage', 'biome-ci']);
+    assert.deepEqual(result.groups, ['biome', 'unit-db', 'types-tests']);
     assert.equal(result.full_model_oci, false);
   }
   for (const file of ['packages/api/src/server.ts', 'packages/persistence-postgres/src/schema.ts']) {
@@ -416,7 +416,9 @@ test('StrictDoc authority selects trace proof and the requirement register also 
             ? ['coverage', 'architecture-g5', 'requirements-trace']
             : toolingAcceptance
               ? ['db-contract', 'http-conformance', 'mcp-conformance', 'coverage', 'requirements-trace']
-              : ['coverage', 'requirements-trace'],
+              : file === 'scripts/strictdoc/verify.mjs'
+                ? ['coverage', 'biome-ci', 'requirements-trace']
+                : ['coverage', 'requirements-trace'],
       file,
     );
     assert.deepEqual(
@@ -429,7 +431,9 @@ test('StrictDoc authority selects trace proof and the requirement register also 
             ? ['unit-architecture', 'types-tests', 'types-trace']
             : toolingAcceptance
               ? ['unit-db', 'types-tests', 'types-trace']
-              : ['types-tests', 'types-trace'],
+              : file === 'scripts/strictdoc/verify.mjs'
+                ? ['biome', 'types-tests', 'types-trace']
+                : ['types-tests', 'types-trace'],
       file,
     );
   }
@@ -827,26 +831,21 @@ test('every selected task has one execution group and every exclusion has a reas
   assert.ok(selected.excluded.every(item => item.reason && !selected.tasks.includes(item.task)));
 });
 
+test('new JS and TS paths select Biome without a second source inventory', async () => {
+  for (const file of [
+    'scripts/ci/evidence/new-source.mjs',
+    'scripts/deployment/local/new-source.mjs',
+    'scripts/release/components/new-source.mjs',
+    'deploy/ansible/new-source.mjs',
+    'edge/product-site/new-source.js',
+    'tests/conformance/http/new-source.mjs',
+  ]) {
+    assert.ok((await plan([file])).tasks.includes('biome-ci'), file);
+  }
+});
+
 test('known operational inputs retain root proof and trace evidence for registered test sources', async () => {
   const { OPERATIONAL_ROOT_PATHS } = await import('./plan.mjs');
-  const biomeSourceFiles = [
-    'scripts/ci/biome/check.mjs',
-    'scripts/ci/biome/policy-scope.test.mjs',
-    'scripts/ci/evidence/task-inputs.test.mjs',
-    'scripts/ci/impact/contract.mjs',
-    'scripts/ci/impact/contract.test.mjs',
-    'scripts/ci/impact/plan.mjs',
-    'scripts/ci/impact/plan.test.mjs',
-    'scripts/ci/impact/workspace-graph.mjs',
-    'scripts/ci/impact/workspace-graph.test.mjs',
-    'scripts/ci/execution/group.mjs',
-    'scripts/ci/execution/parallel.mjs',
-    'scripts/ci/execution/parallel.test.mjs',
-    'scripts/ci/execution/typecheck-tests.mjs',
-    'scripts/ci/execution/typecheck-tests.test.mjs',
-    'scripts/ci/execution/workspace.mjs',
-    'scripts/ci/execution/workspace.test.mjs',
-  ];
   for (const file of [
     'deploy/systemd/codexia-api.socket',
     'deploy/systemd/codexia-api-gate.service',
@@ -863,11 +862,9 @@ test('known operational inputs retain root proof and trace evidence for register
         ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
         : file.startsWith('docs/deployment/')
           ? ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']
-          : file.startsWith('edge/frontend/') && /\.[cm]?[jt]sx?$/u.test(file)
+          : /\.[cm]?[jt]sx?$/u.test(file)
             ? ['unit-root', 'coverage', 'biome-ci']
-            : biomeSourceFiles.includes(file)
-              ? ['unit-root', 'coverage', 'biome-ci']
-              : ['unit-root', 'coverage'];
+            : ['unit-root', 'coverage'];
     if (
       !expected.includes('requirements-trace') &&
       [
@@ -1025,7 +1022,7 @@ test('CI contract-test changes select root, coverage, and trace for test sources
       file === 'scripts/ci/impact/plan.test.mjs'
         ? ['unit-root', 'coverage', 'biome-ci', 'requirements-trace']
         : isRegisteredTestFile(file)
-          ? ['unit-root', 'coverage', 'requirements-trace']
+          ? ['unit-root', 'coverage', 'biome-ci', 'requirements-trace']
           : ['unit-root', 'coverage'],
       file,
     );
@@ -1066,6 +1063,7 @@ test('push backup changes and registered tests retain trace selection with indep
   for (const file of source) {
     const expected =
       file === 'deploy/backup/backup.sh' ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace'] : ['unit-root', 'coverage'];
+    if (/\.[cm]?[jt]sx?$/u.test(file)) expected.push('biome-ci');
     if (
       [
         'deploy/ansible/deploy.yml',
@@ -1097,7 +1095,7 @@ test('push backup changes and registered tests retain trace selection with indep
 
 test('CI dashboard changes remain root-scoped, mixed source remains fully covered', async () => {
   for (const file of ['scripts/ci/dashboard/analysis.mjs', 'scripts/ci/dashboard/site/dashboard.js']) {
-    assert.deepEqual((await plan([file])).tasks, ['unit-root', 'coverage'], file);
+    assert.deepEqual((await plan([file])).tasks, ['unit-root', 'coverage', 'biome-ci'], file);
     assert.equal((await plan([file])).full_model_oci, false);
   }
   const mixedSource = await plan(['scripts/ci/dashboard/analysis.mjs', 'app/src/entries/desktop.tsx']);
@@ -1302,7 +1300,7 @@ test('official product-site inputs stay in independent static delivery and retai
   for (const file of files) {
     const selected = await plan([file]);
     assert.equal(selected.mode, 'affected', file);
-    assert.deepEqual(selected.tasks, ['coverage'], file);
+    assert.deepEqual(selected.tasks, /\.[cm]?[jt]sx?$/u.test(file) ? ['coverage', 'biome-ci'] : ['coverage'], file);
     assert.equal(selected.full_model_oci, false, file);
     assert.equal(matchesWorkflowPaths(workflow.on.pull_request.paths, [file]), true, file);
     assert.equal(matchesWorkflowPaths(workflow.on.push.paths, [file]), true, file);

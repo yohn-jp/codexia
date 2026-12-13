@@ -1,24 +1,64 @@
 #!/usr/bin/env node
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const SHA = /^[a-f0-9]{40}$/i;
 export const apiReferencePage = Object.freeze({
-  id: 'api', title: 'API Reference', section: 'API', mode: 'current and target operations', source: 'TypeSpec-generated OpenAPI 3.1',
+  id: 'api',
+  title: 'API Reference',
+  section: 'API',
+  mode: 'current and target operations',
+  source: 'TypeSpec-generated OpenAPI 3.1',
 });
 
 const CORE_PAGES = new Map([
   ['index.html', { id: 'overview', title: 'Development Portal', section: '概要', mode: 'サイトマップ', source: 'Pages artifact' }],
-  ['audit/index.html', { id: 'audit', title: 'Source Audit', section: 'Source Audit', mode: 'branch snapshots', source: 'Branch and snapshot materials' }],
-  ['ci/index.html', { id: 'ci', title: 'CI Observatory', section: 'CI', mode: 'live public Actions metadata', source: 'GitHub Actions public API' }],
+  [
+    'audit/index.html',
+    { id: 'audit', title: 'Source Audit', section: 'Source Audit', mode: 'branch snapshots', source: 'Branch and snapshot materials' },
+  ],
+  [
+    'ci/index.html',
+    { id: 'ci', title: 'CI Observatory', section: 'CI', mode: 'live public Actions metadata', source: 'GitHub Actions public API' },
+  ],
   ['api/index.html', apiReferencePage],
-  ['ux/index.html', { id: 'ux', title: 'UX Simulator', section: 'Design', mode: 'source projections', source: 'Design and implementation projections' }],
-  ['security/index.html', { id: 'security', title: 'Code scanning export', section: 'Security', mode: 'authorized on-demand', source: 'GitHub Code scanning API (authorized locally)' }],
+  [
+    'ux/index.html',
+    { id: 'ux', title: 'UX Simulator', section: 'Design', mode: 'source projections', source: 'Design and implementation projections' },
+  ],
+  [
+    'security/index.html',
+    {
+      id: 'security',
+      title: 'Code scanning export',
+      section: 'Security',
+      mode: 'authorized on-demand',
+      source: 'GitHub Code scanning API (authorized locally)',
+    },
+  ],
   ['graph/index.html', { id: 'graph', title: 'Code Map', section: 'Code Map', mode: 'build snapshot', source: 'Graphify static analysis' }],
-  ['architecture/index.html', { id: 'architecture', title: 'Architecture Atlas', section: 'Architecture', mode: 'build snapshot', source: 'LikeC4 model and canonical design documents' }],
-  ['requirements/traceability/index.html', { id: 'requirements', title: 'Implementation Traceability', section: 'Requirements', mode: 'source-bound status', source: 'StrictDoc and source inventory' }],
+  [
+    'architecture/index.html',
+    {
+      id: 'architecture',
+      title: 'Architecture Atlas',
+      section: 'Architecture',
+      mode: 'build snapshot',
+      source: 'LikeC4 model and canonical design documents',
+    },
+  ],
+  [
+    'requirements/traceability/index.html',
+    {
+      id: 'requirements',
+      title: 'Implementation Traceability',
+      section: 'Requirements',
+      mode: 'source-bound status',
+      source: 'StrictDoc and source inventory',
+    },
+  ],
 ]);
 
 const NAV_ITEMS = [
@@ -35,7 +75,10 @@ const NAV_ITEMS = [
 ];
 
 function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  return String(value).replace(
+    /[&<>"']/g,
+    character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character],
+  );
 }
 
 function pathFromPage(pagePath, target) {
@@ -65,28 +108,52 @@ function breadcrumbsFor(pagePath, page) {
 function renderShell(pagePath, page, skipTarget) {
   const nav = NAV_ITEMS.map(([id, label, target]) => {
     const current = page.id === id || ((page.id === 'snapshot' || page.id === 'review') && id === 'audit');
-    const href = id === 'docs' && page.sha && !['snapshot', 'review'].includes(page.id)
-      ? `https://github.com/yohn-jp/codexia/tree/${page.sha}/docs`
-      : target.startsWith('https://') ? target : pathFromPage(pagePath, target);
+    const href =
+      id === 'docs' && page.sha && !['snapshot', 'review'].includes(page.id)
+        ? `https://github.com/yohn-jp/codexia/tree/${page.sha}/docs`
+        : target.startsWith('https://')
+          ? target
+          : pathFromPage(pagePath, target);
     return '<li><a href="' + escapeHtml(href) + '"' + (current ? ' aria-current="page"' : '') + '>' + escapeHtml(label) + '</a></li>';
   }).join('');
-  const crumbs = breadcrumbsFor(pagePath, page).map(item => item.current
-    ? '<li aria-current="page"><span>' + escapeHtml(item.label) + '</span></li>'
-    : '<li><a href="' + escapeHtml(pathFromPage(pagePath, item.href)) + '">' + escapeHtml(item.label) + '</a></li>').join('');
+  const crumbs = breadcrumbsFor(pagePath, page)
+    .map(item =>
+      item.current
+        ? '<li aria-current="page"><span>' + escapeHtml(item.label) + '</span></li>'
+        : '<li><a href="' + escapeHtml(pathFromPage(pagePath, item.href)) + '">' + escapeHtml(item.label) + '</a></li>',
+    )
+    .join('');
   const provenanceSha = page.id === 'snapshot' || page.id === 'review' ? '' : page.sha;
-  const context = '<div class="cx-pages-context" aria-label="ページ情報"><span class="cx-pages-page-title">' + escapeHtml(page.title) +
-    '</span><span class="cx-pages-source">' + escapeHtml(page.source) + '</span><span class="cx-pages-mode">' + escapeHtml(page.mode) +
-    (provenanceSha ? ' · <code class="cx-pages-code">' + escapeHtml(provenanceSha) + '</code>' : '') + '</span></div>';
+  const context =
+    '<div class="cx-pages-context" aria-label="ページ情報"><span class="cx-pages-page-title">' +
+    escapeHtml(page.title) +
+    '</span><span class="cx-pages-source">' +
+    escapeHtml(page.source) +
+    '</span><span class="cx-pages-mode">' +
+    escapeHtml(page.mode) +
+    (provenanceSha ? ' · <code class="cx-pages-code">' + escapeHtml(provenanceSha) + '</code>' : '') +
+    '</span></div>';
   const breadcrumb = crumbs
     ? '<nav class="cx-pages-breadcrumbs" aria-label="パンくず"><ol>' + crumbs + '</ol></nav>'
     : '<span class="cx-pages-breadcrumbs" aria-hidden="true">概要</span>';
-  return '<a class="cx-pages-skip" href="#' + escapeHtml(skipTarget) + '">本文へ移動</a>\n' +
+  return (
+    '<a class="cx-pages-skip" href="#' +
+    escapeHtml(skipTarget) +
+    '">本文へ移動</a>\n' +
     '<header class="cx-pages-header">\n' +
-    '  <a class="cx-pages-brand" href="' + escapeHtml(pathFromPage(pagePath, '')) + '" aria-label="Codexia Development Portal">Codexia <span>/ Development</span></a>\n' +
+    '  <a class="cx-pages-brand" href="' +
+    escapeHtml(pathFromPage(pagePath, '')) +
+    '" aria-label="Codexia Development Portal">Codexia <span>/ Development</span></a>\n' +
     '  <button class="cx-pages-menu-button" type="button" aria-expanded="true" aria-controls="cx-pages-navigation">メニュー</button>\n' +
-    '  <nav class="cx-pages-navigation" id="cx-pages-navigation" aria-label="サイト内"><ul>' + nav + '</ul></nav>\n' +
+    '  <nav class="cx-pages-navigation" id="cx-pages-navigation" aria-label="サイト内"><ul>' +
+    nav +
+    '</ul></nav>\n' +
     '</header>\n' +
-    '<div class="cx-pages-subheader">' + breadcrumb + context + '</div>';
+    '<div class="cx-pages-subheader">' +
+    breadcrumb +
+    context +
+    '</div>'
+  );
 }
 
 function addPageClass(attributes) {
@@ -100,7 +167,13 @@ function addPageClass(attributes) {
 export function decoratePage(html, { pagePath, page }) {
   if (typeof html !== 'string' || !pagePath || !page) throw new TypeError('decoratePage requires HTML, pagePath, and page metadata');
   if (html.includes('class="cx-pages-header"')) return html;
-  if (!/<html\b/i.test(html) || !/<head\b[^>]*>/i.test(html) || !/<\/head\s*>/i.test(html) || !/<body\b[^>]*>/i.test(html) || !/<\/body\s*>/i.test(html)) {
+  if (
+    !/<html\b/i.test(html) ||
+    !/<head\b[^>]*>/i.test(html) ||
+    !/<\/head\s*>/i.test(html) ||
+    !/<body\b[^>]*>/i.test(html) ||
+    !/<\/body\s*>/i.test(html)
+  ) {
     throw new Error(`Expected a standalone HTML document with explicit head and body elements: ${pagePath}`);
   }
   const cssPath = escapeHtml(pathFromPage(pagePath, 'pages-ui/navigation.css'));
@@ -123,7 +196,9 @@ export function decoratePage(html, { pagePath, page }) {
   const withHeader = accessibleHtml.replace(/<body([^>]*)>/i, (opening, attributes) => {
     const bodyId = attributes.match(/\bid\s*=\s*(["'])(.*?)\1/i)?.[2];
     const bodyFocusable = /\btabindex\s*=/i.test(attributes);
-    const bodyAttributes = mainOpening ? attributes : `${attributes}${bodyId ? '' : ' id="cx-pages-content"'}${bodyFocusable ? '' : ' tabindex="-1"'}`;
+    const bodyAttributes = mainOpening
+      ? attributes
+      : `${attributes}${bodyId ? '' : ' id="cx-pages-content"'}${bodyFocusable ? '' : ' tabindex="-1"'}`;
     if (!mainOpening && bodyId) skipTarget = bodyId;
     return '<body' + addPageClass(bodyAttributes) + '>\n' + renderShell(pagePath, page, skipTarget);
   });
@@ -149,7 +224,9 @@ async function readSourceSha(siteRoot, pagePath, page) {
       const data = JSON.parse(await readFile(join(siteRoot, manifestPath), 'utf8'));
       const value = data.sourceSha ?? data.sourceSHA ?? data.commitSha;
       if (typeof value === 'string' && SHA.test(value)) return value;
-    } catch { /* A missing or malformed optional manifest remains unknown. */ }
+    } catch {
+      /* A missing or malformed optional manifest remains unknown. */
+    }
   }
   return undefined;
 }
@@ -161,15 +238,31 @@ async function findShaPages(siteRoot) {
     ['reviews', 'review', 'Review Materials', 'Reviews'],
   ]) {
     let entries;
-    try { entries = await readdir(join(siteRoot, directory), { withFileTypes: true }); }
-    catch { continue; }
+    try {
+      entries = await readdir(join(siteRoot, directory), { withFileTypes: true });
+    } catch {
+      continue;
+    }
     for (const entry of entries) {
       if (!entry.isDirectory() || !SHA.test(entry.name)) continue;
       const pagePath = `${directory}/${entry.name}/index.html`;
       try {
         const html = await readFile(join(siteRoot, pagePath), 'utf8');
-        if (/<html\b/i.test(html) && /<body\b/i.test(html)) pages.push([pagePath, { id, title, section: label, mode: id === 'snapshot' ? 'snapshot artifact' : 'review materials', source: label, sha: entry.name }]);
-      } catch { /* Only existing generated HTML is a target. */ }
+        if (/<html\b/i.test(html) && /<body\b/i.test(html))
+          pages.push([
+            pagePath,
+            {
+              id,
+              title,
+              section: label,
+              mode: id === 'snapshot' ? 'snapshot artifact' : 'review materials',
+              source: label,
+              sha: entry.name,
+            },
+          ]);
+      } catch {
+        /* Only existing generated HTML is a target. */
+      }
     }
   }
   return pages;
@@ -179,13 +272,16 @@ export async function decoratePages(siteRoot) {
   const root = resolve(siteRoot);
   await mkdir(join(root, 'pages-ui'), { recursive: true });
   await Promise.all(['navigation.css', 'navigation.js'].map(file => copyFile(join(scriptDir, file), join(root, 'pages-ui', file))));
-  const targets = [...CORE_PAGES.entries(), ...await findShaPages(root)];
+  const targets = [...CORE_PAGES.entries(), ...(await findShaPages(root))];
   const changed = [];
   for (const [pagePath, initialPage] of targets) {
     const absolutePath = join(root, pagePath);
     let html;
-    try { html = await readFile(absolutePath, 'utf8'); }
-    catch { continue; }
+    try {
+      html = await readFile(absolutePath, 'utf8');
+    } catch {
+      continue;
+    }
     if (!/<html\b/i.test(html) || !/<body\b/i.test(html)) continue;
     const page = { ...initialPage, sha: await readSourceSha(root, pagePath, initialPage) };
     const decorated = decoratePage(html, { pagePath, page });
@@ -203,11 +299,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.stderr.write('Usage: node scripts/pages-ui/navigation.mjs SITE\n');
     process.exitCode = 2;
   } else {
-    decoratePages(siteRoot).then(changed => {
-      process.stdout.write(`Integrated shared Pages navigation into ${changed.length} page(s): ${changed.join(', ') || '(none found)'}\n`);
-    }).catch(error => {
-      process.stderr.write(`${error.message}\n`);
-      process.exitCode = 1;
-    });
+    decoratePages(siteRoot)
+      .then(changed => {
+        process.stdout.write(
+          `Integrated shared Pages navigation into ${changed.length} page(s): ${changed.join(', ') || '(none found)'}\n`,
+        );
+      })
+      .catch(error => {
+        process.stderr.write(`${error.message}\n`);
+        process.exitCode = 1;
+      });
   }
 }

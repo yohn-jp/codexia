@@ -1,14 +1,25 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { assessMergeReadiness, isMergeObservationCurrent } from './merge-readiness.mjs';
 import { createVerificationPlan } from '../impact/plan.mjs';
+import { assessMergeReadiness, isMergeObservationCurrent } from './merge-readiness.mjs';
 
-const mainSha = 'a'.repeat(40), head = 'b'.repeat(40);
+const mainSha = 'a'.repeat(40),
+  head = 'b'.repeat(40);
 const repo = { id: 1, full_name: 'yohn-jp/codexia' };
 const pr = { state: 'open', head: { sha: head, repo }, base: { ref: 'main', sha: mainSha, repo } };
-const run = { id: 2, run_number: 3, workflow_id: 4, path: '.github/workflows/verify.yml', event: 'pull_request',
-  head_sha: head, repository: repo, head_repository: repo, status: 'completed', conclusion: 'success' };
+const run = {
+  id: 2,
+  run_number: 3,
+  workflow_id: 4,
+  path: '.github/workflows/verify.yml',
+  event: 'pull_request',
+  head_sha: head,
+  repository: repo,
+  head_repository: repo,
+  status: 'completed',
+  conclusion: 'success',
+};
 const input = { pr, mainSha, mergeBase: mainSha, runs: [run], workflowId: 4 };
 const plan = files => createVerificationPlan({ files, event: 'pull_request', sha: head, base: mainSha });
 
@@ -17,23 +28,53 @@ test('merge readiness distinguishes full proof, affected proof, stale base and l
   assert.equal(assessMergeReadiness({ ...input, plan: plan(['package.json']) }).status, 'compact-candidate');
   assert.equal(assessMergeReadiness({ ...input, plan: plan(['docs/authoring.sdoc']) }).status, 'full-main-required');
   assert.equal(assessMergeReadiness({ ...input, mergeBase: 'c'.repeat(40) }).status, 'not-ready');
-  assert.equal(assessMergeReadiness({ ...input, runs: [run, { ...run, id: 3, run_number: 4, status: 'in_progress', conclusion: null }] }).status, 'not-ready');
-  assert.equal(assessMergeReadiness({ ...input, runs: [run, { ...run, id: 3, run_number: 4, conclusion: 'failure' }] }).status, 'not-ready');
-  assert.equal(assessMergeReadiness({ ...input, plan: createVerificationPlan({ files: null, event: 'pull_request', sha: head, base: 'c'.repeat(40) }) }).status, 'not-ready');
+  assert.equal(
+    assessMergeReadiness({ ...input, runs: [run, { ...run, id: 3, run_number: 4, status: 'in_progress', conclusion: null }] }).status,
+    'not-ready',
+  );
+  assert.equal(
+    assessMergeReadiness({ ...input, runs: [run, { ...run, id: 3, run_number: 4, conclusion: 'failure' }] }).status,
+    'not-ready',
+  );
+  assert.equal(
+    assessMergeReadiness({
+      ...input,
+      plan: createVerificationPlan({ files: null, event: 'pull_request', sha: head, base: 'c'.repeat(40) }),
+    }).status,
+    'not-ready',
+  );
   assert.equal(assessMergeReadiness({ ...input, runs: [run, run] }).status, 'not-ready');
 });
 
 test('merge readiness rejects a PR whose base changes during observation', () => {
   assert.equal(isMergeObservationCurrent({ initialPr: pr, currentPr: pr, mainSha, currentMainSha: mainSha }), true);
-  assert.equal(isMergeObservationCurrent({
-    initialPr: pr, currentPr: { ...pr, base: { ...pr.base, ref: 'release' } }, mainSha, currentMainSha: mainSha,
-  }), false);
-  assert.equal(isMergeObservationCurrent({
-    initialPr: pr, currentPr: { ...pr, base: { ...pr.base, sha: 'c'.repeat(40) } }, mainSha, currentMainSha: mainSha,
-  }), false);
-  assert.equal(isMergeObservationCurrent({
-    initialPr: pr, currentPr: { ...pr, head: { ...pr.head, sha: 'c'.repeat(40) } }, mainSha, currentMainSha: mainSha,
-  }), false);
+  assert.equal(
+    isMergeObservationCurrent({
+      initialPr: pr,
+      currentPr: { ...pr, base: { ...pr.base, ref: 'release' } },
+      mainSha,
+      currentMainSha: mainSha,
+    }),
+    false,
+  );
+  assert.equal(
+    isMergeObservationCurrent({
+      initialPr: pr,
+      currentPr: { ...pr, base: { ...pr.base, sha: 'c'.repeat(40) } },
+      mainSha,
+      currentMainSha: mainSha,
+    }),
+    false,
+  );
+  assert.equal(
+    isMergeObservationCurrent({
+      initialPr: pr,
+      currentPr: { ...pr, head: { ...pr.head, sha: 'c'.repeat(40) } },
+      mainSha,
+      currentMainSha: mainSha,
+    }),
+    false,
+  );
   assert.equal(isMergeObservationCurrent({ initialPr: pr, currentPr: pr, mainSha, currentMainSha: 'd'.repeat(40) }), false);
 });
 
@@ -50,16 +91,25 @@ test('queue mode drops only the main-base requirement; direct merge keeps it', (
   const moved = { initialPr: pr, currentPr: { ...pr, base: { ...pr.base, sha: 'c'.repeat(40) } }, mainSha, currentMainSha: 'd'.repeat(40) };
   assert.equal(isMergeObservationCurrent(moved), false);
   assert.equal(isMergeObservationCurrent({ ...moved, queue: true }), true);
-  assert.equal(isMergeObservationCurrent({ ...moved, queue: true, currentPr: { ...pr, head: { ...pr.head, sha: 'e'.repeat(40) } } }), false);
+  assert.equal(
+    isMergeObservationCurrent({ ...moved, queue: true, currentPr: { ...pr, head: { ...pr.head, sha: 'e'.repeat(40) } } }),
+    false,
+  );
 });
 
 test('merge readiness refuses a malformed main SHA and an invalid command line before any network use', () => {
   const pr = { state: 'open', base: { ref: 'main' }, head: { sha: 'c'.repeat(40) } };
-  assert.throws(() => assessMergeReadiness({ pr, mainSha: 'zz', mergeBase: 'zz', runs: [], workflowId: 1 }),
-    error => error.code === 'ERR_ASSERTION' && /^The input did not match the regular expression/u.test(error.message));
+  assert.throws(
+    () => assessMergeReadiness({ pr, mainSha: 'zz', mergeBase: 'zz', runs: [], workflowId: 1 }),
+    error => error.code === 'ERR_ASSERTION' && /^The input did not match the regular expression/u.test(error.message),
+  );
   const script = new URL('./merge-readiness.mjs', import.meta.url).pathname;
-  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 20000,
-    env: { PATH: process.env.PATH, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9' } });
+  const run = (...args) =>
+    spawnSync(process.execPath, [script, ...args], {
+      encoding: 'utf8',
+      timeout: 20000,
+      env: { PATH: process.env.PATH, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9' },
+    });
   for (const [args, expected] of [
     [[], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],
     [['abc'], /^Merge readiness unavailable: Usage: merge-readiness\.mjs PR_NUMBER \[--queue\]/u],

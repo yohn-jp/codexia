@@ -11,8 +11,7 @@ export function inRuntimeSourceScope(relative) {
 }
 
 function inGeneratedRuntimeScope(relative) {
-  return inRuntimeSourceScope(relative) ||
-    /^(?:packages\/[^/]+|modules\/[^/]+)\/dist\//u.test(relative);
+  return inRuntimeSourceScope(relative) || /^(?:packages\/[^/]+|modules\/[^/]+)\/dist\//u.test(relative);
 }
 
 function workspaceRelative(workspace, absolute) {
@@ -25,12 +24,25 @@ function workspaceRelative(workspace, absolute) {
 const MAX_GENERATED_SOURCE_LENGTH = 16 * 1024 * 1024;
 
 function remapSourceMap(entry, mapPath, sourceWorkspace, checkoutWorkspace) {
-  if (!entry || typeof entry !== 'object' || !entry.data || typeof entry.data !== 'object' || entry.data.version !== 3 ||
-      !Array.isArray(entry.data.sources) || entry.data.sources.some(source => typeof source !== 'string')) return null;
+  if (
+    !entry ||
+    typeof entry !== 'object' ||
+    !entry.data ||
+    typeof entry.data !== 'object' ||
+    entry.data.version !== 3 ||
+    !Array.isArray(entry.data.sources) ||
+    entry.data.sources.some(source => typeof source !== 'string')
+  )
+    return null;
   const lineLengths = entry.lineLengths;
-  if (!Array.isArray(lineLengths) || !lineLengths.length || lineLengths.length > MAX_GENERATED_SOURCE_LENGTH ||
-      lineLengths.some(length => !Number.isSafeInteger(length) || length < 0) ||
-      lineLengths.reduce((total, length) => total + length + 1, 0) > MAX_GENERATED_SOURCE_LENGTH) return null;
+  if (
+    !Array.isArray(lineLengths) ||
+    !lineLengths.length ||
+    lineLengths.length > MAX_GENERATED_SOURCE_LENGTH ||
+    lineLengths.some(length => !Number.isSafeInteger(length) || length < 0) ||
+    lineLengths.reduce((total, length) => total + length + 1, 0) > MAX_GENERATED_SOURCE_LENGTH
+  )
+    return null;
   const generatedRelative = workspaceRelative(sourceWorkspace, mapPath);
   if (!generatedRelative || !inGeneratedRuntimeScope(generatedRelative)) return null;
   const checkoutMapPath = path.join(checkoutWorkspace, ...generatedRelative.split('/'));
@@ -38,9 +50,14 @@ function remapSourceMap(entry, mapPath, sourceWorkspace, checkoutWorkspace) {
   if (entry.data.sourceRoot) {
     const declared = entry.data.sourceRoot;
     try {
-      sourceRoot = declared.startsWith('file:') ? fileURLToPath(declared)
-        : path.isAbsolute(declared) ? declared : path.resolve(sourceRoot, declared);
-    } catch { return null; }
+      sourceRoot = declared.startsWith('file:')
+        ? fileURLToPath(declared)
+        : path.isAbsolute(declared)
+          ? declared
+          : path.resolve(sourceRoot, declared);
+    } catch {
+      return null;
+    }
   }
   const sourceRootRelative = workspaceRelative(sourceWorkspace, sourceRoot);
   if (!sourceRootRelative) return null;
@@ -49,15 +66,20 @@ function remapSourceMap(entry, mapPath, sourceWorkspace, checkoutWorkspace) {
   for (const source of entry.data.sources) {
     let absolute;
     try {
-      absolute = source.startsWith('file:') ? fileURLToPath(source)
-        : path.isAbsolute(source) ? source : path.resolve(sourceRoot, source);
-    } catch { return null; }
+      absolute = source.startsWith('file:') ? fileURLToPath(source) : path.isAbsolute(source) ? source : path.resolve(sourceRoot, source);
+    } catch {
+      return null;
+    }
     const relative = workspaceRelative(sourceWorkspace, absolute);
     if (!relative || !inRuntimeSourceScope(relative)) return null;
     const checkoutSource = path.join(checkoutWorkspace, ...relative.split('/'));
     sources.push(path.relative(checkoutSourceRoot, checkoutSource).split(path.sep).join('/'));
   }
-  const data = { ...entry.data, sourceRoot: path.relative(path.dirname(checkoutMapPath), checkoutSourceRoot).split(path.sep).join('/'), sources };
+  const data = {
+    ...entry.data,
+    sourceRoot: path.relative(path.dirname(checkoutMapPath), checkoutSourceRoot).split(path.sep).join('/'),
+    sources,
+  };
   delete data.sourcesContent;
   if (!data.sourceRoot) delete data.sourceRoot;
   return { data, lineLengths };
@@ -69,11 +91,14 @@ export function remapRuntimeUrls(value, sourceWorkspace, checkoutWorkspace) {
   assert.ok(value && typeof value === 'object' && Array.isArray(value.result), 'V8 coverage JSON schema is invalid');
   const sourceMaps = {};
   const safeOriginalMaps = new Map();
-  const originalMaps = value['source-map-cache'] && typeof value['source-map-cache'] === 'object'
-    ? value['source-map-cache'] : {};
+  const originalMaps = value['source-map-cache'] && typeof value['source-map-cache'] === 'object' ? value['source-map-cache'] : {};
   for (const [url, entry] of Object.entries(originalMaps)) {
     let mapPath;
-    try { mapPath = fileURLToPath(url); } catch { continue; }
+    try {
+      mapPath = fileURLToPath(url);
+    } catch {
+      continue;
+    }
     const safeEntry = remapSourceMap(entry, mapPath, sourceWorkspace, checkoutWorkspace);
     if (safeEntry) {
       safeOriginalMaps.set(url, { mapPath, safeEntry });
@@ -83,7 +108,11 @@ export function remapRuntimeUrls(value, sourceWorkspace, checkoutWorkspace) {
   for (const script of value.result) {
     if (!script || typeof script.url !== 'string' || !Array.isArray(script.functions)) continue;
     let source;
-    try { source = fileURLToPath(script.url); } catch { continue; }
+    try {
+      source = fileURLToPath(script.url);
+    } catch {
+      continue;
+    }
     const relative = workspaceRelative(sourceWorkspace, source);
     if (!relative || !inGeneratedRuntimeScope(relative)) continue;
     const mapped = safeOriginalMaps.get(script.url);

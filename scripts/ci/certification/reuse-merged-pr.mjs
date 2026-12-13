@@ -1,22 +1,28 @@
 #!/usr/bin/env node
-// Read-only certification of a merged PR's source tree; never promote PR bytes here.
-import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
 import assert from 'node:assert/strict';
-import { CERTIFICATION_DEPENDENCIES, changedPaths } from '../impact/contract.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertExactSwiftWorkflowImpact, createVerificationPlan, validateVerificationPlan, planDigest, readSwiftWorkflowUnchanged } from '../impact/plan.mjs';
-import { assertPlanEvidence } from '../evidence/validation.mjs';
-import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
-import { selectLatestPlanArtifact, selectLatestEvidenceArtifacts, resolveProducerJobAttempts } from '../evidence/artifact-selection.mjs';
-import { isSkippedProfileBrowserPlaceholder, normalizeVerificationJobs } from '../evidence/job-name.mjs';
-import { downloadArtifact, extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
+// Read-only certification of a merged PR's source tree; never promote PR bytes here.
+import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { ALLOWED_SKIPPED_VERIFICATION_JOBS } from '../../release/components/policy.mjs';
-import { createGitHubProofClient } from '../evidence/proof-client.mjs';
+import { resolveProducerJobAttempts, selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
+import { downloadArtifact, extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
 import { assertTaskProducerInventory } from '../evidence/input-proof.mjs';
+import { isSkippedProfileBrowserPlaceholder, normalizeVerificationJobs } from '../evidence/job-name.mjs';
+import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
+import { createGitHubProofClient } from '../evidence/proof-client.mjs';
 import { isReadOnlyMergedTask } from '../evidence/task-inputs.mjs';
+import { assertPlanEvidence } from '../evidence/validation.mjs';
+import { CERTIFICATION_DEPENDENCIES, changedPaths } from '../impact/contract.mjs';
+import {
+  assertExactSwiftWorkflowImpact,
+  createVerificationPlan,
+  planDigest,
+  readSwiftWorkflowUnchanged,
+  validateVerificationPlan,
+} from '../impact/plan.mjs';
 
 const WORKFLOW = '.github/workflows/verify.yml';
 const FULL_MODEL_JOB = 'full-model-oci / Run pinned Full model lifecycle on rootless Podman';
@@ -89,8 +95,14 @@ function assertCertificationJob(jobs, run) {
 
 async function mergedPrNumber(run, candidate, repoId, request) {
   assert.ok(Array.isArray(run.pull_requests));
-  const associations = run.pull_requests.filter(pr => pr?.base?.ref === 'main' &&
-    pr.head?.sha === candidate.head && pr.base?.sha === candidate.base && sameRepo(pr.head?.repo, repoId) && sameRepo(pr.base?.repo, repoId));
+  const associations = run.pull_requests.filter(
+    pr =>
+      pr?.base?.ref === 'main' &&
+      pr.head?.sha === candidate.head &&
+      pr.base?.sha === candidate.base &&
+      sameRepo(pr.head?.repo, repoId) &&
+      sameRepo(pr.base?.repo, repoId),
+  );
   if (run.pull_requests.length > 0) {
     assert.equal(associations.length, 1, 'Missing or ambiguous PR association');
     assert.ok(positive(associations[0].number), 'Invalid associated PR number');
@@ -100,9 +112,15 @@ async function mergedPrNumber(run, candidate, repoId, request) {
   // Resolve the association from the actual merge commit instead, not a branch search.
   const pulls = await request.paginate('commits/' + candidate.sourceSha + '/pulls', {}, null);
   assert.ok(Array.isArray(pulls), 'Invalid merge PR association inventory');
-  const merged = pulls.filter(pr => pr?.merge_commit_sha === candidate.sourceSha &&
-    pr.head?.sha === candidate.head && pr.base?.ref === 'main' && pr.base?.sha === candidate.base &&
-    sameRepo(pr.head?.repo, repoId) && sameRepo(pr.base?.repo, repoId));
+  const merged = pulls.filter(
+    pr =>
+      pr?.merge_commit_sha === candidate.sourceSha &&
+      pr.head?.sha === candidate.head &&
+      pr.base?.ref === 'main' &&
+      pr.base?.sha === candidate.base &&
+      sameRepo(pr.head?.repo, repoId) &&
+      sameRepo(pr.base?.repo, repoId),
+  );
   assert.equal(merged.length, 1, 'Missing or ambiguous merge commit PR association');
   assert.ok(positive(merged[0].number), 'Invalid associated PR number');
   return merged[0].number;
@@ -165,8 +183,10 @@ export function assertQueuePlan(plan, candidate) {
 export function assertCompactNeeds(needs) {
   assert.deepEqual(Object.keys(needs).sort(), CERTIFICATION_DEPENDENCIES.toSorted(), 'Incomplete compact DAG outcomes');
   assert.equal(needs.plan.result, 'success');
-  assert.ok(CERTIFICATION_DEPENDENCIES.filter(name => name !== 'plan').every(name => needs[name].result === 'skipped'),
-    'Compact certification requires every expensive group to be skipped');
+  assert.ok(
+    CERTIFICATION_DEPENDENCIES.filter(name => name !== 'plan').every(name => needs[name].result === 'skipped'),
+    'Compact certification requires every expensive group to be skipped',
+  );
 }
 
 function assertFullModelJob(plan, jobs) {
@@ -188,19 +208,34 @@ function apiList(request, endpoint, key, parameters = {}) {
 function mainContext(repository, currentRun, sourceSha, workflowPath, event = 'push') {
   deploymentRepository(repository);
   assert.ok(positive(currentRun?.repository?.id) && positive(currentRun.repository.owner?.id) && positive(currentRun.workflow_id));
-  const context = { repository, repoId: currentRun.repository.id, repositoryId: currentRun.repository.id,
-    ownerId: currentRun.repository.owner.id, workflowId: currentRun.workflow_id, workflowPath };
+  const context = {
+    repository,
+    repoId: currentRun.repository.id,
+    repositoryId: currentRun.repository.id,
+    ownerId: currentRun.repository.owner.id,
+    workflowId: currentRun.workflow_id,
+    workflowPath,
+  };
   assertWorkflowRun(currentRun, context, sourceSha, event);
   if (event === 'push') assert.equal(currentRun.head_branch, 'main');
   return context;
 }
 
 async function exactPrRun({ context, candidate, request }) {
-  const runs = await apiList(request, 'actions/workflows/' + context.workflowId + '/runs', 'workflow_runs',
-    { head_sha: candidate.head, event: 'pull_request' });
-  const run = newest(runs.filter(value => value?.head_sha === candidate.head && value.event === 'pull_request' &&
-    value.workflow_id === context.workflowId && value.path === context.workflowPath &&
-    matchesRunRepository(value, context)));
+  const runs = await apiList(request, 'actions/workflows/' + context.workflowId + '/runs', 'workflow_runs', {
+    head_sha: candidate.head,
+    event: 'pull_request',
+  });
+  const run = newest(
+    runs.filter(
+      value =>
+        value?.head_sha === candidate.head &&
+        value.event === 'pull_request' &&
+        value.workflow_id === context.workflowId &&
+        value.path === context.workflowPath &&
+        matchesRunRepository(value, context),
+    ),
+  );
   assertWorkflowRun(run, context, candidate.head, 'pull_request');
   assert.ok(success(run), 'Latest PR verification is not successful');
   return run;
@@ -256,9 +291,15 @@ async function openQueuePrRun({ context, candidate, currentRun, request }) {
   assert.equal(run.head_branch, pr.head.ref, 'Workflow branch does not identify the queue PR head');
   assert.ok(Array.isArray(run.pull_requests), 'Invalid PR association inventory');
   if (run.pull_requests.length > 0) {
-    const matches = run.pull_requests.filter(item => item.number === prNumber &&
-      item.head?.sha === candidate.head && item.base?.sha === candidate.base && item.base?.ref === 'main' &&
-      sameRepo(item.head?.repo, context.repoId) && sameRepo(item.base?.repo, context.repoId));
+    const matches = run.pull_requests.filter(
+      item =>
+        item.number === prNumber &&
+        item.head?.sha === candidate.head &&
+        item.base?.sha === candidate.base &&
+        item.base?.ref === 'main' &&
+        sameRepo(item.head?.repo, context.repoId) &&
+        sameRepo(item.base?.repo, context.repoId),
+    );
     assert.equal(matches.length, 1, 'Missing or ambiguous queue PR association');
   }
   const jobs = await completedPrJobs(run, request, queueCreatedAt(currentRun));
@@ -269,16 +310,28 @@ function assertQueueCoverage(plan, candidate) {
   const input = { files: candidate.files, event: 'merge_group', sha: candidate.sourceSha, base: candidate.base };
   const queuePlan = createVerificationPlan({ ...input, swiftWorkflowUnchanged: readSwiftWorkflowUnchanged(input) || undefined });
   assertQueuePlan(queuePlan, candidate);
-  assert.ok(queuePlan.tasks.every(task => plan.tasks.includes(task)), 'PR proof does not cover every queue obligation');
+  assert.ok(
+    queuePlan.tasks.every(task => plan.tasks.includes(task)),
+    'PR proof does not cover every queue obligation',
+  );
 }
 
 /** The successful merge group Verify of this exact commit, or undefined when none exists (direct merge).
  * A run that exists but is unsuccessful, ambiguous or late is an error, never a silent fallback. */
 async function queueProofRun({ context, candidateSha, currentRun, request }) {
-  const runs = (await apiList(request, 'actions/workflows/' + context.workflowId + '/runs', 'workflow_runs',
-    { head_sha: candidateSha, event: 'merge_group' })).filter(value => value?.head_sha === candidateSha &&
-    value.event === 'merge_group' && value.workflow_id === context.workflowId && value.path === context.workflowPath &&
-    matchesRunRepository(value, context));
+  const runs = (
+    await apiList(request, 'actions/workflows/' + context.workflowId + '/runs', 'workflow_runs', {
+      head_sha: candidateSha,
+      event: 'merge_group',
+    })
+  ).filter(
+    value =>
+      value?.head_sha === candidateSha &&
+      value.event === 'merge_group' &&
+      value.workflow_id === context.workflowId &&
+      value.path === context.workflowPath &&
+      matchesRunRepository(value, context),
+  );
   if (runs.length === 0) return undefined;
   const run = newest(runs);
   assertWorkflowRun(run, context, candidateSha, 'merge_group');
@@ -302,7 +355,18 @@ function assertSuccessfulStep(job, name) {
 }
 
 /** Recheck the actual merged tree and the existing canonical PR evidence, using read-only API data. */
-export async function readReusableMainEvidence({ sourceSha, before, repository, currentRun, git, request, readArtifact, checkoutSha = sourceSha, allowAffected = false, allowQueue = false }) {
+export async function readReusableMainEvidence({
+  sourceSha,
+  before,
+  repository,
+  currentRun,
+  git,
+  request,
+  readArtifact,
+  checkoutSha = sourceSha,
+  allowAffected = false,
+  allowQueue = false,
+}) {
   const context = mainContext(repository, currentRun, sourceSha, WORKFLOW);
   // Opt-in only: release and coverage consumers keep requiring the exact PR proof.
   const queue = allowQueue ? await queueProofRun({ context, candidateSha: sourceSha, currentRun, request }) : undefined;
@@ -323,7 +387,7 @@ export async function readReusableMainEvidence({ sourceSha, before, repository, 
     }
   }
   const candidate = queue ? queueCandidate(sourceSha, before, git, checkoutSha) : mergeCandidate(sourceSha, before, git, checkoutSha);
-  const proof = queue ?? await mergedPrRun({ context, candidate, request });
+  const proof = queue ?? (await mergedPrRun({ context, candidate, request }));
   return readSourceEvidence({ candidate, proof, request, readArtifact, allowAffected, queue: Boolean(queue) });
 }
 
@@ -354,23 +418,44 @@ async function readSourceEvidence({ candidate, proof, request, readArtifact, all
   else assertCandidatePlan(plan, candidate, { allowAffected });
   assertFullModelJob(plan, jobs);
   const evidence = selectLatestEvidenceArtifacts(plan, artifacts, jobs, identity);
-  const selected = selectedArtifacts(inventory, evidence.map(item => item.id), identity, 'evidence');
+  const selected = selectedArtifacts(
+    inventory,
+    evidence.map(item => item.id),
+    identity,
+    'evidence',
+  );
   // Only digest-verified JSON is read. Never restore or execute code from a PR artifact.
   for (const item of selected) assertArtifactRunRepository(item, run);
   const reports = await Promise.all(selected.map(item => readArtifact(item, 'report.json')));
   assertPlanEvidence(plan, jobs, reports);
-  const producerJobs = await resolveProducerJobAttempts(jobs, run,
+  const producerJobs = await resolveProducerJobAttempts(
+    jobs,
+    run,
     (runId, attempt) => request.paginate('actions/runs/' + runId + '/attempts/' + attempt + '/jobs', {}, 'jobs'),
-    ['build-core', 'build-full']);
+    ['build-core', 'build-full'],
+  );
   assertProfileArtifactEvidence(plan, producerJobs, reports, artifacts, run.id);
-  if (plan.mode === 'full') for (const job of jobs.filter(job => job.conclusion === 'skipped')) {
-    assert.ok(ALLOWED_SKIPPED_VERIFICATION_JOBS.includes(job.name) || isSkippedProfileBrowserPlaceholder(job.name),
-      'Unexpected skipped PR job');
-  }
+  if (plan.mode === 'full')
+    for (const job of jobs.filter(job => job.conclusion === 'skipped')) {
+      assert.ok(
+        ALLOWED_SKIPPED_VERIFICATION_JOBS.includes(job.name) || isSkippedProfileBrowserPlaceholder(job.name),
+        'Unexpected skipped PR job',
+      );
+    }
   const receipt = {
-    version: 1, sourceSha, tree: candidate.tree, baseSha: candidate.base, headSha: proofSha,
-    prNumber, runId: run.id, attempt: run.run_attempt, mergedAt: mergedAt === null ? null : new Date(mergedAt).toISOString(), headRef,
-    ...(queue ? { proof: 'merge_group' } : {}), planDigest: planDigest(plan), mode: plan.mode,
+    version: 1,
+    sourceSha,
+    tree: candidate.tree,
+    baseSha: candidate.base,
+    headSha: proofSha,
+    prNumber,
+    runId: run.id,
+    attempt: run.run_attempt,
+    mergedAt: mergedAt === null ? null : new Date(mergedAt).toISOString(),
+    headRef,
+    ...(queue ? { proof: 'merge_group' } : {}),
+    planDigest: planDigest(plan),
+    mode: plan.mode,
     planArtifact: { id: selectedPlan.id, digest: selectedPlan.digest },
     evidence: selected.map(item => ({ id: item.id, digest: item.digest })),
   };
@@ -385,14 +470,19 @@ export function selectMergedTaskReuse(evidence, readOnly = task => isReadOnlyMer
   const proofs = [];
   for (const report of reports) {
     const job = jobs.find(item => item.name === report.group);
-    if (job?.conclusion !== 'success' || job.run_attempt !== receipt.attempt ||
-        report.workflowRunId !== receipt.runId || report.workflowAttempt !== receipt.attempt) continue;
+    if (
+      job?.conclusion !== 'success' ||
+      job.run_attempt !== receipt.attempt ||
+      report.workflowRunId !== receipt.runId ||
+      report.workflowAttempt !== receipt.attempt
+    )
+      continue;
     try {
       assertTaskProducerInventory({ plan, report, inventory: report.producerInventory });
       for (const result of report.results) {
         const proof = result.inputProof;
-        if (result.status === 'passed' && proof?.mode === 'task-execution' &&
-            proof.reusedFrom === undefined && readOnly(result.task)) proofs.push(proof);
+        if (result.status === 'passed' && proof?.mode === 'task-execution' && proof.reusedFrom === undefined && readOnly(result.task))
+          proofs.push(proof);
       }
     } catch {
       // Missing or malformed producer evidence never authorizes reuse.
@@ -410,12 +500,19 @@ export async function verifyReusableMainProof(options) {
 export const DEDICATED_PROOFS = Object.freeze({
   '.github/workflows/ansible-host.yml': {
     job: 'Verify real Ubuntu rootless host convergence',
-    steps: ['Install supported Ansible control environment', 'Exercise host stage twice and run Quadlet with Actions-only environment isolation'],
+    steps: [
+      'Install supported Ansible control environment',
+      'Exercise host stage twice and run Quadlet with Actions-only environment isolation',
+    ],
   },
   '.github/workflows/ansible-base-secrets.yml': {
     job: 'Verify rootless Podman, PostgreSQL, and the publication gate',
-    steps: ['Prepare disposable runtime', 'Check PostgreSQL volume layout',
-      'Exercise rootless convergence through a separate bootstrap account', 'Remove the disposable fixture user even after test failure'],
+    steps: [
+      'Prepare disposable runtime',
+      'Check PostgreSQL volume layout',
+      'Exercise rootless convergence through a separate bootstrap account',
+      'Remove the disposable fixture user even after test failure',
+    ],
   },
   '.github/workflows/push-backup.yml': {
     job: 'Verify push backup locks, writer quiescence and interrupted deployment recovery',
@@ -427,9 +524,13 @@ export const DEDICATED_PROOFS = Object.freeze({
   },
   '.github/workflows/full-model-oci-acceptance.yml': {
     job: FULL_MODEL_JOB,
-    steps: ['Install a disposable rootless OCI runtime', 'Write the pinned real model file manifest',
-      'Expose the pinned tokenizer at the configured local model path', 'Fail on missing or altered model cache files',
-      'Run the real Full model OCI lifecycle acceptance'],
+    steps: [
+      'Install a disposable rootless OCI runtime',
+      'Write the pinned real model file manifest',
+      'Expose the pinned tokenizer at the configured local model path',
+      'Fail on missing or altered model cache files',
+      'Run the real Full model OCI lifecycle acceptance',
+    ],
   },
 });
 
@@ -456,14 +557,32 @@ export async function verifyReusableDedicatedProof({ sourceSha, before, reposito
   assert.ok(success(job) && positive(job.id), 'Dedicated PR proof did not succeed');
   assert.equal(job.run_attempt, run.run_attempt, 'Dedicated proof is not from latest attempt');
   for (const step of definition.steps) assertSuccessfulStep(job, step);
-  return { version: 1, sourceSha, tree: candidate.tree, baseSha: candidate.base, headSha: candidate.head,
-    prNumber, workflowPath, proofWorkflowPath: context.workflowPath, runId: run.id, attempt: run.run_attempt, jobId: job.id };
+  return {
+    version: 1,
+    sourceSha,
+    tree: candidate.tree,
+    baseSha: candidate.base,
+    headSha: candidate.head,
+    prNumber,
+    workflowPath,
+    proofWorkflowPath: context.workflowPath,
+    runId: run.id,
+    attempt: run.run_attempt,
+    jobId: job.id,
+  };
 }
 
 async function main() {
   const [command] = process.argv.slice(2);
-  const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sourceSha, GITHUB_RUN_ID: runId, GH_TOKEN: token,
-    GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_EVENT_PATH: eventPath } = process.env;
+  const {
+    GITHUB_REPOSITORY: repository,
+    GITHUB_SHA: sourceSha,
+    GITHUB_RUN_ID: runId,
+    GH_TOKEN: token,
+    GITHUB_EVENT_NAME: event,
+    GITHUB_REF: ref,
+    GITHUB_EVENT_PATH: eventPath,
+  } = process.env;
   assert.ok(['plan', 'certify', 'dedicated'].includes(command));
   const isQueue = event === 'merge_group';
   if (isQueue) {
@@ -496,10 +615,24 @@ async function main() {
     assert.equal(String(currentRun.id), runId);
     assert.ok(matchesRunRepository(currentRun, context), 'Verify repository mismatch');
     if (isQueue) assert.equal('refs/heads/' + currentRun.head_branch, ref, 'Queue run ref mismatch');
-    const verify = isQueue ? readReusableQueueEvidence : command === 'dedicated' ? verifyReusableDedicatedProof : command === 'plan' ? readReusableMainEvidence : verifyReusableMainProof;
-    return verify({ sourceSha, before: isQueue ? payload.merge_group.base_sha : payload.before, repository, currentRun, request, allowAffected: command === 'plan' && !isQueue, allowQueue: command !== 'dedicated',
+    const verify = isQueue
+      ? readReusableQueueEvidence
+      : command === 'dedicated'
+        ? verifyReusableDedicatedProof
+        : command === 'plan'
+          ? readReusableMainEvidence
+          : verifyReusableMainProof;
+    return verify({
+      sourceSha,
+      before: isQueue ? payload.merge_group.base_sha : payload.before,
+      repository,
+      currentRun,
+      request,
+      allowAffected: command === 'plan' && !isQueue,
+      allowQueue: command !== 'dedicated',
       git: args => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15000 }),
-      readArtifact: async (artifact, filename) => JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, repository, token), filename)),
+      readArtifact: async (artifact, filename) =>
+        JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, repository, token), filename)),
     });
   };
   if (command === 'plan' || command === 'dedicated') {
@@ -521,18 +654,31 @@ async function main() {
       await appendFile(process.env.GITHUB_OUTPUT, 'eligible=true\n');
       const message = 'Eligible PR proof revalidated for exact ' + (isQueue ? 'queue' : 'main') + ' source ' + sourceSha;
       console.log(message);
-      if (command === 'dedicated' && process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
-        message + '; independent verification reused for exact main source ' + sourceSha + '.\n');
+      if (command === 'dedicated' && process.env.GITHUB_STEP_SUMMARY)
+        await appendFile(
+          process.env.GITHUB_STEP_SUMMARY,
+          message + '; independent verification reused for exact main source ' + sourceSha + '.\n',
+        );
     } catch (error) {
       // A missing, incompatible or unavailable proof is a request for full execution, not success.
-      console.log('Source proof unavailable; execute full graph: ' + String(error.message).replace(/[\r\n]/gu, ' ').slice(0, 300));
+      console.log(
+        'Source proof unavailable; execute full graph: ' +
+          String(error.message)
+            .replace(/[\r\n]/gu, ' ')
+            .slice(0, 300),
+      );
       await appendFile(process.env.GITHUB_OUTPUT, 'eligible=false\n');
     }
     return;
   }
   assertCompactNeeds(JSON.parse(process.env.CODEXIA_REQUIRED_RESULTS ?? 'null'));
   await resolve();
-  const message = 'Certified exact ' + (isQueue ? 'queue' : 'main') + ' source ' + sourceSha + ' from a freshly revalidated PR proof. No release artifact promoted.';
+  const message =
+    'Certified exact ' +
+    (isQueue ? 'queue' : 'main') +
+    ' source ' +
+    sourceSha +
+    ' from a freshly revalidated PR proof. No release artifact promoted.';
   console.log(message);
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, message + '\n');
 }

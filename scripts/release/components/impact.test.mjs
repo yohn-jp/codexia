@@ -47,7 +47,8 @@ test('test-only changes do not request runtime component release builds', () => 
     ['backend', 'packages/persistence-postgres/src/domain/tests/fixture.ts'],
     ['frontend', 'app/src/editor/test/fixture.ts'],
     ['frontend', 'modules/story/src/domain/tests/fixture.ts'],
-  ]) assert.equal(componentReleaseAffected(component, [file]), true, `${component}: ${file}`);
+  ])
+    assert.equal(componentReleaseAffected(component, [file]), true, `${component}: ${file}`);
   for (const [component, file] of [
     ['backend', 'packages/api/src/server.ts'],
     ['backend', 'modules/mcp/src/tools.ts'],
@@ -55,11 +56,16 @@ test('test-only changes do not request runtime component release builds', () => 
     ['frontend', 'app/src/api.ts'],
     ['frontend', 'modules/story/src/browser.tsx'],
     ['frontend', 'packages/core/src/index.ts'],
-  ]) assert.equal(componentReleaseAffected(component, [file]), true, `${component}: ${file}`);
-  assert.equal(componentReleaseAffected('backend', [
-    'packages/http-contract/test/fastify-persistence-registration.test.ts',
-    'packages/api/src/server.ts',
-  ]), true, 'runtime source must dominate test-only exclusions across files');
+  ])
+    assert.equal(componentReleaseAffected(component, [file]), true, `${component}: ${file}`);
+  assert.equal(
+    componentReleaseAffected('backend', [
+      'packages/http-contract/test/fastify-persistence-registration.test.ts',
+      'packages/api/src/server.ts',
+    ]),
+    true,
+    'runtime source must dominate test-only exclusions across files',
+  );
 });
 test('lifecycle-only changes do not request a backend production release', () => {
   for (const path of [
@@ -87,7 +93,8 @@ test('UX projection changes do not select frontend or backend production release
       'scripts/ux-simulator/compare/browser.mjs',
       'scripts/audit/ux-artifact.mjs',
       'docs/design/UX-SIMULATOR-CONTRACT.sdoc',
-    ]) assert.equal(componentReleaseAffected(component, [path]), false, `${component}: ${path}`);
+    ])
+      assert.equal(componentReleaseAffected(component, [path]), false, `${component}: ${path}`);
   }
 });
 test('malformed release impact input cannot suppress release verification', () => {

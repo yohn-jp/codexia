@@ -44,8 +44,13 @@ function render() {
     id.replaceChildren(link);
     const location = item.most_recent_instance?.location;
     const position = location?.path ? location.path + (location.start_line ? ':' + location.start_line : '') : '—';
-    row.append(id, cell(item.state), cell(item.rule?.security_severity_level ?? item.rule?.severity),
-      cell((item.tool?.name ?? 'Unknown') + ' / ' + (item.rule?.id ?? 'Unknown')), cell(position));
+    row.append(
+      id,
+      cell(item.state),
+      cell(item.rule?.security_severity_level ?? item.rule?.severity),
+      cell((item.tool?.name ?? 'Unknown') + ' / ' + (item.rule?.id ?? 'Unknown')),
+      cell(position),
+    );
     fragment.append(row);
   }
   if (!items.length) {
@@ -56,8 +61,13 @@ function render() {
     fragment.append(row);
   }
   table.append(fragment);
-  coverage.textContent = items.length + '件取得 · 表示 ' + Math.min(items.length, 100) + '件 · ' +
-    report.observedAt + ' · refs/heads/main · GitHub API の全ページ取得済み';
+  coverage.textContent =
+    items.length +
+    '件取得 · 表示 ' +
+    Math.min(items.length, 100) +
+    '件 · ' +
+    report.observedAt +
+    ' · refs/heads/main · GitHub API の全ページ取得済み';
   status.textContent = '取得に成功しました。権限のある利用者のみローカルへ保存してください。';
   status.dataset.state = 'success';
   jsonButton.disabled = false;

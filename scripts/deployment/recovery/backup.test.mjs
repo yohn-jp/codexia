@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, link, mkdir, mkdtemp, readFile, readlink, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -24,7 +24,8 @@ async function createFixture() {
   await writeFile(lockFile, '');
   const commands = {
     age: '#!/bin/sh\nexit 0\n',
-    findmnt: '#!/bin/sh\nfor format do :; done\ncase "$format" in ID) printf 123;; FSTYPE) printf nfs;; SOURCE) printf 192.0.2.55:/backup;; *) exit 2;; esac\n',
+    findmnt:
+      '#!/bin/sh\nfor format do :; done\ncase "$format" in ID) printf 123;; FSTYPE) printf nfs;; SOURCE) printf 192.0.2.55:/backup;; *) exit 2;; esac\n',
     getent: '#!/bin/sh\nprintf "192.0.2.55 STREAM backup.example 192.0.2.55\\n"\n',
     ip: '#!/bin/sh\nprintf "2: lo inet 127.0.0.1/8 scope host lo\\n"\n',
     podman: '#!/bin/sh\nexit 1\n',
@@ -59,7 +60,9 @@ function invokeBackup(fixture, { apiState, connectorState, gateState, approved =
     fixture.backupDestination,
     'age1pushfixture',
     ...(approved ? ['--approved', '--lock-file', lockFile, '--lock-fd', '9'] : []),
-  ].map(shellQuote).join(' ');
+  ]
+    .map(shellQuote)
+    .join(' ');
   const command = `exec 9>${shellQuote(lockFile)}; flock --exclusive --nonblock 9; exec ${args} 9>&9`;
   return spawnSync('bash', ['-c', command], {
     encoding: 'utf8',
@@ -88,22 +91,28 @@ test('mounted backup extraction preserves the canonical tree and only falls back
   await writeFile(path.join(app, 'package'), 'fixture content', { mode: 0o644 });
   await link(path.join(app, 'package'), path.join(app, 'hardlink'));
   await symlink('package', path.join(app, 'symlink'));
-  await writeFile(path.join(fixture.bin, 'podman'), [
-    '#!/bin/sh',
-    'echo "$1 ${2:-}" >> "$TRACE"',
-    'case "$1 $2" in',
-    '  "unshare bash") shift; exec "$@" ;;',
-    '  "image mount")',
-    '    case "$FAULT" in unsupported) echo "mount: operation not supported" >&2; exit 125;; denied) echo "mount: permission denied" >&2; exit 125;; esac',
-    '    printf "%s\\n" "$IMAGE_ROOT" ;;',
-    '  "image unmount") test "$FAULT" != unmount ;;',
-    '  "run --rm") tar -cf - -C "$IMAGE_ROOT" app -C "$IMAGE_ROOT/usr/local" bin/node ;;',
-    '  *) exit 2 ;;', 'esac', '',
-  ].join('\n'));
-  await writeFile(path.join(fixture.bin, 'tar'), [
-    '#!/bin/sh', '/usr/bin/tar "$@" || exit $?',
-    'if [ "$FAULT" = archive ] && [ "$1" = -cf ]; then exit 2; fi', '',
-  ].join('\n'), { mode: 0o700 });
+  await writeFile(
+    path.join(fixture.bin, 'podman'),
+    [
+      '#!/bin/sh',
+      'echo "$1 ${2:-}" >> "$TRACE"',
+      'case "$1 $2" in',
+      '  "unshare bash") shift; exec "$@" ;;',
+      '  "image mount")',
+      '    case "$FAULT" in unsupported) echo "mount: operation not supported" >&2; exit 125;; denied) echo "mount: permission denied" >&2; exit 125;; esac',
+      '    printf "%s\\n" "$IMAGE_ROOT" ;;',
+      '  "image unmount") test "$FAULT" != unmount ;;',
+      '  "run --rm") tar -cf - -C "$IMAGE_ROOT" app -C "$IMAGE_ROOT/usr/local" bin/node ;;',
+      '  *) exit 2 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
+  await writeFile(
+    path.join(fixture.bin, 'tar'),
+    ['#!/bin/sh', '/usr/bin/tar "$@" || exit $?', 'if [ "$FAULT" = archive ] && [ "$1" = -cf ]; then exit 2; fi', ''].join('\n'),
+    { mode: 0o700 },
+  );
   const script = path.join(root, 'deploy/ansible/backup-extract-runtime.sh');
   const digest = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'a'.repeat(64);
   for (const fault of ['none', 'unsupported', 'denied', 'archive', 'unmount', 'symlink-directory']) {
@@ -115,9 +124,16 @@ test('mounted backup extraction preserves the canonical tree and only falls back
       await symlink(redirected, localBin);
     }
     const trace = path.join(fixture.directory, fault + '.log');
-    const result = spawnSync('bash', [script, digest, target], { encoding: 'utf8', env: {
-      ...process.env, PATH: fixture.bin + ':' + process.env.PATH, IMAGE_ROOT: imageRoot, TRACE: trace, FAULT: fault,
-    } });
+    const result = spawnSync('bash', [script, digest, target], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: fixture.bin + ':' + process.env.PATH,
+        IMAGE_ROOT: imageRoot,
+        TRACE: trace,
+        FAULT: fault,
+      },
+    });
     const calls = (await readFile(trace, 'utf8')).trim().split('\n');
     const succeeded = fault === 'none' || fault === 'unsupported';
     assert.equal(result.status === 0, succeeded, `${fault}: ${result.stderr}`);
@@ -146,7 +162,10 @@ test('a stopped enabled backup executor resumes before and after the release sym
   const shell = /^  ansible\.builtin\.shell: \|\n((?: {4}[^\n]*\n|\n)+)/mu.exec(playbook)?.[1];
   assert.ok(shell, 'The backup release task must provide its Bash program');
   const extractor = await readFile(path.join(root, 'deploy/ansible/backup-extract-runtime.sh'), 'utf8');
-  const installer = shell.replace(/^ {4}/gmu, '').replaceAll('{% raw %}', '').replaceAll('{% endraw %}', '')
+  const installer = shell
+    .replace(/^ {4}/gmu, '')
+    .replaceAll('{% raw %}', '')
+    .replaceAll('{% endraw %}', '')
     .replace("{{ lookup('ansible.builtin.file', playbook_dir + '/backup-extract-runtime.sh') }}", () => extractor);
   const digest = 'a'.repeat(64);
   const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'b'.repeat(40) };
@@ -165,29 +184,42 @@ test('a stopped enabled backup executor resumes before and after the release sym
   await writeFile(path.join(app, 'update-identity.json'), JSON.stringify(identity));
   for (const file of ['backup-console-control.js', 'backup-console-executor.js']) await writeFile(path.join(dist, file), 'export {};\n');
   await writeFile(path.join(localBin, 'codexia-backup-control'), '#!/bin/sh\n[ "$1" = recover ]\n', { mode: 0o700 });
-  await writeFile(path.join(fixture.bin, 'podman'), [
-    '#!/bin/sh', 'case "$*" in',
-    '  "image inspect"*) printf "sha256:%s\\n" "$FIXTURE_DIGEST";;',
-    '  unshare*) shift; exec "$@";;',
-    '  "image mount"*) echo "mount: operation not supported" >&2; exit 125;;',
-    '  "inspect --type container"*) printf "true healthy sha256:%s\\n" "$FIXTURE_DIGEST";;',
-    '  "secret inspect"*) printf "%064d\\n" 1;;',
-    '  run*) tar -cf - -C "$FIXTURE_PACKAGE" app bin; exit "$FIXTURE_EXTRACT_RC";;',
-    '  *) exit 2;;', 'esac', '',
-  ].join('\n'));
+  await writeFile(
+    path.join(fixture.bin, 'podman'),
+    [
+      '#!/bin/sh',
+      'case "$*" in',
+      '  "image inspect"*) printf "sha256:%s\\n" "$FIXTURE_DIGEST";;',
+      '  unshare*) shift; exec "$@";;',
+      '  "image mount"*) echo "mount: operation not supported" >&2; exit 125;;',
+      '  "inspect --type container"*) printf "true healthy sha256:%s\\n" "$FIXTURE_DIGEST";;',
+      '  "secret inspect"*) printf "%064d\\n" 1;;',
+      '  run*) tar -cf - -C "$FIXTURE_PACKAGE" app bin; exit "$FIXTURE_EXTRACT_RC";;',
+      '  *) exit 2;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
   await writeFile(path.join(fixture.bin, 'psql'), '#!/bin/sh\nprintf "%s\\n" "$FIXTURE_JOURNAL_READY"\n', { mode: 0o700 });
-  await writeFile(path.join(fixture.bin, 'systemctl'), [
-    '#!/bin/sh', 'shift', 'case "$1:$*" in',
-    '  show:*UnitFileState*) printf "%s\\n" "$FIXTURE_WORKER_ENABLED";;',
-    '  show:*ActiveState*) cat "$FIXTURE_WORKER_STATE";;',
-    '  is-enabled:*) printf "%s\\n" "$FIXTURE_WORKER_ENABLED";;',
-    '  stop:*) echo inactive > "$FIXTURE_WORKER_STATE";;',
-    '  start:*)',
-    '    test "$(readlink "$FIXTURE_CURRENT")" != "$FIXTURE_FAIL_RELEASE" || exit 1',
-    '    echo active > "$FIXTURE_WORKER_STATE";;',
-    '  is-active:*) grep -qx active "$FIXTURE_WORKER_STATE";;',
-    '  *) exit 2;;', 'esac', '',
-  ].join('\n'));
+  await writeFile(
+    path.join(fixture.bin, 'systemctl'),
+    [
+      '#!/bin/sh',
+      'shift',
+      'case "$1:$*" in',
+      '  show:*UnitFileState*) printf "%s\\n" "$FIXTURE_WORKER_ENABLED";;',
+      '  show:*ActiveState*) cat "$FIXTURE_WORKER_STATE";;',
+      '  is-enabled:*) printf "%s\\n" "$FIXTURE_WORKER_ENABLED";;',
+      '  stop:*) echo inactive > "$FIXTURE_WORKER_STATE";;',
+      '  start:*)',
+      '    test "$(readlink "$FIXTURE_CURRENT")" != "$FIXTURE_FAIL_RELEASE" || exit 1',
+      '    echo active > "$FIXTURE_WORKER_STATE";;',
+      '  is-active:*) grep -qx active "$FIXTURE_WORKER_STATE";;',
+      '  *) exit 2;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
   const workerState = path.join(fixture.directory, 'worker-state');
   const cases = [
     { selected: previous, active: 'active', enabled: 'enabled', journalReady: 't', expected: 'active', success: true },
@@ -197,7 +229,15 @@ test('a stopped enabled backup executor resumes before and after the release sym
     { selected: release, active: 'inactive', enabled: 'disabled', journalReady: 't', expected: 'inactive', success: true },
     { selected: release, active: 'inactive', enabled: 'masked', journalReady: 't', expected: 'inactive', success: true },
     { selected: release, active: 'inactive', enabled: 'enabled', journalReady: 'f', expected: 'inactive', success: false },
-    { selected: previous, active: 'inactive', enabled: 'enabled', journalReady: 't', expected: 'active', success: false, failRelease: release },
+    {
+      selected: previous,
+      active: 'inactive',
+      enabled: 'enabled',
+      journalReady: 't',
+      expected: 'active',
+      success: false,
+      failRelease: release,
+    },
   ];
   const timings = path.join(fixture.stateDir, 'backup-release.timings');
   for (const { selected, active, enabled, journalReady, expected, success, failRelease = '' } of cases) {
@@ -205,13 +245,24 @@ test('a stopped enabled backup executor resumes before and after the release sym
     await rm(current, { force: true });
     await symlink(selected, current);
     await writeFile(workerState, active + '\n');
-    const result = spawnSync('bash', ['-c', installer], { encoding: 'utf8', env: {
-      ...process.env, HOME: fixture.home, PATH: `${fixture.bin}:${process.env.PATH}`,
-      BACKUP_IMAGE: JSON.parse(record).image, BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
-      BACKUP_PROFILE: 'true', BACKUP_RESUME_ENABLED: 'true', FIXTURE_DIGEST: digest, FIXTURE_WORKER_ENABLED: enabled,
-      FIXTURE_WORKER_STATE: workerState, FIXTURE_JOURNAL_READY: journalReady,
-      FIXTURE_CURRENT: current, FIXTURE_FAIL_RELEASE: failRelease,
-    } });
+    const result = spawnSync('bash', ['-c', installer], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: fixture.home,
+        PATH: `${fixture.bin}:${process.env.PATH}`,
+        BACKUP_IMAGE: JSON.parse(record).image,
+        BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
+        BACKUP_PROFILE: 'true',
+        BACKUP_RESUME_ENABLED: 'true',
+        FIXTURE_DIGEST: digest,
+        FIXTURE_WORKER_ENABLED: enabled,
+        FIXTURE_WORKER_STATE: workerState,
+        FIXTURE_JOURNAL_READY: journalReady,
+        FIXTURE_CURRENT: current,
+        FIXTURE_FAIL_RELEASE: failRelease,
+      },
+    });
     assert.equal(result.status === 0, success, `${enabled}/${active}/${journalReady}: ${result.stderr}`);
     assert.equal((await readFile(workerState, 'utf8')).trim(), expected, `${enabled}/${active}/${journalReady}`);
     assert.equal(await readlink(current), failRelease ? previous : release);
@@ -232,13 +283,24 @@ test('a stopped enabled backup executor resumes before and after the release sym
   await symlink(previous, current);
   for (const extractionCode of [125, 0]) {
     await rm(timings, { force: true });
-    const result = spawnSync('bash', ['-c', installer], { encoding: 'utf8', env: {
-      ...process.env, HOME: fixture.home, PATH: `${fixture.bin}:${process.env.PATH}`,
-      BACKUP_IMAGE: JSON.parse(record).image, BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
-      BACKUP_PROFILE: 'true', BACKUP_RESUME_ENABLED: 'false', FIXTURE_DIGEST: digest,
-      FIXTURE_WORKER_STATE: workerState, FIXTURE_JOURNAL_READY: 't', FIXTURE_CURRENT: current,
-      FIXTURE_PACKAGE: packaged, FIXTURE_EXTRACT_RC: String(extractionCode),
-    } });
+    const result = spawnSync('bash', ['-c', installer], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: fixture.home,
+        PATH: `${fixture.bin}:${process.env.PATH}`,
+        BACKUP_IMAGE: JSON.parse(record).image,
+        BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
+        BACKUP_PROFILE: 'true',
+        BACKUP_RESUME_ENABLED: 'false',
+        FIXTURE_DIGEST: digest,
+        FIXTURE_WORKER_STATE: workerState,
+        FIXTURE_JOURNAL_READY: 't',
+        FIXTURE_CURRENT: current,
+        FIXTURE_PACKAGE: packaged,
+        FIXTURE_EXTRACT_RC: String(extractionCode),
+      },
+    });
     assert.equal(result.status, extractionCode, result.stderr);
     assert.match(await readFile(timings, 'utf8'), /^extract_release [0-9]+\.[0-9]{3}$/mu);
     assert.equal(await readlink(current), extractionCode ? previous : release);
@@ -249,28 +311,42 @@ test('a stopped enabled backup executor resumes before and after the release sym
 test('restored target fingerprints are read-only and require quiescence under the inherited lock', async t => {
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
-  await writeFile(path.join(fixture.bin, 'podman'), [
-    '#!/bin/sh',
-    'case "$*" in',
-    '  "container exists codexia-api") exit 1;;',
-    '  "secret inspect"*) printf "%064d\\n" 1;;',
-    '  *) exit 2;;',
-    'esac',
-  ].join('\n') + '\n');
+  await writeFile(
+    path.join(fixture.bin, 'podman'),
+    [
+      '#!/bin/sh',
+      'case "$*" in',
+      '  "container exists codexia-api") exit 1;;',
+      '  "secret inspect"*) printf "%064d\\n" 1;;',
+      '  *) exit 2;;',
+      'esac',
+    ].join('\n') + '\n',
+  );
   await writeFile(path.join(fixture.bin, 'psql'), '#!/bin/sh\ncat >/dev/null; printf "restored database\\n"\n', { mode: 0o700 });
-  const command = [backupProgram, 'fingerprint-restored-target', '--lock-file', fixture.lockFile,
-    '--lock-fd', '9'].map(shellQuote).join(' ');
+  const command = [backupProgram, 'fingerprint-restored-target', '--lock-file', fixture.lockFile, '--lock-fd', '9']
+    .map(shellQuote)
+    .join(' ');
   const lock = 'exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ';
-  const invoke = (line, { apiState = 'inactive', gateState = 'closed' } = {}) => spawnSync('bash', ['-c', line], {
-    encoding: 'utf8', env: { ...process.env, CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
-      PATH: fixture.bin + ':' + process.env.PATH, CODEXIA_TEST_API_STATE: apiState, CODEXIA_TEST_GATE_STATE: gateState },
-  });
+  const invoke = (line, { apiState = 'inactive', gateState = 'closed' } = {}) =>
+    spawnSync('bash', ['-c', line], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
+        PATH: fixture.bin + ':' + process.env.PATH,
+        CODEXIA_TEST_API_STATE: apiState,
+        CODEXIA_TEST_GATE_STATE: gateState,
+      },
+    });
   assert.match(invoke(command).stderr, /lock descriptor was not inherited/u);
   assert.match(invoke(lock + command, { apiState: 'active' }).stderr, /API service to be inactive/u);
   assert.match(invoke(lock + command, { gateState: 'open' }).stderr, /product publication gate to be closed/u);
   const verified = invoke(lock + command);
   assert.equal(verified.status, 0, verified.stderr);
-  const sha = content => createHash('sha256').update(content + '\n').digest('hex');
+  const sha = content =>
+    createHash('sha256')
+      .update(content + '\n')
+      .digest('hex');
   assert.deepEqual(JSON.parse(verified.stdout), {
     databaseFingerprint: sha('restored database'),
   });
@@ -295,30 +371,38 @@ test('update backup uses the private executor settings and inherited deployment 
   await symlink(process.execPath, path.join(nodeBin, 'node'));
   await mkdir(path.dirname(entrypoint), { recursive: true });
   await writeFile(entrypoint, 'throw new Error("Unexpected control command");\n');
-  await writeFile(settings, [
-    'CODEXIA_BACKUP_DESTINATION=' + fixture.backupDestination,
-    'CODEXIA_BACKUP_AGE_RECIPIENT=age1private',
-  ].join('\n') + '\n', { mode: 0o600 });
-  await writeFile(path.join(localBin, 'codexia-backup'), [
-    '#!/bin/bash',
-    'set -eu',
-    'case "$1" in',
-    '  validate-destination) [[ "$2" == ' + shellQuote(fixture.backupDestination) + ' ]];;',
-    '  backup-locked)',
-    '    [[ "$2" == ' + shellQuote(fixture.backupDestination) + ' && "$3" == age1private ]]',
-    '    [[ "$4 $5 $6 $7 $8" == ' + shellQuote('--approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
-    '    test -e /proc/self/fd/9 || exit 1',
-    '    flock --exclusive --nonblock 9',
-    '    [[ "${10}" == *-' + runId + ' ]]',
-    '    printf "Encrypted backup committed: %s/%s\nPublished checksum manifest sha256: %s\n" "$2" "${10}" ' + digest,
-    '    ;;',
-    '  validate-artifact) printf "%s\n" ' + digest + ';;',
-    '  *) exit 2;;',
-    'esac',
-  ].join('\n') + '\n', { mode: 0o700 });
+  await writeFile(
+    settings,
+    ['CODEXIA_BACKUP_DESTINATION=' + fixture.backupDestination, 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n') + '\n',
+    { mode: 0o600 },
+  );
+  await writeFile(
+    path.join(localBin, 'codexia-backup'),
+    [
+      '#!/bin/bash',
+      'set -eu',
+      'case "$1" in',
+      '  validate-destination) [[ "$2" == ' + shellQuote(fixture.backupDestination) + ' ]];;',
+      '  backup-locked)',
+      '    [[ "$2" == ' + shellQuote(fixture.backupDestination) + ' && "$3" == age1private ]]',
+      '    [[ "$4 $5 $6 $7 $8" == ' + shellQuote('--approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
+      '    test -e /proc/self/fd/9 || exit 1',
+      '    flock --exclusive --nonblock 9',
+      '    [[ "${10}" == *-' + runId + ' ]]',
+      '    printf "Encrypted backup committed: %s/%s\nPublished checksum manifest sha256: %s\n" "$2" "${10}" ' + digest,
+      '    ;;',
+      '  validate-artifact) printf "%s\n" ' + digest + ';;',
+      '  *) exit 2;;',
+      'esac',
+    ].join('\n') + '\n',
+    { mode: 0o700 },
+  );
   const env = {
-    ...process.env, HOME: fixture.home, PATH: fixture.bin + ':' + process.env.PATH,
-    CODEXIA_BACKUP_DESTINATION: '/untrusted', CODEXIA_BACKUP_AGE_RECIPIENT: 'age1untrusted',
+    ...process.env,
+    HOME: fixture.home,
+    PATH: fixture.bin + ':' + process.env.PATH,
+    CODEXIA_BACKUP_DESTINATION: '/untrusted',
+    CODEXIA_BACKUP_AGE_RECIPIENT: 'age1untrusted',
   };
   const invoke = command => spawnSync('bash', ['-c', command], { encoding: 'utf8', env });
   const launcher = shellQuote(backupControl);
@@ -349,10 +433,14 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   const localBin = path.join(fixture.home, '.local/bin');
   const launcher = path.join(fixture.bin, 'run-backup-fixture');
   await mkdir(localBin, { recursive: true });
-  await writeFile(path.join(fixture.stateDir, 'deployed-release.json'), JSON.stringify({
-    image: 'ghcr.io/isolated-org/codexia-backend@' + digest,
-    identity: { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: source },
-  }), { mode: 0o600 });
+  await writeFile(
+    path.join(fixture.stateDir, 'deployed-release.json'),
+    JSON.stringify({
+      image: 'ghcr.io/isolated-org/codexia-backend@' + digest,
+      identity: { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: source },
+    }),
+    { mode: 0o600 },
+  );
   await Promise.all(['trace', 'api'].map(name => writeFile(path.join(fixture.directory, name), '')));
   const gate = path.join(fixture.directory, 'gate');
   await writeFile(gate, 'open');
@@ -412,16 +500,17 @@ test('the protected run shares the deploy lock and recovers the API and its publ
     FIXTURE: fixture.directory,
     PATH: `${fixture.bin}:/usr/bin:/bin`,
   };
-  const invoke = (mode, ...args) => spawnSync('/bin/bash', [launcher, mode, backupRunner, ...args], {
-    encoding: 'utf8',
-    env: {
-      ...env,
-      KILL_RUNNER: mode === 'before-publication' ? '1' : '0',
-      KILL_PUBLISHED: mode === 'after-publication' ? '1' : '0',
-      KILL_UPLOAD: mode === 'during-upload' ? '1' : '0',
-    },
-    timeout: 10_000,
-  });
+  const invoke = (mode, ...args) =>
+    spawnSync('/bin/bash', [launcher, mode, backupRunner, ...args], {
+      encoding: 'utf8',
+      env: {
+        ...env,
+        KILL_RUNNER: mode === 'before-publication' ? '1' : '0',
+        KILL_PUBLISHED: mode === 'after-publication' ? '1' : '0',
+        KILL_UPLOAD: mode === 'during-upload' ? '1' : '0',
+      },
+      timeout: 10_000,
+    });
   const busyRecovery = invoke('lock', 'recover');
   assert.equal(busyRecovery.status, 75, 'an unpublished intent does not prove the host runner is idle');
   const idleRecovery = invoke('recover', 'recover');
@@ -463,7 +552,9 @@ test('the protected run shares the deploy lock and recovers the API and its publ
 
 async function installFingerprintBackupCommands(fixture, { database }) {
   const dbCalls = path.join(fixture.directory, 'database-fingerprint-calls');
-  await writeFile(path.join(fixture.bin, 'podman'), String.raw`#!/usr/bin/env bash
+  await writeFile(
+    path.join(fixture.bin, 'podman'),
+    String.raw`#!/usr/bin/env bash
 set -u
 next_count() {
   local file="$1" count=0
@@ -481,8 +572,11 @@ case "$1" in
   exec) printf 'database dump';;
   *) exit 1;;
 esac
-`);
-  await writeFile(path.join(fixture.bin, 'psql'), String.raw`#!/usr/bin/env bash
+`,
+  );
+  await writeFile(
+    path.join(fixture.bin, 'psql'),
+    String.raw`#!/usr/bin/env bash
 set -u
 [[ "${'${PGPASSWORD:-}'}" =~ ^[0-9a-fA-F]{64}$ ]] || exit 98
 [[ "$*" == *codexia-backup-postgres/socket* ]] || exit 99
@@ -499,8 +593,11 @@ case ${shellQuote(database)} in
   fail-second) if (( count == 2 )); then exit 125; fi;;
   *) exit 2;;
 esac
-`);
-  await writeFile(path.join(fixture.bin, 'age'), String.raw`#!/usr/bin/env bash
+`,
+  );
+  await writeFile(
+    path.join(fixture.bin, 'age'),
+    String.raw`#!/usr/bin/env bash
 set -euo pipefail
 output=
 while (($#)); do
@@ -508,7 +605,8 @@ while (($#)); do
 done
 [[ -n "$output" ]]
 cat > "$output"
-`);
+`,
+  );
   await chmod(path.join(fixture.bin, 'podman'), 0o700);
   await chmod(path.join(fixture.bin, 'psql'), 0o700);
   await chmod(path.join(fixture.bin, 'age'), 0o700);
@@ -527,12 +625,14 @@ function invokeValidation(fixture, operation, artifactPath) {
 }
 
 test('S3 transfer checks canonical checksums, direct HTTPS, and exact-version retention', () => {
-  const result = spawnSync('python3', [
-    '-B', '-m', 'unittest', 'deploy.backup.test_s3_admission', 'deploy.backup.test_s3_retention', '-v',
-  ], {
-    cwd: root,
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    'python3',
+    ['-B', '-m', 'unittest', 'deploy.backup.test_s3_admission', 'deploy.backup.test_s3_retention', '-v'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+    },
+  );
   assert.ifError(result.error);
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
 });
@@ -547,19 +647,26 @@ test('encrypted backup verification accepts read-only artifacts without weakenin
       ['manifest.age', 'ciphertext-manifest'],
     ];
     for (const [name, contents] of items) await writeFile(path.join(archive, name), contents);
-    await writeFile(path.join(archive, 'SHA256SUMS'), items.map(([name, contents]) =>
-      `${createHash('sha256').update(contents).digest('hex')}  ${name}\n`).join(''));
+    await writeFile(
+      path.join(archive, 'SHA256SUMS'),
+      items.map(([name, contents]) => `${createHash('sha256').update(contents).digest('hex')}  ${name}\n`).join(''),
+    );
     await chmod(archive, 0o500);
     const verified = invokeValidation(fixture, 'validate-artifact', archive);
     assert.equal(verified.status, 0, verified.stderr);
     assert.match(verified.stdout, /^[a-f0-9]{64}\n$/u);
-    const independent = () => spawnSync('bash', [
-      backupProgram, 'validate-independent-artifact', fixture.backupDestination, archive,
-    ], { encoding: 'utf8', env: { PATH: fixture.bin + ':/usr/bin:/bin', LANG: 'C.UTF-8' } });
+    const independent = () =>
+      spawnSync('bash', [backupProgram, 'validate-independent-artifact', fixture.backupDestination, archive], {
+        encoding: 'utf8',
+        env: { PATH: fixture.bin + ':/usr/bin:/bin', LANG: 'C.UTF-8' },
+      });
     const onRemoteMount = independent();
     assert.equal(onRemoteMount.status, 0, onRemoteMount.stderr);
     assert.equal(onRemoteMount.stdout, verified.stdout);
-    await writeFile(path.join(fixture.bin, 'findmnt'), '#!/bin/sh\nfor format do :; done\ncase "$format" in ID) printf 123;; FSTYPE) printf ext4;; *) exit 2;; esac\n');
+    await writeFile(
+      path.join(fixture.bin, 'findmnt'),
+      '#!/bin/sh\nfor format do :; done\ncase "$format" in ID) printf 123;; FSTYPE) printf ext4;; *) exit 2;; esac\n',
+    );
     assert.notEqual(independent().status, 0, 'a local filesystem cannot satisfy secondary preservation');
     if (process.getuid?.() !== 0) {
       const unwritable = invokeValidation(fixture, 'validate-destination', archive);
@@ -600,7 +707,9 @@ test('backup publication writes only the database ciphertext set with a v3 manif
       assert.equal(artifacts.length, 1);
       assert.match(artifacts[0], /^codexia-/u);
       assert.deepEqual((await readdir(path.join(fixture.backupDestination, artifacts[0]))).sort(), [
-        'SHA256SUMS', 'database.dump.age', 'manifest.age',
+        'SHA256SUMS',
+        'database.dump.age',
+        'manifest.age',
       ]);
     } finally {
       await rm(fixture.directory, { recursive: true, force: true });
@@ -660,7 +769,6 @@ test('push backup rejects a locked file other than the canonical host lock', asy
   }
 });
 
-
 test('[TEST-OPS-003-001] restore drill verifies fingerprints before success evidence or candidate-ledger proof', async () => {
   const fixture = await createFixture();
   try {
@@ -678,7 +786,9 @@ test('[TEST-OPS-003-001] restore drill verifies fingerprints before success evid
     ];
     await writeFile(identity, 'fixture recovery identity', { mode: 0o600 });
     await writeFile(path.join(fixture.bin, 'age'), '#!/bin/sh\nexec cat -- "$4"\n');
-    await writeFile(path.join(fixture.bin, 'podman'), `#!${process.execPath}
+    await writeFile(
+      path.join(fixture.bin, 'podman'),
+      `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const [verb, action, subject] = args;
@@ -716,29 +826,41 @@ else if (verb === 'exec' && args.includes('psql') && input.includes("SET TIME ZO
 }
 else if (verb === 'rm' || verb === 'volume' && action === 'rm') delete state.resources[args.at(-1)];
 save();
-`);
+`,
+    );
     const candidate = `ghcr.io/isolated-org/codexia-backend@sha256:${'a'.repeat(64)}`;
     const ledger = 'sha256:' + 'b'.repeat(64);
-    const run = async (options, {
-      wrongDatabase = false, emptyDatabase = false,
-      failDatabaseFingerprint = false, failApiReadiness = false, ledgerResult = ledger,
-    } = {}) => {
+    const run = async (
+      options,
+      {
+        wrongDatabase = false,
+        emptyDatabase = false,
+        failDatabaseFingerprint = false,
+        failApiReadiness = false,
+        ledgerResult = ledger,
+      } = {},
+    ) => {
       await writeFile(scratch, JSON.stringify({ resources: {} }));
       await writeFile(commands, '');
       const manifest = ['codexia-backup/v3', digest(emptyDatabase ? '' : 'restored database')].join('\n');
       const contents = [
-        ['database.dump.age', 'database dump'], ['manifest.age', manifest],
+        ['database.dump.age', 'database dump'],
+        ['manifest.age', manifest],
       ];
       for (const [name, bytes] of contents) await writeFile(path.join(archive, name), bytes);
       await writeFile(path.join(archive, 'SHA256SUMS'), contents.map(([name, bytes]) => `${digest(bytes)}  ${name}\n`).join(''));
       const result = spawnSync('bash', [backupProgram, 'drill', archive, identity, '--approved', ...options], {
         encoding: 'utf8',
         env: {
-          ...process.env, HOME: fixture.home, CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
+          ...process.env,
+          HOME: fixture.home,
+          CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
           CODEXIA_IMAGE_REPOSITORY: 'ghcr.io/isolated-org/codexia-backend',
           PATH: `${fixture.bin}:${process.env.PATH}`,
-          DRILL_FIXTURE_RESOURCES: scratch, DRILL_FIXTURE_COMMANDS: commands,
-          DRILL_FIXTURE_LEDGER: ledgerResult, DRILL_FIXTURE_BAD_RESTORE: wrongDatabase ? '1' : '',
+          DRILL_FIXTURE_RESOURCES: scratch,
+          DRILL_FIXTURE_COMMANDS: commands,
+          DRILL_FIXTURE_LEDGER: ledgerResult,
+          DRILL_FIXTURE_BAD_RESTORE: wrongDatabase ? '1' : '',
           DRILL_FIXTURE_EMPTY_DATABASE: emptyDatabase ? '1' : '',
           DRILL_FIXTURE_FAIL_DATABASE_FINGERPRINT: failDatabaseFingerprint ? '1' : '',
           DRILL_FIXTURE_FAIL_API_READINESS: failApiReadiness ? '1' : '',
@@ -771,21 +893,30 @@ save();
     assert.ok(candidateChecks[2].at(-1).includes('assertPostgresSchemaConverged'));
     assert.ok(candidateChecks.every(call => call.includes('--read-only') && call.includes('--pull=never')));
     assert.ok(candidateChecks.every(call => !call.includes('--apply') && !call.includes('--volume')));
-    await writeFile(runtimeSettings, [
-      'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
-      'CODEXIA_OIDC_ISSUER=https://identity.example.test',
-      'CODEXIA_OIDC_CLIENT_ID=fixture-web',
-      'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
-      'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
-      'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
-      '',
-    ].join('\n'), { mode: 0o600 });
+    await writeFile(
+      runtimeSettings,
+      [
+        'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
+        'CODEXIA_OIDC_ISSUER=https://identity.example.test',
+        'CODEXIA_OIDC_CLIENT_ID=fixture-web',
+        'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
+        'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
+        'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
+        '',
+      ].join('\n'),
+      { mode: 0o600 },
+    );
     await writeFile(introspectionSecret, 'fixture-introspection-secret-with-enough-length', { mode: 0o600 });
     await writeFile(authSecret, 'fixture-protected-root-auth-secret-with-enough-length', { mode: 0o600 });
     const apiReadyArgs = [
-      ...readOnlyArgs, '--candidate-api-ready', '--candidate-runtime-settings', runtimeSettings,
-      '--candidate-introspection-secret-file', introspectionSecret,
-      '--candidate-auth-secret-file', authSecret,
+      ...readOnlyArgs,
+      '--candidate-api-ready',
+      '--candidate-runtime-settings',
+      runtimeSettings,
+      '--candidate-introspection-secret-file',
+      introspectionSecret,
+      '--candidate-auth-secret-file',
+      authSecret,
     ];
     const apiReady = await run(apiReadyArgs);
     assert.equal(apiReady.status, 0, apiReady.stderr);
@@ -808,25 +939,33 @@ save();
     assert.deepEqual(exposedAuthSecret.calls, []);
     await chmod(authSecret, 0o600);
     assert.ok(apiReady.calls.filter(call => call[0] === 'exec').length >= 2);
-    await writeFile(runtimeSettings, [
-      'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
-      'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
-      'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
-      'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
-      '',
-    ].join('\n'), { mode: 0o600 });
+    await writeFile(
+      runtimeSettings,
+      [
+        'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
+        'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
+        'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
+        'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
+        '',
+      ].join('\n'),
+      { mode: 0o600 },
+    );
     const passkeyOnly = await run(apiReadyArgs);
     assert.equal(passkeyOnly.status, 0, passkeyOnly.stderr);
     assert.ok(passkeyOnly.stdout.includes('Isolated candidate API readiness verified'));
-    await writeFile(runtimeSettings, [
-      'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
-      'CODEXIA_OIDC_ISSUER=https://identity.example.test',
-      'CODEXIA_OIDC_CLIENT_ID=fixture-web',
-      'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
-      'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
-      'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
-      '',
-    ].join('\n'), { mode: 0o600 });
+    await writeFile(
+      runtimeSettings,
+      [
+        'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
+        'CODEXIA_OIDC_ISSUER=https://identity.example.test',
+        'CODEXIA_OIDC_CLIENT_ID=fixture-web',
+        'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
+        'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
+        'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
+        '',
+      ].join('\n'),
+      { mode: 0o600 },
+    );
     const unhealthyApi = await run(apiReadyArgs, { failApiReadiness: true });
     assert.equal(unhealthyApi.status, 1);
     assert.match(unhealthyApi.stderr, /candidate API readiness/u);
@@ -854,15 +993,20 @@ save();
     const failedDatabaseRead = await run([], { emptyDatabase: true, failDatabaseFingerprint: true });
     assert.equal(failedDatabaseRead.status, 1);
     assert.match(failedDatabaseRead.stderr, /database fingerprint/u);
-    assert.doesNotMatch(failedDatabaseRead.stdout,
-      /Isolated restore verified:|Verified checksum manifest sha256:|Verified database logical sha256:|Isolated candidate ledger verified:/u);
+    assert.doesNotMatch(
+      failedDatabaseRead.stdout,
+      /Isolated restore verified:|Verified checksum manifest sha256:|Verified database logical sha256:|Isolated candidate ledger verified:/u,
+    );
 
     assert.ok(readOnly.stdout.includes(`Verified database logical sha256: ${digest('restored database')}`));
     const restoredDb = readOnly.calls.find(call => call[0] === 'run' && call[1] === '-d');
     const dbName = restoredDb[restoredDb.indexOf('--name') + 1];
     assert.match(dbName, /^codexia-restore-drill-[a-f0-9-]+$/u);
     assert.equal(restoredDb[restoredDb.indexOf('--network') + 1], 'none');
-    assert.ok(readOnly.calls.every(call => !(call[0] === 'volume' && call[1] === 'import')), 'no history volume is imported');
+    assert.ok(
+      readOnly.calls.every(call => !(call[0] === 'volume' && call[1] === 'import')),
+      'no history volume is imported',
+    );
     assert.ok(
       readOnly.calls.every(call => !call.some(argument => String(argument).includes('/history'))),
       'the restore drill never creates or mounts a history volume',
@@ -872,16 +1016,22 @@ save();
       await writeFile(path.join(archive, name), bytes);
       assert.equal(await readFile(path.join(archive, name), 'utf8'), bytes);
     }
-    await writeFile(path.join(archive, 'SHA256SUMS'),
-      originalContents.map(([name, bytes]) => `${digest(bytes)}  ${name}\n`).join(''));
+    await writeFile(path.join(archive, 'SHA256SUMS'), originalContents.map(([name, bytes]) => `${digest(bytes)}  ${name}\n`).join(''));
   } finally {
     await rm(fixture.directory, { recursive: true, force: true });
   }
 });
 
 test('the restore drill applies the same ownership and privilege script as production', async () => {
-  const canonical = await readFile(new URL('../../../packages/persistence-postgres/privileges/application-privileges.sql', import.meta.url), 'utf8');
+  const canonical = await readFile(
+    new URL('../../../packages/persistence-postgres/privileges/application-privileges.sql', import.meta.url),
+    'utf8',
+  );
   const embedded = await readFile(backupProgram, 'utf8');
-  const statements = canonical.split('\n').filter(line => !line.startsWith('--')).join('\n').trim();
+  const statements = canonical
+    .split('\n')
+    .filter(line => !line.startsWith('--'))
+    .join('\n')
+    .trim();
   assert.ok(embedded.includes(statements), 'deploy/backup/backup.sh must embed application-privileges.sql verbatim');
 });

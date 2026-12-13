@@ -421,7 +421,7 @@ MID: 4919e85306b9008cc48e6736a6e6bb44
 STATEMENT: >>>
 The accepted JS/TS quality-toolchain design uses [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, Biome] as the single Lint, formatter and import-organizing authority. Run non-mutating `biome ci` as a required PR quality gate and upload **Lint-only** SARIF to GitHub Code Scanning under its own category, separate from CodeQL. Formatting findings fail the CI check, but must not be uploaded as security alerts. TypeScript type checks, CodeQL's security and data-flow analysis, tests and architecture boundaries remain independent obligations; a passing Biome job never satisfies a skipped or failed security check.
 
-`biome-ci` は、正規の影響判定が対象のソースまたは検査設定の変更を選んだPRと、mainの全体計画で実行する。対象は `app`、`packages`、`modules`、`edge/frontend` のアプリケーションJS/TS、`tests/e2e` のPlaywrightソース、`biome.json` で適用を定めた開発・ビルド・CIスクリプトとそのテストである。対象に加える既存スクリプトは、追加時に整形とlintの基準を満たす。アプリケーションのHTMLエントリーとブラウザーテストのHTML fixtureには、安定版のHTML lintルールを適用する。
+`biome-ci` は、正規の影響判定が対象のソースまたは検査設定の変更を選んだPRと、mainの全体計画で実行する。JS/TSと既存HTMLエントリー・fixtureの正確な適用範囲は `biome.json` が所有する。影響判定は起動候補を保守的に選び、除外とVCS無視はBiome自身が判定する。対象に加える既存スクリプトは、追加時に整形とlintの基準を満たす。
 
 Verifyの `biome` ジョブは `biomejs/setup-biome` で固定版2.6.8を使い、計画と同じsource SHAを検査する。通常は `--changed --since=<verified-base>` と `--no-errors-on-unmatched` を指定して、変更ファイルの整形、lint、import整理を読み取り専用で実行する。mainへのpushでは比較元を直前のmainのSHAとする。別の `biome lint` 実行で得たlint診断のみを `biome-lint` categoryでCode Scanningへ送る。SARIFは検査したPR headのrefとSHAに関連づけ、PR以外は起動元のrefとSHAに関連づける。整形、lint、import整理、SARIF送信のいずれかに失敗した場合はジョブと認定を失敗させる。
 

@@ -31,8 +31,20 @@ function loadPack(site, sha) {
 }
 
 function invokeOCR(root, bin, action, base, head, paths = []) {
-  const args = ['delegate', action, '--format', 'json', '--repo', root,
-    '--rule', join(root, 'scripts/audit/delegate.rules.json'), '--from', base, '--to', head];
+  const args = [
+    'delegate',
+    action,
+    '--format',
+    'json',
+    '--repo',
+    root,
+    '--rule',
+    join(root, 'scripts/audit/delegate.rules.json'),
+    '--from',
+    base,
+    '--to',
+    head,
+  ];
   if (paths.length) args.push('--', ...paths);
   const raw = execFileSync(bin, args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 120_000 });
   const data = JSON.parse(raw);
@@ -42,10 +54,12 @@ function invokeOCR(root, bin, action, base, head, paths = []) {
 
 function renameSources(root, base, head) {
   const data = execFileSync('git', ['--no-pager', 'diff', '--name-status', '-z', '--find-renames', base, head], {
-    cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
   }).split('\0');
   const result = new Map();
-  for (let i = 0; i < data.length && data[i];) {
+  for (let i = 0; i < data.length && data[i]; ) {
     const status = data[i++];
     const old = data[i++];
     if (/^[RC]\d+$/u.test(status)) result.set(data[i++], old);
@@ -72,18 +86,28 @@ function checkedPreview(preview, base, head, mergeBase) {
     seen.add(entry.path);
   }
   return {
-    schema_version: '1', mode: 'range', from: base, to: head, merge_base: mergeBase,
-    total_files: preview.total_files, reviewable_count: preview.reviewable_count,
-    excluded_count: preview.excluded_count, total_insertions: preview.total_insertions,
-    total_deletions: preview.total_deletions, reviewable_files: preview.reviewable_files,
+    schema_version: '1',
+    mode: 'range',
+    from: base,
+    to: head,
+    merge_base: mergeBase,
+    total_files: preview.total_files,
+    reviewable_count: preview.reviewable_count,
+    excluded_count: preview.excluded_count,
+    total_insertions: preview.total_insertions,
+    total_deletions: preview.total_deletions,
+    reviewable_files: preview.reviewable_files,
     excluded_files: preview.excluded_files,
   };
 }
 
 function trustedPreimage(root, mergeBase, oldPath, mainFiles) {
   if (!oldPath || !cleanPath(oldPath) || !Object.hasOwn(mainFiles, oldPath)) return false;
-  try { return matchesPacked(git(root, ['show', `${mergeBase}:${oldPath}`]), mainFiles[oldPath]); }
-  catch { return false; }
+  try {
+    return matchesPacked(git(root, ['show', `${mergeBase}:${oldPath}`]), mainFiles[oldPath]);
+  } catch {
+    return false;
+  }
 }
 
 function recordFile(root, entry, head, mergeBase, headFiles, mainFiles, rule, oldPath) {
@@ -96,26 +120,48 @@ function recordFile(root, entry, head, mergeBase, headFiles, mainFiles, rule, ol
   const verifiedOld = trustedPreimage(root, mergeBase, oldPath, mainFiles);
   // A copy or rename whose source still exists at HEAD must not disclose
   // unrelated, potentially unverified changes from that source path.
-  const oldStillExists = oldPath && oldPath !== path &&
-    git(root, ['ls-tree', '-r', '--name-only', head, '--', ':(literal)' + oldPath]).trim().split('\n').includes(oldPath);
+  const oldStillExists =
+    oldPath &&
+    oldPath !== path &&
+    git(root, ['ls-tree', '-r', '--name-only', head, '--', ':(literal)' + oldPath])
+      .trim()
+      .split('\n')
+      .includes(oldPath);
   const diffPaths = oldPath && oldPath !== path && !oldStillExists ? [oldPath, path] : [path];
-  let patch = git(root, ['--no-pager', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
-    '--no-renames', mergeBase, head, '--', ...diffPaths.map(x => ':(literal)' + x)]);
+  let patch = git(root, [
+    '--no-pager',
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-color',
+    '--no-renames',
+    mergeBase,
+    head,
+    '--',
+    ...diffPaths.map(x => ':(literal)' + x),
+  ]);
   if (oldPath && !verifiedOld) {
     // Unverified historical content may appear in both removed (-) and context
     // (space) hunk lines. Do not publish either under the verified-source policy.
     let inHunk = false;
-    patch = patch.split('\n').map(line => {
-      if (line.startsWith('@@')) inHunk = true;
-      else if (line.startsWith('diff --git')) inHunk = false;
-      if (!inHunk) return line;
-      if (line.startsWith('-')) return '-[removed line withheld: unverified preimage]';
-      if (line.startsWith(' ')) return ' [context withheld: unverified preimage]';
-      return line;
-    }).join('\n');
+    patch = patch
+      .split('\n')
+      .map(line => {
+        if (line.startsWith('@@')) inHunk = true;
+        else if (line.startsWith('diff --git')) inHunk = false;
+        if (!inHunk) return line;
+        if (line.startsWith('-')) return '-[removed line withheld: unverified preimage]';
+        if (line.startsWith(' ')) return ' [context withheld: unverified preimage]';
+        return line;
+      })
+      .join('\n');
   }
-  return { source, patch, preimage: oldPath ? (verifiedOld ? 'verified' : 'redacted') : 'none',
-    previousPath: oldPath !== path ? oldPath : null };
+  return {
+    source,
+    patch,
+    preimage: oldPath ? (verifiedOld ? 'verified' : 'redacted') : 'none',
+    previousPath: oldPath !== path ? oldPath : null,
+  };
 }
 
 function emit(dir, name, content, outputs) {
@@ -127,19 +173,48 @@ function emit(dir, name, content, outputs) {
 }
 
 export function renderReviewIndex(sha, rows) {
-  const escape = value => String(value).replace(/[&<>"]/gu, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
-  const files = rows.map(row => '<li><span class="cx-pages-code">' + escape(row.path) + '</span><span class="cx-pages-badge" data-state="info">' + escape(row.status) + '</span></li>').join('');
-  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gemini review ' + sha + '</title></head><body><main><div class="cx-pages-container cx-pages-main">' +
+  const escapeHtml = value => String(value).replace(/[&<>"]/gu, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+  const files = rows
+    .map(
+      row =>
+        '<li><span class="cx-pages-code">' +
+        escapeHtml(row.path) +
+        '</span><span class="cx-pages-badge" data-state="info">' +
+        escapeHtml(row.status) +
+        '</span></li>',
+    )
+    .join('');
+  return (
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gemini review ' +
+    sha +
+    '</title></head><body><main><div class="cx-pages-container cx-pages-main">' +
     '<header class="cx-pages-hero"><h1>Gemini review input</h1><p class="cx-pages-lede">OCR-selected source files, rules, and diffs for a manual review.</p>' +
-    '<div class="cx-pages-meta"><span class="cx-pages-meta-label">Source SHA</span><code class="cx-pages-code">' + sha + '</code><span class="cx-pages-badge" data-state="info">' + rows.length + ' files selected</span></div>' +
+    '<div class="cx-pages-meta"><span class="cx-pages-meta-label">Source SHA</span><code class="cx-pages-code">' +
+    sha +
+    '</code><span class="cx-pages-badge" data-state="info">' +
+    rows.length +
+    ' files selected</span></div>' +
     '<p class="cx-pages-footnote">Review input, not an AI review result.</p></header>' +
-    '<div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="gemini-review.md" download="codexia-' + sha + '-review.md">Download full review Markdown (one file)</a>' +
-    '<a class="cx-pages-action" href="gemini-diff.md" download="codexia-' + sha + '-diff.md">Download compact diff Markdown (one file)</a>' +
-    '<a class="cx-pages-action" href="../../audit/#sha-' + sha + '">Back to this branch in Source Audit</a></div>' +
+    '<div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="gemini-review.md" download="codexia-' +
+    sha +
+    '-review.md">Download full review Markdown (one file)</a>' +
+    '<a class="cx-pages-action" href="gemini-diff.md" download="codexia-' +
+    sha +
+    '-diff.md">Download compact diff Markdown (one file)</a>' +
+    '<a class="cx-pages-action" href="../../audit/#sha-' +
+    sha +
+    '">Back to this branch in Source Audit</a></div>' +
     '<section><h2>Review coverage</h2><p class="cx-pages-footnote">The manifest and preview describe selected, published, skipped, and OCR-excluded inputs.</p>' +
     '<div class="cx-pages-actions"><a class="cx-pages-action" href="manifest.json">Coverage manifest</a><a class="cx-pages-action" href="preview.json">OCR preview</a><a class="cx-pages-action" href="rules.json">Rules</a></div>' +
-    (rows.length ? '<details class="cx-pages-disclosure"><summary>' + rows.length + ' selected source files</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-file-list">' + files + '</ul></div></details>' : '<div class="cx-pages-empty"><p>No reviewable files were published for this packet.</p><a class="cx-pages-action" href="manifest.json">Open coverage manifest</a></div>') +
-    '</section></div></main></body></html>\n';
+    (rows.length
+      ? '<details class="cx-pages-disclosure"><summary>' +
+        rows.length +
+        ' selected source files</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-file-list">' +
+        files +
+        '</ul></div></details>'
+      : '<div class="cx-pages-empty"><p>No reviewable files were published for this packet.</p><a class="cx-pages-action" href="manifest.json">Open coverage manifest</a></div>') +
+    '</section></div></main></body></html>\n'
+  );
 }
 
 function oneBranch({ root, site, bin, base, head, mainFiles, headFiles }) {
@@ -149,7 +224,14 @@ function oneBranch({ root, site, bin, base, head, mainFiles, headFiles }) {
   const candidates = preview.reviewable_files.filter(item => cleanPath(item.path) && Object.hasOwn(headFiles, item.path));
   const rules = { schema_version: '1', groups: [] };
   for (let offset = 0; offset < candidates.length; offset += 100) {
-    const batch = invokeOCR(root, bin, 'rule', base, head, candidates.slice(offset, offset + 100).map(e => e.path));
+    const batch = invokeOCR(
+      root,
+      bin,
+      'rule',
+      base,
+      head,
+      candidates.slice(offset, offset + 100).map(e => e.path),
+    );
     assert.ok(Array.isArray(batch.groups), 'Invalid OCR rule groups');
     rules.groups.push(...batch.groups);
   }
@@ -168,18 +250,33 @@ function oneBranch({ root, site, bin, base, head, mainFiles, headFiles }) {
   const dest = join(site, 'reviews', head);
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
-  const outputs = [], files = [], skipped = [];
+  const outputs = [],
+    files = [],
+    skipped = [];
   for (const entry of preview.reviewable_files) {
-    if (!allowed.has(entry.path)) { skipped.push({ path: entry.path, status: entry.status, reason: 'not-in-verified-head-export' }); continue; }
+    if (!allowed.has(entry.path)) {
+      skipped.push({ path: entry.path, status: entry.status, reason: 'not-in-verified-head-export' });
+      continue;
+    }
     const oldPath = entry.status === 'added' ? null : (renames.get(entry.path) ?? entry.path);
     const result = recordFile(root, entry, head, mergeBase, headFiles, mainFiles, perFileRules.get(entry.path), oldPath);
-    if ('reason' in result) { skipped.push({ path: entry.path, status: entry.status, reason: result.reason }); continue; }
-    files.push({ path: entry.path, status: entry.status, insertions: entry.insertions, deletions: entry.deletions,
-      rule: perFileRules.get(entry.path), ...result });
+    if ('reason' in result) {
+      skipped.push({ path: entry.path, status: entry.status, reason: result.reason });
+      continue;
+    }
+    files.push({
+      path: entry.path,
+      status: entry.status,
+      insertions: entry.insertions,
+      deletions: entry.deletions,
+      rule: perFileRules.get(entry.path),
+      ...result,
+    });
   }
   // Pure renderer keeps formatting, shared rules and integrity markers out
   // of Git/OCR selection and the verified-source security boundary.
-  const guidance = ['AGENTS.md', 'SECURITY.md'].filter(path => Object.hasOwn(headFiles, path))
+  const guidance = ['AGENTS.md', 'SECURITY.md']
+    .filter(path => Object.hasOwn(headFiles, path))
     .map(path => ({ path, content: headFiles[path] }));
   const packetArgs = { base, head, mergeBase, preview, files, skipped, guidance, ocrVersion: OCR_VERSION };
   const complete = renderReviewPacket(packetArgs);
@@ -188,20 +285,52 @@ function oneBranch({ root, site, bin, base, head, mainFiles, headFiles }) {
   emit(dest, 'gemini-diff.md', compact.content, outputs);
   emit(dest, 'preview.json', json(preview), outputs);
   emit(dest, 'rules.json', json(rules), outputs);
-  emit(dest, 'index.md', '# OCR Delegate — ' + head + '\n\n' +
-    'Source: `' + head + '`; comparison from main `' + base + '` (merge-base `' + mergeBase + '`).\n\n' +
-    'OCR preview and rules select review inputs; no AI review is executed here.\n\n' +
-    'For Gemini App, download **one** [complete Markdown review packet](gemini-review.md), or optionally [one diff-only packet](gemini-diff.md) when the context is limited.\n\n' +
-    files.map(file => '- ' + JSON.stringify(file.path) + ' (' + file.status + ')').join('\n') + '\n\n' +
-    (skipped.length ? '## Not published\n\n' + skipped.map(x => '- ' + JSON.stringify(x.path) + ': ' + x.reason).join('\n') + '\n' : '') +
-    '\nRefer to `preview.json` for OCR-excluded files and `manifest.json` for publication coverage.\n', outputs);
+  emit(
+    dest,
+    'index.md',
+    '# OCR Delegate — ' +
+      head +
+      '\n\n' +
+      'Source: `' +
+      head +
+      '`; comparison from main `' +
+      base +
+      '` (merge-base `' +
+      mergeBase +
+      '`).\n\n' +
+      'OCR preview and rules select review inputs; no AI review is executed here.\n\n' +
+      'For Gemini App, download **one** [complete Markdown review packet](gemini-review.md), or optionally [one diff-only packet](gemini-diff.md) when the context is limited.\n\n' +
+      files.map(file => '- ' + JSON.stringify(file.path) + ' (' + file.status + ')').join('\n') +
+      '\n\n' +
+      (skipped.length ? '## Not published\n\n' + skipped.map(x => '- ' + JSON.stringify(x.path) + ': ' + x.reason).join('\n') + '\n' : '') +
+      '\nRefer to `preview.json` for OCR-excluded files and `manifest.json` for publication coverage.\n',
+    outputs,
+  );
   emit(dest, 'index.html', renderReviewIndex(head, files), outputs);
-  const summary = { status: skipped.length ? 'partial' : 'ready', sourceSha: head, baseSha: base, mergeBase,
-    ocrVersion: OCR_VERSION, packetSchema: 2, completePacketId: complete.packetId, diffPacketId: compact.packetId,
-    selected: preview.reviewable_count, published: files.length,
-    omitted: skipped.length, excludedByOcr: preview.excluded_count,
-    files: files.map(({ path, status, insertions, deletions, preimage, previousPath }) => ({ path, status, insertions, deletions, preimage, previousPath })),
-    skipped, outputs };
+  const summary = {
+    status: skipped.length ? 'partial' : 'ready',
+    sourceSha: head,
+    baseSha: base,
+    mergeBase,
+    ocrVersion: OCR_VERSION,
+    packetSchema: 2,
+    completePacketId: complete.packetId,
+    diffPacketId: compact.packetId,
+    selected: preview.reviewable_count,
+    published: files.length,
+    omitted: skipped.length,
+    excludedByOcr: preview.excluded_count,
+    files: files.map(({ path, status, insertions, deletions, preimage, previousPath }) => ({
+      path,
+      status,
+      insertions,
+      deletions,
+      preimage,
+      previousPath,
+    })),
+    skipped,
+    outputs,
+  };
   writeFileSync(join(dest, 'manifest.json'), json(summary), { flag: 'wx' });
   return { status: summary.status, selected: summary.selected, published: summary.published, omitted: summary.omitted };
 }
@@ -218,9 +347,13 @@ export function buildDelegation({ root, site, bin }) {
   const base = main.sha;
   const mainFiles = manifest.snapshots[base]?.status === 'blocked' ? null : loadPack(site, base);
   for (const head of [...new Set(manifest.branches.map(b => b.sha))].sort()) {
-    if (head === base) { manifest.reviews[head] = { status: 'no-diff' }; continue; }
+    if (head === base) {
+      manifest.reviews[head] = { status: 'no-diff' };
+      continue;
+    }
     if (!mainFiles || manifest.snapshots[head]?.status === 'blocked') {
-      manifest.reviews[head] = { status: 'blocked', reason: 'base-or-head-source-unavailable' }; continue;
+      manifest.reviews[head] = { status: 'blocked', reason: 'base-or-head-source-unavailable' };
+      continue;
     }
     try {
       const headFiles = loadPack(site, head);
@@ -232,7 +365,9 @@ export function buildDelegation({ root, site, bin }) {
     }
   }
   // Preserve the existing 900 MB Pages budget; there is no per-file splitting or size limit.
-  const baseBytes = Object.values(manifest.snapshots).flatMap(s => s.outputs ?? []).reduce((n, o) => n + o.bytes, 0);
+  const baseBytes = Object.values(manifest.snapshots)
+    .flatMap(s => s.outputs ?? [])
+    .reduce((n, o) => n + o.bytes, 0);
   let remaining = 900 * 1024 * 1024 - baseBytes;
   for (const sha of Object.keys(manifest.reviews).sort()) {
     const review = manifest.reviews[sha];
@@ -256,9 +391,17 @@ if (process.argv[1] && resolve(process.argv[1]) === self) {
   assert.ok(site && bin && process.argv.length === 4, 'Usage: node scripts/audit/delegate.mjs SITE OCR_BIN');
   const result = buildDelegation({ root: resolve('.'), site: resolve(site), bin: resolve(bin) });
   const reviews = Object.values(result.reviews);
-  console.log('OCR delegation: ' + reviews.filter(x => x.status === 'ready' || x.status === 'partial').length +
-    ' bundles; selected ' + reviews.reduce((sum, x) => sum + (x.selected ?? 0), 0) +
-    ', published ' + reviews.reduce((sum, x) => sum + (x.published ?? 0), 0) +
-    ', omitted ' + reviews.reduce((sum, x) => sum + (x.omitted ?? 0), 0) +
-    ', blocked ' + reviews.filter(x => x.status === 'blocked').length + '.');
+  console.log(
+    'OCR delegation: ' +
+      reviews.filter(x => x.status === 'ready' || x.status === 'partial').length +
+      ' bundles; selected ' +
+      reviews.reduce((sum, x) => sum + (x.selected ?? 0), 0) +
+      ', published ' +
+      reviews.reduce((sum, x) => sum + (x.published ?? 0), 0) +
+      ', omitted ' +
+      reviews.reduce((sum, x) => sum + (x.omitted ?? 0), 0) +
+      ', blocked ' +
+      reviews.filter(x => x.status === 'blocked').length +
+      '.',
+  );
 }

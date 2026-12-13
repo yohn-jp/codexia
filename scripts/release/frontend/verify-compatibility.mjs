@@ -4,15 +4,19 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { readApiEpoch } from '../../shared/api-epoch.mjs';
+import { IDENTITY_PROBE_PATHS, probeScopedIdentityAccess, readLiveJson } from '../../verification/infrastructure/identity-probe-client.mjs';
 import { hasStandaloneOAuthIdentity } from '../backend/update-identity.mjs';
 import { compareComponentVersions } from '../components/version.mjs';
-import { IDENTITY_PROBE_PATHS, probeScopedIdentityAccess, readLiveJson } from '../../verification/infrastructure/identity-probe-client.mjs';
-import { readApiEpoch } from '../../shared/api-epoch.mjs';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const shaPattern = /^[a-f0-9]{40}$/u;
 const probes = JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/identity-probes.json', import.meta.url), 'utf8'));
-assert.deepEqual({backend:probes.backend.path,frontend:probes.frontend.path},IDENTITY_PROBE_PATHS,'Cloudflare and shared identity probe paths disagree');
+assert.deepEqual(
+  { backend: probes.backend.path, frontend: probes.frontend.path },
+  IDENTITY_PROBE_PATHS,
+  'Cloudflare and shared identity probe paths disagree',
+);
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -29,8 +33,12 @@ export function assertFrontendIdentity(identity) {
   assert.ok(['core', 'full'].includes(identity.profile), 'Frontend profile is invalid');
   assert.ok(Number.isSafeInteger(identity.apiEpoch) && identity.apiEpoch > 0, 'Frontend API epoch is invalid');
   if (identity.deploymentConfigIdentity !== undefined || identity.deploymentConfigMode !== undefined) {
-    assert.ok(typeof identity.deploymentConfigIdentity === 'string' && /^[a-f0-9]{64}$/u.test(identity.deploymentConfigIdentity) &&
-      ['repository', 'fixture', 'candidate'].includes(identity.deploymentConfigMode), 'Frontend deployment configuration identity is invalid');
+    assert.ok(
+      typeof identity.deploymentConfigIdentity === 'string' &&
+        /^[a-f0-9]{64}$/u.test(identity.deploymentConfigIdentity) &&
+        ['repository', 'fixture', 'candidate'].includes(identity.deploymentConfigMode),
+      'Frontend deployment configuration identity is invalid',
+    );
   }
   return identity;
 }
@@ -38,7 +46,12 @@ export function assertFrontendIdentity(identity) {
 /** Nonsecret deployed identity fields passed from the protected preflight to the build selector. */
 export function frontendPreflightOutputs(identity) {
   assertFrontendIdentity(identity);
-  return {frontendVersion:identity.version,frontendSourceSha:identity.sourceSha,frontendProfile:identity.profile,frontendApiEpoch:String(identity.apiEpoch)};
+  return {
+    frontendVersion: identity.version,
+    frontendSourceSha: identity.sourceSha,
+    frontendProfile: identity.profile,
+    frontendApiEpoch: String(identity.apiEpoch),
+  };
 }
 
 /**
@@ -53,11 +66,23 @@ export function assertFrontendReleaseAdmission(deployed, candidate) {
   const order = compareComponentVersions(candidate.version, deployed.version);
   assert.ok(order >= 0, `Frontend release ${candidate.version} is older than deployed frontend ${deployed.version}`);
   if (order === 0) {
-    assert.equal(candidate.sourceSha, deployed.sourceSha, `Frontend version ${candidate.version} is immutable and belongs to a different source`);
+    assert.equal(
+      candidate.sourceSha,
+      deployed.sourceSha,
+      `Frontend version ${candidate.version} is immutable and belongs to a different source`,
+    );
     assert.equal(candidate.profile, deployed.profile, `Frontend version ${candidate.version} is immutable and has a different profile`);
     assert.equal(candidate.apiEpoch, deployed.apiEpoch, `Frontend version ${candidate.version} is immutable and has a different API epoch`);
-    assert.equal(candidate.deploymentConfigIdentity, deployed.deploymentConfigIdentity, 'Frontend version belongs to a different deployment configuration');
-    assert.equal(candidate.deploymentConfigMode, deployed.deploymentConfigMode, 'Frontend version belongs to a different configuration mode');
+    assert.equal(
+      candidate.deploymentConfigIdentity,
+      deployed.deploymentConfigIdentity,
+      'Frontend version belongs to a different deployment configuration',
+    );
+    assert.equal(
+      candidate.deploymentConfigMode,
+      deployed.deploymentConfigMode,
+      'Frontend version belongs to a different configuration mode',
+    );
     return false;
   }
   return true;
@@ -101,8 +126,7 @@ export function assertCertifiedBackendFrontendCompatibility(frontend, candidateA
 /** Read the API epoch only from the verified backend certificate output. */
 export function readCertifiedBackendApiEpoch(env) {
   const value = env.CODEXIA_EXPECTED_BACKEND_API_EPOCH;
-  assert.ok(typeof value === 'string' && /^[1-9][0-9]*$/u.test(value),
-    'Certified backend API epoch is missing or invalid');
+  assert.ok(typeof value === 'string' && /^[1-9][0-9]*$/u.test(value), 'Certified backend API epoch is missing or invalid');
   const apiEpoch = Number(value);
   assert.ok(Number.isSafeInteger(apiEpoch), 'Certified backend API epoch is missing or invalid');
   return apiEpoch;
@@ -127,8 +151,14 @@ export function readFrontendReleaseConfiguration(env) {
 
   const clientId = env.CODEXIA_ACCESS_CLIENT_ID;
   const clientSecret = env.CODEXIA_ACCESS_CLIENT_SECRET;
-  if (typeof clientId !== 'string' || clientId.length === 0 || clientId.trim() !== clientId ||
-      typeof clientSecret !== 'string' || clientSecret.length === 0 || clientSecret.trim() !== clientSecret) {
+  if (
+    typeof clientId !== 'string' ||
+    clientId.length === 0 ||
+    clientId.trim() !== clientId ||
+    typeof clientSecret !== 'string' ||
+    clientSecret.length === 0 ||
+    clientSecret.trim() !== clientSecret
+  ) {
     throw new Error('CODEXIA_ACCESS_CLIENT_ID and CODEXIA_ACCESS_CLIENT_SECRET must both be configured for the live Access gate.');
   }
   return { origin, clientId, clientSecret };
@@ -138,14 +168,25 @@ export function readFrontendReleaseConfiguration(env) {
 export async function probeLiveDeployment({ env = process.env, fetchImpl = fetch, checkBoundary = false } = {}) {
   const { origin, clientId, clientSecret } = readFrontendReleaseConfiguration(env);
   const credentials = { clientId, clientSecret };
-  return probeScopedIdentityAccess({origin,credentials,fetchImpl,checkBoundary,validateBackend:assertBackendIdentity,validateFrontend:assertFrontendIdentity});
+  return probeScopedIdentityAccess({
+    origin,
+    credentials,
+    fetchImpl,
+    checkBoundary,
+    validateBackend: assertBackendIdentity,
+    validateFrontend: assertFrontendIdentity,
+  });
 }
 
 /** Probe only the deployed frontend identity for a certified backend recovery. */
 export async function probeLiveFrontendForBackendDeployment({ env = process.env, fetchImpl = fetch, checkBoundary = false } = {}) {
   const { origin, clientId, clientSecret } = readFrontendReleaseConfiguration(env);
   const { deployed } = await probeScopedIdentityAccess({
-    origin, credentials: { clientId, clientSecret }, fetchImpl, checkBoundary, includeBackend: false,
+    origin,
+    credentials: { clientId, clientSecret },
+    fetchImpl,
+    checkBoundary,
+    includeBackend: false,
     validateFrontend: assertFrontendIdentity,
   });
   return deployed;
@@ -182,11 +223,18 @@ async function main() {
     const { backend, deployed } = await probeLiveDeployment({ checkBoundary: true });
     const apiEpoch = readApiEpoch();
     assertBackendCompatibility(backend, 'full', apiEpoch);
-    if(process.env.GITHUB_OUTPUT){
-      const outputs=frontendPreflightOutputs(deployed);
-      appendFileSync(process.env.GITHUB_OUTPUT,Object.entries(outputs).map(([key,value])=>key+'='+value+'\n').join(''));
+    if (process.env.GITHUB_OUTPUT) {
+      const outputs = frontendPreflightOutputs(deployed);
+      appendFileSync(
+        process.env.GITHUB_OUTPUT,
+        Object.entries(outputs)
+          .map(([key, value]) => key + '=' + value + '\n')
+          .join(''),
+      );
     }
-    console.log(`Verified protected production identities: backend ${backend.version} (epoch ${backend.apiEpoch}), frontend ${deployed.version} (epoch ${deployed.apiEpoch}), candidate API epoch ${apiEpoch}; anonymous identity requests denied; out-of-scope CI requests blocked at Access or the edge.`);
+    console.log(
+      `Verified protected production identities: backend ${backend.version} (epoch ${backend.apiEpoch}), frontend ${deployed.version} (epoch ${deployed.apiEpoch}), candidate API epoch ${apiEpoch}; anonymous identity requests denied; out-of-scope CI requests blocked at Access or the edge.`,
+    );
     return;
   }
   if (process.argv[2] === 'backend-preflight') {
@@ -195,9 +243,16 @@ async function main() {
     assertCertifiedBackendFrontendCompatibility(deployed, candidateApiEpoch);
     if (process.env.GITHUB_OUTPUT) {
       const outputs = frontendPreflightOutputs(deployed);
-      appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + '=' + value + '\n').join(''));
+      appendFileSync(
+        process.env.GITHUB_OUTPUT,
+        Object.entries(outputs)
+          .map(([key, value]) => key + '=' + value + '\n')
+          .join(''),
+      );
     }
-    console.log(`Verified protected frontend ${deployed.version} (API epoch ${deployed.apiEpoch}) against the certified backend API epoch ${candidateApiEpoch}; anonymous identity requests denied; out-of-scope CI requests blocked at Access or the edge.`);
+    console.log(
+      `Verified protected frontend ${deployed.version} (API epoch ${deployed.apiEpoch}) against the certified backend API epoch ${candidateApiEpoch}; anonymous identity requests denied; out-of-scope CI requests blocked at Access or the edge.`,
+    );
     return;
   }
   const frontend = loadBuiltFrontend();
@@ -210,7 +265,9 @@ async function main() {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `deploy=${result.deploy}\n`);
   const backend = result.backend;
   const action = result.deploy ? 'admitted for deployment' : 'already deployed; replacement skipped';
-  console.log(`Frontend ${frontend.version} is compatible with deployed backend ${backend.version} (API epoch ${frontend.apiEpoch}) and is ${action}.`);
+  console.log(
+    `Frontend ${frontend.version} is compatible with deployed backend ${backend.version} (API epoch ${frontend.apiEpoch}) and is ${action}.`,
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

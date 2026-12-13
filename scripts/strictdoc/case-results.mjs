@@ -8,8 +8,10 @@ export default async function* reportCases(events) {
     if (Object.hasOwn(data, 'skip') && data.skip !== false) result = 'SKIPPED';
     else if (Object.hasOwn(data, 'todo') && data.todo !== false) result = 'TODO';
     yield JSON.stringify({
-      name: data.name, file: path.relative(process.cwd(), data.file).split(path.sep).join('/'),
-      line: data.line, result,
+      name: data.name,
+      file: path.relative(process.cwd(), data.file).split(path.sep).join('/'),
+      line: data.line,
+      result,
     }) + '\n';
   }
 }

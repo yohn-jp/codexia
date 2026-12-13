@@ -21,7 +21,7 @@ function source(overrides = {}) {
           'x-codexia-principal': 'OWNER-SESSION',
           'x-codexia-security-deviation': 'Bearer baseline differs from owner-session cookie authority',
           'x-codexia-validation-status': 'PENDING: no exact runtime-schema binding',
-          responses: { '200': { description: 'Status' } },
+          responses: { 200: { description: 'Status' } },
         },
       },
       '/api/auth/codexia/setup/authorize': {
@@ -29,10 +29,10 @@ function source(overrides = {}) {
           operationId: 'setup_authorize_post',
           security: [{ BearerAuth: [] }],
           requestBody: { content: { 'application/json': { schema: { type: 'object' }, example: { setupKey: 'private-example' } } } },
-          responses: { '403': { description: 'Forbidden' }, '404': { description: 'Not found' }, '429': { description: 'Too many requests' } },
+          responses: { 403: { description: 'Forbidden' }, 404: { description: 'Not found' }, 429: { description: 'Too many requests' } },
         },
       },
-      '/health/live': { get: { operationId: 'live_health_get', responses: { '200': { description: 'Alive' } } } },
+      '/health/live': { get: { operationId: 'live_health_get', responses: { 200: { description: 'Alive' } } } },
     },
     components: {
       securitySchemes: { BearerAuth: { type: 'http', scheme: 'bearer' } },
@@ -72,16 +72,16 @@ test('publishes auth schemes and errors with per-operation state and no server o
 
 test('rejects any operation missing from the source-bound current and target inventory', () => {
   const openapi = YAML.parse(source());
-  openapi.paths['/api/unadmitted'] = { get: { operationId: 'unadmitted', responses: { '200': { description: 'OK' } } } };
+  openapi.paths['/api/unadmitted'] = { get: { operationId: 'unadmitted', responses: { 200: { description: 'OK' } } } };
   assert.throws(() => prepareOpenApi(YAML.stringify(openapi), admitted), /admitted route inventory/u);
 });
 
 test('rejects unexpected endpoint families and nonstandard path item fields', () => {
   const openapi = YAML.parse(source());
-  openapi.paths = { '/admin/private': { get: { operationId: 'unadmitted', responses: { '200': { description: 'OK' } } } } };
+  openapi.paths = { '/admin/private': { get: { operationId: 'unadmitted', responses: { 200: { description: 'OK' } } } } };
   assert.throws(() => prepareOpenApi(YAML.stringify(openapi), { current: ['GET /admin/private'], target: [] }), /Unexpected route/u);
   const withField = YAML.parse(source());
-  withField.paths['/health/live'].connect = { operationId: 'connect', responses: { '200': { description: 'OK' } } };
+  withField.paths['/health/live'].connect = { operationId: 'connect', responses: { 200: { description: 'OK' } } };
   assert.throws(() => prepareOpenApi(YAML.stringify(withField), admitted), /Unexpected OpenAPI path field connect/u);
 });
 
@@ -95,7 +95,8 @@ test('rejects remote refs and credential-like values in non-auth schemas', () =>
 });
 
 test('removes Scalar CDN font faces from the self-hosted bundle and rejects changed asset policy', () => {
-  const bundle = '@font-face { font-family: Inter; src: url(https://fonts.scalar.com/inter.woff2) format("woff2"); }' +
+  const bundle =
+    '@font-face { font-family: Inter; src: url(https://fonts.scalar.com/inter.woff2) format("woff2"); }' +
     '@font-face { font-family: Mono; src: url(https://fonts.scalar.com/mono.woff2) format("woff2"); }';
   const result = removeRemoteScalarFontFaces(bundle);
   assert.equal(result.removedFaces, 2);
