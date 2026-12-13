@@ -72,7 +72,7 @@ TITLE: 署名と信頼境界
 [TEXT]
 MID: b9d321c0a12449d88e16a4e390d17218
 STATEMENT: >>>
-配布の信頼は二段階に分ける。**発行側**は保護mainの対象SHAから従来どおり`scripts/deployment/package/build-deb.mjs`で`.deb`を一度だけ生成し、その同じバイト列をGitHub Attestationでsource、workflow、repository/ownerの安定identity、digestに結び付けて確認する。認定できない候補はR2へ公開しない。認定済みの同一`.deb`と証拠を不変の配布物として保持する。公開対象は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrapの配備セット契約] に従って既定セットを固定したパッケージとする。運用者がGitHub Releasesの「latest」やタグを探索する経路を設けない。
+配布の信頼は二段階に分ける。**発行側**は保護mainの対象SHAから従来どおり`scripts/deployment/package/build-deb.mjs`で`.deb`を一度だけ生成し、その同じバイト列をGitHub Attestationでsource、workflow、repository/ownerの安定identity、digestに結び付けて確認する。認定前に、同じ `.deb` を一時領域に展開し、同梱Node.jsでCLIのヘルプが起動することを確認する。導入・配備・再ビルドは行わない。認定できない候補はR2へ公開しない。認定済みの同一`.deb`と証拠を不変の配布物として保持する。公開対象は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrapの配備セット契約] に従って既定セットを固定したパッケージとする。運用者がGitHub Releasesの「latest」やタグを探索する経路を設けない。
 
 **消費側**はAPTによる`InRelease`の署名と`Packages`・`.deb`のdigest検証を行う。R2とTLSの配信だけを信頼の代替にせず、`[trusted=yes]`・`apt-key`・未署名リポジトリ・`curl | sudo bash`・検証不能時の直接`.deb`フォールバックを禁止する。APT導入済みBootstrapでの製品配備Manifest・認定済みFull成果物のAdmissionは従来のまま必須である。
 

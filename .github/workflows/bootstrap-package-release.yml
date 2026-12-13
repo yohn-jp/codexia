@@ -66,6 +66,16 @@ jobs:
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" node scripts/deployment/package/build-deb.mjs --version "$VERSION" \
             --default-release "$RUNNER_TEMP/default-release" --out "$RUNNER_TEMP/deb"
+      - name: Start the built Bootstrap CLI without deployment
+        run: |
+          set -euo pipefail
+          debs=("$RUNNER_TEMP"/deb/*.deb)
+          [[ "${#debs[@]}" == 1 ]]
+          extracted="$(mktemp -d "$RUNNER_TEMP/bootstrap-smoke.XXXXXX")"
+          trap 'rm -rf -- "$extracted"' EXIT
+          dpkg-deb --extract "${debs[0]}" "$extracted"
+          package="$extracted/usr/lib/codexia-bootstrap"
+          "$package/node/bin/node" "$package/scripts/deployment/local/bootstrap.mjs" --help
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         id: attest
         with:

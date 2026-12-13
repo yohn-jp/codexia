@@ -209,10 +209,10 @@ STATEMENT: >>>
 | 識別・追跡 | 既存UID/MID、REQ/OBL/TEST、relation、source・testの対応が維持される |
 | 所有 | 同一規範の独立編集コピーがなく、上位から下位へ辿れる |
 | 生成 | 既存StrictDoc検証、決定性、公開HTML/JSON、必要な図の描画が成功 |
-| 閲覧 | 日本語のタイトル・本文・検索、目次、元文書へのリンク、公開範囲を実際のPRプレビューで確認 |
+| 閲覧 | 日本語のタイトル・本文・検索、目次、元文書へのリンク、公開範囲を生成した閲覧用成果物で確認 |
 | 検証境界 | 実行していないものを合格とせず、変更影響の既存VerifyとPages契約を維持 |
 
-確認は既存の `scripts/strictdoc/verify.mjs` と固定依存を使用する。リポジトリルートで `node scripts/strictdoc/verify.mjs --help` により実行入口を確認し、既存Workflowが用意する固定版StrictDoc・依存・Chromium・base refに従って検証する。PRでは必要なrequirements-trace、VerifyおよびRepository Audit Pagesの成果物を確認する。公開プレビューは本番公開や製品適合を代替しない。レビューでは設計の意味を原文と照合し、構文成功や文字数の減少だけを受入証拠としない。作業順序、計測結果、実行ログはPRとartifactに残す。
+確認は既存の `scripts/strictdoc/verify.mjs` と固定依存を使用する。リポジトリルートで `node scripts/strictdoc/verify.mjs --help` により実行入口を確認し、既存Workflowが用意する固定版StrictDoc・依存・Chromium・base refに従って検証する。PRでは変更に必要なrequirements-traceとVerifyの成果物を確認する。統合ポータルの生成と公開は [LINK: DOC-VERIFICATION-CI-CD, CI/CD 設計] に従う。生成した閲覧用成果物は公開先での配信や製品適合の証拠にならない。レビューでは設計の意味を原文と照合し、構文成功や文字数の減少だけを受入証拠としない。作業順序、計測結果、実行ログはPRとartifactに残す。
 <<<
 
 [[/SECTION]]

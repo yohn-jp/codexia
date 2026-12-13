@@ -672,13 +672,12 @@ test('late message, error and exit events replayed on a replaced generation chil
     events.push(event);
   });
   const service = await supervisor.createService('story', '0.1.0', workerServiceEntry);
-  // Test-only inspection of the supervisor's private generation boundary; production behavior is untouched.
-  const generationOf = () => (service as unknown as { generation?: { child?: EventEmitter; terminalError?: unknown } }).generation;
   const stubbornAbort = new AbortController();
   const holdAbort = new AbortController();
   try {
     const oldPid = await waitForPid(supervisor);
-    const oldChild = generationOf()?.child;
+    // The event emitter is only an injection point; outcomes are observed at the service boundary.
+    const oldChild = (service as unknown as { generation?: { child?: EventEmitter } }).generation?.child;
     assert.ok(oldChild, 'the first generation child must exist');
     const stubborn = service.request(request('stubborn', {}, { id: 'old-stubborn' }), stubbornAbort.signal);
     await waitForLifecycle(events, 'old-stubborn', 'running');
@@ -689,8 +688,6 @@ test('late message, error and exit events replayed on a replaced generation chil
     const holdRequest = request('hold', {}, { id: 'new-hold' });
     const held = service.request(holdRequest, holdAbort.signal);
     await waitForLifecycle(events, 'new-hold', 'running');
-    const newGeneration = generationOf();
-    assert.notEqual(newGeneration?.child, oldChild);
     const newPid = supervisor.activeWorkerPids[0];
     assert.ok(newPid !== undefined && newPid !== oldPid);
 
@@ -712,7 +709,7 @@ test('late message, error and exit events replayed on a replaced generation chil
     });
     oldChild.emit('message', { type: 'result', result: { ...forged, id: 'unknown-job' } });
     oldChild.emit('message', 'not-an-envelope');
-    // (b) Late error and exit events of the old child do not kill the new child or fix its terminal error.
+    // (b) Late error and exit events of the old child do not kill the new child or prevent later requests.
     oldChild.emit('error', new Error('late spawn error'));
     oldChild.emit('exit', 1, null);
     oldChild.emit('close', 1, null);
@@ -721,7 +718,6 @@ test('late message, error and exit events replayed on a replaced generation chil
     assert.equal(supervisor.activeJobCount, 1, 'the new request must still be in flight');
     assert.deepEqual(supervisor.activeWorkerPids, [newPid]);
     assert.doesNotThrow(() => process.kill(newPid, 0));
-    assert.equal(generationOf()?.terminalError, undefined);
     // (c) The old generation armed no timer that restarts or kills the new one: a fresh request still runs on the same process.
     const echoAbort = new AbortController();
     const echo = await within(

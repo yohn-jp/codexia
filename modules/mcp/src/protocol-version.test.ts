@@ -7,5 +7,6 @@ test('[TEST-MCPV-007-004] the 2025 protocol compatibility cutoff is the instant 
   const declared = Date.parse('2027-01-28T00:00:00Z');
   assert.equal(isMcpStrict(declared - 1), false);
   assert.equal(isMcpStrict(declared), true);
+  assert.equal(isMcpStrict(declared + 1), true);
   assert.equal(MCP_2025_PROTOCOL_CUTOFF, declared);
 });

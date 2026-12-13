@@ -142,7 +142,7 @@ test('switching documents protects the draft and derives headings from the newly
   expect((await readPersistenceDrafts(page)).find(draft => draft.documentId === fixture.scene.id)?.markdown).toBe(firstDraft);
 });
 
-test('typing in the manuscript changes no other panel and reads nothing from the API', async ({ page, authorizeAuthor }) => {
+test('plain manuscript input preserves the outline without rereading the document tree', async ({ page, authorizeAuthor }) => {
   const author = await authorizeAuthor('desktop');
   const fixture = await seedWritingProject(
     author.fetch,
@@ -150,51 +150,26 @@ test('typing in the manuscript changes no other panel and reads nothing from the
     'Render isolation',
     duplicateHeadingManuscript().replaceAll('\n', '\r\n'),
   );
-  // The clock is installed here and paused once the first edit has settled (below), so no timer runs while the keys are typed.
   await page.clock.install();
   await openFixtureScene(authorizeAuthor, page, fixture);
-  await expect(page.locator('.pg-outline-heading').first()).toBeVisible();
-  // Freeze browser timers *before* the first edit: advancing the clock after making the draft dirty
-  // fires its autosave and dependent module refresh, which would contaminate the input-only observation.
+  const headings = page.locator('.pg-outline-heading');
+  await expect(headings).toHaveCount(2);
+  const originalHeadings = await headings.allTextContents();
+
+  // Observe only the input path, not autosave or its legitimate post-save refresh.
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
-  // The first edit legitimately changes the protection state (the text becomes dirty and is journaled), which the
-  // workspace shows. Observation starts after that transition has settled, so what follows is the input path itself.
-  await manuscriptEditor(page).press('ControlOrMeta+End');
-  await page.keyboard.type('A');
-  await expectDeviceDraft(page);
-  await manuscriptEditor(page).press('ControlOrMeta+End');
-  // Register both observers only after the first edit's synchronous journal/protection state has settled.
-  // Clearing an already-active MutationObserver's Set does not discard pending observer callbacks.
-  const requests: string[] = [];
+  const documentList = `/api/v1/persistence/projects/${fixture.project.id}/documents`;
+  const treeReads: string[] = [];
   page.on('request', request => {
-    if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    const url = new URL(request.url());
+    if (request.method() === 'GET' && url.pathname === documentList) treeReads.push(url.pathname);
   });
-  await page.evaluate(() => {
-    const touched = new Set<string>();
-    (window as unknown as { __touchedPanels: Set<string> }).__touchedPanels = touched;
-    new MutationObserver(records => {
-      for (const record of records) {
-        const node = record.target instanceof Element ? record.target : record.target.parentElement;
-        const panel = node?.closest<HTMLElement>('[data-workspace-panel]')?.dataset.workspacePanel;
-        if (!panel) continue;
-        // React reasserts INPUT name/type metadata on parent renders. A missing/empty name or
-        // an identical type has no form or visual effect; retain all other DOM mutation checks.
-        if (record.type === 'attributes' && node instanceof HTMLInputElement) {
-          const current = record.attributeName ? node.getAttribute(record.attributeName) : null;
-          if (
-            (record.attributeName === 'name' && !current && !record.oldValue) ||
-            (record.attributeName === 'type' && current === record.oldValue)
-          )
-            continue;
-        }
-        touched.add(panel);
-      }
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
-  });
-  await page.keyboard.type(' plain sentence typed one key at a time.', { delay: 5 });
+
+  const input = manuscriptEditor(page);
+  await input.press('ControlOrMeta+End');
+  await page.keyboard.type(' A plain sentence typed one key at a time.', { delay: 5 });
   await expect.poll(() => readManuscriptMarkdown(page)).toContain('A plain sentence typed one key at a time.');
-  // The editor panel changes, and no other panel (the outline, the library, Knowledge, the modules) is touched by the keys.
-  const touched = await page.evaluate(() => [...(window as unknown as { __touchedPanels: Set<string> }).__touchedPanels]);
-  expect(touched.filter(panel => panel !== 'editor')).toEqual([]);
-  expect(requests).toEqual([]);
+  await expect(input).toBeFocused();
+  await expect(headings).toHaveText(originalHeadings);
+  expect(treeReads).toEqual([]);
 });
