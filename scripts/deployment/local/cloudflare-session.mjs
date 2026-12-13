@@ -15,16 +15,19 @@
 import { createHash } from 'node:crypto';
 import { CfRuntimeError, parseCfJson } from './cf-runtime.mjs';
 
-/** Official cf scopes permitted for login. */
+/** Official cf scopes permitted for login. Delegation needs the exact scopes used by the observation role. */
 export const CF_READ_SCOPES = Object.freeze([
   'access-app.read',
   'access-idp.read',
   'access-org.read',
   'access-policy.read',
   'access-service-token.read',
+  'access-tag.read',
+  'access.read',
   'account:read',
   'argotunnel.read',
   'dns.read',
+  'teams-connector-cloudflared.read',
   'workers-routes.read',
   'workers-scripts.read',
   'zone:read',
@@ -299,6 +302,9 @@ const SCOPE_PURPOSE = Object.freeze({
   'access-idp.read': 'Access の ID プロバイダー設定の観測（読み取りのみ）',
   'access-org.read': 'Zero Trust organization（team name）の観測（読み取りのみ）',
   'access-service-token.read': 'Access サービストークンの存在観測（読み取りのみ）',
+  'access-tag.read': '観測用トークンへの Access Tags Read の委譲（読み取りのみ）',
+  'access.read': '観測用トークンへの Access Apps and Policies Read の委譲（読み取りのみ）',
+  'teams-connector-cloudflared.read': '観測用トークンへの Cloudflare One Connector: cloudflared Read の委譲（読み取りのみ）',
   'argotunnel.read': 'Tunnel の現状観測（読み取りのみ）',
   'dns.read': 'DNS レコードの現状観測（読み取りのみ）',
   'workers-routes.read': 'Worker ルートの現状観測（読み取りのみ）',

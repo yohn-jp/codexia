@@ -380,6 +380,10 @@ describe('read-only identity discovery through the official cf OAuth session', (
   });
 
   it('explains each OAuth scope and marks unknown ones instead of omitting them', () => {
+    for (const scope of ['access.read', 'access-tag.read', 'teams-connector-cloudflared.read']) {
+      assert.ok(CF_READ_SCOPES.includes(scope), scope);
+      assert.match(describeOAuthScopes([scope])[0], /読み取りのみ/u);
+    }
     const lines = describeOAuthScopes(['account:read', 'account_api_tokens:create', 'unknown.scope\u001b[2J']);
     assert.equal(lines.length, 3);
     assert.match(lines[0], /^account:read: .*観測/u);
