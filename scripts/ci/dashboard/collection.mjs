@@ -66,7 +66,7 @@ async function parallel(items, callback) {
   return output;
 }
 
-export async function collectRevision(request, source, group) {
+export async function collectRevision(request, workflowGraph, group) {
   if (!group || !Number.isSafeInteger(group.number) || !/^[a-f0-9]{40}$/iu.test(group.sha) || !Array.isArray(group.runs))
     throw new Error('Invalid PR revision');
   const observations = await parallel(group.runs, async run => {
@@ -82,7 +82,7 @@ export async function collectRevision(request, source, group) {
         throw new Error('Invalid workflow job inventory');
       }
       jobs.push(...data.jobs);
-      if (data.jobs.length < PAGE_SIZE) return observeRun(run, jobs, source);
+      if (data.jobs.length < PAGE_SIZE) return observeRun(run, jobs, workflowGraph);
     }
     throw new Error('Job inventory exceeds supported pagination');
   });

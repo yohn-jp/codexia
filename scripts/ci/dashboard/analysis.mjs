@@ -1,7 +1,7 @@
 // Read-only CI observability. Neither a verification gate nor release authority.
 
 import { normalizeVerificationJobName } from '../evidence/job-name.mjs';
-import { VERIFICATION_GROUPS, VERIFICATION_LEAF_JOBS } from '../impact/contract.mjs';
+import { VERIFICATION_LEAF_JOBS } from '../impact/contract.mjs';
 import { seconds, summarizeCiTiming } from './timing.mjs';
 
 const stamp = input => {
@@ -15,97 +15,15 @@ const currentAttempt = (run, job) =>
   (Number(run.run_attempt) <= 1 || stamp(job.started_at) >= stamp(run.run_started_at));
 const current = (run, job) => job.conclusion !== 'skipped' && currentAttempt(run, job);
 
-function parseWorkflowGraph(source) {
-  const graph = [];
-  let inJobs = false,
-    active = null,
-    readingNeeds = false;
-  for (const line of source.split(/\r?\n/u)) {
-    if (/^jobs:\s*$/u.test(line)) {
-      inJobs = true;
-      continue;
-    }
-    if (!inJobs) continue;
-    if (/^[^\s#]/u.test(line)) break;
-    const job = /^  ([\w-]+):\s*$/u.exec(line);
-    if (job) {
-      active = { id: job[1], template: null, needs: [] };
-      graph.push(active);
-      readingNeeds = false;
-      continue;
-    }
-    if (!active) continue;
-    const name = /^    name:\s*(.*?)\s*$/u.exec(line);
-    if (name) {
-      active.template = name[1].replace(/^['"]|['"]$/gu, '');
-      readingNeeds = false;
-      continue;
-    }
-    const needs = /^    needs:\s*(.*?)\s*$/u.exec(line);
-    if (needs) {
-      readingNeeds = !needs[1];
-      if (needs[1])
-        active.needs.push(
-          ...needs[1]
-            .replace(/^\[|\]$/gu, '')
-            .split(/\s*,\s*|\s+/u)
-            .filter(Boolean),
-        );
-      continue;
-    }
-    if (readingNeeds && /^      - ([\w-]+)\s*$/u.test(line)) {
-      active.needs.push(/^      - ([\w-]+)\s*$/u.exec(line)[1]);
-      continue;
-    }
-    if (/^    [^\s#]/u.test(line)) readingNeeds = false;
-  }
-  return graph;
-}
-
-export function readVerifyGraph(source, profileSource) {
-  const mainSource = typeof source === 'object' && source !== null ? source.verify : source;
-  const nestedSource = profileSource ?? (typeof source === 'object' && source !== null ? source.profile : null);
-  const graph = parseWorkflowGraph(mainSource);
-  if (nestedSource) {
-    const nested = parseWorkflowGraph(nestedSource);
-    const build = nested.find(job => job.id === 'build');
-    const browser = nested.find(job => job.id === 'browser');
-    if (!build?.template || !browser?.template || !browser.needs.includes('build')) {
-      throw new Error('Unrecognized Verify profile dependency graph');
-    }
-    const callers = ['core', 'full'].map(profile => ({
-      id: `profile_${profile}`,
-      template: `profile-${profile}`,
-      needs: ['plan'],
-    }));
-    if (callers.some(caller => !graph.some(job => job.id === caller.id && job.template === caller.template))) {
-      throw new Error('Verify profile callers are unavailable');
-    }
-    for (const caller of callers) {
-      const profile = caller.id.slice('profile_'.length);
-      const callerNeeds = graph.find(job => job.id === caller.id).needs;
-      const nestedName = value => value.replace(/\$\{\{\s*inputs\.profile\s*\}\}/gu, profile);
-      const prefix = `profile-${profile} / `;
-      graph.push({ id: `${caller.id}_build`, family: caller.id, template: prefix + nestedName(build.template), needs: [...callerNeeds] });
-      graph.push({
-        id: `${caller.id}_browser`,
-        family: caller.id,
-        template: prefix + nestedName(browser.template),
-        needs: [`${caller.id}_build`],
-      });
-      graph.push({ id: `${caller.id}_legacy_build`, family: caller.id, template: `build-${profile}`, needs: ['plan'] });
-      for (const group of Object.keys(VERIFICATION_GROUPS).filter(name => name.startsWith(`browser-${profile}-`))) {
-        graph.push({ id: `${caller.id}_legacy_${group}`, family: caller.id, template: group, needs: ['plan'] });
-      }
-    }
-    for (let index = graph.length - 1; index >= 0; index--) {
-      if (callers.some(caller => graph[index].id === caller.id)) graph.splice(index, 1);
-    }
-  }
+export function validateVerifyGraph(graph) {
   if (
-    !graph.some(j => j.id === 'plan') ||
-    !graph.some(j => j.id === 'certification') ||
-    graph.some(j => !j.template || j.needs.some(id => !graph.some(p => p.id === id || p.family === id)))
+    !Array.isArray(graph) ||
+    graph.some(
+      job => !job || typeof job.id !== 'string' || typeof job.template !== 'string' || !job.template || !Array.isArray(job.needs),
+    ) ||
+    !graph.some(job => job.id === 'plan') ||
+    !graph.some(job => job.id === 'certification') ||
+    graph.some(job => job.needs.some(id => typeof id !== 'string' || !graph.some(parent => parent.id === id || parent.family === id)))
   ) {
     throw new Error('Unrecognized Verify dependency graph');
   }
@@ -124,9 +42,9 @@ export function nameMatches(template, name) {
   return new RegExp('^' + parts.map(quote).join('.+') + '$', 'u').test(name);
 }
 
-export function blockingChain(run, jobs, workflowSource) {
+export function blockingChain(run, jobs, workflowGraph) {
   try {
-    const graph = readVerifyGraph(workflowSource);
+    const graph = validateVerifyGraph(workflowGraph);
     const nodes = jobs
       .filter(job => current(run, job) && stamp(job.completed_at) !== null)
       .map(job => {
@@ -240,11 +158,11 @@ function phase(name) {
   return 'Other';
 }
 
-export function observeRun(run, jobs, verifySource) {
+export function observeRun(run, jobs, workflowGraph) {
   const relevant = jobs.filter(job => current(run, job));
   const visibleJobs = jobs.filter(job => currentAttempt(run, job));
   const timing = summarizeCiTiming(run, jobs);
-  const chain = run.name === 'Verify Codexia' ? blockingChain(run, jobs, verifySource) : null;
+  const chain = run.name === 'Verify Codexia' ? blockingChain(run, jobs, workflowGraph) : null;
   const path = new Set(chain?.names ?? []);
   const observedJobs = visibleJobs.map(job => ({
     id: job.id,

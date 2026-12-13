@@ -1,6 +1,6 @@
 // Observational diagnostic export from public Actions run/job/step metadata.
 // Never used as certification, branch-protection or release evidence.
-import { nameMatches, readVerifyGraph } from './analysis.mjs';
+import { nameMatches, validateVerifyGraph } from './analysis.mjs';
 import { seconds } from './timing.mjs';
 
 export const DIAGNOSTIC_SCHEMA = 'codexia-ci-diagnostics/v1';
@@ -212,7 +212,7 @@ function cohort(selected, history) {
   };
 }
 /** Produce exactly one source-bound diagnostic document, without extra API calls. */
-export function buildDiagnosticExport(selected, history, coverage, workflowSource) {
+export function buildDiagnosticExport(selected, history, coverage, workflowGraph) {
   if (
     !selected ||
     !Number.isSafeInteger(selected.number) ||
@@ -224,7 +224,7 @@ export function buildDiagnosticExport(selected, history, coverage, workflowSourc
   let graph = [],
     graphError = null;
   try {
-    graph = readVerifyGraph(workflowSource ?? '');
+    graph = validateVerifyGraph(workflowGraph);
   } catch (error) {
     graphError = error instanceof Error ? error.message : 'Unavailable';
   }
