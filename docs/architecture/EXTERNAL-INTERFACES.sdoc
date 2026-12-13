@@ -54,10 +54,10 @@ TITLE: Edge routeとpublic protocolの契約
 [TEXT]
 MID: 7c4954a476692c4d2e449f92ed0b2746
 STATEMENT: >>>
-- deploy/cloudflare/ui-routes.jsonの観測値: 静的Workerは /*、originへ除外するroute familyは /api*、/health*、/mcp*、/.well-known/*。このroute定義はEdge公開の候補経路であり、API側のmethod/認可を保証しない。
-- deploy/cloudflare/public-protocol-paths.json は /mcp、OAuth protected-resource metadata、authorization-server metadata、authorize/token/introspect/revoke/consent、Passkey authentication、OIDC callback等の**公開protocol pathsの一覧**。GET/POST等の実methodとpayloadはBetter Auth/API実装との照合が必要。
+- 静的Workerとoriginへ渡すroute familyは [Edgeルート宣言](https://github.com/yohn-jp/codexia/blob/main/deploy/cloudflare/ui-routes.json) を参照する。このroute定義はEdge公開の候補経路であり、API側のmethod/認可を保証しない。
+- 公開可能なプロトコルのパスは [公開プロトコル経路の宣言](https://github.com/yohn-jp/codexia/blob/main/deploy/cloudflare/public-protocol-paths.json) を参照する。実際に許可するmethodとpayloadはBetter Auth/API実装と照合する。
 - /oauth/login、/oauth/consentと静的assetsはWorkers側のUI。OAuth protocol endpointはAPI側。Desktopは権威的Cookie Sessionを作品APIに使用し、Bearerへ変換しない。iOS/MCPのAT用JWKSと下流ID Token関連の不要な公開経路は廃止目標とし、上流OIDC callbackは維持する。
-- /console、/console/setup、/console/security、/console/identityは**採用済みの将来UI目標**。setup-only APIも現行実装済みと誤認しない。
+- 管理画面の入口と認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT-静的webのurlと認証境界, 静的WebのURLと認証境界] に従う。
 - 任意のCORS originを安全とみなさず、same-originと例外の正規宣言、Origin/CSRF/PKCEをそれぞれ検証する。
 - Health/metadataはsecret、project名、token、owner識別情報を返さない。GETできることがowner認可の証拠とはならない。
 

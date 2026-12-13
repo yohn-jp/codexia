@@ -47,24 +47,24 @@ TITLE: 静的WebのURLと認証境界
 [TEXT]
 MID: cd39a5a073e3e8d8d5d94fcc21042e8b
 STATEMENT: >>>
-| URL | 利用主体と入口契約 | APIで必須の認可 | 目標／現状 |
-| --- | --- | --- | --- |
-| `/` | ANONのWeb入口。現行のstart画面はDesktopのみを選択し、`/desktop/`を開く。旧保存値のMobile選択はDesktopへ移行 | 画面入口は認証不要。APIの作者権限は別に検証 | Desktop起動を実装済み |
-| `/desktop/*` | Ownerの作品・原稿・Knowledge/レビューを表示。Access保護 | OWNER-SESSIONによるOWNER-API / project-object authorization | 採用目標。Cookie化の受入は別 |
-| `/mobile/*` | 旧Ionic React Mobile authoringの撤去済みroute。現行製品の入口ではなく、互換維持なし | 有効な作者APIは引き続きOWNER-APIで認可。Native iOSは別アプリ入口・同じAPI認可 | 現行routeなし |
-| `/oauth/login` | 有効なsigned OAuth requestを持つ利用者の認証入口 | OWNER-SESSION、Passkeyかリンク済みOIDC | 実装済み |
-| `/oauth/consent` | 登録済みclient/scopeの許可または拒否 | OWNER-SESSION、same-origin、認可要求の検証 | 実装済み |
-| `/r/:module/:project/:slug` | 公開linkを受け取ったSHARE-READER。公開する場合のみAccess例外を明示 | share capabilityをAPIが確認し公開版のGETに限定 | 公開reader実装あり／実Edge受入は別 |
-| `/console` | ownerの管理home | OWNER-SESSION＋API側owner確認 | Desktop Web 実装あり。Cloudflare・VM 受入は別 |
-| `/console/setup` | 初回だけの本人登録ウィザード | SETUP＋DBが新規構築承認済みかつowner未登録 | 実装済み。Cloudflare・VM 受入は別 |
-| `/console/security` | Passkey/sessionの本人管理 | OWNER-SESSION＋危険操作のfresh再認証 | Desktop Web 実装あり。実 Edge 受入は別 |
-| `/console/identity` | 連携OIDC、OAuth clients/grantsの管理 | OWNER-SESSION＋owner確認＋対象別権限 | 運用者の OIDC 設定状態の表示と保存済み OAuth 同意の参照、取消しを実装。所有者による OIDC 設定は採用目標 |
-| `/console/backups` | S3保管先設定、remote保全・復元証拠、手動保全要求 | OWNER-SESSION、危険変更はfresh reauth | Desktop Web 実装、運用受入は別 |
-| `/console/backups/destination` | S3 draftとwrite-only secretの設定 | OWNER-SESSION。credential登録と有効化はfresh | Desktop Web 実装、運用受入は別 |
-| `/console/backups/verification` | 接続試験、probeとactiveの独立結果照合 | OWNER-SESSION。activationはfresh | Desktop Web 実装、運用受入は別 |
-| `/console/backups/history`、`/console/backups/recovery` | 保全receipt、隔離復旧の**表示のみ** | OWNER-SESSION | Desktop Web 実装、運用受入は別 |
-| その他 `/console/*` | 404。認可エラーをhomeへ誤誘導しない | なし | 目標 |
-| VM/Cloudflare設定、本番データ復元 | **専用Web画面を設けない** | OPERATORだけの管理プレーン。例外としてS3保管先/保全要求はowner consoleからtyped APIで指定可能だがVM操作権限ではない | 合意済み |
+| URL | 利用主体と入口契約 | APIで必須の認可 |
+| --- | --- | --- |
+| `/` | ANONのWeb入口。現行のstart画面はDesktopのみを選択し、`/desktop/`を開く。旧保存値のMobile選択はDesktopへ移行 | 画面入口は認証不要。APIの作者権限は別に検証 |
+| `/desktop/*` | Ownerの作品・原稿・Knowledge/レビューを表示。Access保護 | OWNER-SESSIONによるOWNER-API / project-object authorization |
+| `/mobile/*` | 旧Ionic React Mobile authoringのURL。製品の入口とせず、互換を維持しない | 有効な作者APIは引き続きOWNER-APIで認可。Native iOSは別アプリ入口・同じAPI認可 |
+| `/oauth/login` | 有効なsigned OAuth requestを持つ利用者の認証入口 | OWNER-SESSION、Passkeyかリンク済みOIDC |
+| `/oauth/consent` | 登録済みclient/scopeの許可または拒否 | OWNER-SESSION、same-origin、認可要求の検証 |
+| `/r/:module/:project/:slug` | 公開linkを受け取ったSHARE-READER。公開する場合のみAccess例外を明示 | share capabilityをAPIが確認し公開版のGETに限定 |
+| `/console` | ownerの管理home | OWNER-SESSION＋API側owner確認 |
+| `/console/setup` | 初回だけの本人登録ウィザード | SETUP＋DBが新規構築承認済みかつowner未登録 |
+| `/console/security` | Passkey/sessionの本人管理 | OWNER-SESSION＋危険操作のfresh再認証 |
+| `/console/identity` | 連携OIDCとOAuth clients/grantsの管理。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, Owner OIDC契約] を参照 | OWNER-SESSION＋owner確認＋対象別権限 |
+| `/console/backups` | S3保管先設定、remote保全・復元証拠、手動保全要求 | OWNER-SESSION、危険変更はfresh reauth |
+| `/console/backups/destination` | S3 draftとwrite-only secretの設定 | OWNER-SESSION。credential登録と有効化はfresh |
+| `/console/backups/verification` | 接続試験、probeとactiveの独立結果照合 | OWNER-SESSION。activationはfresh |
+| `/console/backups/history`、`/console/backups/recovery` | 保全receipt、隔離復旧の**表示のみ** | OWNER-SESSION |
+| その他 `/console/*` | 404。認可エラーをhomeへ誤誘導しない | なし |
+| VM/Cloudflare設定、本番データ復元 | **専用Web画面を設けない** | OPERATORだけの管理プレーン。例外としてS3保管先/保全要求はowner consoleからtyped APIで指定可能だがVM操作権限ではない |
 
 Cloudflare Worker Static Assetsは画面を配信し、API、MCP、OAuth metadataをTunnel経由でFastifyへ通す。**URLごとのAccess policyとWAF除外は明示的に設計・検証する**。author画面のAccess制御を、公開share、setup、必要なOAuth protocolに機械的に継承しない。逆に公開例外は作者API全体へ広げない。静的画面が表示できても、APIから認可済みデータが返ることを意味しない。
 
