@@ -491,6 +491,20 @@ test('test-only changes select their owner while non-executable documentation se
   assert.ok(selected.tasks.includes('unit-search'));
   assert.ok(selected.tasks.includes('test-types-modules'));
   assert.ok(!selected.tasks.includes('build-full'));
+  for (const [file, unit] of [
+    ['packages/contracts/src/text-hash.test.ts', 'unit-contracts'],
+    ['packages/module-runtime/src/worker-supervisor.test.ts', 'unit-module-runtime'],
+    ['packages/persistence-postgres/src/schema-maintenance.test.ts', 'unit-persistence-postgres'],
+  ]) {
+    const isolated = await plan([file]);
+    assert.equal(isolated.mode, 'affected', file);
+    assert.equal(isolated.full_model_oci, false, file);
+    assert.deepEqual(isolated.tasks, [unit, 'test-types-packages', 'coverage', 'biome-ci', 'requirements-trace'], file);
+  }
+  assert.equal(
+    (await plan(['packages/persistence-postgres/src/schema-maintenance.test.ts', 'packages/persistence-postgres/src/schema.ts'])).mode,
+    'full',
+  );
   assert.deepEqual((await plan(['docs/authoring.sdoc'])).tasks, ['coverage', 'requirements-trace']);
 });
 
@@ -791,7 +805,7 @@ test('operational proof remains owned by one exact-head root task and matching i
   }
   assert.equal(
     infra.jobs.configuration.steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref,
-    '${{ github.event.pull_request.head.sha || github.sha }}',
+    `\${{ github.event.pull_request.head.sha || github.sha }}`,
   );
   const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
   for (const command of ['verify:deployment', 'typecheck:deployment', 'test:deployment']) {
@@ -918,7 +932,10 @@ test('push backup changes and registered tests retain trace selection with indep
     }
   }
   const steps = backup.jobs['backup-contract'].steps;
-  assert.equal(steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref, '${{ github.event.pull_request.head.sha || github.sha }}');
+  assert.equal(
+    steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref,
+    `\${{ github.event.pull_request.head.sha || github.sha }}`,
+  );
   assert.ok(steps.some(s => s.run?.includes('bash -n deploy/backup/backup.sh')));
   assert.ok(steps.some(s => s.run?.includes('scripts/deployment/recovery/backup.test.mjs')));
   assert.deepEqual((await plan([...source, 'pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);

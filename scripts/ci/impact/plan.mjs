@@ -519,6 +519,16 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       browser(PROFILES);
       continue;
     }
+    // These packages' build configs exclude the top-level unit tests run by their owning package.
+    // Keep broader verification for packaged sources, shared configuration and unknown fixtures.
+    if (
+      workspace &&
+      ['contracts', 'module-runtime', 'persistence-postgres'].includes(workspace.id) &&
+      /^src\/[^/]+\.test\.ts$/u.test(file.slice(workspace.path.length + 1))
+    ) {
+      add(`unit-${workspace.id}`, 'test-types-packages');
+      continue;
+    }
     // Workspace manifests/configuration, shared contracts and unknown files are global inputs.
     const owner = workspace && file.startsWith(`${workspace.path}/src/`) ? workspace : undefined;
     if (!owner || ['contracts', 'persistence-contracts', 'persistence-postgres', 'module-runtime', 'core', 'api'].includes(owner.id)) {
