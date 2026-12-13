@@ -7,7 +7,7 @@ const base = 'https://yohn-jp.github.io/codexia/';
 const sourceSha = 'a'.repeat(40);
 
 test('[TEST-TRC-07-002] live Pages proof checks public response revision, route and traceability bytes', async () => {
-  const traceHtml = '<title>実装トレーサビリティ · Codexia</title><p>fresh</p>';
+  const traceHtml = '<p>fresh</p>';
   const publisherExecution = {
     status: 'IN_PROGRESS',
     repository: 'yohn-jp/codexia',
