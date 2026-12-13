@@ -33,7 +33,7 @@ STATEMENT: >>>
 - システム構造・信頼境界と運用トポロジーは、固定版 LikeC4 CLI の `gen webcomponent` で一つの自己ホストモジュールに生成する。Web Component は `system-1` と `system-3` を描画し、G5 はモデルと構造境界を検証する。
 - `system-2` の運用順序・承認、画面や操作の状態遷移、導入・更新手順、データモデルの ER 図は、承認済み設計書を正本とする。Mermaid 正本は `docs/architecture/diagrams/` の `.mmd` で保持し、設計文書から参照する。`catalog.json` が既存の図 ID と正本の位置を結ぶ。Mermaid で分岐・時系列・キーと多重度を表し、固定版 Mermaid CLI で SVG を生成する。
 - Atlas の manifest は各図の正本の path/line、描画方式と出力を、同一 source SHA に結び付ける。サイト全体の manifest は LikeC4 モデル、生成器 lock、公開 bundle とライセンスの SHA-256 を記録する。
-- PR プレビューと main 公開は既存の Repository Audit Pages が担当する。ビューアーは同一オリジンの静的資産を使い、製品データや運用機能に接続しない。
+- 公開の実行条件と公開者は [LINK: DOC-VERIFICATION-CI-CD, CI/CD 設計] に従う。ビューアーは同一オリジンの静的資産を使い、製品データや運用機能に接続しない。
 <<<
 
 [[/SECTION]]
@@ -60,9 +60,8 @@ node scripts/architecture-diagrams/smoke.mjs "$SITE/architecture" "$PLAYWRIGHT_C
 
 生成物は `$SITE/architecture/` の `index.html`、`atlas.js`、`atlas.css`、`manifest.json`、`likec4/` の bundle とライセンス、`svg/` の Mermaid 出力。
 ブラウザースモークは公開物の外に画像を保存し、LikeC4 と Mermaid の描画、検索、キーボード操作、拡大、再読込、関連ソースリンクが Atlas と同じコミット SHA に固定されることを確認する。
-PR では統合サイトを `repository-audit-preview` に保存する。
 
-一つでも Mermaid の構文エラー、SVG 生成失敗、未読込、実ブラウザーエラーがあれば、Pages 成果物を成功として公開しない。PR プレビュー成功は main への統合や本番運用を示さない。
+一つでも Mermaid の構文エラー、SVG 生成失敗、未読込、実ブラウザーエラーがあれば、Pages 成果物を成功として公開しない。生成物の検証成功は公開先での配信や本番運用を示さない。
 <<<
 
 [[/SECTION]]

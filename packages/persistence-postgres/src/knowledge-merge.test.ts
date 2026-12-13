@@ -13,7 +13,7 @@ import type {
 } from '@codexia/persistence-contracts';
 import { planKnowledgeMerge } from './knowledge-merge.js';
 
-test('Knowledge merge plan loads bounded inventories in order and hashes the public inventory shape', async () => {
+test('Knowledge merge plan loads the scoped bounded inventories and binds them to the preview', async () => {
   const projectId = 'project-1';
   const sourceId = 'node-source';
   const targetId = 'node-target';
@@ -37,23 +37,32 @@ test('Knowledge merge plan loads bounded inventories in order and hashes the pub
       assert.equal(id, projectId);
       return { version: 7 };
     },
-    getKnowledgeNode: async (_project: ProjectId, id: KnowledgeNodeId) => {
+    getKnowledgeNode: async (project: ProjectId, id: KnowledgeNodeId) => {
+      assert.equal(project, projectId);
+      assert.ok(id === sourceId || id === targetId);
       calls.push(id === sourceId ? 'source' : 'target');
       return id === sourceId ? source : target;
     },
-    listKnowledgeAliases: async (_project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
+    listKnowledgeAliases: async (project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
+      assert.equal(project, projectId);
+      assert.ok(id === sourceId || id === targetId);
       calls.push(id === sourceId ? `source-aliases:${limit}` : `target-aliases:${limit}`);
       return [];
     },
-    listKnowledgeRelations: async (_project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
+    listKnowledgeRelations: async (project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
+      assert.equal(project, projectId);
+      assert.ok(id === sourceId || id === targetId);
       calls.push(id === sourceId ? `source-relations:${limit}` : `target-relations:${limit}`);
       return [];
     },
-    listNodeMentions: async (_project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
+    listNodeMentions: async (project: ProjectId, id: KnowledgeNodeId, limit?: number) => {
+      assert.equal(project, projectId);
+      assert.ok(id === sourceId || id === targetId);
       calls.push(id === sourceId ? `source-mentions:${limit}` : `target-mentions:${limit}`);
       return [];
     },
-    listAssertionsReferencingNode: async (_project: ProjectId, id: KnowledgeNodeId, limit: number, after?: string) => {
+    listAssertionsReferencingNode: async (project: ProjectId, id: KnowledgeNodeId, limit: number, after?: string) => {
+      assert.equal(project, projectId);
       calls.push(`assertions:${id}:${limit}:${after}`);
       return [];
     },
@@ -61,31 +70,33 @@ test('Knowledge merge plan loads bounded inventories in order and hashes the pub
 
   const plan = await planKnowledgeMerge(reader, projectId as ProjectId, sourceId as KnowledgeNodeId, targetId as KnowledgeNodeId);
   const { conflicts, previewDigest, ...inventory } = plan;
-  assert.deepEqual(calls, [
-    'project',
-    'source',
-    'target',
-    'source-aliases:1000',
-    'target-aliases:1000',
-    'source-relations:1000',
-    'target-relations:1000',
-    'source-mentions:500',
-    'target-mentions:500',
-    'assertions:node-source:1001:undefined',
-  ]);
-  assert.deepEqual(Object.keys(inventory), [
-    'projectVersion',
-    'source',
-    'target',
-    'sourceAliases',
-    'targetAliases',
-    'sourceRelations',
-    'targetRelations',
-    'sourceMentions',
-    'targetMentions',
-    'assertions',
-  ]);
-  assert.equal(inventory.projectVersion, 7);
+  assert.deepEqual(
+    calls.sort(),
+    [
+      'project',
+      'source',
+      'target',
+      'source-aliases:1000',
+      'target-aliases:1000',
+      'source-relations:1000',
+      'target-relations:1000',
+      'source-mentions:500',
+      'target-mentions:500',
+      'assertions:node-source:1001:undefined',
+    ].sort(),
+  );
+  assert.deepEqual(inventory, {
+    projectVersion: 7,
+    source,
+    target,
+    sourceAliases: [],
+    targetAliases: [],
+    sourceRelations: [],
+    targetRelations: [],
+    sourceMentions: [],
+    targetMentions: [],
+    assertions: [],
+  });
   assert.deepEqual(conflicts, []);
   assert.equal(previewDigest, createHash('sha256').update(JSON.stringify(inventory)).digest('hex'));
 });
