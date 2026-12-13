@@ -600,8 +600,8 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
   });
 }
 
-function portableProjectId(archive: WorkArchive, canonical = true): { id: ProjectId; hash: string } {
-  const serialized = JSON.stringify(canonical ? canonicalJsonValue(archive) : archive);
+function portableProjectId(archive: WorkArchive): { id: ProjectId; hash: string } {
+  const serialized = JSON.stringify(canonicalJsonValue(archive));
   const hash = digest(`codexia-work/v1-import\0${serialized}`);
   const id = (hash.slice(0, 8) +
     '-' +
@@ -621,29 +621,19 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
   const archive = parseWorkArchive(payload);
   validateImportedStoryNotes(archive);
   const target = portableProjectId(archive);
-  // Imports created before canonical JSON hashing used the original object key order.
-  // Preserve their IDs for retries that reproduce the original parsed key order.
-  // Legacy receipts contain only that digest; reordered legacy input cannot be identified from it.
-  const legacyTarget = portableProjectId(archive, false);
-  const replayTargets = target.id === legacyTarget.id ? [target] : [target, legacyTarget];
   const readReplay = async (reader: PersistenceReader): Promise<WorkImportResult | undefined> => {
-    let matched: WorkImportResult | undefined;
-    for (const replayTarget of replayTargets) {
-      const existing = await reader.getProject(replayTarget.id);
-      if (!existing) continue;
-      const receipt = await reader.getModuleRecord(replayTarget.id, 'core.portable.archive', 'import-receipt');
-      if (receipt?.value.payloadSha256 !== replayTarget.hash || receipt.value.archiveFormat !== WORK_ARCHIVE_FORMAT) {
-        fail(409, 'WORK_IMPORT_CONFLICT', 'An existing project conflicts with this import identity');
-      }
-      if (matched) fail(409, 'WORK_IMPORT_CONFLICT', 'Both canonical and legacy import identities exist; resolve the duplicate explicitly');
-      matched = {
-        project: existing,
-        replayed: true,
-        unresolvedAnchors: archive.evidence.unresolved.anchors.length,
-        omittedRecords: archive.omittedRecords.length,
-      };
+    const existing = await reader.getProject(target.id);
+    if (!existing) return undefined;
+    const receipt = await reader.getModuleRecord(target.id, 'core.portable.archive', 'import-receipt');
+    if (receipt?.value.payloadSha256 !== target.hash || receipt.value.archiveFormat !== WORK_ARCHIVE_FORMAT) {
+      fail(409, 'WORK_IMPORT_CONFLICT', 'An existing project conflicts with this import identity');
     }
-    return matched;
+    return {
+      project: existing,
+      replayed: true,
+      unresolvedAnchors: archive.evidence.unresolved.anchors.length,
+      omittedRecords: archive.omittedRecords.length,
+    };
   };
   let creatingProject = false;
   const result = await persistence
