@@ -32,17 +32,7 @@ export interface SentimentArc {
 const NEGATION_BASIC_FORMS = new Set(['ない', 'ぬ', 'ん', 'ず']);
 
 /** 程度ブーストの対象とする副詞（基本形）。 */
-const DEGREE_ADVERBS = new Set([
-  'とても',
-  '非常',
-  'ひどく',
-  '実に',
-  'あまりに',
-  'すごく',
-  'かなり',
-  '極めて',
-  '本当に',
-]);
+const DEGREE_ADVERBS = new Set(['とても', '非常', 'ひどく', '実に', 'あまりに', 'すごく', 'かなり', '極めて', '本当に']);
 
 /** 程度ブーストの倍率。 */
 const DEGREE_BOOST_FACTOR = 1.5;
@@ -111,7 +101,7 @@ function smoothScores(raws: number[]): number[] {
 export function computeSentimentArc(sentences: ReadonlyArray<{ text: string; tokens: Token[] }>): SentimentArc {
   const lexicon = sentimentLexiconMap;
 
-  const raws = sentences.map((sentence) => {
+  const raws = sentences.map(sentence => {
     if (sentence.text.trim().length === 0) return 0;
     return scoreSentence(sentence.tokens, lexicon);
   });
