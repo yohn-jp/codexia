@@ -63,14 +63,12 @@ Operation IDは安定の設計用識別子であり、URLの改名や実装完�
 | Failure | 400/401/403/404/405/409/412/429/503等の**実際に適用される**status/code、漏えい禁止、retryの可否、client復旧 |
 | State | principal、project/object、version/revision、idempotency、transaction、変更の帰結と副作用 |
 | Link | REQ-ID、設計節、handler symbol、関連SQL object、DTO定義、TEST-IDと実行証拠 |
-| Lifecycle | 現行/採用済み将来目標/廃止。公開互換性・変更時の評価とrelease epoch |
+| Lifecycle | 正式採用の判断と変更時の契約評価・release epoch。実装・適合は別に観測する |
 
 TypeSpecの各操作には、英小文字と数字をアンダースコアで区切った明示的な `operationId` を付ける。
 IDは重複させず、表示名や説明を変えるときも維持する。
 共有または生成クライアントに公開するモデルには、`PersistenceDocument` のように領域と意味を表すPascalCase名を付ける。
-操作の状態は `x-codexia-contract-status` で表す。
-`target` は採用済みの未実装設計、`incomplete` は詳細または証拠が欠けている契約、`complete` はワイヤ定義が揃った契約を指す。
-実行環境の適合はソースSHAに結び付いた検証証拠で判断する。
+生成OpenAPIの `x-codexia-contract-status` はワイヤ定義のメタデータであり、採否・実装・実行環境の適合を証明しない。実行環境の適合はソースSHAに結び付いた検証証拠で判断する。
 <<<
 
 [[/SECTION]]
@@ -87,7 +85,7 @@ STATEMENT: >>>
 
 **採用済みの契約収束義務:** 個別のDTO定義はTypeSpecのみが所有するが、受入すべき振る舞いは次のとおり。
 - `jobs_list_get`、`project_modules_get`、`project_contributions_get`、`project_history_get`、`auth_list_consents_get`、`api_version_get`、`api_browser_version_get` は、実APIが返す承認済みの200応答形状と生成Validator・Serializer・クライアントを一致させる。乖離の注記を正常な公開契約の代替にしない。
-- `persistence_documents_post` は親Documentの非存在で404 `PERSISTENCE_NOT_FOUND` を返し、部分書込みを禁止する。`persistence_nodes_get` は`nodes`、`nextCursor`、`projectVersion`、1〜100の`limit`を持つ版付きbrowse応答を返す。
+- `persistence_documents_post` は親Documentの非存在で404 `PERSISTENCE_NOT_FOUND` を返し、部分書込みを禁止する。`persistence_nodes_get` は版付きのbrowse応答を返す。ページングのワイヤ定義は該当するTypeSpec operationを参照する。
 - `health_ready_get` のsetup専用応答は`ReadinessResponse`に従う。公開shareの404は`ApiError`に適合する。ChangeSetとreview feedの公開応答は対応する厳格DTOを使用する。
 - 到達不能な旧応答は公開しない（`project_apply_post`・`project_scratch_post`の200、`persistence_anchor_mentions_post`の201、`project_approvals_post`のJSON 200、Backup activate/disableの412とrunsの429）。旧形式の互換応答を追加しない。
 

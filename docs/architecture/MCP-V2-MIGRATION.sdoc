@@ -107,16 +107,16 @@ TITLE: HTTP transport、OAuth、sessionの変更
 [TEXT]
 MID: 9b35102637634ab836fdaad47d817b5b
 STATEMENT: >>>
-| 項目 | 現行v1 | 目標v2 + 2026 wire | 受入観点 |
-| --- | --- | --- | --- |
-| handshake | initialize + initialize notification | 2026-era per-request envelopeと必要なcapability discovery | supported protocol版本のnegotiation |
-| session | `Mcp-Session-Id`とserver map / idle timeout | 2026-eraではper-request state。author projectの状態はserver trusted contextで再解決 | request間のidentity混同とメモリリークを拒否 |
-| HTTP method | GET/POST/DELETEを使う旧sessionful入口 | SDK公式2026 HTTP handling。旧session処理を削除 | POST/Content-Type/headers/abortと不正method拒否 |
-| stream | SSEとtransport session lifetime | 2026 per-request SSEとcloseによるcancellation、必要なsubscription protocol | 中断やerrorが別clientへ漏れない |
-| identity | mcpSessionIdentity / project in session | token/client/assigned projectを**毎request**検証 | cross-client replay、stale assignment、scope step-up |
-| protocol headers | `Mcp-Session-Id` 等 | `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` とリクエストごとの `_meta` | ヘッダーと本文の不一致、CORS、401/403 |
-| stdio | StdioServerTransportのv1接続 | serveStdio factory、stdioから同じtool/action群 | STDOUTはJSON-RPCのみ、終了/abort、caps |
-| approval | core proposal、owner UI approve/apply | **同じ**Core actionと権限。MCP approve/applyは引き続き禁止 | scopeだけでauthorに昇格不可 |
+| 項目 | v2 SDKと2026 wireの契約 | 受入観点 |
+| --- | --- | --- |
+| handshake | 2026-era per-request envelopeと必要なcapability discovery | supported protocol版本のnegotiation |
+| session | 2026-eraではper-request state。author projectの状態はserver trusted contextで再解決 | request間のidentity混同とメモリリークを拒否 |
+| HTTP method | SDK公式2026 HTTP handling。旧session処理を削除 | POST/Content-Type/headers/abortと不正method拒否 |
+| stream | 2026 per-request SSEとcloseによるcancellation、必要なsubscription protocol | 中断やerrorが別clientへ漏れない |
+| identity | token/client/assigned projectを**毎request**検証 | cross-client replay、stale assignment、scope step-up |
+| protocol headers | `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` とリクエストごとの `_meta` | ヘッダーと本文の不一致、CORS、401/403 |
+| stdio | serveStdio factory、stdioから同じtool/action群 | STDOUTはJSON-RPCのみ、終了/abort、caps |
+| approval | **同じ**Core actionと権限。MCP approve/applyは引き続き禁止 | scopeだけでauthorに昇格不可 |
 
 2026-eraではserver-side identityがper-requestとなる。過去のv1サーバーで使った内部lifecycle mapを新しいprotocolへそのまま引き継ぐことはしない。既存のresource/response/partial streamの保持が必要なら、approved state modelとして再設計し、理由とcleanup条件を明記する。
 <<<

@@ -380,79 +380,31 @@ profile identities are preserved; (e) test-only and unrelated changes no longer
 start expensive lanes; and (f) comparable actual CI demonstrates improved queue,
 runner and wall-clock behavior. A budget alone never authorizes dropping proof.
 
-Deployment optimization decision record (2026-11-28, disposable CI only):
-The following observations use independently isolated, exact-HEAD App/Auth
-lifecycle runs. They establish *relative costs in hosted disposable runners*,
-not production Cloudflare Tunnel/SSH speedups. Each experimental PR completed
-Verify, real-rootless App/Auth transitions and the deployment lifecycle CI.
-Superseded drafts are historical evidence, not release-authorized code.
+**Deployment optimization invariants:** Batch repeated read-only Podman
+admission queries into bounded metadata reads: exact-name inspection for
+PostgreSQL and Better Auth secrets, a names-and-IDs snapshot for preflight,
+and inspection of current API state and private networks. Reject missing or
+duplicate identities and unhealthy API state. An outside-lock observation is
+not admission evidence: recheck identity, authorization, health and recovery
+under the host lock. Keep immutable digest and signed source checks, certified
+registry pull, backup admission, durable intent, publication gate and rollback.
+Retain both canonical recovery helpers and auth-client verification; neither
+guard-only checks nor an unverified state-derived shortcut replaces them.
+The selected Ansible strategy and dependency pins remain in their executable
+configuration; preserve rootless ACL handling, pipelining and ControlPersist.
 
-**Adopted implementation candidates (production-target PR #1057, NOT yet deployed):**
-- **Batch read-only Podman admissions (origin #1048):** Replace repeated
-  presence/identity subprocesses with one exact-name metadata inspection for
-  fixed PostgreSQL and Better Auth secrets, one full names-and-IDs snapshot for
-  the preflight observer, and one inspection each for current API state and
-  both private networks. Compare exact names, Secret IDs and current container
-  references; reject missing/duplicate identities and non-healthy API state.
-  Retain fresh checks inside the host lock, stopped-image identity, immutable
-  digest, signed source proof, backup gates and rollback. This is not a cache
-  of prior admissions and has no measured end-to-end speedup yet.
-- **Conditional systemd regeneration on exact no-op (#1057):** A matching
-  active Quadlet and existing canonical activation link require no repeated
-  `systemctl --user daemon-reload`; regenerate when a missing link is repaired
-  or the candidate unit is changed. Always recheck active service and Podman
-  health, under the same host lock. Do not interpret a single-run speed change
-  as proven production acceleration.
+Do not repeat systemd daemon reload for an exact no-op with a matching active
+Quadlet and canonical activation link. Reload after link repair or a changed
+candidate unit, and recheck the active service and Podman health under the
+same host lock. Optimize subprocesses without splitting or bypassing the
+canonical single-writer transaction.
 
-**Rejected or deferred alternatives (do not implement without a new decision):**
-- **Remove Mitogen: REJECTED (#1053, run 46149726738).** On same-host
-  same-digest A/B, App `linear` took 14.765s/14.973s against Mitogen
-  8.566s/8.586s; Auth `linear` took 12.081s/12.106s against Mitogen
-  6.979s/6.971s. Keep current pinned `mitogen_linear`, rootless ACL
-  handling, pipelining and ControlPersist. Third-party-strategy deprecation
-  requires separate future compatibility work, not a performance-driven
-  strategy switch.
-- **Skip registry pull in favor of local digest: REJECTED (#1051,
-  run 46149677485).** The four interleaved App measurements were pull
-  91ms/83ms versus local inspect 90ms/87ms. No meaningful advantage was
-  observed, and local cache identity cannot certify fresh registry/provenance
-  admission. Keep the certified immutable pull.
-- **Skip no-intent deployment/backup recovery: REJECTED (#1054,
-  run 46149551649).** On App, canonical recovery took 31-33ms versus
-  separate guard-only checks 42-44ms; on Auth, recovery took 24-27ms
-  versus guards 33-34ms. Those separate checks also cannot safely replace
-  host-lock recovery of newly pending intents. Retain both helpers.
-- **Reuse outside-lock health or identity inside lock: REJECTED (#1052,
-  run 46149689828).** Same-digest App measurements: live state rechecks
-  320ms, release binding 178ms, auth snapshot/unit compare 38ms, auth
-  client verification 1,155ms, final no-op service/health 227ms;
-  Auth equivalents were 280ms/173ms/33ms/931ms/187ms. These are
-  mandatory current-state/authorization checks, not disposable overhead;
-  an outside-lock snapshot is vulnerable to TOCTOU. Safe consolidation
-  must preserve a second lock-held read.
-- **Split or bypass the canonical transaction: DEFERRED (#1055,
-  run 46149463101).** Same-digest App measured Ansible wall 6,012ms,
-  checkpointed 1,126ms, residual 4,886ms; Auth measured 9,102ms,
-  checkpointed 1,746ms, residual 7,356ms. During compatible update,
-  App measured 15,861ms/9,247ms (residual 6,614ms), Auth
-  24,609ms/14,208ms (residual 10,401ms). Residual includes controller,
-  per-task module and post-lock work; it is NOT purely pre-lock time or
-  an achievable saving. Optimize unneeded invocations while preserving
-  single-writer serialization, durable intent, recovery, backup admission,
-  publication gate, and rollback. No alternative transaction authority.
-- **Omit the auth-client verification or other admission guards:
-  REJECTED.** Although the same-digest auth-client validation is around
-  0.9-1.2s (#1052), this is a security and database-consistency proof,
-  not a redundant status fetch. Never downgrade it to an unverified
-  state-derived shortcut.
-
-**Qualification for adopted changes:** Full exact-head Verify and App/Auth
-first-activation, compatible update, unchanged digest, missing-link repair,
-failed-candidate rollback, interrupted transaction recovery, and private
-backup/secret drift tests must pass. Compare identical case names and
-runner class before claiming measured savings. Non-adopted experiments
-remain unmerged and must be closed with their measured results.
-
+Before accepting a change to these paths, require exact-head Verify and
+coverage of App/Auth first activation, compatible update, unchanged digest,
+missing-link repair, failed-candidate rollback, interrupted recovery, and
+private backup/secret drift. Compare equivalent cases and runner classes for
+performance claims; hosted disposable performance does not prove a production
+Cloudflare Tunnel or SSH speedup. Record measurements in CI or PR evidence.
 <<<
 
 [[/SECTION]]
@@ -792,15 +744,15 @@ Certification artifacts carry only the group execution report and independently 
 
 `security-scans.yml` の3つの外部Action参照は、workflow内で完全なcommit SHAを維持したまま、公式生成器が作るlockfileで直接・推移依存とrepository identityを検証する。SHA参照を可変tagへ置き換えたり、lockfileを手作業で合成したりしない。SHA固定を含むworkflowのlockを更新するときは `gh actions-lock --no-narrow` を使い、workflow本文のSHAを保ったうえで `gh actions-lock --verify` によるprovenance検証と `gh actions-lock --verify-local` によるcoverage検証を行う。
 
-The primary execution tiers are runner-local computation/Podman build cache mounts, GitHub Actions Cache for bounded content-addressed dependency stores, and immutable GHCR toolchain images. Cache entries are disposable accelerators, never verification evidence. Do not automatically export or restore whole product build graphs on each PR. In [PR #811's Full backend run](https://github.com/yohn-jp/codexia/actions/runs/45377599108/job/138388635913), GHA mode=max export took 119.2 seconds and a cached dependency layer took 44.5 seconds to materialize, compared with 11.2 seconds to fetch packages in [the baseline](https://github.com/yohn-jp/codexia/actions/runs/45363355388/job/138339313833). Remove this negative-value remote cache path; retain the local builder, one frozen pnpm store shared by filtered install/deploy, and fast gzip-compatible exact-image archive compression. A missing local store triggers retrieval of locked packages, not an unverified cache acceptance.
+The primary execution tiers are runner-local computation/Podman build cache mounts, GitHub Actions Cache for bounded content-addressed dependency stores, and immutable GHCR toolchain images. Cache entries are disposable accelerators, never verification evidence. Do not automatically export or restore whole product build graphs on each PR. Retain the local builder, one frozen pnpm store shared by filtered install/deploy, and fast gzip-compatible exact-image archive compression. A missing local store triggers retrieval of locked packages, not an unverified cache acceptance.
 
 Host Verify jobs restore the exact lock/toolchain GHA dependency cache and do not upload PR-local duplicates. [Maintain bounded CI dependency cache](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ci-dependency-cache.yml) is the single host-cache writer on main lock/toolchain changes, independent of compact Verify reuse. The separate main browser cache owner is the full-reference shard, which installs the entire dependency set. Core browser, API and DB-only jobs use frozen filtered installs without restoring or saving a full-store cache. API integration runs on its own runner. The DB lane builds the API closure once for its selected DB contract, HTTP Schemathesis and MCP conformance tasks. It starts the PostgreSQL service only for selected protocol fixtures, each with a dedicated database. The DB contract keeps its separate container and encrypted restore. It requires the digest-pinned restore image only when selected; a failed pull blocks that task while selected protocol proofs still run. The explicit pull prepares the pinned PostgreSQL base in the shared local rootless Podman store for the source build and isolated restore. A closed-PR event deletes only that PR's merge-ref caches with an actions-write job that never checks out or executes PR code. Main/other PR caches, source, artifacts and GHCR packages are outside its deletion scope. Cache misses install frozen dependencies; no cache availability requirement is added to product verification.
 
-GHCRはdigest固定のChromium OCIを生成元とし、Browser E2Eは事前生成済みのCI専用SquashFS OCI Artifactを取得する。[従来OCI](https://github.com/yohn-jp/codexia/actions/runs/46555285179)、[同一Run生成・Actions Artifact方式](https://github.com/yohn-jp/codexia/actions/runs/46918093772)、[Release直接取得方式](https://github.com/yohn-jp/codexia/actions/runs/46985418370)、[GHCR採用方式](https://github.com/yohn-jp/codexia/actions/runs/46987608933) を実走比較した。6レーンの環境初期化はそれぞれ155、300、96、103秒。従来OCIとGHCRのBuildを含む8ジョブ累積は1194秒から1130秒へ短縮し、GHCRは全386ケース（371成功、15既存条件付きskip、失敗・未実行0）と22認定ジョブが成功した。ORAS導入0～1秒、取得1.16～4.23秒（中央値1.93秒）。同一Run生成方式は毎回の生成と転送の遅延、Release方式は製品ReleaseとCI配布の責務混在のため不採用とする。GHCR方式を採用するが、単回の異なるRunnerの比較であり、`unit-architecture` 498秒が支配するVerify全体の短縮や再現性は未実証である。 The Requirements Trace job provisions StrictDoc through the shared uv-based host environment and installs the pinned Chromium headless shell used by browser acceptance. The two locked installations run concurrently, and both setup commands and the trace/browser verifier must succeed. The [all-browser StrictDoc container trial](https://github.com/yohn-jp/codexia/actions/runs/45381878440/job/138402883059) informed this choice. Image prefetch reached the 30-second timeout, and the job completed in 118 seconds with local installation.
+GHCRをdigest固定のChromium OCIの生成元とし、Browser E2Eは事前生成済みのCI専用SquashFS OCI Artifactを取得する。各Verify runで再生成・転送せず、製品ReleaseをCI配布の第二経路にしない。 The Requirements Trace job provisions StrictDoc through the shared uv-based host environment and installs the pinned Chromium headless shell used by browser acceptance. The two locked installations run concurrently, and both setup commands and the trace/browser verifier must succeed.
 
-Python package management uses [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-pythonパッケージ管理, uv]. All active Python dependency installation paths share [`scripts/shared/python-env.sh`](https://github.com/yohn-jp/codexia/blob/main/scripts/shared/python-env.sh). Use the official uv release pinned by platform/architecture and SHA-256, the caller's existing Python interpreter, a fresh isolated environment (or the explicitly admitted existing protected S3 environment), and the existing dependency declarations. Retain hash verification and forced reinstall for the S3 lock. StrictDoc in Verify and Repository Audit Pages retains Python 3.12 and the unchanged exact-version `requirements.lock.txt`. Fail closed on tool acquisition, dependency installation or dependency-check failure; do not fall back to pip or reuse verification results. Keep Chromium provisioning parallel in Verify. The [three-run matched experiment](https://github.com/yohn-jp/codexia/actions/runs/45503666650) measured fresh environment plus dependency installation at 26.47s (pip cold) versus 1.83s (uv cold), and 21.48s versus 0.59s with a local warm cache. All twelve arms installed the same 89 locked packages and passed the actual trace/browser verifier. uv acquisition averaged 0.43s. No remote Python cache is admitted: the local uv cache was approximately 313 MiB for only 1.24s of incremental warm benefit. These are dependency setup measurements, not a claim of equivalent full Verify critical-path savings. Retain the existing lockfile and exact-source trace/certification semantics. The [remaining Python toolchain experiment](https://github.com/yohn-jp/codexia/actions/runs/45508121929) demonstrated matched dependency versions and target validation for Graphify, Ansible, Ansible with Mitogen, S3, Hugging Face, and iOS PyYAML on their actual runner families. Use the same shared installer for their active CI and controller paths; preserve root-owned Ansible environments, protected workflow approval, the model-cache and revision/hash gates, the isolated S3 restore, and native generation and Simulator gates. Changes to the shared installer must select every consuming independent validation; no real production operation is authorized by a CI optimization. Do not add a remote Python cache without measured net savings.
+Python package management uses [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-pythonパッケージ管理, uv]. All active Python dependency installation paths share [`scripts/shared/python-env.sh`](https://github.com/yohn-jp/codexia/blob/main/scripts/shared/python-env.sh). Use the official uv release pinned by platform/architecture and SHA-256, the caller's existing Python interpreter, a fresh isolated environment (or the explicitly admitted existing protected S3 environment), and the existing dependency declarations. Retain hash verification and forced reinstall for the S3 lock. StrictDoc in Verify and Repository Audit Pages retains Python 3.12 and the unchanged exact-version `requirements.lock.txt`. Fail closed on tool acquisition, dependency installation or dependency-check failure; do not fall back to pip or reuse verification results. Keep Chromium provisioning parallel in Verify. Treat dependency setup as distinct from end-to-end Verify performance, and retain exact-source trace/certification and frozen lockfile semantics. Use the same installer for Graphify, Ansible/Mitogen, S3, Hugging Face and iOS PyYAML. Preserve root-owned Ansible environments, protected workflow approval, the model-cache and revision/hash gates, the isolated S3 restore, and native generation and Simulator gates. Changes to the shared installer must select every consuming independent validation; no real production operation is authorized by a CI optimization. Do not add a remote Python cache without measured net savings.
 
-Each profile Build packages the union of its required workspace roots and dependencies once with pnpm's topological scheduling. Registry generation and the profile-specific UI are produced in that Build before it uploads the immutable profile artifact. Its Browser matrix restores the artifact only after the successful same-call Build, without polling or rebuilding the workspace. Core and Full Build jobs and Browser matrices are independent under Plan, preserving partial reruns and per-profile failure isolation. Dagger and Nx are not adopted for the current hosted-runner architecture; their comparison experiments are retired. [Full workspace benchmark](https://github.com/yohn-jp/codexia/actions/runs/45377599089/job/138388055445) verified byte-equivalent pnpm and Nx outputs: pnpm 2.968s, Nx cold 5.967s, Nx warm 0.559–0.573s. [StrictDoc smoke benchmark](https://github.com/yohn-jp/codexia/actions/runs/45377599089/job/138388055179) showed Docker/Dagger cold 75/74s and warm 1/<1s on one runner. Retain pnpm execution and the adopted minimum-input checkout and filtered installs below; do not introduce an unfrozen tool or weaken certified proof. Coverage retains all existing test discoveries; full-source audit/security lanes stay complete.
+Each profile Build packages the union of its required workspace roots and dependencies once with pnpm's topological scheduling. Registry generation and the profile-specific UI are produced in that Build before it uploads the immutable profile artifact. Its Browser matrix restores the artifact only after the successful same-call Build, without polling or rebuilding the workspace. Core and Full Build jobs and Browser matrices are independent under Plan, preserving partial reruns and per-profile failure isolation. Retain pnpm execution and the adopted minimum-input checkout and filtered installs below; do not introduce an unfrozen tool or weaken certified proof. Coverage retains all existing test discoveries; full-source audit/security lanes stay complete.
 
 Plan and certification use blobless sparse checkout bootstrapped from the same [evidence input selector](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/evidence-checkout.mjs), retaining full history, all workspace manifests, all discovered tests, both `verify.yml` and `verify-profile.yml`, all scripts/deploy/profile files and historical migration inputs. The selector derives the inventory from the exact Git tree, asserts all required paths were materialized, and expands to full checkout for unknown workspace directory layouts or unsafe literal patterns. Do not use sparse checkout for global audits, coverage execution or product/security verification. Core and Full OCI builds install only the respective profile dependency closure (plus the Desktop workspace for the combined image), without an unconditional all-workspace fetch. Core Verify build also installs the selected profile, Desktop and evidence dependencies only, avoiding restoration of the full pnpm store. The architecture-only lane installs just its evidence dependency before its existing independent architecture toolchain. A failure of any selected build, actual OCI startup, identity, deployment or certification check remains a failure; no fallback to skipping validation is permitted. Benchmark the exact source/runner and retain complete required proof.
 
@@ -875,7 +827,7 @@ Repowiseへは、許可された相対source pathと行番号・hit数のみを�
 
 Coverage collector jobは任意・warning-onlyであり、Verify certificationに依存先として加えず、certificationもcollector jobを待たない。ただしunit内でのV8計測とshard転送はunit完了前に行うため、認定の実行時間や資源使用量に影響し得る。計測用directoryの作成失敗時は計測なしで必須検証を実行し、shardの処理と転送は既存認定・診断artifactの発行後にそれぞれ1分を上限として実行する。fork PR、affected plan、失敗・skip・retry・artifact不完全、OIDC不在またはclaim不一致では送信をskipする。forkにはOIDC tokenが供給されず、Repowiseはpublic repositoryのfork reportを未検証として受け付けるため、fork reportを信頼済み表示として使わない。PRコードが実行したテスト出力は外部由来データとして扱い、source path whitelist・ZIP上限・artifact digest・schema・sha256を検証してから行coverageだけを外部送信する。
 
-専用c8 lockの`c8@12.0.0`は現時点のnpm最新であり、推移依存`test-exclude@8.0.0`が`glob@^13.0.6`と`minimatch@^10.2.2`を宣言する。現行Trivy DBは`CVE-2026-137196`、`CVE-2026-118764`、`CVE-2026-140006`（いずれもMedium）を報告する。最初の2件は攻撃者制御のignore/glob patternでのみ成立するCPU消費、最後は`minimatch.escape()`へ攻撃者入力を渡した場合のliteral判定問題である。報告上の修正版`glob@14.0.6`と`minimatch@11.0.8`は`test-exclude@8`の宣言範囲外で、c8/test-excludeに互換修正版は公開されていないため、動作を未検証のmajor overrideは加えない。collectorはglob patternを外部artifact・環境変数から受け取らず、固定したsource/exclude patternだけを使う。実行経路で`minimatch.escape()`は呼ばない。c8 childにはGitHub API token、OIDC request token/URLを渡さず、optional warning-only jobで処理する。patternの変更はコードレビューと完全一致するcontract testで確認し、依存の互換修正版公開後にlock更新する。
+c8の採用版は `scripts/ci/repowise-coverage/package.json`、推移依存を含む解決版は同じディレクトリの `pnpm-lock.yaml`、脆弱性の観測は対象実行のスキャン結果が所有する。動作未検証のmajor overrideを加えない。collectorはglob patternを外部artifact・環境変数から受け取らず、固定したsource/exclude patternだけを使い、実行経路で`minimatch.escape()`は呼ばない。c8 childにはGitHub API token、OIDC request token/URLを渡さず、optional warning-only jobで処理する。patternを変更するときはコードレビューと既存の契約試験で一致を確認し、互換修正版が公開されたら専用lockfileを更新する。
 <<<
 
 [[/SECTION]]

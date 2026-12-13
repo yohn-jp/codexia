@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 430b0ff5fd3c668fbce8327c5fc26254
 STATEMENT: >>>
-**種別: 採用済み技術・部分導入済み。** Desktopの原稿保存・復旧、Native ChangeSet review、本人認証管理の一部でXState v5を使用する。状態の意味・許される操作とエラー時の復旧は [LINK: DOC-DESIGN-INTERACTION-CONTRACT, Interaction contract]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console] が先に決める。XStateは複雑な遷移だけを**実行可能な状態機械に写像する**ため採用する。既存React UIの単純なローカル状態を機械的に全面置換しない。
+**種別: 採用済みの状態機械設計。** XState v5の適用範囲を定める。状態の意味・許される操作とエラー時の復旧は [LINK: DOC-DESIGN-INTERACTION-CONTRACT, Interaction contract]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console] が先に決める。XStateは複雑な遷移だけを**実行可能な状態機械に写像する**ため採用する。既存React UIの単純なローカル状態を機械的に全面置換しない。
 <<<
 
 [[SECTION]]
@@ -80,7 +80,7 @@ TITLE: 実装対象の境界
 MID: 97173b802678e26cee07c9db473956b4
 STATEMENT: >>>
 - 既存UI状態管理、React 19、現在のauthoring API/journal実装を確認し、状態機械の実装を**対象機能の既存コンポーネント/フック**へ導入する。新しい巨大なglobal app state storeを作らない。
-- XState `createMachine`、actor等のv5安定APIと、Reactとの連携には保守される公式パッケージを使う。実導入の時点でv5最新版と依存compatibilityを `DEPENDENCY-POLICY.md` / `DEPENDENCY-INVENTORY.md` に記録する。v6 betaやAPIの無根拠なpinは採用しない。
+- XState `createMachine`、actor等のv5安定APIと、Reactとの連携には保守される公式パッケージを使う。v5の更新・連動制約は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, Dependency policy] に従い、導入版はマニフェストとlockfileで管理する。v6 betaやAPIの無根拠なpinは採用しない。
 - テストはmachineの全到達state/edgeを機械的に列挙しただけでは不十分。**独立した設計要件から期待状態と拒否・副作用を作る**。サーバーAPI/IndexedDBとブラウザーの実結合をE2Eで検証し、machineの実装を期待値へコピーしない。
 <<<
 
