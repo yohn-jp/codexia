@@ -1,7 +1,7 @@
-import sentimentLexicon from "./data/sentimentLexicon.json" with { type: "json" };
-import type { Token } from "@codexia/module-nlp";
-import { tokenBase } from "@codexia/module-nlp";
-import { isDialogue } from "./dialogueDetection.js";
+import type { Token } from '@codexia/module-nlp';
+import { tokenBase } from '@codexia/module-nlp';
+import sentimentLexicon from './data/sentimentLexicon.json' with { type: 'json' };
+import { isDialogue } from './dialogueDetection.js';
 
 /** 感情アーク上の1文分のスコア。 */
 export interface SentimentPoint {
@@ -29,19 +29,19 @@ export interface SentimentArc {
 }
 
 /** 否定表現とみなす基本形。 */
-const NEGATION_BASIC_FORMS = new Set(["ない", "ぬ", "ん", "ず"]);
+const NEGATION_BASIC_FORMS = new Set(['ない', 'ぬ', 'ん', 'ず']);
 
 /** 程度ブーストの対象とする副詞（基本形）。 */
 const DEGREE_ADVERBS = new Set([
-  "とても",
-  "非常",
-  "ひどく",
-  "実に",
-  "あまりに",
-  "すごく",
-  "かなり",
-  "極めて",
-  "本当に",
+  'とても',
+  '非常',
+  'ひどく',
+  '実に',
+  'あまりに',
+  'すごく',
+  'かなり',
+  '極めて',
+  '本当に',
 ]);
 
 /** 程度ブーストの倍率。 */
@@ -108,9 +108,7 @@ function smoothScores(raws: number[]): number[] {
 }
 
 /** 文単位の事前トークン列から原稿全体の感情アーク（文単位スコアと平滑化曲線）を算出する。 */
-export function computeSentimentArc(
-  sentences: ReadonlyArray<{ text: string; tokens: Token[] }>,
-): SentimentArc {
+export function computeSentimentArc(sentences: ReadonlyArray<{ text: string; tokens: Token[] }>): SentimentArc {
   const lexicon = sentimentLexiconMap;
 
   const raws = sentences.map((sentence) => {
