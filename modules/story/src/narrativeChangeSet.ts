@@ -14,7 +14,7 @@ import YAML from 'yaml';
 import { entityCollectionRevision, STATE_PROPOSALS_PATH, sourceEntityRevision } from './actions/support.js';
 import { listRuleStateEvents } from './domain/index.js';
 import type { StoryEntity, StoryEntityType } from './domain/types.js';
-import { isRecord, type ObjectValue, readTextFile } from './operations.js';
+import { invalidNewRelationKind, isRecord, type ObjectValue, readTextFile, relationDirectionAllowed } from './operations.js';
 import { type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
 
 type NarrativeOperation = ObjectValue & { id: string; kind: string; evidenceIds: string[]; assessment: ObjectValue };
@@ -584,34 +584,16 @@ function entityReferences(entities: Map<string, WorkEntity>, raw: ObjectValue, o
     for (const relation of raw.relations)
       if (isRecord(relation) && relation.target !== undefined) require(relation.target, 'relations.target');
 }
-function relationSignature(value: unknown): string | null {
-  if (!isRecord(value)) return null;
-  const target = value.target ?? value.to ?? value.scene ?? value.id;
-  if (typeof target !== 'string' || typeof value.kind !== 'string') return null;
-  return `${target}\0${value.kind}`;
-}
-function relationDirectionAllowed(from: WorkEntity, to: WorkEntity, kind: string): boolean {
-  if (!['plants', 'planted', 'advances', 'payoff'].includes(kind)) return true;
-  if (from.type === 'thread') return to.type === 'scene' && (kind === 'planted' || kind === 'payoff');
-  if (from.type === 'scene') return to.type === 'thread' && (kind === 'plants' || kind === 'advances' || kind === 'payoff');
-  return false;
-}
 function validateNewRelationDirections(before: unknown, after: unknown, from: WorkEntity, entities: Map<string, WorkEntity>): void {
-  const prior = new Set(Array.isArray(before) ? before.map(relationSignature).filter((value): value is string => value !== null) : []);
-  if (!Array.isArray(after)) return;
-  for (const relation of after) {
-    const signature = relationSignature(relation);
-    if (!signature || prior.has(signature) || !isRecord(relation)) continue;
-    const targetId = relation.target ?? relation.to ?? relation.scene ?? relation.id;
-    const target = typeof targetId === 'string' ? entities.get(targetId) : undefined;
-    if (!target || !relationDirectionAllowed(from, target, String(relation.kind))) {
-      fail(
-        `The ${String(relation.kind)} thread relation must point between a scene and a thread in the supported direction`,
-        'operation_precondition_conflict',
-      );
-    }
+  const invalid = invalidNewRelationKind(before, after, from, entities);
+  if (invalid !== null) {
+    fail(
+      `The ${invalid} thread relation must point between a scene and a thread in the supported direction`,
+      'operation_precondition_conflict',
+    );
   }
 }
+
 function containsLink(entity: WorkEntity, to: string, kind: string): boolean {
   if (
     Array.isArray(entity.raw.relations) &&

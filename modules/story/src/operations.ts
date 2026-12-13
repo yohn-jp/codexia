@@ -15,6 +15,41 @@ export function isRecord(value: unknown): value is ObjectValue {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+type RelationEndpoint = { type: string };
+
+function relationSignature(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+  const target = value.target ?? value.to ?? value.scene ?? value.id;
+  if (typeof target !== 'string' || typeof value.kind !== 'string') return null;
+  return `${target}\0${value.kind}`;
+}
+
+export function relationDirectionAllowed(from: RelationEndpoint, to: RelationEndpoint, kind: string): boolean {
+  if (!['plants', 'planted', 'advances', 'payoff'].includes(kind)) return true;
+  if (from.type === 'thread') return to.type === 'scene' && (kind === 'planted' || kind === 'payoff');
+  if (from.type === 'scene') return to.type === 'thread' && (kind === 'plants' || kind === 'advances' || kind === 'payoff');
+  return false;
+}
+
+export function invalidNewRelationKind(
+  before: unknown,
+  after: unknown,
+  from: RelationEndpoint,
+  entities: ReadonlyMap<string, RelationEndpoint>,
+): string | null {
+  const prior = new Set(Array.isArray(before) ? before.map(relationSignature).filter((value): value is string => value !== null) : []);
+  if (!Array.isArray(after)) return null;
+  for (const relation of after) {
+    const signature = relationSignature(relation);
+    if (!signature || prior.has(signature) || !isRecord(relation)) continue;
+    const targetId = relation.target ?? relation.to ?? relation.scene ?? relation.id;
+    const target = typeof targetId === 'string' ? entities.get(targetId) : undefined;
+    const kind = String(relation.kind);
+    if (!target || !relationDirectionAllowed(from, target, kind)) return kind;
+  }
+  return null;
+}
+
 export function parseRecord(value: unknown, label = 'input'): ObjectValue {
   if (!isRecord(value)) throw new TypeError(`${label} must be an object`);
   return value;

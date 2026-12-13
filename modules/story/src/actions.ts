@@ -74,7 +74,16 @@ import { parseWorldTime, temporalScene } from './domain/temporal.js';
 import type { SceneStateEvent } from './domain/worldState.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet } from './narrativeChangeSet.js';
 import { readStoryNotes } from './notes.js';
-import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, parseRecord, readTextFile, stableJson } from './operations.js';
+import {
+  buildOperation,
+  invalidNewRelationKind,
+  isRecord,
+  type ObjectValue,
+  type ProposedWrite,
+  parseRecord,
+  readTextFile,
+  stableJson,
+} from './operations.js';
 import { type LoadedStorySnapshot, readStorySnapshot, requireStoryEntity } from './snapshot.js';
 
 const REVIEW_PATH = `${STORY_STATE_ROOT}/v1/narrative-review.json`;
@@ -451,33 +460,10 @@ function validateReferences(raw: ObjectValue, story: LoadedStorySnapshot, omitId
   if (raw.resolution !== undefined && raw.resolution !== null) requireType(raw.resolution, 'scene', 'resolution');
 }
 
-function relationSignature(value: unknown): string | null {
-  if (!isRecord(value)) return null;
-  const target = value.target ?? value.to ?? value.scene ?? value.id;
-  if (typeof target !== 'string' || typeof value.kind !== 'string') return null;
-  return `${target}\0${value.kind}`;
-}
-
-function relationDirectionAllowed(from: StoryEntity, to: StoryEntity, kind: string): boolean {
-  if (!['plants', 'planted', 'advances', 'payoff'].includes(kind)) return true;
-  if (from.type === 'thread') return to.type === 'scene' && (kind === 'planted' || kind === 'payoff');
-  if (from.type === 'scene') return to.type === 'thread' && (kind === 'plants' || kind === 'advances' || kind === 'payoff');
-  return false;
-}
-
 function validateNewRelationDirections(before: unknown, after: unknown, from: StoryEntity, story: LoadedStorySnapshot): void {
-  const prior = new Set(Array.isArray(before) ? before.map(relationSignature).filter((value): value is string => value !== null) : []);
-  if (!Array.isArray(after)) return;
-  for (const relation of after) {
-    const signature = relationSignature(relation);
-    if (!signature || prior.has(signature) || !isRecord(relation)) continue;
-    const targetId = relation.target ?? relation.to ?? relation.scene ?? relation.id;
-    const target = typeof targetId === 'string' ? story.entities.get(targetId) : undefined;
-    if (!target || !relationDirectionAllowed(from, target, String(relation.kind))) {
-      throw new TypeError(
-        `The ${String(relation.kind)} thread relation must point between a scene and a thread in the supported direction`,
-      );
-    }
+  const invalid = invalidNewRelationKind(before, after, from, story.entities);
+  if (invalid !== null) {
+    throw new TypeError(`The ${invalid} thread relation must point between a scene and a thread in the supported direction`);
   }
 }
 
