@@ -431,7 +431,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/screen-27.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=screen-27)
 
-採用前に関係情報を可視化した画面・動的API・Graphify等の別ソースを追加しない。本図は[LINK: DOC-DESIGN-INFORMATION-ARCHITECTURE, 情報設計]の検討を漏らさないための詳細仕様候補であり、既存のKnowledge/Evidenceのproject限定read・原稿保護を変更しない。
+採用前に関係情報を可視化した画面・動的API・Graphify等の別ソースを追加しない。本図は[Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)（未採用の情報設計）の検討を漏らさないための詳細仕様候補であり、既存のKnowledge/Evidenceのproject限定read・原稿保護を変更しない。
 <<<
 
 [[/SECTION]]

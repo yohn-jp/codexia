@@ -27,7 +27,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Complete screen, control and user journey catalog | [Screen control catalog](design/SCREEN-CONTROL-CATALOG.sdoc) — route/CTA/error/authorization traceability |
 | Individual screen state diagrams | [Screen State Atlas](design/SCREEN-STATE-ATLAS.sdoc) — all logical screen transitions and recovery paths |
 | Abstract UX journey exploration and design/implementation comparison | [UX Simulator contract](design/UX-SIMULATOR-CONTRACT.sdoc) — derived from design authorities and canonical product sources, generic renderer, no duplicate screens or behavior, independent product acceptance |
-| Official product website | [Product site](design/PRODUCT-SITE.sdoc) — normative product-led editorial experience, truthful demo, visual and interaction acceptance, independent Cloudflare delivery · [Enterprise design references](design/PRODUCT-SITE-BENCHMARKS.sdoc) — non-normative comparison and adoption rationale |
+| Official product website | [Product site](design/PRODUCT-SITE.sdoc) — normative product-led editorial experience, truthful demo, visual and interaction acceptance, independent Cloudflare delivery |
 | GitHub Pages feature inventory and publication boundaries | [Pages inventory](verification/PAGES-FUNCTION-INVENTORY.sdoc) — generated routes, data sources and publication requirements |
 | Development Pages unified portal and screen navigation | [Pages sitemap and UX design](design/DEVELOPMENT-PAGES-UX.sdoc) — portal and shared navigation design; see the Pages inventory for generated features |
 | Graphical, source-bound diagrams | [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/) · [viewer and verification](verification/ARCHITECTURE-ATLAS.sdoc) — SVG diagram viewer, built and validated by Repository Audit Pages |
@@ -41,12 +41,9 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Compatible backend updates and rollback | [Update flows](deployment/UPDATE-FLOW.sdoc) — canonical state transitions |
 | Visual design system | [App design system](../app/DESIGN.md) — canonical visual direction and owner-confirmed decisions |
 | Design, information architecture and UX acceptance | [Design and UX contract](design/UX-CONTRACT.sdoc) — normative target, not a runtime certification |
-| Creative workspace information architecture | [Information architecture](design/INFORMATION-ARCHITECTURE.sdoc) — design proposal |
-| Desktop writing | [Desktop authoring](design/DESKTOP-AUTHORING.sdoc) — design proposal |
-| Knowledge and review | [Knowledge and review](design/KNOWLEDGE-REVIEW.sdoc) — design proposal |
 | iOS native writing | [iOS authoring](design/MOBILE-AUTHORING.sdoc) — SwiftUI/TextKit target; development and automatic Xcode validation paused, not accepted on device |
 | Visual system history | [Visual system](design/VISUAL-SYSTEM.sdoc) — existing proposals, comparisons and decision history; not the visual source of truth |
-| Interaction and recovery states | [Interaction contract](design/INTERACTION-CONTRACT.sdoc) — design proposal |
+| Interaction and recovery states | [Interaction contract](design/INTERACTION-CONTRACT.sdoc) — adopted interaction contract |
 | Trial-reading files and reader links | [Publishing design](design/PUBLISHING.sdoc) |
 | Installation and local startup | [Repository README](../README.md) |
 | Editing, recovery, history and layouts | [Authoring](authoring.sdoc) |
@@ -76,7 +73,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Performance measurement | [Performance](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime Measurement](performance/REPOWISE-RUNTIME-MEASUREMENT.sdoc) |
 | Release gates | [OCI releases](verification/OCI-RELEASE.sdoc) |
 
-未採用の設計と文書移行作業は [Issue #1477](https://github.com/yohn-jp/codexia/issues/1477) で扱う。公開Plugin Platformの提案は [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)、将来の統合創作基盤は [Issue #1479](https://github.com/yohn-jp/codexia/issues/1479) に移管した。既存のProposal文書を新たな設計正本として参照しない。 The topic owners above are the canonical references; update the owning document rather than adding a competing specification.
+未採用のDesktop/Knowledge再設計は [Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)、製品サイト比較は [Issue #1481](https://github.com/yohn-jp/codexia/issues/1481) に移管した。残余の文書移行作業は [Issue #1477](https://github.com/yohn-jp/codexia/issues/1477) で扱う。公開Plugin Platformの提案は [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)、将来の統合創作基盤は [Issue #1479](https://github.com/yohn-jp/codexia/issues/1479) に移管した。既存のProposal文書を新たな設計正本として参照しない。 The topic owners above are the canonical references; update the owning document rather than adding a competing specification.
 
 採用済み設計の正本はStrictDocに限定する。未採用案・時点情報・証拠・履歴はそれぞれIssue、Manifest、CI/PR、Gitが所有する。 Execution results belong to test reports and build artifacts; contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 

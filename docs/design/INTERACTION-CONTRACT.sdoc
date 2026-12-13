@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 7bf494217319e64d0f7c4f0dfaf88657
 STATEMENT: >>>
-保存・競合・作者切替の遷移規約は [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] と本書が共同で所有する。原稿の保存成功は DB receipt と対応する local journal の確定でのみ表示する。
+画面遷移は [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] が所有し、本書は保存・競合・作者切替時の表示・操作詳細を所有する。原稿の保存成功は DB receipt と対応する local journal の確定でのみ表示する。
 <<<
 
 [[SECTION]]
@@ -23,7 +23,7 @@ TITLE: 位置付け
 [TEXT]
 MID: aa42b4712198851a19fa44394778b06f
 STATEMENT: >>>
-[LINK: DOC-DESIGN-UX-CONTRACT, UX contract] の状態・遷移を具体化する設計提案。画面上の言葉や状態表示を整理するが、保存、認可、提案、正本を決める既存のCore／API／journalの契約が優先される。新たな保存プロトコルやデータ正本を導入しない。
+[LINK: DOC-DESIGN-UX-CONTRACT, UX contract] の状態・遷移を具体化する採用済みの設計契約。画面上の言葉や状態表示を規定するが、保存、認可、提案、正本を決める既存のCore／API／journalの契約が優先される。新たな保存プロトコルやデータ正本を導入しない。
 <<<
 
 [[/SECTION]]
