@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PLAYWRIGHT_IMAGE_DIGESTS } from '../browser/image-digests.mjs';
-import { WORKSPACES } from '../impact/contract.mjs';
+import { BROWSER_SHARDS, PROFILES, WORKSPACES } from '../impact/contract.mjs';
 import { createVerificationPlan } from '../impact/plan.mjs';
 import {
   captureTaskInputSource,
@@ -273,22 +273,14 @@ test('browser input proofs bind the Chromium image for every lane', async t => {
   }
 });
 
-test('Passkey browser shard binds the dedicated acceptance environment', () => {
-  assert.deepEqual(taskInvocation('browser-core-passkey-bootstrap', '/opt/node/bin/node'), {
-    executable: '/opt/node/bin/node',
-    arguments: ['scripts/ci/browser/run-shard.mjs', '--profile', 'core', '--suite', 'passkey-bootstrap', '--prebuilt'],
-    environmentKeys: [
-      'CODEXIA_CI_REPORT_DIR',
-      'CODEXIA_E2E_ADMIN_DATABASE_URL',
-      'CODEXIA_E2E_DATABASE_URL',
-      'CODEXIA_E2E_OUTPUT_DIR',
-      'CODEXIA_E2E_PORT',
-      'CODEXIA_E2E_PROJECT_TITLE',
-      'CODEXIA_E2E_STATE_DIR',
-      'CODEXIA_E2E_TEMPLATE_DATABASE',
-      'CODEXIA_PASSKEY_ACCEPTANCE',
-    ],
-  });
+test('Only the dedicated Passkey shards bind the acceptance opt-in', () => {
+  for (const profile of PROFILES) {
+    for (const { id } of BROWSER_SHARDS) {
+      const task = `browser-${profile}-${id}`;
+      const invocation = taskInvocation(task);
+      assert.equal(invocation.environmentKeys.includes('CODEXIA_PASSKEY_ACCEPTANCE'), id === 'passkey-bootstrap', task);
+    }
+  }
 });
 
 test('database contract proof records its isolated PG17/pgTAP/tbls/age verification command', async t => {
