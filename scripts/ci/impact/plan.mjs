@@ -486,7 +486,8 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       file.startsWith('packages/http-contract/openapi/') ||
       file.startsWith('packages/http-contract/baselines/') ||
       file === 'packages/http-contract/tspconfig.yaml' ||
-      file === 'packages/http-contract/redocly.yaml'
+      file === 'packages/http-contract/redocly.yaml' ||
+      file === 'packages/http-contract/.redocly.lint-ignore.yaml'
     ) {
       add('unit-http-contract', 'typecheck-http-contract', 'test-types-packages');
       // The emitted Fastify routes are packaged in both images. Web builds consume

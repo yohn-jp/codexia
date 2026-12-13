@@ -8,7 +8,7 @@ namespace Codexia.Http;
 @tag("auth-adapter") @useAuth(NoAuth)
 @extension("x-codexia-principal", "ANON; non-sensitive login capability summary")
 @route("/api/auth/codexia/auth-methods") @get @operationId("auth_methods_get")
-op getAuthMethods(): AuthMethodsResponse;
+op getAuthMethods(): AuthMethodsResponse | BetterAuthRateLimited;
 
 @tag("auth-adapter") @useAuth(OwnerSessionCookie)
 @extension("x-codexia-principal", "OWNER-SESSION cookie only; exact same-origin Origin required; bearer credentials rejected")
@@ -94,7 +94,7 @@ model OwnerSecurityResponse<Status extends int32, Body> {
   @body body: Body;
 }
 
-model OwnerSecurityRateLimited {
+model BetterAuthRateLimited {
   @statusCode statusCode: 429;
   @header("Cache-Control") cacheControl: "no-store";
   @header("X-Retry-After") retryAfter: string;
@@ -104,7 +104,7 @@ model OwnerSecurityRateLimited {
 alias OwnerSecurityAdmissionFailure =
   | OwnerSecurityResponse<401, OwnerSecurityError>
   | OwnerSecurityResponse<403, OwnerSecurityError | ApiError>
-  | OwnerSecurityRateLimited;
+  | BetterAuthRateLimited;
 
 @tag("auth-adapter") @useAuth(OwnerSessionCookie)
 @extension("x-codexia-principal", "OWNER-SESSION cookie only; same-origin request")
