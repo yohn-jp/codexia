@@ -48,7 +48,7 @@ TITLE: 執筆を中心とした利用画面
 [TEXT]
 MID: c3005e0b5cd38a96a41404fbcb5bd40a
 STATEMENT: >>>
-画面 ID は論理識別子であり、各状態への新しい独立 URL や新たなデータベースを意味しない。専用ルートを設ける場合も [LINK: DOC-DESIGN-INFORMATION-ARCHITECTURE, 情報設計] の既存 scope と guard を維持する。
+画面 ID は論理識別子であり、各状態への新しい独立 URL や新たなデータベースを意味しない。専用ルートを設ける場合も [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, URL・認可契約] の既存 scope と guard を維持する。
 
 [ANCHOR: ATLAS-DIAGRAM-user-2]
 
