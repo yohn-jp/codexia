@@ -94,7 +94,8 @@ export function findMentionCandidates(dictionary: MentionDictionary, text: strin
     let lastMatchIds: string[] | null = null;
     let lastMatchEnd = -1;
     for (let index = start; index < normalized.characters.length; index++) {
-      const next = node.children.get(normalized.characters[index]!);
+      const character = normalized.characters[index];
+      const next = character === undefined ? undefined : node.children.get(character);
       if (!next) break;
       node = next;
       if (node.nodeIds) {
@@ -104,8 +105,9 @@ export function findMentionCandidates(dictionary: MentionDictionary, text: strin
     }
     if (!lastMatchIds) continue;
 
-    const fromUtf16 = normalized.sourceStarts[start]!;
-    const toUtf16 = normalized.sourceEnds[lastMatchEnd]!;
+    const fromUtf16 = normalized.sourceStarts[start];
+    const toUtf16 = normalized.sourceEnds[lastMatchEnd];
+    if (fromUtf16 === undefined || toUtf16 === undefined) continue;
     const nodeIds = [...lastMatchIds].sort((a, b) => a.localeCompare(b));
     found.push({
       fromUtf16,

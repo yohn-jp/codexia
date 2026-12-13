@@ -220,7 +220,8 @@ export function assertPersistedProposal(value: unknown): asserts value is Change
     const operation = candidate as ChangeOperation;
     if (operation.evidenceIds?.some(id => !evidenceIds.has(id))) throw new Error('Missing proposal evidence reference');
     for (const id of operation.evidenceIds ?? []) {
-      const item = evidenceById.get(id)!;
+      const item = evidenceById.get(id);
+      if (!item) throw new Error('Missing proposal evidence reference');
       for (const path of item.paths) {
         const boundByPath = [...operation.reads, ...operation.writes].some(
           read => read.path === path.path && read.revision === path.revision,

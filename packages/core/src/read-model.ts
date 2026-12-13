@@ -415,7 +415,8 @@ export class CoreReadModel {
     const sceneById = new Map<string, SceneWritingStats>();
     for (const document of physicalScenes) {
       const sceneId = this.logicalId(index, document);
-      if (!sceneById.has(sceneId)) sceneById.set(sceneId, { ...statsFor(firstSceneByLookupId.get(sceneId)!), sceneId });
+      const first = firstSceneByLookupId.get(sceneId);
+      if (first && !sceneById.has(sceneId)) sceneById.set(sceneId, { ...statsFor(first), sceneId });
     }
     const volumes = index.volumes.map(volume => {
       const chapters = (index.chaptersByVolumeId.get(volume.id) ?? []).map(chapter => {
@@ -444,10 +445,11 @@ export class CoreReadModel {
   ): Promise<{ snapshot: SnapshotId; snapshots: ManuscriptSnapshotMeta[] }> {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
-      document = this.findDocument(manifest, sceneId ?? manuscriptId, index),
-      page = document.headRevisionId
-        ? await this.persistence.read(reader => reader.listRevisions(pid(projectId), document.id, 100, undefined, document.headRevisionId!))
-        : { revisions: [] };
+      document = this.findDocument(manifest, sceneId ?? manuscriptId, index);
+    const headRevisionId = document.headRevisionId;
+    const page = headRevisionId
+      ? await this.persistence.read(reader => reader.listRevisions(pid(projectId), document.id, 100, undefined, headRevisionId))
+      : { revisions: [] };
     return {
       snapshot: manifest.snapshot,
       snapshots: page.revisions.map(revision => ({
@@ -470,9 +472,10 @@ export class CoreReadModel {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
       document = this.findDocument(manifest, sceneId ?? manuscriptId, index);
-    const revision = document.headRevisionId
+    const headRevisionId = document.headRevisionId;
+    const revision = headRevisionId
       ? await this.persistence.read(reader =>
-          reader.getRevision(pid(projectId), document.id, snapshotId as RevisionId, document.headRevisionId!),
+          reader.getRevision(pid(projectId), document.id, snapshotId as RevisionId, headRevisionId),
         )
       : undefined;
     if (!revision) fail(404, 'revision_not_found', 'Revision not found');

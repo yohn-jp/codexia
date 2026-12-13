@@ -103,7 +103,10 @@ export function makeSnapshotReader(
         .sort();
     },
     async listRevisions(prefix) {
-      return (await this.list(prefix)).map(path => ({ path, revision: manifest.files[path]!.revision }));
+      return (await this.list(prefix)).flatMap(path => {
+        const file = manifest.files[path];
+        return file ? [{ path, revision: file.revision }] : [];
+      });
     },
   };
 }
