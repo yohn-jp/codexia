@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, type TestContext, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { Pool } from 'pg';
 import {
   assertPostgresSchemaConverged,
@@ -23,8 +20,6 @@ import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from '
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required');
 const admin = new Pool({ connectionString });
-const run = promisify(execFile);
-const pgschema = fileURLToPath(new URL('../bin/pgschema', import.meta.url));
 after(async () => {
   await admin.end();
 });
@@ -326,8 +321,9 @@ test('a plan saved before the database changed is refused natively and needs a n
   await asOwner(pool, owner, 'CREATE TABLE public.interleaved (id integer)');
   await assert.rejects(
     convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: saved.digest }, directory),
-    /pgschema apply failed/,
+    /pgschema apply failed.*fingerprint mismatch/u,
   );
+  assert.equal((await pool.query("SELECT to_regclass('public.maintenance_probe') AS t")).rows[0].t, null);
   // The receipt was removed before the attempt, so the database is unconverged until a new approved plan completes it.
   assert.equal((await inspectPostgresSchema(url)).state, 'unconverged');
   await assert.rejects(verifyPostgresSchema(url), /differs from certified target/);
@@ -428,68 +424,6 @@ test('an unknown database that merely shares the scratch prefix is never deleted
   t.after(() => admin.query(`DROP DATABASE IF EXISTS ${unknown}`));
   await initializeFreshPostgresSchema(url, { ownerRole: owner });
   assert.equal((await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [unknown])).rowCount, 1);
-});
-
-test('pgschema refuses to apply a plan after the database changed', async t => {
-  const { url, pool, owner } = await fixture(t);
-  await initializeFreshPostgresSchema(url, { ownerRole: owner });
-  const target = new URL(url);
-  const flags = [
-    '--host',
-    target.hostname,
-    '--port',
-    target.port || '5432',
-    '--user',
-    decodeURIComponent(target.username),
-    '--db',
-    target.pathname.slice(1),
-    '--sslmode',
-    'disable',
-    '--no-color',
-    '--schema',
-    'codexia_job_history',
-  ];
-  const env = { ...process.env, PGPASSWORD: decodeURIComponent(target.password), PGOPTIONS: `-c role=${owner}` };
-  const directory = await mkdtemp(path.join(tmpdir(), 'codexia-schema-stale-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const desired = path.join(directory, 'desired.sql');
-  await writeFile(
-    desired,
-    `${await readFile(path.join(schemaDirectory, 'codexia_job_history.sql'), 'utf8')}\nCREATE TABLE planned (value text);\n`,
-  );
-  const plan = path.join(directory, 'plan.json');
-  await run(
-    pgschema,
-    [
-      'plan',
-      ...flags,
-      '--file',
-      desired,
-      '--plan-host',
-      target.hostname,
-      '--plan-port',
-      target.port || '5432',
-      '--plan-user',
-      decodeURIComponent(target.username),
-      '--plan-db',
-      target.pathname.slice(1),
-      '--plan-sslmode',
-      'disable',
-      '--plan-password',
-      decodeURIComponent(target.password),
-      '--output-json',
-      plan,
-    ],
-    { cwd: schemaDirectory, env },
-  );
-  await pool.query(
-    `CREATE TABLE codexia_job_history.concurrent (value text); ALTER TABLE codexia_job_history.concurrent OWNER TO ${owner}`,
-  );
-  await assert.rejects(
-    run(pgschema, ['apply', ...flags.filter(flag => flag !== '--no-color'), '--plan', plan, '--auto-approve'], { env }),
-    (error: { stderr?: string }) => /fingerprint mismatch/u.test(error.stderr ?? ''),
-  );
-  assert.equal((await pool.query("SELECT to_regclass('codexia_job_history.planned') AS t")).rows[0].t, null);
 });
 
 test('the operational backup schema converges natively, keeps its singleton and refuses non-additive drift', async t => {
