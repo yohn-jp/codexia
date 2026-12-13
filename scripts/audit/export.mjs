@@ -156,7 +156,7 @@ export function validatePack(pack, inventory) {
     expected.delete(path);
   }
   // Repomix may exclude a secret or another unsupported file. Never reconstruct
-  // omitted content from Git or silently describe the export as complete.
+  // 件除外 content from Git or silently describe the export as complete.
   const excluded = [
     ...inventory.excluded,
     ...[...expected.keys()].map(path => ({ path, reason: 'repomix-omitted (security or packer filtering)' })),
@@ -375,7 +375,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
     '<span class="cx-pages-badge" data-state="' +
     escapeHtml(['ready', 'partial', 'blocked', 'no-diff'].includes(status) ? status : 'unavailable') +
     '">' +
-    escapeHtml(status) +
+    escapeHtml(({ready:'利用可能',partial:'一部収録',blocked:'取得不可','no-diff':'差分なし',unavailable:'利用不可'})[status] ?? status) +
     '</span>';
   const branches = manifest.branches
     .map(branch => {
@@ -384,7 +384,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
       const prefix = `codexia-${branch.sha}-`;
       const branchId = anchored.has(branch.sha) ? '' : ` id="sha-${escapeHtml(branch.sha)}"`;
       anchored.add(branch.sha);
-      let snapshotActions = '<p class="cx-pages-footnote">No source snapshot is published for this branch.</p>';
+      let snapshotActions = '<p class="cx-pages-footnote">このブランチのソース資料は公開されていません。</p>';
       let partLinks = '';
       if (snap.status !== 'blocked') {
         const full = snap.outputs.find(x => x.name === 'repomix.json');
@@ -393,23 +393,23 @@ export function renderIndex(manifest, { base = '' } = {}) {
         snapshotActions =
           '<div class="cx-pages-actions"><a class="cx-pages-action" href="' +
           escapeHtml(snapshotBase) +
-          '">Snapshot details</a>' +
+          '">スナップショット詳細</a>' +
           downloadLink(
             snapshotBase,
             full.name,
             prefix + full.name,
-            `Download full JSON · ${sizeLabel(full.bytes)}`,
+            `全体JSONを保存 · ${sizeLabel(full.bytes)}`,
             'cx-pages-action cx-pages-action--primary',
           ) +
-          downloadLink(snapshotBase, 'manifest.json', `${prefix}manifest.json`, 'Download manifest', 'cx-pages-action') +
+          downloadLink(snapshotBase, 'manifest.json', `${prefix}manifest.json`, 'マニフェストを保存', 'cx-pages-action') +
           '<a class="cx-pages-action" href="' +
           escapeHtml(`${snapshotBase}repomix.json`) +
-          '">View JSON</a></div>';
+          '">JSONを表示</a></div>';
         if (parts.length) {
           partLinks =
-            '<details class="cx-pages-disclosure"><summary>Download snapshot parts (' +
+            '<details class="cx-pages-disclosure"><summary>分割ファイルを保存 (' +
             parts.length +
-            ')</summary><div class="cx-pages-disclosure-content"><p class="cx-pages-footnote">Each part contains complete files grouped by responsibility.</p><ul class="cx-pages-output-list">' +
+            ')</summary><div class="cx-pages-disclosure-content"><p class="cx-pages-footnote">各ファイルは責務ごとにまとめた完全なソースを含みます。</p><ul class="cx-pages-output-list">' +
             parts
               .map(
                 item =>
@@ -428,7 +428,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
         }
       }
       const review = manifest.reviews?.[branch.sha];
-      let reviewContent = '<p class="cx-pages-footnote">No separate review packet is available for this branch.</p>';
+      let reviewContent = '<p class="cx-pages-footnote">このブランチのレビュー資料はありません。</p>';
       if (review && (review.status === 'ready' || review.status === 'partial')) {
         const reviewState = statusBadge(review.status);
         reviewContent =
@@ -436,24 +436,24 @@ export function renderIndex(manifest, { base = '' } = {}) {
           reviewState +
           '<span>' +
           review.published +
-          ' source files included' +
-          (review.omitted ? ` · ${review.omitted} omitted` : '') +
+          ' ソースファイル収録' +
+          (review.omitted ? ` · ${review.omitted} 件除外` : '') +
           '</span></div>' +
           '<div class="cx-pages-actions">' +
           downloadLink(
             `${base}reviews/${branch.sha}/`,
             'gemini-review.md',
             `codexia-${branch.sha}-review.md`,
-            `Gemini review · 1 Markdown (${review.published} source files)${review.status === 'partial' ? ' · partial' : ''}`,
+            `レビュー入力 · Markdown 1件 (${review.published} ソースファイル)${review.status === 'partial' ? ' · 一部収録' : ''}`,
             'cx-pages-action cx-pages-action--primary',
           ) +
           '<a class="cx-pages-action" href="' +
           escapeHtml(`${base}reviews/${branch.sha}/index.html`) +
-          '">Review coverage</a></div>';
+          '">収録範囲</a></div>';
       } else if (review?.status === 'blocked') {
-        reviewContent = '<p class="cx-pages-footnote">OCR review inputs unavailable for this branch.</p>';
+        reviewContent = '<p class="cx-pages-footnote">このブランチのレビュー入力資料は利用できません。</p>';
       } else if (review?.status === 'no-diff') {
-        reviewContent = '<p class="cx-pages-footnote">This is the base branch; no review comparison is generated.</p>';
+        reviewContent = '<p class="cx-pages-footnote">基準ブランチのため比較用資料は生成しません。</p>';
       }
       const snapshotState = statusBadge(snap.status);
       const branchTitle =
@@ -463,7 +463,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
         snapshotState +
         '<span class="cx-pages-branch-count">' +
         (snap.fileCount ?? '—') +
-        ' files</span></span><code class="cx-pages-code">' +
+        ' ファイル</span></span><code class="cx-pages-code">' +
         escapeHtml(branch.sha) +
         '</code>';
       return (
@@ -472,19 +472,19 @@ export function renderIndex(manifest, { base = '' } = {}) {
         '><summary class="cx-pages-branch-summary">' +
         branchTitle +
         '</summary>' +
-        '<div class="cx-pages-branch-content"><section class="cx-pages-branch-section"><h2>Source snapshot</h2>' +
+        '<div class="cx-pages-branch-content"><section class="cx-pages-branch-section"><h2>ソーススナップショット</h2>' +
         snapshotActions +
         partLinks +
         '</section>' +
-        '<section class="cx-pages-branch-section"><h2>Review materials</h2>' +
+        '<section class="cx-pages-branch-section"><h2>レビュー入力資料</h2>' +
         reviewContent +
-        '<p class="cx-pages-footnote">Review input only; this is not an AI review result.</p></section></div></details></li>'
+        '<p class="cx-pages-footnote">レビューの入力資料であり、AIレビューの結果ではありません。</p></section></div></details></li>'
       );
     })
     .join('\n');
   const empty = manifest.branches.length
     ? ''
-    : '<div class="cx-pages-empty"><h2>No branch snapshots</h2><p>No remote branch snapshots were recorded in this generation.</p></div>';
+    : '<div class="cx-pages-empty"><h2>記録されたブランチはありません</h2><p>この生成時点ではブランチの記録がありません。</p></div>';
   const mainBranch = manifest.branches.find(branch => branch.branch === 'main');
   const mainSnapshot = mainBranch && manifest.snapshots[mainBranch.sha];
   const mainDocs = mainSnapshot?.outputs?.find(item => item.name === 'docs.md');
@@ -493,7 +493,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
         `${base}snapshots/${mainBranch.sha}/`,
         mainDocs.name,
         `codexia-${mainBranch.sha}-docs.md`,
-        `Download main docs Markdown · ${sizeLabel(mainDocs.bytes)}`,
+        `mainの設計文書を保存 · ${sizeLabel(mainDocs.bytes)}`,
         'cx-pages-action cx-pages-action--primary',
       )
     : '';
@@ -501,20 +501,20 @@ export function renderIndex(manifest, { base = '' } = {}) {
     mainBranch && mainSnapshot?.status !== 'blocked'
       ? '<div class="cx-pages-actions"><a class="cx-pages-action" href="' +
         escapeHtml(`${base}snapshots/${mainBranch.sha}/`) +
-        '">Open main snapshot</a>' +
+        '">mainのスナップショットを開く</a>' +
         mainDocsAction +
         '</div>'
       : '';
   return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia source audit</title></head><body><main><div class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>Source Audit</h1><p class="cx-pages-lede">Branch source snapshots and selected review materials.</p><details class="cx-pages-disclosure"><summary>How to read these exports</summary><div class="cx-pages-disclosure-content"><p>This is source review material, not release certification. Historical evidence and vendored agent skills are excluded; manifests list excluded files. Partial exports omit additional files, and blocked snapshots have no downloadable source. Branches may advance between refreshes.</p></div></details><div class="cx-pages-meta"><span class="cx-pages-meta-label">Observed</span><time datetime="' +
+    '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia ソース監査</title></head><body><main><div class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>ソース監査</h1><p class="cx-pages-lede">ブランチのソース資料とレビュー入力資料を確認できます。</p><details class="cx-pages-disclosure"><summary>資料の取り扱い</summary><div class="cx-pages-disclosure-content"><p>ソースのレビュー用資料であり、リリース認定ではありません。履歴証拠と同梱のエージェントスキルは除外し、マニフェストに記録します。一部収録の資料には欠落があり、取得不可の資料は保存できません。観測後にブランチが更新される場合があります。</p></div></details><div class="cx-pages-meta"><span class="cx-pages-meta-label">観測日時</span><time datetime="' +
     escapeHtml(manifest.observedAt) +
     '">' +
     escapeHtml(manifest.observedAt) +
     '</time><span class="cx-pages-meta-label">Repomix</span><span>' +
     REPOMIX_VERSION +
     '</span></div><div class="cx-pages-actions">' +
-    downloadLink(base, 'manifest.json', 'codexia-branches.json', 'Download branch index', 'cx-pages-action cx-pages-action--primary') +
-    '</div></header><section aria-label="Observed branches"><h2>Observed branches</h2>' +
+    downloadLink(base, 'manifest.json', 'codexia-branches.json', 'ブランチ一覧JSONを保存', 'cx-pages-action cx-pages-action--primary') +
+    '</div></header><section aria-label="観測したブランチ"><h2>観測したブランチ</h2>' +
     mainAction +
     empty +
     (manifest.branches.length ? `<ul class="cx-pages-branch-list">${branches}</ul>` : '') +

@@ -25,7 +25,7 @@ test('snapshot labels are escaped as data in the source audit portal', () => {
     branches: [{ branch: 'main', sha }],
     snapshots: { [sha]: { status: 'ready', outputs: [{ name: 'repomix.json', bytes: 10 }] } },
   });
-  assert.ok(readyHtml.includes(`<a class="cx-pages-action" href="snapshots/${sha}/">Snapshot details</a>`));
+  assert.ok(readyHtml.includes(`<a class="cx-pages-action" href="snapshots/${sha}/">スナップショット詳細</a>`));
   assert.doesNotMatch(readyHtml, /actions\/workflows\/visual-context-pack\.yml/u);
   assert.match(readyHtml, /<details class="cx-pages-branch" id="sha-[a-f0-9]{40}">/u);
   assert.doesNotMatch(readyHtml, /<table/u);
@@ -43,7 +43,7 @@ test('snapshot labels are escaped as data in the source audit portal', () => {
       },
     },
   });
-  assert.match(chunkedHtml, /<details class="cx-pages-disclosure"><summary>Download snapshot parts \(1\)<\/summary>/u);
+  assert.match(chunkedHtml, /<details class="cx-pages-disclosure"><summary>分割ファイルを保存 \(1\)<\/summary>/u);
   assert.match(chunkedHtml, /href="snapshots\/[a-f0-9]{40}\/part-0001\.json" download="codexia-[a-f0-9]{40}-part-0001\.json"/u);
 });
 test('only regular source blobs, not credentials, data or branch-controlled packer configuration', () => {
@@ -377,7 +377,7 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
     await verify('Download full JSON', `codexia-${sha}-repomix.json`, full);
     await verify('Gemini review', `codexia-${sha}-review.md`, geminiMarkdown);
     await verify('Download manifest', `codexia-${sha}-manifest.json`, snapshotManifest);
-    await page.getByText('Download snapshot parts (1)', { exact: true }).click();
+    await page.getByText('分割ファイルを保存 (1)', { exact: true }).click();
     await verify('frontend ·', `codexia-${sha}-part-0001.json`, part);
     await verify('Download branch index', 'codexia-branches.json', '{"branches":[]}');
   } finally {

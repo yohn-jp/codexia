@@ -185,34 +185,34 @@ export function renderReviewIndex(sha, rows) {
     )
     .join('');
   return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gemini review ' +
+    '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>レビュー入力資料 ' +
     sha +
     '</title></head><body><main><div class="cx-pages-container cx-pages-main">' +
-    '<header class="cx-pages-hero"><h1>Gemini review input</h1><p class="cx-pages-lede">OCR-selected source files, rules, and diffs for a manual review.</p>' +
-    '<div class="cx-pages-meta"><span class="cx-pages-meta-label">Source SHA</span><code class="cx-pages-code">' +
+    '<header class="cx-pages-hero"><h1>レビュー入力資料</h1><p class="cx-pages-lede">手動レビューのために選定したソース、ルール、差分です。</p>' +
+    '<div class="cx-pages-meta"><span class="cx-pages-meta-label">ソースSHA</span><code class="cx-pages-code">' +
     sha +
     '</code><span class="cx-pages-badge" data-state="info">' +
     rows.length +
-    ' files selected</span></div>' +
-    '<p class="cx-pages-footnote">Review input, not an AI review result.</p></header>' +
+    ' ファイル選択</span></div>' +
+    '<p class="cx-pages-footnote">AIレビューの結果ではなく、レビューの入力資料です。</p></header>' +
     '<div class="cx-pages-actions"><a class="cx-pages-action cx-pages-action--primary" href="gemini-review.md" download="codexia-' +
     sha +
-    '-review.md">Download full review Markdown (one file)</a>' +
+    '-review.md">レビュー用Markdownを保存（1ファイル）</a>' +
     '<a class="cx-pages-action" href="gemini-diff.md" download="codexia-' +
     sha +
-    '-diff.md">Download compact diff Markdown (one file)</a>' +
+    '-diff.md">差分Markdownを保存（1ファイル）</a>' +
     '<a class="cx-pages-action" href="../../audit/#sha-' +
     sha +
-    '">Back to this branch in Source Audit</a></div>' +
-    '<section><h2>Review coverage</h2><p class="cx-pages-footnote">The manifest and preview describe selected, published, skipped, and OCR-excluded inputs.</p>' +
-    '<div class="cx-pages-actions"><a class="cx-pages-action" href="manifest.json">Coverage manifest</a><a class="cx-pages-action" href="preview.json">OCR preview</a><a class="cx-pages-action" href="rules.json">Rules</a></div>' +
+    '">監査画面でこのブランチに戻る</a></div>' +
+    '<section><h2>収録範囲</h2><p class="cx-pages-footnote">選定・公開・除外・OCR対象外の入力はマニフェストとプレビューに記録されています。</p>' +
+    '<div class="cx-pages-actions"><a class="cx-pages-action" href="manifest.json">収録マニフェスト</a><a class="cx-pages-action" href="preview.json">OCRプレビュー</a><a class="cx-pages-action" href="rules.json">ルール</a></div>' +
     (rows.length
       ? '<details class="cx-pages-disclosure"><summary>' +
         rows.length +
-        ' selected source files</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-file-list">' +
+        ' 件のソースファイル</summary><div class="cx-pages-disclosure-content"><ul class="cx-pages-file-list">' +
         files +
         '</ul></div></details>'
-      : '<div class="cx-pages-empty"><p>No reviewable files were published for this packet.</p><a class="cx-pages-action" href="manifest.json">Open coverage manifest</a></div>') +
+      : '<div class="cx-pages-empty"><p>この資料に公開可能なファイルはありません。</p><a class="cx-pages-action" href="manifest.json">マニフェストを開く</a></div>') +
     '</section></div></main></body></html>\n'
   );
 }
