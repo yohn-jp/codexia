@@ -134,51 +134,12 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
-      - name: Resolve pinned Chromium bundle identity
-        id: chromium-pins
-        shell: bash
-        run: |
-          node --input-type=module <<'JS'
-          import { appendFileSync } from 'node:fs';
-          import { CHROMIUM_SQUASHFS, PLAYWRIGHT_IMAGE_DIGESTS } from './scripts/ci/browser/image-digests.mjs';
-          appendFileSync(process.env.GITHUB_OUTPUT, `reference=${CHROMIUM_SQUASHFS.reference}\nsha256=${CHROMIUM_SQUASHFS.sha256}\n`);
-          appendFileSync(process.env.GITHUB_ENV, `CODEXIA_PLAYWRIGHT_IMAGE_DIGEST=${PLAYWRIGHT_IMAGE_DIGESTS.chromium}\n`);
-          JS
-      - name: Install pinned ORAS
-        shell: bash
-        run: bash scripts/ci/browser/install-oras.sh "$RUNNER_TEMP/oras"
-      - name: Pull pinned Chromium SquashFS OCI artifact
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUNDLE_REFERENCE: ${{ steps.chromium-pins.outputs.reference }}
-        run: |
-          set -euo pipefail
-          auth="$(mktemp -d)"
-          trap 'rm -rf "$auth"' EXIT
-          mkdir "$RUNNER_TEMP/chromium-input"
-          started="$(date +%s%N)"
-          printf '%s' "$GH_TOKEN" | docker --config "$auth" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          timeout 60s "$RUNNER_TEMP/oras/oras" pull --registry-config "$auth/config.json" --output "$RUNNER_TEMP/chromium-input" "$BUNDLE_REFERENCE"
-          finished="$(date +%s%N)"
-          awk -v start="$started" -v end="$finished" -v bytes="$(stat -c %s "$RUNNER_TEMP/chromium-input/chromium.squashfs")" 'BEGIN { printf "SQUASHFS_TRANSFER seconds=%.6f bytes=%s\n", (end-start)/1e9, bytes }'
-          echo "CODEXIA_CHROMIUM_SQUASHFS_REFERENCE=$BUNDLE_REFERENCE" >> "$GITHUB_ENV"
       - name: Verify and mount read-only Chromium SquashFS
         id: chromium-input
         shell: bash
         env:
-          EXPECTED_DIGEST: ${{ steps.chromium-pins.outputs.sha256 }}
-        run: |
-          set -euo pipefail
-          [[ "$EXPECTED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
-          image="$RUNNER_TEMP/chromium-input/chromium.squashfs"
-          test -f "$image" && test ! -L "$image"
-          printf '%s  %s\n' "$EXPECTED_DIGEST" "$image" | sha256sum --check --strict
-          mkdir "$RUNNER_TEMP/chromium-mounted"
-          sudo mount -t squashfs -o loop,ro,nodev,nosuid "$image" "$RUNNER_TEMP/chromium-mounted"
-          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/chromium-mounted" >> "$GITHUB_ENV"
-          echo "CODEXIA_CHROMIUM_SQUASHFS_SHA256=$EXPECTED_DIGEST" >> "$GITHUB_ENV"
-          findmnt --mountpoint "$RUNNER_TEMP/chromium-mounted"
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/browser/squashfs.sh mount
       - id: dependencies
         uses: $/.github/actions/pnpm-dependency-cache
         with:
@@ -279,18 +240,7 @@ jobs:
       - name: Unmount Chromium SquashFS
         if: always()
         shell: bash
-        run: |
-          set -euo pipefail
-          mount_dir="$RUNNER_TEMP/chromium-mounted"
-          mountpoint -q "$mount_dir" || exit 0
-          sudo umount "$mount_dir" && exit 0
-          # Keep the failure; name the holders (no command lines, which may carry secrets).
-          set +e
-          echo "::group::Chromium SquashFS holders"
-          sudo lsof -w +f -- "$mount_dir"
-          sudo ps -eo pid,ppid,pgid,sid,user,lstart,stat,comm --forest
-          echo "::endgroup::"
-          exit 1
+        run: bash scripts/ci/browser/squashfs.sh unmount
     env:
       CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CODEXIA_CI_BROWSER_GROUP: ${{ matrix.group }}

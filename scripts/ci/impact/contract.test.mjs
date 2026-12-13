@@ -149,7 +149,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.ok(!VERIFICATION_GROUPS['types-tests'].includes('requirements-trace'));
   assert.deepEqual(VERIFICATION_GROUPS['types-trace'], ['requirements-trace']);
   assert.equal(VERIFICATION_TASKS.filter(task => task === 'requirements-trace').length, 1);
-  const strictdocSetup = workflow.jobs.types.steps.find(step => step.name === 'Install pinned StrictDoc and Chromium');
+  const strictdocSetup = workflow.jobs.types.steps.find(step => step.name === 'Install pinned StrictDoc');
   const traceSelected = "matrix.group == 'trace'";
   assert.equal(strictdocSetup.if, traceSelected);
   for (const [files, expected] of [
@@ -173,9 +173,11 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.match(strictdocSetup.run, /bash scripts\/shared\/python-env\.sh create python/u);
   assert.match(strictdocSetup.run, /requirements\.lock\.txt/u);
   assert.doesNotMatch(strictdocSetup.run, /(?:-m pip|\/bin\/pip) install/u);
-  assert.match(strictdocSetup.run, /playwright install --with-deps --only-shell chromium/u);
-  assert.match(strictdocSetup.run, /wait "\$strictdoc_pid"/u);
-  assert.match(strictdocSetup.run, /strictdoc_status != 0 \|\| browser_status != 0/u);
+  const traceMount = workflow.jobs.types.steps.find(step => step.id === 'chromium-input');
+  const browserMount = profileWorkflow.jobs.browser.steps.find(step => step.id === 'chromium-input');
+  assert.equal(traceMount.if, traceSelected);
+  assert.equal(traceMount.run, browserMount.run);
+  assert.equal(traceMount.run, 'bash scripts/ci/browser/squashfs.sh mount');
   const python = workflow.jobs.types.steps.find(step => step.uses?.startsWith('actions/setup-python@'));
   assert.equal(python.if, traceSelected);
   assert.ok(python.with['python-version'] || python.with['python-version-file'], 'Python must use a declared toolchain');

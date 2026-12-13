@@ -384,6 +384,9 @@ jobs:
           compression-level: 0
   types:
     name: types-${{ matrix.group }}
+    permissions:
+      contents: read
+      packages: read
     needs:
       - plan
     if: needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && needs.plan.outputs.types != '[]'
@@ -414,24 +417,18 @@ jobs:
       - name: Generate the HTTP surfaces for requirements trace
         if: matrix.group == 'trace'
         run: pnpm --filter @codexia/http-contract generate
-      - name: Install pinned StrictDoc and Chromium
+      - name: Verify and mount read-only Chromium SquashFS
+        if: matrix.group == 'trace'
+        id: chromium-input
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/browser/squashfs.sh mount
+      - name: Install pinned StrictDoc
         if: matrix.group == 'trace'
         run: |
           set -euo pipefail
-          # Independent locked Python and browser prerequisites. The trace
-          # acceptance launches Chromium headless; only its pinned shell is needed.
-          (
-            bash scripts/shared/python-env.sh create python "$RUNNER_TEMP/strictdoc" -r scripts/strictdoc/requirements.lock.txt
-          ) &
-          strictdoc_pid=$!
-          browser_status=0
-          pnpm exec playwright install --with-deps --only-shell chromium || browser_status=$?
-          strictdoc_status=0
-          wait "$strictdoc_pid" || strictdoc_status=$?
-          if (( strictdoc_status != 0 || browser_status != 0 )); then
-            echo "StrictDoc setup=$strictdoc_status Chromium setup=$browser_status" >&2
-            exit 1
-          fi
+          bash scripts/shared/python-env.sh create python "$RUNNER_TEMP/strictdoc" -r scripts/strictdoc/requirements.lock.txt
           echo "STRICTDOC_BIN=$RUNNER_TEMP/strictdoc/bin/strictdoc" >> "$GITHUB_ENV"
       - name: Dependency cache hit=${{ steps.dependencies.outputs.cache-hit || 'false' }}
         env:
@@ -467,6 +464,10 @@ jobs:
             !${{ runner.temp }}/ci-evidence/types-${{ matrix.group }}/requirements-trace/strictdoc/json/**
           if-no-files-found: ignore
           retention-days: 7
+      - name: Unmount Chromium SquashFS
+        if: always() && matrix.group == 'trace'
+        shell: bash
+        run: bash scripts/ci/browser/squashfs.sh unmount
   profile_core:
     name: profile-core
     needs:
