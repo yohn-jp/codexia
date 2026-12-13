@@ -6,7 +6,7 @@ import type {
   KnowledgeRelation,
   KnowledgeRelationId,
 } from '@codexia/persistence-contracts';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../api';
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
@@ -15,6 +15,7 @@ import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
 import { knowledgeStatusLabel } from './knowledge-status-label';
+import type { EvidenceRevisionIdentity } from './saved-evidence';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
 type PersistenceDocuments = Awaited<ReturnType<typeof api.persistenceDocuments>>['documents'];
@@ -70,7 +71,9 @@ export function KnowledgeContextInspector({
   revisionId,
   clean,
   selectedEvidenceId,
-  evidenceLoadKey,
+  anchors,
+  anchorsError,
+  ensureRevision,
   onOpenEvidence,
   onDataChanged,
   onChanged,
@@ -90,7 +93,9 @@ export function KnowledgeContextInspector({
   revisionId?: string;
   clean: boolean;
   selectedEvidenceId: string;
-  evidenceLoadKey: number;
+  anchors: readonly PersistenceAnchorView[];
+  anchorsError: string;
+  ensureRevision: (identity: EvidenceRevisionIdentity) => Promise<void>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   onDataChanged: () => void;
   /** The inspector wrote: the owner reads the detail and the evidence of the node again. */
@@ -109,7 +114,6 @@ export function KnowledgeContextInspector({
 }) {
   const uniqueElementId = useId();
   const projectId = node.projectId;
-  const [anchors, setAnchors] = useState<PersistenceAnchorView[]>([]);
   const [mutationError, setMutationError] = useState('');
   const [busy, setBusy] = useState(false);
   const [mergeTarget, setMergeTarget] = useState('');
@@ -119,35 +123,11 @@ export function KnowledgeContextInspector({
   const [storyEntityId, setStoryEntityId] = useState(String(node.attributes.storyEntityId ?? ''));
   const documentLabels = useMemo(() => (documents ? documentPaths(documents) : {}), [documents]);
   const documentsLoading = documents === null && !documentsError;
-  const error = mutationError || readError;
+  const error = mutationError || anchorsError || readError;
 
-  const anchorControllerRef = useRef<AbortController | null>(null);
-  // The anchors of the open revision are read for this node's panel; the detail and the evidence of the node
-  // are the Knowledge feature's read.
-  const readAnchors = useCallback(() => {
-    anchorControllerRef.current?.abort();
-    anchorControllerRef.current = null;
-    setAnchors([]);
-    setMutationError('');
-    if (!documentId || !revisionId) return;
-    const abort = new AbortController();
-    anchorControllerRef.current = abort;
-    void api
-      .persistenceDocumentAnchors(projectId, documentId, revisionId, abort.signal)
-      .then(doc => {
-        if (!abort.signal.aborted) setAnchors(doc.anchors);
-      })
-      .catch((reason: unknown) => {
-        if (!abort.signal.aborted) setMutationError(reason instanceof Error ? reason.message : 'Knowledgeを取得できませんでした。');
-      });
-  }, [projectId, documentId, revisionId]);
   useEffect(() => {
-    readAnchors();
-    return () => {
-      anchorControllerRef.current?.abort();
-      anchorControllerRef.current = null;
-    };
-  }, [readAnchors, evidenceLoadKey]);
+    if (documentId && revisionId) void ensureRevision({ projectId, documentId, revisionId });
+  }, [documentId, ensureRevision, projectId, revisionId]);
 
   const { alias: surface, target, targetNode, relationType, statement, modality, perspective } = draft;
 
@@ -159,7 +139,6 @@ export function KnowledgeContextInspector({
       await action();
       if (refreshBrowse) onDataChanged();
       onChanged();
-      readAnchors();
     } catch (reason) {
       setMutationError(reason instanceof Error ? reason.message : '保存できませんでした。');
     } finally {
@@ -277,7 +256,6 @@ export function KnowledgeContextInspector({
             onClick={() => {
               setMutationError('');
               onChanged();
-              readAnchors();
             }}
           >
             Knowledge詳細を再読み込み

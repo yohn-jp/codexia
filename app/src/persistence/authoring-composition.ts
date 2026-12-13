@@ -3,17 +3,30 @@ import { api } from '../api';
 import { ApiError } from '../api-error';
 import { setApiAuthenticationLossReceiver } from '../api-transport';
 import { type AuthoringCoordinator, createAuthoringCoordinator } from '../application/authoring-coordinator';
-import { type DocumentEvidenceState, emptyDocumentEvidence, initializeDocumentEvidence } from '../editor/evidence';
+import { emptyDocumentEvidence, initializeDocumentEvidence } from '../editor/evidence';
 import type { BrowserJournal } from '../storage/journal';
 import { createPostgresEditorEvidenceAdapter } from '../storage/postgresEvidenceAdapter';
 import { createPersistenceSaveServices } from './persistence-save-services';
+import type { EvidenceRevisionIdentity, WorkspaceEvidence } from './saved-evidence';
 import { readWorkspaceSelectionForLocation } from './selection';
 
 /** The one Authoring Coordinator of the Desktop workspace: its evidence type and its journal. */
-export type WorkspaceAuthoringCoordinator = AuthoringCoordinator<DocumentEvidenceState, BrowserJournal>;
+export type WorkspaceAuthoringCoordinator = AuthoringCoordinator<WorkspaceEvidence, BrowserJournal>;
 
 /** Reads and writes document evidence and saves through the typed API. Stateless; shared by the coordinator and the view. */
-export const editorAdapter = createPostgresEditorEvidenceAdapter();
+const editorAdapter = createPostgresEditorEvidenceAdapter();
+
+export async function readWorkspaceEvidence(
+  identity: EvidenceRevisionIdentity & { markdown: string },
+  signal: AbortSignal,
+): Promise<WorkspaceEvidence> {
+  const { snapshot, savedAnchors } = await editorAdapter.read(identity, signal);
+  const { projectId, documentId, revisionId, markdown } = identity;
+  return {
+    editor: initializeDocumentEvidence(markdown, revisionId, snapshot),
+    saved: savedAnchors === null ? null : { projectId, documentId, revisionId, anchors: savedAnchors },
+  };
+}
 
 function storedSelection(authorScope: string) {
   try {
@@ -28,19 +41,18 @@ function storedSelection(authorScope: string) {
  * Called once per author scope. The coordinator is disposed with the scope; it is never rebuilt on render.
  */
 export function createWorkspaceAuthoringCoordinator(authorScope: string): WorkspaceAuthoringCoordinator {
-  return createAuthoringCoordinator<DocumentEvidenceState, BrowserJournal>({
+  return createAuthoringCoordinator<WorkspaceEvidence, BrowserJournal>({
     authorScope,
     initialSelection: storedSelection(authorScope),
     readDocument: (projectId, documentId, signal) => api.persistenceDocument(projectId, documentId, signal),
-    initialEvidence: revision => ({ ...emptyDocumentEvidence(revision.markdown, revision.id), positionsTrusted: false }),
-    readEvidence: async revision =>
-      initializeDocumentEvidence(
-        revision.markdown,
-        revision.id,
-        await editorAdapter.read(
-          { projectId: revision.projectId, documentId: revision.documentId, revisionId: revision.id, markdown: revision.markdown },
-          new AbortController().signal,
-        ),
+    initialEvidence: revision => ({
+      editor: { ...emptyDocumentEvidence(revision.markdown, revision.id), positionsTrusted: false },
+      saved: null,
+    }),
+    readEvidence: revision =>
+      readWorkspaceEvidence(
+        { projectId: revision.projectId, documentId: revision.documentId, revisionId: revision.id, markdown: revision.markdown },
+        new AbortController().signal,
       ),
     restoreRevision: (projectId, documentId, operation) =>
       api.restorePersistenceDocument(projectId, documentId, {
@@ -55,7 +67,7 @@ export function createWorkspaceAuthoringCoordinator(authorScope: string): Worksp
           ? 'conflict'
           : 'other',
     createServices: context =>
-      createPersistenceSaveServices<DocumentEvidenceState>({
+      createPersistenceSaveServices<WorkspaceEvidence>({
         authorScope,
         journal: context.journal,
         session: context.session,

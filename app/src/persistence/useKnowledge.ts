@@ -74,7 +74,7 @@ export interface Knowledge extends KnowledgeBrowse {
   readonly draft: KnowledgeDraft | undefined;
   readonly updateDraft: (update: (draft: KnowledgeDraft) => KnowledgeDraft) => void;
   // commands
-  readonly confirm: (node: KnowledgeNode) => Promise<void>;
+  readonly confirm: (node: KnowledgeNode) => Promise<boolean>;
   /** Reads the browse list, the detail and the evidence again. */
   readonly refresh: (from?: { projectId: string }) => void;
   /** The page returned or the open document was revalidated: reads the list and the evidence again. */
@@ -297,8 +297,8 @@ export function useKnowledge(
   );
 
   const confirm = useCallback(
-    async (node: KnowledgeNode): Promise<void> => {
-      if (!projectReady) return;
+    async (node: KnowledgeNode): Promise<boolean> => {
+      if (!projectReady) return false;
       const epoch = projectEpochRef.current;
       try {
         const result = await api.savePersistenceNode(projectId, node.id, {
@@ -309,7 +309,7 @@ export function useKnowledge(
           expectedVersion: node.version,
         });
         // The write is sent; what the author sees follows only the project that is still open.
-        if (projectEpochRef.current !== epoch) return;
+        if (projectEpochRef.current !== epoch) return false;
         // The detail is read again by its own key when the version of the node changes.
         setPicked(current =>
           current ? (current.id === node.id ? result.node : current) : liveRef.current.nodeId === node.id ? result.node : current,
@@ -317,9 +317,11 @@ export function useKnowledge(
         restartBrowse();
         setConfirmError(null);
         notice(`Knowledge「${result.node.name}」を確定しました。`);
+        return true;
       } catch (cause) {
         if (projectEpochRef.current === epoch)
           setConfirmError({ projectId, message: cause instanceof Error ? cause.message : 'Knowledgeを確定できませんでした。' });
+        return false;
       }
     },
     [projectReady, projectId, restartBrowse, notice],

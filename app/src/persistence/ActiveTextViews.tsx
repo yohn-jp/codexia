@@ -35,7 +35,7 @@ export const ActiveManuscriptInput = forwardRef<ManuscriptInputHandle, ActiveMan
       value={active.markdown}
       externalTextRevision={active.generation}
       documentRevision={active.revision.id}
-      evidenceState={active.evidence}
+      evidenceState={active.evidence.editor}
       evidenceLoadKey={active.evidenceLoadKey}
       evidenceSourceText={active.revision.markdown}
     />
@@ -60,5 +60,5 @@ export function ActiveEvidence({
   children,
 }: CoordinatorProps & { children: (evidence: DocumentEvidenceState) => ReactNode }): ReactNode {
   const active = useActiveText(coordinator);
-  return active ? children(active.evidence) : null;
+  return active ? children(active.evidence.editor) : null;
 }

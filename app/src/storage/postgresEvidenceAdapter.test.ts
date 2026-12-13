@@ -43,13 +43,14 @@ function anchor(id: string, fromUtf16: number, toUtf16: number, status: 'confirm
 
 test('PostgreSQL editor reads keep raw mentions, candidates, and confirmed Knowledge separate', async t => {
   const requests: Array<{ url: string; init?: RequestInit }> = [];
+  let anchorsRevision = revisionId;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     requests.push({ url, init });
     if (url.includes('/anchors?')) {
       return Response.json({
-        revisionId,
+        revisionId: anchorsRevision,
         anchors: [
           {
             anchor: anchor('raw', 0, 2, 'proposed'),
@@ -163,9 +164,13 @@ test('PostgreSQL editor reads keep raw mentions, candidates, and confirmed Knowl
   });
 
   const adapter = createPostgresEditorEvidenceAdapter();
-  const snapshot = await adapter.read({ projectId, documentId, revisionId, markdown: manuscript }, new AbortController().signal);
+  const { snapshot, savedAnchors } = await adapter.read(
+    { projectId, documentId, revisionId, markdown: manuscript },
+    new AbortController().signal,
+  );
   assert.equal(snapshot.revisionId, revisionId);
   assert.equal(snapshot.markdown, manuscript);
+  assert.equal(savedAnchors?.find(item => item.anchor.id === 'confirmed')?.anchor.status, 'confirmed');
   assert.equal(snapshot.anchors.find(item => item.id === 'raw')?.target, undefined);
   assert.equal(snapshot.anchors.find(item => item.id === 'raw')?.candidates, undefined);
   assert.equal(snapshot.anchors.find(item => item.id === 'candidate')?.target, undefined);
@@ -186,6 +191,11 @@ test('PostgreSQL editor reads keep raw mentions, candidates, and confirmed Knowl
   assert.equal(documentRequest.searchParams.get('revision'), revisionId);
   assert.equal(anchorRequest.pathname, `${documentPath}/anchors`);
   assert.equal(anchorRequest.searchParams.get('revision'), revisionId);
+  anchorsRevision = '00000000-0000-4000-8000-000000000006';
+  await assert.rejects(
+    adapter.read({ projectId, documentId, revisionId, markdown: manuscript }, new AbortController().signal),
+    /根拠が原稿Revisionと一致しません/u,
+  );
 });
 
 test('PostgreSQL editor sends the exact composed ChangeSet with an idempotency key', async t => {

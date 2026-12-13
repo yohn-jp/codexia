@@ -201,26 +201,45 @@ const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
 
 preparedAuthorTest('mixed line endings preserve source offsets for edits and selected evidence', async ({ page, authorizeAuthor }) => {
   const original = 'First.\r\nSecond.\nThird.\rLast.';
+  const initialAnchors = page.waitForResponse(
+    response => response.ok() && response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/anchors'),
+  );
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Source offsets ${crypto.randomUUID()}`, original);
   const path = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.id}`;
+  await (await initialAnchors).finished();
+  const revisionsRead: Array<string | null> = [];
+  const readsOpenAnchors = (request: Request) => request.method() === 'GET' && new URL(request.url()).pathname === `${path}/anchors`;
+  page.on('request', request => {
+    if (readsOpenAnchors(request)) revisionsRead.push(new URL(request.url()).searchParams.get('revision'));
+  });
   const editor = manuscriptEditor(page);
   await editor.press('Control+End');
   await editor.press('A');
   const saved = `${original}A`;
   await expect.poll(async () => (await (await fixture.author.fetch(path)).json()).revision.markdown).toBe(saved);
+  const { revision } = (await (await fixture.author.fetch(path)).json()) as { revision: { id: string } };
   await editor.press('Shift+Home');
   await page.locator('.pg-editor-command-menu > summary').click();
   await page.getByRole('button', { name: '選択範囲をText Anchorにする' }).click();
   await expect(page.locator('.pg-notice')).toContainText('Text Anchorを保存しました: Last.A');
   await expect(editor.locator('.cm-text-anchor-current')).toHaveText('Last.A');
+  const anchorReads = () => revisionsRead.filter(id => id === revision.id).length;
+  expect(anchorReads()).toBe(1); // Editor-only save adds no read; creating the Text Anchor does.
   await openResearchInspector(page);
   await page.getByLabel('Knowledge候補を追加').fill('Last');
   await page.getByRole('button', { name: '候補を保存' }).click();
   const knowledge = page.locator('.pg-knowledge-list').getByRole('listitem').filter({ hasText: 'Last' });
+  const inspector = page.getByRole('region', { name: 'Knowledge詳細' });
+  await expect(inspector.getByRole('heading', { name: '別名' })).toBeVisible();
+  expect(anchorReads()).toBe(1);
   await knowledge.getByRole('button', { name: '内容を確認して確定' }).click();
   const evidence = page.locator('.pg-evidence-list');
   await evidence.getByRole('button', { name: /Last\.A/u }).click();
+  const refreshed = page.waitForResponse(response => response.ok() && readsOpenAnchors(response.request()));
   await evidence.getByRole('button', { name: 'Knowledgeリンクを確定' }).click();
+  await refreshed;
+  await expect(evidence).toContainText('確定先: Last');
+  expect(anchorReads()).toBe(2);
   const backlinks = page.getByRole('region', { name: 'Knowledgeの根拠' });
   await backlinks.getByRole('button', { name: /Last\.A/u }).click();
   await expect(page.locator('.pg-notice')).toContainText('現在のRevisionの根拠箇所を選択しました');
@@ -2209,6 +2228,14 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await openRevisionHistory(page);
   const initialRevision = page.locator('.pg-revisions article').filter({ hasText: '（空の原稿）' });
   await expect(initialRevision).toBeVisible();
+  const restoreAnchorReads: URL[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'GET' && url.pathname.endsWith('/anchors')) restoreAnchorReads.push(url);
+  });
+  const restored = page.waitForResponse(
+    response => response.ok() && response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/restore'),
+  );
   await initialRevision.getByRole('button', { name: 'このRevisionを新しいRevisionとして復元' }).click();
   await confirmRevisionRestore(page);
   await expect(page.locator('.pg-notice')).toContainText('新しいPostgreSQL Revisionとして復元しました');
@@ -2216,6 +2243,12 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await openResearchInspector(page);
   await expect(backlinks).toContainText('本文から削除');
   await expect(backlinks).toContainText(firstDraft);
+  const restoreResponse = await restored;
+  const { revision: restoredRevision } = (await restoreResponse.json()) as { revision: { id: string } };
+  const restoredAnchorPath = new URL(restoreResponse.url()).pathname.replace(/\/restore$/u, '/anchors');
+  expect(
+    restoreAnchorReads.filter(url => url.pathname === restoredAnchorPath && url.searchParams.get('revision') === restoredRevision.id),
+  ).toHaveLength(1);
   await backlinks.getByRole('button', { name: /第一稿/u }).click();
   await expect(page.locator('.pg-notice')).toContainText('現在位置が未確定の根拠です');
   await expect.poll(readEditor).toBe('');
