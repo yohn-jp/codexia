@@ -11,7 +11,13 @@ import { buildEmbeddablePassages } from '@codexia/module-nlp';
 import { ModuleRuntime, WorkerSupervisor } from '@codexia/module-runtime';
 import type { StoryEntity } from '@codexia/module-story';
 import { createSemanticActions } from './actions.js';
-import { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL_ID, EMBEDDING_MODEL_VERSION, type SemanticEmbeddingCapability } from './contracts.js';
+import {
+  EMBEDDING_DIMENSIONS,
+  EMBEDDING_MODEL_ID,
+  EMBEDDING_MODEL_VERSION,
+  RERANKER_MODEL_ID,
+  type SemanticEmbeddingCapability,
+} from './contracts.js';
 import { collectMentionGroups, detectSourceRuleContradictions, embeddingContradictionsToCandidates } from './contradictions.js';
 import { buildSearchDocuments, combineHybridScores, searchSnapshotLexically } from './search.js';
 import { clusterSimilarTerms } from './termClustering.js';
@@ -630,7 +636,7 @@ test('default ModuleRuntime composes semantic status, real CPU rebuild/search/re
       reranker: { id: string; version: string } | null;
       results: Array<{ scores: { rerank?: number } }>;
     };
-    assert.equal(rerankedData.reranker?.id, 'mogolloni/bge-reranker-v2-m3-onnx');
+    assert.equal(rerankedData.reranker?.id, RERANKER_MODEL_ID);
     assert.ok(rerankedData.results.length > 1);
     assert.ok(rerankedData.results.every(result => Number.isFinite(result.scores.rerank)));
     assert.ok(rerankedData.results[0]!.scores.rerank! > rerankedData.results[1]!.scores.rerank!);

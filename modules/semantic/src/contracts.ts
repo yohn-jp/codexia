@@ -13,6 +13,11 @@ export const EMBEDDING_DIMENSIONS = 384;
 export const RERANKER_MODEL_ID = 'mogolloni/bge-reranker-v2-m3-onnx';
 export const RERANKER_MODEL_VERSION = 'e5023553f6c47f09057da7a19cdd79ef850a4985';
 
+export const MODEL_IDENTITIES = {
+  embedding: { id: EMBEDDING_MODEL_ID, revision: EMBEDDING_MODEL_VERSION },
+  reranker: { id: RERANKER_MODEL_ID, revision: RERANKER_MODEL_VERSION },
+} as const;
+
 export type SemanticPassage = EmbeddablePassage;
 
 export interface SemanticPassageHit {

@@ -7,6 +7,8 @@ import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+
+import { EMBEDDING_DIMENSIONS, MODEL_IDENTITIES } from '../../modules/semantic/src/contracts.ts';
 import { NLP_FEATURE_SETTINGS_KEY } from '../../packages/contracts/dist/index.js';
 import { ModuleRuntime } from '../../packages/module-runtime/dist/index.js';
 import { postgresFixture } from '../helpers/postgres-fixture.mjs';
@@ -15,6 +17,7 @@ import { seedModelFixture } from './model-postgres-fixture.mjs';
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const defaultModelCache = '/tmp/codexia-model-runtime-edc033c/home/.arcadia/models';
 const modelCache = resolve(process.env.CODEXIA_P13_MODEL_CACHE ?? defaultModelCache);
+const { embedding, reranker } = MODEL_IDENTITIES;
 const semanticCapability = 'semantic.embedding';
 const capabilityValueIds = new WeakMap();
 let nextCapabilityValueId = 1;
@@ -273,8 +276,8 @@ function actionData(result, name) {
 
 async function requireModelArtifacts() {
   const required = [
-    join(modelCache, 'Xenova/multilingual-e5-small/761b726dd34fb83930e26aab4e9ac3899aa1fa78'),
-    join(modelCache, 'mogolloni/bge-reranker-v2-m3-onnx/e5023553f6c47f09057da7a19cdd79ef850a4985'),
+    join(modelCache, embedding.id, embedding.revision),
+    join(modelCache, reranker.id, reranker.revision),
     join(root, 'modules/nlp/node_modules/lindera-wasm-nodejs-ipadic/package.json'),
   ];
   for (const path of required) {
@@ -461,9 +464,9 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
     const diagnostics = actionData(await diagnosticPromise, 'diagnostics.analyze');
     assert.ok(diagnostics.analysis.habitualPhraseWarnings.some(warning => warning.phrase === '彼は悲しい'));
     assert.deepEqual(diagnostics.semanticEmbedding, {
-      model: 'Xenova/multilingual-e5-small',
-      modelVersion: '761b726dd34fb83930e26aab4e9ac3899aa1fa78',
-      dimensions: 384,
+      model: embedding.id,
+      modelVersion: embedding.revision,
+      dimensions: EMBEDDING_DIMENSIONS,
     });
     const cancelledSemantic = await cancelledSemanticPromise;
     assert.equal(cancelledSemantic.ok, false, 'the queued semantic consumer should observe its own cancellation');
@@ -479,10 +482,7 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
     );
     assert.equal(semanticIndexStatus.indexAvailable, true);
     const repositoryKey = createHash('sha256').update(reader.snapshot.projectId, 'utf8').digest('hex');
-    const modelKey = createHash('sha256')
-      .update('Xenova/multilingual-e5-small@761b726dd34fb83930e26aab4e9ac3899aa1fa78')
-      .digest('hex')
-      .slice(0, 24);
+    const modelKey = createHash('sha256').update(`${embedding.id}@${embedding.revision}`).digest('hex').slice(0, 24);
     const derivedIndex = join(runtimeCache, 'semantic', 'semantic', 'indexes', `${repositoryKey}-${modelKey}.json`);
     assert.ok((await stat(derivedIndex)).isFile(), 'actual semantic derived index must be present before deletion');
     await rm(derivedIndex);
@@ -570,9 +570,9 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
     const replacementPid = runtime.workerSupervisor.activeWorkerPids[0];
     assert.ok(replacementPid && replacementPid !== sharedPid, 'replacement activation must create a fresh worker PID');
     const replacementData = actionData(await replacement, 'semantic.search');
-    assert.equal(replacementData.modelVersion, '761b726dd34fb83930e26aab4e9ac3899aa1fa78');
-    assert.equal(replacementData.reranker?.id, 'mogolloni/bge-reranker-v2-m3-onnx');
-    assert.equal(replacementData.reranker?.version, 'e5023553f6c47f09057da7a19cdd79ef850a4985');
+    assert.equal(replacementData.modelVersion, embedding.revision);
+    assert.equal(replacementData.reranker?.id, reranker.id);
+    assert.equal(replacementData.reranker?.version, reranker.revision);
     assert.equal(replacementData.rerankWarning, undefined, 'the exact pinned BGE ONNX external-data model must complete CPU reranking');
     metrics.push(await resources.mark());
     await waitFor(
@@ -592,8 +592,8 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
           hostOnly: true,
           modelCache,
           modelRefs: {
-            embedding: 'Xenova/multilingual-e5-small@761b726dd34fb83930e26aab4e9ac3899aa1fa78',
-            reranker: 'mogolloni/bge-reranker-v2-m3-onnx@e5023553f6c47f09057da7a19cdd79ef850a4985',
+            embedding: `${embedding.id}@${embedding.revision}`,
+            reranker: `${reranker.id}@${reranker.revision}`,
           },
           storyAvailabilityAfter: storyStatus,
           observations: metrics,

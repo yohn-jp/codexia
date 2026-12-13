@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { seedModelFixture } from './model-postgres-fixture.mjs';
 
 const OUTPUT_DIRECTORY = '/p13-output';
+const { modelRefs: MODEL_IDS, embeddingDimensions } = JSON.parse(process.env.P13_MODEL_IDENTITIES);
 const LOCAL_API_ORIGIN = 'http://127.0.0.1:3000';
 const API_ORIGIN = 'https://codexia-lifecycle-proxy:4443';
 assert.equal(
@@ -22,10 +23,6 @@ const PROJECT_ID = process.env.P13_PROJECT_ID;
 const OWNER_SUBJECT = process.env.CODEXIA_OAUTH_OWNER_SUBJECT;
 const IOS_CLIENT_ID = process.env.P13_OAUTH_IOS_CLIENT;
 const execFile = promisify(execFileCallback);
-const MODEL_IDS = {
-  embedding: { id: 'Xenova/multilingual-e5-small', revision: '761b726dd34fb83930e26aab4e9ac3899aa1fa78' },
-  reranker: { id: 'mogolloni/bge-reranker-v2-m3-onnx', revision: 'e5023553f6c47f09057da7a19cdd79ef850a4985' },
-};
 const EXPECTED_MODULES = ['story', 'nlp', 'diagnostics', 'semantic', 'speaker', 'assistant', 'publishing', 'mcp', 'search'];
 const SETTINGS_PATHS = [
   'meta/scriptorium/modules/semantic/settings.json',
@@ -848,7 +845,7 @@ async function runLifecycle() {
       {
         model: MODEL_IDS.embedding.id,
         modelVersion: MODEL_IDS.embedding.revision,
-        dimensions: 384,
+        dimensions: embeddingDimensions,
       },
       'Diagnostics must report the real shared model identity',
     );
@@ -887,7 +884,7 @@ async function runLifecycle() {
       {
         model: MODEL_IDS.embedding.id,
         modelVersion: MODEL_IDS.embedding.revision,
-        dimensions: 384,
+        dimensions: embeddingDimensions,
         snapshot: JSON.stringify(actualDiagnosticsResponse.snapshot),
       },
       'Diagnostics must complete an actual nearest call with the pinned E5 result identity',
@@ -903,7 +900,7 @@ async function runLifecycle() {
       {
         model: MODEL_IDS.embedding.id,
         modelVersion: MODEL_IDS.embedding.revision,
-        dimensions: 384,
+        dimensions: embeddingDimensions,
         snapshot: JSON.stringify(actualSemanticResponse.snapshot),
       },
       'Semantic search must complete an actual nearest call with the pinned E5 result identity',

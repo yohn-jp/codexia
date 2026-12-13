@@ -58,7 +58,7 @@ TITLE: Derived-state reconstruction
 [TEXT]
 MID: b0b5b2eb5ba63034e799c85841e9935c
 STATEMENT: >>>
-The Diagnostics production acceptance needs `CODEXIA_TOKENIZER_MODELS_DIR` to point to an external tokenizer cache containing the same pinned `tokenizer.json` and `tokenizer_config.json` at both `Xenova/multilingual-e5-small/761b726dd34fb83930e26aab4e9ac3899aa1fa78/` and `Xenova/multilingual-e5-small/`. These tokenizer files are required; model weight files are not. Set the variable before running the command below; without the pinned tokenizer artifacts, the required acceptance is unavailable and must not be reported as passed.
+Diagnosticsの本番受入では、外部トークナイザーキャッシュを `CODEXIA_TOKENIZER_MODELS_DIR` に指定する。[Semanticのモデル正本](https://github.com/yohn-jp/codexia/blob/main/modules/semantic/src/contracts.ts) の埋め込みモデルIDとrevisionを使い、`<id>/<revision>/` と `<id>/` の両方に同じ固定版の `tokenizer.json` と `tokenizer_config.json` を配置する。モデルの重みは不要。固定トークナイザーがなければ受入は実行不可とし、成功として扱わない。
 
 ```sh
 export CODEXIA_TOKENIZER_MODELS_DIR=/path/to/tokenizer-cache
