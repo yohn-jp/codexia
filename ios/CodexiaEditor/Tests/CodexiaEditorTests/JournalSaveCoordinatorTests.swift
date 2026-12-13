@@ -110,7 +110,7 @@ final class JournalSaveCoordinatorTests: XCTestCase {
     }
 #endif
 
-    func testNonASCIIContentDigestMatchesUTF8() async throws {
+    func testNonASCIIContentDigestAndScopeFilenameStayStable() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let origin = URL(string: "https://api.example.test")!
@@ -121,6 +121,8 @@ final class JournalSaveCoordinatorTests: XCTestCase {
 
         let record = try await coordinator.protect(snapshot: editor.snapshot, baseRevisionID: "revision-1", baseText: "base")
         XCTAssertEqual(record.contentSHA256, "253a6340aa6b23d9b592d5db134b6f64785df16e4d72f02b7f0413bd8d5de7ab")
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        XCTAssertEqual(files, ["d1cb08607a3894ef234923814bd9b515d617af2518034abc29a237de5ef4e2b6.json"])
     }
 
     func testComposingSnapshotIsRecoveredAsPendingLocalDraft() async throws {
