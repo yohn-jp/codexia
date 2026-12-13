@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { assertPackageManagerIdle } from '../../../deploy/ansible/lifecycle.mjs';
 
 /** flock(1) exit status for "another holder" (lifecycle.mjs uses the same value). */
 export const HOST_LOCK_BUSY = 75;
@@ -37,14 +38,6 @@ export const currentHostLock = () => activeLocks.at(-1) ?? null;
 /** True while this process holds the host lock through a transaction (children verify this process as the holder instead of re-locking). */
 export const hostLockHeldHere = () => heldHere.size > 0;
 
-/** True while apt/dpkg holds its package-database lock (readable without privilege via /proc/locks). Throws when it cannot be observed (fail-closed); a missing lock file means no dpkg lock exists. */
-function packageManagerBusy() {
-  const locks = fs.readFileSync('/proc/locks', 'utf8');
-  return ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock'].some(file => {
-    try { return locks.includes(`:${fs.statSync(file).ino} `); } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
-  });
-}
-
 export function acquireHostLock(stateDirectory) {
   const file = hostLockFile(stateDirectory);
   const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
@@ -55,10 +48,7 @@ export function acquireHostLock(stateDirectory) {
     if (acquired.status === HOST_LOCK_BUSY) throw new HostLockBusy();
     throw new Error('Host lock could not be acquired');
   }
-  // host.lockを取得した後でパッケージ操作の有無を確認する。パッケージ側はdpkgロック保持後にhost.lockを確認するため、どちらが先でも一方が必ず拒否される。
-  let busy;
-  try { busy = packageManagerBusy(); } catch (error) { fs.closeSync(fd); throw new Error(`The package manager lock could not be observed; deployment refused: ${error.message}`); }
-  if (busy) { fs.closeSync(fd); throw new Error('apt/dpkg is changing packages; retry the deployment after it finishes'); }
+  try { assertPackageManagerIdle(); } catch (error) { fs.closeSync(fd); throw error; }
   let open = true;
   const token = Symbol('host-lock'); heldHere.add(token);
   const lock = Object.freeze({

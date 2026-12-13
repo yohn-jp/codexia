@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 公開に含める最新のBootstrap版（例 0.1.0）。そのReleaseが存在することを確認する
+        description: APTが選択すべき最新のBootstrap版（例 0.1.0）
         required: true
         type: string
 permissions:
@@ -45,18 +45,37 @@ jobs:
           echo "APT_BASE_URL=${APT_BASE_URL%/}" >> "$GITHUB_ENV"
       - name: Collect and verify attested packages
         run: |
-          mkdir -p "$RUNNER_TEMP/debs"
-          for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName | select(test("^bootstrap-v[0-9]+\\.[0-9]+\\.[0-9]+$"))'); do
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.deb*' --dir "$RUNNER_TEMP/debs"
-            sha="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)"
-            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$sha" origin/main
-            deb="$(ls "$RUNNER_TEMP"/debs/codexia-bootstrap_${tag#bootstrap-v}_amd64.deb)"
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/debs" "$RUNNER_TEMP/release-assets"
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            .[]
+            | select(.draft == false and .prerelease == false and (.tag_name | test("^bootstrap-v[0-9]+\\.[0-9]+\\.[0-9]+$")))
+            | .tag_name as $tag
+            | ("codexia-bootstrap_" + ($tag | ltrimstr("bootstrap-v")) + "_amd64.deb") as $deb
+            | [.assets[].name] as $names
+            | select(any($names[]; . == $deb or . == ($deb + ".sigstore.json")))
+            | [$tag, .target_commitish, (.immutable // false), ($names | index($deb) != null), ($names | index($deb + ".sigstore.json") != null)]
+            | @tsv
+          ')"
+          while IFS=$'\t' read -r tag sha immutable has_deb has_bundle; do
+            [[ -n "$tag" ]] || continue
+            [[ "$immutable" = true && "$has_deb" = true && "$has_bundle" = true ]] || {
+              echo "$tag: 不変Releaseにパッケージと証拠の両方が必要"; exit 1;
+            }
+            [[ "$sha" =~ ^[0-9a-f]{40}$ && "$(git rev-parse "refs/tags/$tag^{commit}")" = "$sha" ]]
+            git merge-base --is-ancestor "$sha" origin/main
+            version="${tag#bootstrap-v}"
+            name="codexia-bootstrap_${version}_amd64.deb"
+            assets="$RUNNER_TEMP/release-assets/$tag"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --pattern "$name.sigstore.json" --dir "$assets"
+            deb="$assets/$name"
             gh attestation verify "$deb" --bundle "$deb.sigstore.json" --repo "$GITHUB_REPOSITORY" --source-digest "$sha" --source-ref refs/heads/main \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/bootstrap-package-release.yml" --format json \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/bootstrap-package-release.yml" --deny-self-hosted-runners --format json \
               --jq '.[0].verificationResult.signature.certificate | select(.sourceRepositoryIdentifier == "${{ github.repository_id }}" and .sourceRepositoryOwnerIdentifier == "${{ github.repository_owner_id }}")' | grep -q .
-          done
-          [ -e "$RUNNER_TEMP/debs/codexia-bootstrap_${VERSION}_amd64.deb" ]
-          rm -f "$RUNNER_TEMP"/debs/*.sigstore.json
+            [[ "$(dpkg-deb -f "$deb" Package)" = codexia-bootstrap && "$(dpkg-deb -f "$deb" Version)" = "$version" && "$(dpkg-deb -f "$deb" Architecture)" = amd64 ]]
+            cp -- "$deb" "$RUNNER_TEMP/debs/$name"
+          done <<< "$releases"
+          [ -f "$RUNNER_TEMP/debs/codexia-bootstrap_${VERSION}_amd64.deb" ]
       - name: Check the pinned public key, sign and build the repository with aptly
         run: |
           sudo apt-get install -y --no-install-recommends aptly
@@ -67,10 +86,12 @@ jobs:
           [ "$pin" = "$pub" ] && [ "$pin" = "$fpr" ] || { echo "公開鍵・秘密鍵・固定指紋が一致しない"; exit 1; }
           export APT_SIGNING_FINGERPRINT="$fpr"
           scripts/deployment/package/build-apt-repo.sh "$RUNNER_TEMP/debs" "$RUNNER_TEMP/repo"
-          gpg --dearmor < deploy/apt/codexia-archive-keyring.asc > "$RUNNER_TEMP/k.gpg"
-          gpgv --keyring "$RUNNER_TEMP/k.gpg" "$RUNNER_TEMP/repo/dists/resolute/InRelease"
+      - name: Check apt selects the certified candidate before publishing
+        run: |
+          bash scripts/deployment/package/check-apt-repo.sh "file:$RUNNER_TEMP/repo" "$RUNNER_TEMP/debs/codexia-bootstrap_${VERSION}_amd64.deb"
       - name: Upload to R2 (immutable objects, verify, then indexes, InRelease last)
         run: |
+          set -euo pipefail
           corepack pnpm --filter codexia-frontend-edge install --frozen-lockfile --ignore-scripts
           cd "$RUNNER_TEMP/repo"
           put() { corepack pnpm --dir "$GITHUB_WORKSPACE/edge/frontend" exec wrangler r2 object put "$APT_R2_BUCKET/codexia/$1" --file "$PWD/$1" --remote; }
@@ -90,10 +111,4 @@ jobs:
           put dists/resolute/InRelease
       - name: Smoke test with standard apt against the public URL
         run: |
-          d="$RUNNER_TEMP/aptcheck"; mkdir -p "$d/state/lists/partial" "$d/cache/archives/partial" "$d/keys"
-          gpg --dearmor < deploy/apt/codexia-archive-keyring.asc > "$d/keys/k.gpg"
-          echo "deb [arch=amd64 signed-by=$d/keys/k.gpg] $APT_BASE_URL/codexia resolute main" > "$d/sources.list"
-          o=(-o Dir::Etc::sourcelist="$d/sources.list" -o Dir::Etc::sourceparts=/dev/null -o Dir::State="$d/state" -o Dir::Cache="$d/cache" -o Dir::State::status=/dev/null -o APT::Architecture=amd64)
-          apt-get "${o[@]}" update
-          (cd "$d" && apt-get "${o[@]}" download codexia-bootstrap)
-          cmp "$d/codexia-bootstrap_${VERSION}_amd64.deb" "$RUNNER_TEMP/debs/codexia-bootstrap_${VERSION}_amd64.deb"
+          bash scripts/deployment/package/check-apt-repo.sh "$APT_BASE_URL/codexia" "$RUNNER_TEMP/debs/codexia-bootstrap_${VERSION}_amd64.deb"

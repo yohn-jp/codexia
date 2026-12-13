@@ -204,6 +204,46 @@ test('the host lock is held for a whole transaction, refused to a second holder 
 const approvedTarget = { accountId: 'acc', zoneId: 'zone' };
 const observation = { target: approvedTarget, existing: { 'terraform_data.a': 'id-a' }, absent: ['terraform_data.g["x"]'] };
 
+test('APT excludes both lock owners before mutation and neither path leaks the host lock', t => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-apt-lock-'));
+  t.after(() => fs.rmSync(state, { recursive: true, force: true }));
+  const file = hostLockFile(state);
+  const journal = path.join(state, 'deploy-transaction.json');
+  fs.writeFileSync(journal, 'not-a-valid-journal');
+  const lifecycle = path.resolve(here, '../../../deploy/ansible/lifecycle.mjs');
+  const fixture = (lockTable) => String.raw`
+    import fs from 'node:fs';
+    const read = fs.readFileSync;
+    const stat = fs.statSync;
+    fs.readFileSync = (file, ...args) => file === '/proc/locks' ? ${JSON.stringify(lockTable)} : read(file, ...args);
+    fs.statSync = (file, ...args) => file === '/var/lib/dpkg/lock-frontend'
+      ? { dev: 0x820n, ino: 1234n, isFile: () => true }
+      : stat(file, ...args);
+  `;
+  // A real flock is acquired by each entry point; only the host's unrelated dpkg observation is substituted.
+  const lockRecord = '1: POSIX  ADVISORY  WRITE  449 08:20:1234 0 EOF\n';
+  const preload = 'data:text/javascript,' + encodeURIComponent(fixture(lockRecord));
+  const run = (...args) => spawnSync(process.execPath, ['--import', preload, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, CODEXIA_PUSH_STATE_DIR: state, CODEXIA_TARGET_REPOSITORY: target.repository, CODEXIA_TARGET_REPOSITORY_ID: String(target.repositoryId),
+    CODEXIA_TARGET_OWNER_ID: String(target.ownerId) },
+  });
+  for (const operation of ['deploy', 'recover']) {
+    const result = run(lifecycle, operation);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /apt\/dpkg is changing packages/u);
+    assert.equal(hostLockFree(state), true);
+    assert.equal(fs.readFileSync(journal, 'utf8'), 'not-a-valid-journal');
+  }
+  const engine = run('--input-type=module', '-e', `
+    import { acquireHostLock } from ${JSON.stringify(path.join(here, 'lock.mjs'))};
+    acquireHostLock(${JSON.stringify(path.dirname(file))}).release();
+  `);
+  assert.equal(engine.status, 1);
+  assert.match(engine.stderr, /apt\/dpkg is changing packages/u);
+  assert.equal(hostLockFree(state), true);
+});
+
 test('a retained errored.tfstate blocks further changes and is made owner-only', async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-work-'));
   try {

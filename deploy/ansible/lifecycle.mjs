@@ -6,16 +6,15 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { homedir } from 'node:os';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-const HOME = process.env.HOME;
-if (!HOME?.startsWith('/') || HOME.includes('\n')) throw Error('Invalid service home');
+const HOME = process.env.HOME ?? homedir();
 const state = process.env.CODEXIA_PUSH_STATE_DIR ?? path.join(HOME, '.local/state/codexia-deploy');
 const quadlet = process.env.CODEXIA_PUSH_QUADLET_DIR ?? path.join(HOME, '.config/containers/systemd');
-if (![state, quadlet].every(p => p.startsWith('/') && !p.includes('\n'))) throw Error('Invalid deployment paths');
 const active = path.join(quadlet, 'codexia-api.container');
 const link = path.join(quadlet, 'default.target.wants/codexia-api.service');
 const intent = path.join(state, 'deploy-transaction.json');
@@ -422,7 +421,35 @@ async function attachBackup(image) {
   console.log('API_CONFIGURED');
 }
 
+// Ansible transfers this file alone for recovery. Both native and common-engine mutations call this admission
+// after acquiring host.lock; maintainer hooks probe that same flock while dpkg owns its database lock.
+export function assertPackageManagerIdle() {
+  let busy;
+  try {
+    const locks = fs.readFileSync('/proc/locks', 'utf8');
+    busy = ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock'].some(file => {
+      let stat;
+      try { stat = fs.statSync(file, { bigint: true }); }
+      catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+      if (!stat.isFile()) throw Error('The package manager lock is not a regular file');
+      // Linux major()/minor(); /proc/locks identifies the lock by device and inode, not inode alone.
+      const major = ((stat.dev >> 8n) & 0xfffn) | ((stat.dev >> 32n) & ~0xfffn);
+      const minor = (stat.dev & 0xffn) | ((stat.dev >> 12n) & ~0xffn);
+      return locks.split('\n').some(line => {
+        const match = /^\d+:\s+POSIX\s+ADVISORY\s+WRITE\s+\d+\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/u.exec(line);
+        return match && BigInt('0x' + match[1]) === major && BigInt('0x' + match[2]) === minor &&
+          BigInt(match[3]) === stat.ino;
+      });
+    });
+  } catch (error) {
+    throw Error(`The package manager lock could not be observed; deployment refused: ${error.message}`);
+  }
+  if (busy) throw Error('apt/dpkg is changing packages; retry the deployment after it finishes');
+}
+
 async function entry() {
+  if (!process.env.HOME?.startsWith('/') || HOME.includes('\n')) throw Error('Invalid service home');
+  if (![state, quadlet].every(p => p.startsWith('/') && !p.includes('\n'))) throw Error('Invalid deployment paths');
   const mode = process.argv[2];
   const recovery = mode === 'recover' || mode === 'recover-backup';
   if (!owner || !Number.isSafeInteger(target.repositoryId) || target.repositoryId <= 0 ||
@@ -448,6 +475,7 @@ async function entry() {
     const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9'],
       { stdio: descriptors, encoding: 'utf8' });
     requireState(acquired.status === 0, 'Another Codexia deployment or backup holds the host lock');
+    assertPackageManagerIdle();
     if (recovery) await recover({ backupOnly: mode === 'recover-backup' });
     else if (mode === 'attach-backup') await attachBackup(process.argv[3]);
     else await deploy(lockStartedAt);
