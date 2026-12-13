@@ -11,7 +11,7 @@ import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
 import { EXIT, runLocalBootstrap } from './session.mjs';
 
-const approvePlan = (s, sink) => async request => {
+const approvePlan = (_s, sink) => async request => {
   sink.push(request);
   return true;
 };
@@ -850,7 +850,7 @@ test('public protocol: only a converged runtime may take the approved transition
     s.deps.engine = {
       ...s.deps.engine,
       importObservedResources: async () => ({ status: 'NOOP' }),
-      changeInfrastructure: async (lock, config, input) => {
+      changeInfrastructure: async (lock, _config, input) => {
         assert.ok(lock.held(), 'the transition runs under the engine host lock');
         converge.push({ update: [...input.allow.update] });
         assert.equal(protocol.requested, true, 'the desired value is requested before the plan');

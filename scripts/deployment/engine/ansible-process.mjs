@@ -68,7 +68,7 @@ const OUTPUT_TAIL = 256 * 1024;
 const redactOutput = text =>
   text.replace(
     /age1[0-9a-z]{20,}|AGE-SECRET-KEY-[0-9A-Z]+|[A-Za-z0-9_-]{32,}|((?:token|secret|password|passphrase|grant|authorization)["']?\s*[:=]\s*["']?)[^\s"',}]+/giu,
-    (match, key) => (key ? `${key}[redacted]` : '[redacted]'),
+    (_match, key) => (key ? `${key}[redacted]` : '[redacted]'),
   );
 const FATAL = /fatal: \[([^\]\n]{1,80})\]: (FAILED|UNREACHABLE)! => /gu;
 

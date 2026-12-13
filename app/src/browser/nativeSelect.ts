@@ -15,7 +15,7 @@ export function installNativeSelectCspCompatibility(doc: Document): void {
     options?: ElementCreationOptions,
   ): HTMLElementTagNameMap[K];
   function createElement(this: Document, localName: string, options?: ElementCreationOptions): HTMLElement;
-  function createElement(this: Document, localName: string, options?: ElementCreationOptions): HTMLElement {
+  function createElement(this: Document, localName: string, options?: ElementCreationOptions, ...rest: unknown[]): HTMLElement {
     if (
       this === doc &&
       typeof localName === "string" &&
@@ -31,7 +31,7 @@ export function installNativeSelectCspCompatibility(doc: Document): void {
       return doc.adoptNode(select) as HTMLSelectElement;
     }
 
-    return Reflect.apply(nativeCreateElement, this, arguments) as HTMLElement;
+    return Reflect.apply(nativeCreateElement, this, [localName, options, ...rest]) as HTMLElement;
   }
 
   doc.createElement = createElement as Document["createElement"];

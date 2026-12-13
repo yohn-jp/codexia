@@ -21,7 +21,7 @@ export function projectAuth(source) {
   const loginComponent = sourceAt(source, login, 'export function OAuthLoginPage()');
   const consentComponent = sourceAt(source, consent, 'export function OAuthConsentPage()');
   const passkeySignIn = sourceAt(source, login, 'onClick={() => void signInWithPasskey()}');
-  const providerSignIn = sourceAt(source, login, 'onClick={() => void signInWithProvider()}');
+  sourceAt(source, login, 'onClick={() => void signInWithProvider()}');
   const allowConsent = sourceAt(source, consent, 'onClick={() => void decide(true)}');
   const denyConsent = sourceAt(source, consent, 'onClick={() => void decide(false)}');
   const screens = records(

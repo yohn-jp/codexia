@@ -361,8 +361,8 @@ test("prompt preview binds file evidence and the native Knowledge revision to th
   }
   const accepted = await preview.invoke(input, boundContext(selected));
   assert.equal(accepted.ok, true, accepted.ok ? undefined : accepted.error.message);
-  const { previewDigest, sourceRevisions, knowledgeSource } = accepted.data as {
-    previewDigest: string; sourceRevisions: unknown; knowledgeSource: unknown;
+  const { sourceRevisions, knowledgeSource } = accepted.data as {
+    sourceRevisions: unknown; knowledgeSource: unknown;
   };
   assert.deepEqual(sourceRevisions, [{ path: documentPath, revision }]);
   assert.deepEqual(knowledgeSource, selected);

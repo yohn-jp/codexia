@@ -269,7 +269,7 @@ export async function postgresFixture(datasetPath) {
   const setupStart = performance.now();
   const url = process.env.CODEXIA_TEST_DATABASE_URL;
   if (!url) throw new Error('CODEXIA_TEST_DATABASE_URL must select a disposable loopback database named codexia_perf_*');
-  const target = databaseTarget(url);
+  databaseTarget(url);
   const poolMax = Number(process.env.CODEXIA_PERF_POOL_MAX ?? 10);
   if (!Number.isInteger(poolMax) || poolMax < 1 || poolMax > 100) throw new Error('CODEXIA_PERF_POOL_MAX must be an integer from 1 to 100');
   const { manifest: profile, bodies } = await verifyFixture(datasetPath);

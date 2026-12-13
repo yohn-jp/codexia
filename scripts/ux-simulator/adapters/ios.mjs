@@ -122,7 +122,7 @@ function regionsFor(body) {
   return regions;
 }
 
-function viewScreen(source, path, struct, titleNeedle) {
+function viewScreen(source, path, struct, _titleNeedle) {
   const idLiteral = struct.body.match(/\.accessibilityIdentifier\("screen\.([A-Za-z0-9_.-]+)"\)/)?.[0];
   if (!idLiteral) return null;
   const short = idLiteral.match(/screen\.([A-Za-z0-9_.-]+)/)?.[1];

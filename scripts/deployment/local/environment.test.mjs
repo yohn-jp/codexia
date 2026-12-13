@@ -211,7 +211,7 @@ describe('checkEnvironment', () => {
           userInfo: () => ({ username: 'codexia', uid: 1001, gid: 1001, homedir: host.serviceHome }),
         },
       });
-      for (const { file, options } of calls.filter(call => call.file !== 'sudo')) {
+      for (const { options } of calls.filter(call => call.file !== 'sudo')) {
         assert.equal(options.cwd, repositoryRoot);
         assert.equal(options.env.HOME, host.serviceHome);
         assert.equal(options.env.PATH, '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin');

@@ -367,7 +367,7 @@ test('APT excludes both lock owners before mutation and neither path leaks the h
   const journal = path.join(state, 'deploy-transaction.json');
   fs.writeFileSync(journal, 'not-a-valid-journal');
   const lifecycle = path.resolve(here, '../../../deploy/ansible/lifecycle.mjs');
-  const fixture = lockTable => String.raw`
+  const fixture = lockTable => `
     import fs from 'node:fs';
     const read = fs.readFileSync;
     const stat = fs.statSync;

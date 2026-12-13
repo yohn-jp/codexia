@@ -15,7 +15,6 @@ import { isRealDirectory, validateImageReference, validateModelCachePath, valida
 const execFile = promisify(execFileCallback);
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const helperDirectory = dirname(fileURLToPath(import.meta.url));
-const helperFilename = join(helperDirectory, 'model-oci-lifecycle.container.mjs');
 const defaultModelCache = '/tmp/codexia-model-runtime-edc033c/home/.arcadia/models';
 const modelCache = validateModelCachePath(process.env.CODEXIA_P13_MODEL_CACHE, defaultModelCache);
 // The production image runs as UID/GID 1000 (`node`). Map the rootless

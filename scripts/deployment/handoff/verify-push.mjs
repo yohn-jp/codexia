@@ -27,7 +27,6 @@ import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 
 const WORKFLOW_PATH = '.github/workflows/backend-release.yml';
 const VERIFY_PATH = '.github/workflows/verify.yml';
-const CERTIFICATE_FILE_LIMIT = 2 * 1024 * 1024;
 const JOB_OUTPUT_LIMIT = 512 * 1024;
 const ARTIFACT_MAX_BYTES = 4 * 1024 * 1024;
 const sha = /^[a-f0-9]{40}$/u;

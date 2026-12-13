@@ -272,7 +272,7 @@ function show(diagram, options = {}) {
     if (id === diagram.id) button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
   }
-  for (const [id, group] of groups) {
+  for (const [_id, group] of groups) {
     group.hidden = ![...group.querySelectorAll('button')].some(button => !button.hidden);
   }
   renderContract(diagram);
@@ -438,7 +438,7 @@ function addButtons() {
     item.append(button);
     group.querySelector('ul').append(item);
   }
-  for (const [id, group] of groups) {
+  for (const [id, _group] of groups) {
     const first = diagrams.find(item => item.group === id);
     const option = document.createElement('option');
     option.value = id;

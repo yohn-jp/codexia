@@ -519,10 +519,10 @@ function buildBibleAppendixXhtml(entries: EpubBibleEntry[]): string {
       const aliases = (entry.aliases ?? []).map((alias) => alias.trim()).filter(Boolean);
       const notes = notesSummaryText(entry.notes);
       const aliasHtml = aliases.length
-        ? `    <p class=\"aliases\">別名: ${escapeXml(aliases.join("、"))}</p>\n`
+        ? `    <p class="aliases">別名: ${escapeXml(aliases.join("、"))}</p>\n`
         : "";
       const notesHtml = notes
-        ? `    <div class=\"notes\">${manuscriptBodyToXhtml(notes)}</div>\n`
+        ? `    <div class="notes">${manuscriptBodyToXhtml(notes)}</div>\n`
         : "";
       return "  <section class=\"bible-entry\" id=\"" + escapeXml(sanitizeNCName(entry.id)) + "\">\n" +
         "    <h3>" + escapeXml(name) + "</h3>\n" + aliasHtml + notesHtml + "  </section>";

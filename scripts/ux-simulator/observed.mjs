@@ -59,7 +59,7 @@ function statesFrom(implementation) {
   return [...entries.values()];
 }
 
-export async function observedProjection(source, sourceSha, loadAdapter) {
+export async function observedProjection(source, _sourceSha, loadAdapter) {
   const result = { screens: [], controls: [], transitions: [], gaps: [], states: [], scenarios: [] };
   for (const [domain, allowed] of domains) {
     const adapter = await loadAdapter(domain);

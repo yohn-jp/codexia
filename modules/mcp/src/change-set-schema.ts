@@ -51,7 +51,6 @@ const existingPreconditionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('content-hash'), value: revisionSchema }).strict(),
 ]);
 const absentPreconditionSchema = z.object({ kind: z.literal('absent') }).strict();
-const narrativePreconditionSchema = z.union([existingPreconditionSchema, absentPreconditionSchema]);
 const rangeSchema = z
   .object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() })
   .strict()

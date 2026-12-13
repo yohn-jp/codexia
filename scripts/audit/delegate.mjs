@@ -110,7 +110,7 @@ function trustedPreimage(root, mergeBase, oldPath, mainFiles) {
   }
 }
 
-function recordFile(root, entry, head, mergeBase, headFiles, mainFiles, rule, oldPath) {
+function recordFile(root, entry, head, mergeBase, headFiles, mainFiles, _rule, oldPath) {
   const path = entry.path;
   if (!cleanPath(path) || !Object.hasOwn(headFiles, path)) return { reason: 'not-in-verified-head-export' };
   if (oldPath && !cleanPath(oldPath)) return { reason: 'unsafe-rename-source' };

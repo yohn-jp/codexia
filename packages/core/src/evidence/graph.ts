@@ -34,9 +34,9 @@ export function validateEvidenceGraph(graph: EvidenceGraph, knowledge?: Knowledg
 
   const revisions = uniqueById(graph.sourceRevisions, "source revision");
   const anchors = uniqueById(graph.anchors, "text anchor");
-  const mentions = uniqueById(graph.mentions, "mention");
+  uniqueById(graph.mentions, "mention");
   const assertions = uniqueById(graph.assertions, "assertion");
-  const evidenceItems = uniqueById(graph.evidence, "assertion evidence");
+  uniqueById(graph.evidence, "assertion evidence");
   const nodes = knowledge ? new Set(knowledge.nodes.map((node) => node.id)) : undefined;
   const headByDocument = new Map<string, string>();
 

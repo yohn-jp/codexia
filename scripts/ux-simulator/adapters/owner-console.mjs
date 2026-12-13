@@ -8,8 +8,6 @@ const backupOverview = 'app/src/console/BackupOverview.tsx';
 const backupDestination = 'app/src/console/BackupDestination.tsx';
 const identity = 'app/src/settings/IdentityManagementPanel.tsx';
 const identityView = 'app/src/settings/OwnerIdentityPanel.tsx';
-const session = 'app/src/console/console-session.ts';
-const consentClient = 'app/src/settings/owner-security-client.ts';
 const setupRefreshHandler = `onClick={() => {
                 void run(async () => {
                   await refresh();
@@ -142,8 +140,8 @@ export function projectConsole(source) {
   const routes = routeEntries(source);
   const routeLocation = path => routes.find(item => item.route === path)?.source;
   const setupRoute = routeLocation('/console/setup');
-  const securityRoute = routeLocation('/console/security');
-  const identityRoute = routeLocation('/console/identity');
+  routeLocation('/console/security');
+  routeLocation('/console/identity');
   const backupRoutes = [
     ['CON-30', '', 'BackupOverview', backupOverview, '保全状況'],
     ['CON-31', '/destination', 'BackupDestination', backupDestination, '保存先設定'],
@@ -435,7 +433,7 @@ export function projectConsole(source) {
       ['/console/security', 'CON-10', 'console-security-home'],
       ['/console/identity', 'CON-20', 'console-identity-home'],
       ['/console/backups', 'CON-30', 'console-backups-home'],
-    ].map(([route, screenId, id]) =>
+    ].map(([_route, screenId, id]) =>
       transition({
         id,
         platform: 'console',

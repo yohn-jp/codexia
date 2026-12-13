@@ -56,7 +56,6 @@ test('optimized independent CI owners retain only required producer-to-consumer 
 });
 
 test('browser cache has a single trusted main-push writer without changing test coverage', async () => {
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
   const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
   const browser = profileWorkflow.jobs.browser;
   const steps = browser.steps;
@@ -807,7 +806,6 @@ test('OAuth browser acceptance is selected in both profile browser lanes', async
 });
 
 test('UI review screenshot upload follows selected visual tasks in the browser matrix', async () => {
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
   const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
   const upload = profileWorkflow.jobs.browser.steps.find(step => step.with?.name?.startsWith('ui-refinement-visual-'));
   const { verificationPlanOutputs } = await import('./plan.mjs');

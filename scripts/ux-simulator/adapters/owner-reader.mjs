@@ -4,7 +4,6 @@ const launcher = 'app/src/launcher.tsx';
 const shell = 'app/src/contributions/PublicModuleView.tsx';
 const theme = 'app/src/components/ThemeControl.tsx';
 const publishing = 'modules/publishing/src/browser.tsx';
-const server = 'packages/api/src/server.ts';
 const staticAssets = 'packages/api/src/server/static-assets.ts';
 
 function publicControl(source) {

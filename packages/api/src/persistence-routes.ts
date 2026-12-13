@@ -875,7 +875,7 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_changeset_apply_post: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const changeSetId = input.params.changeSetId as import('@codexia/persistence-contracts').ChangeSetId;
-    const actorId = await input.requireAuthor();
+    await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
     const expectedVersion = integer(body.expectedVersion, 'expectedVersion', 1);
     return { status: 200, body: await applyNativeChangeSet(persistence, projectId, changeSetId, expectedVersion) };

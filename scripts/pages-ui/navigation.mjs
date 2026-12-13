@@ -88,7 +88,7 @@ function pathFromPage(pagePath, target) {
   return prefix + target;
 }
 
-function breadcrumbsFor(pagePath, page) {
+function breadcrumbsFor(_pagePath, page) {
   if (page.id === 'overview') return [];
   if (page.id === 'snapshot' || page.id === 'review') {
     const type = page.id === 'snapshot' ? 'Snapshots' : 'Reviews';
@@ -193,7 +193,7 @@ export function decoratePage(html, { pagePath, page }) {
   } else {
     skipTarget = 'cx-pages-content';
   }
-  const withHeader = accessibleHtml.replace(/<body([^>]*)>/i, (opening, attributes) => {
+  const withHeader = accessibleHtml.replace(/<body([^>]*)>/i, (_opening, attributes) => {
     const bodyId = attributes.match(/\bid\s*=\s*(["'])(.*?)\1/i)?.[2];
     const bodyFocusable = /\btabindex\s*=/i.test(attributes);
     const bodyAttributes = mainOpening
@@ -211,7 +211,7 @@ export function decorateUxPage(html, sha) {
   return decoratePage(html, { pagePath, page: { ...CORE_PAGES.get(pagePath), sha } });
 }
 
-async function readSourceSha(siteRoot, pagePath, page) {
+async function readSourceSha(siteRoot, _pagePath, page) {
   if (page.sha) return page.sha;
   const manifestPath = {
     api: 'api/manifest.json',

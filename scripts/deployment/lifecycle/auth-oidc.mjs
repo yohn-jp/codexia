@@ -470,7 +470,7 @@ async function backendSmoke(iosClientId, ownerSubject) {
 
 async function probe(accessToken) {
   requireCondition(typeof accessToken === 'string' && accessToken.length > 0, 'A live bearer token is required');
-  const discovery = await discover();
+  await discover();
   await assertOwnerSession(accessToken);
   return { opaqueAccessTokenVerified: true };
 }

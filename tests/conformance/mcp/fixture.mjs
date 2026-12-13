@@ -27,7 +27,7 @@ function actionContext() {
     async listActions() {
       return actions;
     },
-    async invoke(actionId, input) {
+    async invoke(actionId, _input) {
       if (actionId === 'core.status') return { ok: true, snapshot, data: { status: 'ready' } };
       return { ok: false, snapshot, error: { code: 'not_found', message: `Unknown fixture action ${actionId}`, retryable: false } };
     },

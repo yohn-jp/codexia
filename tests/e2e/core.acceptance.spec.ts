@@ -1160,7 +1160,7 @@ test('unmounting a contribution aborts its in-flight action request', async ({ p
   // The Publishing contribution exists only in the Full profile lane.
   // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'The publishing contribution is selected by the full profile.');
-  const f = await fixture(page, authorizeAuthor);
+  await fixture(page, authorizeAuthor);
   let observed!: (request: import('@playwright/test').Request) => void;
   const seen = new Promise<import('@playwright/test').Request>(resolve => {
     observed = resolve;

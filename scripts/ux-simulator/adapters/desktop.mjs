@@ -282,7 +282,7 @@ function saveTransitions(source) {
   const statesOffset = text.indexOf('states: {', machineStart);
   if (statesOffset < 0) return [];
   const statesOpen = text.indexOf('{', statesOffset);
-  const statesClose = balancedEnd(text, statesOpen);
+  balancedEnd(text, statesOpen);
   const transitions = [];
   const visitStates = (statesOpenAt, parentPath) => {
     for (const state of directProperties(text, statesOpenAt)) {

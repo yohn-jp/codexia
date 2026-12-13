@@ -16,7 +16,7 @@ export function installBrowserProbes() {
     inject() {
       return ++renderer;
     },
-    onCommitFiberRoot(id, root) {
+    onCommitFiberRoot(_id, root) {
       let fibers = 0,
         updated = 0;
       const visit = node => {

@@ -54,7 +54,7 @@ const observerSeam =
 describe('the observation role covers every GET of the first observation', () => {
   it('a token issued for the observation role passes real session → real observer → R4 judgement', async () => {
     const seen = [];
-    const r = rig({ seamOverrides: observerSeam(ctl => ({ seen })) });
+    const r = rig({ seamOverrides: observerSeam(_ctl => ({ seen })) });
     try {
       r.release('login');
       const status = await r.start();

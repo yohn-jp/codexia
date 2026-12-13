@@ -76,8 +76,6 @@ import { collectNotesPlainTexts, normalizeNotes } from './notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, parseRecord, readTextFile, stableJson } from './operations.js';
 import { type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
 
-const SERIES_SETTINGS_PATH = `${STORY_STATE_ROOT}/v1/series.json`;
-const ZUKAN_SUGGESTIONS_PATH = `${STORY_STATE_ROOT}/zukan-suggestions.jsonl`;
 const REVIEW_PATH = `${STORY_STATE_ROOT}/v1/narrative-review.json`;
 const SCENARIO_PATH = `${STORY_STATE_ROOT}/v1/scenarios.json`;
 
@@ -173,15 +171,6 @@ function fieldSchema(required: string[] = [], optionalStrings: string[] = []): V
       for (const key of optionalStrings) {
         if (input[key] !== undefined && typeof input[key] !== 'string') throw new TypeError(`${key} must be a string`);
       }
-      return input;
-    },
-  };
-}
-function arraySchema(requiredKey: string): ValueSchema<ObjectValue> {
-  return {
-    parse(value) {
-      const input = parseRecord(value);
-      if (!Array.isArray(input[requiredKey])) throw new TypeError(`${requiredKey} must be an array`);
       return input;
     },
   };
@@ -710,7 +699,7 @@ function suggestedTagData(input: {
 
 async function withTokenizer<T>(
   capabilityContext: StoryCapabilityContext,
-  context: ModuleActionContext,
+  _context: ModuleActionContext,
   task: (tokenizer: MaybeStoryTokenizer) => Promise<T>,
 ): Promise<T> {
   let lease: { value: MaybeStoryTokenizer; release(): Promise<void> };

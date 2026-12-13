@@ -464,7 +464,7 @@ test('the protected run shares the deploy lock and recovers the API and its publ
     ],
     [path.join(fixture.bin, 'podman')]: [
       'case "$*" in',
-      `*update-identity.json) echo \'{"format":"codexia-backend-identity/v1","profile":"full","sourceSha":"${source}"}\';;`,
+      `*update-identity.json) echo '{"format":"codexia-backend-identity/v1","profile":"full","sourceSha":"${source}"}';;`,
       `*{{.Id}}*|*{{.Image}}*) echo ${digest};;`,
       '*Health.Status*) [[ -f "$FIXTURE/api" ]] && echo healthy;;',
       '*) exit 4;; esac',
@@ -597,7 +597,7 @@ esac
   );
   await writeFile(
     path.join(fixture.bin, 'age'),
-    String.raw`#!/usr/bin/env bash
+    `#!/usr/bin/env bash
 set -euo pipefail
 output=
 while (($#)); do

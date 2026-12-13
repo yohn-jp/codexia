@@ -97,7 +97,7 @@ function clientAdmission(projectIds, introspectAccessToken, otherClientProjectId
   };
 }
 
-async function runtimeOptions(cacheDirectory, usageDirectory) {
+async function runtimeOptions(cacheDirectory, _usageDirectory) {
   const manifests = [];
   const loaders = {};
   const moduleDirectories = {};
@@ -916,7 +916,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     ['stdio', startStdioClient, false],
     ['Streamable HTTP', startHttpClient, true],
   ];
-  for (const [label, connect, isHttp] of connections) {
+  for (const [label, connect, _isHttp] of connections) {
     const writer = await connect(host, projectId);
     let reader;
     try {

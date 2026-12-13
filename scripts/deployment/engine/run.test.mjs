@@ -119,7 +119,6 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
   });
   const backendRunning = (image, ident) => ({ state: 'running', writer: { image, identity: ident, authMode: 'better-auth' } });
   const publicBackend = ident => ({ name: 'codexia', version: ident.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true });
-  const flags = {};
   let intent = 'update';
   let evidenceFlags = {};
   let bootstrap = {};

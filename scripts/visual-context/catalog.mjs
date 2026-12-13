@@ -38,7 +38,6 @@ export function loadVisualContextCatalog(repositoryRoot = new URL('../../', impo
   const source = createSource(repositoryRoot);
   const expected = readAuthority(source);
   const projection = designProjection(source);
-  const byScenario = new Map(projection.scenarios.map(scenario => [scenario.id, scenario]));
   const screens = new Map(expected.screens.map(screen => [screen.id, screen]));
   const controlsByScreen = new Map();
   for (const control of expected.controls) {

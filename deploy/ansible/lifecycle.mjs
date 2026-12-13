@@ -988,7 +988,7 @@ export function clearOrphanRollbackCopies(verifiedPreviousImage) {
   };
   const present = [unitCopy, releaseCopy].filter(exists);
   if (!present.length) return [];
-  const proven = priorProven() || present.every((file, i) => prefixOfLive(file, file === unitCopy ? active : release));
+  const proven = priorProven() || present.every((file, _i) => prefixOfLive(file, file === unitCopy ? active : release));
   if (!proven) refuse();
   remove(...present);
   fsyncDirectory(state);

@@ -345,7 +345,7 @@ export const r4Infrastructure = (s, { outputs }) => {
     ...s.deps.engine,
     changeInfrastructure: async () => ({ status: 'NOOP' }),
     importObservedResources: async () => ({ status: 'NOOP' }),
-    readSensitiveOutputs: async (lock, config, { names }) => {
+    readSensitiveOutputs: async (lock, _config, { names }) => {
       assert.ok(lock.held());
       assert.deepEqual(names, ['tunnel_id', 'tunnel_token', 'service_token_credentials']);
       return outputs;

@@ -25,8 +25,6 @@ import type {
   ChangeSetId,
   ChangeSetResult,
   JsonObject,
-  Persistence,
-  PersistenceReader,
 } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -122,37 +120,6 @@ async function nativeProject(t: { after(callback: () => Promise<void>): void }, 
   return { persistence, store, project };
 }
 
-function instrumentPersistence(
-  persistence: Persistence,
-  hooks: { beforeProjectRead?: () => Promise<void>; onProjectRead?: () => void } = {},
-): Persistence {
-  return new Proxy(persistence, {
-    get(target, property, receiver) {
-      if (property === 'read') {
-        return <T>(work: (reader: PersistenceReader) => Promise<T>): Promise<T> =>
-          target.read(reader =>
-            work(
-              new Proxy(reader, {
-                get(readerTarget, readerProperty, readerReceiver) {
-                  if (readerProperty === 'getProject') {
-                    return async (...args: Parameters<PersistenceReader['getProject']>) => {
-                      await hooks.beforeProjectRead?.();
-                      hooks.onProjectRead?.();
-                      return readerTarget.getProject(...args);
-                    };
-                  }
-                  const value = Reflect.get(readerTarget, readerProperty, readerReceiver);
-                  return typeof value === 'function' ? value.bind(readerTarget) : value;
-                },
-              }),
-            ),
-          );
-      }
-      const value = Reflect.get(target, property, receiver);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-}
 
 const TEST_PROJECT = {
   id: 'project-1',

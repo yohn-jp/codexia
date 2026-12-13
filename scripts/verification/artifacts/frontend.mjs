@@ -777,7 +777,7 @@ export async function verifyFrontendArtifact({ env = process.env, fetchImpl = fe
   }
 
   const artifactBytes = await downloadArtifact(artifact, context.repository, token, fetchImpl, { maxArchive: MAX_ASSET_ARCHIVE });
-  const extracted = await extractArtifactFiles(artifactBytes, fileURLToPath(new URL('../../../app/dist/', import.meta.url)), {
+  await extractArtifactFiles(artifactBytes, fileURLToPath(new URL('../../../app/dist/', import.meta.url)), {
     maxArchive: MAX_ASSET_ARCHIVE,
     maxUncompressed: MAX_ASSET_BYTES,
   });

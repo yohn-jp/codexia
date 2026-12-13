@@ -430,7 +430,6 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     else process.env.NODE_ENV = previousNodeEnv;
   });
 
-  const database = new URL(databaseUrl);
   const rolePassword = randomBytes(32).toString('base64url');
   adminPool = new Pool({ connectionString: databaseUrl });
   await adminPool.query('DROP SCHEMA IF EXISTS codexia_auth CASCADE');

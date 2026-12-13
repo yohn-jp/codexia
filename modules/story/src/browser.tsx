@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { type NotesBlock, type NotesSection, normalizeNotes, type StructuredNotes } from './notes.js';
 
-type DataResult = Extract<ActionResult, { ok: true }>;
 type Entity = {
   id: string;
   type: string;

@@ -310,7 +310,7 @@ test('a plan refused for another digest leaves the prior release receipt and phy
 });
 
 test('lost structure of the certified prior release is reported, never planned as an approved addition', async t => {
-  const { url, pool, plan } = await certifiedPrior(t, async dir => {
+  const { pool, plan } = await certifiedPrior(t, async dir => {
     await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
   });
   await pool.query('DROP TABLE public.project CASCADE');

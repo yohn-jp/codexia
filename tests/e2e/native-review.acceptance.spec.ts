@@ -474,7 +474,7 @@ test('project switch fences a late unified-feed response and withdrawn author sc
     'Native review response fence',
     originalMarkdown,
   );
-  const proposal = await proposeNode(author, project.id, '旧作品だけの候補');
+  await proposeNode(author, project.id, '旧作品だけの候補');
   const oldFeedResponse = await author.fetch(`/api/v1/persistence/projects/${project.id}/review-feed?limit=100`);
   const oldFeed = await oldFeedResponse.json();
   let release!: () => void;
@@ -571,7 +571,7 @@ test('a work record requested after applying a ChangeSet is not adopted once the
   await page.setViewportSize({ width: 1440, height: 900 });
   const title = `Late work record ${crypto.randomUUID()}`;
   const { project, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', title, originalMarkdown);
-  const proposal = await proposeNode(author, project.id, '遅延reload対象');
+  await proposeNode(author, project.id, '遅延reload対象');
   const recordResponse = await author.fetch(`/api/v1/persistence/projects/${project.id}`);
   const record = (await recordResponse.json()) as { project: { title: string } };
   const staleBody = JSON.stringify({ ...record, project: { ...record.project, title: 'STALE-WORK-TITLE' } });

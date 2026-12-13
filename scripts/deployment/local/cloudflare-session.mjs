@@ -223,12 +223,6 @@ function accessPolicyConditions(policy) {
  * JSON quoting prevents terminal control sequences; escape invisible formatting characters as visible code points too.
  * @param {unknown} value
  */
-function terminalJson(value) {
-  return JSON.stringify(value).replace(
-    /[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
-    character => `\\u${character.codePointAt(0).toString(16).padStart(4, '0')}`,
-  );
-}
 
 /** Visible, wrap-friendly rendering of an untrusted string: control and formatting characters become code point escapes. */
 const visible = value =>
@@ -688,7 +682,7 @@ export function createCloudflareSession({
           timeoutMs: LOGIN_TIMEOUT_MS,
           signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal,
         });
-      } catch (error) {
+      } catch {
         if (stopSignal?.aborted)
           throw fail(
             'INTERRUPTED',
@@ -1007,7 +1001,7 @@ export function createCloudflareSession({
         if (verified.status === 'active') return 'active';
         if (verified.status === 'disabled') return 'revoked';
         return 'unknown';
-      } catch (error) {
+      } catch {
         // A rejection (401/403) is a classification of stderr, not proof that this token was deleted.
         return 'unknown';
       }

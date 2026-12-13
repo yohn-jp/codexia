@@ -118,7 +118,6 @@ export function detectSourceRuleContradictions(input: StoryGraphInput): StateCon
   }
 
   const contradictions: StateContradiction[] = [];
-  const sortedSnapshotRows = [...snapshots.entries()];
   for (const entry of sorted) {
     const previousIndex = sorted.findIndex((candidate) => candidate.sceneId === entry.sceneId) - 1;
     const before = previousIndex >= 0 ? snapshots.get(sorted[previousIndex]!.sceneId) : undefined;

@@ -184,7 +184,6 @@ async function seedPreviewProject(fixture) {
 }
 
 async function captureScreenshots(fixture, { project, scene }, signInAuthorBrowser) {
-  const baseURL = fixture.apiOrigin;
   const { chromium } = await import('@playwright/test');
   let browser;
   try {

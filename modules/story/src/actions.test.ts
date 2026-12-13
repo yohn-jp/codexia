@@ -1409,7 +1409,6 @@ test('state-proposal lifecycle uses the source manuscript FNV hash', async () =>
 });
 
 test('NarrativeChangeSet preserves all nine source operation kinds in one identity-bound Core proposal', async () => {
-  const body = 'Uma enters the cafe.';
   const stateProposal = {
     id: 'proposal-arrival',
     scene_id: 'sc-1',

@@ -237,12 +237,6 @@ async function withScratchDatabase<T>(
   return outcome.value;
 }
 
-function databaseConfig(config: PoolConfig | string, database: string): PoolConfig | string {
-  if (typeof config !== 'string') return { ...config, database };
-  const url = new URL(config);
-  url.pathname = `/${database}`;
-  return url.toString();
-}
 
 /** pgschema applies each schema in its own transaction; a plan is bound to the database state it was computed from. */
 async function pgschemaCommand(

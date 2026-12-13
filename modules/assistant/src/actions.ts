@@ -593,8 +593,6 @@ async function runRewrite(
 ) {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const source = sceneContext(story, input.sceneId);
-  const rawBody = source.manuscript.content.slice(source.bodyOffset);
-  const bodyStart = source.bodyOffset + rawBody.length - rawBody.trimStart().length;
   const selection = locateRewriteSelection(source.body, input.selectedText, input.sentenceIndex);
   const selectedText = selection.selectedText;
   const relatedIds = [
@@ -875,7 +873,6 @@ async function readAssistantSummary(
   if (summary.scope !== undefined && summary.scope !== scope) return null;
   if (summary.id !== undefined && summary.id !== id && summary.sceneId !== id) return null;
   if (scope === 'scene') {
-    const scene = story.entities.get(id)!;
     const source = sceneContext(story, id);
     if (summary.sourceHash !== fnv1aHash(source.body)) return null;
   }
@@ -1606,7 +1603,7 @@ export function createAssistantActions(): ModuleAction[] {
       value => parsePreviewIdInput(value, 'chapterId'),
       async (input, context) => ({ prompt: (await buildReaderReactionContext(context, input.id as string)).prompt }),
     ),
-    action('assistant.synonyms.preview', 'read', parseSynonymPreviewInput, async (input, context) => ({
+    action('assistant.synonyms.preview', 'read', parseSynonymPreviewInput, async (input, _context) => ({
       prompt: await buildSynonymPrompt(input as unknown as SynonymRequest),
     })),
     action('assistant.zukan.sandbox.preview', 'read', parseSandboxZukanPreviewInput, async (input, context) =>

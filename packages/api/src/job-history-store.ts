@@ -10,19 +10,6 @@ const MAX_INBOX_BYTES = 4 * 1024 * 1024;
 const MAX_RESULT_BYTES = 8 * 1024 * 1024;
 const JOB_STATUSES = new Set(['queued', 'running', 'done', 'error']);
 const MODULES = new Set(['story', 'diagnostics', 'nlp', 'semantic', 'speaker', 'assistant', 'publishing', 'mcp']);
-const PUBLIC_JOB_FIELDS = new Set([
-  'id',
-  'type',
-  'status',
-  'progress',
-  'result',
-  'error',
-  'errorCode',
-  'retryable',
-  'createdAt',
-  'updatedAt',
-  'finishedAt',
-]);
 const INBOX_FIELDS = new Set(['id', 'kind', 'jobId', 'jobType', 'title', 'body', 'status', 'read', 'userId', 'projectKey', 'createdAt']);
 
 /** Minimal internal metadata emitted by the runtime; request and result data never enter host history. */
