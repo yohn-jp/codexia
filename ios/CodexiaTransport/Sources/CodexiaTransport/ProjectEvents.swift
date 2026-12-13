@@ -37,6 +37,10 @@ extension APITransport {
                     if try await !consume(event) { break }
                 }
                 try Task.checkCancellation()
+            case .unauthorized:
+                throw ProjectEventsError.rejected(status: 401)
+            case .forbidden:
+                throw ProjectEventsError.rejected(status: 403)
             case .serviceUnavailable:
                 throw ProjectEventsError.rejected(status: 503)
             case .undocumented(let status, _):
