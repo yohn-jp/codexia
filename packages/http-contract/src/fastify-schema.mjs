@@ -21,8 +21,7 @@ function operationsOf(openapi) {
   return operations;
 }
 
-/** Validate source-of-truth metadata before generating any runtime-facing schemas. */
-export function assertOpenApiContract(openapi, { requiredOperations = [] } = {}) {
+function validateOpenApiContract(openapi, { requiredOperations = [] } = {}, mappedComponents) {
   if (!isRecord(openapi) || openapi.openapi !== '3.1.0') fail('HTTP contract must be OpenAPI 3.1.0');
   if (!isRecord(openapi.info) || typeof openapi.info.version !== 'string') fail('HTTP contract is missing its version identity');
   if (!isRecord(openapi.paths)) fail('HTTP contract has no paths map');
@@ -52,7 +51,10 @@ export function assertOpenApiContract(openapi, { requiredOperations = [] } = {})
     }
   }
   const componentNames = new Set(Object.keys(components));
-  for (const [name, schema] of Object.entries(components)) mapSchema(schema, `components.schemas.${name}`, componentNames);
+  for (const [name, schema] of Object.entries(components)) {
+    const mapped = mapSchema(schema, `components.schemas.${name}`, componentNames);
+    mappedComponents?.push([name, mapped]);
+  }
   for (const { method, path, operation } of operations) {
     const routeKey = `${method} ${path}`;
     if (routeKeys.has(routeKey)) fail(`duplicate method/path operation ${routeKey}`);
@@ -133,7 +135,12 @@ export function assertOpenApiContract(openapi, { requiredOperations = [] } = {})
   for (const required of requiredOperations) {
     if (!available.has(required)) fail(`missing required operation ${required}`);
   }
-  return operations;
+  return { operations, componentNames };
+}
+
+/** Validate source-of-truth metadata before generating any runtime-facing schemas. */
+export function assertOpenApiContract(openapi, options = {}) {
+  return validateOpenApiContract(openapi, options).operations;
 }
 
 function fastifyPath(openApiPath) {
@@ -284,13 +291,9 @@ function fastifyContentSchema(schemas, location) {
 
 /** Convert OpenAPI 3.1 to Fastify's Ajv/response-schema dialect. */
 export function toFastifyRoutes(openapi, options = {}) {
-  const operations = assertOpenApiContract(openapi, options);
-  const components = openapi.components?.schemas ?? {};
-  const componentNames = new Set(Object.keys(components));
-  const schemas = Object.entries(components).map(([name, schema]) => ({
-    $id: componentRef(name),
-    ...mapSchema(schema, `components.schemas.${name}`, componentNames),
-  }));
+  const mappedComponents = [];
+  const { operations, componentNames } = validateOpenApiContract(openapi, options, mappedComponents);
+  const schemas = mappedComponents.map(([name, schema]) => ({ $id: componentRef(name), ...schema }));
   const routeKeys = new Map();
   const routes = operations.map(({ method, path, operation }) => {
     const url = fastifyPath(path);
