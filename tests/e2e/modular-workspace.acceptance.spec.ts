@@ -1129,10 +1129,18 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   const moveMenu = workspace.locator('.st-workspace-move-menu');
   if (!(await moveMenu.evaluate(element => (element as HTMLDetailsElement).open))) await moveMenu.locator('summary').click();
   const editorPanel = workspace.locator('[data-workspace-panel="editor"]');
+  const docked = await editorPanel.boundingBox();
+  if (!docked) throw new Error('The docked manuscript panel is not visible');
   await editorPanel.getByRole('button', { name: '原稿を最大化' }).click();
-  await expect(editorPanel).toHaveClass(/is-maximized/);
+  await expect
+    .poll(async () => {
+      const bounds = await editorPanel.boundingBox();
+      return bounds ? bounds.width * bounds.height : 0;
+    })
+    .toBeGreaterThan(docked.width * docked.height);
+  await expect(manuscript).toHaveText(draft);
   await editorPanel.getByRole('button', { name: '原稿を元に戻す' }).click();
-  await expect(editorPanel).not.toHaveClass(/is-maximized/);
+  await expect.poll(() => editorPanel.boundingBox()).toEqual(docked);
 
   const floatingPlacement = () =>
     floating.evaluate(element => {

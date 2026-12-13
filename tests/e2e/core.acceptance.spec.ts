@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { text as readStreamText } from 'node:stream/consumers';
 import type { ChangeOperation } from '@codexia/contracts';
 import type { ChangeSet } from '@codexia/persistence-contracts';
@@ -17,6 +18,14 @@ import {
   replaceManuscript,
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
+
+const requirePersistence = createRequire(new URL('../../packages/persistence-postgres/package.json', import.meta.url));
+type TestPostgresClient = {
+  connect(): Promise<void>;
+  query(sql: string, parameters?: unknown[]): Promise<unknown>;
+  end(): Promise<void>;
+};
+const { Client } = requirePersistence('pg') as { Client: new (options: { connectionString: string }) => TestPostgresClient };
 
 // Share the same worker build for opted-in and ordinary author scenarios.
 test.use({ preparedAuthorEntries: true });
@@ -458,49 +467,79 @@ test('exact revision acknowledgement removes its draft without reviving deleted 
   expect((await drafts(page)).filter(d => d.documentId === f.one.document.id)).toEqual([]);
 });
 
-test('[TEST-API-002-001] a committed save with a lost response is reconciled after reload with the same operation identity', async ({
+test('[TEST-API-002-001] a committed save with a lost response stays unconfirmed until the same operation receives a receipt', async ({
   page,
   authorizeAuthor,
 }) => {
   const f = await fixture(page, authorizeAuthor);
-  const text = 'Committed before its response was lost.';
-  const before = await read(f);
+  const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
+  if (!databaseUrl) throw new Error('Browser acceptance requires its disposable PostgreSQL database');
+  const client = new Client({ connectionString: databaseUrl });
+  const documentId = f.one.document.id;
+  const body = 'PostgreSQL committed this text before its browser response was lost.';
+  const requests: Array<{ idempotencyKey: string | undefined; clientId: string | undefined; data: string | null }> = [];
   let resolveLost!: () => void;
   const lost = new Promise<void>(resolve => {
     resolveLost = resolve;
   });
-  const requests: Array<{ idempotencyKey: string | undefined; clientId: string | undefined; body: string | null }> = [];
-  await page.route(`**${documentPath(f)}`, async route => {
-    if (route.request().method() !== 'PATCH') return route.continue();
-    requests.push({
-      idempotencyKey: route.request().headers()['idempotency-key'],
-      clientId: route.request().headers()['x-client-id'],
-      body: route.request().postData(),
-    });
-    if (requests.length === 1) {
-      const committed = await route.fetch();
-      expect(committed.ok()).toBe(true);
-      await route.abort();
-      resolveLost();
-      return;
-    }
-    await route.continue();
-  });
+  const readDatabaseHead = async () => {
+    const result = (await client.query(
+      `SELECT document.head_revision_id::text AS revision_id, revision.markdown,
+         (SELECT count(*)::int FROM document_revision AS all_revisions
+          WHERE all_revisions.project_id = document.project_id AND all_revisions.document_id = document.id) AS revision_count
+       FROM document
+       JOIN document_revision AS revision
+         ON revision.project_id = document.project_id AND revision.document_id = document.id AND revision.id = document.head_revision_id
+       WHERE document.project_id = $1 AND document.id = $2`,
+      [f.projectId, documentId],
+    )) as { rows: Array<{ revision_id: string; markdown: string; revision_count: number | string }> };
+    const [head] = result.rows;
+    if (!head || result.rows.length !== 1) throw new Error('Expected exactly one persisted manuscript head');
+    return { ...head, revision_count: Number(head.revision_count) };
+  };
 
-  await replaceManuscript(page, text);
-  await lost;
-  await expect
-    .poll(async () => (await drafts(page)).find(draft => draft.documentId === f.one.document.id)?.pendingSave)
-    .toMatchObject({ markdown: text });
-  await page.reload();
-  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
-  await expectEditor(page, text);
-  await expect.poll(() => requests.length).toBe(2);
-  await saved(page, f, text);
-  expect(requests[1]).toEqual(requests[0]);
-  const after = await read(f);
-  expect(after.revision.id).not.toBe(before.revision.id);
-  expect((await drafts(page)).filter(draft => draft.documentId === f.one.document.id)).toEqual([]);
+  await client.connect();
+  try {
+    const before = await readDatabaseHead();
+    await page.route(`**${documentPath(f)}`, async route => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      requests.push({
+        idempotencyKey: route.request().headers()['idempotency-key'],
+        clientId: route.request().headers()['x-client-id'],
+        data: route.request().postData(),
+      });
+      if (requests.length === 1) {
+        const committed = await route.fetch();
+        expect(committed.ok()).toBe(true);
+        await route.abort();
+        resolveLost();
+        return;
+      }
+      await route.continue();
+    });
+
+    await replaceManuscript(page, body);
+    await lost;
+    const committed = await readDatabaseHead();
+    expect(committed.markdown).toBe(body);
+    expect(committed.revision_id).not.toBe(before.revision_id);
+    expect(committed.revision_count).toBe(before.revision_count + 1);
+    await expect(page.locator('.pg-save-state summary')).toHaveText('保存結果を確認できません');
+    await expect
+      .poll(async () => (await drafts(page)).find(draft => draft.documentId === documentId)?.pendingSave)
+      .toMatchObject({ markdown: body });
+    await page.reload();
+    await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+    await expectEditor(page, body);
+    await expect.poll(() => requests.length).toBe(2);
+    await saved(page, f, body);
+    expect(requests[1]).toEqual(requests[0]);
+    const reconciled = await readDatabaseHead();
+    expect(reconciled).toEqual(committed);
+    expect((await drafts(page)).filter(draft => draft.documentId === documentId)).toEqual([]);
+  } finally {
+    await client.end();
+  }
 });
 
 for (const recovery of ['reload', 'same-tab retry', 'page resume'] as const) {
