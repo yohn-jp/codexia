@@ -7,69 +7,69 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const SHA = /^[a-f0-9]{40}$/i;
 export const apiReferencePage = Object.freeze({
   id: 'api',
-  title: 'API Reference',
+  title: 'API仕様',
   section: 'API',
-  mode: 'current and target operations',
-  source: 'TypeSpec-generated OpenAPI 3.1',
+  mode: '現行・計画中のAPI契約',
+  source: 'TypeSpecから生成したOpenAPI 3.1',
 });
 
 const CORE_PAGES = new Map([
-  ['index.html', { id: 'overview', title: 'Development Portal', section: '概要', mode: 'サイトマップ', source: 'Pages artifact' }],
+  ['index.html', { id: 'overview', title: '開発ポータル', section: '概要', mode: 'サイトマップ', source: 'Pages公開成果物' }],
   [
     'audit/index.html',
-    { id: 'audit', title: 'Source Audit', section: 'Source Audit', mode: 'branch snapshots', source: 'Branch and snapshot materials' },
+    { id: 'audit', title: 'ソース監査', section: 'ソース監査', mode: 'ブランチの記録時点', source: '監査用スナップショット' },
   ],
   [
     'ci/index.html',
-    { id: 'ci', title: 'CI Observatory', section: 'CI', mode: 'live public Actions metadata', source: 'GitHub Actions public API' },
+    { id: 'ci', title: 'CI観測', section: 'CI観測', mode: '公開APIから観測', source: 'GitHub Actions公開API' },
   ],
   [
     'actions/index.html',
-    { id: 'actions', title: 'Manual Actions', section: 'Operations', mode: 'workflow_dispatch inventory', source: 'GitHub workflow YAML' },
+    { id: 'actions', title: '手動実行ワークフロー', section: '手動実行', mode: '実行可能なワークフロー一覧', source: 'GitHubワークフロー定義' },
   ],
   ['api/index.html', apiReferencePage],
   [
     'security/index.html',
     {
       id: 'security',
-      title: 'Code scanning export',
-      section: 'Security',
-      mode: 'authorized on-demand',
-      source: 'GitHub Code scanning API (authorized locally)',
+      title: 'コードスキャン',
+      section: 'セキュリティ',
+      mode: '端末内認証・必要時取得',
+      source: 'GitHub Code scanning API（端末内認証）',
     },
   ],
   [
     'architecture/index.html',
     {
       id: 'architecture',
-      title: 'Architecture Atlas',
-      section: 'Architecture',
-      mode: 'build snapshot',
-      source: 'LikeC4 model and canonical design documents',
+      title: '設計アトラス',
+      section: '設計',
+      mode: 'ビルド時点',
+      source: 'LikeC4モデルと設計正本',
     },
   ],
   [
     'requirements/traceability/index.html',
     {
       id: 'requirements',
-      title: 'Implementation Traceability',
-      section: 'Requirements',
-      mode: 'source-bound status',
-      source: 'StrictDoc and source inventory',
+      title: '実装トレーサビリティ',
+      section: '要求・追跡',
+      mode: 'ソースSHAに固定した状態',
+      source: 'StrictDocとソース一覧',
     },
   ],
 ]);
 
 const NAV_ITEMS = [
   ['overview', '概要', ''],
-  ['architecture', 'Architecture', 'architecture/'],
-  ['requirements', 'Requirements', 'requirements/traceability/'],
-  ['ci', 'CI', 'ci/'],
-  ['actions', 'Actions', 'actions/'],
-  ['api', 'API', 'api/'],
-  ['security', 'Security', 'security/'],
-  ['audit', 'Source Audit', 'audit/'],
-  ['docs', 'GitHub Docs', 'https://github.com/yohn-jp/codexia/tree/main/docs'],
+  ['architecture', '設計図', 'architecture/'],
+  ['requirements', '要求・追跡', 'requirements/traceability/'],
+  ['ci', 'CI観測', 'ci/'],
+  ['actions', '手動実行', 'actions/'],
+  ['api', 'API仕様', 'api/'],
+  ['security', 'セキュリティ', 'security/'],
+  ['audit', 'ソース監査', 'audit/'],
+  ['docs', '設計正本（GitHub）', 'https://github.com/yohn-jp/codexia/tree/main/docs'],
 ];
 
 function escapeHtml(value) {
@@ -89,12 +89,12 @@ function pathFromPage(pagePath, target) {
 function breadcrumbsFor(pagePath, page) {
   if (page.id === 'overview') return [];
   if (page.id === 'snapshot' || page.id === 'review') {
-    const type = page.id === 'snapshot' ? 'Snapshots' : 'Reviews';
+    const type = page.id === 'snapshot' ? 'スナップショット' : 'レビュー資料';
     return [
       { label: '概要', href: '' },
-      { label: 'Source Audit', href: 'audit/' },
+      { label: 'ソース監査', href: 'audit/' },
       { label: type, href: `audit/` },
-      { label: page.id === 'snapshot' ? 'Snapshot detail' : 'Review detail', current: true },
+      { label: page.id === 'snapshot' ? 'スナップショット詳細' : 'レビュー資料詳細', current: true },
     ];
   }
   return [
@@ -141,7 +141,7 @@ function renderShell(pagePath, page, skipTarget) {
     '<header class="cx-pages-header">\n' +
     '  <a class="cx-pages-brand" href="' +
     escapeHtml(pathFromPage(pagePath, '')) +
-    '" aria-label="Codexia Development Portal">Codexia <span>/ Development</span></a>\n' +
+    '" aria-label="Codexia 開発ポータル">Codexia <span>開発ポータル</span></a>\n' +
     '  <button class="cx-pages-menu-button" type="button" aria-expanded="true" aria-controls="cx-pages-navigation">メニュー</button>\n' +
     '  <nav class="cx-pages-navigation" id="cx-pages-navigation" aria-label="サイト内"><ul>' +
     nav +
@@ -225,8 +225,8 @@ async function readSourceSha(siteRoot, pagePath, page) {
 async function findShaPages(siteRoot) {
   const pages = [];
   for (const [directory, id, title, label] of [
-    ['snapshots', 'snapshot', 'Source Snapshot Artifacts', 'Snapshots'],
-    ['reviews', 'review', 'Review Materials', 'Reviews'],
+    ['snapshots', 'snapshot', 'ソーススナップショット', 'スナップショット'],
+    ['reviews', 'review', 'レビュー入力資料', 'レビュー資料'],
   ]) {
     let entries;
     try {
@@ -246,7 +246,7 @@ async function findShaPages(siteRoot) {
               id,
               title,
               section: label,
-              mode: id === 'snapshot' ? 'snapshot artifact' : 'review materials',
+              mode: id === 'snapshot' ? 'スナップショット成果物' : 'レビュー入力資料',
               source: label,
               sha: entry.name,
             },

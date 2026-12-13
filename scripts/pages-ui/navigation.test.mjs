@@ -24,10 +24,10 @@ test('decoratePage uses project-subpath-safe relative assets and destination lin
   assert.match(decorated, /class="cx-pages-page"/);
   assert.match(decorated, /<main id="main-content" tabindex="-1">/);
   assert.match(decorated, /aria-current="page"/);
-  assert.match(decorated, /href="https:\/\/github\.com\/yohn-jp\/codexia\/tree\/main\/docs">GitHub Docs<\/a>/);
+  assert.match(decorated, /href="https:\/\/github\.com\/yohn-jp\/codexia\/tree\/main\/docs">設計正本（GitHub）<\/a>/);
 });
 
-test('Architecture navigation binds GitHub Docs to the exact diagram source SHA', () => {
+test('Architecture navigation binds 設計正本（GitHub） to the exact diagram source SHA', () => {
   const sha = 'c'.repeat(40);
   const atlasPage = {
     id: 'architecture',
@@ -41,7 +41,7 @@ test('Architecture navigation binds GitHub Docs to the exact diagram source SHA'
     pagePath: 'architecture/index.html',
     page: atlasPage,
   });
-  assert.match(decorated, new RegExp(`href="https://github\\.com/yohn-jp/codexia/tree/${sha}/docs">GitHub Docs`));
+  assert.match(decorated, new RegExp(`href="https://github\\.com/yohn-jp/codexia/tree/${sha}/docs">設計正本（GitHub）`));
   assert.doesNotMatch(decorated, /tree\/main\/docs/);
 });
 
@@ -96,7 +96,7 @@ test('CLI decorates only selected entry points and preserves non-entry HTML byte
     const changed = await decoratePages(root);
     assert.deepEqual(changed, ['index.html', 'architecture/index.html', `reviews/${'a'.repeat(40)}/index.html`]);
     assert.equal(await readFile(join(root, 'architecture', 'diagram-detail.html'), 'utf8'), native);
-    assert.match(await readFile(join(root, 'reviews', 'a'.repeat(40), 'index.html'), 'utf8'), /Review Materials/);
+    assert.match(await readFile(join(root, 'reviews', 'a'.repeat(40), 'index.html'), 'utf8'), /レビュー入力資料/);
     assert.match(await readFile(join(root, 'pages-ui', 'navigation.js'), 'utf8'), /aria-expanded/);
     assert.deepEqual(await decoratePages(root), []);
   } finally {
