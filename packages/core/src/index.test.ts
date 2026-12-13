@@ -758,6 +758,32 @@ test('disjoint operations approved together can apply in sequence', async () => 
   await core.apply(p.id, b);
   assert.equal((await (await core.reader(p.id)).read('bible/b.yaml'))?.content, 'B');
 });
+test('generic proposal admission permits only typed Story notes without altering unrelated artifacts', async () => {
+  const p = await project();
+  const reader = await core.reader(p.id);
+  const path = 'bible/characters/char-note/profile.yaml';
+  const legacy = YAML.stringify({ id: 'char-note', type: 'character', notes: 'legacy' });
+  const artifact = operation(reader.snapshot, path, Buffer.from(legacy).toString('base64'));
+  artifact.writes[0]!.encoding = 'base64';
+  const hierarchy = operation(reader.snapshot, 'plot/volumes/v-notes/volume.yaml', YAML.stringify({ title: 'Notes', notes: 'legacy' }));
+  for (const operation of [artifact, hierarchy]) {
+    await assert.rejects(
+      core.propose(p.id, { id: randomUUID(), snapshot: reader.snapshot, operations: [operation], source: 'author' }),
+      (error: unknown) => error instanceof CoreError && error.code === 'invalid_story_notes',
+    );
+  }
+  const canonical = YAML.stringify({
+    id: 'char-note',
+    type: 'character',
+    notes: { lead: [{ type: 'paragraph', text: 'current' }], sections: [] },
+  });
+  await accept(p.id, operation(reader.snapshot, path, canonical));
+  const latest = await core.reader(p.id);
+  assert.equal((await latest.read(path))?.content, canonical);
+  await accept(p.id, operation(latest.snapshot, 'assets/notes.yaml', legacy));
+  assert.equal((await (await core.reader(p.id)).read('assets/notes.yaml'))?.content, legacy);
+});
+
 test('binary module artifacts preserve exact bytes and metadata-backed revisions', async () => {
   const p = await project(),
     reader = await core.reader(p.id),
