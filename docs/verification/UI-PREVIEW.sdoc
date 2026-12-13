@@ -42,7 +42,7 @@ TITLE: Prerequisites
 [TEXT]
 MID: 59e46085550bd8f55338d7df434e0484
 STATEMENT: >>>
-- Node.js and pnpm versions from the root `package.json` (currently Node >=24, pnpm 12.21.0).
+- The root `package.json` owns the supported Node.js range (`engines.node`) and the pnpm pin (`packageManager`). The exact Node.js version for the development toolchain is in `.node-version`.
 - A running **Docker Desktop** or Podman engine capable of pulling `postgres:17`. The harness runs a random-named container with **loopback-only ephemeral host port**, a random password, no mounted project or database volume, and removes it on exit.
 - Chrome or Playwright Chromium for authenticated visual snapshots. If neither is available: `corepack pnpm exec playwright install chromium`. Impeccable's URL checks independently use an installed Chrome/Chromium/Edge.
 - `corepack pnpm install --frozen-lockfile` from the repository root.
