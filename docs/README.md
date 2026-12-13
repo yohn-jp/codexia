@@ -13,13 +13,13 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | XState state-machine adoption | [XState v5 contract](design/XSTATE-STATE-MACHINE-CONTRACT.sdoc) — save/recovery first, independent server/DB invariants retained |
 | External dependencies, current-version policy and selected libraries | [Library selection policy](architecture/DEPENDENCY-POLICY.sdoc) — 採用理由・例外・連動条件。現在の依存値は `node scripts/verification/dependencies/renovate-policy.mjs --report` から生成 |
 | Approved specification toolchain and alternative decisions | [Toolchain architecture](architecture/SPECIFICATION-TOOLCHAIN.sdoc) — selected targets, implementation not yet certified |
-| Design document and requirements migration | [Specification toolchain: StrictDoc adoption](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc.html#DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針) · [StrictDoc traceability](requirements/STRICTDOC-TRACEABILITY.sdoc) · [migration acceptance](https://yohn-jp.github.io/codexia/requirements/html/docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc.html#DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-strictdoc全面移行の受入) — native SDoc target; current sources remain authoritative until accepted migration |
+| Design document and requirements migration | [Specification toolchain: StrictDoc adoption](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc.html#DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針) · [StrictDoc traceability](requirements/STRICTDOC-TRACEABILITY.sdoc) · [migration acceptance](https://yohn-jp.github.io/codexia/requirements/html/docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc.html#DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-strictdoc全面移行の受入) — ネイティブSDocの正本と、移行を検証する独立した受入条件 |
 | HTTP/API schema-first target | [TypeSpec → Fastify/Orval](architecture/HTTP-PLATFORM-MIGRATION.sdoc) — schema-first Fastify routes, generated client and acceptance gates |
 | PostgreSQL schema verification target | [PostgreSQL verification](architecture/POSTGRES-CONTRACT-VERIFICATION.sdoc) — SQL/pgTAP/catalog/tbls and isolated restore |
 | MCP protocol modernization | [MCP SDK v2 migration](architecture/MCP-V2-MIGRATION.sdoc) — 2026-era stateless transport, OAuth and conformance |
 | Specification verification and public documentation | [Tooling acceptance](verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc) — CI gates, LikeC4, Threagile, k6, Scalar, single Pages publisher |
 | Product requirements and stable requirement IDs | [Requirements governance](requirements/REQUIREMENTS-GOVERNANCE.sdoc) · [Requirement register](requirements/REQUIREMENT-REGISTER.sdoc) — initial adopted requirement baseline and explicit gaps; not a proof of complete coverage |
-| Requirement → design → code → test → evidence mapping | [Bidirectional traceability](verification/TRACEABILITY-REGISTER.sdoc) — initial path/symbol/test index; statuses are not CI certification |
+| Requirement → design → code → test → evidence mapping | [Bidirectional traceability](verification/TRACEABILITY-REGISTER.sdoc) — 実装・テスト・証拠への追跡。適合認定とは区別する |
 | HTTP API request/response/error contracts | [API contract](architecture/API-CONTRACT.sdoc) — 意味的API契約・競合と復旧。method/path、DTO、operationIdはTypeSpecが所有 |
 | PostgreSQL physical objects and declarative schema management | [DB detail contract](architecture/DATABASE-DETAIL-CONTRACT.sdoc) — tables, constraints, indexes, schema identity |
 | External service and protocol interfaces | [External interfaces](architecture/EXTERNAL-INTERFACES.sdoc) — trust, credential, failure/recovery and implementation mapping |
@@ -41,13 +41,13 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Compatible backend updates and rollback | [Update flows](deployment/UPDATE-FLOW.sdoc) — canonical state transitions |
 | Visual design system | [App design system](../app/DESIGN.md) — canonical visual direction and owner-confirmed decisions |
 | Design, information architecture and UX acceptance | [Design and UX contract](design/UX-CONTRACT.sdoc) — normative target, not a runtime certification |
-| iOS native writing | [iOS authoring](design/MOBILE-AUTHORING.sdoc) — SwiftUI/TextKit target; development and automatic Xcode validation paused, not accepted on device |
+| iOS native writing | [iOS authoring](design/MOBILE-AUTHORING.sdoc) — SwiftUI/TextKitの執筆契約。実機受入は[iOS配布・検証](deployment/IOS-CLIENT.sdoc)を参照 |
 | Interaction and recovery states | [Interaction contract](design/INTERACTION-CONTRACT.sdoc) — adopted interaction contract |
 | Trial-reading files and reader links | [Publishing design](design/PUBLISHING.sdoc) |
 | Installation and local startup | [Repository README](../README.md) |
 | Editing, recovery, history and layouts | [Authoring](authoring.sdoc) |
 | Portable work JSON, new-project import and one-time source conversion | [Portable works](authoring-portable.sdoc) |
-| First-party file names and ownership directories | [Source layout and naming](architecture/SOURCE-LAYOUT-CONVENTIONS.sdoc) — approved naming and placement target; code movement not yet implemented |
+| First-party file names and ownership directories | [Source layout and naming](architecture/SOURCE-LAYOUT-CONVENTIONS.sdoc) — 採用済みの命名と配置の規約 |
 | Scripts migration tracking | [Issue #690](https://github.com/yohn-jp/codexia/issues/690) — implementation plan and full path map; not a normative document |
 | Shared internal ownership, maintainability and Desktop React Web internal structure (layers, state ownership, coordinator, effects, rendering) | [Internal boundaries](architecture/INTERNAL-BOUNDARIES.sdoc) |
 | Storage, snapshots, mutation and authentication | [Core architecture](architecture/CORE.sdoc) |
@@ -84,7 +84,7 @@ These maintained documents supplement the topic owners above. The classification
 | --- | --- | --- |
 | Governance | [Agent governance](../AGENTS.md) · [Security reporting](../SECURITY.md) | Contributing and disclosure policy; not a second architecture |
 | Product brief | [Product purpose](../app/PRODUCT.md) | Product intent and accepted UX context |
-| Native SwiftUI implementation | [iOS SwiftUI architecture](architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc) | Normative design with a partial native implementation. Development and automatic Xcode validation are paused. Physical-device acceptance remains required. |
+| Native SwiftUI implementation | [iOS SwiftUI architecture](architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc) | SwiftUIの設計正本。実機受入は[iOS配布・検証](deployment/IOS-CLIENT.sdoc)に従う。 |
 | Authentication provisioning | [Better Auth runbook](deployment/ANSIBLE-AUTH-RUNTIME.sdoc) | Operational procedure |
 | Base deployment | [Ansible deployment](deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc) · [Base runtime](deployment/ANSIBLE-BASE-RUNTIME.sdoc) · [Base secrets](deployment/ANSIBLE-BASE-SECRETS.sdoc) | Operational procedures, subordinate to deployment design |
 | Edge configuration | [Cloudflare Access policy migration](deployment/ACCESS-POLICY-MIGRATION.sdoc) | Operational procedure |
