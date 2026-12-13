@@ -39,7 +39,10 @@ const initialFiles = new Map<string, { content: string; revision: string; docume
   ],
   [
     'meta/scriptorium/modules/nlp/synonyms.yaml',
-    { content: 'ownerNote: preserve\ngroups:\n  - words: [強い, 力強い]\n    context: positive\n', revision: 'synonyms-r1' },
+    {
+      content: 'ownerNote: preserve\ngroups:\n  - words: [強い, 力強い]\n    context: positive\n    sourceNote: preserve-group\n',
+      revision: 'synonyms-r1',
+    },
   ],
   [
     'meta/scriptorium/modules/nlp/candidate-ignore-list.yaml',
@@ -616,6 +619,7 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
     assert.equal(proposals.length, 1);
     assert.equal(proposals[0]?.operations[0]?.writes[0]?.path, 'meta/scriptorium/modules/nlp/synonyms.yaml');
     assert.match(proposals[0]?.operations[0]?.writes[0]?.content ?? '', /ownerNote: preserve/u);
+    assert.match(proposals[0]?.operations[0]?.writes[0]?.content ?? '', /sourceNote: preserve-group/u);
     assert.match(proposals[0]?.operations[0]?.writes[0]?.content ?? '', /剛健/u, 'a single word can be added to an existing source group');
 
     const ignoreUpdate = await runtime.invokeAction('nlp', 'nlp.ignoreCandidates', { terms: ['新候補'] }, host);
