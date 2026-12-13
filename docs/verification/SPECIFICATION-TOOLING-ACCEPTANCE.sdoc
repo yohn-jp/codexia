@@ -163,7 +163,7 @@ TITLE: StrictDoc全面移行の受入
 [TEXT]
 MID: 768b77ba6eed590d08eb616cfe562a0b
 STATEMENT: >>>
-[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針, 採用済み全面移行方針] の移行受入を以下に定める。既存G0/G7、TRC、CI/CD・Pagesの受入を置換・緩和しない。Phase 0の試行と全量移行完了を区別する。現行のMarkdown/Grammarは領域受入までは有効である。
+[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針, 採用済み全面移行方針] の移行受入を以下に定める。既存G0/G7、TRC、CI/CD・Pagesの受入を置換・緩和しない。代表試行と全量移行の受入は別に判定する。設計正本の形式と所有境界は [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 文書の正本と優先順位] に従う。
 
 | ゲート | 必須証明 |
 | --- | --- |
@@ -195,7 +195,7 @@ STATEMENT: >>>
 
 - Repository Audit PagesはStrictDoc、Scalar、LikeC4の公開用生成物を組み立てる。
 - Scalarリファレンスはサイト相対 `/api/` に置く。
-  生成OpenAPIの許可された操作、入出力、認可スキーム、エラーを表示し、現在の操作と未実装の目標を識別できるようにする。
+  生成OpenAPIの許可された操作、入出力、認可スキーム、エラーを表示し、[LINK: DOC-ARCHITECTURE-API-CONTRACT, HTTP API契約] が定める生成OpenAPIの契約区分を識別できるようにする。この表示を実装状況や適合の証拠としない。
   Chromiumで契約への移動、検索、操作詳細、狭い画面と既存ルートを検証する。
 - `/architecture/`、`/ci/`、`/snapshots/<SHA>/` は既存URLを維持する。
 - 本番APIに直接通信する `Try it out` や認証セッション/保護されたschemaの自動露出はしない。Scalarで許可するのは公開可能な静的契約表示。API実行は隔離した検証環境だけ。
