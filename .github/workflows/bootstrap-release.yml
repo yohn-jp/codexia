@@ -122,7 +122,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   release:
-    if: inputs.release_tag
+    if: github.event_name == 'workflow_dispatch' && github.workflow_ref == format('{0}/.github/workflows/bootstrap-release.yml@refs/heads/main', github.repository) && inputs.release_tag
     name: Publish the final Release with its signature bundle
     needs: assemble
     runs-on: ubuntu-24.04

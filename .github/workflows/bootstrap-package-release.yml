@@ -16,7 +16,9 @@ jobs:
   standard:
     if: github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
     permissions:
-      contents: read
+      # GitHub validates the callable workflow's manual publisher even when it is skipped.
+      # The executable assemble job explicitly keeps contents: read.
+      contents: write
       actions: read
       packages: read
       id-token: write
