@@ -24,6 +24,7 @@ export function textAnchorDecorationsExtension(
     class {
       decorations = Decoration.none;
       private source = sourceRef.current;
+      private canNavigate = Boolean(navigateRef.current);
       private editorOffset: ReturnType<typeof editorOffsetReader> | undefined;
 
       private setSource(text: string) {
@@ -32,7 +33,7 @@ export function textAnchorDecorationsExtension(
         this.editorOffset = undefined;
       }
 
-      constructor(private readonly view: EditorView) {
+      constructor(view: EditorView) {
         this.state = evidenceRef.current ?? emptyDocumentEvidence(this.source, revisionRef.current);
         this.decorations = this.toDecorations(this.state, view);
       }
@@ -63,7 +64,12 @@ export function textAnchorDecorationsExtension(
           this.setSource(edit.markdown);
           changed = true;
         }
-        this.decorations = this.toDecorations(this.state, update.view);
+        const canNavigate = Boolean(navigateRef.current);
+        // The full-document marks do not depend on the viewport, focus, or selection.
+        if (changed || update.docChanged || this.canNavigate !== canNavigate) {
+          this.canNavigate = canNavigate;
+          this.decorations = this.toDecorations(this.state, update.view);
+        }
         if (changed) onChangeRef.current?.(this.state);
       }
 
@@ -95,7 +101,7 @@ export function textAnchorDecorationsExtension(
                 : `本文の根拠、${statusText}`,
           };
           if (anchor.target) attributes['data-knowledge-id'] = anchor.target.id;
-          if (anchor.status === 'current' && anchor.target?.targetPath && navigateRef.current) {
+          if (anchor.status === 'current' && anchor.target?.targetPath && this.canNavigate) {
             attributes.role = 'link';
             attributes['aria-keyshortcuts'] = 'Control+Enter Meta+Enter';
             attributes['data-target-path'] = anchor.target.targetPath;
