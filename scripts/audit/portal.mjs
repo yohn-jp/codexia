@@ -890,15 +890,16 @@ function verifyScalar(site, sourceSha) {
   for (const [name, version] of Object.entries(expectedTypeSpecVersions))
     assert.ok(pnpmLock.toString('utf8').includes(`'${name}@${version}'`), `TypeSpec lock is missing ${name}@${version}`);
   const lockData = YAML.parse(lock.toString('utf8'));
-  const scalarPackage = lockData.packages?.['@scalar/api-reference@1.87.1'];
+  const scalarVersion = JSON.parse(execFileSync('git', ['show', `${sourceSha}:scripts/pages-api/package.json`])).devDependencies['@scalar/api-reference'];
+  const scalarPackage = lockData.packages?.[`@scalar/api-reference@${scalarVersion}`];
   assert.equal(
     lockData.importers?.['.']?.devDependencies?.['@scalar/api-reference']?.specifier,
-    '1.87.1',
+    scalarVersion,
     'Scalar pnpm importer version mismatch',
   );
   assert.ok(scalarPackage?.resolution?.integrity, 'Scalar pnpm package is not integrity pinned');
   assert.equal(manifest.generator?.name, '@scalar/api-reference', 'Scalar generator identity mismatch');
-  assert.equal(manifest.generator?.version, '1.87.1', 'Scalar generator version mismatch');
+  assert.equal(manifest.generator?.version, scalarVersion, 'Scalar generator version mismatch');
   assert.equal(manifest.generator?.integrity, scalarPackage.resolution.integrity, 'Scalar package integrity mismatch');
   assert.equal(manifest.generator?.lockPath, 'scripts/pages-api/pnpm-lock.yaml', 'Scalar lock path mismatch');
   assert.equal(manifest.generator?.lockSha256, sha256(lock), 'Scalar lock digest mismatch');
