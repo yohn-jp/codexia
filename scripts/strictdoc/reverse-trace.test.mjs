@@ -68,7 +68,7 @@ test('reverse discovery inventories SDK v2 registerTool names with source coordi
   t.after(() => rm(root, { recursive: true, force: true }));
   const toolPath = 'modules/mcp/src/tools/project.ts';
   await mkdir(path.dirname(path.join(root, toolPath)), { recursive: true });
-  const literal = ['server.registerTool(', '  "list_projects", { description: "List", inputSchema: {} }, async () => {});'];
+  const literal = ['server . registerTool(', '  "list_projects", { description: "List", inputSchema: {} }, async () => {});'];
   await writeFile(path.join(root, toolPath), literal.join('\n'));
 
   const staticOnly = await discoverReverseSurfaces({ repositoryRoot: root });
@@ -82,6 +82,7 @@ test('reverse discovery inventories SDK v2 registerTool names with source coordi
     [
       ...literal,
       '// server.registerTool("unregistered", config, handler);',
+      'const example = \'server.registerTool("example_only", config, handler);\';',
       'server.registerTool(dynamicToolName, { description: "Dynamic", inputSchema: {} }, handler);',
     ].join('\n'),
   );
