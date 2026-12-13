@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
 import { isTaskInputDocument, UX_PROJECTION_DOCUMENTS } from '../evidence/task-inputs.mjs';
 import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
+import { synchronizeReleasePaths } from './sync-release-paths.mjs';
 
 // Independent of the production trace predicate: every registered test source in these fixtures is named *.test.<ext>.
 const isRegisteredTestFile = file => /\.test\.[cm]?[jt]sx?$/u.test(file);
@@ -147,11 +148,17 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
 });
 
 test('PR paths and completed-Verify release impact retain component build inputs', () => {
-  const releases = ['frontend', 'backend'].map(component =>
-    parse(readFileSync(new URL(`../../../.github/workflows/${component}-release.yml`, import.meta.url), 'utf8')),
+  const workflows = ['frontend', 'backend'].map(component =>
+    readFileSync(new URL(`../../../.github/workflows/${component}-release.yml`, import.meta.url), 'utf8'),
   );
+  const releases = workflows.map(workflow => parse(workflow));
   const releaseScope = JSON.parse(readFileSync(new URL('../../../deploy/release-impact-paths.json', import.meta.url), 'utf8'));
   for (const [index, component] of ['frontend', 'backend'].entries()) {
+    assert.equal(
+      synchronizeReleasePaths(workflows[index], releaseScope, component),
+      workflows[index],
+      'Regenerate release filters with --write',
+    );
     const prOnly = component === 'backend' ? releaseScope.backendPullRequestOnly : [];
     assert.deepEqual(releases[index].on.pull_request.paths, [...releaseScope[component], ...prOnly], component + ' PR path drift');
   }
