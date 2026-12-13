@@ -333,6 +333,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
               // A request with another ID leaves the current grant untouched.
               'NAVIGATION.CONSUME': [
                 { guard: and(['consumeMatches', 'consumeEditorNotReady']), target: 'blocked', actions: 'blockNavigationEditor' },
+                { guard: and(['consumeMatches', 'navigationGenerationChanged']), target: 'blocked', actions: 'blockNavigationEdited' },
                 { guard: 'consumeMatches', target: 'consumed' },
               ],
             },

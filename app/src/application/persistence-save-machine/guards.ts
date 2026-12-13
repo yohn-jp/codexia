@@ -79,6 +79,7 @@ export const guards = {
     event.type === 'NAVIGATION.REQUESTED' && event.intent !== undefined && event.intent < context.latestIntent,
   consumeMatches: ({ context, event }: GuardArgs) =>
     event.type === 'NAVIGATION.CONSUME' && context.navigation?.requestId === event.requestId,
+  navigationGenerationChanged: ({ context }: GuardArgs) => context.navigation?.generation !== context.generation,
   consumeEditorNotReady: ({ event }: GuardArgs) => event.type === 'NAVIGATION.CONSUME' && event.editor !== 'ready',
   navigationEditorNotReady: ({ event }: GuardArgs) =>
     event.type === 'NAVIGATION.REQUESTED' && event.editor !== undefined && event.editor !== 'ready',

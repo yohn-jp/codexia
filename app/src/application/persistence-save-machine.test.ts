@@ -1004,3 +1004,23 @@ test('a different recovered operation at a reused generation is reconciled under
   assert.equal(saves[1]?.operation.reconcileReplay, true);
   actor.stop();
 });
+
+test('a receipt advancing the editing generation invalidates a navigation grant before it is consumed', async () => {
+  const { actor, clock, saves, navigations, flush, open, editProtected } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await editProtected(docA, 2);
+  actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'leave' });
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: true });
+  await flush();
+  assert.equal(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave').state, 'allowed');
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 3, dirty: true, protection: 'pending' } });
+  await flush();
+  actor.send({ type: 'NAVIGATION.CONSUME', requestId: 'leave', editor: 'ready' });
+  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave'), {
+    state: 'blocked',
+    reason: 'edited-during-protection',
+  });
+  actor.stop();
+});
