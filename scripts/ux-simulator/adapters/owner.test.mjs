@@ -1,23 +1,25 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { project } from './owner.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 function sourceWith(overrides = new Map()) {
-  const absolute = (path) => resolve(root, path);
+  const absolute = path => resolve(root, path);
   const source = {
-    exists(path) { return overrides.has(path) || statExists(absolute(path)); },
+    exists(path) {
+      return overrides.has(path) || statExists(absolute(path));
+    },
     read(path) {
       if (overrides.has(path)) return overrides.get(path);
       return readFileSync(absolute(path), 'utf8');
     },
     list(directory) {
       const result = [];
-      const visit = (path) => {
+      const visit = path => {
         for (const name of readdirSync(absolute(path))) {
           const child = path + '/' + name;
           const stat = statSync(absolute(child));
@@ -40,7 +42,12 @@ function sourceWith(overrides = new Map()) {
 }
 
 function statExists(path) {
-  try { statSync(path); return true; } catch { return false; }
+  try {
+    statSync(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const withFileEdit = (path, edit) => {
@@ -71,28 +78,39 @@ test('owner projection points to canonical screens, controls, and static source 
   assert.ok(screenIds.has('CON-00') && screenIds.has('CON-01') && screenIds.has('CON-03'));
   assert.ok(screenIds.has('CON-10') && screenIds.has('CON-11') && screenIds.has('CON-20') && screenIds.has('CON-21'));
   assert.ok(screenIds.has('PUB-01'));
-  assert.deepEqual(projection.screens.filter(({ id }) => /^CON-3[0-4]$/u.test(id)).map(({ id, route }) => [id, route]), [
-    ['CON-30', '/console/backups'],
-    ['CON-31', '/console/backups/destination'],
-    ['CON-32', '/console/backups/verification'],
-    ['CON-33', '/console/backups/history'],
-    ['CON-34', '/console/backups/recovery'],
-  ]);
-  assert.deepEqual(controlIds.filter(id => /^CON-3[0-4]\./u.test(id)), [
-    'CON-30.A', 'CON-30.B', 'CON-30.C', 'CON-31.A', 'CON-32.A', 'CON-32.B', 'CON-33.A', 'CON-34.A',
-  ]);
-  assert.equal(controlIds.filter((id) => id === 'CON-00.A').length, 1);
+  assert.deepEqual(
+    projection.screens.filter(({ id }) => /^CON-3[0-4]$/u.test(id)).map(({ id, route }) => [id, route]),
+    [
+      ['CON-30', '/console/backups'],
+      ['CON-31', '/console/backups/destination'],
+      ['CON-32', '/console/backups/verification'],
+      ['CON-33', '/console/backups/history'],
+      ['CON-34', '/console/backups/recovery'],
+    ],
+  );
+  assert.deepEqual(
+    controlIds.filter(id => /^CON-3[0-4]\./u.test(id)),
+    ['CON-30.A', 'CON-30.B', 'CON-30.C', 'CON-31.A', 'CON-32.A', 'CON-32.B', 'CON-33.A', 'CON-34.A'],
+  );
+  assert.equal(controlIds.filter(id => id === 'CON-00.A').length, 1);
   assert.ok(controlIds.includes('AUTH-01.A') && controlIds.includes('AUTH-02.A'));
   assert.ok(controlIds.includes('CON-00.B') && controlIds.includes('CON-10.A') && controlIds.includes('CON-11.A'));
   assert.ok(controlIds.includes('CON-01.A') && controlIds.includes('CON-02.A') && controlIds.includes('CON-03.A'));
-  assert.ok(consoleHome?.regions.some(({ id, role, label, source }) =>
-    id === 'console-settings' && role === 'navigation' && label === '設定項目' &&
-    source?.path === 'app/src/console/ConsoleEntry.tsx' &&
-    /<nav\b(?=[^>]*\baria-label=(['"])設定項目\1)[^>]*>/u.test(source.symbol)),
-  'The home settings cards must be sourced from their labeled navigation landmark');
-  assert.ok(projection.controls.filter(({ id }) => ['CON-00.A', 'CON-00.B'].includes(id))
-    .every(({ region }) => region === 'console-settings'),
-  'The home settings links must belong to the labeled settings navigation landmark');
+  assert.ok(
+    consoleHome?.regions.some(
+      ({ id, role, label, source }) =>
+        id === 'console-settings' &&
+        role === 'navigation' &&
+        label === '設定項目' &&
+        source?.path === 'app/src/console/ConsoleEntry.tsx' &&
+        /<nav\b(?=[^>]*\baria-label=(['"])設定項目\1)[^>]*>/u.test(source.symbol),
+    ),
+    'The home settings cards must be sourced from their labeled navigation landmark',
+  );
+  assert.ok(
+    projection.controls.filter(({ id }) => ['CON-00.A', 'CON-00.B'].includes(id)).every(({ region }) => region === 'console-settings'),
+    'The home settings links must belong to the labeled settings navigation landmark',
+  );
   assert.ok(controlIds.includes('PUB-01.A'));
   assert.ok(projection.transitions.length > 0);
   assert.ok(projection.transitions.every(({ method, source }) => method === 'static' && source.line > 0 && source.path));
@@ -101,7 +119,7 @@ test('owner projection points to canonical screens, controls, and static source 
 
 test('removing the canonical OAuth route changes regenerated projection and records the missing route', () => {
   const path = 'edge/frontend/static/_redirects';
-  const changed = withFileEdit(path, (text) => {
+  const changed = withFileEdit(path, text => {
     const withoutLogin = text.replace(/^\/oauth\/login \/oauth\/oauth-login\.html 200\r?\n/mu, '');
     assert.notEqual(withoutLogin, text, 'Expected the dedicated OAuth login rewrite to be removed');
     return withoutLogin;
@@ -115,7 +133,9 @@ test('removing the canonical OAuth route changes regenerated projection and reco
 
 test('changing the canonical login control handler removes that observed control', () => {
   const path = 'app/src/OAuthLoginPage.tsx';
-  const changed = withFileEdit(path, (text) => text.replace('onClick={() => void signInWithPasskey()}', 'onClick={() => void beginPasskeySignIn()}'));
+  const changed = withFileEdit(path, text =>
+    text.replace('onClick={() => void signInWithPasskey()}', 'onClick={() => void beginPasskeySignIn()}'),
+  );
   const projection = project(changed);
   assert.ok(project(sourceWith()).controls.some(({ id }) => id === 'AUTH-01.A'));
   assert.ok(!projection.controls.some(({ id }) => id === 'AUTH-01.A'));
@@ -124,7 +144,7 @@ test('changing the canonical login control handler removes that observed control
 
 test('removing setup Passkey action keeps the independently sourced profile screen, but removes dependent control and edge', () => {
   const path = 'app/src/console/ConsoleSetup.tsx';
-  const changed = withFileEdit(path, (text) => text.replace('onClick={createPasskey}', 'onClick={beginPasskeyCreation}'));
+  const changed = withFileEdit(path, text => text.replace('onClick={createPasskey}', 'onClick={beginPasskeyCreation}'));
   const projection = project(changed);
   assert.ok(projection.screens.some(({ id, source }) => id === 'CON-02' && source.path === path));
   assert.ok(!projection.controls.some(({ id }) => id === 'CON-02.A'));
@@ -139,7 +159,7 @@ test('initial public metadata expiry transitions from loading, before content ex
 
 test('removing a console section target removes its navigation transition and grouped control', () => {
   const path = 'app/src/console/ConsoleEntry.tsx';
-  const changed = withFileEdit(path, (text) => removeConsoleSection(text, '/console/security'));
+  const changed = withFileEdit(path, text => removeConsoleSection(text, '/console/security'));
   const projection = project(changed);
   assert.ok(project(sourceWith()).controls.some(({ id }) => id === 'CON-00.A'));
   assert.ok(!projection.controls.some(({ id }) => id === 'CON-00.A'));
@@ -149,7 +169,7 @@ test('removing a console section target removes its navigation transition and gr
 
 test('removing the identity section declaration removes the grouped navigation record', () => {
   const path = 'app/src/console/ConsoleEntry.tsx';
-  const changed = withFileEdit(path, (text) => removeConsoleSection(text, '/console/identity'));
+  const changed = withFileEdit(path, text => removeConsoleSection(text, '/console/identity'));
   const projection = project(changed);
   assert.ok(project(sourceWith()).transitions.some(({ id }) => id === 'console-route-console-to-console-identity'));
   assert.ok(!projection.transitions.some(({ id }) => id === 'console-route-console-to-console-identity'));
@@ -158,7 +178,7 @@ test('removing the identity section declaration removes the grouped navigation r
 
 test('removing the backup section declaration removes its navigation transition and control', () => {
   const path = 'app/src/console/ConsoleEntry.tsx';
-  const changed = withFileEdit(path, (text) => removeConsoleSection(text, '/console/backups'));
+  const changed = withFileEdit(path, text => removeConsoleSection(text, '/console/backups'));
   const projection = project(changed);
   assert.ok(project(sourceWith()).transitions.some(({ id }) => id === 'console-route-console-to-console-backups'));
   assert.ok(!projection.transitions.some(({ id }) => id === 'console-route-console-to-console-backups'));
@@ -167,7 +187,7 @@ test('removing the backup section declaration removes its navigation transition 
 
 test('deleting the canonical _redirects console route removes its route transition even while the JSX href binding remains', () => {
   const path = 'edge/frontend/static/_redirects';
-  const changed = withFileEdit(path, (text) => removeConsoleRoute(text, '/console/backups'));
+  const changed = withFileEdit(path, text => removeConsoleRoute(text, '/console/backups'));
   const projection = project(changed);
   assert.ok(project(sourceWith()).transitions.some(({ id }) => id === 'console-route-console-to-console-backups'));
   assert.ok(!projection.transitions.some(({ id }) => id === 'console-route-console-to-console-backups'));
@@ -184,7 +204,7 @@ test('a backup route with its component branch removed is reported as unextracte
 
 test('detaching the canonical reader theme callback removes its control and transition', () => {
   const path = 'app/src/contributions/PublicModuleView.tsx';
-  const changed = withFileEdit(path, (text) => text.replace('onChange={onThemeChange}', 'onChange={() => undefined}'));
+  const changed = withFileEdit(path, text => text.replace('onChange={onThemeChange}', 'onChange={() => undefined}'));
   const projection = project(changed);
   assert.ok(!projection.controls.some(({ id }) => id === 'PUB-01.A'));
   assert.ok(!projection.transitions.some(({ id }) => id === 'public-theme-local-change'));

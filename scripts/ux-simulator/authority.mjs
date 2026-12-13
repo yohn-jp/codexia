@@ -15,21 +15,37 @@ export function readAuthority(source) {
   if (!Array.isArray(data.screens) || !data.screens.length || !Array.isArray(data.controls)) {
     throw new Error('Invalid screen catalog');
   }
-  if (data.screens.some(screen => Object.hasOwn(screen, 'kind'))) throw new Error('Implementation labels are forbidden in the canonical screen catalog');
+  if (data.screens.some(screen => Object.hasOwn(screen, 'kind')))
+    throw new Error('Implementation labels are forbidden in the canonical screen catalog');
   const locate = jsonRecordLocator(catalogPath, text);
   const byScreen = new Map();
   const screens = data.screens.map(({ id, title, principal, purpose, adoption, form, platforms: scope }) => {
-    if (!screenId.test(id) || byScreen.has(id) || !designAdoptions.has(adoption) ||
-        ![title, purpose].every(hasText) || (adoption !== 'conceptual' &&
-          (!hasText(principal) || !screenForms.has(form))) ||
-        !Array.isArray(scope) || new Set(scope).size !== scope.length ||
-        scope.some(platform => !platforms.includes(platform)) || (adoption === 'adopted') !== Boolean(scope.length)) {
+    if (
+      !screenId.test(id) ||
+      byScreen.has(id) ||
+      !designAdoptions.has(adoption) ||
+      ![title, purpose].every(hasText) ||
+      (adoption !== 'conceptual' && (!hasText(principal) || !screenForms.has(form))) ||
+      !Array.isArray(scope) ||
+      new Set(scope).size !== scope.length ||
+      scope.some(platform => !platforms.includes(platform)) ||
+      (adoption === 'adopted') !== Boolean(scope.length)
+    ) {
       throw new Error('Invalid screen record: ' + id);
     }
     const location = locate(id);
     const platformSource = scope.includes('ios') ? { path: nativePath, line: 1 } : location;
-    const result = { id, title, principal, purpose, adoption, form, platforms: scope, source: location,
-      ...(adoption !== 'conceptual' ? { platformSource } : {}) };
+    const result = {
+      id,
+      title,
+      principal,
+      purpose,
+      adoption,
+      form,
+      platforms: scope,
+      source: location,
+      ...(adoption !== 'conceptual' ? { platformSource } : {}),
+    };
     byScreen.set(id, result);
     return result;
   });
@@ -37,19 +53,37 @@ export function readAuthority(source) {
   const controlIds = new Set();
   const controls = data.controls.map(({ id, screen, label, prerequisite, success, recovery, references }) => {
     const owner = byScreen.get(screen);
-    if (!ctrlId.test(id) || id.split('.')[0] !== screen || !owner || controlIds.has(id) ||
-        ![label, prerequisite, success, recovery].every(hasText)) throw new Error('Invalid control record: ' + id);
-    if (references !== undefined && (!Array.isArray(references) || references.some(({ path, label }) =>
-      !isPath(path) || !path.startsWith('docs/') || !path.endsWith('.sdoc') || !hasText(label)))) {
+    if (
+      !ctrlId.test(id) ||
+      id.split('.')[0] !== screen ||
+      !owner ||
+      controlIds.has(id) ||
+      ![label, prerequisite, success, recovery].every(hasText)
+    )
+      throw new Error('Invalid control record: ' + id);
+    if (
+      references !== undefined &&
+      (!Array.isArray(references) ||
+        references.some(({ path, label }) => !isPath(path) || !path.startsWith('docs/') || !path.endsWith('.sdoc') || !hasText(label)))
+    ) {
       throw new Error('Invalid control reference: ' + id);
     }
     controlIds.add(id);
-    return { id, screen, label, prerequisite, success, recovery,
-      adoption: owner.adoption, platforms: owner.platforms, source: locate(id),
-      ...(references ? { references } : {}) };
+    return {
+      id,
+      screen,
+      label,
+      prerequisite,
+      success,
+      recovery,
+      adoption: owner.adoption,
+      platforms: owner.platforms,
+      source: locate(id),
+      ...(references ? { references } : {}),
+    };
   });
   for (const screen of screens.filter(({ adoption }) => adoption === 'adopted')) {
-    if (!controls.some((control) => control.screen === screen.id || (screen.id === 'READ-01' && control.id === 'WRT-01.B'))) {
+    if (!controls.some(control => control.screen === screen.id || (screen.id === 'READ-01' && control.id === 'WRT-01.B'))) {
       throw new Error('Missing controls for adopted screen: ' + screen.id);
     }
   }
@@ -60,13 +94,18 @@ const key = ({ id, platform }) => platform + '/' + id;
 
 export function reconcile(expected, observed) {
   const coverage = [];
-  const observedTrace = new Set(observed.transitions.filter(({ method }) => method === 'trace').flatMap((e) =>
-    [e.screen, e.control].filter(Boolean).map((id) => key({ id, platform: e.platform }))));
-  const gaps = new Map((observed.gaps ?? []).map((record) => [key(record), record]));
+  const observedTrace = new Set(
+    observed.transitions
+      .filter(({ method }) => method === 'trace')
+      .flatMap(e => [e.screen, e.control].filter(Boolean).map(id => key({ id, platform: e.platform }))),
+  );
+  const gaps = new Map((observed.gaps ?? []).map(record => [key(record), record]));
   if (gaps.size !== (observed.gaps?.length ?? 0)) throw new Error('Duplicate implementation gap');
-  const expectedKeys = new Set([...expected.screens, ...expected.controls]
-    .filter(({ adoption }) => adoption === 'adopted').flatMap(({ id, platforms }) =>
-      platforms.map((platform) => key({ id, platform }))));
+  const expectedKeys = new Set(
+    [...expected.screens, ...expected.controls]
+      .filter(({ adoption }) => adoption === 'adopted')
+      .flatMap(({ id, platforms }) => platforms.map(platform => key({ id, platform }))),
+  );
   for (const identity of gaps.keys()) {
     if (!expectedKeys.has(identity)) throw new Error('Unknown or excluded implementation gap: ' + identity);
   }
@@ -78,15 +117,26 @@ export function reconcile(expected, observed) {
     }
     for (const { id, adoption, platforms: scope, source } of expected[type]) {
       if (adoption !== 'adopted') {
-        coverage.push({ id, status: adoption, source, reason: {
-          conceptual: '独立した画面なし', external: '保護された外部操作面',
-        }[adoption] });
+        coverage.push({
+          id,
+          status: adoption,
+          source,
+          reason: {
+            conceptual: '独立した画面なし',
+            external: '保護された外部操作面',
+          }[adoption],
+        });
         continue;
       }
       for (const platform of [...platforms, 'legacy-mobile-web']) {
         if (!scope.includes(platform)) {
-          coverage.push({ id, platform, status: 'excluded', source, reason: platform === 'legacy-mobile-web'
-            ? '旧 Mobile Web は廃止対象' : 'この画面の対象プラットフォーム外' });
+          coverage.push({
+            id,
+            platform,
+            status: 'excluded',
+            source,
+            reason: platform === 'legacy-mobile-web' ? '旧 Mobile Web は廃止対象' : 'この画面の対象プラットフォーム外',
+          });
           continue;
         }
         const identity = key({ id, platform });
@@ -111,8 +161,13 @@ export function reconcile(expected, observed) {
     }
     for (const record of registry.values()) {
       if (!record.id.startsWith('impl:')) throw new Error('Unknown or excluded implementation ID: ' + key(record));
-      coverage.push({ id: record.id, platform: record.platform, status: 'implementation-only', implementation: record.source,
-        reason: '対応する設計 ID がない正規ソース項目' });
+      coverage.push({
+        id: record.id,
+        platform: record.platform,
+        status: 'implementation-only',
+        implementation: record.source,
+        reason: '対応する設計 ID がない正規ソース項目',
+      });
     }
   }
   return coverage;

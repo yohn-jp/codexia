@@ -4,12 +4,20 @@ import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-var
 
 const image = 'ghcr.io/o/codexia-backend@sha256:' + 'a'.repeat(64);
 const base = ({ requiredApprovals, bootstrapResume }) => ({
-  admission: { stages: ['host', 'secrets', 'base'], installIntent: true, route: 'R4' }, image,
+  admission: { stages: ['host', 'secrets', 'base'], installIntent: true, route: 'R4' },
+  image,
   host: { hostId: 'h', topology: {}, database: { state: 'absent' } },
   plan: { requiredApprovals, observation: { state: { D: 'absent' }, ...(bootstrapResume ? { bootstrapResume } : {}) } },
-  candidateFrontend: { identity: { format: 'codexia-frontend-identity/v1' } }, edge: { origin: 'https://example.test' },
+  candidateFrontend: { identity: { format: 'codexia-frontend-identity/v1' } },
+  edge: { origin: 'https://example.test' },
 });
-const vars = input => { try { return bootstrapAnsibleVariables(input); } catch (error) { return error; } };
+const vars = input => {
+  try {
+    return bootstrapAnsibleVariables(input);
+  } catch (error) {
+    return error;
+  }
+};
 
 test('the approved exact plan alone authorises database initialization, with the certified immutable Full image', () => {
   const result = vars(base({ requiredApprovals: ['database-initialization'] }));
@@ -26,9 +34,20 @@ test('without the approval nothing is authorised, and a bad image is refused', (
   assert.ok(vars({ ...base({ requiredApprovals: [] }), image: 'ghcr.io/o/b:latest' }) instanceof Error);
 });
 
-const admittedFor = mode => ({ mode, certificate: { image: 'ghcr.io/o/codexia-backend@sha256:' + 'a'.repeat(64), verifiedMainSha: 'b'.repeat(40),
-  producer: { sourceSha: 'c'.repeat(40) }, identity: { profile: 'full' } } });
-const updateBase = { certificateFile: '/tmp/certificate.json', deployedUiEpoch: 3, priorImage: 'ghcr.io/o/codexia-backend@sha256:' + 'd'.repeat(64) };
+const admittedFor = mode => ({
+  mode,
+  certificate: {
+    image: 'ghcr.io/o/codexia-backend@sha256:' + 'a'.repeat(64),
+    verifiedMainSha: 'b'.repeat(40),
+    producer: { sourceSha: 'c'.repeat(40) },
+    identity: { profile: 'full' },
+  },
+});
+const updateBase = {
+  certificateFile: '/tmp/certificate.json',
+  deployedUiEpoch: 3,
+  priorImage: 'ghcr.io/o/codexia-backend@sha256:' + 'd'.repeat(64),
+};
 const schemaPlan = { digest: 'sha256:' + 'e'.repeat(64), from: 'sha256:' + '1'.repeat(64), target: 'sha256:' + '2'.repeat(64), steps: 2 };
 
 test('an ordinary update carries no schema change unless a saved native plan was approved', () => {
@@ -40,7 +59,12 @@ test('an ordinary update carries no schema change unless a saved native plan was
 test('the approved saved plan digest and both release bindings reach the transaction', () => {
   const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan, schemaChangeApproved: true });
   assert.equal(vars.codexia_database_schema_change_approved, true);
-  assert.deepEqual(vars.codexia_expected_schema_change, { planDigest: schemaPlan.digest, from: schemaPlan.from, target: schemaPlan.target, steps: 2 });
+  assert.deepEqual(vars.codexia_expected_schema_change, {
+    planDigest: schemaPlan.digest,
+    from: schemaPlan.from,
+    target: schemaPlan.target,
+    steps: 2,
+  });
 });
 
 test('a plan without steps only updates the receipt and is never treated as an approved DDL change', () => {
@@ -50,19 +74,72 @@ test('a plan without steps only updates the receipt and is never treated as an a
 });
 
 test('a schema change is applied only by an ordinary update, with a tagged digest and the explicit approval', () => {
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('activation'), evidence: {}, schemaPlan, schemaChangeApproved: true }), /ordinary update/u);
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, digest: 'e'.repeat(64) }, schemaChangeApproved: true }), /digest/u);
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan }), /explicit database-schema-change approval/u);
+  assert.throws(
+    () =>
+      deployAnsibleVariables({ ...updateBase, admitted: admittedFor('activation'), evidence: {}, schemaPlan, schemaChangeApproved: true }),
+    /ordinary update/u,
+  );
+  assert.throws(
+    () =>
+      deployAnsibleVariables({
+        ...updateBase,
+        admitted: admittedFor('update'),
+        schemaPlan: { ...schemaPlan, digest: 'e'.repeat(64) },
+        schemaChangeApproved: true,
+      }),
+    /digest/u,
+  );
+  assert.throws(
+    () => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan }),
+    /explicit database-schema-change approval/u,
+  );
 });
 
 test('a held schema change resumes only as the residual plan of the exact retained journal', () => {
-  const held = { from: schemaPlan.from, target: schemaPlan.target, priorImage: updateBase.priorImage, backupRunId: '00000000-0000-4000-8000-000000000001' };
-  const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan, schemaChangeApproved: true, heldSchemaChange: held });
-  assert.deepEqual(vars.codexia_expected_held_schema_change, { from: held.from, target: held.target, prior: held.priorImage, backupRunId: held.backupRunId });
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), heldSchemaChange: held }), /re-planned residual change/u);
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan, schemaChangeApproved: true,
-    heldSchemaChange: { ...held, from: 'sha256:' + '3'.repeat(64) } }), /start from the held release/u);
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan, schemaChangeApproved: true,
-    heldSchemaChange: { ...held, priorImage: 'ghcr.io/o/codexia-backend@sha256:' + '9'.repeat(64) } }), /approved prior release/u);
+  const held = {
+    from: schemaPlan.from,
+    target: schemaPlan.target,
+    priorImage: updateBase.priorImage,
+    backupRunId: '00000000-0000-4000-8000-000000000001',
+  };
+  const vars = deployAnsibleVariables({
+    ...updateBase,
+    admitted: admittedFor('update'),
+    schemaPlan,
+    schemaChangeApproved: true,
+    heldSchemaChange: held,
+  });
+  assert.deepEqual(vars.codexia_expected_held_schema_change, {
+    from: held.from,
+    target: held.target,
+    prior: held.priorImage,
+    backupRunId: held.backupRunId,
+  });
+  assert.throws(
+    () => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), heldSchemaChange: held }),
+    /re-planned residual change/u,
+  );
+  assert.throws(
+    () =>
+      deployAnsibleVariables({
+        ...updateBase,
+        admitted: admittedFor('update'),
+        schemaPlan,
+        schemaChangeApproved: true,
+        heldSchemaChange: { ...held, from: 'sha256:' + '3'.repeat(64) },
+      }),
+    /start from the held release/u,
+  );
+  assert.throws(
+    () =>
+      deployAnsibleVariables({
+        ...updateBase,
+        admitted: admittedFor('update'),
+        schemaPlan,
+        schemaChangeApproved: true,
+        heldSchemaChange: { ...held, priorImage: 'ghcr.io/o/codexia-backend@sha256:' + '9'.repeat(64) },
+      }),
+    /approved prior release/u,
+  );
   assert.equal('codexia_expected_held_schema_change' in deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update') }), false);
 });

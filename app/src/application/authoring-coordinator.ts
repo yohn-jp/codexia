@@ -66,6 +66,18 @@ export interface AuthoringDocumentRead {
   revision: DocumentRevision | null;
 }
 
+function assertDocumentHead(read: AuthoringDocumentRead, projectId: string, documentId: string): void {
+  const { document, revision } = read;
+  if (
+    document.id !== documentId ||
+    document.projectId !== projectId ||
+    revision?.documentId !== documentId ||
+    revision.projectId !== projectId ||
+    revision.id !== document.headRevisionId
+  )
+    throw new Error('読み込んだ文書の識別子が一致しません。');
+}
+
 export interface AuthoringSelection {
   projectId: string;
   documentId: string;
@@ -742,14 +754,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         ]);
         if (!isCurrent()) return null;
         if (!next.revision) throw new Error('この文書にRevisionがありません。');
-        if (
-          next.document.id !== documentId ||
-          next.document.projectId !== projectId ||
-          next.revision.documentId !== documentId ||
-          next.revision.projectId !== projectId ||
-          next.revision.id !== next.document.headRevisionId
-        )
-          throw new Error('読み込んだ文書の識別子が一致しません。');
+        assertDocumentHead(next, projectId, documentId);
         return { read: next, revision: next.revision, draft: nextDraft };
       };
       const target = await readTarget();
@@ -817,11 +822,13 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (disposed || isBlocked() || pendingSelection !== undefined || !captured) return { kind: 'dropped' };
     const guard = capture();
     const intent = selectionIntent;
-    const isCurrent = () => !signal.aborted && guard.isCurrent() && intent === selectionIntent;
+    const isCurrent = () =>
+      !signal.aborted && guard.isCurrent() && intent === selectionIntent && session?.revision.id === captured.revision.id;
     const identity = { projectId: captured.document.projectId, documentId: captured.document.id };
     try {
       const read = await input.readDocument(identity.projectId, identity.documentId, signal);
       if (isBlocked() || !isCurrent() || !read.revision) return { kind: 'dropped' };
+      assertDocumentHead(read, identity.projectId, identity.documentId);
       const latest = session;
       if (!latest || latest.document.id !== identity.documentId) return { kind: 'dropped' };
       if (latest.revision.id === read.revision.id) {
@@ -846,10 +853,13 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   ): Promise<{ opened: boolean; current: boolean; error?: unknown; blocked: PersistenceNavigationBlockReason | null }> {
     const { intent } = command;
     const isCurrent = () => intent === selectionIntent && command.isProjectCurrent() && !isBlocked() && !disposed;
+    if (!isCurrent()) return { opened: false, current: false, blocked: null };
     if (command.alreadyOpen && !command.force) return { opened: true, current: true, blocked: null };
+    const guard = capture();
     pendingSelection = intent;
     try {
       const protection = await protectTransition({ intent, isCurrent });
+      if (!guard.isCurrent()) return { opened: false, current: false, blocked: null };
       if (!protection.allowed || !isCurrent())
         return { opened: false, current: isCurrent(), blocked: protection.allowed ? null : protection.reason };
       command.onProtected?.(intent);
@@ -926,10 +936,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (!captured || isBlocked()) return { kind: 'refused', blocked: null };
     if (source.projectId !== captured.document.projectId || source.documentId !== captured.document.id)
       return { kind: 'refused', blocked: null };
+    const guard = capture();
     const protection = await protectTransition();
     if (!protection.allowed) return { kind: 'refused', blocked: protection.reason };
-    if (!session || session !== captured || isBlocked()) return { kind: 'refused', blocked: null };
-    const guard = capture();
+    if (session !== captured || !guard.isCurrent()) return { kind: 'refused', blocked: null };
     const { projectId } = captured.document;
     const documentId = captured.document.id;
     const identity = { projectId, documentId };
@@ -961,6 +971,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         throw new Error('復元結果の識別子が一致しません。');
       if (restored.replayed && unchanged()) {
         const live = await input.readDocument(projectId, documentId);
+        assertDocumentHead(live, projectId, documentId);
         if (live.revision?.id !== restored.revision.id) return { kind: 'reload', newerHead: stillSelected() };
       }
       if (!unchanged()) return supersededBy(restored.revision);
@@ -976,6 +987,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
           const latest = await input.readDocument(projectId, documentId);
           if (!stillSelected()) return { kind: 'dropped' };
           if (!latest.revision) throw new Error('競合した最新Revisionを確認できませんでした。');
+          assertDocumentHead(latest, projectId, documentId);
           observeConflict(identity, latest.revision);
           return { kind: 'conflict' };
         } catch (cause) {
@@ -1013,7 +1025,9 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const stillCurrent = () => guard.isCurrent() && sameIdentities(session, current);
     try {
       const read = await input.readDocument(projectId, documentId);
+      if (!stillCurrent()) return { kind: 'dropped' };
       if (!read.revision) throw new Error('最新Revisionを読み込めませんでした。');
+      assertDocumentHead(read, projectId, documentId);
       const evidence = await input.readEvidence(read.revision);
       if (!stillCurrent()) return { kind: 'dropped' };
       const existing = await currentJournal.getPersistenceDraft(projectId, documentId, authorScope);
@@ -1030,12 +1044,13 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         ? { kind: 'adopted' }
         : { kind: 'dropped' };
     } catch (error) {
-      return { kind: 'failed', error };
+      return stillCurrent() ? { kind: 'failed', error } : { kind: 'dropped' };
     }
   }
 
   // The state an old Draft import was previewed against. Anything that changed since makes the import refuse.
   let legacyImportTarget: {
+    guard: SessionGuard;
     projectId: string;
     documentId: string;
     revisionId: string;
@@ -1052,8 +1067,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   /** Protects the open text and records exactly what the import is allowed to replace. */
   async function prepareLegacyImport(projectId: string): Promise<PrepareLegacyImportResult> {
     legacyImportTarget = null;
+    const guard = capture();
     if (!journal) return { ok: false, reason: 'journal-unavailable' };
     const protection = await protectTransition();
+    if (!guard.isCurrent()) return { ok: false, reason: 'not-protected', blocked: 'superseded' };
     if (!protection.allowed) return { ok: false, reason: 'not-protected', blocked: protection.reason };
     const current = session;
     if (!current || !projectId || current.document.projectId !== projectId) return { ok: false, reason: 'no-document' };
@@ -1061,6 +1078,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const editorMarkdown = view?.readForNavigation();
     if (editorMarkdown !== undefined && editorMarkdown !== current.markdown) return { ok: false, reason: 'editor-not-synced' };
     legacyImportTarget = {
+      guard,
       projectId,
       documentId: current.document.id,
       revisionId: current.revision.id,
@@ -1087,6 +1105,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const current = session;
     if (
       !target ||
+      !target.guard.isCurrent() ||
       target.projectId !== expected.projectId ||
       target.documentId !== expected.documentId ||
       !current ||
@@ -1104,6 +1123,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     if (!requestExclusive('legacy-import', identity)) return { kind: 'changed-after-preview' };
     try {
       await view?.settle();
+      if (!target.guard.isCurrent()) return { kind: 'changed-after-preview' };
       const latest = session;
       const editorText = view?.readForNavigation();
       if (

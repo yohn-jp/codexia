@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
@@ -33,48 +33,69 @@ try {
   const manifest = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
   assert.equal(manifest.sourceSha, snapshot.sourceSha);
   assert.equal(manifest.evidence.productVerified, 'not-evaluated');
-  assert.ok(!Object.keys(manifest.outputs).some((path) => /^adapters\/|^features\//.test(path)));
+  assert.ok(!Object.keys(manifest.outputs).some(path => /^adapters\/|^features\//.test(path)));
   if (screenshots) await mkdir(screenshots, { recursive: true });
-  await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+  await new Promise(ready => server.listen(0, '127.0.0.1', ready));
   const origin = 'http://127.0.0.1:' + server.address().port;
   const pageUrl = origin + (site ? '/codexia/ux/' : '/');
-  const link = (platform, scenario, checkpoint = 'start', projection = 'expected') => pageUrl + '?' + new URLSearchParams({
-    sha: snapshot.sourceSha, projection, platform, scenario, checkpoint,
-  });
+  const link = (platform, scenario, checkpoint = 'start', projection = 'expected') =>
+    pageUrl +
+    '?' +
+    new URLSearchParams({
+      sha: snapshot.sourceSha,
+      projection,
+      platform,
+      scenario,
+      checkpoint,
+    });
   browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
   for (const width of [1440, 768, 390, 320]) {
     const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    await page.route('**/*', (route) => {
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => {
       if (new URL(route.request().url()).origin === origin) return route.continue();
       errors.push('External request: ' + route.request().url());
       return route.abort();
     });
     const stage = page.locator('.ux-stage');
-    const assertHeading = (name) => stage.getByRole('heading', { name, exact: true, level: 2 }).waitFor();
-    const button = (name) => stage.getByRole('button', { name, exact: true });
+    const assertHeading = name => stage.getByRole('heading', { name, exact: true, level: 2 }).waitFor();
+    const button = name => stage.getByRole('button', { name, exact: true });
     const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.goto(link('desktop', 'atlas-entry-01'));
     await assertHeading('Web /desktop/');
     assert.equal(await stage.locator('.ux-route-map').isVisible(), true, 'The transition overview is visible without opening a disclosure');
     assert.equal(await stage.locator('.ux-route-states > [aria-current="step"]').count(), 1);
     assert.match(await stage.locator('.ux-route-edges').first().innerText(), /APIと認証を照合/u);
-    assert.ok(await stage.locator('.ux-route-action').count() > 0, 'The transition graph exposes current evidenced edges as operation buttons');
+    assert.ok(
+      (await stage.locator('.ux-route-action').count()) > 0,
+      'The transition graph exposes current evidenced edges as operation buttons',
+    );
     if (width === 390) {
       const firstTransition = await stage.locator('.ux-route-action').first().boundingBox();
-      assert.ok(firstTransition && firstTransition.y + firstTransition.height <= 844,
-        'The first graph transition is visible in the initial 390×844 viewport');
+      assert.ok(
+        firstTransition && firstTransition.y + firstTransition.height <= 844,
+        'The first graph transition is visible in the initial 390×844 viewport',
+      );
     }
     const projectedEdge = stage.getByRole('button', { name: 'APIと認証を照合', exact: true });
     const edgeDescription = await projectedEdge.getAttribute('aria-describedby');
     assert.ok(edgeDescription.split(' ').length >= 2, 'The graph action describes its target and evidence');
     for (const id of edgeDescription.split(' ')) assert.equal(await page.locator('[id="' + id + '"]').count(), 1);
-    assert.match(await Promise.all(edgeDescription.split(' ').map((id) => page.locator('[id="' + id + '"]').innerText())).then((values) => values.join(' ')), /遷移先: APIと認証を照合/u);
-    const readability = await stage.evaluate((stage) => {
-      const luminance = (color) => {
-        const rgb = color.match(/[^(), ]+/g).slice(1, 4).map(Number).map((value) => value / 255);
-        const linear = rgb.map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    assert.match(
+      await Promise.all(edgeDescription.split(' ').map(id => page.locator('[id="' + id + '"]').innerText())).then(values =>
+        values.join(' '),
+      ),
+      /遷移先: APIと認証を照合/u,
+    );
+    const readability = await stage.evaluate(stage => {
+      const luminance = color => {
+        const rgb = color
+          .match(/[^(), ]+/g)
+          .slice(1, 4)
+          .map(Number)
+          .map(value => value / 255);
+        const linear = rgb.map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
         return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
       };
       const heading = stage.querySelector('[data-current-state]');
@@ -112,7 +133,7 @@ try {
     await button('System OAuth + PKCE').click();
     await assertHeading('System OAuth + PKCE');
     const inspector = page.locator('.ux-inspector');
-    if (await inspector.getAttribute('open') === null) await inspector.locator('summary').click();
+    if ((await inspector.getAttribute('open')) === null) await inspector.locator('summary').click();
     await page.getByRole('button', { name: '探索トレース', exact: true }).click();
     const dialog = page.getByRole('dialog');
     const trace = JSON.parse(await dialog.getByRole('textbox').inputValue());
@@ -140,7 +161,10 @@ try {
     const existing = snapshot.observed.scenarios.find(({ platforms }) => platforms.includes('desktop'));
     if (existing) {
       await page.goto(link('desktop', existing.id, 'start', 'observed'));
-      await stage.getByText(/実装投影/).first().waitFor();
+      await stage
+        .getByText(/実装投影/)
+        .first()
+        .waitFor();
       assert.equal(await stage.getAttribute('data-projection'), 'observed');
       if (screenshots) await page.screenshot({ path: join(screenshots, 'ux-observed-' + width + '.png') });
     }
@@ -159,7 +183,7 @@ try {
       await stage.getByRole('button', { name: /^xstate\.done\.actor/ }).click();
       await assertHeading('idle');
       const proof = page.locator('.ux-inspector');
-      if (await proof.getAttribute('open') === null) await proof.locator('summary').click();
+      if ((await proof.getAttribute('open')) === null) await proof.locator('summary').click();
       assert.match(await proof.innerText(), /synthetic-operation/);
     }
     if (Object.hasOwn(manifest.outputs, 'compare/browser.mjs')) {
@@ -183,7 +207,9 @@ try {
         }
         await panel.getByText('表示条件に該当する差分はありません。').waitFor();
         await panel.getByLabel('比較先 の snapshot.json').setInputFiles({
-          name: 'snapshot.json', mimeType: 'application/json', buffer: Buffer.from('{}'),
+          name: 'snapshot.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from('{}'),
         });
         await panel.getByText('比較元を利用できません。版、形式、ダイジェストを確認してください。').waitFor();
       }
@@ -192,12 +218,19 @@ try {
     await page.goto(link('desktop', 'atlas-entry-01', 'atlas-entry-01/SESSION'));
     await assertHeading('APIと認証を照合');
     const directInspector = page.locator('.ux-inspector');
-    if (await directInspector.getAttribute('open') === null) await directInspector.locator('summary').click();
+    if ((await directInspector.getAttribute('open')) === null) await directInspector.locator('summary').click();
     assert.equal((await page.locator('.ux-state').innerText()).includes('直接表示'), true);
     await page.goto(ios.replace(snapshot.sourceSha, '0'.repeat(40)));
     await page.getByText('この再現リンクは現在の版と一致しません。').waitFor();
     assert.equal(await stage.getAttribute('data-platform'), null);
-    assert.equal(await page.evaluate(() => fetch('https://example.invalid/').then(() => true).catch(() => false)), false);
+    assert.equal(
+      await page.evaluate(() =>
+        fetch('https://example.invalid/')
+          .then(() => true)
+          .catch(() => false),
+      ),
+      false,
+    );
     assert.deepEqual(errors, []);
     await page.close();
     console.log('Projection UX Chromium proof passed at ' + width + 'px');

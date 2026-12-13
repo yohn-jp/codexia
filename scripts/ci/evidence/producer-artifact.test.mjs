@@ -16,12 +16,35 @@ const rejectsWith = message => error => error.message.split('\n')[0] === message
 
 function fixture(change = {}) {
   const identity = { id: 9, full_name: repository, owner: { id: 10 } };
-  const run = { id: runId, head_sha: sourceSha, event: 'push', path: '.github/workflows/verify.yml', run_attempt: 1,
-    repository: identity, head_repository: identity };
-  const job = { id: 1, name: 'build-core', run_id: runId, head_sha: sourceSha, run_attempt: 1, status: 'completed',
-    conclusion: 'success', started_at: '2026-11-16T12:53:24Z', completed_at: '2026-11-16T12:54:14Z' };
-  const artifact = { id: 77, name: 'ci-profile-core', created_at: '2026-11-16T12:54:00Z', expired: false, digest,
-    size_in_bytes: bytes.length, workflow_run: { id: runId, head_sha: sourceSha, repository_id: 9, head_repository_id: 9 } };
+  const run = {
+    id: runId,
+    head_sha: sourceSha,
+    event: 'push',
+    path: '.github/workflows/verify.yml',
+    run_attempt: 1,
+    repository: identity,
+    head_repository: identity,
+  };
+  const job = {
+    id: 1,
+    name: 'build-core',
+    run_id: runId,
+    head_sha: sourceSha,
+    run_attempt: 1,
+    status: 'completed',
+    conclusion: 'success',
+    started_at: '2026-11-16T12:53:24Z',
+    completed_at: '2026-11-16T12:54:14Z',
+  };
+  const artifact = {
+    id: 77,
+    name: 'ci-profile-core',
+    created_at: '2026-11-16T12:54:00Z',
+    expired: false,
+    digest,
+    size_in_bytes: bytes.length,
+    workflow_run: { id: runId, head_sha: sourceSha, repository_id: 9, head_repository_id: 9 },
+  };
   const state = { run, jobs: [job], artifacts: [artifact] };
   change(state);
   return state;
@@ -51,8 +74,16 @@ test('latest producer artifact is fetched only for the exact run, repository, ev
     Object.assign(process.env, environment, env);
     globalThis.fetch = respond(fixture(change), []);
     try {
-      return await fetchLatestProducerArtifact({ plan, runId, repository, token: 'token', producerJob: 'build-core',
-        artifactName: 'ci-profile-core', expectedRunAttempt: 1, ...options });
+      return await fetchLatestProducerArtifact({
+        plan,
+        runId,
+        repository,
+        token: 'token',
+        producerJob: 'build-core',
+        artifactName: 'ci-profile-core',
+        expectedRunAttempt: 1,
+        ...options,
+      });
     } finally {
       globalThis.fetch = originalFetch;
       for (const key of Object.keys(process.env)) if (!(key in originalEnvironment)) delete process.env[key];
@@ -67,15 +98,70 @@ test('latest producer artifact is fetched only for the exact run, repository, ev
     ['malformed run ID', { options: { runId: 'abc' } }, error => /^The input did not match the regular expression/u.test(error.message)],
     ['repository', { options: { repository: 'yohn-jp/other-codexia' } }, rejectsWith('Artifact producer repository mismatch')],
     ['token', { options: { token: '' } }, rejectsWith('Artifact read token required')],
-    ['run repository', { change: state => { state.run.repository = { ...state.run.repository, id: 99 }; } }, rejectsWith('Artifact producer repository mismatch')],
-    ['run source repository', { change: state => { state.run.head_repository = { ...state.run.head_repository, id: 99 }; } },
-      rejectsWith('Artifact producer repository mismatch')],
-    ['run event', { change: state => { state.run.event = 'pull_request'; } }, rejectsWith('Artifact producer event mismatch')],
-    ['run workflow', { change: state => { state.run.path = '.github/workflows/other.yml'; } }, rejectsWith('Artifact producer workflow mismatch')],
-    ['run ID', { change: state => { state.run.id = runId + 1; } }, rejectsWith('Producer run mismatch')],
-    ['run source', { change: state => { state.run.head_sha = 'b'.repeat(40); } }, rejectsWith('Producer source mismatch')],
+    [
+      'run repository',
+      {
+        change: state => {
+          state.run.repository = { ...state.run.repository, id: 99 };
+        },
+      },
+      rejectsWith('Artifact producer repository mismatch'),
+    ],
+    [
+      'run source repository',
+      {
+        change: state => {
+          state.run.head_repository = { ...state.run.head_repository, id: 99 };
+        },
+      },
+      rejectsWith('Artifact producer repository mismatch'),
+    ],
+    [
+      'run event',
+      {
+        change: state => {
+          state.run.event = 'pull_request';
+        },
+      },
+      rejectsWith('Artifact producer event mismatch'),
+    ],
+    [
+      'run workflow',
+      {
+        change: state => {
+          state.run.path = '.github/workflows/other.yml';
+        },
+      },
+      rejectsWith('Artifact producer workflow mismatch'),
+    ],
+    [
+      'run ID',
+      {
+        change: state => {
+          state.run.id = runId + 1;
+        },
+      },
+      rejectsWith('Producer run mismatch'),
+    ],
+    [
+      'run source',
+      {
+        change: state => {
+          state.run.head_sha = 'b'.repeat(40);
+        },
+      },
+      rejectsWith('Producer source mismatch'),
+    ],
     ['run attempt', { options: { expectedRunAttempt: 2 } }, rejectsWith('Producer workflow run attempt mismatch')],
-    ['job attempt', { change: state => { state.jobs[0].run_attempt = 0; } }, rejectsWith('Invalid producer attempt')],
+    [
+      'job attempt',
+      {
+        change: state => {
+          state.jobs[0].run_attempt = 0;
+        },
+      },
+      rejectsWith('Invalid producer attempt'),
+    ],
   ];
   for (const [label, options, expected] of cases) await assert.rejects(run(options), expected, label);
 });

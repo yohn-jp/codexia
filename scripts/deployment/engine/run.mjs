@@ -2,18 +2,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { admitCertifiedDeployment } from './admission.mjs';
-import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
-import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from './backend-admission.mjs';
-import { withHostLock } from './lock.mjs';
-import { StateUnknown, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
-import { changeInfrastructure, withPrivateDirectory } from './tofu.mjs';
 import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { planFromObservations, publicFrontendEvidence, r4PublicationReady } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
+import { admitCertifiedDeployment } from './admission.mjs';
+import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
+import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from './backend-admission.mjs';
+import { withHostLock } from './lock.mjs';
+import { reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
+import { changeInfrastructure, withPrivateDirectory } from './tofu.mjs';
 
-const activationModes = Object.freeze({ activation: admitBackendActivation, adoption: admitBackendAdoption, recovery: admitBackendRecovery });
+const activationModes = Object.freeze({
+  activation: admitBackendActivation,
+  adoption: admitBackendAdoption,
+  recovery: admitBackendRecovery,
+});
 const axisUnknown = (state, axes) => axes.some(axis => state[axis] === 'unknown');
 const secretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'];
 
@@ -34,10 +38,14 @@ export const PHASE_CHANGES = Object.freeze({
 });
 
 export class UnexpectedChange extends Error {
-  constructor(phase) { super(`The observation after ${phase} contains a change that ${phase} does not own`); }
+  constructor(phase) {
+    super(`The observation after ${phase} contains a change that ${phase} does not own`);
+  }
 }
 class ExternalChange extends Error {
-  constructor() { super('The observed state differs from the last verified checkpoint: another operation changed it'); }
+  constructor() {
+    super('The observed state differs from the last verified checkpoint: another operation changed it');
+  }
 }
 
 const retained = ({ observation, host }, phase) => {
@@ -49,14 +57,21 @@ const retained = ({ observation, host }, phase) => {
   // the full topology; during this comparison, retain every other infrastructure fact, including the gate unit identity.
   if (owned.state.includes('B')) {
     const topology = host.topology ?? {};
-    retainedBinding.infrastructureSha256 = digestEvidence({ ...topology,
+    retainedBinding.infrastructureSha256 = digestEvidence({
+      ...topology,
       containers: drop(topology.containers ?? {}, ['codexia-api']),
       containerHashes: drop(topology.containerHashes ?? {}, ['codexia-api']),
       systemUnits: drop(topology.systemUnits ?? {}, ['gateState']),
     });
   }
-  return JSON.stringify({ ...observation, observedAt: null, changeAxes: null, frontendAdmission: null,
-    state: drop(state, owned.state), binding: retainedBinding });
+  return JSON.stringify({
+    ...observation,
+    observedAt: null,
+    changeAxes: null,
+    frontendAdmission: null,
+    state: drop(state, owned.state),
+    binding: retainedBinding,
+  });
 };
 
 /**
@@ -86,8 +101,15 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   if (mode === 'bootstrap') {
     const route = input.bootstrapMode ?? 'bootstrap';
     const r5Phase = { 'publish-frontend': 'frontend', 'owner-setup': 'owner-setup', 'prepare-activation': 'prepare-activation' };
-    assert.ok(route === 'bootstrap' || Object.hasOwn(r5Phase, route), 'The engine runs only the R4 bootstrap and the R5 initial Frontend publication, owner setup and activation preparation');
-    if (route === 'bootstrap') assert.ok(!phases.includes('frontend') && !phases.includes('owner-setup') && !phases.includes('prepare-activation'), 'The initial Frontend publication, owner setup and activation preparation need their own R5 plans and owner-enrollment approvals');
+    assert.ok(
+      route === 'bootstrap' || Object.hasOwn(r5Phase, route),
+      'The engine runs only the R4 bootstrap and the R5 initial Frontend publication, owner setup and activation preparation',
+    );
+    if (route === 'bootstrap')
+      assert.ok(
+        !phases.includes('frontend') && !phases.includes('owner-setup') && !phases.includes('prepare-activation'),
+        'The initial Frontend publication, owner setup and activation preparation need their own R5 plans and owner-enrollment approvals',
+      );
     else assert.deepEqual(phases, [r5Phase[route]], 'Each R5 operation runs only its own phase');
   }
   const target = admitted.target;
@@ -100,9 +122,18 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const observeState = async ({ skipSchemaPlan = false } = {}) => {
     const observation = await ports.observe({ skipSchemaPlan });
     const now = clock();
-    const result = planFromObservations({ ...observation, candidateBackend: admitted.certificate, candidateFrontend,
-      authSchemas: input.authSchemas, priorBackend: input.priorBackend ?? null, intent: input.intent,
-      window: input.window ?? null, preservationReceipt: input.preservationReceipt ?? null, now, context: target });
+    const result = planFromObservations({
+      ...observation,
+      candidateBackend: admitted.certificate,
+      candidateFrontend,
+      authSchemas: input.authSchemas,
+      priorBackend: input.priorBackend ?? null,
+      intent: input.intent,
+      window: input.window ?? null,
+      preservationReceipt: input.preservationReceipt ?? null,
+      now,
+      context: target,
+    });
     return { ...observation, plan: result.plan, observation: result.plan.observation, state: result.plan.observation.state, now };
   };
 
@@ -127,18 +158,32 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'Owner setup must use the certified installation image');
         ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin);
         if (route !== 'prepare-activation' && fresh.state.B === 'absent') {
-          assert.ok(r4PublicationReady(fresh.host, fresh.edge), 'Initial publication requires the verified closed gate and protected ingress');
+          assert.ok(
+            r4PublicationReady(fresh.host, fresh.edge),
+            'Initial publication requires the verified closed gate and protected ingress',
+          );
         }
         // Owner setup opens enrollment only behind the certified canonical Frontend that the earlier R5 operation published.
         if (route !== 'publish-frontend') assertInitialFrontendReady(fresh.edge, candidateFrontend.identity);
       }
-      const admission = admitBootstrap({ mode: route, plan: approved.plan, planSha256: approved.planSha256,
-        current: fresh.plan, topology: fresh.host.topology, initializeDatabase: input.initializeDatabase === true,
-        resumeAuthOnly: input.resumeAuthOnly === true, now: fresh.now });
+      const admission = admitBootstrap({
+        mode: route,
+        plan: approved.plan,
+        planSha256: approved.planSha256,
+        current: fresh.plan,
+        topology: fresh.host.topology,
+        initializeDatabase: input.initializeDatabase === true,
+        resumeAuthOnly: input.resumeAuthOnly === true,
+        now: fresh.now,
+      });
       return { ...fresh, admission };
     }
     if (mode === 'activation') {
-      assert.equal(fresh.host.database?.setupImage, admitted.certificate.image, 'First activation must use the certified owner setup image');
+      assert.equal(
+        fresh.host.database?.setupImage,
+        admitted.certificate.image,
+        'First activation must use the certified owner setup image',
+      );
       assert.equal(fresh.host.topology?.systemUnits?.gateState, 'closed', 'First activation requires the verified closed publication gate');
     }
     const evidence = activationModes[mode]({ deployment: approved, current: fresh.plan, host: fresh.host, flags, now: fresh.now });
@@ -173,15 +218,21 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     }
     if (phase === 'frontend') {
       if (axisUnknown(state, ['F'])) return 'unknown';
-      return state.F === 'compatible' && edge?.frontend && isDeepStrictEqual(publicFrontendEvidence(edge.frontend), publicFrontendEvidence(candidateFrontend.identity))
-        ? 'converged' : 'pending';
+      return state.F === 'compatible' &&
+        edge?.frontend &&
+        isDeepStrictEqual(publicFrontendEvidence(edge.frontend), publicFrontendEvidence(candidateFrontend.identity))
+        ? 'converged'
+        : 'pending';
     }
     if (phase === 'owner-setup') {
       if (axisUnknown(state, ['A', 'B'])) return 'unknown';
       // Converged once the first-owner grant exists, is held only as the encrypted handoff for the named recipient and the
       // setup-only API is the one running (the host's own observation of the grant and handoff, never a log line).
       const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
-      const issued = checkpoint?.encryptedHandoffPresent === true && checkpoint.pendingHandoff === false && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
+      const issued =
+        checkpoint?.encryptedHandoffPresent === true &&
+        checkpoint.pendingHandoff === false &&
+        /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
       if (state.A === 'pending' && state.B === 'setup' && issued) return gate === 'open' ? 'converged' : 'unknown';
       return 'pending';
     }
@@ -217,28 +268,31 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     const after = await observeState();
     if (retained(before, phase) !== retained(after, phase)) throw new UnexpectedChange(phase);
     // OpenTofu's own transaction already re-planned to no difference; the other phases have an observable condition.
-    if (phase !== 'cloudflare' && phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
+    if (phase !== 'cloudflare' && phaseState(phase, after) !== 'converged')
+      throw new StateUnknown(`${phase} did not reach its expected state`);
     checkpoint = JSON.stringify({ ...after.observation, observedAt: null });
     completed.add(phase);
   };
 
-  const runAnsible = (stage, vars, lock) => withPrivateDirectory('codexia-ansible-', async directory => {
-    const extraVarsFile = path.join(directory, 'vars.json');
-    // The engine owns the host lock for this run: nested Ansible tasks verify this holder and never take a second lock.
-    const held = lock ? { codexia_host_lock_holder_pid: process.pid } : {};
-    fs.writeFileSync(extraVarsFile, JSON.stringify({ ...vars, ...held }), { mode: 0o600, flag: 'wx' });
-    await ports.ansible.run(stage, { target, extraVarsFile }, lock);
-  });
+  const runAnsible = (stage, vars, lock) =>
+    withPrivateDirectory('codexia-ansible-', async directory => {
+      const extraVarsFile = path.join(directory, 'vars.json');
+      // The engine owns the host lock for this run: nested Ansible tasks verify this holder and never take a second lock.
+      const held = lock ? { codexia_host_lock_holder_pid: process.pid } : {};
+      fs.writeFileSync(extraVarsFile, JSON.stringify({ ...vars, ...held }), { mode: 0o600, flag: 'wx' });
+      await ports.ansible.run(stage, { target, extraVarsFile }, lock);
+    });
 
   // One host-lock transaction: re-observe and re-admit under the lock, change, observe again, verify, checkpoint.
-  const transaction = (phase, mutate) => () => withHostLock(owned, async lock => {
-    const fresh = await preflight();
-    const verdict = phaseState(phase, fresh);
-    if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown under the host lock`);
-    if (verdict === 'converged') throw new ExternalChange();
-    await mutate({ lock, fresh });
-    await settle(phase, fresh);
-  });
+  const transaction = (phase, mutate) => () =>
+    withHostLock(owned, async lock => {
+      const fresh = await preflight();
+      const verdict = phaseState(phase, fresh);
+      if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown under the host lock`);
+      if (verdict === 'converged') throw new ExternalChange();
+      await mutate({ lock, fresh });
+      await settle(phase, fresh);
+    });
 
   const errors = {};
   const failures = {};
@@ -246,89 +300,156 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   // phase runner's "after" query consumes that proof without executing another native plan.
   const observedPhase = (phase, kind, read) =>
     kind === 'after' ? Promise.resolve(completed.has(phase) ? 'converged' : 'unknown') : read();
-  const results = await runPhases(phases, {
-    'host-config': {
-      observe: kind => observedPhase('host-config', kind, () => look('host-config')),
-      apply: transaction('host-config', ({ lock, fresh }) => runAnsible('bootstrap',
-        bootstrapAnsibleVariables({ admission: fresh.admission, image: admitted.certificate.image, host: fresh.host, plan: fresh.plan, candidateFrontend, edge: fresh.edge }), lock)),
-    },
-    cloudflare: {
-      observe: kind => observedPhase('cloudflare', kind, async () => (await look('cloudflare')) === 'unknown' ? 'unknown' : 'pending'),
-      apply: transaction('cloudflare', async ({ lock }) => {
-        const result = await changeInfrastructure(lock, request.infrastructure.config, request.infrastructure.change);
-        assert.ok(['NOOP', 'APPLIED'].includes(result.status), 'The infrastructure change did not converge');
-      }),
-    },
-    frontend: {
-      observe: kind => observedPhase('frontend', kind, () => look('frontend')),
-      apply: transaction('frontend', ({ lock }) => ports.publishFrontend({ admitted, lock })),
-    },
-    'owner-setup': {
-      observe: kind => observedPhase('owner-setup', kind, () => look('owner-setup')),
-      apply: transaction('owner-setup', ({ lock, fresh }) => withPrivateDirectory('codexia-owner-setup-', async directory => {
-        const extraVarsFile = path.join(directory, 'vars.json');
-        assert.match(request.ownerSetup?.ageRecipient ?? '', /^age1[0-9a-z]+$/u, 'The Owner handoff recipient (age public key) is required');
-        // Same inputs as the protected Actions `owner-setup` operation: exact-plan checkpoint, secret identities and the certified
-        // iOS owner client contract. Only the encrypted handoff for the named recipient is produced; the grant never reaches Ansible.
-        fs.writeFileSync(extraVarsFile, JSON.stringify({
-          codexia_owner_setup_operation: 'owner-setup', codexia_owner_setup_approved: true, codexia_owner_setup_edge_approved: true,
-          codexia_owner_setup_age_recipient: request.ownerSetup.ageRecipient, codexia_auth_bootstrap_image: admitted.certificate.image,
-          codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
-          codexia_expected_owner_setup_checkpoint: { ...fresh.host.database.ownerSetupCheckpoint, settingsSha256: fresh.host.database.settingsSha256 ?? null },
-          ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
-          codexia_host_lock_holder_pid: process.pid,
-        }), { mode: 0o600, flag: 'wx' });
-        await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
-      })),
-    },
-    'prepare-activation': {
-      observe: kind => observedPhase('prepare-activation', kind, () => look('prepare-activation')),
-      // The existing canonical `--prepare-activation` operation (the same playbook the protected Actions mode runs). It never
-      // issues a grant: the enrolled owner and the approved OAuth clients are verified, the setup-only writer is closed and the
-      // owner subject is fixed. The exact-plan checkpoint and secret identities bind it to the state the operator reviewed.
-      apply: transaction('prepare-activation', ({ lock, fresh }) => withPrivateDirectory('codexia-prepare-activation-', async directory => {
-        const extraVarsFile = path.join(directory, 'vars.json');
-        fs.writeFileSync(extraVarsFile, JSON.stringify({
-          codexia_owner_setup_operation: 'prepare-activation', codexia_owner_setup_approved: true, codexia_owner_setup_edge_approved: false,
-          codexia_auth_bootstrap_image: admitted.certificate.image,
-          codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
-          codexia_expected_owner_setup_checkpoint: { ...fresh.host.database.ownerSetupCheckpoint, settingsSha256: fresh.host.database.settingsSha256 ?? null },
-          ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
-          codexia_host_lock_holder_pid: process.pid,
-        }), { mode: 0o600, flag: 'wx' });
-        await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
-      })),
-    },
-    backend: {
-      observe: kind => observedPhase('backend', kind, () => look('backend')),
-      apply: async () => {
-        // lifecycle.mjs owns the deploy lock. Everything it can re-verify under that lock is handed over (the approved
-        // prior release and the mode-specific activation evidence); the rest is re-checked just before and verified after.
-        const settled = await reconcileLifecycle({ journalPresent: await ports.lifecycle.journalPresent(), recover: ports.lifecycle.recover,
-          observeRelease: ports.lifecycle.observeRelease, previousRelease: request.previousRelease ?? null, targetRelease: admitted.certificate.image });
-        const fresh = await preflight();
-        const verdict = phaseState('backend', fresh);
-        if (verdict === 'unknown') throw new StateUnknown('backend state is unknown');
-        if (verdict === 'converged' && settled === 'converged') throw new ExternalChange();
-        const held = fresh.host.backend?.state === 'held' ? fresh.host.transaction?.schemaChange ?? null : null;
-        const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : held ? held.priorImage : '';
-        await withPrivateDirectory('codexia-certificate-', async directory => {
-          const certificateFile = path.join(directory, 'certificate.json');
-          fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
-          await runAnsible('deploy', deployAnsibleVariables({ admitted, certificateFile, flags: input.flags, evidence: fresh.evidence,
-            deployedUiEpoch: admitted.deployedUiEpoch, priorImage,
-            schemaPlan: fresh.host.database?.schemaPlan ?? null, heldSchemaChange: held,
-            schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change') }), null);
-        });
-        await settle('backend', fresh);
+  const results = await runPhases(
+    phases,
+    {
+      'host-config': {
+        observe: kind => observedPhase('host-config', kind, () => look('host-config')),
+        apply: transaction('host-config', ({ lock, fresh }) =>
+          runAnsible(
+            'bootstrap',
+            bootstrapAnsibleVariables({
+              admission: fresh.admission,
+              image: admitted.certificate.image,
+              host: fresh.host,
+              plan: fresh.plan,
+              candidateFrontend,
+              edge: fresh.edge,
+            }),
+            lock,
+          ),
+        ),
+      },
+      cloudflare: {
+        observe: kind => observedPhase('cloudflare', kind, async () => ((await look('cloudflare')) === 'unknown' ? 'unknown' : 'pending')),
+        apply: transaction('cloudflare', async ({ lock }) => {
+          const result = await changeInfrastructure(lock, request.infrastructure.config, request.infrastructure.change);
+          assert.ok(['NOOP', 'APPLIED'].includes(result.status), 'The infrastructure change did not converge');
+        }),
+      },
+      frontend: {
+        observe: kind => observedPhase('frontend', kind, () => look('frontend')),
+        apply: transaction('frontend', ({ lock }) => ports.publishFrontend({ admitted, lock })),
+      },
+      'owner-setup': {
+        observe: kind => observedPhase('owner-setup', kind, () => look('owner-setup')),
+        apply: transaction('owner-setup', ({ lock, fresh }) =>
+          withPrivateDirectory('codexia-owner-setup-', async directory => {
+            const extraVarsFile = path.join(directory, 'vars.json');
+            assert.match(
+              request.ownerSetup?.ageRecipient ?? '',
+              /^age1[0-9a-z]+$/u,
+              'The Owner handoff recipient (age public key) is required',
+            );
+            // Same inputs as the protected Actions `owner-setup` operation: exact-plan checkpoint, secret identities and the certified
+            // iOS owner client contract. Only the encrypted handoff for the named recipient is produced; the grant never reaches Ansible.
+            fs.writeFileSync(
+              extraVarsFile,
+              JSON.stringify({
+                codexia_owner_setup_operation: 'owner-setup',
+                codexia_owner_setup_approved: true,
+                codexia_owner_setup_edge_approved: true,
+                codexia_owner_setup_age_recipient: request.ownerSetup.ageRecipient,
+                codexia_auth_bootstrap_image: admitted.certificate.image,
+                codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
+                codexia_expected_owner_setup_checkpoint: {
+                  ...fresh.host.database.ownerSetupCheckpoint,
+                  settingsSha256: fresh.host.database.settingsSha256 ?? null,
+                },
+                ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
+                codexia_host_lock_holder_pid: process.pid,
+              }),
+              { mode: 0o600, flag: 'wx' },
+            );
+            await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
+          }),
+        ),
+      },
+      'prepare-activation': {
+        observe: kind => observedPhase('prepare-activation', kind, () => look('prepare-activation')),
+        // The existing canonical `--prepare-activation` operation (the same playbook the protected Actions mode runs). It never
+        // issues a grant: the enrolled owner and the approved OAuth clients are verified, the setup-only writer is closed and the
+        // owner subject is fixed. The exact-plan checkpoint and secret identities bind it to the state the operator reviewed.
+        apply: transaction('prepare-activation', ({ lock, fresh }) =>
+          withPrivateDirectory('codexia-prepare-activation-', async directory => {
+            const extraVarsFile = path.join(directory, 'vars.json');
+            fs.writeFileSync(
+              extraVarsFile,
+              JSON.stringify({
+                codexia_owner_setup_operation: 'prepare-activation',
+                codexia_owner_setup_approved: true,
+                codexia_owner_setup_edge_approved: false,
+                codexia_auth_bootstrap_image: admitted.certificate.image,
+                codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
+                codexia_expected_owner_setup_checkpoint: {
+                  ...fresh.host.database.ownerSetupCheckpoint,
+                  settingsSha256: fresh.host.database.settingsSha256 ?? null,
+                },
+                ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
+                codexia_host_lock_holder_pid: process.pid,
+              }),
+              { mode: 0o600, flag: 'wx' },
+            );
+            await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
+          }),
+        ),
+      },
+      backend: {
+        observe: kind => observedPhase('backend', kind, () => look('backend')),
+        apply: async () => {
+          // lifecycle.mjs owns the deploy lock. Everything it can re-verify under that lock is handed over (the approved
+          // prior release and the mode-specific activation evidence); the rest is re-checked just before and verified after.
+          const settled = await reconcileLifecycle({
+            journalPresent: await ports.lifecycle.journalPresent(),
+            recover: ports.lifecycle.recover,
+            observeRelease: ports.lifecycle.observeRelease,
+            previousRelease: request.previousRelease ?? null,
+            targetRelease: admitted.certificate.image,
+          });
+          const fresh = await preflight();
+          const verdict = phaseState('backend', fresh);
+          if (verdict === 'unknown') throw new StateUnknown('backend state is unknown');
+          if (verdict === 'converged' && settled === 'converged') throw new ExternalChange();
+          const held = fresh.host.backend?.state === 'held' ? (fresh.host.transaction?.schemaChange ?? null) : null;
+          const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : held ? held.priorImage : '';
+          await withPrivateDirectory('codexia-certificate-', async directory => {
+            const certificateFile = path.join(directory, 'certificate.json');
+            fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
+            await runAnsible(
+              'deploy',
+              deployAnsibleVariables({
+                admitted,
+                certificateFile,
+                flags: input.flags,
+                evidence: fresh.evidence,
+                deployedUiEpoch: admitted.deployedUiEpoch,
+                priorImage,
+                schemaPlan: fresh.host.database?.schemaPlan ?? null,
+                heldSchemaChange: held,
+                schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change'),
+              }),
+              null,
+            );
+          });
+          await settle('backend', fresh);
+        },
       },
     },
-  }, (phase, error) => {
-    errors[phase] = error?.message ?? String(error);
-    // Only stable, non-secret failure facts leave the engine: the reason code and the failing Ansible task.
-    failures[phase] = { code: typeof error?.code === 'string' ? error.code : null, task: typeof error?.task === 'string' ? error.task : null,
-      diagnostic: error?.diagnostic && typeof error.diagnostic === 'object' ? error.diagnostic : null };
-  });
+    (phase, error) => {
+      errors[phase] = error?.message ?? String(error);
+      // Only stable, non-secret failure facts leave the engine: the reason code and the failing Ansible task.
+      failures[phase] = {
+        code: typeof error?.code === 'string' ? error.code : null,
+        task: typeof error?.task === 'string' ? error.task : null,
+        diagnostic: error?.diagnostic && typeof error.diagnostic === 'object' ? error.diagnostic : null,
+      };
+    },
+  );
   const verified = phases.every(phase => results[phase] === 'VERIFIED');
-  return { verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN', phases: results, errors, failures };
+  return {
+    verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN',
+    phases: results,
+    errors,
+    failures,
+  };
 }

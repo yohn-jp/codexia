@@ -1,4 +1,5 @@
 (() => {
+  // biome-ignore lint/suspicious/noRedundantUseStrict: The generated pages load this as a classic script, not an ES module.
   'use strict';
   const button = document.querySelector('.cx-pages-menu-button');
   const navigation = document.querySelector('.cx-pages-navigation');
@@ -24,8 +25,11 @@
   const revealHashTarget = () => {
     if (!window.location.hash) return;
     let id;
-    try { id = decodeURIComponent(window.location.hash.slice(1)); }
-    catch { return; }
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return;
+    }
     const target = document.getElementById(id);
     if (!target) return;
     let current = target;

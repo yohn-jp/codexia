@@ -3,9 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import {
-  assertCreatesObservedAbsent, assertObservationTarget, assertStateBoundToObservation,
-} from '../engine/tofu.mjs';
+import { assertCreatesObservedAbsent, assertObservationTarget, assertStateBoundToObservation } from '../engine/tofu.mjs';
 import { createCloudflareObserver, importIdsFor, loadContract, plannedImports } from './cloudflare-observer.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
@@ -22,8 +20,16 @@ const PRODUCT = 'codexia.example.com';
 const MANAGEMENT = 'ssh.example.com';
 const REPO = 42;
 const TOKEN = 't'.repeat(40);
-const base = { repository_id: REPO, product_hostname: PRODUCT, management_hostname: MANAGEMENT, author_policy_id: AUTHOR,
-  tunnel_name: 'codexia', worker_name: 'codexia-frontend', service_token_purposes: [], public_protocol_enabled: false };
+const base = {
+  repository_id: REPO,
+  product_hostname: PRODUCT,
+  management_hostname: MANAGEMENT,
+  author_policy_id: AUTHOR,
+  tunnel_name: 'codexia',
+  worker_name: 'codexia-frontend',
+  service_token_purposes: [],
+  public_protocol_enabled: false,
+};
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const envelope = (result, extra = {}) => ({ success: true, errors: [], messages: [], result, ...extra });
@@ -33,16 +39,27 @@ function world(overrides = {}) {
   const probes = readJson('identity-probes');
   const publics = readJson('public-protocol-paths');
   const ui = readJson('ui-routes');
-  const apps = [{ id: 'app-product', domain: PRODUCT, type: 'self_hosted' }, { id: 'app-management', domain: MANAGEMENT, type: 'self_hosted' }];
-  for (const key of Object.keys(probes)) apps.push({ id: `app-probe-${key}`, domain: `${PRODUCT}${probes[key].path}`, type: 'self_hosted' });
-  for (const key of Object.keys(publics)) apps.push({ id: `app-public-${key}`, domain: `${PRODUCT}${publics[key].path}`, type: 'self_hosted' });
-  const routes = [...ui.routes.map(p => ({ script: 'codexia-frontend', pattern: `${PRODUCT}${p}` })),
-    ...ui.originRoutes.map(p => ({ script: null, pattern: `${PRODUCT}${p}` }))].map((r, i) => ({ id: `route-${i}`, ...r }));
+  const apps = [
+    { id: 'app-product', domain: PRODUCT, type: 'self_hosted' },
+    { id: 'app-management', domain: MANAGEMENT, type: 'self_hosted' },
+  ];
+  for (const key of Object.keys(probes))
+    apps.push({ id: `app-probe-${key}`, domain: `${PRODUCT}${probes[key].path}`, type: 'self_hosted' });
+  for (const key of Object.keys(publics))
+    apps.push({ id: `app-public-${key}`, domain: `${PRODUCT}${publics[key].path}`, type: 'self_hosted' });
+  const routes = [
+    ...ui.routes.map(p => ({ script: 'codexia-frontend', pattern: `${PRODUCT}${p}` })),
+    ...ui.originRoutes.map(p => ({ script: null, pattern: `${PRODUCT}${p}` })),
+  ].map((r, i) => ({ id: `route-${i}`, ...r }));
   const data = {
     tunnels: [{ id: TUNNEL, name: 'codexia', config_src: 'cloudflare', deleted_at: null }],
     tags: [{ name: `codexia-${REPO}` }],
-    policies: [{ id: 'pol-probe', name: `Codexia ${REPO} identity-probe` }, { id: 'pol-ssh', name: `Codexia SSH (${REPO})` },
-      { id: 'pol-public', name: `Codexia ${REPO} public-protocol` }, { id: AUTHOR, name: 'Shared author policy' }],
+    policies: [
+      { id: 'pol-probe', name: `Codexia ${REPO} identity-probe` },
+      { id: 'pol-ssh', name: `Codexia SSH (${REPO})` },
+      { id: 'pol-public', name: `Codexia ${REPO} public-protocol` },
+      { id: AUTHOR, name: 'Shared author policy' },
+    ],
     apps,
     workers: [{ id: 'worker-1', name: 'codexia-frontend', subdomain: { enabled: false, previews_enabled: false } }],
     routes,
@@ -89,15 +106,22 @@ function fakeApi(data, { status = {}, network = new Set(), pageSize } = {}) {
   return { fetch, calls };
 }
 
-const observer = (api, variables = {}, extra = {}) => createCloudflareObserver({
-  token: TOKEN, fetch: api.fetch, hcl: { directory: hclDirectory }, variables: { ...base, ...variables }, ...extra,
-});
+const observer = (api, variables = {}, extra = {}) =>
+  createCloudflareObserver({
+    token: TOKEN,
+    fetch: api.fetch,
+    hcl: { directory: hclDirectory },
+    variables: { ...base, ...variables },
+    ...extra,
+  });
 const target = { accountId: ACCOUNT, zoneId: ZONE };
 
 describe('observation of a complete, correctly owned world', () => {
   test('every contracted resource is existing with its real identifier, nothing is absent, and no address is reported twice', async () => {
     const data = world();
-    data.routes.unshift(...Array.from({ length: 50 }, (_, i) => ({ id: `foreign-route-${i}`, pattern: `other-${i}.example.com/*`, script: 'other-worker' })));
+    data.routes.unshift(
+      ...Array.from({ length: 50 }, (_, i) => ({ id: `foreign-route-${i}`, pattern: `other-${i}.example.com/*`, script: 'other-worker' })),
+    );
     const api = fakeApi(data);
     const observation = await observer(api).observe(target);
     assert.equal(api.calls.filter(call => new URL(call.url).pathname.endsWith('/workers/routes')).length, 1);
@@ -116,11 +140,23 @@ describe('observation of a complete, correctly owned world', () => {
   test('the observation satisfies the State and creation bindings of the engine', async () => {
     const observation = await observer(fakeApi(world())).observe(target);
     assertObservationTarget({ approvedTarget: { accountId: ACCOUNT, zoneId: ZONE }, observation });
-    const state = { serial: 3, resources: Object.entries(observation.existing).map(([address, id]) => {
-      const match = /^([a-z0-9_]+)\.([A-Za-z0-9_-]+)(?:\["(.*)"\]|\[(\d+)\])?$/u.exec(address);
-      return { mode: 'managed', type: match[1], name: match[2],
-        instances: [{ attributes: { id }, ...(match[3] !== undefined ? { index_key: match[3] } : match[4] !== undefined ? { index_key: Number(match[4]) } : {}) }] };
-    }) };
+    const state = {
+      serial: 3,
+      resources: Object.entries(observation.existing).map(([address, id]) => {
+        const match = /^([a-z0-9_]+)\.([A-Za-z0-9_-]+)(?:\["(.*)"\]|\[(\d+)\])?$/u.exec(address);
+        return {
+          mode: 'managed',
+          type: match[1],
+          name: match[2],
+          instances: [
+            {
+              attributes: { id },
+              ...(match[3] !== undefined ? { index_key: match[3] } : match[4] !== undefined ? { index_key: Number(match[4]) } : {}),
+            },
+          ],
+        };
+      }),
+    };
     assertStateBoundToObservation({ state, observation });
     assertCreatesObservedAbsent({ allowCreate: new Set(), observation });
     assert.deepEqual(plannedImports({ observation, state }), []);
@@ -169,7 +205,10 @@ describe('absence is reported only from a complete, consistent observation', () 
     const observation = await observer(fakeApi(world())).observe(target);
     const imports = plannedImports({ observation, state: null });
     assert.equal(imports.length, Object.keys(observation.existing).length);
-    assert.deepEqual(imports.find(item => item.address === 'cloudflare_worker.frontend'), { address: 'cloudflare_worker.frontend', importId: `${ACCOUNT}/worker-1` });
+    assert.deepEqual(
+      imports.find(item => item.address === 'cloudflare_worker.frontend'),
+      { address: 'cloudflare_worker.frontend', importId: `${ACCOUNT}/worker-1` },
+    );
   });
 
   test('a permission refusal on the Access applications throws and is never reported as absence', async () => {
@@ -178,20 +217,28 @@ describe('absence is reported only from a complete, consistent observation', () 
   });
 
   test('a failed listing and a network failure throw API_FAILED instead of absence', async () => {
-    await assert.rejects(observer(fakeApi(world(), { status: { [`/accounts/${ACCOUNT}/access/policies`]: 500 } })).observe(target),
-      error => error.code === 'API_FAILED');
-    await assert.rejects(observer(fakeApi(world(), { network: new Set([`/zones/${ZONE}/workers/routes`]) })).observe(target),
-      error => error.code === 'API_FAILED');
+    await assert.rejects(
+      observer(fakeApi(world(), { status: { [`/accounts/${ACCOUNT}/access/policies`]: 500 } })).observe(target),
+      error => error.code === 'API_FAILED',
+    );
+    await assert.rejects(
+      observer(fakeApi(world(), { network: new Set([`/zones/${ZONE}/workers/routes`]) })).observe(target),
+      error => error.code === 'API_FAILED',
+    );
   });
 
   test('an unbounded listing stops with an error after the bounded number of pages', async () => {
     const data = world({ tags: Array.from({ length: 50 }, (_, i) => ({ name: `other-${i}` })) });
     const api = fakeApi({ ...data }, { pageSize: {} });
-    const endless = { ...api, fetch: async (url, init) => {
-      api.calls.push({ url, init });
-      if (new URL(url).pathname.endsWith('/access/tags')) return json(200, envelope(Array.from({ length: 50 }, (_, i) => ({ name: `x${i}` }))));
-      return api.fetch(url, init);
-    } };
+    const endless = {
+      ...api,
+      fetch: async (url, init) => {
+        api.calls.push({ url, init });
+        if (new URL(url).pathname.endsWith('/access/tags'))
+          return json(200, envelope(Array.from({ length: 50 }, (_, i) => ({ name: `x${i}` }))));
+        return api.fetch(url, init);
+      },
+    };
     await assert.rejects(observer(endless).observe(target), error => error.code === 'API_FAILED' && /bound/u.test(error.message));
   });
 
@@ -206,8 +253,12 @@ describe('absence is reported only from a complete, consistent observation', () 
 
 describe('ambiguous or foreign ownership stops the observation', () => {
   test('two tunnels with the same name are AMBIGUOUS', async () => {
-    const data = world({ tunnels: [{ id: TUNNEL, name: 'codexia', config_src: 'cloudflare', deleted_at: null },
-      { id: 'other', name: 'codexia', config_src: 'cloudflare', deleted_at: null }] });
+    const data = world({
+      tunnels: [
+        { id: TUNNEL, name: 'codexia', config_src: 'cloudflare', deleted_at: null },
+        { id: 'other', name: 'codexia', config_src: 'cloudflare', deleted_at: null },
+      ],
+    });
     await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
   });
 
@@ -223,14 +274,24 @@ describe('ambiguous or foreign ownership stops the observation', () => {
 
   test('the public-protocol policy name resolving to the shared author policy or to two policies is AMBIGUOUS, while disabled', async () => {
     const name = `Codexia ${REPO} public-protocol`;
-    for (const policies of [[{ id: AUTHOR, name }], [{ id: 'pol-a', name }, { id: 'pol-b', name }]]) {
-      await assert.rejects(observer(fakeApi(world({ policies })), { public_protocol_enabled: false }).observe(target), error => error.code === 'AMBIGUOUS');
+    for (const policies of [
+      [{ id: AUTHOR, name }],
+      [
+        { id: 'pol-a', name },
+        { id: 'pol-b', name },
+      ],
+    ]) {
+      await assert.rejects(
+        observer(fakeApi(world({ policies })), { public_protocol_enabled: false }).observe(target),
+        error => error.code === 'AMBIGUOUS',
+      );
     }
   });
 
   test('a record with the product hostname that is not the tunnel CNAME is AMBIGUOUS', async () => {
-    const data = world({ dns: { [PRODUCT]: [{ id: 'foreign', name: PRODUCT, type: 'A', content: '192.0.2.10', proxied: true }],
-      [MANAGEMENT]: [] } });
+    const data = world({
+      dns: { [PRODUCT]: [{ id: 'foreign', name: PRODUCT, type: 'A', content: '192.0.2.10', proxied: true }], [MANAGEMENT]: [] },
+    });
     await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
   });
 
@@ -260,8 +321,14 @@ describe('service tokens, optional resources and contract binding', () => {
     assert.ok(api.calls.some(call => call.url.includes('/access/service_tokens')));
     assert.ok(!api.calls.some(call => /secret|rotate/iu.test(call.url)));
     const withoutRequest = await observer(fakeApi(world())).observe(target);
-    assert.equal(Object.keys(withoutRequest.existing).some(address => address.includes('service_token')), false);
-    assert.equal(withoutRequest.absent.some(address => address.includes('service_token')), false);
+    assert.equal(
+      Object.keys(withoutRequest.existing).some(address => address.includes('service_token')),
+      false,
+    );
+    assert.equal(
+      withoutRequest.absent.some(address => address.includes('service_token')),
+      false,
+    );
   });
 
   test('public-protocol resources are observed while disabled, so a State holding them can be reconciled', async () => {
@@ -271,13 +338,21 @@ describe('service tokens, optional resources and contract binding', () => {
 
   test('a contract that differs from the shipped HCL is refused before any request', async () => {
     const api = fakeApi(world());
-    const extra = { ...contract, resources: { ...contract.resources, 'cloudflare_worker.unknown': contract.resources['cloudflare_worker.frontend'] } };
-    assert.throws(() => observer(api, {}, { contract: extra }), error => error.code === 'CONTRACT_MISMATCH');
+    const extra = {
+      ...contract,
+      resources: { ...contract.resources, 'cloudflare_worker.unknown': contract.resources['cloudflare_worker.frontend'] },
+    };
+    assert.throws(
+      () => observer(api, {}, { contract: extra }),
+      error => error.code === 'CONTRACT_MISMATCH',
+    );
     assert.equal(api.calls.length, 0);
   });
 
   test('a short or whitespace token and a malformed account are refused', async () => {
-    assert.throws(() => createCloudflareObserver({ token: 'short', fetch: fakeApi(world()).fetch, hcl: { directory: hclDirectory }, variables: base }));
+    assert.throws(() =>
+      createCloudflareObserver({ token: 'short', fetch: fakeApi(world()).fetch, hcl: { directory: hclDirectory }, variables: base }),
+    );
     await assert.rejects(observer(fakeApi(world())).observe({ accountId: 'not-hex', zoneId: ZONE }), /hexadecimal|32-character/u);
   });
 });

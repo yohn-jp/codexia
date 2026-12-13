@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
+import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 
 const { GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_OUTPUT, RUNNER_TEMP, CODEXIA_EXPECTED_SHA } = process.env;
 assert.match(GITHUB_REPOSITORY ?? '', /^[\w.-]+\/[\w.-]+$/);
@@ -25,10 +25,18 @@ assert.equal(run.path, '.github/workflows/verify.yml', 'Verification workflow pa
 assert.equal(run.head_sha, CODEXIA_EXPECTED_SHA, 'Workflow run source SHA mismatch');
 const identity = { runId: GITHUB_RUN_ID, sourceSha: CODEXIA_EXPECTED_SHA };
 const [artifacts, jobs] = await Promise.all([
-  paginateActionsInventory(github, github.rest.actions.listWorkflowRunArtifacts,
-    { owner, repo, run_id: Number(GITHUB_RUN_ID) }, 'artifacts'),
-  paginateActionsInventory(github, github.rest.actions.listJobsForWorkflowRun,
-    { owner, repo, run_id: Number(GITHUB_RUN_ID), filter: 'latest' }, 'jobs'),
+  paginateActionsInventory(
+    github,
+    github.rest.actions.listWorkflowRunArtifacts,
+    { owner, repo, run_id: Number(GITHUB_RUN_ID) },
+    'artifacts',
+  ),
+  paginateActionsInventory(
+    github,
+    github.rest.actions.listJobsForWorkflowRun,
+    { owner, repo, run_id: Number(GITHUB_RUN_ID), filter: 'latest' },
+    'jobs',
+  ),
 ]);
 const planArtifact = selectLatestPlanArtifact(artifacts, jobs, identity);
 assertArtifactRunRepository(planArtifact, run);

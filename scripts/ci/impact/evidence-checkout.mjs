@@ -30,11 +30,18 @@ export function evidenceCheckoutInputs(tracked) {
     const workspace = /^(packages|modules)\/([^/]+)\//u.exec(file);
     if (workspace && !files.has(workspace[1] + '/' + workspace[2] + '/package.json')) return null;
   }
-  const literals = new Set([...files].filter(file => exactPaths.has(file) || workspaces.test(file) ||
-    (testFilePattern.test(file) && !wholeTrees.some(prefix => file.startsWith(prefix)))));
+  const literals = new Set(
+    [...files].filter(
+      file =>
+        exactPaths.has(file) ||
+        workspaces.test(file) ||
+        (testFilePattern.test(file) && !wholeTrees.some(prefix => file.startsWith(prefix))),
+    ),
+  );
   if ([...literals].some(file => !safeLiteral(file))) return null;
-  const required = [...files].filter(file => !file.includes('/') ||
-    wholeTrees.some(prefix => file.startsWith(prefix)) || literals.has(file)).sort();
+  const required = [...files]
+    .filter(file => !file.includes('/') || wholeTrees.some(prefix => file.startsWith(prefix)) || literals.has(file))
+    .sort();
   return {
     patterns: ['/*', '!/*/', ...wholeTrees.map(prefix => '/' + prefix), ...[...literals].sort().map(file => '/' + file)],
     required,
@@ -58,11 +65,16 @@ export function materializeEvidenceInputs(cwd, sha) {
     git(cwd, ['sparse-checkout', 'disable']);
   }
   const required = sparse ? inputs.required : tracked;
-  const materialized = new Set(git(cwd, ['ls-files', '-t', '-z']).split('\0')
-    .filter(record => record && !record.startsWith('S ')).map(record => record.slice(2)));
-  assert.ok(required.every(file => materialized.has(file) &&
-    lstatSync(path.join(cwd, file), { throwIfNoEntry: false }) !== undefined),
-  'Evidence checkout is missing an independently required tracked input');
+  const materialized = new Set(
+    git(cwd, ['ls-files', '-t', '-z'])
+      .split('\0')
+      .filter(record => record && !record.startsWith('S '))
+      .map(record => record.slice(2)),
+  );
+  assert.ok(
+    required.every(file => materialized.has(file) && lstatSync(path.join(cwd, file), { throwIfNoEntry: false }) !== undefined),
+    'Evidence checkout is missing an independently required tracked input',
+  );
   assert.equal(git(cwd, ['rev-parse', 'HEAD']).trim(), sha);
   return { sparse, tracked: tracked.length, materialized: materialized.size, required: required.length };
 }
@@ -72,7 +84,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const result = materializeEvidenceInputs(process.cwd(), process.env.CODEXIA_EXPECTED_SHA);
   const report = { ...result, elapsedMs: Math.round(performance.now() - start) };
   console.log(JSON.stringify(report));
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-    'Evidence input materialization: ' + report.materialized + '/' + report.tracked +
-    ' files, ' + report.elapsedMs + ' ms (' + (report.sparse ? 'sparse' : 'full fallback') + ').\n');
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      'Evidence input materialization: ' +
+        report.materialized +
+        '/' +
+        report.tracked +
+        ' files, ' +
+        report.elapsedMs +
+        ' ms (' +
+        (report.sparse ? 'sparse' : 'full fallback') +
+        ').\n',
+    );
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -12,30 +12,129 @@ import { build } from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const here = path.join(root, 'scripts/deployment/package');
 const prefix = 'usr/lib/codexia-bootstrap';
-// 実行時にrepositoryRoot相対で読む資産と、Bootstrapが参照する既存のソース。既存の責務境界であるディレクトリ単位で、素のファイルのまま同梱する。
-const assets = [
-  'deploy',
-  'scripts/deployment',
-  'scripts/infrastructure',
-  'scripts/github',
-  'scripts/release',
-  'scripts/shared',
-  'scripts/verification/infrastructure',
-  'scripts/ci/evidence',
-  'packages/persistence-postgres/schema',
+// .debの内容は実行入口のモジュール依存閉包と、実際に参照する非JS資産だけに限定する。
+// ディレクトリ全体のコピーは禁止。新しい資産は利用箇所を確認したうえで明示的に追加する。
+const runtimeEntries = [
+  'scripts/deployment/local/bootstrap.mjs',
+  'deploy/ansible/lifecycle.mjs',
+  'deploy/ansible/require-clean-api-target.mjs',
+  'scripts/deployment/admission/validate.mjs', // AnsibleがCLIとして直接起動する
+];
+const runtimeAssets = [
+  ...[
+    'auth-runtime.env.j2',
+    'auth-runtime.yml',
+    'backup-database.yml',
+    'backup-extract-runtime.sh',
+    'backup-helpers.yml',
+    'backup-release.yml',
+    'backup-runtime.yml',
+    'base-runtime.yml',
+    'base-secrets.yml',
+    'check_postgres_volume.py',
+    'codexia-api-gate',
+    'codexia-api-gate.sudoers.j2',
+    'connector.yml',
+    'deploy-prepare.yml',
+    'deploy-ssh-key.yml',
+    'deploy-transaction.yml',
+    'deploy.yml',
+    'grant-passkey-owner-recovery.sh',
+    'host-contract.py',
+    'host-lock-held.py',
+    'host-validate.yml',
+    'host.yml',
+    'inspect.yml',
+    'library/codexia_candidate_identity.py',
+    'managed-bootstrap-secrets.py',
+    'managed-bootstrap-secrets.yml',
+    'owner-setup.container.j2',
+    'owner-setup.sh',
+    'owner-setup.yml',
+    'preflight-observe.py',
+    'preflight-observe.yml',
+    'preflight-writer-observe.sh',
+    'prepare-api-gate.yml',
+    'prepare-deploy-ssh.sh',
+    'prepare-owner-activation.yml',
+    'provision-auth-database.sh',
+    'provision-state-database.sql',
+    'recover-passkey-owner.sh',
+    'recreate-missing-app-database.yml',
+    'repository-vars.yml',
+    'requirements.txt',
+    'restore-drill.yml',
+    'reset-absent-app-database.py',
+    'schema-plan.yml',
+    'site.yml',
+    'state-backend-files.py',
+    'state-backend.yml',
+    'verify-api-connector.yml',
+    'verify-base-db-container.yml',
+    'verify-deploy-base-runtime.yml',
+    'verify-postgres-roles.sql',
+    'with-host-lock.sh',
+  ].map(name => `deploy/ansible/${name}`),
+  ...[
+    'backup-control.sh',
+    'backup-runner.sh',
+    'backup.sh',
+    'codexia-backup-executor.service',
+    'requirements.lock',
+    's3_probe.py',
+    's3_transfer.py',
+    'verify-console-roles.sql',
+  ].map(name => `deploy/backup/${name}`),
+  ...[
+    'cloudflare/.terraform.lock.hcl',
+    'cloudflare/access.tf',
+    'cloudflare/dns.tf',
+    'cloudflare/import-contract.json',
+    'cloudflare/locals.tf',
+    'cloudflare/outputs.tf',
+    'cloudflare/tunnel.tf',
+    'cloudflare/variables.tf',
+    'cloudflare/versions.tf',
+    'cloudflare/worker.tf',
+    'supply/cf-approval.json',
+    'supply/cf-runtime/package-lock.json',
+    'supply/cf-runtime/package.json',
+    'supply/manifest.json',
+    'supply/trust/cloudflare-provider-signing.asc',
+    'supply/trust/opentofu-release-signing.asc',
+  ].map(name => `deploy/opentofu/${name}`),
+  'deploy/cloudflare/identity-probes.json',
+  'deploy/cloudflare/public-protocol-paths.json',
+  'deploy/cloudflare/ui-routes.json',
+  'deploy/postgres/010-create-app-role.sh',
+  'deploy/product-contract.json',
+  'deploy/release-impact-paths.json',
+  'deploy/quadlet/codexia-api.container',
+  'deploy/quadlet/codexia-data.network',
+  'deploy/quadlet/codexia-data.volume',
+  'deploy/quadlet/codexia-db.container',
+  'deploy/quadlet/codexia-postgres.volume',
+  'deploy/quadlet/codexia.network',
+  'deploy/systemd/codexia-api-gate.service',
+  'deploy/systemd/codexia-api.socket',
+  'deploy/systemd/codexia-cloudflared.service',
+  'scripts/deployment/local/prestart-pins.json',
+  'scripts/deployment/local/privilege-supervisor.py',
+  'scripts/deployment/lifecycle/runtime-continuity.policy.json',
+  'scripts/deployment/ssh/cloudflared-proxy.sh',
+  'scripts/shared/python-env.sh',
+  'packages/persistence-postgres/schema/codexia_activity.sql',
+  'packages/persistence-postgres/schema/codexia_job_history.sql',
+  'packages/persistence-postgres/schema/codexia_speaker_state.sql',
+  'packages/persistence-postgres/schema/public.sql',
   'package.json',
-  'packages/api/src/auth-schema.ts',
-  'packages/api/package.json',
-  'packages/http-contract/src/main.tsp',
-  'app/package.json',
   'edge/frontend/wrangler.jsonc',
 ];
-const keep = source => !/(^|\/)node_modules(\/|$)/u.test(source) && !/\.test\.(mjs|py)$/u.test(source);
 // 第三者の依存だけを、同梱する node_modules として単一ファイルにする（ソースは変換しない）。
 const vendored = ['@clack/prompts', '@zip.js/zip.js'];
 
 const { values } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' } } });
-if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw new Error("--version <SemVer> と --out <dir> が必要");
+if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw new Error('--version <SemVer> と --out <dir> が必要');
 
 const pins = JSON.parse(readFileSync(path.join(root, 'scripts/deployment/local/prestart-pins.json'), 'utf8'));
 const out = path.resolve(values.out);
@@ -50,19 +149,78 @@ async function pinnedArchive(name, pin, url) {
   if (sha256(bytes) !== pin.sha256) throw new Error(`${name}配布物のsha256が固定値と一致しない`);
   return bytes;
 }
-const nodeArchive = await pinnedArchive('node', pins.node, `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`);
-const ghArchive = await pinnedArchive('gh', pins.gh, `https://github.com/cli/cli/releases/download/v${pins.gh.version}/gh_${pins.gh.version}_linux_amd64.tar.gz`);
+const nodeArchive = await pinnedArchive(
+  'node',
+  pins.node,
+  `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`,
+);
+const ghArchive = await pinnedArchive(
+  'gh',
+  pins.gh,
+  `https://github.com/cli/cli/releases/download/v${pins.gh.version}/gh_${pins.gh.version}_linux_amd64.tar.gz`,
+);
 
 const stage = mkdtempSync(path.join(out, '.stage-'));
 const install = path.join(stage, prefix);
 mkdirSync(path.join(install, 'node'), { recursive: true });
 // cf-runtimeがnpm-cli.jsを使うためbin/nodeとlib/node_modules/npmだけを残す。
-execFileSync('tar', ['-xJf', '-', '-C', path.join(install, 'node'), '--strip-components=1', '--wildcards', '*/bin/node', '*/lib/node_modules/npm', '*/LICENSE'], {
-  input: nodeArchive,
+execFileSync(
+  'tar',
+  [
+    '-xJf',
+    '-',
+    '-C',
+    path.join(install, 'node'),
+    '--strip-components=1',
+    '--exclude=*/lib/node_modules/npm/docs',
+    '--exclude=*/lib/node_modules/npm/man',
+    '--wildcards',
+    '*/bin/node',
+    '*/lib/node_modules/npm',
+    '*/LICENSE',
+  ],
+  {
+    input: nodeArchive,
+  },
+);
+// esbuildは依存の探索だけに利用する。実行時には認定済みの元ファイルをそのまま配置する。
+const graph = await build({
+  absWorkingDir: root,
+  entryPoints: runtimeEntries,
+  outdir: path.join(stage, 'dependency-scan'),
+  bundle: true,
+  write: false,
+  metafile: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node24',
+  packages: 'external',
+  logLevel: 'error',
 });
-for (const asset of assets) cpSync(path.join(root, asset), path.join(install, asset), { recursive: true, filter: keep });
+const shipped = new Set([...runtimeEntries, ...runtimeAssets, ...Object.keys(graph.metafile.inputs)]);
+for (const relative of [...shipped].sort()) {
+  const absolute = path.resolve(root, relative);
+  const forbidden = relative
+    .split('/')
+    .some(
+      segment =>
+        segment.startsWith('test_') ||
+        segment.includes('.test.') ||
+        segment.includes('.fixture.') ||
+        segment === '__pycache__' ||
+        segment === 'node_modules',
+    );
+  if (!absolute.startsWith(root + path.sep) || forbidden) {
+    throw new Error(`Bootstrapの配布対象外ファイル: ${relative}`);
+  }
+  const target = path.join(install, relative);
+  mkdirSync(path.dirname(target), { recursive: true });
+  copyFileSync(absolute, target);
+}
 mkdirSync(path.join(install, 'gh'));
-execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE'], { input: ghArchive });
+execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE'], {
+  input: ghArchive,
+});
 mkdirSync(path.join(install, 'bin'));
 symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
 // Ansibleは `sudo codexia-bootstrap run` の起動前提の準備が既存のpython-env.shで /opt/codexia/ansible に導入する（版固定・root所有）。
@@ -72,7 +230,11 @@ for (const name of vendored) {
   await build({
     stdin: { contents: `export * from '${name}';`, resolveDir: path.join(root, 'scripts/ci/evidence') },
     outfile: path.join(directory, 'index.mjs'),
-    bundle: true, platform: 'node', format: 'esm', target: 'node24', logLevel: 'warning',
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    logLevel: 'warning',
   });
   writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name, type: 'module', exports: './index.mjs' }));
 }
@@ -82,12 +244,21 @@ chmodSync(path.join(stage, 'usr/bin/codexia-bootstrap'), 0o755);
 mkdirSync(path.join(stage, 'DEBIAN'));
 // dpkg --verify が整合性（欠落・改変）を判定できるよう通常ファイルのmd5sumsを同梱する。
 const sums = execFileSync('find', ['usr', '-type', 'f', '-print0'], { cwd: stage }).toString().split('\0').filter(Boolean).sort();
-writeFileSync(path.join(stage, 'DEBIAN/md5sums'), sums.map(file => `${createHash('md5').update(readFileSync(path.join(stage, file))).digest('hex')}  ${file}`).join('\n') + '\n');
+writeFileSync(
+  path.join(stage, 'DEBIAN/md5sums'),
+  sums
+    .map(
+      file =>
+        `${createHash('md5')
+          .update(readFileSync(path.join(stage, file)))
+          .digest('hex')}  ${file}`,
+    )
+    .join('\n') + '\n',
+);
 const hostLockGuard = readFileSync(path.join(here, 'host-lock-guard.sh'), 'utf8');
 for (const script of ['preinst', 'prerm']) {
   const hook = readFileSync(path.join(here, 'debian', script), 'utf8');
-  writeFileSync(path.join(stage, 'DEBIAN', script),
-    hook + hostLockGuard + 'codexia_assert_host_lock_free\n', { mode: 0o755 });
+  writeFileSync(path.join(stage, 'DEBIAN', script), hook + hostLockGuard + 'codexia_assert_host_lock_free\n', { mode: 0o755 });
 }
 writeFileSync(
   path.join(stage, 'DEBIAN/control'),

@@ -1,13 +1,16 @@
-import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
+import { createServer, request as httpRequest } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 
 const target = new URL(process.env.CODEXIA_MCP_PROXY_TARGET);
 const token = process.env.CODEXIA_MCP_PROXY_TOKEN;
-if (!token || target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || target.username || target.password) throw new Error('Conformance proxy requires a bearer token and loopback API target');
+if (!token || target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || target.username || target.password)
+  throw new Error('Conformance proxy requires a bearer token and loopback API target');
 const server = createServer(async (request, response) => {
   const disconnect = new AbortController();
-  const onDisconnect = () => { if (!response.writableEnded) disconnect.abort(); };
+  const onDisconnect = () => {
+    if (!response.writableEnded) disconnect.abort();
+  };
   response.once('close', onDisconnect);
   try {
     const chunks = [];

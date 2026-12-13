@@ -95,6 +95,11 @@ export const operationIds = [
 export const authMethodsOperationIds = ['auth_methods_get'];
 export const mainOperationIds = operationIds.filter(id => !authMethodsOperationIds.includes(id));
 
+const generatedHttpMutator = {
+  path: fileURLToPath(new URL('./src/generated-http-fetch.ts', import.meta.url)),
+  name: 'generatedHttpFetch',
+};
+
 export function httpClientConfig(input, outputDirectory) {
   return {
     input: {
@@ -111,9 +116,13 @@ export function httpClientConfig(input, outputDirectory) {
       schemas: { type: 'zod', path: path.join(outputDirectory, 'schemas') },
       operationManifest: { types: false },
       override: {
-        mutator: {
-          path: fileURLToPath(new URL('./src/generated-http-fetch.ts', import.meta.url)),
-          name: 'generatedHttpFetch',
+        mutator: generatedHttpMutator,
+        operations: {
+          job_events_get: {
+            // Keep Codexia's bounded SSE reader and reconnect policy as the only consumer of the raw Response.
+            mutator: { ...generatedHttpMutator, inferred: true },
+            fetch: { asyncInferredMutator: true },
+          },
         },
         fetch: { includeHttpResponseReturnType: false, runtimeValidation: true },
         includeSchemaInArguments: true,

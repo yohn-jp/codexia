@@ -24,8 +24,11 @@ test('handoff consumer verifies successful same-repository main publication befo
   assert.equal(job.permissions['id-token'], undefined);
   assert.deepEqual(job.permissions, { contents: 'read', actions: 'read', packages: 'read' });
   for (const [output, field] of Object.entries({
-    'certified-full-image': 'full-image', 'certified-full-api-epoch': 'full-api-epoch',
-    'verified-main-sha': 'verified-main-sha', 'producer-sha': 'producer-sha', 'deployment-certificate': 'full-certificate',
+    'certified-full-image': 'full-image',
+    'certified-full-api-epoch': 'full-api-epoch',
+    'verified-main-sha': 'verified-main-sha',
+    'producer-sha': 'producer-sha',
+    'deployment-certificate': 'full-certificate',
   })) {
     assert.equal(job.outputs[output], '${{ steps.verify.outputs.' + field + ' || steps.manual.outputs.' + field + ' }}');
   }
@@ -53,7 +56,10 @@ test('handoff consumer verifies successful same-repository main publication befo
   assert.match(deploy.if, /needs\.verify-handoff\.outputs\.verified-main-sha != ''/u);
   const deployCheckout = deploy.steps.find(step => step.uses?.startsWith('actions/checkout@'));
   const verifiedSource = '${{ needs.verify-handoff.outputs.verified-main-sha }}';
-  assert.equal(deployCheckout.with.ref, "${{ github.event_name == 'workflow_dispatch' && github.sha || needs.verify-handoff.outputs.verified-main-sha }}");
+  assert.equal(
+    deployCheckout.with.ref,
+    "${{ github.event_name == 'workflow_dispatch' && github.sha || needs.verify-handoff.outputs.verified-main-sha }}",
+  );
   const converge = deploy.steps.find(step => step.name === 'Converge certified backend digest');
   const ssh = deploy.steps.find(step => step.name === 'Prepare pinned SSH identity');
   assert.equal(ssh.env.CODEXIA_MANAGEMENT_HOSTNAME, '${{ env.CODEXIA_MANAGEMENT_HOSTNAME }}');
@@ -68,33 +74,48 @@ test('handoff consumer verifies successful same-repository main publication befo
   assert.match(installer, /deploy\/ansible\/repository-vars\.yml/u);
   assert.doesNotMatch(installer, /[a-f0-9]{64}/u, 'the release pin is owned by repository-vars.yml');
   assert.equal(converge.env.CODEXIA_VERIFIED_MAIN_SHA, verifiedSource);
-  assert.doesNotMatch(deploy.if, /CODEXIA_PUSH_DEPLOYMENT_ENABLED/u,
-    'Environment-scoped variables must not be evaluated before Environment attachment');
+  assert.doesNotMatch(
+    deploy.if,
+    /CODEXIA_PUSH_DEPLOYMENT_ENABLED/u,
+    'Environment-scoped variables must not be evaluated before Environment attachment',
+  );
   const deploymentGate = deploy.steps.find(step => step.id === 'deployment-gate');
   assert.ok(deploymentGate, 'the Environment-scoped deployment gate must run inside the protected job');
   assert.equal(deploymentGate.env.CODEXIA_PUSH_DEPLOYMENT_ENABLED, '${{ vars.CODEXIA_PUSH_DEPLOYMENT_ENABLED }}');
   const freshness = deploy.steps.find(step => step.id === 'freshness');
   assert.equal(deployCheckout.with['fetch-depth'], 0);
-  assert.match(freshness.run, /if \[\[ "\$CODEXIA_MANUAL_ACTIVATION" == true \]\]; then\s+node scripts\/deployment\/bootstrap\/activate-backend\.mjs freshness\s+else\s+node scripts\/release\/components\/source-gate\.mjs backend-deployment/u);
+  assert.match(
+    freshness.run,
+    /if \[\[ "\$CODEXIA_MANUAL_ACTIVATION" == true \]\]; then\s+node scripts\/deployment\/bootstrap\/activate-backend\.mjs freshness\s+else\s+node scripts\/release\/components\/source-gate\.mjs backend-deployment/u,
+  );
   assert.equal(freshness.env.CODEXIA_MANUAL_ACTIVATION, "${{ github.event_name == 'workflow_dispatch' }}");
   assert.equal(freshness.env.CODEXIA_VERIFIED_MAIN_SHA, verifiedSource);
   const afterEnablement = deploy.steps.slice(deploy.steps.indexOf(deploymentGate) + 1);
   const freshnessIndex = afterEnablement.indexOf(freshness);
   assert.ok(freshnessIndex >= afterEnablement.indexOf(deployCheckout));
-  assert.ok(afterEnablement.slice(0, freshnessIndex + 1).every(step =>
-    step.if === "steps.deployment-gate.outputs.enabled == 'true'"));
-  assert.ok(afterEnablement.slice(freshnessIndex + 1).every(step => [
-    "steps.freshness.outputs.current == 'true'",
-    "github.event_name == 'workflow_dispatch' && steps.freshness.outputs.current == 'true'",
-    "github.event_name == 'workflow_run' && steps.freshness.outputs.current == 'true'",
-  ].includes(step.if)), 'Stale or disabled deployments must not connect to the target or run Ansible');
+  assert.ok(afterEnablement.slice(0, freshnessIndex + 1).every(step => step.if === "steps.deployment-gate.outputs.enabled == 'true'"));
+  assert.ok(
+    afterEnablement
+      .slice(freshnessIndex + 1)
+      .every(step =>
+        [
+          "steps.freshness.outputs.current == 'true'",
+          "github.event_name == 'workflow_dispatch' && steps.freshness.outputs.current == 'true'",
+          "github.event_name == 'workflow_run' && steps.freshness.outputs.current == 'true'",
+        ].includes(step.if),
+      ),
+    'Stale or disabled deployments must not connect to the target or run Ansible',
+  );
   const recheck = deploy.steps.find(step => step.run === 'node scripts/deployment/handoff/recheck-verify.mjs');
-  assert.ok(recheck && ssh && deploy.steps.indexOf(recheck) > deploy.steps.indexOf(freshness) &&
-    deploy.steps.indexOf(recheck) < deploy.steps.indexOf(ssh) &&
-    deploy.steps.indexOf(recheck) < deploy.steps.indexOf(converge),
-  'the latest exact certified Verify attempt must be checked before privileged host access');
-  assert.equal(recheck.env.CODEXIA_DEPLOYMENT_CERTIFICATE_B64,
-    '${{ needs.verify-handoff.outputs.deployment-certificate }}');
+  assert.ok(
+    recheck &&
+      ssh &&
+      deploy.steps.indexOf(recheck) > deploy.steps.indexOf(freshness) &&
+      deploy.steps.indexOf(recheck) < deploy.steps.indexOf(ssh) &&
+      deploy.steps.indexOf(recheck) < deploy.steps.indexOf(converge),
+    'the latest exact certified Verify attempt must be checked before privileged host access',
+  );
+  assert.equal(recheck.env.CODEXIA_DEPLOYMENT_CERTIFICATE_B64, '${{ needs.verify-handoff.outputs.deployment-certificate }}');
   const manualAdmission = deploy.steps.find(step => step.run?.includes('activate-backend.mjs admit'));
   assert.ok(manualAdmission && deploy.steps.indexOf(manualAdmission) < deploy.steps.indexOf(converge));
 });
@@ -130,8 +151,11 @@ test('manual first activation fails closed when publication or required approval
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const output = join(directory, 'output');
   const env = {
-    PATH: process.env.PATH, GITHUB_OUTPUT: output, CODEXIA_MANUAL_ACTIVATION: 'true',
-    CODEXIA_INITIAL_INSTALL_APPROVED: 'true', CODEXIA_DATABASE_INITIALIZATION_APPROVED: 'true',
+    PATH: process.env.PATH,
+    GITHUB_OUTPUT: output,
+    CODEXIA_MANUAL_ACTIVATION: 'true',
+    CODEXIA_INITIAL_INSTALL_APPROVED: 'true',
+    CODEXIA_DATABASE_INITIALIZATION_APPROVED: 'true',
   };
   function runGate(overrides) {
     execFileSync('bash', ['-c', step.run], { cwd: directory, env: { ...env, ...overrides }, stdio: 'pipe' });
@@ -141,8 +165,10 @@ test('manual first activation fails closed when publication or required approval
     return true;
   };
   assert.throws(() => runGate({}), rejectsWith(/requires CODEXIA_PUSH_DEPLOYMENT_ENABLED=true/u));
-  assert.throws(() => runGate({ CODEXIA_PUSH_DEPLOYMENT_ENABLED: 'true', CODEXIA_DATABASE_INITIALIZATION_APPROVED: '' }),
-    rejectsWith(/requires first-install and database-use approvals/u));
+  assert.throws(
+    () => runGate({ CODEXIA_PUSH_DEPLOYMENT_ENABLED: 'true', CODEXIA_DATABASE_INITIALIZATION_APPROVED: '' }),
+    rejectsWith(/requires first-install and database-use approvals/u),
+  );
   runGate({ CODEXIA_PUSH_DEPLOYMENT_ENABLED: 'true' });
   assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
 });
@@ -151,8 +177,9 @@ test('backend release emits certificate files only after exact-source publish an
   const job = backend.jobs.publish;
   const recordIndex = job.steps.findIndex(step => step.run === 'node scripts/release/components/record.mjs backend');
   const createIndex = job.steps.findIndex(step => step.run === 'node scripts/deployment/admission/create-certificates.mjs');
-  const uploadIndex = job.steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@') &&
-    step.with?.name?.startsWith('codexia-backend-deployment-certificate-'));
+  const uploadIndex = job.steps.findIndex(
+    step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.name?.startsWith('codexia-backend-deployment-certificate-'),
+  );
   assert.ok(recordIndex >= 0 && recordIndex < createIndex && createIndex < uploadIndex);
   assert.match(job.steps[createIndex].if, /steps\.freshness\.outputs\.affected == 'true'/u);
   assert.equal(job.steps[uploadIndex].with['if-no-files-found'], 'error');

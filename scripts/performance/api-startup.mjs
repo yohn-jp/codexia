@@ -3,10 +3,24 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const phases = [
-  'launch_entry', 'start', 'core_loaded', 'auth_runtime_created', 'auth_schema_verified',
-  'auth_verified', 'profile_loaded', 'db_schema_verified', 'db_connected',
-  'assignments_verified', 'projections_verified', 'history_verified', 'server_created',
-  'listening', 'first_request', 'fastify_ready', 'readiness_entered', 'first_ready',
+  'launch_entry',
+  'start',
+  'core_loaded',
+  'auth_runtime_created',
+  'auth_schema_verified',
+  'auth_verified',
+  'profile_loaded',
+  'db_schema_verified',
+  'db_connected',
+  'assignments_verified',
+  'projections_verified',
+  'history_verified',
+  'server_created',
+  'listening',
+  'first_request',
+  'fastify_ready',
+  'readiness_entered',
+  'first_ready',
 ];
 
 export function parseMilestones(log) {
@@ -20,9 +34,9 @@ export function parseMilestones(log) {
     marks.push({ phase, uptimeMs: Number(raw) });
   }
   if (!marks.length) return { status: 'MISSING', milestones: [] };
-  const complete = marks.length === phases.length &&
-    marks.every((mark, index) => mark.phase === phases[index] &&
-      (index === 0 || mark.uptimeMs >= marks[index - 1].uptimeMs));
+  const complete =
+    marks.length === phases.length &&
+    marks.every((mark, index) => mark.phase === phases[index] && (index === 0 || mark.uptimeMs >= marks[index - 1].uptimeMs));
   return {
     status: complete ? 'COMPLETE' : 'INCOMPLETE',
     milestones: marks.slice(0, phases.length).map((mark, index) => ({
@@ -43,10 +57,8 @@ export function parseHostTiming(timestamps, unit) {
   return {
     startedAt: started,
     // OCI timestamps are wall-clock diagnostics; systemd uses a monotonic clock.
-    ociCreateToStartMs: Number.isFinite(createMs) && Number.isFinite(startMs) && startMs >= createMs
-      ? startMs - createMs : null,
-    systemdActivationMs: Number.isSafeInteger(from) && Number.isSafeInteger(to) && from > 0 && to >= from
-      ? (to - from) / 1000 : null,
+    ociCreateToStartMs: Number.isFinite(createMs) && Number.isFinite(startMs) && startMs >= createMs ? startMs - createMs : null,
+    systemdActivationMs: Number.isSafeInteger(from) && Number.isSafeInteger(to) && from > 0 && to >= from ? (to - from) / 1000 : null,
   };
 }
 
@@ -70,14 +82,22 @@ export function validateProfile(outcome, profile) {
   const observations = outcome.observations?.continuity ?? [];
   if (!observations.length) throw new Error('Startup profile has no verified runtime observations');
   for (const observation of observations) {
-    if (!profile.samples.some(sample => sample.containerId === observation.apiContainer &&
-      sample.imageId === observation.apiImage && sample.checkpoints.includes(observation.checkpoint))) {
+    if (
+      !profile.samples.some(
+        sample =>
+          sample.containerId === observation.apiContainer &&
+          sample.imageId === observation.apiImage &&
+          sample.checkpoints.includes(observation.checkpoint),
+      )
+    ) {
       throw new Error('Startup profile is missing a verified runtime checkpoint');
     }
   }
   const current = profile.samples.filter(sample => sample.imageSourceSha === outcome.sourceSha);
-  if (!current.length || current.some(sample => sample.status !== 'COMPLETE' ||
-    sample.systemdActivationMs === null || sample.ociCreateToStartMs === null)) {
+  if (
+    !current.length ||
+    current.some(sample => sample.status !== 'COMPLETE' || sample.systemdActivationMs === null || sample.ociCreateToStartMs === null)
+  ) {
     throw new Error('Current-source API startup profile is incomplete');
   }
   return current.length;
@@ -87,11 +107,16 @@ function capture(outcomePath, evidencePath, checkpoint, role, containerId, image
   const outcome = readJson(outcomePath);
   const evidence = readJson(evidencePath);
   const candidate = evidence.candidates[role];
-  if (evidence.sourceSha !== outcome.sourceSha || evidence.runId !== outcome.runId ||
-    evidence.runAttempt !== outcome.runAttempt || candidate?.imageId !== imageId ||
+  if (
+    evidence.sourceSha !== outcome.sourceSha ||
+    evidence.runId !== outcome.runId ||
+    evidence.runAttempt !== outcome.runAttempt ||
+    candidate?.imageId !== imageId ||
     !/^[a-f0-9]{40}$/u.test(candidate.identity?.sourceSha ?? '') ||
-    !outcome.observations?.continuity?.some(item => item.checkpoint === checkpoint &&
-      item.apiContainer === containerId && item.apiImage === imageId)) {
+    !outcome.observations?.continuity?.some(
+      item => item.checkpoint === checkpoint && item.apiContainer === containerId && item.apiImage === imageId,
+    )
+  ) {
     throw new Error('Startup profile does not match verified runtime identity');
   }
   const path = profilePath(outcomePath);
@@ -106,8 +131,13 @@ function capture(outcomePath, evidencePath, checkpoint, role, containerId, image
   const timing = parseHostTiming(timestamps, unit);
   const metrics = parseMilestones(readFileSync(0, 'utf8'));
   addSample(profile, {
-    containerId, imageId, imageSourceSha: candidate.identity.sourceSha, role,
-    checkpoints: [checkpoint], ...timing, ...metrics,
+    containerId,
+    imageId,
+    imageSourceSha: candidate.identity.sourceSha,
+    role,
+    checkpoints: [checkpoint],
+    ...timing,
+    ...metrics,
   });
   writeFileSync(path, JSON.stringify(profile, null, 2) + '\n', { mode: 0o600 });
 }
@@ -120,16 +150,28 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const count = validateProfile(readJson(outcomePath), profile);
     console.log(`API startup profile: ${count} complete current-source container starts`);
     if (process.env.GITHUB_STEP_SUMMARY) {
-      const rows = profile.samples.map(sample => `| ${sample.role} | ${sample.checkpoints.join(', ')} | ${sample.status} | ${sample.systemdActivationMs ?? 'N/A'} | ${sample.milestones.find(mark => mark.phase === 'first_ready')?.uptimeMs ?? 'N/A'} |`);
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
-        '### API startup performance (diagnostic)', '',
-        '| Image role | Checkpoints | Profile | systemd activation (ms) | Node to first ready (ms) |',
-        '| --- | --- | --- | ---: | ---: |', ...rows, '',
-        'Timing clocks are separate. Compare equivalent scenarios and repeated same-host samples; no latency pass threshold is defined.', '',
-      ].join('\n'));
+      const rows = profile.samples.map(
+        sample =>
+          `| ${sample.role} | ${sample.checkpoints.join(', ')} | ${sample.status} | ${sample.systemdActivationMs ?? 'N/A'} | ${sample.milestones.find(mark => mark.phase === 'first_ready')?.uptimeMs ?? 'N/A'} |`,
+      );
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        [
+          '### API startup performance (diagnostic)',
+          '',
+          '| Image role | Checkpoints | Profile | systemd activation (ms) | Node to first ready (ms) |',
+          '| --- | --- | --- | ---: | ---: |',
+          ...rows,
+          '',
+          'Timing clocks are separate. Compare equivalent scenarios and repeated same-host samples; no latency pass threshold is defined.',
+          '',
+        ].join('\n'),
+      );
     }
     for (const sample of profile.samples) {
-      console.log(`API_STARTUP_SAMPLE role=${sample.role} status=${sample.status} systemd_ms=${sample.systemdActivationMs} checkpoints=${sample.checkpoints.join(',')}`);
+      console.log(
+        `API_STARTUP_SAMPLE role=${sample.role} status=${sample.status} systemd_ms=${sample.systemdActivationMs} checkpoints=${sample.checkpoints.join(',')}`,
+      );
       for (const mark of sample.milestones) {
         console.log(`API_STARTUP_PHASE phase=${mark.phase} duration_ms=${mark.durationMs}`);
       }
