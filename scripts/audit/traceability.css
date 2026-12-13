@@ -66,3 +66,11 @@
   .traceability .filter-grid label:first-child { grid-column: auto; }
   .traceability .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Match the shared portal card/panel system while keeping dense tables scrollable. */
+.traceability { max-width: var(--cx-pages-content-width); }
+.traceability .source-summary { border: 1px solid var(--cx-pages-boundary); border-inline-start: 3px solid var(--cx-pages-accent-strong); border-radius: .75rem; }
+.traceability .table-scroll { border-radius: .65rem; }
+.traceability .trace-search { border-radius: .75rem; }
+.traceability :where(input, select, button) { border-radius: .5rem; }
+.traceability :where(section) { scroll-margin-block-start: 1.5rem; }
