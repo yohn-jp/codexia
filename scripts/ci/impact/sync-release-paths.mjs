@@ -23,10 +23,8 @@ export function synchronizeReleasePaths(workflow, scope, component) {
     patterns.every(pattern => typeof pattern === 'string' && pattern && !/[\r\n]/u.test(pattern)),
     'Invalid release path',
   );
-  const list = stringify(patterns, { singleQuote: true, lineWidth: 0 })
-    .trimEnd()
-    .replaceAll('\n', '\n' + indent);
-  return workflow.slice(0, start) + list + '\n' + workflow.slice(end);
+  const list = stringify(patterns, { singleQuote: true, lineWidth: 0 }).trimEnd().replaceAll('\n', `\n${indent}`);
+  return `${workflow.slice(0, start)}${list}\n${workflow.slice(end)}`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
