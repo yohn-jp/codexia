@@ -1,5 +1,5 @@
 name: Codexia Bootstrap Package Release
-# mainの手動実行だけ。.debを一度ビルドし、その同一バイト列をAttestationしてGitHub Releasesへ公開する。公開時に再ビルドしない。
+# 標準セットの認定・署名、.debの一度だけのビルドと認定、APT公開をこの手動実行から順に進める。
 on:
   workflow_dispatch:
     inputs:
@@ -13,13 +13,25 @@ concurrency:
   group: bootstrap-package-release
   cancel-in-progress: false
 jobs:
+  standard:
+    if: github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    permissions:
+      contents: write
+      actions: read
+      packages: read
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/bootstrap-release.yml
+    with:
+      release_tag: deployment-v${{ inputs.release_version }}
   publish:
-    name: Build, attest and publish the Bootstrap .deb
-    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    name: Build, attest and store the exact Bootstrap .deb
+    needs: standard
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
       id-token: write
       attestations: write
     steps:
@@ -29,23 +41,51 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - name: Acquire the exact signed standard set from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.standard.outputs.package-input-id }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,15}$ ]]
+          artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+          digest="$(gh api "$artifact" | jq -er \
+            --argjson artifact "$ARTIFACT_ID" --argjson run "$GITHUB_RUN_ID" --arg source "$GITHUB_SHA" \
+            --arg name "bootstrap-default-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            'select(.id == $artifact and .workflow_run.id == $run and .workflow_run.head_sha == $source and .name == $name and .expired == false and .size_in_bytes > 0 and .size_in_bytes <= 3145728) | .digest')"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh api "$artifact/zip" > "$RUNNER_TEMP/default-release.zip"
+          echo "${digest#sha256:}  $RUNNER_TEMP/default-release.zip" | sha256sum -c
+          files=(backend-certificate.json bootstrap-release.json bootstrap-release.json.sigstore.jsonl default-release.json)
+          diff <(printf '%s\n' "${files[@]}") <(unzip -Z1 "$RUNNER_TEMP/default-release.zip" | LC_ALL=C sort)
+          mkdir "$RUNNER_TEMP/default-release"
+          unzip -q "$RUNNER_TEMP/default-release.zip" "${files[@]}" -d "$RUNNER_TEMP/default-release"
       - run: corepack pnpm --filter @codexia/bootstrap --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --ignore-scripts
       - name: Build the package once
         env:
           VERSION: ${{ inputs.release_version }}
         run: |
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" node scripts/deployment/package/build-deb.mjs --version "$VERSION" --out "$RUNNER_TEMP/deb"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" node scripts/deployment/package/build-deb.mjs --version "$VERSION" \
+            --default-release "$RUNNER_TEMP/default-release" --out "$RUNNER_TEMP/deb"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         id: attest
         with:
           subject-path: ${{ runner.temp }}/deb/*.deb
-      - name: Publish an immutable Release
+      - name: Store the exact package and its signature bundle
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: bootstrap-v${{ inputs.release_version }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
+          set -euo pipefail
           deb="$(ls "$RUNNER_TEMP"/deb/*.deb)"
           cp "$BUNDLE" "$deb.sigstore.json"
           gh release create "$TAG" "$deb" "$deb.sigstore.json" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "Codexia Bootstrap CLI (Ubuntu 26.04 amd64)"
+  apt:
+    needs: publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/apt-publish.yml
+    with:
+      release_version: ${{ inputs.release_version }}
