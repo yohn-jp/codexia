@@ -6,6 +6,13 @@ on:
       release_version:
         required: true
         type: string
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      APT_SIGNING_PRIVATE_KEY:
+        required: true
+      APT_SIGNING_PASSPHRASE:
+        required: false
   workflow_dispatch:
     inputs:
       release_version:
