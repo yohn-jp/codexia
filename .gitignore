@@ -67,3 +67,6 @@ __pycache__/
 /deploy/apt/*private*.asc
 /deploy/apt/*secret*.asc
 /deploy/apt/*.rev
+
+# Node diagnostic reports can expose environment variables and credentials.
+/report.*.json
