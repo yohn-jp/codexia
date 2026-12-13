@@ -1,5 +1,5 @@
 import type { KnowledgeNode, KnowledgeNodeId } from '@codexia/persistence-contracts';
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import type { PersistenceAnchorView, PersistenceNodeRead } from '../api';
 import { api } from '../api';
 import { ApiError } from '../api-error';
@@ -42,10 +42,7 @@ interface CreateIntent {
   needsReconciliation: boolean;
 }
 
-const KNOWLEDGE_TYPES_WITH_LABELS = ['person', 'place', 'event', 'setting', 'term'];
-
-export interface Knowledge {
-  // browse
+interface KnowledgeBrowse {
   readonly nodes: KnowledgeNode[];
   readonly query: string;
   readonly typeFilter: string;
@@ -61,6 +58,9 @@ export interface Knowledge {
   readonly loadMore: () => void;
   /** Types the browse list holds beyond the built-in ones, for the filter. */
   readonly extraTypes: string[];
+}
+
+export interface Knowledge extends KnowledgeBrowse {
   // selection
   readonly nodeId: string;
   readonly selectedNode: KnowledgeNode | null;
@@ -109,22 +109,12 @@ export function useKnowledge(
   scope: KnowledgeScope,
   document: KnowledgeOpenDocument,
   report: { readonly notice: (message: string) => void },
+  { browse, restartBrowse }: { browse: KnowledgeBrowse; restartBrowse: () => void },
 ): Knowledge {
   const { authorScope, projectId, projectReady, sessionBlocked } = scope;
   const { revisionId, evidenceLoadKey } = document;
   const { notice } = report;
 
-  const [query, setQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [list, setList] = useState<{ nodes: KnowledgeNode[]; nextCursor: string | null; complete: boolean }>({
-    nodes: [],
-    nextCursor: null,
-    complete: false,
-  });
-  const [listLoading, setListLoading] = useState(false);
-  const [pageLoading, setPageLoading] = useState(false);
-  const [listError, setListError] = useState('');
   const [nodeId, setNodeId] = useState('');
   const [picked, setPicked] = useState<KnowledgeNode | null>(null);
   const [detailRead, setDetailRead] = useState<{ projectId: string; nodeId: string; read: PersistenceNodeRead } | null>(null);
@@ -144,123 +134,26 @@ export function useKnowledge(
   // The project the feature is bound to. Writes that outlive it do not show their result in another project.
   const projectEpochRef = useRef(0);
 
-  const browseRef = useRef<{ controller: AbortController; timer: number | null } | null>(null);
-  const pageControllerRef = useRef<AbortController | null>(null);
   const detailControllerRef = useRef<AbortController | null>(null);
   const evidenceControllerRef = useRef<AbortController | null>(null);
 
-  const stopBrowse = useCallback(() => {
-    const running = browseRef.current;
-    if (running) {
-      if (running.timer !== null) window.clearTimeout(running.timer);
-      running.controller.abort();
-    }
-    browseRef.current = null;
-    pageControllerRef.current?.abort();
-    pageControllerRef.current = null;
-  }, []);
-
-  const runBrowse = useCallback(
-    (targetProject: string, filters: { q: string; type: string; status: string }, delayMs: number) => {
-      stopBrowse();
-      setPageLoading(false);
-      setList({ nodes: [], nextCursor: null, complete: false });
-      setListError('');
-      if (!targetProject) {
-        setListLoading(false);
-        return;
-      }
-      setListLoading(true);
-      const controller = new AbortController();
-      const run = () => {
-        void api
-          .persistenceKnowledgePage(targetProject, filters, controller.signal)
-          .then(result => {
-            if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
-            setList({ nodes: result.nodes, nextCursor: result.nextCursor, complete: result.nextCursor === null });
-            setListError('');
-          })
-          .catch((cause: unknown) => {
-            if (!controller.signal.aborted) setListError(cause instanceof Error ? cause.message : 'Knowledge一覧を読み込めませんでした。');
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) setListLoading(false);
-          });
-      };
-      const entry: { controller: AbortController; timer: number | null } = { controller, timer: null };
-      browseRef.current = entry;
-      if (delayMs > 0)
-        entry.timer = window.setTimeout(() => {
-          entry.timer = null;
-          run();
-        }, delayMs);
-      else run();
-    },
-    [coordinator, stopBrowse],
-  );
-  const startBrowse = useCallback(
-    (delayMs: number) => runBrowse(projectId, { q: query, type: typeFilter, status: statusFilter }, delayMs),
-    [runBrowse, projectId, query, typeFilter, statusFilter],
-  );
   // What the author has open now. Commands that finish later (a write that was sent earlier, an inspector that
   // has since been replaced) read this instead of the values their own render closed over.
-  const liveRef = useRef({ projectId, nodeId: '', q: '', type: '', status: '' });
+  const liveRef = useRef({ projectId, nodeId: '' });
   useEffect(() => {
-    liveRef.current = { projectId, nodeId, q: query, type: typeFilter, status: statusFilter };
+    liveRef.current = { projectId, nodeId };
   });
-  const restartBrowse = useCallback(() => {
-    const live = liveRef.current;
-    runBrowse(live.projectId, { q: live.q, type: live.type, status: live.status }, 0);
-  }, [runBrowse]);
-
-  // The list follows its key: the project and the filters.
-  useEffect(() => {
-    if (sessionBlocked) return;
-    startBrowse(200);
-    return stopBrowse;
-  }, [startBrowse, stopBrowse, sessionBlocked]);
-
-  const loadMore = useCallback(() => {
-    const cursor = list.nextCursor;
-    if (!projectId || !cursor || pageLoading || !browseRef.current) return;
-    const browse = browseRef.current;
-    const controller = new AbortController();
-    pageControllerRef.current = controller;
-    // A new list read, a filter change or a project change abandons this page as well.
-    const isCurrent = () => !controller.signal.aborted && browseRef.current === browse && !coordinator.isSessionBlocked();
-    setPageLoading(true);
-    void api
-      .persistenceKnowledgePage(projectId, { q: query, type: typeFilter, status: statusFilter, cursor }, controller.signal)
-      .then(result => {
-        if (!isCurrent()) return;
-        setList(current => ({
-          nodes: [...current.nodes, ...result.nodes],
-          nextCursor: result.nextCursor,
-          complete: result.nextCursor === null,
-        }));
-        setListError('');
-      })
-      .catch((cause: unknown) => {
-        if (isCurrent()) setListError(cause instanceof Error ? cause.message : 'Knowledge一覧を読み込めませんでした。');
-      })
-      .finally(() => {
-        if (pageControllerRef.current === controller) pageControllerRef.current = null;
-        if (isCurrent()) setPageLoading(false);
-      });
-  }, [coordinator, projectId, list.nextCursor, pageLoading, query, typeFilter, statusFilter]);
-
   // Another project has no node, no draft and no pending candidate of this one.
   useEffect(
     () => () => {
       projectEpochRef.current += 1;
       setNodeId('');
       setPicked(null);
-      setList({ nodes: [], nextCursor: null, complete: false });
     },
     [projectId],
   );
 
-  const listed = list.nodes.find(candidate => candidate.id === nodeId && candidate.projectId === projectId) ?? null;
+  const listed = browse.nodes.find(candidate => candidate.id === nodeId && candidate.projectId === projectId) ?? null;
   const pickedHere = picked?.id === nodeId && picked.projectId === projectId ? picked : null;
   const detailHere = detailRead?.projectId === projectId && detailRead.nodeId === nodeId ? detailRead.read : null;
   const detailNode = detailHere && detailHere.node.projectId === projectId && detailHere.node.id === nodeId ? detailHere.node : null;
@@ -355,20 +248,20 @@ export function useKnowledge(
     (from?: { projectId: string }) => {
       const live = liveRef.current;
       if (coordinator.isSessionBlocked() || (from && from.projectId !== live.projectId)) return;
-      runBrowse(live.projectId, { q: live.q, type: live.type, status: live.status }, 0);
+      restartBrowse();
       runDetail(live.projectId, live.nodeId);
       runEvidence(live.projectId, live.nodeId);
     },
-    [coordinator, runBrowse, runDetail, runEvidence],
+    [coordinator, restartBrowse, runDetail, runEvidence],
   );
 
   /** The page returned or the open document was revalidated: reads the list and the evidence of what is open now. */
   const revalidate = useCallback(() => {
     const live = liveRef.current;
     if (coordinator.isSessionBlocked()) return;
-    runBrowse(live.projectId, { q: live.q, type: live.type, status: live.status }, 0);
+    restartBrowse();
     runEvidence(live.projectId, live.nodeId);
-  }, [coordinator, runBrowse, runEvidence]);
+  }, [coordinator, restartBrowse, runEvidence]);
 
   /** Reads the detail and the evidence of the node `from` names, only if it is still the open node. */
   const reloadSelected = useCallback(
@@ -550,30 +443,12 @@ export function useKnowledge(
     [name, type, projectId, projectReady, restartBrowse, notice],
   );
 
-  const extraTypes = useMemo(
-    () => [...new Set(list.nodes.map(node => node.type))].filter(candidate => !KNOWLEDGE_TYPES_WITH_LABELS.includes(candidate)).sort(),
-    [list.nodes],
-  );
-
   const evidenceHere = evidenceRead?.projectId === projectId && evidenceRead.nodeId === nodeId ? evidenceRead.evidence : null;
   const evidenceFailed = evidenceFailure?.projectId === projectId && evidenceFailure.nodeId === nodeId ? evidenceFailure.message : '';
   const detailFailed = detailFailure?.projectId === projectId && detailFailure.nodeId === nodeId ? detailFailure.message : '';
 
   return {
-    nodes: list.nodes,
-    query,
-    typeFilter,
-    statusFilter,
-    setQuery,
-    setTypeFilter,
-    setStatusFilter,
-    nextCursor: list.nextCursor,
-    complete: list.complete,
-    listLoading,
-    pageLoading,
-    listError,
-    loadMore,
-    extraTypes,
+    ...browse,
     nodeId,
     selectedNode,
     select,

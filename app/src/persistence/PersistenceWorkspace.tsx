@@ -75,6 +75,7 @@ import {
 import { useDocumentEvidence } from './useDocumentEvidence';
 import { useDocumentStructure } from './useDocumentStructure';
 import { useKnowledge, visibleNodeEvidence } from './useKnowledge';
+import { useKnowledgeBrowse } from './useKnowledgeBrowse';
 import { useModules } from './useModules';
 import { useOutline } from './useOutline';
 import { useProjectLibrary } from './useProjectLibrary';
@@ -246,11 +247,13 @@ export function PersistenceWorkspace({
     sessionBlocked,
   });
   const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
+  const knowledgeBrowse = useKnowledgeBrowse(coordinator, projectId, sessionBlocked);
   const knowledge = useKnowledge(
     coordinator,
     { authorScope, projectId, projectReady: Boolean(project), sessionBlocked },
     { revisionId: active?.revision.id, evidenceLoadKey: active?.evidenceLoadKey ?? 0 },
     { notice: setNotice },
+    knowledgeBrowse,
   );
   const { selectedNode } = knowledge;
   const selectedNodeEvidence =

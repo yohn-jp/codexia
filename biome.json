@@ -917,7 +917,9 @@
       }
     },
     {
-      "includes": ["app/src/persistence/{useOutline,useProjectLibrary,useKnowledge,useModules,useRevisionHistory,useDocumentEvidence}.ts"],
+      "includes": [
+        "app/src/persistence/{useOutline,useProjectLibrary,useKnowledge,useKnowledgeBrowse,useModules,useRevisionHistory,useDocumentEvidence}.ts"
+      ],
       "linter": {
         "rules": {
           "style": {
