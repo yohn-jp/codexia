@@ -105,19 +105,37 @@ test('the certified producers of those sources are found without any manual ID',
   });
 });
 
+test('a batched main push uses the actual producers after both component input changes', async () => {
+  const h = history();
+  // One main ref update lands both component-changing commits and this unrelated final commit.
+  const source = h.commit('docs/batch.md', 'batch ends here');
+  const main = h.commit('docs/later.md', 'no further product change');
+  const github = port({
+    backend: [run(11, source, 'backend-release.yml')],
+    frontend: [run(21, source, 'frontend-release.yml')],
+    jobs: { ...published(11), ...built(21) },
+    artifacts: { 21: [artifact(31, source, 21)] },
+  });
+  const resolve = (main, ids = {}) => resolveBootstrapSources({ main, git: h.git, github, context, ...ids });
+  const selected = await resolve(main);
+  assert.deepEqual(selected, {
+    backendSource: source,
+    frontendSource: source,
+    backendPublisherRunId: 11,
+    frontendArtifactId: 31,
+    frontendRunId: 21,
+    frontendAttempt: 1,
+    frontendDigest: 'd'.repeat(64),
+  });
+  assert.deepEqual(await resolve(main, { backendPublisherRunId: 11, frontendArtifactId: 31 }), selected);
+  const superseded = h.commit('packages/api/src/server.ts', 'new backend inputs');
+  await assert.rejects(resolve(superseded), { code: 'PRODUCER_NOT_FOUND' });
+});
+
 test('a missing, skipped, expired, foreign or other-source producer is refused with the Verify rerun that regenerates it', async () => {
   const h = history();
   const main = h.commit('docs/more.md', 'docs');
-  const verify = [
-    {
-      id: 99,
-      path: '.github/workflows/verify.yml',
-      event: 'push',
-      head_branch: 'main',
-      conclusion: 'success',
-      created_at: '2026-12-01T00:00:00Z',
-    },
-  ];
+  const verify = [run(99, h.backend, 'verify.yml', { event: 'push' })];
   const refused = (github, message) =>
     assert.rejects(
       resolveBootstrapSources({ main, git: h.git, github, context }),
