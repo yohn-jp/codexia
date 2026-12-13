@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { changedPaths } from '../ci/impact/contract.mjs';
 import { createVerificationPlan } from '../ci/impact/plan.mjs';
 
 const { values, positionals } = parseArgs({
@@ -17,10 +18,9 @@ const sha = git('rev-parse', 'HEAD').trim();
 const mergeBase = git('merge-base', base, sha).trim();
 const files = [
   ...new Set(
-    [
-      ...git('diff', '--no-renames', '--name-only', '-z', mergeBase, '--').split('\0'),
-      ...git('ls-files', '--others', '--exclude-standard', '-z').split('\0'),
-    ].filter(Boolean),
+    [...changedPaths(args => git(...args), mergeBase), ...git('ls-files', '--others', '--exclude-standard', '-z').split('\0')].filter(
+      Boolean,
+    ),
   ),
 ];
 const plan = createVerificationPlan({ event: 'pull_request', base, sha, files });
