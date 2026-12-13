@@ -4,7 +4,6 @@ import type { ActionDescriptor, ActionResult, ChangeProposal, ModuleActionContex
 import { Client, type FetchLike, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { DEFAULT_MAX_REQUEST_BODY_SIZE } from '@modelcontextprotocol/server';
 import { createMcpHttpContribution } from './http.js';
-import { MCP_2025_PROTOCOL_CUTOFF } from './protocol-version.js';
 
 const snapshot: SnapshotId = {
   projectId: 'project-one',
@@ -239,9 +238,12 @@ test('[TEST-MCPV-007-001] MCP HTTP serves modern per-request envelopes through t
   }
 });
 
+// MCP-V2-MIGRATION.sdoc owns this instant; never derive the oracle from production.
+const declaredFallbackCutoff = Date.parse('2027-01-28T00:00:00Z');
+
 test('[TEST-MCPV-007-002] MCP HTTP accepts the temporary stateless 2025 fallback', async () => {
   // The fallback window is wall-clock bound by contract; pin the clock inside it so the case does not expire with the cutoff.
-  const response = await createMcpHttpContribution({ now: () => Date.parse('2026-12-01T00:00:00Z') }).handle(
+  const response = await createMcpHttpContribution({ now: () => declaredFallbackCutoff - 1 }).handle(
     request({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
     actionContext([]),
   );
@@ -250,7 +252,7 @@ test('[TEST-MCPV-007-002] MCP HTTP accepts the temporary stateless 2025 fallback
 });
 
 test('[TEST-MCPV-007-003] strict MCP HTTP rejects legacy traffic and delegates invalid methods', async () => {
-  const contribution = createMcpHttpContribution({ strict: true });
+  const contribution = createMcpHttpContribution({ now: () => declaredFallbackCutoff });
   const legacy = await contribution.handle(request({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }), actionContext([]));
   assert.equal(legacy.status, 400);
   const get = await contribution.handle(new Request('http://localhost/mcp/streamable', { method: 'GET' }), actionContext([]));
@@ -328,19 +330,6 @@ test('[TEST-MCPV-006-004] oversized MCP request body is refused before creating 
   );
   assert.equal(response.status, 413);
   assert.equal(contextAccesses, 0);
-});
-
-test('production HTTP mode switches from stateless fallback to strict at the cutoff', async () => {
-  const before = await createMcpHttpContribution({ now: () => MCP_2025_PROTOCOL_CUTOFF - 1 }).handle(
-    request({ jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} }),
-    actionContext([]),
-  );
-  assert.equal(before.status, 200);
-  const after = await createMcpHttpContribution({ now: () => MCP_2025_PROTOCOL_CUTOFF }).handle(
-    request({ jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} }),
-    actionContext([]),
-  );
-  assert.equal(after.status, 400);
 });
 
 test('SDK Streamable HTTP transport lists and invokes tools through the host action context', async () => {
