@@ -1,4 +1,4 @@
-import type { KnowledgeAlias, KnowledgeRelation } from '@codexia/persistence-contracts';
+import type { KnowledgeAlias, KnowledgeNodeId, KnowledgeRelation } from '@codexia/persistence-contracts';
 import { containsKnowledgeNodeReference } from './assertion-references.js';
 import { type loadKnowledgeMergeInventory, MAX_ALIAS_INVENTORY, MAX_MENTION_INVENTORY, MAX_RELATION_INVENTORY } from './inventory.js';
 
@@ -8,6 +8,18 @@ type KnowledgeMergeInventory = Awaited<ReturnType<typeof loadKnowledgeMergeInven
 export const isLiveKnowledgeAlias = (alias: Pick<KnowledgeAlias, 'status'>): boolean => alias.status !== 'retired';
 export const isLiveKnowledgeRelation = (relation: Pick<KnowledgeRelation, 'status'>): boolean =>
   relation.status !== 'retired' && relation.status !== 'rejected';
+
+/** The collision check and writer must project the same directed endpoints. */
+export function mergedRelationEndpoints(
+  relation: Pick<KnowledgeRelation, 'sourceId' | 'targetId'>,
+  sourceId: KnowledgeNodeId,
+  targetId: KnowledgeNodeId,
+): Pick<KnowledgeRelation, 'sourceId' | 'targetId'> {
+  return {
+    sourceId: relation.sourceId === sourceId ? targetId : relation.sourceId,
+    targetId: relation.targetId === sourceId ? targetId : relation.targetId,
+  };
+}
 
 export function findKnowledgeMergeConflicts(inventory: KnowledgeMergeInventory): string[] {
   const {
@@ -66,8 +78,7 @@ export function findKnowledgeMergeConflicts(inventory: KnowledgeMergeInventory):
   }
   const movedRelations = sourceRelations.filter(isLiveKnowledgeRelation);
   for (const relation of movedRelations) {
-    const from = relation.sourceId === sourceId ? targetId : relation.sourceId;
-    const to = relation.targetId === sourceId ? targetId : relation.targetId;
+    const { sourceId: from, targetId: to } = mergedRelationEndpoints(relation, sourceId, targetId);
     if (from === to) conflicts.push(`Merge would create a self-relation: ${relation.id}`);
     if (
       targetRelations.some(

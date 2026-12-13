@@ -9,21 +9,24 @@ import {
   type PersistenceTransaction,
   type ProjectId,
 } from '@codexia/persistence-contracts';
-import { isLiveKnowledgeAlias, isLiveKnowledgeRelation } from './knowledge-merge/conflicts.js';
+import { isLiveKnowledgeAlias, isLiveKnowledgeRelation, mergedRelationEndpoints } from './knowledge-merge/conflicts.js';
 import { planKnowledgeMerge } from './knowledge-merge/plan.js';
 
 export { planKnowledgeMerge } from './knowledge-merge/plan.js';
 
-/** Identical plan decision for the declared write-set and canonical executor. */
-export function shouldGenerateSourceNameAlias(
+/** Candidate alias for both the declared write-set and canonical executor. */
+export function generatedSourceNameAlias(
   plan: Pick<Awaited<ReturnType<typeof planKnowledgeMerge>>, 'source' | 'target' | 'sourceAliases' | 'targetAliases'>,
-): boolean {
-  const normalized = plan.source.name.normalize('NFKC').toLocaleLowerCase('ja');
-  return (
-    plan.source.name !== plan.target.name &&
-    !plan.targetAliases.some(alias => alias.normalized === normalized) &&
-    !plan.sourceAliases.some(alias => isLiveKnowledgeAlias(alias) && alias.normalized === normalized && (alias.scope ?? '') === '')
-  );
+) {
+  const surface = plan.source.name;
+  const normalized = surface.normalize('NFKC').toLocaleLowerCase('ja');
+  if (
+    surface === plan.target.name ||
+    plan.targetAliases.some(alias => alias.normalized === normalized) ||
+    plan.sourceAliases.some(alias => isLiveKnowledgeAlias(alias) && alias.normalized === normalized && (alias.scope ?? '') === '')
+  )
+    return null;
+  return { surface, normalized };
 }
 
 export async function applyKnowledgeMerge(
@@ -90,13 +93,13 @@ export async function applyKnowledgeMerge(
       else await tx.saveKnowledgeAlias({ ...alias, nodeId: targetId });
     }
   }
-  if (shouldGenerateSourceNameAlias(plan)) {
+  const generatedAlias = generatedSourceNameAlias(plan);
+  if (generatedAlias) {
     await tx.saveKnowledgeAlias({
       projectId,
       id: stableIds?.generatedAliasId ?? (randomUUID() as KnowledgeAliasId),
       nodeId: targetId,
-      surface: source.name,
-      normalized: source.name.normalize('NFKC').toLocaleLowerCase('ja'),
+      ...generatedAlias,
       scope: null,
       status: 'proposed',
     });
@@ -105,8 +108,7 @@ export async function applyKnowledgeMerge(
     if (isLiveKnowledgeRelation(relation)) {
       await tx.saveKnowledgeRelation({
         ...relation,
-        sourceId: relation.sourceId === sourceId ? targetId : relation.sourceId,
-        targetId: relation.targetId === sourceId ? targetId : relation.targetId,
+        ...mergedRelationEndpoints(relation, sourceId, targetId),
         expectedVersion: relation.version,
       });
     }
