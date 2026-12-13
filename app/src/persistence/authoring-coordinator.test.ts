@@ -1179,6 +1179,20 @@ test('requests that still fail while the session is blocked do not start another
   m.coordinator.actor.stop();
 });
 
+test('a document selection cannot carry its protection across session loss and resumption', async () => {
+  const w = world();
+  const m = w.mount();
+  await m.open(docA);
+  const selecting = m.select(docB);
+  m.coordinator.setSessionBlocked(true);
+  m.coordinator.setSessionBlocked(false);
+  const result = await selecting;
+  assert.equal(result.opened, false);
+  assert.equal(result.current, false);
+  assert.deepEqual(w.reads, [docA.documentId]);
+  m.coordinator.actor.stop();
+});
+
 test('a project switch whose protection finishes after the session was lost protects the text but does not leave the document', async () => {
   const w = world();
   const m = w.mount();

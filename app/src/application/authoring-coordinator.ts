@@ -847,10 +847,13 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   ): Promise<{ opened: boolean; current: boolean; error?: unknown; blocked: PersistenceNavigationBlockReason | null }> {
     const { intent } = command;
     const isCurrent = () => intent === selectionIntent && command.isProjectCurrent() && !isBlocked() && !disposed;
+    if (!isCurrent()) return { opened: false, current: false, blocked: null };
     if (command.alreadyOpen && !command.force) return { opened: true, current: true, blocked: null };
+    const guard = capture();
     pendingSelection = intent;
     try {
       const protection = await protectTransition({ intent, isCurrent });
+      if (!guard.isCurrent()) return { opened: false, current: false, blocked: null };
       if (!protection.allowed || !isCurrent())
         return { opened: false, current: isCurrent(), blocked: protection.allowed ? null : protection.reason };
       command.onProtected?.(intent);
