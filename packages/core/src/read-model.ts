@@ -6,10 +6,11 @@ import {
   SNAPSHOT_READ_MANY_LIMIT,
   type SnapshotId,
   type SnapshotReader,
+  snapshotKey,
 } from '@codexia/contracts';
 import type { Document, DocumentRevisionKey, Persistence, RevisionId } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
-import { fail, hash, pid, safePath, snapshotKey } from './core-primitives.js';
+import { fail, hash, pid, safePath } from './core-primitives.js';
 import {
   createSnapshotIndex,
   estimateSnapshotIndexBytes,
@@ -151,7 +152,7 @@ export class CoreReadModel {
   }
 
   private nativeStoryProjection(manifest: Manifest): NativeStoryDocument[] {
-    const key = snapshotKey(manifest.snapshot.projectId, manifest.snapshot.projectVersion);
+    const key = snapshotKey(manifest.snapshot);
     const filesByDocument = new Map<string, { path: string; file: InlineSnapshotFile }>();
     for (const [path, file] of Object.entries(manifest.files)) {
       if (file.metadata && file.documentId && 'content' in file) filesByDocument.set(file.documentId, { path, file });
@@ -220,7 +221,7 @@ export class CoreReadModel {
     return documents;
   }
   snapshotIndex(manifest: Manifest): SnapshotIndex {
-    const key = snapshotKey(manifest.snapshot.projectId, manifest.snapshot.projectVersion);
+    const key = snapshotKey(manifest.snapshot);
     const cached = this.snapshotIndexes.get(key);
     if (cached) {
       this.snapshotIndexes.delete(key);
