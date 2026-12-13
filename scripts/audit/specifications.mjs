@@ -1109,7 +1109,7 @@ export function packSpecifications(site, output, sourceSha, receipt = { status: 
       searchSource
         .replace('No results.', '一致する文書はありません。')
         .replace('Results: <b>', '検索結果 <b>')
-        .replace('</b> from ${this.results.length}', '</b> / ${this.results.length}件'),
+        .replace(/(<\/b>) from (\$\{this\.results\.length\})/u, '$1 / $2件'),
     );
   }
   const entries = files(dest).map(name => {

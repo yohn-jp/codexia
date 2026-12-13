@@ -92,9 +92,9 @@ test('dashboard reconstructs nested profile dependencies for current and histori
     profile: [
       'jobs:',
       '  build:',
-      '    name: build-${{ inputs.profile }}',
+      `    name: build-\${{ inputs.profile }}`,
       '  browser:',
-      '    name: browser-${{ matrix.group }}',
+      `    name: browser-\${{ matrix.group }}`,
       '    needs:',
       '      - build',
     ].join('\n'),

@@ -34,7 +34,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     const relative = decodeURIComponent(pathname.slice(prefix.length));
-    const file = resolve(root, relative.endsWith('/') || !relative ? relative + 'index.html' : relative);
+    const file = resolve(root, relative.endsWith('/') || !relative ? `${relative}index.html` : relative);
     assert.ok(file.startsWith(root + sep));
     const bytes = await readFile(file);
     response.writeHead(200, { 'content-type': contentTypes[extname(file)] ?? 'application/octet-stream' });
@@ -93,7 +93,7 @@ async function assertScalarTitleContrast(page) {
     const foreground = luminance();
     return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
   });
-  assert.ok(ratio >= 4.5, 'Scalar API title contrast must be at least 4.5:1 (actual ' + ratio.toFixed(2) + ':1)');
+  assert.ok(ratio >= 4.5, `Scalar API title contrast must be at least 4.5:1 (actual ${ratio.toFixed(2)}:1)`);
 }
 
 async function assertReflow(page, label) {
@@ -115,7 +115,7 @@ async function assertVisibleCopyableSha(page, selector, expected, label) {
   assert.equal(await locator.count(), 1, `${label}: expected one SHA`);
   await locator.scrollIntoViewIfNeeded();
   assert.ok(await locator.isVisible(), `${label}: SHA is not visible`);
-  assert.equal(await locator.innerText(), expected, `${label}: incorrect SHA text`);
+  assert.equal(await locator.textContent(), expected, `${label}: incorrect SHA text`);
   const result = await locator.evaluate(element => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
@@ -201,7 +201,7 @@ let browser;
 try {
   if (screenshots) await mkdir(screenshots, { recursive: true });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const base = 'http://127.0.0.1:' + server.address().port + prefix;
+  const base = `http://127.0.0.1:${server.address().port}${prefix}`;
   browser = await chromium.launch({ executablePath: chromiumPath, headless: true });
   if (process.env.CODEXIA_PAGES_REQUIRE_JAPANESE_FONT === 'true') {
     const fontPage = await browser.newPage();
@@ -245,7 +245,7 @@ try {
     });
     page.on('response', response => {
       if (response.url().startsWith(base) && response.status() >= 400) {
-        errors.push(response.status() + ' ' + response.url().slice(base.length));
+        errors.push(`${response.status()} ${response.url().slice(base.length)}`);
       }
     });
     let apiStatus = 429;
@@ -280,7 +280,7 @@ try {
         );
       }
       apiRequests++;
-      return route.fulfill({ status: apiStatus, headers: cors, json: { message: 'API fixture (' + apiStatus + ')' } });
+      return route.fulfill({ status: apiStatus, headers: cors, json: { message: `API fixture (${apiStatus})` } });
     });
     const home = await page.goto(base);
     assert.equal(home.status(), 200);
@@ -288,7 +288,7 @@ try {
     await assertReflow(page, 'Portal');
     await capture('portal');
     const siteMapLinks = await page.locator('main a[href]').evaluateAll(links => links.map(link => link.href));
-    for (const destination of destinations) assert.ok(siteMapLinks.includes(base + destination), 'Portal site map omits ' + destination);
+    for (const destination of destinations) assert.ok(siteMapLinks.includes(base + destination), `Portal site map omits ${destination}`);
 
     await page.keyboard.press('Tab');
     const skipTarget = await page.locator('.cx-pages-skip:focus').getAttribute('href');
@@ -318,7 +318,7 @@ try {
       const target = primary.getByRole('link').filter({ visible: true });
       const hrefs = await target.evaluateAll(links => links.map(link => link.href));
       const index = hrefs.indexOf(base + destination);
-      assert.ok(index >= 0, 'Primary navigation must link to ' + destination);
+      assert.ok(index >= 0, `Primary navigation must link to ${destination}`);
       await target.nth(index).press('Enter');
       await page.waitForURL(base + destination);
       assert.ok(await page.getByRole('heading', { level: 1 }).first().isVisible());
@@ -337,7 +337,7 @@ try {
       } else if (destination === 'api/') {
         await assertScalarTitleContrast(page);
         await page.getByText('契約の対象と認証方式', { exact: true }).click();
-        let body = await page.locator('body').innerText();
+        let body = await page.locator('body').textContent();
         assert.match(body, /TypeSpecから生成したOpenAPI 3.1契約/u);
         assert.match(body, /現行と認定された操作は生成済みのルート・スキーマ一覧に基づいてFastifyに登録/u);
         assert.match(body, /この静的資料は実行時のルート一覧、CI結果、本番APIの受入証拠ではありません/u);
@@ -362,18 +362,18 @@ try {
           'Scalar must not expose authorization controls',
         );
         await selectScalarOperation(page, '/api/auth/oauth2/consent-context', 'POST');
-        body = await page.locator('body').innerText();
+        body = await page.locator('body').textContent();
         assert.match(body, /宣言された主体:[\s\S]*OWNER-SESSION; same-origin request/u);
         // The declared owner-session cookie is the actual scheme now; no security deviation may remain on this operation.
         assert.doesNotMatch(body, /Security deviation:|セキュリティ上の逸脱:/u);
         assert.match(body, /401[\s\S]*unauthorized|unauthorized[\s\S]*401/iu);
         assert.match(body, /403[\s\S]*forbidden|forbidden[\s\S]*403/iu);
         await selectScalarOperation(page, '/api/public/projects/{projectId}/modules/publishing/share/{token}/scenes/{sceneId}', 'GET');
-        body = await page.locator('body').innerText();
+        body = await page.locator('body').textContent();
         assert.doesNotMatch(body, /Runtime response deviation:/u);
         assert.match(body, /404[\s\S]*cannot find/iu);
         await selectScalarOperation(page, '/api/v1/persistence/projects/{projectId}/documents/{documentId}/anchors', 'POST');
-        body = await page.locator('body').innerText();
+        body = await page.locator('body').textContent();
         assert.match(body, /現行のルートです。生成したルートとスキーマの一覧を使ってFastifyに登録します/u);
         await assertReflow(page, 'API operation details');
         assert.equal(
@@ -413,8 +413,8 @@ try {
         assert.equal(report.alerts[0].number, 12);
         const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.locator('#download-csv').click()]);
         const csv = await readFile(await csvDownload.path(), 'utf8');
-        assert.ok(csv.includes('"' + String.fromCharCode(39) + '=FORMULA(1)'));
-        assert.ok(csv.includes('"' + String.fromCharCode(39) + '-unsafe.ts'));
+        assert.ok(csv.includes(`"${String.fromCharCode(39)}=FORMULA(1)`));
+        assert.ok(csv.includes(`"${String.fromCharCode(39)}-unsafe.ts`));
         assert.ok(!csv.includes('test-read-only-token'));
         await capture('security-export');
         await page.reload();
@@ -429,14 +429,14 @@ try {
     }
 
     const previousRequestCount = externalRequests.length;
-    await page.goto(base + 'architecture/#system-1');
+    await page.goto(`${base}architecture/#system-1`);
     const nativeView = page.locator('likec4-view[view-id="architecture"]');
     await nativeView.locator('.react-flow__node').first().waitFor();
     await assertReflow(page, 'Atlas LikeC4');
     assert.deepEqual(externalRequests.slice(previousRequestCount), [], 'Atlas LikeC4 must stay on the Pages origin');
     await capture('atlas-likec4');
 
-    await page.goto(base + 'architecture/#admin-5');
+    await page.goto(`${base}architecture/#admin-5`);
     await page.reload();
     await page.locator('#svg-image:not([hidden])').waitFor();
     await page.waitForFunction(() => {
@@ -451,7 +451,7 @@ try {
     await assertReflow(page, 'Atlas zoom');
     await capture('atlas-zoomed');
 
-    await page.goto(base + 'architecture/#' + relatedDiagram.id);
+    await page.goto(`${base}architecture/#${relatedDiagram.id}`);
     const evidence = page.locator('#implementation-evidence');
     await expandContainingDisclosure(evidence);
     const architectureLink = evidence.locator('a').first();
@@ -461,8 +461,8 @@ try {
 
     const main = audit.branches.find(branch => branch.branch === 'main');
     assert.ok(main && ['ready', 'partial'].includes(audit.snapshots[main.sha]?.status));
-    const snapshotUrl = new URL('snapshots/' + main.sha + '/', base);
-    await page.goto(base + 'audit/');
+    const snapshotUrl = new URL(`snapshots/${main.sha}/`, base);
+    await page.goto(`${base}audit/`);
     const snapshotLink = page.locator(`main a[href$="snapshots/${main.sha}/"]`).first();
     await expandContainingDisclosure(snapshotLink);
     await snapshotLink.click();
@@ -482,7 +482,7 @@ try {
     if (review) {
       const [sha] = review;
       assert.match(sha, /^[a-f\d]{40}$/u);
-      const reviewUrl = new URL('reviews/' + sha + '/', base);
+      const reviewUrl = new URL(`reviews/${sha}/`, base);
       detailRoutes.push(reviewUrl.href);
       assert.equal((await page.goto(reviewUrl.href)).status(), 200);
       const manifest = JSON.parse(await readFile(resolve(root, 'reviews', sha, 'manifest.json'), 'utf8'));
@@ -493,9 +493,9 @@ try {
       await assertReflow(page, 'Review Materials');
       await capture('review');
       await page.locator(`main a[href$="audit/#sha-${sha}"]`).press('Enter');
-      await page.waitForURL(base + 'audit/#sha-' + sha);
+      await page.waitForURL(`${base}audit/#sha-${sha}`);
       await page.reload();
-      assert.ok(await page.locator('#sha-' + sha).isVisible());
+      assert.ok(await page.locator(`#sha-${sha}`).isVisible());
     }
 
     if (viewport.width <= 768) {
@@ -519,12 +519,10 @@ try {
       }
     }
 
-    assert.deepEqual(errors, [], 'Browser or generated asset errors at width ' + viewport.width);
+    assert.deepEqual(errors, [], `Browser or generated asset errors at width ${viewport.width}`);
     await page.close();
   }
-  console.log(
-    'Chromium Pages smoke passed under ' + prefix + ' at ' + viewports.map(({ width, height }) => `${width}×${height}`).join(', '),
-  );
+  console.log(`Chromium Pages smoke passed under ${prefix} at ${viewports.map(({ width, height }) => `${width}×${height}`).join(', ')}`);
 } finally {
   await browser?.close();
   if (server.listening) await new Promise(done => server.close(done));

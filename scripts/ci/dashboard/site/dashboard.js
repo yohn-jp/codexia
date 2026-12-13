@@ -231,7 +231,7 @@ function renderChain(pr) {
     chain.reason +
     '。共有ランナーの競合・未記録の外部ワークフロー依存はこのチェーンに含まれません。' +
     (near.length
-      ? ' 最終ジョブの15秒以内に終了した別ジョブ: ' + near.map(item => `${item.name} (${duration(item.behindSeconds)}差)`).join('、') + '。'
+      ? ` 最終ジョブの15秒以内に終了した別ジョブ: ${near.map(item => `${item.name} (${duration(item.behindSeconds)}差)`).join('、')}。`
       : '') +
     ' 個別タスク時間はActionsのステップAPIだけでは取得できません。';
 }

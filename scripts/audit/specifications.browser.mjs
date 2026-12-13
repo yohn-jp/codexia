@@ -169,17 +169,17 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
     assert.match(page.url(), /\/requirements\/html\/$/u);
     await page.getByRole('link', { name: '開発ポータル', exact: true }).waitFor({ state: 'visible' });
     assert.equal((await page.goto(`${base}/requirements/html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TRACE.html`)).status(), 200);
-    assert.match(await page.locator('body').innerText(), /REQ-CORE-001/u);
+    assert.match(await page.locator('body').textContent(), /REQ-CORE-001/u);
     assert.equal((await page.goto(`${base}/`)).status(), 200);
     const traceLink = page.locator('a[href="requirements/traceability/"]').first();
     await traceLink.click();
     assert.match(page.url(), /\/requirements\/traceability\/$/u);
     assert.equal((await page.goto(`${base}/requirements/traceability/`)).status(), 200);
-    assert.match(await page.getByRole('heading', { name: '実装トレーサビリティ' }).innerText(), /実装トレーサビリティ/u);
+    assert.match(await page.getByRole('heading', { name: '実装トレーサビリティ' }).textContent(), /実装トレーサビリティ/u);
     await page.locator('#pages-live-confirmation[data-status="pending"]').waitFor();
     assert.match(await page.locator('#pages-live-confirmation').textContent(), /公開URLでは未確認/u);
-    assert.match(await page.locator('section:has(#qualification-gates) table').innerText(), /G7/u);
-    assert.match(await page.locator('body').innerText(), /実装面の逆引き/u);
+    assert.match(await page.locator('section:has(#qualification-gates) table').textContent(), /G7/u);
+    assert.match(await page.locator('body').textContent(), /実装面の逆引き/u);
     assert.match(await page.locator('body').textContent(), /未対応|同一ソースの実行証拠なし/u);
     const traceResponse = await page.request.get(`${base}/requirements/traceability/traceability.json`);
     assert.equal(traceResponse.status(), 200);
@@ -199,7 +199,7 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
     await traceSearch.fill('REQ-OPS-004');
     const requirementRows = page.locator('#obligation-table tbody tr[data-trace-row]');
     assert.equal(await requirementRows.filter({ visible: true }).count(), 1);
-    assert.match(await requirementRows.filter({ visible: true }).first().innerText(), /REQ-OPS-004/u);
+    assert.match(await requirementRows.filter({ visible: true }).first().textContent(), /REQ-OPS-004/u);
     assert.match(page.url(), /[?&]q=REQ-OPS-004/u, 'filters should be addressable in the URL');
     await traceSearch.fill('');
     assert.ok(
