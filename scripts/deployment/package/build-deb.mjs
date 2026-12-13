@@ -163,7 +163,9 @@ const stage = mkdtempSync(path.join(out, '.stage-'));
 const install = path.join(stage, prefix);
 mkdirSync(path.join(install, 'node'), { recursive: true });
 // cf-runtimeがnpm-cli.jsを使うためbin/nodeとlib/node_modules/npmだけを残す。
-execFileSync('tar', ['-xJf', '-', '-C', path.join(install, 'node'), '--strip-components=1',\n  '--exclude=*/lib/node_modules/npm/docs', '--exclude=*/lib/node_modules/npm/man',\n  '--wildcards', '*/bin/node', '*/lib/node_modules/npm', '*/LICENSE'], {
+execFileSync('tar', ['-xJf', '-', '-C', path.join(install, 'node'), '--strip-components=1',
+  '--exclude=*/lib/node_modules/npm/docs', '--exclude=*/lib/node_modules/npm/man',
+  '--wildcards', '*/bin/node', '*/lib/node_modules/npm', '*/LICENSE'], {
   input: nodeArchive,
 });
 // esbuildは依存の探索だけに利用する。実行時には認定済みの元ファイルをそのまま配置する。
