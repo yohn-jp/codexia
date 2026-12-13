@@ -64,6 +64,7 @@ const runtimeAssets = [
     'recreate-missing-app-database.yml',
     'repository-vars.yml',
     'requirements.txt',
+    'restore-drill.yml',
     'reset-absent-app-database.py',
     'schema-plan.yml',
     'site.yml',
