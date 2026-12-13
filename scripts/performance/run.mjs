@@ -196,7 +196,7 @@ async function main() {
   const source = sourceIdentity();
   const rootPath = process.cwd();
   const build = await buildIdentity();
-  for (const key of ['packages/core/dist', 'packages/api/dist', 'packages/persistence-postgres/dist']) {
+  for (const key of ['packages/core/dist', 'packages/persistence-postgres/dist']) {
     if (!build[key]) throw new Error(`Missing ${key}; run CODEXIA_PROFILE=core pnpm build before measuring`);
   }
   const results = join(root, 'results');
@@ -206,8 +206,11 @@ async function main() {
   const browserSizes = (process.env.BENCH_BROWSER_SIZES ?? 'small,long-form').split(',').filter(Boolean);
   const selected = selectCoreDatasets(process.env.BENCH_SIZES);
   for (const size of browserSizes) if (!Object.hasOwn(sizes, size)) throw new Error(`Unknown browser dataset: ${size}`);
-  if (browserSizes.length && !build['app/dist'])
-    throw new Error('Missing app/dist; run CODEXIA_PROFILE=core pnpm build before browser measurements');
+  if (browserSizes.length) {
+    for (const key of ['packages/api/dist', 'app/dist']) {
+      if (!build[key]) throw new Error(`Missing ${key}; run CODEXIA_PROFILE=core pnpm build before browser measurements`);
+    }
+  }
   const environment = {
     schemaVersion: 2,
     timestamp: new Date().toISOString(),
