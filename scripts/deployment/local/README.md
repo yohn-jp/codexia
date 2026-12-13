@@ -14,26 +14,15 @@ Bootstrapは `--repository <owner>/codexia`（必須）と署名済みReleaseか
 
 ## 1. 導入して起動する
 
-独自のインストーラーはありません。公式ツールの標準コマンドだけを使います。独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）実行します。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。`<owner>`、`X.Y.Z`、`<sha>`（Release tagが指す保護main上のcommit。Releaseページで独立に確認した値）、`<repository-id>`/`<owner-id>`（GitHub上で独立に確認した数値ID）は読み替えます。
+独自のインストーラーはありません。公式ツールの標準コマンドを `&&` で連結した次の1回の貼付けで、取得・検証・導入・起動まで進みます。独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）貼り付けます。検証が失敗すれば、後続の導入・起動は実行されません。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。
+
+`<owner>`、`X.Y.Z`、`<sha>`（Release tagが指す保護main上のcommit。Releaseページで独立に確認した値）は読み替えます。検証は `<sha>` と署名workflow・repositoryを固定し、`--jq` の出力（repository ID・owner ID）を、GitHub上で独立に確認した数値IDと目視で照合します。
 
 ```bash
-# 1. 取得: 匿名で取得できる。検証に使う gh はUbuntuアーカイブ（aptの署名）から導入する
-sudo apt-get install -y gh ca-certificates curl
-dir="$(mktemp -d)" && cd "$dir"
-base=https://github.com/<owner>/codexia/releases/download/bootstrap-vX.Y.Z
-curl -fLO "$base/codexia-bootstrap_X.Y.Z_amd64.deb" -O "$base/codexia-bootstrap_X.Y.Z_amd64.deb.sigstore.json"
-
-# 2. 検証: repository・署名workflow（保護main上）・source SHA・自己ホストRunner拒否。出力のIDを独立確認した値と比べる
-gh attestation verify codexia-bootstrap_X.Y.Z_amd64.deb --bundle codexia-bootstrap_X.Y.Z_amd64.deb.sigstore.json \
-  --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package-release.yml \
-  --source-ref refs/heads/main --source-digest <sha> --deny-self-hosted-runners \
-  --jq '.[0].verificationResult.signature.certificate | "\(.sourceRepositoryIdentifier) \(.sourceRepositoryOwnerIdentifier)"'   # 期待: <repository-id> <owner-id>
-
-# 3. 導入: 検証した同じファイルをaptへ渡す。サービスアカウントとhost.lockが無い初回は排他の対象がない
-sudo apt-get install -y ./codexia-bootstrap_X.Y.Z_amd64.deb
-
-# 4. 起動: 承認付きの起動前提の準備（下記）から対話Bootstrapまで進む
-sudo codexia-bootstrap run --repository <owner>/codexia
+sudo apt-get install -y gh curl ca-certificates && cd "$(mktemp -d)" && B=https://github.com/<owner>/codexia/releases/download/bootstrap-vX.Y.Z && D=codexia-bootstrap_X.Y.Z_amd64.deb \
+&& curl -fLO "$B/$D" -O "$B/$D.sigstore.json" \
+&& gh attestation verify "$D" --bundle "$D.sigstore.json" --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package-release.yml --source-ref refs/heads/main --source-digest <sha> --deny-self-hosted-runners --format json --jq '.[0].verificationResult.signature.certificate | "\(.sourceRepositoryIdentifier) \(.sourceRepositoryOwnerIdentifier)"' \
+&& sudo apt-get install -y "./$D" && sudo codexia-bootstrap run --repository <owner>/codexia
 ```
 
 `sudo codexia-bootstrap run` は、サービスアカウント `codexia` が未作成の空VMでも到達できる運用者の特権起動入口です。パッケージの導入ではホストを変えません。`run` が次を順に行い、承認前には何も変更しません。承認しなければその時点で停止し、再実行で再開できます。
