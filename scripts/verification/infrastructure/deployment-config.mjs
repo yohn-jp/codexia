@@ -43,13 +43,12 @@ const [
   read('Dockerfile.backend'),
 ]);
 assert.equal(workerConfig.name, 'codexia-frontend');
-assert.match(edgePackage.devDependencies.wrangler, /^\d+\.\d+\.\d+$/u, 'Wrangler must have an exact version pin');
-assert.equal(edgeLock.importers?.['.']?.devDependencies?.wrangler?.specifier, edgePackage.devDependencies.wrangler);
-assert.match(edgeLock.importers?.['.']?.devDependencies?.wrangler?.version ?? '', /^4\.169\.1(?:\(|$)/u);
-assert.match(
-  edgeLock.packages?.[`wrangler@${edgePackage.devDependencies.wrangler}`]?.resolution?.integrity ?? '',
-  /^sha512-[A-Za-z0-9+/]+=*$/u,
-);
+const wranglerVersion = edgePackage.devDependencies.wrangler;
+const lockedWrangler = edgeLock.importers?.['.']?.devDependencies?.wrangler;
+assert.match(wranglerVersion, /^\d+\.\d+\.\d+$/u, 'Wrangler must have an exact version pin');
+assert.equal(lockedWrangler?.specifier, wranglerVersion);
+assert.equal(lockedWrangler?.version?.split('(', 1)[0], wranglerVersion, 'Wrangler lockfile resolution must match the manifest pin');
+assert.match(edgeLock.packages?.[`wrangler@${wranglerVersion}`]?.resolution?.integrity ?? '', /^sha512-[A-Za-z0-9+/]+=*$/u);
 assert.equal(workerConfig.$schema, './node_modules/wrangler/config-schema.json');
 assert.equal(workerConfig.workers_dev, false, 'workers.dev must stay disabled');
 assert.equal(workerConfig.preview_urls, false, 'Worker preview URLs must stay disabled');
