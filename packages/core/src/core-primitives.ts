@@ -36,9 +36,6 @@ export function canonicalJson(value: unknown): string {
   }
   return JSON.stringify(value) ?? 'null';
 }
-export function snapshotKey(projectId: string, projectVersion: number): string {
-  return `${projectId}\0${projectVersion}`;
-}
 export function storyMetadata(mapping: JsonObject | undefined): JsonObject {
   const metadata = mapping?.metadata;
   return metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
