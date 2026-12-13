@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -9,36 +9,40 @@ import { toFastifyRoutes } from '../src/fastify-schema.mjs';
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const inventory = JSON.parse(readFileSync(path.join(packageRoot, 'test', 'fixtures', 'admitted-routes.json'), 'utf8'));
 const contract = parse(readFileSync(path.join(packageRoot, 'openapi', 'codexia.openapi.yaml'), 'utf8'));
-function operationKeys(openapi) {
+for (const sourcePath of Object.values(inventory.sourceBasis)) {
+  assert.ok(existsSync(path.resolve(packageRoot, '..', '..', sourcePath)), `inventory source must exist: ${sourcePath}`);
+}
+
+function openApiOperations(openapi) {
   const methods = new Set(['delete', 'get', 'head', 'options', 'patch', 'post', 'put', 'trace']);
   return Object.entries(openapi.paths ?? {}).flatMap(([pathname, pathItem]) =>
-    Object.keys(pathItem)
-      .filter(method => methods.has(method.toLowerCase()))
-      .map(method => `${method.toUpperCase()} ${pathname}`),
+    Object.entries(pathItem)
+      .filter(([method]) => methods.has(method.toLowerCase()))
+      .map(([method, operation]) => ({ key: `${method.toUpperCase()} ${pathname}`, operation })),
   );
 }
 
 function assertAdmittedOperations(openapi) {
-  const actual = operationKeys(openapi).sort();
+  const operations = openApiOperations(openapi);
+  const actual = operations.map(({ key }) => key);
   const expected = [...inventory.current, ...inventory.target].sort();
   const actualSet = new Set(actual);
   const expectedSet = new Set(expected);
+  assert.equal(expected.length, expectedSet.size, "the admitted inventory contains duplicate method/path operations");
   const missing = expected.filter(operation => !actualSet.has(operation));
   const unexpected = actual.filter(operation => !expectedSet.has(operation));
+  assert.equal(actual.length, actualSet.size, 'generated OpenAPI contains duplicate method/path operations');
   assert.deepEqual(
-    { missing, unexpected, duplicate: actual.length !== actualSet.size },
+    { missing, unexpected },
     {
       missing: [],
       unexpected: [],
-      duplicate: false,
     },
     'generated OpenAPI must exactly match the independently admitted current and target operation inventory',
   );
   const target = new Set(inventory.target);
-  for (const key of actual) {
-    const operation = key.slice(0, key.indexOf(' ')).toLowerCase();
-    const pathname = key.slice(key.indexOf(' ') + 1);
-    const status = openapi.paths[pathname][operation]['x-codexia-contract-status'] ?? openapi['x-codexia-contract-status'];
+  for (const { key, operation } of operations) {
+    const status = operation['x-codexia-contract-status'] ?? openapi['x-codexia-contract-status'];
     if (target.has(key)) assert.equal(status, 'target', `${key} must stay explicitly marked target`);
     else assert.notEqual(status, 'target', `${key} is current and cannot be marked target`);
   }
@@ -46,7 +50,22 @@ function assertAdmittedOperations(openapi) {
 }
 
 test('current and target OpenAPI operations match the independent inventory', () => {
-  assertAdmittedOperations(contract);
+  const actualSet = new Set(assertAdmittedOperations(contract));
+  const openapi = contract;
+  const betterAuth = openapi['x-codexia-external-contracts']?.betterAuth;
+  assert.equal(betterAuth?.source, 'Better Auth official runtime OpenAPI generation');
+  assert.equal(betterAuth?.pathPrefix, inventory.betterAuthExternal.pathPrefix);
+  assert.equal(betterAuth?.libraryOperationsIncludedHere, false);
+  assert.deepEqual(betterAuth?.applicationAdaptersHere, inventory.betterAuthAdapters);
+  assert.deepEqual(openapi['x-codexia-external-contracts']?.betterAuthMetadataPaths, inventory.betterAuthExternal.metadataPaths);
+  assert.deepEqual(betterAuth?.setupOnlyOfficialLibraryPaths, inventory.betterAuthExternal.excludedApplicationWrappers);
+  for (const externalOperation of [
+    ...inventory.betterAuthExternal.excludedLibraryOperations,
+    ...inventory.betterAuthExternal.excludedApplicationWrappers,
+  ]) {
+    assert.ok(!actualSet.has(externalOperation), `${externalOperation} belongs to Better Auth's official external contract`);
+  }
+  for (const adapter of inventory.betterAuthAdapters) assert.ok(actualSet.has(adapter), `${adapter} is Codexia-owned`);
 });
 
 test('inventory mismatch gate detects missing, extra, and duplicate method/path operations', () => {
@@ -65,11 +84,9 @@ test('inventory mismatch gate detects missing, extra, and duplicate method/path 
   assert.throws(() => assertAdmittedOperations(extra), /generated OpenAPI must exactly match/u);
 
   const duplicate = structuredClone(contract);
-  duplicate.paths['/api/unadmitted-probe'] = {
-    get: { operationId: 'unadmitted_probe_get', responses: { 200: { description: 'ok' } }, 'x-codexia-contract-status': 'complete' },
-    GET: { operationId: 'unadmitted_probe_upper_get', responses: { 200: { description: 'ok' } }, 'x-codexia-contract-status': 'complete' },
-  };
-  assert.throws(() => assertAdmittedOperations(duplicate), /generated OpenAPI must exactly match/u);
+  const admittedPath = duplicate.paths['/api/auth/codexia/owner-session'];
+  admittedPath.POST = { ...admittedPath.post, operationId: 'duplicate_owner_session' };
+  assert.throws(() => assertAdmittedOperations(duplicate), /duplicate method\/path operations/u);
 
   const misclassifiedTarget = structuredClone(contract);
   misclassifiedTarget.paths['/api/projects/{projectId}/tree'].get['x-codexia-contract-status'] = 'target';
