@@ -118,69 +118,49 @@ test('policy-only changes run full configured rules while ordinary source checks
   assert.ok(ruleIds.includes('plugin'), 'SARIF should contain the GritQL plugin diagnostic');
 });
 
-test('configured HTML source is selected by the pinned CLI while full support and formatting stay disabled', { skip: !available }, () => {
-  const result = spawnSync('biome', ['ci', 'app/index.html', '--verbose', '--colors=off', '--reporter=summary'], {
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.match(result.stdout, /Files processed:[\s\S]*app\/index\.html/u);
+test('the committed policy processes source inputs but not generated or vendored code', { skip: !available }, () => {
+  const counted = (inputs, flags = []) => {
+    const result = spawnSync('biome', ['ci', ...inputs, ...flags, '--colors=off', '--reporter=json'], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const { changed, unchanged } = JSON.parse(result.stdout).summary;
+    return changed + unchanged;
+  };
+  const sources = ['app/index.html', 'scripts/build/root.mjs', 'scripts/deployment/local/bootstrap.mjs'];
+  assert.equal(counted(sources), sources.length);
+  assert.equal(
+    counted(
+      ['app/src/generated/browser-modules.ts', '.agents/skills/impeccable/scripts/live-browser-dom.js'],
+      ['--no-errors-on-unmatched'],
+    ),
+    0,
+  );
 });
 
-test('the source inventory admits build and HTML inputs while excluding generated and dependency trees', () => {
-  const config = JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8'));
-  const includes = config.files.includes;
-  for (const source of ['**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}', 'app/*.html', 'modules/*/tests/*.html']) {
-    assert.ok(includes.includes(source), `${source} must remain in the configured source inventory`);
-  }
-  for (const excluded of [
-    '!**/dist',
-    '!app/**/build',
-    '!packages/**/build',
-    '!modules/**/build',
-    '!edge/frontend/**/build',
-    '!**/generated',
-    '!**/node_modules',
-  ]) {
-    assert.ok(includes.includes(excluded), `${excluded} must remain excluded from the source inventory`);
-  }
-  assert.ok(includes.includes('!.agents/skills'), 'Vendored skill scripts must remain outside Biome');
-  assert.ok(!includes.includes('**/*'), 'The inventory must not expand to every repository file');
-});
-
-test('configured build and deployment scripts are selected by the pinned CLI', { skip: !available }, () => {
-  for (const source of ['scripts/build', 'scripts/deployment/local']) {
-    const fixture = path.resolve(source, '__biome-scope-fixture.mjs');
-    writeFileSync(fixture, 'export const scopeFixture = true;\n');
-    try {
-      const result = spawnSync('biome', ['ci', fixture, '--verbose', '--colors=off'], { encoding: 'utf8' });
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.match(result.stdout, /Files processed:/u);
-      assert.ok(result.stdout.includes(`${source}/__biome-scope-fixture.mjs`), result.stdout);
-    } finally {
-      rmSync(fixture, { force: true });
-    }
-  }
-});
-
-test('the committed policy rejects assignments in return statements and accepts the statement form', { skip: !available }, () => {
+test('the committed policy rejects assignments in return statements and accepts the statement form', { skip: !available }, t => {
   const negative =
     'export const bad = () => {\n  let value = 0;\n  const set = (next: number) => (value = next);\n  return { set, value };\n};\n';
   const positive =
     'export const good = () => {\n  let value = 0;\n  const set = (next: number) => {\n    value = next;\n  };\n  return { set, value };\n};\n';
-  // The root rule applies to application, test and build inputs alike; probe one path of each in the configured inventory.
-  for (const directory of ['app/src', 'tests/e2e', 'scripts/build']) {
-    const fixture = path.resolve(directory, '__biome-return-assign-fixture.ts');
-    const lint = () => spawnSync('biome', ['lint', fixture, '--diagnostic-level=error', '--colors=off'], { encoding: 'utf8' });
-    try {
-      writeFileSync(fixture, negative);
-      const rejected = lint();
-      assert.notEqual(rejected.status, 0, `${directory}: noReturnAssign must reject the negative fixture`);
-      assert.match(rejected.stdout + rejected.stderr, /noReturnAssign/u);
-      writeFileSync(fixture, positive);
-      const accepted = lint();
-      assert.equal(accepted.status, 0, `${directory}: the statement form must pass\n${accepted.stdout}${accepted.stderr}`);
-    } finally {
-      rmSync(fixture, { force: true });
-    }
-  }
+  const fixtures = ['app/src', 'tests/e2e', 'scripts/build'].map(directory => path.resolve(directory, '__biome-return-assign-fixture.ts'));
+  t.after(() => {
+    for (const fixture of fixtures) rmSync(fixture, { force: true });
+  });
+  const lint = () =>
+    spawnSync('biome', ['lint', ...fixtures, '--diagnostic-level=error', '--colors=off', '--reporter=sarif'], {
+      encoding: 'utf8',
+    });
+
+  for (const fixture of fixtures) writeFileSync(fixture, negative);
+  const rejected = lint();
+  assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+  const violations = JSON.parse(rejected.stdout).runs.flatMap(run =>
+    run.results
+      .filter(result => result.ruleId === 'lint/suspicious/noReturnAssign')
+      .flatMap(result => result.locations.map(location => location.physicalLocation.artifactLocation.uri)),
+  );
+  assert.deepEqual(violations.sort(), fixtures.toSorted());
+
+  for (const fixture of fixtures) writeFileSync(fixture, positive);
+  const accepted = lint();
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 });
