@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { newestComponentSource, resolveBootstrapSources, SourceResolutionError, selectComponentSources } from './resolve-sources.mjs';
+import { resolveBootstrapSources, SourceResolutionError } from './resolve-sources.mjs';
 
 const context = { repository: 'yohn-jp/codexia', repositoryId: 7, ownerId: 9 };
 const repo = { id: 7, full_name: context.repository, owner: { id: 9 } };
@@ -73,20 +73,10 @@ function port({ backend = [], frontend = [], verify = [], jobs = {}, artifacts =
 const published = id => ({ [id]: [{ name: 'Publish immutable GHCR image', conclusion: 'success' }] });
 const built = id => ({ [id]: [{ name: 'Build and verify UI assets', conclusion: 'success' }] });
 
-test('docs/CI-only commits do not move the component sources: they stay the newest commits that changed their inputs', () => {
+test('the certified producers of those sources are found without any manual ID', async () => {
   const h = history();
   h.commit('docs/more.md', 'docs');
   const main = h.commit('.github/workflows/ci.yml', 'ci');
-  assert.equal(newestComponentSource('backend', main, h.git), h.backend);
-  assert.equal(newestComponentSource('frontend', main, h.git), h.frontend);
-  assert.deepEqual(selectComponentSources({ main, git: h.git }), { backendSource: h.backend, frontendSource: h.frontend });
-  const newer = h.commit('packages/api/src/more.ts', 'newer backend');
-  assert.deepEqual(selectComponentSources({ main: newer, git: h.git }), { backendSource: newer, frontendSource: h.frontend });
-});
-
-test('the certified producers of those sources are found without any manual ID', async () => {
-  const h = history();
-  const main = h.commit('docs/more.md', 'docs');
   const github = port({
     backend: [run(11, h.backend, 'backend-release.yml')],
     frontend: [run(21, h.frontend, 'frontend-release.yml')],

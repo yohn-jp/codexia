@@ -36,10 +36,12 @@ const FRONTEND_WORKFLOW = '.github/workflows/frontend-release.yml';
 const VERIFY_WORKFLOW = '.github/workflows/verify.yml';
 const FRONTEND_ARTIFACT = sha => new RegExp(`^codexia-frontend-${sha}-attempt-([1-9][0-9]{0,5})$`, 'u');
 
-/** Newest first-parent commit of `main` whose own change touches the component's release inputs, or null. */
-export function newestComponentSource(component, main, git) {
+// Keep only first-parent commits at or after the last input change for each component.
+function componentSourceRanges(main, git) {
   assert.match(main ?? '', SHA1, 'The release main is invalid');
-  for (const commit of git('rev-list', '--first-parent', main).trim().split('\n').filter(Boolean)) {
+  const ranges = { backend: [], frontend: [] };
+  const waiting = new Set(Object.keys(ranges));
+  for (const commit of git('rev-list', '--first-parent', main).trim().split('\n')) {
     const files = git(
       'diff-tree',
       '--root',
@@ -54,16 +56,13 @@ export function newestComponentSource(component, main, git) {
     )
       .split('\0')
       .filter(Boolean);
-    if (files.length > 0 && componentReleaseAffected(component, files)) return commit;
+    for (const component of waiting) {
+      ranges[component].push(commit);
+      if (files.length && componentReleaseAffected(component, files)) waiting.delete(component);
+    }
+    if (waiting.size === 0) return { backend: ranges.backend.reverse(), frontend: ranges.frontend.reverse() };
   }
-  return null;
-}
-
-export function selectComponentSources({ main, git }) {
-  const backendSource = newestComponentSource('backend', main, git);
-  const frontendSource = newestComponentSource('frontend', main, git);
-  if (!backendSource || !frontendSource) fail('SOURCE_NOT_FOUND', 'main の履歴に Backend または Frontend の入力変更がない');
-  return { backendSource, frontendSource };
+  fail('SOURCE_NOT_FOUND', 'main の履歴に Backend または Frontend の入力変更がない');
 }
 
 const newestFirst = (a, b) => Date.parse(b.created_at ?? 0) - Date.parse(a.created_at ?? 0) || b.id - a.id;
@@ -160,23 +159,17 @@ async function resolveProducer(find, { github, sources, context, override, compo
 }
 
 export async function resolveBootstrapSources({ main, git, github, context, backendPublisherRunId, frontendArtifactId }) {
-  const change = selectComponentSources({ main, git });
-  const history = git('rev-list', '--first-parent', main).trim().split('\n').reverse();
-  const currentSources = floor => {
-    const index = history.indexOf(floor);
-    assert.ok(index >= 0, 'The component input change is outside first-parent history');
-    return history.slice(index);
-  };
+  const sources = componentSourceRanges(main, git);
   const { source: backendSource, producer: backend } = await resolveProducer(findBackendPublisher, {
     github,
-    sources: currentSources(change.backendSource),
+    sources: sources.backend,
     context,
     override: backendPublisherRunId,
     component: 'Backend',
   });
   const { source: frontendSource, producer: frontend } = await resolveProducer(findFrontendArtifact, {
     github,
-    sources: currentSources(change.frontendSource),
+    sources: sources.frontend,
     context,
     override: frontendArtifactId,
     component: 'Frontend',
