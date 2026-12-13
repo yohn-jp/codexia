@@ -285,6 +285,7 @@ test('Passkey browser shard binds the dedicated acceptance environment', () => {
       'CODEXIA_E2E_PORT',
       'CODEXIA_E2E_PROJECT_TITLE',
       'CODEXIA_E2E_STATE_DIR',
+      'CODEXIA_E2E_TEMPLATE_DATABASE',
       'CODEXIA_PASSKEY_ACCEPTANCE',
     ],
   });
