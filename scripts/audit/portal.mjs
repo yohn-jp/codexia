@@ -890,7 +890,9 @@ function verifyScalar(site, sourceSha) {
   for (const [name, version] of Object.entries(expectedTypeSpecVersions))
     assert.ok(pnpmLock.toString('utf8').includes(`'${name}@${version}'`), `TypeSpec lock is missing ${name}@${version}`);
   const lockData = YAML.parse(lock.toString('utf8'));
-  const scalarVersion = JSON.parse(execFileSync('git', ['show', `${sourceSha}:scripts/pages-api/package.json`])).devDependencies['@scalar/api-reference'];
+  const scalarVersion = JSON.parse(execFileSync('git', ['show', `${sourceSha}:scripts/pages-api/package.json`])).devDependencies[
+    '@scalar/api-reference'
+  ];
   const scalarPackage = lockData.packages?.[`@scalar/api-reference@${scalarVersion}`];
   assert.equal(
     lockData.importers?.['.']?.devDependencies?.['@scalar/api-reference']?.specifier,
