@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { resolveBrowserShard } from './shards.mjs';
 
 export function browserFixtureSettings(task, index, serviceURL, database, stateDir) {
   assert.match(task, /^browser-(core|full)-[a-z0-9-]+$/u);
@@ -43,7 +44,8 @@ function assertDisposableBrowserService() {
 // Only ordinary author fixtures clone an empty, converged application schema.
 // Auth bootstrap and backup-specific obligations retain pristine databases.
 export function usesBrowserTemplate(task) {
-  return !/-(?:auth-recovery|backup-console|oauth-web|passkey-bootstrap)$/u.test(task);
+  const [, profile, ...suite] = task.split('-');
+  return resolveBrowserShard(profile, suite.join('-')).templateDatabase === true;
 }
 
 export async function createBrowserTemplate(task) {
@@ -98,11 +100,12 @@ export async function withBrowserFixture(task, index, execute, template) {
         phase: 'browser-fixture',
         task,
         database,
+        clonedFromTemplate: Boolean(template),
         port: settings.CODEXIA_E2E_PORT,
         durationMs: Math.round(performance.now() - started),
       }),
     );
-    return await execute(settings);
+    return await execute({ ...settings, CODEXIA_E2E_TEMPLATE_DATABASE: template ? database : '' });
   } finally {
     try {
       if (created) await control.query(`DROP DATABASE "${database}" WITH (FORCE)`);

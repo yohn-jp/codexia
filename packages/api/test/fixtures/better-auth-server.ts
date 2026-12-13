@@ -435,15 +435,21 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
 
     // Production initializes the application schemas before the independent Better Auth schema exists.
     if (options.usePostgresPersistence) {
-      // Ordinary CI browser fixtures may clone the already certified empty application schema.
-      // Schema-convergence, bootstrap and physical proof tests use the independent initializers.
+      // Only a database explicitly cloned by the CI fixture may reuse its schema.
       const database = new URL(options.databaseUrl);
-      const isolatedBrowser =
+      const clonedDatabase = process.env.CODEXIA_E2E_TEMPLATE_DATABASE;
+      if (
+        clonedDatabase &&
+        database.pathname === `/${clonedDatabase}` &&
         process.env.CI === 'true' &&
         Boolean(process.env.CODEXIA_E2E_SHARD) &&
         database.hostname === 'postgres' &&
-        /^\/codexia_ci_[a-f0-9]{32}$/u.test(database.pathname);
-      if (!isolatedBrowser || (await inspectPostgresSchema(options.databaseUrl)).state !== 'converged') {
+        /^codexia_ci_[a-f0-9]{32}$/u.test(clonedDatabase)
+      ) {
+        if ((await inspectPostgresSchema(options.databaseUrl)).state !== 'converged') {
+          throw new Error('Cloned browser database does not have the converged application schema');
+        }
+      } else {
         await initializeFreshPostgresSchema(options.databaseUrl);
       }
     }
