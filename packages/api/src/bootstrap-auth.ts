@@ -311,7 +311,8 @@ async function main(): Promise<void> {
   if (enrollmentMode) {
     assertInitialAuthBootstrapMode(staged, process.env.CODEXIA_AUTH_BOOTSTRAP_OWNER_OIDC_SUBJECT);
   }
-  const origin = process.env.CODEXIA_AUTH_BOOTSTRAP_ORIGIN!;
+  const origin = process.env.CODEXIA_AUTH_BOOTSTRAP_ORIGIN;
+  if (!origin) throw new Error('CODEXIA_AUTH_BOOTSTRAP_ORIGIN is required');
   const passkeySetup = Boolean(staged.passkeyBootstrap || recoveryMode);
   const config = {
     ...staged,
