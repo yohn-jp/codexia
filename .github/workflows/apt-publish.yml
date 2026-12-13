@@ -1,6 +1,11 @@
 name: Codexia APT Publish
-# mainの手動実行だけ。bootstrap-vX.Y.ZのReleaseに保存された認定済み.debを、Attestation照合のうえ署名済みAPTとしてR2へ公開する。再ビルドしない。
+# 版リリース後に呼び出す。手動実行はmainから公開処理だけを再試行する入口。bootstrap-vX.Y.ZのReleaseに保存された認定済み.debを、Attestation照合のうえ署名済みAPTとしてR2へ公開する。再ビルドしない。
 on:
+  workflow_call:
+    inputs:
+      release_version:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       release_version:

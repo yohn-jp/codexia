@@ -12,6 +12,7 @@ import { deploymentTarget } from '../engine/target.mjs';
 // owns the byte-level acquisition, the digest and manifest binding, the signed-claim extraction and the checkout
 // guard. Every failure throws a BootstrapReleaseError with a stable `code`; nothing is retried or defaulted.
 
+export const BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY = 'deploy/default-release';
 export const BOOTSTRAP_RELEASE_FORMAT = 'codexia-bootstrap-release/v1';
 export const BOOTSTRAP_RELEASE_MANIFEST = 'bootstrap-release.json';
 export const BOOTSTRAP_RELEASE_BUNDLE = 'bootstrap-release.json.sigstore.jsonl';
@@ -527,13 +528,13 @@ function removeScratch(dir) {
  * The scratch area is removed on any failure before this function rejects.
  * @param {{
  *   source: {directory: string} | {tag: string, repository?: string},
- *   target: {repository: string, repositoryId: number, ownerId: number},
+ *   target: {repository?: string, repositoryId?: number, ownerId?: number},
  *   scratchRoot?: string, run?: Function, signer?: Function
  * }} options
  */
 export async function acquireBootstrapRelease({ source, target, scratchRoot = os.tmpdir(), run = defaultRun, signer, releaseClient } = {}) {
   assertAbsolute(scratchRoot, 'scratchRoot');
-  let bound = requestedTarget(target);
+  let bound = source?.directory !== undefined && target?.repository === undefined ? null : requestedTarget(target);
   const work = fs.mkdtempSync(path.join(scratchRoot, 'codexia-bootstrap-release-'));
   fs.chmodSync(work, 0o700);
   const cleanup = removeScratch(work);
@@ -541,6 +542,8 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
     const files = await loadRelease({ source, bound, run, work, releaseClient });
     const manifestBytes = files.get(BOOTSTRAP_RELEASE_MANIFEST);
     const manifest = parseBootstrapManifest(manifestBytes);
+    // Only a local set can declare its repository; the existing verifier binds it to the signed claims below.
+    bound ??= requestedTarget({ ...target, repository: manifest.repository });
     if (
       manifest.repository !== bound.repository ||
       (bound.repositoryId !== null && (manifest.repositoryId !== bound.repositoryId || manifest.ownerId !== bound.ownerId))

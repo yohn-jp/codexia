@@ -40,7 +40,7 @@ import { createLifecycle } from './lifecycle.mjs';
 import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { withStagePrivilege } from './privilege.mjs';
-import { acquireBootstrapRelease } from './release.mjs';
+import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
@@ -83,8 +83,9 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプシ�
   plan    認定Release検証・実観測・Plan提示まで（配備資源は変更しない。観測用の一時Account API Tokenを
           承認の上でCloudflare上に作成し、終了時に失効する）
   run     初回配備を段階ごとに確認して実行（非対話は単一段階）
-必須(plan/run): --release-tag <tag> または --release-dir <dir>
-対象: --repository <owner>/codexia（必須）と署名済み Release で確認。--repository-id / --owner-id は照合用
+インストール済みパッケージ: plan/run は同梱の署名済み製品配備セットを検証して使用
+開発用checkout: --repository <owner>/codexia と --release-tag <tag> または --release-dir <dir> が必要
+対象: 署名済み Release で確認。--repository / --repository-id / --owner-id の明示は照合用
 設定: --public-origin <FQDN または https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
@@ -218,6 +219,26 @@ export async function environmentChecks(seam, options) {
   return [...(await seam.checkEnvironment(options)), seam.checkCredentialStorage()];
 }
 
+/** Installed packages must use their own set. A source checkout may use an explicitly selected development release. */
+export function currentReleaseSource(values, root = repositoryRoot) {
+  const packagedDirectory = path.join(root, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY);
+  const directory = values['release-dir'];
+  const tag = values['release-tag'];
+  if (fs.lstatSync(packagedDirectory, { throwIfNoEntry: false }) || fs.existsSync(path.join(root, 'node/bin/node'))) {
+    if (directory !== undefined || tag !== undefined) {
+      throw new NeedsAction(
+        'RELEASE_SOURCE_INVALID',
+        'インストール済み製品配備セットは --release-dir / --release-tag で差し替えできません',
+        '現在の対象にはパッケージ同梱セットを使う。--release-dir / --release-tag を外して再実行',
+      );
+    }
+    return { directory: packagedDirectory };
+  }
+  assert.ok(values.repository, '--repository <owner>/codexia が必要');
+  assert.ok(Boolean(directory) !== Boolean(tag), '--release-dir か --release-tag のいずれか一方が必要');
+  return directory ? { directory } : { tag, repository: values.repository };
+}
+
 export async function buildDeps(
   { command, values },
   { ui, stdin = process.stdin, stdout = process.stderr, clock = () => new Date(), seams = {} },
@@ -242,7 +263,7 @@ export async function buildDeps(
         throw new NeedsAction(
           'NONCANONICAL_PLACEMENT',
           `--${flag} ${chosen} は配備（plan/run）では使えない。観測と host lock は ${canonical} だけを見る`,
-          `--${flag} を外して再実行（例: codexia-bootstrap ${command} --release-tag <tag>）。別の home を使う場合は --service-home を指定`,
+          `--${flag} を外して再実行（例: codexia-bootstrap ${command}）。別の home を使う場合は --service-home を指定`,
         );
       }
     }
@@ -579,9 +600,7 @@ export async function buildDeps(
   const sourceOf = dir => ({ directory: dir });
   const acquire = async source => seam.acquireBootstrapRelease({ source, target, scratchRoot: scratch });
   const acquireRelease = async () => {
-    const source = values['release-dir'] ? sourceOf(values['release-dir']) : { tag: values['release-tag'], repository: target.repository };
-    assert.ok(target.repository, '--repository <owner>/codexia が必要');
-    assert.ok(source.directory || source.tag, '--release-dir か --release-tag が必要');
+    const source = currentReleaseSource(values, seams.runtimeRoot ?? repositoryRoot);
     state.release = await acquire(source);
     cleanups.push(() => state.release.cleanup());
     target.repository ??= state.release.summary.repository;
@@ -915,7 +934,7 @@ export async function buildDeps(
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
       // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
       const parts = [`${privileged ? 'sudo' : 'sudo -u codexia -H'} /usr/bin/codexia-bootstrap run`];
-      // 導入時に確認した対象identityを失わない（repository必須。IDは確認済みの場合のみ）。
+      // 導入時に確認した対象identityを失わない。インストール済みセットは再開時も指定不要。
       if (target.repository) parts.push('--repository', quote(target.repository));
       if (target.repositoryId) parts.push('--repository-id', String(target.repositoryId), '--owner-id', String(target.ownerId));
       if (values['release-dir']) parts.push('--release-dir', quote(values['release-dir']));
@@ -1133,8 +1152,7 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
             next: check.status === 'OK' || check.status === 'PENDING' ? null : check.remedy,
           });
         }
-        if (isEnvironmentReady(checks))
-          ui.next?.('初回配備を始める: codexia-bootstrap run --release-tag <tag>（変更前に内容と承認を確認する）');
+        if (isEnvironmentReady(checks)) ui.next?.('初回配備を始める: sudo codexia-bootstrap run（変更前に内容と承認を確認する）');
         return environmentExit(checks);
       }
       deps = await buildDeps(cli, { ui, stdin: io.stdin, stdout: io.stdout, seams });

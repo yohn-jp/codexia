@@ -6,8 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 // Bootstrap .deb生成入口。ローカル・PR・正式公開で同じ入口を使う。
-// 使い方: node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir>
+// 使い方: node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir> [--default-release <dir>]
 import { build } from 'esbuild';
+import {
+  BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY,
+  BOOTSTRAP_RELEASE_BUNDLE,
+  BOOTSTRAP_RELEASE_MANIFEST,
+  parseBootstrapManifest,
+  readReleaseDirectory,
+} from '../local/release.mjs';
 import { APT_IDENTITY } from './apt-identity.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -134,13 +141,33 @@ const runtimeAssets = [
 // 第三者の依存だけを、同梱する node_modules として単一ファイルにする（ソースは変換しない）。
 const vendored = ['@clack/prompts', '@zip.js/zip.js'];
 
-const { values } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' } } });
+const { values } = parseArgs({
+  options: { version: { type: 'string' }, out: { type: 'string' }, 'default-release': { type: 'string' } },
+});
 if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw new Error('--version <SemVer> と --out <dir> が必要');
 
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+function readDefaultRelease(directory) {
+  const files = readReleaseDirectory(directory);
+  const manifest = parseBootstrapManifest(files.get(BOOTSTRAP_RELEASE_MANIFEST));
+  const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const expected = [
+    BOOTSTRAP_RELEASE_MANIFEST,
+    BOOTSTRAP_RELEASE_BUNDLE,
+    manifest.backend.certificate.name,
+    manifest.frontend.archive.name,
+  ];
+  if (manifest.mainSha !== sourceSha || files.size !== expected.length || expected.some(name => !files.has(name)))
+    throw new Error('同梱の配備セットがビルド元または署名済み4ファイルと一致しない');
+  for (const asset of [manifest.backend.certificate, manifest.frontend.archive]) {
+    if (sha256(files.get(asset.name)) !== asset.sha256) throw new Error(`同梱成果物のsha256が署名Manifestと一致しない: ${asset.name}`);
+  }
+  return files;
+}
+const defaultRelease = values['default-release'] ? readDefaultRelease(path.resolve(values['default-release'])) : null;
 const pins = JSON.parse(readFileSync(path.join(root, 'scripts/deployment/local/prestart-pins.json'), 'utf8'));
 const out = path.resolve(values.out);
 mkdirSync(out, { recursive: true });
-const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 // 固定版の公式配布物だけを受け付け、取得した全バイトのSHA-256を固定値と照合してから、ファイルへ書かずにtarへ渡す。
 async function pinnedArchive(name, pin, url) {
   if (pin.url !== url || !/^[0-9a-f]{64}$/.test(pin.sha256)) throw new Error(`prestart-pins.jsonの${name}固定値が公式配布物の形式ではない`);
@@ -217,6 +244,11 @@ for (const relative of [...shipped].sort()) {
   const target = path.join(install, relative);
   mkdirSync(path.dirname(target), { recursive: true });
   copyFileSync(absolute, target);
+}
+if (defaultRelease) {
+  const directory = path.join(install, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY);
+  mkdirSync(directory, { recursive: true });
+  for (const [name, bytes] of defaultRelease) writeFileSync(path.join(directory, name), bytes);
 }
 mkdirSync(path.join(install, 'gh'));
 execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE'], {

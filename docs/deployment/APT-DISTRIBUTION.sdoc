@@ -48,7 +48,7 @@ TITLE: APTアーカイブとバージョン
 [TEXT]
 MID: b9d321c0a12449d88e16a4e390d17216
 STATEMENT: >>>
-CodexiaはUbuntu 26.04のディストリビューション名 `resolute`、コンポーネント `main`、アーキテクチャ `amd64` に限る。パッケージ名は `codexia-bootstrap`、パッケージ版は独立SemVerとし、製品Backend/Frontendの版を変えてもBootstrapの再公開は要求しない。
+CodexiaはUbuntu 26.04のディストリビューション名 `resolute`、コンポーネント `main`、アーキテクチャ `amd64` に限る。パッケージ名は `codexia-bootstrap`、パッケージ版には独立したSemVerを用いる。同梱する既定の配備セットを変える場合は新しい版を発行し、公開済みの同一版は差し替えない。製品の通常更新にBootstrapの再発行を要求しない。
 
 ```text
 <APT_BASE_URL>/codexia/
@@ -72,7 +72,7 @@ TITLE: 署名と信頼境界
 [TEXT]
 MID: b9d321c0a12449d88e16a4e390d17218
 STATEMENT: >>>
-配布の信頼は二段階に分ける。**発行側**は保護mainの対象SHAから従来どおり`scripts/deployment/package/build-deb.mjs`で`.deb`を一度だけ生成し、その同じバイト列をGitHub Attestationでsource、workflow、repository/ownerの安定identity、digestに結び付けて確認する。認定できない候補はR2へ公開しない。GitHub Releasesの`bootstrap-vX.Y.Z`には認定済みの同一`.deb`と証拠を不変に保存する。Releaseは監査・再取得用の不変記録であり、VMが「latest」を探索する経路にはしない。
+配布の信頼は二段階に分ける。**発行側**は保護mainの対象SHAから従来どおり`scripts/deployment/package/build-deb.mjs`で`.deb`を一度だけ生成し、その同じバイト列をGitHub Attestationでsource、workflow、repository/ownerの安定identity、digestに結び付けて確認する。認定できない候補はR2へ公開しない。認定済みの同一`.deb`と証拠を不変の配布物として保持する。公開対象は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrapの配備セット契約] に従って既定セットを固定したパッケージとする。運用者がGitHub Releasesの「latest」やタグを探索する経路を設けない。
 
 **消費側**はAPTによる`InRelease`の署名と`Packages`・`.deb`のdigest検証を行う。R2とTLSの配信だけを信頼の代替にせず、`[trusted=yes]`・`apt-key`・未署名リポジトリ・`curl | sudo bash`・検証不能時の直接`.deb`フォールバックを禁止する。APT導入済みBootstrapでの製品配備Manifest・認定済みFull成果物のAdmissionは従来のまま必須である。
 
@@ -89,7 +89,7 @@ TITLE: 発行・公開・失敗時の扱い
 [TEXT]
 MID: b9d321c0a12449d88e16a4e390d1721a
 STATEMENT: >>>
-既存`.deb`発行の責務は`bootstrap-package-release.yml`に残し、mainの手動実行に限る。公開処理は、認定済み`.deb`を再ビルドせずにAPT用の不変パッケージとsnapshotへ取り込む。保護された公開jobだけが`CLOUDFLARE_API_TOKEN`（Actions Secret）を使い、`APT_R2_ACCOUNT_ID`/`APT_R2_BUCKET`に対するR2書込み権限を最小限に制限する。PRや通常VerifyにはR2書込み資格・署名秘密鍵を渡さない。実行時に3つのVariableと必要なSecretを検証し、不足・不一致では公開せず停止する。
+既定セット付き`.deb`は、公式リポジトリの保護mainで `bootstrap-package-release.yml` を手動実行して発行する。入力はパッケージ版だけとし、同じ発行経路で既存の配備セットを認定・署名して .deb に収録し、認定済み`.deb`（`bootstrap-v<version>`）を不変Releaseとして保持する。製品配備Manifest用の別Releaseは通常発行に不要。APT昇格は既存の保護条件を維持し、認定済み`.deb`を再ビルドせずに不変パッケージとsnapshotへ取り込む。公開失敗後は、その同じ不変パッケージを再検証して昇格を再実行できる。保護された公開jobだけが`CLOUDFLARE_API_TOKEN`（Actions Secret）を使い、`APT_R2_ACCOUNT_ID`/`APT_R2_BUCKET`に対するR2書込み権限を最小限に制限する。PRや通常VerifyにはR2書込み資格・署名秘密鍵を渡さない。実行時に3つのVariableと必要なSecretを検証し、不足・不一致では公開せず停止する。
 
 公開順序は、(1)認定済み`.deb`とcontent-addressedの索引オブジェクトをアップロード、(2)公開先からdigest・署名・取得可能性を確認、(3)最後に署名済み`InRelease`を公開して新しいindexを有効化、とする。旧版`.deb`と旧indexが参照するby-hashオブジェクトを即時削除しない。途中失敗では旧版の署名済みindexを維持し、既存indexで参照可能なオブジェクトを消さず、安全停止する。R2の複数オブジェクト更新を単一の原子的書込みと誤認しない。更新後に実公開HTTPSから`apt update`で署名・索引・取得を検証する。結果不明なら公開成功と扱わない。
 
@@ -112,7 +112,7 @@ STATEMENT: >>>
 sudo apt update && sudo apt install -y codexia-bootstrap
 ```
 
-導入はAPTの署名とdigestの検証が成功した同一パッケージを使用する。APT導入が成功しただけではVMのR4構成は変更しない。運用者が別途`codexia-bootstrap doctor`、`plan`、明示承認付き`run`を開始し、製品配備Manifestのrelease tagはBootstrap Releaseと別に入力・検証する。インストール時のmaintainer scriptでCloudflare接続、Ansible、VMの資源変更、秘密生成、Frontend/Backend更新は行わない。
+導入はAPTの署名とdigestの検証が成功した同一パッケージを使用する。APT導入が成功しただけではVMのR4構成は変更しない。初回配備は運用者が別途 `sudo codexia-bootstrap run` で開始する。リポジトリ名やRelease tagの入力は不要で、同梱の既定セットに [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrapの配備セットとAdmission] を適用する。インストール時のmaintainer scriptでCloudflare接続、Ansible、VMの資源変更、秘密生成、Frontend/Backend更新は行わない。
 
 既存`host.lock`による配備排他を維持し、APTからの更新・削除と配備実行を並行させない。ただし運用者に版付き`.deb`の手動取得、独自installer、複雑な`flock`ラッパーを通常の`apt install`に要求しない。パッケージ管理と既存配備入口の境界で同一host lockとの相互排他を実現し、排他が成立しなければパッケージ変更前に拒否する。中断・破損が疑われる場合、`dpkg --verify`と`doctor`で実状態を確認し、承認済みの標準APT再導入で回復する。lockの失敗を「更新成功」と扱わず、既存DB・State・owner資格・原稿・稼働中サービスをパッケージ操作で変更しない。
 <<<
@@ -129,7 +129,7 @@ MID: b9d321c0a12449d88e16a4e390d1721e
 STATEMENT: >>>
 **設計PR:** 本書と上位正本・運用手順の矛盾を解消する。R2バケット・DNS・Secrets・署名鍵・APTリポジトリ・公開Workflowを構築したと主張しない。
 
-**実装受入:** mainの保護された発行SHAとGitHub Attestationが一致する単一`.deb`がR2上の公開APTから取得できる。空のUbuntu 26.04 amd64 VMで独立確認済み鍵の初回登録後に上記固定コマンドで導入できる。別の製品ReleaseやBootstrap版の更新があってもコマンドは不変。署名・digest・source・公開job・権限の不一致は失敗して変更しない。公開途中失敗・旧index・キャッシュ・並行配備中の更新を安全に扱い、R4〜R6入口と製品Manifest Admissionを維持する。VMの実導入・Cloudflare公開・独立復元は個別の実サービス証拠によってのみ受け入れる。
+**実装受入:** mainの保護された発行SHAとGitHub Attestationが一致する単一`.deb`がR2上の公開APTから取得できる。空のUbuntu 26.04 amd64 VMで独立確認済み鍵の初回登録後に上記固定コマンドで導入できる。新しい製品配備セットやBootstrap版が発行されても、導入と起動のコマンドは変わらない。APT導入だけでは製品を配備せず、明示的な起動時に導入済み版が固定する署名済みセットでAdmissionを行う。署名・digest・source・公開job・権限の不一致は失敗して変更しない。公開途中失敗・旧index・キャッシュ・並行配備中の更新を安全に扱い、R4〜R6入口と製品Manifest Admissionを維持する。VMの実導入・Cloudflare公開・独立復元は個別の実サービス証拠によってのみ受け入れる。
 <<<
 
 [[/SECTION]]

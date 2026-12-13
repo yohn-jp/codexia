@@ -264,7 +264,8 @@ const assertCode = (promise, code) => assert.rejects(promise, error => error ins
 
 test('a signed Bootstrap Release is acquired, verified by the real gh path and admitted as bootstrap', async () => {
   const w = world();
-  const result = await withPath(w.bin, () => acquire(w));
+  const result = await withPath(w.bin, () => acquire(w, { target: {} }));
+  assert.equal(result.summary.repository, target.repository);
   assert.equal(result.summary.sourceSha, w.repo.backend);
   assert.equal(result.summary.mainSha, w.repo.backend);
   assert.equal(result.summary.frontendVersion, '0.1.2');

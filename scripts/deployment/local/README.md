@@ -8,14 +8,13 @@
 
 - Ubuntu 26.04 amd64の専用VMと、独立確認済みSSH host keyを用いて接続できるsudo権限の運用者アカウント。
 - [APT配布の正本](../../../docs/deployment/APT-DISTRIBUTION.sdoc)に従ったCodexia用の署名済みAPT配布元。初回だけ署名鍵の指紋を別の信頼済み正本と照合して`signed-by`付きAPTソースを登録します。
-- 対象リポジトリ（`<owner>/codexia`）の署名済み**製品配備Manifest**（`deployment-vX.Y.Z`）。これはAPTパッケージの署名とは別に検証します。
 - 公開HTTPS origin、SSH管理用hostname、Owner本人が確認したage公開受信者鍵。
 
-Bootstrapは `--repository <owner>/codexia` と製品配備Manifestの出所からrepository identityを照合し、実行主体のservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。
+Bootstrapは導入済み版が固定する署名済みの既定セットを使います。パッケージの署名とは別に製品配備Manifestとrepository identityを検証し、実行主体のservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。
 
 ## 1. APTから導入しBootstrapを起動する
 
-**この手順は採用済みの配布設計です。** APTリポジトリ、公開鍵、R2配布、Actionsの公開処理が実装・公開されるまでは実行可能な手順ではありません。GitHub Releaseの手動ダウンロードを、新しい正規経路として推奨しません。
+署名済みAPT索引から対象パッケージを検証・取得できることが前提です。確認できない場合は停止し、GitHub Releaseの手動ダウンロードや未署名の導入で代用しません。
 
 独立に認証した公開鍵を `/usr/share/keyrings/codexia-archive-keyring.gpg` に置き、APTソースへ以下の行を一度だけ登録します。URLの実値はActions Variable `APT_BASE_URL` が決め、Gitのカノンには固定しません。鍵を同じ配布URLから取得するだけでは信頼は成立しません。指紋が一致しない場合は停止します。
 
@@ -29,10 +28,10 @@ deb [arch=amd64 signed-by=/usr/share/keyrings/codexia-archive-keyring.gpg] <APT_
 sudo apt update && sudo apt install -y codexia-bootstrap
 ```
 
-APTの署名検証が成功しても、製品配備Manifestの認定、Cloudflare承認、R4〜R6はまだ実行していません。別途、運用者が次を実行します。
+APTの署名検証が成功しても、同梱の製品配備Manifestの検証、Cloudflare承認、R4〜R6は別です。別途、運用者が次を実行します。
 
 ```bash
-sudo codexia-bootstrap run --repository <owner>/codexia --release-tag <製品配備Manifestのtag>
+sudo codexia-bootstrap run
 ```
 
 `sudo codexia-bootstrap run` はサービスアカウント `codexia` が未作成の空VMから到達できる特権起動入口です。変更前に承認を表示し、承認を得られなければ安全停止します。必要ならsudo-rsからsudo.wsへの明示承認済み切替、サービスアカウントの作成、既存Ansible環境の準備を行い、R4以降は既存の配備正本に従います。パッケージ導入そのものがCloudflareやDBを変更することはありません。
@@ -53,7 +52,6 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap doctor
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap plan \
-  --repository <owner>/codexia --release-tag <製品配備Manifestのtag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host>
 ```
@@ -62,11 +60,10 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap plan \
 
 ## 3. R4からOwnerへの引渡しまで実行する
 
-前節の `run` を実行するとこの段階まで進みます。中断後は同じ一行を再実行するか、運用者の SSH セッションから共通入口を sudo で直接起動できます。入口は署名済みの製品配備Manifestと導入済みパッケージの整合を確認します。
+手順1の `run` を実行するとこの段階まで進みます。中断後は同じ一行を再実行するか、運用者の SSH セッションから共通入口を sudo で直接起動できます。入口は署名済みの製品配備Manifestと導入済みパッケージの整合を確認します。
 
 ```bash
 sudo /usr/bin/codexia-bootstrap run \
-  --repository <owner>/codexia --release-tag <製品配備Manifestのtag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host>
 ```
@@ -87,7 +84,6 @@ OwnerがPasskey登録を完了した後、`run` をもう一度実行するか�
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap run \
-  --repository <owner>/codexia --release-tag <製品配備Manifestのtag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host>
 ```
@@ -98,7 +94,7 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 - 空欄、取消、EOF、既定No、無効な候補番号は変更承認になりません。入力形式の誤りは同じ画面で再入力できます。
 - Ctrl+C、SIGTERM、SIGHUP、SSH切断は新しい操作を止め、進行中の処理を安全な終了点まで待ってから資格を後始末します。中断後は表示された終了状態、後始末、host lockを確認してください。
-- `UNKNOWN`、資格後始末の不明、または残存host lockでは並行runを始めません。表示された対応を確認し、同じ対象・Releaseで共通入口を再実行します。R4 が途中の場合は運用者から sudo で起動します。既存DB、State、秘密、登録済みOwnerを初期化しません。
+- `UNKNOWN`、資格後始末の不明、または残存host lockでは並行runを始めません。表示された対応を確認し、同じ対象と導入済みセットで共通入口を再実行します。R4 が途中の場合は運用者から sudo で起動します。既存DB、State、秘密、登録済みOwnerを初期化しません。
 - 失敗・停止・不明で終わった実行は、`--diagnostics-file` なしでもサービスアカウントの State ディレクトリ（`~/.local/state/codexia-deploy`）へ秘密を含まない診断JSON（権限0600）を自動保存し、保存先と確認コマンドを表示します。保存に失敗しても終了値は変わりません。
 - Ansible 段階が失敗すると、工程・失敗task・終了コード・理由・変更の有無（報告あり/なし/不明）・警告数を画面に表示します。出力の大半が秘匿される task は「秘匿」と表示し、理由は診断JSONの範囲でのみ確認できます。
 - 実行中は各工程の進捗行（✓ 完了）が表示され、終了時に「Bootstrap の結果」へ完了した工程・未検証事項・次の操作（再開コマンド）をまとめます。
@@ -106,7 +102,6 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap run \
-  --repository <owner>/codexia --release-tag <製品配備Manifestのtag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host> \
   --diagnostics-file /path/to/private/new-report.json
@@ -120,7 +115,6 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap run \
-  --repository <owner>/codexia --release-tag <製品配備Manifestのtag> \
   --public-origin https://<public-host> \
   --management-hostname <ssh-host> \
   --author-policy-id <observed-policy-uuid> \
