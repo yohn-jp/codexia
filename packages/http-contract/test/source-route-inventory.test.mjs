@@ -139,7 +139,9 @@ function staticPropertyName({ name }) {
 
 function contributionOperations(source, filename, prefix) {
   return collectNodes(parseSourceFile(filename, source), ts.isObjectLiteralExpression).flatMap(object => {
-    const properties = new Map(object.properties.filter(ts.isPropertyAssignment).map(property => [staticPropertyName(property), property.initializer]));
+    const properties = new Map(
+      object.properties.filter(ts.isPropertyAssignment).map(property => [staticPropertyName(property), property.initializer]),
+    );
     const id = properties.get('id');
     const pathname = properties.get('path');
     const methods = properties.get('methods');
@@ -148,16 +150,21 @@ function contributionOperations(source, filename, prefix) {
     const suffix = pathname.text.replace(/^\//u, '').replace(/:([A-Za-z][A-Za-z0-9_]*)/gu, '{$1}');
     return methods.elements.map(method => {
       assert.ok(ts.isStringLiteral(method));
-      return method.text + ' ' + prefix + suffix;
+      return `${method.text} ${prefix}${suffix}`;
     });
   });
 }
 
 function handlerOperationIds(source, filename, name) {
-  const declarations = collectNodes(parseSourceFile(filename, source), node =>
-    ts.isVariableDeclaration(node) && staticPropertyName(node) === name && node.initializer && ts.isObjectLiteralExpression(node.initializer),
+  const declarations = collectNodes(
+    parseSourceFile(filename, source),
+    node =>
+      ts.isVariableDeclaration(node) &&
+      staticPropertyName(node) === name &&
+      node.initializer &&
+      ts.isObjectLiteralExpression(node.initializer),
   );
-  assert.equal(declarations.length, 1, name + ' must have exactly one handler declaration');
+  assert.equal(declarations.length, 1, `${name} must have exactly one handler declaration`);
   return declarations[0].initializer.properties.map(staticPropertyName);
 }
 
@@ -285,7 +292,11 @@ test('MCP and publishing contribution methods and paths match OpenAPI', () => {
   const mcp = readFileSync(path.resolve(repositoryRoot, 'modules', 'mcp', 'src', 'http.ts'), 'utf8');
   const publishing = readFileSync(path.resolve(repositoryRoot, 'modules', 'publishing', 'src', 'http.ts'), 'utf8');
   const mcpOperations = contributionOperations(mcp, 'mcp-http.ts', '/api/projects/{projectId}/modules/mcp/');
-  const publishingOperations = contributionOperations(publishing, 'publishing-http.ts', '/api/public/projects/{projectId}/modules/publishing/');
+  const publishingOperations = contributionOperations(
+    publishing,
+    'publishing-http.ts',
+    '/api/public/projects/{projectId}/modules/publishing/',
+  );
   assert.deepEqual(mcpOperations, [
     'GET /api/projects/{projectId}/modules/mcp/streamable',
     'POST /api/projects/{projectId}/modules/mcp/streamable',
