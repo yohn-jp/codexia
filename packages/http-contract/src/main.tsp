@@ -11,7 +11,27 @@ using TypeSpec.OpenAPI;
 
 @service(#{ title: "Codexia API" })
 @summary("HTTP wire operations for Codexia. Authorization and product semantics remain owned by the accepted design contracts.")
-@info(#{ version: "2.0.0" })
+@info(#{
+  version: "2.0.0",
+  license: #{ name: "MIT", url: "https://github.com/yohn-jp/codexia/blob/main/LICENSE" }
+})
+@tagMetadata(#[
+  #{ name: "health", description: "稼働状態、起動準備、配備情報を確認する操作。" },
+  #{ name: "owner", description: "作者本人の情報を確認する操作。" },
+  #{ name: "events", description: "イベントの参照と購読。" },
+  #{ name: "jobs", description: "処理ジョブの状態と通知の参照、通知の既読管理。" },
+  #{ name: "projects", description: "作品、文書、作品設定の管理。" },
+  #{ name: "reviews", description: "レビュー対象と内容の参照。" },
+  #{ name: "proposals", description: "変更提案の登録、参照、採否の操作。" },
+  #{ name: "actions", description: "利用可能なアクションの参照と実行。" },
+  #{ name: "snapshots", description: "原稿スナップショットの一覧と詳細の参照。" },
+  #{ name: "search", description: "作品内の情報を検索する操作。" },
+  #{ name: "mcp", description: "CodexiaのMCP HTTP接続とプロトコルの応答。" },
+  #{ name: "public-reader", description: "公開済み作品を閲覧する操作。" },
+  #{ name: "persistence", description: "作品の文書・履歴・知識に関する永続化操作。" },
+  #{ name: "auth-adapter", description: "Codexiaが所有する認証、同意、作者設定の連携操作。" },
+  #{ name: "backup-console", description: "バックアップと復元の状態確認・運用操作。" }
+])
 @server("https://api.codexia.example", "Codexia API")
 @extension("x-codexia-contract-status", "complete")
 @extension("x-codexia-api-epoch", 7)
