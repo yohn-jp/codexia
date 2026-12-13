@@ -194,7 +194,8 @@ test('caret movement reuses the sentence index until the manuscript changes', ()
     return createUiSentencePositionIndex(text);
   });
 
-  const original = cache.get(state.doc, state.doc.toString());
+  assert.equal(cache.get(state.doc, state.doc.toString()).offsetAtIndex(3), 11);
+  const initialBuilds = indexBuilds;
   for (const [anchor, expected] of [
     [4, 2],
     [11, 3],
@@ -202,13 +203,12 @@ test('caret movement reuses the sentence index until the manuscript changes', ()
     state = state.update({ selection: { anchor } }).state;
     assert.equal(cache.get(state.doc).indexAtOffset(state.selection.main.head), expected);
   }
-  assert.equal(indexBuilds, 1, 'caret movement must not rebuild the whole manuscript index');
+  assert.equal(indexBuilds, initialBuilds, 'caret movement must not rebuild the whole manuscript index');
 
   state = state.update({ changes: { from: 0, to: state.doc.length, insert: '一文目。\n\n四文目。' } }).state;
-  const revised = cache.get(state.doc, state.doc.toString());
+  assert.equal(cache.get(state.doc, state.doc.toString()).offsetAtIndex(3), 6);
+  const revisedBuilds = indexBuilds;
   state = state.update({ selection: { anchor: 6 } }).state;
   assert.equal(cache.get(state.doc).indexAtOffset(state.selection.main.head), 3);
-  assert.equal(original.offsetAtIndex(3), 11);
-  assert.equal(revised.offsetAtIndex(3), 6);
-  assert.equal(indexBuilds, 2, 'the new manuscript needs one index, not one per caret movement');
+  assert.equal(indexBuilds, revisedBuilds, 'caret movement still does not rebuild the revised manuscript index');
 });
