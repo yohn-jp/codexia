@@ -477,7 +477,13 @@ body.cx-pages-page {
   pointer-events: none;
 }
 .cx-search-field:focus-within .cx-search-hint { opacity: 0; }
-.cx-portal-intro .pagefind-ui__search-input { padding-inline: 2.75rem 4.75rem; border-radius: var(--cx-pages-radius); }
+.cx-portal-intro .pagefind-ui__search-input { border-radius: var(--cx-pages-radius); }
+@media (width > 42rem) {
+  .cx-portal-intro .pagefind-ui__search-input { padding-inline: 2.75rem 4.75rem; }
+}
+@media (max-width: 42rem) {
+  .cx-search-icon, .cx-search-hint { display: none; }
+}
 .cx-portal-intro .pagefind-ui__search-input::placeholder { opacity: 1; color: var(--cx-pages-secondary); }
 .cx-portal-intro .pagefind-ui__search-input:focus { border-color: var(--cx-pages-accent); }
 .cx-pages-main:has(#scalar-api-reference) > .cx-pages-disclosure { margin-block: 1rem; }
