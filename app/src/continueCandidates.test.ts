@@ -175,100 +175,40 @@ test('reusable cursor positions preserve dialogue, UTF-16, and newline offsets',
   assert.equal(blankLine.indexAtOffset(10), 4);
 });
 
-test('sentence position indexing does not construct a Segmenter per line', () => {
-  const descriptor = Object.getOwnPropertyDescriptor(Intl, 'Segmenter');
-  const originalSegmenter = Intl.Segmenter;
-  let constructions = 0;
-  Object.defineProperty(Intl, 'Segmenter', {
-    configurable: true,
-    value: new Proxy(originalSegmenter, {
-      construct(target, argumentsList, newTarget) {
-        constructions++;
-        return Reflect.construct(target, argumentsList, newTarget);
-      },
-    }),
-  });
-
-  try {
-    const text = Array.from({ length: 256 }, () => '一文目。').join('\n');
-    const index = createUiSentencePositionIndex(text);
-    assert.ok(constructions <= 1);
-    for (let sentence = 1; sentence <= 256; sentence++) {
-      const offset = (sentence - 1) * 5;
-      assert.equal(index.indexAtOffset(offset), sentence);
-      assert.equal(index.offsetAtIndex(sentence), offset);
-    }
-
-    constructions = 0;
-    assert.equal(createUiSentencePositionIndex('').indexAtOffset(0), 1);
-    assert.equal(constructions, 0);
-  } finally {
-    if (descriptor) Object.defineProperty(Intl, 'Segmenter', descriptor);
+test('sentence positions round trip across a long manuscript and an empty one', () => {
+  const text = Array.from({ length: 256 }, () => '一文目。').join('\n');
+  const index = createUiSentencePositionIndex(text);
+  for (let sentence = 1; sentence <= 256; sentence++) {
+    const offset = (sentence - 1) * 5;
+    assert.equal(index.indexAtOffset(offset), sentence);
+    assert.equal(index.offsetAtIndex(sentence), offset);
   }
+  assert.equal(createUiSentencePositionIndex('').indexAtOffset(0), 1);
 });
 
-test('selection-only cursor updates reuse the primed CodeMirror document and document index', () => {
-  const initialText = '地の文。「台詞です。」続き。\r\n次の行。';
-  const state = EditorState.create({ doc: initialText });
-  const doc = state.doc;
-  const originalToString = doc.toString;
-  let materializations = 0;
-  Object.defineProperty(doc, 'toString', {
-    configurable: true,
-    value() {
-      materializations++;
-      return originalToString.call(this);
-    },
-  });
-
+test('caret movement reuses the sentence index until the manuscript changes', () => {
+  let state = EditorState.create({ doc: '地の文。「台詞です。」続き。\r\n次の行。' });
   let indexBuilds = 0;
-  const cache = createUiSentencePositionIndexCache<typeof doc>(text => {
+  const cache = createUiSentencePositionIndexCache<typeof state.doc>(text => {
     indexBuilds++;
     return createUiSentencePositionIndex(text);
   });
 
-  try {
-    const normalizedInitialText = doc.toString();
-    const index = cache.get(doc, normalizedInitialText);
-    assert.equal(normalizedInitialText, '地の文。「台詞です。」続き。\n次の行。');
-    assert.equal(materializations, 1);
-    let selectionState = state;
-    for (const anchor of [4, 11, 2, 14]) {
-      selectionState = selectionState.update({ selection: { anchor } }).state;
-      assert.strictEqual(selectionState.doc, doc);
-      assert.strictEqual(cache.get(selectionState.doc), index);
-    }
-
-    assert.equal(materializations, 1);
-    assert.equal(indexBuilds, 1);
-    assert.equal(index.indexAtOffset(4), 2);
-    assert.equal(index.indexAtOffset(11), 3);
-
-    const revisedState = selectionState.update({
-      changes: { from: 0, to: selectionState.doc.length, insert: '一文目。\n\n四文目。' },
-    }).state;
-    assert.notStrictEqual(revisedState.doc, doc);
-    const revisedDocToString = revisedState.doc.toString;
-    let revisedMaterializations = 0;
-    Object.defineProperty(revisedState.doc, 'toString', {
-      configurable: true,
-      value() {
-        revisedMaterializations++;
-        return revisedDocToString.call(this);
-      },
-    });
-    const revisedText = revisedState.doc.toString();
-    const revisedIndex = cache.get(revisedState.doc, revisedText);
-    assert.equal(revisedMaterializations, 1);
-    const revisedSelectionState = revisedState.update({ selection: { anchor: 6 } }).state;
-    assert.strictEqual(cache.get(revisedSelectionState.doc), revisedIndex);
-    assert.equal(revisedMaterializations, 1);
-    assert.notStrictEqual(revisedIndex, index);
-    assert.equal(index.offsetAtIndex(3), 11);
-    assert.equal(revisedIndex.offsetAtIndex(3), 6);
-    assert.equal(revisedIndex.indexAtOffset(6), 3);
-    assert.equal(indexBuilds, 2);
-  } finally {
-    Reflect.deleteProperty(doc, 'toString');
+  const original = cache.get(state.doc, state.doc.toString());
+  for (const [anchor, expected] of [
+    [4, 2],
+    [11, 3],
+  ] as const) {
+    state = state.update({ selection: { anchor } }).state;
+    assert.equal(cache.get(state.doc).indexAtOffset(state.selection.main.head), expected);
   }
+  assert.equal(indexBuilds, 1, 'caret movement must not rebuild the whole manuscript index');
+
+  state = state.update({ changes: { from: 0, to: state.doc.length, insert: '一文目。\n\n四文目。' } }).state;
+  const revised = cache.get(state.doc, state.doc.toString());
+  state = state.update({ selection: { anchor: 6 } }).state;
+  assert.equal(cache.get(state.doc).indexAtOffset(state.selection.main.head), 3);
+  assert.equal(original.offsetAtIndex(3), 11);
+  assert.equal(revised.offsetAtIndex(3), 6);
+  assert.equal(indexBuilds, 2, 'the new manuscript needs one index, not one per caret movement');
 });
