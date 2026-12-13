@@ -3,12 +3,8 @@ import path from 'node:path';
 import type { SnapshotReader } from '@codexia/contracts';
 import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import JSZip from 'jszip';
+import { BOUTEN_RE, exportFilenameStem, RUBY_RE } from './export-format.js';
 import type { PublishingProject, PublishingScene, PublishingScope } from './project.js';
-
-/** Aozora / カクヨム系: `|漢字《かんじ》` または全角 `｜`（plaintextExport と同型）。 */
-const RUBY_RE = /[|｜]([^《|\n｜]+?)《([^》]+)》/g;
-/** カクヨム傍点: `《《本文》》`。 */
-const BOUTEN_RE = /《《([^》]+)》》/g;
 
 /** 既定の表紙パス（プロジェクトルート相対）。 */
 export const DEFAULT_EPUB_COVER_PATH = 'meta/scriptorium/modules/publishing/assets/cover.jpg';
@@ -75,15 +71,6 @@ interface EpubChapterNav {
   id: string;
   title: string;
   scenes: EpubSceneDoc[];
-}
-
-function safeFilenamePart(value: string): string {
-  const cleaned = value
-    .replace(/[\\/:*?"<>|]/g, '_')
-    .replace(/\s+/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '');
-  return cleaned.slice(0, 80) || 'export';
 }
 
 function escapeXml(text: string): string {
@@ -572,6 +559,6 @@ ${scene.bodyHtml}`,
 
   return {
     buffer: Buffer.from(buffer),
-    filename: `arcadia-${safeFilenamePart(label)}.epub`,
+    filename: `${exportFilenameStem(label)}.epub`,
   };
 }
