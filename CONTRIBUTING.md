@@ -2,7 +2,7 @@
 
 [文書索引](docs/README.md)、[設計正本の優先順位](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc)、[システム設計](docs/architecture/SYSTEM-DESIGN.sdoc) と対象領域の正本を確認する。実装・テストは承認済み設計に適合させる。現在の実装内容を設計正本とみなさない。
 
-外部依存関係は [ライブラリ採用規約](docs/architecture/DEPENDENCY-POLICY.sdoc) と [依存関係台帳](docs/architecture/DEPENDENCY-INVENTORY.sdoc) に従う。セキュリティに関わる汎用処理には保守されているライブラリを優先し、最新安定版を選ぶ。manifestのSemVer範囲とlockfileの解決済みバージョンを区別し、互換性上の例外は根拠を記録して関連契約を検証する。採用理由、連動更新条件、互換性上の例外を変更する場合は同じPRで台帳を更新する。依存の採用は実装・CI検証の完了を意味しない。
+外部依存関係は [ライブラリ採用規約](docs/architecture/DEPENDENCY-POLICY.sdoc) と [依存関係台帳](docs/architecture/DEPENDENCY-POLICY.sdoc) に従う。セキュリティに関わる汎用処理には保守されているライブラリを優先し、最新安定版を選ぶ。manifestのSemVer範囲とlockfileの解決済みバージョンを区別し、互換性上の例外は根拠を記録して関連契約を検証する。採用理由、連動更新条件、互換性上の例外を変更する場合は同じPRで台帳を更新する。依存の採用は実装・CI検証の完了を意味しない。
 
 - 実装前に対象課題と受入条件を確定する。
 - 独立branchで作業し、PRを提出する。mainを直接変更しない。

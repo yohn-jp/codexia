@@ -199,7 +199,7 @@ STATEMENT: >>>
 4. Fastifyのouter admissionとMCP handlerを接続。OAuth metadata、tool limits、stream/recoveryの負のtestを実行する。
 5. 保護された実クライアント/テストの受入が成立した後、不要なv1 session mapと恒久compatibilityを撤去する。
 
-SDK と Zod の固定版は [LINK: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY, 依存台帳] で管理する。
+SDK と Zod の固定版は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存台帳] で管理する。
 公式 codemod は旧 SDK の import と登録 API の差分確認に使う。
 transport とプロトコル世代の変更は、公式移行ガイドに従って検証する。
 個々の受入結果は MCPV ID と exact-source の実行証拠を PR または CI artifact で照合する。

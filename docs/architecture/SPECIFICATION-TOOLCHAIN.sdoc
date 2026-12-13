@@ -197,7 +197,7 @@ OpenAPIのpatch番号は明確化や訂正に使用され、同じminor系列の
 各利用側が3.2系を受理し、既存契約と同等の検証を実行できる段階で採用形式を更新する。
 
 比較時の正本は [OpenAPI 3.2.1](https://github.com/OAI/OpenAPI-Specification/releases/tag/3.2.1) と [TypeSpec emitter設定](https://typespec.io/docs/emitters/openapi3/reference/emitter/) を参照する。
-実行ツールの固定版は [LINK: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY, 依存台帳] で管理する。
+実行ツールの固定版は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存台帳] で管理する。
 <<<
 
 [[/SECTION]]
