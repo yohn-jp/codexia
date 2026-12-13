@@ -12,7 +12,7 @@ test('unknown profiles and shards are rejected before a runner starts', () => {
   assert.throws(() => resolveBrowserShard('core', 'webkit'), /Unknown browser shard/u);
 });
 
-test('Playwright discovers only the selected spec and browser project', t => {
+test('Playwright confines discovery to the selected shard and retains Desktop and shared UI cases', t => {
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-browser-discovery-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const env = {
@@ -24,58 +24,39 @@ test('Playwright discovers only the selected spec and browser project', t => {
   };
   delete env.CODEXIA_E2E_BASE_URL;
   delete env.CODEXIA_BASE_URL;
-  const cases = [
-    { profile: 'core', id: 'job-inbox', file: 'job-inbox.acceptance.spec.ts', project: 'chromium' },
-    { profile: 'full', id: 'ui-v1', file: 'ui-v1.acceptance.spec.ts', project: 'chromium' },
-  ];
-  for (const { profile, id, file, project } of cases) {
-    const shard = resolveBrowserShard(profile, id);
+  const discover = (shard, { selectedFile = '', selection = [] } = {}) => {
     const result = spawnSync(
       process.execPath,
-      [resolveBrowserTestCli(), ...buildBrowserTestArguments(shard), '--list', '--reporter=json'],
+      [resolveBrowserTestCli(), ...buildBrowserTestArguments(shard), ...selection, '--list', '--reporter=json'],
       {
         cwd: new URL('../../../', import.meta.url),
         encoding: 'utf8',
-        env,
+        env: { ...env, CODEXIA_E2E_TEST_FILE: selectedFile },
       },
     );
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    const { suites } = JSON.parse(result.stdout);
+    return JSON.parse(result.stdout).suites;
+  };
+  const collect = suite => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(collect)];
+  function assertShard(suites, file) {
     assert.deepEqual(
       suites.map(suite => suite.file),
       [file],
     );
-    const discovered = suites.flatMap(suite => suite.specs).flatMap(spec => spec.tests);
+    const specs = suites.flatMap(collect);
+    const discovered = specs.flatMap(spec => spec.tests);
     assert.ok(discovered.length > 0, `${file} must enumerate Playwright cases`);
-    assert.deepEqual(new Set(discovered.map(item => item.projectName)), new Set([project]));
+    assert.deepEqual(new Set(discovered.map(item => item.projectName)), new Set(['chromium']));
+    return specs;
   }
-});
-
-test('Chromium discovery retains Desktop and shared UI cases', () => {
-  const env = {
-    ...process.env,
-    CODEXIA_E2E_TEST_FILE: 'ui-v1.acceptance.spec.ts',
-    CODEXIA_E2E_DATABASE_URL: 'postgres://127.0.0.1/unused',
-  };
-  const discover = (id, selection = []) => {
-    const result = spawnSync(
-      process.execPath,
-      [resolveBrowserTestCli(), ...buildBrowserTestArguments(resolveBrowserShard('full', id)), ...selection, '--list', '--reporter=json'],
-      {
-        cwd: new URL('../../../', import.meta.url),
-        encoding: 'utf8',
-        env,
-      },
-    );
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stderr || result.stdout);
-    const { suites } = JSON.parse(result.stdout);
-    const collect = suite => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(collect)];
-    return suites.flatMap(collect).map(spec => ({ title: spec.title, line: spec.line }));
-  };
-  const chromium = discover('ui-v1');
-  const desktop = discover('ui-v1', ['--grep', '@author-desktop']);
+  // The Core case proves CLI filtering without a testMatch override. The Full
+  // case uses the actual shard's testMatch and also supplies the UI inventory.
+  assertShard(discover(resolveBrowserShard('core', 'job-inbox')), 'job-inbox.acceptance.spec.ts');
+  const full = resolveBrowserShard('full', 'ui-v1');
+  const selectedFile = 'ui-v1.acceptance.spec.ts';
+  const chromium = assertShard(discover(full, { selectedFile }), selectedFile);
+  const desktop = assertShard(discover(full, { selectedFile, selection: ['--grep', '@author-desktop'] }), selectedFile);
   assert.ok(desktop.length > 0, 'The reviewed Desktop cases must remain in Chromium');
   const identity = spec => JSON.stringify([spec.line, spec.title]);
   const desktopIds = new Set(desktop.map(identity));

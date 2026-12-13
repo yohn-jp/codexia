@@ -1674,11 +1674,15 @@ test('[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
   assert.equal(await changeSetCount(projectB), 0);
 
   // Protocol rejection before and after the token expiry instant.
-  const expiring = host.issueToken(MCP_CLIENT, 'mcp:read', { ttlSeconds: 2 });
+  const expiring = host.issueToken(MCP_CLIENT, 'mcp:read', { ttlSeconds: 30 });
   const beforeExpiry = await send(projectA, expiring);
   assert.equal(beforeExpiry.status, 200, 'a token before expiry is admitted');
-  await delay(3_200);
-  await denied('token after expiry', await send(projectA, expiring), 401, 'OAUTH_TOKEN_INVALID');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31_000 });
+  try {
+    await denied('token after expiry', await send(projectA, expiring), 401, 'OAUTH_TOKEN_INVALID');
+  } finally {
+    t.mock.timers.reset();
+  }
 });
 
 test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire tokens, refuse unknown tools and expose no author approval', {
@@ -1818,16 +1822,20 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
     'a revoked token is refused by introspection on the next stdio request',
   );
   success(await list(stdioA), 'unrelated stdio process after another token was revoked');
-  const expiring = host.issueToken(MCP_CLIENT, 'mcp:read', { ttlSeconds: 2 });
+  const expiring = host.issueToken(MCP_CLIENT, 'mcp:read', { ttlSeconds: 30 });
   const expiringStdio = await open(startStdioClient, projectA, expiring);
   success(await list(expiringStdio), 'stdio before expiry');
-  await delay(3_200);
-  assert.equal(
-    errorCode(await list(expiringStdio), 'expired token over stdio'),
-    'OAUTH_TOKEN_INVALID',
-    'an expired token is refused on the next stdio request',
-  );
-  success(await list(stdioA), 'unrelated stdio process after another token expired');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31_000 });
+  try {
+    assert.equal(
+      errorCode(await list(expiringStdio), 'expired token over stdio'),
+      'OAUTH_TOKEN_INVALID',
+      'an expired token is refused on the next stdio request',
+    );
+    success(await list(stdioA), 'unrelated stdio process after another token expired');
+  } finally {
+    t.mock.timers.reset();
+  }
 
   // A client-side request timeout cancels the call and stops the real worker on both transports.
   for (const [label, connection] of [
