@@ -232,6 +232,10 @@ rootless_systemctl() { rootless /usr/bin/systemctl --user "$@"; }
 run_deploy() {
   local key=$1 approvals=${2:-false} fault_path=${3:-}
   local log_name=${4:-deploy-$key-$RANDOM} extra_vars=${5:-}
+  if [[ -n "$extra_vars" && ! -r "$extra_vars" ]]; then
+    echo "Missing lifecycle fixture variable file: $extra_vars" >&2
+    return 1
+  fi
   cat > "$tmp/deploy-vars.yml" <<YAML
 codexia_stage: deploy-lifecycle-fixture
 codexia_service_user: codexia
@@ -1006,17 +1010,17 @@ run_application_lifecycle() {
   s3_prepare_started=$(monotonic_ms)
   timeout 180s bash "$repo_root/deploy/backup/s3-fixture.sh" --prepare-transfer "$tmp/s3-prepared" >"$tmp/s3-prepare.log" 2>&1 &
   s3_prepare_pid=$!
-  local initial_key update_key update_image failed_image backup_validation backup_checksum
+  local initial_key update_key update_image approved_prior prior_vars failed_image backup_validation backup_checksum
   local -a backup_artifacts=()
   if [[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).transition.kind' "$evidence")" == test-only-digest ]]; then
     prepare_app_update
   fi
-  read -r initial_key update_key update_image < <(node - "$evidence" <<'TRANSITION'
+  read -r initial_key update_key update_image approved_prior < <(node - "$evidence" <<'TRANSITION'
 const fs = require('node:fs');
 const { transition, candidates } = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const { from, to } = transition;
 if (candidates[from].image === candidates[to].image) throw new Error('The update requires two distinct OCI digests');
-console.log(from, to, candidates[to].image);
+console.log(from, to, candidates[to].image, candidates[from].image);
 TRANSITION
   )
   [[ "$initial_key:$update_key" == prior:head || "$initial_key:$update_key" == head:app-update ]]
@@ -1037,16 +1041,30 @@ link="$fixture_home/.config/containers/systemd/default.target.wants/codexia-api.
 [[ "$(rootless readlink -- "$link")" == ../codexia-api.service ]]
 before_repair="$(rootless_podman inspect --format '{{.Id}} {{.State.StartedAt}}' codexia-api)"
 before_release="$(rootless sha256sum "$fixture_home/.local/state/codexia-deploy/deployed-release.json" "$fixture_home/.config/containers/systemd/codexia-api.container")"
-rootless rm -- "$link"
-run_deploy "$initial_key" false '' deploy-repair-link
+[[ "$approved_prior" != "$update_image" ]]
+prior_vars="$tmp/approved-prior.yml"
+printf 'codexia_expected_prior_image: "%s"\n' "$update_image" > "$prior_vars"
+if run_deploy "$initial_key" false '' deploy-stale-prior "$prior_vars"; then
+  echo 'Deployment accepted a prior image that the writer is not running' >&2
+  return 1
+fi
+grep -Fq 'The running API is not the release that the approved deployment plan observed.' "$tmp/deploy-stale-prior.log"
 [[ "$(rootless readlink -- "$link")" == ../codexia-api.service ]]
 [[ "$(rootless_podman inspect --format '{{.Id}} {{.State.StartedAt}}' codexia-api)" == "$before_repair" ]]
 [[ "$(rootless sha256sum "$fixture_home/.local/state/codexia-deploy/deployed-release.json" "$fixture_home/.config/containers/systemd/codexia-api.container")" == "$before_release" ]]
-grep -Fq 'Repaired host state for image ' "$tmp/deploy-repair-link.log"
-awk '/TASK \[Apply or recover the API Quadlet under the host lock\]/{found=1;next} found && /^changed: \[localhost\]/{ok=1;exit} found && /^TASK /{exit} END{exit !ok}' "$tmp/deploy-repair-link.log"
-run_deploy "$initial_key" false '' deploy-same-digest
-grep -Fq 'Verified already active image ' "$tmp/deploy-same-digest.log"
-awk '/TASK \[Apply or recover the API Quadlet under the host lock\]/{found=1;next} found && /^ok: \[localhost\]/{ok=1;exit} found && /^TASK /{exit} END{exit !ok}' "$tmp/deploy-same-digest.log"
+rootless test ! -e "$fixture_home/.local/state/codexia-deploy/deploy-transaction.json"
+[[ "$(rootless sudo -n /usr/local/sbin/codexia-api-gate status)" == open ]]
+
+printf 'codexia_expected_prior_image: "%s"\n' "$approved_prior" > "$prior_vars"
+rootless rm -- "$link"
+run_deploy "$initial_key" false '' deploy-repair-link "$prior_vars"
+[[ "$(rootless readlink -- "$link")" == ../codexia-api.service ]]
+[[ "$(rootless_podman inspect --format '{{.Id}} {{.State.StartedAt}}' codexia-api)" == "$before_repair" ]]
+[[ "$(rootless sha256sum "$fixture_home/.local/state/codexia-deploy/deployed-release.json" "$fixture_home/.config/containers/systemd/codexia-api.container")" == "$before_release" ]]
+run_deploy "$initial_key" false '' deploy-same-digest "$prior_vars"
+[[ "$(rootless readlink -- "$link")" == ../codexia-api.service ]]
+[[ "$(rootless_podman inspect --format '{{.Id}} {{.State.StartedAt}}' codexia-api)" == "$before_repair" ]]
+[[ "$(rootless sha256sum "$fixture_home/.local/state/codexia-deploy/deployed-release.json" "$fixture_home/.config/containers/systemd/codexia-api.container")" == "$before_release" ]]
 for stage in deploy-repair-link deploy-same-digest; do
   for phase in lock_acquire locked_admission reapply; do
     grep -Fq "stage=$stage phase=$phase duration_ms=" "$RUNNER_TEMP/codexia-push-app-lifecycle/deploy-transaction-timings-bounded.log"
