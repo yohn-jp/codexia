@@ -7,7 +7,7 @@ export const TEST_ID = /^TEST-(?:[A-Z0-9]+-)+\d{3}$/u;
 const SHA = /^[0-9a-f]{40}$/u;
 const RUN_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/u;
 
-export function testIdReferences(node) {
+function testIdReferences(node) {
   return String(node.TEST_IDS ?? '').split(/[\s,;]+/u)
     .filter(value => value.startsWith('TEST-') && value !== 'TEST-ID');
 }
@@ -69,8 +69,8 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
     const requirement = requirementById.get(requirementId);
     if (!requirement) violations.push(`${obligation.UID} refers to unknown requirement ${requirementId}`);
     if (obligation.MID !== deterministicMid(obligation.UID)) violations.push(`MID for ${obligation.UID} is not deterministic`);
-    if (obligation.EXACT_RUN_REFERENCE !== 'NOT_RUN') {
-      violations.push(`${obligation.UID} authored Exact-run reference must be NOT_RUN; observed runs are attached in Verify evidence`);
+    if (Object.hasOwn(obligation, 'EXACT_RUN_REFERENCE') || Object.hasOwn(obligation, 'COMMENT')) {
+      violations.push(`${obligation.UID} must not author observation status or run evidence`);
     }
     const parents = (obligation.RELATIONS ?? []).filter((item) => item.TYPE === 'Parent').map((item) => item.VALUE);
     if (parents.length !== 1 || parents[0] !== requirementId) violations.push(`${obligation.UID} must have exactly one Parent relation to ${requirementId}`);
@@ -80,7 +80,6 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
       return { path: sourcePath, identifier: sourcePath };
     });
     const requirementImplementationIdentifiers = String(requirement?.IMPLEMENTATION_IDENTIFIERS ?? '').split(/\s*;\s*/u).filter(Boolean);
-    const requirementComment = String(requirement?.COMMENT ?? '').trim();
     const surfaceIdentifiers = String(obligation.SURFACE_IDENTIFIERS ?? '').split(/\s*;\s*/u).filter(Boolean).map((item) => {
       const separator = item.indexOf('=');
       const kind = separator > 0 ? item.slice(0, separator) : '';
@@ -102,7 +101,6 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
       }
       const scenarioParents = (scenario.RELATIONS ?? []).filter((item) => item.TYPE === 'Parent').map((item) => item.VALUE);
       if (!scenarioParents.includes(requirementId)) violations.push(`${obligation.UID} TEST-ID ${id} is not parented by ${requirementId}`);
-      if (requirement && !testIdReferences(requirement).includes(id)) violations.push(`${obligation.UID} TEST-ID ${id} is not declared by ${requirementId}`);
     }
     if (new Set(testIds).size !== testIds.length) violations.push(`${obligation.UID} contains duplicate TEST-ID references`);
     const exactRuns = runEvidence.filter((evidence) => testIds.includes(evidence.testId) && exactRunIsSourceBound(evidence, evidence.testId, { expectedRepository, expectedSourceSha }));
@@ -111,6 +109,7 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
     }
     let status = 'MAPPED_UNVERIFIED';
     if (designRefs.length === 0 || sourceRefs.length === 0 || testIds.length === 0) status = 'PARTIAL';
+    if (designRefs.length === 0 && sourceRefs.length === 0) status = 'UNMAPPED';
     if (testIds.some((id) => !scenarioById.has(id))) status = 'BLOCKED';
     if (designRefs.length === 0) gaps.push(`${obligation.UID}: no design reference`);
     if (sourceRefs.length === 0) gaps.push(`${obligation.UID}: no source file reference`);
@@ -124,9 +123,8 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
     rows.push({
       requirementId, obligationId: obligation.UID, obligationText: obligation.STATEMENT ?? obligation.TITLE ?? '',
       decisionStatus: requirement?.DECISION_STATUS ?? 'UNKNOWN',
-      conformanceStatus: requirement?.CONFORMANCE_STATUS ?? 'UNMAPPED',
-      applicability: requirement?.APPLICABILITY ?? 'UNKNOWN',
-      requirementImplementationIdentifiers, requirementComment,
+      mappingStatus: status,
+      requirementImplementationIdentifiers,
       designRefs, sourceRefs,
       implementationIdentifiers: String(obligation.IMPLEMENTATION_IDENTIFIERS ?? '').split(/\s*;\s*/u).filter(Boolean),
       surfaceIdentifiers, testIds, exactRuns, status,
@@ -135,9 +133,6 @@ export function buildObligationTrace({ requirements = [], obligations = [], scen
   for (const requirement of requirements) {
     const mapped = rows.filter((row) => row.requirementId === requirement.UID);
     if (mapped.length === 0) gaps.push(`${requirement.UID}: no individual obligation mapping`);
-    for (const testId of testIdReferences(requirement)) {
-      if (!scenarioById.has(testId)) violations.push(`${requirement.UID} declares missing TEST-ID ${testId}`);
-    }
   }
   return { rows, gaps, violations: [...new Set(violations)] };
 }

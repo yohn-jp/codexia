@@ -71,7 +71,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
       source: { sourceSha: sha, worktreeClean: true, documentScope: 'public', registerPath: 'docs/requirements/REQUIREMENT-REGISTER.sdoc' },
       toolchain: { strictdocVersion: '0.32.1', requirementsLockSha256: createHash('sha256').update(readFileSync('scripts/strictdoc/requirements.lock.txt')).digest('hex') },
       traceability: { TRC01: { status: 'LOCAL_PASS' }, TRC02: { status: 'LOCAL_PASS' }, TRC07: { status: 'PENDING_PAGES_PUBLISH', staticStaging: 'PASSED', browserAcceptance: 'PASSED' }, gates: Object.fromEntries(Array.from({length: 8}, (_, index) => [`G${index}`, {status: index === 0 ? 'LOCAL_PASS' : index === 7 ? 'PARTIAL' : 'NOT_RUN', evidence: `Gate ${index} evidence` }])) },
-      obligationTrace: { rows: [{ requirementId: 'REQ-UI-001', obligationId: 'OBL-REQ-UI-001-O01', obligationText: 'Native UI remains separately accepted', decisionStatus: 'ACCEPTED', conformanceStatus: 'PARTIAL', applicability: 'CURRENT', requirementImplementationIdentifiers: ['Native state machine 未導入'], requirementComment: 'XState actorは目標・未実装', status: 'PARTIAL', designRefs: ['[Traceability design](STRICTDOC-TRACEABILITY.sdoc)'], sourceRefs: [{ path: 'scripts/strictdoc/case-results.mjs', range: '17, 28', LINE_RANGE: '17, 28' }], implementationIdentifiers: ['packages/api/src/job-history-store.ts: JobHistoryStore (target candidate)'], surfaceIdentifiers: [], testIds: ['TEST-TRC-01-001', 'TEST-TRC-02-001', 'TEST-TRC-03-001'], exactRuns: [exactRun] }], gaps: ['OBL-REQ-UI-001-O01: no semantic/device acceptance'] },
+      obligationTrace: { rows: [{ requirementId: 'REQ-UI-001', obligationId: 'OBL-REQ-UI-001-O01', obligationText: 'Native UI remains separately accepted', decisionStatus: 'ACCEPTED', mappingStatus: 'PARTIAL', requirementImplementationIdentifiers: ['Native state machine design target'], status: 'PARTIAL', designRefs: ['[Traceability design](STRICTDOC-TRACEABILITY.sdoc)'], sourceRefs: [{ path: 'scripts/strictdoc/case-results.mjs', range: '17, 28', LINE_RANGE: '17, 28' }], implementationIdentifiers: ['packages/api/src/job-history-store.ts: JobHistoryStore (target candidate)'], surfaceIdentifiers: [], testIds: ['TEST-TRC-01-001', 'TEST-TRC-02-001', 'TEST-TRC-03-001'], exactRuns: [exactRun] }], gaps: ['OBL-REQ-UI-001-O01: no semantic/device acceptance'] },
       reverseTrace: { rows: [
         { surface: { kind: 'mcpTool', id: 'list_projects' }, requirementId: 'REQ-UI-001', obligationId: 'OBL-REQ-UI-001-O01', status: 'UNVERIFIED', provenance: 'Literal registration', source: { path: 'scripts/strictdoc/reverse-trace.mjs', line: 18 }, testIds: ['TEST-TRC-01-001'], exactRuns: [exactRun] },
         { surface: { kind: 'mcpTool', id: 'unlinked.export' }, status: 'UNMAPPED', provenance: 'Literal registration', source: { path: 'scripts/strictdoc/reverse-trace.mjs', line: 19 }, inventoryClassification: 'candidate REQ-MCP-002; effect remains unverified', candidateRequirementIds: ['REQ-MCP-002'], testIds: [], exactRuns: [] },
@@ -87,8 +87,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     report.obligationTrace.rows.push({
       ...report.obligationTrace.rows[0],
       requirementId: 'REQ-UI-006', obligationId: 'OBL-REQ-UI-006-O01',
-      requirementImplementationIdentifiers: ['WRT-01/REC-01 部分導入済み', 'ChangeSet・認証・バックアップは未実装'],
-      requirementComment: 'XState v5 は部分導入済み。全受入は未認定。',
+      requirementImplementationIdentifiers: ['WRT-01/REC-01 design target'],
       testIds: [], exactRuns: [],
     });
     writeFileSync(join(output, 'trace-report.json'), JSON.stringify(report));
@@ -118,10 +117,10 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.equal(traceJson.caseExecutions[0].verificationArtifact.url, 'https://github.com/yohn-jp/codexia/actions/runs/43/artifacts/987');
     assert.equal(traceJson.caseExecutions[1].verificationArtifact, undefined, 'artifact identity must only be attached to observed passed case IDs');
     assert.match(tracePage, /TRC-07 生成時点: <strong>PENDING_PAGES_PUBLISH<\/strong>/u);
-    assert.equal(traceJson.requirements[0].conformanceStatus, 'PARTIAL');
-    assert.equal(traceJson.requirements[0].implementationDeclarationStatus, 'EXPLICIT_NOT_IMPLEMENTED');
-    assert.deepEqual(traceJson.requirements[0].implementationDeclarations.map(item => item.sourceField), ['Implementation identifiers', 'Comment']);
-    assert.equal(traceJson.summary.implementationDeclarationCounts.EXPLICIT_NOT_IMPLEMENTED, 1);
+    assert.equal(traceJson.requirements[0].decisionStatus, 'ACCEPTED');
+    assert.equal(traceJson.requirements[0].mappingStatus, 'PARTIAL');
+    assert.equal(traceJson.requirements[0].implementationDeclarationStatus, undefined, 'implementation status must not be authored from the canon');
+    assert.equal(traceJson.summary.mappingCounts.PARTIAL, 2);
     assert.equal(traceJson.caseExecutions[0].result, 'PASSED');
     assert.equal(traceJson.caseExecutions[0].sourceLinks[0].line, 23, 'discovered source line is retained');
     assert.match(traceJson.caseExecutions[0].sourceLinks[0].url, /#L23$/u, 'discovered source line is linked');
@@ -132,11 +131,8 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.equal(traceJson.requirements[0].area, 'UI');
     assert.equal(traceJson.summary.areaCounts.UI.obligationCount, 2);
     const partial = traceJson.requirements.find(item => item.requirementId === 'REQ-UI-006');
-    assert.equal(partial.implementationDeclarationStatus, 'EXPLICIT_PARTIALLY_IMPLEMENTED');
-    assert.equal(partial.conformanceStatus, 'PARTIAL');
-    assert.equal(traceJson.summary.implementationDeclarationCounts.EXPLICIT_PARTIALLY_IMPLEMENTED, 1);
-    assert.match(tracePage, /明示: 部分導入済み/u);
-    assert.match(tracePage, /ChangeSet・認証・バックアップは未実装/u);
+    assert.equal(partial.mappingStatus, 'PARTIAL');
+    assert.equal(partial.applicability, undefined, 'implementation time is not a canonical label');
     assert.equal(traceJson.summary.reverseDispositionCounts.CANDIDATE_ONLY, 1);
     assert.match(tracePage, /id="surface-2"[^>]*data-status="UNMAPPED CANDIDATE_ONLY"/u);
     assert.match(tracePage, /id="surface-1"[^>]*data-status="UNVERIFIED LINKED"/u);
@@ -162,8 +158,8 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.match(tracePage, /NOT_RUN/u);
     assert.match(tracePage, /SKIPPED/u);
     assert.match(tracePage, /TRACE.html/u, 'StrictDoc standard trace matrix remains directly linked');
-    assert.match(tracePage, /明示: 未実装/u);
-    assert.match(tracePage, /宣言なしを実装済みとは扱いません/u);
+    assert.match(tracePage, /UNMAPPEDは対応義務・実装参照が未接続/u);
+    assert.match(tracePage, /追跡対応は正規ソースと関係から生成し、実装済みや製品適合を意味しません/u);
 
     const staleReference = structuredClone(report);
     staleReference.obligationTrace.rows[0].implementationIdentifiers.push('packages/api/src/missing-implementation.ts: MissingImplementation');
@@ -224,7 +220,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.equal(browserTrace.caseExecutions[1].exactRuns[0].attempt, 1);
     assert.equal(browserTrace.caseExecutions[1].exactRuns[0].sourceSha, sha);
     assert.deepEqual(browserTrace.obligations[0].exactRuns[1], browserTrace.caseExecutions[1].exactRuns[0]);
-    assert.equal(browserTrace.obligations[0].conformanceStatus, 'PARTIAL');
+    assert.equal(browserTrace.obligations[0].mappingStatus, 'PARTIAL');
     assert.equal(browserTrace.caseExecutions[2].result, 'SKIPPED');
     assert.ok(!browserTrace.gaps.obligations.some(gap => gap.includes('no exact-source run evidence for TEST-TRC-02-001')));
     const browserHtml = readFileSync(join(browserSite, 'requirements/traceability/index.html'), 'utf8');

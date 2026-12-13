@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readRegularFile } from '../shared/read-regular-file.mjs';
 import { associateTraceCases } from './case-results.mjs';
 import { discoverTestSources } from './test-sources.mjs';
-import { buildObligationTrace, testIdReferences, TEST_ID } from './obligation-trace.mjs';
+import { buildObligationTrace, TEST_ID } from './obligation-trace.mjs';
 import { buildReverseTrace, checkDispositionAuthorities, discoverMcpToolRegistrations, discoverPlatformSurfaces, discoverReverseSurfaces } from './reverse-trace.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import { stripSourceComments } from './strip-source-comments.mjs';
@@ -19,12 +19,8 @@ const EXPECTED_STRICTDOC_VERSION = '0.32.1';
 const REGISTER_PATH = 'docs/requirements/REQUIREMENT-REGISTER.sdoc';
 const CONFIG_PATH = 'scripts/strictdoc/strictdoc_config.py';
 const TRACE_NODE_TYPES = new Set(['REQUIREMENT', 'OBLIGATION', 'TEST']);
-const DECISION_STATES = new Set(['ACCEPTED', 'PROPOSED', 'RETIRED']);
-const CONFORMANCE_STATES = new Set([
-  'UNMAPPED', 'MAPPED_UNVERIFIED', 'PARTIAL', 'DEVIATION', 'BLOCKED', 'VERIFIED', 'NOT_APPLICABLE',
-]);
+const DECISION_STATES = new Set(['ACCEPTED']);
 const EXECUTION_SCOPES = new Set(['TRACE_NODE', 'TRACE_BROWSER', 'PRODUCT']);
-const APPLICABILITY_STATES = new Set(['CURRENT', 'FUTURE_TARGET', 'RETIRED']);
 
 export function deterministicMid(uid) {
   return createHash('sha256').update(uid, 'utf8').digest('hex').slice(0, 32);
@@ -48,11 +44,9 @@ export function validateRequirementNodes(nodes) {
     if (typeof mid === 'string') midCounts.set(mid, (midCounts.get(mid) ?? 0) + 1);
     if (typeof node.TITLE !== 'string' || node.TITLE.trim() === '') violations.push(`Missing title for ${uid}`);
     if (!DECISION_STATES.has(node.DECISION_STATUS)) violations.push(`Invalid decision status for ${uid}`);
-    if (!CONFORMANCE_STATES.has(node.CONFORMANCE_STATUS)) violations.push(`Invalid conformance status for ${uid}`);
-    if (node.CONFORMANCE_STATUS === 'VERIFIED') {
-      violations.push(`${uid} cannot be VERIFIED without authenticated product obligation evidence`);
+    for (const field of ['CONFORMANCE_STATUS', 'APPLICABILITY', 'EXACT_RUN_REFERENCE', 'COMMENT']) {
+      if (Object.hasOwn(node, field)) violations.push(`${uid} must not author observation field ${field} in the accepted requirement canon`);
     }
-    if (!APPLICABILITY_STATES.has(node.APPLICABILITY)) violations.push(`Invalid applicability for ${uid}`);
     if (typeof node.STATEMENT !== 'string' || node.STATEMENT.trim() === '') violations.push(`Missing statement for ${uid}`);
   }
   for (const [uid, count] of uidCounts) {
@@ -65,9 +59,9 @@ export function validateRequirementNodes(nodes) {
 }
 
 /** Project gate observations without promoting partial evidence to a product verdict. */
-export function projectTraceabilityGates({ requirementNodes, obligationTrace, reverseTrace, caseExecutions, run, publisherStatus = 'NOT_PUBLISHED' }) {
+export function projectTraceabilityGates({ scenarioNodes, obligationTrace, reverseTrace, caseExecutions, run, publisherStatus = 'NOT_PUBLISHED' }) {
   const byId = new Map(caseExecutions.map(item => [item.testId, item]));
-  const required = requirementNodes.flatMap(testIdReferences);
+  const required = scenarioNodes.map(node => node.UID);
   const unresolvedCases = required.filter(id => byId.get(id)?.result !== 'PASSED');
   const hasTraceFailures = obligationTrace.violations.length > 0 || reverseTrace.violations.length > 0;
   const gapCount = obligationTrace.gaps.length + reverseTrace.gaps.length;
@@ -85,6 +79,19 @@ export function projectTraceabilityGates({ requirementNodes, obligationTrace, re
       runStatus, publisherStatus, unresolvedCases, gapCount, blockers,
       evidence: 'Requirement/source/test relations are projections. Verify certification authenticates the trace artifact. Product cases without matching execution evidence remain NOT_RUN.' },
   };
+}
+
+/** Enforce the adopted-contract boundary before any StrictDoc export or publication. */
+export async function validateCanonicalDocuments(repositoryRoot) {
+  const root = path.join(repositoryRoot, 'docs');
+  const violations = [];
+  for (const relative of await walkFiles(root)) {
+    if (!relative.endsWith('.sdoc')) continue;
+    if (/(?:-PROPOSAL|-EVIDENCE)\.sdoc$/u.test(path.posix.basename(relative))) {
+      violations.push(`Non-canonical StrictDoc document must move to an Issue or evidence owner: docs/${relative}`);
+    }
+  }
+  return violations;
 }
 
 export async function validateRelations(nodes, repositoryRoot) {
@@ -142,31 +149,24 @@ export function validateObligationDesignRefs(nodes, registerPath, repositoryRoot
 
 export function validateScenarioNodes(scenarios, requirements, testSources) {
   const violations = [];
-  const requirementByUid = new Map(requirements.map((node) => [node.UID, node]));
-  const parentsByTest = new Map();
+  const requirementIds = new Set(requirements.map(node => node.UID));
+  const scenarioIds = new Set();
   for (const scenario of scenarios) {
     const uid = scenario.UID;
     if (typeof uid !== 'string' || !TEST_ID.test(uid)) {
       violations.push(`Invalid test scenario UID: ${String(uid)}`);
       continue;
     }
-    if (parentsByTest.has(uid)) violations.push(`Duplicate test scenario UID ${uid}`);
+    if (scenarioIds.has(uid)) violations.push(`Duplicate test scenario UID ${uid}`);
     if (scenario.MID !== deterministicMid(uid)) violations.push(`MID for ${uid} is not deterministic`);
     if (!EXECUTION_SCOPES.has(scenario.EXECUTION_SCOPE)) violations.push(`${uid} has invalid Execution scope`);
-    if (scenario.EXACT_RUN_REFERENCE !== 'NOT_RUN') {
-      violations.push(`${uid} authored Exact-run reference must be NOT_RUN; observed runs are attached in Verify evidence`);
-    }
+    if (Object.hasOwn(scenario, 'EXACT_RUN_REFERENCE')) violations.push(`${uid} must not author exact-run evidence`);
     const parentRelations = (scenario.RELATIONS ?? []).filter((relation) => relation.TYPE === 'Parent');
-    parentsByTest.set(uid, parentRelations[0]?.VALUE);
+    scenarioIds.add(uid);
     if (parentRelations.length === 0) violations.push(`${uid} is missing a parent requirement`);
     if (parentRelations.length > 1) violations.push(`${uid} has multiple parent requirements`);
     for (const relation of parentRelations) {
-      const parent = requirementByUid.get(relation.VALUE);
-      if (!parent) {
-        violations.push(`${uid} points to unknown parent requirement ${relation.VALUE}`);
-        continue;
-      }
-      if (!testIdReferences(parent).includes(uid)) violations.push(`${uid} is not declared by parent requirement ${relation.VALUE}`);
+      if (!requirementIds.has(relation.VALUE)) violations.push(`${uid} points to unknown parent requirement ${relation.VALUE}`);
     }
     if ((scenario.RELATIONS ?? []).some(relation => relation.TYPE === 'File')) {
       violations.push(`${uid} test File relations must be derived from the native registration`);
@@ -177,17 +177,8 @@ export function validateScenarioNodes(scenarios, requirements, testSources) {
       violations.push(`${uid} must register with node:test in ${scenario.EXECUTION_SCOPE}`);
     }
   }
-  for (const requirement of requirements) {
-    const ids = testIdReferences(requirement);
-    if (new Set(ids).size !== ids.length) violations.push(`${requirement.UID} contains duplicate TEST-ID references`);
-    for (const id of ids) {
-      if (!TEST_ID.test(id)) violations.push(`${requirement.UID} has invalid TEST-ID ${id}`);
-      else if (!parentsByTest.has(id)) violations.push(`${requirement.UID} declares missing test scenario ${id}`);
-      else if (parentsByTest.get(id) !== requirement.UID) violations.push(`${requirement.UID} declares ${id} parented by ${parentsByTest.get(id) ?? 'no requirement'}`);
-    }
-  }
   for (const id of testSources.keys()) {
-    if (!parentsByTest.has(id)) violations.push(`Native test registration refers to unknown TEST-ID ${id}`);
+    if (!scenarioIds.has(id)) violations.push(`Native test registration refers to unknown TEST-ID ${id}`);
   }
   return [...new Set(violations)];
 }
@@ -739,6 +730,8 @@ async function checkStaticOutput(outputDir, nodeIds, sourceRel, repositoryRoot) 
 
 async function runVerifier(args) {
   const root = path.resolve(args.root);
+  const canonicalViolations = await validateCanonicalDocuments(root);
+  if (canonicalViolations.length > 0) throw new Error(canonicalViolations.join('\n'));
   const sourceRel = args.source.split(path.sep).join('/');
   const inventoryPath = path.resolve(root, args.inventory);
   const versionResult = execute(args.strictdoc, ['--version'], { cwd: root });
@@ -954,7 +947,7 @@ async function runVerifier(args) {
         TRC05: { status: run.status === 'NOT_RUN' ? 'LOCAL_PASS_NO_RUN' : 'IN_PROGRESS', nodeTests: 'PASSED', browserTests: 'PASSED', detail: 'See caseExecutions for observed TEST IDs. The existing CI certifier binds the uploaded report to its job and artifact.' },
         TRC06: { status: 'LOCAL_PASS', detail: 'Fault injection is exercised by the scoped Node test suite.' },
         TRC07: { status: 'PENDING_PAGES_PUBLISH', staticStaging: 'PASSED', browserAcceptance: 'PASSED', detail: 'Static output is staged safely; publication remains with the existing Repository Audit Pages publisher and DOC-01.' },
-        gates: projectTraceabilityGates({ requirementNodes, obligationTrace, reverseTrace, caseExecutions, run }),
+        gates: projectTraceabilityGates({ scenarioNodes, obligationTrace, reverseTrace, caseExecutions, run }),
       },
       tests: {
         node: { status: 'PASSED', output: nodeTest.stdout },

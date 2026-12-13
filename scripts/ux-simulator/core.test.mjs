@@ -12,7 +12,7 @@ const snapshot = () => ({ sourceSha: sha, expected: design(), observed: { screen
 
 test('the design projection covers adopted IDs without enacting proposal or external screens', () => {
   const { screens, controls, scenarios, transitions } = design();
-  assert.equal(screens.find(({ id }) => id === 'KNO-03').adoption, 'proposal');
+  assert.equal(screens.some(({ id }) => id === 'KNO-03'), false, 'Unadopted screen belongs to Issue #1480');
   assert.equal(screens.find(({ id }) => id === 'CFG-01').adoption, 'conceptual');
   assert.equal(screens.find(({ id }) => id === 'OPS-01').adoption, 'external');
   assert.ok(controls.some(({ id }) => id === 'CON-32.B'));

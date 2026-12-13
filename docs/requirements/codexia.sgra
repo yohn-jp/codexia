@@ -30,15 +30,7 @@ ELEMENTS:
     REQUIRED: True
   - TITLE: DECISION_STATUS
     HUMAN_TITLE: Decision status
-    TYPE: SingleChoice(ACCEPTED, PROPOSED, RETIRED)
-    REQUIRED: True
-  - TITLE: CONFORMANCE_STATUS
-    HUMAN_TITLE: Conformance status
-    TYPE: SingleChoice(UNMAPPED, MAPPED_UNVERIFIED, PARTIAL, DEVIATION, BLOCKED, VERIFIED, NOT_APPLICABLE)
-    REQUIRED: True
-  - TITLE: APPLICABILITY
-    HUMAN_TITLE: Applicability
-    TYPE: SingleChoice(CURRENT, FUTURE_TARGET, RETIRED)
+    TYPE: SingleChoice(ACCEPTED)
     REQUIRED: True
   - TITLE: DESIGN_OWNER
     HUMAN_TITLE: Design owner
@@ -47,21 +39,9 @@ ELEMENTS:
   - TITLE: IMPLEMENTATION_IDENTIFIERS
     HUMAN_TITLE: Implementation identifiers
     TYPE: String
-    REQUIRED: True
+    REQUIRED: False
   - TITLE: VERIFICATION_IDENTIFIERS
     HUMAN_TITLE: Verification identifiers
-    TYPE: String
-    REQUIRED: True
-  - TITLE: TEST_IDS
-    HUMAN_TITLE: Test IDs
-    TYPE: String
-    REQUIRED: True
-  - TITLE: EXACT_RUN_REFERENCE
-    HUMAN_TITLE: Exact-run reference
-    TYPE: String
-    REQUIRED: True
-  - TITLE: COMMENT
-    HUMAN_TITLE: Comment
     TYPE: String
     REQUIRED: False
   - TITLE: STATEMENT
@@ -93,21 +73,13 @@ ELEMENTS:
   - TITLE: IMPLEMENTATION_IDENTIFIERS
     HUMAN_TITLE: Implementation identifiers
     TYPE: String
-    REQUIRED: True
+    REQUIRED: False
   - TITLE: SURFACE_IDENTIFIERS
     HUMAN_TITLE: Surface identifiers
     TYPE: String
     REQUIRED: False
   - TITLE: TEST_IDS
     HUMAN_TITLE: Test IDs
-    TYPE: String
-    REQUIRED: True
-  - TITLE: EXACT_RUN_REFERENCE
-    HUMAN_TITLE: Exact-run reference
-    TYPE: String
-    REQUIRED: True
-  - TITLE: COMMENT
-    HUMAN_TITLE: Comment
     TYPE: String
     REQUIRED: False
   - TITLE: STATEMENT
@@ -134,10 +106,6 @@ ELEMENTS:
   - TITLE: EXECUTION_SCOPE
     HUMAN_TITLE: Execution scope
     TYPE: SingleChoice(TRACE_NODE, TRACE_BROWSER, PRODUCT)
-    REQUIRED: True
-  - TITLE: EXACT_RUN_REFERENCE
-    HUMAN_TITLE: Exact-run reference
-    TYPE: String
     REQUIRED: True
   - TITLE: STATEMENT
     HUMAN_TITLE: Statement

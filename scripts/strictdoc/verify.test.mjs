@@ -19,13 +19,14 @@ import {
   validateBaselineTraceIds,
   validateRequirementNodes,
   validateRelations,
+  validateCanonicalDocuments,
   projectTraceabilityGates,
 } from './verify.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 
 test('projects unauthenticated or incomplete gates as partial and preserves missing case evidence', () => {
   const gates = projectTraceabilityGates({
-    requirementNodes: [{ UID: 'REQ-API-001', TEST_IDS: 'TEST-API-001 TEST-API-002' }],
+    scenarioNodes: [{ UID: 'TEST-API-001' }, { UID: 'TEST-API-002' }],
     obligationTrace: { violations: [], gaps: ['OBL-REQ-API-001-O01: no exact-source run evidence'] },
     reverseTrace: { violations: [], gaps: ['surface link missing'] },
     caseExecutions: [{ testId: 'TEST-API-001', result: 'SKIPPED' }],
@@ -42,7 +43,7 @@ test('projects unauthenticated or incomplete gates as partial and preserves miss
 
 test('blocks the trace gate when relation validation finds injected defects', () => {
   const gates = projectTraceabilityGates({
-    requirementNodes: [],
+    scenarioNodes: [],
     obligationTrace: { violations: ['duplicate UID'], gaps: [] },
     reverseTrace: { violations: [], gaps: [] },
     caseExecutions: [], run: { status: 'NOT_RUN' },
@@ -103,7 +104,7 @@ test('[TEST-TRC-04-003] fault injection rejects stale route, tool, and database 
 
 test('[TEST-TRC-06-002] missing S3 receipt remains a blocked trace limitation and G5 remains NOT_RUN', () => {
   const gates = projectTraceabilityGates({
-    requirementNodes: [], obligationTrace: { violations: [], gaps: [] },
+    scenarioNodes: [], obligationTrace: { violations: [], gaps: [] },
     reverseTrace: { violations: [], gaps: [{ kind: 'BLOCKED', provenance: 'Discovery limitation', area: 'backup-receipt', reason: 'No run-bound S3 receipt or isolated restore result.' }] },
     caseExecutions: [], run: { status: 'NOT_RUN' },
   });
@@ -128,13 +129,13 @@ test('[TEST-TRC-01-001] rejects duplicate requirement UIDs and unstable MIDs', (
   assert.match(violations.join('\n'), /MID.*REQ-DATA-002/i);
 });
 
-test('rejects authored VERIFIED status without authenticated product evidence', () => {
+test('rejects observational status labels authored in the accepted requirement canon', () => {
   const uid = 'REQ-DATA-001';
   const violations = validateRequirementNodes([{
     UID: uid, MID: stableMid(uid), TITLE: 'Authoritative data', STATEMENT: 'Use PostgreSQL.',
     DECISION_STATUS: 'ACCEPTED', CONFORMANCE_STATUS: 'VERIFIED', APPLICABILITY: 'CURRENT',
   }]);
-  assert.deepEqual(violations, [`${uid} cannot be VERIFIED without authenticated product obligation evidence`]);
+  assert.deepEqual(violations, [`${uid} must not author observation field CONFORMANCE_STATUS in the accepted requirement canon`, `${uid} must not author observation field APPLICABILITY in the accepted requirement canon`]);
 });
 
 test('rejects missing normative design links in obligation nodes', async t => {
@@ -335,12 +336,10 @@ test('[TEST-TRC-05-003] requires each TEST-ID to resolve to a declared requireme
   const id = 'TEST-TRC-06-001';
   const parent = {
     UID: 'REQ-TRACE-001',
-    TEST_IDS: 'TEST-TRC-06-001, NOT_ASSIGNED (no standalone TEST-ID exists)',
   };
   const scenario = {
     UID: id,
     MID: stableMid(id),
-    EXACT_RUN_REFERENCE: 'NOT_RUN',
     EXECUTION_SCOPE: 'TRACE_NODE',
     RELATIONS: [{ TYPE: 'Parent', VALUE: parent.UID }],
   };
@@ -348,16 +347,16 @@ test('[TEST-TRC-05-003] requires each TEST-ID to resolve to a declared requireme
   assert.deepEqual(validateScenarioNodes([scenario], [parent], sources), []);
   assert.match(validateScenarioNodes([{
     ...scenario, EXACT_RUN_REFERENCE: 'https://github.com/yohn-jp/codexia/actions/runs/7',
-  }], [parent], sources).join('\n'), /authored Exact-run reference must be NOT_RUN/u);
+  }], [parent], sources).join('\n'), /must not author exact-run evidence/u);
   assert.match(validateScenarioNodes([{
     ...scenario, EXECUTION_SCOPE: 'unknown', RELATIONS: [{ TYPE: 'File', VALUE: 'case.test.mjs' }],
   }], [parent], new Map()).join('\n'), /invalid Execution scope[\s\S]*missing a parent[\s\S]*must be derived[\s\S]*no native test registration/iu);
-  assert.match(validateScenarioNodes([], [parent], sources).join('\n'), /missing test scenario/u);
+  assert.match(validateScenarioNodes([], [parent], sources).join('\n'), /Native test registration refers to unknown TEST-ID/u);
   assert.match(validateScenarioNodes([scenario, scenario], [parent], sources).join('\n'), /Duplicate test scenario UID/u);
-  assert.match(validateScenarioNodes([scenario], [{ ...parent, TEST_IDS: `${id} ${id} TEST-INVALID` }], sources).join('\n'),
-    /duplicate TEST-ID references[\s\S]*invalid TEST-ID TEST-INVALID/u);
-  assert.match(validateScenarioNodes([scenario], [parent, { ...parent, UID: 'REQ-TRACE-002' }], sources).join('\n'),
-    /REQ-TRACE-002 declares TEST-TRC-06-001 parented by REQ-TRACE-001/u);
+  assert.match(validateScenarioNodes([{ ...scenario, RELATIONS: [{ TYPE: 'Parent', VALUE: 'REQ-TRACE-002' }] }], [parent], sources).join('\n'),
+    /points to unknown parent requirement REQ-TRACE-002/u);
+  assert.match(validateScenarioNodes([{ ...scenario, RELATIONS: [...scenario.RELATIONS, { TYPE: 'Parent', VALUE: 'REQ-TRACE-002' }] }], [parent, { UID: 'REQ-TRACE-002' }], sources).join('\n'),
+    /multiple parent requirements/u);
   const unknownSources = new Map([...sources, ['TEST-TRC-99-999', { file: 'other.test.mjs', line: 1 }]]);
   assert.match(validateScenarioNodes([scenario], [parent], unknownSources).join('\n'), /unknown TEST-ID TEST-TRC-99-999/u);
 });
@@ -420,4 +419,18 @@ test('[TEST-TRC-02-002] canonicalizes only StrictDoc search index object keys an
   const expected = 'window.StrictDoc.search.index = {"a":[1,2],"z":[1,2]};\nwindow.other = {"b":2,"a":1};';
   assert.equal(normalizeSearchIndexJavascript(first), expected);
   assert.equal(normalizeSearchIndexJavascript(second), expected);
+});
+
+test('rejects proposal and evidence SDoc documents at the existing StrictDoc gate', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-sot-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'docs', 'design'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'design', 'APPROVED.sdoc'), '[DOCUMENT]');
+  assert.deepEqual(await validateCanonicalDocuments(root), []);
+  await writeFile(path.join(root, 'docs', 'design', 'DRAFT-PROPOSAL.sdoc'), '[DOCUMENT]');
+  await writeFile(path.join(root, 'docs', 'design', 'RUN-EVIDENCE.sdoc'), '[DOCUMENT]');
+  const violations = await validateCanonicalDocuments(root);
+  assert.equal(violations.length, 2);
+  assert.ok(violations.some(message => message.includes('DRAFT-PROPOSAL.sdoc')));
+  assert.ok(violations.some(message => message.includes('RUN-EVIDENCE.sdoc')));
 });

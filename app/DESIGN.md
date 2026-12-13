@@ -51,7 +51,7 @@ Full: .impeccable/design-full.md (expanded rationale and requirements; read sect
 
 **対象はWindows Chromium（Chrome/Edge）のDesktop React Webのみ**（Impeccable platform: `web`）。Mobile Web/PWA・Capacitor authoring UIは採用目標から除外。iOSは独立したSwiftUI設計であり、本WebデザイントークンやReact部品の共通化を要求しない。詳細は[iOS SwiftUI設計](../docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)。
 
-本書の値は目標で実装証拠ではない。[詳細](.impeccable/design-full.md)。UX/a11yは[UX contract](../docs/design/UX-CONTRACT.sdoc)、過去案は[Visual history](../docs/design/VISUAL-SYSTEM.sdoc)、製品目的は[Product](PRODUCT.md)。
+本書の値は目標で実装証拠ではない。[詳細](.impeccable/design-full.md)。UX/a11yは[UX contract](../docs/design/UX-CONTRACT.sdoc)、過去案は[Visual history](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)、製品目的は[Product](PRODUCT.md)。
 
 ## Colors
 

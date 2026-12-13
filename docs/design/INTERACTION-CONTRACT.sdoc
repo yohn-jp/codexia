@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 7bf494217319e64d0f7c4f0dfaf88657
 STATEMENT: >>>
-保存・競合・作者切替の遷移規約は [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] と本書が共同で所有する。原稿の保存成功は DB receipt と対応する local journal の確定でのみ表示する。
+画面遷移は [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] が所有し、本書は保存・競合・作者切替時の表示・操作詳細を所有する。原稿の保存成功は DB receipt と対応する local journal の確定でのみ表示する。
 <<<
 
 [[SECTION]]
@@ -23,7 +23,7 @@ TITLE: 位置付け
 [TEXT]
 MID: aa42b4712198851a19fa44394778b06f
 STATEMENT: >>>
-[LINK: DOC-DESIGN-UX-CONTRACT, UX contract] の状態・遷移を具体化する設計提案。画面上の言葉や状態表示を整理するが、保存、認可、提案、正本を決める既存のCore／API／journalの契約が優先される。新たな保存プロトコルやデータ正本を導入しない。
+[LINK: DOC-DESIGN-UX-CONTRACT, UX contract] の状態・遷移を具体化する採用済みの設計契約。画面上の言葉や状態表示を規定するが、保存、認可、提案、正本を決める既存のCore／API／journalの契約が優先される。新たな保存プロトコルやデータ正本を導入しない。
 <<<
 
 [[/SECTION]]
@@ -149,7 +149,7 @@ STATEMENT: >>>
 | 根拠 | 確定・古い・曖昧・孤立anchor、同名ノード | 正確な対象、偽の位置確定なし | persistence-database.acceptance.spec.ts |
 | レビュー | 未承認、承認のみ、適用、stale、応答損失、replay | 正本とreceipt一致、許可されない変更なし | native-review.acceptance.spec.ts / review-contributions.acceptance.spec.ts |
 | iOS Native | SwiftUI sheet、TextKit IME、back、背景復帰、長文編集 | editor/draft/selection保持、receipt/guard、物理iPhone受入 | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]（未検証） |
-| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで重心、contrast、focus、overflow確認 | [LINK: DOC-DESIGN-VISUAL-SYSTEM, Visual system] |
+| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで重心、contrast、focus、overflow確認 | [過去の視覚設計履歴](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc) |
 
 全体の受入はUX-CONTRACTのS-A各条件と[Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md)を維持する。ブラウザの実操作、DB状態・receipt、スクリーンショットを別種の証拠として確認する。外部IdP・本番Tunnel、物理端末・実IME等の環境固有要件はシミュレーション結果と区別する。
 <<<

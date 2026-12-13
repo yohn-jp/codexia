@@ -38,7 +38,7 @@ function browserTheme(t: TestContext) {
 
 test('stored appearance choices survive startup and override the system preference', t => {
   const browser = browserTheme(t);
-  // Existing saved key, preserved by docs/design/VISUAL-SYSTEM.sdoc.
+  // Existing saved key, preserved by app/DESIGN.md.
   for (const [stored, prefersLight] of [
     ['paper', false],
     ['light', false],

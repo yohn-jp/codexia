@@ -61,8 +61,9 @@ test('all canonical system, UI, administration and delivery diagrams retain thei
   const crossShell = manifest.diagrams.filter(d => d.group === 'screen' && d.title.includes('Cross-shell'));
   assert.equal(crossShell.length, 1, 'The cross-shell contract must have one rendered diagram');
   assert.match(await readFile(join(root, crossShell[0].sourcePath), 'utf8'), /^flowchart\s/u);
-  assert.ok(manifest.diagrams.some(d => d.screenIds.includes('KNO-03') && d.designStatus === '未採用提案・未実装'),
-    'Unadopted knowledge graph screen must preserve its diagram status');
+  assert.ok(manifest.diagrams.filter(d => d.group === 'screen').every(d => d.designStatus === 'ACCEPTED'),
+    'Architecture Atlas must project only accepted screen contracts');
+  assert.ok(manifest.diagrams.every(d => !d.screenIds.includes('KNO-03')), 'Unadopted KNO-03 must not appear in the canon');
 });
 
 test('screen diagrams link to their adopted inventory records and related implementation', async () => {
@@ -84,7 +85,7 @@ test('screen diagrams link to their adopted inventory records and related implem
   const screenCatalog = await readFile(join(root, SCREEN_CONTROL_PATH), 'utf8');
   assert.equal(entryContract.id, 'ENTRY-01');
   assert.equal(entryContract.path, SCREEN_CONTROL_PATH);
-  assert.equal(entryContract.status, '実装');
+  assert.equal(entryContract.status, 'ACCEPTED');
   assert.equal(screenCatalog.split(/\r?\n/u)[entryContract.line - 1].trim(), '"id": "ENTRY-01",');
   assert.ok(diagrams.filter(d => d.screenIds.includes('CON-01'))
     .every(d => d.implementationPaths.length === 0), 'Goal screens without a direct implementation stay unmapped');

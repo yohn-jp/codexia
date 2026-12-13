@@ -200,7 +200,7 @@ TITLE: 固定配布物の供給と検証
 [TEXT]
 MID: ad0f2026120100000000000000000004
 STATEMENT: >>>
-固定版・checksum・署名者・信頼根は `deploy/opentofu/supply/manifest.json` が唯一の正本であり、[LINK: DOC-ARCHITECTURE-DEPENDENCY-INVENTORY, 依存関係台帳] と一致させる。`supply.mjs` は公式Release配布物を取得し、各検査を `VERIFIED`・`BLOCKED`（信頼材料または到達先がなく、合格ではない）・`FAILED` で報告する。`--require-full` は `BLOCKED` を失敗にする（Release構築で使用）。
+固定版・checksum・署名者・信頼根は `deploy/opentofu/supply/manifest.json` が唯一の正本であり、[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存関係台帳] と一致させる。`supply.mjs` は公式Release配布物を取得し、各検査を `VERIFIED`・`BLOCKED`（信頼材料または到達先がなく、合格ではない）・`FAILED` で報告する。`--require-full` は `BLOCKED` を失敗にする（Release構築で使用）。
 
 | 検査 | 内容 |
 | --- | --- |

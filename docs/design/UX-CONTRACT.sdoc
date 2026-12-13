@@ -23,11 +23,11 @@ TITLE: 1. この文書の位置付け
 [TEXT]
 MID: 2bc567acc61ad8445266789306f33c05
 STATEMENT: >>>
-本書はCodexiaが作者に保証する体験の正本であり、実装済み機能や本番受入の報告ではない。MUST／禁止は受入条件、SHOULDは例外理由と代替の証拠を要する設計原則とする。画像モックや外部製品の外観は仕様ではない。ビジュアルデザインの方向と合意事項は [app design system](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) を参照する。具体的な過去の再設計案・比較は [LINK: DOC-DESIGN-VISUAL-SYSTEM, 視覚設計の履歴]、情報設計、[LINK: DOC-DESIGN-DESKTOP-AUTHORING, Desktop]、[LINK: DOC-DESIGN-KNOWLEDGE-REVIEW, Knowledge／Review]、[LINK: DOC-DESIGN-MOBILE-AUTHORING, Mobile]、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧] を参照する。本書のUX・操作・アクセシビリティ契約が優先される。
+本書はCodexiaが作者に保証する体験の正本であり、実装済み機能や本番受入の報告ではない。MUST／禁止は受入条件、SHOULDは例外理由と代替の証拠を要する設計原則とする。画像モックや外部製品の外観は仕様ではない。ビジュアルデザインの方向と合意事項は [app design system](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) を参照する。具体的な過去の再設計案・比較は [Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)（未採用のDesktop・Knowledge再設計）、[過去の視覚設計履歴](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)、[LINK: DOC-DESIGN-MOBILE-AUTHORING, Mobile]、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧] を参照する。本書のUX・操作・アクセシビリティ契約が優先される。
 
 最新の明示的なオーナー指示と受入済み製品契約を優先する。本書は情報設計・表示・操作の判断を固定し、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries]、[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace]、[LINK: DOC-ARCHITECTURE-MODULES, Modules]の正本・保存・認可の意味を変更しない。[LINK: DOC-AUTHORING, Authoring]と[LINK: DOC-ARCHITECTURE-MOBILE-INTERACTION-UX, Mobile interactions]も併読する。
 
-**現行の対応済み作者用製品はWindows Chromium（Chrome/Edge）上のDesktop React/CodeMirrorのみ。** インストール型iOS SwiftUI（編集面はUIKit/TextKit 2）は採用済みの設計目標だが、開発と自動Xcode検証が一時停止中で、実装と実機受入は未完了である。Mobile React/Ionic/Capacitor WebView執筆は製品導線から撤去済みであり、Mobile Web/PWA向けUIや狭幅React画面の検証を要求しない。クライアント間でReact部品・ローカル状態実装を共通化しない。共有するのはCore/API契約と保存・Revision・認可の意味論である。実装詳細は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI]。本書の体験保証は実装済み機能や受入完了を意味しない。
+作者用の対象クライアントは [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] に従う。iOSの編集面およびクライアント固有の設計は [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI] が所有する。Mobile React/Ionic/Capacitor WebView執筆、Mobile Web/PWA向け執筆UI、狭幅Reactの執筆受入は対象外とする。クライアント間でReact部品・ローカル状態実装を共通化しない。共有するのはCore/API契約と保存・Revision・認可の意味論である。
 
 配色、余白、画面割り、ナビゲーション、パネルの初期配置は本書の範囲で改善できる。プリセットを固定モードへ縮退させたり、対応済みの執筆・閲覧機能を見た目のために削除してはならない。
 <<<

@@ -3,7 +3,7 @@ import { isPath, jsonRecordLocator } from './source.mjs';
 export const platforms = ['desktop', 'ios', 'auth', 'console', 'reader'];
 export const catalogPath = 'docs/design/screen-catalog.json';
 const nativePath = 'docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc';
-const designAdoptions = new Set(['adopted', 'proposal', 'conceptual', 'external']);
+const designAdoptions = new Set(['adopted', 'conceptual', 'external']);
 const screenForms = new Set(['page', 'panel', 'sheet', 'dialog']);
 const screenId = /^[A-Z]+-\d{2}$/;
 const ctrlId = /^[A-Z]+-\d{2}\.[A-Z]$/;
@@ -15,19 +15,20 @@ export function readAuthority(source) {
   if (!Array.isArray(data.screens) || !data.screens.length || !Array.isArray(data.controls)) {
     throw new Error('Invalid screen catalog');
   }
+  if (data.screens.some(screen => Object.hasOwn(screen, 'kind'))) throw new Error('Implementation labels are forbidden in the canonical screen catalog');
   const locate = jsonRecordLocator(catalogPath, text);
   const byScreen = new Map();
-  const screens = data.screens.map(({ id, title, principal, purpose, kind, adoption, form, platforms: scope }) => {
+  const screens = data.screens.map(({ id, title, principal, purpose, adoption, form, platforms: scope }) => {
     if (!screenId.test(id) || byScreen.has(id) || !designAdoptions.has(adoption) ||
         ![title, purpose].every(hasText) || (adoption !== 'conceptual' &&
-          (![principal, kind].every(hasText) || !screenForms.has(form))) ||
+          (!hasText(principal) || !screenForms.has(form))) ||
         !Array.isArray(scope) || new Set(scope).size !== scope.length ||
         scope.some(platform => !platforms.includes(platform)) || (adoption === 'adopted') !== Boolean(scope.length)) {
       throw new Error('Invalid screen record: ' + id);
     }
     const location = locate(id);
     const platformSource = scope.includes('ios') ? { path: nativePath, line: 1 } : location;
-    const result = { id, title, principal, purpose, kind, adoption, form, platforms: scope, source: location,
+    const result = { id, title, principal, purpose, adoption, form, platforms: scope, source: location,
       ...(adoption !== 'conceptual' ? { platformSource } : {}) };
     byScreen.set(id, result);
     return result;
@@ -75,10 +76,10 @@ export function reconcile(expected, observed) {
       if (registry.has(key(record))) throw new Error('Duplicate implementation record: ' + key(record));
       registry.set(key(record), record);
     }
-    for (const { id, adoption, platforms: scope, source, kind, screen } of expected[type]) {
+    for (const { id, adoption, platforms: scope, source } of expected[type]) {
       if (adoption !== 'adopted') {
         coverage.push({ id, status: adoption, source, reason: {
-          proposal: '未採用提案', conceptual: '独立した画面なし', external: '保護された外部操作面',
+          conceptual: '独立した画面なし', external: '保護された外部操作面',
         }[adoption] });
         continue;
       }
@@ -92,16 +93,15 @@ export function reconcile(expected, observed) {
         const implementation = registry.get(identity);
         registry.delete(identity);
         const gap = gaps.get(identity);
-        const ownerKind = kind ?? expected.screens.find((item) => item.id === screen)?.kind;
         let status;
         let reason;
         if (implementation) {
           if (gap) throw new Error('Conflicting implementation gap and record: ' + identity);
           status = observedTrace.has(identity) ? 'observed' : 'unobserved';
           if (status === 'unobserved') reason = '正規ソースに対応。実行 trace 未確認';
-        } else if (gap?.status === 'unimplemented' || (platform !== 'ios' && ownerKind?.includes('未実装'))) {
+        } else if (gap?.status === 'unimplemented') {
           status = 'unimplemented';
-          reason = gap?.reason ?? '設計台帳で未実装と記載';
+          reason = gap.reason;
         } else {
           status = 'unextracted';
           reason = gap?.reason ?? '対応する正規ソースを抽出できていない';

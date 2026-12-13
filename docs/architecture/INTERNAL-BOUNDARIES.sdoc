@@ -25,7 +25,7 @@ TITLE: 1. Authority and architectural decision
 [TEXT]
 MID: f55c6d74898ec6ee9ee899c37547037d
 STATEMENT: >>>
-This contract refines the internal implementation boundaries of [LINK: DOC-ARCHITECTURE-CORE, Core], [LINK: DOC-ARCHITECTURE-CODEXIA-REBOOT-RFC, Codexia reboot] and [LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular Workspace]. It does not replace their canonical persistence, recovery, module, authorization or presentation contracts. The independently planned [LINK: DOC-ARCHITECTURE-PLUGIN-PLATFORM, Public Plugin Platform] is a separate architectural capability; an internal refactor does not confer untrusted-plugin isolation.
+This contract refines the internal implementation boundaries of [LINK: DOC-ARCHITECTURE-CORE, Core], [LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular Workspace]. It does not replace their canonical persistence, recovery, module, authorization or presentation contracts. The independently planned [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)（未採用の外部Plugin設計） is a separate architectural capability; an internal refactor does not confer untrusted-plugin isolation.
 
 **Decision:** retain one PostgreSQL manuscript authority and one HTTP admission boundary. Desktop React Web owns its browser recovery and Web authoring coordinator; SwiftUI iOS owns its protected native draft journal and Swift coordinator. They implement the same API/Revision/receipt invariants **without sharing React state or creating a second server writer**. See [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, native design].
 <<<

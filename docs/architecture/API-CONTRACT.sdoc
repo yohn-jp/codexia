@@ -23,7 +23,7 @@ Codexiaが所有するHTTPのmethodとpath、DTO、header、ステータス、�
 現行のジョブ一覧とOAuth同意一覧は配列を返し、互換基準ではオブジェクトとして定義されている。
 MCP の HTTP 入口は TypeSpec で定義し、JSON-RPC のペイロードは [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP プロトコル契約] に従う。
 `POST /mcp` と作品別の POST 入口を公式 SDK に委譲する。
-同じ二つの URL に対する GET と DELETE は、認可されたリクエストにも 405 を返す。
+同じ二つの URL に対する GET と DELETE は、認可されたリクエストにも 405 を返す。 405 は公式MCP SDKが生成するJSON-RPCエラーと `Allow: POST` を返し、認証失敗・作品割当失敗の入場前拒否は別のHTTP契約として維持する。
 API epoch 4 で承認した契約是正では persistence の UUID、版番号、必須項目、長さ・範囲制約およびポータブルアーカイブの形状を TypeSpec 正本に記述する。MCP POST の 400 応答は、認可等の ApiError と JSON-RPC parse error の両方を明示する。Persistence の JSON body を要求する操作は未対応メディア型に415を返す。 PostgreSQLに永続化するpersistenceのJSON入力ではU+0000を含む文字列・object keyを任意深度で禁止する。TypeSpecで明示した書込操作の `x-codexia-postgres-nul-free-input` 宣言を生成時に再帰JSON Schemaへ反映し、公開OpenAPIとFastify/Ajvの入力検証を同一とする。NULを黙示的に削除・置換・符号化せず、正常な改行・タブ・日本語・絵文字は保持する。非永続化の応答・認証JSONへは適用しない。opaque cursorはAPIから返された値を使用する。保存はX-Client-Idまたは本文clientIdを必須とし、ChangeSetは7種のnative operationの形状、pathとcommandのproject一致およびwrite identity一意性を要求する。アーカイブの参照整合性、自己merge禁止等の業務制約は静的スキーマとは別に実行時に検証する。
 <<<
 
@@ -83,46 +83,15 @@ TITLE: 操作群と設計の参照先
 [TEXT]
 MID: 25983b601458e36d76878c7272617fa9
 STATEMENT: >>>
-操作群の設計を下表に示す。
-個別のmethod/path、`operationId`、DTOはTypeSpecから参照し、許可主体は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization] で確認する。
+公開HTTP操作の method/path、`operationId`、入力・応答DTO、状態コードとワイヤ形式は [TypeSpec正本](https://github.com/yohn-jp/codexia/tree/main/packages/http-contract/src) が唯一の定義元である。操作ごとの生成OpenAPIと利用可能なClientは同じTypeSpecから導出し、手書きの操作一覧・版・実装状況表を第二正本として保守しない。
 
-| Operation ID | method + path（主なfamily） | principal | handler/契約位置 | 詳細化状況 |
-| --- | --- | --- | --- | --- |
-| API-HEALTH-001 | GET /api/health | ANON | packages/api/src/server.ts | 下記に部分契約 |
-| API-HEALTH-002 | GET /api/ready、GET /health/{live,ready,startup} | ANONの最小観測 | packages/api/src/server.ts | INCOMPLETE |
-| API-VERSION-001 | GET /api/version、GET /api/browser/version | ANON | packages/api/src/server.ts、deploy/*compatibility.json | INCOMPLETE |
-| API-OWNER-001 | GET /api/session | OWNER-API | packages/api/src/server.ts | INCOMPLETE |
-| API-OWNER-SESSION-001 | POST /api/auth/codexia/owner-session | OWNER-SESSION cookie only | packages/api/src/server.ts, packages/api/src/better-auth.ts | partial; read-only owner confirmation |
-| owner_security_identity_get | GET /api/auth/codexia/owner-security/identity | OWNER-SESSION cookie | [TypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-auth.tsp)、[owner-security](https://github.com/yohn-jp/codexia/blob/main/packages/api/src/owner-security.ts) | 保存済み OIDC 設定状態、登録済み OAuth クライアントと所有者の同意を参照 |
-| owner_security_revoke_consent_post | POST /api/auth/codexia/owner-security/revoke-consent | OWNER-SESSION cookie・同一 Origin・fresh 再認証 | [TypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-auth.tsp)、[owner-security](https://github.com/yohn-jp/codexia/blob/main/packages/api/src/owner-security.ts) | 指定 revision の同意と対応する OAuth grant を取消し、両方の確定を応答 |
-| API-CORE-001 | GET/POST /api/projects | OWNER-API（MCPのGETは条件付き） | packages/api/src/server.ts | INCOMPLETE |
-| API-CORE-002 | GET /api/projects/:p、/{tree,history,status,observation,snapshot,scenes/:d} | OWNER-API / project割当済みMCP-read | packages/api/src/server.ts | INCOMPLETE（path別IDを展開） |
-| API-CORE-003 | GET /api/projects/:p/{actions,modules,contributions,search,writing-stats} | effectによる | packages/api/src/server.ts、module runtime | INCOMPLETE（path別IDを展開） |
-| API-CORE-004 | POST /api/projects/:p/actions/:actionId | effect/actor別 | packages/api/src/server.ts | INCOMPLETE |
-| API-CORE-005 | POST /api/projects/:p/{proposals,approvals,apply} | 提案条件・owner承認別 | packages/api/src/server.ts | INCOMPLETE（操作別IDを展開） |
-| API-CORE-006 | GET/PUT /api/projects/:p/recent-activity、GET/POST /api/inbox*、GET /api/jobs* | OWNER-APIのみ | packages/api/src/server.ts | INCOMPLETE（path別IDを展開） |
-| project_scratch_post | POST /api/projects/:p/scratch | OWNER-API | packages/api/src/server.ts | 下記に添付の保存契約 |
-| API-PERSIST-001 | GET /api/v1/persistence/status | OWNER-API | packages/api/src/persistence-routes.ts | 部分定義 |
-| API-PERSIST-002 | GET /api/v1/persistence/projects | OWNER-API | packages/api/src/persistence-routes.ts | 部分定義 |
-| API-PERSIST-003 | POST /api/v1/persistence/projects | OWNER-API | packages/api/src/persistence-routes.ts | 部分定義 |
-| API-PERSIST-004 | POST /api/v1/persistence/import | OWNER-API | packages/api/src/persistence-routes.ts、work-archive.ts | INCOMPLETE |
-| API-PERSIST-005 | GET/PATCH /api/v1/persistence/projects/:p、GET .../:p/archive | OWNER-API | packages/api/src/persistence-routes.ts | INCOMPLETE（path別IDを展開） |
-| persistence_project_open_export_get | GET /api/v1/persistence/projects/:p/open-export | OWNER-API | [LINK: DOC-ARCHITECTURE-OPEN-WORK-EXPORT-CONTRACT, 離脱用 ZIP の実装契約] | PARTIAL（実装済み、Windows・非本番 Tunnel 受入未完了） |
-| API-PERSIST-006 | GET/POST /api/v1/persistence/projects/:p/documents | OWNER-API | packages/api/src/persistence-routes.ts | INCOMPLETE |
-| API-PERSIST-007 | GET/PATCH/DELETE /api/v1/persistence/projects/:p/documents/:d、PATCH .../:d/metadata | OWNER-API | packages/api/src/persistence-routes.ts | 部分定義（path別IDを展開） |
-| API-PERSIST-008 | GET .../documents/:d/revisions、POST .../documents/:d/restore | OWNER-API | packages/api/src/persistence-routes.ts | INCOMPLETE |
-| API-PERSIST-009 | .../{anchors,nodes,assertions,changesets,review-feed} | OWNER-API | packages/api/src/persistence-routes.ts、native-knowledge-service.ts | INCOMPLETE（全path・methodを展開） |
-| API-AUTH-001 | /api/auth/* およびOAuth/.well-known公開metadata | protocol別 | packages/api/src/better-auth.ts、auth-schema.ts | INCOMPLETE（library定義と照合） |
-| API-MCP-001 | /mcp、/api/projects/:p/modules/mcp/streamable | MCP-CLIENT + assign/scope | modules/mcp/src/http.ts、packages/api/src/server.ts | INCOMPLETE |
-| API-PUBLIC-001 | GET /api/public/projects/:p/modules/:module/* | SHARE-READER | packages/api/src/server.ts、各公開module | INCOMPLETE |
-| API-BACKUP-CONSOLE-001 | GET /api/console/backups/status、GET /api/console/backups/config、PUT /api/console/backups/config/draft | OWNER-SESSION、If-Matchと書込時のfresh | [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console]・将来のFastify route | **BKC-001〜003。operatorによる有効化が必要** |
-| API-BACKUP-CONSOLE-002 | POST /api/console/backups/config/probes、GET .../config/probes/:id、POST .../config/{activate,disable} | OWNER-SESSION＋probe/revisionとfreshの適用 | [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console] | **BKC-004〜007。operatorによる有効化が必要** |
-| API-BACKUP-CONSOLE-003 | POST /api/console/backups/runs、GET /api/console/backups/runs、GET /api/console/backups/runs/:id、GET /api/console/backups/recovery | OWNER-SESSION。OPERATOR権限に昇格不可 | [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console] | **BKC-008〜010。operatorによる有効化が必要** |
-| API-SETUP-001 | /api/auth/codexia/setup/* | 可否の公開応答とSETUP transactionを分離 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, AuthN/AuthZ]、`packages/api/src/owner-setup.ts` | setup専用routeを実装。保護された稼働環境での登録受入は別途確認 |
+**採用済みの契約収束義務:** 個別のDTO定義はTypeSpecのみが所有するが、受入すべき振る舞いは次のとおり。
+- `jobs_list_get`、`project_modules_get`、`project_contributions_get`、`project_history_get`、`auth_list_consents_get`、`api_version_get`、`api_browser_version_get` は、実APIが返す承認済みの200応答形状と生成Validator・Serializer・クライアントを一致させる。乖離の注記を正常な公開契約の代替にしない。
+- `persistence_documents_post` は親Documentの非存在で404 `PERSISTENCE_NOT_FOUND` を返し、部分書込みを禁止する。`persistence_nodes_get` は`nodes`、`nextCursor`、`projectVersion`、1〜100の`limit`を持つ版付きbrowse応答を返す。
+- `health_ready_get` のsetup専用応答は`ReadinessResponse`に従う。公開shareの404は`ApiError`に適合する。ChangeSetとreview feedの公開応答は対応する厳格DTOを使用する。
+- 到達不能な旧応答は公開しない（`project_apply_post`・`project_scratch_post`の200、`persistence_anchor_mentions_post`の201、`project_approvals_post`のJSON 200、Backup activate/disableの412とrunsの429）。旧形式の互換応答を追加しない。
 
-この表の分類IDは設計上の参照に使用する。
-各method/pathとoperation IDの対応は生成OpenAPIで確認する。
-ハンドラーと試験への追跡は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, Traceability] が扱う。
+許可主体とURL／methodの認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, 認可境界]、操作の業務的意味・競合・冪等性・復旧は本書と各領域の設計契約、ハンドラー・試験への追跡および適合観測は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡契約] が所有する。未実装・未検証・修正対象をカノン内の一覧に転記せずIssueとCI／PRで追跡する。
 <<<
 
 [[/SECTION]]
@@ -279,7 +248,7 @@ STATEMENT: >>>
 - 許可されたprincipal、method、target object、version、mutation effectが一つでも不一致ならfail closed。静的UIでボタンを隠すだけでは認可にならない。
 - 400系の入力契約違反、401/403の認証認可、404の非存在、405のmethod違反、409などの競合、503の依存障害について、実装されたstatus+機械可読codeをoperationごとに照合する。全statusが全routeで発生すると推測しない。
 - POST/PATCH等のunsafe methodで、idempotencyとbase revisionの有無・再送動作を明記する。HTTP成功がPostgreSQLの作者承認を意味するとは限らない。
-- cursor、payload長、stream size、rate・timeouts、SSE中断、schema上限は各routeに明示する。未確認なら空欄ではなく INCOMPLETE。
+- cursor、payload長、stream size、rate・timeouts、SSE中断、schema上限はTypeSpecの該当操作で規定する。採用待ちや未確定の条件はIssueで追跡する。
 - HTTP APIの権限はmethod別に定義し、MCPを含む各operationのnegative authorization testを要求する。
 <<<
 
@@ -314,7 +283,7 @@ STATEMENT: >>>
    `pnpm --filter @codexia/app generate:http` と `pnpm --filter @codexia/app check-generated:http` でDesktop Webの生成クライアントとoperation照合を更新・検査する。
    iOS の API 生成契約への影響も確認する。Native iOS 開発と IPA CI の凍結はそのまま適用する。
 4. 廃止予定を告知する場合はTypeSpecに廃止予定を記載する。互換性を壊す削除や変更は、利用者の移行とAPI epochの切替を規定する互換手順で扱う。
-5. 互換性を壊す変更は API epoch を 1 進める場合に限り認める。epoch が基準と同一の破壊的変更、epoch の後退、2 以上の前進は拒否する。oasdiff は基準コミットから動的に生成して実行し、結果を保存する。固定の基準 SHA、承認済み `ERR` の fingerprint 一覧、旧 schema の併存は持たない。対象と手順は [LINK: DOC-ARCHITECTURE-API-COMPATIBILITY-TRANSITION-PROPOSAL, 初回本番導入前の API 契約収束] に従う。
+5. 互換性を壊す変更は API epoch を 1 進める場合に限り認める。epoch が基準と同一の破壊的変更、epoch の後退、2 以上の前進は拒否する。oasdiff は基準コミットから動的に生成して実行し、結果を保存する。固定の基準 SHA、承認済み `ERR` の fingerprint 一覧、旧 schema の併存は持たない。比較元は変更のbase commitからTypeSpecと固定生成器で再生成し、`oasdiff breaking --flatten-allof --format json --allow-external-refs=false --fail-on ERR` で候補との差異を判定する。epochが据置ならERRを拒否し、変更時は正確に1段階だけ進める。結果はPRに保存し、カノンへ特定SHAやERRの一覧を写さない。
 <<<
 
 [[/SECTION]]
@@ -331,7 +300,7 @@ MID: 0d4b53e768e8a059f6cb3de469663955
 STATEMENT: >>>
 `/api/console/backups/*` は通常の `OWNER-API` 作品APIでもMCPのtool/actionでもない。Cloudflare Workers配信 `/console/backups` から**OWNER-SESSION専用・CSRF/Origin保護**で呼ぶ。fresh proofが必要なmutationと、各method、status/error、version/idempotency、secretの非表示は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract] の `BKC-001`〜`BKC-010` が所有する。
 
-- [Backup ConsoleのTypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-backup-console.tsp) の11操作は、Fastifyのバックアップ管理プラグインが登録する。公開スキーマの認証宣言とワイヤ定義には残差があり、各操作の状態を `incomplete` とする。バックアップ実行基盤の有効化手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Backup Console provisioning] を参照する。
+- [Backup ConsoleのTypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-backup-console.tsp) の11操作は、Fastifyのバックアップ管理プラグインが登録する。公開ワイヤはTypeSpecから一意に生成し、認証宣言・受付条件の既存認可およびAPIの実行時契約との一致を要求する。手書きの乖離注記や時点ごとの適合状態を第二正本にしない。バックアップ実行基盤の有効化手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Backup Console provisioning] を参照する。
 - 秘密を含む入力は書き込み専用とし、公開契約の例やScalarへ秘密値を含めない。
 - `202`のprobe・activate・manual backup要求は`operationId`/`probeId`/`runId`を返し、成功は**実executor receiptをGETで再取得して**初めて判断する。別にPOST本番復元エンドポイントは存在しない。
 - 異常系として401/403/404/409/412/422/429/503と、重複/応答不明、S3 credential失効、metadata SSRF、bucket越境、CSRF、owner session expirationを実APIで検証する。

@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 3082757bb49c7ed7de6d8e785647ad2c
-TITLE: Repowise Runtime Evidence の計測と送信
+TITLE: Repowise Runtime Measurement の計測と送信
 UID: DOC-PERFORMANCE-REPOWISE-RUNTIME-EVIDENCE
 OPTIONS:
   ENABLE_MID: True
@@ -23,13 +23,11 @@ TITLE: 計測形式の選定
 [TEXT]
 MID: 19bf40518d0979ed20a62dfeeab395c7
 STATEMENT: >>>
-まず [Hosted Runtime Evidence の `What to measure`](https://docs.repowise.dev/hosted/runtime-evidence#what-to-measure) と [Runtime Evidence の形式・join 条件](https://docs.repowise.dev/intelligence/runtime-evidence) に従って profile、benchmark、test timings の順に適用可否を調べた。Repowise は計測を実行せず、受け取った実行記録を測定 commit の index 関数と照合する。
+Repowiseへの計測送信は公式の [Hosted Runtime Evidence](https://docs.repowise.dev/hosted/runtime-evidence#what-to-measure) に従い、`repowise-evidence-v1` の `kind=benchmark` を採用する。Repowiseは計測元ではなく、送信した実行値と対象commitのsource indexを結び付ける閲覧先である。測定方法と合否の正本は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, Performance measurement] に委ねる。
 
-最初の候補は Node/V8 profile だった。Codexia の API/Core は build 済み JavaScript を使い、Hosted upload contract は `.cpuprofile` と commit 等の field を受けるが、runner 上にだけある外部 Source Map V3 `.map` の upload field は定めていない。Hosted 側から map を読める根拠がないため、`dist` profile は送らない。`node --cpu-prof --import tsx` による直接実行も検証し、profile のフレームが `.ts` を直接指すことと、公式 parser がその形式を拒否することを確認した。
+既存の合成PostgreSQL workloadで、独立した`CoreStore` methodを直接囲む`appWallMs` sampleだけを対象とする。20 roundのraw wall-timeから、測定名、repository相対path、qualified function、source line、ms単位、median/mean/min/max/stddev、round/iterationを含む公式benchmark文書を導出する。adapterは対象commit=checkout HEAD、clean checkout、source内の関数宣言の一意性を確認してから正確な関数名・位置を生成する。cold/firstの単発値、複数関数を一括した区間、persistence callbackは関数joinの根拠として送らない。
 
-次に公式 `repowise-evidence-v1` の `kind=benchmark` を検討した。この形式は benchmark entry に測定名、repo-relative `path`、qualified `function`、`line`、単位、median/mean/min/max/stddev、rounds/iterations を持てる。Codexia の既存 `scripts/performance/run.mjs` と `core.mjs` は、合成 PostgreSQL fixture 上で `CoreStore` の read/search/stats/proposal/approval/apply API 呼び出しを既に計時し、各 sample に `appWallMs` を記録する。直接一つの `CoreStore` method を囲む sample のみを選び、20 回の raw wall-time から公式 field を集計して v1 document にする小 adapter を使う。独自 harness JSON 全体は送らず、`hyperfine` JSON としても偽装しない。adapter は測定 commit が checkout `HEAD` と一致し、checkout が clean で、対象 method の宣言が `packages/core/src/core-store.ts` に一つだけあることを確かめてから、現在の source line と Repowise の正確な qualified name を document に記録する。単発の cold/first sample、persistence callback/複数関数をまとめた計測、直接の CoreStore method でない sample は join させず送らない。
-
-`hyperfine` JSON は command と経過時間の series だが、Core source function の path と qualified name を含まないため、この harness の function-level join には使わない。今回は benchmark が適用可能なので test timings へは下げない。なお測定対象は本番利用者の traffic ではなく、small の合成 PostgreSQL workload である。benchmark は CoreStore method の inclusive wall time を示し、profile の self-time、API server/browser latency、production負荷を示さない。Core API method のどの内部 frame が時間を使うかまでは順位付けしない。
+`dist`のCPU profileは外部Source MapをRepowise側に同定できる公式入力契約がない限り採用しない。`hyperfine`のコマンド経過時間をCoreStore関数の測定として偽装しない。合成workloadのinclusive wall timeはproduction traffic、API/browser latency、profileのself-time、内部frame別CPU使用量を示さない。検証の過去経緯と観測値はIssue/PRとGit履歴に置き、本書には採用した形式と境界だけを保持する。
 <<<
 
 [[/SECTION]]

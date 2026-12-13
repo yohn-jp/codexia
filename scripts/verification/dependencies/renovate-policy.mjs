@@ -6,7 +6,6 @@ import { parsePostgresImage } from "../../shared/postgres-image.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const POLICY_FILE = "docs/architecture/DEPENDENCY-POLICY.sdoc";
-const INVENTORY_FILE = "docs/architecture/DEPENDENCY-INVENTORY.sdoc";
 const MARKER = "codexia-renovate-config-v1";
 const REQUIRED_SOURCES = [
   "pnpm-workspace.yaml",
@@ -230,10 +229,6 @@ export function verifyRenovatePolicy() {
   const expected = renderedRenovateConfig();
   if (load("renovate.json") !== expected) {
     throw new Error("renovate.json diverges from " + POLICY_FILE + ": regenerate using --write");
-  }
-  const inventory = load(INVENTORY_FILE);
-  for (const name of ["@codemirror/view", "@simplewebauthn/server", "@types/node", "cf"]) {
-    if (!inventory.includes(name)) throw new Error("Missing documented dependency constraint: " + name);
   }
   return dependencyInventory();
 }

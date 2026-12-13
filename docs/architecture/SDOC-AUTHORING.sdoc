@@ -19,7 +19,7 @@ MID: c5d0c1a0b8e34f71a2d3e4f500000003
 STATEMENT: >>>
 **種別: 規範的な文書執筆規約。** 所有領域は文書ガバナンス、対象読者は設計者・実装者・レビュアー・エージェントである。製品の振る舞い、既存の要求、CIの検証義務、専門モデルの意味を変更するものではない。[LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 設計書の正本と保守規則] に従い、[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様ツールチェーン] のネイティブSDoc採用を日常の執筆・レビューに具体化する。
 
-設計正本は人間が読んで判断し、実装に先立ち承認するための設計図である。実装・テスト・生成HTML・CIログは適合を観測する資料であり、設計を逆生成して正本にしない。
+設計正本には正式採用済みの契約だけを記載する。実装の完了、未完了、適合の状態はその採否とは別の情報である。設計正本は人間が読んで判断し、実装に先立ち承認するための設計図である。実装・テスト・生成HTML・CIログは適合を観測する資料であり、設計を逆生成して正本にしない。
 <<<
 
 [[/SECTION]]
@@ -77,7 +77,7 @@ STATEMENT: >>>
 | 領域基本設計 | サブシステムの責務 | 入出力、依存、状態、信頼境界、設計判断、詳細設計への導線 |
 | 領域詳細設計 | 独立して変更・検証できる契約 | 具体的な振る舞い、例外、制約、設計理由、受入条件 |
 | 運用手順 | 承認済み設計の利用方法 | 前提、操作、確認、失敗時の停止と復旧 |
-| 観測・証拠 | 適合と性能の実測 | CI artifact、PR、公開レポート。設計を上書きしない |
+| カノン管理外 | 未採用案、実行結果、履歴、時点値 | GitHub Issue、PR/CI artifact、Git履歴、Manifest/Lockfile、生成ビューに分離する |
 
 上位は下位の要点と参照を持つが、同じ詳細要件を再掲して第二正本にしない。文書は既存領域に配置し、独立した変更理由・読者・受入責任があるとき分割する。行数だけで一律分割せず、関連の薄い章が連続する巨大文書、重複、循環した所有を避ける。文書の先頭で種別、所有領域、対象読者、対象と非目標を明らかにし、設計の概要から詳細に到達できるようにする。
 
@@ -143,6 +143,25 @@ STATEMENT: >>>
 [[/SECTION]]
 
 [[SECTION]]
+MID: c5d0c1a0b8e34f71a2d3e4f500000012
+UID: DOC-ARCHITECTURE-SDOC-AUTHORING-single-authority
+TITLE: 規範の単一所有と時点情報の排除
+
+[TEXT]
+MID: c5d0c1a0b8e34f71a2d3e4f500000013
+STATEMENT: >>>
+- 一つの規範的事実には、一つの定義元と安定したUIDを割り当てる。別領域はStrictDocのLINKで参照し、定義を再記載しない。既存の専門正本（TypeSpec、宣言的SQL、状態機械、各種Manifest）を手書きの一覧表で複製しない。
+- カノンの適格性は正式な採用の有無で決める。採用済みの将来契約はカノンに記載してよいが、未採用案・代替案・検討中の設計・移行タスク・暫定回避策はIssueで扱う。Proposalという文書種別を新設・維持しない。
+- 状態の分類・値・所有先は [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY-文書の種別, 文書の種別と状態ラベル] だけで定義する。カノンに `CANONICAL` / `STATUS` の冗長な宣言を追加しない。採用済み要件は既存`DECISION_STATUS: ACCEPTED`のみを記述し、`CONFORMANCE_STATUS`・`APPLICABILITY`・`EXACT_RUN_REFERENCE`・実装進捗の`COMMENT`は手入力しない。実装・追跡の状態をカノンでラベル付けしない。
+- カノンには現在版、依存解決値、実装済み/未実装の一覧、Issue/PR進捗、Phase別の作業工程、特定実行のPASS/FAIL、測定値、証拠リンクの時点スナップショットを置かない。バージョン番号が規範的な最小条件・固定制約である場合は、その決定の所有者と解除条件を明示する。
+- API操作・DTO・DB表/列・依存版など機械的に導出できる一覧は正規ソースまたは生成ビューへ委ねる。設計書はこれらの意味、所有者、認可、競合、失敗・回復の不変条件を所有する。
+- 検証の義務と基準はカノン、実行ログ・適合評価・履歴はCI artifact/PRが所有する。採用判断・検証結果・実装状態を混同しない。
+- 説明・根拠は残してよいが、独立して更新できる複数の契約を一つの長文へ埋め込まない。抽象度の違いで同じ条件を繰り返さない。契約の変更は原則として所有文書に閉じる。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: c5d0c1a0b8e34f71a2d3e4f50000000c
 UID: DOC-ARCHITECTURE-SDOC-AUTHORING-ci-structure
 TITLE: CI/CD設計の階層化
@@ -150,19 +169,9 @@ TITLE: CI/CD設計の階層化
 [TEXT]
 MID: c5d0c1a0b8e34f71a2d3e4f50000000d
 STATEMENT: >>>
-CI/CDは責務・依存・認定と、その領域固有の実行設計を分離する。次の表は文書配置の規範的目標であり、移動完了やCIの新規要件を主張しない。既存の契約を維持し、分割時に全文・参照・図・機械消費先の意味を照合する。
+[LINK: DOC-VERIFICATION-CI-CD, CI/CD基本設計] は、CI/CDの目的、保証境界、Workflow間DAG、責務と依存の分類を所有する。実行設計（Job/Task DAG、影響選択、準備・並列・排他）、認定（証跡、入力閉包、完全性、失敗、再利用、公開認可）、資源方針（Runner、ツールチェーン、キャッシュ、予算、キャンセル、性能改善の採否）は責務単位で記述し、互いを複製しない。
 
-| 正本または配置先 | 所有責務 |
-| --- | --- |
-| CI-CD.sdoc（既存UIDとパスを維持） | CI/CD基本設計、目的、保証境界、Workflow間DAG、責務一覧、依存の分類、詳細文書への参照 |
-| CI-EXECUTION.sdoc（分割先） | VerifyのJob/Task DAG、影響選択、Runner内の準備・並列・排他、Go/Swift・プロファイル・OCIの実行設計 |
-| CI-CERTIFICATION.sdoc（分割先） | 証跡、入力閉包、完全性、失敗状態、再利用、exact-source認定と公開認可 |
-| CI-RESOURCE-POLICY.sdoc（分割先） | Runner・ツールチェーン・キャッシュ・資源予算・キャンセル、性能最適化の採否原則 |
-| TEST-ARCHITECTURE-OPTIMIZATION.sdoc | 検証義務とテスト配置・品質。存在理由、削除・統合条件 |
-| E2E-EXECUTION.sdoc | Browser固有のfixture、プロファイル消費、実行と受入 |
-| CI-DASHBOARD.sdoc | 実測の収集、比較、可視化、クリティカルパス観測。設計DAGの第二正本ではない |
-| ARCHITECTURE-ATLAS.sdoc / PAGES-FUNCTION-INVENTORY.sdoc | 設計図の閲覧、Pagesの生成・観測・公開契約 |
-| OCI-RELEASE.sdoc / deployment領域の既存正本 | コンポーネント公開・配備の詳細と運用認可 |
+検証義務・テスト配置は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計]、ブラウザー固有の実行・受入は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計]、実測の収集・可視化は [LINK: DOC-VERIFICATION-CI-DASHBOARD, CIダッシュボード] が所有する。設計図の閲覧は [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas]、イメージ公開・配備は [LINK: DOC-VERIFICATION-OCI-RELEASE, OCI Release] と配備領域の正本に従う。
 
 依存関係を要求する理由は、先行処理の成功、成果物消費、認定・認可、資源排他、非阻害の観測に分類する。観測は必須実行依存に変えない。CIの各検証は対応する要件・リスク・保証対象を持ち、検証の廃止・統合は保証の維持を示す。計算の重複は避けるが、独立信頼境界での再検証を省かない。性能は開発者への結果返却、マージ判断、失敗検出、累積Runner時間、公開・配備を別々に評価する。詳細の変更・採否は既存CI/CD契約を変更する承認に従い、文書分割だけで実行条件を緩和しない。
 <<<
