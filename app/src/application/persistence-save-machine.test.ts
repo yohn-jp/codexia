@@ -932,3 +932,95 @@ test('acting on a grant observes the editor again: input, composition or a newer
   assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'g4'), { state: 'blocked', reason: 'editor-unavailable' });
   actor.stop();
 });
+
+test('navigation cannot overwrite another tab after further local edits advance the generation', async () => {
+  const { actor, protects, navigations, flush, open } = harness();
+  open();
+  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
+  protects[0]?.result.resolve('other-tab');
+  await flush();
+  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 2, dirty: true });
+  actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'leave' });
+  assert.equal(navigations.length, 0);
+  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave'), { state: 'blocked', reason: 'other-tab' });
+  actor.stop();
+});
+
+test('an other-tab result cancels pending navigation protection before it can claim the journal', async () => {
+  const { actor, protects, navigations, flush, open, projection } = harness();
+  open();
+  actor.send({ type: 'DRAFT.CHANGED', identity: docA, generation: 1, dirty: true });
+  actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'leave' });
+  protects[0]?.result.resolve('other-tab');
+  await flush();
+  assert.equal(navigations[0]?.signal.aborted, true);
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: true });
+  await flush();
+  assert.equal(projection().protection, 'other-tab');
+  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave'), { state: 'blocked', reason: 'other-tab' });
+  actor.stop();
+});
+
+test('a receipt reporting another tab must not start a fresh journal write for the open generation', async () => {
+  const { actor, clock, saves, protects, projection, flush, open, editProtected } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  await editProtected(docA, 2);
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 2, dirty: true, protection: 'other-tab' } });
+  await flush();
+  assert.equal(protects.length, 2);
+  assert.equal(projection().protection, 'other-tab');
+  assert.equal(projection().canSaveManually, false);
+  actor.stop();
+});
+
+test('reopening the same document without a draft restarts autosave at generation one', async () => {
+  const { actor, clock, saves, flush, open, editProtected } = harness();
+  open();
+  await editProtected(docA, 5);
+  clock.increment(AUTOSAVE_MS);
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 5, dirty: false, protection: 'protected' } });
+  await flush();
+  open(docA, 0);
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  assert.equal(saves.length, 2);
+  assert.equal(saves[1]?.operation.generation, 1);
+  actor.stop();
+});
+
+test('a different recovered operation at a reused generation is reconciled under its own ID', async () => {
+  const { actor, saves, flush } = harness();
+  const ready = { type: 'RECOVERY.READY', identity: docA, recovery: 'pending-save', generation: 1, draftProtected: true } as const;
+  actor.send({ ...ready, operationId: 'first-tab' });
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 1, dirty: false, protection: 'protected' } });
+  await flush();
+  actor.send({ ...ready, operationId: 'second-tab' });
+  await flush();
+  assert.equal(saves.length, 2);
+  assert.equal(saves[1]?.operation.operationId, 'second-tab');
+  assert.equal(saves[1]?.operation.reconcileReplay, true);
+  actor.stop();
+});
+
+test('a receipt advancing the editing generation invalidates a navigation grant before it is consumed', async () => {
+  const { actor, clock, saves, navigations, flush, open, editProtected } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await editProtected(docA, 2);
+  actor.send({ type: 'NAVIGATION.REQUESTED', requestId: 'leave' });
+  navigations[0]?.result.resolve({ result: 'protected', journalWritten: true });
+  await flush();
+  assert.equal(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave').state, 'allowed');
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 3, dirty: true, protection: 'pending' } });
+  await flush();
+  actor.send({ type: 'NAVIGATION.CONSUME', requestId: 'leave', editor: 'ready' });
+  assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave'), {
+    state: 'blocked',
+    reason: 'edited-during-protection',
+  });
+  actor.stop();
+});

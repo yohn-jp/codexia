@@ -46,8 +46,8 @@ export const guards = {
   newerEditAfterFailure: ({ context }: GuardArgs) =>
     eligibleForAutomaticSave(context) &&
     hasOperationForCurrentDocument(context) &&
-    context.settledGeneration !== null &&
-    context.generation > context.settledGeneration,
+    context.settledOperation !== null &&
+    context.generation > context.settledOperation.generation,
   canSaveManually: ({ context, event }: GuardArgs) =>
     event.type === 'SAVE.MANUAL' &&
     sameIdentity(context.identity, event.identity) &&
@@ -79,6 +79,7 @@ export const guards = {
     event.type === 'NAVIGATION.REQUESTED' && event.intent !== undefined && event.intent < context.latestIntent,
   consumeMatches: ({ context, event }: GuardArgs) =>
     event.type === 'NAVIGATION.CONSUME' && context.navigation?.requestId === event.requestId,
+  navigationGenerationChanged: ({ context }: GuardArgs) => context.navigation?.generation !== context.generation,
   consumeEditorNotReady: ({ event }: GuardArgs) => event.type === 'NAVIGATION.CONSUME' && event.editor !== 'ready',
   navigationEditorNotReady: ({ event }: GuardArgs) =>
     event.type === 'NAVIGATION.REQUESTED' && event.editor !== undefined && event.editor !== 'ready',
@@ -105,6 +106,10 @@ export const guards = {
   navigationOtherTab: ({ event }: GuardArgs) => navigationOutcomeOf(event).result === 'other-tab',
   // Outcomes of the save operation, judged against the context at the time they arrive.
   outcomeUnmatched: ({ context, event }: GuardArgs) => !sameOperation(context.operation, saveOutcomeOf(event).operation),
+  confirmedOtherTab: ({ context, event }: GuardArgs) => {
+    const output = saveOutcomeOf(event);
+    return output.kind === 'confirmed' && output.rebase?.protection === 'other-tab' && outcomeAppliesToOpenSession(context, output);
+  },
   isConfirmed: ({ event }: GuardArgs) => saveOutcomeOf(event).kind === 'confirmed',
   isConflict: ({ event }: GuardArgs) => saveOutcomeOf(event).kind === 'conflict',
   unknownForOpenDocument: ({ context, event }: GuardArgs) => {

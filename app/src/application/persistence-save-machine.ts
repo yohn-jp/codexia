@@ -73,7 +73,11 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
     },
     delays: { AUTOSAVE: autosaveDelayMs },
     actors: createActors(services, writeControl),
-    guards: { ...guards, serverIsSaving: stateIn({ server: 'saving' }) },
+    guards: {
+      ...guards,
+      serverIsSaving: stateIn({ server: 'saving' }),
+      dirtyInOtherTab: and([stateIn({ journal: 'other-tab' }), ({ context }) => context.dirty]),
+    },
     actions: {
       acceptRecovery: assign(actions.acceptRecovery),
       closeDocument: assign(actions.closeDocument),
@@ -110,6 +114,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       recordNavigation: assign(actions.recordNavigation),
       blockNavigationEditor: assign(actions.blockNavigationEditor),
       blockNavigationEdited: assign(actions.blockNavigationEdited),
+      blockNavigationOtherTab: assign({ navigationBlock: 'other-tab' }),
       blockNavigationFromOutcome: assign(actions.blockNavigationFromOutcome),
       markNavigationProtected: assign(actions.markNavigationProtected),
       raiseDocumentObserved: raise({ type: 'OBSERVED.DOCUMENT' }),
@@ -133,7 +138,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
       conflict: null,
       operation: null,
       recovered: null,
-      settledGeneration: null,
+      settledOperation: null,
       error: null,
       protecting: null,
       exclusive: null,
@@ -247,6 +252,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
               input: ({ context }) => context.operation as PersistenceSaveOperation,
               onDone: [
                 { guard: 'outcomeUnmatched', target: 'idle' },
+                { guard: 'confirmedOtherTab', target: 'idle', actions: ['settleConfirmed', 'raiseOtherTab'] },
                 { guard: 'isConfirmed', target: 'idle', actions: 'settleConfirmed' },
                 { guard: 'isConflict', target: 'idle', actions: 'settleConflict' },
                 { guard: 'unknownForOpenDocument', target: 'unknown', actions: 'settleUnknown' },
@@ -290,6 +296,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
         states: {
           idle: {},
           protecting: {
+            always: { guard: 'dirtyInOtherTab', target: 'blocked', actions: 'blockNavigationOtherTab' },
             invoke: {
               src: 'protectNavigation',
               input: ({ context }) => ({
@@ -319,12 +326,14 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
             },
           },
           allowed: {
+            always: { guard: 'dirtyInOtherTab', target: 'blocked', actions: 'blockNavigationOtherTab' },
             on: {
               'OBSERVED.EDIT': { target: 'idle' },
               // Consume a matching grant at most once; invalid editor readiness blocks it.
               // A request with another ID leaves the current grant untouched.
               'NAVIGATION.CONSUME': [
                 { guard: and(['consumeMatches', 'consumeEditorNotReady']), target: 'blocked', actions: 'blockNavigationEditor' },
+                { guard: and(['consumeMatches', 'navigationGenerationChanged']), target: 'blocked', actions: 'blockNavigationEdited' },
                 { guard: 'consumeMatches', target: 'consumed' },
               ],
             },

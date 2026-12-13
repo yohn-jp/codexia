@@ -137,10 +137,10 @@ export interface PersistenceSaveMachineContext {
   /** An operation recovered for the current document, waiting for the in-flight one to finish. */
   recovered: PersistenceSaveOperation | null;
   /**
-   * The newest generation a started operation has already answered for (confirmed, conflicted or failed).
+   * The last answered operation and edit generation. Generations can restart when the document is read again.
    * Automatic save needs a newer edit; the same text is never re-sent on its own.
    */
-  settledGeneration: number | null;
+  settledOperation: { operationId: string; generation: number } | null;
   error: PersistenceSaveErrorKind | null;
   protecting: { identity: PersistenceSaveIdentity | null; generation: number } | null;
   exclusive: { kind: PersistenceExclusiveKind; identity: PersistenceSaveIdentity } | null;

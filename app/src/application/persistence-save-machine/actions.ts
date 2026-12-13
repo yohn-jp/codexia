@@ -40,8 +40,7 @@ export function acceptRecovery({ context, event }: ActionArgs): ContextUpdate {
   // settled for this document is never registered a second time, however often it is reported.
   const sameAsOperation = reported !== null && context.operation?.operationId === reported;
   const sameAsRecovered = reported !== null && context.recovered?.operationId === reported;
-  const settledForDocument =
-    sameDocument && context.settledGeneration !== null && (event.operationGeneration ?? event.generation) <= context.settledGeneration;
+  const settledForDocument = sameDocument && reported !== null && reported === context.settledOperation?.operationId;
   const recovered: PersistenceSaveOperation | null =
     reported === null
       ? null
@@ -63,7 +62,7 @@ export function acceptRecovery({ context, event }: ActionArgs): ContextUpdate {
     protectedGeneration: protectedNow ? event.generation : null,
     conflict: event.conflictRevisionId !== undefined ? { revisionId: event.conflictRevisionId } : null,
     recovered,
-    settledGeneration: sameDocument ? context.settledGeneration : null,
+    settledOperation: settledForDocument ? context.settledOperation : null,
     error: null,
   };
 }
@@ -77,7 +76,7 @@ export function closeDocument(): ContextUpdate {
     protectedGeneration: null,
     conflict: null,
     recovered: null,
-    settledGeneration: null,
+    settledOperation: null,
     error: null,
     protecting: null,
   };
@@ -167,7 +166,7 @@ export function settleConfirmed({ context, event }: ActionArgs): ContextUpdate {
   const open = outcomeAppliesToOpenSession(context, output);
   return {
     operation: null,
-    ...(open ? { settledGeneration: output.operation.generation } : {}),
+    ...(open ? { settledOperation: { operationId: output.operation.operationId, generation: output.operation.generation } } : {}),
     ...(open && output.rebase ? applyRebase(output.rebase, context) : {}),
     ...(open && output.conflictRevisionId
       ? { conflict: { revisionId: output.conflictRevisionId }, error: 'remote-revision-moved' as const }
@@ -184,7 +183,7 @@ export function settleConflict({ context, event }: ActionArgs): ContextUpdate {
     operation: null,
     ...(open
       ? {
-          settledGeneration: output.operation.generation,
+          settledOperation: { operationId: output.operation.operationId, generation: output.operation.generation },
           conflict: { revisionId: output.revisionId },
           error:
             output.failure === 'journal'
@@ -206,7 +205,7 @@ export function settleUnknown({ context, event }: ActionArgs): ContextUpdate {
   if (!open) return { operation: null };
   return {
     error: output.failure,
-    settledGeneration: context.generation,
+    settledOperation: { operationId: output.operation.operationId, generation: context.generation },
     ...(output.conflictRevisionId ? { conflict: { revisionId: output.conflictRevisionId } } : {}),
   };
 }

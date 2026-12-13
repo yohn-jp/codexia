@@ -106,7 +106,9 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
     const preceding = draftChains.get(key) ?? Promise.resolve(true);
     const operation = preceding
       .catch(() => true)
-      .then(async () => {
+      .then(async previousStored => {
+        // A queued generation cannot claim ownership after a different tab won the preceding write.
+        if (!previousStored) return false;
         if (state.dirty && value.generation > 0) {
           const stored = await journal.putPersistenceDraft({
             projectId: value.document.projectId,

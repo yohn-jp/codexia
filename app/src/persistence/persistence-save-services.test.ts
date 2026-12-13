@@ -1086,3 +1086,21 @@ test('the origin usage estimate is re-read on later journal writes while persist
     resetStorageProtectionForTest();
   }
 });
+
+test('queued edits cannot overtake a rejected journal write by advancing beyond the other tab generation', async () => {
+  const env = environment();
+  env.open(docA);
+  const other = { ...docA, generation: 2, markdown: 'other tab' } as PersistenceDraftEntry;
+  env.journal.drafts.set(documentKey(docA), other);
+  env.type('first');
+  env.type('second');
+  env.type('third');
+  await env.flush();
+  assert.equal(env.draftOf(docA), other);
+  assert.equal(env.sessionState.active?.markdown, 'third');
+  assert.equal(env.projection().protection, 'other-tab');
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  assert.equal(env.apiCalls.length, 0);
+  env.actor.stop();
+});
