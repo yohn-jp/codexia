@@ -128,9 +128,6 @@ const runtimeAssets = [
   'packages/persistence-postgres/schema/codexia_speaker_state.sql',
   'packages/persistence-postgres/schema/public.sql',
   'package.json',
-  'packages/api/package.json',
-  'packages/http-contract/src/main.tsp',
-  'app/package.json',
   'edge/frontend/wrangler.jsonc',
 ];
 // 第三者の依存だけを、同梱する node_modules として単一ファイルにする（ソースは変換しない）。
