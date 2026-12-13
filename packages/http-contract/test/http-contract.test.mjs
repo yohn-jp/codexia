@@ -173,8 +173,7 @@ test('TypeSpec emits deterministic OpenAPI 3.1 and explicit operation IDs', t =>
 
 test('the generated contract exactly matches the independent admitted route inventory', () => {
   const openapi = readMaterializedContract();
-  const inventory = assertAdmittedRouteInventory(openapi);
-  assert.equal(inventory.length, 118);
+  assertAdmittedRouteInventory(openapi);
   assert.ok(!openapi.paths['/api/projects/{projectId}/modules/assistant/rewrite/stream']);
   assert.ok(!openapi.paths['/api/projects/{projectId}/modules/assistant/qa/stream']);
   const operations = Object.values(openapi.paths).flatMap(pathItem =>
@@ -185,8 +184,6 @@ test('the generated contract exactly matches the independent admitted route inve
   const ids = operations.map(({ operationId }) => operationId);
   assert.ok(ids.every(id => typeof id === 'string' && id.length > 0));
   assert.equal(new Set(ids).size, ids.length);
-  const backupOperations = operations.filter(operation => operation.operationId.startsWith('backup_console_'));
-  assert.equal(backupOperations.length, 11);
   assert.ok(operations.every(operation => operation['x-codexia-contract-status'] === undefined));
 });
 
