@@ -177,9 +177,7 @@ test('compact main release requires positive reuse certification and the exact s
   assert.ok(reuse?.name && normal?.name, 'Verify must emit separate compact-main and ordinary certification evidence');
   const jobs = [
     { name: 'plan', status: 'completed', conclusion: 'success' },
-    ...needs
-      .filter(job => job !== 'plan')
-      .map(job => ({ name: workflow.jobs[job].name, status: 'completed', conclusion: 'skipped' })),
+    ...needs.filter(job => job !== 'plan').map(job => ({ name: workflow.jobs[job].name, status: 'completed', conclusion: 'skipped' })),
     {
       name: 'certification',
       status: 'completed',
@@ -229,6 +227,6 @@ test('compact release reader retains the historical matrix-placeholder inventory
   ];
   assert.doesNotThrow(() => assertVerificationJobs(jobs));
   assert.doesNotThrow(() => assertVerificationJobs([...jobs, { name: 'repowise-coverage', status: 'completed', conclusion: 'skipped' }]));
-  const mixed = jobs.map(job => (job.name === 'build-${{ matrix.profile }}' ? { ...job, name: 'profile-core' } : job));
+  const mixed = jobs.map(job => (job.name === `build-\${{ matrix.profile }}` ? { ...job, name: 'profile-core' } : job));
   assert.throws(() => assertVerificationJobs(mixed));
 });
