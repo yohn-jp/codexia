@@ -67,7 +67,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Source ownership and licensing | [Source provenance](architecture/SOURCE-PROVENANCE.md) |
 | Standalone image checks | [OCI verification](verification/OCI.sdoc) |
 | Edge UI, API service and operations | [Deployment](deployment/DEPLOYMENT-REFERENCE.sdoc) |
-| PostgreSQL recovery and backup simplification | [Backup contract](deployment/BACKUP.sdoc) and [backup design decision](deployment/BACKUP-PRODUCT-PROPOSAL.sdoc) |
+| PostgreSQL recovery and backup simplification | [Backup contract](deployment/BACKUP.sdoc) |
 | Native SwiftUI iOS client and device acceptance | [iOS client](deployment/IOS-CLIENT.sdoc) — native target and manual SwiftUI verification |
 | Declarative standalone VM configuration | [Infrastructure as code](deployment/IAC.sdoc) |
 | UI visual preview and Impeccable Detector | [UI preview and scanning](verification/UI-PREVIEW.sdoc) — disposable local PostgreSQL, API and authenticated visual baselines |
@@ -78,9 +78,9 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Performance measurement | [Performance](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime Evidence](performance/REPOWISE-RUNTIME-EVIDENCE.sdoc) |
 | Release gates | [OCI releases](verification/OCI-RELEASE.sdoc) |
 
-For architecture proposals, see [Integrated creative design](architecture/NEXT-DEVELOPMENT-PLAN.sdoc). The [historical reboot rationale](architecture/CODEXIA-REBOOT-RFC.sdoc) points to the archived source evidence. Neither overrides accepted contracts. The topic owners above are the canonical references; update the owning document rather than adding a competing specification.
+未採用の設計と文書移行作業は [Issue #1477](https://github.com/yohn-jp/codexia/issues/1477) で扱う。既存のProposal文書を新たな設計正本として参照しない。 The topic owners above are the canonical references; update the owning document rather than adding a competing specification.
 
-Documentation describes supported behavior, contracts, procedures and explicitly identified design proposals. Execution results belong to test reports and build artifacts; contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+採用済み設計の正本はStrictDocに限定する。未採用案・時点情報・証拠・履歴はそれぞれIssue、Manifest、CI/PR、Gitが所有する。 Execution results belong to test reports and build artifacts; contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Supporting and operational document register
 

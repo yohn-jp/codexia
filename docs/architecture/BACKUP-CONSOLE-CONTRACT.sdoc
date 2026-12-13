@@ -66,7 +66,7 @@ DB 管理者は既存の運用 schema、DDL、role の所有を保持する。
 二つの専用ログインは、それぞれ既存の `codexia_backup_api` と `codexia_backup_executor` の実効権限に制限する。
 API には保護された policy と封印公開鍵、executor には必要な封印解除鍵と保管先へのアクセスを渡す。
 既存 ACTIVE 環境の配備再実行では role、鍵、設定と journal を維持し、不明な不一致を検出したら停止する。
-[LINK: DOC-DEPLOYMENT-BACKUP-EXECUTOR-PROVISIONING-PROPOSAL, 配備の根拠と隔離環境での検証]
+接続認証・リリース同定・再起動時の隔離検証は既存の配備・検証契約に従う。
 <<<
 
 [[/SECTION]]
