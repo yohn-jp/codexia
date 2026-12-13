@@ -1233,26 +1233,30 @@ preparedAuthorTest(
   'PostgreSQL project pages expose records beyond 200 and deep links retain the requested identity',
   async ({ page, authorizeAuthor }) => {
     test.setTimeout(120_000);
-    expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+    if (!databaseUrl) throw new Error('The browser acceptance server must use a disposable PostgreSQL database');
     const author = await authorizeAuthor('desktop');
     const origin = new URL(page.url()).origin;
-    // Seed more than two complete pages so a small, intentionally preloaded
-    // disposable database cannot shrink the second page to a short tail.
-    const projects = Array.from({ length: 405 }, (_, index) => ({ title: `Project pagination ${crypto.randomUUID()} ${index}` }));
-    const created: Array<{ id: string; title: string }> = [];
-    for (let offset = 0; offset < projects.length; offset += 10) {
-      const batch = await Promise.all(
-        projects.slice(offset, offset + 10).map(async project => {
-          const response = await author.fetch(new URL('/api/v1/persistence/projects', origin).toString(), {
-            method: 'POST',
-            headers: { Origin: origin },
-            data: project,
-          });
-          expect(response.status()).toBe(201);
-          return ((await response.json()) as { project: { id: string; title: string } }).project;
-        }),
-      );
-      created.push(...batch);
+    const title = `Project pagination ${crypto.randomUUID()}`;
+    // Create the linked project via the authenticated route before seeding the newer pages.
+    const created = await author.fetch(new URL('/api/v1/persistence/projects', origin).toString(), {
+      method: 'POST',
+      headers: { Origin: origin },
+      data: { title: `${title} 0` },
+    });
+    expect(created.status()).toBe(201);
+    const { project: target } = (await created.json()) as { project: { id: string; title: string } };
+
+    // Only the read path is under test for the other projects. Use the same production
+    // persistence command as POST to populate two complete pages in the isolated fixture.
+    const persistence = createPostgresPersistence(databaseUrl);
+    try {
+      await persistence.transaction(async transaction => {
+        for (let index = 1; index < 405; index++) {
+          await transaction.createProject({ title: `${title} ${index}` });
+        }
+      });
+    } finally {
+      await persistence.close();
     }
 
     let pageRequests = 0;
@@ -1263,7 +1267,6 @@ preparedAuthorTest(
         await route.continue();
       },
     );
-    const target = created[0]!;
     await authorizeAuthor('desktop', page, { path: `/desktop/projects/${target.id}` });
     await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
     await expect(page.getByRole('heading', { name: target.title, exact: true })).toBeVisible();
