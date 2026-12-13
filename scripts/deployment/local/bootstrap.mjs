@@ -25,7 +25,7 @@ import { showNote } from './ui-helpers.mjs';
 import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
-import { bootstrapInventoryInputs, checkEnvironment, createPackageGuard, environmentExit, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
+import { bootstrapInventoryInputs, checkEnvironment, environmentExit, isEnvironmentReady, localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity } from './environment.mjs';
 import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { withStagePrivilege } from './privilege.mjs';
@@ -140,7 +140,7 @@ const absentEdge = (origin, observation, now) => ({ observedAt: now.toISOString(
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
 /** The process-boundary collaborators (external tools and networks); tests substitute only these, never the wiring. */
 export const defaultSeams = Object.freeze({ acquireBootstrapRelease, loadCfApproval, prepareCfRuntime, createCredentialStore, checkCredentialStorage, createTerminalApprover, createTerminalSelector, runDeployment, createCloudflareSession, createCloudflareObserver,
-  localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity, planSchema: planLifecycleSchema, bootstrapInventoryInputs, prepareToolchain, checkEnvironment, createPackageGuard, createDeploymentEdge });
+  localHostObserver, localInventory, readAuthSchemaQuery, serviceIdentity, planSchema: planLifecycleSchema, bootstrapInventoryInputs, prepareToolchain, checkEnvironment, createDeploymentEdge });
 
 /** One list of preconditions for doctor, plan and run (the credential storage is part of the environment, never a doctor-only check). */
 export async function environmentChecks(seam, options) {
@@ -533,7 +533,6 @@ export async function buildDeps({ command, values }, { ui, stdin = process.stdin
     allow: { update: values['allow-update'] ?? [], rotate: values['allow-rotate'] ?? [], delete: values['allow-delete'] ?? [] },
     // doctor, plan and run judge the same preconditions: the environment and the tmpfs-only credential storage.
     checkEnvironment: () => environmentChecks(seam, { repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
-    assertPackageIntact: seam.createPackageGuard?.({ serviceHome, repositoryRoot }),
     diagnostics, progress,
     acquireRelease, configureTarget,
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.

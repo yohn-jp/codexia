@@ -79,7 +79,7 @@ export function assertVerificationLeafJobs(jobs) {
 // GitHub emits these literal matrix-name placeholders when entire families are skipped.
 // The compact path requires positive certification-step evidence, never skipped status alone.
 export const REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
-  'full-model-oci', 'bootstrap-package', 'biome', 'unit-${{ matrix.group }}', 'types-${{ matrix.group }}',
+  'full-model-oci', 'biome', 'unit-${{ matrix.group }}', 'types-${{ matrix.group }}',
   'profile-core', 'profile-full', 'oci-${{ matrix.profile }}',
 ]);
 export const LEGACY_REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
@@ -118,8 +118,8 @@ export function assertVerificationJobs(jobs) {
   // Main Verify skips the PR-only call; the standalone workflow owns matching main pushes.
   const fixtureRan = jobs.some(job => record(job) && job.name === DEPLOYMENT_FIXTURE_JOB);
   const required = fixtureRan ? [...REQUIRED_VERIFICATION_JOBS, DEPLOYMENT_FIXTURE_JOB] : REQUIRED_VERIFICATION_JOBS;
-  const skipped = fixtureRan ? ['full-model-oci', 'bootstrap-package', OPTIONAL_MAIN_COVERAGE_JOB]
-    : ['full-model-oci', 'bootstrap-package', DEPLOYMENT_FIXTURE_CALLER, OPTIONAL_MAIN_COVERAGE_JOB];
+  const skipped = fixtureRan ? ['full-model-oci', OPTIONAL_MAIN_COVERAGE_JOB]
+    : ['full-model-oci', DEPLOYMENT_FIXTURE_CALLER, OPTIONAL_MAIN_COVERAGE_JOB];
   assertNamedJobs(jobs, required, skipped);
 }
 

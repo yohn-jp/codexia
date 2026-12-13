@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { saveDiagnostics } from './bootstrap.mjs';
 import {
-  checkEnvironment, createPackageGuard, environmentExit, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
+  checkEnvironment, environmentExit, isEnvironmentReady, nodeMinimumMajor, localHostObserver, localHostPin, localInventory, readAuthSchemaQuery, runCommand, serviceIdentity, bootstrapInventoryInputs,
 } from './environment.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
@@ -517,20 +517,4 @@ describe('the service home is the real home of the service account', () => {
       os: { getuid: () => uid, arch: () => 'x64', nodeVersion: '24.1.0', userInfo: userInfo(real) } });
     assert.equal(byId(denied, 'runtime.service-home').status, 'UNKNOWN');
   });
-});
-
-test('パッケージ同一性は、実行中の版変更・未構成・改変を段階の境界で停止する', async () => {
-  const outputs = { version: '1.0.0', state: 'ii', verify: '' };
-  const run = async file => file === 'dpkg-query'
-    ? { code: 0, stdout: `${outputs.state} ${outputs.version}`, stderr: '' }
-    : { code: outputs.verify ? 1 : 0, stdout: outputs.verify, stderr: '' };
-  const guard = createPackageGuard({ run, serviceHome: '/home/codexia', repositoryRoot: '/usr/lib/codexia-bootstrap' });
-  await guard();
-  await guard();
-  outputs.version = '1.0.1';
-  await assert.rejects(guard(), /版が変更された/u);
-  outputs.version = '1.0.0'; outputs.verify = 'missing /usr/lib/codexia-bootstrap/x';
-  await assert.rejects(guard(), /改変/u);
-  outputs.verify = ''; outputs.state = 'rc';
-  await assert.rejects(guard(), /構成済みでない/u);
 });

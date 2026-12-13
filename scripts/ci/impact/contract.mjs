@@ -203,7 +203,6 @@ export const REQUIRED_VERIFICATION_JOBS = [...VERIFICATION_LEAF_JOBS, 'certifica
 export const CERTIFICATION_DEPENDENCIES = Object.freeze([
   'plan',
   'full_model_oci',
-  'bootstrap_package',
   'biome',
   'unit',
   'types',
@@ -222,19 +221,6 @@ export function assertFullModelOutcome(plan, needs) {
   if (needs?.full_model_oci?.result !== expected) {
     throw new Error(
       `Full-model OCI ${plan.full_model_oci ? 'selected' : 'not-selected'} result must be ${expected}, got ${needs?.full_model_oci?.result ?? 'missing'}`,
-    );
-  }
-}
-
-/** The Bootstrap package verification is selected by the plan and gates the single required certification check.
- * @param {{ bootstrap_package: boolean }} plan
- * @param {{ bootstrap_package?: { result?: string } }} needs
- */
-export function assertBootstrapPackageOutcome(plan, needs) {
-  const expected = plan.bootstrap_package ? 'success' : 'skipped';
-  if (needs?.bootstrap_package?.result !== expected) {
-    throw new Error(
-      `Bootstrap package ${plan.bootstrap_package ? 'selected' : 'not-selected'} result must be ${expected}, got ${needs?.bootstrap_package?.result ?? 'missing'}`,
     );
   }
 }

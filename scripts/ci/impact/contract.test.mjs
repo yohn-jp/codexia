@@ -399,17 +399,7 @@ test('profile callers start from plan and independent reusable profile graphs ca
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   assert.equal(workflow.jobs.plan.name, 'plan');
   for (const [id, job] of Object.entries(workflow.jobs).filter(
-    ([id]) =>
-      ![
-        'plan',
-        'certification',
-        'full_model_oci',
-        'bootstrap_package',
-        'biome',
-        'profile_core',
-        'profile_full',
-        'repowise_coverage',
-      ].includes(id),
+    ([id]) => !['plan', 'certification', 'full_model_oci', 'biome', 'profile_core', 'profile_full', 'repowise_coverage'].includes(id),
   )) {
     assert.deepEqual(job.needs, ['plan'], id);
     assert.match(job.if, /needs\.plan\.result == 'success'/);
@@ -683,11 +673,11 @@ test('compact PR proof is resolved for main or queue, skips heavy families and i
   assert.equal(reuse.run, 'node scripts/ci/certification/reuse-merged-pr.mjs plan');
   assert.equal(plan.permissions.actions, 'read');
   assert.equal(plan.permissions['pull-requests'], 'read');
-  const families = CERTIFICATION_DEPENDENCIES.filter(id => !['plan', 'full_model_oci', 'bootstrap_package'].includes(id));
+  const families = CERTIFICATION_DEPENDENCIES.filter(id => id !== 'plan' && id !== 'full_model_oci');
   for (const name of families) assert.match(workflow.jobs[name].if, /needs\.plan\.outputs\.reuse != 'true'/);
   assert.deepEqual(
     REUSED_MAIN_SKIPPED_JOBS,
-    ['full_model_oci', 'bootstrap_package', ...families].map(name => workflow.jobs[name].name),
+    ['full_model_oci', ...families].map(name => workflow.jobs[name].name),
   );
   const gate = workflow.jobs.certification;
   assert.equal(gate.permissions['pull-requests'], 'read');

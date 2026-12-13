@@ -80,23 +80,6 @@ function parseOsRelease(text) {
 }
 
 /** Reads the environment and returns `[{id, status, detail, remedy}]`. Status is OK, MISSING or UNKNOWN. */
-/**
- * 実行中のパッケージ同一性。最初の確認で版を固定し、以後は同じ版が構成済みで改変されていないことだけを許可する。
- * 他のプロセスによる更新・削除・改変（導入手順を介さない操作を含む）を、混在した段階へ進む前に停止する。
- */
-export function createPackageGuard({ run = runCommand, serviceHome, repositoryRoot } = {}) {
-  const probe = (file, args) => run(file, args, { env: { PATH: SAFE_PATH, HOME: serviceHome, LANG: 'C.UTF-8' }, cwd: repositoryRoot });
-  let pinned;
-  return async function assertPackageIntact() {
-    const status = await probe('dpkg-query', ['-W', '-f=${db:Status-Abbrev} ${Version}', 'codexia-bootstrap']);
-    const [state, version] = status.code === 0 ? status.stdout.trim().split(' ') : [];
-    const verified = state === 'ii' ? await probe('dpkg', ['--verify', 'codexia-bootstrap']) : null;
-    assert.ok(verified?.code === 0 && verified.stdout.trim() === '', 'codexia-bootstrap パッケージが構成済みでない、または同梱ファイルが改変された。同じ導入手順を再実行する');
-    pinned ??= version;
-    assert.equal(version, pinned, `実行中にパッケージの版が変更された（${pinned} → ${version}）。混在を避けるため停止する。同じ導入手順を再実行する`);
-  };
-}
-
 export async function checkEnvironment({
   repositoryRoot, serviceHome, stateDirectory, socketDirectory,
   run = runCommand,

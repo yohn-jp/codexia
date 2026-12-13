@@ -6,17 +6,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 // Bootstrap .deb生成入口。ローカル・PR・正式公開で同じ入口を使う。
-// 使い方: node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir> [--node-cache <dir>]
+// 使い方: node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir>
 import { build } from 'esbuild';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const here = path.join(root, 'scripts/deployment/package');
 const prefix = 'usr/lib/codexia-bootstrap';
-const entries = ['scripts/deployment/local/bootstrap.mjs', 'deploy/ansible/lifecycle.mjs', 'scripts/deployment/admission/validate.mjs'];
-// 実行時にrepositoryRoot相対で読む資産。deploy配下（Ansible・backup・postgres・quadlet・systemd・cloudflare・opentofu・契約JSON）は
-// 既存の責務境界であるディレクトリ単位で同梱し、成立性は実配布物の連続実行検証（verify-install.sh）で証明する。
+// 実行時にrepositoryRoot相対で読む資産と、Bootstrapが参照する既存のソース。既存の責務境界であるディレクトリ単位で、素のファイルのまま同梱する。
 const assets = [
   'deploy',
+  'scripts/deployment',
+  'scripts/infrastructure',
+  'scripts/github',
+  'scripts/release',
+  'scripts/shared',
+  'scripts/verification/infrastructure',
+  'scripts/ci/evidence',
   'packages/persistence-postgres/schema',
   'package.json',
   'packages/api/src/auth-schema.ts',
@@ -24,38 +29,10 @@ const assets = [
   'packages/http-contract/src/main.tsp',
   'app/package.json',
   'edge/frontend/wrangler.jsonc',
-  'scripts/shared/python-env.sh',
-  'scripts/deployment/local/prestart-pins.json',
-  'scripts/deployment/local/privilege-supervisor.py',
-  'scripts/deployment/lifecycle/runtime-continuity.policy.json',
 ];
-
-// ESM単一ファイル化すると、各モジュールの「直接実行時のみ」判定（process.argv[1]とimport.meta.urlの比較）が全て真になる。
-// 入口以外では常に偽へ置換する（外側の括弧を数えて条件式だけを置換）。
-const guardPattern = /\bif\s*\(\s*process\.argv\[1\]/g;
-// 入口は束ねごとに異なる。各束ねの入口だけを残し、他の束ねの入口を含む全モジュールの判定を偽にする。
-const disableMainGuards = entry => ({
-  name: 'disable-main-guards',
-  setup(b) {
-    b.onLoad({ filter: /\.mjs$/ }, args => {
-      if (args.path.includes('node_modules') || args.path === path.join(root, entry)) return null;
-      let text = readFileSync(args.path, 'utf8');
-      // edge/frontendは別のpnpm lockfileを持つ。ソースは遅延requireで解決するため、束ねる際だけ静的に解決できるimportへ置換する。
-      text = text.replace(/createRequire\(new URL\('\.\.\/\.\.\/\.\.\/edge\/frontend\/package\.json', import\.meta\.url\)\)\('mime-types'\)/u, "(await import('mime-types'))");
-      for (const match of [...text.matchAll(guardPattern)].reverse()) {
-        const open = text.indexOf('(', match.index);
-        let depth = 0,
-          close = open;
-        for (; close < text.length; close++) {
-          if (text[close] === '(') depth++;
-          else if (text[close] === ')' && --depth === 0) break;
-        }
-        if (text.slice(open, close + 1).includes('import.meta.url')) text = `${text.slice(0, open)}(false)${text.slice(close + 1)}`;
-      }
-      return { contents: text, loader: 'js' };
-    });
-  },
-});
+const keep = source => !/(^|\/)node_modules(\/|$)/u.test(source) && !/\.test\.(mjs|py)$/u.test(source);
+// 第三者の依存だけを、同梱する node_modules として単一ファイルにする（ソースは変換しない）。
+const vendored = ['@clack/prompts', '@zip.js/zip.js'];
 
 const { values } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' } } });
 if (!/^\d+\.\d+\.\d+(~pr\d+)?$/.test(values.version ?? '') || !values.out) throw new Error("--version <SemVer> と --out <dir> が必要");
@@ -83,26 +60,21 @@ mkdirSync(path.join(install, 'node'), { recursive: true });
 execFileSync('tar', ['-xJf', '-', '-C', path.join(install, 'node'), '--strip-components=1', '--wildcards', '*/bin/node', '*/lib/node_modules/npm', '*/LICENSE'], {
   input: nodeArchive,
 });
-for (const asset of assets) cpSync(path.join(root, asset), path.join(install, asset), { recursive: true });
+for (const asset of assets) cpSync(path.join(root, asset), path.join(install, asset), { recursive: true, filter: keep });
 mkdirSync(path.join(install, 'gh'));
 execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE'], { input: ghArchive });
 mkdirSync(path.join(install, 'bin'));
 symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
 // Ansibleは `sudo codexia-bootstrap run` の起動前提の準備が既存のpython-env.shで /opt/codexia/ansible に導入する（版固定・root所有）。
 symlinkSync('/opt/codexia/ansible/bin/ansible-playbook', path.join(install, 'bin/ansible-playbook'));
-for (const entry of entries) {
+for (const name of vendored) {
+  const directory = path.join(install, 'node_modules', name);
   await build({
-    entryPoints: [path.join(root, entry)],
-    outfile: path.join(install, entry),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node24',
-    banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
-    nodePaths: [path.join(root, 'edge/frontend/node_modules')],
-      logLevel: 'warning',
-    plugins: [disableMainGuards(entry)],
+    stdin: { contents: `export * from '${name}';`, resolveDir: path.join(root, 'scripts/ci/evidence') },
+    outfile: path.join(directory, 'index.mjs'),
+    bundle: true, platform: 'node', format: 'esm', target: 'node24', logLevel: 'warning',
   });
+  writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name, type: 'module', exports: './index.mjs' }));
 }
 mkdirSync(path.join(stage, 'usr/bin'), { recursive: true });
 copyFileSync(path.join(here, 'bin/codexia-bootstrap'), path.join(stage, 'usr/bin/codexia-bootstrap'));

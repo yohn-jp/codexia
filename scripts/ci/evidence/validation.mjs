@@ -11,9 +11,9 @@ export function assertPlanEvidence(plan, jobs, reports) {
   for (const job of jobs) {
     assert.equal(job.head_sha, plan.sha, 'Job source SHA mismatch');
     if (job.name === 'certification') continue;
-    if (['full-model-oci', 'bootstrap-package'].some(caller => job.name === caller || job.name.startsWith(`${caller} / `))) {
-      // The path-scoped reusable lifecycle/package runs are workflow-level gates, not artifact-report evidence.
-      assert.equal(supplementalFullModelNames.has(job.name), false, 'Duplicate supplemental reusable-workflow job');
+    if (job.name === 'full-model-oci' || job.name.startsWith('full-model-oci / ')) {
+      // The path-scoped reusable lifecycle run is a workflow-level gate, not artifact-report evidence.
+      assert.equal(supplementalFullModelNames.has(job.name), false, 'Duplicate supplemental Full-model OCI job');
       supplementalFullModelNames.add(job.name);
       continue;
     }

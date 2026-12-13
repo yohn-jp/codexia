@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { appendFile, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { CERTIFICATION_DEPENDENCIES, assertBootstrapPackageOutcome, assertFullModelOutcome } from '../impact/contract.mjs';
+import { CERTIFICATION_DEPENDENCIES, assertFullModelOutcome } from '../impact/contract.mjs';
 import { validateVerificationPlan, assertExactPrImpact, assertExactMergeGroupImpact, assertExactSwiftWorkflowImpact, readVerificationFiles } from '../impact/plan.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
@@ -32,7 +32,6 @@ assert.ok(Object.values(outcomes).every(value => ['success', 'skipped'].includes
 const plan = validateVerificationPlan(JSON.parse(await readFile(process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json', 'utf8')));
 assert.equal(plan.sha, CODEXIA_EXPECTED_SHA);
 assertFullModelOutcome(plan, outcomes);
-assertBootstrapPackageOutcome(plan, outcomes);
 const context = actionsRepository();
 const github = createGitHubOctokit({ token: GH_TOKEN });
 const { owner, repo } = context;

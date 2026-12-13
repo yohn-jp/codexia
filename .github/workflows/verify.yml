@@ -41,7 +41,6 @@ jobs:
       browser_core: ${{ steps.taskproof.outputs.browser_core || steps.select.outputs.browser_core }}
       browser_full: ${{ steps.taskproof.outputs.browser_full || steps.select.outputs.browser_full }}
       full_model_oci: ${{ steps.select.outputs.full_model_oci }}
-      bootstrap_package: ${{ steps.select.outputs.bootstrap_package }}
       postgres_image: ${{ steps.select.outputs.postgres_image }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -105,14 +104,6 @@ jobs:
       actions: read
       pull-requests: read
     uses: ./.github/workflows/full-model-oci-acceptance.yml
-  bootstrap_package:
-    name: bootstrap-package
-    needs:
-      - plan
-    if: needs.plan.result == 'success' && needs.plan.outputs.bootstrap_package == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/bootstrap-package.yml
   biome:
     name: biome
     needs:
@@ -580,7 +571,6 @@ jobs:
     needs:
       - plan
       - full_model_oci
-      - bootstrap_package
       - biome
       - unit
       - types
