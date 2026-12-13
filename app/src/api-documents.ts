@@ -1,3 +1,4 @@
+import { OPEN_WORK_EXPORT_BYTES } from '@codexia/contracts';
 import type {
   CreateDocumentCommand,
   CreateProjectCommand,
@@ -59,8 +60,6 @@ export type PersistenceRevisionPage = DocumentRevisionPage;
 
 const apiOptions = (signal?: AbortSignal): RequestInit => (signal ? { signal } : {});
 
-const MAX_OPEN_EXPORT_BYTES = 128 * 1024 * 1024;
-
 async function downloadOpenWorkExport(projectId: string, signal?: AbortSignal): Promise<Blob> {
   const response = (await persistenceProjectOpenExportGet(projectId, {
     ...apiOptions(signal),
@@ -77,7 +76,7 @@ async function downloadOpenWorkExport(projectId: string, signal?: AbortSignal): 
     !length ||
     !/^[1-9]\d*$/u.test(length) ||
     !Number.isSafeInteger(bytes) ||
-    bytes > MAX_OPEN_EXPORT_BYTES ||
+    bytes > OPEN_WORK_EXPORT_BYTES ||
     !response.body
   ) {
     await response.body?.cancel();
