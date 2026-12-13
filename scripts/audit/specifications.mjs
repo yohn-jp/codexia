@@ -1097,13 +1097,11 @@ export function packSpecifications(site, output, sourceSha, receipt = { status: 
   cpSync('scripts/audit/strictdoc.css', join(assets, 'portal.css'));
   writeFileSync(indexPath, localizeStrictDoc(index, 'index.html'));
   const search = join(assets, 'static_html_search.js');
-  if (existsSync(search)) {
-    const script = readFileSync(search, 'utf8')
-      .replace('No results.', '一致する文書はありません。')
-      .replace('Results: <b>', '検索結果 <b>')
-      .replace('</b> from ${this.results.length}', '</b> / ${this.results.length}件');
-    writeFileSync(search, script);
-  }
+  const script = readFileSync(search, 'utf8')
+    .replace('No results.', '一致する文書はありません。')
+    .replace('Results: <b>', '検索結果 <b>')
+    .replace('</b> from ${this.results.length}', '</b> / ${this.results.length}件');
+  writeFileSync(search, script);
   const entries = files(dest).map(name => {
     const data = readFileSync(join(dest, name));
     return { name, bytes: data.length, sha256: hash(data) };

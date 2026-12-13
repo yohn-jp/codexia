@@ -194,7 +194,7 @@ function renderContract(diagram) {
       item.append(link);
       const statusText = document.createElement('span');
       statusText.className = 'screen-contract-status';
-      statusText.textContent = ' · ' + designState(contract.status);
+      statusText.textContent = ` · ${designState(contract.status)}`;
       item.append(statusText);
     } else {
       const code = document.createElement('code');
@@ -414,7 +414,7 @@ function addButtons() {
     button.dataset.diagramId = diagram.id;
     button.textContent = diagram.title;
     const detail = document.createElement('small');
-    detail.textContent = diagram.id + ' · ' + diagramType(diagram.kind);
+    detail.textContent = `${diagram.id} · ${diagramType(diagram.kind)}`;
     button.append(detail);
     button.addEventListener('click', () => show(diagram, { fromUser: true }));
     buttons.set(diagram.id, button);

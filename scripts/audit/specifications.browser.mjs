@@ -177,10 +177,10 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
     assert.equal((await page.goto(`${base}/requirements/traceability/`)).status(), 200);
     assert.match(await page.getByRole('heading', { name: '実装トレーサビリティ' }).innerText(), /実装トレーサビリティ/u);
     await page.locator('#pages-live-confirmation[data-status="pending"]').waitFor();
-    assert.match(await page.locator('#pages-live-confirmation').innerText(), /公開URLでは未確認/u);
+    assert.match(await page.locator('#pages-live-confirmation').textContent(), /公開URLでは未確認/u);
     assert.match(await page.locator('section:has(#qualification-gates) table').innerText(), /G7/u);
     assert.match(await page.locator('body').innerText(), /実装面の逆引き/u);
-    assert.match(await page.locator('body').innerText(), /未対応|同一ソースの実行証拠なし/u);
+    assert.match(await page.locator('body').textContent(), /未対応|同一ソースの実行証拠なし/u);
     const traceResponse = await page.request.get(`${base}/requirements/traceability/traceability.json`);
     assert.equal(traceResponse.status(), 200);
     const trace = await traceResponse.json();

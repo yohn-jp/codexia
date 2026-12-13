@@ -25,7 +25,7 @@ export function validateVerifyGraph(graph) {
     !graph.some(job => job.id === 'certification') ||
     graph.some(job => job.needs.some(id => typeof id !== 'string' || !graph.some(parent => parent.id === id || parent.family === id)))
   ) {
-    throw new Error('Verifyの依存関係の形式を認識できません');
+    throw new Error('Unrecognized Verify dependency graph');
   }
   return graph;
 }
