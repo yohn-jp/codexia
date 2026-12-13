@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { resolveBrowserShard } from './shards.mjs';
 
 export function browserFixtureSettings(task, index, serviceURL, database, stateDir) {
   assert.match(task, /^browser-(core|full)-[a-z0-9-]+$/u);
@@ -32,12 +33,54 @@ export function browserFixtureSettings(task, index, serviceURL, database, stateD
   };
 }
 
-export async function withBrowserFixture(task, index, execute) {
+function assertDisposableBrowserService() {
   assert.equal(process.env.CI, 'true', 'Browser fixture creation is CI-only');
   assert.ok(
     !process.env.CODEXIA_E2E_BASE_URL && !process.env.CODEXIA_BASE_URL && process.env.CODEXIA_E2E_EXTERNAL_DATABASE !== '1',
     'External browser fixtures are forbidden in CI',
   );
+}
+
+// Only ordinary author fixtures clone an empty, converged application schema.
+// Auth bootstrap and backup-specific obligations retain pristine databases.
+export function usesBrowserTemplate(task) {
+  const [, profile, ...suite] = task.split('-');
+  return resolveBrowserShard(profile, suite.join('-')).templateDatabase === true;
+}
+
+export async function createBrowserTemplate(task) {
+  assertDisposableBrowserService();
+  assert.ok(usesBrowserTemplate(task));
+  const started = performance.now();
+  const database = `codexia_ci_${randomUUID().replaceAll('-', '')}`;
+  const settings = browserFixtureSettings(task, 0, process.env.CODEXIA_E2E_DATABASE_URL, database, tmpdir());
+  const require = createRequire(new URL('../../../packages/persistence-postgres/package.json', import.meta.url));
+  const { Client } = require('pg');
+  const { initializeFreshPostgresSchema } = await import('../../../packages/persistence-postgres/dist/index.js');
+  const control = new Client({ connectionString: settings.CODEXIA_E2E_ADMIN_DATABASE_URL });
+  await control.connect();
+  let created = false;
+  const close = async () => {
+    try {
+      if (created) await control.query(`DROP DATABASE "${database}" WITH (FORCE)`);
+    } finally {
+      await control.end();
+    }
+  };
+  try {
+    await control.query(`CREATE DATABASE "${database}"`);
+    created = true;
+    await initializeFreshPostgresSchema(settings.CODEXIA_E2E_DATABASE_URL);
+    console.log(JSON.stringify({ phase: 'browser-template', durationMs: Math.round(performance.now() - started) }));
+    return { database, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+export async function withBrowserFixture(task, index, execute, template) {
+  assertDisposableBrowserService();
   const started = performance.now();
   const database = `codexia_ci_${randomUUID().replaceAll('-', '')}`;
   const stateDir = await mkdtemp(path.join(tmpdir(), 'codexia-ci-browser-'));
@@ -49,18 +92,20 @@ export async function withBrowserFixture(task, index, execute) {
     const { Client } = require('pg');
     control = new Client({ connectionString: settings.CODEXIA_E2E_ADMIN_DATABASE_URL });
     await control.connect();
-    await control.query(`CREATE DATABASE "${database}"`);
+    if (template) assert.ok(usesBrowserTemplate(task) && /^codexia_ci_[a-f0-9]{32}$/u.test(template.database));
+    await control.query(`CREATE DATABASE "${database}"${template ? ` TEMPLATE "${template.database}"` : ''}`);
     created = true;
     console.log(
       JSON.stringify({
         phase: 'browser-fixture',
         task,
         database,
+        clonedFromTemplate: Boolean(template),
         port: settings.CODEXIA_E2E_PORT,
         durationMs: Math.round(performance.now() - started),
       }),
     );
-    return await execute(settings);
+    return await execute({ ...settings, CODEXIA_E2E_TEMPLATE_DATABASE: template ? database : '' });
   } finally {
     try {
       if (created) await control.query(`DROP DATABASE "${database}" WITH (FORCE)`);

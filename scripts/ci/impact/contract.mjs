@@ -69,7 +69,7 @@ export const BROWSER_SHARDS = [
     'redesign-visual',
     'review-contributions',
     'ui-v1',
-  ].map(id => ({ id, project: 'chromium', file: `${id}.acceptance.spec.ts` })),
+  ].map(id => ({ id, project: 'chromium', file: `${id}.acceptance.spec.ts`, templateDatabase: true })),
 ];
 // Workspaces whose built output the root unit target's integration tests import (tests/integration and Story acceptance).
 export const ROOT_INTEGRATION_WORKSPACES = ['api', 'story', 'nlp', 'diagnostics', 'semantic', 'speaker', 'assistant', 'publishing', 'mcp'];

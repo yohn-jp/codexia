@@ -148,6 +148,7 @@ function taskOverrides(task) {
       ...(task.endsWith('-passkey-bootstrap') ? { CODEXIA_PASSKEY_ACCEPTANCE: '1' } : {}),
       CODEXIA_E2E_ADMIN_DATABASE_URL: '<disposable-postgres-admin-url>',
       CODEXIA_E2E_DATABASE_URL: '<disposable-postgres-database-url>',
+      CODEXIA_E2E_TEMPLATE_DATABASE: '<cloned-database-identity-or-empty>',
       CODEXIA_E2E_PORT: '<isolated-port>',
       CODEXIA_E2E_STATE_DIR: '<isolated-state-dir>',
       CODEXIA_E2E_OUTPUT_DIR: path.resolve('tests/e2e/test-results', task),

@@ -17,7 +17,7 @@ import { pipeline } from 'node:stream';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
-import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
+import { createPostgresPersistence, initializeFreshPostgresSchema, inspectPostgresSchema } from '@codexia/persistence-postgres';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../../src/better-auth.js';
@@ -434,7 +434,25 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     const audience = `${apiOrigin}/api`;
 
     // Production initializes the application schemas before the independent Better Auth schema exists.
-    if (options.usePostgresPersistence) await initializeFreshPostgresSchema(options.databaseUrl);
+    if (options.usePostgresPersistence) {
+      // Only a database explicitly cloned by the CI fixture may reuse its schema.
+      const database = new URL(options.databaseUrl);
+      const clonedDatabase = process.env.CODEXIA_E2E_TEMPLATE_DATABASE;
+      if (
+        clonedDatabase &&
+        database.pathname === `/${clonedDatabase}` &&
+        process.env.CI === 'true' &&
+        Boolean(process.env.CODEXIA_E2E_SHARD) &&
+        database.hostname === 'postgres' &&
+        /^codexia_ci_[a-f0-9]{32}$/u.test(clonedDatabase)
+      ) {
+        if ((await inspectPostgresSchema(options.databaseUrl)).state !== 'converged') {
+          throw new Error('Cloned browser database does not have the converged application schema');
+        }
+      } else {
+        await initializeFreshPostgresSchema(options.databaseUrl);
+      }
+    }
 
     bootstrapPool = new Pool({ connectionString: options.databaseUrl });
     await bootstrapPool.query('CREATE SCHEMA IF NOT EXISTS codexia_auth');
