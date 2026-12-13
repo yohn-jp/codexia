@@ -76,12 +76,15 @@ jobs:
           put() { corepack pnpm --dir "$GITHUB_WORKSPACE/edge/frontend" exec wrangler r2 object put "$APT_R2_BUCKET/codexia/$1" --file "$PWD/$1" --remote; }
           # 不変領域（pool/by-hash）: 既存があれば同一バイト列であることを確認し、不一致は停止。無ければ配置する。
           find pool dists -type f \( -path '*by-hash*' -o -path 'pool/*' \) | sort > "$RUNNER_TEMP/immutable"
+          # 判定はR2の実オブジェクトに対して行う（公開URLのキャッシュ状態は使わない）。
+          wr() { corepack pnpm --dir "$GITHUB_WORKSPACE/edge/frontend" exec wrangler "$@"; }
           while read -r f; do
-            code="$(curl -sS -o "$RUNNER_TEMP/remote" -w '%{http_code}' "$APT_BASE_URL/codexia/$f")"
-            if [ "$code" = 200 ]; then cmp -s "$RUNNER_TEMP/remote" "$f" || { echo "公開済みの$fが異なるバイト列: 上書き拒否"; exit 1; }
-            elif [ "$code" = 404 ]; then put "$f"; else echo "$f: HTTP $code"; exit 1; fi
+            if log="$(wr r2 object get "$APT_R2_BUCKET/codexia/$f" --file "$RUNNER_TEMP/remote" --remote 2>&1)"; then
+              cmp -s "$RUNNER_TEMP/remote" "$f" || { echo "R2上の$fが異なるバイト列: 上書き拒否"; exit 1; }
+            elif grep -qiE 'does not exist|NoSuchKey' <<< "$log"; then put "$f"
+            else echo "$f: R2の存在確認に失敗"; echo "$log"; exit 1; fi
           done < "$RUNNER_TEMP/immutable"
-          # InRelease公開前に、公開先の全不変オブジェクトを取得してdigestを照合する。
+          # InRelease公開前に、公開HTTPSから全不変オブジェクトを取得してdigestを照合する（配信可能性の確認）。
           while read -r f; do curl -fsS "$APT_BASE_URL/codexia/$f" | cmp -s - "$f" || { echo "公開先の$fが不一致: InReleaseを公開しない"; exit 1; }; done < "$RUNNER_TEMP/immutable"
           find dists -type f ! -path '*by-hash*' ! -name InRelease | sort | while read -r f; do put "$f"; done
           put dists/resolute/InRelease
