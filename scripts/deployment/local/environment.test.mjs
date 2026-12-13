@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -485,21 +486,17 @@ describe('service identity and bootstrap inventory', () => {
 });
 
 describe('Ansible stage contract', () => {
-  test('the shared stage list equals the one site.yml accepts, and the real inventory accepts the connector stage', async () => {
+  test('generated inventory stages agree with the playbook admission guard', async () => {
+    const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
     const { SITE_STAGES } = await import('../engine/phases.mjs');
-    const site = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/site.yml'), 'utf8');
-    const accepted = /codexia_stage in \[([^\]]+)\]\n/u
-      .exec(
-        `${site
-          .split('\n')
-          .filter(line => line.includes("'inspect', 'bootstrap'"))
-          .join('\n')}\n`,
-      )[1]
-      .split(',')
-      .map(item => item.trim().replaceAll("'", ''))
-      .filter(item => item !== 'deploy-lifecycle-fixture')
-      .sort();
-    assert.deepEqual([...SITE_STAGES].sort(), accepted);
+    const [play] = parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/site.yml'), 'utf8'));
+    const guard = play.tasks
+      .flatMap(task => task['ansible.builtin.assert']?.that ?? [])
+      .map(rule => /^codexia_stage\s+in\s+(\[[\s\S]*\])$/u.exec(rule.trim()))
+      .find(Boolean);
+    assert.ok(guard, 'site.yml must admit an explicit set of deployment stages');
+    const accepted = parse(guard[1]).filter(stage => stage !== 'deploy-lifecycle-fixture');
+    assert.deepEqual([...SITE_STAGES].sort(), accepted.sort());
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxst-'));
     fs.chmodSync(dir, 0o700);
     try {
@@ -515,7 +512,7 @@ describe('Ansible stage contract', () => {
           stage,
           name: `i-${stage}.yml`,
         });
-        assert.match(fs.readFileSync(file, 'utf8'), new RegExp(`codexia_stage: "${stage}"`, 'u'));
+        assert.equal(parse(fs.readFileSync(file, 'utf8')).all.children.codexia.vars.codexia_stage, stage);
       }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

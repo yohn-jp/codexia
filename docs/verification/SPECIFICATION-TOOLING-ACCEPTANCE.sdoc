@@ -200,7 +200,7 @@ STATEMENT: >>>
 - `/architecture/`、`/ci/`、`/snapshots/<SHA>/` は既存URLを維持する。
 - 本番APIに直接通信する `Try it out` や認証セッション/保護されたschemaの自動露出はしない。Scalarで許可するのは公開可能な静的契約表示。API実行は隔離した検証環境だけ。
 - 生成manifestには各結果のsource SHA、generator/依存lock identity、入力契約ファイル、使用したOpenAPI/schemaのdigest、生成時点、private/public判定を保持する。
-- PR previewでは公開せず従来のartifactへ格納し、mainの正規公開にのみ昇格する。GitHub Pages自体がCodexiaの本番Workers UI/Owner consoleになることはない。
+- 公開の実行条件は [LINK: DOC-VERIFICATION-CI-CD, CI/CD 設計] に従う。GitHub Pages自体がCodexiaの本番Workers UI/Owner consoleになることはない。
 <<<
 
 [[/SECTION]]
