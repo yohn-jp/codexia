@@ -25,8 +25,8 @@ import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approv
 import { LIKEC4_OPERATIONS_VIEW_ID, LIKEC4_SOURCE_PATH, LIKEC4_VERSION, LIKEC4_VIEW_ID } from '../architecture/contract.mjs';
 import { LIKEC4_PUBLIC_BUNDLE, LIKEC4_PUBLIC_LICENSE } from '../architecture/webcomponent.mjs';
 import { inspectHtml } from '../shared/html-document.mjs';
-import { generateManualActions } from './manual-actions.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
+import { generateManualActions } from './manual-actions.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
 
@@ -330,7 +330,16 @@ function renderPortal(manifest, audit) {
   const label = value => esc(labels[value] ?? value);
   const cards = manifest.routes
     .filter(x =>
-      ['/requirements/html/', '/requirements/traceability/', '/api/', '/architecture/', '/ci/', '/actions/', '/security/', '/audit/'].includes(x.route),
+      [
+        '/requirements/html/',
+        '/requirements/traceability/',
+        '/api/',
+        '/architecture/',
+        '/ci/',
+        '/actions/',
+        '/security/',
+        '/audit/',
+      ].includes(x.route),
     )
     .map(item => {
       const available = item.generationStatus === 'ready';
