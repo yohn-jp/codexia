@@ -10,6 +10,8 @@ import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
 // Independent of the production trace predicate: every registered test source in these fixtures is named *.test.<ext>.
 const isRegisteredTestFile = file => /\.test\.[cm]?[jt]sx?$/u.test(file);
 
+const pnpmCacheAction = '$/.github/actions/pnpm-dependency-cache';
+
 const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
 
 function matchesWorkflowPaths(patterns, files) {
@@ -59,7 +61,7 @@ test('browser cache has a single trusted main-push writer without changing test 
   const steps = browser.steps;
   const restore = steps.find(step => step.id === 'dependencies');
   const saves = steps.filter(step => step.uses?.startsWith('actions/cache/save@'));
-  assert.ok(restore.uses.startsWith('actions/cache/restore@'));
+  assert.equal(restore.uses, pnpmCacheAction);
   assert.equal(saves.length, 1, 'Only one browser cache writer is permitted');
   const save = saves[0];
   assert.equal(
@@ -67,7 +69,7 @@ test('browser cache has a single trusted main-push writer without changing test 
     "success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'full-reference' && steps.dependencies.outputs.cache-hit != 'true'",
   );
   assert.equal(save['continue-on-error'], true, 'Cache availability must not change verification results');
-  assert.equal(save.with.path, restore.with.path);
+  assert.equal(save.with.path, '${{ steps.dependencies.outputs.store }}');
   assert.equal(save.with.key, '${{ steps.dependencies.outputs.cache-primary-key }}');
   assert.ok(
     steps.indexOf(save) > steps.findIndex(step => step.run?.startsWith('node scripts/ci/execution/group.mjs "browser-')),
@@ -90,7 +92,12 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
   const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
   const cache = parse(readFileSync(new URL('../../../.github/workflows/ci-dependency-cache.yml', import.meta.url), 'utf8'));
   const warm = cache.jobs.warm;
-  const warmRestore = warm.steps.find(step => step.id === 'dependencies');
+  const cacheAction = parse(readFileSync(new URL(`../../../${pnpmCacheAction.slice(2)}/action.yml`, import.meta.url), 'utf8'));
+  assert.deepEqual(
+    cacheAction.runs.steps.filter(step => step.uses).map(step => step.uses.split('@')[0]),
+    ['actions/cache/restore'],
+  );
+  assert.equal(warm.steps.find(step => step.id === 'dependencies').uses, pnpmCacheAction);
   const warmSave = warm.steps.find(step => step.uses?.startsWith('actions/cache/save@'));
   assert.equal(warm.if, "github.ref == 'refs/heads/main'");
   assert.deepEqual(Object.keys(cache.on).sort(), ['push', 'workflow_dispatch']);
@@ -100,9 +107,7 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
   for (const job of ['unit', 'types', 'build']) {
     const steps = (job === 'build' ? profileWorkflow : workflow).jobs[job].steps;
     const restore = steps.find(step => step.id === 'dependencies');
-    assert.ok(restore.uses.startsWith('actions/cache/restore@'), job);
-    assert.equal(restore.with.key, warmRestore.with.key, job);
-    assert.equal(restore.with.path, warmRestore.with.path, job);
+    assert.equal(restore.uses, pnpmCacheAction, job);
     const writes = steps.filter(step => /^actions\/cache(?:\/save)?@/u.test(step.uses ?? ''));
     if (job === 'unit') {
       // Swift compiler products are not host dependencies. Their only writer is
@@ -124,11 +129,11 @@ test('host dependencies are restore-only in Verify and cache mutation is scoped 
     ),
   );
   assert.equal(
-    workflow.jobs.unit.steps.find(step => step.id === 'dependencies').if,
-    "matrix.group != 'architecture' && matrix.group != 'api' && matrix.group != 'db'",
+    workflow.jobs.unit.steps.find(step => step.id === 'dependencies').with.restore,
+    "${{ matrix.group != 'architecture' && matrix.group != 'api' && matrix.group != 'db' }}",
   );
-  assert.equal(profileWorkflow.jobs.build.steps.find(step => step.id === 'dependencies').if, "inputs.profile == 'full'");
-  assert.equal(profileWorkflow.jobs.browser.steps.find(step => step.id === 'dependencies').if, "inputs.profile == 'full'");
+  assert.equal(profileWorkflow.jobs.build.steps.find(step => step.id === 'dependencies').with.restore, "${{ inputs.profile == 'full' }}");
+  assert.equal(profileWorkflow.jobs.browser.steps.find(step => step.id === 'dependencies').with.restore, "${{ inputs.profile == 'full' }}");
   for (const name of ['plan', 'certification']) {
     const steps = workflow.jobs[name].steps;
     const checkout = steps.find(step => step.uses?.startsWith('actions/checkout@'));

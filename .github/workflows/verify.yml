@@ -208,19 +208,10 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
-      - name: Prepare exact pnpm toolchain
-        id: pnpm
-        run: |
-          corepack enable
-          echo "version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
-          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - name: Restore content-addressed dependency cache
-        id: dependencies
-        uses: actions/cache/restore@v6.1.0
-        if: matrix.group != 'architecture' && matrix.group != 'api' && matrix.group != 'db'
+      - id: dependencies
+        uses: $/.github/actions/pnpm-dependency-cache
         with:
-          path: ${{ steps.pnpm.outputs.store }}
-          key: pnpm-${{ runner.os }}-node24-pnpm${{ steps.pnpm.outputs.version }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore: ${{ matrix.group != 'architecture' && matrix.group != 'api' && matrix.group != 'db' }}
       - name: Install frozen dependencies
         env:
           UNIT_GROUP: ${{ matrix.group }}
@@ -416,18 +407,8 @@ jobs:
         if: matrix.group == 'trace'
         with:
           python-version: '3.12'
-      - name: Prepare exact pnpm toolchain
-        id: pnpm
-        run: |
-          corepack enable
-          echo "version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
-          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - name: Restore content-addressed dependency cache
-        id: dependencies
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ${{ steps.pnpm.outputs.store }}
-          key: pnpm-${{ runner.os }}-node24-pnpm${{ steps.pnpm.outputs.version }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - id: dependencies
+        uses: $/.github/actions/pnpm-dependency-cache
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
       - name: Generate the HTTP surfaces for requirements trace
