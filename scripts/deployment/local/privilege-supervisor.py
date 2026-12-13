@@ -70,11 +70,108 @@ def require_timed_sudoers(run=subprocess.run):
     banner = run(["/usr/bin/sudo", "--version"], capture_output=True, text=True, timeout=15, check=True).stdout
     if "sudo-rs" in banner.lower():
         raise RuntimeError("既定の sudo が sudo-rs で、期限付き sudoers (NOTAFTER) を扱えない。"
-                           "導入入口の承認（--switch-sudo-ws）で sudo.ws に切り替えてから再実行する。何も付与していない")
+                           "sudo.ws への切替が必要。何も付与していない")
 
 
 def validate(path):
     subprocess.run(["/usr/sbin/visudo", "-cf", str(path)], check=True, stdout=subprocess.DEVNULL)
+
+
+def ask(prompt, answer):
+    """The operator approves by typing `answer` on the terminal. One line is read byte by byte, so no later input is consumed."""
+    print(f"\n{prompt}\n承認する場合は {answer} と入力: ", end="", file=sys.stderr, flush=True)
+    with open("/dev/tty", "rb", buffering=0) as tty:
+        line = b""
+        while not line.endswith(b"\n") and len(line) < 128:
+            byte = os.read(tty.fileno(), 1)
+            if not byte:
+                break
+            line += byte
+    return line.strip() == answer.encode()
+
+
+def sudo_is_rs():
+    banner = subprocess.run(["/usr/bin/sudo", "--version"], capture_output=True, text=True, timeout=15, check=False).stdout
+    return banner.lower().startswith("sudo-rs")
+
+
+def ensure_original_sudo(*, ask=ask, run=subprocess.run, is_rs=sudo_is_rs):
+    """R4's temporary lease uses sudoers `NOTAFTER`, which sudo-rs (the Ubuntu 26.04 default) rejects. Switching is host
+    configuration, so it needs the operator's explicit approval; sudo-rs is never removed."""
+    if not is_rs():
+        return
+    if not ask("既定の sudo が sudo-rs で、R4 の期限付き sudoers（NOTAFTER）を扱えない。既定を sudo.ws へ切り替える（sudo-rs は削除しない）。", "sudo.ws"):
+        raise RuntimeError("承認されなかった。sudo は変更していない。同じ入口を再実行すると再開できる")
+    if not (os.access("/usr/bin/sudo.ws", os.X_OK) and os.access("/usr/sbin/visudo.ws", os.X_OK)):
+        run(["/usr/bin/apt-get", "install", "-y", "-qq", "--no-install-recommends", "sudo"], check=True,
+            env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"})
+    run(["/usr/bin/update-alternatives", "--set", "sudo", "/usr/bin/sudo.ws"], check=True, stdout=subprocess.DEVNULL)
+    if is_rs():
+        raise RuntimeError("sudo.ws への切替を確認できない")
+
+
+def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, lookup=pwd.getpwnam):
+    """The service account is created only after approval, only for the contract's uid/gid and name, and never adopted or modified when
+    anything else occupies them."""
+    contract = json.loads((Path(contract_file) if contract_file else Path(__file__).resolve().parents[3] / "deploy/product-contract.json").read_text())
+    uid, gid = contract.get("serviceUid"), contract.get("serviceGid")
+    if not isinstance(uid, int) or not isinstance(gid, int):
+        raise RuntimeError("product-contract.json のサービスアカウント契約が不正")
+    try:
+        account = lookup("codexia")
+    except KeyError:
+        account = None
+    if account is not None:
+        if (account.pw_uid, account.pw_gid) != (uid, gid) or not account.pw_dir.startswith("/"):
+            raise RuntimeError("既存の codexia が product-contract.json と一致しない。変更しない")
+        return
+    import grp
+    for occupied, label in ((lambda: pwd.getpwuid(uid), "uid"), (lambda: grp.getgrgid(gid), "gid"), (lambda: grp.getgrnam("codexia"), "グループ名")):
+        try:
+            occupied()
+        except KeyError:
+            continue
+        raise RuntimeError(f"契約の{label}が他の主体に使われている。変更しない")
+    if not ask(f"Codexia 専用アカウント codexia（uid/gid {uid}/{gid}、パスワードロック）を作成する。", "codexia"):
+        raise RuntimeError("承認されなかった。アカウントは作成していない。同じ入口を再実行すると再開できる")
+    run(["/usr/sbin/groupadd", "--gid", str(gid), "codexia"], check=True)
+    run(["/usr/sbin/useradd", "--uid", str(uid), "--gid", str(gid), "--create-home", "--shell", "/bin/bash", "codexia"], check=True)
+    run(["/usr/bin/passwd", "--lock", "codexia"], check=True, stdout=subprocess.DEVNULL)
+    os.chmod(pwd.getpwnam("codexia").pw_dir, 0o700)
+
+
+def ensure_linger(*, run=subprocess.run):
+    """The service account needs /run/user/<uid> (tmpfs) before the R4 host stage; R4 enables the same linger idempotently."""
+    if not os.path.isdir("/run/systemd/system"):
+        return
+    shown = run(["/usr/bin/loginctl", "show-user", "codexia", "--property=Linger", "--value"], capture_output=True, text=True, check=False)
+    if shown.stdout.strip() != "yes":
+        run(["/usr/bin/loginctl", "enable-linger", "codexia"], check=True)
+
+
+def ensure_ansible(*, run=subprocess.run):
+    """Ansible comes from the existing checksum-pinned supply mechanism at the version pinned in requirements.txt."""
+    requirements = Path(PACKAGE) / "deploy/ansible/requirements.txt"
+    pinned = re.search(r"^ansible-core==(\S+)$", requirements.read_text(), re.M)
+    if not pinned:
+        raise RuntimeError("ansible-core の固定版を特定できない")
+    environment = Path("/opt/codexia/ansible")
+    banner = run([str(environment / "bin/ansible-playbook"), "--version"], capture_output=True, text=True, check=False) if (environment / "bin/ansible-playbook").exists() else None
+    if banner is None:
+        os.makedirs("/opt/codexia", mode=0o755, exist_ok=True)
+        run(["/bin/bash", f"{PACKAGE}/scripts/shared/python-env.sh", "create", "python3", str(environment), "-r", str(requirements)], check=True)
+        banner = run([str(environment / "bin/ansible-playbook"), "--version"], capture_output=True, text=True, check=True)
+    if not banner.stdout.startswith(f"ansible-playbook [core {pinned[1]}]"):
+        raise RuntimeError("Ansible の version が固定値と一致しない")
+
+
+def prepare_host():
+    """Everything the unprivileged Bootstrap needs before it can start, behind explicit approval. The package install itself changes
+    none of this; nothing here is changed before the matching approval."""
+    ensure_original_sudo()
+    ensure_service_account()
+    ensure_linger()
+    ensure_ansible()
 
 
 class Lease:
@@ -270,13 +367,14 @@ def supervise(args, lease, *, service, launch=subprocess.Popen, confirm=approve)
 def main():
     if os.getuid() != 0 or os.environ.get("SUDO_USER") in (None, "", "root", "codexia"):
         raise RuntimeError("独立した運用者から sudo で起動する")
-    service = service_identity()
     fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
             raise RuntimeError("sudo lease lock が不正")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        prepare_host()
+        service = service_identity()
         lease = Lease()
         lease.prepare()  # reclaiming a verified expired fragment never needs NOTAFTER support, so it precedes the grant check
         require_timed_sudoers()

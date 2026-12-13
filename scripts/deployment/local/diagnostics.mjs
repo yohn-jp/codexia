@@ -89,7 +89,7 @@ export function describeFailure(error) {
   if (code === 'RELEASE_SIGNATURE_INVALID') {
     return { reason: code, lines: [`認定 Release の署名検証に失敗（${code}）: ${redactText(error.message, 600)}`],
       impact: 'Release を受け入れず、配備を停止しました',
-      next: '発行元に署名と認定 source の照合を依頼してください。修正版が必要な場合は公開後に導入入口から再開してください', evidence: {} };
+      next: '発行元に署名と認定 source の照合を依頼してください。修正版が必要な場合は公開後に導入手順から再開してください', evidence: {} };
   }
   if (!failure || typeof failure !== 'object') {
     return { reason: code ?? 'STAGE_FAILED', lines: [redactText(error?.message ?? String(error), 600)], impact: '失敗した段階の変更有無は未確認（途中までの変更は否定できない）。実観測で収束を確認できた段だけが保持済みと扱える',

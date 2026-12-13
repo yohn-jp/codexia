@@ -14,21 +14,43 @@ Bootstrapは `--repository <owner>/codexia`（必須）と署名済みReleaseか
 
 ## 1. 導入して起動する
 
-空のVMでは、まず `sudo apt install gh` で検証ツールを導入し、公開Release（`bootstrap-vX.Y.Z`）から `install.sh` とそのAttestation bundleを取得して `gh attestation verify install.sh --bundle <bundle> --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package-release.yml --source-ref refs/heads/main` で検証します。検証できた `install.sh` を、独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）実行します。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。
+独自のインストーラーはありません。公式ツールの標準コマンドだけを使います。独立確認したSSH host keyの接続で、運用者として端末付きで（`ssh -t`）実行します。mutable な `main` を `curl | sudo bash` で実行する経路は使いません。`<owner>`、`X.Y.Z`、`<sha>`（Release tagが指す保護main上のcommit。Releaseページで独立に確認した値）、`<repository-id>`/`<owner-id>`（GitHub上で独立に確認した数値ID）は読み替えます。
 
 ```bash
-sudo ./install.sh --repository <owner>/codexia
+# 1. 取得: 匿名で取得できる。検証に使う gh はUbuntuアーカイブ（aptの署名）から導入する
+sudo apt-get install -y gh ca-certificates curl
+dir="$(mktemp -d)" && cd "$dir"
+base=https://github.com/<owner>/codexia/releases/download/bootstrap-vX.Y.Z
+curl -fLO "$base/codexia-bootstrap_X.Y.Z_amd64.deb" -O "$base/codexia-bootstrap_X.Y.Z_amd64.deb.sigstore.json"
+
+# 2. 検証: repository・署名workflow（保護main上）・source SHA・自己ホストRunner拒否。出力のIDを独立確認した値と比べる
+gh attestation verify codexia-bootstrap_X.Y.Z_amd64.deb --bundle codexia-bootstrap_X.Y.Z_amd64.deb.sigstore.json \
+  --repo <owner>/codexia --signer-workflow <owner>/codexia/.github/workflows/bootstrap-package-release.yml \
+  --source-ref refs/heads/main --source-digest <sha> --deny-self-hosted-runners \
+  --jq '.[0].verificationResult.signature.certificate | "\(.sourceRepositoryIdentifier) \(.sourceRepositoryOwnerIdentifier)"'   # 期待: <repository-id> <owner-id>
+
+# 3. 導入: 検証した同じファイルをaptへ渡す。サービスアカウントとhost.lockが無い初回は排他の対象がない
+sudo apt-get install -y ./codexia-bootstrap_X.Y.Z_amd64.deb
+
+# 4. 起動: 承認付きの起動前提の準備（下記）から対話Bootstrapまで進む
+sudo codexia-bootstrap run --repository <owner>/codexia
 ```
 
-導入入口は次を順に行い、対話Bootstrapへ引き渡します。取得・検証・排他・apt/dpkg呼出しだけで、配備判断は持ちません。
+`sudo codexia-bootstrap run` は、サービスアカウント `codexia` が未作成の空VMでも到達できる運用者の特権起動入口です。パッケージの導入ではホストを変えません。`run` が次を順に行い、承認前には何も変更しません。承認しなければその時点で停止し、再実行で再開できます。
 
-1. 検証に使う `gh` をUbuntuアーカイブ（apt）から導入し、公開Releaseの最新 `bootstrap-v*` の `.deb` とAttestationを取得して検証します（repository・署名workflow・main・自己ホストRunner拒否）。`--release-tag` で固定できます。
-2. 稼働中の配備が `host.lock` を持っていれば停止し、無ければapt/dpkgで導入・更新します。取得からapt/dpkg終了まで排他を保持します。
-3. サービスアカウント `codexia` が無い場合、およびsudoがsudo-rsの場合だけ、既定Noの承認の後に作成・切替します。承認しなければ何も変更せず停止します。
-4. 固定版のAnsibleを既存の `python-env.sh` で `/opt/codexia/ansible` に導入します。
-5. `codexia-bootstrap run --repository <owner>/codexia` を起動します。公開origin、管理hostname、Cloudflare Account/Zone、Access policyは対話で入力・選択します。
+1. sudoがsudo-rsの場合だけ、期限付きsudoers（NOTAFTER）を扱えるsudo.wsへの切替を、明示承認の後に行います（sudo-rsは削除しません）。
+2. サービスアカウント `codexia`（契約のuid/gid）が無い場合だけ、明示承認の後に作成します。契約のuid/gid・名前が他の主体に使われていれば変更せず停止します。
+3. 実行時ディレクトリ（`/run/user/<uid>`）に必要なlingerと、固定版のAnsible（既存の `python-env.sh`）を用意します。その他のホスト構成は既存のAnsible R4が行います。
+4. 既存の特権起動境界の配下で対話Bootstrapを起動します。公開origin、管理hostname、Cloudflare Account/Zone、Access policyは対話で入力・選択します。
 
-中断しても、同じ入口を再実行すれば再観測して続行します。dpkgはパッケージ全体の原子的更新を保証しないため、中断後に `doctor` が `package.integrity` を要対応と表示した場合は、署名確認とhost.lock排他を伴う同じ導入入口（`install.sh`）を再実行して標準の回復を行います。直接の `apt`/`dpkg` の更新・削除はhost.lockの保持者でないため拒否されます。DB・State・資格・原稿・稼働中の製品はパッケージ操作の対象外です。
+**更新・削除・再導入**は、host.lockを保持した状態でaptへ渡します。稼働中の配備が保持していれば何も変えずに終了コード75で停止し、dpkgの途中で配備と混在しません。排他を介さない直接の `apt`/`dpkg` の更新・削除は、preinst/prermが既存のhost.lock検証器で保持を確認できないため拒否されます。サービスアカウントまたはhost.lockが未作成の間は競合する配備が存在しないため、そのまま通ります。
+
+```bash
+lock="$(getent passwd codexia | cut -d: -f6)/.local/state/codexia-deploy/host.lock"
+sudo sh -c 'if [ -e "$1" ]; then exec 9<"$1" && flock -n 9 || exit 75; fi; shift; CODEXIA_HOST_LOCK_HOLDER_PID=$$ exec apt-get -y "$@"' sh "$lock" install ./codexia-bootstrap_X.Y.Z_amd64.deb   # 削除は install の代わりに remove codexia-bootstrap
+```
+
+中断しても、同じ手順を再実行すれば再観測して続行します。dpkgはパッケージ全体の原子的更新を保証しないため、中断後に `doctor` が `package.integrity` を要対応と表示した場合は、署名確認済みの同じ `.deb` を排他付きaptで再導入して標準の回復を行います。DB・State・資格・原稿・稼働中の製品はパッケージ操作の対象外です。
 
 ## 2. 起動条件だけを確認する（任意）
 

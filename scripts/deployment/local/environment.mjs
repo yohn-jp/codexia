@@ -20,7 +20,7 @@ export const SAFE_PATH = '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin
 // the R4 host stage installs and verifies it, so its absence on an empty VM is PENDING, never a blocker for R4.
 export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh']);
 export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
-export const PREPARE_HOST_REMEDY = '導入入口（install.sh）を再実行する（署名確認・排他付きの標準回復）';
+export const PREPARE_HOST_REMEDY = '署名検証済みの .deb を排他付きで apt により再導入する（README の導入手順。標準の回復）';
 const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze(['deploy/ansible/site.yml', 'deploy/opentofu/cloudflare/versions.tf',
   'deploy/opentofu/cloudflare/import-contract.json', 'deploy/opentofu/supply/manifest.json', 'deploy/cloudflare/ui-routes.json']);
@@ -82,7 +82,7 @@ function parseOsRelease(text) {
 /** Reads the environment and returns `[{id, status, detail, remedy}]`. Status is OK, MISSING or UNKNOWN. */
 /**
  * 実行中のパッケージ同一性。最初の確認で版を固定し、以後は同じ版が構成済みで改変されていないことだけを許可する。
- * 他のプロセスによる更新・削除・改変（導入入口を介さない操作を含む）を、混在した段階へ進む前に停止する。
+ * 他のプロセスによる更新・削除・改変（導入手順を介さない操作を含む）を、混在した段階へ進む前に停止する。
  */
 export function createPackageGuard({ run = runCommand, serviceHome, repositoryRoot } = {}) {
   const probe = (file, args) => run(file, args, { env: { PATH: SAFE_PATH, HOME: serviceHome, LANG: 'C.UTF-8' }, cwd: repositoryRoot });
@@ -91,9 +91,9 @@ export function createPackageGuard({ run = runCommand, serviceHome, repositoryRo
     const status = await probe('dpkg-query', ['-W', '-f=${db:Status-Abbrev} ${Version}', 'codexia-bootstrap']);
     const [state, version] = status.code === 0 ? status.stdout.trim().split(' ') : [];
     const verified = state === 'ii' ? await probe('dpkg', ['--verify', 'codexia-bootstrap']) : null;
-    assert.ok(verified?.code === 0 && verified.stdout.trim() === '', 'codexia-bootstrap パッケージが構成済みでない、または同梱ファイルが改変された。同じ導入入口を再実行する');
+    assert.ok(verified?.code === 0 && verified.stdout.trim() === '', 'codexia-bootstrap パッケージが構成済みでない、または同梱ファイルが改変された。同じ導入手順を再実行する');
     pinned ??= version;
-    assert.equal(version, pinned, `実行中にパッケージの版が変更された（${pinned} → ${version}）。混在を避けるため停止する。同じ導入入口を再実行する`);
+    assert.equal(version, pinned, `実行中にパッケージの版が変更された（${pinned} → ${version}）。混在を避けるため停止する。同じ導入手順を再実行する`);
   };
 }
 

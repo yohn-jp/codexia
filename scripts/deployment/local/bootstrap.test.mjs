@@ -695,7 +695,7 @@ for (const [code, message] of [
       };
       assert.equal(await run(['run', ...flags, '--service-home', f.home, '--diagnostics-file', file], seams, out), 1);
       const record = JSON.parse(fs.readFileSync(file, 'utf8')).records.find(entry => entry.reason === code);
-      assert.match(record.next, /導入入口/u);
+      assert.match(record.next, /導入手順/u);
       assert.match(out.join(''), new RegExp(code, 'u'));
       assert.ok(out.join('').includes(`次の操作: ${record.next}`));
       assert.doesNotMatch(out.join(''), /codexia-bootstrap run/u);

@@ -44,15 +44,12 @@ jobs:
           version="$(printf %s "$VERSION" | tr + "~")"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(~pr[0-9]+)?$ ]]
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" node scripts/deployment/package/build-deb.mjs --version "$version" --out "$RUNNER_TEMP/deb"
-          cp scripts/deployment/package/install.sh "$RUNNER_TEMP/deb/install.sh"
-          (cd "$RUNNER_TEMP/deb" && sha256sum -- *.deb install.sh | tee "$RUNNER_TEMP/deb.sha256")
+          (cd "$RUNNER_TEMP/deb" && sha256sum -- *.deb | tee "$RUNNER_TEMP/deb.sha256")
           echo "sha256=$(sha256sum "$RUNNER_TEMP"/deb/*.deb | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: codexia-bootstrap-deb
-          path: |
-            ${{ runner.temp }}/deb/*.deb
-            ${{ runner.temp }}/deb/install.sh
+          path: ${{ runner.temp }}/deb/*.deb
           if-no-files-found: error
   verify:
     name: Install the same .deb on clean Ubuntu
