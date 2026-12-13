@@ -60,3 +60,10 @@ __pycache__/
 # 採用対象外のChrome拡張機能開発スキル（誤コミット防止）
 /.agents/skills/chrome-extensions
 /.claude/skills/chrome-extensions
+
+# Local APT signing material: never commit private keys or revocation certificates.
+/codexia-apt-key/
+/codexia-apt-private.asc
+/deploy/apt/*private*.asc
+/deploy/apt/*secret*.asc
+/deploy/apt/*.rev
