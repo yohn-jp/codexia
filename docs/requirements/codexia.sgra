@@ -30,7 +30,7 @@ ELEMENTS:
     REQUIRED: True
   - TITLE: DECISION_STATUS
     HUMAN_TITLE: Decision status
-    TYPE: SingleChoice(ACCEPTED, PROPOSED, RETIRED)
+    TYPE: SingleChoice(ACCEPTED)
     REQUIRED: True
   - TITLE: CONFORMANCE_STATUS
     HUMAN_TITLE: Conformance status
