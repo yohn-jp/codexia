@@ -75,7 +75,7 @@ function fixture() {
     join(site, 'audit', 'index.html'),
     `<!doctype html><html><head><title>Audit</title></head><body><table><tr id="sha-${sha}"><td>Snapshot</td></tr></table><a href="../manifest.json">Manifest</a></body></html>`,
   );
-  for (const route of ['architecture', 'graph', 'ci']) {
+  for (const route of ['architecture', 'ci']) {
     mkdirSync(join(site, route), { recursive: true });
     put(
       join(site, route, 'index.html'),
@@ -111,9 +111,6 @@ function fixture() {
       ],
     }),
   );
-  put(join(site, 'graph', 'source.json'), JSON.stringify({ sourceSha: sha }));
-  put(join(site, 'graph', 'analysis.mjs'), 'export const analyze = true;\n');
-  put(join(site, 'graph', 'communities.html'), '<html><body><a href="./">Graph</a></body></html>');
   return site;
 }
 function cleanup(site) {
@@ -134,7 +131,7 @@ test('generates and verifies sitemap, SHA landing pages and review integrity aft
     );
     const auditManifest = readFileSync(join(site, 'manifest.json'), 'utf8');
     const registry = generate(site, sha, origin);
-    assert.equal(registry.routes.length, 11);
+    assert.equal(registry.routes.length, 9);
     assert.equal(
       registry.routes.find(route => route.route === '/requirements/traceability/').generationStatus,
       'unavailable',
@@ -157,14 +154,14 @@ test('generates and verifies sitemap, SHA landing pages and review integrity aft
     assert.match(home, new RegExp(`reviews/${sha}/index.html`, 'u'));
     assert.match(readFileSync(join(site, 'snapshots', sha, 'index.html'), 'utf8'), /download="codexia-[a-f0-9]{40}-repomix\.json"/u);
     assert.equal(readFileSync(join(site, 'manifest.json'), 'utf8'), auditManifest);
-    assert.deepEqual(verify(site, origin).routes, 11);
+    assert.deepEqual(verify(site, origin).routes, 9);
     put(
       join(site, 'reviews', sha, 'index.html'),
       `${readFileSync(join(site, 'reviews', sha, 'index.html'), 'utf8')}<nav>Shared navigation</nav>`,
     );
     assert.throws(() => verify(site, origin), /Output (?:size|digest) mismatch/u);
     assert.deepEqual(finalize(site, origin), { finalizedReviews: 1 });
-    assert.equal(verify(site, origin).routes, 11);
+    assert.equal(verify(site, origin).routes, 9);
   } finally {
     cleanup(site);
   }
@@ -308,7 +305,7 @@ test('review finalization rejects symlinked files before updating integrity meta
       renameSync(original, path);
     }
     assert.deepEqual(finalize(site, origin), { finalizedReviews: 1 });
-    assert.equal(verify(site, origin).routes, 11);
+    assert.equal(verify(site, origin).routes, 9);
   } finally {
     cleanup(site);
   }

@@ -39,26 +39,7 @@ export function isNativeSpecification(file) {
 export function isDesignProjectionModel(file) {
   return /^docs\/(?:architecture\/diagrams\/[^/]+\.(?:mmd|json)|design\/screen-(?:catalog|journeys)\.json)$/u.test(file);
 }
-export const UX_PROJECTION_DOCUMENTS = Object.freeze([
-  'docs/design/UX-SIMULATOR-CONTRACT.sdoc',
-  'docs/design/SCREEN-CONTROL-CATALOG.sdoc',
-  'docs/design/SCREEN-STATE-ATLAS.sdoc',
-  'docs/design/USER-SCREEN-FLOW.sdoc',
-  'docs/design/ADMIN-SCREEN-FLOW.sdoc',
-  'docs/design/UX-CONTRACT.sdoc',
-  'docs/design/INTERACTION-CONTRACT.sdoc',
-  'docs/design/XSTATE-STATE-MACHINE-CONTRACT.sdoc',
-  'docs/design/MOBILE-AUTHORING.sdoc',
-  'app/DESIGN.md',
-  'docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc',
-  'docs/architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc',
-  'docs/architecture/API-CONTRACT.sdoc',
-  'docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc',
-  'docs/requirements/REQUIREMENT-REGISTER.sdoc',
-  'docs/requirements/STRICTDOC-TRACEABILITY.sdoc',
-]);
 const rootVerificationDocuments = new Set(ROOT_VERIFICATION_DOCUMENTS);
-const uxProjectionDocuments = new Set(UX_PROJECTION_DOCUMENTS);
 export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
   '.github/workflows/backend-deployment-handoff.yml',
   '.github/workflows/backend-release.yml',
@@ -89,7 +70,7 @@ export function isRequirementsTraceInput(file) {
   return (
     isNativeSpecification(file) ||
     isDesignProjectionModel(file) ||
-    uxProjectionDocuments.has(file) ||
+    file === 'app/DESIGN.md' ||
     requirementsTraceSurfaces.has(file) ||
     isFastifyGenerationInput(file) ||
     isTraceTestSource(file) ||
@@ -114,7 +95,7 @@ export function isNonExecutableDocumentation(file) {
 const documentInputs = new Map([
   ['requirements-trace', isRequirementsTraceInput],
   ['architecture-g5', file => file.startsWith('docs/architecture/') || isDesignProjectionModel(file)],
-  ['unit-root', file => uxProjectionDocuments.has(file) || isDesignProjectionModel(file)],
+  ['unit-root', isDesignProjectionModel],
   ...Object.keys(CONFORMANCE_TASKS).map(task => [
     task,
     file =>

@@ -10,7 +10,7 @@ assert.ok(site && playwright && chromiumPath, 'Usage: pages-smoke.mjs SITE PLAYW
 
 const root = resolve(site);
 const prefix = '/codexia/';
-const destinations = ['architecture/', 'api/', 'graph/', 'ci/', 'security/', 'audit/'];
+const destinations = ['architecture/', 'api/', 'ci/', 'security/', 'audit/'];
 const viewports = [
   { width: 1440, height: 900 },
   { width: 768, height: 1024 },
@@ -34,7 +34,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     const relative = decodeURIComponent(pathname.slice(prefix.length));
-    const file = resolve(root, relative.endsWith('/') || !relative ? `${relative}index.html` : relative);
+    const file = resolve(root, relative.endsWith('/') || !relative ? relative + 'index.html' : relative);
     assert.ok(file.startsWith(root + sep));
     const bytes = await readFile(file);
     response.writeHead(200, { 'content-type': contentTypes[extname(file)] ?? 'application/octet-stream' });
@@ -46,7 +46,6 @@ const server = createServer(async (request, response) => {
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(resolve(playwright));
-const source = JSON.parse(await readFile(resolve(root, 'graph/source.json'), 'utf8'));
 const atlas = JSON.parse(await readFile(resolve(root, 'architecture/manifest.json'), 'utf8'));
 const audit = JSON.parse(await readFile(resolve(root, 'manifest.json'), 'utf8'));
 const pagesManifest = JSON.parse(await readFile(resolve(root, 'site-manifest.json'), 'utf8'));
@@ -55,11 +54,9 @@ assert.ok(apiManifest, 'Pages site manifest must include Scalar provenance');
 assert.equal(apiManifest.sourceSha, pagesManifest.sourceSha, 'Scalar must match the Pages source SHA');
 const diagram = atlas.diagrams.find(item => item.id === 'admin-5');
 assert.ok(diagram, 'Established Atlas #admin-5 deep link must be in the manifest');
-assert.equal(source.sourceSha, atlas.sourceSha);
-const indexedFiles = new Set(source.files.map(file => file.path));
-const relatedDiagram = atlas.diagrams.find(item => item.implementationPaths?.some(path => indexedFiles.has(path)));
-assert.ok(relatedDiagram, 'Expected at least one Atlas diagram with same-SHA source evidence');
-const relatedFile = relatedDiagram.implementationPaths.find(path => indexedFiles.has(path));
+const relatedDiagram = atlas.diagrams.find(item => item.implementationPaths?.length);
+assert.ok(relatedDiagram, 'Expected an Atlas diagram with implementation paths');
+const relatedFile = relatedDiagram.implementationPaths[0];
 
 // Check the rendered heading against its effective ancestor background, including
 // transparent layers, so a mixed Scalar/portal theme cannot pass the smoke test.
@@ -96,7 +93,7 @@ async function assertScalarTitleContrast(page) {
     const foreground = luminance();
     return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
   });
-  assert.ok(ratio >= 4.5, `Scalar API title contrast must be at least 4.5:1 (actual ${ratio.toFixed(2)}:1)`);
+  assert.ok(ratio >= 4.5, 'Scalar API title contrast must be at least 4.5:1 (actual ' + ratio.toFixed(2) + ':1)');
 }
 
 async function assertReflow(page, label) {
@@ -204,7 +201,7 @@ let browser;
 try {
   if (screenshots) await mkdir(screenshots, { recursive: true });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const base = `http://127.0.0.1:${server.address().port}${prefix}`;
+  const base = 'http://127.0.0.1:' + server.address().port + prefix;
   browser = await chromium.launch({ executablePath: chromiumPath, headless: true });
   if (process.env.CODEXIA_PAGES_REQUIRE_JAPANESE_FONT === 'true') {
     const fontPage = await browser.newPage();
@@ -248,7 +245,7 @@ try {
     });
     page.on('response', response => {
       if (response.url().startsWith(base) && response.status() >= 400) {
-        errors.push(`${response.status()} ${response.url().slice(base.length)}`);
+        errors.push(response.status() + ' ' + response.url().slice(base.length));
       }
     });
     let apiStatus = 429;
@@ -283,7 +280,7 @@ try {
         );
       }
       apiRequests++;
-      return route.fulfill({ status: apiStatus, headers: cors, json: { message: `API fixture (${apiStatus})` } });
+      return route.fulfill({ status: apiStatus, headers: cors, json: { message: 'API fixture (' + apiStatus + ')' } });
     });
     const home = await page.goto(base);
     assert.equal(home.status(), 200);
@@ -291,7 +288,7 @@ try {
     await assertReflow(page, 'Portal');
     await capture('portal');
     const siteMapLinks = await page.locator('main a[href]').evaluateAll(links => links.map(link => link.href));
-    for (const destination of destinations) assert.ok(siteMapLinks.includes(base + destination), `Portal site map omits ${destination}`);
+    for (const destination of destinations) assert.ok(siteMapLinks.includes(base + destination), 'Portal site map omits ' + destination);
 
     await page.keyboard.press('Tab');
     const skipTarget = await page.locator('.cx-pages-skip:focus').getAttribute('href');
@@ -321,7 +318,7 @@ try {
       const target = primary.getByRole('link').filter({ visible: true });
       const hrefs = await target.evaluateAll(links => links.map(link => link.href));
       const index = hrefs.indexOf(base + destination);
-      assert.ok(index >= 0, `Primary navigation must link to ${destination}`);
+      assert.ok(index >= 0, 'Primary navigation must link to ' + destination);
       await target.nth(index).press('Enter');
       await page.waitForURL(base + destination);
       assert.ok(await page.getByRole('heading', { level: 1 }).first().isVisible());
@@ -408,8 +405,8 @@ try {
         assert.equal(report.alerts[0].number, 12);
         const [csvDownload] = await Promise.all([page.waitForEvent('download'), page.locator('#download-csv').click()]);
         const csv = await readFile(await csvDownload.path(), 'utf8');
-        assert.ok(csv.includes(`"${String.fromCharCode(39)}=FORMULA(1)`));
-        assert.ok(csv.includes(`"${String.fromCharCode(39)}-unsafe.ts`));
+        assert.ok(csv.includes('"' + String.fromCharCode(39) + '=FORMULA(1)'));
+        assert.ok(csv.includes('"' + String.fromCharCode(39) + '-unsafe.ts'));
         assert.ok(!csv.includes('test-read-only-token'));
         await capture('security-export');
         await page.reload();
@@ -424,14 +421,14 @@ try {
     }
 
     const previousRequestCount = externalRequests.length;
-    await page.goto(`${base}architecture/#system-1`);
+    await page.goto(base + 'architecture/#system-1');
     const nativeView = page.locator('likec4-view[view-id="architecture"]');
     await nativeView.locator('.react-flow__node').first().waitFor();
     await assertReflow(page, 'Atlas LikeC4');
     assert.deepEqual(externalRequests.slice(previousRequestCount), [], 'Atlas LikeC4 must stay on the Pages origin');
     await capture('atlas-likec4');
 
-    await page.goto(`${base}architecture/#admin-5`);
+    await page.goto(base + 'architecture/#admin-5');
     await page.reload();
     await page.locator('#svg-image:not([hidden])').waitFor();
     await page.waitForFunction(() => {
@@ -446,107 +443,18 @@ try {
     await assertReflow(page, 'Atlas zoom');
     await capture('atlas-zoomed');
 
-    await page.goto(`${base}architecture/#${relatedDiagram.id}`);
+    await page.goto(base + 'architecture/#' + relatedDiagram.id);
     const evidence = page.locator('#implementation-evidence');
     await expandContainingDisclosure(evidence);
-    const architectureLink = evidence.locator(`a[href="../graph/?file=${encodeURIComponent(relatedFile)}"]`);
-    await architectureLink.press('Enter');
-    await page.waitForURL(url => url.pathname === `${prefix}graph/` && url.searchParams.get('file') === relatedFile);
-    await page.waitForFunction(path => document.querySelector('#selected-path')?.textContent === path, relatedFile);
-
-    assert.ok(source.files?.length, 'Graph source metadata must contain indexed paths');
-    const graphLink = new URL('graph/', base);
-    const { path: firstFile } = source.files[0];
-    graphLink.searchParams.set('file', firstFile);
-    await page.goto(graphLink.href);
-    await page.reload();
-    await page.waitForFunction(path => document.querySelector('#selected-path')?.textContent === path, firstFile);
-    const graphSearch = page.locator('#search');
-    await expandContainingDisclosure(graphSearch);
-    await graphSearch.fill(firstFile);
-    const selection = page.locator('#file-list .file-button[aria-current="true"]');
-    await selection.waitFor();
-    assert.equal(new URL(page.url()).searchParams.get('file'), firstFile);
-    await page.locator('#direction').selectOption('outgoing');
-    await page.locator('#depth').selectOption('3');
-    assert.ok(await page.locator('#neighbor-graph').isVisible());
-    await assertReflow(page, 'Graphify multihop');
-    await capture('graph-selected');
-    const community = await page.request.get(new URL('graph/communities.html', base).href);
-    assert.equal(community.status(), 200);
-    assert.match(await community.text(), /<html\b/iu);
-    if (viewport.width > 1000) {
-      await page.goto(new URL('graph/communities.html', base).href);
-      const communityData = await page.locator('#cx-community-data').textContent().then(JSON.parse);
-      assert.equal(communityData.sourceSha, source.sourceSha);
-      assert.equal(
-        new Set(communityData.groups.map(group => group.displayName)).size,
-        communityData.groups.length,
-        'Overview names must distinguish communities',
-      );
-      assert.ok(
-        communityData.groups.some(group => group.context && group.displayName !== group.name),
-        'Hub labels must include source context',
-      );
-      const named = communityData.groups.find(group => group.members.length && group.name !== `Community ${group.id}`);
-      assert.ok(named, 'At least one indexed community must have a Graphify hub label');
-      const overview = await page.evaluate(id => {
-        const node = RAW_NODES.find(n => n.community === id);
-        const legendIndex = LEGEND.findIndex(entry => entry.cid === id);
-        return {
-          aggregated: node?.member_count != null,
-          label: node && nodesDS.get(node.id).label,
-          legend: document.querySelectorAll('#legend .legend-label')[legendIndex]?.textContent,
-        };
-      }, named.id);
-      if (overview.aggregated) assert.equal(overview.label, named.displayName);
-      assert.equal(overview.legend, named.displayName);
-      const target = await page.evaluate(id => {
-        network.stopSimulation();
-        const node = RAW_NODES.find(n => n.community === id);
-        if (!node) throw Error('Native graph is missing the community');
-        const position = network.getPositions([node.id])[node.id];
-        network.moveTo({ position, scale: 1, animation: false });
-        return network.canvasToDOM(position);
-      }, named.id);
-      const canvas = await page.locator('#graph canvas').boundingBox();
-      assert.ok(canvas, 'Graphify native canvas must be visible');
-      await page.mouse.click(canvas.x + target.x, canvas.y + target.y);
-      const inspector = page.locator('#cx-community-dialog');
-      await inspector.waitFor({ state: 'visible' });
-      assert.ok(await page.locator('#cx-community-graph canvas').isVisible(), 'Selected members must render as an internal graph');
-      assert.equal(new URL(page.url()).searchParams.get('community'), String(named.id));
-      assert.match(await page.locator('#cx-community-title').textContent(), /#\d+/);
-      await page.reload();
-      await inspector.waitFor({ state: 'visible' });
-      await page.locator('#cx-edge-direction').selectOption('outgoing');
-      const outgoing = communityData.edges.filter(
-        ([from, to]) => communityData.nodes[from].community === named.id && communityData.nodes[to].community !== named.id,
-      );
-      assert.equal(await page.locator('#cx-community-edges a').count(), 2 * Math.min(60, outgoing.length));
-      if (outgoing.length) assert.ok((await page.locator('#cx-community-edges li').first().textContent()).includes(`[${outgoing[0][3]}]`));
-      const memberLink = page.locator('#cx-community-members a').first();
-      const memberURL = new URL(await memberLink.getAttribute('href'), page.url());
-      assert.ok(source.files.some(file => file.path === memberURL.searchParams.get('file')));
-      await capture('graph-community');
-      await memberLink.click();
-      await page.waitForURL(
-        url => url.pathname === `${prefix}graph/` && url.searchParams.get('file') === memberURL.searchParams.get('file'),
-      );
-      await page.goBack();
-      await inspector.waitFor({ state: 'visible' });
-      await page.locator('#cx-community-close').click();
-      assert.equal(new URL(page.url()).searchParams.has('community'), false);
-      await page.locator('#cx-community-open').press('Enter');
-      await inspector.waitFor({ state: 'visible' });
-      await page.keyboard.press('Escape');
-      await inspector.waitFor({ state: 'hidden' });
-    }
+    const architectureLink = evidence.locator('a').first();
+    await architectureLink.waitFor();
+    const relatedHref = `https://github.com/yohn-jp/codexia/blob/${atlas.sourceSha}/${relatedFile.split('/').map(encodeURIComponent).join('/')}`;
+    assert.equal(await architectureLink.getAttribute('href'), relatedHref, 'Atlas links to the same-commit source');
 
     const main = audit.branches.find(branch => branch.branch === 'main');
     assert.ok(main && ['ready', 'partial'].includes(audit.snapshots[main.sha]?.status));
-    const snapshotUrl = new URL(`snapshots/${main.sha}/`, base);
-    await page.goto(`${base}audit/`);
+    const snapshotUrl = new URL('snapshots/' + main.sha + '/', base);
+    await page.goto(base + 'audit/');
     const snapshotLink = page.locator(`main a[href$="snapshots/${main.sha}/"]`).first();
     await expandContainingDisclosure(snapshotLink);
     await snapshotLink.click();
@@ -566,7 +474,7 @@ try {
     if (review) {
       const [sha] = review;
       assert.match(sha, /^[a-f\d]{40}$/u);
-      const reviewUrl = new URL(`reviews/${sha}/`, base);
+      const reviewUrl = new URL('reviews/' + sha + '/', base);
       detailRoutes.push(reviewUrl.href);
       assert.equal((await page.goto(reviewUrl.href)).status(), 200);
       const manifest = JSON.parse(await readFile(resolve(root, 'reviews', sha, 'manifest.json'), 'utf8'));
@@ -577,9 +485,9 @@ try {
       await assertReflow(page, 'Review Materials');
       await capture('review');
       await page.locator(`main a[href$="audit/#sha-${sha}"]`).press('Enter');
-      await page.waitForURL(`${base}audit/#sha-${sha}`);
+      await page.waitForURL(base + 'audit/#sha-' + sha);
       await page.reload();
-      assert.ok(await page.locator(`#sha-${sha}`).isVisible());
+      assert.ok(await page.locator('#sha-' + sha).isVisible());
     }
 
     if (viewport.width <= 768) {
@@ -591,9 +499,7 @@ try {
         await assertReflow(page, `${url.slice(base.length) || 'Portal'} with 200% text`);
         assert.ok(await page.getByRole('heading', { level: 1 }).first().isVisible());
         if (viewport.width === 320 && url === base) {
-          await assertVisibleCopyableSha(page, '.cx-pages-source-line code', source.sourceSha, 'Portal source SHA at 200%');
-        } else if (viewport.width === 320 && url === `${base}graph/`) {
-          await assertVisibleCopyableSha(page, '.cx-pages-mode code', source.sourceSha, 'Code Map source SHA at 200%');
+          await assertVisibleCopyableSha(page, '.cx-pages-source-line code', atlas.sourceSha, 'Portal source SHA at 200%');
         } else if (viewport.width === 320 && url === snapshotUrl.href) {
           await assertVisibleCopyableSha(page, '.cx-pages-hero .cx-pages-meta code', main.sha, 'Snapshot source SHA at 200%');
         }
@@ -605,10 +511,12 @@ try {
       }
     }
 
-    assert.deepEqual(errors, [], `Browser or generated asset errors at width ${viewport.width}`);
+    assert.deepEqual(errors, [], 'Browser or generated asset errors at width ' + viewport.width);
     await page.close();
   }
-  console.log(`Chromium Pages smoke passed under ${prefix} at ${viewports.map(({ width, height }) => `${width}×${height}`).join(', ')}`);
+  console.log(
+    'Chromium Pages smoke passed under ' + prefix + ' at ' + viewports.map(({ width, height }) => `${width}×${height}`).join(', '),
+  );
 } finally {
   await browser?.close();
   if (server.listening) await new Promise(done => server.close(done));

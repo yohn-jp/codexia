@@ -40,7 +40,7 @@ export function preparePagesDeployment(manifestBytes, sourceSha, publisher) {
   };
 }
 
-export async function verifyLiveUx(pageUrl, sourceSha, get, publisherExecution) {
+export async function verifyLiveRequirements(pageUrl, sourceSha, get, publisherExecution) {
   assert.equal(pageUrl, published, 'Unexpected Pages deployment URL');
   assert.match(sourceSha, sha, 'Expected the exact GitHub Pages checkout SHA');
   assert.match(publisherExecution?.manifestSha256, /^[a-f0-9]{64}$/u, 'Invalid Pages pack manifest digest');
@@ -49,49 +49,23 @@ export async function verifyLiveUx(pageUrl, sourceSha, get, publisherExecution) 
     url.searchParams.set('source', sourceSha);
     url.searchParams.set('manifest', publisherExecution.manifestSha256);
     const response = await get(url, { redirect: 'error', signal: AbortSignal.timeout(6000) });
-    assert.ok(response.ok, `Published route did not return a successful response: ${url.pathname}`);
+    assert.ok(response.ok, 'Published route did not return a successful response: ' + url.pathname);
     return response.text();
   };
-  const [html, siteBytes, uxBytes, snapshotBytes, traceHtml, traceBytes, requirementsManifestBytes] = await Promise.all(
-    [
-      'ux/',
-      'site-manifest.json',
-      'ux/manifest.json',
-      'ux/snapshot.json',
-      'requirements/traceability/',
-      'requirements/traceability/traceability.json',
-      'requirements/manifest.json',
-    ].map(read),
+  const [siteBytes, traceHtml, traceBytes, requirementsManifestBytes] = await Promise.all(
+    ['site-manifest.json', 'requirements/traceability/', 'requirements/traceability/traceability.json', 'requirements/manifest.json'].map(
+      read,
+    ),
   );
   assert.equal(
     digest(requirementsManifestBytes),
     publisherExecution.manifestSha256,
     'Published requirements differ from the pack manifest digest',
   );
-  assert.match(html, /<title>UX Simulator · Codexia<\/title>/u);
   const site = JSON.parse(siteBytes);
-  const ux = JSON.parse(uxBytes);
-  const snapshot = JSON.parse(snapshotBytes);
   const trace = JSON.parse(traceBytes);
   const requirements = JSON.parse(requirementsManifestBytes);
   assert.equal(site.sourceSha, sourceSha, 'Published site still serves another revision');
-  assert.equal(ux.sourceSha, sourceSha, 'Published UX manifest still serves another revision');
-  assert.equal(snapshot.sourceSha, sourceSha, 'Published UX projection still serves another revision');
-  assert.equal(ux.schemaVersion, 2);
-  assert.equal(ux.route, '/ux/');
-  const route = site.routes.find(({ route }) => route === '/ux/');
-  assert.equal(route?.sourceSha, sourceSha, 'Published site is missing the UX route at this revision');
-  assert.equal(route.coverageStatus, ux.status);
-  assert.equal(
-    createHash('sha256').update(html).digest('hex'),
-    ux.outputs['index.html'],
-    'Published UX page digest differs from its manifest',
-  );
-  assert.equal(
-    createHash('sha256').update(snapshotBytes).digest('hex'),
-    ux.outputs['snapshot.json'],
-    'Published UX projection digest differs from its manifest',
-  );
   assert.match(traceHtml, /<title>Implementation Traceability · Codexia<\/title>/u);
   assert.equal(trace.sourceSha, sourceSha, 'Published requirements traceability still serves another revision');
   assert.equal(requirements.sourceSha, sourceSha, 'Published requirements manifest still serves another revision');
@@ -155,8 +129,8 @@ async function main() {
   assert.match(manifestSha256, /^[a-f0-9]{64}$/u, 'Invalid Pages pack manifest digest');
   for (let attempt = 1; attempt <= 18; attempt++) {
     try {
-      await verifyLiveUx(pageUrl, sourceSha, fetch, { ...publisher, manifestSha256 });
-      process.stdout.write(`Verified public /ux/ for ${sourceSha}\n`);
+      await verifyLiveRequirements(pageUrl, sourceSha, fetch, { ...publisher, manifestSha256 });
+      process.stdout.write('Verified public requirements traceability for ' + sourceSha + '\n');
       break;
     } catch (error) {
       if (attempt === 18) throw error;

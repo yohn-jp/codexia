@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { preparePagesDeployment, verifyLiveUx } from './pages-live-ux.mjs';
+import { preparePagesDeployment, verifyLiveRequirements } from './pages-live-requirements.mjs';
 
 const base = 'https://yohn-jp.github.io/codexia/';
 const sourceSha = 'a'.repeat(40);
 
-test('[TEST-TRC-07-002] live Pages proof checks public response revision, route and snapshot bytes', async () => {
-  const snapshot = JSON.stringify({ sourceSha });
-  const html = '<title>UX Simulator · Codexia</title>';
-  const traceHtml = '<title>Implementation Traceability · Codexia</title>';
+test('[TEST-TRC-07-002] live Pages proof checks public response revision, route and traceability bytes', async () => {
+  const traceHtml = '<title>Implementation Traceability · Codexia</title><p>fresh</p>';
   const publisherExecution = {
     status: 'IN_PROGRESS',
     repository: 'yohn-jp/codexia',
@@ -40,10 +38,7 @@ test('[TEST-TRC-07-002] live Pages proof checks public response revision, route 
   const digest = value => createHash('sha256').update(value).digest('hex');
   const site = {
     sourceSha,
-    routes: [
-      { route: '/ux/', sourceSha, coverageStatus: 'partial' },
-      { route: '/requirements/traceability/', sourceSha, generationStatus: 'ready' },
-    ],
+    routes: [{ route: '/requirements/traceability/', sourceSha, generationStatus: 'ready' }],
   };
   const requirements = {
     sourceSha,
@@ -56,19 +51,7 @@ test('[TEST-TRC-07-002] live Pages proof checks public response revision, route 
     ],
   };
   const urls = new Map([
-    ['/codexia/ux/', html],
     ['/codexia/site-manifest.json', JSON.stringify(site)],
-    [
-      '/codexia/ux/manifest.json',
-      JSON.stringify({
-        schemaVersion: 2,
-        route: '/ux/',
-        status: 'partial',
-        sourceSha,
-        outputs: { 'index.html': digest(html), 'snapshot.json': digest(snapshot) },
-      }),
-    ],
-    ['/codexia/ux/snapshot.json', snapshot],
     ['/codexia/requirements/traceability/', traceHtml],
     ['/codexia/requirements/traceability/traceability.json', traceBytes],
     ['/codexia/requirements/manifest.json', JSON.stringify(requirements)],
@@ -102,21 +85,18 @@ test('[TEST-TRC-07-002] live Pages proof checks public response revision, route 
     () => preparePagesDeployment(Buffer.from(manifestBytes), sourceSha, { ...expected, producerAttempt: 2 }),
     /attempt mismatch/,
   );
-  await verifyLiveUx(base, sourceSha, get, expected);
-  await assert.rejects(verifyLiveUx(base, sourceSha, get, { ...expected, producerAttempt: 2 }), /attempt mismatch/);
+  await verifyLiveRequirements(base, sourceSha, get, expected);
+  await assert.rejects(verifyLiveRequirements(base, sourceSha, get, { ...expected, producerAttempt: 2 }), /attempt mismatch/);
   urls.set('/codexia/requirements/manifest.json', JSON.stringify({ ...requirements, generatedAt: 'older artifact' }));
-  await assert.rejects(verifyLiveUx(base, sourceSha, get, expected), /pack manifest digest/);
+  await assert.rejects(verifyLiveRequirements(base, sourceSha, get, expected), /pack manifest digest/);
   urls.set('/codexia/requirements/manifest.json', manifestBytes);
-  await assert.rejects(verifyLiveUx(base, sourceSha, get), /pack manifest digest/);
-  await assert.rejects(verifyLiveUx(base, sourceSha, get, { ...expected, deploymentAttempt: 0 }), /deployment attempt/);
-  urls.set('/codexia/ux/snapshot.json', `${snapshot} `);
-  await assert.rejects(verifyLiveUx(base, sourceSha, get, expected), /projection digest/);
-  urls.set('/codexia/ux/snapshot.json', snapshot);
-  urls.set('/codexia/ux/', `${html}<p>Older page</p>`);
-  await assert.rejects(verifyLiveUx(base, sourceSha, get, expected), /page digest/);
-  urls.set('/codexia/ux/', html);
+  await assert.rejects(verifyLiveRequirements(base, sourceSha, get), /pack manifest digest/);
+  await assert.rejects(verifyLiveRequirements(base, sourceSha, get, { ...expected, deploymentAttempt: 0 }), /deployment attempt/);
+  urls.set('/codexia/requirements/traceability/', traceHtml.replace('fresh', 'stale'));
+  await assert.rejects(verifyLiveRequirements(base, sourceSha, get, expected), /output digest mismatch/);
+  urls.set('/codexia/requirements/traceability/', traceHtml);
   urls.set('/codexia/requirements/traceability/traceability.json', JSON.stringify({ ...trace, sourceSha: 'b'.repeat(40) }));
-  await assert.rejects(verifyLiveUx(base, sourceSha, get, expected), /another revision/);
+  await assert.rejects(verifyLiveRequirements(base, sourceSha, get, expected), /another revision/);
   urls.set('/codexia/requirements/traceability/traceability.json', traceBytes);
-  await assert.rejects(verifyLiveUx('https://other.example/', sourceSha, get), /Unexpected Pages deployment URL/);
+  await assert.rejects(verifyLiveRequirements('https://other.example/', sourceSha, get), /Unexpected Pages deployment URL/);
 });

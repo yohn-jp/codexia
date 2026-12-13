@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
-import { isTaskInputDocument, UX_PROJECTION_DOCUMENTS } from '../evidence/task-inputs.mjs';
+import { isTaskInputDocument } from '../evidence/task-inputs.mjs';
 import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
 import { synchronizeReleasePaths } from './sync-release-paths.mjs';
 
@@ -312,18 +312,10 @@ test('Pages pack and deploy consume exact producer outputs across workflow attem
   assert.equal(verify.env.PAGES_PRODUCER_ATTEMPT, '${{ needs.pack.outputs.producer-attempt }}');
 });
 
-test('UX projection source and Pages inputs select scoped canonical proofs', async () => {
-  const { UX_PROJECTION_DOCUMENTS } = await import('../evidence/task-inputs.mjs');
+test('Pages inputs select scoped canonical proofs', async () => {
   const { OPERATIONAL_ROOT_PATHS, OPERATIONAL_ROOT_PREFIXES } = await import('./plan.mjs');
   assert.ok(OPERATIONAL_ROOT_PREFIXES.includes('scripts/pages-ui/'));
-  assert.ok(OPERATIONAL_ROOT_PREFIXES.includes('scripts/ux-simulator/'));
-  for (const file of [
-    'scripts/ux-simulator/generate.mjs',
-    'scripts/ux-simulator/compare/browser.mjs',
-    'scripts/pages-ui/navigation.mjs',
-    'scripts/audit/ux-artifact.mjs',
-    'scripts/verification/artifacts/pages-smoke.mjs',
-  ]) {
+  for (const file of ['scripts/pages-ui/navigation.mjs', 'scripts/verification/artifacts/pages-smoke.mjs']) {
     const selected = await plan([file]);
     assert.ok(selected.tasks.includes('unit-root'), file);
     assert.ok(selected.tasks.includes('coverage'), file);
@@ -331,13 +323,7 @@ test('UX projection source and Pages inputs select scoped canonical proofs', asy
     assert.equal(selected.full_model_oci, false, file);
     assert.ok(!selected.tasks.some(task => /^(?:build|oci|browser)-/u.test(task)), file);
   }
-  for (const file of UX_PROJECTION_DOCUMENTS) {
-    const selected = await plan([file]);
-    assert.ok(selected.tasks.includes('unit-root'), file);
-    assert.equal(selected.full_model_oci, file === 'app/DESIGN.md', file);
-    if (file.startsWith('docs/requirements/')) assert.ok(selected.tasks.includes('requirements-trace'), file);
-  }
-  for (const file of ['scripts/audit/ux-artifact.mjs', 'scripts/audit/ux-artifact.test.mjs', '.github/workflows/repository-audit.yml'])
+  for (const file of ['scripts/verification/artifacts/pages-live-requirements.mjs', '.github/workflows/repository-audit.yml'])
     assert.ok(OPERATIONAL_ROOT_PATHS.includes(file), file);
   assert.equal(
     (await plan(['scripts/ci/evidence/task-inputs.mjs'])).mode,
@@ -414,37 +400,32 @@ test('StrictDoc authority selects trace proof and the requirement register also 
   ]) {
     const selected = await plan([file]);
     const requirementRegister = file === 'docs/requirements/REQUIREMENT-REGISTER.sdoc';
-    const uxAuthority = UX_PROJECTION_DOCUMENTS.includes(file);
     const architectureAuthority = file.startsWith('docs/architecture/');
     const toolingAcceptance = file === 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc';
     assert.deepEqual(
       selected.tasks,
       requirementRegister
-        ? ['unit-root', 'db-contract', 'coverage', 'requirements-trace']
-        : uxAuthority
-          ? ['unit-root', 'coverage', 'requirements-trace']
-          : architectureAuthority
-            ? ['coverage', 'architecture-g5', 'requirements-trace']
-            : toolingAcceptance
-              ? ['db-contract', 'http-conformance', 'mcp-conformance', 'coverage', 'requirements-trace']
-              : file === 'scripts/strictdoc/verify.mjs'
-                ? ['coverage', 'biome-ci', 'requirements-trace']
-                : ['coverage', 'requirements-trace'],
+        ? ['db-contract', 'coverage', 'requirements-trace']
+        : architectureAuthority
+          ? ['coverage', 'architecture-g5', 'requirements-trace']
+          : toolingAcceptance
+            ? ['db-contract', 'http-conformance', 'mcp-conformance', 'coverage', 'requirements-trace']
+            : file === 'scripts/strictdoc/verify.mjs'
+              ? ['coverage', 'biome-ci', 'requirements-trace']
+              : ['coverage', 'requirements-trace'],
       file,
     );
     assert.deepEqual(
       selected.groups,
       requirementRegister
-        ? ['unit-db', 'unit-modules', 'types-tests', 'types-trace']
-        : uxAuthority
-          ? ['unit-modules', 'types-tests', 'types-trace']
-          : architectureAuthority
-            ? ['unit-architecture', 'types-tests', 'types-trace']
-            : toolingAcceptance
-              ? ['unit-db', 'types-tests', 'types-trace']
-              : file === 'scripts/strictdoc/verify.mjs'
-                ? ['biome', 'types-tests', 'types-trace']
-                : ['types-tests', 'types-trace'],
+        ? ['unit-db', 'types-tests', 'types-trace']
+        : architectureAuthority
+          ? ['unit-architecture', 'types-tests', 'types-trace']
+          : toolingAcceptance
+            ? ['unit-db', 'types-tests', 'types-trace']
+            : file === 'scripts/strictdoc/verify.mjs'
+              ? ['biome', 'types-tests', 'types-trace']
+              : ['types-tests', 'types-trace'],
       file,
     );
   }
@@ -455,9 +436,8 @@ test('selects requirements trace for test-only source changes', async () => {
     'packages/api/src/server.test.ts',
     'tests/e2e/core.acceptance.spec.ts',
     'tests/integration/mcp-acceptance.test.mjs',
-    'scripts/verification/artifacts/pages-live-ux.test.mjs',
+    'scripts/verification/artifacts/pages-live-requirements.test.mjs',
     'scripts/strictdoc/verify.browser.mjs',
-    'scripts/ux-simulator/compare/browser.mjs',
     'tests/conformance/http/discovery.test.mjs',
   ]) {
     assert.ok((await plan([file])).tasks.includes('requirements-trace'), file);
@@ -487,7 +467,7 @@ test('changes to trace inputs select the existing trace task without dropping do
     assert.ok(selection.tasks.includes('requirements-trace'), file);
     if (owner) assert.ok(selection.tasks.includes(owner), file);
   }
-  const unrelated = await plan(['docs/design/UX-SIMULATOR.md']);
+  const unrelated = await plan(['docs/design/unrelated-note.md']);
   assert.ok(!unrelated.tasks.includes('requirements-trace'));
 });
 

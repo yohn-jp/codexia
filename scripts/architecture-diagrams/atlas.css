@@ -403,8 +403,6 @@ h1 {
 .evidence-grid ul { padding-inline-start: 1.2rem; }
 .evidence-grid li + li { margin-block-start: 0.25rem; }
 .evidence-grid a { color: var(--atlas-accent); }
-#graph-state[data-state="mismatch"] { color: var(--atlas-warning); }
-#graph-state[data-state="match"] { color: var(--atlas-accent); }
 .evidence-grid code,
 .evidence-grid .screen-id {
   font: 0.72rem/1.5 ui-monospace, "SFMono-Regular", Consolas, monospace;
