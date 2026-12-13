@@ -358,8 +358,7 @@ function applyEvent(
       break;
     case "acquaintance":
       if (event.object) {
-        const a = Math.min(event.subject , event.object);
-        const b = Math.max(event.subject , event.object);
+        const [a, b] = event.subject < event.object ? [event.subject, event.object] : [event.object, event.subject];
         const key = `${a}|${b}`;
         if (!acquaintances.has(key)) acquaintances.set(key, { a, b, sinceSceneId: event.sceneId });
       }

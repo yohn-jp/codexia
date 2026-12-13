@@ -810,8 +810,9 @@ const handlers: Record<string, PersistenceHandler> = {
         if (!currentEvidence)
           failure(409, 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm a current supporting Text Anchor before confirming this assertion');
         const node =
-          typeof existing.proposition.nodeId === 'string' &&
-          (await transaction.getKnowledgeNode(projectId, existing.proposition.nodeId as KnowledgeNodeId));
+          typeof existing.proposition.nodeId === 'string'
+            ? await transaction.getKnowledgeNode(projectId, existing.proposition.nodeId as KnowledgeNodeId)
+            : undefined;
         if (node?.status !== 'confirmed' || node.deletedAt)
           failure(409, 'KNOWLEDGE_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm the Knowledge node before confirming this assertion');
       }
