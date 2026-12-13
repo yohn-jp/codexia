@@ -105,6 +105,10 @@ export const guards = {
   navigationOtherTab: ({ event }: GuardArgs) => navigationOutcomeOf(event).result === 'other-tab',
   // Outcomes of the save operation, judged against the context at the time they arrive.
   outcomeUnmatched: ({ context, event }: GuardArgs) => !sameOperation(context.operation, saveOutcomeOf(event).operation),
+  confirmedOtherTab: ({ context, event }: GuardArgs) => {
+    const output = saveOutcomeOf(event);
+    return output.kind === 'confirmed' && output.rebase?.protection === 'other-tab' && outcomeAppliesToOpenSession(context, output);
+  },
   isConfirmed: ({ event }: GuardArgs) => saveOutcomeOf(event).kind === 'confirmed',
   isConflict: ({ event }: GuardArgs) => saveOutcomeOf(event).kind === 'conflict',
   unknownForOpenDocument: ({ context, event }: GuardArgs) => {

@@ -960,3 +960,18 @@ test('an other-tab result cancels pending navigation protection before it can cl
   assert.deepEqual(selectPersistenceNavigationResult(actor.getSnapshot(), 'leave'), { state: 'blocked', reason: 'other-tab' });
   actor.stop();
 });
+
+test('a receipt reporting another tab must not start a fresh journal write for the open generation', async () => {
+  const { actor, clock, saves, protects, projection, flush, open, editProtected } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  await editProtected(docA, 2);
+  saves[0]?.result.resolve({ kind: 'confirmed', session: 'open', rebase: { generation: 2, dirty: true, protection: 'other-tab' } });
+  await flush();
+  assert.equal(protects.length, 2);
+  assert.equal(projection().protection, 'other-tab');
+  assert.equal(projection().canSaveManually, false);
+  actor.stop();
+});

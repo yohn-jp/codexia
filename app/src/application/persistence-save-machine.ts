@@ -252,6 +252,7 @@ export function createPersistenceSaveMachine(services: PersistenceSaveMachineSer
               input: ({ context }) => context.operation as PersistenceSaveOperation,
               onDone: [
                 { guard: 'outcomeUnmatched', target: 'idle' },
+                { guard: 'confirmedOtherTab', target: 'idle', actions: ['settleConfirmed', 'raiseOtherTab'] },
                 { guard: 'isConfirmed', target: 'idle', actions: 'settleConfirmed' },
                 { guard: 'isConflict', target: 'idle', actions: 'settleConflict' },
                 { guard: 'unknownForOpenDocument', target: 'unknown', actions: 'settleUnknown' },
