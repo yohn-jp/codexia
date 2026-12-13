@@ -23,7 +23,13 @@ import { backendExpectedByHost, planFromObservations } from '../preflight/observ
 import { createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
-import { CF_READ_SCOPES, CF_WRITE_SCOPES, createCloudflareSession, describeAccessPolicyConditions } from './cloudflare-session.mjs';
+import {
+  CF_READ_SCOPES,
+  CF_TOKEN_PROVISION_SCOPE,
+  CF_WRITE_SCOPES,
+  createCloudflareSession,
+  describeAccessPolicyConditions,
+} from './cloudflare-session.mjs';
 import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
 import { createDiagnostics, describeFailure, redactText, writeReport } from './diagnostics.mjs';
 import {
@@ -377,7 +383,9 @@ export async function buildDeps(
       await lazy();
       lifecycle.assertRunning();
       if (!(await cloudflareSession.isAuthenticated()))
-        await cloudflareSession.login({ scopes: [...new Set([...CF_READ_SCOPES, ...CF_WRITE_SCOPES])] });
+        await cloudflareSession.login({
+          scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...(command === 'run' ? CF_WRITE_SCOPES : [])],
+        });
       // The operator sees names and the reason for the choice; the UUID is an aid (hint), never the primary label.
       const choose = async ({ id, list, selected, title, noun, basis, empty }) => {
         const known = item => `${item.name}（ID ${item.id}）`;

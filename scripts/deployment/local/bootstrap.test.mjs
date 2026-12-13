@@ -109,6 +109,15 @@ test('plan through the canonical entry reaches the plan with a lazily-derived or
 
 test('plan asks for the observation role only and a declined token never becomes an absent-resource plan', async () => {
   const granted = fixture();
+  const scopes = [];
+  const createSession = granted.seams.createCloudflareSession;
+  granted.seams.createCloudflareSession = options => ({
+    ...createSession(options),
+    isAuthenticated: async () => false,
+    login: async options => {
+      scopes.push(...options.scopes);
+    },
+  });
   const grantedLines = [];
   try {
     assert.equal(await run(['plan', ...flags, '--service-home', granted.home], granted.seams, grantedLines), 0, grantedLines.join(''));
@@ -116,6 +125,11 @@ test('plan asks for the observation role only and a declined token never becomes
       granted.calls.filter(call => call[0] === 'issue'),
       [['issue', 'observation']],
       'plan issues no infrastructure or publication role',
+    );
+    assert.ok(scopes.includes('account_api_tokens:create'), 'plan can mint the separately approved observation token');
+    assert.ok(
+      scopes.every(scope => !scope.endsWith('.write')),
+      'plan requests no write scopes',
     );
   } finally {
     granted.cleanup();
@@ -232,12 +246,24 @@ test('a changed shared-policy condition stops before the Cloudflare change appro
 
 test('run without a grant stops at the approval with the exact grant to pass, and changes nothing', async () => {
   const f = fixture();
+  const scopes = [];
+  const createSession = f.seams.createCloudflareSession;
+  f.seams.createCloudflareSession = options => ({
+    ...createSession(options),
+    isAuthenticated: async () => false,
+    login: async options => {
+      scopes.push(...options.scopes);
+    },
+  });
   const lines = [];
   try {
     const status = await run(['run', ...flags, '--service-home', f.home], f.seams, lines);
     assert.equal(status, 2, lines.join(''));
     assert.match(lines.join(''), /--approve r4@[a-f0-9]{64}/u);
     assert.ok(!f.calls.some(call => call[0] === 'toolchain'));
+    for (const scope of ['access.write', 'access-tag.write', 'teams-connector-cloudflared.write']) {
+      assert.ok(scopes.includes(scope), `run can delegate ${scope} to the approved infrastructure token`);
+    }
   } finally {
     f.cleanup();
   }
