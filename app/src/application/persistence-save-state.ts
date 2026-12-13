@@ -81,13 +81,20 @@ export function resolvePersistenceSaveSuccess<TEvidence>(input: SaveSuccessState
           textChanges: undefined,
           remoteHead: null,
         },
-        rebase: { generation: current.generation, dirty: false, protection: 'protected' },
+        rebase: { generation: current.generation, dirty: false, protection: remainingDraft ? 'other-tab' : 'protected' },
       };
     }
+    // A superseded replay clears the operation without rebasing the remaining journal record.
+    const ownDraft =
+      remainingDraft &&
+      remainingDraft.generation === current.generation &&
+      remainingDraft.markdown === current.markdown &&
+      remainingDraft.baseRevisionId === current.baseRevisionId &&
+      remainingDraft.baseMarkdown === current.baseMarkdown;
     return {
       kind: 'apply',
       active: { ...current, document: acknowledgedDocument, revision: acknowledgedRevision, remoteHead: acknowledgedRevision },
-      rebase: { generation: current.generation, dirty: true, protection: remainingDraft ? 'protected' : 'pending' },
+      rebase: { generation: current.generation, dirty: true, protection: ownDraft ? 'protected' : remainingDraft ? 'other-tab' : 'pending' },
       conflictRevisionId: acknowledgedRevision.id,
     };
   }

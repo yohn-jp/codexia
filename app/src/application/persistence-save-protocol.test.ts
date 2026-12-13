@@ -407,3 +407,55 @@ test('replay superseded by another writer acknowledges the original receipt with
   assert.equal(result.acknowledgedRevision.markdown, laterRevision.markdown);
   assert.deepEqual(events, ['journal:bind:save-operation-1', 'api:save', 'api:read-head', 'journal:ack:save-operation-1:revision-2:false']);
 });
+
+test('a superseded replay only credits the exact recovery draft on the original base as protected', () => {
+  const current = activeState({ generation: pending.generation + 1, markdown: 'latest local text' });
+  const head = { ...revision, id: 'revision-3', markdown: 'other writer' };
+  const draft = {
+    generation: current.generation,
+    markdown: current.markdown,
+    baseRevisionId: current.baseRevisionId,
+    baseMarkdown: current.baseMarkdown,
+  };
+  for (const [remaining, expected] of [
+    [draft, 'protected'],
+    [{ ...draft, generation: draft.generation + 1 }, 'other-tab'],
+    [{ ...draft, markdown: 'another tab' }, 'other-tab'],
+    [{ ...draft, baseRevisionId: 'different' }, 'other-tab'],
+    [{ ...draft, baseMarkdown: 'unrelated' }, 'other-tab'],
+    [undefined, 'pending'],
+  ] as const) {
+    const decision = resolvePersistenceSaveSuccess({
+      current,
+      pending,
+      acknowledgedDocument: { ...document, headRevisionId: head.id } as never,
+      acknowledgedRevision: head as never,
+      replayWasSuperseded: true,
+      journalAcknowledged: true,
+      remainingDraft: remaining as never,
+    });
+    assert.equal(decision.kind, 'apply');
+    if (decision.kind !== 'apply') return;
+    assert.equal(decision.rebase.protection, expected);
+    assert.equal(decision.conflictRevisionId, head.id);
+    assert.equal(decision.active.markdown, current.markdown);
+  }
+});
+
+test('a clean superseded replay keeps another tab’s remaining record visible', () => {
+  const head = { ...revision, id: 'revision-3', markdown: 'other writer' };
+  const decision = resolvePersistenceSaveSuccess({
+    current: activeState(),
+    pending,
+    acknowledgedDocument: { ...document, headRevisionId: head.id } as never,
+    acknowledgedRevision: head as never,
+    replayWasSuperseded: true,
+    journalAcknowledged: true,
+    remainingDraft: { generation: pending.generation + 1, markdown: 'other tab' } as never,
+  });
+  assert.equal(decision.kind, 'apply');
+  if (decision.kind !== 'apply') return;
+  assert.equal(decision.active.markdown, head.markdown);
+  assert.equal(decision.rebase.dirty, false);
+  assert.equal(decision.rebase.protection, 'other-tab');
+});
