@@ -35,26 +35,26 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 87326a9e5fd0d82e4d1c606b55b10ee4
 UID: DOC-REQUIREMENTS-STRICTDOC-TRACEABILITY-仕様のownershipと1回だけの変換
-TITLE: 仕様のownershipと1回だけの変換
+TITLE: 要求の編集正本と導出
 
 [TEXT]
 MID: 65ee74b8568e17ff69ddcb3cfe46c94b
 STATEMENT: >>>
 `docs/requirements/REQUIREMENT-REGISTER.sdoc` はStrictDoc nodeの**唯一の編集正本**である。REQ-ID、要求文、採用ラベル、設計owner参照を所有する。採用状態と実装/適合の時点状態は異なり、実装候補とテスト候補の参照を適合証拠とみなさない。
 
-1. 各`REQ-*`は個別のネイティブStrictDoc nodeで管理する。変換時に最新accepted registerと各設計ownerを照合し、`REQ-UI-001`のDesktop React Web / iOS SwiftUI境界を含む現行の要求文と参照を維持した。
+1. 各`REQ-*`は個別のネイティブStrictDoc nodeで管理する。改訂時は設計の所有カノンと照合し、意味と参照を維持する。
 2. `REQ-*` の既存IDは変更・再利用しない。`O01/O02` 等の個々の検証義務もrelation可能なnodeまたは検証IDとして管理する。
 3. 同一要求をMarkdown表とStrictDoc nodeで**並行編集しない**。Requirement registerだけを編集し、HTML/JSONを生成物として扱う。
-4. ネイティブSDocへの移行では、既存要求と検証義務、状態、MID、relationを継承する。専門契約や図の所有権は領域ごとの専門モデルに残す。
+4. 正本の移動・分割では、採用済み要求と検証義務、採用判断、MID、relationを継承する。専門契約や図の所有権は領域ごとの専門モデルに残す。
 5. 生成されたHTML、matrix、JSON、ReqIFは派生物。公開済み表に誤りがあれば要求源と関連付けを直し、生成物を手編集しない。
 
-**Authoring形式:** 固定版 StrictDoc 0.32.1 と共有 Grammar `codexia.sgra` を使う。Grammar は `REQUIREMENT`、`OBLIGATION`、`TEST` の既存属性と関係を定義する。CI は同一 source から標準 HTML/JSON を2回生成し、HTML の検索タイムスタンプと、StrictDoc 検索インデックスの key 順および集合の列挙順だけを正規化する。両出力で MID、集合の要素とその他の内容を比較する。
+**Authoring形式:** `scripts/strictdoc/requirements.in` と対応するlockfileに固定したStrictDoc、および共有Grammar `codexia.sgra` を使う。Grammar は `REQUIREMENT`、`OBLIGATION`、`TEST` の既存属性と関係を定義する。CI は同一 source から標準 HTML/JSON を2回生成し、HTML の検索タイムスタンプと、StrictDoc 検索インデックスの key 順および集合の列挙順だけを正規化する。両出力で MID、集合の要素とその他の内容を比較する。
 
 TEST nodeには、`Execution scope`として`TRACE_NODE`、`TRACE_BROWSER`、`PRODUCT`のいずれかを記録する。テスト実装のネイティブ登録には、安定したTEST-IDを文字列リテラルの`[TEST-ID]` prefixとして置く。AST discoveryは登録からID、source path、行、表示名を導出する。複数の独立したTEST-IDを一つのテストケースが検証する場合は、登録タイトルの先頭に異なるID prefixを連続して置き、各IDを同じsource registrationへ結ぶ。Requirement RegisterのTEST nodeには`Case name`や`File` relationを複製せず、source位置を手入力しない。
 
 AST discoveryは静的な登録を列挙し、実行結果とは別の情報として扱う。discovery対象のテストsourceを変更したPRは既存の`requirements-trace` taskを選択する。テストをStrictDoc trace taskの実行対象から移動しても、登録に付いたExecution scopeからsource fileを再発見して同じsuiteへ含める。`TRACE_NODE`と`TRACE_BROWSER`はStrictDoc trace taskで実行し、`PRODUCT`は通常の製品検証taskで実行する。trace taskで実行しない`PRODUCT`の結果を`NOT_RUN`から昇格しない。
 
-現在の要求nodeは`REQUIREMENT-REGISTER.sdoc`に記録し、StrictDoc grammarとJSON exportをCIで検査する。以下は簡略化した構造例:
+要求nodeは`REQUIREMENT-REGISTER.sdoc`に記録し、StrictDoc grammarとJSON exportをCIで検査する。以下は簡略化した構造例:
 
 ~~~strictdoc
 [REQUIREMENT]
@@ -63,7 +63,7 @@ DECISION_STATUS: ACCEPTED
 STATEMENT: 全ての作品本文・Revision等の永続正本はPostgreSQLとする。
 ~~~
 
-現行の要求登録簿は`Decision status = ACCEPTED`のみを採用ラベルとして保持し、ID一意性を検証する。`Conformance status`・`Applicability`・`Exact-run reference`は登録簿で手入力せず、Traceabilityの生成ビューで観測として分類する。実際の要求本文と受入条件は各nodeおよびowner文書が所有する。
+要求登録簿は`Decision status = ACCEPTED`のみを採用ラベルとして保持し、ID一意性を検証する。`Conformance status`・`Applicability`・`Exact-run reference`は登録簿で手入力せず、Traceabilityの生成ビューで観測として分類する。実際の要求本文と受入条件は各nodeおよびowner文書が所有する。
 <<<
 
 [[/SECTION]]
@@ -100,7 +100,7 @@ TITLE: 状態と証拠
 [TEXT]
 MID: 94eb78a0e6369518f9fca43f68af6541
 STATEMENT: >>>
-要求の採用判断と実装・検証の観測状態は別の正本で管理する。現行の要求登録簿は`DECISION_STATUS: ACCEPTED`だけを持つ。`PROPOSED`はIssue、`RETIRED`はGit履歴・終了Issue/PRが所有する。採用済みの将来契約も`ACCEPTED`であり、`CURRENT`/`FUTURE_TARGET`をカノンの時点ラベルとしない。
+要求の採用判断と実装・検証の観測状態は別の正本で管理する。要求登録簿は`DECISION_STATUS: ACCEPTED`だけを持つ。`PROPOSED`はIssue、`RETIRED`はGit履歴・終了Issue/PRが所有する。採用済みの将来契約も`ACCEPTED`であり、`CURRENT`/`FUTURE_TARGET`をカノンの時点ラベルとしない。
 
 - **追跡対応:** `UNMAPPED`、`PARTIAL`、`BLOCKED`、`MAPPED_UNVERIFIED`は登録済みrelationとソースから導出する。実装完了や意味的適合を意味しない。
 - **製品適合:** `VERIFIED`、`DEVIATION`、`NOT_APPLICABLE`には対象ソース・環境・義務・実行根拠が必要である。設計正本の静的属性から導出しない。

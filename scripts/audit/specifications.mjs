@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { decoratePage } from '../pages-ui/navigation.mjs';
 import { isNativeSpecification, isDesignProjectionModel } from '../ci/evidence/task-inputs.mjs';
 import { BROWSER_SHARDS, VERIFICATION_GROUPS } from '../ci/impact/contract.mjs';
+import { readStrictDocToolchain } from '../strictdoc/toolchain.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const esc = value => String(value).replace(/[&<>"']/gu, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -48,7 +49,7 @@ function publicExactRuns(items, testIds, execution, caseById) {
   });
 }
 
-const TRACE_INPUTS = ['docs/architecture/DOCUMENTATION-AUTHORITY.sdoc', 'docs/architecture/MCP-V2-MIGRATION.sdoc', 'docs/architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc', 'docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc', 'docs/requirements/REQUIREMENTS-GOVERNANCE.sdoc', 'docs/requirements/REQUIREMENT-REGISTER.sdoc', 'docs/requirements/STRICTDOC-TRACEABILITY.sdoc', 'docs/requirements/codexia.sgra', 'docs/verification/TRACEABILITY-REGISTER.sdoc', 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc', 'scripts/strictdoc/strictdoc_config.py', 'scripts/strictdoc/surface-inventory.json', 'scripts/strictdoc/requirements.lock.txt', 'scripts/strictdoc/verify.mjs', 'scripts/strictdoc/test-sources.mjs', 'scripts/strictdoc/test-source-path.mjs', 'scripts/strictdoc/ansible-source-graph.mjs', 'scripts/strictdoc/obligation-trace.mjs', 'scripts/strictdoc/reverse-trace.mjs', 'scripts/strictdoc/case-results.mjs', 'scripts/ci/evidence/trace-receipt.mjs', 'scripts/ci/evidence/download-artifacts.mjs', 'scripts/ci/browser/coverage-reporter.mjs', 'scripts/ci/browser/shards.mjs', 'scripts/ci/impact/contract.mjs', 'scripts/audit/specifications.mjs', 'scripts/audit/traceability.css', 'scripts/audit/traceability-ui.js', 'scripts/pages-ui/navigation.mjs', 'scripts/pages-ui/navigation.css', 'scripts/pages-ui/navigation.js'];
+const TRACE_INPUTS = ['docs/architecture/DOCUMENTATION-AUTHORITY.sdoc', 'docs/architecture/MCP-V2-MIGRATION.sdoc', 'docs/architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc', 'docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc', 'docs/requirements/REQUIREMENTS-GOVERNANCE.sdoc', 'docs/requirements/REQUIREMENT-REGISTER.sdoc', 'docs/requirements/STRICTDOC-TRACEABILITY.sdoc', 'docs/requirements/codexia.sgra', 'docs/verification/TRACEABILITY-REGISTER.sdoc', 'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc', 'scripts/strictdoc/strictdoc_config.py', 'scripts/strictdoc/surface-inventory.json', 'scripts/strictdoc/requirements.lock.txt', 'scripts/strictdoc/toolchain.mjs', 'scripts/strictdoc/verify.mjs', 'scripts/strictdoc/test-sources.mjs', 'scripts/strictdoc/test-source-path.mjs', 'scripts/strictdoc/ansible-source-graph.mjs', 'scripts/strictdoc/obligation-trace.mjs', 'scripts/strictdoc/reverse-trace.mjs', 'scripts/strictdoc/case-results.mjs', 'scripts/ci/evidence/trace-receipt.mjs', 'scripts/ci/evidence/download-artifacts.mjs', 'scripts/ci/browser/coverage-reporter.mjs', 'scripts/ci/browser/shards.mjs', 'scripts/ci/impact/contract.mjs', 'scripts/audit/specifications.mjs', 'scripts/audit/traceability.css', 'scripts/audit/traceability-ui.js', 'scripts/pages-ui/navigation.mjs', 'scripts/pages-ui/navigation.css', 'scripts/pages-ui/navigation.js'];
 const TRACE_REPOSITORY = 'yohn-jp/codexia';
 const AREA_LABELS = { API: 'API', AUTH: '認証', CORE: 'Core', DATA: 'DB', EXT: '外部IF・IaC', MCP: 'MCP', OPS: 'デプロイ・運用', QUAL: '品質', TRACE: '追跡基盤', UI: 'Desktop UI', IOS: 'Native iOS', OTHER: 'その他' };
 const SURFACE_AREA_LABELS = { ...AREA_LABELS, EXT: 'IaC', EXTIF: 'External IF' };
@@ -517,8 +518,7 @@ export function packSpecifications(site, output, sourceSha, receipt = { status: 
   assert.ok(report.source?.sourceSha === sourceSha && report.source.worktreeClean === true, 'StrictDoc source must match clean checkout');
   assert.equal(report.source.documentScope, 'public', 'Pages requires the public StrictDoc export');
   assert.equal(report.source.registerPath, 'docs/requirements/REQUIREMENT-REGISTER.sdoc');
-  assert.equal(report.toolchain?.strictdocVersion, '0.32.1');
-  assert.equal(report.toolchain.requirementsLockSha256, hash(readFileSync('scripts/strictdoc/requirements.lock.txt')), 'StrictDoc lock mismatch');
+  assert.deepEqual(report.toolchain, readStrictDocToolchain(), 'StrictDoc toolchain lock mismatch');
   assert.equal(report.traceability?.TRC01?.status, 'LOCAL_PASS');
   assert.equal(report.traceability?.TRC02?.status, 'LOCAL_PASS');
   assert.equal(report.traceability?.TRC07?.staticStaging, 'PASSED');
@@ -581,9 +581,8 @@ export function verifySpecifications(site, sourceSha) {
   assert.equal(manifest.verifyObservation?.sourceSha, sourceSha, 'Verify observation source mismatch');
   assert.deepEqual(trace.verifyObservation, manifest.verifyObservation, 'Verify observation differs from public trace JSON');
   assert.deepEqual(trace.qualificationGates, manifest.qualificationGates, 'Qualification gate projection differs from public trace JSON');
-  assert.equal(manifest.generator?.strictdocVersion, '0.32.1');
+  assert.deepEqual(manifest.generator, readStrictDocToolchain(), 'Requirements toolchain lock mismatch');
   assert.deepEqual(manifest.inputContracts, traceInputDigests(), 'Requirements input digest mismatch');
-  assert.equal(manifest.generator.requirementsLockSha256, hash(readFileSync('scripts/strictdoc/requirements.lock.txt')), 'Requirements lock mismatch');
   const actual = files(root).filter(name => name !== 'manifest.json');
   assert.deepEqual(actual, manifest.outputs.map(x => x.name), 'Requirements output inventory mismatch');
   for (const item of manifest.outputs) { const data = readFileSync(join(root, item.name)); assert.equal(data.length, item.bytes, 'Requirements size mismatch'); assert.equal(hash(data), item.sha256, 'Requirements digest mismatch'); }
