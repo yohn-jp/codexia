@@ -85,6 +85,12 @@ MID: 25983b601458e36d76878c7272617fa9
 STATEMENT: >>>
 公開HTTP操作の method/path、`operationId`、入力・応答DTO、状態コードとワイヤ形式は [TypeSpec正本](https://github.com/yohn-jp/codexia/tree/main/packages/http-contract/src) が唯一の定義元である。操作ごとの生成OpenAPIと利用可能なClientは同じTypeSpecから導出し、手書きの操作一覧・版・実装状況表を第二正本として保守しない。
 
+**採用済みの契約収束義務:** 個別のDTO定義はTypeSpecのみが所有するが、受入すべき振る舞いは次のとおり。
+- `jobs_list_get`、`project_modules_get`、`project_contributions_get`、`project_history_get`、`auth_list_consents_get`、`api_version_get`、`api_browser_version_get` は、実APIが返す承認済みの200応答形状と生成Validator・Serializer・クライアントを一致させる。乖離の注記を正常な公開契約の代替にしない。
+- `persistence_documents_post` は親Documentの非存在で404 `PERSISTENCE_NOT_FOUND` を返し、部分書込みを禁止する。`persistence_nodes_get` は`nodes`、`nextCursor`、`projectVersion`、1〜100の`limit`を持つ版付きbrowse応答を返す。
+- `health_ready_get` のsetup専用応答は`ReadinessResponse`に従う。公開shareの404は`ApiError`に適合する。ChangeSetとreview feedの公開応答は対応する厳格DTOを使用する。
+- 到達不能な旧応答は公開しない（`project_apply_post`・`project_scratch_post`の200、`persistence_anchor_mentions_post`の201、`project_approvals_post`のJSON 200、Backup activate/disableの412とrunsの429）。旧形式の互換応答を追加しない。
+
 許可主体とURL／methodの認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, 認可境界]、操作の業務的意味・競合・冪等性・復旧は本書と各領域の設計契約、ハンドラー・試験への追跡および適合観測は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡契約] が所有する。未実装・未検証・修正対象をカノン内の一覧に転記せずIssueとCI／PRで追跡する。
 <<<
 
@@ -277,7 +283,7 @@ STATEMENT: >>>
    `pnpm --filter @codexia/app generate:http` と `pnpm --filter @codexia/app check-generated:http` でDesktop Webの生成クライアントとoperation照合を更新・検査する。
    iOS の API 生成契約への影響も確認する。Native iOS 開発と IPA CI の凍結はそのまま適用する。
 4. 廃止予定を告知する場合はTypeSpecに廃止予定を記載する。互換性を壊す削除や変更は、利用者の移行とAPI epochの切替を規定する互換手順で扱う。
-5. 互換性を壊す変更は API epoch を 1 進める場合に限り認める。epoch が基準と同一の破壊的変更、epoch の後退、2 以上の前進は拒否する。oasdiff は基準コミットから動的に生成して実行し、結果を保存する。固定の基準 SHA、承認済み `ERR` の fingerprint 一覧、旧 schema の併存は持たない。比較元は変更のbase commitからTypeSpecと固定生成器で再生成し、`oasdiff breaking --format json --allow-external-refs=false --fail-on ERR` で候補との差異を判定する。epochが据置ならERRを拒否し、変更時は正確に1段階だけ進める。結果はPRに保存し、カノンへ特定SHAやERRの一覧を写さない。
+5. 互換性を壊す変更は API epoch を 1 進める場合に限り認める。epoch が基準と同一の破壊的変更、epoch の後退、2 以上の前進は拒否する。oasdiff は基準コミットから動的に生成して実行し、結果を保存する。固定の基準 SHA、承認済み `ERR` の fingerprint 一覧、旧 schema の併存は持たない。比較元は変更のbase commitからTypeSpecと固定生成器で再生成し、`oasdiff breaking --flatten-allof --format json --allow-external-refs=false --fail-on ERR` で候補との差異を判定する。epochが据置ならERRを拒否し、変更時は正確に1段階だけ進める。結果はPRに保存し、カノンへ特定SHAやERRの一覧を写さない。
 <<<
 
 [[/SECTION]]

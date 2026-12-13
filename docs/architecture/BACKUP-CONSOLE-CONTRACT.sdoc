@@ -126,6 +126,10 @@ STATEMENT: >>>
 | BKC-010 | `GET /api/console/backups/recovery` | 200。restore drillの最終成功・対象と不足条件。実復旧のOPERATOR手順への導線のみ | Webからの本番復元、age private keyダウンロード、VM操作不可 |
 
 **共通DTO・エラー:** `requestId`/Idempotency-Key、`revision`/If-Match、明示的な`status`と`phase`、`reasonCode`、`observedAt`。資格・endpoint/バケット詳細のログ/応答は安全なマスキングを適用。401未認証、403権限不足、404存在隠蔽、409稼働状態不整合、412 revision、422妥当性、429頻度、503 executor/DB/S3停止を区分。タイムアウト/応答不明時は`requestId`による再取得を必須とし、二重実行しない。API operationの詳細wire Schemaは [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] と将来のTypeSpecが所有する。BKC-IDは安定した要求識別子であり、任意のHTTP handler名に依存しない。
+
+**Backup Consoleの採用済み受付条件:** `probes`は`revision`、`activate`は`revision`・`probeId`・`confirmed: true`、`disable`は`revision`・`confirmed: true`、手動`runs`は`maintenanceWindowId`・`confirmed: true`を必須とする。4つのPOSTはすべて`Idempotency-Key`を必須とし、英数字・`_`・`-`の16〜128文字に限定する。`revision`は1〜2147483647の整数、`probeId`はUUID、`maintenanceWindowId`は英数字・`_`・`-`の1〜64文字とする。未知のJSON本文フィールドを422で拒否し、同一キーと同一入力は同じ受付結果、異なる入力は拒否する。公開TypeSpec/OpenAPIの必須条件は、この実行時の受付と一致しなければならない。
+
+**公開認証契約:** Consoleの11操作はすべて`OwnerSessionCookie`を使用し、Bearerを認証宣言として継承しない。誤った認証方式を示す`x-codexia-security-deviation`等の注記を残さず、生成OpenAPIと公開API参照画面も同じowner session契約を示す。
 <<<
 
 [[/SECTION]]
