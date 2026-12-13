@@ -44,7 +44,8 @@ jobs:
           echo "CODEXIA_AUDIT_TOOL_DIR=$GITHUB_WORKSPACE/scripts/audit/ci-tools" >> "$GITHUB_ENV"
       - name: Test Pages generators, analysis and component interactions
         run: |
-          node --test scripts/audit/*.test.mjs scripts/ci/dashboard/*.test.mjs \
+          # The independent specification producer runs specifications.test.mjs through StrictDoc.
+          node --test 'scripts/audit/!(specifications).test.mjs' scripts/ci/dashboard/*.test.mjs \
             scripts/architecture-diagrams/*.test.mjs scripts/pages-ui/*.test.mjs \
             scripts/code-scanning-pages/*.test.mjs
       - name: Restore previous verified HEAD exports

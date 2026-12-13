@@ -225,6 +225,10 @@ function taskEnvironment(task, group, runtime) {
       CODEXIA_STRICTDOC_PUBLIC: '1',
       PYTHON_VERSION: '3.12',
       PLAYWRIGHT_BROWSER: 'chromium',
+      CODEXIA_PLAYWRIGHT_IMAGE_DIGEST: CHROMIUM_SQUASHFS.sourceImageDigest,
+      PLAYWRIGHT_BROWSERS_PATH: '<verified-squashfs-mount>',
+      CODEXIA_CHROMIUM_SQUASHFS_SHA256: CHROMIUM_SQUASHFS.sha256,
+      CODEXIA_CHROMIUM_SQUASHFS_REFERENCE: CHROMIUM_SQUASHFS.reference,
     });
   if (group.startsWith('unit-'))
     Object.assign(env, {
@@ -294,6 +298,8 @@ function taskProducerRecipe(task, swiftToolchain, postgresImage) {
   if (taskUsesPostgresFixture(task)) external.push(postgresImage);
   if (task.startsWith('browser-'))
     external.push(browserRuntimeRequirements(group).imageDigest, `${CHROMIUM_SQUASHFS.reference}#sha256=${CHROMIUM_SQUASHFS.sha256}`);
+  if (task === 'requirements-trace')
+    external.push(CHROMIUM_SQUASHFS.sourceImageDigest, `${CHROMIUM_SQUASHFS.reference}#sha256=${CHROMIUM_SQUASHFS.sha256}`);
   if (task === 'http-conformance') external.push('python:3.12', 'tests/conformance/http/requirements.lock.txt');
   if (task === 'mcp-conformance') external.push('tests/conformance/mcp/pnpm-lock.yaml');
   if (task === 'biome-ci') external.push('@biomejs/biome@2.6.8');

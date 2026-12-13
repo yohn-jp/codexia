@@ -128,6 +128,8 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   '.github/workflows/ansible-host.yml',
   '.github/workflows/backend-deployment-handoff.yml',
   '.github/workflows/deployment-config.yml',
+  '.github/workflows/apt-publish.yml',
+  '.github/workflows/bootstrap-package-release.yml',
   '.github/workflows/bootstrap-release.yml',
   'scripts/release/bootstrap/assemble-release.mjs',
   'scripts/release/bootstrap/resolve-certificate.mjs',
