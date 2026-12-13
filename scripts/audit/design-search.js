@@ -21,7 +21,8 @@ if (search) {
 }
 
 document.addEventListener('keydown', event => {
-  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.defaultPrevented || event.isComposing || event.key !== '/' || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+    return;
   const target = event.target;
   if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return;
   const input = document.querySelector('#design-search .pagefind-ui__search-input');
