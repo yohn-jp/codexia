@@ -130,7 +130,7 @@ export class BackupConsoleControl {
       await client.query(
         `INSERT INTO codexia_backup.runs (id, request_id, kind, revision, source_sha, image_digest, candidate_source_sha, candidate_image_digest, state, phase)
          VALUES ($1, $2, 'deploy', $3, $4, $5, $6, $7, 'RUNNING', 'admission')`,
-        [runId, 'deploy:' + runId, revision.revision, sourceSha, imageDigest, candidateSha, candidateDigest],
+        [runId, `deploy:${runId}`, revision.revision, sourceSha, imageDigest, candidateSha, candidateDigest],
       );
       await client.query('COMMIT');
       return runId;
@@ -212,7 +212,7 @@ export class BackupConsoleControl {
         `SELECT revision, state, reason_code, source_sha, manifest_sha256, evidence FROM codexia_backup.runs WHERE id = $1 AND ${kindClause}`,
         [runId],
       );
-      if (!run || !run.revision || !run.source_sha) throw new Error('Backup run is not eligible to finish');
+      if (!run?.revision || !run.source_sha) throw new Error('Backup run is not eligible to finish');
       if (run.reason_code === restoredBackupUnknownReason) throw new Error('Restored run needs independent reconciliation');
       if (
         run.manifest_sha256 === expectedManifestSha &&
@@ -323,7 +323,7 @@ export class BackupConsoleControl {
         killSignal: 'SIGKILL',
         env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
       });
-      return stdout === manifestSha || stdout === manifestSha + '\n';
+      return stdout === manifestSha || stdout === `${manifestSha}\n`;
     } catch {
       return false;
     }
@@ -760,7 +760,7 @@ async function main(argv: string[]) {
       // not rewritten here: recovery must attach a validated receipt or remain visibly unknown.
       await pool.query("SELECT 1 FROM codexia_backup.runs WHERE state = 'UNKNOWN' LIMIT 1");
     } else throw new Error('Unsupported backup control command');
-    if (output) process.stdout.write(output + '\n');
+    if (output) process.stdout.write(`${output}\n`);
   } finally {
     await pool.end();
   }

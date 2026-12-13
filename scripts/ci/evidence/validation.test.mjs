@@ -108,10 +108,10 @@ test('certification maps profile-prefixed jobs to logical evidence names and acc
   const { plan, jobs, reports } = fixture('push');
   const prefixed = jobs.map(job => {
     if (job.name === 'build-core' || job.name.startsWith('browser-core-')) {
-      return { ...job, name: 'profile-core / ' + job.name };
+      return { ...job, name: `profile-core / ${job.name}` };
     }
     if (job.name === 'build-full' || job.name.startsWith('browser-full-')) {
-      return { ...job, name: 'profile-full / ' + job.name };
+      return { ...job, name: `profile-full / ${job.name}` };
     }
     return job;
   });

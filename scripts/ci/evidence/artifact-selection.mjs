@@ -110,9 +110,9 @@ export async function resolveProducerJobAttempts(jobs, run, listAttemptJobs, pro
           old.started_at === job.started_at &&
           old.completed_at === job.completed_at,
       );
-      assert.ok(matches.length <= 1, 'Ambiguous producer execution window: ' + job.name);
+      assert.ok(matches.length <= 1, `Ambiguous producer execution window: ${job.name}`);
       if (matches.length === 1 && !windows.has(job.name)) {
-        assert.equal(matches[0].run_attempt, attempt, 'Producer attempt history mismatch: ' + job.name);
+        assert.equal(matches[0].run_attempt, attempt, `Producer attempt history mismatch: ${job.name}`);
         windows.set(job.name, attempt);
       }
     }
@@ -120,7 +120,7 @@ export async function resolveProducerJobAttempts(jobs, run, listAttemptJobs, pro
   return jobs.map(job => {
     if (!successful.includes(job)) return job;
     const attempt = windows.get(job.name);
-    assert.ok(attempt, 'Producer execution history unavailable: ' + job.name);
+    assert.ok(attempt, `Producer execution history unavailable: ${job.name}`);
     return { ...job, run_attempt: attempt };
   });
 }

@@ -9,7 +9,6 @@ import {
   expectServerSaved,
   expectServerSaveFailure,
   manuscriptEditor,
-  openRevisionHistory,
   replaceManuscript,
 } from './postgres-fixture';
 
@@ -692,7 +691,6 @@ test('narrow Desktop keeps the manuscript internally scrollable while shell and 
   await page.setViewportSize({ width: 320, height: 760 });
   const fixture = await openFixtureScene(page, authorizeAuthor);
 
-  const workspace = page.locator('.st-workspace');
   const toolbar = workspaceToolbar(page);
   const editor = manuscriptEditor(page);
   const manuscript = Array.from(

@@ -40,7 +40,7 @@ test('snapshot maintenance checks the format and PostgreSQL text representation 
     let sourceVersion: number | null = null;
     const invalidSettings = [
       { externalEnabled: [] },
-      { externalEnabled: {}, notes: [{ label: 'before' + String.fromCharCode(0) + 'after' }] },
+      { externalEnabled: {}, notes: [{ label: `before${String.fromCharCode(0)}after` }] },
       { externalEnabled: { [String.fromCharCode(0xd800)]: true } },
     ];
     for (const settings of invalidSettings) {

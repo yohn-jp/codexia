@@ -215,8 +215,8 @@ test('shell fixture publishes recent diagnostic lines with credentials redacted'
     'token=opaque-token-value',
     'candidate exited before becoming ready',
   ];
-  await writeFile(original, entries.join('\n') + '\n');
-  const result = spawnSync('bash', ['-c', redactLog + '\nredact_log "$1" "$2"', '--', original, visible], { encoding: 'utf8' });
+  await writeFile(original, `${entries.join('\n')}\n`);
+  const result = spawnSync('bash', ['-c', `${redactLog}\nredact_log "$1" "$2"`, '--', original, visible], { encoding: 'utf8' });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   const output = await readFile(visible, 'utf8');
@@ -251,8 +251,8 @@ test('app lifecycle CI is isolated, path limited, manually runnable, and has no 
   for (const scenario of scenarios) {
     assert.match(scenario, /^[a-z][a-z0-9-]*$/u);
     assert.ok(
-      fixtureSource.split('\n').some(line => line.trim() === scenario + ')'),
-      'Every selected scenario must have a real executable lifecycle branch: ' + scenario,
+      fixtureSource.split('\n').some(line => line.trim() === `${scenario})`),
+      `Every selected scenario must have a real executable lifecycle branch: ${scenario}`,
     );
   }
   assert.match(fixtureSource, /Unknown lifecycle scenario/u, 'Unknown scenarios must fail closed');
@@ -338,7 +338,7 @@ test('real app and Better Auth transitions execute independently and missing sta
   const authShell = readFileSync(new URL('../../../deploy/ansible/test-push-auth-lifecycle.sh', import.meta.url), 'utf8');
   assert.match(
     authShell,
-    /if \[\[ "\$\{1:-auth\}" == app \]\]; then\n    run_application_lifecycle/u,
+    /if \[\[ "\$\{1:-auth\}" == app \]\]; then\n {4}run_application_lifecycle/u,
     'only the app scenario should run generic application transitions',
   );
   assert.match(
@@ -511,12 +511,12 @@ test('interrupted Backup API attachment restores its prior publication before sa
   const intent = join(state, 'deploy-transaction.json');
   const release = join(state, 'deployed-release.json');
   const gate = join(state, 'fixture-gate');
-  const image = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'a'.repeat(64);
+  const image = `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}`;
   const lifecycle = new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url).pathname;
   await Promise.all([state, bin, quadlet, auth, backup].map(path => mkdir(path, { recursive: true })));
   const settings = 'fixture auth settings';
   const hash = createHash('sha256').update(settings).digest('hex');
-  const authFile = join(auth, 'runtime-' + hash + '.env');
+  const authFile = join(auth, `runtime-${hash}.env`);
   const target = { repository: 'yohn-jp/codexia', repositoryId: 1, ownerId: 2 };
   const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'c'.repeat(40) };
   const releaseRecord = JSON.stringify({
@@ -612,7 +612,7 @@ switch (basename(process.argv[1])) {
     spawnSync(process.execPath, [lifecycle, ...args], {
       encoding: 'utf8',
       env: {
-        PATH: bin + ':' + process.env.PATH,
+        PATH: `${bin}:${process.env.PATH}`,
         HOME: home,
         CODEXIA_TARGET_REPOSITORY: target.repository,
         CODEXIA_TARGET_REPOSITORY_ID: '1',
@@ -801,7 +801,7 @@ test('only the newest strictly earlier release matching API and storage metadata
       ...overrides,
     };
     return {
-      tag_name: 'backend-v' + version,
+      tag_name: `backend-v${version}`,
       draft: false,
       prerelease: false,
       body: ['```json', JSON.stringify(metadata), '```'].join('\n'),
@@ -821,7 +821,7 @@ test('only the newest strictly earlier release matching API and storage metadata
 });
 
 test('published transitions require an upwards version and matching certified database and API identities', () => {
-  const head = { version: '1.0.101', profile: 'full', apiEpoch: 2, persistenceFormat: 3, migrationFingerprint: 'sha256:' + 'a'.repeat(64) };
+  const head = { version: '1.0.101', profile: 'full', apiEpoch: 2, persistenceFormat: 3, migrationFingerprint: `sha256:${'a'.repeat(64)}` };
   const prior = { ...head, version: '1.0.100' };
   assert.deepEqual(selectLifecycleTransition(head, prior), { from: 'prior', to: 'head', kind: 'published-upgrade' });
   assert.deepEqual(selectLifecycleTransition(head), { from: 'head', to: 'app-update', kind: 'test-only-digest' });
@@ -831,7 +831,7 @@ test('published transitions require an upwards version and matching certified da
     { profile: 'core' },
     { apiEpoch: 3 },
     { persistenceFormat: 4 },
-    { migrationFingerprint: 'sha256:' + 'b'.repeat(64) },
+    { migrationFingerprint: `sha256:${'b'.repeat(64)}` },
   ]) {
     assert.throws(() => selectLifecycleTransition(head, { ...prior, ...mismatch }), /compatible database and API/u);
   }
@@ -880,7 +880,7 @@ test('image selection binds the exact-source Full artifact and verified publicat
   assert.match(fixture, /codexia-api-gate status\)" == open/u);
   assert.match(
     fixture,
-    /http:\/\/127\.0\.0\.1:18080\/health\/ready[^\n]+\n  assert_fixture_management_continues/u,
+    /http:\/\/127\.0\.0\.1:18080\/health\/ready[^\n]+\n {2}assert_fixture_management_continues/u,
     'observed product readiness must use the publication socket alongside management continuity',
   );
   // Runtime writer replacement is proven by runtime-continuity.test.mjs, not shell text.

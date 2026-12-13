@@ -16,9 +16,9 @@ for (const [size, expectedBox] of [
   [48, '256'],
   [1024, '256'],
 ]) {
-  test('optical ' + size + 'px has authoritative viewBox and native size', () => {
+  test(`optical ${size}px has authoritative viewBox and native size`, () => {
     const out = renderIcon({ size, accessible: false });
-    assert.match(out, new RegExp('width="' + size + '" height="' + size + '" viewBox="0 0 ' + expectedBox + ' ' + expectedBox + '"'));
+    assert.match(out, new RegExp(`width="${size}" height="${size}" viewBox="0 0 ${expectedBox} ${expectedBox}"`));
     assert.ok(!/<(?:image|foreignObject|script)\b/i.test(out));
     assert.ok(!/(?:^|[\s"'=])https?:\/\/(?!www\.w3\.org\/2000\/svg(?:[\s"'<>]|$))[^\s"'<>]+/i.test(out));
   });
@@ -59,13 +59,13 @@ test('light and monochrome preserve geometry and accessible title', () => {
 
 test('checked-in favicon matches the canonical JS source byte-for-byte', async () => {
   const actual = await readFile(resolve(root, 'app/public/favicon.svg'), 'utf8');
-  assert.equal(actual, renderIcon({ size: 16, id: 'codexia-favicon' }) + '\n');
+  assert.equal(actual, `${renderIcon({ size: 16, id: 'codexia-favicon' })}\n`);
 });
 
 test('checked-in optical SVGs are deterministic', async () => {
   for (const size of [24, 32, 64, 180, 512, 1024]) {
-    const actual = await readFile(resolve(root, 'app/public/icons/codexia-' + size + '.svg'), 'utf8');
-    assert.equal(actual, renderIcon({ size, id: 'codexia-' + size }) + '\n');
+    const actual = await readFile(resolve(root, `app/public/icons/codexia-${size}.svg`), 'utf8');
+    assert.equal(actual, `${renderIcon({ size, id: `codexia-${size}` })}\n`);
   }
 });
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { get as httpGet, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -19,22 +19,15 @@ import type {
   ValueSchema,
 } from '@codexia/contracts';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
-import { ModuleRuntime, type ModuleRuntimeOptions } from '@codexia/module-runtime';
-import type {
-  ChangeSetApplicationResult,
-  ChangeSetId,
-  ChangeSetResult,
-  JsonObject,
-  Persistence,
-  PersistenceReader,
-} from '@codexia/persistence-contracts';
+import { ModuleRuntime } from '@codexia/module-runtime';
+import type { ChangeSetApplicationResult, ChangeSetId, ChangeSetResult, JsonObject } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { fromNodeHeaders } from 'better-auth/node';
 import { Pool } from 'pg';
 import { httpContract } from './http-contract.js';
 import { JobHistoryError, JobHistoryStore, type WorkerJobLifecycle } from './job-history-store.js';
 import type { createOAuthMcpAuthenticator } from './oauth-mcp.js';
-import { type ApiServerOptions, createServer, start } from './server.js';
+import { type ApiServerOptions, createServer } from './server.js';
 
 const ACCESS_TOKEN = 'test-access-token-which-is-longer-than-32-characters';
 const SNAPSHOT: SnapshotId = { projectId: 'project-1', projectVersion: 1 };
@@ -120,38 +113,6 @@ async function nativeProject(t: { after(callback: () => Promise<void>): void }, 
   const store = new CoreStore({ persistence });
   const project = await store.createProject({ title: `${title} ${randomUUID()}` });
   return { persistence, store, project };
-}
-
-function instrumentPersistence(
-  persistence: Persistence,
-  hooks: { beforeProjectRead?: () => Promise<void>; onProjectRead?: () => void } = {},
-): Persistence {
-  return new Proxy(persistence, {
-    get(target, property, receiver) {
-      if (property === 'read') {
-        return <T>(work: (reader: PersistenceReader) => Promise<T>): Promise<T> =>
-          target.read(reader =>
-            work(
-              new Proxy(reader, {
-                get(readerTarget, readerProperty, readerReceiver) {
-                  if (readerProperty === 'getProject') {
-                    return async (...args: Parameters<PersistenceReader['getProject']>) => {
-                      await hooks.beforeProjectRead?.();
-                      hooks.onProjectRead?.();
-                      return readerTarget.getProject(...args);
-                    };
-                  }
-                  const value = Reflect.get(readerTarget, readerProperty, readerReceiver);
-                  return typeof value === 'function' ? value.bind(readerTarget) : value;
-                },
-              }),
-            ),
-          );
-      }
-      const value = Reflect.get(target, property, receiver);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
 }
 
 const TEST_PROJECT = {

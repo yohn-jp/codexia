@@ -12,14 +12,14 @@ test('model acceptance fixture seeds more than one bounded operation into Postgr
       'meta/scriptorium/modules/semantic/settings.json': JSON.stringify({ schemaVersion: 1, rerankerEnabled: false }),
     };
     for (let i = 0; i < 130; i++) {
-      const manuscript = 'manuscript/v1/c1/sc-' + i + '.md';
-      files['plot/volumes/v1/chapters/c1/scenes/sc-' + i + '.yaml'] = JSON.stringify({
-        id: 'sc-' + i,
-        title: 'Scene ' + i,
+      const manuscript = `manuscript/v1/c1/sc-${i}.md`;
+      files[`plot/volumes/v1/chapters/c1/scenes/sc-${i}.yaml`] = JSON.stringify({
+        id: `sc-${i}`,
+        title: `Scene ${i}`,
         order: i + 1,
         manuscript,
       });
-      files[manuscript] = '本文 ' + i + '\n';
+      files[manuscript] = `本文 ${i}\n`;
     }
     await seedModelFixture(fixture.store, fixture.project.id, files);
     const current = await fixture.store.reader(fixture.project.id);

@@ -50,9 +50,9 @@ function readablePathSegment(title: string, id: string): string {
     .replace(/[<>:"/\\|?*\p{Cc}\p{Cf}]/gu, '_')
     .replace(/^[ .]+|[ .]+$/gu, '');
   const label = Array.from(clean).slice(0, 20).join('') || 'document';
-  const segment = label + '-' + id;
+  const segment = `${label}-${id}`;
   // Windows reserves device names even when followed by an extension.
-  return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *\./iu.test(segment) ? '_' + segment : segment;
+  return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *\./iu.test(segment) ? `_${segment}` : segment;
 }
 
 function manuscriptPath(
@@ -75,7 +75,7 @@ function manuscriptPath(
   }
   const leaf = parts[0]!;
   const full = parts.reverse().join('/');
-  return 'manuscript/' + (Buffer.byteLength(full) <= 170 ? full : leaf) + '/index.md';
+  return `manuscript/${Buffer.byteLength(full) <= 170 ? full : leaf}/index.md`;
 }
 
 async function* jsonArray(values: Iterable<unknown> | AsyncIterable<unknown>): AsyncIterable<string> {
@@ -92,7 +92,7 @@ async function* jsonFields(fields: Record<string, Iterable<unknown> | AsyncItera
   yield '{';
   let separator = '';
   for (const [key, rows] of Object.entries(fields)) {
-    yield separator + JSON.stringify(key) + ':';
+    yield `${separator + JSON.stringify(key)}:`;
     yield* jsonArray(rows);
     separator = ',';
   }
@@ -201,7 +201,7 @@ export async function generateOpenWorkZip(
               const ordinal = (siblingCounts.get(document.parentId) ?? 0) + 1;
               siblingCounts.set(document.parentId, ordinal);
               const prefix = String(ordinal).padStart(ORDINAL_WIDTH, '0');
-              manuscriptSegments.set(document.id, prefix + '-' + readablePathSegment(document.title, document.id));
+              manuscriptSegments.set(document.id, `${prefix}-${readablePathSegment(document.title, document.id)}`);
             }
           }
           const revisions: Revision[] = [];
@@ -214,11 +214,11 @@ export async function generateOpenWorkZip(
             const current = document.deletedAt === null && document.headRevisionId === revision.id;
             const path = current
               ? manuscriptPath(document, documents, manuscriptSegments)
-              : 'history/documents/' + (document.deletedAt ? 'deleted/' : '') + document.id + '/' + revision.id + '.md';
+              : `history/documents/${document.deletedAt ? 'deleted/' : ''}${document.id}/${revision.id}.md`;
             if (document.headRevisionId === revision.id) headPaths.set(document.id, path);
             const proof = await add(path, [revision.markdown]);
             if (proof.sha256 !== revision.sha256) incomplete();
-            retainedRevisionIds.add(revision.documentId + '/' + revision.id);
+            retainedRevisionIds.add(`${revision.documentId}/${revision.id}`);
             if (revision.authorId !== 'owner') excludedAuthorAttribution++;
             revisions.push({
               id: revision.id,
@@ -237,7 +237,7 @@ export async function generateOpenWorkZip(
           await add(
             'metadata/project.json',
             (async function* () {
-              yield projectFields.slice(0, -1) + ',"documents":';
+              yield `${projectFields.slice(0, -1)},"documents":`;
               function* documentMetadata() {
                 for (const { projectId: _id, ...row } of documents.values()) yield row;
               }
@@ -279,15 +279,15 @@ export async function generateOpenWorkZip(
           );
           for await (const node of scan('nodes')) {
             const heading = node.name.replace(/[\r\n]/gu, ' ');
-            await add('knowledge/' + readablePathSegment(node.name, node.id) + '.md', [
-              '# ' + heading + '\n\n',
-              'Type: ' + node.type + '\n\n',
-              'Status: ' + node.status + '\n',
+            await add(`knowledge/${readablePathSegment(node.name, node.id)}.md`, [
+              `# ${heading}\n\n`,
+              `Type: ${node.type}\n\n`,
+              `Status: ${node.status}\n`,
             ]);
           }
           const anchors = async function* () {
             for await (const { projectId: _id, ...anchor } of scan('anchors')) {
-              yield { ...anchor, revisionIncluded: retainedRevisionIds.has(anchor.documentId + '/' + anchor.revisionId) };
+              yield { ...anchor, revisionIncluded: retainedRevisionIds.has(`${anchor.documentId}/${anchor.revisionId}`) };
             }
           };
           await add(
@@ -301,17 +301,17 @@ export async function generateOpenWorkZip(
               yield* jsonArray(portableRows('assertions'));
               yield ',"assertionEvidence":';
               yield* jsonArray(scan('assertionEvidence'));
-              yield ',"unresolved":' + JSON.stringify(unresolved) + '}\n';
+              yield `,"unresolved":${JSON.stringify(unresolved)}}\n`;
             })(),
           );
           let excludedAuthority = 0;
           for await (const { count } of scan('omittedAuthority')) excludedAuthority = count;
           await add('README.md', [readme]);
-          await add('schema.json', [JSON.stringify(schema) + '\n']);
+          await add('schema.json', [`${JSON.stringify(schema)}\n`]);
           await add(
             'manifest.json',
             [
-              JSON.stringify({
+              `${JSON.stringify({
                 format: ZIP_FORMAT,
                 projectId,
                 snapshotVersion: project.version,
@@ -327,7 +327,7 @@ export async function generateOpenWorkZip(
                   authorAttribution: excludedAuthorAttribution,
                 },
                 files,
-              }) + '\n',
+              })}\n`,
             ],
             false,
           );

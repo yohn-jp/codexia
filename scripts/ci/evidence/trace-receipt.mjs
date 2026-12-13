@@ -301,7 +301,7 @@ async function main() {
       verifyObservation: { sourceSha, observedAt: new Date().toISOString(), status: 'UNAVAILABLE', conclusion: null },
     };
   });
-  await writeFile(output, JSON.stringify(receipt) + '\n', { flag: 'wx' });
+  await writeFile(output, `${JSON.stringify(receipt)}\n`, { flag: 'wx' });
   console.log(
     receipt.status === 'OBSERVED'
       ? `Verify trace receipt observed: run ${receipt.runId}, producer attempt ${receipt.attempt}, artifact ${receipt.artifactId}, ${receipt.passedCaseIds.length} passing trace cases, ${(receipt.productBrowser ?? []).reduce((total, browser) => total + browser.passedCaseIds.length, 0)} passing browser case observations.`

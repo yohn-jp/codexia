@@ -186,7 +186,7 @@ function digest(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 function unique(values: readonly string[], label: string): void {
-  if (values.length !== new Set(values).size) fail(400, 'INVALID_WORK_ARCHIVE', 'Duplicate ' + label + ' identity');
+  if (values.length !== new Set(values).size) fail(400, 'INVALID_WORK_ARCHIVE', `Duplicate ${label} identity`);
 }
 function assertBounded(value: unknown): void {
   const encoded = JSON.stringify(value);
@@ -248,11 +248,11 @@ export function omitPortableModuleRecord(moduleId: string, key: string, value: J
   return excludedRecord(moduleId, key, value);
 }
 function safeSettingsValue(value: unknown, omitted: string[], path: string): unknown {
-  if (Array.isArray(value)) return value.map((item, index) => safeSettingsValue(item, omitted, path + '[' + index + ']'));
+  if (Array.isArray(value)) return value.map((item, index) => safeSettingsValue(item, omitted, `${path}[${index}]`));
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value).flatMap(([key, item]) => {
-        const childPath = path + '.' + key;
+        const childPath = `${path}.${key}`;
         if (sensitiveKey(key)) {
           omitted.push(childPath);
           return [];
@@ -398,7 +398,7 @@ function validateGraph(archive: WorkArchive): void {
 export function parseWorkArchive(value: unknown): WorkArchive {
   assertBounded(value);
   const parsed = workArchiveSchema.safeParse(value);
-  if (!parsed.success) fail(400, 'INVALID_WORK_ARCHIVE', 'Invalid codexia-work/v1 archive: ' + parsed.error.issues[0]?.path.join('.'));
+  if (!parsed.success) fail(400, 'INVALID_WORK_ARCHIVE', `Invalid codexia-work/v1 archive: ${parsed.error.issues[0]?.path.join('.')}`);
   validateGraph(parsed.data);
   return parsed.data;
 }
@@ -426,7 +426,7 @@ function validateImportedStoryNotes(archive: WorkArchive): void {
 }
 
 function checkSnapshotCount(count: number, maximum: number, label: string): void {
-  if (count >= maximum) fail(413, 'WORK_ARCHIVE_LIMIT', label + ' exceeds the portable export page limit');
+  if (count >= maximum) fail(413, 'WORK_ARCHIVE_LIMIT', `${label} exceeds the portable export page limit`);
 }
 const emptyUnresolved = (): WorkArchive['evidence']['unresolved'] => ({ anchors: [], mentions: [], assertionEvidence: [] });
 
@@ -466,11 +466,11 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const relations = new Map<string, WorkArchive['knowledge']['relations'][number]>();
     for (const node of nodeRows) {
       const aliasRows = await reader.listKnowledgeAliases(projectId, node.id, 1000);
-      checkSnapshotCount(aliasRows.length, 1000, 'Aliases for knowledge node ' + node.id);
+      checkSnapshotCount(aliasRows.length, 1000, `Aliases for knowledge node ${node.id}`);
       for (const { id, nodeId, surface, normalized, scope, status } of aliasRows)
         aliases.set(id, { id, nodeId, surface, normalized, scope, status });
       const relationRows = await reader.listKnowledgeRelations(projectId, node.id, 1000);
-      checkSnapshotCount(relationRows.length, 1000, 'Relations for knowledge node ' + node.id);
+      checkSnapshotCount(relationRows.length, 1000, `Relations for knowledge node ${node.id}`);
       for (const { id, sourceId, targetId, type, attributes, validity, status } of relationRows)
         relations.set(id, { id, sourceId, targetId, type, attributes, validity, status });
     }
@@ -480,7 +480,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const assertionEvidence: WorkArchive['evidence']['assertionEvidence'] = [];
     const unresolved = emptyUnresolved();
     const { records: modules, omittedAuthorityModules } = await reader.listPortableModuleRecords(projectId);
-    omittedRecords.push(...omittedAuthorityModules.map(moduleId => moduleId + ':*'));
+    omittedRecords.push(...omittedAuthorityModules.map(moduleId => `${moduleId}:*`));
     const previouslyUnresolved = modules.find(item => item.moduleId === 'core.portable.archive' && item.key === 'unresolved-evidence');
     if (previouslyUnresolved) {
       const decoded = unresolvedSchema.safeParse(previouslyUnresolved.value);
@@ -494,7 +494,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     checkSnapshotCount(evidenceDocumentIds.length, 1000, 'Documents with retained evidence');
     for (const documentId of evidenceDocumentIds) {
       const anchors = await reader.listDocumentEvidence(projectId, documentId, undefined, 500);
-      checkSnapshotCount(anchors.length, 500, 'Evidence for document ' + documentId);
+      checkSnapshotCount(anchors.length, 500, `Evidence for document ${documentId}`);
       for (const anchor of anchors) {
         const entry = {
           id: anchor.id,
@@ -515,7 +515,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
         if (current) archiveAnchors.push(entry);
         else unresolved.anchors.push(entry);
         const mentionRows = await reader.listMentionLinks(projectId, anchor.id, 1000);
-        checkSnapshotCount(mentionRows.length, 1000, 'Mentions for evidence ' + anchor.id);
+        checkSnapshotCount(mentionRows.length, 1000, `Mentions for evidence ${anchor.id}`);
         for (const item of mentionRows) {
           const link = {
             evidenceId: item.evidenceId,
@@ -529,7 +529,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
           else unresolved.mentions.push(link);
         }
         const assertionEvidenceRows = await reader.listEvidenceAssertions(projectId, anchor.id, 200);
-        checkSnapshotCount(assertionEvidenceRows.length, 200, 'Assertion evidence for evidence ' + anchor.id);
+        checkSnapshotCount(assertionEvidenceRows.length, 200, `Assertion evidence for evidence ${anchor.id}`);
         for (const item of assertionEvidenceRows) {
           const link = { assertionId: item.assertionId, evidenceId: item.evidenceId, role: item.role };
           if (current) assertionEvidence.push(link);
@@ -551,7 +551,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const moduleRecords: WorkArchive['moduleRecords'] = [];
     for (const item of modules) {
       if (omitPortableModuleRecord(item.moduleId, item.key, item.value)) {
-        if (!(item.moduleId === 'core.portable.archive')) omittedRecords.push(item.moduleId + ':' + item.key);
+        if (!(item.moduleId === 'core.portable.archive')) omittedRecords.push(`${item.moduleId}:${item.key}`);
         continue;
       }
       moduleRecords.push({ moduleId: item.moduleId, key: item.key, value: item.value });
@@ -584,7 +584,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
 
 function portableProjectId(archive: WorkArchive, canonical = true): { id: ProjectId; hash: string } {
   const serialized = JSON.stringify(canonical ? canonicalJsonValue(archive) : archive);
-  const hash = digest('codexia-work/v1-import' + '\0' + serialized);
+  const hash = digest(`codexia-work/v1-import\0${serialized}`);
   const id = (hash.slice(0, 8) +
     '-' +
     hash.slice(8, 12) +
@@ -654,7 +654,7 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
             orderKey: document.orderKey,
             markdown: document.markdown,
             authorId,
-            idempotencyKey: 'portable:' + target.hash + ':' + document.id,
+            idempotencyKey: `portable:${target.hash}:${document.id}`,
           });
           newRevisionByDocument.set(documentId, created.revision.id);
           pending.delete(documentId);

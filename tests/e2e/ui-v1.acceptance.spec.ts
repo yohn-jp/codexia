@@ -1098,7 +1098,7 @@ preparedAuthorTest(
     await denyWrites(page, false);
     await editor(page).press('End');
     await editor(page).press('!');
-    const expectedMarkdown = text + '!';
+    const expectedMarkdown = `${text}!`;
     await expect
       .poll(async () => {
         const drafts = await readPersistenceDrafts(page);
@@ -1198,7 +1198,7 @@ test('optional terminology cancels work at pagehide and resumes at pageshow', { 
     await expectMarkdown(page, manuscript);
     await editor(page).press('End');
     await editor(page).press('!');
-    await expectMarkdown(page, manuscript + '!');
+    await expectMarkdown(page, `${manuscript}!`);
   } finally {
     releaseRequest();
   }
@@ -1240,11 +1240,11 @@ test('[TEST-DATA-006-004] desktop author can download a portable work and import
   await expect(page.getByText('新しい作品としてJSONを取り込みました。', { exact: false })).toBeVisible();
   const currentProject = await page.getByLabel('作品', { exact: true }).inputValue();
   expect(currentProject).not.toBe(project.id);
-  const imported = await author.fetch('/api/v1/persistence/projects/' + currentProject + '/documents');
+  const imported = await author.fetch(`/api/v1/persistence/projects/${currentProject}/documents`);
   expect(imported.ok()).toBe(true);
   const body = (await imported.json()) as { documents: Array<{ id: string; title: string }> };
   expect(body.documents.some(item => item.id === scene.id)).toBe(true);
-  const original = await author.fetch('/api/v1/persistence/projects/' + project.id + '/documents/' + scene.id);
+  const original = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}`);
   expect(original.ok()).toBe(true);
   expect(((await original.json()) as { revision: { markdown: string } }).revision.markdown).toContain('最初の本文。');
 });

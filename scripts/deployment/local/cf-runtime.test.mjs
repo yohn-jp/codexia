@@ -251,7 +251,7 @@ describe('tmpfs-only credential paths', () => {
     });
     const paths = JSON.parse((await runtime.run(['paths'])).stdout);
     for (const value of Object.values(paths))
-      assert.ok(String(value).startsWith(store.directory + '/'), `${value} must be inside the tmpfs store`);
+      assert.ok(String(value).startsWith(`${store.directory}/`), `${value} must be inside the tmpfs store`);
     await runtime.run(['save']);
     assert.equal((await readFile(join(store.directory, 'config/cf/profiles/credentials.json'), 'utf8')).includes('oauth_token'), true);
     assert.deepEqual((await readdir(dir)).filter(n => n.startsWith('cf-')).length, 1);

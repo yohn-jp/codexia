@@ -45,7 +45,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, { projects: page.projects, nextCursor: page.nextCursor ? encodeProjectPageCursor(page.nextCursor) : null });
       return;
     },
-    projects_create_post: async ({ request, parsedBody, requireAuthorSession, json }) => {
+    projects_create_post: async ({ parsedBody, requireAuthorSession, json }) => {
       await requireAuthorSession();
       const { title } = parsedBody as { title: string };
       const project = await store.createProject({ title: title.trim() });
@@ -106,7 +106,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, await store.observe(projectId));
       return;
     },
-    project_proposals_create_post: async ({ request, parsedBody, signal, projectId, isBearer, requireMcpEffect, json }) => {
+    project_proposals_create_post: async ({ parsedBody, signal, projectId, isBearer, requireMcpEffect, json }) => {
       requireMcpEffect('propose');
       const body = parsedBody;
       if (!isRecord(body) || !isRecord(body.snapshot) || !Array.isArray(body.operations) || !body.operations.length)
@@ -146,7 +146,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, { proposals: proposals.filter(status => isVisibleProposal(status, canReviewPrivateChangeSets)).slice(0, 1000) });
       return;
     },
-    project_approvals_post: async ({ request, reply, parsedBody, projectId, requireAuthorSession }) => {
+    project_approvals_post: async ({ reply, parsedBody, projectId, requireAuthorSession }) => {
       const authorScope = await requireAuthorSession();
       const body = parsedBody;
       if (
@@ -161,13 +161,13 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       void reply.code(204).send();
       return;
     },
-    project_apply_post: async ({ request, parsedBody, projectId, requireAuthorSession, json }) => {
+    project_apply_post: async ({ parsedBody, projectId, requireAuthorSession, json }) => {
       await requireAuthorSession();
       const body = parsedBody;
       json(201, await store.apply(projectId, body as ChangeOperation));
       return;
     },
-    project_scratch_post: async ({ request, parsedBody, projectId, requireAuthorSession, json }) => {
+    project_scratch_post: async ({ parsedBody, projectId, requireAuthorSession, json }) => {
       const authorScope = await requireAuthorSession();
       json(201, await createScratch({ store, freshReader }, projectId, parsedBody, authorScope));
       return;
@@ -206,7 +206,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, await store.listManuscriptSnapshots(projectId, params.manuscriptId!, sceneId, selected.pinned));
       return;
     },
-    manuscript_snapshot_get: async ({ response, params, query, projectId, json }) => {
+    manuscript_snapshot_get: async ({ params, query, projectId, json }) => {
       if (!store.readManuscriptSnapshot)
         throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
       const selected = optionalSnapshot(query, projectId);

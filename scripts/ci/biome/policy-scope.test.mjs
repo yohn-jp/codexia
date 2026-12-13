@@ -42,7 +42,7 @@ function writeConfig(withPolicy) {
       },
     ];
   }
-  writeFileSync(path.join(fixtureRoot, 'biome.json'), JSON.stringify(config, null, 2) + '\n');
+  writeFileSync(path.join(fixtureRoot, 'biome.json'), `${JSON.stringify(config, null, 2)}\n`);
   execFileSync('biome', ['format', '--write', 'biome.json'], { cwd: fixtureRoot, stdio: 'ignore' });
 }
 
@@ -155,7 +155,7 @@ test('configured build and deployment scripts are selected by the pinned CLI', {
       const result = spawnSync('biome', ['ci', fixture, '--verbose', '--colors=off'], { encoding: 'utf8' });
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.match(result.stdout, /Files processed:/u);
-      assert.ok(result.stdout.includes(source + '/__biome-scope-fixture.mjs'), result.stdout);
+      assert.ok(result.stdout.includes(`${source}/__biome-scope-fixture.mjs`), result.stdout);
     } finally {
       rmSync(fixture, { force: true });
     }

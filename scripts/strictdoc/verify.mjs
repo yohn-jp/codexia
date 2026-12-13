@@ -528,7 +528,7 @@ function parseVerifierArgs(args) {
 
 function printHelp() {
   process.stdout.write(
-    [
+    `${[
       'Usage: node scripts/strictdoc/verify.mjs [options]',
       '',
       'Options:',
@@ -539,7 +539,7 @@ function printHelp() {
       '  --report <path>       JSON report path',
       '  --strictdoc <path>    StrictDoc executable (default: strictdoc)',
       '  --inventory <path>    Reverse inventory manifest',
-    ].join('\n') + '\n',
+    ].join('\n')}\n`,
   );
 }
 

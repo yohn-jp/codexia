@@ -24,7 +24,6 @@ import {
   ModuleRuntime,
   ModuleRuntimeError,
   resolveModulePlan,
-  SharedCapabilityPool,
   type WorkerJobLifecycleSnapshot,
 } from './index.js';
 

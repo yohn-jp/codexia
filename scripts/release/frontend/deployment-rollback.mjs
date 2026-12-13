@@ -102,7 +102,7 @@ export async function reconcileFrontendDeployment(mode, env, fetchImpl = fetch) 
     assert.equal(before.versionId, ingress.deployment.versionId, 'Worker version changed during target verification');
     await writeFile(
       state,
-      JSON.stringify({ format: 'codexia-frontend-rollback/v2', context, ingressDigest: ingress.ingressDigest, before, expectedTag }) + '\n',
+      `${JSON.stringify({ format: 'codexia-frontend-rollback/v2', context, ingressDigest: ingress.ingressDigest, before, expectedTag })}\n`,
       { flag: 'wx', mode: 0o600 },
     );
     console.log('Pinned pre-deployment Worker version for failure reconciliation.');
@@ -113,7 +113,7 @@ export async function reconcileFrontendDeployment(mode, env, fetchImpl = fetch) 
     console.log('Worker was not changed; no rollback required.');
     return;
   }
-  const version = await request('/versions/' + current.versionId);
+  const version = await request(`/versions/${current.versionId}`);
   assert.equal(version.id, current.versionId, 'Active Worker version identity changed');
   const decision = selectRollback(record.before, current, version.annotations?.['workers/tag'], expectedTag);
   if (decision === 'unchanged') return;

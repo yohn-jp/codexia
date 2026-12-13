@@ -342,7 +342,7 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
     await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
-      await pool.query("COMMENT ON SCHEMA public IS 'codexia-schema:sha256:" + 'f'.repeat(64) + "'");
+      await pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:sha256:${'f'.repeat(64)}'`);
       await assert.rejects(
         verifyPostgresSchema(url({ port, database: name, user: 'codexia', password: applicationPassword })),
         /differs from certified target/u,

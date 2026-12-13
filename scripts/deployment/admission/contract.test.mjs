@@ -11,7 +11,6 @@ const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/backend-release.yml', import.meta.url), 'utf8'));
 const handoff = parse(readFileSync(new URL('../../../.github/workflows/backend-deployment-handoff.yml', import.meta.url), 'utf8'));
 const preflight = parse(readFileSync(new URL('../../../.github/workflows/production-preflight.yml', import.meta.url), 'utf8'));
-const site = parse(readFileSync(new URL('../../../deploy/ansible/site.yml', import.meta.url), 'utf8'))[0];
 const transactionTasks = parse(readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8'));
 
 test('pull request backend validation cannot obtain production credentials or deploy', () => {
@@ -183,7 +182,7 @@ test('the convergence step forwards the certified identity, private certificate 
     clusterId: '123',
     databaseOid: '456',
     settingsSha256: 'b'.repeat(64),
-    ownerBindingSha256: 'sha256:' + 'c'.repeat(64),
+    ownerBindingSha256: `sha256:${'c'.repeat(64)}`,
     notBeforeMs: 1,
     notAfterMs: 2,
   };
@@ -405,9 +404,9 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   const keygen = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
   assert.equal(keygen.error?.code, undefined, 'Environment prerequisite: ssh-keygen (openssh-client) must be installed');
   assert.equal(keygen.status, 0, String(keygen.stderr));
-  const publicKey = readFileSync(key + '.pub', 'utf8').trim();
+  const publicKey = readFileSync(`${key}.pub`, 'utf8').trim();
   const host = 'ssh.example.test';
-  const pins = host + ' ' + publicKey;
+  const pins = `${host} ${publicKey}`;
   const script = new URL('../../../deploy/ansible/prepare-deploy-ssh.sh', import.meta.url).pathname;
   const targetContract = JSON.stringify({
     repository: 'yohn-jp/codexia',
@@ -448,17 +447,17 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   }
   const prepared = prepare(pins, host);
   assert.equal(prepared.result.status, 0, prepared.result.stderr);
-  assert.equal(readFileSync(prepared.output, 'utf8'), 'host=' + host + '\n');
+  assert.equal(readFileSync(prepared.output, 'utf8'), `host=${host}\n`);
   const config = spawnSync('ssh', ['-G', '-F', path.join(prepared.runner, 'codexia-ssh/config'), 'codexia-target'], { encoding: 'utf8' });
   assert.equal(config.status, 0);
   for (const line of [
-    'hostname ' + host,
+    `hostname ${host}`,
     'user codexia',
     'stricthostkeychecking true',
     'identitiesonly yes',
     'globalknownhostsfile /dev/null',
-    'userknownhostsfile ' + path.join(prepared.runner, 'codexia-ssh/known_hosts'),
-    'proxycommand "' + new URL('../../../scripts/deployment/ssh/cloudflared-proxy.sh', import.meta.url).pathname + '" %h',
+    `userknownhostsfile ${path.join(prepared.runner, 'codexia-ssh/known_hosts')}`,
+    `proxycommand "${new URL('../../../scripts/deployment/ssh/cloudflared-proxy.sh', import.meta.url).pathname}" %h`,
   ]) {
     assert.ok(config.stdout.split('\n').includes(line), line);
   }
@@ -499,7 +498,7 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
     'client_id=fixture-service-id',
     'client_secret=fixture-service-secret',
     'browser=/usr/bin/false',
-    'args=access ssh --hostname ' + host,
+    `args=access ssh --hostname ${host}`,
     'secret_in_argv=no',
   ]);
   assert.equal(path.dirname(proxyCapture[5]), prepared.runner);
@@ -509,7 +508,7 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   assert.notEqual(prepare(pins, 'different.example.test').result.status, 0);
   assert.notEqual(prepare(pins, 'invalid\nHost other').result.status, 0);
   assert.notEqual(
-    prepare('other.example.test ' + publicKey, host).result.status,
+    prepare(`other.example.test ${publicKey}`, host).result.status,
     0,
     'the reviewed management hostname must match an explicit pinned host key',
   );

@@ -165,8 +165,8 @@ function viewRevision(row: BackupRevision | null, state: State) {
   const { endpoint, bucket, ...destination } = row.destination;
   return {
     ...destination,
-    endpoint: row.destination.provider === 'aws-s3' ? endpoint : new URL(endpoint).protocol + '//[redacted]',
-    bucket: bucket.slice(0, 2) + '…',
+    endpoint: row.destination.provider === 'aws-s3' ? endpoint : `${new URL(endpoint).protocol}//[redacted]`,
+    bucket: `${bucket.slice(0, 2)}…`,
     revision: row.revision,
     credentialConfigured:
       row.destination.credentialMode === 'operator-role'

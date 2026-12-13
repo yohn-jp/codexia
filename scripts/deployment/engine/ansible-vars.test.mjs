@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
 
-const image = 'ghcr.io/o/codexia-backend@sha256:' + 'a'.repeat(64);
+const image = `ghcr.io/o/codexia-backend@sha256:${'a'.repeat(64)}`;
 const base = ({ requiredApprovals, bootstrapResume }) => ({
   admission: { stages: ['host', 'secrets', 'base'], installIntent: true, route: 'R4' },
   image,
@@ -37,7 +37,7 @@ test('without the approval nothing is authorised, and a bad image is refused', (
 const admittedFor = mode => ({
   mode,
   certificate: {
-    image: 'ghcr.io/o/codexia-backend@sha256:' + 'a'.repeat(64),
+    image: `ghcr.io/o/codexia-backend@sha256:${'a'.repeat(64)}`,
     verifiedMainSha: 'b'.repeat(40),
     producer: { sourceSha: 'c'.repeat(40) },
     identity: { profile: 'full' },
@@ -46,9 +46,9 @@ const admittedFor = mode => ({
 const updateBase = {
   certificateFile: '/tmp/certificate.json',
   deployedUiEpoch: 3,
-  priorImage: 'ghcr.io/o/codexia-backend@sha256:' + 'd'.repeat(64),
+  priorImage: `ghcr.io/o/codexia-backend@sha256:${'d'.repeat(64)}`,
 };
-const schemaPlan = { digest: 'sha256:' + 'e'.repeat(64), from: 'sha256:' + '1'.repeat(64), target: 'sha256:' + '2'.repeat(64), steps: 2 };
+const schemaPlan = { digest: `sha256:${'e'.repeat(64)}`, from: `sha256:${'1'.repeat(64)}`, target: `sha256:${'2'.repeat(64)}`, steps: 2 };
 
 test('an ordinary update carries no schema change unless a saved native plan was approved', () => {
   const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update') });
@@ -126,7 +126,7 @@ test('a held schema change resumes only as the residual plan of the exact retain
         admitted: admittedFor('update'),
         schemaPlan,
         schemaChangeApproved: true,
-        heldSchemaChange: { ...held, from: 'sha256:' + '3'.repeat(64) },
+        heldSchemaChange: { ...held, from: `sha256:${'3'.repeat(64)}` },
       }),
     /start from the held release/u,
   );
@@ -137,7 +137,7 @@ test('a held schema change resumes only as the residual plan of the exact retain
         admitted: admittedFor('update'),
         schemaPlan,
         schemaChangeApproved: true,
-        heldSchemaChange: { ...held, priorImage: 'ghcr.io/o/codexia-backend@sha256:' + '9'.repeat(64) },
+        heldSchemaChange: { ...held, priorImage: `ghcr.io/o/codexia-backend@sha256:${'9'.repeat(64)}` },
       }),
     /approved prior release/u,
   );

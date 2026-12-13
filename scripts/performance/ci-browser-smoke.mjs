@@ -44,7 +44,7 @@ if (
 }
 const requirePersistence = createRequire(new URL('../../packages/persistence-postgres/package.json', import.meta.url));
 const { Client } = requirePersistence('pg');
-const database = 'codexia_perf_smoke_' + randomUUID().replaceAll('-', '');
+const database = `codexia_perf_smoke_${randomUUID().replaceAll('-', '')}`;
 const control = new Client({ connectionString: service.toString() });
 const sockets = new Set();
 const proxy = createServer(incoming => {
@@ -74,7 +74,7 @@ try {
   const target = new URL(service);
   target.hostname = '127.0.0.1';
   target.port = String(proxy.address().port);
-  target.pathname = '/' + database;
+  target.pathname = `/${database}`;
   const { stdout } = await promisify(execFile)(
     process.execPath,
     [

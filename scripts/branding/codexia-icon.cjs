@@ -5,12 +5,12 @@
  * Browser: window.CodexiaIcon.renderIcon(...)
  * No SVG icons depend on raster images, web fonts, filters, scripts or remote resources.
  */
-(function (root, factory) {
+((root, factory) => {
   'use strict';
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.CodexiaIcon = api;
-})(typeof globalThis !== 'undefined' ? globalThis : undefined, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : undefined, () => {
   'use strict';
 
   const PALETTES = Object.freeze({
@@ -183,7 +183,7 @@
   function interpolate(template, palette, id) {
     return template.replace(/\{([A-Za-z]+)\}/g, (all, key) => (Object.hasOwn(palette, key) ? palette[key] : all)).replaceAll('{id}', id);
   }
-  function defs(id, p, optical, mode) {
+  function defs(id, p, optical, _mode) {
     if (optical !== 'premium') return '';
     return `<defs>
       <linearGradient id="${id}-leftPage" x1=".12" y1=".07" x2=".91" y2="1" objectBoundingBox="true"><stop offset="0" stop-color="${p.parchment}"/><stop offset=".60" stop-color="${p.parchment}"/><stop offset="1" stop-color="${p.parchmentMid}"/></linearGradient>

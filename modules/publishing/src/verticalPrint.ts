@@ -1,4 +1,4 @@
-import { collectPublishingScenes, type PublishingProject, type PublishingScope, type PublishingScene } from "./project.js";
+import { collectPublishingScenes, type PublishingProject, type PublishingScene, type PublishingScope } from './project.js';
 
 export interface VerticalPrintSection {
   id: string;
@@ -7,11 +7,7 @@ export interface VerticalPrintSection {
 }
 
 /** Collect the same all/volume/chapter scene ranges as the source print panel. */
-export function collectScenesForVerticalPrint(
-  project: PublishingProject,
-  scope: PublishingScope,
-  id?: string,
-): PublishingScene[] {
+export function collectScenesForVerticalPrint(project: PublishingProject, scope: PublishingScope, id?: string): PublishingScene[] {
   return collectPublishingScenes(project, scope, id);
 }
 
@@ -21,7 +17,7 @@ export function composeVerticalPrintText(sections: VerticalPrintSection[]): stri
   for (const section of sections) {
     const body = section.body.trimEnd();
     if (!body) continue;
-    parts.push(section.title + "\n\n" + body);
+    parts.push(`${section.title}\n\n${body}`);
   }
-  return parts.length > 0 ? parts.join("\n\n") + "\n" : "";
+  return parts.length > 0 ? `${parts.join('\n\n')}\n` : '';
 }

@@ -59,7 +59,7 @@ function threatRisks(status = 'unchecked') {
   ].map((id, index) => ({
     category: id,
     risk_status: status,
-    synthetic_id: id + '@asset-' + index,
+    synthetic_id: `${id}@asset-${index}`,
     most_relevant_trust_boundary: REQUIRED_RISK_BOUNDARIES[id],
     most_relevant_technical_asset: REQUIRED_RISK_ASSETS[id],
   }));

@@ -309,7 +309,7 @@ export class CoreReadModel {
         id: this.logicalId(index, document),
         title: document.title,
         text: manuscriptBody(manuscript.content),
-        revision: hash(metadata.content + '\0' + manuscript.content),
+        revision: hash(`${metadata.content}\0${manuscript.content}`),
       },
       document: { path: manuscriptPath, content: manuscript.content, revision: manuscript.revision },
       metadata: { path: metadataPath, content: metadata.content, revision: metadata.revision },

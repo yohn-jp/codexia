@@ -22,7 +22,7 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     const manifest = manifests.get(workspace.id);
     assert.ok(
       typeof manifest?.name === 'string' && manifest.name.length && !byName.has(manifest.name),
-      'Missing or duplicate workspace name: ' + workspace.path,
+      `Missing or duplicate workspace name: ${workspace.path}`,
     );
     byName.set(manifest.name, workspace.id);
   }
@@ -32,16 +32,16 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
       for (const [name, version] of Object.entries(manifest[section] ?? {})) {
         const target = byName.get(name);
         if (target !== undefined) {
-          assert.ok(version && !version.startsWith('catalog:'), 'Invalid workspace version: ' + name);
+          assert.ok(version && !version.startsWith('catalog:'), `Invalid workspace version: ${name}`);
           graph.addDependency(id, target);
         } else if (version.startsWith('workspace:')) {
-          throw new Error('Unresolved workspace dependency: ' + name);
+          throw new Error(`Unresolved workspace dependency: ${name}`);
         }
       }
     }
   }
   function dependenciesOf(id) {
-    assert.ok(graph.hasNode(id), 'Unknown workspace: ' + id);
+    assert.ok(graph.hasNode(id), `Unknown workspace: ${id}`);
     return graph.directDependenciesOf(id);
   }
   function buildDependencies(ids) {
@@ -60,7 +60,7 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
       return { roots: ['api'], buildRoots: ['api'] };
     }
     if (task.startsWith('unit-') && graph.hasNode(task.slice(5))) return { roots: [task.slice(5)], buildRoots: [] };
-    const target = TYPECHECK_TARGETS.find(item => task === 'typecheck-' + item.id);
+    const target = TYPECHECK_TARGETS.find(item => task === `typecheck-${item.id}`);
     if (target) return { roots: target.workspaces, buildRoots: [] };
     const scope = task.startsWith('test-types-') ? task.slice(11) : null;
     const checked = TEST_TYPECHECK_WORKSPACES.get(scope);
@@ -76,7 +76,7 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
   }
   function taskPrerequisites(task) {
     const input = taskRoots(task);
-    if (!input) throw new Error('Unknown workspace preparation task: ' + task);
+    if (!input) throw new Error(`Unknown workspace preparation task: ${task}`);
     return [...new Set([...buildDependencies(input.roots), ...input.buildRoots])];
   }
   function affectedTasks(changed, tasks) {
@@ -85,7 +85,7 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
   function affectedTypechecks(changed) {
     return affectedTasks(
       changed,
-      TYPECHECK_TARGETS.map(target => 'typecheck-' + target.id),
+      TYPECHECK_TARGETS.map(target => `typecheck-${target.id}`),
     );
   }
   const owner = file => workspaceOwner(file, workspaces)?.id;

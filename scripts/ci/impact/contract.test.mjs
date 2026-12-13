@@ -72,9 +72,9 @@ test('CI evidence consumers resolve the frozen dependency before invoking it', (
         const setup = prior.findIndex(
           (candidate, position) => position > checkout && installsEvidence(candidate, isolated) && candidate['continue-on-error'] !== true,
         );
-        assert.ok(checkout >= 0 && setup > checkout, file + ' ' + job + ' requires the frozen evidence dependency before execution');
+        assert.ok(checkout >= 0 && setup > checkout, `${file} ${job} requires the frozen evidence dependency before execution`);
         if (isolated) {
-          assert.equal(prior[setup].env, undefined, file + ' ' + job);
+          assert.equal(prior[setup].env, undefined, `${file} ${job}`);
           // A protected deployment may gate both setup and consumption on its
           // enablement decision. Other proof consumers require unconditional setup.
           const condition = prior[setup].if;
@@ -83,15 +83,15 @@ test('CI evidence consumers resolve the frozen dependency before invoking it', (
       }
     }
   }
-  for (const entry of consumers) assert.ok(discovered.has(entry), 'No workflow consumes ' + entry);
+  for (const entry of consumers) assert.ok(discovered.has(entry), `No workflow consumes ${entry}`);
 });
 
 test('the retired Go CLI has no verification task, workflow or Go toolchain left', () => {
   const retired = 'codexia' + 'ctl';
-  assert.ok(!VERIFICATION_TASKS.includes(retired + '-linux'));
-  assert.ok(!VERIFICATION_GROUPS['unit-architecture'].includes(retired + '-linux'));
+  assert.ok(!VERIFICATION_TASKS.includes(`${retired}-linux`));
+  assert.ok(!VERIFICATION_GROUPS['unit-architecture'].includes(`${retired}-linux`));
   for (const file of [`cmd/${retired}`, `.github/workflows/publish-${retired}.yml`, `.github/workflows/${retired}-auto-release.yml`]) {
-    assert.ok(!existsSync(new URL('../../../' + file, import.meta.url)), file);
+    assert.ok(!existsSync(new URL(`../../../${file}`, import.meta.url)), file);
   }
   assert.ok(!workflow.jobs.unit.steps.some(step => step.uses?.startsWith('actions/setup-go@')));
   assert.ok(!existsSync(new URL('../../../.github/dependabot.yml', import.meta.url)));
@@ -222,7 +222,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
     ['types', 'group'],
     ['oci', 'profile'],
   ]) {
-    assert.equal(workflow.jobs[family].strategy.matrix[axis], '${{ fromJSON(needs.plan.outputs.' + family + ') }}');
+    assert.equal(workflow.jobs[family].strategy.matrix[axis], `\${{ fromJSON(needs.plan.outputs.${family}) }}`);
   }
   assert.equal(workflow.jobs.profile_core.uses, './.github/workflows/verify-profile.yml');
   assert.equal(workflow.jobs.profile_full.uses, './.github/workflows/verify-profile.yml');
@@ -331,7 +331,7 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.match(manifest.run, /sha256sum.*p13-model-files\.tsv/u);
   const restore = modelJobConfig.steps.find(item => item.id === 'model-cache');
   const save = modelJobConfig.steps.find(item => item.uses?.startsWith('actions/cache/save@'));
-  assert.ok(restore.with.key.includes('steps.' + manifest.id + '.outputs.digest'), 'Model cache must bind the manifest digest');
+  assert.ok(restore.with.key.includes(`steps.${manifest.id}.outputs.digest`), 'Model cache must bind the manifest digest');
   assert.equal(save.with.key, restore.with.key);
   assert.match(
     modelJobConfig.steps.find(item => item.name === 'Fail on missing or altered model cache files').run,
@@ -388,7 +388,7 @@ test('generator inputs select source-to-consumer validation even when generated 
       'oci-core',
       'oci-full',
     ]) {
-      assert.ok(plan.tasks.includes(task), file + ' selects ' + task);
+      assert.ok(plan.tasks.includes(task), `${file} selects ${task}`);
     }
   }
 });
@@ -549,7 +549,7 @@ test('browser groups retain immutable runtime and restore the exact producer bef
   const restore = browser.steps.find(step => step.id === 'restore-profile');
   assert.ok(restore);
   assert.match(restore.run, /profile-artifact\.mjs restore/);
-  assert.equal(browser.permissions['actions'], 'read');
+  assert.equal(browser.permissions.actions, 'read');
   assert.match(restore.run, /\$CODEXIA_CI_PROFILE_RECEIPT/);
   assert.ok(browser.steps.indexOf(restore) < runnerIndex);
   assert.equal(browser.steps[runnerIndex].env.CODEXIA_CI_PROFILE_RESTORE, '${{ steps.restore-profile.outcome }}');
@@ -722,7 +722,7 @@ test('compact PR proof is resolved for main or queue, skips heavy families and i
 test('independent main verification reuses exact PR proof without disabling PR or manual execution', async () => {
   const { DEDICATED_PROOFS } = await import('../certification/reuse-merged-pr.mjs');
   for (const [filename, proof] of Object.entries(DEDICATED_PROOFS)) {
-    const definition = parse(readFileSync(new URL('../../../' + filename, import.meta.url), 'utf8'));
+    const definition = parse(readFileSync(new URL(`../../../${filename}`, import.meta.url), 'utf8'));
     const job = Object.values(definition.jobs)[0];
     const gate = job.steps.find(step => step.id === 'reuse');
     const install = job.steps.find(step => step.name === 'Install frozen CI evidence dependencies');
@@ -745,7 +745,7 @@ test('independent main verification reuses exact PR proof without disabling PR o
 
 test('release workflow_run dispatch is main-only while PR artifact builds and main provenance gates remain intact', () => {
   for (const filename of ['backend-release.yml', 'frontend-release.yml']) {
-    const definition = parse(readFileSync(new URL('../../../.github/workflows/' + filename, import.meta.url), 'utf8'));
+    const definition = parse(readFileSync(new URL(`../../../.github/workflows/${filename}`, import.meta.url), 'utf8'));
     assert.deepEqual(definition.on.workflow_run.workflows, ['Verify Codexia']);
     assert.deepEqual(definition.on.workflow_run.types, ['completed']);
     assert.deepEqual(definition.on.workflow_run.branches, ['main']);
@@ -770,7 +770,7 @@ test('Passkey bootstrap remains in the canonical browser verification graph', ()
 
 test('active Python installers share the pinned environment recipe and retain their workflow admissions', () => {
   const helper = 'scripts/shared/python-env.sh';
-  const readWorkflow = name => parse(readFileSync(new URL('../../../.github/workflows/' + name, import.meta.url), 'utf8'));
+  const readWorkflow = name => parse(readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), 'utf8'));
   const active = [
     'verify.yml',
     'repository-audit.yml',
@@ -806,13 +806,13 @@ test('active Python installers share the pinned environment recipe and retain th
     );
     for (const event of ['pull_request', 'push']) {
       const paths = definition.on[event]?.paths;
-      if (paths) assert.ok(paths.includes(helper), name + ' ' + event);
+      if (paths) assert.ok(paths.includes(helper), `${name} ${event}`);
     }
   }
   const backup = readWorkflow('push-backup.yml');
   for (const event of ['pull_request', 'push']) assert.ok(backup.on[event].paths.includes(helper));
   const s3 = readFileSync(new URL('../../../deploy/backup/install-s3-runtime.sh', import.meta.url), 'utf8');
-  assert.ok(s3.includes(helper + '" ensure python3'));
+  assert.ok(s3.includes(`${helper}" ensure python3`));
   assert.ok(s3.includes('--require-hashes --reinstall'));
   assert.equal(matchesFullModelOciPath(helper), true);
   const plan = createVerificationPlan({ files: [helper], event: 'pull_request', sha: 'a'.repeat(40), base: 'b'.repeat(40) });
@@ -830,22 +830,22 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
       for (const step of job.steps ?? []) {
         if (!String(step.uses ?? '').startsWith('actions/checkout@')) continue;
         count++;
-        assert.equal(step.with?.['persist-credentials'], false, file + '/' + jobName + ' must not persist credentials');
-        assert.notEqual(step.with?.['allow-unsafe-pr-checkout'], true, file + '/' + jobName + ' cannot opt in to unsafe PR checkout');
+        assert.equal(step.with?.['persist-credentials'], false, `${file}/${jobName} must not persist credentials`);
+        assert.notEqual(step.with?.['allow-unsafe-pr-checkout'], true, `${file}/${jobName} cannot opt in to unsafe PR checkout`);
         assert.ok(
           !step.with?.filter || !step.with?.['sparse-checkout'],
-          file + '/' + jobName + ' cannot combine conflicting action-level blob filters and sparse checkout',
+          `${file}/${jobName} cannot combine conflicting action-level blob filters and sparse checkout`,
         );
         const depth = step.with?.['fetch-depth'];
         assert.ok(
           depth === undefined || [0, 1, 2].includes(depth) || (typeof depth === 'string' && /^\$\{\{[\s\S]+\}\}$/u.test(depth)),
-          file + '/' + jobName + ' uses an undocumented fetch-depth',
+          `${file}/${jobName} uses an undocumented fetch-depth`,
         );
       }
     }
     for (const line of source.split('\n')) {
       if (/^\s*fetch-depth:\s*(?:0\b|\$\{\{.*['"]0['"].*\}\})/u.test(line)) {
-        assert.match(line, /# checkout-history: \S/u, file + ' must justify every full-history checkout');
+        assert.match(line, /# checkout-history: \S/u, `${file} must justify every full-history checkout`);
       }
     }
   }
@@ -857,7 +857,7 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
     assert.equal(
       audit.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
       1,
-      'Current-source-only Pages producer must use shallow checkout: ' + job,
+      `Current-source-only Pages producer must use shallow checkout: ${job}`,
     );
   }
   assert.equal(
@@ -869,7 +869,7 @@ test('all workflow checkouts obey the canonical acquisition and history-exceptio
     assert.equal(
       audit.jobs[job].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
       0,
-      'Historical Pages proof must retain full history: ' + job,
+      `Historical Pages proof must retain full history: ${job}`,
     );
   }
   for (const job of ['plan', 'certification']) {
@@ -897,7 +897,7 @@ test('product Podman operations have one owner and GHCR login stays in the commo
         assert.doesNotMatch(step.run ?? '', /\bpodman login\s+ghcr\.io\b/u, name);
         if (step.uses !== './.github/actions/product-podman') continue;
         if (step.with?.['registry-login'] !== 'true') continue;
-        assert.ok(step.env?.GHCR_TOKEN, name + ' must explicitly provide the job-scoped token');
+        assert.ok(step.env?.GHCR_TOKEN, `${name} must explicitly provide the job-scoped token`);
         consumers += 1;
       }
     }
@@ -919,7 +919,7 @@ test('Repowise native service image is deterministically derived from the Quadle
   const generated = synchronizeRepowisePostgres(content, changedSource);
   assert.notEqual(generated, content);
   assert.equal(parse(generated).jobs['runtime-evidence'].services.postgres.image, /^Image=(\S+)$/mu.exec(changedSource)?.[1]);
-  assert.throws(() => synchronizeRepowisePostgres(content, source + '\nImage=' + expected), /exactly one/);
+  assert.throws(() => synchronizeRepowisePostgres(content, `${source}\nImage=${expected}`), /exactly one/);
   assert.deepEqual(definition.on, { push: { branches: ['main'] }, workflow_dispatch: null });
   assert.ok(definition.jobs['runtime-evidence'].steps.every(step => !/podman run|docker run/u.test(step.run ?? '')));
 });

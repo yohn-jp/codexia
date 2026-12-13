@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const apiOrigin = 'https://codexia-lifecycle-proxy:4443';
 const registrationOrigin = 'https://codexia-auth-registration:8443';
-const apiIssuer = apiOrigin + '/api/auth';
-const apiAudience = apiOrigin + '/api';
+const apiIssuer = `${apiOrigin}/api/auth`;
+const apiAudience = `${apiOrigin}/api`;
 const callbackPath = '/api/auth/callback/workspace-oidc';
 export const clientId = 'codexia-fixture-client';
 export const clientSecret = 'codexia-fixture-oidc-secret-32-characters';
@@ -48,7 +48,7 @@ function encodeJwtPart(value) {
 }
 
 export function createIdp({ appOrigin = apiOrigin, setupOrigin = registrationOrigin } = {}) {
-  const issuer = appOrigin + '/idp';
+  const issuer = `${appOrigin}/idp`;
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const key = { ...publicKey.export({ format: 'jwk' }), kid: 'codexia-fixture-idp-key', use: 'sig', alg: 'RS256' };
   const codes = new Map();
@@ -63,10 +63,10 @@ export function createIdp({ appOrigin = apiOrigin, setupOrigin = registrationOri
     if (request.method === 'GET' && url.pathname === '/idp/.well-known/openid-configuration') {
       return sendJson(response, {
         issuer,
-        authorization_endpoint: issuer + '/authorize',
-        token_endpoint: issuer + '/token',
-        userinfo_endpoint: issuer + '/userinfo',
-        jwks_uri: issuer + '/jwks',
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        userinfo_endpoint: `${issuer}/userinfo`,
+        jwks_uri: `${issuer}/jwks`,
         response_types_supported: ['code'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['RS256'],
@@ -124,7 +124,7 @@ export function createIdp({ appOrigin = apiOrigin, setupOrigin = registrationOri
       const exp = now + 300;
       const header = encodeJwtPart({ alg: key.alg, kid: key.kid });
       const claims = encodeJwtPart({ ...identity, nonce: pending.nonce, iss: issuer, aud: clientId, iat: now, exp });
-      const payload = header + '.' + claims;
+      const payload = `${header}.${claims}`;
       const signature = sign('RSA-SHA256', Buffer.from(payload), privateKey).toString('base64url');
       const accessToken = randomValue();
       accessTokens.set(accessToken, exp);
@@ -132,7 +132,7 @@ export function createIdp({ appOrigin = apiOrigin, setupOrigin = registrationOri
         access_token: accessToken,
         token_type: 'Bearer',
         expires_in: 300,
-        id_token: payload + '.' + signature,
+        id_token: `${payload}.${signature}`,
       });
     }
     if (request.method === 'GET' && url.pathname === '/idp/userinfo') {
@@ -222,7 +222,7 @@ function httpsRequest(url, { method = 'GET', headers = {}, body, ca = readFixtur
 }
 
 function expectStatus(response, status, step) {
-  requireCondition(response.status === status, step + ' returned HTTP ' + response.status);
+  requireCondition(response.status === status, `${step} returned HTTP ${response.status}`);
   return response;
 }
 
@@ -231,16 +231,16 @@ function jsonResponse(response, step, status = 200) {
   try {
     return JSON.parse(response.body);
   } catch {
-    throw new Error(step + ' returned invalid JSON');
+    throw new Error(`${step} returned invalid JSON`);
   }
 }
 
 function assertUrl(value, origin, path, step) {
-  requireCondition(typeof value === 'string' && value.length > 0, step + ' did not supply a URL');
+  requireCondition(typeof value === 'string' && value.length > 0, `${step} did not supply a URL`);
   const url = new URL(value, origin);
   requireCondition(
     url.origin === origin && url.pathname === path && !url.username && !url.password && !url.hash,
-    step + ' returned an unexpected URL',
+    `${step} returned an unexpected URL`,
   );
   return url;
 }
@@ -304,12 +304,12 @@ export async function register({ appOrigin = apiOrigin, setupOrigin = registrati
 }
 
 async function discover() {
-  const url = apiOrigin + '/.well-known/oauth-authorization-server/api/auth';
+  const url = `${apiOrigin}/.well-known/oauth-authorization-server/api/auth`;
   const discovery = jsonResponse(await httpsRequest(url), 'API authorization-server metadata');
   requireCondition(
     discovery.issuer === apiIssuer &&
-      discovery.authorization_endpoint === apiIssuer + '/oauth2/authorize' &&
-      discovery.token_endpoint === apiIssuer + '/oauth2/token' &&
+      discovery.authorization_endpoint === `${apiIssuer}/oauth2/authorize` &&
+      discovery.token_endpoint === `${apiIssuer}/oauth2/token` &&
       discovery.code_challenge_methods_supported?.includes('S256'),
     'API authorization-server metadata did not match the fixture contract',
   );
@@ -318,8 +318,8 @@ async function discover() {
 
 async function assertOwnerSession(accessToken, expectedOwnerId) {
   const session = jsonResponse(
-    await httpsRequest(apiOrigin + '/api/session', {
-      headers: { authorization: 'Bearer ' + accessToken },
+    await httpsRequest(`${apiOrigin}/api/session`, {
+      headers: { authorization: `Bearer ${accessToken}` },
     }),
     'Protected API session',
   );
@@ -392,7 +392,7 @@ async function authorize(iosClientId, ownerSubject) {
   );
   const consent = await postJson('/api/auth/oauth2/consent', { accept: true }, 'Owner consent');
   const redirect = new URL(consent.url);
-  requireCondition(redirect.href.startsWith(redirectUri + '?'), 'Owner consent did not return the registered iOS callback');
+  requireCondition(redirect.href.startsWith(`${redirectUri}?`), 'Owner consent did not return the registered iOS callback');
   const code = redirect.searchParams.get('code');
   requireCondition(
     code && redirect.searchParams.get('state') === state && redirect.searchParams.get('iss') === apiIssuer,
@@ -434,10 +434,10 @@ async function exchangeOwnerGrant(endpoint, iosClientId, ownerSubject, grant) {
 async function backendSmoke(iosClientId, ownerSubject) {
   requireCondition(typeof ownerSubject === 'string' && ownerSubject.length > 0, 'The registered owner ID is required');
   const { accessToken, sessionRequest } = await authorize(iosClientId, ownerSubject);
-  const authorization = 'Bearer ' + accessToken;
+  const authorization = `Bearer ${accessToken}`;
   const createProject = async title => {
     const project = jsonResponse(
-      await httpsRequest(apiOrigin + '/api/projects', {
+      await httpsRequest(`${apiOrigin}/api/projects`, {
         method: 'POST',
         headers: { authorization, origin: apiOrigin, 'content-type': 'application/json' },
         body: JSON.stringify({ title }),
@@ -447,7 +447,7 @@ async function backendSmoke(iosClientId, ownerSubject) {
     );
     requireCondition(typeof project.id === 'string' && project.id.length > 0, 'Owner project creation returned no project ID');
     expectStatus(
-      await httpsRequest(apiOrigin + '/api/projects/' + encodeURIComponent(project.id) + '/snapshot?projection=editor', {
+      await httpsRequest(`${apiOrigin}/api/projects/${encodeURIComponent(project.id)}/snapshot?projection=editor`, {
         headers: { authorization },
       }),
       200,
@@ -470,7 +470,7 @@ async function backendSmoke(iosClientId, ownerSubject) {
 
 async function probe(accessToken) {
   requireCondition(typeof accessToken === 'string' && accessToken.length > 0, 'A live bearer token is required');
-  const discovery = await discover();
+  await discover();
   await assertOwnerSession(accessToken);
   return { opaqueAccessTokenVerified: true };
 }
@@ -499,12 +499,12 @@ async function main() {
   } else {
     throw new Error('Expected serve, register, authorize, refresh, backend-smoke, or probe');
   }
-  process.stdout.write(JSON.stringify(result) + '\n');
+  process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   main().catch(error => {
-    process.stderr.write('Auth lifecycle fixture: ' + error.message + '\n');
+    process.stderr.write(`Auth lifecycle fixture: ${error.message}\n`);
     process.exitCode = 1;
   });
 }

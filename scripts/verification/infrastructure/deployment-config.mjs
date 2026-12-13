@@ -156,10 +156,10 @@ assert.deepEqual(Object.keys(identityProbes), ['backend', 'frontend']);
 assert.equal(identityProbes.backend.path, '/api/version');
 assert.equal(identityProbes.frontend.path, '/desktop/update-identity.json');
 for (const probe of Object.values(identityProbes)) {
-  assert.equal(probe.tunnelPath, '^' + probe.path.replaceAll('.', '\\.') + '$');
+  assert.equal(probe.tunnelPath, `^${probe.path.replaceAll('.', '\\.')}$`);
   const matcher = new RegExp(probe.tunnelPath, 'u');
   assert.ok(matcher.test(probe.path));
-  assert.ok(!matcher.test(probe.path + '/other'));
+  assert.ok(!matcher.test(`${probe.path}/other`));
 }
 assert.ok(uiRoutes.originRoutes.includes('/api*'));
 assert.ok(uiRoutes.originRoutes.includes('/mcp*'));
@@ -199,7 +199,7 @@ for (const endpoint of Object.values(publicProtocolPaths)) {
     );
     const matcher = new RegExp(endpoint.tunnelPath, 'u');
     assert.ok(matcher.test(endpoint.path), `${endpoint.path} must match its Tunnel rule`);
-    assert.ok(!matcher.test(endpoint.path + '/unexpected'), `${endpoint.path} must not admit nested routes`);
+    assert.ok(!matcher.test(`${endpoint.path}/unexpected`), `${endpoint.path} must not admit nested routes`);
   }
 }
 assert.deepEqual(
@@ -248,10 +248,10 @@ assert.doesNotMatch(
   'Production preflight must obtain secrets directly from the production environment',
 );
 for (const key of ['CODEXIA_ACCESS_CLIENT_ID', 'CODEXIA_ACCESS_CLIENT_SECRET']) {
-  const binding = key + ': ${{ secrets.' + key + ' }}';
+  const binding = `${key}: \${{ secrets.${key} }}`;
   assert.ok(
     preflightJob.includes(binding) && deployJob.includes(binding) && preflight.includes(binding),
-    'All production probes must use the same credential binding: ' + key,
+    `All production probes must use the same credential binding: ${key}`,
   );
 }
 assert.doesNotMatch(preflightJob, /CLOUDFLARE_API_TOKEN|wrangler deploy/u);

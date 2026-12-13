@@ -138,6 +138,6 @@ export async function probeScopedIdentityAccess({
   const errors = results
     .filter(result => result.status === 'rejected')
     .map(result => (result.reason instanceof Error ? result.reason.message : 'Probe failed'));
-  if (errors.length) throw new Error('Production deployment preflight failed:\n- ' + errors.join('\n- '));
+  if (errors.length) throw new Error(`Production deployment preflight failed:\n- ${errors.join('\n- ')}`);
   return { ...(backend ? { backend: await backend } : {}), ...(deployed ? { deployed: await deployed } : {}) };
 }

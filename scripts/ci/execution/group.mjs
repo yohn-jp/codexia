@@ -144,11 +144,11 @@ async function executeTaskInContext(task, index, scope) {
             runtime,
             reusedFrom: previous,
           });
-          console.log('Reused independently certified PR task: ' + task);
+          console.log(`Reused independently certified PR task: ${task}`);
         }
       }
     } catch (caught) {
-      console.log('Merged task proof unavailable; executing ' + task + ': ' + String(caught).replace(/[\r\n]+/gu, ' | '));
+      console.log(`Merged task proof unavailable; executing ${task}: ${String(caught).replace(/[\r\n]+/gu, ' | ')}`);
     }
   }
   if (!blocked && !inputProof) {

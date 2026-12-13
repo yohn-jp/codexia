@@ -89,7 +89,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
               workflowRunId: producer.workflowRunId,
               workflowAttempt: producer.workflowAttempt,
               artifactId: producer.artifactId,
-              artifactDigest: 'sha256:' + producer.artifactDigest,
+              artifactDigest: `sha256:${producer.artifactDigest}`,
               profile: producer.profile,
               apiEpoch: producer.apiEpoch,
               prNumber: producer.prNumber,
@@ -137,25 +137,22 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       );
       assert.equal(receipt.sourceTree, producer.mainTree, 'Backend producer tree differs from exact main tree');
       for (const key of ['workflowRunId', 'workflowAttempt', 'workflowId', 'prNumber', 'verifyRunId', 'proofRunId', 'verifyAttempt'])
-        assert.ok(positive(receipt[key]), 'Backend producer ' + key + ' is invalid');
-      for (const key of ['planDigest']) assert.match(receipt[key] ?? '', digest, 'Backend producer ' + key + ' is invalid');
-      for (const key of ['sourceTree', 'mergeBaseSha']) assert.match(receipt[key] ?? '', sha, 'Backend producer ' + key + ' is invalid');
+        assert.ok(positive(receipt[key]), `Backend producer ${key} is invalid`);
+      for (const key of ['planDigest']) assert.match(receipt[key] ?? '', digest, `Backend producer ${key} is invalid`);
+      for (const key of ['sourceTree', 'mergeBaseSha']) assert.match(receipt[key] ?? '', sha, `Backend producer ${key} is invalid`);
       assert.ok(receipt.artifacts && typeof receipt.artifacts === 'object', 'Backend producer artifacts are missing');
       for (const profile of ['core', 'full']) {
         const artifact = receipt.artifacts[profile];
-        assert.ok(artifact && typeof artifact === 'object', 'Backend ' + profile + ' producer artifact is missing');
-        assert.ok(
-          positive(artifact.id) && positive(artifact.producerAttempt),
-          'Backend ' + profile + ' producer artifact identity is invalid',
-        );
-        assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'Backend ' + profile + ' producer artifact digest is invalid');
-        assert.match(artifact.archiveSha256 ?? '', digest, 'Backend ' + profile + ' handoff archive digest is invalid');
+        assert.ok(artifact && typeof artifact === 'object', `Backend ${profile} producer artifact is missing`);
+        assert.ok(positive(artifact.id) && positive(artifact.producerAttempt), `Backend ${profile} producer artifact identity is invalid`);
+        assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, `Backend ${profile} producer artifact digest is invalid`);
+        assert.match(artifact.archiveSha256 ?? '', digest, `Backend ${profile} handoff archive digest is invalid`);
         const identity = validateBackendIdentity(artifact.identity);
-        assert.equal(identity.sourceSha, receipt.sourceSha, 'Backend ' + profile + ' image producer SHA mismatch');
-        assert.equal(identity.version, receipt.version, 'Backend ' + profile + ' image version mismatch');
-        assert.equal(identity.profile, profile, 'Backend ' + profile + ' image profile mismatch');
-        assert.equal(identity.apiEpoch, compatibility.apiEpoch, 'Backend ' + profile + ' API epoch mismatch');
-        assert.equal(identity.persistenceFormat, compatibility.persistenceFormat, 'Backend ' + profile + ' persistence format mismatch');
+        assert.equal(identity.sourceSha, receipt.sourceSha, `Backend ${profile} image producer SHA mismatch`);
+        assert.equal(identity.version, receipt.version, `Backend ${profile} image version mismatch`);
+        assert.equal(identity.profile, profile, `Backend ${profile} image profile mismatch`);
+        assert.equal(identity.apiEpoch, compatibility.apiEpoch, `Backend ${profile} API epoch mismatch`);
+        assert.equal(identity.persistenceFormat, compatibility.persistenceFormat, `Backend ${profile} persistence format mismatch`);
       }
       assert.notEqual(receipt.artifacts.core.id, receipt.artifacts.full.id, 'Backend Core and Full artifacts must be distinct');
       assert.notEqual(
@@ -166,7 +163,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       const coreIdentity = receipt.artifacts.core.identity,
         fullIdentity = receipt.artifacts.full.identity;
       for (const key of ['version', 'sourceSha', 'platform', 'migrationFingerprint', 'apiEpoch', 'persistenceFormat'])
-        assert.equal(coreIdentity[key], fullIdentity[key], 'Backend Core and Full identity mismatch: ' + key);
+        assert.equal(coreIdentity[key], fullIdentity[key], `Backend Core and Full identity mismatch: ${key}`);
       version = receipt.version;
       metadata.producer = {
         event: 'pull_request',
@@ -216,13 +213,10 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       assert.ok(receipt.artifacts && typeof receipt.artifacts === 'object', 'Backend build artifact receipt is missing');
       for (const profile of ['core', 'full']) {
         const artifact = receipt.artifacts[profile];
-        assert.ok(artifact && typeof artifact === 'object', 'Backend ' + profile + ' build artifact is missing');
-        assert.ok(
-          positive(artifact.id) && positive(artifact.producerAttempt),
-          'Backend ' + profile + ' build artifact identity is invalid',
-        );
-        assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'Backend ' + profile + ' build artifact digest is invalid');
-        assert.match(artifact.archiveSha256 ?? '', digest, 'Backend ' + profile + ' build archive digest is invalid');
+        assert.ok(artifact && typeof artifact === 'object', `Backend ${profile} build artifact is missing`);
+        assert.ok(positive(artifact.id) && positive(artifact.producerAttempt), `Backend ${profile} build artifact identity is invalid`);
+        assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, `Backend ${profile} build artifact digest is invalid`);
+        assert.match(artifact.archiveSha256 ?? '', digest, `Backend ${profile} build archive digest is invalid`);
       }
       assert.notEqual(receipt.artifacts.core.id, receipt.artifacts.full.id, 'Backend Core and Full artifacts must be distinct');
       assert.notEqual(
@@ -274,7 +268,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
   }
   metadata.version = version;
   Object.assign(metadata, binding);
-  const tag = component + '-v' + version;
-  const body = 'Certified component release.\n\n```json\n' + JSON.stringify(metadata, null, 2) + '\n```';
-  return { tag, title: component + ' v' + version, targetSha: sourceSha, metadata, body };
+  const tag = `${component}-v${version}`;
+  const body = `Certified component release.\n\n\`\`\`json\n${JSON.stringify(metadata, null, 2)}\n\`\`\``;
+  return { tag, title: `${component} v${version}`, targetSha: sourceSha, metadata, body };
 }

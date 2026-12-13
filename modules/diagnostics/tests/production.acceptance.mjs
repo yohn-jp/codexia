@@ -498,9 +498,9 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
         );
     };
 
-    let manuscript = await reader.read(firstScenePath);
+    const manuscript = await reader.read(firstScenePath);
     assert.ok(manuscript);
-    let lintResult = await runtime.invokeAction(
+    const lintResult = await runtime.invokeAction(
       'diagnostics',
       'diagnostics.proposeLintFix',
       {

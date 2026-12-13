@@ -4,7 +4,7 @@ import { describeChanges } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { r4PublicationReady } from '../preflight/observe.mjs';
 import { approvalDigest } from './approvals.mjs';
-import { describeFailure, redactText, renderRecord } from './diagnostics.mjs';
+import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
 import {
   describeApprovals,
@@ -13,7 +13,6 @@ import {
   describePlanResources,
   describeState,
   describeWindow,
-  localTime,
 } from './operator-text.mjs';
 import { verifyOwnerRecipient } from './owner-recipient.mjs';
 import { reportChecks } from './presentation.mjs';
@@ -212,7 +211,7 @@ function windowFor(route, deps, { persist }) {
     notAfter: new Date(now.getTime() + (deps.windowMinutes ?? 60) * 60_000).toISOString(),
   };
   if (persist && file) {
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(issued) + '\n', { mode: 0o600 });
+    fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(issued)}\n`, { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
   }
   return issued;
@@ -983,7 +982,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     ]
       .filter(Boolean)
       .join('、')}`,
-    `次の操作: ${releaseAction ?? (status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? '上の手順で Owner が登録を済ませ、次で再開する → ' + resumeOf(deps) : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resumeOf(deps)}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resumeOf(deps)}` : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`)}`,
+    `次の操作: ${releaseAction ?? (status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? `上の手順で Owner が登録を済ませ、次で再開する → ${resumeOf(deps)}` : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resumeOf(deps)}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resumeOf(deps)}` : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`)}`,
   ];
   showNote(ui, 'Bootstrap の結果', lines);
 }

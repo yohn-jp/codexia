@@ -211,7 +211,7 @@ describe('checkEnvironment', () => {
           userInfo: () => ({ username: 'codexia', uid: 1001, gid: 1001, homedir: host.serviceHome }),
         },
       });
-      for (const { file, options } of calls.filter(call => call.file !== 'sudo')) {
+      for (const { options } of calls.filter(call => call.file !== 'sudo')) {
         assert.equal(options.cwd, repositoryRoot);
         assert.equal(options.env.HOME, host.serviceHome);
         assert.equal(options.env.PATH, '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin');
@@ -490,10 +490,10 @@ describe('Ansible stage contract', () => {
     const site = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/site.yml'), 'utf8');
     const accepted = /codexia_stage in \[([^\]]+)\]\n/u
       .exec(
-        site
+        `${site
           .split('\n')
           .filter(line => line.includes("'inspect', 'bootstrap'"))
-          .join('\n') + '\n',
+          .join('\n')}\n`,
       )[1]
       .split(',')
       .map(item => item.trim().replaceAll("'", ''))

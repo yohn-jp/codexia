@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readStoryNotes } from './notes.js';
 
-type DataResult = Extract<ActionResult, { ok: true }>;
 type Entity = {
   id: string;
   type: string;
@@ -1886,7 +1885,7 @@ function SharedContextExecution({
           </p>
           <details open>
             <summary>Source-bound context and prompt</summary>
-            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{preview.system + '\n' + preview.prompt}</pre>
+            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`${preview.system}\n${preview.prompt}`}</pre>
           </details>
         </>
       ) : null}

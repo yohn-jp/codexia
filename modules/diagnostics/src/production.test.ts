@@ -813,7 +813,7 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
     };
     const fingerprint = profileData.fingerprints.find(item => item.entityId === 'char-hero');
     assert.equal(fingerprint?.dialogueCount, 3);
-    assert.equal(fingerprint?.firstPersonDist['僕'], 1);
+    assert.equal(fingerprint?.firstPersonDist.僕, 1);
     assert.equal(profileData.stylometricProfiles.find(item => item.entityId === 'char-hero')?.dialogueCount, 3);
 
     const voiceDeviations = await runtime.invokeAction(

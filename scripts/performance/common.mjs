@@ -120,7 +120,7 @@ export async function save(file, data) {
   try {
     const handle = await open(temporary, 'wx', 0o600);
     try {
-      await handle.writeFile(JSON.stringify(data, null, 2) + '\n');
+      await handle.writeFile(`${JSON.stringify(data, null, 2)}\n`);
     } finally {
       await handle.close();
     }
@@ -139,7 +139,7 @@ export async function writeNewJsonResult(file, data) {
   try {
     const handle = await open(temporary, 'wx', 0o600);
     try {
-      await handle.writeFile(JSON.stringify(data, null, 2) + '\n');
+      await handle.writeFile(`${JSON.stringify(data, null, 2)}\n`);
     } finally {
       await handle.close();
     }

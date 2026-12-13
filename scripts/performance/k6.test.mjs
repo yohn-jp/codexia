@@ -32,13 +32,13 @@ test('only serves the synthetic workload with the per-run token', async () => {
   const fixture = await startFixture(async () => 'Synthetic body');
   try {
     const headers = { 'x-codexia-fixture': fixture.token };
-    assert.equal((await fetch(fixture.origin + '/scene')).status, 404);
-    assert.equal((await fetch(fixture.origin + '/other', { headers })).status, 404);
-    assert.equal((await fetch(fixture.origin + '/ready', { headers })).headers.get('x-codexia-fixture'), fixture.token);
-    const scene = await fetch(fixture.origin + '/scene', { headers });
+    assert.equal((await fetch(`${fixture.origin}/scene`)).status, 404);
+    assert.equal((await fetch(`${fixture.origin}/other`, { headers })).status, 404);
+    assert.equal((await fetch(`${fixture.origin}/ready`, { headers })).headers.get('x-codexia-fixture'), fixture.token);
+    const scene = await fetch(`${fixture.origin}/scene`, { headers });
     assert.equal(await scene.text(), 'Synthetic body');
     assert.match(scene.headers.get('server-timing'), /^pg;dur=\d+\.\d+$/u);
-    const stream = await fetch(fixture.origin + '/stream', { headers });
+    const stream = await fetch(`${fixture.origin}/stream`, { headers });
     assert.equal(stream.headers.get('content-type'), 'text/event-stream');
     assert.equal(await stream.text(), 'data: ready\n\ndata: complete\n\n');
   } finally {
@@ -62,7 +62,7 @@ test('k6 evidence requires matching summary and raw samples for all fixture metr
     .filter(name => name !== 'iterations')
     .flatMap(metric => [0, 1].map(value => ({ type: 'Point', metric, data: { value } })));
   const writeSummary = () => writeFile(join(output, 'k6-summary.json'), JSON.stringify({ metrics }));
-  const writePoints = entries => writeFile(join(output, 'k6-samples.jsonl'), entries.map(entry => JSON.stringify(entry) + '\n').join(''));
+  const writePoints = entries => writeFile(join(output, 'k6-samples.jsonl'), entries.map(entry => `${JSON.stringify(entry)}\n`).join(''));
 
   await writeSummary();
   await writePoints(points);

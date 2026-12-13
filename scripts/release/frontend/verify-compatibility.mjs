@@ -228,7 +228,7 @@ async function main() {
       appendFileSync(
         process.env.GITHUB_OUTPUT,
         Object.entries(outputs)
-          .map(([key, value]) => key + '=' + value + '\n')
+          .map(([key, value]) => `${key}=${value}\n`)
           .join(''),
       );
     }
@@ -246,7 +246,7 @@ async function main() {
       appendFileSync(
         process.env.GITHUB_OUTPUT,
         Object.entries(outputs)
-          .map(([key, value]) => key + '=' + value + '\n')
+          .map(([key, value]) => `${key}=${value}\n`)
           .join(''),
       );
     }

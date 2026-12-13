@@ -265,7 +265,7 @@ test('handoff validates the certified ancestor and its own Verify run in a histo
     value.verifyRun.headSha = certifiedSha;
     value.producer.sourceTree = certifiedTree;
     value.producer.receipt.sourceTree = certifiedTree;
-    await writeFile(path.join(assets, profile + '.json'), JSON.stringify(value));
+    await writeFile(path.join(assets, `${profile}.json`), JSON.stringify(value));
   }
   execFileSync('zip', ['-q', 'certificates.zip', 'core.json', 'full.json'], { cwd: assets });
   const bytes = await readFile(path.join(assets, 'certificates.zip'));
@@ -297,7 +297,7 @@ test('handoff validates the certified ancestor and its own Verify run in a histo
     const artifactMetadata = {
       ...artifact(publicationRun),
       name: `codexia-backend-deployment-certificate-${certifiedSha}-run-100-attempt-2`,
-      digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
+      digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
       size_in_bytes: bytes.length,
     };
     const fetchImpl = async input => {
@@ -317,7 +317,7 @@ test('handoff validates the certified ancestor and its own Verify run in a histo
         case '/repos/yohn-jp/codexia/actions/runs/90/jobs':
           return Response.json({ total_count: verifyJobs.length, jobs: verifyJobs });
         default:
-          assert.fail('Unexpected external I/O: ' + url.pathname);
+          assert.fail(`Unexpected external I/O: ${url.pathname}`);
       }
     };
     return verifyBackendPushHandoff({ env, payload: { workflow_run: publicationRun }, fetchImpl });
@@ -334,14 +334,14 @@ test('handoff validates the certified ancestor and its own Verify run in a histo
     head_sha: verify.head_sha,
     run_attempt: verify.run_attempt,
   }));
-  const tag = 'backend-v' + cert('full').identity.version;
+  const tag = `backend-v${cert('full').identity.version}`;
   t.mock.method(globalThis, 'fetch', async input => {
     const path = decodeURIComponent(new URL(input).pathname);
-    if (path === '/repos/yohn-jp/codexia/releases/tags/' + tag) {
+    if (path === `/repos/yohn-jp/codexia/releases/tags/${tag}`) {
       return Response.json({ message: 'Not Found' }, { status: 404 });
     }
-    assert.equal(path, '/repos/yohn-jp/codexia/git/ref/tags/' + tag);
-    return Response.json({ ref: 'refs/tags/' + tag, object: { type: 'commit', sha: certifiedSha } });
+    assert.equal(path, `/repos/yohn-jp/codexia/git/ref/tags/${tag}`);
+    return Response.json({ ref: `refs/tags/${tag}`, object: { type: 'commit', sha: certifiedSha } });
   });
   await assert.rejects(run(workflowSha, certifiedSha, completedJobs), { status: 404 });
   const changed = await commit('packages/api/src/server.ts', 'newer backend change');

@@ -24,7 +24,7 @@ test('verified PR artifact digest and identity flow through extraction into a ma
   await writeFile(path.join(dir, 'build', 'desktop', 'update-identity.json'), JSON.stringify(identity));
   execFileSync('zip', ['-q', '-r', 'frontend.zip', '.'], { cwd: path.join(dir, 'build') });
   const archive = await readFile(path.join(dir, 'build', 'frontend.zip'));
-  const archiveDigest = 'sha256:' + createHash('sha256').update(archive).digest('hex');
+  const archiveDigest = `sha256:${createHash('sha256').update(archive).digest('hex')}`;
   const proof = {
     sourceSha: mainSha,
     tree,
@@ -66,7 +66,7 @@ test('verified PR artifact digest and identity flow through extraction into a ma
   };
   const artifact = {
     id: 456,
-    name: 'codexia-frontend-pr-17-123-' + sourceSha + '-attempt-2',
+    name: `codexia-frontend-pr-17-123-${sourceSha}-attempt-2`,
     digest: archiveDigest,
     size_in_bytes: archive.length,
     created_at: '2026-10-31T22:20:00Z',

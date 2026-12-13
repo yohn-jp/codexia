@@ -23,7 +23,7 @@ import type { MorphologyAnalysis, Token } from '@codexia/module-nlp';
 import { NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_TOKENIZER_CAPABILITY, type NlpTokenizerCapability } from '@codexia/module-nlp';
 import type { StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
-import { runSpeakerPipeline, type SpeakerPipelineInput, type SpeakerPipelineResult } from './algorithms/pipeline.js';
+import type { SpeakerPipelineInput, SpeakerPipelineResult } from './algorithms/pipeline.js';
 import { hashDialogueText, type SpeakerAttribution, type SpeakerOverride } from './algorithms/speakerAttribution.js';
 import { parseSpeakerCorrections, type SpeakerCorrectionRecord } from './algorithms/speakerCorrectionLog.js';
 import type { SpeakerEvalReport } from './algorithms/speakerEval.js';
@@ -75,7 +75,6 @@ const MAX_SCENE_CHARACTERS = 500_000;
 const MAX_SCENES = 500;
 const MAX_DIALOGUES = 500;
 const MAX_CORPUS_CHARACTERS = 20_000;
-const MAX_ATTRIBUTIONS = 100;
 const WORKER_DEADLINE_MS = 120_000;
 const CONFIDENCE_RANK: Record<SpeakerAttribution['confidence'], number> = { none: 0, low: 1, high: 2 };
 const passThrough: ValueSchema = {
@@ -307,7 +306,7 @@ async function loadSceneEntities(context: ModuleActionContext): Promise<StoryEnt
   return raw as StoryEntity[];
 }
 
-function resolveCandidates(scene: StoryEntity, appears: StoryEntity[] | undefined, entities: StoryEntity[], text: string): StoryEntity[] {
+function resolveCandidates(_scene: StoryEntity, appears: StoryEntity[] | undefined, entities: StoryEntity[], text: string): StoryEntity[] {
   const appearing = (appears ?? []).filter(entity => entity.type === 'character');
   if (appearing.length > 0) return appearing;
   const { buildMentionDictionary, findMentions } = mentionApi;
@@ -763,7 +762,7 @@ async function speakerOverrideAction(
   moduleContext: ModuleContext,
 ): Promise<unknown> {
   const identity = await cacheIdentityFor(context);
-  const { prepared, sceneContext, entities } = await loadScene(context, input.sceneId);
+  const { prepared, sceneContext } = await loadScene(context, input.sceneId);
   if (!prepared.scene.filePath.startsWith('plot/volumes/') || !prepared.scene.filePath.endsWith('.yaml'))
     throw Object.assign(new Error('Scene is not stored at a canonical plot/volumes YAML path'), { code: 'invalid_scene_path' });
   const { result, pipeline } = await runPipelineAction({ sceneId: input.sceneId }, context, moduleContext, { ignoreOverrides: true });

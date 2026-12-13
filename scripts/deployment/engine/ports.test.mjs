@@ -130,7 +130,7 @@ test('the Frontend publishers upload exactly the verified archive files and refu
   });
   assert.deepEqual(await normal({ admitted }), { deployed: true });
   assert.equal(staged[0].previousVersionId, 'v1');
-  assert.equal(staged[0].artifactDigest, 'sha256:' + admitted.frontend.archiveSha256);
+  assert.equal(staged[0].artifactDigest, `sha256:${admitted.frontend.archiveSha256}`);
   assert.equal(staged[0].assets.get('index.html').toString(), '<html>certified</html>', 'the verified archive files reach the upload');
   assert.deepEqual([...staged[0].assets.keys()].sort(), ['_headers', '_redirects', 'desktop/update-identity.json', 'index.html']);
   // R5

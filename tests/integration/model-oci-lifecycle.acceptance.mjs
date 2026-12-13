@@ -15,7 +15,6 @@ import { isRealDirectory, validateImageReference, validateModelCachePath, valida
 const execFile = promisify(execFileCallback);
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const helperDirectory = dirname(fileURLToPath(import.meta.url));
-const helperFilename = join(helperDirectory, 'model-oci-lifecycle.container.mjs');
 const defaultModelCache = '/tmp/codexia-model-runtime-edc033c/home/.arcadia/models';
 const modelCache = validateModelCachePath(process.env.CODEXIA_P13_MODEL_CACHE, defaultModelCache);
 // The production image runs as UID/GID 1000 (`node`). Map the rootless
@@ -41,7 +40,7 @@ function writeText(files, path, content) {
   files[path] = content;
 }
 function writeYaml(files, path, value) {
-  writeText(files, path, JSON.stringify(value) + '\n');
+  writeText(files, path, `${JSON.stringify(value)}\n`);
 }
 
 async function choosePort() {
@@ -75,12 +74,12 @@ async function createFixture(sceneCount = 240) {
 
   for (let index = 0; index < sceneCount; index += 1) {
     const suffix = String(index + 1).padStart(2, '0');
-    const sceneId = 'sc-synthetic-' + suffix;
-    const manuscriptPath = 'manuscript/v1/' + sceneId + '.md';
-    await writeYaml(seed, 'plot/volumes/v1/chapters/c1/scenes/' + sceneId + '.yaml', {
+    const sceneId = `sc-synthetic-${suffix}`;
+    const manuscriptPath = `manuscript/v1/${sceneId}.md`;
+    await writeYaml(seed, `plot/volumes/v1/chapters/c1/scenes/${sceneId}.yaml`, {
       id: sceneId,
       type: 'scene',
-      name: '合成場面 ' + suffix,
+      name: `合成場面 ${suffix}`,
       chapter: 'ch-one',
       volume: 'vol-one',
       order: index + 1,
@@ -95,7 +94,7 @@ async function createFixture(sceneCount = 240) {
       manuscriptPath,
       [
         '---',
-        'title: ' + sceneId,
+        `title: ${sceneId}`,
         '---',
         '夜遅く駅に着き、青い切符を握りしめた。静かなホームで遠い汽笛を聞いた。',
         contrast,
@@ -106,8 +105,8 @@ async function createFixture(sceneCount = 240) {
   }
 
   const nlpSettings = { externalEnabled: { 'setting-qa': false, rewrite: false } };
-  const semanticSettings = JSON.stringify({ schemaVersion: 1, rerankerEnabled: false }, null, 2) + '\n';
-  const dismissals = JSON.stringify({ candidateId: 'author-dismissed-p13-oci-fixture', timestamp: '2026-10-17T00:00:00.000Z' }) + '\n';
+  const semanticSettings = `${JSON.stringify({ schemaVersion: 1, rerankerEnabled: false }, null, 2)}\n`;
+  const dismissals = `${JSON.stringify({ candidateId: 'author-dismissed-p13-oci-fixture', timestamp: '2026-10-17T00:00:00.000Z' })}\n`;
   await writeText(seed, 'meta/scriptorium/modules/semantic/settings.json', semanticSettings);
   await writeText(seed, 'meta/scriptorium/modules/semantic/contradiction-dismissals.jsonl', dismissals);
 
@@ -154,7 +153,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
   const configuredImage = process.env.CODEXIA_P13_IMAGE;
   const commit = await git(root, 'rev-parse', 'HEAD');
   const tree = await git(root, 'rev-parse', 'HEAD^{tree}');
-  const image = validateImageReference(configuredImage, 'localhost/codexia:p13-full-' + commit.slice(0, 7));
+  const image = validateImageReference(configuredImage, `localhost/codexia:p13-full-${commit.slice(0, 7)}`);
   const port = await choosePort();
   const verifyEnvironment = {
     ...safeBuildEnvironment(),
@@ -204,7 +203,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
   assert.equal(await isRealDirectory(modelCache), true, 'model cache must be a real directory');
   for (const model of Object.values(modelRefs)) {
     const modelDir = join(modelCache, model.id, model.revision, 'onnx');
-    assert.equal(await isRealDirectory(modelDir), true, 'pinned model cache entry must be a real directory: ' + model.id);
+    assert.equal(await isRealDirectory(modelDir), true, `pinned model cache entry must be a real directory: ${model.id}`);
   }
 
   const temporaryRoot = await mkdtemp(join(tmpdir(), 'codexia-p13-full-oci-'));
@@ -212,13 +211,13 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
   const outputDirectory = join(temporaryRoot, 'output');
   const envFilename = join(temporaryRoot, 'container.env');
   const authDirectory = join(temporaryRoot, 'auth');
-  const customName = 'codexia-p13-lifecycle-' + process.pid + '-' + randomBytes(4).toString('hex');
-  const replacementName = 'codexia-p13-replacement-' + process.pid + '-' + randomBytes(4).toString('hex');
+  const customName = `codexia-p13-lifecycle-${process.pid}-${randomBytes(4).toString('hex')}`;
+  const replacementName = `codexia-p13-replacement-${process.pid}-${randomBytes(4).toString('hex')}`;
   const projectId = randomUUID();
-  const network = customName + '-net';
-  const databaseName = customName + '-db';
-  const bootstrapName = customName + '-auth-bootstrap';
-  const oidcName = customName + '-oidc';
+  const network = `${customName}-net`;
+  const databaseName = `${customName}-db`;
+  const bootstrapName = `${customName}-auth-bootstrap`;
+  const oidcName = `${customName}-oidc`;
   const databasePassword = randomBytes(24).toString('hex');
   let networkCreated = false;
   let databaseStarted = false;
@@ -257,7 +256,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
         '--env',
         'POSTGRES_DB=codexia_test',
         '--env',
-        'POSTGRES_PASSWORD=' + databasePassword,
+        `POSTGRES_PASSWORD=${databasePassword}`,
         parsePostgresImage(await readFile(join(root, 'deploy/quadlet/codexia-db.container'), 'utf8')),
       ],
       { timeout: 120_000 },
@@ -313,28 +312,28 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
     await writeFile(
       envFilename,
       [
-        'CODEXIA_OAUTH_OWNER_SUBJECT=' + ownerSubject,
-        'P13_OAUTH_IOS_CLIENT=' + iosClientId,
-        'P13_PROJECT_ID=' + projectId,
-        'CODEXIA_DATABASE_URL=postgres://codexia:' + databasePassword + '@' + databaseName + ':5432/codexia_test',
+        `CODEXIA_OAUTH_OWNER_SUBJECT=${ownerSubject}`,
+        `P13_OAUTH_IOS_CLIENT=${iosClientId}`,
+        `P13_PROJECT_ID=${projectId}`,
+        `CODEXIA_DATABASE_URL=postgres://codexia:${databasePassword}@${databaseName}:5432/codexia_test`,
         'CODEXIA_DATABASE_MIGRATE_ON_START=1',
         '',
       ].join('\n'),
       { mode: 0o600 },
     );
 
-    const outputVolume = outputDirectory + ':/p13-output:rw';
+    const outputVolume = `${outputDirectory}:/p13-output:rw`;
     const commonMounts = [
       '--volume',
-      dataDirectory + ':/data:rw',
+      `${dataDirectory}:/data:rw`,
       '--volume',
-      modelCache + ':/models:ro',
+      `${modelCache}:/models:ro`,
       '--volume',
-      helperDirectory + ':/app/p13-harness:ro',
+      `${helperDirectory}:/app/p13-harness:ro`,
       '--volume',
-      join(authDirectory, 'oidc/fixture.mjs') + ':/fixture/fixture.mjs:ro',
+      `${join(authDirectory, 'oidc/fixture.mjs')}:/fixture/fixture.mjs:ro`,
       '--volume',
-      join(authDirectory, 'oidc/tls.crt') + ':/fixture/tls.crt:ro',
+      `${join(authDirectory, 'oidc/tls.crt')}:/fixture/tls.crt:ro`,
       '--volume',
       outputVolume,
     ];
@@ -356,7 +355,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       '--env',
       'CODEXIA_MODEL_ACCEPTANCE_DIAGNOSTICS=1',
       '--env',
-      'P13_MODEL_IDENTITIES=' + JSON.stringify({ modelRefs, embeddingDimensions: EMBEDDING_DIMENSIONS }),
+      `P13_MODEL_IDENTITIES=${JSON.stringify({ modelRefs, embeddingDimensions: EMBEDDING_DIMENSIONS })}`,
       '--env',
       'ARCADIA_TOKENIZER_BACKEND=auto',
       '--env',
@@ -393,7 +392,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
         try {
           return await run(command, args, { timeout: 10_000, maxBuffer: 2 * 1024 * 1024 });
         } catch (error) {
-          return 'unavailable (' + (error?.code ?? 'command-failed') + ')';
+          return `unavailable (${error?.code ?? 'command-failed'})`;
         }
       };
       const state = await diagnostic(podman, ['inspect', '--format', '{{json .State}}', customName]);
@@ -410,7 +409,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       try {
         failure = await readFile(join(outputDirectory, 'failure.json'), 'utf8');
       } catch (error) {
-        failure = 'unavailable (' + (error?.code ?? 'read-failed') + ')';
+        failure = `unavailable (${error?.code ?? 'read-failed'})`;
       }
       const redacted = value =>
         value.replaceAll(databasePassword, '[redacted]').replace(/eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/gu, '[redacted]');
@@ -471,8 +470,8 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       'shared-diagnostics-semantic-real-inference',
       'replacement-e5-bge-search',
     ]) {
-      assert.ok(lifecyclePhases.has(phase), 'missing lifecycle resource phase ' + phase);
-      assert.ok(lifecyclePhases.get(phase).peakCompiled.compiledWorkerCount > 0, 'no compiled child was measured during ' + phase);
+      assert.ok(lifecyclePhases.has(phase), `missing lifecycle resource phase ${phase}`);
+      assert.ok(lifecyclePhases.get(phase).peakCompiled.compiledWorkerCount > 0, `no compiled child was measured during ${phase}`);
     }
     assert.equal(lifecyclePhases.get('after-disable-before-replacement').last.compiledWorkerCount, 0);
     assert.ok(lifecyclePhases.get('replacement-e5-bge-search').peakSemantic.semanticWorkerCount > 0);
@@ -556,7 +555,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       lifecycle,
       replacement,
     };
-    console.log('P13 full OCI candidate evidence: ' + JSON.stringify(candidateEvidence));
+    console.log(`P13 full OCI candidate evidence: ${JSON.stringify(candidateEvidence)}`);
     candidatePassed = true;
   } finally {
     if (customStarted) await run(podman, ['rm', '--volumes', '--force', customName], { timeout: 30_000 }).catch(() => {});
@@ -570,7 +569,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
     if (candidatePassed || process.env.CODEXIA_P13_KEEP_FAILED !== '1') {
       await rm(temporaryRoot, { recursive: true, force: true });
     } else {
-      console.error('P13 synthetic acceptance data retained for diagnosis at ' + temporaryRoot);
+      console.error(`P13 synthetic acceptance data retained for diagnosis at ${temporaryRoot}`);
     }
   }
 });

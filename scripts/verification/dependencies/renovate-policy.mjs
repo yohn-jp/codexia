@@ -30,8 +30,8 @@ const load = path => readFileSync(join(ROOT, path), 'utf8');
 
 export function canonicalRenovateConfig() {
   const source = load(POLICY_FILE);
-  const markerAt = source.indexOf('\n' + MARKER + '\n');
-  if (markerAt < 0 || source.indexOf('\n' + MARKER + '\n', markerAt + 1) !== -1) {
+  const markerAt = source.indexOf(`\n${MARKER}\n`);
+  if (markerAt < 0 || source.indexOf(`\n${MARKER}\n`, markerAt + 1) !== -1) {
     throw new Error('Exactly one machine-readable Renovate policy is required in StrictDoc');
   }
   const text = source.slice(markerAt + MARKER.length + 2);
@@ -64,7 +64,7 @@ export function canonicalRenovateConfig() {
 }
 
 export function renderedRenovateConfig() {
-  return JSON.stringify(canonicalRenovateConfig(), null, 2) + '\n';
+  return `${JSON.stringify(canonicalRenovateConfig(), null, 2)}\n`;
 }
 
 function trackedFiles() {
@@ -82,7 +82,7 @@ function matchesRule(rule, name) {
 
 function namedVersion(source, pattern, label) {
   const match = load(source).match(pattern);
-  if (!match?.[1]) throw new Error('Missing ' + label + ' version in ' + source);
+  if (!match?.[1]) throw new Error(`Missing ${label} version in ${source}`);
   return match[1];
 }
 
@@ -94,7 +94,7 @@ function supplyChainPins(sharpOverride) {
   const pins = [];
   const add = (source, name, version, family, integrity) => {
     if (typeof version !== 'string' && typeof version !== 'number') {
-      throw new Error('Missing ' + name + ' version in ' + source);
+      throw new Error(`Missing ${name} version in ${source}`);
     }
     const row = { source, name, version: String(version), family };
     if (integrity) row.integrity = integrity;
@@ -116,7 +116,7 @@ function supplyChainPins(sharpOverride) {
     ['tbls', tools.tbls, 'verification'],
     ['age', tools.restoreDrill?.age, 'verification'],
   ]) {
-    if (!entry?.version) throw new Error('Missing ' + name + ' toolchain version');
+    if (!entry?.version) throw new Error(`Missing ${name} toolchain version`);
     add(
       toolchainPath,
       name,
@@ -189,7 +189,7 @@ export function dependencyInventory() {
   const paths = trackedFiles();
   const existing = new Set(paths);
   for (const path of REQUIRED_SOURCES) {
-    if (!existing.has(path)) throw new Error('Untracked dependency source: ' + path);
+    if (!existing.has(path)) throw new Error(`Untracked dependency source: ${path}`);
   }
   const { parse } = requireEvidence('yaml');
   const workspace = parse(load('pnpm-workspace.yaml'));
@@ -207,7 +207,7 @@ export function dependencyInventory() {
         if (declared.startsWith('catalog:')) {
           const group = declared.slice('catalog:'.length);
           version = catalog[group]?.[name];
-          if (!version) throw new Error('Unresolved pnpm catalog: ' + file + ' -> ' + name);
+          if (!version) throw new Error(`Unresolved pnpm catalog: ${file} -> ${name}`);
         }
         const decisions = rules.filter(rule => matchesRule(rule, name));
         const blocked = decisions.some(rule => rule.enabled === false);
@@ -255,7 +255,7 @@ export function dependencyInventory() {
 export function verifyRenovatePolicy() {
   const expected = renderedRenovateConfig();
   if (load('renovate.json') !== expected) {
-    throw new Error('renovate.json diverges from ' + POLICY_FILE + ': regenerate using --write');
+    throw new Error(`renovate.json diverges from ${POLICY_FILE}: regenerate using --write`);
   }
   return dependencyInventory();
 }
@@ -267,7 +267,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     writeFileSync(join(ROOT, 'renovate.json'), renderedRenovateConfig());
     process.stdout.write('Regenerated renovate.json from StrictDoc\n');
   } else if (mode === '--report') {
-    process.stdout.write(JSON.stringify(verifyRenovatePolicy(), null, 2) + '\n');
+    process.stdout.write(`${JSON.stringify(verifyRenovatePolicy(), null, 2)}\n`);
   } else if (mode === '--check') {
     const report = verifyRenovatePolicy();
     process.stdout.write(

@@ -157,13 +157,13 @@ async function prepareSelectedGroup(filename) {
   const targets = [...new Set([...requirements.values()].flat())];
   const build = async id => {
     const manifest = packageManifests.get(id);
-    if (!manifest.scripts?.build) fail('Missing dependency build for ' + id);
+    if (!manifest.scripts?.build) fail(`Missing dependency build for ${id}`);
     await new Promise((resolve, reject) => {
-      console.log('$ pnpm --filter ' + manifest.name + ' run build');
+      console.log(`$ pnpm --filter ${manifest.name} run build`);
       const child = spawn('pnpm', ['--filter', manifest.name, 'run', 'build'], { cwd: root, stdio: 'inherit', env: process.env });
       child.once('error', reject);
       child.once('close', (code, signal) =>
-        code === 0 && !signal ? resolve() : reject(new Error('Build failed: ' + id + ' (' + (signal ?? code) + ')')),
+        code === 0 && !signal ? resolve() : reject(new Error(`Build failed: ${id} (${signal ?? code})`)),
       );
     });
   };
@@ -174,7 +174,7 @@ async function prepareSelectedGroup(filename) {
   const report = tasks.map(task => {
     const missing = requirements.get(task).filter(id => builds.get(id)?.status !== 'passed');
     const exclusive = httpWriters.has(task);
-    return { task, exclusive, ...(missing.length ? { error: 'Failed workspace prerequisites: ' + missing.join(', ') } : {}) };
+    return { task, exclusive, ...(missing.length ? { error: `Failed workspace prerequisites: ${missing.join(', ')}` } : {}) };
   });
   await writeFile(filename, JSON.stringify(report));
 }
@@ -291,7 +291,7 @@ async function checkTestSourceCoverage() {
 
 async function checkCoverage() {
   const committed = trackedHttpOutputs(root);
-  if (committed.length) fail('HTTP contract build outputs must be untracked: ' + committed.join(', '));
+  if (committed.length) fail(`HTTP contract build outputs must be untracked: ${committed.join(', ')}`);
   const actualWorkspacePaths = await discoverWorkspacePaths(root);
   const declaredPaths = WORKSPACES.map(({ path: workspacePath }) => workspacePath);
   const missingTargets = actualWorkspacePaths.filter(workspacePath => !declaredPaths.includes(workspacePath));

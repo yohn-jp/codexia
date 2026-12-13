@@ -1016,7 +1016,7 @@ export function packSpecifications(site, output, sourceSha, receipt = { status: 
   mkdirSync(traceRoot, { recursive: true });
   for (const name of ['traceability.css', 'traceability-ui.js']) cpSync(join('scripts/audit', name), join(traceRoot, name));
   writeFileSync(join(traceRoot, 'index.html'), html);
-  writeFileSync(join(traceRoot, 'traceability.json'), JSON.stringify(trace, null, 2) + '\n');
+  writeFileSync(join(traceRoot, 'traceability.json'), `${JSON.stringify(trace, null, 2)}\n`);
   const traceIndex = readFileSync(indexPath, 'utf8').replace(
     /<body\b[^>]*>/iu,
     '$&<nav aria-label="Traceability"><a href="../traceability/">Traceability status and gaps</a></nav>',
@@ -1039,7 +1039,7 @@ export function packSpecifications(site, output, sourceSha, receipt = { status: 
     generator: report.toolchain,
     outputs: updatedEntries,
   };
-  writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  writeFileSync(join(dest, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
 }
 export function verifySpecifications(site, sourceSha) {

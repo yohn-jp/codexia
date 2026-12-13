@@ -114,7 +114,7 @@ export function allowedBackupDestination(destination: BackupDestination, policy:
       rule.region === destination.region &&
       rule.bucket === destination.bucket &&
       rule.endpoint === (destination.provider === 's3-compatible' ? destination.endpoint : undefined) &&
-      (rule.prefix === destination.prefix || destination.prefix.startsWith(rule.prefix + '/')) &&
+      (rule.prefix === destination.prefix || destination.prefix.startsWith(`${rule.prefix}/`)) &&
       rule.credentialModes.includes(destination.credentialMode),
   );
 }
@@ -174,7 +174,7 @@ export function registerBackupConsole(
 ) {
   server.register(async app => {
     const wire = (operationId: string) => {
-      const contract = httpContract.routes.find(route => route.operationId === 'backup_console_' + operationId);
+      const contract = httpContract.routes.find(route => route.operationId === `backup_console_${operationId}`);
       if (!contract) throw new Error('Backup HTTP operation schema is missing');
       return { schema: contract.schema, attachValidation: true };
     };
@@ -195,7 +195,7 @@ export function registerBackupConsole(
       const write = request.method !== 'GET';
       const result = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), {
         write,
-        fresh: write && request.routeOptions.url !== path + '/config/probes' && request.routeOptions.url !== path + '/config/draft',
+        fresh: write && request.routeOptions.url !== `${path}/config/probes` && request.routeOptions.url !== `${path}/config/draft`,
       });
       if (result.status !== 200) reject(result.status, 'BACKUP_OWNER_SESSION_REQUIRED');
       if (write && request.headers[CSRF.name] !== CSRF.value) reject(403, 'BACKUP_CSRF_REQUIRED');
@@ -207,15 +207,15 @@ export function registerBackupConsole(
     });
     const configuration = () => options ?? reject(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
     const store = () => configuration().store;
-    app.get<{ Querystring: { requestId?: string } }>(path + '/status', wire('status_get'), async request => {
+    app.get<{ Querystring: { requestId?: string } }>(`${path}/status`, wire('status_get'), async request => {
       if (request.validationError) return invalid();
       return store().status(request.query.requestId);
     });
-    app.get(path + '/config', wire('config_get'), async (_request, reply) => {
+    app.get(`${path}/config`, wire('config_get'), async (_request, reply) => {
       const config = await store().config();
-      return reply.header('ETag', '"' + config.revision + '"').send(config);
+      return reply.header('ETag', `"${config.revision}"`).send(config);
     });
-    app.put<{ Body: DraftBody }>(path + '/config/draft', { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
+    app.put<{ Body: DraftBody }>(`${path}/config/draft`, { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
       const expected = expectedRevision(request);
       if (request.validationError) return invalid();
       const { accessKeyId, secretAccessKey, sessionToken, endpoint, region: inputRegion, ...fields } = request.body;
@@ -246,17 +246,17 @@ export function registerBackupConsole(
         );
       }
       const config = await store().saveDraft(expected, destination, authorizeCredentialChange, envelope);
-      return reply.header('ETag', '"' + config.revision + '"').send(config);
+      return reply.header('ETag', `"${config.revision}"`).send(config);
     });
-    app.get<{ Params: { probeId: string } }>(path + '/config/probes/:probeId', wire('config_probe_get'), async request => {
+    app.get<{ Params: { probeId: string } }>(`${path}/config/probes/:probeId`, wire('config_probe_get'), async request => {
       if (request.validationError) return reject(404, 'BACKUP_PROBE_NOT_FOUND');
       return store().probe(request.params.probeId);
     });
     for (const kind of ['probe', 'activate', 'disable'] as const) {
       const leaf = kind === 'probe' ? 'probes' : kind;
       app.post<{ Body: { revision: number; probeId?: string } }>(
-        path + '/config/' + leaf,
-        { ...wire('config_' + leaf + '_post'), bodyLimit: 4096 },
+        `${path}/config/${leaf}`,
+        { ...wire(`config_${leaf}_post`), bodyLimit: 4096 },
         async (request, reply) => {
           if (request.validationError) return invalid();
           const id = request.headers['idempotency-key'];
@@ -277,7 +277,7 @@ export function registerBackupConsole(
       );
     }
     app.post<{ Body: { maintenanceWindowId: string } }>(
-      path + '/runs',
+      `${path}/runs`,
       { ...wire('runs_post'), bodyLimit: 4096 },
       async (request, reply) => {
         if (request.validationError) return invalid();
@@ -291,14 +291,14 @@ export function registerBackupConsole(
         return reply.code(202).send({ runId: run.id, state: 'queued', createdAt: run.created_at.toISOString() });
       },
     );
-    app.get<{ Querystring: { cursor?: string; limit?: number } }>(path + '/runs', wire('runs_get'), async request => {
+    app.get<{ Querystring: { cursor?: string; limit?: number } }>(`${path}/runs`, wire('runs_get'), async request => {
       if (request.validationError) return invalid();
       return store().listRuns(request.query.cursor, request.query.limit);
     });
-    app.get<{ Params: { runId: string } }>(path + '/runs/:runId', wire('run_get'), async request => {
+    app.get<{ Params: { runId: string } }>(`${path}/runs/:runId`, wire('run_get'), async request => {
       if (request.validationError) return reject(404, 'BACKUP_RUN_NOT_FOUND');
       return store().run(request.params.runId);
     });
-    app.get(path + '/recovery', wire('recovery_get'), async () => store().recovery());
+    app.get(`${path}/recovery`, wire('recovery_get'), async () => store().recovery());
   });
 }

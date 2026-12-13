@@ -30,8 +30,8 @@ test('optimized independent CI owners retain only required producer-to-consumer 
   const audit = parse(readFileSync(new URL('../../../.github/workflows/repository-audit.yml', import.meta.url), 'utf8'));
   const producers = ['audit', 'architecture', 'specification', 'reference'];
   for (const owner of producers) {
-    assert.ok(audit.jobs[owner], 'Required Pages proof producer missing: ' + owner);
-    assert.equal(audit.jobs[owner].needs, undefined, 'Pages producer must not wait for Verify or unrelated evidence: ' + owner);
+    assert.ok(audit.jobs[owner], `Required Pages proof producer missing: ${owner}`);
+    assert.equal(audit.jobs[owner].needs, undefined, `Pages producer must not wait for Verify or unrelated evidence: ${owner}`);
   }
   assert.deepEqual(
     new Set(audit.jobs.pack.needs),
@@ -56,7 +56,6 @@ test('optimized independent CI owners retain only required producer-to-consumer 
 });
 
 test('browser cache has a single trusted main-push writer without changing test coverage', async () => {
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
   const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
   const browser = profileWorkflow.jobs.browser;
   const steps = browser.steps;
@@ -160,7 +159,7 @@ test('PR paths and completed-Verify release impact retain component build inputs
       'Regenerate release filters with --write',
     );
     const prOnly = component === 'backend' ? releaseScope.backendPullRequestOnly : [];
-    assert.deepEqual(releases[index].on.pull_request.paths, [...releaseScope[component], ...prOnly], component + ' PR path drift');
+    assert.deepEqual(releases[index].on.pull_request.paths, [...releaseScope[component], ...prOnly], `${component} PR path drift`);
   }
   assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, ['scripts/performance/api-startup.mjs']), true);
   assert.equal(componentReleaseAffected('backend', ['scripts/performance/api-startup.mjs']), false);
@@ -295,10 +294,10 @@ test('Pages pack and deploy consume exact producer outputs across workflow attem
   assert.equal(downloads.length, 4);
   for (const [part, producer] of Object.entries({ audit, architecture, specification, reference })) {
     const upload = producer.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
-    assert.equal(upload.with.name, 'pages-' + part + '-attempt-${{ github.run_attempt }}');
-    assert.equal(producer.outputs['artifact-id'], '${{ steps.' + upload.id + '.outputs.artifact-id }}');
-    const download = downloads.find(step => step.with.path.endsWith('/pages-' + part));
-    assert.equal(download.with['artifact-ids'], '${{ needs.' + part + '.outputs.artifact-id }}');
+    assert.equal(upload.with.name, `pages-${part}-attempt-\${{ github.run_attempt }}`);
+    assert.equal(producer.outputs['artifact-id'], `\${{ steps.${upload.id}.outputs.artifact-id }}`);
+    const download = downloads.find(step => step.with.path.endsWith(`/pages-${part}`));
+    assert.equal(download.with['artifact-ids'], `\${{ needs.${part}.outputs.artifact-id }}`);
     assert.equal(download.with.pattern, undefined);
   }
   const bind = pack.steps.find(step => step.id === 'publication');
@@ -770,7 +769,7 @@ test('shared author browser fixture changes retain all browser and root consumer
       );
     }
     for (const unrelated of ['unit-api', 'unit-persistence-postgres', 'db-contract', 'swift-linux', 'oci-core', 'oci-full'])
-      assert.ok(!selected.tasks.includes(unrelated), file + ': ' + unrelated);
+      assert.ok(!selected.tasks.includes(unrelated), `${file}: ${unrelated}`);
   }
 });
 
@@ -787,7 +786,6 @@ test('OAuth browser acceptance is selected in both profile browser lanes', async
 });
 
 test('UI review screenshot upload follows selected visual tasks in the browser matrix', async () => {
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
   const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
   const upload = profileWorkflow.jobs.browser.steps.find(step => step.with?.name?.startsWith('ui-refinement-visual-'));
   const { verificationPlanOutputs } = await import('./plan.mjs');
@@ -924,7 +922,7 @@ test('deployment fixture changes narrow only their reviewed PR inputs', async ()
 
 test('operational proof remains owned by one exact-head root task and matching independent workflows', async () => {
   const { OPERATIONAL_ROOT_PATHS } = await import('./plan.mjs');
-  const readWorkflow = name => parse(readFileSync(new URL('../../../.github/workflows/' + name, import.meta.url), 'utf8'));
+  const readWorkflow = name => parse(readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), 'utf8'));
   const infra = readWorkflow('deployment-config.yml');
   for (const event of ['pull_request', 'push']) {
     assert.deepEqual(infra.on[event].branches, ['main'], event);
@@ -945,9 +943,9 @@ test('operational proof remains owned by one exact-head root task and matching i
   );
   const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
   for (const command of ['verify:deployment', 'typecheck:deployment', 'test:deployment']) {
-    assert.ok(root.scripts['test:scripts'].includes('pnpm run ' + command));
-    assert.ok(!JSON.stringify(infra.jobs).includes('pnpm run ' + command));
-    assert.ok(!JSON.stringify(readWorkflow('frontend-release.yml').jobs).includes('pnpm run ' + command));
+    assert.ok(root.scripts['test:scripts'].includes(`pnpm run ${command}`));
+    assert.ok(!JSON.stringify(infra.jobs).includes(`pnpm run ${command}`));
+    assert.ok(!JSON.stringify(readWorkflow('frontend-release.yml').jobs).includes(`pnpm run ${command}`));
   }
   assert.ok(OPERATIONAL_ROOT_PATHS.includes('docs/deployment/DEPLOYMENT-REFERENCE.sdoc'));
   assert.ok(OPERATIONAL_ROOT_PATHS.includes('docs/deployment/BACKUP.sdoc'));
@@ -964,7 +962,7 @@ test('Mitogen launcher changes select the rootless contract on PR and main', asy
   const launcher = 'deploy/ansible/ci-mitogen-playbook.sh';
   const workflow = parse(readFileSync(new URL('../../../.github/workflows/ansible-base-secrets.yml', import.meta.url), 'utf8'));
   const fixture = workflow.jobs['rootless-secrets'].steps.find(step => step.env?.ANSIBLE_PLAYBOOK);
-  assert.equal(fixture.env.ANSIBLE_PLAYBOOK, '${{ github.workspace }}/' + launcher);
+  assert.equal(fixture.env.ANSIBLE_PLAYBOOK, `\${{ github.workspace }}/${launcher}`);
   for (const event of ['pull_request', 'push']) {
     assert.deepEqual(workflow.on[event].branches, ['main'], event);
     assert.ok(workflow.on[event].paths.includes(launcher), event);
@@ -1196,7 +1194,7 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'scripts/ci/evidence/validation.mjs',
       'scripts/ci/impact/evidence-checkout.mjs',
     ]) {
-      assert.ok((await plan([file], event)).tasks.includes('swift-linux'), event + ': ' + file);
+      assert.ok((await plan([file], event)).tasks.includes('swift-linux'), `${event}: ${file}`);
     }
     for (const file of [
       'ios/CodexiaApp/UITests/AuthoringFlowUITests.swift',
@@ -1210,7 +1208,7 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'scripts/ci/dashboard/timing.mjs',
       'docs/README.md',
     ]) {
-      assert.ok(!(await plan([file], event)).tasks.includes('swift-linux'), event + ': ' + file);
+      assert.ok(!(await plan([file], event)).tasks.includes('swift-linux'), `${event}: ${file}`);
     }
   }
   assert.ok((await plan(null)).tasks.includes('swift-linux'), 'Unknown diff fails closed');
@@ -1263,10 +1261,10 @@ test('native-owned input admission requires the Xcode workflow while its Swift s
     { dir: 'ios/CodexiaEditor/', workflow: 'ios-editor.yml', paths: ['ios/CodexiaEditor/**', 'ios/CodexiaApp/**'], job: 'editor' },
   ];
   for (const owner of owners) {
-    const directory = new URL('../../../' + owner.dir, import.meta.url);
+    const directory = new URL(`../../../${owner.dir}`, import.meta.url);
     if (!existsSync(directory)) continue; // Native implementation may be in a separate unmerged workstream.
-    const workflowFile = new URL('../../../.github/workflows/' + owner.workflow, import.meta.url);
-    assert.ok(existsSync(workflowFile), owner.dir + ' requires its native workflow');
+    const workflowFile = new URL(`../../../.github/workflows/${owner.workflow}`, import.meta.url);
+    assert.ok(existsSync(workflowFile), `${owner.dir} requires its native workflow`);
     const workflow = parse(readFileSync(workflowFile, 'utf8'));
     assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'], owner.workflow);
     assert.equal(workflow.jobs[owner.job]['runs-on'], 'xcode-27', owner.workflow);
@@ -1274,7 +1272,7 @@ test('native-owned input admission requires the Xcode workflow while its Swift s
       workflow.jobs[owner.job].steps.some(
         step => String(step.run ?? '').includes('swift test') || String(step.run ?? '').includes('xcodebuild'),
       ),
-      owner.workflow + ' must execute a native build/test',
+      `${owner.workflow} must execute a native build/test`,
     );
   }
 });
@@ -1334,7 +1332,7 @@ test('plan validation names the exact reason for every malformed coverage and me
     workflowJob: 'types',
     artifactId: 5,
     artifactName: 'ci-evidence-types-tests',
-    artifactDigest: 'sha256:' + hash('f'),
+    artifactDigest: `sha256:${hash('f')}`,
     inputClosure: closure(),
     runtime: runtime(),
     certification: {
@@ -1517,7 +1515,7 @@ test('the plan command refuses manual configuration recertification outside prot
   const { fileURLToPath } = await import('node:url');
   const script = fileURLToPath(new URL('./plan.mjs', import.meta.url));
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const head = execFileSync('git', ['-c', 'safe.directory=' + root.replace(/\/$/u, ''), 'rev-parse', 'HEAD'], {
+  const head = execFileSync('git', ['-c', `safe.directory=${root.replace(/\/$/u, '')}`, 'rev-parse', 'HEAD'], {
     cwd: root,
     encoding: 'utf8',
   }).trim();

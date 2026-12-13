@@ -22,9 +22,7 @@ export async function verifyBuiltBackendImageIdentity({ args = process.argv.slic
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   verifyBuiltBackendImageIdentity()
-    .then(identity =>
-      console.log('Verified image identity without starting image code (' + identity.profile + ', ' + identity.sourceSha + ').'),
-    )
+    .then(identity => console.log(`Verified image identity without starting image code (${identity.profile}, ${identity.sourceSha}).`))
     .catch(error => {
       console.error(error instanceof Error ? error.message : 'Backend image identity verification failed');
       process.exitCode = 1;

@@ -22,7 +22,7 @@ test('only annotated persistence writes acquire recursive PostgreSQL NUL-free in
   assert.deepEqual(applyPersistedJsonInputContract(doc), ['PUT /api/v1/persistence/projects/{id}/nodes/{id}']);
   assert.deepEqual(put.requestBody.content['application/json'].schema.allOf, [
     { $ref: '#/components/schemas/UpdateNode' },
-    { $ref: '#/components/schemas/' + POSTGRES_NUL_FREE_COMPONENT },
+    { $ref: `#/components/schemas/${POSTGRES_NUL_FREE_COMPONENT}` },
   ]);
   assert.deepEqual(preview.requestBody.content['application/json'].schema, { type: 'object' });
   const schema = doc.components.schemas[POSTGRES_NUL_FREE_COMPONENT];
@@ -31,7 +31,7 @@ test('only annotated persistence writes acquire recursive PostgreSQL NUL-free in
   assert.equal(new RegExp(schema.anyOf[3].pattern).test('日本語\n🎉'), true);
   const recursive = schema.anyOf[5];
   assert.equal(new RegExp(recursive.propertyNames.pattern).test('bad\0key'), false);
-  assert.equal(recursive.additionalProperties.$ref, '#/components/schemas/' + POSTGRES_NUL_FREE_COMPONENT);
+  assert.equal(recursive.additionalProperties.$ref, `#/components/schemas/${POSTGRES_NUL_FREE_COMPONENT}`);
   assert.equal(schema.anyOf[4].items.$ref, recursive.additionalProperties.$ref);
 });
 

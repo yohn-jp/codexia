@@ -253,7 +253,7 @@ test('inventory retains every associated revision and workflow without a 20-run 
     pull_requests: [{ number, head: { sha: mutablePRHead } }],
   });
   const firstPR = Array.from({ length: 19 }, (_, index) =>
-    metadata(index + 1, 50, sha1, index + 1, index === 0 ? 'Verify Codexia' : 'First PR workflow ' + index, 40 - index),
+    metadata(index + 1, 50, sha1, index + 1, index === 0 ? 'Verify Codexia' : `First PR workflow ${index}`, 40 - index),
   );
   const secondPR = [metadata(20, 51, sha2, 20, 'Second PR non-Verify', 20), metadata(21, 51, sha2, 21, 'Verify Codexia', 19)];
   const otherPRs = Array.from({ length: 25 }, (_, index) =>
@@ -567,7 +567,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: window.captureClipboard } });
   });
 
-  await page.goto('http://localhost/ci/index.html?pr=42&sha=' + 'a'.repeat(40));
+  await page.goto(`http://localhost/ci/index.html?pr=42&sha=${'a'.repeat(40)}`);
   const copyButton = page.getByRole('button', { name: '診断JSONをコピー' });
   assert.equal(await copyButton.isDisabled(), true);
   releaseInventory();
@@ -642,14 +642,14 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   await timeline.getByText('表示可能なジョブ時刻がありません。').waitFor();
   t.diagnostic('incomplete revision correctly cleared timeline');
   // Error/retry fixtures intentionally return only #42; keep a valid deep link.
-  await page.evaluate(() => history.replaceState(null, '', '?pr=42&sha=' + 'a'.repeat(40)));
+  await page.evaluate(() => history.replaceState(null, '', `?pr=42&sha=${'a'.repeat(40)}`));
 
   for (const status of ['403', '429']) {
     mode = status;
     await page.reload();
     await page
       .getByRole('status')
-      .filter({ hasText: new RegExp('CIデータを読み込めませんでした.*' + status, 'u') })
+      .filter({ hasText: new RegExp(`CIデータを読み込めませんでした.*${status}`, 'u') })
       .waitFor();
     assert.equal(await copyButton.isDisabled(), true);
     assert.equal(await page.locator('#selection-result').textContent(), '未計測');
@@ -682,7 +682,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   t.diagnostic('empty and incomplete API cases passed');
 
   mode = 'measured';
-  await page.goto('http://localhost/ci/index.html?pr=999&sha=' + 'f'.repeat(40));
+  await page.goto(`http://localhost/ci/index.html?pr=999&sha=${'f'.repeat(40)}`);
   await page.getByRole('status').filter({ hasText: '指定されたPR #999' }).waitFor();
   assert.equal(await copyButton.isDisabled(), true, 'Unknown deep link must not show another PR result');
   assert.equal(await page.locator('#pr').evaluate(element => element.selectedIndex), -1);

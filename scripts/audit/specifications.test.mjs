@@ -31,17 +31,17 @@ function validateDocumentationLinks() {
       if (repositoryLink) {
         const [, kind, relativePath] = repositoryLink;
         resolved = resolve(REPOSITORY_ROOT, decodeURIComponent(relativePath));
-        assert.ok(resolved.startsWith(REPOSITORY_ROOT + sep), sourceFile + ': repository link escapes the checkout: ' + raw);
+        assert.ok(resolved.startsWith(REPOSITORY_ROOT + sep), `${sourceFile}: repository link escapes the checkout: ${raw}`);
         const stat = statSync(resolved);
-        assert.equal(stat.isFile(), kind === 'blob', sourceFile + ': ' + raw + ' has the wrong GitHub path type');
-        assert.equal(stat.isDirectory(), kind === 'tree', sourceFile + ': ' + raw + ' has the wrong GitHub path type');
+        assert.equal(stat.isFile(), kind === 'blob', `${sourceFile}: ${raw} has the wrong GitHub path type`);
+        assert.equal(stat.isDirectory(), kind === 'tree', `${sourceFile}: ${raw} has the wrong GitHub path type`);
         checked += 1;
         continue;
       }
       if (/^[a-z][a-z0-9+.-]*:/iu.test(target) || target.startsWith('/')) continue;
       resolved = resolve(dirname(sourceFile), decodeURIComponent(target));
-      assert.ok(resolved.startsWith(REPOSITORY_ROOT + sep), sourceFile + ': relative link escapes the checkout: ' + raw);
-      assert.doesNotThrow(() => statSync(resolved), sourceFile + ': relative link target is missing: ' + raw);
+      assert.ok(resolved.startsWith(REPOSITORY_ROOT + sep), `${sourceFile}: relative link escapes the checkout: ${raw}`);
+      assert.doesNotThrow(() => statSync(resolved), `${sourceFile}: relative link target is missing: ${raw}`);
       checked += 1;
     }
   }
@@ -214,7 +214,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
       task: 'requirements-trace',
       runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/43',
       artifactId: 987,
-      artifactDigest: 'sha256:' + 'd'.repeat(64),
+      artifactDigest: `sha256:${'d'.repeat(64)}`,
       passedCaseIds: ['TEST-TRC-01-001'],
     });
     assert.equal(verifySpecifications(site, sha).sourceSha, sha);
@@ -421,7 +421,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
       task: 'requirements-trace',
       runUrl: 'https://github.com/yohn-jp/codexia/actions/runs/43',
       artifactId: 987,
-      artifactDigest: 'sha256:' + 'd'.repeat(64),
+      artifactDigest: `sha256:${'d'.repeat(64)}`,
       passedCaseIds: ['TEST-TRC-01-001'],
       productBrowser: [
         {
@@ -431,7 +431,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
           profile: 'core',
           project: 'chromium',
           artifactId: 654,
-          artifactDigest: 'sha256:' + 'e'.repeat(64),
+          artifactDigest: `sha256:${'e'.repeat(64)}`,
           passedCaseIds: ['TEST-TRC-02-001'],
         },
       ],

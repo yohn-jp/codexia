@@ -15,7 +15,7 @@ import { runDeployment } from './run.mjs';
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 const h = char => char.repeat(64);
 const digest = char => `sha256:${char.repeat(64)}`;
-const schemaFingerprint = 'sha256:' + h('b');
+const schemaFingerprint = `sha256:${h('b')}`;
 const schema = digest('c');
 const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
 
@@ -119,7 +119,6 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
   });
   const backendRunning = (image, ident) => ({ state: 'running', writer: { image, identity: ident, authMode: 'better-auth' } });
   const publicBackend = ident => ({ name: 'codexia', version: ident.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true });
-  const flags = {};
   let intent = 'update';
   let evidenceFlags = {};
   let bootstrap = {};

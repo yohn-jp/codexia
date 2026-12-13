@@ -246,19 +246,19 @@ mkdirSync(path.join(stage, 'DEBIAN'));
 const sums = execFileSync('find', ['usr', '-type', 'f', '-print0'], { cwd: stage }).toString().split('\0').filter(Boolean).sort();
 writeFileSync(
   path.join(stage, 'DEBIAN/md5sums'),
-  sums
+  `${sums
     .map(
       file =>
         `${createHash('md5')
           .update(readFileSync(path.join(stage, file)))
           .digest('hex')}  ${file}`,
     )
-    .join('\n') + '\n',
+    .join('\n')}\n`,
 );
 const hostLockGuard = readFileSync(path.join(here, 'host-lock-guard.sh'), 'utf8');
 for (const script of ['preinst', 'prerm']) {
   const hook = readFileSync(path.join(here, 'debian', script), 'utf8');
-  writeFileSync(path.join(stage, 'DEBIAN', script), hook + hostLockGuard + 'codexia_assert_host_lock_free\n', { mode: 0o755 });
+  writeFileSync(path.join(stage, 'DEBIAN', script), `${hook + hostLockGuard}codexia_assert_host_lock_free\n`, { mode: 0o755 });
 }
 writeFileSync(
   path.join(stage, 'DEBIAN/control'),

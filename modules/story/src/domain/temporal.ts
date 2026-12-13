@@ -48,7 +48,7 @@ export function parseWorldTime(value: unknown): WorldTime | null {
 
 function sceneSource(story: LoadedStorySnapshot, sceneId: string): TemporalEvidence {
   const scene = story.entities.get(sceneId);
-  if (!scene || scene.type !== 'scene') throw new TypeError('Unknown scene: ' + sceneId);
+  if (scene?.type !== 'scene') throw new TypeError(`Unknown scene: ${sceneId}`);
   return { sceneId, path: scene.filePath, revision: story.revisions.get(scene.filePath) ?? null };
 }
 
@@ -67,7 +67,7 @@ function predicateOf(event: SceneStateEvent): string {
 export function temporalScene(story: LoadedStorySnapshot, sceneId: string, hypotheses: readonly SceneStateEvent[] = []) {
   const infos = buildSceneLocationInfos(story).data;
   const info = infos.find(row => row.sceneId === sceneId);
-  if (!info) throw new TypeError('Scene has no narrative position: ' + sceneId);
+  if (!info) throw new TypeError(`Scene has no narrative position: ${sceneId}`);
   const byScene = new Map(infos.map(row => [row.sceneId, row]));
   const scene = story.entities.get(sceneId)!;
   const targetTime = parseWorldTime(scene.raw.world_time);

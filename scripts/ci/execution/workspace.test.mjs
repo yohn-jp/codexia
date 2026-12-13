@@ -89,7 +89,7 @@ test('coverage admits the current workspace and rejects a new unmapped package',
   assert.match(unregistered.stderr, /unregistered=\[packages\/unmapped-fixture\]/u);
 });
 
-test('coverage ignores package directories without a workspace manifest', async t => {
+test('coverage ignores package directories without a workspace manifest', async _t => {
   const generated = await mkdtemp(path.join(root, 'packages/ci-coverage-no-manifest-'));
   try {
     const result = run(['coverage']);

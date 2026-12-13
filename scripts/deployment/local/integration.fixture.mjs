@@ -7,7 +7,7 @@ import path from 'node:path';
 import { withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
-import { changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
+import { changeInfrastructure, importObservedResources, withPrivateDirectory } from '../engine/tofu.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { planFromObservations } from '../preflight/observe.mjs';
 
@@ -17,7 +17,7 @@ import { planFromObservations } from '../preflight/observe.mjs';
 export const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 export const h = c => c.repeat(64);
 export const digest = c => `sha256:${c.repeat(64)}`;
-const schemaFingerprint = 'sha256:' + h('b');
+const schemaFingerprint = `sha256:${h('b')}`;
 export const schema = digest('c');
 export const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
 export const identity = (sourceSha, extra = {}) => ({
@@ -196,9 +196,9 @@ export function scenario(kind) {
   if (kind === 'r8') fs.writeFileSync(path.join(state, 'deployed-release.json'), JSON.stringify({ image: installedImage }));
   const readWorld = () => JSON.parse(fs.readFileSync(world, 'utf8'));
   const calls = () =>
-    fs.existsSync(world + '.calls')
+    fs.existsSync(`${world}.calls`)
       ? fs
-          .readFileSync(world + '.calls', 'utf8')
+          .readFileSync(`${world}.calls`, 'utf8')
           .trim()
           .split('\n')
           .map(line => JSON.parse(line))
@@ -345,7 +345,7 @@ export const r4Infrastructure = (s, { outputs }) => {
     ...s.deps.engine,
     changeInfrastructure: async () => ({ status: 'NOOP' }),
     importObservedResources: async () => ({ status: 'NOOP' }),
-    readSensitiveOutputs: async (lock, config, { names }) => {
+    readSensitiveOutputs: async (lock, _config, { names }) => {
       assert.ok(lock.held());
       assert.deepEqual(names, ['tunnel_id', 'tunnel_token', 'service_token_credentials']);
       return outputs;

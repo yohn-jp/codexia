@@ -28,7 +28,7 @@ test('[TEST-DATA-006-001] open work ZIP preserves historical and deleted revisio
       orderKey: '0001',
       markdown: first,
       authorId: 'owner',
-      idempotencyKey: 'create-' + project.id,
+      idempotencyKey: `create-${project.id}`,
     });
     const edited = await tx.saveDocument({
       projectId: project.id,
@@ -38,7 +38,7 @@ test('[TEST-DATA-006-001] open work ZIP preserves historical and deleted revisio
       resultingSha256: createHash('sha256').update(next).digest('hex'),
       authorId: 'owner',
       clientId: 'export-test',
-      idempotencyKey: 'save-' + project.id,
+      idempotencyKey: `save-${project.id}`,
     });
     await tx.saveModuleRecord({
       projectId: project.id,
@@ -221,7 +221,7 @@ test('name-sorted manuscript folders follow the author outline across document p
     const second = await create('Zulu scene', '0001', first.id);
     await create('Alpha scene', '0002', first.id);
     for (let index = 0; index < 64; index++) {
-      const id = ('10000000-0000-4000-8000-' + index.toString(16).padStart(12, '0')) as DocumentId;
+      const id = `10000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}` as DocumentId;
       await create(`Tied chapter ${63 - index}`, '0003', undefined, id);
     }
     return { project, first, second };

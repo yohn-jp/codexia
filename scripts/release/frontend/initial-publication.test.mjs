@@ -17,7 +17,7 @@ const newVersion = '10000000-0000-4000-8000-000000000002';
 const retriedVersion = '10000000-0000-4000-8000-000000000007';
 const deploymentId = '10000000-0000-4000-8000-000000000003';
 const workerId = 'e'.repeat(32);
-const artifactDigest = 'sha256:' + 'e'.repeat(64);
+const artifactDigest = `sha256:${'e'.repeat(64)}`;
 const workerPath = `/client/v4/accounts/${accountId}/workers/scripts/codexia-frontend`;
 const workerResource = `/client/v4/accounts/${accountId}/workers/workers/codexia-frontend`;
 const workerResourceById = `/client/v4/accounts/${accountId}/workers/workers/${workerId}`;
@@ -29,7 +29,7 @@ const sshPolicyId = '10000000-0000-4000-8000-000000000006';
 const repositoryId = 10;
 const hostname = 'deploy.example.com';
 const sshHostname = 'manage.example.com';
-const apps = [hostname, hostname + '/api/version', hostname + '/desktop/update-identity.json', sshHostname].map((domain, index) => ({
+const apps = [hostname, `${hostname}/api/version`, `${hostname}/desktop/update-identity.json`, sshHostname].map((domain, index) => ({
   domain,
   id: `20000000-0000-4000-8000-00000000000${index}`,
   aud: String(index).repeat(64),
@@ -140,7 +140,7 @@ function fixture() {
       } else {
         assert.equal(init.headers.Authorization, 'Bearer read-secret');
       }
-      if (path === accountPath + '/workers/workers') {
+      if (path === `${accountPath}/workers/workers`) {
         if (state.inventoryDenied) return new Response('Denied', { status: 403 });
         return apiResponse([
           ...(!state.scriptAbsent
@@ -155,7 +155,7 @@ function fixture() {
             : []),
         ]);
       }
-      if (path === workerPath + '/deployments') {
+      if (path === `${workerPath}/deployments`) {
         if (method === 'POST') {
           if (state.rejectPromotion) return new Response('Unavailable', { status: 503 });
           state.activeVersion = writes.at(-1).body.versions[0].version_id;
@@ -169,10 +169,10 @@ function fixture() {
         };
         return apiResponse(method === 'GET' ? { deployments: state.activeVersion === null ? [] : [deployment] } : deployment);
       }
-      if (path === workerResource || path.startsWith(workerResource + '/versions/')) {
+      if (path === workerResource || path.startsWith(`${workerResource}/versions/`)) {
         return new Response('Worker ID required', { status: 404 });
       }
-      if ([newVersion, retriedVersion].some(versionId => path === workerResourceById + '/versions/' + versionId)) {
+      if ([newVersion, retriedVersion].some(versionId => path === `${workerResourceById}/versions/${versionId}`)) {
         const includeModules = target.searchParams.get('include') === 'modules';
         return apiResponse({
           id: path.split('/').at(-1),
@@ -190,27 +190,27 @@ function fixture() {
             : {}),
         });
       }
-      if (path === workerResourceById + '/versions/' + oldVersion) return apiResponse({ id: oldVersion, urls: [] });
-      if (path === zonePath + '/dns_records') {
+      if (path === `${workerResourceById}/versions/${oldVersion}`) return apiResponse({ id: oldVersion, urls: [] });
+      if (path === `${zonePath}/dns_records`) {
         const name = target.searchParams.get('name');
         return apiResponse([
-          { id: (name === hostname ? 'f' : 'd').repeat(32), name, proxied: true, type: 'CNAME', content: tunnelId + '.cfargotunnel.com' },
+          { id: (name === hostname ? 'f' : 'd').repeat(32), name, proxied: true, type: 'CNAME', content: `${tunnelId}.cfargotunnel.com` },
         ]);
       }
-      if (path === zonePath + '/workers/routes') {
-        if (state.setupRoutes) return apiResponse([{ pattern: hostname + '/console/setup', script: 'unexpected-setup-worker' }]);
+      if (path === `${zonePath}/workers/routes`) {
+        if (state.setupRoutes) return apiResponse([{ pattern: `${hostname}/console/setup`, script: 'unexpected-setup-worker' }]);
         if (state.scriptAbsent) return apiResponse([]);
         const routes = [
-          { pattern: hostname + '/*', script: 'codexia-frontend' },
+          { pattern: `${hostname}/*`, script: 'codexia-frontend' },
           ...['/api*', '/health*', '/mcp*', '/.well-known/*'].map(route => ({ pattern: hostname + route, script: null })),
         ];
         if (state.alias) routes.push({ pattern: 'alias.example.com/*', script: 'codexia-frontend' });
         return apiResponse(routes);
       }
-      if (path === accountPath + '/workers/domains') return apiResponse([]);
-      if (path === accountPath + '/access/apps') return apiResponse(apps);
+      if (path === `${accountPath}/workers/domains`) return apiResponse([]);
+      if (path === `${accountPath}/access/apps`) return apiResponse(apps);
       if (path.endsWith('/policies')) {
-        const index = apps.findIndex(app => path === accountPath + '/access/apps/' + app.id + '/policies');
+        const index = apps.findIndex(app => path === `${accountPath}/access/apps/${app.id}/policies`);
         assert.ok(index >= 0);
         const include = value => ({ service_token_tag: { key: 'codexia-scope', value } });
         if (apps[index].domain === sshHostname) {
@@ -230,7 +230,7 @@ function fixture() {
         const service = { id: ciPolicyId, decision: 'non_identity', precedence: 1, include: [include('repo-10-probe-codexia-production')] };
         return apiResponse(index ? [service, allow] : [allow]);
       }
-      if (path === accountPath + '/cfd_tunnel/' + tunnelId + '/configurations') {
+      if (path === `${accountPath}/cfd_tunnel/${tunnelId}/configurations`) {
         const ingress = ['^/api/version$', '^/desktop/update-identity\\.json$', undefined].map((path, index) => ({
           hostname,
           path,
@@ -261,7 +261,7 @@ function fixture() {
           },
         });
       }
-      assert.fail('Unexpected API request: ' + path);
+      assert.fail(`Unexpected API request: ${path}`);
     },
   });
   return { client, state, writes };
@@ -341,7 +341,7 @@ test('first activation stages a version with no deployment and promotes under ca
   const staged = await client.stage({ previousVersionId: null, artifactDigest });
   assert.equal(staged.versionId, newVersion);
   assert.deepEqual(staged.initialControls, controlsSha256);
-  assert.deepEqual(state.initialUpload, { targetWorker: workerId, tag: 'frontend-' + artifactDigest.slice(7), assets: certifiedAssets() });
+  assert.deepEqual(state.initialUpload, { targetWorker: workerId, tag: `frontend-${artifactDigest.slice(7)}`, assets: certifiedAssets() });
   const expected = { versionId: newVersion, artifactDigest, initialControls: controlsSha256 };
   assert.equal((await client.assertStaged(expected)).versionId, newVersion);
   state.controlsChanged = true;
@@ -546,7 +546,7 @@ test('R5 refuses changed ingress before promotion and never records an unverifie
 test('first Worker upload registers certified assets and creates a version without deploying', async () => {
   const requests = [];
   let hashes;
-  const tag = 'frontend-' + artifactDigest.slice(7);
+  const tag = `frontend-${artifactDigest.slice(7)}`;
   const version = await runInitialWorkerUpload({
     accountId,
     workerId,
@@ -562,7 +562,7 @@ test('first Worker upload registers certified assets and creates a version witho
       requests.push(target.pathname);
       const response = (result, status = 200) => Response.json({ success: true, result, errors: [] }, { status });
       if (requests.length === 1) {
-        assert.equal(target.pathname, workerPath + '/assets-upload-session');
+        assert.equal(target.pathname, `${workerPath}/assets-upload-session`);
         assert.equal(init.headers.Authorization, 'Bearer worker-secret');
         const { manifest } = JSON.parse(init.body);
         assert.deepEqual(Object.keys(manifest).sort(), ['/assets/app.js', '/index.html']);
@@ -570,7 +570,7 @@ test('first Worker upload registers certified assets and creates a version witho
         assert.equal(
           manifest['/index.html'].hash,
           createHash('sha256')
-            .update(Buffer.from('<html>test</html>').toString('base64') + 'html')
+            .update(`${Buffer.from('<html>test</html>').toString('base64')}html`)
             .digest('hex')
             .slice(0, 32),
         );
@@ -578,7 +578,7 @@ test('first Worker upload registers certified assets and creates a version witho
         return response({ jwt: 'upload-token', buckets: hashes.map(hash => [hash]) });
       }
       if (requests.length === 2 || requests.length === 3) {
-        assert.equal(target.pathname, accountPath + '/workers/assets/upload');
+        assert.equal(target.pathname, `${accountPath}/workers/assets/upload`);
         assert.equal(target.search, '?base64=true');
         assert.equal(init.headers.Authorization, 'Bearer upload-token');
         const i = requests.length - 2;
@@ -588,7 +588,7 @@ test('first Worker upload registers certified assets and creates a version witho
         assert.equal(Buffer.from(await file.text(), 'base64').toString(), i ? 'export {};' : '<html>test</html>');
         return i ? response({ jwt: 'completion-token' }, 201) : response(undefined);
       }
-      assert.equal(target.pathname, workerResourceById + '/versions');
+      assert.equal(target.pathname, `${workerResourceById}/versions`);
       assert.equal(target.search, '?deploy=false');
       assert.equal(init.headers.Authorization, 'Bearer worker-secret');
       const body = JSON.parse(init.body);
@@ -623,7 +623,7 @@ test('first Worker upload rejects unknown buckets and incomplete uploads without
         accountId,
         workerId,
         workerToken: 'worker-secret',
-        tag: 'frontend-' + artifactDigest.slice(7),
+        tag: `frontend-${artifactDigest.slice(7)}`,
         assets: certifiedAssets(),
         mimeLookup: () => 'text/html',
         async fetchImpl(url, init) {
@@ -654,7 +654,7 @@ test('first Worker upload rejects unknown buckets and incomplete uploads without
       accountId,
       workerId,
       workerToken: 'worker-secret',
-      tag: 'frontend-' + artifactDigest.slice(7),
+      tag: `frontend-${artifactDigest.slice(7)}`,
       assets,
       mimeLookup: () => 'text/html',
       fetchImpl: () => assert.fail('Missing publication controls must be rejected before any API request'),
@@ -669,7 +669,7 @@ test('first Worker version uses a completed asset session without reuploading as
     accountId,
     workerId,
     workerToken: 'worker-secret',
-    tag: 'frontend-' + artifactDigest.slice(7),
+    tag: `frontend-${artifactDigest.slice(7)}`,
     assets: certifiedAssets(),
     mimeLookup: () => 'text/plain',
     async fetchImpl(url, init) {
@@ -683,7 +683,7 @@ test('first Worker version uses a completed asset session without reuploading as
     },
   });
   assert.equal(version, newVersion);
-  assert.deepEqual(calls, [workerPath + '/assets-upload-session', workerResourceById + '/versions?deploy=false']);
+  assert.deepEqual(calls, [`${workerPath}/assets-upload-session`, `${workerResourceById}/versions?deploy=false`]);
 });
 
 test('first Worker upload stops on an HTTP redirect before forwarding credentials or assets', async t => {
@@ -701,7 +701,7 @@ test('first Worker upload stops on an HTTP redirect before forwarding credential
       accountId,
       workerId,
       workerToken: 'worker-secret',
-      tag: 'frontend-' + artifactDigest.slice(7),
+      tag: `frontend-${artifactDigest.slice(7)}`,
       assets: certifiedAssets(),
       mimeLookup: () => 'text/plain',
       fetchImpl(url, init) {
@@ -712,7 +712,7 @@ test('first Worker upload stops on an HTTP redirect before forwarding credential
     }),
     { message: 'Cloudflare asset upload session response could not be verified' },
   );
-  assert.deepEqual(requests, [{ url: workerPath + '/assets-upload-session', method: 'POST', authorization: 'Bearer worker-secret' }]);
+  assert.deepEqual(requests, [{ url: `${workerPath}/assets-upload-session`, method: 'POST', authorization: 'Bearer worker-secret' }]);
 });
 
 // The engine's real Frontend adapters against the same Cloudflare API fake: R5 (no Backend) and R8 (running Backend).
@@ -739,7 +739,7 @@ test('engine adapter R8: the verified archive is the only upload input and promo
     { ...controls, 'index.html': '<html>certified</html>', 'desktop/update-identity.json': JSON.stringify(enrolledIdentity) },
     'Cloudflare receives exactly the verified archive files',
   );
-  assert.equal(f.state.uploadTag, 'frontend-' + verifiedSha);
+  assert.equal(f.state.uploadTag, `frontend-${verifiedSha}`);
   assert.equal(f.state.activeVersion, newVersion);
   assert.deepEqual(
     f.writes.map(({ method, auth }) => [method, auth]),
@@ -781,7 +781,7 @@ test('engine adapter R8: the verified archive is the only upload input and promo
 
 test('engine adapter R5: the verified archive reaches the first-version upload and the release is recorded', async () => {
   const f = await enrollmentFixture({ empty: true });
-  f.state.expectedDigest = 'sha256:' + 'f'.repeat(64); // the edge callback would refuse any other digest: the adapter bypasses it with the verified files
+  f.state.expectedDigest = `sha256:${'f'.repeat(64)}`; // the edge callback would refuse any other digest: the adapter bypasses it with the verified files
   const records = [];
   const publish = initialFrontendPublisher({
     edge: f.client,

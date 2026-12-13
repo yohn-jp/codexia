@@ -234,12 +234,12 @@ test('browser API latency separates successful responses from rejection and fail
       ],
     },
   });
-  assert.deepEqual(result.api['PUT ' + save].ms, { n: 1, p50: 16, p95: 16, p99: 16, max: 16 });
-  assert.deepEqual(result.api['PUT ' + save].statusCounts, { 200: 1, 409: 1, 500: 1 });
-  assert.equal(result.api['PUT ' + save].nonSuccessMsByStatus[409].p95, 4);
-  assert.equal(result.api['PUT ' + save].nonSuccessMsByStatus[500].p95, 91);
-  assert.equal(result.api['GET ' + absent].ms.n, 0);
-  assert.equal(result.api['GET ' + absent].nonSuccessMsByStatus[404].p95, 2);
+  assert.deepEqual(result.api[`PUT ${save}`].ms, { n: 1, p50: 16, p95: 16, p99: 16, max: 16 });
+  assert.deepEqual(result.api[`PUT ${save}`].statusCounts, { 200: 1, 409: 1, 500: 1 });
+  assert.equal(result.api[`PUT ${save}`].nonSuccessMsByStatus[409].p95, 4);
+  assert.equal(result.api[`PUT ${save}`].nonSuccessMsByStatus[500].p95, 91);
+  assert.equal(result.api[`GET ${absent}`].ms.n, 0);
+  assert.equal(result.api[`GET ${absent}`].nonSuccessMsByStatus[404].p95, 2);
 });
 
 test('browser summaries distinguish completed strict writes from pending or aborted transactions', async () => {

@@ -12,9 +12,9 @@ function setup() {
   const root = mkdtempSync(join(tmpdir(), 'codexia-pages-parts-'));
   const parts = join(root, 'parts');
   for (const name of ['audit', 'architecture', 'specification', 'reference']) {
-    const dir = join(parts, 'pages-' + name);
+    const dir = join(parts, `pages-${name}`);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, name + '.txt'), name + ' contents');
+    writeFileSync(join(dir, `${name}.txt`), `${name} contents`);
     const stamp = spawnSync(process.execPath, [script, 'stamp', dir, name, sha], { encoding: 'utf8' });
     assert.equal(stamp.status, 0, stamp.stderr);
   }
@@ -32,7 +32,7 @@ test('Pages parts assemble independent paths with verified source and content di
     const result = assemble(context);
     assert.equal(result.status, 0, result.stderr);
     for (const name of ['audit', 'architecture', 'specification', 'reference']) {
-      assert.equal(readFileSync(join(context.destination, name + '.txt'), 'utf8'), name + ' contents');
+      assert.equal(readFileSync(join(context.destination, `${name}.txt`), 'utf8'), `${name} contents`);
     }
     assert.equal(existsSync(join(context.destination, '.codexia-part-receipt.json')), false);
   } finally {

@@ -90,7 +90,7 @@ test('rejects remote refs and credential-like values in non-auth schemas', () =>
   remoteRef.components.schemas = { Remote: { $ref: 'https://contracts.example/schema.yaml#/Secret' } };
   assert.throws(() => prepareOpenApi(YAML.stringify(remoteRef), admitted), /Non-local OpenAPI reference/u);
   const secret = YAML.parse(source());
-  secret.components.schemas = { AuthHeader: { type: 'string', default: 'Bearer ' + 'a'.repeat(48) } };
+  secret.components.schemas = { AuthHeader: { type: 'string', default: `Bearer ${'a'.repeat(48)}` } };
   assert.throws(() => prepareOpenApi(YAML.stringify(secret), admitted), /Credential-like value/u);
 });
 
@@ -103,7 +103,7 @@ test('removes Scalar CDN font faces from the self-hosted bundle and rejects chan
   assert.equal(result.output, '');
   const unrelatedUrl = 'https://assets.example.test/fonts.scalar.com/readme';
   assert.equal(removeRemoteScalarFontFaces(bundle + unrelatedUrl).output, unrelatedUrl);
-  assert.throws(() => removeRemoteScalarFontFaces(bundle + '//fonts.scalar.com/other.woff2'), /still references an external font host/u);
+  assert.throws(() => removeRemoteScalarFontFaces(`${bundle}//fonts.scalar.com/other.woff2`), /still references an external font host/u);
   assert.throws(() => removeRemoteScalarFontFaces('no external fonts here'), /asset structure changed/u);
 });
 

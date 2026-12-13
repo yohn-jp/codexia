@@ -65,7 +65,7 @@ test('the selected contract suite receives the resolved local baseline and canno
   mkdirSync(path.join(cwd, 'packages/http-contract/test'), { recursive: true });
   writeFileSync(path.join(cwd, 'packages/http-contract/test/example.test.mjs'), '');
   const output = execFileSync(process.execPath, [cli, 'HEAD'], { cwd, encoding: 'utf8' });
-  assert.ok(output.includes('http-contract base ' + base));
+  assert.ok(output.includes(`http-contract base ${base}`));
   const missing = spawnSync(process.execPath, [cli, 'HEAD'], {
     cwd,
     encoding: 'utf8',

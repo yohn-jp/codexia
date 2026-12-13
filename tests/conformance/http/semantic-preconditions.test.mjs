@@ -9,7 +9,7 @@ test('cursor preflight does not classify valid input as a rejection', async () =
   const cursor = Buffer.from(
     JSON.stringify({ updatedAt: '2026-11-20T00:00:00.000Z', id: '00000000-0000-4000-8000-000000000001' }),
   ).toString('base64url');
-  assert.equal(await expectedDomainRejection({ ...base, operation, query: 'cursor=' + cursor }), null);
+  assert.equal(await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor}` }), null);
 });
 test('duplicate archive graph identity is semantic; malformed shape is not', async () => {
   const operation = 'POST /api/v1/persistence/import';

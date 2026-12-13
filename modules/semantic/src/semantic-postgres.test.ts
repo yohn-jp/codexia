@@ -28,7 +28,7 @@ if (connectionString && persistence) {
 test('PostgreSQL semantic search and index passages include native scenes but exclude notes', {
   skip: !connectionString,
 }, async () => {
-  const project = await core!.createProject({ title: 'Semantic Snapshot ' + randomUUID() });
+  const project = await core!.createProject({ title: `Semantic Snapshot ${randomUUID()}` });
 
   const createHierarchy = async (input: Parameters<CoreStore['proposeHierarchyCreate']>[1]) => {
     const { snapshot } = await core!.observe(project.id);
@@ -120,9 +120,9 @@ test('PostgreSQL semantic search and index passages include native scenes but ex
   );
   const legacyEntityId = 'ms-legacy-volume-legacy-chapter-legacy-scene';
   assert.equal(canonicalEntities.find(entity => entity.id === legacyEntityId)?.body, legacySceneMarkdown);
-  const nativeEntityId = 'doc-' + nativeDocumentId;
-  const notePath = 'documents/' + noteDocumentId + '.md';
-  const nativePath = 'documents/' + nativeDocumentId + '.md';
+  const nativeEntityId = `doc-${nativeDocumentId}`;
+  const notePath = `documents/${noteDocumentId}.md`;
+  const nativePath = `documents/${nativeDocumentId}.md`;
   assert.equal(
     canonicalEntities.find(entity => entity.id === nativeEntityId)?.body,
     nativeSceneMarkdown,
@@ -223,12 +223,12 @@ test('PostgreSQL semantic search and index passages include native scenes but ex
 test('Story edits only current characters and NLP excludes preserved characters', {
   skip: !connectionString,
 }, async () => {
-  const project = await core!.createProject({ title: 'Story archive isolation ' + randomUUID() });
+  const project = await core!.createProject({ title: `Story archive isolation ${randomUUID()}` });
   const currentPath = 'bible/characters/char-collision/profile.yaml';
   const separatePath = 'bible/characters/char-separate/profile.yaml';
   const archiveRoot = 'meta/scriptorium/modules/story/legacy/files/bible/characters/';
-  const archivedCollisionPath = archiveRoot + 'char-collision/profile.yaml';
-  const archiveOnlyPath = archiveRoot + 'char-archive-only/profile.yaml';
+  const archivedCollisionPath = `${archiveRoot}char-collision/profile.yaml`;
+  const archiveOnlyPath = `${archiveRoot}char-archive-only/profile.yaml`;
   const files = new Map([
     [currentPath, 'id: char-collision\ntype: character\nname: Current character\n'],
     [separatePath, 'id: char-separate\ntype: character\nname: Separate character\n'],

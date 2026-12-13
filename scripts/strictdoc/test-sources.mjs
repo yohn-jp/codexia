@@ -274,7 +274,7 @@ async function analyzeFile(file, root, findings, violations, active, cache) {
         const name = first?.node ? literalString(first.node) : undefined;
         const sourcePosition = callPath.node.loc?.start.line ?? 0;
         if (!runner?.runner) {
-          if (runner?.unsupportedDefaultRunner && name && name.includes('[TEST-')) {
+          if (runner?.unsupportedDefaultRunner && name?.includes('[TEST-')) {
             violations.push(`${relativeFile}:${sourcePosition} Playwright TEST-ID registration must use a named test import`);
           }
           return;

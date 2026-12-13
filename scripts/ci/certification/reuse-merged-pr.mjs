@@ -45,9 +45,9 @@ export function mergeCandidate(sourceSha, before, git, checkoutSha = sourceSha) 
   assert.equal(base, before, 'Push must advance exactly one merge commit');
   assert.match(head, shaPattern);
   assert.equal(git(['merge-base', base, head]).trim(), base, 'PR head is not based on the merged parent');
-  const tree = git(['rev-parse', sourceSha + '^{tree}']).trim();
+  const tree = git(['rev-parse', `${sourceSha}^{tree}`]).trim();
   assert.match(tree, shaPattern);
-  assert.equal(git(['rev-parse', head + '^{tree}']).trim(), tree, 'Merged tree differs from tested PR head');
+  assert.equal(git(['rev-parse', `${head}^{tree}`]).trim(), tree, 'Merged tree differs from tested PR head');
   const files = changedPaths(git, base, sourceSha);
   return { sourceSha, base, head, tree, files };
 }
@@ -110,7 +110,7 @@ async function mergedPrNumber(run, candidate, repoId, request) {
   }
   // GitHub may clear workflow_run.pull_requests after the PR closes.
   // Resolve the association from the actual merge commit instead, not a branch search.
-  const pulls = await request.paginate('commits/' + candidate.sourceSha + '/pulls', {}, null);
+  const pulls = await request.paginate(`commits/${candidate.sourceSha}/pulls`, {}, null);
   assert.ok(Array.isArray(pulls), 'Invalid merge PR association inventory');
   const merged = pulls.filter(
     pr =>
@@ -163,7 +163,7 @@ export function queueCandidate(sourceSha, before, git, checkoutSha = sourceSha) 
   assert.equal(source, sourceSha);
   assert.equal(base, before, 'Push must advance exactly one merge commit');
   assert.match(head, shaPattern);
-  const tree = git(['rev-parse', sourceSha + '^{tree}']).trim();
+  const tree = git(['rev-parse', `${sourceSha}^{tree}`]).trim();
   assert.match(tree, shaPattern);
   const files = changedPaths(git, base, sourceSha);
   return { sourceSha, base, head, tree, files };
@@ -222,7 +222,7 @@ function mainContext(repository, currentRun, sourceSha, workflowPath, event = 'p
 }
 
 async function exactPrRun({ context, candidate, request }) {
-  const runs = await apiList(request, 'actions/workflows/' + context.workflowId + '/runs', 'workflow_runs', {
+  const runs = await apiList(request, `actions/workflows/${context.workflowId}/runs`, 'workflow_runs', {
     head_sha: candidate.head,
     event: 'pull_request',
   });
@@ -244,7 +244,7 @@ async function exactPrRun({ context, candidate, request }) {
 async function mergedPrRun({ context, candidate, request, cutoff = Infinity }) {
   const run = await exactPrRun({ context, candidate, request });
   const prNumber = await mergedPrNumber(run, candidate, context.repoId, request);
-  const pr = await request('pulls/' + prNumber);
+  const pr = await request(`pulls/${prNumber}`);
   const mergedAt = assertMergedPull(pr, prNumber, candidate, context.repoId);
   assert.equal(run.head_branch, pr.head.ref, 'Workflow branch does not identify the merged PR head');
   const jobs = await completedPrJobs(run, request, Math.min(mergedAt, cutoff));
@@ -268,7 +268,7 @@ function queueCreatedAt(run) {
 }
 
 async function completedPrJobs(run, request, cutoff) {
-  const jobs = normalizeVerificationJobs(await apiList(request, 'actions/runs/' + run.id + '/jobs', 'jobs', { filter: 'latest' }));
+  const jobs = normalizeVerificationJobs(await apiList(request, `actions/runs/${run.id}/jobs`, 'jobs', { filter: 'latest' }));
   assertJobRunBindings(jobs, run);
   for (const job of jobs.filter(success)) {
     const completed = Date.parse(job.completed_at);
@@ -279,7 +279,7 @@ async function completedPrJobs(run, request, cutoff) {
 
 async function openQueuePrRun({ context, candidate, currentRun, request }) {
   const prNumber = queuePrNumber(currentRun, candidate);
-  const pr = await request('pulls/' + prNumber);
+  const pr = await request(`pulls/${prNumber}`);
   assert.equal(pr.number, prNumber);
   assert.equal(pr.state, 'open', 'Queue PR is not open');
   assert.equal(pr.merged, false, 'Queue PR is already merged');
@@ -320,7 +320,7 @@ function assertQueueCoverage(plan, candidate) {
  * A run that exists but is unsuccessful, ambiguous or late is an error, never a silent fallback. */
 async function queueProofRun({ context, candidateSha, currentRun, request }) {
   const runs = (
-    await apiList(request, 'actions/workflows/' + context.workflowId + '/runs', 'workflow_runs', {
+    await apiList(request, `actions/workflows/${context.workflowId}/runs`, 'workflow_runs', {
       head_sha: candidateSha,
       event: 'merge_group',
     })
@@ -339,7 +339,7 @@ async function queueProofRun({ context, candidateSha, currentRun, request }) {
   assert.ok(success(run), 'Latest merge group verification is not successful');
   const pushedAt = Date.parse(currentRun.run_started_at ?? currentRun.created_at);
   assert.ok(Number.isFinite(pushedAt), 'Invalid main run start time');
-  const jobs = normalizeVerificationJobs(await apiList(request, 'actions/runs/' + run.id + '/jobs', 'jobs', { filter: 'latest' }));
+  const jobs = normalizeVerificationJobs(await apiList(request, `actions/runs/${run.id}/jobs`, 'jobs', { filter: 'latest' }));
   assertJobRunBindings(jobs, run);
   for (const job of jobs.filter(success)) {
     const completed = Date.parse(job.completed_at);
@@ -350,8 +350,8 @@ async function queueProofRun({ context, candidateSha, currentRun, request }) {
 
 function assertSuccessfulStep(job, name) {
   const steps = job.steps?.filter(step => step.name === name);
-  assert.equal(steps?.length, 1, 'Missing or duplicate proof step: ' + name);
-  assert.ok(success(steps[0]), 'Required proof step did not succeed: ' + name);
+  assert.equal(steps?.length, 1, `Missing or duplicate proof step: ${name}`);
+  assert.ok(success(steps[0]), `Required proof step did not succeed: ${name}`);
 }
 
 /** Recheck the actual merged tree and the existing canonical PR evidence, using read-only API data. */
@@ -407,7 +407,7 @@ async function readSourceEvidence({ candidate, proof, request, readArtifact, all
   const proofSha = queue ? sourceSha : candidate.head;
   const cert = assertCertificationJob(jobs, run);
   assertSuccessfulStep(cert, FULL_CERT_STEP);
-  const artifacts = await apiList(request, 'actions/runs/' + run.id + '/artifacts', 'artifacts');
+  const artifacts = await apiList(request, `actions/runs/${run.id}/artifacts`, 'artifacts');
   const identity = { runId: run.id, sourceSha: proofSha };
   const inventory = { identity, artifacts };
   const planArtifact = selectLatestPlanArtifact(artifacts, jobs, identity);
@@ -431,7 +431,7 @@ async function readSourceEvidence({ candidate, proof, request, readArtifact, all
   const producerJobs = await resolveProducerJobAttempts(
     jobs,
     run,
-    (runId, attempt) => request.paginate('actions/runs/' + runId + '/attempts/' + attempt + '/jobs', {}, 'jobs'),
+    (runId, attempt) => request.paginate(`actions/runs/${runId}/attempts/${attempt}/jobs`, {}, 'jobs'),
     ['build-core', 'build-full'],
   );
   assertProfileArtifactEvidence(plan, producerJobs, reports, artifacts, run.id);
@@ -587,7 +587,7 @@ async function main() {
   const isQueue = event === 'merge_group';
   if (isQueue) {
     assert.notEqual(command, 'dedicated');
-    assert.ok(ref?.startsWith('refs/heads/' + QUEUE_REF_PREFIX), 'Not a main merge queue ref');
+    assert.ok(ref?.startsWith(`refs/heads/${QUEUE_REF_PREFIX}`), 'Not a main merge queue ref');
   } else {
     assert.equal(event, 'push');
     assert.equal(ref, 'refs/heads/main');
@@ -611,10 +611,10 @@ async function main() {
       assert.equal(payload.forced, false);
       assert.equal(payload.deleted, false);
     }
-    const currentRun = await request('actions/runs/' + runId);
+    const currentRun = await request(`actions/runs/${runId}`);
     assert.equal(String(currentRun.id), runId);
     assert.ok(matchesRunRepository(currentRun, context), 'Verify repository mismatch');
-    if (isQueue) assert.equal('refs/heads/' + currentRun.head_branch, ref, 'Queue run ref mismatch');
+    if (isQueue) assert.equal(`refs/heads/${currentRun.head_branch}`, ref, 'Queue run ref mismatch');
     const verify = isQueue
       ? readReusableQueueEvidence
       : command === 'dedicated'
@@ -645,19 +645,19 @@ async function main() {
           assert.ok(filename, 'Missing main plan path');
           const plan = validateVerificationPlan(JSON.parse(await readFile(filename, 'utf8')));
           const amended = validateVerificationPlan({ ...plan, mergedTaskReuse });
-          await writeFile(filename, JSON.stringify(amended, null, 2) + '\n');
-          console.log('Eligible read-only PR task proof candidates: ' + mergedTaskReuse.proofs.map(proof => proof.task).join(', '));
+          await writeFile(filename, `${JSON.stringify(amended, null, 2)}\n`);
+          console.log(`Eligible read-only PR task proof candidates: ${mergedTaskReuse.proofs.map(proof => proof.task).join(', ')}`);
         }
         await appendFile(process.env.GITHUB_OUTPUT, 'eligible=false\n');
         return;
       }
       await appendFile(process.env.GITHUB_OUTPUT, 'eligible=true\n');
-      const message = 'Eligible PR proof revalidated for exact ' + (isQueue ? 'queue' : 'main') + ' source ' + sourceSha;
+      const message = `Eligible PR proof revalidated for exact ${isQueue ? 'queue' : 'main'} source ${sourceSha}`;
       console.log(message);
       if (command === 'dedicated' && process.env.GITHUB_STEP_SUMMARY)
         await appendFile(
           process.env.GITHUB_STEP_SUMMARY,
-          message + '; independent verification reused for exact main source ' + sourceSha + '.\n',
+          `${message}; independent verification reused for exact main source ${sourceSha}.\n`,
         );
     } catch (error) {
       // A missing, incompatible or unavailable proof is a request for full execution, not success.
@@ -680,7 +680,7 @@ async function main() {
     sourceSha +
     ' from a freshly revalidated PR proof. No release artifact promoted.';
   console.log(message);
-  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, message + '\n');
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${message}\n`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

@@ -15,7 +15,7 @@ export function componentReleaseTagFromEnvironment(component, env = process.env)
   assert.ok(['frontend', 'backend'].includes(component), 'Unknown component');
   const version = component === 'frontend' ? env.CODEXIA_FRONTEND_PRODUCER_VERSION : env.CODEXIA_BACKEND_PRODUCER_VERSION;
   assert.match(version ?? '', semver, 'Trusted component producer version is invalid');
-  return component + '-v' + version;
+  return `${component}-v${version}`;
 }
 
 export function frontendProducerFromEnvironment(env = process.env, identity) {
@@ -100,7 +100,7 @@ export async function assertComponentReleaseRecorded(release, { github, context 
   const { owner, repo } = deploymentRepository(context.repository);
   const { data: current } = await github.rest.repos.get({ owner, repo });
   assert.ok(matchesRepository(current, context), 'Component release target repository changed');
-  const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: 'tags/' + release.tag });
+  const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: `tags/${release.tag}` });
   assert.equal(ref?.object?.type, 'commit');
   assert.equal(ref.object.sha, release.targetSha, 'Component version already belongs to a different source');
   const { data: existing } = await github.rest.repos.getReleaseByTag({ owner, repo, tag: release.tag });
@@ -124,14 +124,14 @@ export async function recordComponentRelease(release, { github, context }) {
       return (await call()).data;
     } catch (error) {
       if (allowMissing && error?.status === 404) return null;
-      const status = Number.isSafeInteger(error?.status) ? ': HTTP ' + error.status : '';
-      throw new Error('Cannot ' + operation + ' ' + expectedTag + status, { cause: error });
+      const status = Number.isSafeInteger(error?.status) ? `: HTTP ${error.status}` : '';
+      throw new Error(`Cannot ${operation} ${expectedTag}${status}`, { cause: error });
     }
   };
-  const readTag = () => request('read tag', () => github.rest.git.getRef({ owner, repo, ref: 'tags/' + expectedTag }), true);
+  const readTag = () => request('read tag', () => github.rest.git.getRef({ owner, repo, ref: `tags/${expectedTag}` }), true);
   let ref = await readTag();
   if (!ref) {
-    await request('create tag', () => github.rest.git.createRef({ owner, repo, ref: 'refs/tags/' + expectedTag, sha: release.targetSha }));
+    await request('create tag', () => github.rest.git.createRef({ owner, repo, ref: `refs/tags/${expectedTag}`, sha: release.targetSha }));
     ref = await readTag();
   }
   assert.equal(ref?.object?.type, 'commit');
@@ -157,7 +157,7 @@ export async function recordComponentRelease(release, { github, context }) {
     );
   }
   await assertComponentReleaseRecorded(release, { github, context });
-  console.log('Recorded ' + release.title + ' from ' + release.targetSha);
+  console.log(`Recorded ${release.title} from ${release.targetSha}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

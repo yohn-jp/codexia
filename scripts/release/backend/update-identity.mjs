@@ -44,7 +44,7 @@ export function assertBackendIdentity(identity, expected, observation) {
   validateBackendIdentity(identity);
   validateBackendIdentity(expected);
   for (const key of keys) {
-    if (identity[key] !== expected[key]) throw new Error('Backend identity mismatch: ' + key);
+    if (identity[key] !== expected[key]) throw new Error(`Backend identity mismatch: ${key}`);
   }
   if (Object.hasOwn(observation.api ?? {}, 'hosted')) {
     throw new Error('Backend runtime advertises a retired Hosted mode');
@@ -82,14 +82,14 @@ function main() {
   if (command === 'build' && args.length === 3) {
     const [runtime, profile, sourceSha] = args;
     const manifest = readJson(path.join(runtime, 'package.json'));
-    if (manifest.name !== '@codexia/profile-' + profile || process.platform !== 'linux' || process.arch !== 'x64') {
+    if (manifest.name !== `@codexia/profile-${profile}` || process.platform !== 'linux' || process.arch !== 'x64') {
       throw new Error('Packaged profile, version or architecture mismatch');
     }
     const fingerprint = execFileSync(process.execPath, ['--input-type=module', '-e', fingerprintProbe], {
       cwd: runtime,
       encoding: 'utf8',
     }).trim();
-    writeFileSync(path.join(runtime, 'update-identity.json'), JSON.stringify(expectedIdentity(profile, sourceSha, fingerprint)) + '\n');
+    writeFileSync(path.join(runtime, 'update-identity.json'), `${JSON.stringify(expectedIdentity(profile, sourceSha, fingerprint))}\n`);
   } else if (command === 'verify' && args.length === 7) {
     const [embedded, api, platform, label, fingerprint, sourceSha, profile] = args;
     const identity = JSON.parse(embedded);

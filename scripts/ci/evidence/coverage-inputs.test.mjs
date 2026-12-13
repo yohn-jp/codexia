@@ -72,10 +72,10 @@ test('coverage closure changes when a declared test input changes and is stable 
     'app/src/generated/http/schemas/works.ts',
     'packages/api/src/generated/http-contract.json',
     'packages/http-contract/openapi/codexia.openapi.yaml',
-    swift + 'Generated/Client.swift',
-    swift + 'Types+Components+Schemas.swift',
+    `${swift}Generated/Client.swift`,
+    `${swift}Types+Components+Schemas.swift`,
   ];
-  const handWritten = ['app/src/generated/browser-modules.ts', swift + 'PackageAnchor.swift'];
+  const handWritten = ['app/src/generated/browser-modules.ts', `${swift}PackageAnchor.swift`];
   for (const file of [...outputs, ...handWritten]) {
     await mkdir(path.join(root, path.dirname(file)), { recursive: true });
     await writeFile(path.join(root, file), 'fixture\n');
@@ -193,7 +193,7 @@ test('every declared coverage source and manifest input invalidates only its own
   const changed = async (file, digest) => {
     const target = path.join(root, file);
     const before = await readFile(target).catch(() => null);
-    await writeFile(target, 'changed ' + file + '\n');
+    await writeFile(target, `changed ${file}\n`);
     try {
       const closure = await captureCoverageInputClosure(input);
       for (const key of Object.keys(original)) {

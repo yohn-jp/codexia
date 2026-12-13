@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { errorResult, guarded, invoke, scopedClient, toolOutputSchema, unavailableModuleAction } from './shared.js';
+import { guarded, invoke, scopedClient, toolOutputSchema, unavailableModuleAction } from './shared.js';
 
 const projectIdSchema = z.string().min(1).max(256).optional().describe('Registered project ID');
 

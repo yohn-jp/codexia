@@ -44,7 +44,7 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
       orderKey: '0001',
       markdown: '',
       authorId: 'owner',
-      idempotencyKey: 'fixture-parent-' + parentId,
+      idempotencyKey: `fixture-parent-${parentId}`,
     });
     const scene = await tx.createDocument({
       projectId,
@@ -55,7 +55,7 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
       orderKey: '0002',
       markdown,
       authorId: 'owner',
-      idempotencyKey: 'fixture-scene-' + documentId,
+      idempotencyKey: `fixture-scene-${documentId}`,
     });
     for (const [id, name] of [
       [nodeId, '東京'],
@@ -191,7 +191,7 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
 });
 
 test('portable NLP consent keeps native settings and refuses the retired source record', async () => {
-  const project = await core.createProject({ title: 'Portable NLP settings ' + randomUUID() });
+  const project = await core.createProject({ title: `Portable NLP settings ${randomUUID()}` });
   const settings = { externalEnabled: { 'setting-qa': false, futureFeature: true }, nextPolicy: { notes: '保持' } };
   const retired = { moduleId: 'core.artifacts', key: 'meta/scriptorium/modules/nlp/feature-settings.json' };
   await persistence.transaction(async tx => {
@@ -228,7 +228,7 @@ test('portable NLP consent keeps native settings and refuses the retired source 
 });
 
 test('portable import keeps deleted mapped hierarchy paths reserved in PostgreSQL', async () => {
-  const source = await core.createProject({ title: 'Archive reservation ' + randomUUID() });
+  const source = await core.createProject({ title: `Archive reservation ${randomUUID()}` });
   const proposeCreation = async (projectId: ProjectId, input: Parameters<CoreStore['proposeHierarchyCreate']>[1]) => {
     const { snapshot } = await core.observe(projectId);
     return core.proposeHierarchyCreate(projectId, input, {
@@ -385,7 +385,7 @@ test('superseded evidence remains in an explicit unresolved archive section', as
       orderKey: '0',
       markdown: '猫',
       authorId: 'owner',
-      idempotencyKey: 'fixture-stale-first-' + documentId,
+      idempotencyKey: `fixture-stale-first-${documentId}`,
     });
     await tx.saveEvidenceAnchor({
       projectId,
@@ -406,7 +406,7 @@ test('superseded evidence remains in an explicit unresolved archive section', as
       resultingSha256: createHash('sha256').update('').digest('hex'),
       authorId: 'owner',
       clientId: 'test',
-      idempotencyKey: 'fixture-stale-second-' + documentId,
+      idempotencyKey: `fixture-stale-second-${documentId}`,
     });
   });
   const archive = await exportWorkArchive(persistence, projectId);
@@ -456,7 +456,7 @@ test('evidence on a deleted document round trips as unresolved without restoring
       orderKey: '0',
       markdown: '猫',
       authorId: 'owner',
-      idempotencyKey: 'deleted-evidence-' + documentId,
+      idempotencyKey: `deleted-evidence-${documentId}`,
     });
     await tx.saveKnowledgeNode({
       projectId,
@@ -575,7 +575,7 @@ test('unresolved evidence links require bundled anchors and graph records before
 
 test('overlapping identical portable import requests replay the committed project', { timeout: 15000 }, async () => {
   const sourceId = randomUUID() as ProjectId;
-  await persistence.transaction(tx => tx.createProject({ id: sourceId, title: 'Concurrent ' + sourceId }));
+  await persistence.transaction(tx => tx.createProject({ id: sourceId, title: `Concurrent ${sourceId}` }));
   const archive = await exportWorkArchive(persistence, sourceId);
   let arrivals = 0;
   let release!: () => void;
@@ -636,7 +636,7 @@ test('overlapping identical portable import requests replay the committed projec
 
 test('a conflicting portable import receipt does not authorize replay or overwrite', async () => {
   const sourceId = randomUUID() as ProjectId;
-  await persistence.transaction(tx => tx.createProject({ id: sourceId, title: 'Receipt ' + sourceId }));
+  await persistence.transaction(tx => tx.createProject({ id: sourceId, title: `Receipt ${sourceId}` }));
   const archive = await exportWorkArchive(persistence, sourceId);
   const imported = await importWorkArchive(persistence, archive, 'owner');
   const original = await persistence.read(reader => reader.getModuleRecord(imported.project.id, 'core.portable.archive', 'import-receipt'));

@@ -55,7 +55,7 @@ export function playbookCommand({ inventory, playbook, target, extraVarsFile }) 
   assert.ok(['prepare-owner-activation.yml'].includes(playbook), 'Unsupported operator playbook');
   return {
     program: 'ansible-playbook',
-    args: ['-i', inventory, `deploy/ansible/${playbook}`, '--extra-vars', '@' + extraVarsFile],
+    args: ['-i', inventory, `deploy/ansible/${playbook}`, '--extra-vars', `@${extraVarsFile}`],
     env: targetEnvironment(target),
   };
 }
@@ -63,7 +63,7 @@ export function playbookCommand({ inventory, playbook, target, extraVarsFile }) 
 export function ansibleCommand({ inventory, stage, target, extraVarsFile }) {
   assert.ok(SITE_STAGES.includes(stage), 'Unsupported Ansible stage');
   const args = ['-i', inventory, 'deploy/ansible/site.yml', '-e', `codexia_stage=${stage}`];
-  if (extraVarsFile) args.push('--extra-vars', '@' + extraVarsFile);
+  if (extraVarsFile) args.push('--extra-vars', `@${extraVarsFile}`);
   return { program: 'ansible-playbook', args, env: targetEnvironment(target) };
 }
 

@@ -12,8 +12,8 @@ import { verifyBuiltBackendImageIdentity } from './verify-image-identity.mjs';
 test('static backend image identity binds producer, profile, platform and compatibility', () => {
   const sourceSha = 'a'.repeat(40),
     version = '0.1.90',
-    fingerprint = 'sha256:' + 'b'.repeat(64),
-    image = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'c'.repeat(64);
+    fingerprint = `sha256:${'b'.repeat(64)}`,
+    image = `ghcr.io/yohn-jp/codexia-backend@sha256:${'c'.repeat(64)}`;
   const identity = {
     format: 'codexia-backend-identity/v1',
     version,
@@ -45,7 +45,7 @@ test('static backend image identity binds producer, profile, platform and compat
     { sourceSha: 'd'.repeat(40) },
     { version: '0.1.91' },
     { profile: 'full' },
-    { migrationFingerprint: 'sha256:' + 'e'.repeat(64) },
+    { migrationFingerprint: `sha256:${'e'.repeat(64)}` },
   ])
     assert.throws(() =>
       assertBackendImageIdentity(identity, observed, {
@@ -79,7 +79,7 @@ test('inspects the image without running it and discards the container even when
     sourceSha,
     profile: 'full',
     platform: 'linux/amd64',
-    migrationFingerprint: 'sha256:' + 'b'.repeat(64),
+    migrationFingerprint: `sha256:${'b'.repeat(64)}`,
     apiEpoch: 1,
     persistenceFormat: 1,
   };
@@ -125,8 +125,8 @@ switch (command) {
 
   const module = new URL('./image-inspection.mjs', import.meta.url);
   const invoke = async (name, missingIdentity) => {
-    const log = path.join(root, name + '.log');
-    const container = path.join(root, name + '.container');
+    const log = path.join(root, `${name}.log`);
+    const container = path.join(root, `${name}.container`);
     const result = execFileSync(
       process.execPath,
       [
@@ -209,15 +209,15 @@ test('disposable cutover host can verify embedded image identity with its minima
   ]) {
     const destination = path.join(root, relative);
     await mkdir(path.dirname(destination), { recursive: true });
-    await writeFile(destination, await readFile(new URL('../../../' + relative, import.meta.url)));
+    await writeFile(destination, await readFile(new URL(`../../../${relative}`, import.meta.url)));
   }
-  const module = new URL('file://' + path.join(root, 'scripts/release/backend/image-inspection.mjs'));
+  const module = new URL(`file://${path.join(root, 'scripts/release/backend/image-inspection.mjs')}`);
   const result = execFileSync(
     process.execPath,
     [
       '--input-type=module',
       '-e',
-      'import { assertBackendImageIdentity } from ' + JSON.stringify(module.href) + '; console.log(typeof assertBackendImageIdentity)',
+      `import { assertBackendImageIdentity } from ${JSON.stringify(module.href)}; console.log(typeof assertBackendImageIdentity)`,
     ],
     { cwd: root, encoding: 'utf8' },
   );

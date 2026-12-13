@@ -38,7 +38,7 @@ const { stdout: mountInfo } = await execFileAsync('findmnt', ['--mountpoint', br
 const [filesystem, options] = mountInfo.trim().split(/\s+/u);
 assert.equal(filesystem, 'squashfs');
 for (const flag of ['ro', 'nodev', 'nosuid']) assert.ok(options.split(',').includes(flag), `Missing mount flag: ${flag}`);
-assert.ok(chromium.executablePath().startsWith(browserPath + '/'), 'Playwright browser path must resolve inside the bundle');
+assert.ok(chromium.executablePath().startsWith(`${browserPath}/`), 'Playwright browser path must resolve inside the bundle');
 
 const operatingSystem = await readFile('/etc/os-release', 'utf8');
 assert.match(operatingSystem, /^VERSION_CODENAME="?noble"?$/mu, 'The browser runner must use Ubuntu Noble');

@@ -22,7 +22,7 @@ test('an upstream or fork run must match its Actions repository and owner IDs', 
 });
 
 test('only the validated target owner namespace can supply a Backend digest', () => {
-  const image = 'ghcr.io/fork-owner/codexia-backend@sha256:' + 'a'.repeat(64);
+  const image = `ghcr.io/fork-owner/codexia-backend@sha256:${'a'.repeat(64)}`;
   assert.equal(backendImageName('Fork-Owner/codexia'), 'ghcr.io/fork-owner/codexia-backend');
   assert.doesNotThrow(() => assertBackendImageDigest(image, 'Fork-Owner/codexia'));
   assert.throws(() => assertBackendImageDigest(image, 'yohn-jp/codexia'));

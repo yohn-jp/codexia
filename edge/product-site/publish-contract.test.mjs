@@ -12,14 +12,14 @@ const record = {
 const state = { success: true, result: { deployments: [{ versions: [{ version_id: versionId, percentage: 100 }] }] } };
 
 test('version upload is tied to the named worker and immutable URL', () => {
-  const parsed = parseVersionUpload(JSON.stringify({ type: 'wrangler-session' }) + '\n' + JSON.stringify(record) + '\n');
+  const parsed = parseVersionUpload(`${JSON.stringify({ type: 'wrangler-session' })}\n${JSON.stringify(record)}\n`);
   assert.equal(parsed.versionId, versionId);
   assert.equal(parsed.versionUrl, record.preview_url);
 });
 
 test('reject missing, duplicate, and foreign version URLs', () => {
   assert.throws(() => parseVersionUpload('{"type":"wrangler-session"}'));
-  assert.throws(() => parseVersionUpload(JSON.stringify(record) + '\n' + JSON.stringify(record)));
+  assert.throws(() => parseVersionUpload(`${JSON.stringify(record)}\n${JSON.stringify(record)}`));
   assert.throws(() => parseVersionUpload(JSON.stringify({ ...record, preview_url: 'https://example.org' })));
   assert.throws(() => parseVersionUpload(JSON.stringify({ ...record, preview_url: null })));
 });

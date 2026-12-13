@@ -43,7 +43,7 @@ export function verifiedReleaseEvent(payload, env, checkoutSha, { allowFrontendC
 // configuration may prove source correctness but cannot authorize the current
 // production frontend. Only a new configuration-bound Verify can do that.
 export function frontendPushConfigMatches(plan, env) {
-  if (!plan || plan.event !== 'push' || !/^[a-f0-9]{64}$/u.test(plan.configurationIdentity ?? '')) return false;
+  if (plan?.event !== 'push' || !/^[a-f0-9]{64}$/u.test(plan.configurationIdentity ?? '')) return false;
   try {
     return (
       plan.configurationIdentity ===
@@ -113,14 +113,14 @@ const main = async () => {
       process.env.CODEXIA_MANAGEMENT_HOSTNAME,
     );
     assertFrontendConfigurationCertification(run, verified.plan, checkoutSha, expectedIdentity, verified.jobs);
-    appendFileSync(process.env.GITHUB_OUTPUT, 'affected=true\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
+    appendFileSync(process.env.GITHUB_OUTPUT, `affected=true\nsource-sha=${checkoutSha}\nverify-run-id=${runId}\n`);
     console.log(
       JSON.stringify({ component, candidateOnly: true, sourceSha: checkoutSha, configIdentity: expectedIdentity, verifyRunId: runId }),
     );
     return;
   }
   if (component === 'frontend' && !frontendPushConfigMatches(verified?.plan, process.env)) {
-    appendFileSync(process.env.GITHUB_OUTPUT, 'affected=false\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n');
+    appendFileSync(process.env.GITHUB_OUTPUT, `affected=false\nsource-sha=${checkoutSha}\nverify-run-id=${runId}\n`);
     console.log(
       JSON.stringify({
         component,
@@ -135,7 +135,7 @@ const main = async () => {
   let before = verified?.plan.base ?? null;
   if (before !== null) {
     try {
-      git('cat-file', '-e', before + '^{commit}');
+      git('cat-file', '-e', `${before}^{commit}`);
     } catch {
       before = null;
     }
@@ -150,7 +150,7 @@ const main = async () => {
       timeout: 120_000,
     });
   }
-  const output = 'affected=' + String(affected) + '\nsource-sha=' + checkoutSha + '\nverify-run-id=' + runId + '\n';
+  const output = `affected=${String(affected)}\nsource-sha=${checkoutSha}\nverify-run-id=${runId}\n`;
   appendFileSync(process.env.GITHUB_OUTPUT, output);
   console.log(
     JSON.stringify({

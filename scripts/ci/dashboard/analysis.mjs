@@ -39,7 +39,7 @@ export function nameMatches(template, name) {
   if (/^profile-(?:core|full) \/ /u.test(name) && !wrappedTemplate) return false;
   const parts = template.split(/\$\{\{[^}]*\}\}/u);
   const quote = part => part.replace(/[|\\{}()[\]^$+*?.]/gu, '\\$&');
-  return new RegExp('^' + parts.map(quote).join('.+') + '$', 'u').test(name);
+  return new RegExp(`^${parts.map(quote).join('.+')}$`, 'u').test(name);
 }
 
 export function blockingChain(run, jobs, workflowGraph) {

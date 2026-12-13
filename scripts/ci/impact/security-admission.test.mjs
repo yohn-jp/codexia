@@ -30,8 +30,8 @@ test('CodeQL and Trivy accept only owned analyzable inputs on exact PR deltas', 
     [['unknown-domain/new-policy'], true, true],
   ]) {
     const choice = selectScanAdmission(files);
-    assert.equal(choice.codeql, codeql, files.join(', ') + ' CodeQL');
-    assert.equal(choice.trivy, trivy, files.join(', ') + ' Trivy');
+    assert.equal(choice.codeql, codeql, `${files.join(', ')} CodeQL`);
+    assert.equal(choice.trivy, trivy, `${files.join(', ')} Trivy`);
   }
 });
 
@@ -57,7 +57,7 @@ test('PR diff is accepted only from the exact two-parent merged tree', () => {
   const calls = [];
   const runGit = (...args) => {
     calls.push(args);
-    if (args[0] === 'rev-list') return merged + ' ' + base + ' ' + head + '\n';
+    if (args[0] === 'rev-list') return `${merged} ${base} ${head}\n`;
     if (args[0] === 'diff') return 'ios/CodexiaApp/Sources/CodexiaApp.swift\0';
     throw new Error('Unexpected Git command');
   };
@@ -69,7 +69,7 @@ test('PR diff is accepted only from the exact two-parent merged tree', () => {
         base,
         head,
         checkoutSha: merged,
-        runGit: () => merged + ' ' + head + ' ' + base,
+        runGit: () => `${merged} ${head} ${base}`,
       }),
     /exact two-parent PR merge/u,
   );

@@ -759,13 +759,12 @@ export function readSwiftWorkflowUnchanged({ files, event, base, sha, cwd }) {
     if (!/^[a-f0-9]{40}$/u.test(previous)) return false;
     const { parseDocument } = createRequire(new URL('../evidence/package.json', import.meta.url))('yaml');
     const projection = revision => {
-      const doc = parseDocument(git('show', revision + ':.github/workflows/verify.yml'), { strict: true, uniqueKeys: true });
+      const doc = parseDocument(git('show', `${revision}:.github/workflows/verify.yml`), { strict: true, uniqueKeys: true });
       if (doc.errors.length || doc.warnings.length) throw new Error('Unrecognized Verify workflow');
       const workflow = doc.toJS({ maxAliasCount: 0 });
       const jobs = workflow?.jobs;
       if (
-        !jobs ||
-        !jobs.plan ||
+        !jobs?.plan ||
         !jobs.unit ||
         !jobs.certification ||
         jobs.plan.needs !== undefined ||

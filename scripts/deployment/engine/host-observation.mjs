@@ -51,7 +51,7 @@ export async function observeLifecycleHost({
         .update(await readFile(new URL(source, repositoryRoot)))
         .digest('hex');
     const quadlets = {};
-    for (const name of baseQuadletNames) quadlets[name] = await hashOf('deploy/quadlet/' + name);
+    for (const name of baseQuadletNames) quadlets[name] = await hashOf(`deploy/quadlet/${name}`);
     const systemUnits = {};
     const systemUnitSources = {
       'codexia-api.socket': 'deploy/systemd/codexia-api.socket',
@@ -76,7 +76,7 @@ export async function observeLifecycleHost({
     await runAnsibleProcess({
       label: 'observation',
       program: 'ansible-playbook',
-      args: ['-i', inventory, 'deploy/ansible/preflight-observe.yml', '--extra-vars', '@' + vars],
+      args: ['-i', inventory, 'deploy/ansible/preflight-observe.yml', '--extra-vars', `@${vars}`],
       cwd: fileURLToPath(repositoryRoot),
       env: { ...environment, ...targetEnvironment(context) },
       timeoutMs: 180_000,
@@ -110,7 +110,7 @@ export async function planLifecycleSchema({ context, inventory, scratchRoot, env
     await runAnsibleProcess({
       label: 'schema plan',
       program: 'ansible-playbook',
-      args: ['-i', inventory, 'deploy/ansible/schema-plan.yml', '--extra-vars', '@' + vars],
+      args: ['-i', inventory, 'deploy/ansible/schema-plan.yml', '--extra-vars', `@${vars}`],
       cwd: fileURLToPath(repositoryRoot),
       env: { ...environment, ...targetEnvironment(context) },
       timeoutMs: 600_000,

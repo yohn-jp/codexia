@@ -9,7 +9,7 @@ import { assertFreshObservationTime, createDeploymentPlan } from './plan.mjs';
 const rawHash = /^[a-f0-9]{64}$/u;
 const taggedHash = /^sha256:[a-f0-9]{64}$/u;
 
-import { actionsRepository, assertBackendImageDigest } from '../../github/repository.mjs';
+import { assertBackendImageDigest } from '../../github/repository.mjs';
 
 const unknown = { M: 'unknown', H: 'unknown', D: 'unknown', A: 'unknown', B: 'unknown', F: 'unknown', T: 'unknown' };
 const hash = value => (value == null ? null : digestEvidence(value));

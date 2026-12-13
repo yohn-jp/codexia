@@ -43,20 +43,20 @@ test('generated backup status query accepts an omitted or valid request ID and r
   assert.equal((await app.inject({ method: 'GET', url })).statusCode, 404);
   const validIds = ['Abcdefghijklm_-1', 'x'.repeat(128)];
   for (const requestId of validIds) {
-    const response = await app.inject({ method: 'GET', url: url + '?requestId=' + requestId });
+    const response = await app.inject({ method: 'GET', url: `${url}?requestId=${requestId}` });
     assert.equal(response.statusCode, 404, response.payload);
     assert.equal(response.json().code, 'BACKUP_OPERATION_NOT_FOUND');
   }
   assert.deepEqual(queries, [{}, ...validIds.map(requestId => ({ requestId }))]);
   for (const query of [
     'requestId=',
-    'requestId=' + 'x'.repeat(15),
-    'requestId=' + 'x'.repeat(129),
+    `requestId=${'x'.repeat(15)}`,
+    `requestId=${'x'.repeat(129)}`,
     'requestId=invalid-request-id%21',
     'requestId=valid-request-id&requestId=second-request-id',
     'unknown=valid-request-id',
   ]) {
-    const response = await app.inject({ method: 'GET', url: url + '?' + query });
+    const response = await app.inject({ method: 'GET', url: `${url}?${query}` });
     assert.equal(response.statusCode, 400, response.payload);
     assert.equal(response.json().code, 'FST_ERR_VALIDATION');
   }

@@ -1,4 +1,4 @@
-const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 /**
  * Keep React-created native selects usable under strict CSP in WebKit 27.2.
@@ -15,24 +15,19 @@ export function installNativeSelectCspCompatibility(doc: Document): void {
     options?: ElementCreationOptions,
   ): HTMLElementTagNameMap[K];
   function createElement(this: Document, localName: string, options?: ElementCreationOptions): HTMLElement;
-  function createElement(this: Document, localName: string, options?: ElementCreationOptions): HTMLElement {
-    if (
-      this === doc &&
-      typeof localName === "string" &&
-      localName.toLowerCase() === "select" &&
-      options == null
-    ) {
-      const template = Reflect.apply(nativeCreateElement, doc, ["template"]) as HTMLTemplateElement;
-      template.innerHTML = "<select></select>";
+  function createElement(this: Document, localName: string, options?: ElementCreationOptions, ...rest: unknown[]): HTMLElement {
+    if (this === doc && typeof localName === 'string' && localName.toLowerCase() === 'select' && options == null) {
+      const template = Reflect.apply(nativeCreateElement, doc, ['template']) as HTMLTemplateElement;
+      template.innerHTML = '<select></select>';
       const select = template.content.firstElementChild;
-      if (!select || select.localName !== "select" || select.namespaceURI !== XHTML_NAMESPACE) {
-        throw new Error("Could not create a native select from the static HTML template.");
+      if (select?.localName !== 'select' || select.namespaceURI !== XHTML_NAMESPACE) {
+        throw new Error('Could not create a native select from the static HTML template.');
       }
       return doc.adoptNode(select) as HTMLSelectElement;
     }
 
-    return Reflect.apply(nativeCreateElement, this, arguments) as HTMLElement;
+    return Reflect.apply(nativeCreateElement, this, [localName, options, ...rest]) as HTMLElement;
   }
 
-  doc.createElement = createElement as Document["createElement"];
+  doc.createElement = createElement as Document['createElement'];
 }

@@ -669,9 +669,9 @@ async function main() {
   );
   writeFileSync(passphraseFile, passphrase);
   const realWithKey = observeReal();
-  renameSync(passphraseFile, passphraseFile + '.away');
+  renameSync(passphraseFile, `${passphraseFile}.away`);
   const keyMissing = await attempt(engine({ variables: { n: 'lock1' }, observe: async () => realWithKey }));
-  renameSync(passphraseFile + '.away', passphraseFile);
+  renameSync(`${passphraseFile}.away`, passphraseFile);
   check(
     'engine.missing-key-stops-before-opentofu',
     /missing|owner-only/.test(keyMissing.error?.message ?? ''),

@@ -18,11 +18,11 @@ test('manual activation keeps a still-current certified Backend on the reviewed 
     (operation, ...args) => {
       if (operation === 'rev-parse') {
         assert.deepEqual(args, ['HEAD']);
-        return checkout + '\n';
+        return `${checkout}\n`;
       }
       if (operation === 'rev-list') {
         assert.deepEqual(args, ['--first-parent', reviewed]);
-        return reviewed + '\n' + certified + '\n';
+        return `${reviewed}\n${certified}\n`;
       }
       assert.equal(operation, 'diff');
       assert.deepEqual(args, ['--name-only', '--no-renames', '-z', certified, reviewed, '--']);
@@ -73,7 +73,7 @@ function fixture(state = {}, binding = {}, intent = 'install') {
     host: {
       hostId: hash,
       topology: { secretHashes: { 'codexia-auth-secret': hash } },
-      database: { clusterId: '123', databaseOid: '456', settingsSha256: hash, ownerBindingSha256: 'sha256:' + hash },
+      database: { clusterId: '123', databaseOid: '456', settingsSha256: hash, ownerBindingSha256: `sha256:${hash}` },
     },
   };
 }
@@ -84,7 +84,7 @@ test('R6 admits only a clean first Backend with a compatible live Frontend', () 
     clusterId: '123',
     databaseOid: '456',
     settingsSha256: hash,
-    ownerBindingSha256: 'sha256:' + hash,
+    ownerBindingSha256: `sha256:${hash}`,
     secretSetSha256: digestEvidence(fixture().host.topology.secretHashes),
     notBeforeMs: Date.parse(window.notBefore),
     notAfterMs: Date.parse(window.notAfter),
@@ -126,7 +126,7 @@ test('R6 adoption requires distinct protected approval, preserved data and exist
   const approved = { databaseAdoption: true, initialInstall: false, databaseInitialization: false };
   const result = admitBackendAdoption({ ...input, flags: approved });
   assert.equal(result.clusterId, '123');
-  assert.equal(result.ownerBindingSha256, 'sha256:' + hash);
+  assert.equal(result.ownerBindingSha256, `sha256:${hash}`);
   assert.equal(result.preservationSha256, 'b'.repeat(64));
   for (const flags of [
     { ...approved, databaseAdoption: false },

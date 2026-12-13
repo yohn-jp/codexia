@@ -364,7 +364,7 @@ export async function verifyFrontendMainPromotionProof({ env = process.env, fetc
     assert.equal(eventRun?.status, 'completed');
     assert.equal(eventRun?.conclusion, 'success');
     assert.ok(matchesRunRepository(eventRun, context), 'Frontend promotion event repository mismatch');
-    const commit = await request('commits/' + sourceSha);
+    const commit = await request(`commits/${sourceSha}`);
     assert.equal(commit.sha, sourceSha, 'Frontend promotion main commit mismatch');
     assert.ok(Array.isArray(commit.parents) && commit.parents.length > 0, 'Main commit has no first parent');
     before = commit.parents[0].sha;
@@ -374,7 +374,7 @@ export async function verifyFrontendMainPromotionProof({ env = process.env, fetc
   const protectedConsumer = Boolean(configuredRunId);
   if (configuredRunId) {
     const verifyRunId = positiveInteger(configuredRunId, 'Exact main Verify run ID');
-    currentRun = await request('actions/runs/' + verifyRunId);
+    currentRun = await request(`actions/runs/${verifyRunId}`);
     assert.equal(String(currentRun.id), String(verifyRunId));
   } else {
     const runInventory = await apiPages(request, 'actions/workflows/verify.yml/runs', 'workflow_runs', {
@@ -397,7 +397,7 @@ export async function verifyFrontendMainPromotionProof({ env = process.env, fetc
   assert.equal(currentRun.path, '.github/workflows/verify.yml', 'Exact source proof is not from Verify');
   assert.ok(matchesRunRepository(currentRun, context), 'Exact source proof repository mismatch');
   if (protectedConsumer) {
-    const jobs = await apiPages(request, 'actions/runs/' + verifyRunId + '/jobs', 'jobs', { filter: 'latest' });
+    const jobs = await apiPages(request, `actions/runs/${verifyRunId}/jobs`, 'jobs', { filter: 'latest' });
     assertVerificationRunJobs(jobs, currentRun);
   }
   const proof = await verifyReusableMainProof({
@@ -419,7 +419,7 @@ async function selectMergedFrontendArtifact({ proof, env, fetchImpl }) {
   assert.equal(workflow.path, '.github/workflows/frontend-release.yml', 'Frontend producer workflow path mismatch');
   assert.ok(Number.isSafeInteger(workflow.id) && workflow.id > 0, 'Frontend producer workflow ID is invalid');
   const { repositoryId } = context;
-  const runs = await apiPages(request, 'actions/workflows/' + workflow.id + '/runs', 'workflow_runs', {
+  const runs = await apiPages(request, `actions/workflows/${workflow.id}/runs`, 'workflow_runs', {
     head_sha: proof.headSha,
     event: 'pull_request',
   });
@@ -431,11 +431,10 @@ async function selectMergedFrontendArtifact({ proof, env, fetchImpl }) {
   });
   assert.ok(matchesRunRepository(producerRun, context), 'Frontend PR producer repository mismatch');
   const [producerJobs, artifacts] = await Promise.all([
-    apiPages(request, 'actions/runs/' + producerRun.id + '/attempts/' + producerRun.run_attempt + '/jobs', 'jobs'),
-    apiPages(request, 'actions/runs/' + producerRun.id + '/artifacts', 'artifacts'),
+    apiPages(request, `actions/runs/${producerRun.id}/attempts/${producerRun.run_attempt}/jobs`, 'jobs'),
+    apiPages(request, `actions/runs/${producerRun.id}/artifacts`, 'artifacts'),
   ]);
-  const artifactName =
-    'codexia-frontend-pr-' + proof.prNumber + '-' + producerRun.id + '-' + proof.headSha + '-attempt-' + producerRun.run_attempt;
+  const artifactName = `codexia-frontend-pr-${proof.prNumber}-${producerRun.id}-${proof.headSha}-attempt-${producerRun.run_attempt}`;
   const artifact = assertFrontendPromotionArtifactEvidence(producerRun, producerJobs, artifacts, proof, {
     repositoryId,
     workflowId: workflow.id,
@@ -465,7 +464,7 @@ export async function resolveFrontendPromotion({ env = process.env, fetchImpl = 
     scratch = await mkdtemp(path.join(env.RUNNER_TEMP || tmpdir(), 'codexia-frontend-promotion-'));
     const files = await extractArtifactFiles(archive, scratch, { maxArchive: MAX_ASSET_ARCHIVE, maxUncompressed: MAX_ASSET_BYTES });
     for (const required of ['index.html', 'desktop/index.html', 'desktop/update-identity.json'])
-      assert.ok(files.includes(required), 'Promoted frontend artifact is missing ' + required);
+      assert.ok(files.includes(required), `Promoted frontend artifact is missing ${required}`);
     assert.ok(!files.some(file => file.startsWith('mobile/')), 'Retired Mobile Web output in promoted frontend artifact');
     const identity = assertFrontendIdentity(JSON.parse(await readFile(path.join(scratch, 'desktop/update-identity.json'), 'utf8')));
     const apiEpoch = readApiEpoch();
@@ -503,11 +502,11 @@ export async function resolveFrontendPromotion({ env = process.env, fetchImpl = 
     output.producerBaseSha = proof.baseSha;
     output.producerPlanDigest = proof.planDigest;
     output.producerVerifyAttempt = String(proof.attempt);
-    output.reason = 'Promoted tested frontend bytes from full-plan PR #' + proof.prNumber;
+    output.reason = `Promoted tested frontend bytes from full-plan PR #${proof.prNumber}`;
     if (env.GITHUB_STEP_SUMMARY)
       await appendFile(
         env.GITHUB_STEP_SUMMARY,
-        output.reason + '; producer source ' + proof.headSha + ', version ' + identity.version + ', artifact ' + artifact.id + '.\n',
+        `${output.reason}; producer source ${proof.headSha}, version ${identity.version}, artifact ${artifact.id}.\n`,
       );
     await writePromotionOutputs(env.GITHUB_OUTPUT, output);
     return output;
@@ -527,7 +526,7 @@ export async function resolveFrontendPromotion({ env = process.env, fetchImpl = 
           .slice(0, 300),
     };
     return writePromotionOutputs(env.GITHUB_OUTPUT, output).then(() => {
-      if (env.GITHUB_STEP_SUMMARY) return appendFile(env.GITHUB_STEP_SUMMARY, output.reason + '\n').then(() => output);
+      if (env.GITHUB_STEP_SUMMARY) return appendFile(env.GITHUB_STEP_SUMMARY, `${output.reason}\n`).then(() => output);
       return output;
     });
   }
@@ -554,7 +553,7 @@ async function verifyPromotedFrontendArtifact(expected, { env, fetchImpl }) {
   );
   assert.equal(selected.artifact.name, expected.artifactName, 'Promoted frontend artifact name changed');
   assert.equal(String(selected.artifact.id), String(expected.artifactId), 'Promoted frontend artifact ID changed');
-  assert.equal(selected.artifact.digest, 'sha256:' + expected.artifactDigest, 'Promoted frontend artifact digest changed');
+  assert.equal(selected.artifact.digest, `sha256:${expected.artifactDigest}`, 'Promoted frontend artifact digest changed');
   return selected.artifact;
 }
 
@@ -581,7 +580,7 @@ async function writePromotionOutputs(file, output) {
   ]) {
     if (output[key] !== undefined) entries.push([key, output[key]]);
   }
-  await appendFile(file, entries.map(([key, value]) => key + '=' + String(value).replace(/[\r\n]/gu, ' ') + '\n').join(''));
+  await appendFile(file, entries.map(([key, value]) => `${key}=${String(value).replace(/[\r\n]/gu, ' ')}\n`).join(''));
   return output;
 }
 
@@ -600,11 +599,11 @@ export async function verifyLifecycleFrontendArtifact(
   assert.ok(token, 'Actions read token is required');
   const request = createFrontendApi(context, token, fetchImpl);
   const [run, artifact, verifyRun, jobs, verifyJobs] = await Promise.all([
-    request('actions/runs/' + runId),
-    request('actions/artifacts/' + id),
-    request('actions/runs/' + verifyRunId),
-    apiPages(request, 'actions/runs/' + runId + '/jobs', 'jobs', { filter: 'latest' }),
-    apiPages(request, 'actions/runs/' + verifyRunId + '/jobs', 'jobs', { filter: 'latest' }),
+    request(`actions/runs/${runId}`),
+    request(`actions/artifacts/${id}`),
+    request(`actions/runs/${verifyRunId}`),
+    apiPages(request, `actions/runs/${runId}/jobs`, 'jobs', { filter: 'latest' }),
+    apiPages(request, `actions/runs/${verifyRunId}/jobs`, 'jobs', { filter: 'latest' }),
   ]);
   assert.equal(run.path, '.github/workflows/frontend-release.yml', 'Unexpected frontend producer workflow');
   assert.ok(matchesRunRepository(run, context), 'Frontend producer repository mismatch');
@@ -620,7 +619,7 @@ export async function verifyLifecycleFrontendArtifact(
   if (verifyRun.event === 'workflow_dispatch') {
     assert.equal(verifyRun.status, 'completed', 'Manual Verify has not completed');
     assert.equal(verifyRun.conclusion, 'success', 'Manual Verify was not successful');
-    const planArtifacts = await apiPages(request, 'actions/runs/' + verifyRunId + '/artifacts', 'artifacts');
+    const planArtifacts = await apiPages(request, `actions/runs/${verifyRunId}/artifacts`, 'artifacts');
     const planArtifact = selectLatestPlanArtifact(planArtifacts, verifyJobs, { runId: verifyRunId, sourceSha });
     assertArtifactRunRepository(planArtifact, verifyRun);
     const planBytes = await downloadArtifact(planArtifact, context.repository, token, fetchImpl);
@@ -635,7 +634,7 @@ export async function verifyLifecycleFrontendArtifact(
   const producerJobs = jobs.filter(job => job?.name === 'Build and verify UI assets');
   assert.equal(producerJobs.length, 1, 'Frontend producer job is ambiguous');
   const attempt = positiveInteger(producerJobs[0].run_attempt, 'Frontend producer attempt');
-  const producerAttemptJobs = await apiPages(request, 'actions/runs/' + runId + '/attempts/' + attempt + '/jobs', 'jobs');
+  const producerAttemptJobs = await apiPages(request, `actions/runs/${runId}/attempts/${attempt}/jobs`, 'jobs');
   assert.equal(artifact.expired, false, 'Frontend archive is expired');
   assert.equal(artifact.workflow_run?.id, runId, 'Frontend archive belongs to another run');
   assert.equal(artifact.workflow_run?.head_sha, workflowSha, 'Frontend archive belongs to another workflow');
@@ -652,7 +651,7 @@ export async function verifyLifecycleFrontendArtifact(
       currentAttempt: run.run_attempt,
       event: 'workflow_run',
       artifactDigest: input.artifactDigest,
-      artifactName: 'codexia-frontend-' + sourceSha + '-attempt-' + attempt,
+      artifactName: `codexia-frontend-${sourceSha}-attempt-${attempt}`,
     },
     producerAttemptJobs,
   );
@@ -758,10 +757,10 @@ export async function verifyFrontendArtifact({ env = process.env, fetchImpl = fe
     expected.workflowSha = env.GITHUB_SHA;
     const request = createFrontendApi(context, token, fetchImpl);
     const [run, selectedArtifact, jobs, producerAttemptJobs] = await Promise.all([
-      request('actions/runs/' + expected.runId),
-      request('actions/artifacts/' + expected.artifactId),
-      apiPages(request, 'actions/runs/' + expected.runId + '/jobs', 'jobs', { filter: 'latest' }),
-      apiPages(request, 'actions/runs/' + expected.runId + '/attempts/' + expected.producerAttempt + '/jobs', 'jobs'),
+      request(`actions/runs/${expected.runId}`),
+      request(`actions/artifacts/${expected.artifactId}`),
+      apiPages(request, `actions/runs/${expected.runId}/jobs`, 'jobs', { filter: 'latest' }),
+      apiPages(request, `actions/runs/${expected.runId}/attempts/${expected.producerAttempt}/jobs`, 'jobs'),
     ]);
     assert.ok(matchesRunRepository(run, context), 'Frontend producer repository mismatch');
     assertArtifactRunRepository(selectedArtifact, run);
@@ -777,7 +776,7 @@ export async function verifyFrontendArtifact({ env = process.env, fetchImpl = fe
   }
 
   const artifactBytes = await downloadArtifact(artifact, context.repository, token, fetchImpl, { maxArchive: MAX_ASSET_ARCHIVE });
-  const extracted = await extractArtifactFiles(artifactBytes, fileURLToPath(new URL('../../../app/dist/', import.meta.url)), {
+  await extractArtifactFiles(artifactBytes, fileURLToPath(new URL('../../../app/dist/', import.meta.url)), {
     maxArchive: MAX_ASSET_ARCHIVE,
     maxUncompressed: MAX_ASSET_BYTES,
   });

@@ -73,7 +73,7 @@ export async function verifyFixtureArtifact(folder, identity, { root = ROOT } = 
     ['deploy/fixtures/sshfs-server/Dockerfile', 'dockerfileSha256'],
     ['deploy/fixtures/sshfs-server/entrypoint.sh', 'entrypointSha256'],
   ])
-    assert.equal(await fileHash(path.join(root, relative)), manifest[field], 'Fixture source hash mismatch: ' + relative);
+    assert.equal(await fileHash(path.join(root, relative)), manifest[field], `Fixture source hash mismatch: ${relative}`);
   assert.equal(await fileHash(archive), manifest.archiveSha256, 'Fixture archive checksum mismatch');
   return manifest;
 }

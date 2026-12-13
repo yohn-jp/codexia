@@ -223,19 +223,13 @@ function accessPolicyConditions(policy) {
  * JSON quoting prevents terminal control sequences; escape invisible formatting characters as visible code points too.
  * @param {unknown} value
  */
-function terminalJson(value) {
-  return JSON.stringify(value).replace(
-    /[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
-    character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'),
-  );
-}
 
 /** Visible, wrap-friendly rendering of an untrusted string: control and formatting characters become code point escapes. */
 const visible = value =>
   String(value).replace(
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Escape control and formatting characters in untrusted display text.
     /[\u0000-\u001f\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}]/gu,
-    character => '\\u' + character.codePointAt(0).toString(16).padStart(4, '0'),
+    character => `\\u${character.codePointAt(0).toString(16).padStart(4, '0')}`,
   );
 const quoted = value => `「${visible(value)}」`;
 const idp = v => v?.identity_provider_id && `IdP ${v.identity_provider_id}`;
@@ -688,7 +682,7 @@ export function createCloudflareSession({
           timeoutMs: LOGIN_TIMEOUT_MS,
           signal: stopSignal ? AbortSignal.any([controller.signal, stopSignal]) : controller.signal,
         });
-      } catch (error) {
+      } catch {
         if (stopSignal?.aborted)
           throw fail(
             'INTERRUPTED',
@@ -866,7 +860,7 @@ export function createCloudflareSession({
      */
     async issue({ role, accountId, zoneId }) {
       open();
-      const plan = Object.prototype.hasOwnProperty.call(ROLE_PLANS, role) ? ROLE_PLANS[role] : undefined;
+      const plan = Object.hasOwn(ROLE_PLANS, role) ? ROLE_PLANS[role] : undefined;
       if (!plan) throw fail('ROLE_UNKNOWN', '未知のトークン役割です');
       await requireAuthenticated();
       if (!target || target.accountId !== accountId || target.zoneId !== zoneId) {
@@ -1007,7 +1001,7 @@ export function createCloudflareSession({
         if (verified.status === 'active') return 'active';
         if (verified.status === 'disabled') return 'revoked';
         return 'unknown';
-      } catch (error) {
+      } catch {
         // A rejection (401/403) is a classification of stderr, not proof that this token was deleted.
         return 'unknown';
       }

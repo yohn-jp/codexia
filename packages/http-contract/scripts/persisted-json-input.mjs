@@ -13,17 +13,17 @@ export function applyPersistedJsonInputContract(openapi) {
       assert.match(path, /^\/api\/v1\/persistence(?:\/|$)/u, 'NUL-free persistence scope must remain narrow');
       assert.ok(['post', 'put', 'patch', 'delete'].includes(method.toLowerCase()), 'NUL-free persistence scope is write-only');
       const requestBody = operation.requestBody?.content?.['application/json'];
-      assert.ok(requestBody?.schema, method.toUpperCase() + ' ' + path + ' must declare JSON request body');
+      assert.ok(requestBody?.schema, `${method.toUpperCase()} ${path} must declare JSON request body`);
       requestBody.schema = {
-        allOf: [requestBody.schema, { $ref: '#/components/schemas/' + POSTGRES_NUL_FREE_COMPONENT }],
+        allOf: [requestBody.schema, { $ref: `#/components/schemas/${POSTGRES_NUL_FREE_COMPONENT}` }],
       };
-      marked.push(method.toUpperCase() + ' ' + path);
+      marked.push(`${method.toUpperCase()} ${path}`);
     }
   }
   assert.ok(marked.length > 0, 'TypeSpec did not declare any NUL-free persistence inputs');
   const schemas = openapi.components?.schemas;
   assert.ok(schemas && !Object.hasOwn(schemas, POSTGRES_NUL_FREE_COMPONENT), 'NUL-free JSON component collides with generated schema');
-  const ref = { $ref: '#/components/schemas/' + POSTGRES_NUL_FREE_COMPONENT };
+  const ref = { $ref: `#/components/schemas/${POSTGRES_NUL_FREE_COMPONENT}` };
   schemas[POSTGRES_NUL_FREE_COMPONENT] = {
     anyOf: [
       { type: 'null' },

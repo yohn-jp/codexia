@@ -11,7 +11,7 @@ test('a well-formed age public key passes the offline checks', () => {
 });
 
 test('a mistyped, truncated or malformed key is refused with a reason', () => {
-  assert.match(ownerRecipientError(VALID.slice(0, -1) + 'q'), /チェックサム/u);
+  assert.match(ownerRecipientError(`${VALID.slice(0, -1)}q`), /チェックサム/u);
   assert.match(ownerRecipientError(VALID.slice(0, 40)), /長さ/u);
   assert.match(ownerRecipientError('age1abc'), /長さ/u);
   assert.match(ownerRecipientError('ssh-ed25519 AAAA'), /空白|age1/u);
@@ -20,7 +20,7 @@ test('a mistyped, truncated or malformed key is refused with a reason', () => {
 });
 
 test('an age secret key is refused without echoing it', () => {
-  const secret = ['AGE-SECRET-KEY', '1' + 'Q'.repeat(58)].join('-');
+  const secret = ['AGE-SECRET-KEY', `1${'Q'.repeat(58)}`].join('-');
   const message = ownerRecipientError(secret);
   assert.match(message, /秘密鍵/u);
   assert.ok(!message.includes(secret.slice(15)));

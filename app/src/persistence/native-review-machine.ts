@@ -372,7 +372,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
           }),
           onDone: {
             target: 'inspectLoaded',
-            actions: assign(({ context, event }) => {
+            actions: assign(({ event }) => {
               const result = event.output as {
                 changeSets: ChangeSet[];
                 coreReviews: NativeReviewContext['coreReviews'];

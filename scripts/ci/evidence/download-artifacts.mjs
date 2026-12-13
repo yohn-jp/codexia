@@ -4,10 +4,9 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, open, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
-import { MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES, validateZipEntryPath, withArtifactZip } from './artifact-zip.mjs';
+import { MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES, withArtifactZip } from './artifact-zip.mjs';
 
 const MAX_ARCHIVE = 16 * 1024 * 1024;
 const MAX_JSON = 4 * 1024 * 1024;

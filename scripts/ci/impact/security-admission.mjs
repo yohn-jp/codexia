@@ -100,12 +100,12 @@ export function main() {
         checkoutSha: process.env.GITHUB_SHA,
       });
     } catch (error) {
-      console.log('PR scan scope unavailable; scan conservatively: ' + String(error.message));
+      console.log(`PR scan scope unavailable; scan conservatively: ${String(error.message)}`);
     }
   }
   const choice = selectScanAdmission(files, event);
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, 'codeql=' + choice.codeql + '\ntrivy=' + choice.trivy + '\n');
+    appendFileSync(process.env.GITHUB_OUTPUT, `codeql=${choice.codeql}\ntrivy=${choice.trivy}\n`);
   }
   const summary =
     'Exact-source security admission: CodeQL ' +

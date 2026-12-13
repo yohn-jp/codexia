@@ -10,7 +10,7 @@ const quadletFile = new URL('../../../deploy/quadlet/codexia-db.container', impo
 // image value from the canonical Quadlet; preserve the existing service lifecycle.
 export function synchronizeRepowisePostgres(workflow, quadlet) {
   const image = parsePostgresImage(quadlet);
-  const field = /^(        image: )docker\.io\/library\/postgres(?::17-bookworm)?@sha256:[a-f0-9]{64}$/gmu;
+  const field = /^( {8}image: )docker\.io\/library\/postgres(?::17-bookworm)?@sha256:[a-f0-9]{64}$/gmu;
   if ([...workflow.matchAll(field)].length !== 1) {
     throw new Error('Expected one native Repowise PostgreSQL service image');
   }

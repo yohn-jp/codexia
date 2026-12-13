@@ -146,9 +146,9 @@ test('cleanup reports each fact on its own and never claims the OAuth server sid
   });
   await runLocalBootstrap({ command: 'run', deps });
   const text = notices.join('\n');
-  assert.match(text, /✓ 済  ローカルの Cloudflare 資格/u);
+  assert.match(text, /✓ 済 {2}ローカルの Cloudflare 資格/u);
   assert.match(text, /失効 2 件/u);
-  assert.match(text, /… 未検証  Cloudflare OAuth サーバー側/u);
+  assert.match(text, /… 未検証 {2}Cloudflare OAuth サーバー側/u);
 });
 
 test('an unobservable state stops with UNKNOWN (3), not a safe stop (2)', async () => {

@@ -7,7 +7,7 @@ test('a stopped operation keeps only a fixed cause class and never the error tex
   const cases = [
     [new Error('Stale or future deployment observation'), 'stale-observation'],
     [Object.assign(new assert.AssertionError({ message: secret }), {}), 'invalid-evidence'],
-    [new Error('Invalid deployment evidence binding ' + secret), 'invalid-evidence'],
+    [new Error(`Invalid deployment evidence binding ${secret}`), 'invalid-evidence'],
     [new SyntaxError(secret), 'unreadable-evidence'],
     [Object.assign(new Error(secret), { code: 'ENOENT' }), 'evidence-file'],
     [Object.assign(new Error(secret), { code: 'ECONNRESET' }), 'unexpected'],

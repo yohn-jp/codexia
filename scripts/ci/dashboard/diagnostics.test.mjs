@@ -38,7 +38,7 @@ const run = (id = 44, sha = 'a'.repeat(40)) => ({
   run_started_at: at(0),
   run_attempt: 1,
   head_sha: sha,
-  html_url: 'https://github.com/yohn-jp/codexia/actions/runs/' + id,
+  html_url: `https://github.com/yohn-jp/codexia/actions/runs/${id}`,
 });
 const job = (id, name, created, start, end, override = {}) => ({
   id,
@@ -51,7 +51,7 @@ const job = (id, name, created, start, end, override = {}) => ({
   completed_at: at(end),
   runner_name: 'GitHub Actions 7',
   labels: ['ubuntu-24.04'],
-  html_url: 'https://github.com/yohn-jp/codexia/actions/runs/44/job/' + id,
+  html_url: `https://github.com/yohn-jp/codexia/actions/runs/44/job/${id}`,
   steps: [
     { number: 1, name: 'Initialize containers', started_at: at(start), completed_at: at(start + 2), conclusion: 'success' },
     { number: 2, name: 'Run selected validations', started_at: at(start + 2), completed_at: at(end - 1), conclusion: 'success' },

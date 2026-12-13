@@ -117,7 +117,7 @@ test('soft deletion preserves exact body revisions and rejects future saves', as
 test('approved ChangeSets atomically include hierarchy metadata and module settings', async () => {
   const p = await project(),
     a = await doc(p.id);
-  let set = await persistence.transaction(tx =>
+  const set = await persistence.transaction(tx =>
     tx.createChangeSet({
       projectId: p.id,
       authorId: 'owner',

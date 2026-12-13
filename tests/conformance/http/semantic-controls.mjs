@@ -8,34 +8,34 @@ export async function verifySemanticControls(origin, token) {
   const request = async (label, path, method = 'GET', body, headers = {}, status = 200, code) => {
     const response = await fetch(origin + path, {
       method,
-      headers: { Authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+      headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(10_000),
     });
     const result = await response.json();
-    assert.equal(response.status, status, label + ': ' + JSON.stringify(result).slice(0, 300));
+    assert.equal(response.status, status, `${label}: ${JSON.stringify(result).slice(0, 300)}`);
     if (code) assert.equal(result.code, code, label);
     outcomes.push({ label, status, ...(code ? { code } : {}) });
     return result;
   };
   const key = () => ({ 'Idempotency-Key': randomUUID() });
-  const { project } = await request('create project', prefix, 'POST', { title: 'Conformance ' + randomUUID() }, {}, 201);
-  await request('create second project', prefix, 'POST', { title: 'Conformance ' + randomUUID() }, {}, 201);
-  const root = prefix + '/' + project.id;
-  const page = await request('project page', prefix + '?limit=1');
+  const { project } = await request('create project', prefix, 'POST', { title: `Conformance ${randomUUID()}` }, {}, 201);
+  await request('create second project', prefix, 'POST', { title: `Conformance ${randomUUID()}` }, {}, 201);
+  const root = `${prefix}/${project.id}`;
+  const page = await request('project page', `${prefix}?limit=1`);
   assert.ok(page.nextCursor);
-  await request('valid project cursor', prefix + '?limit=1&cursor=' + encodeURIComponent(page.nextCursor));
-  await request('invalid project cursor', prefix + '?cursor=', 'GET', undefined, {}, 400, 'INVALID_CURSOR');
+  await request('valid project cursor', `${prefix}?limit=1&cursor=${encodeURIComponent(page.nextCursor)}`);
+  await request('invalid project cursor', `${prefix}?cursor=`, 'GET', undefined, {}, 400, 'INVALID_CURSOR');
 
   const created = await request(
     'create document',
-    root + '/documents',
+    `${root}/documents`,
     'POST',
     { title: 'Scene', kind: 'scene', markdown: 'initial' },
     key(),
     201,
   );
-  const doc = root + '/documents/' + created.document.id;
+  const doc = `${root}/documents/${created.document.id}`;
   const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
   const saveBody = {
     baseRevisionId: created.revision.id,
@@ -57,28 +57,28 @@ export async function verifySemanticControls(origin, token) {
     key(),
   );
   assert.equal(savedAgain.revision.markdown, 'initial!!');
-  const revisions = await request('revision page', doc + '/revisions?limit=1');
+  const revisions = await request('revision page', `${doc}/revisions?limit=1`);
   assert.ok(revisions.nextBefore);
-  await request('valid revision cursor', doc + '/revisions?limit=1&before=' + encodeURIComponent(revisions.nextBefore));
+  await request('valid revision cursor', `${doc}/revisions?limit=1&before=${encodeURIComponent(revisions.nextBefore)}`);
 
   const ids = [randomUUID(), randomUUID()];
   for (const [index, id] of ids.entries()) {
-    await request('create knowledge node ' + index, root + '/nodes/' + id, 'PUT', {
+    await request(`create knowledge node ${index}`, `${root}/nodes/${id}`, 'PUT', {
       type: 'lore',
-      name: 'Node ' + index,
+      name: `Node ${index}`,
       attributes: {},
       status: 'confirmed',
       expectedVersion: null,
     });
   }
-  const nodes = await request('knowledge page', root + '/nodes?q=&limit=1');
+  const nodes = await request('knowledge page', `${root}/nodes?q=&limit=1`);
   assert.ok(nodes.nextCursor);
-  await request('valid knowledge cursor', root + '/nodes?q=&limit=1&cursor=' + encodeURIComponent(nodes.nextCursor));
-  await request('invalid knowledge cursor', root + '/nodes?q=&cursor=', 'GET', undefined, {}, 400, 'INVALID_CURSOR');
-  await request('distinct merge preview', root + '/nodes/' + ids[0] + '/merge-preview', 'POST', { targetId: ids[1] });
+  await request('valid knowledge cursor', `${root}/nodes?q=&limit=1&cursor=${encodeURIComponent(nodes.nextCursor)}`);
+  await request('invalid knowledge cursor', `${root}/nodes?q=&cursor=`, 'GET', undefined, {}, 400, 'INVALID_CURSOR');
+  await request('distinct merge preview', `${root}/nodes/${ids[0]}/merge-preview`, 'POST', { targetId: ids[1] });
   await request(
     'self merge rejection',
-    root + '/nodes/' + ids[0] + '/merge-preview',
+    `${root}/nodes/${ids[0]}/merge-preview`,
     'POST',
     { targetId: ids[0] },
     {},
@@ -86,7 +86,7 @@ export async function verifySemanticControls(origin, token) {
     'PERSISTENCE_VALIDATION',
   );
 
-  const archive = await request('export archive', root + '/archive');
+  const archive = await request('export archive', `${root}/archive`);
   const duplicate = { moduleId: 'conformance', key: 'duplicate', value: {} };
   await request(
     'duplicate archive record rejection',
@@ -111,14 +111,14 @@ export async function verifySemanticControls(origin, token) {
   const proposal = { projectVersion: current.project.version, operations: [{ type: 'knowledge.node.save', command }] };
   await request(
     'cross-project changeset rejection',
-    root + '/changesets',
+    `${root}/changesets`,
     'POST',
     { ...proposal, operations: [{ type: 'knowledge.node.save', command: { ...command, projectId: randomUUID() } }] },
     key(),
     400,
     'INVALID_INPUT',
   );
-  await request('valid changeset proposal', root + '/changesets', 'POST', proposal, key(), 201);
+  await request('valid changeset proposal', `${root}/changesets`, 'POST', proposal, key(), 201);
   return outcomes;
 }
 
@@ -126,11 +126,11 @@ export async function verifySemanticControls(origin, token) {
 // persistence fixture's real project and scene so each operation below is observed returning a normal 2xx response.
 // Operations absent here are reported as unproven by the caller, never counted as successes.
 export async function verifyOwnerReadSuccess(origin, token) {
-  const headers = { Authorization: 'Bearer ' + token };
+  const headers = { Authorization: `Bearer ${token}` };
   const json = async (path, init = {}, status = 200) => {
     const response = await fetch(origin + path, { ...init, headers: { ...headers, ...init.headers }, signal: AbortSignal.timeout(10_000) });
     const body = await response.json();
-    assert.equal(response.status, status, path + ': ' + JSON.stringify(body).slice(0, 300));
+    assert.equal(response.status, status, `${path}: ${JSON.stringify(body).slice(0, 300)}`);
     return body;
   };
   const { project } = await json(
@@ -138,7 +138,7 @@ export async function verifyOwnerReadSuccess(origin, token) {
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'Owner read ' + randomUUID() }),
+      body: JSON.stringify({ title: `Owner read ${randomUUID()}` }),
     },
     201,
   );
@@ -152,7 +152,7 @@ export async function verifyOwnerReadSuccess(origin, token) {
     201,
   );
   const base = `/api/projects/${project.id}`;
-  const history = await json(base + '/history');
+  const history = await json(`${base}/history`);
   assert.ok(history.length > 0, 'history must expose the real revision');
   const targets = {
     api_session_get: '/api/session',
@@ -160,22 +160,22 @@ export async function verifyOwnerReadSuccess(origin, token) {
     projects_list_get: '/api/projects',
     review_queue_get: '/api/review-queue',
     project_get: base,
-    project_actions_get: base + '/actions',
-    project_contributions_get: base + '/contributions',
-    project_history_get: base + '/history',
+    project_actions_get: `${base}/actions`,
+    project_contributions_get: `${base}/contributions`,
+    project_history_get: `${base}/history`,
     manuscript_snapshots_get: `${base}/manuscripts/${document.id}/snapshots`,
     manuscript_snapshot_get: `${base}/manuscripts/${document.id}/snapshots/${history[0].hash}`,
-    project_modules_get: base + '/modules',
-    project_observation_get: base + '/observation',
-    project_proposals_list_get: base + '/proposals',
-    project_recent_activity_get: base + '/recent-activity',
-    project_review_queue_get: base + '/review-queue',
+    project_modules_get: `${base}/modules`,
+    project_observation_get: `${base}/observation`,
+    project_proposals_list_get: `${base}/proposals`,
+    project_recent_activity_get: `${base}/recent-activity`,
+    project_review_queue_get: `${base}/review-queue`,
     project_scene_get: `${base}/scenes/${document.id}`,
-    project_search_get: base + '/search?q=owner',
+    project_search_get: `${base}/search?q=owner`,
     project_snapshot_get: `${base}/snapshot?projection=editor&documentId=${document.id}`,
-    project_status_get: base + '/status',
-    project_tree_get: base + '/tree',
-    project_writing_stats_get: base + '/writing-stats',
+    project_status_get: `${base}/status`,
+    project_tree_get: `${base}/tree`,
+    project_writing_stats_get: `${base}/writing-stats`,
   };
   const proven = [];
   for (const [operationId, path] of Object.entries(targets)) {

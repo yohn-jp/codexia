@@ -544,7 +544,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
     const defaultChapter = tree?.volumes[0]?.chapters[0];
     if (!defaultChapter) return;
     const episode = {
-      id: 'pe-' + crypto.randomUUID().slice(0, 8),
+      id: `pe-${crypto.randomUUID().slice(0, 8)}`,
       number: Math.max(0, ...episodes.map(item => item.number)) + 1,
       title: '',
       scope: 'chapter' as const,
@@ -588,7 +588,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
                     aria-pressed={episode.id === selected}
                     onClick={() => setSelected(episode.id)}
                   >
-                    第{episode.number}話{episode.title ? ' · ' + episode.title : ''}
+                    第{episode.number}話{episode.title ? ` · ${episode.title}` : ''}
                   </button>
                 </li>
               ))
@@ -760,16 +760,16 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
       chapter: volumes.flatMap(volume =>
         volume.chapters.map(chapter => ({
           id: chapter.id,
-          title: volume.title + ' / ' + chapter.title,
+          title: `${volume.title} / ${chapter.title}`,
         })),
       ),
       scene: [
-        ...(tree?.rootScenes ?? []).map(scene => ({ id: scene.id, title: '作品直下 / ' + scene.title })),
+        ...(tree?.rootScenes ?? []).map(scene => ({ id: scene.id, title: `作品直下 / ${scene.title}` })),
         ...volumes.flatMap(volume =>
           volume.chapters.flatMap(chapter =>
             chapter.scenes.map(scene => ({
               id: scene.id,
-              title: volume.title + ' / ' + chapter.title + ' / ' + scene.title,
+              title: `${volume.title} / ${chapter.title} / ${scene.title}`,
             })),
           ),
         ),
@@ -813,7 +813,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
       setLabel('');
       await reload().catch(cause => setError(messageOf(cause)));
     } catch (cause) {
-      setError('リンク発行の結果を確認できません。レビューと共有リンク一覧で対象を確認してください。 ' + messageOf(cause));
+      setError(`リンク発行の結果を確認できません。レビューと共有リンク一覧で対象を確認してください。 ${messageOf(cause)}`);
     } finally {
       setBusy(false);
     }
@@ -917,7 +917,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
                 <br />
                 {title}
                 <br />
-                {share.tokenPrefix ? share.tokenPrefix + '…' : share.id.slice(0, 8)} · {new Date(share.expiresAt).toLocaleString('ja-JP')}
+                {share.tokenPrefix ? `${share.tokenPrefix}…` : share.id.slice(0, 8)} · {new Date(share.expiresAt).toLocaleString('ja-JP')}
                 <br />
                 <span>{state}</span>
               </span>

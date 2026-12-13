@@ -109,7 +109,6 @@ export function installDrainingClose(
     if (!closePromise) {
       lifecycle.closed = true;
       lifecycle.shuttingDown = true;
-      const beganAt = Date.now();
       let deadlineExpired = false;
       let drainTimer: NodeJS.Timeout | undefined;
       let resolveDeadline!: () => void;

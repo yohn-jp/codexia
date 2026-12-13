@@ -1160,7 +1160,7 @@ test('unmounting a contribution aborts its in-flight action request', async ({ p
   // The Publishing contribution exists only in the Full profile lane.
   // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'The publishing contribution is selected by the full profile.');
-  const f = await fixture(page, authorizeAuthor);
+  await fixture(page, authorizeAuthor);
   let observed!: (request: import('@playwright/test').Request) => void;
   const seen = new Promise<import('@playwright/test').Request>(resolve => {
     observed = resolve;
@@ -1892,7 +1892,7 @@ test('a root-only public share renders selectable scenes without an owner sessio
   // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'The publishing browser module is selected by the full profile.');
   const projectId = randomUUID();
-  const token = 'share_' + 'r'.repeat(43);
+  const token = `share_${'r'.repeat(43)}`;
   const base = `/api/public/projects/${projectId}/modules/publishing/share/${token}`;
   const requests: string[] = [];
   const publicRequestHeaders: Record<string, string>[] = [];

@@ -279,9 +279,9 @@ export function validateThreatModelCheckIds(threatModelSource) {
     assert.ok(header, `Threagile source is missing required risk ${id}`);
     const start = header.index + header[0].length;
     const remainder = threatModelSource.slice(start);
-    const nextRisk = /^  [^\n]+:\n    id: |^risk_tracking:/mu.exec(remainder);
+    const nextRisk = /^ {2}[^\n]+:\n {4}id: |^risk_tracking:/mu.exec(remainder);
     const body = remainder.slice(0, nextRisk?.index ?? remainder.length);
-    const check = /^    check:\s*(.+)$/mu.exec(body)?.[1] ?? '';
+    const check = /^ {4}check:\s*(.+)$/mu.exec(body)?.[1] ?? '';
     for (const checkId of requiredChecks) {
       assert.ok(check.includes(checkId), `Threagile risk ${id} is missing verification reference ${checkId}`);
     }

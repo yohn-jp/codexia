@@ -27,7 +27,7 @@ const IMAGE_FILE = 'codexia-backend-image.tar.gz';
 
 function positiveInteger(value, label) {
   const result = Number(value);
-  assert.ok(Number.isSafeInteger(result) && result > 0, label + ' is invalid');
+  assert.ok(Number.isSafeInteger(result) && result > 0, `${label} is invalid`);
   return result;
 }
 
@@ -49,21 +49,21 @@ export function selectBackendArtifacts(run, artifacts, jobs, expected) {
   assert.ok(Array.isArray(artifacts) && Array.isArray(jobs), 'Invalid backend artifact inventory');
   const identity = { runId, sourceSha: workflowSha };
   const selected = PROFILES.map(profile => {
-    const jobName = 'Build and test backend OCI image (' + profile + ')';
+    const jobName = `Build and test backend OCI image (${profile})`;
     const producers = jobs.filter(job => job?.name === jobName);
-    assert.equal(producers.length, 1, 'Expected exactly one latest backend producer: ' + profile);
+    assert.equal(producers.length, 1, `Expected exactly one latest backend producer: ${profile}`);
     const job = producers[0];
     const start = Date.parse(job.started_at),
       end = Date.parse(job.completed_at);
     assert.ok(Number.isFinite(start) && Number.isFinite(end) && start <= end, 'Invalid backend producer time window');
-    const pattern = new RegExp('^codexia-backend-image-' + expected.sourceSha + '-' + profile + '-attempt-([1-9][0-9]*)$', 'u');
+    const pattern = new RegExp(`^codexia-backend-image-${expected.sourceSha}-${profile}-attempt-([1-9][0-9]*)$`, 'u');
     const candidates = artifacts.filter(artifact => {
       if (!pattern.test(artifact?.name ?? '')) return false;
       const created = Date.parse(artifact.created_at);
       assert.ok(Number.isFinite(created), 'Invalid backend artifact creation timestamp');
       return created >= start && created <= end;
     });
-    assert.equal(candidates.length, 1, 'Expected one fresh backend artifact: ' + profile);
+    assert.equal(candidates.length, 1, `Expected one fresh backend artifact: ${profile}`);
     const name = candidates[0].name;
     const producerAttempt = positiveInteger(pattern.exec(name)[1], 'Backend producer attempt');
     assert.ok(producerAttempt <= currentAttempt, 'Backend artifact producer attempt is newer than current run');
@@ -103,7 +103,7 @@ export function buildBackendBuildReceipt({ sourceSha, workflowRunId, workflowRun
     [workflowRunId, 'Backend workflow run ID'],
     [workflowRunNumber, 'Backend workflow run number'],
   ])
-    assert.ok(Number.isSafeInteger(value) && value > 0, label + ' is invalid');
+    assert.ok(Number.isSafeInteger(value) && value > 0, `${label} is invalid`);
   assert.ok(Array.isArray(artifacts) && artifacts.length === 2, 'Expected Core and Full backend artifacts');
   const receipt = {
     format: 'codexia-backend-build/v1',
@@ -239,7 +239,7 @@ export async function verifyBackendArtifacts({ env = process.env, fetchImpl = fe
     context,
   );
   await mkdir(path.dirname(manifestPath), { recursive: true });
-  await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
   return selected;
 }
 

@@ -58,9 +58,9 @@ function screenContracts(catalog) {
   const entries = new Map();
   for (const { id, adoption } of screens) {
     assert.match(id, /^[A-Z]+-\d{2}$/u, 'Invalid screen ID');
-    assert.ok(!entries.has(id), 'Duplicate screen declaration: ' + id);
+    assert.ok(!entries.has(id), `Duplicate screen declaration: ${id}`);
     // The adopted catalog owns design intent, not the observed implementation state.
-    const offset = catalog.search(new RegExp('"id"\\s*:\\s*' + JSON.stringify(id), 'u'));
+    const offset = catalog.search(new RegExp(`"id"\\s*:\\s*${JSON.stringify(id)}`, 'u'));
     const line = catalog.slice(0, Math.max(0, offset)).split('\n').length;
     entries.set(id, { id, path: SCREEN_CONTROL_PATH, line, adoption });
   }
@@ -71,15 +71,15 @@ function likeC4Diagrams(modelSource) {
   const lines = modelSource.split(/\r?\n/u);
   const sourceModelSha256 = createHash('sha256').update(modelSource, 'utf8').digest('hex');
   return LIKEC4_DIAGRAMS.map(({ id, viewId, title, groupLabel }) => {
-    const line = lines.findIndex(item => item.trim().startsWith('view ' + viewId + ' {')) + 1;
-    assert.ok(line > 0, 'Missing canonical LikeC4 view: ' + viewId);
+    const line = lines.findIndex(item => item.trim().startsWith(`view ${viewId} {`)) + 1;
+    assert.ok(line > 0, `Missing canonical LikeC4 view: ${viewId}`);
     return {
       id,
       group: 'system',
       groupLabel,
       title,
       designPath: SYSTEM_DESIGN_PATH,
-      designUid: 'ATLAS-DIAGRAM-' + id,
+      designUid: `ATLAS-DIAGRAM-${id}`,
       sourcePath: LIKEC4_SOURCE_PATH,
       line,
       kind: 'LikeC4',
@@ -101,15 +101,15 @@ async function mermaidDiagram(root, { id, title, screenIds = [] }, groups, contr
   const section = groups[group];
   assert.ok(
     section && DESIGN_PATH.test(section.designPath) && typeof section.label === 'string' && typeof title === 'string' && title.length > 0,
-    'Invalid architecture diagram entry: ' + id,
+    `Invalid architecture diagram entry: ${id}`,
   );
   if (group === 'screen' && screenIds.some(screenId => contracts.get(screenId)?.adoption !== 'adopted')) {
-    throw new Error('Non-adopted screen in canonical architecture atlas: ' + id);
+    throw new Error(`Non-adopted screen in canonical architecture atlas: ${id}`);
   }
-  const sourcePath = DIAGRAM_DIRECTORY + '/' + id + '.mmd';
+  const sourcePath = `${DIAGRAM_DIRECTORY}/${id}.mmd`;
   const source = await readFile(join(root, sourcePath), 'utf8');
-  assert.ok(Buffer.byteLength(source, 'utf8') <= MAX_SOURCE_BYTES, 'Oversized diagram: ' + sourcePath);
-  assert.match(source, ALLOWED, 'Unexpected diagram type: ' + sourcePath);
+  assert.ok(Buffer.byteLength(source, 'utf8') <= MAX_SOURCE_BYTES, `Oversized diagram: ${sourcePath}`);
+  assert.match(source, ALLOWED, `Unexpected diagram type: ${sourcePath}`);
   assertNoPublicSecrets([source]);
   return {
     id,
@@ -117,7 +117,7 @@ async function mermaidDiagram(root, { id, title, screenIds = [] }, groups, contr
     groupLabel: section.label,
     title,
     designPath: section.designPath,
-    designUid: 'ATLAS-DIAGRAM-' + id,
+    designUid: `ATLAS-DIAGRAM-${id}`,
     sourcePath,
     line: 1,
     kind: source.split(/\s/u, 1)[0],
@@ -126,7 +126,7 @@ async function mermaidDiagram(root, { id, title, screenIds = [] }, groups, contr
     designStatus: group === 'screen' ? 'ACCEPTED' : null,
     implementationPaths: [...new Set(screenIds.flatMap(screenId => SCREEN_IMPLEMENTATION_PATHS[screenId] ?? []))],
     screenContracts: screenIds.flatMap(screenId => (contracts.has(screenId) ? [{ ...contracts.get(screenId), status: 'ACCEPTED' }] : [])),
-    image: 'svg/' + id + '.svg',
+    image: `svg/${id}.svg`,
   };
 }
 
@@ -158,14 +158,14 @@ export async function createManifest(sha, root = ROOT) {
   for (const group of ['system', 'data', 'user', 'admin', 'screen', 'first', 'update', 'lifecycle']) {
     assert.ok(
       allDiagrams.some(diagram => diagram.group === group),
-      'Missing required diagram group: ' + group,
+      `Missing required diagram group: ${group}`,
     );
   }
   for (const { id } of contracts.values()) {
     if (id === 'OPS-01' || id === 'CFG-01') continue;
     assert.ok(
       mermaid.some(({ group, screenIds }) => group === 'screen' && screenIds.includes(id)),
-      'Missing transition diagram for cataloged screen: ' + id,
+      `Missing transition diagram for cataloged screen: ${id}`,
     );
   }
 
@@ -177,8 +177,8 @@ export async function createManifest(sha, root = ROOT) {
   assertNoPublicSecrets([designFiles.get(SYSTEM_DESIGN_PATH)]);
   for (const { designPath, designUid } of allDiagrams) {
     assert.ok(
-      designFiles.get(designPath).includes('[ANCHOR: ' + designUid + ']'),
-      'Missing StrictDoc design anchor: ' + designPath + '#' + designUid,
+      designFiles.get(designPath).includes(`[ANCHOR: ${designUid}]`),
+      `Missing StrictDoc design anchor: ${designPath}#${designUid}`,
     );
   }
   return { format: 'codexia-architecture-atlas/v1', sourceSha: sha, diagrams: allDiagrams };
@@ -236,7 +236,7 @@ export async function buildAtlas(siteDir, sha, rendererPath, root = ROOT) {
           rendered.length <= MAX_SVG_BYTES &&
           /<svg(?:\s|>)/u.test(rendered.toString('utf8', 0, 2048)) &&
           /<\/svg>/u.test(rendered.toString('utf8', Math.max(0, rendered.length - 2048))),
-        'Mermaid CLI did not produce a valid SVG: ' + diagram.id,
+        `Mermaid CLI did not produce a valid SVG: ${diagram.id}`,
       );
     }
     // Settle both child processes before removing their shared configuration.
@@ -246,9 +246,9 @@ export async function buildAtlas(siteDir, sha, rendererPath, root = ROOT) {
       if (failure) throw failure.reason;
     }
     for (const file of ['index.html', 'atlas.css', 'atlas.js']) {
-      await cp(new URL('./' + file, import.meta.url), join(output, file));
+      await cp(new URL(`./${file}`, import.meta.url), join(output, file));
     }
-    await writeFile(join(output, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+    await writeFile(join(output, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   } finally {
     await rm(stage, { recursive: true, force: true });
   }

@@ -33,24 +33,8 @@ type VirtualFile = { content: string; revision: string | null };
 type StoryWrite = { revision: string | null; content: string | null; textChanges?: ChangeOperation['writes'][number]['textChanges'] };
 type WorkEntity = { id: string; type: StoryEntityType; filePath: string; raw: ObjectValue; body?: string };
 
-const ID = /^[A-Za-z0-9_-]{1,256}$/;
 const CORE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
-const TYPES = new Set<StoryEntityType>([
-  'character',
-  'location',
-  'item',
-  'faction',
-  'event',
-  'thread',
-  'scene',
-  'chapter',
-  'volume',
-  'arc',
-  'lore',
-  'dialogue_sketch',
-  'manuscript',
-]);
 const CREATE_TYPES = new Set([
   'character',
   'location',
@@ -518,11 +502,6 @@ function outputYaml(value: ObjectValue): string {
   assertStoryNotes(value.notes);
   return YAML.stringify(value);
 }
-function entityForId(entities: Map<string, WorkEntity>, id: unknown, label: string): WorkEntity {
-  const entity = typeof id === 'string' ? entities.get(id) : undefined;
-  if (!entity) fail(`${label} not found: ${String(id)}`, 'operation_precondition_conflict');
-  return entity;
-}
 function assertPrecondition(entity: WorkEntity | undefined, condition: ObjectValue, label: string): void {
   if (condition.kind === 'absent') {
     if (entity) fail(`${label} already exists`, 'operation_precondition_conflict');
@@ -668,28 +647,6 @@ function safeHash(value: string): string {
 }
 function coreProposalId(sourceId: string): string {
   return CORE_ID.test(sourceId) ? sourceId : `story-cs-${createHash('sha256').update(sourceId, 'utf8').digest('hex')}`;
-}
-function sourceTarget(operation: NarrativeOperation): string {
-  const target = operation.target as ObjectValue;
-  switch (operation.kind) {
-    case 'manuscript.replace-range':
-      return String(target.manuscriptId);
-    case 'entity.create':
-      return String(target.entityId);
-    case 'entity.update':
-      return String(target.entityId);
-    case 'scene.create':
-    case 'scene.update':
-      return String(target.sceneId);
-    case 'scene.insert':
-      return String(target.chapterId);
-    case 'state.append-event':
-      return String(target.sceneId);
-    case 'thread.link-scene':
-      return String(target.threadId);
-    default:
-      return String(target.from);
-  }
 }
 function entityBySourceId(entities: Map<string, WorkEntity>, id: string): WorkEntity | undefined {
   return entities.get(id);
@@ -892,7 +849,7 @@ export async function buildNarrativeChangeProposal(
     resultRevisions: Record<string, string> = {},
     affectedEntities: Record<string, Array<{ id: string; revision: string }>> = {};
   const createdScenes = new Map<string, string>();
-  for (const [index, op] of changeSet.operations.entries()) {
+  for (const [_index, op] of changeSet.operations.entries()) {
     const readScopes = op.kind === 'entity.create' || op.kind === 'scene.create' ? await storyEntityScopes(context, files) : undefined;
     const target = op.target as ObjectValue;
     const condition = op.precondition as ObjectValue;

@@ -38,7 +38,7 @@ export async function runDependencyBuilds(targets, dependenciesOf, build, limit 
       ready,
       async id => {
         const failed = dependenciesOf(id).filter(dep => results.get(dep).status !== 'passed');
-        if (failed.length) return { status: 'blocked', error: 'Failed prerequisites: ' + failed.join(', ') };
+        if (failed.length) return { status: 'blocked', error: `Failed prerequisites: ${failed.join(', ')}` };
         await build(id);
         return { status: 'passed' };
       },

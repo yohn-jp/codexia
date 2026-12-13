@@ -31,7 +31,7 @@ async function run() {
   if ((await realpath(process.cwd())) !== repository) throw new Error('Run from the repository root');
   const output = join(await realpath(dirname(resolve(outputPath))), basename(resolve(outputPath)));
   const outputRelative = relative(repository, output);
-  if (!(outputRelative === '..' || outputRelative.startsWith('..' + sep) || isAbsolute(outputRelative))) {
+  if (!(outputRelative === '..' || outputRelative.startsWith(`..${sep}`) || isAbsolute(outputRelative))) {
     throw new Error('Write k6 evidence outside the repository checkout');
   }
   const binary = await realpath(resolve(binaryPath));

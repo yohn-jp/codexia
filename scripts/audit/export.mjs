@@ -18,7 +18,7 @@ const maxInput = 64 * 1024 * 1024;
 const maxSite = 900 * 1024 * 1024;
 export const PART_COUNT = 9;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const json = data => JSON.stringify(data, null, 2) + '\n';
+const json = data => `${JSON.stringify(data, null, 2)}\n`;
 const git = (root, args, options = {}) => execFileSync('git', args, { cwd: root, maxBuffer: maxInput + 4 * 1024 * 1024, ...options });
 const decode = bytes => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -175,7 +175,7 @@ function docsHeader(sha, files) {
     '\nSource bytes: ' +
     files.reduce((sum, file) => sum + file.bytes, 0) +
     '\n\n## File index\n\n' +
-    files.map(file => '- ' + file.path + '\n').join('') +
+    files.map(file => `- ${file.path}\n`).join('') +
     '\n'
   );
 }
@@ -202,12 +202,12 @@ export function verifyDocsMarkdown(data, sha, files) {
     assert.equal(exclusion(file.path, '100644', file.bytes), null);
     assert.ok(Number.isSafeInteger(file.bytes) && file.bytes >= 0 && /^[a-f0-9]{64}$/u.test(file.sha256));
     previous = file.path;
-    consume('## ' + file.path + '\n\n');
+    consume(`## ${file.path}\n\n`);
     const end = data.indexOf(10, offset);
     assert.ok(end >= offset, 'Missing docs fence');
     const fence = decode(data.subarray(offset, end));
     assert.match(fence, /^~{3,}$/u);
-    consume(fence + '\n');
+    consume(`${fence}\n`);
     const raw = data.subarray(offset, offset + file.bytes);
     assert.equal(raw.length, file.bytes);
     assert.equal(hash(raw), file.sha256, 'Docs source digest mismatch');
@@ -215,7 +215,7 @@ export function verifyDocsMarkdown(data, sha, files) {
     assert.ok(!content.includes('\0') && !containsCredentialPattern(content), 'Unsafe docs content');
     assert.equal(fence, docsFence(content));
     offset += file.bytes;
-    consume('\n' + fence + '\n\n');
+    consume(`\n${fence}\n\n`);
   }
   assert.equal(offset, data.length, 'Unexpected docs Markdown content');
 }
@@ -246,7 +246,7 @@ export function exportDocsMarkdown(root, sha) {
     assert.ok(total <= maxInput, 'Docs input budget exceeded');
     const fence = docsFence(content);
     files.push({ path, bytes: size, sha256: hash(raw) });
-    sections.push(Buffer.from('## ' + path + '\n\n' + fence + '\n'), raw, Buffer.from('\n' + fence + '\n\n'));
+    sections.push(Buffer.from(`## ${path}\n\n${fence}\n`), raw, Buffer.from(`\n${fence}\n\n`));
   }
   const data = Buffer.concat([Buffer.from(docsHeader(sha, files)), ...sections]);
   verifyDocsMarkdown(data, sha, files);
@@ -300,7 +300,7 @@ function snapshot(root, sha, dest, executable, policyHash) {
     emit('repomix.json', full);
     const parts = splitFiles(pack.files, sha);
     for (const [index, part] of parts.entries()) {
-      emit('part-' + String(index + 1).padStart(4, '0') + '.json', part.content, part.scope);
+      emit(`part-${String(index + 1).padStart(4, '0')}.json`, part.content, part.scope);
     }
     const manifest = {
       schemaVersion: 1,
@@ -354,7 +354,7 @@ function cachedSnapshot(dir, sha, policyHash) {
 const escapeHtml = value =>
   String(value).replace(/[&<>"']/gu, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 function sizeLabel(bytes) {
-  return bytes >= 1_000_000 ? (bytes / 1_000_000).toFixed(2) + ' MB' : Math.ceil(bytes / 1000) + ' KB';
+  return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(2)} MB` : `${Math.ceil(bytes / 1000)} KB`;
 }
 function downloadLink(base, name, filename, label, className = '') {
   return (
@@ -380,9 +380,9 @@ export function renderIndex(manifest, { base = '' } = {}) {
   const branches = manifest.branches
     .map(branch => {
       const snap = manifest.snapshots[branch.sha];
-      const snapshotBase = base + 'snapshots/' + branch.sha + '/';
-      const prefix = 'codexia-' + branch.sha + '-';
-      const branchId = anchored.has(branch.sha) ? '' : ' id="sha-' + escapeHtml(branch.sha) + '"';
+      const snapshotBase = `${base}snapshots/${branch.sha}/`;
+      const prefix = `codexia-${branch.sha}-`;
+      const branchId = anchored.has(branch.sha) ? '' : ` id="sha-${escapeHtml(branch.sha)}"`;
       anchored.add(branch.sha);
       let snapshotActions = '<p class="cx-pages-footnote">No source snapshot is published for this branch.</p>';
       let partLinks = '';
@@ -398,12 +398,12 @@ export function renderIndex(manifest, { base = '' } = {}) {
             snapshotBase,
             full.name,
             prefix + full.name,
-            'Download full JSON · ' + sizeLabel(full.bytes),
+            `Download full JSON · ${sizeLabel(full.bytes)}`,
             'cx-pages-action cx-pages-action--primary',
           ) +
-          downloadLink(snapshotBase, 'manifest.json', prefix + 'manifest.json', 'Download manifest', 'cx-pages-action') +
+          downloadLink(snapshotBase, 'manifest.json', `${prefix}manifest.json`, 'Download manifest', 'cx-pages-action') +
           '<a class="cx-pages-action" href="' +
-          escapeHtml(snapshotBase + 'repomix.json') +
+          escapeHtml(`${snapshotBase}repomix.json`) +
           '">View JSON</a></div>';
         if (parts.length) {
           partLinks =
@@ -418,7 +418,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
                     snapshotBase,
                     item.name,
                     prefix + item.name,
-                    item.scope.slice(3).replaceAll('-', ' ') + ' · ' + sizeLabel(item.bytes),
+                    `${item.scope.slice(3).replaceAll('-', ' ')} · ${sizeLabel(item.bytes)}`,
                     'cx-pages-action',
                   ) +
                   '</li>',
@@ -437,18 +437,18 @@ export function renderIndex(manifest, { base = '' } = {}) {
           '<span>' +
           review.published +
           ' source files included' +
-          (review.omitted ? ' · ' + review.omitted + ' omitted' : '') +
+          (review.omitted ? ` · ${review.omitted} omitted` : '') +
           '</span></div>' +
           '<div class="cx-pages-actions">' +
           downloadLink(
-            base + 'reviews/' + branch.sha + '/',
+            `${base}reviews/${branch.sha}/`,
             'gemini-review.md',
-            'codexia-' + branch.sha + '-review.md',
-            'Gemini review · 1 Markdown (' + review.published + ' source files)' + (review.status === 'partial' ? ' · partial' : ''),
+            `codexia-${branch.sha}-review.md`,
+            `Gemini review · 1 Markdown (${review.published} source files)${review.status === 'partial' ? ' · partial' : ''}`,
             'cx-pages-action cx-pages-action--primary',
           ) +
           '<a class="cx-pages-action" href="' +
-          escapeHtml(base + 'reviews/' + branch.sha + '/index.html') +
+          escapeHtml(`${base}reviews/${branch.sha}/index.html`) +
           '">Review coverage</a></div>';
       } else if (review?.status === 'blocked') {
         reviewContent = '<p class="cx-pages-footnote">OCR review inputs unavailable for this branch.</p>';
@@ -490,17 +490,17 @@ export function renderIndex(manifest, { base = '' } = {}) {
   const mainDocs = mainSnapshot?.outputs?.find(item => item.name === 'docs.md');
   const mainDocsAction = mainDocs
     ? downloadLink(
-        base + 'snapshots/' + mainBranch.sha + '/',
+        `${base}snapshots/${mainBranch.sha}/`,
         mainDocs.name,
-        'codexia-' + mainBranch.sha + '-docs.md',
-        'Download main docs Markdown · ' + sizeLabel(mainDocs.bytes),
+        `codexia-${mainBranch.sha}-docs.md`,
+        `Download main docs Markdown · ${sizeLabel(mainDocs.bytes)}`,
         'cx-pages-action cx-pages-action--primary',
       )
     : '';
   const mainAction =
     mainBranch && mainSnapshot?.status !== 'blocked'
       ? '<div class="cx-pages-actions"><a class="cx-pages-action" href="' +
-        escapeHtml(base + 'snapshots/' + mainBranch.sha + '/') +
+        escapeHtml(`${base}snapshots/${mainBranch.sha}/`) +
         '">Open main snapshot</a>' +
         mainDocsAction +
         '</div>'
@@ -517,7 +517,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
     '</div></header><section aria-label="Observed branches"><h2>Observed branches</h2>' +
     mainAction +
     empty +
-    (manifest.branches.length ? '<ul class="cx-pages-branch-list">' + branches + '</ul>' : '') +
+    (manifest.branches.length ? `<ul class="cx-pages-branch-list">${branches}</ul>` : '') +
     '</section></div></main></body></html>'
   );
 }

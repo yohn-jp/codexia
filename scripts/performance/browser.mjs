@@ -50,7 +50,7 @@ const server = fork(new URL('./server.mjs', import.meta.url), [datasetPath], {
   execArgv: [...process.execArgv, '--import', 'tsx'],
   stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
 });
-let page, browser, cdp, browserCDP, lastServerSnapshot;
+let page, browser, cdp, browserCDP, _lastServerSnapshot;
 
 function numericDelta(after, before) {
   return Object.fromEntries(
@@ -117,7 +117,7 @@ async function phase(name, action, details = {}) {
     };
     report.samples.push(sample);
     await save(output, report);
-    lastServerSnapshot = after;
+    _lastServerSnapshot = after;
     return value;
   } catch (error) {
     report.failures.push({ name, status: 'failed', code: error.code, message: error.message });

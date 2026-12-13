@@ -35,20 +35,20 @@ function render() {
   const fragment = document.createDocumentFragment();
   for (const item of items.slice(0, 100)) {
     const row = document.createElement('tr');
-    const id = cell('#' + item.number);
+    const id = cell(`#${item.number}`);
     const link = document.createElement('a');
-    link.href = 'https://github.com/yohn-jp/codexia/security/code-scanning/' + item.number;
-    link.textContent = '#' + item.number;
+    link.href = `https://github.com/yohn-jp/codexia/security/code-scanning/${item.number}`;
+    link.textContent = `#${item.number}`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     id.replaceChildren(link);
     const location = item.most_recent_instance?.location;
-    const position = location?.path ? location.path + (location.start_line ? ':' + location.start_line : '') : '—';
+    const position = location?.path ? location.path + (location.start_line ? `:${location.start_line}` : '') : '—';
     row.append(
       id,
       cell(item.state),
       cell(item.rule?.security_severity_level ?? item.rule?.severity),
-      cell((item.tool?.name ?? 'Unknown') + ' / ' + (item.rule?.id ?? 'Unknown')),
+      cell(`${item.tool?.name ?? 'Unknown'} / ${item.rule?.id ?? 'Unknown'}`),
       cell(position),
     );
     fragment.append(row);
@@ -104,10 +104,10 @@ get('credential-form').addEventListener('submit', async event => {
   }
 });
 function name(extension) {
-  return 'codexia-code-scanning-main-' + report.observedAt.replaceAll(':', '-').replaceAll('.', '-') + '.' + extension;
+  return `codexia-code-scanning-main-${report.observedAt.replaceAll(':', '-').replaceAll('.', '-')}.${extension}`;
 }
 jsonButton.addEventListener('click', () => {
-  if (report) download(JSON.stringify(report, null, 2) + '\n', name('json'), 'application/json');
+  if (report) download(`${JSON.stringify(report, null, 2)}\n`, name('json'), 'application/json');
 });
 csvButton.addEventListener('click', () => {
   if (report) download(toCsv(report.alerts), name('csv'), 'text/csv;charset=utf-8');

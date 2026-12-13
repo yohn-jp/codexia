@@ -173,7 +173,7 @@ test('the shared Repowise OIDC context check rejects missing or mismatched ident
   const check = (value, environment = env) =>
     execFileSync(process.execPath, [path.join(ROOT, 'scripts/ci/repowise-oidc.mjs')], {
       env: environment,
-      input: 'e30.' + Buffer.from(JSON.stringify(value)).toString('base64url') + '.fixture',
+      input: `e30.${Buffer.from(JSON.stringify(value)).toString('base64url')}.fixture`,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
   assert.doesNotThrow(() => check(claims));
@@ -296,7 +296,7 @@ test('coverage shard completeness binds its exact files, selected tasks, plan, r
 
 test('Repowise export strips source-adjacent function and branch metadata and keeps safe line-only paths', () => {
   const input = Buffer.from(
-    [
+    `${[
       'TN:',
       'SF:packages/core/src/sample.ts',
       'FN:1,exampleFunction',
@@ -307,7 +307,7 @@ test('Repowise export strips source-adjacent function and branch metadata and ke
       'LF:2',
       'LH:1',
       'end_of_record',
-    ].join('\n') + '\n',
+    ].join('\n')}\n`,
   );
   const { report, summary } = validateLcov(input, '/workspace/codexia');
   assert.deepEqual(summary, { bytes: report.length, files: 1, lines: 2 });

@@ -65,7 +65,7 @@ async function writeLifecycleJson(destination, value) {
   try {
     const handle = await open(staged, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
-      await handle.writeFile(JSON.stringify(value, null, 2) + '\n');
+      await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
     } finally {
       await handle.close();
     }
@@ -421,7 +421,7 @@ export function selectPriorPublication(releases, identity) {
       continue;
     }
     if (
-      release.tag_name !== 'backend-v' + metadata.version ||
+      release.tag_name !== `backend-v${metadata.version}` ||
       !shaPattern.test(metadata.sourceSha || '') ||
       !metadata.producer ||
       metadata.sourceSha === identity.sourceSha ||
@@ -526,7 +526,7 @@ async function certifiedCompatibleCandidate(head) {
       scratch,
       fullCertificate.producer.event === 'pull_request' ? 'codexia-backend-promotion.json' : 'codexia-backend-build.json',
     );
-    await writeFile(receiptPath, JSON.stringify(fullCertificate.producer.receipt) + '\n', { mode: 0o600, flag: 'wx' });
+    await writeFile(receiptPath, `${JSON.stringify(fullCertificate.producer.receipt)}\n`, { mode: 0o600, flag: 'wx' });
     const releaseEnv = {
       GITHUB_REPOSITORY: repository,
       GITHUB_REPOSITORY_ID: String(repositoryId),

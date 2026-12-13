@@ -73,8 +73,8 @@ test('full packet has consistent headings, numbered sources, deduplicated rules,
   assert.match(content, /#### Unified diff/u);
   assert.match(content, /#### Complete source at HEAD/u);
   assert.match(content, /END_OF_PACKET.*INCLUDED=2 HEAD=/u);
-  assert.ok(content.includes('PACKET_ID:** `' + packetId + '`'));
-  assert.ok(content.includes('CONTENT_SHA256: ' + contentSha256));
+  assert.ok(content.includes(`PACKET_ID:** \`${packetId}\``));
+  assert.ok(content.includes(`CONTENT_SHA256: ${contentSha256}`));
   assert.equal(sha256(content.split('CONTENT_SHA256: ')[0]), contentSha256);
   assert.equal((content.match(/^`{3,}(?:typescript|diff|markdown|text)?$/gmu) ?? []).length % 2, 0);
   assert.equal(renderReviewPacket(fixtureArgs).content, content, 'byte-deterministic re-render');

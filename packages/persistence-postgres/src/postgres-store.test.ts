@@ -105,10 +105,10 @@ test('runtime host pool uses bounded waits and handles idle client errors', { ti
 });
 
 test('fresh schema initialization is repeatable and rejects untracked database objects', async t => {
-  const db = 'codexia_fresh_' + randomUUID().replaceAll('-', '');
+  const db = `codexia_fresh_${randomUUID().replaceAll('-', '')}`;
   await directPool.query(`CREATE DATABASE "${db}"`);
   const target = new URL(connectionString);
-  target.pathname = '/' + db;
+  target.pathname = `/${db}`;
   const pool = new Pool({ connectionString: target.toString() });
   t.after(async () => {
     await pool.end();
@@ -143,7 +143,7 @@ test('fresh schema initialization is repeatable and rejects untracked database o
     fingerprint: await packagedSchemaFingerprint(),
   });
   assert.equal(await verifyPostgresSchema(target.toString()), await packagedSchemaFingerprint());
-  await pool.query("COMMENT ON SCHEMA public IS 'codexia-schema:sha256:" + 'f'.repeat(64) + "'");
+  await pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:sha256:${'f'.repeat(64)}'`);
   await assert.rejects(initializeFreshPostgresSchema(target.toString()), /differs from certified target/);
 });
 
@@ -162,10 +162,10 @@ test('packaged fingerprint works without a database and verified fingerprint wor
 });
 
 test('[TEST-DATA-004-001] read-only schema verification rejects missing, altered and newer release bindings', async t => {
-  const db = 'codexia_binding_' + randomUUID().replaceAll('-', '');
+  const db = `codexia_binding_${randomUUID().replaceAll('-', '')}`;
   await directPool.query(`CREATE DATABASE "${db}"`);
   const target = new URL(connectionString);
-  target.pathname = '/' + db;
+  target.pathname = `/${db}`;
   const pool = new Pool({ connectionString: target.toString() });
   t.after(async () => {
     await pool.end();
@@ -183,7 +183,7 @@ test('[TEST-DATA-004-001] read-only schema verification rejects missing, altered
   assert.equal(missing.stdout, '');
   await initializeFreshPostgresSchema(target.toString());
   await verifyPostgresSchema(config);
-  await pool.query("COMMENT ON SCHEMA public IS 'codexia-schema:sha256:" + 'f'.repeat(64) + "'");
+  await pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:sha256:${'f'.repeat(64)}'`);
   await assert.rejects(verifyPostgresSchema(config), /differs from certified target/);
 });
 
@@ -1029,7 +1029,7 @@ test('compound edits keep adjacent replacements outside the evidence they delete
         expectedVersion: null,
       }),
     );
-    const markdown = '前😀' + replacement + '後';
+    const markdown = `前😀${replacement}後`;
     const command = saveCommand(project.id, initial.document.id, initial.revision.id, markdown, [
       { fromUtf16: 0, toUtf16: 1, insert: '前' },
       { fromUtf16: 1, toUtf16: 1, insert: '😀' },

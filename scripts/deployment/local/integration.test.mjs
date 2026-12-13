@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
-import { hostLockFree, withHostLock } from '../engine/lock.mjs';
-import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
-import { changeInfrastructure, importObservedResources, readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
+import { hostLockFree } from '../engine/lock.mjs';
+import { readSensitiveOutputs } from '../engine/tofu.mjs';
 import { approvalDigest, createGrantApprover } from './approvals.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
 import { EXIT, runLocalBootstrap } from './session.mjs';
 
-const approvePlan = (s, sink) => async request => {
+const approvePlan = (_s, sink) => async request => {
   sink.push(request);
   return true;
 };
@@ -759,7 +757,7 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.equal(s.calls().length, 1);
 
     // The approval of the preparation is bound to its issued R5 window: replayed after the window it is refused and nothing runs.
-    let at = Date.now() + 61 * 60_000;
+    const at = Date.now() + 61 * 60_000;
     s.deps.clock = () => new Date(at);
     s.deps.ui.approve = createGrantApprover([`r5-prepare-activation@${approvalDigest('r5-prepare-activation', planned.binding)}`], {
       notice: () => {},
@@ -852,7 +850,7 @@ test('public protocol: only a converged runtime may take the approved transition
     s.deps.engine = {
       ...s.deps.engine,
       importObservedResources: async () => ({ status: 'NOOP' }),
-      changeInfrastructure: async (lock, config, input) => {
+      changeInfrastructure: async (lock, _config, input) => {
         assert.ok(lock.held(), 'the transition runs under the engine host lock');
         converge.push({ update: [...input.allow.update] });
         assert.equal(protocol.requested, true, 'the desired value is requested before the plan');

@@ -209,7 +209,7 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
     const previous = byHash.get(hash);
     assert.ok(!previous || (previous.bytes.equals(bytes) && previous.type === type), 'Ambiguous frontend asset hash');
     byHash.set(hash, { bytes, type });
-    manifest['/' + name] = { hash, size: bytes.length };
+    manifest[`/${name}`] = { hash, size: bytes.length };
   }
   assert.ok(byHash.size > 0, 'No frontend assets to upload');
 
@@ -218,7 +218,7 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
   async function post(label, path, token, body, { allowMissingResult = false } = {}) {
     let response, envelope;
     try {
-      const headers = { Authorization: 'Bearer ' + token };
+      const headers = { Authorization: `Bearer ${token}` };
       if (!(body instanceof FormData)) headers['Content-Type'] = 'application/json';
       response = await fetchImpl(api + path, {
         method: 'POST',
@@ -229,7 +229,7 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
       });
       envelope = await response.json();
     } catch {
-      throw new Error('Cloudflare ' + label + ' response could not be verified');
+      throw new Error(`Cloudflare ${label} response could not be verified`);
     }
     const result = envelope?.result;
     // Only a successful intermediate asset upload may omit its result.
@@ -239,13 +239,13 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
         envelope?.success === true &&
         !envelope.errors?.length &&
         (validResult || (allowMissingResult && response.status === 200 && result == null)),
-      'Cloudflare ' + label + ' failed',
+      `Cloudflare ${label} failed`,
     );
     return { status: response.status, result: result ?? {} };
   }
   const validJwt = value => typeof value === 'string' && value.length > 0 && value.trim() === value;
-  const account = '/accounts/' + accountId + '/workers';
-  const { result: session } = await post('asset upload session', account + '/scripts/' + worker + '/assets-upload-session', workerToken, {
+  const account = `/accounts/${accountId}/workers`;
+  const { result: session } = await post('asset upload session', `${account}/scripts/${worker}/assets-upload-session`, workerToken, {
     manifest,
   });
   assert.ok(validJwt(session.jwt) && Array.isArray(session.buckets), 'Invalid asset upload session');
@@ -265,7 +265,7 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
       form.append(hash, new Blob([bytes.toString('base64')], { type }), hash);
     }
     const last = index === session.buckets.length - 1;
-    const { result, status } = await post('asset upload', account + '/assets/upload?base64=true', session.jwt, form, {
+    const { result, status } = await post('asset upload', `${account}/assets/upload?base64=true`, session.jwt, form, {
       allowMissingResult: !last,
     });
     if (last) {
@@ -277,7 +277,7 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
   }
   const { result: version } = await post(
     'initial Worker version',
-    account + '/workers/' + encodeURIComponent(workerId) + '/versions?deploy=false',
+    `${account}/workers/${encodeURIComponent(workerId)}/versions?deploy=false`,
     workerToken,
     {
       compatibility_date: config.compatibility_date,
@@ -369,7 +369,7 @@ export function createDeploymentEdge({
   readInitialWorkerAssets,
 }) {
   const target = parseOrigin(origin);
-  const managementHost = parseOrigin('https://' + sshHostname).hostname;
+  const managementHost = parseOrigin(`https://${sshHostname}`).hostname;
   assert.ok(
     sshHostname === managementHost && managementHost !== target.hostname && Number.isSafeInteger(repositoryId) && repositoryId > 0,
     'Invalid certified SSH hostname or repository identity',
@@ -878,24 +878,22 @@ export function createDeploymentEdge({
       }
     }
     let backend = null;
-    {
-      try {
-        const value = await readLiveJson(IDENTITY_PROBE_PATHS.backend, liveOrigin, credentials, fetchImpl);
-        assert.ok(
-          value?.name === 'codexia' &&
-            value.profile === 'full' &&
-            typeof value.version === 'string' &&
-            /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value.version) &&
-            Number.isSafeInteger(value.apiEpoch) &&
-            value.apiEpoch > 0,
-          'Invalid protected backend identity',
-        );
-        const standaloneOAuth =
-          Array.isArray(value.auth) && value.auth.length === 2 && value.auth.includes('oauth-owner') && value.auth.includes('oauth-mcp');
-        backend = { name: value.name, profile: value.profile, version: value.version, apiEpoch: value.apiEpoch, standaloneOAuth };
-      } catch (error) {
-        probeFailures.backend = classifyEdgeFailure(error);
-      }
+    try {
+      const value = await readLiveJson(IDENTITY_PROBE_PATHS.backend, liveOrigin, credentials, fetchImpl);
+      assert.ok(
+        value?.name === 'codexia' &&
+          value.profile === 'full' &&
+          typeof value.version === 'string' &&
+          /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value.version) &&
+          Number.isSafeInteger(value.apiEpoch) &&
+          value.apiEpoch > 0,
+        'Invalid protected backend identity',
+      );
+      const standaloneOAuth =
+        Array.isArray(value.auth) && value.auth.length === 2 && value.auth.includes('oauth-owner') && value.auth.includes('oauth-mcp');
+      backend = { name: value.name, profile: value.profile, version: value.version, apiEpoch: value.apiEpoch, standaloneOAuth };
+    } catch (error) {
+      probeFailures.backend = classifyEdgeFailure(error);
     }
     if (!backendExpected && backend !== null) throw new Error('Public backend contradicts observed host absence');
     const after = await observeIngress({ lifecycle: true });

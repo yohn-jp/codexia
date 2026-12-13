@@ -184,7 +184,6 @@ async function seedPreviewProject(fixture) {
 }
 
 async function captureScreenshots(fixture, { project, scene }, signInAuthorBrowser) {
-  const baseURL = fixture.apiOrigin;
   const { chromium } = await import('@playwright/test');
   let browser;
   try {
@@ -227,9 +226,9 @@ async function captureScreenshots(fixture, { project, scene }, signInAuthorBrows
             element.remove();
           });
           const base = document.createElement('base');
-          base.href = location.origin + '/';
+          base.href = `${location.origin}/`;
           copy.querySelector('head')?.prepend(base);
-          return '<!doctype html>\n' + copy.outerHTML;
+          return `<!doctype html>\n${copy.outerHTML}`;
         });
         if (html.includes(accessToken)) throw new Error(`${mode} visual snapshot unexpectedly contains an OAuth bearer`);
         await writeFile(path.join(artifactDir, 'snapshots', `${mode}.html`), html);

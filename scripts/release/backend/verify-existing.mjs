@@ -26,7 +26,7 @@ function parseMetadata(body) {
   return JSON.parse(blocks[0][1]);
 }
 export function assertExistingBackendReleaseBinding(release, tagRef, expected, context) {
-  assert.equal(release?.tag_name, 'backend-v' + expected.version, 'Existing backend release tag mismatch');
+  assert.equal(release?.tag_name, `backend-v${expected.version}`, 'Existing backend release tag mismatch');
   assert.equal(release?.draft, false, 'Existing backend release must be published');
   assert.equal(release?.prerelease, false, 'Existing backend release cannot be a prerelease');
   assert.equal(tagRef?.object?.type, 'commit', 'Existing backend tag must directly name its source');
@@ -99,7 +99,7 @@ export function successfulPublicationJobs(jobs, promoted, hasPromotion = promote
 
 export function backendReleaseSourceTree(sourceSha, git = execFileSync) {
   assert.match(sourceSha ?? '', /^[a-f0-9]{40}$/u, 'Backend release source SHA is invalid');
-  return git('git', ['rev-parse', sourceSha + '^{tree}'], { encoding: 'utf8' }).trim();
+  return git('git', ['rev-parse', `${sourceSha}^{tree}`], { encoding: 'utf8' }).trim();
 }
 
 export function publishedBackendCompatibility(sourceSha) {
@@ -127,13 +127,13 @@ export async function verifyExistingBackendRelease({
   const token = env.GH_TOKEN;
   assert.ok(typeof token === 'string' && token.length > 0, 'GitHub Actions read token required');
   const github = createGitHubOctokit({ ...context, token });
-  const tag = 'backend-v' + version;
+  const tag = `backend-v${version}`;
   const { owner, repo } = context;
   const [{ data: release }, { data: tagRef }] = await Promise.all([
     github.rest.repos.getReleaseByTag({ owner, repo, tag }),
-    github.rest.git.getRef({ owner, repo, ref: 'tags/' + tag }),
+    github.rest.git.getRef({ owner, repo, ref: `tags/${tag}` }),
   ]);
-  assert.equal(tagRef?.ref, 'refs/tags/' + tag, 'Backend release ref does not match the exact requested tag');
+  assert.equal(tagRef?.ref, `refs/tags/${tag}`, 'Backend release ref does not match the exact requested tag');
   if (usePublishedSourceCompatibility) {
     assert.equal(tagRef.object?.type, 'commit', 'Existing backend tag must directly name its source');
     assert.equal(tagRef.object.sha, mainSha, 'Existing backend tag/main source mismatch');

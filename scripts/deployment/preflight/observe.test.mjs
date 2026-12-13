@@ -35,7 +35,7 @@ test('the host observation entrypoint loads from a clean checkout without eviden
     ]) {
       const target = join(root, path);
       mkdirSync(dirname(target), { recursive: true });
-      copyFileSync(new URL('../../../' + path, import.meta.url), target);
+      copyFileSync(new URL(`../../../${path}`, import.meta.url), target);
     }
     execFileSync(
       process.execPath,
@@ -54,9 +54,9 @@ test('the host observation entrypoint loads from a clean checkout without eviden
 const h = c => c.repeat(64);
 const now = new Date('2026-11-24T00:00:00.000Z');
 const window = { id: 'maintenance', notBefore: '2026-11-23T23:55:00.000Z', notAfter: '2026-11-24T01:00:00.000Z' };
-const schemaFingerprint = 'sha256:' + h('b');
-const schema = 'sha256:' + h('c');
-const image = c => 'ghcr.io/yohn-jp/codexia-backend@sha256:' + h(c);
+const schemaFingerprint = `sha256:${h('b')}`;
+const schema = `sha256:${h('c')}`;
+const image = c => `ghcr.io/yohn-jp/codexia-backend@sha256:${h(c)}`;
 function fixture() {
   const identity = {
     format: 'codexia-backend-identity/v1',
@@ -85,14 +85,14 @@ function fixture() {
         schemaFingerprint,
         authState: 'ready',
         authSchemaSha256: schema,
-        ownerBindingSha256: 'sha256:' + h('d'),
+        ownerBindingSha256: `sha256:${h('d')}`,
       },
       backend: { state: 'running', writer: { image: image('d'), identity, authMode: 'better-auth' } },
     },
     edge: {
       observedAt: now.toISOString(),
       origin: 'https://example.test',
-      ingressDigest: 'sha256:' + h('e'),
+      ingressDigest: `sha256:${h('e')}`,
       deployment: { versionId: 'version-one' },
       frontendState: 'running',
       frontend,
@@ -254,7 +254,7 @@ test('a database schema change is an approved axis of an ordinary update, never 
   f.candidateBackend = {
     image: image('9'),
     verifiedMainSha: 'b'.repeat(40),
-    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: 'sha256:' + h('9') },
+    identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: `sha256:${h('9')}` },
   };
   const plan = planFromObservations(f).plan;
   assert.equal(plan.observation.state.D, 'compatible');
@@ -269,7 +269,7 @@ test('a database schema change is an approved axis of an ordinary update, never 
   // A source difference whose native plan has no step (formatting or comments only) needs no DDL approval.
   const withoutSteps = structuredClone(f);
   withoutSteps.host.database.schemaPlan = {
-    digest: 'sha256:' + h('7'),
+    digest: `sha256:${h('7')}`,
     from: f.host.database.schemaFingerprint,
     target: f.candidateBackend.identity.migrationFingerprint,
     steps: 0,
@@ -280,7 +280,7 @@ test('a database schema change is an approved axis of an ordinary update, never 
   withoutSteps.host.database.schemaPlan.steps = 2;
   assert.ok(planFromObservations(withoutSteps).plan.requiredApprovals.includes('database-schema-change'));
   // A database that is neither the installed release nor the target stays an unknown state.
-  f.host.database.schemaFingerprint = 'sha256:' + h('8');
+  f.host.database.schemaFingerprint = `sha256:${h('8')}`;
   const unknown = planFromObservations(f).plan;
   assert.equal(unknown.observation.state.D, 'incompatible');
   assert.equal(unknown.candidateRoute, 'R0');
@@ -290,7 +290,7 @@ test('a database schema change is an approved axis of an ordinary update, never 
 });
 test('an interrupted schema change is held and resumes only on the ordinary update path for its exact release', () => {
   const f = fixture();
-  const target = 'sha256:' + h('9');
+  const target = `sha256:${h('9')}`;
   f.candidateBackend = {
     image: image('9'),
     verifiedMainSha: 'b'.repeat(40),
@@ -304,7 +304,7 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
     sha256: h('5'),
     schemaChange: { from: schemaFingerprint, target, priorImage: prior.image, backupRunId: '00000000-0000-4000-8000-000000000001' },
   };
-  f.host.database.schemaPlan = { digest: 'sha256:' + h('7'), from: schemaFingerprint, target, steps: 3 };
+  f.host.database.schemaPlan = { digest: `sha256:${h('7')}`, from: schemaFingerprint, target, steps: 3 };
   const plan = planFromObservations(f).plan;
   assert.deepEqual([plan.observation.state.T, plan.observation.state.B, plan.observation.state.D], ['held', 'held', 'compatible']);
   assert.equal(plan.candidateRoute, 'R8');
@@ -312,18 +312,18 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   assert.deepEqual(plan.blockers, ['approval-required']);
   // Another residual plan is another database observation, hence another reviewed plan and approval.
   const residual = structuredClone(f);
-  residual.host.database.schemaPlan.digest = 'sha256:' + h('6');
+  residual.host.database.schemaPlan.digest = `sha256:${h('6')}`;
   assert.notEqual(planFromObservations(residual).planSha256, planFromObservations(f).planSha256);
   // A different candidate release, a prior release that was not certified, or a mismatching journal never resume.
   const other = structuredClone(f);
-  other.host.transaction.schemaChange.target = 'sha256:' + h('8');
+  other.host.transaction.schemaChange.target = `sha256:${h('8')}`;
   assert.ok(planFromObservations(other).plan.blockers.includes('held-schema-change-mismatch'));
   assert.equal(planFromObservations(other).plan.route, 'R0');
   const uncertified = structuredClone(f);
   uncertified.priorBackend = null;
   assert.equal(planFromObservations(uncertified).plan.route, 'R0');
   const mismatched = structuredClone(f);
-  mismatched.host.transaction.schemaChange.from = 'sha256:' + h('4');
+  mismatched.host.transaction.schemaChange.from = `sha256:${h('4')}`;
   assert.ok(planFromObservations(mismatched).plan.blockers.includes('unverified-installed-backend-publication'));
   // The same journal without the held backend, or a held backend for other intents, is protected recovery, not an update.
   const running = structuredClone(f);
@@ -359,7 +359,7 @@ test('noncompatible epoch, persistence and auth changes are observed but never a
   assert.equal(migration.observation.state.D, 'incompatible');
   assert.ok(migration.observation.changeAxes.includes('auth-mode'));
   const changed = fixture();
-  changed.host.database.authSchemaSha256 = 'sha256:' + h('6');
+  changed.host.database.authSchemaSha256 = `sha256:${h('6')}`;
   assert.equal(planFromObservations(changed).plan.candidateRoute, 'R0');
   assert.ok(planFromObservations(changed).plan.observation.changeAxes.includes('auth-schema'));
   // The observer also reports the catalog while the owner needs recovery: an uncertified one is not recoverable (R3).
@@ -457,7 +457,7 @@ test('each present observation must have its own fresh canonical timestamp', () 
     for (const observedAt of [undefined, '2026-11-24T00:00:01.000Z', '2026-11-23T23:54:59.000Z', '2026-11-24T00:00:00Z']) {
       const f = fixture();
       f[side].observedAt = observedAt;
-      assert.throws(() => planFromObservations(f), /timestamp|Stale or future/u, side + ': ' + observedAt);
+      assert.throws(() => planFromObservations(f), /timestamp|Stale or future/u, `${side}: ${observedAt}`);
     }
   }
   const f = fixture();
@@ -511,7 +511,7 @@ test('manual configuration-only recertification accepts exact current main but n
   // For this existing main revision the ordinary component impact gate
   // correctly reports no Frontend change, independent of configuration input.
   const git = (...args) => {
-    if (args[0] === 'rev-list') return main + '\n';
+    if (args[0] === 'rev-list') return `${main}\n`;
     if (args[0] === 'diff-tree') return 'docs/requirements/REQUIREMENT-REGISTER.sdoc\0';
     throw new Error('Unexpected source selection operation');
   };
@@ -533,7 +533,7 @@ test('manual configuration-only recertification accepts exact current main but n
 });
 
 test('a public Backend is expected only for a running writer or a residual API slot over a verified absent database', () => {
-  const writer = { state: 'running', writer: { image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'a'.repeat(64) } };
+  const writer = { state: 'running', writer: { image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}` } };
   assert.equal(backendExpectedByHost({ backend: writer }), true);
   assert.equal(
     backendExpectedByHost({ backend: { state: 'fault', databaseAbsent: true }, topology: { containers: { 'codexia-api': true } } }),

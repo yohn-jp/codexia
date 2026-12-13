@@ -39,15 +39,15 @@ interface Fixture {
 // One database converged through the production path serves as the template of every test that merely needs a
 // converged starting point. The dedicated initialization tests still run the real path on their own databases.
 const templateSuffix = randomUUID().replaceAll('-', '').slice(0, 20);
-const templateDatabase = 'codexia_schema_tpl_' + templateSuffix;
-const templateOwner = 'codexia_owner_tpl_' + templateSuffix;
+const templateDatabase = `codexia_schema_tpl_${templateSuffix}`;
+const templateOwner = `codexia_owner_tpl_${templateSuffix}`;
 let templateReady: Promise<void> | undefined;
 function convergedTemplate(): Promise<void> {
   templateReady ??= (async () => {
     await admin.query(`CREATE ROLE ${templateOwner} NOLOGIN`);
     await admin.query(`CREATE DATABASE ${templateDatabase} OWNER ${templateOwner}`);
     const url = new URL(connectionString!);
-    url.pathname = '/' + templateDatabase;
+    url.pathname = `/${templateDatabase}`;
     await initializeFreshPostgresSchema(url.toString(), { ownerRole: templateOwner });
   })();
   return templateReady;
@@ -63,8 +63,8 @@ after(async () => {
 /** A disposable database owned by a NOLOGIN role, the production ownership model. */
 async function fixture(t: TestContext, converged = false): Promise<Fixture> {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 20);
-  const database = 'codexia_schema_' + suffix;
-  const owner = converged ? templateOwner : 'codexia_owner_' + suffix;
+  const database = `codexia_schema_${suffix}`;
+  const owner = converged ? templateOwner : `codexia_owner_${suffix}`;
   if (converged) {
     await convergedTemplate();
     await admin.query(`CREATE DATABASE ${database} TEMPLATE ${templateDatabase} OWNER ${owner}`);
@@ -73,7 +73,7 @@ async function fixture(t: TestContext, converged = false): Promise<Fixture> {
     await admin.query(`CREATE DATABASE ${database} OWNER ${owner}`);
   }
   const url = new URL(connectionString!);
-  url.pathname = '/' + database;
+  url.pathname = `/${database}`;
   const pool = new Pool({ connectionString: url.toString() });
   const directory = await mkdtemp(path.join(tmpdir(), 'codexia-schema-test-'));
   await cp(schemaDirectory, directory, { recursive: true });
@@ -114,7 +114,7 @@ async function binding(pool: Pool): Promise<string> {
 
 async function appendTo(directory: string, name: string, sql: string, base?: string): Promise<string> {
   const file = path.join(directory, name);
-  await writeFile(file, (base ?? (await readFile(file, 'utf8'))) + '\n' + sql + '\n');
+  await writeFile(file, `${base ?? (await readFile(file, 'utf8'))}\n${sql}\n`);
   return packagedSchemaFingerprint(directory);
 }
 
@@ -129,7 +129,7 @@ test('an empty database converges to the declared schemas owned by the NOLOGIN o
     [applicationSchemas],
   );
   assert.deepEqual(owners.rows, [{ owner }]);
-  assert.equal(await binding(pool), 'codexia-schema:' + (await packagedSchemaFingerprint()));
+  assert.equal(await binding(pool), `codexia-schema:${await packagedSchemaFingerprint()}`);
   assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
   assert.deepEqual(await initializeFreshPostgresSchema(url, { ownerRole: owner }), []);
   assert.equal((await inspectPostgresSchema(url)).state, 'converged');
@@ -179,7 +179,7 @@ async function certifiedPrior(t: TestContext, mutate: (directory: string) => Pro
     plan: () =>
       planPostgresSchemaChange(
         context.url,
-        { ownerRole: context.owner, outputDirectory: path.join(planned, 'p' + randomUUID()), priorDirectory: prior },
+        { ownerRole: context.owner, outputDirectory: path.join(planned, `p${randomUUID()}`), priorDirectory: prior },
         context.directory,
       ),
   };
@@ -203,12 +203,12 @@ test('a saved native plan bound to a digest applies as saved and keeps data; cha
     ['public'],
   );
   assert.match(saved.digest, /^sha256:[a-f0-9]{64}$/u);
-  assert.equal(await binding(pool), 'codexia-schema:' + priorFingerprint, 'planning changes nothing');
+  assert.equal(await binding(pool), `codexia-schema:${priorFingerprint}`, 'planning changes nothing');
   assert.equal((await pool.query("SELECT to_regclass('public.maintenance_probe') AS t")).rows[0].t, null);
   assert.deepEqual((await pool.query("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'pgschema%'")).rows, []);
   // The approval binds the digest: a different digest or an edited plan file is refused before anything runs.
   await assert.rejects(
-    convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: 'sha256:' + '0'.repeat(64) }, directory),
+    convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: `sha256:${'0'.repeat(64)}` }, directory),
     /does not match the approved digest/,
   );
   const file = path.join(saved.directory, 'public.json');
@@ -223,7 +223,7 @@ test('a saved native plan bound to a digest applies as saved and keeps data; cha
     await convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: saved.digest }, directory),
     ['public'],
   );
-  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.equal(await binding(pool), `codexia-schema:${target}`);
   assert.deepEqual((await pool.query('SELECT id, title FROM public.project')).rows, [{ id: projectId, title: 'preserved' }]);
   assert.equal(await assertPostgresSchemaConverged(url, directory), target);
   // Applying the same saved plan again is a no-op on a converged database.
@@ -248,7 +248,7 @@ test('a saved native plan bound to a digest applies as saved and keeps data; cha
     planPostgresSchemaChange(url, { ownerRole: owner, outputDirectory: path.join(outside, 'b'), priorDirectory: directory }, rewrite),
     /outside the additive policy/,
   );
-  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.equal(await binding(pool), `codexia-schema:${target}`);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM public.project')).rows[0].n, 1);
 });
 
@@ -278,7 +278,7 @@ test('a part-applied change without any release binding plans only its residual 
     await convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: saved.digest }, directory),
     ['codexia_job_history'],
   );
-  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.equal(await binding(pool), `codexia-schema:${target}`);
   assert.equal(await assertPostgresSchemaConverged(url, directory), target);
 
   // The same unbound state with a lost prior table is lost structure, never an approved addition.
@@ -299,7 +299,7 @@ test('a plan refused for another digest leaves the prior release receipt and phy
   const saved = await plan();
   const before = await binding(pool);
   await assert.rejects(
-    convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: 'sha256:' + '0'.repeat(64) }, directory),
+    convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: `sha256:${'0'.repeat(64)}` }, directory),
     /does not match the approved digest/,
   );
   assert.equal(await binding(pool), before);
@@ -310,7 +310,7 @@ test('a plan refused for another digest leaves the prior release receipt and phy
 });
 
 test('lost structure of the certified prior release is reported, never planned as an approved addition', async t => {
-  const { url, pool, plan } = await certifiedPrior(t, async dir => {
+  const { pool, plan } = await certifiedPrior(t, async dir => {
     await appendTo(dir, 'public.sql', 'CREATE TABLE maintenance_probe (value text NOT NULL);');
   });
   await pool.query('DROP TABLE public.project CASCADE');
@@ -365,7 +365,7 @@ test('an interrupted maintenance change is unconverged and a fresh plan, not the
     await convergeApplication(url, { ownerRole: owner, planDirectory: second.directory, planDigest: second.digest }, directory),
     ['codexia_speaker_state'],
   );
-  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.equal(await binding(pool), `codexia-schema:${target}`);
   assert.equal(await assertPostgresSchemaConverged(url, directory), target);
 });
 
@@ -449,13 +449,13 @@ test('pgschema refuses to apply a plan after the database changed', async t => {
     '--schema',
     'codexia_job_history',
   ];
-  const env = { ...process.env, PGPASSWORD: decodeURIComponent(target.password), PGOPTIONS: '-c role=' + owner };
+  const env = { ...process.env, PGPASSWORD: decodeURIComponent(target.password), PGOPTIONS: `-c role=${owner}` };
   const directory = await mkdtemp(path.join(tmpdir(), 'codexia-schema-stale-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const desired = path.join(directory, 'desired.sql');
   await writeFile(
     desired,
-    (await readFile(path.join(schemaDirectory, 'codexia_job_history.sql'), 'utf8')) + '\nCREATE TABLE planned (value text);\n',
+    `${await readFile(path.join(schemaDirectory, 'codexia_job_history.sql'), 'utf8')}\nCREATE TABLE planned (value text);\n`,
   );
   const plan = path.join(directory, 'plan.json');
   await run(
@@ -594,7 +594,7 @@ test('a source change without a physical difference plans zero steps and only up
     0,
   );
   assert.deepEqual(await convergeApplication(url, { ownerRole: owner, planDirectory: out, planDigest: saved.digest }, directory), []);
-  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.equal(await binding(pool), `codexia-schema:${target}`);
 });
 
 test('an unknown object in an existing managed schema refuses initialization before any missing namespace is created', async t => {
@@ -614,7 +614,7 @@ async function declareProjectColumn(directory: string, column: string): Promise<
   const file = path.join(directory, 'public.sql');
   await writeFile(
     file,
-    (await readFile(file, 'utf8')).replace(projectTail, 'updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),\n  ' + column + '\n);'),
+    (await readFile(file, 'utf8')).replace(projectTail, `updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),\n  ${column}\n);`),
   );
 }
 
@@ -632,7 +632,7 @@ test('a declared new column and its constraints are an approved non-destructive 
     await convergeApplication(url, { ownerRole: owner, planDirectory: saved.directory, planDigest: saved.digest }, directory),
     ['public'],
   );
-  assert.equal(await binding(pool), 'codexia-schema:' + target);
+  assert.equal(await binding(pool), `codexia-schema:${target}`);
   assert.deepEqual((await pool.query('SELECT id, title, extra FROM public.project')).rows, [
     { id: projectId, title: 'preserved', extra: null },
   ]);

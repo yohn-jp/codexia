@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { zipOf } from '../engine/zip-fixture.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
@@ -325,7 +322,7 @@ test('R8 prior Backend: the running image is backed by its own signed Release', 
   const base = f.seams.acquireBootstrapRelease;
   const priorCertificate = {
     format: 'codexia-backend-deployment-certificate/v1',
-    image: 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64),
+    image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}`,
   };
   f.seams.acquireBootstrapRelease = async input => {
     acquired.push(input);
@@ -655,7 +652,7 @@ test('the publication port obtains its write credential only after read-only obs
         },
       });
       assert.deepEqual(roles, ['observation', 'publication']);
-      assert.deepEqual(published, ['sha256:' + frontend.certifiedArchiveSha256, 'deployed']);
+      assert.deepEqual(published, [`sha256:${frontend.certifiedArchiveSha256}`, 'deployed']);
     } finally {
       await deps.dispose();
     }
@@ -856,9 +853,9 @@ test('Release verification and target configuration are separate steps; prefligh
 
 test('preliminary host observation skips native schema planning without weakening the next full observation', async () => {
   const f = fixture();
-  const priorFingerprint = 'sha256:' + 'd'.repeat(64);
-  const candidateFingerprint = 'sha256:' + 'b'.repeat(64);
-  const priorImage = 'ghcr.io/yohn-jp/codexia-backend@sha256:' + 'e'.repeat(64);
+  const priorFingerprint = `sha256:${'d'.repeat(64)}`;
+  const candidateFingerprint = `sha256:${'b'.repeat(64)}`;
+  const priorImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}`;
   let planCount = 0;
   f.seams.localHostObserver = () => ({
     observe: async () => ({
@@ -879,7 +876,7 @@ test('preliminary host observation skips native schema planning without weakenin
   });
   f.seams.planSchema = async () => {
     planCount += 1;
-    return { from: priorFingerprint, target: candidateFingerprint, steps: 1, digest: 'sha256:' + 'c'.repeat(64) };
+    return { from: priorFingerprint, target: candidateFingerprint, steps: 1, digest: `sha256:${'c'.repeat(64)}` };
   };
   try {
     const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
@@ -895,7 +892,7 @@ test('preliminary host observation skips native schema planning without weakenin
       const reviewed = await deps.ports.observe();
       assert.equal(planCount, 1, 'full observation must invoke the native planner');
       assert.equal(reviewed.host.database.schemaPlan.steps, 1);
-      assert.equal(reviewed.host.database.schemaPlan.digest, 'sha256:' + 'c'.repeat(64));
+      assert.equal(reviewed.host.database.schemaPlan.digest, `sha256:${'c'.repeat(64)}`);
     } finally {
       await deps.dispose();
     }

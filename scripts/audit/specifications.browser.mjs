@@ -54,11 +54,11 @@ test('public trace confirms a deploy retry only for its verified manifest', asyn
   await page.route(`${origin}/**`, route => {
     switch (new URL(route.request().url()).pathname) {
       case root:
-      case root + 'index.html':
+      case `${root}index.html`:
         return route.fulfill({ body: html, contentType: 'text/html' });
-      case root + 'traceability-ui.js':
+      case `${root}traceability-ui.js`:
         return route.fulfill({ body: script, contentType: 'text/javascript' });
-      case root + 'traceability.json':
+      case `${root}traceability.json`:
         return route.fulfill({ body: trace, contentType: 'application/json' });
       case '/codexia/requirements/manifest.json':
         return route.fulfill({ body: manifest, contentType: 'application/json' });
@@ -289,19 +289,19 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
     await page.addInitScript(() => {
       window.cspViolations = [];
       document.addEventListener('securitypolicyviolation', event => {
-        window.cspViolations.push(event.violatedDirective + ' ' + event.blockedURI);
+        window.cspViolations.push(`${event.violatedDirective} ${event.blockedURI}`);
       });
     });
     const remoteRequests = [];
     page.on('request', request => {
-      if (!request.url().startsWith(base + '/') && !request.url().startsWith('data:')) remoteRequests.push(request.url());
+      if (!request.url().startsWith(`${base}/`) && !request.url().startsWith('data:')) remoteRequests.push(request.url());
     });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     for (const { id, viewId } of registry.likec4.views) {
       const response = await page.goto(`${base}/architecture/#${id}`);
       if (response) assert.equal(response.status(), 200);
-      assert.equal(new URL(page.url()).hash, '#' + id);
+      assert.equal(new URL(page.url()).hash, `#${id}`);
       const diagram = page.locator(`likec4-view[view-id="${viewId}"]`);
       await diagram.locator('.react-flow__node').first().waitFor();
       assert.deepEqual(await page.evaluate(() => window.cspViolations), [], 'LikeC4 must satisfy the Atlas CSP');

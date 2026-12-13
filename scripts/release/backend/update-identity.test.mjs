@@ -8,7 +8,7 @@ const identity = {
   sourceSha: 'a'.repeat(40),
   profile: 'core',
   platform: 'linux/amd64',
-  migrationFingerprint: 'sha256:' + 'b'.repeat(64),
+  migrationFingerprint: `sha256:${'b'.repeat(64)}`,
   apiEpoch: 1,
   persistenceFormat: 1,
 };
@@ -44,7 +44,7 @@ test('every expected identity field is checked', () => {
     { version: '0.2.0' },
     { sourceSha: 'c'.repeat(40) },
     { profile: 'full' },
-    { migrationFingerprint: 'sha256:' + 'd'.repeat(64) },
+    { migrationFingerprint: `sha256:${'d'.repeat(64)}` },
     { apiEpoch: 2 },
     { persistenceFormat: 2 },
   ]) {
@@ -55,7 +55,7 @@ test('runtime mismatches fail closed', () => {
   for (const patch of [
     { platform: 'linux/arm64' },
     { sourceSha: 'c'.repeat(40) },
-    { migrationFingerprint: 'sha256:' + 'd'.repeat(64) },
+    { migrationFingerprint: `sha256:${'d'.repeat(64)}` },
     { api: { ...observation.api, profile: 'full' } },
     { api: { ...observation.api, version: '0.2.0' } },
     { api: { ...observation.api, apiEpoch: 2 } },

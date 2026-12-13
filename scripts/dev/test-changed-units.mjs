@@ -12,7 +12,7 @@ const { values, positionals } = parseArgs({
 if (positionals.length > 1) throw new Error('Usage: pnpm test:unit:changed [--list] [base-ref]');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 const ref = positionals[0] ?? 'origin/main';
-const base = git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}').trim();
+const base = git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim();
 const sha = git('rev-parse', 'HEAD').trim();
 const mergeBase = git('merge-base', base, sha).trim();
 const files = [
@@ -39,7 +39,7 @@ if (tasks.length && !values.list) {
     const prepared = new Map(JSON.parse(readFileSync(report, 'utf8')).map(entry => [entry.task, entry]));
     for (const task of tasks) {
       const entry = prepared.get(task);
-      if (!entry || entry.error) throw new Error(task + ': ' + (entry?.error ?? 'missing preparation result'));
+      if (!entry || entry.error) throw new Error(`${task}: ${entry?.error ?? 'missing preparation result'}`);
       execFileSync(process.execPath, [runner, 'unit', task.slice('unit-'.length)], {
         stdio: 'inherit',
         env: { ...process.env, CODEXIA_OASDIFF_BASE_REF: base },

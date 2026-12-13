@@ -38,7 +38,7 @@ function compress(source) {
 async function readEvidenceSource(directory, name) {
   const handle = await open(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    check((await handle.stat()).isFile(), 'Evidence source must be a regular file: ' + name);
+    check((await handle.stat()).isFile(), `Evidence source must be a regular file: ${name}`);
     return await handle.readFile();
   } finally {
     await handle.close();
@@ -68,7 +68,7 @@ export async function createInventory(sourceDirectory, sourceFiles, indexPath) {
   }
   const manifest = { schemaVersion: 1, artifacts };
   inventory(manifest);
-  await writeFile(indexPath, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
+  await writeFile(indexPath, `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
   return manifest;
 }
 

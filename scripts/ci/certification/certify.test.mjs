@@ -13,7 +13,7 @@ import { createVerificationPlan } from '../impact/plan.mjs';
 // reach the next stage (Actions repository identity) instead of failing earlier.
 const script = fileURLToPath(new URL('./certify.mjs', import.meta.url));
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const head = execFileSync('git', ['-c', 'safe.directory=' + root.replace(/\/$/u, ''), 'rev-parse', 'HEAD'], {
+const head = execFileSync('git', ['-c', `safe.directory=${root.replace(/\/$/u, '')}`, 'rev-parse', 'HEAD'], {
   cwd: root,
   encoding: 'utf8',
 }).trim();

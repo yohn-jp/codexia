@@ -209,7 +209,6 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         // Reserve synchronously, before the durable registration awaits, so
         // concurrent invokes cannot all observe the same free capacity.
         activeDomainJobIds.add(id);
-        const historyId = `domain:${id}`;
         let registered = false;
         try {
           const event = await jobHistory.beginDomainJob({ id, type, projectId: snapshot.projectId });

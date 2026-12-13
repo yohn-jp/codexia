@@ -139,7 +139,7 @@ function capture(outcomePath, evidencePath, checkpoint, role, containerId, image
     ...timing,
     ...metrics,
   });
-  writeFileSync(path, JSON.stringify(profile, null, 2) + '\n', { mode: 0o600 });
+  writeFileSync(path, `${JSON.stringify(profile, null, 2)}\n`, { mode: 0o600 });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

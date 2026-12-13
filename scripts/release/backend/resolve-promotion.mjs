@@ -29,7 +29,7 @@ const MAX_IMAGE_BYTES = 512 * 1024 * 1024;
 
 function positive(value, label) {
   const number = Number(value);
-  assert.ok(Number.isSafeInteger(number) && number > 0, label + ' is invalid');
+  assert.ok(Number.isSafeInteger(number) && number > 0, `${label} is invalid`);
   return number;
 }
 
@@ -103,7 +103,7 @@ async function assertBackendVersionTagFree(version, github, { owner, repo }) {
   } catch (error) {
     if (error?.status === 404) return;
     throw new Error(
-      'Backend release tag availability lookup failed' + (Number.isSafeInteger(error?.status) ? ` (HTTP ${error.status})` : ''),
+      `Backend release tag availability lookup failed${Number.isSafeInteger(error?.status) ? ` (HTTP ${error.status})` : ''}`,
       { cause: error },
     );
   }
@@ -223,7 +223,7 @@ async function resolve({ env = process.env, fetchImpl = fetch } = {}) {
         compatibility,
         scratch,
       );
-      const handoffArchive = path.join(outputDir, item.profile + '-' + IMAGE_FILE);
+      const handoffArchive = path.join(outputDir, `${item.profile}-${IMAGE_FILE}`);
       await rename(archive, handoffArchive);
       receipt.artifacts[item.profile] = {
         id: item.artifact.id,
@@ -235,8 +235,8 @@ async function resolve({ env = process.env, fetchImpl = fetch } = {}) {
         identity: backendPromotionReceiptIdentity(identity),
       };
     }
-    await writeFile(path.join(outputDir, RECORD), JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });
-    return { promoted: true, receipt, reason: 'Promoted tested Core and Full backend images from PR #' + proof.prNumber };
+    await writeFile(path.join(outputDir, RECORD), `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
+    return { promoted: true, receipt, reason: `Promoted tested Core and Full backend images from PR #${proof.prNumber}` };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -282,8 +282,8 @@ async function main() {
       const receiptKey = key === 'sourceSha' ? 'sourceSha' : key;
       lines.push([key, String(result.receipt[receiptKey])]);
     }
-  await appendFile(output, lines.map(([key, value]) => key + '=' + value.replace(/[\r\n]/gu, ' ') + '\n').join(''));
-  if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, result.reason + '\n');
+  await appendFile(output, lines.map(([key, value]) => `${key}=${value.replace(/[\r\n]/gu, ' ')}\n`).join(''));
+  if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `${result.reason}\n`);
   console.log(result.reason);
 }
 

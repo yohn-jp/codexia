@@ -35,12 +35,12 @@ export function main() {
         checkoutSha: process.env.GITHUB_SHA,
       });
     } catch (error) {
-      console.log('Design scan scope unavailable; scan conservatively: ' + String(error.message));
+      console.log(`Design scan scope unavailable; scan conservatively: ${String(error.message)}`);
     }
   }
   const scope = selectDesignAdmission(files, event);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'design=' + scope.selected + '\n');
-  const message = 'Exact-source Impeccable admission: ' + (scope.selected ? 'SELECTED' : 'NOT_SELECTED') + ' (' + scope.reason + ').\n';
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `design=${scope.selected}\n`);
+  const message = `Exact-source Impeccable admission: ${scope.selected ? 'SELECTED' : 'NOT_SELECTED'} (${scope.reason}).\n`;
   console.log(message);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message);
 }

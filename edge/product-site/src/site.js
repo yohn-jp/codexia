@@ -750,7 +750,6 @@
       if (dom.proposalPendingJumps.childElementCount !== propChapters.length) {
         dom.proposalPendingJumps.innerHTML = '';
         propChapters.forEach(id => {
-          const targetCh = state.chapters[id];
           const chip = document.createElement('button');
           chip.type = 'button';
           chip.className = 'jump-chip';

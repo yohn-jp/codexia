@@ -49,7 +49,6 @@ import {
   type JsonObject,
   type KnowledgeAlias,
   type KnowledgeMergeChangeCommand,
-  type KnowledgeMergeResult,
   type KnowledgeNode,
   type KnowledgeNodeId,
   type KnowledgeNodeSearch,
@@ -782,7 +781,7 @@ class PostgresTransaction implements PersistenceTransaction {
     const columns = source.key.join(', ');
     const parameters = source.key.map((column, i) => {
       const parameterType = section === 'moduleRecords' || column === 'order_key' ? 'text' : 'uuid';
-      return '$' + (i + 4) + '::' + parameterType;
+      return `$${i + 4}::${parameterType}`;
     });
     const cursor = parameters.join(', ');
     let after: readonly (string | null)[] = source.key.map(() => null);
@@ -1363,7 +1362,7 @@ class PostgresTransaction implements PersistenceTransaction {
       changeSetId,
     ]);
     const row = result.rows[0];
-    if (!row || row.status !== 'applied') return undefined;
+    if (row?.status !== 'applied') return undefined;
     const stored = asJsonObject(row.application_result) as unknown as Omit<ChangeSetApplicationResult, 'replayed'>;
     return { ...stored, replayed: false };
   }
@@ -2661,14 +2660,9 @@ class PostgresTransaction implements PersistenceTransaction {
     const currentVolume = volume && documentById.get(volume.documentId);
     const currentChapter = chapter && documentById.get(chapter.documentId);
     if (
-      (volume &&
-        (!currentVolume ||
-          currentVolume.kind !== 'volume' ||
-          currentVolume.parentId !== null ||
-          !matchesLookup(currentVolume, volume.lookupId))) ||
+      (volume && (currentVolume?.kind !== 'volume' || currentVolume.parentId !== null || !matchesLookup(currentVolume, volume.lookupId))) ||
       (chapter &&
-        (!currentChapter ||
-          currentChapter.kind !== 'chapter' ||
+        (currentChapter?.kind !== 'chapter' ||
           currentChapter.parentId !== volume?.documentId ||
           !matchesLookup(currentChapter, chapter.lookupId)))
     ) {

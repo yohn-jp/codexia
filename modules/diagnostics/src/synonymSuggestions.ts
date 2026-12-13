@@ -216,10 +216,10 @@ function endingReplacementCandidates(ending: SentenceEndingToken): string[] {
         };
         const stem = basicForm.slice(0, -1);
         const ending = endings[basicForm.slice(-1)];
-        if (ending && surface === stem + ending[0]) candidates.push(stem + ending[1] + 'いる', basicForm);
+        if (ending && surface === stem + ending[0]) candidates.push(`${stem + ending[1]}いる`, basicForm);
       } else if (basicForm.endsWith('る') && conjugatedType.includes('一段')) {
         const stem = basicForm.slice(0, -1);
-        if (surface === stem + 'た') candidates.push(stem + 'ている', basicForm);
+        if (surface === `${stem}た`) candidates.push(`${stem}ている`, basicForm);
       }
     }
     if (conjugatedForm === '基本形' && surface.endsWith('る') && conjugatedType.includes('一段'))

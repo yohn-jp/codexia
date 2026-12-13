@@ -9,7 +9,7 @@ const main = 'a'.repeat(40);
 const certificate = {
   format: 'codexia-backend-deployment-certificate/v1',
   verifiedMainSha: main,
-  image: 'ghcr.io/o/b@sha256:' + 'f'.repeat(64),
+  image: `ghcr.io/o/b@sha256:${'f'.repeat(64)}`,
 };
 const outputs = {
   fullImage: certificate.image,

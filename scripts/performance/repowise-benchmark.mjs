@@ -83,7 +83,7 @@ function verifyDirectHarnessCall(sampleName, method) {
   const sample = sampleName.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const methodName = method.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const directCall = new RegExp(
-    `sample\\(\\s*['\"]${sample}['\"]\\s*,\\s*\\(\\)\\s*=>\\s*(?:store|fixture\\.store)\\.${methodName}\\s*\\(`,
+    `sample\\(\\s*['"]${sample}['"]\\s*,\\s*\\(\\)\\s*=>\\s*(?:store|fixture\\.store)\\.${methodName}\\s*\\(`,
     'u',
   );
   if (!directCall.test(harnessText)) {

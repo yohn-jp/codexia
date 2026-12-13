@@ -357,7 +357,7 @@ test('native Knowledge references store only identity and path, resolve aliases 
     };
     assert.deepEqual(
       result.spans.map(s => s.termId),
-      ['knowledge-' + a],
+      [`knowledge-${a}`],
     );
     assert.equal(result.spans[0]!.start, 2);
     assert.equal(result.ambiguities.find(x => x.alias === '塔')?.termIds.length, 2);
@@ -365,7 +365,7 @@ test('native Knowledge references store only identity and path, resolve aliases 
     assert.ok(result.ambiguities.some(x => x.alias === '司令塔'));
     assert.deepEqual(
       result.candidates.map(x => x.termId),
-      ['knowledge-' + b],
+      [`knowledge-${b}`],
     );
   }
   const link = findAction(actions, 'search.terms.linkKnowledge');
@@ -434,7 +434,7 @@ test('incomplete bounded alias inventory fails closed for automatic Knowledge li
     assert.deepEqual(result.spans, []);
     assert.deepEqual(
       result.candidates.map(term => term.termId),
-      ['knowledge-' + a],
+      [`knowledge-${a}`],
     );
   }
   const link = findAction(actions, 'search.terms.linkKnowledge');

@@ -20,7 +20,7 @@ const exactPaths = new Set([
   'packages/api/src/auth-schema.ts',
 ]);
 const wholeTrees = ['scripts/', 'deploy/', 'profiles/', 'packages/persistence-postgres/schema/'];
-const safeLiteral = file => !/[\s\[\]*?\\]/u.test(file);
+const safeLiteral = file => !/[\s[\]*?\\]/u.test(file);
 
 export function evidenceCheckoutInputs(tracked) {
   const files = new Set(tracked);
@@ -28,7 +28,7 @@ export function evidenceCheckoutInputs(tracked) {
   // independent coverage discovery simply because it lacks a manifest.
   for (const file of files) {
     const workspace = /^(packages|modules)\/([^/]+)\//u.exec(file);
-    if (workspace && !files.has(workspace[1] + '/' + workspace[2] + '/package.json')) return null;
+    if (workspace && !files.has(`${workspace[1]}/${workspace[2]}/package.json`)) return null;
   }
   const literals = new Set(
     [...files].filter(
@@ -43,7 +43,7 @@ export function evidenceCheckoutInputs(tracked) {
     .filter(file => !file.includes('/') || wholeTrees.some(prefix => file.startsWith(prefix)) || literals.has(file))
     .sort();
   return {
-    patterns: ['/*', '!/*/', ...wholeTrees.map(prefix => '/' + prefix), ...[...literals].sort().map(file => '/' + file)],
+    patterns: ['/*', '!/*/', ...wholeTrees.map(prefix => `/${prefix}`), ...[...literals].sort().map(file => `/${file}`)],
     required,
   };
 }
@@ -57,9 +57,9 @@ export function materializeEvidenceInputs(cwd, sha) {
   assert.equal(git(cwd, ['rev-parse', 'HEAD']).trim(), sha, 'Evidence checkout must use the exact source');
   const tracked = git(cwd, ['ls-tree', '-r', '-z', '--name-only', sha]).split('\0').filter(Boolean);
   const inputs = evidenceCheckoutInputs(tracked);
-  let sparse = inputs !== null;
+  const sparse = inputs !== null;
   if (sparse) {
-    git(cwd, ['sparse-checkout', 'set', '--no-cone', '--stdin'], inputs.patterns.join('\n') + '\n');
+    git(cwd, ['sparse-checkout', 'set', '--no-cone', '--stdin'], `${inputs.patterns.join('\n')}\n`);
   } else {
     console.log('Unrecognized workspace/path input; materialize the complete checkout.');
     git(cwd, ['sparse-checkout', 'disable']);
