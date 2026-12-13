@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import architecturePackage from './package.json' with { type: 'json' };
 
-export const LIKEC4_VERSION = '1.61.0';
+export const LIKEC4_VERSION = architecturePackage.dependencies.likec4;
 export const LIKEC4_GENERATOR = `likec4@${LIKEC4_VERSION}`;
 export const LIKEC4_SOURCE_PATH = 'docs/architecture/likec4/model.likec4';
 export const LIKEC4_VIEW_ID = 'architecture';
