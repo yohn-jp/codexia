@@ -32,17 +32,20 @@ export const CF_READ_SCOPES = Object.freeze([
   'workers-scripts.read',
   'zone:read',
 ]);
+export const CF_TOKEN_PROVISION_SCOPE = 'account_api_tokens:create';
 export const CF_WRITE_SCOPES = Object.freeze([
   'access-app.write',
   'access-policy.write',
   'access-service-token.write',
-  'account_api_tokens:create',
+  'access-tag.write',
+  'access.write',
   'argotunnel.write',
   'dns.write',
+  'teams-connector-cloudflared.write',
   'workers-routes.write',
   'workers-scripts.write',
 ]);
-const ALLOWED_SCOPES = new Set([...CF_READ_SCOPES, ...CF_WRITE_SCOPES]);
+const ALLOWED_SCOPES = new Set([...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...CF_WRITE_SCOPES]);
 /** Scopes reported by whoami that are not part of the requested product grant. */
 const IGNORED_GRANT_SCOPES = new Set(['openid', 'offline_access']);
 
@@ -296,7 +299,7 @@ export function describeAccessPolicyConditions(policy) {
 const SCOPE_PURPOSE = Object.freeze({
   'account:read': 'Account の一覧と所属の観測（読み取りのみ）',
   'zone:read': 'Zone（ドメイン）の一覧と所属の観測（読み取りのみ）',
-  'account_api_tokens:create': '今回の配備専用の短寿命 Account API Token の発行（期限付き・終了時に失効）',
+  [CF_TOKEN_PROVISION_SCOPE]: '今回の配備専用の短寿命 Account API Token の発行（期限付き・終了時に失効）',
   'access-app.read': 'Access アプリケーションの現状観測（読み取りのみ）',
   'access-policy.read': 'Access policy の条件観測（再利用候補の確認、読み取りのみ）',
   'access-idp.read': 'Access の ID プロバイダー設定の観測（読み取りのみ）',
@@ -312,6 +315,9 @@ const SCOPE_PURPOSE = Object.freeze({
   'access-app.write': 'Access アプリケーションの変更（承認後の配備で使用）',
   'access-policy.write': 'Access policy の変更（承認後の配備で使用）',
   'access-service-token.write': 'Access サービストークンの変更（承認後の配備で使用）',
+  'access-tag.write': '配備用トークンへの Access Tags Write の委譲（承認後の配備で使用）',
+  'access.write': '配備用トークンへの Access Apps and Policies Write の委譲（承認後の配備で使用）',
+  'teams-connector-cloudflared.write': '配備用トークンへの Cloudflare One Connector: cloudflared Write の委譲（承認後の配備で使用）',
   'argotunnel.write': 'Tunnel の変更（承認後の配備で使用）',
   'dns.write': 'DNS レコードの変更（承認後の配備で使用）',
   'workers-routes.write': 'Worker ルートの変更（承認後の配備で使用）',
