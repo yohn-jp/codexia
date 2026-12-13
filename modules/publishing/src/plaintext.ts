@@ -1,3 +1,4 @@
+import { BOUTEN_RE, exportFilenameStem, RUBY_RE } from './export-format.js';
 import { collectPublishingScenes, type PublishingProject, type PublishingScope } from './project.js';
 
 export type PlaintextDialect = 'kakuyomu' | 'narou';
@@ -13,9 +14,6 @@ export interface PlaintextResult {
   text: string;
   filename: string;
 }
-
-const RUBY_RE = /[|｜]([^《|\n｜]+?)《([^》]+)》/g;
-const BOUTEN_RE = /《《([^》]+)》》/g;
 
 export class PlaintextExportError extends Error {
   constructor(message: string) {
@@ -43,15 +41,6 @@ export const SITE_DIALECTS: Record<PlaintextDialect, (text: string) => string> =
 };
 
 export const PLAINTEXT_EXPORT_DIALECTS = Object.keys(SITE_DIALECTS) as PlaintextDialect[];
-
-function safeFilenamePart(value: string): string {
-  const cleaned = value
-    .replace(/[\\/:*?"<>|]/g, '_')
-    .replace(/\s+/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '');
-  return cleaned.slice(0, 80) || 'export';
-}
 
 function applyMarkupMode(body: string, stripMarkup: boolean, dialect?: PlaintextDialect): string {
   if (stripMarkup && dialect) {
@@ -108,6 +97,6 @@ export function buildPlaintextExport(project: PublishingProject, options: Plaint
   const suffix = filenameSuffix(stripMarkup, dialect);
   return {
     text: parts.length > 0 ? `${parts.join('\n\n')}\n` : '',
-    filename: `arcadia-${safeFilenamePart(label)}-${suffix}.txt`,
+    filename: `${exportFilenameStem(label)}-${suffix}.txt`,
   };
 }
