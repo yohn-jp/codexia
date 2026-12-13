@@ -1,0 +1,80 @@
+name: Codexia APT Publish
+# mainの手動実行だけ。bootstrap-vX.Y.ZのReleaseに保存された認定済み.debを、Attestation照合のうえ署名済みAPTとしてR2へ公開する。再ビルドしない。
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 公開に含める最新のBootstrap版（例 0.1.0）。そのReleaseが存在することを確認する
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: apt-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    name: Publish the signed APT repository to R2
+    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: apt-publish
+    env:
+      APT_BASE_URL: ${{ vars.APT_BASE_URL }}
+      APT_R2_BUCKET: ${{ vars.APT_R2_BUCKET }}
+      APT_R2_ACCOUNT_ID: ${{ vars.APT_R2_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.APT_R2_ACCOUNT_ID }}
+      APT_SIGNING_PRIVATE_KEY: ${{ secrets.APT_SIGNING_PRIVATE_KEY }}
+      APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.release_version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Validate configuration
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$APT_BASE_URL" =~ ^https://[^/]+$ ]] || { echo "APT_BASE_URL は末尾スラッシュなしのHTTPSオリジンのみ"; exit 1; }
+          [[ -n "$APT_R2_BUCKET" && "$APT_R2_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ && -n "$CLOUDFLARE_API_TOKEN" && -n "$APT_SIGNING_PRIVATE_KEY" ]] || { echo "Variable/Secretが不足"; exit 1; }
+          echo "APT_BASE_URL=${APT_BASE_URL%/}" >> "$GITHUB_ENV"
+      - name: Collect and verify attested packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/debs"
+          for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName | select(test("^bootstrap-v[0-9]+\\.[0-9]+\\.[0-9]+$"))'); do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.deb*' --dir "$RUNNER_TEMP/debs"
+          done
+          [ -e "$RUNNER_TEMP/debs/codexia-bootstrap_${VERSION}_amd64.deb" ]
+          for deb in "$RUNNER_TEMP"/debs/*.deb; do
+            gh attestation verify "$deb" --bundle "$deb.sigstore.json" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/bootstrap-package-release.yml" --source-ref refs/heads/main
+          done
+          rm -f "$RUNNER_TEMP"/debs/*.sigstore.json
+      - name: Sign with the pinned key and build the repository with aptly
+        run: |
+          sudo apt-get install -y --no-install-recommends aptly
+          printf %s "$APT_SIGNING_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback ${APT_SIGNING_PASSPHRASE:+--passphrase "$APT_SIGNING_PASSPHRASE"} --import
+          fpr="$(gpg --batch --with-colons --fingerprint --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')"
+          [ "$fpr" = "$(tr -d ' \n' < deploy/apt/codexia-archive-keyring.fingerprint)" ] || { echo "署名鍵がGit正本の指紋と一致しない"; exit 1; }
+          export APT_SIGNING_FINGERPRINT="$fpr"
+          scripts/deployment/package/build-apt-repo.sh "$RUNNER_TEMP/debs" "$RUNNER_TEMP/repo"
+      - name: Upload to R2 (indexes last)
+        run: |
+          corepack pnpm --filter codexia-frontend-edge install --frozen-lockfile --ignore-scripts
+          cd "$RUNNER_TEMP/repo"
+          put() { corepack pnpm --dir "$GITHUB_WORKSPACE/edge/frontend" exec wrangler r2 object put "$APT_R2_BUCKET/codexia/$1" --file "$PWD/$1" --remote; }
+          find . -type f ! -path './dists/resolute/InRelease' ! -path './dists/resolute/Release' ! -path './dists/resolute/Release.gpg' | sed 's|^\./||' | sort | while read -r f; do put "$f"; done
+          for f in dists/resolute/Release dists/resolute/Release.gpg dists/resolute/InRelease; do put "$f"; done
+      - name: Verify with standard apt against the public URL
+        run: |
+          d="$RUNNER_TEMP/aptcheck"; mkdir -p "$d/state/lists/partial" "$d/cache/archives/partial" "$d/keys"
+          gpg --dearmor < deploy/apt/codexia-archive-keyring.asc > "$d/keys/k.gpg"
+          echo "deb [arch=amd64 signed-by=$d/keys/k.gpg] $APT_BASE_URL/codexia resolute main" > "$d/sources.list"
+          o=(-o Dir::Etc::sourcelist="$d/sources.list" -o Dir::Etc::sourceparts=/dev/null -o Dir::State="$d/state" -o Dir::Cache="$d/cache" -o Dir::State::status=/dev/null -o APT::Architecture=amd64)
+          apt-get "${o[@]}" update
+          (cd "$d" && apt-get "${o[@]}" download codexia-bootstrap)
+          cmp "$d/codexia-bootstrap_${VERSION}_amd64.deb" "$RUNNER_TEMP/debs/codexia-bootstrap_${VERSION}_amd64.deb"
