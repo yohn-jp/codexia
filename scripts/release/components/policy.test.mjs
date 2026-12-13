@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { REQUIRED_VERIFICATION_JOBS } from '../../ci/impact/contract.mjs';
 import {
@@ -166,18 +168,23 @@ test('main release polling stops on terminal exact-source failure without accept
   assert.throws(() => verifiedSourceRun([failed, cancelled], sha));
 });
 
-test('compact main release requires positive reuse certification and the exact skipped family inventory', async () => {
-  const { REUSED_MAIN_SKIPPED_JOBS, REUSED_MAIN_CERT_STEP } = await import('./policy.mjs');
+test('compact main release requires positive reuse certification and the exact skipped family inventory', () => {
+  const { parse } = createRequire(new URL('../../ci/evidence/package.json', import.meta.url))('yaml');
+  const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
+  const { needs, steps } = workflow.jobs.certification;
+  const reuse = steps.find(step => step.run?.includes('/reuse-merged-pr.mjs') && /github\.event_name\s*==\s*'push'/u.test(step.if));
+  const normal = steps.find(step => step.run?.includes('/certification/certify.mjs'));
+  assert.ok(reuse?.name && normal?.name, 'Verify must emit separate compact-main and ordinary certification evidence');
   const jobs = [
     { name: 'plan', status: 'completed', conclusion: 'success' },
-    ...REUSED_MAIN_SKIPPED_JOBS.map(name => ({ name, status: 'completed', conclusion: 'skipped' })),
+    ...needs.filter(job => job !== 'plan').map(job => ({ name: workflow.jobs[job].name, status: 'completed', conclusion: 'skipped' })),
     {
       name: 'certification',
       status: 'completed',
       conclusion: 'success',
       steps: [
-        { name: REUSED_MAIN_CERT_STEP, status: 'completed', conclusion: 'success' },
-        { name: 'Certify every required exact-source matrix element', status: 'completed', conclusion: 'skipped' },
+        { name: reuse.name, status: 'completed', conclusion: 'success' },
+        { name: normal.name, status: 'completed', conclusion: 'skipped' },
       ],
     },
   ];
@@ -220,6 +227,6 @@ test('compact release reader retains the historical matrix-placeholder inventory
   ];
   assert.doesNotThrow(() => assertVerificationJobs(jobs));
   assert.doesNotThrow(() => assertVerificationJobs([...jobs, { name: 'repowise-coverage', status: 'completed', conclusion: 'skipped' }]));
-  const mixed = jobs.map(job => (job.name === 'build-${{ matrix.profile }}' ? { ...job, name: 'profile-core' } : job));
+  const mixed = jobs.map(job => (job.name === `build-\${{ matrix.profile }}` ? { ...job, name: 'profile-core' } : job));
   assert.throws(() => assertVerificationJobs(mixed));
 });

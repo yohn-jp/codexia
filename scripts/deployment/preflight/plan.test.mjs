@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertDeploymentPlanApproval, assertDeploymentPlanBinding, createDeploymentPlan, STATES, selectRoute } from './plan.mjs';
+import { assertDeploymentPlanApproval, assertDeploymentPlanBinding, createDeploymentPlan, selectRoute } from './plan.mjs';
 
 const ready = { M: 'ready', H: 'ready', D: 'compatible', A: 'ready', B: 'compatible', F: 'compatible', T: 'none' };
 const select = (state, intent = 'update', admission = 'allowed') => selectRoute({ ...ready, ...state }, intent, admission);
@@ -47,18 +47,26 @@ test('lifecycle route table preserves absence, recovery and ordinary admission',
 });
 
 test('every combination of observation axes has exactly one route or safe stop', () => {
-  const keys = Object.keys(STATES);
+  // DEPLOYMENT-LIFECYCLE の観測契約と UPDATE-FLOW の保留状態。実装の状態一覧を期待値に使わない。
+  const states = {
+    M: ['unprepared', 'ready', 'unknown'],
+    H: ['absent', 'partial', 'ready', 'drift', 'unknown'],
+    D: ['absent', 'pristine', 'compatible', 'incompatible', 'lost', 'unknown'],
+    A: ['absent', 'pending', 'unprepared', 'ready', 'legacy', 'incompatible', 'recovery', 'unknown'],
+    B: ['absent', 'setup', 'compatible', 'held', 'incompatible', 'fault', 'unknown'],
+    F: ['absent', 'compatible', 'incompatible', 'fault', 'unknown'],
+    T: ['none', 'resume', 'recover', 'held', 'unknown'],
+  };
+  const keys = Object.keys(states);
   const reached = new Set();
-  let count = 0;
   function visit(state, i) {
     if (i < keys.length) {
-      for (const value of STATES[keys[i]]) visit({ ...state, [keys[i]]: value }, i + 1);
+      for (const value of states[keys[i]]) visit({ ...state, [keys[i]]: value }, i + 1);
       return;
     }
     for (const intent of ['install', 'adopt', 'update', 'maintenance', 'restore']) {
       for (const admission of ['allowed', 'denied', 'not-applicable', 'unknown']) {
         const result = selectRoute(state, intent, admission);
-        count++;
         assert.match(result, /^R[0-68]$/u);
         if (state.M !== 'ready' || state.T === 'unknown') assert.equal(result, 'R0');
         else if (state.T === 'held') assert.ok(['R0', 'R8'].includes(result));
@@ -76,10 +84,6 @@ test('every combination of observation axes has exactly one route or safe stop',
     }
   }
   visit({}, 0);
-  assert.equal(
-    count,
-    Object.values(STATES).reduce((n, values) => n * values.length, 20),
-  );
   assert.deepEqual([...reached].sort(), ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R8']);
 });
 
