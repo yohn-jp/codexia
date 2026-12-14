@@ -543,7 +543,10 @@ export async function runLocalBootstrap({ command, deps }) {
       }
       const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
       if (command === 'doctor') {
-        if (!missing.length) ui.next?.('変更内容を確認する: codexia-bootstrap plan（何も変更しない）');
+        if (!missing.length)
+          ui.next?.(
+            '配備の差分を確認する: codexia-bootstrap plan（配備資源は変更せず、承認した場合だけ観測用の一時トークンを発行し、終了時に失効）',
+          );
         return environmentExit(checks);
       }
       if (missing.length) {
