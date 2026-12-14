@@ -223,19 +223,12 @@ jobs:
     needs: source
     if: always() && (github.event_name == 'pull_request' || (needs.source.result == 'success' && needs.source.outputs.affected == 'true'))
     runs-on: ubuntu-24.04
-    container:
-      image: mcr.microsoft.com/playwright@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-    env:
-      # Read-only checkout is mounted from the host with a different UID.
-      # Trust only this exact checkout for Git calls launched by build scripts.
-      GIT_CONFIG_COUNT: '1'
-      GIT_CONFIG_KEY_0: safe.directory
-      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
     timeout-minutes: 30
     permissions:
       contents: read
       actions: read
       pull-requests: read
+      packages: read
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
@@ -277,14 +270,17 @@ jobs:
         run: corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Validate Wrangler assets-only bundle
         run: edge/frontend/node_modules/.bin/wrangler deploy --dry-run --config edge/frontend/wrangler.jsonc --outdir "$RUNNER_TEMP/codexia-frontend-worker"
-      - name: Confirm preinstalled Chromium runtime
-        run: |
-          test -d /ms-playwright
-          node -e 'const {chromium}=require("@playwright/test"); chromium.launch({headless:true}).then(async b=>{await b.close()}).catch(e=>{console.error(e);process.exitCode=1})'
+      - name: Verify and mount read-only Chromium SquashFS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/browser/squashfs.sh mount
       - name: Exercise actual static asset server and browser entrypoints
         run: node edge/frontend/test/static-smoke.mjs
       - name: Exercise OAuth authorization from static browser shells
         run: node edge/frontend/test/oauth-static-smoke.mjs
+      - name: Unmount Chromium SquashFS
+        if: always()
+        run: bash scripts/ci/browser/squashfs.sh unmount
       - name: Identify immutable frontend artifact for this producer attempt
         id: producer
         env:
