@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { get as httpGet, request as httpRequest } from 'node:http';
+import { createServer as createHttpServer, get as httpGet, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { after, afterEach, beforeEach, describe, it } from 'node:test';
@@ -27,7 +27,7 @@ import { Pool } from 'pg';
 import { httpContract } from './http-contract.js';
 import { JobHistoryError, JobHistoryStore, type WorkerJobLifecycle } from './job-history-store.js';
 import type { createOAuthMcpAuthenticator } from './oauth-mcp.js';
-import { type ApiServerOptions, createServer } from './server.js';
+import { type ApiServerOptions, createServer, start } from './server.js';
 
 const ACCESS_TOKEN = 'test-access-token-which-is-longer-than-32-characters';
 const SNAPSHOT: SnapshotId = { projectId: 'project-1', projectVersion: 1 };
@@ -1090,6 +1090,47 @@ describe('Codexia HTTP boundary', () => {
       assert.equal((await fetch(`${api.base}/api/health`)).status, 200);
       await api.close();
       assert.equal(closedPools, apiOwned ? 1 : 0, 'Only a pool owned by the API lifecycle is released');
+    }
+  });
+
+  it('releases an API-owned pool when the listener cannot bind', async t => {
+    const listener = createHttpServer();
+    await new Promise<void>((resolveListen, reject) => {
+      listener.once('error', reject);
+      listener.listen(0, '127.0.0.1', resolveListen);
+    });
+    t.after(() => new Promise<void>(resolveClose => listener.close(() => resolveClose())));
+    const address = listener.address();
+    assert.ok(address && typeof address !== 'string');
+    const store = makeStore();
+    let closed = 0;
+    const betterAuth = {
+      pool: {
+        end: async () => {
+          closed += 1;
+        },
+      },
+    } as unknown as NonNullable<ApiServerOptions['betterAuth']>;
+    const { HOST, PORT } = process.env;
+    process.env.HOST = '127.0.0.1';
+    process.env.PORT = String(address.port);
+    try {
+      await assert.rejects(
+        start({
+          store,
+          persistence: admissionPersistence(store),
+          hostDatabase: await testHostDatabase(),
+          betterAuth,
+          closeBetterAuthOnShutdown: true,
+        }),
+        { code: 'EADDRINUSE' },
+      );
+      assert.equal(closed, 1);
+    } finally {
+      if (HOST === undefined) delete process.env.HOST;
+      else process.env.HOST = HOST;
+      if (PORT === undefined) delete process.env.PORT;
+      else process.env.PORT = PORT;
     }
   });
 
