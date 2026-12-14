@@ -155,12 +155,11 @@ export type AuthoringEvent =
   | { type: 'save-failure-reported'; identity: PersistenceSaveIdentity; message: string };
 
 /**
- * What a revalidation of the open document observed. `head-moved` means the head differs and the open text rests on
- * nothing unsent, so the caller reads the document again; `conflict` is already held for the comparison view.
+ * Revalidating clean text can open the observed head; a conflict is held for the comparison view.
  */
 export type RevalidateDocumentResult =
   | { kind: 'unchanged' }
-  | { kind: 'head-moved' }
+  | { kind: 'opened' }
   | { kind: 'conflict' }
   | { kind: 'unsettled' }
   | { kind: 'dropped' }
@@ -725,7 +724,11 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
    * synchronous step that confirms the transition grant. A result of an older selection, an older read, an older
    * document session or a blocked session is never applied.
    */
-  async function openDocument(command: OpenDocumentCommand, options: { isProjectCurrent(): boolean }): Promise<OpenDocumentResult> {
+  async function openDocument(
+    command: OpenDocumentCommand,
+    options: { isProjectCurrent(): boolean; signal?: AbortSignal },
+    observed?: AuthoringDocumentRead,
+  ): Promise<OpenDocumentResult> {
     const currentJournal = journal;
     const { projectId, documentId } = command;
     if (disposed || isBlocked() || !currentJournal || !documentId) return { kind: 'dropped', blocked: null };
@@ -737,7 +740,9 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     const isCurrent = () =>
       !disposed &&
       !isBlocked() &&
+      !options.signal?.aborted &&
       options.isProjectCurrent() &&
+      journal === currentJournal &&
       epoch === sessionEpoch &&
       intent === selectionIntent &&
       readSequence === documentRead;
@@ -747,17 +752,22 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     try {
       // The head and the recovery record are read together. Both can change while this selection waits for the
       // source's protection, so they are read again before they are applied.
+      const toTarget = (read: AuthoringDocumentRead, draft: PersistenceDraftEntry | undefined) => {
+        if (!isCurrent()) return null;
+        if (!read.revision) throw new Error('この文書にRevisionがありません。');
+        assertDocumentHead(read, projectId, documentId);
+        return { read, revision: read.revision, draft };
+      };
       const readTarget = async () => {
-        const [next, nextDraft] = await Promise.all([
-          input.readDocument(projectId, documentId),
+        const [read, draft] = await Promise.all([
+          input.readDocument(projectId, documentId, options.signal),
           currentJournal.getPersistenceDraft(projectId, documentId, authorScope),
         ]);
-        if (!isCurrent()) return null;
-        if (!next.revision) throw new Error('この文書にRevisionがありません。');
-        assertDocumentHead(next, projectId, documentId);
-        return { read: next, revision: next.revision, draft: nextDraft };
+        return toTarget(read, draft);
       };
-      const target = await readTarget();
+      const target = observed
+        ? toTarget(observed, await currentJournal.getPersistenceDraft(projectId, documentId, authorScope))
+        : await readTarget();
       if (!target) return { kind: 'dropped', blocked: null };
       // Everything in `apply` runs synchronously: it is the step that applies the document.
       const apply = (ready: typeof target): true => {
@@ -795,7 +805,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
           if (!source || source.document.id !== documentId) return true;
           const current = session;
           return Boolean(
-            current && !readProjection().dirty && current.generation === source.generation && current.revision.id === source.revision.id,
+            current &&
+              (observed ? readProjection().settled : !readProjection().dirty) &&
+              current.generation === source.generation &&
+              current.revision.id === source.revision.id,
           );
         },
         readDraft: () => currentJournal.getPersistenceDraft(projectId, documentId, authorScope),
@@ -813,21 +826,27 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   }
 
   /**
-   * Reads the head of the open document again and decides what the observation means. Whether a moved head conflicts
-   * with unsent text, is our own save's receipt or is a plain refresh is the machine's answer; the caller acts on the
-   * result (`head-moved` asks it to read the document again). A superseded selection, session or signal drops it.
+   * The machine classifies the observed head without waiting for the journal. Only applying a changed head to a
+   * settled session needs recovery reconciliation, using the document already read.
    */
-  async function revalidateOpenDocument(signal: AbortSignal): Promise<RevalidateDocumentResult> {
+  async function revalidateOpenDocument(signal: AbortSignal, isProjectCurrent = () => true): Promise<RevalidateDocumentResult> {
     const captured = session;
+    const currentJournal = journal;
     if (disposed || isBlocked() || pendingSelection !== undefined || !captured) return { kind: 'dropped' };
     const guard = capture();
     const intent = selectionIntent;
+    const readSequence = documentRead;
     const isCurrent = () =>
-      !signal.aborted && guard.isCurrent() && intent === selectionIntent && session?.revision.id === captured.revision.id;
+      !signal.aborted &&
+      isProjectCurrent() &&
+      guard.isCurrent() &&
+      journal === currentJournal &&
+      intent === selectionIntent &&
+      session?.revision.id === captured.revision.id;
     const identity = { projectId: captured.document.projectId, documentId: captured.document.id };
     try {
       const read = await input.readDocument(identity.projectId, identity.documentId, signal);
-      if (isBlocked() || !isCurrent() || !read.revision) return { kind: 'dropped' };
+      if (isBlocked() || !isCurrent() || readSequence !== documentRead || !read.revision) return { kind: 'dropped' };
       assertDocumentHead(read, identity.projectId, identity.documentId);
       const latest = session;
       if (!latest || latest.document.id !== identity.documentId) return { kind: 'dropped' };
@@ -841,10 +860,21 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         holdRemoteHead(read.revision, read.document);
         return { kind: 'conflict' };
       }
-      return answer.settled ? { kind: 'head-moved' } : { kind: 'unsettled' };
+      if (!answer.settled) return { kind: 'unsettled' };
+      const result = await openDocument(identity, { isProjectCurrent: isCurrent, signal }, read);
+      return result.kind === 'dropped' ? { kind: 'dropped' } : result;
     } catch (error) {
-      return isCurrent() ? { kind: 'failed', error } : { kind: 'dropped' };
+      return isCurrent() && readSequence === documentRead ? { kind: 'failed', error } : { kind: 'dropped' };
     }
+  }
+
+  function syncDocument(
+    target: PersistenceSaveIdentity,
+    options: { isProjectCurrent(): boolean; signal: AbortSignal },
+  ): Promise<RevalidateDocumentResult | OpenDocumentResult> {
+    return sameDocument(session, target.projectId, target.documentId)
+      ? revalidateOpenDocument(options.signal, options.isProjectCurrent)
+      : openDocument(target, options);
   }
 
   /** An explicit selection. The newest one owns the protection of the source and the read of the target. */
@@ -1247,8 +1277,9 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     confirmTransition,
     protectionOutcome,
     beginSelection,
-    openDocument,
+    openDocument: (command: OpenDocumentCommand, options: { isProjectCurrent(): boolean }) => openDocument(command, options),
     revalidateOpenDocument,
+    syncDocument,
     selectDocument,
     transitionTo,
     restoreRevision,
