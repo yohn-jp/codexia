@@ -8,8 +8,8 @@ import { actionsRepository, matchesRunRepository } from '../../github/repository
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
-import { parseFrontendArtifactName } from '../../shared/frontend-artifact-name.mjs';
 import { selectExactMainVerifyRun } from '../../verification/artifacts/frontend.mjs';
+import { parseFrontendArtifactName } from '../../verification/artifacts/frontend-artifact-name.mjs';
 
 const positive = value => Number.isSafeInteger(value) && value > 0;
 

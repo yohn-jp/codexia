@@ -24,7 +24,7 @@ import { compareComponentVersions, readComponentVersion } from '../../release/co
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { readApiEpoch } from '../../shared/api-epoch.mjs';
-import { frontendArtifactName, parseFrontendArtifactName } from '../../shared/frontend-artifact-name.mjs';
+import { frontendArtifactName, parseFrontendArtifactName } from './frontend-artifact-name.mjs';
 
 const shaPattern = /^[a-f0-9]{40}$/u;
 const digestPattern = /^[a-f0-9]{64}$/u;

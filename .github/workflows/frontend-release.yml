@@ -302,7 +302,7 @@ jobs:
             echo "artifact-name=codexia-frontend-pr-$CODEXIA_PR_NUMBER-$GITHUB_RUN_ID-$CODEXIA_PRODUCER_SHA-attempt-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           else
             artifact_name=$(node --input-type=module -e '
-              import { frontendArtifactName } from "./scripts/shared/frontend-artifact-name.mjs";
+              import { frontendArtifactName } from "./scripts/verification/artifacts/frontend-artifact-name.mjs";
               console.log(frontendArtifactName(process.env.CODEXIA_SOURCE_SHA, process.env.GITHUB_RUN_ATTEMPT));
             ')
             echo "artifact-name=$artifact_name" >> "$GITHUB_OUTPUT"

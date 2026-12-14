@@ -9,7 +9,7 @@ import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
-import { parseFrontendArtifactName } from '../../shared/frontend-artifact-name.mjs';
+import { parseFrontendArtifactName } from '../../verification/artifacts/frontend-artifact-name.mjs';
 import { componentReleaseAffected } from '../components/impact.mjs';
 
 /**
