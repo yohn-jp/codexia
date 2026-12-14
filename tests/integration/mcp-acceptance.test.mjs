@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from '../../packages/api/dist/server.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
@@ -321,8 +322,10 @@ async function closeMcpClient(connection) {
   await connection.transport.close().catch(() => undefined);
 }
 
-function delay(milliseconds) {
-  return new Promise(resolveDelay => setTimeout(resolveDelay, milliseconds));
+async function withDeadline(request, milliseconds, message) {
+  const { promise, reject } = Promise.withResolvers();
+  using _timer = setTimeout(() => reject(new Error(message)), milliseconds);
+  return await Promise.race([request, promise]);
 }
 
 test('direct-root Story scenes keep PostgreSQL positions and context through Actions and MCP', {
@@ -1245,14 +1248,14 @@ async function verifyCancellation(connection, host, projectId, label) {
   );
   await waitUntil(() => host.runtime.status('nlp').activeJobs > 0, 20_000, `${label} never reached the real NLP worker`);
   controller.abort(new Error('P08 integration cancellation'));
-  const completed = await Promise.race([
+  const completed = await withDeadline(
     request.then(
       result => ({ result }),
       error => ({ error }),
     ),
-    delay(15_000).then(() => ({ timeout: true })),
-  ]);
-  assert.equal('timeout' in completed, false, `${label} cancellation did not settle the MCP request`);
+    15_000,
+    `${label} cancellation did not settle the MCP request`,
+  );
   assert.ok('error' in completed || completed.result.isError === true, `${label} cancellation returned a successful result`);
   await waitUntil(() => host.runtime.status('nlp').activeJobs === 0, 15_000, `${label} cancellation did not stop the real worker job`);
 }
@@ -1267,19 +1270,8 @@ async function verifyHttpDrain(connection, host, projectId) {
     error => ({ error }),
   );
   await waitUntil(() => host.runtime.status('nlp').activeJobs > 0, 20_000, 'HTTP drain case never reached the real NLP worker');
-  const close = host.close();
-  await Promise.race([
-    close,
-    delay(15_000).then(() => {
-      throw new Error('host shutdown did not drain the in-flight MCP request');
-    }),
-  ]);
-  const outcome = await Promise.race([
-    requestOutcome,
-    delay(15_000).then(() => {
-      throw new Error('host shutdown did not settle the in-flight HTTP MCP request');
-    }),
-  ]);
+  await withDeadline(host.close(), 15_000, 'host shutdown did not drain the in-flight MCP request');
+  const outcome = await withDeadline(requestOutcome, 15_000, 'host shutdown did not settle the in-flight HTTP MCP request');
   assert.ok('error' in outcome || outcome.result.isError === true, 'shutdown must not return a successful in-flight result');
   assert.equal(host.runtime.status('nlp').activeJobs, 0, 'shutdown must leave no real worker jobs active');
 }
@@ -1855,8 +1847,7 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
         error => ({ error }),
       );
     await waitUntil(() => host.runtime.status('nlp').activeJobs > 0, 20_000, `${label} timeout case never reached the real NLP worker`);
-    const outcome = await Promise.race([timedOut, delay(20_000).then(() => ({ hung: true }))]);
-    assert.equal('hung' in outcome, false, `${label} request timeout did not settle`);
+    const outcome = await withDeadline(timedOut, 20_000, `${label} request timeout did not settle`);
     assert.ok('error' in outcome, `${label} request timeout must reject, got ${JSON.stringify(outcome.result?.structuredContent)}`);
     assert.equal(
       outcome.error?.code,
