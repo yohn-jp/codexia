@@ -18,7 +18,6 @@ export interface ServerLifecycle {
   closed: boolean;
   startupReadyObserved: boolean;
   startupRequestObserved: boolean;
-  startupFastifyObserved: boolean;
   startupReadinessEntered: boolean;
 }
 
@@ -30,7 +29,6 @@ export function createServerLifecycle(): ServerLifecycle {
     closed: false,
     startupReadyObserved: false,
     startupRequestObserved: false,
-    startupFastifyObserved: false,
     startupReadinessEntered: false,
   };
 }

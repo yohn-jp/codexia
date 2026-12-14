@@ -1,5 +1,6 @@
 import { ApiError, type ApiResponseGuard, readApiResponse } from './api-error';
 import { apiRequestUrl } from './api-request-url';
+import { observePageDeparture } from './browser/pageDeparture';
 
 export type ApiTransportAuth = 'api' | 'same-origin' | 'anonymous';
 
@@ -29,19 +30,7 @@ function resumeDocument(): void {
   documentLifecycle += 1;
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener(
-    'beforeunload',
-    event => {
-      queueMicrotask(() => {
-        if (!event.defaultPrevented) markDocumentDeparting();
-      });
-    },
-    { capture: true },
-  );
-  window.addEventListener('pagehide', markDocumentDeparting, { capture: true });
-  window.addEventListener('pageshow', resumeDocument, { capture: true });
-}
+if (typeof window !== 'undefined') observePageDeparture(markDocumentDeparting, resumeDocument, true);
 
 /** An API request was answered 401: the session or token the request carried is no longer accepted. */
 export interface ApiAuthenticationLoss {

@@ -1015,6 +1015,7 @@ async function heldJournal(cfg) {
       v.backupRunId === held.backupRunId &&
       v.schemaChange.from === held.from &&
       v.schemaChange.target === held.target &&
+      v.schemaChange.image === cfg.image &&
       // The residual plan starts at the receipt the database carries now: still the prior release, or already the target.
       [held.from, held.target].includes(cfg.schemaChange.from) &&
       cfg.schemaChange.target === held.target &&

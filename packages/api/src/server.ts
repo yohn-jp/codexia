@@ -151,6 +151,46 @@ function resolveDataPath(child: string): string {
 }
 
 export function createServer(options: ApiServerOptions, profileStartup = false, history?: JobHistoryStore): Server {
+  return createApiServer(options, profileStartup, history).server;
+}
+
+type ApiOwnedResources = Pick<
+  ApiServerOptions,
+  'backupConsole' | 'betterAuth' | 'closeBetterAuthOnShutdown' | 'persistence' | 'hostDatabase' | 'closePersistenceOnShutdown'
+>;
+
+function createApiResourceCleanup(resourceOptions: () => Partial<ApiOwnedResources>): () => Promise<void> {
+  let closing: Promise<void> | undefined;
+  return () => {
+    closing ??= Promise.resolve().then(async () => {
+      const options = resourceOptions();
+      const closed = await Promise.allSettled([
+        (async () => {
+          if (options.backupConsole?.closeStoreOnShutdown) await options.backupConsole.store.close();
+        })(),
+        (async () => {
+          if (options.closeBetterAuthOnShutdown) await options.betterAuth?.pool.end();
+        })(),
+        (async () => {
+          if (options.closePersistenceOnShutdown) await options.persistence?.close();
+        })(),
+        (async () => {
+          if (options.closePersistenceOnShutdown) await options.hostDatabase?.end();
+        })(),
+      ]);
+      const failure = closed.find(outcome => outcome.status === 'rejected');
+      if (failure) throw failure.reason;
+    });
+    return closing;
+  };
+}
+
+function createApiServer(
+  options: ApiServerOptions,
+  profileStartup: boolean,
+  history?: JobHistoryStore,
+  closeOwnedResources = createApiResourceCleanup(() => options),
+) {
   if (!options.persistence) throw new Error('PostgreSQL persistence is required for Codexia authoring');
   if (!options.betterAuth) throw new Error('Standalone authentication requires Better Auth');
   if (
@@ -286,14 +326,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     try {
       if (!lifecycle.closed) await shutdownRuntime();
     } finally {
-      try {
-        if (options.closeBetterAuthOnShutdown) await options.betterAuth?.pool.end();
-      } finally {
-        if (options.closePersistenceOnShutdown) {
-          await options.persistence?.close();
-          await options.hostDatabase?.end();
-        }
-      }
+      await closeOwnedResources();
     }
   });
   const buildCoreActions = createCoreActionBuilder({ store: options.store, persistence: options.persistence, access });
@@ -679,10 +712,6 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
   }
 
   registerBackupConsole(app, options.betterAuth, options.backupConsole, () => lifecycle.shuttingDown);
-  if (options.backupConsole?.closeStoreOnShutdown) {
-    const backupStore = options.backupConsole.store;
-    app.addHook('onClose', () => backupStore.close());
-  }
 
   app.register(async auth => {
     if (!options.betterAuth) return;
@@ -759,21 +788,19 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     throw httpFailure(404, 'NOT_FOUND', 'Route not found');
   });
 
-  // Keep the historical synchronous Node server factory while routing every request through Fastify.
+  // Node Server consumers may listen immediately. Each server has one Fastify boot,
+  // and production awaits it before binding the socket.
+  const ready = Promise.resolve(app.ready()).then(() => {
+    if (profileStartup) startupMark('fastify_ready');
+  });
+  // The synchronous factory cannot await startup; retain the original error for its requests.
+  void ready.catch(() => undefined);
   const server = createHttpServer((request, response) => {
     if (profileStartup && !lifecycle.startupRequestObserved) {
       lifecycle.startupRequestObserved = true;
       startupMark('first_request');
     }
-    void Promise.resolve(app.ready())
-      .then(() => {
-        if (profileStartup && !lifecycle.startupFastifyObserved) {
-          lifecycle.startupFastifyObserved = true;
-          startupMark('fastify_ready');
-        }
-        app.routing(request, response);
-      })
-      .catch((error: unknown) => sendError(response, error));
+    void ready.then(() => app.routing(request, response)).catch((error: unknown) => sendError(response, error));
   });
   installDrainingClose(server, {
     app,
@@ -783,7 +810,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     shutdownRuntime,
   });
   Object.defineProperty(server, 'codexia', { value: { fastify: app, runtime, profile }, enumerable: false });
-  return server;
+  return { server, ready };
 }
 
 function parsePositivePort(value: string | undefined): number {
@@ -896,6 +923,13 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
   startupMark('auth_runtime_created');
   let persistenceOptions: Awaited<ReturnType<typeof postgresPersistenceOptions>> | undefined;
   let backupConsole: BackupConsoleOptions | undefined;
+  // Startup fallback and Fastify shutdown share one cleanup, even when boot fails partway.
+  const closeOwnedResources = createApiResourceCleanup(() => ({
+    betterAuth,
+    closeBetterAuthOnShutdown: true,
+    ...persistenceOptions,
+    ...(backupConsole ? { backupConsole } : {}),
+  }));
   try {
     await verifyAuthSchema(betterAuth.pool);
     startupMark('auth_schema_verified');
@@ -973,11 +1007,10 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
         profile,
       },
       true,
+      closeOwnedResources,
     );
   } catch (error) {
-    await backupConsole?.store.close().catch(() => undefined);
-    await persistenceOptions?.persistence?.close().catch(() => undefined);
-    await betterAuth.pool.end().catch(() => undefined);
+    await closeOwnedResources().catch(() => undefined);
     throw error;
   }
 }
@@ -1073,24 +1106,30 @@ async function loadProfileRuntimeOptions(profile: string): Promise<Omit<ModuleRu
   };
 }
 
-async function startServer(options: ApiServerOptions, profileStartup = false): Promise<Server> {
+async function startServer(options: ApiServerOptions, profileStartup = false, closeOwnedResources?: () => Promise<void>): Promise<Server> {
   if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
   // The server keeps this store: its recovery also measured the retained records, so no lifecycle listener ever waits for that.
   const history = new JobHistoryStore(options.hostDatabase);
   await history.recoverInterrupted();
   if (profileStartup) startupMark('history_verified');
-  const server = createServer(options, profileStartup, history);
-  if (profileStartup) startupMark('server_created');
   const host = process.env.HOST ?? '127.0.0.1';
   const port = parsePositivePort(process.env.PORT);
-  await new Promise<void>((resolveListen, reject) => {
-    const onError = (error: Error): void => reject(error);
-    server.once('error', onError);
-    server.listen(port, host, () => {
-      server.off('error', onError);
-      resolveListen();
+  const { server, ready } = createApiServer(options, profileStartup, history, closeOwnedResources);
+  if (profileStartup) startupMark('server_created');
+  try {
+    await ready;
+    await new Promise<void>((resolveListen, reject) => {
+      const onError = (error: Error): void => reject(error);
+      server.once('error', onError);
+      server.listen(port, host, () => {
+        server.off('error', onError);
+        resolveListen();
+      });
     });
-  });
+  } catch (error) {
+    await new Promise<void>(resolveClose => server.close(() => resolveClose()));
+    throw error;
+  }
   if (profileStartup) startupMark('listening');
   console.info(`Codexia is listening on http://${host}:${port}`);
   return server;

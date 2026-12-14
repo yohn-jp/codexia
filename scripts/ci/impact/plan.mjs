@@ -253,6 +253,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/release/frontend/initial-publication.test.mjs',
   'scripts/verification/infrastructure/identity-probe-client.mjs',
   'scripts/verification/artifacts/frontend.mjs',
+  'scripts/verification/artifacts/frontend-artifact-name.mjs',
   'scripts/deployment/preflight/evidence-digest.mjs',
   'scripts/deployment/preflight/preservation.mjs',
   'scripts/deployment/preflight/plan.mjs',

@@ -1,42 +1,26 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
+import { startWrangler } from '../frontend/test/wrangler-smoke.mjs';
 
 const sha = process.env.SOURCE_SHA;
 assert.match(sha ?? '', /^[a-f0-9]{40}$/u);
 const evidence = path.resolve(process.env.PRODUCT_SITE_EVIDENCE ?? 'test-results/product-site');
 await mkdir(evidence, { recursive: true });
-const base = 'http://127.0.0.1:18766';
+const port = 18766;
+const base = `http://127.0.0.1:${port}`;
 const site = `${base}/codexia/`;
-const child = spawn(
-  'edge/frontend/node_modules/.bin/wrangler',
-  ['dev', '--config', 'edge/product-site/wrangler.jsonc', '--local', '--ip', '127.0.0.1', '--port', '18766'],
-  { stdio: 'inherit' },
-);
-let launchError;
-child.on('error', error => {
-  launchError = error;
-});
 const results = [];
 let browser;
 
 try {
-  const deadline = Date.now() + 60000;
-  let ready = false;
-  while (Date.now() < deadline) {
-    if (launchError) throw launchError;
-    if (child.exitCode !== null) throw new Error(`Wrangler exited before readiness: ${child.exitCode}`);
-    const response = await fetch(site, { signal: AbortSignal.timeout(1000) }).catch(() => null);
-    if (response?.ok) {
-      ready = true;
-      break;
-    }
-    await delay(200);
-  }
-  assert.ok(ready, 'Wrangler did not become ready');
+  await using _wrangler = await startWrangler({
+    config: 'edge/product-site/wrangler.jsonc',
+    port,
+    readyURL: site,
+    timeout: 60000,
+  });
   const response = await fetch(site, { redirect: 'manual' });
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-security-policy') ?? '', /script-src 'self'/u);
@@ -148,8 +132,10 @@ try {
     await noJs.close();
   }
 } finally {
-  await writeFile(path.join(evidence, 'report.json'), `${JSON.stringify({ sha, results }, null, 2)}\n`);
-  if (browser) await browser.close();
-  child.kill('SIGTERM');
+  try {
+    await writeFile(path.join(evidence, 'report.json'), `${JSON.stringify({ sha, results }, null, 2)}\n`);
+  } finally {
+    if (browser) await browser.close();
+  }
 }
 console.log('Product site: exact source, static delivery, desktop/mobile/reduced-motion/touch and no-JS assertions passed.');

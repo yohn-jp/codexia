@@ -488,12 +488,14 @@ def observe_transaction(state_dir):
             require(data["phase"] == "pending" and data["hadUnit"] and isinstance(change, dict)
                     and re.fullmatch(r"sha256:" + RAW_HASH, change.get("from", ""))
                     and re.fullmatch(r"sha256:" + RAW_HASH, change.get("target", ""))
+                    and re.fullmatch(full_image_pattern(), change.get("image", ""))
                     and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", "")))
             snapshot = private_text(state_dir / "rollback-api.container").splitlines()
             images = [line[len("Image="):] for line in snapshot if line.startswith("Image=")]
             require(len(images) == 1 and re.fullmatch(full_image_pattern(), images[0]))
             result["schemaChange"] = {"from": change["from"], "target": change["target"],
-                                      "priorImage": images[0], "backupRunId": data["backupRunId"]}
+                                      "image": change["image"], "priorImage": images[0],
+                                      "backupRunId": data["backupRunId"]}
         return result
     # An orphan temporary journal is not proof of a clean slot. Rollback copies left by an interruption around the
     # journal are only classified and cleared by the lifecycle under the host lock, and only for an existing release;

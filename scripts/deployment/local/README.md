@@ -40,7 +40,7 @@ sudo codexia-bootstrap run
 
 ## 2. 起動条件だけを確認する（任意）
 
-導入後は、読取り専用の `doctor` と、構成を変更しない `plan` を単独で実行できます。
+`sudo codexia-bootstrap run` でサービスアカウントと起動前提を準備した後は、読取り専用の `doctor` と、配備資源を変更しない `plan` を任意に実行できます。新規VMで `run` より先に実行する必要はありません。
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap doctor

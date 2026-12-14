@@ -172,8 +172,15 @@ function currentPlan({ deps, release, observed, intent, window, createPlan }) {
   });
 }
 
-/** `install` until a Backend runs; an update afterwards. Recovery, adoption and restore are not routes of this entry point. */
-const intentOf = observed => (observed.host?.backend?.state === 'running' ? 'update' : 'install');
+/** Use update for a running Backend or a matching pending schema resumption; other recovery and adoption are separate. */
+const intentOf = ({ host }) =>
+  host?.backend?.state === 'running' ||
+  (host?.backend?.state === 'held' &&
+    host.transaction?.phase === 'pending' &&
+    host.transaction.schemaChange?.priorImage === host.backend.priorImage &&
+    Boolean(host.backend.priorImage))
+    ? 'update'
+    : 'install';
 
 // R5 and R6 approvals expire (the lifecycle contract's approval period); R4 and R8 are not given a window here.
 const WINDOW_FILES = Object.freeze({ R5: 'r5-approval-window.json', R6: 'r6-approval-window.json' });
@@ -219,12 +226,20 @@ function windowFor(route, deps, { persist }) {
 function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags, ownerRecipient }) {
   const shape = ROUTES[shapeKey(plan)];
   const host = observed.host;
+  // A held writer is deliberately stopped. The reviewed plan already bound
+  // the journal's prior image to its separately signed Release.
+  const installed =
+    shape.mode === 'update'
+      ? host.backend.state === 'held'
+        ? { image: host.backend.priorImage, identity: deps.priorBackend.identity }
+        : { image: host.backend.writer.image, identity: host.backend.writer.identity }
+      : null;
   const admission = {
     ...release.admission,
     mode: shape.mode,
     target: deps.target,
     schemaChangeApproved: Boolean(host.database?.schemaPlan),
-    ...(shape.mode === 'update' ? { installed: { image: host.backend.writer.image, identity: host.backend.writer.identity } } : {}),
+    ...(installed ? { installed } : {}),
     ...(shape.mode === 'bootstrap' ? {} : { deployedUiEpoch: observed.edge.frontend?.apiEpoch }),
   };
   return {
@@ -242,7 +257,7 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
     changes: shape.changes,
     approvals: [],
     ...(shape.bootstrapMode === 'owner-setup' ? { ownerSetup: { ageRecipient: ownerRecipient } } : {}),
-    previousRelease: shape.mode === 'update' ? host.backend.writer.image : null,
+    previousRelease: installed?.image ?? null,
     stateDirectory: deps.stateDirectory,
   };
 }
@@ -543,7 +558,10 @@ export async function runLocalBootstrap({ command, deps }) {
       }
       const missing = checks.filter(check => check.status !== 'OK' && check.status !== 'PENDING');
       if (command === 'doctor') {
-        if (!missing.length) ui.next?.('変更内容を確認する: codexia-bootstrap plan（何も変更しない）');
+        if (!missing.length)
+          ui.next?.(
+            '配備の差分を確認する: codexia-bootstrap plan（配備資源は変更せず、承認した場合だけ観測用の一時トークンを発行し、終了時に失効）',
+          );
         return environmentExit(checks);
       }
       if (missing.length) {

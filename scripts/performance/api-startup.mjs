@@ -16,9 +16,9 @@ export const phases = [
   'projections_verified',
   'history_verified',
   'server_created',
+  'fastify_ready',
   'listening',
   'first_request',
-  'fastify_ready',
   'readiness_entered',
   'first_ready',
 ];
