@@ -9,6 +9,7 @@ import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { parseFrontendArtifactName } from '../../shared/frontend-artifact-name.mjs';
 import { componentReleaseAffected } from '../components/impact.mjs';
 
 /**
@@ -34,7 +35,6 @@ const SHA1 = /^[a-f0-9]{40}$/u;
 const BACKEND_WORKFLOW = '.github/workflows/backend-release.yml';
 const FRONTEND_WORKFLOW = '.github/workflows/frontend-release.yml';
 const VERIFY_WORKFLOW = '.github/workflows/verify.yml';
-const FRONTEND_ARTIFACT = sha => new RegExp(`^codexia-frontend-${sha}-attempt-([1-9][0-9]{0,5})$`, 'u');
 
 // Keep only first-parent commits at or after the last input change for each component.
 function componentSourceRanges(main, git) {
@@ -112,7 +112,6 @@ async function findBackendPublisher({ github, source, context, override }) {
 
 /** The unexpired Frontend artifact of a successful frontend-release.yml build at the Frontend source. */
 async function findFrontendArtifact({ github, source, context, override }) {
-  const pattern = FRONTEND_ARTIFACT(source);
   for (const run of (await github.runs('frontend-release.yml', source)).sort(newestFirst)) {
     if (
       run.path !== FRONTEND_WORKFLOW ||
@@ -127,9 +126,10 @@ async function findFrontendArtifact({ github, source, context, override }) {
     const build = (await github.jobs(run.id)).filter(job => job?.name === 'Build and verify UI assets');
     if (build.length !== 1 || build[0].conclusion !== 'success') continue;
     for (const artifact of (await github.artifacts(run.id)).sort(newestFirst)) {
-      const match = pattern.exec(artifact.name ?? '');
+      const identity = parseFrontendArtifactName(artifact.name);
       if (
-        !match ||
+        identity?.sourceSha !== source ||
+        identity.attempt > 999_999 ||
         (override !== undefined && artifact.id !== override) ||
         artifact.expired !== false ||
         !/^sha256:[a-f0-9]{64}$/u.test(artifact.digest ?? '') ||
@@ -142,7 +142,7 @@ async function findFrontendArtifact({ github, source, context, override }) {
       } catch {
         continue;
       }
-      return { run, artifact, attempt: Number(match[1]) };
+      return { run, artifact, attempt: identity.attempt };
     }
   }
   return null;

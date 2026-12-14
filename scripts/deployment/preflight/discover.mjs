@@ -8,6 +8,7 @@ import { actionsRepository, matchesRunRepository } from '../../github/repository
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
+import { parseFrontendArtifactName } from '../../shared/frontend-artifact-name.mjs';
 import { selectExactMainVerifyRun } from '../../verification/artifacts/frontend.mjs';
 
 const positive = value => Number.isSafeInteger(value) && value > 0;
@@ -48,13 +49,14 @@ export async function discoverPublication(
         assert.equal(producer.conclusion, 'success');
         assert.ok(positive(producer.run_attempt));
         const archives = inventory.flatMap(item => {
-          const match = /^codexia-frontend-([a-f0-9]{40})-attempt-([1-9][0-9]*)$/u.exec(item.name ?? '');
-          if (!match || Number(match[2]) !== producer.run_attempt) return [];
+          const identity = parseFrontendArtifactName(item.name);
+          if (identity?.attempt !== producer.run_attempt) return [];
+          const { sourceSha } = identity;
           // Both revisions must be on the trusted main first-parent chain,
           // with no intervening component change or conflicting producer.
-          const sourceIndex = history.indexOf(match[1]);
-          if (sourceIndex < dispatchIndex || !currentSource(component, match[1], main)) return [];
-          return [{ archive: item, sourceSha: match[1] }];
+          const sourceIndex = history.indexOf(sourceSha);
+          if (sourceIndex < dispatchIndex || !currentSource(component, sourceSha, main)) return [];
+          return [{ archive: item, sourceSha }];
         });
         assert.equal(archives.length, 1, 'Missing or ambiguous certified UI archive');
         const { archive, sourceSha } = archives[0];
