@@ -81,8 +81,11 @@ test('PostgreSQL document list honors the requested project version', async t =>
     [document.id],
   );
 
-  const invalid = await fetch(`${documentsUrl}?projectVersion=0`, { headers: ownerHeaders });
-  assert.equal(invalid.status, 400);
+  for (const query of ['projectVersion=0', 'limit=1001', 'limit=1&limit=2']) {
+    const invalid = await fetch(`${documentsUrl}?${query}`, { headers: ownerHeaders });
+    assert.equal(invalid.status, 400, query);
+    assert.equal(((await invalid.json()) as { code: string }).code, 'INVALID_QUERY');
+  }
 });
 
 test('PostgreSQL project pagination accepts documented bounds and returned cursors', async t => {
@@ -133,7 +136,7 @@ test('PostgreSQL project pagination accepts documented bounds and returned curso
     'continuation page does not repeat prior rows',
   );
 
-  for (const query of ['limit=0', 'limit=201', 'cursor=']) {
+  for (const query of ['limit=0', 'limit=201', 'limit=1.5', 'limit=1&limit=2', 'cursor=']) {
     const response = await fetch(`${projectsUrl}?${query}`, { headers: ownerHeaders });
     assert.equal(response.status, 400, query);
     assert.equal(((await response.json()) as { code: string }).code, query.startsWith('cursor=') ? 'INVALID_CURSOR' : 'INVALID_QUERY');
