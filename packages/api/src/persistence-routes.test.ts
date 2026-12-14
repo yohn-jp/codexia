@@ -174,7 +174,8 @@ test('persistence project page uses the bounded keyset reader and encodes contin
   const result = await handlePersistenceOperation('persistence_projects_get', {
     persistence,
     params: {},
-    query: new URLSearchParams(`limit=1`),
+    query: new URLSearchParams(),
+    queryLimit: 1,
     body: null,
     requestHeaders: {},
     async requireAuthor() {
@@ -188,7 +189,8 @@ test('persistence project page uses the bounded keyset reader and encodes contin
   const next = await handlePersistenceOperation('persistence_projects_get', {
     persistence,
     params: {},
-    query: new URLSearchParams(`limit=1&cursor=${encodeURIComponent(cursor)}`),
+    query: new URLSearchParams({ cursor }),
+    queryLimit: 1,
     body: null,
     requestHeaders: {},
     async requireAuthor() {
