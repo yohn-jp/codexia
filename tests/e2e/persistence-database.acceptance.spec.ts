@@ -2145,7 +2145,11 @@ preparedAuthorTest(
   },
 );
 
-test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowledge to Text Anchors', async ({ page, authorizeAuthor }) => {
+test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowledge to Text Anchors', async ({
+  browser,
+  page,
+  authorizeAuthor,
+}) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const contentSecurityPolicyViolations: string[] = [];
   page.on('console', message => {
@@ -2256,7 +2260,8 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(page.locator('.pg-notice')).toContainText('現在位置が未確定の根拠です');
   await expect.poll(readEditor).toBe('');
 
-  const otherPage = await page.context().newPage();
+  // An independent browser profile has its own writer lock and recovery journal, but shares the PostgreSQL revision.
+  const otherPage = await browser.newPage();
   otherPage.on('console', message => {
     if (message.type() === 'error' && message.text().includes('Content Security Policy')) {
       contentSecurityPolicyViolations.push(message.text());
@@ -2269,11 +2274,11 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(otherDocument).toBeVisible();
   await otherDocument.click();
   const otherEditor = manuscriptEditor(otherPage);
-  await expect(otherEditor).toBeVisible();
+  await expect(otherEditor).toHaveAttribute('contenteditable', 'true');
   await expect(otherEditor).not.toContainText(firstDraft);
 
   const winningDraft = 'PostgreSQL側の先行Revision';
-  const recoveredDraft = '別タブの回復Draft';
+  const recoveredDraft = '別端末の回復Draft';
   await replaceManuscript(page, winningDraft);
   await expectServerSaved(page);
   await replaceManuscript(otherPage, recoveredDraft);
