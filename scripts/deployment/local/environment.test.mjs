@@ -605,6 +605,7 @@ describe('unobservable inputs are reported, never thrown or misreported as missi
     assert.equal(byId(unreadable, 'runtime.service-identity').status, 'UNKNOWN');
     const wrong = await check({ os: { userInfo: () => ({ username: 'someone', uid: 1000, gid: 1000, homedir: '/home/someone' }) } });
     assert.equal(byId(wrong, 'runtime.service-identity').status, 'MISSING');
+    assert.match(byId(wrong, 'runtime.service-identity').remedy, /sudo codexia-bootstrap run/u);
   });
 
   test('a service home whose .config is not a directory yields UNKNOWN-free checks instead of a rejected promise', async () => {
