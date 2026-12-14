@@ -150,6 +150,7 @@
     "scripts/release/components/record-model.mjs",
     "scripts/release/components/record-model.test.mjs",
     "scripts/verification/artifacts/frontend.mjs",
+    "scripts/verification/artifacts/frontend-artifact-name.mjs",
     "scripts/ci/certification/reuse-merged-pr.mjs",
     "package.json",
     "pnpm-lock.yaml",
