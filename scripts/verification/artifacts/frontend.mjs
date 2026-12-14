@@ -24,6 +24,7 @@ import { compareComponentVersions, readComponentVersion } from '../../release/co
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { readApiEpoch } from '../../shared/api-epoch.mjs';
+import { frontendArtifactName, parseFrontendArtifactName } from './frontend-artifact-name.mjs';
 
 const shaPattern = /^[a-f0-9]{40}$/u;
 const digestPattern = /^[a-f0-9]{64}$/u;
@@ -83,7 +84,7 @@ export function assertFrontendArtifactEvidence(run, artifact, jobs, expected, pr
 
   assert.equal(
     expected.artifactName,
-    `codexia-frontend-${expected.sourceSha}-attempt-${producerAttempt}`,
+    frontendArtifactName(expected.sourceSha, producerAttempt),
     'Frontend artifact name does not bind the producer attempt',
   );
   const selected = selectLatestJobArtifact(expected.artifactName, 'Build and verify UI assets', [artifact], jobs, {
@@ -613,9 +614,9 @@ export async function verifyLifecycleFrontendArtifact(
   assert.equal(verifyRun.id, verifyRunId, 'Frontend Verify run ID mismatch');
   const workflowSha = run.head_sha;
   assert.match(workflowSha ?? '', shaPattern, 'Frontend producer workflow SHA is invalid');
-  const sourceMatch = /^codexia-frontend-([a-f0-9]{40})-attempt-([1-9][0-9]*)$/u.exec(artifact.name ?? '');
-  assert.ok(sourceMatch, 'Frontend archive has no certified component source');
-  const sourceSha = sourceMatch[1];
+  const artifactIdentity = parseFrontendArtifactName(artifact.name);
+  assert.ok(artifactIdentity, 'Frontend archive has no certified component source');
+  const { sourceSha } = artifactIdentity;
   if (verifyRun.event === 'workflow_dispatch') {
     assert.equal(verifyRun.status, 'completed', 'Manual Verify has not completed');
     assert.equal(verifyRun.conclusion, 'success', 'Manual Verify was not successful');
@@ -651,7 +652,7 @@ export async function verifyLifecycleFrontendArtifact(
       currentAttempt: run.run_attempt,
       event: 'workflow_run',
       artifactDigest: input.artifactDigest,
-      artifactName: `codexia-frontend-${sourceSha}-attempt-${attempt}`,
+      artifactName: frontendArtifactName(sourceSha, attempt),
     },
     producerAttemptJobs,
   );
@@ -750,7 +751,7 @@ export async function verifyFrontendArtifact({ env = process.env, fetchImpl = fe
     assert.equal(expected.sourceSha, sourceSha, 'Main frontend artifact producer source mismatch');
     assert.equal(
       expected.artifactName,
-      `codexia-frontend-${expected.sourceSha}-attempt-${expected.producerAttempt}`,
+      frontendArtifactName(expected.sourceSha, expected.producerAttempt),
       'Frontend artifact name does not bind source and producer attempt',
     );
     expected.event = env.GITHUB_EVENT_NAME;

@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { startWrangler } from './wrangler-smoke.mjs';
 
 const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
-const fixturePort = 18766;
+const fixturePort = 18767;
 const fixtureOrigin = `http://127.0.0.1:${fixturePort}`;
 const scratch = await mkdtemp(join(tmpdir(), 'codexia-oauth-static-smoke-'));
-let server;
 let browser;
 try {
   const fixtureDist = join(scratch, 'dist');
@@ -70,24 +69,7 @@ try {
       assets: { directory: fixtureDist, html_handling: 'none', not_found_handling: 'none' },
     })}\n`,
   );
-  server = spawn(
-    'edge/frontend/node_modules/.bin/wrangler',
-    ['dev', '--config', configPath, '--local', '--ip', '127.0.0.1', '--port', String(fixturePort)],
-    { cwd: workspaceRoot, stdio: 'inherit' },
-  );
-  let ready = false;
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    try {
-      const response = await fetch(`${fixtureOrigin}/`);
-      if (response.ok) {
-        ready = true;
-        break;
-      }
-    } catch {}
-    if (server.exitCode !== null) throw new Error(`OAuth static server exited with status ${String(server.exitCode)}`);
-    await delay(500);
-  }
-  assert.ok(ready, 'OAuth static Worker did not become ready');
+  await using _wrangler = await startWrangler({ config: configPath, port: fixturePort, readyURL: fixtureOrigin, cwd: workspaceRoot });
   assert.equal((await fetch(`${fixtureOrigin}/oauth/login/`)).status, 404, 'only the exact OAuth login path should rewrite');
   assert.equal((await fetch(`${fixtureOrigin}/oauth/consent/`)).status, 404, 'only the exact OAuth consent path should rewrite');
 
@@ -184,11 +166,9 @@ try {
   }
   console.log('Dedicated OAuth entries stay under their own asset prefix for native authorization and consent');
 } finally {
-  if (browser) await browser.close();
-  if (server && server.exitCode === null)
-    await new Promise(resolve => {
-      server.once('exit', resolve);
-      server.kill('SIGTERM');
-    });
-  await rm(scratch, { recursive: true, force: true });
+  try {
+    if (browser) await browser.close();
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 }
