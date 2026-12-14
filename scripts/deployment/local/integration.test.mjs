@@ -51,6 +51,69 @@ test('an ordinary update (R8) runs through the real engine, uploads exactly the 
   }
 });
 
+for (const steps of [1, 0]) {
+  test(`an interrupted schema update passes the held release and approved residual plan for ${steps} remaining steps`, async () => {
+    const s = scenario('r8');
+    try {
+      const release = await s.deps.acquireRelease();
+      const candidate = release.admission.certificate;
+      const prior = s.deps.priorBackend;
+      candidate.identity.migrationFingerprint = `sha256:${h('9')}`;
+      const held = {
+        from: prior.identity.migrationFingerprint,
+        target: candidate.identity.migrationFingerprint,
+        image: candidate.image,
+        priorImage: prior.image,
+        backupRunId: '00000000-0000-4000-8000-000000000001',
+      };
+      let approved = false;
+      const observeWorld = s.deps.observeWorld;
+      const observe = async () => {
+        const world = await observeWorld();
+        if (!s.calls().length) {
+          world.host.backend = { state: 'held', priorImage: prior.image };
+          world.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'), schemaChange: held };
+          world.host.topology.systemUnits.gateState = 'closed';
+          if (steps === 0) world.host.database.schemaFingerprint = held.target;
+          world.host.database.schemaPlan = {
+            from: steps > 0 ? held.from : held.target,
+            target: held.target,
+            steps,
+            digest: `sha256:${h('7')}`,
+          };
+          world.edge.backend = null;
+        } else {
+          world.host.database.schemaFingerprint = held.target;
+        }
+        world.edge.frontend = release.admission.frontend.identity;
+        return world;
+      };
+      s.deps.observeWorld = observe;
+      s.deps.ports.observe = observe;
+      s.deps.ui.approve = async request => {
+        assert.equal(request.id, 'r8');
+        return approved;
+      };
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+      assert.equal(s.calls().length, 0);
+      approved = true;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.equal(s.calls().length, 1);
+      assert.deepEqual(s.calls()[0].vars.codexia_expected_held_schema_change, {
+        from: held.from,
+        target: held.target,
+        prior: held.priorImage,
+        backupRunId: held.backupRunId,
+      });
+      assert.equal(s.calls()[0].vars.codexia_expected_schema_change.steps, steps);
+      assert.equal(s.calls()[0].vars.codexia_database_schema_change_approved, steps > 0);
+      assert.equal(s.uploads.length, 0);
+    } finally {
+      s.cleanup();
+    }
+  });
+}
+
 test('R4 runs host configuration (connector deferred), then approved Cloudflare convergence and connector install, and stops before Frontend/activation', async () => {
   const s = scenario('r4');
   try {

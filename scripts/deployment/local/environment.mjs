@@ -20,6 +20,7 @@ export const SAFE_PATH = '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin
 // the R4 host stage installs and verifies it, so its absence on an empty VM is PENDING, never a blocker for R4.
 export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh']);
 export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
+const INITIAL_HOST_REMEDY = '新規VMでは独立した運用者が sudo codexia-bootstrap run を実行し、起動前提の準備を承認してください。';
 export const PREPARE_HOST_REMEDY = '署名検証済みの .deb を排他付きで apt により再導入する（README の導入手順。標準の回復）';
 const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze([
@@ -187,7 +188,7 @@ export async function checkEnvironment({
         'runtime.service-identity',
         'MISSING',
         error.message,
-        `product-contract.json の uid/gid（1001）を持つサービスアカウント codexia で実行してください（新規VMでは ${PREPARE_HOST_REMEDY}）。`,
+        `製品契約の uid/gid を持つサービスアカウント codexia で実行してください。${INITIAL_HOST_REMEDY}`,
       );
   }
 
@@ -259,7 +260,8 @@ export async function checkEnvironment({
       if (result.code === 0) add(id, 'OK', redactText(result.stdout.split('\n')[0]) || `${tool} が利用できます。`);
       else add(id, 'UNKNOWN', failedProbe(tool, result), `${tool} の導入状態を確認してください。`);
     } catch (error) {
-      if (error?.code === 'ENOENT') add(id, 'MISSING', `${tool} が見つかりません。`, PREPARE_HOST_REMEDY);
+      if (error?.code === 'ENOENT')
+        add(id, 'MISSING', `${tool} が見つかりません。`, tool === 'ansible-playbook' ? INITIAL_HOST_REMEDY : PREPARE_HOST_REMEDY);
       else unknownError(id, error, `${tool} の導入状態を確認してください。`);
     }
   }

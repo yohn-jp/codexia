@@ -302,7 +302,13 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
     format: 'codexia-deploy-transaction/v2',
     phase: 'pending',
     sha256: h('5'),
-    schemaChange: { from: schemaFingerprint, target, priorImage: prior.image, backupRunId: '00000000-0000-4000-8000-000000000001' },
+    schemaChange: {
+      from: schemaFingerprint,
+      target,
+      image: f.candidateBackend.image,
+      priorImage: prior.image,
+      backupRunId: '00000000-0000-4000-8000-000000000001',
+    },
   };
   f.host.database.schemaPlan = { digest: `sha256:${h('7')}`, from: schemaFingerprint, target, steps: 3 };
   const plan = planFromObservations(f).plan;
@@ -319,6 +325,15 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   other.host.transaction.schemaChange.target = `sha256:${h('8')}`;
   assert.ok(planFromObservations(other).plan.blockers.includes('held-schema-change-mismatch'));
   assert.equal(planFromObservations(other).plan.route, 'R0');
+  const alreadyApplied = structuredClone(f);
+  alreadyApplied.host.database.schemaPlan.steps = 0;
+  const finish = planFromObservations(alreadyApplied).plan;
+  assert.equal(finish.candidateRoute, 'R8', 'a fully applied schema still needs the held transaction finalized');
+  assert.ok(finish.requiredApprovals.includes('database-schema-change'));
+  const differentImage = structuredClone(f);
+  differentImage.host.transaction.schemaChange.image = image('8');
+  assert.ok(planFromObservations(differentImage).plan.blockers.includes('held-schema-change-mismatch'));
+  assert.equal(planFromObservations(differentImage).plan.route, 'R0');
   const uncertified = structuredClone(f);
   uncertified.priorBackend = null;
   assert.equal(planFromObservations(uncertified).plan.route, 'R0');

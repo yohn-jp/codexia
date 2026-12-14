@@ -249,6 +249,22 @@ export function readReleaseDirectory(directory) {
 
 const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
 
+// The parsed manifest has already rejected duplicate and reserved asset names.
+export function validateBootstrapReleaseFiles(files, manifest) {
+  const certificate = manifest.backend.certificate;
+  const frontend = manifest.frontend.archive;
+  const expected = [BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_BUNDLE, certificate.name, frontend.name];
+  if (files.size !== expected.length || expected.some(name => !files.has(name))) {
+    fail('RELEASE_FILE_INVALID', 'Release のファイル集合が manifest と一致しない（欠落または追加）');
+  }
+  const certificateBytes = files.get(certificate.name);
+  const archive = files.get(frontend.name);
+  if (sha256Hex(certificateBytes) !== certificate.sha256 || sha256Hex(archive) !== frontend.sha256) {
+    fail('RELEASE_DIGEST_MISMATCH', 'Release の成果物 sha256 が manifest と一致しない');
+  }
+  return { certificateBytes, archive };
+}
+
 const allowedAssetHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 function safeHttpsUrl(input, hosts, { allowSignedRedirectQuery = false } = {}) {
   let url;
@@ -554,17 +570,7 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
     // The signature verifier below independently binds those claims to this derived deployment target.
     bound = deploymentTarget({ repository: bound.repository, repositoryId: manifest.repositoryId, ownerId: manifest.ownerId });
 
-    const certificateName = manifest.backend.certificate.name;
-    const archiveName = manifest.frontend.archive.name;
-    const expected = [BOOTSTRAP_RELEASE_MANIFEST, BOOTSTRAP_RELEASE_BUNDLE, certificateName, archiveName].sort();
-    if (files.size !== expected.length || [...files.keys()].sort().some((name, index) => name !== expected[index])) {
-      fail('RELEASE_FILE_INVALID', 'Release のファイル集合が manifest と一致しない（欠落または追加）');
-    }
-    const certificateBytes = files.get(certificateName);
-    const archive = files.get(archiveName);
-    if (sha256Hex(certificateBytes) !== manifest.backend.certificate.sha256 || sha256Hex(archive) !== manifest.frontend.archive.sha256) {
-      fail('RELEASE_DIGEST_MISMATCH', 'Release の成果物 sha256 が manifest と一致しない');
-    }
+    const { certificateBytes, archive } = validateBootstrapReleaseFiles(files, manifest);
     if (certificateBytes.length > LIMITS.certificate) fail('RELEASE_FILE_INVALID', '証明書 JSON がサイズ上限を超える');
 
     // Write the verified bytes once into the 0700 scratch area; the verifier reads these files.

@@ -986,14 +986,12 @@ function files(root) {
 }
 // StrictDoc's static export has no Japanese catalog. Limit substitutions to
 // generated controls, keeping authored titles, node bodies and IDs intact.
-function localizeStrictDoc(html, name) {
+function localizeStrictDoc(html, name, sourceSha) {
   const root = '../'.repeat(name.split('/').length - 1);
-  const nav = `<nav class="portal-links" aria-label="開発ポータル"><a href="${root}../../">開発ポータル</a><a href="${root}index.html">設計書一覧</a><a href="${root}../traceability/">実装トレーサビリティ</a></nav>`;
   const views = { Document: '文書', Table: '表', Traceability: '追跡表', 'Deep Traceability': '詳細追跡表' };
-  return html
+  const localized = html
     .replace('<html lang="en">', '<html lang="ja">')
     .replace('</head>', `<link rel="stylesheet" href="${root}_static/portal.css"></head>`)
-    .replace(/<body\b[^>]*>/iu, `$&${nav}`)
     .replace(/ - Project index(?=\s*<\/title>)/u, ' - 設計書一覧')
     .replaceAll('title="Project index"', 'title="設計書一覧"')
     .replace('Project tree configuration', '文書ツリーの設定')
@@ -1025,6 +1023,11 @@ function localizeStrictDoc(html, name) {
       /<h3>TABLE screen tips<\/h3>[\s\S]*?(?=<\/sdoc-modal-container>)/u,
       '<h3>表の操作</h3><p>「列」で表示項目を、「行」で表示するノードの種類を選べます。列見出しのボタンで並べ替えます。</p><p>スペースキーを押しながらドラッグすると表を移動できます。</p>',
     );
+  return decoratePage(localized, {
+    pagePath: `requirements/html/${name}`,
+    page: { id: 'specifications', sha: sourceSha },
+    nativeLayout: true,
+  });
 }
 
 function publishStrictDocLinks(htmlRoot, sourceSha) {
@@ -1053,7 +1056,7 @@ function publishStrictDocLinks(htmlRoot, sourceSha) {
         return `href="${document}#${fragment}"`;
       },
     );
-    writeFileSync(file, localizeStrictDoc(updated, name));
+    writeFileSync(file, localizeStrictDoc(updated, name, sourceSha));
   }
 }
 
@@ -1095,7 +1098,7 @@ export function packSpecifications(site, output, sourceSha, receipt = { status: 
   const assets = join(dest, 'html/_static');
   mkdirSync(assets, { recursive: true });
   cpSync('scripts/audit/strictdoc.css', join(assets, 'portal.css'));
-  writeFileSync(indexPath, localizeStrictDoc(index, 'index.html'));
+  writeFileSync(indexPath, localizeStrictDoc(index, 'index.html', sourceSha));
   const search = join(assets, 'static_html_search.js');
   let searchSource;
   try {

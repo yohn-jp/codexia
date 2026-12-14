@@ -10,10 +10,10 @@ import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 import {
   BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY,
-  BOOTSTRAP_RELEASE_BUNDLE,
   BOOTSTRAP_RELEASE_MANIFEST,
   parseBootstrapManifest,
   readReleaseDirectory,
+  validateBootstrapReleaseFiles,
 } from '../local/release.mjs';
 import { APT_IDENTITY } from './apt-identity.mjs';
 
@@ -151,17 +151,8 @@ function readDefaultRelease(directory) {
   const files = readReleaseDirectory(directory);
   const manifest = parseBootstrapManifest(files.get(BOOTSTRAP_RELEASE_MANIFEST));
   const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const expected = [
-    BOOTSTRAP_RELEASE_MANIFEST,
-    BOOTSTRAP_RELEASE_BUNDLE,
-    manifest.backend.certificate.name,
-    manifest.frontend.archive.name,
-  ];
-  if (manifest.mainSha !== sourceSha || files.size !== expected.length || expected.some(name => !files.has(name)))
-    throw new Error('同梱の配備セットがビルド元または署名済み4ファイルと一致しない');
-  for (const asset of [manifest.backend.certificate, manifest.frontend.archive]) {
-    if (sha256(files.get(asset.name)) !== asset.sha256) throw new Error(`同梱成果物のsha256が署名Manifestと一致しない: ${asset.name}`);
-  }
+  if (manifest.mainSha !== sourceSha) throw new Error('同梱の配備セットがビルド元と一致しない');
+  validateBootstrapReleaseFiles(files, manifest);
   return files;
 }
 const defaultRelease = values['default-release'] ? readDefaultRelease(path.resolve(values['default-release'])) : null;

@@ -565,44 +565,11 @@ export function PersistenceWorkspace({
     return () => window.removeEventListener('afterprint', clear);
   }, [printSnapshot]);
 
-  const reportOpenResult = useCallback((result: Awaited<ReturnType<WorkspaceAuthoringCoordinator['openDocument']>>) => {
-    if (result.kind === 'failed') setPageError(result.error instanceof Error ? result.error.message : '文書を開けませんでした。');
-    else if (result.kind === 'dropped' && result.blocked) {
-      const message = navigationBlockMessage(result.blocked);
-      if (message) setPageError(message);
-    }
-  }, []);
-
-  /** Reads the open document again, or opens the effect's target. Not a selection: nothing is protected or granted. */
-  const reopenDocument = useCallback(
-    async (nextDocumentId: string): Promise<boolean> => {
-      const currentProject = projects.find(item => item.id === projectId);
-      if (!currentProject || !nextDocumentId || coordinator.hasPendingSelection()) return false;
-      const result = await coordinator.openDocument(
-        { projectId: currentProject.id, documentId: nextDocumentId },
-        { isProjectCurrent: () => projectIdRef.current === currentProject.id },
-      );
-      reportOpenResult(result);
-      return result.kind === 'opened';
-    },
-    [coordinator, projectId, projects, reportOpenResult],
-  );
-
   const retryDraftProtection = useCallback((): void => {
     const current = coordinator.readSession();
     if (!current) return;
     coordinator.retryProtection({ projectId: current.document.projectId, documentId: current.document.id });
   }, [coordinator]);
-
-  const revalidateActiveDocument = useCallback(
-    async (signal: AbortSignal): Promise<void> => {
-      const result = await coordinator.revalidateOpenDocument(signal);
-      if (result.kind === 'head-moved') await reopenDocument(documentId);
-      else if (result.kind === 'failed')
-        setPageError(result.error instanceof Error ? result.error.message : '開いている文書を再確認できませんでした。');
-    },
-    [coordinator, documentId, reopenDocument],
-  );
 
   // The open document is read again when its key changes, not when an unrelated list (the works' next page) is replaced.
   // A returning page or a coordinator request asks for the same read through `revalidateAll`.
@@ -616,13 +583,16 @@ export function PersistenceWorkspace({
     if (!headSyncable) return;
     const controller = new AbortController();
     headControllerRef.current = controller;
-    const current = coordinator.readSession();
-    if (current?.document.id === documentId && current.document.projectId === projectId) {
-      void revalidateActiveDocument(controller.signal);
-    } else {
-      void reopenDocument(documentId);
-    }
-  }, [coordinator, documentId, headSyncable, projectId, reopenDocument, revalidateActiveDocument]);
+    void coordinator
+      .syncDocument({ projectId, documentId }, { isProjectCurrent: () => projectIdRef.current === projectId, signal: controller.signal })
+      .then(result => {
+        if (result.kind === 'failed') setPageError(result.error instanceof Error ? result.error.message : '文書を開けませんでした。');
+        else if (result.kind === 'dropped' && 'blocked' in result && result.blocked) {
+          const message = navigationBlockMessage(result.blocked);
+          if (message) setPageError(message);
+        }
+      });
+  }, [coordinator, documentId, headSyncable, projectId]);
   const syncOnKeyChange = useEffectEvent(syncActiveDocument);
   useEffect(() => {
     if (!headSyncable) return;

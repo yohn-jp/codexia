@@ -22,10 +22,12 @@ export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) 
   const persistenceHandler =
     (route: (typeof httpContract.routes)[number]): Handler =>
     async context => {
+      const { limit: queryLimit } = context.reply.request.query as { limit?: number };
       const result = await handlePersistenceOperation(route.operationId, {
         persistence,
         params: context.params,
         query: context.query,
+        queryLimit,
         body: context.parsedBody,
         requestHeaders: context.request.headers,
         canReviewPrivateChangeSets: context.canReviewPrivateChangeSets,

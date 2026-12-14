@@ -42,6 +42,8 @@ export interface PersistenceRouteInput {
   persistence?: Persistence;
   params: Record<string, string>;
   query: URLSearchParams;
+  /** Limit already validated and coerced by the registered HTTP query schema. */
+  queryLimit?: number;
   body: unknown;
   requestHeaders: import('node:http').IncomingHttpHeaders;
   /** Derived by the host from the authenticated review authority. */
@@ -207,7 +209,7 @@ const handlers: Record<string, PersistenceHandler> = {
     return { status: 201, body: await importWorkArchive(persistence, input.body, authorId) };
   },
   persistence_projects_get: async (input, persistence) => {
-    const limit = requestLimit(input.query.get('limit'), 200, 200);
+    const limit = input.queryLimit ?? 200;
     let cursor: ReturnType<typeof decodeProjectPageCursor>;
     try {
       cursor = decodeProjectPageCursor(input.query.get('cursor'));
@@ -312,7 +314,7 @@ const handlers: Record<string, PersistenceHandler> = {
     const parentValue = input.query.get('parentId');
     const parentId =
       parentValue === null ? undefined : parentValue === 'root' ? null : (decoded(parentValue, 'Parent document id') as DocumentId);
-    const limit = requestLimit(input.query.get('limit'), 500, 1000);
+    const limit = input.queryLimit ?? 500;
     const version = selectedProjectVersion(input.query);
     const list = (reader: PersistenceReader) => reader.listDocuments(projectId, parentId, limit);
     const documents = await (version === undefined ? persistence.read(list) : readNativeKnowledge(persistence, projectId, version, list));

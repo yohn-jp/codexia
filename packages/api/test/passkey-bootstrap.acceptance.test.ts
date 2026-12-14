@@ -71,16 +71,27 @@ function send(response: import('node:http').ServerResponse, status: number, body
 }
 
 async function startRuntimeHttpFixture(
-  config: BetterAuthRuntimeConfig,
+  config: Omit<BetterAuthRuntimeConfig, 'publicOrigin'> & Pick<Partial<BetterAuthRuntimeConfig>, 'publicOrigin'>,
   bootstrap?: { readonly nextClientId: () => string },
 ): Promise<{
   readonly runtime: ReturnType<typeof createBetterAuthRuntime>;
   readonly fixture: HttpFixture;
 }> {
-  const runtime = createBetterAuthRuntime(config, bootstrap);
-  const server = createHttpServer((request, response) => {
+  const server = createHttpServer();
+  const requestedPort = config.publicOrigin === undefined ? 0 : Number(new URL(config.publicOrigin).port);
+  assert.ok(config.publicOrigin === undefined || requestedPort > 0);
+  const port = await listen(server, requestedPort);
+  const origin = config.publicOrigin ?? `http://localhost:${port}`;
+  let runtime: ReturnType<typeof createBetterAuthRuntime>;
+  try {
+    runtime = createBetterAuthRuntime({ ...config, publicOrigin: origin }, bootstrap);
+  } catch (error) {
+    await close(server).catch(() => undefined);
+    throw error;
+  }
+  server.on('request', (request, response) => {
     void (async () => {
-      const url = new URL(request.url ?? '/', config.publicOrigin);
+      const url = new URL(request.url ?? '/', origin);
       if (url.pathname === '/') {
         send(
           response,
@@ -110,10 +121,6 @@ async function startRuntimeHttpFixture(
       response.end('Passkey fixture request failed');
     });
   });
-  const origin = config.publicOrigin;
-  const port = Number(new URL(origin).port);
-  assert.ok(port > 0);
-  await listen(server, port);
   return {
     runtime,
     fixture: {
@@ -400,7 +407,6 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   process.env.NODE_ENV = 'test';
   const authSecret = randomBytes(32).toString('base64url');
   const owner = { id: `fixture-owner-${randomUUID()}`, email: `owner-${randomUUID()}@example.test`, name: 'Codexia Acceptance Owner' };
-  const authPortProbe = createHttpServer();
   let adminPool: Pool | undefined;
   let createdAuthRole = false;
   let runtime: ReturnType<typeof createBetterAuthRuntime> | undefined;
@@ -450,9 +456,6 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   runtimeDatabase.username = authRuntimeRole;
   runtimeDatabase.password = rolePassword;
 
-  const authOriginProbePort = await listen(authPortProbe);
-  await close(authPortProbe);
-  const apiOrigin = `http://localhost:${authOriginProbePort}`;
   const migrationEnvironment = cliEnv(runtimeDatabase.toString(), 'https://codexia-passkey-acceptance.example.test', authSecret, owner);
   const unappliedMigration = runPackageCli('migrate-auth', [], migrationEnvironment);
   assert.notEqual(unappliedMigration.status, 0, 'auth schema migration must require --apply');
@@ -483,9 +486,8 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   assert.equal(grant.setupPath, '/passkey');
   assert.equal(/^[A-Za-z0-9_-]{43}$/u.test(grant.enrollmentToken), true, 'grant must be 32 random bytes encoded as base64url');
 
-  const bootstrapConfig: BetterAuthRuntimeConfig = {
+  const bootstrapConfig: Omit<BetterAuthRuntimeConfig, 'publicOrigin'> = {
     databaseUrl: runtimeDatabase.toString(),
-    publicOrigin: apiOrigin,
     apiAudience: migrationEnvironment.CODEXIA_API_AUDIENCE!,
     authSecret,
     oauthIntrospectionClientId: 'passkey-fixture-introspector',
@@ -504,7 +506,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   });
   bootstrapRuntime = started.runtime;
   apiFixture = started.fixture;
-  assert.equal(apiFixture.origin, apiOrigin);
+  const apiOrigin = apiFixture.origin;
 
   const context = await bootstrapRuntime.auth.$context;
   const persistedGrant = await context.internalAdapter.findVerificationValue(grantIdentifier);
@@ -693,7 +695,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   await bootstrapRuntime.pool.end();
   bootstrapRuntime = undefined;
   const ownerBound = await startRuntimeHttpFixture(
-    { ...bootstrapConfig, ownerSubject: owner.id },
+    { ...bootstrapConfig, publicOrigin: apiOrigin, ownerSubject: owner.id },
     {
       nextClientId() {
         const id = registrationId.getStore();
@@ -863,6 +865,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
 
   const normalRuntimeConfig: BetterAuthRuntimeConfig = {
     ...bootstrapConfig,
+    publicOrigin: apiOrigin,
     ownerSubject: owner.id,
   };
   const restarted = await startRuntimeHttpFixture(normalRuntimeConfig);

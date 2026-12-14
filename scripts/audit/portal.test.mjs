@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { inspectHtml } from '../shared/html-document.mjs';
 import { finalize, generate, verify } from './portal.mjs';
 
 const origin = 'https://yohn-jp.github.io/codexia';
@@ -144,6 +145,12 @@ test('generates and verifies sitemap, SHA landing pages and review integrity aft
     assert.equal(registry.routes.find(route => route.route === '/security/').sourceSha, undefined);
     assert.ok(readFileSync(join(site, 'snapshots', sha, 'index.html'), 'utf8').includes(sha));
     const home = readFileSync(join(site, 'index.html'), 'utf8');
+    const designDestinations = ['architecture/', 'requirements/html/', 'requirements/traceability/'];
+    assert.deepEqual(
+      inspectHtml(home).references.filter(href => designDestinations.includes(href)),
+      designDestinations,
+      'The design entry points follow the same order as the primary menu',
+    );
     assert.match(home, /公開サイトのビルド元SHA/u);
     assert.match(home, /監査マニフェストを見る/u);
     assert.match(home, new RegExp(`snapshots/${sha}/`, 'u'));
