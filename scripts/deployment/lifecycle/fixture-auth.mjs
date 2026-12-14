@@ -257,7 +257,8 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   assert.deepEqual([record.iosClientId, record.introspectionClientId, record.ownerSubject], [ios, introspection, owner]);
   await privateFile('auth-final.yml', runtimeStage);
   await play('auth-final.yml', 'auth-stage-final');
-  const zeroChanges = async name => assert.match(await log(name), /localhost\s*:.*changed=0(?:\s|$)/u);
+  const matchesLog = async (name, condition) => assert.ok(condition.test(await log(name)), `Unexpected Ansible output at ${name}`);
+  const zeroChanges = name => matchesLog(name, /localhost\s*:.*changed=0(?:\s|$)/u);
   if (scenario === 'auth') {
     const ownerSetup = runtimeStage.replace(/^codexia_(?:.*oidc_client_secret_file|oidc_[^:]+|oauth_owner_subject):.*\n/gmu, '');
     await privateFile('auth-existing-owner-setup.yml', `${ownerSetup}codexia_owner_setup_install_intent: true\n`);
@@ -301,7 +302,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
     Number.isInteger(orphan.code) && orphan.code > 0 && !orphan.signal && !orphan.error,
     'First-activation approvals replaced an orphaned deployment record',
   );
-  assert.match(await log('auth-first-install-orphan-record'), /first activation requires a clean API target/u);
+  await matchesLog('auth-first-install-orphan-record', /first activation requires a clean API target/u);
   assert.equal((await rootless('cat', [release])).stdout.trim(), 'previous release');
   assert.equal(await observeDatabase(), databaseBefore);
   await rootless('rm', ['--', release]);
@@ -357,7 +358,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   await ctx.assertManagement();
 
   await runDeploy('auth-primary', false, '', 'auth-same-digest');
-  assert.match(await log('auth-same-digest'), /Verified already active image /u);
+  await matchesLog('auth-same-digest', /Verified already active image /u);
   assert.equal(await checksums(release, quadlet), prior);
   await observe('better-auth-same-digest', 'auth-primary', primary);
   await setState('better_auth_same_digest', 'PASS', 'same release, settings, auth schema and owner session');
@@ -377,7 +378,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
     Number.isInteger(failed.code) && failed.code > 0 && !failed.signal && !failed.error,
     'Deliberately failing Better Auth candidate unexpectedly deployed',
   );
-  assert.match(await log('auth-failed-candidate'), /Deployment transaction failed during candidate API (startup|readiness)/u);
+  await matchesLog('auth-failed-candidate', /Deployment transaction failed during candidate API (startup|readiness)/u);
   assert.equal(await checksums(release, quadlet), prior);
   await missing(transaction);
   await observe('better-auth-rollback', 'auth-update', update);

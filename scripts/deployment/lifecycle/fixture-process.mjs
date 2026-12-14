@@ -52,6 +52,14 @@ export function createFixtureProcess(environment) {
         return false;
       }
     }
+    function terminate(signal = 'SIGTERM') {
+      const sent = kill(signal);
+      if (sent && signal !== 'SIGKILL' && !grace) {
+        grace = setTimeout(() => kill('SIGKILL'), 1000);
+        grace.unref();
+      }
+      return sent;
+    }
     function collect(stream, chunks) {
       let bytes = 0;
       stream?.on('data', chunk => {
@@ -74,9 +82,7 @@ export function createFixtureProcess(environment) {
     if (timeoutMs) {
       timeout = setTimeout(() => {
         failure ??= new Error(`Fixture command timed out after ${timeoutMs} ms`);
-        kill();
-        grace = setTimeout(() => kill('SIGKILL'), 1000);
-        grace.unref();
+        terminate();
       }, timeoutMs);
       timeout.unref();
     }
@@ -99,7 +105,7 @@ export function createFixtureProcess(environment) {
     });
     return {
       pid: child.pid,
-      kill,
+      kill: terminate,
       async wait() {
         const result = await settled;
         return allowFailure ? result : must(result, file);

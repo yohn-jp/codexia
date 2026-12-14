@@ -225,7 +225,10 @@ export async function verifyBackupHost(ctx, priorKey, candidateKey) {
     Number.isInteger(result?.code) && result.code > 0 && !result.signal && !result.error,
     'Candidate activated despite required off-VM failure',
   );
-  assert.match(await readFile(join(ctx.tmp, `${stage}.log`), 'utf8'), /Deployment transaction failed during off-VM backup admission/);
+  assert.ok(
+    /Deployment transaction failed during off-VM backup admission/u.test(await readFile(join(ctx.tmp, `${stage}.log`), 'utf8')),
+    'Candidate failed outside required off-VM backup admission',
+  );
   const actual = await output(
     db(ctx, [
       '-c',

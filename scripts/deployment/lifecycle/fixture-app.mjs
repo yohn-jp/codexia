@@ -99,7 +99,7 @@ async function expectDeployFailure(ctx, key, stage, message, varsFile, faultPath
     !result.error && ((Number.isInteger(result.code) && result.code > 0) || result.signal),
     `Deployment did not produce an expected failure: ${stage}`,
   );
-  if (message) assert.match(`${result.stdout}\n${result.stderr}`, message, `Unexpected failure at ${stage}`);
+  if (message) assert.ok(message.test(`${result.stdout}\n${result.stderr}`), `Unexpected failure at ${stage}`);
 }
 
 async function plan(ctx, candidateImage, priorImage) {
@@ -282,214 +282,205 @@ export async function runApplicationLifecycle(ctx) {
     result => ({ result }),
     error => ({ error }),
   );
-  let joined = false;
-  try {
-    let evidence = await readJSON(ctx.evidencePath);
-    if (evidence.transition.kind === 'test-only-digest') {
-      await candidate(ctx, 'app-update', evidence.candidates.head.image);
-      evidence = await readJSON(ctx.evidencePath);
-    }
-    const { from, to } = evidence.transition;
-    assert.ok((from === 'prior' && to === 'head') || (from === 'head' && to === 'app-update'));
-    const priorImage = evidence.candidates[from].image;
-    const updateImage = evidence.candidates[to].image;
-    assert.notEqual(priorImage, updateImage);
-    const home = ctx.fixtureHome;
-    const quadlet = join(home, '.config/containers/systemd/codexia-api.container');
-    const activation = join(home, '.config/containers/systemd/default.target.wants/codexia-api.service');
-    const artifacts = async () =>
-      (
-        await output(
-          ctx.rootless('find', [
-            join(home, '.local/state/codexia-backup-mount'),
-            '-mindepth',
-            '1',
-            '-maxdepth',
-            '1',
-            '-type',
-            'd',
-            '-name',
-            'codexia-*',
-            '-print',
-          ]),
-        )
+  let evidence = await readJSON(ctx.evidencePath);
+  if (evidence.transition.kind === 'test-only-digest') {
+    await candidate(ctx, 'app-update', evidence.candidates.head.image);
+    evidence = await readJSON(ctx.evidencePath);
+  }
+  const { from, to } = evidence.transition;
+  assert.ok((from === 'prior' && to === 'head') || (from === 'head' && to === 'app-update'));
+  const priorImage = evidence.candidates[from].image;
+  const updateImage = evidence.candidates[to].image;
+  assert.notEqual(priorImage, updateImage);
+  const home = ctx.fixtureHome;
+  const quadlet = join(home, '.config/containers/systemd/codexia-api.container');
+  const activation = join(home, '.config/containers/systemd/default.target.wants/codexia-api.service');
+  const artifacts = async () =>
+    (
+      await output(
+        ctx.rootless('find', [
+          join(home, '.local/state/codexia-backup-mount'),
+          '-mindepth',
+          '1',
+          '-maxdepth',
+          '1',
+          '-type',
+          'd',
+          '-name',
+          'codexia-*',
+          '-print',
+        ]),
       )
-        .split('\n')
-        .filter(Boolean);
-    const checksums = () => output(ctx.rootless('sha256sum', [releaseFile(ctx), quadlet]));
+    )
+      .split('\n')
+      .filter(Boolean);
+  const checksums = () => output(ctx.rootless('sha256sum', [releaseFile(ctx), quadlet]));
 
-    await ctx.setState('first_activation', 'IN_PROGRESS');
-    await ctx.runDeploy(from, true);
-    await ctx.observeRuntime('first-activation', from);
-    assert.equal((await artifacts()).length, 0);
-    await fileMissing(ctx, join(home, '.config/codexia-backup/executor.env'));
-    assert.equal(await output(ctx.systemctl(['show', executorService, '--property=ActiveState', '--value'])), 'inactive');
-    assert.equal(await output(ctx.systemctl(['show', executorService, '--property=UnitFileState', '--value'])), 'disabled');
-    await ctx.setState(
-      'first_activation',
-      'PASS',
-      'fresh schema and API readiness verified without backup inputs, artifacts or prior writer',
-    );
+  await ctx.setState('first_activation', 'IN_PROGRESS');
+  await ctx.runDeploy(from, true);
+  await ctx.observeRuntime('first-activation', from);
+  assert.equal((await artifacts()).length, 0);
+  await fileMissing(ctx, join(home, '.config/codexia-backup/executor.env'));
+  assert.equal(await output(ctx.systemctl(['show', executorService, '--property=ActiveState', '--value'])), 'inactive');
+  assert.equal(await output(ctx.systemctl(['show', executorService, '--property=UnitFileState', '--value'])), 'disabled');
+  await ctx.setState(
+    'first_activation',
+    'PASS',
+    'fresh schema and API readiness verified without backup inputs, artifacts or prior writer',
+  );
 
-    const readActivation = () => output(ctx.rootless('readlink', ['--', activation]));
+  const readActivation = () => output(ctx.rootless('readlink', ['--', activation]));
+  assert.equal(await readActivation(), '../codexia-api.service');
+  const writer = await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}');
+  const release = await checksums();
+  const unchanged = async () => {
     assert.equal(await readActivation(), '../codexia-api.service');
-    const writer = await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}');
-    const release = await checksums();
-    const unchanged = async () => {
-      assert.equal(await readActivation(), '../codexia-api.service');
-      assert.equal(await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}'), writer);
-      assert.equal(await checksums(), release);
-    };
-    const priorVars = join(ctx.tmp, 'approved-prior.yml');
-    await writeFile(priorVars, JSON.stringify({ codexia_expected_prior_image: updateImage }));
-    await expectDeployFailure(
-      ctx,
-      from,
-      'deploy-stale-prior',
-      /The running API is not the release that the approved deployment plan observed\./u,
-      priorVars,
-    );
-    await unchanged();
-    await fileMissing(ctx, journalFile(ctx));
-    assert.equal(await gate(ctx), 'open');
-    await writeFile(priorVars, JSON.stringify({ codexia_expected_prior_image: priorImage }));
-    await ctx.rootless('rm', ['--', activation]);
-    await ctx.runDeploy(from, false, '', 'deploy-repair-link', priorVars);
-    await unchanged();
-    await ctx.runDeploy(from, false, '', 'deploy-same-digest', priorVars);
-    await unchanged();
-    const timings = await readFile(join(ctx.logsDir, 'deploy-transaction-timings-bounded.log'), 'utf8');
-    for (const stage of ['deploy-repair-link', 'deploy-same-digest']) {
-      for (const phase of ['lock_acquire', 'locked_admission', 'reapply']) {
-        assert.ok(timings.includes(`stage=${stage} phase=${phase} duration_ms=`));
-      }
-    }
-    await ctx.observeRuntime('same-digest-reapply', from);
-    await ctx.setState('same_digest_reapply', 'PASS', 'same immutable digest remained healthy with stable Quadlet and release record');
-
-    await seedDatabaseSentinel(ctx);
-    const admissionFailure = /Deployment transaction failed during off-VM backup admission/u;
-    await expectDeployFailure(ctx, to, 'deploy-executor-missing', admissionFailure);
-    await ctx.observeRuntime('missing-executor', from);
-    await ctx.verifyPrivateBackupSocket();
-    await ctx.observeRuntime('private-backup-socket-restart', from);
-    if (ctx.env.CODEXIA_BENCHMARK_BACKUP_RUNTIME === 'true') {
-      const start = ctx.now();
-      const helper = await output(ctx.rootless('mktemp', [join(home, '.local/state/backup-extractor.XXXXXXXX')]));
-      try {
-        await ctx.rootless('tee', [helper], { input: await readFile(join(ctx.repoRoot, 'deploy/ansible/backup-extract-runtime.sh')) });
-        const result = await ctx.rootless('python3', ['-', helper], {
-          input: await readFile(join(ctx.repoRoot, 'deploy/ansible/benchmark-backup-extraction.py')),
-        });
-        const log = join(ctx.tmp, 'backup-extraction.log');
-        await writeFile(log, result.stdout);
-        await ctx.redactLog(log, join(ctx.logsDir, 'backup-extraction-bounded.log'));
-      } finally {
-        await ctx.rootless('rm', ['--', helper]);
-      }
-      ctx.state.extractionBenchmarkMs = ctx.now() - start;
-      await ctx.phase('backup_extraction_comparison', start);
-    }
-    await expectDeployFailure(ctx, to, 'deploy-console-unconfigured', admissionFailure);
-    await ctx.observeRuntime('console-unconfigured', from);
-    await fileMissing(ctx, journalFile(ctx));
-    assert.equal((await artifacts()).length, 0);
-    await ctx.activateBackupDestination();
-    await ctx.runDeploy(to);
-    await ctx.observeRuntime('compatible-update', to);
-    assert.equal(
-      await output(ctx.rootless('readlink', ['-e', join(home, '.local/share/codexia-backup/current')])),
-      join(home, '.local/share/codexia-backup/releases', updateImage.split(':').at(-1)),
-    );
-    await ctx.systemctl(['is-active', '--quiet', executorService]);
-    await ctx.setState('compatible_update', 'PASS', `${from} to ${to} activated the verified digest as the sole healthy API writer`);
-
-    const backups = await artifacts();
-    assert.equal(backups.length, 1);
-    const [archive] = backups;
-    const admitted = (await jsonRootless(ctx, releaseFile(ctx))).backupRunId;
-    assert.match(admitted, /^[A-Za-z0-9_-]+$/u);
-    assert.equal(
-      await db(
-        ctx,
-        `SELECT state || ':' || (evidence->>'offVmMethod') || ':' || (evidence->>'s3Status')
-      FROM codexia_backup.runs WHERE id = '${admitted}' AND revision = 1 AND kind = 'deploy'`,
-      ),
-      'FAILED:independent_mount:failed',
-    );
-    const validation = await output(ctx.rootless(join(home, '.local/bin/codexia-backup'), ['validate-artifact', archive]));
-    const checksum = (await output(ctx.rootless('sha256sum', [join(archive, 'SHA256SUMS')]))).split(/\s/u)[0];
-    const report = await readJSON(ctx.reportPath);
-    report.backupEvidence = {
-      filesystem: 'sshfs',
-      remoteAlias: 'codexia-backup-fixture',
-      artifactPath: archive,
-      validatedBy: 'deploy/backup/backup.sh validate-artifact',
-      validation: validation.slice(0, 300),
-      sha256SumsFile: checksum,
-      physicalIndependence: 'NOT_PROVEN_BY_CI_FIXTURE',
-    };
-    await writeFile(ctx.reportPath, `${JSON.stringify(report)}\n`, { mode: 0o600 });
-    await ctx.setState(
-      'backup_remote_filesystem',
-      'PASS',
-      'canonical deploy transaction created and validated encrypted backup on isolated SSHFS server',
-    );
-    await ctx.setState('backup_host_lifecycle', 'IN_PROGRESS');
-    await ctx.verifyBackupHost(to, from);
-    await ctx.setState('backup_host_lifecycle', 'PASS', 'host lock, interrupted backup recovery and required off-VM failure verified');
-
-    const waitStart = ctx.now();
-    const { result, error } = await prepared;
-    joined = true;
-    if (error || result.code !== 0 || result.signal || result.error) {
-      await ctx.redactLog(s3Log, join(ctx.logsDir, 's3-prepare-bounded.log')).catch(() => {});
-      if (error) throw error;
-      ctx.must(result, 'S3 fixture preparation');
-    }
-    await ctx.phase('s3_prepare_elapsed', s3Start);
-    await ctx.phase('s3_prepare_join_wait', waitStart);
-    await ctx.setState('s3_restore_lifecycle', 'IN_PROGRESS');
-    await ctx.verifyS3Restore(from, archive);
-    await ctx.setState('s3_restore_lifecycle', 'PASS', 'deployment-generated ciphertext transferred and isolated database/API restored');
-
-    await candidate(ctx, 'failed', updateImage, { failed: true });
-    const releaseChecksum = () => output(ctx.rootless('sha256sum', [releaseFile(ctx)]));
-    const beforeFailure = await releaseChecksum();
-    await expectDeployFailure(
-      ctx,
-      'failed',
-      'deploy-failed-candidate',
-      /Deployment transaction failed during candidate API (startup|readiness)/u,
-    );
-    await fileMissing(ctx, journalFile(ctx));
-    await ctx.observeRuntime('failed-candidate-rollback', to);
-    assert.equal(await releaseChecksum(), beforeFailure);
-    await ctx.setState('failed_candidate_rollback', 'PASS', 'candidate start failure restored the previous digest and release record');
-
-    const faultDir = join(stateDir(ctx), 'fault-bin');
-    await ctx.rootless('mkdir', ['-p', faultDir]);
-    await install(ctx, 'fault-systemctl', interruptController, join(faultDir, 'systemctl'), '0755');
-    await expectDeployFailure(ctx, from, 'deploy-interrupted-controller', undefined, undefined, faultDir);
-    assert.equal((await jsonRootless(ctx, journalFile(ctx))).phase, 'pending');
-    await ctx.runDeploy(to);
-    await ctx.observeRuntime('interrupted-recovery', to);
-    await fileMissing(ctx, journalFile(ctx));
-    await ctx.setState(
-      'durable_interruption_recovery',
-      'PASS',
-      'the next canonical invocation recovered and cleared the durable pending transaction',
-    );
-    await ctx.setState(
-      'database_volume_writer_quadlet_release_continuity',
-      'PASS',
-      'database sentinel, volume IDs, sole writer, Quadlet and release record were observed after transitions',
-    );
-    await runSchemaLifecycle(ctx, to, updateImage);
-  } finally {
-    if (!joined) {
-      preparation.kill('SIGTERM');
-      await prepared;
+    assert.equal(await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}'), writer);
+    assert.equal(await checksums(), release);
+  };
+  const priorVars = join(ctx.tmp, 'approved-prior.yml');
+  await writeFile(priorVars, JSON.stringify({ codexia_expected_prior_image: updateImage }));
+  await expectDeployFailure(
+    ctx,
+    from,
+    'deploy-stale-prior',
+    /The running API is not the release that the approved deployment plan observed\./u,
+    priorVars,
+  );
+  await unchanged();
+  await fileMissing(ctx, journalFile(ctx));
+  assert.equal(await gate(ctx), 'open');
+  await writeFile(priorVars, JSON.stringify({ codexia_expected_prior_image: priorImage }));
+  await ctx.rootless('rm', ['--', activation]);
+  await ctx.runDeploy(from, false, '', 'deploy-repair-link', priorVars);
+  await unchanged();
+  await ctx.runDeploy(from, false, '', 'deploy-same-digest', priorVars);
+  await unchanged();
+  const timings = await readFile(join(ctx.logsDir, 'deploy-transaction-timings-bounded.log'), 'utf8');
+  for (const stage of ['deploy-repair-link', 'deploy-same-digest']) {
+    for (const phase of ['lock_acquire', 'locked_admission', 'reapply']) {
+      assert.ok(timings.includes(`stage=${stage} phase=${phase} duration_ms=`));
     }
   }
+  await ctx.observeRuntime('same-digest-reapply', from);
+  await ctx.setState('same_digest_reapply', 'PASS', 'same immutable digest remained healthy with stable Quadlet and release record');
+
+  await seedDatabaseSentinel(ctx);
+  const admissionFailure = /Deployment transaction failed during off-VM backup admission/u;
+  await expectDeployFailure(ctx, to, 'deploy-executor-missing', admissionFailure);
+  await ctx.observeRuntime('missing-executor', from);
+  await ctx.verifyPrivateBackupSocket();
+  await ctx.observeRuntime('private-backup-socket-restart', from);
+  if (ctx.env.CODEXIA_BENCHMARK_BACKUP_RUNTIME === 'true') {
+    const start = ctx.now();
+    const helper = await output(ctx.rootless('mktemp', [join(home, '.local/state/backup-extractor.XXXXXXXX')]));
+    try {
+      await ctx.rootless('tee', [helper], { input: await readFile(join(ctx.repoRoot, 'deploy/ansible/backup-extract-runtime.sh')) });
+      const result = await ctx.rootless('python3', ['-', helper], {
+        input: await readFile(join(ctx.repoRoot, 'deploy/ansible/benchmark-backup-extraction.py')),
+      });
+      const log = join(ctx.tmp, 'backup-extraction.log');
+      await writeFile(log, result.stdout);
+      await ctx.redactLog(log, join(ctx.logsDir, 'backup-extraction-bounded.log'));
+    } finally {
+      await ctx.rootless('rm', ['--', helper]);
+    }
+    ctx.state.extractionBenchmarkMs = ctx.now() - start;
+    await ctx.phase('backup_extraction_comparison', start);
+  }
+  await expectDeployFailure(ctx, to, 'deploy-console-unconfigured', admissionFailure);
+  await ctx.observeRuntime('console-unconfigured', from);
+  await fileMissing(ctx, journalFile(ctx));
+  assert.equal((await artifacts()).length, 0);
+  await ctx.activateBackupDestination();
+  await ctx.runDeploy(to);
+  await ctx.observeRuntime('compatible-update', to);
+  assert.equal(
+    await output(ctx.rootless('readlink', ['-e', join(home, '.local/share/codexia-backup/current')])),
+    join(home, '.local/share/codexia-backup/releases', updateImage.split(':').at(-1)),
+  );
+  await ctx.systemctl(['is-active', '--quiet', executorService]);
+  await ctx.setState('compatible_update', 'PASS', `${from} to ${to} activated the verified digest as the sole healthy API writer`);
+
+  const backups = await artifacts();
+  assert.equal(backups.length, 1);
+  const [archive] = backups;
+  const admitted = (await jsonRootless(ctx, releaseFile(ctx))).backupRunId;
+  assert.match(admitted, /^[A-Za-z0-9_-]+$/u);
+  assert.equal(
+    await db(
+      ctx,
+      `SELECT state || ':' || (evidence->>'offVmMethod') || ':' || (evidence->>'s3Status')
+      FROM codexia_backup.runs WHERE id = '${admitted}' AND revision = 1 AND kind = 'deploy'`,
+    ),
+    'FAILED:independent_mount:failed',
+  );
+  const validation = await output(ctx.rootless(join(home, '.local/bin/codexia-backup'), ['validate-artifact', archive]));
+  const checksum = (await output(ctx.rootless('sha256sum', [join(archive, 'SHA256SUMS')]))).split(/\s/u)[0];
+  const report = await readJSON(ctx.reportPath);
+  report.backupEvidence = {
+    filesystem: 'sshfs',
+    remoteAlias: 'codexia-backup-fixture',
+    artifactPath: archive,
+    validatedBy: 'deploy/backup/backup.sh validate-artifact',
+    validation: validation.slice(0, 300),
+    sha256SumsFile: checksum,
+    physicalIndependence: 'NOT_PROVEN_BY_CI_FIXTURE',
+  };
+  await writeFile(ctx.reportPath, `${JSON.stringify(report)}\n`, { mode: 0o600 });
+  await ctx.setState(
+    'backup_remote_filesystem',
+    'PASS',
+    'canonical deploy transaction created and validated encrypted backup on isolated SSHFS server',
+  );
+  await ctx.setState('backup_host_lifecycle', 'IN_PROGRESS');
+  await ctx.verifyBackupHost(to, from);
+  await ctx.setState('backup_host_lifecycle', 'PASS', 'host lock, interrupted backup recovery and required off-VM failure verified');
+
+  const waitStart = ctx.now();
+  const { result, error } = await prepared;
+  if (error || result.code !== 0 || result.signal || result.error) {
+    await ctx.redactLog(s3Log, join(ctx.logsDir, 's3-prepare-bounded.log')).catch(() => {});
+    if (error) throw error;
+    ctx.must(result, 'S3 fixture preparation');
+  }
+  await ctx.phase('s3_prepare_elapsed', s3Start);
+  await ctx.phase('s3_prepare_join_wait', waitStart);
+  await ctx.setState('s3_restore_lifecycle', 'IN_PROGRESS');
+  await ctx.verifyS3Restore(from, archive);
+  await ctx.setState('s3_restore_lifecycle', 'PASS', 'deployment-generated ciphertext transferred and isolated database/API restored');
+
+  await candidate(ctx, 'failed', updateImage, { failed: true });
+  const releaseChecksum = () => output(ctx.rootless('sha256sum', [releaseFile(ctx)]));
+  const beforeFailure = await releaseChecksum();
+  await expectDeployFailure(
+    ctx,
+    'failed',
+    'deploy-failed-candidate',
+    /Deployment transaction failed during candidate API (startup|readiness)/u,
+  );
+  await fileMissing(ctx, journalFile(ctx));
+  await ctx.observeRuntime('failed-candidate-rollback', to);
+  assert.equal(await releaseChecksum(), beforeFailure);
+  await ctx.setState('failed_candidate_rollback', 'PASS', 'candidate start failure restored the previous digest and release record');
+
+  const faultDir = join(stateDir(ctx), 'fault-bin');
+  await ctx.rootless('mkdir', ['-p', faultDir]);
+  await install(ctx, 'fault-systemctl', interruptController, join(faultDir, 'systemctl'), '0755');
+  await expectDeployFailure(ctx, from, 'deploy-interrupted-controller', undefined, undefined, faultDir);
+  assert.equal((await jsonRootless(ctx, journalFile(ctx))).phase, 'pending');
+  await ctx.runDeploy(to);
+  await ctx.observeRuntime('interrupted-recovery', to);
+  await fileMissing(ctx, journalFile(ctx));
+  await ctx.setState(
+    'durable_interruption_recovery',
+    'PASS',
+    'the next canonical invocation recovered and cleared the durable pending transaction',
+  );
+  await ctx.setState(
+    'database_volume_writer_quadlet_release_continuity',
+    'PASS',
+    'database sentinel, volume IDs, sole writer, Quadlet and release record were observed after transitions',
+  );
+  await runSchemaLifecycle(ctx, to, updateImage);
 }
