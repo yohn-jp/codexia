@@ -121,7 +121,8 @@ function deriveHost(host, intent, target, ctx) {
           ? 'resume'
           : 'unknown';
   // A held schema change is resumed on the ordinary update path, and only for the exact release it was approved for.
-  if (held && held.target !== target.backend.migrationFingerprint) blockers.push('held-schema-change-mismatch');
+  if (held && (held.target !== target.backend.migrationFingerprint || held.image !== target.image))
+    blockers.push('held-schema-change-mismatch');
   if (state.T !== 'none' && state.T !== 'held') blockers.push('recovery-plan-required');
   if (state.H !== 'ready' && state.H !== 'unknown') ctx.changeAxes.push('infrastructure');
 }
@@ -161,7 +162,8 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
       changeAxes.push('persistence-format');
       if (host.database?.state === 'initialized') state.D = 'incompatible';
     }
-    if (identity.migrationFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host)) changeAxes.push('sql-ledger');
+    if (identity.migrationFingerprint !== target.backend.migrationFingerprint && (heldRelease || physicalSchemaChange(host)))
+      changeAxes.push('sql-ledger');
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
     if (heldRelease) {
       // Publication is closed, so the public identity cannot be read; the retained prior release stands in for it.
