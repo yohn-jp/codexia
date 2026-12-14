@@ -79,6 +79,9 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     await socketCheck();
   }
   async function verify(serviceUser) {
+    await assertRunner();
+    await assertContinues();
+    assert.match(serviceUser, /^codexia(?:-[a-z0-9-]+)?$/u);
     const base = await systemctl(['show', '--property=Requires', '--property=After', '--value', connector]);
     assert.doesNotMatch(base.stdout, /codexia-(?:api|db)/u);
     const forbidden = await sudo(['-u', serviceUser, 'sudo', '-n', '/usr/bin/systemctl', 'show', connector], { allowFailure: true });

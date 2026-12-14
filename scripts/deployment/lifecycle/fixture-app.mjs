@@ -95,7 +95,10 @@ const inspectApi = (ctx, format) => output(ctx.podman(['inspect', '--format', fo
 
 async function expectDeployFailure(ctx, key, stage, message, varsFile, faultPath = '') {
   const result = await ctx.runDeploy(key, false, faultPath, stage, varsFile, { allowFailure: true });
-  assert.ok(result.code !== 0 || result.signal, `Deployment unexpectedly succeeded: ${stage}`);
+  assert.ok(
+    !result.error && ((Number.isInteger(result.code) && result.code > 0) || result.signal),
+    `Deployment did not produce an expected failure: ${stage}`,
+  );
   if (message) assert.match(`${result.stdout}\n${result.stderr}`, message, `Unexpected failure at ${stage}`);
 }
 
@@ -378,7 +381,9 @@ export async function runApplicationLifecycle(ctx) {
         const result = await ctx.rootless('python3', ['-', helper], {
           input: await readFile(join(ctx.repoRoot, 'deploy/ansible/benchmark-backup-extraction.py')),
         });
-        await writeFile(join(ctx.logsDir, 'backup-extraction-bounded.log'), result.stdout);
+        const log = join(ctx.tmp, 'backup-extraction.log');
+        await writeFile(log, result.stdout);
+        await ctx.redactLog(log, join(ctx.logsDir, 'backup-extraction-bounded.log'));
       } finally {
         await ctx.rootless('rm', ['--', helper]);
       }
@@ -437,8 +442,11 @@ export async function runApplicationLifecycle(ctx) {
     const waitStart = ctx.now();
     const { result, error } = await prepared;
     joined = true;
-    if (error) throw error;
-    assert.equal(result.code, 0, 'S3 fixture preparation failed');
+    if (error || result.code !== 0 || result.signal || result.error) {
+      await ctx.redactLog(s3Log, join(ctx.logsDir, 's3-prepare-bounded.log')).catch(() => {});
+      if (error) throw error;
+      ctx.must(result, 'S3 fixture preparation');
+    }
     await ctx.phase('s3_prepare_elapsed', s3Start);
     await ctx.phase('s3_prepare_join_wait', waitStart);
     await ctx.setState('s3_restore_lifecycle', 'IN_PROGRESS');

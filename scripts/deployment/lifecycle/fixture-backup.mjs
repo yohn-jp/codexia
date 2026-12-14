@@ -221,7 +221,10 @@ export async function verifyBackupHost(ctx, priorKey, candidateKey) {
   await db(ctx, ['-c', "UPDATE codexia_backup.state SET active_revision = 2, active_usable = true, active_health = 'ready'"]);
   const stage = 'deploy-required-off-vm-failure';
   const result = await ctx.runDeploy(candidateKey, false, '', stage, undefined, { allowFailure: true });
-  assert.ok(Number.isInteger(result?.code) && result.code > 0 && !result.signal, 'Candidate activated despite required off-VM failure');
+  assert.ok(
+    Number.isInteger(result?.code) && result.code > 0 && !result.signal && !result.error,
+    'Candidate activated despite required off-VM failure',
+  );
   assert.match(await readFile(join(ctx.tmp, `${stage}.log`), 'utf8'), /Deployment transaction failed during off-VM backup admission/);
   const actual = await output(
     db(ctx, [

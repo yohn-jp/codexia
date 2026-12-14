@@ -297,7 +297,10 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   await inactive();
   await rootless('tee', [release], { input: 'previous release\n' });
   const orphan = await rejectDeploy('head', true, 'auth-first-install-orphan-record');
-  assert.ok(orphan.code > 0, 'First-activation approvals replaced an orphaned deployment record');
+  assert.ok(
+    Number.isInteger(orphan.code) && orphan.code > 0 && !orphan.signal && !orphan.error,
+    'First-activation approvals replaced an orphaned deployment record',
+  );
   assert.match(await log('auth-first-install-orphan-record'), /first activation requires a clean API target/u);
   assert.equal((await rootless('cat', [release])).stdout.trim(), 'previous release');
   assert.equal(await observeDatabase(), databaseBefore);
@@ -370,7 +373,10 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
 
   prior = await checksums(release, quadlet);
   const failed = await rejectDeploy('auth-failed', false, 'auth-failed-candidate');
-  assert.ok(failed.code > 0, 'Deliberately failing Better Auth candidate unexpectedly deployed');
+  assert.ok(
+    Number.isInteger(failed.code) && failed.code > 0 && !failed.signal && !failed.error,
+    'Deliberately failing Better Auth candidate unexpectedly deployed',
+  );
   assert.match(await log('auth-failed-candidate'), /Deployment transaction failed during candidate API (startup|readiness)/u);
   assert.equal(await checksums(release, quadlet), prior);
   await missing(transaction);
