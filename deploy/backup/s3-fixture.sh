@@ -122,6 +122,7 @@ certs="$work/certs"
 mkdir -m 0700 -p -- "$certs/CAs" "$work/mc-config/certs/CAs" "$work/artifacts" \
   "$work/receipts" "$work/downloads" "$work/tools" "$work/shims" "$state_dir"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$certs/ca.key" -out "$certs/ca.crt" \
+  -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -days 2 -subj "/CN=Codexia S3 fixture $token" >/dev/null 2>&1
 openssl req -newkey rsa:2048 -nodes -keyout "$certs/private.key" -out "$work/server.csr" \
   -subj '/CN=127.0.0.1' >/dev/null 2>&1
@@ -169,6 +170,7 @@ PY
   then
     break
   fi
+  (( attempt < 30 )) || die 'Silo fixture HTTPS readiness check failed'
   sleep 1
 done
 
