@@ -163,6 +163,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       promoted: ${{ steps.resolve.outputs.promoted == 'true' && steps.handoff.outcome == 'success' && steps.handoff.outputs.artifact-id != '' }}
       handoff-artifact-id: ${{ steps.handoff.outputs.artifact-id }}
@@ -292,6 +293,7 @@ jobs:
       contents: write
       packages: write
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:

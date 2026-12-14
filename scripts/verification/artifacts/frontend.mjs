@@ -16,6 +16,7 @@ import {
   MAX_ASSET_BYTES,
   readArtifactFiles,
 } from '../../ci/evidence/download-artifacts.mjs';
+import { createGitHubProofClient } from '../../ci/evidence/proof-client.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
@@ -401,12 +402,13 @@ export async function verifyFrontendMainPromotionProof({ env = process.env, fetc
     const jobs = await apiPages(request, `actions/runs/${verifyRunId}/jobs`, 'jobs', { filter: 'latest' });
     assertVerificationRunJobs(jobs, currentRun);
   }
+  const proofClient = createGitHubProofClient({ ...context, token, request: fetchImpl });
   const proof = await verifyReusableMainProof({
     sourceSha: sourceSha,
     before,
     repository: env.GITHUB_REPOSITORY,
     currentRun,
-    request,
+    request: proofClient.get,
     git: args => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15000 }),
     readArtifact: (artifact, filename) => readFrontendPromotionProofArtifact(artifact, filename, context.repository, token, fetchImpl),
   });
