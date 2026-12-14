@@ -192,6 +192,8 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
 
 test('same-tree certification returns the exact plan and reports it verified alongside the compact receipt', async t => {
   const { args, plan, state } = fixture();
+  const advisory = { ...state.jobs[0], name: 'repowise-coverage' };
+  state.jobs.push(advisory);
   const readArtifact = t.mock.fn(args.readArtifact);
   const { receipt, plan: verifiedPlan, reports } = await readReusableMainEvidence({ ...args, readArtifact });
   assert.deepEqual(verifiedPlan, plan);
@@ -205,6 +207,12 @@ test('same-tree certification returns the exact plan and reports it verified alo
   assert.equal(receipt.evidence.length, plan.groups.length);
   assert.equal(receipt.prNumber, 7);
   assert.equal(receipt.tree, tree);
+  // Optional PR coverage can finish after a merge without changing the evidence cutoff for required jobs.
+  advisory.completed_at = '2026-11-17T10:09:00Z';
+  assert.deepEqual(await verifyReusableMainProof(args), receipt);
+  advisory.completed_at = end;
+  advisory.name = 'unknown-executed-job';
+  await assert.rejects(verifyReusableMainProof(args), /Unexpected executed verification job/);
 });
 
 test('compact main proof accepts a full PR plan with optional coverage reuse and rejects unknown metadata', async () => {

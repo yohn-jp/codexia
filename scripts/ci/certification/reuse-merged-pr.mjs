@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 // Read-only certification of a merged PR's source tree; never promote PR bytes here.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
-import { ALLOWED_SKIPPED_VERIFICATION_JOBS } from '../../release/components/policy.mjs';
+import { ADVISORY_PR_COVERAGE_JOB, ALLOWED_SKIPPED_VERIFICATION_JOBS } from '../../release/components/policy.mjs';
 import { resolveProducerJobAttempts, selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 import { downloadArtifact, extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
 import { assertTaskProducerInventory } from '../evidence/input-proof.mjs';
@@ -270,11 +270,13 @@ function queueCreatedAt(run) {
 async function completedPrJobs(run, request, cutoff) {
   const jobs = normalizeVerificationJobs(await apiList(request, `actions/runs/${run.id}/jobs`, 'jobs', { filter: 'latest' }));
   assertJobRunBindings(jobs, run);
-  for (const job of jobs.filter(success)) {
+  // PR coverage is advisory; it cannot supply evidence or extend the proof cutoff.
+  const proofJobs = jobs.filter(job => job.name !== ADVISORY_PR_COVERAGE_JOB);
+  for (const job of proofJobs.filter(success)) {
     const completed = Date.parse(job.completed_at);
     assert.ok(Number.isFinite(completed) && completed <= cutoff, 'PR proof was completed after merge or queue creation');
   }
-  return jobs;
+  return proofJobs;
 }
 
 async function openQueuePrRun({ context, candidate, currentRun, request }) {
