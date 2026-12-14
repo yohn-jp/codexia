@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { mkdir, open, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 const socketClient =
@@ -298,10 +299,16 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
   assert.deepEqual(await readFile(join(outputs, received[0].name, 'SHA256SUMS')), manifest);
   const backupId = basename(archive).slice('codexia-'.length);
   const receipt = join(outputs, `receipt-${backupId}.json`);
-  const meta = await lstat(receipt);
-  assert.ok(meta.isFile());
-  assert.equal(meta.mode & 0o7777, 0o600);
-  const receiptBytes = await readFile(receipt);
+  const handle = await open(receipt, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let receiptBytes;
+  try {
+    const meta = await handle.stat();
+    assert.ok(meta.isFile());
+    assert.equal(meta.mode & 0o7777, 0o600);
+    receiptBytes = await handle.readFile();
+  } finally {
+    await handle.close();
+  }
   const parsed = JSON.parse(receiptBytes);
   assert.equal(parsed.format, 'codexia-backup-receipt/v1');
   assert.equal(parsed.sourceIdentity, sourceSha);
