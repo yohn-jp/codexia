@@ -107,6 +107,7 @@ export interface AuthoringScheduler {
 
 export interface AuthoringCoordinatorInput<TEvidence, TJournal extends AuthoringJournal> {
   authorScope: string;
+  acquireDocumentWriter(key: string): Promise<(() => void) | null>;
   createServices(context: AuthoringServiceContext<TEvidence, TJournal>): PersistenceSaveMachineServices;
   readDocument(projectId: string, documentId: string, signal?: AbortSignal): Promise<AuthoringDocumentRead>;
   /** The evidence an opened document starts with, before its evidence has been read. */
@@ -349,6 +350,60 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   let disposed = false;
   let lastGrant: string | null = null;
 
+  // A retired lease can be borrowed again while its previously sent operation settles (A → B → A).
+  type Writer = { key: string; release(): void; users: number };
+  let writer: Writer | null = null;
+  const writers = new Map<string, Promise<Writer | null>>();
+  const writerKey = (identity: AuthoringSelection) =>
+    JSON.stringify(['codexia-document-writer', authorScope, identity.projectId, identity.documentId]);
+  function canWriteDocument(): boolean {
+    return Boolean(
+      writer && session && writer.key === writerKey({ projectId: session.document.projectId, documentId: session.document.id }),
+    );
+  }
+  function releaseWriterIfUnused(lease: Writer): void {
+    if (lease.users || lease === writer) return;
+    writers.delete(lease.key);
+    lease.release();
+  }
+  async function borrowWriter(key: string): Promise<Writer | null> {
+    let requested = writers.get(key);
+    if (!requested) {
+      requested = input.acquireDocumentWriter(key).then(release => (release ? { key, release, users: 0 } : null));
+      writers.set(key, requested);
+    }
+    const lease = await requested;
+    if (!lease) {
+      if (writers.get(key) === requested) writers.delete(key);
+      return null;
+    }
+    lease.users += 1;
+    return lease;
+  }
+  function setWriter(next: Writer | null): void {
+    const previous = writer;
+    writer = next;
+    if (previous !== null) releaseWriterIfUnused(previous);
+  }
+  function retainWriter(identity: AuthoringSelection): (() => void) | null {
+    const held = writer;
+    if (!held || held.key !== writerKey(identity)) return null;
+    held.users += 1;
+    return () => {
+      held.users -= 1;
+      releaseWriterIfUnused(held);
+    };
+  }
+  async function withWriter<T>(identity: AuthoringSelection, run: () => Promise<T>, denied: T): Promise<T> {
+    const release = retainWriter(identity);
+    if (!release) return denied;
+    try {
+      return await run();
+    } finally {
+      release();
+    }
+  }
+
   let journal: TJournal | null = null;
   let view: AuthoringView | null = null;
 
@@ -401,7 +456,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     }, projectionIntervalMs);
   }
 
-  const services = input.createServices({
+  const unguarded = input.createServices({
     journal: () => journal,
     session: {
       read: () => session,
@@ -415,6 +470,24 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
       await view?.protectScratch();
     },
   });
+  const services: PersistenceSaveMachineServices = {
+    ...unguarded,
+    protectDraft: (...args) => withWriter(args[0].identity, () => unguarded.protectDraft(...args), 'other-tab'),
+    protectNavigation: (command, signal) => {
+      if (!command.identity) return unguarded.protectNavigation(command, signal);
+      const release = retainWriter(command.identity);
+      if (release) return unguarded.protectNavigation(command, signal).finally(release);
+      if (command.dirty) return Promise.resolve({ result: 'other-tab' });
+      // A reader can leave without touching the manuscript journal; scratch still uses its own protection.
+      return unguarded.protectNavigation({ ...command, identity: null }, signal);
+    },
+    saveOperation: (...args) =>
+      withWriter(args[0].identity, () => unguarded.saveOperation(...args), {
+        kind: 'unknown',
+        session: 'elsewhere',
+        failure: 'session-blocked',
+      }),
+  };
   const actor = createActor(createPersistenceSaveMachine(services, input.machine), input.clock ? { clock: input.clock } : {});
   actor.start();
   type Actor = ActorRefFrom<ReturnType<typeof createPersistenceSaveMachine>>;
@@ -436,7 +509,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
    */
   function editorChanged(markdown: string, changes: TextChange[]): void {
     const current = session;
-    if (!current || markdown === current.markdown) return;
+    if (!current || !canWriteDocument() || markdown === current.markdown) return;
     const pending = pendingSaves.get(pendingSaveKey({ projectId: current.document.projectId, documentId: current.document.id }));
     const dirty = markdown !== current.baseMarkdown || Boolean(pending && markdown !== pending.markdown);
     const generation = current.generation + 1;
@@ -454,6 +527,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     sessionEpoch += 1;
     write(null);
     machine.send({ type: 'DOCUMENT.CLOSED' });
+    setWriter(null);
   }
 
   /** The head of the open document moved while its metadata did not conflict with the text. */
@@ -525,7 +599,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
    */
   function replaceText(markdown: string, state: { dirty: boolean; protection: SessionProtection }): number | null {
     const current = session;
-    if (!current) return null;
+    if (!current || !canWriteDocument()) return null;
     const generation = current.generation + 1;
     write({ ...current, markdown, textChanges: undefined, generation });
     machine.send({
@@ -579,7 +653,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   function adoptRecoveredDraft(): boolean {
     const current = session;
     const remote = current?.remoteHead;
-    if (!current || !remote) return false;
+    if (!current || !remote || !canWriteDocument()) return false;
     if (readProjection().conflictRevisionId !== remote.id) return false;
     const identity = { projectId: current.document.projectId, documentId: current.document.id };
     pendingSaves.delete(pendingSaveKey(identity));
@@ -746,10 +820,17 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
       epoch === sessionEpoch &&
       intent === selectionIntent &&
       readSequence === documentRead;
+    let candidate: Writer | null = null;
+    const previousWriter = writer;
     let blocked: PersistenceNavigationBlockReason | null = null;
     setLoading(true);
     emit({ type: 'document-read-started' });
     try {
+      candidate = await borrowWriter(writerKey({ projectId, documentId }));
+      if (!isCurrent()) return { kind: 'dropped', blocked: null };
+      // A read-only tab must not hydrate another tab's pending operation into the save machine.
+      const readRecovery = () =>
+        candidate ? currentJournal.getPersistenceDraft(projectId, documentId, authorScope) : Promise.resolve(undefined);
       // The head and the recovery record are read together. Both can change while this selection waits for the
       // source's protection, so they are read again before they are applied.
       const toTarget = (read: AuthoringDocumentRead, draft: PersistenceDraftEntry | undefined) => {
@@ -759,20 +840,16 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         return { read, revision: read.revision, draft };
       };
       const readTarget = async () => {
-        const [read, draft] = await Promise.all([
-          input.readDocument(projectId, documentId, options.signal),
-          currentJournal.getPersistenceDraft(projectId, documentId, authorScope),
-        ]);
+        const [read, draft] = await Promise.all([input.readDocument(projectId, documentId, options.signal), readRecovery()]);
         return toTarget(read, draft);
       };
-      const target = observed
-        ? toTarget(observed, await currentJournal.getPersistenceDraft(projectId, documentId, authorScope))
-        : await readTarget();
+      const target = observed && candidate === previousWriter ? toTarget(observed, await readRecovery()) : await readTarget();
       if (!target) return { kind: 'dropped', blocked: null };
       // Everything in `apply` runs synchronously: it is the step that applies the document.
       const apply = (ready: typeof target): true => {
         const { read, revision, draft } = ready;
         const opened = deriveOpenedSession(read, revision, draft, input.initialEvidence(revision));
+        setWriter(candidate);
         sessionEpoch += 1;
         selection = { projectId, documentId };
         if (opened.pending) pendingSaves.set(pendingSaveKey({ projectId, documentId }), opened.pending);
@@ -811,7 +888,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
               current.revision.id === source.revision.id,
           );
         },
-        readDraft: () => currentJournal.getPersistenceDraft(projectId, documentId, authorScope),
+        readDraft: readRecovery,
         readTarget,
         isCurrent,
         apply,
@@ -821,6 +898,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
       if (error instanceof EditedDuringProtectionError) return { kind: 'dropped', blocked: 'edited-during-protection' };
       return isCurrent() ? { kind: 'failed', error } : { kind: 'dropped', blocked };
     } finally {
+      if (candidate) {
+        candidate.users -= 1;
+        releaseWriterIfUnused(candidate);
+      }
       if (readSequence === documentRead) setLoading(false);
     }
   }
@@ -1099,6 +1180,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     legacyImportTarget = null;
     const guard = capture();
     if (!journal) return { ok: false, reason: 'journal-unavailable' };
+    if (!canWriteDocument()) return { ok: false, reason: 'not-protected', blocked: 'other-tab' };
     const protection = await protectTransition();
     if (!guard.isCurrent()) return { ok: false, reason: 'not-protected', blocked: 'superseded' };
     if (!protection.allowed) return { ok: false, reason: 'not-protected', blocked: protection.reason };
@@ -1205,6 +1287,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     listeners.clear();
     eventListeners.clear();
     machine.stop();
+    setWriter(null);
   }
 
   return {
@@ -1225,6 +1308,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     getSessionProjection: (): ActiveDocument<TEvidence> | null => projected,
     getLoadingDocument: (): boolean => loadingDocument,
     readProjection,
+    canWriteDocument,
     getSnapshot: (): PersistenceSaveSnapshot => machine.getSnapshot(),
 
     // Synchronous reads
@@ -1265,9 +1349,15 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     adoptRecoveredDraft,
 
     // Commands on the save machine
-    saveManually: (identity: PersistenceSaveIdentity) => machine.send({ type: 'SAVE.MANUAL', identity }),
-    retrySave: (identity: PersistenceSaveIdentity) => machine.send({ type: 'SAVE.RETRY', identity }),
-    retryProtection: (identity: PersistenceSaveIdentity) => machine.send({ type: 'PROTECTION.RETRY', identity }),
+    saveManually: (identity: PersistenceSaveIdentity) => {
+      if (canWriteDocument()) machine.send({ type: 'SAVE.MANUAL', identity });
+    },
+    retrySave: (identity: PersistenceSaveIdentity) => {
+      if (canWriteDocument()) machine.send({ type: 'SAVE.RETRY', identity });
+    },
+    retryProtection: (identity: PersistenceSaveIdentity) => {
+      if (canWriteDocument()) machine.send({ type: 'PROTECTION.RETRY', identity });
+    },
     observeRemoteHead(identity: PersistenceSaveIdentity, revisionId: string) {
       machine.send({ type: 'REMOTE.HEAD.OBSERVED', identity, revisionId });
     },
@@ -1281,9 +1371,30 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     revalidateOpenDocument,
     syncDocument,
     selectDocument,
+    retryDocumentWriter: () => {
+      const opened = session;
+      if (!opened || canWriteDocument()) return;
+      void openDocument(
+        { projectId: opened.document.projectId, documentId: opened.document.id },
+        { isProjectCurrent: () => session === opened },
+      );
+    },
     transitionTo,
-    restoreRevision,
-    adoptDatabaseRevision,
+    restoreRevision: (revision: DocumentRevision): Promise<RestoreResult> => {
+      const opened = session?.document;
+      return opened
+        ? withWriter({ projectId: opened.projectId, documentId: opened.id }, () => restoreRevision(revision), {
+            kind: 'refused',
+            blocked: null,
+          })
+        : Promise.resolve({ kind: 'refused', blocked: null });
+    },
+    adoptDatabaseRevision: (): Promise<AdoptDatabaseResult> => {
+      const opened = session?.document;
+      return opened
+        ? withWriter({ projectId: opened.projectId, documentId: opened.id }, adoptDatabaseRevision, { kind: 'refused' })
+        : Promise.resolve({ kind: 'refused' });
+    },
     prepareLegacyImport,
     importLegacyDraft,
 

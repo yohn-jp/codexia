@@ -185,6 +185,7 @@ function world() {
       return result;
     };
     const coordinator = createAuthoringCoordinator<unknown, FakeJournal>({
+      acquireDocumentWriter: async () => () => undefined,
       authorScope,
       clock,
       machine: { autosaveDelayMs: AUTOSAVE_MS },
