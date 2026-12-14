@@ -585,7 +585,8 @@ class TransactionTests(unittest.TestCase):
             observed = observer.observe_transaction(directory)
             self.assertEqual(observed["schemaChange"], {
                 "from": "sha256:" + "c" * 64, "target": "sha256:" + "d" * 64,
-                "priorImage": prior, "backupRunId": "00000000-0000-4000-8000-000000000001"})
+                "image": data["schemaChange"]["image"], "priorImage": prior,
+                "backupRunId": "00000000-0000-4000-8000-000000000001"})
             data["schemaChange"]["from"] = "unproven"
             (directory / "deploy-transaction.json").write_text(json.dumps(data))
             with self.assertRaises(ValueError):
