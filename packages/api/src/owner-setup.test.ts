@@ -4,7 +4,8 @@ import { createOwnerSetupApp } from './owner-setup.js';
 
 const origin = 'https://codexia.example.test';
 const settings = {
-  databaseUrl: 'postgres://fixture@localhost/codexia',
+  // Better Auth seeds metadata at startup. A dummy password lets PostgreSQL reject SCRAM immediately.
+  databaseUrl: 'postgres://fixture:fixture-only-placeholder@localhost/codexia',
   publicOrigin: origin,
   authSecret: 'x'.repeat(32),
   oauthIntrospectionClientId: 'fixture-introspection',
@@ -31,7 +32,7 @@ test('setup-only Fastify admits only the narrow setup routes without leaking aut
   }
 });
 
-test('setup key admission rejects cross-origin, ambient API bearer, and non-JSON requests before connecting to PostgreSQL', async t => {
+test('setup key admission rejects cross-origin, ambient API bearer, and non-JSON requests', async t => {
   const app = createOwnerSetupApp(settings, ['10.89.0.1', '10.89.1.1']);
   t.after(() => app.close());
   for (const headers of [
