@@ -1290,6 +1290,16 @@ test('unmounting a contribution aborts its in-flight action request', async ({ p
   }
 });
 
+async function dismissScratchReload(page: Page): Promise<void> {
+  const prompt = page.waitForEvent('dialog', { timeout: 5_000 });
+  await page.evaluate(() => {
+    setTimeout(() => location.reload(), 0);
+  });
+  const dialog = await prompt;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+}
+
 async function holdScratchImageRead(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const original = FileReader.prototype.readAsDataURL;
@@ -1349,13 +1359,7 @@ preparedAuthorTest(
     await scratch(page);
     await image(page).setInputFiles(png);
     await waitForScratchImageRead(page);
-    const prompt = page.waitForEvent('dialog', { timeout: 5_000 });
-    await page.evaluate(() => {
-      setTimeout(() => location.reload(), 0);
-    });
-    const dialog = await prompt;
-    expect(dialog.type()).toBe('beforeunload');
-    await dialog.dismiss();
+    await dismissScratchReload(page);
     await releaseScratchImageRead(page);
     await expect
       .poll(async () =>
@@ -1700,18 +1704,10 @@ test('an unprotected scratch warns before reload and the protected other-tab val
   const f = await fixture(page, authorizeAuthor);
   const second = await context.newPage();
   let pageDialogs = 0;
-  let secondDialogs = 0;
-  let secondDialogAction: 'dismiss' | 'accept' = 'dismiss';
   page.on('dialog', async dialog => {
     if (dialog.type() !== 'beforeunload') return dialog.dismiss();
     pageDialogs++;
     await dialog.accept();
-  });
-  second.on('dialog', async dialog => {
-    if (dialog.type() !== 'beforeunload') return dialog.dismiss();
-    secondDialogs++;
-    if (secondDialogAction === 'dismiss') await dialog.dismiss();
-    else await dialog.accept();
   });
   try {
     await authorizeAuthor('desktop', second, { path: new URL(page.url()).pathname });
@@ -1735,22 +1731,26 @@ test('an unprotected scratch warns before reload and the protected other-tab val
       'Tab A protected scratch.',
     );
 
-    await second.reload({ timeout: 5_000 }).catch(() => undefined);
-    expect(secondDialogs).toBe(1);
+    await dismissScratchReload(second);
     await expect(memo(second)).toHaveValue('Tab B conflicting scratch.');
     expect((await scratchRecords(second)).find(record => record.key.includes(f.one.document.id))?.text).toContain(
       'Tab A protected scratch.',
     );
 
-    secondDialogAction = 'accept';
-    await second.reload({ timeout: 5_000 }).catch(() => undefined);
-    expect(secondDialogs).toBe(2);
+    let acceptedDialogs = 0;
+    second.on('dialog', async dialog => {
+      if (dialog.type() !== 'beforeunload') return dialog.dismiss();
+      acceptedDialogs++;
+      await dialog.accept();
+    });
+    await second.reload();
+    expect(acceptedDialogs).toBe(1);
     await authorizeAuthor('desktop', second, { continueCurrentPage: true });
     await scratch(second);
     await expect(memo(second)).toHaveValue('Tab A protected scratch.');
     await second.reload();
     await authorizeAuthor('desktop', second, { continueCurrentPage: true });
-    expect(secondDialogs).toBe(2);
+    expect(acceptedDialogs).toBe(1);
     await scratch(second);
     await expect(memo(second)).toHaveValue('Tab A protected scratch.');
   } finally {
@@ -1774,15 +1774,7 @@ test('scratch storage failure warns before reload and keeps the last protected r
   });
   await memo(page).fill('Unprotected scratch during storage failure.');
   await expect(page.locator('.scratch-panel [role=alert]')).toBeVisible();
-  let dialogs = 0;
-  page.on('dialog', async dialog => {
-    if (dialog.type() !== 'beforeunload') return dialog.dismiss();
-    dialogs++;
-    await dialog.dismiss();
-  });
-
-  await page.reload({ timeout: 5_000 }).catch(() => undefined);
-  expect(dialogs).toBe(1);
+  await dismissScratchReload(page);
   await expect(memo(page)).toHaveValue('Unprotected scratch during storage failure.');
   expect((await scratchRecords(page)).find(record => record.key.includes(f.one.document.id))?.text).toContain('Last protected scratch.');
 });
