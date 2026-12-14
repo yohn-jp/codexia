@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createFixtureProcess, must } from './fixture-process.mjs';
 
@@ -10,6 +10,7 @@ const overrideDir = `/run/systemd/system/${connector}.d`;
 const override = `${overrideDir}/fixture.conf`;
 const management = '/run/codexia-fixture-management.py';
 const gate = '/usr/local/sbin/codexia-api-gate';
+const sudoers = '/etc/sudoers.d/codexia-api-gate';
 const appSocket = 'codexia-api.socket';
 const appGate = 'codexia-api-gate.service';
 const paths = [
@@ -23,7 +24,7 @@ const paths = [
   `/etc/systemd/system/${appGate}`,
   `/etc/systemd/system/sockets.target.wants/${appSocket}`,
   gate,
-  '/etc/sudoers.d/codexia-api-gate',
+  sudoers,
 ];
 const connectorReady = 'http://127.0.0.1:2000/ready';
 const sources = dirname(fileURLToPath(import.meta.url));
@@ -42,11 +43,22 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
   async function start() {
     await assertRunner();
     for (const path of paths) {
-      const found = await lstat(path).catch(error => {
-        if (error.code === 'ENOENT') return null;
-        throw error;
-      });
-      assert.equal(found, null, `Refusing to replace pre-existing publication fixture input: ${path}`);
+      // This directory is unreadable to the runner. The root lookup detects
+      // even dangling symlinks and does not turn a read failure into absence.
+      const exists =
+        path === sudoers
+          ? Boolean(
+              (await sudo(['-n', '/usr/bin/find', dirname(path), '-mindepth', '1', '-maxdepth', '1', '-name', basename(path), '-print', '-quit']))
+                .stdout,
+            )
+          : await lstat(path).then(
+              () => true,
+              error => {
+                if (error.code === 'ENOENT') return false;
+                throw error;
+              },
+            );
+      assert.ok(!exists, `Refusing to replace pre-existing publication fixture input: ${path}`);
     }
     const download = join(tmp, 'cloudflared-download');
     await mkdir(download, { mode: 0o700 });

@@ -578,7 +578,10 @@ export async function cleanupHost(ctx) {
   if (s.registryConfigured) {
     const config = join(home, '.config/containers/registries.conf');
     await check('registry map removal', async () => (await rootless('rm', ['-f', config])) === 0);
-    await check('registry map absence verification', async () => !(await exists(config)));
+    await check(
+      'registry map absence verification',
+      async () => (await rootless('test', ['!', '-e', config])) === 0 && (await rootless('test', ['!', '-L', config])) === 0,
+    );
   }
   if (s.environmentGeneratorInstalled) {
     await check('environment generator removal', async () => (await superuser(['rm', '-f', '--', s.environmentGenerator])) === 0);
