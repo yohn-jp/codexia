@@ -55,7 +55,9 @@ For example, the following policy permits one destination and one manual mainten
 
 The owner can confirm a manual run in an open operator-approved window. Scheduling remains disabled in the supported Console contract. A maintenance window alone never authorizes a scheduled writer stop.
 
-The default staging and receipt directories are under `~/.local/share/codexia-backup`. Set `codexia_backup_receipt_directory` to a protected mounted directory when independent receipt storage is available. Preserve verified receipts independently from both the VM and the destination objects. The recovery operator keeps the age private key and recovery reader credentials outside the VM. A pre-existing staging mount may be selected with `codexia_backup_staging_directory`. If approved as independent secondary protection, set `codexia_backup_secondary_independent_mount` to the same mount. The producer validates the actual filesystem and remote host when that protection is used.
+ステージングと転送の受領記録（receipt）の既定の配置先は `~/.local/share/codexia-backup` 配下です。保護ワークフローの `provision-backups` は既定の配置先を使用します。バックアップの転送と読み戻しが成功したら、`~/.local/share/codexia-backup/receipts` に生成された該当の転送受領記録を、VM とバックアップ保存先のどちらからも独立した保護領域に保全します。復旧担当者は、元の VM がなくてもその記録を取得できることを確認します。S3 の commit marker だけでは、復旧時に必要な独立した記録の代わりにはなりません。
+
+保護された手順で Ansible を直接実行する場合は、`codexia_backup_receipt_directory` に保護されたマウント先を指定できます。指定したマウントが実際に利用でき、元の VM に依存せず記録を取得できることを運用者が確認します。復旧担当者は age の秘密鍵と復旧用の読取資格を VM の外に保管します。既存マウントを `codexia_backup_staging_directory` に指定できます。独立した二次保管先として承認されている場合は、`codexia_backup_secondary_independent_mount` に同じマウント先を指定します。この二次保管を使うときは、バックアップ生成処理が実際のファイルシステムと接続先ホストを検証します。
 
 The executor uses `~/.config/codexia-backup/executor.json`. The default names the VM-local private sealing key. For an operator role or private endpoint, maintain the protected `operatorCredential` and `transportByOrigin` there. The API has no mount for this file or its keys. The executor’s private PostgreSQL connection is in `database.env`. The worker and R8 use the same local `executor.env` for staging, age, transfer and receipt settings.
 
