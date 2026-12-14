@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { assertFixtureManifest, verifyFixtureArtifact } from './sshfs-fixture.mjs';
 
 const sourceSha = 'a'.repeat(40);
-const identity = { sha: sourceSha, runId: 42, attempt: 1 };
+const identity = { sha: sourceSha, runId: 42, attempt: 1, producerAttempt: 1 };
 const hash = data => createHash('sha256').update(data).digest('hex');
 
 test('only a complete exact-run, digest-bound prebuilt fixture is accepted', async t => {
@@ -41,6 +41,16 @@ test('only a complete exact-run, digest-bound prebuilt fixture is accepted', asy
   const save = async value => writeFile(manifestPath, JSON.stringify(value));
   await save(manifest);
   assert.deepEqual(await verifyFixtureArtifact(dir, identity, { root }), manifest);
+  const retry = { ...identity, attempt: 2 };
+  assert.deepEqual(await verifyFixtureArtifact(dir, retry, { root }), manifest);
+  assert.throws(() => assertFixtureManifest(manifest, { ...retry, producerAttempt: 2 }), /attempt mismatch/);
+  for (const producerAttempt of [0, 3, 1.5]) {
+    assert.throws(
+      () => assertFixtureManifest({ ...manifest, runAttempt: producerAttempt }, { ...retry, producerAttempt }),
+      /Invalid producer attempt/,
+    );
+  }
+  assert.throws(() => assertFixtureManifest({ ...manifest, sourceSha: 'b'.repeat(40) }, retry), /SHA mismatch/);
   assert.throws(() => assertFixtureManifest({ ...manifest, runId: 123 }, identity), /run ID mismatch/);
   assert.throws(() => assertFixtureManifest({ ...manifest, unexpected: 1 }, identity), /manifest fields/);
   assert.throws(() => assertFixtureManifest({ ...manifest, image: 'latest' }, identity), /image tag mismatch/);
