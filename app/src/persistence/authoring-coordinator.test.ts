@@ -1294,7 +1294,13 @@ test('revalidation of the open document: an unchanged head is quiet, a moved hea
   await m.open(docA);
   const signal = new AbortController().signal;
   const sync = () => m.coordinator.syncDocument(docA, { signal, isProjectCurrent: () => true });
+  const getDraft = w.journal.getPersistenceDraft.bind(w.journal);
+  const denyJournal = async () => {
+    throw new Error('IndexedDB unavailable');
+  };
+  w.journal.getPersistenceDraft = denyJournal;
   assert.deepEqual(await sync(), { kind: 'unchanged' });
+  w.journal.getPersistenceDraft = getDraft;
 
   w.heads.set(documentKey(docA), { id: 'rev-remote-1', markdown: 'remote 1' });
   const before = w.reads.length;
@@ -1303,6 +1309,7 @@ test('revalidation of the open document: an unchanged head is quiet, a moved hea
   assert.equal(m.coordinator.readSession()?.markdown, 'remote 1');
   assert.deepEqual(w.reads.slice(before), [docA.documentId]);
 
+  w.journal.getPersistenceDraft = denyJournal;
   m.type('base typed');
   w.heads.set(documentKey(docA), { id: 'rev-remote-2', markdown: 'remote 2' });
   assert.deepEqual(await sync(), { kind: 'conflict' });

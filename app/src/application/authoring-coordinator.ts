@@ -727,7 +727,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   async function openDocument(
     command: OpenDocumentCommand,
     options: { isProjectCurrent(): boolean; signal?: AbortSignal },
-    observed?: { read: AuthoringDocumentRead; draft: PersistenceDraftEntry | undefined },
+    observed?: AuthoringDocumentRead,
   ): Promise<OpenDocumentResult> {
     const currentJournal = journal;
     const { projectId, documentId } = command;
@@ -765,7 +765,9 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         ]);
         return toTarget(read, draft);
       };
-      const target = observed ? toTarget(observed.read, observed.draft) : await readTarget();
+      const target = observed
+        ? toTarget(observed, await currentJournal.getPersistenceDraft(projectId, documentId, authorScope))
+        : await readTarget();
       if (!target) return { kind: 'dropped', blocked: null };
       // Everything in `apply` runs synchronously: it is the step that applies the document.
       const apply = (ready: typeof target): true => {
@@ -824,13 +826,13 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   }
 
   /**
-   * The machine classifies the observed head. A settled session can reuse the observed document and journal pair;
-   * opening still checks that the journal snapshot and source generation have not changed.
+   * The machine classifies the observed head without waiting for the journal. Only applying a changed head to a
+   * settled session needs recovery reconciliation, using the document already read.
    */
   async function revalidateOpenDocument(signal: AbortSignal, isProjectCurrent = () => true): Promise<RevalidateDocumentResult> {
     const captured = session;
     const currentJournal = journal;
-    if (disposed || isBlocked() || pendingSelection !== undefined || !captured || !currentJournal) return { kind: 'dropped' };
+    if (disposed || isBlocked() || pendingSelection !== undefined || !captured) return { kind: 'dropped' };
     const guard = capture();
     const intent = selectionIntent;
     const readSequence = documentRead;
@@ -843,10 +845,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
       session?.revision.id === captured.revision.id;
     const identity = { projectId: captured.document.projectId, documentId: captured.document.id };
     try {
-      const [read, draft] = await Promise.all([
-        input.readDocument(identity.projectId, identity.documentId, signal),
-        currentJournal.getPersistenceDraft(identity.projectId, identity.documentId, authorScope),
-      ]);
+      const read = await input.readDocument(identity.projectId, identity.documentId, signal);
       if (isBlocked() || !isCurrent() || readSequence !== documentRead || !read.revision) return { kind: 'dropped' };
       assertDocumentHead(read, identity.projectId, identity.documentId);
       const latest = session;
@@ -862,7 +861,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
         return { kind: 'conflict' };
       }
       if (!answer.settled) return { kind: 'unsettled' };
-      const result = await openDocument(identity, { isProjectCurrent: isCurrent, signal }, { read, draft });
+      const result = await openDocument(identity, { isProjectCurrent: isCurrent, signal }, read);
       return result.kind === 'dropped' ? { kind: 'dropped' } : result;
     } catch (error) {
       return isCurrent() && readSequence === documentRead ? { kind: 'failed', error } : { kind: 'dropped' };
