@@ -307,9 +307,9 @@ cleanup() {
   if [[ "$runtime_ready" == true ]] && getent passwd "$fixture_user" >/dev/null 2>&1; then
     rootless_systemctl stop codexia-backup-executor.service codexia-api.service codexia-db.service >/dev/null 2>&1 || true
     local name rc
-    for name in codexia-api codexia-db codexia-lifecycle-registry codexia-backup-sshfs codexia-auth-registration codexia-lifecycle-proxy; do
-      rc=0; rootless_podman container exists "$name" >/dev/null 2>&1 || rc=$?
-      if (( rc == 0 )); then rootless_podman rm -f "$name" >/dev/null 2>&1 || true; fi
+    local -a containers=(codexia-api codexia-db codexia-lifecycle-registry codexia-backup-sshfs codexia-auth-registration codexia-lifecycle-proxy)
+    rootless_podman rm --force --ignore "${containers[@]}" >/dev/null 2>&1 || true
+    for name in "${containers[@]}"; do
       rc=0; rootless_podman container exists "$name" >/dev/null 2>&1 || rc=$?
       (( rc == 1 )) || cleanup_failed "$LINENO" "$name container absence verification"
     done
