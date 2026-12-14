@@ -1,29 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 import { inspectHtml } from '../../../scripts/shared/html-document.mjs';
+import { startWrangler } from './wrangler-smoke.mjs';
 
 const port = 18765;
 const base = `http://127.0.0.1:${port}`;
-const child = spawn(
-  'edge/frontend/node_modules/.bin/wrangler',
-  ['dev', '--config', 'edge/frontend/wrangler.jsonc', '--local', '--ip', '127.0.0.1', '--port', String(port)],
-  { stdio: 'inherit' },
-);
-try {
-  let ready = false;
-  for (let i = 0; i < 60; i++) {
-    try {
-      const r = await fetch(`${base}/`);
-      if (r.ok) {
-        ready = true;
-        break;
-      }
-    } catch {}
-    await delay(500);
-  }
-  assert.ok(ready, 'Wrangler static asset server did not become ready');
+{
+  await using _wrangler = await startWrangler({ config: 'edge/frontend/wrangler.jsonc', port, readyURL: base });
   const basePolicy = (await fetch(`${base}/`)).headers.get('content-security-policy');
   assert.match(basePolicy ?? '', /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com/);
   assert.match(basePolicy ?? '', /font-src 'self' https:\/\/fonts\.gstatic\.com/);
@@ -164,6 +147,4 @@ try {
     await browser.close();
   }
   console.log('Static-only Wrangler serving and browser entrypoints verified');
-} finally {
-  child.kill('SIGTERM');
 }
