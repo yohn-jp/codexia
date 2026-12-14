@@ -16,7 +16,7 @@ export function synchronizeReleasePaths(workflow, scope, component) {
   assert.match(indent, /^ +$/u);
 
   const inputs = scope[component];
-  const extra = component === 'backend' ? scope.backendPullRequestOnly : [];
+  const extra = scope[`${component}PullRequestOnly`] ?? [];
   assert.ok(Array.isArray(inputs) && inputs.length > 0 && Array.isArray(extra), 'Invalid release path scope');
   const patterns = [...inputs, ...extra];
   assert.ok(

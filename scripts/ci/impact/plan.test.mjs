@@ -36,9 +36,12 @@ test('PR paths and completed-Verify release impact retain component build inputs
       workflows[index],
       'Regenerate release filters with --write',
     );
-    const prOnly = component === 'backend' ? releaseScope.backendPullRequestOnly : [];
+    const prOnly = releaseScope[`${component}PullRequestOnly`];
     assert.deepEqual(releases[index].on.pull_request.paths, [...releaseScope[component], ...prOnly], `${component} PR path drift`);
   }
+  const chromiumInput = ['scripts/ci/browser/squashfs.sh'];
+  assert.equal(matchesWorkflowPaths(releases[0].on.pull_request.paths, chromiumInput), true);
+  assert.equal(componentReleaseAffected('frontend', chromiumInput), false);
   assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, ['scripts/performance/api-startup.mjs']), true);
   assert.equal(componentReleaseAffected('backend', ['scripts/performance/api-startup.mjs']), false);
   assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, ['scripts/deployment/lifecycle/fixture-host.mjs']), true);
