@@ -139,17 +139,19 @@ cleanup_failed() {
   printf 'Cleanup check failed at script line %s: %s\n' "$1" "${2:-unspecified check}" >> "$tmp/cleanup-errors.log"
 }
 record_failure() {
-  local status=$1 line=$2 command=$3 latest_log='' log
+  local status=$1 line=$2 command=$3 source=$4 latest_log='' log sanitized
   trap - ERR
   [[ -n "$command" ]] || command='unknown command'
-  node - "$report" "$status" "$line" "$command" <<'FAILURE'
-const fs=require('node:fs');const [path,status,line,command]=process.argv.slice(2);const r=JSON.parse(fs.readFileSync(path,'utf8'));r.failure={exitCode:Number(status),line:Number(line),command:command.replace(/(Bearer\s+)[A-Za-z0-9._~-]+/giu,'$1[REDACTED]').replace(/((password|token)(_file)?[=: ]+)[^\s]+/giu,'$1[REDACTED]').replace(/(fixture-(auth|tunnel)-token-)[A-Za-z0-9]+/giu,'$1[REDACTED]').slice(0,500)};r.updatedAt=new Date().toISOString();fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});
+  sanitized=$(node - "$report" "$status" "$line" "$command" <<'FAILURE'
+const fs=require('node:fs');const [path,status,line,command]=process.argv.slice(2);const r=JSON.parse(fs.readFileSync(path,'utf8'));if(r.failure)process.exit(0);r.failure={exitCode:Number(status),line:Number(line),command:command.replace(/(Bearer\s+)[A-Za-z0-9._~-]+/giu,'$1[REDACTED]').replace(/((password|token)(_file)?[=: ]+)[^\s]+/giu,'$1[REDACTED]').replace(/(fixture-(auth|tunnel)-token-)[A-Za-z0-9]+/giu,'$1[REDACTED]').slice(0,500)};r.updatedAt=new Date().toISOString();fs.writeFileSync(path,JSON.stringify(r,null,2)+'\n',{mode:0o600});process.stdout.write(r.failure.command);
 FAILURE
-  printf 'Lifecycle fixture failed at line %s (exit %s): %s\n' "$line" "$status" \
-    "$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).failure.command' "$report")" >&2
+  ) || return "$status"
+  # ERR can run again when a failed command substitution returns to its caller.
+  [[ -n "$sanitized" ]] || return "$status"
+  printf 'Lifecycle fixture failed at %s:%s (exit %s): %s\n' "$source" "$line" "$status" "$sanitized" >&2
   if [[ "$runtime_ready" == true ]]; then capture_failure_runtime; fi
   for log in "$tmp"/*.log; do
-    [[ -f "$log" ]] || continue
+    [[ -f "$log" && "$log" != "$tmp/runtime-failure.log" ]] || continue
     if [[ -z "$latest_log" || "$log" -nt "$latest_log" ]]; then latest_log=$log; fi
   done
   if [[ -n "$latest_log" ]]; then
@@ -409,7 +411,7 @@ mkdir -p "$(dirname "$report")"
 node - "$report" "$source_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'NODE'
 const fs=require('node:fs');const [path,sha,run,attempt]=process.argv.slice(2);const scenario=process.env.CODEXIA_LIFECYCLE_SCENARIO;const states={};for(const key of ['first_activation','same_digest_reapply','compatible_update','failed_candidate_rollback','durable_interruption_recovery','database_volume_writer_quadlet_release_continuity','schema_change_update','schema_change_failure_hold','schema_change_held_resume','backup_remote_filesystem','backup_host_lifecycle','s3_restore_lifecycle','better_auth_activation','better_auth_same_digest','better_auth_compatible_update','better_auth_rollback','fixture_cleanup'])states[key]={status:'NOT_CHECKED'};fs.mkdirSync(require('node:path').dirname(path),{recursive:true,mode:0o700});fs.writeFileSync(path,JSON.stringify({schemaVersion:1,sourceSha:sha,runId:Number(run),runAttempt:Number(attempt),scenario,status:'IN_PROGRESS',states,images:[],observations:{},timings:{},logs:[],capabilities:{},createdAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
 NODE
-trap 'record_failure "$?" "${BASH_LINENO[0]:-0}" "$BASH_COMMAND"' ERR
+trap 'record_failure "$?" "$LINENO" "$BASH_COMMAND" "${BASH_SOURCE[0]##*/}"' ERR
 set_state first_activation NOT_CHECKED 'runtime fixture not started'
 bootstrap_started=$(monotonic_ms)
 if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
