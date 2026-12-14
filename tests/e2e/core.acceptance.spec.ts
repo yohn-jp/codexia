@@ -375,34 +375,86 @@ preparedAuthorTest('a confirmed external revision keeps its single ellipsis in t
   expect(restored.id).not.toBe(external.revision.id);
 });
 
-test('same-origin stale tabs cannot replace an equal-generation journal draft', async ({ page, context, authorizeAuthor }) => {
+test('one same-origin tab holds the writer and a second tab resumes the protected draft after release', async ({
+  page,
+  context,
+  authorizeAuthor,
+}) => {
   const f = await fixture(page, authorizeAuthor);
-  const gate = await holdSaves(page, f);
   const second = await context.newPage();
-  await authorizeAuthor('desktop', second, { path: new URL(page.url()).pathname });
-  await expectEditor(second, f.one.revision.markdown);
   try {
+    await pauseAutosaveClock(page);
+    await authorizeAuthor('desktop', second, { path: new URL(page.url()).pathname });
+    await expectEditor(second, f.one.revision.markdown);
+    await expect(editor(second)).toHaveAttribute('contenteditable', 'false');
+    await expect(second.getByRole('status').filter({ hasText: '閲覧のみ' })).toBeVisible();
+    await editor(second).focus();
+    await second.keyboard.insertText('Denied.');
+    await expectEditor(second, f.one.revision.markdown);
     await replaceManuscript(page, 'First tab protected draft.');
     await expect.poll(async () => (await drafts(page)).some(d => d.markdown === 'First tab protected draft.')).toBe(true);
-    await replaceManuscript(second, 'Stale tab different draft.');
-    await expect(second.getByRole('alert')).toContainText('別タブ');
-    expect((await drafts(page)).find(d => d.documentId === f.one.document.id)?.markdown).toBe('First tab protected draft.');
-    // The stale tab's manuscript surface is read-only, including formatting
-    // toolbar actions; the recovery draft must not be mutated.
-    const staleEditor = editor(second);
-    await staleEditor.focus();
-    await second.keyboard.type('x');
-    await expect(staleEditor).toHaveText('Stale tab different draft.');
-    const displayMenu = second.locator('.pg-editor-display-menu');
-    if (!(await displayMenu.evaluate(element => (element as HTMLDetailsElement).open))) await displayMenu.locator('summary').click();
-    const staleSymbol = displayMenu.getByRole('button', { name: '三点リーダーを挿入' });
-    await staleSymbol.evaluate((button: HTMLButtonElement) => button.click());
-    await expectEditor(second, 'Stale tab different draft.');
-    await expect(staleSymbol).toBeDisabled();
-    expect((await drafts(page)).find(d => d.documentId === f.one.document.id)?.markdown).toBe('First tab protected draft.');
+    await page.close();
+    await second.getByRole('button', { name: '編集権を再確認' }).click();
+    await expect(editor(second)).toHaveAttribute('contenteditable', 'true');
+    await expectEditor(second, 'First tab protected draft.');
+    await second.clock.resume();
+    await saved(second, f, 'First tab protected draft.');
+  } finally {
+    await second.close();
+  }
+});
+
+test('a crashed writer leaves the bound draft recoverable by a new tab', async ({ page, context, authorizeAuthor }) => {
+  const f = await fixture(page, authorizeAuthor);
+  const path = new URL(page.url()).pathname;
+  const gate = await holdSaves(page, f);
+  try {
+    await replaceManuscript(page, 'This unsent author text survives a renderer crash.');
+    await gate.seen;
+    const record = (await drafts(page)).find(d => d.documentId === f.one.document.id);
+    expect(record?.pendingSave?.markdown).toBe('This unsent author text survives a renderer crash.');
+    const cdp = await context.newCDPSession(page);
+    const crashed = page.waitForEvent('crash');
+    // DevTools never returns a success response once its renderer dies.
+    void cdp.send('Page.crash').catch(() => undefined);
+    await crashed;
+    const recovered = await context.newPage();
+    try {
+      await authorizeAuthor('desktop', recovered, { path });
+      await expect(editor(recovered)).toHaveAttribute('contenteditable', 'true');
+      await expectEditor(recovered, 'This unsent author text survives a renderer crash.');
+      await saved(recovered, f, 'This unsent author text survives a renderer crash.');
+    } finally {
+      await recovered.close();
+    }
   } finally {
     gate.release();
-    await second.close();
+  }
+});
+
+test('unavailable or rejected native locks never make the editor writable', async ({ page, context, authorizeAuthor }) => {
+  const f = await fixture(page, authorizeAuthor);
+  const path = new URL(page.url()).pathname;
+  await page.close();
+  for (const unavailable of [true, false]) {
+    const reader = await context.newPage();
+    try {
+      await reader.addInitScript(missing => {
+        Object.defineProperty(navigator, 'locks', {
+          value: missing ? undefined : { request: () => Promise.reject(new DOMException('Native lock rejected', 'SecurityError')) },
+        });
+      }, unavailable);
+      await authorizeAuthor('desktop', reader, { path });
+      await expect(editor(reader)).toHaveAttribute('contenteditable', 'false');
+      await expect(reader.getByRole('status').filter({ hasText: '閲覧のみ' })).toBeVisible();
+      await editor(reader).focus();
+      await reader.keyboard.insertText('Denied.');
+      await expectEditor(reader, f.one.revision.markdown);
+      expect((await read(f)).revision).toEqual(f.one.revision);
+      expect((await drafts(reader)).find(d => d.documentId === f.one.document.id)).toBeUndefined();
+    } finally {
+      await reader.close();
+    }
   }
 });
 
@@ -786,32 +838,36 @@ test('undoing an autosave draft back to the saved revision removes only that dra
   expect((await read(f)).revision).toEqual(f.one.revision);
 });
 
-test('undo cleanup cannot remove a higher-generation draft written by another tab', async ({ page, context, authorizeAuthor }) => {
+test('a tab switching documents retains its writer until the in-flight receipt is reconciled', async ({
+  page,
+  context,
+  authorizeAuthor,
+}) => {
   const f = await fixture(page, authorizeAuthor);
-  await pauseAutosaveClock(page);
-  const savedMarkdown = f.one.revision.markdown;
-  await replaceManuscript(page, 'First tab temporary draft.');
-  await expect
-    .poll(async () => (await drafts(page)).find(d => d.documentId === f.one.document.id)?.markdown)
-    .toBe('First tab temporary draft.');
-
-  // The Playwright clock belongs to the browser context, so the second
-  // tab inherits it without advancing the first tab's pending autosave.
+  const gate = await holdSaves(page, f);
   const second = await context.newPage();
-  await authorizeAuthor('desktop', second, { path: new URL(page.url()).pathname });
-  await expectEditor(second, 'First tab temporary draft.');
-  await replaceManuscript(second, 'Newer second-tab draft.');
-  await expect
-    .poll(async () => (await drafts(second)).find(d => d.documentId === f.one.document.id)?.markdown)
-    .toBe('Newer second-tab draft.');
-
-  await replaceManuscript(page, savedMarkdown);
-  await expectEditor(page, savedMarkdown);
-  await expect
-    .poll(async () => (await drafts(page)).find(d => d.documentId === f.one.document.id)?.markdown)
-    .toBe('Newer second-tab draft.');
-  await expect(page.locator('.pg-save-state')).toContainText('別タブに下書きがあります');
-  await second.close();
+  try {
+    await authorizeAuthor('desktop', second, { path: new URL(page.url()).pathname });
+    await expect(editor(second)).toHaveAttribute('contenteditable', 'false');
+    await page.bringToFront();
+    await replaceManuscript(page, 'Protected and still in flight.');
+    await gate.seen;
+    await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene Two シーン', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Scene Two', exact: true })).toBeVisible();
+    const retry = second.getByRole('button', { name: '編集権を再確認' });
+    await retry.click();
+    await expect(retry).toBeEnabled();
+    await expect(editor(second)).toHaveAttribute('contenteditable', 'false');
+    gate.release();
+    await expect.poll(async () => (await read(f)).revision.markdown).toBe('Protected and still in flight.');
+    await expect.poll(async () => (await drafts(page)).find(d => d.documentId === f.one.document.id)).toBeUndefined();
+    await retry.click();
+    await expect(editor(second)).toHaveAttribute('contenteditable', 'true');
+    await expectEditor(second, 'Protected and still in flight.');
+  } finally {
+    gate.release();
+    await second.close();
+  }
 });
 
 preparedAuthorTest(

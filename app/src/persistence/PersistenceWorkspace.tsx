@@ -142,6 +142,7 @@ export function PersistenceWorkspace({
   // since the last projection is read with `coordinator.readSession()`.
   // Typed text and the evidence that follows it are read by the components that show them (`useActiveText`).
   const active = useActiveStructure(coordinator);
+  const hasWriter = useSyncExternalStore(coordinator.subscribe, coordinator.canWriteDocument);
   const activeHeadings = useActiveHeadings(coordinator);
   const loadingDocument = useSyncExternalStore(coordinator.subscribe, coordinator.getLoadingDocument);
   const [revisionConfirmation, setRevisionConfirmation] = useState<RevisionConfirmation | null>(null);
@@ -1149,6 +1150,7 @@ export function PersistenceWorkspace({
   const conflictHead =
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
   const editorReadOnly =
+    !hasWriter ||
     Boolean(journalError) ||
     journal === null ||
     legacyImportBusy ||
@@ -1157,6 +1159,14 @@ export function PersistenceWorkspace({
     saveProjection.protection === 'other-tab';
   const editor = (
     <EditorColumn>
+      {active && !hasWriter && !sessionBlocked && (
+        <div>
+          <p role="status">このタブは閲覧のみです。別タブが編集中か、ブラウザーで編集権を確認できません。</p>
+          <button type="button" onClick={coordinator.retryDocumentWriter} disabled={loadingDocument}>
+            編集権を再確認
+          </button>
+        </div>
+      )}
       <RevisionConfirmationDialog
         dialogRef={revisionDialogRef}
         titleId={revisionDialogTitle}

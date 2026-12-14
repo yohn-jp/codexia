@@ -3,6 +3,7 @@ import { api } from '../api';
 import { ApiError } from '../api-error';
 import { setApiAuthenticationLossReceiver } from '../api-transport';
 import { type AuthoringCoordinator, createAuthoringCoordinator } from '../application/authoring-coordinator';
+import { acquireDocumentWriter } from '../browser/documentWriter';
 import { emptyDocumentEvidence, initializeDocumentEvidence } from '../editor/evidence';
 import type { BrowserJournal } from '../storage/journal';
 import { createPostgresEditorEvidenceAdapter } from '../storage/postgresEvidenceAdapter';
@@ -43,6 +44,7 @@ function storedSelection(authorScope: string) {
 export function createWorkspaceAuthoringCoordinator(authorScope: string): WorkspaceAuthoringCoordinator {
   return createAuthoringCoordinator<WorkspaceEvidence, BrowserJournal>({
     authorScope,
+    acquireDocumentWriter,
     initialSelection: storedSelection(authorScope),
     readDocument: (projectId, documentId, signal) => api.persistenceDocument(projectId, documentId, signal),
     initialEvidence: revision => ({
