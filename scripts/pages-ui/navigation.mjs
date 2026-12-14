@@ -13,62 +13,47 @@ export const apiReferencePage = Object.freeze({
   source: 'TypeSpecから生成したOpenAPI 3.1',
 });
 
-const CORE_PAGES = new Map([
-  ['index.html', { id: 'overview', title: '開発ポータル', section: '概要', mode: 'サイトマップ', source: 'Pages公開成果物' }],
-  [
-    'audit/index.html',
-    { id: 'audit', title: 'ソース監査', section: 'ソース監査', mode: 'ブランチの記録時点', source: '監査用スナップショット' },
-  ],
-  ['ci/index.html', { id: 'ci', title: 'CI観測', section: 'CI観測', mode: '公開APIから観測', source: 'GitHub Actions公開API' }],
-  [
-    'actions/index.html',
-    {
-      id: 'actions',
-      title: '手動実行ワークフロー',
-      section: '手動実行',
-      mode: '実行可能なワークフロー一覧',
-      source: 'GitHubワークフロー定義',
-    },
-  ],
-  ['api/index.html', apiReferencePage],
-  [
-    'security/index.html',
-    {
-      id: 'security',
-      title: 'コードスキャン',
-      section: 'セキュリティ',
-      mode: '端末内認証・必要時取得',
-      source: 'GitHub Code scanning API（端末内認証）',
-    },
-  ],
-  [
-    'architecture/index.html',
-    {
-      id: 'architecture',
-      title: '設計アトラス',
-      section: '設計',
-      mode: 'ビルド時点',
-      source: 'LikeC4モデルと設計正本',
-    },
-  ],
-  [
-    'requirements/traceability/index.html',
-    {
-      id: 'requirements',
-      title: '実装トレーサビリティ',
-      section: '要求・追跡',
-      mode: 'ソースSHAに固定した状態',
-      source: 'StrictDocとソース一覧',
-    },
-  ],
-]);
+const CORE_PAGES = [
+  { id: 'overview', title: '開発ポータル', section: '概要', mode: 'サイトマップ', source: 'Pages公開成果物' },
+  { id: 'audit', title: 'ソース監査', section: 'ソース監査', mode: 'ブランチの記録時点', source: '監査用スナップショット' },
+  { id: 'ci', title: 'CI観測', section: 'CI観測', mode: '公開APIから観測', source: 'GitHub Actions公開API' },
+  {
+    id: 'actions',
+    title: '手動実行ワークフロー',
+    section: '手動実行',
+    mode: '実行可能なワークフロー一覧',
+    source: 'GitHubワークフロー定義',
+  },
+  apiReferencePage,
+  {
+    id: 'security',
+    title: 'コードスキャン',
+    section: 'セキュリティ',
+    mode: '端末内認証・必要時取得',
+    source: 'GitHub Code scanning API（端末内認証）',
+  },
+  {
+    id: 'architecture',
+    title: '設計アトラス',
+    section: '設計',
+    mode: 'ビルド時点',
+    source: 'LikeC4モデルと設計正本',
+  },
+  {
+    id: 'requirements',
+    title: '実装トレーサビリティ',
+    section: '要求・追跡',
+    mode: 'ソースSHAに固定した状態',
+    source: 'StrictDocとソース一覧',
+  },
+];
 
-const NAV_GROUPS = [
-  { items: [['overview', '概要', '']] },
+export const primaryNavigationGroups = [
   {
     label: '設計・仕様',
     items: [
       ['architecture', '設計図', 'architecture/'],
+      ['specifications', '設計書一覧', 'requirements/html/'],
       ['requirements', '要求・追跡', 'requirements/traceability/'],
       ['api', 'API仕様', 'api/'],
     ],
@@ -82,8 +67,19 @@ const NAV_GROUPS = [
       ['audit', 'ソース監査', 'audit/'],
     ],
   },
+];
+const NAV_GROUPS = [
+  { items: [['overview', '概要', '']] },
+  ...primaryNavigationGroups,
   { items: [['docs', '設計正本（GitHub）', 'https://github.com/yohn-jp/codexia/tree/main/docs']] },
 ];
+const NAV_TARGETS = new Map(NAV_GROUPS.flatMap(({ items }) => items.map(([id, , target]) => [id, target])));
+
+export function primaryRoute(id) {
+  const target = NAV_TARGETS.get(id);
+  if (target === undefined || target.startsWith('https://')) throw new TypeError(`No local portal route for ${id}`);
+  return `/${target}`;
+}
 
 const EXTERNAL_LINK_ICON =
   '<svg class="cx-pages-external-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
@@ -186,7 +182,7 @@ function addPageClass(attributes) {
   return `${attributes} class="cx-pages-page"`;
 }
 
-export function decoratePage(html, { pagePath, page }) {
+export function decoratePage(html, { pagePath, page, nativeLayout = false }) {
   if (typeof html !== 'string' || !pagePath || !page) throw new TypeError('decoratePage requires HTML, pagePath, and page metadata');
   if (html.includes('class="cx-pages-header"')) return html;
   if (
@@ -222,10 +218,13 @@ export function decoratePage(html, { pagePath, page }) {
       ? attributes
       : `${attributes}${bodyId ? '' : ' id="cx-pages-content"'}${bodyFocusable ? '' : ' tabindex="-1"'}`;
     if (!mainOpening && bodyId) skipTarget = bodyId;
-    return `<body${addPageClass(bodyAttributes)}>\n${renderShell(pagePath, page, skipTarget)}`;
+    return `<body${nativeLayout ? bodyAttributes : addPageClass(bodyAttributes)}>\n${renderShell(pagePath, page, skipTarget)}`;
   });
   if (withHeader === withStyles) throw new Error(`No <body> element found in ${pagePath}`);
-  return withHeader.replace(/<\/body\s*>/i, `${renderProvenance(page)}<script src="${jsPath}" defer></script>\n</body>`);
+  return withHeader.replace(
+    /<\/body\s*>/i,
+    `${nativeLayout ? '' : renderProvenance(page)}<script src="${jsPath}" defer></script>\n</body>`,
+  );
 }
 
 async function readSourceSha(siteRoot, _pagePath, page) {
@@ -287,7 +286,7 @@ export async function decoratePages(siteRoot) {
   const root = resolve(siteRoot);
   await mkdir(join(root, 'pages-ui'), { recursive: true });
   await Promise.all(['navigation.css', 'navigation.js'].map(file => copyFile(join(scriptDir, file), join(root, 'pages-ui', file))));
-  const targets = [...CORE_PAGES.entries(), ...(await findShaPages(root))];
+  const targets = [...CORE_PAGES.map(page => [`${NAV_TARGETS.get(page.id)}index.html`, page]), ...(await findShaPages(root))];
   const changed = [];
   for (const [pagePath, initialPage] of targets) {
     const absolutePath = join(root, pagePath);

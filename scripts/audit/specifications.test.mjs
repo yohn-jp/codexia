@@ -59,14 +59,14 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     const site = join(root, 'site');
     mkdirSync(join(output, 'html', 'docs', 'requirements'), { recursive: true });
     mkdirSync(join(output, 'json'), { recursive: true });
-    writeFileSync(join(output, 'html/index.html'), '<html><body>Requirements</body></html>');
+    writeFileSync(join(output, 'html/index.html'), '<html><head></head><body>Requirements</body></html>');
     writeFileSync(
       join(output, 'html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TRACE.html'),
-      '<html><body><p id="verified">Trace</p><a href="./REQUIREMENT-REGISTER.sdoc-TRACE.html#meaning">Meaning</a><a href="#meaning">In-page meaning</a><a href="./REQUIREMENT-REGISTER.sdoc-TRACE.html#verified">Verified</a></body></html>',
+      '<html><head></head><body><p id="verified">Trace</p><a href="./REQUIREMENT-REGISTER.sdoc-TRACE.html#meaning">Meaning</a><a href="#meaning">In-page meaning</a><a href="./REQUIREMENT-REGISTER.sdoc-TRACE.html#verified">Verified</a></body></html>',
     );
     writeFileSync(
       join(output, 'html/docs/requirements/REQUIREMENT-REGISTER.sdoc.html'),
-      '<html><body><p id="meaning">Meaning</p><a href="https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-catalog.json">Model</a></body></html>',
+      '<html><head></head><body><p id="meaning">Meaning</p><a href="https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-catalog.json">Model</a></body></html>',
     );
     writeFileSync(join(output, 'json/index.json'), '{}');
     const sha = 'a'.repeat(40);
@@ -223,7 +223,11 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.match(publishedTrace, /REQUIREMENT-REGISTER\.sdoc-TRACE\.html#verified/u);
     const publishedDoc = readFileSync(join(site, 'requirements/html/docs/requirements/REQUIREMENT-REGISTER.sdoc.html'), 'utf8');
     assert.ok(publishedDoc.includes(`github.com/yohn-jp/codexia/blob/${sha}/docs/design/screen-catalog.json`));
-    assert.match(readFileSync(join(site, 'requirements/html/index.html'), 'utf8'), /href="\.\.\/\.\.\/"/u);
+    const designIndex = readFileSync(join(site, 'requirements/html/index.html'), 'utf8');
+    assert.match(designIndex, /href="\.\.\/\.\.\/"/u);
+    assert.match(designIndex, /class="cx-pages-navigation"/u);
+    assert.match(designIndex, /href="\.\.\/\.\.\/requirements\/html\/" aria-current="page"/u);
+    assert.doesNotMatch(designIndex, /class="portal-links"/u);
     const tracePage = readFileSync(join(site, 'requirements/traceability/index.html'), 'utf8');
     const traceJson = JSON.parse(readFileSync(join(site, 'requirements/traceability/traceability.json'), 'utf8'));
     assert.match(tracePage, /REQ-UI-001/u);

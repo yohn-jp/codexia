@@ -6,17 +6,17 @@
   --color-bg-main: #f2f5f9;
   --color-fg-secondary: #49576c;
 }
-.portal-links {
+body {
   display: flex;
-  align-items: center;
-  gap: clamp(.5rem, 2vw, 2rem);
-  padding-inline: clamp(.5rem, 2vw, 2rem);
-  height: 3rem;
-  background: var(--color-bg-ui);
-  font: 600 clamp(.75rem, 1.3vw, .9375rem)/1.4 system-ui, sans-serif;
+  flex-direction: column;
+  height: 100dvh;
 }
-.portal-links a { color: #9cdce8; }
-body .layout { height: calc(100dvh - 3rem); }
+body > .cx-pages-header { flex: none; }
+body .layout {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
 .layout_main { line-height: 1.65; }
 @media (max-width: 48rem) {
   .layout_nav, .layout_tree, .header__project_name, .pagetype { display: none; }

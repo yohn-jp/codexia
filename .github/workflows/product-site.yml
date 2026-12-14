@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'edge/product-site/**'
+      - 'edge/frontend/test/wrangler-smoke.mjs'
       - 'edge/frontend/package.json'
       - 'edge/frontend/pnpm-lock.yaml'
       - 'edge/frontend/pnpm-workspace.yaml'

@@ -301,7 +301,11 @@ jobs:
             echo "pr-number=$CODEXIA_PR_NUMBER" >> "$GITHUB_OUTPUT"
             echo "artifact-name=codexia-frontend-pr-$CODEXIA_PR_NUMBER-$GITHUB_RUN_ID-$CODEXIA_PRODUCER_SHA-attempt-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           else
-            echo "artifact-name=codexia-frontend-$CODEXIA_SOURCE_SHA-attempt-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+            artifact_name=$(node --input-type=module -e '
+              import { frontendArtifactName } from "./scripts/verification/artifacts/frontend-artifact-name.mjs";
+              console.log(frontendArtifactName(process.env.CODEXIA_SOURCE_SHA, process.env.GITHUB_RUN_ATTEMPT));
+            ')
+            echo "artifact-name=$artifact_name" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/upload-artifact@v7.0.2
         id: upload

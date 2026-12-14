@@ -53,7 +53,7 @@ test('PostgreSQL API admits only authenticated declared persistence methods and 
   assert.equal(((await unknownPath.json()) as { code: string }).code, 'NOT_FOUND');
 });
 
-test('PostgreSQL document list honors the requested project version', async t => {
+test('PostgreSQL document list honors the requested project version and page limit', async t => {
   const { base, ownerHeaders, persistence } = await startAuthorApi(t);
   const project = await persistence.transaction(tx => tx.createProject({ title: 'Versioned document list' }));
   const documentsUrl = `${base}/api/v1/persistence/projects/${project.id}/documents`;
@@ -62,27 +62,37 @@ test('PostgreSQL document list honors the requested project version', async t =>
   assert.equal(pinned.status, 200);
   assert.deepEqual(await pinned.json(), { documents: [] });
 
-  const created = await fetch(documentsUrl, {
-    method: 'POST',
-    headers: { ...ownerHeaders, 'Idempotency-Key': randomUUID() },
-    body: JSON.stringify({ kind: 'scene', title: 'New scene', markdown: '' }),
-  });
-  assert.equal(created.status, 201);
-  const { document } = (await created.json()) as { document: { id: string } };
+  const documentIds: string[] = [];
+  for (const title of ['First scene', 'Second scene']) {
+    const created = await fetch(documentsUrl, {
+      method: 'POST',
+      headers: { ...ownerHeaders, 'Idempotency-Key': randomUUID() },
+      body: JSON.stringify({ kind: 'scene', title, markdown: '', appendToEnd: true }),
+    });
+    assert.equal(created.status, 201);
+    const { document } = (await created.json()) as { document: { id: string } };
+    documentIds.push(document.id);
+  }
 
   const stale = await fetch(pinnedUrl, { headers: ownerHeaders });
   assert.equal(stale.status, 409);
   assert.equal(((await stale.json()) as { code: string }).code, 'SNAPSHOT_UNAVAILABLE');
 
-  const current = await fetch(documentsUrl, { headers: ownerHeaders });
+  const current = await fetch(`${documentsUrl}?parentId=root`, { headers: ownerHeaders });
   assert.equal(current.status, 200);
-  assert.deepEqual(
-    ((await current.json()) as { documents: { id: string }[] }).documents.map(row => row.id),
-    [document.id],
-  );
+  const currentIds = ((await current.json()) as { documents: { id: string }[] }).documents.map(row => row.id);
+  assert.deepEqual(currentIds, documentIds);
 
-  const invalid = await fetch(`${documentsUrl}?projectVersion=0`, { headers: ownerHeaders });
-  assert.equal(invalid.status, 400);
+  const limited = await fetch(`${documentsUrl}?parentId=root&limit=%31`, { headers: ownerHeaders });
+  assert.equal(limited.status, 200);
+  const limitedIds = ((await limited.json()) as { documents: { id: string }[] }).documents.map(row => row.id);
+  assert.deepEqual(limitedIds, documentIds.slice(0, 1));
+
+  for (const query of ['projectVersion=0', 'limit=1001', 'limit=1&limit=2']) {
+    const invalid = await fetch(`${documentsUrl}?${query}`, { headers: ownerHeaders });
+    assert.equal(invalid.status, 400, query);
+    assert.equal(((await invalid.json()) as { code: string }).code, 'INVALID_QUERY');
+  }
 });
 
 test('PostgreSQL project pagination accepts documented bounds and returned cursors', async t => {
@@ -133,7 +143,7 @@ test('PostgreSQL project pagination accepts documented bounds and returned curso
     'continuation page does not repeat prior rows',
   );
 
-  for (const query of ['limit=0', 'limit=201', 'cursor=']) {
+  for (const query of ['limit=0', 'limit=201', 'limit=1.5', 'limit=1&limit=2', 'cursor=']) {
     const response = await fetch(`${projectsUrl}?${query}`, { headers: ownerHeaders });
     assert.equal(response.status, 400, query);
     assert.equal(((await response.json()) as { code: string }).code, query.startsWith('cursor=') ? 'INVALID_CURSOR' : 'INVALID_QUERY');

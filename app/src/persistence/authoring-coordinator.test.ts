@@ -1288,20 +1288,31 @@ test('a revalidation started before a save cannot turn the previous head into a 
   m.coordinator.actor.stop();
 });
 
-test('revalidation of the open document: an unchanged head is quiet, a moved head over clean text asks for a re-read, and over unsent text it is held as a conflict', async () => {
+test('revalidation of the open document: an unchanged head is quiet, a moved head over clean text is applied from one read, and over unsent text it is held as a conflict', async () => {
   const w = world();
   const m = w.mount();
   await m.open(docA);
   const signal = new AbortController().signal;
-  assert.deepEqual(await m.coordinator.revalidateOpenDocument(signal), { kind: 'unchanged' });
+  const sync = () => m.coordinator.syncDocument(docA, { signal, isProjectCurrent: () => true });
+  const getDraft = w.journal.getPersistenceDraft.bind(w.journal);
+  const denyJournal = async () => {
+    throw new Error('IndexedDB unavailable');
+  };
+  w.journal.getPersistenceDraft = denyJournal;
+  assert.deepEqual(await sync(), { kind: 'unchanged' });
+  w.journal.getPersistenceDraft = getDraft;
 
   w.heads.set(documentKey(docA), { id: 'rev-remote-1', markdown: 'remote 1' });
-  assert.deepEqual(await m.coordinator.revalidateOpenDocument(signal), { kind: 'head-moved' });
-  assert.equal(m.coordinator.readSession()?.revision.id, 'rev-1', 'the caller reads the document again; revalidation changes no text');
+  const before = w.reads.length;
+  assert.deepEqual(await sync(), { kind: 'opened' });
+  assert.equal(m.coordinator.readSession()?.revision.id, 'rev-remote-1');
+  assert.equal(m.coordinator.readSession()?.markdown, 'remote 1');
+  assert.deepEqual(w.reads.slice(before), [docA.documentId]);
 
+  w.journal.getPersistenceDraft = denyJournal;
   m.type('base typed');
   w.heads.set(documentKey(docA), { id: 'rev-remote-2', markdown: 'remote 2' });
-  assert.deepEqual(await m.coordinator.revalidateOpenDocument(signal), { kind: 'conflict' });
+  assert.deepEqual(await sync(), { kind: 'conflict' });
   assert.equal(m.coordinator.readSession()?.remoteHead?.id, 'rev-remote-2');
   assert.equal(m.coordinator.readSession()?.markdown, 'base typed', 'unsent text is kept');
   m.coordinator.actor.stop();
