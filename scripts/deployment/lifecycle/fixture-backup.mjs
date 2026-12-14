@@ -1,0 +1,372 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+
+const socketClient =
+  "import assert from 'node:assert/strict';\nimport {createRequire} from 'node:module';\nconst {Client} = createRequire(createRequire(process.argv[2] + '/package.json').resolve('@codexia/api'))('pg');\nconst url = new URL(process.env.CODEXIA_BACKUP_EXECUTOR_DATABASE_URL);\nasync function query(connectionString, sql) {\n  // A missing SCRAM password can reject connect() while the socket is still open.\n  const client = new Client({connectionString, connectionTimeoutMillis: 4000});\n  try {\n    await client.connect();\n    return (await client.query(sql)).rows;\n  } finally {\n    await client.end();\n  }\n}\nassert.deepEqual(await query(url.href, 'SELECT inet_client_addr() IS NULL AS socket'), [{socket:true}]);\nawait assert.rejects(query(url.href, 'CREATE TABLE codexia_backup.ungranted (id integer)'), {code:'42501'});\nurl.password = 'invalid';\nawait assert.rejects(query(url.href, 'SELECT 1'), {code:'28P01'});\nurl.password = '';\nawait assert.rejects(query(url.href, 'SELECT 1'));";
+const faultSystemctl =
+  '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "$status" == 0 && "$*" == \'--user stop codexia-api.service\' ]] &&\n   test -s /home/codexia/.local/state/codexia-deploy/backup-transaction; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
+const artifactFiles = ['SHA256SUMS', 'database.dump.age', 'manifest.age'];
+const sha256 = data => createHash('sha256').update(data).digest('hex');
+const output = async promise => (await promise).stdout.trimEnd();
+const config = values => JSON.stringify(values);
+const db = (ctx, args = [], input) =>
+  ctx.podman(
+    [
+      'exec',
+      '-i',
+      'codexia-db',
+      'sh',
+      '-ec',
+      'export PGPASSWORD="$(cat /run/secrets/admin-password)"\n    exec psql -X -qAtw -v ON_ERROR_STOP=1 -U codexia_admin -d codexia "$@"',
+      'sh',
+      ...args,
+    ],
+    { input },
+  );
+const gate = (ctx, operation) => ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', operation]);
+const inspect = (ctx, format) => output(ctx.podman(['inspect', '--format', format, 'codexia-api']));
+const install = (ctx, mode, ...paths) => ctx.run('sudo', ['install', '-o', ctx.fixtureUser, '-g', ctx.fixtureUser, '-m', mode, ...paths]);
+const put = (ctx, path, value) => ctx.rootless('tee', [path], { input: value });
+const candidate = async (ctx, key) => JSON.parse(await readFile(ctx.evidencePath, 'utf8')).candidates[key];
+
+export async function verifyPrivateBackupSocket(ctx) {
+  const home = ctx.fixtureHome;
+  const settings = join(home, '.config/codexia-backup');
+  const runtime = join(home, '.local/share/codexia-backup/current');
+  const socketParent = join(home, '.local/share/codexia-backup-postgres');
+  const destination = join(home, '.local/state/codexia-backup-mount');
+  const image = await inspect(ctx, '{{.Image}}');
+  await ctx.rootless('test', ['-S', join(socketParent, 'socket/.s.PGSQL.5432')]);
+  await ctx.rootless('test', ['!', '-e', join(home, '.config/containers/systemd/codexia-db.container.d/10-backup-socket.conf')]);
+  await ctx.rootless('install', ['-d', '-m', '0700', settings]);
+  const executor = join(settings, 'executor.json');
+  await ctx.rootless('install', ['-m', '0600', '/dev/null', executor]);
+  await put(
+    ctx,
+    executor,
+    JSON.stringify({
+      privateKeyFiles: [join(settings, 'sealing-private.pem')],
+      operatorCredential: { origin: 'https://backup.fixture.invalid', accessKeyId: 'synthetic', secretAccessKey: 'synthetic' },
+    }),
+  );
+  assert.equal(
+    await output(ctx.rootless('stat', ['-c', '%u:%a', executor])),
+    `${String(ctx.state.fixtureUid ?? (await output(ctx.rootless('id', ['-u']))))}:600`,
+  );
+  assert.ok(ctx.state.backupRecipient, 'Missing fixture age recipient');
+  await put(ctx, join(settings, 'age-recipient.txt'), `${ctx.state.backupRecipient}\n`);
+  await put(
+    ctx,
+    join(settings, 'policy.json'),
+    JSON.stringify({
+      destinations: [
+        {
+          provider: 's3-compatible',
+          region: 'us-east-1',
+          endpoint: 'https://backup.fixture.invalid',
+          bucket: 'codexia-fixture',
+          prefix: 'fixture',
+          credentialModes: ['operator-role'],
+        },
+      ],
+      maintenanceWindows: [
+        {
+          id: 'fixture',
+          timeZone: 'UTC',
+          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+          start: new Date().toISOString().slice(11, 16),
+          durationMinutes: 360,
+        },
+      ],
+    }),
+  );
+  const vars = join(ctx.tmp, 'backup-provision.yml');
+  await writeFile(
+    vars,
+    config({
+      codexia_stage: 'base',
+      codexia_backup_runtime_approved: true,
+      codexia_backup_staging_directory: destination,
+      codexia_backup_secondary_independent_mount: destination,
+    }),
+  );
+  ctx.must(await ctx.runPlaybook(vars, 'backup-provision'), 'backup-provision');
+  assert.equal(await output(gate(ctx, 'status')), 'open');
+  await ctx.assertManagement();
+  const provisionSnapshot = async () => [
+    await output(ctx.rootless('sha256sum', [join(settings, 'sealing-private.pem'), join(settings, 'database.env')])),
+    await inspect(ctx, '{{.Id}}'),
+  ];
+  const before = await provisionSnapshot();
+  ctx.must(await ctx.runPlaybook(vars, 'backup-provision-reapply'), 'backup-provision-reapply');
+  assert.deepEqual(await provisionSnapshot(), before);
+  assert.equal(await inspect(ctx, '{{.Image}}'), image);
+  const service = 'codexia-backup-executor.service';
+  const api = 'codexia-api.service';
+  await ctx.systemctl(['is-active', '--quiet', service]);
+  await ctx.systemctl(['is-enabled', '--quiet', service]);
+  await ctx.podman([
+    'exec',
+    'codexia-api',
+    'sh',
+    '-ec',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: interpolation belongs to the guest POSIX shell.
+    'test -z "${CODEXIA_BACKUP_EXECUTOR_DATABASE_URL:-}" &&\n    test ! -e /run/codexia-backup-postgresql && test -r "$CODEXIA_BACKUP_PUBLIC_KEY_FILE"',
+  ]);
+  assert.equal((await ctx.run('sudo', ['-u', 'nobody', 'test', '-x', socketParent], { allowFailure: true })).code, 1);
+  const client = () =>
+    ctx.rootless(
+      join(runtime, 'bin/node'),
+      [`--env-file=${join(settings, 'database.env')}`, '--input-type=module', '-', join(runtime, 'app')],
+      { input: socketClient },
+    );
+  let started = ctx.now();
+  await client();
+  await ctx.phase('private_socket_verify_before_restart', started);
+  const prior = await inspect(ctx, '{{.Id}}');
+  await ctx.systemctl(['is-active', '--quiet', api]);
+  await ctx.systemctl(['is-active', '--quiet', service]);
+  assert.equal(await inspect(ctx, '{{.Image}} {{.State.Health.Status}}'), `${image} healthy`);
+  await gate(ctx, 'close');
+  started = ctx.now();
+  await ctx.systemctl(['stop', service, api]);
+  for (const [unit, key, value] of [
+    [api, 'ActiveState', 'inactive'],
+    [api, 'Result', 'success'],
+    [service, 'ActiveState', 'inactive'],
+  ]) {
+    assert.equal(await output(ctx.systemctl(['show', unit, '-p', key, '--value'])), value);
+  }
+  await ctx.phase('private_socket_stop_api_executor', started);
+  started = ctx.now();
+  await ctx.systemctl(['restart', 'codexia-db.service']);
+  await ctx.podman(['wait', '--condition=healthy', 'codexia-db'], { timeoutMs: 60000 });
+  await ctx.phase('private_socket_recover_postgres', started);
+  started = ctx.now();
+  await client();
+  await ctx.phase('private_socket_verify_after_restart', started);
+  // Clear the start-limit counter only for the healthy API stopped above.
+  await ctx.systemctl(['reset-failed', api]);
+  started = ctx.now();
+  await ctx.systemctl(['start', api, service]);
+  assert.notEqual(await inspect(ctx, '{{.Id}}'), prior);
+  assert.equal(await inspect(ctx, '{{.Image}} {{.State.Health.Status}}'), `${image} healthy`);
+  await ctx.systemctl(['is-active', '--quiet', service]);
+  await ctx.phase('private_socket_start_api_executor', started);
+  await ctx.run('curl', ['--noproxy', '*', '--fail', '--silent', '--show-error', '--max-time', '3', 'http://127.0.0.1:18081/health/ready']);
+  await gate(ctx, 'open');
+  await ctx.assertManagement();
+}
+
+export async function activateBackupDestination(ctx) {
+  await db(
+    ctx,
+    [],
+    "BEGIN;\nINSERT INTO codexia_backup.revisions (revision, destination)\nSELECT revision, jsonb_build_object('provider', 's3-compatible', 'endpoint', 'https://backup.fixture.invalid',\n  'region', 'us-east-1', 'bucket', 'codexia-fixture', 'prefix', 'fixture', 'credentialMode', 'operator-role',\n  'addressing', 'path-style', 'schedule', 'disabled', 'offVmPolicy', protection)\nFROM (VALUES (1, 'secondary'), (2, 'required')) AS fixture(revision, protection);\nUPDATE codexia_backup.state SET draft_revision = 1, active_revision = 1, active_usable = true, active_health = 'ready';\nCOMMIT;\n",
+  );
+}
+
+export async function verifyBackupHost(ctx, priorKey, candidateKey) {
+  const state = join(ctx.fixtureHome, '.local/state/codexia-deploy');
+  const runner = join(ctx.fixtureHome, '.local/bin/codexia-backup-runner');
+  const destination = join(ctx.fixtureHome, '.local/state/codexia-backup-mount');
+  const fault = join(state, 'backup-fault-bin');
+  const service = 'codexia-backup-executor.service';
+  const runId = randomUUID();
+  const snapshot = () => output(ctx.rootless('sha256sum', [join(state, 'deployed-release.json')]));
+  const before = await snapshot();
+  await ctx.rootless('install', ['-d', '-m', '0700', fault]);
+  await ctx.systemctl(['stop', service]);
+  await db(
+    ctx,
+    ['-v', `run_id=${runId}`],
+    "INSERT INTO codexia_backup.runs (id, request_id, kind, revision, maintenance_window_id)\nVALUES (:'run_id', :'run_id', 'manual', 1, 'fixture');\n",
+  );
+  assert.equal((await ctx.rootless('flock', ['-xn', join(state, 'host.lock'), runner, runId], { allowFailure: true })).code, 75);
+  const queryRun = field => output(db(ctx, ['-c', `SELECT ${field} FROM codexia_backup.runs WHERE id = '${runId}'`]));
+  assert.equal(await queryRun('state'), 'QUEUED');
+  const shim = join(ctx.tmp, 'backup-fault-systemctl');
+  await writeFile(shim, faultSystemctl);
+  await install(ctx, '0755', shim, join(fault, 'systemctl'));
+  const interrupted = await ctx.rootless(
+    'env',
+    [
+      `PATH=${fault}:${ctx.env.PATH}`,
+      `CODEXIA_BACKUP_DESTINATION=${destination}`,
+      `CODEXIA_BACKUP_AGE_RECIPIENT=${ctx.state.backupRecipient}`,
+      runner,
+      runId,
+    ],
+    { allowFailure: true },
+  );
+  assert.ok(interrupted.code === 137 || interrupted.signal === 'SIGKILL', 'Backup did not reach injected SIGKILL');
+  await ctx.rootless('test', ['-s', join(state, 'backup-transaction')]);
+  assert.notEqual((await ctx.systemctl(['is-active', '--quiet', 'codexia-api.service'], { allowFailure: true })).code, 0);
+  assert.equal(await output(gate(ctx, 'status')), 'closed');
+  await ctx.assertManagement();
+  let started = ctx.now();
+  await ctx.rootless(runner, ['recover']);
+  assert.equal(await output(gate(ctx, 'status')), 'open');
+  await ctx.assertManagement();
+  assert.equal(await queryRun("state || ':' || reason_code"), 'UNKNOWN:manual_interrupted');
+  await ctx.phase('interrupted_backup_api_recovery', started);
+  started = ctx.now();
+  await ctx.systemctl(['start', service]);
+  await ctx.rootless('test', ['!', '-e', join(state, 'backup-transaction')]);
+  await ctx.phase('interrupted_backup_start_executor', started);
+  await ctx.observeRuntime('backup-interruption-recovery', priorKey);
+
+  await db(ctx, ['-c', "UPDATE codexia_backup.state SET active_revision = 2, active_usable = true, active_health = 'ready'"]);
+  const stage = 'deploy-required-off-vm-failure';
+  const result = await ctx.runDeploy(candidateKey, false, '', stage, undefined, { allowFailure: true });
+  assert.ok(Number.isInteger(result?.code) && result.code > 0 && !result.signal, 'Candidate activated despite required off-VM failure');
+  assert.match(await readFile(join(ctx.tmp, `${stage}.log`), 'utf8'), /Deployment transaction failed during off-VM backup admission/);
+  const actual = await output(
+    db(ctx, [
+      '-c',
+      "SELECT source_sha || ' ' || image_digest || ' ' || candidate_source_sha || ' ' || candidate_image_digest\n    FROM codexia_backup.runs WHERE revision = 2 AND kind = 'deploy' AND state IN ('UNKNOWN', 'FAILED')\n    AND manifest_sha256 IS NOT NULL AND (evidence->>'offVmMethod') IS NULL",
+    ]),
+  );
+  const prior = await candidate(ctx, priorKey);
+  const next = await candidate(ctx, candidateKey);
+  assert.equal(actual, [prior.identity.sourceSha, prior.image.split('@')[1], next.identity.sourceSha, next.image.split('@')[1]].join(' '));
+  await db(ctx, ['-c', 'UPDATE codexia_backup.state SET active_revision = 1']);
+  await ctx.rootless('test', ['!', '-e', join(state, 'deploy-transaction.json')]);
+  assert.equal(await output(gate(ctx, 'status')), 'open');
+  await ctx.assertManagement();
+  assert.equal(await snapshot(), before);
+  await ctx.observeRuntime('required-off-vm-backup-failure', priorKey);
+  await ctx.appendObservation('backup_host_lifecycle', {
+    hostLockContention: true,
+    sigkillRecoveredApiAndPublicationGate: true,
+    continuousManagement: true,
+    failedOffVmVerificationBlockedCandidate: true,
+    sourceAndCandidateIdentityBound: true,
+  });
+}
+
+export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
+  const inputs = join(ctx.tmp, 's3-lifecycle-input');
+  const outputs = join(ctx.tmp, 's3-lifecycle-output');
+  const drill = join(ctx.fixtureHome, '.local/state/codexia-restore-fixture');
+  const {
+    image,
+    identity: { sourceSha, migrationFingerprint: ledger },
+  } = await candidate(ctx, candidateKey);
+  const runtimeSettings = await output(
+    ctx.rootless('sed', ['-n', 's/^EnvironmentFile=//p', join(ctx.fixtureHome, '.config/containers/systemd/codexia-api.container')]),
+  );
+  await mkdir(inputs, { mode: 0o700 });
+  await mkdir(outputs, { mode: 0o700 });
+  const archive = join(inputs, basename(sourceArtifact));
+  await mkdir(archive, { mode: 0o700 });
+  for (const file of artifactFiles) {
+    await ctx.rootless('cat', [join(sourceArtifact, file)], { stdoutFile: join(archive, file) });
+  }
+  const manifest = await readFile(join(archive, 'SHA256SUMS'));
+  const digest = sha256(manifest);
+  const log = join(ctx.tmp, 's3-lifecycle-transfer.log');
+  const onFailure = async (result, name, error) => {
+    if (result.code === 0) return;
+    const bounded = join(ctx.logsDir, `${name}-bounded.log`);
+    await ctx.redactLog(join(ctx.tmp, `${name}.log`), bounded);
+    const diagnostic = (await readFile(bounded, 'utf8')).trimEnd().split('\n').slice(-30).join('\n');
+    throw new Error(`${error}\n${diagnostic}`);
+  };
+  const transfer = await ctx.run(
+    'bash',
+    [join(ctx.repoRoot, 'deploy/backup/s3-fixture.sh'), '--transfer-only', archive, sourceSha, outputs],
+    {
+      env: { ...ctx.env, CODEXIA_S3_PREPARED_DIR: ctx.state.s3Prepared ?? join(ctx.tmp, 's3-prepared') },
+      stdoutFile: log,
+      stderrFile: log,
+      allowFailure: true,
+    },
+  );
+  await onFailure(transfer, 's3-lifecycle-transfer', 'S3 lifecycle transfer failed');
+  console.log('S3 lifecycle transfer verified');
+  const received = (await readdir(outputs, { withFileTypes: true })).filter(file => file.isDirectory() && file.name.startsWith('codexia-'));
+  assert.equal(received.length, 1);
+  assert.deepEqual(await readFile(join(outputs, received[0].name, 'SHA256SUMS')), manifest);
+  const backupId = basename(archive).slice('codexia-'.length);
+  const receipt = join(outputs, `receipt-${backupId}.json`);
+  const meta = await lstat(receipt);
+  assert.ok(meta.isFile());
+  assert.equal(meta.mode & 0o7777, 0o600);
+  const receiptBytes = await readFile(receipt);
+  const parsed = JSON.parse(receiptBytes);
+  assert.equal(parsed.format, 'codexia-backup-receipt/v1');
+  assert.equal(parsed.sourceIdentity, sourceSha);
+  assert.equal(parsed.backupId, backupId);
+  assert.equal(parsed.sha256sumsSha256, digest);
+  assert.deepEqual(Object.keys(parsed.objects).sort(), artifactFiles);
+  await ctx.rootless('install', ['-d', '-m', '0700', drill, join(drill, 'backup')]);
+  for (const file of artifactFiles) {
+    await install(ctx, '0600', join(outputs, received[0].name, file), join(drill, 'backup', file));
+  }
+  await install(ctx, '0600', join(ctx.tmp, 'age-identity'), join(drill, 'identity'));
+  await install(ctx, '0600', join(ctx.tmp, 'auth-introspection-secret'), join(drill, 'introspection-secret'));
+  await install(ctx, '0600', join(ctx.tmp, 'auth-secret'), join(drill, 'auth-secret'));
+  const vars = join(drill, 'vars.yml');
+  const restoreReceipt = join(drill, 'restore-receipt.json');
+  await put(
+    ctx,
+    vars,
+    config({
+      codexia_stage: 'restore-drill',
+      codexia_restore_drill_approved: true,
+      codexia_backup_directory: join(drill, 'backup'),
+      codexia_recovery_identity_file: join(drill, 'identity'),
+      codexia_restore_candidate_image: image,
+      codexia_restore_candidate_ledger: ledger,
+      codexia_restore_candidate_settings: runtimeSettings,
+      codexia_restore_candidate_introspection_secret_file: join(drill, 'introspection-secret'),
+      codexia_restore_candidate_auth_secret_file: join(drill, 'auth-secret'),
+      codexia_restore_receipt_output_file: restoreReceipt,
+    }),
+  );
+  const playLog = join(ctx.tmp, 's3-lifecycle-drill.log');
+  const restored = await ctx.rootless(
+    'env',
+    [
+      `CODEXIA_PUSH_STATE_DIR=${drill}`,
+      'ANSIBLE_STRATEGY=linear',
+      `ANSIBLE_LOCAL_TEMP=${join(drill, 'ansible-local')}`,
+      ctx.env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
+      '-i',
+      'localhost,',
+      '-c',
+      'local',
+      join(ctx.repoRoot, 'deploy/ansible/site.yml'),
+      '--extra-vars',
+      `@${vars}`,
+    ],
+    { stdoutFile: playLog, stderrFile: playLog, allowFailure: true },
+  );
+  await onFailure(restored, 's3-lifecycle-drill', 'S3 lifecycle candidate restore failed');
+  assert.equal(await output(ctx.rootless('stat', ['-Lc', '%a', '--', restoreReceipt])), '600');
+  const proof = JSON.parse(await output(ctx.rootless('cat', [restoreReceipt])));
+  assert.equal(proof.format, 'codexia-restore-receipt/v1');
+  assert.equal(proof.checksumManifestSha256, digest);
+  assert.equal(proof.readyImageDigest, image.split('@').at(-1));
+  assert.equal(proof.verifiedLedger, ledger);
+  assert.match(proof.databaseLogicalSha256, /^[a-f0-9]{64}$/);
+  const restoreDigest = (await output(ctx.rootless('sha256sum', [restoreReceipt]))).split(' ')[0];
+  console.log('S3 lifecycle candidate restore and API readiness verified');
+  await ctx.rootless('rm', ['-r', '--', drill]);
+  await ctx.appendObservation('s3_restore_lifecycle', {
+    sourceSha,
+    image,
+    ledger,
+    manifestSha256: digest,
+    provider: 'Silo',
+    backupFormat: 'codexia-backup/v3',
+    databaseSha256: proof.databaseLogicalSha256,
+    transferReceiptSha256: sha256(receiptBytes),
+    restoreReceiptSha256: restoreDigest,
+    apiReady: true,
+    physicalIndependence: 'NOT_PROVEN_BY_CI_FIXTURE',
+  });
+}

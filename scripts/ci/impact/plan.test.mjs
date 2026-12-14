@@ -41,6 +41,8 @@ test('PR paths and completed-Verify release impact retain component build inputs
   }
   assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, ['scripts/performance/api-startup.mjs']), true);
   assert.equal(componentReleaseAffected('backend', ['scripts/performance/api-startup.mjs']), false);
+  assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, ['scripts/deployment/lifecycle/fixture-host.mjs']), true);
+  assert.equal(componentReleaseAffected('backend', ['scripts/deployment/lifecycle/fixture-host.mjs']), false);
   const changes = [
     ['Desktop authoring', ['app/src/entries/desktop.tsx'], [true, false]],
     ['TypeSpec contract', ['packages/http-contract/src/routes-persistence.tsp'], [true, true]],
@@ -99,7 +101,7 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'modules/mcp/package.json',
     'deploy/quadlet/codexia-api.container',
     'deploy/ansible/deploy.yml',
-    'deploy/ansible/test-push-app-lifecycle.sh',
+    'scripts/deployment/lifecycle/fixture.mjs',
     'deploy/backup/backup.sh',
     'deploy/fixtures/sshfs-server/Dockerfile',
     'scripts/deployment/lifecycle/app-update.mjs',
@@ -780,9 +782,9 @@ test('known operational inputs retain root proof and trace evidence for register
 });
 
 test('deployment fixture changes narrow only their reviewed PR inputs', async () => {
-  const fixture = 'deploy/ansible/test-push-app-lifecycle.sh';
+  const fixture = 'scripts/deployment/lifecycle/fixture.mjs';
   const known = [fixture];
-  assert.deepEqual((await plan(known)).tasks, ['unit-root', 'coverage']);
+  assert.deepEqual((await plan(known)).tasks, ['unit-root', 'coverage', 'biome-ci']);
   const unknown = 'deploy/ansible/test-push-new-lifecycle.sh';
   assert.equal((await plan([...known, unknown])).full_model_oci, true);
   assert.deepEqual((await plan([...known, unknown])).tasks, NON_SWIFT_TASKS);

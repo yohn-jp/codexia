@@ -1,0 +1,294 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { runApplicationLifecycle, seedDatabaseSentinel } from './fixture-app.mjs';
+import { runBetterAuthLifecycle } from './fixture-auth.mjs';
+import { activateBackupDestination, verifyBackupHost, verifyPrivateBackupSocket, verifyS3Restore } from './fixture-backup.mjs';
+import { cleanupHost, setupHost } from './fixture-host.mjs';
+import { createManagementFixture } from './fixture-management.mjs';
+import { createFixtureProcess, must } from './fixture-process.mjs';
+import { createFixtureReport } from './fixture-report.mjs';
+
+process.umask(0o077);
+const env = { ...process.env };
+const { start: spawnFixture, run: runFixture } = createFixtureProcess(env);
+const required = name => {
+  assert.ok(env[name], `Missing required lifecycle setting: ${name}`);
+  return env[name];
+};
+const repository = required('GITHUB_REPOSITORY');
+assert.match(repository, /^[A-Za-z0-9-]+\/codexia$/u);
+const sourceSha = required('CODEXIA_LIFECYCLE_SOURCE_SHA');
+assert.match(sourceSha, /^[0-9a-f]{40}$/u);
+const runId = Number(required('GITHUB_RUN_ID'));
+const attempt = Number(required('GITHUB_RUN_ATTEMPT'));
+assert.ok(Number.isSafeInteger(runId) && runId > 0 && Number.isSafeInteger(attempt) && attempt > 0);
+const scenario = required('CODEXIA_LIFECYCLE_SCENARIO');
+assert.ok(scenario === 'app' || scenario === 'auth', 'Unknown lifecycle scenario');
+const runnerTemp = resolve(required('RUNNER_TEMP'));
+const logsDir = join(runnerTemp, 'codexia-push-app-lifecycle');
+const reportPath = join(logsDir, 'outcome.json');
+const evidencePath = join(logsDir, 'evidence.json');
+assert.equal(resolve(required('CODEXIA_LIFECYCLE_REPORT_FILE')), reportPath);
+assert.equal(resolve(required('CODEXIA_LIFECYCLE_EVIDENCE_FILE')), evidencePath);
+const repoRoot = (await runFixture('git', ['rev-parse', '--show-toplevel'])).stdout.trim();
+const tmp = await mkdtemp(join(runnerTemp, 'codexia-lifecycle.'));
+const fixtureUser = 'codexia';
+const fixtureHome = '/home/codexia';
+const fixtureUid = 22001;
+const fixtureGid = 22001;
+const imageOwner = repository.split('/')[0].toLowerCase();
+const imageRepository = `ghcr.io/${imageOwner}/codexia-backend`;
+const fixtureImageRepository = `localhost:5000/${imageOwner}/codexia-backend`;
+const state = { fixtureUid, fixtureGid, imageRepository, fixtureImageRepository };
+const active = new Map();
+let interrupted = '';
+let cleaning = false;
+function start(file, args, options) {
+  assert.ok(!interrupted || cleaning, `Lifecycle interrupted by ${interrupted}`);
+  const child = spawnFixture(file, args, options);
+  const settled = child
+    .wait()
+    .then(
+      value => ({ value }),
+      error => ({ error }),
+    )
+    .finally(() => active.delete(child));
+  active.set(child, settled);
+  return {
+    pid: child.pid,
+    kill: child.kill,
+    async wait() {
+      const { value, error } = await settled;
+      if (error) throw error;
+      return value;
+    },
+  };
+}
+const run = (file, args, options) => start(file, args, options).wait();
+const onInterrupt = signal => {
+  if (interrupted) return;
+  interrupted = signal;
+  for (const child of active.keys()) child.kill(signal);
+};
+process.on('SIGINT', onInterrupt);
+process.on('SIGTERM', onInterrupt);
+
+const rootless = (file, args = [], options) =>
+  run(
+    'sudo',
+    [
+      '-u',
+      fixtureUser,
+      '/usr/bin/env',
+      `--chdir=${fixtureHome}`,
+      `HOME=${fixtureHome}`,
+      `XDG_CONFIG_HOME=${fixtureHome}/.config`,
+      `XDG_DATA_HOME=${fixtureHome}/.local/share`,
+      `XDG_STATE_HOME=${fixtureHome}/.local/state`,
+      `XDG_RUNTIME_DIR=/run/user/${fixtureUid}`,
+      `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${fixtureUid}/bus`,
+      `CODEXIA_IMAGE_REPOSITORY=${imageRepository}`,
+      `CODEXIA_TARGET_REPOSITORY=${repository}`,
+      `CODEXIA_TARGET_REPOSITORY_ID=${required('GITHUB_REPOSITORY_ID')}`,
+      `CODEXIA_TARGET_OWNER_ID=${required('GITHUB_REPOSITORY_OWNER_ID')}`,
+      file,
+      ...args,
+    ],
+    options,
+  );
+const podman = (args, options) => rootless('/usr/bin/podman', args, options);
+const systemctl = (args, options) => rootless('/usr/bin/systemctl', ['--user', ...args], options);
+const ctx = {
+  repoRoot,
+  env,
+  tmp,
+  logsDir,
+  reportPath,
+  evidencePath,
+  sourceSha,
+  runId,
+  attempt,
+  scenario,
+  fixtureUser,
+  fixtureHome,
+  fixtureUid,
+  fixtureGid,
+  imageRepository,
+  fixtureImageRepository,
+  state,
+  run,
+  start,
+  rootless,
+  podman,
+  systemctl,
+  must,
+};
+const report = await createFixtureReport(ctx);
+const management = createManagementFixture(ctx);
+Object.assign(ctx, report, {
+  updateReport: report.update,
+  async markUnavailable(reason) {
+    await report.markUnavailable(reason);
+    throw Object.assign(new Error(reason), { exitCode: 78 });
+  },
+  assertManagement: management.assertContinues,
+  assertManagementContinues: management.assertContinues,
+  startManagement: management.start,
+  cleanupManagement: management.cleanup,
+  verifyPublicationGate: () => management.verify(fixtureUser),
+  runApplicationLifecycle: () => runApplicationLifecycle(ctx),
+  seedDatabaseSentinel: () => seedDatabaseSentinel(ctx),
+  verifyPrivateBackupSocket: () => verifyPrivateBackupSocket(ctx),
+  activateBackupDestination: () => activateBackupDestination(ctx),
+  verifyBackupHost: (...args) => verifyBackupHost(ctx, ...args),
+  verifyS3Restore: (...args) => verifyS3Restore(ctx, ...args),
+  runDeploy,
+  observeRuntime,
+});
+
+async function runDeploy(key, approval = false, faultPath = '', stage = `deploy-${key}-${randomUUID()}`, extraVars, options = {}) {
+  if (extraVars && typeof extraVars === 'object') {
+    options = extraVars;
+    extraVars = undefined;
+  }
+  assert.match(stage, /^[a-z0-9-]+$/u);
+  const bool = approval === true || approval === 'true';
+  const values = {
+    codexia_stage: 'deploy-lifecycle-fixture',
+    codexia_service_user: fixtureUser,
+    codexia_service_uid: fixtureUid,
+    codexia_service_home: fixtureHome,
+    codexia_lifecycle_verification_file: evidencePath,
+    codexia_lifecycle_candidate_key: key,
+    codexia_initial_install_approved: bool,
+    codexia_database_initialization_approved: bool,
+    ...(faultPath ? { codexia_lifecycle_fault_path: faultPath } : {}),
+  };
+  const vars = join(tmp, `${stage}-input.yml`);
+  const tail = extraVars ? await readFile(extraVars, 'utf8') : '';
+  await writeFile(
+    vars,
+    `${Object.entries(values)
+      .map(([name, value]) => `${name}: ${JSON.stringify(value)}`)
+      .join('\n')}\n${tail}`,
+    { mode: 0o600 },
+  );
+  const started = report.now();
+  const execution = await report.runPlaybook(vars, stage);
+  await report.update(value => {
+    value.timings ??= {};
+    value.timings.ansible ??= [];
+    value.timings.ansible.push({ label: stage, durationMs: report.now() - started, exitCode: execution.code ?? 1 });
+  });
+  return options.allowFailure ? execution : must(execution, stage);
+}
+
+async function observeRuntime(key, role) {
+  assert.equal((await rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status'])).stdout.trim(), 'open');
+  await run('curl', ['--noproxy', '*', '--fail', '--silent', '--show-error', '--max-time', '3', 'http://127.0.0.1:18080/health/ready']);
+  await management.assertContinues();
+  await podman([
+    'exec',
+    'codexia-api',
+    'node',
+    '-e',
+    'fetch("http://127.0.0.1:3000/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))',
+  ]);
+  const observe = join(repoRoot, 'scripts/deployment/lifecycle/observe-runtime.mjs');
+  const record = join(repoRoot, 'scripts/deployment/lifecycle/record-runtime-continuity.mjs');
+  const snapshot = await rootless(process.execPath, [observe, fixtureHome]);
+  await run(process.execPath, [record, reportPath, evidencePath, key, role], { input: snapshot.stdout });
+  const inspect = async (template, container = 'codexia-api') => (await podman(['inspect', '--format', template, container])).stdout.trim();
+  const id = await inspect('{{.Id}}');
+  const image = await inspect('{{.Image}}');
+  try {
+    const health = await inspect('{{json .Created}}|{{json .State.StartedAt}}|{{json .State.Health.Log}}', id);
+    const profile = await run(process.execPath, [join(repoRoot, 'scripts/performance/oci-startup.mjs'), key, id], { input: health });
+    await appendFile(join(logsDir, 'oci-startup-bounded.log'), profile.stdout, { mode: 0o600 });
+    process.stdout.write(profile.stdout);
+  } catch {
+    console.error(`OCI health history unavailable for ${key}`);
+  }
+  try {
+    const times = await inspect('{{json .Created}}|{{json .State.StartedAt}}', id);
+    const unit = await systemctl([
+      'show',
+      '--property=InactiveExitTimestampMonotonic',
+      '--property=ActiveEnterTimestampMonotonic',
+      'codexia-api.service',
+    ]);
+    const logs = await podman(['logs', '--tail', '1000', id]);
+    await run(
+      process.execPath,
+      [
+        join(repoRoot, 'scripts/performance/api-startup.mjs'),
+        'capture',
+        reportPath,
+        evidencePath,
+        key,
+        role,
+        id,
+        image,
+        times,
+        unit.stdout.trimEnd(),
+      ],
+      { input: `${logs.stdout}\n${logs.stderr}` },
+    );
+  } catch {
+    console.error(`API startup profile collection unavailable for ${key}`);
+  }
+}
+
+let exitCode = 0;
+let cleanupExitCode = 0;
+await report.init();
+try {
+  await setupHost(ctx);
+  const began = report.now();
+  await runBetterAuthLifecycle(ctx);
+  await report.phase(`${scenario}_transitions`, began + (state.extractionBenchmarkMs ?? 0));
+} catch (error) {
+  exitCode = interrupted === 'SIGINT' ? 130 : interrupted ? 143 : (error.exitCode ?? (error.code === 78 ? 78 : 1));
+  const location = error.stack?.match(/\/(fixture(?:-[a-z]+)?\.mjs):(\d+):\d+/u);
+  if (exitCode !== 78)
+    await report.recordFailure({
+      exitCode,
+      source: location?.[1] ?? basename(import.meta.url),
+      line: Number(location?.[2] ?? 0),
+      command: error.message,
+    });
+} finally {
+  cleaning = true;
+  const remaining = [...active];
+  if (remaining.length) {
+    const finished = Promise.all(remaining.map(([, settled]) => settled)).then(() => true);
+    for (const [child] of remaining) child.kill();
+    if (!(await Promise.race([finished, delay(1000, false, { ref: false })]))) {
+      for (const [child] of remaining) child.kill('SIGKILL');
+      if (!(await Promise.race([finished, delay(4000, false, { ref: false })]))) cleanupExitCode = 1;
+    }
+  }
+  try {
+    const cleanup = await cleanupHost(ctx);
+    cleanupExitCode ||= cleanup.status;
+    for (const error of cleanup.errors ?? []) console.error(error);
+  } catch {
+    cleanupExitCode = 1;
+    console.error('Lifecycle fixture cleanup did not complete');
+  }
+  try {
+    await rm(tmp, { recursive: true, force: true });
+  } catch {
+    cleanupExitCode = 1;
+    console.error('Lifecycle scratch cleanup did not complete');
+  }
+  process.off('SIGINT', onInterrupt);
+  process.off('SIGTERM', onInterrupt);
+  process.exitCode = await report.finalize({
+    exitCode: exitCode || (interrupted === 'SIGINT' ? 130 : interrupted ? 143 : 0),
+    cleanupExitCode,
+  });
+}

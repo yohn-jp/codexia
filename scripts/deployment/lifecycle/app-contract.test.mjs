@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -167,14 +166,13 @@ test('includes bounded command stderr in sanitized lifecycle failure evidence', 
   assert.ok(detail.length <= 1200);
 });
 
-test('shell fixture publishes recent diagnostic lines with credentials redacted', async t => {
+test('lifecycle fixture publishes recent diagnostic lines with credentials redacted', async t => {
   const scratch = await mkdtemp(join(tmpdir(), 'codexia-lifecycle-log-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   const original = join(scratch, 'full.log');
   const visible = join(scratch, 'visible.log');
-  const script = readFileSync(new URL('../../../deploy/ansible/test-push-app-lifecycle.sh', import.meta.url), 'utf8');
-  const redactLog = /^redact_log\(\) \{[\s\S]*?^\}/mu.exec(script)?.[0];
-  assert.ok(redactLog, 'expected a standalone log filter in the lifecycle fixture');
+  const { createFixtureReport } = await import('./fixture-report.mjs');
+  const report = await createFixtureReport({});
   const entries = [
     ...Array.from({ length: 550 }, (_, index) => `startup log ${index}`),
     'database postgres://fixture:opaque-db-value@example.invalid/fixture',
@@ -183,26 +181,12 @@ test('shell fixture publishes recent diagnostic lines with credentials redacted'
     'candidate exited before becoming ready',
   ];
   await writeFile(original, `${entries.join('\n')}\n`);
-  const result = spawnSync('bash', ['-c', `${redactLog}\nredact_log "$1" "$2"`, '--', original, visible], { encoding: 'utf8' });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr);
+  await report.redactLog(original, visible);
   const output = await readFile(visible, 'utf8');
   assert.match(output, /candidate exited before becoming ready/u);
   assert.match(output, /postgres:\/\/fixture:\[REDACTED\]@example\.invalid/u);
   assert.doesNotMatch(output, /opaque-(?:db|bearer|token)-value/u);
   assert.ok(output.trimEnd().split('\n').length < entries.length);
-});
-
-test('both lifecycle shells and the prebuild shell parse as executable Bash', () => {
-  for (const filename of [
-    '../../../deploy/ansible/test-push-app-lifecycle.sh',
-    '../../../deploy/ansible/test-push-auth-lifecycle.sh',
-    '../../../deploy/fixtures/sshfs-server/build.sh',
-  ]) {
-    const source = new URL(filename, import.meta.url);
-    const result = spawnSync('bash', ['-n', source.pathname], { encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stderr);
-  }
 });
 
 test('orphan rollback copies are cleared only when proven and otherwise retained, which the next deploy can then reuse', async () => {
