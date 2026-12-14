@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approved-openapi.mjs';
 import { LIKEC4_OPERATIONS_VIEW_ID, LIKEC4_SOURCE_PATH, LIKEC4_VERSION, LIKEC4_VIEW_ID } from '../architecture/contract.mjs';
 import { LIKEC4_PUBLIC_BUNDLE, LIKEC4_PUBLIC_LICENSE } from '../architecture/webcomponent.mjs';
+import { primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mjs';
 import { inspectHtml } from '../shared/html-document.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
 import { generateManualActions } from './manual-actions.mjs';
@@ -33,6 +34,7 @@ import { statusBadge } from './status.mjs';
 const self = fileURLToPath(import.meta.url);
 const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
 const CANONICAL_ORIGIN = 'https://yohn-jp.github.io/codexia';
+const PRIMARY_ROUTES = primaryNavigationGroups.flatMap(({ items }) => items.map(([id]) => primaryRoute(id)));
 const MAX_SITE_BYTES = 900 * 1024 * 1024;
 const SHA = /^[a-f0-9]{40}$/u;
 const SNAPSHOT_OUTPUT = /^(?:repomix\.json|docs\.md|part-\d{4,}\.json)$/u;
@@ -134,19 +136,14 @@ function makeRoutes(site, sourceSha, origin, audit) {
   const designSearchReady = requirementsReady && existsSync(join(site, 'design-search', 'pagefind-entry.json'));
   const traceabilityReady = requirementsReady && existsSync(page(site, '/requirements/traceability/'));
   const rootLinks = [
-    'requirements/html/',
-    ...(existsSync(page(site, '/requirements/traceability/')) ? ['requirements/traceability/'] : []),
-    ...(existsSync(page(site, '/api/')) ? ['api/'] : []),
-    'architecture/',
-    'ci/',
-    'actions/',
-    'security/',
-    'audit/',
+    ...PRIMARY_ROUTES.filter(
+      route => ![primaryRoute('api'), primaryRoute('requirements')].includes(route) || existsSync(page(site, route)),
+    ).map(route => route.slice(1)),
     'manifest.json',
     ...snapshotBranches.flatMap(sha => [`snapshots/${sha}/`, `snapshots/${sha}/repomix.json`]),
     ...reviewBranches.map(sha => `reviews/${sha}/index.html`),
   ];
-  const routes = [
+  const staticRoutes = [
     {
       route: '/',
       label: '開発ポータル',
@@ -160,7 +157,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
       internalLinks: rootLinks,
     },
     {
-      route: '/requirements/html/',
+      route: primaryRoute('specifications'),
       label: '設計書・要求一覧',
       description: 'StrictDocの設計正本・要求・トレーサビリティを閲覧します。',
       category: '検証',
@@ -174,7 +171,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
         : ['../../'],
     },
     {
-      route: '/requirements/traceability/',
+      route: primaryRoute('requirements'),
       label: '実装トレーサビリティ',
       description: '要求と実装の対応関係、実行証拠、未解決の追跡不足をソースSHA別に確認します。',
       category: '検証',
@@ -188,7 +185,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
     ...(existsSync(page(site, '/api/'))
       ? [
           {
-            route: '/api/',
+            route: primaryRoute('api'),
             label: 'API仕様',
             description: 'TypeSpecから生成した現行・計画中のOpenAPI契約。実際の稼働状況とは区別します。',
             category: '契約',
@@ -202,7 +199,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
         ]
       : []),
     {
-      route: '/architecture/',
+      route: primaryRoute('architecture'),
       label: '設計アトラス',
       description: 'LikeC4と設計正本から生成した構成図・関連図を探索します。',
       category: '設計',
@@ -214,7 +211,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
       internalLinks: ['../'],
     },
     {
-      route: '/ci/',
+      route: primaryRoute('ci'),
       label: 'CI観測',
       description: 'PR単位のGitHub Actions実行時間・待機・依存関係を観測します。',
       category: '検証',
@@ -225,7 +222,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
       internalLinks: ['../'],
     },
     {
-      route: '/actions/',
+      route: primaryRoute('actions'),
       label: '手動実行ワークフロー',
       description: '手動実行可能なワークフローを探してGitHub Actionsへ移動します。',
       category: '運用',
@@ -237,7 +234,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
       internalLinks: ['../'],
     },
     {
-      route: '/security/',
+      route: primaryRoute('security'),
       label: 'コードスキャン',
       description: 'GitHubのコードスキャン結果を認証付きで取得し、端末に保存します。結果は公開しません。',
       category: 'セキュリティ',
@@ -248,7 +245,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
       internalLinks: ['../'],
     },
     {
-      route: '/audit/',
+      route: primaryRoute('audit'),
       label: 'ソース監査',
       description: 'ソーススナップショットとレビュー入力資料を取得します。レビュー済みとは扱いません。',
       category: '監査',
@@ -259,6 +256,8 @@ function makeRoutes(site, sourceSha, origin, audit) {
       internalLinks: ['../', '../manifest.json'],
     },
   ];
+  const entries = new Map(staticRoutes.map(item => [item.route, item]));
+  const routes = ['/', ...PRIMARY_ROUTES].map(route => entries.get(route)).filter(Boolean);
   for (const sha of snapshotBranches) {
     const snapshot = audit.snapshots[sha];
     routes.push({
@@ -371,7 +370,7 @@ function renderPortal(manifest, audit) {
   const search = manifest.designSearch
     ? `<section class="cx-pages-search" aria-labelledby="design-search-title" lang="ja"><h2 id="design-search-title">設計文書を探す</h2><p class="cx-pages-footnote">設計正本・要求・UIDを横断検索します。検索結果から文書を開けます。</p><div class="cx-search-field">${SEARCH_ICON}<div id="design-search"></div><kbd class="cx-search-hint">Ctrl+/</kbd></div></section>`
     : '';
-  const overview = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia 開発ポータル</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><div class="cx-portal-intro"><header class="cx-pages-hero"><h1>Codexia 開発ポータル</h1><p class="cx-pages-lede">設計から実装をたどり、CIの実行記録と監査資料を確認できます。</p></header>${search}</div><section class="cx-tools"><h2>設計と実装</h2><ul>${tools(['/architecture/', '/requirements/html/', '/requirements/traceability/', '/api/'])}</ul></section><section class="cx-tools"><h2>検証と監査</h2><ul>${tools(['/ci/', '/actions/', '/security/', '/audit/'])}</ul></section><footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>公開サイトのビルド元SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>プロジェクトの参照先</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">設計正本（GitHub）</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">リポジトリ</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions実行履歴</a></div><small>設計図はビルド時点、CIはブラウザーで取得した公開データ、監査資料は観測されたソースの記録です。表示状態はリリース認定や全CI成功を意味しません。</small></footer></main></body></html>\n`;
+  const overview = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia 開発ポータル</title>${searchAssets}</head><body><main class="cx-pages-container cx-pages-main"><div class="cx-portal-intro"><header class="cx-pages-hero"><h1>Codexia 開発ポータル</h1><p class="cx-pages-lede">設計から実装をたどり、CIの実行記録と監査資料を確認できます。</p></header>${search}</div>${primaryNavigationGroups.map(({ label, items }) => `<section class="cx-tools"><h2>${esc(label)}</h2><ul>${tools(items.map(([id]) => primaryRoute(id)))}</ul></section>`).join('')}<footer class="cx-pages-footer"><p class="cx-pages-source-line"><span>公開サイトのビルド元SHA</span><code class="cx-pages-code">${esc(manifest.sourceSha)}</code></p><h2>プロジェクトの参照先</h2><div class="cx-pages-actions"><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/tree/${esc(manifest.sourceSha)}/docs">設計正本（GitHub）</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia">リポジトリ</a><a class="cx-pages-action" href="https://github.com/yohn-jp/codexia/actions">Actions実行履歴</a></div><small>設計図はビルド時点、CIはブラウザーで取得した公開データ、監査資料は観測されたソースの記録です。表示状態はリリース認定や全CI成功を意味しません。</small></footer></main></body></html>\n`;
   return overview;
 }
 
@@ -624,17 +623,7 @@ function verifyAuditArtifacts(site, audit) {
 }
 
 function validateRegistry(site, manifest, audit, origin, pagesByPath) {
-  const base = [
-    '/',
-    '/requirements/html/',
-    '/requirements/traceability/',
-    ...(existsSync(page(site, '/api/')) ? ['/api/'] : []),
-    '/architecture/',
-    '/ci/',
-    '/actions/',
-    '/security/',
-    '/audit/',
-  ];
+  const base = ['/', ...PRIMARY_ROUTES.filter(route => route !== primaryRoute('api') || existsSync(page(site, route)))];
   const snapshotRoutes = Object.keys(audit.snapshots)
     .filter(sha => audit.snapshots[sha].status !== 'blocked')
     .sort()
