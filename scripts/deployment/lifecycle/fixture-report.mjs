@@ -234,7 +234,7 @@ export async function createFixtureReport(ctx) {
     if (!exitCode && !cleanupExitCode && !passed) console.error('Lifecycle report has unverified required transitions');
     return exitCode || cleanupExitCode || (passed ? 0 : 1);
   }
-  async function runPlaybook(varsPath, stage, sharedVarsPath) {
+  async function runPlaybook(varsPath, stage, sharedVarsPath, overrideVarsPath) {
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle playbook stage');
     const log = join(tmp, `${stage}.log`);
     const started = now();
@@ -249,6 +249,7 @@ export async function createFixtureReport(ctx) {
         ...(sharedVarsPath ? ['--extra-vars', `@${sharedVarsPath}`] : []),
         '--extra-vars',
         `@${varsPath}`,
+        ...(overrideVarsPath ? ['--extra-vars', `@${overrideVarsPath}`] : []),
       ],
       { env: { ...env, ANSIBLE_LOCAL_TEMP: join(tmp, 'ansible-local') }, allowFailure: true, stdoutFile: log, stderrFile: log },
     );

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runApplicationLifecycle, seedDatabaseSentinel } from './fixture-app.mjs';
@@ -167,17 +167,10 @@ async function runDeploy(key, approval = false, faultPath = '', stage = `deploy-
     codexia_database_initialization_approved: bool,
     ...(faultPath ? { codexia_lifecycle_fault_path: faultPath } : {}),
   };
-  const vars = join(tmp, `${stage}-input.yml`);
-  const tail = extraVars ? await readFile(extraVars, 'utf8') : '';
-  await writeFile(
-    vars,
-    `${Object.entries(values)
-      .map(([name, value]) => `${name}: ${JSON.stringify(value)}`)
-      .join('\n')}\n${tail}`,
-    { mode: 0o600 },
-  );
+  const vars = join(tmp, `${stage}-input.json`);
+  await writeFile(vars, `${JSON.stringify(values)}\n`, { mode: 0o600 });
   const started = report.now();
-  const execution = await report.runPlaybook(vars, stage);
+  const execution = await report.runPlaybook(vars, stage, undefined, extraVars);
   await report.update(value => {
     value.timings ??= {};
     value.timings.ansible ??= [];

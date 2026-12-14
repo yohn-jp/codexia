@@ -48,8 +48,21 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
       const exists =
         path === sudoers
           ? Boolean(
-              (await sudo(['-n', '/usr/bin/find', dirname(path), '-mindepth', '1', '-maxdepth', '1', '-name', basename(path), '-print', '-quit']))
-                .stdout,
+              (
+                await sudo([
+                  '-n',
+                  '/usr/bin/find',
+                  dirname(path),
+                  '-mindepth',
+                  '1',
+                  '-maxdepth',
+                  '1',
+                  '-name',
+                  basename(path),
+                  '-print',
+                  '-quit',
+                ])
+              ).stdout,
             )
           : await lstat(path).then(
               () => true,
