@@ -27,14 +27,15 @@ const keys = [
   'archiveBytes',
 ].sort();
 
-export function assertFixtureManifest(manifest, { sha, runId, attempt }) {
+export function assertFixtureManifest(manifest, { sha, runId, attempt, producerAttempt }) {
   assert.ok(manifest && typeof manifest === 'object' && !Array.isArray(manifest), 'Missing fixture manifest');
   assert.deepEqual(Object.keys(manifest).sort(), keys, 'Unknown or missing fixture manifest fields');
   assert.equal(manifest.schemaVersion, 1);
   assert.match(sha ?? '', sourceSha, 'Invalid expected source SHA');
   assert.equal(manifest.sourceSha, sha, 'Fixture source SHA mismatch');
   assert.equal(manifest.runId, runId, 'Fixture run ID mismatch');
-  assert.equal(manifest.runAttempt, attempt, 'Fixture attempt mismatch');
+  assert.equal(manifest.runAttempt, producerAttempt, 'Fixture attempt mismatch');
+  assert.ok(Number.isSafeInteger(producerAttempt) && producerAttempt > 0 && producerAttempt <= attempt, 'Invalid producer attempt');
   assert.ok(Number.isSafeInteger(runId) && runId > 0 && Number.isSafeInteger(attempt) && attempt > 0);
   assert.equal(manifest.platform, 'linux/amd64', 'Unexpected fixture platform');
   assert.equal(manifest.image, `codexia-sshfs-fixture:ci-${sha}`, 'Fixture image tag mismatch');
@@ -80,7 +81,10 @@ export async function verifyFixtureArtifact(folder, identity, { root = ROOT } = 
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   assert.equal(process.argv.length, 3, 'Usage: sshfs-fixture.mjs DIR');
+  const producer = process.env.CODEXIA_SSHFS_PRODUCER_ATTEMPT ?? process.env.GITHUB_RUN_ATTEMPT;
+  assert.match(producer ?? '', /^[1-9]\d*$/u, 'Invalid producer attempt');
   const identity = {
+    producerAttempt: Number(producer),
     sha: process.env.CODEXIA_LIFECYCLE_SOURCE_SHA || process.env.GITHUB_SHA,
     runId: Number(process.env.GITHUB_RUN_ID),
     attempt: Number(process.env.GITHUB_RUN_ATTEMPT),

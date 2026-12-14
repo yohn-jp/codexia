@@ -102,6 +102,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      producer_attempt: ${{ github.run_attempt }}
       artifact_id: ${{ steps.archive.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -129,6 +130,8 @@ jobs:
   lifecycle:
     name: Verify ${{ matrix.scenario }} state transitions on disposable rootless host
     needs: fixture
+    env:
+      CODEXIA_SSHFS_PRODUCER_ATTEMPT: ${{ needs.fixture.outputs.producer_attempt }}
     strategy:
       fail-fast: false
       matrix:
