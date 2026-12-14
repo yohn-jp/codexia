@@ -283,11 +283,11 @@ STATEMENT: >>>
 | H | `.github/workflows/push-host.yml` / `deploy/ansible/test-push-host.sh` |
 | S | `deploy/ansible/test_owner_setup.py` |
 | U | `packages/api/src/owner-setup.test.ts` |
-| X | `deploy/ansible/test-push-app-lifecycle.sh` |
-| Y | `deploy/ansible/test-push-auth-lifecycle.sh` |
+| X | `scripts/deployment/lifecycle/fixture.mjs` |
+| Y | `scripts/deployment/lifecycle/fixture-auth.mjs` |
 | R | `scripts/deployment/recovery/recovery.test.mjs` |
 | B | `scripts/deployment/recovery/backup.test.mjs` / `.github/workflows/push-backup.yml` |
-| G | `deploy/ansible/test-publication-gate-fixture.sh` |
+| G | `scripts/deployment/lifecycle/fixture-management.mjs` |
 | C | `scripts/deployment/lifecycle/app-contract.test.mjs` |
 
 **Checkpoint判定の証明境界:** KはApp/Auth/Backupの全14Checkpointについて、実ホストから取得済みのWriter・Quadlet・Release・DB/Volumeの**事後観測値**に対する純粋な判定であり、異常系の反例をUnitで検証する。 各Checkpointのpolicy JSONに記した `dlvIds` がL層の追跡可能な契約参照であり、実ホストReportには該当ポリシーのSHA-256、DLV-ID、source SHA、run/attemptを同時に記録する。 `DLV-INV-01` は遷移全期間の単一Writer不変性であり、Checkpoint単位のKを証明候補に数えず、継続監視・実ホスト実証（H）で証明する。元の観測コマンド・候補/旧imageのRun束縛・失敗注入・公開ゲート・実PostgreSQL/Podman/systemd・後片付けはX/Y等のH層が引き続き証明する。Checkpoint間の瞬間的な二重WriterがなかったことをKの成功だけから認定しない。旧H層は削除しない。
@@ -300,8 +300,8 @@ STATEMENT: >>>
 | --- | --- | --- |
 | OBS | `scripts/deployment/preflight/plan.test.mjs`、`deploy/ansible/test_preflight_observe.py`、Admission Contract | 全状態・意図・Admissionの経路表を独立Oracleと照合。観測不能・無変更拒否を含む |
 | R4 | `.github/workflows/push-host.yml`、`deploy/ansible/test_owner_setup.py`、App/Auth Fixture | 初期化・基盤・既存同一性の境界。App/Authで同じ汎用拒否を二重実行することを必須にしない |
-| R5 | `deploy/ansible/test-push-auth-lifecycle.sh`、Owner Setup、API setup tests | 合成OIDCのSession証拠と正規Passkey/UI受入を明示的に区別 |
-| R6 | `deploy/ansible/test-push-app-lifecycle.sh`、`scripts/deployment/admission/contract.test.mjs` | 正常初回・失敗時保存・既存DB採用。R5の登録手順全体を毎回繰り返さない |
+| R5 | `scripts/deployment/lifecycle/fixture-auth.mjs`、Owner Setup、API setup tests | 合成OIDCのSession証拠と正規Passkey/UI受入を明示的に区別 |
+| R6 | `scripts/deployment/lifecycle/fixture.mjs`、`scripts/deployment/admission/contract.test.mjs` | 正常初回・失敗時保存・既存DB採用。R5の登録手順全体を毎回繰り返さない |
 | R8 | App/Auth Fixture、`scripts/deployment/lifecycle/app-contract.test.mjs` | 汎用Digest/Backup/rollbackは一つの主証拠、Auth固有のSession/key/schemaは追加の独立証拠 |
 | REC | `scripts/deployment/recovery/recovery.test.mjs`、`scripts/deployment/recovery/backup.test.mjs`、`.github/workflows/push-backup.yml` | 分岐・境界はL/I、実SIGKILL/プロセスはH、独立復旧受入はE |
 | INV | Publication Gate Fixture、disposable Lifecycle、保護実サービス受入 | 単一Writer/閉ゲート/管理経路を遷移中に観測。実VM・Cloudflareの成功はEで別証拠 |

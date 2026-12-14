@@ -74,6 +74,9 @@ on:
       - 'scripts/deployment/admission/certificate.mjs'
       - 'scripts/deployment/handoff/verify-push.mjs'
       - 'scripts/deployment/lifecycle/app*.mjs'
+      - 'scripts/deployment/lifecycle/fixture*.mjs'
+      - 'scripts/deployment/lifecycle/management-ready.py'
+      - 'scripts/deployment/lifecycle/verify-publication-gate.py'
       - 'scripts/performance/api-startup.mjs'
       - 'scripts/performance/oci-startup.mjs'
       - 'scripts/deployment/lifecycle/auth-oidc.mjs'
@@ -228,7 +231,6 @@ jobs:
           "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py --profile
           echo "ANSIBLE_PLAYBOOK=$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" >> "$GITHUB_ENV"
           echo "LIFECYCLE_ANSIBLE_PROFILE strategy=mitogen_linear callback=codexia_profile"
-          for script in deploy/ansible/test-push-{app,auth}-lifecycle.sh; do bash -n "$script"; done
           node --check scripts/deployment/lifecycle/auth-oidc.mjs
       - name: Install frozen CI evidence dependencies
         run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
@@ -256,7 +258,7 @@ jobs:
           CODEXIA_LIFECYCLE_FIXTURE_DIR: ${{ runner.temp }}/lifecycle-sshfs
           CODEXIA_LIFECYCLE_REPORT_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/outcome.json
           CODEXIA_LIFECYCLE_EVIDENCE_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/evidence.json
-        run: bash deploy/ansible/test-push-app-lifecycle.sh
+        run: node scripts/deployment/lifecycle/fixture.mjs
       - name: Verify API startup profile completeness
         run: |
           node --test scripts/performance/api-startup.test.mjs

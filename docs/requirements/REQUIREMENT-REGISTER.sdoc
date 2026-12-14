@@ -1243,7 +1243,7 @@ TITLE: REQ-OPS-002
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [Update flow](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; scripts/shared/api-epoch.mjs; .github/workflows/backend-release.yml
-VERIFICATION_IDENTIFIERS: deploy/ansible/test-push-app-lifecycle.sh
+VERIFICATION_IDENTIFIERS: scripts/deployment/lifecycle/fixture.mjs
 STATEMENT: 更新はexact-source検証、互換性、snapshot保全、失敗時停止/rollback規則を守る。R8はVMローカル優先、将来Actionsも同じ配備処理を起動する。
 RELATIONS:
 - TYPE: File
@@ -1255,14 +1255,14 @@ RELATIONS:
 - TYPE: File
   PATH: .github/workflows/backend-release.yml
 - TYPE: File
-  PATH: deploy/ansible/test-push-app-lifecycle.sh
+  PATH: scripts/deployment/lifecycle/fixture.mjs
 
 [OBLIGATION]
 MID: 56539a1c84fb09cfed6287762023ff6c
 UID: OBL-REQ-OPS-002-O01
 TITLE: OBL-REQ-OPS-002-O01
 DESIGN_REFERENCE: [Update flow](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; .github/workflows/backend-release.yml; deploy/ansible/test-push-app-lifecycle.sh
+IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; .github/workflows/backend-release.yml; scripts/deployment/lifecycle/fixture.mjs
 SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareAccess.protocol:/mcp; ansibleSource=deploy/ansible/deploy-lifecycle-fixture.yml; ansibleSource=deploy/ansible/deploy-prepare.yml; ansibleSource=deploy/ansible/deploy-transaction.yml; ansibleSource=deploy/ansible/deploy.yml; ansibleSource=deploy/ansible/verify-deploy-base-runtime.yml
 TEST_IDS: TEST-OPS-002-001
 STATEMENT: 更新はexact-source検証、互換性、snapshot保全、失敗時停止/rollback規則を守る。R8はVMローカル優先、将来Actionsも同じ配備処理を起動する。
@@ -1274,7 +1274,7 @@ RELATIONS:
 - TYPE: File
   PATH: .github/workflows/backend-release.yml
 - TYPE: File
-  PATH: deploy/ansible/test-push-app-lifecycle.sh
+  PATH: scripts/deployment/lifecycle/fixture.mjs
 - TYPE: File
   PATH: deploy/ansible/deploy-lifecycle-fixture.yml
 - TYPE: File
