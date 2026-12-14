@@ -260,7 +260,8 @@ export async function checkEnvironment({
       if (result.code === 0) add(id, 'OK', redactText(result.stdout.split('\n')[0]) || `${tool} が利用できます。`);
       else add(id, 'UNKNOWN', failedProbe(tool, result), `${tool} の導入状態を確認してください。`);
     } catch (error) {
-      if (error?.code === 'ENOENT') add(id, 'MISSING', `${tool} が見つかりません。`, tool === 'ansible-playbook' ? INITIAL_HOST_REMEDY : PREPARE_HOST_REMEDY);
+      if (error?.code === 'ENOENT')
+        add(id, 'MISSING', `${tool} が見つかりません。`, tool === 'ansible-playbook' ? INITIAL_HOST_REMEDY : PREPARE_HOST_REMEDY);
       else unknownError(id, error, `${tool} の導入状態を確認してください。`);
     }
   }
