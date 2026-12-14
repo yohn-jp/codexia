@@ -54,9 +54,9 @@ async function checkHost(ctx) {
   const entries = await Promise.all(
     [
       ['passwd', fixtureUser],
-      ['passwd', state.fixtureUid],
+      ['passwd', ctx.fixtureUid],
       ['group', fixtureUser],
-      ['group', state.fixtureGid],
+      ['group', ctx.fixtureGid],
     ].map(([database, id]) => status(ctx.run('getent', [database, String(id)], { allowFailure: true }))),
   );
   if (
@@ -83,7 +83,7 @@ async function grantTraversal(ctx) {
     for (; path !== '/' && path !== '/home'; path = dirname(path)) {
       const info = await lstat(path);
       if (info.isDirectory() && info.uid === process.getuid() && !ctx.state.aclPaths.has(path)) {
-        await sudo(ctx, ['setfacl', '-m', `u:${ctx.state.fixtureUid}:--x`, path]);
+        await sudo(ctx, ['setfacl', '-m', `u:${ctx.fixtureUid}:--x`, path]);
         ctx.state.aclPaths.add(path);
       }
     }
@@ -92,7 +92,7 @@ async function grantTraversal(ctx) {
 
 async function bootstrap(ctx) {
   const { state: s, tmp, fixtureHome: home, fixtureUser: user } = ctx;
-  const uid = s.fixtureUid;
+  const uid = ctx.fixtureUid;
   const runtimeDir = `/run/user/${uid}`;
   s.inventoryFile = join(tmp, 'inventory.yml');
   await put(
@@ -109,7 +109,7 @@ async function bootstrap(ctx) {
       `        codexia_service_user: ${user}`,
       `        codexia_service_group: ${user}`,
       `        codexia_service_uid: ${uid}`,
-      `        codexia_service_gid: ${s.fixtureGid}`,
+      `        codexia_service_gid: ${ctx.fixtureGid}`,
       `        codexia_service_home: ${home}`,
       '',
     ].join('\n'),
@@ -177,7 +177,7 @@ async function bootstrap(ctx) {
   if (result?.code !== 0 || result.signal || result.error) fail('host bootstrap playbook failed');
   if ((await output(ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']))) !== 'closed')
     fail('bootstrap opened the publication gate');
-  await ctx.assertManagementContinues();
+  await ctx.assertManagement();
   await ctx.rootless('grep', ['-Fxq', `restrict ${s.deployPublicKey}`, join(home, '.ssh/authorized_keys')]);
   if ((await output(ctx.run('id', ['-u', user]))) !== String(uid)) fail('unexpected fixture service UID');
   if (
@@ -376,8 +376,8 @@ async function mirror(ctx, manifest) {
     [
       'unqualified-search-registries = ["docker.io"]',
       '[[registry]]',
-      `prefix = ${JSON.stringify(s.imageRepository)}`,
-      `location = ${JSON.stringify(s.fixtureImageRepository)}`,
+      `prefix = ${JSON.stringify(ctx.imageRepository)}`,
+      `location = ${JSON.stringify(ctx.fixtureImageRepository)}`,
       'insecure = true',
       '[[registry]]',
       'prefix = "localhost:5000"',
@@ -445,19 +445,15 @@ async function mirror(ctx, manifest) {
 export async function setupHost(ctx) {
   const { state: s, tmp, env } = ctx;
   // This module provisions only the one fixed disposable identity. Production tooling never calls it.
-  if (ctx.fixtureUser !== 'codexia' || ctx.fixtureHome !== '/home/codexia' || s.fixtureUid !== 22001 || s.fixtureGid !== 22001)
+  if (ctx.fixtureUser !== 'codexia' || ctx.fixtureHome !== '/home/codexia' || ctx.fixtureUid !== 22001 || ctx.fixtureGid !== 22001)
     fail('unexpected disposable lifecycle identity');
-  const owner = /^([a-z0-9-]+)\/codexia$/i.exec(env.GITHUB_REPOSITORY ?? '')?.[1]?.toLowerCase();
-  if (!owner) fail('unexpected lifecycle repository');
   Object.assign(s, {
-    imageRepository: `ghcr.io/${owner}/codexia-backend`,
-    fixtureImageRepository: `localhost:5000/${owner}/codexia-backend`,
-    managerDropinDir: `/run/systemd/system/user@${s.fixtureUid}.service.d`,
+    managerDropinDir: `/run/systemd/system/user@${ctx.fixtureUid}.service.d`,
     environmentGeneratorDir: '/run/systemd/user-environment-generators',
     aclPaths: new Set(),
   });
   s.managerDropin = join(s.managerDropinDir, '10-codexia-lifecycle-ci.conf');
-  s.environmentGenerator = join(s.environmentGeneratorDir, `99-codexia-lifecycle-xdg-${s.fixtureUid}`);
+  s.environmentGenerator = join(s.environmentGeneratorDir, `99-codexia-lifecycle-xdg-${ctx.fixtureUid}`);
   await ctx.setState('first_activation', 'NOT_CHECKED', 'runtime fixture not started');
   const started = ctx.now();
   await checkHost(ctx);
@@ -605,7 +601,7 @@ export async function cleanupHost(ctx) {
   if (s.userCreated) {
     if ((await run('getent', ['passwd', user])) === 0) {
       await check('fixture user linger disable', async () => (await superuser(['loginctl', 'disable-linger', user])) === 0);
-      await attempt(() => superuser(['/usr/bin/systemctl', 'stop', `user@${s.fixtureUid}.service`]));
+      await attempt(() => superuser(['/usr/bin/systemctl', 'stop', `user@${ctx.fixtureUid}.service`]));
       await attempt(() => superuser(['loginctl', 'kill-user', user]));
       await check('fixture user removal', async () => (await superuser(['userdel', '--remove', user])) === 0);
     }
@@ -617,9 +613,9 @@ export async function cleanupHost(ctx) {
     );
     for (const [database, id] of [
       ['passwd', user],
-      ['passwd', s.fixtureUid],
+      ['passwd', ctx.fixtureUid],
       ['group', user],
-      ['group', s.fixtureGid],
+      ['group', ctx.fixtureGid],
     ]) {
       await check(`${database} ${id} absence verification`, async () => (await run('getent', [database, String(id)])) === 2);
     }
@@ -636,7 +632,7 @@ export async function cleanupHost(ctx) {
   for (const directory of s.aclPaths ?? [])
     await check(
       'Mitogen directory traversal ACL removal',
-      async () => (await superuser(['setfacl', '-x', `u:${s.fixtureUid}`, directory])) === 0,
+      async () => (await superuser(['setfacl', '-x', `u:${ctx.fixtureUid}`, directory])) === 0,
     );
   return { status: errors.length ? 1 : 0, errors };
 }

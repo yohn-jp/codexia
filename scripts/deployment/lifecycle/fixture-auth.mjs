@@ -22,7 +22,8 @@ export async function runBetterAuthLifecycle(ctx) {
     observeRuntime,
     appendObservation,
   } = ctx;
-  const { buildContext, fixtureImageRepository, imageRepository, fixtureUid, deployPublicKey } = state;
+  const { buildContext, deployPublicKey } = state;
+  const { fixtureImageRepository, imageRepository, fixtureUid } = ctx;
   const at = name => path.join(tmp, name);
   const config = path.join(fixtureHome, '.config');
   const deployState = path.join(fixtureHome, '.local/state/codexia-deploy');
@@ -65,7 +66,7 @@ export async function runBetterAuthLifecycle(ctx) {
   const checksums = async (...files) => (await rootless('sha256sum', files)).stdout.trim();
   const log = stage => read(at(`${stage}.log`));
   const play = async (vars, stage, shared) => {
-    const result = await runPlaybook(at(vars), stage, shared && at(shared));
+    const result = await runPlaybook(at(vars), stage, { defaultsFile: shared && at(shared) });
     ctx.must(result, stage);
   };
   const missing = file => rootless('test', ['!', '-e', file]);
@@ -288,16 +289,16 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
     await setState('better_auth_activation', 'NOT_CHECKED', 'tested by the separate auth scenario');
     return;
   }
-  const rejectDeploy = (key, approval, stage) => runDeploy(key, approval, '', stage, undefined, { allowFailure: true });
+  const rejectDeploy = (key, options) => runDeploy(key, { ...options, allowFailure: true });
   await rejection(
-    await rejectDeploy('head', false, 'auth-first-install-unapproved'),
+    await rejectDeploy('head', { stage: 'auth-first-install-unapproved' }),
     'auth-first-install-unapproved',
     'Refuse implicit first activation without explicit verified schema approval',
   );
   assert.equal(await observeDatabase(), databaseBefore);
   await inactive();
   await rootless('tee', [release], { input: 'previous release\n' });
-  const orphan = await rejectDeploy('head', true, 'auth-first-install-orphan-record');
+  const orphan = await rejectDeploy('head', { approved: true, stage: 'auth-first-install-orphan-record' });
   assert.ok(
     Number.isInteger(orphan.code) && orphan.code > 0 && !orphan.signal && !orphan.error,
     'First-activation approvals replaced an orphaned deployment record',
@@ -307,7 +308,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   assert.equal(await observeDatabase(), databaseBefore);
   await rootless('rm', ['--', release]);
   await inactive();
-  await runDeploy('auth-primary', true, '', 'auth-verified-activation');
+  await runDeploy('auth-primary', { approved: true, stage: 'auth-verified-activation' });
   await ctx.seedDatabaseSentinel();
   const session = (await authFixture(['authorize', ios, owner])).stdout;
   const bearer = data => {
@@ -357,7 +358,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   assert.equal((await rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status'])).stdout.trim(), 'open');
   await ctx.assertManagement();
 
-  await runDeploy('auth-primary', false, '', 'auth-same-digest');
+  await runDeploy('auth-primary', { stage: 'auth-same-digest' });
   await matchesLog('auth-same-digest', /Verified already active image /u);
   assert.equal(await checksums(release, quadlet), prior);
   await observe('better-auth-same-digest', 'auth-primary', primary);
@@ -368,12 +369,12 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   token = bearer((await authFixture(['refresh', ios, owner], session)).stdout);
   assert.deepEqual(await authProof(primary), proof);
 
-  await runDeploy('auth-update', false, '', 'auth-compatible-update');
+  await runDeploy('auth-update', { stage: 'auth-compatible-update' });
   await observe('better-auth-compatible-update', 'auth-update', update);
   await setState('better_auth_compatible_update', 'PASS', 'alternate OCI digest with the same auth schema and owner session');
 
   prior = await checksums(release, quadlet);
-  const failed = await rejectDeploy('auth-failed', false, 'auth-failed-candidate');
+  const failed = await rejectDeploy('auth-failed', { stage: 'auth-failed-candidate' });
   assert.ok(
     Number.isInteger(failed.code) && failed.code > 0 && !failed.signal && !failed.error,
     'Deliberately failing Better Auth candidate unexpectedly deployed',

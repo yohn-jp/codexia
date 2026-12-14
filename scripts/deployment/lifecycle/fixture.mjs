@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { backendImageName } from '../../github/repository.mjs';
 import { runApplicationLifecycle, seedDatabaseSentinel } from './fixture-app.mjs';
 import { runBetterAuthLifecycle } from './fixture-auth.mjs';
 import { activateBackupDestination, verifyBackupHost, verifyPrivateBackupSocket, verifyS3Restore } from './fixture-backup.mjs';
@@ -39,10 +40,9 @@ const fixtureUser = 'codexia';
 const fixtureHome = '/home/codexia';
 const fixtureUid = 22001;
 const fixtureGid = 22001;
-const imageOwner = repository.split('/')[0].toLowerCase();
-const imageRepository = `ghcr.io/${imageOwner}/codexia-backend`;
-const fixtureImageRepository = `localhost:5000/${imageOwner}/codexia-backend`;
-const state = { fixtureUid, fixtureGid, imageRepository, fixtureImageRepository };
+const imageRepository = backendImageName(repository);
+const fixtureImageRepository = imageRepository.replace('ghcr.io/', 'localhost:5000/');
+const state = {};
 const active = new Map();
 let interrupted = '';
 let cleaning = false;
@@ -128,34 +128,39 @@ const ctx = {
 };
 const report = await createFixtureReport(ctx);
 const management = createManagementFixture(ctx);
-Object.assign(ctx, report, {
-  updateReport: report.update,
-  async markUnavailable(reason) {
-    await report.markUnavailable(reason);
-    throw Object.assign(new Error(reason), { exitCode: 78 });
-  },
-  assertManagement: management.assertContinues,
-  assertManagementContinues: management.assertContinues,
-  startManagement: management.start,
-  cleanupManagement: management.cleanup,
-  verifyPublicationGate: () => management.verify(fixtureUser),
-  runApplicationLifecycle: () => runApplicationLifecycle(ctx),
-  seedDatabaseSentinel: () => seedDatabaseSentinel(ctx),
-  verifyPrivateBackupSocket: () => verifyPrivateBackupSocket(ctx),
-  activateBackupDestination: () => activateBackupDestination(ctx),
-  verifyBackupHost: (...args) => verifyBackupHost(ctx, ...args),
-  verifyS3Restore: (...args) => verifyS3Restore(ctx, ...args),
-  runDeploy,
-  observeRuntime,
-});
+Object.freeze(
+  Object.assign(ctx, {
+    runPlaybook: report.runPlaybook,
+    setState: report.setState,
+    appendObservation: report.appendObservation,
+    now: report.now,
+    phase: report.phase,
+    redactLog: report.redactLog,
+    updateReport: report.update,
+    async markUnavailable(reason) {
+      await report.markUnavailable(reason);
+      throw Object.assign(new Error(reason), { exitCode: 78 });
+    },
+    assertManagement: management.assertContinues,
+    startManagement: management.start,
+    cleanupManagement: management.cleanup,
+    runApplicationLifecycle: () => runApplicationLifecycle(ctx),
+    seedDatabaseSentinel: () => seedDatabaseSentinel(ctx),
+    verifyPrivateBackupSocket: () => verifyPrivateBackupSocket(ctx),
+    activateBackupDestination: () => activateBackupDestination(ctx),
+    verifyBackupHost: (...args) => verifyBackupHost(ctx, ...args),
+    verifyS3Restore: (...args) => verifyS3Restore(ctx, ...args),
+    runDeploy,
+    observeRuntime,
+  }),
+);
 
-async function runDeploy(key, approval = false, faultPath = '', stage = `deploy-${key}-${randomUUID()}`, extraVars, options = {}) {
-  if (extraVars && typeof extraVars === 'object') {
-    options = extraVars;
-    extraVars = undefined;
-  }
+async function runDeploy(
+  key,
+  { approved = false, faultPath, stage = `deploy-${key}-${randomUUID()}`, varsFile, allowFailure = false } = {},
+) {
   assert.match(stage, /^[a-z0-9-]+$/u);
-  const bool = approval === true || approval === 'true';
+  assert.equal(typeof approved, 'boolean');
   const values = {
     codexia_stage: 'deploy-lifecycle-fixture',
     codexia_service_user: fixtureUser,
@@ -163,20 +168,20 @@ async function runDeploy(key, approval = false, faultPath = '', stage = `deploy-
     codexia_service_home: fixtureHome,
     codexia_lifecycle_verification_file: evidencePath,
     codexia_lifecycle_candidate_key: key,
-    codexia_initial_install_approved: bool,
-    codexia_database_initialization_approved: bool,
+    codexia_initial_install_approved: approved,
+    codexia_database_initialization_approved: approved,
     ...(faultPath ? { codexia_lifecycle_fault_path: faultPath } : {}),
   };
   const vars = join(tmp, `${stage}-input.json`);
   await writeFile(vars, `${JSON.stringify(values)}\n`, { mode: 0o600 });
   const started = report.now();
-  const execution = await report.runPlaybook(vars, stage, undefined, extraVars);
+  const execution = await report.runPlaybook(vars, stage, { overridesFile: varsFile });
   await report.update(value => {
     value.timings ??= {};
     value.timings.ansible ??= [];
     value.timings.ansible.push({ label: stage, durationMs: report.now() - started, exitCode: execution.code ?? 1 });
   });
-  return options.allowFailure ? execution : must(execution, stage);
+  return allowFailure ? execution : must(execution, stage);
 }
 
 async function observeRuntime(key, role) {

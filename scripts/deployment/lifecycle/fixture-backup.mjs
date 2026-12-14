@@ -52,10 +52,7 @@ export async function verifyPrivateBackupSocket(ctx) {
       operatorCredential: { origin: 'https://backup.fixture.invalid', accessKeyId: 'synthetic', secretAccessKey: 'synthetic' },
     }),
   );
-  assert.equal(
-    await output(ctx.rootless('stat', ['-c', '%u:%a', executor])),
-    `${String(ctx.state.fixtureUid ?? (await output(ctx.rootless('id', ['-u']))))}:600`,
-  );
+  assert.equal(await output(ctx.rootless('stat', ['-c', '%u:%a', executor])), `${ctx.fixtureUid}:600`);
   assert.ok(ctx.state.backupRecipient, 'Missing fixture age recipient');
   await put(ctx, join(settings, 'age-recipient.txt'), `${ctx.state.backupRecipient}\n`);
   await put(
@@ -221,7 +218,7 @@ export async function verifyBackupHost(ctx, priorKey, candidateKey) {
 
   await db(ctx, ['-c', "UPDATE codexia_backup.state SET active_revision = 2, active_usable = true, active_health = 'ready'"]);
   const stage = 'deploy-required-off-vm-failure';
-  const result = await ctx.runDeploy(candidateKey, false, '', stage, undefined, { allowFailure: true });
+  const result = await ctx.runDeploy(candidateKey, { stage, allowFailure: true });
   assert.ok(
     Number.isInteger(result?.code) && result.code > 0 && !result.signal && !result.error,
     'Candidate activated despite required off-VM failure',
