@@ -505,35 +505,36 @@ from botocore.exceptions import SSLError
 try:
     profile = s3_transfer.load_profile(pathlib.Path(profile_path))
     transfer = s3_transfer.S3BackupTransfer(profile, _allow_private_test_addresses=True)
-    rejected_profiles = {
-        'bucket': {**profile, 'bucket': profile['bucket'] + '-wrong'},
-        'prefix': {**profile, 'prefix': 'codexia/not-authorized'},
-    }
-    for label, rejected_profile in rejected_profiles.items():
-        rejected_receipt = pathlib.Path(receipt_path).with_name(f'{backup_id}-{label}-rejected.json')
+    if full_lane:
+        rejected_profiles = {
+            'bucket': {**profile, 'bucket': profile['bucket'] + '-wrong'},
+            'prefix': {**profile, 'prefix': 'codexia/not-authorized'},
+        }
+        for label, rejected_profile in rejected_profiles.items():
+            rejected_receipt = pathlib.Path(receipt_path).with_name(f'{backup_id}-{label}-rejected.json')
+            try:
+                s3_transfer.S3BackupTransfer(
+                    rejected_profile, _allow_private_test_addresses=True,
+                ).upload_artifact(
+                    pathlib.Path(artifact), backup_id=backup_id,
+                    source_identity=source_identity, receipt_path=rejected_receipt,
+                )
+            except s3_transfer.TransferError:
+                if rejected_receipt.exists():
+                    raise s3_transfer.TransferError(f'Wrong S3 {label} unexpectedly wrote an external receipt')
+            else:
+                raise s3_transfer.TransferError(f'Fixture S3 accepted a wrong {label}')
+        untrusted_profile = {**profile, 'caBundle': untrusted_ca}
+        untrusted_client = s3_transfer.S3BackupTransfer(
+            untrusted_profile, _allow_private_test_addresses=True,
+        ).client
         try:
-            s3_transfer.S3BackupTransfer(
-                rejected_profile, _allow_private_test_addresses=True,
-            ).upload_artifact(
-                pathlib.Path(artifact), backup_id=backup_id,
-                source_identity=source_identity, receipt_path=rejected_receipt,
-            )
-        except s3_transfer.TransferError:
-            if rejected_receipt.exists():
-                raise s3_transfer.TransferError(f'Wrong S3 {label} unexpectedly wrote an external receipt')
+            untrusted_client.get_bucket_location(Bucket=profile['bucket'])
+        except SSLError as error:
+            if 'CERTIFICATE_VERIFY_FAILED' not in str(error) and 'certificate verify failed' not in str(error).lower():
+                raise s3_transfer.TransferError('Fixture S3 TLS request failed for a reason other than certificate verification') from error
         else:
-            raise s3_transfer.TransferError(f'Fixture S3 accepted a wrong {label}')
-    untrusted_profile = {**profile, 'caBundle': untrusted_ca}
-    untrusted_client = s3_transfer.S3BackupTransfer(
-        untrusted_profile, _allow_private_test_addresses=True,
-    ).client
-    try:
-        untrusted_client.get_bucket_location(Bucket=profile['bucket'])
-    except SSLError as error:
-        if 'CERTIFICATE_VERIFY_FAILED' not in str(error) and 'certificate verify failed' not in str(error).lower():
-            raise s3_transfer.TransferError('Fixture S3 TLS request failed for a reason other than certificate verification') from error
-    else:
-        raise s3_transfer.TransferError('Fixture S3 endpoint accepted an untrusted TLS authority')
+            raise s3_transfer.TransferError('Fixture S3 endpoint accepted an untrusted TLS authority')
     receipt = transfer.upload_artifact(
         pathlib.Path(artifact), backup_id=backup_id,
         source_identity=source_identity, receipt_path=pathlib.Path(receipt_path),
@@ -550,7 +551,7 @@ try:
         'status': 'VERIFIED', 'provider': 'Silo', 'backupId': backup_id,
         'manifestSha256': receipt['sha256sumsSha256'],
         'databaseCiphertextBytes': object_record['size'],
-        'receiptMode': '0600', 'wrongBucketRejected': True, 'wrongPrefixRejected': True,
+        'receiptMode': '0600',
     }
     if full_lane:
         receipt_file = pathlib.Path(receipt_path)
@@ -613,6 +614,7 @@ try:
             source_identity=source_identity, receipt_path=pathlib.Path(receipt_path),
         )
         evidence.update({
+            'wrongBucketRejected': True, 'wrongPrefixRejected': True,
             'multipartEtagObserved': head['ETag'], 'writerDeletePermission': 'denied',
             'writerMultipartListingPermission': 'denied', 'multipartAbort': 'verified',
         })
