@@ -167,7 +167,9 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
     assert.equal(await link.count(), 1);
     await link.click();
     assert.match(page.url(), /\/requirements\/html\/$/u);
-    await page.getByRole('link', { name: '開発ポータル', exact: true }).waitFor({ state: 'visible' });
+    await page.getByRole('link', { name: 'Codexia 開発ポータル', exact: true }).click();
+    await page.waitForURL(`${base}/`);
+    await page.getByRole('heading', { name: 'Codexia 開発ポータル', exact: true }).waitFor({ state: 'visible' });
     assert.equal((await page.goto(`${base}/requirements/html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TRACE.html`)).status(), 200);
     assert.match(await page.locator('body').textContent(), /REQ-CORE-001/u);
     assert.equal((await page.goto(`${base}/`)).status(), 200);
