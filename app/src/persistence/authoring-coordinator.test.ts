@@ -149,7 +149,12 @@ function world() {
   };
   const headOf = (identity: PersistenceSaveIdentity) => heads.get(documentKey(identity)) ?? { id: 'rev-1', markdown: 'base' };
 
-  function mount(authorScope = 'author-1') {
+  function mount(
+    authorScope = 'author-1',
+    acquireDocumentWriter = async (_key: string): Promise<(() => void) | null> =>
+      () =>
+        undefined,
+  ) {
     const clock = new SimulatedClock();
     const projectionTasks: Array<{ task: () => void; cancelled: boolean }> = [];
     const view = { composing: false, editorText: undefined as string | undefined, mounted: true, scratch: 0, resumeFlushes: 0 };
@@ -185,7 +190,7 @@ function world() {
       return result;
     };
     const coordinator = createAuthoringCoordinator<unknown, FakeJournal>({
-      acquireDocumentWriter: async () => () => undefined,
+      acquireDocumentWriter,
       authorScope,
       clock,
       machine: { autosaveDelayMs: AUTOSAVE_MS },
@@ -381,16 +386,27 @@ test('A to B to A: the document is a new session each time, and the first A is n
 
 test('consecutive selections: only the newest applies, and an older read that arrives late is dropped', async () => {
   const w = world();
-  const m = w.mount();
+  const locked = new Set<string>();
+  const m = w.mount('author-1', async key => {
+    locked.add(key);
+    return () => {
+      locked.delete(key);
+    };
+  });
   await m.open(docA);
   const slowB = gate(w, 'doc-b');
   const selectingB = m.select(docB);
   await w.flush();
+  assert.ok(
+    [...locked].some(key => key.includes('"doc-b"')),
+    'B holds a provisional lock while its read is pending',
+  );
   const selectingC = m.select(docC);
   await w.flush();
   const c = await selectingC;
   assert.equal(c.opened, true);
   assert.equal(m.coordinator.readSession()?.document.id, 'doc-c');
+  assert.ok(![...locked].some(key => key.includes('"doc-b"')), 'a superseded candidate must release before its unread response returns');
   slowB.resolve();
   const b = await selectingB;
   assert.equal(b.opened, false, 'the older selection did not open');

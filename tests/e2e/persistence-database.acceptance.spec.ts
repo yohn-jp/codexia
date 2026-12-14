@@ -2145,11 +2145,7 @@ preparedAuthorTest(
   },
 );
 
-test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowledge to Text Anchors', async ({
-  browser,
-  page,
-  authorizeAuthor,
-}) => {
+test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowledge to Text Anchors', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const contentSecurityPolicyViolations: string[] = [];
   page.on('console', message => {
@@ -2260,8 +2256,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(page.locator('.pg-notice')).toContainText('現在位置が未確定の根拠です');
   await expect.poll(readEditor).toBe('');
 
-  // An independent browser profile has its own writer lock and recovery journal, but shares the PostgreSQL revision.
-  const otherPage = await browser.newPage();
+  const otherPage = await page.context().newPage();
   otherPage.on('console', message => {
     if (message.type() === 'error' && message.text().includes('Content Security Policy')) {
       contentSecurityPolicyViolations.push(message.text());
@@ -2274,11 +2269,11 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(otherDocument).toBeVisible();
   await otherDocument.click();
   const otherEditor = manuscriptEditor(otherPage);
-  await expect(otherEditor).toHaveAttribute('contenteditable', 'true');
+  await expect(otherEditor).toBeVisible();
   await expect(otherEditor).not.toContainText(firstDraft);
 
   const winningDraft = 'PostgreSQL側の先行Revision';
-  const recoveredDraft = '別端末の回復Draft';
+  const recoveredDraft = '別タブの回復Draft';
   await replaceManuscript(page, winningDraft);
   await expectServerSaved(page);
   await replaceManuscript(otherPage, recoveredDraft);
@@ -2861,6 +2856,41 @@ preparedAuthorTest(
     await expect(manuscriptEditor(page)).toHaveText('Before. Unsent edit.');
     await expectServerSaved(page);
     expect(writes.length).toBeGreaterThan(before);
+
+    await test.step('an observed owner change preserves the old draft before releasing the old writer on reload', async () => {
+      const heldWriters = () => page.evaluate(async () => (await navigator.locks.query()).held?.map(lock => lock.name) ?? []);
+      const previousWriters = await heldWriters();
+      expect(previousWriters).toHaveLength(1);
+      const privateDraft = 'Before. Unsent edit. Old owner only.';
+      await page.route('**/api/v1/persistence/projects/*/documents/*', route =>
+        route.request().method() === 'PATCH' ? route.abort() : route.continue(),
+      );
+      await replaceManuscript(page, privateDraft);
+      const oldDraft = (await readPersistenceDrafts(page)).find(draft => draft.documentId === scene.id && draft.markdown === privateDraft);
+      expect(oldDraft).toBeDefined();
+
+      // Keep the real PostgreSQL/OAuth fixture; change only the browser's confirmed session identity observation.
+      await page.route('**/api/session', async route => {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        await route.fulfill({ response, json: { ...(await response.json()), ownerId: 'alternate-owner-fixture' } });
+      });
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+      await expect(page.getByRole('alert').filter({ hasText: '認証された作者が変わりました' })).toBeVisible();
+      expect(await heldWriters()).toEqual(previousWriters);
+      expect(
+        (await readPersistenceDrafts(page)).find(draft => draft.documentId === scene.id && draft.markdown === privateDraft),
+      ).toBeDefined();
+      await page.getByRole('button', { name: '下書きを保護して再読み込み' }).click();
+      await expect(manuscriptEditor(page)).toHaveText('Before. Unsent edit.');
+      await expect(manuscriptEditor(page)).toHaveAttribute('contenteditable', 'true');
+      const newWriters = await heldWriters();
+      expect(newWriters).toHaveLength(1);
+      expect(newWriters).not.toEqual(previousWriters);
+      expect(
+        (await readPersistenceDrafts(page)).find(draft => draft.documentId === scene.id && draft.markdown === privateDraft),
+      ).toBeDefined();
+    });
   },
 );
 

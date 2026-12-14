@@ -353,6 +353,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   // A retired lease can be borrowed again while its previously sent operation settles (A → B → A).
   type Writer = { key: string; release(): void; users: number };
   let writer: Writer | null = null;
+  let releaseOpeningWriter: (() => void) | undefined;
   const writers = new Map<string, Promise<Writer | null>>();
   const writerKey = (identity: AuthoringSelection) =>
     JSON.stringify(['codexia-document-writer', authorScope, identity.projectId, identity.documentId]);
@@ -524,6 +525,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
 
   /** The open document and the machine agree on which document is open, so closing is one command. */
   function closeDocument(): void {
+    releaseOpeningWriter?.();
     sessionEpoch += 1;
     write(null);
     machine.send({ type: 'DOCUMENT.CLOSED' });
@@ -616,8 +618,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   function revertText(markdown: string, replacedGeneration: number): boolean {
     const current = session;
     if (!current || current.generation !== replacedGeneration) return false;
-    replaceText(markdown, { dirty: false, protection: 'pending' });
-    return true;
+    return replaceText(markdown, { dirty: false, protection: 'pending' }) !== null;
   }
 
   /** A Revision (a restore or the database head) becomes the open text. The previous text and conflict are gone. */
@@ -779,6 +780,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
 
   /** Starts a newer selection. Whatever an older selection was doing is no longer the newest. */
   function beginSelection(): number {
+    releaseOpeningWriter?.();
     const intent = ++selectionIntent;
     if (pendingSelection !== undefined) {
       pendingSelection = undefined;
@@ -821,6 +823,17 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
       intent === selectionIntent &&
       readSequence === documentRead;
     let candidate: Writer | null = null;
+    // A superseded read owns no editor or in-flight write. Return its provisional loan without waiting for I/O.
+    const releaseCandidate = () => {
+      const lease = candidate;
+      candidate = null;
+      if (!lease) return;
+      lease.users -= 1;
+      releaseWriterIfUnused(lease);
+    };
+    releaseOpeningWriter?.();
+    releaseOpeningWriter = releaseCandidate;
+    options.signal?.addEventListener('abort', releaseCandidate, { once: true });
     const previousWriter = writer;
     let blocked: PersistenceNavigationBlockReason | null = null;
     setLoading(true);
@@ -898,10 +911,9 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
       if (error instanceof EditedDuringProtectionError) return { kind: 'dropped', blocked: 'edited-during-protection' };
       return isCurrent() ? { kind: 'failed', error } : { kind: 'dropped', blocked };
     } finally {
-      if (candidate) {
-        candidate.users -= 1;
-        releaseWriterIfUnused(candidate);
-      }
+      options.signal?.removeEventListener('abort', releaseCandidate);
+      if (releaseOpeningWriter === releaseCandidate) releaseOpeningWriter = undefined;
+      releaseCandidate();
       if (readSequence === documentRead) setLoading(false);
     }
   }
@@ -1269,7 +1281,10 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     // A result that was asked for before the loss is never applied after the author resumes: losing the session
     // ends every session guard captured so far, for good. Started save operations are not guards; their receipts and
     // journal acknowledgements are reconciled by operation ID.
-    if (blocked && !isBlocked()) sessionEpoch += 1;
+    if (blocked && !isBlocked()) {
+      releaseOpeningWriter?.();
+      sessionEpoch += 1;
+    }
     machine.send({ type: blocked ? 'SESSION.BLOCKED' : 'SESSION.RESUMED' });
   }
 
@@ -1281,6 +1296,7 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    releaseOpeningWriter?.();
     sessionEpoch += 1;
     cancelProjection?.();
     cancelProjection = null;
@@ -1349,12 +1365,8 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     adoptRecoveredDraft,
 
     // Commands on the save machine
-    saveManually: (identity: PersistenceSaveIdentity) => {
-      if (canWriteDocument()) machine.send({ type: 'SAVE.MANUAL', identity });
-    },
-    retrySave: (identity: PersistenceSaveIdentity) => {
-      if (canWriteDocument()) machine.send({ type: 'SAVE.RETRY', identity });
-    },
+    saveManually: (identity: PersistenceSaveIdentity) => machine.send({ type: 'SAVE.MANUAL', identity }),
+    retrySave: (identity: PersistenceSaveIdentity) => machine.send({ type: 'SAVE.RETRY', identity }),
     retryProtection: (identity: PersistenceSaveIdentity) => {
       if (canWriteDocument()) machine.send({ type: 'PROTECTION.RETRY', identity });
     },
