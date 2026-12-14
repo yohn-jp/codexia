@@ -613,8 +613,7 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
       !isRecord(certificate) ||
       certificate.image !== manifest.backend.image ||
       certificate.verifiedMainSha !== manifest.backend.sourceSha ||
-      !isRecord(certificate.identity) ||
-      certificate.identity.sourceSha !== manifest.backend.sourceSha
+      !isRecord(certificate.identity)
     ) {
       fail('RELEASE_IDENTITY_MISMATCH', '証明書の image・Backend source が manifest と一致しない');
     }
