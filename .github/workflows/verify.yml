@@ -650,11 +650,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_REQUIRED_RESULTS: ${{ toJSON(needs) }}
         run: node scripts/ci/certification/reuse-merged-pr.mjs certify
-      - name: Record measured workflow timings in the job log
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci/dashboard/measure.mjs
   repowise_coverage:
     name: repowise-coverage
     needs:
