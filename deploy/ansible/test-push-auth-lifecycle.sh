@@ -159,19 +159,21 @@ codexia_oidc_client_id: codexia-fixture-client
 codexia_oauth_introspection_client_id: "$introspection"
 codexia_oauth_owner_client_ids: "$ios"
 YAML
-  sed -e 's/codexia_database_initialization_approved: true/codexia_database_initialization_approved: false/' -e 's/codexia_stage: bootstrap/codexia_stage: auth-runtime/' \
-    "$tmp/auth-stage.yml" > "$tmp/auth-stage-unapproved.yml"
   database_before=$(observe_auth_database)
   [[ "$database_before" == $'no auth role\nno auth schema\nno application relations\nno application schema binding' ]]
   require_inactive_api
-  if run_playbook "$tmp/auth-stage-unapproved.yml" auth-schema-unapproved; then
-    echo 'Fresh application schema initialization bypassed approval' >&2
-    return 1
+  if [[ "${1:-auth}" == auth ]]; then
+    sed -e 's/codexia_database_initialization_approved: true/codexia_database_initialization_approved: false/' -e 's/codexia_stage: bootstrap/codexia_stage: auth-runtime/' \
+      "$tmp/auth-stage.yml" > "$tmp/auth-stage-unapproved.yml"
+    if run_playbook "$tmp/auth-stage-unapproved.yml" auth-schema-unapproved; then
+      echo 'Fresh application schema initialization bypassed approval' >&2
+      return 1
+    fi
+    require_approval_rejection auth-schema-unapproved \
+      'Require explicit approval and a reviewed immutable Full image before initializing application storage'
+    [[ "$(observe_auth_database)" == "$database_before" ]]
+    require_inactive_api
   fi
-  require_approval_rejection auth-schema-unapproved \
-    'Require explicit approval and a reviewed immutable Full image before initializing application storage'
-  [[ "$(observe_auth_database)" == "$database_before" ]]
-  require_inactive_api
   run_playbook "$tmp/auth-stage.yml" auth-stage-owner "$tmp/bootstrap.yml"
   # Seed the enrolled owner and reviewed clients; production owners enroll only through browser setup.
   sudo install -o codexia -g codexia -m 0644 "$repo_root/scripts/deployment/lifecycle/seed-owner.mjs" "$auth_context/seed-owner.mjs"
@@ -216,18 +218,24 @@ YAML
     [[ "$(observe_auth_database)" == "$existing_owner_database" ]]
     rootless test ! -e "$fixture_home/.local/state/codexia-deploy/owner-setup.intent"
     require_inactive_api
+
+    run_playbook "$tmp/auth-stage.yml" bootstrap-reapply "$tmp/bootstrap.yml"
+    grep -Eq 'localhost[[:space:]]*:.*changed=0([[:space:]]|$)' "$tmp/bootstrap-reapply.log"
+    [[ "$(observe_auth_database)" == "$existing_owner_database" ]]
   fi
-  local before_reapply
-  before_reapply=$(observe_auth_database)
-  run_playbook "$tmp/auth-stage.yml" bootstrap-reapply "$tmp/bootstrap.yml"
-  grep -Eq 'localhost[[:space:]]*:.*changed=0([[:space:]]|$)' "$tmp/bootstrap-reapply.log"
-  [[ "$(observe_auth_database)" == "$before_reapply" ]]
   rootless grep -Fxq "restrict $deploy_public_key" "$fixture_home/.ssh/authorized_keys"
   assert_fixture_management_continues
 
   database_before=$(observe_auth_database)
   [[ "$database_before" != *'no auth role'* && "$database_before" != *'no auth schema'* && "$database_before" != *'no application schema binding'* ]]
   require_inactive_api
+  if [[ "${1:-auth}" == app ]]; then
+    run_application_lifecycle
+    # The independent auth lane owns the login/session-specific acceptance.
+    set_state better_auth_activation NOT_CHECKED "tested by the separate auth scenario"
+    return 0
+  fi
+
   if run_deploy head false '' auth-first-install-unapproved; then
     echo 'Fresh Better Auth activation bypassed its explicit installation approval' >&2
     return 1
@@ -247,12 +255,6 @@ YAML
   [[ "$(observe_auth_database)" == "$database_before" ]]
   rootless rm -- "$orphan_record"
   require_inactive_api
-  if [[ "${1:-auth}" == app ]]; then
-    run_application_lifecycle
-    # The independent auth lane owns the login/session-specific acceptance.
-    set_state better_auth_activation NOT_CHECKED "tested by the separate auth scenario"
-    return 0
-  fi
 
   # This lane uses its own pristine PostgreSQL cluster. Generic update,
   # rollback and interruption transitions are proven by the app lane.
