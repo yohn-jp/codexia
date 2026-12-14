@@ -151,6 +151,10 @@ function resolveDataPath(child: string): string {
 }
 
 export function createServer(options: ApiServerOptions, profileStartup = false, history?: JobHistoryStore): Server {
+  return createApiServer(options, profileStartup, history).server;
+}
+
+function createApiServer(options: ApiServerOptions, profileStartup: boolean, history?: JobHistoryStore) {
   if (!options.persistence) throw new Error('PostgreSQL persistence is required for Codexia authoring');
   if (!options.betterAuth) throw new Error('Standalone authentication requires Better Auth');
   if (
@@ -759,21 +763,19 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     throw httpFailure(404, 'NOT_FOUND', 'Route not found');
   });
 
-  // Keep the historical synchronous Node server factory while routing every request through Fastify.
+  // Node Server consumers may listen immediately. Each server has one Fastify boot,
+  // and production awaits it before binding the socket.
+  const ready = Promise.resolve(app.ready()).then(() => {
+    if (profileStartup) startupMark('fastify_ready');
+  });
+  // The synchronous factory cannot await startup; retain the original error for its requests.
+  void ready.catch(() => undefined);
   const server = createHttpServer((request, response) => {
     if (profileStartup && !lifecycle.startupRequestObserved) {
       lifecycle.startupRequestObserved = true;
       startupMark('first_request');
     }
-    void Promise.resolve(app.ready())
-      .then(() => {
-        if (profileStartup && !lifecycle.startupFastifyObserved) {
-          lifecycle.startupFastifyObserved = true;
-          startupMark('fastify_ready');
-        }
-        app.routing(request, response);
-      })
-      .catch((error: unknown) => sendError(response, error));
+    void ready.then(() => app.routing(request, response)).catch((error: unknown) => sendError(response, error));
   });
   installDrainingClose(server, {
     app,
@@ -783,7 +785,7 @@ export function createServer(options: ApiServerOptions, profileStartup = false, 
     shutdownRuntime,
   });
   Object.defineProperty(server, 'codexia', { value: { fastify: app, runtime, profile }, enumerable: false });
-  return server;
+  return { server, ready };
 }
 
 function parsePositivePort(value: string | undefined): number {
@@ -1079,18 +1081,24 @@ async function startServer(options: ApiServerOptions, profileStartup = false): P
   const history = new JobHistoryStore(options.hostDatabase);
   await history.recoverInterrupted();
   if (profileStartup) startupMark('history_verified');
-  const server = createServer(options, profileStartup, history);
-  if (profileStartup) startupMark('server_created');
   const host = process.env.HOST ?? '127.0.0.1';
   const port = parsePositivePort(process.env.PORT);
-  await new Promise<void>((resolveListen, reject) => {
-    const onError = (error: Error): void => reject(error);
-    server.once('error', onError);
-    server.listen(port, host, () => {
-      server.off('error', onError);
-      resolveListen();
+  const { server, ready } = createApiServer(options, profileStartup, history);
+  if (profileStartup) startupMark('server_created');
+  try {
+    await ready;
+    await new Promise<void>((resolveListen, reject) => {
+      const onError = (error: Error): void => reject(error);
+      server.once('error', onError);
+      server.listen(port, host, () => {
+        server.off('error', onError);
+        resolveListen();
+      });
     });
-  });
+  } catch (error) {
+    await new Promise<void>(resolveClose => server.close(() => resolveClose()));
+    throw error;
+  }
   if (profileStartup) startupMark('listening');
   console.info(`Codexia is listening on http://${host}:${port}`);
   return server;
