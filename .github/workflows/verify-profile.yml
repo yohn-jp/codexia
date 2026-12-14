@@ -108,7 +108,9 @@ jobs:
         ports:
           - '127.0.0.1:5432:5432'
         options: >-
-          --health-cmd "pg_isready -U codexia -d codexia_test"
+          --health-cmd "pg_isready -h 127.0.0.1 -U codexia -d codexia_test"
+          --health-start-period 5s
+          --health-start-interval 1s
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
