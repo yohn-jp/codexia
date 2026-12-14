@@ -404,6 +404,60 @@ test('one same-origin tab holds the writer and a second tab resumes the protecte
   }
 });
 
+test('a crashed writer leaves the bound draft recoverable by a new tab', async ({ page, context, authorizeAuthor }) => {
+  const f = await fixture(page, authorizeAuthor);
+  const path = new URL(page.url()).pathname;
+  const gate = await holdSaves(page, f);
+  try {
+    await replaceManuscript(page, 'This unsent author text survives a renderer crash.');
+    await gate.seen;
+    const record = (await drafts(page)).find(d => d.documentId === f.one.document.id);
+    expect(record?.pendingSave?.markdown).toBe('This unsent author text survives a renderer crash.');
+    const cdp = await context.newCDPSession(page);
+    const crashed = page.waitForEvent('crash');
+    // DevTools never returns a success response once its renderer dies.
+    void cdp.send('Page.crash').catch(() => undefined);
+    await crashed;
+    const recovered = await context.newPage();
+    try {
+      await authorizeAuthor('desktop', recovered, { path });
+      await expect(editor(recovered)).toHaveAttribute('contenteditable', 'true');
+      await expectEditor(recovered, 'This unsent author text survives a renderer crash.');
+      await saved(recovered, f, 'This unsent author text survives a renderer crash.');
+    } finally {
+      await recovered.close();
+    }
+  } finally {
+    gate.release();
+  }
+});
+
+test('unavailable or rejected native locks never make the editor writable', async ({ page, context, authorizeAuthor }) => {
+  const f = await fixture(page, authorizeAuthor);
+  const path = new URL(page.url()).pathname;
+  await page.close();
+  for (const unavailable of [true, false]) {
+    const reader = await context.newPage();
+    try {
+      await reader.addInitScript(missing => {
+        Object.defineProperty(navigator, 'locks', {
+          value: missing ? undefined : { request: () => Promise.reject(new DOMException('Native lock rejected', 'SecurityError')) },
+        });
+      }, unavailable);
+      await authorizeAuthor('desktop', reader, { path });
+      await expect(editor(reader)).toHaveAttribute('contenteditable', 'false');
+      await expect(reader.getByRole('status').filter({ hasText: '閲覧のみ' })).toBeVisible();
+      await editor(reader).focus();
+      await reader.keyboard.insertText('Denied.');
+      await expectEditor(reader, f.one.revision.markdown);
+      expect((await read(f)).revision).toEqual(f.one.revision);
+      expect((await drafts(reader)).find(d => d.documentId === f.one.document.id)).toBeUndefined();
+    } finally {
+      await reader.close();
+    }
+  }
+});
+
 preparedAuthorTest(
   'IME composition blocks navigation while coalesced editor state stays current for print and history',
   async ({ page, authorizeAuthor }) => {

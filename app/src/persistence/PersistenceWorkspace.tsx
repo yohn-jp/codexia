@@ -1161,7 +1161,7 @@ export function PersistenceWorkspace({
     <EditorColumn>
       {active && !hasWriter && !sessionBlocked && (
         <div>
-          <p role="status">このタブには原稿の編集権がないため、閲覧のみです。</p>
+          <p role="status">このタブは閲覧のみです。別タブが編集中か、ブラウザーで編集権を確認できません。</p>
           <button type="button" onClick={coordinator.retryDocumentWriter} disabled={loadingDocument}>
             編集権を再確認
           </button>
