@@ -295,8 +295,24 @@ test('a fork target can derive repository IDs from the signed manifest when only
   result.cleanup();
 });
 
-test('a docs-only main after the certified component sources is signed at that main and still admitted', async () => {
-  const w = world({ docsOnlyAfter: true });
+test('a docs-only main is signed at that main and admits the certified promotion from a distinct producer SHA', async () => {
+  const producerSha = 'a'.repeat(40);
+  const w = world({
+    docsOnlyAfter: true,
+    mutateCertificate(certificate) {
+      certificate.identity.sourceSha = producerSha;
+      Object.assign(certificate.producer, { event: 'pull_request', sourceSha: producerSha });
+      Object.assign(certificate.producer.receipt, {
+        format: 'codexia-backend-promotion/v1',
+        event: 'pull_request',
+        sourceSha: producerSha,
+        mainSha: certificate.verifiedMainSha,
+        workflowId: 103,
+        prNumber: 104,
+      });
+      certificate.producer.receipt.artifacts.full.identity = certificate.identity;
+    },
+  });
   assert.notEqual(w.repo.main, w.repo.backend);
   const result = await withPath(w.bin, () => acquire(w));
   assert.equal(result.summary.sourceSha, w.repo.main, 'the signature binds the released main');
@@ -304,6 +320,7 @@ test('a docs-only main after the certified component sources is signed at that m
   assert.equal(result.summary.backendSourceSha, w.repo.backend);
   const admitted = await admitCertifiedDeployment({ mode: 'bootstrap', target, ...result.admission });
   assert.equal(admitted.backend.verifiedMainSha, w.repo.backend);
+  assert.equal(admitted.backend.identity.sourceSha, producerSha);
   assert.equal(admitted.bootstrapRelease.sourceSha, w.repo.main);
   result.cleanup();
 });

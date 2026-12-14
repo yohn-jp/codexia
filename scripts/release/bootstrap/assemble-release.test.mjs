@@ -106,7 +106,7 @@ test('a docs/CI-only main after the certified sources is released: signed at mai
   const main = repo.commit('docs/later.md', 'docs only');
   const ci = repo.commit('.github/workflows/other.yml', 'ci only');
   assert.notEqual(main, ci);
-  const input = inputs(repo, { main: ci });
+  const input = inputs(repo, { main: ci, certificate: { identity: { sourceSha: 'b'.repeat(40) } } });
   const { manifest } = await assembleBootstrapRelease(input);
   assert.equal(manifest.sourceSha, ci, 'the signature source is the released main');
   assert.equal(manifest.mainSha, ci);
@@ -130,10 +130,10 @@ test('a component certified before newer inputs of the same component, or outsid
   assert.ok(!fs.existsSync(foreign.outputDirectory));
 });
 
-test('a Backend certificate whose identity differs from its source, a non-Full Frontend or a malformed producer is refused', async () => {
+test('a Backend certificate with an invalid certified SHA, a non-Full Frontend or a malformed producer is refused', async () => {
   const repo = repository();
   for (const [options, message] of [
-    [{ certificate: { identity: { sourceSha: 'b'.repeat(40) } } }, /identity differs/u],
+    [{ certificate: { verifiedMainSha: 'invalid' } }, /certificate source is invalid/u],
     [{ identity: { profile: 'minimal' } }, /Full/u],
   ]) {
     const input = inputs(repo, options);

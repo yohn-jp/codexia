@@ -42,10 +42,6 @@ export async function assembleBootstrapRelease({
   assert.equal(certificate.format, 'codexia-backend-deployment-certificate/v1', 'The Backend certificate format is unknown');
   assert.match(mainSha ?? '', /^[a-f0-9]{40}$/u, 'The release main is invalid');
   assert.match(certificate.verifiedMainSha ?? '', /^[a-f0-9]{40}$/u, 'The Backend certificate source is invalid');
-  assert.ok(
-    certificate.identity === undefined || certificate.identity.sourceSha === certificate.verifiedMainSha,
-    'The Backend certificate identity differs from its certified source',
-  );
   const files = await readArtifactFiles(archive);
   const identityFile = files.get('desktop/update-identity.json');
   assert.ok(identityFile, 'The Frontend archive carries no identity');
