@@ -766,6 +766,7 @@ private final class ProductEditorModel: ObservableObject {
     private var baseRevisionID: String
     private var baseText: String
     private var protectionTask: Task<Void, Never>?
+    private var rejectedSnapshot: EditorState.Snapshot?
     @Published private(set) var pendingState: DraftRecord.State?
     private let prepared: PreparedProjectSession
 
@@ -877,7 +878,13 @@ private final class ProductEditorModel: ObservableObject {
     }
 
     private func continueAutosave(after result: SaveDisposition) {
-        guard case .saved = result, state.hasLocalEdits else { return }
+        switch result {
+        case .saved: break
+        case .rejectedBeforeWrite(_, let submitted):
+            guard state.isCurrent(submitted) else { return }
+        default: return
+        }
+        guard state.hasLocalEdits, canAutosaveAfterRejection else { return }
         if !state.isCurrentVersionProtected {
             scheduleProtection()
             return
@@ -885,9 +892,15 @@ private final class ProductEditorModel: ObservableObject {
         Task { [weak self] in await self?.saveProtectedChangesIfReady() }
     }
 
+    private var canAutosaveAfterRejection: Bool {
+        guard let rejectedSnapshot, state.isCurrent(rejectedSnapshot) else { return true }
+        let current = state.snapshot
+        return current.version > rejectedSnapshot.version && !current.text.utf8.elementsEqual(rejectedSnapshot.text.utf8)
+    }
+
     private func saveProtectedChangesIfReady() async {
         guard state.canLeave, state.hasLocalEdits, !saveIsInFlight, !canReconcile,
-              pendingState == .protected else { return }
+              pendingState == .protected, canAutosaveAfterRejection else { return }
         await save()
     }
 
@@ -902,6 +915,7 @@ private final class ProductEditorModel: ObservableObject {
                 pendingState = .unknown
                 return
             }
+            rejectedSnapshot = nil
             baseRevisionID = receipt.revision.id
             baseText = receipt.revision.markdown
             var current = state
@@ -936,7 +950,11 @@ private final class ProductEditorModel: ObservableObject {
             saveMessage = "再認証が必要です。下書きは端末に保護されています。"
         case .forbidden:
             saveMessage = "この操作は許可されていません。下書きは端末に保護されています。"
-        case .rejected(let status):
+        case .rejected(let status), .rejectedBeforeWrite(let status, _):
+            if case .rejectedBeforeWrite(_, let submitted) = result {
+                guard state.isCurrent(submitted) else { return }
+                rejectedSnapshot = submitted
+            }
             saveMessage = "サーバーが保存を拒否しました（HTTP \(status)）。下書きは端末に保護されています。"
         case .nothingToSave:
             if state.canLeave, state.text.utf8.elementsEqual(baseText.utf8) {

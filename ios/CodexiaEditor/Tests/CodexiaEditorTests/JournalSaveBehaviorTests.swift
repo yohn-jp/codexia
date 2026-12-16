@@ -158,13 +158,17 @@ final class JournalSaveBehaviorTests: XCTestCase {
         let coordinator = try makeCoordinator(journal: ProtectedDraftJournal(directory: root), transport: fixture)
         var editor = EditorState(documentID: "document", text: "base")
         editor.edit("too large")
-        let original = try await coordinator.protect(snapshot: editor.snapshot, baseRevisionID: baseRevision, baseText: "base")
+        let originalSnapshot = editor.snapshot
+        let original = try await coordinator.protect(snapshot: originalSnapshot, baseRevisionID: baseRevision, baseText: "base")
         let saving = Task { await coordinator.save(documentID: "document") }
         await fixture.waitForRequestCount(1)
         editor.edit("second")
         let corrected = try await coordinator.protect(snapshot: editor.snapshot, baseRevisionID: baseRevision, baseText: "base")
         await fixture.release(status: 413, body: responseJSON(["error": "Request body is too large", "code": "BODY_TOO_LARGE"]))
-        guard case .rejected(413) = await saving.value else { return XCTFail("Expected request rejection") }
+        guard case .rejectedBeforeWrite(413, let submitted) = await saving.value else {
+            return XCTFail("Expected a definitive first-send rejection")
+        }
+        XCTAssertEqual(submitted, originalSnapshot)
         let recovered = try await coordinator.records(documentID: "document")
         XCTAssertEqual(recovered.map(\.operationID), [corrected.operationID])
         XCTAssertEqual(recovered.last?.text, "second")
