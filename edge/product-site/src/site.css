@@ -39,7 +39,7 @@
       color-scheme: light;
 
       /* Native Japanese Publishing Font Stacks (Zero external webfont dependencies) */
-      --font-serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "BIZ UDPMincho", "MS PMincho", serif;
+      --font-serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "BIZ UDPMincho", "MS PMincho", "Noto Serif JP", "Noto Serif CJK JP", "Source Han Serif JP", "IPAexMincho", "IPAMincho", "IPAGothic", serif;
       --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "YuGothic", "BIZ UDPGothic", Meiryo, sans-serif;
       --font-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
@@ -300,9 +300,9 @@
       text-orientation: mixed;
       font-family: var(--font-serif);
       font-weight: 600;
-      font-size: clamp(1.75rem, 2.6vw, 2.3rem);
+      font-size: clamp(1.5rem, 2.1vw, 1.9rem);
       line-height: 2.1;
-      letter-spacing: 0.1em;
+      letter-spacing: 0.06em;
       font-feature-settings: "palt" 1;
       color: var(--ink-primary);
     }
