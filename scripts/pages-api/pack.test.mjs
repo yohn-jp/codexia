@@ -18,7 +18,7 @@ function source(overrides = {}) {
         get: {
           operationId: 'backup_status_get',
           'x-codexia-contract-status': 'target',
-          'x-codexia-principal': 'OWNER-SESSION',
+          'x-codexia-admission': { kind: 'auth' },
           'x-codexia-security-deviation': 'Bearer baseline differs from owner-session cookie authority',
           'x-codexia-validation-status': 'PENDING: no exact runtime-schema binding',
           responses: { 200: { description: 'Status' } },
@@ -63,7 +63,7 @@ test('publishes auth schemes and errors with per-operation state and no server o
   assert.match(output.components.schemas.PersistenceAnchor.description, /実行時検証の証拠:[\s\S]*不十分/u);
   assert.ok(output.components.securitySchemes.BearerAuth);
   const targetDescription = output.paths['/api/console/backups/status'].get.description;
-  assert.match(targetDescription, /宣言された主体/u);
+  assert.match(targetDescription, /入場条件/u);
   assert.match(targetDescription, /Bearer baseline differs from owner-session cookie authority/u);
   assert.match(targetDescription, /証拠が不十分なため、実装済みとは判断できません/u);
   assert.ok(!prepared.sanitizedContract.toString('utf8').includes('api.codexia.example'));

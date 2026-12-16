@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { blockingChain, comparableHistory, nameMatches, observeRun, summarizePR } from './analysis.mjs';
+import { blockingChain, comparableHistory, nameMatches, observeRun, summarizePR, verifyWorkflowRevision } from './analysis.mjs';
 import { collectInventoryPage, collectRevision, identity, projectVerifyGraph, selectRuns } from './collect.mjs';
+import { summarizeCiTiming } from './timing.mjs';
 
 const at = offset => new Date(Date.UTC(2026, 10, 21, 10, 0, 0) + offset * 1000).toISOString();
 const graph = projectVerifyGraph(
@@ -37,6 +38,8 @@ const run = (override = {}) => ({
   created_at: at(0),
   run_started_at: at(1),
   run_attempt: 1,
+  event: 'push',
+  path: '.github/workflows/verify.yml',
   head_sha: 'a'.repeat(40),
   html_url: 'https://github.com/yohn-jp/codexia/actions/runs/1',
   ...override,
@@ -118,6 +121,51 @@ test('dashboard reconstructs nested profile dependencies for current and histori
     job(4, 'certification', 40, 42, 47),
   ];
   assert.deepEqual(blockingChain(run(), historicalJobs, profileGraph).names, ['plan', 'browser-full-ui-v1', 'certification']);
+});
+
+test('qualified Full-model OCI is a required predecessor only when selected', () => {
+  const modelGraph = projectVerifyGraph(
+    'jobs:\n  plan: { name: plan }\n  full_model_oci:\n    name: full-model-oci\n    uses: ./.github/workflows/full-model-oci-acceptance.yml\n    needs: plan\n  certification: { name: certification, needs: [plan, full_model_oci] }',
+    undefined,
+    'jobs:\n  full-model-oci: { name: Run pinned Full model lifecycle on rootless Podman }',
+  );
+  const name = 'full-model-oci / Run pinned Full model lifecycle on rootless Podman';
+  const rows = [
+    job(1, 'plan', 0, 1, 3),
+    job(2, name, 3, 6, 20),
+    job(3, 'certification', 20, 21, 23),
+    job(4, 'repowise-coverage', 23, 24, 28),
+  ];
+  const selected = observeRun(run(), rows, modelGraph);
+  assert.equal(summarizeCiTiming(run(), rows, selected.chain).criticalPath, `${name} -> certification`);
+  assert.equal(selected.bottleneck.leafName, name);
+  const skipped = observeRun(run(), [rows[0], { ...rows[1], name: 'full-model-oci', conclusion: 'skipped' }, rows[2]], modelGraph);
+  assert.equal(summarizeCiTiming(run(), rows, skipped.chain).criticalPath, 'plan -> certification');
+  assert.equal(summarizeCiTiming(run(), rows, observeRun(run(), rows, null).chain).criticalPath, null);
+  assert.equal(blockingChain(run(), [rows[0], rows[2]], modelGraph).verified, false);
+  assert.equal(blockingChain(run(), [rows[0], { ...rows[1], runner_id: 0 }, rows[2]], modelGraph).verified, false);
+  const later = run({ run_attempt: 2, run_started_at: at(0) });
+  const carried = rows.map(row => ({ ...row, run_attempt: row.id === 2 ? 1 : 2 }));
+  assert.equal(blockingChain(later, carried, modelGraph).verified, false);
+  const active = { ...rows[2], status: 'in_progress', conclusion: null, completed_at: null };
+  const activeRows = [rows[0], rows[1], active];
+  assert.equal(blockingChain(run(), activeRows, modelGraph).verified, false);
+  const provisional = blockingChain(run(), activeRows, modelGraph, { includeStartedCertification: true });
+  assert.equal(provisional.provisional, true);
+  const metrics = summarizeCiTiming(run(), activeRows, provisional);
+  assert.equal(metrics.criticalPath, `${name} -> certification`);
+  assert.equal(metrics.certificationElapsedSeconds, null);
+});
+
+test('workflow revision is taken from a same-commit local reusable reference, never PR head', () => {
+  const ref = sha => ({ path: 'yohn-jp/codexia/.github/workflows/verify-profile.yml@refs/pull/1/merge', sha });
+  const sha = 'b'.repeat(40);
+  const pr = run({ event: 'pull_request', referenced_workflows: [ref(sha)] });
+  assert.equal(verifyWorkflowRevision(pr), sha);
+  assert.equal(verifyWorkflowRevision({ ...pr, referenced_workflows: [] }), null);
+  assert.equal(verifyWorkflowRevision({ ...pr, referenced_workflows: [ref(sha), ref('c'.repeat(40))] }), null);
+  assert.equal(verifyWorkflowRevision(run()), 'a'.repeat(40));
+  assert.equal(verifyWorkflowRevision(run({ referenced_workflows: [ref(sha)] })), null);
 });
 
 test('observed dependency chain chooses latest completed prerequisite', () => {
@@ -316,10 +364,14 @@ test('collector pages inventory without requesting jobs, then observes only the 
   assert.equal(inventory.hasMore, false);
   assert.equal(asked.length, 1);
   const group = selectRuns(inventory.runs)[0];
-  const observed = await collectRevision(request, graph, group);
+  const observed = await collectRevision(request, { sourceSha: 'a'.repeat(40), jobs: graph }, group);
   assert.equal(observed.runs[0].chain.verified, true);
+  const history = await collectRevision(request, { sourceSha: 'b'.repeat(40), jobs: graph }, group);
+  assert.equal(history.runs[0].chain.verified, false);
+  assert.equal(history.runs[0].timing.runnerSeconds, observed.runs[0].timing.runnerSeconds);
   assert.equal(observed.number, 42);
-  assert.ok(asked.some(path => path.includes('/attempts/1/jobs')));
+  assert.equal(asked.length, 3);
+  assert.ok(asked.slice(1).every(path => path.startsWith('actions/runs/1/attempts/1/jobs?')));
 });
 
 test('inventory exposes pagination and preserves unresolved PR associations', async () => {
@@ -391,6 +443,13 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   const output = await mkdtemp(join(tmpdir(), 'codexia-dashboard-test-'));
   t.after(() => rm(output, { recursive: true, force: true }));
   execFileSync(process.execPath, [fileURLToPath(new URL('./collect.mjs', import.meta.url)), output, '--preview']);
+  const { sourceSha } = JSON.parse(await readFile(join(output, 'ci/workflow-graph.json'), 'utf8'));
+  const browserRun = (override = {}) =>
+    run({
+      event: 'pull_request',
+      referenced_workflows: [{ path: 'yohn-jp/codexia/.github/workflows/verify-profile.yml@refs/pull/42/merge', sha: sourceSha }],
+      ...override,
+    });
 
   const browser = await chromium.launch(
     process.env.CODEXIA_E2E_CHROMIUM
@@ -424,7 +483,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
     ...jobs,
     {
       id: 6,
-      name: 'optional-skipped',
+      name: 'full-model-oci',
       status: 'completed',
       conclusion: 'skipped',
       run_attempt: 1,
@@ -486,14 +545,14 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
             json: {
               total_count: 101,
               workflow_runs: Array.from({ length: 100 }, (_, index) => ({
-                ...run({ id: 1000 + index, created_at: at(-index), head_sha: String(index + 1).padStart(40, '0') }),
+                ...browserRun({ id: 1000 + index, created_at: at(-index), head_sha: String(index + 1).padStart(40, '0') }),
                 workflow_id: 7,
                 pull_requests: [{ number: 1000 + index }],
               })),
             },
           });
         return route.fulfill({
-          json: { total_count: 101, workflow_runs: [{ ...run(), workflow_id: 7, pull_requests: [{ number: 42 }] }] },
+          json: { total_count: 101, workflow_runs: [{ ...browserRun(), workflow_id: 7, pull_requests: [{ number: 42 }] }] },
         });
       }
       if (mode === 'two-revisions') {
@@ -501,7 +560,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
           json: {
             workflow_runs: [
               {
-                ...run({
+                ...browserRun({
                   id: 2,
                   status: 'in_progress',
                   conclusion: null,
@@ -513,14 +572,14 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
                 workflow_id: 7,
                 pull_requests: [{ number: 43 }],
               },
-              { ...run(), workflow_id: 7, pull_requests: [{ number: 42 }] },
+              { ...browserRun(), workflow_id: 7, pull_requests: [{ number: 42 }] },
             ],
           },
         });
       }
       if (mode === 'empty') return route.fulfill({ json: { workflow_runs: [] } });
       if (mode === '403' || mode === '429') return route.fulfill({ status: Number(mode) });
-      return route.fulfill({ json: { workflow_runs: [{ ...run(), workflow_id: 7, pull_requests: [{ number: 42 }] }] } });
+      return route.fulfill({ json: { workflow_runs: [{ ...browserRun(), workflow_id: 7, pull_requests: [{ number: 42 }] }] } });
     }
     if (path.includes('/attempts/') && path.endsWith('/jobs')) jobRequests++;
     if (mode === 'large-inventory' && path.endsWith('/actions/runs/1000/attempts/1/jobs')) {

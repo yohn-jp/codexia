@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { GenericEndpointContext } from '@better-auth/core';
 import { APIError, createAuthEndpoint, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
+import { httpContract } from './http-contract.js';
 
 const OWNER_FRESH_AGE_MS = 5 * 60 * 1000;
 const NO_STORE = { 'cache-control': 'no-store' };
@@ -147,6 +148,9 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
 
 /** Owner-only identity lookup and scoped OAuth consent withdrawal. */
 export function ownerSecurity(options: OwnerSecurityOptions) {
+  const consentAdmission = httpContract.routes.find(route => route.operationId === 'owner_security_revoke_consent_post')?.admission;
+  if (consentAdmission?.kind !== 'auth' || consentAdmission.reauth !== 'fresh')
+    throw new Error('Owner consent revocation admission is missing');
   const clientIds = new Set(options.oauthClientIds);
   return {
     ...ownerSecurityPolicy(options),
@@ -199,7 +203,7 @@ export function ownerSecurity(options: OwnerSecurityOptions) {
           }),
         },
         async ctx => {
-          const { user } = await requireOwner(ctx, options, { write: true, fresh: true });
+          const { user } = await requireOwner(ctx, options, { write: true, fresh: consentAdmission.reauth === 'fresh' });
           const { id, clientId, scopes, revision } = ctx.body;
           if (!clientIds.has(clientId)) reject('NOT_FOUND', 'OWNER_SECURITY_CONSENT_NOT_FOUND');
           const adapter = ctx.context.adapter;

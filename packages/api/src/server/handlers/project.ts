@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ProposalEvidence, SnapshotId } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ProjectPageCursor } from '@codexia/persistence-contracts';
-import { httpContractHeaderName } from '../../http-contract.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
@@ -13,6 +12,7 @@ import {
   isPostgresRevisionId,
   isRecord,
   MAX_SNAPSHOT_BYTES,
+  RECENT_ACTIVITY_ORDER_HEADER,
   requirePathParam,
 } from '../http-support.js';
 import type { ProjectAccess } from '../project-access.js';
@@ -114,8 +114,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, await store.observe(projectId));
       return;
     },
-    project_proposals_create_post: async ({ parsedBody, signal, projectId, isBearer, requireMcpEffect, json }) => {
-      requireMcpEffect('propose');
+    project_proposals_create_post: async ({ parsedBody, signal, projectId, isBearer, json }) => {
       const body = parsedBody;
       if (!isRecord(body) || !isRecord(body.snapshot) || !Array.isArray(body.operations) || !body.operations.length)
         throw httpFailure(400, 'INVALID_PROPOSAL', 'A proposal snapshot and at least one operation are required');
@@ -278,7 +277,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
 
       try {
         const input = parseRecentActivityInput(parsedBody);
-        const header = request.headers[httpContractHeaderName('project_recent_activity_put')];
+        const header = request.headers[RECENT_ACTIVITY_ORDER_HEADER];
         let order: { writer: string; sequence: number } | undefined;
         if (header !== undefined) {
           const match =

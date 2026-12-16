@@ -490,7 +490,7 @@ async function copyDiagnostics() {
     if (!window.isSecureContext || !navigator.clipboard?.writeText) {
       throw new Error('クリップボードを利用できません');
     }
-    const diagnostic = buildDiagnosticExport(target, all, coverage, workflowGraph);
+    const diagnostic = buildDiagnosticExport(target, all, coverage, workflowGraph?.jobs);
     await navigator.clipboard.writeText(JSON.stringify(diagnostic, null, 2));
     status.textContent = `PR #${target.number} の診断JSONをコピーしました。`;
   } catch {

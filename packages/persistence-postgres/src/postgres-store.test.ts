@@ -1839,6 +1839,40 @@ test('portable module inventory omits arbitrarily many retained authority record
   );
 });
 
+test('proposal application candidates return all exact approvals without the unrelated records', async () => {
+  const project = await createProject('Application candidates');
+  const other = await createProject('Other application candidates');
+  const moduleId = 'core.authority.proposals';
+  try {
+    await directPool.query(
+      `INSERT INTO module_record(project_id,module_id,key,value)
+      SELECT $1,$2,'proposal:' || n, jsonb_build_object('approvedOperationIds', jsonb_build_array('op-other'))
+      FROM generate_series(1,998) AS n`,
+      [project.id, moduleId],
+    );
+    await directPool.query(
+      `INSERT INTO module_record(project_id,module_id,key,value)
+      VALUES ($1,$3,'proposal:z','{"approvedOperationIds":["op"]}'),
+        ($1,$3,'proposal:a','{"approvedOperationIds":["another","op"]}'),
+        ($2,$3,'proposal:other-project','{"approvedOperationIds":["op"]}'),
+        ($1,'story','proposal:other-module','{"approvedOperationIds":["op"]}'),
+        ($1,$3,'receipt:other-key','{"approvedOperationIds":["op"]}')`,
+      [project.id, other.id, moduleId],
+    );
+    const actual = await persistence.transaction(async transaction => {
+      await transaction.assertProjectVersion(project.id);
+      return transaction.listProposalApplicationCandidates(project.id, moduleId, 'op');
+    });
+    assert.deepEqual(
+      actual.map(record => record.key),
+      ['proposal:a', 'proposal:z'],
+    );
+  } finally {
+    await directPool.query('DELETE FROM module_record WHERE project_id = ANY($1::uuid[])', [[project.id, other.id]]);
+    await directPool.query('DELETE FROM project WHERE id = ANY($1::uuid[])', [[project.id, other.id]]);
+  }
+});
+
 test('proposal review queue counts unresolved records without returning the unbounded tail', async () => {
   const first = await createProject('Review first');
   const second = await createProject('Review second');

@@ -161,8 +161,11 @@ export function prepareOpenApi(sourceText, admitted) {
           ? '現行のルートです。生成したルートとスキーマの一覧を使ってFastifyに登録します。契約への完全な適合を示すものではありません。'
           : '計画中の操作です。現環境での実装は未確認です。';
       const verificationStatus = 'このページでは動作の検証結果を保証しません。';
+      const admission = operation['x-codexia-admission'];
+      const security = [...new Set((operation.security ?? document.security ?? []).flatMap(requirement => Object.keys(requirement)))];
       const details = [
-        operation['x-codexia-principal'] && `**宣言された主体:** <code>${visibleText(operation['x-codexia-principal'])}</code>`,
+        admission &&
+          `**入場条件:** <code>${visibleText(admission.kind)}</code>${security.length ? `（認証方式: ${security.map(visibleText).join('、')}）` : ''}`,
         operation['x-codexia-contract-status'] && `**契約の状態:** <code>${visibleText(operation['x-codexia-contract-status'])}</code>`,
         operation['x-codexia-security-deviation'] &&
           `**セキュリティ上の逸脱:** ${visibleText(operation['x-codexia-security-deviation'])}。契約からの逸脱を示します。実行時の主体と宣言の一致は未確認です。`,
@@ -244,13 +247,22 @@ function outputFiles(directory) {
     });
 }
 
-export async function pack(sitePath, sourceSha) {
+async function readReferenceSource(sourceSha, verifiedCheckout) {
+  if (!verifiedCheckout) return readApprovedOpenapi(root, sourceSha);
+  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  assert.equal(git(['rev-parse', 'HEAD']), sourceSha, 'Scalar source must match current HEAD');
+  assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '', 'Scalar source checkout must be clean');
+  const { verifyGeneratedFastify } = await import('../../packages/http-contract/scripts/generate-fastify.mjs');
+  return verifyGeneratedFastify();
+}
+
+export async function pack(sitePath, sourceSha, { verifiedCheckout = false } = {}) {
   const { build } = await import('esbuild');
   const packageInfo = JSON.parse(readFileSync(scalarPackagePath, 'utf8'));
   assert.match(sourceSha, /^[a-f0-9]{40}$/u, 'Expected exact 40-character source SHA');
   assert.equal(packageInfo.version, scalarVersion, 'Unexpected Scalar version');
   assert.equal(packageInfo.name, '@scalar/api-reference', 'Unexpected Scalar package identity');
-  const source = readApprovedOpenapi(root, sourceSha);
+  const source = await readReferenceSource(sourceSha, verifiedCheckout);
   assert.deepEqual(
     lock,
     committedFile(sourceSha, 'scripts/pages-api/pnpm-lock.yaml'),
@@ -391,8 +403,10 @@ export async function pack(sitePath, sourceSha) {
 
 if (process.argv[1] && resolve(process.argv[1]) === self) {
   const args = process.argv.slice(2);
-  if (args.length !== 2) throw new Error('Usage: node scripts/pages-api/pack.mjs SITE SOURCE_SHA');
-  pack(args[0], args[1]).then(result =>
+  const verifiedCheckout = args[2] === '--verify-current-checkout';
+  if (args.length !== (verifiedCheckout ? 3 : 2))
+    throw new Error('Usage: node scripts/pages-api/pack.mjs SITE SOURCE_SHA [--verify-current-checkout]');
+  pack(args[0], args[1], { verifiedCheckout }).then(result =>
     console.log(json({ sourceSha: result.sourceSha, inputSha256: result.input.sha256, files: result.outputs.length })),
   );
 }

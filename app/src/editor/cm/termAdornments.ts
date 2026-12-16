@@ -6,6 +6,7 @@ import {
   findTermSpanAtSelection,
   type ResolveEditorTerms,
   selectVisibleTermSlices,
+  type TermTextSlice,
   validateEditorTermSpans,
 } from '../terms';
 import { isViewComposing } from './compositionGuard';
@@ -25,6 +26,7 @@ export function termAdornmentsExtension(resolverRef: ResolverRef, navigatorRef: 
       private timer: ReturnType<typeof setTimeout> | null = null;
       private controller: AbortController | null = null;
       private generation = 0;
+      private resolvingSlices: readonly TermTextSlice[] | null = null;
       private composing: boolean;
       private suspended = false;
       private readonly stopObservingDeparture: () => void;
@@ -58,11 +60,11 @@ export function termAdornmentsExtension(resolverRef: ResolverRef, navigatorRef: 
 
         const wasComposing = this.composing;
         this.composing = isViewComposing(update.view);
-        const needsRefresh =
+        const changedSource =
           update.docChanged ||
           update.viewportChanged ||
-          update.geometryChanged ||
           update.transactions.some(transaction => transaction.effects.some(effect => effect.is(refreshTermAdornments)));
+        const needsRefresh = changedSource || (update.geometryChanged && !this.isResolvingSameSlices(update.view));
         if (this.composing) {
           if (!wasComposing || needsRefresh) this.cancel();
           return;
@@ -86,6 +88,16 @@ export function termAdornmentsExtension(resolverRef: ResolverRef, navigatorRef: 
         this.timer = null;
         this.controller?.abort();
         this.controller = null;
+        this.resolvingSlices = null;
+      }
+
+      private isResolvingSameSlices(view: EditorView): boolean {
+        if (!this.resolvingSlices || !view.dom.isConnected || view.dom.getClientRects().length === 0) return false;
+        const next = selectVisibleTermSlices(view.visibleRanges, view.state.doc.length);
+        return (
+          next.length === this.resolvingSlices.length &&
+          this.resolvingSlices.every(({ from, to }, i) => from === next[i]?.from && to === next[i]?.to)
+        );
       }
 
       private schedule(): void {
@@ -114,6 +126,7 @@ export function termAdornmentsExtension(resolverRef: ResolverRef, navigatorRef: 
         const document = view.state.doc;
         const slices = selectVisibleTermSlices(view.visibleRanges, document.length);
         const results: EditorTermSpan[] = [];
+        this.resolvingSlices = slices;
         try {
           for (const slice of slices) {
             if (controller.signal.aborted) return;
@@ -127,6 +140,8 @@ export function termAdornmentsExtension(resolverRef: ResolverRef, navigatorRef: 
           }
         } catch {
           // Optional terminology failures do not interrupt editing or alter the Markdown source.
+        } finally {
+          if (this.controller === controller) this.resolvingSlices = null;
         }
       }
 

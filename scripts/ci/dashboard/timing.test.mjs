@@ -13,18 +13,18 @@ const job = (name, created, started, completed, conclusion = 'success', run_atte
   run_attempt,
 });
 
-test('supplemental and skipped jobs are not certification predecessors or runner usage', () => {
+test('out-of-graph coverage still consumes runner time; skipped jobs do not', () => {
   const rows = [
     job('plan', 0, 1, 3),
     job('unit-core', 3, 5, 10),
     job('certification', 10, 11, 13),
-    job('full-model-oci / Run pinned Full model lifecycle on rootless Podman', 3, 6, 20),
+    job('repowise-coverage', 3, 6, 20),
     job('browser-full-ui-v1', 3, 22, 22, 'skipped'),
   ];
   const report = summarizeCiTiming(run, rows);
   assert.equal(report.wallClockSeconds, 20);
   assert.equal(report.certificationElapsedSeconds, 13);
-  assert.equal(report.criticalPath, 'unit-core -> certification');
+  assert.equal(report.criticalPath, null);
   assert.equal(report.runnerSeconds, 23);
   assert.equal(report.queueSeconds, 7);
   assert.equal(report.longestJobQueueSeconds, 3);
@@ -46,13 +46,17 @@ test('partial reruns exclude carried execution even when GitHub relabels its att
   assert.equal(report.criticalPath, null);
 });
 
-test('a reusable profile browser can be the last certification predecessor', () => {
-  const report = summarizeCiTiming(run, [
-    job('plan', 0, 1, 3),
-    job('profile-core / build-core', 3, 4, 8),
-    job('profile-core / browser-core-writing', 8, 10, 18),
-    job('certification', 18, 19, 21),
-  ]);
+test('a reusable profile browser uses the verified certification chain without changing timing totals', () => {
+  const report = summarizeCiTiming(
+    run,
+    [
+      job('plan', 0, 1, 3),
+      job('profile-core / build-core', 3, 4, 8),
+      job('profile-core / browser-core-writing', 8, 10, 18),
+      job('certification', 18, 19, 21),
+    ],
+    { verified: true, names: ['plan', 'profile-core / build-core', 'profile-core / browser-core-writing', 'certification'] },
+  );
   assert.equal(report.criticalPath, 'profile-core / browser-core-writing -> certification');
   assert.equal(report.runnerSeconds, 16);
 });
