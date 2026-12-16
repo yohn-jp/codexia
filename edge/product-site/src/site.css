@@ -2283,15 +2283,6 @@
       }
     }
 
-    /* ---- Rendering: skip work for bands far below the fold ---- */
-    .ownership,
-    .start,
-    .status,
-    .closing {
-      content-visibility: auto;
-      contain-intrinsic-size: auto 960px;
-    }
-
     /* ---- Browser surfaces ---- */
     ::selection {
       background-color: var(--vermilion-soft);
