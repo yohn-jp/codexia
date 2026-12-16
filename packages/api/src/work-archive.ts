@@ -456,19 +456,29 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const documentRows = await reader.listDocuments(projectId, undefined, 1000);
     checkSnapshotCount(documentRows.length, 1000, 'Documents');
     const documents: WorkArchive['documents'] = [];
-    for (const document of documentRows) {
-      if (!document.headRevisionId) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A document has no canonical revision');
-      const revision = await reader.getRevision(projectId, document.id, document.headRevisionId);
-      if (!revision) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A canonical manuscript revision is missing');
-      documents.push({
-        id: document.id,
-        parentId: document.parentId,
-        kind: document.kind,
-        title: document.title,
-        orderKey: document.orderKey,
-        markdown: revision.markdown,
-        revisionId: revision.id,
+    // Bound each fetch of full manuscript bodies without reopening the snapshot.
+    const headBatchSize = 100;
+    for (let offset = 0; offset < documentRows.length; offset += headBatchSize) {
+      const batch = documentRows.slice(offset, offset + headBatchSize);
+      const heads = batch.map(document => {
+        if (!document.headRevisionId) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A document has no canonical revision');
+        return { documentId: document.id, revisionId: document.headRevisionId };
       });
+      const revisions = await reader.getDocumentHeadRevisions(projectId, heads);
+      for (const [index, document] of batch.entries()) {
+        const head = revisions[index];
+        if (head?.documentId !== document.id || head.revisionId !== document.headRevisionId || !head.revision)
+          fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A canonical manuscript revision is missing');
+        documents.push({
+          id: document.id,
+          parentId: document.parentId,
+          kind: document.kind,
+          title: document.title,
+          orderKey: document.orderKey,
+          markdown: head.revision.markdown,
+          revisionId: head.revision.id,
+        });
+      }
     }
 
     const nodeRows = await reader.listAllKnowledgeNodes(projectId, 1000);
