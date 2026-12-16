@@ -117,28 +117,45 @@ function cleanJournal() {
   remove(intent, `${intent}.tmp`, `${release}.tmp`, path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'));
 }
 
-function command(program, args, { allow = [0], input, timeout = 120000, log = false, inheritLock = false, env = process.env } = {}) {
+function command(
+  program,
+  args,
+  { allow = [0], input, timeout = 120000, log = false, inheritLock = false, processGroup = false, env = process.env } = {},
+) {
   return new Promise(resolve => {
     if (inheritLock) {
       const stdio = ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), lockFd];
-      const child = spawn(program, args, { stdio, env });
+      const child = spawn(program, args, { stdio, env, detached: processGroup });
+      const kill = signal => {
+        if (processGroup && child.pid) {
+          try {
+            process.kill(-child.pid, signal);
+          } catch (error) {
+            if (error.code !== 'ESRCH') throw error;
+          }
+        } else child.kill(signal);
+      };
       let stdout = '',
         stderr = '';
-      const deadline = setTimeout(() => child.kill('SIGKILL'), timeout);
+      let timedOut = false;
+      const deadline = setTimeout(() => {
+        timedOut = true;
+        kill('SIGKILL');
+      }, timeout);
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', part => {
         stdout += part;
-        if (stdout.length > 8 * 1024 * 1024) child.kill();
+        if (stdout.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
       });
       child.stderr.on('data', part => {
         stderr += part;
-        if (stderr.length > 8 * 1024 * 1024) child.kill();
+        if (stderr.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
       });
       child.on('error', () => {});
       child.on('close', rc => {
         clearTimeout(deadline);
-        const code = rc ?? -1;
+        const code = timedOut ? -1 : (rc ?? -1);
         resolve({ code, ok: allow.includes(code), stdout: stdout.replace(/\n+$/u, ''), stderr: log ? stderr : '' });
       });
       child.stdin.end(input);
@@ -1295,7 +1312,11 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     throw Error(error);
   };
   if (hadUnit && !held) {
-    const artifact = await command(backupControl, ['deploy-backup', s.backupPendingId], { inheritLock: true, timeout: 600000 });
+    const artifact = await command(backupControl, ['deploy-backup', s.backupPendingId], {
+      inheritLock: true,
+      processGroup: true,
+      timeout: 600000,
+    });
     if (!artifact.ok) {
       await command(backupControl, ['deploy-fail', s.backupPendingId, 'backup_failed'], { inheritLock: true });
       return fail('Encrypted backup failed; candidate was not applied');
