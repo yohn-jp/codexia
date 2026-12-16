@@ -163,7 +163,7 @@ op getProjectObservation(@path projectId: string): ProjectObservationBody | { @s
 
 @tag("proposals") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:propose)")
 @route("/api/projects/{projectId}/proposals") @post @operationId("project_proposals_create_post")
-op createProposal(@path projectId: string, @body body: JsonObject): { @statusCode _: 201; @body body: CoreChangeProposalBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
+op createProposal(@path projectId: string, @body body: JsonObject): { @statusCode _: 201; @body body: CoreChangeProposalBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 
 @tag("proposals") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/proposals") @get @operationId("project_proposals_list_get")
@@ -207,7 +207,7 @@ op getWritingStats(@path projectId: string, @query snapshot?: string, @query pro
 
 @tag("projects") @extension("x-codexia-principal", "OWNER-API")
 @route("/api/projects/{projectId}/scratch") @post @operationId("project_scratch_post")
-op createScratch(@path projectId: string, @body body: JsonObject): { @statusCode _: 201; @body body: ScratchCreateBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
+op createScratch(@path projectId: string, @body body: JsonObject): { @statusCode _: 201; @body body: ScratchCreateBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 
 @tag("reviews") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:read)")
 @route("/api/projects/{projectId}/review-queue") @get @operationId("project_review_queue_get")

@@ -206,7 +206,10 @@ export class ModuleProposals {
 
       // Serialize the identity check with proposal registration so concurrent first submissions
       // can observe and replay the winner after waiting for this project's mutation lock.
-      await transaction.assertProjectVersion(pid(projectId));
+      await transaction.assertProjectVersion(pid(projectId)).catch((error: unknown) => {
+        if (error instanceof PersistenceError && error.code === 'not_found') fail(404, 'project_not_found', 'Project not found');
+        throw error;
+      });
       const registered = await this.proposalStatus(transaction, projectId, proposal.id);
       if (registered) {
         if (proposalDigest(registered.status.proposal) !== proposalDigest(proposal)) {

@@ -127,6 +127,24 @@ async function createHierarchy(projectId: ProjectId, input: Parameters<CoreStore
   return applyNativeChangeSet(approved);
 }
 
+test('propose rejects an unknown project as project_not_found', async () => {
+  const projectId = randomUUID();
+  const operation: ChangeOperation = {
+    id: randomUUID(),
+    generation: 0,
+    projectId,
+    baseProjectVersion: 1,
+    effect: 'metadata',
+    reads: [],
+    writes: [{ path: 'notes/a.md', revision: null, content: 'x' }],
+    message: 'Write approved data',
+  };
+  await assert.rejects(
+    core.propose(projectId, { id: randomUUID(), snapshot: { projectId, projectVersion: 1 }, source: 'author', operations: [operation] }),
+    { status: 404, code: 'project_not_found' },
+  );
+});
+
 test('approved native create exposes the authored scene ID, immutable body and replayable receipt', async () => {
   const p = await hierarchy();
   const existing = await core.reader(p.id);
