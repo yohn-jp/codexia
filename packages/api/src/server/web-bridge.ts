@@ -6,6 +6,21 @@ import { httpFailure, requestProtocol } from './http-support.js';
 
 // Conversions between Node/Fastify transport objects and the Web Request/Response used by modules and Better Auth.
 
+const MODULE_FORBIDDEN_RESPONSE_HEADERS = new Set([
+  'set-cookie',
+  'content-security-policy',
+  'x-frame-options',
+  'x-content-type-options',
+  'referrer-policy',
+  'cache-control',
+  'connection',
+  'keep-alive',
+  'content-length',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+]);
+
 export async function serveModuleResponse(
   response: Response,
   raw: ServerResponse,
@@ -14,26 +29,13 @@ export async function serveModuleResponse(
 ): Promise<void> {
   if (response.status < 200 || response.status > 599)
     throw httpFailure(502, 'MODULE_HTTP_INVALID_RESPONSE', 'Module returned an invalid HTTP response');
-  const forbiddenHeaders = new Set([
-    'set-cookie',
-    'content-security-policy',
-    'x-frame-options',
-    'x-content-type-options',
-    'referrer-policy',
-    'cache-control',
-    'connection',
-    'keep-alive',
-    'content-length',
-    'trailer',
-    'transfer-encoding',
-    'upgrade',
-  ]);
   response.headers.forEach((value, key) => {
     if (publicResponse && key.toLowerCase() === 'referrer-policy' && value.trim().toLowerCase() === 'no-referrer') {
       raw.setHeader(key, 'no-referrer');
       return;
     }
-    if (!forbiddenHeaders.has(key.toLowerCase()) && !key.toLowerCase().startsWith('access-control-')) raw.setHeader(key, value);
+    if (!MODULE_FORBIDDEN_RESPONSE_HEADERS.has(key.toLowerCase()) && !key.toLowerCase().startsWith('access-control-'))
+      raw.setHeader(key, value);
   });
   raw.statusCode = response.status;
   if (response.body === null) {
