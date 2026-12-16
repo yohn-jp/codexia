@@ -1,10 +1,10 @@
-export type HttpMethod = "DELETE" | "GET" | "HEAD" | "OPTIONS" | "PATCH" | "POST" | "PUT" | "TRACE";
+export type HttpMethod = 'DELETE' | 'GET' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT' | 'TRACE';
 
 export interface FastifyContractRoute {
   method: HttpMethod;
   url: string;
   operationId: string;
-  contractStatus: "complete" | "incomplete" | "target" | "external";
+  contractStatus: 'complete' | 'incomplete' | 'target' | 'external';
   requestContentTypes: string[];
   contentTypes: Record<string, string[]>;
   responseHeaders: Record<string, Record<string, { required: boolean; schema: Record<string, unknown> }>>;

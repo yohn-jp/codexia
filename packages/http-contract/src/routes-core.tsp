@@ -185,7 +185,7 @@ op applyProposal(@path projectId: string, @body body: JsonObject): { @statusCode
 @route("/api/projects/{projectId}/actions") @get @operationId("project_actions_get")
 op listProjectActions(@path projectId: string): ProjectActionsBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
 
-@tag("actions") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT(mcp:compute|propose)")
+@tag("actions") @extension("x-codexia-principal", "OWNER-API | assigned MCP-CLIENT with action effect scope")
 @route("/api/projects/{projectId}/actions/{actionId}") @post @operationId("project_action_post")
 op invokeProjectAction(@path projectId: string, @path actionId: string, @body body: JsonObject, @header("Prefer") prefer?: string): DesktopActionResultBody | { @statusCode _: 202; @header("Location") location: string; @header("Preference-Applied") preferenceApplied: "respond-async"; @header("X-Codexia-Job-Id") jobId: string; @body job: PublicJobBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 

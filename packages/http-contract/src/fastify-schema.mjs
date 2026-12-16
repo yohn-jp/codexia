@@ -290,7 +290,7 @@ function fastifyContentSchema(schemas, location) {
 }
 
 /** Compile the existing TypeSpec declaration, never infer access from an operation ID or URL prefix. */
-function operationAdmission(operation, parameters, status, location) {
+function operationAdmission(operation, parameters, status, method, location) {
   const principal = operation['x-codexia-principal'];
   const tags = operation.tags ?? [];
   const projectPath = parameters.some(parameter => parameter.in === 'path' && parameter.name === 'projectId');
@@ -311,7 +311,9 @@ function operationAdmission(operation, parameters, status, location) {
   }
   if (tags.includes('backup-console')) {
     if (principal !== 'OWNER-SESSION') return invalid();
-    return { kind: 'backup' };
+    const reauth = operation['x-codexia-reauth'] ?? (method === 'GET' ? 'session' : undefined);
+    if (!['session', 'fresh', 'credentials'].includes(reauth) || (method === 'GET' && reauth !== 'session')) return invalid();
+    return { kind: 'backup', reauth };
   }
   switch (principal) {
     case 'ANON; no OAuth bearer; same-origin status':
@@ -322,9 +324,11 @@ function operationAdmission(operation, parameters, status, location) {
       return { kind: 'auth' };
     case 'OWNER-SESSION; exact same-origin Origin required':
     case 'OWNER-SESSION cookie only; exact same-origin Origin required; bearer credentials rejected':
-    case 'OWNER-SESSION cookie only; exact same-origin Origin and fresh reauthentication required':
       if (!tags.includes('auth-adapter')) return invalid();
       return { kind: 'auth', exactOrigin: true };
+    case 'OWNER-SESSION cookie only; exact same-origin Origin and fresh reauthentication required':
+      if (!tags.includes('auth-adapter')) return invalid();
+      return { kind: 'auth', exactOrigin: true, reauth: 'fresh' };
     case 'SETUP grant; same-origin JSON; setup-only runtime':
     case 'SETUP transaction; same-origin JSON; setup-only runtime':
     case 'SETUP transaction matched to committed owner; same-origin JSON; setup-only runtime':
@@ -347,7 +351,7 @@ function operationAdmission(operation, parameters, status, location) {
     case 'OWNER-API | assigned MCP-CLIENT(mcp:propose)':
       if (!projectPath) return invalid();
       return { kind: 'api', mcp: 'propose', projectBinding };
-    case 'OWNER-API | assigned MCP-CLIENT(mcp:compute|propose)':
+    case 'OWNER-API | assigned MCP-CLIENT with action effect scope':
       if (!projectPath) return invalid();
       return { kind: 'api', mcp: 'action', projectBinding };
     default:
@@ -418,6 +422,7 @@ export function toFastifyRoutes(openapi, options = {}) {
               operation,
               parameters,
               operation['x-codexia-contract-status'] ?? openapi['x-codexia-contract-status'],
+              method,
               `${method} ${path}`,
             ),
           }

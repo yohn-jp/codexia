@@ -417,6 +417,7 @@ function createApiServer(
     const needsAuth = policy !== 'public';
     const isRead = request.method === 'GET' || request.method === 'HEAD';
     let resolvedProjectId = declared?.projectBinding === 'none' ? '' : (params.projectId ?? '');
+    // Dynamic MCP RPC/action descriptors retain their own effect checks.
     const declaredMcp = declared?.mcp;
     const authHeader = request.headers.authorization;
     const bearer = typeof authHeader === 'string' && /^bearer /iu.test(authHeader) ? authHeader.slice(7) : '';
@@ -681,7 +682,14 @@ function createApiServer(
   };
   for (const route of httpContract.routes) {
     const policy = route.admission.kind;
-    if (policy === 'mcp-module' || policy === 'unserved' || policy === 'setup' || policy === 'auth' || policy === 'share' || policy === 'backup')
+    if (
+      policy === 'mcp-module' ||
+      policy === 'unserved' ||
+      policy === 'setup' ||
+      policy === 'auth' ||
+      policy === 'share' ||
+      policy === 'backup'
+    )
       continue;
     const handler =
       policy === 'mcp'
