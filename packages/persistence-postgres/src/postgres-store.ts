@@ -1462,6 +1462,23 @@ class PostgresTransaction implements PersistenceTransaction {
     return result.rows.map(row => this.mapModuleRecord(row));
   }
 
+  async listProposalApplicationCandidates(
+    projectId: ProjectId,
+    moduleId: string,
+    operationId: string,
+  ): Promise<readonly ModuleRecord[]> {
+    // Pass malformed non-array values through to Core so narrowing the SQL result cannot hide them.
+    const result = await this.query(
+      `SELECT * FROM module_record
+       WHERE project_id = $1 AND module_id = $2 AND key LIKE 'proposal:%'
+         AND (jsonb_typeof(value->'approvedOperationIds') IS DISTINCT FROM 'array'
+           OR value->'approvedOperationIds' @> jsonb_build_array($3::text))
+       ORDER BY key`,
+      [projectId, moduleId, operationId],
+    );
+    return result.rows.map(row => this.mapModuleRecord(row));
+  }
+
   async listProposalReviewQueue(
     projectIds: readonly ProjectId[] | null,
     moduleId: string,
