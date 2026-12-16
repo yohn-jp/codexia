@@ -289,6 +289,31 @@ function fastifyContentSchema(schemas, location) {
   };
 }
 
+function operationAdmission(operation, parameters, status, method, location) {
+  if (status === 'target' || status === 'external') return { kind: 'unserved' };
+  const admission = operation['x-codexia-admission'];
+  const invalid = () => fail(`missing or invalid admission declaration at ${location}`);
+  if (!isRecord(admission)) return invalid();
+  const { kind, mcp, exactOrigin, reauth, ...unknown } = admission;
+  if (
+    Object.keys(unknown).length > 0 ||
+    !['api', 'persistence', 'public', 'mcp', 'mcp-module', 'auth', 'backup', 'setup', 'share'].includes(kind)
+  )
+    return invalid();
+  if (kind === 'api' ? !['deny', 'read', 'propose', 'descriptor'].includes(mcp) : mcp !== undefined) return invalid();
+  if (mcp === 'descriptor' && !parameters.some(parameter => parameter.in === 'path' && parameter.name === 'actionId')) return invalid();
+  if (exactOrigin !== undefined && (kind !== 'auth' || exactOrigin !== true)) return invalid();
+  if (kind === 'backup') {
+    if (!['session', 'fresh', 'credentials'].includes(reauth) || (method === 'GET' && reauth !== 'session')) return invalid();
+  } else if (reauth !== undefined && (kind !== 'auth' || reauth !== 'fresh' || exactOrigin !== true)) return invalid();
+  if (
+    kind === 'public' &&
+    (!Array.isArray(operation.security) || !operation.security.every(entry => isRecord(entry) && Object.keys(entry).length === 0))
+  )
+    return invalid();
+  return admission;
+}
+
 /** Convert OpenAPI 3.1 to Fastify's Ajv/response-schema dialect. */
 export function toFastifyRoutes(openapi, options = {}) {
   const mappedComponents = [];
@@ -346,6 +371,17 @@ export function toFastifyRoutes(openapi, options = {}) {
       url,
       operationId: operation.operationId,
       contractStatus: operation['x-codexia-contract-status'] ?? openapi['x-codexia-contract-status'],
+      ...(options.requireAdmission
+        ? {
+            admission: operationAdmission(
+              operation,
+              parameters,
+              operation['x-codexia-contract-status'] ?? openapi['x-codexia-contract-status'],
+              method,
+              `${method} ${path}`,
+            ),
+          }
+        : {}),
       requestContentTypes,
       contentTypes: responseContentTypes,
       responseHeaders,

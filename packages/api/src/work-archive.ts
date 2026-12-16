@@ -335,16 +335,19 @@ function validateGraph(archive: WorkArchive): void {
   const activeAnchors = new Set(archive.evidence.anchors.map(item => item.id));
   const unresolvedAnchors = new Set(archive.evidence.unresolved.anchors.map(item => item.id));
   const assertions = new Set(archive.evidence.assertions.map(item => item.id));
+  const validatedAncestors = new Set<string>();
   for (const document of archive.documents) {
+    if (validatedAncestors.has(document.id)) continue;
     const visited = new Set<string>([document.id]);
     let parent = document.parentId;
-    while (parent !== null) {
+    while (parent !== null && !validatedAncestors.has(parent)) {
       if (visited.has(parent)) fail(400, 'INVALID_WORK_ARCHIVE', 'Document hierarchy contains a cycle');
       visited.add(parent);
       const target = documents.get(parent);
       if (!target) fail(400, 'INVALID_WORK_ARCHIVE', 'Document parent reference is missing');
       parent = target.parentId;
     }
+    for (const id of visited) validatedAncestors.add(id);
   }
   for (const alias of archive.knowledge.aliases) {
     if (!nodes.has(alias.nodeId)) fail(400, 'INVALID_WORK_ARCHIVE', 'Alias references a missing node');
@@ -456,19 +459,29 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const documentRows = await reader.listDocuments(projectId, undefined, 1000);
     checkSnapshotCount(documentRows.length, 1000, 'Documents');
     const documents: WorkArchive['documents'] = [];
-    for (const document of documentRows) {
-      if (!document.headRevisionId) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A document has no canonical revision');
-      const revision = await reader.getRevision(projectId, document.id, document.headRevisionId);
-      if (!revision) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A canonical manuscript revision is missing');
-      documents.push({
-        id: document.id,
-        parentId: document.parentId,
-        kind: document.kind,
-        title: document.title,
-        orderKey: document.orderKey,
-        markdown: revision.markdown,
-        revisionId: revision.id,
+    // Bound each fetch of full manuscript bodies without reopening the snapshot.
+    const headBatchSize = 100;
+    for (let offset = 0; offset < documentRows.length; offset += headBatchSize) {
+      const batch = documentRows.slice(offset, offset + headBatchSize);
+      const heads = batch.map(document => {
+        if (!document.headRevisionId) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A document has no canonical revision');
+        return { documentId: document.id, revisionId: document.headRevisionId };
       });
+      const revisions = await reader.getDocumentHeadRevisions(projectId, heads);
+      for (const [index, document] of batch.entries()) {
+        const head = revisions[index];
+        if (head?.documentId !== document.id || head.revisionId !== document.headRevisionId || !head.revision)
+          fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A canonical manuscript revision is missing');
+        documents.push({
+          id: document.id,
+          parentId: document.parentId,
+          kind: document.kind,
+          title: document.title,
+          orderKey: document.orderKey,
+          markdown: head.revision.markdown,
+          revisionId: head.revision.id,
+        });
+      }
     }
 
     const nodeRows = await reader.listAllKnowledgeNodes(projectId, 1000);

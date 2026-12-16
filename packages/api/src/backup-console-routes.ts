@@ -11,7 +11,13 @@ import {
 } from './backup-credential-envelope.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
-import { httpContract, httpContractLiteralHeader } from './http-contract.js';
+import { type ContractAdmission, httpContract, httpContractLiteralHeader } from './http-contract.js';
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    backupReauth?: ContractAdmission['reauth'];
+  }
+}
 
 const origin = z
   .string()
@@ -175,8 +181,10 @@ export function registerBackupConsole(
   server.register(async app => {
     const wire = (operationId: string) => {
       const contract = httpContract.routes.find(route => route.operationId === `backup_console_${operationId}`);
-      if (!contract) throw new Error('Backup HTTP operation schema is missing');
-      return { schema: contract.schema, attachValidation: true };
+      if (contract?.admission.kind !== 'backup' || contract.admission.reauth === undefined) {
+        throw new Error('Backup HTTP operation admission is missing');
+      }
+      return { schema: contract.schema, attachValidation: true, config: { backupReauth: contract.admission.reauth } };
     };
     app.setErrorHandler((error, _request, reply) => {
       const status = error instanceof Error && 'statusCode' in error ? error.statusCode : undefined;
@@ -193,10 +201,9 @@ export function registerBackupConsole(
     app.addHook('onRequest', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const write = request.method !== 'GET';
-      const result = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), {
-        write,
-        fresh: write && request.routeOptions.url !== `${path}/config/probes` && request.routeOptions.url !== `${path}/config/draft`,
-      });
+      const { backupReauth } = request.routeOptions.config;
+      if (backupReauth === undefined) reject(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
+      const result = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), { write, fresh: backupReauth === 'fresh' });
       if (result.status !== 200) reject(result.status, 'BACKUP_OWNER_SESSION_REQUIRED');
       if (write && request.headers[CSRF.name] !== CSRF.value) reject(403, 'BACKUP_CSRF_REQUIRED');
       if (write && isDraining()) reject(503, 'SHUTTING_DOWN');
@@ -231,6 +238,8 @@ export function registerBackupConsole(
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
       const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined;
       const authorizeCredentialChange = async () => {
+        const { backupReauth } = request.routeOptions.config;
+        if (backupReauth !== 'credentials') reject(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
         const freshOwner = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), { write: true, fresh: true });
         if (freshOwner.status !== 200) reject(freshOwner.status, 'BACKUP_OWNER_SESSION_REQUIRED');
       };

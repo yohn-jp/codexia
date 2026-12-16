@@ -20,6 +20,10 @@ export const BOOTSTRAP_RELEASE_BUNDLE = 'bootstrap-release.json.sigstore.jsonl';
 export const BOOTSTRAP_RELEASE_SIGNER_WORKFLOW = '.github/workflows/bootstrap-release.yml';
 
 const LIMITS = Object.freeze({ manifest: 64 * 1024, bundle: 1024 * 1024, certificate: 1024 * 1024, archive: MAX_ASSET_ARCHIVE });
+
+// The four fixed members are stored without compression in bootstrap-release.yml.
+// Reserve 64 KiB for ZIP headers, descriptors and directory records.
+export const MAX_BOOTSTRAP_PACKAGE_INPUT = Object.values(LIMITS).reduce((sum, bytes) => sum + bytes, 64 * 1024);
 const FRONTEND_IDENTITY_PATH = 'desktop/update-identity.json';
 const MUTABLE_TAGS = new Set(['latest', 'main', 'master', 'head', 'develop']);
 const SHA1 = /^[a-f0-9]{40}$/u;

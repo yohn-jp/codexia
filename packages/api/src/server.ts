@@ -22,7 +22,7 @@ import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } f
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { EventStreams } from './event-streams.js';
-import { httpContract, httpContractSchemaController } from './http-contract.js';
+import { type ContractAdmission, httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
 import { createOAuthMcpAuthenticator, type OAuthMcpOptions, type OAuthMcpPrincipal, parseOAuthMcpProjectAssignments } from './oauth-mcp.js';
@@ -52,7 +52,6 @@ import {
   sameOrigin,
   sendError,
   setSecurityHeaders,
-  VERSION_PATHS,
   vary,
 } from './server/http-support.js';
 import {
@@ -411,14 +410,17 @@ function createApiServer(
     query: URLSearchParams,
     policy: AdmissionPolicy,
     deadline?: AbortSignal,
+    declared?: ContractAdmission,
   ) => {
     const standaloneMcpRoute = policy === 'mcp';
     const mcpStreamableRoute = standaloneMcpRoute || policy === 'mcp-module';
     const needsAuth = policy !== 'public';
     const isRead = request.method === 'GET' || request.method === 'HEAD';
     let resolvedProjectId = params.projectId ?? '';
+    // An explicit descriptor policy delegates to the existing action resolver.
+    const declaredMcp = declared?.mcp;
     const authHeader = request.headers.authorization;
-    const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    const bearer = typeof authHeader === 'string' && /^bearer /iu.test(authHeader) ? authHeader.slice(7) : '';
     const challenge = (invalidToken = false) => {
       const header =
         mcpStreamableRoute && oauthMcpMetadataUrl
@@ -514,7 +516,7 @@ function createApiServer(
       if (oauthMcpMetadataUrl) response.setHeader('WWW-Authenticate', mcpChallenge(oauthMcpMetadataUrl, requiredScope));
       throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', `Access token does not grant ${requiredScope}`);
     };
-    if (admittedMcpClient && isRead && !mcpStreamableRoute) {
+    if (admittedMcpClient && (declaredMcp === 'read' || (!declared && isRead && !mcpStreamableRoute))) {
       requireMcpEffect('read');
     }
     if (!hasAuth && needsAuth) {
@@ -543,6 +545,10 @@ function createApiServer(
     if (admittedMcpClient && resolvedProjectId && !(await findAuthorizedProject(resolvedProjectId, admittedMcpClient.projectIds))) {
       throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
     }
+    if (admittedMcpClient && declaredMcp === 'deny') {
+      throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'An authenticated author identity is required');
+    }
+    if (admittedMcpClient && declaredMcp === 'propose') requireMcpEffect('propose');
     return {
       projectId: resolvedProjectId,
       isAuthor,
@@ -578,7 +584,6 @@ function createApiServer(
     ...createProjectActionHandlers({ runtime, actionHost, freshReader, jobHistory, asyncDomainJobControllers }),
     ...createAuthHandlers({ betterAuth: options.betterAuth, trustProxy, oauthMcpMetadata }),
   };
-  const publicHealth = new Set(['/api/health', '/api/ready', '/health/live', '/health/ready', '/health/startup', ...VERSION_PATHS]);
   const pathMethods = new Map<string, Set<HTTPMethods>>();
   const knownMethods = new Set<HTTPMethods>();
   for (const schema of httpContract.schemas) app.addSchema(schema);
@@ -612,11 +617,11 @@ function createApiServer(
           policy === 'mcp' || policy === 'mcp-module',
         );
         checkPathParams(params);
-        if (contract?.operationId === 'owner_session_confirm_post' || contract?.operationId === 'auth_consent_context_post') {
+        if (contract?.admission.exactOrigin) {
           if (!sameOrigin(input, trustProxy))
             throw httpFailure(403, 'CROSS_ORIGIN_REQUEST', 'The authentication operation requires the exact same origin');
         }
-        const admission = await admit(input, response, params, query, policy);
+        const admission = await admit(input, response, params, query, policy, undefined, contract?.admission);
         const requestContentTypes = contract?.requestContentTypes ?? [];
         if (requestContentTypes.length > 0) {
           const contentType = input.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
@@ -653,16 +658,7 @@ function createApiServer(
     });
   };
 
-  const ownerSetupOnly = new Set(['owner_setup_authorize_post', 'owner_setup_profile_post', 'owner_setup_complete_post']);
   const ownerSecurityAdapters = new Set(['owner_security_identity_get', 'owner_security_revoke_consent_post']);
-  const authAdapters = new Set([
-    ...ownerSecurityAdapters,
-    'auth_methods_get',
-    'auth_consent_context_post',
-    'auth_list_consents_get',
-    'owner_session_confirm_post',
-    'owner_setup_status_get',
-  ]);
   const requiredHandler = (operationId: string) => {
     const found = handlers[operationId];
     if (!found) throw new Error(`Handler ${operationId} is not registered`);
@@ -685,22 +681,16 @@ function createApiServer(
     persistence_project_open_export_get: openWorkExport,
   };
   for (const route of httpContract.routes) {
-    if (route.contractStatus === 'target' || ownerSetupOnly.has(route.operationId) || authAdapters.has(route.operationId)) continue;
+    const policy = route.admission.kind;
     if (
-      route.operationId.startsWith('project_mcp_') ||
-      route.operationId.startsWith('public_share_') ||
-      route.operationId.startsWith('backup_console_')
-    ) {
+      policy === 'mcp-module' ||
+      policy === 'unserved' ||
+      policy === 'setup' ||
+      policy === 'auth' ||
+      policy === 'share' ||
+      policy === 'backup'
+    )
       continue;
-    }
-    const policy =
-      route.url === '/mcp'
-        ? 'mcp'
-        : publicHealth.has(route.url)
-          ? 'public'
-          : route.operationId.startsWith('persistence_')
-            ? 'persistence'
-            : 'api';
     const handler =
       policy === 'mcp'
         ? standaloneMcp
@@ -717,7 +707,7 @@ function createApiServer(
     if (!options.betterAuth) return;
     auth.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, body));
     for (const route of httpContract.routes) {
-      if (authAdapters.has(route.operationId)) {
+      if (route.admission.kind === 'auth') {
         // Preserve Better Auth's request validation, session checks and error body for its owner-security plugin.
         const contract = ownerSecurityAdapters.has(route.operationId) ? undefined : route;
         register(auth, route.method, route.url, requiredHandler(route.operationId), contract);
@@ -731,14 +721,23 @@ function createApiServer(
   }
   for (const route of moduleHttpRoutes) {
     const contract = contractByRoute.get(`${route.method} ${route.url}`);
-    const mcp = route.moduleId === 'mcp' && route.relativePath === 'streamable';
+    const kind = contract?.admission.kind;
+    // A deployed profile may only register contract-owned contributions.
+    // An explicitly injected runtime still supplies its own trusted contribution descriptors.
+    if ((!contract && (profileStartup || !options.runtime)) || (contract && kind !== 'mcp-module' && kind !== 'share')) {
+      throw new Error(`Missing or invalid HTTP admission for module contribution ${route.method} ${route.url}`);
+    }
+    if (contract && (kind === 'share') !== (route.access === 'public')) {
+      throw new Error(`HTTP admission does not match module contribution access for ${contract.operationId}`);
+    }
+    const mcp = kind === 'mcp-module';
     register(
       app,
       route.method,
       route.url,
       invokeContribution(route, mcp),
       contract,
-      route.access === 'public' ? 'public' : mcp ? 'mcp-module' : 'api',
+      mcp ? 'mcp-module' : route.access === 'public' ? 'public' : 'api',
     );
   }
 

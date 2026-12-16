@@ -1,37 +1,61 @@
-import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
-import { test } from "node:test";
-import type { Persistence, ProjectId, KnowledgeNodeId, EvidenceId } from "@codexia/persistence-contracts";
-import { exportWorkArchive } from "./work-archive.js";
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import type { EvidenceId, KnowledgeNodeId, Persistence, ProjectId } from '@codexia/persistence-contracts';
+import { exportWorkArchive } from './work-archive.js';
 
 const projectId = randomUUID() as ProjectId;
 const nodeId = randomUUID() as KnowledgeNodeId;
 const documentId = randomUUID();
 const revisionId = randomUUID();
 const evidenceId = randomUUID() as EvidenceId;
-const quoteSha256 = createHash("sha256").update("x").digest("hex");
+const quoteSha256 = createHash('sha256').update('x').digest('hex');
 const records = (count: number, build: (index: number) => Record<string, unknown>) =>
   Array.from({ length: count }, (_, index) => build(index));
 const mentionNodeIds = Array.from({ length: 999 }, () => randomUUID());
 
-const aliasRows = (count: number) => records(count, (i) => ({
-  id: randomUUID(), nodeId, surface: `a${i}`, normalized: `a${i}`, scope: null, status: "confirmed",
-}));
-const relationRows = (count: number) => records(count, (i) => ({
-  id: randomUUID(), sourceId: nodeId, targetId: nodeId, type: `r${i}`, attributes: {}, validity: {}, status: "confirmed",
-}));
-const mentionRows = (count: number) => records(count, (i) => ({
-  evidenceId, nodeId: mentionNodeIds[i] ?? randomUUID(), status: "confirmed", source: `s${i}`,
-  confidence: null, extractorVersion: null,
-}));
-const assertionRows = (count: number) => records(count, () => ({
-  id: randomUUID(), proposition: {}, modality: "stated", perspective: "narrator", narrativeTime: {},
-  confidence: null, status: "confirmed",
-}));
+const aliasRows = (count: number) =>
+  records(count, i => ({
+    id: randomUUID(),
+    nodeId,
+    surface: `a${i}`,
+    normalized: `a${i}`,
+    scope: null,
+    status: 'confirmed',
+  }));
+const relationRows = (count: number) =>
+  records(count, i => ({
+    id: randomUUID(),
+    sourceId: nodeId,
+    targetId: nodeId,
+    type: `r${i}`,
+    attributes: {},
+    validity: {},
+    status: 'confirmed',
+  }));
+const mentionRows = (count: number) =>
+  records(count, i => ({
+    evidenceId,
+    nodeId: mentionNodeIds[i] ?? randomUUID(),
+    status: 'confirmed',
+    source: `s${i}`,
+    confidence: null,
+    extractorVersion: null,
+  }));
+const assertionRows = (count: number) =>
+  records(count, () => ({
+    id: randomUUID(),
+    proposition: {},
+    modality: 'stated',
+    perspective: 'narrator',
+    narrativeTime: {},
+    confidence: null,
+    status: 'confirmed',
+  }));
 
 function mentionStore(count: number): Persistence {
   return persistence({
-    listAllKnowledgeNodes: async () => mentionNodeIds.map((id) => ({ id, type: "person", name: "A", attributes: {}, status: "confirmed" })),
+    listAllKnowledgeNodes: async () => mentionNodeIds.map(id => ({ id, type: 'person', name: 'A', attributes: {}, status: 'confirmed' })),
     listMentionLinks: async (_project: unknown, _evidence: unknown, limit = 500) => mentionRows(count).slice(0, limit),
   });
 }
@@ -41,66 +65,160 @@ function assertionStore(count: number): Persistence {
   return persistence({
     listAssertions: async () => assertions,
     listEvidenceAssertions: async (_project: unknown, _evidence: unknown, limit = 100) =>
-      records(count, (i) => ({ assertionId: assertions[i]!.id, evidenceId, role: "supports" })).slice(0, limit),
+      records(count, i => ({ assertionId: assertions[i]!.id, evidenceId, role: 'supports' })).slice(0, limit),
   });
 }
 
 function persistence(overrides: Record<string, unknown>): Persistence {
   const reader = {
-    getProject: async () => ({ id: projectId, title: "Fixture", settings: {}, version: 1, createdAt: "", updatedAt: "" }),
-    listDocuments: async () => [{ id: documentId, parentId: null, kind: "scene", title: "Scene", orderKey: "0", headRevisionId: revisionId }],
-    getRevision: async () => ({ id: revisionId, markdown: "x" }),
-    listAllKnowledgeNodes: async () => [{ id: nodeId, type: "person", name: "A", attributes: {}, status: "confirmed" }],
+    getProject: async () => ({ id: projectId, title: 'Fixture', settings: {}, version: 1, createdAt: '', updatedAt: '' }),
+    listDocuments: async () => [
+      { id: documentId, parentId: null, kind: 'scene', title: 'Scene', orderKey: '0', headRevisionId: revisionId },
+    ],
+    getDocumentHeadRevisions: async () => [{ documentId, revisionId, revision: { id: revisionId, markdown: 'x' } }],
+    listAllKnowledgeNodes: async () => [{ id: nodeId, type: 'person', name: 'A', attributes: {}, status: 'confirmed' }],
     listKnowledgeAliases: async () => [],
     listKnowledgeRelations: async () => [],
     listEvidenceDocumentIds: async () => [documentId],
-    listDocumentEvidence: async () => [{ id: evidenceId, documentId, revisionId, fromUtf16: 0, toUtf16: 1, quoteSha256, status: "confirmed" }],
+    listDocumentEvidence: async () => [
+      { id: evidenceId, documentId, revisionId, fromUtf16: 0, toUtf16: 1, quoteSha256, status: 'confirmed' },
+    ],
     listMentionLinks: async () => [],
     listEvidenceAssertions: async () => [],
     listAssertions: async () => [],
     listModuleRecords: async () => [],
-    listPortableModuleRecords: async () => ({records:[],omittedAuthorityModules:[]}),
+    listPortableModuleRecords: async () => ({ records: [], omittedAuthorityModules: [] }),
     ...overrides,
   };
-  return { read: (work) => work(reader as never), transaction: async () => { throw new Error("unused"); }, close: async () => {} } as Persistence;
+  return {
+    read: work => work(reader as never),
+    transaction: async () => {
+      throw new Error('unused');
+    },
+    close: async () => {},
+  } as Persistence;
 }
 
-test("archive export rejects full alias, relation, mention, and assertion-evidence pages", async (t) => {
+test('archive export rejects full alias, relation, mention, and assertion-evidence pages', async t => {
   const cases = [
-    ["aliases", [1000, 1001], (count: number) => persistence({ listKnowledgeAliases: async (_project: unknown, _node: unknown, limit = 500) => aliasRows(count).slice(0, limit) })],
-    ["relations", [1000, 1001], (count: number) => persistence({ listKnowledgeRelations: async (_project: unknown, _node: unknown, limit = 500) => relationRows(count).slice(0, limit) })],
-    ["mentions", [1000, 1001], (count: number) => mentionStore(count)],
-    ["assertion evidence", [200, 201], (count: number) => assertionStore(count)],
+    [
+      'aliases',
+      [1000, 1001],
+      (count: number) =>
+        persistence({ listKnowledgeAliases: async (_project: unknown, _node: unknown, limit = 500) => aliasRows(count).slice(0, limit) }),
+    ],
+    [
+      'relations',
+      [1000, 1001],
+      (count: number) =>
+        persistence({
+          listKnowledgeRelations: async (_project: unknown, _node: unknown, limit = 500) => relationRows(count).slice(0, limit),
+        }),
+    ],
+    ['mentions', [1000, 1001], (count: number) => mentionStore(count)],
+    ['assertion evidence', [200, 201], (count: number) => assertionStore(count)],
   ] as const;
-  for (const [name, counts, createStore] of cases) for (const count of counts) {
-    await t.test(`${name} at ${count}`, async () => {
-      await assert.rejects(exportWorkArchive(createStore(count), projectId), { code: "WORK_ARCHIVE_LIMIT" });
-    });
-  }
+  for (const [name, counts, createStore] of cases)
+    for (const count of counts) {
+      await t.test(`${name} at ${count}`, async () => {
+        await assert.rejects(exportWorkArchive(createStore(count), projectId), { code: 'WORK_ARCHIVE_LIMIT' });
+      });
+    }
 });
 
-test("archive export returns every row immediately below each bounded page limit", async (t) => {
+test('archive export returns every row immediately below each bounded page limit', async t => {
   const cases: readonly [string, Persistence, (archive: Awaited<ReturnType<typeof exportWorkArchive>>) => number, number][] = [
-    ["999 aliases", persistence({ listKnowledgeAliases: async (_project: unknown, _node: unknown, limit = 500) => aliasRows(999).slice(0, limit) }), (archive) => archive.knowledge.aliases.length, 999],
-    ["999 relations", persistence({ listKnowledgeRelations: async (_project: unknown, _node: unknown, limit = 500) => relationRows(999).slice(0, limit) }), (archive) => archive.knowledge.relations.length, 999],
-    ["999 mentions", mentionStore(999), (archive) => archive.evidence.mentions.length, 999],
-    ["199 assertion evidence links", assertionStore(199), (archive) => archive.evidence.assertionEvidence.length, 199],
+    [
+      '999 aliases',
+      persistence({ listKnowledgeAliases: async (_project: unknown, _node: unknown, limit = 500) => aliasRows(999).slice(0, limit) }),
+      archive => archive.knowledge.aliases.length,
+      999,
+    ],
+    [
+      '999 relations',
+      persistence({ listKnowledgeRelations: async (_project: unknown, _node: unknown, limit = 500) => relationRows(999).slice(0, limit) }),
+      archive => archive.knowledge.relations.length,
+      999,
+    ],
+    ['999 mentions', mentionStore(999), archive => archive.evidence.mentions.length, 999],
+    ['199 assertion evidence links', assertionStore(199), archive => archive.evidence.assertionEvidence.length, 199],
   ];
-  for (const [name, store, countOf, expected] of cases) await t.test(name, async () => {
-    assert.equal(countOf(await exportWorkArchive(store, projectId)), expected);
-  });
+  for (const [name, store, countOf, expected] of cases)
+    await t.test(name, async () => {
+      assert.equal(countOf(await exportWorkArchive(store, projectId)), expected);
+    });
 });
 
-test("archive export rejects an incomplete retained-evidence document inventory", async () => {
-  await assert.rejects(exportWorkArchive(persistence({
-    listEvidenceDocumentIds: async () => Array.from({ length: 1000 }, () => randomUUID()),
-  }), projectId), { code: "WORK_ARCHIVE_LIMIT" });
+test('archive export rejects an incomplete retained-evidence document inventory', async () => {
+  await assert.rejects(
+    exportWorkArchive(
+      persistence({
+        listEvidenceDocumentIds: async () => Array.from({ length: 1000 }, () => randomUUID()),
+      }),
+      projectId,
+    ),
+    { code: 'WORK_ARCHIVE_LIMIT' },
+  );
 });
 
-test("portable archive reports internal authority namespaces without one omission per snapshot", async () => {
-  const archive = await exportWorkArchive(persistence({
-    listPortableModuleRecords: async () => ({records:[],omittedAuthorityModules:["core.authority.snapshots"]}),
-    listModuleRecords: async () => { assert.fail("export must not load historical authority bodies"); },
-  }), projectId);
-  assert.deepEqual(archive.omittedRecords, ["core.authority.snapshots:*"]);
+test('portable archive reports internal authority namespaces without one omission per snapshot', async () => {
+  const archive = await exportWorkArchive(
+    persistence({
+      listPortableModuleRecords: async () => ({ records: [], omittedAuthorityModules: ['core.authority.snapshots'] }),
+      listModuleRecords: async () => {
+        assert.fail('export must not load historical authority bodies');
+      },
+    }),
+    projectId,
+  );
+  assert.deepEqual(archive.omittedRecords, ['core.authority.snapshots:*']);
+});
+
+test('portable export looks up 100 exact canonical revisions in one read', async () => {
+  const documents = Array.from({ length: 100 }, () => ({
+    id: randomUUID(),
+    headRevisionId: randomUUID(),
+    parentId: null,
+    kind: 'scene',
+    title: 'Scene',
+    orderKey: '0',
+  }));
+  const heads = documents.map(({ id, headRevisionId }) => ({ documentId: id, revisionId: headRevisionId }));
+  let revisionReads = 0;
+  const archive = await exportWorkArchive(
+    persistence({
+      listDocuments: async () => documents,
+      listEvidenceDocumentIds: async () => [],
+      getRevision: async (_project: unknown, _document: unknown, id: string) => {
+        revisionReads++;
+        return { id, markdown: id };
+      },
+      getDocumentHeadRevisions: async (scope: ProjectId, requested: typeof heads) => {
+        revisionReads++;
+        assert.equal(scope, projectId);
+        assert.deepEqual(requested, heads);
+        return requested.map(head => ({ ...head, revision: { id: head.revisionId, markdown: head.revisionId } }));
+      },
+    }),
+    projectId,
+  );
+  assert.deepEqual(
+    archive.documents.map(({ id, revisionId, markdown }) => [id, revisionId, markdown]),
+    heads
+      .toSorted((a, b) => a.documentId.localeCompare(b.documentId))
+      .map(({ documentId, revisionId }) => [documentId, revisionId, revisionId]),
+  );
+  assert.equal(revisionReads, 1);
+});
+
+test('portable export rejects a missing canonical revision returned by the batch read', async () => {
+  await assert.rejects(
+    exportWorkArchive(
+      persistence({
+        getDocumentHeadRevisions: async () => [{ documentId, revisionId, revision: null }],
+      }),
+      projectId,
+    ),
+    { status: 409, code: 'WORK_ARCHIVE_INCOMPLETE' },
+  );
 });

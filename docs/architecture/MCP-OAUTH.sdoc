@@ -93,17 +93,17 @@ TITLE: Passkeyを優先する認証とAccessに依存しないMCP
 [TEXT]
 MID: 4cfbc0b5ce17f14c11320945fab9f113
 STATEMENT: >>>
-採用済みで未配備の移行は、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-accepted-target-passkey-first-authentication-and-identity-management, API認証契約] に従う。
+認証方式の契約は、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-accepted-target-passkey-first-authentication-and-identity-management, API認証契約] に従う。
 人間はPasskeyまたは任意で連携したOIDCアイデンティティを使ってBetter Authにログインできる。
 リモートMCPクライアントは常にPKCE付きOAuth Authorization Codeフローを使用し、APIリソースを明示して制限付きのスコープを要求する。
 `/mcp` はCloudflare Accessのアイデンティティ、ブラウザーのCookie、手動配布した静的トークン、ネイティブのPasskeyアサーションを要求してはならず、受け入れてもならない。
 プロトコルのメタデータと標準のBearerチャレンジは、静的UIへのAccessによる入場制限から独立して公開する。
 APIの受入判定、Introspection、プロジェクトの割り当て、提案までの操作制限は引き続き適用する。
 
-別途検証した原子的なポリシーソース移行を行うまで、既存の `CODEXIA_OAUTH_MCP_CLIENT_IDS` と `CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS` をMCPクライアントの認可設定の唯一の正本とする。
+`CODEXIA_OAUTH_MCP_CLIENT_IDS` と `CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS` をMCPクライアントの認可設定の唯一の正本とする。認可設定の正本を変更するには、別途の採用判断と、原子的な切替の検証を要する。
 Better Authのクライアント登録だけを変更する設定画面で、実際に認可されるMCPプロジェクトの範囲を編集できるように表示してはならない。
-未認証の動的クライアント登録は無効のままとし、初回の受入では既存の明示的に承認されたクライアント登録を優先する。
-`oauthProvider()` から `@better-auth/mcp` への将来の切替はこの作業の対象外であり、両方のプラグインを同時に登録してはならない。
+未認証の動的クライアント登録は無効とし、明示的に承認されたクライアント登録を用いる。
+`oauthProvider()` と `@better-auth/mcp` を同時に登録してはならない。
 
 割り当てが1プロジェクトのクライアントは `/mcp` を使う。
 複数の割り当てがあるクライアントは、各要求で `/mcp?projectId=<assigned-id>` を使ってプロジェクトを選択しなければならない。

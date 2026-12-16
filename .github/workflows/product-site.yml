@@ -159,7 +159,7 @@ jobs:
           curl --fail --silent --show-error --max-time 30 -D "$RUNNER_TEMP/product-site-headers" "${url}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/product-site-index.html"
           grep -F "<meta name=\"codexia-source\" content=\"$GITHUB_SHA\">" "$RUNNER_TEMP/product-site-index.html"
           grep -i '^content-security-policy:' "$RUNNER_TEMP/product-site-headers"
-          for asset in site.css site.js favicon.svg; do
+          for asset in site.css site.js favicon.svg display.woff2 display-font-OFL.txt; do
             curl --fail --silent --show-error --max-time 30 "${url}${asset}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/$asset"
             cmp "edge/product-site/dist/codexia/$asset" "$RUNNER_TEMP/$asset"
           done

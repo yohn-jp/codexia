@@ -150,7 +150,7 @@ Define a single `BUILTIN_MODULE_IDS` readonly tuple in `@codexia/contracts` and 
 - Module Runtime's membership validation and browser HTTP DTO guards consume this value rather than independently maintaining a list of recognized built-in IDs.
 - Build profiles, manifests, registered workspaces and CI inventories may retain their own *responsibilities*; where they enumerate the installed built-ins, executable conformance checks must reject missing or extra IDs. Do not rely on `satisfies readonly ModuleId[]` alone as proof that every ID is registered.
 - Importing the identifier metadata must not load module implementations, native models or workers into the Core-only dependency closure. Runtime activation stays lazy and capability-scoped.
-- This internal, closed built-in vocabulary is not the public Plugin ID namespace. Public manifest/ABI negotiation and untrusted execution isolation remain governed by `PLUGIN-PLATFORM.md` and require separate acceptance.
+- This internal, closed built-in vocabulary is not the public Plugin ID namespace. Public manifest/ABI negotiation and untrusted execution isolation are not adopted by this contract; the proposal is tracked in [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478) and requires separate adoption and acceptance.
 <<<
 
 [[/SECTION]]
@@ -248,7 +248,7 @@ TITLE: 11. Non-goals
 [TEXT]
 MID: 8c891115a298cf69214cbf2216c3009c
 STATEMENT: >>>
-Adding an ORM or a second manuscript authority, automatically approving module proposals, forcing shared React/SwiftUI UI components, creating a new routing framework, introducing a state-management platform, implementing the public third-party Plugin SDK/sandbox/marketplace, re-running completed migration phases, changing production resources or publishing OCI images solely because of this refactor.
+Adding an ORM or a second manuscript authority, automatically approving module proposals, forcing shared React/SwiftUI UI components, creating a new routing framework, introducing a state-management platform, implementing the public third-party Plugin SDK/sandbox/marketplace, reintroducing retired migration paths, changing production resources or publishing OCI images solely because of this refactor.
 <<<
 
 [[/SECTION]]

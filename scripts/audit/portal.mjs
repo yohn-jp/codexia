@@ -300,7 +300,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
     schemaVersion: 1,
     siteOrigin: origin,
     sourceSha,
-    ...(designSearchReady ? { designSearch: { version: '1.6.0', sourceSha } } : {}),
+    ...(designSearchReady ? { designSearch: { sourceSha } } : {}),
     generatedAt: new Date().toISOString(),
     ...(likec4 ? { likec4 } : {}),
     ...(scalar ? { scalar } : {}),

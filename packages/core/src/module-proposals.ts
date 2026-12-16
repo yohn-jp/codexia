@@ -307,9 +307,7 @@ export class ModuleProposals {
         if (error instanceof PersistenceError && error.code === 'not_found') fail(404, 'project_not_found', 'Project not found');
         throw error;
       });
-      const proposalRecords = (await transaction.listModuleRecords(pid(projectId), AUTHORITY)).filter(record =>
-        record.key.startsWith('proposal:'),
-      );
+      const proposalRecords = await transaction.listProposalApplicationCandidates(pid(projectId), AUTHORITY, operation.id);
       const digest = operationDigest(operation);
       const approved = proposalRecords
         .map(record => ({ record, status: record.value as unknown as ProposalStatus }))

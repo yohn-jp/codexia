@@ -235,9 +235,9 @@ TITLE: First-owner enrollment, ongoing credentials and recovery
 [TEXT]
 MID: 099342aa08b7a1c385a2ea9e8df0ab28
 STATEMENT: >>>
-1. An already established Better Auth owner signing in through the current OIDC link may add a Passkey to their **existing** Better Auth user. The owner mapping is checked before and after the WebAuthn ceremony; no new user row or project ownership mapping is created.
-2. **Agreed target:** On an explicitly approved fresh installation, Ansible initiates creation of a CSPRNG-backed 256-bit **single-use, 24-hour** setup key, but does **not** register an owner. The operator delivers the key to the intended person through a protected out-of-band channel. The person opens the Cloudflare Workers Static Assets `/console/setup` screen, supplies the key and explicitly completes the maintained Better Auth Passkey ceremony. The API confirms the assertion and atomically binds exactly one internal owner and consumes the key in PostgreSQL. The existing local-CLI/temporary-container/SSH-forward registration is current implementation, **not** the target user journey. No public self-registration, reusable bootstrap API token or owner creation on first anonymous visit.
-3. Normal Passkey registration requires an authenticated session, owner authorization and fresh verification. Provide listing, naming, adding and removal. Do not allow the last usable login method to be deleted while active. Require either a second independently usable Passkey or a verified linked OIDC fallback before declaring migration complete; a hardware key is supported but never required solely to enable login.
+1. An already established Better Auth owner signing in through a verified linked OIDC identity may add a Passkey to their **existing** Better Auth user. The owner mapping is checked before and after the WebAuthn ceremony; no new user row or project ownership mapping is created.
+2. On an explicitly approved fresh installation, Ansible initiates creation of a CSPRNG-backed 256-bit **single-use, 24-hour** setup key, but does **not** register an owner. The operator delivers the key to the intended person through a protected out-of-band channel. The person opens the Cloudflare Workers Static Assets `/console/setup` screen, supplies the key and explicitly completes the maintained Better Auth Passkey ceremony. The API confirms the assertion and atomically binds exactly one internal owner and consumes the key in PostgreSQL. The protected CLI/SSH boundary belongs to operator preparation and recovery, not to the author’s browser enrollment. The browser reaches only the setup API before author publication; it does not acquire VM administration rights. No public self-registration, reusable bootstrap API token or owner creation on first anonymous visit.
+3. Normal Passkey registration requires an authenticated session, owner authorization and fresh verification. Provide listing, naming, adding and removal. Do not allow the last usable login method to be deleted while active. Require either a second independently usable Passkey or a verified linked OIDC fallback before accepting an authentication cutover; a hardware key is supported but never required solely to enable login.
 4. Device loss recovery is **operator-mediated**, not an evergreen emergency bearer. Through the existing protected VM administration path, an explicit audit-logged recovery transaction revokes the owner's sessions and affected grants, issues one short-lived enrollment challenge tied to the same owner ID and consumes it once. No endpoint accepts email ownership, a static API token or an arbitrary IdP subject as recovery evidence. Failure does not delete manuscript data or change author identity.
 5. Reauthentication is mandatory for passkey deletion, provider issuer/client changes, and changing session/consent policy. Session invalidation and refreshed client grants must match the actual Better Auth behavior; UI logoutだけをOAuth Grantの失効とみなさない。
 <<<
@@ -310,15 +310,15 @@ The existing production deployment uses an Access-protected hostname and an orig
 [[SECTION]]
 MID: a66a66e293c1260610c7878e7aab53c4
 UID: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-legacy-token-retirement-and-rollout
-TITLE: Legacy token retirement and rollout
+TITLE: Authentication continuity and acceptance
 
 [TEXT]
 MID: 87d6d0b5daee58ab1ac621457d3beef3
 STATEMENT: >>>
-- Phase A — Add maintained Passkey plugin, explicit auth-schema migration, owner-preserving enrollment and recovery. Remove upstream OIDC as a **configuration prerequisite** only after Passkey-only bootstrap and existing-owner continuity are proven.
-- Phase B — Complete Desktop Web /console settings and optional owner-controlled OIDC registration, linking, test/activation and recovery. Preserve the fixed OIDC path until existing accounts are safely linked; then remove `genericOAuth` as a separate login authority. Do not use email-linked account migration.
-- Phase C — Desktop Cookie SessionとiOS/MCP Opaque OAuthをBetter Authで検証する。 Implement and separately verify Access-independent API reachability, complete consent/grants, limited MCP clients, scope/project restrictions and publisher/deployment contracts. No unrestricted dynamic OAuth client registration is added.
-- Phase D — Retire static-token issuance and admission, legacy grant issuers, and Access-derived API owner authorization. Update Quadlet, Ansible, environment, secrets, CI, docs and tests together. Cutover requires a tested one-way rollout, a protected database backup and operator recovery.
+- Use a maintained Passkey plugin, explicit auth-schema migrations, and owner-preserving enrollment and recovery. Verify Passkey-only bootstrap and existing-owner continuity without upstream OIDC as a configuration prerequisite.
+- Desktop Web /console settings support optional owner-controlled OIDC registration, linking, test/activation and recovery. Preserve existing account identity through any change to OIDC linking. Do not use email-linked account migration or `genericOAuth` as a separate login authority.
+- Verify Better Auth Desktop Cookie Session and iOS/MCP Opaque OAuth. Separately verify Access-independent API reachability, complete consent/grants, limited MCP clients, scope/project restrictions and publisher/deployment contracts. No unrestricted dynamic OAuth client registration is added.
+- Do not issue or accept static tokens or legacy grants, or derive API owner authorization from Access. Authentication changes must keep Quadlet, Ansible, environment, secrets, CI, docs and tests consistent. Authentication cutover requires a tested one-way rollout, a protected database backup and operator recovery.
 <<<
 
 [[/SECTION]]

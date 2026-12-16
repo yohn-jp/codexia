@@ -104,7 +104,7 @@ test('integrated Pages shows requirements, trace matrix and LikeC4 provenance', 
   const root = path.resolve(process.env.CODEXIA_PAGES_SITE ?? '');
   assert.ok(process.env.CODEXIA_PAGES_SITE, 'CODEXIA_PAGES_SITE is required');
   const registry = JSON.parse(await readFile(path.join(root, 'site-manifest.json'), 'utf8'));
-  assert.deepEqual(registry.designSearch, { version: '1.6.0', sourceSha: registry.sourceSha });
+  assert.deepEqual(registry.designSearch, { sourceSha: registry.sourceSha });
   assert.equal(registry.likec4?.sourceSha, registry.sourceSha);
   assert.equal(registry.likec4?.publication, 'public');
   assert.equal(registry.routes.find(item => item.route === '/requirements/html/')?.generationStatus, 'ready');

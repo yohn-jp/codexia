@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 import QuartzCore
 import Darwin
+import CodexiaTransport
 @testable import CodexiaEditor
 
 @MainActor
@@ -40,7 +41,13 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         window.isHidden = true
     }
 
-    func testCancelMarkedTextKeepsCommittedText() {
+    func testCancelMarkedTextKeepsCommittedText() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let origin = URL(string: "https://api.example.test")!
+        let journal = try JournalSaveCoordinator(authorID: "author", apiOrigin: origin,
+            projectID: "project", clientID: "ios-test", journal: ProtectedDraftJournal(directory: root),
+            api: APITransport(origin: origin).client)
         let box = Box()
         let binding = Binding(get: { box.state }, set: { box.state = $0 })
         let coordinator = ManuscriptEditor.Coordinator(state: binding)
@@ -50,6 +57,10 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         window.rootViewController = controller
         controller.view.addSubview(view)
         window.makeKeyAndVisible()
+        defer {
+            view.resignFirstResponder()
+            window.isHidden = true
+        }
         XCTAssertTrue(view.becomeFirstResponder())
         view.selectedRange = NSRange(location: 2, length: 0)
         view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
@@ -58,9 +69,12 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         view.unmarkText()
         coordinator.textViewDidChange(view)
         XCTAssertEqual(box.state.text, "原稿")
+        XCTAssertFalse(box.state.isComposing)
+        XCTAssertFalse(box.state.canLeave)
+        let cancelled = box.state.snapshot
+        try await journal.protect(snapshot: cancelled, baseRevisionID: "revision-1", baseText: "原稿")
+        box.state.markProtected(cancelled)
         XCTAssertTrue(box.state.canLeave)
-        view.resignFirstResponder()
-        window.isHidden = true
     }
 
     func testMarkedTextReplacementAndConversionBoundariesKeepModelCommittedOnly() {
