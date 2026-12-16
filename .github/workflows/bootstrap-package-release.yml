@@ -41,6 +41,7 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - run: corepack pnpm --filter @codexia/bootstrap --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --ignore-scripts
       - name: Acquire the exact signed standard set from this run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,10 +50,11 @@ jobs:
           set -euo pipefail
           [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,15}$ ]]
           artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+          max_size="$(node --input-type=module -e 'import { MAX_BOOTSTRAP_PACKAGE_INPUT } from "./scripts/deployment/local/release.mjs"; console.log(MAX_BOOTSTRAP_PACKAGE_INPUT)')"
           digest="$(gh api "$artifact" | jq -er \
-            --argjson artifact "$ARTIFACT_ID" --argjson run "$GITHUB_RUN_ID" --arg source "$GITHUB_SHA" \
+            --argjson artifact "$ARTIFACT_ID" --argjson run "$GITHUB_RUN_ID" --arg source "$GITHUB_SHA" --argjson max_size "$max_size" \
             --arg name "bootstrap-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            'select(.id == $artifact and .workflow_run.id == $run and .workflow_run.head_sha == $source and .name == $name and .expired == false and .size_in_bytes > 0 and .size_in_bytes <= 3145728) | .digest')"
+            'select(.id == $artifact and .workflow_run.id == $run and .workflow_run.head_sha == $source and .name == $name and .expired == false and .size_in_bytes > 0 and .size_in_bytes <= $max_size) | .digest')"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           gh api "$artifact/zip" > "$RUNNER_TEMP/default-release.zip"
           echo "${digest#sha256:}  $RUNNER_TEMP/default-release.zip" | sha256sum -c
@@ -60,7 +62,6 @@ jobs:
           diff <(printf '%s\n' "${files[@]}") <(unzip -Z1 "$RUNNER_TEMP/default-release.zip" | LC_ALL=C sort)
           mkdir "$RUNNER_TEMP/default-release"
           unzip -q "$RUNNER_TEMP/default-release.zip" "${files[@]}" -d "$RUNNER_TEMP/default-release"
-      - run: corepack pnpm --filter @codexia/bootstrap --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --ignore-scripts
       - name: Build the package once
         env:
           VERSION: ${{ inputs.release_version }}
