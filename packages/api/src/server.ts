@@ -418,7 +418,7 @@ function createApiServer(
     const isRead = request.method === 'GET' || request.method === 'HEAD';
     let resolvedProjectId = params.projectId ?? '';
     const authHeader = request.headers.authorization;
-    const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    const bearer = typeof authHeader === 'string' && /^bearer /iu.test(authHeader) ? authHeader.slice(7) : '';
     const challenge = (invalidToken = false) => {
       const header =
         mcpStreamableRoute && oauthMcpMetadataUrl

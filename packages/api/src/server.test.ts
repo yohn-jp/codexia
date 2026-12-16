@@ -124,6 +124,11 @@ const TEST_PROJECT = {
   updatedAt: '2026-10-17T00:00:00.000Z',
 };
 /** Admission-only fixture. Persistence integration cases below use a disposable PostgreSQL schema. */
+function present<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined);
+  return value;
+}
+
 function makeStore(onSaveScene: () => void = () => undefined): CoreStoreShape {
   const project = TEST_PROJECT;
   return {
@@ -1548,7 +1553,7 @@ describe('Codexia HTTP boundary', () => {
       jobType: 'speaker-eval',
       status: 'running',
       progress: 0.4,
-      at: (await store.getJob('domain-job-success'))!.updatedAt,
+      at: present(await store.getJob('domain-job-success')).updatedAt,
     });
     const regressed = await store.reportDomainJobProgress('domain-job-success', 0.1);
     assert.equal(regressed?.type, 'job-progress', 'source progress may report a lower value in a later phase');
@@ -1582,9 +1587,9 @@ describe('Codexia HTTP boundary', () => {
       progress: 1,
       result: success.data,
       error: null,
-      createdAt: (await store.getJob('domain-job-success'))!.createdAt,
-      updatedAt: (await store.getJob('domain-job-success'))!.updatedAt,
-      finishedAt: (await store.getJob('domain-job-success'))!.finishedAt,
+      createdAt: present(await store.getJob('domain-job-success')).createdAt,
+      updatedAt: present(await store.getJob('domain-job-success')).updatedAt,
+      finishedAt: present(await store.getJob('domain-job-success')).finishedAt,
     });
     assert.deepEqual(await reopened.getJob('domain-job-error'), await store.getJob('domain-job-error'));
     const failedJob = await reopened.getJob('domain-job-error');
@@ -1640,7 +1645,7 @@ describe('Codexia HTTP boundary', () => {
       const events: Array<{ type: string; jobId: string; jobType: string; status: string; progress: number; at: string }> = [];
       let buffer = '';
       while (events.length < 5) {
-        const { value, done } = await progressReader!.read();
+        const { value, done } = await present(progressReader).read();
         if (done) throw new Error('The owner job event stream closed before all progress events arrived');
         buffer += decoder.decode(value, { stream: true });
         const frames = buffer.split('\n\n');
@@ -2005,7 +2010,7 @@ describe('Codexia HTTP boundary', () => {
           if (data) events.push(JSON.parse(data) as { jobId: string; status: string; error?: string });
         }
       }
-      return events.shift()!;
+      return present(events.shift());
     };
     const readNextEvent = async (): Promise<{ jobId: string; status: string; error?: string }> => {
       let timer: NodeJS.Timeout | undefined;
@@ -2273,6 +2278,11 @@ describe('Codexia HTTP boundary', () => {
       assert.equal(denied.status, 401, `invalid OAuth token case ${index}`);
       assert.equal(denied.headers.get('www-authenticate'), 'Bearer realm="codexia", error="invalid_token"');
     }
+    // RFC 9110 authentication schemes are case-insensitive.
+    const lowercaseScheme = await fetch(`${api.base}/api/session`, {
+      headers: { ...browserHeaders(valid), Authorization: `bearer ${valid}` },
+    });
+    assert.equal(lowercaseScheme.status, 200, 'the Bearer scheme name is case-insensitive');
     assert.equal(
       (await fetch(`${api.base}/api/session`, { headers: browserHeaders(token({}, 'at+jwt', 'unpublished-key')) })).status,
       401,
@@ -2468,7 +2478,7 @@ describe('Codexia HTTP boundary', () => {
       assert.equal(response.headers.get('x-test-mcp-project'), firstAssignedId);
       assert.equal(response.headers.get('x-test-mcp-identity'), null);
       await response.body?.cancel();
-      return response.headers.get('x-test-mcp-project')!;
+      return present(response.headers.get('x-test-mcp-project'));
     };
     const explicitProject = `/mcp?projectId=${firstAssignedId}`;
     const selectedMultiProject = await selectedProject(explicitProject, readToken);
@@ -3061,7 +3071,7 @@ describe('Codexia HTTP boundary', () => {
     const settings = testClientSettings(project.id, signedRequests.introspectAccessToken);
     apiServer = await startCustomApi(store, staticDir, { persistence, ...settings });
     let owner = signedRequests.ownerHeaders();
-    const ownerHeaders = () => ({ ...owner, Origin: apiServer!.base });
+    const ownerHeaders = () => ({ ...owner, Origin: present(apiServer).base });
     const snapshot = (await store.observe(project.id)).snapshot;
     const operation = (id: string, path: string, content: string): ChangeOperation => ({
       id,
@@ -3143,7 +3153,7 @@ describe('Codexia HTTP boundary', () => {
     // A new proposal generated before the applied change must retain its original version and fail closed.
     const mcpHeaders = { Authorization: signedRequests.mcpHeaders().Authorization, 'Content-Type': 'application/json' };
     const submit = (body: unknown) =>
-      fetch(`${apiServer!.base}/api/projects/${project.id}/proposals`, {
+      fetch(`${present(apiServer).base}/api/projects/${project.id}/proposals`, {
         method: 'POST',
         headers: mcpHeaders,
         body: JSON.stringify(body),
@@ -3169,7 +3179,7 @@ describe('Codexia HTTP boundary', () => {
     store = new CoreStore({ persistence });
     apiServer = await startCustomApi(store, staticDir, { persistence, ...settings });
     owner = signedRequests.ownerHeaders();
-    const recoveredProject = (await store.listProjectsPage()).projects.find(item => item.id === project.id)!;
+    const recoveredProject = present((await store.listProjectsPage()).projects.find(item => item.id === project.id));
     assert.equal(recoveredProject.id, project.id, 'PostgreSQL project identity survives host replacement');
 
     const statusPath = `${apiServer.base}/api/projects/${recoveredProject.id}/proposals/${proposal.id}`;
@@ -3205,7 +3215,7 @@ describe('Codexia HTTP boundary', () => {
     const changed = {
       ...proposal,
       operations: proposal.operations.map(item =>
-        item.id === unselected.id ? { ...item, writes: [{ ...item.writes[0]!, content: 'Changed recovered payload.\n' }] } : item,
+        item.id === unselected.id ? { ...item, writes: [{ ...present(item.writes[0]), content: 'Changed recovered payload.\n' }] } : item,
       ),
     };
     const changedRetry = await fetch(`${apiServer.base}/api/projects/${recoveredProject.id}/proposals`, {
@@ -3249,7 +3259,7 @@ describe('Codexia HTTP boundary', () => {
     const pid = recoveredProject.id;
     const ghost = '11111111-2222-4333-8444-555555555555';
     const expectError = async (path: string, init: RequestInit | undefined, status: number, code: string) => {
-      const response = await fetch(`${apiServer!.base}${path}`, { headers: ownerHeaders(), ...init });
+      const response = await fetch(`${present(apiServer).base}${path}`, { headers: ownerHeaders(), ...init });
       assert.equal(response.status, status, `${init?.method ?? 'GET'} ${path}`);
       assert.equal(((await response.json()) as { code: string }).code, code);
     };
@@ -3529,7 +3539,7 @@ describe('Codexia HTTP boundary', () => {
       assert.equal(response.status, 404, `${suffix} must not retain a Git fallback`);
     }
     assert.equal(forbiddenCalls, 0);
-    const reader = stream.body!.getReader();
+    const reader = present(stream.body).getReader();
     const shutdownAt = Date.now();
     await apiServer.close();
     closed = true;
@@ -3889,10 +3899,10 @@ describe('Codexia HTTP boundary', () => {
       JSON.stringify({
         text: 'Persist attachments',
         attachments: [
-          { filename: 'slide.png', mimeType: 'image/png', dataBase64: attachmentBytes[0]!.toString('base64') },
-          { filename: 'slide.png', mimeType: 'image/png', dataBase64: attachmentBytes[1]!.toString('base64') },
-          { filename: 'a b.png', mimeType: 'image/png', dataBase64: attachmentBytes[2]!.toString('base64') },
-          { filename: 'a?b.png', mimeType: 'image/png', dataBase64: attachmentBytes[3]!.toString('base64') },
+          { filename: 'slide.png', mimeType: 'image/png', dataBase64: present(attachmentBytes[0]).toString('base64') },
+          { filename: 'slide.png', mimeType: 'image/png', dataBase64: present(attachmentBytes[1]).toString('base64') },
+          { filename: 'a b.png', mimeType: 'image/png', dataBase64: present(attachmentBytes[2]).toString('base64') },
+          { filename: 'a?b.png', mimeType: 'image/png', dataBase64: present(attachmentBytes[3]).toString('base64') },
         ],
       }),
     );
@@ -3949,7 +3959,10 @@ describe('Codexia HTTP boundary', () => {
     const maxResult = (await maxResponse.json()) as { attachments: Array<{ path: string }>; proposal: ChangeProposal };
     assert.equal(Buffer.byteLength(JSON.stringify(maxResult.proposal), 'utf8'), envelopeOverhead + maxEncodedLength);
     const freshReader = await native.store.reader(native.project.id);
-    assert.deepEqual(Buffer.from((await freshReader.read(maxResult.attachments[0]!.path, 'base64'))!.content!, 'base64'), maxRaw);
+    assert.deepEqual(
+      Buffer.from(present(present(await freshReader.read(present(maxResult.attachments[0]).path, 'base64')).content), 'base64'),
+      maxRaw,
+    );
     const rejectedResponse = await sendBoundaryAttachment(Buffer.alloc(maxRawLength + 1, 0x5a));
     assert.equal(rejectedResponse.status, 413);
     assert.equal(((await rejectedResponse.json()) as { code?: string }).code, 'SCRATCH_ATTACHMENT_TOO_LARGE');
@@ -4286,7 +4299,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
   t.after(standalone.close);
   const projectId = native.project.id as import('@codexia/persistence-contracts').ProjectId;
   const nodeId = randomUUID() as import('@codexia/persistence-contracts').KnowledgeNodeId;
-  const projectVersion = (await native.persistence.read(reader => reader.getProject(projectId)))!.version;
+  const projectVersion = present(await native.persistence.read(reader => reader.getProject(projectId))).version;
   const payload = {
     projectVersion,
     idempotencyKey: 'action-real',
@@ -4354,7 +4367,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
   });
   const list = (await listed.json()) as ActionResult;
   assert.ok(list.ok && (list.data as Array<{ id: string }>).some(node => node.id === nodeId));
-  const current = (await native.persistence.read(reader => reader.getProject(projectId)))!.version;
+  const current = present(await native.persistence.read(reader => reader.getProject(projectId))).version;
   const nestedId = randomUUID();
   const nested = await fetch(`${standalone.base}/api/projects/${projectId}/modules/mcp/native-propose`, {
     method: 'POST',
@@ -4363,7 +4376,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
       ...payload,
       projectVersion: current,
       idempotencyKey: 'nested-real',
-      operations: [{ ...payload.operations[0], command: { ...payload.operations[0]!.command, id: nestedId } }],
+      operations: [{ ...payload.operations[0], command: { ...present(payload.operations[0]).command, id: nestedId } }],
     }),
   });
   const nestedResult = (await nested.json()) as ActionResult;
