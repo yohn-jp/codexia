@@ -161,8 +161,11 @@ export function prepareOpenApi(sourceText, admitted) {
           ? '現行のルートです。生成したルートとスキーマの一覧を使ってFastifyに登録します。契約への完全な適合を示すものではありません。'
           : '計画中の操作です。現環境での実装は未確認です。';
       const verificationStatus = 'このページでは動作の検証結果を保証しません。';
+      const admission = operation['x-codexia-admission'];
+      const security = [...new Set((operation.security ?? document.security ?? []).flatMap(requirement => Object.keys(requirement)))];
       const details = [
-        operation['x-codexia-principal'] && `**宣言された主体:** <code>${visibleText(operation['x-codexia-principal'])}</code>`,
+        admission &&
+          `**入場条件:** <code>${visibleText(admission.kind)}</code>${security.length ? `（認証方式: ${security.map(visibleText).join('、')}）` : ''}`,
         operation['x-codexia-contract-status'] && `**契約の状態:** <code>${visibleText(operation['x-codexia-contract-status'])}</code>`,
         operation['x-codexia-security-deviation'] &&
           `**セキュリティ上の逸脱:** ${visibleText(operation['x-codexia-security-deviation'])}。契約からの逸脱を示します。実行時の主体と宣言の一致は未確認です。`,

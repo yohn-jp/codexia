@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ActionDescriptor } from '@codexia/contracts';
 import type { ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
 import type { FastifyReply } from 'fastify';
+import type { ContractAdmission } from '../http-contract.js';
 import type { OAuthMcpPrincipal } from '../oauth-mcp.js';
 
 // Contracts between the single admission in server.ts and the handlers it dispatches to.
@@ -37,6 +38,7 @@ export type AdmitRequest = (
   query: URLSearchParams,
   policy: AdmissionPolicy,
   deadline?: AbortSignal,
+  declared?: ContractAdmission,
 ) => Promise<AdmittedRequest>;
 
 export type Admission = AdmittedRequest & {

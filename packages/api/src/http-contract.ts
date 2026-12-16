@@ -4,11 +4,19 @@ import { fileURLToPath } from 'node:url';
 import type { FastifySchema, FastifyServerOptions, HTTPMethods } from 'fastify';
 import generated from './generated/http-contract.json' with { type: 'json' };
 
+export interface ContractAdmission {
+  kind: 'api' | 'persistence' | 'public' | 'mcp' | 'mcp-module' | 'auth' | 'backup' | 'setup' | 'share' | 'unserved';
+  exactOrigin?: boolean;
+  reauth?: 'session' | 'fresh' | 'credentials';
+  mcp?: 'deny' | 'read' | 'propose' | 'descriptor';
+}
+
 interface ContractRoute {
   method: HTTPMethods;
   url: string;
   operationId: string;
   contractStatus: 'complete' | 'incomplete' | 'target' | 'external';
+  admission: ContractAdmission;
   requestContentTypes: string[];
   contentTypes: Record<string, string[]>;
   schema: FastifySchema;
