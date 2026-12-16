@@ -310,15 +310,15 @@ The existing production deployment uses an Access-protected hostname and an orig
 [[SECTION]]
 MID: a66a66e293c1260610c7878e7aab53c4
 UID: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-legacy-token-retirement-and-rollout
-TITLE: Legacy token retirement and rollout
+TITLE: Authentication continuity and acceptance
 
 [TEXT]
 MID: 87d6d0b5daee58ab1ac621457d3beef3
 STATEMENT: >>>
-- Phase A — Add maintained Passkey plugin, explicit auth-schema migration, owner-preserving enrollment and recovery. Remove upstream OIDC as a **configuration prerequisite** only after Passkey-only bootstrap and existing-owner continuity are proven.
-- Phase B — Complete Desktop Web /console settings and optional owner-controlled OIDC registration, linking, test/activation and recovery. Preserve the fixed OIDC path until existing accounts are safely linked; then remove `genericOAuth` as a separate login authority. Do not use email-linked account migration.
-- Phase C — Desktop Cookie SessionとiOS/MCP Opaque OAuthをBetter Authで検証する。 Implement and separately verify Access-independent API reachability, complete consent/grants, limited MCP clients, scope/project restrictions and publisher/deployment contracts. No unrestricted dynamic OAuth client registration is added.
-- Phase D — Retire static-token issuance and admission, legacy grant issuers, and Access-derived API owner authorization. Update Quadlet, Ansible, environment, secrets, CI, docs and tests together. Cutover requires a tested one-way rollout, a protected database backup and operator recovery.
+- Use a maintained Passkey plugin, explicit auth-schema migrations, and owner-preserving enrollment and recovery. Verify Passkey-only bootstrap and existing-owner continuity without upstream OIDC as a configuration prerequisite.
+- Desktop Web /console settings support optional owner-controlled OIDC registration, linking, test/activation and recovery. Preserve existing account identity through any change to OIDC linking. Do not use email-linked account migration or `genericOAuth` as a separate login authority.
+- Verify Better Auth Desktop Cookie Session and iOS/MCP Opaque OAuth. Separately verify Access-independent API reachability, complete consent/grants, limited MCP clients, scope/project restrictions and publisher/deployment contracts. No unrestricted dynamic OAuth client registration is added.
+- Do not issue or accept static tokens or legacy grants, or derive API owner authorization from Access. Authentication changes must keep Quadlet, Ansible, environment, secrets, CI, docs and tests consistent. Authentication cutover requires a tested one-way rollout, a protected database backup and operator recovery.
 <<<
 
 [[/SECTION]]

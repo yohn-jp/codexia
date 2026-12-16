@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: ae2473e7524cb40574c971de27bb6b6a
 STATEMENT: >>>
-**新しいBootstrap/IaC検証境界:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のNode.js Bootstrap+公式cf token発行+OpenTofu+PostgreSQL pg Backend+ローカルAnsibleを検証する。旧Go製CLIのテスト実装はPhase Eで撤去済みであり、Go固有のプロセス構造を新実装に強制しない。GitHub App/repo同定、TUI/JSON、Cloudflare専用資源の所有権、State消失後import、token秘密保護、plan/承認/冪等/中断回復、PostgreSQL role/lock、protected Actions handoffと本番認定不変条件はNode.js側の検証で維持する。静的なツール名一致を成功証拠にしない。
+**新しいBootstrap/IaC検証境界:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のNode.js Bootstrap+公式cf token発行+OpenTofu+PostgreSQL pg Backend+ローカルAnsibleを検証する。旧Go製CLIのテストやGo固有のプロセス構造を現行の検証に持ち込まない。GitHub App/repo同定、TUI/JSON、Cloudflare専用資源の所有権、State消失後import、token秘密保護、plan/承認/冪等/中断回復、PostgreSQL role/lock、protected Actions handoffと本番認定不変条件はNode.js側の検証で維持する。静的なツール名一致を成功証拠にしない。
 
 Normative test design contract. [LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] owns execution, selection, artifact identity and release certification; [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) owns local commands. 配備ライフサイクルの全状態遷移に対する論理ケースと証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクル検証契約] に定める。 Existing implementation and acceptance evidence are separate from the target. 検証手段の維持・廃止は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-governance-lifecycle, 維持・統合・置換・廃止] に従う。本書は製品契約、実行時の安全制御、独立した出荷認定の緩和を認めない。
 <<<

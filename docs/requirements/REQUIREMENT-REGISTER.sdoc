@@ -39,7 +39,7 @@ TITLE: OBL-REQ-CORE-001-O01
 DESIGN_REFERENCE: [System design](../architecture/SYSTEM-DESIGN.sdoc)、[Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/persistence-routes.ts; app/src/persistence/PersistenceWorkspace.tsx
 TEST_IDS: TEST-CORE-001-001
-STATEMENT: Optional module停止・未導入でも作品作成、執筆、保存、履歴、復元を継続する
+STATEMENT: [LINK: REQ-CORE-001, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-CORE-001
@@ -80,7 +80,7 @@ TITLE: OBL-REQ-CORE-002-O01
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)、[Modules](../architecture/MODULES.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/native-knowledge-actions.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/module-proposals.ts; packages/core/src/apply-operation.ts
 TEST_IDS: TEST-CORE-002-001
-STATEMENT: module/MCPの変更は提案を経由し、作者承認・再検査前に原稿を直接変更しない
+STATEMENT: [LINK: REQ-CORE-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-CORE-002
@@ -129,7 +129,7 @@ TITLE: OBL-REQ-CORE-003-O01
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/core-actions.ts
 TEST_IDS: TEST-CORE-003-001
-STATEMENT: Snapshotをproject/versionへ固定し、古い参照や別projectの結果を現行状態として使わない
+STATEMENT: [LINK: REQ-CORE-003, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-CORE-003
@@ -172,7 +172,7 @@ TITLE: OBL-REQ-DATA-001-O01
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
 TEST_IDS: TEST-DATA-001-001
-STATEMENT: 原稿・構成・Revision・Knowledge・Evidence・ChangeSet・module recordの正本はPostgreSQLのみ
+STATEMENT: [LINK: REQ-DATA-001, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-001
@@ -205,7 +205,7 @@ TITLE: OBL-REQ-DATA-002-O01
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)、[Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/persistence-routes.ts
 TEST_IDS: TEST-DATA-002-001, TEST-DATA-002-002
-STATEMENT: 原稿revisionは不変で、保存・復元は整合性を守る新RevisionとDB receiptで表す
+STATEMENT: [LINK: REQ-DATA-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-002
@@ -234,7 +234,7 @@ TITLE: OBL-REQ-DATA-003-O01
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
 TEST_IDS: TEST-DATA-003-001
-STATEMENT: project境界をすべての関連オブジェクト・階層・根拠・提案の参照と書込で保持する
+STATEMENT: [LINK: REQ-DATA-003, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-003
@@ -267,7 +267,7 @@ TITLE: OBL-REQ-DATA-004-O01
 DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)、[Update flow](../deployment/UPDATE-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/schema.ts
 TEST_IDS: TEST-DATA-004-001
-STATEMENT: 宣言的スキーマのfingerprintと物理差分を検証し、未承認のDB schema変更をアプリ更新で行わない
+STATEMENT: [LINK: REQ-DATA-004, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004
@@ -298,7 +298,7 @@ TITLE: OBL-REQ-AUTH-001-O01
 DESIGN_REFERENCE: [API AuthN/AuthZ](../architecture/API-AUTHN-AUTHZ.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-owner.ts
 TEST_IDS: TEST-AUTH-001-001
-STATEMENT: owner APIはDesktopの権威的Cookie SessionまたはiOSのOpaque ATを非cache検証し、issuer/resource・client・scope・owner（Bearer経路）と業務認可を照合する
+STATEMENT: [LINK: REQ-AUTH-001, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-001
@@ -337,7 +337,7 @@ TITLE: OBL-REQ-AUTH-002-O01
 DESIGN_REFERENCE: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/handlers/project-actions.ts
 TEST_IDS: TEST-AUTH-002-001
-STATEMENT: HTTP methodとpathだけでなくprincipal・project・object・revision・effectでfail-closed認可する
+STATEMENT: [LINK: REQ-AUTH-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-002
@@ -378,7 +378,7 @@ TITLE: OBL-REQ-AUTH-003-O01
 DESIGN_REFERENCE: [MCP OAuth](../architecture/MCP-OAUTH.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-mcp.ts; modules/mcp/src/http.ts
 TEST_IDS: TEST-AUTH-003-001, TEST-AUTH-003-002
-STATEMENT: MCP clientは割当projectとread/compute/proposeまで。承認/applyやowner私有操作を行えない
+STATEMENT: [LINK: REQ-AUTH-003, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-003
@@ -420,7 +420,7 @@ DESIGN_REFERENCE: [API AuthN/AuthZ](../architecture/API-AUTHN-AUTHZ.sdoc)、[Ini
 IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleSetup.tsx; packages/api/src/owner-setup.ts; deploy/ansible/owner-setup.yml
 SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/prepare-owner-activation.yml
 TEST_IDS: TEST-AUTH-004-001
-STATEMENT: Passkey-firstの初回owner登録は一回限りsetup資格、owner不在、認証ceremonyを満たす
+STATEMENT: [LINK: REQ-AUTH-004, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-004
@@ -462,7 +462,7 @@ DESIGN_REFERENCE: [Admin screen flow](../design/ADMIN-SCREEN-FLOW.sdoc)、[Route
 IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleEntry.tsx; packages/api/src/owner-security.ts; packages/http-contract/src/routes-auth.tsp
 SURFACE_IDENTIFIERS: httpOperation=GET /api/auth/codexia/owner-security/identity; httpOperation=POST /api/auth/codexia/owner-security/revoke-consent
 TEST_IDS: TEST-AUTH-005-001
-STATEMENT: `/console`管理、Passkey/session、OIDC設定はowner権限と再認証に拘束する
+STATEMENT: [LINK: REQ-AUTH-005, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-005
@@ -583,7 +583,7 @@ TITLE: OBL-REQ-API-001-O01
 DESIGN_REFERENCE: [API contract](../architecture/API-CONTRACT.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/server/handlers/platform.ts; packages/api/src/server/handlers/project.ts; packages/api/src/server/handlers/project-actions.ts; packages/api/src/server/handlers/auth.ts; packages/api/src/server/handlers/module-contribution.ts; packages/api/src/server/handlers/persistence.ts; packages/api/src/server/web-bridge.ts
 TEST_IDS: TEST-API-001-001
-STATEMENT: APIの入口、body/query、レスポンス、エラー、認可、競合、冪等性をmethod/path/Operationで特定する
+STATEMENT: [LINK: REQ-API-001, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-001
@@ -630,7 +630,7 @@ TITLE: OBL-REQ-API-002-O01
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)、[Interaction contract](../design/INTERACTION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/api-documents.ts
 TEST_IDS: TEST-API-002-001
-STATEMENT: 作者向けMutationでrequest identity・precondition・receiptを確認し、競合/応答不明を偽成功にしない
+STATEMENT: [LINK: REQ-API-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-002
@@ -665,7 +665,7 @@ TITLE: OBL-REQ-MCP-001-O01
 DESIGN_REFERENCE: [MCP-first](../architecture/MCP-FIRST.sdoc)、[Modules](../architecture/MODULES.sdoc)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/stdio.ts; modules/mcp/src/tools.ts
 TEST_IDS: TEST-MCPV-004-001; TEST-MCPV-004-002; TEST-MCPV-004-003
-STATEMENT: stdioとHTTPのMCPは同じCore action/effect境界に到達し、独立writerを持たない
+STATEMENT: [LINK: REQ-MCP-001, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -758,7 +758,7 @@ TITLE: OBL-REQ-MCP-002-O01
 DESIGN_REFERENCE: [MCP-first](../architecture/MCP-FIRST.sdoc)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/tools.ts; modules/mcp/src/tools/shared.ts
 TEST_IDS: TEST-MCP-CORE-001-001
-STATEMENT: 外部AIによる推論とCodexia内のCore編集を分離し、内部LLM API拡張を再開しない
+STATEMENT: [LINK: REQ-MCP-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-002
@@ -798,7 +798,7 @@ DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)、[iOS architecture]
 IMPLEMENTATION_IDENTIFIERS: app/src/launcher.tsx
 SURFACE_IDENTIFIERS: nativeIosView=LibraryView; nativeIosView=AccountScreen; nativeIosView=ProjectScreen; nativeIosView=ProductEditorScreen; nativeIosView=FixtureProjectView; nativeIosView=FixtureListView; nativeIosView=FixtureEditorDestination; nativeIosView=AuthoringView
 TEST_IDS: TEST-UI-001-001
-STATEMENT: 作者用Desktop React Webの正式対応はWindows Chromium（Chrome/Edge）に限定する。DesktopとiOS SwiftUIはUIを共有せず、共通のCore/API・Revision・保存/復旧契約を満たす。Mobile Web/PWA作者UIは対象外。旧Mobile撤去の受入条件および独立した公開reader/外部認証契約は維持する
+STATEMENT: [LINK: REQ-UI-001, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-001
@@ -839,7 +839,7 @@ TITLE: OBL-REQ-UI-002-O01
 DESIGN_REFERENCE: [Interaction contract](../design/INTERACTION-CONTRACT.sdoc)、[UX contract](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/application/persistence-save-protocol.ts
 TEST_IDS: TEST-UI-002-001
-STATEMENT: 未送信/保存中/DB確定/応答不明を区別し、下書きを黙って捨てない
+STATEMENT: [LINK: REQ-UI-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-002
@@ -876,7 +876,7 @@ TITLE: OBL-REQ-UI-003-O01
 DESIGN_REFERENCE: [Screen catalog](../design/SCREEN-CONTROL-CATALOG.sdoc)、[State Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/application/navigation.ts (parseApplicationLocation, applicationPath); app/src/persistence/PersistenceWorkspace.tsx (PersistenceWorkspace); app/src/shells/desktop/DesktopShell.tsx (DesktopShell)
 TEST_IDS: TEST-UI-003-001
-STATEMENT: 画面、操作、遷移、戻り先、エラー、principalを画面ID/CTRL IDで特定する
+STATEMENT: [LINK: REQ-UI-003, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-003
@@ -909,7 +909,7 @@ TITLE: OBL-REQ-UI-004-O01
 DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/editor/ManuscriptInput.tsx; app/src/editor/cm/compositionGuard.ts
 TEST_IDS: TEST-UI-004-001
-STATEMENT: IME、選択、focus、編集中の遅延・画面移動でも原稿と復旧可能性を保持する
+STATEMENT: [LINK: REQ-UI-004, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-004
@@ -940,7 +940,7 @@ TITLE: OBL-REQ-UI-005-O01
 DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/workspace/Workspace.tsx
 TEST_IDS: TEST-UI-005-001
-STATEMENT: 適用可能なWCAG 2.2 A/AA、keyboard、reflow等の受入義務を満たす
+STATEMENT: [LINK: REQ-UI-005, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-005
@@ -1059,7 +1059,7 @@ DESIGN_REFERENCE: [Deployment](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[Syste
 IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; OpenTofu/HCL (design target)
 SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareRoute.origin:/api*; iacResource=cloudflareRoute.origin:/health*; iacResource=cloudflareRoute.origin:/mcp*; iacResource=cloudflareRoute.origin:/.well-known/*; iacResource=cloudflareAccess.probe:/api/version; iacResource=cloudflareAccess.probe:/desktop/update-identity.json; iacResource=cloudflareAccess.protocol:/mcp; iacResource=cloudflareAccess.protocol:/.well-known/oauth-protected-resource/api; iacResource=cloudflareAccess.protocol:/.well-known/oauth-authorization-server/api/auth; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/authorize; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/token; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/introspect; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/revoke; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent-context; iacResource=cloudflareAccess.protocol:/api/auth/codexia/auth-methods; iacResource=cloudflareAccess.protocol:/api/auth/get-session; iacResource=cloudflareAccess.protocol:/api/auth/passkey/generate-authenticate-options; iacResource=cloudflareAccess.protocol:/api/auth/passkey/verify-authentication; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/social; iacResource=cloudflareAccess.protocol:/api/auth/callback/workspace-oidc; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/sso; iacResource=cloudflareAccess.protocol:/api/auth/sso/callback/codexia-owner-oidc; iacResource=cloudflareAccess.protocol:/oauth/login; iacResource=cloudflareAccess.protocol:/oauth/consent; iacResource=cloudflareAccess.protocol:/oauth/assets/*
 TEST_IDS: TEST-EXT-001-001
-STATEMENT: Edgeの静的UI配信とAPI/Tunnelのルーティングを分け、AccessをCore認可の代わりにしない
+STATEMENT: [LINK: REQ-EXT-001, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-EXT-001
@@ -1104,7 +1104,7 @@ TITLE: OBL-REQ-EXT-002-O01
 DESIGN_REFERENCE: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[External interfaces](../architecture/EXTERNAL-INTERFACES.sdoc)、[スタンドアロンMCPのOAuth契約](../architecture/MCP-OAUTH.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/contracts/src/oauth-metadata.ts; packages/api/src/better-auth.ts; packages/api/src/better-auth/oauth-provider.ts; packages/api/src/better-auth/client-registry.ts; modules/mcp/src/http.ts
 TEST_IDS: TEST-EXT-002-001
-STATEMENT: OAuth/OIDC、MCP、公開readerの外部境界はscope/audience/公開範囲を個別に検証する
+STATEMENT: [LINK: REQ-EXT-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-EXT-002
@@ -1265,7 +1265,7 @@ DESIGN_REFERENCE: [Update flow](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../ver
 IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; .github/workflows/backend-release.yml; scripts/deployment/lifecycle/fixture.mjs
 SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareAccess.protocol:/mcp; ansibleSource=deploy/ansible/deploy-lifecycle-fixture.yml; ansibleSource=deploy/ansible/deploy-prepare.yml; ansibleSource=deploy/ansible/deploy-transaction.yml; ansibleSource=deploy/ansible/deploy.yml; ansibleSource=deploy/ansible/verify-deploy-base-runtime.yml
 TEST_IDS: TEST-OPS-002-001
-STATEMENT: 更新はexact-source検証、互換性、snapshot保全、失敗時停止/rollback規則を守る。R8はVMローカル優先、将来Actionsも同じ配備処理を起動する。
+STATEMENT: [LINK: REQ-OPS-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-002
@@ -1360,7 +1360,7 @@ DESIGN_REFERENCE: [Backup console](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor (BKC-001〜007)
 SURFACE_IDENTIFIERS: routeId=GET /api/console/backups/status; routeId=GET /api/console/backups/config; routeId=PUT /api/console/backups/config/draft; routeId=POST /api/console/backups/config/probes; routeId=GET /api/console/backups/config/probes/{probeId}; routeId=POST /api/console/backups/config/activate; routeId=POST /api/console/backups/config/disable
 TEST_IDS: TEST-OPS-004-001
-STATEMENT: ownerは管理コンソールからS3互換バックアップ先のdraft/検証/有効化/停止を操作できる。資格情報write-only、revisionとfresh再認証、operator保護のlocal staging/age鍵の非変更を保証する
+STATEMENT: [LINK: REQ-OPS-004, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-004
@@ -1406,7 +1406,7 @@ DESIGN_REFERENCE: [Backup console](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor; deploy/backup/backup.sh (BKC-008〜010)
 SURFACE_IDENTIFIERS: routeId=POST /api/console/backups/runs; routeId=GET /api/console/backups/runs; routeId=GET /api/console/backups/runs/{runId}; routeId=GET /api/console/backups/recovery
 TEST_IDS: TEST-OPS-005-001
-STATEMENT: ownerが手動保全を要求してrun/暗号文/独立復旧証拠を区別して確認でき、実副作用は既存host lock/backup.shと保護されたexecutorだけが実施。本番復元・遠隔削除をWebから禁止する
+STATEMENT: [LINK: REQ-OPS-005, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-005
@@ -1448,7 +1448,7 @@ TITLE: OBL-REQ-QUAL-001-O01
 DESIGN_REFERENCE: [Test architecture](../verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)
 IMPLEMENTATION_IDENTIFIERS: scripts/ci/impact/contract.mjs; .github/workflows/verify.yml
 TEST_IDS: TEST-QUAL-001-001
-STATEMENT: テストは契約の正常/異常/境界と実DB/API/UI/hostを分け、モックでは境界統合を証明しない
+STATEMENT: [LINK: REQ-QUAL-001, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-QUAL-001
@@ -1481,7 +1481,7 @@ DESIGN_REFERENCE: [CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: .github/workflows/verify.yml; scripts/ci/impact/plan.mjs
 SURFACE_IDENTIFIERS: ciWorkflow=.github/workflows/verify.yml
 TEST_IDS: TEST-QUAL-002-001
-STATEMENT: CIは選択タスク、exact-source、成果物IDと必須gateを証明し、未実行/欠落をPASSとしない
+STATEMENT: [LINK: REQ-QUAL-002, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-QUAL-002
@@ -1510,7 +1510,7 @@ UID: OBL-REQ-QUAL-003-O01
 TITLE: OBL-REQ-QUAL-003-O01
 DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)、[Performance](../performance/PERFORMANCE-MEASUREMENT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: UNMAPPED (candidate source file not identified)
-STATEMENT: INP p75、CLS p75の品質目安に加え、原稿入力・保存・復旧の別々の実測で評価する
+STATEMENT: [LINK: REQ-QUAL-003, 親要求] の成立を、登録された検証ケースで確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-QUAL-003

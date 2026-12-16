@@ -142,7 +142,7 @@ MID: e70d3d67b3c6660455acca6c6781c422
 STATEMENT: >>>
 全IFについて最低限、ID、sender、receiver、protocol/version、入口FQDN/route、認証主体/秘密の供給先、request/response Schemaまたは交換形式、timeout/retry/idempotency、正常結果、失敗/遮断/回復、データ分類/保管・廃棄、ログ/監視、owner、実装/設定パス、テストID/実行証拠、現行/目標/廃止を記録する。
 
-全外部IFのendpointと交換payload・roleの**網羅照合は未実施**。接続設定を列挙しただけでVERIFIEDとしない。追加の外部サービス/SDKや管理プロトコルは採用済み要求への対応を先に記録する。
+外部IFの適合判定ではendpoint・交換payload・roleを照合する。接続設定を列挙しただけでVERIFIEDとしない。追加の外部サービス/SDKや管理プロトコルは採用済み要求への対応を先に記録する。
 <<<
 
 [[/SECTION]]
@@ -155,7 +155,7 @@ TITLE: ツール導入の前提
 [TEXT]
 MID: 68db37d38b658c444307d4df2ff8dd18
 STATEMENT: >>>
-**採用済み目標:** [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain]、[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP platform]、[LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP v2]、[LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, Tooling acceptance]。外部IFは実際のプロトコルに適したschema/宣言を維持し、TypeSpec/OpenAPIをMCPやCloudflare edge契約の第二正本として強制しない。LikeC4は構成図、Threagileは脅威リスク、既存Mermaidは画面/状態遷移を所有する。上記のEXT-EDGE-002に記したFastifyは**継続採用する実行基盤**。TypeSpec/OpenAPIと明示的Fastifyルートへの移行は未実装。各ツールは未導入・未検証であり、仕様上の主体・権限・管理経路を変更しない。
+**採用済み目標:** [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain]、[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP platform]、[LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP v2]、[LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, Tooling acceptance]。外部IFは実際のプロトコルに適したschema/宣言を維持し、TypeSpec/OpenAPIをMCPやCloudflare edge契約の第二正本として強制しない。LikeC4は構成図、Threagileは脅威リスク、既存Mermaidは画面/状態遷移を所有する。上記のEXT-EDGE-002に記したFastifyは**継続採用する実行基盤**。TypeSpec/OpenAPIと明示的なFastifyルートを採用する。ツール選定によって、仕様上の主体・権限・管理経路を変更しない。
 <<<
 
 [[/SECTION]]
