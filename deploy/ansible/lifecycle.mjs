@@ -138,19 +138,24 @@ function command(
       let stdout = '',
         stderr = '';
       let timedOut = false;
-      const deadline = setTimeout(() => {
-        timedOut = true;
-        kill('SIGKILL');
-      }, timeout);
+      const deadline =
+        timeout === null
+          ? null
+          : setTimeout(() => {
+              timedOut = true;
+              kill('SIGKILL');
+            }, timeout);
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', part => {
+        if (stdout.length > 8 * 1024 * 1024) return;
         stdout += part;
-        if (stdout.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
+        if (timeout !== null && stdout.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
       });
       child.stderr.on('data', part => {
+        if (stderr.length > 8 * 1024 * 1024) return;
         stderr += part;
-        if (stderr.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
+        if (timeout !== null && stderr.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
       });
       child.on('error', () => {});
       child.on('close', rc => {
@@ -176,10 +181,18 @@ async function checked(program, args, options = {}) {
 }
 const sys = (...args) => checked('systemctl', args);
 const pod = (...args) => checked('podman', args);
-const gate = (...args) => checked('sudo', ['-n', gateTool, ...args]);
-// Retain the host lock through an in-flight attach mutation when the lifecycle process is interrupted.
-const attachSystemctl = (...args) => checked('systemctl', args, { inheritLock: true });
-const attachGate = (...args) => checked('sudo', ['-n', gateTool, ...args], { inheritLock: true });
+// Do not terminate the systemctl waiter before systemd resolves its job. The
+// service units own their start/stop deadlines. sudo may close FD 9, so a fixed
+// unprivileged waiter retains it until the privileged gate helper exits.
+const mutateSystemctl = (...args) => checked('systemctl', args, { inheritLock: true, processGroup: true, timeout: null });
+const gate = verb =>
+  verb === 'status'
+    ? checked('sudo', ['-n', gateTool, verb])
+    : checked('/bin/sh', ['-c', '"$@"; exit "$?"', 'codexia-gate', 'sudo', '-n', gateTool, verb], {
+        inheritLock: true,
+        processGroup: true,
+        timeout: null,
+      });
 const health = async () => {
   // Preserve the exact host loopback/timeout proof while moving its control
   // flow into the native transaction authority.
@@ -331,7 +344,7 @@ async function parkPriorQuadlet(priorImage) {
   requireState(only(read(snapshot), 'Image') === priorImage, 'Held prior Quadlet image differs from the journal');
   if (!exists(active) || !fs.readFileSync(active).equals(fs.readFileSync(snapshot))) {
     install(snapshot, active);
-    await sys('--user', 'daemon-reload');
+    await mutateSystemctl('--user', 'daemon-reload');
   }
   requireState(
     !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
@@ -367,11 +380,9 @@ async function recover({ backupOnly = false } = {}) {
     console.log('CLEANED_COMMITTED_TRANSACTION');
     return;
   }
-  const recoveryGate = v.backupAttach ? attachGate : gate;
-  const recoverySystemctl = v.backupAttach ? attachSystemctl : sys;
-  await recoveryGate('close');
+  await gate('close');
   requireState((await gate('status')) === 'closed', 'Could not fence publication for recovery');
-  const loaded = await stopLoadedAPI(recoverySystemctl);
+  const loaded = await stopLoadedAPI(mutateSystemctl);
   // An approved DDL plan may already be applied, and restoring the prior Quadlet is not a database restore. The prior
   // image is restarted only when the database proves it still carries the prior release (nothing was applied);
   // otherwise publication stays closed, the API stopped and the journal retained for an explicit restore.
@@ -423,9 +434,9 @@ async function recover({ backupOnly = false } = {}) {
   }
   if (v.hadUnit) {
     if (!v.backupAttach) install(path.join(state, 'rollback-api.container'), active);
-    await recoverySystemctl('--user', 'daemon-reload');
-    await recoverySystemctl('--user', 'reset-failed', 'codexia-api.service');
-    await recoverySystemctl('--user', 'start', 'codexia-api.service');
+    await mutateSystemctl('--user', 'daemon-reload');
+    await mutateSystemctl('--user', 'reset-failed', 'codexia-api.service');
+    await mutateSystemctl('--user', 'start', 'codexia-api.service');
     // One Podman snapshot proves health and image identity at the same instant.
     const [healthState, image] = (await pod('inspect', '--format', '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api')).split(' ');
     requireState(healthState === 'healthy', 'Prior API did not recover from interrupted deployment');
@@ -439,7 +450,7 @@ async function recover({ backupOnly = false } = {}) {
       );
       remove(link);
     }
-    await sys('--user', 'daemon-reload');
+    await mutateSystemctl('--user', 'daemon-reload');
   }
   if (!v.backupAttach) {
     if (v.releasePresent) install(path.join(state, 'rollback-release.json'), release);
@@ -457,7 +468,7 @@ async function recover({ backupOnly = false } = {}) {
     }
     if (v.gateWasOpen) {
       if (v.backupAttach) await sys('is-active', '--quiet', 'codexia-cloudflared.service');
-      await recoveryGate('open');
+      await gate('open');
       requireState((await gate('status')) === 'open', 'Recovered publication gate did not reopen');
     } else if (v.gateHeldForActivation || v.backupAttach) {
       requireState((await gate('status')) === 'closed', 'Recovery unexpectedly opened publication');
@@ -559,14 +570,14 @@ async function attachBackup(image) {
     backupAttachStaging,
   );
   try {
-    await attachGate('close');
+    await gate('close');
     requireState((await gate('status')) === 'closed', 'Could not fence publication for backup attachment');
     installDropin();
-    await attachSystemctl('--user', 'daemon-reload');
-    await attachSystemctl('--user', 'restart', 'codexia-api.service');
+    await mutateSystemctl('--user', 'daemon-reload');
+    await mutateSystemctl('--user', 'restart', 'codexia-api.service');
     requireState(await attached(), 'Restarted API did not load backup settings');
     await confirmAPI();
-    if (gateState === 'open') await attachGate('open');
+    if (gateState === 'open') await gate('open');
     requireState((await gate('status')) === gateState, 'Could not restore publication after backup attachment');
   } catch (error) {
     try {
@@ -911,13 +922,13 @@ async function restorePrevious(s) {
     return false;
   }
   if (s.hadUnit || exists(active))
-    await tryStep(() => s.checkpoint.measure('rollback_stop', () => sys('--user', 'stop', 'codexia-api.service')));
+    await tryStep(() => s.checkpoint.measure('rollback_stop', () => mutateSystemctl('--user', 'stop', 'codexia-api.service')));
   if (s.hadUnit) {
     await tryStep(async () => {
       await s.checkpoint.measure('rollback_install', () => install(path.join(state, 'rollback-api.container'), active));
-      await s.checkpoint.measure('rollback_reload', () => sys('--user', 'daemon-reload'));
-      await s.checkpoint.measure('rollback_reset_failed', () => sys('--user', 'reset-failed', 'codexia-api.service'));
-      await s.checkpoint.measure('rollback_start', () => sys('--user', 'start', 'codexia-api.service'));
+      await s.checkpoint.measure('rollback_reload', () => mutateSystemctl('--user', 'daemon-reload'));
+      await s.checkpoint.measure('rollback_reset_failed', () => mutateSystemctl('--user', 'reset-failed', 'codexia-api.service'));
+      await s.checkpoint.measure('rollback_start', () => mutateSystemctl('--user', 'start', 'codexia-api.service'));
       const restored = await s.checkpoint.measure('rollback_inspect', () =>
         pod('inspect', '--format', '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api'),
       );
@@ -928,7 +939,7 @@ async function restorePrevious(s) {
     await tryStep(async () => {
       remove(active);
       if (s.apiLinkCreated) remove(link);
-      await sys('--user', 'daemon-reload');
+      await mutateSystemctl('--user', 'daemon-reload');
     });
   }
   if (!failed) {
@@ -1192,7 +1203,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   };
   if (unchanged) {
     installLink();
-    if (apiLinkCreated) await sys('--user', 'daemon-reload');
+    if (apiLinkCreated) await mutateSystemctl('--user', 'daemon-reload');
     // Both proofs are independent and read-only under the existing host lock.
     // Do not serialize a systemd round trip ahead of the Podman health proof.
     const [service, healthy] = await Promise.all([
@@ -1272,7 +1283,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   try {
     await gate('close');
     installLink();
-    if (hadUnit) await checkpoint.measure('quiesce_stop', () => sys('--user', 'stop', 'codexia-api.service'));
+    if (hadUnit) await checkpoint.measure('quiesce_stop', () => mutateSystemctl('--user', 'stop', 'codexia-api.service'));
   } catch {
     throw Error('Could not close publication or stop API; transaction retained for recovery');
   }
@@ -1285,7 +1296,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       await gate('close').catch(() => {
         closed = false;
       });
-      await sys('--user', 'stop', 'codexia-api.service').catch(() => {
+      await mutateSystemctl('--user', 'stop', 'codexia-api.service').catch(() => {
         closed = false;
       });
       const [gateNow, activeNow] = await Promise.all([
@@ -1398,9 +1409,9 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   try {
     await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit, active));
-    await checkpoint.measure('candidate_reload', () => sys('--user', 'daemon-reload'));
-    if (held) await sys('--user', 'reset-failed', 'codexia-api.service');
-    await checkpoint.measure('candidate_start', () => sys('--user', 'start', 'codexia-api.service'));
+    await checkpoint.measure('candidate_reload', () => mutateSystemctl('--user', 'daemon-reload'));
+    if (held) await mutateSystemctl('--user', 'reset-failed', 'codexia-api.service');
+    await checkpoint.measure('candidate_start', () => mutateSystemctl('--user', 'start', 'codexia-api.service'));
   } catch {
     return fail('Candidate API failed to start');
   }
