@@ -715,6 +715,8 @@ export interface PersistenceReader {
 export interface PersistenceTransaction extends PersistenceReader {
   /** Lock and fence a project revision before applying a snapshot-bound mutation. */
   assertProjectVersion(projectId: ProjectId, expectedVersion?: number): Promise<void>;
+  /** Return candidates for Core's exact approval and replay checks under the project writer lock. */
+  listProposalApplicationCandidates(projectId: ProjectId, moduleId: string, operationId: string): Promise<readonly ModuleRecord[]>;
   /** Write pending content versions inside the transaction before creating a durable receipt. */
   finalizeProjectVersions(projectId?: ProjectId): Promise<void>;
   updateProject(command: UpdateProjectCommand): Promise<Project>;
