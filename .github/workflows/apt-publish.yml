@@ -6,13 +6,6 @@ on:
       release_version:
         required: true
         type: string
-    secrets:
-      CLOUDFLARE_API_TOKEN:
-        required: true
-      APT_SIGNING_PRIVATE_KEY:
-        required: true
-      APT_SIGNING_PASSPHRASE:
-        required: false
   workflow_dispatch:
     inputs:
       release_version:
@@ -35,8 +28,11 @@ jobs:
       APT_BASE_URL: ${{ vars.APT_BASE_URL }}
       APT_R2_BUCKET: ${{ vars.APT_R2_BUCKET }}
       APT_R2_ACCOUNT_ID: ${{ vars.APT_R2_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.APT_R2_ACCOUNT_ID }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.APT_R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.APT_R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       APT_SIGNING_PRIVATE_KEY: ${{ secrets.APT_SIGNING_PRIVATE_KEY }}
       APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
       GH_TOKEN: ${{ github.token }}
@@ -53,7 +49,7 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$APT_BASE_URL" =~ ^https://[^/]+$ ]] || { echo "APT_BASE_URL は末尾スラッシュなしのHTTPSオリジンのみ"; exit 1; }
-          [[ -n "$APT_R2_BUCKET" && "$APT_R2_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ && -n "$CLOUDFLARE_API_TOKEN" && -n "$APT_SIGNING_PRIVATE_KEY" ]] || { echo "Variable/Secretが不足"; exit 1; }
+          [[ -n "$APT_R2_BUCKET" && "$APT_R2_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ && -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" && -n "$APT_SIGNING_PRIVATE_KEY" ]] || { echo "Variable/Secretが不足"; exit 1; }
           echo "APT_BASE_URL=${APT_BASE_URL%/}" >> "$GITHUB_ENV"
           identity="$(node scripts/deployment/package/apt-identity.mjs)"
           read -r APT_PACKAGE APT_ARCH APT_SUITE APT_COMPONENT APT_PREFIX <<< "$identity"
@@ -109,17 +105,21 @@ jobs:
       - name: Upload to R2 (immutable objects, verify, then indexes, InRelease last)
         run: |
           set -euo pipefail
-          corepack pnpm --filter codexia-frontend-edge install --frozen-lockfile --ignore-scripts
           cd "$RUNNER_TEMP/repo"
-          put() { corepack pnpm --dir "$GITHUB_WORKSPACE/edge/frontend" exec wrangler r2 object put "$APT_R2_BUCKET/$APT_PREFIX/$1" --file "$PWD/$1" --remote; }
+          # Bucket-scoped object credentials authenticate with S3 SigV4, not the Cloudflare REST API.
+          s3() { aws --no-cli-pager --endpoint-url "https://$APT_R2_ACCOUNT_ID.r2.cloudflarestorage.com" s3api "$@"; }
+          put() {
+            file="$1"; shift
+            s3 put-object --bucket "$APT_R2_BUCKET" --key "$APT_PREFIX/$file" --body "$file" "$@" >/dev/null
+          }
           # 不変領域（pool/by-hash）: 既存があれば同一バイト列であることを確認し、不一致は停止。無ければ配置する。
           find pool dists -type f \( -path '*by-hash*' -o -path 'pool/*' \) | sort > "$RUNNER_TEMP/immutable"
           # 判定はR2の実オブジェクトに対して行う（公開URLのキャッシュ状態は使わない）。
-          wr() { corepack pnpm --dir "$GITHUB_WORKSPACE/edge/frontend" exec wrangler "$@"; }
           while read -r f; do
-            if log="$(wr r2 object get "$APT_R2_BUCKET/$APT_PREFIX/$f" --file "$RUNNER_TEMP/remote" --remote 2>&1)"; then
+            if log="$(s3 get-object --bucket "$APT_R2_BUCKET" --key "$APT_PREFIX/$f" "$RUNNER_TEMP/remote" 2>&1)"; then
               cmp -s "$RUNNER_TEMP/remote" "$f" || { echo "R2上の$fが異なるバイト列: 上書き拒否"; exit 1; }
-            elif grep -qiE 'does not exist|NoSuchKey' <<< "$log"; then put "$f"
+            elif grep -Fq '(NoSuchKey) when calling the GetObject operation' <<< "$log"; then
+              put "$f" --if-none-match '*'
             else echo "$f: R2の存在確認に失敗"; echo "$log"; exit 1; fi
           done < "$RUNNER_TEMP/immutable"
           # InRelease公開前に、公開HTTPSから全不変オブジェクトを取得してdigestを照合する（配信可能性の確認）。
