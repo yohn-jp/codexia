@@ -1,7 +1,6 @@
 // Read-only CI observability. Neither a verification gate nor release authority.
 
 import { normalizeVerificationJobName } from '../evidence/job-name.mjs';
-import { VERIFICATION_LEAF_JOBS } from '../impact/contract.mjs';
 import { seconds, summarizeCiTiming } from './timing.mjs';
 
 const stamp = input => {
@@ -14,6 +13,24 @@ const currentAttempt = (run, job) =>
   (job.run_attempt === undefined || Number(job.run_attempt) === Number(run.run_attempt)) &&
   (Number(run.run_attempt) <= 1 || stamp(job.started_at) >= stamp(run.run_started_at));
 const current = (run, job) => job.conclusion !== 'skipped' && currentAttempt(run, job);
+const observedRunner = job =>
+  !['queued', 'waiting', 'pending', 'requested'].includes(job.status) &&
+  (!Object.hasOwn(job, 'runner_id') || (Number.isSafeInteger(job.runner_id) && job.runner_id > 0));
+
+export const VERIFY_WORKFLOW_FILES = ['verify.yml', 'verify-profile.yml', 'full-model-oci-acceptance.yml'];
+
+export function verifyWorkflowRevision(run) {
+  if (typeof run.path !== 'string' || run.path.split('@')[0] !== '.github/workflows/verify.yml') return null;
+  const local = VERIFY_WORKFLOW_FILES.slice(1).map(file => `yohn-jp/codexia/.github/workflows/${file}`);
+  const refs = (Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [])
+    .filter(workflow => typeof workflow?.path === 'string' && local.includes(workflow.path.split('@')[0]))
+    .map(workflow => workflow.sha);
+  const valid = sha => typeof sha === 'string' && /^[a-f0-9]{40}$/u.test(sha);
+  if (refs.length && (!refs.every(valid) || new Set(refs).size !== 1)) return null;
+  if (run.event === 'pull_request') return refs[0] ?? null;
+  if (!['push', 'merge_group', 'workflow_dispatch'].includes(run.event) || !valid(run.head_sha)) return null;
+  return !refs.length || refs[0] === run.head_sha ? run.head_sha : null;
+}
 
 export function validateVerifyGraph(graph) {
   if (
@@ -45,8 +62,17 @@ export function nameMatches(template, name) {
 export function blockingChain(run, jobs, workflowGraph) {
   try {
     const graph = validateVerifyGraph(workflowGraph);
+    const model = graph.find(spec => spec.id === 'full_model_oci' && spec.template.includes(' / '));
+    if (model && graph.find(spec => spec.id === 'certification').needs.includes(model.id)) {
+      const label = model.template.split(' / ')[0];
+      const outcomes = jobs.filter(job => job.name === model.template || job.name === label);
+      const [outcome] = outcomes;
+      if (outcomes.length !== 1 || !(outcome.conclusion === 'skipped' || outcome.name === model.template)) {
+        return { names: [], verified: false, reason: 'Full-model OCI の実行結果を依存関係に照合できません' };
+      }
+    }
     const nodes = jobs
-      .filter(job => current(run, job) && stamp(job.completed_at) !== null)
+      .filter(job => current(run, job) && observedRunner(job) && stamp(job.completed_at) !== null)
       .map(job => {
         const matched = graph.filter(spec => nameMatches(spec.template, job.name));
         return { job, spec: matched.length === 1 ? matched[0] : null };
@@ -67,6 +93,7 @@ export function blockingChain(run, jobs, workflowGraph) {
       const parents = mapped.filter(
         p =>
           (at.spec.needs.includes(p.spec.id) || at.spec.needs.includes(p.spec.family)) &&
+          stamp(at.job.started_at) !== null &&
           stamp(p.job.completed_at) <= stamp(at.job.started_at),
       );
       if (!parents.length) return { names: [], verified: false, reason: '前のジョブの終了時刻が不明です' };
@@ -85,7 +112,7 @@ export function blockingChain(run, jobs, workflowGraph) {
 }
 
 // Attribute the observed certification tail, not a counterfactual speedup.
-export function diagnoseVerifyBottleneck(run, jobs, chain) {
+export function diagnoseVerifyBottleneck(run, jobs, chain, workflowGraph) {
   const unavailable = reason => ({ available: false, reason });
   if (
     run.name !== 'Verify Codexia' ||
@@ -109,13 +136,16 @@ export function diagnoseVerifyBottleneck(run, jobs, chain) {
   )
     return unavailable('認定時刻または末端ジョブの時刻を確認できません');
 
-  // Only jobs eligible to gate certification may compete for the last leaf.
+  // Use the same projected DAG, including a selected Full-model OCI child.
+  const needs = workflowGraph.find(job => job.id === 'certification').needs;
+  const eligible = workflowGraph.filter(job => needs.includes(job.id) || needs.includes(job.family));
   const candidates = jobs
     .filter(
       job =>
         current(run, job) &&
+        observedRunner(job) &&
         job.name !== 'certification' &&
-        VERIFICATION_LEAF_JOBS.includes(job.name) &&
+        eligible.some(spec => nameMatches(spec.template, job.name)) &&
         job.conclusion === 'success' &&
         stamp(job.completed_at) !== null &&
         stamp(job.completed_at) <= stamp(certification.started_at),
@@ -161,8 +191,8 @@ function phase(name) {
 export function observeRun(run, jobs, workflowGraph) {
   const relevant = jobs.filter(job => current(run, job));
   const visibleJobs = jobs.filter(job => currentAttempt(run, job));
-  const timing = summarizeCiTiming(run, jobs);
   const chain = run.name === 'Verify Codexia' ? blockingChain(run, jobs, workflowGraph) : null;
+  const timing = summarizeCiTiming(run, jobs, chain);
   const path = new Set(chain?.names ?? []);
   const observedJobs = visibleJobs.map(job => ({
     id: job.id,
@@ -227,7 +257,7 @@ export function observeRun(run, jobs, workflowGraph) {
       comparable: run.status === 'completed' && run.run_attempt === 1 && timing.carriedJobCount === 0,
     },
     chain,
-    bottleneck: run.name === 'Verify Codexia' ? diagnoseVerifyBottleneck(run, jobs, chain) : null,
+    bottleneck: run.name === 'Verify Codexia' ? diagnoseVerifyBottleneck(run, jobs, chain, workflowGraph) : null,
     jobs: observedJobs,
   };
 }

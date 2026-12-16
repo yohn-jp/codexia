@@ -1,15 +1,12 @@
 // Observational timing only; no certification or release authority.
 
-import { normalizeVerificationJobName } from '../evidence/job-name.mjs';
-import { VERIFICATION_LEAF_JOBS } from '../impact/contract.mjs';
-
 export function seconds(start, end) {
   const first = Date.parse(start ?? '');
   const last = Date.parse(end ?? '');
   return Number.isFinite(first) && Number.isFinite(last) && last >= first ? (last - first) / 1000 : null;
 }
 
-export function summarizeCiTiming(run, jobs) {
+export function summarizeCiTiming(run, jobs, chain) {
   // Attempt-specific REST inventories can still contain carried-over executions.
   const attemptStartedAt = run.run_attempt > 1 ? run.run_started_at : run.created_at;
   const boundary = Date.parse(attemptStartedAt ?? '');
@@ -40,15 +37,6 @@ export function summarizeCiTiming(run, jobs) {
   const observedElapsedSeconds = completed.length ? Math.max(...completed) : null;
   const gate = current.find(job => job.name === 'certification');
   const certificationElapsedSeconds = gate ? seconds(attemptStartedAt, gate.completed_at) : null;
-  // A supplemental workflow call is not a dependency of Verify certification.
-  const leaf = current
-    .filter(
-      job =>
-        VERIFICATION_LEAF_JOBS.includes(normalizeVerificationJobName(job.name)) &&
-        seconds(attemptStartedAt, job.completed_at) !== null &&
-        (!gate || seconds(job.completed_at, gate.started_at) !== null),
-    )
-    .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at))[0];
   return {
     attemptStartedAt,
     wallClockSeconds: complete && durations.every(value => value !== null) ? observedElapsedSeconds : null,
@@ -66,9 +54,10 @@ export function summarizeCiTiming(run, jobs) {
     skippedJobCount: skipped.length,
     carriedJobCount: carried.length,
     certificationElapsedSeconds,
-    criticalPath: run.name === 'Verify Codexia' && gate && leaf ? `${leaf.name} -> certification` : null,
-    criticalPathNote:
-      'Last current-attempt canonical leaf completed before certification starts, not a calculated dependency chain. Supplemental calls are excluded from the certification path but included in workflow elapsed and runner time.',
+    criticalPath: chain?.verified && chain.names.length >= 2 ? chain.names.slice(-2).join(' -> ') : null,
+    criticalPathNote: chain?.verified
+      ? 'Observed last prerequisite of successful certification from the workflow DAG.'
+      : (chain?.reason ?? 'No verified workflow DAG for this run.'),
     attemptMeasurementNote:
       'Queued/waiting and completed jobs without an assigned runner, skipped jobs and carried execution from earlier attempts are excluded from runner/queue totals. Queue time is measured only after a job starts. Missing or inconsistent times are not complete evidence. Runner duration is elapsed execution, not billed minutes.',
   };
