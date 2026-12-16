@@ -7,7 +7,7 @@
 ## 必要なもの
 
 - Ubuntu 26.04 amd64の専用VMと、独立確認済みSSH host keyを用いて接続できるsudo権限の運用者アカウント。
-- [APT配布の正本](../../../docs/deployment/APT-DISTRIBUTION.sdoc)に従ったCodexia用の署名済みAPT配布元。初回だけ署名鍵の指紋を別の信頼済み正本と照合して`signed-by`付きAPTソースを登録します。
+- [APT配布の正本](../../../docs/deployment/APT-DISTRIBUTION.sdoc)に従ったCodexia用の署名済みAPT配布元。
 - 公開HTTPS origin、SSH管理用hostname、Owner本人が確認したage公開受信者鍵。
 
 Bootstrapは導入済み版が固定する署名済みの既定セットを使います。パッケージの署名とは別に製品配備Manifestとrepository identityを検証し、実行主体のservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。
@@ -16,17 +16,14 @@ Bootstrapは導入済み版が固定する署名済みの既定セットを使�
 
 署名済みAPT索引から対象パッケージを検証・取得できることが前提です。確認できない場合は停止し、GitHub Releaseの手動ダウンロードや未署名の導入で代用しません。
 
-独立に認証した公開鍵を `/usr/share/keyrings/codexia-archive-keyring.gpg` に置き、APTソースへ以下の行を一度だけ登録します。URLの実値はActions Variable `APT_BASE_URL` が決め、Gitのカノンには固定しません。鍵を同じ配布URLから取得するだけでは信頼は成立しません。指紋が一致しない場合は停止します。
-
-```text
-deb [arch=amd64 signed-by=/usr/share/keyrings/codexia-archive-keyring.gpg] <APT_BASE_URL>/codexia resolute main
-```
-
-配布元の初回登録後、Bootstrapの導入と更新は次の**変わらないコマンド**です。Release tag・版番号・`.deb`のファイル名は不要です。
+初回は公式 `main` の設定ファイルを登録してからインストールします。以前の手順で `/etc/apt/sources.list.d/codexia.list` を作ったVMでは、APT設定の重複を避けるため、旧エントリを先に無効にしてください。
 
 ```bash
-sudo apt update && sudo apt install -y codexia-bootstrap
+sudo curl -fsSL https://raw.githubusercontent.com/yohn-jp/codexia/main/deploy/apt/codexia.sources -o /etc/apt/sources.list.d/codexia.sources &&
+sudo apt update -o APT::Update::Error-Mode=any && sudo apt install -y codexia-bootstrap
 ```
+
+2回目以降は設定ファイルの取得は不要です。Release tag・版番号・`.deb`のファイル名は指定しません。
 
 APTの署名検証が成功しても、同梱の製品配備Manifestの検証、Cloudflare承認、R4〜R6は別です。別途、運用者が次を実行します。
 
