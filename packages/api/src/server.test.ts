@@ -2541,7 +2541,9 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(limitedSession.status, 403, 'the owner session probe is unavailable to MCP credentials');
     assert.equal(((await limitedSession.json()) as { code: string }).code, 'AUTHOR_SESSION_REQUIRED');
 
-    const actionList = await send('/api/projects/project-1/actions', readToken);
+    const actionList = await send('/api/projects/project-1/actions', readToken, {
+      headers: { Authorization: `bEaReR ${readToken}` },
+    });
     assert.equal(actionList.status, 200);
     const actions = ((await actionList.json()) as { actions: Array<{ id: string; effect: string }> }).actions;
     assert.ok(actions.some(action => action.effect === 'read'));
