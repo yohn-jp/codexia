@@ -16,7 +16,7 @@ STATEMENT: >>>
 
 [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] はVM上のBootstrap本体・R4〜R6・権限・host lock・復旧を所有し、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] はexact-source認定と公開権限を所有する。本書はそれらの処理を再実装しない。製品配備Manifest（deployment-vX.Y.Z）の認定と署名検証はBootstrapの別の信頼境界であり、APTの署名だけで製品を配備してはならない。
 
-**目的:** 空のUbuntu 26.04 amd64 VMから、初回の信頼設定後はバージョンを指定せず `sudo apt update && sudo apt install -y codexia-bootstrap` を使えること。製品ごとの同一APTドメインを再利用できる構造とし、GitHub Releaseの最新版選択・Asset名の推測・独自ダウンローダー・実行用インストーラーは設けない。対象外OS・CPUへの先行対応はしない。
+**目的:** 空のUbuntu 26.04 amd64 VMから、初回登録後は、バージョンを指定せず標準APTで導入・更新できること。製品ごとの同一APTドメインを再利用できる構造とし、GitHub Releaseの最新版選択・Asset名の推測・独自ダウンローダー・実行用インストーラーは設けない。対象外OS・CPUへの先行対応はしない。
 <<<
 
 [[SECTION]]
@@ -27,7 +27,7 @@ TITLE: 公開URLと所有領域
 [TEXT]
 MID: b9d321c0a12449d88e16a4e390d17214
 STATEMENT: >>>
-公開基盤はCloudflare R2の静的オブジェクトとカスタムドメインを用いる。**ホスト名・バケット名・CloudflareのAccount IDをGit管理の設計・Workflowに固定しない。** GitHub ActionsのRepository Variablesを実行時の唯一の設定入力とする。ホスト名は設定例としてのみ扱い、URL変更時にも配布処理やカノンの改訂を必要としない。
+公開基盤はCloudflare R2の静的オブジェクトとカスタムドメインを用いる。利用者向けの公式配布URLは `deploy/apt/codexia.sources` の `URIs` が所有する。公開WorkflowはRepository Variablesを実行時設定として受け取り、`APT_BASE_URL` をその公式URLと同じオリジンに設定する。バケット名とCloudflare Account IDはWorkflowやCanonに固定しない。
 
 | Actions Variable | 意味・制約 |
 | --- | --- |
@@ -106,15 +106,7 @@ TITLE: VM初回登録・インストール・更新
 [TEXT]
 MID: b9d321c0a12449d88e16a4e390d1721c
 STATEMENT: >>>
-初回は運用者が独立認証済みのVMに接続し、公式 `main` の `deploy/apt/codexia.sources` を `/etc/apt/sources.list.d/` に一度だけ登録する。通常の導入手順は [ローカルBootstrap運用手順](../../scripts/deployment/local/README.md) を参照する。以後はバージョンやRelease tagを記述しない。
-
-```bash
-sudo apt update && sudo apt install -y codexia-bootstrap
-```
-
-導入はAPTの署名とdigestの検証が成功した同一パッケージを使用する。APT導入が成功しただけではVMのR4構成は変更しない。初回配備は運用者が別途 `sudo codexia-bootstrap run` で開始する。リポジトリ名やRelease tagの入力は不要で、同梱の既定セットに [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrapの配備セットとAdmission] を適用する。インストール時のmaintainer scriptでCloudflare接続、Ansible、VMの資源変更、秘密生成、Frontend/Backend更新は行わない。
-
-既存`host.lock`による配備排他を維持し、APTからの更新・削除と配備実行を並行させない。ただし運用者に版付き`.deb`の手動取得、独自installer、複雑な`flock`ラッパーを通常の`apt install`に要求しない。パッケージ管理と既存配備入口の境界で同一host lockとの相互排他を実現し、排他が成立しなければパッケージ変更前に拒否する。中断・破損が疑われる場合、`dpkg --verify`と`doctor`で実状態を確認し、承認済みの標準APT再導入で回復する。lockの失敗を「更新成功」と扱わず、既存DB・State・owner資格・原稿・稼働中サービスをパッケージ操作で変更しない。
+導入・更新の操作は [ローカルBootstrap運用手順](../../scripts/deployment/local/README.md) を参照する。導入するパッケージはAPTの署名とdigestの検証を通過したものに限る。パッケージ操作と配備の境界・排他・復旧は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] に従う。
 <<<
 
 [[/SECTION]]
@@ -129,7 +121,7 @@ MID: b9d321c0a12449d88e16a4e390d1721e
 STATEMENT: >>>
 **設計PR:** 本書と上位正本・運用手順の矛盾を解消する。R2バケット・DNS・Secrets・署名鍵・APTリポジトリ・公開Workflowを構築したと主張しない。
 
-**実装受入:** mainの保護された発行SHAとGitHub Attestationが一致する単一`.deb`がR2上の公開APTから取得できる。空のUbuntu 26.04 amd64 VMで公式 `main` の `.sources` の初回登録後に上記固定コマンドで導入できる。新しい製品配備セットやBootstrap版が発行されても、導入と起動のコマンドは変わらない。APT導入だけでは製品を配備せず、明示的な起動時に導入済み版が固定する署名済みセットでAdmissionを行う。署名・digest・source・公開job・権限の不一致は失敗して変更しない。公開途中失敗・旧index・キャッシュ・並行配備中の更新を安全に扱い、R4〜R6入口と製品Manifest Admissionを維持する。VMの実導入・Cloudflare公開・独立復元は個別の実サービス証拠によってのみ受け入れる。
+**実装受入:** mainの保護された発行SHAとGitHub Attestationが一致する単一`.deb`がR2上の公開APTから取得できる。空のUbuntu 26.04 amd64 VMで、運用手順に従って導入できる。新しい製品配備セットやBootstrap版が発行されても、導入と起動のコマンドは変わらない。APT導入だけでは製品を配備せず、明示的な起動時に導入済み版が固定する署名済みセットでAdmissionを行う。署名・digest・source・公開job・権限の不一致は失敗して変更しない。公開途中失敗・旧index・キャッシュ・並行配備中の更新を安全に扱い、R4〜R6入口と製品Manifest Admissionを維持する。VMの実導入・Cloudflare公開・独立復元は個別の実サービス証拠によってのみ受け入れる。
 <<<
 
 [[/SECTION]]

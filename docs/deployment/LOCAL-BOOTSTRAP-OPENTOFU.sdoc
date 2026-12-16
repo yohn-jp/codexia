@@ -75,7 +75,7 @@ STATEMENT: >>>
 
 **生成の入口。** 生成は従来どおり `node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir>` の一つとし、同じ入力から再現可能な同一バイト列を得る。正式な発行は既定セットを入力に保護mainの対象SHAから一度だけ生成し、GitHub Attestationに拘束する。その**同じ成果物**を署名済みAPT索引へ登録してR2経由で配布する。生成物をAPT公開用に再ビルドせず、PRごとの導入検証や独自インストーラーを追加しない。
 
-**配布・信頼・更新。** 配布先のドメイン、R2バケット、Actions VariablesとSecrets、APT公開鍵、署名・索引・公開順序・初回登録の規範は [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APTパッケージ配布正本] が所有する。空VMでは公式 `main` の公開鍵付き `.sources` の登録後、`sudo apt update && sudo apt install -y codexia-bootstrap` を通常の固定コマンドとする。VM上でGitHub Release tagやAsset名を探索せず、`gh attestation verify`・手動版指定の`.deb`取得を通常導入の必須手順にしない。ただし公開側のexact-sourceとAttestationは緩和しない。パッケージ導入はR4を実行しない。既存のhost lock・承認・State分離・署名済み製品配備Manifest Admissionを維持し、配備中のパッケージ更新・削除はパッケージ変更前に拒否する。標準APTによる更新と排他を両立させ、複雑な手動`flock`コマンドを通常利用者へ要求しない。dpkgは原子的更新・自動rollbackを保証しないため、中断時は安全停止し標準APTと`doctor`で回復する。DB、OpenTofu State、資格、原稿、製品の公開状態をパッケージ操作で破壊しない。
+**配布・信頼・更新。** 配布先のドメイン、R2バケット、Actions VariablesとSecrets、APT公開鍵、署名・索引・公開順序・初回登録の規範は [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APTパッケージ配布正本] が所有する。初回登録と導入の操作は [ローカルBootstrap運用手順](../../scripts/deployment/local/README.md) を参照する。パッケージ導入はR4を実行しない。既存のhost lock・承認・State分離・署名済み製品配備Manifest Admissionを維持し、配備中のパッケージ更新・削除はパッケージ変更前に拒否する。標準APTによる更新と排他を両立させ、複雑な手動`flock`コマンドを通常利用者へ要求しない。dpkgは原子的更新・自動rollbackを保証しないため、中断時は安全停止し標準APTと`doctor`で回復する。DB、OpenTofu State、資格、原稿、製品の公開状態をパッケージ操作で破壊しない。
 
 **従来経路の廃止。** バージョンをURLに埋め込む`curl`による手動導入、GitHub Releasesの`latest`依存、運用者とサービスアカウントの二重checkout、Git同期、VM上のpnpm/corepackによる依存導入、`prepare-host.sh`の版ディレクトリ切替を通常導入経路から除外する。root/非root分離、運用者承認、期限付き権限リース、秘密保護は維持する。
 
