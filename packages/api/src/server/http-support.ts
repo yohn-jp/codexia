@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { httpContractHeaderName, httpContractHeaderWireName } from '../http-contract.js';
+import { httpContractHeaderWireName } from '../http-contract.js';
 import { OAUTH_MCP_SCOPES } from '../oauth-mcp.js';
 
 // Pure HTTP request/response helpers shared by the single admission path in server.ts.
@@ -63,12 +63,14 @@ export function sameOrigin(request: IncomingMessage, trustProxy: boolean): boole
 
 export const CORS_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 export const VERSION_PATHS = ['/api/version', '/api/browser/version'];
+const RECENT_ACTIVITY_ORDER_WIRE_NAME = httpContractHeaderWireName('project_recent_activity_put');
+export const RECENT_ACTIVITY_ORDER_HEADER = RECENT_ACTIVITY_ORDER_WIRE_NAME.toLowerCase();
 export const CORS_HEADERS = new Map([
   ['authorization', 'Authorization'],
   ['content-type', 'Content-Type'],
   ['idempotency-key', 'Idempotency-Key'],
   ['x-client-id', 'X-Client-Id'],
-  [httpContractHeaderName('project_recent_activity_put'), httpContractHeaderWireName('project_recent_activity_put')],
+  [RECENT_ACTIVITY_ORDER_HEADER, RECENT_ACTIVITY_ORDER_WIRE_NAME],
   ['prefer', 'Prefer'],
 ]);
 export const MCP_CORS_HEADERS = new Map([

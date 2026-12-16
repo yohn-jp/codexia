@@ -7,7 +7,7 @@
     "build": "pnpm run check-generated && pnpm run build:generated-http",
     "build:generated-http": "tsc -p tsconfig.json && pnpm run lint:generated",
     "check-breaking": "pnpm run generate:openapi && node scripts/check-breaking.mjs",
-    "check-generated": "pnpm run generate && node scripts/generate-fastify.mjs --check",
+    "check-generated": "node scripts/generate-fastify.mjs --verify-determinism",
     "lint": "pnpm run generate:openapi && pnpm run lint:generated",
     "typecheck": "tsp compile src/main.tsp --no-emit && tsc -p tsconfig.json",
     "test": "pnpm run check-generated && node --test test/*.test.mjs test/*.test.ts && pnpm run lint:generated && node scripts/check-breaking.mjs",
@@ -16,7 +16,7 @@
     "lint:generated": "redocly lint openapi/codexia.openapi.yaml --config redocly.yaml"
   },
   "devDependencies": {
-    "@redocly/cli": "2.90.0",
+    "@redocly/cli": "2.91.0",
     "@typespec/compiler": "1.19.0",
     "@typespec/http": "1.19.0",
     "@typespec/openapi": "1.19.0",

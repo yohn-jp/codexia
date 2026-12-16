@@ -228,8 +228,9 @@ export function buildDiagnosticExport(selected, history, coverage, workflowGraph
   } catch (error) {
     graphError = error instanceof Error ? error.message : 'Unavailable';
   }
-  const workflows = selected.runs.map(run => runReport(run, graph));
   const verify = verifyOf(selected);
+  const workflows = selected.runs.map(run => runReport(run, run.name === 'Verify Codexia' && run.chain?.verified ? graph : []));
+  if (!verify?.chain?.verified) graphError ??= 'Exact workflow graph not verified for this revision';
   return {
     schema: DIAGNOSTIC_SCHEMA,
     origin: {

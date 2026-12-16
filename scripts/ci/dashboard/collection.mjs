@@ -1,6 +1,6 @@
 // Public Actions inventory is paged independently from on-demand job observations.
 // Never hide revisions merely because a fixed telemetry budget was exhausted.
-import { observeRun, summarizePR } from './analysis.mjs';
+import { observeRun, summarizePR, verifyWorkflowRevision } from './analysis.mjs';
 
 const PAGE_SIZE = 100;
 const MAX_JOB_PAGES = 20;
@@ -66,6 +66,11 @@ async function parallel(items, callback) {
   return output;
 }
 
+function graphForRevision(bundle, run) {
+  const source = verifyWorkflowRevision(run);
+  return source && bundle?.sourceSha === source ? bundle.jobs : null;
+}
+
 export async function collectRevision(request, workflowGraph, group) {
   if (!group || !Number.isSafeInteger(group.number) || !/^[a-f0-9]{40}$/iu.test(group.sha) || !Array.isArray(group.runs))
     throw new Error('PRのリビジョンが不正です');
@@ -80,7 +85,9 @@ export async function collectRevision(request, workflowGraph, group) {
         throw new Error('ジョブ一覧の形式が不正です');
       }
       jobs.push(...data.jobs);
-      if (data.jobs.length < PAGE_SIZE) return observeRun(run, jobs, workflowGraph);
+      if (data.jobs.length < PAGE_SIZE) {
+        return observeRun(run, jobs, graphForRevision(workflowGraph, run));
+      }
     }
     throw new Error('取得可能なジョブ数の上限を超えました');
   });

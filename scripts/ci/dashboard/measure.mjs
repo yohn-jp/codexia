@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { blockingChain, verifyWorkflowRevision } from './analysis.mjs';
+import { readVerifyGraph } from './collect.mjs';
 // Read-only observed timings. Unseparated legacy phases remain NOT_CHECKED.
 import { seconds, summarizeCiTiming } from './timing.mjs';
 
@@ -62,7 +64,27 @@ const observations = jobs.map(job => {
     cacheHit: (job.steps ?? []).find(step => /^Dependency cache hit=/.test(step.name))?.name.split('=')[1] ?? 'NOT_CHECKED',
   };
 });
-const timing = summarizeCiTiming(run, jobs);
+const sourceSha = verifyWorkflowRevision(run);
+let chain = { verified: false, reason: 'Exact workflow revision is unavailable for this run.' };
+if (sourceSha) {
+  try {
+    const graph = await readVerifyGraph(async file => {
+      const { data } = await github.rest.repos.getContent({
+        owner,
+        repo,
+        path: '.github/workflows/' + file,
+        ref: sourceSha,
+        mediaType: { format: 'raw' },
+      });
+      if (typeof data !== 'string') throw new Error('Workflow source unavailable');
+      return data;
+    });
+    chain = blockingChain(run, jobs, graph, { includeStartedCertification: true });
+  } catch {
+    chain = { verified: false, reason: 'Exact workflow definitions could not be read or interpreted.' };
+  }
+}
+const timing = summarizeCiTiming(run, jobs, chain);
 const report = {
   runId,
   createdAt: run.created_at,

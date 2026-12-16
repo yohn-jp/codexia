@@ -400,6 +400,19 @@ export function mapTextOffset(offset: number, changes: readonly TextChange[], as
   return offset + delta;
 }
 
+// Parsed blocks are ordered and disjoint. Earlier ranges cannot contribute overlap or a boundary match.
+function firstBlockEndingAtOrAfter(blocks: readonly MarkdownBlockIdentity[], offset: number): number {
+  let low = 0;
+  let high = blocks.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const block = blocks[middle];
+    if (block && block.to < offset) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 export function reconcileMarkdownBlocks(
   previous: readonly MarkdownBlockIdentity[],
   oldText: string,
@@ -417,7 +430,10 @@ export function reconcileMarkdownBlocks(
     const surviving = survivingBlockSegments(block.from, block.to, changes);
     const projected = surviving.map(([from, to]) => [mapTextOffset(from, changes, 1), mapTextOffset(to, changes, -1)] as const);
     for (const [from, to] of projected) {
-      next.forEach((candidate, newIndex) => {
+      const lastStart = Math.max(from, to);
+      for (let newIndex = firstBlockEndingAtOrAfter(next, from); newIndex < next.length; newIndex++) {
+        const candidate = next[newIndex];
+        if (!candidate || candidate.from > lastStart) break;
         const overlap = Math.max(0, Math.min(to, candidate.to) - Math.max(from, candidate.from));
         const containsStart = from >= candidate.from && from <= candidate.to;
         const score = overlap + (containsStart ? 0.25 : 0);
@@ -425,20 +441,22 @@ export function reconcileMarkdownBlocks(
           bestIndex = newIndex;
           bestOverlap = score;
         }
-      });
+      }
     }
     if (bestIndex < 0) {
       const replacement = changes.find(change => change.from <= block.from && change.to >= block.to && change.insert.length > 0);
       if (replacement) {
         const newFrom = changeInsertedStart(replacement, changes);
         const newTo = newFrom + replacement.insert.length;
-        next.forEach((candidate, newIndex) => {
+        for (let newIndex = firstBlockEndingAtOrAfter(next, newFrom); newIndex < next.length; newIndex++) {
+          const candidate = next[newIndex];
+          if (!candidate || candidate.from >= newTo) break;
           const overlap = Math.max(0, Math.min(newTo, candidate.to) - Math.max(newFrom, candidate.from));
           if (overlap > bestOverlap) {
             bestIndex = newIndex;
             bestOverlap = overlap;
           }
-        });
+        }
       }
     }
     if (bestIndex >= 0 && !assigned.has(bestIndex)) assigned.set(bestIndex, block.id);

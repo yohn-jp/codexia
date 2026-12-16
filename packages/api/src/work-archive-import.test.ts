@@ -9,7 +9,7 @@ import {
   type Project,
   type ProjectId,
 } from '@codexia/persistence-contracts';
-import { importWorkArchive, type WorkArchive, WorkArchiveError } from './work-archive.js';
+import { importWorkArchive, parseWorkArchive, type WorkArchive, WorkArchiveError } from './work-archive.js';
 
 function emptyArchive(): WorkArchive {
   return {
@@ -151,4 +151,44 @@ test('portable import rejects retired Story notes before writes, without changin
   for (const { moduleId, key, value } of accepted.moduleRecords) {
     assert.deepEqual(store.records.get(`${result.project.id}/${moduleId}/${key}`)?.value, value);
   }
+});
+
+test('portable validation accepts the deepest wire-bounded hierarchy in child-first order', () => {
+  const archive = emptyArchive();
+  const id = (index: number) => `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`;
+  archive.documents = Array.from({ length: 999 }, (_, index) => ({
+    id: id(index),
+    parentId: index === 0 ? null : id(index - 1),
+    kind: 'scene',
+    title: 'Scene',
+    orderKey: '1',
+    markdown: '',
+    revisionId: id(index),
+  })).reverse();
+
+  assert.deepEqual(parseWorkArchive(archive).documents, archive.documents);
+});
+
+test('portable validation reports the first malformed hierarchy path in document order', () => {
+  const archive = emptyArchive();
+  const cycle = '00000000-0000-4000-8000-000000000001';
+  const orphan = '00000000-0000-4000-8000-000000000002';
+  const unknownParent = '00000000-0000-4000-8000-000000000003';
+  const shared = { kind: 'scene', title: 'Scene', orderKey: '1', markdown: '' };
+
+  archive.documents = [
+    { ...shared, id: cycle, parentId: cycle, revisionId: cycle },
+    { ...shared, id: orphan, parentId: unknownParent, revisionId: orphan },
+  ];
+  assert.throws(() => parseWorkArchive(archive), {
+    status: 400,
+    code: 'INVALID_WORK_ARCHIVE',
+    message: 'Document hierarchy contains a cycle',
+  });
+  archive.documents.reverse();
+  assert.throws(() => parseWorkArchive(archive), {
+    status: 400,
+    code: 'INVALID_WORK_ARCHIVE',
+    message: 'Document parent reference is missing',
+  });
 });
