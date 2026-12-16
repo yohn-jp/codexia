@@ -1462,11 +1462,7 @@ class PostgresTransaction implements PersistenceTransaction {
     return result.rows.map(row => this.mapModuleRecord(row));
   }
 
-  async listProposalApplicationCandidates(
-    projectId: ProjectId,
-    moduleId: string,
-    operationId: string,
-  ): Promise<readonly ModuleRecord[]> {
+  async listProposalApplicationCandidates(projectId: ProjectId, moduleId: string, operationId: string): Promise<readonly ModuleRecord[]> {
     // Pass malformed non-array values through to Core so narrowing the SQL result cannot hide them.
     const result = await this.query(
       `SELECT * FROM module_record

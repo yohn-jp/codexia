@@ -1863,7 +1863,10 @@ test('proposal application candidates return all exact approvals without the unr
       await transaction.assertProjectVersion(project.id);
       return transaction.listProposalApplicationCandidates(project.id, moduleId, 'op');
     });
-    assert.deepEqual(actual.map(record => record.key), ['proposal:a', 'proposal:z']);
+    assert.deepEqual(
+      actual.map(record => record.key),
+      ['proposal:a', 'proposal:z'],
+    );
   } finally {
     await directPool.query('DELETE FROM module_record WHERE project_id = ANY($1::uuid[])', [[project.id, other.id]]);
     await directPool.query('DELETE FROM project WHERE id = ANY($1::uuid[])', [[project.id, other.id]]);
