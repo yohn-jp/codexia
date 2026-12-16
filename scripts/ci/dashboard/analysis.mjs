@@ -59,28 +59,52 @@ export function nameMatches(template, name) {
   return new RegExp(`^${parts.map(quote).join('.+')}$`, 'u').test(name);
 }
 
-export function blockingChain(run, jobs, workflowGraph) {
+export function blockingChain(run, jobs, workflowGraph, { includeStartedCertification = false } = {}) {
   try {
     const graph = validateVerifyGraph(workflowGraph);
-    const model = graph.find(spec => spec.id === 'full_model_oci' && spec.template.includes(' / '));
-    if (model && graph.find(spec => spec.id === 'certification').needs.includes(model.id)) {
-      const label = model.template.split(' / ')[0];
-      const outcomes = jobs.filter(job => job.name === model.template || job.name === label);
-      const [outcome] = outcomes;
-      if (outcomes.length !== 1 || !(outcome.conclusion === 'skipped' || outcome.name === model.template)) {
-        return { names: [], verified: false, reason: 'Full-model OCI の実行結果を依存関係に照合できません' };
-      }
-    }
     const nodes = jobs
-      .filter(job => current(run, job) && observedRunner(job) && stamp(job.completed_at) !== null)
+      .filter(
+        job =>
+          current(run, job) &&
+          observedRunner(job) &&
+          (stamp(job.completed_at) !== null ||
+            (includeStartedCertification &&
+              job.name === 'certification' &&
+              job.status === 'in_progress' &&
+              stamp(job.started_at) !== null)),
+      )
       .map(job => {
         const matched = graph.filter(spec => nameMatches(spec.template, job.name));
         return { job, spec: matched.length === 1 ? matched[0] : null };
       });
     const mapped = nodes.filter(node => node.spec);
-    const finish = mapped.find(node => node.spec.id === 'certification' && node.job.conclusion === 'success');
+    const finish = mapped.find(
+      node =>
+        node.spec.id === 'certification' &&
+        (node.job.conclusion === 'success' || (includeStartedCertification && node.job.status === 'in_progress')) &&
+        stamp(node.job.started_at) !== null,
+    );
+
     if (!finish) {
       return { names: [], verified: false, reason: '認定結果または依存関係とジョブの対応を確認できません' };
+    }
+    const model = graph.find(spec => spec.id === 'full_model_oci' && spec.template.includes(' / '));
+    if (model && finish.spec.needs.includes(model.id)) {
+      const label = model.template.split(' / ')[0];
+      const attempts = jobs.filter(job => job.name === model.template || job.name === label);
+      const [outcome] = attempts;
+      const skipped =
+        outcome?.conclusion === 'skipped' &&
+        Number(outcome.run_attempt ?? 1) === Number(run.run_attempt) &&
+        (stamp(outcome.started_at) === null || currentAttempt(run, outcome));
+      const completed =
+        outcome?.name === model.template &&
+        mapped.some(node => node.job === outcome && node.spec === model) &&
+        outcome.conclusion === 'success' &&
+        stamp(outcome.completed_at) <= stamp(finish.job.started_at);
+      if (attempts.length !== 1 || (!skipped && !completed)) {
+        return { names: [], verified: false, reason: 'Full-model OCI の実行結果を依存関係に照合できません' };
+      }
     }
     const names = [],
       seen = new Set();
@@ -103,6 +127,7 @@ export function blockingChain(run, jobs, workflowGraph) {
     return {
       names,
       verified: true,
+      ...(finish.job.status === 'in_progress' ? { provisional: true } : {}),
       reason: '終了が最も遅い前提ジョブを順にたどった結果です。短縮可能な時間は推定していません',
       certificationSeconds: elapsed(run.run_attempt > 1 ? run.run_started_at : run.created_at, finish.job.completed_at),
     };

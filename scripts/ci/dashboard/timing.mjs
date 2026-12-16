@@ -55,9 +55,11 @@ export function summarizeCiTiming(run, jobs, chain) {
     carriedJobCount: carried.length,
     certificationElapsedSeconds,
     criticalPath: chain?.verified && chain.names.length >= 2 ? chain.names.slice(-2).join(' -> ') : null,
-    criticalPathNote: chain?.verified
-      ? 'Observed last prerequisite of successful certification from the workflow DAG.'
-      : (chain?.reason ?? 'No verified workflow DAG for this run.'),
+    criticalPathNote: !chain?.verified
+      ? (chain?.reason ?? 'No verified workflow DAG for this run.')
+      : chain.provisional
+        ? 'Observed last prerequisite of started certification; certification has not finished.'
+        : 'Observed last prerequisite of successful certification from the workflow DAG.',
     attemptMeasurementNote:
       'Queued/waiting and completed jobs without an assigned runner, skipped jobs and carried execution from earlier attempts are excluded from runner/queue totals. Queue time is measured only after a job starts. Missing or inconsistent times are not complete evidence. Runner duration is elapsed execution, not billed minutes.',
   };

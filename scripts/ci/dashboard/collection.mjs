@@ -1,6 +1,6 @@
 // Public Actions inventory is paged independently from on-demand job observations.
 // Never hide revisions merely because a fixed telemetry budget was exhausted.
-import { observeRun, summarizePR, verifyWorkflowRevision } from './analysis.mjs';
+import { observeRun, summarizePR, VERIFY_WORKFLOW_FILES, verifyWorkflowRevision } from './analysis.mjs';
 
 const PAGE_SIZE = 100;
 const MAX_JOB_PAGES = 20;
@@ -66,7 +66,33 @@ async function parallel(items, callback) {
   return output;
 }
 
-export async function collectRevision(request, workflowGraph, group) {
+async function graphForRevision(request, bundle, run, memo) {
+  const source = verifyWorkflowRevision(run);
+  if (!source || !Array.isArray(bundle?.jobs)) return null;
+  if (bundle.sourceSha === source) return bundle.jobs;
+  // Historical selections may reuse the published graph only when the actual workflow bytes match.
+  if (!VERIFY_WORKFLOW_FILES.every(file => /^[a-f0-9]{40}$/u.test(bundle.workflowBlobs?.[file] ?? ''))) return null;
+  if (!memo.has(source)) {
+    memo.set(
+      source,
+      Promise.all(
+        VERIFY_WORKFLOW_FILES.map(async file => {
+          const path = `.github/workflows/${file}`;
+          const result = await request(`contents/${path}?ref=${source}`);
+          return result?.type === 'file' && result.path === path && result.sha === bundle.workflowBlobs[file];
+        }),
+      )
+        .then(results => results.every(Boolean))
+        .catch(() => {
+          memo.delete(source);
+          return false;
+        }),
+    );
+  }
+  return (await memo.get(source)) ? bundle.jobs : null;
+}
+
+export async function collectRevision(request, workflowGraph, group, graphMemo = new Map()) {
   if (!group || !Number.isSafeInteger(group.number) || !/^[a-f0-9]{40}$/iu.test(group.sha) || !Array.isArray(group.runs))
     throw new Error('PRのリビジョンが不正です');
   const observations = await parallel(group.runs, async run => {
@@ -81,9 +107,7 @@ export async function collectRevision(request, workflowGraph, group) {
       }
       jobs.push(...data.jobs);
       if (data.jobs.length < PAGE_SIZE) {
-        const source = verifyWorkflowRevision(run);
-        const graph = source && workflowGraph?.sourceSha === source ? workflowGraph.jobs : null;
-        return observeRun(run, jobs, graph);
+        return observeRun(run, jobs, await graphForRevision(request, workflowGraph, run, graphMemo));
       }
     }
     throw new Error('取得可能なジョブ数の上限を超えました');

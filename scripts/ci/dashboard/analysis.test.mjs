@@ -143,6 +143,18 @@ test('qualified Full-model OCI is a required predecessor only when selected', ()
   assert.equal(summarizeCiTiming(run(), rows, skipped.chain).criticalPath, 'plan -> certification');
   assert.equal(summarizeCiTiming(run(), rows, observeRun(run(), rows, null).chain).criticalPath, null);
   assert.equal(blockingChain(run(), [rows[0], rows[2]], modelGraph).verified, false);
+  assert.equal(blockingChain(run(), [rows[0], { ...rows[1], runner_id: 0 }, rows[2]], modelGraph).verified, false);
+  const later = run({ run_attempt: 2, run_started_at: at(0) });
+  const carried = rows.map(row => ({ ...row, run_attempt: row.id === 2 ? 1 : 2 }));
+  assert.equal(blockingChain(later, carried, modelGraph).verified, false);
+  const active = { ...rows[2], status: 'in_progress', conclusion: null, completed_at: null };
+  const activeRows = [rows[0], rows[1], active];
+  assert.equal(blockingChain(run(), activeRows, modelGraph).verified, false);
+  const provisional = blockingChain(run(), activeRows, modelGraph, { includeStartedCertification: true });
+  assert.equal(provisional.provisional, true);
+  const metrics = summarizeCiTiming(run(), activeRows, provisional);
+  assert.equal(metrics.criticalPath, `${name} -> certification`);
+  assert.equal(metrics.certificationElapsedSeconds, null);
 });
 
 test('workflow revision is taken from a same-commit local reusable reference, never PR head', () => {
@@ -344,6 +356,9 @@ test('collector pages inventory without requesting jobs, then observes only the 
     asked.push(path);
     if (path.startsWith('actions/runs?')) return { workflow_runs: [metadata], total_count: 300 };
     if (path.startsWith('actions/runs/1/attempts/1/jobs?')) return { jobs };
+    if (path.startsWith('contents/.github/workflows/')) {
+      return { type: 'file', path: path.slice('contents/'.length).split('?')[0], sha: 'f'.repeat(40) };
+    }
     throw new Error('Unexpected request');
   };
   const inventory = await collectInventoryPage(request);
@@ -357,6 +372,21 @@ test('collector pages inventory without requesting jobs, then observes only the 
   const history = await collectRevision(request, { sourceSha: 'b'.repeat(40), jobs: graph }, group);
   assert.equal(history.runs[0].chain.verified, false);
   assert.equal(history.runs[0].timing.runnerSeconds, observed.runs[0].timing.runnerSeconds);
+  const compatible = {
+    sourceSha: 'b'.repeat(40),
+    jobs: graph,
+    workflowBlobs: {
+      'verify.yml': 'f'.repeat(40),
+      'verify-profile.yml': 'f'.repeat(40),
+      'full-model-oci-acceptance.yml': 'f'.repeat(40),
+    },
+  };
+  const memo = new Map();
+  assert.equal((await collectRevision(request, compatible, group, memo)).runs[0].chain.verified, true);
+  assert.equal((await collectRevision(request, compatible, group, memo)).runs[0].chain.verified, true);
+  assert.equal(asked.filter(path => path.startsWith('contents/')).length, 3);
+  compatible.workflowBlobs['verify.yml'] = 'e'.repeat(40);
+  assert.equal((await collectRevision(request, compatible, group)).runs[0].chain.verified, false);
   assert.equal(observed.number, 42);
   assert.ok(asked.some(path => path.includes('/attempts/1/jobs')));
 });

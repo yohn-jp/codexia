@@ -79,7 +79,7 @@ if (sourceSha) {
       if (typeof data !== 'string') throw new Error('Workflow source unavailable');
       return data;
     });
-    chain = blockingChain(run, jobs, graph);
+    chain = blockingChain(run, jobs, graph, { includeStartedCertification: true });
   } catch {
     chain = { verified: false, reason: 'Exact workflow definitions could not be read or interpreted.' };
   }

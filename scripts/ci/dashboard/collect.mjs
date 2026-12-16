@@ -100,7 +100,12 @@ async function main() {
   }
   const git = { cwd: fileURLToPath(new URL('../../../', import.meta.url)), encoding: 'utf8' };
   const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], git).trim();
+  const workflowPaths = VERIFY_WORKFLOW_FILES.map(file => `${sourceSha}:.github/workflows/${file}`);
   const graph = await readVerifyGraph(file => execFileSync('git', ['show', `${sourceSha}:.github/workflows/${file}`], git));
+  const blobs = execFileSync('git', ['rev-parse', ...workflowPaths], git)
+    .trim()
+    .split('\n');
+  const workflowBlobs = Object.fromEntries(VERIFY_WORKFLOW_FILES.map((file, index) => [file, blobs[index]]));
   const root = resolve(directory);
   const dest = join(root, 'ci');
   await mkdir(dest, { recursive: true });
@@ -108,7 +113,7 @@ async function main() {
   const dashboardModules = join(dest, 'dashboard');
   await mkdir(dashboardModules, { recursive: true });
   await cp(fileURLToPath(new URL('./collection.mjs', import.meta.url)), join(dashboardModules, 'collection.mjs'));
-  await writeFile(join(dest, 'workflow-graph.json'), `${JSON.stringify({ sourceSha, jobs: graph })}\n`);
+  await writeFile(join(dest, 'workflow-graph.json'), `${JSON.stringify({ sourceSha, workflowBlobs, jobs: graph })}\n`);
   await cp(fileURLToPath(new URL('./analysis.mjs', import.meta.url)), join(dashboardModules, 'analysis.mjs'));
   await cp(fileURLToPath(new URL('./pr-cost.mjs', import.meta.url)), join(dashboardModules, 'pr-cost.mjs'));
   await cp(fileURLToPath(new URL('./performance-regression.mjs', import.meta.url)), join(dashboardModules, 'performance-regression.mjs'));
