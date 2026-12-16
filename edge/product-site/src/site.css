@@ -2177,6 +2177,11 @@
       color: var(--band-ink-2);
     }
 
+    .ownership :focus-visible,
+    .closing :focus-visible {
+      outline-color: var(--band-ink);
+    }
+
     .closing .btn-solid {
       background-color: var(--band-action);
       border-color: var(--band-action);
@@ -2371,6 +2376,11 @@
     }
 
     @media (max-width: 600px) {
+      :target {
+        /* Clear the wrapped brand and navigation rows. */
+        scroll-margin-top: 9rem;
+      }
+
       .header-inner {
         padding: 8px 16px;
       }
