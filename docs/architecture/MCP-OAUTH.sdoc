@@ -100,7 +100,7 @@ STATEMENT: >>>
 プロトコルのメタデータと標準のBearerチャレンジは、静的UIへのAccessによる入場制限から独立して公開する。
 APIの受入判定、Introspection、プロジェクトの割り当て、提案までの操作制限は引き続き適用する。
 
-`CODEXIA_OAUTH_MCP_CLIENT_IDS` と `CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS` をMCPクライアントの認可設定の唯一の正本とする。
+`CODEXIA_OAUTH_MCP_CLIENT_IDS` と `CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS` をMCPクライアントの認可設定の唯一の正本とする。認可設定の正本を変更するには、別途の採用判断と、原子的な切替の検証を要する。
 Better Authのクライアント登録だけを変更する設定画面で、実際に認可されるMCPプロジェクトの範囲を編集できるように表示してはならない。
 未認証の動的クライアント登録は無効とし、明示的に承認されたクライアント登録を用いる。
 `oauthProvider()` と `@better-auth/mcp` を同時に登録してはならない。
