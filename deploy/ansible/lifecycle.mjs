@@ -117,6 +117,18 @@ function cleanJournal() {
   remove(intent, `${intent}.tmp`, `${release}.tmp`, path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'));
 }
 
+function abortPendingHostMutation(reason) {
+  try {
+    fs.writeSync(
+      2,
+      `${reason}; no rollback was attempted. Existing recovery evidence was retained. ` +
+        'Check the operation via the management path and retry recovery only after the host lock is free.\n',
+    );
+  } finally {
+    process.exit(1);
+  }
+}
+
 function command(
   program,
   args,
@@ -126,31 +138,40 @@ function command(
     if (inheritLock) {
       const stdio = ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), lockFd];
       const child = spawn(program, args, { stdio, env, detached: processGroup });
-      const kill = signal => {
-        if (processGroup && child.pid) {
-          try {
-            process.kill(-child.pid, signal);
-          } catch (error) {
-            if (error.code !== 'ESRCH') throw error;
-          }
-        } else child.kill(signal);
+      const abortBackup = reason => {
+        // A descendant may be outside the process group and keep the pipes
+        // open. Do not wait for close or attempt rollback: any surviving
+        // holder of FD 9 continues to fence recovery.
+        try {
+          if (child.pid) process.kill(-child.pid, 'SIGKILL');
+        } catch (error) {
+          if (error.code !== 'ESRCH') reason += '; backup process group termination could not be confirmed';
+        }
+        abortPendingHostMutation(reason);
       };
       let stdout = '',
         stderr = '';
       let timedOut = false;
       const deadline = setTimeout(() => {
+        if (processGroup) abortBackup('Pre-change backup exceeded its deadline');
         timedOut = true;
-        kill('SIGKILL');
+        child.kill('SIGKILL');
       }, timeout);
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', part => {
         stdout += part;
-        if (stdout.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
+        if (stdout.length > 8 * 1024 * 1024) {
+          if (processGroup) abortBackup('Pre-change backup exceeded its output limit');
+          child.kill();
+        }
       });
       child.stderr.on('data', part => {
         stderr += part;
-        if (stderr.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
+        if (stderr.length > 8 * 1024 * 1024) {
+          if (processGroup) abortBackup('Pre-change backup exceeded its output limit');
+          child.kill();
+        }
       });
       child.on('error', () => {});
       child.on('close', rc => {
@@ -182,17 +203,7 @@ const pod = (...args) => checked('podman', args);
 function mutate(program, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(program, args, { detached: true, stdio: [...Array(9).fill('ignore'), lockFd] });
-    const deadline = setTimeout(() => {
-      try {
-        fs.writeSync(
-          2,
-          'Host mutation has not settled; no rollback was attempted. Existing recovery evidence was retained. ' +
-            'Check the operation via the management path and retry recovery only after the host lock is free.\n',
-        );
-      } finally {
-        process.exit(1);
-      }
-    }, 120000);
+    const deadline = setTimeout(() => abortPendingHostMutation('Host mutation has not settled'), 120000);
     child.once('error', error => {
       clearTimeout(deadline);
       reject(error);
