@@ -416,8 +416,8 @@ function createApiServer(
     const mcpStreamableRoute = standaloneMcpRoute || policy === 'mcp-module';
     const needsAuth = policy !== 'public';
     const isRead = request.method === 'GET' || request.method === 'HEAD';
-    let resolvedProjectId = declared?.projectBinding === 'none' ? '' : (params.projectId ?? '');
-    // Dynamic MCP RPC/action descriptors retain their own effect checks.
+    let resolvedProjectId = params.projectId ?? '';
+    // An explicit descriptor policy delegates to the existing action resolver.
     const declaredMcp = declared?.mcp;
     const authHeader = request.headers.authorization;
     const bearer = typeof authHeader === 'string' && /^bearer /iu.test(authHeader) ? authHeader.slice(7) : '';
@@ -516,7 +516,7 @@ function createApiServer(
       if (oauthMcpMetadataUrl) response.setHeader('WWW-Authenticate', mcpChallenge(oauthMcpMetadataUrl, requiredScope));
       throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', `Access token does not grant ${requiredScope}`);
     };
-    if (admittedMcpClient && (declaredMcp === 'read' || (declaredMcp === undefined && isRead && !mcpStreamableRoute))) {
+    if (admittedMcpClient && (declaredMcp === 'read' || (!declared && isRead && !mcpStreamableRoute))) {
       requireMcpEffect('read');
     }
     if (!hasAuth && needsAuth) {
@@ -721,17 +721,14 @@ function createApiServer(
   }
   for (const route of moduleHttpRoutes) {
     const contract = contractByRoute.get(`${route.method} ${route.url}`);
-    const mcp = route.moduleId === 'mcp' && route.relativePath === 'streamable';
-    if (contract && contract.admission.kind !== (mcp ? 'mcp-module' : 'share')) {
-      throw new Error(`Module HTTP admission does not match ${contract.operationId}`);
-    }
+    const mcp = contract?.admission.kind === 'mcp-module';
     register(
       app,
       route.method,
       route.url,
       invokeContribution(route, mcp),
       contract,
-      route.access === 'public' ? 'public' : mcp ? 'mcp-module' : 'api',
+      mcp ? 'mcp-module' : route.access === 'public' ? 'public' : 'api',
     );
   }
 

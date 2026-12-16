@@ -114,8 +114,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, await store.observe(projectId));
       return;
     },
-    project_proposals_create_post: async ({ parsedBody, signal, projectId, isBearer, requireMcpEffect, json }) => {
-      requireMcpEffect('propose');
+    project_proposals_create_post: async ({ parsedBody, signal, projectId, isBearer, json }) => {
       const body = parsedBody;
       if (!isRecord(body) || !isRecord(body.snapshot) || !Array.isArray(body.operations) || !body.operations.length)
         throw httpFailure(400, 'INVALID_PROPOSAL', 'A proposal snapshot and at least one operation are required');

@@ -6,12 +6,12 @@ using TypeSpec.OpenAPI;
 namespace Codexia.Http;
 
 @tag("auth-adapter") @useAuth(NoAuth)
-@extension("x-codexia-principal", "ANON; non-sensitive login capability summary")
+@extension("x-codexia-admission", #{ kind: "auth" })
 @route("/api/auth/codexia/auth-methods") @get @operationId("auth_methods_get")
 op getAuthMethods(): AuthMethodsResponse | BetterAuthRateLimited;
 
 @tag("auth-adapter") @useAuth(OwnerSessionCookie)
-@extension("x-codexia-principal", "OWNER-SESSION cookie only; exact same-origin Origin required; bearer credentials rejected")
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true })
 @extension("x-codexia-credential-policy", "Better Auth session cookie is checked against the configured owner subject. The cookie is not an OWNER-API bearer credential.")
 @route("/api/auth/codexia/owner-session") @post @operationId("owner_session_confirm_post")
 op confirmOwnerSession(
@@ -38,13 +38,13 @@ model OAuthConsentRow {
 model OAuthConsentRowList is Array<OAuthConsentRow>;
 
 @tag("auth-adapter")
-@extension("x-codexia-principal", "OWNER-SESSION; exact same-origin Origin required")
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true })
 @useAuth(OwnerSessionCookie)
 @route("/api/auth/oauth2/consent-context") @post @operationId("auth_consent_context_post")
 op getOAuthConsentContext(@body body: OAuthConsentContextRequest): OAuthConsentContextBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | JsonBodyRejected;
 
 @tag("auth-adapter")
-@extension("x-codexia-principal", "OWNER-SESSION; same-origin request")
+@extension("x-codexia-admission", #{ kind: "auth" })
 @useAuth(OwnerSessionCookie)
 @route("/api/auth/oauth2/get-consents") @get @operationId("auth_list_consents_get")
 op listOAuthConsents(): OAuthConsentRowList | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
@@ -107,7 +107,7 @@ alias OwnerSecurityAdmissionFailure =
   | BetterAuthRateLimited;
 
 @tag("auth-adapter") @useAuth(OwnerSessionCookie)
-@extension("x-codexia-principal", "OWNER-SESSION cookie only; same-origin request")
+@extension("x-codexia-admission", #{ kind: "auth" })
 @route("/api/auth/codexia/owner-security/identity") @get @operationId("owner_security_identity_get")
 op getOwnerSecurityIdentity():
   | OwnerSecurityResponse<200, OwnerSecurityIdentity>
@@ -115,7 +115,7 @@ op getOwnerSecurityIdentity():
   | OwnerSecurityResponse<500, OwnerSecurityError>;
 
 @tag("auth-adapter") @useAuth(OwnerSessionCookie)
-@extension("x-codexia-principal", "OWNER-SESSION cookie only; exact same-origin Origin and fresh reauthentication required")
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
 @route("/api/auth/codexia/owner-security/revoke-consent") @post @operationId("owner_security_revoke_consent_post")
 op revokeOwnerSecurityConsent(@header("Origin") origin: string, @body body: OwnerConsentWithdrawalRequest):
   | OwnerSecurityResponse<200, OwnerConsentWithdrawalReceipt>
@@ -229,19 +229,19 @@ model OwnerSetupReadinessUnavailable {
 }
 
 @tag("auth-adapter") @useAuth(NoAuth)
-@extension("x-codexia-principal", "ANON; no OAuth bearer; same-origin status")
+@extension("x-codexia-admission", #{ kind: "auth" })
 @route("/api/auth/codexia/setup/status") @get @operationId("owner_setup_status_get")
 op getOwnerSetupStatus(): OwnerSetupSuccess<OwnerSetupStatusResponse> | OwnerSetupDenied | OwnerSetupRateLimited | OwnerSetupUnavailable;
 
 @tag("auth-adapter") @useAuth(NoAuth)
-@extension("x-codexia-principal", "SETUP grant; same-origin JSON; setup-only runtime")
+@extension("x-codexia-admission", #{ kind: "setup" })
 @route("/api/auth/codexia/setup/authorize") @post @operationId("owner_setup_authorize_post")
 op authorizeOwnerSetup(@body body: OwnerSetupKeyInput):
   OwnerSetupSuccess<OwnerSetupTransaction> | OwnerSetupInvalid | OwnerSetupDenied | OwnerSetupBodyTooLarge |
   OwnerSetupRateLimited | OwnerSetupUnavailable;
 
 @tag("auth-adapter") @useAuth(NoAuth)
-@extension("x-codexia-principal", "SETUP transaction; same-origin JSON; setup-only runtime")
+@extension("x-codexia-admission", #{ kind: "setup" })
 @route("/api/auth/codexia/setup/profile") @post @operationId("owner_setup_profile_post")
 op setOwnerSetupProfile(
   @header(OWNER_SETUP_TRANSACTION_HEADER) transaction: string,
@@ -251,7 +251,7 @@ op setOwnerSetupProfile(
   OwnerSetupUnavailable;
 
 @tag("auth-adapter") @useAuth(NoAuth)
-@extension("x-codexia-principal", "SETUP transaction matched to committed owner; same-origin JSON; setup-only runtime")
+@extension("x-codexia-admission", #{ kind: "setup" })
 @route("/api/auth/codexia/setup/complete") @post @operationId("owner_setup_complete_post")
 op completeOwnerSetup(
   @header(OWNER_SETUP_TRANSACTION_HEADER) transaction: string,

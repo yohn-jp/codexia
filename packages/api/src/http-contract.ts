@@ -6,10 +6,9 @@ import generated from './generated/http-contract.json' with { type: 'json' };
 
 export interface ContractAdmission {
   kind: 'api' | 'persistence' | 'public' | 'mcp' | 'mcp-module' | 'auth' | 'backup' | 'setup' | 'share' | 'unserved';
-  projectBinding?: 'none' | 'path' | 'query';
   exactOrigin?: boolean;
   reauth?: 'session' | 'fresh' | 'credentials';
-  mcp?: 'deny' | 'read' | 'propose' | 'action';
+  mcp?: 'deny' | 'read' | 'propose' | 'descriptor';
 }
 
 interface ContractRoute {
