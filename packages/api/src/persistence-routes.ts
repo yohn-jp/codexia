@@ -130,6 +130,7 @@ function parseKnowledgeCursor(value: string | null): KnowledgeCursor | undefined
       typeof parsed.type !== 'string' ||
       typeof parsed.status !== 'string' ||
       typeof parsed.name !== 'string' ||
+      parsed.name.includes('\0') ||
       typeof parsed.id !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(parsed.id)
     )
@@ -891,7 +892,7 @@ export async function handlePersistenceOperation(operationId: string, input: Per
     return { status: 503, body: { error: 'PostgreSQL persistence is not configured', code: 'PERSISTENCE_UNAVAILABLE' } };
   }
   try {
-    return await handler(input, input.persistence!);
+    return await handler(input, input.persistence as Persistence);
   } catch (error) {
     return errorResponse(error);
   }

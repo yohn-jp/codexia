@@ -140,6 +140,16 @@ test('[TEST-API-001-001] Knowledge browse returns a filter-bound page cursor and
     query: new URLSearchParams(`q=deep&cursor=${malformedCursor}`),
   });
   assert.equal(invalidId?.status, 400);
+  const nulNameCursor = Buffer.from(
+    JSON.stringify({ projectId, version: 7, query: 'deep', type: '', status: '', name: 'Node\u0000', id: ids[0] }),
+  ).toString('base64url');
+  const nulName = await handlePersistenceOperation('persistence_nodes_get', {
+    ...base,
+    params: { projectId },
+    query: new URLSearchParams(`q=deep&cursor=${nulNameCursor}`),
+  });
+  assert.equal(nulName.status, 400);
+  assert.equal((nulName.body as { code: string }).code, 'INVALID_CURSOR');
   const tooLong = await handlePersistenceOperation('persistence_nodes_get', {
     ...base,
     params: { projectId },
@@ -156,17 +166,16 @@ test('[TEST-API-001-001] Knowledge browse returns a filter-bound page cursor and
 });
 
 test('persistence project page uses the bounded keyset reader and encodes continuation', async () => {
-  const projects = [
-    { id: '00000000-0000-4000-8000-000000000001' as ProjectId, title: 'One', updatedAt: '2026-01-01T00:00:00.000Z' },
-    { id: '00000000-0000-4000-8000-000000000002' as ProjectId, title: 'Two', updatedAt: '2026-01-01T00:00:00.000Z' },
-  ];
+  const one = { id: '00000000-0000-4000-8000-000000000001' as ProjectId, title: 'One', updatedAt: '2026-01-01T00:00:00.000Z' };
+  const two = { id: '00000000-0000-4000-8000-000000000002' as ProjectId, title: 'Two', updatedAt: '2026-01-01T00:00:00.000Z' };
+  const projects = [one, two];
   const calls: unknown[] = [];
   const persistence = {
     async read<T>(work: (reader: unknown) => Promise<T>) {
       return work({
         async listProjectPage(limit: number, after?: unknown) {
           calls.push([limit, after]);
-          return after ? [projects[1]] : projects;
+          return after ? [two] : projects;
         },
       });
     },
@@ -184,7 +193,7 @@ test('persistence project page uses the bounded keyset reader and encodes contin
   });
   assert.equal(result?.status, 200);
   const { projects: firstPage, nextCursor: cursor } = result.body as { projects: unknown[]; nextCursor: string | null };
-  assert.deepEqual(firstPage, [projects[0]]);
+  assert.deepEqual(firstPage, [one]);
   assert.ok(cursor, 'lookahead must provide an opaque continuation');
   const next = await handlePersistenceOperation('persistence_projects_get', {
     persistence,
@@ -197,10 +206,10 @@ test('persistence project page uses the bounded keyset reader and encodes contin
       return 'author';
     },
   });
-  assert.deepEqual(next?.body, { projects: [projects[1]], nextCursor: null });
+  assert.deepEqual(next?.body, { projects: [two], nextCursor: null });
   assert.deepEqual(calls, [
     [2, undefined],
-    [2, { updatedAt: projects[0]!.updatedAt, id: projects[0]!.id }],
+    [2, { updatedAt: one.updatedAt, id: one.id }],
   ]);
 });
 
