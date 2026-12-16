@@ -128,16 +128,17 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange };
   });
 
-  const sentencePositionIndex = useCallback((doc: EditorState['doc'], text?: string) => {
+  const sentencePositionIndex = useCallback((doc: EditorState['doc']) => {
     sentencePositionIndexRef.current ??= createUiSentencePositionIndexCache<EditorState['doc']>();
-    return sentencePositionIndexRef.current.get(doc, text);
+    return sentencePositionIndexRef.current.get(doc);
   }, []);
 
   const restorePosition = useCallback(
     (position: ManuscriptPosition) => {
       const view = viewRef.current;
       if (!view) return;
-      const offset = sentencePositionIndex(view.state.doc).offsetAtIndex(position.cursorSentenceIndex);
+      const offset =
+        position.cursorSentenceIndex === null ? null : sentencePositionIndex(view.state.doc).offsetAtIndex(position.cursorSentenceIndex);
       suppressPositionRef.current = true;
       if (offset !== null) {
         view.dispatch({
@@ -292,7 +293,6 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         placeholder ? cmPlaceholder(placeholder) : [],
       ],
     });
-    sentencePositionIndex(state.doc, state.doc.toString());
     const view = new EditorView({ state, parent, dispatchTransactions: dispatchManuscriptTransactions });
     viewRef.current = view;
     const onScroll = () => reportPosition(view);
