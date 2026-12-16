@@ -102,7 +102,7 @@ jobs:
           fpr="$(gpg --batch --with-colons --fingerprint --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')"
           [ "$pin" = "$pub" ] && [ "$pin" = "$fpr" ] || { echo "公開鍵・秘密鍵・固定指紋が一致しない"; exit 1; }
           export APT_SIGNING_FINGERPRINT="$fpr"
-          scripts/deployment/package/build-apt-repo.sh "$RUNNER_TEMP/debs" "$RUNNER_TEMP/repo"
+          sh scripts/deployment/package/build-apt-repo.sh "$RUNNER_TEMP/debs" "$RUNNER_TEMP/repo"
       - name: Check apt selects the certified candidate before publishing
         run: |
           bash scripts/deployment/package/check-apt-repo.sh "file:$RUNNER_TEMP/repo" "$RUNNER_TEMP/debs/${APT_PACKAGE}_${VERSION}_${APT_ARCH}.deb"
