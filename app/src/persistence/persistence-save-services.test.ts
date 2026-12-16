@@ -392,6 +392,35 @@ test('after a 409 the exact head is kept for comparison, the operation is cleare
   env.actor.stop();
 });
 
+test('a rejected save keeps a correction typed in flight and sends it under a new operation', async () => {
+  const env = environment();
+  env.open(docA);
+  env.type('too large');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  const first = env.apiCalls[0]?.operation;
+  assert.ok(first);
+  env.type('corrected');
+  await env.flush();
+  env.apiCalls[0]?.result.resolve(new ApiError('Request body is too large', 413, 'BODY_TOO_LARGE'));
+  await env.flush();
+  assert.equal(env.draftOf(docA)?.markdown, 'corrected');
+  assert.equal(env.draftOf(docA)?.pendingSave, undefined);
+  assert.equal(env.serverHeads.get(documentKey(docA))?.markdown, 'base');
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  const corrected = env.apiCalls[1]?.operation;
+  assert.ok(corrected);
+  assert.notEqual(corrected.idempotencyKey, first.idempotencyKey);
+  assert.equal(corrected.markdown, 'corrected');
+  env.apiCalls[1]?.result.resolve('ok');
+  await env.flush();
+  assert.equal(env.projection().save, 'saved');
+  assert.equal(env.serverHeads.get(documentKey(docA))?.markdown, 'corrected');
+  env.actor.stop();
+});
+
 test('a 412 whose journal clear fails is a journal conflict that still keeps the draft', async () => {
   const env = environment();
   env.open(docA);

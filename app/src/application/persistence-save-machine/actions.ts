@@ -196,6 +196,17 @@ export function settleConflict({ context, event }: ActionArgs): ContextUpdate {
   };
 }
 
+export function settleRejected({ context, event }: ActionArgs): ContextUpdate {
+  const output = saveOutcomeOf(event);
+  if (output.kind !== 'rejected') return {};
+  if (!outcomeAppliesToOpenSession(context, output)) return { operation: null };
+  return {
+    operation: null,
+    error: 'save-failed',
+    settledOperation: { operationId: output.operation.operationId, generation: output.operation.generation },
+  };
+}
+
 export function settleUnknown({ context, event }: ActionArgs): ContextUpdate {
   const output = saveOutcomeOf(event);
   if (output.kind !== 'unknown') return {};
