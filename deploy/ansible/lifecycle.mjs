@@ -138,24 +138,19 @@ function command(
       let stdout = '',
         stderr = '';
       let timedOut = false;
-      const deadline =
-        timeout === null
-          ? null
-          : setTimeout(() => {
-              timedOut = true;
-              kill('SIGKILL');
-            }, timeout);
+      const deadline = setTimeout(() => {
+        timedOut = true;
+        kill('SIGKILL');
+      }, timeout);
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', part => {
-        if (stdout.length > 8 * 1024 * 1024) return;
         stdout += part;
-        if (timeout !== null && stdout.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
+        if (stdout.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
       });
       child.stderr.on('data', part => {
-        if (stderr.length > 8 * 1024 * 1024) return;
         stderr += part;
-        if (timeout !== null && stderr.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
+        if (stderr.length > 8 * 1024 * 1024) kill(processGroup ? 'SIGKILL' : 'SIGTERM');
       });
       child.on('error', () => {});
       child.on('close', rc => {
@@ -181,18 +176,41 @@ async function checked(program, args, options = {}) {
 }
 const sys = (...args) => checked('systemctl', args);
 const pod = (...args) => checked('podman', args);
-// Do not terminate the systemctl waiter before systemd resolves its job. The
-// service units own their start/stop deadlines. sudo may close FD 9, so a fixed
-// unprivileged waiter retains it until the privileged gate helper exits.
-const mutateSystemctl = (...args) => checked('systemctl', args, { inheritLock: true, processGroup: true, timeout: null });
+// A mutation's outcome is unknown if its waiting CLI has not returned. End
+// this invocation without rollback, but let the detached waiter keep FD 9
+// until systemd or sudo settles. No staged file or lifecycle pipe is used.
+function mutate(program, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, args, { detached: true, stdio: [...Array(9).fill('ignore'), lockFd] });
+    const deadline = setTimeout(() => {
+      try {
+        fs.writeSync(
+          2,
+          'Host mutation has not settled; no rollback was attempted. Existing recovery evidence was retained. ' +
+            'Check the operation via the management path and retry recovery only after the host lock is free.\n',
+        );
+      } finally {
+        process.exit(1);
+      }
+    }, 120000);
+    child.once('error', error => {
+      clearTimeout(deadline);
+      reject(error);
+    });
+    child.once('close', code => {
+      clearTimeout(deadline);
+      if (code === 0) resolve();
+      else reject(Error(`Host lifecycle mutation failed: ${program}`));
+    });
+  });
+}
+const mutateSystemctl = (...args) => mutate('systemctl', args);
+// sudo may close FD 9. The fixed shell remains the unprivileged lock-holder
+// while waiting for the privileged helper; it never interpolates arguments.
 const gate = verb =>
   verb === 'status'
     ? checked('sudo', ['-n', gateTool, verb])
-    : checked('/bin/sh', ['-c', '"$@"; exit "$?"', 'codexia-gate', 'sudo', '-n', gateTool, verb], {
-        inheritLock: true,
-        processGroup: true,
-        timeout: null,
-      });
+    : mutate('/bin/sh', ['-c', '"$@"; exit "$?"', 'codexia-gate', 'sudo', '-n', gateTool, verb]);
 const health = async () => {
   // Preserve the exact host loopback/timeout proof while moving its control
   // flow into the native transaction authority.
@@ -297,16 +315,16 @@ function parseIntent() {
     );
   return { ...v, prior: prior?.image };
 }
-async function stopLoadedAPI(systemctl = sys) {
-  const load = await systemctl('--user', 'show', '--property=LoadState', '--value', 'codexia-api.service').catch(() => {
+async function stopLoadedAPI() {
+  const load = await sys('--user', 'show', '--property=LoadState', '--value', 'codexia-api.service').catch(() => {
     throw Error('Could not inspect systemd load state for codexia-api.service');
   });
   if (load === 'not-found') return false;
   requireState(load === 'loaded', 'Unexpected systemd load state during recovery');
-  await systemctl('--user', 'stop', 'codexia-api.service').catch(() => {
+  await mutateSystemctl('--user', 'stop', 'codexia-api.service').catch(() => {
     throw Error('Could not stop and verify the active API');
   });
-  const stopped = await systemctl('--user', 'show', '--property=ActiveState', '--value', 'codexia-api.service').catch(() => {
+  const stopped = await sys('--user', 'show', '--property=ActiveState', '--value', 'codexia-api.service').catch(() => {
     throw Error('Could not stop and verify the active API');
   });
   requireState(stopped === 'inactive', 'Could not stop and verify the active API');
@@ -382,7 +400,7 @@ async function recover({ backupOnly = false } = {}) {
   }
   await gate('close');
   requireState((await gate('status')) === 'closed', 'Could not fence publication for recovery');
-  const loaded = await stopLoadedAPI(mutateSystemctl);
+  const loaded = await stopLoadedAPI();
   // An approved DDL plan may already be applied, and restoring the prior Quadlet is not a database restore. The prior
   // image is restarted only when the database proves it still carries the prior release (nothing was applied);
   // otherwise publication stays closed, the API stopped and the journal retained for an explicit restore.
