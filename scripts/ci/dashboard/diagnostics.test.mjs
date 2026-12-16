@@ -143,6 +143,11 @@ test('failed certification, missing step timestamps and unknown graph do not inv
         : j,
   );
   const broken = revision(45, 47, 'd'.repeat(40), brokenJobs);
+  const unrelated = observeRun({ ...run(), name: 'Other workflow', id: 50 }, jobs, null);
+  broken.runs.push(unrelated);
+  const knownTopology = buildDiagnosticExport(broken, [broken], coverage, graph);
+  assert.equal(knownTopology.origin.workflowGraph, null);
+  assert.ok(knownTopology.workflows.every(workflow => workflow.jobs.every(job => !job.dependencies.length)));
   const payload = buildDiagnosticExport(broken, [broken], coverage, 'invalid graph');
   assert.equal(payload.origin.workflowGraph, null);
   assert.equal(payload.comparableJobShapeHistory.matchingCount, 0);

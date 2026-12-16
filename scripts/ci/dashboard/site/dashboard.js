@@ -96,6 +96,7 @@ let inventoryRuns = [],
 let windowPage = 0,
   windowBefore = null,
   inventoryLimitReason = null;
+const graphMemo = new Map();
 let observed = new Map(),
   selectionVersion = 0;
 const revisionKey = item => `${item.number}:${item.sha}`;
@@ -490,7 +491,7 @@ async function copyDiagnostics() {
     if (!window.isSecureContext || !navigator.clipboard?.writeText) {
       throw new Error('クリップボードを利用できません');
     }
-    const diagnostic = buildDiagnosticExport(target, all, coverage, workflowGraph);
+    const diagnostic = buildDiagnosticExport(target, all, coverage, workflowGraph?.jobs);
     await navigator.clipboard.writeText(JSON.stringify(diagnostic, null, 2));
     status.textContent = `PR #${target.number} の診断JSONをコピーしました。`;
   } catch {
@@ -638,7 +639,7 @@ async function chooseRevision(item) {
   resetPanels(`PR #${item.number} のジョブ詳細を取得しています。`);
   setStatus(`PR #${item.number} / ${item.sha.slice(0, 9)} のジョブ詳細を取得しています。`, 'loading');
   try {
-    const summary = await collectRevision(request, workflowGraph, group);
+    const summary = await collectRevision(request, workflowGraph, group, graphMemo);
     if (version !== selectionVersion) return;
     const currentGroup = groups.find(candidate => revisionKey(candidate) === key);
     if (!currentGroup || groupSignature(currentGroup) !== groupSignature(group)) {
