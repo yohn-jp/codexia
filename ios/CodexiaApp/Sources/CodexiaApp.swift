@@ -32,6 +32,8 @@ private final class AccountSession: ObservableObject {
     @Published private(set) var status: Status = .checking
     @Published private(set) var projects: [Components.Schemas.Project] = []
     @Published private(set) var projectLoadMessage: String?
+    @Published private(set) var projectNextCursor: String?
+    @Published private(set) var isLoadingProjects = false
     @Published private(set) var accountNotice: String?
     @Published var pendingProjectID: String?
 
@@ -103,6 +105,7 @@ private final class AccountSession: ObservableObject {
         }
         status = .signingIn
         projects = []
+        projectNextCursor = nil
         projectLoadMessage = nil
         do {
             if requiresReauthentication {
@@ -152,6 +155,7 @@ private final class AccountSession: ObservableObject {
         do {
             let revocation = try await session.signOut()
             projects = []
+            projectNextCursor = nil
             projectLoadMessage = nil
             coordinators.removeAll()
             authenticatedSubject = nil
@@ -168,28 +172,48 @@ private final class AccountSession: ObservableObject {
         }
     }
 
-    func loadProjects() async {
+    func loadProjects(continuing: Bool = false) async {
+        guard status.isSignedIn, let subject = authenticatedSubject, !isLoadingProjects else { return }
+        let cursor = continuing ? projectNextCursor : nil
+        guard !continuing || cursor != nil else { return }
+        let generation = sessionGeneration
+        if !continuing {
+            projects = []
+            projectNextCursor = nil
+        }
+        isLoadingProjects = true
+        projectLoadMessage = nil
+        defer { isLoadingProjects = false }
+        func sameSession() -> Bool {
+            status.isSignedIn && authenticatedSubject == subject && sessionGeneration == generation
+        }
         do {
             let output = try await withTransport { transport in
-                try await transport.client.projects_list_get(.init(query: .init(limit: 100)))
+                guard sameSession() else { throw OAuthError.signInRequired }
+                return try await transport.client.projects_list_get(.init(query: .init(limit: 100, cursor: cursor)))
             }
+            guard sameSession() else { return }
             switch output {
             case .ok(let response):
-                projects = try response.body.json.projects
+                let page = try response.body.json
+                var seen = Set(projects.map(\.id))
+                projects.append(contentsOf: page.projects.filter { seen.insert($0.id).inserted })
+                projectNextCursor = page.nextCursor
                 projectLoadMessage = projects.isEmpty ? "作品はまだありません。" : nil
             case .undocumented(statusCode: 401, _):
                 projects = []
+                projectNextCursor = nil
                 projectLoadMessage = "セッションの再認証が必要です。"
                 status = .reauthenticationRequired
             case .undocumented(statusCode: 403, _):
                 projects = []
+                projectNextCursor = nil
                 projectLoadMessage = "このアカウントから作品を読み込めません。"
             default:
-                projects = []
                 projectLoadMessage = "作品を読み込めませんでした。時間をおいて再試行してください。"
             }
         } catch {
-            projects = []
+            guard sameSession() else { return }
             projectLoadMessage = "APIに接続できません。接続を確認して再試行してください。"
         }
     }
@@ -519,6 +543,10 @@ private struct LibraryView: View {
                         }
                         .accessibilityIdentifier("project.\(project.id)")
                     }
+                    if account.projectNextCursor != nil {
+                        Button("さらに作品を表示") { Task { await account.loadProjects(continuing: true) } }
+                            .disabled(account.isLoadingProjects)
+                    }
                 }
                 Section("アカウント") {
                     LabeledContent("接続中", value: subject)
@@ -755,7 +783,9 @@ private final class ProductEditorModel: ObservableObject {
     @Published var state: EditorState
     @Published private(set) var saveMessage = ""
     @Published private(set) var saveIsInFlight = false
-    @Published private(set) var isRestoring = true
+    enum Recovery { case checking, ready, failed }
+    @Published private(set) var recovery: Recovery = .checking
+    private var restoreInFlight = false
     @Published private(set) var canReconcile = false
     @Published private(set) var conflictRemoteText: String?
     @Published private(set) var conflictRevisionID: String?
@@ -781,9 +811,15 @@ private final class ProductEditorModel: ObservableObject {
     }
 
     func restore() async {
-        defer { isRestoring = false }
+        guard recovery != .ready, !restoreInFlight else { return }
+        restoreInFlight = true
+        recovery = .checking
+        defer { restoreInFlight = false }
         do {
             let records = try await account.records(prepared, documentID: documentID, includeLocalBaseline: true)
+            try Task.checkCancellation()
+            recovery = .ready
+            saveMessage = ""
             guard let latest = records.last else { return }
             let hasOnlyBaseline = records.count == 1 && latest.isLocalBaseline
             state = latest.restoreEditor(confirmedText: hasOnlyBaseline ? baseText : nil)
@@ -794,7 +830,8 @@ private final class ProductEditorModel: ObservableObject {
             canReconcile = records.contains { $0.state == .unknown || $0.state == .inFlight }
             saveMessage = Self.recoveryMessage(records: records)
         } catch {
-            saveMessage = "端末の下書きを確認できません。入力リスクを確認してください。"
+            recovery = .failed
+            saveMessage = "端末の下書きを確認できません。復旧を確認するまで本文は編集できません。"
         }
     }
 
@@ -838,7 +875,7 @@ private final class ProductEditorModel: ObservableObject {
 
     func protectBeforeBackground() async {
         protectionTask?.cancel()
-        guard !isRestoring, !state.isCurrentVersionProtected else { return }
+        guard recovery == .ready, !state.isCurrentVersionProtected else { return }
         let snapshot = state.snapshot
         do { try await protect(snapshot) }
         catch {
@@ -953,7 +990,9 @@ private final class ProductEditorModel: ObservableObject {
     }
 
     func protectBeforeNavigation() async throws {
-        guard !isRestoring else { throw ProductAPIError.editorUnavailable }
+        guard recovery != .checking else { throw ProductAPIError.editorUnavailable }
+        // Recovery failure never opens an editor, so leaving cannot discard new edits.
+        if recovery == .failed { return }
         guard !state.isComposing else { throw ProductAPIError.compositionInProgress }
         if state.canLeave { return }
         let snapshot = state.snapshot
@@ -1054,9 +1093,16 @@ private struct ProductEditorScreen: View {
 
     var body: some View {
         Group {
-            if model.isRestoring {
+            switch model.recovery {
+            case .checking:
                 ProgressView("下書きを復元しています")
-            } else {
+            case .failed:
+                VStack {
+                    Text(model.saveMessage)
+                    Button("下書きの確認を再試行") { Task { await model.restore() } }
+                    Button("作品へ戻る", action: onLeave)
+                }
+            case .ready:
                 AuthoringView(
                     state: $model.state,
                     onLeave: onLeave,
@@ -1086,7 +1132,7 @@ private struct ProductEditorScreen: View {
         }
         .task { await model.restore() }
         .onAppear { navigationGuardID = model.registerNavigationGuard() }
-        .onChange(of: model.state.canLeave) { _, value in onCanLeaveChanged(value) }
+        .onChange(of: model.recovery != .checking && model.state.canLeave) { _, value in onCanLeaveChanged(value) }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { Task { await model.protectBeforeBackground() } }
         }
