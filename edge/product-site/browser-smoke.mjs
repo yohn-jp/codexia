@@ -32,7 +32,7 @@ try {
   for (const route of ['/codexia/no-such.js', '/other-product/', '/']) {
     assert.equal((await fetch(base + route, { redirect: 'manual' })).status, 404, route);
   }
-  for (const file of ['site.css', 'site.js', 'favicon.svg']) {
+  for (const file of ['site.css', 'site.js', 'favicon.svg', 'display.woff2', 'display-font-OFL.txt']) {
     const asset = await fetch(site + file);
     assert.equal(asset.status, 200, file);
     assert.deepEqual(Buffer.from(await asset.arrayBuffer()), await readFile(`edge/product-site/dist/codexia/${file}`));
@@ -74,27 +74,27 @@ try {
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip');
       await page.evaluate(() => document.activeElement?.blur());
-      assert.match(await page.locator('h1').innerText(), /物語の脈絡を手放さない/);
+      assert.match(await page.locator('h1').textContent(), /物語の脈絡を手放さない/);
       await noOverflow('hero');
       await page.screenshot({ path: path.join(evidence, `${name}-hero.png`), animations: 'disabled' });
       await page.locator('#workspace-frame').screenshot({ path: path.join(evidence, `${name}-workspace.png`), animations: 'disabled' });
       await page.locator('#tab-proposal').click();
       await page.locator('#btn-prop-approve').click();
-      assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第3稿/);
+      assert.match(await page.locator('#topbar-chapter-meta').textContent(), /第3稿/);
       await page.locator('[data-chapter-id="ch02"]').click();
       await page.locator('#btn-prop-reject').click();
       await page.locator('[data-chapter-id="ch03"]').click();
-      assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第3稿/);
+      assert.match(await page.locator('#topbar-chapter-meta').textContent(), /第3稿/);
       await page.locator('#tab-diff').click();
       assert.ok(await page.locator('ins.diff-ins').count());
       await page.locator('#tab-proposal').click();
       await page.locator('#btn-prop-reset').click();
-      assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第2稿/);
+      assert.match(await page.locator('#topbar-chapter-meta').textContent(), /第2稿/);
       await page.locator('#focus-toggle-btn').click();
       assert.equal(await page.locator('.pane-outline').evaluate(el => el.inert), true);
       await page.locator('#focus-toggle-btn').click();
       await page.reload({ waitUntil: 'load' });
-      assert.equal(await page.locator('#segment-pending-count').innerText(), '(2)');
+      assert.equal(await page.locator('#segment-pending-count').textContent(), '(2)');
       await noOverflow('after actions');
       const metrics = { source: sha };
       assert.deepEqual(errors, [], `${name}: browser exceptions`);
@@ -111,7 +111,7 @@ try {
     await page.goto(site, { waitUntil: 'load' });
     await page.locator('#tab-proposal').tap();
     await page.locator('#btn-prop-approve').tap();
-    assert.match(await page.locator('#topbar-chapter-meta').innerText(), /第3稿/);
+    assert.match(await page.locator('#topbar-chapter-meta').textContent(), /第3稿/);
     results.push({ name: 'touch-mobile', status: 'pass' });
   } finally {
     await touch.close();
