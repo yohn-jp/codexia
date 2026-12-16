@@ -321,6 +321,9 @@ const probeReasons = z.enum([
   'redirect_rejected',
   'dns_validation_failed',
   'egress_policy_blocked',
+  'unsupported_aws_region',
+  'invalid_request',
+  'internal_error',
 ]);
 const probeResponse = z.object({
   status: z.enum(['PASSED', 'FAILED', 'BLOCKED']),
