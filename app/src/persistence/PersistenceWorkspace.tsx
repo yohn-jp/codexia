@@ -328,11 +328,22 @@ export function PersistenceWorkspace({
     },
     [requestPanel],
   );
+  // The Navigation API tracks actual session-history entries, including identical URLs.
+  const confirmedEntryKey = useRef(window.navigation?.currentEntry?.key);
+  const restoreConfirmedEntry = useCallback(() => {
+    const navigation = window.navigation;
+    const key = confirmedEntryKey.current;
+    if (!navigation || !key || key === navigation.currentEntry?.key) return;
+    const { committed, finished } = navigation.traverseTo(key);
+    void Promise.all([committed, finished]).catch(() => {
+      // A newer navigation can supersede restoration. Do not rewrite its history entry.
+    });
+  }, []);
   const updateRouteSelection = useCallback((selection: { projectId: string; documentId: string } | null, replace: boolean) => {
     const nextPath = workspaceSelectionPath(mode, selection, window.location.search);
     const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (nextPath === currentPath) return;
-    window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', nextPath);
+    if (nextPath !== currentPath) window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', nextPath);
+    confirmedEntryKey.current = window.navigation?.currentEntry?.key;
   }, []);
 
   /** The single place where a confirmed selection reaches the stored selection and the route. */
@@ -793,21 +804,25 @@ export function PersistenceWorkspace({
           if (opened) {
             setExplicitRouteDocumentId(nextDocumentId);
             outline.refresh();
-          } else updateRouteSelection(coordinator.selection(), true);
+          } else restoreConfirmedEntry();
         });
         return;
       }
       const intent = beginSelection();
-      if (nextProjectId === projectId && nextDocumentId === documentId) return;
+      if (nextProjectId === projectId && nextDocumentId === documentId) {
+        confirmedEntryKey.current = window.navigation?.currentEntry?.key;
+        return;
+      }
       void (async () => {
         const result = await coordinator.transitionTo({ intent, selection: target });
         if (!coordinator.isSelectionCurrent(intent)) return;
         if (!result.transitioned) {
           const message = result.blocked ? navigationBlockMessage(result.blocked) : '';
           if (message) setPageError(message);
-          updateRouteSelection(projectId ? { projectId, documentId } : null, true);
+          restoreConfirmedEntry();
           return;
         }
+        confirmedEntryKey.current = window.navigation?.currentEntry?.key;
         setExplicitRouteDocumentId(nextDocumentId);
         outline.refresh();
         if (target) persistSelectionSafely(authorScope, target);
@@ -829,7 +844,7 @@ export function PersistenceWorkspace({
     projectId,
     protectTransition,
     selectDocument,
-    updateRouteSelection,
+    restoreConfirmedEntry,
   ]);
 
   const editStructure = useDocumentStructure(

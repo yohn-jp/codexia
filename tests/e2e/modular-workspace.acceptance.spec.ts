@@ -228,6 +228,29 @@ test('a newer browser history selection supersedes a pending guarded popstate', 
   await expect(page.getByRole('heading', { name: second.document.title, exact: true })).toBeVisible();
 });
 
+test('a denied browser Back preserves the original history entry for retry', async ({ page, authorizeAuthor }) => {
+  const fixture = await openFixtureScene(page, authorizeAuthor);
+  const first = fixture.scene.document;
+  const second = fixture.scenes[1]!.document;
+  const firstRoute = new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${first.id}$`);
+  const secondRoute = new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${second.id}$`);
+  await page.locator(`.pg-outline-item[data-document-id="${second.id}"] > .pg-outline-row > .pg-outline-document`).click();
+  await expect(page).toHaveURL(secondRoute);
+
+  const firstDocument = `**/api/v1/persistence/projects/${fixture.project.id}/documents/${first.id}`;
+  await page.route(firstDocument, route => route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }));
+  const failedRead = page.waitForResponse(response => response.url().endsWith(`/documents/${first.id}`) && response.status() === 503);
+  await page.evaluate(() => history.back());
+  await failedRead;
+  await expect(page).toHaveURL(secondRoute);
+  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+
+  await page.unroute(firstDocument);
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL(firstRoute);
+  await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeVisible();
+});
+
 interface DraftRecord {
   key: string;
   projectId: string;
