@@ -143,7 +143,9 @@ function command(
         // open. Do not wait for close or attempt rollback: any surviving
         // holder of FD 9 continues to fence recovery.
         try {
-          if (child.pid) process.kill(-child.pid, 'SIGKILL');
+          // An exited leader no longer identifies a process group we own.
+          if (child.pid && child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGKILL');
+          else reason += '; backup process group termination could not be confirmed';
         } catch (error) {
           if (error.code !== 'ESRCH') reason += '; backup process group termination could not be confirmed';
         }
