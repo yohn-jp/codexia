@@ -3257,6 +3257,17 @@ describe('Codexia HTTP boundary', () => {
     await expectError(`/api/projects/${ghost}/history`, undefined, 404, 'project_not_found');
     await expectError(`/api/projects/${pid}/history?snapshot=x`, undefined, 400, 'INVALID_SNAPSHOT');
     await expectError(`/api/projects/${pid}/history?projectVersion=999`, undefined, 409, 'snapshot_unavailable');
+    await expectError(
+      `/api/projects/${ghost}/proposals`,
+      post({
+        id: 'ghost',
+        snapshot: { projectId: ghost, projectVersion: 1 },
+        operations: [{ ...selected, projectId: ghost, baseProjectVersion: 1 }],
+      }),
+      404,
+      'project_not_found',
+    );
+    await expectError(`/api/projects/${ghost}/scratch`, post({ text: 'x' }), 404, 'project_not_found');
     await expectError(`/api/projects/${pid}/apply`, post({}), 400, 'invalid_operation');
     await expectError(`/api/projects/${pid}/apply`, post({ ...selected, projectId: ghost }), 409, 'operation_scope_mismatch');
     await expectError(`/api/projects/${ghost}/apply`, post({ ...selected, projectId: ghost }), 404, 'project_not_found');
