@@ -8,7 +8,7 @@ import { writeGeneratedFile } from './generated-file.mjs';
 export function generateFastify({ check = false } = {}) {
   const openapi = generateOpenApi({ check });
   const output = fileURLToPath(new URL('../../api/src/generated/http-contract.json', import.meta.url));
-  const { schemas, routes } = toFastifyRoutes(parse(openapi.toString('utf8')));
+  const { schemas, routes } = toFastifyRoutes(parse(openapi.toString('utf8')), { requireAdmission: true });
   const lines = items => items.map(item => `    ${JSON.stringify(item)}`).join(',\n');
   const generated = `{\n  "schemas": [\n${lines(schemas)}\n  ],\n  "routes": [\n${lines(routes)}\n  ]\n}\n`;
   writeGeneratedFile(output, Buffer.from(generated), check);

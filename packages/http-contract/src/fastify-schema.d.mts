@@ -18,6 +18,7 @@ export interface FastifyContractComponent {
 
 export interface OpenApiContractOptions {
   requiredOperations?: string[];
+  requireAdmission?: boolean;
 }
 
 export function assertOpenApiContract(

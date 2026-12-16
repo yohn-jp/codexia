@@ -38,7 +38,7 @@ model OAuthConsentRow {
 model OAuthConsentRowList is Array<OAuthConsentRow>;
 
 @tag("auth-adapter")
-@extension("x-codexia-principal", "OWNER-SESSION; same-origin request")
+@extension("x-codexia-principal", "OWNER-SESSION; exact same-origin Origin required")
 @useAuth(OwnerSessionCookie)
 @route("/api/auth/oauth2/consent-context") @post @operationId("auth_consent_context_post")
 op getOAuthConsentContext(@body body: OAuthConsentContextRequest): OAuthConsentContextBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | JsonBodyRejected;

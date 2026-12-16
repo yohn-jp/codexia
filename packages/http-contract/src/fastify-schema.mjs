@@ -289,6 +289,72 @@ function fastifyContentSchema(schemas, location) {
   };
 }
 
+/** Compile the existing TypeSpec declaration, never infer access from an operation ID or URL prefix. */
+function operationAdmission(operation, parameters, status, location) {
+  const principal = operation['x-codexia-principal'];
+  const tags = operation.tags ?? [];
+  const projectPath = parameters.some(parameter => parameter.in === 'path' && parameter.name === 'projectId');
+  const projectBinding = projectPath ? 'path' : 'none';
+  const invalid = () => fail(`missing or invalid admission declaration at ${location}`);
+  if (status === 'target' || status === 'external') return { kind: 'unserved' };
+  if (
+    principal === undefined &&
+    tags.includes('health') &&
+    Array.isArray(operation.security) &&
+    operation.security.every(entry => isRecord(entry) && Object.keys(entry).length === 0)
+  ) {
+    return { kind: 'public' };
+  }
+  if (tags.includes('persistence')) {
+    if (principal !== 'OWNER-API') return invalid();
+    return { kind: 'persistence', projectBinding };
+  }
+  if (tags.includes('backup-console')) {
+    if (principal !== 'OWNER-SESSION') return invalid();
+    return { kind: 'backup' };
+  }
+  switch (principal) {
+    case 'ANON; no OAuth bearer; same-origin status':
+    case 'ANON; non-sensitive login capability summary':
+    case 'OWNER-SESSION cookie only; same-origin request':
+    case 'OWNER-SESSION; same-origin request':
+      if (!tags.includes('auth-adapter')) return invalid();
+      return { kind: 'auth' };
+    case 'OWNER-SESSION; exact same-origin Origin required':
+    case 'OWNER-SESSION cookie only; exact same-origin Origin required; bearer credentials rejected':
+    case 'OWNER-SESSION cookie only; exact same-origin Origin and fresh reauthentication required':
+      if (!tags.includes('auth-adapter')) return invalid();
+      return { kind: 'auth', exactOrigin: true };
+    case 'SETUP grant; same-origin JSON; setup-only runtime':
+    case 'SETUP transaction; same-origin JSON; setup-only runtime':
+    case 'SETUP transaction matched to committed owner; same-origin JSON; setup-only runtime':
+      if (!tags.includes('auth-adapter')) return invalid();
+      return { kind: 'setup' };
+    case 'SHARE-READER capability':
+      if (!tags.includes('public-reader')) return invalid();
+      return { kind: 'share' };
+    case 'MCP-CLIENT + project assignment + scope':
+      if (!tags.includes('mcp') || projectPath) return invalid();
+      return { kind: 'mcp', projectBinding: 'query' };
+    case 'OWNER-API | assigned MCP-CLIENT with effect scope':
+      if (!tags.includes('mcp') || !projectPath) return invalid();
+      return { kind: 'mcp-module', projectBinding };
+    case 'OWNER-API':
+      return { kind: 'api', mcp: 'deny', projectBinding };
+    case 'OWNER-API | MCP-CLIENT(mcp:read)':
+    case 'OWNER-API | assigned MCP-CLIENT(mcp:read)':
+      return { kind: 'api', mcp: 'read', projectBinding };
+    case 'OWNER-API | assigned MCP-CLIENT(mcp:propose)':
+      if (!projectPath) return invalid();
+      return { kind: 'api', mcp: 'propose', projectBinding };
+    case 'OWNER-API | assigned MCP-CLIENT(mcp:compute|propose)':
+      if (!projectPath) return invalid();
+      return { kind: 'api', mcp: 'action', projectBinding };
+    default:
+      return invalid();
+  }
+}
+
 /** Convert OpenAPI 3.1 to Fastify's Ajv/response-schema dialect. */
 export function toFastifyRoutes(openapi, options = {}) {
   const mappedComponents = [];
@@ -346,6 +412,16 @@ export function toFastifyRoutes(openapi, options = {}) {
       url,
       operationId: operation.operationId,
       contractStatus: operation['x-codexia-contract-status'] ?? openapi['x-codexia-contract-status'],
+      ...(options.requireAdmission
+        ? {
+            admission: operationAdmission(
+              operation,
+              parameters,
+              operation['x-codexia-contract-status'] ?? openapi['x-codexia-contract-status'],
+              `${method} ${path}`,
+            ),
+          }
+        : {}),
       requestContentTypes,
       contentTypes: responseContentTypes,
       responseHeaders,
