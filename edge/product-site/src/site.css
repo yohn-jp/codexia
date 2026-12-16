@@ -1864,6 +1864,10 @@
       opacity: 0.88;
     }
 
+    .closing-band :focus-visible {
+      outline-color: var(--band-ink);
+    }
+
     .closing-band .hero-actions {
       margin-top: 32px;
     }
@@ -2044,6 +2048,11 @@
     }
 
     @media (max-width: 600px) {
+      :target {
+        /* Clear the wrapped brand and navigation rows. */
+        scroll-margin-top: 9rem;
+      }
+
       .header-inner {
         padding: 10px 16px;
       }
@@ -2117,6 +2126,6 @@
       }
     }
   
-.skip { position: fixed; left: -10000px; top: 8px; z-index: 100; background: white; padding: 12px; }
+.skip { position: fixed; left: -10000px; top: 8px; z-index: 100; background: var(--surface-sheet); color: var(--ink-primary); padding: 12px; }
 .skip:focus { left: 8px; }
 .knowledge-card { scroll-margin-top: 130px; }
