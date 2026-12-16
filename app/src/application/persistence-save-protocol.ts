@@ -1,4 +1,5 @@
 import type { DocumentRevision, Document as PersistenceDocument } from '@codexia/persistence-contracts';
+import { ApiError } from '../api-error.js';
 import type { EditorEvidenceIdentity, EditorPersistenceSave, EditorPersistenceSaveResult } from '../editor/evidence.js';
 import type { PersistenceDraftEntry, PersistenceDraftOperation, PersistenceDraftSaveAcknowledgement } from '../storage/journal.js';
 
@@ -65,6 +66,20 @@ export class PersistenceSaveConflictJournalError extends Error {
   }
 }
 
+export class PersistenceSaveRejectedError extends Error {
+  constructor(cause: ApiError) {
+    super(cause.message, { cause });
+    this.name = 'PersistenceSaveRejectedError';
+  }
+}
+
+function isDefinitiveRequestRejection(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    ((error.status === 400 && error.code === 'INVALID_BODY') || (error.status === 413 && error.code === 'BODY_TOO_LARGE'))
+  );
+}
+
 function isConflict(error: unknown): boolean {
   return Boolean(
     error &&
@@ -112,6 +127,15 @@ export async function runPersistenceSaveProtocol(input: PersistenceSaveProtocolI
       } catch (journalError) {
         throw new PersistenceSaveConflictJournalError(journalError);
       }
+    }
+    // A parser/validation rejection on the first send never reached the write handler.
+    // A rejection on a replay cannot settle whether its earlier attempt committed.
+    if (
+      !input.reconcileReplay &&
+      isDefinitiveRequestRejection(error) &&
+      (await journal.clearPersistenceDraftSave(pending.projectId, pending.documentId, authorScope, operation))
+    ) {
+      throw new PersistenceSaveRejectedError(error);
     }
     throw error;
   }

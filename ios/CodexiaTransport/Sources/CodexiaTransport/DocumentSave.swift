@@ -35,6 +35,7 @@ public struct DocumentSave: Sendable {
         case forbidden
         case accepted
         case rejected(status: Int)
+        case rejectedBeforeWrite(status: Int)
         case unknown(Uncertainty)
     }
 
@@ -65,7 +66,10 @@ public struct DocumentSave: Sendable {
                     return .conflict(validatedConflict(body))
                 case .SaveIdempotencyConflictResponse: return .conflict(nil)
                 }
-            case .badRequest:
+            case .badRequest(let response):
+                if (try? response.body.json.code) == "INVALID_BODY" {
+                    return .rejectedBeforeWrite(status: 400)
+                }
                 return .rejected(status: 400)
             case .unauthorized:
                 return .unauthorized
@@ -73,7 +77,14 @@ public struct DocumentSave: Sendable {
                 return .rejected(status: 404)
             case .unsupportedMediaType:
                 return .rejected(status: 415)
-            case .undocumented(let status, _):
+            case .undocumented(let status, let response):
+                // Trust only the documented application error, not a proxy's bare HTTP status.
+                if status == 413, let body = response.body,
+                   let bytes = try? await Data(collecting: body, upTo: 4096),
+                   let failure = try? JSONDecoder().decode(Components.Schemas.ApiError.self, from: bytes),
+                   failure.code == "BODY_TOO_LARGE" {
+                    return .rejectedBeforeWrite(status: status)
+                }
                 return classify(status)
             }
         } catch {

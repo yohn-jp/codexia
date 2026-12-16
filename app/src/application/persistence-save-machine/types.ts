@@ -68,6 +68,7 @@ export type PersistenceSaveServiceResult =
       conflictRevisionId?: string;
     }
   | { kind: 'conflict'; session: PersistenceOperationSession; revisionId: string | null; failure?: 'journal' }
+  | { kind: 'rejected'; session: PersistenceOperationSession }
   | { kind: 'unknown'; session: PersistenceOperationSession; failure: PersistenceSaveFailure; conflictRevisionId?: string };
 
 export type PersistenceNavigationProtectionResult =
@@ -207,6 +208,7 @@ export type SaveOutcome =
       revisionId: string | null;
       failure?: 'journal';
     }
+  | { kind: 'rejected'; operation: PersistenceSaveOperation; session: PersistenceOperationSession }
   | {
       kind: 'unknown';
       operation: PersistenceSaveOperation;

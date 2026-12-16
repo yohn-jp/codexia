@@ -112,6 +112,7 @@ export const guards = {
   },
   isConfirmed: ({ event }: GuardArgs) => saveOutcomeOf(event).kind === 'confirmed',
   isConflict: ({ event }: GuardArgs) => saveOutcomeOf(event).kind === 'conflict',
+  isRejected: ({ event }: GuardArgs) => saveOutcomeOf(event).kind === 'rejected',
   unknownForOpenDocument: ({ context, event }: GuardArgs) => {
     const output = saveOutcomeOf(event);
     return output.kind === 'unknown' && outcomeAppliesToOpenSession(context, output);

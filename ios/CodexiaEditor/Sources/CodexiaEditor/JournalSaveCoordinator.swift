@@ -58,6 +58,7 @@ public enum SaveDisposition: Sendable {
     case conflict(Components.Schemas.SaveConflictResponse?)
     case preconditionFailed
     case rejected(Int)
+    case rejectedBeforeWrite(Int, snapshot: EditorState.Snapshot)
     case nothingToSave
     case atRisk
 }
@@ -332,6 +333,20 @@ public actor ProtectedDraftJournal {
         return true
     }
 
+    fileprivate func releaseRejectedSave(scope: JournalScope, operationID: String) throws {
+        var current = try records(scope: scope)
+        guard let index = current.firstIndex(where: { $0.operationID == operationID && $0.state == .inFlight }) else {
+            throw DraftJournalError.corruptRecord
+        }
+        if current.dropFirst(index + 1).contains(where: { $0.state == .protected }) {
+            current.remove(at: index)
+        } else {
+            // No newer text superseded this draft; keep it as an unsubmitted edit.
+            current[index].state = .protected
+        }
+        try write(current, scope: scope)
+    }
+
     fileprivate func resolveConflict(scope: JournalScope, operationID: String, replacement: DraftRecord) throws -> DraftRecord {
         var current = try records(scope: scope)
         guard let index = current.firstIndex(where: { $0.operationID == operationID && $0.state == .conflict }),
@@ -479,12 +494,12 @@ public actor JournalSaveCoordinator {
                 let conflictRecord = try await journal.records(scope: key).first(where: { $0.state == .conflict })
                 result = .conflict(conflictRecord?.conflict)
             case .record(let record):
+                let snapshot = EditorState.Snapshot(sessionID: record.sessionID, documentID: record.documentID,
+                    version: record.version, text: record.text, isComposing: false, compositionBaseText: nil)
                 switch try await record.saveOperation().submit(using: api) {
                 case .committed(let receipt):
                     let accepted = try await journal.finish(scope: key, operationID: record.operationID,
                         state: .committed, receipt: receipt, expectedAuthorID: record.expectedReceiptAuthorID)
-                    let snapshot = EditorState.Snapshot(sessionID: record.sessionID, documentID: record.documentID,
-                        version: record.version, text: record.text, isComposing: false, compositionBaseText: nil)
                     result = accepted ? .saved(receipt, snapshot: snapshot) : .atRisk
                 case .unknown(let uncertainty):
                     try await journal.finish(scope: key, operationID: record.operationID, state: .unknown)
@@ -504,7 +519,11 @@ public actor JournalSaveCoordinator {
                 case .preconditionFailed:
                     try await journal.finish(scope: key, operationID: record.operationID, state: .conflict)
                     result = .preconditionFailed
-                case .rejected(let status):
+                case .rejectedBeforeWrite(let status) where !reconcile:
+                    try await journal.releaseRejectedSave(scope: key, operationID: record.operationID)
+                    result = .rejectedBeforeWrite(status, snapshot: snapshot)
+                case .rejected(let status), .rejectedBeforeWrite(let status):
+                    // A rejected replay cannot determine whether the earlier attempt committed.
                     try await journal.finish(scope: key, operationID: record.operationID, state: .unknown)
                     result = .rejected(status)
                 }

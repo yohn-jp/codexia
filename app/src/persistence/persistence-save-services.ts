@@ -14,6 +14,7 @@ import {
   PersistenceSaveConflictJournalError,
   type PersistenceSaveJournal,
   type PersistenceSaveProtocolInput,
+  PersistenceSaveRejectedError,
   runPersistenceSaveProtocol,
 } from '../application/persistence-save-protocol';
 import { type ActiveDocument, resolvePersistenceSaveSuccess, withRemoteHead } from '../application/persistence-save-state';
@@ -355,6 +356,12 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
       }
       return acknowledgement.acknowledged ? { kind: 'confirmed', session: 'open' } : unknown('receipt-unreconciled');
     } catch (error) {
+      if (error instanceof PersistenceSaveRejectedError) {
+        if (pendingSaves.get(key) === pending) pendingSaves.delete(key);
+        const open = sessionOf(session.read());
+        if (open === 'open') session.reportSaveFailure(operation.identity, error.message);
+        return { kind: 'rejected', session: open };
+      }
       if (controller.signal.aborted) return unknown();
       if (error instanceof WriteBlockedError) return unknown('session-blocked');
       if (error instanceof PersistenceSaveConflictJournalError) {

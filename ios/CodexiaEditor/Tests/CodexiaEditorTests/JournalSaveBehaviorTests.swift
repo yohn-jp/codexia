@@ -150,6 +150,38 @@ final class JournalSaveBehaviorTests: XCTestCase {
         XCTAssertEqual(exchanges.count, 2)
     }
 
+    func testRequestRejectionReleasesExactOperationAndKeepsCorrection() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = JournalSaveFixture()
+        await fixture.holdNextResponse()
+        let coordinator = try makeCoordinator(journal: ProtectedDraftJournal(directory: root), transport: fixture)
+        var editor = EditorState(documentID: "document", text: "base")
+        editor.edit("too large")
+        let originalSnapshot = editor.snapshot
+        let original = try await coordinator.protect(snapshot: originalSnapshot, baseRevisionID: baseRevision, baseText: "base")
+        let saving = Task { await coordinator.save(documentID: "document") }
+        await fixture.waitForRequestCount(1)
+        editor.edit("second")
+        let corrected = try await coordinator.protect(snapshot: editor.snapshot, baseRevisionID: baseRevision, baseText: "base")
+        await fixture.release(status: 413, body: responseJSON(["error": "Request body is too large", "code": "BODY_TOO_LARGE"]))
+        guard case .rejectedBeforeWrite(413, let submitted) = await saving.value else {
+            return XCTFail("Expected a definitive first-send rejection")
+        }
+        XCTAssertEqual(submitted, originalSnapshot)
+        let recovered = try await coordinator.records(documentID: "document")
+        XCTAssertEqual(recovered.map(\.operationID), [corrected.operationID])
+        XCTAssertEqual(recovered.last?.text, "second")
+        XCTAssertEqual(recovered.last?.state, .protected)
+
+        let receipt = makeReceipt(markdown: "second", sha256: corrected.saveRequest.resultingSha256,
+            parent: baseRevision, revision: "revision-corrected")
+        await fixture.append(.status(200, receipt))
+        guard case .saved = await coordinator.save(documentID: "document") else { return XCTFail("Corrected draft should save") }
+        let exchanges = await fixture.recordedExchanges()
+        XCTAssertEqual(exchanges.map { $0.request.headerFields[HTTPField.Name("Idempotency-Key")!] }, [original.operationID, corrected.operationID])
+    }
+
     func testStatusesRemainDistinctAndNeverBecomeSaved() async throws {
         let cases: [(Int?, Data?, String)] = [
             (202, nil, "accepted"), (401, nil, "unauthorized"), (403, nil, "forbidden"),

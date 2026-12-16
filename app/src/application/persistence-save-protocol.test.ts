@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DocumentRevision, Document as PersistenceDocument } from '@codexia/persistence-contracts';
+import { ApiError } from '../api-error.js';
 import type { EditorEvidenceIdentity, EditorPersistenceSave, EditorPersistenceSaveResult } from '../editor/evidence.js';
 import {
   PersistenceSaveConflictJournalError,
@@ -127,6 +128,33 @@ for (const status of [409, 412]) {
     assert.deepEqual(events, ['journal:bind:save-operation-1', 'journal:clear:save-operation-1']);
   });
 }
+
+test('only a definitive first-send request rejection releases the bound operation', async () => {
+  for (const [reconcileReplay, error, shouldClear] of [
+    [false, new ApiError('Request body is too large', 413, 'BODY_TOO_LARGE'), true],
+    [false, new ApiError('Request does not match the HTTP contract', 400, 'INVALID_BODY'), true],
+    [false, new ApiError('Proxy rejection without Codexia code', 413, 'REQUEST_FAILED'), false],
+    [true, new ApiError('Request body is too large', 413, 'BODY_TOO_LARGE'), false],
+  ] as const) {
+    const { events, journal } = journalHarness();
+    await assert.rejects(
+      runPersistenceSaveProtocol({
+        authorScope,
+        pending,
+        reconcileReplay,
+        journal,
+        async save() {
+          throw error;
+        },
+        async readHead() {
+          throw new Error('Rejected writes have no receipt');
+        },
+        signal: new AbortController().signal,
+      }),
+    );
+    assert.deepEqual(events, ['journal:bind:save-operation-1', ...(shouldClear ? ['journal:clear:save-operation-1'] : [])]);
+  }
+});
 
 test('server receipt identity and content mismatches never acknowledge or clear the recovery operation', async context => {
   const malformed = [
