@@ -356,19 +356,42 @@ async function prepareAgeRecipient(ctx) {
   if (!s.backupRecipient) fail('backup age key did not include a public recipient');
 }
 
-async function mirror(ctx, manifest) {
+async function acquireRegistryImage(ctx) {
+  const began = ctx.now();
+  const image = 'docker.io/library/registry:2';
+  await ctx.podman(['pull', image], { timeoutMs: 120_000 });
+  const repoDigests = JSON.parse(
+    await output(ctx.podman(['image', 'inspect', '--format', '{{json .RepoDigests}}', image], { timeoutMs: 15_000 })),
+  );
+  const registry = repoDigests.find(digest => /^docker\.io\/library\/registry@sha256:[a-f0-9]{64}$/.test(digest));
+  if (!registry) fail('Disposable registry repository digest missing');
+  await ctx.phase('registry_image_acquisition', began);
+  return registry;
+}
+async function finishBackendPrefetch(ctx, prefetchStarted) {
+  const { state: s, tmp } = ctx;
+  const prefetchWaitStarted = ctx.now();
+  const prefetched = await s.backendPrefetch.wait();
+  s.backendPrefetch = undefined;
+  if (prefetched.code !== 0) {
+    const sources = ['backend-prefetch.log', 'backend-prefetch.stderr.log'].map(name => join(tmp, name));
+    const merged = join(tmp, 'backend-prefetch-result.log');
+    await put(merged, (await Promise.all(sources.map(path => exists(path).then(found => (found ? read(path) : ''))))).join('\n'));
+    await ctx.redactLog(merged, join(ctx.logsDir, 'backend-prefetch-bounded.log'));
+    fail('Exact-source Backend prefetch failed');
+  }
+  await ctx.phase('backend_prefetch_elapsed', prefetchStarted);
+  await ctx.phase('backend_prefetch_join_wait', prefetchWaitStarted);
+}
+
+
+async function mirror(ctx, manifest, registry) {
   const { state: s, tmp, fixtureUser: user, fixtureHome: home } = ctx;
   const lifecycle = join(ctx.repoRoot, 'scripts/deployment/lifecycle/app.mjs');
   const candidateStarted = ctx.now();
   await ctx.run(process.execPath, [lifecycle, 'prepare']);
   await ctx.phase('backend_candidate', candidateStarted);
   const registryStarted = ctx.now();
-  await ctx.podman(['pull', 'docker.io/library/registry:2']);
-  const repoDigests = JSON.parse(
-    await output(ctx.podman(['image', 'inspect', '--format', '{{json .RepoDigests}}', 'docker.io/library/registry:2'])),
-  );
-  const registry = repoDigests.find(digest => /^docker\.io\/library\/registry@sha256:[a-f0-9]{64}$/.test(digest));
-  if (!registry) fail('Disposable registry repository digest missing');
   await ctx.podman(['run', '-d', '--name', 'codexia-lifecycle-registry', '-p', '127.0.0.1:5000:5000', registry]);
   const config = join(tmp, 'registries.conf');
   await put(
@@ -470,19 +493,15 @@ export async function setupHost(ctx) {
   const manifest = await mountBackup(ctx);
   await ctx.phase('sshfs_fixture', sshfsStarted);
   await prepareAgeRecipient(ctx);
-  const prefetchWaitStarted = ctx.now();
-  const prefetched = await s.backendPrefetch.wait();
-  s.backendPrefetch = undefined;
-  if (prefetched.code !== 0) {
-    const sources = ['backend-prefetch.log', 'backend-prefetch.stderr.log'].map(name => join(tmp, name));
-    const merged = join(tmp, 'backend-prefetch-result.log');
-    await put(merged, (await Promise.all(sources.map(path => exists(path).then(found => (found ? read(path) : ''))))).join('\n'));
-    await ctx.redactLog(merged, join(ctx.logsDir, 'backend-prefetch-bounded.log'));
-    fail('Exact-source Backend prefetch failed');
-  }
-  await ctx.phase('backend_prefetch_elapsed', prefetchStarted);
-  await ctx.phase('backend_prefetch_join_wait', prefetchWaitStarted);
-  await mirror(ctx, manifest);
+  // At this point the SSHFS image has been loaded. Overlap the registry
+  // acquisition only with the Backend download, not with either Podman load.
+  const [backend, registry] = await Promise.allSettled([
+    finishBackendPrefetch(ctx, prefetchStarted),
+    acquireRegistryImage(ctx),
+  ]);
+  if (backend.status === 'rejected') throw backend.reason;
+  if (registry.status === 'rejected') throw registry.reason;
+  await mirror(ctx, manifest, registry.value);
 }
 
 export async function cleanupHost(ctx) {
