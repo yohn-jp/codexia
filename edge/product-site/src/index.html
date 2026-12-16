@@ -24,9 +24,10 @@
 
       <div class="header-right">
         <nav class="header-nav" aria-label="ページ内移動">
-          <a href="#workspace">執筆画面</a>
-          <a href="#workflow">執筆の流れ</a>
+          <a href="#workspace">体験</a>
+          <a href="#workflow">できること</a>
           <a href="#principles">設計と所有</a>
+          <a href="#start">導入</a>
           <a href="#status">対応環境</a>
         </nav>
         <a
@@ -40,7 +41,8 @@
   </header>
 
   <main id="top">
-    <!-- 2. Hero Section: Direct Vertical Japanese Typography on Calm Paper Surface -->
+    <!-- 2. Hero: value first, then verifiable facts -->
+    <div class="hero-band">
     <section class="hero-section" aria-labelledby="hero-title">
       <div class="hero-vertical-wrap">
         <h1 id="hero-title" class="hero-vertical-heading">
@@ -50,8 +52,9 @@
       </div>
 
       <div class="hero-copy-block">
+        <p class="hero-kicker">長編小説のための、セルフホスト型執筆環境</p>
         <p class="hero-lead">
-          人物の呼称や過去の伏線を確かめるために別ファイルを開いた瞬間、書きかけの一文の呼吸が途切れてしまう。Codexiaは、原稿・章立て・設定資料・改稿履歴・承認制のAI提案をひとつの机上に収めた、個人用のセルフホスト型執筆環境です。
+          人物の呼称や過去の伏線を確かめるために別ファイルを開いた瞬間、書きかけの一文の呼吸が途切れてしまう。Codexiaは、原稿・章立て・設定資料・改稿履歴・承認制のAI提案をひとつの机上に収めた、個人用の執筆環境です。
         </p>
 
         <div class="hero-actions">
@@ -64,14 +67,40 @@
           >README・仕様を確認 ↗</a>
         </div>
 
+        <dl class="hero-facts">
+          <div>
+            <dt>原稿の正本</dt>
+            <dd>確定データはPostgreSQLに一本化</dd>
+          </div>
+          <div>
+            <dt>AIの提案</dt>
+            <dd>原稿への反映は作者の承認のみ</dd>
+          </div>
+          <div>
+            <dt>持ち出し</dt>
+            <dd>JSON形式で作品を書き出し</dd>
+          </div>
+        </dl>
+
         <p class="hero-caption">
           Windows / Chromium Desktop Web 対応 ・ 単一オーナーのセルフホスト構成
         </p>
       </div>
     </section>
+    </div>
 
     <!-- 3. Interactive Workspace Section (Pre-rendered for JS-off visibility + In-place DOM updates) -->
-    <section id="workspace" class="workspace-section" aria-label="執筆ワークスペースの対話プレビュー">
+    <section id="workspace" class="workspace-section" aria-labelledby="workspace-heading">
+      <div class="section-header workspace-intro">
+        <p class="section-kicker">01 ／ 体験</p>
+        <h2 id="workspace-heading" class="section-heading">架空の作品『灰の書庫』で、執筆画面を触ってみる。</h2>
+        <ol class="try-steps">
+          <li><strong>朱線の語句</strong>を選ぶと、設定資料と線で結ばれます。</li>
+          <li><strong>改稿履歴</strong>で、第1稿と第2稿を行き来できます。</li>
+          <li><strong>MCP提案ゲート</strong>で、AIの提案を承認・却下してみてください。</li>
+        </ol>
+      </div>
+
       <div class="workspace-caption-bar">
         <span>作品サンプル：<strong class="workspace-sample-name">『灰の書庫』</strong></span>
         <span>ブラウザ内プレビュー（外部通信およびデータベースへの保存は行いません）</span>
@@ -402,61 +431,115 @@
       </div>
     </section>
 
-    <!-- 4. Workflow Continuity Section -->
+    <!-- 4. Workflow: four concrete scenes -->
     <section id="workflow" class="editorial-section" aria-labelledby="workflow-heading">
-      <div class="section-container">
+      <div class="section-container split-layout">
         <div class="section-header">
+          <p class="section-kicker">02 ／ できること</p>
           <h2 id="workflow-heading" class="section-heading">書く・確かめる・推敲するを分断しない。</h2>
           <p class="section-lead">
             長編の執筆では、本文を書く時間と同じくらい、過去の設定や改稿の経緯を確かめる時間が発生します。ツール間の往復で生じる思考の途切れを減らすための画面構成です。
           </p>
+          <a href="#workspace" class="quiet-text-link">デモで試す ↑</a>
         </div>
 
-        <div class="continuity-grid">
-          <article class="continuity-item">
-            <span class="continuity-num">01</span>
-            <h3 class="continuity-title">本文から根拠へ直接たどる</h3>
-            <p class="continuity-desc">
-              原稿内の人物名や舞台・資料の語句から、初出の章や設定の控えを同じ画面の脇に呼び出せます。別ウィンドウでメモ束を検索するあいだに一文の調子を見失うことがありません。
-            </p>
-          </article>
-
-          <article class="continuity-item">
-            <span class="continuity-num">02</span>
-            <h3 class="continuity-title">推敲の履歴を章ごとに残す</h3>
-            <p class="continuity-desc">
-              「最終稿_修正2」のようなファイル複製を作らずに、章単位で世代（Revision）を記録し、前の稿との句単位の差分を紙面上で静かに見比べられます。
-            </p>
-          </article>
-
-          <article class="continuity-item">
-            <span class="continuity-num">03</span>
-            <h3 class="continuity-title">AIの提案を承認境界で止める</h3>
-            <p class="continuity-desc">
-              設定の整合確認や推敲案をMCP経由で受け取れますが、外部クライアントが本文を直接書き換える権限は持ちません。承認・却下の判断は常に書き手の手元に残ります。
-            </p>
-          </article>
-
-          <article class="continuity-item">
-            <span class="continuity-num">04</span>
-            <h3 class="continuity-title">必要なときだけ紙面だけにする</h3>
-            <p class="continuity-desc">
-              集中表示に切り替えると章一覧と資料ペインが退き、コントラストを保った原稿用紙だけが机上に残ります。調べる場面と書き進める場面をひとつの画面で往還できます。
-            </p>
-          </article>
-        </div>
+        <ol class="scene-list">
+          <li class="scene">
+            <span class="scene-num" aria-hidden="true">01</span>
+            <div>
+              <h3 class="scene-title">本文から根拠へ直接たどる</h3>
+              <p class="scene-desc">
+                作品は階層化された文書、知識（Knowledge）、根拠資料（Evidence）、本文中の参照位置（Text Anchor）を関連付けて管理します。人物名や舞台の語句から、設定の控えを同じ画面の脇に呼び出せます。
+              </p>
+            </div>
+          </li>
+          <li class="scene">
+            <span class="scene-num" aria-hidden="true">02</span>
+            <div>
+              <h3 class="scene-title">推敲の履歴を章ごとに残す</h3>
+              <p class="scene-desc">
+                「最終稿_修正2」のようなファイル複製を作らず、確定した改訂を保存して過去の稿を確認・復元できます。競合が起きても未保存の下書きは保持され、差分を見比べられます。
+              </p>
+            </div>
+          </li>
+          <li class="scene">
+            <span class="scene-num" aria-hidden="true">03</span>
+            <div>
+              <h3 class="scene-title">AIの提案を承認境界で止める</h3>
+              <p class="scene-desc">
+                MCPクライアントは割り当てられた範囲で読み取り・計算・提案を行います。原稿に反映できるのは作者の承認だけで、承認・却下の判断は常に書き手の手元に残ります。
+              </p>
+            </div>
+          </li>
+          <li class="scene">
+            <span class="scene-num" aria-hidden="true">04</span>
+            <div>
+              <h3 class="scene-title">作業環境を用途に合わせる</h3>
+              <p class="scene-desc">
+                エディター、アウトライン、インスペクター、履歴、レビューなどのパネルを用途に合わせて配置できます。調べる場面と書き進める場面を、ひとつの画面で往還できます。
+              </p>
+            </div>
+          </li>
+        </ol>
       </div>
     </section>
 
-    <!-- 5. Design Principles & Data Ownership Section -->
+    <!-- 5. Ownership: how the pieces fit, with a lightweight structural diagram -->
     <section id="principles" class="editorial-section is-toned" aria-labelledby="principles-heading">
       <div class="section-container">
         <div class="section-header">
+          <p class="section-kicker">03 ／ 設計と所有</p>
           <h2 id="principles-heading" class="section-heading">何年もかける原稿を、自分の管理下に置く。</h2>
           <p class="section-lead">
-            長編の執筆は年単位に及びます。外部クラウドの仕様変更やサービス終了に作品を預け切りにしないため、データの保存先と外部接続の境界を明確に設計しています。
+            長編の執筆は年単位に及びます。外部サービスの仕様変更や終了に作品を預け切りにしないため、保存先と外部接続の境界を設計で明確にしています。
           </p>
         </div>
+
+        <figure class="arch-figure">
+          <div class="arch-diagram">
+            <div class="arch-col">
+              <p class="arch-col-label">入口</p>
+              <div class="arch-node">
+                <strong>作者</strong>
+                <span>Windows Chromium の Desktop Web。Passkey と同一オリジンの Cookie セッションで認証</span>
+              </div>
+              <div class="arch-node">
+                <strong>外部AIクライアント</strong>
+                <span>MCP。OAuth とプロジェクト単位の権限（mcp:read / mcp:compute / mcp:propose）</span>
+              </div>
+            </div>
+
+            <div class="arch-col">
+              <p class="arch-col-label">Codexia（セルフホスト）</p>
+              <div class="arch-node">
+                <strong>API・Core</strong>
+                <span>作品・改訂・提案のドメイン操作と認可</span>
+              </div>
+              <div class="arch-node is-gate">
+                <strong>承認ゲート</strong>
+                <span>MCPの変更案は、作者が承認するまで原稿に反映されない</span>
+              </div>
+            </div>
+
+            <div class="arch-col">
+              <p class="arch-col-label">保存</p>
+              <div class="arch-node is-ground">
+                <strong>PostgreSQL</strong>
+                <span>確定データの唯一の正本</span>
+              </div>
+              <div class="arch-node">
+                <strong>作品JSON</strong>
+                <span>codexia-work/v1 形式で書き出し・取り込み</span>
+              </div>
+            </div>
+          </div>
+          <figcaption class="arch-caption">
+            責務の分離を示す概念図です。個別の契約は
+            <a class="quiet-text-link" href="https://github.com/yohn-jp/codexia/blob/main/docs/architecture/SYSTEM-DESIGN.sdoc" target="_blank" rel="noopener noreferrer">システム基本設計</a>、
+            <a class="quiet-text-link" href="https://github.com/yohn-jp/codexia/blob/main/docs/architecture/MCP-FIRST.sdoc" target="_blank" rel="noopener noreferrer">MCP-first設計</a>
+            を参照してください。設計契約へのリンクは、稼働の保証ではありません。
+          </figcaption>
+        </figure>
 
         <dl class="architecture-dl">
           <div class="architecture-row">
@@ -465,7 +548,7 @@
               <span class="architecture-sub">PostgreSQLによる永続化</span>
             </dt>
             <dd class="architecture-dd">
-              作品構成・本文・改稿履歴（Revision）・設定資料（Knowledge）を、自身の環境で稼働する単一のPostgreSQLデータベースに格納します。テキストファイルの散逸や世代の食い違いを防ぎます。
+              作品構成・本文・改稿履歴（Revision）・設定資料（Knowledge）は、自身の環境で稼働するPostgreSQLを唯一の正本とします。ブラウザーのIndexedDBは確定前の下書きを守る復旧領域で、第二の正本ではありません。Gitも原稿の永続化には使いません。
             </dd>
           </div>
 
@@ -475,20 +558,21 @@
               <span class="architecture-sub">Model Context Protocol (MCP)</span>
             </dt>
             <dd class="architecture-dd">
-              MCPを通じてAIクライアントから作品コンテキストの参照や改稿提案を行えますが、原稿の正本を更新できるのは書き手自身の承認操作のみに限定しています。
+              生成AIの実行は外部クライアントの責務で、Codexiaは実行を前提にしません。Codexiaに接続したクライアントは、割り当てられた作品とスコープの範囲で参照・計算・提案ができ、原稿の正本を更新できるのは作者の承認操作だけです。
             </dd>
           </div>
 
           <div class="architecture-row">
             <dt class="architecture-dt">
               作品の持ち出しと移行
-              <span class="architecture-sub">ポータブルJSONエクスポート</span>
+              <span class="architecture-sub">codexia-work/v1 JSON</span>
             </dt>
             <dd class="architecture-dd">
-              特定のソフトウェアに原稿を閉じ込めないよう、章・改稿履歴・設定資料を含む構造化JSONでの書き出しに対応し、復旧や移行の条件もリポジトリで公開しています。
+              作品を <code>codexia-work/v1</code> 形式のJSONで書き出し、別のプロジェクトとして取り込めます。これは作品の持ち出し機能で、履歴全体の保全や運用バックアップとは別です。
+              <a class="quiet-text-link" href="https://github.com/yohn-jp/codexia/blob/main/docs/architecture/OPEN-WORK-EXPORT-CONTRACT.sdoc" target="_blank" rel="noopener noreferrer">仕様を読む ↗</a>
 
               <details class="export-details">
-                <summary class="export-summary">書き出しデータの構造イメージを確認する</summary>
+                <summary class="export-summary">書き出しデータの構造イメージ（説明用の簡略例）</summary>
                 <pre class="export-pre">{
   "work": { "slug": "ash-archive", "title": "灰の書庫" },
   "chapters": [
@@ -505,13 +589,59 @@
       </div>
     </section>
 
-    <!-- 6. Honest Product Status Ledger -->
-    <section id="status" class="editorial-section" aria-labelledby="status-heading">
+    <!-- 6. Getting started: honest, two distinct paths -->
+    <section id="start" class="editorial-section" aria-labelledby="start-heading">
       <div class="section-container">
         <div class="section-header">
+          <p class="section-kicker">04 ／ 導入</p>
+          <h2 id="start-heading" class="section-heading">まずローカルで確かめ、それから自分の環境へ。</h2>
+          <p class="section-lead">
+            試用のためのホスティングや商用サポートはありません。リポジトリを取得し、使い捨てのプレビューで動作を確かめてから、専用VMへの導入を検討する流れです。
+          </p>
+        </div>
+
+        <div class="start-grid">
+          <article class="start-card">
+            <p class="start-step">Step 1</p>
+            <h3 class="start-title">ローカルでUIを試す</h3>
+            <p class="start-desc">
+              永続的な環境とは独立したUIプレビューです。データベースは使い捨てで、停止時に削除されます。
+            </p>
+            <p class="start-need">必要: Node.js 24以上、pnpm、Docker または Podman</p>
+            <pre class="code-block">corepack pnpm install --frozen-lockfile
+corepack pnpm ui:preview --no-capture</pre>
+            <p class="start-note">
+              <code>http://127.0.0.1:4173/desktop/</code> を開きます。本番のPasskeyログインやデータ永続化を検証したことにはなりません。
+            </p>
+            <a class="quiet-text-link" href="https://github.com/yohn-jp/codexia/blob/main/docs/verification/UI-PREVIEW.sdoc" target="_blank" rel="noopener noreferrer">UIプレビュー手順 ↗</a>
+          </article>
+
+          <article class="start-card">
+            <p class="start-step">Step 2</p>
+            <h3 class="start-title">専用VMへ導入する</h3>
+            <p class="start-desc">
+              対象は専用の Ubuntu 26.04 x86-64 VM です。認定済みBootstrap Releaseの検証を前提に、初回導入を段階的な確認・承認で進めます。
+            </p>
+            <ul class="start-points">
+              <li>所有者登録と通常稼働への切り替えは、別段階の承認が必要</li>
+              <li>公開UI・API・DB・認証・バックアップの受入は、1つの起動コマンドでは省略できない</li>
+              <li>現行の運用手順と設計上の将来像には差があるため、手順書の記載を正とする</li>
+            </ul>
+            <a class="quiet-text-link" href="https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/local/README.md" target="_blank" rel="noopener noreferrer">Bootstrap運用手順 ↗</a>
+            <a class="quiet-text-link" href="https://github.com/yohn-jp/codexia/blob/main/docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc" target="_blank" rel="noopener noreferrer">配備ライフサイクル ↗</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Honest Product Status Ledger -->
+    <section id="status" class="editorial-section is-toned" aria-labelledby="status-heading">
+      <div class="section-container">
+        <div class="section-header">
+          <p class="section-kicker">05 ／ 対応環境</p>
           <h2 id="status-heading" class="section-heading">対応環境と開発ステータス</h2>
           <p class="section-lead">
-            現在利用できる執筆環境と、構想・停止中のターゲットを混同しないよう、実装の現状をそのまま公開しています。
+            現在利用できる執筆環境と、構想・停止中・対象外のターゲットを混同しないよう、実装の現状をそのまま公開しています。
           </p>
         </div>
 
@@ -528,30 +658,48 @@
               <tr>
                 <td class="status-state-active">対応対象</td>
                 <td class="status-target-primary">Windows / Chromium Desktop Web</td>
-                <td class="status-note">現在サポートしている作者向け執筆環境。単一オーナーによるセルフホスト構成を前提としています。</td>
+                <td class="status-note">現在サポートしている作者向け執筆環境（Chrome / Edge）。単一オーナーによるセルフホスト構成を前提としています。</td>
               </tr>
               <tr>
                 <td class="status-state-paused">未提供（停止中）</td>
                 <td class="status-target-muted">iOS / Native SwiftUI</td>
                 <td class="status-note">将来の設計目標。現在は開発および自動検証を停止しており、配布と実機受入は未完了です。</td>
               </tr>
+              <tr>
+                <td class="status-state-paused">対象外</td>
+                <td class="status-target-muted">Mobile Web / PWA</td>
+                <td class="status-note">執筆機能の対象外です。旧モバイル執筆ルートは廃止済みです。</td>
+              </tr>
+              <tr>
+                <td class="status-state-paused">保証対象外</td>
+                <td class="status-target-muted">その他のOS・ブラウザー</td>
+                <td class="status-note">作者向けUIの互換性・回帰保証の対象外です。</td>
+              </tr>
             </tbody>
           </table>
         </div>
+        <p class="status-footnote">
+          Coreの執筆機能と、追加モジュールを含むFull構成は区別されます。Full構成の機能がすべて本番で受入済みとは限りません。
+        </p>
+      </div>
+    </section>
 
-        <div class="status-footer-link">
-          <a
-            href="https://github.com/yohn-jp/codexia#readme"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="quiet-text-link"
-          >最新の構成要件と導入手順を README で読む ↗</a>
+    <!-- 8. Closing: sources -->
+    <section class="closing-band" aria-labelledby="closing-heading">
+      <div class="closing-inner">
+        <h2 id="closing-heading" class="closing-heading">設計も実装も、公開されています。</h2>
+        <p class="closing-lead">
+          仕様の正本は承認済みの設計文書で、READMEは入口です。確かめたいことは、ソースと設計書で直接確認できます。
+        </p>
+        <div class="hero-actions">
+          <a class="btn-solid" href="https://github.com/yohn-jp/codexia" target="_blank" rel="noopener noreferrer">GitHubリポジトリ ↗</a>
+          <a class="btn-outline" href="https://github.com/yohn-jp/codexia#readme" target="_blank" rel="noopener noreferrer">README・仕様 ↗</a>
+          <a class="btn-outline" href="https://yohn-jp.github.io/codexia/architecture/" target="_blank" rel="noopener noreferrer">Architecture Atlas ↗</a>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- Quiet Footer -->
   <footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-brand">
