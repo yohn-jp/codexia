@@ -331,9 +331,10 @@ export function PersistenceWorkspace({
   // The Navigation API tracks actual session-history entries, including identical URLs.
   const confirmedEntryKey = useRef(window.navigation?.currentEntry?.key);
   const restoreConfirmedEntry = useCallback(() => {
+    const navigation = window.navigation;
     const key = confirmedEntryKey.current;
-    if (!key || key === window.navigation?.currentEntry?.key) return;
-    void window.navigation.traverseTo(key).finished.catch(() => {
+    if (!navigation || !key || key === navigation.currentEntry?.key) return;
+    void navigation.traverseTo(key).finished.catch(() => {
       // A newer navigation can supersede restoration. Do not rewrite its history entry.
     });
   }, []);
