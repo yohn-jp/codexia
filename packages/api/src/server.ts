@@ -721,7 +721,16 @@ function createApiServer(
   }
   for (const route of moduleHttpRoutes) {
     const contract = contractByRoute.get(`${route.method} ${route.url}`);
-    const mcp = contract?.admission.kind === 'mcp-module';
+    const kind = contract?.admission.kind;
+    // A deployed profile may only register contract-owned contributions.
+    // An explicitly injected runtime still supplies its own trusted contribution descriptors.
+    if ((!contract && (profileStartup || !options.runtime)) || (contract && kind !== 'mcp-module' && kind !== 'share')) {
+      throw new Error(`Missing or invalid HTTP admission for module contribution ${route.method} ${route.url}`);
+    }
+    if (contract && (kind === 'share') !== (route.access === 'public')) {
+      throw new Error(`HTTP admission does not match module contribution access for ${contract.operationId}`);
+    }
+    const mcp = kind === 'mcp-module';
     register(
       app,
       route.method,
