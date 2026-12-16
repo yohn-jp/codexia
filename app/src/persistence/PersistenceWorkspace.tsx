@@ -334,7 +334,8 @@ export function PersistenceWorkspace({
     const navigation = window.navigation;
     const key = confirmedEntryKey.current;
     if (!navigation || !key || key === navigation.currentEntry?.key) return;
-    void navigation.traverseTo(key).finished.catch(() => {
+    const { committed, finished } = navigation.traverseTo(key);
+    void Promise.all([committed, finished]).catch(() => {
       // A newer navigation can supersede restoration. Do not rewrite its history entry.
     });
   }, []);
