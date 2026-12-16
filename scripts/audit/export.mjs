@@ -6,10 +6,11 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import auditTools from './ci-tools/package.json' with { type: 'json' };
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { statusBadge } from './status.mjs';
 
-export const REPOMIX_VERSION = '1.19.0';
+export const REPOMIX_VERSION = auditTools.devDependencies.repomix;
 const config = fileURLToPath(new URL('./repomix.config.json', import.meta.url));
 const publicationPolicy = new URL('./publication-policy.mjs', import.meta.url);
 const self = fileURLToPath(import.meta.url);

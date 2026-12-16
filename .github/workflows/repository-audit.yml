@@ -52,9 +52,9 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/audit-cache
-          key: audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs', 'scripts/audit/ci-tools/package.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs') }}-
+            audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs', 'scripts/audit/ci-tools/package.json') }}-
       - name: Pack the checked-out main HEAD
         run: |
           node scripts/audit/export.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/audit-cache" "$CODEXIA_AUDIT_REPOMIX_BIN"
@@ -75,7 +75,7 @@ jobs:
         uses: actions/cache/save@v6.1.0
         with:
           path: ${{ runner.temp }}/audit-cache
-          key: audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs', 'scripts/audit/ci-tools/package.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
   architecture:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
