@@ -119,6 +119,7 @@ jobs:
         with:
           name: bootstrap-release-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 7
   release:
