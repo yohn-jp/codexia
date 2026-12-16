@@ -135,12 +135,12 @@ Secretsの実値、production owner data、実認証token、バックアップ�
 [[SECTION]]
 MID: 3502ddb3447bd2504cc7f4f1a92a6e3c
 UID: DOC-ARCHITECTURE-EXTERNAL-INTERFACES-interface-recordの必須フィールド網羅化時
-TITLE: Interface recordの必須フィールド（網羅化時）
+TITLE: Interface recordの必須フィールド
 
 [TEXT]
 MID: e70d3d67b3c6660455acca6c6781c422
 STATEMENT: >>>
-全IFについて最低限、ID、sender、receiver、protocol/version、入口FQDN/route、認証主体/秘密の供給先、request/response Schemaまたは交換形式、timeout/retry/idempotency、正常結果、失敗/遮断/回復、データ分類/保管・廃棄、ログ/監視、owner、実装/設定パス、テストID/実行証拠、現行/目標/廃止を記録する。
+全IFについて最低限、ID、sender、receiver、protocol/version、入口FQDN/route、認証主体/秘密の供給先、request/response Schemaまたは交換形式、timeout/retry/idempotency、正常結果、失敗/遮断/回復、データ分類/保管・廃棄、ログ/監視、owner、実装/設定パス、テストIDを、所有元の契約・実装・検証登録から生成する。実行証拠と現行／目標／廃止の区分は追跡ビューと実行証拠で示し、カノンに現在の状態を手入力しない。
 
 外部IFの適合判定ではendpoint・交換payload・roleを照合する。接続設定を列挙しただけでVERIFIEDとしない。追加の外部サービス/SDKや管理プロトコルは採用済み要求への対応を先に記録する。
 <<<
