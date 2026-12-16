@@ -2,6 +2,10 @@ name: Native iOS
 on:
   workflow_dispatch:
     inputs:
+      editor_only:
+        description: Run only Editor Simulator tests (no app test or IPA)
+        type: boolean
+        default: false
       api_origin:
         description: Approved public HTTPS API origin for the unsigned app
         type: string
@@ -23,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [state-model, editor-simulator, app-simulator]
+        lane: ${{ fromJSON(inputs.editor_only && '["editor-simulator"]' || '["state-model","editor-simulator","app-simulator"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -108,7 +112,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-ipa:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.editor_only }}
     name: Native unsigned IPA
     runs-on: xcode-27
     timeout-minutes: 40
