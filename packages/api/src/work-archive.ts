@@ -335,16 +335,19 @@ function validateGraph(archive: WorkArchive): void {
   const activeAnchors = new Set(archive.evidence.anchors.map(item => item.id));
   const unresolvedAnchors = new Set(archive.evidence.unresolved.anchors.map(item => item.id));
   const assertions = new Set(archive.evidence.assertions.map(item => item.id));
+  const validatedAncestors = new Set<string>();
   for (const document of archive.documents) {
+    if (validatedAncestors.has(document.id)) continue;
     const visited = new Set<string>([document.id]);
     let parent = document.parentId;
-    while (parent !== null) {
+    while (parent !== null && !validatedAncestors.has(parent)) {
       if (visited.has(parent)) fail(400, 'INVALID_WORK_ARCHIVE', 'Document hierarchy contains a cycle');
       visited.add(parent);
       const target = documents.get(parent);
       if (!target) fail(400, 'INVALID_WORK_ARCHIVE', 'Document parent reference is missing');
       parent = target.parentId;
     }
+    for (const id of visited) validatedAncestors.add(id);
   }
   for (const alias of archive.knowledge.aliases) {
     if (!nodes.has(alias.nodeId)) fail(400, 'INVALID_WORK_ARCHIVE', 'Alias references a missing node');
