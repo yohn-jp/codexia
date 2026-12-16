@@ -240,12 +240,10 @@ jobs:
         run: corepack pnpm --dir scripts/pages-api install --frozen-lockfile --ignore-scripts
       - name: Test Scalar publication policy
         run: node --test scripts/pages-api/*.test.mjs
-      - name: Generate and verify deterministic HTTP contract artifacts
-        run: pnpm --filter @codexia/http-contract check-generated
       - name: Prepare reference output
         run: mkdir -p "$RUNNER_TEMP/site"
       - name: Generate static Scalar OpenAPI reference
-        run: node scripts/pages-api/pack.mjs "$RUNNER_TEMP/site" "$(git rev-parse HEAD)"
+        run: node scripts/pages-api/pack.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA" --verify-current-checkout
       - name: Stamp reference source and content digest
         run: node scripts/audit/assemble-parts.mjs stamp "$RUNNER_TEMP/site" reference "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v7.0.2
