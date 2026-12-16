@@ -713,7 +713,7 @@ function approvedDatabaseRecord(record) {
 }
 async function verifySecretSet(digest) {
   requireState(hash64.test(digest), 'Approved secret-set identity is missing');
-  await checked(path.join(HOME, '.local/bin/codexia-preflight-observe'), ['verify-secret-identities', digest]);
+  await checked(path.join(HOME, '.local/bin/codexia-preflight-observe'), ['verify-secret-identities', digest], { inheritLock: true });
 }
 async function approvedActivation(cfg, hadUnit) {
   const first = cfg.firstActivation;
@@ -766,7 +766,7 @@ async function approvedActivation(cfg, hadUnit) {
     const result = await command(
       observer,
       ['verify-recovery-handoff', restored.evidenceSha256, restored.operationId, cfg.image, cfg.sourceSha],
-      { timeout: 30000, env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } },
+      { inheritLock: true, timeout: 30000, env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } },
     );
     // command() uses a fixed inherited host environment; the extra reviewed
     // schema observer is a source-bound control input. It must be supplied.
@@ -1365,7 +1365,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       const observed = await command(
         path.join(HOME, '.local/bin/codexia-preflight-observe'),
         ['verify-recovery-handoff', restored.evidenceSha256, restored.operationId, cfg.image, cfg.sourceSha],
-        { env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } },
+        { inheritLock: true, env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } },
       );
       requireState(observed.ok, 'Restored target approval or fence changed before publication');
     }
