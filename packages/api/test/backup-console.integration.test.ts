@@ -274,7 +274,8 @@ test('[TEST-OPS-004-001] [TEST-OPS-005-001] backup console requires owner proof,
   }
   const concurrent = await Promise.all([put(draft), put(draft)]);
   assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 412]);
-  const saved = concurrent.find(response => response.status === 200)!;
+  const saved = concurrent.find(response => response.status === 200);
+  assert.ok(saved);
   assert.equal(saved.headers.get('etag'), '"1"');
   assert.equal(saved.headers.get('cache-control'), 'no-store');
   const configText = await saved.text();
@@ -687,7 +688,7 @@ raise SystemExit(75)
   assert.equal(await worker.processNext(), true);
 });
 
-test('a manual backup that misses its window is blocked while an admitted interruption stays unknown', async t => {
+test('a manual backup that misses its window is blocked, a pre-admission runner failure is failed and an admitted interruption stays unknown', async t => {
   const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
   assert.ok(databaseUrl, 'Set CODEXIA_AUTH_TEST_DATABASE_URL to a disposable PostgreSQL auth database');
   assertDisposableAuthFixtureDatabaseUrl(databaseUrl);
@@ -732,12 +733,14 @@ test('a manual backup that misses its window is blocked while an admitted interr
     receiptDirectory: '/unused',
     backupScript: '/unused',
   });
+  let outcome: 'preflight' | 'admitted' | 'closed' = 'preflight';
   const executor = new BackupConsoleExecutor({
     pool: worker,
     policy,
     privateKeys: new Map(),
     operatorCredential: { origin: scope.endpoint, credential: { accessKeyId: 'fixture', secretAccessKey: 'fixture' } },
     async run(runId) {
+      if (outcome === 'preflight') throw new Error('Fixture failed before any admission');
       await control.manualStart(runId, 'a'.repeat(40), `sha256:${'b'.repeat(64)}`);
       throw new Error('Fixture lost the runner after admission');
     },
@@ -748,7 +751,8 @@ test('a manual backup that misses its window is blocked while an admitted interr
   assert.equal(await executor.processNext(), false);
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-30T00:00:59Z') });
   const path = '/api/console/backups';
-  for (const windowClosed of [false, true]) {
+  for (const current of ['preflight', 'admitted', 'closed'] as const) {
+    outcome = current;
     const requestId = randomUUID();
     const submitted = await server.inject({
       method: 'POST',
@@ -757,7 +761,7 @@ test('a manual backup that misses its window is blocked while an admitted interr
       payload: { maintenanceWindowId: 'brief-window', confirmed: true },
     });
     assert.equal(submitted.statusCode, 202, submitted.body);
-    if (windowClosed) t.mock.timers.tick(1_000);
+    if (current === 'closed') t.mock.timers.tick(1_000);
     assert.equal(await executor.processNext(), true);
     const status = await server.inject(`${path}/status?${new URLSearchParams({ requestId })}`);
     assert.equal(status.statusCode, 200);
@@ -765,7 +769,11 @@ test('a manual backup that misses its window is blocked while an admitted interr
     assert.equal(run.runId, submitted.json().runId);
     assert.deepEqual(
       [run.status, run.phase, run.reasonCode],
-      windowClosed ? ['BLOCKED', 'blocked', 'maintenance_window_closed'] : ['UNKNOWN', 'recovery_required', 'runner_interrupted'],
+      {
+        preflight: ['FAILED', 'failed', 'runner_not_started'],
+        admitted: ['UNKNOWN', 'recovery_required', 'runner_interrupted'],
+        closed: ['BLOCKED', 'blocked', 'maintenance_window_closed'],
+      }[current],
     );
   }
 });
