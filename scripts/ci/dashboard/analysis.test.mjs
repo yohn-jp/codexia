@@ -356,9 +356,6 @@ test('collector pages inventory without requesting jobs, then observes only the 
     asked.push(path);
     if (path.startsWith('actions/runs?')) return { workflow_runs: [metadata], total_count: 300 };
     if (path.startsWith('actions/runs/1/attempts/1/jobs?')) return { jobs };
-    if (path.startsWith('contents/.github/workflows/')) {
-      return { type: 'file', path: path.slice('contents/'.length).split('?')[0], sha: 'f'.repeat(40) };
-    }
     throw new Error('Unexpected request');
   };
   const inventory = await collectInventoryPage(request);
@@ -372,23 +369,9 @@ test('collector pages inventory without requesting jobs, then observes only the 
   const history = await collectRevision(request, { sourceSha: 'b'.repeat(40), jobs: graph }, group);
   assert.equal(history.runs[0].chain.verified, false);
   assert.equal(history.runs[0].timing.runnerSeconds, observed.runs[0].timing.runnerSeconds);
-  const compatible = {
-    sourceSha: 'b'.repeat(40),
-    jobs: graph,
-    workflowBlobs: {
-      'verify.yml': 'f'.repeat(40),
-      'verify-profile.yml': 'f'.repeat(40),
-      'full-model-oci-acceptance.yml': 'f'.repeat(40),
-    },
-  };
-  const memo = new Map();
-  assert.equal((await collectRevision(request, compatible, group, memo)).runs[0].chain.verified, true);
-  assert.equal((await collectRevision(request, compatible, group, memo)).runs[0].chain.verified, true);
-  assert.equal(asked.filter(path => path.startsWith('contents/')).length, 3);
-  compatible.workflowBlobs['verify.yml'] = 'e'.repeat(40);
-  assert.equal((await collectRevision(request, compatible, group)).runs[0].chain.verified, false);
   assert.equal(observed.number, 42);
-  assert.ok(asked.some(path => path.includes('/attempts/1/jobs')));
+  assert.equal(asked.length, 3);
+  assert.ok(asked.slice(1).every(path => path.startsWith('actions/runs/1/attempts/1/jobs?')));
 });
 
 test('inventory exposes pagination and preserves unresolved PR associations', async () => {
