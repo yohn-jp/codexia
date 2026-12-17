@@ -166,6 +166,7 @@ export function prepareOpenApi(sourceText, admitted) {
       const details = [
         admission &&
           `**入場条件:** <code>${visibleText(admission.kind)}</code>${security.length ? `（認証方式: ${security.map(visibleText).join('、')}）` : ''}`,
+        admission?.exactOrigin === true && '**オリジン:** 許可されたオリジンとの完全一致が必要です。',
         operation['x-codexia-contract-status'] && `**契約の状態:** <code>${visibleText(operation['x-codexia-contract-status'])}</code>`,
         operation['x-codexia-security-deviation'] &&
           `**セキュリティ上の逸脱:** ${visibleText(operation['x-codexia-security-deviation'])}。契約からの逸脱を示します。実行時の主体と宣言の一致は未確認です。`,
