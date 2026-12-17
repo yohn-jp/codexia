@@ -33,7 +33,15 @@ case "$(uname -s):$(uname -m)" in
 esac
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/codexia-uv.XXXXXXXX")"
-trap 'rm -rf -- "$work"' EXIT
+created_fd=
+cleanup() {
+  local status=$?
+  if [[ "$status" != 0 && -n "$created_fd" && ! -L "$venv" && "$venv" -ef /dev/fd/$created_fd ]]; then
+    rm -rf -- "$venv"
+  fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
 now_ms() { "$python_bin" -c 'import time; print(time.monotonic_ns() // 1000000)'; }
 start="$(now_ms)"
 curl --fail --location --silent --show-error --retry 2 --connect-timeout 10 --max-time 120 \
@@ -62,7 +70,10 @@ elif [[ "$mode" == ensure ]]; then
   test ! -e "$venv/bin"
   "$uv" --no-config venv --allow-existing --python "$python_bin" "$venv"
 else
-  "$uv" --no-config venv --no-clear --python "$python_bin" "$venv"
+  # Bind cleanup to this invocation's mkdir, not a pre-existing or replaced path.
+  mkdir -- "$venv"
+  exec {created_fd}<"$venv"
+  "$uv" --no-config venv --allow-existing --python "$python_bin" "$venv"
 fi
 test -x "$venv/bin/python"
 "$uv" --no-config pip install --python "$venv/bin/python" "$@"
