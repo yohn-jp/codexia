@@ -131,6 +131,7 @@ const runtimeAssets = [
   'scripts/deployment/lifecycle/runtime-continuity.policy.json',
   'scripts/deployment/ssh/cloudflared-proxy.sh',
   'scripts/shared/python-env.sh',
+  'scripts/deployment/package/package-integrity.sh',
   'packages/persistence-postgres/schema/codexia_activity.sql',
   'packages/persistence-postgres/schema/codexia_job_history.sql',
   'packages/persistence-postgres/schema/codexia_speaker_state.sql',
