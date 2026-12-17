@@ -46,14 +46,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ needs.standard.outputs.package-input-id }}
+          ARTIFACT_ATTEMPT: ${{ needs.standard.outputs.package-input-attempt }}
         run: |
           set -euo pipefail
-          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,15}$ ]]
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,15}$ && "$ARTIFACT_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
           artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
           max_size="$(node --input-type=module -e 'import { MAX_BOOTSTRAP_PACKAGE_INPUT } from "./scripts/deployment/local/release.mjs"; console.log(MAX_BOOTSTRAP_PACKAGE_INPUT)')"
           digest="$(gh api "$artifact" | jq -er \
             --argjson artifact "$ARTIFACT_ID" --argjson run "$GITHUB_RUN_ID" --arg source "$GITHUB_SHA" --argjson max_size "$max_size" \
-            --arg name "bootstrap-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --arg name "bootstrap-release-$GITHUB_RUN_ID-$ARTIFACT_ATTEMPT" \
             'select(.id == $artifact and .workflow_run.id == $run and .workflow_run.head_sha == $source and .name == $name and .expired == false and .size_in_bytes > 0 and .size_in_bytes <= $max_size) | .digest')"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           gh api "$artifact/zip" > "$RUNNER_TEMP/default-release.zip"

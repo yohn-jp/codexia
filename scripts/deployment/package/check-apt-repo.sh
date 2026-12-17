@@ -6,14 +6,26 @@ source_url="$1"
 expected_deb="$2"
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 identity="$(node "$repo_root/scripts/deployment/package/apt-identity.mjs")"
-read -r package architecture suite component _prefix <<< "$identity"
+read -r package architecture _ <<< "$identity"
+official_sources="$repo_root/deploy/apt/codexia.sources"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 chmod 0755 "$work"
 mkdir -p "$work/state/lists/partial" "$work/cache/archives/partial"
-gpg --dearmor < "$repo_root/deploy/apt/codexia-archive-keyring.asc" > "$work/keyring.gpg"
-printf 'deb [arch=%s signed-by=%s] %s %s %s\n' "$architecture" "$work/keyring.gpg" "$source_url" "$suite" "$component" > "$work/sources.list"
-options=(-o Dir::Etc::sourcelist="$work/sources.list" -o Dir::Etc::sourceparts=/dev/null
+case "$source_url" in
+  --official)
+    sources="$official_sources"
+    ;;
+  file:*)
+    sources="$work/codexia.sources"
+    awk -v uri="$source_url" '/^URIs: / { $0 = "URIs: " uri } { print }' "$official_sources" > "$sources"
+    ;;
+  *)
+    echo '使用法: check-apt-repo.sh <file:URL|--official> <expected-deb>' >&2
+    exit 2
+    ;;
+esac
+options=(-o Dir::Etc::sourcelist="$sources" -o Dir::Etc::sourceparts=/dev/null
          -o Dir::State="$work/state" -o Dir::Cache="$work/cache"
          -o Dir::State::status=/dev/null -o "APT::Architecture=$architecture"
          -o APT::Update::Error-Mode=any)

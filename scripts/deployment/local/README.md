@@ -87,6 +87,25 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 実観測に基づき、R5 Owner有効化準備とR6通常Backend稼働を別々のPlan・承認で進めます。既存Ownerを確認し、登録専用Backendを閉じてから通常Backendを有効化します。Owner登録grantは再発行しません。終了時の後始末が `VERIFIED` であり、再観測でR6が収束していることを確認します。
 
+## 5. 稼働中のBackendを更新する（R8）
+
+初回稼働とは別に、[通常更新の正本](../../../docs/deployment/UPDATE-FLOW.sdoc)に従って保全と独立復元の受入を済ませてから開始します。APTはBootstrapと次の認定済み配備セットを更新するだけで、稼働中のBackendは切り替えません。
+
+現在のパッケージに同梱されたセットが**稼働中のBackend**の認定セットであることを運用記録で確認します。そのセットをAPT更新前にサービスアカウントの非公開ディレクトリへ保全し、新しいBootstrapへ `--prior-release-dir` で渡します。
+
+```bash
+(
+  set -e
+  prior=$(sudo -u codexia -H sh -c 'mktemp -d "$HOME/codexia-prior-release.XXXXXX"')
+  sudo -u codexia -H cp -R -- /usr/lib/codexia-bootstrap/deploy/default-release "$prior/"
+  sudo apt update -o APT::Update::Error-Mode=any
+  sudo apt install -y --only-upgrade codexia-bootstrap
+  sudo codexia-bootstrap run --prior-release-dir "$prior/default-release"
+)
+```
+
+既にパッケージだけを更新していた場合は、実際に配備した旧版を既存の署名済みAPT配布元から版指定で取得し、再インストールせず `dpkg-deb --extract` で展開します。展開先の `usr/lib/codexia-bootstrap/deploy/default-release` をサービスアカウントが読み取れる非公開の場所に置き、`--prior-release-dir` に指定します。パッケージ公開の `bootstrap-v*` タグを `--prior-release-tag` に指定しても製品配備セットは取得できません。別発行の署名済み製品配備Releaseがある場合にだけ、そのタグを使えます。旧セットを確認できない場合は別の版を推測して渡さず、更新を止めます。
+
 ## 中断、拒否、再開
 
 - 空欄、取消、EOF、既定No、無効な候補番号は変更承認になりません。入力形式の誤りは同じ画面で再入力できます。
