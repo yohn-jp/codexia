@@ -53,6 +53,8 @@ jobs:
           echo "APT_BASE_URL=${APT_BASE_URL%/}" >> "$GITHUB_ENV"
           identity="$(node scripts/deployment/package/apt-identity.mjs)"
           read -r APT_PACKAGE APT_ARCH APT_SUITE APT_COMPONENT APT_PREFIX <<< "$identity"
+          official_uri="$(sed -n 's/^URIs: //p' deploy/apt/codexia.sources)"
+          [[ "$official_uri" == "$APT_BASE_URL/$APT_PREFIX" ]] || { echo "正式なAPT登録ファイルのURIsと公開先が一致しない"; exit 1; }
           printf 'APT_PACKAGE=%s\nAPT_ARCH=%s\nAPT_SUITE=%s\nAPT_COMPONENT=%s\nAPT_PREFIX=%s\n' \
             "$APT_PACKAGE" "$APT_ARCH" "$APT_SUITE" "$APT_COMPONENT" "$APT_PREFIX" >> "$GITHUB_ENV"
       - name: Collect and verify attested packages
@@ -128,4 +130,4 @@ jobs:
           put "dists/$APT_SUITE/InRelease"
       - name: Smoke test with standard apt against the public URL
         run: |
-          bash scripts/deployment/package/check-apt-repo.sh "$APT_BASE_URL/$APT_PREFIX" "$RUNNER_TEMP/debs/${APT_PACKAGE}_${VERSION}_${APT_ARCH}.deb"
+          bash scripts/deployment/package/check-apt-repo.sh --official "$RUNNER_TEMP/debs/${APT_PACKAGE}_${VERSION}_${APT_ARCH}.deb"

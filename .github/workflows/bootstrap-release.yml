@@ -10,6 +10,8 @@ on:
     outputs:
       package-input-id:
         value: ${{ jobs.assemble.outputs.artifact-id }}
+      package-input-attempt:
+        value: ${{ jobs.assemble.outputs.artifact-attempt }}
   workflow_dispatch:
     inputs:
       release_tag:
@@ -45,6 +47,7 @@ jobs:
       attestations: write
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
