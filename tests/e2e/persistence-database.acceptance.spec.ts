@@ -18,12 +18,56 @@ import {
   readManuscriptMarkdown,
   readPersistenceDrafts,
   replaceManuscript,
+  seedWritingProject,
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
 
 // Build the extra entry once for this spec, not once per test or worker transition.
 test.use({ preparedAuthorEntries: true });
 preparedAuthorTest.use({ preparedAuthorEntries: true });
+
+preparedAuthorTest('a delayed work creation keeps the project the author selected meanwhile', async ({ page, authorizeAuthor }) => {
+  const setup = await authorizeAuthor('desktop', page, { apiSetupOnly: true });
+  const next = await seedWritingProject(setup.fetch, setup.origin, '選び直した原稿', '選択先の本文。');
+  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', '作成を要求した作品の原稿');
+
+  const title = `遅延作成 ${crypto.randomUUID()}`;
+  const committed = Promise.withResolvers<string>();
+  const deliver = Promise.withResolvers<void>();
+  await page.route('**/api/v1/persistence/projects', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    const { project } = (await response.json()) as { project: { id: string } };
+    committed.resolve(project.id);
+    await deliver.promise;
+    await route.fulfill({ response });
+  });
+
+  const outline = page.locator('[data-workspace-panel="outline"]');
+  const projects = outline.getByLabel('作品', { exact: true });
+  await outline.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+  await expect(projects.locator(`option[value="${next.project.id}"]`)).toHaveCount(1);
+  const form = outline.locator('.pg-library-create');
+  await form.locator('summary').click();
+  await form.getByLabel('作品名').fill(title);
+  await form.getByRole('button', { name: '作成', exact: true }).click();
+  const createdId = await committed.promise;
+  const draft = '別の作品で編集中の原稿。';
+  try {
+    await projects.selectOption(next.project.id);
+    await expect(page.getByRole('heading', { name: next.scene.title, exact: true })).toBeVisible();
+    await expect(projects).toHaveValue(next.project.id);
+    await replaceManuscript(page, draft);
+  } finally {
+    deliver.resolve();
+  }
+
+  await expect(projects.locator(`option[value="${createdId}"]`)).toHaveText(title);
+  await expect(page.getByText('PostgreSQLの状態を読み込んでいます。', { exact: true })).toHaveCount(0);
+  await expect(projects).toHaveValue(next.project.id);
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(draft);
+});
 
 preparedAuthorTest('preserves unsent Knowledge forms per node while switching A to B and back', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();

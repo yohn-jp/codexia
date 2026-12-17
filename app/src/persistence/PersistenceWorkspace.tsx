@@ -680,6 +680,7 @@ export function PersistenceWorkspace({
     { protectTransition, setPageError, upsertProject: library.upsert, closeActiveDocument, commitSelection, setDocumentId, setProjectId },
   );
   const creation = useWorkCreation(
+    coordinator,
     { project, documents, canCreateDocument, projectIdRef },
     {
       protectTransition,
