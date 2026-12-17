@@ -168,7 +168,19 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
     archive.knowledge.relations.map(relation => [relation.id, relation.sourceId, relation.targetId]),
     [[relationId, nodeId, otherNodeId]],
   );
-  assert.equal(archive.evidence.anchors.length, 1);
+  assert.deepEqual(
+    archive.evidence.anchors.map(anchor => anchor.id),
+    [evidenceId],
+  );
+  assert.deepEqual(
+    archive.evidence.mentions.map(mention => [mention.evidenceId, mention.nodeId]),
+    [[evidenceId, nodeId]],
+  );
+  assert.deepEqual(
+    archive.evidence.assertionEvidence.map(link => [link.evidenceId, link.role]),
+    [[evidenceId, 'supports']],
+  );
+  assert.deepEqual(archive.evidence.unresolved, { anchors: [], mentions: [], assertionEvidence: [] });
   assert.equal(archive.moduleRecords.length, 1);
   assert.ok(archive.omittedRecords.some(item => item.includes('share-grants')));
   assert.equal(JSON.stringify(archive).includes('sensitive-grant'), false);

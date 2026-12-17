@@ -598,6 +598,12 @@ export interface KnowledgeProjectionBatch extends KnowledgeGraphBatch {
   assertions: readonly Assertion[];
 }
 
+export interface EvidenceLinkPage {
+  evidenceId: EvidenceId;
+  mentions: readonly MentionLink[];
+  assertions: readonly AssertionEvidence[];
+}
+
 export interface ProposalReviewQueueOptions {
   /** Omit proposals whose write payload is only visible to an author. */
   excludePrivateProposals?: boolean;
@@ -714,6 +720,12 @@ export interface PersistenceReader {
   listEvidenceHistory(projectId: ProjectId, evidenceId: EvidenceId, limit?: number): Promise<readonly EvidenceAnchorHistory[]>;
   getMentionLink(projectId: ProjectId, evidenceId: EvidenceId, nodeId: KnowledgeNodeId): Promise<MentionLink | undefined>;
   listMentionLinks(projectId: ProjectId, evidenceId: EvidenceId, limit?: number): Promise<readonly MentionLink[]>;
+  /** Bounded pages for distinct evidence IDs, in input order and including empty pages. */
+  scanEvidenceLinkPages(
+    projectId: ProjectId,
+    evidenceIds: readonly EvidenceId[],
+    limits: { mentionsPerAnchor: number; assertionsPerAnchor: number },
+  ): AsyncIterable<EvidenceLinkPage>;
   listNodeMentions(projectId: ProjectId, nodeId: KnowledgeNodeId, limit?: number): Promise<readonly MentionLink[]>;
   getAssertion(projectId: ProjectId, assertionId: AssertionId): Promise<Assertion | undefined>;
   listAssertionEvidence(projectId: ProjectId, assertionId: AssertionId, limit?: number): Promise<readonly AssertionEvidence[]>;
