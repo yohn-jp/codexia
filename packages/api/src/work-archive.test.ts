@@ -32,6 +32,8 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
   const nodeId = randomUUID() as KnowledgeNodeId;
   const otherNodeId = randomUUID() as KnowledgeNodeId;
   const evidenceId = randomUUID() as EvidenceId;
+  const aliasId = randomUUID() as import('@codexia/persistence-contracts').KnowledgeAliasId;
+  const relationId = randomUUID() as import('@codexia/persistence-contracts').KnowledgeRelationId;
   const quote = '東京';
   const markdown = '序章 😀 東京の朝\n';
   await persistence.transaction(async tx => {
@@ -73,7 +75,7 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
     }
     await tx.saveKnowledgeAlias({
       projectId,
-      id: randomUUID() as import('@codexia/persistence-contracts').KnowledgeAliasId,
+      id: aliasId,
       nodeId,
       surface: '東都',
       normalized: '東都',
@@ -82,7 +84,7 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
     });
     await tx.saveKnowledgeRelation({
       projectId,
-      id: randomUUID() as import('@codexia/persistence-contracts').KnowledgeRelationId,
+      id: relationId,
       sourceId: nodeId,
       targetId: otherNodeId,
       type: 'is-a',
@@ -158,6 +160,14 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
   assert.equal(archive.format, 'codexia-work/v1');
   assert.equal(archive.documents.find(d => d.id === documentId)?.markdown, markdown);
   assert.equal(archive.knowledge.nodes.length, 2);
+  assert.deepEqual(
+    archive.knowledge.aliases.map(alias => [alias.id, alias.nodeId]),
+    [[aliasId, nodeId]],
+  );
+  assert.deepEqual(
+    archive.knowledge.relations.map(relation => [relation.id, relation.sourceId, relation.targetId]),
+    [[relationId, nodeId, otherNodeId]],
+  );
   assert.equal(archive.evidence.anchors.length, 1);
   assert.equal(archive.moduleRecords.length, 1);
   assert.ok(archive.omittedRecords.some(item => item.includes('share-grants')));

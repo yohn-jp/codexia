@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import type { EvidenceId, KnowledgeNodeId, Persistence, ProjectId } from '@codexia/persistence-contracts';
+import type { EvidenceId, KnowledgeGraphBatchLimits, KnowledgeNodeId, Persistence, ProjectId } from '@codexia/persistence-contracts';
 import { exportWorkArchive } from './work-archive.js';
 
 const projectId = randomUUID() as ProjectId;
@@ -69,7 +69,15 @@ function assertionStore(count: number): Persistence {
   });
 }
 
-function persistence(overrides: Record<string, unknown>): Persistence {
+function persistence(
+  overrides: Record<string, unknown> &
+    Partial<
+      Record<
+        'listKnowledgeAliases' | 'listKnowledgeRelations',
+        (_project: ProjectId, _node: KnowledgeNodeId, limit: number) => Promise<Record<string, unknown>[]>
+      >
+    >,
+): Persistence {
   const reader = {
     getProject: async () => ({ id: projectId, title: 'Fixture', settings: {}, version: 1, createdAt: '', updatedAt: '' }),
     listDocuments: async () => [
@@ -77,8 +85,17 @@ function persistence(overrides: Record<string, unknown>): Persistence {
     ],
     getDocumentHeadRevisions: async () => [{ documentId, revisionId, revision: { id: revisionId, markdown: 'x' } }],
     listAllKnowledgeNodes: async () => [{ id: nodeId, type: 'person', name: 'A', attributes: {}, status: 'confirmed' }],
-    listKnowledgeAliases: async () => [],
-    listKnowledgeRelations: async () => [],
+    async *scanKnowledgeGraphBatches(project: ProjectId, nodes: readonly KnowledgeNodeId[], limits: KnowledgeGraphBatchLimits) {
+      const aliases: { nodeId: KnowledgeNodeId; alias: Record<string, unknown> }[] = [];
+      const relations: { nodeId: KnowledgeNodeId; relation: Record<string, unknown> }[] = [];
+      for (const nodeId of nodes) {
+        const aliasRows = await overrides.listKnowledgeAliases?.(project, nodeId, limits.aliasesPerNode);
+        const relationRows = await overrides.listKnowledgeRelations?.(project, nodeId, limits.relationsPerNode);
+        for (const alias of aliasRows ?? []) aliases.push({ nodeId, alias });
+        for (const relation of relationRows ?? []) relations.push({ nodeId, relation });
+      }
+      yield { aliases, relations };
+    },
     listEvidenceDocumentIds: async () => [documentId],
     listDocumentEvidence: async () => [
       { id: evidenceId, documentId, revisionId, fromUtf16: 0, toUtf16: 1, quoteSha256, status: 'confirmed' },

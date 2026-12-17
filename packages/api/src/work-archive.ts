@@ -449,6 +449,14 @@ function validateImportedStoryNotes(archive: WorkArchive): void {
 function checkSnapshotCount(count: number, maximum: number, label: string): void {
   if (count >= maximum) fail(413, 'WORK_ARCHIVE_LIMIT', `${label} exceeds the portable export page limit`);
 }
+function checkCompleteGraphPages(rows: readonly { nodeId: KnowledgeNodeId }[], readLimit: number, label: string): void {
+  const counts = new Map<KnowledgeNodeId, number>();
+  for (const { nodeId } of rows) {
+    const count = (counts.get(nodeId) ?? 0) + 1;
+    checkSnapshotCount(count, readLimit, `${label} for knowledge node ${nodeId}`);
+    counts.set(nodeId, count);
+  }
+}
 const emptyUnresolved = (): WorkArchive['evidence']['unresolved'] => ({ anchors: [], mentions: [], assertionEvidence: [] });
 
 export async function exportWorkArchive(persistence: Persistence, projectId: ProjectId): Promise<WorkArchive> {
@@ -495,14 +503,21 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     }));
     const aliases = new Map<string, WorkArchive['knowledge']['aliases'][number]>();
     const relations = new Map<string, WorkArchive['knowledge']['relations'][number]>();
-    for (const node of nodeRows) {
-      const aliasRows = await reader.listKnowledgeAliases(projectId, node.id, 1000);
-      checkSnapshotCount(aliasRows.length, 1000, `Aliases for knowledge node ${node.id}`);
-      for (const { id, nodeId, surface, normalized, scope, status } of aliasRows)
+    const graphReadLimit = 1000;
+    for await (const graph of reader.scanKnowledgeGraphBatches(
+      projectId,
+      nodeRows.map(node => node.id),
+      { aliasesPerNode: graphReadLimit, relationsPerNode: graphReadLimit },
+    )) {
+      checkCompleteGraphPages(graph.aliases, graphReadLimit, 'Aliases');
+      checkCompleteGraphPages(graph.relations, graphReadLimit, 'Relations');
+      for (const {
+        alias: { id, nodeId, surface, normalized, scope, status },
+      } of graph.aliases)
         aliases.set(id, { id, nodeId, surface, normalized, scope, status });
-      const relationRows = await reader.listKnowledgeRelations(projectId, node.id, 1000);
-      checkSnapshotCount(relationRows.length, 1000, `Relations for knowledge node ${node.id}`);
-      for (const { id, sourceId, targetId, type, attributes, validity, status } of relationRows)
+      for (const {
+        relation: { id, sourceId, targetId, type, attributes, validity, status },
+      } of graph.relations)
         relations.set(id, { id, sourceId, targetId, type, attributes, validity, status });
     }
 
