@@ -1,4 +1,5 @@
 """Validate the service user's rootless subordinate-ID mappings; no writes."""
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,11 +29,33 @@ def validate_ranges(text, user, uid, primary_id=None):
             raise ValueError("Service subordinate-ID mapping overlaps another mapping")
 
 
+def guard_linger(uid, home, *, run=subprocess.run):
+    """Do not activate existing user units as a side effect of host preparation."""
+    home = Path(home)
+    if uid <= 0 or not home.is_absolute():
+        raise ValueError("Invalid service identity")
+    manager = run(["/usr/bin/systemctl", "is-active", f"user@{uid}.service"], capture_output=True, timeout=15, check=False)
+    if manager.returncode == 0:
+        return
+    if manager.returncode not in (3, 4):
+        raise ValueError("Could not observe the service user manager")
+    for directory in (".config/containers/systemd", ".config/systemd/user"):
+        try:
+            (home / directory).lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError("Existing user units with an inactive user manager require explicit maintenance; host convergence will not activate them")
+
+
 if __name__ == "__main__":
     try:
+        if sys.argv[1:2] == ["before-linger"]:
+            uid, home = sys.argv[2:]
+            guard_linger(int(uid), home)
+            sys.exit(0)
         user, uid, gid = sys.argv[1:]
         validate_ranges(Path("/etc/subuid").read_text(), user, int(uid))
         validate_ranges(Path("/etc/subgid").read_text(), user, int(uid), int(gid))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         sys.exit(str(exc))
     print("Validated subordinate UID/GID mappings")

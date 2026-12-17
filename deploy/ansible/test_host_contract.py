@@ -1,5 +1,7 @@
 import importlib.util
 from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
 
 spec = importlib.util.spec_from_file_location("host_contract", Path(__file__).with_name("host-contract.py"))
@@ -26,3 +28,26 @@ class HostContractTest(unittest.TestCase):
                      "codexia:4294967290:65536"):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 contract.validate_ranges(text, "codexia", 1001)
+
+    def test_linger_guard_uses_actual_home_and_refuses_inactive_existing_units(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            calls = []
+            def run(argv, **_):
+                calls.append(argv)
+                return SimpleNamespace(returncode=status)
+            for status in (3, 4):
+                contract.guard_linger(1001, home, run=run)
+            for path in (".config/containers/systemd", ".config/systemd/user"):
+                units = home / path
+                units.mkdir(parents=True)
+                status = 0
+                contract.guard_linger(1001, home, run=run)
+                for status in (3, 4):
+                    with self.assertRaisesRegex(ValueError, "explicit maintenance"):
+                        contract.guard_linger(1001, home, run=run)
+                units.rmdir()
+            status = 1
+            with self.assertRaisesRegex(ValueError, "Could not observe"):
+                contract.guard_linger(1001, home, run=run)
+            self.assertTrue(all(argv[1:] == ["is-active", "user@1001.service"] for argv in calls))
