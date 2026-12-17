@@ -41,6 +41,7 @@ import { availableModulePanels } from './AvailableModulePanels';
 import { readWorkspaceEvidence, type WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
+import { refreshAfterReview } from './native-review-refresh';
 import {
   buildDocumentOutline,
   buildOutlineTreeItems,
@@ -604,34 +605,18 @@ export function PersistenceWorkspace({
 
   const refreshAfterNativeApply = useCallback(
     (changeSet: ChangeSet) => {
-      const appliedProjectId = projectId;
-      if (projectIdRef.current !== appliedProjectId) return;
-      if (changeSet.operations.some(({ type }) => type === 'document.update' || type === 'document.create' || type === 'document.delete')) {
-        outline.refresh();
-      }
-      knowledge.refresh();
-      void refreshModules();
-      const captured = coordinator.readSession();
-      if (captured?.document.projectId === appliedProjectId) {
-        if (
-          captured.document.id === documentId &&
-          changeSet.operations.some(
-            operation =>
-              (operation.type === 'document.save' || operation.type === 'document.restore') &&
-              operation.command.documentId === captured.document.id,
-          )
-        ) {
-          syncActiveDocument();
-        } else {
-          void reloadEvidence();
-        }
-      }
-      reloadProject(appliedProjectId).catch((error: unknown) => {
-        setNotice(
-          error instanceof Error
-            ? `適用後の作品状態を再読み込みできませんでした。${error.message}`
-            : '適用後の作品状態を再読み込みできませんでした。',
-        );
+      if (projectIdRef.current !== projectId) return;
+      refreshAfterReview(changeSet, {
+        projectId,
+        documentId,
+        readDocument: () => coordinator.readSession()?.document,
+        refreshOutline: outline.refresh,
+        refreshKnowledge: knowledge.refresh,
+        refreshModules,
+        syncActiveDocument,
+        reloadEvidence,
+        reloadProject,
+        notify: setNotice,
       });
     },
     [
