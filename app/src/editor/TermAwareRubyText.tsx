@@ -25,7 +25,7 @@ export function TermAwareRubyText({
     text,
     lines: new Map(),
   }));
-  const spans = termState.text === text ? [...termState.lines.values()].flat() : [];
+  const spansByLine = termState.text === text ? termState.lines : undefined;
 
   useEffect(() => {
     setTermState({ text, lines: new Map() });
@@ -142,7 +142,7 @@ export function TermAwareRubyText({
 
   return (
     <div ref={containerRef} className={className}>
-      <RubyText text={text} termSpans={spans} onTermNavigate={onTermNavigate} />
+      <RubyText text={text} termSpansByLine={spansByLine} onTermNavigate={onTermNavigate} />
     </div>
   );
 }

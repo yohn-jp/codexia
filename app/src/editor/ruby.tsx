@@ -25,7 +25,7 @@ export function parseRubySegments(line: string): RubySegment[] {
 export function renderRubySegmentNodes(
   line: string,
   lineOffset = 0,
-  termSpans: readonly EditorTermSpan[] = [],
+  termSpans?: readonly EditorTermSpan[],
   onTermNavigate?: (targetPath: string, termId: string) => void,
 ): ReactNode[] {
   return parseRubySegments(line).map(segment => {
@@ -46,12 +46,12 @@ export function renderRubySegmentNodes(
 export function RubyText({
   text,
   className,
-  termSpans = [],
+  termSpansByLine,
   onTermNavigate,
 }: {
   text: string;
   className?: string;
-  termSpans?: readonly EditorTermSpan[];
+  termSpansByLine?: ReadonlyMap<number, readonly EditorTermSpan[]>;
   onTermNavigate?: (targetPath: string, termId: string) => void;
 }) {
   let sourceOffset = 0;
@@ -67,7 +67,7 @@ export function RubyText({
             data-source-start={lineOffset}
             data-source-end={lineOffset + line.length}
           >
-            {renderRubySegmentNodes(line, lineOffset, termSpans, onTermNavigate)}
+            {renderRubySegmentNodes(line, lineOffset, termSpansByLine?.get(lineOffset), onTermNavigate)}
           </p>
         );
       })}
@@ -78,10 +78,10 @@ export function RubyText({
 function renderTermText(
   value: string,
   sourceOffset: number,
-  termSpans: readonly EditorTermSpan[],
+  termSpans: readonly EditorTermSpan[] | undefined,
   onTermNavigate?: (targetPath: string, termId: string) => void,
 ): ReactNode[] {
-  if (!onTermNavigate || termSpans.length === 0) return [value];
+  if (!onTermNavigate || !termSpans?.length) return [value];
   const sourceEnd = sourceOffset + value.length;
   const matches = termSpans
     .filter(span => span.start >= sourceOffset && span.end <= sourceEnd && span.end > span.start)
