@@ -27,7 +27,8 @@ jobs:
         with:
           node-version-file: .node-version
       - id: dependencies
-        uses: $/.github/actions/pnpm-dependency-cache
+        # Keep the helper on the checked-out candidate, not the PR merge ref.
+        uses: ./.github/actions/pnpm-dependency-cache
         with:
           restore: ${{ inputs.profile == 'full' }}
       - &install-profile-dependencies
@@ -144,7 +145,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/browser/squashfs.sh mount
       - id: dependencies
-        uses: $/.github/actions/pnpm-dependency-cache
+        uses: ./.github/actions/pnpm-dependency-cache
         with:
           restore: ${{ inputs.profile == 'full' }}
       - *install-profile-dependencies

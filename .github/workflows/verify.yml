@@ -210,7 +210,8 @@ jobs:
         with:
           node-version-file: .node-version
       - id: dependencies
-        uses: $/.github/actions/pnpm-dependency-cache
+        # Keep the helper on the checked-out candidate, not the PR merge ref.
+        uses: ./.github/actions/pnpm-dependency-cache
         with:
           restore: ${{ matrix.group != 'architecture' && matrix.group != 'api' && matrix.group != 'db' }}
       - name: Install frozen dependencies
@@ -412,7 +413,7 @@ jobs:
         with:
           python-version: '3.12'
       - id: dependencies
-        uses: $/.github/actions/pnpm-dependency-cache
+        uses: ./.github/actions/pnpm-dependency-cache
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
       - name: Generate the HTTP surfaces for requirements trace
