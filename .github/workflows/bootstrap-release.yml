@@ -97,6 +97,7 @@ jobs:
           [[ "$(sha256sum "$RUNNER_TEMP/inputs/frontend.zip" | cut -d' ' -f1)" == "$EXPECTED_DIGEST" ]]
       - name: Assemble the release manifest
         env:
+          FRONTEND_SOURCE: ${{ steps.sources.outputs.frontend-source }}
           REPOSITORY_ID: ${{ github.repository_id }}
           OWNER_ID: ${{ github.repository_owner_id }}
           RUN_ID: ${{ steps.sources.outputs.frontend-run-id }}
@@ -107,7 +108,7 @@ jobs:
           node scripts/release/bootstrap/assemble-release.mjs \
             --certificate "$RUNNER_TEMP/inputs/certificate.json" --archive "$RUNNER_TEMP/inputs/frontend.zip" \
             --out "$RUNNER_TEMP/release" --repository "$GITHUB_REPOSITORY" --repository-id "$REPOSITORY_ID" --owner-id "$OWNER_ID" \
-            --main-sha "$GITHUB_SHA" \
+            --main-sha "$GITHUB_SHA" --frontend-source "$FRONTEND_SOURCE" \
             --producer-run-id "$RUN_ID" --producer-attempt "$ATTEMPT" --producer-artifact-id "$ARTIFACT_ID"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         id: attest

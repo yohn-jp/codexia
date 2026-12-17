@@ -28,7 +28,7 @@ export const FRONTEND_FILE = 'frontend.zip';
  * not produce a new component certification). The consumer's own admission rule (`assertCertifiedSources`) is applied here,
  * so a pair the consumer would refuse is never signed.
  * @param {{certificateFile:string, archiveFile:string, outputDirectory:string, repository:string, repositoryId:number, ownerId:number,
- *   mainSha:string, git:(...args:string[])=>string, producer:{runId:number, attempt:number, artifactId:number}}} input
+ *   mainSha:string, expectedFrontendSource:string, git:(...args:string[])=>string, producer:{runId:number, attempt:number, artifactId:number}}} input
  */
 export async function assembleBootstrapRelease({
   certificateFile,
@@ -38,6 +38,7 @@ export async function assembleBootstrapRelease({
   repositoryId,
   ownerId,
   mainSha,
+  expectedFrontendSource,
   git,
   producer,
 }) {
@@ -52,6 +53,7 @@ export async function assembleBootstrapRelease({
   assert.ok(identityFile, 'The Frontend archive carries no identity');
   const frontendIdentity = JSON.parse(identityFile.toString('utf8'));
   assert.equal(frontendIdentity.profile, 'full', 'Only the Full Frontend is released');
+  assert.equal(frontendIdentity.sourceSha, expectedFrontendSource, 'Frontend archive source differs from the selected producer source');
   assertCertifiedSources({
     backendSourceSha: certificate.verifiedMainSha,
     frontendSourceSha: frontendIdentity.sourceSha,
@@ -97,6 +99,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       'repository-id': { type: 'string' },
       'owner-id': { type: 'string' },
       'main-sha': { type: 'string' },
+      'frontend-source': { type: 'string' },
       'producer-run-id': { type: 'string' },
       'producer-attempt': { type: 'string' },
       'producer-artifact-id': { type: 'string' },
@@ -117,6 +120,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     repositoryId: positive(values['repository-id'], 'repository-id'),
     ownerId: positive(values['owner-id'], 'owner-id'),
     mainSha: values['main-sha'],
+    expectedFrontendSource: values['frontend-source'],
     git,
     producer: {
       runId: positive(values['producer-run-id'], 'producer-run-id'),

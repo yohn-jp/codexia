@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
+import { selectPushDeploymentCertificateArtifact } from '../../deployment/handoff/verify-push.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
@@ -88,16 +89,16 @@ async function regenerationHint({ github, sources, component, context }) {
 }
 
 /**
- * The successful backend-release.yml publication of the Backend source. A run whose publication job did not succeed is not a
+ * The successful backend-release.yml publication bound to a certified Backend source. A run whose publication job did not succeed is not a
  * candidate (the change-impact gate may skip a run). `override` (the dispatch input) must be one of the candidates.
  */
-async function findBackendPublisher({ github, source, context, override }) {
-  for (const run of (await github.runs('backend-release.yml', source)).sort(newestFirst)) {
+async function findBackendPublisher({ github, workflowSha, sources, context, override }) {
+  for (const run of (await github.runs('backend-release.yml', workflowSha)).sort(newestFirst)) {
     if (
       run.path !== BACKEND_WORKFLOW ||
       run.event !== 'workflow_run' ||
       run.head_branch !== 'main' ||
-      run.head_sha !== source ||
+      run.head_sha !== workflowSha ||
       run.status !== 'completed' ||
       run.conclusion !== 'success' ||
       !matchesRunRepository(run, context) ||
@@ -105,19 +106,28 @@ async function findBackendPublisher({ github, source, context, override }) {
     )
       continue;
     const publication = (await github.jobs(run.id)).filter(job => job?.name === 'Publish immutable GHCR image');
-    if (publication.length === 1 && publication[0].conclusion === 'success') return run;
+    if (publication.length !== 1 || publication[0].conclusion !== 'success') continue;
+    const artifacts = await github.artifacts(run.id);
+    for (const sourceSha of sources) {
+      try {
+        selectPushDeploymentCertificateArtifact(artifacts, run, { sourceSha });
+        return { run, sourceSha };
+      } catch {
+        // A candidate outside the approved first-parent prefix has no release authority.
+      }
+    }
   }
   return null;
 }
 
-/** The unexpired Frontend artifact of a successful frontend-release.yml build at the Frontend source. */
-async function findFrontendArtifact({ github, source, context, override }) {
-  for (const run of (await github.runs('frontend-release.yml', source)).sort(newestFirst)) {
+/** The unexpired Frontend artifact of a successful frontend-release.yml build. */
+async function findFrontendArtifact({ github, workflowSha, sources, context, override }) {
+  for (const run of (await github.runs('frontend-release.yml', workflowSha)).sort(newestFirst)) {
     if (
       run.path !== FRONTEND_WORKFLOW ||
       run.event !== 'workflow_run' ||
       run.head_branch !== 'main' ||
-      run.head_sha !== source ||
+      run.head_sha !== workflowSha ||
       run.status !== 'completed' ||
       run.conclusion !== 'success' ||
       !matchesRunRepository(run, context)
@@ -128,13 +138,14 @@ async function findFrontendArtifact({ github, source, context, override }) {
     for (const artifact of (await github.artifacts(run.id)).sort(newestFirst)) {
       const identity = parseFrontendArtifactName(artifact.name);
       if (
-        identity?.sourceSha !== source ||
+        !identity ||
+        !sources.includes(identity.sourceSha) ||
         identity.attempt > 999_999 ||
         (override !== undefined && artifact.id !== override) ||
         artifact.expired !== false ||
         !/^sha256:[a-f0-9]{64}$/u.test(artifact.digest ?? '') ||
         artifact.workflow_run?.id !== run.id ||
-        artifact.workflow_run?.head_sha !== source
+        artifact.workflow_run?.head_sha !== workflowSha
       )
         continue;
       try {
@@ -142,16 +153,17 @@ async function findFrontendArtifact({ github, source, context, override }) {
       } catch {
         continue;
       }
-      return { run, artifact, attempt: identity.attempt };
+      return { run, artifact, attempt: identity.attempt, sourceSha: identity.sourceSha };
     }
   }
   return null;
 }
 
 async function resolveProducer(find, { github, sources, context, override, component }) {
-  for (const source of sources) {
-    const producer = await find({ github, source, context, override });
-    if (producer) return { source, producer };
+  for (const [index, workflowSha] of sources.entries()) {
+    // A workflow_run can be scheduled after its content was certified. Both SHAs must stay in the unchanged input range.
+    const producer = await find({ github, workflowSha, sources: sources.slice(0, index + 1), context, override });
+    if (producer) return { source: producer.sourceSha, producer };
   }
   if (override !== undefined)
     fail('PRODUCER_MISMATCH', `${component} の指定 ID ${override} は現行入力に対する保護 main の認定成果物ではない`);
@@ -178,7 +190,7 @@ export async function resolveBootstrapSources({ main, git, github, context, back
   return {
     backendSource,
     frontendSource,
-    backendPublisherRunId: backend.id,
+    backendPublisherRunId: backend.run.id,
     frontendArtifactId: frontend.artifact.id,
     frontendRunId: frontend.run.id,
     frontendAttempt: frontend.attempt,

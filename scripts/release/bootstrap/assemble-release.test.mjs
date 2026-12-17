@@ -82,6 +82,7 @@ function inputs(
     outputDirectory: path.join(outputDirectory, 'out'),
     ...target,
     mainSha: main,
+    expectedFrontendSource: frontendSource,
     git: repo.git,
     producer: { runId: 5, attempt: 2, artifactId: 6 },
   };
@@ -135,6 +136,7 @@ test('a Backend certificate with an invalid certified SHA, a non-Full Frontend o
   for (const [options, message] of [
     [{ certificate: { verifiedMainSha: 'invalid' } }, /certificate source is invalid/u],
     [{ identity: { profile: 'minimal' } }, /Full/u],
+    [{ identity: { sourceSha: 'a'.repeat(40) } }, /selected producer source/u],
   ]) {
     const input = inputs(repo, options);
     await assert.rejects(assembleBootstrapRelease(input), message);
@@ -170,6 +172,8 @@ test('the command line entry writes the release from the exact main checkout and
         '9',
         '--main-sha',
         mainSha,
+        '--frontend-source',
+        i.expectedFrontendSource,
         '--producer-run-id',
         '5',
         '--producer-attempt',
