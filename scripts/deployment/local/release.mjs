@@ -24,7 +24,7 @@ const LIMITS = Object.freeze({ manifest: 64 * 1024, bundle: 1024 * 1024, certifi
 // The four fixed members are stored without compression in bootstrap-release.yml.
 // Reserve 64 KiB for ZIP headers, descriptors and directory records.
 export const MAX_BOOTSTRAP_PACKAGE_INPUT = Object.values(LIMITS).reduce((sum, bytes) => sum + bytes, 64 * 1024);
-const FRONTEND_IDENTITY_PATH = 'desktop/update-identity.json';
+export const FRONTEND_IDENTITY_PATH = 'desktop/update-identity.json';
 const MUTABLE_TAGS = new Set(['latest', 'main', 'master', 'head', 'develop']);
 const SHA1 = /^[a-f0-9]{40}$/u;
 const SHA256 = /^[a-f0-9]{64}$/u;
@@ -624,7 +624,7 @@ export async function acquireBootstrapRelease({ source, target, scratchRoot = os
 
     let frontendIdentity;
     try {
-      const frontendFiles = await readArtifactFiles(archive);
+      const frontendFiles = await readArtifactFiles(archive, { onlyPath: FRONTEND_IDENTITY_PATH });
       const identityBytes = frontendFiles.get(FRONTEND_IDENTITY_PATH);
       if (!identityBytes) fail('RELEASE_IDENTITY_MISMATCH', 'Frontend archive に identity がない');
       frontendIdentity = JSON.parse(identityBytes.toString('utf8'));

@@ -513,17 +513,19 @@ test('JSON and frontend artifact extraction reject files with an incorrect CRC',
   assert.deepEqual(await readdir(destination), []);
 });
 
-test('JSON extraction rejects an incorrect CRC on an unmaterialized diagnostic entry', async t => {
+test('JSON and selected ZIP extraction check even CRCs of unmaterialized entries', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'codexia-zip-diagnostic-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await writeFile(path.join(directory, 'report.json'), '{}');
   await writeFile(path.join(directory, 'diagnostic.txt'), 'diagnostic payload');
   execFileSync('zip', ['-q', '-0', 'fixture.zip', 'report.json', 'diagnostic.txt'], { cwd: directory });
   const archive = await readFile(path.join(directory, 'fixture.zip'));
+  assert.deepEqual(await readArtifactFiles(archive, { onlyPath: 'report.json' }), new Map([['report.json', Buffer.from('{}')]]));
   const offset = archive.indexOf('diagnostic payload');
   assert.ok(offset > 0);
   archive[offset] ^= 1;
   await assert.rejects(extractJsonEntry(archive, 'report.json'), /CRC|signature/i);
+  await assert.rejects(readArtifactFiles(archive, { onlyPath: 'report.json' }), /CRC|signature/i);
 });
 
 test('evidence JSON retains the report when accompanying trace diagnostics exceed the compressed archive limit', async t => {

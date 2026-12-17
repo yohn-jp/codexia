@@ -11,7 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
-import { BOOTSTRAP_RELEASE_FORMAT, BOOTSTRAP_RELEASE_MANIFEST, parseBootstrapManifest } from '../../deployment/local/release.mjs';
+import {
+  BOOTSTRAP_RELEASE_FORMAT,
+  BOOTSTRAP_RELEASE_MANIFEST,
+  FRONTEND_IDENTITY_PATH,
+  parseBootstrapManifest,
+} from '../../deployment/local/release.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const CERTIFICATE_FILE = 'backend-certificate.json';
@@ -42,8 +47,8 @@ export async function assembleBootstrapRelease({
   assert.equal(certificate.format, 'codexia-backend-deployment-certificate/v1', 'The Backend certificate format is unknown');
   assert.match(mainSha ?? '', /^[a-f0-9]{40}$/u, 'The release main is invalid');
   assert.match(certificate.verifiedMainSha ?? '', /^[a-f0-9]{40}$/u, 'The Backend certificate source is invalid');
-  const files = await readArtifactFiles(archive);
-  const identityFile = files.get('desktop/update-identity.json');
+  const files = await readArtifactFiles(archive, { onlyPath: FRONTEND_IDENTITY_PATH });
+  const identityFile = files.get(FRONTEND_IDENTITY_PATH);
   assert.ok(identityFile, 'The Frontend archive carries no identity');
   const frontendIdentity = JSON.parse(identityFile.toString('utf8'));
   assert.equal(frontendIdentity.profile, 'full', 'Only the Full Frontend is released');
@@ -53,6 +58,7 @@ export async function assembleBootstrapRelease({
     main: mainSha,
     git,
   });
+  const archiveSha256 = sha256(archive);
   const manifest = {
     format: BOOTSTRAP_RELEASE_FORMAT,
     repository,
@@ -66,10 +72,10 @@ export async function assembleBootstrapRelease({
       sourceSha: certificate.verifiedMainSha,
     },
     frontend: {
-      archive: { name: FRONTEND_FILE, sha256: sha256(archive) },
+      archive: { name: FRONTEND_FILE, sha256: archiveSha256 },
       sourceSha: frontendIdentity.sourceSha,
       // The workflow run/attempt/artifact that built exactly this archive; the digest is the archive's own.
-      producer: { runId: producer.runId, attempt: producer.attempt, artifactId: producer.artifactId, artifactDigest: sha256(archive) },
+      producer: { runId: producer.runId, attempt: producer.attempt, artifactId: producer.artifactId, artifactDigest: archiveSha256 },
     },
   };
   const bytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
