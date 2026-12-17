@@ -32,15 +32,21 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
   await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', '作成を要求した作品の原稿');
 
   const title = `遅延作成 ${crypto.randomUUID()}`;
-  const committed = Promise.withResolvers<string>();
-  const deliver = Promise.withResolvers<void>();
+  let commit!: (projectId: string) => void;
+  const committed = new Promise<string>(resolve => {
+    commit = resolve;
+  });
+  let release!: () => void;
+  const delivery = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await page.route('**/api/v1/persistence/projects', async route => {
     if (route.request().method() !== 'POST') return route.continue();
     const response = await route.fetch();
     expect(response.status()).toBe(201);
     const { project } = (await response.json()) as { project: { id: string } };
-    committed.resolve(project.id);
-    await deliver.promise;
+    commit(project.id);
+    await delivery;
     await route.fulfill({ response });
   });
 
@@ -52,7 +58,7 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
   await form.locator('summary').click();
   await form.getByLabel('作品名').fill(title);
   await form.getByRole('button', { name: '作成', exact: true }).click();
-  const createdId = await committed.promise;
+  const createdId = await committed;
   const draft = '別の作品で編集中の原稿。';
   try {
     await projects.selectOption(next.project.id);
@@ -60,7 +66,7 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
     await expect(projects).toHaveValue(next.project.id);
     await replaceManuscript(page, draft);
   } finally {
-    deliver.resolve();
+    release();
   }
 
   await expect(projects.locator(`option[value="${createdId}"]`)).toHaveText(title);
