@@ -330,6 +330,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     // The author typed after this render. Its `value` is older than the editor's text, and the parent will render the
     // newer text; replacing the editor with the older one would discard what was typed.
     if (localEditCountRef.current !== renderedEditCount) return;
+    // The parent can reflect the same edit; the exact source is already in the editor.
+    if (sourceTextRef.current === value) return;
     if (readSourceText(view, value) === value) {
       sourceTextRef.current = value;
       return;
