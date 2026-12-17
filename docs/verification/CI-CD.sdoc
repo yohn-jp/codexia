@@ -708,7 +708,7 @@ TITLE: Checkout・Git履歴・入力閉包の取得契約
 [TEXT]
 MID: 3245b05979094be39331d0a844dcea0f
 STATEMENT: >>>
-**目的とauthority:** すべてのGitHub Actions jobは、ソース取得の要否、検証するcommit、必要な祖先履歴、作業ツリーの入力閉包を独立に判断し、必要最小限のGitオブジェクトとファイルを取得する。高速化は検証義務・exact-source認定・安全な異常系を緩和しない。Workflowの設定はこの契約の実装であり、実装だけに新しい取得例外を追加しない。 PR headを明示的にチェックアウトして認定するジョブは、検証に使うリポジトリ内の共通Actionもその候補の作業ツリーから取得する。PRの仮マージ参照上のActionと混在させない。
+**目的とauthority:** すべてのGitHub Actions jobは、ソース取得の要否、検証するcommit、必要な祖先履歴、作業ツリーの入力閉包を独立に判断し、必要最小限のGitオブジェクトとファイルを取得する。高速化は検証義務・exact-source認定・安全な異常系を緩和しない。Workflowの設定はこの契約の実装であり、実装だけに新しい取得例外を追加しない。
 
 1. **Checkout不要:** Git treeもGit履歴も参照せず、検証済みartifactとAPI情報だけで完結するjobはcheckoutしない。Git objectを消費する検査を、artifactの存在だけで代替しない。
 2. **単一ソース:** 通常の静的検証・ビルド・ソース内容テストは `fetch-depth: 1`（省略時の既定値も1）を基準とする。PR head、GitHubのmerge result、merge queue head、main、workflow_runの認定済みproducer SHAは異なる対象である。各検証が要求する候補を選択し、checkout後のHEADと証跡のsource identityを一致させる。セキュリティscopeのmerge-result checkoutをPR headへ暗黙に置換しない。
