@@ -126,14 +126,18 @@ test('resolver spans use UTF-16 positions and malformed or overlapping results a
 });
 
 test('reading terms render as accessible links over Ruby text without changing the source', () => {
-  const text = '|東京《とうきょう》へ行く';
+  const text = '🙂既存段落\r\n|東京《とうきょう》へ行く\n東京へ戻る';
   const html = renderToStaticMarkup(
     createElement(RubyText, {
       text,
-      termSpans: [{ start: 1, end: 3, termId: 'tokyo', targetPath: 'terms/tokyo.md' }],
+      termSpansByLine: new Map([[8, [{ start: 9, end: 11, termId: 'tokyo', targetPath: 'terms/tokyo.md' }]]]),
       onTermNavigate: () => undefined,
     }),
   );
 
-  assert.match(html, /<ruby[^>]*><button[^>]*aria-label="東京、用語を開く"[^>]*>東京<\/button><rt[^>]*>とうきょう<\/rt><\/ruby>/u);
+  assert.match(
+    html,
+    /data-source-start="8"[^>]*><ruby[^>]*><button[^>]*aria-label="東京、用語を開く"[^>]*>東京<\/button><rt[^>]*>とうきょう<\/rt><\/ruby>/u,
+  );
+  assert.match(html, /<span>東京へ戻る<\/span>/u);
 });
