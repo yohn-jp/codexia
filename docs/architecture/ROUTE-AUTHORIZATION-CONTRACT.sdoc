@@ -30,7 +30,7 @@ STATEMENT: >>>
 | OWNER-SESSION | Better Authの同一Origin・権威的Cookie Session。危険操作はFresh Passkey再認証 | DesktopのOWNER-API操作、Passkey、session、本人のIdP/同意設定、OAuth認可、専用console | CookieをBearerに変換しない。MCPには使用しない |
 | OWNER-API | DesktopのOWNER-SESSION、または登録iOS clientのOpaque AT（非cache Introspectionでissuer/audience/expiry/client/owner subject/`codexia:api`検証） | PostgreSQL作品の参照・編集・レビュー承認/適用 | MCP登録client、任意IdP subject、Cookie/Bearerの曖昧な併用 |
 | MCP-CLIENT | OAuth access token、登録client allowlist、server側project assignment、`mcp:read/compute/propose` | 指定作品の許可effect、提案まで | 直接Persistence、承認・適用、owner-wide通知・認証設定 |
-| SHARE-READER | 公開readerの非推測capabilityと公開版/失効の照合 | 明示された公開資源のGETのみ | 下書き・別作品・履歴・private Evidence・mutation |
+| SHARE-READER | 公開readerの非推測capabilityと対象範囲・失効の照合 | [LINK: DOC-DESIGN-PUBLISHING, 共有設計]が定める閲覧用投影（固定版ではない）のGETのみ | 下書き・別作品・履歴・private Evidence・mutation |
 | EDGE-CI | Cloudflare Service Authによる明示されたread-only identity probe | exact pathだけのHTTP観測 | 作者API、認証同意、作品、運用SSH |
 | OPERATOR | protected GitHub Environment、管理SSH専用Access Service Auth、pinned SSH、別途承認（移行目標） | IaC、DB保全、秘密管理、配備、Edge policy | Webのowner session/SETUPキーをインフラ資格として利用 |
 
@@ -54,7 +54,7 @@ STATEMENT: >>>
 | `/mobile/*` | 旧Ionic React Mobile authoringのURL。製品の入口とせず、互換を維持しない | 有効な作者APIは引き続きOWNER-APIで認可。Native iOSは別アプリ入口・同じAPI認可 |
 | `/oauth/login` | 有効なsigned OAuth requestを持つ利用者の認証入口 | OWNER-SESSION、Passkeyかリンク済みOIDC |
 | `/oauth/consent` | 登録済みclient/scopeの許可または拒否 | OWNER-SESSION、same-origin、認可要求の検証 |
-| `/r/:module/:project/:slug` | 公開linkを受け取ったSHARE-READER。公開する場合のみAccess例外を明示 | share capabilityをAPIが確認し公開版のGETに限定 |
+| `/r/:module/:project/:slug` | 公開linkを受け取ったSHARE-READER。公開する場合のみAccess例外を明示 | share capabilityをAPIが確認し、[LINK: DOC-DESIGN-PUBLISHING, 共有設計]の閲覧用投影を対象範囲内のGETに限定 |
 | `/console` | ownerの管理home | OWNER-SESSION＋API側owner確認 |
 | `/console/setup` | 初回だけの本人登録ウィザード | SETUP＋DBが新規構築承認済みかつowner未登録 |
 | `/console/security` | Passkey/sessionの本人管理 | OWNER-SESSION＋危険操作のfresh再認証 |
