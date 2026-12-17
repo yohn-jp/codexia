@@ -16,6 +16,7 @@ import {
   type DocumentId,
   EVIDENCE_ROLES,
   EVIDENCE_STATUSES,
+  type EvidenceAnchor,
   type EvidenceId,
   type JsonObject,
   KNOWLEDGE_ALIAS_STATUSES,
@@ -456,6 +457,24 @@ function checkCompleteGraphPages(rows: readonly { nodeId: KnowledgeNodeId }[], r
     counts.set(nodeId, count);
   }
 }
+async function* archiveAnchorBatches(reader: PersistenceReader, projectId: ProjectId): AsyncIterable<EvidenceAnchor[]> {
+  const evidenceDocumentIds = await reader.listEvidenceDocumentIds(projectId, 1000);
+  checkSnapshotCount(evidenceDocumentIds.length, 1000, 'Documents with retained evidence');
+  const batchSize = 32;
+  let batch: EvidenceAnchor[] = [];
+  for (const documentId of evidenceDocumentIds) {
+    const anchors = await reader.listDocumentEvidence(projectId, documentId, undefined, 500);
+    checkSnapshotCount(anchors.length, 500, `Evidence for document ${documentId}`);
+    for (const anchor of anchors) {
+      batch.push(anchor);
+      if (batch.length === batchSize) {
+        yield batch;
+        batch = [];
+      }
+    }
+  }
+  if (batch.length) yield batch;
+}
 const emptyUnresolved = (): WorkArchive['evidence']['unresolved'] => ({ anchors: [], mentions: [], assertionEvidence: [] });
 
 export async function exportWorkArchive(persistence: Persistence, projectId: ProjectId): Promise<WorkArchive> {
@@ -537,12 +556,16 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       unresolved.assertionEvidence.push(...decoded.data.assertionEvidence);
     }
     const currentRevisions = new Map(documents.map(item => [item.id, item]));
-    const evidenceDocumentIds = await reader.listEvidenceDocumentIds(projectId, 1000);
-    checkSnapshotCount(evidenceDocumentIds.length, 1000, 'Documents with retained evidence');
-    for (const documentId of evidenceDocumentIds) {
-      const anchors = await reader.listDocumentEvidence(projectId, documentId, undefined, 500);
-      checkSnapshotCount(anchors.length, 500, `Evidence for document ${documentId}`);
-      for (const anchor of anchors) {
+    const linkReadLimits = { mentionsPerAnchor: 1000, assertionsPerAnchor: 200 };
+    for await (const anchors of archiveAnchorBatches(reader, projectId)) {
+      let index = 0;
+      for await (const page of reader.scanEvidenceLinkPages(
+        projectId,
+        anchors.map(anchor => anchor.id),
+        linkReadLimits,
+      )) {
+        const anchor = anchors[index++];
+        if (!anchor || anchor.id !== page.evidenceId) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'Evidence pages do not match their anchors');
         const entry = {
           id: anchor.id,
           documentId: anchor.documentId,
@@ -552,7 +575,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
           quoteSha256: anchor.quoteSha256,
           status: anchor.status,
         };
-        const canonical = currentRevisions.get(documentId);
+        const canonical = currentRevisions.get(anchor.documentId);
         const current =
           !!canonical &&
           entry.revisionId === canonical.revisionId &&
@@ -561,9 +584,8 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
           digest(canonical.markdown.slice(entry.fromUtf16, entry.toUtf16)) === entry.quoteSha256;
         if (current) archiveAnchors.push(entry);
         else unresolved.anchors.push(entry);
-        const mentionRows = await reader.listMentionLinks(projectId, anchor.id, 1000);
-        checkSnapshotCount(mentionRows.length, 1000, `Mentions for evidence ${anchor.id}`);
-        for (const item of mentionRows) {
+        checkSnapshotCount(page.mentions.length, linkReadLimits.mentionsPerAnchor, `Mentions for evidence ${anchor.id}`);
+        for (const item of page.mentions) {
           const link = {
             evidenceId: item.evidenceId,
             nodeId: item.nodeId,
@@ -575,14 +597,14 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
           if (current) mentions.push(link);
           else unresolved.mentions.push(link);
         }
-        const assertionEvidenceRows = await reader.listEvidenceAssertions(projectId, anchor.id, 200);
-        checkSnapshotCount(assertionEvidenceRows.length, 200, `Assertion evidence for evidence ${anchor.id}`);
-        for (const item of assertionEvidenceRows) {
+        checkSnapshotCount(page.assertions.length, linkReadLimits.assertionsPerAnchor, `Assertion evidence for evidence ${anchor.id}`);
+        for (const item of page.assertions) {
           const link = { assertionId: item.assertionId, evidenceId: item.evidenceId, role: item.role };
           if (current) assertionEvidence.push(link);
           else unresolved.assertionEvidence.push(link);
         }
       }
+      if (index !== anchors.length) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'Evidence pages do not match their anchors');
     }
     const assertionReadLimit = evidenceLimit('assertions') + 1;
     const assertionRows = await reader.listAssertions(projectId, assertionReadLimit);

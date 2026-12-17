@@ -41,6 +41,7 @@ import {
   type EvidenceAnchor,
   type EvidenceAnchorHistory,
   type EvidenceId,
+  type EvidenceLinkPage,
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_DELETE_SOURCE,
   HIERARCHY_REORDER_SOURCE,
@@ -1195,19 +1196,8 @@ class PostgresTransaction implements PersistenceTransaction {
 
     const assertionEvidence: { evidenceId: EvidenceId; link: AssertionEvidence }[] = [];
     for (const evidenceChunk of chunks(evidenceIds, KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE)) {
-      const linkRows = await this.query(
-        `SELECT selected.evidence_id AS parent_evidence_id, link.*
-         FROM unnest($2::uuid[]) AS selected(evidence_id)
-         CROSS JOIN LATERAL (
-           SELECT item.* FROM assertion_evidence AS item
-           WHERE item.project_id = $1 AND item.evidence_id = selected.evidence_id
-           ORDER BY item.assertion_id, item.evidence_role LIMIT $3
-         ) AS link
-         ORDER BY selected.evidence_id, link.assertion_id, link.evidence_role`,
-        [projectId, evidenceChunk, limits.assertionsPerAnchor],
-      );
-      for (const row of linkRows.rows) {
-        assertionEvidence.push({ evidenceId: asString(row.parent_evidence_id) as EvidenceId, link: mapAssertionEvidence(row) });
+      for (const link of await this.readEvidenceAssertionsBatch(projectId, evidenceChunk, limits.assertionsPerAnchor)) {
+        assertionEvidence.push({ evidenceId: link.evidenceId, link });
       }
     }
 
@@ -1291,6 +1281,60 @@ class PostgresTransaction implements PersistenceTransaction {
       limit,
     ]);
     return result.rows.map(mapMentionLink);
+  }
+
+  async *scanEvidenceLinkPages(
+    projectId: ProjectId,
+    evidenceIds: readonly EvidenceId[],
+    { mentionsPerAnchor, assertionsPerAnchor }: { mentionsPerAnchor: number; assertionsPerAnchor: number },
+  ): AsyncIterable<EvidenceLinkPage> {
+    if (!Number.isInteger(mentionsPerAnchor) || mentionsPerAnchor < 1 || mentionsPerAnchor > 1000)
+      throw validationError('Evidence mention page size must be between 1 and 1000');
+    if (!Number.isInteger(assertionsPerAnchor) || assertionsPerAnchor < 1 || assertionsPerAnchor > 200)
+      throw validationError('Assertion evidence page size must be between 1 and 200');
+    for (const evidenceChunk of chunks([...new Set(evidenceIds)], KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE)) {
+      const mentions = await this.query(
+        `SELECT link.*
+         FROM unnest($2::uuid[]) AS selected(evidence_id)
+         CROSS JOIN LATERAL (
+           SELECT item.* FROM mention_link AS item
+           WHERE item.project_id = $1 AND item.evidence_id = selected.evidence_id
+           ORDER BY item.node_id LIMIT $3
+         ) AS link
+         ORDER BY link.evidence_id, link.node_id`,
+        [projectId, evidenceChunk, mentionsPerAnchor],
+      );
+      const pages = new Map(
+        evidenceChunk.map(evidenceId => [evidenceId, { evidenceId, mentions: [] as MentionLink[], assertions: [] as AssertionEvidence[] }]),
+      );
+      for (const row of mentions.rows) {
+        const link = mapMentionLink(row);
+        pages.get(link.evidenceId)?.mentions.push(link);
+      }
+      for (const link of await this.readEvidenceAssertionsBatch(projectId, evidenceChunk, assertionsPerAnchor)) {
+        pages.get(link.evidenceId)?.assertions.push(link);
+      }
+      yield* pages.values();
+    }
+  }
+
+  private async readEvidenceAssertionsBatch(
+    projectId: ProjectId,
+    evidenceIds: readonly EvidenceId[],
+    limit: number,
+  ): Promise<readonly AssertionEvidence[]> {
+    const result = await this.query(
+      `SELECT link.*
+       FROM unnest($2::uuid[]) AS selected(evidence_id)
+       CROSS JOIN LATERAL (
+         SELECT item.* FROM assertion_evidence AS item
+         WHERE item.project_id = $1 AND item.evidence_id = selected.evidence_id
+         ORDER BY item.assertion_id, item.evidence_role LIMIT $3
+       ) AS link
+       ORDER BY link.evidence_id, link.assertion_id, link.evidence_role`,
+      [projectId, evidenceIds, limit],
+    );
+    return result.rows.map(mapAssertionEvidence);
   }
 
   async listNodeMentions(projectId: ProjectId, nodeId: KnowledgeNodeId, limit = 200): Promise<readonly MentionLink[]> {

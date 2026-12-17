@@ -73,8 +73,8 @@ function persistence(
   overrides: Record<string, unknown> &
     Partial<
       Record<
-        'listKnowledgeAliases' | 'listKnowledgeRelations',
-        (_project: ProjectId, _node: KnowledgeNodeId, limit: number) => Promise<Record<string, unknown>[]>
+        'listKnowledgeAliases' | 'listKnowledgeRelations' | 'listMentionLinks' | 'listEvidenceAssertions',
+        (_project: ProjectId, _node: KnowledgeNodeId | EvidenceId, limit: number) => Promise<Record<string, unknown>[]>
       >
     >,
 ): Persistence {
@@ -100,8 +100,19 @@ function persistence(
     listDocumentEvidence: async () => [
       { id: evidenceId, documentId, revisionId, fromUtf16: 0, toUtf16: 1, quoteSha256, status: 'confirmed' },
     ],
-    listMentionLinks: async () => [],
-    listEvidenceAssertions: async () => [],
+    async *scanEvidenceLinkPages(
+      project: ProjectId,
+      ids: readonly EvidenceId[],
+      limits: { mentionsPerAnchor: number; assertionsPerAnchor: number },
+    ) {
+      for (const evidenceId of ids) {
+        yield {
+          evidenceId,
+          mentions: (await overrides.listMentionLinks?.(project, evidenceId, limits.mentionsPerAnchor)) ?? [],
+          assertions: (await overrides.listEvidenceAssertions?.(project, evidenceId, limits.assertionsPerAnchor)) ?? [],
+        };
+      }
+    },
     listAssertions: async () => [],
     listModuleRecords: async () => [],
     listPortableModuleRecords: async () => ({ records: [], omittedAuthorityModules: [] }),
