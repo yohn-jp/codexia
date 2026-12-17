@@ -22,8 +22,8 @@ export function sourceSelection(source: string, from: number, to: number) {
 }
 
 /** Preserve untouched separators and express every edit against the exact saved source. */
-export function sourceEdit(source: string, editorText: string, changes: TextChange[]) {
-  if (!source.includes('\r')) return { markdown: editorText, changes };
+export function sourceEdit(source: string, changes: TextChange[]) {
+  if (!source.includes('\r')) return { markdown: applyTextChanges(source, changes), changes };
   const offset = sourceOffsetReader(source);
   const separator = /\r\n?|\n/u.exec(source)?.[0] ?? '\n';
   const sourceChanges = changes.map(({ from, to, insert }) => ({

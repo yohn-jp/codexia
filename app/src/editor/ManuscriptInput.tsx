@@ -270,15 +270,12 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
           enterkeyhint: 'enter',
         }),
         EditorView.updateListener.of(update => {
-          const changedText = update.docChanged ? update.state.doc.toString() : null;
-          const textChanges: TextChange[] = [];
-          if (update.docChanged)
+          if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(externalDocumentSync))) {
+            const textChanges: TextChange[] = [];
             update.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
               textChanges.push({ from, to, insert: inserted.toString() });
             });
-          const externalSync = update.transactions.some(transaction => transaction.annotation(externalDocumentSync));
-          if (changedText !== null && !externalSync) {
-            const edit = sourceEdit(sourceTextRef.current, changedText, textChanges);
+            const edit = sourceEdit(sourceTextRef.current, textChanges);
             sourceTextRef.current = edit.markdown;
             localEditCountRef.current += 1;
             latestRef.current.onChange(edit.markdown, edit.changes);

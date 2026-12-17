@@ -59,7 +59,7 @@ export function textAnchorDecorationsExtension(
           transaction.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
             changes.push({ from, to, insert: inserted.toString() });
           });
-          const edit = sourceEdit(this.source, transaction.newDoc.toString(), changes);
+          const edit = sourceEdit(this.source, changes);
           this.state = trackTextChanges(this.state, this.source, edit.markdown, edit.changes);
           this.setSource(edit.markdown);
           changed = true;
