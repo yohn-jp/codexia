@@ -45,8 +45,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const id = z.string().regex(UUID);
 const nonEmpty = z.string().min(1).max(512);
 const jsonObject = z.record(z.string(), z.unknown());
-// The portable wire models own collection limits; Zod still normalizes property
-// order for the historical receipt digest and validates the retained records.
+// The portable wire models own collection limits; Zod validates the retained records.
 function archiveArrayLimits(model: string) {
   const schema = httpContract.schemas.find(({ $id }) => $id === `urn:codexia:http-contract:${model}`);
   const properties = schema?.properties as Record<string, { maxItems?: number }> | undefined;
@@ -456,8 +455,9 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const project = await reader.getProject(projectId);
     if (!project) fail(404, 'WORK_NOT_FOUND', 'Work was not found');
     const omittedRecords: string[] = [];
-    const documentRows = await reader.listDocuments(projectId, undefined, 1000);
-    checkSnapshotCount(documentRows.length, 1000, 'Documents');
+    const documentReadLimit = archiveLimit('documents') + 1;
+    const documentRows = await reader.listDocuments(projectId, undefined, documentReadLimit);
+    checkSnapshotCount(documentRows.length, documentReadLimit, 'Documents');
     const documents: WorkArchive['documents'] = [];
     // Bound each fetch of full manuscript bodies without reopening the snapshot.
     const headBatchSize = 100;
@@ -484,8 +484,9 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       }
     }
 
-    const nodeRows = await reader.listAllKnowledgeNodes(projectId, 1000);
-    checkSnapshotCount(nodeRows.length, 1000, 'Knowledge');
+    const nodeReadLimit = knowledgeLimit('nodes') + 1;
+    const nodeRows = await reader.listAllKnowledgeNodes(projectId, nodeReadLimit);
+    checkSnapshotCount(nodeRows.length, nodeReadLimit, 'Knowledge');
     const nodes: WorkArchive['knowledge']['nodes'] = nodeRows.map(({ id, type, name, attributes, status }) => ({
       id,
       type,
@@ -568,8 +569,9 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
         }
       }
     }
-    const assertionRows = await reader.listAssertions(projectId, 1000);
-    checkSnapshotCount(assertionRows.length, 1000, 'Assertions');
+    const assertionReadLimit = evidenceLimit('assertions') + 1;
+    const assertionRows = await reader.listAssertions(projectId, assertionReadLimit);
+    checkSnapshotCount(assertionRows.length, assertionReadLimit, 'Assertions');
     const assertions: WorkArchive['evidence']['assertions'] = assertionRows.map(item => ({
       id: item.id,
       proposition: item.proposition,
