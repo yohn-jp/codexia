@@ -166,7 +166,10 @@ export async function readArtifactFiles(bytes, { onlyPath } = {}) {
           files.set(pathname, Buffer.concat(chunks));
         }
       }
-      assert.ok(entries.some(({ isDirectory }) => !isDirectory), 'ZIP archive contains no files');
+      assert.ok(
+        entries.some(({ isDirectory }) => !isDirectory),
+        'ZIP archive contains no files',
+      );
       return files;
     },
   );
