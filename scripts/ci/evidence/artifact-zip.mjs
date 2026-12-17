@@ -150,18 +150,26 @@ export async function withArtifactZip(bytes, { maxArchive, maxUncompressed, maxE
   }
 }
 
-export async function readArtifactFiles(bytes) {
+/** All entries are verified even when a caller retains only one file. */
+export async function readArtifactFiles(bytes, { onlyPath } = {}) {
   return withArtifactZip(
     bytes,
     { maxArchive: MAX_ASSET_ARCHIVE, maxUncompressed: MAX_ASSET_BYTES, maxEntries: 9_999 },
     async (entries, readEntry) => {
       const files = new Map();
       for (const { entry, pathname, isDirectory } of entries) {
-        const chunks = [];
-        await readEntry(entry, isDirectory ? 0 : MAX_ASSET_BYTES, chunk => chunks.push(chunk));
-        if (!isDirectory) files.set(pathname, Buffer.concat(chunks));
+        if (isDirectory || (onlyPath !== undefined && pathname !== onlyPath)) {
+          await readEntry(entry, isDirectory ? 0 : MAX_ASSET_BYTES);
+        } else {
+          const chunks = [];
+          await readEntry(entry, MAX_ASSET_BYTES, chunk => chunks.push(chunk));
+          files.set(pathname, Buffer.concat(chunks));
+        }
       }
-      assert.ok(files.size > 0, 'ZIP archive contains no files');
+      assert.ok(
+        entries.some(({ isDirectory }) => !isDirectory),
+        'ZIP archive contains no files',
+      );
       return files;
     },
   );
