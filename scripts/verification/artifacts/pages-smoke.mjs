@@ -362,12 +362,13 @@ try {
           'Scalar must not expose authorization controls',
         );
         await selectScalarOperation(page, '/api/auth/oauth2/consent-context', 'POST');
-        body = await page.locator('body').textContent();
-        assert.match(body, /宣言された主体:[\s\S]*OWNER-SESSION; same-origin request/u);
-        // The declared owner-session cookie is the actual scheme now; no security deviation may remain on this operation.
-        assert.doesNotMatch(body, /Security deviation:|セキュリティ上の逸脱:/u);
-        assert.match(body, /401[\s\S]*unauthorized|unauthorized[\s\S]*401/iu);
-        assert.match(body, /403[\s\S]*forbidden|forbidden[\s\S]*403/iu);
+        const consent = page.locator('#scalar-api-reference [id$="/POST/api/auth/oauth2/consent-context"]');
+        await consent.getByText(/許可されたオリジンとの完全一致が必要/u).waitFor();
+        const consentText = await consent.textContent();
+        assert.match(consentText, /入場条件:\s*auth（認証方式: ApiKeyAuth）/u);
+        assert.doesNotMatch(consentText, /Security deviation:|セキュリティ上の逸脱:/u);
+        assert.match(consentText, /401[\s\S]*unauthorized|unauthorized[\s\S]*401/iu);
+        assert.match(consentText, /403[\s\S]*forbidden|forbidden[\s\S]*403/iu);
         await selectScalarOperation(page, '/api/public/projects/{projectId}/modules/publishing/share/{token}/scenes/{sceneId}', 'GET');
         body = await page.locator('body').textContent();
         assert.doesNotMatch(body, /Runtime response deviation:/u);
