@@ -6,7 +6,7 @@ import type { RecentActivityResumeState } from '../../resume/useRecentActivityRe
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Field';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
-import { documentKindLabel, outlineAncestors, type OutlineDocument } from '../outline-projection';
+import { documentKindLabel, type OutlineDocument, outlineAncestors } from '../outline-projection';
 import { PersistenceLegacyDraftImport } from '../PersistenceLegacyDraftImport';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import * as noticeStyle from '../PersistenceNotice.css';
@@ -127,7 +127,9 @@ export function OutlinePanelSection({
             },
           ).map(candidate => {
             const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
-            const path = outlineAncestors(documentOutline, candidate.sceneId)?.map(item => item.title).join(' › ');
+            const path = outlineAncestors(documentOutline, candidate.sceneId)
+              ?.map(item => item.title)
+              .join(' › ');
             const contextId = `${idPrefix}-resume-${candidate.sceneId}`;
             const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, resume.itemsReadAtMs, resume.deviceType);
             return (
