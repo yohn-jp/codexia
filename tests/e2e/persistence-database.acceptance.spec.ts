@@ -609,7 +609,20 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await expect(page.getByText('すべての絞り込み結果を取得済み（1件）。')).toBeVisible();
 
   await search.fill('not present in this project');
-  await expect(page.getByText('該当するKnowledgeはありません。', { exact: true })).toBeVisible();
+  const typeFilter = page.getByLabel('種類で絞り込み');
+  const statusFilter = page.getByLabel('状態で絞り込み');
+  await typeFilter.selectOption('place');
+  await statusFilter.selectOption('confirmed');
+  await expect(page.getByText('条件に合う知識はありません。', { exact: true })).toBeVisible();
+  const clearFilters = page.getByRole('button', { name: '検索条件をクリア' });
+  await clearFilters.press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(typeFilter).toHaveValue('');
+  await expect(statusFilter).toHaveValue('');
+  await expect(clearFilters).toHaveCount(0);
+  await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
+
   const failBrowse = async (route: import('@playwright/test').Route) => {
     if (new URL(route.request().url()).searchParams.get('q') === 'unavailable') await route.fulfill({ status: 503, body: 'unavailable' });
     else await route.continue();
@@ -679,7 +692,6 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
 
   // A mutation from a later page must restart the active filtered browse from
   // page one without injecting the now nonmatching node into the result set.
-  const statusFilter = page.getByLabel('状態で絞り込み');
   await statusFilter.selectOption('proposed');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   for (const expectedCount of [100, 150]) {
