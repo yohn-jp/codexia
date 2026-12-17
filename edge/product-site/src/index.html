@@ -668,11 +668,11 @@ corepack pnpm ui:preview --no-capture</pre>
               対象は専用の Ubuntu 26.04 x86-64 VM です。段階ごとに確認と承認を挟んで進めます。
             </p>
             <ol class="stages">
-              <li><strong>Bootstrapパッケージの導入</strong><span>運用手順に従って署名を検証できるAPT配布元を登録し、<code>codexia-bootstrap</code> をインストールします。</span></li>
-              <li><strong>初回配備</strong><span><code>sudo codexia-bootstrap run</code> で同梱の認定済み配備セットを検証し、変更内容を確認して段階ごとに承認します。</span></li>
+              <li><strong>Bootstrapパッケージの導入</strong><span>運用手順に従って署名付きAPTで <code>codexia-bootstrap</code> を導入します。ここでは配備は始まりません。</span></li>
+              <li><strong>初回配備</strong><span>別途Bootstrapを起動し、同梱の認定済み配備セットを検証してから、変更内容を段階ごとに確認・承認します。</span></li>
               <li><strong>所有者登録と通常稼働</strong><span>別段階の確認・承認を経て切り替える。公開UI・API・DB・認証・バックアップの受入は、1つの起動コマンドでは省略できない</span></li>
             </ol>
-            <p class="start-note">現行の運用手順と設計上の将来像には差があるため、手順書の記載を正とします。</p>
+            <p class="start-note">GitHub Releaseの手動取得・検証は不要です。</p>
             <p class="start-links">
               <a class="text-link" href="https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/local/README.md" target="_blank" rel="noopener noreferrer">Bootstrap運用手順 ↗</a>
               <a class="text-link" href="https://github.com/yohn-jp/codexia/blob/main/docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc" target="_blank" rel="noopener noreferrer">配備ライフサイクル ↗</a>

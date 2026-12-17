@@ -79,14 +79,14 @@ MCP が提出した変更案は、作者の承認を経て適用します。生�
 
 永続的な環境への初回導入は、ローカルプレビューや手動 OCI ビルドとは**別の認定・承認付き手順**です。対象は専用の **Ubuntu 26.04 x86-64 VM** です。
 
-導入では、認定済み Bootstrap Release の検証を前提に、VM 内で Node.js の Bootstrap、Cloudflare 認証、OpenTofu、Ansible、rootless Podman Quadlet を使用します。初回の所有者登録と通常稼働への切り替えは別段階の確認・承認を要します。公開 UI、API、データベース、認証、バックアップの責務と受入条件を一つの起動コマンドで省略することはできません。
+署名付き APT でパッケージを検証・導入し、別途起動した Bootstrap が同梱の認定済み配備セットを検証します。GitHub Release の手動取得・検証は不要です。初回の所有者登録と通常稼働への切り替えは別段階の確認・承認を要します。公開 UI、API、データベース、認証、バックアップの責務と受入条件を一つの起動コマンドで省略することはできません。
 
 - **実行手順:** [ローカル Bootstrap 運用手順](scripts/deployment/local/README.md)
 - **設計上の正本:** [ローカル Bootstrap / OpenTofu](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)
 - **状態遷移と更新:** [配備ライフサイクル](docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc)、[更新手順](docs/deployment/UPDATE-FLOW.sdoc)
 - **データ保護:** [バックアップ設計](docs/deployment/BACKUP.sdoc)
 
-現行の運用手順には、採用済みの対話 UX 設計とまだ一致していない箇所が明示されています。**設計書に記載された将来の操作を、現行 CLI の利用可能な機能として扱わないでください。** 本番での利用可否は対象環境の実受入で判断します。
+本番での利用可否は対象環境の受入結果で判断します。
 
 ## 開発・検証
 
