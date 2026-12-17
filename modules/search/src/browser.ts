@@ -1,6 +1,8 @@
 import type { ActionResult, BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
 
 type Data = Record<string, unknown>;
+const DOCUMENT_NAVIGATION_UNAVAILABLE = 'この表示からは文書へ移動できません。';
+
 type SearchBrowserContext = BrowserModuleContext & { navigateDocument?(path: string): Promise<void> };
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
@@ -119,7 +121,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: 
         open.dataset.testid = 'search-result-open';
         const onOpen = async () => {
           if (!context.navigateDocument) {
-            status.textContent = 'この表示からは文書へ移動できません。';
+            status.textContent = DOCUMENT_NAVIGATION_UNAVAILABLE;
             return;
           }
           try {
@@ -213,10 +215,14 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
         item.append(element('small', `${path} · ${available ? '参照可能' : '参照先がありません'}`));
         if (available && context.navigateDocument) {
           const open = button(`用語「${name}」の参照先を開く`);
-          const navigateDocument = context.navigateDocument;
           const onOpen = () => {
             if (context.signal.aborted) return;
-            void context.navigateDocument!(path).catch(error => {
+            const navigateDocument = context.navigateDocument;
+            if (!navigateDocument) {
+              status.textContent = DOCUMENT_NAVIGATION_UNAVAILABLE;
+              return;
+            }
+            void navigateDocument.call(context, path).catch(error => {
               if (!context.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
             });
           };
