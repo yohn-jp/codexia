@@ -76,7 +76,7 @@ STATEMENT: >>>
 
 **消費側**はAPTによる`InRelease`の署名と`Packages`・`.deb`のdigest検証を行う。R2とTLSの配信だけを信頼の代替にせず、`[trusted=yes]`・`apt-key`・未署名リポジトリ・`curl | sudo bash`・検証不能時の直接`.deb`フォールバックを禁止する。APT導入済みBootstrapでの製品配備Manifest・認定済みFull成果物のAdmissionは従来のまま必須である。
 
-利用者の初回信頼の起点は公式 `yohn-jp/codexia` リポジトリの `main` とする。公式 `main` の `deploy/apt/codexia.sources` は、公開APT配布元とその配布元に限定する `Signed-By` 公開鍵を含む標準deb822ファイルである。埋め込む鍵は発行側の公開鍵から導出し、別の鍵を定義しない。R2の配布先を初回信頼の起点にしない。秘密署名鍵は保護されたGitHub Actions Secrets（`APT_SIGNING_PRIVATE_KEY`と必要時の`APT_SIGNING_PASSPHRASE`）でのみ使用し、ログ、Artifact、R2に格納しない。Codexiaの署名鍵を他製品の発行ジョブへ渡さない。鍵を更新する場合は、発行側の公開鍵・固定指紋と配布する `.sources` を別途承認済みの運用で揃えて移行し、無署名切替を認めない。
+利用者の初回信頼の起点は公式 `yohn-jp/codexia` リポジトリの `main` とする。公式 `main` の `deploy/apt/codexia.sources` は、公開APT配布元とその配布元に限定する `Signed-By` 公開鍵を含む標準deb822ファイルである。配布する公開鍵の全文は `.sources` だけに置く。発行時は秘密署名鍵を固定指紋と照合し、公開前の仮配置では公式 `.sources` の公開鍵で署名済み索引を標準APTから検証する。R2の配布先を初回信頼の起点にしない。秘密署名鍵は保護されたGitHub Actions Secrets（`APT_SIGNING_PRIVATE_KEY`と必要時の`APT_SIGNING_PASSPHRASE`）でのみ使用し、ログ、Artifact、R2に格納しない。Codexiaの署名鍵を他製品の発行ジョブへ渡さない。鍵を更新する場合は、秘密署名鍵・固定指紋と配布する `.sources` を別途承認済みの運用で揃えて移行し、無署名切替を認めない。
 <<<
 
 [[/SECTION]]
@@ -89,7 +89,7 @@ TITLE: 発行・公開・失敗時の扱い
 [TEXT]
 MID: b9d321c0a12449d88e16a4e390d1721a
 STATEMENT: >>>
-既定セット付き`.deb`は、公式リポジトリの保護mainで `bootstrap-package-release.yml` を手動実行して発行する。入力はパッケージ版だけとし、同じ発行経路で既存の配備セットを認定・署名して .deb に収録し、認定済み`.deb`（`bootstrap-v<version>`）を不変Releaseとして保持する。製品配備Manifest用の別Releaseは通常発行に不要。APT昇格は既存の保護条件を維持し、認定済み`.deb`を再ビルドせずに不変パッケージとsnapshotへ取り込む。公開失敗後は、その同じ不変パッケージを再検証して昇格を再実行できる。保護された公開jobだけが、GitHub Actionsの`apt-publish` Environmentにある`APT_R2_ACCESS_KEY_ID`と`APT_R2_SECRET_ACCESS_KEY`を使い、R2のS3互換APIへSigV4で接続する。資格は`APT_R2_ACCOUNT_ID`/`APT_R2_BUCKET`の対象バケットだけに限定したObject Read & Writeとし、公開HTTPSには書き込まない。PRや通常VerifyにはR2書込み資格・署名秘密鍵を渡さない。実行時に3つのVariableと必要なSecretを検証し、不足・不一致では公開せず停止する。
+既定セット付き`.deb`は、公式リポジトリの保護mainで `bootstrap-package-release.yml` を手動実行して発行する。入力はパッケージ版だけとし、同じ発行経路で既存の配備セットを認定・署名して .deb に収録し、認定済み`.deb`（`bootstrap-v<version>`）を不変Releaseとして保持する。製品配備Manifest用の別Releaseは通常発行に不要。公式リポジトリの保護mainに限定したAPT昇格は既存の保護条件を維持し、認定済み`.deb`を再ビルドせずに不変パッケージとsnapshotへ取り込む。公開失敗後は、その同じ不変パッケージを再検証して昇格を再実行できる。保護された公開jobだけが、GitHub Actionsの`apt-publish` Environmentにある`APT_R2_ACCESS_KEY_ID`と`APT_R2_SECRET_ACCESS_KEY`を使い、R2のS3互換APIへSigV4で接続する。資格は`APT_R2_ACCOUNT_ID`/`APT_R2_BUCKET`の対象バケットだけに限定したObject Read & Writeとし、公開HTTPSには書き込まない。PRや通常VerifyにはR2書込み資格・署名秘密鍵を渡さない。実行時に3つのVariableと必要なSecretを検証し、不足・不一致では公開せず停止する。
 
 公開順序は、(1)認定済み`.deb`とcontent-addressedの索引オブジェクトをアップロード、(2)公開先からdigest・署名・取得可能性を確認、(3)最後に署名済み`InRelease`を公開して新しいindexを有効化、とする。旧版`.deb`と旧indexが参照するby-hashオブジェクトを即時削除しない。途中失敗では旧版の署名済みindexを維持し、既存indexで参照可能なオブジェクトを消さず、安全停止する。R2の複数オブジェクト更新を単一の原子的書込みと誤認しない。更新後に実公開HTTPSから`apt update`で署名・索引・取得を検証する。結果不明なら公開成功と扱わない。
 

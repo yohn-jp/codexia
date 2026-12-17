@@ -20,7 +20,7 @@ concurrency:
 jobs:
   publish:
     name: Publish the signed APT repository to R2
-    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    if: github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: apt-publish
@@ -96,10 +96,9 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends aptly
           pin="$(tr -d ' \n' < deploy/apt/codexia-archive-keyring.fingerprint)"
-          pub="$(gpg --show-keys --with-colons deploy/apt/codexia-archive-keyring.asc | awk -F: '/^fpr/{print $10; exit}')"
           printf %s "$APT_SIGNING_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback ${APT_SIGNING_PASSPHRASE:+--passphrase "$APT_SIGNING_PASSPHRASE"} --import
           fpr="$(gpg --batch --with-colons --fingerprint --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')"
-          [ "$pin" = "$pub" ] && [ "$pin" = "$fpr" ] || { echo "公開鍵・秘密鍵・固定指紋が一致しない"; exit 1; }
+          [ -n "$pin" ] && [ "$pin" = "$fpr" ] || { echo "秘密署名鍵と固定指紋が一致しない"; exit 1; }
           export APT_SIGNING_FINGERPRINT="$fpr"
           sh scripts/deployment/package/build-apt-repo.sh "$RUNNER_TEMP/debs" "$RUNNER_TEMP/repo"
       - name: Check apt selects the certified candidate before publishing
