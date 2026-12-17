@@ -52,6 +52,7 @@ export const breadcrumb = style({
 });
 
 export const breadcrumbAction = style({ fontSize: '11px' });
+export const searchHint = style({ marginBlock: '8px', color: themeVars.muted, fontSize: '13px', lineHeight: '1.6' });
 export const searchLabel = style({ display: 'block', marginBlockStart: '10px', color: themeVars.muted, fontSize: '11px' });
 
 /** Outline search field: a full-width text field, taller than the other fields of the outline. */

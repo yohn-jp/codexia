@@ -45,6 +45,7 @@ export function OutlinePanelSection({
   outlineError,
   zoomAncestors,
   zoomNode,
+  hasProjectMatches,
   outlineTreeItems,
   outlineFocusId,
   resume,
@@ -67,10 +68,11 @@ export function OutlinePanelSection({
   documentId: string;
   reading: boolean;
   documents: readonly PersistenceDocument[];
-  outline: Pick<Outline, 'view'>;
+  outline: Pick<Outline, 'view' | 'readyProject'>;
   outlineError: string;
   zoomAncestors: readonly OutlineDocument[];
   zoomNode: OutlineDocument | null;
+  hasProjectMatches: boolean;
   outlineTreeItems: OutlineTreeDocument[];
   outlineFocusId: string | null;
   resume: RecentActivityResumeState;
@@ -98,6 +100,8 @@ export function OutlinePanelSection({
   beforeLegacyImport: () => Promise<void>;
   importLegacyDraft: (markdown: string) => Promise<void>;
 }) {
+  const searching = outline.view.query.trim().length > 0;
+  const noResults = searching && !loading && !outlineError && outline.readyProject === projectId && outlineTreeItems.length === 0;
   const { createDocument, documentTitle, setDocumentTitle, documentKind, setDocumentKind, newDocumentParent, setNewDocumentParent } =
     creation;
   const { renameTitle, setRenameTitle, moveParent, setMoveParent, orderRank, setOrderRank, moveTargets, moveTargetAvailable } =
@@ -174,6 +178,7 @@ export function OutlinePanelSection({
         構成を検索
       </label>
       <input
+        type="search"
         id={`${idPrefix}-pg-outline-search`}
         className={libraryStyle.searchInput}
         data-ux-control="OUT-01.A"
@@ -209,6 +214,13 @@ export function OutlinePanelSection({
           )}
         </nav>
       )}
+      {noResults ? (
+        <p className={libraryStyle.searchHint} role="status">
+          {zoomNode && hasProjectMatches
+            ? 'この範囲にはありません。「全体」で他の巻や章の検索結果を表示できます。'
+            : '一致する文書名はありません。'}
+        </p>
+      ) : null}
       <DocumentOutlineTree
         items={outlineTreeItems}
         selectedId={documentId}
@@ -216,7 +228,7 @@ export function OutlinePanelSection({
         onFocusedIdChange={outline.view.setFocusedId}
         collapsedIds={outline.view.collapsedIds}
         onCollapsedIdsChange={outline.view.setCollapsedIds}
-        forceExpanded={Boolean(outline.view.query || outline.view.zoomRoot)}
+        forceExpanded={Boolean(searching || outline.view.zoomRoot)}
         busy={loading}
         onSelect={id => {
           void selectDocument(id);
