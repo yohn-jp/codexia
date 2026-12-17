@@ -1,5 +1,5 @@
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import type { PersistenceAnchorView } from '../../api';
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Field';
@@ -76,6 +76,8 @@ export function KnowledgeSection({
   documentEvidence: Pick<DocumentEvidence, 'savedAnchors' | 'issue' | 'reload' | 'ensureRevision' | 'reloadAfterNodeConfirmation'>;
   openNodeEvidence: (item: NodeEvidenceTarget) => Promise<void>;
 }) {
+  const searchInput = useRef<HTMLInputElement>(null);
+  const filtered = Boolean(knowledge.query || knowledge.typeFilter || knowledge.statusFilter);
   const { nodes, nodeId, selectedNode } = knowledge;
   const document = active?.document.projectId === selectedNode?.projectId ? active?.document : undefined;
   return (
@@ -149,6 +151,7 @@ export function KnowledgeSection({
           <label htmlFor={`${idPrefix}-pg-knowledge-search`}>名前または別名で検索</label>
           <TextInput
             id={`${idPrefix}-pg-knowledge-search`}
+            ref={searchInput}
             data-ux-control="KNO-01.A"
             type="search"
             maxLength={128}
@@ -156,37 +159,58 @@ export function KnowledgeSection({
             onChange={event => knowledge.setQuery(event.target.value)}
             placeholder="名前・別名"
           />
-          <label htmlFor={`${idPrefix}-pg-knowledge-filter-type`}>種類で絞り込み</label>
-          <select
-            className={knowledgeStyle.select}
-            id={`${idPrefix}-pg-knowledge-filter-type`}
-            value={knowledge.typeFilter}
-            onChange={event => knowledge.setTypeFilter(event.target.value)}
-          >
-            <option value="">すべての種類</option>
-            <option value="person">人物</option>
-            <option value="place">場所</option>
-            <option value="event">出来事</option>
-            <option value="setting">設定</option>
-            <option value="term">用語</option>
-            {knowledge.extraTypes.map(type => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-          <label htmlFor={`${idPrefix}-pg-knowledge-filter-status`}>状態で絞り込み</label>
-          <select
-            className={knowledgeStyle.select}
-            id={`${idPrefix}-pg-knowledge-filter-status`}
-            value={knowledge.statusFilter}
-            onChange={event => knowledge.setStatusFilter(event.target.value)}
-          >
-            <option value="">すべての状態</option>
-            <option value="confirmed">作者確定</option>
-            <option value="proposed">未確認候補</option>
-            <option value="retired">退役</option>
-          </select>
+          <div className={knowledgeStyle.filters}>
+            <div>
+              <label htmlFor={`${idPrefix}-pg-knowledge-filter-type`}>種類で絞り込み</label>
+              <select
+                className={knowledgeStyle.select}
+                id={`${idPrefix}-pg-knowledge-filter-type`}
+                value={knowledge.typeFilter}
+                onChange={event => knowledge.setTypeFilter(event.target.value)}
+              >
+                <option value="">すべての種類</option>
+                <option value="person">人物</option>
+                <option value="place">場所</option>
+                <option value="event">出来事</option>
+                <option value="setting">設定</option>
+                <option value="term">用語</option>
+                {knowledge.extraTypes.map(type => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`${idPrefix}-pg-knowledge-filter-status`}>状態で絞り込み</label>
+              <select
+                className={knowledgeStyle.select}
+                id={`${idPrefix}-pg-knowledge-filter-status`}
+                value={knowledge.statusFilter}
+                onChange={event => knowledge.setStatusFilter(event.target.value)}
+              >
+                <option value="">すべての状態</option>
+                <option value="confirmed">作者確定</option>
+                <option value="proposed">未確認候補</option>
+                <option value="retired">退役</option>
+              </select>
+            </div>
+          </div>
+          {filtered && (
+            <Button
+              type="button"
+              tone="quiet"
+              size="compact"
+              onClick={() => {
+                knowledge.setQuery('');
+                knowledge.setTypeFilter('');
+                knowledge.setStatusFilter('');
+                searchInput.current?.focus();
+              }}
+            >
+              検索条件をクリア
+            </Button>
+          )}
         </form>
       </search>
       <p role="status" aria-live="polite">
@@ -195,7 +219,9 @@ export function KnowledgeSection({
           : knowledge.listError
             ? `${nodes.length}件取得済み。Knowledgeの取得に失敗しました。`
             : nodes.length === 0 && knowledge.complete
-              ? '該当するKnowledgeはありません。'
+              ? filtered
+                ? '条件に合う知識はありません。'
+                : 'この作品にはまだ知識がありません。「知識候補を追加・根拠に指定」から追加できます。'
               : knowledge.complete
                 ? `すべての絞り込み結果を取得済み（${nodes.length}件）。`
                 : `${nodes.length}件取得済み。続きがあります。`}

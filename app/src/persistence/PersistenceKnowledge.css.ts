@@ -39,6 +39,12 @@ export const heading = style({ margin: '0 0 10px', font: `500 15px/1.5 ${themeVa
 
 export const form = style({ display: 'grid', gap: '0.45rem', marginBlockStart: '12px' });
 
+export const filters = style({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))',
+  gap: '0.45rem',
+});
+
 export const select = style({
   width: '100%',
   minHeight: '2.75rem',
