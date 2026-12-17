@@ -1154,6 +1154,7 @@ export function PersistenceWorkspace({
           documents={documents}
           outline={outline}
           outlineError={outlineError}
+          documentOutline={documentOutline}
           zoomAncestors={zoomAncestors}
           zoomNode={zoomNode}
           hasProjectMatches={filteredDocumentOutline.length > 0}
