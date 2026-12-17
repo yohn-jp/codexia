@@ -49,6 +49,8 @@ import {
   type IdempotencyKey,
   type JsonObject,
   type KnowledgeAlias,
+  type KnowledgeGraphBatch,
+  type KnowledgeGraphBatchLimits,
   type KnowledgeMergeChangeCommand,
   type KnowledgeNode,
   type KnowledgeNodeId,
@@ -1072,29 +1074,23 @@ class PostgresTransaction implements PersistenceTransaction {
     return result.rows.map(mapKnowledgeRelation);
   }
 
-  async readKnowledgeProjectionBatch(
+  async *scanKnowledgeGraphBatches(
     projectId: ProjectId,
     nodeIds: readonly KnowledgeNodeId[],
-    limits: KnowledgeProjectionBatchLimits,
-  ): Promise<KnowledgeProjectionBatch> {
+    limits: KnowledgeGraphBatchLimits,
+  ): AsyncIterable<KnowledgeGraphBatch> {
     if (nodeIds.length > 1000) throw validationError('Knowledge projection node batch cannot exceed 1000 nodes');
-    const validLimits: readonly [number, number, string][] = [
-      [limits.aliasesPerNode, 1000, 'Knowledge alias'],
-      [limits.relationsPerNode, 1000, 'Knowledge relation'],
-      [limits.mentionsPerNode, 500, 'Knowledge mention'],
-      [limits.assertionsPerAnchor, 200, 'Evidence assertion'],
-    ];
-    for (const [limit, maximum, label] of validLimits) {
-      if (!Number.isInteger(limit) || limit < 1 || limit > maximum) {
-        throw validationError(`${label} page size must be between 1 and ${maximum}`);
+    for (const [limit, label] of [
+      [limits.aliasesPerNode, 'Knowledge alias'],
+      [limits.relationsPerNode, 'Knowledge relation'],
+    ] as const) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+        throw validationError(`${label} page size must be between 1 and 1000`);
       }
     }
-
-    const aliases: { nodeId: KnowledgeNodeId; alias: KnowledgeAlias }[] = [];
-    const relations: { nodeId: KnowledgeNodeId; relation: KnowledgeRelation }[] = [];
-    const mentions: MentionLink[] = [];
-    const uniqueNodeIds = [...new Set(nodeIds)];
-    for (const nodeChunk of chunks(uniqueNodeIds, KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE)) {
+    for (const nodeChunk of chunks([...new Set(nodeIds)], KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE)) {
+      const aliases: KnowledgeGraphBatch['aliases'][number][] = [];
+      const relations: KnowledgeGraphBatch['relations'][number][] = [];
       const aliasRows = await this.query(
         `SELECT selected.node_id AS parent_node_id, alias.*
          FROM unnest($2::uuid[]) AS selected(node_id)
@@ -1124,7 +1120,35 @@ class PostgresTransaction implements PersistenceTransaction {
       for (const row of relationRows.rows) {
         relations.push({ nodeId: asString(row.parent_node_id) as KnowledgeNodeId, relation: mapKnowledgeRelation(row) });
       }
+      yield { aliases, relations };
+    }
+  }
 
+  async readKnowledgeProjectionBatch(
+    projectId: ProjectId,
+    nodeIds: readonly KnowledgeNodeId[],
+    limits: KnowledgeProjectionBatchLimits,
+  ): Promise<KnowledgeProjectionBatch> {
+    const validLimits: readonly [number, number, string][] = [
+      [limits.mentionsPerNode, 500, 'Knowledge mention'],
+      [limits.assertionsPerAnchor, 200, 'Evidence assertion'],
+    ];
+    for (const [limit, maximum, label] of validLimits) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > maximum) {
+        throw validationError(`${label} page size must be between 1 and ${maximum}`);
+      }
+    }
+
+    const aliases: { nodeId: KnowledgeNodeId; alias: KnowledgeAlias }[] = [];
+    const relations: { nodeId: KnowledgeNodeId; relation: KnowledgeRelation }[] = [];
+    for await (const graph of this.scanKnowledgeGraphBatches(projectId, nodeIds, limits)) {
+      for (const alias of graph.aliases) aliases.push(alias);
+      for (const relation of graph.relations) relations.push(relation);
+    }
+
+    const mentions: MentionLink[] = [];
+    const uniqueNodeIds = [...new Set(nodeIds)];
+    for (const nodeChunk of chunks(uniqueNodeIds, KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE)) {
       const mentionRows = await this.query(
         `SELECT mention.*
          FROM unnest($2::uuid[]) AS selected(node_id)

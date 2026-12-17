@@ -575,16 +575,22 @@ export interface ChangeSetApplicationResult {
   replayed: boolean;
 }
 
-export interface KnowledgeProjectionBatchLimits {
+export interface KnowledgeGraphBatchLimits {
   aliasesPerNode: number;
   relationsPerNode: number;
+}
+
+export interface KnowledgeProjectionBatchLimits extends KnowledgeGraphBatchLimits {
   mentionsPerNode: number;
   assertionsPerAnchor: number;
 }
 
-export interface KnowledgeProjectionBatch {
+export interface KnowledgeGraphBatch {
   aliases: readonly { nodeId: KnowledgeNodeId; alias: KnowledgeAlias }[];
   relations: readonly { nodeId: KnowledgeNodeId; relation: KnowledgeRelation }[];
+}
+
+export interface KnowledgeProjectionBatch extends KnowledgeGraphBatch {
   mentions: readonly MentionLink[];
   anchors: readonly EvidenceAnchor[];
   revisions: readonly DocumentRevision[];
@@ -684,6 +690,12 @@ export interface PersistenceReader {
   ): Promise<readonly Assertion[]>;
   listKnowledgeAliases(projectId: ProjectId, nodeId: KnowledgeNodeId, limit?: number): Promise<readonly KnowledgeAlias[]>;
   listKnowledgeRelations(projectId: ProjectId, nodeId: KnowledgeNodeId, limit?: number): Promise<readonly KnowledgeRelation[]>;
+  /** Graph rows for selected nodes, bounded per node and grouped into small batches. */
+  scanKnowledgeGraphBatches(
+    projectId: ProjectId,
+    nodeIds: readonly KnowledgeNodeId[],
+    limits: KnowledgeGraphBatchLimits,
+  ): AsyncIterable<KnowledgeGraphBatch>;
   /** Bounded set read for the immutable Knowledge/Evidence snapshot projection. */
   readKnowledgeProjectionBatch(
     projectId: ProjectId,
