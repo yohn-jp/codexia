@@ -926,10 +926,6 @@ async function priorRelease(hadUnit, currentImage, priorUnit) {
   }
   return present;
 }
-async function backendHealth() {
-  const result = await pod('inspect', '--format', '{{.State.Health.Status}}', 'codexia-api');
-  return result === 'healthy';
-}
 async function currentAPI() {
   const presence = await command('podman', ['container', 'exists', 'codexia-api'], { allow: [0, 1] });
   requireState(presence.ok, 'Unable to inspect running API presence');
@@ -1233,15 +1229,13 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     if (apiLinkCreated && !info(link)) fs.symlinkSync('../codexia-api.service', link);
   };
   if (unchanged) {
+    // The locked identity check already read Podman's last health result. Verify the host path now,
+    // before recreating the activation link for an API that may no longer respond.
+    await health().catch(() => {
+      throw Error('Stale deployment admission: unchanged API readiness failed');
+    });
     installLink();
     if (apiLinkCreated) await mutateSystemctl('--user', 'daemon-reload');
-    // Both proofs are independent and read-only under the existing host lock.
-    // Do not serialize a systemd round trip ahead of the Podman health proof.
-    const [service, healthy] = await Promise.all([
-      command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
-      backendHealth(),
-    ]);
-    requireState(service.ok && healthy, 'Existing unchanged API failed a fresh health check');
     checkpoint('reapply');
     console.log((apiLinkCreated ? 'REPAIRED ' : 'UNCHANGED ') + cfg.image);
     return;
