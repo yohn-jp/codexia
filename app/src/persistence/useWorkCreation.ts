@@ -3,6 +3,7 @@ import type { DocumentId, Document as PersistenceDocument, ProjectId } from '@co
 import { type FormEvent, type RefObject, useRef, useState } from 'react';
 import { api } from '../api';
 import { ApiError } from '../api-error';
+import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import type { Outline } from './useOutline';
 import type { Library } from './useProjectLibrary';
 
@@ -20,7 +21,7 @@ export interface WorkCreationScope {
 }
 
 export interface WorkCreationCommands {
-  readonly protectTransition: () => Promise<boolean>;
+  readonly protectTransition: (isCurrent?: () => boolean, intent?: number) => Promise<boolean>;
   readonly setPageError: (message: string) => void;
   readonly commitSelection: (next: { projectId: string; documentId: string }, replaceRoute: boolean) => void;
   readonly setProjectId: (projectId: string) => void;
@@ -44,6 +45,7 @@ export interface WorkCreation {
 }
 
 export function useWorkCreation(
+  coordinator: WorkspaceAuthoringCoordinator,
   { project, documents, canCreateDocument, projectIdRef }: WorkCreationScope,
   { protectTransition, setPageError, commitSelection, setProjectId, setDocumentId, upsertProject, readOutline }: WorkCreationCommands,
 ): WorkCreation {
@@ -70,10 +72,13 @@ export function useWorkCreation(
     event.preventDefault();
     const title = projectTitle.trim();
     if (!title || creationInFlightRef.current) return;
+    const selectionIntent = coordinator.currentSelectionIntent();
+    const guard = coordinator.capture();
+    const isCurrent = () => guard.isCurrent() && coordinator.isSelectionCurrent(selectionIntent);
     creationInFlightRef.current = true;
     let creationStarted = false;
     try {
-      if (!(await protectTransition())) return;
+      if (!(await protectTransition(isCurrent, selectionIntent)) || !isCurrent()) return;
       creationStarted = true;
     } finally {
       if (!creationStarted) creationInFlightRef.current = false;
@@ -104,11 +109,15 @@ export function useWorkCreation(
         throw new Error('作成応答が要求した作品と一致しませんでした。作品名を確認してください。');
       }
       upsertProject(result.project);
-      if (!(await protectTransition())) return;
-      commitSelection({ projectId: result.project.id, documentId: '' }, false);
-      setProjectId(result.project.id);
-      setDocumentId('');
-      setProjectTitle('');
+      // Completion adds a work to the library, but must not override a later navigation decision.
+      const protectedSelection = isCurrent() && (await protectTransition(isCurrent, selectionIntent));
+      if (isCurrent()) {
+        if (!protectedSelection || !coordinator.confirmTransition()) return;
+        commitSelection({ projectId: result.project.id, documentId: '' }, false);
+        setProjectId(result.project.id);
+        setDocumentId('');
+      }
+      setProjectTitle(current => (current.trim() === title ? '' : current));
       projectCreationIntentRef.current = null;
     } catch (error) {
       setPageError(error instanceof Error ? error.message : '作品を作成できませんでした。');
