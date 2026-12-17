@@ -106,7 +106,7 @@ TITLE: VM初回登録・インストール・更新
 [TEXT]
 MID: b9d321c0a12449d88e16a4e390d1721c
 STATEMENT: >>>
-導入・更新の操作は [ローカルBootstrap運用手順](../../scripts/deployment/local/README.md) を参照する。導入するパッケージはAPTの署名とdigestの検証を通過したものに限る。パッケージ操作と配備の境界・排他・復旧は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] に従う。
+導入・更新の操作は [ローカルBootstrap運用手順](https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/local/README.md) を参照する。導入するパッケージはAPTの署名とdigestの検証を通過したものに限る。パッケージ操作と配備の境界・排他・復旧は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] に従う。
 <<<
 
 [[/SECTION]]
