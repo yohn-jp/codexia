@@ -140,12 +140,17 @@ def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, l
     os.chmod(pwd.getpwnam("codexia").pw_dir, 0o700)
 
 
-def ensure_linger(*, run=subprocess.run):
+def ensure_linger(*, run=subprocess.run, identity=service_identity):
     """The service account needs /run/user/<uid> (tmpfs) before the R4 host stage; R4 enables the same linger idempotently."""
     if not os.path.isdir("/run/systemd/system"):
         return
     shown = run(["/usr/bin/loginctl", "show-user", "codexia", "--property=Linger", "--value"], capture_output=True, text=True, check=False)
     if shown.stdout.strip() != "yes":
+        service = identity()
+        run(
+            ["/usr/bin/python3", "-I", f"{PACKAGE}/deploy/ansible/host-contract.py", "before-linger", str(service["uid"]), service["home"]],
+            check=True,
+        )
         run(["/usr/bin/loginctl", "enable-linger", "codexia"], check=True)
 
 
