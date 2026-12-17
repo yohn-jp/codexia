@@ -42,7 +42,7 @@
     "@fastify/ajv-compiler": "4.0.9",
     "@fastify/rate-limit": "11.3.0",
     "@simplewebauthn/server": "13.3.3",
-    "@zip.js/zip.js": "2.25.1",
+    "@zip.js/zip.js": "2.27.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "better-auth": "catalog:production",
