@@ -373,6 +373,9 @@ def main():
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
             raise RuntimeError("sudo lease lock が不正")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        checked = subprocess.run(["/bin/bash", f"{PACKAGE}/scripts/deployment/package/package-integrity.sh"], check=False)
+        if checked.returncode != 0:
+            raise RuntimeError("codexia-bootstrap パッケージが未構成・不完全、または整合性を確認できません。APT で署名済みパッケージを再導入してください")
         prepare_host()
         service = service_identity()
         lease = Lease()

@@ -145,9 +145,9 @@ export async function checkEnvironment({
   }
   // The code and assets are one dpkg package. An unconfigured, mixed or modified installation never starts a deployment.
   try {
-    const status = await probe('dpkg-query', ['-W', '-f=${db:Status-Abbrev}', 'codexia-bootstrap']);
-    const verified = status.code === 0 && status.stdout.trim() === 'ii' ? await probe('dpkg', ['--verify', 'codexia-bootstrap']) : null;
-    const complete = verified?.code === 0 && verified.stdout.trim() === '';
+    const result = await probe('/bin/bash', [path.join(repositoryRoot, 'scripts/deployment/package/package-integrity.sh')]);
+    if (result.code !== 0 && result.code !== 1) throw new Error('dpkg の整合性確認を実行できません。');
+    const complete = result.code === 0;
     add(
       'package.integrity',
       complete ? 'OK' : 'MISSING',
