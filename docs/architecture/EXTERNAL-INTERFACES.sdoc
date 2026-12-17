@@ -38,7 +38,7 @@ STATEMENT: >>>
 | EXT-OPS-002 | GitHub Actions ↔ GHCR / frontend Workers release | registry / CI artifacts / Cloudflare API | exact-source certification、immutable digest、separate component releasesと権限 | [LINK: DOC-VERIFICATION-CI-CD, CI/CD]、.github/workflows/backend-release.yml、frontend-release.yml |
 | EXT-OPS-004 | Owner browser console → Fastify /api/console/backups/* → restricted backup executor | owner session protected HTTPS、運用schemaの設定/ジョブ/receipt。オペレーターが API と executor を有効化 | S3 destinationだけをownerが指定。APIはVM/SSH/IAM/operator credentialを渡さない。任意RPC・SSRF・MCP bearer不可 | [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console]、[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, Admin UI]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route auth] |
 | EXT-OPS-003 | VM/backup job → local/remote backup保護先・**S3互換オブジェクトストレージ**と隔離restore | age encrypted backup/restore、S3 HTTPS API。実 S3 と独立復旧ホストでの運用受入を要する | 原稿・認証・host historyの扱い、鍵・宛先・保管/復旧権限を分離。S3 writerに削除権限を与えない | [LINK: DOC-DEPLOYMENT-BACKUP, Backup]、deploy/backup/、.github/workflows/push-backup.yml |
-| EXT-SHARE-001 | Reader → 公開コンテンツAPI | HTTPS GET /api/public/projects/:p/modules/:module/* | share capability、公開版、失効確認。原稿/private Evidenceへ到達禁止 | [LINK: DOC-DESIGN-PUBLISHING, Publishing]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization] |
+| EXT-SHARE-001 | Reader → 公開コンテンツAPI | HTTPS GET /api/public/projects/:p/modules/:module/* | 共有リンクの対象範囲だけを読み取る。範囲外の本文・非公開Evidenceは対象外 | [LINK: DOC-DESIGN-PUBLISHING, Publishing]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization] |
 | EXT-IOS-001 | Native iOS SwiftUI → Codexia API/OAuth | HTTPS/Swift typed client from shared OpenAPI、OS OAuth public client/PKCE callback、URLSession | bundleにclient secretを埋め込まない、Keychain refresh、native protected journal、同一Core/API権限 | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI]、[LINK: DOC-DEPLOYMENT-IOS-CLIENT, 配布・実機受入] |
 
 この台帳には認証が成功した/通信可能であるという判定を含めない。EXT-OPS-003の具体的な保管先など、保護情報は公開Markdownへ平文で書かない。Secretの**名称、責任、参照元、更新/失効方式**を記述し、値は環境のsecret managerに置く。
@@ -124,7 +124,7 @@ STATEMENT: >>>
 | EXT-OPS-001 | certified commitと署名されたhost identity、許可された環境、Ansible収束、VMのhealthy API・DB | SSH/Access/Tunnel失敗で変更しない、host key mismatchを拒否、失敗したdeployの状態・再実行を判定 |
 | EXT-OPS-002 | exact-source artifactとGHCR image digest、Frontend/Backendのepoch/persistence互換 | 古い/不明/誤digestやschema違いを拒否、未認定mainを昇格しない |
 | EXT-OPS-003 | 鍵の権限、バックアップ内容と保存先の保護、**S3互換bucketへのage暗号文転送・checksum検証・再取得**、リストア後のfingerprintと原稿/認証の一致 | 破損・鍵欠落・復旧先違い・古いbackup・S3転送中断・資格情報失効は安全停止。S3は追加のオフVM保管先でありDB正本ではない。コンテナー戻しとDB restoreを混同しない |
-| EXT-SHARE-001 | 有効なshare capabilityと公開版のreadのみ | 期限切れ・撤回・別project・private Evidence・method違反を拒否 |
+| EXT-SHARE-001 | 有効な共有リンクから閲覧時点の保存済み本文を取得 | 期限切れ・撤回・別project・private Evidence・method違反を拒否 |
 | EXT-IOS-001 | OAuth callbackとToken scope、UIから同じAPI/Revisionへの到達 | OS認証中止、復帰、token失効、local draft保持、物理端末での再検証 |
 
 Secretsの実値、production owner data、実認証token、バックアップ機密のテスト出力は禁止する。公開CIではsynthetic dataと隔離DB/hostを使う。現物への変更/公開をこの文書の追加だけで許可しない。
