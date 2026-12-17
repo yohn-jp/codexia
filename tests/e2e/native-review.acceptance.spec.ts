@@ -3,7 +3,14 @@ import type { DocumentId, ProjectId, RevisionId } from '@codexia/persistence-con
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page, Request, Route } from '@playwright/test';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
-import { createOAuthWritingFixture, expectDeviceDraft, manuscriptEditor, replaceManuscript } from './postgres-fixture';
+import {
+  createOAuthWritingFixture,
+  expectDeviceDraft,
+  expectServerSaved,
+  manuscriptEditor,
+  readManuscriptMarkdown,
+  replaceManuscript,
+} from './postgres-fixture';
 
 const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
 const originalMarkdown = '最初の本文。\n次の文章です。';
@@ -192,6 +199,50 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await expect(editor).toHaveText(draft);
   const document = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}`);
   expect(((await document.json()) as { revision: { markdown: string } }).revision.markdown).not.toContain(draft);
+});
+
+test('applying an approved restore refreshes the open manuscript without reloading the page', async ({ page, authorizeAuthor }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { project, scene, author } = await createOAuthWritingFixture(
+    authorizeAuthor,
+    page,
+    'desktop',
+    'Restore in review',
+    originalMarkdown,
+  );
+  const currentMarkdown = '復元前の本文。';
+  await replaceManuscript(page, currentMarkdown);
+  await expectServerSaved(page);
+
+  const documentPath = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
+  const head = await author.fetch(documentPath);
+  expect(head.ok(), await head.text()).toBe(true);
+  const { revision } = (await head.json()) as { revision: { id: string; markdown: string } };
+  expect(revision.markdown).toBe(currentMarkdown);
+  const proposal = await author.fetch(`/api/projects/${project.id}/actions/core.operation.restore`, {
+    method: 'POST',
+    headers: { Origin: author.origin },
+    data: {
+      input: {
+        documentId: scene.id,
+        baseRevisionId: revision.id,
+        sourceRevisionId: scene.headRevisionId,
+        idempotencyKey: crypto.randomUUID(),
+      },
+    },
+  });
+  expect(proposal.ok(), await proposal.text()).toBe(true);
+  const result = (await proposal.json()) as { ok: true; data: { changeSet: { id: string } } };
+  expect(result.ok).toBe(true);
+
+  await openReview(page);
+  await page.locator('.native-changeset-select').filter({ hasText: result.data.changeSet.id }).click();
+  await page.getByRole('button', { name: '承認する' }).click();
+  await expect(page.locator('.native-changeset-card')).toContainText('承認済み・未適用');
+  await page.getByRole('button', { name: '承認済み提案を適用' }).click();
+  await expect(page.getByRole('region', { name: '適用receipt' })).toBeVisible();
+  await returnToEditor(page);
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(originalMarkdown);
 });
 
 test('native save preview rejects a change that splits the immutable revision emoji', async ({ page, authorizeAuthor }) => {

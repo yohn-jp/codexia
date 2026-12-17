@@ -481,30 +481,6 @@ export function PersistenceWorkspace({
     };
   }, [coordinator]);
 
-  const refreshAfterNativeApply = useCallback(
-    (changeSet: ChangeSet) => {
-      const appliedProjectId = projectId;
-      if (projectIdRef.current !== appliedProjectId) return;
-      if (changeSet.operations.some(({ type }) => type === 'document.update' || type === 'document.create' || type === 'document.delete')) {
-        outline.refresh();
-      }
-      knowledge.refresh();
-      void refreshModules();
-      const captured = coordinator.readSession();
-      if (captured?.document.projectId === appliedProjectId) {
-        void reloadEvidence();
-      }
-      reloadProject(appliedProjectId).catch((error: unknown) => {
-        setNotice(
-          error instanceof Error
-            ? `適用後の作品状態を再読み込みできませんでした。${error.message}`
-            : '適用後の作品状態を再読み込みできませんでした。',
-        );
-      });
-    },
-    [outline.refresh, reloadEvidence, reloadProject, projectId, refreshModules, knowledge.refresh],
-  );
-
   // The view side of the coordinator's events. `document-opened` is raised synchronously in the step that applied
   // the document, so the route, the notice and the reading position follow the session before anything else runs.
   const applyContinueRequest = useCallback((request: ContinueRequest): void => {
@@ -625,6 +601,51 @@ export function PersistenceWorkspace({
     syncActiveDocument();
   }, [knowledge.revalidate, library.revalidate, moduleFeature.revalidate, outline.refresh, syncActiveDocument]);
   const revalidateAfterReturn = useEffectEvent(revalidateAll);
+
+  const refreshAfterNativeApply = useCallback(
+    (changeSet: ChangeSet) => {
+      const appliedProjectId = projectId;
+      if (projectIdRef.current !== appliedProjectId) return;
+      if (changeSet.operations.some(({ type }) => type === 'document.update' || type === 'document.create' || type === 'document.delete')) {
+        outline.refresh();
+      }
+      knowledge.refresh();
+      void refreshModules();
+      const captured = coordinator.readSession();
+      if (captured?.document.projectId === appliedProjectId) {
+        if (
+          captured.document.id === documentId &&
+          changeSet.operations.some(
+            operation =>
+              (operation.type === 'document.save' || operation.type === 'document.restore') &&
+              operation.command.documentId === captured.document.id,
+          )
+        ) {
+          syncActiveDocument();
+        } else {
+          void reloadEvidence();
+        }
+      }
+      reloadProject(appliedProjectId).catch((error: unknown) => {
+        setNotice(
+          error instanceof Error
+            ? `適用後の作品状態を再読み込みできませんでした。${error.message}`
+            : '適用後の作品状態を再読み込みできませんでした。',
+        );
+      });
+    },
+    [
+      coordinator,
+      documentId,
+      outline.refresh,
+      reloadEvidence,
+      reloadProject,
+      projectId,
+      refreshModules,
+      knowledge.refresh,
+      syncActiveDocument,
+    ],
+  );
 
   // A manual save is a request to the machine. Whether it is accepted (protected generation, no conflict,
   // not already saving, authenticated) is the machine's guard; the answer is read from its projection.
