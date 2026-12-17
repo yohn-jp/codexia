@@ -183,7 +183,10 @@ export function createSearchActions(
     if (cached) return cached;
     const pending = readRegistry(reader).then(({ registry }) => registry);
     registries.set(key, pending);
-    while (registries.size > 4) registries.delete(registries.keys().next().value!);
+    for (const oldest of registries.keys()) {
+      if (registries.size <= 4) break;
+      registries.delete(oldest);
+    }
     void pending.catch(() => {
       if (registries.get(key) === pending) registries.delete(key);
     });
@@ -408,7 +411,8 @@ export function createSearchActions(
       const { registry, revision } = await readRegistry(context.reader);
       const existing = registry.terms.find(term => term.id === input.id);
       const ref = registry.knowledgeReferences?.find(ref => `knowledge-${ref.knowledgeId}` === input.id);
-      if (!existing && !ref) throw Object.assign(new Error('Search term was not found'), { code: 'term_not_found' });
+      const canonical = existing?.canonical ?? ref?.knowledgeId;
+      if (canonical === undefined) throw Object.assign(new Error('Search term was not found'), { code: 'term_not_found' });
       const next = parseTermRegistry({
         ...registry,
         terms: registry.terms.filter(term => term.id !== input.id),
@@ -423,7 +427,7 @@ export function createSearchActions(
         effect: 'settings',
         reads: [{ path: TERM_REGISTRY_PATH, revision }],
         writes: [{ path: TERM_REGISTRY_PATH, revision, content }],
-        message: `Remove terminology entry: ${existing?.canonical ?? ref!.knowledgeId}`,
+        message: `Remove terminology entry: ${canonical}`,
       };
       const proposal = await context.propose(
         [operation],
@@ -434,7 +438,7 @@ export function createSearchActions(
             module: 'search',
             kind: 'term_registry_remove',
             paths: [{ path: TERM_REGISTRY_PATH, revision }],
-            details: { termId: input.id, canonical: existing?.canonical ?? ref!.knowledgeId },
+            details: { termId: input.id, canonical },
           },
         ],
       );
