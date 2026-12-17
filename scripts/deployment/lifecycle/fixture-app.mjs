@@ -345,6 +345,19 @@ export async function runApplicationLifecycle(ctx) {
   assert.equal(await gate(ctx), 'open');
   await writeFile(priorVars, JSON.stringify({ codexia_expected_prior_image: priorImage }));
   await ctx.rootless('rm', ['--', activation]);
+  const noReadiness = join(stateDir(ctx), 'no-readiness');
+  await ctx.rootless('mkdir', ['-p', noReadiness]);
+  await install(ctx, 'fault-curl', '#!/bin/sh\nexit 7\n', join(noReadiness, 'curl'), '0755');
+  await expectDeployFailure(ctx, from, {
+    stage: 'deploy-no-readiness',
+    message: /Deployment transaction failed during stale admission/u,
+    varsFile: priorVars,
+    faultPath: noReadiness,
+  });
+  await fileMissing(ctx, activation);
+  assert.equal(await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}'), writer);
+  assert.equal(await checksums(), release);
+  assert.equal(await gate(ctx), 'open');
   await ctx.runDeploy(from, { stage: 'deploy-repair-link', varsFile: priorVars });
   await unchanged();
   await ctx.runDeploy(from, { stage: 'deploy-same-digest', varsFile: priorVars });
