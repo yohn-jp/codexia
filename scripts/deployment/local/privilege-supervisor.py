@@ -155,10 +155,18 @@ def ensure_ansible(*, run=subprocess.run):
     pinned = re.search(r"^ansible-core==(\S+)$", requirements.read_text(), re.M)
     if not pinned:
         raise RuntimeError("ansible-core の固定版を特定できない")
-    environment = Path("/opt/codexia/ansible")
+    parent = Path("/opt/codexia")
+    parent.mkdir(mode=0o755, exist_ok=True)
+    info = parent.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise RuntimeError("Ansible の導入先は root が管理するディレクトリでなければならない")
+    environment = parent / "ansible"
+    if os.path.lexists(environment):
+        info = environment.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise RuntimeError("既存の Ansible 環境の所有・権限が不正")
     banner = run([str(environment / "bin/ansible-playbook"), "--version"], capture_output=True, text=True, check=False) if (environment / "bin/ansible-playbook").exists() else None
     if banner is None:
-        os.makedirs("/opt/codexia", mode=0o755, exist_ok=True)
         run(["/bin/bash", f"{PACKAGE}/scripts/shared/python-env.sh", "create", "python3", str(environment), "-r", str(requirements)], check=True)
         banner = run([str(environment / "bin/ansible-playbook"), "--version"], capture_output=True, text=True, check=True)
     if not banner.stdout.startswith(f"ansible-playbook [core {pinned[1]}]"):
