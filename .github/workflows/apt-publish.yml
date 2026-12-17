@@ -48,9 +48,10 @@ jobs:
       - name: Validate configuration
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$APT_BASE_URL" =~ ^https://[^/]+$ ]] || { echo "APT_BASE_URL は末尾スラッシュなしのHTTPSオリジンのみ"; exit 1; }
+          APT_BASE_URL="${APT_BASE_URL%/}"
+          [[ "$APT_BASE_URL" =~ ^https://[^/]+$ ]] || { echo "APT_BASE_URL はHTTPSオリジンのみ"; exit 1; }
           [[ -n "$APT_R2_BUCKET" && "$APT_R2_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ && -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" && -n "$APT_SIGNING_PRIVATE_KEY" ]] || { echo "Variable/Secretが不足"; exit 1; }
-          echo "APT_BASE_URL=${APT_BASE_URL%/}" >> "$GITHUB_ENV"
+          echo "APT_BASE_URL=$APT_BASE_URL" >> "$GITHUB_ENV"
           identity="$(node scripts/deployment/package/apt-identity.mjs)"
           read -r APT_PACKAGE APT_ARCH APT_SUITE APT_COMPONENT APT_PREFIX <<< "$identity"
           official_uri="$(sed -n 's/^URIs: //p' deploy/apt/codexia.sources)"
