@@ -6,7 +6,7 @@ import type { RecentActivityResumeState } from '../../resume/useRecentActivityRe
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Field';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
-import { documentKindLabel, type OutlineDocument } from '../outline-projection';
+import { documentKindLabel, outlineAncestors, type OutlineDocument } from '../outline-projection';
 import { PersistenceLegacyDraftImport } from '../PersistenceLegacyDraftImport';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import * as noticeStyle from '../PersistenceNotice.css';
@@ -43,6 +43,7 @@ export function OutlinePanelSection({
   documents,
   outline,
   outlineError,
+  documentOutline,
   zoomAncestors,
   zoomNode,
   outlineTreeItems,
@@ -69,6 +70,7 @@ export function OutlinePanelSection({
   documents: readonly PersistenceDocument[];
   outline: Pick<Outline, 'view'>;
   outlineError: string;
+  documentOutline: readonly OutlineDocument[];
   zoomAncestors: readonly OutlineDocument[];
   zoomNode: OutlineDocument | null;
   outlineTreeItems: OutlineTreeDocument[];
@@ -125,40 +127,49 @@ export function OutlinePanelSection({
             },
           ).map(candidate => {
             const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
+            const path = outlineAncestors(documentOutline, candidate.sceneId)?.map(item => item.title).join(' › ');
+            const contextId = `${idPrefix}-resume-${candidate.sceneId}`;
             const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, resume.itemsReadAtMs, resume.deviceType);
             return (
-              <p key={candidate.sceneId}>
-                <span>{title}</span>
-                {handoff && <small>{handoff}</small>}
-                <Button
-                  tone="outline"
-                  size="control"
-                  type="button"
-                  onClick={() =>
-                    void selectDocument(candidate.sceneId, {
-                      kind: 'writing',
-                      cursorSentenceIndex: candidate.sentenceOffset,
-                      scrollTop: candidate.scrollTop ?? 0,
-                    })
-                  }
-                >
-                  続きを書く
-                </Button>
-                {candidate.pageIndex !== null && (
+              <p key={candidate.sceneId} className={libraryStyle.continueItem}>
+                <span id={contextId} className={libraryStyle.continueContext}>
+                  {path ? <small className={libraryStyle.continueMeta}>{path}</small> : null}
+                  <strong>{title}</strong>
+                </span>
+                {handoff ? <small className={libraryStyle.continueMeta}>{handoff}</small> : null}
+                <span className={libraryStyle.continueActions}>
                   <Button
+                    aria-describedby={contextId}
                     tone="outline"
                     size="control"
                     type="button"
                     onClick={() =>
                       void selectDocument(candidate.sceneId, {
-                        kind: 'reading',
-                        pageIndex: candidate.pageIndex ?? 0,
+                        kind: 'writing',
+                        cursorSentenceIndex: candidate.sentenceOffset,
+                        scrollTop: candidate.scrollTop ?? 0,
                       })
                     }
                   >
-                    読書位置を開く
+                    続きを書く
                   </Button>
-                )}
+                  {candidate.pageIndex !== null && (
+                    <Button
+                      aria-describedby={contextId}
+                      tone="outline"
+                      size="control"
+                      type="button"
+                      onClick={() =>
+                        void selectDocument(candidate.sceneId, {
+                          kind: 'reading',
+                          pageIndex: candidate.pageIndex ?? 0,
+                        })
+                      }
+                    >
+                      読書位置を開く
+                    </Button>
+                  )}
+                </span>
               </p>
             );
           })}

@@ -17,12 +17,21 @@ export const panel = style({
 /** 続きから panel, a nested section inside the continue details. */
 export const continuePanel = style({
   display: 'grid',
-  gap: '0.55rem',
-  padding: '0.9rem 0 1.3rem',
-  border: `1px solid ${themeVars.line}`,
-  borderRadius: '0.65rem',
-  background: themeVars.paper,
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  overflowWrap: 'anywhere',
 });
+
+export const continueItem = style({
+  display: 'grid',
+  gap: '0.35rem',
+  margin: 0,
+  paddingBlock: '0.75rem',
+  borderBlockStart: `1px solid ${themeVars.folioEdge}`,
+});
+
+export const continueContext = style({ display: 'grid', gap: '0.15rem' });
+export const continueMeta = style({ color: themeVars.muted, fontSize: '12px', lineHeight: '1.5' });
+export const continueActions = style({ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' });
 
 export const heading = style({ margin: '0 0 10px', font: `500 15px/1.5 ${themeVars.manuscriptSerif}` });
 

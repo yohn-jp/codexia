@@ -218,7 +218,9 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
     const originalUrl = page.url();
     const response = page.waitForResponse(item => new URL(item.url()).pathname === path && item.request().method() === 'GET');
     try {
-      await candidate.getByRole('button', { name: kind === 'writing' ? '続きを書く' : '読書位置を開く' }).click();
+      const resumeAction = candidate.getByRole('button', { name: kind === 'writing' ? '続きを書く' : '読書位置を開く' });
+      await expect(resumeAction).toHaveAccessibleDescription(second.title);
+      await resumeAction.click();
       await loadStarted;
       await expect(manuscriptEditor(page)).toHaveCount(0);
       await expect(page.locator('.scene-reading')).toHaveCount(0);
