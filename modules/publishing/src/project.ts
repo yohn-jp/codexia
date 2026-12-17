@@ -205,7 +205,9 @@ export async function readPublishingProjectFromCore(
   const { volumes: volumeDocuments, chapters: chapterDocuments, scenes: sceneDocuments } = readPublishingHierarchy(reader);
   const volumeMetadata = new Map(volumeDocuments.map(document => [document.id, publishingNode(document)]));
   const chapterMetadata = new Map(chapterDocuments.map(document => [document.id, publishingNode(document)]));
-  const sceneMetadata = new Map([...sceneDocuments.values()].map(document => [document.id, publishingScene(document)]));
+  const sceneMetadata = new Map(
+    [...sceneDocuments.values()].map(document => [document.id, { document, metadata: publishingScene(document) }]),
+  );
 
   const seenSceneIds = new Set<string>();
   const volumes: PublishingVolume[] = hierarchy.volumes.map(volume => ({
@@ -219,16 +221,16 @@ export async function readPublishingProjectFromCore(
       scenes: chapter.scenes.map(scene => {
         if (seenSceneIds.has(scene.id)) throw new Error(`Duplicate scene identity in Core hierarchy: ${scene.id}`);
         seenSceneIds.add(scene.id);
-        const metadata = sceneMetadata.get(scene.id);
+        const metadata = sceneMetadata.get(scene.id)?.metadata;
         if (!metadata) throw new Error(`Scene metadata is missing from the publishing snapshot: ${scene.id}`);
         return { ...metadata, title: scene.title, volumeId: volume.id, chapterId: chapter.id };
       }),
     })),
   }));
   const rootScenes: PublishingScene[] = [];
-  for (const document of sceneDocuments.values()) {
+  for (const { document, metadata } of sceneMetadata.values()) {
     if (seenSceneIds.has(document.id) || !isRootScene(document)) continue;
-    rootScenes.push({ ...sceneMetadata.get(document.id)!, volumeId: '', chapterId: '' });
+    rootScenes.push({ ...metadata, volumeId: '', chapterId: '' });
   }
   const project = { title: hierarchy.title, ...(subtitle ? { subtitle } : {}), volumes, rootScenes: rootScenes.sort(compareOrdered) };
   if (includeManuscripts) await loadPublishingSceneBodies(reader, collectPublishingScenes(project, scope, id));

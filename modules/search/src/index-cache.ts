@@ -54,6 +54,10 @@ function isWithinRoot(path: string, root: string): boolean {
   return path === root || path.startsWith(`${root}/`);
 }
 
+type PresentFileRevision = { path: FileRevision['path']; revision: NonNullable<FileRevision['revision']> };
+
+function validateRevisions(items: readonly FileRevision[], root?: string): PresentFileRevision[];
+function validateRevisions(items: readonly FileRevision[], root: string, allowDeleted: true): FileRevision[];
 function validateRevisions(items: readonly FileRevision[], root?: string, allowDeleted = false): FileRevision[] {
   if (!Array.isArray(items) || items.length > MAX_SOURCE_PATHS)
     throw Object.assign(new Error('Document source returned too many paths'), { code: 'search_index_limit' });
@@ -95,8 +99,8 @@ async function idle(signal: AbortSignal): Promise<void> {
   checkAborted(signal);
 }
 
-async function enumerateDocuments(source: DocumentSource, signal: AbortSignal): Promise<FileRevision[]> {
-  const items: FileRevision[] = [];
+async function enumerateDocuments(source: DocumentSource, signal: AbortSignal): Promise<PresentFileRevision[]> {
+  const items: PresentFileRevision[] = [];
   for (const root of DOCUMENT_ROOTS) {
     checkAborted(signal);
     const listed = validateRevisions(await source.enumerate(root), root);
@@ -285,8 +289,8 @@ export class SnapshotIndexCache {
     const repo = repositoryKey(snapshot);
     const previous = [...this.entries.values()].reverse().find(entry => repositoryKey(entry.snapshot) === repo);
     const documents = new Map(previous?.documents ?? []);
-    let revisions: FileRevision[];
-    let upserts: FileRevision[];
+    let revisions: PresentFileRevision[];
+    let upserts: PresentFileRevision[];
     if (previous) {
       const delta = await changedDocuments(source, previous.revisionList, signal);
       const removed = new Set<string>();
@@ -332,7 +336,7 @@ export class SnapshotIndexCache {
       key,
       snapshot,
       documents,
-      revisions: new Map(revisions.map(({ path, revision }) => [path, revision!])),
+      revisions: new Map(revisions.map(({ path, revision }) => [path, revision])),
       revisionList: revisions,
       bytes,
     };
