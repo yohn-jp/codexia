@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import type { ManuscriptCaret, ManuscriptInputHandle } from '../../editor/ManuscriptInput';
+import type { ManuscriptInputHandle } from '../../editor/ManuscriptInput';
 import {
   storeTypographySettings,
   TYPOGRAPHY_PRESETS,
@@ -24,10 +24,8 @@ import type { RevisionHistory } from '../useRevisionHistory';
 export function EditorActions({
   coordinator,
   reading,
-  setReading,
-  protectTransition,
+  toggleReading,
   editorRef,
-  editorPositionRef,
   saveDocument,
   requestPrint,
   createAnchor,
@@ -43,10 +41,8 @@ export function EditorActions({
 }: {
   coordinator: WorkspaceAuthoringCoordinator;
   reading: boolean;
-  setReading: (reading: boolean) => void;
-  protectTransition: () => Promise<boolean>;
+  toggleReading: () => void;
   editorRef: RefObject<ManuscriptInputHandle | null>;
-  editorPositionRef: RefObject<() => ManuscriptCaret>;
   saveDocument: (request: 'save' | 'retry') => void;
   requestPrint: () => void;
   createAnchor: () => Promise<void>;
@@ -64,19 +60,7 @@ export function EditorActions({
     <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
       <legend className={visuallyHidden}>原稿の操作</legend>
       <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} onSave={saveDocument} />
-      <button
-        className={editorStyle.actionButton}
-        type="button"
-        data-ux-control="WRT-01.B"
-        aria-pressed={reading}
-        onClick={() =>
-          void protectTransition().then(allowed => {
-            if (!allowed) return;
-            setReading(!reading);
-            if (reading) requestAnimationFrame(() => editorRef.current?.restorePosition(editorPositionRef.current()));
-          })
-        }
-      >
+      <button className={editorStyle.actionButton} type="button" data-ux-control="WRT-01.B" aria-pressed={reading} onClick={toggleReading}>
         {reading ? '編集へ戻る' : '読む'}
       </button>
       <details className={`pg-editor-command-menu ${editorStyle.menu}`}>

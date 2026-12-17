@@ -25,10 +25,8 @@ import { JobInbox } from '../components/JobInbox';
 import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
-import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, ManuscriptPosition } from '../editor/ManuscriptInput';
+import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
-import { loadWritingResume } from '../resume/continueCandidates';
-import { useRecentActivityResume } from '../resume/useRecentActivityResume';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { BrowserJournal, JOURNAL_BLOCKED_MESSAGE, JOURNAL_CLOSED_MESSAGE, journalFailureRetryable } from '../storage/journal';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
@@ -60,7 +58,7 @@ import { EditorColumn, ManuscriptSection } from './panels/EditorColumn';
 import { EditorNotices } from './panels/EditorNotices';
 import { EvidenceSection, KnowledgePanel, KnowledgeSection, type NodeEvidenceTarget } from './panels/KnowledgePanel';
 import { LibraryPanel } from './panels/LibraryPanel';
-import { type ContinuePosition, type ContinueRequest, type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
+import { type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
 import { OutlinePanelSection } from './panels/OutlinePanelSection';
 import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog';
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
@@ -75,8 +73,11 @@ import {
 } from './useAuthoringProjection';
 import { useDocumentEvidence } from './useDocumentEvidence';
 import { useDocumentStructure } from './useDocumentStructure';
+import { useDocumentSync } from './useDocumentSync';
 import { useKnowledge, visibleNodeEvidence } from './useKnowledge';
 import { useKnowledgeBrowse } from './useKnowledgeBrowse';
+import { useManuscriptNavigation } from './useManuscriptNavigation';
+import { useManuscriptPrint } from './useManuscriptPrint';
 import { useModules } from './useModules';
 import { useOutline } from './useOutline';
 import { useProjectLibrary } from './useProjectLibrary';
@@ -116,12 +117,8 @@ export function PersistenceWorkspace({
   const authorScope = coordinator.authorScope;
   const textSelectionRef = useRef<{ from: number; to: number; text: string } | null>(null);
   const pageWasHiddenRef = useRef(false);
-  const [reading, setReading] = useState(false);
-  // The text of a print request. The print document exists only from the request until the print dialog closes.
-  const [printSnapshot, setPrintSnapshot] = useState<{ documentId: string; markdown: string } | null>(null);
-  const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const [typography, setTypography] = useState(loadTypographySettings);
-  const editorPositionRef = useRef<() => ManuscriptCaret>(() => ({ cursorSentenceIndex: null, scrollTop: 0 }));
+
   const [theme, setTheme] = useState(loadThemeMode);
   const [themeError, setThemeError] = useState('');
   const [journal, setJournal] = useState<BrowserJournal | null>(null);
@@ -174,12 +171,6 @@ export function PersistenceWorkspace({
     },
     [editorPortalContainer],
   );
-  // A continue request travels from the selection command to the event that opens the document; it is never read while
-  // rendering. Once the document is open it is applied: a reading position sets the view, a writing position waits
-  // in `writingContinue` for the editor to take it.
-  const continueRequestRef = useRef<ContinueRequest | undefined>(undefined);
-  const [writingContinue, setWritingContinue] = useState<ContinueRequest>();
-  const [pendingContinue, setPendingContinue] = useState<number>();
   const workspaceCommands = useRef<WorkspaceCommands>(null);
   const requestPanel = useCallback((request: WorkspacePanelRequest): void => workspaceCommands.current?.revealPanel(request), []);
   const [pageError, setPageError] = useState('');
@@ -227,12 +218,22 @@ export function PersistenceWorkspace({
     },
   );
   const { documents, readyProject: outlineReadyProject, error: outlineError } = outline;
-  const resume = useRecentActivityResume({
-    binding: projectId
-      ? { projectId, authorScope, projectScopeKey: projectId, documentId, viewTarget: reading ? 'reading' : 'writing' }
-      : null,
-    enabled: Boolean(projectId),
-  });
+  const {
+    reading,
+    setReading,
+    readingDirection,
+    setReadingDirection,
+    resume,
+    toggleReading,
+    protectTransition,
+    reportCursorPosition,
+    beginSelection,
+    selectDocument,
+    documentOpened,
+    hideEditor,
+    writingContinue,
+    consumeWritingContinue,
+  } = useManuscriptNavigation(coordinator, { projectId, documentId, projectIdRef, editorRef, setPageError, setEvidenceJump, requestPanel });
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
   const documentEvidence = useDocumentEvidence(
     coordinator,
@@ -484,15 +485,6 @@ export function PersistenceWorkspace({
 
   // The view side of the coordinator's events. `document-opened` is raised synchronously in the step that applied
   // the document, so the route, the notice and the reading position follow the session before anything else runs.
-  const applyContinueRequest = useCallback((request: ContinueRequest): void => {
-    if (request.position.kind === 'reading') {
-      continueRequestRef.current = undefined;
-      setReading(true);
-    } else {
-      setReading(false);
-      setWritingContinue(request);
-    }
-  }, []);
   const onCoordinatorEvent = useEffectEvent((event: AuthoringEvent) => {
     switch (event.type) {
       case 'revalidation-requested':
@@ -515,44 +507,18 @@ export function PersistenceWorkspace({
         );
         reflectSelection({ projectId: openedProjectId, documentId: openedDocumentId }, event.replaceRoute);
         setDocumentId(openedDocumentId);
-        const intent = event.intent ?? coordinator.currentSelectionIntent();
-        const requested = continueRequestRef.current;
-        const position =
-          requested?.projectId === openedProjectId && requested.documentId === openedDocumentId && requested.intent === intent
-            ? requested.position
-            : undefined;
-        if (event.intent !== undefined) setReading(position?.kind === 'reading');
-        if (requested && position) applyContinueRequest(requested);
+        documentOpened(event);
         setEvidenceJump(undefined);
         if (event.recovery === 'stale-draft')
           setNotice('ブラウザーに保存された下書きのbase Revisionが変わっています。比較してから、どちらを使うか選んでください。');
         if (event.recovery === 'pending-save') setNotice('応答が失われた可能性のある保存操作を照合しています。');
-        if (!position) {
-          const resumePosition = loadWritingResume(authorScope, openedProjectId);
-          if (resumePosition?.sceneId === openedDocumentId)
-            requestAnimationFrame(() => {
-              const open = coordinator.readSession();
-              if (
-                intent === coordinator.currentSelectionIntent() &&
-                open?.document.projectId === openedProjectId &&
-                open.document.id === openedDocumentId
-              )
-                editorRef.current?.restorePosition(resumePosition);
-            });
-        }
         return;
       }
     }
   });
   useEffect(() => coordinator.onEvent(event => onCoordinatorEvent(event)), [coordinator]);
 
-  // The print document is removed when the print dialog closes.
-  useEffect(() => {
-    if (!printSnapshot) return;
-    const clear = () => setPrintSnapshot(null);
-    window.addEventListener('afterprint', clear);
-    return () => window.removeEventListener('afterprint', clear);
-  }, [printSnapshot]);
+  const { printSnapshot, requestPrint } = useManuscriptPrint(editorRef, active?.document.id, setPageError);
 
   const retryDraftProtection = useCallback((): void => {
     const current = coordinator.readSession();
@@ -560,37 +526,16 @@ export function PersistenceWorkspace({
     coordinator.retryProtection({ projectId: current.document.projectId, documentId: current.document.id });
   }, [coordinator]);
 
-  // The open document is read again when its key changes, not when an unrelated list (the works' next page) is replaced.
-  // A returning page or a coordinator request asks for the same read through `revalidateAll`.
-  const projectKnown = projects.some(item => item.id === projectId);
-  const headSyncable =
-    !sessionBlocked && Boolean(journal) && projectKnown && Boolean(projectId) && Boolean(documentId) && !explicitRouteDocumentUnavailable;
-  const headControllerRef = useRef<AbortController | null>(null);
-  const syncActiveDocument = useCallback((): void => {
-    headControllerRef.current?.abort();
-    headControllerRef.current = null;
-    if (!headSyncable) return;
-    const controller = new AbortController();
-    headControllerRef.current = controller;
-    void coordinator
-      .syncDocument({ projectId, documentId }, { isProjectCurrent: () => projectIdRef.current === projectId, signal: controller.signal })
-      .then(result => {
-        if (result.kind === 'failed') setPageError(result.error instanceof Error ? result.error.message : '文書を開けませんでした。');
-        else if (result.kind === 'dropped' && 'blocked' in result && result.blocked) {
-          const message = navigationBlockMessage(result.blocked);
-          if (message) setPageError(message);
-        }
-      });
-  }, [coordinator, documentId, headSyncable, projectId]);
-  const syncOnKeyChange = useEffectEvent(syncActiveDocument);
-  useEffect(() => {
-    if (!headSyncable) return;
-    syncOnKeyChange();
-    return () => {
-      headControllerRef.current?.abort();
-      headControllerRef.current = null;
-    };
-  }, [coordinator, documentId, explicitRouteDocumentUnavailable, journal, projectId, projectKnown, sessionBlocked, headSyncable]);
+  const syncActiveDocument = useDocumentSync(coordinator, {
+    projectId,
+    documentId,
+    projectIdRef,
+    projectKnown: project !== null,
+    sessionBlocked,
+    journal,
+    explicitRouteDocumentUnavailable,
+    setPageError,
+  });
 
   // The page returned or the open document was revalidated: every read that follows the page's freshness is
   // requested directly, in the order the screen shows them, instead of through a counter that effects would notice.
@@ -645,20 +590,6 @@ export function PersistenceWorkspace({
     [coordinator],
   );
 
-  // A transition request. The coordinator observes the editor and the machine decides, for exactly this document,
-  // generation and selection intent, whether the transition is allowed. This only shows why it was refused.
-  const protectTransition = useCallback(
-    async (isCurrent?: () => boolean, intent?: number): Promise<boolean> => {
-      const result = await coordinator.protectTransition({ intent, isCurrent });
-      if (!result.allowed && result.reason) {
-        const message = navigationBlockMessage(result.reason);
-        if (message) setPageError(message);
-      }
-      return result.allowed;
-    },
-    [coordinator],
-  );
-
   const transfer = useWorkTransfer(
     coordinator,
     { projectId, documentId, project },
@@ -678,71 +609,6 @@ export function PersistenceWorkspace({
     },
   );
   const loading = outline.loading || creation.busy || loadingDocument;
-
-  const beginSelection = useCallback(() => {
-    const intent = coordinator.beginSelection();
-    continueRequestRef.current = undefined;
-    setWritingContinue(undefined);
-    setPendingContinue(undefined);
-    setEvidenceJump(undefined);
-    return intent;
-  }, [coordinator]);
-
-  const selectDocument = useCallback(
-    async (nextId: string, position?: ContinuePosition, replaceRoute = false): Promise<boolean> => {
-      // The latest explicit selection owns the guard and the target read.
-      const intent = beginSelection();
-      const alreadyOpen =
-        nextId === documentId && coordinator.selection()?.documentId === nextId && coordinator.readSession()?.document.id === nextId;
-      const result = await coordinator.selectDocument({
-        intent,
-        projectId,
-        documentId: nextId,
-        alreadyOpen,
-        force: Boolean(position),
-        replaceRoute,
-        isProjectCurrent: () => projectId === projectIdRef.current,
-        onProtected: protectedIntent => {
-          if (!position) return;
-          continueRequestRef.current = { projectId, documentId: nextId, intent: protectedIntent, position };
-          if (!alreadyOpen) setPendingContinue(protectedIntent);
-        },
-        onSettled: settledIntent => setPendingContinue(current => (current === settledIntent ? undefined : current)),
-      });
-      if (result.blocked) {
-        const message = navigationBlockMessage(result.blocked);
-        if (message) setPageError(message);
-      }
-      if (result.error !== undefined) setPageError(result.error instanceof Error ? result.error.message : '文書を開けませんでした。');
-      if (!result.opened && continueRequestRef.current?.intent === intent) continueRequestRef.current = undefined;
-      // A document that was already open raises no opening event: the request is applied here.
-      const requested = continueRequestRef.current;
-      if (alreadyOpen && result.opened && result.current && requested?.intent === intent) applyContinueRequest(requested);
-      if (result.opened && position && result.current) requestPanel({ id: 'editor' });
-      return result.opened && result.current;
-    },
-    [applyContinueRequest, beginSelection, coordinator, documentId, projectId],
-  );
-
-  const consumeWritingContinue = useCallback(
-    (position: ManuscriptPosition) => {
-      const request = writingContinue;
-      const current = coordinator.readSession();
-      if (
-        !request ||
-        request.position !== position ||
-        !coordinator.isSelectionCurrent(request.intent) ||
-        current?.document.id !== request.documentId ||
-        current.document.projectId !== request.projectId ||
-        coordinator.isSessionBlocked()
-      )
-        return false;
-      continueRequestRef.current = undefined;
-      setWritingContinue(undefined);
-      return true;
-    },
-    [coordinator, writingContinue],
-  );
 
   const beforeLegacyImport = useCallback(async (): Promise<void> => {
     const prepared = await coordinator.prepareLegacyImport(projectId);
@@ -1101,21 +967,6 @@ export function PersistenceWorkspace({
     }
     requestPanel({ id: 'editor' });
   };
-  /** A print request carries the text of the editor as it is now; an unconfirmed conversion refuses it. */
-  const requestPrint = (): void => {
-    if (!editorRef.current || !active) return;
-    try {
-      const markdown = editorRef.current.readForNavigation();
-      flushSync(() => setPrintSnapshot({ documentId: active.document.id, markdown }));
-      window.print();
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : '変換を確定してください。');
-    }
-  };
-  const reportCursorPosition = (reportedDocumentId: string, read: () => ManuscriptCaret): void => {
-    editorPositionRef.current = read;
-    resume.onWritingPosition(reportedDocumentId, read);
-  };
   const libraryPanel = (
     <LibraryPanel
       idPrefix={uniqueElementId}
@@ -1230,10 +1081,8 @@ export function PersistenceWorkspace({
           <EditorActions
             coordinator={coordinator}
             reading={reading}
-            setReading={setReading}
-            protectTransition={protectTransition}
+            toggleReading={toggleReading}
             editorRef={editorRef}
-            editorPositionRef={editorPositionRef}
             saveDocument={saveDocument}
             requestPrint={requestPrint}
             createAnchor={createAnchor}
@@ -1254,7 +1103,7 @@ export function PersistenceWorkspace({
             projectId={projectId}
             reading={reading}
             readingDirection={readingDirection}
-            hideEditor={pendingContinue !== undefined && pendingContinue === coordinator.currentSelectionIntent()}
+            hideEditor={hideEditor}
             typographyStyle={typographyStyle}
             editorRef={editorRef}
             resolveTerms={moduleFeature.resolveTerms}
