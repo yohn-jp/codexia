@@ -51,14 +51,11 @@ export function collectMentionGroups(entities: ReadonlyMap<string, StoryEntity>,
   return [...byEntity.values()];
 }
 
-interface SceneEffect {
-  action: 'move_to' | 'transfer_item' | 'acquire_item' | 'drop_item' | 'use_item';
-  characterId?: string;
-  itemId?: string;
-  toCharacterId?: string;
-  fromCharacterId?: string;
-  toLocationId?: string;
-}
+type SceneEffect =
+  | { action: 'move_to'; characterId: string; toLocationId: string }
+  | { action: 'transfer_item'; itemId: string; toCharacterId: string; fromCharacterId?: string }
+  | { action: 'acquire_item' | 'drop_item' | 'use_item'; characterId: string; itemId: string };
+
 interface SceneEntry {
   sceneId: string;
   order: number;
@@ -138,12 +135,12 @@ export function detectSourceRuleContradictions(input: StoryGraphInput): StateCon
   for (const entry of sorted) {
     for (const effect of entry.effects) {
       if (effect.action === 'move_to')
-        characterLocations.set(effect.characterId!, { locationId: effect.toLocationId!, sinceSceneId: entry.sceneId });
+        characterLocations.set(effect.characterId, { locationId: effect.toLocationId, sinceSceneId: entry.sceneId });
       else if (effect.action === 'transfer_item')
-        itemOwners.set(effect.itemId!, { ownerCharacterId: effect.toCharacterId!, sinceSceneId: entry.sceneId });
+        itemOwners.set(effect.itemId, { ownerCharacterId: effect.toCharacterId, sinceSceneId: entry.sceneId });
       else if (effect.action === 'acquire_item')
-        itemOwners.set(effect.itemId!, { ownerCharacterId: effect.characterId!, sinceSceneId: entry.sceneId });
-      else if (effect.action === 'drop_item') itemOwners.set(effect.itemId!, { ownerCharacterId: null, sinceSceneId: entry.sceneId });
+        itemOwners.set(effect.itemId, { ownerCharacterId: effect.characterId, sinceSceneId: entry.sceneId });
+      else if (effect.action === 'drop_item') itemOwners.set(effect.itemId, { ownerCharacterId: null, sinceSceneId: entry.sceneId });
     }
     snapshots.set(entry.sceneId, { itemOwners: new Map(itemOwners), characterLocations: new Map(characterLocations) });
   }
@@ -151,17 +148,18 @@ export function detectSourceRuleContradictions(input: StoryGraphInput): StateCon
   const contradictions: StateContradiction[] = [];
   for (const entry of sorted) {
     const previousIndex = sorted.findIndex(candidate => candidate.sceneId === entry.sceneId) - 1;
-    const before = previousIndex >= 0 ? snapshots.get(sorted[previousIndex]!.sceneId) : undefined;
+    const previous = sorted[previousIndex];
+    const before = previous && snapshots.get(previous.sceneId);
     for (const effect of entry.effects) {
       if (effect.action !== 'use_item') continue;
-      const owner = before?.itemOwners.get(effect.itemId!);
+      const owner = before?.itemOwners.get(effect.itemId);
       if (!owner || owner.ownerCharacterId === null || owner.ownerCharacterId === effect.characterId) continue;
       contradictions.push({
         sceneId: entry.sceneId,
         previousSceneId: owner.sinceSceneId,
         reason: 'item-owner-mismatch',
-        characterEntityId: effect.characterId!,
-        itemId: effect.itemId!,
+        characterEntityId: effect.characterId,
+        itemId: effect.itemId,
         expectedOwnerId: owner.ownerCharacterId,
         detail: `アイテム「${effect.itemId}」はシーン「${owner.sinceSceneId}」以降キャラ「${owner.ownerCharacterId}」が所持しているはずだが、シーン「${entry.sceneId}」でキャラ「${effect.characterId}」が使用した。`,
       });
