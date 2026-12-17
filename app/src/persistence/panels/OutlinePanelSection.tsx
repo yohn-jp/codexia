@@ -214,13 +214,13 @@ export function OutlinePanelSection({
           )}
         </nav>
       )}
-      {noResults && (
+      {noResults ? (
         <p className={libraryStyle.searchHint} role="status">
           {zoomNode && hasProjectMatches
             ? 'この範囲にはありません。「全体」で他の巻や章の検索結果を表示できます。'
             : '一致する文書名はありません。'}
         </p>
-      )}
+      ) : null}
       <DocumentOutlineTree
         items={outlineTreeItems}
         selectedId={documentId}
