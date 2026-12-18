@@ -797,7 +797,7 @@ class PostgresTransaction implements PersistenceTransaction {
     return result.rows[0] ? mapProject(result.rows[0]) : undefined;
   }
 
-  async listProjectPage(limit: number, after?: ProjectPageCursor): Promise<readonly Project[]> {
+  async listProjectPage(limit: number, after?: ProjectPageCursor, ids?: readonly ProjectId[]): Promise<readonly Project[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 201) throw validationError('Project page read must be between 1 and 201');
     if (
       after &&
@@ -807,13 +807,18 @@ class PostgresTransaction implements PersistenceTransaction {
     ) {
       throw validationError('Project page cursor is invalid');
     }
+    if (ids) {
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+      ids = ids.filter(id => uuid.test(id));
+      if (ids.length === 0) return [];
+    }
     const result = await this.query(
       `SELECT * FROM project
-       WHERE ($2::timestamptz IS NULL OR date_trunc('milliseconds',updated_at) < $2::timestamptz OR
+       WHERE ($4::uuid[] IS NULL OR id = ANY($4::uuid[])) AND ($2::timestamptz IS NULL OR date_trunc('milliseconds',updated_at) < $2::timestamptz OR
          (date_trunc('milliseconds',updated_at) = $2::timestamptz AND id > $3::uuid))
        ORDER BY date_trunc('milliseconds',updated_at) DESC, id ASC
        LIMIT $1`,
-      [limit, after?.updatedAt ?? null, after?.id ?? null],
+      [limit, after?.updatedAt ?? null, after?.id ?? null, ids ?? null],
     );
     return result.rows.map(mapProject);
   }
