@@ -21,7 +21,7 @@
     "@typespec/http": "1.19.0",
     "@typespec/openapi": "1.19.0",
     "@typespec/openapi3": "1.19.0",
-    "fastify": "5.12.9",
+    "fastify": "5.12.10",
     "yaml": "2.9.1"
   }
 }
