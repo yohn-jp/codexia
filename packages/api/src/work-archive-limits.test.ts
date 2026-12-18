@@ -65,7 +65,7 @@ function assertionStore(count: number): Persistence {
   return persistence({
     listAssertions: async () => assertions,
     listEvidenceAssertions: async (_project: unknown, _evidence: unknown, limit = 100) =>
-      records(count, i => ({ assertionId: assertions[i]!.id, evidenceId, role: 'supports' })).slice(0, limit),
+      records(count, i => ({ assertionId: assertions[i]?.id, evidenceId, role: 'supports' })).slice(0, limit),
   });
 }
 
@@ -249,4 +249,106 @@ test('portable export rejects a missing canonical revision returned by the batch
     ),
     { status: 409, code: 'WORK_ARCHIVE_INCOMPLETE' },
   );
+});
+
+const MiB = 1024 * 1024;
+function sizedDocumentStore(documentCount: number, markdownFor: (index: number) => string, reads: { heads: number; later: number }) {
+  const documents = Array.from({ length: documentCount }, () => ({
+    id: randomUUID(),
+    headRevisionId: randomUUID(),
+    parentId: null,
+    kind: 'scene',
+    title: 'S',
+    orderKey: '0',
+  }));
+  let position = 0;
+  return persistence({
+    listDocuments: async () => documents,
+    listEvidenceDocumentIds: async () => {
+      reads.later++;
+      return [];
+    },
+    listAllKnowledgeNodes: async () => {
+      reads.later++;
+      return [];
+    },
+    listAssertions: async () => {
+      reads.later++;
+      return [];
+    },
+    getDocumentHeadRevisions: async (_scope: ProjectId, requested: { documentId: string; revisionId: string }[]) => {
+      reads.heads++;
+      return requested.map(head => ({ ...head, revision: { id: head.revisionId, markdown: markdownFor(position++) } }));
+    },
+  });
+}
+const archiveOverhead = async (markdown: string) => {
+  const store = sizedDocumentStore(1, () => markdown, { heads: 0, later: 0 });
+  return Buffer.byteLength(JSON.stringify(await exportWorkArchive(store, projectId)), 'utf8');
+};
+
+test('archive export stops reading once the 8 MiB floor is certain', async () => {
+  const reads = { heads: 0, later: 0 };
+  await assert.rejects(
+    exportWorkArchive(
+      sizedDocumentStore(201, () => 'a'.repeat(100_000), reads),
+      projectId,
+    ),
+    {
+      status: 413,
+      code: 'WORK_ARCHIVE_TOO_LARGE',
+    },
+  );
+  assert.equal(reads.heads, 1);
+  assert.equal(reads.later, 0);
+});
+
+test('archive export counts UTF-8 bytes and JSON escapes, and accepts exactly 8 MiB', async () => {
+  const base = await archiveOverhead('');
+  // Exactly at the limit with ASCII: the archive is accepted.
+  const atLimit = 'a'.repeat(8 * MiB - base);
+  assert.equal(await archiveOverhead(atLimit), 8 * MiB);
+  // One byte over: rejected.
+  await assert.rejects(
+    exportWorkArchive(
+      sizedDocumentStore(1, () => `${atLimit}a`, { heads: 0, later: 0 }),
+      projectId,
+    ),
+    {
+      status: 413,
+      code: 'WORK_ARCHIVE_TOO_LARGE',
+    },
+  );
+  // Japanese is 3 bytes per char: 3 MiB of characters (9 MiB bytes) over the limit although < 8 MiB chars.
+  const japanese = 'あ'.repeat(3 * MiB);
+  assert.ok(japanese.length < 8 * MiB);
+  await assert.rejects(
+    exportWorkArchive(
+      sizedDocumentStore(1, () => japanese, { heads: 0, later: 0 }),
+      projectId,
+    ),
+    {
+      code: 'WORK_ARCHIVE_TOO_LARGE',
+    },
+  );
+  // Escapes double the size ("\n" -> 2 bytes, control char -> 6 bytes).
+  await assert.rejects(
+    exportWorkArchive(
+      sizedDocumentStore(1, () => '\n'.repeat(4 * MiB + 1), { heads: 0, later: 0 }),
+      projectId,
+    ),
+    {
+      code: 'WORK_ARCHIVE_TOO_LARGE',
+    },
+  );
+});
+
+test('archive export reads related data when the floor is not exceeded', async () => {
+  const reads = { heads: 0, later: 0 };
+  await exportWorkArchive(
+    sizedDocumentStore(3, () => 'a'.repeat(1000), reads),
+    projectId,
+  );
+  assert.equal(reads.heads, 1);
+  assert.equal(reads.later, 3);
 });

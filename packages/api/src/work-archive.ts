@@ -206,12 +206,25 @@ function digest(value: string): string {
 function unique(values: readonly string[], label: string): void {
   if (values.length !== new Set(values).size) fail(400, 'INVALID_WORK_ARCHIVE', `Duplicate ${label} identity`);
 }
+const MAX_ARCHIVE_BYTES = 8 * 1024 * 1024;
+function failTooLarge(): never {
+  fail(413, 'WORK_ARCHIVE_TOO_LARGE', 'Portable work exceeds the 8 MiB current-state exchange limit');
+}
 function assertBounded(value: unknown): void {
   const encoded = JSON.stringify(value);
   if (typeof encoded !== 'string') fail(400, 'INVALID_WORK_ARCHIVE', 'Archive is not JSON');
-  if (Buffer.byteLength(encoded, 'utf8') > 8 * 1024 * 1024) {
-    fail(413, 'WORK_ARCHIVE_TOO_LARGE', 'Portable work exceeds the 8 MiB current-state exchange limit');
-  }
+  if (Buffer.byteLength(encoded, 'utf8') > MAX_ARCHIVE_BYTES) failTooLarge();
+}
+/**
+ * Lower bound of the final JSON size. Each retained value is serialized exactly as it
+ * will appear in the archive, so crossing the limit is certain and later reads can stop.
+ */
+function createExportSizeFloor(): (value: unknown) => void {
+  let bytes = 0;
+  return value => {
+    bytes += Buffer.byteLength(JSON.stringify(value), 'utf8');
+    if (bytes > MAX_ARCHIVE_BYTES) failTooLarge();
+  };
 }
 function sensitiveKey(key: string): boolean {
   return /(?:secret|password|credential|token|api[-_]?key|private[-_]?key|session|share[-_]?grants)/iu.test(key);
@@ -482,6 +495,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const project = await reader.getProject(projectId);
     if (!project) fail(404, 'WORK_NOT_FOUND', 'Work was not found');
     const omittedRecords: string[] = [];
+    const addSizeFloor = createExportSizeFloor();
     const documentReadLimit = archiveLimit('documents') + 1;
     const documentRows = await reader.listDocuments(projectId, undefined, documentReadLimit);
     checkSnapshotCount(documentRows.length, documentReadLimit, 'Documents');
@@ -499,7 +513,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
         const head = revisions[index];
         if (head?.documentId !== document.id || head.revisionId !== document.headRevisionId || !head.revision)
           fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A canonical manuscript revision is missing');
-        documents.push({
+        const entry = {
           id: document.id,
           parentId: document.parentId,
           kind: document.kind,
@@ -507,7 +521,9 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
           orderKey: document.orderKey,
           markdown: head.revision.markdown,
           revisionId: head.revision.id,
-        });
+        };
+        addSizeFloor(entry);
+        documents.push(entry);
       }
     }
 
@@ -521,6 +537,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       attributes,
       status,
     }));
+    addSizeFloor(nodes);
     const aliases = new Map<string, WorkArchive['knowledge']['aliases'][number]>();
     const relations = new Map<string, WorkArchive['knowledge']['relations'][number]>();
     const graphReadLimit = 1000;
@@ -533,12 +550,18 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       checkCompleteGraphPages(graph.relations, graphReadLimit, 'Relations');
       for (const {
         alias: { id, nodeId, surface, normalized, scope, status },
-      } of graph.aliases)
-        aliases.set(id, { id, nodeId, surface, normalized, scope, status });
+      } of graph.aliases) {
+        const entry = { id, nodeId, surface, normalized, scope, status };
+        if (!aliases.has(id)) addSizeFloor(entry);
+        aliases.set(id, entry);
+      }
       for (const {
         relation: { id, sourceId, targetId, type, attributes, validity, status },
-      } of graph.relations)
-        relations.set(id, { id, sourceId, targetId, type, attributes, validity, status });
+      } of graph.relations) {
+        const entry = { id, sourceId, targetId, type, attributes, validity, status };
+        if (!relations.has(id)) addSizeFloor(entry);
+        relations.set(id, entry);
+      }
     }
 
     const archiveAnchors: WorkArchive['evidence']['anchors'] = [];
@@ -618,6 +641,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       confidence: item.confidence,
       status: item.status,
     }));
+    addSizeFloor(assertions);
     const moduleRecords: WorkArchive['moduleRecords'] = [];
     for (const item of modules) {
       if (omitPortableModuleRecord(item.moduleId, item.key, item.value)) {
