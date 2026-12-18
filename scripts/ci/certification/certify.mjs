@@ -17,6 +17,7 @@ import { captureTaskInputSource, isReadOnlyMergedTask, readImmutableTaskSource, 
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertFullModelOutcome, CERTIFICATION_DEPENDENCIES } from '../impact/contract.mjs';
 import {
+  assertExactDependencyImpact,
   assertExactMergeGroupImpact,
   assertExactPrImpact,
   assertExactSwiftWorkflowImpact,
@@ -66,6 +67,7 @@ if (run.event === 'pull_request') {
   );
 }
 assertExactSwiftWorkflowImpact(plan, { event: run.event, base: plan.base, sha: plan.sha });
+assertExactDependencyImpact(plan, { event: run.event, base: plan.base, sha: plan.sha });
 const jobs = normalizeVerificationJobs(
   await paginateActionsInventory(
     github,

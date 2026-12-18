@@ -30,6 +30,7 @@ import {
   VERIFICATION_TASKS,
   WORKSPACES,
 } from './contract.mjs';
+import { readDependencyImpact } from './dependency-impact.mjs';
 import { createWorkspaceGraph, workspaceOwner } from './workspace-graph.mjs';
 
 export const FULL_MODEL_OCI_PATHS = Object.freeze([
@@ -381,20 +382,91 @@ const DB_CONTRACT_SOURCE_PATHS = new Set([
   'packages/persistence-postgres/scripts/install-pgschema.mjs',
 ]);
 
-let workspaceGraph;
-function currentWorkspaceGraph() {
-  workspaceGraph ??= createWorkspaceGraph(
-    new Map(
+let workspaceContext;
+function currentWorkspaceContext() {
+  if (!workspaceContext) {
+    const manifests = new Map(
       WORKSPACES.map(workspace => [
         workspace.id,
         JSON.parse(readFileSync(new URL(`../../../${workspace.path}/package.json`, import.meta.url), 'utf8')),
       ]),
-    ),
-  );
-  return workspaceGraph;
+    );
+    workspaceContext = {
+      graph: createWorkspaceGraph(manifests),
+      idByName: new Map([...manifests].map(([id, manifest]) => [manifest.name, id])),
+    };
+  }
+  return workspaceContext;
+}
+function currentWorkspaceGraph() {
+  return currentWorkspaceContext().graph;
 }
 
-export function createVerificationPlan({ files, event, sha, base = null, configurationIdentity, swiftWorkflowUnchanged }) {
+/** Workspaces packaged by a build profile, from the profile manifest and the workspace dependency graph. */
+function profileWorkspaces(profile) {
+  const { graph, idByName } = currentWorkspaceContext();
+  const manifest = JSON.parse(readFileSync(new URL(`../../../profiles/${profile}/package.json`, import.meta.url), 'utf8'));
+  const roots = Object.keys(manifest.dependencies ?? {}).map(name => {
+    const id = idByName.get(name);
+    if (id === undefined) throw new Error(`Unknown profile workspace: ${name}`);
+    return id;
+  });
+  return new Set(graph.closure(roots));
+}
+
+// Generated HTTP artifacts depend on the contract workspace's own toolchain, so every consumer of its output is selected.
+const HTTP_CONTRACT_OWN_TASKS = ['unit-http-contract', 'typecheck-http-contract', 'test-types-packages'];
+const HTTP_FASTIFY_CONSUMER_TASKS = [
+  'unit-api',
+  'typecheck-core-api',
+  'http-conformance',
+  'build-core',
+  'build-full',
+  'audit-core',
+  'oci-core',
+  'oci-full',
+];
+const HTTP_OPENAPI_CONSUMER_TASKS = ['unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety'];
+
+const DEPENDENCY_IMPACT_KINDS = new Set(['runtime', 'development']);
+function isDependencyImpactClaim(claim, files) {
+  const workspaceIds = new Set(WORKSPACES.map(({ id }) => id));
+  const inputs = new Set([
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    ...WORKSPACES.map(({ path: workspacePath }) => `${workspacePath}/package.json`),
+  ]);
+  const sorted = values => values.every((value, index) => index === 0 || values[index - 1] < value);
+  return (
+    claim !== null &&
+    typeof claim === 'object' &&
+    Array.isArray(claim.explained) &&
+    claim.explained.length > 0 &&
+    sorted(claim.explained) &&
+    claim.explained.every(file => inputs.has(file) && files.includes(file)) &&
+    claim.workspaces !== null &&
+    typeof claim.workspaces === 'object' &&
+    sorted(Object.keys(claim.workspaces)) &&
+    Object.entries(claim.workspaces).every(([id, kind]) => workspaceIds.has(id) && DEPENDENCY_IMPACT_KINDS.has(kind))
+  );
+}
+
+export function createVerificationPlan({
+  files,
+  event,
+  sha,
+  base = null,
+  configurationIdentity,
+  swiftWorkflowUnchanged,
+  dependencyImpact,
+}) {
+  if (
+    dependencyImpact !== undefined &&
+    (event !== 'pull_request' || !Array.isArray(files) || !isDependencyImpactClaim(dependencyImpact, files))
+  ) {
+    throw new Error('Invalid dependency impact claim');
+  }
+  const dependencyInputs = new Set(dependencyImpact?.explained);
   if (
     swiftWorkflowUnchanged !== undefined &&
     (swiftWorkflowUnchanged !== true ||
@@ -419,11 +491,16 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   let full = event !== 'pull_request' || !Array.isArray(files);
   // An unavailable/invalid PR diff cannot prove that the real-model acceptance is irrelevant.
   let fullModelOci =
-    event === 'pull_request' && (!Array.isArray(files) || files.some(file => !isChangedPath(file) || matchesFullModelOciPath(file)));
+    event === 'pull_request' &&
+    (!Array.isArray(files) || files.some(file => !isChangedPath(file) || (!dependencyInputs.has(file) && matchesFullModelOciPath(file))));
   const swiftLinux =
     !Array.isArray(files) ||
+    // The OpenAPI/Swift generator inputs include the contract workspace's resolved toolchain.
+    dependencyImpact?.workspaces['http-contract'] !== undefined ||
     files.some(
-      file => !isChangedPath(file) || (isSwiftLinuxInput(file) && !(swiftWorkflowUnchanged && file === '.github/workflows/verify.yml')),
+      file =>
+        !isChangedPath(file) ||
+        (!dependencyInputs.has(file) && isSwiftLinuxInput(file) && !(swiftWorkflowUnchanged && file === '.github/workflows/verify.yml')),
     );
   const add = (...tasks) => {
     for (const task of tasks) selected.add(task);
@@ -439,6 +516,11 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (!isChangedPath(file)) {
       full = true;
       break;
+    }
+    // Dependency inputs proven to change only the resolved closure of specific workspaces are selected below.
+    if (dependencyInputs.has(file)) {
+      if (isBiomeInput(file)) add('biome-ci');
+      continue;
     }
     const workspace = workspaceOwner(file);
     const testOnly = /\.(?:test|spec)\.tsx?$/u.test(file);
@@ -502,14 +584,12 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       file === 'packages/http-contract/redocly.yaml' ||
       file === 'packages/http-contract/.redocly.lint-ignore.yaml'
     ) {
-      add('unit-http-contract', 'typecheck-http-contract', 'test-types-packages');
+      add(...HTTP_CONTRACT_OWN_TASKS);
       // The emitted Fastify routes are packaged in both images. Web builds consume
       // Orval's operations through the app and root deployment route assertions.
-      if (isFastifyGenerationInput(file)) {
-        add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full');
-      }
+      if (isFastifyGenerationInput(file)) add(...HTTP_FASTIFY_CONSUMER_TASKS);
       if (isOpenApiGenerationInput(file) || file.startsWith('packages/http-contract/openapi/')) {
-        add('unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety');
+        add(...HTTP_OPENAPI_CONSUMER_TASKS);
         browser(PROFILES);
       }
       continue;
@@ -594,6 +674,39 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       full = true;
     }
   }
+  if (!full && dependencyImpact) {
+    try {
+      const { graph } = currentWorkspaceContext();
+      const changed = new Set(Object.keys(dependencyImpact.workspaces));
+      // Task closures already contain transitive workspace consumers; implicit inputs keep their own rules below.
+      add(...graph.affectedTasks(changed, VERIFICATION_TASKS));
+      const runtime = new Set(Object.entries(dependencyImpact.workspaces).flatMap(([id, kind]) => (kind === 'runtime' ? [id] : [])));
+      for (const id of changed) {
+        const manifestPath = `${WORKSPACES.find(item => item.id === id).path}/package.json`;
+        if (isHttpContractRouteSource(manifestPath)) add('requirements-trace', 'http-conformance', 'unit-http-contract');
+        if (id === 'mcp') add('mcp-conformance');
+      }
+      if (changed.has('http-contract')) {
+        add(...HTTP_CONTRACT_OWN_TASKS, ...HTTP_FASTIFY_CONSUMER_TASKS, ...HTTP_OPENAPI_CONSUMER_TASKS);
+        browser(PROFILES);
+        fullModelOci ||= event === 'pull_request';
+      }
+      if (changed.has('app')) {
+        add('build-core', 'audit-core', 'build-full', 'safety');
+        browser(PROFILES);
+      }
+      if (runtime.has('app')) fullModelOci = true;
+      for (const profile of PROFILES) {
+        const packaged = profileWorkspaces(profile);
+        if (![...runtime].some(id => packaged.has(id))) continue;
+        add(`build-${profile}`, `oci-${profile}`, ...(profile === 'core' ? ['audit-core'] : []));
+        browser([profile]);
+        fullModelOci = true;
+      }
+    } catch {
+      full = true;
+    }
+  }
   // A selected browser suite always consumes the same-profile build result.
   for (const profile of PROFILES) if ([...selected].some(task => task.startsWith(`browser-${profile}-`))) add(`build-${profile}`);
   const tasks = VERIFICATION_TASKS.filter(task => (task === 'swift-linux' ? swiftLinux : full || selected.has(task)));
@@ -604,6 +717,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     event,
     ...(configurationIdentity === undefined ? {} : { configurationIdentity }),
     ...(swiftWorkflowUnchanged === true ? { swiftWorkflowUnchanged } : {}),
+    ...(dependencyImpact === undefined ? {} : { dependencyImpact }),
     mode: full ? 'full' : 'affected',
     files: files ?? null,
     full_model_oci: fullModelOci,
@@ -822,6 +936,20 @@ export function assertExactSwiftWorkflowImpact(plan, inputs) {
   }
 }
 
+/** Recompute a dependency impact claim from the exact merge-base and candidate trees; a forged or stale claim is rejected. */
+export function assertExactDependencyImpact(plan, inputs) {
+  if (plan.dependencyImpact === undefined) return;
+  const exact = readDependencyImpact({ ...inputs, files: plan.files });
+  if (
+    plan.event !== inputs.event ||
+    plan.base !== inputs.base ||
+    plan.sha !== inputs.sha ||
+    !isDeepStrictEqual(exact, plan.dependencyImpact)
+  ) {
+    throw new Error('Dependency impact does not match the exact source');
+  }
+}
+
 export function assertExactPrImpact(plan, expectedBase, changedFiles) {
   validateVerificationPlan(plan);
   if (plan.event !== 'pull_request') throw new Error('Exact PR impact verification requires a PR plan');
@@ -916,7 +1044,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   }
   const swiftWorkflowUnchanged = readSwiftWorkflowUnchanged({ files, event, base, sha }) || undefined;
-  const plan = createVerificationPlan({ files, event, sha, base, configurationIdentity, swiftWorkflowUnchanged });
+  const dependencyImpact = readDependencyImpact({ files, event, base, sha }) ?? undefined;
+  const plan = createVerificationPlan({ files, event, sha, base, configurationIdentity, swiftWorkflowUnchanged, dependencyImpact });
   const planPath = process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json';
   mkdirSync(path.dirname(planPath), { recursive: true });
   writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);

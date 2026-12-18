@@ -17,6 +17,7 @@ import { isReadOnlyMergedTask } from '../evidence/task-inputs.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { CERTIFICATION_DEPENDENCIES, changedPaths } from '../impact/contract.mjs';
 import {
+  assertExactDependencyImpact,
   assertExactSwiftWorkflowImpact,
   createVerificationPlan,
   planDigest,
@@ -146,6 +147,7 @@ export function assertCandidatePlan(plan, candidate, { allowAffected = false } =
   assert.equal(plan.base, candidate.base, 'PR was not verified against the merged base');
   assert.deepEqual(plan.files, candidate.files, 'PR impact does not cover actual merge diff');
   assertExactSwiftWorkflowImpact(plan, { event: 'pull_request', base: candidate.base, sha: candidate.head });
+  assertExactDependencyImpact(plan, { event: 'pull_request', base: candidate.base, sha: candidate.head });
   // Affected PR checks certify only impacted tasks; compact main reuse requires the complete graph.
   if (!allowAffected) assert.equal(plan.mode, 'full', 'Affected PR proof cannot yet replace complete main verification');
 }
