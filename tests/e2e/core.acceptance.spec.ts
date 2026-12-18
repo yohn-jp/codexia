@@ -501,6 +501,8 @@ preparedAuthorTest(
     await expect(editor(page)).toBeHidden();
     await expect(page.locator('.pg-editor-command-menu')).toBeHidden();
     await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(page.locator('body > .pg-print-document')).toHaveCount(0);
     await saved(page, f, composedText);
     await openRevisionHistory(page);
     await expect(page.getByRole('region', { name: 'Revision履歴' })).toContainText(composedText);

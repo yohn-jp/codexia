@@ -7,20 +7,12 @@ import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import * as editorColumn from '../PersistenceEditorColumn.css';
 import * as readingStyle from '../PersistenceReading.css';
 import type { ActiveStructure } from '../useAuthoringProjection';
+import type { ContinueRequest } from '../useManuscriptNavigation';
 
 export interface EvidenceJump extends EvidenceRangeRequest {
   projectId: string;
   documentId: string;
   positionConfirmed: boolean;
-}
-
-export type ContinuePosition = ({ kind: 'writing' } & ManuscriptPosition) | { kind: 'reading'; pageIndex: number };
-
-export interface ContinueRequest {
-  projectId: string;
-  documentId: string;
-  intent: number;
-  position: ContinuePosition;
 }
 
 /**
