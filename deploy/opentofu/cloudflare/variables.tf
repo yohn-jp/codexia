@@ -98,13 +98,6 @@ variable "worker_routes_enabled" {
   nullable    = false
 }
 
-variable "product_service" {
-  description = "Tunnel connectorが製品へ転送する先。"
-  type        = string
-  default     = "http://127.0.0.1:18080"
-  nullable    = false
-}
-
 variable "management_service" {
   description = "Tunnel connectorが管理SSHへ転送する先。"
   type        = string

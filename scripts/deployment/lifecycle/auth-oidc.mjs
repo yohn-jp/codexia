@@ -159,6 +159,7 @@ function proxyToApi(request, response) {
   const upstream = requestHttp(
     'http://codexia-api:3000',
     {
+      socketPath: process.env.FIXTURE_API_SOCKET,
       method: request.method,
       path: request.url,
       headers,

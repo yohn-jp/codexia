@@ -232,7 +232,7 @@ function fixture() {
         const ingress = ['^/api/version$', '^/desktop/update-identity\\.json$', undefined].map((path, index) => ({
           hostname,
           path,
-          service: state.bypassPublicationGate ? 'http://127.0.0.1:18081' : 'http://127.0.0.1:18080',
+          service: state.bypassPublicationGate ? 'unix:/var/lib/codexia-origin/api.sock' : 'unix:/run/codexia-ingress.sock',
           originRequest: {
             httpHostHeader: hostname,
             access: { required: true, teamName: 'codexia-test', audTag: path ? [apps[index + 1].aud, apps[0].aud] : [apps[0].aud] },

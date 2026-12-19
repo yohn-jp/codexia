@@ -186,7 +186,12 @@ close_publication_gate() {
 verify_setup_api() {
   timeout 30s podman exec codexia-api node --input-type=module -e '
     import { setTimeout as delay } from "node:timers/promises";
-    const get = path => fetch("http://127.0.0.1:3000" + path, { signal: AbortSignal.timeout(1500) });
+    import { get as request } from "node:http";
+    const get = path => new Promise((resolve, reject) => {
+      request({ socketPath: "/run/codexia/api.sock", path, signal: AbortSignal.timeout(1500) }, response => {
+        resolve(new Response(response, {status: response.statusCode}));
+      }).on("error", reject);
+    });
     let ready = false;
     for (let attempt = 0; attempt < 15 && !ready; attempt++) {
       try {
@@ -286,10 +291,10 @@ case "$operation" in
       systemctl --user stop codexia-api.service
       die 'The setup-only API did not prove readiness and disabled application routes'
     fi
-    curl --noproxy '*' --fail --silent --show-error --max-time 3 http://127.0.0.1:18081/health/ready >/dev/null || {
+    curl --noproxy '*' --fail --silent --show-error --max-time 3 --unix-socket /var/lib/codexia-origin/api.sock http://localhost/health/ready >/dev/null || {
       close_publication_gate
       systemctl --user stop codexia-api.service
-      die 'The setup-only API is not ready at its host loopback endpoint'
+      die 'The setup-only API is not ready at its private Unix socket'
     }
     open_publication_gate
     printf '%s\n' 'Setup-only API is published through the verified gate. Check the approved browser origin before showing the grant.'

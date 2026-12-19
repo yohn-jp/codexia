@@ -143,7 +143,7 @@ test('an adopted Tunnel whose observed ingress differs (service host, missing ma
   const after = {
     config: {
       ingress: [
-        { hostname: 'p.example', service: 'http://127.0.0.1:18080' },
+        { hostname: 'p.example', service: 'unix:/run/codexia-ingress.sock' },
         { hostname: 'm.example', service: 'ssh://127.0.0.1:22' },
         { service: 'http_status:404' },
       ],

@@ -25,20 +25,18 @@ Environment=CODEXIA_DATABASE_USER=codexia
 Environment=CODEXIA_DATABASE_NAME=codexia
 Environment=CODEXIA_DATABASE_HOST=codexia-db
 Environment=CODEXIA_DATABASE_MIGRATE_ON_START=0
-Environment=CODEXIA_TRUST_PROXY=1
 Environment=CODEXIA_PROFILE=CODEXIA_BACKEND_PROFILE
-Environment=HOST=0.0.0.0
-Environment=PORT=3000
+Environment=CODEXIA_API_SOCKET=/run/codexia/api.sock
 Environment=CODEXIA_DATA_DIR=/data
 ReadOnly=true
 Tmpfs=/tmp:rw,nosuid,nodev,noexec,size=144m
 NoNewPrivileges=true
 DropCapability=all
-HealthCmd=node -e 'fetch("http://127.0.0.1:3000/health/ready").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
+HealthCmd=node -e 'require("node:http").get({socketPath:"/run/codexia/api.sock",path:"/health/ready"},r=>process.exit(r.statusCode===200?0:1)).on("error",()=>process.exit(1))'
 HealthInterval=30s
 # Startup intervals require a startup command. Reuse the exact /health/ready
 # probe so Notify=healthy is based on readiness, never an elapsed-time delay.
-HealthStartupCmd=node -e 'fetch("http://127.0.0.1:3000/health/ready").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
+HealthStartupCmd=node -e 'require("node:http").get({socketPath:"/run/codexia/api.sock",path:"/health/ready"},r=>process.exit(r.statusCode===200?0:1)).on("error",()=>process.exit(1))'
 HealthStartupInterval=500ms
 HealthStartupSuccess=1
 HealthTimeout=5s
@@ -46,7 +44,7 @@ HealthStartPeriod=60s
 HealthRetries=3
 # A successful systemctl start now proves the real API healthcheck passed.
 Notify=healthy
-PublishPort=127.0.0.1:18081:3000/tcp
+Volume=/var/lib/codexia-origin:/run/codexia:rw
 
 [Service]
 Restart=on-failure

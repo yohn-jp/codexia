@@ -86,11 +86,13 @@ assert.match(apiQuadlet, /Requires=codexia-db\.service/u);
 assert.match(apiQuadlet, /Network=codexia-data\.network/u);
 assert.match(apiQuadlet, /HealthCmd=.*\/health\/ready/u);
 assert.match(apiQuadlet, /Network=codexia\.network/u);
-assert.deepEqual(
-  apiQuadlet.match(/^PublishPort=.*$/gmu),
-  ['PublishPort=127.0.0.1:18081:3000/tcp'],
-  'the API must publish only its private loopback address',
-);
+assert.doesNotMatch(apiQuadlet, /^PublishPort=|CODEXIA_TRUST_PROXY/mu);
+assert.ok(apiQuadlet.includes('Volume=/var/lib/codexia-origin:/run/codexia:rw'));
+assert.ok(apiQuadlet.includes('Environment=CODEXIA_API_SOCKET=/run/codexia/api.sock'));
+assert.match(connectorUnit, /^SupplementaryGroups=codexia-ingress$/mu);
+assert.match(gateSocket, /^SocketGroup=codexia-ingress$/mu);
+assert.match(gateSocket, /^SocketMode=0660$/mu);
+assert.match(gateService, /^SupplementaryGroups=codexia-origin$/mu);
 const databaseImageLines = databaseQuadlet.match(/^[\t ]*Image[\t ]*=.*$/gmu) ?? [];
 assert.equal(databaseImageLines.length, 1, 'the database Quadlet must declare exactly one image');
 const databaseImage = /^Image=(\S+)$/u.exec(databaseImageLines[0])?.[1];
@@ -145,10 +147,10 @@ assert.match(
   /^ExecStart=\/usr\/bin\/cloudflared tunnel --no-autoupdate --metrics 127\.0\.0\.1:2000 run --token-file=%d\/cloudflared-token$/mu,
 );
 assert.doesNotMatch(connectorUnit, /^\w*=.*codexia-(?:api|db)/mu, 'the host connector must remain independent of application services');
-assert.deepEqual(gateSocket.match(/^Listen\w+=.*$/gmu), ['ListenStream=127.0.0.1:18080']);
+assert.deepEqual(gateSocket.match(/^Listen\w+=.*$/gmu), ['ListenStream=/run/codexia-ingress.sock']);
 assert.match(gateSocket, /^Service=codexia-api-gate\.service$/mu);
 assert.match(gateSocket, /^WantedBy=sockets\.target$/mu);
-assert.match(gateService, /^ExecStart=\S*systemd-socket-proxyd --connections-max=256 127\.0\.0\.1:18081$/mu);
+assert.match(gateService, /^ExecStart=\S*systemd-socket-proxyd --connections-max=256 \/var\/lib\/codexia-origin\/api\.sock$/mu);
 assert.doesNotMatch(gateService, /^(?:Requires|Wants)=.*codexia-(?:api\.service|db|cloudflared)/mu);
 assert.match(backendDockerfile, /--server-only/u);
 const identityProbes = JSON.parse(await read('deploy/cloudflare/identity-probes.json'));

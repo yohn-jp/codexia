@@ -1107,6 +1107,44 @@ describe('Codexia HTTP boundary', () => {
     }
   });
 
+  it('binds only the private publication socket and uses the configured HTTPS origin for OAuth admission', async t => {
+    const directory = await mkdtemp(resolve(tmpdir(), 'codexia-origin-'));
+    tempDirs.push(directory);
+    const socketPath = resolve(directory, 'api.sock');
+    const store = makeStore();
+    const settings = {
+      ...testClientSettings('project-1', signedRequests.introspectAccessToken),
+      store,
+      hostDatabase: await testHostDatabase(),
+      persistence: admissionPersistence(store),
+    };
+    const saved = { ...process.env };
+    const origin = new URL(TEST_ISSUER).origin;
+    process.env.CODEXIA_PUBLIC_ORIGIN = origin;
+    process.env.CODEXIA_API_SOCKET = socketPath;
+    try {
+      const server = await start(settings);
+      t.after(() => new Promise<void>(done => server.close(() => done())));
+      assert.equal(server.address(), socketPath);
+      await assert.rejects(start(settings), /already in use/u);
+      const get = (host: string, headers: Record<string, string> = {}) =>
+        new Promise<number>((resolveStatus, reject) => {
+          httpGet({ socketPath, path: '/api/session', headers: { Host: host, ...headers } }, response => {
+            response.resume();
+            resolveStatus(response.statusCode ?? 0);
+          }).on('error', reject);
+        });
+      assert.equal(await get('wrong.example', signedRequests.ownerHeaders()), 403);
+      assert.equal(await get(new URL(origin).host, { Origin: origin, 'X-Forwarded-Proto': 'http' }), 401);
+      assert.equal(await get(new URL(origin).host, signedRequests.ownerHeaders()), 200);
+    } finally {
+      for (const key of ['CODEXIA_PUBLIC_ORIGIN', 'CODEXIA_API_SOCKET']) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
   it('releases an API-owned pool when the listener cannot bind', async t => {
     const listener = createHttpServer();
     await new Promise<void>((resolveListen, reject) => {

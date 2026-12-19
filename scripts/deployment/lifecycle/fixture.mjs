@@ -186,14 +186,30 @@ async function runDeploy(
 
 async function observeRuntime(key, role) {
   assert.equal((await rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status'])).stdout.trim(), 'open');
-  await run('curl', ['--noproxy', '*', '--fail', '--silent', '--show-error', '--max-time', '3', 'http://127.0.0.1:18080/health/ready']);
+  await run('sudo', [
+    '-u',
+    'nobody',
+    '-g',
+    'codexia-ingress',
+    'curl',
+    '--noproxy',
+    '*',
+    '--fail',
+    '--silent',
+    '--show-error',
+    '--max-time',
+    '3',
+    '--unix-socket',
+    '/run/codexia-ingress.sock',
+    'http://localhost/health/ready',
+  ]);
   await management.assertContinues();
   await podman([
     'exec',
     'codexia-api',
     'node',
     '-e',
-    'fetch("http://127.0.0.1:3000/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))',
+    'require("node:http").get({socketPath:"/run/codexia/api.sock",path:"/health/ready"},r=>process.exit(r.statusCode===200?0:1)).on("error",()=>process.exit(1))',
   ]);
   const observe = join(repoRoot, 'scripts/deployment/lifecycle/observe-runtime.mjs');
   const record = join(repoRoot, 'scripts/deployment/lifecycle/record-runtime-continuity.mjs');

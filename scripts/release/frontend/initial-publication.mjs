@@ -31,7 +31,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const hexId = /^[a-f0-9]{32}$/u;
 const workerIdPattern = /^[a-zA-Z0-9_-]{1,128}$/u;
 const api = 'https://api.cloudflare.com/client/v4';
-const publicationService = 'http://127.0.0.1:18080';
+const publicationService = 'unix:/run/codexia-ingress.sock';
 const managementService = 'ssh://127.0.0.1:22';
 const serviceTokenTag = 'codexia-scope';
 // 初回アップロードで使う拡張子別のContent-Type（認定済みFrontend archiveの静的資産）。未登録の拡張子は下で application/null とする。
