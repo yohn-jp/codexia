@@ -20,7 +20,7 @@ import {
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { backendExpectedByHost, planFromObservations } from '../preflight/observe.mjs';
-import { createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
+import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import {
@@ -75,6 +75,7 @@ const optionSpec = {
   'allow-rotate': { type: 'string', multiple: true },
   'allow-delete': { type: 'string', multiple: true },
   'non-interactive': { type: 'boolean' },
+  'auto-approve': { type: 'boolean' },
   'enable-public-protocol': { type: 'boolean' },
   'diagnostics-file': { type: 'string' },
   'window-minutes': { type: 'string' },
@@ -100,6 +101,7 @@ R5のOwner登録開始: 対話でage公開鍵を入力、または --owner-age-r
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
+自動承認: --auto-approve（確認入力を省略し、承認内容をログに残す。--allow-* と所有権ガードは有効。public-protocol と R5（Owner登録・初回有効化）は手動のまま）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
 対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
 個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
@@ -292,7 +294,9 @@ export async function buildDeps(
   const terminal = { input: stdin, output: stdout, signal: lifecycle.signal, onInterrupt: () => lifecycle.requestStop() };
   const approve = nonInteractive
     ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice })
-    : seam.createTerminalApprover(terminal);
+    : values['auto-approve']
+      ? createAutoApprover(seam.createTerminalApprover(terminal), { notice: ui.notice })
+      : seam.createTerminalApprover(terminal);
   const selectCandidate = nonInteractive ? null : seam.createTerminalSelector(terminal);
   const presentation = createTerminalPresentation(terminal);
   const onDeviceCode = presentation.device;
