@@ -27,3 +27,5 @@ allowBuilds:
 # Transformers uses sharp transitively; keep the native dependency on a patched release.
 overrides:
   "@huggingface/transformers>sharp": 0.35.6
+minimumReleaseAgeExclude:
+  - ws@8.23.4

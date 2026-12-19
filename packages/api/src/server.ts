@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createServer as createHttpServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer as createHttpServer, type IncomingMessage, type Server, STATUS_CODES } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
@@ -16,6 +16,7 @@ import {
 } from '@codexia/persistence-postgres';
 import Fastify, { type FastifyInstance, type HTTPMethods } from 'fastify';
 import type { Pool } from 'pg';
+import { WebSocketServer } from 'ws';
 import { resolveBetterAuthOidcSettings } from './auth-mode.js';
 import { verifyAuthSchema } from './auth-schema.js';
 import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } from './backup-console-routes.js';
@@ -25,6 +26,7 @@ import { type EventStreamClock, EventStreams } from './event-streams.js';
 import { httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
+import { LocalInferenceBridges, MAX_LOCAL_INFERENCE_FRAME_BYTES } from './local-inference-bridge.js';
 import { type OAuthMcpOptions, parseOAuthMcpProjectAssignments } from './oauth-mcp.js';
 import type { OAuthOwnerOptions } from './oauth-owner.js';
 import { RecentActivityStore } from './recent-activity-store.js';
@@ -204,16 +206,17 @@ function createApiServer(
   const access = createProjectAccess(options.store, options.persistence);
   const { freshReader } = access;
   const lifecycle = createServerLifecycle();
-  const { admit, checkOrigin, checkPathParams, routeContexts, oauthMcpMetadata, oauthMcpMetadataUrl } = createRequestAdmission({
-    betterAuth: options.betterAuth,
-    oauthOwner: options.oauthOwner,
-    oauthMcp: options.oauthMcp,
-    corsAllowedOrigins: options.corsAllowedOrigins,
-    trustProxy,
-    access,
-    requestScopes,
-    lifecycle,
-  });
+  const { admit, checkRequestTarget, checkOrigin, checkPathParams, routeContexts, oauthMcpMetadata, oauthMcpMetadataUrl } =
+    createRequestAdmission({
+      betterAuth: options.betterAuth,
+      oauthOwner: options.oauthOwner,
+      oauthMcp: options.oauthMcp,
+      corsAllowedOrigins: options.corsAllowedOrigins,
+      trustProxy,
+      access,
+      requestScopes,
+      lifecycle,
+    });
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'app/dist');
   if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
   const jobHistory = history ?? new JobHistoryStore(options.hostDatabase);
@@ -222,10 +225,12 @@ function createApiServer(
   const activeDomainJobIds = new Set<string>();
   const projectEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
   const jobEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
+  const localInferenceBridges = new LocalInferenceBridges();
   const unsubscribeCredentialRevocations =
     options.betterAuth?.subscribeCredentialRevocations?.(revocation => {
       projectEventStreams.revokeCredential(revocation);
       jobEventStreams.revokeCredential(revocation);
+      if (revocation.kind === 'session') localInferenceBridges.revokeSession(revocation.sessionId);
     }) ?? (() => {});
   const capabilityProviders = options.runtimeOptions?.capabilityProviders ?? {};
   const hostCapabilities = options.runtimeOptions?.hostCapabilities ?? Object.keys(capabilityProviders);
@@ -330,6 +335,7 @@ function createApiServer(
   });
   app.addHook('onClose', async () => {
     try {
+      localInferenceBridges.close();
       if (!lifecycle.closed) await shutdownRuntime();
     } finally {
       await closeOwnedResources();
@@ -446,7 +452,13 @@ function createApiServer(
   handlers.auth_methods_get = requiredHandler('betterAuthWeb');
   handlers.api_browser_version_get = requiredHandler('api_version_get');
 
-  const invokeContribution = createContributionInvoker({ runtime, actionHost, access, trustProxy });
+  const invokeContribution = createContributionInvoker({
+    runtime,
+    actionHost,
+    access,
+    localInferenceForProject: projectId => localInferenceBridges.forProject(projectId),
+    trustProxy,
+  });
   const moduleHttpRoutes = deriveModuleHttpRoutes(runtime.httpRegistrationManifests());
   const contractByRoute = new Map(httpContract.routes.map(route => [`${route.method} ${route.url}`, route]));
   const standaloneMcp = invokeContribution(
@@ -579,11 +591,63 @@ function createApiServer(
     }
     void ready.then(() => app.routing(request, response)).catch((error: unknown) => sendError(response, error));
   });
+  const auth = options.betterAuth;
+  const sockets = new WebSocketServer({
+    noServer: true,
+    clientTracking: false,
+    maxPayload: MAX_LOCAL_INFERENCE_FRAME_BYTES,
+    perMessageDeflate: false,
+  });
+  server.on('upgrade', (request, socket, head) => {
+    const reject = (status: number) => {
+      if (!socket.destroyed)
+        socket.end(
+          `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n`,
+        );
+    };
+    const onError = () => socket.destroy();
+    socket.on('error', onError);
+    void ready
+      .then(async () => {
+        const match = /^\/api\/projects\/([^/?#]+)\/local-inference$/u.exec(request.url ?? '');
+        if (!match) return reject(404);
+        if (request.headers.authorization !== undefined || !sameOrigin(request, trustProxy)) return reject(403);
+        let projectId: string;
+        try {
+          checkRequestTarget(request, true);
+          projectId = decodeURIComponent(match[1]);
+          checkPathParams({ projectId });
+        } catch {
+          return reject(400);
+        }
+        if (lifecycle.shuttingDown) return reject(503);
+        const headers = auth.toHeaders(request.headers);
+        const admitOwner = () => auth.admitOwnerSession(headers, { write: false, fresh: false });
+        const session = await admitOwner();
+        if (session.status !== 200) return reject(session.status);
+        if (!Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) return reject(401);
+        const enabled = (id: string) => ['enabled-idle', 'active'].includes(runtime.status(id).availability);
+        if (!enabled('mcp') || !enabled('assistant') || !(await access.findAuthorizedProject(projectId))) return reject(404);
+        if (socket.destroyed || lifecycle.shuttingDown) return reject(503);
+        // ws validates the handshake synchronously. Invalid handshakes never reserve a project.
+        if (localInferenceBridges.hasProject(projectId)) return reject(409);
+        if (localInferenceBridges.full) return reject(503);
+        socket.off('error', onError);
+        sockets.handleUpgrade(request, socket, head, ws => {
+          localInferenceBridges.attach(projectId, session, ws, async () => {
+            const current = await admitOwner();
+            return current.status === 200 ? current : undefined;
+          });
+        });
+      })
+      .catch(() => reject(503));
+  });
   installDrainingClose(server, {
     app,
     lifecycle,
     requestScopes,
     streams: { project: projectEventStreams, job: jobEventStreams },
+    localInference: localInferenceBridges,
     shutdownRuntime,
   });
   Object.defineProperty(server, 'codexia', { value: { fastify: app, runtime, profile }, enumerable: false });

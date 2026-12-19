@@ -1,3 +1,4 @@
+import type { LocalInference } from '@codexia/contracts';
 import type { FastifyHttpContributionRoute } from '../../http-contributions.js';
 import type { ActionHostFactory } from '../action-host.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
@@ -10,6 +11,7 @@ export interface ContributionHandlerDependencies {
   runtime: RuntimeHttpHost;
   actionHost: ActionHostFactory;
   access: Pick<ProjectAccess, 'findAuthorizedProject' | 'freshReader'>;
+  localInferenceForProject?: (projectId: string) => LocalInference | undefined;
   trustProxy: boolean;
 }
 
@@ -19,7 +21,7 @@ export type ContributionInvoker = (
 ) => Handler;
 
 export function createContributionInvoker(deps: ContributionHandlerDependencies): ContributionInvoker {
-  const { runtime, actionHost, trustProxy } = deps;
+  const { runtime, actionHost, localInferenceForProject, trustProxy } = deps;
   const { findAuthorizedProject, freshReader } = deps.access;
   return (
     contribution: Pick<FastifyHttpContributionRoute, 'moduleId' | 'contributionId' | 'effect' | 'access' | 'relativePath'>,
@@ -31,6 +33,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       response,
       params,
       projectId,
+      isAuthor,
       admittedMcpClient,
       isBearer,
       requireMcpEffect,
@@ -103,11 +106,21 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,
       );
+      const canUseLocalInference =
+        mcpStreamableRoute && moduleId === 'mcp' && (isAuthor || mcpAllowedEffects?.includes('compute') === true);
+      const projectLocalInference = canUseLocalInference ? localInferenceForProject?.(projectId) : undefined;
+      const localInference = projectLocalInference
+        ? (input: Parameters<LocalInference>[0], inferenceSignal: AbortSignal, onProgress?: (characters: number) => void) => {
+            if (admittedMcpClient) requireMcpEffect('compute');
+            return projectLocalInference(input, inferenceSignal, onProgress);
+          }
+        : undefined;
       const result = await runtime.invokeHttp(
         moduleId,
         contributionId,
         createWebRequest(request, parsedBody, signal, trustProxy, relativePath),
         host,
+        localInference,
       );
       if (domainJobId) response.setHeader('X-Codexia-Job-Id', domainJobId);
       reply.hijack();

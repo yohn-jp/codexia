@@ -274,5 +274,5 @@ export function createRequestAdmission(dependencies: {
   };
   const routeContexts = new WeakMap<FastifyRequest, Admission>();
 
-  return { admit, checkOrigin, checkPathParams, routeContexts, oauthMcpMetadata, oauthMcpMetadataUrl };
+  return { admit, checkRequestTarget, checkOrigin, checkPathParams, routeContexts, oauthMcpMetadata, oauthMcpMetadataUrl };
 }

@@ -51,6 +51,7 @@
     "jose": "6.3.1",
     "jsonc-parser": "3.3.1",
     "pg": "8.23.1",
+    "ws": "8.23.4",
     "zod": "catalog:production"
   },
   "files": [
@@ -58,8 +59,9 @@
   ],
   "devDependencies": {
     "@codexia/http-contract": "workspace:*",
+    "@codexia/module-mcp": "workspace:*",
     "@fastify/fast-json-stringify-compiler": "5.2.0",
     "@types/pg": "8.23.1",
-    "@codexia/module-mcp": "workspace:*"
+    "@types/ws": "8.18.2"
   }
 }
