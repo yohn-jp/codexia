@@ -21,7 +21,13 @@ import type { StylometricProfile } from '@codexia/module-diagnostics';
 import { removeDialogueBrackets } from '@codexia/module-diagnostics';
 import type { MorphologyAnalysis, Token } from '@codexia/module-nlp';
 import { NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_TOKENIZER_CAPABILITY, type NlpTokenizerCapability } from '@codexia/module-nlp';
-import { defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
+import {
+  defineModuleAction,
+  moduleActionInputError,
+  parseRecord,
+  validateModuleActionInput,
+  withModuleCapability,
+} from '@codexia/module-runtime/module-actions';
 import type { StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
 import type { SpeakerPipelineInput, SpeakerPipelineResult } from './algorithms/pipeline.js';
@@ -152,7 +158,7 @@ function defineSpeakerAction(
       };
       if (context.signal.aborted)
         throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
-      const input = parseRecord(inputSchema.parse(value));
+      const input = validateModuleActionInput(() => parseRecord(inputSchema.parse(value)));
       const data = await handler(input, scopedContext);
       if (context.signal.aborted)
         throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
@@ -917,7 +923,8 @@ async function speakerRetrainAction(
   const goldScenes = scenes.filter(scene => correctionsFromScene(scene.scene.raw.speakerOverrides).length > 0);
   const holdoutIds = input.holdoutSceneIds ?? (await deterministicHoldoutIds(goldScenes));
   const knownGoldIds = new Set(goldScenes.map(scene => scene.scene.id));
-  if (holdoutIds.some(id => !knownGoldIds.has(id))) throw new TypeError('Every holdout scene must contain canonical speaker overrides');
+  if (holdoutIds.some(id => !knownGoldIds.has(id)))
+    throw moduleActionInputError('Every holdout scene must contain canonical speaker overrides');
   const holdoutSet = new Set(holdoutIds);
   const trainingScenes = goldScenes.filter(scene => !holdoutSet.has(scene.scene.id));
   const holdoutScenes = goldScenes.filter(scene => holdoutSet.has(scene.scene.id));

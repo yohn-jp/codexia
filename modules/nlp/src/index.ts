@@ -11,7 +11,7 @@ import type {
   WorkerService,
 } from '@codexia/contracts';
 import { NLP_FEATURE_SETTINGS_KEY, parseNlpFeatureSettings } from '@codexia/contracts';
-import { defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
+import { defineModuleAction, moduleActionInputError, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import { aggregateCandidateTerms, type CandidateEntityInput, collectEntityTexts } from './candidateDiscovery.js';
 import { readCanonicalSnapshotEntities } from './canonicalSnapshot.js';
@@ -420,7 +420,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         if (existingIndex >= 0)
           groups[existingIndex] = { ...groups[existingIndex], words: [...new Set([...groups[existingIndex].words, ...input.words])] };
         else {
-          if (input.words.length < 2) throw new TypeError('synonym groups require at least two distinct non-empty words');
+          if (input.words.length < 2) throw moduleActionInputError('synonym groups require at least two distinct non-empty words');
           groups.push({ words: input.words, ...(input.context ? { context: input.context } : {}) });
         }
         const content = YAML.stringify({ ...current, groups });

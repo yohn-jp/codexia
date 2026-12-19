@@ -15,7 +15,7 @@ import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { isStructuredNotes, type NotesBlock } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { splitIntoSentenceOffsets, splitIntoSentences } from '@codexia/module-nlp';
-import { defineModuleAction, parseRecord } from '@codexia/module-runtime/module-actions';
+import { defineModuleAction, moduleActionInputError, parseRecord, validateModuleActionInput } from '@codexia/module-runtime/module-actions';
 import { readStorySnapshot, type StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
 import { z } from 'zod';
@@ -323,7 +323,10 @@ function defineAssistantAction(
     parse,
     async (value, context) => {
       if (context.signal.aborted) throw context.signal.reason ?? codeError('action_cancelled', 'Assistant action was cancelled');
-      const result = await handler(parseRecord(parse(value)), context);
+      const result = await handler(
+        validateModuleActionInput(() => parseRecord(parse(value))),
+        context,
+      );
       if (context.signal.aborted) throw context.signal.reason ?? codeError('action_cancelled', 'Assistant action was cancelled');
       return { ok: true, snapshot: context.reader.snapshot, data: parseRecord(result, 'action output') };
     },
@@ -342,18 +345,18 @@ function revisionList(files: readonly StoryFile[], extra: FileRevision[] = []): 
 }
 
 function parseSharedContextRequest(value: unknown) {
-  const raw = parseRecord(value, 'shared context request');
+  const raw = parseRecord(value, 'shared context request', 'invalid_input');
   const sceneId = parseString(raw.sceneId, 'sceneId', 256);
   const scope = raw.scope;
-  if (scope !== 'author' && scope !== 'character' && scope !== 'reader') throw new TypeError('Invalid context scope');
+  if (scope !== 'author' && scope !== 'character' && scope !== 'reader') throw moduleActionInputError('Invalid context scope');
   const characterId = scope === 'character' ? parseString(raw.characterId, 'characterId', 256) : undefined;
   const purpose = raw.purpose;
   if (purpose !== 'setting-qa' && purpose !== 'continuation-options' && purpose !== 'first-read-reaction')
-    throw new TypeError('Invalid context purpose');
+    throw moduleActionInputError('Invalid context purpose');
   const question = parseString(raw.question, 'question', 4000);
   const maxTokens = raw.maxTokens ?? 4096;
   if (typeof maxTokens !== 'number' || !Number.isSafeInteger(maxTokens) || maxTokens < 512 || maxTokens > 32768)
-    throw new TypeError('Invalid token budget');
+    throw moduleActionInputError('Invalid token budget');
   return { sceneId, scope, ...(characterId ? { characterId } : {}), purpose, question, maxTokens };
 }
 async function sharedContextPrompt(input: RecordValue, context: ModuleActionContext) {
@@ -489,7 +492,7 @@ function sceneContext(
   sceneId: string,
 ): { scene: StoryEntity; manuscript: StoryFile; body: string; bodyOffset: number } {
   const scene = entity(snapshot, sceneId);
-  if (scene.type !== 'scene') throw new TypeError(`${sceneId} is not a scene`);
+  if (scene.type !== 'scene') throw moduleActionInputError(`${sceneId} is not a scene`);
   const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   if (!manuscriptPath) throw codeError('assistant_source_missing', `Scene ${sceneId} has no manuscript reference`);
   assertProjectPath(manuscriptPath);
@@ -503,7 +506,7 @@ function chapterScenes(
   chapterId: string,
 ): { chapter: StoryEntity; scenes: Array<ReturnType<typeof sceneContext>> } {
   const chapter = entity(snapshot, chapterId);
-  if (chapter.type !== 'chapter') throw new TypeError(`${chapterId} is not a chapter`);
+  if (chapter.type !== 'chapter') throw moduleActionInputError(`${chapterId} is not a chapter`);
   const prefix = chapter.filePath.replace(/\/chapter\.ya?ml$/i, '/scenes/');
   const scenes = [...snapshot.entities.values()]
     .filter(candidate => candidate.type === 'scene' && candidate.filePath.startsWith(prefix))
@@ -1255,7 +1258,7 @@ async function buildDialogueTurnPrompt(context: ModuleActionContext, input: Dial
 async function buildReaderReactionContext(context: ModuleActionContext, chapterId: string) {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const target = entity(story, chapterId);
-  if (target.type !== 'chapter') throw new TypeError(`${chapterId} is not a chapter`);
+  if (target.type !== 'chapter') throw moduleActionInputError(`${chapterId} is not a chapter`);
   const chapters = [...story.entities.values()]
     .filter(item => item.type === 'chapter')
     .sort((left, right) => {
@@ -1457,7 +1460,7 @@ async function previewQaPrompt(context: ModuleActionContext, sceneId?: string) {
 async function previewAspectPrompt(context: ModuleActionContext, input: { chapterId: string; aspects: AspectId[] }) {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const chapter = entity(story, input.chapterId);
-  if (chapter.type !== 'chapter') throw new TypeError(`${input.chapterId} is not a chapter`);
+  if (chapter.type !== 'chapter') throw moduleActionInputError(`${input.chapterId} is not a chapter`);
   const labels: Record<AspectId, string> = { tempo: 'テンポ', 'pov-shift': '視点の揺れ', 'over-explain': '説明過多' };
   const template = await renderPromptTemplate('aspectReview', {
     chapterId: input.chapterId,
@@ -1549,13 +1552,13 @@ export function createAssistantActions(): ModuleAction[] {
     }),
     defineAssistantAction('assistant.dialogue.turn.preview', 'read', parseDialogueTurnInput, async (input, context) => {
       const parsed = input as unknown as ReturnType<typeof parseDialogueTurnInput>;
-      if (!parsed.speakerEntityId) throw new TypeError('speakerEntityId is required for single-line prompt preview');
+      if (!parsed.speakerEntityId) throw moduleActionInputError('speakerEntityId is required for single-line prompt preview');
       const prepared = await buildDialogueTurnPrompt(context, parsed);
       return { prompt: prepared.prompt };
     }),
     defineAssistantAction('assistant.dialogue.turns.preview', 'read', parseDialogueTurnInput, async (input, context) => {
       const parsed = input as unknown as ReturnType<typeof parseDialogueTurnInput>;
-      if (parsed.lineCount === undefined) throw new TypeError('lineCount is required for bulk prompt preview');
+      if (parsed.lineCount === undefined) throw moduleActionInputError('lineCount is required for bulk prompt preview');
       const prepared = await buildDialogueTurnPrompt(context, parsed);
       return { prompt: prepared.prompt };
     }),

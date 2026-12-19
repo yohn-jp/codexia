@@ -11,7 +11,7 @@ import {
   type SnapshotReader,
   snapshotKey,
 } from '@codexia/contracts';
-import { defineModuleAction, parseRecord } from '@codexia/module-runtime/module-actions';
+import { defineModuleAction, moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
 import { SnapshotIndexCache } from './index-cache.js';
 import { combineTerms, nativeTerms, searchableTerms } from './native-terms.js';
 import { type SearchMode, searchDocuments, searchTerms } from './search-ranking.js';
@@ -290,7 +290,7 @@ export function createSearchActions(
       if (!paths.has(input.targetPath))
         throw Object.assign(new Error('Term target is not an available document in this snapshot'), { code: 'term_target_unavailable' });
       const { registry, revision } = await readRegistry(context.reader);
-      if (input.id?.startsWith('knowledge-')) throw new TypeError('Knowledge aliases are managed in the Knowledge inspector');
+      if (input.id?.startsWith('knowledge-')) throw moduleActionInputError('Knowledge aliases are managed in the Knowledge inspector');
       const id =
         input.id ??
         registry.terms.find(term => normalizeTerm(term.canonical) === normalizeTerm(input.canonical))?.id ??
@@ -359,11 +359,11 @@ export function createSearchActions(
         const { registry, revision } = await readRegistry(context.reader);
         const native = await nativeTerms(context.reader, registry);
         if (!native.revision || native.nodeTruncated || !native.terms.some(term => term.knowledgeId === input.knowledgeId))
-          throw new TypeError('Confirmed Knowledge unavailable');
+          throw moduleActionInputError('Confirmed Knowledge unavailable');
         if (!(await indexes.documentPaths(context.reader, context.signal)).has(input.targetPath))
-          throw new TypeError('Target document unavailable');
+          throw moduleActionInputError('Target document unavailable');
         const target = await context.reader.read(input.targetPath);
-        if (!target) throw new TypeError('Target document unavailable');
+        if (!target) throw moduleActionInputError('Target document unavailable');
         const next = parseTermRegistry({
           ...registry,
           knowledgeReferences: [...(registry.knowledgeReferences ?? []).filter(ref => ref.knowledgeId !== input.knowledgeId), input],

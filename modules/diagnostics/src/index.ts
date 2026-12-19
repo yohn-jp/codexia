@@ -28,7 +28,7 @@ import {
   parseSynonymGroups,
   readCanonicalSnapshotEntities,
 } from '@codexia/module-nlp';
-import { defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
+import { defineModuleAction, moduleActionInputError, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import {
   addSynonymDiagnosticIssues,
@@ -411,7 +411,7 @@ async function runDiagnosticsWorker<T>(
 ): Promise<T> {
   const encoded = JSON.stringify(input);
   if (encoded === undefined || Buffer.byteLength(encoded, 'utf8') > MAX_JOB_INPUT_BYTES)
-    throw new TypeError(`Diagnostics worker input exceeds ${MAX_JOB_INPUT_BYTES} UTF-8 bytes`);
+    throw moduleActionInputError(`Diagnostics worker input exceeds ${MAX_JOB_INPUT_BYTES} UTF-8 bytes`);
   const worker: WorkerService = await moduleContext.createWorkerService();
   try {
     const request = makeRequest(context, task, input, DIAGNOSTICS_ENGINE_ID, DIAGNOSTICS_ENGINE_VERSION, DIAGNOSTICS_MODULE_VERSION);
@@ -900,7 +900,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       if (!linkedScene) {
         throw Object.assign(new Error('Lint-fix path is not the manuscript body of a canonical scene'), { code: 'invalid_path' });
       }
-      if (file.content.length > MAX_TEXT_LENGTH + 100_000) throw new TypeError('Manuscript exceeds the lint size limit');
+      if (file.content.length > MAX_TEXT_LENGTH + 100_000) throw moduleActionInputError('Manuscript exceeds the lint size limit');
       const config = await loadLintRulesConfig(context.reader);
       const { prefix, body } = splitManuscriptMarkdown(file.content);
       const { warnings, transformed } = await runDiagnosticsWorker<{ warnings: LintWarning[]; transformed: string }>(

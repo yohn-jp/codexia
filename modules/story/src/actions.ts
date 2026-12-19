@@ -14,7 +14,13 @@ import {
 } from '@codexia/contracts';
 import { assertStoryNotes, collectNotesPlainTexts } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
-import { defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
+import {
+  defineModuleAction,
+  moduleActionInputError,
+  parseRecord,
+  validateModuleActionInput,
+  withModuleCapability,
+} from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import { buildReaderModel } from './actions/reader-model.js';
 import {
@@ -198,7 +204,7 @@ function defineStoryAction(
     inputSchema,
     async (value, context) => {
       if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
-      const input = inputSchema.parse(value) as ObjectValue;
+      const input = validateModuleActionInput(() => inputSchema.parse(value)) as ObjectValue;
       const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
       const actionContext: ModuleActionContext = {
         ...context,
@@ -289,15 +295,15 @@ function stateProposalFile(rows: readonly StoredStateProposal[]): string {
 }
 
 function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash: string): StateProposal {
-  const raw = parseRecord(input.event, 'event');
+  const raw = parseRecord(input.event, 'event', 'invalid_input');
   const kind = raw.kind;
   if (!['location', 'acquaintance', 'ownership', 'knowledge', 'attribute'].includes(String(kind)))
-    throw new TypeError('event.kind is invalid');
+    throw moduleActionInputError('event.kind is invalid');
   const subject = stringValue(raw.subject, 'event.subject');
   const object = raw.object === null ? null : stringValue(raw.object, 'event.object');
   const payload = isRecord(raw.payload) ? raw.payload : {};
   if (payload.layer !== undefined && !['objective', 'character-belief', 'reader-knowledge'].includes(String(payload.layer)))
-    throw new TypeError('Invalid state layer');
+    throw moduleActionInputError('Invalid state layer');
   if (
     kind === 'attribute' &&
     (typeof payload.predicate !== 'string' ||
@@ -306,7 +312,7 @@ function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash
       !payload.value.trim() ||
       object !== null)
   )
-    throw new TypeError('Attribute events require a supported predicate, value and null object');
+    throw moduleActionInputError('Attribute events require a supported predicate, value and null object');
   const now = new Date().toISOString();
   const event = {
     sceneId: scene.id,
@@ -340,13 +346,14 @@ function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash
 function validateEventReferences(event: Record<string, unknown>, story: LoadedStorySnapshot): void {
   const subject = typeof event.subject === 'string' ? story.entities.get(event.subject) : undefined;
   const object = typeof event.object === 'string' ? story.entities.get(event.object) : undefined;
-  if (!subject) throw new TypeError('State event subject must reference an existing entity');
-  if (typeof event.object === 'string' && !object) throw new TypeError('State event object must reference an existing entity');
-  if (event.kind === 'location' && subject.type !== 'character') throw new TypeError('Location state subject must be a character');
-  if (event.kind === 'location' && object?.type !== 'location') throw new TypeError('Location state object must be a location');
-  if (event.kind === 'ownership' && subject.type !== 'item') throw new TypeError('Ownership state subject must be an item');
-  if (event.kind === 'attribute' && subject.type !== 'character') throw new TypeError('Attribute state subject must be a character');
-  if (event.kind === 'knowledge' && subject.type !== 'character') throw new TypeError('Knowledge subject must be a character');
+  if (!subject) throw moduleActionInputError('State event subject must reference an existing entity');
+  if (typeof event.object === 'string' && !object) throw moduleActionInputError('State event object must reference an existing entity');
+  if (event.kind === 'location' && subject.type !== 'character') throw moduleActionInputError('Location state subject must be a character');
+  if (event.kind === 'location' && object?.type !== 'location') throw moduleActionInputError('Location state object must be a location');
+  if (event.kind === 'ownership' && subject.type !== 'item') throw moduleActionInputError('Ownership state subject must be an item');
+  if (event.kind === 'attribute' && subject.type !== 'character')
+    throw moduleActionInputError('Attribute state subject must be a character');
+  if (event.kind === 'knowledge' && subject.type !== 'character') throw moduleActionInputError('Knowledge subject must be a character');
 }
 
 function scenarioSaveIdentity(projectId: string, operationId: string): { scenarioId: string; proposalId: string } {
@@ -377,7 +384,7 @@ function entityWithRevision(
 }
 
 function pathForEntity(type: StoryEntityType, id: string, raw: ObjectValue): string {
-  if (!SAFE_ID.test(id)) throw new TypeError('`id` must contain only letters, numbers, hyphens, and underscores');
+  if (!SAFE_ID.test(id)) throw moduleActionInputError('`id` must contain only letters, numbers, hyphens, and underscores');
   if (type === 'character') return `bible/characters/${id}/profile.yaml`;
   const flat: Partial<Record<StoryEntityType, string>> = {
     location: 'bible/locations',
@@ -393,17 +400,17 @@ function pathForEntity(type: StoryEntityType, id: string, raw: ObjectValue): str
   if (type === 'volume') return `plot/volumes/${id}/volume.yaml`;
   if (type === 'chapter') {
     const volume = stringValue(raw.volume, 'volume');
-    if (!SAFE_ID.test(volume)) throw new TypeError('`volume` must contain only letters, numbers, hyphens, and underscores');
+    if (!SAFE_ID.test(volume)) throw moduleActionInputError('`volume` must contain only letters, numbers, hyphens, and underscores');
     return `plot/volumes/${volume}/chapters/${id}/chapter.yaml`;
   }
   if (type === 'scene') {
     const volume = stringValue(raw.volume, 'volume');
     const chapter = stringValue(raw.chapter, 'chapter');
     if (!SAFE_ID.test(volume) || !SAFE_ID.test(chapter))
-      throw new TypeError('Scene volume and chapter IDs must contain only letters, numbers, hyphens, and underscores');
+      throw moduleActionInputError('Scene volume and chapter IDs must contain only letters, numbers, hyphens, and underscores');
     return `plot/volumes/${volume}/chapters/${chapter}/scenes/${id}.yaml`;
   }
-  throw new TypeError(`Cannot create entities of type "${type}"`);
+  throw moduleActionInputError(`Cannot create entities of type "${type}"`);
 }
 
 function allocateEntityId(type: StoryEntityType, entities: ReadonlyMap<string, StoryEntity>, hint?: string): string {
@@ -431,13 +438,13 @@ function sanitizeScalar(value: unknown): unknown {
 function validateReferences(raw: ObjectValue, story: LoadedStorySnapshot, omitId?: string): void {
   const requireEntity = (id: unknown, label: string) => {
     if (typeof id !== 'string' || !story.entities.has(id) || id === omitId)
-      throw new TypeError(`${label} must reference an existing entity`);
+      throw moduleActionInputError(`${label} must reference an existing entity`);
     if (story.duplicateIds.has(id))
       throw Object.assign(new Error(`${label} references an ambiguous duplicate entity ID`), { code: 'operation_precondition_conflict' });
   };
   const requireType = (id: unknown, type: StoryEntityType, label: string) => {
     requireEntity(id, label);
-    if (story.entities.get(id as string)?.type !== type) throw new TypeError(`${label} must reference a ${type}`);
+    if (story.entities.get(id as string)?.type !== type) throw moduleActionInputError(`${label} must reference a ${type}`);
   };
   for (const id of referencedEntityIds(raw)) requireEntity(id, 'Story reference');
   if (raw.volume !== undefined && raw.volume !== null) requireType(raw.volume, 'volume', 'volume');
@@ -450,7 +457,7 @@ function validateReferences(raw: ObjectValue, story: LoadedStorySnapshot, omitId
 function validateNewRelationDirections(before: unknown, after: unknown, from: StoryEntity, story: LoadedStorySnapshot): void {
   const invalid = invalidNewRelationKind(before, after, from, story.entities);
   if (invalid !== null) {
-    throw new TypeError(`The ${invalid} thread relation must point between a scene and a thread in the supported direction`);
+    throw moduleActionInputError(`The ${invalid} thread relation must point between a scene and a thread in the supported direction`);
   }
 }
 
@@ -507,15 +514,16 @@ async function prepareEntityUpdate(input: {
   effect?: 'structure' | 'metadata';
 }): Promise<{ entity: StoryEntity; raw: ObjectValue; content: string; path: string; revision: string; reads: FileRevision[] }> {
   const entity = input.story.entities.get(input.id);
-  if (!entity) throw new TypeError(`Entity not found: ${input.id}`);
-  if (typeof input.patch.type === 'string' && input.patch.type !== entity.type) throw new TypeError("Cannot change an entity's `type`");
+  if (!entity) throw moduleActionInputError(`Entity not found: ${input.id}`);
+  if (typeof input.patch.type === 'string' && input.patch.type !== entity.type)
+    throw moduleActionInputError("Cannot change an entity's `type`");
   const patch = { ...input.patch };
   if (patch['links[+]'] !== undefined) {
     if (patch.relations !== undefined || !isRecord(patch['links[+]']))
-      throw new TypeError('`links[+]` requires one link object without `relations`');
+      throw moduleActionInputError('`links[+]` requires one link object without `relations`');
     const link = patch['links[+]'] as ObjectValue;
     const target = link.to ?? link.target;
-    if (typeof target !== 'string' || !input.story.entities.has(target)) throw new TypeError('Link target not found');
+    if (typeof target !== 'string' || !input.story.entities.has(target)) throw moduleActionInputError('Link target not found');
     const relations = Array.isArray(entity.raw.relations) ? [...entity.raw.relations] : [];
     relations.push({ target, kind: link.type ?? link.kind ?? 'related' });
     patch.relations = relations;
@@ -671,22 +679,24 @@ function suggestedTagData(input: {
 function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
   const sceneId = stringValue(input.sceneId, 'sceneId');
   const scene = story.entities.get(sceneId);
-  if (scene?.type !== 'scene') throw new TypeError('Scene not found');
-  if (!Array.isArray(input.alternatives) || input.alternatives.length !== 2) throw new TypeError('Provide exactly two alternatives');
+  if (scene?.type !== 'scene') throw moduleActionInputError('Scene not found');
+  if (!Array.isArray(input.alternatives) || input.alternatives.length !== 2)
+    throw moduleActionInputError('Provide exactly two alternatives');
   const baseline = temporalScene(story, sceneId);
   const canonicalEvents = listRuleStateEvents(story).data;
   const canonicalIds = new Set(canonicalEvents.map(event => event.eventId).filter((id): id is string => typeof id === 'string'));
   const alternatives = input.alternatives.map((alternative, index) => {
-    const raw = parseRecord(alternative, 'alternative');
-    if (!Array.isArray(raw.events) || raw.events.length > 50) throw new TypeError('At most fifty hypothetical events per alternative');
+    const raw = parseRecord(alternative, 'alternative', 'invalid_input');
+    if (!Array.isArray(raw.events) || raw.events.length > 50)
+      throw moduleActionInputError('At most fifty hypothetical events per alternative');
     // Explicit identities have the same meaning in comparison and adoption. Reserve
     // them first so an implicit preview identity can never shadow a real event.
     const usedIds = new Set(canonicalIds);
-    const parsed = raw.events.map(event => parseRecord(event, 'event'));
+    const parsed = raw.events.map(event => parseRecord(event, 'event', 'invalid_input'));
     for (const event of parsed) {
       if (event.eventId === undefined) continue;
       const id = stringValue(event.eventId, 'event.eventId');
-      if (id === event.replacesEventId || usedIds.has(id)) throw new TypeError(`Conflicting Scenario event identity: ${id}`);
+      if (id === event.replacesEventId || usedIds.has(id)) throw moduleActionInputError(`Conflicting Scenario event identity: ${id}`);
       usedIds.add(id);
     }
     const events = parsed.map((event, eventIndex) => {
@@ -699,7 +709,7 @@ function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
           replaced[0]?.source !== 'manual' ||
           (replaced[0].status !== undefined && replaced[0].status !== 'confirmed')
         ) {
-          throw new TypeError(`Replacement event not found, ambiguous or not confirmed: ${candidate.replacesEventId}`);
+          throw moduleActionInputError(`Replacement event not found, ambiguous or not confirmed: ${candidate.replacesEventId}`);
         }
       }
       let eventId = event.eventId as string | undefined;
@@ -801,9 +811,9 @@ const saveScenarioAction: StoryActionHandler = async (input, context) => {
   const operationId = requestedOperationId(input);
   const identity = operationId ? scenarioSaveIdentity(context.reader.snapshot.projectId, operationId) : undefined;
   const id = typeof input.id === 'string' ? input.id : (identity?.scenarioId ?? randomUUID());
-  if (!SAFE_ID.test(id)) throw new TypeError('Invalid scenario id');
+  if (!SAFE_ID.test(id)) throw moduleActionInputError('Invalid scenario id');
   const label = stringValue(input.label, 'label').trim();
-  if (!label || label.length > 256) throw new TypeError('Invalid scenario label');
+  if (!label || label.length > 256) throw moduleActionInputError('Invalid scenario label');
   const saved: SavedScenario = {
     id,
     label,
@@ -828,13 +838,13 @@ const adoptScenarioAction: StoryActionHandler = async (input, context) => {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const { rows, revision } = await readModuleRows<SavedScenario>(context, SCENARIO_PATH);
   const saved = rows.find(row => row.id === input.id);
-  if (!saved) throw new TypeError('Scenario not found');
+  if (!saved) throw moduleActionInputError('Scenario not found');
   const fingerprint = narrativeSourceFingerprint(story);
   if (saved.sourceFingerprint !== fingerprint || input.sourceFingerprint !== fingerprint)
     throw Object.assign(new Error('Saved scenario is stale; compare and save again before adoption'), { code: 'stale_source' });
   const alternativeIndex = Number(input.alternativeIndex);
   if (!Number.isInteger(alternativeIndex) || alternativeIndex < 0 || alternativeIndex >= saved.alternatives.length)
-    throw new TypeError('Invalid alternative index');
+    throw moduleActionInputError('Invalid alternative index');
   compareScenario(story, { sceneId: saved.sceneId, alternatives: saved.alternatives });
   const alternative = parseRecord(saved.alternatives[alternativeIndex], 'alternative');
   const scene = requireStoryEntity(story, saved.sceneId);
@@ -850,7 +860,8 @@ const adoptScenarioAction: StoryActionHandler = async (input, context) => {
   }
   for (const proposal of proposals) {
     const id = proposal.event.eventId;
-    if (occupied.has(id) || id === proposal.event.replacesEventId) throw new TypeError(`Conflicting Scenario event identity: ${id}`);
+    if (occupied.has(id) || id === proposal.event.replacesEventId)
+      throw moduleActionInputError(`Conflicting Scenario event identity: ${id}`);
     occupied.add(id);
   }
   const operation = buildOperation({
@@ -898,7 +909,7 @@ const listStateProposalsAction: StoryActionHandler = async (input, context) => {
 const createStateProposalAction: StoryActionHandler = async (input, context) => {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
-  if (scene?.type !== 'scene') throw new TypeError(`Scene not found: ${String(input.sceneId)}`);
+  if (scene?.type !== 'scene') throw moduleActionInputError(`Scene not found: ${String(input.sceneId)}`);
   const manuscript =
     typeof scene.raw.manuscript === 'string'
       ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
@@ -927,11 +938,11 @@ const updateStateProposalAction: StoryActionHandler = async (input, context) => 
   const { rows, revision } = await readStateProposals(context);
   const index = rows.findIndex(row => row.id === input.id);
   const stored = rows[index];
-  if (!stored) throw new TypeError(`State proposal not found: ${String(input.id)}`);
+  if (!stored) throw moduleActionInputError(`State proposal not found: ${String(input.id)}`);
   const prior = normalizeStoredProposal(stored);
-  if (prior.status !== 'proposed' && prior.status !== 'stale') throw new TypeError('State proposal is not editable');
+  if (prior.status !== 'proposed' && prior.status !== 'stale') throw moduleActionInputError('State proposal is not editable');
   const scene = story.entities.get(String(prior.event.sceneId));
-  if (scene?.type !== 'scene') throw new TypeError('State proposal scene not found');
+  if (scene?.type !== 'scene') throw moduleActionInputError('State proposal scene not found');
   const manuscript =
     typeof scene.raw.manuscript === 'string'
       ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
@@ -958,13 +969,13 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
   const { rows, revision } = await readStateProposals(context);
   const index = rows.findIndex(row => row.id === input.id);
   const stored = rows[index];
-  if (!stored) throw new TypeError(`State proposal not found: ${String(input.id)}`);
+  if (!stored) throw moduleActionInputError(`State proposal not found: ${String(input.id)}`);
   const prior = normalizeStoredProposal(stored);
-  if (prior.status !== 'proposed') throw new TypeError('State proposal is not approvable');
+  if (prior.status !== 'proposed') throw moduleActionInputError('State proposal is not approvable');
   if (prior.conflictEventIds.length || prior.duplicateOfProposalId)
-    throw new TypeError('State proposal has unresolved conflicts or duplicates');
+    throw moduleActionInputError('State proposal has unresolved conflicts or duplicates');
   const scene = story.entities.get(String(prior.event.sceneId));
-  if (scene?.type !== 'scene') throw new TypeError('State proposal scene not found');
+  if (scene?.type !== 'scene') throw moduleActionInputError('State proposal scene not found');
   const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   const manuscript = manuscriptPath ? ([...story.entities.values()].find(entity => entity.filePath === manuscriptPath)?.body ?? '') : '';
   if (fnv1aHash(manuscript) !== prior.manuscriptHash)
@@ -975,7 +986,7 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
     typeof eventId === 'string' &&
     (eventId === prior.event.replacesEventId || listRuleStateEvents(story).data.some(event => event.eventId === eventId))
   ) {
-    throw new TypeError(`Conflicting state event identity: ${eventId}`);
+    throw moduleActionInputError(`Conflicting state event identity: ${eventId}`);
   }
   const event = { ...prior.event, source: 'manual', status: 'confirmed' };
   const rawEvents = Array.isArray(scene.raw.state_events) ? scene.raw.state_events : [];
@@ -1015,9 +1026,9 @@ const rejectStateProposalAction: StoryActionHandler = async (input, context) => 
   const { rows, revision } = await readStateProposals(context);
   const index = rows.findIndex(row => row.id === input.id);
   const stored = rows[index];
-  if (!stored) throw new TypeError(`State proposal not found: ${String(input.id)}`);
+  if (!stored) throw moduleActionInputError(`State proposal not found: ${String(input.id)}`);
   const prior = normalizeStoredProposal(stored);
-  if (prior.status !== 'proposed' && prior.status !== 'stale') throw new TypeError('State proposal is not rejectable');
+  if (prior.status !== 'proposed' && prior.status !== 'stale') throw moduleActionInputError('State proposal is not rejectable');
   const updated = {
     ...prior,
     status: 'rejected',
@@ -1040,7 +1051,7 @@ const rejectStateProposalAction: StoryActionHandler = async (input, context) => 
 const markStaleStateProposalsAction: StoryActionHandler = async (input, context) => {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
-  if (scene?.type !== 'scene') throw new TypeError('Scene not found');
+  if (scene?.type !== 'scene') throw moduleActionInputError('Scene not found');
   const manuscript =
     typeof scene.raw.manuscript === 'string'
       ? ([...story.entities.values()].find(entity => entity.filePath === scene.raw.manuscript)?.body ?? '')
@@ -1172,7 +1183,7 @@ const proposeNarrativeChangeSetAction: StoryActionHandler = async (input, contex
 
 const createEntityAction: StoryActionHandler = async (input, context) => {
   const type = stringValue(input.type, 'type') as StoryEntityType;
-  if (!ENTITY_TYPES.has(type)) throw new TypeError(`Unsupported entity type: ${type}`);
+  if (!ENTITY_TYPES.has(type)) throw moduleActionInputError(`Unsupported entity type: ${type}`);
   const story = await readStorySnapshot(context.reader);
   const collectionRevision = entityCollectionRevision(story.entities.values());
   const treeRevision = contentRevision(getVolumeTree(story).data);
@@ -1201,10 +1212,11 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
   data.id = id;
   data.type = type;
   if (type === 'scene' && Array.isArray(data.characters)) {
-    if (!data.characters.every(character => typeof character === 'string')) throw new TypeError('characters must be a string array');
+    if (!data.characters.every(character => typeof character === 'string'))
+      throw moduleActionInputError('characters must be a string array');
     const relations = Array.isArray(data.relations) ? [...data.relations] : [];
     for (const character of data.characters as string[]) {
-      if (story.entities.get(character)?.type !== 'character') throw new TypeError(`Character not found: ${character}`);
+      if (story.entities.get(character)?.type !== 'character') throw moduleActionInputError(`Character not found: ${character}`);
       relations.push({ target: character, kind: 'appears' });
     }
     data.relations = relations;
@@ -1220,17 +1232,17 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
   }
   if (type === 'chapter') {
     const volume = story.entities.get(String(data.volume));
-    if (volume?.type !== 'volume') throw new TypeError('`volume` must reference an existing volume id');
+    if (volume?.type !== 'volume') throw moduleActionInputError('`volume` must reference an existing volume id');
   }
   if (type === 'scene') {
     const chapter = story.entities.get(String(data.chapter));
-    if (chapter?.type !== 'chapter') throw new TypeError('`chapter` must reference an existing chapter id');
+    if (chapter?.type !== 'chapter') throw moduleActionInputError('`chapter` must reference an existing chapter id');
     const volume = story.entities.get(String(data.volume));
-    if (volume?.type !== 'volume') throw new TypeError('`volume` must reference an existing volume id');
-    if (chapter.raw.volume !== data.volume) throw new TypeError('Scene chapter must belong to its volume');
+    if (volume?.type !== 'volume') throw moduleActionInputError('`volume` must reference an existing volume id');
+    if (chapter.raw.volume !== data.volume) throw moduleActionInputError('Scene chapter must belong to its volume');
     data.manuscript = `manuscript/${String(data.volume)}/${String(data.chapter)}/${id}.md`;
     if (data.location !== undefined && story.entities.get(String(data.location))?.type !== 'location')
-      throw new TypeError('location must reference an existing location');
+      throw moduleActionInputError('location must reference an existing location');
   }
   validateReferences(data, story);
   const referenceReads: FileRevision[] = [];
@@ -1268,7 +1280,7 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
       .sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0) || a.id.localeCompare(b.id));
     const hasPosition = input.position !== undefined;
     if (hasPosition && (!Number.isInteger(input.position) || (input.position as number) < 1))
-      throw new TypeError('position must be a positive integer');
+      throw moduleActionInputError('position must be a positive integer');
     const insertAt = hasPosition ? Math.min((input.position as number) - 1, existingScenes.length) : existingScenes.length;
     const finalIds = existingScenes.map(entity => entity.id);
     finalIds.splice(insertAt, 0, id);
@@ -1342,9 +1354,9 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction('story.entities.create', propose, fieldSchema(['type']), createEntityAction),
     defineStoryAction('story.entities.update', propose, fieldSchema(['id', 'patch']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
-      const patch = parseRecord(input.patch, 'patch');
+      const patch = parseRecord(input.patch, 'patch', 'invalid_input');
       const current = story.entities.get(stringValue(input.id, 'id'));
-      if (!current) throw new TypeError(`Entity not found: ${String(input.id)}`);
+      if (!current) throw moduleActionInputError(`Entity not found: ${String(input.id)}`);
       assertSourceRevision(input, sourceEntityRevision(current));
       const update = await prepareEntityUpdate({ story, context, id: current.id, patch });
       const freshness = Object.hasOwn(patch, 'notes')
@@ -1364,9 +1376,9 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction('story.scene.metadata.update', propose, fieldSchema(['sceneId', 'patch']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
-      if (scene?.type !== 'scene') throw new TypeError('Scene not found');
+      if (scene?.type !== 'scene') throw moduleActionInputError('Scene not found');
       assertSourceRevision(input, sourceEntityRevision(scene));
-      const patch = parseRecord(input.patch, 'patch');
+      const patch = parseRecord(input.patch, 'patch', 'invalid_input');
       const update = await prepareEntityUpdate({ story, context, id: scene.id, patch, effect: 'metadata' });
       const freshness = Object.hasOwn(patch, 'notes')
         ? await staleSuggestionsForNotesEdit(context, scene.id, scene.raw.notes, update.raw.notes)
@@ -1439,7 +1451,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction('story.entities.suggested-tags', compute, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const entity = story.entities.get(stringValue(input.id, 'id'));
-      if (!entity) throw new TypeError(`Entity not found: ${String(input.id)}`);
+      if (!entity) throw moduleActionInputError(`Entity not found: ${String(input.id)}`);
       const config = await context.reader.read('meta/tags.yaml');
       const tagsConfig = config ? (YAML.parse(config.content) as ObjectValue) : { categories: {} };
       return withModuleCapability(
@@ -1515,7 +1527,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     }),
     defineStoryAction('story.graph.query', read, objectSchema, async (input, context) => {
       if (input.types !== undefined && (!Array.isArray(input.types) || !input.types.every(type => typeof type === 'string')))
-        throw new TypeError('types must be a string array');
+        throw moduleActionInputError('types must be a string array');
       const types = input.types as StoryEntityType[] | undefined;
       const story = await readStorySnapshot(context.reader, {
         includeNativeDocuments: types === undefined || types.includes('manuscript'),
@@ -1534,7 +1546,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
           input.sceneIds.length > 10_000 ||
           !input.sceneIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 256))
       ) {
-        throw new TypeError('sceneIds must be an array of at most 10000 scene IDs');
+        throw moduleActionInputError('sceneIds must be an array of at most 10000 scene IDs');
       }
       const story = await readStorySnapshot(context.reader);
       return buildStoryCooccurrence({ ...story, sceneIds: input.sceneIds as string[] | undefined });
@@ -1583,9 +1595,9 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         const item = current.findings.find(f => f.id === input.id);
         if (!item) throw Object.assign(new Error('Finding changed; refresh review'), { code: 'stale_source' });
         const status = stringValue(input.status, 'status') as NarrativeDisposition;
-        if (!['confirmed', 'rejected', 'held', 'exception'].includes(status)) throw new TypeError('Invalid review disposition');
+        if (!['confirmed', 'rejected', 'held', 'exception'].includes(status)) throw moduleActionInputError('Invalid review disposition');
         const reason = stringValue(input.reason, 'reason').trim();
-        if (!reason || reason.length > 4000) throw new TypeError('Provide a scoped reason (maximum 4000 characters)');
+        if (!reason || reason.length > 4000) throw moduleActionInputError('Provide a scoped reason (maximum 4000 characters)');
         const { rows, revision } = await readModuleRows<NarrativeDecision>(context, REVIEW_PATH);
         const decision = { id: item.id, status, reason, evidence: item.evidence };
         await writeModuleRows(

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FileRevision, ModuleActionContext, ProposalStatus, ValueSchema } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
 import { assertStoryNotes } from '@codexia/contracts/story-notes';
-import { parseRecord } from '@codexia/module-runtime/module-actions';
+import { moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
 import type { StoryEntity } from '../domain/index.js';
 import { appendProposedTextToNotes, readStoryNotes } from '../notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, readTextFile } from '../operations.js';
@@ -42,9 +42,9 @@ function collectManuscriptSources(
   sourceReads: Map<string, ZukanSourceRead>,
 ): ObjectValue {
   if (sourceSessionId !== null || sourceTurnRange !== null)
-    throw new TypeError('Manuscript suggestions cannot include sandbox session metadata');
+    throw moduleActionInputError('Manuscript suggestions cannot include sandbox session metadata');
   for (const item of evidence) {
-    if (!item.sceneId) throw new TypeError('Manuscript evidence must identify its source scene');
+    if (!item.sceneId) throw moduleActionInputError('Manuscript evidence must identify its source scene');
     const scene = story.entities.get(item.sceneId);
     if (scene?.type !== 'scene' || story.duplicateIds.has(item.sceneId) || typeof scene.raw.manuscript !== 'string') {
       throw zukanSourceError(`Manuscript evidence scene is missing or ambiguous: ${item.sceneId}`);
@@ -83,7 +83,7 @@ function collectSandboxSources(
   evidence: ZukanEvidenceInput[],
   sourceReads: Map<string, ZukanSourceRead>,
 ): ObjectValue {
-  if (!sourceSessionId || !sourceTurnRange) throw new TypeError('Sandbox suggestions require sourceSessionId and sourceTurnRange');
+  if (!sourceSessionId || !sourceTurnRange) throw moduleActionInputError('Sandbox suggestions require sourceSessionId and sourceTurnRange');
   const sketch = story.entities.get(sourceSessionId);
   if (sketch?.type !== 'dialogue_sketch' || story.duplicateIds.has(sourceSessionId)) {
     throw zukanSourceError(`Sandbox source session is missing or ambiguous: ${sourceSessionId}`);
@@ -358,13 +358,13 @@ function defaultZukanBlockPath(notesValue: unknown): string {
 
 function validateZukanBlockPath(value: string): void {
   const match = /^(?:lead\.(\d+)|sections\.(\d+)\.body\.(\d+))$/u.exec(value);
-  if (!match) throw new TypeError('blockPath must be lead.<index> or sections.<index>.body.<index>');
+  if (!match) throw moduleActionInputError('blockPath must be lead.<index> or sections.<index>.body.<index>');
   const indices = match
     .slice(1)
     .filter((item): item is string => item !== undefined)
     .map(Number);
   if (indices.some(index => !Number.isSafeInteger(index) || index < 0 || index > 1000)) {
-    throw new TypeError('blockPath indices must be between 0 and 1000');
+    throw moduleActionInputError('blockPath indices must be between 0 and 1000');
   }
 }
 
@@ -382,7 +382,7 @@ function normalizeZukanEvidence(value: unknown): ZukanEvidenceInput[] {
         (item.sceneId === undefined || (typeof item.sceneId === 'string' && !!item.sceneId.trim())),
     )
   ) {
-    throw new TypeError('evidence must contain 1 to 64 quoted source references');
+    throw moduleActionInputError('evidence must contain 1 to 64 quoted source references');
   }
   return value.map(item => ({
     quote: (item as ObjectValue).quote as string,
@@ -505,7 +505,7 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     const entityId = typeof input.entityId === 'string' ? input.entityId : undefined;
     const status = typeof input.status === 'string' ? input.status : 'pending';
     if (!new Set(['pending', 'approved', 'rejected', 'stale', 'all']).has(status))
-      throw new TypeError('status must be pending, approved, rejected, stale, or all');
+      throw moduleActionInputError('status must be pending, approved, rejected, stale, or all');
     const matching = rows.filter(row => !entityId || row.entityId === entityId);
     const suggestions = matching
       .filter(row => status === 'all' || row.status === status)
@@ -524,9 +524,9 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
     const entityId = stringValue(input.entityId, 'entityId');
     const entity = story.entities.get(entityId);
-    if (!entity || story.duplicateIds.has(entityId)) throw new TypeError(`Zukan entity is missing or ambiguous: ${entityId}`);
+    if (!entity || story.duplicateIds.has(entityId)) throw moduleActionInputError(`Zukan entity is missing or ambiguous: ${entityId}`);
     const proposedText = stringValue(input.proposedText, 'proposedText').trim();
-    if (!proposedText || proposedText.length > 20_000) throw new TypeError('proposedText must contain 1 to 20000 characters');
+    if (!proposedText || proposedText.length > 20_000) throw moduleActionInputError('proposedText must contain 1 to 20000 characters');
     const source = input.source as StoredZukanSuggestion['source'];
     const evidence = normalizeZukanEvidence(input.evidence);
     const blockPath =
@@ -657,11 +657,12 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     const story = await readStorySnapshot(context.reader);
     const { rows, revision } = await readZukanSuggestions(context);
     const index = rows.findIndex(row => row.id === input.id);
-    if (index < 0) throw new TypeError(`Zukan suggestion not found: ${String(input.id)}`);
+    if (index < 0) throw moduleActionInputError(`Zukan suggestion not found: ${String(input.id)}`);
     const prior = rows[index] as StoredZukanSuggestion;
-    if (prior.status !== 'pending') throw new TypeError(`Zukan suggestion is not pending: ${prior.id}`);
+    if (prior.status !== 'pending') throw moduleActionInputError(`Zukan suggestion is not pending: ${prior.id}`);
     const entity = story.entities.get(prior.entityId);
-    if (!entity || story.duplicateIds.has(prior.entityId)) throw new TypeError(`Zukan entity is missing or ambiguous: ${prior.entityId}`);
+    if (!entity || story.duplicateIds.has(prior.entityId))
+      throw moduleActionInputError(`Zukan entity is missing or ambiguous: ${prior.entityId}`);
     const expectedEntityRevision = input.entityRevision ?? input.entity_revision;
     if (expectedEntityRevision !== undefined && expectedEntityRevision !== sourceEntityRevision(entity)) {
       throw Object.assign(new Error('The Zukan entity changed after this suggestion was selected'), {
@@ -703,9 +704,9 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
   const reject: ZukanActionHandler = async (input, context) => {
     const { rows, revision } = await readZukanSuggestions(context);
     const index = rows.findIndex(row => row.id === input.id);
-    if (index < 0) throw new TypeError(`Zukan suggestion not found: ${String(input.id)}`);
+    if (index < 0) throw moduleActionInputError(`Zukan suggestion not found: ${String(input.id)}`);
     const prior = rows[index] as StoredZukanSuggestion;
-    if (prior.status !== 'pending') throw new TypeError(`Zukan suggestion is not pending: ${prior.id}`);
+    if (prior.status !== 'pending') throw moduleActionInputError(`Zukan suggestion is not pending: ${prior.id}`);
     const updated = suggestionForWrite(prior, 'rejected');
     rows[index] = updated;
     const operation = buildOperation({

@@ -8,6 +8,10 @@ export interface ModuleActionOptions {
   retryable?: boolean;
 }
 
+export function moduleActionInputError(message: string): TypeError {
+  return Object.assign(new TypeError(message), { code: 'invalid_input' });
+}
+
 export function parseRecord(value: unknown, label = 'input', errorCode?: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     const error = new TypeError(`${label} must be an object`);
@@ -29,6 +33,15 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+export function validateModuleActionInput<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch (error) {
+    if (error instanceof TypeError && !errorCode(error)) throw moduleActionInputError(error.message);
+    throw error;
+  }
+}
+
 export function defineModuleAction(
   id: string,
   effect: ModuleAction['effect'],
@@ -43,19 +56,11 @@ export function defineModuleAction(
     id,
     effect,
     ...(options.authorOnly ? { authorOnly: options.authorOnly } : {}),
-    // failureCode を持つモジュールだけが、元の failure() と同じく TypeError を invalid_input として扱う。
-    inputSchema: failureCode
-      ? {
-          parse(value) {
-            try {
-              return inputSchema.parse(value);
-            } catch (error) {
-              if (error instanceof TypeError && !errorCode(error)) Object.assign(error, { code: 'invalid_input' });
-              throw error;
-            }
-          },
-        }
-      : inputSchema,
+    inputSchema: {
+      parse(value) {
+        return validateModuleActionInput(() => inputSchema.parse(value));
+      },
+    },
     outputSchema: options.outputSchema ?? objectOutputSchema,
     ...(options.job ? { job: options.job } : {}),
     async invoke(value, context) {
@@ -64,7 +69,7 @@ export function defineModuleAction(
         return await invoke(value, context);
       } catch (error) {
         const cause = error instanceof Error ? error : new Error(String(error));
-        const code = errorCode(error) ?? (cause instanceof TypeError ? 'invalid_input' : failureCode);
+        const code = errorCode(error) ?? failureCode;
         const retryable =
           options.retryable ?? Boolean(error && typeof error === 'object' && (error as { retryable?: unknown }).retryable === true);
         const result: ActionResult = {
