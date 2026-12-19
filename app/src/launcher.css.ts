@@ -27,10 +27,8 @@ export const headline = style({
   fontWeight: '600',
   lineHeight: '1.45',
   textWrap: 'balance',
+  wordBreak: 'auto-phrase',
 });
-
-/** Keeps each clause of the headline whole when it wraps. */
-export const phrase = style({ display: 'inline-block' });
 
 export const lead = style({ margin: '0', maxInlineSize: '34rem', color: themeVars.muted, lineHeight: '1.9', textWrap: 'pretty' });
 
