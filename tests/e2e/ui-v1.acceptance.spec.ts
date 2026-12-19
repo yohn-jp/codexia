@@ -102,7 +102,7 @@ async function denyWrites(page: Page, enabled: boolean) {
       IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore['put']>) {
         if (this.name === 'persistenceDrafts' && probe.__denyPgDraftWrites)
           throw new DOMException('Synthetic draft quota failure', 'QuotaExceededError');
-        return probe.__originalIdbPut!.apply(this, args);
+        return (probe.__originalIdbPut as typeof IDBObjectStore.prototype.put).apply(this, args);
       };
     }
   }, enabled);
@@ -221,7 +221,7 @@ preparedAuthorTest(
   { tag: '@author-desktop' },
   async ({ page, authorizeAuthor }) => {
     await createOAuthWritingFixture(authorizeAuthor, page);
-    const original = await editor(page).innerText();
+    const original = await markdown(page);
     await seedLegacy(page);
     await previewLegacy(page);
     await denyWrites(page, true);
@@ -245,7 +245,7 @@ preparedAuthorTest(
     await createOAuthWritingFixture(authorizeAuthor, page);
     await seedLegacy(page);
     await previewLegacy(page);
-    const text = await editor(page).innerText();
+    const text = await markdown(page);
     await editor(page).dispatchEvent('compositionstart', { data: 'にほんご' });
     await page.getByRole('button', { name: 'この文書へ取り込む' }).click();
     await expectMarkdown(page, text);
@@ -283,7 +283,7 @@ test('[TEST-UI-001-001] the launcher opens Desktop for new and legacy choices an
   }
   await page.goto(origin);
   await expect(page.getByRole('button', { name: /mobile|モバイル/iu })).toHaveCount(0);
-  await page.getByRole('button', { name: /Desktop/u }).click();
+  await page.getByRole('button', { name: '執筆を始める' }).click();
   await expect(page).toHaveURL(url => url.pathname === '/desktop' || url.pathname === '/desktop/');
   expect(await page.evaluate(() => localStorage.getItem('scriptorium:ui-mode'))).toBe('desktop');
   await page.evaluate(() => localStorage.setItem('scriptorium:ui-mode', 'mobile'));
@@ -525,8 +525,8 @@ preparedAuthorTest(
 
     async function tieRevisionTimes(): Promise<void> {
       const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
-      expect(databaseUrl, 'the browser test must use its disposable PostgreSQL database').toBeTruthy();
-      const client = new Client({ connectionString: databaseUrl! });
+      if (!databaseUrl) throw new Error('the browser test must use its disposable PostgreSQL database');
+      const client = new Client({ connectionString: databaseUrl });
       try {
         await client.connect();
         await client.query('BEGIN');
@@ -632,9 +632,9 @@ preparedAuthorTest(
     await expect(narrowNextPage).toBeVisible();
     await narrowNextPage.scrollIntoViewIfNeeded();
     const buttonBounds = await narrowNextPage.boundingBox();
-    expect(buttonBounds).toBeTruthy();
-    expect(buttonBounds!.x).toBeGreaterThanOrEqual(0);
-    expect(buttonBounds!.x + buttonBounds!.width).toBeLessThanOrEqual(360);
+    if (!buttonBounds) throw new Error('the next-page button has no layout box');
+    expect(buttonBounds.x).toBeGreaterThanOrEqual(0);
+    expect(buttonBounds.x + buttonBounds.width).toBeLessThanOrEqual(360);
     await narrowNextPage.click();
     await expect(narrowHistory.locator('article')).toHaveCount(100);
     await narrowHistory.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click();
@@ -936,8 +936,8 @@ preparedAuthorTest(
           expect(fit.right).toBeLessThanOrEqual(fit.viewport + 1);
           for (const line of [lines.first(), lines.last()]) {
             const box = await line.boundingBox();
-            expect(box).not.toBeNull();
-            expect(box!.x + box!.width).toBeLessThanOrEqual(fit.viewport + 1);
+            if (!box) throw new Error('the manuscript line has no layout box');
+            expect(box.x + box.width).toBeLessThanOrEqual(fit.viewport + 1);
           }
         }
         await page.getByRole('button', { name: '編集へ戻る' }).click();
@@ -999,8 +999,8 @@ preparedAuthorTest(
       await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, prose);
       await expectMarkdown(page, prose);
       const box = await editor(page).boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.width).toBeGreaterThan(200);
+      if (!box) throw new Error('the editor has no layout box');
+      expect(box.width).toBeGreaterThan(200);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2)).toBe(true);
     }
   },
@@ -1137,8 +1137,8 @@ test('[TEST-DATA-006-004] desktop author can download a portable work and import
   ]);
   expect(download.suggestedFilename()).toMatch(/^codexia-.*\.json$/u);
   const location = await download.path();
-  expect(location).toBeTruthy();
-  const json = await readFile(location!, 'utf8');
+  if (!location) throw new Error('the export download has no local path');
+  const json = await readFile(location, 'utf8');
   const archive = JSON.parse(json) as { format: string; documents: Array<{ id: string; markdown: string }> };
   expect(archive.format).toBe('codexia-work/v1');
   expect(archive.documents.find(item => item.id === scene.id)?.markdown).toContain('最初の本文。');
@@ -1149,8 +1149,8 @@ test('[TEST-DATA-006-004] desktop author can download a portable work and import
   ]);
   expect(openExport.suggestedFilename()).toBe(`codexia-work-${project.id}.zip`);
   const zipPath = await openExport.path();
-  expect(zipPath).toBeTruthy();
-  expect((await readFile(zipPath!)).subarray(0, 4).toString('hex')).toBe('504b0304');
+  if (!zipPath) throw new Error('the ZIP download has no local path');
+  expect((await readFile(zipPath)).subarray(0, 4).toString('hex')).toBe('504b0304');
   await expect(transfer.getByText('ZIP の受信完了', { exact: true })).toBeVisible();
 
   await transfer.locator('input[type="file"]').setInputFiles({

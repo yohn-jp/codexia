@@ -2150,7 +2150,11 @@ test('Issue 42: failed PostgreSQL availability preserves the author session and 
   let browserAuthRequests = 0;
   await page.route('**/api/v1/persistence/status', route =>
     unavailable
-      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'PostgreSQL unavailable' }) })
+      ? route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'PostgreSQL persistence is not ready', code: 'PERSISTENCE_UNAVAILABLE' }),
+        })
       : route.continue(),
   );
   await page.reload();

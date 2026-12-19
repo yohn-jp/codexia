@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { rememberUiMode, UI_MODE_PREFERENCE_KEY } from './application/navigation';
 import { PublicModuleView, publicModuleIdForPath } from './contributions/PublicModuleView';
 import { applyThemeMode, loadThemeMode, persistThemeMode, type ThemeMode } from './theme';
+import { Button } from './ui/Button';
 import { loadProductWebFonts } from './web-fonts';
 import './styles.css';
 import * as styles from './launcher.css';
@@ -55,24 +56,28 @@ function PublicReader({ initialTheme }: { initialTheme: ThemeMode }) {
 
 function InterfaceChoice() {
   const uniqueElementId = useId();
-  const choose = () => {
+  const start = () => {
     rememberUiMode('desktop');
     const search = new URLSearchParams(window.location.search);
     search.delete('store');
     window.location.assign(`/desktop${search.size ? `?${search}` : ''}${window.location.hash}`);
   };
   return (
-    <section className={`empty-state ${styles.emptyState}`} aria-labelledby={`${uniqueElementId}-interface-title`}>
-      <p className={styles.eyebrow}>Codexia</p>
-      <h1 className={styles.emptyTitle} id={`${uniqueElementId}-interface-title`}>
-        執筆画面を選ぶ
+    <main className={styles.page} aria-labelledby={`${uniqueElementId}-title`}>
+      <div className={styles.brand}>
+        <img className={styles.brandMark} src="/favicon.svg" alt="" width="40" height="40" />
+        <span className={styles.brandName}>Codexia</span>
+      </div>
+      <h1 className={styles.headline} id={`${uniqueElementId}-title`}>
+        章を重ねても、物語の脈絡を手放さない。
       </h1>
-      <p>作品はPostgreSQLへ保存されます。</p>
-      <p>
-        <button type="button" onClick={choose}>
-          Desktop — キーボードで執筆
-        </button>
-      </p>
-    </section>
+      <p className={styles.lead}>長編小説のための執筆環境です。原稿の正本はPostgreSQLに一本化され、書きかけの一文は保護されます。</p>
+      <div className={styles.actions}>
+        <Button type="button" onClick={start}>
+          執筆を始める
+        </Button>
+        <p className={styles.note}>Windowsの Chrome / Edge で、キーボードで執筆します。</p>
+      </div>
+    </main>
   );
 }
