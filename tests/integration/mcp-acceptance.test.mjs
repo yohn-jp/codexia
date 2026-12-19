@@ -17,6 +17,7 @@ import {
   createPostgresPersistence,
   initializeFreshPostgresSchema,
 } from '../../packages/persistence-postgres/dist/index.js';
+import { startPublicHostForwarder } from '../helpers/public-host-forwarder.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const moduleRequire = createRequire(resolve(root, 'modules/mcp/package.json'));
@@ -49,6 +50,7 @@ const DATABASE_URL = process.env.CODEXIA_TEST_DATABASE_URL ?? process.env.CODEXI
 if (!DATABASE_URL) throw new Error('CODEXIA_TEST_DATABASE_URL must name a disposable PostgreSQL database for MCP acceptance');
 const FIXTURE_ISSUER = 'https://mcp-acceptance.codexia.test/api/auth';
 const FIXTURE_RESOURCE = 'https://mcp-acceptance.codexia.test/api';
+const FIXTURE_AUTHORITY = new URL(FIXTURE_RESOURCE).host;
 const FIXTURE_SUBJECT = 'owner';
 const IOS_CLIENT = 'acceptance-ios';
 const MCP_CLIENT = 'acceptance-mcp';
@@ -171,9 +173,10 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
   });
   const address = server.address();
   assert.ok(address && typeof address === 'object');
+  const forwarder = await startPublicHostForwarder({ upstreamPort: address.port, publicAuthority: FIXTURE_AUTHORITY });
   let closePromise;
   return {
-    base: `http://127.0.0.1:${address.port}`,
+    base: `http://${forwarder.authority}`,
     runtime,
     store,
     credentials,
@@ -181,6 +184,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
     issueToken: tokens.issue,
     close() {
       closePromise ??= new Promise((resolveClose, rejectClose) => {
+        forwarder.close();
         server.close(async error => {
           if (error) {
             rejectClose(error);
