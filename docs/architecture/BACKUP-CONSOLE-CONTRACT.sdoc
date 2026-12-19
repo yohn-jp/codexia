@@ -97,7 +97,7 @@ STATEMENT: >>>
 
 `sealed-access-key`はHTTPSの入力フォームからAPIへ送るが、**ブラウザー永続領域、URL、応答、監査ログ、アプリの通常DB roleに平文保存しない**。APIはoperatorが用意したバックアップexecutor公開鍵で資格情報をsealed envelopeにし、専用の制限付き運用schemaへ格納する。秘密鍵はAPIの実行identityと分離してrootless executorにのみ配布する。資格情報は**読み戻し不可**とし、更新・失効・鍵ローテーションを専用operationで扱う。schemaの設置は正式な宣言的schema収束（pgschema）とrole権限検査に従い、起動時の暗黙migrationをしない。**業務原稿のCore PostgreSQL tablesを設定ストアとして流用しない。** 同じPGクラスタ内の運用schemaを利用しても原稿の第二正本は作らない。
 
-S3互換endpointへのprobeと転送は、運用者が承認した宛先と送信経路に拘束された実行者が行う。未承認のサービス、内部の管理入口やメタデータサービス、任意のプロキシ、別bucket/prefixへの要求を拒否する。SDKの自動retryも同じobject key・checksumに制約する。
+S3互換endpointへのprobeと転送は、専用executorが行う。未承認のサービス、内部の管理入口やメタデータサービス、任意のプロキシ、別bucket/prefixへの要求を拒否する。SDKの自動retryも同じobject key・checksumに制約する。
 <<<
 
 [[/SECTION]]

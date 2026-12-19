@@ -54,7 +54,7 @@ STATEMENT: >>>
 | `secrets` | VM 内の PostgreSQL/認証用 secret、新規生成または既存採用の承認。外部 Tunnel token は独立した host systemd credential | Podman secret の内容・所有が一致し、Tunnel credential を Podman に格納しない | 不足・異なる secret を自動修復・rotation しない |
 | `base` | network/volume/PG/Tunnel の所望状態 | 固定 volume、Podman、PostgreSQL 17 の同一性 | 既存 DB・container drift を拒否 |
 | `auth-runtime` | 審査済み Full digest、DB・認証初期化承認 | 原稿 宣言的schema、別 auth role/schema、秘密設定 | API は非公開のまま停止 |
-| 初回キー発行 | Ansibleの承認済み新規構築、空の正本DB、CSPRNG | 登録専用入口と認証済み管理端末を確認し、初回登録の認証契約に従って発行・引渡し | 既存owner・復旧中なら発行禁止。ログ/CI artifactに平文キーを出さない |
+| 初回登録の開始 | 承認済みの新規配備 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従い登録専用入口を開く | 不成立なら通常APIを有効化しない |
 | owner・client 登録 | Workersの`/console/setup`、有効な初期キー、本人のWebAuthn | Better Authの永続owner、Passkey、iOS/内省client照合。キー即時失効 | 中断・再送・競合でもowner一人。未完成時は業務APIを有効化しない |
 | `deploy` | VMローカルで承認した配備先identityと認定済みFull digest | schema binding・auth・origin・API ready | durable transaction record に従い復旧 |
 | 公開受入 | 実 VM、Cloudflare、実ブラウザー、独立復元ホスト | API・OAuth・reboot・バックアップの観測 | fixture 成功だけで受入扱いしない |
@@ -100,20 +100,17 @@ STATEMENT: >>>
 | インフラ管理者 | VM管理先、独立確認済みSSH host key、Cloudflare製品Access/Tunnel資格 | 管理者sudo、配備rootless。Actions専用管理SSH/Service Tokenは後続R8復旧時のみ |
 | VM 上の R4 | PostgreSQL 管理・アプリ・認証ロールのパスワード、Better Auth secret、内省 secret | 生成を許すのは承認済みの新規状態に限る。PostgreSQL と Podman が同じ値を使い、再実行時は既存値を採用する。部分欠損や所有権の不一致は復旧へ戻す。 |
 | 復旧担当（ACTIVE後の運用受入、または既存環境の復旧） | 独立保管先・復旧権限・復号鍵・復元に必要なVM秘密 | 純新規R4〜R6の入力ではない。通常Consoleでバックアップを設定・実行し、復旧担当が独立ホストで復元試験を行う。既存環境の復旧ではR2で先に必要な情報を取得する。 |
-| Owner本人（R5のみ） | 認証済み管理端末で一度受け取る登録キー、ブラウザーで作成するPasskey | 登録を終えたR6では既存Ownerとclientを検証する。 |
+| Owner本人（R5のみ） | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]による初回登録 | 完了後に配備を再開する |
 
 運用者は導入意図・対象の計画・必要な変更を承認する。CI は認定済みの成果物、source、run、digest を解決し、同じ main からの観測と照合する。VM ごとの inventory は実行時に作成する。設定項目と各 Environment の権限は [LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, 本番 Bootstrap 手順] に従う。
 
 **初回登録時の起動モード**
 
 `auth-runtime` 後に、通常運用と同じ Fastify と Better Auth を **setup-only モード**で起動し、Cloudflare Tunnel 経由で限定公開する。
-許可するのは、セットアップ状態の取得、キーの認可、Passkey の登録、登録完了確認に必要な認証 API と readiness に限る。
-作品 API、MCP、owner 設定変更、任意のサインアップ、一般向け OAuth クライアント登録は 403 や 503 で拒否する。
+公開できる経路・受理できる操作は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。
 公開前に静的Worker、Access/TLS、origin、WebAuthn RP IDを照合する。R4後の確認済み新規install・owner未登録・通常API未稼働を根拠に、認定済みFull Frontendをローカルから通常Workerへ配備してversion/route/identityを確認する。setup-only APIだけを限定公開し、本人登録を行う。
-Access に加えてセットアップキーによる認可を要求し、キーは登録フォームに入力する。
-登録した Passkey と対応する owner は、登録が完了した時点で確定する。
 
-**登録キーの権威:** 発行と引渡しは[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。Ansibleは制限付きの初期登録操作を起動し、Ownerを作成しない。繰り返し適用、中断、競合時の判断はDBの状態を読み直して行う。登録専用の公開経路と通常APIの有効化には別々の承認を要求する。
+Ansibleは制限付きの初期登録操作を起動し、Ownerを作成しない。登録専用の公開と通常APIの有効化には別々の配備承認を要求する。
 
 **初回セットアップ画面:** UIの入口/画面/異常系の正本は [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移] とする。キー入力、Passkey登録、完了確認、クライアント準備、初回公開待ちが連続したフローである。作業途中でSSHによる一時サーバー起動、SQL更新、owner IDの手転記を求めない。失敗・中断時はDB状態を再照合して続行または明示停止する。**UIがAnsibleやVM管理権限を取得して本番公開することはない。**
 <<<

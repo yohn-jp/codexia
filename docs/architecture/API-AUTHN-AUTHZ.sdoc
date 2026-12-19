@@ -28,19 +28,17 @@ TITLE: Decision and trust boundaries
 [TEXT]
 MID: 0e84261a3b3d803f8eec374dbda51316
 STATEMENT: >>>
-Codexiaはクライアントの表示方式によらず単一のAPI認可境界を持つ。Desktop Webは同一OriginのBetter Auth Cookie Session、Native SwiftUI iOSとRemote MCPは組込みOAuth Providerが発行するAPI向けOpaque Access Tokenを使用する。本人認証はPasskeyを優先し、任意の上流OIDCを許容する。Fastifyは資格を検証しPrincipalを確定した後、操作と対象資源を独立して認可する。Cloudflare Access、Tunnel、UI bundle、アプリ署名、client指定project IDを業務認可の根拠としない。
+Codexiaはクライアントの表示方式によらず単一のAPI認可境界を持つ。Cloudflare Accessは保護対象の入口を制御する。Desktop Webは同一OriginのBetter Auth Cookie Session、Native SwiftUI iOSと外部MCPは組込みOAuth Providerが発行する用途の異なるOpaque Access Tokenを使う。本人認証はPasskeyを優先し、承認済みの上流OIDCも許容する。Fastifyは資格からPrincipalを確定し、操作と対象資源を独立して認可する。外部MCPには作品割当とeffectの照合を加える。Cloudflare Access、Tunnel、初回登録キー、UI bundle、アプリ署名、client指定project IDを業務認可の根拠としない。
 
 **IPアドレスを判定に用いない。** Codexiaの各入口・配備・送信処理は、接続元・転送元・宛先のIPアドレスを、認証、認可、プロキシ信頼、公開・到達可否、利用制限その他の判定の根拠にしない。IPv4/IPv6、CIDR、内部ネットワーク、loopback、転送ヘッダー由来のアドレス、IPから逆引きした名前にも例外を設けない。bindやsocketの通信先、DNSによる経路解決、診断用の観測は、判定とは区別する。
 
 **宛先と主体を別に確認する。** 承認済みの正規hostnameやHTTPS Originを照合できる。HTTPのHost/Originはリクエストの受理条件であり、本人またはプロキシの証明ではない。公開経路やTLS終端の信頼が必要なときは、対象のサービス・受信先に拘束され、検証できる証明を要求する。署名付きの証明は発行元・受信先・有効期間も検証する。検証できない転送ヘッダー、名前、接続できることだけでは通さない。公開範囲は承認済み経路に拘束する。レート制御は検証済みの主体・資格、または経路全体の上限に基づく。
 
-**入口と業務権限を分離する。** Cloudflare Accessは保護対象の入口を制御する。DesktopブラウザーではPasskeyで本人確認し、Better Auth Cookie Sessionで業務APIを認証する。Native iOSのOwner OAuthと外部MCPのOAuthは別の主体として扱い、資格の対象・クライアント・権限を検証する。外部MCPはさらに作品割当とeffectを照合する。Accessの証明や初回登録キーを、これらの業務資格に転用しない。
-
 送信先の制約を持つ連携では、承認済み宛先と保護された送信経路に実接続を拘束する。名前解決後やリダイレクトで未承認の送信先へ切り替わらないことを要求する。hostname照合だけを送信経路の保証としない。
 
 | 構成要素 | 責務 |
 | --- | --- |
-| Cloudflare Access on the static Workers UI | Optional **UI entry** restriction; not an API authorization grant |
+| Cloudflare Access | 保護対象の入口の審査。業務APIの資格は発行しない |
 | Desktop Web | 同一OriginのHttpOnly Cookie Session。OAuth公開client、AT/RTのブラウザー配布は行わない |
 | Native SwiftUI iOS | 独立OAuth公開client、OS認証、Opaque AT、Keychain保護されたRT |
 | Optional upstream OIDC provider | Alternative human sign-in; validated assertions are mapped to the existing Better Auth owner, never directly to API author grants |
@@ -228,7 +226,7 @@ STATEMENT: >>>
 
 For OIDC runtime registration, constrain Better Auth SSO's defaults: only the exactly verified owner may register/update/delete a provider (`providersLimit` and `guardProviderMutation`), initially **at most one active provider**; arbitrary authenticated users must get 403. Set `disableImplicitSignUp` **and** use `resolveUser` to reject unknown users even if a caller submits `requestSignUp: true`. A link is permitted only for an owner-initiated, short-lived, single-use, session-bound enrollment transaction and a fully verified IdP `issuer + sub`; return the existing internal owner ID and preserve the profile. Reject subjects already linked to other users and unapproved issuer changes; require a fresh owner reauthentication for trust-boundary changes. Provider deletion and rotation must not silently replace owner identity.
 
-Better Authの `trustedOrigins` はCSRFとリダイレクトの信頼にも使う。フォームから任意のURLを追加しない。登録とDiscoveryの送信先は運用者が承認した正規HTTPS issuerに限り、上記の送信経路に拘束する。userinfo、fragment、リダイレクトを拒否し、名前解決後も未承認の宛先に到達しないことを要求する。Discoveryのissuerと、署名済みID Tokenのissuer、audience、nonce、時刻、subjectを検証する。維持管理されるBetter Authのインターフェースでこの受理条件を満たせない場合は、信頼を広げず有効化を拒否する。
+Better Authの `trustedOrigins` はCSRFとリダイレクトの信頼にも使う。フォームから任意のURLを追加しない。登録とDiscoveryの送信先は運用者が承認した正規HTTPS issuerに限る。userinfo、fragment、リダイレクトを拒否し、通信・信頼の境界で定める送信経路に拘束する。Discoveryのissuerと、署名済みID Tokenのissuer、audience、nonce、時刻、subjectを検証する。維持管理されるBetter Authのインターフェースでこの受理条件を満たせない場合は、信頼を広げず有効化を拒否する。
 
 [LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, Owner-managed OIDC registration and activation] defines the management operations, exact provider selection, enrollment transaction and acceptance evidence. Availability requires proof that maintained Better Auth interfaces bind the initiating owner session, the candidate revision and verified OIDC state, then consume the enrollment and bind the upstream account in one PostgreSQL transaction.
 <<<
@@ -262,7 +260,7 @@ MID: 6a949cf99c9b14da379ddaa9dd5ef2a0
 STATEMENT: >>>
 - **Boundary:** Workers serves only the UI and `/console` routes. The existing VM Fastify/Better Auth process owns setup admission, Passkey registration and all writes to the restricted `codexia_auth` schema. The setup-only runtime is the same authenticated backend with a restricted route set, **not** a new IAM server, independent author database, second token authority or publicly exposed management SSH.
 - **DB state machine:** `NEW_APPROVED` (explicitly new and genuinely empty), `SETUP_PENDING` (key issued, no owner), `OWNER_ENROLLED` (owner and credential committed, normal API not yet activated), `ACTIVE`, and `RECOVERY_REQUIRED` or `BLOCKED`. These are logical contracts, not necessarily new database enum values. State comes from the trusted PostgreSQL identity and deployment record, never a client flag or whether the VM filesystem appears empty. Once any owner exists, every first-owner create operation fails closed regardless of Ansible reruns or VM replacement.
-- **キー発行・引渡し:** 明示承認済みの新規配備で、空の正本DBとOwner未登録を確認した既存の初期登録操作だけが、256 bitの一回限りのキー（最長24時間で失効）を発行する。発行を承認した単一の運用者がOwner本人として、配備に使用する認証・対象照合済みの対話型管理端末に表示されるキーを一度だけ受け取る。受け取れる端末がない場合は発行しない。平文は一時的な引渡し以外に使用せず、ファイル、引数、環境変数、URL、ログ、診断、CI成果物、ブラウザー永続領域には残さない。PostgreSQLにはダイジェストと発行・期限・消費・失効の状態だけを記録する。再開でも再表示・再発行しない。紛失・期限切れ・引渡し不成立時はOwner未登録と対象grantを再確認し、別の明示承認で対象grantを無効にしてから再発行する。
+- **キー発行・引渡し:** 明示承認済みの新規配備で、空の正本DBとOwner未登録を確認した既存の初期登録操作だけが、256 bitの一回限りのキー（最長24時間で失効）を発行する。発行を承認した単一の運用者がOwner本人として、配備に使用する認証・対象照合済みの対話型管理端末に表示されるキーを一度だけ受け取る。受け取れる端末がない場合は発行しない。平文は一時的な引渡し以外に使用せず、ファイル、引数、環境変数、URL、ログ、診断、CI成果物、ブラウザー永続領域には残さず、clipboardへの自動転送をしない。PostgreSQLにはダイジェストと発行・期限・消費・失効の状態だけを記録する。再開でも再表示・再発行しない。紛失・期限切れ・引渡し不成立時はOwner未登録と対象grantを再確認し、別の明示承認で対象grantを無効にしてから再発行する。
 - **ブラウザーでの登録:** Ownerは正規のHTTPS `/console/setup` にキーを入力する。同一Origin、CSRF、利用制限を検証し、キーから得られる権限を短命のsetup transactionに限る。Better Authの正規WebAuthn登録でRP ID、Origin、本人確認を要求し、正しい取引に拘束する。単一Ownerの確定とキーの消費は一体とし、成功後は同じキーや取引で再登録できない。登録操作は成功時に閉じる。準備段階で登録専用の公開ゲートを閉じ、通常APIは別途承認してから有効化する。中断・再送・競合はサーバーの実状態から判定する。
 - **登録専用の公開境界:** 通常APIの有効化前は、状態確認、キー検証、Passkey登録、readinessに必要な入口だけを公開する。静的UIと登録用APIは同じ公開Originの承認済みCloudflare Access経路を通す。Accessの証明は正規経路の入場に限り、キーやPasskeyに代えない。原稿、MCP、Ownerの通常操作、任意のOAuth client登録、インフラ操作を拒否する。
 - **Client provisioning:** Once owner registration is verified, the same API/Better Auth identity authority registers or checks the predefined iOS public PKCE client and the confidential introspection client against reviewed redirect/resource/scope inputs. Secret-bearing setup is server-side; neither Ansible-generated owner records nor browser-provided arbitrary client definitions are allowed. Owner-managed optional OIDC can be configured after normal login through `/console/identity`. Full API activation requires the separate protected delivery approval and compatibility/certificate validation. The [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, deployment lifecycle] defines when existing-data activation requires independent preservation.

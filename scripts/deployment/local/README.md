@@ -71,7 +71,7 @@ sudo /usr/bin/codexia-bootstrap run \
 
 共有Allow policy候補は条件（include/require/exclude）を確認して、カーソルまたは番号で選択します。無効番号は同じ画面で再入力できます。変更承認は既定Noです。画面の「変更する内容」「変更しないもの」「現在の観測」「必要な承認」を確認し、`y` で承認、`n` またはEnterで拒否します。`y` を押すとEnterなしで確定します。内部digestは承認対象に拘束され、入力・転記は不要です。候補やPlanが変わると以前の承認は使えません。
 
-R5の登録キーとPasskeyの条件は[初回登録の認証契約](../../../docs/architecture/API-AUTHN-AUTHZ.sdoc)に従います。登録キーは発行を承認した本人の認証済み管理端末で一度受け取り、公開HTTPS Originの `/console/setup` で本人がPasskeyを登録します。
+R5は[初回登録ランブック](../../../docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc)に従い、登録後にBootstrapを再開します。
 
 完了表示が「Ownerへの引渡しを確認しました。登録待ちです」となったら、owner enrollmentの段階は完了です。R6通常稼働はまだ開始していません。
 
