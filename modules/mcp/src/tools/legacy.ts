@@ -13,6 +13,7 @@ import {
   invoke,
   isRecord,
   type JsonRecord,
+  MAX_TOOL_INPUT_BYTES,
   OPERATION_ID_PATTERN,
   operationIdSchema,
   outputResult,
@@ -588,7 +589,7 @@ export function registerLegacyTools(server: McpServer, baseClient: McpActionClie
       outputSchema: changeSetRecordOutputSchema,
     },
     guarded(async ({ project_id, change_set }) => {
-      if (byteLength(change_set) > 1_048_576) {
+      if (byteLength(change_set) > MAX_TOOL_INPUT_BYTES) {
         return errorResult('INVALID_INPUT', 'ChangeSet proposal exceeds the 1 MiB MCP limit');
       }
       if (change_set.status !== 'proposed') {
@@ -728,14 +729,15 @@ export function registerLegacyTools(server: McpServer, baseClient: McpActionClie
       }),
       outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, id, base_revision, operation_id, patch }) =>
-      invoke(scopedClient(baseClient, project_id), 'story.entities.update', {
+    guarded(async ({ project_id, id, base_revision, operation_id, patch }) => {
+      if (byteLength(patch) > MAX_TOOL_INPUT_BYTES) return errorResult('INVALID_INPUT', 'Entity patch exceeds the 1 MiB MCP limit');
+      return invoke(scopedClient(baseClient, project_id), 'story.entities.update', {
         id,
         patch,
         base_revision,
         operation_id,
-      }),
-    ),
+      });
+    }),
   );
 
   server.registerTool(

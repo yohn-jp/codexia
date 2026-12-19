@@ -150,10 +150,14 @@ test('stdio API client follows bounded project pages', async () => {
   assert.equal(first.nextCursor, cursor);
   const second = await client.listProjectPage(1, first.nextCursor ?? undefined);
   assert.deepEqual(second, { projects: [{ id: 'project-two', title: 'Two' }], nextCursor: null });
-  assert.equal(new URL(calls[0]!).pathname, '/api/projects');
-  assert.equal(new URL(calls[0]!).searchParams.has('page'), false);
-  assert.equal(new URL(calls[0]!).searchParams.get('limit'), '1');
-  assert.equal(new URL(calls[1]!).searchParams.get('cursor'), cursor);
+  const firstCall = calls[0];
+  const secondCall = calls[1];
+  assert.ok(firstCall);
+  assert.ok(secondCall);
+  assert.equal(new URL(firstCall).pathname, '/api/projects');
+  assert.equal(new URL(firstCall).searchParams.has('page'), false);
+  assert.equal(new URL(firstCall).searchParams.get('limit'), '1');
+  assert.equal(new URL(secondCall).searchParams.get('cursor'), cursor);
 });
 
 test('project discovery rejects a bare array emitted by the host', async () => {
@@ -220,21 +224,55 @@ test('stdio API client cancels in-flight discovery and invocation requests', { t
   await Promise.all([assert.rejects(discovery, error => error === canceled), assert.rejects(invocation, error => error === canceled)]);
 });
 
+test('stdio API client supplies a finite fetch timeout signal', async () => {
+  const originalTimeout = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
+  assert.ok(originalTimeout);
+  const timeoutReason = new DOMException('API request timed out', 'TimeoutError');
+  const timeoutSignal = AbortSignal.abort(timeoutReason);
+  let timeoutMs: number | undefined;
+  Object.defineProperty(AbortSignal, 'timeout', {
+    ...originalTimeout,
+    value(milliseconds: number) {
+      timeoutMs = milliseconds;
+      return timeoutSignal;
+    },
+  });
+
+  try {
+    const client = new ApiClient({
+      baseUrl: 'https://codexia.test',
+      token: 'test-token',
+      projectId: 'project-one',
+      fetch: async (_input, init = {}) => {
+        assert.equal(init.signal, timeoutSignal);
+        throw init.signal?.reason;
+      },
+    });
+    await assert.rejects(client.listActions(), error => error === timeoutReason);
+    assert.equal(timeoutMs, 30_000);
+  } finally {
+    Object.defineProperty(AbortSignal, 'timeout', originalTimeout);
+  }
+});
+
 test('authorized Core action client preserves the SDK request cancellation signal', async () => {
   const signal = new AbortController().signal;
   const seen: AbortSignal[] = [];
   const client = actionClientFromContext({
     projectId: 'project-one',
     async listActions(receivedSignal) {
-      seen.push(receivedSignal!);
+      assert.ok(receivedSignal);
+      seen.push(receivedSignal);
       return [];
     },
     async invoke(_actionId, _input, receivedSignal) {
-      seen.push(receivedSignal!);
+      assert.ok(receivedSignal);
+      seen.push(receivedSignal);
       return { ok: true, snapshot, data: {} };
     },
     async propose(_operations, _evidence, _proposalId, receivedSignal) {
-      seen.push(receivedSignal!);
+      assert.ok(receivedSignal);
+      seen.push(receivedSignal);
       return { id: 'proposal-one', snapshot, operations: [], source: 'mcp' };
     },
   });

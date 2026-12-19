@@ -32,6 +32,11 @@ function revision(content: string): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
+function requiredValue<T>(value: T | null | undefined): NonNullable<T> {
+  if (value === undefined || value === null) throw new Error('Expected a test fixture value');
+  return value;
+}
+
 function yaml(value: unknown): string {
   return YAML.stringify(value);
 }
@@ -310,22 +315,30 @@ test('scenario save reuses proposal and operation identities for the same operat
 
   assert.equal(first.data.id, replay.data.id);
   assert.equal(proposals.length, 2, 'the test host records both calls before Core deduplicates them');
-  assert.equal(proposals[0]!.id, proposals[1]!.id, 'a replay must use the same Core proposal ID');
-  assert.deepEqual(proposals[0]!.operations, proposals[1]!.operations, 'a replay must submit the same operation payload');
-  assert.equal(proposals[0]!.operations[0]!.id, proposals[1]!.operations[0]!.id);
+  assert.equal(requiredValue(proposals[0]).id, requiredValue(proposals[1]).id, 'a replay must use the same Core proposal ID');
+  assert.deepEqual(
+    requiredValue(proposals[0]).operations,
+    requiredValue(proposals[1]).operations,
+    'a replay must submit the same operation payload',
+  );
+  assert.equal(requiredValue(requiredValue(proposals[0]).operations[0]).id, requiredValue(requiredValue(proposals[1]).operations[0]).id);
 
   const changed = await invoke<{ id: string }>('story.scenario.save', { ...input, label: 'Changed' }, context);
   assert.equal(changed.data.id, first.data.id, 'one operation ID must retain its scenario identity');
-  assert.equal(proposals[2]!.id, proposals[0]!.id, 'one operation ID must retain its proposal identity');
+  assert.equal(requiredValue(proposals[2]).id, requiredValue(proposals[0]).id, 'one operation ID must retain its proposal identity');
   assert.notDeepEqual(
-    proposals[2]!.operations,
-    proposals[0]!.operations,
+    requiredValue(proposals[2]).operations,
+    requiredValue(proposals[0]).operations,
     'changed content must remain distinguishable for Core conflict detection',
   );
 
   const independent = await invoke<{ id: string }>('story.scenario.save', { ...input, operation_id: 'scenario-save-replay-2' }, context);
   assert.notEqual(independent.data.id, first.data.id, 'different operations must not share a scenario identity');
-  assert.notEqual(proposals[3]!.id, proposals[0]!.id, 'different operations must have independent Core proposals');
+  assert.notEqual(
+    requiredValue(proposals[3]).id,
+    requiredValue(proposals[0]).id,
+    'different operations must have independent Core proposals',
+  );
 });
 
 test('entity reads expose source revision and preserve nested notes and character voice', async () => {
@@ -629,7 +642,11 @@ test('entity updates validate source revisions and return a reviewable Core prop
   assert.equal(updated.proposals?.[0]?.id, 'proposal-1');
   assert.equal(updated.proposals?.[0]?.operations[0]?.id, 'story-update-uma-1');
   assert.equal(updated.proposals?.[0]?.operations[0]?.writes[0]?.path, 'bible/characters/char-uma/profile.yaml');
-  assert.equal(YAML.parse(files.get('bible/characters/char-uma/profile.yaml')!).name, 'Uma', 'proposing does not write the snapshot');
+  assert.equal(
+    YAML.parse(requiredValue(files.get('bible/characters/char-uma/profile.yaml'))).name,
+    'Uma',
+    'proposing does not write the snapshot',
+  );
 
   const stale = await actionById('story.entities.update').invoke(
     {
@@ -648,6 +665,7 @@ test('entity updates validate source revisions and return a reviewable Core prop
 test('Story note writes reject untyped source shapes instead of converting them', async () => {
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
   const context = makeActionContext(makeReader(fixtureFiles()), { proposals });
+  const currentEntity = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
   const oldNotes = [
     'plain notes',
     { lead: 'old opening', sections: [] },
@@ -658,7 +676,10 @@ test('Story note writes reject untyped source shapes instead of converting them'
   ];
   for (const notes of oldNotes) {
     const create = await actionById('story.entities.create').invoke({ type: 'character', name: 'New person', notes }, context);
-    const update = await actionById('story.entities.update').invoke({ id: 'char-uma', patch: { notes } }, context);
+    const update = await actionById('story.entities.update').invoke(
+      { id: 'char-uma', patch: { notes }, base_revision: currentEntity.revision },
+      context,
+    );
     for (const result of [create, update]) {
       assert.equal(result.ok, false);
       if (!result.ok) assert.match(result.error.message, /notes.*typed blocks/u);
@@ -691,10 +712,10 @@ test('entity relationship proposals pin referenced entity revisions and particip
     },
     context,
   );
-  const plantOperation = planted.proposals![0]!.operations[0]!;
+  const plantOperation = requiredValue(requiredValue(requiredValue(planted.proposals)[0]).operations[0]);
   const scenePath = 'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-1.yaml';
-  assert.ok(plantOperation.reads.some(item => item.path === scenePath && item.revision === revision(files.get(scenePath)!)));
-  files.set(plantOperation.writes[0]!.path, plantOperation.writes[0]!.content!);
+  assert.ok(plantOperation.reads.some(item => item.path === scenePath && item.revision === revision(requiredValue(files.get(scenePath)))));
+  files.set(requiredValue(plantOperation.writes[0]).path, requiredValue(requiredValue(plantOperation.writes[0]).content));
 
   const scene = (await invoke<{ revision: string }>('story.entities.get', { id: 'sc-2' }, makeActionContext(makeReader(files)))).data;
   const advanced = await invoke(
@@ -707,10 +728,12 @@ test('entity relationship proposals pin referenced entity revisions and particip
     },
     makeActionContext(makeReader(files), { proposals }),
   );
-  const advanceOperation = advanced.proposals![0]!.operations[0]!;
+  const advanceOperation = requiredValue(requiredValue(requiredValue(advanced.proposals)[0]).operations[0]);
   const threadPath = 'plot/threads/thread-promise.yaml';
-  assert.ok(advanceOperation.reads.some(item => item.path === threadPath && item.revision === revision(files.get(threadPath)!)));
-  files.set(advanceOperation.writes[0]!.path, advanceOperation.writes[0]!.content!);
+  assert.ok(
+    advanceOperation.reads.some(item => item.path === threadPath && item.revision === revision(requiredValue(files.get(threadPath)))),
+  );
+  files.set(requiredValue(advanceOperation.writes[0]).path, requiredValue(requiredValue(advanceOperation.writes[0]).content));
 
   const lifecycle = await invoke<{
     snapshots: Array<{ threadId: string; state: string; plantedSceneId?: string; recalledSceneIds: string[] }>;
@@ -764,7 +787,7 @@ function zukanRow(overrides: Record<string, unknown> = {}): Record<string, unkno
 
 test('Zukan suggestions list by status and approve/reject as snapshot-bound proposals', async () => {
   const profilePath = 'bible/characters/char-uma/profile.yaml';
-  const original = YAML.parse(fixtureFiles().get(profilePath)!);
+  const original = YAML.parse(requiredValue(fixtureFiles().get(profilePath)));
   original.notes = {
     lead: [{ type: 'paragraph', text: 'Existing lead.' }],
     sections: [
@@ -799,30 +822,30 @@ test('Zukan suggestions list by status and approve/reject as snapshot-bound prop
     'story.zukan-suggestions.approve',
     {
       id: 'suggestion-1',
-      entityRevision: listed.data.suggestions[0]!.entityRevision,
+      entityRevision: requiredValue(listed.data.suggestions[0]).entityRevision,
       operation_id: 'approve-suggestion-1',
     },
     context,
   );
-  const approval = approved.proposals![0]!.operations[0]!;
+  const approval = requiredValue(requiredValue(requiredValue(approved.proposals)[0]).operations[0]);
   assert.deepEqual(approval.writes.map(write => write.path).sort(), [profilePath, suggestionsPath].sort());
-  assert.ok(approval.reads.some(item => item.path === profilePath && item.revision === revision(files.get(profilePath)!)));
-  assert.ok(approval.reads.some(item => item.path === suggestionsPath && item.revision === revision(files.get(suggestionsPath)!)));
-  const updatedEntity = YAML.parse(approval.writes.find(write => write.path === profilePath)!.content!);
+  assert.ok(approval.reads.some(item => item.path === profilePath && item.revision === revision(requiredValue(files.get(profilePath)))));
+  assert.ok(
+    approval.reads.some(item => item.path === suggestionsPath && item.revision === revision(requiredValue(files.get(suggestionsPath)))),
+  );
+  const updatedEntity = YAML.parse(requiredValue(requiredValue(approval.writes.find(write => write.path === profilePath)).content));
   assert.equal(updatedEntity.notes.lead[0].text, 'Existing lead.\nA newly approved fact.');
   assert.equal(updatedEntity.notes.sections[0].body[0].text, 'Earlier detail.');
   assert.equal(updatedEntity.notes.sections[0].children[0].heading, 'Family');
-  const approvedRow = JSON.parse(approval.writes.find(write => write.path === suggestionsPath)!.content!.split('\n')[0]!) as Record<
-    string,
-    unknown
-  >;
+  const approvedRow = JSON.parse(
+    requiredValue(requiredValue(requiredValue(approval.writes.find(write => write.path === suggestionsPath)).content).split('\n')[0]),
+  ) as Record<string, unknown>;
   assert.equal(approvedRow.status, 'approved');
   assert.equal(approvedRow.updated_at, '2026-01-02T00:00:00.001Z');
   assert.deepEqual(approvedRow.future_field, { preserve: true });
   assert.deepEqual(approvedRow.migrationSource, zukanRow().migrationSource);
-  const approvedRows = approval.writes
-    .find(write => write.path === suggestionsPath)!
-    .content!.trim()
+  const approvedRows = requiredValue(requiredValue(approval.writes.find(write => write.path === suggestionsPath)).content)
+    .trim()
     .split('\n')
     .map(line => JSON.parse(line) as Record<string, unknown>);
   assert.equal(
@@ -830,7 +853,11 @@ test('Zukan suggestions list by status and approve/reject as snapshot-bound prop
     'stale',
     'approving an edit invalidates other pending suggestions based on the same changed note block',
   );
-  assert.equal(YAML.parse(files.get(profilePath)!).notes.lead[0].text, 'Existing lead.', 'proposing does not mutate the selected snapshot');
+  assert.equal(
+    YAML.parse(requiredValue(files.get(profilePath))).notes.lead[0].text,
+    'Existing lead.',
+    'proposing does not mutate the selected snapshot',
+  );
 
   const rejected = await invoke<{ suggestion: ZukanSuggestion }>(
     'story.zukan-suggestions.reject',
@@ -840,12 +867,15 @@ test('Zukan suggestions list by status and approve/reject as snapshot-bound prop
     },
     context,
   );
-  const rejection = rejected.proposals![0]!.operations[0]!;
+  const rejection = requiredValue(requiredValue(requiredValue(rejected.proposals)[0]).operations[0]);
   assert.deepEqual(
     rejection.writes.map(write => write.path),
     [suggestionsPath],
   );
-  const rejectedRow = JSON.parse(rejection.writes[0]!.content!.split('\n')[0]!) as Record<string, unknown>;
+  const rejectedRow = JSON.parse(requiredValue(requiredValue(requiredValue(rejection.writes[0]).content).split('\n')[0])) as Record<
+    string,
+    unknown
+  >;
   assert.equal(rejectedRow.status, 'rejected');
 });
 
@@ -882,7 +912,7 @@ test('Zukan creation validates manuscript provenance and proposes a stable pendi
   assert.match(String(suggestion.sourceHash), /^[a-f0-9]{64}$/u);
   assert.equal(suggestion.createdAt, suggestion.updatedAt);
 
-  const operation = created.proposals![0]!.operations[0]!;
+  const operation = requiredValue(requiredValue(requiredValue(created.proposals)[0]).operations[0]);
   const profilePath = 'bible/characters/char-uma/profile.yaml';
   const scenePath = 'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-1.yaml';
   const manuscriptPath = 'manuscript/vol-main/ch-main-1/sc-1.md';
@@ -892,12 +922,15 @@ test('Zukan creation validates manuscript provenance and proposes a stable pendi
   );
   for (const path of [profilePath, scenePath, manuscriptPath, ZUKAN_SUGGESTIONS_PATH]) {
     assert.ok(
-      operation.reads.some(read => read.path === path && read.revision === (files.has(path) ? revision(files.get(path)!) : null)),
+      operation.reads.some(
+        read => read.path === path && read.revision === (files.has(path) ? revision(requiredValue(files.get(path))) : null),
+      ),
       `missing current revision for ${path}`,
     );
   }
   assert.equal(operation.id, 'story-zukan-create-46624dfb54a3896a89895f153ed759abdb93bf85cacdfdfc15ec723ec6dd41cc');
-  const proposedRows = operation.writes[0]!.content!.trim()
+  const proposedRows = requiredValue(requiredValue(operation.writes[0]).content)
+    .trim()
     .split('\n')
     .map(line => JSON.parse(line) as Record<string, unknown>);
   assert.equal(proposedRows[0]?.status, 'stale');
@@ -906,7 +939,7 @@ test('Zukan creation validates manuscript provenance and proposes a stable pendi
   assert.equal(proposedRows[1]?.sourceHash, suggestion.sourceHash);
   assert.equal(files.get(ZUKAN_SUGGESTIONS_PATH), `${JSON.stringify(oldRow)}\n`, 'proposing does not mutate the selected snapshot');
 
-  files.set(ZUKAN_SUGGESTIONS_PATH, operation.writes[0]!.content!);
+  files.set(ZUKAN_SUGGESTIONS_PATH, requiredValue(requiredValue(operation.writes[0]).content));
   const duplicate = await invoke<{ suggestion: Record<string, unknown>; created: boolean }>(
     'story.zukan-suggestions.create',
     input,
@@ -948,7 +981,7 @@ test('Zukan retries across an unrelated snapshot return the stored status withou
   );
   assert.equal(first.data.created, true);
   assert.equal(first.proposals?.length, 1);
-  const proposal = first.proposals![0]!;
+  const proposal = requiredValue(requiredValue(first.proposals)[0]);
   storedStatus = {
     proposal,
     payloadComplete: true,
@@ -968,7 +1001,7 @@ test('Zukan retries across an unrelated snapshot return the stored status withou
   advancedContext.listActions = firstContext.listActions;
   advancedContext.invoke = async (_actionId, inputValue) => {
     assert.equal((inputValue as { proposalId: string }).proposalId, proposal.id);
-    return { ok: true, snapshot: advancedReader.snapshot, data: { proposal: storedStatus! } };
+    return { ok: true, snapshot: advancedReader.snapshot, data: { proposal: requiredValue(storedStatus) } };
   };
   const retried = await invoke<{
     suggestion: Record<string, unknown>;
@@ -1053,14 +1086,14 @@ test('Zukan creation rejects stale manuscript quotes and validates sandbox sourc
     },
     context,
   );
-  const sandboxOperation = sandbox.proposals![0]!.operations[0]!;
+  const sandboxOperation = requiredValue(requiredValue(requiredValue(sandbox.proposals)[0]).operations[0]);
   assert.equal(sandbox.data.suggestion.sourceSessionId, 'ds-uma');
   assert.deepEqual(sandbox.data.suggestion.sourceTurnRange, { start: 0, end: 0 });
   assert.ok(
     sandboxOperation.reads.some(
       read =>
         read.path === 'bible/dialogue_sketches/ds-uma.yaml' &&
-        read.revision === revision(files.get('bible/dialogue_sketches/ds-uma.yaml')!),
+        read.revision === revision(requiredValue(files.get('bible/dialogue_sketches/ds-uma.yaml'))),
     ),
   );
   const staleRange = await actionById('story.zukan-suggestions.create').invoke(
@@ -1082,7 +1115,7 @@ test('Zukan creation rejects stale manuscript quotes and validates sandbox sourc
 
 test('manual note edits stale matching pending Zukan rows in the same Story proposal', async () => {
   const profilePath = 'bible/characters/char-uma/profile.yaml';
-  const sourceEntity = YAML.parse(fixtureFiles().get(profilePath)!);
+  const sourceEntity = YAML.parse(requiredValue(fixtureFiles().get(profilePath)));
   sourceEntity.notes = {
     lead: [
       { type: 'paragraph', text: 'Original lead.' },
@@ -1103,10 +1136,12 @@ test('manual note edits stale matching pending Zukan rows in the same Story prop
   });
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
   const context = makeActionContext(makeReader(files), { proposals });
+  const currentEntity = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
   const updated = await invoke(
     'story.entities.update',
     {
       id: 'char-uma',
+      base_revision: currentEntity.revision,
       patch: {
         notes: {
           lead: [
@@ -1119,13 +1154,12 @@ test('manual note edits stale matching pending Zukan rows in the same Story prop
     },
     context,
   );
-  const operation = updated.proposals![0]!.operations[0]!;
+  const operation = requiredValue(requiredValue(requiredValue(updated.proposals)[0]).operations[0]);
   assert.deepEqual(operation.writes.map(write => write.path).sort(), [profilePath, ZUKAN_SUGGESTIONS_PATH].sort());
   assert.ok(operation.reads.some(read => read.path === ZUKAN_SUGGESTIONS_PATH && read.revision === revision(suggestionsContent)));
   const rewrittenRows = JSON.parse(
-    `[${operation.writes
-      .find(write => write.path === ZUKAN_SUGGESTIONS_PATH)!
-      .content!.trim()
+    `[${requiredValue(requiredValue(operation.writes.find(write => write.path === ZUKAN_SUGGESTIONS_PATH)).content)
+      .trim()
       .split('\n')
       .join(',')}]`,
   ) as Array<Record<string, unknown>>;
@@ -1161,7 +1195,7 @@ test('scene creation inserts by position in one proposal and includes every chan
   );
   assert.equal(result.data.id, 'sc-new-entry');
   assert.equal(result.proposals?.length, 1);
-  const operation = result.proposals![0]!.operations[0]!;
+  const operation = requiredValue(requiredValue(requiredValue(result.proposals)[0]).operations[0]);
   assert.equal(operation.id, 'story-insert-scene-1');
   assert.deepEqual(
     operation.writes.map(write => write.path).sort(),
@@ -1171,8 +1205,10 @@ test('scene creation inserts by position in one proposal and includes every chan
       'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-2.yaml',
     ].sort(),
   );
-  const newScene = YAML.parse(operation.writes.find(write => write.path.endsWith('/sc-new-entry.yaml'))!.content!);
-  const shiftedSibling = YAML.parse(operation.writes.find(write => write.path.endsWith('sc-2.yaml'))!.content!);
+  const newScene = YAML.parse(
+    requiredValue(requiredValue(operation.writes.find(write => write.path.endsWith('/sc-new-entry.yaml'))).content),
+  );
+  const shiftedSibling = YAML.parse(requiredValue(requiredValue(operation.writes.find(write => write.path.endsWith('sc-2.yaml'))).content));
   assert.equal(newScene.order, 2);
   assert.deepEqual(newScene.relations, [{ target: 'char-uma', kind: 'appears' }]);
   assert.equal(shiftedSibling.order, 3);
@@ -1180,7 +1216,7 @@ test('scene creation inserts by position in one proposal and includes every chan
     operation.reads.some(
       item =>
         item.path.endsWith('sc-2.yaml') &&
-        item.revision === revision(files.get('plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-2.yaml')!),
+        item.revision === revision(requiredValue(files.get('plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-2.yaml'))),
     ),
   );
   assert.deepEqual(operation.readScopes?.map(scope => scope.prefix).sort(), ['bible', 'plot']);
@@ -1198,11 +1234,11 @@ test('Story creation appends string order keys under the selected parent without
     [firstScenePath, '0000000009'],
     [secondScenePath, '0000000010'],
   ] as const) {
-    const metadata = YAML.parse(files.get(path)!) as Record<string, unknown>;
+    const metadata = YAML.parse(requiredValue(files.get(path))) as Record<string, unknown>;
     metadata.order = order;
     files.set(path, yaml(metadata));
   }
-  const originalSiblings = new Map([chapterPath, firstScenePath, secondScenePath].map(path => [path, files.get(path)!]));
+  const originalSiblings = new Map([chapterPath, firstScenePath, secondScenePath].map(path => [path, requiredValue(files.get(path))]));
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
   const context = makeActionContext(makeReader(files), { proposals });
 
@@ -1216,9 +1252,11 @@ test('Story creation appends string order keys under the selected parent without
     },
     context,
   );
-  const chapterWrite = proposals[0]!.operations[0]!.writes.find(write => write.path.endsWith('/ch-appended/chapter.yaml'))!;
+  const chapterWrite = requiredValue(
+    requiredValue(requiredValue(proposals[0]).operations[0]).writes.find(write => write.path.endsWith('/ch-appended/chapter.yaml')),
+  );
   assert.equal(chapter.data.filePath, 'plot/volumes/vol-main/chapters/ch-appended/chapter.yaml');
-  assert.equal(YAML.parse(chapterWrite.content!).order, '0000000010');
+  assert.equal(YAML.parse(requiredValue(chapterWrite.content)).order, '0000000010');
 
   const scene = await invoke<{ id: string; filePath: string }>(
     'story.entities.create',
@@ -1231,10 +1269,10 @@ test('Story creation appends string order keys under the selected parent without
     },
     context,
   );
-  const sceneOperation = proposals[1]!.operations[0]!;
-  const sceneWrite = sceneOperation.writes.find(write => write.path.endsWith('/sc-appended.yaml'))!;
+  const sceneOperation = requiredValue(requiredValue(proposals[1]).operations[0]);
+  const sceneWrite = requiredValue(sceneOperation.writes.find(write => write.path.endsWith('/sc-appended.yaml')));
   assert.equal(scene.data.filePath, 'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-appended.yaml');
-  assert.equal(YAML.parse(sceneWrite.content!).order, '0000000011');
+  assert.equal(YAML.parse(requiredValue(sceneWrite.content)).order, '0000000011');
   assert.deepEqual(
     sceneOperation.writes.map(write => write.path).sort(),
     ['manuscript/vol-main/ch-main-1/sc-appended.md', 'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-appended.yaml'].sort(),
@@ -1252,7 +1290,7 @@ test('NarrativeChangeSet defaults chapter and scene order from projected string 
     [firstScenePath, '0000000009'],
     [secondScenePath, '0000000010'],
   ] as const) {
-    const metadata = YAML.parse(files.get(path)!) as Record<string, unknown>;
+    const metadata = YAML.parse(requiredValue(files.get(path))) as Record<string, unknown>;
     metadata.order = order;
     files.set(path, yaml(metadata));
   }
@@ -1264,7 +1302,7 @@ test('NarrativeChangeSet defaults chapter and scene order from projected string 
       ? { ok: false, snapshot: reader.snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'missing', retryable: false } }
       : { ok: false, snapshot: reader.snapshot, error: { code: 'missing_action', message: 'not wired', retryable: false } };
   const entities = (await invoke<Array<{ id: string; revision: string }>>('story.entities.list', {}, context)).data;
-  const revisionFor = (id: string) => entities.find(entity => entity.id === id)!.revision;
+  const revisionFor = (id: string) => requiredValue(entities.find(entity => entity.id === id)).revision;
   const changeSet = {
     schemaVersion: 1,
     id: 'ncs-default-order',
@@ -1300,16 +1338,16 @@ test('NarrativeChangeSet defaults chapter and scene order from projected string 
   assert.equal(result.ok, true, result.ok ? undefined : `${result.error.code}: ${result.error.message}`);
   if (!result.ok) return;
   const operations = result.proposals?.[0]?.operations ?? [];
-  const chapterWrite = operations[0]!.writes.find(write => write.path.endsWith('/ch-appended/chapter.yaml'))!;
-  const sceneWrite = operations[1]!.writes.find(write => write.path.endsWith('/sc-appended.yaml'))!;
-  assert.equal(YAML.parse(chapterWrite.content!).order, '0000000010');
-  assert.equal(YAML.parse(sceneWrite.content!).order, '0000000011');
+  const chapterWrite = requiredValue(requiredValue(operations[0]).writes.find(write => write.path.endsWith('/ch-appended/chapter.yaml')));
+  const sceneWrite = requiredValue(requiredValue(operations[1]).writes.find(write => write.path.endsWith('/sc-appended.yaml')));
+  assert.equal(YAML.parse(requiredValue(chapterWrite.content)).order, '0000000010');
+  assert.equal(YAML.parse(requiredValue(sceneWrite.content)).order, '0000000011');
   assert.equal(
-    operations[0]!.writes.some(write => write.path === chapterPath),
+    requiredValue(operations[0]).writes.some(write => write.path === chapterPath),
     false,
   );
   assert.equal(
-    operations[1]!.writes.some(write => write.path === firstScenePath || write.path === secondScenePath),
+    requiredValue(operations[1]).writes.some(write => write.path === firstScenePath || write.path === secondScenePath),
     false,
   );
   assert.equal(proposals.length, 1);
@@ -1382,7 +1420,9 @@ test('series bindings use stable repository identity and preserve unknown settin
     { id: 'series-main', patch: { name: 'Renamed' }, base_revision: fileRevision, operation_id: 'series-update-1' },
     settingsContext,
   );
-  const written = JSON.parse(updated.proposals![0]!.operations[0]!.writes[0]!.content!);
+  const written = JSON.parse(
+    requiredValue(requiredValue(requiredValue(requiredValue(requiredValue(updated.proposals)[0]).operations[0]).writes[0]).content),
+  );
   assert.deepEqual(written.futureRootField, { keep: true });
   assert.equal(written.series[0].futureSeriesField, 'keep');
   assert.equal(written.bindings[0].futureBindingField, 12);
@@ -1401,9 +1441,10 @@ test('suggested tags do not allocate NLP at module load and report optional capa
   };
   const actions = createStoryActions(moduleContext);
   assert.equal(capabilityRequests, 0);
-  const result = await actions
-    .find(item => item.id === 'story.entities.suggested-tags')!
-    .invoke({ id: 'char-uma' }, makeActionContext(makeReader(fixtureFiles())));
+  const result = await requiredValue(actions.find(item => item.id === 'story.entities.suggested-tags')).invoke(
+    { id: 'char-uma' },
+    makeActionContext(makeReader(fixtureFiles())),
+  );
   assert.equal(capabilityRequests, 1);
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error.code, 'feature_unavailable');
@@ -1426,7 +1467,9 @@ test('state-proposal lifecycle uses the source manuscript FNV hash', async () =>
     context,
   );
   assert.equal(created.data.manuscriptHash, cafeManuscriptHash);
-  const row = JSON.parse(proposals[0]!.operations[0]!.writes[0]!.content!) as { manuscript_hash: string };
+  const row = JSON.parse(requiredValue(requiredValue(requiredValue(requiredValue(proposals[0]).operations[0]).writes[0]).content)) as {
+    manuscript_hash: string;
+  };
   assert.equal(row.manuscript_hash, cafeManuscriptHash);
 });
 
@@ -1466,7 +1509,7 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
       ? { ok: false, snapshot: reader.snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'missing', retryable: false } }
       : { ok: false, snapshot: reader.snapshot, error: { code: 'missing_action', message: 'not wired', retryable: false } };
   const entities = (await invoke<Array<{ id: string; revision: string; filePath: string }>>('story.entities.list', {}, context)).data;
-  const rev = (id: string) => entities.find(entity => entity.id === id)!.revision;
+  const rev = (id: string) => requiredValue(entities.find(entity => entity.id === id)).revision;
   const changeSet = {
     schemaVersion: 1,
     id: 'ncs-story-001',
@@ -1603,8 +1646,8 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
   );
   assert.deepEqual(data.dependencies['insert-scene'], ['create-scene']);
   assert.equal(data.resultIds['link-reference'], JSON.stringify(['loc-cafe', 'loc-new', 'related']));
-  const coreProposal = result.proposals![0]!;
-  const sourceEvidence = coreProposal.evidence!.find(item => item.kind === 'source.narrative-change-set.v1')!;
+  const coreProposal = requiredValue(requiredValue(result.proposals)[0]);
+  const sourceEvidence = requiredValue(requiredValue(coreProposal.evidence).find(item => item.kind === 'source.narrative-change-set.v1'));
   const details = sourceEvidence.details as { sourceChangeSet: unknown; sourceFingerprint: string; operationMap: Record<string, string> };
   assert.deepEqual(details.sourceChangeSet, changeSet);
   assert.match(details.sourceFingerprint, /^[0-9a-f]{64}$/, 'stored source evidence carries a SHA-256 fingerprint');
@@ -1633,8 +1676,8 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
     coreProposal.operations.map(operation => operation.id),
     Object.values(data.operationMap),
   );
-  const createLocation = coreProposal.operations[0]!;
-  const createScene = coreProposal.operations[1]!;
+  const createLocation = requiredValue(coreProposal.operations[0]);
+  const createScene = requiredValue(coreProposal.operations[1]);
   const createdScenePath = 'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-new.yaml';
   assert.equal(createScene.reads.find(read => read.path === createdScenePath)?.revision, null);
   assert.equal(
@@ -1853,7 +1896,7 @@ test('NarrativeChangeSet retries return the stored proposal and reject changed s
   const first = await actionById('story.changes.propose').invoke(changeSet, context);
   assert.equal(first.ok, true);
   if (!first.ok) return;
-  stored = first.proposals![0];
+  stored = requiredValue(first.proposals)[0];
   const { schemaVersion, assessment, ...remaining } = changeSet;
   const reordered = {
     ...remaining,
@@ -1922,7 +1965,7 @@ test('NarrativeChangeSet refuses to reconstruct an incomplete recovered Core pro
   const first = await actionById('story.changes.propose').invoke(changeSet, context);
   assert.equal(first.ok, true, first.ok ? undefined : first.error.message);
   if (!first.ok) return;
-  const fullProposal = first.proposals![0]!;
+  const fullProposal = requiredValue(requiredValue(first.proposals)[0]);
   recovered = {
     proposal: { ...fullProposal, evidence: undefined },
     payloadComplete: false,
@@ -2099,7 +2142,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
   assert.equal(flashback.data.candidates.length > 0, true);
   assert.equal(flashback.data.beliefs.length, 0);
   assert.equal(flashback.data.disclosed.length, 1, 'reader order differs from world time');
-  assert.equal(flashback.data.state[0]?.facts[0]?.evidence.revision, revision(files.get(scenePath('sc-2'))!));
+  assert.equal(flashback.data.state[0]?.facts[0]?.evidence.revision, revision(requiredValue(files.get(scenePath('sc-2')))));
   const conflict = await invoke<Projection>('story.world-state.temporal', { sceneId: 'sc-3' }, context);
   assert.equal(conflict.data.state.find(cell => cell.predicate === 'rank')?.status, 'conflict');
   const unknown = await invoke<Projection>('story.world-state.temporal', { sceneId: 'sc-4' }, context);
@@ -2135,7 +2178,9 @@ test('temporal context respects explicit world days, competing facts, reader sco
   );
   assert.match(JSON.stringify(scenario.data.alternatives[0]), /General/);
   assert.deepEqual(
-    scenario.data.alternatives[0]!.projection.state.find(cell => cell.predicate === 'rank')?.facts.map(fact => fact.value),
+    requiredValue(scenario.data.alternatives[0])
+      .projection.state.find(cell => cell.predicate === 'rank')
+      ?.facts.map(fact => fact.value),
     ['General'],
     'replacement hypothesis should remove the event it replaces',
   );
@@ -2282,7 +2327,10 @@ test('temporal context respects explicit world days, competing facts, reader sco
     },
     context,
   );
-  files.set('meta/scriptorium/modules/story/v1/scenarios.json', proposals.at(-1)!.operations[0]!.writes[0]!.content!);
+  files.set(
+    'meta/scriptorium/modules/story/v1/scenarios.json',
+    requiredValue(requiredValue(requiredValue(requiredValue(proposals.at(-1)).operations[0]).writes[0]).content),
+  );
   const staleAdoption = await actionById('story.scenario.adopt').invoke(
     {
       id: saved.data.id,
@@ -2302,26 +2350,36 @@ test('temporal context respects explicit world days, competing facts, reader sco
     },
     context,
   );
-  assert.equal(adopted.data.proposals[0]!.event.replacesEventId, 'rank-lieutenant');
-  assert.equal(adopted.data.proposals[0]!.event.eventId, 'rank-general');
+  assert.equal(requiredValue(adopted.data.proposals[0]).event.replacesEventId, 'rank-lieutenant');
+  assert.equal(requiredValue(adopted.data.proposals[0]).event.eventId, 'rank-general');
   assert.match(JSON.stringify(scenario.data.alternatives[0]), /"eventId":"rank-general"/);
   assert.equal(
-    adopted.data.proposals[0]!.event.status,
+    requiredValue(adopted.data.proposals[0]).event.status,
     'proposed',
     'adoption submits an author review proposal without confirming canonical state',
   );
   const adoptedRow = JSON.parse(
-    proposals
-      .at(-1)!
-      .operations[0]!.writes.find(write => write.path === STATE_PROPOSALS_PATH)!
-      .content!.trim()
-      .split('\n')
-      .at(-1)!,
+    requiredValue(
+      requiredValue(
+        requiredValue(
+          requiredValue(requiredValue(proposals.at(-1)).operations[0]).writes.find(write => write.path === STATE_PROPOSALS_PATH),
+        ).content,
+      )
+        .trim()
+        .split('\n')
+        .at(-1),
+    ),
   ) as { event_json: string; status: string };
   const adoptedEvent = JSON.parse(adoptedRow.event_json) as Record<string, unknown>;
   assert.equal(adoptedEvent.replacesEventId, 'rank-lieutenant');
   assert.equal(adoptedRow.status, 'proposed');
-  files.set(STATE_PROPOSALS_PATH, proposals.at(-1)!.operations[0]!.writes.find(write => write.path === STATE_PROPOSALS_PATH)!.content!);
+  files.set(
+    STATE_PROPOSALS_PATH,
+    requiredValue(
+      requiredValue(requiredValue(requiredValue(proposals.at(-1)).operations[0]).writes.find(write => write.path === STATE_PROPOSALS_PATH))
+        .content,
+    ),
+  );
   const duplicateAdoption = await actionById('story.scenario.adopt').invoke(
     {
       id: saved.data.id,
@@ -2331,14 +2389,17 @@ test('temporal context respects explicit world days, competing facts, reader sco
     context,
   );
   assert.equal(duplicateAdoption.ok, false, 'pending identity must not be adopted twice');
-  const otherScene = files.get(scenePath('sc-2'))!;
+  const otherScene = requiredValue(files.get(scenePath('sc-2')));
   files.set(scenePath('sc-2'), scene('sc-2', 2, 1, [fact('sc-2', 'General', 'rank-general')]));
-  const collidedApproval = await actionById('story.state-proposals.approve').invoke({ id: adopted.data.proposals[0]!.id }, context);
+  const collidedApproval = await actionById('story.state-proposals.approve').invoke(
+    { id: requiredValue(adopted.data.proposals[0]).id },
+    context,
+  );
   assert.equal(collidedApproval.ok, false, 'a canonical event added after adoption must prevent duplicate approval');
   files.set(scenePath('sc-2'), otherScene);
-  const approved = await invoke('story.state-proposals.approve', { id: adopted.data.proposals[0]!.id }, context);
-  const approvalOperation = proposals.at(-1)!.operations[0]!;
-  for (const write of approvalOperation.writes) files.set(write.path, write.content!);
+  const approved = await invoke('story.state-proposals.approve', { id: requiredValue(adopted.data.proposals[0]).id }, context);
+  const approvalOperation = requiredValue(requiredValue(proposals.at(-1)).operations[0]);
+  for (const write of approvalOperation.writes) files.set(write.path, requiredValue(write.content));
   const applied = await invoke<Projection>('story.world-state.temporal', { sceneId: 'sc-4' }, context);
   const semanticState = (projection: Projection) =>
     projection.state
@@ -2352,7 +2413,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
   assert.ok(approved.ok);
   assert.deepEqual(
     semanticState(applied.data),
-    semanticState(scenario.data.alternatives[0]!.projection),
+    semanticState(requiredValue(scenario.data.alternatives[0]).projection),
     'author-approved adoption must produce the same semantic temporal state as its comparison hypothesis',
   );
   assert.equal(
@@ -2380,7 +2441,11 @@ test('direct-root scenes receive Story positions and keep their saved author con
   assert.deepEqual(temporal.snapshot, reader.snapshot);
   assert.equal(temporal.data.narrativeOrder, 1);
   assert.equal(temporal.data.worldTime, null);
-  assert.deepEqual(temporal.data.source, { sceneId: 'root-scene', path: scenePath, revision: revision(files.get(scenePath)!) });
+  assert.deepEqual(temporal.data.source, {
+    sceneId: 'root-scene',
+    path: scenePath,
+    revision: revision(requiredValue(files.get(scenePath))),
+  });
 
   const author = await invoke<{ parts: Array<{ kind: string; value: { path?: string; revision?: string; text?: string } }> }>(
     'story.context.package',
@@ -2390,7 +2455,7 @@ test('direct-root scenes receive Story positions and keep their saved author con
   const manuscript = author.data.parts.find(part => part.kind === 'manuscript');
   assert.deepEqual(manuscript?.value, {
     path: manuscriptPath,
-    revision: revision(files.get(manuscriptPath)!),
+    revision: revision(requiredValue(files.get(manuscriptPath))),
     text: 'Saved root scene body.\n',
   });
 });
@@ -2473,7 +2538,7 @@ test('direct-root positions interleave with volume scenes without widening reade
     temporal.data.disclosed.map(fact => fact.eventId),
     ['reader-root', 'reader-nested'],
   );
-  assert.equal(temporal.data.source.revision, revision(files.get(rootScenePath('root-target'))!));
+  assert.equal(temporal.data.source.revision, revision(requiredValue(files.get(rootScenePath('root-target')))));
 
   const readerView = await invoke<{ parts: Array<{ kind: string; value: { eventId?: string } }> }>(
     'story.context.package',
@@ -2685,14 +2750,16 @@ test('author context maps thread relations to the target scene and matches the o
   assert.deepEqual(author.snapshot, context.reader.snapshot);
   const part = author.data.parts.find(item => item.kind === 'threads');
   assert.ok(part);
-  const contextRelations = part.value.map(({ threadId, meaning }) => [threadId, meaning]).sort(([a], [b]) => a!.localeCompare(b!));
+  const contextRelations = part.value
+    .map(({ threadId, meaning }) => [threadId, meaning])
+    .sort(([a], [b]) => requiredValue(a).localeCompare(requiredValue(b)));
   const overviewRelations = overview.data
     .flatMap(({ thread, planted, advanced, payoff }) => [
       ...planted.filter(item => item.scene.id === 'sc-2').map(() => [thread.id, 'planted']),
       ...advanced.filter(item => item.scene.id === 'sc-2').map(() => [thread.id, 'advanced']),
       ...payoff.filter(item => item.scene.id === 'sc-2').map(() => [thread.id, 'payoff']),
     ])
-    .sort(([a], [b]) => a!.localeCompare(b!));
+    .sort(([a], [b]) => requiredValue(a).localeCompare(requiredValue(b)));
   assert.deepEqual(contextRelations, overviewRelations);
   assert.deepEqual(contextRelations, [
     ['thread-canonical-payoff', 'payoff'],
@@ -2703,10 +2770,13 @@ test('author context maps thread relations to the target scene and matches the o
   ]);
 
   const byThread = new Map(part.value.map(entry => [entry.threadId, entry]));
-  assert.equal(byThread.get('thread-canonical-plant')?.revision, revision(files.get(threadPath('thread-canonical-plant'))!));
-  assert.equal(byThread.get('thread-canonical-payoff')?.revision, revision(files.get(threadPath('thread-canonical-payoff'))!));
-  assert.equal(byThread.get('thread-legacy-plant')?.revision, revision(files.get(scenePath)!));
-  assert.equal(byThread.get('thread-legacy-advance')?.revision, revision(files.get(scenePath)!));
+  assert.equal(byThread.get('thread-canonical-plant')?.revision, revision(requiredValue(files.get(threadPath('thread-canonical-plant')))));
+  assert.equal(
+    byThread.get('thread-canonical-payoff')?.revision,
+    revision(requiredValue(files.get(threadPath('thread-canonical-payoff')))),
+  );
+  assert.equal(byThread.get('thread-legacy-plant')?.revision, revision(requiredValue(files.get(scenePath))));
+  assert.equal(byThread.get('thread-legacy-advance')?.revision, revision(requiredValue(files.get(scenePath))));
   assert.equal(byThread.get('thread-duplicate')?.relation, 'planted', 'the canonical direction wins when the same relation is duplicated');
   assert.equal(byThread.has('thread-other-scene'), false, 'relations from another scene must not leak into this package');
 
@@ -2771,8 +2841,12 @@ test('native Knowledge uses anchor identities for scene mapping and revision evi
     knowledge.map(part => part.value.knowledgeId),
     ['knowledge-1'],
   );
-  assert.deepEqual(knowledge[0]!.value.source, { kind: 'knowledge-projection', snapshot: reader.snapshot, revision: '1'.repeat(64) });
-  const evidence = knowledge[0]!.value.evidence[0]!;
+  assert.deepEqual(requiredValue(knowledge[0]).value.source, {
+    kind: 'knowledge-projection',
+    snapshot: reader.snapshot,
+    revision: '1'.repeat(64),
+  });
+  const evidence = requiredValue(requiredValue(knowledge[0]).value.evidence[0]);
   assert.equal(evidence.storySceneId, 'sc-1');
   assert.equal(evidence.sourceDocumentId, 'doc-uuid-1');
   assert.equal(evidence.sourceRevisionId, 'revision-1');

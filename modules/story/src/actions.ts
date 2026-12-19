@@ -1380,6 +1380,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const patch = parseRecord(input.patch, 'patch');
       const current = story.entities.get(stringValue(input.id, 'id'));
       if (!current) throw new TypeError(`Entity not found: ${String(input.id)}`);
+      stringValue(input.baseRevision ?? input.base_revision, 'base_revision');
       assertSourceRevision(input, sourceEntityRevision(current));
       const update = await prepareEntityUpdate({ story, context, id: current.id, patch });
       const freshness = Object.hasOwn(patch, 'notes')

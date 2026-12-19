@@ -7,6 +7,7 @@ import {
   errorResult,
   guarded,
   invoke,
+  MAX_TOOL_INPUT_BYTES,
   operationIdSchema,
   outputResult,
   scopedClient,
@@ -41,7 +42,7 @@ const alternativeSchema = z.object({
 const alternativesSchema = z
   .array(alternativeSchema)
   .length(2)
-  .refine(value => byteLength(value) <= 1_048_576, 'Scenario input exceeds the 1 MiB MCP limit');
+  .refine(value => byteLength(value) <= MAX_TOOL_INPUT_BYTES, 'Scenario input exceeds the 1 MiB MCP limit');
 
 /** Register bounded named adapters for the existing Story action catalog. */
 export function registerStoryTools(server: McpServer, baseClient: McpActionClient): void {
