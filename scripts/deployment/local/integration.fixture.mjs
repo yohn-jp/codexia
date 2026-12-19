@@ -49,7 +49,7 @@ const apiRuntime = running => {
   else delete topology.containerHashes['codexia-api'];
   topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
 };
-if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'owner-setup' && !process.env.NO_HANDOFF) {
+if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation.startsWith('owner-setup') && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) } };
   world.host.backend = { state: 'setup' };
   apiRuntime(true);

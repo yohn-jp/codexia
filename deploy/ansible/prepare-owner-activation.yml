@@ -8,6 +8,7 @@
     owner_setup_home: "{{ codexia_service_home }}"
     owner_setup_operations:
       owner-setup: ['--converge', "{{ codexia_auth_bootstrap_image }}", 'NEW_APPROVED']
+      owner-setup-resume: ['--converge', "{{ codexia_auth_bootstrap_image }}", 'OBSERVE_ONLY']
       prepare-activation: ['--prepare-activation', "{{ codexia_auth_bootstrap_image }}"]
   tasks:
     - name: Require a single pinned host and separately approved owner operation
@@ -25,7 +26,7 @@
           - codexia_owner_setup_expected_ios_client_id is match('^[a-zA-Z0-9._:/|+-]+$')
           - codexia_expected_owner_setup_checkpoint is mapping
           - codexia_expected_owner_secret_set_sha256 is match('^[a-f0-9]{64}$')
-          - codexia_owner_setup_operation != 'owner-setup' or codexia_owner_setup_edge_approved | default(false) is sameas true
+          - codexia_owner_setup_operation not in ['owner-setup', 'owner-setup-resume'] or codexia_owner_setup_edge_approved | default(false) is sameas true
         fail_msg: Owner handoff requires the pinned rootless account, certified Full image and protected enrollment approval.
 
     - name: Bind enrollment to the selected product application
@@ -57,13 +58,18 @@
         mode: '0700'
 
     - name: Stage the canonical Owner setup operator for the local handoff
-      when: codexia_owner_setup_operation == 'owner-setup'
+      when: codexia_owner_setup_operation in ['owner-setup', 'owner-setup-resume']
       become: true
       become_user: "{{ codexia_service_user }}"
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/owner-setup.sh"
         dest: "{{ owner_setup_home }}/.local/bin/codexia-owner-setup"
         mode: '0700'
+
+    - name: Require the issued grant binding for a publication-only resume
+      when: codexia_owner_setup_operation == 'owner-setup-resume'
+      ansible.builtin.assert:
+        that: codexia_expected_owner_setup_checkpoint.grantBindingSha256 is match('^[a-f0-9]{64}$')
 
     - name: Run the canonical operator operation under its host lock
       become: true

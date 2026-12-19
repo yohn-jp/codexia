@@ -733,6 +733,9 @@ export async function runLocalBootstrap({ command, deps }) {
           return EXIT.OK;
         }
 
+        // A grant already issued by an interrupted R5 resumes only the setup-only API publication; the key is never shown again.
+        const resumePublication =
+          shape.bootstrapMode === 'owner-setup' && observed.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null;
         const baseReady =
           planRoute === 'R4' &&
           observed.host.topology?.hostReadyExceptConnector === true &&
@@ -742,14 +745,21 @@ export async function runLocalBootstrap({ command, deps }) {
         if (baseReady) {
           ui.notice('SKIPPED  基盤設定は観測済み。Cloudflare と connector の確認から再開します');
         } else {
-          const gate = shape.gate ?? planRoute.toLowerCase();
+          const gate = resumePublication ? 'r5-owner-publish' : (shape.gate ?? planRoute.toLowerCase());
+          const label = resumePublication ? 'R5 登録専用APIの公開再開' : shape.label;
           const binding = stablePlanDigest(plan);
           const approved = await ui.approve({
             id: gate,
-            title: shape.label,
+            title: label,
             binding,
-            question: `${shape.label}を実行してよいですか？`,
-            details: [...detail, ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : [])],
+            question: `${label}を実行してよいですか？`,
+            details: [
+              ...detail,
+              ...(resumePublication
+                ? ['発行済みの登録キーは再表示しません。キーを受け取っていない場合の再発行は、この承認とは別の承認です']
+                : []),
+              ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : []),
+            ],
           });
           if (!approved)
             throw new NeedsAction(
@@ -771,13 +781,9 @@ export async function runLocalBootstrap({ command, deps }) {
             deps,
             flags: activationFlags(planRoute),
           });
-          if (shape.bootstrapMode === 'owner-setup') {
-            if (observed.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null)
-              throw new NeedsAction(
-                'OWNER_GRANT',
-                '登録キーは発行済みです。再表示できません',
-                '登録を完了するか、対象の登録を確認して再発行を別途承認してください',
-              );
+          if (shape.bootstrapMode === 'owner-setup' && resumePublication) {
+            request.ownerSetup = { resume: true };
+          } else if (shape.bootstrapMode === 'owner-setup') {
             if (!deps.canRevealSecret()) throw new NeedsAction('NEEDS_TERMINAL', '本人の管理端末が必要です', '対話端末で再実行');
             const access = await deps.ownerAccess();
             running(deps);
@@ -796,7 +802,7 @@ export async function runLocalBootstrap({ command, deps }) {
           }
           const status = reportVerdict(ui, result, diagnostics);
           if (status !== EXIT.OK) return status;
-          if (shape.bootstrapMode === 'owner-setup' && result.ownerGrantIssued !== true)
+          if (shape.bootstrapMode === 'owner-setup' && !resumePublication && result.ownerGrantIssued !== true)
             throw new NeedsAction('OWNER_GRANT', '今回の発行を確認できないため登録キーは表示しません', '登録状態を確認してください');
           if (planRoute === 'R6') diagnostics?.setActivation('ACTIVE');
           // A completed stage consumes its approval window; the next stage is planned, approved and bounded on its own.
@@ -830,14 +836,23 @@ export async function runLocalBootstrap({ command, deps }) {
         if (shape.bootstrapMode === 'owner-setup') {
           const origin = observed.edge?.origin ?? deps.summaryFacts?.().origin ?? '<公開 origin>';
           running(deps);
-          showNote(ui, 'Owner 登録の手順', [
-            `1. 下に表示される登録キーを、次の URL に貼り付けて、Passkey の本人登録を完了します: ${origin}/console/setup`,
-            '   登録キーは、1 回限りで、発行から 24 時間有効です。ログと診断には残しません。',
-            `2. 登録が完了したら、同じ設定で再開します: ${resumeOf(deps)}`,
-          ]);
-          deps.revealSecret('登録キー（Owner Setup Grant）', enrollmentKey);
-          outcome = 'AWAITING_OWNER';
-          (ui.success ?? ui.notice)('登録キーを表示しました。Owner 本人の登録待ちです');
+          if (resumePublication) {
+            showNote(ui, 'Owner 登録の手順', [
+              '登録専用 API の公開を再開しました。登録キーは再表示しません。',
+              'キーを受け取っていない場合は、登録前であることを確認し、再発行を別途承認してください（手順は scripts/deployment/local/README.md を参照）。',
+            ]);
+            outcome = 'AWAITING_OWNER';
+            (ui.success ?? ui.notice)('登録専用 API を再公開しました。Owner 本人の登録待ちです');
+          } else {
+            showNote(ui, 'Owner 登録の手順', [
+              `1. 下に表示される登録キーを、次の URL に貼り付けて、Passkey の本人登録を完了します: ${origin}/console/setup`,
+              '   登録キーは、1 回限りで、発行から 24 時間有効です。ログと診断には残しません。',
+              `2. 登録が完了したら、同じ設定で再開します: ${resumeOf(deps)}`,
+            ]);
+            deps.revealSecret('登録キー（Owner Setup Grant）', enrollmentKey);
+            outcome = 'AWAITING_OWNER';
+            (ui.success ?? ui.notice)('登録キーを表示しました。Owner 本人の登録待ちです');
+          }
         }
         if (shape.bootstrapMode === 'prepare-activation') {
           ui.notice('Owner有効化の準備完了。登録済みOwnerとOAuth clientを検証し、登録専用Backendを停止しました');

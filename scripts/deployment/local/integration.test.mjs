@@ -527,6 +527,36 @@ test('R5 end to end: initial Frontend publication, re-observation, separate gran
   }
 });
 
+test('R5 resumes only the setup-only API publication after an interrupted issuance and never reveals the key again', async () => {
+  const s = scenario('r5');
+  try {
+    s.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    // The grant digest was stored, then the setup-only API failed to start or publish.
+    const interrupted = s.readWorld();
+    interrupted.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) };
+    interrupted.host.backend = { state: 'absent' };
+    interrupted.host.topology.systemUnits = { gateState: 'closed' };
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(interrupted));
+
+    const ids = [];
+    s.deps.ui.approve = async request => {
+      ids.push(request.id);
+      return true;
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.deepEqual(ids, ['r5-owner-publish']);
+    const { vars } = s.calls().at(-1);
+    assert.equal(vars.codexia_owner_setup_operation, 'owner-setup-resume');
+    assert.equal(vars.codexia_owner_setup_digest, undefined);
+    assert.deepEqual(s.deps.revealed, []);
+    assert.equal(s.readWorld().host.backend.state, 'setup');
+    assert.ok(hostLockFree(s.state));
+  } finally {
+    s.cleanup();
+  }
+});
+
 // ---- Adopting an existing Cloudflare Tunnel (R4): base → settle → import → connector, with the real engine functions ----
 // Real: session, engine (Admission, Preflight, host lock, settle), Cloudflare observer, OpenTofu import/plan/output
 // transactions and the connector installation. Substituted at the process boundary: `ansible-playbook`, `tofu` (a stateful
