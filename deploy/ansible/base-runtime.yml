@@ -422,12 +422,13 @@
     scope: user
     state: started
   when: base_runtime_db_container_presence.rc == 1
-- name: Wait for the permanent PostgreSQL server over its host Unix socket
+- name: Wait for the permanent PostgreSQL server on the container loopback
   ansible.builtin.command:
-    argv: [pg_isready, -h, "{{ home }}/.local/share/codexia-backup-postgres/socket", -U, codexia_admin, -d, codexia]
+    argv: [podman, exec, codexia-db, pg_isready, -h, 127.0.0.1, -U, codexia_admin, -d, codexia]
   register: base_runtime_pg_ready
   changed_when: false
-  # Poll at 0.5 s granularity; the 120 s readiness budget is unchanged.
+  # The image's temporary initialization server opens Unix sockets but disables TCP.
+  # Poll only the container's loopback; keep the existing 120 s readiness budget.
   retries: 240
   delay: 0.5
   until: base_runtime_pg_ready.rc == 0
@@ -443,6 +444,11 @@
       - base_runtime_live_socket.stat.exists
       - base_runtime_live_socket.stat.issock | default(false)
     fail_msg: PostgreSQL did not expose the canonical host Unix socket.
+- name: Probe the canonical PostgreSQL host Unix socket
+  ansible.builtin.command:
+    argv: [pg_isready, -h, "{{ home }}/.local/share/codexia-backup-postgres/socket", -U, codexia_admin, -d, codexia]
+  changed_when: false
+  check_mode: false
 - name: Verify the resulting database container before using its data
   ansible.builtin.include_tasks: verify-base-db-container.yml
 - name: Inspect the PostgreSQL volume after safe creation or adoption
