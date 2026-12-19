@@ -1,4 +1,5 @@
 import readline from 'node:readline';
+import { styleText } from 'node:util';
 import * as p from '../../ci/evidence/terminal-prompts.mjs';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Strip terminal control characters from untrusted terminal text.
@@ -111,6 +112,24 @@ export function createTerminalPresentation({
 } = {}) {
   const plainOutput = () => !isTTY || lineMode() || Boolean(process.env.NO_COLOR);
   const opts = { input, output, ...(signal ? { signal } : {}), accessible: !isTTY || lineMode() };
+  // Colour only on a styled terminal; plain output (no TTY, TERM=dumb, NO_COLOR) is byte-for-byte what it was.
+  const paint = (format, text) => (plainOutput() ? text : styleText(format, text));
+  /** One approval detail line: what is created, changed or destroyed stands out; supporting facts recede. */
+  const tint = line => {
+    const text = line.trimStart();
+    const indent = line.slice(0, line.length - text.length);
+    const labelled = (format, pattern) => {
+      const match = pattern.exec(text);
+      return match ? `${indent}${paint(format, match[0])}${text.slice(match[0].length)}` : null;
+    };
+    if (/^(削除|置換|再作成|破棄)/u.test(text)) return indent + paint(['red', 'bold'], text);
+    if (/^変更の内訳/u.test(text)) return indent + paint(['cyan', 'bold'], text);
+    return (
+      labelled(['green', 'bold'], /^新規作成[:：]/u) ??
+      labelled(['yellow', 'bold'], /^(変更|更新)[:：]/u) ??
+      (/^(Plan digest|権限|期限|目的|名前|アカウント|ゾーン|役割|Cloudflare 上に)/u.test(text) ? indent + paint('dim', text) : line)
+    );
+  };
   async function prompt(start, { cancelOnEof = false } = {}) {
     const eof = cancelOnEof ? new AbortController() : null;
     const promptSignal = eof && signal ? AbortSignal.any([eof.signal, signal]) : (eof?.signal ?? signal);
@@ -227,8 +246,8 @@ export function createTerminalPresentation({
         }
       }
       p.log.step(oneLine(title), opts);
-      for (const line of cleanLines(details)) output.write(`  ${line}\n`);
-      for (const line of cleanLines(impact)) output.write(`  影響: ${line}\n`);
+      for (const line of cleanLines(details)) output.write(`  ${tint(line)}\n`);
+      for (const line of cleanLines(impact)) output.write(`  ${paint('dim', `影響: ${line}`)}\n`);
       const answer = await prompt(
         promptSignal =>
           p.select({
@@ -236,8 +255,8 @@ export function createTerminalPresentation({
             signal: promptSignal,
             message,
             options: [
-              { value: false, label: '[中止]' },
-              { value: true, label: '[この内容で実行]' },
+              { value: false, label: paint('red', '[中止]') },
+              { value: true, label: paint(['green', 'bold'], '[この内容で実行]') },
             ],
             initialValue: false,
           }),
