@@ -648,8 +648,8 @@ export interface PersistenceReader {
     projectId: ProjectId,
   ): Promise<{ records: readonly ModuleRecord[]; omittedAuthorityModules: readonly string[] }>;
   getProject(projectId: ProjectId): Promise<Project | undefined>;
-  /** Recent-project keyset page; `limit` includes the optional lookahead row. */
-  listProjectPage?(limit: number, after?: ProjectPageCursor): Promise<readonly Project[]>;
+  /** Recent-project keyset page; `limit` includes the optional lookahead row. `ids` restricts the set before paging. */
+  listProjectPage?(limit: number, after?: ProjectPageCursor, ids?: readonly ProjectId[]): Promise<readonly Project[]>;
   getDocument(projectId: ProjectId, documentId: DocumentId): Promise<Document | undefined>;
   listDocuments(projectId: ProjectId, parentId?: DocumentId | null, limit?: number): Promise<readonly Document[]>;
   getRevision(

@@ -2,7 +2,6 @@ import type { SnapshotId } from '@codexia/contracts';
 import type { CoreStore, Project } from '@codexia/core';
 import type { Persistence, ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
 import { OPEN_WORK_EXPORT_GENERATE_MS } from '../open-work-export.js';
-import { compareProjectPageKeys } from '../project-pagination.js';
 import { httpFailure } from './http-support.js';
 
 // Project visibility and snapshot-reader access shared by admission, actions and handlers.
@@ -23,20 +22,7 @@ export interface ProjectAccess {
 
 export function createProjectAccess(store: CoreStore, persistence: Persistence): ProjectAccess {
   const listVisibleProjectsPage = async (limit: number, cursor?: ProjectPageCursor, assignedIds?: readonly string[]) => {
-    if (!assignedIds) return store.listProjectsPage(limit, cursor);
-
-    const eligible = await persistence.read(async reader => {
-      const projects: Project[] = [];
-      for (const id of assignedIds) {
-        const project = await reader.getProject(id as ProjectId);
-        if (project?.id === id && (!cursor || compareProjectPageKeys(project, cursor) > 0)) projects.push(project);
-      }
-      return projects;
-    });
-    eligible.sort(compareProjectPageKeys);
-    const projects = eligible.slice(0, limit);
-    const last = projects.at(-1);
-    return { projects, nextCursor: eligible.length > limit && last ? { updatedAt: last.updatedAt, id: last.id } : null };
+    return store.listProjectsPage(limit, cursor, assignedIds);
   };
   const assertAssignedProject = (projectId: string, allowedProjectIds?: readonly string[]): void => {
     if (allowedProjectIds && !allowedProjectIds.includes(projectId)) {
