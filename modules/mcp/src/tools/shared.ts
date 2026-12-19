@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { ActionResult, ChangeProposal } from '@codexia/contracts';
+import { type ActionResult, type ChangeProposal, snapshotKey } from '@codexia/contracts';
 import type { ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import { type McpActionClient, McpApiError } from '../api-client.js';
@@ -84,7 +84,9 @@ export function actionResult(result: ActionResult) {
 }
 
 export function requireSameSnapshot(left: unknown, right: unknown): void {
-  if (JSON.stringify(left) !== JSON.stringify(right)) {
+  const leftSnapshot = snapshotIdSchema.safeParse(left);
+  const rightSnapshot = snapshotIdSchema.safeParse(right);
+  if (!leftSnapshot.success || !rightSnapshot.success || snapshotKey(leftSnapshot.data) !== snapshotKey(rightSnapshot.data)) {
     throw new ToolFailure('STALE_PRECONDITION', 'Project snapshot changed while the MCP tool was running');
   }
 }
