@@ -283,26 +283,3 @@ test('certification recomputes the claim from the exact Git merge-base and candi
     rmSync(cwd, { recursive: true, force: true });
   }
 });
-
-test('disposable app lifecycle follows the packaged backend closure for dependency-only pull requests', async () => {
-  const { lifecycleRequired } = await import('./lifecycle-scope.mjs');
-  const { profileWorkspaces } = await import('./plan.mjs');
-  const paths = ['pnpm-lock.yaml', 'packages/*/package.json', 'packages/api/src/server.ts', '!packages/**/*.test.*'];
-  const packaged = new Set([...profileWorkspaces('core'), ...profileWorkspaces('full')]);
-  const input = (files, workspaces) => ({ files, dependencyImpact: { explained: files, workspaces }, paths, packaged });
-  assert.equal(lifecycleRequired(input(['pnpm-lock.yaml'], { app: 'runtime' })), false);
-  assert.equal(lifecycleRequired(input(['pnpm-lock.yaml'], { api: 'development' })), false);
-  assert.equal(lifecycleRequired(input(['pnpm-lock.yaml'], {})), false);
-  assert.equal(lifecycleRequired(input(['pnpm-lock.yaml'], { api: 'runtime' })), true);
-  assert.equal(lifecycleRequired(input(['pnpm-lock.yaml'], { nlp: 'runtime' })), true);
-  assert.equal(lifecycleRequired(input(['pnpm-lock.yaml'], { 'http-contract': 'development' })), true);
-  const mixed = {
-    files: ['pnpm-lock.yaml', 'packages/api/src/server.ts'],
-    dependencyImpact: { explained: ['pnpm-lock.yaml'], workspaces: { app: 'runtime' } },
-    paths,
-    packaged,
-  };
-  assert.equal(lifecycleRequired(mixed), true);
-  assert.equal(lifecycleRequired({ ...mixed, dependencyImpact: null }), true);
-  assert.equal(lifecycleRequired({ ...mixed, files: null }), true);
-});

@@ -231,7 +231,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/ci/execution/typecheck-tests.test.mjs',
   'scripts/ci/execution/workspace.test.mjs',
   'scripts/ci/impact/contract.test.mjs',
-  'scripts/ci/impact/dependency-impact.test.mjs',
   'scripts/ci/impact/design-admission.test.mjs',
   'scripts/ci/impact/evidence-checkout.test.mjs',
   'scripts/ci/impact/plan.test.mjs',
@@ -404,7 +403,7 @@ function currentWorkspaceGraph() {
 }
 
 /** Workspaces packaged by a build profile, from the profile manifest and the workspace dependency graph. */
-export function profileWorkspaces(profile) {
+function profileWorkspaces(profile) {
   const { graph, idByName } = currentWorkspaceContext();
   const manifest = JSON.parse(readFileSync(new URL(`../../../profiles/${profile}/package.json`, import.meta.url), 'utf8'));
   const roots = Object.keys(manifest.dependencies ?? {}).map(name => {

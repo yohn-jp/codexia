@@ -98,34 +98,8 @@ concurrency:
   group: push-app-lifecycle-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
-  # The native path filter cannot read resolved dependencies. A pull request that changes only dependency inputs
-  # selects the host lifecycle solely through the packaged backend closure; any other change keeps this filter.
-  scope:
-    name: Select dependency-relevant lifecycle scope
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      run: ${{ steps.select.outputs.run }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0 # checkout-history: the exact merge-base lockfile and manifests are compared
-          persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - name: Compare exact dependency resolution
-        id: select
-        run: node scripts/ci/impact/lifecycle-scope.mjs
   fixture:
     name: Prebuild and smoke-test source-bound SSHFS fixture
-    needs: scope
-    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -158,8 +132,7 @@ jobs:
           retention-days: 7
   lifecycle:
     name: Verify ${{ matrix.scenario }} state transitions on disposable rootless host
-    needs: [scope, fixture]
-    if: needs.scope.outputs.run == 'true'
+    needs: fixture
     env:
       CODEXIA_SSHFS_PRODUCER_ATTEMPT: ${{ needs.fixture.outputs.producer_attempt }}
     strategy:
