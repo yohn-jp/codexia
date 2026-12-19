@@ -23,6 +23,8 @@ export interface IndexedSnapshot {
   documents: ReadonlyMap<string, SearchDocument>;
   revisions: ReadonlyMap<string, string>;
   revisionList: readonly FileRevision[];
+  /** 1文書の上限を超えたため本文を索引しなかった文書。revisionsには含め、差分更新の基準にする。 */
+  oversizedPaths: ReadonlySet<string>;
   bytes: number;
 }
 
@@ -182,8 +184,9 @@ async function readUpserts(
   source: DocumentSource,
   upserts: readonly FileRevision[],
   signal: AbortSignal,
-): Promise<Map<string, SearchDocument>> {
+): Promise<{ documents: Map<string, SearchDocument>; oversized: Set<string> }> {
   const output = new Map<string, SearchDocument>();
+  const oversized = new Set<string>();
   const validated = validateRevisions(upserts);
   for (let index = 0; index < validated.length; index += READ_BATCH) {
     checkAborted(signal);
@@ -200,15 +203,15 @@ async function readUpserts(
         throw Object.assign(new Error('Document source returned a mismatched document revision'), { code: 'invalid_document_source' });
       }
       const bytes = new TextEncoder().encode(file.content).byteLength;
-      if (bytes > MAX_DOCUMENT_BYTES)
-        throw Object.assign(new Error(`Searchable document exceeds ${MAX_DOCUMENT_BYTES} bytes: ${file.path}`), {
-          code: 'search_document_limit',
-        });
+      if (bytes > MAX_DOCUMENT_BYTES) {
+        oversized.add(file.path);
+        continue;
+      }
       output.set(file.path, createSearchDocument(file.path, revision, file.content));
     }
     if (index + READ_BATCH < validated.length) await idle(signal);
   }
-  return output;
+  return { documents: output, oversized };
 }
 
 export class SnapshotIndexCache {
@@ -289,6 +292,7 @@ export class SnapshotIndexCache {
     const repo = repositoryKey(snapshot);
     const previous = [...this.entries.values()].reverse().find(entry => repositoryKey(entry.snapshot) === repo);
     const documents = new Map(previous?.documents ?? []);
+    const oversized = new Set(previous?.oversizedPaths ?? []);
     let revisions: PresentFileRevision[];
     let upserts: PresentFileRevision[];
     if (previous) {
@@ -301,6 +305,7 @@ export class SnapshotIndexCache {
           throw Object.assign(new Error('Document source returned a duplicate removed path'), { code: 'invalid_document_source' });
         removed.add(path);
         documents.delete(path);
+        oversized.delete(path);
       }
       for (const item of delta.upserted) {
         if (item?.revision === null && typeof item.path === 'string') {
@@ -308,13 +313,21 @@ export class SnapshotIndexCache {
           if (isSearchableDocumentPath(item.path)) {
             removed.add(item.path);
             documents.delete(item.path);
+            oversized.delete(item.path);
           }
         }
       }
       upserts = validateRevisions(delta.upserted).filter(({ path }) => !removed.has(path));
-      for (const { path } of upserts) documents.delete(path);
+      for (const { path } of upserts) {
+        documents.delete(path);
+        oversized.delete(path);
+      }
+      const retainedOversized = previous.revisionList.filter(
+        (item): item is PresentFileRevision => item.revision !== null && oversized.has(item.path),
+      );
       revisions = [
         ...new Map([...documents.values()].map(document => [document.path, { path: document.path, revision: document.revision }])).values(),
+        ...retainedOversized,
         ...upserts,
       ].sort((left, right) => left.path.localeCompare(right.path));
     } else {
@@ -322,8 +335,9 @@ export class SnapshotIndexCache {
       revisions = upserts;
     }
     const read = await readUpserts(source, upserts, signal);
-    for (const [path, document] of read) documents.set(path, document);
-    if (documents.size > MAX_DOCUMENTS || documents.size !== revisions.length) {
+    for (const [path, document] of read.documents) documents.set(path, document);
+    for (const path of read.oversized) oversized.add(path);
+    if (revisions.length > MAX_DOCUMENTS || documents.size + oversized.size !== revisions.length) {
       throw Object.assign(new Error('Searchable document set is inconsistent or exceeds its limit'), { code: 'search_index_limit' });
     }
     let bytes = 0;
@@ -338,6 +352,7 @@ export class SnapshotIndexCache {
       documents,
       revisions: new Map(revisions.map(({ path, revision }) => [path, revision])),
       revisionList: revisions,
+      oversizedPaths: oversized,
       bytes,
     };
     this.rememberIndex(key, entry);

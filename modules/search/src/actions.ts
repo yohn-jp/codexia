@@ -210,6 +210,7 @@ export function createSearchActions(
       } catch {
         warnings.push('term_registry_unavailable');
       }
+      if (index.oversizedPaths.size > 0) warnings.push(`search_documents_skipped_oversized:${index.oversizedPaths.size}`);
       const lexical = searchDocuments(index.documents.values(), input.query, input.mode, input.limit, input.scope, queryHints);
       let termHits: ReturnType<typeof searchTerms> = [];
       try {
