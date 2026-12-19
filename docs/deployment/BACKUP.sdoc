@@ -112,7 +112,7 @@ MID: 6b494cad562fb08baece11366e18386b
 STATEMENT: >>>
 `deploy/backup/s3_transfer.py` は共通producerが生成するPostgreSQL単独artifact（`database.dump.age`、`manifest.age`、`SHA256SUMS`）だけを転送する。生成時のdigestとreadbackをバイト単位で照合する。第二のdump・暗号化形式は作らない。S3署名・retryはhash-locked Boto3 SDKへ委譲する。
 
-Profileは `schemaVersion`, `provider`, `region`, `bucket`, `prefix`, `endpointUrl`, `allowedOrigins`, `addressingStyle` を含むprivate JSON fileで、所有者が実行user、mode `0400` または `0600` であることを検査する。Credentialはprofileに置かず、Boto3の標準credential provider chainから取得する。S3リクエストは環境のHTTPプロキシ設定を使用せず、選択したHTTPS endpointへ直接送信する。EndpointGuardはHTTP transportで接続ごとにDNS回答を再検証し、検証済みIPアドレスへsocketを接続する。TLS SNI、証明書検証、HTTP Hostには元のendpoint hostnameを維持する。HTTPS検証とredirect拒否を維持し、S3側のETagをSHA-256の代用にしない。
+Profileは `schemaVersion`, `provider`, `region`, `bucket`, `prefix`, `endpointUrl`, `allowedOrigins`, `addressingStyle` を含むprivate JSON fileであり、実行userが所有するmode `0400` または `0600` のファイルに限る。Credentialはprofileに置かず、Boto3の標準credential provider chainから取得する。環境のHTTPプロキシ設定は使わない。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従って接続を承認済みのHTTPS endpoint・送信経路に拘束する。TLS SNI、証明書検証、HTTP Hostには同じendpoint hostnameを使い、リダイレクトを拒否する。S3側のETagをSHA-256の代用にしない。
 
 例として、operatorが保護設定したprofile、artifact directory、独立したreceipt pathから実行する。
 

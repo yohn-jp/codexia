@@ -44,7 +44,7 @@ MID: b0f8e76da892707a613c9c7dc5f25e48
 STATEMENT: >>>
 初回は独立に確認されたVM host key、承認済み運用者とsudo、rootless runtime identityを使用する。Gitのexact-source製品契約から公開Origin・iOS/OAuth識別子を取得し、配備先のrepository/owner ID、公開origin、Cloudflare account/zone/tunnel、Access対象、管理hostnameおよびVM/DB identityを観測して照合する。配備先の設定はVM内で保護し、環境非依存成果物に埋め込まない。
 
-R4の秘密はVM内で生成・保護する。既存DBがある場合は既存の識別子と資格を照合し、不足・不一致は停止する。State専用DB/Role、暗号鍵および製品DB/Roleの分離はローカルBootstrap正本に従う。R5のage公開鍵はowner本人に独立に確認する。
+R4の秘密はVM内で生成・保護する。既存DBがある場合は既存の識別子と資格を照合し、不足・不一致は停止する。State専用DB/Role、暗号鍵および製品DB/Roleの分離はローカルBootstrap正本に従う。R5のキーの受取りは[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。
 
 後続のActions R8経路を導入する場合に限り、対象repository/mainに限定した保護Environment、専用SSH鍵、管理Access Service Tokenを構成する。秘密はOpenTofuとBootstrapからGitHub Environment Secretsへ直接登録し、競合する書込みを禁止する。既存資格を照合し、登録・認証が確認できない場合は停止する。初回導入をこの設定に依存させない。
 <<<
@@ -78,7 +78,7 @@ STATEMENT: >>>
 | --- | --- | --- |
 | R4 | 承認済みhost/secrets/base/DB準備 | host・DB identity、内部資格、明示的DB初期化承認。新規にバックアップ前提を課さない。 |
 | R5 Frontend | 認定済み不変Frontendを通常Workerへ配備 | source/digest、origin・Access・Tunnel経路、owner pending、通常writer不在。 |
-| R5 owner | setup-only APIと一回限りgrant | [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, 暗号化引渡し] と本人Passkey登録。 |
+| R5 owner | setup-only APIと一回限りgrant | [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, 登録キーの受取り] と本人Passkey登録。 |
 | R5 activation準備 | ownerとclientを再観測しsetup-only停止 | 公開ゲート閉、clean API slot。 |
 | R6 | [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, 共通Backend初回activation] | exact候補、互換Frontend、owner、DB/Auth/schema binding、独立の初回・DB使用・公開承認、readinessと外部Console。 |
 | 既存owner採用 | adopt intent・独立保全証跡の照合 | 既存ownerとDBを維持し再登録・初期化禁止。 |

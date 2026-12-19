@@ -128,7 +128,7 @@ STATEMENT: >>>
 | `CODEXIA_DATA_DIR=/data` | VM運用者 | 再生成可能なmodule cache。作品・確定状態はPostgreSQLのみ |
 | `CODEXIA_DATABASE_MIGRATE_ON_START=0` | VM運用者 | 起動時のschema変更を禁止。初期化済みで互換なDBのみ起動 |
 | `CODEXIA_DATABASE_PASSWORD_FILE` | Podman Secret | `codexia` アプリroleの16進passwordから非公開接続URLを組み立てる |
-| `CODEXIA_TRUST_PROXY=1` | Origin境界 | 信頼済みHTTPS forwardingを使用。公開API portはhost loopbackに限定 |
+| 公開APIの通信境界 | HTTPS・正規Host/Origin・プロキシ信頼 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]。ホストのloopbackはlisten/publish先の指定であり、資格ではない |
 
 旧 `CODEXIA_USAGE_DIR=/history` と永続history volumeはDB集約の初回運用受入までに撤去する採用目標であり、恒久的な配備要件にしない。現行実装が残っている場合は未適合とし、互換readerや移行処理を追加しない。
 

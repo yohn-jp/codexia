@@ -85,7 +85,7 @@ STATEMENT: >>>
 | 外部基盤準備・VM交換 | インフラ管理者／VM提供元・Cloudflare管理面 | 対応OS、SSH管理者/sudo、独立確認済みhost pin、対象Account/Zone。S3・Actions資格は初回不要 | 管理接続と公開経路の観測。失敗はR0 |
 | 新規installの判断 | 配備運用者／VMローカルPreflight | 検証済み配備先identity、認定済みFull成果物、DBの真の不在とinstall意図・初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
 | Bootstrap (R4) | 配備運用者／VMローカルBootstrap | Ansible host/secrets/base、State専用DB/Role、OpenTofu、Tunnel、閉鎖gateを収束 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/Actions資格を要求しない |
-| 初回Frontend、登録キー、本人登録 (R5) | 配備運用者／VMローカル配備、所有者／通常HTTPS /console/setup | 同じ認定済みFull pair。通常WorkerにFrontendを配備・検証し、setup-only APIと暗号化grant配送 | owner/Passkey/client確定、grant失効。期限切れはowner不在検証と明示再発行。既存owner作成禁止 |
+| 初回Frontend、登録キー、本人登録 (R5) | 配備運用者／VMローカル配備、所有者／通常HTTPS /console/setup | 同じ認定済みFull pair。通常WorkerにFrontendを配備・検証し、登録専用APIと[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従うキー引渡し | owner/Passkey/client確定、grant失効。期限切れはowner不在検証と明示再発行。既存owner作成禁止 |
 | 初回Backend (R6) | 配備運用者／VMローカル共通Backend handoff | 認定済みFull、互換Frontend、DB/Auth/owner、clean API slot、承認、host lock、readiness・公開検証 | ACTIVE。純新規に事前backup/restore receipt不要。既存データ採用は保全・同一性確認。失敗はR1/R3 |
 | バックアップ機能の配備 | 配備運用者／既存Ansible・通常認定成果物 | 既存のbackup実行主体、権限分離、運用schema、保護されたVM内設定。必要なローカル公開鍵・実行秘密はVM/独立秘密保管で管理 | OWNERがConsoleで設定できる。設定未完了は未保護、R4〜R6の失敗にしない。追加の手製bundle/常設GitHub secret不要 |
 | バケット/IAM・復旧鍵の準備 | インフラ・復旧担当／外部ストレージ管理面・独立秘密保管 | バケット/prefix、最小権限writer/read-only recovery、保持設定、復号鍵・VM復旧に必要な秘密の独立保管 | ownerへ必要な保存先設定とwrite-only入力を安全に渡す。秘密管理の不備はDR未受入 |
@@ -299,7 +299,7 @@ Workflowファイル数は固定しない。論理モードと権限・承認・
 
 R4の資格情報はVMで生成または採用する。R5/R6では対象のVM・DB・資格情報・owner/clientの整合を再確認する。純新規installではS3エスクロー、資格情報復号証跡、初回データ保存・独立復元receiptを要求しない。ACTIVE後、所有者のConsole設定、通常バックアップ、復旧担当の独立復元試験によってACCEPTEDに進む。
 
-Bootstrap入力Full digestは既存release handoffの証明書・発行元・main tree/producer・profile・embedded identityに照合してからDBの宣言的schema初期化・auth初期化、setup-only APIに使う。digest形式や指定だけでは認定しない。保護controllerからowner状態を照会し暗号化grantを秘密経路で引き渡す。本人登録後に既存activation preparationを実行し、owner subjectを手転記・生成しない。Bootstrap成功や登録完了を次のreleaseイベントの自然発生に依存させず、既存の正確な証明済み成果物を再検証して別承認のactivationを起動できること。
+Bootstrap入力Full digestは既存release handoffの証明書・発行元・main tree/producer・profile・embedded identityに照合してからDBの宣言的schema初期化・auth初期化、setup-only APIに使う。digest形式や指定だけでは認定しない。保護された運用経路でOwnerの状態を照会し、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従ってキーを引き渡す。本人登録後に既存activation preparationを実行し、owner subjectを手転記・生成しない。Bootstrap成功や登録完了を次のreleaseイベントの自然発生に依存させず、既存の正確な証明済み成果物を再検証して別承認のactivationを起動できること。
 
 既存PostgreSQLクラスタでlogical `codexia` DBだけが欠落する場合は、対象DBの欠落・role・旧API状態・復旧意図を確定し、保全と明示承認後に既存の限定再作成処理を使う。別DB/volume/ownerを削除・再初期化する権限にはならない。
 <<<
@@ -346,7 +346,7 @@ MID: 90e21d2bd4250037f48cb232387a2e25
 STATEMENT: >>>
 - Bootstrap、Activation、Maintenance、Frontend/Backend mutationは同じ環境のproduction slotを共有する。保守状態はWorkflow寿命を越えて維持し、runner終了やowner登録待ちで解除しない。通常releaseは保守中に公開状態を変更しない。writer変更・backup・Auth初期化は既存host lockを再利用し、取得後に対象・前提・identityを再照合する。別lock/writer controllerを作らない。
 - mutation前にdurable操作記録を作り、対象・意図・承認・DB cluster・候補/旧identity・完了checkpoint・保全を必要とする操作のbackup receiptを束縛する。既存deploy transactionと矛盾する第二台帳を作らない。失敗・中断時は記録と現状態を照合し、同一操作の既知checkpointの再開または承認済み復旧のみを許す。
-- Bootstrapは段階完了と新規install intentを永続的に識別する。schema初期化済みだがgrant/installation marker未作成の場合、既存owner DBや未知DBと区別できる証拠がなければ停止する。同一cluster・承認済み新規意図・owner未登録が証明できる場合に限り再開。grantと暗号化handoff、期限切れ、owner登録、setup停止からactivationの各中断を扱い、Secret/ownerを再生成しない。
+- Bootstrapは段階完了と新規install intentを永続的に識別する。schema初期化済みだがgrant/installation marker未作成の場合、既存owner DBや未知DBと区別できる証拠がなければ停止する。同一cluster・承認済み新規意図・owner未登録が証明できる場合に限り再開。grantの発行と登録キーの引渡し、期限切れ、owner登録、setup停止からactivationの各中断を扱い、Secret/ownerを再生成しない。
 - 成功状態は `STAGED`（成果物）、`BOOTSTRAPPED`（基盤）、`SETUP_PENDING`（本人登録待ち）、`ACTIVATION_READY`（配備準備）、`ACTIVE`（公開配備の実測成功、Consoleによる保全設定が可能）、`ACCEPTED`（独立復元を含む実環境運用受入）を区別する。これらは契約上の意味であり既存API/DB enumの変更を自動要求しない。停止・復旧待ち・不明を成功としない。一時承認と保守状態を完了後に解除して通常運用へ戻る。
 <<<
 

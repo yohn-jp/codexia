@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: b942199ec2093f8781017bf00a00ca44
 STATEMENT: >>>
-**採用済みの初回運用契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VMローカルのNode.js BootstrapとOpenTofu] は、専用VM内で初回Ansible・認証ランタイムを実行する。R5のowner登録は、通常Workerが提供する `/console/setup`、256-bitの一回限りの登録キー、Better Auth/Passkey、単一owner、暗号化された秘密配送を使用する。旧Runner上の `protected Bootstrap mode` は廃止し、初回用の共通ローカル配備に置き換える。R6にはR5と独立した承認を要求し、同じVM内の共通配備入口から実行する。SSH `-L`、臨時TLS、専用setup hostname、旧Launcherは復活させない。
+**採用済みの初回運用契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VMローカルのNode.js BootstrapとOpenTofu]は、専用VM内でAnsibleと認証ランタイムを実行する。R5は通常Workerの `/console/setup` と[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従ってOwner本人を登録する。R6にはR5と独立した承認を要求し、同じVM内の共通配備入口から実行する。
 
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一Cloudflare Tunnelと製品公開の分離] が管理経路と公開ゲートを所有する。正式運用は実サービス上の統合受入を必要とする。
 
@@ -40,18 +40,13 @@ R4はVM内で承認・観測した配備先identityとexact-source製品契約�
 
 `codexia_owner_setup_edge_approved: true` を設定する前に、`/console/setup`、`/api/auth/codexia/setup/*`、Better Authの登録options/verification経路がAccessに保護されていることを確認する。ブラウザーとTunnelで同じ本番HTTPS OriginとRP IDを使用し、edge rate controlを検証する。APIのhost公開portは公開ゲート背後のloopbackに限定する。静的routeとAPI requestの双方が同じ登録者向けAccess審査を通ることを確認する。通常Full Frontendの `codexia-frontend` から `/console/setup` を提供し、専用setup Workerや別UI routeは作成しない。これらのAnsible変数の設定自体はCloudflare資源を変更しない。
 
-[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, 初回本番導入] に従って新規構築を準備し、owner登録を個別承認する。登録者の独立確認済みage公開鍵を `CODEXIA_OWNER_SETUP_AGE_RECIPIENT` に設定する。Bootstrapはrepository名と不変repository/owner ID、PostgreSQL cluster、論理DB、認定Full imageを照合して初期化意図を記録し、初期アプリschema、制限付きAuth schema、setup設定を準備する。続くowner登録操作で24時間有効な一回限りの登録キーを発行し、setup-only APIを起動する。readinessとAccessの確認後に公開ゲートを開く。管理SSH経路は製品公開から独立して維持する。PostgreSQLには登録キーのdigestのみを保持し、Ansibleへは操作結果だけを渡す。暗号化配送ファイルはホストの `~/.local/state/codexia-deploy/owner-setup.age` にmode `0600` で保存する。
+[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, 初回本番導入]に従って新規構築を準備し、Owner登録を個別承認する。Bootstrapはrepository名と不変repository/owner ID、PostgreSQL cluster、論理DB、認定Full imageを照合して初期化意図を記録し、初期アプリschema、制限付きAuth schema、setup設定を準備する。登録専用APIのreadiness、Access経路、業務APIの拒否を確認し、公開ゲートを限定して開く。管理SSH経路は製品公開から独立させる。
 
-保護された運用者経路で当該ファイルを登録者へ引き渡す。登録者は秘密セッションで復号し、記載された `/console/setup` のフォームにキーだけを入力する。引渡し前に業務APIとOAuth経路が拒否されることを確認する。ブラウザーにはowner登録とOAuth client準備の状態を表示する。キーの再利用・失効、既存owner DBの復元、Bootstrap再実行で二人目のownerを作成しない。
+発行と引渡しは[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。Ansibleの観測・結果にキーを含めない。運用者本人は認証済みの管理端末でキーを一度受け取り、同じ正規のHTTPS Originにある `/console/setup` でPasskeyを登録する。ブラウザーにはOwner登録とOAuth clientの準備状態を表示する。
 
-VM内のrootless実行者は非秘密のsetup状態とgrant IDを観測できる。キー喪失・期限切れ・暗号化配送の未完了時は、独立した運用者承認により**正確な旧grant ID**のみを置換する。未完了handoff markerまたは配送ファイルの欠落時は、未使用grantが残る状態で再開を停止する。置換時は暗号化ファイルを再作成し、旧grantを無効化する。過去の配送ファイルにrecipient/grantの紐付けがない場合、新しいR5 planでoperatorとobserverを再設定し、紐付け確認で停止した後に承認済みの正確なIDに対する置換を実行する。
+VMのrootless実行者は、秘密を含まないsetup状態とgrant IDを観測できる。引渡しが成立しなかった場合、既存のキーを再表示しない。Owner未登録と置換対象のgrant IDを照合した上で、別の明示承認によって再発行する。
 
-VM内の独立操作では、承認済みR5 planとGitHubのrepository identityから `CODEXIA_TARGET_REPOSITORY`、`CODEXIA_TARGET_REPOSITORY_ID`、`CODEXIA_TARGET_OWNER_ID` を設定し、`CODEXIA_IMAGE_REPOSITORY` に確認済み `ghcr.io/<lowercase-owner>/codexia-backend` を指定する。Launcherも認定不変Full digestを検査する。
-
-```sh
-~/.local/bin/codexia-owner-setup --inspect <reviewed-full-image-digest>
-~/.local/bin/codexia-owner-setup --replace-explicitly-approved <reviewed-full-image-digest> <previous-grant-id> <owner-age-recipient>
-```
+再発行は認証済み管理端末から行い、認定Full image、配備先、対象grantを承認内容に拘束する。
 
 ownerがPasskeyを登録した後、VM内の共通Bootstrapで `--prepare-activation` を実行し、既存ownerと承認済みclientを照合して公開ゲートを閉じ、setup-only APIを停止し、PostgreSQLから通常runtimeのowner subjectを確定する。再実行時はDB上の同じowner/clientを再照合してからclean slotを準備済みとする。R6では互換性、新規構築intentと独立承認を確認する。既存データの復旧は事前に独立保全を要求する。配備済み通常Frontendと正規routeを維持し、準備後は一時的な登録承認を解除する。
 
