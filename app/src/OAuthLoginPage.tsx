@@ -65,7 +65,10 @@ export function OAuthLoginPage() {
   return (
     <main className="pg-entry pg-desktop">
       <section className="pg-login" aria-labelledby={titleId}>
-        <p className="eyebrow">Codexia</p>
+        <p className="brand">
+          <img className="brand-mark" src="/favicon.svg" alt="" width="28" height="28" />
+          Codexia
+        </p>
         <h1 id={titleId}>Codexiaへサインイン</h1>
         {validPrompt ? (
           <p>サインイン後、要求されたCodexia APIアクセスの確認へ進みます。</p>
@@ -92,7 +95,7 @@ export function OAuthLoginPage() {
             </>
           )
         )}
-        <a href="/">画面選択へ戻る</a>
+        <a href="/">トップへ戻る</a>
       </section>
     </main>
   );

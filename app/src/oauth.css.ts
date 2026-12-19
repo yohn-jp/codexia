@@ -28,7 +28,16 @@ globalStyle('button:disabled', { opacity: '0.55', cursor: 'not-allowed' });
 globalStyle('button:focus-visible, a:focus-visible', { outline: `3px solid ${oauthThemeVars.focusRing}`, outlineOffset: '2px' });
 globalStyle('a', { color: oauthThemeVars.accentStrong });
 globalStyle('.loading', { margin: '3rem auto', color: oauthThemeVars.muted, textAlign: 'center' });
-globalStyle('.eyebrow', { margin: '0', color: oauthThemeVars.muted, fontSize: '0.84rem', overflowWrap: 'anywhere' });
+globalStyle('.brand', {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '0.6rem',
+  margin: '0',
+  color: oauthThemeVars.ink,
+  fontWeight: '600',
+  letterSpacing: '0.1em',
+});
+globalStyle('.brand-mark', { inlineSize: '1.75rem', blockSize: '1.75rem', borderRadius: '0.4rem' });
 globalStyle('.pg-entry', { minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 'clamp(1rem, 4vw, 4rem)' });
 globalStyle('.pg-login', {
   width: 'min(100%, 30rem)',
