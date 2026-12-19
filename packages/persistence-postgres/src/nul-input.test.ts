@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { PersistenceError } from '@codexia/persistence-contracts';
+import { type JsonObject, PersistenceError } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema, inspectPostgresSchema } from './index.js';
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
@@ -18,7 +18,7 @@ const isValidation = (error: unknown) => error instanceof PersistenceError && er
 
 test('NUL を含む text・jsonb 値は PostgreSQL の 22021/22P05 ではなく validation として拒否する', async () => {
   const project = await persistence.transaction(tx => tx.createProject({ title: 'NUL rejection' }));
-  const saveRecord = (key: string, value: Record<string, unknown>) =>
+  const saveRecord = (key: string, value: JsonObject) =>
     persistence.transaction(tx => tx.saveModuleRecord({ projectId: project.id, moduleId: 'story', key, value, expectedVersion: null }));
 
   await assert.rejects(
