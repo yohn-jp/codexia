@@ -9,10 +9,10 @@ export const list = style({ display: 'grid', gap: '4px', marginBlock: '14px 22px
 export const item = style({ minWidth: '0' });
 
 export const row = recipe({
-  base: { display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto 28px', alignItems: 'stretch', gap: '3px' },
+  base: { display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr) auto 24px', alignItems: 'stretch', gap: '2px' },
   variants: {
     heading: {
-      true: { gridTemplateColumns: '24px minmax(0, 1fr)' },
+      true: { gridTemplateColumns: '20px minmax(0, 1fr)' },
       false: {},
     },
     dropTarget: {
@@ -23,10 +23,10 @@ export const row = recipe({
   defaultVariants: { heading: false, dropTarget: false },
 });
 
-/** Shared slot of the expand toggle and its spacer, so both occupy the same 24px column. */
+/** Shared slot of the expand toggle and its spacer, so both occupy the same 20px column. */
 const slot = style({
   display: 'grid',
-  width: '24px',
+  width: '20px',
   minHeight: '34px',
   placeItems: 'center',
   padding: '0',
@@ -62,7 +62,7 @@ export const documentItem = style({
   borderRadius: '0',
   color: themeVars.ink,
   background: 'transparent',
-  fontSize: '12px',
+  fontSize: '13px',
   fontWeight: '500',
   selectors: {
     '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
@@ -75,7 +75,7 @@ export const documentItem = style({
 });
 
 export const meta = recipe({
-  base: { display: 'block', margin: '1px 0 0', color: themeVars.muted, fontSize: '10px', fontWeight: '400' },
+  base: { display: 'block', margin: '1px 0 0', color: themeVars.muted, fontSize: '11px', fontWeight: '400' },
   variants: {
     selected: {
       true: { color: themeVars.ink },
@@ -92,14 +92,14 @@ export const zoom = style({
   gap: '0.2rem',
   textAlign: 'start',
   minHeight: '40px',
-  padding: '7px 9px',
+  padding: '7px 5px',
   border: '0',
   borderInlineStart: '2px solid transparent',
   borderRadius: '0',
-  color: themeVars.ink,
   background: 'transparent',
-  fontSize: '10px',
-  selectors: { '&:hover:not(:disabled)': { background: 'transparent' } },
+  color: themeVars.muted,
+  fontSize: '11px',
+  selectors: { '&:hover:not(:disabled)': { background: 'transparent', color: themeVars.ink } },
 });
 
 export const drag = style({
@@ -108,9 +108,9 @@ export const drag = style({
   justifyItems: 'start',
   gap: '0.2rem',
   textAlign: 'start',
-  minWidth: '28px',
+  minWidth: '24px',
   minHeight: '40px',
-  padding: '7px 9px',
+  padding: '7px 4px',
   border: '0',
   borderInlineStart: '2px solid transparent',
   borderRadius: '0',
@@ -129,8 +129,8 @@ export const drag = style({
 export const children = style({
   display: 'grid',
   gap: '2px',
-  margin: '2px 0 2px 4px',
-  padding: '0 0 0 8px',
+  margin: '2px 0 2px 2px',
+  padding: '0 0 0 6px',
   borderInlineStart: `1px solid ${themeVars.folioEdge}`,
   listStyle: 'none',
 });
