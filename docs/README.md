@@ -23,6 +23,16 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | HTTP API request/response/error contracts | [API contract](architecture/API-CONTRACT.sdoc) — 意味的API契約・競合と復旧。method/path、DTO、operationIdはTypeSpecが所有 |
 | PostgreSQL physical objects and declarative schema management | [DB detail contract](architecture/DATABASE-DETAIL-CONTRACT.sdoc) — tables, constraints, indexes, schema identity |
 | External service and protocol interfaces | [External interfaces](architecture/EXTERNAL-INTERFACES.sdoc) — trust, credential, failure/recovery and implementation mapping |
+| 脅威モデル | [脅威モデル](architecture/THREAT-MODEL.sdoc) — 信頼境界と脅威・対策の対応 |
+| Owner-managed OIDC | [Owner OIDC contract](architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc) — registration, activation and revision rules |
+| 離脱用の作品エクスポート | [作品エクスポート契約](architecture/OPEN-WORK-EXPORT-CONTRACT.sdoc) — OWNER-APIによるエクスポートの実装契約 |
+| 初回本番導入のローカル運用 | [初回本番導入](deployment/PRODUCTION-BOOTSTRAP.sdoc) — ローカルBootstrapの運用手順 |
+| 復元済み環境の引き渡し | [保護された復旧](deployment/PROTECTED-RECOVERY.sdoc) — 復元後の保護された引き渡し |
+| 廃止済みepoch切替 | [Epoch cutover](deployment/EPOCH-CUTOVER.sdoc) — 廃止した協調epoch配備の記録 |
+| Backup console operations | [Backup console control plane](deployment/BACKUP-CONSOLE-OPERATIONS.sdoc) — operator側の実行・運用境界 |
+| クラウド開発環境 | [クラウド開発](verification/CLOUD-DEVELOPMENT.sdoc) — 準備済み環境と検証コマンドの入口 |
+| HTTP/MCP conformance | [HTTP conformance](verification/HTTP-CONFORMANCE.sdoc) · [MCP conformance](verification/MCP-CONFORMANCE.sdoc) — Schemathesisとプロトコル適合検証 |
+| Outline tree integration | [Headless Tree outline](design/HEADLESS-TREE-OUTLINE.sdoc) — Outline統合契約 |
 | Principal/URL/HTTP authorization contract | [Route authorization](architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc) — API privileges by URL, principal, method and setup/owner state |
 | Complete screen, control and user journey catalog | [Screen control catalog](design/SCREEN-CONTROL-CATALOG.sdoc) — route/CTA/error/authorization traceability |
 | Individual screen state diagrams | [Screen State Atlas](design/SCREEN-STATE-ATLAS.sdoc) — all logical screen transitions and recovery paths |

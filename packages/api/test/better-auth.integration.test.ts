@@ -99,7 +99,8 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   });
   closeFixture = () => fixture.close();
   const priorTrustedCertificates = getCACertificates('default');
-  setDefaultCACertificates([...priorTrustedCertificates, fixture.tlsCaCertificate!]);
+  assert.ok(fixture.tlsCaCertificate);
+  setDefaultCACertificates([...priorTrustedCertificates, fixture.tlsCaCertificate]);
   t.after(() => setDefaultCACertificates(priorTrustedCertificates));
 
   const origin = fixture.apiOrigin;
@@ -107,7 +108,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   const cookieValues = new Map<string, string>();
   const rememberCookies = (response: Response) => {
     for (const line of response.headers.getSetCookie()) {
-      const pair = line.split(';', 1)[0]!;
+      const pair = line.split(';', 1)[0] ?? '';
       const index = pair.indexOf('=');
       if (index > 0) cookieValues.set(pair.slice(0, index), pair.slice(index + 1));
     }
@@ -292,7 +293,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   const pending = (await pendingResponse.json()) as { redirect?: boolean; url?: string };
   assert.equal(pending.redirect, true);
   assert.ok(pending.url);
-  const loginPage = new URL(pending.url!, origin);
+  const loginPage = new URL(pending.url, origin);
   assert.equal(loginPage.pathname, '/oauth/login');
 
   const previousWindow = (globalThis as unknown as { window?: unknown }).window;
@@ -588,7 +589,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ client_id: fixture.iosClientId, token: `unknown-${randomUUID()}`, token_type_hint: 'access_token' }),
     });
-    // Approved RFC 7009 deviation (API-AUTHN-AUTHZ): 1.7.29 rejects an unknown token with 400 invalid_request, with or without a hint.
+    // Approved RFC 7009 deviation (API-AUTHN-AUTHZ): the pinned provider rejects an unknown token with 400 invalid_request, with or without a hint.
     // The official endpoint is not wrapped; the request fails closed and changes no state.
     assert.equal(unknownRevoke.status, 400, 'an unknown token is rejected by the pinned official endpoint');
     assert.equal(((await unknownRevoke.json()) as { error?: string }).error, 'invalid_request');
