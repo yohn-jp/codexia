@@ -492,7 +492,7 @@ describe('issue, verify and revoke', () => {
 
     const create = (await h.calls('accounts tokens create'))[0];
     assert.ok(create.args.includes(name));
-    const wireExpiry = create.args[create.args.indexOf('--expires-on') + 1];
+    const wireExpiry = (await h.state()).tokens[0].expires_on;
     assert.match(wireExpiry, /T\d{2}:\d{2}:\d{2}Z$/);
     assert.equal(Date.parse(wireExpiry), handle.expiresOn.getTime());
     assert.ok(!create.args.includes(handle.token), 'token must not appear in argv');
