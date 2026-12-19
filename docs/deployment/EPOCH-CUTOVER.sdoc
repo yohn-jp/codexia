@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 8584cdb2aff8966666b6654abc604038
-TITLE: Retired coordinated epoch deployment
+TITLE: 廃止した協調epoch配備
 UID: DOC-DEPLOYMENT-EPOCH-CUTOVER
 OPTIONS:
   ENABLE_MID: True
@@ -12,5 +12,5 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: e6e3b65bb986554d59491519df655a8f
 STATEMENT: >>>
-The coordinated Cutover execution path is retired. The normative [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, deployment lifecycle] requires R4/R5/R6 for an approved clean install, ordinary compatible R8 releases, and no mutation of an incompatible installed environment. This page is a retirement notice for existing inbound links, not an operational runbook. Do not dispatch the former coordinated workflow or clear old production state without the read-only retirement checks in the lifecycle contract. Use the ordinary [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push deployment] and [LINK: DOC-DEPLOYMENT-BACKUP, backup/restore] procedures. Historical operating details are available in Git history only.
+協調Cutoverによる配備経路は廃止済みである。規範的な[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル]は、承認済みのクリーンインストールにR4/R5/R6を、通常の互換更新にR8を要求し、互換性のない既存環境を変更しない。このページは既存の参照リンクを維持する廃止通知であり、運用手順ではない。ライフサイクル契約に定めた読取り専用の廃止確認を行わずに、旧協調workflowを起動したり旧本番状態を消去したりしてはならない。通常の[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備]と[LINK: DOC-DEPLOYMENT-BACKUP, backup/restore]手順を使う。旧運用の詳細はGit履歴だけに残す。
 <<<

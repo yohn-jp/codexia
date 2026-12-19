@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 346095dec4f367b31c88d4e527682e56
-TITLE: 本番Deploymentライフサイクル設計
+TITLE: 本番配備ライフサイクルの設計
 UID: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE
 OPTIONS:
   ENABLE_MID: True
@@ -217,7 +217,7 @@ DB不在が確定した旧配備では、旧epoch・旧owner・旧API稼働記�
 [[SECTION]]
 MID: ff3ed81778206277c33b9f4306381878
 UID: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-統合deployment経路
-TITLE: 統合Deployment経路
+TITLE: 統合配備経路
 
 [TEXT]
 MID: 3246a816b19bc7a20c6ace136f1b30d6
@@ -234,7 +234,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 1d7cf4280187b01c02fc342bb748f609
 UID: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-frontendbackendの配備マトリクス
-TITLE: Frontend・Backendの配備マトリクス
+TITLE: Frontend・Backendの配備表
 
 [TEXT]
 MID: 5c7fa80f0d8bfa8c85f65d5540b558be
@@ -326,7 +326,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 6c25ad8a02ff16ac0c38f06d4c32ac03
 UID: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-旧cutover機構の撤去境界
-TITLE: 旧Cutover機構の撤去境界
+TITLE: 旧切替機構の撤去境界
 
 [TEXT]
 MID: 8c60d963d99f8c04ebc4a3061ca3ea68

@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 0e454aef0d0c6498eefbd33c929ef12c
-TITLE: iOS native SwiftUI client — build, distribution and acceptance
+TITLE: iOSネイティブSwiftUIクライアント：ビルド、配布、受入
 UID: DOC-DEPLOYMENT-IOS-CLIENT
 OPTIONS:
   ENABLE_MID: True
@@ -12,22 +12,21 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 2f3bbc9ee43e148e572e503f15505635
 STATEMENT: >>>
-**Native SwiftUI is the approved iOS target, but is not currently a supported authoring deliverable.** Native development and automatic Xcode validation are paused; native source exists, but implementation and physical-device acceptance remain incomplete. Native acceptance is deferred, not waived. The retained iOS workflows are manual-dispatch only. The implementation architecture is [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI architecture]. [LINK: DOC-DESIGN-USER-SCREEN-FLOW, User screen flows], [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API AuthN/AuthZ] and [LINK: DOC-ARCHITECTURE-CORE, Core] remain normative for behavior and rights.
+**iOSの採用対象はネイティブSwiftUIとし、執筆用deliverableには含めない。** ネイティブアプリの受入は延期するが、免除しない。iOS workflowは手動dispatchのみとする。実装architectureは[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI architecture]に従う。[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者向け画面フロー]、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証認可]、[LINK: DOC-ARCHITECTURE-CORE, Core]が動作と権限の正本である。
 <<<
 
 [[SECTION]]
 MID: f71ff7cbc214c09b596de2e861b0eeaf
 UID: DOC-DEPLOYMENT-IOS-CLIENT-goal-and-boundaries
-TITLE: Goal and boundaries
+TITLE: 目標と境界
 
 [TEXT]
 MID: 9ccb41de683c863b9788066257f012a5
 STATEMENT: >>>
-Ship an installable **native SwiftUI** iOS application for a personally owned iPhone. Desktop Web remains React on Windows Chromium (Chrome/Edge). macOS Xcode CI remains an iOS build/acceptance environment, not a macOS author-client commitment. Mobile Web/PWA, Capacitor/Ionic WebView authoring, WebView-based CodeMirror and React Mobile-shell parity are not deliverables; iOS and Desktop do not share UI components, route state or client-side application implementations. Both use the **same** Fastify/Better Auth/Core/PostgreSQL API and manuscript authorization contract. Do not move Core/DB/MCP to the device.
+個人所有のiPhoneにinstallできる**ネイティブSwiftUI**のiOS applicationを提供する。Desktop WebはWindows上のChromium（Chrome/Edge）で動くReact applicationとする。macOS Xcode CIはiOSのbuild/受入環境として維持し、macOS用執筆clientには対応しない。Mobile Web/PWA、Capacitor/Ionic WebViewによる執筆、WebView上のCodeMirror、React Mobile shellとの同等性はdeliverableにしない。iOSとDesktopではUI component、route state、client側のapplication実装を共有しない。両方で**同じ**Fastify/Better Auth/Core/PostgreSQL APIと原稿認可契約を使う。Core/DB/MCPを端末へ移さない。
 
-Web static assets remain under Cloudflare Access; the app uses an independently registered **public OAuth/PKCE iOS client** to reach the HTTPS API, subject to the same owner/project/effect authorization. The existing Web same-hostname deployment does **not** yet prove Access-independent API reachability; the required ingress and authorization cutover is governed by [deployment](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md) and [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API AuthN/AuthZ].
+Webのstatic assetはCloudflare Accessの背後に置く。appからHTTPS APIへ接続するには、別途登録した**公開OAuth/PKCE iOS client**を使い、同じowner/project/effect認可を適用する。既存のWeb同一hostnameへの配備は、Accessに依存しないAPI到達性を証明**しない**。必要なingressと認可の切替は[配備文書](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)と[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証認可]に従う。
 
-The Mobile Web production route, launcher choice and authoring shell have been removed. The legacy Capacitor bridge, Ionic dependencies, Mobile Web package scripts and Capacitor IPA workflow have also been removed. The acceptance gates below remain unchanged.
 <<<
 
 [[/SECTION]]
@@ -35,7 +34,7 @@ The Mobile Web production route, launcher choice and authoring shell have been r
 [[SECTION]]
 MID: 624a086e4d8f5b13e559f894ebff2d6c
 UID: DOC-DEPLOYMENT-IOS-CLIENT-target-native-packaging
-TITLE: Target native packaging
+TITLE: ネイティブpackageの目標
 
 [TEXT]
 MID: ba30e17fb3a7d871f858de04d07289aa
@@ -52,16 +51,16 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 213c8a16da5d2648a1a85a79710b3444
 UID: DOC-DEPLOYMENT-IOS-CLIENT-authentication-and-network
-TITLE: Authentication and network
+TITLE: 認証とnetwork
 
 [TEXT]
 MID: ce7ac226e6d5ff39df6f90ec22c9b1e9
 STATEMENT: >>>
-- NativeはOpaque ATを用い、JWKS/下流ID Tokenに依存しない。`GET /api/session` の安定owner識別子をDraft Journalに束縛する。Prefer a native system authentication flow with exact callback, discovery, PKCE S256, CSRF state, OAuth resource/scope checks and secure Keychain refresh-token rotation. The SwiftUI source uses `ASWebAuthenticationSession`; the retired AppAuth-iOS Capacitor bridge has been removed.
-- Native HTTPS URLSession networking accepts only the configured API origin and approved API paths, rejects cross-origin redirects/ambient cookies, never uses the upstream IdP ID token as an API bearer, and separates the public reader URL origin.
-- Token expiry, cancellation, revoked credentials, API outage, lost response, conflict and logout must preserve recoverable pending drafts. Do not grant the app different API permissions from Desktop.
+- Native clientはOpaque ATを使い、JWKSや下流ID Tokenに依存しない。`GET /api/session`で得られる安定したowner識別子をDraft Journalに結び付ける。callbackの完全一致、discovery、PKCE S256、CSRF state、OAuth resource/scope検査、安全なKeychainでのrefresh tokenローテーションに対応する、nativeのsystem認証flowを優先する。SwiftUI sourceでは`ASWebAuthenticationSession`を使う。
+- NativeのHTTPS URLSession networkは、設定済みAPI originと許可されたAPI pathだけを受け入れる。cross-origin redirectとambient cookieを拒否し、上流IdPのID TokenをAPI bearerとして使わず、公開reader URLのoriginを分離する。
+- Tokenの期限切れ、取消し、credential失効、API停止、応答喪失、競合、logoutの後も、保留中draftを復旧可能な状態に保つ。Desktopと異なるAPI権限をappに付与しない。
 - サインアウトは保持AT/RTを公式RFC 7009 `/api/auth/oauth2/revoke` で失効し、応答未確認を成功扱いしない。下書きを保持する。offline grantはブラウザーSession終了だけでは失効しない。
-- The native client must verify job/events streaming; the actual capabilities are a native-client acceptance item.
+- Native clientではjob/events streamingを検証する。実際の対応状況はnative clientの受入項目とする。
 <<<
 
 [[/SECTION]]
@@ -69,15 +68,15 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 94e53f91b85c9e356b0519d1e14d4473
 UID: DOC-DEPLOYMENT-IOS-CLIENT-personal-device-signing-boundary
-TITLE: Personal-device signing boundary
+TITLE: 個人端末への署名境界
 
 [TEXT]
 MID: f563948bda54f5f4d6d153e4f2219251
 STATEMENT: >>>
-An unsigned CI IPA is not an installable, sustainably signed app. Free Personal Team signing ordinarily has short-lived provisioning and device-count limits; the proposed no-fee sideload/re-sign path requires independent verification. Do not claim permanent free installation, supported TestFlight without a paid program, or safe credential handling by third-party signing tools without evidence.
+CIが生成する未署名IPAは、端末にinstallできる持続的な署名済みappではない。無償Personal Team署名は通常、provisioningの有効期間と登録端末数に制限がある。提案されている無償sideload/re-sign経路は独立検証が必要である。根拠なく、永久に無償でinstall可能、無償programでTestFlightに対応、または第三者署名toolがcredentialを安全に扱うと主張しない。
 
-- Prefer a documented least-privilege signing flow compatible with available hardware. Verify bundle identifier stability and whether upgrade/re-sign/reinstall preserves the app's protected local draft journal before relying on it.
-- App Store and TestFlight publication, public distribution and Android are out of scope for the initial personal-device acceptance. Decide a supported installation path separately from the product UI architecture.
+- 利用可能なhardwareに対応した、文書化済みの最小権限署名flowを優先する。bundle identifierが維持されることと、upgrade/re-sign/reinstall後もappの保護されたlocal draft journalが維持されることを検証してから使用する。
+- 初回の個人端末受入では、App StoreやTestFlightへの公開、一般配布、Androidを対象外とする。対応するinstall経路は製品UI architectureとは別に決定する。
 <<<
 
 [[/SECTION]]
@@ -85,19 +84,19 @@ An unsigned CI IPA is not an installable, sustainably signed app. Free Personal 
 [[SECTION]]
 MID: 181d89644ec315a90c5c12c3b4be8bbd
 UID: DOC-DEPLOYMENT-IOS-CLIENT-acceptance-gates
-TITLE: Acceptance gates
+TITLE: 受入gate
 
 [TEXT]
 MID: e9b703bfdd4af5fc3c16a1a897071b7e
 STATEMENT: >>>
-1. Native SwiftUI app, generated Swift API client and UIKit/TextKit editor build and run on the prescribed Xcode/iOS toolchain; record the source SHA and artifacts. **Old Capacitor IPA is not sufficient.**
-2. On a physical iPhone, validate OAuth/PKCE callback, Passkey through system authentication, exact API audience, Keychain rotation and revoked/expired credentials. No client secret or static token in the app.
-3. Exercise real Japanese IME (conversion/reconversion/cancel), selection/undo, editor focus, safe areas, hardware/software keyboard, long manuscript, VoiceOver, reading and native navigation. Require measured latency/memory and actual device records.
-4. Exercise create/edit, server save receipt, later typing, unknown response, offline/force-quit/local journal, revision conflict, proposal approval/apply and rejected cross-project mutations against a disposable real API/PostgreSQL.
-5. Re-sign/install an upgrade and verify pending drafts, author scope, auth lifecycle and settings remain safe. Explicitly record any data-loss risk and recovery behavior.
-6. Retire unsupported Mobile Web/PWA, Ionic/Capacitor, /mobile/ route and mobile React viewport E2E during the Desktop-only interim phase, independently of native acceptance, with source inventory and Desktop/reader/console regression evidence. Do not convert an unimplemented target into a false completed result.
+- 所定のXcode/iOS toolchainでネイティブSwiftUI app、生成済みSwift API client、UIKit/TextKit editorをbuildして実行する。source SHAとartifactを記録する。**旧Capacitor IPAでは要件を満たさない。**
+- 実機iPhoneでOAuth/PKCE callback、system認証を介したPasskey、正確なAPI audience、Keychainのローテーション、失効・期限切れcredentialを検証する。appにclient secretや固定tokenを含めない。
+- 実際の日本語IME（変換・再変換・取消し）、選択・undo、editor focus、safe area、hardware/software keyboard、長い原稿、VoiceOver、読書、native navigationを試す。計測したlatency/memoryと実機記録を必須とする。
+- 使い捨ての実API/PostgreSQLに対し、作成・編集、server save receipt、続けて入力する操作、不明な応答、offline/force quit/local journal、revision競合、提案の承認・適用、projectをまたぐ変更の拒否を試す。
+- upgradeをre-sign/installし直し、保留中draft、author scope、認証lifecycle、設定が安全に維持されることを検証する。data lossの危険と復旧方法があれば明示的に記録する。
+- Desktop専用の移行期間中に、対応対象外のMobile Web/PWA、Ionic/Capacitor、`/mobile/` route、mobile React viewport E2Eを廃止する。native受入とは独立に、source inventoryとDesktop/reader/consoleの回帰証拠を残す。未実装の対象を完了済みとして扱わない。
 
-References: [Apple official developer account guidance](https://developer.apple.com/help/account/basics/about-your-developer-account/), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/), [SideStore FAQ](https://docs.sidestore.io/docs/faq).
+参考資料：[Apple公式のdeveloper account案内](https://developer.apple.com/help/account/basics/about-your-developer-account/)、[RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)、[ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/)、[SideStore FAQ](https://docs.sidestore.io/docs/faq)。
 <<<
 
 [[/SECTION]]
