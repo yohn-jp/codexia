@@ -160,47 +160,27 @@ test('unparseable, unresolved and missing inputs fall back to the full plan', ()
   assert.equal(compare(['package.json'], {}, {}), null);
 });
 
-test('manifest and workspace file changes are explained only when they alter dependency declarations', () => {
+test('manifest, catalog and override edits are never narrowed', () => {
   const lock = { 'pnpm-lock.yaml': lockfile() };
   const bumped = { 'pnpm-lock.yaml': lockfile({ appRuntime: '1.1.0' }) };
-  const files = ['app/package.json', 'pnpm-lock.yaml'];
-  const declared = compare(
-    files,
-    { ...lock, 'app/package.json': manifest() },
-    { ...bumped, 'app/package.json': manifest({ dependencies: { ui: '1.1.0' } }) },
-  );
-  assert.deepEqual(declared, { explained: files, workspaces: { app: 'runtime' } });
-  // Scripts or other manifest fields are executable inputs, not dependency declarations.
-  assert.equal(
-    compare(
-      files,
-      { ...lock, 'app/package.json': manifest() },
-      { ...bumped, 'app/package.json': manifest({ scripts: { build: 'vite' } }) },
-    ),
-    null,
-  );
+  // Only the lockfile comparison is explained; the other dependency inputs remain in the file list for the conservative plan.
+  assert.deepEqual(compare(['app/package.json', 'pnpm-lock.yaml'], lock, bumped)?.explained, ['pnpm-lock.yaml']);
   assert.equal(
     compare(['app/package.json'], { 'app/package.json': manifest() }, { 'app/package.json': manifest({ dependencies: { ui: '1.1.0' } }) }),
     null,
   );
-  const workspaceFile = text => ({ 'pnpm-workspace.yaml': text });
-  const catalog = version => `packages:\n  - app\ncatalog:\n  x: 1\ncatalogs:\n  production:\n    ui: ${version}\n`;
-  assert.deepEqual(
-    compare(
-      ['pnpm-lock.yaml', 'pnpm-workspace.yaml'],
-      { ...lock, ...workspaceFile(catalog('1.0.0')) },
-      { ...bumped, ...workspaceFile(catalog('1.1.0')) },
-    )?.workspaces,
-    { app: 'runtime' },
-  );
   assert.equal(
-    compare(
-      ['pnpm-lock.yaml', 'pnpm-workspace.yaml'],
-      { ...lock, ...workspaceFile(catalog('1.0.0')) },
-      { ...bumped, ...workspaceFile(catalog('1.1.0').replace('app', 'app\n  - other')) },
-    ),
+    compare(['pnpm-workspace.yaml'], { 'pnpm-workspace.yaml': 'packages: []\n' }, { 'pnpm-workspace.yaml': 'packages: [app]\n' }),
     null,
   );
+  const mixed = createVerificationPlan({
+    files: ['app/package.json', 'pnpm-lock.yaml'],
+    event: 'pull_request',
+    sha,
+    base,
+    dependencyImpact: { explained: ['pnpm-lock.yaml'], workspaces: { app: 'runtime' } },
+  });
+  assert.equal(mixed.mode, 'full');
 });
 
 function plan(dependencyImpact, files = dependencyImpact.explained) {
@@ -224,7 +204,7 @@ test('plan selection follows workspace and profile closures instead of treating 
   assert.ok(!nlp.tasks.includes('oci-core') && !nlp.tasks.includes('build-core') && !nlp.tasks.includes('browser-core-core'));
   assert.ok(!nlp.tasks.includes('unit-app') && !nlp.tasks.includes('swift-linux'));
 
-  const api = plan({ explained: ['packages/api/package.json', 'pnpm-lock.yaml'], workspaces: { api: 'runtime' } });
+  const api = plan({ explained: ['pnpm-lock.yaml'], workspaces: { api: 'runtime' } });
   assert.ok(
     ['oci-core', 'oci-full', 'db-contract', 'http-conformance', 'requirements-trace', 'unit-root'].every(task => api.tasks.includes(task)),
   );
@@ -248,6 +228,10 @@ test('other changed files and unproven claims keep the conservative scope', () =
     );
   }
   assert.throws(() => plan({ explained: ['package.json'], workspaces: {} }, ['package.json']), /dependency impact/u);
+  assert.throws(
+    () => plan({ explained: ['app/package.json', 'pnpm-lock.yaml'], workspaces: {} }, ['app/package.json', 'pnpm-lock.yaml']),
+    /dependency impact/u,
+  );
   assert.throws(() => plan({ explained: ['pnpm-lock.yaml'], workspaces: { unknown: 'runtime' } }), /dependency impact/u);
   assert.throws(() => plan({ explained: ['pnpm-lock.yaml'], workspaces: { app: 'runtime' } }, ['docs/README.md']), /dependency impact/u);
 });

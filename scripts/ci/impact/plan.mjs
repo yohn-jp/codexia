@@ -231,6 +231,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/ci/execution/typecheck-tests.test.mjs',
   'scripts/ci/execution/workspace.test.mjs',
   'scripts/ci/impact/contract.test.mjs',
+  'scripts/ci/impact/dependency-impact.test.mjs',
   'scripts/ci/impact/design-admission.test.mjs',
   'scripts/ci/impact/evidence-checkout.test.mjs',
   'scripts/ci/impact/plan.test.mjs',
@@ -431,19 +432,14 @@ const HTTP_OPENAPI_CONSUMER_TASKS = ['unit-app', 'unit-root', 'typecheck-app', '
 const DEPENDENCY_IMPACT_KINDS = new Set(['runtime', 'development']);
 function isDependencyImpactClaim(claim, files) {
   const workspaceIds = new Set(WORKSPACES.map(({ id }) => id));
-  const inputs = new Set([
-    'pnpm-lock.yaml',
-    'pnpm-workspace.yaml',
-    ...WORKSPACES.map(({ path: workspacePath }) => `${workspacePath}/package.json`),
-  ]);
   const sorted = values => values.every((value, index) => index === 0 || values[index - 1] < value);
   return (
     claim !== null &&
     typeof claim === 'object' &&
     Array.isArray(claim.explained) &&
-    claim.explained.length > 0 &&
-    sorted(claim.explained) &&
-    claim.explained.every(file => inputs.has(file) && files.includes(file)) &&
+    claim.explained.length === 1 &&
+    claim.explained[0] === 'pnpm-lock.yaml' &&
+    files.includes('pnpm-lock.yaml') &&
     claim.workspaces !== null &&
     typeof claim.workspaces === 'object' &&
     sorted(Object.keys(claim.workspaces)) &&
