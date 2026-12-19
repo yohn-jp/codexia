@@ -927,7 +927,8 @@ export function createCloudflareSession({
         if (error instanceof CfRuntimeError) {
           const status = error.httpStatus;
           const details = error.apiErrorCode === undefined ? '' : ` / Cloudflare API code ${error.apiErrorCode}`;
-          const http = typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? `（HTTP ${status}${details}）` : '';
+          const http =
+            typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? `（HTTP ${status}${details}）` : '';
           if (error.code === 'CF_REJECTED')
             throw fail('ISSUE_REJECTED', `Cloudflare が ${name} の発行を拒否したと cf が報告しました${http}。${residual}`);
           if (error.code === 'CF_API_FAILED')
