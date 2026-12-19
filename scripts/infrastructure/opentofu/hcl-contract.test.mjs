@@ -85,3 +85,11 @@ test('the Tunnel ingress is built from the real probe instances and never tolera
   const config = tunnel.slice(tunnel.indexOf('resource "cloudflare_zero_trust_tunnel_cloudflared_config" "codexia"'));
   assert.match(config, /precondition\s*\{[\s\S]*local\.ingress_probe_rules[\s\S]*local\.identity_probes[\s\S]*\}/);
 });
+
+test('a policy attached to an Access application has one service_token_tag include (Provider 5.29.0 crashes reading more)', () => {
+  const ssh = /resource "cloudflare_zero_trust_access_policy" "ssh" \{([\s\S]*?)\n\}\n/.exec(sources['access.tf'])?.[1] ?? '';
+  assert.equal((code(ssh).match(/service_token_tag\s*=/g) ?? []).length, 1);
+  assert.doesNotMatch(code(ssh), /include\s*=\s*\[\s*for\b/);
+  const locals = code(sources['locals.tf']);
+  assert.equal(/ssh_bootstrap\s*=\s*(.+)/.exec(locals)?.[1], /ssh_production\s*=\s*(.+)/.exec(locals)?.[1], 'both SSH purposes share the one tag');
+});

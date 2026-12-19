@@ -21,8 +21,9 @@ resource "cloudflare_zero_trust_access_policy" "ssh" {
   account_id = var.account_id
   name       = local.policy_names.ssh
   decision   = "non_identity"
-  include = [for purpose in ["ssh_bootstrap", "ssh_production"] : {
-    service_token_tag = { key = local.service_token_scope_key, value = local.service_token_tags[purpose] }
+  # include要素は必ず1つ。2用途のtagは同一値（locals.tf）。複数のservice_token_tag要素はProvider 5.29.0のApplication読み取りを落とす。
+  include = [{
+    service_token_tag = { key = local.service_token_scope_key, value = local.service_token_tags.ssh_production }
   }]
   require = []
   exclude = []
