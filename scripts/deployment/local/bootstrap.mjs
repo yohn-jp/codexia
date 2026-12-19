@@ -1121,7 +1121,7 @@ export async function buildDeps(
   // The Frontend publication declares the Worker routes between the first candidate upload and the deployment, under the same host lock.
   state.convergeWorkerRoutes = async lock => {
     state.workerRoutesRequested = true;
-    return convergeCloudflareWith({ deps: sessionDeps, target, lock });
+    return convergeCloudflareWith({ deps: sessionDeps, target: state.selection, lock });
   };
   return sessionDeps;
 }

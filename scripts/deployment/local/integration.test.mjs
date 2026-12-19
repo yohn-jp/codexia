@@ -449,6 +449,11 @@ test('Cloudflare convergence creates only what was observed absent, only after i
     assert.equal(await convergeCloudflare({ deps, target: t }), 'APPLIED');
     assert.ok(fs.existsSync(path.join(work, 'applied')));
     assert.ok(hostLockFree(s.state));
+    // The Frontend publication holds the host lock and declares the Worker routes under it: no second lock is taken (it would block).
+    const { convergeCloudflareWith } = await import('./session.mjs');
+    const underHeldLock = await deps.engine.withHostLock(deps.stateDirectory, lock => convergeCloudflareWith({ deps, target: t, lock }));
+    assert.ok(['APPLIED', 'NOOP'].includes(underHeldLock));
+    assert.ok(hostLockFree(s.state));
     const log = fs.readFileSync(path.join(work, 'tofu.log'), 'utf8');
     assert.ok(log.indexOf('plan') < log.indexOf('apply'), 'the saved plan is reviewed before apply');
     assert.doesNotMatch(log, /t{40}/u, 'the token is never an argument');
