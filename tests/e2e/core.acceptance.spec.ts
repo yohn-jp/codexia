@@ -393,7 +393,12 @@ test('one same-origin tab holds the writer and a second tab resumes the protecte
     await expectEditor(second, f.one.revision.markdown);
     await replaceManuscript(page, 'First tab protected draft.');
     await expect.poll(async () => (await drafts(page)).some(d => d.markdown === 'First tab protected draft.')).toBe(true);
+    const heldWriters = () => second.evaluate(async () => (await navigator.locks.query()).held?.map(lock => lock.name) ?? []);
+    const writers = await heldWriters();
+    expect(writers).toHaveLength(1);
     await page.close();
+    // The re-check only acquires with ifAvailable, so wait until the closed tab has actually released its writer lock.
+    await expect.poll(heldWriters).not.toContain(writers[0]);
     await second.getByRole('button', { name: '編集権を再確認' }).click();
     await expect(editor(second)).toHaveAttribute('contenteditable', 'true');
     await expectEditor(second, 'First tab protected draft.');
@@ -1469,7 +1474,8 @@ preparedAuthorTest(
             imageStringifyMs: number;
           };
         }
-      ).__scratchPerf!;
+      ).__scratchPerf;
+      if (!metrics) throw new Error('Scratch performance counters are unavailable.');
       metrics.metadataWrites = 0;
       metrics.metadataBytes = 0;
       metrics.imageWrites = 0;
@@ -1805,7 +1811,8 @@ test('navigation does not replace a scratch record while it is loading or unread
   await expect(memo(page)).toBeDisabled();
   await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene Two シーン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two', exact: true })).toBeVisible();
-  expect(await record()).toMatchObject(original!);
+  expect(original).toBeDefined();
+  expect(await record()).toMatchObject(original ?? {});
   await page.evaluate(() => sessionStorage.removeItem('hold-scratch-read'));
   const unreadable = { ...original, text: 'Malformed original recovery bytes' };
   await writeRecords(page, [unreadable], 'pgScratch');
@@ -1886,20 +1893,22 @@ preparedAuthorTest('scratch text and image input survive while navigation waits 
     type GateWindow = Window & { __scratchProtectionGate?: Gate };
     (window as GateWindow).__scratchProtectionGate = { armed: false, started: false };
     const descriptor = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, 'oncomplete');
-    if (!descriptor?.get || !descriptor.set) throw new Error('IndexedDB completion hooks are unavailable.');
+    const getCompletion = descriptor?.get;
+    const setCompletion = descriptor?.set;
+    if (!descriptor || !getCompletion || !setCompletion) throw new Error('IndexedDB completion hooks are unavailable.');
     Object.defineProperty(IDBTransaction.prototype, 'oncomplete', {
       configurable: true,
       enumerable: descriptor.enumerable,
       get() {
-        return descriptor.get!.call(this);
+        return getCompletion.call(this);
       },
       set(handler: ((this: IDBTransaction, event: Event) => unknown) | null) {
         if (!handler) {
-          descriptor.set!.call(this, handler);
+          setCompletion.call(this, handler);
           return;
         }
         const transaction = this;
-        descriptor.set!.call(this, function (this: IDBTransaction, event: Event) {
+        setCompletion.call(this, function (this: IDBTransaction, event: Event) {
           const gate = (window as GateWindow).__scratchProtectionGate;
           if (gate && gate.target === transaction) {
             gate.started = true;
@@ -1930,7 +1939,8 @@ preparedAuthorTest('scratch text and image input survive while navigation waits 
   await editor(page).click();
   await expect.poll(async () => (await scratchRecords(page)).some(r => r.text.includes('Previously protected scratch.'))).toBe(true);
   await page.evaluate(() => {
-    (window as Window & { __scratchProtectionGate?: { armed: boolean } }).__scratchProtectionGate!.armed = true;
+    const gate = (window as Window & { __scratchProtectionGate?: { armed: boolean } }).__scratchProtectionGate;
+    if (gate) gate.armed = true;
   });
   await memo(page).fill('Scratch write held during navigation.');
   await page.waitForFunction(
@@ -1944,7 +1954,7 @@ preparedAuthorTest('scratch text and image input survive while navigation waits 
   await image(page).setInputFiles(png);
   await waitForScratchImageRead(page);
   await page.evaluate(() =>
-    (window as Window & { __scratchProtectionGate?: { release?: () => void } }).__scratchProtectionGate!.release?.(),
+    (window as Window & { __scratchProtectionGate?: { release?: () => void } }).__scratchProtectionGate?.release?.(),
   );
   await releaseScratchImageRead(page);
   await expect
@@ -2303,7 +2313,7 @@ test('Desktop publishing preserves proposal, scope, expiration, reader isolation
   await expect(panel).toContainText('提案作成時点では読者はまだ開けません');
   await expect(panel).toContainText(`提案 ${actionBody.data.proposalId}`);
 
-  const issuedUrl = new URL(await panel.locator('code').innerText());
+  const issuedUrl = new URL((await panel.locator('code').textContent()) ?? '');
   expect(issuedUrl.origin).toBe(publicReaderOrigin.origin);
   expect(issuedUrl.pathname).toBe(`/r/publishing/${projectId}/${actionBody.data.token}`);
   const readerContext = await browser.newContext();
