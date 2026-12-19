@@ -73,6 +73,8 @@
                 file: verify-base-db-container.yml
                 apply:
                   no_log: true
+              vars:
+                home: "{{ runtime_environment.HOME }}"
             - ansible.builtin.set_fact:
                 lifecycle_database_verified: true
           rescue:
