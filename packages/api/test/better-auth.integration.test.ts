@@ -6,10 +6,68 @@ import { request as nodeHttpsRequest } from 'node:https';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
+import type { EventStreamClock } from '../src/event-streams.js';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from './fixtures/better-auth-server.js';
+
+type ManualTimer = { readonly id: number; unref(): ManualTimer };
+type ScheduledTask = { readonly id: number; dueAt: number; readonly intervalMs: number | undefined; readonly callback: () => void };
+
+class ControlledEventStreamClock implements EventStreamClock {
+  private nextId = 0;
+  private readonly tasks = new Map<number, ScheduledTask>();
+
+  constructor(private currentTime: number) {}
+
+  now(): number {
+    return this.currentTime;
+  }
+
+  setTime(time: number): void {
+    this.currentTime = time;
+  }
+
+  advance(milliseconds: number): void {
+    const target = this.currentTime + milliseconds;
+    while (true) {
+      const next = [...this.tasks.values()]
+        .filter(task => task.dueAt <= target)
+        .sort((left, right) => left.dueAt - right.dueAt || left.id - right.id)[0];
+      if (!next) break;
+      this.currentTime = next.dueAt;
+      if (next.intervalMs === undefined) this.tasks.delete(next.id);
+      else next.dueAt += next.intervalMs;
+      next.callback();
+    }
+    this.currentTime = target;
+  }
+
+  setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout> {
+    return this.schedule(callback, delayMs, undefined) as unknown as ReturnType<typeof setTimeout>;
+  }
+
+  clearTimeout(timer: ReturnType<typeof setTimeout> | undefined): void {
+    if (timer) this.tasks.delete((timer as unknown as ManualTimer).id);
+  }
+
+  setInterval(callback: () => void, intervalMs: number): ReturnType<typeof setInterval> {
+    return this.schedule(callback, intervalMs, intervalMs) as unknown as ReturnType<typeof setInterval>;
+  }
+
+  clearInterval(timer: ReturnType<typeof setInterval> | undefined): void {
+    if (timer) this.tasks.delete((timer as unknown as ManualTimer).id);
+  }
+
+  private schedule(callback: () => void, delayMs: number, intervalMs: number | undefined): ManualTimer {
+    const id = ++this.nextId;
+    const timer: ManualTimer = { id, unref: () => timer };
+    this.tasks.set(id, { id, dueAt: this.currentTime + Math.max(0, delayMs), intervalMs, callback });
+    return timer;
+  }
+}
 
 async function apiRequest(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -23,30 +81,29 @@ async function apiRequest(input: RequestInfo | URL, init: RequestInit = {}): Pro
       body = init.body.toString();
       if (!headers.has('content-type')) requestHeaders['content-type'] = 'application/x-www-form-urlencoded';
     }
-    const request = nodeHttpsRequest(
-      {
-        protocol: url.protocol,
-        hostname: url.hostname,
-        port: url.port,
-        method: init.method ?? 'GET',
-        path: `${url.pathname}${url.search}`,
-        headers: requestHeaders,
-      },
-      response => {
-        const chunks: Buffer[] = [];
-        response.on('data', (chunk: Buffer | string) => chunks.push(Buffer.from(chunk)));
-        response.on('error', reject);
-        response.on('end', () => {
-          const responseHeaders = new Headers();
-          for (const [name, value] of Object.entries(response.headers)) {
-            if (Array.isArray(value)) for (const item of value) responseHeaders.append(name, item);
-            else if (value !== undefined) responseHeaders.set(name, value);
-          }
-          const body = Buffer.concat(chunks);
-          resolve(new Response(body.length ? body : null, { status: response.statusCode ?? 500, headers: responseHeaders }));
-        });
-      },
-    );
+    const options = {
+      protocol: url.protocol,
+      hostname: url.hostname,
+      port: url.port,
+      method: init.method ?? 'GET',
+      path: `${url.pathname}${url.search}`,
+      headers: requestHeaders,
+    };
+    const receive = (response: import('node:http').IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer | string) => chunks.push(Buffer.from(chunk)));
+      response.on('error', reject);
+      response.on('end', () => {
+        const responseHeaders = new Headers();
+        for (const [name, value] of Object.entries(response.headers)) {
+          if (Array.isArray(value)) for (const item of value) responseHeaders.append(name, item);
+          else if (value !== undefined) responseHeaders.set(name, value);
+        }
+        const body = Buffer.concat(chunks);
+        resolve(new Response(body.length ? body : null, { status: response.statusCode ?? 500, headers: responseHeaders }));
+      });
+    };
+    const request = url.protocol === 'https:' ? nodeHttpsRequest(options, receive) : nodeHttpRequest(options, receive);
     request.on('error', reject);
     if (body !== undefined) request.write(body);
     request.end();
@@ -199,6 +256,12 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     await mcpTransport.close();
   }
   const mcpResource = `${origin}/mcp?projectId=${encodeURIComponent(fixture.mcpProjectId)}`;
+  for (const path of ['/api/projects/events', '/api/jobs/events']) {
+    const deniedMcpStream = await apiRequest(`${origin}${path}`, {
+      headers: { authorization: `Bearer ${refreshedMcpCredential.accessToken}` },
+    });
+    assert.equal(deniedMcpStream.status, 403, `the owner API policy rejects MCP at ${path} admission`);
+  }
   const mcpRevoke = await apiRequest(`${baseAuth}/oauth2/revoke`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -796,6 +859,190 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     if (previousWindow === undefined) delete (globalThis as unknown as { window?: unknown }).window;
     else (globalThis as unknown as { window: unknown }).window = previousWindow;
   }
+});
+
+test('project and job event streams end with their admitted owner credential', { timeout: 120_000 }, async t => {
+  const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
+  assert.equal(process.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1');
+  assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const eventClock = new ControlledEventStreamClock(Date.now());
+  const fixture = await startBetterAuthFixture({ databaseUrl, eventStreamClock: eventClock });
+  t.after(() => fixture.close());
+
+  const origin = fixture.apiOrigin;
+  const auth = `${origin}/api/auth`;
+  const projectPath = '/api/projects/events';
+  const jobPath = '/api/jobs/events';
+  const request = (input: RequestInfo | URL, init: RequestInit = {}) => apiRequest(input, init);
+  const cookieA = await fixture.createFreshOwnerSession();
+  const tokenA = await fixture.issueIosOAuthTokens();
+  const cookieB = await fixture.createFreshOwnerSession();
+  const tokenB1 = await fixture.issueIosOAuthTokens();
+  const tokenB2 = await fixture.issueIosOAuthTokens();
+  const clockStart = Date.now();
+  eventClock.setTime(clockStart);
+  t.mock.timers.enable({ apis: ['Date'], now: clockStart });
+  t.after(() => t.mock.timers.reset());
+  const advance = (milliseconds: number) => {
+    eventClock.advance(milliseconds);
+    t.mock.timers.tick(milliseconds);
+  };
+
+  type LiveStream = {
+    readonly label: string;
+    readonly reader: ReadableStreamDefaultReader<Uint8Array>;
+    readonly close: () => void;
+  };
+  type StreamPair = { readonly project: LiveStream; readonly job: LiveStream };
+  const streams: LiveStream[] = [];
+  t.after(() => {
+    for (const stream of streams) stream.close();
+  });
+  const decoder = new TextDecoder();
+  const openStream = async (label: string, path: string, headers: HeadersInit): Promise<LiveStream> => {
+    const target = new URL(fixture.backendOrigin());
+    const requestHeaders = Object.fromEntries(new Headers(headers).entries());
+    requestHeaders.accept = 'text/event-stream';
+    const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+      const outgoing = nodeHttpRequest(
+        { hostname: target.hostname, port: target.port, method: 'GET', path, headers: requestHeaders },
+        resolve,
+      );
+      outgoing.on('error', reject);
+      outgoing.end();
+    });
+    assert.equal(response.statusCode, 200, `${label} ${path} is admitted`);
+    assert.match(response.headers['content-type'] ?? '', /^text\/event-stream/u);
+    const stream = {
+      label,
+      reader: Readable.toWeb(response).getReader() as ReadableStreamDefaultReader<Uint8Array>,
+      close: () => response.destroy(),
+    };
+    streams.push(stream);
+    return stream;
+  };
+  const openPair = async (label: string, headers: HeadersInit): Promise<StreamPair> => {
+    const project = await openStream(`${label}-project`, projectPath, headers);
+    const job = await openStream(`${label}-job`, jobPath, headers);
+    await expectFrame(job, ': ok');
+    return { project, job };
+  };
+  async function expectFrame(stream: LiveStream, expected: string): Promise<void> {
+    let frame = '';
+    while (!frame.includes(expected)) {
+      const item = await stream.reader.read();
+      assert.equal(item.done, false, `${stream.label} remains open while waiting for ${expected}`);
+      frame += decoder.decode(item.value);
+    }
+  }
+  async function expectClosed(stream: LiveStream): Promise<void> {
+    while (true) {
+      const item = await stream.reader.read();
+      if (item.done) return;
+    }
+  }
+  const pairs = (...values: StreamPair[]) => values.flatMap(value => [value.project, value.job]);
+  const expectHeartbeats = async (values: LiveStream[]) => {
+    for (const stream of values) await expectFrame(stream, ': heartbeat');
+  };
+  const status = async (headers: HeadersInit) => (await request(`${origin}/api/session`, { headers })).status;
+
+  const cookieAPair = await openPair('cookie-a', { cookie: cookieA });
+  const tokenAPair = await openPair('token-a', { authorization: `Bearer ${tokenA.accessToken}` });
+  const cookieBPair = await openPair('cookie-b', { cookie: cookieB });
+  const tokenB1Pair = await openPair('token-b1', { authorization: `Bearer ${tokenB1.accessToken}` });
+  const tokenB2Pair = await openPair('token-b2', { authorization: `Bearer ${tokenB2.accessToken}` });
+  const initialStreams = pairs(cookieAPair, tokenAPair, cookieBPair, tokenB1Pair, tokenB2Pair);
+  advance(30_000);
+  await expectHeartbeats(initialStreams);
+
+  const signedOut = await request(`${auth}/sign-out`, {
+    method: 'POST',
+    headers: { cookie: cookieA, origin, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(signedOut.status, 200);
+  await Promise.all([...pairs(cookieAPair, tokenAPair)].map(expectClosed));
+  advance(30_000);
+  await expectHeartbeats(pairs(cookieBPair, tokenB1Pair, tokenB2Pair));
+  assert.equal(await status({ cookie: cookieA }), 401, 'a signed-out Cookie is refused on reconnect');
+  assert.equal(
+    await status({ authorization: `Bearer ${tokenA.accessToken}` }),
+    401,
+    'a token bound to the deleted Session is refused on reconnect',
+  );
+  assert.equal(await status({ cookie: cookieB }), 200, 'another owner Session remains valid');
+  assert.equal(await status({ authorization: `Bearer ${tokenB2.accessToken}` }), 200, 'another owner token remains valid');
+
+  const tokenRevoked = await request(`${auth}/oauth2/revoke`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: fixture.iosClientId, token: tokenB1.accessToken, token_type_hint: 'access_token' }),
+  });
+  assert.equal(tokenRevoked.status, 200);
+  await Promise.all(pairs(tokenB1Pair).map(expectClosed));
+  advance(30_000);
+  await expectHeartbeats(pairs(cookieBPair, tokenB2Pair));
+  assert.equal(await status({ authorization: `Bearer ${tokenB1.accessToken}` }), 401, 'a revoked opaque token is refused on reconnect');
+  assert.equal(await status({ authorization: `Bearer ${tokenB2.accessToken}` }), 200, 'revoking one token leaves its sibling active');
+
+  const identityResponse = await request(`${auth}/codexia/owner-security/identity`, { headers: { cookie: cookieB, origin } });
+  assert.equal(identityResponse.status, 200);
+  const identity = (await identityResponse.json()) as {
+    consents: Array<{ id: string; clientId: string; scopes: string[]; revision: string }>;
+  };
+  const iosGrant = identity.consents.find(consent => consent.clientId === fixture.iosClientId);
+  assert.ok(iosGrant, 'the owner grant used by the streams exists');
+  const selectedGrant = { id: iosGrant.id, clientId: iosGrant.clientId, scopes: iosGrant.scopes, revision: iosGrant.revision };
+  const grantRevoked = await request(`${auth}/codexia/owner-security/revoke-consent`, {
+    method: 'POST',
+    headers: { cookie: cookieB, origin, 'content-type': 'application/json' },
+    body: JSON.stringify(selectedGrant),
+  });
+  assert.equal(grantRevoked.status, 200);
+  await Promise.all(pairs(tokenB2Pair).map(expectClosed));
+  advance(30_000);
+  await expectHeartbeats(pairs(cookieBPair));
+  assert.equal(await status({ authorization: `Bearer ${tokenB2.accessToken}` }), 401, 'withdrawn-grant tokens are refused on reconnect');
+  assert.equal(await status({ cookie: cookieB }), 200, 'withdrawing an OAuth grant does not revoke its Cookie Session');
+
+  const cookieExpires = await fixture.createFreshOwnerSession();
+  const tokenExpiresCookie = await fixture.createFreshOwnerSession();
+  const tokenExpires = await fixture.issueIosOAuthTokens();
+  const validBearerCookie = await fixture.createFreshOwnerSession();
+  const validBearer = await fixture.issueIosOAuthTokens();
+  const baseSecond = Math.ceil(Date.now() / 1000) * 1000;
+  const cookieExpiry = baseSecond + 3_000;
+  const bearerExpiry = baseSecond + 60_000;
+  await fixture.setOwnerAccessTokenExpiresAt(validBearerCookie, baseSecond + 180_000);
+  await fixture.setOwnerSessionExpiresAt(cookieExpires, cookieExpiry);
+  await fixture.setOwnerAccessTokenExpiresAt(tokenExpiresCookie, bearerExpiry);
+
+  const cookieExpiryPair = await openPair('cookie-expiry', { cookie: cookieExpires });
+  const bearerExpiryPair = await openPair('bearer-expiry', { authorization: `Bearer ${tokenExpires.accessToken}` });
+  const validBearerPair = await openPair('bearer-valid', { authorization: `Bearer ${validBearer.accessToken}` });
+  advance(cookieExpiry - Date.now());
+  await Promise.all(pairs(cookieExpiryPair).map(expectClosed));
+  await fixture.setOwnerSessionExpiresAt(cookieExpires, 1);
+  assert.equal(await status({ cookie: cookieExpires }), 401, 'the expired Cookie Session is refused on reconnect');
+  assert.equal(
+    await status({ authorization: `Bearer ${tokenExpires.accessToken}` }),
+    200,
+    'the later-expiring Bearer still passes admission',
+  );
+  advance(30_000);
+  await expectHeartbeats([...pairs(cookieBPair), ...pairs(bearerExpiryPair), ...pairs(validBearerPair)]);
+
+  advance(bearerExpiry - Date.now());
+  await Promise.all(pairs(bearerExpiryPair).map(expectClosed));
+  await fixture.setOwnerAccessTokenExpiresAt(tokenExpiresCookie, 1);
+  await expectHeartbeats([...pairs(cookieBPair), ...pairs(validBearerPair)]);
+  assert.equal(
+    await status({ authorization: `Bearer ${tokenExpires.accessToken}` }),
+    401,
+    'the expired opaque token is refused on reconnect',
+  );
+  assert.equal(await status({ authorization: `Bearer ${validBearer.accessToken}` }), 200, 'another unexpired Bearer remains admitted');
 });
 
 test('Better Auth writer locks key on spellings that the real Fastify and Better Auth routers accept only canonically', async t => {

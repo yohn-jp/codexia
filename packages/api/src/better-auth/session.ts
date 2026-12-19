@@ -10,12 +10,14 @@ export interface OAuthConsentContext {
   readonly redirectUri: string;
 }
 
-export type OwnerSessionCheck = { readonly status: 200; readonly ownerId: string } | { readonly status: 401 | 403 };
+export type OwnerSessionCheck =
+  | { readonly status: 200; readonly ownerId: string; readonly sessionId: string; readonly expiresAt: number }
+  | { readonly status: 401 | 403 };
 
 interface SessionAuth {
   readonly api: {
     getSession(input: { headers: Headers; query?: { disableCookieCache?: boolean; disableRefresh?: boolean } }): Promise<{
-      session: { createdAt: Date | string | number };
+      session: { id: string; createdAt: Date | string | number; expiresAt: Date | string | number };
       user: { id: string };
     } | null>;
     getOAuthClientPublicPrelogin(input: { headers: Headers; body: { client_id: string; oauth_query: string } }): Promise<{
@@ -85,7 +87,9 @@ export function createSessionOperations(
       if (!session) return { status: 401 };
       if (!ownerSubject || session.user.id !== ownerSubject || (policy?.fresh && !isOwnerSessionFresh(session.session.createdAt)))
         return { status: 403 };
-      return { status: 200, ownerId: session.user.id };
+      const expiresAt = new Date(session.session.expiresAt).getTime();
+      if (!session.session.id || !Number.isFinite(expiresAt)) return { status: 401 };
+      return { status: 200, ownerId: session.user.id, sessionId: session.session.id, expiresAt };
     },
     async getConsentContext(headers: Headers, oauthQuery: string): Promise<OAuthConsentContext> {
       const session = await auth.api.getSession({ headers });

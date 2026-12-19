@@ -16,12 +16,13 @@ import {
 } from '@codexia/persistence-postgres';
 import Fastify, { type FastifyInstance, type FastifyRequest, type HTTPMethods } from 'fastify';
 import type { Pool } from 'pg';
+import type { EventStreamAuthorization } from './auth-credentials.js';
 import { resolveBetterAuthOidcSettings } from './auth-mode.js';
 import { verifyAuthSchema } from './auth-schema.js';
 import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } from './backup-console-routes.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
-import { EventStreams } from './event-streams.js';
+import { type EventStreamClock, EventStreams } from './event-streams.js';
 import { type ContractAdmission, httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
@@ -132,6 +133,8 @@ export interface ApiServerOptions {
   oauthMcp?: OAuthMcpOptions;
   /** Better Auth is the standalone OIDC and OAuth provider when configured. */
   betterAuth?: ReturnType<typeof createBetterAuthRuntime>;
+  /** Injectable event-stream time source for deterministic lifetime verification. */
+  eventStreamClock?: EventStreamClock;
   /** Exact HTTPS browser origins allowed to call the API cross-origin with bearer tokens. */
   corsAllowedOrigins?: readonly string[];
   /** Defaults to `<cwd>/app/dist`. */
@@ -221,8 +224,13 @@ function createApiServer(
   const requestScopes = createRequestScopes();
   const asyncDomainJobControllers = new Set<AbortController>();
   const activeDomainJobIds = new Set<string>();
-  const projectEventStreams = new EventStreams();
-  const jobEventStreams = new EventStreams();
+  const projectEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
+  const jobEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
+  const unsubscribeCredentialRevocations =
+    options.betterAuth?.subscribeCredentialRevocations?.(revocation => {
+      projectEventStreams.revokeCredential(revocation);
+      jobEventStreams.revokeCredential(revocation);
+    }) ?? (() => {});
   const access = createProjectAccess(options.store, options.persistence);
   const { assertAssignedProject, findAuthorizedProject, freshReader } = access;
   const lifecycle = createServerLifecycle();
@@ -262,7 +270,13 @@ function createApiServer(
       console.error(`Codexia worker lifecycle history was not retained (${code}).`);
     }
   });
-  const shutdownRuntime = createRuntimeShutdown({ runtime, asyncDomainJobControllers, unsubscribeJobLifecycle, jobHistory });
+  const shutdownRuntime = createRuntimeShutdown({
+    runtime,
+    asyncDomainJobControllers,
+    unsubscribeJobLifecycle,
+    unsubscribeCredentialRevocations,
+    jobHistory,
+  });
 
   app.addHook('onRequest', (request, reply, done) => {
     const nonce = randomBytes(18).toString('base64');
@@ -438,6 +452,7 @@ function createApiServer(
     };
     let oauthPrincipal: ReturnType<NonNullable<typeof authenticateOAuthOwner>['authorize']> | undefined;
     let sessionOwnerId: string | undefined;
+    let streamAuthorization: EventStreamAuthorization | undefined;
     // Cookie credentials can only establish an author principal on author API routes.
     const auth = options.betterAuth;
     if (needsAuth && auth && request.headers.cookie && (await auth.hasSessionCookie(request.headers.cookie))) {
@@ -456,6 +471,7 @@ function createApiServer(
           throw httpFailure(401, 'UNAUTHORIZED', 'A valid owner session is required');
         }
         sessionOwnerId = session.ownerId;
+        streamAuthorization = { expiresAt: session.expiresAt, sessionId: session.sessionId };
       }
     }
     // OAuth admission returns the verified identity and policy fields.
@@ -476,6 +492,12 @@ function createApiServer(
         } else {
           try {
             oauthPrincipal = authenticateOAuthOwner.authorize(claims);
+            streamAuthorization = {
+              expiresAt: oauthPrincipal.expiresAt,
+              oauthTokenId: oauthPrincipal.tokenId,
+              oauthGrantId: oauthPrincipal.grantId,
+              ...(oauthPrincipal.sessionId ? { sessionId: oauthPrincipal.sessionId } : {}),
+            };
           } catch (error) {
             if (!authenticateOAuthMcp || !(error instanceof OAuthAuthenticationError) || error.code !== 'OAUTH_SCOPE_REQUIRED') throw error;
             admittedMcpClient = authenticateOAuthMcp.authorize(claims);
@@ -556,6 +578,7 @@ function createApiServer(
       isBearer,
       canReviewPrivateChangeSets,
       admittedMcpClient,
+      streamAuthorization,
       mcpAllowedEffects,
       requireMcpEffect,
       requireAuthorSession,

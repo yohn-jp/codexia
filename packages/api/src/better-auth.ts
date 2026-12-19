@@ -3,6 +3,7 @@ import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider';
 import { createRuntimePostgresPool } from '@codexia/persistence-postgres';
 import { betterAuth } from 'better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
+import type { CredentialRevocation } from './auth-credentials.js';
 import { CODEXIA_AUTH_SCHEMA } from './auth-schema.js';
 import { codexiaAuthMethodsPlugin, setupProvisioningSessionPlugin } from './better-auth/auth-plugins.js';
 import { assertBetterAuthClientRegistrations } from './better-auth/client-registry.js';
@@ -40,6 +41,16 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     resolveRuntimeConfiguration(config);
   const mode = resolveAuthRuntimeMode(config, bootstrap);
   const normalOwnerId = mode.kind === 'normal-owner' ? mode.ownerId : undefined;
+  const credentialRevocationListeners = new Set<(revocation: CredentialRevocation) => void>();
+  const publishCredentialRevocation = (revocation: CredentialRevocation): void => {
+    for (const listener of credentialRevocationListeners) {
+      try {
+        listener(revocation);
+      } catch {
+        // Stream cleanup must not make a completed authentication database mutation fail.
+      }
+    }
+  };
   const pool = createRuntimePostgresPool({
     connectionString: config.databaseUrl,
     options: `-c search_path=${CODEXIA_AUTH_SCHEMA}${config.readOnlyDatabase ? ' -c default_transaction_read_only=on' : ''}`,
@@ -58,6 +69,9 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
             session: {
               create: {
                 before: async session => (session.userId === normalOwnerId ? { data: session } : false),
+              },
+              delete: {
+                after: async session => publishCredentialRevocation({ kind: 'session', sessionId: session.id }),
               },
             },
           },
@@ -165,7 +179,22 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     issuer,
     audience,
     toHeaders: fromNodeHeaders,
-    handler: createLockedAuthHandler(auth, issuer, mode.kind === 'normal-owner'),
+    handler: createLockedAuthHandler(auth, issuer, mode.kind === 'normal-owner', {
+      introspectAccessToken: async token =>
+        auth.api.oauth2Introspect({
+          body: {
+            token,
+            token_type_hint: 'access_token',
+            client_id: config.oauthIntrospectionClientId,
+            client_secret: config.oauthIntrospectionClientSecret,
+          },
+        }),
+      onCredentialRevocation: publishCredentialRevocation,
+    }),
+    subscribeCredentialRevocations(listener: (revocation: CredentialRevocation) => void): () => void {
+      credentialRevocationListeners.add(listener);
+      return () => credentialRevocationListeners.delete(listener);
+    },
     authorizationServerMetadata: oauthProviderAuthServerMetadata(auth),
     ...sessions,
     isOwnerClient(clientId: string): boolean {
