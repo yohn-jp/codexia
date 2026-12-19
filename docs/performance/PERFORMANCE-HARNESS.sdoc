@@ -108,60 +108,6 @@ Historical Core64, Git/OCI and release probes are specific to their recorded sou
 [[/SECTION]]
 
 [[SECTION]]
-MID: 6c581f22d0c6488a0795848a107637a0
-UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-k6-synthetic-transport-smoke-and-measurement
-TITLE: k6 synthetic transport smoke and measurement
-
-[TEXT]
-MID: ba3360314717eb6332f95cc71076928a
-STATEMENT: >>>
-Use Linux with a local Docker daemon at `/var/run/docker.sock`, Git, Node, and
-[k6 v2.4.0](https://github.com/grafana/k6/releases/tag/v2.4.0). Verify the
-download against the release's SHA-256 checksums. From the repository root:
-
-```sh
-pnpm install --frozen-lockfile
-pnpm --filter @codexia/core... build
-node scripts/performance/k6-run.mjs smoke /tmp/codexia-k6-smoke /absolute/path/to/k6
-node scripts/performance/k6-run.mjs measurement /tmp/codexia-k6-measurement /absolute/path/to/k6
-CODEXIA_K6_TEST_BINARY=/absolute/path/to/k6 node --test scripts/performance/k6.test.mjs
-```
-
-Each invocation starts a fresh digest-pinned PostgreSQL container, generates
-the deterministic `small` dataset, applies migrations, and seeds the
-database with the existing fixture importer. The database and the synthetic
-HTTP fixture bind to dynamically assigned IPv4 loopback ports. The runner
-selects both targets itself and removes the database container on exit. k6
-accepts only a numeric loopback origin, confirms the current fixture's
-identity before starting iterations and follows no redirects.
-
-The smoke performs two iterations with one virtual user. The measurement
-profile runs two virtual users for 30 seconds with a 100 ms pause per
-iteration. Each iteration verifies a PostgreSQL-backed synthetic revision
-and consumes a finite two-event stream. The smoke fails on incorrect
-responses or an incomplete iteration count. Its thresholds are correctness
-checks. The optional real-k6 test injects an incorrect synthetic response
-and checks the process exit code and the exclusion from the scene latency
-samples.
-
-Use the new output directory outside the checkout to retain the dataset
-manifest, source and build identities, runtime and database settings,
-seeding time, raw k6 samples, metric summary and SHA-256 inventory. The run
-record stores the k6 process outcome. The runner reports success after the
-output files have been inventoried. Custom
-latency trends contain only checked responses. The PostgreSQL timing
-includes persistence and pool overhead. Stream timing covers first byte
-and full response receipt. The application RSS readings describe the
-fixture process, and its lifetime peak includes seeding. This fixture
-provides an executable measurement foundation. Product API and MCP
-scenarios, production SSE behavior, long-running certification and the
-approved G6 budgets require their respective runtime contracts and
-integration into the canonical verification plan.
-<<<
-
-[[/SECTION]]
-
-[[SECTION]]
 MID: a7749de2d8fa416d9dcab9a4d80c1911
 UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-api-startup
 TITLE: API startup lifecycle harness

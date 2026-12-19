@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { byteLength, errorResult, guarded, invoke, outputResult, scopedClient, toolOutputSchema } from './shared.js';
+import { byteLength, errorResult, guarded, invoke, MAX_TOOL_INPUT_BYTES, outputResult, scopedClient, toolOutputSchema } from './shared.js';
 
 const projectIdSchema = z.string().min(1).max(256).optional().describe('Registered project ID');
 
@@ -50,7 +50,7 @@ export function registerProjectTools(server: McpServer, baseClient: McpActionCli
       outputSchema: toolOutputSchema,
     },
     guarded(async ({ project_id, action_id, input }) => {
-      if (byteLength(input) > 1_048_576) return errorResult('INVALID_INPUT', 'Action input exceeds the 1 MiB MCP limit');
+      if (byteLength(input) > MAX_TOOL_INPUT_BYTES) return errorResult('INVALID_INPUT', 'Action input exceeds the 1 MiB MCP limit');
       const client = scopedClient(baseClient, project_id);
       const action = (await client.listActions()).find(candidate => candidate.id === action_id);
       if (!action) return errorResult('ACTION_UNAVAILABLE', `Action is not enabled: ${action_id}`);

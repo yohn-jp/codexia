@@ -1146,7 +1146,7 @@ export class BrowserJournal {
   }
 }
 
-export async function requestPersistentStorage(): Promise<boolean | null> {
+async function requestPersistentStorage(): Promise<boolean | null> {
   if (!navigator.storage?.persist) return null;
   try {
     return await navigator.storage.persist();

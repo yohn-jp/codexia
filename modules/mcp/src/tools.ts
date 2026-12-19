@@ -1,8 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import type { McpActionClient } from './api-client.js';
+import { registerChangeSetTools } from './tools/change-sets.js';
+import { registerContextTools } from './tools/context.js';
+import { registerDiagnosticsTools } from './tools/diagnostics.js';
+import { registerEntityTools } from './tools/entities.js';
 import { registerKnowledgeTools } from './tools/knowledge.js';
-import { registerLegacyTools } from './tools/legacy.js';
 import { registerProjectTools } from './tools/project.js';
+import { registerProjectStateTools } from './tools/project-state.js';
 import { registerSearchTools } from './tools/search.js';
 import { signalAwareClient } from './tools/shared.js';
 import { registerStoryTools } from './tools/story.js';
@@ -13,7 +17,11 @@ export function registerMcpTools(server: McpServer, baseClient: McpActionClient)
   registerProjectTools(server, client);
   registerSearchTools(server, client);
   registerStoryTools(server, client);
-  registerLegacyTools(server, client);
+  registerEntityTools(server, client);
+  registerContextTools(server, client);
+  registerProjectStateTools(server, client);
+  registerChangeSetTools(server, client);
+  registerDiagnosticsTools(server, client);
   registerKnowledgeTools(server, client);
 }
 

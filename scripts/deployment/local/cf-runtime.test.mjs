@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { assertCfApproved, CF_PINNED_VERSION, CfNotApproved, loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
+import { assertCfApproved, CF_PINNED_VERSION, CfNotApproved, installCfPackage, loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { scriptedHost } from './credential-store.fixture.mjs';
 import { createCredentialStore } from './credential-store.mjs';
 
@@ -235,6 +235,18 @@ describe('supply assets', () => {
       }),
       (/** @type {any} */ e) => e.code === 'CF_NPM_UNAVAILABLE',
     );
+  });
+});
+
+it('uses the packaged closure without npm and refuses a missing package instead of fetching it', async () => {
+  const dir = await tempDir('cfrt-bundled-');
+  const { workDir } = await installCfPackage({ root: dir, supplyDirectory: SUPPLY, npmCli: await writeFakeNpm(dir) });
+  const options = { approval: approvedRecord(), directory: dir, supplyDirectory: SUPPLY, npmCli: join(dir, 'missing.mjs') };
+  const runtime = await prepareCfRuntime({ ...options, credentialStore: await storeFor(dir), bundledDirectory: workDir });
+  assert.equal((await runtime.run(['--version'])).stdout, CF_PINNED_VERSION);
+  await runtime.cleanup();
+  await assert.rejects(prepareCfRuntime({ ...options, credentialStore: await storeFor(dir), bundledDirectory: join(dir, 'missing') }), {
+    code: 'CF_VERSION_MISMATCH',
   });
 });
 
