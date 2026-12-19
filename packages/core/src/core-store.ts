@@ -17,6 +17,7 @@ import type {
   JsonObject,
   Persistence,
   Project,
+  ProjectId,
   ProjectPageCursor,
   ProposalReviewQueueOptions,
 } from '@codexia/persistence-contracts';
@@ -63,11 +64,15 @@ export class CoreStore implements MutationCoordinator {
     this.nativeChanges = new NativeChangeSets(this.persistence, this.snapshots);
   }
 
-  async listProjectsPage(limit = 100, after?: ProjectPageCursor): Promise<{ projects: Project[]; nextCursor: ProjectPageCursor | null }> {
+  async listProjectsPage(
+    limit = 100,
+    after?: ProjectPageCursor,
+    ids?: readonly string[],
+  ): Promise<{ projects: Project[]; nextCursor: ProjectPageCursor | null }> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new RangeError('Project page size must be between 1 and 200');
     const rows = await this.persistence.read(reader => {
       if (!reader.listProjectPage) throw new Error('Project pagination is unavailable from this persistence adapter');
-      return reader.listProjectPage(limit + 1, after);
+      return reader.listProjectPage(limit + 1, after, ids as readonly ProjectId[] | undefined);
     });
     const hasMore = rows.length > limit;
     const projects = [...rows.slice(0, limit)];
