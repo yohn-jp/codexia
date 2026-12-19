@@ -63,14 +63,3 @@ export async function composePrompt(body: string): Promise<string> {
   const common = await loadPromptTemplate('common');
   return `${common.body}\n\n${body}`;
 }
-
-export const CUSTOM_PROMPT_VERSIONS = {
-  rewrite: 'rewrite@1',
-  dialogueTopics: 'v4',
-  dialogueTurn: 'dialogue-sketch-line@3',
-  synonym: 'synonym-suggest@2',
-  contradiction: 'n7-contradiction-check:v3',
-  stateEvent: 'state-event-extraction:v1',
-  zukan: 'zukan-manuscript@3',
-  speaker: 'speaker-attribution-llm@4',
-} as const;
