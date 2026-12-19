@@ -35,6 +35,7 @@
     "@codexia/module-diagnostics": "workspace:*",
     "@codexia/module-semantic": "workspace:*",
     "@codexia/module-speaker": "workspace:*",
+    "eventsource-parser": "4.1.3",
     "zod": "catalog:production",
     "yaml": "catalog:production"
   },

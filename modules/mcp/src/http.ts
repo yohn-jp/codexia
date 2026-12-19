@@ -26,7 +26,10 @@ export function createMcpHttpContribution(options: McpHttpOptions = {}): HttpCon
     access: 'owner',
     effect: 'propose',
     async handle(request, context, localInference) {
-      const handler = handlerFor(context, options.strict ?? isMcpStrict((options.now ?? Date.now)()), localInference);
+      const relay: LocalInference | undefined = localInference
+        ? (input, signal, progress) => localInference(input, AbortSignal.any([context.signal, signal]), progress)
+        : undefined;
+      const handler = handlerFor(context, options.strict ?? isMcpStrict((options.now ?? Date.now)()), relay);
       return handler.fetch(request);
     },
   };
