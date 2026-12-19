@@ -100,20 +100,26 @@ test('[TEST-MCPV-001-002] MCP tools/list publishes the compatible tool names and
   for (const { name, inputSchema } of tools) {
     assert.equal(inputSchema.type, 'object', name);
     const schema = JSON.parse(JSON.stringify(inputSchema)) as { properties?: Record<string, unknown>; required?: string[] };
-    assert.ok(schema.properties && typeof schema.properties === 'object', `${name} exposes generated properties`);
+    const properties = schema.properties;
+    assert.ok(properties && typeof properties === 'object', `${name} exposes generated properties`);
     assert.ok(
-      (schema.required ?? []).every(field => Object.hasOwn(schema.properties!, field)),
+      (schema.required ?? []).every(field => Object.hasOwn(properties, field)),
       `${name} required fields exist in generated properties`,
     );
   }
 
-  const listProjects = tools.find(tool => tool.name === 'list_projects')!;
+  const requireTool = (name: string) => {
+    const found = tools.find(tool => tool.name === name);
+    assert.ok(found, name);
+    return found;
+  };
+  const listProjects = requireTool('list_projects');
   const listProjectProperties = listProjects.inputSchema.properties;
   assert.ok(listProjectProperties, 'list_projects exposes generated properties');
   assert.equal((listProjectProperties.limit as { default?: number }).default, 200);
-  const invokeAction = tools.find(tool => tool.name === 'invoke_action')!;
+  const invokeAction = requireTool('invoke_action');
   assert.ok(invokeAction.inputSchema.required?.includes('action_id'));
-  const propose = tools.find(tool => tool.name === 'knowledge.propose')!;
+  const propose = requireTool('knowledge.propose');
   for (const field of ['project_version', 'idempotency_key', 'operations']) {
     assert.ok(propose.inputSchema.required?.includes(field), field);
   }
@@ -127,19 +133,9 @@ test('MCP tools/call rejects invalid arguments before dispatching the action', a
   assert.deepEqual(calls, []);
 });
 
-test('MCP generic dispatch rejects author operations even with a proposal catalog entry', async t => {
-  const authorOperations = ['core.approve', 'core.apply'];
+test('MCP generic dispatch forwards proposal actions to server-side admission', async t => {
   const proposalAction = 'core.knowledge.propose';
-  const actions: ActionDescriptor[] = [...authorOperations, proposalAction].map(id => ({ id, module: 'core', effect: 'propose' }));
-  const { client, calls } = await connectToolClient(t, actions);
-
-  for (const actionId of authorOperations) {
-    const result = await client.callTool({ name: 'invoke_action', arguments: { action_id: actionId } });
-    assert.equal(result.isError, true, actionId);
-    assert.partialDeepStrictEqual(result.structuredContent, { error: { code: 'FORBIDDEN' } }, actionId);
-  }
-  assert.deepEqual(calls, []);
-
+  const { client, calls } = await connectToolClient(t, [{ id: proposalAction, module: 'core', effect: 'propose' }]);
   const result = await client.callTool({ name: 'invoke_action', arguments: { action_id: proposalAction } });
   assert.equal(result.isError, undefined);
   assert.deepEqual(calls, [{ actionId: proposalAction, input: {} }]);

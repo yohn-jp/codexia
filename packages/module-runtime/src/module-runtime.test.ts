@@ -257,6 +257,52 @@ test('external-agent admission excludes Assistant discovery and denies direct, f
   }
 });
 
+test('author-only actions are hidden from and denied to external agents before execution', async () => {
+  const storyMetadata = manifest('story');
+  const schema: ValueSchema = { parse: value => value };
+  let executed = 0;
+  const action = (id: string, authorOnly?: true) => ({
+    id,
+    effect: 'propose' as const,
+    ...(authorOnly ? { authorOnly } : {}),
+    inputSchema: schema,
+    outputSchema: schema,
+    async invoke(_input: unknown, context: { reader: { snapshot: typeof snapshot } }) {
+      executed += 1;
+      return { ok: true as const, snapshot: context.reader.snapshot, data: {} };
+    },
+  });
+  const runtime = new ModuleRuntime({
+    manifests: [storyMetadata],
+    enabled: ['story'],
+    cacheDirectory: '/tmp/codexia-runtime-test',
+    loaders: {
+      story: async () => ({ ...definition(storyMetadata, action('create')), actions: [action('create'), action('approve', true)] }),
+    },
+  });
+  const authorHost = { ...readContext(), access: 'owner' as const, caller: 'author' as const };
+  const externalHost = { ...authorHost, caller: 'external-agent' as const };
+  try {
+    assert.deepEqual(
+      (await runtime.listActions(externalHost)).map(({ id }) => id),
+      ['story.create'],
+    );
+    assert.deepEqual(
+      (await runtime.listActions(authorHost)).map(({ id }) => id),
+      ['story.create', 'story.approve'],
+    );
+    const denied = await runtime.invokeAction('story', 'story.approve', {}, externalHost);
+    assert.equal(denied.ok, false);
+    if (!denied.ok) assert.equal(denied.error.code, 'action_author_only');
+    assert.equal(executed, 0);
+    assert.equal((await runtime.invokeAction('story', 'story.create', {}, externalHost)).ok, true);
+    assert.equal((await runtime.invokeAction('story', 'story.approve', {}, authorHost)).ok, true);
+    assert.equal(executed, 2);
+  } finally {
+    await runtime.shutdown();
+  }
+});
+
 test('authenticated action catalogs expose only a cloned module domain job descriptor', async () => {
   const metadata = manifest('speaker');
   const declaration = { type: 'speaker-eval', privateExtra: 'must not escape' };
@@ -288,7 +334,8 @@ test('authenticated action catalogs expose only a cloned module domain job descr
     });
     assert.notEqual(descriptor?.job, declaration);
     assert.equal('privateExtra' in (descriptor?.job ?? {}), false);
-    descriptor!.job!.type = 'mutated';
+    assert.ok(descriptor?.job);
+    descriptor.job.type = 'mutated';
     const second = await runtime.listActions(host);
     assert.equal(second.find(({ id }) => id === 'speaker.evaluate')?.job?.type, 'speaker-eval');
     assert.equal(declaration.type, 'speaker-eval');
@@ -600,10 +647,10 @@ test('domain progress stays scoped to its host job through nested and overlappin
       outerIds.add(name);
       if (outerIds.size === 2) releaseBoth();
       await bothStarted;
-      assert.equal(typeof context.reportProgress, 'function');
-      await context.reportProgress!(0.1);
+      assert.ok(context.reportProgress);
+      await context.reportProgress(0.1);
       const child = await context.invoke('speaker.inner', { name, progress: name === 'a' ? 0.4 : 0.6 });
-      await context.reportProgress!(0.9);
+      await context.reportProgress(0.9);
       return { ok: true, snapshot: context.reader.snapshot, data: { child } };
     },
   });
@@ -615,8 +662,8 @@ test('domain progress stays scoped to its host job through nested and overlappin
     outputSchema: schema,
     async invoke(input, context) {
       const value = input as { name: string; progress: number };
-      assert.equal(typeof context.reportProgress, 'function');
-      await context.reportProgress!(value.progress);
+      assert.ok(context.reportProgress);
+      await context.reportProgress(value.progress);
       return { ok: true, snapshot: context.reader.snapshot, data: { name: value.name } };
     },
   };
@@ -1023,7 +1070,7 @@ test('module-owned capability shares one supervised worker across two consumers 
 
   await runtime.disable('diagnostics');
   assert.equal(disposals, 0);
-  assert.doesNotThrow(() => process.kill(pid!, 0));
+  assert.doesNotThrow(() => process.kill(pid, 0));
   await assert.rejects(
     runtime.disable('nlp'),
     (error: unknown) => error instanceof ModuleRuntimeError && error.code === 'module_dependency_in_use',
@@ -1032,7 +1079,7 @@ test('module-owned capability shares one supervised worker across two consumers 
   await runtime.disable('nlp');
   assert.equal(disposals, 1);
   assert.throws(
-    () => process.kill(pid!, 0),
+    () => process.kill(pid, 0),
     (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
   );
   assert.equal(held.size, 3);
@@ -1130,7 +1177,7 @@ test('disabling a consumer cancels its provider-owned job and keeps the shared c
   assert.equal(cancelled.ok, false);
   if (!cancelled.ok) assert.equal(cancelled.error.code, 'action_cancelled');
   assert.equal(runtime.workerSupervisor.activeJobCountFor('nlp'), 0);
-  assert.doesNotThrow(() => process.kill(pid!, 0), 'the other consumer still holds the shared service');
+  assert.doesNotThrow(() => process.kill(pid, 0), 'the other consumer still holds the shared service');
   const jobLifecycle = lifecycle.filter(event => event.task === 'hold');
   assert.deepEqual(
     jobLifecycle.map(event => event.state),
@@ -1141,7 +1188,7 @@ test('disabling a consumer cancels its provider-owned job and keeps the shared c
   await runtime.disable('diagnostics');
   await runtime.disable('nlp');
   assert.throws(
-    () => process.kill(pid!, 0),
+    () => process.kill(pid, 0),
     (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
   );
   assert.equal(held.size, 2);
@@ -1293,7 +1340,7 @@ test('a per-call abort cancels a real nested worker while its outer action remai
   assert.equal(runtime.workerSupervisor.activeJobCountFor('nlp'), 0, 'the worker has settled its cancelled job');
   assert.equal(runtime.status('speaker').availability, 'active', 'the outer action remains in flight');
   assert.throws(
-    () => process.kill(pid!, 0),
+    () => process.kill(pid, 0),
     (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
     'the canceled Story capability releases its actual child while the speaker action remains active',
   );
@@ -1308,7 +1355,7 @@ test('a per-call abort cancels a real nested worker while its outer action remai
   await runtime.disable('story');
   await runtime.disable('nlp');
   assert.throws(
-    () => process.kill(pid!, 0),
+    () => process.kill(pid, 0),
     (error: unknown) => (error as NodeJS.ErrnoException).code === 'ESRCH',
   );
   await runtime.shutdown();
@@ -1835,7 +1882,7 @@ test('HTTP contributions are hidden until activation and public reads cannot pro
   await runtime.activate('publishing');
   const descriptors = runtime.httpContributions('publishing');
   assert.equal(descriptors.length, 3);
-  assert.equal('handle' in descriptors[0]!, false);
+  assert.equal('handle' in (descriptors[0] ?? {}), false);
   const host: ActionHostContext = {
     ...readContext(),
     projectId: snapshot.projectId,
