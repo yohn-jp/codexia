@@ -204,6 +204,7 @@ function fixture() {
           { pattern: `${hostname}/*`, script: 'codexia-frontend' },
           ...['/api*', '/health*', '/mcp*', '/.well-known/*'].map(route => ({ pattern: hostname + route, script: null })),
         ];
+        if (state.workerRouteMissing) routes.shift();
         if (state.alias) routes.push({ pattern: 'alias.example.com/*', script: 'codexia-frontend' });
         return apiResponse(routes);
       }
@@ -331,6 +332,15 @@ test('first activation stages a version with no deployment and promotes under ca
   assert.equal(pending.frontendState, 'absent');
   assert.equal(pending.workerId, workerId);
   assert.equal(pending.routesReady, true);
+  // An interrupted infrastructure apply: the Worker exists and only its Worker route is missing. Not an alternate ingress, but not ready.
+  state.workerRouteMissing = true;
+  const partial = await client.observeLifecycle({ backendExpected: false });
+  assert.equal(partial.workerId, workerId);
+  assert.equal(partial.routesReady, false);
+  state.alias = true;
+  await assert.rejects(client.observeLifecycle({ backendExpected: false }), /alternate ingress/u);
+  state.alias = false;
+  state.workerRouteMissing = false;
   state.previousDeploymentEvidence = true;
   await assert.rejects(client.stage({ previousVersionId: null, artifactDigest }), /unused private Worker/u);
   assert.equal(state.initialUpload, null);

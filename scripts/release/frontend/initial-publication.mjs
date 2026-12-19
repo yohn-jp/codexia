@@ -685,13 +685,21 @@ export function createDeploymentEdge({
     ];
     const routePlan = lifecycle && deployment === null && relevantRoutes.length === 0 ? [] : canonicalRoutes;
     assert.ok(scriptPresent || routePlan.length === 0, 'Normal frontend routes require an existing Worker');
-    assert.deepEqual(
-      relevantRoutes
-        .map(route => ({ pattern: route.pattern, script: route.script ?? null }))
-        .sort((a, b) => a.pattern.localeCompare(b.pattern)),
-      routePlan.sort((a, b) => a.pattern.localeCompare(b.pattern)),
-      'Worker routes expose alternate ingress or differ from the canonical routing contract',
-    );
+    const actualRoutes = relevantRoutes
+      .map(route => ({ pattern: route.pattern, script: route.script ?? null }))
+      .sort((a, b) => a.pattern.localeCompare(b.pattern));
+    const plannedRoutes = routePlan.sort((a, b) => a.pattern.localeCompare(b.pattern));
+    const routesComplete = JSON.stringify(actualRoutes) === JSON.stringify(plannedRoutes);
+    if (lifecycle && deployment === null) {
+      // Before the first deployment an interrupted infrastructure apply can leave only some canonical routes. That is not an alternate
+      // ingress: every observed route must still be a canonical one, and `routesReady` stays false until all of them exist.
+      assert.ok(
+        actualRoutes.every(route => canonicalRoutes.some(item => item.pattern === route.pattern && item.script === route.script)),
+        'Worker routes expose alternate ingress or differ from the canonical routing contract',
+      );
+    } else {
+      assert.deepEqual(actualRoutes, plannedRoutes, 'Worker routes expose alternate ingress or differ from the canonical routing contract');
+    }
 
     const relevantApps = applications.filter(app =>
       [
@@ -817,7 +825,7 @@ export function createDeploymentEdge({
         ? {
             scriptPresent,
             workerNeverDeployed: normalWorker?.deployed_on === null,
-            routesReady: scriptPresent && routePlan.length > 0,
+            routesReady: scriptPresent && routePlan.length > 0 && routesComplete,
             publicProtocolEnabled,
           }
         : {}),
