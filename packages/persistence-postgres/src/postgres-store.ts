@@ -439,7 +439,7 @@ function databaseError(error: unknown): unknown {
   }
   if (code === '55P03' || code === '57014' || code === '25P03') return databaseUnavailable();
   if (code === '23505') return new PersistenceError('conflict', 'A persistence constraint rejected the write');
-  if (code === '23503' || code === '23514' || code === '22P02') {
+  if (code === '23503' || code === '23514' || code === '22P02' || code === '22021' || code === '22P05') {
     return new PersistenceError('validation', 'A persistence constraint rejected the write');
   }
   return error;
