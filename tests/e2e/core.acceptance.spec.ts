@@ -1787,13 +1787,15 @@ test('scratch storage failure warns before reload and keeps the last protected r
   expect((await scratchRecords(page)).find(record => record.key.includes(f.one.document.id))?.text).toContain('Last protected scratch.');
 });
 
-test('navigation does not replace a scratch record while it is loading or unreadable', async ({ page, authorizeAuthor }) => {
+test('scratch retry restores editing without replacing the original', async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor);
   await scratch(page);
-  await memo(page).fill('Protected scratch before simulating read failure.');
+  const protectedText = 'Protected scratch before simulating read failure.';
+  await memo(page).fill(protectedText);
   const record = () => scratchRecords(page).then(records => records.find(item => item.key.includes(f.one.document.id)));
   await expect.poll(async () => (await record())?.text).toContain('Protected scratch');
   const original = await record();
+  if (!original) throw new Error('Expected a protected scratch record.');
   await page.addInitScript(() => {
     if (sessionStorage.getItem('hold-scratch-read') !== '1') return;
     const get = IDBObjectStore.prototype.get;
@@ -1811,18 +1813,37 @@ test('navigation does not replace a scratch record while it is loading or unread
   await expect(memo(page)).toBeDisabled();
   await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene Two シーン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two', exact: true })).toBeVisible();
-  expect(original).toBeDefined();
-  expect(await record()).toMatchObject(original ?? {});
+  expect(await record()).toEqual(original);
   await page.evaluate(() => sessionStorage.removeItem('hold-scratch-read'));
   const unreadable = { ...original, text: 'Malformed original recovery bytes' };
   await writeRecords(page, [unreadable], 'pgScratch');
   await f.authorizeAuthor('desktop', page, { path: `/desktop/projects/${f.projectId}/scenes/${f.one.document.id}` });
   await expectEditor(page, f.one.revision.markdown);
   await scratch(page);
-  await expect(page.locator('.scratch-panel').getByRole('alert')).toBeVisible();
+  const panel = page.locator('.scratch-panel');
+  const retry = panel.getByRole('button', { name: 'スクラッチを再読み込み' });
+  const saveNote = panel.getByRole('button', { name: 'ノートとしてPostgreSQLへ保存' });
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(memo(page)).toBeDisabled();
+  await expect(image(page)).toBeDisabled();
+  await expect(saveNote).toBeDisabled();
   await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene Two シーン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two', exact: true })).toBeVisible();
   expect(await record()).toMatchObject(unreadable);
+  await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click();
+  await expectEditor(page, f.one.revision.markdown);
+  await scratch(page);
+  await expect(retry).toBeVisible();
+  await writeRecords(page, [original], 'pgScratch');
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(panel.getByRole('alert')).toBeHidden();
+  await expect(memo(page)).toHaveValue(protectedText);
+  await expect(memo(page)).toBeEditable();
+  await expect(image(page)).toBeEnabled();
+  await expect(saveNote).toBeEnabled();
+  expect(await record()).toEqual(original);
 });
 
 preparedAuthorTest('resuming an older scratch generation cannot replace newer unprotected input', async ({ page, authorizeAuthor }) => {
