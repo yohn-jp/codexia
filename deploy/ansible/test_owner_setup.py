@@ -80,7 +80,7 @@ case "$1" in
     run)
         if [[ "${*: -2:1}" == --replace-explicitly-approved ]]; then
             echo replaced >>"$TRACE"
-            printf '%s\n' fixture-grant
+            printf '%s\n' replacement-grant
             exit 0
         fi
         case "${*: -1}" in
@@ -108,9 +108,6 @@ case "${*: -1}" in
     *) printf '%s\n' "${GRANT_LIVE:-t}" ;;
 esac
 ''')
-        self.executable("age", '#!/usr/bin/env bash\ncat >/dev/null\n'
-                        'case "$3" in\nage1fixture) printf %s encrypted-fixture ;;\n'
-                        'age1other) printf %s encrypted-other-fixture ;;\n*) exit 72 ;;\nesac\n')
         self.executable("python3", f'#!/usr/bin/env bash\nexec {sys.executable!r} "$@"\n')
         self.executable("codexia-preflight-observe", f'''#!/usr/bin/env python3
 import importlib.util
@@ -122,10 +119,10 @@ spec = importlib.util.spec_from_file_location("preflight_observe", {str(OBSERVER
 observer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(observer)
 try:
-    operation, descriptor, recipient, binding = sys.argv[1:]
+    operation, descriptor, binding = sys.argv[1:]
     if descriptor != "9" or operation not in ("check-owner-handoff", "export-owner-handoff"):
         raise ValueError("unexpected selector")
-    envelope = observer.read_owner_handoff(Path(os.environ["HOME"]), 9, recipient, binding)
+    envelope = observer.read_owner_handoff(Path(os.environ["HOME"]), 9, binding)
     if operation == "export-owner-handoff":
         sys.stdout.buffer.write(envelope)
 except (ValueError, OSError):
@@ -191,11 +188,11 @@ except (ValueError, OSError):
         return subprocess.run(["bash", str(SCRIPT), operation, IMAGE, *args], env=self.environment,
                               text=True, capture_output=True, check=False)
 
-    def bound_handoff(self, recipient="age1fixture"):
-        ciphertext = "encrypted-fixture"
-        self.private_file(self.state / "owner-setup.age", ciphertext)
-        self.private_file(self.state / "owner-setup.age.receipt.json", json.dumps({
-            "format": "codexia-owner-handoff/v1", "recipient": recipient,
+    def bound_handoff(self):
+        ciphertext = "fixture-grant\n"
+        self.private_file(self.state / "owner-setup.grant", ciphertext)
+        self.private_file(self.state / "owner-setup.grant.receipt.json", json.dumps({
+            "format": "codexia-owner-handoff/v2",
             "grantBindingSha256": self.environment["GRANT_BINDING"],
             "envelopeSha256": hashlib.sha256(ciphertext.encode()).hexdigest(),
         }))
@@ -325,85 +322,81 @@ esac
                             '[[ /proc/$$/fd/9 -ef "$HOME/.local/state/codexia-deploy/host.lock" ]]\n')
         observer.chmod(0o700)
         self.environment["FIXTURE_SECRET_SET"] = "b" * 64
-        denied = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        denied = self.run_setup("--converge", "NEW_APPROVED")
         self.assertNotEqual(denied.returncode, 0)
         self.assertIn("Podman credential identities changed after approval", denied.stderr)
-        self.assertFalse((self.state / "owner-setup.age").exists())
+        self.assertFalse((self.state / "owner-setup.grant").exists())
         self.environment["FIXTURE_SECRET_SET"] = "a" * 64
-        allowed = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        allowed = self.run_setup("--converge", "NEW_APPROVED")
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
     def test_initialized_schema_with_matching_intent_can_issue_only_first_grant(self):
         self.private_file(self.state / "owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
-        result = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        result = self.run_setup("--converge", "NEW_APPROVED")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.state / "owner-setup.age").read_text(), "encrypted-fixture")
+        self.assertEqual((self.state / "owner-setup.grant").read_text(), "fixture-grant\n")
         self.assertEqual(self.trace.read_text().splitlines().count("issued"), 1)
         self.assertNotIn("migrated", self.trace.read_text())
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
-        result = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        result = self.run_setup("--converge", "NEW_APPROVED")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.trace.read_text().splitlines().count("issued"), 1)
 
     def test_pending_grant_with_missing_ciphertext_stops_before_setup_start(self):
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
-        result = self.run_setup("--converge", "OBSERVE_ONLY", "age1fixture")
+        result = self.run_setup("--converge", "OBSERVE_ONLY")
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("start", self.trace.read_text())
         self.assertFalse(self.unit.exists())
 
-    def test_issued_grant_exports_only_for_original_recipient_until_approved_reissue(self):
+    def test_issued_grant_exports_only_for_its_binding_until_approved_reissue(self):
         self.private_file(self.state / "owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
-        issued = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        issued = self.run_setup("--converge", "NEW_APPROVED")
         self.assertEqual(issued.returncode, 0, issued.stderr)
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
-        original = self.run_setup("--export-handoff", "age1fixture", BINDING)
+        original = self.run_setup("--export-handoff", BINDING)
         self.assertEqual(original.returncode, 0, original.stderr)
-        self.assertEqual(original.stdout, "encrypted-fixture")
-        changed = self.run_setup("--export-handoff", "age1other", BINDING)
-        self.assertNotEqual(changed.returncode, 0)
-        self.assertEqual(changed.stdout, "")
-        self.assertIn("reviewed recipient", changed.stderr)
-        converged = self.run_setup("--converge", "NEW_APPROVED", "age1other")
+        self.assertEqual(original.stdout, "fixture-grant\n")
+        converged = self.run_setup("--converge", "NEW_APPROVED")
         self.assertNotEqual(converged.returncode, 0)
         self.assertEqual(self.trace.read_text().splitlines().count("issued"), 1)
-        self.assertEqual((self.state / "owner-setup.age").read_text(), original.stdout)
+        self.assertEqual((self.state / "owner-setup.grant").read_text(), original.stdout)
 
         # An older envelope may stay valid for the original Owner. The CLI
-        # exporter refuses it because its recipient has no protected binding.
-        (self.state / "owner-setup.age.receipt.json").unlink()
-        legacy = self.run_setup("--export-handoff", "age1fixture", BINDING)
+        # exporter refuses it because it has no protected receipt.
+        (self.state / "owner-setup.grant.receipt.json").unlink()
+        legacy = self.run_setup("--export-handoff", BINDING)
         self.assertNotEqual(legacy.returncode, 0)
         self.assertEqual(legacy.stdout, "")
         self.assertIn("independently approving reissue", legacy.stderr)
 
         replacement_binding = "c" * 64
         self.environment["GRANT_BINDING"] = replacement_binding
-        replacement = self.run_setup("--replace-explicitly-approved", OWNER, "age1other")
+        replacement = self.run_setup("--replace-explicitly-approved", OWNER)
         self.assertEqual(replacement.returncode, 0, replacement.stderr)
-        stale = self.run_setup("--export-handoff", "age1other", BINDING)
+        stale = self.run_setup("--export-handoff", BINDING)
         self.assertNotEqual(stale.returncode, 0)
         self.assertEqual(stale.stdout, "")
-        current = self.run_setup("--export-handoff", "age1other", replacement_binding)
+        current = self.run_setup("--export-handoff", replacement_binding)
         self.assertEqual(current.returncode, 0, current.stderr)
-        self.assertEqual(current.stdout, "encrypted-other-fixture")
+        self.assertEqual(current.stdout, "replacement-grant\n")
 
     def test_interrupted_replacement_with_ciphertext_but_no_new_receipt_cannot_export(self):
         self.private_file(self.state / "owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
-        issued = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        issued = self.run_setup("--converge", "NEW_APPROVED")
         self.assertEqual(issued.returncode, 0, issued.stderr)
-        receipt = self.state / "owner-setup.age.receipt.json"
+        receipt = self.state / "owner-setup.grant.receipt.json"
         original_receipt = receipt.read_bytes()
         self.executable("mv", '#!/usr/bin/env bash\n'
-                        'if [[ "${*: -1}" == */owner-setup.age.receipt.json ]]; then exit 1; fi\n'
+                        'if [[ "${*: -1}" == */owner-setup.grant.receipt.json ]]; then exit 1; fi\n'
                         f'exec {shutil.which("mv")!r} "$@"\n')
         self.environment["GRANT_BINDING"] = "c" * 64
-        replacement = self.run_setup("--replace-explicitly-approved", OWNER, "age1other")
+        replacement = self.run_setup("--replace-explicitly-approved", OWNER)
         self.assertNotEqual(replacement.returncode, 0)
-        self.assertTrue((self.state / "owner-setup.age.pending").exists())
-        self.assertEqual((self.state / "owner-setup.age").read_text(), "encrypted-other-fixture")
+        self.assertTrue((self.state / "owner-setup.grant.pending").exists())
+        self.assertEqual((self.state / "owner-setup.grant").read_text(), "replacement-grant\n")
         self.assertEqual(receipt.read_bytes(), original_receipt)
-        delivery = self.run_setup("--export-handoff", "age1other", self.environment["GRANT_BINDING"])
+        delivery = self.run_setup("--export-handoff", self.environment["GRANT_BINDING"])
         self.assertNotEqual(delivery.returncode, 0)
         self.assertEqual(delivery.stdout, "")
 
@@ -416,7 +409,7 @@ esac
             "pendingHandoff": False, "encryptedHandoffPresent": True, "settingsSha256": None,
         }
         self.environment["CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT"] = json.dumps(expected)
-        result = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        result = self.run_setup("--converge", "NEW_APPROVED")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checkpoint changed", result.stderr)
         self.assertFalse(self.unit.exists())
@@ -424,7 +417,7 @@ esac
 
         expected["grantBindingSha256"] = "b" * 64
         self.environment["CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT"] = json.dumps(expected)
-        result = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        result = self.run_setup("--converge", "NEW_APPROVED")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("sudo -n /usr/local/sbin/codexia-api-gate open", self.trace.read_text())
 
@@ -451,7 +444,7 @@ esac
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
         self.bound_handoff()
         self.environment["PROBE_STATUS"] = "1"
-        result = self.run_setup("--converge", "OBSERVE_ONLY", "age1fixture")
+        result = self.run_setup("--converge", "OBSERVE_ONLY")
         self.assertNotEqual(result.returncode, 0)
         commands = self.trace.read_text().splitlines()
         self.assertLess(commands.index("--user start codexia-api.service"), commands.index("probe"))
@@ -468,34 +461,34 @@ esac
         })
         self.private_file(self.runtime, self.runtime.read_text() + "CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios\n")
         self.bound_handoff()
-        result = self.run_setup("--converge", "OBSERVE_ONLY", "age1fixture")
+        result = self.run_setup("--converge", "OBSERVE_ONLY")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("iOS client differs from the certified deployment", result.stderr)
         self.assertFalse(self.trace.exists())
         self.private_file(self.runtime, self.runtime.read_text().replace(
             "CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios\n",
             "CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-ios\n"))
-        result = self.run_setup("--converge", "OBSERVE_ONLY", "age1fixture")
+        result = self.run_setup("--converge", "OBSERVE_ONLY")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_expired_grant_and_interrupted_reissue_stop_even_with_an_envelope(self):
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
         self.bound_handoff()
         self.environment["GRANT_LIVE"] = "f"
-        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED", "age1fixture").returncode, 0)
+        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED").returncode, 0)
         self.environment["GRANT_LIVE"] = "t"
-        self.private_file(self.state / "owner-setup.age.pending", "handoff-in-progress")
-        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED", "age1fixture").returncode, 0)
+        self.private_file(self.state / "owner-setup.grant.pending", "handoff-in-progress")
+        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED").returncode, 0)
         self.assertNotIn("start", self.trace.read_text())
 
     def test_marker_loss_resumes_only_against_the_bound_fresh_database(self):
         (self.state / "owner-setup.installation").unlink()
         intent = self.state / "owner-setup.intent"
         self.private_file(intent, f"yohn-jp/codexia:401:502:123:999:{IMAGE}\n")
-        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED", "age1fixture").returncode, 0)
+        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED").returncode, 0)
         self.assertNotIn("issued", self.trace.read_text())
         self.private_file(intent, f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
-        result = self.run_setup("--converge", "NEW_APPROVED", "age1fixture")
+        result = self.run_setup("--converge", "NEW_APPROVED")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.state / "owner-setup.installation").read_text(), "123\n")
         self.assertIn("issued", self.trace.read_text())

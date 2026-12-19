@@ -76,10 +76,10 @@ class OwnerHandoffTests(unittest.TestCase):
         self.home = Path(temporary.name)
         self.state = self.home / ".local/state/codexia-deploy"
         self.state.mkdir(mode=0o700, parents=True)
-        self.handoff = self.state / "owner-setup.age"
+        self.handoff = self.state / "owner-setup.grant"
         self.handoff.write_bytes(b"encrypted envelope")
         self.handoff.chmod(0o600)
-        self.receipt = self.state / "owner-setup.age.receipt.json"
+        self.receipt = self.state / "owner-setup.grant.receipt.json"
         self.receipt.write_text(json.dumps({
             "format": "codexia-owner-handoff/v1",
             "recipient": self.recipient,
@@ -103,7 +103,7 @@ class OwnerHandoffTests(unittest.TestCase):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with self.assertRaises(BlockingIOError):
                 self.read_handoff()
-        for name in ("owner-setup.age.pending", "owner-setup.promoted"):
+        for name in ("owner-setup.grant.pending", "owner-setup.promoted"):
             marker = self.state / name
             marker.symlink_to(self.state / "missing")
             with self.assertRaises(ValueError):
@@ -383,7 +383,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             self.assertEqual(result["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
             self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True, writer={"authMode": "legacy"}))
-            handoff = directory / "owner-setup.age"
+            handoff = directory / "owner-setup.grant"
             handoff.write_text("fixture-ciphertext")
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True))
             handoff.unlink()
@@ -500,7 +500,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             before_grant = observe_owner(no_grant)
             self.assertEqual(before_grant["authState"], "pending")
             self.assertTrue(before_grant["ownerSetupCheckpoint"]["setupMarkerPresent"])
-            envelope = directory / "owner-setup.age"
+            envelope = directory / "owner-setup.grant"
             envelope.write_text("fixture-ciphertext")
             envelope.chmod(0o600)
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
@@ -510,7 +510,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                 "setupMarkerPresent": True, "grantBindingSha256": "b" * 64,
                 "pendingHandoff": False, "encryptedHandoffPresent": True,
             })
-            (directory / "owner-setup.age.pending").write_text("handoff-in-progress\n")
+            (directory / "owner-setup.grant.pending").write_text("handoff-in-progress\n")
             interrupted = observe_owner(issued)
             self.assertEqual(interrupted["authState"], "recovery")
             self.assertTrue(interrupted["ownerSetupCheckpoint"]["pendingHandoff"])

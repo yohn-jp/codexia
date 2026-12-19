@@ -14,7 +14,8 @@ Secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET
 Secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET
 EnvironmentFile={{ home }}/.config/codexia-auth/runtime.env
 Environment=CODEXIA_AUTH_MODE=setup-only
-Environment=CODEXIA_OWNER_SETUP_PUBLICATION_PEERS={{ owner_setup_publication_peers }}
+Environment=CODEXIA_OWNER_SETUP_ACCESS_TEAM={{ codexia_owner_setup_access_team }}
+Environment=CODEXIA_OWNER_SETUP_ACCESS_AUD={{ codexia_owner_setup_access_aud }}
 Environment=HOST=0.0.0.0
 Environment=PORT=3000
 ReadOnly=true

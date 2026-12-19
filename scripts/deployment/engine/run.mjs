@@ -29,7 +29,8 @@ const secretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-pa
 export const PHASE_CHANGES = Object.freeze({
   'host-config': { state: ['M', 'H', 'D', 'A'], binding: ['databaseSha256', 'authSha256', 'infrastructureSha256'] },
   cloudflare: { state: [], binding: ['infrastructureSha256', 'ingressSha256'] },
-  frontend: { state: ['F'], binding: ['frontendSha256'] },
+  // The Worker route declaration after the first upload moves the observed ingress digest; it belongs to this phase.
+  frontend: { state: ['F'], binding: ['frontendSha256', 'ingressSha256'] },
   // The existing owner-setup operation issues the first-owner grant and opens the setup-only Backend; nothing else may move.
   'owner-setup': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
   // Owner activation preparation closes the setup-only writer and fixes the owner subject: A unprepared → ready, B setup → absent.
@@ -336,20 +337,18 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         apply: transaction('owner-setup', ({ lock, fresh }) =>
           withPrivateDirectory('codexia-owner-setup-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
-            assert.match(
-              request.ownerSetup?.ageRecipient ?? '',
-              /^age1[0-9a-z]+$/u,
-              'The Owner handoff recipient (age public key) is required',
-            );
             // Same inputs as the protected Actions `owner-setup` operation: exact-plan checkpoint, secret identities and the certified
-            // iOS owner client contract. Only the encrypted handoff for the named recipient is produced; the grant never reaches Ansible.
+            // iOS owner client contract. The grant goes only to an owner-only file on the VM; it never reaches Ansible's output.
             fs.writeFileSync(
               extraVarsFile,
               JSON.stringify({
                 codexia_owner_setup_operation: 'owner-setup',
                 codexia_owner_setup_approved: true,
                 codexia_owner_setup_edge_approved: true,
-                codexia_owner_setup_age_recipient: request.ownerSetup.ageRecipient,
+                // The setup API proves each request passed this Access application (signed assertion, no IP trust).
+                // UNFINISHED: team/AUD must be supplied from the approved State outputs (`access_aud.product`) and the selected team.
+                codexia_owner_setup_access_team: request.ownerSetup?.accessTeam,
+                codexia_owner_setup_access_aud: request.ownerSetup?.accessAudience,
                 codexia_auth_bootstrap_image: admitted.certificate.image,
                 codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
                 codexia_expected_owner_setup_checkpoint: {

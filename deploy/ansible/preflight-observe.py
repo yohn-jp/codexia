@@ -205,8 +205,8 @@ def require_fields(value, fields):
                 for key, pattern in fields.items()))
 
 
-def read_owner_handoff(home, lock_fd, recipient, grant_binding):
-    """Read only the encrypted owner handoff under the inherited host lock."""
+def read_owner_handoff(home, lock_fd, grant_binding):
+    """Read only the owner grant handoff under the inherited host lock."""
     current_uid = os.getuid()
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     with ExitStack() as descriptors:
@@ -229,7 +229,7 @@ def read_owner_handoff(home, lock_fd, recipient, grant_binding):
                 os.path.samestat(lock, os.stat("host.lock", dir_fd=state_fd, follow_symlinks=False)))
         if not engine_holds_lock(Path.home() / ".local/state/codexia-deploy/host.lock"):
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        for marker in ("owner-setup.age.pending", "owner-setup.promoted", "deployed-release.json",
+        for marker in ("owner-setup.grant.pending", "owner-setup.promoted", "deployed-release.json",
                        "deploy-transaction.json", "cutover-transaction.json"):
             try:
                 os.stat(marker, dir_fd=state_fd, follow_symlinks=False)
@@ -247,14 +247,14 @@ def read_owner_handoff(home, lock_fd, recipient, grant_binding):
                     os.path.samestat(info, current))
             return content
 
-        receipt = json.loads(protected_bytes("owner-setup.age.receipt.json", 4096),
+        receipt = json.loads(protected_bytes("owner-setup.grant.receipt.json", 4096),
                              object_pairs_hook=no_duplicate_keys)
         require_fields(receipt, {
-            "format": r"codexia-owner-handoff/v1", "recipient": r"age1[0-9a-z]+",
+            "format": r"codexia-owner-handoff/v2",
             "grantBindingSha256": RAW_HASH, "envelopeSha256": RAW_HASH,
         })
-        require(receipt["recipient"] == recipient and receipt["grantBindingSha256"] == grant_binding)
-        ciphertext = protected_bytes("owner-setup.age", 16 * 1024)
+        require(receipt["grantBindingSha256"] == grant_binding)
+        ciphertext = protected_bytes("owner-setup.grant", 16 * 1024)
         require(hashlib.sha256(ciphertext).hexdigest() == receipt["envelopeSha256"])
         return ciphertext
 
@@ -548,7 +548,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
                   "authState": "absent"}
         if (resume_clean and writer is None and not containers.get("codexia-api")
                 and all(metadata(state_dir / name) is None for name in (
-                    "owner-setup.installation", "owner-setup.promoted", "owner-setup.age", "owner-setup.age.pending"))):
+                    "owner-setup.installation", "owner-setup.promoted", "owner-setup.grant", "owner-setup.grant.pending"))):
             intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
             if intent is not None:
                 result["bootstrapIntent"] = intent
@@ -561,7 +561,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         result["authState"] = "legacy" if writer and writer.get("authMode") == "legacy" else "absent"
         if (resume_clean and writer is None and not containers.get("codexia-api")
                 and all(metadata(state_dir / name) is None for name in (
-                    "owner-setup.installation", "owner-setup.promoted", "owner-setup.age", "owner-setup.age.pending"))):
+                    "owner-setup.installation", "owner-setup.promoted", "owner-setup.grant", "owner-setup.grant.pending"))):
             intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
             if intent is not None:
                 result["bootstrapIntent"] = intent
@@ -584,8 +584,8 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     # intent and the clean setup slot are both positively observed under lock.
     if (namespace.get("empty") is True and resume_clean and writer is None and
             all(metadata(state_dir / name) is None for name in (
-                "owner-setup.installation", "owner-setup.promoted", "owner-setup.age",
-                "owner-setup.age.pending"))):
+                "owner-setup.installation", "owner-setup.promoted", "owner-setup.grant",
+                "owner-setup.grant.pending"))):
         intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
         if intent is not None:
             result.update({"authState": "absent", "emptyAuthSchema": True,
@@ -658,10 +658,10 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         require(has_marker and stat.S_IMODE(promotion_info.st_mode) == 0o600)
         promotion = private_text(promotion_marker)
         require(promotion == "activation-ready\n")
-    handoff = metadata(state_dir / "owner-setup.age")
+    handoff = metadata(state_dir / "owner-setup.grant")
     has_envelope = bool(handoff and stat.S_ISREG(handoff.st_mode) and handoff.st_uid == os.getuid()
                         and stat.S_IMODE(handoff.st_mode) == 0o600 and handoff.st_size > 0)
-    pending_handoff = metadata(state_dir / "owner-setup.age.pending") is not None
+    pending_handoff = metadata(state_dir / "owner-setup.grant.pending") is not None
     result["ownerSetupCheckpoint"] = {
         "setupMarkerPresent": has_marker, "grantBindingSha256": grant_binding,
         "pendingHandoff": pending_handoff, "encryptedHandoffPresent": has_envelope,
@@ -898,10 +898,10 @@ def observe():
 if __name__ == "__main__":
     try:
         if sys.argv[1:2] in (["check-owner-handoff"], ["export-owner-handoff"]):
-            require(len(sys.argv) == 5 and sys.argv[2] == "9")
+            require(len(sys.argv) == 4 and sys.argv[2] == "9")
             account = pwd.getpwnam("codexia")
             require(account.pw_uid == os.getuid() and account.pw_uid > 0 and account.pw_dir == "/home/codexia")
-            ciphertext = read_owner_handoff(Path(account.pw_dir), 9, sys.argv[3], sys.argv[4])
+            ciphertext = read_owner_handoff(Path(account.pw_dir), 9, sys.argv[3])
             if sys.argv[1] == "export-owner-handoff":
                 sys.stdout.buffer.write(ciphertext)
             sys.exit(0)

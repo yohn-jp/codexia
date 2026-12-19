@@ -161,11 +161,6 @@ def prepare(env: dict[str, str]) -> dict[str, str]:
             "codexia_oauth_introspection_client_id": profile["introspectionClientId"],
             "codexia_oauth_owner_client_ids": profile["iosClientId"],
         })
-    if operation == "owner-setup":
-        recipient = required(env, "CODEXIA_OWNER_SETUP_AGE_RECIPIENT")
-        if not re.fullmatch(r"age1[0-9a-z]+", recipient):
-            raise InvalidBootstrapInput("Invalid owner handoff recipient")
-        vars_["codexia_owner_setup_age_recipient"] = recipient
     if operation in ("owner-setup", "prepare-activation"):
         vars_["codexia_owner_setup_approved"] = True
         vars_["codexia_owner_setup_edge_approved"] = operation == "owner-setup"

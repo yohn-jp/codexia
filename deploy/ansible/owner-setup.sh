@@ -23,11 +23,11 @@ state_dir="$HOME/.local/state/codexia-deploy"
 unit_dir="$HOME/.config/containers/systemd"
 unit="$unit_dir/codexia-api.container"
 setup_unit="$config_dir/owner-setup.container"
-handoff="$state_dir/owner-setup.age"
-handoff_receipt="$state_dir/owner-setup.age.receipt.json"
+handoff="$state_dir/owner-setup.grant"
+handoff_receipt="$state_dir/owner-setup.grant.receipt.json"
 marker="$state_dir/owner-setup.installation"
 intent="$state_dir/owner-setup.intent"
-pending_handoff="$state_dir/owner-setup.age.pending"
+pending_handoff="$state_dir/owner-setup.grant.pending"
 promoted="$state_dir/owner-setup.promoted"
 runtime="$config_dir/runtime.env"
 
@@ -219,16 +219,15 @@ write_marker() {
   sync -f -- "$state_dir"
 }
 
-encrypt_grant() {
-  local recipient="$1"
-  shift
-  [[ "$recipient" =~ ^age1[0-9a-z]+$ ]] || die 'Owner setup requires a reviewed age recipient'
+# The grant is the operator's own one-time key. It is stored only in this owner-only file (never in a log or an argument) until the
+# operator's console shows it once; the deployment operator and the Owner are the same person.
+store_grant() {
   local encrypted grant_binding envelope_hash receipt
   write_marker "$pending_handoff" 'handoff-in-progress'
   encrypted="$(mktemp "$state_dir/.owner-setup.XXXXXX")"
   if ! (
     set -o pipefail
-    run_image "$operator_script" "$@" | age --encrypt --recipient "$recipient" >"$encrypted"
+    run_image "$operator_script" "$@" >"$encrypted"
   ); then
     rm -f -- "$encrypted"
     die 'Owner grant could not be handed off. Inspect its state before independently approving reissue'
@@ -240,8 +239,8 @@ encrypt_grant() {
     rm -f -- "$encrypted"
     die 'Owner grant receipt could not be established. Inspect the grant before independently approving reissue'
   fi
-  receipt="$(jq -cn --arg recipient "$recipient" --arg grant "$grant_binding" --arg envelope "$envelope_hash" '{
-    format: "codexia-owner-handoff/v1", recipient: $recipient,
+  receipt="$(jq -cn --arg grant "$grant_binding" --arg envelope "$envelope_hash" '{
+    format: "codexia-owner-handoff/v2",
     grantBindingSha256: $grant, envelopeSha256: $envelope
   }')"
   mv -fT -- "$encrypted" "$handoff"
@@ -275,7 +274,7 @@ case "$operation" in
     fi
     ;;
   --converge)
-    [[ $# == 4 && ( "$3" == NEW_APPROVED || "$3" == OBSERVE_ONLY ) ]] && ! present "$promoted" ||
+    [[ $# == 3 && ( "$3" == NEW_APPROVED || "$3" == OBSERVE_ONLY ) ]] && ! present "$promoted" ||
       die 'Owner setup convergence requires an approved fresh or existing setup installation'
     assert_approved_checkpoint
     assert_setup_unit_or_clean
@@ -293,15 +292,15 @@ case "$operation" in
           die 'The current database has no issued setup grant'
         assert_intent
         if ! present "$marker"; then write_marker "$marker" "${database%%:*}"; fi
-        encrypt_grant "$4" --issue-new-approved
+        store_grant --issue-new-approved
         ;;
       SETUP_PENDING)
         assert_installation
         grant="$(live_grant_binding)"
         [[ "$grant" =~ ^[a-f0-9]{64}$ ]] ||
           die 'Existing owner grant is expired or unavailable. Inspect before independently approving reissue'
-        "$HOME/.local/bin/codexia-preflight-observe" check-owner-handoff 9 "$4" "$grant" ||
-          die 'Existing owner grant handoff does not match the grant and reviewed recipient. Inspect before independently approving reissue'
+        "$HOME/.local/bin/codexia-preflight-observe" check-owner-handoff 9 "$grant" ||
+          die 'Existing owner grant handoff does not match the grant. Inspect before independently approving reissue'
         ;;
       OWNER_ENROLLED) die 'The owner is already enrolled. Run activation preparation' ;;
       *) die 'Owner setup returned an unrecognized state' ;;
@@ -324,20 +323,20 @@ case "$operation" in
       die 'The setup-only API is not ready at its host loopback endpoint'
     }
     open_publication_gate
-    printf '%s\n' 'Setup-only API is published through the verified gate. Check the approved browser origin before delivering the encrypted grant.'
+    printf '%s\n' 'Setup-only API is published through the verified gate. Check the approved browser origin before showing the grant.'
     ;;
   --export-handoff)
-    [[ $# == 4 && "$3" =~ ^age1[0-9a-z]+$ && "$4" =~ ^[a-f0-9]{64}$ ]] &&
-      ! present "$promoted" || die 'The setup handoff requires its reviewed recipient and live grant binding'
+    [[ $# == 3 && "$3" =~ ^[a-f0-9]{64}$ ]] &&
+      ! present "$promoted" || die 'The setup handoff requires the live grant binding'
     assert_installation
     assert_setup_unit_or_clean
     verify_setup_api --pending || die 'The setup API did not prove readiness and required business-route denial'
     assert_management_connector_ready
     [[ "$(gate_control status)" == open ]] || die 'The setup API is not published through the product gate'
     grant="$(live_grant_binding)"
-    [[ "$grant" == "$4" ]] || die 'The outstanding Owner grant no longer matches the reviewed binding'
-    "$HOME/.local/bin/codexia-preflight-observe" export-owner-handoff 9 "$3" "$grant" ||
-      die 'Existing owner grant handoff does not match the grant and reviewed recipient. Inspect before independently approving reissue'
+    [[ "$grant" == "$3" ]] || die 'The outstanding Owner grant no longer matches the reviewed binding'
+    "$HOME/.local/bin/codexia-preflight-observe" export-owner-handoff 9 "$grant" ||
+      die 'Existing owner grant handoff does not match the grant. Inspect before independently approving reissue'
     ;;
   --inspect)
     [[ $# == 2 ]] && ! present "$promoted" || die 'The setup operation is closed'
@@ -345,12 +344,12 @@ case "$operation" in
     run_image "$operator_script" --describe
     ;;
   --replace-explicitly-approved)
-    [[ $# == 4 && "$3" =~ ^[a-f0-9-]{36}$ ]] && ! present "$promoted" ||
+    [[ $# == 3 && "$3" =~ ^[a-f0-9-]{36}$ ]] && ! present "$promoted" ||
       die 'Explicit replacement requires the previous grant ID'
     assert_installation
     assert_setup_unit_or_clean
-    encrypt_grant "$4" --replace-explicitly-approved "$3"
-    printf '%s\n' 'The selected grant was replaced. Hand off the newly encrypted grant.'
+    store_grant --replace-explicitly-approved "$3"
+    printf '%s\n' 'The selected grant was replaced. Show the newly issued grant.'
     ;;
   --prepare-activation)
     [[ $# == 2 ]] || die 'Activation preparation requires the reviewed Full image'

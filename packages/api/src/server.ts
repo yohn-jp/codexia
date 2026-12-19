@@ -681,10 +681,10 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
   }
   const configuredAuthMode = readCodexiaEnvironment('AUTH_MODE');
   if (configuredAuthMode === 'setup-only') {
-    const { createOwnerSetupApp, readOwnerSetupConfig } = await import('./owner-setup.js');
-    const { config, publicationPeers } = readOwnerSetupConfig();
-    if (publicationPeers.length !== 2) throw new Error('Setup publication requires both reviewed rootless network gateway addresses');
-    const app = createOwnerSetupApp(config, publicationPeers);
+    const { createAccessVerifier, createOwnerSetupApp, readOwnerSetupConfig } = await import('./owner-setup.js');
+    const { config, access } = readOwnerSetupConfig();
+    if (!access) throw new Error('Setup publication requires the Cloudflare Access team and AUD');
+    const app = createOwnerSetupApp(config, createAccessVerifier(access));
     try {
       await app.verifySchema();
       await app.listen({ host: process.env.HOST ?? '127.0.0.1', port: parsePositivePort(process.env.PORT) });

@@ -14,7 +14,6 @@ import {
   describeState,
   describeWindow,
 } from './operator-text.mjs';
-import { verifyOwnerRecipient } from './owner-recipient.mjs';
 import { reportChecks } from './presentation.mjs';
 import { runTask, showLines, showNote } from './ui-helpers.mjs';
 
@@ -223,7 +222,7 @@ function windowFor(route, deps, { persist }) {
   return issued;
 }
 
-function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags, ownerRecipient }) {
+function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags }) {
   const shape = ROUTES[shapeKey(plan)];
   const host = observed.host;
   // A held writer is deliberately stopped. The reviewed plan already bound
@@ -256,7 +255,6 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
     },
     changes: shape.changes,
     approvals: [],
-    ...(shape.bootstrapMode === 'owner-setup' ? { ownerSetup: { ageRecipient: ownerRecipient } } : {}),
     previousRelease: installed?.image ?? null,
     stateDirectory: deps.stateDirectory,
   };
@@ -743,22 +741,7 @@ export async function runLocalBootstrap({ command, deps }) {
           ui.notice('SKIPPED  基盤設定は観測済み。Cloudflare と connector の確認から再開します');
         } else {
           const gate = shape.gate ?? planRoute.toLowerCase();
-          const ownerRecipient =
-            shape.bootstrapMode === 'owner-setup' ? (deps.ownerAgeRecipient ?? (await deps.inputOwnerRecipient?.())) : null;
-          if (shape.bootstrapMode === 'owner-setup') {
-            // The same canonical validation as the prompt: a flag value or a pasted key is verified before anything is approved or issued.
-            const problem = ownerRecipient
-              ? await verifyOwnerRecipient(ownerRecipient)
-              : 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定です';
-            if (problem)
-              throw new NeedsAction(
-                'OWNER_RECIPIENT',
-                problem,
-                '--owner-age-recipient age1…（Owner が age-keygen で作った公開鍵）を確認して再実行',
-              );
-          }
-          // The one confirmed recipient is both what the operator approves and what the engine is given.
-          const binding = ownerRecipient ? { plan: stablePlanDigest(plan), ownerRecipient } : stablePlanDigest(plan);
+          const binding = stablePlanDigest(plan);
           const approved = await ui.approve({
             id: gate,
             title: shape.label,
@@ -766,7 +749,6 @@ export async function runLocalBootstrap({ command, deps }) {
             question: `${shape.label}を実行してよいですか？`,
             details: [
               ...detail,
-              ...(ownerRecipient ? [`grant受取人（age公開鍵）: ${ownerRecipient}`] : []),
               ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : []),
             ],
           });
@@ -789,7 +771,6 @@ export async function runLocalBootstrap({ command, deps }) {
             window,
             deps,
             flags: activationFlags(planRoute),
-            ownerRecipient,
           });
           const deploy = () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
           let result;
@@ -833,19 +814,19 @@ export async function runLocalBootstrap({ command, deps }) {
           });
         }
         if (shape.bootstrapMode === 'owner-setup') {
-          const handoff = path.join(deps.stateDirectory, 'owner-setup.age');
+          const handoff = path.join(deps.stateDirectory, 'owner-setup.grant');
           const origin = observed.edge?.origin ?? deps.summaryFacts?.().origin ?? '<公開 origin>';
           outcome = 'AWAITING_OWNER';
           (ui.success ?? ui.notice)('Owner への引渡しを確認しました。Owner 本人の登録待ちです');
           showNote(ui, 'Owner 登録の手順', [
-            `1. 暗号化ファイル（受取人の公開鍵で暗号化済み。平文は存在しない）: ${handoff}`,
-            '   所有者はサービスアカウント codexia（権限 0600）。受取人へは次のように渡します:',
-            `   sudo -u codexia cat ${handoff} > owner-setup.age   （受取人へ安全な経路で渡す）`,
-            '2. 受取人は自分の端末で、自分の秘密鍵を使って復号します（秘密鍵をこの VM・チャット・ログに置かない）:',
-            '   age -d -i <受取人の秘密鍵ファイル> owner-setup.age',
-            `3. 復号した登録情報で、次の URL を開き Passkey の本人登録を完了します: ${origin}/console/setup`,
-            `4. 登録が完了したら、同じ設定で再開します: ${resumeOf(deps)}`,
+            `1. 下に表示される登録キーを、次の URL に貼り付けて、Passkey の本人登録を完了します: ${origin}/console/setup`,
+            '   登録キーは、1 回限りで、発行から 24 時間有効です。ログと診断には残しません。',
+            `2. 登録が完了したら、同じ設定で再開します: ${resumeOf(deps)}`,
           ]);
+          // Shown straight on the controlling terminal: never through the UI log, the diagnostics or the process environment.
+          const key = fs.readFileSync(handoff, 'utf8').trim();
+          if (!/^\S{32,512}$/u.test(key)) throw new NeedsAction('OWNER_GRANT', '登録キーを取得できませんでした', `再発行して再開: ${resumeOf(deps)}`);
+          deps.revealSecret('登録キー（Owner Setup Grant）', key);
         }
         if (shape.bootstrapMode === 'prepare-activation') {
           ui.notice('Owner有効化の準備完了。登録済みOwnerとOAuth clientを検証し、登録専用Backendを停止しました');

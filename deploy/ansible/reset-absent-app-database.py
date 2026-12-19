@@ -18,7 +18,7 @@ def full_image_pattern():
 
 STATE_FILES = (
     "deployed-release.json", "owner-setup.intent", "owner-setup.installation",
-    "owner-setup.promoted", "owner-setup.age", "owner-setup.age.pending",
+    "owner-setup.promoted", "owner-setup.grant", "owner-setup.grant.pending",
 )
 AUTH_FILES = ("runtime.env", "owner-setup.env", "owner-setup.container")
 PENDING = ("deploy-transaction.json", "deploy-transaction.json.tmp",

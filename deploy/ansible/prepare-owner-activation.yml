@@ -7,7 +7,7 @@
   vars:
     owner_setup_home: "{{ codexia_service_home }}"
     owner_setup_operations:
-      owner-setup: ['--converge', "{{ codexia_auth_bootstrap_image }}", 'NEW_APPROVED', "{{ codexia_owner_setup_age_recipient | default('') }}"]
+      owner-setup: ['--converge', "{{ codexia_auth_bootstrap_image }}", 'NEW_APPROVED']
       prepare-activation: ['--prepare-activation', "{{ codexia_auth_bootstrap_image }}"]
   tasks:
     - name: Require a single pinned host and separately approved owner operation
@@ -26,7 +26,6 @@
           - codexia_expected_owner_setup_checkpoint is mapping
           - codexia_expected_owner_secret_set_sha256 is match('^[a-f0-9]{64}$')
           - codexia_owner_setup_operation != 'owner-setup' or codexia_owner_setup_edge_approved | default(false) is sameas true
-          - codexia_owner_setup_operation != 'owner-setup' or codexia_owner_setup_age_recipient is match('^age1[0-9a-z]+$')
         fail_msg: Owner handoff requires the pinned rootless account, certified Full image and protected enrollment approval.
 
     - name: Stage the read-only observer for the locked owner operation

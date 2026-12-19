@@ -43,7 +43,6 @@ import {
   serviceIdentity,
 } from './environment.mjs';
 import { createLifecycle } from './lifecycle.mjs';
-import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
@@ -60,7 +59,6 @@ const optionSpec = {
   'release-tag': { type: 'string' },
   'prior-release-dir': { type: 'string' },
   'prior-release-tag': { type: 'string' },
-  'owner-age-recipient': { type: 'string' },
   repository: { type: 'string' },
   'repository-id': { type: 'string' },
   'owner-id': { type: 'string' },
@@ -97,7 +95,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプシ�
 設定: --public-origin <FQDN または https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
-R5のOwner登録開始: 対話でage公開鍵を入力、または --owner-age-recipient <age公開鍵> を指定
+R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
@@ -1007,41 +1005,15 @@ export async function buildDeps(
     get priorBackend() {
       return state.prior;
     },
-    ownerAgeRecipient: values['owner-age-recipient']?.trim(),
-    // The Owner's age public key: what the Owner Setup Grant is encrypted to. Checked (Bech32 checksum, length, encryptability)
-    // before any side effect; a secret key or a mistyped key is refused with the reason and asked again.
-    checkOwnerRecipient: value => verifyOwnerRecipient(value),
-    inputOwnerRecipient: nonInteractive
-      ? undefined
-      : async () => {
-          showNote(ui, 'Owner の age 公開鍵', [
-            '用途: Owner Setup Grant を、その Owner だけが復号できるように暗号化する宛先です',
-            '作り方: Owner が自分の端末で `age-keygen` を実行し、表示される公開鍵（age1…）だけをここに渡します',
-            '秘密鍵（AGE-SECRET-KEY-…）は入力しないでください。入力されても拒否し、使いません',
-          ]);
-          for (let attempt = 0; attempt < 3; attempt += 1) {
-            const value = (
-              await inputSetting('owner-age-recipient', {
-                message: 'Owner の age 公開鍵',
-                purpose: 'Owner Setup Grant の暗号化先（Owner だけが復号できる）',
-                example: 'age1…（62 文字）',
-                format: 'age1 で始まる公開鍵のみ。秘密鍵 AGE-SECRET-KEY-… は不可',
-                effect: '承認画面にこの公開鍵を表示し、承認後に Grant をこの鍵宛に暗号化します',
-                cancel: 'Ctrl+C で中断（変更なし）。--owner-age-recipient age1… を付けて再実行すれば入力を省略できる',
-                placeholder: 'age1…',
-                validate: ownerRecipientError,
-              })
-            ).trim();
-            const problem = await verifyOwnerRecipient(value);
-            if (!problem) return value;
-            ui.notice(problem);
-          }
-          throw new NeedsAction(
-            'OWNER_RECIPIENT',
-            'Owner の age 公開鍵を確認できませんでした（3 回）',
-            'Owner に `age-keygen` の公開鍵（age1…）を確認し、--owner-age-recipient で渡して再実行',
-          );
-        },
+    // A one-time secret is shown only on the controlling terminal: no UI log, diagnostics or environment ever holds it. Without a
+    // terminal there is nowhere safe to show it, so the stage stops and the grant is reissued on a terminal.
+    revealSecret: (label, value) => {
+      if (!(process.stdout.isTTY || process.stderr.isTTY)) {
+        throw new NeedsAction('NEEDS_TERMINAL', `${label}は端末にだけ表示できます`, '対話端末で再実行（登録キーは再発行されます）');
+      }
+      const out = process.stderr.isTTY ? process.stderr : process.stdout;
+      out.write(`\n  ${label}\n  ${'─'.repeat(40)}\n  ${value}\n  ${'─'.repeat(40)}\n  （この表示は 1 回です。上の URL に、すぐに貼り付けてください）\n\n`);
+    },
     enablePublicProtocol: values['enable-public-protocol'] === true,
     protocol: {
       enabled: () => state.protocolEnabled,

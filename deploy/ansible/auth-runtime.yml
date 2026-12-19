@@ -79,7 +79,6 @@
       - codexia_oauth_mcp_client_ids is not defined
       - codexia_oauth_owner_client_ids.split(',') | length == 1
       - codexia_auth_bootstrap_image is match(codexia_image_pattern)
-      - not (codexia_owner_setup_approved | default(false)) or codexia_owner_setup_age_recipient is match('^age1[0-9a-z]+$')
     fail_msg: Staging owner setup requires approved database initialization or verified Auth continuation, a reviewed immutable Full image and the sole registered iOS client. Issuing the grant and opening setup also require a protected recipient and independent Cloudflare path approval.
 
 - name: Observe completed browser setup before rewriting the protected runtime settings

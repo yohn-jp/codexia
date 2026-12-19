@@ -39,7 +39,6 @@ all:
         # subject. These approvals default to false.
         # codexia_owner_setup_approved: true
         # codexia_owner_setup_edge_approved: true
-        # codexia_owner_setup_age_recipient: age1<reviewed-owner-public-recipient>
         #   - https://codexia.example.invalid/desktop/
         # The internal ID of the owner already enrolled through the browser setup.
         codexia_oauth_owner_subject: enrolled-owner-id

@@ -40,7 +40,7 @@ R4はVM内で承認・観測した配備先identityとexact-source製品契約�
 
 `codexia_owner_setup_edge_approved: true` を設定する前に、`/console/setup`、`/api/auth/codexia/setup/*`、Better Authの登録options/verification経路がAccessに保護されていることを確認する。ブラウザーとTunnelで同じ本番HTTPS OriginとRP IDを使用し、edge rate controlを検証する。APIのhost公開portは公開ゲート背後のloopbackに限定する。静的routeとAPI requestの双方が同じ登録者向けAccess審査を通ることを確認する。通常Full Frontendの `codexia-frontend` から `/console/setup` を提供し、専用setup Workerや別UI routeは作成しない。これらのAnsible変数の設定自体はCloudflare資源を変更しない。
 
-[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, 初回本番導入] に従って新規構築を準備し、owner登録を個別承認する。登録者の独立確認済みage公開鍵を `CODEXIA_OWNER_SETUP_AGE_RECIPIENT` に設定する。Bootstrapはrepository名と不変repository/owner ID、PostgreSQL cluster、論理DB、認定Full imageを照合して初期化意図を記録し、初期アプリschema、制限付きAuth schema、setup設定を準備する。続くowner登録操作で24時間有効な一回限りの登録キーを発行し、setup-only APIを起動する。readinessとAccessの確認後に公開ゲートを開く。管理SSH経路は製品公開から独立して維持する。PostgreSQLには登録キーのdigestのみを保持し、Ansibleへは操作結果だけを渡す。暗号化配送ファイルはホストの `~/.local/state/codexia-deploy/owner-setup.age` にmode `0600` で保存する。
+[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, 初回本番導入] に従って新規構築を準備し、owner登録を個別承認する。登録者の独立確認済みage公開鍵を `CODEXIA_OWNER_SETUP_AGE_RECIPIENT` に設定する。Bootstrapはrepository名と不変repository/owner ID、PostgreSQL cluster、論理DB、認定Full imageを照合して初期化意図を記録し、初期アプリschema、制限付きAuth schema、setup設定を準備する。続くowner登録操作で24時間有効な一回限りの登録キーを発行し、setup-only APIを起動する。readinessとAccessの確認後に公開ゲートを開く。管理SSH経路は製品公開から独立して維持する。PostgreSQLには登録キーのdigestのみを保持し、Ansibleへは操作結果だけを渡す。暗号化配送ファイルはホストの `~/.local/state/codexia-deploy/owner-setup.grant` にmode `0600` で保存する。
 
 保護された運用者経路で当該ファイルを登録者へ引き渡す。登録者は秘密セッションで復号し、記載された `/console/setup` のフォームにキーだけを入力する。引渡し前に業務APIとOAuth経路が拒否されることを確認する。ブラウザーにはowner登録とOAuth client準備の状態を表示する。キーの再利用・失効、既存owner DBの復元、Bootstrap再実行で二人目のownerを作成しない。
 
