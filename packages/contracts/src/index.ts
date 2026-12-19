@@ -364,6 +364,8 @@ export const UI_CONTRIBUTION_CONTEXTS = ['workspace', 'editor', 'reading'] as co
 export interface ModuleAction {
   id: string;
   effect: ModuleEffect;
+  /** Author decision: the host denies and hides this action for `external-agent` callers (e.g. MCP). */
+  authorOnly?: true;
   /** Declared by the owning module; the host records the exact outer action result privately. */
   job?: DomainJobDescriptor;
   inputSchema: ValueSchema;

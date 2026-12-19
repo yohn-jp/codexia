@@ -554,6 +554,7 @@ export class ModuleRuntime {
       }
       const definition = this.sessions.get(id)?.definition;
       for (const action of definition?.actions ?? []) {
+        if (action.authorOnly && host?.caller === 'external-agent') continue;
         const job = copyActionJobDescriptor(action);
         actions.push({
           id: actionIdFor(id, action),
@@ -567,6 +568,7 @@ export class ModuleRuntime {
       if (entry.module !== 'core')
         throw new ModuleRuntimeError('invalid_host_action', 'Host action registry may contain only core-owned actions');
       invalidAction(entry.action);
+      if (entry.action.authorOnly && host?.caller === 'external-agent') continue;
       actions.push({ id: actionIdFor('core', entry.action), module: 'core', effect: entry.action.effect });
     }
     const allowedEffects = host?.allowedEffects;
@@ -736,6 +738,9 @@ export class ModuleRuntime {
         candidate => candidate.id === requestedActionId || actionIdFor(manifest.id, candidate) === requestedActionId,
       );
       if (!action) throw new ModuleRuntimeError('action_not_found', `Action ${manifest.id}.${requestedActionId} is unavailable`);
+      if (action.authorOnly && host.caller === 'external-agent') {
+        throw new ModuleRuntimeError('action_author_only', `Action ${manifest.id}.${requestedActionId} is reserved for the author`);
+      }
       if (host.allowedEffects && !host.allowedEffects.includes(action.effect)) {
         throw new ModuleRuntimeError(
           'action_effect_denied',
@@ -853,6 +858,9 @@ export class ModuleRuntime {
       const action = registrations.find(entry => actionIdFor('core', entry.action) === requestedActionId)?.action;
       if (!action) throw new ModuleRuntimeError('action_not_found', `Core action ${requestedActionId} is unavailable`);
       invalidAction(action);
+      if (action.authorOnly && host.caller === 'external-agent') {
+        throw new ModuleRuntimeError('action_author_only', `Core action ${requestedActionId} is reserved for the author`);
+      }
       if (host.allowedEffects && !host.allowedEffects.includes(action.effect)) {
         throw new ModuleRuntimeError('action_effect_denied', `Core action ${requestedActionId} exceeds the host's allowed effect scope`);
       }
