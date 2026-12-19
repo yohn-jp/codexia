@@ -6,6 +6,7 @@ import { type McpActionClient, McpApiError } from '../api-client.js';
 import { McpWritingContextInputError } from '../context-manifest.js';
 
 const MAX_TOOL_RESULT_BYTES = 8 * 1024 * 1024;
+export const MAX_TOOL_INPUT_BYTES = 1_048_576;
 
 export type JsonRecord = Record<string, unknown>;
 const snapshotIdSchema = z

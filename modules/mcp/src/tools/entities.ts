@@ -3,10 +3,12 @@ import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
 import {
   actionResult,
+  byteLength,
   errorResult,
   guarded,
   invoke,
   isRecord,
+  MAX_TOOL_INPUT_BYTES,
   operationIdSchema,
   requireSameSnapshot,
   scopedClient,
@@ -60,14 +62,15 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
       }),
       outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, id, base_revision, operation_id, patch }) =>
-      invoke(scopedClient(baseClient, project_id), 'story.entities.update', {
+    guarded(async ({ project_id, id, base_revision, operation_id, patch }) => {
+      if (byteLength(patch) > MAX_TOOL_INPUT_BYTES) return errorResult('INVALID_INPUT', 'Entity patch exceeds the 1 MiB MCP limit');
+      return invoke(scopedClient(baseClient, project_id), 'story.entities.update', {
         id,
         patch,
         base_revision,
         operation_id,
-      }),
-    ),
+      });
+    }),
   );
 
   server.registerTool(

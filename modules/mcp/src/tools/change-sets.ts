@@ -10,6 +10,7 @@ import {
   guarded,
   isRecord,
   type JsonRecord,
+  MAX_TOOL_INPUT_BYTES,
   requireSameSnapshot,
   scopedClient,
   structuredRecord,
@@ -273,7 +274,7 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
       outputSchema: changeSetRecordOutputSchema,
     },
     guarded(async ({ project_id, change_set }) => {
-      if (byteLength(change_set) > 1_048_576) {
+      if (byteLength(change_set) > MAX_TOOL_INPUT_BYTES) {
         return errorResult('INVALID_INPUT', 'ChangeSet proposal exceeds the 1 MiB MCP limit');
       }
       if (change_set.status !== 'proposed') {
