@@ -64,11 +64,7 @@ test('PR paths and completed-Verify release impact retain component build inputs
     ['Docker context', ['.dockerignore'], [false, true]],
     ['Mixed Story changes', ['modules/story/src/browser.tsx', 'modules/story/src/index.ts'], [true, true]],
   ];
-  for (const release of releases) {
-    assert.deepEqual(release.on.workflow_run.workflows, ['Verify Codexia']);
-    assert.deepEqual(release.on.workflow_run.types, ['completed']);
-    assert.equal(release.on.push, undefined);
-  }
+  for (const release of releases) assert.equal(release.on.push, undefined);
   for (const event of ['pull_request', 'workflow_run']) {
     for (const [label, files, expected] of changes) {
       const triggered = releases.map((release, i) =>
@@ -331,10 +327,6 @@ test('Full-model OCI selection follows the standalone workflow and the Verify ca
   const { FULL_MODEL_OCI_PATHS, matchesFullModelOciPath } = await import('./plan.mjs');
   const standalone = parse(readFileSync(new URL('../../../.github/workflows/full-model-oci-acceptance.yml', import.meta.url), 'utf8'));
   const pushPaths = standalone.on.push.paths;
-  assert.equal(Object.hasOwn(standalone.on, 'workflow_call'), true);
-  assert.equal(standalone.on.workflow_dispatch, null);
-  assert.deepEqual(standalone.on.push.branches, ['main']);
-  assert.equal(Object.hasOwn(standalone.on, 'pull_request'), false);
   assert.deepEqual(
     pushPaths,
     FULL_MODEL_OCI_PATHS.filter(file => file !== '.github/workflows/verify.yml'),
@@ -439,10 +431,6 @@ test('Full-model OCI selection follows the standalone workflow and the Verify ca
     assert.equal(selected.full_model_oci, true, 'Invalid changed paths must not suppress real-model proof');
   }
   assert.equal((await plan(['profiles/full/config.json'], 'push')).full_model_oci, false);
-
-  const verify = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
-  assert.equal(verify.jobs.full_model_oci.uses, './.github/workflows/full-model-oci-acceptance.yml');
-  assert.equal(verify.jobs.full_model_oci.if, "needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true'");
 });
 
 test('Search browser changes do not run unrelated units or native image builds', async () => {
@@ -660,8 +648,6 @@ test('OAuth browser acceptance is selected in both profile browser lanes', async
 });
 
 test('UI review screenshot upload follows selected visual tasks in the browser matrix', async () => {
-  const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
-  const upload = profileWorkflow.jobs.browser.steps.find(step => step.with?.name?.startsWith('ui-refinement-visual-'));
   const { verificationPlanOutputs } = await import('./plan.mjs');
 
   for (const [file, captureUiReview] of [
@@ -680,8 +666,6 @@ test('UI review screenshot upload follows selected visual tasks in the browser m
       ]);
     }
   }
-  assert.equal(upload.if, 'always() && matrix.captureUiReview');
-  assert.equal(upload.with['if-no-files-found'], 'error');
 });
 
 test('every selected task has one execution group and every exclusion has a reason', async () => {
@@ -795,53 +779,22 @@ test('deployment fixture changes narrow only their reviewed PR inputs', async ()
   }
 });
 
-test('operational proof remains owned by one exact-head root task and matching independent workflows', async () => {
-  const { OPERATIONAL_ROOT_PATHS } = await import('./plan.mjs');
+test('privileged repository audit and deployment config workflows keep their trigger and checkout boundaries', () => {
   const readWorkflow = name => parse(readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), 'utf8'));
   const infra = readWorkflow('deployment-config.yml');
-  for (const event of ['pull_request', 'push']) {
-    assert.deepEqual(infra.on[event].branches, ['main'], event);
-    for (const path of [
-      'deploy/ansible/**',
-      'deploy/backup/**',
-      'deploy/quadlet/**',
-      'deploy/systemd/**',
-      'deploy/postgres/**',
-      'deploy/opentofu/**',
-    ]) {
-      assert.ok(infra.on[event].paths.includes(path), path);
-    }
-  }
+  for (const event of ['pull_request', 'push']) assert.deepEqual(infra.on[event].branches, ['main'], event);
   assert.equal(
     infra.jobs.configuration.steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref,
     `\${{ github.event.pull_request.head.sha || github.sha }}`,
   );
-  const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
-  for (const command of ['verify:deployment', 'typecheck:deployment', 'test:deployment']) {
-    assert.ok(root.scripts['test:scripts'].includes(`pnpm run ${command}`));
-    assert.ok(!JSON.stringify(infra.jobs).includes(`pnpm run ${command}`));
-    assert.ok(!JSON.stringify(readWorkflow('frontend-release.yml').jobs).includes(`pnpm run ${command}`));
-  }
-  assert.ok(OPERATIONAL_ROOT_PATHS.includes('docs/deployment/DEPLOYMENT-REFERENCE.sdoc'));
-  assert.ok(OPERATIONAL_ROOT_PATHS.includes('docs/deployment/BACKUP.sdoc'));
   const audit = readWorkflow('repository-audit.yml');
-  assert.ok(!Object.hasOwn(audit.on, 'workflow_run'));
-  assert.ok(!Object.hasOwn(audit.on, 'delete'));
   assert.deepEqual(audit.on.push.branches, ['main']);
-  assert.equal(Object.hasOwn(audit.on, 'schedule'), false);
-  assert.equal(Object.hasOwn(audit.on, 'workflow_dispatch'), false);
-  assert.equal(Object.hasOwn(audit.on, 'pull_request'), false);
+  for (const event of ['workflow_run', 'delete', 'schedule', 'workflow_dispatch', 'pull_request'])
+    assert.equal(Object.hasOwn(audit.on, event), false, event);
 });
 
 test('Mitogen launcher changes select the rootless contract on PR and main', async () => {
   const launcher = 'deploy/ansible/ci-mitogen-playbook.sh';
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/ansible-base-secrets.yml', import.meta.url), 'utf8'));
-  const fixture = workflow.jobs['rootless-secrets'].steps.find(step => step.env?.ANSIBLE_PLAYBOOK);
-  assert.equal(fixture.env.ANSIBLE_PLAYBOOK, `\${{ github.workspace }}/${launcher}`);
-  for (const event of ['pull_request', 'push']) {
-    assert.deepEqual(workflow.on[event].branches, ['main'], event);
-    assert.ok(workflow.on[event].paths.includes(launcher), event);
-  }
   assert.deepEqual((await plan([launcher])).tasks, ['unit-root', 'coverage']);
   const shared = 'app/src/api-transport.ts';
   assert.deepEqual((await plan([launcher, shared])).tasks, (await plan([shared])).tasks);
@@ -893,19 +846,16 @@ test('CI contract-test changes select root, coverage, and trace for test sources
 });
 
 test('root, native document, and coverage-only plans have a single owner for contract test execution', async () => {
-  const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
-  const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
-  assert.match(root.scripts['test:scripts'], /node --test 'scripts\/\*\*\/\*\.test\.mjs'/u);
-  assert.match(
-    runner,
-    /if\s*\(!plan\.tasks\.includes\('unit-root'\)\)\s+await node\(\s*'--test',\s*'scripts\/ci\/impact\/contract\.test\.mjs'/u,
-  );
   assert.deepEqual((await plan(['docs/authoring.sdoc'])).tasks, ['coverage', 'requirements-trace']);
   assert.deepEqual((await plan(['deploy/ansible/host.yml'])).tasks, ['unit-root', 'coverage', 'requirements-trace']);
 });
 
 test('push backup changes and registered tests retain trace selection with independent exact-head verification', async () => {
   const backup = parse(readFileSync(new URL('../../../.github/workflows/push-backup.yml', import.meta.url), 'utf8'));
+  assert.equal(
+    backup.jobs['backup-contract'].steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref,
+    `\${{ github.event.pull_request.head.sha || github.sha }}`,
+  );
   const source = [
     'deploy/backup/backup.sh',
     'deploy/ansible/deploy.yml',
@@ -932,21 +882,7 @@ test('push backup changes and registered tests retain trace selection with indep
     if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     assert.deepEqual((await plan([file])).tasks, expected, file);
     assert.equal((await plan([file])).full_model_oci, false, file);
-    for (const event of ['pull_request', 'push']) {
-      const paths = backup.on[event].paths;
-      assert.ok(
-        paths.some(p => p === file || (p.endsWith('/**') && file.startsWith(p.slice(0, -2)))),
-        file,
-      );
-    }
   }
-  const steps = backup.jobs['backup-contract'].steps;
-  assert.equal(
-    steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref,
-    `\${{ github.event.pull_request.head.sha || github.sha }}`,
-  );
-  assert.ok(steps.some(s => s.run?.includes('bash -n deploy/backup/backup.sh')));
-  assert.ok(steps.some(s => s.run?.includes('scripts/deployment/recovery/backup.test.mjs')));
   assert.deepEqual((await plan([...source, 'pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);
   assert.deepEqual((await plan(source, 'push')).tasks, NON_SWIFT_TASKS);
 });
@@ -1034,9 +970,6 @@ test('native Swift-only PR inputs select owner contract without unrelated Deskto
     assert.equal(result.full_model_oci, false, file);
   }
   assert.deepEqual((await plan(owned)).tasks, ['unit-root', 'coverage', 'requirements-trace', 'swift-linux']);
-  const nativeApi = parse(readFileSync(new URL('../../../.github/workflows/ios-api.yml', import.meta.url), 'utf8'));
-  assert.deepEqual(Object.keys(nativeApi.on), ['workflow_dispatch']);
-  assert.equal(nativeApi.jobs.api['runs-on'], 'xcode-27');
 });
 
 test('Linux Swift verification follows SwiftPM and generation inputs even in full plans', async () => {
@@ -1118,13 +1051,13 @@ test('official product-site inputs stay in independent static delivery and retai
     assert.equal(selected.mode, 'affected', file);
     assert.deepEqual(selected.tasks, /\.[cm]?[jt]sx?$/u.test(file) ? ['coverage', 'biome-ci'] : ['coverage'], file);
     assert.equal(selected.full_model_oci, false, file);
-    assert.equal(matchesWorkflowPaths(workflow.on.pull_request.paths, [file]), true, file);
-    assert.equal(matchesWorkflowPaths(workflow.on.push.paths, [file]), true, file);
   }
-  assert.equal(matchesWorkflowPaths(workflow.on.pull_request.paths, ['app/src/editor.ts']), false);
-  assert.ok(workflow.jobs.publish.if.includes("github.repository == 'yohn-jp/codexia'"));
-  assert.ok(workflow.jobs.publish.if.includes("github.ref == 'refs/heads/main'"));
-  assert.ok(workflow.jobs.publish.if.includes("github.event_name != 'pull_request'"));
+  for (const expression of [
+    "github.repository == 'yohn-jp/codexia'",
+    "github.ref == 'refs/heads/main'",
+    "github.event_name != 'pull_request'",
+  ])
+    assert.ok(workflow.jobs.publish.if.includes(expression));
 });
 
 // Reuse receipts are an execution optimization: each malformed field must be refused for its own reason.

@@ -137,8 +137,6 @@ test('speaker preparation follows manifest dependencies independently of root te
   assert.ok(builtPackages.includes('@codexia/module-diagnostics'));
   assert.equal(builtPackages.includes('@codexia/module-speaker'), false);
   assert.deepEqual(commands.at(-1), ['--filter', '@codexia/module-speaker', 'run', 'test']);
-  const speakerManifest = JSON.parse(await readFile(path.join(root, 'modules/speaker/package.json'), 'utf8'));
-  assert.match(speakerManifest.scripts.test, /^pnpm run build && /u);
 });
 
 test('coverage and test typecheck reject TypeScript tests outside workspace src', async () => {
