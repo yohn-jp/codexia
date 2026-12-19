@@ -5,7 +5,7 @@ import type { FastifyReply } from 'fastify';
 import type { ContractAdmission } from '../http-contract.js';
 import type { OAuthMcpPrincipal } from '../oauth-mcp.js';
 
-// Contracts between the single admission in server.ts and the handlers it dispatches to.
+// Contracts between request admission and the handlers it dispatches to.
 
 export type AdmissionPolicy = 'public' | 'api' | 'persistence' | 'mcp' | 'mcp-module';
 
