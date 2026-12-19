@@ -354,7 +354,10 @@ export function classifyImportFailure(stderr) {
   const classes = [
     ['PERMISSION_DENIED', /\b(401|403)\b|unauthori[sz]ed|forbidden|authentication error|invalid api token|permission/iu],
     ['RESOURCE_NOT_FOUND', /cannot import non-existent|not found|\b404\b|does not exist in the account/iu],
-    ['CONFIGURATION_EVALUATION', /invalid index|invalid for_each|unsupported attribute|reference to undeclared|resource precondition failed|error: invalid /iu],
+    [
+      'CONFIGURATION_EVALUATION',
+      /invalid index|invalid for_each|unsupported attribute|reference to undeclared|resource precondition failed|error: invalid /iu,
+    ],
     ['STATE_BACKEND', /error acquiring the state lock|failed to (?:save|persist|get|load) state|backend|postgres|pq:|encryption|decrypt/iu],
     ['PROVIDER', /plugin|provider|rpc error|schema/iu],
   ];
