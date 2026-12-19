@@ -698,6 +698,51 @@ function portableProjectId(archive: WorkArchive): { id: ProjectId; hash: string 
 }
 
 /** Always import into a new, deterministically idempotent project; no overwrite route exists. */
+function documentsInImportOrder(documents: WorkArchive['documents']): WorkArchive['documents'] {
+  const documentById = new Map(documents.map(document => [document.id, document]));
+  const originalIndexById = new Map(documents.map((document, index) => [document.id, index]));
+  const passByDocumentId = new Map<string, number>();
+
+  for (const document of documents) {
+    if (passByDocumentId.has(document.id)) continue;
+
+    const unresolved: WorkArchive['documents'] = [];
+    let current: WorkArchive['documents'][number] | undefined = document;
+    while (current && !passByDocumentId.has(current.id)) {
+      unresolved.push(current);
+      current = current.parentId === null ? undefined : documentById.get(current.parentId);
+    }
+
+    for (let index = unresolved.length - 1; index >= 0; index -= 1) {
+      const child = unresolved[index];
+      if (!child) fail(400, 'INVALID_WORK_ARCHIVE', 'Unable to resolve document hierarchy');
+      if (child.parentId === null) {
+        passByDocumentId.set(child.id, 0);
+        continue;
+      }
+
+      const parentPass = passByDocumentId.get(child.parentId);
+      const parentIndex = originalIndexById.get(child.parentId);
+      const childIndex = originalIndexById.get(child.id);
+      if (parentPass === undefined || parentIndex === undefined || childIndex === undefined) {
+        fail(400, 'INVALID_WORK_ARCHIVE', 'Unable to resolve document hierarchy');
+      }
+      passByDocumentId.set(child.id, parentPass + Number(parentIndex > childIndex));
+    }
+  }
+
+  const passBuckets: WorkArchive['documents'][] = [];
+  for (const document of documents) {
+    const pass = passByDocumentId.get(document.id);
+    if (pass === undefined) fail(400, 'INVALID_WORK_ARCHIVE', 'Unable to resolve document hierarchy');
+    const bucket = passBuckets[pass];
+    if (bucket) bucket.push(document);
+    else passBuckets[pass] = [document];
+  }
+
+  return passBuckets.flat();
+}
+
 export async function importWorkArchive(persistence: Persistence, payload: unknown, authorId: string): Promise<WorkImportResult> {
   if (typeof authorId !== 'string' || !authorId.trim()) fail(403, 'AUTHOR_REQUIRED', 'An authenticated author is required');
   const archive = parseWorkArchive(payload);
@@ -722,6 +767,7 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
     .transaction(async tx => {
       const replay = await readReplay(tx);
       if (replay) return replay;
+      const documents = documentsInImportOrder(archive.documents);
       creatingProject = true;
       const project = await tx.createProject({
         id: target.id,
@@ -729,28 +775,20 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
         settings: archive.project.settings as JsonObject,
       });
       creatingProject = false;
-      const pending = new Map(archive.documents.map(document => [document.id, document]));
       const newRevisionByDocument = new Map<string, RevisionId>();
-      while (pending.size > 0) {
-        let advanced = false;
-        for (const [documentId, document] of pending) {
-          if (document.parentId !== null && !newRevisionByDocument.has(document.parentId)) continue;
-          const created = await tx.createDocument({
-            projectId: project.id,
-            documentId: document.id as DocumentId,
-            parentId: document.parentId as DocumentId | null,
-            kind: document.kind,
-            title: document.title,
-            orderKey: document.orderKey,
-            markdown: document.markdown,
-            authorId,
-            idempotencyKey: `portable:${target.hash}:${document.id}`,
-          });
-          newRevisionByDocument.set(documentId, created.revision.id);
-          pending.delete(documentId);
-          advanced = true;
-        }
-        if (!advanced) fail(400, 'INVALID_WORK_ARCHIVE', 'Unable to resolve document hierarchy');
+      for (const document of documents) {
+        const created = await tx.createDocument({
+          projectId: project.id,
+          documentId: document.id as DocumentId,
+          parentId: document.parentId as DocumentId | null,
+          kind: document.kind,
+          title: document.title,
+          orderKey: document.orderKey,
+          markdown: document.markdown,
+          authorId,
+          idempotencyKey: `portable:${target.hash}:${document.id}`,
+        });
+        newRevisionByDocument.set(document.id, created.revision.id);
       }
       for (const node of archive.knowledge.nodes)
         await tx.saveKnowledgeNode({
