@@ -86,18 +86,22 @@ function likec4Provenance(site, sourceSha) {
   const atSource = path => execFileSync('git', ['show', `${sourceSha}:${path}`]);
   const modelDigest = sha256(atSource(LIKEC4_SOURCE_PATH));
   const lock = atSource(lockPath);
-  const lockText = lock.toString('utf8');
   const version = JSON.parse(atSource('scripts/architecture/package.json').toString('utf8')).dependencies?.likec4;
   assert.equal(version, LIKEC4_VERSION, 'Unexpected LikeC4 generator version');
-  const imported = lockText.match(/^ {6}likec4:\r?\n {8}specifier: ([^\r\n]+)\r?\n {8}version: ([^\r\n]+)/mu);
-  assert.ok(imported, 'LikeC4 is missing from the isolated pnpm importer');
-  assert.equal(imported[1], version, 'LikeC4 pnpm specifier mismatch');
-  assert.ok(imported[2] === version || imported[2].startsWith(`${version}(`), 'LikeC4 pnpm resolution differs from the pinned version');
-  const entries = lockText.split(`\n  likec4@${version}:\n`);
-  assert.equal(entries.length, 2, 'Expected exactly one pinned LikeC4 pnpm package');
-  const packageBlock = entries[1].split(/(?=\n {2}[^\s])/u, 1)[0];
-  const integrity = packageBlock.match(/^ {4}resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)\}$/mu)?.[1];
-  assert.ok(integrity, 'LikeC4 pnpm lock integrity missing');
+  const lockDocuments = YAML.parseAllDocuments(lock.toString('utf8')).map(document => {
+    assert.equal(document.errors.length, 0, 'Invalid LikeC4 pnpm lock');
+    return document.toJS();
+  });
+  const manifests = lockDocuments.filter(document => document?.importers?.['.']?.dependencies?.likec4);
+  assert.equal(manifests.length, 1, 'Expected exactly one pinned LikeC4 pnpm importer');
+  const imported = manifests[0].importers['.'].dependencies.likec4;
+  assert.equal(imported.specifier, version, 'LikeC4 pnpm specifier mismatch');
+  assert.ok(
+    imported.version === version || imported.version?.startsWith(`${version}(`),
+    'LikeC4 pnpm resolution differs from the pinned version',
+  );
+  const integrity = manifests[0].packages?.[`likec4@${version}`]?.resolution?.integrity;
+  assert.match(integrity ?? '', /^sha512-[A-Za-z0-9+/=]+$/u, 'LikeC4 pnpm lock integrity missing');
   const views = new Set();
   for (const diagram of diagrams) {
     assert.equal(diagram.sourceModel, LIKEC4_SOURCE_PATH, 'LikeC4 model path mismatch');
