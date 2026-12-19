@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ActionDescriptor } from '@codexia/contracts';
+import type { ActionDescriptor, LocalInference } from '@codexia/contracts';
 import type { ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
 import type { FastifyReply } from 'fastify';
 import type { EventStreamAuthorization } from '../auth-credentials.js';
@@ -12,7 +12,13 @@ export type AdmissionPolicy = 'public' | 'api' | 'persistence' | 'mcp' | 'mcp-mo
 
 export type RuntimeHttpHost = ModuleRuntime & {
   metadata?: () => unknown;
-  invokeHttp?: (id: string, contributionId: string, request: Request, host: ActionHostContext) => Promise<Response>;
+  invokeHttp?: (
+    id: string,
+    contributionId: string,
+    request: Request,
+    host: ActionHostContext,
+    localInference?: LocalInference,
+  ) => Promise<Response>;
 };
 
 /** Identity, authorization closures and cancellation produced by one successful admission. */

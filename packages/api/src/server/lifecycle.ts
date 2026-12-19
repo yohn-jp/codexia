@@ -96,10 +96,11 @@ export function installDrainingClose(
     lifecycle: ServerLifecycle;
     requestScopes: RequestScopes;
     streams: { project: EventStreams; job: EventStreams };
+    localInference: { close(): void };
     shutdownRuntime: () => Promise<void>;
   },
 ): void {
-  const { app, lifecycle, requestScopes, streams, shutdownRuntime } = deps;
+  const { app, lifecycle, requestScopes, streams, localInference, shutdownRuntime } = deps;
   server.once('listening', () => {
     lifecycle.started = true;
   });
@@ -109,6 +110,7 @@ export function installDrainingClose(
     if (!closePromise) {
       lifecycle.closed = true;
       lifecycle.shuttingDown = true;
+      localInference.close();
       let deadlineExpired = false;
       let drainTimer: NodeJS.Timeout | undefined;
       let resolveDeadline!: () => void;

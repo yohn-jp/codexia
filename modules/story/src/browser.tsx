@@ -1857,7 +1857,7 @@ function SharedContextExecution({
   return (
     <section aria-label="Shared context preview" style={panelStyle}>
       <h3>Source-bound Assistant context</h3>
-      <p>Prepare local context for an external MCP client. Codexia does not invoke a model provider.</p>
+      <p>Preview context without running inference. For local inference, open the Assistant context panel.</p>
       <label>
         Scope{' '}
         <select value={scope} onChange={e => setScope(e.target.value as typeof scope)}>

@@ -429,6 +429,21 @@ export interface ModuleContext {
   /** Resolves this installed module's declared worker, with bounded supervised IPC. */
   createWorkerService(): Promise<WorkerService>;
 }
+export const LOCAL_INFERENCE_LIMITS = { inputBytes: 128 * 1024, outputBytes: 64 * 1024, timeoutMs: 120_000 } as const;
+export type StationInferenceFrame = { type: 'infer'; id: string; system: string; prompt: string } | { type: 'cancel'; id: string };
+export type DesktopInferenceFrame =
+  | { type: 'ready' }
+  | { type: 'progress'; id: string; characters: number }
+  | { type: 'result'; id: string; text: string }
+  | { type: 'error'; id: string };
+
+/** Bound by the host to the authorized project and live Desktop connection. */
+export type LocalInference = (
+  input: { system: string; prompt: string },
+  signal: AbortSignal,
+  onProgress?: (characters: number) => void,
+) => Promise<string>;
+
 export interface HttpContribution {
   id: string;
   /** Relative path template under the host-owned project or stable-repository prefix. */
@@ -436,7 +451,7 @@ export interface HttpContribution {
   methods: Array<'GET' | 'HEAD' | 'POST' | 'DELETE'>;
   access: 'owner' | 'public';
   effect: 'read' | 'compute' | 'propose';
-  handle(request: Request, context: ModuleActionContext): Promise<Response>;
+  handle(request: Request, context: ModuleActionContext, localInference?: LocalInference): Promise<Response>;
 }
 export type HttpContributionDescriptor = Omit<HttpContribution, 'handle'>;
 export interface ModuleDefinition {

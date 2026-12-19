@@ -26,7 +26,13 @@ const base = `http://127.0.0.1:${port}`;
     assert.match(response.headers.get('content-type') ?? '', /text\/html/);
     const policy = response.headers.get('content-security-policy');
     assert.match(policy ?? '', /script-src 'self'/);
-    assert.equal(policy, path.startsWith('/desktop') ? `${basePolicy}; img-src 'self' data:` : basePolicy, path);
+    assert.equal(
+      policy,
+      path.startsWith('/desktop')
+        ? `${basePolicy}; img-src 'self' data:; connect-src 'self' http://127.0.0.1:*/v1/models http://127.0.0.1:*/v1/chat/completions`
+        : basePolicy,
+      path,
+    );
     assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000', `${path} host-only HSTS`);
     const html = await response.text();
     const js = inspectHtml(html).scripts.find(src => /\.js(?:\?|$)/iu.test(src));

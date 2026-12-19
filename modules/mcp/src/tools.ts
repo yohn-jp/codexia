@@ -1,3 +1,4 @@
+import type { LocalInference } from '@codexia/contracts';
 import { McpServer } from '@modelcontextprotocol/server';
 import type { McpActionClient } from './api-client.js';
 import { registerChangeSetTools } from './tools/change-sets.js';
@@ -5,6 +6,7 @@ import { registerContextTools } from './tools/context.js';
 import { registerDiagnosticsTools } from './tools/diagnostics.js';
 import { registerEntityTools } from './tools/entities.js';
 import { registerKnowledgeTools } from './tools/knowledge.js';
+import { registerLocalInferenceTool } from './tools/local-inference.js';
 import { registerProjectTools } from './tools/project.js';
 import { registerProjectStateTools } from './tools/project-state.js';
 import { registerSearchTools } from './tools/search.js';
@@ -26,8 +28,9 @@ export function registerMcpTools(server: McpServer, baseClient: McpActionClient)
 }
 
 /** Create the shared MCP tool server for transports that provide an authorized action client. */
-export function createCodexiaMcpServer(client: McpActionClient): McpServer {
+export function createCodexiaMcpServer(client: McpActionClient, localInference?: LocalInference): McpServer {
   const server = new McpServer({ name: 'codexia', version: '0.1.0' });
   registerMcpTools(server, client);
+  if (localInference) registerLocalInferenceTool(server, signalAwareClient(client), localInference);
   return server;
 }

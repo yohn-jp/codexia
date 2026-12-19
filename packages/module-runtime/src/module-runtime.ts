@@ -9,6 +9,7 @@ import {
   isModuleIdentifier,
   type JobOutcome,
   type JobRequest,
+  type LocalInference,
   type MachineError,
   MODULE_EFFECTS,
   type ModuleAction,
@@ -65,6 +66,8 @@ interface OwnModuleRecordScope {
   readonly caller?: 'author' | 'external-agent';
   readonly effect: ModuleAction['effect'];
 }
+
+const mcpPromptPreview = Symbol('mcpPromptPreview');
 
 export interface ActionHostContext {
   projectId: string;
@@ -585,7 +588,13 @@ export class ModuleRuntime {
     return this.invokeModuleAction(id, actionId, input, host, host.signal, 0);
   }
 
-  async invokeHttp(moduleId: string, contributionId: string, request: Request, host: ActionHostContext): Promise<Response> {
+  async invokeHttp(
+    moduleId: string,
+    contributionId: string,
+    request: Request,
+    host: ActionHostContext,
+    localInference?: LocalInference,
+  ): Promise<Response> {
     if (moduleId === 'assistant' && host.caller === 'external-agent') {
       return httpFailure(403, 'external_agent_assistant_denied', 'External agents cannot invoke Assistant');
     }
@@ -631,11 +640,13 @@ export class ModuleRuntime {
     const signal = AbortSignal.any([session.controller.signal, host.signal, request.signal, requestController.signal]);
     const proposals: ChangeProposal[] = [];
     try {
+      const relay = moduleId === 'mcp' && contributionId === 'streamable' && host.access === 'owner' ? localInference : undefined;
+      const httpHost = relay ? { ...host, [mcpPromptPreview]: true } : host;
       const context = this.createActionContext(
         manifest.id,
         contribution.effect,
         contribution.effect,
-        host,
+        httpHost,
         signal,
         proposals,
         0,
@@ -643,7 +654,7 @@ export class ModuleRuntime {
         undefined,
         contribution.access === 'public',
       );
-      const response = await contribution.handle(request, context);
+      const response = await contribution.handle(request, context, relay);
       if (signal.aborted) return httpFailure(499, 'request_cancelled', 'HTTP request was cancelled');
       if (!(response instanceof Response))
         return httpFailure(502, 'invalid_http_response', 'HTTP contribution returned an invalid response');
@@ -712,7 +723,7 @@ export class ModuleRuntime {
     id: string,
     requestedActionId: string,
     input: unknown,
-    host: ActionHostContext,
+    host: ActionHostContext & { [mcpPromptPreview]?: boolean },
     parentSignal: AbortSignal,
     depth: number,
     inheritedEffect?: ModuleAction['effect'],
@@ -723,7 +734,10 @@ export class ModuleRuntime {
     let session: ModuleSession | undefined;
     let callStarted = false;
     try {
-      if (id === 'assistant' && host.caller === 'external-agent') {
+      // The admitted MCP tool can only compose the preview at the first level.
+      // Discovery, direct calls and nested Assistant invocations remain denied.
+      const preview = host[mcpPromptPreview] && depth === 1 && requestedActionId === 'assistant.context.prompt.preview';
+      if (id === 'assistant' && host.caller === 'external-agent' && !preview) {
         throw new ModuleRuntimeError('external_agent_assistant_denied', 'External agents cannot invoke Assistant');
       }
       if (depth > 16) throw new ModuleRuntimeError('action_recursion_limit', 'Nested action limit exceeded');
@@ -747,7 +761,7 @@ export class ModuleRuntime {
           `Action ${manifest.id}.${requestedActionId} exceeds the host's allowed effect scope`,
         );
       }
-      const policy = inheritedEffect ?? action.effect;
+      const policy = preview ? 'compute' : (inheritedEffect ?? action.effect);
       if (!this.effectAllowed(policy, action.effect))
         throw new ModuleRuntimeError('action_effect_denied', `Action ${actionIdFor(manifest.id, action)} exceeds its caller's effect`);
       const parsed = action.inputSchema.parse(input);

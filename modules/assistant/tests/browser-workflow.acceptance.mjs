@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -45,6 +46,33 @@ try {
   page.on('pageerror', error => pageErrors.push(error.message));
   page.on('request', request => {
     if (request.url().includes('/api/') || request.url().includes('provider')) outbound.push(request.url());
+  });
+  const chats = [];
+  await page.route('http://127.0.0.1:1234/v1/**', async route => {
+    const req = route.request();
+    const headers = {
+      'access-control-allow-origin': origin,
+      'access-control-allow-methods': 'GET, POST',
+      'access-control-allow-headers': 'content-type',
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (req.url().endsWith('/models')) return route.fulfill({ headers, json: { data: [{ id: 'first' }, { id: 'second' }] } });
+    chats.push(req.postDataJSON());
+    await route.fulfill({
+      headers,
+      contentType: 'text/event-stream',
+      body: 'data: {"choices":[{"delta":{"content":"ローカル回答"}}]}\n\ndata: [DONE]\n\n',
+    });
+  });
+  const events = new EventEmitter();
+  let connections = 0;
+  await page.routeWebSocket(`ws://127.0.0.1:${address.port}/api/projects/${projectId}/local-inference`, socket => {
+    connections++;
+    socket.onMessage(raw => {
+      const frame = JSON.parse(raw);
+      if (frame.type === 'ready') events.emit('ready', socket);
+      if (frame.type === 'result' || frame.type === 'error') events.emit('result', frame);
+    });
   });
   await page.goto(`${origin}/tests/browser-workflow.html`);
   await page.exposeFunction('assistantInvoke', async (actionId, input) => {
@@ -123,12 +151,27 @@ try {
     false,
   );
 
-  assert.deepEqual(outbound, [], 'no direct provider or backend HTTP request is issued by local Assistant UI');
+  assert.deepEqual(outbound, [], 'preview remains independent of inference');
+  await page.getByRole('button', { name: /接続を診断/ }).click();
+  await page.getByRole('combobox', { name: 'モデル', exact: true }).selectOption('second');
+  await page.getByRole('button', { name: 'ローカル生成', exact: true }).click();
+  await page.getByText('ローカル回答', { exact: true }).waitFor();
+  assert.equal(connections, 0);
+  const ready = once(events, 'ready', { signal: AbortSignal.timeout(10_000) });
+  await page.getByLabel('接続中だけ推論を許可する').check();
+  const [socket] = await ready;
+  const result = once(events, 'result', { signal: AbortSignal.timeout(10_000) });
+  socket.send(JSON.stringify({ type: 'infer', id: 'request-one', ...actionData['assistant.context.prompt.preview'] }));
+  assert.deepEqual((await result)[0], { type: 'result', id: 'request-one', text: 'ローカル回答' });
+  assert.equal(chats.length, 2);
+  assert.equal(chats[0].model, 'second');
+  assert.deepEqual(chats[1], chats[0]);
+  await page.getByLabel('接続中だけ推論を許可する').uncheck();
   assert.deepEqual(unexpected, []);
   assert.deepEqual(pageErrors, []);
   await page.evaluate(() => window.unmountAssistant());
   await page.close();
-  console.log('PASS: local Assistant panels preserve preview, review, proposal and history without provider HTTP');
+  console.log('PASS: independent Assistant previews and shared opt-in local inference');
 } finally {
   await browser?.close();
   await server.close();

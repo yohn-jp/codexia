@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
+import { WebSocket } from 'ws';
 import type { EventStreamClock } from '../src/event-streams.js';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from './fixtures/better-auth-server.js';
 
@@ -1233,4 +1234,59 @@ test('Better Auth fails closed within a bounded wait while its database refuses 
     await fixture.close();
     await admin.end();
   }
+});
+
+test('the local inference WebSocket upgrade rejects before opening a connection', { timeout: 60_000 }, async t => {
+  const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
+  assert.equal(process.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1');
+  assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const fixture = await startBetterAuthFixture({
+    databaseUrl,
+    usePostgresPersistence: true,
+    includeMcp: true,
+    apiHostname: 'codexia-mcp-fixture.test',
+  });
+  t.after(() => fixture.close());
+  const backend = fixture.backendOrigin();
+  const cookie = await fixture.createFreshOwnerSession();
+  const upgradeStatus = (path: string, headers: Record<string, string>) =>
+    new Promise<number>((resolve, reject) => {
+      const socket = new WebSocket(`${backend.replace('http:', 'ws:')}${path}`, { headers });
+      socket.once('unexpected-response', (_request, response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      });
+      socket.once('open', () => {
+        socket.close();
+        resolve(101);
+      });
+      socket.once('error', reject);
+    });
+  const path = `/api/projects/${randomUUID()}/local-inference`;
+  // The API trusts the public proxy, so the backend receives the configured public Origin, Host and forwarded protocol.
+  const sameOrigin = { origin: fixture.apiOrigin, host: new URL(fixture.apiOrigin).host, 'x-forwarded-proto': 'https' };
+
+  assert.equal(
+    await upgradeStatus('/api/projects/x/other', { ...sameOrigin, cookie }),
+    404,
+    'only the local inference path is upgradeable',
+  );
+  assert.equal(await upgradeStatus(path, { cookie, host: sameOrigin.host }), 403, 'a missing Origin is rejected');
+  assert.equal(
+    await upgradeStatus(path, { ...sameOrigin, cookie, origin: 'https://untrusted.example' }),
+    403,
+    'a foreign Origin is rejected',
+  );
+  assert.equal(await upgradeStatus(path, { ...sameOrigin, cookie, authorization: 'Bearer token' }), 403, 'bearer credentials are rejected');
+  assert.equal(
+    await upgradeStatus('/api/projects/%00/local-inference', { ...sameOrigin, cookie }),
+    400,
+    'an invalid project id is rejected',
+  );
+  assert.equal(await upgradeStatus(path, sameOrigin), 401, 'an owner session is required');
+  assert.equal(
+    await upgradeStatus(path, { ...sameOrigin, cookie }),
+    404,
+    'a profile without the MCP and Assistant modules has no local inference',
+  );
 });

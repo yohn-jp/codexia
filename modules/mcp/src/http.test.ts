@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ActionDescriptor, ActionResult, ChangeProposal, ModuleActionContext, SnapshotId } from '@codexia/contracts';
+import type { ActionDescriptor, ActionResult, ChangeProposal, LocalInference, ModuleActionContext, SnapshotId } from '@codexia/contracts';
 import { Client, type FetchLike, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { DEFAULT_MAX_REQUEST_BODY_SIZE } from '@modelcontextprotocol/server';
 import { createMcpHttpContribution } from './http.js';
@@ -378,6 +378,7 @@ test('SDK Streamable HTTP transport lists and invokes tools through the host act
     assert.ok(sourceTools.every(name => names.has(name)));
     assert.ok(names.has('discover_actions'));
     assert.ok(names.has('get_status'));
+    assert.equal(names.has('run_local_inference'), false, 'an HTTP server without a browser binding does not expose local inference');
 
     const result = await client.callTool({ name: 'get_status', arguments: { project_id: 'project-one' } });
     assert.deepEqual(result.structuredContent, {
@@ -390,6 +391,83 @@ test('SDK Streamable HTTP transport lists and invokes tools through the host act
       data: { sceneId: 'scene-one', scope: 'reader', parts: [{ kind: 'reader-disclosure', value: { sceneId: 'scene-one' } }] },
     });
     assert.deepEqual(calls, ['core.status', 'story.context.package']);
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+});
+
+test('browser local inference uses the shared Desktop prompt preview, snapshot, and MCP progress', async () => {
+  const calls: string[] = [];
+  const host = actionContext(calls, [{ id: 'assistant.context.prompt.preview', module: 'assistant', effect: 'compute' }]);
+  const previewSnapshot = { projectId: 'project-one', projectVersion: 11 };
+  const system = 'Answer only from the selected context.';
+  const prompt = '{"purpose":"continuation-options","context":[]}';
+  host.invoke = async (actionId, input) => {
+    calls.push(actionId);
+    assert.equal(actionId, 'assistant.context.prompt.preview');
+    assert.deepEqual(input, {
+      sceneId: 'scene-one',
+      scope: 'character',
+      characterId: 'character-one',
+      purpose: 'continuation-options',
+      question: 'What could happen next?',
+      maxTokens: 4_096,
+    });
+    return {
+      ok: true,
+      snapshot: previewSnapshot,
+      data: { system, prompt, snapshot: previewSnapshot },
+    };
+  };
+
+  let inferenceInput: { system: string; prompt: string } | undefined;
+  const localInference: LocalInference = async (input, _signal, onProgress) => {
+    inferenceInput = input;
+    onProgress?.(5);
+    onProgress?.(5);
+    onProgress?.(14);
+    return 'A locally generated option.';
+  };
+  const contribution = createMcpHttpContribution({ strict: true });
+  const fetch: FetchLike = async (url, init) => contribution.handle(new Request(url, init), host, localInference);
+  const transport = new StreamableHTTPClientTransport(new URL('http://codexia.test/api/projects/project-one/modules/mcp/streamable'), {
+    fetch,
+  });
+  const client = new Client(
+    { name: 'mcp-local-inference-test', version: '1.0.0' },
+    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+  );
+  const progress: Array<{ progress: number }> = [];
+
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    assert.ok(tools.some(tool => tool.name === 'run_local_inference'));
+    const result = await client.callTool(
+      {
+        name: 'run_local_inference',
+        arguments: {
+          project_id: 'project-one',
+          scene_id: 'scene-one',
+          scope: 'character',
+          character_id: 'character-one',
+          purpose: 'continuation-options',
+          question: '  What could happen next?  ',
+        },
+      },
+      { onprogress: event => progress.push(event) },
+    );
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(result.structuredContent, {
+      snapshot: previewSnapshot,
+      data: { text: 'A locally generated option.' },
+    });
+    assert.deepEqual(inferenceInput, { system, prompt });
+    assert.deepEqual(
+      progress.map(({ progress: value }) => value),
+      [5, 14],
+    );
+    assert.deepEqual(calls, ['assistant.context.prompt.preview']);
   } finally {
     await client.close().catch(() => undefined);
   }
