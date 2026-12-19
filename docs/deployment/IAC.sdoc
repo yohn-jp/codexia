@@ -31,12 +31,12 @@ TITLE: VMから管理者登録までの責務
 MID: 2c7df41b512a3e213c4ce342603c8f8a
 STATEMENT: >>>
 - **入力VMの基準:** AnsibleからSSH接続でき、権限付きで構成変更できること。Ubuntu 26.04 x86-64、systemd/cgroup v2、UID/GIDと既存データの同一性はAnsibleが検査する。VM提供基盤やTerraformを必須の前提としない。
-- **Ansibleの責務:** host/secrets/base/auth-runtimeを宣言的に構成し、DBが明示承認された新規空状態である場合に限ってCSPRNGの256-bit一回限りの初期登録キーを発行する。所有者とPasskeyをAnsible/SQLで登録しない。キー本体は一度だけ承認された安全な経路で所有者本人へ配送し、ログ・fact・CI artifactには載せない。再実行してもキーやownerを再生成しない。
+- **Ansibleの責務:** host/secrets/base/auth-runtimeを宣言的に構成する。初期登録操作の発行条件とOwner・Passkeyの成立は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]が所有し、AnsibleやSQLでOwnerを作らない。
 - **ブラウザーとAPIの責務:** Workers Static Assetsの`/console/setup`から、初期キー＋Better Auth WebAuthnでownerを一人だけ登録する。VMのFastify APIは本番展開前にsetup-only経路だけを許可し、原稿・MCPと一般登録を拒否する。管理者用のSSH一時登録サーバー起動は通常操作にしない。
 - **配備の責務:** setup成功後もWorkersの管理コンソールからインフラを変更しない。正本DB、owner、OAuth clients、証明済みdigest、公開経路を確認して承認済みローカルactivationへ移行する。既存データの保全は該当intentに従い、新規R4〜R6にバックアップを要求しない。初回は R5 で通常 Frontend を配備してから、R6 で Backend を起動する。
 - **復旧の責務:** VM再構築時は独立バックアップ、PostgreSQL roles、Podman Secrets等を復元して同じBetter Auth owner IDを維持する。owner/認証DBの復旧が不明なら初回キーを発行しない。詳細は[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入・復旧の状態遷移]を正本とする。
 
-承認済みの新規 VM では、R4 が認証 DB を準備する。続く R5 の owner-setup が初回登録キーを発行し、暗号化した配送用ファイルを作成して、setup-only API を起動し、限定公開の受入後に製品公開ゲートを開く。基盤 Tunnel は管理接続として先に稼働する。
+R4は認証DBを準備する。基盤Tunnelは管理接続として先に稼働する。R5は登録専用APIを起動し、限定公開の確認後に製品公開ゲートを開く。
 配備先の VM と Cloudflare 経路を検証してから、登録キーを所有者に引き渡す。[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, ブラウザーでの初回登録手順]
 <<<
 

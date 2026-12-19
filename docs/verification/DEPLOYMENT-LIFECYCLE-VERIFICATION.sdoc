@@ -115,10 +115,10 @@ STATEMENT: >>>
 | ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 | 証明への参考入口 |
 | --- | --- | --- | --- | --- |
 | `DLV-R5-01` | 正当なR5、認定済みFull pair、通常Frontend未配備 | 既存の通常Frontendとsetup-only APIだけを公開。別Worker/別setup経路を作らない | I＋H＋E | S,Y |
-| `DLV-R5-02` | R5中に業務API、通常OAuth/MCP、無権限・別Originでアクセス | setup専用範囲以外拒否。Access/TLS/RP IDと公開経路の制限を観測 | I＋E | S,U |
-| `DLV-R5-03` | 初回登録キー発行・暗号化配送・有効期間 | 承認された受取公開鍵だけに引渡し、平文をログ・URL・artifactに記録せず、一度のみ消費 | I＋E | S,V |
+| `DLV-R5-02` | R5中に業務API、通常OAuth/MCP、無権限・別Originでアクセス | 登録専用範囲以外を拒否。Access/TLS/RP IDと公開経路を検証し、正規のhostnameや同じ接続元でも、経路の証明なし・対象違い・期限切れは拒否する | I＋E | S,U |
+| `DLV-R5-03` | 正常・出力リダイレクト・端末なしで発行を要求 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に適合する実端末出力、診断と保存物、DBの発行有無を照合 | I＋E | S,V |
 | `DLV-R5-04` | Ownerが正規のHTTPS UIからPasskey登録しclient確定 | Ownerは一人、Passkey・iOS/内省clientが永続化。登録キー失効 | I＋E | S,U,Y |
-| `DLV-R5-05` | 登録の重送・並行・期限切れ・途中失敗・再発行 | 二重Owner/Grantを生成せず、再発行は新承認・同一受取先/証拠の契約に従う | I＋H | S,V |
+| `DLV-R5-05` | 登録の重送・並行・期限切れ、引渡し中断と再開、明示再発行 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に適合するOwner数、grantの状態遷移、再開時の端末出力を照合 | I＋H | S,V |
 | `DLV-R5-06` | 既存OwnerのDBを新規登録/Owner setupとして指定 | Owner・Secret・schemaは不変、setup再入場を拒否 | I＋H | S,Y |
 | `DLV-R5-07` | 登録完了後のprepare-activation、途中中断・再試行 | Owner/client/設定を照合、setup-only入口と公開ゲートを閉じ、通常API clean slotに戻す。FrontendとOwnerを保持 | I＋H＋E | S,Y |
 <<<

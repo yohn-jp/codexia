@@ -86,7 +86,7 @@ STATEMENT: >>>
 | フィールド | 入力・制約 |
 | --- | --- |
 | provider | `aws-s3` または `s3-compatible` |
-| endpoint | AWS選択時はregionから固定の公式endpointを導出。互換先はoperatorのegress/endpoint allowlistに登録済みの**HTTPS exact origin**のみ。URL userinfo、query、fragment、redirect、localhost、link-local/metadata、未承認private IP、非TLSを拒否 |
+| endpoint | AWS選択時はregionから固定の公式endpointを導出する。互換先は運用者が承認した**正規HTTPS Origin**のみ。URLのuserinfo、query、fragment、リダイレクトを拒否する。宛先と送信経路の拘束は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従う |
 | region / bucket / prefix | 非空の正規化値。bucket/prefixは固定したallowlist・権限境界を越えない。prefixに `..`、先頭 `/`、制御文字、別環境の領域を含めない |
 | addressing | path-style / virtual-hosted-style。providerとTLSホスト名に適合する組合せのみ |
 | credentialMode | `operator-role` または `sealed-access-key`。前者はoperatorが明示的にpreprovisionしたservice identityのみ。後者は画面から**一回だけwrite-only**で資格情報を提出する |
@@ -97,7 +97,7 @@ STATEMENT: >>>
 
 `sealed-access-key`はHTTPSの入力フォームからAPIへ送るが、**ブラウザー永続領域、URL、応答、監査ログ、アプリの通常DB roleに平文保存しない**。APIはoperatorが用意したバックアップexecutor公開鍵で資格情報をsealed envelopeにし、専用の制限付き運用schemaへ格納する。秘密鍵はAPIの実行identityと分離してrootless executorにのみ配布する。資格情報は**読み戻し不可**とし、更新・失効・鍵ローテーションを専用operationで扱う。schemaの設置は正式な宣言的schema収束（pgschema）とrole権限検査に従い、起動時の暗黙migrationをしない。**業務原稿のCore PostgreSQL tablesを設定ストアとして流用しない。** 同じPGクラスタ内の運用schemaを利用しても原稿の第二正本は作らない。
 
-S3互換endpointへのprobeと転送は固定のegress policyを持つserver-side executorが実施する。DNS解決結果を接続先IPまで検査・再検査し、HTTP redirect、proxy経由の内部宛SSRF、意図しないbucket/prefixを拒否する。SDKの自動retryも安全な同一object key/同一checksumに制約する。
+S3互換endpointへのprobeと転送は、専用executorが行う。未承認のサービス、内部の管理入口やメタデータサービス、任意のプロキシ、別bucket/prefixへの要求を拒否する。SDKの自動retryも同じobject key・checksumに制約する。
 <<<
 
 [[/SECTION]]

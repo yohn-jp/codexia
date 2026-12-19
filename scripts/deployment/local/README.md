@@ -8,7 +8,7 @@
 
 - Ubuntu 26.04 amd64の専用VMと、独立確認済みSSH host keyを用いて接続できるsudo権限の運用者アカウント。
 - [APT配布の正本](../../../docs/deployment/APT-DISTRIBUTION.sdoc)に従ったCodexia用の署名済みAPT配布元。
-- 公開HTTPS origin、SSH管理用hostname、Owner本人が確認したage公開受信者鍵。
+- 公開HTTPS origin、SSH管理用hostname。
 
 Bootstrapは導入済み版が固定する署名済みの既定セットを使います。パッケージの署名とは別に製品配備Manifestとrepository identityを検証し、実行主体のservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。
 
@@ -71,7 +71,7 @@ sudo /usr/bin/codexia-bootstrap run \
 
 共有Allow policy候補は条件（include/require/exclude）を確認して、カーソルまたは番号で選択します。無効番号は同じ画面で再入力できます。変更承認は既定Noです。画面の「変更する内容」「変更しないもの」「現在の観測」「必要な承認」を確認し、`y` で承認、`n` またはEnterで拒否します。`y` を押すとEnterなしで確定します。内部digestは承認対象に拘束され、入力・転記は不要です。候補やPlanが変わると以前の承認は使えません。
 
-R5 Owner登録開始では、本人が確認した `age1…` 公開受信者鍵を入力します。承認画面で受取人と対象を確かめてください。Bootstrapは暗号化した一回限りのOwner grantを作り、保護されたhandoff先を表示します。秘密鍵や平文登録keyをVM、URL、shell history、Issue、ログへ置かないでください。Owner本人がhandoffを受け取り、公開originの `/console/setup` でPasskey登録を完了します。
+R5は[初回登録ランブック](../../../docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc)に従い、登録後にBootstrapを再開します。
 
 完了表示が「Ownerへの引渡しを確認しました。登録待ちです」となったら、owner enrollmentの段階は完了です。R6通常稼働はまだ開始していません。
 
