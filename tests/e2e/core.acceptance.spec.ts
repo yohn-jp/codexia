@@ -1787,7 +1787,7 @@ test('scratch storage failure warns before reload and keeps the last protected r
   expect((await scratchRecords(page)).find(record => record.key.includes(f.one.document.id))?.text).toContain('Last protected scratch.');
 });
 
-test('navigation preserves unreadable scratch and retry restores editing without replacing the original', async ({ page, authorizeAuthor }) => {
+test('scratch retry restores editing without replacing the original', async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor);
   await scratch(page);
   const protectedText = 'Protected scratch before simulating read failure.';
