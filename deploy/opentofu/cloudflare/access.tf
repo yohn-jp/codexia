@@ -47,8 +47,8 @@ resource "cloudflare_zero_trust_access_application" "product" {
   domain                    = var.product_hostname
   session_duration          = "8h"
   app_launcher_visible      = true
-  allowed_idps              = var.allowed_idps
-  auto_redirect_to_identity = length(var.allowed_idps) == 1
+  allowed_idps              = length(var.allowed_idps) > 0 ? var.allowed_idps : null
+  auto_redirect_to_identity = length(var.allowed_idps) == 1 ? true : null
   # Import後に false→null の差分を出さないため、Providerが実資源で観測する既定値を明示する。
   enable_binding_cookie    = false
   options_preflight_bypass = false
@@ -66,8 +66,8 @@ resource "cloudflare_zero_trust_access_application" "probe" {
   domain                    = "${var.product_hostname}${each.value.path}"
   session_duration          = "8h"
   app_launcher_visible      = false
-  allowed_idps              = var.allowed_idps
-  auto_redirect_to_identity = length(var.allowed_idps) == 1
+  allowed_idps              = length(var.allowed_idps) > 0 ? var.allowed_idps : null
+  auto_redirect_to_identity = length(var.allowed_idps) == 1 ? true : null
   enable_binding_cookie     = false
   options_preflight_bypass  = false
   tags                      = [cloudflare_zero_trust_access_tag.codexia.name]
