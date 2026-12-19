@@ -230,7 +230,7 @@ function createApiServer(
     options.betterAuth?.subscribeCredentialRevocations?.(revocation => {
       projectEventStreams.revokeCredential(revocation);
       jobEventStreams.revokeCredential(revocation);
-      if (revocation.kind === 'session') localInferenceBridges.revokeSession(revocation.sessionId);
+      localInferenceBridges.revokeCredential(revocation);
     }) ?? (() => {});
   const capabilityProviders = options.runtimeOptions?.capabilityProviders ?? {};
   const hostCapabilities = options.runtimeOptions?.hostCapabilities ?? Object.keys(capabilityProviders);
@@ -456,7 +456,7 @@ function createApiServer(
     runtime,
     actionHost,
     access,
-    localInferenceForProject: projectId => localInferenceBridges.forProject(projectId),
+    localInferenceForProject: (projectId, authorization) => localInferenceBridges.forProject(projectId, authorization),
     trustProxy,
   });
   const moduleHttpRoutes = deriveModuleHttpRoutes(runtime.httpRegistrationManifests());

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type DesktopInferenceFrame, LOCAL_INFERENCE_LIMITS, type LocalInference, type StationInferenceFrame } from '@codexia/contracts';
 import { type RawData, WebSocket } from 'ws';
+import type { CredentialRevocation, EventStreamAuthorization } from './auth-credentials.js';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const READY_TIMEOUT_MS = 10_000;
@@ -304,6 +305,7 @@ class LocalInferenceConnection {
 /** Keeps one authenticated Desktop connection per project and binds each capability to that project. */
 export class LocalInferenceBridges {
   private readonly entries = new Map<string, LocalInferenceConnection>();
+  private readonly calls = new Set<{ authorization: EventStreamAuthorization; abort(): void }>();
 
   get full() {
     return this.entries.size >= MAX_ACTIVE_CONNECTIONS;
@@ -325,9 +327,41 @@ export class LocalInferenceBridges {
     this.entries.set(projectId, connection);
   }
 
-  forProject(projectId: string): LocalInference | undefined {
+  /** With an MCP authorization, each call ends when that token expires or its token or grant is revoked. */
+  forProject(projectId: string, authorization?: EventStreamAuthorization): LocalInference | undefined {
     const connection = this.entries.get(projectId);
-    return connection?.isReady ? connection.infer : undefined;
+    if (!connection?.isReady) return undefined;
+    if (!authorization) return connection.infer;
+    return async (input, signal, onProgress) => {
+      const delay = authorization.expiresAt - Date.now();
+      if (delay <= 0) throw new Error('Desktop inference authorization expired');
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      const call = { authorization, abort };
+      const timer = setTimeout(abort, Math.min(delay, 2_147_483_647));
+      signal.addEventListener('abort', abort, { once: true });
+      this.calls.add(call);
+      try {
+        return await connection.infer(input, controller.signal, onProgress);
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        this.calls.delete(call);
+      }
+    };
+  }
+
+  revokeCredential(revocation: CredentialRevocation): void {
+    if (revocation.kind === 'session') this.revokeSession(revocation.sessionId);
+    for (const call of this.calls) {
+      const { authorization } = call;
+      if (
+        (revocation.kind === 'oauth-token' && authorization.oauthTokenId === revocation.oauthTokenId) ||
+        (revocation.kind === 'oauth-grant' && authorization.oauthGrantId === revocation.oauthGrantId)
+      ) {
+        call.abort();
+      }
+    }
   }
 
   revokeSession(sessionId: string): void {

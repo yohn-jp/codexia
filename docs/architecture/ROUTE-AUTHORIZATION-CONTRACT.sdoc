@@ -113,6 +113,7 @@ STATEMENT: >>>
 | `POST /api/projects/:id/{proposals,approvals,apply}` | 提案は認可された作者/外部agent。承認・適用はOWNER-APIのみ | MCPの承認・apply、version不一致の適用 |
 | `/mcp[?projectId=:id]`、`/api/projects/:id/modules/mcp/streamable`（同じMCP Streamable HTTPの作品別入口） | 登録MCP-CLIENT＋OAuth resource/audience、effect scope＋assigned project。複数作品なら明示選択 | owner OAuth clientのMCP流用、他project、作者だけの操作 |
 | `GET /api/public/projects/:id/modules/:module/*` | SHARE-READERのcapability、共有版・失効チェック | private drafts、ownerAPI、公開しなかったEvidence |
+| `GET /api/projects/:id/local-inference`（WebSocket Upgrade。TypeSpec・OpenAPI・Fastify登録の対象外） | OWNER-SESSIONのCookieのみ。同一Origin、Authorizationヘッダー拒否、作品の認可、`mcp`と`assistant`の有効化を確認する。作品ごとに1接続、全体で32接続まで | Bearer・MCP-CLIENT・他Origin・他作品・二重接続。拒否は403/404/409/503、認証なしは401。Upgradeの失敗はブラウザーに状態が伝わらない |
 | `/api/jobs*`、`/api/inbox*`、`/api/projects/events` | OWNER-APIの私有ジョブ/通知/全作品stream | MCPのowner-wide eventや個人通知へのアクセス |
 | `GET /api/console/backups/{status,config,runs,recovery}`と `GET /api/console/backups/config/probes/:id` | **OWNER-SESSIONのみ**。CSRF/Origin、server owner subject、no-store。実行resultは別途receipt照合 | OWNER-API bearer、MCP-CLIENT、SETUP、ANON、SHARE-READER、EDGE-CI、secret平文返却 |
 | `PUT /api/console/backups/config/draft` | OWNER-SESSION＋fresh（credential登録時）、If-Match revision、write-only secretとoperator allowlist | 認証不足、任意S3 endpoint egress、任意VM path、Podman/SSH/Ansible引数、秘密再取得 |

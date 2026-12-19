@@ -12,6 +12,7 @@ interface StationInferenceBridgeOptions {
 }
 
 // Account for JSON escaping. The client separately bounds the decoded UTF-8 input.
+const MAX_UNOPENED_ATTEMPTS = 3;
 const MAX_FRAME_BYTES = LOCAL_INFERENCE_LIMITS.inputBytes * 6 + 1024;
 function parseFrame(raw: unknown): StationInferenceFrame | undefined {
   if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > MAX_FRAME_BYTES) return;
@@ -30,6 +31,7 @@ export class StationInferenceBridge {
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
   private delay = 500;
+  private unopened = 0;
   private active?: { id: string; controller: AbortController };
 
   constructor(private readonly options: StationInferenceBridgeOptions) {}
@@ -38,6 +40,7 @@ export class StationInferenceBridge {
     this.dispose();
     if (enabled) {
       this.delay = 500;
+      this.unopened = 0;
       this.connect();
     }
   }
@@ -76,6 +79,7 @@ export class StationInferenceBridge {
     socket.onopen = () => {
       if (socket !== this.socket) return;
       opened = performance.now();
+      this.unopened = 0;
       this.send(socket, { type: 'ready' });
       this.options.onStatus('外部MCPから利用できます。');
     };
@@ -94,6 +98,12 @@ export class StationInferenceBridge {
       if (event.code === 1008 || event.code >= 4000) {
         this.options.onPolicyClose();
         this.options.onStatus('接続が拒否されました。ログイン状態と他のタブでの利用を確認し、もう一度許可してください。');
+        return;
+      }
+      // A failed Upgrade exposes no HTTP status to the page, so the cause is unknown. Bound attempts that never opened.
+      if (opened === undefined && ++this.unopened >= MAX_UNOPENED_ATTEMPTS) {
+        this.options.onPolicyClose();
+        this.options.onStatus('Station に接続できませんでした。接続状態とログイン状態を確認し、もう一度許可してください。');
         return;
       }
       if (opened !== undefined && performance.now() - opened >= 30_000) this.delay = 500;

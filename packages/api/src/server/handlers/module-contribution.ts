@@ -1,4 +1,5 @@
 import type { LocalInference } from '@codexia/contracts';
+import type { EventStreamAuthorization } from '../../auth-credentials.js';
 import type { FastifyHttpContributionRoute } from '../../http-contributions.js';
 import type { ActionHostFactory } from '../action-host.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
@@ -11,7 +12,7 @@ export interface ContributionHandlerDependencies {
   runtime: RuntimeHttpHost;
   actionHost: ActionHostFactory;
   access: Pick<ProjectAccess, 'findAuthorizedProject' | 'freshReader'>;
-  localInferenceForProject?: (projectId: string) => LocalInference | undefined;
+  localInferenceForProject?: (projectId: string, authorization?: EventStreamAuthorization) => LocalInference | undefined;
   trustProxy: boolean;
 }
 
@@ -108,7 +109,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       );
       const canUseLocalInference =
         mcpStreamableRoute && moduleId === 'mcp' && (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
-      const localInference = canUseLocalInference ? localInferenceForProject?.(projectId) : undefined;
+      const localInference = canUseLocalInference ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization) : undefined;
       const result = await runtime.invokeHttp(
         moduleId,
         contributionId,
