@@ -151,6 +151,9 @@ export const heading = style({
   overflowWrap: 'anywhere',
 });
 
+/** Space between the page title and the settings sections that follow it directly. */
+export const pageBody = style({ marginBlockStart: '1.5rem' });
+
 /** Lead paragraph inside a panel or page section. */
 export const lead = style({
   maxWidth: '68ch',
