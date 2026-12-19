@@ -33,6 +33,7 @@ export async function nativeKnowledge(reader: SnapshotReader, story: LoadedStory
       mapping: matches.length === 1 ? 'explicit' : matches.length > 1 ? 'ambiguous' : 'unmapped',
     };
   });
+  const evidenceByKnowledgeId = new Map<string, KnowledgeProjectionEntry['evidence']>();
   const parts = entries.flatMap((entry, index) => {
     const { node } = entry;
     if (node.status !== 'confirmed' && node.status !== 'proposed') return [];
@@ -43,14 +44,16 @@ export async function nativeKnowledge(reader: SnapshotReader, story: LoadedStory
         ['confirmed', 'proposed', 'ambiguous'].includes(mention.status) &&
         ['proposed', 'confirmed', 'needs_review', 'orphaned'].includes(anchor.status),
     );
-    const directEvidence = evidence.some(
-      item =>
-        item.storySceneId === sceneId &&
-        documentMappings.some(
-          mapping => mapping.mapping === 'explicit' && mapping.storySceneId === sceneId && mapping.documentId === item.anchor.documentId,
-        ),
-    );
+    const sceneEvidence = sceneId
+      ? evidence.filter(item => {
+          const mapping = documentMappings.find(candidate => candidate.documentId === item.anchor.documentId);
+          if (!mapping) return item.storySceneId === null;
+          return mapping.mapping === 'explicit' && mapping.storySceneId === sceneId && item.storySceneId === sceneId;
+        })
+      : evidence;
+    const directEvidence = sceneEvidence.some(item => item.storySceneId === sceneId);
     if (sceneId && !directEvidence && !(link.mapping === 'explicit' && link.storyEntityIds.some(id => related.has(id)))) return [];
+    evidenceByKnowledgeId.set(node.id, sceneEvidence);
     return [
       {
         kind: 'native-knowledge',
@@ -64,7 +67,7 @@ export async function nativeKnowledge(reader: SnapshotReader, story: LoadedStory
           relations: entry.relations.filter(
             relation => relation.status === 'confirmed' && confirmedIds.has(relation.sourceId) && confirmedIds.has(relation.targetId),
           ),
-          evidence: evidence.map(({ anchor, mention, assertions, storySceneId, quote, current }) => ({
+          evidence: sceneEvidence.map(({ anchor, mention, assertions, storySceneId, quote, current }) => ({
             anchor,
             mention,
             assertions: assertions.filter(({ assertion }) => assertion.status === 'confirmed'),
@@ -85,17 +88,14 @@ export async function nativeKnowledge(reader: SnapshotReader, story: LoadedStory
       },
     ];
   });
-  const includedIds = new Set(parts.map(part => part.value.knowledgeId));
-  const omissions = entries
-    .filter(({ node }) => includedIds.has(node.id))
-    .flatMap(({ node, evidence }) =>
-      evidence
-        .filter(item => item.quote === null && ['confirmed', 'proposed', 'ambiguous'].includes(item.mention.status))
-        .map(item => ({
-          knowledgeId: node.id,
-          reason: item.quoteOmission === 'projection-budget' ? 'source-quote-budget' : 'source-quote-unavailable',
-        })),
-    );
+  const omissions = [...evidenceByKnowledgeId].flatMap(([knowledgeId, evidence]) =>
+    evidence
+      .filter(item => item.quote === null && ['confirmed', 'proposed', 'ambiguous'].includes(item.mention.status))
+      .map(item => ({
+        knowledgeId,
+        reason: item.quoteOmission === 'projection-budget' ? 'source-quote-budget' : 'source-quote-unavailable',
+      })),
+  );
   const limitReasons = new Set(entries.flatMap(entryLimits));
   if (projection.nodeLimitReached) limitReasons.add('node-inventory-limit');
   return {
