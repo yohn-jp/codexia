@@ -352,3 +352,35 @@ test('archive export reads related data when the floor is not exceeded', async (
   assert.equal(reads.heads, 1);
   assert.equal(reads.later, 3);
 });
+
+test('archive export stops reading evidence once retained anchors alone exceed 8 MiB', async () => {
+  const reads = { documents: 0, assertions: 0 };
+  const evidenceDocuments = Array.from({ length: 100 }, () => randomUUID());
+  await assert.rejects(
+    exportWorkArchive(
+      persistence({
+        listEvidenceDocumentIds: async () => evidenceDocuments,
+        listDocumentEvidence: async (_project: unknown, document: string) => {
+          reads.documents++;
+          return records(499, () => ({
+            id: randomUUID(),
+            documentId: document,
+            revisionId,
+            fromUtf16: 0,
+            toUtf16: 1,
+            quoteSha256,
+            status: 'confirmed',
+          }));
+        },
+        listAssertions: async () => {
+          reads.assertions++;
+          return [];
+        },
+      }),
+      projectId,
+    ),
+    { status: 413, code: 'WORK_ARCHIVE_TOO_LARGE' },
+  );
+  assert.ok(reads.documents < evidenceDocuments.length);
+  assert.equal(reads.assertions, 0);
+});

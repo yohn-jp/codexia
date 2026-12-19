@@ -574,6 +574,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     if (previouslyUnresolved) {
       const decoded = unresolvedSchema.safeParse(previouslyUnresolved.value);
       if (!decoded.success) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'Retained unresolved evidence is invalid');
+      addSizeFloor(decoded.data);
       unresolved.anchors.push(...decoded.data.anchors);
       unresolved.mentions.push(...decoded.data.mentions);
       unresolved.assertionEvidence.push(...decoded.data.assertionEvidence);
@@ -605,6 +606,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
           entry.fromUtf16 < entry.toUtf16 &&
           entry.toUtf16 <= canonical.markdown.length &&
           digest(canonical.markdown.slice(entry.fromUtf16, entry.toUtf16)) === entry.quoteSha256;
+        addSizeFloor(entry);
         if (current) archiveAnchors.push(entry);
         else unresolved.anchors.push(entry);
         checkSnapshotCount(page.mentions.length, linkReadLimits.mentionsPerAnchor, `Mentions for evidence ${anchor.id}`);
@@ -617,12 +619,14 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
             confidence: item.confidence,
             extractorVersion: item.extractorVersion,
           };
+          addSizeFloor(link);
           if (current) mentions.push(link);
           else unresolved.mentions.push(link);
         }
         checkSnapshotCount(page.assertions.length, linkReadLimits.assertionsPerAnchor, `Assertion evidence for evidence ${anchor.id}`);
         for (const item of page.assertions) {
           const link = { assertionId: item.assertionId, evidenceId: item.evidenceId, role: item.role };
+          addSizeFloor(link);
           if (current) assertionEvidence.push(link);
           else unresolved.assertionEvidence.push(link);
         }
@@ -648,7 +652,9 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
         if (!(item.moduleId === 'core.portable.archive')) omittedRecords.push(`${item.moduleId}:${item.key}`);
         continue;
       }
-      moduleRecords.push({ moduleId: item.moduleId, key: item.key, value: item.value });
+      const record = { moduleId: item.moduleId, key: item.key, value: item.value };
+      addSizeFloor(record);
+      moduleRecords.push(record);
     }
     const result: WorkArchive = {
       format: WORK_ARCHIVE_FORMAT,
