@@ -61,8 +61,6 @@ export const addForm = style([
     borderBlockEnd: `1px solid ${themeVars.line}`,
   },
 ]);
-export const addFormFields = formGrid;
-export const inlineForm = style([formGrid, { gridColumn: '1 / -1', marginBlockStart: '0.15rem' }]);
 
 export const formRow = style({
   display: 'flex',

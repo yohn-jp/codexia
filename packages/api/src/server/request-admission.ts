@@ -1,0 +1,268 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { type ActionDescriptor, MCP_OAUTH_SCOPE_BY_EFFECT, protectedResourceMetadataUrl } from '@codexia/contracts';
+import type { FastifyRequest } from 'fastify';
+import type { createBetterAuthRuntime } from '../better-auth.js';
+import { createOAuthMcpAuthenticator, type OAuthMcpOptions, type OAuthMcpPrincipal } from '../oauth-mcp.js';
+import { createOAuthOwnerAuthenticator, type OAuthOwnerOptions } from '../oauth-owner.js';
+import { OAuthAuthenticationError } from '../oauth-token.js';
+import type { Admission, AdmitRequest } from './handler-context.js';
+import { httpFailure, mcpChallenge, normalizeCorsOrigins, requestProtocol, sameOrigin, vary } from './http-support.js';
+import type { RequestScopes, ServerLifecycle } from './lifecycle.js';
+import type { createProjectAccess } from './project-access.js';
+
+type BetterAuthRuntime = NonNullable<ReturnType<typeof createBetterAuthRuntime>>;
+
+export function createRequestAdmission(dependencies: {
+  betterAuth: BetterAuthRuntime;
+  oauthOwner?: OAuthOwnerOptions;
+  oauthMcp?: OAuthMcpOptions;
+  corsAllowedOrigins?: readonly string[];
+  trustProxy: boolean;
+  access: ReturnType<typeof createProjectAccess>;
+  requestScopes: RequestScopes;
+  lifecycle: ServerLifecycle;
+}) {
+  const {
+    betterAuth,
+    oauthOwner,
+    oauthMcp,
+    corsAllowedOrigins: configuredCorsOrigins,
+    trustProxy,
+    access,
+    requestScopes,
+    lifecycle,
+  } = dependencies;
+  const authenticateOAuthOwner = oauthOwner ? createOAuthOwnerAuthenticator(oauthOwner) : undefined;
+  const authenticateOAuthMcp = oauthMcp ? createOAuthMcpAuthenticator(oauthMcp) : undefined;
+  const publicBetterAuth =
+    betterAuth.audience?.startsWith('https://') && betterAuth.issuer?.startsWith('https://') ? betterAuth : undefined;
+  const oauthResource = oauthMcp?.audience ?? publicBetterAuth?.audience;
+  const oauthAuthorizationServer = oauthMcp?.issuer ?? publicBetterAuth?.issuer;
+  const oauthMcpMetadataUrl = oauthResource ? protectedResourceMetadataUrl(oauthResource) : undefined;
+  const oauthMcpMetadata =
+    oauthResource && oauthAuthorizationServer ? { resource: oauthResource, authorizationServer: oauthAuthorizationServer } : undefined;
+  const corsAllowedOrigins = normalizeCorsOrigins(configuredCorsOrigins);
+  const { assertAssignedProject, findAuthorizedProject } = access;
+
+  const publicAuthorities = new Set(
+    [oauthResource, oauthAuthorizationServer, betterAuth.issuer]
+      .filter((url): url is string => typeof url === 'string')
+      .map(url => new URL(url).host),
+  );
+  const checkRequestTarget = (request: IncomingMessage, mcp: boolean): void => {
+    const rawPath = (request.url ?? '/').split('?', 1)[0] ?? '/';
+    if (
+      !rawPath.startsWith('/') ||
+      rawPath.startsWith('//') ||
+      Array.from(rawPath).some(character => character <= ' ' || character === '\x7f' || character === '\\')
+    ) {
+      throw httpFailure(400, 'INVALID_PATH', 'Request target must use an origin-relative path');
+    }
+    const host = request.headers.host;
+    if (!host || /[\s,@/\\?#]/u.test(host)) throw httpFailure(400, 'HOST_INVALID', 'Request Host is invalid');
+    let target: URL;
+    try {
+      target = new URL(`${requestProtocol(request, trustProxy)}//${host}`);
+    } catch {
+      throw httpFailure(400, 'HOST_INVALID', 'Request Host is invalid');
+    }
+    const forwardedHost = request.headers['x-forwarded-host'];
+    if (trustProxy && forwardedHost !== undefined && forwardedHost !== host) {
+      throw httpFailure(400, 'HOST_INVALID', 'Forwarded Host does not match the request Host');
+    }
+    if (mcp && publicAuthorities.size > 0 && !publicAuthorities.has(target.host)) {
+      const peer = request.socket.remoteAddress?.replace(/^::ffff:/u, '');
+      const local = peer === '127.0.0.1' || peer === '::1';
+      if (!local || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
+        throw httpFailure(403, 'MCP_HOST_DENIED', 'Request Host is not configured for MCP');
+      }
+    }
+  };
+  const checkOrigin = (request: IncomingMessage, response: ServerResponse, isApiRoute: boolean, mcpStreamableRoute: boolean) => {
+    checkRequestTarget(request, mcpStreamableRoute);
+    const originHeader = request.headers.origin;
+    const crossOrigin = originHeader !== undefined && !sameOrigin(request, trustProxy);
+    if (isApiRoute && crossOrigin) {
+      vary(response, 'Origin');
+      vary(response, 'Access-Control-Request-Method');
+      vary(response, 'Access-Control-Request-Headers');
+      if (typeof originHeader !== 'string' || !corsAllowedOrigins.has(originHeader)) {
+        throw httpFailure(403, 'CORS_ORIGIN_DENIED', 'Cross-origin API access is not configured for this origin');
+      }
+      if (request.headers.cookie !== undefined) {
+        throw httpFailure(403, 'CORS_COOKIE_DENIED', 'Cross-origin API access requires bearer credentials without cookies');
+      }
+      response.setHeader('Access-Control-Allow-Origin', originHeader);
+      if (mcpStreamableRoute) response.setHeader('Access-Control-Expose-Headers', 'MCP-Protocol-Version, WWW-Authenticate');
+    }
+
+    return crossOrigin;
+  };
+  const checkPathParams = (params: Record<string, string>): void => {
+    for (const param of Object.values(params)) {
+      if (
+        Array.from(param).some(character => character < ' ' || character === '\x7f' || character === '/' || character === '\\') ||
+        param === '.' ||
+        param === '..'
+      ) {
+        throw httpFailure(400, 'INVALID_ID', 'Invalid route parameter');
+      }
+    }
+  };
+  const admit: AdmitRequest = async (request, response, params, query, policy, deadline, declared) => {
+    const standaloneMcpRoute = policy === 'mcp';
+    const mcpStreamableRoute = standaloneMcpRoute || policy === 'mcp-module';
+    const needsAuth = policy !== 'public';
+    const isRead = request.method === 'GET' || request.method === 'HEAD';
+    let resolvedProjectId = params.projectId ?? '';
+    // An explicit descriptor policy delegates to the existing action resolver.
+    const declaredMcp = declared?.mcp;
+    const authHeader = request.headers.authorization;
+    const bearer = typeof authHeader === 'string' && /^bearer /iu.test(authHeader) ? authHeader.slice(7) : '';
+    const challenge = (invalidToken = false) => {
+      const header =
+        mcpStreamableRoute && oauthMcpMetadataUrl
+          ? mcpChallenge(oauthMcpMetadataUrl)
+          : `Bearer realm="codexia"${invalidToken ? ', error="invalid_token"' : ''}`;
+      response.setHeader('WWW-Authenticate', header);
+    };
+    const rejectOAuth = (error: unknown): never => {
+      const failure =
+        error instanceof OAuthAuthenticationError
+          ? error
+          : new OAuthAuthenticationError(401, 'OAUTH_TOKEN_INVALID', 'OAuth access token is invalid or unverifiable');
+      if (failure.status === 401) challenge(true);
+      throw httpFailure(failure.status, failure.code, failure.message);
+    };
+    let oauthPrincipal: ReturnType<NonNullable<typeof authenticateOAuthOwner>['authorize']> | undefined;
+    let sessionOwnerId: string | undefined;
+    // Cookie credentials can only establish an author principal on author API routes.
+    if (needsAuth && request.headers.cookie && (await betterAuth.hasSessionCookie(request.headers.cookie))) {
+      if (authHeader !== undefined) {
+        throw httpFailure(403, 'AMBIGUOUS_CREDENTIALS', 'Send only one authentication credential');
+      }
+      if (policy === 'api' || policy === 'persistence') {
+        let session: Awaited<ReturnType<typeof betterAuth.checkOwnerSession>>;
+        try {
+          session = await betterAuth.checkOwnerSession(betterAuth.toHeaders(request.headers), { write: !isRead, fresh: false });
+        } catch {
+          throw httpFailure(503, 'OWNER_SESSION_UNAVAILABLE', 'Owner session verification is unavailable');
+        }
+        if (session.status !== 200) {
+          if (session.status === 403) throw httpFailure(403, 'OWNER_SESSION_DENIED', 'Owner session admission was denied');
+          throw httpFailure(401, 'UNAUTHORIZED', 'A valid owner session is required');
+        }
+        sessionOwnerId = session.ownerId;
+      }
+    }
+    // OAuth admission returns the verified identity and policy fields.
+    let admittedMcpClient: OAuthMcpPrincipal | undefined;
+    if (standaloneMcpRoute) {
+      if (!oauthMcpMetadataUrl) throw httpFailure(503, 'MCP_OAUTH_UNAVAILABLE', 'Standalone MCP OAuth is not configured');
+      if (!bearer || !authenticateOAuthMcp) {
+        challenge();
+        throw httpFailure(401, 'UNAUTHORIZED', 'MCP OAuth authentication required');
+      }
+    }
+    const bearerAuthenticator = standaloneMcpRoute ? authenticateOAuthMcp : (authenticateOAuthOwner ?? authenticateOAuthMcp);
+    if (needsAuth && bearer && bearerAuthenticator) {
+      try {
+        const claims = await bearerAuthenticator.verify(bearer);
+        if (standaloneMcpRoute || !authenticateOAuthOwner) {
+          admittedMcpClient = authenticateOAuthMcp?.authorize(claims);
+        } else {
+          try {
+            oauthPrincipal = authenticateOAuthOwner.authorize(claims);
+          } catch (error) {
+            if (!authenticateOAuthMcp || !(error instanceof OAuthAuthenticationError) || error.code !== 'OAUTH_SCOPE_REQUIRED') throw error;
+            admittedMcpClient = authenticateOAuthMcp.authorize(claims);
+          }
+        }
+      } catch (error) {
+        rejectOAuth(error);
+      }
+    }
+    if (standaloneMcpRoute && admittedMcpClient) {
+      const requested = query.getAll('projectId');
+      if (requested.length > 1 || requested[0] === '') {
+        throw httpFailure(400, 'INVALID_PROJECT', 'Specify at most one projectId');
+      }
+      const assigned = admittedMcpClient.projectIds;
+      const projectId = requested[0] ?? (assigned.length === 1 ? assigned[0] : undefined);
+      if (!projectId)
+        throw httpFailure(400, 'MCP_PROJECT_REQUIRED', 'Specify projectId when the OAuth client has several project assignments');
+      assertAssignedProject(projectId, assigned);
+      resolvedProjectId = projectId;
+    }
+    if (admittedMcpClient && policy === 'persistence') {
+      throw httpFailure(403, 'OAUTH_MCP_PERSISTENCE_DENIED', 'Standalone MCP clients cannot use the direct persistence API');
+    }
+    deadline?.throwIfAborted();
+    const ownerId = sessionOwnerId ?? oauthPrincipal?.subject;
+    const isAuthor = ownerId !== undefined;
+    const isBearer = Boolean(admittedMcpClient);
+    const canReviewPrivateChangeSets = isAuthor;
+    const hasAuth = isAuthor || isBearer;
+    const mcpAllowedEffects: readonly ActionDescriptor['effect'][] | undefined = admittedMcpClient
+      ? (['read', 'compute', 'propose'] as const).filter(effect => admittedMcpClient.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT[effect]))
+      : undefined;
+    const requireMcpEffect = (effect: ActionDescriptor['effect']): void => {
+      if (!admittedMcpClient) return;
+      const requiredScope = MCP_OAUTH_SCOPE_BY_EFFECT[effect];
+      if (admittedMcpClient.scopes.includes(requiredScope)) return;
+      if (oauthMcpMetadataUrl) response.setHeader('WWW-Authenticate', mcpChallenge(oauthMcpMetadataUrl, requiredScope));
+      throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', `Access token does not grant ${requiredScope}`);
+    };
+    if (admittedMcpClient && (declaredMcp === 'read' || (!declared && isRead && !mcpStreamableRoute))) {
+      requireMcpEffect('read');
+    }
+    if (!hasAuth && needsAuth) {
+      challenge();
+      throw httpFailure(401, 'UNAUTHORIZED', 'Authentication required');
+    }
+    const requireAuthorSession = async (): Promise<string> => {
+      if (!isAuthor) throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'An authenticated author identity is required');
+      return 'owner';
+    };
+    const resolvePublishingAuthor = isAuthor ? requireAuthorSession : undefined;
+    const authorizeActionProposal = async (): Promise<void> => {
+      requireMcpEffect('propose');
+      if (!isAuthor && !isBearer)
+        throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'An authenticated author or bearer identity is required to propose changes');
+    };
+    const resolveNativeProposalActor = hasAuth
+      ? async (): Promise<string> => {
+          await authorizeActionProposal();
+          return admittedMcpClient?.userId ?? 'owner';
+        }
+      : undefined;
+    if (needsAuth && lifecycle.shuttingDown && !isRead) {
+      throw httpFailure(503, 'SHUTTING_DOWN', 'The server is draining and is not accepting new mutations');
+    }
+    if (admittedMcpClient && resolvedProjectId && !(await findAuthorizedProject(resolvedProjectId, admittedMcpClient.projectIds))) {
+      throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
+    }
+    if (admittedMcpClient && declaredMcp === 'deny') {
+      throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'An authenticated author identity is required');
+    }
+    if (admittedMcpClient && declaredMcp === 'propose') requireMcpEffect('propose');
+    return {
+      projectId: resolvedProjectId,
+      isAuthor,
+      ownerId,
+      isBearer,
+      canReviewPrivateChangeSets,
+      admittedMcpClient,
+      mcpAllowedEffects,
+      requireMcpEffect,
+      requireAuthorSession,
+      authorizeActionProposal,
+      resolveNativeProposalActor,
+      resolvePublishingAuthor,
+      signal: requestScopes.signalFor(request, response),
+    };
+  };
+  const routeContexts = new WeakMap<FastifyRequest, Admission>();
+
+  return { admit, checkOrigin, checkPathParams, routeContexts, oauthMcpMetadata, oauthMcpMetadataUrl };
+}

@@ -227,6 +227,8 @@ export function PersistenceScratch({
   const [attachmentError, setAttachmentError] = useState('');
   const [protectedGeneration, setProtectedGeneration] = useState(-1);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const pendingRead = useRef<Promise<void>>(Promise.resolve());
   const pendingAttachments = useRef(0);
@@ -300,6 +302,9 @@ export function PersistenceScratch({
   });
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setLoadFailed(false);
+    setError('');
     void journal
       .getScratch(projectId, path, authorScope)
       .then(snapshot => {
@@ -311,14 +316,17 @@ export function PersistenceScratch({
         setLoading(false);
       })
       .catch(cause => {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : 'スクラッチを読み込めませんでした。');
+        if (cancelled) return;
+        setError(cause instanceof Error ? cause.message : 'スクラッチを読み込めませんでした。');
+        setLoadFailed(true);
+        setLoading(false);
       });
     registerGuard({ protect: () => protectRef.current(), hasUnprotectedInput });
     return () => {
       cancelled = true;
       registerGuard(null);
     };
-  }, [journal, projectId, path, authorScope, registerGuard]);
+  }, [journal, projectId, path, authorScope, registerGuard, loadAttempt]);
   useEffect(() => {
     if (!loading && draft.generation > 0) void protectRef.current().catch(() => {});
   }, [draft.generation, loading]);
@@ -418,7 +426,7 @@ export function PersistenceScratch({
         className={scratch.note}
         id={`${uniqueElementId}-pg-scratch`}
         value={draft.text}
-        disabled={loading || saving}
+        disabled={loading || loadFailed || saving}
         onChange={event =>
           publish({
             ...draftRef.current,
@@ -436,7 +444,7 @@ export function PersistenceScratch({
           type="file"
           accept="image/*"
           multiple
-          disabled={loading || saving}
+          disabled={loading || loadFailed || saving}
           onChange={event => {
             void attach(Array.from(event.target.files ?? []));
             event.target.value = '';
@@ -446,7 +454,13 @@ export function PersistenceScratch({
       {draft.images.map(image => (
         <img key={image.id} src={image.data} alt={image.name} width="120" />
       ))}
-      <Button tone="outline" size="control" type="button" disabled={loading || saving} onClick={() => void protect().catch(() => {})}>
+      <Button
+        tone="outline"
+        size="control"
+        type="button"
+        disabled={loading || loadFailed || saving}
+        onClick={() => void protect().catch(() => {})}
+      >
         続ける
       </Button>
       {draft.pendingNoteRequest && !pendingMatchesCurrent && (
@@ -456,7 +470,7 @@ export function PersistenceScratch({
         tone="outline"
         size="control"
         type="button"
-        disabled={!canCreateNote || loading || saving || (!draft.text && !draft.images.length && !draft.pendingNoteRequest)}
+        disabled={!canCreateNote || loading || loadFailed || saving || (!draft.text && !draft.images.length && !draft.pendingNoteRequest)}
         onClick={() => void saveNote()}
       >
         {draft.pendingNoteRequest
@@ -467,6 +481,11 @@ export function PersistenceScratch({
       </Button>
       {Boolean(attachmentError) && <p role="alert">{attachmentError}</p>}
       {Boolean(error) && <p role="alert">{error}</p>}
+      {loadFailed ? (
+        <Button tone="outline" size="control" type="button" onClick={() => setLoadAttempt(value => value + 1)}>
+          スクラッチを再読み込み
+        </Button>
+      ) : null}
     </details>
   );
 }

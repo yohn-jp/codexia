@@ -6,6 +6,15 @@ on:
       release_version:
         required: true
         type: string
+    secrets:
+      APT_R2_ACCESS_KEY_ID:
+        required: true
+      APT_R2_SECRET_ACCESS_KEY:
+        required: true
+      APT_SIGNING_PRIVATE_KEY:
+        required: true
+      APT_SIGNING_PASSPHRASE:
+        required: false
   workflow_dispatch:
     inputs:
       release_version:

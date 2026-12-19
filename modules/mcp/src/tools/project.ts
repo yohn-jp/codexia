@@ -4,7 +4,6 @@ import type { McpActionClient } from '../api-client.js';
 import { byteLength, errorResult, guarded, invoke, outputResult, scopedClient, toolOutputSchema } from './shared.js';
 
 const projectIdSchema = z.string().min(1).max(256).optional().describe('Registered project ID');
-const AUTHOR_OPERATION_ACTIONS = new Set(['core.approve', 'core.checkpoint', 'core.reconcile', 'core.publish', 'core.apply', 'core.sync']);
 
 /** Register project discovery and the bounded generic Action adapter. */
 export function registerProjectTools(server: McpServer, baseClient: McpActionClient): void {
@@ -51,8 +50,6 @@ export function registerProjectTools(server: McpServer, baseClient: McpActionCli
       outputSchema: toolOutputSchema,
     },
     guarded(async ({ project_id, action_id, input }) => {
-      if (AUTHOR_OPERATION_ACTIONS.has(action_id))
-        return errorResult('FORBIDDEN', 'MCP cannot approve, checkpoint, reconcile, apply, or publish author changes');
       if (byteLength(input) > 1_048_576) return errorResult('INVALID_INPUT', 'Action input exceeds the 1 MiB MCP limit');
       const client = scopedClient(baseClient, project_id);
       const action = (await client.listActions()).find(candidate => candidate.id === action_id);

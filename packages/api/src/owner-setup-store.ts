@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { DBTransactionAdapter } from '@better-auth/core/db/adapter';
+import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool } from 'pg';
 
 const SETUP_ID = 'first-owner';
@@ -148,8 +149,7 @@ export async function issueOwnerSetupGrant(
   handoff: (grant: IssuedGrant) => Promise<void>,
 ): Promise<boolean> {
   const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+  return runClientTransaction(client, async () => {
     // The grant row serializes issuance with the Better Auth enrollment transaction.
     // Identity writes from old operator registration are excluded by its host lock,
     // with the empty-user check in the ceremony retained as an independent guard.
@@ -184,14 +184,8 @@ export async function issueOwnerSetupGrant(
     );
     const issued = rows[0];
     if (issued) await handoff({ grantId, key, expiresAt: issued.expires_at });
-    await client.query('COMMIT');
     return Boolean(issued);
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 export async function ownerSetupTableExists(pool: Pool): Promise<boolean> {

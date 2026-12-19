@@ -2,8 +2,8 @@
 /**
  * Pinned, isolated runtime for the official Cloudflare CLI (`cf`).
  *
- * The runtime is installed from the committed npm lock only after the
- * release-candidate and OAuth-storage approvals are recorded. Child processes
+ * Package builds install and verify the committed npm closure. The installed
+ * Bootstrap still checks release-candidate and OAuth-storage approvals before execution. Child processes
  * receive an explicit environment allowlist; ambient CLOUDFLARE_* variables are
  * never inherited. Raw CLI stderr is never returned to callers.
  */
@@ -38,12 +38,14 @@ export class CfRuntimeError extends Error {
    * @param {string} code
    * @param {string} message
    * @param {number} [httpStatus] status from the pinned CLI HTTP error footer; no raw output
+   * @param {number} [apiErrorCode] numeric code from the pinned CLI APIError block
    */
-  constructor(code, message, httpStatus) {
+  constructor(code, message, httpStatus, apiErrorCode) {
     super(message);
     this.name = 'CfRuntimeError';
     this.code = code;
     this.httpStatus = httpStatus;
+    this.apiErrorCode = apiErrorCode;
   }
 }
 
@@ -376,7 +378,7 @@ export function diagnoseDeviceFlowOutput(text) {
  * @param {(diagnosis: ReturnType<typeof diagnoseDeviceFlowOutput>) => void} [options.onDeviceStall] called once when no Device Flow notice was recognized after `deviceWaitMs`
  * @param {number} [options.deviceWaitMs]
  * @param {AbortSignal} [options.signal] aborting kills the child; the result resolves only after the child has exited
- * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, apiStatus: number | null, spawnFailed: boolean, aborted: boolean }>}
+ * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, apiStatus: number | null, apiErrorCode: number | undefined, spawnFailed: boolean, aborted: boolean }>}
  */
 export function runChild({
   spawn,
@@ -427,12 +429,15 @@ export function runChild({
       out.length = 0;
       const rejected = /http 40[13]|unauthorized|forbidden/i.test(errTail);
       // Pinned cf uses a NO_COLOR APIError block with a status footer. Keep
-      // only its three-digit status, never server notes, URL, or CLI text.
-      const status = /^┌ APIError\r?\n(?:│[^\r\n]*\r?\n)*│ ([45][0-9]{2})(?: [^\r\n]*)?\r?\n└\r?$/mu.exec(errTail)?.[1];
+      // only its status and bounded numeric API code, never server notes or URLs.
+      const apiError = /^┌ APIError\r?\n(?:│[^\r\n]*\r?\n)*│ ([45][0-9]{2})(?: [^\r\n]*)?\r?\n└\r?$/mu.exec(errTail);
+      const status = apiError?.[1];
+      const errorCode = apiError?.[0].match(/^│ \[([1-9][0-9]{0,7})\](?: |\r?$)/mu)?.[1];
+      const apiErrorCode = errorCode === undefined ? undefined : Number(errorCode);
       const apiStatus = status === undefined ? null : Number(status);
       errTail = '';
       signal?.removeEventListener('abort', onAbort);
-      resolve({ code, stdout, timedOut, overflow, rejected, apiStatus, spawnFailed, aborted });
+      resolve({ code, stdout, timedOut, overflow, rejected, apiStatus, apiErrorCode, spawnFailed, aborted });
     };
     const kill = () => {
       try {
@@ -531,6 +536,111 @@ function childEnvironment({ root, home = name => join(root, name), nodeBin, inhe
 }
 
 /**
+ * Installs and verifies the fixed dependency closure in an already private scratch directory.
+ * @param {{root:string, supplyDirectory:string, nodeExecutable?:string, npmCli?:string, spawn?:Function,
+ * pinnedVersion?:string, timeouts?:{installMs?:number}, signal?:AbortSignal}} options
+ */
+export async function installCfPackage({
+  root,
+  supplyDirectory,
+  nodeExecutable = process.execPath,
+  npmCli = undefined,
+  spawn = nodeSpawn,
+  pinnedVersion = CF_PINNED_VERSION,
+  timeouts = {},
+  signal = undefined,
+}) {
+  await verifyCfPackageAssets(supplyDirectory, pinnedVersion);
+  const npmEntry = npmCli ?? join(dirname(dirname(nodeExecutable)), 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  try {
+    await stat(npmEntry);
+  } catch {
+    throw new CfRuntimeError('CF_NPM_UNAVAILABLE', 'cf を固定するための npm が見つかりません');
+  }
+
+  for (const name of ['home', 'config', 'cache', 'data', 'state', 'work', 'npm-cache', 'tmp']) {
+    // npm only; cf credential paths are in the tmpfs store
+    await mkdir(join(root, name), { recursive: true, mode: 0o700 });
+  }
+  for (const name of ['npmrc', 'global-npmrc']) {
+    await writeFile(join(root, name), '', { mode: 0o600 });
+  }
+  const workDir = join(root, 'work');
+  for (const asset of ['package.json', 'package-lock.json']) {
+    await copyFile(join(supplyDirectory, 'cf-runtime', asset), join(workDir, asset), fsConstants.COPYFILE_EXCL);
+    await chmod(join(workDir, asset), 0o600);
+  }
+
+  const nodeBin = dirname(nodeExecutable);
+  const npmEnv = {
+    ...childEnvironment({ root, nodeBin }),
+    NPM_CONFIG_CACHE: join(root, 'npm-cache'),
+    NPM_CONFIG_USERCONFIG: join(root, 'npmrc'),
+    NPM_CONFIG_GLOBALCONFIG: join(root, 'global-npmrc'),
+    NPM_CONFIG_REGISTRY: NPM_REGISTRY,
+    NPM_CONFIG_AUDIT: 'false',
+    NPM_CONFIG_FUND: 'false',
+    NPM_CONFIG_IGNORE_SCRIPTS: 'true',
+  };
+  const installMs = timeouts.installMs ?? INSTALL_TIMEOUT_MS;
+  const install = await runChild({
+    spawn,
+    command: nodeExecutable,
+    cwd: workDir,
+    env: npmEnv,
+    timeoutMs: installMs,
+    signal,
+    args: [
+      npmEntry,
+      'ci',
+      '--ignore-scripts',
+      '--no-audit',
+      '--no-fund',
+      '--no-progress',
+      '--fetch-retries=1',
+      '--fetch-timeout=120000',
+      `--registry=${NPM_REGISTRY}`,
+    ],
+  });
+  if (install.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の準備は中断されました');
+  if (install.code !== 0 || install.timedOut || install.overflow || install.spawnFailed) {
+    throw new CfRuntimeError(
+      'CF_INSTALL_FAILED',
+      '固定版 cf の依存導入が完了しませんでした（integrity・registry・期限を確認してください）',
+    );
+  }
+
+  // Provenance is checked against the registry's signing trust root. Any
+  // unreachable or blocked check is a failure, never a skipped verification.
+  const signatures = await runChild({
+    spawn,
+    command: nodeExecutable,
+    cwd: workDir,
+    env: npmEnv,
+    timeoutMs: installMs,
+    signal,
+    args: [npmEntry, 'audit', 'signatures', `--registry=${NPM_REGISTRY}`],
+  });
+  if (signatures.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の準備は中断されました');
+  if (signatures.code !== 0 || signatures.timedOut || signatures.overflow || signatures.spawnFailed) {
+    throw new CfRuntimeError('CF_PROVENANCE_UNVERIFIED', '固定版 cf の署名・provenance を検証できませんでした（fail closed）');
+  }
+
+  return checkInstalledCf(workDir, pinnedVersion);
+}
+
+async function checkInstalledCf(workDir, pinnedVersion) {
+  const cli = join(workDir, 'node_modules', 'cf', 'bin', 'cf');
+  const installedManifest = await readFile(join(workDir, 'node_modules', 'cf', 'package.json'), 'utf8').catch(() => '');
+  const installedVersion = installedManifest ? parseVersion(installedManifest) : '';
+  const cliInfo = await stat(cli).catch(() => null);
+  if (!cliInfo?.isFile() || installedVersion !== pinnedVersion) {
+    throw new CfRuntimeError('CF_VERSION_MISMATCH', '導入された cf のエントリーポイントまたは版が固定値と一致しません');
+  }
+  return { workDir, cli };
+}
+
+/**
  * Installs the pinned cf runtime into a fresh isolated directory and verifies it.
  * Any failure removes the isolated directory before rethrowing.
  *
@@ -541,6 +651,7 @@ function childEnvironment({ root, home = name => join(root, name), nodeBin, inhe
  * @param {string} options.supplyDirectory directory containing `cf-runtime/package.json` and lock
  * @param {Function} [options.spawn] child spawner, defaults to node:child_process spawn
  * @param {string} [options.nodeExecutable] node binary used to run npm and cf
+ * @param {string} [options.bundledDirectory] verified package dependency closure; never falls back to npm when supplied
  * @param {string} [options.npmCli] npm-cli.js entry; defaults to the npm shipped with nodeExecutable
  * @param {string} [options.pinnedVersion]
  * @param {{ callMs?: number, installMs?: number }} [options.timeouts]
@@ -555,6 +666,7 @@ export async function prepareCfRuntime({
   spawn = nodeSpawn,
   nodeExecutable = process.execPath,
   npmCli,
+  bundledDirectory,
   pinnedVersion = CF_PINNED_VERSION,
   timeouts = {},
   signal,
@@ -572,15 +684,6 @@ export async function prepareCfRuntime({
   ) {
     throw new CfRuntimeError('CF_ARGUMENT_INVALID', 'cf の作業ディレクトリと供給ディレクトリは絶対パスで指定してください');
   }
-  await verifyCfPackageAssets(supplyDirectory, pinnedVersion);
-
-  const npmEntry = npmCli ?? join(dirname(dirname(nodeExecutable)), 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  try {
-    await stat(npmEntry);
-  } catch {
-    throw new CfRuntimeError('CF_NPM_UNAVAILABLE', 'cf を固定するための npm が見つかりません');
-  }
-
   const root = await mkdtemp(join(directory, 'cf-'));
   let closed = false;
   const cleanup = async () => {
@@ -595,81 +698,11 @@ export async function prepareCfRuntime({
     closed = true;
   };
   try {
-    for (const name of ['home', 'config', 'cache', 'data', 'state', 'work', 'npm-cache', 'tmp']) {
-      // npm only; cf credential paths are in the tmpfs store
-      await mkdir(join(root, name), { recursive: true, mode: 0o700 });
-    }
-    for (const name of ['npmrc', 'global-npmrc']) {
-      await writeFile(join(root, name), '', { mode: 0o600 });
-    }
-    const workDir = join(root, 'work');
-    for (const asset of ['package.json', 'package-lock.json']) {
-      await copyFile(join(supplyDirectory, 'cf-runtime', asset), join(workDir, asset), fsConstants.COPYFILE_EXCL);
-      await chmod(join(workDir, asset), 0o600);
-    }
-
+    const { workDir, cli } =
+      bundledDirectory === undefined
+        ? await installCfPackage({ root, supplyDirectory, nodeExecutable, npmCli, spawn, pinnedVersion, timeouts, signal })
+        : await checkInstalledCf(bundledDirectory, pinnedVersion);
     const nodeBin = dirname(nodeExecutable);
-    const npmEnv = {
-      ...childEnvironment({ root, nodeBin }),
-      NPM_CONFIG_CACHE: join(root, 'npm-cache'),
-      NPM_CONFIG_USERCONFIG: join(root, 'npmrc'),
-      NPM_CONFIG_GLOBALCONFIG: join(root, 'global-npmrc'),
-      NPM_CONFIG_REGISTRY: NPM_REGISTRY,
-      NPM_CONFIG_AUDIT: 'false',
-      NPM_CONFIG_FUND: 'false',
-      NPM_CONFIG_IGNORE_SCRIPTS: 'true',
-    };
-    const installMs = timeouts.installMs ?? INSTALL_TIMEOUT_MS;
-    const install = await runChild({
-      spawn,
-      command: nodeExecutable,
-      cwd: workDir,
-      env: npmEnv,
-      timeoutMs: installMs,
-      signal,
-      args: [
-        npmEntry,
-        'ci',
-        '--ignore-scripts',
-        '--no-audit',
-        '--no-fund',
-        '--no-progress',
-        '--fetch-retries=1',
-        '--fetch-timeout=120000',
-        `--registry=${NPM_REGISTRY}`,
-      ],
-    });
-    if (install.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の準備は中断されました');
-    if (install.code !== 0 || install.timedOut || install.overflow || install.spawnFailed) {
-      throw new CfRuntimeError(
-        'CF_INSTALL_FAILED',
-        '固定版 cf の依存導入が完了しませんでした（integrity・registry・期限を確認してください）',
-      );
-    }
-
-    // Provenance is checked against the registry's signing trust root. Any
-    // unreachable or blocked check is a failure, never a skipped verification.
-    const signatures = await runChild({
-      spawn,
-      command: nodeExecutable,
-      cwd: workDir,
-      env: npmEnv,
-      timeoutMs: installMs,
-      signal,
-      args: [npmEntry, 'audit', 'signatures', `--registry=${NPM_REGISTRY}`],
-    });
-    if (signatures.aborted) throw new CfRuntimeError('CF_ABORTED', 'cf の準備は中断されました');
-    if (signatures.code !== 0 || signatures.timedOut || signatures.overflow || signatures.spawnFailed) {
-      throw new CfRuntimeError('CF_PROVENANCE_UNVERIFIED', '固定版 cf の署名・provenance を検証できませんでした（fail closed）');
-    }
-
-    const cli = join(workDir, 'node_modules', 'cf', 'bin', 'cf');
-    const installedManifest = await readFile(join(workDir, 'node_modules', 'cf', 'package.json'), 'utf8').catch(() => '');
-    const installedVersion = installedManifest ? parseVersion(installedManifest) : '';
-    const cliInfo = await stat(cli).catch(() => null);
-    if (!cliInfo?.isFile() || installedVersion !== pinnedVersion) {
-      throw new CfRuntimeError('CF_VERSION_MISMATCH', '導入された cf のエントリーポイントまたは版が固定値と一致しません');
-    }
 
     let closedRuntime = false;
     /**
@@ -692,7 +725,7 @@ export async function prepareCfRuntime({
         pending = runChild({
           spawn,
           command: nodeExecutable,
-          cwd: workDir,
+          cwd: bundledDirectory === undefined ? workDir : root,
           env: childEnvironment({
             root,
             home: name => credentialStore.environment(name),
@@ -723,6 +756,7 @@ export async function prepareCfRuntime({
             result.apiStatus >= 500 ? 'CF_API_FAILED' : 'CF_REJECTED',
             'cf が Account API Token 発行エラーを報告しました',
             result.apiStatus,
+            result.apiErrorCode,
           );
         }
         if (result.rejected)

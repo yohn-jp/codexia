@@ -24,6 +24,13 @@ beforeEach(async () => {
   await pool.query('TRUNCATE codexia_job_history.job, codexia_job_history.inbox');
 });
 
+/** The element at a position that the test has already established exists. */
+const nth = <T>(items: readonly T[], index: number): T => {
+  const item = items[index];
+  assert.ok(item !== undefined, `no element at ${index}`);
+  return item;
+};
+
 const success = (data: unknown): ActionResult =>
   ({ ok: true, snapshot: { projectId: SNAPSHOT_PROJECT, projectVersion: 1 }, data }) as unknown as ActionResult;
 
@@ -81,15 +88,15 @@ describe('PostgreSQL job history', () => {
     await Promise.all(
       stores.map((store, index) => store.beginDomainJob({ id: `c-${index}`, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })),
     );
-    assert.equal((await stores[0]!.listJobs()).length, 3);
+    assert.equal((await nth(stores, 0).listJobs()).length, 3);
     await Promise.all(stores.map((store, index) => store.markDomainJobRunning(`c-${index}`)));
     await Promise.all(stores.map((store, index) => store.finishDomainJob(`c-${index}`, success({ index }))));
-    const jobs = await stores[0]!.listJobs();
+    const jobs = await nth(stores, 0).listJobs();
     assert.deepEqual(
       jobs.map(job => job.status),
       ['done', 'done', 'done'],
     );
-    assert.equal((await stores[0]!.listInbox()).items.length, 1, 'unread notifications of one type and project coalesce');
+    assert.equal((await nth(stores, 0).listInbox()).items.length, 1, 'unread notifications of one type and project coalesce');
   });
 
   it('converges unfinished jobs to the interrupted state once after a restart', async () => {
@@ -309,7 +316,7 @@ describe('PostgreSQL job history', () => {
     // An unfinished job is counted at its reservation alone (plus one separator), whatever its current record is.
     const counted = (row: (typeof rows)[number]) => (row.finishedAt === null ? reservation + 1 : compact(row, row.result));
     const fixed = rows.slice(1).reduce((sum, row) => sum + counted(row), 0) + reservation + 1;
-    const tunerBase = compact(rows[0]!, { pad: '' });
+    const tunerBase = compact(nth(rows, 0), { pad: '' });
     for (const [overBy, tunerRetained] of [
       [0, true],
       [1, false],
@@ -317,7 +324,7 @@ describe('PostgreSQL job history', () => {
       await pool.query('TRUNCATE codexia_job_history.job');
       for (const row of rows.slice(1)) await insertJob({ ...row, createdAt: at(0) });
       const pad = limit + overBy - fixed - tunerBase;
-      await insertJob({ ...rows[0]!, createdAt: at(0), result: { pad: 'a'.repeat(pad) } });
+      await insertJob({ ...nth(rows, 0), createdAt: at(0), result: { pad: 'a'.repeat(pad) } });
       const store = new JobHistoryStore(pool);
       await store.beginDomainJob({ id: 'n-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
       const left = (await pool.query('SELECT id FROM codexia_job_history.job')).rows.map(row => row.id as string);
@@ -612,9 +619,9 @@ describe('PostgreSQL job history', () => {
     );
     // Every accepted job can still finish, concurrently, with the largest allowed result.
     const open = rows.filter(row => row.open).map(row => row.id as string);
-    await Promise.all(open.map((id, index) => stores[index]!.finishDomainJob(id, success({ big: 'a'.repeat(7_900_000) }))));
+    await Promise.all(open.map((id, index) => nth(stores, index).finishDomainJob(id, success({ big: 'a'.repeat(7_900_000) }))));
     assert.equal(
-      (await stores[0]!.listJobs()).filter(job => job.status === 'done').length,
+      (await nth(stores, 0).listJobs()).filter(job => job.status === 'done').length,
       4,
       'three finished jobs plus the retained older result',
     );
@@ -647,11 +654,13 @@ describe('PostgreSQL job history', () => {
   it('never loses a finish or lets late progress overwrite it when progress, running and finish race', async () => {
     const stores = Array.from({ length: 4 }, () => new JobHistoryStore(pool));
     const ids = Array.from({ length: 3 }, (_, index) => `x-${index}`);
-    await Promise.all(ids.map((id, index) => stores[index % 4]!.beginDomainJob({ id, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })));
+    await Promise.all(
+      ids.map((id, index) => nth(stores, index % 4).beginDomainJob({ id, type: 'speaker-eval', projectId: SNAPSHOT_PROJECT })),
+    );
     const tolerated = (error: unknown) => error instanceof JobHistoryError && error.code === 'job_lifecycle_conflict';
     await Promise.all(
       ids.flatMap((id, index) => {
-        const store = stores[(index + 1) % 4]!;
+        const store = nth(stores, (index + 1) % 4);
         const racing = Array.from({ length: 20 }, (_, step) =>
           store.reportDomainJobProgress(id, (step + 1) / 25).catch(error => {
             if (!tolerated(error)) throw error;
@@ -662,7 +671,7 @@ describe('PostgreSQL job history', () => {
             if (!tolerated(error)) throw error;
           }),
           ...racing,
-          stores[index % 4]!.finishDomainJob(id, success({ id })),
+          nth(stores, index % 4).finishDomainJob(id, success({ id })),
         ];
       }),
     );
@@ -727,7 +736,7 @@ describe('PostgreSQL job history', () => {
     assert.equal(finished.at, job?.finishedAt, 'the returned event describes exactly the committed record');
     if ('event' in reported && reported.event) {
       assert.equal(job?.progress, 0.7, 'an acknowledged progress report was rolled back by the finish');
-      assert.ok(Date.parse(job!.updatedAt) >= Date.parse(reported.event.at), 'updated_at moved backwards');
+      assert.ok(Date.parse(job?.updatedAt ?? '') >= Date.parse(reported.event.at), 'updated_at moved backwards');
     } else {
       assert.ok(
         'error' in reported && reported.error instanceof JobHistoryError && reported.error.code === 'job_lifecycle_conflict',
@@ -737,6 +746,42 @@ describe('PostgreSQL job history', () => {
     }
   });
 
+  it('survives the server terminating an idle transaction connection without an unhandled client error', async () => {
+    const reader = new JobHistoryStore(pool);
+    await reader.beginDomainJob({ id: 'idle-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
+    await reader.markDomainJobRunning('idle-1');
+    const doomed = new Pool({ connectionString: url });
+    const unhandled: Error[] = [];
+    const record = (error: Error) => unhandled.push(error);
+    process.on('uncaughtException', record);
+    const idle = new JobHistoryStore({
+      query: doomed.query.bind(doomed),
+      connect: async () => {
+        const client = await doomed.connect();
+        const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+        (client as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+          const result = await query(...args);
+          if (typeof args[0] === 'string' && args[0].startsWith('UPDATE codexia_job_history.job SET status=$2')) {
+            await pool.query('SELECT pg_terminate_backend($1)', [(client as unknown as { processID: number }).processID]);
+            await new Promise(resolve => setTimeout(resolve, 200));
+          }
+          return result;
+        };
+        return client;
+      },
+    } as never);
+    try {
+      await assert.rejects(
+        idle.finishDomainJob('idle-1', success({ n: 1 })),
+        (error: unknown) => error instanceof JobHistoryError && error.code === 'job_history_unavailable',
+      );
+    } finally {
+      process.off('uncaughtException', record);
+      await doomed.end().catch(() => undefined);
+    }
+    assert.deepEqual(unhandled, []);
+    assert.equal((await reader.getJob('idle-1'))?.status, 'running');
+  });
   it('leaves no partial state or held lock when the connection dies inside a terminal transaction, and recovery converges it', async () => {
     const reader = new JobHistoryStore(pool);
     await reader.beginDomainJob({ id: 'die-1', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });

@@ -894,7 +894,7 @@ export function createCloudflareSession({
       if (live) throw fail('TOKEN_EXISTS', `同名の未失効トークンが既にあります（${name}）。無断で失効せず停止します`);
 
       const expiresOn = new Date(Math.floor((now.getTime() + ttlMs) / 1000) * 1000);
-      const expiresIso = expiresOn.toISOString();
+      const expiresIso = expiresOn.toISOString().replace(/\.000Z$/, 'Z');
       const approved = await ask({
         id: `cf-token:${role}`,
         title: 'Cloudflare 一時 Account API Token を発行',
@@ -926,7 +926,9 @@ export function createCloudflareSession({
         const residual = `残存トークンを確認してください（失効できない場合は期限 ${expiresIso} まで有効）`;
         if (error instanceof CfRuntimeError) {
           const status = error.httpStatus;
-          const http = typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? `（HTTP ${status}）` : '';
+          const details = error.apiErrorCode === undefined ? '' : ` / Cloudflare API code ${error.apiErrorCode}`;
+          const http =
+            typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? `（HTTP ${status}${details}）` : '';
           if (error.code === 'CF_REJECTED')
             throw fail('ISSUE_REJECTED', `Cloudflare が ${name} の発行を拒否したと cf が報告しました${http}。${residual}`);
           if (error.code === 'CF_API_FAILED')
