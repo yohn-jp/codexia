@@ -444,7 +444,7 @@ function WorkspaceTree({
           key={child.type === 'leaf' ? child.panelId : child.id}
           id={`st-workspace-panel-${node.id}-${index}`}
           defaultSize={`${node.sizes[index]}%`}
-          minSize="12%"
+          minSize="260px"
           className={`${styles.resizablePanel} st-workspace-resizable-panel`}
         >
           <WorkspaceTree
