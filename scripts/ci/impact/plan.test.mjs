@@ -64,6 +64,7 @@ test('PR paths and completed-Verify release impact retain component build inputs
     ['Docker context', ['.dockerignore'], [false, true]],
     ['Mixed Story changes', ['modules/story/src/browser.tsx', 'modules/story/src/index.ts'], [true, true]],
   ];
+  for (const release of releases) assert.equal(release.on.push, undefined);
   for (const event of ['pull_request', 'workflow_run']) {
     for (const [label, files, expected] of changes) {
       const triggered = releases.map((release, i) =>
@@ -778,6 +779,20 @@ test('deployment fixture changes narrow only their reviewed PR inputs', async ()
   }
 });
 
+test('privileged repository audit and deployment config workflows keep their trigger and checkout boundaries', () => {
+  const readWorkflow = name => parse(readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), 'utf8'));
+  const infra = readWorkflow('deployment-config.yml');
+  for (const event of ['pull_request', 'push']) assert.deepEqual(infra.on[event].branches, ['main'], event);
+  assert.equal(
+    infra.jobs.configuration.steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref,
+    `\${{ github.event.pull_request.head.sha || github.sha }}`,
+  );
+  const audit = readWorkflow('repository-audit.yml');
+  assert.deepEqual(audit.on.push.branches, ['main']);
+  for (const event of ['workflow_run', 'delete', 'schedule', 'workflow_dispatch', 'pull_request'])
+    assert.equal(Object.hasOwn(audit.on, event), false, event);
+});
+
 test('Mitogen launcher changes select the rootless contract on PR and main', async () => {
   const launcher = 'deploy/ansible/ci-mitogen-playbook.sh';
   assert.deepEqual((await plan([launcher])).tasks, ['unit-root', 'coverage']);
@@ -836,6 +851,11 @@ test('root, native document, and coverage-only plans have a single owner for con
 });
 
 test('push backup changes and registered tests retain trace selection with independent exact-head verification', async () => {
+  const backup = parse(readFileSync(new URL('../../../.github/workflows/push-backup.yml', import.meta.url), 'utf8'));
+  assert.equal(
+    backup.jobs['backup-contract'].steps.find(s => s.uses?.startsWith('actions/checkout')).with.ref,
+    `\${{ github.event.pull_request.head.sha || github.sha }}`,
+  );
   const source = [
     'deploy/backup/backup.sh',
     'deploy/ansible/deploy.yml',
@@ -1017,6 +1037,7 @@ test('native ownership fails closed for unsupported or mixed inputs and main', a
 });
 
 test('official product-site inputs stay in independent static delivery and retain Verify coverage', async () => {
+  const workflow = parse(readFileSync(new URL('../../../.github/workflows/product-site.yml', import.meta.url), 'utf8'));
   const files = [
     'edge/product-site/src/index.html',
     'edge/product-site/src/site.css',
@@ -1031,6 +1052,12 @@ test('official product-site inputs stay in independent static delivery and retai
     assert.deepEqual(selected.tasks, /\.[cm]?[jt]sx?$/u.test(file) ? ['coverage', 'biome-ci'] : ['coverage'], file);
     assert.equal(selected.full_model_oci, false, file);
   }
+  for (const expression of [
+    "github.repository == 'yohn-jp/codexia'",
+    "github.ref == 'refs/heads/main'",
+    "github.event_name != 'pull_request'",
+  ])
+    assert.ok(workflow.jobs.publish.if.includes(expression));
 });
 
 // Reuse receipts are an execution optimization: each malformed field must be refused for its own reason.

@@ -23,6 +23,7 @@ import { synchronizeRepowisePostgres } from './sync-repowise-postgres.mjs';
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
+const fullModelWorkflow = parse(readFileSync(new URL('../../../.github/workflows/full-model-oci-acceptance.yml', import.meta.url), 'utf8'));
 
 test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs', () => {
   const sha = 'a'.repeat(40);
@@ -63,6 +64,7 @@ test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs
   assert.equal(unknown.mode, 'full');
   assert.ok(unknown.tasks.includes('biome-ci'));
   assert.ok(check('scripts/ci/execution/group.mjs', 'push').tasks.includes('biome-ci'));
+  assert.equal(workflow.jobs.biome.permissions['security-events'], 'write');
 });
 
 test('selected Full-model OCI result is required by the final certification check', () => {
@@ -125,6 +127,24 @@ test('the certified graph covers every declared obligation and admits trace-owne
       `StrictDoc admission for ${files.join(', ')}`,
     );
   }
+  const groupRunner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
+  assert.equal(Object.hasOwn(fullModelWorkflow.on, 'workflow_call'), true);
+  assert.equal(Object.hasOwn(fullModelWorkflow.on, 'pull_request'), false);
+  const apiUnitJob = workflow.jobs.unit;
+  // 接続先が無いと認証DBテストはskipされ緑になるため、接続先と使い捨て指定の受け渡しを保持する。
+  assert.ok(apiUnitJob.env.CODEXIA_AUTH_TEST_DATABASE_URL);
+  assert.equal(apiUnitJob.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1');
+  const dbImage = apiUnitJob.steps.find(step => step.id === 'db_contract_image');
+  assert.equal(dbImage.if, "matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')");
+  assert.equal(dbImage['continue-on-error'], true);
+  const validations = apiUnitJob.steps.find(step => step.env?.CODEXIA_CI_DB_CONTRACT_IMAGE);
+  assert.equal(validations.env.CODEXIA_CI_DB_CONTRACT_IMAGE, `\${{ steps.db_contract_image.outcome }}`);
+  assert.match(groupRunner, /task === 'db-contract'.*CODEXIA_CI_DB_CONTRACT_IMAGE !== 'success'/u);
+  assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.indexOf(validations));
+  const authDatabase = apiUnitJob.steps.find(step => step.env?.POSTGRES_CONTAINER);
+  assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'");
+  assert.equal(authDatabase.env.POSTGRES_CONTAINER, `\${{ job.services.postgres.id }}`);
+  assert.match(authDatabase.run, /createdb -U codexia/u);
 });
 test('HTTP contract sources select the dedicated unit and typecheck tasks', () => {
   const plan = createVerificationPlan({
