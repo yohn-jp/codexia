@@ -225,11 +225,22 @@ const gate = verb =>
     ? checked('sudo', ['-n', gateTool, verb])
     : mutate('/bin/sh', ['-c', '"$@"; exit "$?"', 'codexia-gate', 'sudo', '-n', gateTool, verb]);
 const health = async () => {
-  // Preserve the exact host loopback/timeout proof while moving its control
+  // Preserve the exact private socket/timeout proof while moving its control
   // flow into the native transaction authority.
   await checked(
     'curl',
-    ['--noproxy', '*', '--fail', '--silent', '--show-error', '--max-time', '3', 'http://127.0.0.1:18081/health/ready'],
+    [
+      '--noproxy',
+      '*',
+      '--fail',
+      '--silent',
+      '--show-error',
+      '--max-time',
+      '3',
+      '--unix-socket',
+      '/var/lib/codexia-origin/api.sock',
+      'http://localhost/health/ready',
+    ],
     { timeout: 4000 },
   );
 };

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { httpContractHeaderWireName } from '../http-contract.js';
 import { OAUTH_MCP_SCOPES } from '../oauth-mcp.js';
+import { publicationOrigin } from './publication.js';
 
 // Pure HTTP request/response helpers shared by the single admission path in server.ts.
 export const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
@@ -40,6 +41,7 @@ export function requestPath(request: IncomingMessage): string {
 }
 
 export function requestProtocol(request: IncomingMessage, trustProxy: boolean): 'http:' | 'https:' {
+  if (publicationOrigin(request.socket)) return 'https:';
   if (trustProxy) {
     const forwarded = request.headers['x-forwarded-proto'];
     const first = Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(',', 1)[0]?.trim();

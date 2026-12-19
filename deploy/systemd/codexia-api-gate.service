@@ -5,7 +5,7 @@ After=network.target
 [Service]
 Type=notify
 DynamicUser=yes
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=256 127.0.0.1:18081
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=256 /var/lib/codexia-origin/api.sock
 Restart=no
 TimeoutStopSec=10s
 KillMode=control-group
@@ -24,5 +24,6 @@ MemoryDenyWriteExecute=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictAddressFamilies=AF_UNIX
+SupplementaryGroups=codexia-origin
 SystemCallArchitectures=native

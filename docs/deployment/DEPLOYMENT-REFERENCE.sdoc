@@ -101,7 +101,7 @@ STATEMENT: >>>
 - VM内の共通入口は認定済みFull digestとprovenance、初回承認、互換性、host lock、公開ゲート、復旧条件を検証する。通常更新は受入済みバックアップと復旧経路を要求する。将来Actionsは同じ入口を起動する。PRに本番資格は付与しない。署名pull channel、常駐Updater、polling timerは設けない。
 - ローカルWorker公開には最小権限・有限期限の目的別Cloudflare API Tokenを使用する。将来Actionsは対応するEnvironment Secretsを使用し、GHCR発行にはjob-scoped `GITHUB_TOKEN` を用いる。
 
-運用者は独立認証済みSSHから専用VM上の一時Node.js Bootstrapを実行し、認定sourceと配備先Account/Zone/hostnameを照合する。公式cf Device Flowで一時管理API Tokenを先に取得し、OpenTofuの承認済みHCLで専用DNS、Tunnel、Access app・policy、空Worker/routesを収束する。初回にActions専用資格を要求しない。既存資源の採用・中断・State消失は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] に従う。
+運用者は独立認証済みSSHから専用VM上の一時Node.js Bootstrapを実行し、認定sourceと配備先Account/Zone/hostnameを照合する。公式cf Device Flowで一時管理API Tokenを先に取得し、OpenTofuの承認済みHCLで専用DNS、Tunnel、Access app・policy、空Workerと原点向けrouteを収束する。Workerへ向けるrouteは、Cloudflareが最初のversionの無いWorkerへのrouteを作らせない（エラー10019）ため、R5の初回候補upload後・deployment前に同じ承認境界で宣言する（`worker_routes_enabled`）。初回にActions専用資格を要求しない。既存資源の採用・中断・State消失は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] に従う。
 
 Account ownerは共有AccessとIdP policyを管理し、Zone ownerはHTTPSの正確なidentity GET pathに対するWAF例外だけを審査する。対象originの例外は認定済み `identity-probes.json` に列挙されたidentity-probe GET経路に限定し、無関係なWAF条件を維持する。一般的な導入手順へ特定AccountのWAF rule名、hostname、地域条件を固定しない。例外の範囲とPreflightによるAccess許否の観測を再確認する。
 <<<
@@ -134,7 +134,7 @@ STATEMENT: >>>
 
 Ansibleの初回stageは独立rootless Podman secrets `codexia-postgres-admin-password` と `codexia-postgres-app-password` を準備する。PostgreSQLは非公開の `codexia_admin` roleと最小権限の `codexia` アプリroleを作成する。DB側には両secretをmountし、API側にはアプリsecretだけを渡す。初回DB起動前に `deploy/postgres/010-create-app-role.sh` をservice所有directory mode `0750` の中へmode `0555` で配置する。rootless containerではhostのservice ownerがcontainer rootへmappingされるため、PostgreSQL UIDがread-only bindを読取り・実行できるpermissionを維持する。
 
-VMのhost connectorはOpenTofuで承認済みのTunnel identityから資格を取得し、root所有のsystemd credentialとして配置する。connector資格とDB passwordをQuadlet source、shell history、ログへ出力しない。将来Actionsの管理SSHは `127.0.0.1:22`、製品ingressは `127.0.0.1:18080` の `codexia-api.socket` に導く。`codexia-api-gate.service` はこのsocketからAPIのloopback専用port `127.0.0.1:18081` に転送する。APIとPostgreSQLは内部専用 `codexia-data` networkに属し、PostgreSQLのhost portは公開しない。
+VMのhost connectorはOpenTofuで承認済みのTunnel identityから資格を取得し、root所有のsystemd credentialとして配置する。connector資格とDB passwordをQuadlet source、shell history、ログへ出力しない。将来Actionsの管理SSHは `127.0.0.1:22`、製品ingressは `unix:/run/codexia-ingress.sock` に導く。`codexia-api-gate.service` は `/var/lib/codexia-origin/api.sock` に転送する。通常APIと登録専用APIはコンテナ内の `CODEXIA_API_SOCKET=/run/codexia/api.sock` だけで待ち受ける。正規のHTTPS Originを使い、転送ヘッダーで通信方式を決めない。APIとPostgreSQLは内部専用 `codexia-data` networkに属し、PostgreSQLのhost portは公開しない。
 
 Ansibleはsystemd lingeringとrootless Quadletを準備する。`codexia-api.service` は永続 `codexia-postgres` volumeを使う `codexia-db.service` に依存する。初回activation前にauth stagingで未初期化DBのアプリschemaを作成し、認定image起動直前にschema release bindingを再照合する。既存DBのschema変更は独立承認されたバックアップ、加算的schema更新、検証、復旧手順を要求する。PostgreSQLがhealthに応答するときのみAPIをreadyとする。
 

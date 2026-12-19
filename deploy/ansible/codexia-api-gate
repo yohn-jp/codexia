@@ -4,6 +4,7 @@ set -euo pipefail
 readonly socket_unit=codexia-api.socket
 readonly service_unit=codexia-api-gate.service
 readonly systemctl=/usr/bin/systemctl
+readonly gate_socket=/run/codexia-ingress.sock
 
 if [[ "$(id -u)" != 0 || $# != 1 ]]; then
   echo 'Usage: codexia-api-gate open|close|status' >&2
@@ -39,6 +40,8 @@ close_gate() {
   if [[ "$(unit_state "$socket_unit")" != inactive || "$(unit_state "$service_unit")" != inactive ]]; then
     result=1
   fi
+  # The masked unit no longer carries RemoveOnStop, so systemd leaves the stopped socket path behind.
+  rm -f -- "$gate_socket" || result=1
   return "$result"
 }
 

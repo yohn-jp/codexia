@@ -9,9 +9,11 @@ locals {
   service_token_scope_key = "codexia-scope"
 
   service_token_tags = {
-    probe          = "repo-${var.repository_id}-probe-codexia-production"
-    ssh_bootstrap  = "repo-${var.repository_id}-ssh-codexia-bootstrap"
-    ssh_production = "repo-${var.repository_id}-ssh-codexia-production"
+    probe = "repo-${var.repository_id}-probe-codexia-production"
+    # SSHの2用途は同じtagを共有する。policyのinclude要素を1つにするため（Provider 5.29.0は、同じ型のservice_token_tag要素が
+    # 2つ以上あるpolicyを持つAccess applicationの読み取りでクラッシュする）。
+    ssh_bootstrap  = "repo-${var.repository_id}-ssh-codexia"
+    ssh_production = "repo-${var.repository_id}-ssh-codexia"
   }
 
   # Access policyの識別は repository ID 由来の固定名。未知のpolicyを専用扱いで上書きしない。
@@ -28,7 +30,7 @@ locals {
   # Workerへ向けるrouteと、Workerを通さず原点（Tunnel）へ直接向けるrouteの二種。
   worker_route_scripts = merge(
     { for path in local.ui_routes.originRoutes : "${var.product_hostname}${path}" => null },
-    { for path in local.ui_routes.routes : "${var.product_hostname}${path}" => var.worker_name },
+    var.worker_routes_enabled ? { for path in local.ui_routes.routes : "${var.product_hostname}${path}" => var.worker_name } : {},
   )
 
   tunnel_cname = "${cloudflare_zero_trust_tunnel_cloudflared.codexia.id}.cfargotunnel.com"

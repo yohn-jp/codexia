@@ -31,7 +31,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const hexId = /^[a-f0-9]{32}$/u;
 const workerIdPattern = /^[a-zA-Z0-9_-]{1,128}$/u;
 const api = 'https://api.cloudflare.com/client/v4';
-const publicationService = 'http://127.0.0.1:18080';
+const publicationService = 'unix:/run/codexia-ingress.sock';
 const managementService = 'ssh://127.0.0.1:22';
 const serviceTokenTag = 'codexia-scope';
 // 初回アップロードで使う拡張子別のContent-Type（認定済みFrontend archiveの静的資産）。未登録の拡張子は下で application/null とする。
@@ -238,7 +238,7 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
       response.ok &&
         envelope?.success === true &&
         !envelope.errors?.length &&
-        (validResult || (allowMissingResult && response.status === 200 && result == null)),
+        (validResult || (allowMissingResult && [200, 202].includes(response.status) && result == null)),
       `Cloudflare ${label} failed`,
     );
     return { status: response.status, result: result ?? {} };
@@ -268,11 +268,15 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
     const { result, status } = await post('asset upload', `${account}/assets/upload?base64=true`, session.jwt, form, {
       allowMissingResult: !last,
     });
+    // Cloudflare answers an intermediate bucket with 202 (Accepted, no token) and the bucket that completes the set with 201 and the token.
     if (last) {
       assert.ok(status === 201 && validJwt(result.jwt), 'Missing completed asset upload token');
       completionJwt = result.jwt;
     } else {
-      assert.ok(status === 200 && !result.jwt, 'Asset upload completed before all requested buckets');
+      assert.ok(
+        [200, 202].includes(status) && !result.jwt,
+        `Asset upload bucket ${index + 1}/${session.buckets.length} ended with status ${status}`,
+      );
     }
   }
   const { result: version } = await post(
@@ -576,7 +580,11 @@ export function createDeploymentEdge({
   // The normal Access topology is required throughout publication.
   async function deployForOwnerEnrollment({ observed, staged, artifactDigest }) {
     assert.ok(
-      observed?.workerId && observed.routesReady && observed.publicProtocolEnabled === false && observed.backend === null,
+      observed?.workerId &&
+        observed.routesReady &&
+        observed.workerRoutesDeclared !== false &&
+        observed.publicProtocolEnabled === false &&
+        observed.backend === null,
       'Owner enrollment requires protected canonical ingress',
     );
     await assertWorkerArtifact({ ...staged, artifactDigest, initialWorkerId: observed.workerId });
@@ -683,15 +691,29 @@ export function createDeploymentEdge({
       ...routes.routes.map(path => ({ pattern: host + path, script: worker })),
       ...routes.originRoutes.map(path => ({ pattern: host + path, script: null })),
     ];
-    const routePlan = lifecycle && deployment === null && relevantRoutes.length === 0 ? [] : canonicalRoutes;
-    assert.ok(scriptPresent || routePlan.length === 0, 'Normal frontend routes require an existing Worker');
-    assert.deepEqual(
-      relevantRoutes
-        .map(route => ({ pattern: route.pattern, script: route.script ?? null }))
-        .sort((a, b) => a.pattern.localeCompare(b.pattern)),
-      routePlan.sort((a, b) => a.pattern.localeCompare(b.pattern)),
-      'Worker routes expose alternate ingress or differ from the canonical routing contract',
-    );
+    const sortedRoutes = routes => [...routes].sort((a, b) => a.pattern.localeCompare(b.pattern));
+    const observedRoutes = sortedRoutes(relevantRoutes.map(route => ({ pattern: route.pattern, script: route.script ?? null })));
+    const originOnlyRoutes = canonicalRoutes.filter(route => route.script === null);
+    // Cloudflare accepts a route to the Worker only after its first version exists. Before the first deployment the origin routes
+    // alone are the complete canonical state; once the candidate is uploaded the Worker routes are declared and become required.
+    const workerRoutesDeclared = JSON.stringify(observedRoutes) === JSON.stringify(sortedRoutes(canonicalRoutes));
+    const routePlan = lifecycle && deployment === null && !workerRoutesDeclared ? originOnlyRoutes : canonicalRoutes;
+    assert.ok(scriptPresent || routePlan.every(route => route.script === null), 'Normal frontend routes require an existing Worker');
+    const actualRoutes = relevantRoutes
+      .map(route => ({ pattern: route.pattern, script: route.script ?? null }))
+      .sort((a, b) => a.pattern.localeCompare(b.pattern));
+    const plannedRoutes = routePlan.sort((a, b) => a.pattern.localeCompare(b.pattern));
+    const routesComplete = JSON.stringify(actualRoutes) === JSON.stringify(plannedRoutes);
+    if (lifecycle && deployment === null) {
+      // Before the first deployment an interrupted infrastructure apply can leave only some canonical routes. That is not an alternate
+      // ingress: every observed route must still be a canonical one, and `routesReady` stays false until all of them exist.
+      assert.ok(
+        actualRoutes.every(route => canonicalRoutes.some(item => item.pattern === route.pattern && item.script === route.script)),
+        'Worker routes expose alternate ingress or differ from the canonical routing contract',
+      );
+    } else {
+      assert.deepEqual(actualRoutes, plannedRoutes, 'Worker routes expose alternate ingress or differ from the canonical routing contract');
+    }
 
     const relevantApps = applications.filter(app =>
       [
@@ -723,7 +745,7 @@ export function createDeploymentEdge({
         const path = management ? null : app.domain.slice(host.length);
         const policies = await list('Access policies', `${accountPath}/access/apps/${app.id}/policies`);
         const expected = management
-          ? [['non_identity', sshPolicyId, ['bootstrap', 'production'].map(stage => `repo-${repositoryId}-ssh-codexia-${stage}`)]]
+          ? [['non_identity', sshPolicyId, [`repo-${repositoryId}-ssh-codexia`]]]
           : path === ''
             ? [['allow', authorPolicyId]]
             : identityPaths.includes(path)
@@ -817,7 +839,8 @@ export function createDeploymentEdge({
         ? {
             scriptPresent,
             workerNeverDeployed: normalWorker?.deployed_on === null,
-            routesReady: scriptPresent && routePlan.length > 0,
+            routesReady: scriptPresent && routePlan.length > 0 && routesComplete,
+            workerRoutesDeclared,
             publicProtocolEnabled,
           }
         : {}),

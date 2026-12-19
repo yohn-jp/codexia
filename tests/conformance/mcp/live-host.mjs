@@ -10,6 +10,7 @@ import {
   createPostgresPersistence,
   initializeFreshPostgresSchema,
 } from '../../../packages/persistence-postgres/dist/index.js';
+import { startPublicHostForwarder } from '../../helpers/public-host-forwarder.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -26,6 +27,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
   const hostDatabase = createHostDatabasePool(databaseUrl);
   let runtime;
   let server;
+  let forwarder;
   try {
     const cacheDirectory = resolve(tempRoot, 'module-cache');
     const directory = resolve(root, 'modules/mcp');
@@ -94,7 +96,8 @@ export async function startLiveHost(databaseUrl, tempRoot) {
       });
     });
     const address = server.address();
-    const baseUrl = `http://127.0.0.1:${address.port}`;
+    forwarder = await startPublicHostForwarder({ upstreamPort: address.port, publicAuthority: new URL(resource).host });
+    const baseUrl = `http://${forwarder.authority}`;
     // Listening opens the socket; the first request waits for Fastify readiness.
     const readiness = await fetch(`${baseUrl}/health/ready`, { signal: AbortSignal.timeout(60_000) }).catch(cause => {
       throw new Error('Live MCP fixture did not become ready', { cause });
@@ -114,6 +117,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
       unassignedProjectId: unassignedProject.id,
       tokens,
       async close() {
+        forwarder.close();
         await new Promise((resolveClose, rejectClose) => server.close(error => (error ? rejectClose(error) : resolveClose())));
         await runtime.shutdown();
         await persistence.close();
@@ -121,6 +125,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
       },
     };
   } catch (error) {
+    forwarder?.close();
     if (server?.listening) await new Promise(resolveClose => server.close(() => resolveClose()));
     await runtime?.shutdown().catch(() => undefined);
     await persistence.close().catch(() => undefined);

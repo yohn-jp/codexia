@@ -1,9 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { isIPv4 } from 'node:net';
 import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
-import { jwtVerify, SignJWT } from 'jose';
+import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import { verifyAuthSchema } from './auth-schema.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-auth.js';
@@ -37,14 +36,46 @@ const credentialBody = z
   })
   .strict();
 
+/** Cloudflare Access identity of the setup application: the team's issuer and this application's AUD. */
+export interface SetupAccessIdentity {
+  readonly team: string;
+  readonly audience: string;
+}
+
 export function readOwnerSetupConfig() {
-  const publicationPeers = readCodexiaEnvironment('OWNER_SETUP_PUBLICATION_PEERS')?.split(',') ?? [];
-  if (publicationPeers.some(address => !isIPv4(address)) || new Set(publicationPeers).size !== publicationPeers.length) {
-    throw new Error('Setup requires distinct IPv4 publication proxy peers');
+  const team = readCodexiaEnvironment('OWNER_SETUP_ACCESS_TEAM');
+  const audience = readCodexiaEnvironment('OWNER_SETUP_ACCESS_AUD');
+  if ((team === undefined) !== (audience === undefined)) throw new Error('Setup Access team and AUD must be set together');
+  if (team !== undefined && !(/^[a-z0-9][a-z0-9-]{0,61}$/u.test(team) && /^[a-f0-9]{64}$/u.test(audience ?? ''))) {
+    throw new Error('Setup Access team or AUD is malformed');
   }
   return {
     config: readBetterAuthMigrationConfig(false),
-    publicationPeers,
+    access: team !== undefined && audience !== undefined ? ({ team, audience } satisfies SetupAccessIdentity) : undefined,
+  };
+}
+
+/**
+ * Proves a request passed this application's Cloudflare Access policy: the assertion is signed by the team's published keys and
+ * is issued for exactly this AUD. Nothing about the network peer or a forwarded header is trusted.
+ */
+export function createAccessVerifier(identity: SetupAccessIdentity, keys?: JWTVerifyGetKey) {
+  const issuer = `https://${identity.team}.cloudflareaccess.com`;
+  const getKey = keys ?? createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`), { timeoutDuration: 3000 });
+  return async (assertion: unknown): Promise<boolean> => {
+    if (typeof assertion !== 'string' || assertion.length === 0 || assertion.length > 8192) return false;
+    try {
+      await jwtVerify(assertion, getKey, {
+        issuer,
+        audience: identity.audience,
+        algorithms: ['RS256'],
+        requiredClaims: ['exp', 'iat'],
+        maxTokenAge: '24h',
+      });
+      return true;
+    } catch {
+      return false;
+    }
   };
 }
 
@@ -68,7 +99,10 @@ function createSetupRateLimiter() {
   };
 }
 
-export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPublicationPeers: readonly string[] = []) {
+export function createOwnerSetupApp(
+  config: BetterAuthRuntimeConfig,
+  verifyAccess: (assertion: unknown) => Promise<boolean> = async () => false,
+) {
   const origin = new URL(config.publicOrigin);
   const [ios] = config.ownerClientIds;
   const introspection = config.oauthIntrospectionClientId;
@@ -240,11 +274,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
           rateLimit: {
             max: 60,
             timeWindow: RATE_LIMIT_SECONDS * 1000,
-            keyGenerator(request) {
-              // Reserve an independent budget for the Quadlet's actual loopback probe.
-              const peer = request.raw.socket.remoteAddress?.replace(/^::ffff:/u, '');
-              return peer === '127.0.0.1' || peer === '::1' ? 'loopback' : 'network';
-            },
+            keyGenerator: () => 'readiness',
           },
         },
       },
@@ -283,11 +313,8 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, trustedPubl
         request.method === 'GET'
           ? (request.headers.origin ?? (fetchSite === 'same-origin' ? origin.origin : undefined))
           : request.headers.origin;
-      const peerAddress = request.raw.socket.remoteAddress?.replace(/^::ffff:/u, '');
-      const transportSecure =
-        httpFixture ||
-        request.protocol === 'https' ||
-        (request.headers['x-forwarded-proto'] === 'https' && peerAddress !== undefined && trustedPublicationPeers.includes(peerAddress));
+      // The public https hop is established by Cloudflare; here it is proven by the signed Access assertion, not by a network peer.
+      const transportSecure = httpFixture || (await verifyAccess(request.headers['cf-access-jwt-assertion']));
       if (
         !transportSecure ||
         request.headers.host !== origin.host ||

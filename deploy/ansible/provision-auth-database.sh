@@ -204,7 +204,7 @@ verify_bootstrap_resume(){
   [[ -f "$intent" && ! -L "$intent" && -O "$intent" && "$(stat -c %a -- "$intent")" == 600 &&
      "$(cat -- "$intent")" == "$repository:$repository_id:$owner_id:$expected_database:$image" ]] ||
     die 'Bootstrap resumption requires the exact recorded initial installation'
-  for evidence in owner-setup.installation owner-setup.promoted owner-setup.age owner-setup.age.pending cutover-transaction.json; do
+  for evidence in owner-setup.installation owner-setup.promoted owner-setup.grant owner-setup.grant.pending cutover-transaction.json; do
     [[ ! -e "$state_dir/$evidence" && ! -L "$state_dir/$evidence" ]] ||
       die 'Bootstrap resumption requires a target without owner setup or cutover evidence'
   done
@@ -227,7 +227,7 @@ verify_empty_auth_resume(){
   [[ -f "$intent" && ! -L "$intent" && -O "$intent" && "$(stat -c %a -- "$intent")" == 600 &&
      "$(cat -- "$intent")" == "$repository:$repository_id:$owner_id:$expected_database:$image" ]] ||
     die 'Empty-auth resumption requires the exact recorded initial installation'
-  for evidence in owner-setup.installation owner-setup.promoted owner-setup.age owner-setup.age.pending cutover-transaction.json; do
+  for evidence in owner-setup.installation owner-setup.promoted owner-setup.grant owner-setup.grant.pending cutover-transaction.json; do
     [[ ! -e "$state_dir/$evidence" && ! -L "$state_dir/$evidence" ]] ||
       die 'Empty-auth resumption found owner or API deployment residue'
   done
@@ -411,7 +411,7 @@ SQL
            "$(cat -- "$intent")" == "$repository:$repository_id:$owner_id:$database:$image" ]] ||
           die 'Fresh owner setup must match the recorded database and Full image'
       else
-        for evidence in owner-setup.installation owner-setup.promoted owner-setup.age owner-setup.age.pending; do
+        for evidence in owner-setup.installation owner-setup.promoted owner-setup.grant owner-setup.grant.pending; do
           [[ ! -e "$state_dir/$evidence" && ! -L "$state_dir/$evidence" ]] ||
             die 'Fresh owner setup refuses existing owner installation evidence'
         done

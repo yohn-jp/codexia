@@ -1,10 +1,13 @@
+"""Exercise the real systemd gate on the disposable rootless lifecycle host."""
+import os
 import socket
 import subprocess
 import sys
-import threading
 
 service_user = sys.argv[1]
-gate_address = ("127.0.0.1", 18080)
+gate_address = "/run/codexia-ingress.sock"
+origin = "/var/lib/codexia-origin/api.sock"
+
 
 def gate(verb):
     return subprocess.check_output(
@@ -12,38 +15,56 @@ def gate(verb):
         text=True,
     ).strip()
 
-def reject_connection():
-    try:
-        connection = socket.create_connection(gate_address, timeout=3)
-    except ConnectionRefusedError:
-        return
-    connection.close()
-    raise AssertionError("Closed publication gate accepted a new TCP connection")
 
-def echo_from_backend(listener):
-    connection, _ = listener.accept()
-    with connection:
-        data = connection.recv(256)
-        connection.sendall(data)
-        assert connection.recv(256) == b""
+def reject_connection(path, group):
+    subprocess.run(["sudo", "-u", "nobody", "-g", group, "python3", "-c", """
+import socket, sys
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(3)
+    try:
+        client.connect(sys.argv[1])
+    except PermissionError:
+        sys.exit(0)
+    raise AssertionError("Unauthorized socket connection")
+""", path], check=True)
+
 
 assert gate("status") == "closed"
-reject_connection()
-message = b"codexia-publication-gate"
-with socket.create_server(("127.0.0.1", 18081)) as listener:
-    echo = threading.Thread(target=echo_from_backend, args=(listener,), daemon=True)
-    echo.start()
-    gate("open")
+assert not os.path.lexists(gate_address)
+# The API container runs with this umask (PodmanArgs=--umask=0007) so the origin directory's default ACL stays effective.
+os.umask(0o007)
+with socket.socket(socket.AF_UNIX) as listener:
+    listener.bind(origin)
     try:
-        assert gate("status") == "open"
-        with socket.create_connection(gate_address, timeout=5) as connection, connection.makefile("rb") as reader:
-            connection.sendall(message)
-            assert reader.read(len(message)) == message
+        listener.listen()
+        listener.settimeout(5)
+        reject_connection(origin, "codexia-ingress")
+        gate("open")
+        try:
+            assert gate("status") == "open"
+            reject_connection(gate_address, "nogroup")
+            with subprocess.Popen(["sudo", "-u", "nobody", "-g", "codexia-ingress", "python3", "-c", """
+import socket, sys
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(10)
+    client.connect(sys.argv[1])
+    client.sendall(b"request")
+    assert client.recv(5, socket.MSG_WAITALL) == b"reply"
+    client.sendall(b"ok")
+    assert client.recv(1) == b""
+""", gate_address]) as client:
+                connection, _ = listener.accept()
+                with connection:
+                    connection.settimeout(10)
+                    assert connection.recv(7, socket.MSG_WAITALL) == b"request"
+                    connection.sendall(b"reply")
+                    assert connection.recv(2, socket.MSG_WAITALL) == b"ok"
+                    gate("close")
+                    assert connection.recv(1) == b""
+                    assert client.wait(timeout=5) == 0
+        finally:
             gate("close")
-            assert reader.read(1) == b"", "Existing connection survived closure"
-        echo.join(timeout=5)
-        assert not echo.is_alive(), "The existing backend connection survived closure"
+        assert gate("status") == "closed"
+        assert not os.path.lexists(gate_address)
     finally:
-        gate("close")
-    assert gate("status") == "closed"
-    reject_connection()
+        os.unlink(origin)

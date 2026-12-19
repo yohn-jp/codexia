@@ -307,9 +307,7 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
       host.topology.systemUnits?.gateState === 'closed' &&
       edge?.backend === null &&
       edge.publicProtocolEnabled !== true &&
-      checkpoint?.grantBindingSha256 === null &&
-      checkpoint.pendingHandoff === false &&
-      checkpoint.encryptedHandoffPresent === false
+      checkpoint?.grantBindingSha256 === null
     ) {
       ctx.changeAxes.push('infrastructure');
     } else {

@@ -103,7 +103,7 @@ export function lifecyclePort({
  * Frontend publication through the existing initial-publication implementation. The archive and identity come from
  * the Admission result; the producer receipt may only restate the same certified digest.
  */
-export function initialFrontendPublisher({ edge, observeEdge, producer, recordRelease, assertCurrentSource }) {
+export function initialFrontendPublisher({ edge, observeEdge, producer, recordRelease, assertCurrentSource, ensureWorkerRoutes }) {
   return async ({ admitted }) => {
     assert.equal(
       producer?.artifactDigest,
@@ -126,6 +126,7 @@ export function initialFrontendPublisher({ edge, observeEdge, producer, recordRe
       assertCurrentSource,
       recordRelease,
       assets,
+      ensureWorkerRoutes,
     });
   };
 }

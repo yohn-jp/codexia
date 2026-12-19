@@ -59,6 +59,7 @@ import {
   startupMark,
 } from './server/lifecycle.js';
 import { createProjectAccess } from './server/project-access.js';
+import { preparePublication } from './server/publication.js';
 import { createRequestAdmission } from './server/request-admission.js';
 import { serveStatic } from './server/static-assets.js';
 import { createPostgresSpeakerState } from './speaker-state-store.js';
@@ -681,13 +682,15 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
   }
   const configuredAuthMode = readCodexiaEnvironment('AUTH_MODE');
   if (configuredAuthMode === 'setup-only') {
-    const { createOwnerSetupApp, readOwnerSetupConfig } = await import('./owner-setup.js');
-    const { config, publicationPeers } = readOwnerSetupConfig();
-    if (publicationPeers.length !== 2) throw new Error('Setup publication requires both reviewed rootless network gateway addresses');
-    const app = createOwnerSetupApp(config, publicationPeers);
+    const { createAccessVerifier, createOwnerSetupApp, readOwnerSetupConfig } = await import('./owner-setup.js');
+    const { config, access } = readOwnerSetupConfig();
+    if (!access) throw new Error('Setup publication requires the Cloudflare Access team and AUD');
+    const app = createOwnerSetupApp(config, createAccessVerifier(access));
     try {
       await app.verifySchema();
-      await app.listen({ host: process.env.HOST ?? '127.0.0.1', port: parsePositivePort(process.env.PORT) });
+      const path = readCodexiaEnvironment('API_SOCKET');
+      if (path !== undefined) await app.listen(await preparePublication(app.server, path, config.publicOrigin));
+      else await app.listen({ host: process.env.HOST ?? '127.0.0.1', port: parsePositivePort(process.env.PORT) });
       app.server.once('close', () => {
         void app.close();
       });
@@ -843,7 +846,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
         betterAuth,
         closeBetterAuthOnShutdown: true,
         ...(corsAllowedOrigins ? { corsAllowedOrigins } : {}),
-        trustProxy: readCodexiaEnvironment('TRUST_PROXY') === '1',
+        trustProxy: readCodexiaEnvironment('API_SOCKET') === undefined && readCodexiaEnvironment('TRUST_PROXY') === '1',
         runtimeOptions,
         profile,
       },
@@ -954,15 +957,17 @@ async function startServer(options: ApiServerOptions, profileStartup = false, cl
   await history.recoverInterrupted();
   if (profileStartup) startupMark('history_verified');
   const host = process.env.HOST ?? '127.0.0.1';
-  const port = parsePositivePort(process.env.PORT);
+  const path = readCodexiaEnvironment('API_SOCKET');
+  const endpoint = path === undefined ? { host, port: parsePositivePort(process.env.PORT) } : undefined;
   const { server, ready } = createApiServer(options, profileStartup, history, closeOwnedResources);
   if (profileStartup) startupMark('server_created');
   try {
     await ready;
+    const listener = endpoint ?? (await preparePublication(server, path ?? '', readCodexiaEnvironment('PUBLIC_ORIGIN') ?? ''));
     await new Promise<void>((resolveListen, reject) => {
       const onError = (error: Error): void => reject(error);
       server.once('error', onError);
-      server.listen(port, host, () => {
+      server.listen(listener, () => {
         server.off('error', onError);
         resolveListen();
       });
@@ -972,7 +977,7 @@ async function startServer(options: ApiServerOptions, profileStartup = false, cl
     throw error;
   }
   if (profileStartup) startupMark('listening');
-  console.info(`Codexia is listening on http://${host}:${port}`);
+  console.info(endpoint ? `Codexia is listening on http://${host}:${endpoint.port}` : 'Codexia is listening on the publication socket');
   return server;
 }
 

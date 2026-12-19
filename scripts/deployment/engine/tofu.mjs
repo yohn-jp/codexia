@@ -238,9 +238,23 @@ export function describeChanges(plan) {
   return lines;
 }
 
+/** Names (never values) of the top-level attributes that differ in one planned change; the secret-bearing values stay unread. */
+export function changedAttributeNames(plan, address) {
+  const change = plan?.resource_changes?.find(item => item.address === address)?.change;
+  if (!change?.before || !change?.after) return [];
+  const keys = new Set([...Object.keys(change.before), ...Object.keys(change.after)]);
+  return [...keys].filter(key => JSON.stringify(change.before[key]) !== JSON.stringify(change.after[key])).sort();
+}
+
 export class PlanStopped extends Error {
-  constructor(result) {
-    super(`OpenTofu plan was stopped by the ownership guard: ${result.violations.map(v => v.code).join(', ')}`);
+  constructor(result, plan) {
+    const detail = result.violations
+      .map(v => {
+        const names = v.code === 'unapproved-update' ? changedAttributeNames(plan, v.address) : [];
+        return `${v.code} ${v.address}${names.length ? ` [${names.join(', ')}]` : ''}`;
+      })
+      .join('; ');
+    super(`OpenTofu plan was stopped by the ownership guard: ${detail}`);
     this.result = result;
   }
 }
@@ -319,7 +333,7 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     const planFile = path.join(directory, 'change.plan');
     const planned = await run(['plan', '-input=false', '-detailed-exitcode', `-out=${planFile}`], vars);
     if (planned.code === 0) return { status: 'NOOP' };
-    if (planned.code !== 2) throw new Error('OpenTofu plan failed');
+    if (planned.code !== 2) throw new Error(`OpenTofu plan failed (${failureDetail(planned.stderr)})`);
     const shown = await run(['show', '-json', planFile]);
     if (shown.code !== 0) throw new Error('OpenTofu plan could not be reviewed');
     const plan = JSON.parse(shown.stdout);
@@ -333,16 +347,47 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
       allowRotate: asSet(allow.rotate),
       allowDelete: asSet(allow.delete),
     });
-    if (review.verdict !== 'PASS') throw new PlanStopped(review);
+    if (review.verdict !== 'PASS') throw new PlanStopped(review, plan);
     // The approval is checked against the exact saved Plan about to be applied, under the same lock; a mismatch applies nothing.
     const digest = planDigest({ plan, observation, approvedTarget });
     if (!(await confirm({ digest, summary: review.summary, plan }))) return { status: 'NOT_APPROVED', digest, summary: review.summary };
     const applied = await run(['apply', '-input=false', planFile]);
-    if (applied.code !== 0) throw new Error('OpenTofu apply failed; observe before any retry');
+    if (applied.code !== 0) throw new Error(`OpenTofu apply failed (${failureDetail(applied.stderr)}); observe before any retry`);
     const after = await run(['plan', '-input=false', '-detailed-exitcode'], vars);
     if (after.code !== 0) throw new Error('Re-observation after apply is not converged');
     return { status: 'APPLIED', digest, summary: review.summary };
   });
+}
+
+/**
+ * Secret-free class of a failed `tofu import`, from a fixed set. Only the class is ever reported: the raw stderr can carry
+ * identifiers and provider/backend detail and is never kept. Order matters: the first matching class wins.
+ */
+export function classifyImportFailure(stderr) {
+  const text = String(stderr ?? '');
+  const classes = [
+    ['PERMISSION_DENIED', /\b(401|403)\b|unauthori[sz]ed|forbidden|authentication error|invalid api token|permission/iu],
+    ['RESOURCE_CONFLICT', /already exists|conflict|duplicate|\b409\b/iu],
+    ['RESOURCE_NOT_FOUND', /cannot import non-existent|not found|\b404\b|does not exist in the account/iu],
+    [
+      'CONFIGURATION_EVALUATION',
+      /invalid index|invalid for_each|unsupported attribute|reference to undeclared|resource precondition failed|error: invalid /iu,
+    ],
+    ['STATE_BACKEND', /error acquiring the state lock|failed to (?:save|persist|get|load) state|backend|postgres|pq:|encryption|decrypt/iu],
+    ['PROVIDER', /plugin|provider|rpc error|schema/iu],
+  ];
+  return classes.find(([, pattern]) => pattern.test(text))?.[0] ?? 'UNCLASSIFIED';
+}
+
+/**
+ * Secret-free place of a failed OpenTofu command: the failing resource address and the Cloudflare numeric error code, when the
+ * stderr carries them. Only these two tokens are extracted; no other part of the stderr is kept.
+ */
+export function failureDetail(stderr) {
+  const text = String(stderr ?? '');
+  const address = /\bwith ([a-z][a-z0-9_]*\.[A-Za-z0-9_-]+(?:\["[^"\n]{1,200}"\]|\[\d+\])?)\s*,/u.exec(text)?.[1];
+  const code = /\b(?:code|error)[ =:"(]{1,4}(\d{4,6})\b|\((\d{4,6})\)/iu.exec(text);
+  return `${classifyImportFailure(text)}${address ? ` at ${address}` : ''}${code ? ` cf=${code[1] ?? code[2]}` : ''}`;
 }
 
 /**
@@ -397,7 +442,9 @@ export async function importObservedResources(lock, config, { variables = {}, ap
     }
     for (const { address, importId } of pending) {
       const imported = await run(['import', '-input=false', ...vars, address, importId]);
-      if (imported.code !== 0) throw new Error(`OpenTofu import of ${address} failed; observe before any retry`);
+      if (imported.code !== 0) {
+        throw new Error(`OpenTofu import of ${address} failed (${failureDetail(imported.stderr)}); observe before any retry`);
+      }
     }
     assertStateBoundToObservation({ state: pending.length === 0 ? before : await read(), observation });
     return { status: pending.length === 0 ? 'NOOP' : 'IMPORTED', imported: pending.map(item => item.address) };

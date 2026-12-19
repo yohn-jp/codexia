@@ -82,16 +82,31 @@ function createClient({ token, fetchImpl }) {
 
   /** A complete listing: stops only on the reported last page; an unbounded listing is an error. */
   async function list(label, endpoint) {
-    const items = [];
     const separator = endpoint.includes('?') ? '&' : '?';
-    for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const fetchPage = async page => {
       const body = await get(label, `${endpoint}${separator}page=${page}&per_page=${PER_PAGE}`);
       if (!Array.isArray(body.result)) fail('API_FAILED', `Cloudflare ${label} list is invalid`);
-      items.push(...body.result);
-      const total = body.result_info?.total_pages;
-      if (Number.isSafeInteger(total) ? page >= total : body.result.length < PER_PAGE) return items;
+      return body;
+    };
+    const first = await fetchPage(1);
+    const items = [...first.result];
+    const total = first.result_info?.total_pages;
+    if (!Number.isSafeInteger(total)) {
+      // Without a reported page count the last page is the first short one: pages must be read in order.
+      for (let page = 2; first.result.length >= PER_PAGE && page <= MAX_PAGES; page += 1) {
+        const body = await fetchPage(page);
+        items.push(...body.result);
+        if (body.result.length < PER_PAGE) return items;
+      }
+      return first.result.length < PER_PAGE ? items : fail('API_FAILED', `Cloudflare ${label} pagination exceeded its bound`);
     }
-    return fail('API_FAILED', `Cloudflare ${label} pagination exceeded its bound`);
+    if (total > MAX_PAGES) return fail('API_FAILED', `Cloudflare ${label} pagination exceeded its bound`);
+    // The count is known after the first page: the rest are independent reads, concurrent and joined in page order.
+    const rest = await Promise.allSettled(Array.from({ length: Math.max(0, total - 1) }, (_, i) => fetchPage(i + 2)));
+    const failed = rest.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    for (const result of rest) items.push(...result.value.result);
+    return items;
   }
   /** A non-paginated endpoint returns its entire inventory in result. */
   async function listUnpaginated(label, endpoint) {
@@ -145,17 +160,24 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
       assert.ok(hex32.test(accountId ?? '') && hex32.test(zoneId ?? ''), 'accountId and zoneId must be 32-character hex identifiers');
       const account = `/accounts/${accountId}`;
       const zone = `/zones/${zoneId}`;
-      const tunnels = await client.list('tunnel inventory', `${account}/cfd_tunnel?is_deleted=false`);
-      const tags = await client.list('Access tags', `${account}/access/tags`);
-      const policies = await client.list('Access policies', `${account}/access/policies`);
-      const apps = await client.list('Access applications', `${account}/access/apps`);
-      const workers = await client.list('Worker inventory', `${account}/workers/workers`);
-      // List Routes has no pagination parameters or result_info in the Cloudflare API contract.
-      const routes = await client.listUnpaginated('Worker routes', `${zone}/workers/routes`);
-      const tokens = purposes.length > 0 ? await client.list('Access service tokens', `${account}/access/service_tokens`) : [];
       const dnsFor = async hostname => client.list('DNS records', `${zone}/dns_records?name=${encodeURIComponent(hostname)}`);
-      const productDns = await dnsFor(product);
-      const managementDns = await dnsFor(management);
+      // The inventories are independent reads: they run concurrently. A failure is reported in the fixed order below (never by
+      // which request finished first), so the same input always stops with the same error.
+      const settled = await Promise.allSettled([
+        client.list('tunnel inventory', `${account}/cfd_tunnel?is_deleted=false`),
+        client.list('Access tags', `${account}/access/tags`),
+        client.list('Access policies', `${account}/access/policies`),
+        client.list('Access applications', `${account}/access/apps`),
+        client.list('Worker inventory', `${account}/workers/workers`),
+        // List Routes has no pagination parameters or result_info in the Cloudflare API contract.
+        client.listUnpaginated('Worker routes', `${zone}/workers/routes`),
+        purposes.length > 0 ? client.list('Access service tokens', `${account}/access/service_tokens`) : [],
+        dnsFor(product),
+        dnsFor(management),
+      ]);
+      const failed = settled.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      const [tunnels, tags, policies, apps, workers, routes, tokens, productDns, managementDns] = settled.map(result => result.value);
 
       const existing = {};
       const absent = [];
@@ -274,9 +296,13 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         'worker',
       );
 
+      // Cloudflare accepts a route to the Worker only after its first version exists. Without an explicit request the Worker's own
+      // state decides, so a deployed Worker always has its routes observed (and adopted) and a never-deployed one has none declared.
+      const workerNeverDeployed = workerName.length === 0 || workerName.every(worker => worker.deployed_on === null);
+      const workerRoutes = v.worker_routes_enabled === undefined ? !workerNeverDeployed : v.worker_routes_enabled !== false;
       // Worker routes: pattern identity; the script must match the contract (Worker for routes, none for origin routes).
       const routeScript = new Map([
-        ...uiRoutes.routes.map(item => [`${product}${item}`, v.worker_name]),
+        ...(workerRoutes ? uiRoutes.routes.map(item => [`${product}${item}`, v.worker_name]) : []),
         ...uiRoutes.originRoutes.map(item => [`${product}${item}`, null]),
       ]);
       for (const [pattern, script] of routeScript) {
@@ -300,7 +326,8 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         if (base.startsWith('cloudflare_zero_trust_access_service_token.')) continue;
         assert.ok(observedBases.has(base), `Observation is incomplete for ${base}`);
       }
-      return { target: { accountId, zoneId }, existing, absent: absent.sort() };
+      // The first version's existence decides when OpenTofu may declare the Worker routes.
+      return { target: { accountId, zoneId }, existing, absent: absent.sort(), workerNeverDeployed };
     },
   };
 }

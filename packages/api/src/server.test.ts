@@ -913,11 +913,15 @@ it('admits cookie authors on API reads and writes while excluding invalid, cross
     'session authority outages fail closed',
   );
   unavailable = false;
-  const mcp = await fetch(`${api.base}/mcp`, {
-    method: 'POST',
-    headers: { Cookie: 'codexia_session=owner', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
-  });
+  const mcp = await fetchWithHost(
+    `${api.base}/mcp`,
+    {
+      method: 'POST',
+      headers: { Cookie: 'codexia_session=owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    },
+    new URL(TEST_ISSUER).host,
+  );
   assert.equal(mcp.status, 401, 'cookies cannot authenticate MCP requests');
 });
 
@@ -1059,7 +1063,7 @@ describe('Codexia HTTP boundary', () => {
     ]);
     assert.equal((await fetch(`${api.base}/.well-known/openid-configuration/api/auth`)).status, 404);
     assert.equal((await fetch(`${api.base}/api/auth/jwks`)).status, 404);
-    const mcp = await fetch(`${api.base}/mcp`, { method: 'POST' });
+    const mcp = await fetchWithHost(`${api.base}/mcp`, { method: 'POST' }, new URL(fake.audience).host);
     assert.equal(mcp.status, 401);
     assert.match(
       mcp.headers.get('www-authenticate') ?? '',
@@ -1100,6 +1104,44 @@ describe('Codexia HTTP boundary', () => {
       assert.equal((await fetch(`${api.base}/api/health`)).status, 200);
       await api.close();
       assert.equal(closedPools, apiOwned ? 1 : 0, 'Only a pool owned by the API lifecycle is released');
+    }
+  });
+
+  it('binds only the private publication socket and uses the configured HTTPS origin for OAuth admission', async t => {
+    const directory = await mkdtemp(resolve(tmpdir(), 'codexia-origin-'));
+    tempDirs.push(directory);
+    const socketPath = resolve(directory, 'api.sock');
+    const store = makeStore();
+    const settings = {
+      ...testClientSettings('project-1', signedRequests.introspectAccessToken),
+      store,
+      hostDatabase: await testHostDatabase(),
+      persistence: admissionPersistence(store),
+    };
+    const saved = { ...process.env };
+    const origin = new URL(TEST_ISSUER).origin;
+    process.env.CODEXIA_PUBLIC_ORIGIN = origin;
+    process.env.CODEXIA_API_SOCKET = socketPath;
+    try {
+      const server = await start(settings);
+      t.after(() => new Promise<void>(done => server.close(() => done())));
+      assert.equal(server.address(), socketPath);
+      await assert.rejects(start(settings), /already in use/u);
+      const get = (host: string, headers: Record<string, string> = {}) =>
+        new Promise<number>((resolveStatus, reject) => {
+          httpGet({ socketPath, path: '/api/session', headers: { Host: host, ...headers } }, response => {
+            response.resume();
+            resolveStatus(response.statusCode ?? 0);
+          }).on('error', reject);
+        });
+      assert.equal(await get('wrong.example', signedRequests.ownerHeaders()), 403);
+      assert.equal(await get(new URL(origin).host, { Origin: origin, 'X-Forwarded-Proto': 'http' }), 401);
+      assert.equal(await get(new URL(origin).host, signedRequests.ownerHeaders()), 200);
+    } finally {
+      for (const key of ['CODEXIA_PUBLIC_ORIGIN', 'CODEXIA_API_SOCKET']) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
     }
   });
 
@@ -2414,7 +2456,7 @@ describe('Codexia HTTP boundary', () => {
         Authorization: `Bearer ${tokenValue}`,
         ...init.headers,
       };
-      return path.startsWith('/mcp')
+      return path.startsWith('/mcp') || path.endsWith('/modules/mcp/streamable')
         ? fetchWithHost(`${api.base}${path}`, { ...init, headers }, new URL(audience).host)
         : fetch(`${api.base}${path}`, { ...init, headers });
     };
@@ -2481,7 +2523,13 @@ describe('Codexia HTTP boundary', () => {
     assert.equal((await send('/mcp', ACCESS_TOKEN, initialize)).status, 401);
     const cookie = 'scriptorium_session=retired-fixture-value';
     assert.equal(
-      (await fetch(`${api.base}/mcp`, { ...initialize, headers: { ...initialize.headers, Cookie: cookie, Origin: api.base } })).status,
+      (
+        await fetchWithHost(
+          `${api.base}/mcp`,
+          { ...initialize, headers: { ...initialize.headers, Cookie: cookie } },
+          new URL(audience).host,
+        )
+      ).status,
       401,
     );
     assert.equal((await send('/api/session', ownerToken)).status, 200);
@@ -2560,7 +2608,7 @@ describe('Codexia HTTP boundary', () => {
       assert.equal(((await directPersistence.json()) as { code: string }).code, 'OAUTH_MCP_PERSISTENCE_DENIED');
     }
 
-    const metadataChallenge = await fetch(`${api.base}/api/projects/project-1/modules/mcp/streamable`);
+    const metadataChallenge = await fetchWithHost(`${api.base}/api/projects/project-1/modules/mcp/streamable`, {}, new URL(audience).host);
     assert.equal(metadataChallenge.status, 401);
     assert.equal(
       metadataChallenge.headers.get('www-authenticate'),
@@ -5312,7 +5360,7 @@ it('[TEST-MCPV-006-005] does not activate the MCP module for a request cancelled
   const disconnected = new Promise<void>(resolve => {
     api.server.once('connection', socket => socket.once('close', resolve));
   });
-  const cancelled = httpRequest(`${api.base}/mcp`, { headers: cancelledHeaders });
+  const cancelled = httpRequest(`${api.base}/mcp`, { headers: { ...cancelledHeaders, Host: new URL(TEST_ISSUER).host } });
   cancelled.on('error', () => {});
   cancelled.end();
   await started;
@@ -5320,7 +5368,7 @@ it('[TEST-MCPV-006-005] does not activate the MCP module for a request cancelled
   await disconnected;
   allowAdmission();
 
-  const response = await fetch(`${api.base}/mcp`, { headers: client.mcpHeaders() });
+  const response = await fetchWithHost(`${api.base}/mcp`, { headers: client.mcpHeaders() }, new URL(TEST_ISSUER).host);
   assert.equal(response.status, 200);
   await response.body?.cancel();
   assert.equal(activations, 2, 'only the connected request activates the module and its HTTP contribution');

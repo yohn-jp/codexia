@@ -1,5 +1,4 @@
 """Read-only lifecycle observer contract tests (no VM or Podman required)."""
-import fcntl
 import hashlib
 import importlib.util
 import json
@@ -64,97 +63,6 @@ class DeferredConnectorTests(unittest.TestCase):
                 self.assertTrue(drift["unitsDrift"])
                 self.assertEqual(drift["gateState"], "unknown")
                 gate.assert_not_called()
-
-
-class OwnerHandoffTests(unittest.TestCase):
-    recipient = "age1recipient"
-    binding = "a" * 64
-
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.home = Path(temporary.name)
-        self.state = self.home / ".local/state/codexia-deploy"
-        self.state.mkdir(mode=0o700, parents=True)
-        self.handoff = self.state / "owner-setup.age"
-        self.handoff.write_bytes(b"encrypted envelope")
-        self.handoff.chmod(0o600)
-        self.receipt = self.state / "owner-setup.age.receipt.json"
-        self.receipt.write_text(json.dumps({
-            "format": "codexia-owner-handoff/v1",
-            "recipient": self.recipient,
-            "grantBindingSha256": self.binding,
-            "envelopeSha256": hashlib.sha256(self.handoff.read_bytes()).hexdigest(),
-        }))
-        self.receipt.chmod(0o600)
-        self.lock = self.state / "host.lock"
-        self.lock.touch(mode=0o600)
-
-    def read_handoff(self, recipient=recipient, binding=binding):
-        with self.lock.open("rb") as lock:
-            return observer.read_owner_handoff(self.home, lock.fileno(), recipient, binding)
-
-    def test_export_requires_locked_complete_handoff(self):
-        self.assertEqual(self.read_handoff(), b"encrypted envelope")
-        with self.handoff.open("rb") as wrong_lock:
-            with self.assertRaises(ValueError):
-                observer.read_owner_handoff(self.home, wrong_lock.fileno(), self.recipient, self.binding)
-        with self.lock.open("rb") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with self.assertRaises(BlockingIOError):
-                self.read_handoff()
-        for name in ("owner-setup.age.pending", "owner-setup.promoted"):
-            marker = self.state / name
-            marker.symlink_to(self.state / "missing")
-            with self.assertRaises(ValueError):
-                self.read_handoff()
-            marker.unlink()
-
-    def test_receipt_binds_active_grant_recipient_and_ciphertext(self):
-        self.assertEqual(self.read_handoff(), b"encrypted envelope")
-        with self.assertRaises(ValueError):
-            self.read_handoff(recipient="age1different")
-        with self.assertRaises(ValueError):
-            self.read_handoff(binding="b" * 64)
-        self.handoff.write_bytes(b"different ciphertext")
-        with self.assertRaises(ValueError):
-            self.read_handoff()
-        self.handoff.write_bytes(b"encrypted envelope")
-        other = self.receipt.with_name("other")
-        self.receipt.rename(other)
-        with self.assertRaises(FileNotFoundError):
-            self.read_handoff()
-        self.receipt.symlink_to(other)
-        with self.assertRaises(OSError):
-            self.read_handoff()
-
-    def test_export_rejects_symlinks_links_unbounded_and_nonregular_files(self):
-        self.handoff.chmod(0o644)
-        with self.assertRaises(ValueError):
-            self.read_handoff()
-        self.handoff.chmod(0o600)
-        linked = self.state / "hardlink"
-        linked.hardlink_to(self.handoff)
-        with self.assertRaises(ValueError):
-            self.read_handoff()
-        self.handoff.unlink()
-        self.handoff.symlink_to(linked)
-        with self.assertRaises(OSError):
-            self.read_handoff()
-        self.handoff.unlink()
-        os.mkfifo(self.handoff, 0o600)
-        with self.assertRaises(ValueError):
-            self.read_handoff()
-        self.handoff.unlink()
-        self.handoff.write_bytes(b"x" * (16 * 1024 + 1))
-        self.handoff.chmod(0o600)
-        with self.assertRaises(ValueError):
-            self.read_handoff()
-        self.handoff.unlink()
-        self.state.rename(self.state.with_name("redirect"))
-        self.state.symlink_to(self.state.with_name("redirect"))
-        with self.assertRaises(OSError):
-            self.read_handoff()
 
 
 def recovery_record():
@@ -383,7 +291,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             self.assertEqual(result["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
             self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True, writer={"authMode": "legacy"}))
-            handoff = directory / "owner-setup.age"
+            handoff = directory / "owner-setup.grant"
             handoff.write_text("fixture-ciphertext")
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True))
             handoff.unlink()
@@ -469,7 +377,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.observe(directory=directory)
 
-    def test_owner_setup_checkpoints_bind_marker_and_encrypted_grant(self):
+    def test_owner_setup_checkpoints_bind_marker_and_grant(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
         schemaFingerprint = "sha256:" + "a" * 64
         db = {"schemaBindingExists": True, "authExists": True, "appRelations": 5}
@@ -492,7 +400,6 @@ class ObserveDatabaseTests(unittest.TestCase):
             self.assertEqual(before_marker["authState"], "pending")
             self.assertEqual(before_marker["ownerSetupCheckpoint"], {
                 "setupMarkerPresent": False, "grantBindingSha256": None,
-                "pendingHandoff": False, "encryptedHandoffPresent": False,
             })
             marker = directory / "owner-setup.installation"
             marker.write_text("123\n")
@@ -500,20 +407,17 @@ class ObserveDatabaseTests(unittest.TestCase):
             before_grant = observe_owner(no_grant)
             self.assertEqual(before_grant["authState"], "pending")
             self.assertTrue(before_grant["ownerSetupCheckpoint"]["setupMarkerPresent"])
-            envelope = directory / "owner-setup.age"
-            envelope.write_text("fixture-ciphertext")
-            envelope.chmod(0o600)
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
             after_grant = observe_owner(issued)
             self.assertEqual(after_grant["authState"], "pending")
             self.assertEqual(after_grant["ownerSetupCheckpoint"], {
                 "setupMarkerPresent": True, "grantBindingSha256": "b" * 64,
-                "pendingHandoff": False, "encryptedHandoffPresent": True,
             })
-            (directory / "owner-setup.age.pending").write_text("handoff-in-progress\n")
-            interrupted = observe_owner(issued)
-            self.assertEqual(interrupted["authState"], "recovery")
-            self.assertTrue(interrupted["ownerSetupCheckpoint"]["pendingHandoff"])
+            legacy = directory / "owner-setup.grant"
+            legacy.write_text("unexpected stored key")
+            with self.assertRaises(ValueError):
+                observe_owner(issued)
+            legacy.unlink()
 
             promoted = directory / "owner-setup.promoted"
             promoted.write_text("invalid\n")

@@ -990,8 +990,6 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
     s.world.host.database.ownerSetupCheckpoint = {
       setupMarkerPresent: true,
       grantBindingSha256: null,
-      pendingHandoff: false,
-      encryptedHandoffPresent: false,
     };
     const { planFromObservations } = await import('../preflight/observe.mjs');
     const planned = planFromObservations({
@@ -1023,8 +1021,6 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
           s.world.host.database.ownerSetupCheckpoint = {
             setupMarkerPresent: true,
             grantBindingSha256: 'a'.repeat(64),
-            pendingHandoff: false,
-            encryptedHandoffPresent: true,
           };
         },
       },
@@ -1033,7 +1029,7 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
       request: {
         ...request(s, state, {
           changes: { ownerSetup: true },
-          ownerSetup: { ageRecipient: 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq' },
+          ownerSetup: { accessTeam: 'fixture', accessAudience: 'b'.repeat(64), digest: 'c'.repeat(64) },
         }),
         preflight: { ...s.preflightBase, bootstrapMode: 'owner-setup', approved },
       },
@@ -1047,7 +1043,7 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
     for (const key of ['codexia_owner_setup_approved', 'codexia_owner_setup_edge_approved']) assert.equal(seen[0].vars[key], true, key);
     assert.equal(seen[0].vars.codexia_owner_setup_operation, 'owner-setup');
     assert.equal(seen[0].vars.codexia_auth_bootstrap_image, s.certificate.image);
-    assert.match(seen[0].vars.codexia_owner_setup_age_recipient, /^age1/u);
+    assert.equal(seen[0].vars.codexia_owner_setup_access_aud, 'b'.repeat(64));
     assert.match(seen[0].vars.codexia_expected_owner_secret_set_sha256, /^[a-f0-9]{64}$/u);
     assert.ok(Number.isInteger(seen[0].vars.codexia_host_lock_holder_pid));
   } finally {

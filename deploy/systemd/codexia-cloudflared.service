@@ -8,6 +8,7 @@ StartLimitBurst=5
 [Service]
 Type=simple
 DynamicUser=yes
+SupplementaryGroups=codexia-ingress
 LoadCredential=cloudflared-token:/etc/codexia/cloudflared/tunnel.token
 ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:2000 run --token-file=%d/cloudflared-token
 Restart=on-failure

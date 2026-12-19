@@ -307,9 +307,9 @@ test('auth configuration is staged before launch, with secret checks and canonic
   assert.match(quadlet, /^Environment=CODEXIA_AUTH_MODE=better-auth$/mu);
   assert.doesNotMatch(quadlet, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);
   assert.match(quadlet, /^ContainerName=codexia-api$/mu);
-  assert.match(quadlet, /^PublishPort=127\.0\.0\.1:18081:3000\/tcp$/mu);
+  assert.doesNotMatch(quadlet, /^PublishPort=/mu);
   const socket = readFileSync(new URL('../../../deploy/systemd/codexia-api.socket', import.meta.url), 'utf8');
-  assert.match(socket, /^ListenStream=127\.0\.0\.1:18080$/mu);
+  assert.match(socket, /^ListenStream=\/run\/codexia-ingress\.sock$/mu);
 });
 
 test('production lifecycle preflight establishes Cloudflare SSH only for main in a protected Environment', () => {

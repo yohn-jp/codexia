@@ -121,7 +121,7 @@ Cloudflare宣言のidentityは、認定成果物の発行元repo/owner ID、運�
 
 Terraform からの移行・State消失時は、**書込み前にCloudflare実資源を観測**し、明示した所有先・名前・ID・AUD を同定して OpenTofu に import する。検出結果が複数・不明・別 ownership なら安全停止する。import 成否と再読取りの一致、plan の delete/replace/no-op を検証し、既存資源を新規作成したり destroy しない。現行 Terraform state は秘密として非破壊に扱い、移行が成立するまでは管理を二重化せず操作を停止する。
 
-専用 Access application と専用 policy の所望状態は再適用時に宣言へ完全一致させる。専用 policy は repo ID 由来の固定名で同定し、未知の policy を専用扱いで上書きしない。application に紐づく宣言外 policy は関連付けだけを解除する。共有 policy 本体は変更しない。用途・Environment ごとの `service_token_tag` 完全一致候補（`codexia-scope`; `repo-<repository-id>-ssh-codexia-bootstrap`、`repo-<repository-id>-ssh-codexia-production`、`repo-<repository-id>-probe-codexia-production`）の OR 拡大防止、別 repo/用途 token の拒否、policy と token の作成権限境界を現行契約のまま維持し、Provider 固定版の schema/実サービスで適格性を証明する。
+専用 Access application と専用 policy の所望状態は再適用時に宣言へ完全一致させる。専用 policy は repo ID 由来の固定名で同定し、未知の policy を専用扱いで上書きしない。application に紐づく宣言外 policy は関連付けだけを解除する。共有 policy 本体は変更しない。用途・Environment ごとの `service_token_tag` 完全一致候補（`codexia-scope`; `repo-<repository-id>-ssh-codexia`（bootstrap/productionの2用途で共有。policyのincludeを1要素にするため）、`repo-<repository-id>-probe-codexia-production`）の OR 拡大防止、別 repo/用途 token の拒否、policy と token の作成権限境界を現行契約のまま維持し、Provider 固定版の schema/実サービスで適格性を証明する。
 <<<
 
 [[/SECTION]]

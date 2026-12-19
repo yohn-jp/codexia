@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describeChanges } from '../engine/tofu.mjs';
@@ -14,7 +15,6 @@ import {
   describeState,
   describeWindow,
 } from './operator-text.mjs';
-import { verifyOwnerRecipient } from './owner-recipient.mjs';
 import { reportChecks } from './presentation.mjs';
 import { runTask, showLines, showNote } from './ui-helpers.mjs';
 
@@ -91,7 +91,7 @@ const ROUTES = Object.freeze({
     bootstrapMode: 'owner-setup',
     changes: { ownerSetup: true },
     gate: 'r5-owner-setup',
-    impact: ['Owner 登録用の一回限り grant を発行する', '受取人の age 公開鍵で暗号化し、暗号化ファイルとして保管する（平文は表示しない）'],
+    impact: ['Owner 登録用の一回限り grant を発行する', '承認した本人の管理端末に登録キーを一度だけ表示する。再発行は別途承認が必要'],
     unchanged: ['公開 Frontend・Backend の稼働状態', '既存の登録済み Owner'],
   },
   'R5-prepare': {
@@ -223,7 +223,7 @@ function windowFor(route, deps, { persist }) {
   return issued;
 }
 
-function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags, ownerRecipient }) {
+function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags }) {
   const shape = ROUTES[shapeKey(plan)];
   const host = observed.host;
   // A held writer is deliberately stopped. The reviewed plan already bound
@@ -256,7 +256,6 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
     },
     changes: shape.changes,
     approvals: [],
-    ...(shape.bootstrapMode === 'owner-setup' ? { ownerSetup: { ageRecipient: ownerRecipient } } : {}),
     previousRelease: installed?.image ?? null,
     stateDirectory: deps.stateDirectory,
   };
@@ -322,6 +321,14 @@ function reportVerdict(ui, result, diagnostics) {
  * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
  */
 export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
+  return convergeCloudflareWith({ deps, target, allowUpdate });
+}
+
+/**
+ * The same convergence for a caller that already holds the host lock (the Frontend publication runs under it and needs the
+ * Worker routes declared between the candidate upload and the deployment). Without `lock` it takes the host lock itself.
+ */
+export async function convergeCloudflareWith({ deps, target, allowUpdate = [], lock: heldLock }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
   await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
@@ -331,7 +338,8 @@ export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
   const observer = infrastructure.observer(token);
   const config = infrastructure.config(token);
   const refuse = what => new NeedsAction('NOT_APPROVED', `${what}が承認されなかった。変更なし`, '変更内容を確認し、承認して再実行');
-  return engine.withHostLock(deps.stateDirectory, async lock => {
+  const underLock = heldLock ? body => body(heldLock) : body => engine.withHostLock(deps.stateDirectory, body);
+  return underLock(async lock => {
     // 1. Adopt observed resources into the State: the approval is bound to exactly the pending (address, import id) list.
     const imported = await engine.importObservedResources(lock, config, {
       variables: infrastructure.variables,
@@ -637,6 +645,7 @@ export async function runLocalBootstrap({ command, deps }) {
         const planRoute = routeOf(plan);
         const shapeId = shapeKey(plan);
         const shape = ROUTES[shapeId];
+        let enrollmentKey;
         const interactiveRun = command === 'run' && deps.multiStage;
         const axes = plan.observation.state;
         const detail = [
@@ -724,6 +733,9 @@ export async function runLocalBootstrap({ command, deps }) {
           return EXIT.OK;
         }
 
+        // A grant already issued by an interrupted R5 resumes only the setup-only API publication; the key is never shown again.
+        const resumePublication =
+          shape.bootstrapMode === 'owner-setup' && observed.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null;
         const baseReady =
           planRoute === 'R4' &&
           observed.host.topology?.hostReadyExceptConnector === true &&
@@ -733,31 +745,19 @@ export async function runLocalBootstrap({ command, deps }) {
         if (baseReady) {
           ui.notice('SKIPPED  基盤設定は観測済み。Cloudflare と connector の確認から再開します');
         } else {
-          const gate = shape.gate ?? planRoute.toLowerCase();
-          const ownerRecipient =
-            shape.bootstrapMode === 'owner-setup' ? (deps.ownerAgeRecipient ?? (await deps.inputOwnerRecipient?.())) : null;
-          if (shape.bootstrapMode === 'owner-setup') {
-            // The same canonical validation as the prompt: a flag value or a pasted key is verified before anything is approved or issued.
-            const problem = ownerRecipient
-              ? await verifyOwnerRecipient(ownerRecipient)
-              : 'Ownerへのgrant引渡しに使う受取人（age公開鍵）が未指定です';
-            if (problem)
-              throw new NeedsAction(
-                'OWNER_RECIPIENT',
-                problem,
-                '--owner-age-recipient age1…（Owner が age-keygen で作った公開鍵）を確認して再実行',
-              );
-          }
-          // The one confirmed recipient is both what the operator approves and what the engine is given.
-          const binding = ownerRecipient ? { plan: stablePlanDigest(plan), ownerRecipient } : stablePlanDigest(plan);
+          const gate = resumePublication ? 'r5-owner-publish' : (shape.gate ?? planRoute.toLowerCase());
+          const label = resumePublication ? 'R5 登録専用APIの公開再開' : shape.label;
+          const binding = stablePlanDigest(plan);
           const approved = await ui.approve({
             id: gate,
-            title: shape.label,
+            title: label,
             binding,
-            question: `${shape.label}を実行してよいですか？`,
+            question: `${label}を実行してよいですか？`,
             details: [
               ...detail,
-              ...(ownerRecipient ? [`grant受取人（age公開鍵）: ${ownerRecipient}`] : []),
+              ...(resumePublication
+                ? ['発行済みの登録キーは再表示しません。キーを受け取っていない場合の再発行は、この承認とは別の承認です']
+                : []),
               ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : []),
             ],
           });
@@ -780,8 +780,16 @@ export async function runLocalBootstrap({ command, deps }) {
             window,
             deps,
             flags: activationFlags(planRoute),
-            ownerRecipient,
           });
+          if (shape.bootstrapMode === 'owner-setup' && resumePublication) {
+            request.ownerSetup = { resume: true };
+          } else if (shape.bootstrapMode === 'owner-setup') {
+            if (!deps.canRevealSecret()) throw new NeedsAction('NEEDS_TERMINAL', '本人の管理端末が必要です', '対話端末で再実行');
+            const access = await deps.ownerAccess();
+            running(deps);
+            enrollmentKey = randomBytes(32).toString('base64url');
+            request.ownerSetup = { ...access, digest: createHash('sha256').update(enrollmentKey).digest('hex') };
+          }
           const deploy = () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
           let result;
           if (planRoute === 'R4') {
@@ -794,6 +802,8 @@ export async function runLocalBootstrap({ command, deps }) {
           }
           const status = reportVerdict(ui, result, diagnostics);
           if (status !== EXIT.OK) return status;
+          if (shape.bootstrapMode === 'owner-setup' && !resumePublication && result.ownerGrantIssued !== true)
+            throw new NeedsAction('OWNER_GRANT', '今回の発行を確認できないため登録キーは表示しません', '登録状態を確認してください');
           if (planRoute === 'R6') diagnostics?.setActivation('ACTIVE');
           // A completed stage consumes its approval window; the next stage is planned, approved and bounded on its own.
           if (WINDOW_FILES[planRoute] && deps.stateDirectory)
@@ -824,19 +834,25 @@ export async function runLocalBootstrap({ command, deps }) {
           });
         }
         if (shape.bootstrapMode === 'owner-setup') {
-          const handoff = path.join(deps.stateDirectory, 'owner-setup.age');
           const origin = observed.edge?.origin ?? deps.summaryFacts?.().origin ?? '<公開 origin>';
-          outcome = 'AWAITING_OWNER';
-          (ui.success ?? ui.notice)('Owner への引渡しを確認しました。Owner 本人の登録待ちです');
-          showNote(ui, 'Owner 登録の手順', [
-            `1. 暗号化ファイル（受取人の公開鍵で暗号化済み。平文は存在しない）: ${handoff}`,
-            '   所有者はサービスアカウント codexia（権限 0600）。受取人へは次のように渡します:',
-            `   sudo -u codexia cat ${handoff} > owner-setup.age   （受取人へ安全な経路で渡す）`,
-            '2. 受取人は自分の端末で、自分の秘密鍵を使って復号します（秘密鍵をこの VM・チャット・ログに置かない）:',
-            '   age -d -i <受取人の秘密鍵ファイル> owner-setup.age',
-            `3. 復号した登録情報で、次の URL を開き Passkey の本人登録を完了します: ${origin}/console/setup`,
-            `4. 登録が完了したら、同じ設定で再開します: ${resumeOf(deps)}`,
-          ]);
+          running(deps);
+          if (resumePublication) {
+            showNote(ui, 'Owner 登録の手順', [
+              '登録専用 API の公開を再開しました。登録キーは再表示しません。',
+              'キーを受け取っていない場合は、登録前であることを確認し、再発行を別途承認してください（手順は scripts/deployment/local/README.md を参照）。',
+            ]);
+            outcome = 'AWAITING_OWNER';
+            (ui.success ?? ui.notice)('登録専用 API を再公開しました。Owner 本人の登録待ちです');
+          } else {
+            showNote(ui, 'Owner 登録の手順', [
+              `1. 下に表示される登録キーを、次の URL に貼り付けて、Passkey の本人登録を完了します: ${origin}/console/setup`,
+              '   登録キーは、1 回限りで、発行から 24 時間有効です。ログと診断には残しません。',
+              `2. 登録が完了したら、同じ設定で再開します: ${resumeOf(deps)}`,
+            ]);
+            deps.revealSecret('登録キー（Owner Setup Grant）', enrollmentKey);
+            outcome = 'AWAITING_OWNER';
+            (ui.success ?? ui.notice)('登録キーを表示しました。Owner 本人の登録待ちです');
+          }
         }
         if (shape.bootstrapMode === 'prepare-activation') {
           ui.notice('Owner有効化の準備完了。登録済みOwnerとOAuth clientを検証し、登録専用Backendを停止しました');

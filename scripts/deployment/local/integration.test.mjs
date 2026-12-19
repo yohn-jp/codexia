@@ -227,7 +227,6 @@ test('guided runs stop at Owner handoff, then resume through independent prepara
       return select();
     };
     s.deps.multiStage = true;
-    s.deps.ownerAgeRecipient = recipientA;
     s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
     s.deps.ui.approve = async request => {
       ids.push(request.id);
@@ -238,7 +237,7 @@ test('guided runs stop at Owner handoff, then resume through independent prepara
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup']);
     assert.equal(selections, 1);
-    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, true);
+    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
     assert.equal(s.readWorld().host.backend.state, 'setup');
 
     const registered = s.readWorld();
@@ -449,6 +448,11 @@ test('Cloudflare convergence creates only what was observed absent, only after i
     assert.equal(await convergeCloudflare({ deps, target: t }), 'APPLIED');
     assert.ok(fs.existsSync(path.join(work, 'applied')));
     assert.ok(hostLockFree(s.state));
+    // The Frontend publication holds the host lock and declares the Worker routes under it: no second lock is taken (it would block).
+    const { convergeCloudflareWith } = await import('./session.mjs');
+    const underHeldLock = await deps.engine.withHostLock(deps.stateDirectory, lock => convergeCloudflareWith({ deps, target: t, lock }));
+    assert.ok(['APPLIED', 'NOOP'].includes(underHeldLock));
+    assert.ok(hostLockFree(s.state));
     const log = fs.readFileSync(path.join(work, 'tofu.log'), 'utf8');
     assert.ok(log.indexOf('plan') < log.indexOf('apply'), 'the saved plan is reviewed before apply');
     assert.doesNotMatch(log, /t{40}/u, 'the token is never an argument');
@@ -472,20 +476,7 @@ test('Cloudflare convergence creates only what was observed absent, only after i
   }
 });
 
-const recipientA = 'age1a3kggccy94s0ae4u5v6yu4jr8c76f5p3lzc4kv8u95qdyajjpcksaf9dk3';
-const recipientB = 'age1dm58wp9pj0luu0t77hkxfweenyqt0htx30rqdhvhkejgyjx9guvq98ayzh';
-const printedGrant = async (s, recipient) => {
-  let printed = null;
-  s.deps.ownerAgeRecipient = recipient;
-  s.deps.ui.approve = async request => {
-    printed = `${request.id}@${approvalDigest(request.id, request.binding)}`;
-    return false;
-  };
-  await runLocalBootstrap({ command: 'run', deps: s.deps });
-  return printed;
-};
-
-test('R5 end to end: initial Frontend publication, re-observation, a separate recipient-bound approval, the existing owner-setup playbook, and handoff verification', async () => {
+test('R5 end to end: initial Frontend publication, re-observation, separate grant approval, the existing owner-setup playbook, and handoff verification', async () => {
   const s = scenario('r5');
   try {
     // Operation 1: the Frontend is absent. Only the Frontend is published; no playbook runs and no owner grant is issued.
@@ -499,56 +490,67 @@ test('R5 end to end: initial Frontend publication, re-observation, a separate re
     assert.equal(s.uploads.length, 1);
     assert.equal(s.calls().length, 0, 'the Frontend publication runs no owner-setup');
     assert.equal(s.readWorld().edge.frontendState, 'running');
-    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, false);
+    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256, null);
 
-    // Operation 2: re-observed as R5 owner registration. The approval names the recipient.
-    const grantA = await printedGrant(s, recipientA);
-    assert.match(grantA, /^r5-owner-setup@[a-f0-9]{64}$/u);
-    const details = [];
-    s.deps.ui.approve = async request => {
-      details.push(...request.details);
-      return false;
-    };
-    await runLocalBootstrap({ command: 'run', deps: s.deps });
-    assert.ok(
-      details.some(line => line.includes(recipientA)),
-      'the approval screen shows the recipient',
-    );
-
-    // A's approval cannot be replayed for recipient B: stopped before the playbook, no side effect.
-    s.deps.ownerAgeRecipient = recipientB;
-    s.deps.ui.approve = createGrantApprover([grantA], { notice: line => s.notices.push(line) });
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
-    assert.equal(s.calls().length, 0);
-    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, false);
-    assert.ok(hostLockFree(s.state));
-
-    // Refused approval and a missing recipient also change nothing.
     s.deps.ui.approve = async () => false;
-    s.deps.ownerAgeRecipient = recipientA;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
-    s.deps.ownerAgeRecipient = undefined;
-    s.deps.ui.approve = async () => assert.fail('no recipient: must not reach approval');
+    s.deps.ui.approve = async () => true;
+    s.deps.canRevealSecret = () => false;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.equal(s.calls().length, 0);
-
-    // The playbook runs but the host does not show the encrypted handoff: never reported as success.
-    s.deps.ownerAgeRecipient = recipientA;
-    s.deps.ui.approve = createGrantApprover([grantA]);
+    s.deps.canRevealSecret = () => true;
     s.env.NO_HANDOFF = '1';
     assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, 'no observed handoff must not be success');
     assert.equal(s.calls().length, 1);
     assert.ok(hostLockFree(s.state));
     delete s.env.NO_HANDOFF;
 
-    // A's own approval proceeds through the existing path: the playbook, under the engine host lock, for recipient A.
+    assert.deepEqual(s.deps.revealed, []);
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     const calls = s.calls();
     assert.equal(calls.at(-1).stage, 'prepare-owner-activation.yml');
     assert.equal(calls.at(-1).locked, true);
-    assert.equal(calls.at(-1).vars.codexia_owner_setup_age_recipient, recipientA);
+    const [key] = s.deps.revealed;
+    assert.match(key, /^[A-Za-z0-9_-]{43}$/u);
+    assert.equal(
+      calls.at(-1).vars.codexia_owner_setup_digest,
+      (await import('node:crypto')).createHash('sha256').update(key).digest('hex'),
+    );
+    assert.ok(!JSON.stringify([calls, s.notices]).includes(key));
+    await runLocalBootstrap({ command: 'run', deps: s.deps });
+    assert.deepEqual(s.deps.revealed, [key]);
     assert.equal(calls.at(-1).vars.codexia_owner_setup_operation, 'owner-setup');
-    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.encryptedHandoffPresent, true);
+    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
+    assert.ok(hostLockFree(s.state));
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('R5 resumes only the setup-only API publication after an interrupted issuance and never reveals the key again', async () => {
+  const s = scenario('r5');
+  try {
+    s.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    // The grant digest was stored, then the setup-only API failed to start or publish.
+    const interrupted = s.readWorld();
+    interrupted.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) };
+    interrupted.host.backend = { state: 'absent' };
+    interrupted.host.topology.systemUnits = { gateState: 'closed' };
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(interrupted));
+
+    const ids = [];
+    s.deps.ui.approve = async request => {
+      ids.push(request.id);
+      return true;
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.deepEqual(ids, ['r5-owner-publish']);
+    const { vars } = s.calls().at(-1);
+    assert.equal(vars.codexia_owner_setup_operation, 'owner-setup-resume');
+    assert.equal(vars.codexia_owner_setup_digest, undefined);
+    assert.deepEqual(s.deps.revealed, []);
+    assert.equal(s.readWorld().host.backend.state, 'setup');
     assert.ok(hostLockFree(s.state));
   } finally {
     s.cleanup();
@@ -775,7 +777,6 @@ test('R5 preparation cannot verify an open gate or admit the next activation', a
   const s = scenario('r5');
   try {
     s.deps.ui.approve = async () => true;
-    s.deps.ownerAgeRecipient = recipientA;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     const registered = s.readWorld();
@@ -802,7 +803,6 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
   const s = scenario('r5');
   try {
     s.deps.ui.approve = async () => true;
-    s.deps.ownerAgeRecipient = recipientA;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // Frontend publication
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // owner-setup (grant handoff)
     assert.deepEqual(

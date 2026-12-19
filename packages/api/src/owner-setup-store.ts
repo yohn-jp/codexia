@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { DBTransactionAdapter } from '@better-auth/core/db/adapter';
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool } from 'pg';
@@ -136,18 +136,13 @@ export async function consumeOwnerSetupGrant(adapter: DBTransactionAdapter, regi
   }
 }
 
-interface IssuedGrant {
-  readonly grantId: string;
-  readonly key: string;
-  readonly expiresAt: Date;
-}
-
 /** Run only through the protected fresh-install or independent reissue operation. */
 export async function issueOwnerSetupGrant(
   pool: Pool,
   operation: { readonly freshInstall: true } | { readonly replaceGrantId: string },
-  handoff: (grant: IssuedGrant) => Promise<void>,
+  grantDigest: string,
 ): Promise<boolean> {
+  if (!/^[a-f0-9]{64}$/u.test(grantDigest)) throw new Error('Invalid enrollment digest');
   const client = await pool.connect();
   return runClientTransaction(client, async () => {
     // The grant row serializes issuance with the Better Auth enrollment transaction.
@@ -166,7 +161,6 @@ export async function issueOwnerSetupGrant(
         [SETUP_ID],
       );
     }
-    const key = randomBytes(32).toString('base64url');
     const grantId = randomUUID();
     const previousGrantId = 'replaceGrantId' in operation ? operation.replaceGrantId : null;
     const { rows } = await client.query<{ expires_at: Date }>(
@@ -180,11 +174,9 @@ export async function issueOwnerSetupGrant(
         AND NOT EXISTS (SELECT 1 FROM "account") AND NOT EXISTS (SELECT 1 FROM "oauthClient")
       RETURNING expires_at
     `,
-      [SETUP_ID, grantId, digest(key), previousGrantId],
+      [SETUP_ID, grantId, grantDigest, previousGrantId],
     );
-    const issued = rows[0];
-    if (issued) await handoff({ grantId, key, expiresAt: issued.expires_at });
-    return Boolean(issued);
+    return rows.length === 1;
   });
 }
 

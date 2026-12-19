@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { Pool } from 'pg';
 import { CODEXIA_AUTH_SCHEMA, verifyAuthSchema } from './auth-schema.js';
 import { assertAuthMigrationDatabaseIdentity } from './migrate-auth.js';
@@ -41,18 +41,8 @@ async function main(): Promise<void> {
       );
       return;
     }
-    // The caller owns the reviewed out-of-band pipe. Refuse terminal output.
-    if (process.stdout.isTTY) throw new Error('A protected encrypted handoff pipe is required');
-    const issued = await issueOwnerSetupGrant(pool, replacement ? { replaceGrantId: replacement } : { freshInstall: true }, async grant => {
-      writeFileSync(
-        1,
-        `${JSON.stringify({
-          setupUrl: new URL('/console/setup', config.publicOrigin).toString(),
-          key: grant.key,
-          expiresAt: grant.expiresAt,
-        })}\n`,
-      );
-    });
+    const digest = readFileSync(0, 'utf8').trim();
+    const issued = await issueOwnerSetupGrant(pool, replacement ? { replaceGrantId: replacement } : { freshInstall: true }, digest);
     if (!issued) throw new Error('The approved operation could not issue a grant');
   } finally {
     await pool.end();

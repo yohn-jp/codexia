@@ -153,7 +153,18 @@ export async function verifyPrivateBackupSocket(ctx) {
   assert.equal(await inspect(ctx, '{{.Image}} {{.State.Health.Status}}'), `${image} healthy`);
   await ctx.systemctl(['is-active', '--quiet', service]);
   await ctx.phase('private_socket_start_api_executor', started);
-  await ctx.run('curl', ['--noproxy', '*', '--fail', '--silent', '--show-error', '--max-time', '3', 'http://127.0.0.1:18081/health/ready']);
+  await ctx.rootless('curl', [
+    '--noproxy',
+    '*',
+    '--fail',
+    '--silent',
+    '--show-error',
+    '--max-time',
+    '3',
+    '--unix-socket',
+    '/var/lib/codexia-origin/api.sock',
+    'http://localhost/health/ready',
+  ]);
   await gate(ctx, 'open');
   await ctx.assertManagement();
 }

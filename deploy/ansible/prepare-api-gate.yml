@@ -113,6 +113,75 @@
     fail_msg: An existing API requires its canonical publication gate; no gate unit or permission was changed.
   when: base_runtime_api_container.rc == 0
 
+- name: Reserve distinct access groups for the connector and socket proxy
+  become: true
+  become_user: root
+  ansible.builtin.group:
+    name: "{{ item }}"
+    system: true
+  loop: [codexia-ingress, codexia-origin]
+
+- name: Reject unrelated accounts in either service-only group
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import grp, pwd
+        for name in ("codexia-ingress", "codexia-origin"):
+            group = grp.getgrnam(name)
+            if group.gr_mem or any(user.pw_gid == group.gr_gid for user in pwd.getpwall()):
+                raise SystemExit("Publication groups must be reserved for systemd services")
+  changed_when: false
+
+- name: Resolve the image node user through the runtime account's Podman UID map
+  ansible.builtin.command:
+    argv: [podman, unshare, cat, /proc/self/uid_map]
+  register: api_uid_map
+  changed_when: false
+
+- name: Restrict the origin directory and inherited socket permissions
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import os, pwd, stat, subprocess, sys
+        path = "/var/lib/codexia-origin"
+        service = int(sys.argv[1])
+        ranges = [tuple(map(int, line.split())) for line in sys.stdin if line.strip()]
+        node, = [outside + 1000 - inside for inside, outside, count in ranges if inside <= 1000 < inside + count]
+        with open("/etc/subuid", encoding="utf-8") as mappings:
+            owners = {str(service), pwd.getpwuid(service).pw_name}
+            authorized = any(owner in owners and int(start) <= node < int(start) + int(count)
+                             for owner, start, count in (line.split(":") for line in mappings if line.strip()))
+        if not authorized or node < 65536 or node == service:
+            raise SystemExit("The API must use a distinct subordinate UID")
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            info = os.lstat(path)
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 7:
+                raise SystemExit("Unsafe API socket directory")
+        # The API can bind its socket. Only the proxy and the deployment account
+        # (readiness) can traverse this directory and connect from the host.
+        acl = (f"u::rwx,u:{node}:rwx,u:{service}:r-x,g::---,g:codexia-origin:--x,o::---,"
+               f"d:u::rw-,d:u:{service}:rw-,d:g::---,d:g:codexia-origin:rw-,d:o::---")
+        def permissions():
+            return subprocess.check_output(["getfacl", "-cpn", path])
+        before = permissions()
+        subprocess.run(["setfacl", "--set", acl, path], check=True)
+        if before != permissions():
+            print("configured")
+      - "{{ codexia_service_uid | string }}"
+    stdin: "{{ api_uid_map.stdout }}"
+  register: api_origin_acl
+  changed_when: api_origin_acl.stdout == 'configured'
+
 - name: Ensure the system gate unit directory exists
   become: true
   become_user: root

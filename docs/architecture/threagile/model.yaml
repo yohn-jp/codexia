@@ -396,7 +396,7 @@ technical_assets:
 
   Product publication gate:
     id: publication-gate
-    description: Host-local systemd publication socket and socket-proxyd service at port 18080, forwarding only to the API loopback port 18081
+    description: Host-local systemd publication gate with separate Unix sockets for the connector and the API, restricted by Linux group permissions and ACLs
     type: process
     usage: business
     used_as_client_by_human: false

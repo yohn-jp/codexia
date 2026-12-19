@@ -204,6 +204,7 @@ function fixture() {
           { pattern: `${hostname}/*`, script: 'codexia-frontend' },
           ...['/api*', '/health*', '/mcp*', '/.well-known/*'].map(route => ({ pattern: hostname + route, script: null })),
         ];
+        if (state.workerRouteMissing) routes.shift();
         if (state.alias) routes.push({ pattern: 'alias.example.com/*', script: 'codexia-frontend' });
         return apiResponse(routes);
       }
@@ -219,10 +220,7 @@ function fixture() {
               id: sshPolicyId,
               decision: 'non_identity',
               precedence: 1,
-              include: [
-                include('repo-10-ssh-codexia-bootstrap'),
-                include(state.foreignSshTag ? 'repo-11-ssh-codexia-production' : 'repo-10-ssh-codexia-production'),
-              ],
+              include: [include(state.foreignSshTag ? 'repo-11-ssh-codexia' : 'repo-10-ssh-codexia')],
             },
           ]);
         }
@@ -234,7 +232,7 @@ function fixture() {
         const ingress = ['^/api/version$', '^/desktop/update-identity\\.json$', undefined].map((path, index) => ({
           hostname,
           path,
-          service: state.bypassPublicationGate ? 'http://127.0.0.1:18081' : 'http://127.0.0.1:18080',
+          service: state.bypassPublicationGate ? 'unix:/var/lib/codexia-origin/api.sock' : 'unix:/run/codexia-ingress.sock',
           originRequest: {
             httpHostHeader: hostname,
             access: { required: true, teamName: 'codexia-test', audTag: path ? [apps[index + 1].aud, apps[0].aud] : [apps[0].aud] },
@@ -331,6 +329,18 @@ test('first activation stages a version with no deployment and promotes under ca
   assert.equal(pending.frontendState, 'absent');
   assert.equal(pending.workerId, workerId);
   assert.equal(pending.routesReady, true);
+  assert.equal(pending.workerRoutesDeclared, true);
+  // Before the first version Cloudflare cannot route to the Worker: the origin routes alone are the complete state to upload into,
+  // and the Worker route is declared after the upload. Not an alternate ingress; the deployment still requires the declared route.
+  state.workerRouteMissing = true;
+  const partial = await client.observeLifecycle({ backendExpected: false });
+  assert.equal(partial.workerId, workerId);
+  assert.equal(partial.routesReady, true);
+  assert.equal(partial.workerRoutesDeclared, false);
+  state.alias = true;
+  await assert.rejects(client.observeLifecycle({ backendExpected: false }), /alternate ingress/u);
+  state.alias = false;
+  state.workerRouteMissing = false;
   state.previousDeploymentEvidence = true;
   await assert.rejects(client.stage({ previousVersionId: null, artifactDigest }), /unused private Worker/u);
   assert.equal(state.initialUpload, null);
@@ -348,6 +358,8 @@ test('first activation stages a version with no deployment and promotes under ca
   await assert.rejects(client.assertStaged(expected), /certified archive/u);
   await assert.rejects(client.assertWorkerArtifact(expected), /certified archive/u);
   state.controlsChanged = false;
+  assert.equal(state.activeVersion, null);
+  await assert.rejects(client.deployForOwnerEnrollment({ observed: partial, staged, artifactDigest }), /protected canonical ingress/u);
   assert.equal(state.activeVersion, null);
   await client.deployForOwnerEnrollment({ observed: pending, staged, artifactDigest });
   assert.equal(state.activeVersion, newVersion);
@@ -466,6 +478,32 @@ async function enrollmentFixture({ empty = false } = {}) {
     });
   return { ...f, records, observe, publish };
 }
+
+test('R5 declares the Worker routes after the first upload and before the deployment, and only then deploys', async () => {
+  const f = await enrollmentFixture({ empty: true });
+  f.state.workerRouteMissing = true; // Cloudflare cannot route to a Worker that has no version, so the route is still undeclared.
+  const order = [];
+  const result = await f.publish({
+    ensureWorkerRoutes: async () => {
+      order.push({ uploaded: f.state.initialUpload !== null, deployed: f.state.activeVersion !== null });
+      f.state.workerRouteMissing = false;
+    },
+  });
+  assert.deepEqual(result, { deployed: true, releaseTag: 'frontend-v1.2.3' });
+  assert.deepEqual(order, [{ uploaded: true, deployed: false }]);
+  assert.equal(f.state.activeVersion, newVersion);
+});
+
+test('R5 never deploys while the Worker route is undeclared after the upload', async () => {
+  const f = await enrollmentFixture({ empty: true });
+  f.state.workerRouteMissing = true;
+  await assert.rejects(f.publish({ ensureWorkerRoutes: async () => {} }), /protected canonical ingress/u);
+  assert.equal(f.state.activeVersion, null);
+  const without = await enrollmentFixture({ empty: true });
+  without.state.workerRouteMissing = true;
+  await assert.rejects(without.publish(), /protected canonical ingress/u);
+  assert.equal(without.state.activeVersion, null);
+});
 
 test('R5 publishes the first version of the canonical private Worker and records its certified source', async () => {
   const f = await enrollmentFixture({ empty: true });
@@ -661,6 +699,35 @@ test('first Worker upload rejects unknown buckets and incomplete uploads without
     }),
     /Missing certified frontend publication control/u,
   );
+});
+
+test('first Worker upload accepts the 202 Cloudflare returns for an intermediate bucket and uses the token of the completing one', async () => {
+  let uploads = 0;
+  let versionJwt;
+  await runInitialWorkerUpload({
+    accountId,
+    workerId,
+    workerToken: 'worker-secret',
+    tag: `frontend-${artifactDigest.slice(7)}`,
+    assets: certifiedAssets(),
+    mimeLookup: file => (file.endsWith('.js') ? 'text/javascript' : 'text/html'),
+    async fetchImpl(url, init) {
+      const { pathname } = new URL(url);
+      const reply = (result, status = 200) => Response.json({ success: true, result, errors: [] }, { status });
+      if (pathname.endsWith('/assets-upload-session')) {
+        const hashes = Object.values(JSON.parse(init.body).manifest).map(item => item.hash);
+        return reply({ jwt: 'upload-token', buckets: hashes.map(hash => [hash]) });
+      }
+      if (pathname.endsWith('/assets/upload')) {
+        uploads += 1;
+        return uploads === 2 ? reply({ jwt: 'completion-token' }, 201) : reply(null, 202);
+      }
+      versionJwt = JSON.parse(init.body).assets.jwt;
+      return reply({ id: newVersion, urls: [] });
+    },
+  });
+  assert.equal(uploads, 2);
+  assert.equal(versionJwt, 'completion-token');
 });
 
 test('first Worker version uses a completed asset session without reuploading assets', async () => {

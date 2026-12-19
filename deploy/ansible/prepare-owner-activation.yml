@@ -7,7 +7,8 @@
   vars:
     owner_setup_home: "{{ codexia_service_home }}"
     owner_setup_operations:
-      owner-setup: ['--converge', "{{ codexia_auth_bootstrap_image }}", 'NEW_APPROVED', "{{ codexia_owner_setup_age_recipient | default('') }}"]
+      owner-setup: ['--converge', "{{ codexia_auth_bootstrap_image }}", 'NEW_APPROVED']
+      owner-setup-resume: ['--converge', "{{ codexia_auth_bootstrap_image }}", 'OBSERVE_ONLY']
       prepare-activation: ['--prepare-activation', "{{ codexia_auth_bootstrap_image }}"]
   tasks:
     - name: Require a single pinned host and separately approved owner operation
@@ -25,9 +26,28 @@
           - codexia_owner_setup_expected_ios_client_id is match('^[a-zA-Z0-9._:/|+-]+$')
           - codexia_expected_owner_setup_checkpoint is mapping
           - codexia_expected_owner_secret_set_sha256 is match('^[a-f0-9]{64}$')
-          - codexia_owner_setup_operation != 'owner-setup' or codexia_owner_setup_edge_approved | default(false) is sameas true
-          - codexia_owner_setup_operation != 'owner-setup' or codexia_owner_setup_age_recipient is match('^age1[0-9a-z]+$')
+          - codexia_owner_setup_operation not in ['owner-setup', 'owner-setup-resume'] or codexia_owner_setup_edge_approved | default(false) is sameas true
         fail_msg: Owner handoff requires the pinned rootless account, certified Full image and protected enrollment approval.
+
+    - name: Bind enrollment to the selected product application
+      when: codexia_owner_setup_operation == 'owner-setup'
+      ansible.builtin.assert:
+        that:
+          - codexia_owner_setup_access_team is match('^[a-z0-9][a-z0-9-]{0,61}$')
+          - codexia_owner_setup_access_aud is match('^[a-f0-9]{64}$')
+          - codexia_owner_setup_digest is match('^[a-f0-9]{64}$')
+          - codexia_expected_owner_setup_checkpoint.grantBindingSha256 is none
+
+    - name: Configure the setup application after Cloudflare convergence
+      when: codexia_owner_setup_operation == 'owner-setup'
+      become: true
+      become_user: "{{ codexia_service_user }}"
+      vars:
+        home: "{{ owner_setup_home }}"
+      ansible.builtin.template:
+        src: owner-setup.container.j2
+        dest: "{{ owner_setup_home }}/.config/codexia-auth/owner-setup.container"
+        mode: '0600'
 
     - name: Stage the read-only observer for the locked owner operation
       become: true
@@ -38,7 +58,7 @@
         mode: '0700'
 
     - name: Stage the canonical Owner setup operator for the local handoff
-      when: codexia_owner_setup_operation == 'owner-setup'
+      when: codexia_owner_setup_operation in ['owner-setup', 'owner-setup-resume']
       become: true
       become_user: "{{ codexia_service_user }}"
       ansible.builtin.copy:
@@ -46,10 +66,16 @@
         dest: "{{ owner_setup_home }}/.local/bin/codexia-owner-setup"
         mode: '0700'
 
+    - name: Require the issued grant binding for a publication-only resume
+      when: codexia_owner_setup_operation == 'owner-setup-resume'
+      ansible.builtin.assert:
+        that: codexia_expected_owner_setup_checkpoint.grantBindingSha256 is match('^[a-f0-9]{64}$')
+
     - name: Run the canonical operator operation under its host lock
       become: true
       become_user: "{{ codexia_service_user }}"
       environment:
+        CODEXIA_OWNER_SETUP_DIGEST: "{{ codexia_owner_setup_digest | default('') }}"
         CODEXIA_IMAGE_REPOSITORY: "{{ codexia_image_repository }}"
         CODEXIA_TARGET_REPOSITORY: "{{ codexia_target_repository }}"
         CODEXIA_TARGET_REPOSITORY_ID: "{{ codexia_target_repository_id }}"

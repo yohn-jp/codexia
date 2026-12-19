@@ -216,6 +216,38 @@ describe('absence is reported only from a complete, consistent observation', () 
     await assert.rejects(observer(api).observe(target), error => error.code === 'PERMISSION_DENIED');
   });
 
+  test('the independent inventories are read concurrently, not one after another', async () => {
+    const api = fakeApi(world());
+    let inFlight = 0;
+    let peak = 0;
+    const fetch = async (url, init) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise(resolve => setImmediate(resolve));
+      try {
+        return await api.fetch(url, init);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+    const observation = await observer({ fetch }).observe(target);
+    assert.ok(peak >= 8, `expected the inventories to overlap, peak concurrency was ${peak}`);
+    assert.deepEqual(observation.absent, []);
+  });
+
+  test('with several failures the error is the first in the fixed read order, whatever finishes first', async () => {
+    // Tags (network) precede Access applications (403) in the fixed order; the 403 answers first here.
+    const api = fakeApi(world(), {
+      status: { [`/accounts/${ACCOUNT}/access/apps`]: 403 },
+      network: new Set([`/accounts/${ACCOUNT}/access/tags`]),
+    });
+    const slowTags = async (url, init) => {
+      if (new URL(url).pathname.endsWith('/access/tags')) await new Promise(resolve => setTimeout(resolve, 20));
+      return api.fetch(url, init);
+    };
+    await assert.rejects(observer({ fetch: slowTags }).observe(target), error => error.code === 'API_FAILED');
+  });
+
   test('a failed listing and a network failure throw API_FAILED instead of absence', async () => {
     await assert.rejects(
       observer(fakeApi(world(), { status: { [`/accounts/${ACCOUNT}/access/policies`]: 500 } })).observe(target),
@@ -354,5 +386,38 @@ describe('service tokens, optional resources and contract binding', () => {
       createCloudflareObserver({ token: 'short', fetch: fakeApi(world()).fetch, hcl: { directory: hclDirectory }, variables: base }),
     );
     await assert.rejects(observer(fakeApi(world())).observe({ accountId: 'not-hex', zoneId: ZONE }), /hexadecimal|32-character/u);
+  });
+});
+
+describe('Worker routes follow the Worker first version (Cloudflare refuses a route to a Worker that has no version)', () => {
+  const workerRouteAddress = 'cloudflare_workers_route.codexia["codexia.example.com/*"]';
+  const originRouteAddress = 'cloudflare_workers_route.codexia["codexia.example.com/api*"]';
+  const neverDeployed = () => {
+    const data = world();
+    data.workers = [{ ...data.workers[0], deployed_on: null }];
+    data.routes = data.routes.filter(route => route.script === null);
+    return data;
+  };
+
+  test('a never-deployed Worker has only its origin routes expected, and the route to the Worker is not reported absent', async () => {
+    const observation = await observer(fakeApi(neverDeployed())).observe(target);
+    assert.equal(observation.workerNeverDeployed, true);
+    assert.ok(originRouteAddress in observation.existing);
+    assert.ok(!observation.absent.includes(workerRouteAddress));
+    assert.ok(!(workerRouteAddress in observation.existing));
+  });
+
+  test('a deployed Worker has its routes expected again, so a missing one is reported absent', async () => {
+    const data = neverDeployed();
+    data.workers = [{ ...data.workers[0], deployed_on: '2026-12-19T00:00:00Z' }];
+    const observation = await observer(fakeApi(data)).observe(target);
+    assert.equal(observation.workerNeverDeployed, false);
+    assert.ok(observation.absent.includes(workerRouteAddress));
+  });
+
+  test('the publication requests the Worker routes before the first deployment: they are expected and reported absent', async () => {
+    const observation = await observer(fakeApi(neverDeployed()), { worker_routes_enabled: true }).observe(target);
+    assert.equal(observation.workerNeverDeployed, true);
+    assert.ok(observation.absent.includes(workerRouteAddress));
   });
 });

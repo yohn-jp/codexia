@@ -1021,7 +1021,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
 
     await migrateBetterAuth({ ...config, installOwnerSetupSchema: true });
     authPool = new Pool({ connectionString: runtimeDatabase.href, options: '-c search_path=codexia_auth' });
-    const rateLimitApp = createOwnerSetupApp(config, [`${config.publicOrigin}/desktop/`]);
+    const rateLimitApp = createOwnerSetupApp(config);
     try {
       const readiness = { method: 'GET', url: '/health/ready' } as const;
       const networkReadiness = {
@@ -1036,11 +1036,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
         assert.deepEqual(allowed.json(), { state: 'blocked' });
         assert.equal((await rateLimitApp.inject(networkReadiness)).statusCode, 200);
       }
-      assert.equal(
-        (await rateLimitApp.inject(readiness)).statusCode,
-        200,
-        'network traffic must leave the loopback health probe available',
-      );
+      assert.equal((await rateLimitApp.inject(readiness)).statusCode, 429, 'readiness has one route-wide budget');
       const authorize = await rateLimitApp.inject({
         method: 'POST',
         url: '/api/auth/codexia/setup/authorize',
@@ -1060,14 +1056,19 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
           assert.equal(blocked.headers['cache-control'], 'no-store');
           assert.deepEqual(blocked.json(), { code: 'SETUP_RATE_LIMIT' });
         }
-        assert.equal((await rateLimitApp.inject(readiness)).statusCode, 503, 'an unhealthy database must fail readiness');
+        const fresh = createOwnerSetupApp(config);
+        try {
+          assert.equal((await fresh.inject(readiness)).statusCode, 503, 'an unhealthy database must fail readiness');
+        } finally {
+          await fresh.close();
+        }
       } finally {
         await authPool.query('ALTER TABLE unavailable_owner_setup RENAME TO owner_setup');
       }
     } finally {
       await rateLimitApp.close();
     }
-    app = createOwnerSetupApp(config, [`${config.publicOrigin}/desktop/`]);
+    app = createOwnerSetupApp(config);
     const dist = process.env.CODEXIA_PASSKEY_SETUP_UI_DIST;
     if (dist) {
       // Serve the canonical desktop shell and assets at the normal setup route. API requests still
@@ -1113,23 +1114,17 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       403,
     );
 
-    const handoffs: { key: string; grantId: string; expiresAt: Date }[] = [];
-    assert.equal(
-      await issueOwnerSetupGrant(authPool, { freshInstall: true }, async value => {
-        handoffs.push(value);
-      }),
-      true,
-    );
-    const original = handoffs[0]!;
+    const originalKey = randomBytes(32).toString('base64url');
+    const key = randomBytes(32).toString('base64url');
+    const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+    assert.equal(await issueOwnerSetupGrant(authPool, { freshInstall: true }, digest(originalKey)), true);
+    const original = { key: originalKey, grantId: (await authPool.query('SELECT grant_id FROM owner_setup')).rows[0].grant_id };
     assert.ok(original);
     assert.equal(Buffer.from(original.key, 'base64url').length, 32);
     const grant = (await authPool.query('SELECT grant_digest, extract(epoch FROM expires_at - issued_at)::int AS ttl FROM owner_setup'))
       .rows[0];
     assert.deepEqual(grant, { grant_digest: createHash('sha256').update(original.key).digest('hex'), ttl: 86400 });
-    assert.equal(
-      await issueOwnerSetupGrant(authPool, { freshInstall: true }, async () => assert.fail('rerun exported a second key')),
-      false,
-    );
+    assert.equal(await issueOwnerSetupGrant(authPool, { freshInstall: true }, digest(key)), false);
     assert.deepEqual(await status(), { state: 'setup-pending' });
     const elapsed = await authPool.query(
       "UPDATE owner_setup SET issued_at = now() - interval '25 hours', expires_at = now() - interval '1 hour'",
@@ -1148,18 +1143,8 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       403,
     );
     await assert.rejects(installedSetupOwner(authPool, undefined));
-    assert.equal(
-      await issueOwnerSetupGrant(authPool, { replaceGrantId: original.grantId }, async value => {
-        handoffs.push(value);
-      }),
-      true,
-    );
-    assert.notEqual(handoffs[1]?.key, original.key);
-    assert.equal(
-      await issueOwnerSetupGrant(authPool, { replaceGrantId: original.grantId }, async () => assert.fail('replayed reissue')),
-      false,
-    );
-    const key = handoffs[1]!.key;
+    assert.equal(await issueOwnerSetupGrant(authPool, { replaceGrantId: original.grantId }, digest(key)), true);
+    assert.equal(await issueOwnerSetupGrant(authPool, { replaceGrantId: original.grantId }, digest(originalKey)), false);
 
     browser = await chromium.launch({
       headless: true,
@@ -1344,7 +1329,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       ).statusCode,
       403,
     );
-    assert.equal(await issueOwnerSetupGrant(authPool, { freshInstall: true }, async () => assert.fail('owner data reopened setup')), false);
+    assert.equal(await issueOwnerSetupGrant(authPool, { freshInstall: true }, digest(key)), false);
     const rejectedIssuance = runPackageCli('owner-setup-operator', ['--issue-new-approved'], {
       ...process.env,
       CODEXIA_AUTH_DATABASE_URL: runtimeDatabase.href,

@@ -10,6 +10,7 @@ import type { Admission, AdmitRequest } from './handler-context.js';
 import { httpFailure, mcpChallenge, normalizeCorsOrigins, requestProtocol, sameOrigin, vary } from './http-support.js';
 import type { RequestScopes, ServerLifecycle } from './lifecycle.js';
 import type { createProjectAccess } from './project-access.js';
+import { publicationOrigin } from './publication.js';
 
 type BetterAuthRuntime = NonNullable<ReturnType<typeof createBetterAuthRuntime>>;
 
@@ -67,16 +68,15 @@ export function createRequestAdmission(dependencies: {
     } catch {
       throw httpFailure(400, 'HOST_INVALID', 'Request Host is invalid');
     }
+    const published = publicationOrigin(request.socket);
+    if (published && rawPath !== '/health/ready' && host !== published.host)
+      throw httpFailure(403, 'HOST_DENIED', 'Unexpected publication host');
     const forwardedHost = request.headers['x-forwarded-host'];
     if (trustProxy && forwardedHost !== undefined && forwardedHost !== host) {
       throw httpFailure(400, 'HOST_INVALID', 'Forwarded Host does not match the request Host');
     }
     if (mcp && publicAuthorities.size > 0 && !publicAuthorities.has(target.host)) {
-      const peer = request.socket.remoteAddress?.replace(/^::ffff:/u, '');
-      const local = peer === '127.0.0.1' || peer === '::1';
-      if (!local || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
-        throw httpFailure(403, 'MCP_HOST_DENIED', 'Request Host is not configured for MCP');
-      }
+      throw httpFailure(403, 'MCP_HOST_DENIED', 'Request Host is not configured for MCP');
     }
   };
   const checkOrigin = (request: IncomingMessage, response: ServerResponse, isApiRoute: boolean, mcpStreamableRoute: boolean) => {

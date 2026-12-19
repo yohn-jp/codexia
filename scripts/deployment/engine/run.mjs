@@ -29,7 +29,8 @@ const secretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-pa
 export const PHASE_CHANGES = Object.freeze({
   'host-config': { state: ['M', 'H', 'D', 'A'], binding: ['databaseSha256', 'authSha256', 'infrastructureSha256'] },
   cloudflare: { state: [], binding: ['infrastructureSha256', 'ingressSha256'] },
-  frontend: { state: ['F'], binding: ['frontendSha256'] },
+  // The Worker route declaration after the first upload moves the observed ingress digest; it belongs to this phase.
+  frontend: { state: ['F'], binding: ['frontendSha256', 'ingressSha256'] },
   // The existing owner-setup operation issues the first-owner grant and opens the setup-only Backend; nothing else may move.
   'owner-setup': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
   // Owner activation preparation closes the setup-only writer and fixes the owner subject: A unprepared → ready, B setup → absent.
@@ -226,14 +227,13 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     }
     if (phase === 'owner-setup') {
       if (axisUnknown(state, ['A', 'B'])) return 'unknown';
-      // Converged once the first-owner grant exists, is held only as the encrypted handoff for the named recipient and the
-      // setup-only API is the one running (the host's own observation of the grant and handoff, never a log line).
       const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
-      const issued =
-        checkpoint?.encryptedHandoffPresent === true &&
-        checkpoint.pendingHandoff === false &&
-        /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
-      if (state.A === 'pending' && state.B === 'setup' && issued) return gate === 'open' ? 'converged' : 'unknown';
+      const issued = checkpoint?.setupMarkerPresent === true && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
+      if (state.A === 'pending' && state.B === 'setup' && issued) {
+        if (gate === 'open') return 'converged';
+        // A grant whose setup-only API is not published yet is the publication-only resume.
+        return gate === 'closed' ? 'pending' : 'unknown';
+      }
       return 'pending';
     }
     if (phase === 'prepare-activation') {
@@ -336,20 +336,32 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         apply: transaction('owner-setup', ({ lock, fresh }) =>
           withPrivateDirectory('codexia-owner-setup-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
-            assert.match(
-              request.ownerSetup?.ageRecipient ?? '',
-              /^age1[0-9a-z]+$/u,
-              'The Owner handoff recipient (age public key) is required',
-            );
-            // Same inputs as the protected Actions `owner-setup` operation: exact-plan checkpoint, secret identities and the certified
-            // iOS owner client contract. Only the encrypted handoff for the named recipient is produced; the grant never reaches Ansible.
+            const { accessTeam, accessAudience, digest, resume = false } = request.ownerSetup ?? {};
+            const issued = /^[a-f0-9]{64}$/u.test(fresh.host.database.ownerSetupCheckpoint?.grantBindingSha256 ?? '');
+            // An issued grant is only republished: no key, digest or Access binding is accepted, and a new grant is never issued.
+            if (
+              resume
+                ? !issued || accessTeam || accessAudience || digest
+                : fresh.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null ||
+                  !/^[a-z0-9][a-z0-9-]{0,61}$/u.test(accessTeam ?? '') ||
+                  !/^[a-f0-9]{64}$/u.test(accessAudience ?? '') ||
+                  !/^[a-f0-9]{64}$/u.test(digest ?? '')
+            )
+              throw new Error('Invalid Owner enrollment binding');
             fs.writeFileSync(
               extraVarsFile,
               JSON.stringify({
-                codexia_owner_setup_operation: 'owner-setup',
+                codexia_owner_setup_operation: resume ? 'owner-setup-resume' : 'owner-setup',
                 codexia_owner_setup_approved: true,
                 codexia_owner_setup_edge_approved: true,
-                codexia_owner_setup_age_recipient: request.ownerSetup.ageRecipient,
+                // The setup API proves each request passed this Access application (signed assertion, no IP trust).
+                ...(resume
+                  ? {}
+                  : {
+                      codexia_owner_setup_access_team: accessTeam,
+                      codexia_owner_setup_access_aud: accessAudience,
+                      codexia_owner_setup_digest: digest,
+                    }),
                 codexia_auth_bootstrap_image: admitted.certificate.image,
                 codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
                 codexia_expected_owner_setup_checkpoint: {
@@ -448,6 +460,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const verified = phases.every(phase => results[phase] === 'VERIFIED');
   return {
     verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN',
+    ...(phases.includes('owner-setup') ? { ownerGrantIssued: completed.has('owner-setup') } : {}),
     phases: results,
     errors,
     failures,

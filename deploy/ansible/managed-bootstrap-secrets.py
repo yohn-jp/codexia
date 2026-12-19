@@ -83,7 +83,7 @@ def require_fresh(home, missing, installing):
     require(installing, "Missing credentials require fresh installation approval")
     state = home / ".local/state/codexia-deploy"
     residues = [state / name for name in ("owner-setup.intent", "owner-setup.installation", "owner-setup.promoted",
-                                           "owner-setup.age", "owner-setup.age.pending", "deployed-release.json")]
+                                           "owner-setup.grant", "owner-setup.grant.pending", "deployed-release.json")]
     residues += [home / ".config/codexia-auth/runtime.env", home / ".config/containers/systemd/codexia-api.container",
                  home / ".config/containers/systemd/default.target.wants/codexia-api.service"]
     require(not any(os.path.lexists(path) for path in residues)

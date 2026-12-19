@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createOwnerSetupApp } from './owner-setup.js';
+import { generateKeyPair, SignJWT } from 'jose';
+import { createAccessVerifier, createOwnerSetupApp } from './owner-setup.js';
 
 const origin = 'https://codexia.example.test';
 const settings = {
@@ -14,7 +15,7 @@ const settings = {
 };
 
 test('setup-only Fastify admits only the narrow setup routes without leaking authentication or business data', async t => {
-  const app = createOwnerSetupApp(settings, ['10.89.0.1', '10.89.1.1']);
+  const app = createOwnerSetupApp(settings, async () => true);
   t.after(() => app.close());
   for (const [method, url] of [
     ['GET', '/api/projects'],
@@ -33,7 +34,7 @@ test('setup-only Fastify admits only the narrow setup routes without leaking aut
 });
 
 test('setup key admission rejects cross-origin, ambient API bearer, and non-JSON requests', async t => {
-  const app = createOwnerSetupApp(settings, ['10.89.0.1', '10.89.1.1']);
+  const app = createOwnerSetupApp(settings, async () => true);
   t.after(() => app.close());
   for (const headers of [
     { 'content-type': 'application/json' },
@@ -52,52 +53,43 @@ test('setup key admission rejects cross-origin, ambient API bearer, and non-JSON
   }
 });
 
-test('setup endpoints require TLS through the configured origin and reject query input', async t => {
-  const app = createOwnerSetupApp(settings, ['10.89.0.1', '10.89.1.1']);
+test('only a live signed product assertion admits setup input validation', async t => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const issuer = 'https://fixture.cloudflareaccess.com';
+  const audience = 'a'.repeat(64);
+  const verify = createAccessVerifier({ team: 'fixture', audience }, async () => publicKey);
+  const app = createOwnerSetupApp(settings, verify);
   t.after(() => app.close());
+  const now = Math.floor(Date.now() / 1000);
+  const sign = (claims = {}) =>
+    new SignJWT({ iss: issuer, aud: audience, iat: now, exp: now + 60, ...claims }).setProtectedHeader({ alg: 'RS256' }).sign(privateKey);
   const url = '/api/auth/codexia/setup/authorize';
-  const headers = { host: new URL(origin).host, origin, 'content-type': 'application/json' };
-  const payload = { key: '' };
-  const insecure = await app.inject({ method: 'POST', url, headers, payload });
-  assert.equal(insecure.statusCode, 403);
-  const untrustedPeer = await app.inject({
-    method: 'POST',
-    url,
-    remoteAddress: '192.0.2.10',
-    headers: { ...headers, 'x-forwarded-proto': 'https' },
-    payload,
-  });
-  assert.equal(untrustedPeer.statusCode, 403);
-  const wrongHost = await app.inject({
-    method: 'POST',
-    url,
-    remoteAddress: '10.89.0.1',
-    headers: {
-      ...headers,
-      host: 'other.example.test',
-      'x-forwarded-proto': 'https',
-    },
-    payload,
-  });
-  assert.equal(wrongHost.statusCode, 403);
-  for (const remoteAddress of ['10.89.0.1', '::ffff:10.89.1.1']) {
-    const invalid = await app.inject({
+  const send = (token?: string, host = new URL(origin).host, path = url) =>
+    app.inject({
       method: 'POST',
-      url,
-      remoteAddress,
-      headers: { ...headers, 'x-forwarded-proto': 'https' },
-      payload,
+      url: path,
+      headers: {
+        host,
+        origin,
+        'content-type': 'application/json',
+        'x-forwarded-proto': 'https',
+        ...(token ? { 'cf-access-jwt-assertion': token } : {}),
+      },
+      payload: { key: '' },
     });
-    assert.equal(invalid.statusCode, 400);
-    assert.deepEqual(invalid.json(), { code: 'SETUP_KEY_INVALID' });
+  const valid = await sign();
+  for (const token of [
+    undefined,
+    `${valid}x`,
+    await sign({ iss: origin }),
+    await sign({ aud: 'other' }),
+    await sign({ exp: now - 1 }),
+    await sign({ exp: undefined }),
+    await sign({ iat: now + 60 }),
+  ]) {
+    assert.equal((await send(token)).statusCode, 403);
   }
-  const query = await app.inject({
-    method: 'POST',
-    url: `${url}?key=fixture`,
-    remoteAddress: '10.89.0.1',
-    headers: { ...headers, 'x-forwarded-proto': 'https' },
-    payload,
-  });
-  assert.equal(query.statusCode, 400);
-  assert.deepEqual(query.json(), { code: 'SETUP_REQUEST_INVALID' });
+  assert.equal((await send(valid, 'other.example.test')).statusCode, 403);
+  assert.equal((await send(valid)).statusCode, 400);
+  assert.deepEqual((await send(valid, undefined, `${url}?key=fixture`)).json(), { code: 'SETUP_REQUEST_INVALID' });
 });

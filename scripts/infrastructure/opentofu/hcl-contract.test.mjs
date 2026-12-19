@@ -69,3 +69,41 @@ test('the Ansible State backend never places a secret in argv, a fact or a log',
   assert.match(tasks, /'permission denied for database' not in state_backend_application_denial\.stderr/u);
   assert.match(readFileSync('deploy/ansible/base-runtime.yml', 'utf8'), /include_tasks: state-backend\.yml/);
 });
+
+test('the Tunnel ingress is built from the real probe instances and never tolerates a missing probe or a null AUD', () => {
+  const tunnel = code(sources['tunnel.tf']);
+  // A single import only knows its own instance: the loop must not index probe keys the State does not hold yet.
+  assert.match(tunnel, /for key in sort\(keys\(cloudflare_zero_trust_access_application\.probe\)\)/);
+  assert.doesNotMatch(tunnel, /for key in sort\(keys\(local\.identity_probes\)\)/);
+  assert.doesNotMatch(all, /\btry\s*\(|\bcan\s*\(\s*cloudflare_zero_trust_access_application/);
+  assert.match(
+    tunnel,
+    /cloudflare_zero_trust_access_application\.probe\[key\]\.aud,\s*\n\s*cloudflare_zero_trust_access_application\.product\.aud/,
+  );
+  assert.match(tunnel, /required\s*=\s*true/);
+  // A normal plan still needs every identity probe: the config resource refuses a subset.
+  const config = tunnel.slice(tunnel.indexOf('resource "cloudflare_zero_trust_tunnel_cloudflared_config" "codexia"'));
+  assert.match(config, /precondition\s*\{[\s\S]*local\.ingress_probe_rules[\s\S]*local\.identity_probes[\s\S]*\}/);
+});
+
+test('a policy attached to an Access application has one service_token_tag include (Provider 5.29.0 crashes reading more)', () => {
+  const ssh = /resource "cloudflare_zero_trust_access_policy" "ssh" \{([\s\S]*?)\n\}\n/.exec(sources['access.tf'])?.[1] ?? '';
+  assert.equal((code(ssh).match(/service_token_tag\s*=/g) ?? []).length, 1);
+  assert.doesNotMatch(code(ssh), /include\s*=\s*\[\s*for\b/);
+  const locals = code(sources['locals.tf']);
+  assert.equal(
+    /ssh_bootstrap\s*=\s*(.+)/.exec(locals)?.[1],
+    /ssh_production\s*=\s*(.+)/.exec(locals)?.[1],
+    'both SSH purposes share the one tag',
+  );
+});
+
+test('Worker routes are declared only while worker_routes_enabled (Cloudflare refuses a route to a Worker with no version)', () => {
+  assert.match(code(sources['variables.tf']), /variable "worker_routes_enabled" \{[^}]*type\s*=\s*bool[^}]*default\s*=\s*true/su);
+  const routes = /worker_route_scripts\s*=\s*merge\(([\s\S]*?)\n {2}\)/u.exec(code(sources['locals.tf']))?.[1] ?? '';
+  assert.match(
+    routes,
+    /var\.worker_routes_enabled\s*\?\s*\{\s*for path in local\.ui_routes\.routes[^\n]*=>\s*var\.worker_name\s*\}\s*:\s*\{\}/u,
+  );
+  assert.match(routes, /originRoutes[^\n]*=>\s*null/u, 'the origin routes are always declared');
+});

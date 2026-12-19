@@ -66,6 +66,27 @@ export function createTerminalApprover({
   };
 }
 
+/** Gates that always need a person, even with --auto-approve: public protocol exposure, and R5 (Owner enrolment and first activation). */
+export const MANUAL_GATES = Object.freeze(['public-protocol', 'r5']);
+
+/**
+ * `--auto-approve`: answers the confirmation itself, and records what it approved (gate, digest, create/change/delete lines).
+ * It does not widen anything else: the ownership guard and the --allow-update/--allow-rotate/--allow-delete lists still decide
+ * what may change, and MANUAL_GATES go to the person.
+ */
+export function createAutoApprover(fallback, { notice = () => {}, manualGates = MANUAL_GATES } = {}) {
+  return async request => {
+    const id = String(request.id);
+    if (manualGates.some(gate => id === gate || id.startsWith(`${gate}-`) || id.startsWith(`${gate}:`))) return fallback(request);
+    const digest = approvalDigest(request.id, request.binding);
+    notice(`自動承認（--auto-approve）: ${request.id} / digest ${digest.slice(0, 16)}`);
+    for (const line of request.details ?? []) {
+      if (/^\s*(新規作成|変更|更新|削除|置換|再作成|変更の内訳)/u.test(line)) notice(`  ${line.trim()}`);
+    }
+    return true;
+  };
+}
+
 /**
  * Interactive selector for an observed candidate. Every choice remains bound to the complete candidate set and context;
  * The presentation layer handles accessible line-mode/cursor selection while this port maps to the observed candidate.

@@ -17,11 +17,16 @@ resource "cloudflare_zero_trust_tunnel_cloudflared" "codexia" {
 }
 
 locals {
+  product_service = "unix:/run/codexia-ingress.sock"
+
   # Access AUD は application の computed 属性。依存順序は参照から決まる。
-  ingress_probe_rules = [for key in sort(keys(local.identity_probes)) : {
+  # 母集団は identity-probes.json のキーではなく probe の実インスタンス。通常の配備では for_each が全キーを
+  # 展開するので backend/frontend の両方が揃う（欠落は config の precondition が止める）。個別 import 中は
+  # State にある実インスタンスだけが対象になり、未採用キーの aud を引かない。
+  ingress_probe_rules = [for key in sort(keys(cloudflare_zero_trust_access_application.probe)) : {
     hostname = var.product_hostname
     path     = local.identity_probes[key].tunnelPath
-    service  = var.product_service
+    service  = local.product_service
     origin_request = {
       http_host_header = var.product_hostname
       access = {
@@ -38,7 +43,7 @@ locals {
   ingress_public_rules = [for key in sort(keys(local.protocol_paths)) : {
     hostname = var.product_hostname
     path     = local.protocol_paths[key].tunnelPath
-    service  = var.product_service
+    service  = local.product_service
     origin_request = {
       http_host_header = var.product_hostname
       access           = null
@@ -52,7 +57,7 @@ locals {
       {
         hostname = var.product_hostname
         path     = null
-        service  = var.product_service
+        service  = local.product_service
         origin_request = {
           http_host_header = var.product_hostname
           access = {
@@ -90,6 +95,14 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "codexia" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.codexia.id
   config = {
     ingress = local.ingress_rules
+  }
+
+  lifecycle {
+    # 識別プローブは全経路がAccess必須でingressに載る。経路の欠落やAUDなしの規則は許さない。
+    precondition {
+      condition     = toset([for rule in local.ingress_probe_rules : rule.path]) == toset([for probe in values(local.identity_probes) : probe.tunnelPath])
+      error_message = "Every identity probe must have its own Access-required ingress rule."
+    }
   }
 }
 

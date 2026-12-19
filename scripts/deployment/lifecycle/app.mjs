@@ -409,7 +409,7 @@ async function loadExactSourceFullCandidate() {
     await rm(folder, { recursive: true, force: true });
   }
 }
-export function selectPriorPublication(releases, identity) {
+export function selectPriorPublication(releases, identity, supportsCurrentDeployment = () => true) {
   let prior;
   for (const release of releases) {
     if (!/^backend-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(release?.tag_name) || release.draft || release.prerelease)
@@ -428,7 +428,8 @@ export function selectPriorPublication(releases, identity) {
       metadata.producer.sourceSha === identity.sourceSha ||
       metadata.providedApiEpoch !== identity.apiEpoch ||
       metadata.persistenceFormat !== identity.persistenceFormat ||
-      compareComponentVersions(metadata.version, identity.version) >= 0
+      compareComponentVersions(metadata.version, identity.version) >= 0 ||
+      !supportsCurrentDeployment(metadata)
     )
       continue;
     if (!prior || compareComponentVersions(metadata.version, prior.metadata.version) > 0) prior = { release, metadata };
@@ -449,12 +450,24 @@ export function selectLifecycleTransition(head, prior) {
   return { from: 'prior', to: 'head', kind: 'published-upgrade' };
 }
 
+// The Quadlet publishes the API only on the origin Unix socket, so an earlier image can be deployed with it only if its
+// source already contains the socket publication.
+function servesPublicationSocket({ sourceSha }) {
+  try {
+    execFileSync('git', ['-C', root, 'cat-file', '-e', `${sourceSha}:packages/api/src/server/publication.ts`], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function certifiedCompatibleCandidate(head) {
   const context = target();
   const { owner, repo, repository, repositoryId, ownerId } = context;
   const prior = selectPriorPublication(
     await paginateGitHubArray(octokit(), octokit().rest.repos.listReleases, { owner, repo }, { maxItems: 1_000_000 }),
     head.identity,
+    servesPublicationSocket,
   );
   check(prior, 'No earlier published backend matches the current API epoch and persistence format');
   const { release, metadata } = prior;

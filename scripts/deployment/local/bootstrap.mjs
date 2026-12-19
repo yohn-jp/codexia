@@ -20,7 +20,7 @@ import {
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { backendExpectedByHost, planFromObservations } from '../preflight/observe.mjs';
-import { createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
+import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import {
@@ -43,11 +43,10 @@ import {
   serviceIdentity,
 } from './environment.mjs';
 import { createLifecycle } from './lifecycle.mjs';
-import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
-import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
+import { convergeCloudflareWith, EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
 
@@ -60,7 +59,6 @@ const optionSpec = {
   'release-tag': { type: 'string' },
   'prior-release-dir': { type: 'string' },
   'prior-release-tag': { type: 'string' },
-  'owner-age-recipient': { type: 'string' },
   repository: { type: 'string' },
   'repository-id': { type: 'string' },
   'owner-id': { type: 'string' },
@@ -75,6 +73,7 @@ const optionSpec = {
   'allow-rotate': { type: 'string', multiple: true },
   'allow-delete': { type: 'string', multiple: true },
   'non-interactive': { type: 'boolean' },
+  'auto-approve': { type: 'boolean' },
   'enable-public-protocol': { type: 'boolean' },
   'diagnostics-file': { type: 'string' },
   'window-minutes': { type: 'string' },
@@ -96,10 +95,11 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプシ�
 設定: --public-origin <FQDN または https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
-R5のOwner登録開始: 対話でage公開鍵を入力、または --owner-age-recipient <age公開鍵> を指定
+R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
+自動承認: --auto-approve（確認入力を省略し、承認内容をログに残す。--allow-* と所有権ガードは有効。public-protocol と R5（Owner登録・初回有効化）は手動のまま）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
 対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
 個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
@@ -292,7 +292,9 @@ export async function buildDeps(
   const terminal = { input: stdin, output: stdout, signal: lifecycle.signal, onInterrupt: () => lifecycle.requestStop() };
   const approve = nonInteractive
     ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice })
-    : seam.createTerminalApprover(terminal);
+    : values['auto-approve']
+      ? createAutoApprover(seam.createTerminalApprover(terminal), { notice: ui.notice })
+      : seam.createTerminalApprover(terminal);
   const selectCandidate = nonInteractive ? null : seam.createTerminalSelector(terminal);
   const presentation = createTerminalPresentation(terminal);
   const onDeviceCode = presentation.device;
@@ -349,6 +351,10 @@ export async function buildDeps(
     probe: null,
     protocolEnabled: false,
     protocolRequested: false,
+    // Cloudflare accepts a Worker route only after the Worker's first version exists. Until the first candidate is uploaded
+    // OpenTofu declares no Worker route; the publication then requests the transition.
+    workerNeverDeployed: true,
+    workerRoutesRequested: false,
   };
   const ui2 = {
     ...ui,
@@ -600,6 +606,7 @@ export async function buildDeps(
     service_token_purposes: JSON.stringify(PROBE_PURPOSES),
     // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
     public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested),
+    worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
   });
   const observerFor = token =>
     seam.createCloudflareObserver({
@@ -614,6 +621,8 @@ export async function buildDeps(
         tunnel_name: 'codexia',
         worker_name: 'codexia-frontend',
         service_token_purposes: PROBE_PURPOSES,
+        // Unset: the Worker's own state decides. Requested: the publication declares the routes after the first candidate upload.
+        worker_routes_enabled: state.workerRoutesRequested ? true : undefined,
       },
     });
 
@@ -732,7 +741,7 @@ export async function buildDeps(
   };
 
   // The probe credential exists only in the approved State (created once by the IaC); read under the host lock.
-  const readProbe = async () => {
+  const readStateOutputs = async names => {
     const prepared = await toolchain();
     const token = await cloudflare.token('observation');
     const read = lock =>
@@ -746,11 +755,14 @@ export async function buildDeps(
           workingDirectory: hclDirectory,
           token,
         },
-        { names: ['service_token_credentials'] },
+        { names },
       );
     // Inside an engine transaction the host lock is already held by this process: use it (a second open would self-conflict).
     const held = currentHostLock();
-    const outputs = held ? await read(held) : await withHostLock(stateDirectory, read);
+    return held ? read(held) : withHostLock(stateDirectory, read);
+  };
+  const readProbe = async () => {
+    const outputs = await readStateOutputs(['service_token_credentials']);
     const probe = outputs.service_token_credentials?.probe;
     state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
     return state.probe;
@@ -766,6 +778,7 @@ export async function buildDeps(
     const observer = observerFor(await cloudflare.token('observation'));
     const observation = await observer.observe(state.selection);
     state.protocolEnabled = protocolObserved(observation);
+    state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
     // The Tunnel exists but the probe credential cannot be read (State not yet established, or no stored probe). The Worker
@@ -884,7 +897,13 @@ export async function buildDeps(
     const initial = admitted.mode === 'bootstrap';
     return (
       initial
-        ? initialFrontendPublisher({ edge, observeEdge, producer: admitted.frontend.producer, recordRelease: recordLocalRelease })
+        ? initialFrontendPublisher({
+            edge,
+            observeEdge,
+            producer: admitted.frontend.producer,
+            recordRelease: recordLocalRelease,
+            ensureWorkerRoutes: () => state.convergeWorkerRoutes(lock),
+          })
         : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: true }) })
     )({ admitted, lock });
   };
@@ -936,7 +955,7 @@ export async function buildDeps(
     publishFrontend: publisherFor,
   };
 
-  return {
+  const sessionDeps = {
     clock,
     ui: ui2,
     target,
@@ -989,41 +1008,20 @@ export async function buildDeps(
     get priorBackend() {
       return state.prior;
     },
-    ownerAgeRecipient: values['owner-age-recipient']?.trim(),
-    // The Owner's age public key: what the Owner Setup Grant is encrypted to. Checked (Bech32 checksum, length, encryptability)
-    // before any side effect; a secret key or a mistyped key is refused with the reason and asked again.
-    checkOwnerRecipient: value => verifyOwnerRecipient(value),
-    inputOwnerRecipient: nonInteractive
-      ? undefined
-      : async () => {
-          showNote(ui, 'Owner の age 公開鍵', [
-            '用途: Owner Setup Grant を、その Owner だけが復号できるように暗号化する宛先です',
-            '作り方: Owner が自分の端末で `age-keygen` を実行し、表示される公開鍵（age1…）だけをここに渡します',
-            '秘密鍵（AGE-SECRET-KEY-…）は入力しないでください。入力されても拒否し、使いません',
-          ]);
-          for (let attempt = 0; attempt < 3; attempt += 1) {
-            const value = (
-              await inputSetting('owner-age-recipient', {
-                message: 'Owner の age 公開鍵',
-                purpose: 'Owner Setup Grant の暗号化先（Owner だけが復号できる）',
-                example: 'age1…（62 文字）',
-                format: 'age1 で始まる公開鍵のみ。秘密鍵 AGE-SECRET-KEY-… は不可',
-                effect: '承認画面にこの公開鍵を表示し、承認後に Grant をこの鍵宛に暗号化します',
-                cancel: 'Ctrl+C で中断（変更なし）。--owner-age-recipient age1… を付けて再実行すれば入力を省略できる',
-                placeholder: 'age1…',
-                validate: ownerRecipientError,
-              })
-            ).trim();
-            const problem = await verifyOwnerRecipient(value);
-            if (!problem) return value;
-            ui.notice(problem);
-          }
-          throw new NeedsAction(
-            'OWNER_RECIPIENT',
-            'Owner の age 公開鍵を確認できませんでした（3 回）',
-            'Owner に `age-keygen` の公開鍵（age1…）を確認し、--owner-age-recipient で渡して再実行',
-          );
-        },
+    canRevealSecret: () => !nonInteractive && stdin.isTTY && stdout.isTTY && fs.fstatSync(stdin.fd).rdev === fs.fstatSync(stdout.fd).rdev,
+    ownerAccess: async () => {
+      const { access_aud } = await readStateOutputs(['access_aud']);
+      return { accessTeam: state.teamName, accessAudience: access_aud?.product };
+    },
+    revealSecret: (label, value) => {
+      if (nonInteractive || !stdin.isTTY || !stdout.isTTY || fs.fstatSync(stdin.fd).rdev !== fs.fstatSync(stdout.fd).rdev) {
+        throw new NeedsAction('NEEDS_TERMINAL', `${label}は端末にだけ表示できます`, '対象の登録を確認して再発行を別途承認してください');
+      }
+      fs.writeFileSync(
+        stdout.fd,
+        `\n  ${label}\n  ${'─'.repeat(40)}\n  ${value}\n  ${'─'.repeat(40)}\n  （この表示は 1 回です。上の URL に、すぐに貼り付けてください）\n\n`,
+      );
+    },
     enablePublicProtocol: values['enable-public-protocol'] === true,
     protocol: {
       enabled: () => state.protocolEnabled,
@@ -1100,6 +1098,12 @@ export async function buildDeps(
       return complete;
     },
   };
+  // The Frontend publication declares the Worker routes between the first candidate upload and the deployment, under the same host lock.
+  state.convergeWorkerRoutes = async lock => {
+    state.workerRoutesRequested = true;
+    return convergeCloudflareWith({ deps: sessionDeps, target: state.selection, lock });
+  };
+  return sessionDeps;
 }
 
 /**

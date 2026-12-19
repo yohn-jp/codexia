@@ -21,8 +21,9 @@ resource "cloudflare_zero_trust_access_policy" "ssh" {
   account_id = var.account_id
   name       = local.policy_names.ssh
   decision   = "non_identity"
-  include = [for purpose in ["ssh_bootstrap", "ssh_production"] : {
-    service_token_tag = { key = local.service_token_scope_key, value = local.service_token_tags[purpose] }
+  # include要素は必ず1つ。2用途のtagは同一値（locals.tf）。複数のservice_token_tag要素はProvider 5.29.0のApplication読み取りを落とす。
+  include = [{
+    service_token_tag = { key = local.service_token_scope_key, value = local.service_token_tags.ssh_production }
   }]
   require = []
   exclude = []
@@ -47,8 +48,8 @@ resource "cloudflare_zero_trust_access_application" "product" {
   domain                    = var.product_hostname
   session_duration          = "8h"
   app_launcher_visible      = true
-  allowed_idps              = var.allowed_idps
-  auto_redirect_to_identity = length(var.allowed_idps) == 1
+  allowed_idps              = length(var.allowed_idps) > 0 ? var.allowed_idps : null
+  auto_redirect_to_identity = length(var.allowed_idps) == 1 ? true : null
   # Import後に false→null の差分を出さないため、Providerが実資源で観測する既定値を明示する。
   enable_binding_cookie    = false
   options_preflight_bypass = false
@@ -66,8 +67,8 @@ resource "cloudflare_zero_trust_access_application" "probe" {
   domain                    = "${var.product_hostname}${each.value.path}"
   session_duration          = "8h"
   app_launcher_visible      = false
-  allowed_idps              = var.allowed_idps
-  auto_redirect_to_identity = length(var.allowed_idps) == 1
+  allowed_idps              = length(var.allowed_idps) > 0 ? var.allowed_idps : null
+  auto_redirect_to_identity = length(var.allowed_idps) == 1 ? true : null
   enable_binding_cookie     = false
   options_preflight_bypass  = false
   tags                      = [cloudflare_zero_trust_access_tag.codexia.name]
