@@ -701,6 +701,36 @@ test('first Worker upload rejects unknown buckets and incomplete uploads without
   );
 });
 
+test('first Worker upload accepts the completion token from an earlier bucket than the last one sent', async () => {
+  let hashes = [];
+  let uploads = 0;
+  let versionJwt;
+  await runInitialWorkerUpload({
+    accountId,
+    workerId,
+    workerToken: 'worker-secret',
+    tag: `frontend-${artifactDigest.slice(7)}`,
+    assets: certifiedAssets(),
+    mimeLookup: file => (file.endsWith('.js') ? 'text/javascript' : 'text/html'),
+    async fetchImpl(url, init) {
+      const { pathname } = new URL(url);
+      const reply = (result, status = 200) => Response.json({ success: true, result, errors: [] }, { status });
+      if (pathname.endsWith('/assets-upload-session')) {
+        hashes = Object.values(JSON.parse(init.body).manifest).map(item => item.hash);
+        return reply({ jwt: 'upload-token', buckets: hashes.map(hash => [hash]) });
+      }
+      if (pathname.endsWith('/assets/upload')) {
+        uploads += 1;
+        return uploads === 1 ? reply({ jwt: 'early-completion-token' }, 201) : reply({});
+      }
+      versionJwt = JSON.parse(init.body).assets.jwt;
+      return reply({ id: newVersion, urls: [] });
+    },
+  });
+  assert.equal(uploads, 2);
+  assert.equal(versionJwt, 'early-completion-token');
+});
+
 test('first Worker version uses a completed asset session without reuploading assets', async () => {
   const calls = [];
   const version = await runInitialWorkerUpload({
