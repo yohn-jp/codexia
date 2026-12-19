@@ -107,14 +107,8 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         resolvePublishingAuthor,
       );
       const canUseLocalInference =
-        mcpStreamableRoute && moduleId === 'mcp' && (isAuthor || mcpAllowedEffects?.includes('compute') === true);
-      const projectLocalInference = canUseLocalInference ? localInferenceForProject?.(projectId) : undefined;
-      const localInference = projectLocalInference
-        ? (input: Parameters<LocalInference>[0], inferenceSignal: AbortSignal, onProgress?: (characters: number) => void) => {
-            if (admittedMcpClient) requireMcpEffect('compute');
-            return projectLocalInference(input, inferenceSignal, onProgress);
-          }
-        : undefined;
+        mcpStreamableRoute && moduleId === 'mcp' && (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
+      const localInference = canUseLocalInference ? localInferenceForProject?.(projectId) : undefined;
       const result = await runtime.invokeHttp(
         moduleId,
         contributionId,
