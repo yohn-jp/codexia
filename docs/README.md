@@ -66,6 +66,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Backend read models, snapshot reuse and scalability | [Backend read model](architecture/BACKEND-READ-MODEL.sdoc) — normative target |
 | Panels, foreground reads, search and terminology | [Modular workspace](architecture/MODULAR-WORKSPACE.sdoc) |
 | External AI integration and internal LLM freeze | [MCP-first creative architecture](architecture/MCP-FIRST.sdoc) |
+| ローカル推論の参照構成 | [参照構成の導入手順](../deploy/local-inference/README.md) — Unsloth と Gemma 4 12B QAT の取得元・起動値（`profile.json`）と導入・更新。接続契約は MCP-first が正本 |
 | Optional module ownership and lifecycle | [Modules](architecture/MODULES.sdoc) |
 | Native iOS interaction rules | [Native interactions](architecture/MOBILE-INTERACTION-UX.sdoc) |
 | Source ownership and licensing | [Source provenance](architecture/SOURCE-PROVENANCE.md) |
