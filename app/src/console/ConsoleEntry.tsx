@@ -155,12 +155,7 @@ export function ConsoleEntry() {
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
-            <a className={styles.brand} href="/desktop/" aria-label="Codexiaへ戻る">
-              Codexia
-              <span className={styles.brandMark} aria-hidden="true">
-                .
-              </span>
-            </a>
+            <ConsoleBrand returnLabel />
             <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
             </Button>
@@ -175,12 +170,7 @@ export function ConsoleEntry() {
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
-            <a className={styles.brand} href="/desktop/">
-              Codexia
-              <span className={styles.brandMark} aria-hidden="true">
-                .
-              </span>
-            </a>
+            <ConsoleBrand />
           </header>
           <section className={styles.panel}>
             <p className={styles.eyebrow}>404</p>
@@ -203,12 +193,7 @@ export function ConsoleEntry() {
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
-            <a className={styles.brand} href="/desktop/">
-              Codexia
-              <span className={styles.brandMark} aria-hidden="true">
-                .
-              </span>
-            </a>
+            <ConsoleBrand />
           </header>
           <section className={styles.panel}>
             <p className={styles.eyebrow}>OWNER-SESSION</p>
@@ -228,12 +213,7 @@ export function ConsoleEntry() {
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
-            <a className={styles.brand} href="/desktop/">
-              Codexia
-              <span className={styles.brandMark} aria-hidden="true">
-                .
-              </span>
-            </a>
+            <ConsoleBrand />
             <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
             </Button>
@@ -264,12 +244,7 @@ export function ConsoleEntry() {
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
-            <a className={styles.brand} href="/desktop/">
-              Codexia
-              <span className={styles.brandMark} aria-hidden="true">
-                .
-              </span>
-            </a>
+            <ConsoleBrand />
             <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
             </Button>
@@ -326,12 +301,7 @@ export function ConsoleEntry() {
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
           <header className={styles.masthead}>
-            <a className={styles.brand} href="/desktop/">
-              Codexia
-              <span className={styles.brandMark} aria-hidden="true">
-                .
-              </span>
-            </a>
+            <ConsoleBrand />
             <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
               執筆画面へ戻る
             </Button>
@@ -358,12 +328,7 @@ export function ConsoleEntry() {
     <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
       <div className={styles.wrap}>
         <header className={styles.masthead}>
-          <a className={styles.brand} href="/desktop/" aria-label="Codexiaへ戻る">
-            Codexia
-            <span className={styles.brandMark} aria-hidden="true">
-              .
-            </span>
-          </a>
+          <ConsoleBrand returnLabel />
           <div className={styles.mastheadActions}>
             <span className={styles.session} role="status">
               所有者セッションを確認済み
@@ -450,5 +415,20 @@ export function ConsoleEntry() {
         </div>
       </div>
     </main>
+  );
+}
+
+/** Masthead brand link back to Desktop: the Codexia mark and wordmark shared with the entry screens. */
+function ConsoleBrand({ returnLabel = false }: { returnLabel?: boolean }) {
+  return (
+    <a className={styles.brand} href="/desktop/" aria-label={returnLabel ? 'Codexiaへ戻る' : undefined}>
+      <img className={styles.brandIcon} src="/favicon.svg" alt="" width="28" height="28" />
+      <span>
+        Codexia
+        <span className={styles.brandMark} aria-hidden="true">
+          .
+        </span>
+      </span>
+    </a>
   );
 }
