@@ -701,8 +701,7 @@ test('first Worker upload rejects unknown buckets and incomplete uploads without
   );
 });
 
-test('first Worker upload accepts the completion token from an earlier bucket than the last one sent', async () => {
-  let hashes = [];
+test('first Worker upload accepts the 202 Cloudflare returns for an intermediate bucket and uses the token of the completing one', async () => {
   let uploads = 0;
   let versionJwt;
   await runInitialWorkerUpload({
@@ -716,19 +715,19 @@ test('first Worker upload accepts the completion token from an earlier bucket th
       const { pathname } = new URL(url);
       const reply = (result, status = 200) => Response.json({ success: true, result, errors: [] }, { status });
       if (pathname.endsWith('/assets-upload-session')) {
-        hashes = Object.values(JSON.parse(init.body).manifest).map(item => item.hash);
+        const hashes = Object.values(JSON.parse(init.body).manifest).map(item => item.hash);
         return reply({ jwt: 'upload-token', buckets: hashes.map(hash => [hash]) });
       }
       if (pathname.endsWith('/assets/upload')) {
         uploads += 1;
-        return uploads === 1 ? reply({ jwt: 'early-completion-token' }, 201) : reply({});
+        return uploads === 2 ? reply({ jwt: 'completion-token' }, 201) : reply(null, 202);
       }
       versionJwt = JSON.parse(init.body).assets.jwt;
       return reply({ id: newVersion, urls: [] });
     },
   });
   assert.equal(uploads, 2);
-  assert.equal(versionJwt, 'early-completion-token');
+  assert.equal(versionJwt, 'completion-token');
 });
 
 test('first Worker version uses a completed asset session without reuploading assets', async () => {

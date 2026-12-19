@@ -238,7 +238,7 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
       response.ok &&
         envelope?.success === true &&
         !envelope.errors?.length &&
-        (validResult || (allowMissingResult && response.status === 200 && result == null)),
+        (validResult || (allowMissingResult && [200, 202].includes(response.status) && result == null)),
       `Cloudflare ${label} failed`,
     );
     return { status: response.status, result: result ?? {} };
@@ -268,12 +268,14 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
     const { result, status } = await post('asset upload', `${account}/assets/upload?base64=true`, session.jwt, form, {
       allowMissingResult: !last,
     });
-    // Cloudflare returns the completion token (201) from the upload that completes the set, which is not always the last bucket
-    // sent (files it already holds count as uploaded). Any other response is an intermediate 200 without a token.
-    if (status === 201 && validJwt(result.jwt)) completionJwt = result.jwt;
-    else assert.ok(status === 200 && !result.jwt, `Asset upload bucket ${index + 1}/${session.buckets.length} ended with status ${status}`);
+    // Cloudflare answers an intermediate bucket with 202 (Accepted, no token) and the bucket that completes the set with 201 and the token.
+    if (last) {
+      assert.ok(status === 201 && validJwt(result.jwt), 'Missing completed asset upload token');
+      completionJwt = result.jwt;
+    } else {
+      assert.ok([200, 202].includes(status) && !result.jwt, `Asset upload bucket ${index + 1}/${session.buckets.length} ended with status ${status}`);
+    }
   }
-  assert.ok(completionJwt !== undefined, 'Missing completed asset upload token');
   const { result: version } = await post(
     'initial Worker version',
     `${account}/workers/${encodeURIComponent(workerId)}/versions?deploy=false`,
