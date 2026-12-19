@@ -216,6 +216,35 @@ describe('absence is reported only from a complete, consistent observation', () 
     await assert.rejects(observer(api).observe(target), error => error.code === 'PERMISSION_DENIED');
   });
 
+  test('the independent inventories are read concurrently, not one after another', async () => {
+    const api = fakeApi(world());
+    let inFlight = 0;
+    let peak = 0;
+    const fetch = async (url, init) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise(resolve => setImmediate(resolve));
+      try {
+        return await api.fetch(url, init);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+    const observation = await observer({ fetch }).observe(target);
+    assert.ok(peak >= 8, `expected the inventories to overlap, peak concurrency was ${peak}`);
+    assert.deepEqual(observation.absent, []);
+  });
+
+  test('with several failures the error is the first in the fixed read order, whatever finishes first', async () => {
+    // Tags (network) precede Access applications (403) in the fixed order; the 403 answers first here.
+    const api = fakeApi(world(), { status: { [`/accounts/${ACCOUNT}/access/apps`]: 403 }, network: new Set([`/accounts/${ACCOUNT}/access/tags`]) });
+    const slowTags = async (url, init) => {
+      if (new URL(url).pathname.endsWith('/access/tags')) await new Promise(resolve => setTimeout(resolve, 20));
+      return api.fetch(url, init);
+    };
+    await assert.rejects(observer({ fetch: slowTags }).observe(target), error => error.code === 'API_FAILED');
+  });
+
   test('a failed listing and a network failure throw API_FAILED instead of absence', async () => {
     await assert.rejects(
       observer(fakeApi(world(), { status: { [`/accounts/${ACCOUNT}/access/policies`]: 500 } })).observe(target),

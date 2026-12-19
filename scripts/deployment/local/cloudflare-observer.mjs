@@ -145,17 +145,24 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
       assert.ok(hex32.test(accountId ?? '') && hex32.test(zoneId ?? ''), 'accountId and zoneId must be 32-character hex identifiers');
       const account = `/accounts/${accountId}`;
       const zone = `/zones/${zoneId}`;
-      const tunnels = await client.list('tunnel inventory', `${account}/cfd_tunnel?is_deleted=false`);
-      const tags = await client.list('Access tags', `${account}/access/tags`);
-      const policies = await client.list('Access policies', `${account}/access/policies`);
-      const apps = await client.list('Access applications', `${account}/access/apps`);
-      const workers = await client.list('Worker inventory', `${account}/workers/workers`);
-      // List Routes has no pagination parameters or result_info in the Cloudflare API contract.
-      const routes = await client.listUnpaginated('Worker routes', `${zone}/workers/routes`);
-      const tokens = purposes.length > 0 ? await client.list('Access service tokens', `${account}/access/service_tokens`) : [];
       const dnsFor = async hostname => client.list('DNS records', `${zone}/dns_records?name=${encodeURIComponent(hostname)}`);
-      const productDns = await dnsFor(product);
-      const managementDns = await dnsFor(management);
+      // The inventories are independent reads: they run concurrently. A failure is reported in the fixed order below (never by
+      // which request finished first), so the same input always stops with the same error.
+      const settled = await Promise.allSettled([
+        client.list('tunnel inventory', `${account}/cfd_tunnel?is_deleted=false`),
+        client.list('Access tags', `${account}/access/tags`),
+        client.list('Access policies', `${account}/access/policies`),
+        client.list('Access applications', `${account}/access/apps`),
+        client.list('Worker inventory', `${account}/workers/workers`),
+        // List Routes has no pagination parameters or result_info in the Cloudflare API contract.
+        client.listUnpaginated('Worker routes', `${zone}/workers/routes`),
+        purposes.length > 0 ? client.list('Access service tokens', `${account}/access/service_tokens`) : [],
+        dnsFor(product),
+        dnsFor(management),
+      ]);
+      const failed = settled.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      const [tunnels, tags, policies, apps, workers, routes, tokens, productDns, managementDns] = settled.map(result => result.value);
 
       const existing = {};
       const absent = [];
