@@ -28,7 +28,7 @@ import {
 import { PersistenceWorkspace } from './PersistenceWorkspace';
 
 type EntryState = 'checking' | 'signed-out' | 'database' | 'failed';
-type CheckStep = 'version' | 'session' | 'persistence' | 'authority';
+type ObservedFailure = 'persistence-unavailable' | 'authority';
 
 /** What the author is told when the entry check fails: the cause that was actually observed, never a guess. */
 interface EntryFailure {
@@ -38,20 +38,20 @@ interface EntryFailure {
   detail?: string;
 }
 
-function describeFailure(step: CheckStep, error: unknown): EntryFailure {
+function describeFailure(observed: ObservedFailure | undefined, error: unknown): EntryFailure {
   const detail = error instanceof Error ? error.message : undefined;
   if (error instanceof ApiError && error.status === 403)
     return {
-      title: 'このアカウントでは利用できません',
-      message: 'サインインは確認できましたが、この環境へのアクセスは許可されていません。管理者に権限を確認してください。',
+      title: 'アクセスが拒否されました',
+      message: 'この環境へのアクセスが許可されませんでした。管理者にアクセス条件を確認してください。',
       detail: `HTTP 403 — ${error.message}`,
     };
-  if (step === 'authority')
+  if (observed === 'authority')
     return {
       title: '原稿を編集する権限がありません',
       message: 'このアカウントには原稿の編集権限がありません。管理者に権限を確認してください。',
     };
-  if (step === 'persistence')
+  if (observed === 'persistence-unavailable' || (error instanceof ApiError && error.code === 'PERSISTENCE_UNAVAILABLE'))
     return {
       title: 'PostgreSQLへ接続できません',
       message: 'PostgreSQL保存基盤が利用できません。接続を確認して再試行してください。',
@@ -93,20 +93,19 @@ export function PersistenceEntry() {
     setBusy(true);
     setMessage('');
     let versionChecked = false;
-    let step: CheckStep = 'version';
+    let observed: ObservedFailure | undefined;
     try {
       await api.version();
       if (sequence !== inspectSequenceRef.current) return;
       versionChecked = true;
-      step = 'session';
       const session = await api.session();
-      step = 'persistence';
       const persistence: PersistenceStatus = await api.persistenceStatus();
       if (!persistence.available || persistence.provider !== 'postgres') {
+        observed = 'persistence-unavailable';
         throw new Error('PostgreSQL保存基盤が利用できません。');
       }
-      step = 'authority';
       if (!session.authorScope || !session.ownerId) {
+        observed = 'authority';
         throw new Error('このアカウントには原稿編集権限がありません。');
       }
       if (sequence !== inspectSequenceRef.current) return;
@@ -130,7 +129,7 @@ export function PersistenceEntry() {
         setState('signed-out');
       } else {
         setState('failed');
-        setFailure(describeFailure(step, error));
+        setFailure(describeFailure(observed, error));
       }
     } finally {
       if (sequence === inspectSequenceRef.current) {
