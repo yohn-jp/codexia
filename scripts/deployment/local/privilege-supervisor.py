@@ -266,9 +266,15 @@ class Lease:
 
 def approve(stage, child, stopping):
     # The child is blocked waiting for the response; only the already authenticated operator can approve.
-    prompt = f"承認するには {stage} と入力。拒否は n または Enter: "
-    print(f"\n一時 sudo の確認（計画承認とは別）: {stage} に最大10分間の包括 sudo を許可しますか？\n{prompt}",
-          end="", file=sys.stderr, flush=True)
+    operation = {"bootstrap": "R4 基盤準備（ホスト設定）", "connector": "Connector の配置と起動"}.get(stage)
+    if operation is None:
+        return False
+    prompt = "1 [中止] / 2 [この内容で実行]（既定: 中止）: "
+    print(f"\n一時 sudo の確認（計画承認とは別）\n"
+          f"  対象: サービスアカウント codexia\n"
+          f"  工程: {operation}\n"
+          f"  権限: root への包括 sudo（最大 {TTL_SECONDS // 60} 分、工程終了時に撤去）\n"
+          f"{prompt}", end="", file=sys.stderr, flush=True)
     with open("/dev/tty", "rb", buffering=0) as tty:
         while child.poll() is None and not stopping():
             if not select.select([tty], [], [], 0.25)[0]:
@@ -277,12 +283,11 @@ def approve(stage, child, stopping):
             # EOF, a partial/overlong line, or interruption is not an approval or a retry.
             if not line.endswith(b"\n") or stopping():
                 return False
-            answer = line.strip()
-            if not answer or answer.lower() == b"n":
-                return False
-            if answer == stage.encode():
+            if line == b"2\n":
                 return True
-            print(f"入力が一致しません。{prompt}", end="", file=sys.stderr, flush=True)
+            if not line.strip() or line == b"1\n" or b"\x1b" in line:
+                return False
+            print(f"中止は 1 または Enter、実行は 2 と Enter を押してください。\n{prompt}", end="", file=sys.stderr, flush=True)
     return False
 
 

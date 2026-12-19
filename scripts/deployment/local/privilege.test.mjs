@@ -170,12 +170,13 @@ def check(inputs, expected, reads, stopping=lambda: False):
         assert approve("bootstrap", child, stopping) is expected
         assert read.call_count == reads
 
-check([b"y\n", b"bootstrap\n"], True, 2)
-check([b"\n", b"bootstrap\n"], False, 1)
-check([b"N\n", b"bootstrap\n"], False, 1)
-check([b"", b"bootstrap\n"], False, 1)
-check([b"bootstrap", b"bootstrap\n"], False, 1)
-check([b"bootstrap\n"], False, 0, stopping=lambda: True)
+check([b"y\n", b"bootstrap\n", b"2 yes\n", b"2\n"], True, 4)
+check([b"\n", b"2\n"], False, 1)
+check([b"1\n", b"2\n"], False, 1)
+check([b"\x1b2\n", b"2\n"], False, 1)
+check([b"", b"2\n"], False, 1)
+check([b"2", b"2\n"], False, 1)
+check([b"2\n"], False, 0, stopping=lambda: True)
 `,
       file,
     ],

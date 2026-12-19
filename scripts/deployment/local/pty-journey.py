@@ -10,7 +10,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 ENTRY = ROOT / "scripts/deployment/local/pty-journey.fixture.mjs"
 ANSI = rb"\x1b\[[0-?]*[ -/]*[@-~]"
-CONFIRM = r"してよいですか？.*はい.*いいえ|してよいですか.*\[y/N\]"
 
 def clean(raw: bytes) -> str:
     text = re.sub(ANSI, b"", raw).decode("utf-8", "replace").replace("\r", "")
@@ -68,7 +67,7 @@ def run(steps, *, cols=80, rows=50, env=None, term="xterm-256color", timeout=30)
 
 POLICY = (r"共有Allow policyの選択.*to navigate|policy.*to navigate", [])
 def yes(title):
-    return (title + r"(を実行)?してよいですか？.*はい / .*いいえ", ["y"])
+    return (title + r"(を実行)?してよいですか？.*\[中止\].*\[この内容で実行\]", ["\\x1b[B", "\\r"])
 
 NORMAL = [yes("R4 基盤準備"), yes("connector をこの VM に配置して起動"), yes("R5 Frontend の初回公開"), yes("R5 Owner 登録の引渡し"), yes("R5 Owner 有効化の準備"), yes("R6 Backend の有効化")]
 
@@ -78,7 +77,7 @@ if __name__ == "__main__":
         # normal: every approval granted, owner registers, second run activates
         "normal": (NORMAL, {"JOURNEY_RESUME": "1"}),
         # refuse the first approval: nothing is changed
-        "refuse": ([(NORMAL[0][0], ["n"])], {}),
+        "refuse": ([(NORMAL[0][0], ["\\r"])], {}),
         # Ctrl+C at the first approval: the stop request makes the run 130 (never the refusal's 2)
         "ctrlc": ([(NORMAL[0][0], ["\\x03"])], {}),
         # the Ansible stage fails after the approved R4: structured failure and resumable stop (exit 1)

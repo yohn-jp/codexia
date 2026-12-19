@@ -55,7 +55,7 @@ test('TERM=dumb blank selection cancels and blank approval denies', async () => 
     await turn();
     terminal.input.write('\n');
     assert.equal(await approved, false);
-    assert.match(terminal.rendered, /\[y\/N\]/u);
+    assert.match(terminal.rendered, /1 \[中止\] \/ 2 \[この内容で実行\]/u);
   } finally {
     terminal.input.destroy();
     terminal.output.destroy();
@@ -220,19 +220,19 @@ test('select detail prints a numbered block per candidate in line mode and keeps
   });
 });
 
-test('approve question and impact appear, and only an exact yes approves', async () => {
+test('line approval displays the choices and rejects old shortcuts, Esc, and partial EOF', async () => {
   await withEnv({ TERM: 'dumb' }, async () => {
     const terminal = linePresentation();
     try {
       const answer = terminal.ui.approve({ title: 't', details: ['d'], question: 'DNSを変更しますか？', impact: ['公開先が変わる'] });
       await turn();
-      terminal.input.write('yes please\n');
+      terminal.input.write('y\n');
       await turn();
       terminal.input.write('\n');
       assert.equal(await answer, false);
       assert.match(terminal.rendered, /影響: 公開先が変わる/u);
-      assert.match(terminal.rendered, /DNSを変更しますか？ \[y\/N\]/u);
-      assert.match(terminal.rendered, /許可する場合は y/u);
+      assert.match(terminal.rendered, /DNSを変更しますか？ 1 \[中止\] \/ 2 \[この内容で実行\]/u);
+      assert.match(terminal.rendered, /実行する場合は 2/u);
     } finally {
       terminal.input.destroy();
       terminal.output.destroy();
@@ -357,4 +357,27 @@ test('note prints a plain title and lines without a terminal and boxes them on o
   assert.equal(rendered, '\n題 [0m\n  行1\n  行2\n');
   input.destroy();
   output.destroy();
+});
+
+test('line approval requires selecting 2 and submitting a complete line', async () => {
+  await withEnv({ TERM: 'dumb' }, async () => {
+    for (const [input, end, expected] of [
+      ['2\n', false, true],
+      ['2', true, false],
+      ['\u001b\n', false, false],
+      ['1\n', false, false],
+    ]) {
+      const terminal = linePresentation();
+      try {
+        const answer = terminal.ui.approve({ title: '変更' });
+        await turn();
+        if (end) terminal.input.end(input);
+        else terminal.input.write(input);
+        assert.equal(await answer, expected);
+      } finally {
+        terminal.input.destroy();
+        terminal.output.destroy();
+      }
+    }
+  });
 });

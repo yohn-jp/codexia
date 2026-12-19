@@ -63,7 +63,7 @@ export function reportChecks(ui, checks) {
     );
 }
 const lineMode = () => process.env.TERM === 'dumb';
-const askLine = (input, output, prompt, signal) =>
+const askLine = (input, output, prompt, signal, { rejectPartialEof = false } = {}) =>
   new Promise(resolve => {
     if (signal?.aborted) {
       resolve(null);
@@ -75,6 +75,7 @@ const askLine = (input, output, prompt, signal) =>
       if (settled) return;
       settled = true;
       signal?.removeEventListener('abort', onAbort);
+      input.removeListener('end', onAbort);
       rl.close();
       resolve(value);
     };
@@ -83,9 +84,12 @@ const askLine = (input, output, prompt, signal) =>
       if (!settled) {
         settled = true;
         signal?.removeEventListener('abort', onAbort);
+        input.removeListener('end', onAbort);
         resolve(null);
       }
     });
+    // A final unterminated line from readline is not an explicit confirmation.
+    if (rejectPartialEof) input.prependOnceListener('end', onAbort);
     rl.once('SIGINT', () => finish(null));
     signal?.addEventListener('abort', onAbort, { once: true });
     rl.question(prompt, answer => finish(answer));
@@ -107,9 +111,13 @@ export function createTerminalPresentation({
 } = {}) {
   const plainOutput = () => !isTTY || lineMode() || Boolean(process.env.NO_COLOR);
   const opts = { input, output, ...(signal ? { signal } : {}), accessible: !isTTY || lineMode() };
-  async function prompt(start) {
+  async function prompt(start, { cancelOnEof = false } = {}) {
+    const eof = cancelOnEof ? new AbortController() : null;
+    const promptSignal = eof && signal ? AbortSignal.any([eof.signal, signal]) : (eof?.signal ?? signal);
+    const end = () => eof?.abort();
     const interrupted = (_character, key) => {
       if (key?.ctrl && key.name === 'c') onInterrupt?.();
+      if (key?.ctrl && key.name === 'd') end();
     };
     const rawMode = input.setRawMode;
     const ownRawMode = Object.hasOwn(input, 'setRawMode');
@@ -127,10 +135,12 @@ export function createTerminalPresentation({
       };
     }
     input.prependListener('keypress', interrupted);
+    if (eof) input.prependOnceListener('end', end);
     try {
-      return await start();
+      return await start(promptSignal);
     } finally {
       input.removeListener('keypress', interrupted);
+      input.removeListener('end', end);
       if (typeof rawMode === 'function') {
         if (ownRawMode) input.setRawMode = rawMode;
         else delete input.setRawMode;
@@ -203,27 +213,35 @@ export function createTerminalPresentation({
     },
     async approve({ title, details = [], question, impact = [] }) {
       if (!isTTY) throw Object.assign(new Error('対話承認には端末が必要。非対話では --approve を指定する'), { code: 'NEEDS_TERMINAL' });
+      const message = question ? oneLine(question) : 'この変更を許可しますか？';
       if (lineMode()) {
         const detailText = [...cleanLines(details), ...cleanLines(impact).map(line => `影響: ${line}`)];
         output.write(`\n${oneLine(title)}\n${detailText.map(line => `  ${line}`).join('\n')}${detailText.length ? '\n' : ''}`);
         while (true) {
-          const answer = await askLine(input, output, `${question ? oneLine(question) : '変更を許可しますか？'} [y/N] `, signal);
-          if (answer === null || /^(n|no)?$/iu.test(answer.trim())) return false;
-          if (/^(y|yes)$/iu.test(answer.trim())) return true;
-          output.write('許可する場合は y、拒否する場合は n または Enter を入力してください\n');
+          const answer = await askLine(input, output, `${message} 1 [中止] / 2 [この内容で実行] (既定: 中止): `, signal, {
+            rejectPartialEof: true,
+          });
+          if (answer === '2') return true;
+          if (answer === null || answer.trim() === '' || answer === '1' || answer.includes('\u001b')) return false;
+          output.write('中止は 1 または Enter、この内容で実行する場合は 2 と Enter を押してください\n');
         }
       }
       p.log.step(oneLine(title), opts);
       for (const line of cleanLines(details)) output.write(`  ${line}\n`);
       for (const line of cleanLines(impact)) output.write(`  影響: ${line}\n`);
-      const answer = await prompt(() =>
-        p.confirm({
-          ...opts,
-          message: `${question ? oneLine(question) : 'この変更を許可しますか？'}（y で承認 / n・Enter で拒否。y だけで確定します）`,
-          initialValue: false,
-          active: 'はい',
-          inactive: 'いいえ',
-        }),
+      const answer = await prompt(
+        promptSignal =>
+          p.select({
+            ...opts,
+            signal: promptSignal,
+            message,
+            options: [
+              { value: false, label: '[中止]' },
+              { value: true, label: '[この内容で実行]' },
+            ],
+            initialValue: false,
+          }),
+        { cancelOnEof: true },
       );
       return !p.isCancel(answer) && answer === true;
     },
