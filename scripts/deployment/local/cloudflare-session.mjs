@@ -926,7 +926,8 @@ export function createCloudflareSession({
         const residual = `残存トークンを確認してください（失効できない場合は期限 ${expiresIso} まで有効）`;
         if (error instanceof CfRuntimeError) {
           const status = error.httpStatus;
-          const http = typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? `（HTTP ${status}）` : '';
+          const details = error.apiErrorCode === undefined ? '' : ` / Cloudflare API code ${error.apiErrorCode}`;
+          const http = typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599 ? `（HTTP ${status}${details}）` : '';
           if (error.code === 'CF_REJECTED')
             throw fail('ISSUE_REJECTED', `Cloudflare が ${name} の発行を拒否したと cf が報告しました${http}。${residual}`);
           if (error.code === 'CF_API_FAILED')

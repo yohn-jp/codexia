@@ -38,12 +38,14 @@ export class CfRuntimeError extends Error {
    * @param {string} code
    * @param {string} message
    * @param {number} [httpStatus] status from the pinned CLI HTTP error footer; no raw output
+   * @param {number} [apiErrorCode] numeric code from the pinned CLI APIError block
    */
-  constructor(code, message, httpStatus) {
+  constructor(code, message, httpStatus, apiErrorCode) {
     super(message);
     this.name = 'CfRuntimeError';
     this.code = code;
     this.httpStatus = httpStatus;
+    this.apiErrorCode = apiErrorCode;
   }
 }
 
@@ -376,7 +378,7 @@ export function diagnoseDeviceFlowOutput(text) {
  * @param {(diagnosis: ReturnType<typeof diagnoseDeviceFlowOutput>) => void} [options.onDeviceStall] called once when no Device Flow notice was recognized after `deviceWaitMs`
  * @param {number} [options.deviceWaitMs]
  * @param {AbortSignal} [options.signal] aborting kills the child; the result resolves only after the child has exited
- * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, apiStatus: number | null, spawnFailed: boolean, aborted: boolean }>}
+ * @returns {Promise<{ code: number | null, stdout: string, timedOut: boolean, overflow: boolean, rejected: boolean, apiStatus: number | null, apiErrorCode: number | undefined, spawnFailed: boolean, aborted: boolean }>}
  */
 export function runChild({
   spawn,
@@ -427,12 +429,15 @@ export function runChild({
       out.length = 0;
       const rejected = /http 40[13]|unauthorized|forbidden/i.test(errTail);
       // Pinned cf uses a NO_COLOR APIError block with a status footer. Keep
-      // only its three-digit status, never server notes, URL, or CLI text.
-      const status = /^┌ APIError\r?\n(?:│[^\r\n]*\r?\n)*│ ([45][0-9]{2})(?: [^\r\n]*)?\r?\n└\r?$/mu.exec(errTail)?.[1];
+      // only its status and bounded numeric API code, never server notes or URLs.
+      const apiError = /^┌ APIError\r?\n(?:│[^\r\n]*\r?\n)*│ ([45][0-9]{2})(?: [^\r\n]*)?\r?\n└\r?$/mu.exec(errTail);
+      const status = apiError?.[1];
+      const errorCode = apiError?.[0].match(/^│ \[([1-9][0-9]{0,7})\](?: |\r?$)/mu)?.[1];
+      const apiErrorCode = errorCode === undefined ? undefined : Number(errorCode);
       const apiStatus = status === undefined ? null : Number(status);
       errTail = '';
       signal?.removeEventListener('abort', onAbort);
-      resolve({ code, stdout, timedOut, overflow, rejected, apiStatus, spawnFailed, aborted });
+      resolve({ code, stdout, timedOut, overflow, rejected, apiStatus, apiErrorCode, spawnFailed, aborted });
     };
     const kill = () => {
       try {
@@ -723,6 +728,7 @@ export async function prepareCfRuntime({
             result.apiStatus >= 500 ? 'CF_API_FAILED' : 'CF_REJECTED',
             'cf が Account API Token 発行エラーを報告しました',
             result.apiStatus,
+            result.apiErrorCode,
           );
         }
         if (result.rejected)
