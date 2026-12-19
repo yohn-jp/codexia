@@ -1790,7 +1790,8 @@ test('scratch storage failure warns before reload and keeps the last protected r
 test('navigation preserves unreadable scratch and retry restores editing without replacing the original', async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor);
   await scratch(page);
-  await memo(page).fill('Protected scratch before simulating read failure.');
+  const protectedText = 'Protected scratch before simulating read failure.';
+  await memo(page).fill(protectedText);
   const record = () => scratchRecords(page).then(records => records.find(item => item.key.includes(f.one.document.id)));
   await expect.poll(async () => (await record())?.text).toContain('Protected scratch');
   const original = await record();
@@ -1838,7 +1839,7 @@ test('navigation preserves unreadable scratch and retry restores editing without
   await retry.click();
   await expect(retry).toBeHidden();
   await expect(panel.getByRole('alert')).toBeHidden();
-  await expect(memo(page)).toHaveValue(original.text);
+  await expect(memo(page)).toHaveValue(protectedText);
   await expect(memo(page)).toBeEditable();
   await expect(image(page)).toBeEnabled();
   await expect(saveNote).toBeEnabled();
