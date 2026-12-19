@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, get as httpGet, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -1126,6 +1126,7 @@ describe('Codexia HTTP boundary', () => {
       const server = await start(settings);
       t.after(() => new Promise<void>(done => server.close(() => done())));
       assert.equal(server.address(), socketPath);
+      assert.equal((await stat(socketPath)).mode & 0o777, 0o770, 'The socket mode must leave the origin ACL entries writable');
       await assert.rejects(start(settings), /already in use/u);
       const get = (host: string, headers: Record<string, string> = {}) =>
         new Promise<number>((resolveStatus, reject) => {

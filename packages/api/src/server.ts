@@ -964,14 +964,21 @@ async function startServer(options: ApiServerOptions, profileStartup = false, cl
   try {
     await ready;
     const listener = endpoint ?? (await preparePublication(server, path ?? '', readCodexiaEnvironment('PUBLIC_ORIGIN') ?? ''));
-    await new Promise<void>((resolveListen, reject) => {
-      const onError = (error: Error): void => reject(error);
-      server.once('error', onError);
-      server.listen(listener, () => {
-        server.off('error', onError);
-        resolveListen();
+    // The origin directory's default ACL names the proxy and readiness accounts. The kernel intersects the ACL mask with the
+    // socket's creation mode, so the default umask 022 would leave them read-only and unable to connect.
+    const previousMask = path === undefined ? undefined : process.umask(0o007);
+    try {
+      await new Promise<void>((resolveListen, reject) => {
+        const onError = (error: Error): void => reject(error);
+        server.once('error', onError);
+        server.listen(listener, () => {
+          server.off('error', onError);
+          resolveListen();
+        });
       });
-    });
+    } finally {
+      if (previousMask !== undefined) process.umask(previousMask);
+    }
   } catch (error) {
     await new Promise<void>(resolveClose => server.close(() => resolveClose()));
     throw error;
