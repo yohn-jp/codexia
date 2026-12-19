@@ -33,6 +33,7 @@ function memoryPersistence() {
   const projects = new Map<ProjectId, Project>();
   const records = new Map<string, ModuleRecord>();
   let transactions = 0;
+  const documentCreationOrder: string[] = [];
   const recordKey = (projectId: ProjectId, moduleId: string, key: string) => `${projectId}/${moduleId}/${key}`;
   const reader = {
     getProject: async (projectId: ProjectId) => projects.get(projectId),
@@ -54,6 +55,10 @@ function memoryPersistence() {
       projects.set(project.id, project);
       return project;
     },
+    createDocument: async (command: { documentId: string }) => {
+      documentCreationOrder.push(command.documentId);
+      return { revision: { id: command.documentId } };
+    },
     saveModuleRecord: async (command: { projectId: ProjectId; moduleId: string; key: string; value: ModuleRecord['value'] }) => {
       const now = '2026-01-01T00:00:00.000Z';
       const record: ModuleRecord = { ...command, version: 1, createdAt: now, updatedAt: now };
@@ -73,6 +78,7 @@ function memoryPersistence() {
     persistence,
     projects,
     records,
+    documentCreationOrder,
     get transactions() {
       return transactions;
     },
@@ -92,6 +98,36 @@ test('portable import replays when only nested object key order changes', async 
   assert.equal(replay.project.id, first.project.id);
   assert.equal(replay.replayed, true);
   assert.equal(store.projects.size, 1);
+});
+
+test('portable import preserves parent-first insertion order for mixed input positions', async () => {
+  const store = memoryPersistence();
+  const childBeforeParent = '00000000-0000-4000-8000-000000000001';
+  const parent = '00000000-0000-4000-8000-000000000002';
+  const otherRoot = '00000000-0000-4000-8000-000000000003';
+  const childAfterParent = '00000000-0000-4000-8000-000000000004';
+  const document = { kind: 'scene', title: 'Scene', orderKey: '1', markdown: '' } as const;
+  const archive = emptyArchive();
+  archive.documents = [
+    {
+      ...document,
+      id: childBeforeParent,
+      parentId: parent,
+      revisionId: '00000000-0000-4000-8000-000000000011',
+    },
+    { ...document, id: parent, parentId: null, revisionId: '00000000-0000-4000-8000-000000000012' },
+    { ...document, id: otherRoot, parentId: null, revisionId: '00000000-0000-4000-8000-000000000013' },
+    {
+      ...document,
+      id: childAfterParent,
+      parentId: otherRoot,
+      revisionId: '00000000-0000-4000-8000-000000000014',
+    },
+  ];
+
+  await importWorkArchive(store.persistence, archive, 'owner');
+
+  assert.deepEqual(store.documentCreationOrder, [parent, otherRoot, childAfterParent, childBeforeParent]);
 });
 
 test('portable import rejects sensitive project settings before opening a write transaction', async () => {

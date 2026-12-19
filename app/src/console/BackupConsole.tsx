@@ -50,7 +50,7 @@ export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; on
   );
 }
 
-export function BackupHistory({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
+function BackupHistory({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
   const query = new URLSearchParams(window.location.search);
   const selected = backupId.safeParse(query.get('run')).data;
   const cursor = backupId.safeParse(query.get('cursor')).data;
