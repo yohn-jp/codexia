@@ -2,7 +2,7 @@ import type { Document as PersistenceDocument } from '@codexia/persistence-contr
 import { type ReactNode, useRef } from 'react';
 import type { PersistenceAnchorView } from '../../api';
 import { Button } from '../../ui/Button';
-import { TextInput } from '../../ui/Field';
+import { Select, TextInput } from '../../ui/Field';
 import { ActiveEvidence } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { KnowledgeContextInspector } from '../KnowledgeContextInspector';
@@ -86,7 +86,9 @@ export function KnowledgeSection({
       <details className="pg-knowledge-tools">
         <summary className={knowledgeStyle.summary}>知識候補を追加・根拠に指定</summary>
         <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void knowledge.create.submit(event)}>
-          <label htmlFor={`${idPrefix}-pg-knowledge-name`}>Knowledge候補を追加</label>
+          <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-name`}>
+            Knowledge候補を追加
+          </label>
           <TextInput
             id={`${idPrefix}-pg-knowledge-name`}
             value={knowledge.create.name}
@@ -96,8 +98,10 @@ export function KnowledgeSection({
             disabled={knowledge.create.pending || knowledge.create.uncertain}
             placeholder="人物・場所・用語"
           />
-          <label htmlFor={`${idPrefix}-pg-knowledge-type`}>種類</label>
-          <select
+          <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-type`}>
+            種類
+          </label>
+          <Select
             className={knowledgeStyle.select}
             id={`${idPrefix}-pg-knowledge-type`}
             value={knowledge.create.type}
@@ -109,7 +113,7 @@ export function KnowledgeSection({
             <option value="event">出来事</option>
             <option value="setting">設定</option>
             <option value="term">用語</option>
-          </select>
+          </Select>
           <Button
             tone="outline"
             size="control"
@@ -119,8 +123,10 @@ export function KnowledgeSection({
             {knowledge.create.pending ? '保存中…' : knowledge.create.uncertain ? '保存結果を再確認' : '候補を保存'}
           </Button>
         </form>
-        <label htmlFor={`${idPrefix}-pg-knowledge-target`}>Text AnchorのKnowledge先</label>
-        <select
+        <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-target`}>
+          Text AnchorのKnowledge先
+        </label>
+        <Select
           className={knowledgeStyle.select}
           id={`${idPrefix}-pg-knowledge-target`}
           value={nodeId}
@@ -139,7 +145,7 @@ export function KnowledgeSection({
               {node.name} · {node.status === 'confirmed' ? '確定' : node.status === 'proposed' ? '候補' : '退役'}
             </option>
           ))}
-        </select>
+        </Select>
       </details>
       {Boolean(knowledge.create.error) && (
         <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
@@ -148,7 +154,9 @@ export function KnowledgeSection({
       )}
       <search aria-label="Knowledgeを検索・絞り込み">
         <form className={knowledgeStyle.form} onSubmit={event => event.preventDefault()}>
-          <label htmlFor={`${idPrefix}-pg-knowledge-search`}>名前または別名で検索</label>
+          <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-search`}>
+            名前または別名で検索
+          </label>
           <TextInput
             id={`${idPrefix}-pg-knowledge-search`}
             ref={searchInput}
@@ -161,8 +169,10 @@ export function KnowledgeSection({
           />
           <div className={knowledgeStyle.filters}>
             <div>
-              <label htmlFor={`${idPrefix}-pg-knowledge-filter-type`}>種類で絞り込み</label>
-              <select
+              <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-filter-type`}>
+                種類で絞り込み
+              </label>
+              <Select
                 className={knowledgeStyle.select}
                 id={`${idPrefix}-pg-knowledge-filter-type`}
                 value={knowledge.typeFilter}
@@ -179,11 +189,13 @@ export function KnowledgeSection({
                     {type}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div>
-              <label htmlFor={`${idPrefix}-pg-knowledge-filter-status`}>状態で絞り込み</label>
-              <select
+              <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-filter-status`}>
+                状態で絞り込み
+              </label>
+              <Select
                 className={knowledgeStyle.select}
                 id={`${idPrefix}-pg-knowledge-filter-status`}
                 value={knowledge.statusFilter}
@@ -193,7 +205,7 @@ export function KnowledgeSection({
                 <option value="confirmed">作者確定</option>
                 <option value="proposed">未確認候補</option>
                 <option value="retired">退役</option>
-              </select>
+              </Select>
             </div>
           </div>
           {filtered && (

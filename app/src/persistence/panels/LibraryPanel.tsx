@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button } from '../../ui/Button';
-import { TextInput } from '../../ui/Field';
+import { Select, TextInput } from '../../ui/Field';
 import { fieldStyle } from '../../ui/field.css';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import type { Library } from '../useProjectLibrary';
@@ -39,9 +39,13 @@ export function LibraryPanel({
   return (
     <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
       <section className={libraryStyle.panel}>
-        {(projects.length > 0 || projectId) && <label htmlFor={`${idPrefix}-pg-project`}>作品</label>}
         {(projects.length > 0 || projectId) && (
-          <select
+          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project`}>
+            作品
+          </label>
+        )}
+        {(projects.length > 0 || projectId) && (
+          <Select
             className={libraryStyle.select}
             id={`${idPrefix}-pg-project`}
             data-ux-control="LIB-01.A"
@@ -58,7 +62,7 @@ export function LibraryPanel({
                 {item.title}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
         {(!library.pageReady || library.nextCursor) && (
@@ -70,7 +74,9 @@ export function LibraryPanel({
         <details className="pg-library-create">
           <summary className={libraryStyle.summary}>作品を作成</summary>
           <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
-            <label htmlFor={`${idPrefix}-pg-project-title`}>作品名</label>
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project-title`}>
+              作品名
+            </label>
             <TextInput
               id={`${idPrefix}-pg-project-title`}
               value={projectTitle}
@@ -124,7 +130,9 @@ export function LibraryPanel({
               選択中の作品をJSONでエクスポート
             </Button>
           )}
-          <label htmlFor={`${idPrefix}-pg-work-import`}>作品JSONをインポート（既存作品は上書きしません）</label>
+          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-work-import`}>
+            作品JSONをインポート（既存作品は上書きしません）
+          </label>
           <input
             id={`${idPrefix}-pg-work-import`}
             className={fieldStyle({ control: 'text' })}

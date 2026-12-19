@@ -61,6 +61,9 @@ export const mastheadActions = style([
 
 export const brand = style({
   flex: '0 0 auto',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.5rem',
   color: themeVars.accentStrong,
   fontSize: '1.15rem',
   fontWeight: '750',
@@ -69,6 +72,7 @@ export const brand = style({
 });
 
 export const brandMark = style({ color: themeVars.accent });
+export const brandIcon = style({ inlineSize: '1.75rem', blockSize: '1.75rem', borderRadius: '0.4rem' });
 
 /** Placement only; color, border and size come from Button. */
 export const returnButton = style({ minWidth: '0', whiteSpace: 'normal' });
