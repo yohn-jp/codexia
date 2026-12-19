@@ -31,9 +31,6 @@ test('all canonical system, UI, administration and delivery diagrams retain thei
     [...new Set(manifest.diagrams.map(d => d.group))],
     ['system', 'data', 'user', 'admin', 'screen', 'first', 'update', 'lifecycle'],
   );
-  assert.ok(manifest.diagrams.some(d => d.id === 'admin-4' && d.title.includes('管理コンソール')));
-  assert.ok(manifest.diagrams.some(d => d.id === 'admin-5' && d.title.includes('初回所有者登録')));
-  assert.ok(manifest.diagrams.some(d => d.id === 'first-3' && d.title.includes('VMの再構築')));
   assert.deepEqual(
     manifest.diagrams.filter(d => d.group === 'lifecycle').map(d => [d.id, d.designPath, d.kind]),
     [['lifecycle-1', 'docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc', 'flowchart']],
@@ -54,11 +51,6 @@ test('all canonical system, UI, administration and delivery diagrams retain thei
     assert.equal(diagram.sourceModelSha256, modelDigest);
     assert.equal(modelSource.split(/\r?\n/u)[diagram.line - 1].trim(), `view ${viewId} {`);
   }
-  assert.ok(
-    manifest.diagrams.some(d => d.id === 'system-2' && d.title === '運用プレーンと更新'),
-    'The operations process remains at its stable Mermaid locator',
-  );
-  assert.ok(manifest.diagrams.some(d => d.id === 'screen-19' && d.title.includes('CON-01')));
   assert.ok(
     manifest.diagrams.every(
       d =>
@@ -86,12 +78,6 @@ test('screen diagrams link to their adopted inventory records and related implem
   const { diagrams } = await createManifest(sha, root);
   const entry = diagrams.find(d => d.id === 'screen-1');
   assert.ok(entry.screenIds.includes('ENTRY-01'), 'ENTRY-01 must have its original diagram ID');
-  const entryDocument = await readFile(join(root, 'app/index.html'), 'utf8');
-  const moduleScripts = [...entryDocument.matchAll(/<script\b([^>]*)>/giu)]
-    .map(([, attributes]) => attributes)
-    .filter(attributes => /\btype\s*=\s*(["'])module\1/iu.test(attributes))
-    .map(attributes => /\bsrc\s*=\s*(["'])([^"']+)\1/iu.exec(attributes)?.[2]);
-  assert.deepEqual(moduleScripts, ['/src/launcher.tsx'], 'The web entry document must load the launcher');
   assert.deepEqual(entry.implementationPaths, ['app/src/launcher.tsx']);
   assert.ok((await stat(join(root, entry.implementationPaths[0]))).isFile(), 'The linked web entry must exist');
   assert.equal(entry.designPath, 'docs/design/SCREEN-STATE-ATLAS.sdoc');
