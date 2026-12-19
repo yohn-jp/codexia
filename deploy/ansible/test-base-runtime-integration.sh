@@ -26,6 +26,11 @@ fixture_admin_psql() {
   as_service bash -ec 'PGPASSWORD="$(podman secret inspect --showsecret --format "{{.SecretData}}" codexia-postgres-admin-password)" \
     exec psql -X -w -h "$HOME/.local/share/codexia-backup-postgres/socket" "$@"' bash "$@"
 }
+assert_observed_roles() {
+  fixture_admin_psql -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d postgres < "$repo_root/deploy/ansible/observe-postgres-cluster.sql" |
+    jq -se --argjson valid "$1" 'length == 1 and (.[0] | .rolesValid == $valid and .appExists == true and
+      (.databaseOid | type == "string") and (.clusterId | type == "string"))' >/dev/null
+}
 systemctl() {
   if [[ "${1:-}" == --user ]]; then as_service /usr/bin/systemctl "$@"; else command systemctl "$@"; fi
 }
@@ -546,8 +551,11 @@ fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROL
 
 CODEXIA_SERVICE_USER="$service_user" ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}" GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration bash "$repo_root/deploy/ansible/test-auth-runtime-integration.sh"
 
+assert_observed_roles true
+
 # A role privilege mismatch must fail verification without silently repairing it.
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER ROLE codexia WITH SUPERUSER' >/dev/null
+assert_observed_roles false
 if apply_base > "$tmp/role-mismatch.log" 2>&1; then
   echo 'Base verification accepted a superuser application role' >&2
   exit 1
@@ -585,6 +593,7 @@ podman volume rm codexia-history >/dev/null
 # A database still owned by the application login is an existing/unknown ownership state:
 # convergence rejects it and never transfers ownership.
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia" >/dev/null
+assert_observed_roles false
 if apply_base > "$tmp/legacy-owner.log" 2>&1; then
   echo 'Base convergence accepted a database owned by the application login' >&2
   exit 1

@@ -60,6 +60,7 @@ const runtimeAssets = [
     'owner-setup.container.j2',
     'owner-setup.sh',
     'owner-setup.yml',
+    'observe-postgres-cluster.sql',
     'preflight-observe.py',
     'preflight-observe.yml',
     'preflight-writer-observe.sh',

@@ -257,7 +257,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                 directory=Path("/unused"), resume_clean=False, inspect_restored=False, held_from=None):
         return observer.observe_database(
             {"codexia-postgres": volume}, {"codexia-db": container},
-            directory, directory, writer, "", layout, resume_clean=resume_clean, inspect_restored=inspect_restored,
+            directory, directory, writer, "cluster query", "auth query", layout, resume_clean=resume_clean, inspect_restored=inspect_restored,
             held_from=held_from)
 
     def test_retained_history_volume_stops_before_any_change(self):
