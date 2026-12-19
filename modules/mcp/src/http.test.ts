@@ -441,7 +441,7 @@ test('browser local inference uses the shared Desktop prompt preview, snapshot, 
     { name: 'mcp-local-inference-test', version: '1.0.0' },
     { versionNegotiation: { mode: { pin: '2026-07-28' } } },
   );
-  const progress: Array<{ progress: number; progressToken: string | number }> = [];
+  const progress: Array<{ progress: number }> = [];
 
   try {
     await client.connect(transport);
