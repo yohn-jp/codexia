@@ -12,7 +12,6 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: b942199ec2093f8781017bf00a00ca44
 STATEMENT: >>>
-
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一Cloudflare Tunnelと製品公開の分離] が管理経路と公開ゲートを所有する。正式運用は実サービス上の統合受入を必要とする。
 
 owner登録は、setup-onlyのFastifyランタイムを経由する同一Originのブラウザー操作とする。秘密値の引渡し前に運用者がVMとCloudflareの信頼境界を検証する。新規構築は承認済みR5の登録操作を使用する。[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備] が登録と配備の状態、[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, owner管理画面] がownerに公開する資格情報・session管理を所有する。
