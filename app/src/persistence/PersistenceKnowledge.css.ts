@@ -45,18 +45,13 @@ export const filters = style({
   gap: '0.45rem',
 });
 
-export const select = style({
-  width: '100%',
-  minHeight: '2.75rem',
-  padding: '0.4rem',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '0.35rem',
-  color: themeVars.ink,
-  background: themeVars.paper,
-  font: 'inherit',
-});
+/** Label of a panel field: the caption size shared with the library sidebar. */
+export const label = style({ display: 'block', color: themeVars.muted, fontSize: '12px', fontWeight: '600' });
 
-export const summary = style({ minBlockSize: '36px', color: themeVars.muted, fontSize: '11px' });
+/** Width of the panel's select; the control itself is the canonical Field select. */
+export const select = style({ inlineSize: '100%' });
+
+export const summary = style({ minBlockSize: '36px', color: themeVars.muted, fontSize: '12px' });
 
 export const list = style({
   display: 'grid',

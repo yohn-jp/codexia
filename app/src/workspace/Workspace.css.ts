@@ -210,13 +210,13 @@ const moveSummaryRule = (open: boolean): StyleRule => ({
   minHeight: '2.75rem',
   paddingBlock: '6px',
   paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
-  border: '1px solid transparent',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.25rem',
   color: open ? themeVars.ink : themeVars.muted,
   background: open ? themeVars.paper : 'transparent',
   ...(open ? { borderColor: themeVars.line, justifySelf: 'end' } : {}),
-  fontSize: 'inherit',
-  fontWeight: '650',
+  fontSize: '12px',
+  fontWeight: '600',
   whiteSpace: 'nowrap',
 });
 export const moveMenuSummary = styleVariants({ idle: false, open: true }, open => moveSummaryRule(open));
