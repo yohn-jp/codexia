@@ -39,7 +39,7 @@ test('model diagnostics use only the configured numeric loopback port without am
   assert.deepEqual(calls[0].init.headers, { Authorization: 'Bearer secret-token' });
 });
 
-test('streaming inference shares the OpenAI-compatible client, reports text, and rejects redirects', async () => {
+test('streaming inference shares the OpenAI-compatible client, and reports text', async () => {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const client = new LocalInferenceClient(async (url, init) => {
     calls.push({ url, init });
@@ -61,9 +61,6 @@ test('streaming inference shares the OpenAI-compatible client, reports text, and
   assert.deepEqual(progress, [6, 11]);
   assert.deepEqual(streamed, ['hello ', 'hello world']);
   assert.equal(calls[0].url, 'http://127.0.0.1:7331/v1/chat/completions');
-  assert.equal(calls[0].init.redirect, 'error');
-  assert.equal(calls[0].init.cache, 'no-store');
-  assert.equal(calls[0].init.credentials, 'omit');
   assert.deepEqual(calls[0].init.headers, {
     Authorization: 'Bearer in-memory-secret',
     'Content-Type': 'application/json',

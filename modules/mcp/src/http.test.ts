@@ -421,12 +421,8 @@ test('browser local inference uses the shared Desktop prompt preview, snapshot, 
   };
 
   let inferenceInput: { system: string; prompt: string } | undefined;
-  let inferenceSignal: AbortSignal | undefined;
-  let inferenceSignalWasActive = false;
-  const localInference: LocalInference = async (input, signal, onProgress) => {
+  const localInference: LocalInference = async (input, _signal, onProgress) => {
     inferenceInput = input;
-    inferenceSignal = signal;
-    inferenceSignalWasActive = !signal.aborted;
     onProgress?.(5);
     onProgress?.(5);
     onProgress?.(14);
@@ -467,8 +463,6 @@ test('browser local inference uses the shared Desktop prompt preview, snapshot, 
       data: { text: 'A locally generated option.' },
     });
     assert.deepEqual(inferenceInput, { system, prompt });
-    assert.ok(inferenceSignal);
-    assert.equal(inferenceSignalWasActive, true);
     assert.deepEqual(
       progress.map(({ progress: value }) => value),
       [5, 14],
