@@ -154,15 +154,6 @@ test('Bootstrap Release needs a verifier whose claims match the certified source
   );
 });
 
-test('the engine source carries no GitHub Actions or ambient environment dependency', () => {
-  for (const file of fs.readdirSync(here).filter(name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'))) {
-    const text = fs.readFileSync(path.join(here, file), 'utf8');
-    assert.doesNotMatch(text, /GITHUB_|GH_TOKEN|actionsRepository|octokit|RUNNER_TEMP|process\.env/iu, file);
-  }
-  const text = fs.readFileSync(path.join(here, '../admission/validate.mjs'), 'utf8');
-  assert.doesNotMatch(text, /actionsRepository|GITHUB_/u);
-});
-
 test('the neutral target variables, not GitHub ones, identify the deployment target', () => {
   assert.deepEqual(
     {

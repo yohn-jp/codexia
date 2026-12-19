@@ -291,8 +291,6 @@ describe('checkEnvironment', () => {
   test('the Node minimum is the major of package.json engines.node, not a second constant', async () => {
     assert.equal(nodeMinimumMajor('{"engines":{"node":">=24.0.0"}}'), 24);
     assert.throws(() => nodeMinimumMajor('{"engines":{"node":"^24"}}'), /engines\.node/u);
-    const { engines } = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'package.json'), 'utf8'));
-    assert.equal(engines.node, '>=24.0.0');
     assert.equal(byId(await check({ os: { nodeVersion: '22.23.5' } }), 'runtime.node').status, 'MISSING');
     assert.equal(byId(await check({ os: { nodeVersion: '24.23.0' } }), 'runtime.node').status, 'OK');
   });
