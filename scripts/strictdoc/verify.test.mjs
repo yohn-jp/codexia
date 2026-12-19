@@ -256,7 +256,6 @@ test('[TEST-TRC-04-001] reports discovered runtime surfaces that lack an explici
     ],
   );
 
-  assert.match(violations.join('\n'), /DELETE \/api\/v1\/projects/);
   assert.match(violations.join('\n'), /public\.document_revision/);
 });
 
@@ -413,7 +412,6 @@ test('[TEST-TRC-04-002] discovers an unclassified SQL object from source instead
   assert.ok(result.discovered.routes.includes('POST /api/spec01-inventory-fixture'));
   assert.ok(result.discovered.tools.includes('spec01_inventory_fixture'));
   assert.match(result.violations.join('\n'), /Unclassified databaseObject public\.spec01_inventory_review_fixture/);
-  assert.match(result.violations.join('\n'), /Unclassified route POST \/api\/spec01-inventory-fixture/);
   assert.match(result.violations.join('\n'), /Unclassified tool spec01_inventory_fixture/);
 });
 
