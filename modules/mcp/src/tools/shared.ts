@@ -98,11 +98,11 @@ function apiError(error: unknown) {
   return errorResult('INTERNAL_ERROR', 'MCP tool failed');
 }
 
-export function guarded<TArgs>(handler: (args: TArgs) => Promise<ToolResponse>) {
+export function guarded<TArgs>(handler: (args: TArgs, ctx: ServerContext) => Promise<ToolResponse>) {
   return async (args: TArgs, ctx: ServerContext) =>
     toolCancellation.run(ctx.mcpReq.signal, async () => {
       try {
-        return await handler(args);
+        return await handler(args, ctx);
       } catch (error) {
         if (ctx.mcpReq.signal.aborted) throw error;
         return apiError(error);
