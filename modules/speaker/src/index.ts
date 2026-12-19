@@ -21,6 +21,7 @@ import type { StylometricProfile } from '@codexia/module-diagnostics';
 import { removeDialogueBrackets } from '@codexia/module-diagnostics';
 import type { MorphologyAnalysis, Token } from '@codexia/module-nlp';
 import { NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_TOKENIZER_CAPABILITY, type NlpTokenizerCapability } from '@codexia/module-nlp';
+import { defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import type { StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
 import type { SpeakerPipelineInput, SpeakerPipelineResult } from './algorithms/pipeline.js';
@@ -115,45 +116,26 @@ type PreparedScene = {
 };
 const cacheIdentityByContext = new WeakMap<ModuleActionContext, Promise<SpeakerCacheIdentity>>();
 
-function record(value: unknown, label = 'input'): RecordValue {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
-  return value as RecordValue;
-}
-
 function objectSchema(value: unknown): RecordValue {
-  return record(value);
+  return parseRecord(value);
 }
 
 function schema(parse: (value: unknown) => unknown = value => value): ValueSchema {
   return { parse };
 }
 
-function snapshotFailure(context: ModuleActionContext, cause: unknown): ActionResult {
-  const error = cause instanceof Error ? cause : new Error(String(cause));
-  const retryable = Boolean(cause && typeof cause === 'object' && (cause as { retryable?: unknown }).retryable === true);
-  const code =
-    typeof (cause as { code?: unknown } | null)?.code === 'string'
-      ? String((cause as { code: string }).code)
-      : error instanceof TypeError
-        ? 'invalid_input'
-        : 'speaker_action_failed';
-  return { ok: false, snapshot: context.reader.snapshot, error: { code, message: error.message, retryable } };
-}
-
-function action(
+function defineSpeakerAction(
   id: string,
   effect: ModuleAction['effect'],
   inputSchema: ValueSchema,
   handler: (input: RecordValue, context: ModuleActionContext) => Promise<unknown>,
   job?: ModuleAction['job'],
 ): ModuleAction {
-  return {
+  return defineModuleAction(
     id,
     effect,
     inputSchema,
-    outputSchema: passThrough,
-    ...(job ? { job } : {}),
-    async invoke(value, context) {
+    async (value, context) => {
       const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
       const scopedContext: ModuleActionContext = {
         ...context,
@@ -168,23 +150,20 @@ function action(
           return proposal;
         },
       };
-      try {
-        if (context.signal.aborted)
-          throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
-        const input = record(inputSchema.parse(value));
-        const data = await handler(input, scopedContext);
-        if (context.signal.aborted)
-          throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
-        return { ok: true, snapshot: context.reader.snapshot, data, ...(proposals.length ? { proposals } : {}) };
-      } catch (error) {
-        return snapshotFailure(context, error);
-      }
+      if (context.signal.aborted)
+        throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
+      const input = parseRecord(inputSchema.parse(value));
+      const data = await handler(input, scopedContext);
+      if (context.signal.aborted)
+        throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
+      return { ok: true, snapshot: context.reader.snapshot, data, ...(proposals.length ? { proposals } : {}) };
     },
-  };
+    { ...(job ? { job } : {}), failureCode: 'speaker_action_failed', outputSchema: passThrough },
+  );
 }
 
 function parseIdInput(value: unknown): { sceneId: string } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256)
     throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
   return { sceneId: input.sceneId };
@@ -192,14 +171,14 @@ function parseIdInput(value: unknown): { sceneId: string } {
 
 function parseSceneTextInput(value: unknown): { sceneId: string; text?: string } {
   const input = parseIdInput(value) as { sceneId: string; text?: string };
-  const raw = record(value);
+  const raw = parseRecord(value);
   if (raw.text !== undefined && (typeof raw.text !== 'string' || raw.text.length > MAX_SCENE_CHARACTERS))
     throw new TypeError(`text must be at most ${MAX_SCENE_CHARACTERS} characters`);
   return { ...input, ...(typeof raw.text === 'string' ? { text: raw.text } : {}) };
 }
 
 function parseDialogueInput(value: unknown): { characterId: string; sceneId?: string; limit: number; minConfidence: 'high' | 'low' } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (typeof input.characterId !== 'string' || !input.characterId.trim() || input.characterId.length > 256)
     throw new TypeError('characterId must be a non-empty string of at most 256 characters');
   if (input.sceneId !== undefined && (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256))
@@ -224,7 +203,7 @@ function parseOverrideInput(value: unknown): {
   speakerEntityId: string | null;
   correction?: { label: 'direct' | 'propagated' };
 } {
-  const input = record(value);
+  const input = parseRecord(value);
   const scene = parseIdInput(input);
   if (!Number.isSafeInteger(input.sentenceIndex) || (input.sentenceIndex as number) < 1)
     throw new TypeError('sentenceIndex must be a positive integer');
@@ -234,7 +213,7 @@ function parseOverrideInput(value: unknown): {
     throw new TypeError('speakerEntityId must be a character ID or null');
   let correction: { label: 'direct' | 'propagated' } | undefined;
   if (input.correction !== undefined) {
-    const raw = record(input.correction, 'correction');
+    const raw = parseRecord(input.correction, 'correction');
     if (raw.label !== 'direct' && raw.label !== 'propagated') throw new TypeError('correction.label must be direct or propagated');
     correction = { label: raw.label };
   }
@@ -248,13 +227,13 @@ function parseOverrideInput(value: unknown): {
 }
 
 function parseEvaluationInput(value: unknown): { writeGates: boolean } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (input.writeGates !== undefined && typeof input.writeGates !== 'boolean') throw new TypeError('writeGates must be boolean');
   return { writeGates: input.writeGates === true };
 }
 
 function parseRetrainInput(value: unknown): { holdoutSceneIds?: string[]; dryRun: boolean } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (input.forceWrite !== undefined) throw new TypeError('forceWrite is not supported; adoption requires the held-out improvement gate');
   if (input.dryRun !== undefined && typeof input.dryRun !== 'boolean') throw new TypeError('dryRun must be boolean');
   let holdoutSceneIds: string[] | undefined;
@@ -271,12 +250,12 @@ function parseRetrainInput(value: unknown): { holdoutSceneIds?: string[]; dryRun
 }
 
 function assertStoryEntity(value: unknown): asserts value is StoryEntity {
-  const entity = record(value, 'Story entity');
+  const entity = parseRecord(value, 'Story entity');
   if (
     typeof entity.id !== 'string' ||
     typeof entity.type !== 'string' ||
     typeof entity.filePath !== 'string' ||
-    !record(entity.raw, 'entity.raw')
+    !parseRecord(entity.raw, 'entity.raw')
   )
     throw new TypeError('Story returned an invalid entity');
 }
@@ -513,7 +492,7 @@ async function readEvaluationCache(
 function isSpeakerEvalReport(value: unknown): value is SpeakerEvalReport {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const report = value as Record<string, unknown>;
-  if (typeof report.generatedAt !== 'string' || !Array.isArray(report.scenes) || !record(report.byReason)) return false;
+  if (typeof report.generatedAt !== 'string' || !Array.isArray(report.scenes) || !parseRecord(report.byReason)) return false;
   const metrics = report.metrics;
   if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) return false;
   return Object.values(metrics as Record<string, unknown>).every(metric => typeof metric === 'number' && Number.isFinite(metric));
@@ -526,20 +505,6 @@ async function writeEvaluationCache(
   report: SpeakerEvalReport,
 ): Promise<void> {
   await state.put('evaluation', snapshot, engineDigest(identity), identity, report);
-}
-
-async function withTokenizer<T>(
-  moduleContext: ModuleContext,
-  signal: AbortSignal,
-  callback: (tokenizer: NlpTokenizerCapability) => Promise<T>,
-): Promise<T> {
-  if (signal.aborted) throw signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
-  const lease = await moduleContext.acquireCapability<NlpTokenizerCapability>(NLP_TOKENIZER_CAPABILITY);
-  try {
-    return await callback(lease.value);
-  } finally {
-    await lease.release();
-  }
 }
 
 async function withSpeakerWorker<T>(moduleContext: ModuleContext, callback: (worker: WorkerService) => Promise<T>): Promise<T> {
@@ -603,7 +568,7 @@ async function runPipelineAction(
   entities: StoryEntity[];
 }> {
   const { prepared, entities, sceneContext } = await loadScene(context, input.sceneId, input.text);
-  return withTokenizer(moduleContext, context.signal, async tokenizer => {
+  return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
     const pipeline = await enrichPipeline(prepared, entities, tokenizer, context, moduleContext, options);
     const result = await runWorker<SpeakerPipelineResult>(moduleContext, context, 'attribute', { kind: 'attribute', pipeline });
     return { prepared, pipeline, result, sceneContext, entities };
@@ -652,17 +617,17 @@ async function prepareCorpusPipelines(
 }
 
 async function orderedSceneIds(context: ModuleActionContext): Promise<string[]> {
-  const raw = record(await invokeData(context, 'story.volumes.tree', {}), 'Story volume tree');
+  const raw = parseRecord(await invokeData(context, 'story.volumes.tree', {}), 'Story volume tree');
   if (!Array.isArray(raw.tree)) throw new TypeError('Story volume tree is not an array');
   const sceneIds: string[] = [];
   for (const volumeValue of raw.tree) {
-    const volume = record(volumeValue, 'volume tree item');
+    const volume = parseRecord(volumeValue, 'volume tree item');
     if (!Array.isArray(volume.chapters)) continue;
     for (const chapterValue of volume.chapters) {
-      const chapter = record(chapterValue, 'chapter tree item');
+      const chapter = parseRecord(chapterValue, 'chapter tree item');
       if (!Array.isArray(chapter.scenes)) continue;
       for (const sceneValue of chapter.scenes) {
-        const scene = record(sceneValue, 'scene tree item');
+        const scene = parseRecord(sceneValue, 'scene tree item');
         if (typeof scene.id === 'string') sceneIds.push(scene.id);
       }
     }
@@ -702,7 +667,7 @@ async function speakerDialogueList(
     confidence: SpeakerAttribution['confidence'];
     reason: string;
   }> = [];
-  await withTokenizer(moduleContext, context.signal, async tokenizer =>
+  await withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) =>
     withSpeakerWorker(moduleContext, async worker => {
       for (const scene of selectedScenes) {
         if (context.signal.aborted)
@@ -894,15 +859,20 @@ async function runEvaluation(
   const identity = await cacheIdentityFor(context);
   const { entities, scenes } = await loadCorpusScenes(context);
   const goldScenes = scenes.filter(scene => correctionsFromScene(scene.scene.raw.speakerOverrides).length > 0);
-  const report = await withTokenizer(moduleContext, context.signal, async tokenizer => {
-    const pipelines = await prepareCorpusPipelines(goldScenes, entities, tokenizer, context, moduleContext);
-    await context.reportProgress?.(0.05);
-    return runWorker<SpeakerEvalReport>(moduleContext, context, 'evaluate', {
-      kind: 'evaluate',
-      pipelines,
-      generatedAt: new Date().toISOString(),
-    });
-  });
+  const report = await withModuleCapability(
+    moduleContext,
+    NLP_TOKENIZER_CAPABILITY,
+    context.signal,
+    async (tokenizer: NlpTokenizerCapability) => {
+      const pipelines = await prepareCorpusPipelines(goldScenes, entities, tokenizer, context, moduleContext);
+      await context.reportProgress?.(0.05);
+      return runWorker<SpeakerEvalReport>(moduleContext, context, 'evaluate', {
+        kind: 'evaluate',
+        pipelines,
+        generatedAt: new Date().toISOString(),
+      });
+    },
+  );
   await writeEvaluationCache(speakerStateOf(moduleContext), context.reader.snapshot, identity, report);
   let gates = await readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, identity);
   if (input.writeGates) {
@@ -955,21 +925,28 @@ async function speakerRetrainAction(
     throw Object.assign(new Error('At least one holdout scene with canonical speaker overrides is required'), { code: 'empty_holdout' });
   const { records: corrections } = await readCorrections(context);
   const gates = await readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, identity);
-  const result = await withTokenizer(moduleContext, context.signal, async tokenizer => {
-    const [trainPipelines, holdoutPipelines] = await Promise.all([
-      prepareCorpusPipelines(trainingScenes, entities, tokenizer, context, moduleContext, { ignoreOverrides: true, skipReranker: true }),
-      prepareCorpusPipelines(holdoutScenes, entities, tokenizer, context, moduleContext, { ignoreOverrides: true, skipReranker: true }),
-    ]);
-    const reasonPrecision = Object.fromEntries(Object.entries(gates.gates.gates).map(([reason, gate]) => [reason, gate.measuredPrecision]));
-    await context.reportProgress?.(0.05);
-    return runWorker<SpeakerTrainingResult>(moduleContext, context, 'train', {
-      kind: 'train',
-      trainPipelines,
-      holdoutPipelines,
-      corrections,
-      reasonPrecision,
-    });
-  });
+  const result = await withModuleCapability(
+    moduleContext,
+    NLP_TOKENIZER_CAPABILITY,
+    context.signal,
+    async (tokenizer: NlpTokenizerCapability) => {
+      const [trainPipelines, holdoutPipelines] = await Promise.all([
+        prepareCorpusPipelines(trainingScenes, entities, tokenizer, context, moduleContext, { ignoreOverrides: true, skipReranker: true }),
+        prepareCorpusPipelines(holdoutScenes, entities, tokenizer, context, moduleContext, { ignoreOverrides: true, skipReranker: true }),
+      ]);
+      const reasonPrecision = Object.fromEntries(
+        Object.entries(gates.gates.gates).map(([reason, gate]) => [reason, gate.measuredPrecision]),
+      );
+      await context.reportProgress?.(0.05);
+      return runWorker<SpeakerTrainingResult>(moduleContext, context, 'train', {
+        kind: 'train',
+        trainPipelines,
+        holdoutPipelines,
+        corrections,
+        reasonPrecision,
+      });
+    },
+  );
   const { model, ...metrics } = result;
   let adoptionProposal: unknown = null;
   if (result.adopted && !input.dryRun) {
@@ -1025,7 +1002,7 @@ async function analyzeVoiceProfiles(
   moduleContext: ModuleContext,
   target?: PreparedScene,
 ): Promise<VoiceProfileAnalysis> {
-  return withTokenizer(moduleContext, context.signal, async tokenizer =>
+  return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) =>
     withSpeakerWorker(moduleContext, async worker => {
       const corpusDialogues: Record<string, string[]> = {};
       for (const scene of scenes) {
@@ -1056,7 +1033,7 @@ async function analyzeVoiceProfiles(
           ),
           { code: 'voice_corpus_too_large' },
         );
-      const voiceData = record(
+      const voiceData = parseRecord(
         await invokeData(context, 'diagnostics.voiceProfiles', { dialoguesByCharacter: corpusDialogues }),
         'diagnostics.voiceProfiles output',
       );
@@ -1166,10 +1143,10 @@ async function speakerVoiceCheck(
 }
 
 function arrayField(value: unknown, field: string): RecordValue[] {
-  const root = record(value, 'diagnostics output');
+  const root = parseRecord(value, 'diagnostics output');
   const result = root[field];
   if (!Array.isArray(result)) throw new TypeError(`Diagnostics output ${field} must be an array`);
-  return result.map(item => record(item, `${field} item`));
+  return result.map(item => parseRecord(item, `${field} item`));
 }
 
 const VOICE_ISSUES: Record<string, string> = {
@@ -1209,19 +1186,19 @@ function displayStylometricWarning(value: RecordValue): RecordValue {
 
 function makeActions(moduleContext: ModuleContext): ModuleAction[] {
   return [
-    action('speaker.scenes.list', 'read', schema(objectSchema), async (_input, context) => {
+    defineSpeakerAction('speaker.scenes.list', 'read', schema(objectSchema), async (_input, context) => {
       const scenes = await loadSceneEntities(context);
       return {
         scenes: scenes.map(({ id, name, raw, filePath }) => ({ id, name: name ?? id, filePath, volume: raw.volume, chapter: raw.chapter })),
       };
     }),
-    action('speaker.dialogue.list', 'compute', schema(parseDialogueInput), async (input, context) =>
+    defineSpeakerAction('speaker.dialogue.list', 'compute', schema(parseDialogueInput), async (input, context) =>
       speakerDialogueList(input as ReturnType<typeof parseDialogueInput>, context, moduleContext),
     ),
-    action('speaker.voice.profiles', 'compute', schema(objectSchema), async (input, context) =>
+    defineSpeakerAction('speaker.voice.profiles', 'compute', schema(objectSchema), async (input, context) =>
       speakerVoiceProfiles(input, context, moduleContext),
     ),
-    action('speaker.attribute', 'compute', schema(parseSceneTextInput), async (input, context) => {
+    defineSpeakerAction('speaker.attribute', 'compute', schema(parseSceneTextInput), async (input, context) => {
       const run = await runPipelineAction(input as ReturnType<typeof parseSceneTextInput>, context, moduleContext);
       return {
         ...generatedResultIdentity(await cacheIdentityFor(context)),
@@ -1233,17 +1210,17 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         tokenizerModelVersion: NLP_MODEL_VERSION,
       };
     }),
-    action('speaker.voice.check', 'compute', schema(parseSceneTextInput), async (input, context) =>
+    defineSpeakerAction('speaker.voice.check', 'compute', schema(parseSceneTextInput), async (input, context) =>
       speakerVoiceCheck(input as ReturnType<typeof parseSceneTextInput>, context, moduleContext),
     ),
-    action('speaker.review.queue', 'compute', schema(objectSchema), async (_input, context) => {
+    defineSpeakerAction('speaker.review.queue', 'compute', schema(objectSchema), async (_input, context) => {
       const identity = await cacheIdentityFor(context);
       const { entities, scenes } = await loadCorpusScenes(context);
       const rows: RecordValue[] = [];
       const speakerNames = new Map(
         entities.filter(entity => entity.type === 'character').map(entity => [entity.id, entity.name ?? entity.id]),
       );
-      await withTokenizer(moduleContext, context.signal, async tokenizer =>
+      await withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) =>
         withSpeakerWorker(moduleContext, async worker => {
           for (const prepared of scenes) {
             if (context.signal.aborted)
@@ -1271,14 +1248,14 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         throw Object.assign(new Error('Speaker review queue exceeds 10000 rows'), { code: 'review_queue_too_large' });
       return { ...generatedResultIdentity(identity), rows };
     }),
-    action('speaker.override', 'propose', schema(parseOverrideInput), async (input, context) =>
+    defineSpeakerAction('speaker.override', 'propose', schema(parseOverrideInput), async (input, context) =>
       speakerOverrideAction(input as ReturnType<typeof parseOverrideInput>, context, moduleContext),
     ),
-    action(
+    defineSpeakerAction(
       'speaker.count.update',
       'propose',
       schema(value => {
-        const input = record(value);
+        const input = parseRecord(value);
         const scene = parseIdInput(input);
         if (
           !(
@@ -1302,20 +1279,20 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         return { proposed: Boolean(result.proposals?.length) };
       },
     ),
-    action('speaker.evaluation.latest', 'read', schema(objectSchema), async (_input, context) =>
+    defineSpeakerAction('speaker.evaluation.latest', 'read', schema(objectSchema), async (_input, context) =>
       readEvaluationCache(speakerStateOf(moduleContext), context.reader.snapshot, await cacheIdentityFor(context)),
     ),
-    action('speaker.ruleGates', 'read', schema(objectSchema), async (_input, context) =>
+    defineSpeakerAction('speaker.ruleGates', 'read', schema(objectSchema), async (_input, context) =>
       readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, await cacheIdentityFor(context)),
     ),
-    action(
+    defineSpeakerAction(
       'speaker.evaluation.run',
       'compute',
       schema(parseEvaluationInput),
       async (input, context) => runEvaluation(input as ReturnType<typeof parseEvaluationInput>, context, moduleContext),
       { type: 'speaker-eval' },
     ),
-    action(
+    defineSpeakerAction(
       'speaker.retraining.run',
       'propose',
       schema(parseRetrainInput),

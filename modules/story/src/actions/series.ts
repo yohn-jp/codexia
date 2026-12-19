@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { ModuleActionContext } from '@codexia/contracts';
+import { parseRecord } from '@codexia/module-runtime/module-actions';
 import { mergeSeriesOverlay } from '../domain/index.js';
-import { buildOperation, isRecord, type ObjectValue, parseRecord, readTextFile, stableJson } from '../operations.js';
+import { buildOperation, isRecord, type ObjectValue, readTextFile, stableJson } from '../operations.js';
 import { readStorySnapshot } from '../snapshot.js';
 import { assertSourceRevision, requestedOperationId, slugifyHint, stringValue } from './support.js';
 

@@ -14,6 +14,7 @@ import {
 } from '@codexia/contracts';
 import { assertStoryNotes, collectNotesPlainTexts } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
+import { defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import { buildReaderModel } from './actions/reader-model.js';
 import {
@@ -80,7 +81,6 @@ import {
   isRecord,
   type ObjectValue,
   type ProposedWrite,
-  parseRecord,
   readTextFile,
   stableJson,
 } from './operations.js';
@@ -185,63 +185,48 @@ function fieldSchema(required: string[] = [], optionalStrings: string[] = []): V
     },
   };
 }
-function failure(context: ModuleActionContext, error: unknown): ActionResult {
-  const cause = error instanceof Error ? error : new Error(String(error));
-  const code =
-    typeof (error as { code?: unknown } | null)?.code === 'string'
-      ? String((error as { code: string }).code)
-      : cause instanceof TypeError
-        ? 'invalid_input'
-        : 'story_action_failed';
-  return {
-    ok: false,
-    snapshot: context.reader.snapshot,
-    error: { code, message: cause.message, retryable: false },
-  };
-}
-
-function action(
+function defineStoryAction(
   id: string,
   effect: ModuleAction['effect'],
   inputSchema: ValueSchema = objectSchema,
   handler: (input: ObjectValue, context: ModuleActionContext) => Promise<unknown>,
   authorOnly?: true,
 ): ModuleAction {
-  return {
+  return defineModuleAction(
     id,
     effect,
-    ...(authorOnly ? { authorOnly } : {}),
     inputSchema,
-    outputSchema: passThrough,
-    async invoke(value, context) {
-      try {
-        if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
-        const input = inputSchema.parse(value) as ObjectValue;
-        const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
-        const actionContext: ModuleActionContext = {
-          ...context,
-          async propose(operations, evidence, proposalId) {
-            const proposal = await context.propose(operations, evidence, proposalId);
-            proposals.push(proposal);
-            return proposal;
-          },
-        };
-        const returned = (await handler(input, actionContext)) as unknown;
-        let data = returned;
-        if (returned && typeof returned === 'object' && ACTION_PROPOSALS in returned) {
-          const result = returned as { [ACTION_PROPOSALS]?: ChangeProposal[] };
-          proposals.push(...(result[ACTION_PROPOSALS] ?? []));
-          const clean = { ...(returned as Record<string, unknown>) };
-          delete (clean as Record<PropertyKey, unknown>)[ACTION_PROPOSALS];
-          data = clean;
-        }
-        if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
-        return { ok: true, snapshot: context.reader.snapshot, data, ...(proposals.length ? { proposals } : {}) };
-      } catch (error) {
-        return failure(context, error);
+    async (value, context) => {
+      if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
+      const input = inputSchema.parse(value) as ObjectValue;
+      const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
+      const actionContext: ModuleActionContext = {
+        ...context,
+        async propose(operations, evidence, proposalId) {
+          const proposal = await context.propose(operations, evidence, proposalId);
+          proposals.push(proposal);
+          return proposal;
+        },
+      };
+      const returned = (await handler(input, actionContext)) as unknown;
+      let data = returned;
+      if (returned && typeof returned === 'object' && ACTION_PROPOSALS in returned) {
+        const result = returned as { [ACTION_PROPOSALS]?: ChangeProposal[] };
+        proposals.push(...(result[ACTION_PROPOSALS] ?? []));
+        const clean = { ...(returned as Record<string, unknown>) };
+        delete (clean as Record<PropertyKey, unknown>)[ACTION_PROPOSALS];
+        data = clean;
       }
+      if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
+      return { ok: true, snapshot: context.reader.snapshot, data, ...(proposals.length ? { proposals } : {}) };
     },
-  };
+    {
+      ...(authorOnly ? { authorOnly } : {}),
+      failureCode: 'story_action_failed',
+      outputSchema: passThrough,
+      retryable: false,
+    },
+  );
 }
 
 function recordFromParsedLine(line: string): StoredStateProposal {
@@ -681,26 +666,6 @@ function suggestedTagData(input: {
     }
     return result.sort((a, b) => b.score - a.score);
   })();
-}
-
-async function withTokenizer<T>(
-  capabilityContext: StoryCapabilityContext,
-  _context: ModuleActionContext,
-  task: (tokenizer: MaybeStoryTokenizer) => Promise<T>,
-): Promise<T> {
-  let lease: { value: MaybeStoryTokenizer; release(): Promise<void> };
-  try {
-    lease = await capabilityContext.acquireCapability<MaybeStoryTokenizer>('nlp.tokenizer');
-  } catch {
-    throw Object.assign(new Error('Suggested tags require the optional NLP tokenizer. Enable the NLP module and retry.'), {
-      code: 'feature_unavailable',
-    });
-  }
-  try {
-    return await task(lease.value);
-  } finally {
-    await lease.release();
-  }
 }
 
 function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
@@ -1353,29 +1318,29 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
   const compute = 'compute' as const;
   const zukan = createZukanHandlers({ sourceEntityRevision, prepareEntityUpdate });
   return [
-    action('story.changes.propose', propose, passThrough, proposeNarrativeChangeSetAction),
-    action('story.snapshot.materialize', read, objectSchema, async (_input, context) => {
+    defineStoryAction('story.changes.propose', propose, passThrough, proposeNarrativeChangeSetAction),
+    defineStoryAction('story.snapshot.materialize', read, objectSchema, async (_input, context) => {
       const snapshot = await readStorySnapshot(context.reader);
       return { entities: snapshot.entities.size, links: snapshot.links.length };
     }),
-    action('story.entities.list', read, fieldSchema([], ['type', 'tag']), async (input, context) => {
+    defineStoryAction('story.entities.list', read, fieldSchema([], ['type', 'tag']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       return [...story.entities.values()]
         .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(String(input.tag))))
         .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja'))
         .map(entity => entityWithRevision(entity, story));
     }),
-    action('story.entities.collection-revision', read, objectSchema, async (_input, context) => {
+    defineStoryAction('story.entities.collection-revision', read, objectSchema, async (_input, context) => {
       const story = await readStorySnapshot(context.reader);
       return { revision: entityCollectionRevision(story.entities.values()) };
     }),
-    action('story.entities.get', read, fieldSchema(['id'], ['id']), async (input, context) => {
+    defineStoryAction('story.entities.get', read, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const entity = story.entities.get(String(input.id));
       return entity ? entityWithRevision(entity, story) : null;
     }),
-    action('story.entities.create', propose, fieldSchema(['type']), createEntityAction),
-    action('story.entities.update', propose, fieldSchema(['id', 'patch']), async (input, context) => {
+    defineStoryAction('story.entities.create', propose, fieldSchema(['type']), createEntityAction),
+    defineStoryAction('story.entities.update', propose, fieldSchema(['id', 'patch']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const patch = parseRecord(input.patch, 'patch');
       const current = story.entities.get(stringValue(input.id, 'id'));
@@ -1396,7 +1361,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       await context.propose([operation]);
       return { ...update.entity, raw: update.raw, revision: sourceEntityRevision({ ...update.entity, raw: update.raw }) };
     }),
-    action('story.scene.metadata.update', propose, fieldSchema(['sceneId', 'patch']), async (input, context) => {
+    defineStoryAction('story.scene.metadata.update', propose, fieldSchema(['sceneId', 'patch']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
       if (scene?.type !== 'scene') throw new TypeError('Scene not found');
@@ -1417,26 +1382,26 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       await context.propose([operation]);
       return { ...scene, raw: update.raw, revision: sourceEntityRevision({ ...scene, raw: update.raw }) };
     }),
-    action(
+    defineStoryAction(
       'story.entities.backlinks',
       read,
       fieldSchema(['id'], ['id']),
       async (input, context) => getBacklinks({ ...(await readStorySnapshot(context.reader)), toId: stringValue(input.id, 'id') }).data,
     ),
-    action(
+    defineStoryAction(
       'story.entities.appearances',
       read,
       fieldSchema(['id'], ['id']),
       async (input, context) =>
         getEntityAppearances({ ...(await readStorySnapshot(context.reader)), entityId: stringValue(input.id, 'id') }).data,
     ),
-    action('story.entities.voice-patterns', read, fieldSchema(['id'], ['id']), async (input, context) => {
+    defineStoryAction('story.entities.voice-patterns', read, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const entity = story.entities.get(stringValue(input.id, 'id'));
       if (!entity) return null;
       return buildVoicePatterns(entity);
     }),
-    action('story.entities.freshness', read, fieldSchema(['id'], ['id']), async (input, context) => {
+    defineStoryAction('story.entities.freshness', read, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const id = stringValue(input.id, 'id');
       const entity = story.entities.get(id);
@@ -1471,26 +1436,36 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
             : null,
       };
     }),
-    action('story.entities.suggested-tags', compute, fieldSchema(['id'], ['id']), async (input, context) => {
+    defineStoryAction('story.entities.suggested-tags', compute, fieldSchema(['id'], ['id']), async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const entity = story.entities.get(stringValue(input.id, 'id'));
       if (!entity) throw new TypeError(`Entity not found: ${String(input.id)}`);
       const config = await context.reader.read('meta/tags.yaml');
       const tagsConfig = config ? (YAML.parse(config.content) as ObjectValue) : { categories: {} };
-      return withTokenizer(moduleContext, context, async tokenizer =>
-        suggestedTagData({
-          entity,
-          entities: story.entities,
-          tagsConfig: isRecord(tagsConfig) ? tagsConfig : { categories: {} },
-          tokenize: async text => (await tokenizer.analyze(text, context.reader.snapshot, context.signal)).tokens,
-        }),
+      return withModuleCapability(
+        moduleContext,
+        'nlp.tokenizer',
+        context.signal,
+        async (tokenizer: MaybeStoryTokenizer) =>
+          suggestedTagData({
+            entity,
+            entities: story.entities,
+            tagsConfig: isRecord(tagsConfig) ? tagsConfig : { categories: {} },
+            tokenize: async text => (await tokenizer.analyze(text, context.reader.snapshot, context.signal)).tokens,
+          }),
+        {
+          onAcquireError: () =>
+            Object.assign(new Error('Suggested tags require the optional NLP tokenizer. Enable the NLP module and retry.'), {
+              code: 'feature_unavailable',
+            }),
+        },
       );
     }),
-    action('story.tags.list', read, objectSchema, async (_input, context) => {
+    defineStoryAction('story.tags.list', read, objectSchema, async (_input, context) => {
       const story = await readStorySnapshot(context.reader);
       return [...new Set([...story.entities.values()].flatMap(entity => entity.tags ?? []))].sort((a, b) => a.localeCompare(b));
     }),
-    action('story.scene.context', read, fieldSchema(['sceneId'], ['sceneId']), async (input, context) => {
+    defineStoryAction('story.scene.context', read, fieldSchema(['sceneId'], ['sceneId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
       const result = buildSceneContext({ ...story, sceneId: stringValue(input.sceneId, 'sceneId') }).data;
@@ -1505,17 +1480,17 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         manuscriptFileRevision: manuscript ? (story.revisions.get(manuscript.filePath) ?? null) : null,
       };
     }),
-    action('story.volumes.tree', read, objectSchema, async (_input, context) => {
+    defineStoryAction('story.volumes.tree', read, objectSchema, async (_input, context) => {
       const tree = getVolumeTree(await readStorySnapshot(context.reader)).data;
       return { tree, revision: contentRevision(tree) };
     }),
-    action(
+    defineStoryAction(
       'story.threads.overview',
       read,
       objectSchema,
       async (_input, context) => getThreadsOverview(await readStorySnapshot(context.reader)).data,
     ),
-    action(
+    defineStoryAction(
       'story.threads.status',
       read,
       fieldSchema([], ['at', 'threadId']),
@@ -1528,7 +1503,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
           })
         ).data,
     ),
-    action('story.threads.lifecycle', read, fieldSchema([], ['threadId']), async (input, context) => {
+    defineStoryAction('story.threads.lifecycle', read, fieldSchema([], ['threadId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       const scenes = collectSceneTextInputs(story).data;
       const lifecycle = await analyzeThreadLifecycles({ ...story, scenes });
@@ -1538,7 +1513,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         warnings: lifecycle.data.warnings.filter(item => !ids || ids.has(item.threadId)),
       };
     }),
-    action('story.graph.query', read, objectSchema, async (input, context) => {
+    defineStoryAction('story.graph.query', read, objectSchema, async (input, context) => {
       if (input.types !== undefined && (!Array.isArray(input.types) || !input.types.every(type => typeof type === 'string')))
         throw new TypeError('types must be a string array');
       const types = input.types as StoryEntityType[] | undefined;
@@ -1552,7 +1527,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const nodeIds = new Set(nodes.map(node => node.id));
       return { nodes, edges: graph.edges.filter(edge => nodeIds.has(edge.from) && nodeIds.has(edge.to)) };
     }),
-    action('story.cooccurrence', read, objectSchema, async (input, context) => {
+    defineStoryAction('story.cooccurrence', read, objectSchema, async (input, context) => {
       if (
         input.sceneIds !== undefined &&
         (!Array.isArray(input.sceneIds) ||
@@ -1564,28 +1539,28 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const story = await readStorySnapshot(context.reader);
       return buildStoryCooccurrence({ ...story, sceneIds: input.sceneIds as string[] | undefined });
     }),
-    action(
+    defineStoryAction(
       'story.map.query',
       read,
       objectSchema,
       async (_input, context) => buildLocationMap(await readStorySnapshot(context.reader)).data,
     ),
-    action('story.timeline.query', read, fieldSchema([], ['sceneId']), async (input, context) => {
+    defineStoryAction('story.timeline.query', read, fieldSchema([], ['sceneId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       const entries = buildSceneTimelineEntries({ snapshot: context.reader.snapshot, scenes: timelineInputs(story) }).data;
       return typeof input.sceneId === 'string' ? entries.filter(entry => entry.sceneId === input.sceneId) : entries;
     }),
-    action('story.world-state.temporal', read, fieldSchema(['sceneId'], ['sceneId']), async (input, context) =>
+    defineStoryAction('story.world-state.temporal', read, fieldSchema(['sceneId'], ['sceneId']), async (input, context) =>
       temporalScene(await readStorySnapshot(context.reader), stringValue(input.sceneId, 'sceneId')),
     ),
-    action('story.knowledge.links', read, fieldSchema([], ['sceneId']), async (input, context) => {
+    defineStoryAction('story.knowledge.links', read, fieldSchema([], ['sceneId']), async (input, context) => {
       if (!context.reader.knowledge) {
         throw Object.assign(new Error('Knowledge links are unavailable for this snapshot'), { code: 'snapshot_unavailable' });
       }
       const story = await readStorySnapshot(context.reader, { includeManuscripts: false });
       return nativeKnowledge(context.reader, story, input.sceneId as string | undefined);
     }),
-    action(
+    defineStoryAction(
       'story.context.package',
       read,
       fieldSchema(['sceneId', 'scope'], ['sceneId', 'scope', 'characterId']),
@@ -1594,11 +1569,11 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       },
     ),
 
-    action('story.narrative.review', read, fieldSchema([], ['sceneId']), async (input, context) => {
+    defineStoryAction('story.narrative.review', read, fieldSchema([], ['sceneId']), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       return reviewFindings(context, story, input.sceneId as string | undefined);
     }),
-    action(
+    defineStoryAction(
       'story.narrative.disposition',
       propose,
       fieldSchema(['id', 'status', 'reason'], ['id', 'status', 'reason', 'sceneId']),
@@ -1625,55 +1600,66 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         return decision;
       },
     ),
-    action('story.scenario.compare', read, fieldSchema(['sceneId', 'alternatives'], ['sceneId']), compareScenarioAction),
-    action('story.scenario.list', read, objectSchema, listScenariosAction),
-    action(
+    defineStoryAction('story.scenario.compare', read, fieldSchema(['sceneId', 'alternatives'], ['sceneId']), compareScenarioAction),
+    defineStoryAction('story.scenario.list', read, objectSchema, listScenariosAction),
+    defineStoryAction(
       'story.scenario.save',
       propose,
       fieldSchema(['sceneId', 'alternatives', 'label', 'sourceFingerprint'], ['sceneId', 'label', 'sourceFingerprint', 'id']),
       saveScenarioAction,
     ),
-    action(
+    defineStoryAction(
       'story.scenario.adopt',
       propose,
       fieldSchema(['id', 'alternativeIndex', 'sourceFingerprint'], ['id', 'sourceFingerprint']),
       adoptScenarioAction,
     ),
-    action(
+    defineStoryAction(
       'story.world-state.at-scene',
       read,
       fieldSchema(['sceneId'], ['sceneId']),
       async (input, context) =>
         getWorldStateAtScene({ ...(await readStorySnapshot(context.reader)), sceneId: stringValue(input.sceneId, 'sceneId') }).data,
     ),
-    action(
+    defineStoryAction(
       'story.world-state.history',
       read,
       fieldSchema(['entityId'], ['entityId']),
       async (input, context) =>
         getEntityStateHistory({ ...(await readStorySnapshot(context.reader)), entityId: stringValue(input.entityId, 'entityId') }).data,
     ),
-    action('story.world-state.workbench', read, fieldSchema([], ['sceneId']), worldStateWorkbenchAction),
-    action('story.state-proposals.list', read, fieldSchema([], ['sceneId', 'status']), listStateProposalsAction),
-    action('story.state-proposals.create', propose, fieldSchema(['sceneId', 'event'], ['sceneId', 'id']), createStateProposalAction),
-    action('story.state-proposals.update', propose, fieldSchema(['id', 'event'], ['id']), updateStateProposalAction),
-    action('story.state-proposals.approve', propose, fieldSchema(['id'], ['id']), approveStateProposalAction, true),
-    action('story.state-proposals.reject', propose, fieldSchema(['id'], ['id']), rejectStateProposalAction, true),
-    action('story.state-proposals.stale', propose, fieldSchema(['sceneId'], ['sceneId']), markStaleStateProposalsAction),
-    action('story.zukan-suggestions.list', read, fieldSchema([], ['entityId', 'status']), zukan.list),
-    action('story.zukan-suggestions.create', propose, zukanCreateSchema(), zukan.create),
-    action(
+    defineStoryAction('story.world-state.workbench', read, fieldSchema([], ['sceneId']), worldStateWorkbenchAction),
+    defineStoryAction('story.state-proposals.list', read, fieldSchema([], ['sceneId', 'status']), listStateProposalsAction),
+    defineStoryAction(
+      'story.state-proposals.create',
+      propose,
+      fieldSchema(['sceneId', 'event'], ['sceneId', 'id']),
+      createStateProposalAction,
+    ),
+    defineStoryAction('story.state-proposals.update', propose, fieldSchema(['id', 'event'], ['id']), updateStateProposalAction),
+    defineStoryAction('story.state-proposals.approve', propose, fieldSchema(['id'], ['id']), approveStateProposalAction, true),
+    defineStoryAction('story.state-proposals.reject', propose, fieldSchema(['id'], ['id']), rejectStateProposalAction, true),
+    defineStoryAction('story.state-proposals.stale', propose, fieldSchema(['sceneId'], ['sceneId']), markStaleStateProposalsAction),
+    defineStoryAction('story.zukan-suggestions.list', read, fieldSchema([], ['entityId', 'status']), zukan.list),
+    defineStoryAction('story.zukan-suggestions.create', propose, zukanCreateSchema(), zukan.create),
+    defineStoryAction(
       'story.zukan-suggestions.approve',
       propose,
       fieldSchema(['id'], ['id', 'entityRevision', 'entity_revision', 'operationId', 'operation_id']),
       zukan.approve,
       true,
     ),
-    action('story.zukan-suggestions.reject', propose, fieldSchema(['id'], ['id', 'operationId', 'operation_id']), zukan.reject, true),
-    action('story.reader-model.build', compute, fieldSchema(['chapterId'], ['chapterId']), buildReaderModel),
-    action('story.series.list', read, objectSchema, seriesList),
-    action('story.series.get', read, fieldSchema(['id'], ['id']), seriesGet),
-    action(
+    defineStoryAction(
+      'story.zukan-suggestions.reject',
+      propose,
+      fieldSchema(['id'], ['id', 'operationId', 'operation_id']),
+      zukan.reject,
+      true,
+    ),
+    defineStoryAction('story.reader-model.build', compute, fieldSchema(['chapterId'], ['chapterId']), buildReaderModel),
+    defineStoryAction('story.series.list', read, objectSchema, seriesList),
+    defineStoryAction('story.series.get', read, fieldSchema(['id'], ['id']), seriesGet),
+    defineStoryAction(
       'story.series.create',
       propose,
       fieldSchema(
@@ -1682,32 +1668,32 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       ),
       seriesCreate,
     ),
-    action(
+    defineStoryAction(
       'story.series.update',
       propose,
       fieldSchema(['id', 'patch'], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
       seriesUpdate,
     ),
-    action(
+    defineStoryAction(
       'story.series.delete',
       propose,
       fieldSchema(['id'], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
       seriesDelete,
     ),
-    action('story.series.binding.get', read, objectSchema, seriesBindingGet),
-    action(
+    defineStoryAction('story.series.binding.get', read, objectSchema, seriesBindingGet),
+    defineStoryAction(
       'story.series.binding.update',
       propose,
       fieldSchema(['seriesId'], ['base_revision', 'baseRevision', 'operation_id', 'operationId', 'bibleRev', 'coverLabel']),
       seriesBindingUpdate,
     ),
-    action(
+    defineStoryAction(
       'story.series.binding.delete',
       propose,
       fieldSchema([], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
       seriesBindingDelete,
     ),
-    action('story.series.overlay', read, objectSchema, seriesOverlay),
+    defineStoryAction('story.series.overlay', read, objectSchema, seriesOverlay),
   ];
 }
 

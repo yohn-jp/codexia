@@ -8,7 +8,6 @@ import type {
   ModuleContext,
   ProposalEvidence,
   SnapshotId,
-  ValueSchema,
 } from '@codexia/contracts';
 import { assertProjectPath, snapshotScopeRevision } from '@codexia/contracts';
 import {
@@ -21,6 +20,7 @@ import {
   type NlpTokenizerCapability,
   readCanonicalSnapshotEntities,
 } from '@codexia/module-nlp';
+import { defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import type { StoryEntity } from '@codexia/module-story';
 import { readStorySnapshot } from '@codexia/module-story';
 import {
@@ -69,24 +69,8 @@ interface TaskState {
 function codeError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
-function record(value: unknown, label = 'input'): ObjectValue {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
-  return value as ObjectValue;
-}
 function parseEmpty(value: unknown): ObjectValue {
-  return record(value);
-}
-function parseObjectOutput(value: unknown): unknown {
-  return record(value, 'action output');
-}
-const outputSchema: ValueSchema = { parse: parseObjectOutput };
-function action(
-  id: string,
-  effect: ModuleAction['effect'],
-  parse: (value: unknown) => unknown,
-  invoke: ModuleAction['invoke'],
-): ModuleAction {
-  return { id, effect, inputSchema: { parse }, outputSchema, invoke };
+  return parseRecord(value);
 }
 function parseSearch(value: unknown): {
   query: string;
@@ -96,7 +80,7 @@ function parseSearch(value: unknown): {
   rerank?: boolean;
   taskId?: string;
 } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (typeof input.query !== 'string' || input.query.length > MAX_QUERY_LENGTH)
     throw new TypeError(`query must be at most ${MAX_QUERY_LENGTH} characters`);
   const mode = input.mode ?? 'scene';
@@ -118,11 +102,11 @@ function parseSearch(value: unknown): {
   };
 }
 function parseTaskInput(value: unknown): { taskId: string } {
-  const input = record(value);
+  const input = parseRecord(value);
   return { taskId: safeTaskId(input.taskId) };
 }
 function parseRebuildInput(value: unknown): { taskId: string } {
-  const input = record(value);
+  const input = parseRecord(value);
   return { taskId: input.taskId === undefined ? randomUUID() : safeTaskId(input.taskId) };
 }
 function safeTaskId(value: unknown): string {
@@ -131,14 +115,14 @@ function safeTaskId(value: unknown): string {
   return value;
 }
 function parseClusters(value: unknown): { candidates?: CandidateTerm[]; useEmbedding: boolean; taskId?: string } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (input.useEmbedding !== undefined && typeof input.useEmbedding !== 'boolean') throw new TypeError('useEmbedding must be a boolean');
   let candidates: CandidateTerm[] | undefined;
   if (input.candidates !== undefined) {
     if (!Array.isArray(input.candidates) || input.candidates.length > MAX_CANDIDATES)
       throw new TypeError(`candidates must contain at most ${MAX_CANDIDATES} entries`);
     candidates = input.candidates.map((item, index) => {
-      const candidate = record(item, `candidates[${index}]`);
+      const candidate = parseRecord(item, `candidates[${index}]`);
       if (
         typeof candidate.term !== 'string' ||
         !candidate.term.trim() ||
@@ -166,13 +150,13 @@ function parseClusters(value: unknown): { candidates?: CandidateTerm[]; useEmbed
   };
 }
 function parseDismissal(value: unknown): { candidateId: string } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (typeof input.candidateId !== 'string' || !input.candidateId.trim() || input.candidateId.length > 1024)
     throw new TypeError('candidateId must be a non-empty string of at most 1024 characters');
   return { candidateId: input.candidateId.trim() };
 }
 function parseSettingsUpdate(value: unknown): { rerankerEnabled: boolean } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (typeof input.rerankerEnabled !== 'boolean') throw new TypeError('rerankerEnabled must be a boolean');
   return { rerankerEnabled: input.rerankerEnabled };
 }
@@ -225,20 +209,6 @@ async function withCapability<T>(moduleContext: ModuleContext, fn: (capability: 
     await lease.release();
   }
 }
-async function withTokenizer<T>(
-  moduleContext: ModuleContext,
-  signal: AbortSignal,
-  fn: (capability: NlpTokenizerCapability) => Promise<T>,
-): Promise<T> {
-  if (signal.aborted) throw signal.reason ?? codeError('job_cancelled', 'Semantic action was cancelled');
-  const lease = await moduleContext.acquireCapability<NlpTokenizerCapability>(NLP_TOKENIZER_CAPABILITY);
-  try {
-    return await fn(lease.value);
-  } finally {
-    await lease.release();
-  }
-}
-
 function getKnownTerms(entities: readonly { name?: string; aliases?: string[] }[]): Set<string> {
   const terms = new Set<string>();
   for (const entity of entities) {
@@ -376,7 +346,7 @@ async function readSettings(context: ModuleActionContext): Promise<{ settings: S
   } catch {
     throw new TypeError('Semantic settings are invalid JSON');
   }
-  const settings = record(value, 'semantic settings');
+  const settings = parseRecord(value, 'semantic settings');
   if (settings.schemaVersion !== 1 || typeof settings.rerankerEnabled !== 'boolean')
     throw new TypeError('Semantic settings have an unsupported schema');
   return { settings: { schemaVersion: 1, rerankerEnabled: settings.rerankerEnabled }, revision: file.revision };
@@ -407,7 +377,7 @@ function parseDismissals(content: string): Set<string> {
   for (const line of content.split('\n')) {
     if (!line.trim()) continue;
     try {
-      const value = record(JSON.parse(line), 'dismissal record');
+      const value = parseRecord(JSON.parse(line), 'dismissal record');
       if (
         typeof value.candidateId === 'string' &&
         value.candidateId.trim() &&
@@ -471,7 +441,7 @@ async function rebuildCandidates(
 export function createSemanticActions(moduleContext: ModuleContext): ModuleAction[] {
   const tasks = createTaskRegistry();
   const actions: ModuleAction[] = [
-    action('semantic.index.rebuild', 'compute', parseRebuildInput, async (raw, context) => {
+    defineModuleAction('semantic.index.rebuild', 'compute', parseRebuildInput, async (raw, context) => {
       const { taskId } = raw as { taskId: string };
       const task = tasks.begin(context, taskId, 'reading_snapshot');
       try {
@@ -487,7 +457,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         task.finish();
       }
     }),
-    action('semantic.index.status', 'read', parseEmpty, async (_raw, context) => {
+    defineModuleAction('semantic.index.status', 'read', parseEmpty, async (_raw, context) => {
       const status = await withCapability(moduleContext, embedding => embedding.status(context.reader.snapshot, context.signal));
       return {
         ok: true,
@@ -506,7 +476,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         },
       } as ActionResult;
     }),
-    action('semantic.search', 'compute', parseSearch, async (raw, context) => {
+    defineModuleAction('semantic.search', 'compute', parseSearch, async (raw, context) => {
       const input = raw as ReturnType<typeof parseSearch>;
       const taskId = input.taskId ?? randomUUID();
       const task = tasks.begin(context, taskId, 'reading_snapshot');
@@ -550,16 +520,21 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         task.update(input.mode === 'expression' ? 'ordering_expressions' : 'ranking_results');
         let results: SemanticSearchHit[];
         if (input.mode === 'expression') {
-          const ordered = await withTokenizer(moduleContext, task.signal, async tokenizer => {
-            const described: SemanticPassageHit[] = [];
-            const other: SemanticPassageHit[] = [];
-            for (const hit of nearest) {
-              if (task.signal.aborted) throw task.signal.reason ?? codeError('job_cancelled', 'Expression search was cancelled');
-              const analysis = await tokenizer.analyze(hit.text, context.reader.snapshot, task.signal);
-              (analysis.tokens.some(token => isVerb(token) || isAdjective(token) || isAdverb(token)) ? described : other).push(hit);
-            }
-            return [...described, ...other];
-          });
+          const ordered = await withModuleCapability(
+            moduleContext,
+            NLP_TOKENIZER_CAPABILITY,
+            task.signal,
+            async (tokenizer: NlpTokenizerCapability) => {
+              const described: SemanticPassageHit[] = [];
+              const other: SemanticPassageHit[] = [];
+              for (const hit of nearest) {
+                if (task.signal.aborted) throw task.signal.reason ?? codeError('job_cancelled', 'Expression search was cancelled');
+                const analysis = await tokenizer.analyze(hit.text, context.reader.snapshot, task.signal);
+                (analysis.tokens.some(token => isVerb(token) || isAdjective(token) || isAdverb(token)) ? described : other).push(hit);
+              }
+              return [...described, ...other];
+            },
+          );
           results = ordered.slice(0, input.limit).map((hit, index) => {
             const scores = scoreBreakdown(null, index + 1, undefined, hit.score);
             return {
@@ -611,11 +586,11 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         task.finish();
       }
     }),
-    action(
+    defineModuleAction(
       'semantic.expressions.search',
       'compute',
       value => {
-        const input = parseSearch({ ...record(value), mode: 'expression' });
+        const input = parseSearch({ ...parseRecord(value), mode: 'expression' });
         return input;
       },
       async (raw, context) => {
@@ -625,7 +600,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         return search.invoke(input, context);
       },
     ),
-    action('semantic.terms.clusters', 'compute', parseClusters, async (raw, context) => {
+    defineModuleAction('semantic.terms.clusters', 'compute', parseClusters, async (raw, context) => {
       const input = raw as ReturnType<typeof parseClusters>;
       const task = input.taskId ? tasks.begin(context, input.taskId, 'discovering_candidates') : undefined;
       try {
@@ -633,7 +608,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         if (!candidates) {
           const result = await context.invoke('nlp.discoverCandidates', {}, task?.signal ?? context.signal);
           if (!result.ok) throw codeError(result.error.code, result.error.message);
-          const data = record(result.data, 'nlp.discoverCandidates result');
+          const data = parseRecord(result.data, 'nlp.discoverCandidates result');
           if (!Array.isArray(data.candidates)) throw new TypeError('NLP candidate action returned an invalid candidate list');
           candidates = data.candidates as CandidateTerm[];
         }
@@ -662,11 +637,11 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         task?.finish();
       }
     }),
-    action(
+    defineModuleAction(
       'semantic.contradictions.rebuild',
       'compute',
       value => {
-        const input = record(value);
+        const input = parseRecord(value);
         return { ...(input.taskId === undefined ? {} : { taskId: safeTaskId(input.taskId) }) };
       },
       async (raw, context) => {
@@ -687,7 +662,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         }
       },
     ),
-    action('semantic.contradictions.dismiss', 'propose', parseDismissal, async (raw, context) => {
+    defineModuleAction('semantic.contradictions.dismiss', 'propose', parseDismissal, async (raw, context) => {
       const { candidateId } = raw as { candidateId: string };
       const current = await rebuildCandidates(moduleContext, context, context.signal);
       const candidate = current.candidates.find(item => item.id === candidateId);
@@ -733,7 +708,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       const proposal = await context.propose([dismissal], [evidence], undefined, context.signal);
       return { ok: true, snapshot: context.reader.snapshot, data: { candidateId, dismissed: true, proposal } } as ActionResult;
     }),
-    action('semantic.settings.read', 'read', parseEmpty, async (_raw, context) => {
+    defineModuleAction('semantic.settings.read', 'read', parseEmpty, async (_raw, context) => {
       const { settings } = await readSettings(context);
       return {
         ok: true,
@@ -753,7 +728,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         },
       } as ActionResult;
     }),
-    action('semantic.settings.update', 'propose', parseSettingsUpdate, async (raw, context) => {
+    defineModuleAction('semantic.settings.update', 'propose', parseSettingsUpdate, async (raw, context) => {
       const input = raw as { rerankerEnabled: boolean };
       const { revision } = await readSettings(context);
       const settings: SemanticSettings = { schemaVersion: 1, rerankerEnabled: input.rerankerEnabled };
@@ -775,13 +750,13 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       );
       return { ok: true, snapshot: context.reader.snapshot, data: { settings, proposal } } as ActionResult;
     }),
-    action(
+    defineModuleAction(
       'semantic.task.status',
       'read',
       parseEmpty,
       async (_raw, context) => ({ ok: true, snapshot: context.reader.snapshot, data: { activeTasks: tasks.list() } }) as ActionResult,
     ),
-    action('semantic.task.cancel', 'compute', parseTaskInput, async (raw, context) => {
+    defineModuleAction('semantic.task.cancel', 'compute', parseTaskInput, async (raw, context) => {
       const { taskId } = raw as { taskId: string };
       return { ok: true, snapshot: context.reader.snapshot, data: { taskId, cancelled: tasks.cancel(taskId) } } as ActionResult;
     }),

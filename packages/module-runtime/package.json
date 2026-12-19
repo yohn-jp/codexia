@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./module-actions": {
+      "types": "./dist/module-actions.d.ts",
+      "import": "./dist/module-actions.js"
     }
   },
   "scripts": {
@@ -19,7 +23,5 @@
   "dependencies": {
     "@codexia/contracts": "workspace:*"
   },
-  "files": [
-    "dist"
-  ]
+  "files": ["dist"]
 }

@@ -8,6 +8,7 @@ import type {
   SnapshotReader,
   ValueSchema,
 } from '@codexia/contracts';
+import { parseRecord } from '@codexia/module-runtime/module-actions';
 
 export type ObjectValue = Record<string, unknown>;
 
@@ -48,11 +49,6 @@ export function invalidNewRelationKind(
     if (!target || !relationDirectionAllowed(from, target, kind)) return kind;
   }
   return null;
-}
-
-export function parseRecord(value: unknown, label = 'input'): ObjectValue {
-  if (!isRecord(value)) throw new TypeError(`${label} must be an object`);
-  return value;
 }
 
 export function recordSchema<T extends ObjectValue = ObjectValue>(parse: (value: ObjectValue) => T = value => value as T): ValueSchema<T> {
