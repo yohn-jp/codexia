@@ -894,7 +894,7 @@ export function createCloudflareSession({
       if (live) throw fail('TOKEN_EXISTS', `同名の未失効トークンが既にあります（${name}）。無断で失効せず停止します`);
 
       const expiresOn = new Date(Math.floor((now.getTime() + ttlMs) / 1000) * 1000);
-      const expiresIso = expiresOn.toISOString();
+      const expiresIso = expiresOn.toISOString().replace(/\.000Z$/, 'Z');
       const approved = await ask({
         id: `cf-token:${role}`,
         title: 'Cloudflare 一時 Account API Token を発行',
