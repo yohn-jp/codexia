@@ -15,7 +15,7 @@ export const fieldStyle = recipe({
     control: {
       text: { inlineSize: '100%', minBlockSize: '2.75rem', paddingBlock: '0.55rem', paddingInline: '0.7rem', borderRadius: '0.35rem' },
       textarea: { inlineSize: '100%', padding: '0.9rem', borderRadius: '0.35rem' },
-      select: { minBlockSize: '2.75rem', paddingBlock: '0.45rem', paddingInline: '0.65rem', borderRadius: '0.35rem' },
+      select: { minBlockSize: '2.75rem', paddingBlock: '0.45rem', paddingInline: '0.65rem', borderRadius: '0.35rem', fontSize: '0.875rem' },
       check: {
         inlineSize: '1.1rem',
         minInlineSize: '1.1rem',

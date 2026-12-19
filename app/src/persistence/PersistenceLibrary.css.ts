@@ -37,19 +37,13 @@ export const heading = style({ margin: '0 0 10px', font: `500 15px/1.5 ${themeVa
 
 export const form = style({ display: 'grid', gap: '0.45rem', marginBlockStart: '12px' });
 
-export const summary = style({ minBlockSize: '36px', color: themeVars.muted, fontSize: '11px' });
+export const summary = style({ minBlockSize: '36px', color: themeVars.muted, fontSize: '12px' });
 
-export const select = style({
-  width: '100%',
-  minWidth: '0',
-  minHeight: '2.75rem',
-  padding: '0.4rem',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '0.35rem',
-  color: themeVars.ink,
-  background: themeVars.paper,
-  font: 'inherit',
-});
+/** Label of a sidebar field: the caption size shared with the outline search label. */
+export const label = style({ display: 'block', color: themeVars.muted, fontSize: '12px', fontWeight: '600' });
+
+/** Width of the sidebar's select; the control itself is the canonical Field select. */
+export const select = style({ inlineSize: '100%' });
 
 export const breadcrumb = style({
   display: 'flex',
@@ -57,12 +51,12 @@ export const breadcrumb = style({
   gap: '3px',
   marginBlock: '8px',
   color: themeVars.muted,
-  fontSize: '11px',
+  fontSize: '12px',
 });
 
-export const breadcrumbAction = style({ fontSize: '11px' });
+export const breadcrumbAction = style({ fontSize: '12px' });
 export const searchHint = style({ marginBlock: '8px', color: themeVars.muted, fontSize: '13px', lineHeight: '1.6' });
-export const searchLabel = style({ display: 'block', marginBlockStart: '10px', color: themeVars.muted, fontSize: '11px' });
+export const searchLabel = style({ display: 'block', marginBlockStart: '10px', color: themeVars.muted, fontSize: '12px' });
 
 /** Outline search field: a full-width text field, taller than the other fields of the outline. */
 export const searchInput = style({

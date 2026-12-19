@@ -47,11 +47,11 @@ export const actionButton = style({
   minBlockSize: '32px',
   paddingBlock: '0.35rem',
   paddingInline: '9px',
-  border: '1px solid transparent',
+  border: `1px solid ${themeVars.folioEdge}`,
   borderRadius: '3px',
-  color: themeVars.muted,
+  color: themeVars.ink,
   background: 'transparent',
-  fontSize: '11px',
+  fontSize: '12px',
   selectors: {
     '&:hover:not(:disabled)': { color: themeVars.ink, background: themeVars.surfaceHover },
   },
@@ -65,8 +65,10 @@ export const menuSummary = style({
   display: 'flex',
   alignItems: 'center',
   paddingInline: '8px',
-  color: themeVars.muted,
-  fontSize: '11px',
+  border: `1px solid ${themeVars.folioEdge}`,
+  borderRadius: '3px',
+  color: themeVars.ink,
+  fontSize: '12px',
   cursor: 'pointer',
 });
 
