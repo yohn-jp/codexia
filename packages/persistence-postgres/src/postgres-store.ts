@@ -3212,35 +3212,50 @@ export class PostgresPersistence implements Persistence {
 
   async transaction<T>(work: (transaction: PersistenceTransaction) => Promise<T>): Promise<T> {
     const client = await this.acquireClient();
-    // A server-side termination (idle-in-transaction timeout, admin kill) arrives as a client 'error'
-    // event while no query is active; without a listener it would crash the process.
-    let connectionError: Error | undefined;
-    const onClientError = (error: Error) => {
-      connectionError = error;
-    };
-    client.on('error', onClientError);
-    let discard = false;
     try {
-      await client.query('BEGIN');
-      const transaction = new PostgresTransaction(client, false);
-      const result = await work(transaction);
-      await transaction.finalizeProjectVersions();
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      // A failed ROLLBACK leaves the connection in an unknown state: destroy it instead of returning it to the pool.
-      await client.query('ROLLBACK').catch(() => {
-        discard = true;
+      return await runClientTransaction(client, async () => {
+        const transaction = new PostgresTransaction(client, false);
+        const result = await work(transaction);
+        await transaction.finalizeProjectVersions();
+        return result;
       });
-      return mapDatabaseError(connectionError ?? error);
-    } finally {
-      client.removeListener('error', onClientError);
-      client.release(discard || connectionError ? true : undefined);
+    } catch (error) {
+      return mapDatabaseError(error);
     }
   }
 
   async close(): Promise<void> {
     await this.pool.end();
+  }
+}
+
+/**
+ * Runs `work` inside BEGIN/COMMIT on a connected client and always releases it.
+ * A server-side termination (idle-in-transaction timeout, admin kill) arrives as a client 'error'
+ * event while no query is active; without a listener it would crash the process, so it is captured
+ * and thrown instead of the follow-on error. A failed ROLLBACK or connection error destroys the
+ * connection instead of returning it to the pool.
+ */
+export async function runClientTransaction<T>(client: PoolClient, work: () => Promise<T>): Promise<T> {
+  let connectionError: Error | undefined;
+  const onClientError = (error: Error) => {
+    connectionError = error;
+  };
+  client.on('error', onClientError);
+  let discard = false;
+  try {
+    await client.query('BEGIN');
+    const result = await work();
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {
+      discard = true;
+    });
+    throw connectionError ?? error;
+  } finally {
+    client.removeListener('error', onClientError);
+    client.release(discard || connectionError ? true : undefined);
   }
 }
 
