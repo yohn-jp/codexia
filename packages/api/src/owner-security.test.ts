@@ -222,7 +222,11 @@ async function createIsolatedAuthSchema(t: TestContext): Promise<Pool> {
 }
 
 test('withdrawing stored consent compares the owner, iOS client, scopes and exact version before revoking the grant', {
-  skip: authTestDatabase && process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1' ? false : 'requires a disposable auth database',
+  // CIでは接続先の設定漏れをskipで隠さず、本体のassertで失敗させる。
+  skip:
+    process.env.CI === 'true' || (authTestDatabase && process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1')
+      ? false
+      : 'requires a disposable auth database',
 }, async t => {
   const database = await createIsolatedAuthSchema(t);
   const { request, current, foreign, context, consentSelection } = await fixture(database);
@@ -286,7 +290,11 @@ test('withdrawing stored consent compares the owner, iOS client, scopes and exac
 });
 
 test('PostgreSQL preserves a concurrently updated consent with the same timestamp', {
-  skip: authTestDatabase && process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1' ? false : 'requires a disposable auth database',
+  // CIでは接続先の設定漏れをskipで隠さず、本体のassertで失敗させる。
+  skip:
+    process.env.CI === 'true' || (authTestDatabase && process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1')
+      ? false
+      : 'requires a disposable auth database',
 }, async t => {
   const scoped = await createIsolatedAuthSchema(t);
   const { request, context, consentSelection } = await fixture(scoped);

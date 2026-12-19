@@ -45,7 +45,7 @@ function cookieJar(): CookieJar {
     values,
     remember(response) {
       for (const line of response.headers.getSetCookie()) {
-        const pair = line.split(';', 1)[0]!;
+        const pair = line.split(';', 1)[0] ?? '';
         const separator = pair.indexOf('=');
         if (separator > 0) values.set(pair.slice(0, separator), pair.slice(separator + 1));
       }
@@ -91,7 +91,10 @@ test('auth persistence fixture rejects non-disposable database targets without c
 });
 
 test('auth persistence fixture preserves an existing codexia_auth schema', {
-  skip: !databaseUrl || !disposableDatabaseOptIn ? 'Set explicit disposable PostgreSQL test configuration' : false,
+  skip:
+    process.env.CI !== 'true' && (!databaseUrl || !disposableDatabaseOptIn)
+      ? 'Set explicit disposable PostgreSQL test configuration'
+      : false,
   timeout: 30_000,
 }, async () => {
   assert.ok(databaseUrl);
@@ -118,7 +121,7 @@ test('auth persistence fixture preserves an existing codexia_auth schema', {
 
 test('Better Auth PostgreSQL restart preserves opaque grants, session and refresh continuity', {
   skip:
-    !databaseUrl || !disposableDatabaseOptIn
+    process.env.CI !== 'true' && (!databaseUrl || !disposableDatabaseOptIn)
       ? 'Set CODEXIA_AUTH_TEST_DISPOSABLE=1 and CODEXIA_AUTH_TEST_DATABASE_URL for a disposable PostgreSQL database'
       : false,
   timeout: 120_000,
@@ -170,9 +173,10 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
         response.writeHead(400).end();
         return;
       }
-      states.set(state, { nonce, challenge });
+      const authorization = { nonce, challenge };
+      states.set(state, authorization);
       const code = `fixture-${states.size}`;
-      codes.set(code, states.get(state)!);
+      codes.set(code, authorization);
       const callback = new URL(redirectUri);
       callback.searchParams.set('code', code);
       callback.searchParams.set('state', state);
