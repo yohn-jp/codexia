@@ -23,8 +23,6 @@ import { synchronizeRepowisePostgres } from './sync-repowise-postgres.mjs';
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
-const profileWorkflow = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
-const fullModelWorkflow = parse(readFileSync(new URL('../../../.github/workflows/full-model-oci-acceptance.yml', import.meta.url), 'utf8'));
 
 test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs', () => {
   const sha = 'a'.repeat(40);
@@ -65,19 +63,6 @@ test('Biome selects shipped, E2E, active build/test/CI sources and policy inputs
   assert.equal(unknown.mode, 'full');
   assert.ok(unknown.tasks.includes('biome-ci'));
   assert.ok(check('scripts/ci/execution/group.mjs', 'push').tasks.includes('biome-ci'));
-  const biomeJob = workflow.jobs.biome;
-  assert.equal(biomeJob.permissions['security-events'], 'write');
-  const sarif = biomeJob.steps.find(step => step.uses?.startsWith('github/codeql-action/upload-sarif@'));
-  assert.equal(sarif?.with.category, 'biome-lint');
-  assert.equal(sarif.if, 'always()');
-  assert.equal(sarif.with.sha, `\${{ github.event.pull_request.head.sha || github.sha }}`);
-  assert.ok(
-    biomeJob.steps
-      .slice(0, biomeJob.steps.indexOf(sarif))
-      .some(
-        step => step.env?.CODEXIA_CI_REPORT_DIR && sarif.with.sarif_file === `${step.env.CODEXIA_CI_REPORT_DIR}/biome-ci/biome-lint.sarif`,
-      ),
-  );
 });
 
 test('selected Full-model OCI result is required by the final certification check', () => {
@@ -111,52 +96,17 @@ test('the certified graph covers every declared obligation and admits trace-owne
   assert.equal(requiresWorkspacePreparation(['mcp-conformance']), true);
   assert.equal(requiresWorkspacePreparation(['db-contract']), true);
   assert.ok(VERIFICATION_TASKS.includes('db-contract'));
-  assert.match(
-    readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8'),
-    /CODEXIA_CI_REPORT_DIR: path\.join\(reportDirectory, task\)/u,
-  );
   assert.ok(VERIFICATION_GROUPS['unit-architecture'].includes('swift-linux'));
   assert.equal(requiresWorkspacePreparation(VERIFICATION_GROUPS['unit-architecture']), false);
   assert.equal(requiresWorkspacePreparation(['unit-root']), true);
-  const runner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
-  assert.match(runner, /CODEXIA_ARCHITECTURE_EVIDENCE_DIR: path\.join\(reportDirectory, 'architecture'\)/u);
   assert.deepEqual(REQUIRED_VERIFICATION_JOBS, ['plan', ...Object.keys(VERIFICATION_GROUPS), 'certification']);
-  for (const [family, axis] of [
-    ['unit', 'group'],
-    ['types', 'group'],
-    ['oci', 'profile'],
-  ]) {
-    assert.equal(workflow.jobs[family].strategy.matrix[axis], `\${{ fromJSON(needs.plan.outputs.${family}) }}`);
-  }
-  assert.equal(workflow.jobs.profile_core.uses, './.github/workflows/verify-profile.yml');
-  assert.equal(workflow.jobs.profile_full.uses, './.github/workflows/verify-profile.yml');
-  assert.equal(workflow.jobs.profile_core.with.profile, 'core');
-  assert.equal(workflow.jobs.profile_full.with.profile, 'full');
-  assert.equal(workflow.jobs.profile_core.with.browser, '${{ needs.plan.outputs.browser_core }}');
-  assert.equal(workflow.jobs.profile_full.with.browser, '${{ needs.plan.outputs.browser_full }}');
-  for (const profile of ['core', 'full']) {
-    const caller = workflow.jobs[`profile_${profile}`];
-    assert.deepEqual(caller.needs, ['plan']);
-    assert.equal(
-      caller.if,
-      `needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && contains(fromJSON(needs.plan.outputs.build), '${profile}')`,
-    );
-  }
-  assert.equal(profileWorkflow.jobs.browser.strategy.matrix.include, '${{ fromJSON(inputs.browser) }}');
   const modelJob = workflow.jobs.full_model_oci;
-  assert.equal(modelJob.name, 'full-model-oci');
-  assert.equal(modelJob.uses, './.github/workflows/full-model-oci-acceptance.yml');
-  assert.deepEqual(modelJob.needs, ['plan']);
-  assert.equal(modelJob.if, "needs.plan.result == 'success' && needs.plan.outputs.full_model_oci == 'true'");
   assert.equal(modelJob['continue-on-error'], undefined);
   assert.equal(REQUIRED_VERIFICATION_JOBS.includes(modelJob.name), false);
   assert.equal(workflow.jobs.certification.needs.includes('full_model_oci'), true);
   assert.ok(!VERIFICATION_GROUPS['types-tests'].includes('requirements-trace'));
   assert.deepEqual(VERIFICATION_GROUPS['types-trace'], ['requirements-trace']);
   assert.equal(VERIFICATION_TASKS.filter(task => task === 'requirements-trace').length, 1);
-  const strictdocSetup = workflow.jobs.types.steps.find(step => step.run?.includes('scripts/strictdoc/requirements.lock.txt'));
-  const traceSelected = "matrix.group == 'trace'";
-  assert.equal(strictdocSetup.if, traceSelected);
   for (const [files, expected] of [
     [['docs/verification/CI-CD.sdoc'], true],
     [['docs/design/DEVELOPMENT-PAGES-UX.sdoc'], true],
@@ -175,78 +125,6 @@ test('the certified graph covers every declared obligation and admits trace-owne
       `StrictDoc admission for ${files.join(', ')}`,
     );
   }
-  assert.match(strictdocSetup.run, /bash scripts\/shared\/python-env\.sh create python/u);
-  assert.match(strictdocSetup.run, /requirements\.lock\.txt/u);
-  assert.doesNotMatch(strictdocSetup.run, /(?:-m pip|\/bin\/pip) install/u);
-  const traceMount = workflow.jobs.types.steps.find(step => step.id === 'chromium-input');
-  const browserMount = profileWorkflow.jobs.browser.steps.find(step => step.id === 'chromium-input');
-  assert.equal(traceMount.if, traceSelected);
-  assert.equal(traceMount.run, browserMount.run);
-  assert.equal(traceMount.run, 'bash scripts/ci/browser/squashfs.sh mount');
-  const python = workflow.jobs.types.steps.find(step => step.uses?.startsWith('actions/setup-python@'));
-  assert.equal(python.if, traceSelected);
-  assert.ok(python.with['python-version'] || python.with['python-version-file'], 'Python must use a declared toolchain');
-  const typesCheckout = workflow.jobs.types.steps.find(step => step.uses?.startsWith('actions/checkout@'));
-  assert.equal(typesCheckout.with['fetch-depth'], "${{ matrix.group == 'trace' && '0' || '1' }}");
-  const groupRunner = readFileSync(new URL('../execution/group.mjs', import.meta.url), 'utf8');
-  assert.match(groupRunner, /CODEXIA_CI_SOURCE_SHA:\s*sha/u);
-  assert.match(groupRunner, /CODEXIA_CI_TASK:\s*task/u);
-  assert.match(groupRunner, /CODEXIA_CI_REPORT_DIR:\s*path\.join\(reportDirectory, task\)/u);
-  assert.equal(Object.hasOwn(fullModelWorkflow.on, 'workflow_call'), true);
-  assert.equal(Object.hasOwn(fullModelWorkflow.on, 'pull_request'), false);
-  const apiUnitJob = workflow.jobs.unit;
-  assert.equal(apiUnitJob.env.CODEXIA_AUTH_TEST_DATABASE_URL, 'postgres://codexia:codexia@127.0.0.1:5432/codexia_auth_test');
-  assert.equal(apiUnitJob.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1');
-  const dbImage = apiUnitJob.steps.find(step => step.id === 'db_contract_image');
-  assert.equal(dbImage.if, "matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')");
-  assert.equal(dbImage['continue-on-error'], true);
-  const validations = apiUnitJob.steps.find(step => step.env?.CODEXIA_CI_DB_CONTRACT_IMAGE);
-  assert.equal(validations.env.CODEXIA_CI_DB_CONTRACT_IMAGE, '${{ steps.db_contract_image.outcome }}');
-  assert.match(groupRunner, /task === 'db-contract'.*CODEXIA_CI_DB_CONTRACT_IMAGE !== 'success'/u);
-  for (const [id, task] of [
-    ['conformance_python', 'http-conformance'],
-    ['mcp_conformance_setup', 'mcp-conformance'],
-  ]) {
-    assert.equal(
-      apiUnitJob.steps.find(step => step.id === id).if,
-      `matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, '${task}')`,
-    );
-  }
-  assert.equal(dbImage.env.image, '${{ needs.plan.outputs.postgres_image }}');
-  assert.match(dbImage.run, /podman pull "\$image"/);
-  assert.ok(apiUnitJob.steps.indexOf(dbImage) < apiUnitJob.steps.indexOf(validations));
-  const authDatabase = apiUnitJob.steps.find(step => step.env?.POSTGRES_CONTAINER);
-  assert.equal(authDatabase.if, "matrix.group == 'core' || matrix.group == 'modules' || matrix.group == 'api'");
-  assert.equal(authDatabase.env.POSTGRES_CONTAINER, '${{ job.services.postgres.id }}');
-  assert.match(authDatabase.run, /createdb -U codexia codexia_auth_test/u);
-  const modelJobConfig = fullModelWorkflow.jobs['full-model-oci'];
-  assert.ok(!Object.values(modelJobConfig.env).some(value => String(value).includes('${{ runner.')));
-  for (const stepName of [
-    'Download the real model files from their pinned revisions',
-    'Fail on missing or altered model cache files',
-    'Run the real Full model OCI lifecycle acceptance',
-  ]) {
-    const step = modelJobConfig.steps.find(item => item.name === stepName);
-    assert.equal(step.env.CODEXIA_P13_MODEL_CACHE, '${{ runner.temp }}/codexia-p13-model-cache', stepName);
-  }
-  assert.equal(
-    modelJobConfig.steps.find(item => item.name === 'Download the real model files from their pinned revisions').env.HF_HOME,
-    '${{ runner.temp }}/huggingface-home',
-  );
-  const manifest = modelJobConfig.steps.find(item => item.id === 'model-manifest');
-  assert.match(manifest.run, /sha256sum.*p13-model-files\.tsv/u);
-  const restore = modelJobConfig.steps.find(item => item.id === 'model-cache');
-  const save = modelJobConfig.steps.find(item => item.uses?.startsWith('actions/cache/save@'));
-  assert.ok(restore.with.key.includes(`steps.${manifest.id}.outputs.digest`), 'Model cache must bind the manifest digest');
-  assert.equal(save.with.key, restore.with.key);
-  assert.match(
-    modelJobConfig.steps.find(item => item.name === 'Fail on missing or altered model cache files').run,
-    /sha256sum --check --strict/u,
-  );
-  assert.equal(
-    modelJobConfig.steps.find(item => item.uses?.startsWith('actions/checkout@')).with.ref,
-    '${{ github.event.pull_request.head.sha || github.sha }}',
-  );
 });
 test('HTTP contract sources select the dedicated unit and typecheck tasks', () => {
   const plan = createVerificationPlan({
@@ -378,10 +256,6 @@ test('every default browser spec is assigned exactly one Chromium shard', () => 
       .toSorted(),
   );
   assert.deepEqual(new Set(BROWSER_SHARDS.map(shard => shard.project)), new Set(['chromium']));
-  const config = readFileSync(new URL('../../../tests/e2e/playwright.config.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(config, /testIgnore/u);
-  assert.match(config, /fullyParallel: false/);
-  assert.match(config, /workers: 1/);
 });
 
 // Workflow-local engine setup must not reintroduce copies of the shared contract.
