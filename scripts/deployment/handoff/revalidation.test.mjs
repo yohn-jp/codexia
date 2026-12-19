@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { resolveManualPublisherRun } from './prepare-revalidation.mjs';
@@ -7,6 +9,9 @@ import { prepareManualVerifierContext } from './run-revalidation.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
 
+const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
+const { parse } = require('yaml');
+const workflow = parse(await readFile(new URL('../../../.github/workflows/backend-handoff-revalidate.yml', import.meta.url), 'utf8'));
 const sha = char => char.repeat(40);
 const run = () => ({
   id: 44878012473,
@@ -128,4 +133,37 @@ test('manual publisher selection requires a separate exact source SHA input', as
       fetchImpl: async () => ({ ok: true, json: async () => run() }),
     }),
   );
+});
+
+test('deployment-credential-free workflow revalidates on main and has no target mutation capability', () => {
+  assert.equal(workflow.on.workflow_dispatch.inputs.publisher_run_id.required, true);
+  assert.equal(workflow.on.workflow_dispatch.inputs.publisher_sha.required, true);
+  assert.equal(workflow.jobs.contract.if, "github.event_name == 'pull_request'");
+  const manual = workflow.jobs.revalidate;
+  assert.match(manual.if, /github\.event_name == 'workflow_dispatch'/u);
+  assert.match(manual.if, /github\.ref == 'refs\/heads\/main'/u);
+  assert.equal(manual.environment, undefined);
+  assert.deepEqual(manual.permissions, { contents: 'read', actions: 'read', packages: 'read' });
+  assert.equal(manual.permissions['id-token'], undefined);
+  assert.equal(
+    manual.steps.some(step => /ansible-playbook|deploy-production|codexia_stage:\s*deploy/u.test(step.run ?? '')),
+    false,
+  );
+  for (const step of manual.steps) {
+    for (const value of Object.values(step.env ?? {})) assert.doesNotMatch(String(value), /secrets\./u);
+  }
+  const checkoutSource = manual.steps.find(step => step.name === 'Check out exact publisher source for source binding');
+  assert.equal(checkoutSource.with.ref, '${{ inputs.publisher_sha }}');
+  assert.equal(
+    manual.steps.find(step => step.name === 'Resolve exact successful publisher run from GitHub API').env.CODEXIA_PUBLISHER_SHA,
+    '${{ inputs.publisher_sha }}',
+  );
+  const verifier = manual.steps.find(step => step.name === 'Verify exact certificate, producer receipt and immutable images');
+  assert.equal(verifier['working-directory'], 'publisher-source');
+  assert.equal(verifier.run, 'node "$GITHUB_WORKSPACE/scripts/deployment/handoff/run-revalidation.mjs"');
+  assert.equal(verifier.env.CODEXIA_MANUAL_REVALIDATION, 'true');
+  assert.equal(verifier.env.CODEXIA_PUBLISHER_SHA, '${{ inputs.publisher_sha }}');
+  assert.equal(verifier.env.GITHUB_EVENT_NAME, undefined, 'The runner-owned event name must not be overridden');
+  assert.equal(verifier.env.GITHUB_EVENT_PATH, undefined, 'Caller-supplied workflow payloads are not accepted');
+  assert.equal(JSON.stringify(workflow).includes('codexia-production'), false);
 });
