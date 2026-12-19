@@ -659,8 +659,8 @@ importers:
   packages/http-contract:
     devDependencies:
       '@redocly/cli':
-        specifier: 2.93.0
-        version: 2.93.0
+        specifier: 2.94.0
+        version: 2.94.0
       '@typespec/compiler':
         specifier: 1.19.0
         version: 1.19.0(@types/node@24.19.5)
@@ -1902,8 +1902,8 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@redocly/cli@2.93.0':
-    resolution: {integrity: sha512-OXPl355MtCutrZrRJbFlxCizg/mg0qJT2ZE35jbn2co/TDDE6VVQkhWl1zm6zkV0REn/U9aci8aYGrKMAafnVA==}
+  '@redocly/cli@2.94.0':
+    resolution: {integrity: sha512-r/NtWsuS8xGNlP0kpxWnTIx+B4H0RBq8HTaoP05Hd6igts5OAeq0LgJufdKyH4GF7SNbdh8gVs3UlyVQ4vkETg==}
     engines: {node: '>=22.13.0', npm: '>=10'}
     hasBin: true
 
@@ -2682,9 +2682,6 @@ packages:
 
   fastify@5.12.10:
     resolution: {integrity: sha512-ieKIElsU4FcDj/7IQ9y3WivB9MKY7z5c7g3MkKysqb+kW2aG5cQ9SPTY8DD7sM8uqWq1/PidFT/6GczhUZaaMg==}
-
-  fastify@5.12.9:
-    resolution: {integrity: sha512-xyRcl5HTE58OhsiIVJv6spliW8tS8dRkBTrty6C39fFzFE2yx3hh1GFlEajmBTMzI9GPaPRw5M2p6iKy4c9PZg==}
 
   fastq@1.20.3:
     resolution: {integrity: sha512-XKv5nnLs6nLF71NgiKJLIZFLkPyIEuOselLG7ujZnGrRfQK8HpvY+WqKhAJUAdLomwVHErVS4LfxFlPq0/FTAw==}
@@ -4624,7 +4621,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@redocly/cli@2.93.0': {}
+  '@redocly/cli@2.94.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.5.0':
     optional: true
@@ -5294,24 +5291,6 @@ snapshots:
   fastify-plugin@6.0.1: {}
 
   fastify@5.12.10:
-    dependencies:
-      '@fastify/ajv-compiler': 4.0.9
-      '@fastify/error': 4.2.1
-      '@fastify/fast-json-stringify-compiler': 5.2.0
-      '@fastify/proxy-addr': 5.1.3
-      abstract-logging: 2.0.1
-      avvio: 9.3.1
-      fast-json-stringify: 7.4.1
-      find-my-way: 9.10.2
-      light-my-request: 6.8.1
-      pino: 10.4.0
-      process-warning: 5.1.1
-      rfdc: 1.4.1
-      secure-json-parse: 4.1.1
-      semver: 7.8.6
-      toad-cache: 3.7.4
-
-  fastify@5.12.9:
     dependencies:
       '@fastify/ajv-compiler': 4.0.9
       '@fastify/error': 4.2.1
