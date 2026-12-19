@@ -235,6 +235,8 @@ export function validateInventory(discovered, classifications, ansibleProjection
     iacResources: 'iacResource',
   };
   for (const [bucket, kind] of Object.entries(kindMap)) {
+    // Routes derive from the generated contract; unclassified ones surface as UNMAPPED in the reverse trace.
+    if (bucket === 'routes') continue;
     for (const id of discovered[bucket] ?? []) {
       const entry = classificationByKey.get(`${kind}\0${id}`);
       if (!entry || typeof entry.classification !== 'string' || entry.classification.trim() === '') {
