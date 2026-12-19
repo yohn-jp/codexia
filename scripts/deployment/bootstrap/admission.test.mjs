@@ -238,8 +238,6 @@ const setupBeforeGrant = {
   ownerSetupCheckpoint: {
     setupMarkerPresent: false,
     grantBindingSha256: null,
-    pendingHandoff: false,
-    encryptedHandoffPresent: false,
   },
 };
 const setupWithMarker = {
@@ -251,7 +249,6 @@ const setupWithGrant = {
   ownerSetupCheckpoint: {
     ...setupWithMarker.ownerSetupCheckpoint,
     grantBindingSha256: 'e'.repeat(64),
-    encryptedHandoffPresent: true,
   },
 };
 
@@ -381,8 +378,6 @@ test('Preflight stops when grant issuance is incomplete and invalidates earlier 
     authState: 'recovery',
     ownerSetupCheckpoint: {
       ...setupWithGrant.ownerSetupCheckpoint,
-      pendingHandoff: true,
-      encryptedHandoffPresent: false,
     },
   });
   assert.equal(interrupted.plan.route, 'R0');

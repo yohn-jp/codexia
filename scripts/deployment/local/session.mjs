@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describeChanges } from '../engine/tofu.mjs';
@@ -90,7 +91,7 @@ const ROUTES = Object.freeze({
     bootstrapMode: 'owner-setup',
     changes: { ownerSetup: true },
     gate: 'r5-owner-setup',
-    impact: ['Owner 登録用の一回限り grant を発行する', '受取人の age 公開鍵で暗号化し、暗号化ファイルとして保管する（平文は表示しない）'],
+    impact: ['Owner 登録用の一回限り grant を発行する', '承認した本人の管理端末に登録キーを一度だけ表示する。再発行は別途承認が必要'],
     unchanged: ['公開 Frontend・Backend の稼働状態', '既存の登録済み Owner'],
   },
   'R5-prepare': {
@@ -644,6 +645,7 @@ export async function runLocalBootstrap({ command, deps }) {
         const planRoute = routeOf(plan);
         const shapeId = shapeKey(plan);
         const shape = ROUTES[shapeId];
+        let enrollmentKey;
         const interactiveRun = command === 'run' && deps.multiStage;
         const axes = plan.observation.state;
         const detail = [
@@ -747,10 +749,7 @@ export async function runLocalBootstrap({ command, deps }) {
             title: shape.label,
             binding,
             question: `${shape.label}を実行してよいですか？`,
-            details: [
-              ...detail,
-              ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : []),
-            ],
+            details: [...detail, ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : [])],
           });
           if (!approved)
             throw new NeedsAction(
@@ -772,6 +771,19 @@ export async function runLocalBootstrap({ command, deps }) {
             deps,
             flags: activationFlags(planRoute),
           });
+          if (shape.bootstrapMode === 'owner-setup') {
+            if (observed.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null)
+              throw new NeedsAction(
+                'OWNER_GRANT',
+                '登録キーは発行済みです。再表示できません',
+                '登録を完了するか、対象の登録を確認して再発行を別途承認してください',
+              );
+            if (!deps.canRevealSecret()) throw new NeedsAction('NEEDS_TERMINAL', '本人の管理端末が必要です', '対話端末で再実行');
+            const access = await deps.ownerAccess();
+            running(deps);
+            enrollmentKey = randomBytes(32).toString('base64url');
+            request.ownerSetup = { ...access, digest: createHash('sha256').update(enrollmentKey).digest('hex') };
+          }
           const deploy = () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
           let result;
           if (planRoute === 'R4') {
@@ -784,6 +796,8 @@ export async function runLocalBootstrap({ command, deps }) {
           }
           const status = reportVerdict(ui, result, diagnostics);
           if (status !== EXIT.OK) return status;
+          if (shape.bootstrapMode === 'owner-setup' && result.ownerGrantIssued !== true)
+            throw new NeedsAction('OWNER_GRANT', '今回の発行を確認できないため登録キーは表示しません', '登録状態を確認してください');
           if (planRoute === 'R6') diagnostics?.setActivation('ACTIVE');
           // A completed stage consumes its approval window; the next stage is planned, approved and bounded on its own.
           if (WINDOW_FILES[planRoute] && deps.stateDirectory)
@@ -814,19 +828,16 @@ export async function runLocalBootstrap({ command, deps }) {
           });
         }
         if (shape.bootstrapMode === 'owner-setup') {
-          const handoff = path.join(deps.stateDirectory, 'owner-setup.grant');
           const origin = observed.edge?.origin ?? deps.summaryFacts?.().origin ?? '<公開 origin>';
-          outcome = 'AWAITING_OWNER';
-          (ui.success ?? ui.notice)('Owner への引渡しを確認しました。Owner 本人の登録待ちです');
+          running(deps);
           showNote(ui, 'Owner 登録の手順', [
             `1. 下に表示される登録キーを、次の URL に貼り付けて、Passkey の本人登録を完了します: ${origin}/console/setup`,
             '   登録キーは、1 回限りで、発行から 24 時間有効です。ログと診断には残しません。',
             `2. 登録が完了したら、同じ設定で再開します: ${resumeOf(deps)}`,
           ]);
-          // Shown straight on the controlling terminal: never through the UI log, the diagnostics or the process environment.
-          const key = fs.readFileSync(handoff, 'utf8').trim();
-          if (!/^\S{32,512}$/u.test(key)) throw new NeedsAction('OWNER_GRANT', '登録キーを取得できませんでした', `再発行して再開: ${resumeOf(deps)}`);
-          deps.revealSecret('登録キー（Owner Setup Grant）', key);
+          deps.revealSecret('登録キー（Owner Setup Grant）', enrollmentKey);
+          outcome = 'AWAITING_OWNER';
+          (ui.success ?? ui.notice)('登録キーを表示しました。Owner 本人の登録待ちです');
         }
         if (shape.bootstrapMode === 'prepare-activation') {
           ui.notice('Owner有効化の準備完了。登録済みOwnerとOAuth clientを検証し、登録専用Backendを停止しました');

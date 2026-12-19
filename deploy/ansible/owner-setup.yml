@@ -35,17 +35,3 @@
     expand_argument_vars: false
   register: owner_setup_initialization
   changed_when: owner_setup_initialization.stdout != ''
-
-- name: Converge owner setup without passing the key to Ansible
-  when: codexia_owner_setup_approved | default(false)
-  environment:
-    CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid | default('') | string }}"
-    CODEXIA_HOST_LOCK_VERIFIER: "{{ repo_root }}/deploy/ansible/host-lock-held.py"
-  ansible.builtin.command:
-    argv:
-      - "{{ home }}/.local/bin/codexia-owner-setup"
-      - --converge
-      - "{{ codexia_auth_bootstrap_image }}"
-      - NEW_APPROVED
-    expand_argument_vars: false
-  changed_when: true

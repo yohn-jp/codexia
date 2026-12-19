@@ -8,7 +8,7 @@
 
 - Ubuntu 26.04 amd64の専用VMと、独立確認済みSSH host keyを用いて接続できるsudo権限の運用者アカウント。
 - [APT配布の正本](../../../docs/deployment/APT-DISTRIBUTION.sdoc)に従ったCodexia用の署名済みAPT配布元。
-- 公開HTTPS origin、SSH管理用hostname、Owner本人が確認したage公開受信者鍵。
+- 公開HTTPS origin、SSH管理用hostname。
 
 Bootstrapは導入済み版が固定する署名済みの既定セットを使います。パッケージの署名とは別に製品配備Manifestとrepository identityを検証し、実行主体のservice home・UID・GIDを確認します。Cloudflare Account/ZoneとAccess policyは公式Device Flowで観測します。
 
@@ -71,9 +71,11 @@ sudo /usr/bin/codexia-bootstrap run \
 
 共有Allow policy候補は条件（include/require/exclude）を確認して、カーソルまたは番号で選択します。無効番号は同じ画面で再入力できます。変更承認は既定Noです。画面の「変更する内容」「変更しないもの」「現在の観測」「必要な承認」を確認し、`y` で承認、`n` またはEnterで拒否します。`y` を押すとEnterなしで確定します。内部digestは承認対象に拘束され、入力・転記は不要です。候補やPlanが変わると以前の承認は使えません。
 
-R5 Owner登録開始では、本人が確認した `age1…` 公開受信者鍵を入力します。承認画面で受取人と対象を確かめてください。Bootstrapは暗号化した一回限りのOwner grantを作り、保護されたhandoff先を表示します。秘密鍵や平文登録keyをVM、URL、shell history、Issue、ログへ置かないでください。Owner本人がhandoffを受け取り、公開originの `/console/setup` でPasskey登録を完了します。
+R5は[初回登録ランブック](../../../docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc)に従い、登録後にBootstrapを再開します。
 
-完了表示が「Ownerへの引渡しを確認しました。登録待ちです」となったら、owner enrollmentの段階は完了です。R6通常稼働はまだ開始していません。
+SSH で VM に接続した本人が R5 を承認すると、VM 上の Bootstrap が登録キーを生成します。Ansible と登録処理にはダイジェストだけを渡します。登録専用 API の公開を確認した後、承認した SSH 端末に一度だけ表示されるキーを、公開 Origin の `/console/setup` に入力し、24 時間以内に Passkey を登録してください。再実行してもキーは表示されません。通常 API の有効化には別の承認が必要です。
+
+表示前に接続が切れた場合やキーを紛失した場合は、同じ配備先のサービスアカウントで、承認済みのリポジトリ識別情報を設定した状態で `~/.local/bin/codexia-owner-setup --inspect <認定Fullイメージ>` を実行します。Owner が未登録であることと対象の grant ID を確認し、再発行を別途承認した場合に限り、同じ端末で `~/.local/bin/codexia-owner-setup --replace-explicitly-approved <認定Fullイメージ> <grant ID>` を実行します。確認画面で対象を照合して grant ID を入力すると、旧キーが失効し、新しいキーが一度だけ表示されます。
 
 ## 4. 登録後にR6まで進める
 

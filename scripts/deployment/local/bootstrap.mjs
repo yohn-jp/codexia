@@ -46,7 +46,7 @@ import { createLifecycle } from './lifecycle.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
-import { EXIT, NeedsAction, convergeCloudflareWith, runLocalBootstrap } from './session.mjs';
+import { convergeCloudflareWith, EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
 
@@ -741,7 +741,7 @@ export async function buildDeps(
   };
 
   // The probe credential exists only in the approved State (created once by the IaC); read under the host lock.
-  const readProbe = async () => {
+  const readStateOutputs = async names => {
     const prepared = await toolchain();
     const token = await cloudflare.token('observation');
     const read = lock =>
@@ -755,11 +755,14 @@ export async function buildDeps(
           workingDirectory: hclDirectory,
           token,
         },
-        { names: ['service_token_credentials'] },
+        { names },
       );
     // Inside an engine transaction the host lock is already held by this process: use it (a second open would self-conflict).
     const held = currentHostLock();
-    const outputs = held ? await read(held) : await withHostLock(stateDirectory, read);
+    return held ? read(held) : withHostLock(stateDirectory, read);
+  };
+  const readProbe = async () => {
+    const outputs = await readStateOutputs(['service_token_credentials']);
     const probe = outputs.service_token_credentials?.probe;
     state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
     return state.probe;
@@ -1005,14 +1008,19 @@ export async function buildDeps(
     get priorBackend() {
       return state.prior;
     },
-    // A one-time secret is shown only on the controlling terminal: no UI log, diagnostics or environment ever holds it. Without a
-    // terminal there is nowhere safe to show it, so the stage stops and the grant is reissued on a terminal.
+    canRevealSecret: () => !nonInteractive && stdin.isTTY && stdout.isTTY && fs.fstatSync(stdin.fd).rdev === fs.fstatSync(stdout.fd).rdev,
+    ownerAccess: async () => {
+      const { access_aud } = await readStateOutputs(['access_aud']);
+      return { accessTeam: state.teamName, accessAudience: access_aud?.product };
+    },
     revealSecret: (label, value) => {
-      if (!(process.stdout.isTTY || process.stderr.isTTY)) {
-        throw new NeedsAction('NEEDS_TERMINAL', `${label}は端末にだけ表示できます`, '対話端末で再実行（登録キーは再発行されます）');
+      if (nonInteractive || !stdin.isTTY || !stdout.isTTY || fs.fstatSync(stdin.fd).rdev !== fs.fstatSync(stdout.fd).rdev) {
+        throw new NeedsAction('NEEDS_TERMINAL', `${label}は端末にだけ表示できます`, '対象の登録を確認して再発行を別途承認してください');
       }
-      const out = process.stderr.isTTY ? process.stderr : process.stdout;
-      out.write(`\n  ${label}\n  ${'─'.repeat(40)}\n  ${value}\n  ${'─'.repeat(40)}\n  （この表示は 1 回です。上の URL に、すぐに貼り付けてください）\n\n`);
+      fs.writeFileSync(
+        stdout.fd,
+        `\n  ${label}\n  ${'─'.repeat(40)}\n  ${value}\n  ${'─'.repeat(40)}\n  （この表示は 1 回です。上の URL に、すぐに貼り付けてください）\n\n`,
+      );
     },
     enablePublicProtocol: values['enable-public-protocol'] === true,
     protocol: {

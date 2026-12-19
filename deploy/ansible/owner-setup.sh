@@ -23,11 +23,8 @@ state_dir="$HOME/.local/state/codexia-deploy"
 unit_dir="$HOME/.config/containers/systemd"
 unit="$unit_dir/codexia-api.container"
 setup_unit="$config_dir/owner-setup.container"
-handoff="$state_dir/owner-setup.grant"
-handoff_receipt="$state_dir/owner-setup.grant.receipt.json"
 marker="$state_dir/owner-setup.installation"
 intent="$state_dir/owner-setup.intent"
-pending_handoff="$state_dir/owner-setup.grant.pending"
 promoted="$state_dir/owner-setup.promoted"
 runtime="$config_dir/runtime.env"
 
@@ -35,7 +32,7 @@ if [[ -e "$state_dir/host.lock" || -L "$state_dir/host.lock" ]]; then
   [[ -f "$state_dir/host.lock" && ! -L "$state_dir/host.lock" && -O "$state_dir/host.lock" ]] ||
     die 'The canonical deployment host lock is unsafe'
   exec 9<>"$state_dir/host.lock"
-elif [[ $# == 5 || "$operation" == --export-handoff ]]; then
+elif [[ $# == 5 ]]; then
   die 'The canonical deployment host lock is missing'
 else
   exec 9>"$state_dir/host.lock"
@@ -73,7 +70,9 @@ if [[ -n "$expected_origin$expected_ios_client" ]]; then
 fi
 
 run_image() {
-  podman run --rm --pull=missing --read-only --network codexia-data \
+  local input=()
+  if [[ "${2:-}" == --issue-new-approved || "${2:-}" == --replace-explicitly-approved ]]; then input=(-i); fi
+  podman run --rm "${input[@]}" --pull=missing --read-only --network codexia-data \
     --secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL \
     --secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET \
     --secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET \
@@ -129,10 +128,8 @@ assert_approved_checkpoint() {
   [[ -v CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT ]] || return 0
   ! present "$promoted" || die 'The owner setup checkpoint changed after approval'
 
-  local setup_marker=false pending=false encrypted=false grant settings='' observed
+  local setup_marker=false grant settings='' observed
   if present "$marker"; then setup_marker=true; fi
-  if present "$pending_handoff"; then pending=true; fi
-  if private_file "$handoff" && [[ -s "$handoff" ]]; then encrypted=true; fi
   grant="$(read_database "SELECT CASE WHEN grant_id IS NOT NULL
     THEN $grant_binding_expression END
     FROM (SELECT 1) seed LEFT JOIN codexia_auth.owner_setup ON id='first-owner'")"
@@ -140,12 +137,10 @@ assert_approved_checkpoint() {
     settings="$(sha256sum -- "$runtime")"
     settings="${settings%% *}"
   fi
-  observed="$(jq -cn --argjson marker "$setup_marker" --argjson pending "$pending" --argjson encrypted "$encrypted" \
+  observed="$(jq -cn --argjson marker "$setup_marker" \
     --arg grant "$grant" --arg settings "$settings" '{
       setupMarkerPresent: $marker,
       grantBindingSha256: (if $grant == "" then null else $grant end),
-      pendingHandoff: $pending,
-      encryptedHandoffPresent: $encrypted,
       settingsSha256: (if $settings == "" then null else $settings end)
     }')"
   jq -e --argjson observed "$observed" '. == $observed' <<<"$CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT" >/dev/null 2>&1 ||
@@ -219,36 +214,11 @@ write_marker() {
   sync -f -- "$state_dir"
 }
 
-# The grant is the operator's own one-time key. It is stored only in this owner-only file (never in a log or an argument) until the
-# operator's console shows it once; the deployment operator and the Owner are the same person.
 store_grant() {
-  local encrypted grant_binding envelope_hash receipt
-  write_marker "$pending_handoff" 'handoff-in-progress'
-  encrypted="$(mktemp "$state_dir/.owner-setup.XXXXXX")"
-  if ! (
-    set -o pipefail
-    run_image "$operator_script" "$@" >"$encrypted"
-  ); then
-    rm -f -- "$encrypted"
-    die 'Owner grant could not be handed off. Inspect its state before independently approving reissue'
-  fi
-  grant_binding="$(live_grant_binding)"
-  envelope_hash="$(sha256sum -- "$encrypted")"
-  envelope_hash="${envelope_hash%% *}"
-  if [[ ! "$grant_binding" =~ ^[a-f0-9]{64}$ || ! "$envelope_hash" =~ ^[a-f0-9]{64}$ || ! -s "$encrypted" ]]; then
-    rm -f -- "$encrypted"
-    die 'Owner grant receipt could not be established. Inspect the grant before independently approving reissue'
-  fi
-  receipt="$(jq -cn --arg grant "$grant_binding" --arg envelope "$envelope_hash" '{
-    format: "codexia-owner-handoff/v2",
-    grantBindingSha256: $grant, envelopeSha256: $envelope
-  }')"
-  mv -fT -- "$encrypted" "$handoff"
-  # The pending marker remains until both objects are persisted. An interrupted
-  # replacement cannot pair old ciphertext or metadata with a different grant.
-  write_marker "$handoff_receipt" "$receipt"
-  rm -f -- "$pending_handoff"
-  sync -f -- "$state_dir"
+  [[ "${CODEXIA_OWNER_SETUP_DIGEST:-}" =~ ^[a-f0-9]{64}$ ]] || die 'Approved enrollment digest required'
+  printf '%s' "$CODEXIA_OWNER_SETUP_DIGEST" | run_image "$operator_script" "$@" >/dev/null ||
+    die 'Grant issuance failed. Inspect before independently approving reissue'
+  [[ "$(live_grant_binding)" =~ ^[a-f0-9]{64}$ ]] || die 'Issued grant is unavailable'
 }
 
 case "$operation" in
@@ -287,7 +257,7 @@ case "$operation" in
     state="$(jq -er .state <<<"$description")"
     case "$state" in
       BLOCKED)
-        [[ "$3" == NEW_APPROVED ]] && ! present "$handoff" && ! present "$handoff_receipt" &&
+        [[ "$3" == NEW_APPROVED ]] &&
           jq -e '.grantId == null' <<<"$description" >/dev/null ||
           die 'The current database has no issued setup grant'
         assert_intent
@@ -299,8 +269,7 @@ case "$operation" in
         grant="$(live_grant_binding)"
         [[ "$grant" =~ ^[a-f0-9]{64}$ ]] ||
           die 'Existing owner grant is expired or unavailable. Inspect before independently approving reissue'
-        "$HOME/.local/bin/codexia-preflight-observe" check-owner-handoff 9 "$grant" ||
-          die 'Existing owner grant handoff does not match the grant. Inspect before independently approving reissue'
+        [[ "$3" == OBSERVE_ONLY ]] || die 'Grant already issued. Reissue requires separate approval'
         ;;
       OWNER_ENROLLED) die 'The owner is already enrolled. Run activation preparation' ;;
       *) die 'Owner setup returned an unrecognized state' ;;
@@ -325,19 +294,6 @@ case "$operation" in
     open_publication_gate
     printf '%s\n' 'Setup-only API is published through the verified gate. Check the approved browser origin before showing the grant.'
     ;;
-  --export-handoff)
-    [[ $# == 3 && "$3" =~ ^[a-f0-9]{64}$ ]] &&
-      ! present "$promoted" || die 'The setup handoff requires the live grant binding'
-    assert_installation
-    assert_setup_unit_or_clean
-    verify_setup_api --pending || die 'The setup API did not prove readiness and required business-route denial'
-    assert_management_connector_ready
-    [[ "$(gate_control status)" == open ]] || die 'The setup API is not published through the product gate'
-    grant="$(live_grant_binding)"
-    [[ "$grant" == "$3" ]] || die 'The outstanding Owner grant no longer matches the reviewed binding'
-    "$HOME/.local/bin/codexia-preflight-observe" export-owner-handoff 9 "$grant" ||
-      die 'Existing owner grant handoff does not match the grant. Inspect before independently approving reissue'
-    ;;
   --inspect)
     [[ $# == 2 ]] && ! present "$promoted" || die 'The setup operation is closed'
     assert_installation
@@ -348,8 +304,22 @@ case "$operation" in
       die 'Explicit replacement requires the previous grant ID'
     assert_installation
     assert_setup_unit_or_clean
+    [[ -t 0 && -t 1 && /proc/self/fd/0 -ef /proc/self/fd/1 ]] ||
+      die 'Reissue requires the same interactive management terminal'
+    description="$(run_image "$operator_script" --describe)"
+    jq -e --arg id "$3" '.state == "SETUP_PENDING" and .grantId == $id' <<<"$description" >/dev/null ||
+      die 'The selected grant is no longer pending'
+    printf '対象 %s / %s / %s\n登録キーを失効して再発行するには grant ID %s を入力してください: ' "$repository" "$database" "$image" "$3"
+    read -r approval
+    [[ "$approval" == "$3" ]] || die 'Reissue not approved'
+    set +x
+    set +a
+    unset key
+    key="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+    CODEXIA_OWNER_SETUP_DIGEST="$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)"
     store_grant --replace-explicitly-approved "$3"
-    printf '%s\n' 'The selected grant was replaced. Show the newly issued grant.'
+    printf '登録キー（一度だけ表示）\n%s\n' "$key"
+    unset key
     ;;
   --prepare-activation)
     [[ $# == 2 ]] || die 'Activation preparation requires the reviewed Full image'

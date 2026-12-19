@@ -6,7 +6,7 @@ on:
       mode:
         description: SSH preflight, R4/R5, or backup provisioning on an ACTIVE installation
         type: choice
-        options: [preflight, bootstrap, owner-setup, prepare-activation, provision-backups]
+        options: [preflight, bootstrap, prepare-activation, provision-backups]
         default: preflight
         required: true
       initialize_database:
@@ -204,7 +204,7 @@ jobs:
                 echo 'Separate database initialization approval is missing.' >&2; exit 1;
               }
               ;;
-            owner-setup|prepare-activation)
+            prepare-activation)
               [[ "$APPROVAL_PHRASE" == OWNER_SETUP_CODEXIA && "$INIT_REQUESTED" == false ]] || exit 1
               ;;
             *) exit 1 ;;
@@ -267,7 +267,6 @@ jobs:
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ env.CODEXIA_MANAGEMENT_HOSTNAME }}
           CODEXIA_BOOTSTRAP_SSH_PRIVATE_KEY: ${{ secrets.CODEXIA_BOOTSTRAP_SSH_PRIVATE_KEY }}
-          CODEXIA_OWNER_SETUP_AGE_RECIPIENT: ${{ inputs.mode == 'owner-setup' && vars.CODEXIA_OWNER_SETUP_AGE_RECIPIENT || '' }}
           CODEXIA_RUNTIME_SSH_PUBLIC_KEY: ${{ needs.runtime-identity.outputs.public-key }}
           CODEXIA_BOOTSTRAP_DATABASE_INITIALIZATION_APPROVED: ${{ inputs.mode == 'bootstrap' && inputs.initialize_database && vars.CODEXIA_DATABASE_INITIALIZATION_APPROVED == 'true' }}
         run: |

@@ -55,8 +55,6 @@ class ControllerTests(unittest.TestCase):
         self.env["CODEXIA_BOOTSTRAP_MODE"] = mode
         if mode == "bootstrap":
             self.env["CODEXIA_RUNTIME_SSH_PUBLIC_KEY"] = " ".join((self.tmp / "runtime.pub").read_text().split()[:2])
-        if mode == "owner-setup":
-            self.env["CODEXIA_OWNER_SETUP_AGE_RECIPIENT"] = "age1fixture"
         (self.tmp / "codexia-lifecycle-candidate.json").write_text(json.dumps(self.receipt))
 
     def prepare(self):
@@ -127,17 +125,9 @@ class ControllerTests(unittest.TestCase):
         _, values, _ = self.prepare()
         self.assertFalse(values["codexia_owner_setup_edge_approved"])
 
-    def test_owner_setup_uses_only_handoff_recipient(self):
+    def test_noninteractive_controller_cannot_issue_owner_grant(self):
         self.mutation("owner-setup")
-        _, values, _ = self.prepare()
-        self.assertTrue(values["codexia_owner_setup_edge_approved"])
-        self.assertEqual(values["codexia_owner_setup_age_recipient"], "age1fixture")
-        self.assertNotIn("codexia_host_approved", values)
-
-    def test_owner_setup_refuses_missing_handoff_recipient(self):
-        self.mutation("owner-setup")
-        del self.env["CODEXIA_OWNER_SETUP_AGE_RECIPIENT"]
-        with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "CODEXIA_OWNER_SETUP_AGE_RECIPIENT"):
+        with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "Unsupported bootstrap operation"):
             self.prepare()
 
     def test_independent_admin_and_runtime_keys(self):

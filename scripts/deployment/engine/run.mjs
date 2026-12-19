@@ -227,13 +227,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     }
     if (phase === 'owner-setup') {
       if (axisUnknown(state, ['A', 'B'])) return 'unknown';
-      // Converged once the first-owner grant exists, is held only as the encrypted handoff for the named recipient and the
-      // setup-only API is the one running (the host's own observation of the grant and handoff, never a log line).
       const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
-      const issued =
-        checkpoint?.encryptedHandoffPresent === true &&
-        checkpoint.pendingHandoff === false &&
-        /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
+      const issued = checkpoint?.setupMarkerPresent === true && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
       if (state.A === 'pending' && state.B === 'setup' && issued) return gate === 'open' ? 'converged' : 'unknown';
       return 'pending';
     }
@@ -337,8 +332,14 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         apply: transaction('owner-setup', ({ lock, fresh }) =>
           withPrivateDirectory('codexia-owner-setup-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
-            // Same inputs as the protected Actions `owner-setup` operation: exact-plan checkpoint, secret identities and the certified
-            // iOS owner client contract. The grant goes only to an owner-only file on the VM; it never reaches Ansible's output.
+            const { accessTeam, accessAudience, digest } = request.ownerSetup ?? {};
+            if (
+              fresh.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null ||
+              !/^[a-z0-9][a-z0-9-]{0,61}$/u.test(accessTeam ?? '') ||
+              !/^[a-f0-9]{64}$/u.test(accessAudience ?? '') ||
+              !/^[a-f0-9]{64}$/u.test(digest ?? '')
+            )
+              throw new Error('Invalid Owner enrollment binding');
             fs.writeFileSync(
               extraVarsFile,
               JSON.stringify({
@@ -346,9 +347,9 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
                 codexia_owner_setup_approved: true,
                 codexia_owner_setup_edge_approved: true,
                 // The setup API proves each request passed this Access application (signed assertion, no IP trust).
-                // UNFINISHED: team/AUD must be supplied from the approved State outputs (`access_aud.product`) and the selected team.
-                codexia_owner_setup_access_team: request.ownerSetup?.accessTeam,
-                codexia_owner_setup_access_aud: request.ownerSetup?.accessAudience,
+                codexia_owner_setup_access_team: accessTeam,
+                codexia_owner_setup_access_aud: accessAudience,
+                codexia_owner_setup_digest: digest,
                 codexia_auth_bootstrap_image: admitted.certificate.image,
                 codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
                 codexia_expected_owner_setup_checkpoint: {
@@ -447,6 +448,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const verified = phases.every(phase => results[phase] === 'VERIFIED');
   return {
     verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN',
+    ...(phases.includes('owner-setup') ? { ownerGrantIssued: completed.has('owner-setup') } : {}),
     phases: results,
     errors,
     failures,

@@ -19,7 +19,7 @@ import yaml
 USERNAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
 MAIN_SHA = re.compile(r"[a-f0-9]{40}\Z")
 RUN_NUMBER = re.compile(r"[1-9][0-9]*\Z")
-MUTATING_MODES = frozenset({"bootstrap", "owner-setup", "prepare-activation"})
+MUTATING_MODES = frozenset({"bootstrap", "prepare-activation"})
 class InvalidBootstrapInput(ValueError):
     pass
 
@@ -161,9 +161,9 @@ def prepare(env: dict[str, str]) -> dict[str, str]:
             "codexia_oauth_introspection_client_id": profile["introspectionClientId"],
             "codexia_oauth_owner_client_ids": profile["iosClientId"],
         })
-    if operation in ("owner-setup", "prepare-activation"):
+    if operation == "prepare-activation":
         vars_["codexia_owner_setup_approved"] = True
-        vars_["codexia_owner_setup_edge_approved"] = operation == "owner-setup"
+        vars_["codexia_owner_setup_edge_approved"] = False
 
     ssh = root / "ssh"
     ssh.mkdir(mode=0o700)

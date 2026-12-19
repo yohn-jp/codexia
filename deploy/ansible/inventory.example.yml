@@ -36,10 +36,7 @@ all:
         codexia_oidc_client_id: codexia-web
         codexia_oauth_introspection_client_id: codexia-resource-server
         # For setup-only browser enrollment, omit all OIDC settings and the owner
-        # subject. These approvals default to false.
-        # codexia_owner_setup_approved: true
-        # codexia_owner_setup_edge_approved: true
-        #   - https://codexia.example.invalid/desktop/
+        # subject. Issue the grant only through interactive Bootstrap.
         # The internal ID of the owner already enrolled through the browser setup.
         codexia_oauth_owner_subject: enrolled-owner-id
         codexia_oauth_owner_client_ids: codexia-ios

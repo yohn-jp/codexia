@@ -28,6 +28,26 @@
           - codexia_owner_setup_operation != 'owner-setup' or codexia_owner_setup_edge_approved | default(false) is sameas true
         fail_msg: Owner handoff requires the pinned rootless account, certified Full image and protected enrollment approval.
 
+    - name: Bind enrollment to the selected product application
+      when: codexia_owner_setup_operation == 'owner-setup'
+      ansible.builtin.assert:
+        that:
+          - codexia_owner_setup_access_team is match('^[a-z0-9][a-z0-9-]{0,61}$')
+          - codexia_owner_setup_access_aud is match('^[a-f0-9]{64}$')
+          - codexia_owner_setup_digest is match('^[a-f0-9]{64}$')
+          - codexia_expected_owner_setup_checkpoint.grantBindingSha256 is none
+
+    - name: Configure the setup application after Cloudflare convergence
+      when: codexia_owner_setup_operation == 'owner-setup'
+      become: true
+      become_user: "{{ codexia_service_user }}"
+      vars:
+        home: "{{ owner_setup_home }}"
+      ansible.builtin.template:
+        src: owner-setup.container.j2
+        dest: "{{ owner_setup_home }}/.config/codexia-auth/owner-setup.container"
+        mode: '0600'
+
     - name: Stage the read-only observer for the locked owner operation
       become: true
       become_user: "{{ codexia_service_user }}"
@@ -49,6 +69,7 @@
       become: true
       become_user: "{{ codexia_service_user }}"
       environment:
+        CODEXIA_OWNER_SETUP_DIGEST: "{{ codexia_owner_setup_digest | default('') }}"
         CODEXIA_IMAGE_REPOSITORY: "{{ codexia_image_repository }}"
         CODEXIA_TARGET_REPOSITORY: "{{ codexia_target_repository }}"
         CODEXIA_TARGET_REPOSITORY_ID: "{{ codexia_target_repository_id }}"

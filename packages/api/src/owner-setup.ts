@@ -65,7 +65,13 @@ export function createAccessVerifier(identity: SetupAccessIdentity, keys?: JWTVe
   return async (assertion: unknown): Promise<boolean> => {
     if (typeof assertion !== 'string' || assertion.length === 0 || assertion.length > 8192) return false;
     try {
-      await jwtVerify(assertion, getKey, { issuer, audience: identity.audience, algorithms: ['RS256'] });
+      await jwtVerify(assertion, getKey, {
+        issuer,
+        audience: identity.audience,
+        algorithms: ['RS256'],
+        requiredClaims: ['exp', 'iat'],
+        maxTokenAge: '24h',
+      });
       return true;
     } catch {
       return false;
@@ -93,7 +99,10 @@ function createSetupRateLimiter() {
   };
 }
 
-export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, verifyAccess: (assertion: unknown) => Promise<boolean> = async () => false) {
+export function createOwnerSetupApp(
+  config: BetterAuthRuntimeConfig,
+  verifyAccess: (assertion: unknown) => Promise<boolean> = async () => false,
+) {
   const origin = new URL(config.publicOrigin);
   const [ios] = config.ownerClientIds;
   const introspection = config.oauthIntrospectionClientId;
@@ -265,11 +274,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, verifyAcces
           rateLimit: {
             max: 60,
             timeWindow: RATE_LIMIT_SECONDS * 1000,
-            keyGenerator(request) {
-              // Reserve an independent budget for the Quadlet's actual loopback probe.
-              const peer = request.raw.socket.remoteAddress?.replace(/^::ffff:/u, '');
-              return peer === '127.0.0.1' || peer === '::1' ? 'loopback' : 'network';
-            },
+            keyGenerator: () => 'readiness',
           },
         },
       },
@@ -309,7 +314,7 @@ export function createOwnerSetupApp(config: BetterAuthRuntimeConfig, verifyAcces
           ? (request.headers.origin ?? (fetchSite === 'same-origin' ? origin.origin : undefined))
           : request.headers.origin;
       // The public https hop is established by Cloudflare; here it is proven by the signed Access assertion, not by a network peer.
-      const transportSecure = httpFixture || request.protocol === 'https' || (await verifyAccess(request.headers['cf-access-jwt-assertion']));
+      const transportSecure = httpFixture || (await verifyAccess(request.headers['cf-access-jwt-assertion']));
       if (
         !transportSecure ||
         request.headers.host !== origin.host ||

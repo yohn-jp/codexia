@@ -68,7 +68,7 @@
   when: owner_setup_requested
   ansible.builtin.assert:
     that:
-      - not (codexia_owner_setup_approved | default(false)) or codexia_owner_setup_edge_approved | default(false) is sameas true
+      - not (codexia_owner_setup_approved | default(false))
       - >-
         (codexia_database_initialization_approved | default(false) is sameas true) or
         (codexia_expected_bootstrap_resume is defined and
@@ -79,7 +79,7 @@
       - codexia_oauth_mcp_client_ids is not defined
       - codexia_oauth_owner_client_ids.split(',') | length == 1
       - codexia_auth_bootstrap_image is match(codexia_image_pattern)
-    fail_msg: Staging owner setup requires approved database initialization or verified Auth continuation, a reviewed immutable Full image and the sole registered iOS client. Issuing the grant and opening setup also require a protected recipient and independent Cloudflare path approval.
+    fail_msg: Staging owner setup requires approved database initialization or verified Auth continuation, a reviewed immutable Full image and the sole registered iOS client. Grant issuance requires the separate interactive Bootstrap step.
 
 - name: Observe completed browser setup before rewriting the protected runtime settings
   when: owner_setup_requested

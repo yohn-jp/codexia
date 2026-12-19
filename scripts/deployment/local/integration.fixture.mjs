@@ -50,7 +50,7 @@ const apiRuntime = running => {
   topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
 };
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'owner-setup' && !process.env.NO_HANDOFF) {
-  world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64), pendingHandoff: false, encryptedHandoffPresent: true } };
+  world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) } };
   world.host.backend = { state: 'setup' };
   apiRuntime(true);
 }
@@ -71,7 +71,7 @@ if (stage === 'bootstrap') {
   // After first-time base the next operation is the Owner-setup route (R5), which needs the setup image and its checkpoint.
   if (process.env.SETUP_IMAGE) world.host.database = { ...world.host.database, setupImage: process.env.SETUP_IMAGE, databaseOid: '456',
     bootstrapIntent: { clusterId: '123', databaseOid: '456', image: process.env.SETUP_IMAGE },
-    ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null, pendingHandoff: false, encryptedHandoffPresent: false } };
+    ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null } };
 }
 if (stage === 'deploy') {
   const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
@@ -178,8 +178,6 @@ export function scenario(kind) {
           ownerSetupCheckpoint: {
             setupMarkerPresent: true,
             grantBindingSha256: null,
-            pendingHandoff: false,
-            encryptedHandoffPresent: false,
           },
         },
         backend: { state: 'setup' },
@@ -262,7 +260,12 @@ export function scenario(kind) {
       verifyRelease: async () => ({ archiveSha256: h('b'), sourceSha: main, ...target }),
     },
   };
+  const revealed = [];
   const deps = {
+    revealed,
+    canRevealSecret: () => true,
+    revealSecret: (_, key) => revealed.push(key),
+    ownerAccess: async () => ({ accessTeam: 'fixture', accessAudience: 'a'.repeat(64) }),
     clock: () => new Date(),
     ui,
     target,

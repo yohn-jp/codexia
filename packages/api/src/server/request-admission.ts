@@ -72,11 +72,7 @@ export function createRequestAdmission(dependencies: {
       throw httpFailure(400, 'HOST_INVALID', 'Forwarded Host does not match the request Host');
     }
     if (mcp && publicAuthorities.size > 0 && !publicAuthorities.has(target.host)) {
-      const peer = request.socket.remoteAddress?.replace(/^::ffff:/u, '');
-      const local = peer === '127.0.0.1' || peer === '::1';
-      if (!local || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
-        throw httpFailure(403, 'MCP_HOST_DENIED', 'Request Host is not configured for MCP');
-      }
+      throw httpFailure(403, 'MCP_HOST_DENIED', 'Request Host is not configured for MCP');
     }
   };
   const checkOrigin = (request: IncomingMessage, response: ServerResponse, isApiRoute: boolean, mcpStreamableRoute: boolean) => {

@@ -16,7 +16,6 @@ IMAGE = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
 OWNER = "048058ad-f594-4fe4-bf67-f5793f99f0ce"
 SCRIPT = Path(__file__).with_name("owner-setup.sh")
 AUTH_BOOTSTRAP = Path(__file__).with_name("provision-auth-database.sh")
-OBSERVER = Path(__file__).with_name("preflight-observe.py").resolve()
 LEDGER = "sha256:" + "b" * 64
 BINDING = "a" * 64
 
@@ -48,7 +47,7 @@ class OwnerSetupTests(unittest.TestCase):
             "CODEXIA_TARGET_OWNER_ID": "502", "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin:{os.environ.get('PATH', '')}",
             "TRACE": str(self.trace), "OWNER": OWNER, "DESCRIPTION": json.dumps({"state": "BLOCKED"}),
-            "GRANT_BINDING": BINDING, "GATE_STATE_FILE": str(self.gate_state),
+            "CODEXIA_OWNER_SETUP_DIGEST": "d" * 64, "GRANT_BINDING": BINDING, "GATE_STATE_FILE": str(self.gate_state),
         }
         self.executable("podman", r'''#!/usr/bin/env bash
 set -eu
@@ -79,13 +78,14 @@ case "$1" in
         ;;
     run)
         if [[ "${*: -2:1}" == --replace-explicitly-approved ]]; then
+            [[ "$(cat)" == "$CODEXIA_OWNER_SETUP_DIGEST" ]] || exit 35
             echo replaced >>"$TRACE"
             printf '%s\n' replacement-grant
             exit 0
         fi
         case "${*: -1}" in
             --describe) printf '%s\n' "$DESCRIPTION" ;;
-            --issue-new-approved) echo issued >>"$TRACE"; printf '%s\n' fixture-grant ;;
+            --issue-new-approved) [[ "$(cat)" == "$CODEXIA_OWNER_SETUP_DIGEST" ]] || exit 35; echo issued >>"$TRACE"; printf '%s\n' fixture-grant ;;
             --prepare-activation) echo prepared >>"$TRACE"; printf '%s\n' "$OWNER" ;;
             */verify-auth-clients.js) echo verified >>"$TRACE" ;;
             --apply) echo migrated >>"$TRACE" ;;
@@ -109,25 +109,6 @@ case "${*: -1}" in
 esac
 ''')
         self.executable("python3", f'#!/usr/bin/env bash\nexec {sys.executable!r} "$@"\n')
-        self.executable("codexia-preflight-observe", f'''#!/usr/bin/env python3
-import importlib.util
-import os
-from pathlib import Path
-import sys
-
-spec = importlib.util.spec_from_file_location("preflight_observe", {str(OBSERVER)!r})
-observer = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(observer)
-try:
-    operation, descriptor, binding = sys.argv[1:]
-    if descriptor != "9" or operation not in ("check-owner-handoff", "export-owner-handoff"):
-        raise ValueError("unexpected selector")
-    envelope = observer.read_owner_handoff(Path(os.environ["HOME"]), 9, binding)
-    if operation == "export-owner-handoff":
-        sys.stdout.buffer.write(envelope)
-except (ValueError, OSError):
-    sys.exit(1)
-''')
         self.executable("systemctl", '#!/usr/bin/env bash\necho "$*" >>"$TRACE"\n'
                         'if [[ "$*" == "is-active codexia-cloudflared.service" ]]; then echo active; fi\n')
         self.executable("curl", '#!/usr/bin/env bash\necho "curl $*" >>"$TRACE"\nprintf 200\n')
@@ -187,15 +168,6 @@ except (ValueError, OSError):
     def run_setup(self, operation, *args):
         return subprocess.run(["bash", str(SCRIPT), operation, IMAGE, *args], env=self.environment,
                               text=True, capture_output=True, check=False)
-
-    def bound_handoff(self):
-        ciphertext = "fixture-grant\n"
-        self.private_file(self.state / "owner-setup.grant", ciphertext)
-        self.private_file(self.state / "owner-setup.grant.receipt.json", json.dumps({
-            "format": "codexia-owner-handoff/v2",
-            "grantBindingSha256": self.environment["GRANT_BINDING"],
-            "envelopeSha256": hashlib.sha256(ciphertext.encode()).hexdigest(),
-        }))
 
     def test_locked_application_resume_rejects_changed_binding_or_ledger(self):
         self.mock_host_postgres_socket()
@@ -334,79 +306,35 @@ esac
         self.private_file(self.state / "owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
         result = self.run_setup("--converge", "NEW_APPROVED")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.state / "owner-setup.grant").read_text(), "fixture-grant\n")
-        self.assertEqual(self.trace.read_text().splitlines().count("issued"), 1)
+        self.assertFalse((self.state / "owner-setup.grant").exists())
+        self.assertNotIn("fixture-grant", result.stdout + result.stderr)
         self.assertNotIn("migrated", self.trace.read_text())
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
-        result = self.run_setup("--converge", "NEW_APPROVED")
+        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED").returncode, 0)
+        self.assertEqual(self.trace.read_text().splitlines().count("issued"), 1)
+        self.assertNotEqual(self.run_setup("--export-handoff", BINDING).returncode, 0)
+
+    def test_replacement_requires_interactive_confirmation(self):
+        import pty
+        self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
+        self.assertNotEqual(self.run_setup("--replace-explicitly-approved", OWNER).returncode, 0)
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        os.write(master, (OWNER + "\n").encode())
+        result = subprocess.run(["bash", str(SCRIPT), "--replace-explicitly-approved", IMAGE, OWNER],
+                                stdin=slave, stdout=slave, stderr=subprocess.PIPE, env=self.environment, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.trace.read_text().splitlines().count("issued"), 1)
-
-    def test_pending_grant_with_missing_ciphertext_stops_before_setup_start(self):
-        self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
-        result = self.run_setup("--converge", "OBSERVE_ONLY")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("start", self.trace.read_text())
-        self.assertFalse(self.unit.exists())
-
-    def test_issued_grant_exports_only_for_its_binding_until_approved_reissue(self):
-        self.private_file(self.state / "owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
-        issued = self.run_setup("--converge", "NEW_APPROVED")
-        self.assertEqual(issued.returncode, 0, issued.stderr)
-        self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
-        original = self.run_setup("--export-handoff", BINDING)
-        self.assertEqual(original.returncode, 0, original.stderr)
-        self.assertEqual(original.stdout, "fixture-grant\n")
-        converged = self.run_setup("--converge", "NEW_APPROVED")
-        self.assertNotEqual(converged.returncode, 0)
-        self.assertEqual(self.trace.read_text().splitlines().count("issued"), 1)
-        self.assertEqual((self.state / "owner-setup.grant").read_text(), original.stdout)
-
-        # An older envelope may stay valid for the original Owner. The CLI
-        # exporter refuses it because it has no protected receipt.
-        (self.state / "owner-setup.grant.receipt.json").unlink()
-        legacy = self.run_setup("--export-handoff", BINDING)
-        self.assertNotEqual(legacy.returncode, 0)
-        self.assertEqual(legacy.stdout, "")
-        self.assertIn("independently approving reissue", legacy.stderr)
-
-        replacement_binding = "c" * 64
-        self.environment["GRANT_BINDING"] = replacement_binding
-        replacement = self.run_setup("--replace-explicitly-approved", OWNER)
-        self.assertEqual(replacement.returncode, 0, replacement.stderr)
-        stale = self.run_setup("--export-handoff", BINDING)
-        self.assertNotEqual(stale.returncode, 0)
-        self.assertEqual(stale.stdout, "")
-        current = self.run_setup("--export-handoff", replacement_binding)
-        self.assertEqual(current.returncode, 0, current.stderr)
-        self.assertEqual(current.stdout, "replacement-grant\n")
-
-    def test_interrupted_replacement_with_ciphertext_but_no_new_receipt_cannot_export(self):
-        self.private_file(self.state / "owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
-        issued = self.run_setup("--converge", "NEW_APPROVED")
-        self.assertEqual(issued.returncode, 0, issued.stderr)
-        receipt = self.state / "owner-setup.grant.receipt.json"
-        original_receipt = receipt.read_bytes()
-        self.executable("mv", '#!/usr/bin/env bash\n'
-                        'if [[ "${*: -1}" == */owner-setup.grant.receipt.json ]]; then exit 1; fi\n'
-                        f'exec {shutil.which("mv")!r} "$@"\n')
-        self.environment["GRANT_BINDING"] = "c" * 64
-        replacement = self.run_setup("--replace-explicitly-approved", OWNER)
-        self.assertNotEqual(replacement.returncode, 0)
-        self.assertTrue((self.state / "owner-setup.grant.pending").exists())
-        self.assertEqual((self.state / "owner-setup.grant").read_text(), "replacement-grant\n")
-        self.assertEqual(receipt.read_bytes(), original_receipt)
-        delivery = self.run_setup("--export-handoff", self.environment["GRANT_BINDING"])
-        self.assertNotEqual(delivery.returncode, 0)
-        self.assertEqual(delivery.stdout, "")
+        output = os.read(master, 4096).decode()
+        self.assertEqual(output.count("登録キー（一度だけ表示）"), 1)
+        self.assertFalse((self.state / "owner-setup.grant").exists())
 
     def test_replaced_grant_requires_a_fresh_r5_approval_before_gate_open(self):
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
         self.environment["GRANT_BINDING"] = "b" * 64
-        self.bound_handoff()
         expected = {
             "setupMarkerPresent": True, "grantBindingSha256": "a" * 64,
-            "pendingHandoff": False, "encryptedHandoffPresent": True, "settingsSha256": None,
+            "settingsSha256": None,
         }
         self.environment["CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT"] = json.dumps(expected)
         result = self.run_setup("--converge", "NEW_APPROVED")
@@ -417,7 +345,7 @@ esac
 
         expected["grantBindingSha256"] = "b" * 64
         self.environment["CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT"] = json.dumps(expected)
-        result = self.run_setup("--converge", "NEW_APPROVED")
+        result = self.run_setup("--converge", "OBSERVE_ONLY")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("sudo -n /usr/local/sbin/codexia-api-gate open", self.trace.read_text())
 
@@ -426,7 +354,7 @@ esac
         self.private_file(self.runtime, f"CODEXIA_OAUTH_OWNER_SUBJECT={OWNER}\n")
         expected = {
             "setupMarkerPresent": True, "grantBindingSha256": "a" * 64,
-            "pendingHandoff": False, "encryptedHandoffPresent": False, "settingsSha256": None,
+            "settingsSha256": None,
         }
         self.environment["CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT"] = json.dumps(expected)
         result = self.run_setup("--prepare-activation")
@@ -442,7 +370,6 @@ esac
 
     def test_setup_readiness_verification_precedes_gate_open(self):
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
-        self.bound_handoff()
         self.environment["PROBE_STATUS"] = "1"
         result = self.run_setup("--converge", "OBSERVE_ONLY")
         self.assertNotEqual(result.returncode, 0)
@@ -460,7 +387,6 @@ esac
             "DESCRIPTION": json.dumps({"state": "SETUP_PENDING", "grantId": OWNER}),
         })
         self.private_file(self.runtime, self.runtime.read_text() + "CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios\n")
-        self.bound_handoff()
         result = self.run_setup("--converge", "OBSERVE_ONLY")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("iOS client differs from the certified deployment", result.stderr)
@@ -471,14 +397,10 @@ esac
         result = self.run_setup("--converge", "OBSERVE_ONLY")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_expired_grant_and_interrupted_reissue_stop_even_with_an_envelope(self):
+    def test_expired_grant_cannot_open_gate(self):
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
-        self.bound_handoff()
         self.environment["GRANT_LIVE"] = "f"
-        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED").returncode, 0)
-        self.environment["GRANT_LIVE"] = "t"
-        self.private_file(self.state / "owner-setup.grant.pending", "handoff-in-progress")
-        self.assertNotEqual(self.run_setup("--converge", "NEW_APPROVED").returncode, 0)
+        self.assertNotEqual(self.run_setup("--converge", "OBSERVE_ONLY").returncode, 0)
         self.assertNotIn("start", self.trace.read_text())
 
     def test_marker_loss_resumes_only_against_the_bound_fresh_database(self):
