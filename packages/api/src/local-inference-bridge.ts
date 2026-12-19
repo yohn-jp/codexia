@@ -335,6 +335,7 @@ export class LocalInferenceBridges {
     return async (input, signal, onProgress) => {
       const delay = authorization.expiresAt - Date.now();
       if (delay <= 0) throw new Error('Desktop inference authorization expired');
+      if (signal.aborted) throw new Error('Desktop inference was cancelled');
       const controller = new AbortController();
       const abort = () => controller.abort();
       const call = { authorization, abort };

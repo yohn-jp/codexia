@@ -9,10 +9,10 @@ import { LocalInferenceBridges, type LocalInferenceSession } from './local-infer
 
 const session: LocalInferenceSession = { ownerId: 'owner', sessionId: 'session-one', expiresAt: Date.now() + 60_000 };
 
-function inferOnce(bridges: LocalInferenceBridges, authorization?: EventStreamAuthorization) {
+function inferOnce(bridges: LocalInferenceBridges, authorization?: EventStreamAuthorization, signal = new AbortController().signal) {
   const infer = bridges.forProject('project-one', authorization);
   assert.ok(infer);
-  return infer({ system: 's', prompt: 'p' }, new AbortController().signal);
+  return infer({ system: 's', prompt: 'p' }, signal);
 }
 
 async function connect(bridges: LocalInferenceBridges, validate: () => Promise<LocalInferenceSession | undefined>) {
@@ -92,6 +92,13 @@ test('revoking an MCP token aborts only its call and leaves the Desktop connecti
     assert.equal(JSON.parse(String((await once(desktop, 'message'))[0])).type, 'cancel');
     assert.ok(bridges.forProject('project-one'));
     await assert.rejects(inferOnce(bridges, { ...authorization, expiresAt: Date.now() - 1 }), /expired/u);
+    const aborted = new AbortController();
+    aborted.abort();
+    const sent: unknown[] = [];
+    desktop.on('message', frame => sent.push(frame));
+    await assert.rejects(inferOnce(bridges, authorization, aborted.signal), /cancelled/u);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(sent, [], 'an already aborted request is never sent to the Desktop');
   } finally {
     bridges.close();
     await close();
