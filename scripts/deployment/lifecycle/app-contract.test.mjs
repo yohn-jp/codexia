@@ -477,6 +477,9 @@ test('only the newest strictly earlier release matching API and storage metadata
   ];
   assert.equal(selectPriorPublication(rejected, head), undefined);
   assert.equal(selectPriorPublication([release('1.0.10'), ...rejected, release('1.0.9')], head).metadata.version, '1.0.10');
+  const older = metadata => metadata.version === '1.0.9';
+  assert.equal(selectPriorPublication([release('1.0.10'), release('1.0.9')], head, older).metadata.version, '1.0.9');
+  assert.equal(selectPriorPublication([release('1.0.10')], head, older), undefined);
 });
 
 test('published transitions require an upwards version and matching certified database and API identities', () => {
