@@ -37,37 +37,34 @@ export function defineModuleAction(
   options: ModuleActionOptions = {},
 ): ModuleAction {
   const inputSchema = typeof input === 'function' ? { parse: input } : input;
+  const { failureCode } = options;
 
   return {
     id,
     effect,
     ...(options.authorOnly ? { authorOnly: options.authorOnly } : {}),
-    inputSchema: {
-      parse(value) {
-        try {
-          return inputSchema.parse(value);
-        } catch (error) {
-          if (error instanceof TypeError && !errorCode(error)) Object.assign(error, { code: 'invalid_input' });
-          throw error;
+    // failureCode を持つモジュールだけが、元の failure() と同じく TypeError を invalid_input として扱う。
+    inputSchema: failureCode
+      ? {
+          parse(value) {
+            try {
+              return inputSchema.parse(value);
+            } catch (error) {
+              if (error instanceof TypeError && !errorCode(error)) Object.assign(error, { code: 'invalid_input' });
+              throw error;
+            }
+          },
         }
-      },
-    },
+      : inputSchema,
     outputSchema: options.outputSchema ?? objectOutputSchema,
     ...(options.job ? { job: options.job } : {}),
     async invoke(value, context) {
-      if (!options.failureCode) {
-        try {
-          return await invoke(value, context);
-        } catch (error) {
-          if (error instanceof TypeError && !errorCode(error)) Object.assign(error, { code: 'invalid_input' });
-          throw error;
-        }
-      }
+      if (!failureCode) return invoke(value, context);
       try {
         return await invoke(value, context);
       } catch (error) {
         const cause = error instanceof Error ? error : new Error(String(error));
-        const code = errorCode(error) ?? (cause instanceof TypeError ? 'invalid_input' : (options.failureCode ?? 'module_action_failed'));
+        const code = errorCode(error) ?? (cause instanceof TypeError ? 'invalid_input' : failureCode);
         const retryable =
           options.retryable ?? Boolean(error && typeof error === 'object' && (error as { retryable?: unknown }).retryable === true);
         const result: ActionResult = {
