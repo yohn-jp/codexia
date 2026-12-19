@@ -9,7 +9,7 @@ import {
 import type { TextChange } from '../editor/evidence';
 
 const DATABASE_NAME = 'scriptorium-recovery';
-const DATABASE_VERSION = 7;
+const DATABASE_VERSION = 6;
 const ENTRY_STORE = 'pgOperations';
 const SCRATCH_STORE = 'pgScratch';
 const SCRATCH_PAYLOAD_STORE = 'pgScratchPayloads';
@@ -379,7 +379,6 @@ export class BrowserJournal {
       };
       request.onupgradeneeded = () => {
         const database = request.result;
-        if (database.objectStoreNames.contains('pgApplications')) database.deleteObjectStore('pgApplications');
         if (!database.objectStoreNames.contains(ENTRY_STORE)) {
           const entries = database.createObjectStore(ENTRY_STORE, { keyPath: 'key' });
           entries.createIndex('documentKey', 'documentKey', { unique: false });

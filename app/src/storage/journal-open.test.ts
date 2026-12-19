@@ -148,3 +148,27 @@ test('draft cleanup preserves an operation bound by another tab even when genera
   assert.equal(deleted, false);
   journal.close();
 });
+
+test('upgrade never deletes stores, so a rollback to the previous UI can still open the journal', async () => {
+  install();
+  const opened = BrowserJournal.open();
+  const request = firstRequest();
+  const stores = new Set(['pgApplications']);
+  let deleted = 0;
+  const store = { createIndex: () => undefined };
+  Object.assign(request.result, {
+    objectStoreNames: { contains: (name: string) => stores.has(name) },
+    createObjectStore: (name: string) => {
+      stores.add(name);
+      return store;
+    },
+    deleteObjectStore: () => {
+      deleted += 1;
+    },
+  });
+  request.onupgradeneeded?.();
+  request.onsuccess?.();
+  await opened;
+  assert.equal(deleted, 0);
+  assert.equal(stores.has('pgApplications'), true);
+});
