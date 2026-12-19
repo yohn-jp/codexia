@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 // Bootstrap .deb生成入口。ローカル・PR・正式公開で同じ入口を使う。
 // 使い方: node scripts/deployment/package/build-deb.mjs --version <SemVer> --out <dir> [--default-release <dir>]
 import { build } from 'esbuild';
+import { CF_PINNED_VERSION, installCfPackage } from '../local/cf-runtime.mjs';
 import {
   BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY,
   BOOTSTRAP_RELEASE_MANIFEST,
@@ -183,7 +184,7 @@ const ghArchive = await pinnedArchive(
 const stage = mkdtempSync(path.join(out, '.stage-'));
 const install = path.join(stage, prefix);
 mkdirSync(path.join(install, 'node'), { recursive: true });
-// cf-runtimeがnpm-cli.jsを使うためbin/nodeとlib/node_modules/npmだけを残す。
+// ビルド時に固定cfを検証するため、公式Nodeと同じ配布物のnpmを使う。
 execFileSync(
   'tar',
   [
@@ -236,6 +237,32 @@ for (const relative of [...shipped].sort()) {
   const target = path.join(install, relative);
   mkdirSync(path.dirname(target), { recursive: true });
   copyFileSync(absolute, target);
+}
+// npm の一時プロファイル/キャッシュは .deb に含めない。固定依存閉包だけを収録する。
+const cfScratch = mkdtempSync(path.join(out, '.cf-build-'));
+try {
+  const { workDir, cli } = await installCfPackage({
+    root: cfScratch,
+    supplyDirectory: path.join(root, 'deploy/opentofu/supply'),
+    nodeExecutable: path.join(install, 'node/bin/node'),
+  });
+  cpSync(path.join(workDir, 'node_modules'), path.join(install, 'deploy/opentofu/supply/cf-runtime/node_modules'), {
+    recursive: true,
+    verbatimSymlinks: true,
+  });
+  const version = execFileSync(
+    path.join(install, 'node/bin/node'),
+    [path.join(install, 'deploy/opentofu/supply/cf-runtime', path.relative(workDir, cli)), '--version'],
+    {
+      cwd: cfScratch,
+      encoding: 'utf8',
+      env: { PATH: '/usr/bin:/bin', HOME: cfScratch, NO_COLOR: '1', CF_SEND_TELEMETRY: '0' },
+      timeout: 30_000,
+    },
+  ).trim();
+  if (version !== CF_PINNED_VERSION) throw new Error('同梱した cf が固定版で起動できません');
+} finally {
+  rmSync(cfScratch, { recursive: true, force: true });
 }
 if (defaultRelease) {
   const directory = path.join(install, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY);

@@ -42,18 +42,8 @@ export function recentActivityIdentityKey(identity: RecentActivityProjectIdentit
     : JSON.stringify(workIdentity);
 }
 
-export function sceneExistsInTree(tree: Tree, sceneId: string): boolean {
+function sceneExistsInTree(tree: Tree, sceneId: string): boolean {
   return tree.volumes.some(volume => volume.chapters.some(chapter => chapter.scenes.some(scene => scene.id === sceneId)));
-}
-
-export function sceneTitleInTree(tree: Tree, sceneId: string): string {
-  for (const volume of tree.volumes) {
-    for (const chapter of volume.chapters) {
-      const scene = chapter.scenes.find(item => item.id === sceneId);
-      if (scene) return scene.title || sceneId;
-    }
-  }
-  return sceneId;
 }
 
 /** Merge the current browser cursor with one server cursor per device. */

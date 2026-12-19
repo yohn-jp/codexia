@@ -28,7 +28,6 @@ import { ProposalReview } from '../contributions/ProposalReview';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
-import { BrowserJournal, JOURNAL_BLOCKED_MESSAGE, JOURNAL_CLOSED_MESSAGE, journalFailureRetryable } from '../storage/journal';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { themeVars } from '../theme.css';
@@ -64,7 +63,8 @@ import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog'
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
-import { workspaceSelectionPath, writeWorkspaceSelection } from './selection';
+import { useWorkspaceJournal } from './use-workspace-journal';
+import { useWorkspaceSelection } from './use-workspace-selection';
 import {
   selectWorkspaceSaveProjection,
   useActiveHeadings,
@@ -94,14 +94,6 @@ function inlineVarName(variable: `var(--${string})`): `--${string}` {
   return variable.slice(4, -1) as `--${string}`;
 }
 
-function persistSelectionSafely(authorScope: string, selection: { projectId: string; documentId: string }): void {
-  try {
-    writeWorkspaceSelection(window.localStorage, authorScope, selection);
-  } catch {
-    /* Route and journal state do not depend on preferences. */
-  }
-}
-
 export function PersistenceWorkspace({
   coordinator,
   onSignOut,
@@ -121,8 +113,6 @@ export function PersistenceWorkspace({
 
   const [theme, setTheme] = useState(loadThemeMode);
   const [themeError, setThemeError] = useState('');
-  const [journal, setJournal] = useState<BrowserJournal | null>(null);
-  const [journalError, setJournalError] = useState('');
   const [explicitRouteDocumentId, setExplicitRouteDocumentId] = useState(() => {
     const route = parseApplicationLocation(window.location.href);
     return route?.mode === mode ? (route.resource?.sceneId ?? '') : '';
@@ -234,6 +224,23 @@ export function PersistenceWorkspace({
     writingContinue,
     consumeWritingContinue,
   } = useManuscriptNavigation(coordinator, { projectId, documentId, projectIdRef, editorRef, setPageError, setEvidenceJump, requestPanel });
+  const { reflectSelection, commitSelection, selectProject } = useWorkspaceSelection({
+    mode,
+    authorScope,
+    coordinator,
+    projectId,
+    setProjectId,
+    documentId,
+    setDocumentId,
+    textSelectionRef,
+    setExplicitRouteDocumentId,
+    beginSelection,
+    selectDocument,
+    setPageError,
+    setReading,
+    refreshOutline: outline.refresh,
+    resetOutline: () => outline.view.reset(),
+  });
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
   const documentEvidence = useDocumentEvidence(
     coordinator,
@@ -250,6 +257,7 @@ export function PersistenceWorkspace({
   );
   const { reload: reloadEvidence } = documentEvidence;
   const revisionHistory = useRevisionHistory(coordinator, project?.id ?? '', sessionBlocked);
+  const { journal, journalError, retryJournal, journalRecoverable } = useWorkspaceJournal(coordinator);
   const moduleFeature = useModules(coordinator, journal, {
     projectId,
     authorScope,
@@ -330,41 +338,6 @@ export function PersistenceWorkspace({
     },
     [requestPanel],
   );
-  // The Navigation API tracks actual session-history entries, including identical URLs.
-  const confirmedEntryKey = useRef(window.navigation?.currentEntry?.key);
-  const restoreConfirmedEntry = useCallback(() => {
-    const navigation = window.navigation;
-    const key = confirmedEntryKey.current;
-    if (!navigation || !key || key === navigation.currentEntry?.key) return;
-    const { committed, finished } = navigation.traverseTo(key);
-    void Promise.all([committed, finished]).catch(() => {
-      // A newer navigation can supersede restoration. Do not rewrite its history entry.
-    });
-  }, []);
-  const updateRouteSelection = useCallback((selection: { projectId: string; documentId: string } | null, replace: boolean) => {
-    const nextPath = workspaceSelectionPath(mode, selection, window.location.search);
-    const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (nextPath !== currentPath) window.history[replace ? 'replaceState' : 'pushState'](window.history.state, '', nextPath);
-    confirmedEntryKey.current = window.navigation?.currentEntry?.key;
-  }, []);
-
-  /** The single place where a confirmed selection reaches the stored selection and the route. */
-  const reflectSelection = useCallback(
-    (next: { projectId: string; documentId: string }, replaceRoute: boolean) => {
-      persistSelectionSafely(authorScope, next);
-      updateRouteSelection(next, replaceRoute);
-    },
-    [authorScope, updateRouteSelection],
-  );
-  /** A selection the view decides (a creation, an import, a structure edit) is confirmed to the coordinator, then reflected. */
-  const commitSelection = useCallback(
-    (next: { projectId: string; documentId: string }, replaceRoute: boolean) => {
-      coordinator.confirmSelection(next);
-      reflectSelection(next, replaceRoute);
-    },
-    [coordinator, reflectSelection],
-  );
-
   // Display-only wording of the last failed save. Whether a save failed is the machine's fact.
   const [saveFailureDetail, setSaveFailureDetail] = useState<{
     identity: { projectId: string; documentId: string };
@@ -395,48 +368,6 @@ export function PersistenceWorkspace({
 
   // The editor reports a change synchronously; the coordinator takes the text and tells the machine.
   const onEditorChange = coordinator.editorChanged;
-
-  const [journalAttempt, setJournalAttempt] = useState(0);
-  // The blocked/closed message stays until a journal is actually bound: no early unprotect while reopening.
-  const retryJournal = useCallback(() => {
-    setJournalAttempt(value => value + 1);
-  }, []);
-  const journalRecoverable = journalError !== '' && journalFailureRetryable(journalError);
-
-  useEffect(() => {
-    const abandon = new AbortController();
-    const release = (message: string) => {
-      if (abandon.signal.aborted) return;
-      coordinator.journal()?.close();
-      coordinator.bindJournal(null);
-      setJournal(null);
-      setJournalError(message);
-    };
-    void BrowserJournal.open({
-      signal: abandon.signal,
-      onBlocked: () => setJournalError(JOURNAL_BLOCKED_MESSAGE),
-      onClosed: () => release(JOURNAL_CLOSED_MESSAGE),
-    })
-      .then(value => {
-        if (abandon.signal.aborted) {
-          value.close();
-          return;
-        }
-        coordinator.bindJournal(value);
-        setJournal(value);
-        setJournalError('');
-      })
-      .catch((error: unknown) => {
-        if (abandon.signal.aborted) return;
-        setJournalError(error instanceof Error ? error.message : 'IndexedDB回復Journalを開けませんでした。');
-      });
-    return () => {
-      abandon.abort();
-      coordinator.journal()?.close();
-      coordinator.bindJournal(null);
-      setJournal(null);
-    };
-  }, [coordinator, journalAttempt]);
 
   useEffect(() => {
     // The resume feature flushes its own position when the page is hidden; here only the return is observed.
@@ -658,68 +589,6 @@ export function PersistenceWorkspace({
     [coordinator, documentId, projectId],
   );
 
-  useEffect(() => {
-    const onPopState = () => {
-      const route = parseApplicationLocation(window.location.href);
-      const target =
-        route?.mode === mode && route.resource?.projectId
-          ? { projectId: route.resource.projectId, documentId: route.resource.sceneId ?? '' }
-          : null;
-      const nextProjectId = target?.projectId ?? '';
-      const nextDocumentId = target?.documentId ?? '';
-      if (nextProjectId === projectId && nextDocumentId && nextDocumentId !== documentId) {
-        // History navigation must retain the active editor until the target read
-        // succeeds, just like an outline selection. Do not push a history entry.
-        const pending = selectDocument(nextDocumentId, undefined, true);
-        const intent = coordinator.currentSelectionIntent();
-        void pending.then(opened => {
-          if (intent !== coordinator.currentSelectionIntent()) return;
-          if (opened) {
-            setExplicitRouteDocumentId(nextDocumentId);
-            outline.refresh();
-          } else restoreConfirmedEntry();
-        });
-        return;
-      }
-      const intent = beginSelection();
-      if (nextProjectId === projectId && nextDocumentId === documentId) {
-        confirmedEntryKey.current = window.navigation?.currentEntry?.key;
-        return;
-      }
-      void (async () => {
-        const result = await coordinator.transitionTo({ intent, selection: target });
-        if (!coordinator.isSelectionCurrent(intent)) return;
-        if (!result.transitioned) {
-          const message = result.blocked ? navigationBlockMessage(result.blocked) : '';
-          if (message) setPageError(message);
-          restoreConfirmedEntry();
-          return;
-        }
-        confirmedEntryKey.current = window.navigation?.currentEntry?.key;
-        setExplicitRouteDocumentId(nextDocumentId);
-        outline.refresh();
-        if (target) persistSelectionSafely(authorScope, target);
-        textSelectionRef.current = null;
-        setReading(false);
-        setProjectId(nextProjectId);
-        setDocumentId(nextDocumentId);
-      })();
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [
-    authorScope,
-    beginSelection,
-    closeActiveDocument,
-    coordinator,
-    documentId,
-    mode,
-    projectId,
-    protectTransition,
-    selectDocument,
-    restoreConfirmedEntry,
-  ]);
-
   const editStructure = useDocumentStructure(
     coordinator,
     { projectId, documents, projectIdRef },
@@ -849,24 +718,6 @@ export function PersistenceWorkspace({
     if (!coordinator.adoptRecoveredDraft()) return;
     setNotice('最新Revisionを基準に下書きを保護します。作品へ反映するには「今すぐ保存」を選んでください。');
   }
-
-  const selectProject = async (nextProjectId: string): Promise<void> => {
-    if (nextProjectId === projectId) return;
-    const intent = beginSelection();
-    const next = { projectId: nextProjectId, documentId: '' };
-    const result = await coordinator.transitionTo({ intent, selection: next });
-    if (result.blocked) {
-      const message = navigationBlockMessage(result.blocked);
-      if (message) setPageError(message);
-    }
-    if (!result.transitioned) return;
-    reflectSelection(next, false);
-    textSelectionRef.current = null;
-    setDocumentId('');
-    setProjectId(nextProjectId);
-    outline.view.reset();
-    setReading(false);
-  };
 
   const navigateReference = useCallback(
     async (path: string): Promise<void> => {
