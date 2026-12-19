@@ -106,14 +106,23 @@ test('portable import preserves parent-first insertion order for mixed input pos
   const parent = '00000000-0000-4000-8000-000000000002';
   const otherRoot = '00000000-0000-4000-8000-000000000003';
   const childAfterParent = '00000000-0000-4000-8000-000000000004';
-  const revisionId = '00000000-0000-4000-8000-000000000011';
   const document = { kind: 'scene', title: 'Scene', orderKey: '1', markdown: '' } as const;
   const archive = emptyArchive();
   archive.documents = [
-    { ...document, id: childBeforeParent, parentId: parent, revisionId },
-    { ...document, id: parent, parentId: null, revisionId },
-    { ...document, id: otherRoot, parentId: null, revisionId },
-    { ...document, id: childAfterParent, parentId: otherRoot, revisionId },
+    {
+      ...document,
+      id: childBeforeParent,
+      parentId: parent,
+      revisionId: '00000000-0000-4000-8000-000000000011',
+    },
+    { ...document, id: parent, parentId: null, revisionId: '00000000-0000-4000-8000-000000000012' },
+    { ...document, id: otherRoot, parentId: null, revisionId: '00000000-0000-4000-8000-000000000013' },
+    {
+      ...document,
+      id: childAfterParent,
+      parentId: otherRoot,
+      revisionId: '00000000-0000-4000-8000-000000000014',
+    },
   ];
 
   await importWorkArchive(store.persistence, archive, 'owner');
