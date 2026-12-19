@@ -4,6 +4,14 @@ import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { navigationBlockMessage } from './saveMessages';
 import { type WorkspaceSelection, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
 
+function persistSelectionSafely(authorScope: string, selection: WorkspaceSelection): void {
+  try {
+    writeWorkspaceSelection(window.localStorage, authorScope, selection);
+  } catch {
+    /* Route and journal state do not depend on preferences. */
+  }
+}
+
 interface WorkspaceSelectionOptions {
   mode: 'desktop';
   authorScope: string;
@@ -65,7 +73,7 @@ export function useWorkspaceSelection({
   /** The single place where a confirmed selection reaches the stored selection and the route. */
   const reflectSelection = useCallback(
     (next: WorkspaceSelection, replaceRoute: boolean) => {
-      writeWorkspaceSelection(window.localStorage, authorScope, next);
+      persistSelectionSafely(authorScope, next);
       updateRouteSelection(next, replaceRoute);
     },
     [authorScope, updateRouteSelection],
@@ -152,7 +160,7 @@ export function useWorkspaceSelection({
         confirmedEntryKey.current = window.navigation?.currentEntry?.key;
         setExplicitRouteDocumentId(nextDocumentId);
         refreshOutline();
-        if (target) writeWorkspaceSelection(window.localStorage, authorScope, target);
+        if (target) persistSelectionSafely(authorScope, target);
         textSelectionRef.current = null;
         setReading(false);
         setProjectId(nextProjectId);
