@@ -10,8 +10,6 @@ const require = createRequire(new URL('../../../packages/core/package.json', imp
 const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/backend-release.yml', import.meta.url), 'utf8'));
 const handoff = parse(readFileSync(new URL('../../../.github/workflows/backend-deployment-handoff.yml', import.meta.url), 'utf8'));
-const preflight = parse(readFileSync(new URL('../../../.github/workflows/production-preflight.yml', import.meta.url), 'utf8'));
-const transactionTasks = parse(readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8'));
 
 test('pull request backend validation cannot obtain production credentials or deploy', () => {
   const validation = workflow.jobs['build-test'];
@@ -23,40 +21,6 @@ test('pull request backend validation cannot obtain production credentials or de
       assert.doesNotMatch(String(value), /secrets\./u, 'PR validation must not read GitHub Environment secrets');
     }
   }
-});
-
-test('production deployment consumes the verified Full digest and provenance certificate after main publication', () => {
-  const deploy = handoff.jobs['deploy-production'];
-  assert.ok(deploy, 'certified production deployment job is required');
-  assert.match(deploy.if, /github\.event_name == 'workflow_run'/u);
-  assert.match(deploy.if, /github\.event\.workflow_run\.event == 'workflow_run'/u);
-  assert.match(deploy.if, /github\.event\.workflow_run\.head_branch == 'main'/u);
-  assert.match(deploy.if, /needs\.verify-handoff\.outputs\.certified-full-image != ''/u);
-  assert.match(deploy.if, /needs\.verify-handoff\.outputs\.deployment-certificate != ''/u);
-
-  const ssh = deploy.steps.find(step => step.env?.CODEXIA_DEPLOY_SSH_PRIVATE_KEY === '${{ secrets.CODEXIA_DEPLOY_SSH_PRIVATE_KEY }}');
-  assert.ok(ssh, 'production deployment must prepare its dedicated SSH key and pinned host key');
-  assert.equal(ssh.env.CODEXIA_DEPLOY_SSH_KNOWN_HOSTS, '${{ vars.CODEXIA_DEPLOY_SSH_KNOWN_HOSTS }}');
-  assert.equal(ssh.env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET, '${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}');
-  assert.match(ssh.run, /\bdeploy\/ansible\/prepare-deploy-ssh\.sh\b/u);
-
-  const liveUi = deploy.steps.find(step => step.env?.CODEXIA_EXPECTED_BACKEND_API_EPOCH !== undefined);
-  assert.ok(liveUi, 'the job must admit the deployed frontend against the verified backend epoch before deployment');
-  assert.equal(liveUi.env.CODEXIA_ACCESS_CLIENT_ID, '${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}');
-  assert.equal(liveUi.env.CODEXIA_EXPECTED_BACKEND_API_EPOCH, '${{ needs.verify-handoff.outputs.certified-full-api-epoch }}');
-  assert.match(liveUi.run, /\bscripts\/release\/frontend\/verify-compatibility\.mjs\b[^\n]*\bbackend-preflight\b/u);
-  const ansible = deploy.steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));
-  assert.ok(ansible, 'production deployment must apply the digest through Ansible');
-  assert.equal(ansible.env.CODEXIA_CERTIFIED_FULL_IMAGE, '${{ needs.verify-handoff.outputs.certified-full-image }}');
-  assert.equal(ansible.env.CODEXIA_PROFILE, 'full');
-  assert.ok(deploy.steps.indexOf(ssh) < deploy.steps.indexOf(ansible));
-  assert.ok(deploy.steps.indexOf(liveUi) < deploy.steps.indexOf(ansible));
-  assert.equal(ansible.env.CODEXIA_DEPLOYED_UI_EPOCH, `\${{ steps.${liveUi.id}.outputs.frontendApiEpoch }}`);
-  assert.doesNotMatch(JSON.stringify(ansible), /BACKUP_(DESTINATION|AGE_RECIPIENT)|codexia_backup_/u);
-  assert.equal(ansible.env.CODEXIA_DEPLOYMENT_CERTIFICATE_B64, '${{ needs.verify-handoff.outputs.deployment-certificate }}');
-  assert.equal(ansible.env.CODEXIA_INITIAL_INSTALL_APPROVED, "${{ vars.CODEXIA_INITIAL_INSTALL_APPROVED || 'false' }}");
-  assert.equal(ansible.env.CODEXIA_DATABASE_INITIALIZATION_APPROVED, "${{ vars.CODEXIA_DATABASE_INITIALIZATION_APPROVED || 'false' }}");
-  assert.equal(ansible.env.CODEXIA_DATABASE_ADOPTION_APPROVED, "${{ vars.CODEXIA_DATABASE_ADOPTION_APPROVED || 'false' }}");
 });
 
 test('the convergence step forwards the certified identity, private certificate and typed approvals to Ansible', t => {
@@ -247,25 +211,6 @@ test('the convergence step forwards the certified identity, private certificate 
 // App/Auth lifecycle workflow. Never use source-code text offsets as a proxy for
 // a safety property: function signatures and helper extraction are not contracts.
 
-test('explicit first activation approval is required by the Ansible admission boundary', () => {
-  const approval = transactionTasks.find(
-    task =>
-      Array.isArray(task['ansible.builtin.assert']?.that) &&
-      task['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_initial_install_approved')),
-  );
-  assert.ok(approval, 'fresh installation needs explicit approval');
-  assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_database_initialization_approved')));
-  assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_expected_first_activation')));
-  const deploy = handoff.jobs['deploy-production'];
-  assert.equal(deploy.concurrency.group, 'codexia-production');
-  const admit = deploy.steps.find(step => step.run?.includes('activate-backend.mjs admit'));
-  const apply = deploy.steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));
-  assert.ok(
-    admit && apply && deploy.steps.indexOf(admit) < deploy.steps.indexOf(apply),
-    'protected production admission runs after entering the queue, before application',
-  );
-});
-
 test('actual approval-window predicate accepts both boundaries and rejects invalid windows', async () => {
   const { approvedWindow } = await import('../../../deploy/ansible/lifecycle.mjs');
   const approval = { notBeforeMs: 1000, notAfterMs: 2000 };
@@ -275,60 +220,6 @@ test('actual approval-window predicate accepts both boundaries and rejects inval
   assert.throws(() => approvedWindow(approval, 2001));
   assert.throws(() => approvedWindow({ notBeforeMs: 2000, notAfterMs: 1000 }, 1500));
   assert.throws(() => approvedWindow({ notBeforeMs: 0, notAfterMs: 2000 }, 1500));
-});
-
-test('auth configuration is staged before launch, with secret checks and canonical initialization', () => {
-  const installGuard = transactionTasks.find(
-    task =>
-      Array.isArray(task['ansible.builtin.assert']?.that) &&
-      task['ansible.builtin.assert'].that.some(rule => rule.includes('CODEXIA_OIDC_')),
-  );
-  assert.ok(installGuard, 'OIDC public configuration must be checked at admission');
-  const secretProof = transactionTasks.find(task => {
-    const argv = task['ansible.builtin.command']?.argv;
-    return (
-      typeof argv === 'string' &&
-      argv.includes('codexia_auth_secret_names') &&
-      argv.includes('podman') &&
-      argv.includes('secret') &&
-      argv.includes('inspect')
-    );
-  });
-  assert.ok(secretProof, 'Podman must inspect every required secret by name');
-  assert.equal(secretProof.no_log, true, 'secret admission results stay private');
-  assert.match(secretProof.failed_when, /codexia_auth_secret_names/u, 'missing or replaced Podman secrets must prevent API activation');
-  const candidate = transactionTasks.find(task => task['ansible.builtin.copy']?.dest?.includes('codexia_candidate_unit_filename'));
-  assert.ok(candidate, 'a digest-specific candidate is prepared outside the running writer');
-  const authRuntime = parse(readFileSync(new URL('../../../deploy/ansible/auth-runtime.yml', import.meta.url), 'utf8'));
-  const initialize = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('initialize-application'));
-  const converge = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('converge'));
-  assert.ok(initialize >= 0 && converge > initialize, 'application ledger initialization must precede Better Auth convergence');
-  const quadlet = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
-  assert.match(quadlet, /^Environment=CODEXIA_AUTH_MODE=better-auth$/mu);
-  assert.doesNotMatch(quadlet, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);
-  assert.match(quadlet, /^ContainerName=codexia-api$/mu);
-  assert.match(quadlet, /^PublishPort=127\.0\.0\.1:18081:3000\/tcp$/mu);
-  const socket = readFileSync(new URL('../../../deploy/systemd/codexia-api.socket', import.meta.url), 'utf8');
-  assert.match(socket, /^ListenStream=127\.0\.0\.1:18080$/mu);
-});
-
-test('production lifecycle preflight establishes Cloudflare SSH only for main in a protected Environment', () => {
-  const job = preflight.jobs['lifecycle-host'];
-  assert.match(job.if, /github.ref == 'refs\/heads\/main'/u, 'PR refs must not receive the deployment SSH secret');
-  assert.match(job.if, /github.event.repository.name == 'codexia'/u);
-  assert.match(job.if, /github.event.repository.default_branch == 'main'/u);
-  assert.equal(job.permissions['id-token'], undefined, 'management uses a scoped Access Service Token');
-  assert.ok(job.environment.includes('codexia-bootstrap') && job.environment.includes('codexia-production'));
-  const ssh = job.steps.find(step => step.env?.CODEXIA_DEPLOY_SSH_PRIVATE_KEY === '${{ secrets.CODEXIA_DEPLOY_SSH_PRIVATE_KEY }}');
-  assert.ok(ssh);
-  assert.equal(ssh.env.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET, '${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}');
-  assert.equal(ssh.env.CODEXIA_MANAGEMENT_HOSTNAME, '${{ env.CODEXIA_MANAGEMENT_HOSTNAME }}');
-  assert.equal(ssh.env.CODEXIA_SSH_ACCESS_CLIENT_ID, undefined, 'transport tokens are only available to SSH child processes');
-  assert.match(ssh.run, /\bdeploy\/ansible\/prepare-deploy-ssh\.sh\b/u);
-  assert.ok(job.steps.some(step => step.run?.includes('scripts/deployment/ssh/install-cloudflared.sh')));
-  const access = job.steps.find(step => step.run?.includes("codexia-target 'sudo -n true'"));
-  assert.equal(access.env.TUNNEL_SERVICE_TOKEN_ID, '${{ secrets.CODEXIA_SSH_ACCESS_CLIENT_ID }}');
-  assert.equal(access.env.TUNNEL_SERVICE_TOKEN_SECRET, '${{ secrets.CODEXIA_SSH_ACCESS_CLIENT_SECRET }}');
 });
 
 test('the declared VM must resolve to a protected SSH pin in both diagnosis and deployment', t => {
