@@ -576,7 +576,11 @@ export function createDeploymentEdge({
   // The normal Access topology is required throughout publication.
   async function deployForOwnerEnrollment({ observed, staged, artifactDigest }) {
     assert.ok(
-      observed?.workerId && observed.routesReady && observed.publicProtocolEnabled === false && observed.backend === null,
+      observed?.workerId &&
+        observed.routesReady &&
+        observed.workerRoutesDeclared !== false &&
+        observed.publicProtocolEnabled === false &&
+        observed.backend === null,
       'Owner enrollment requires protected canonical ingress',
     );
     await assertWorkerArtifact({ ...staged, artifactDigest, initialWorkerId: observed.workerId });
@@ -683,8 +687,14 @@ export function createDeploymentEdge({
       ...routes.routes.map(path => ({ pattern: host + path, script: worker })),
       ...routes.originRoutes.map(path => ({ pattern: host + path, script: null })),
     ];
-    const routePlan = lifecycle && deployment === null && relevantRoutes.length === 0 ? [] : canonicalRoutes;
-    assert.ok(scriptPresent || routePlan.length === 0, 'Normal frontend routes require an existing Worker');
+    const sortedRoutes = routes => [...routes].sort((a, b) => a.pattern.localeCompare(b.pattern));
+    const observedRoutes = sortedRoutes(relevantRoutes.map(route => ({ pattern: route.pattern, script: route.script ?? null })));
+    const originOnlyRoutes = canonicalRoutes.filter(route => route.script === null);
+    // Cloudflare accepts a route to the Worker only after its first version exists. Before the first deployment the origin routes
+    // alone are the complete canonical state; once the candidate is uploaded the Worker routes are declared and become required.
+    const workerRoutesDeclared = JSON.stringify(observedRoutes) === JSON.stringify(sortedRoutes(canonicalRoutes));
+    const routePlan = lifecycle && deployment === null && !workerRoutesDeclared ? originOnlyRoutes : canonicalRoutes;
+    assert.ok(scriptPresent || routePlan.every(route => route.script === null), 'Normal frontend routes require an existing Worker');
     const actualRoutes = relevantRoutes
       .map(route => ({ pattern: route.pattern, script: route.script ?? null }))
       .sort((a, b) => a.pattern.localeCompare(b.pattern));
@@ -826,6 +836,7 @@ export function createDeploymentEdge({
             scriptPresent,
             workerNeverDeployed: normalWorker?.deployed_on === null,
             routesReady: scriptPresent && routePlan.length > 0 && routesComplete,
+            workerRoutesDeclared,
             publicProtocolEnabled,
           }
         : {}),

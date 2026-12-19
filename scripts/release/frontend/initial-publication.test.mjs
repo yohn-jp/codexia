@@ -332,11 +332,14 @@ test('first activation stages a version with no deployment and promotes under ca
   assert.equal(pending.frontendState, 'absent');
   assert.equal(pending.workerId, workerId);
   assert.equal(pending.routesReady, true);
-  // An interrupted infrastructure apply: the Worker exists and only its Worker route is missing. Not an alternate ingress, but not ready.
+  assert.equal(pending.workerRoutesDeclared, true);
+  // Before the first version Cloudflare cannot route to the Worker: the origin routes alone are the complete state to upload into,
+  // and the Worker route is declared after the upload. Not an alternate ingress; the deployment still requires the declared route.
   state.workerRouteMissing = true;
   const partial = await client.observeLifecycle({ backendExpected: false });
   assert.equal(partial.workerId, workerId);
-  assert.equal(partial.routesReady, false);
+  assert.equal(partial.routesReady, true);
+  assert.equal(partial.workerRoutesDeclared, false);
   state.alias = true;
   await assert.rejects(client.observeLifecycle({ backendExpected: false }), /alternate ingress/u);
   state.alias = false;
@@ -358,6 +361,8 @@ test('first activation stages a version with no deployment and promotes under ca
   await assert.rejects(client.assertStaged(expected), /certified archive/u);
   await assert.rejects(client.assertWorkerArtifact(expected), /certified archive/u);
   state.controlsChanged = false;
+  assert.equal(state.activeVersion, null);
+  await assert.rejects(client.deployForOwnerEnrollment({ observed: partial, staged, artifactDigest }), /protected canonical ingress/u);
   assert.equal(state.activeVersion, null);
   await client.deployForOwnerEnrollment({ observed: pending, staged, artifactDigest });
   assert.equal(state.activeVersion, newVersion);
@@ -476,6 +481,32 @@ async function enrollmentFixture({ empty = false } = {}) {
     });
   return { ...f, records, observe, publish };
 }
+
+test('R5 declares the Worker routes after the first upload and before the deployment, and only then deploys', async () => {
+  const f = await enrollmentFixture({ empty: true });
+  f.state.workerRouteMissing = true; // Cloudflare cannot route to a Worker that has no version, so the route is still undeclared.
+  const order = [];
+  const result = await f.publish({
+    ensureWorkerRoutes: async () => {
+      order.push({ uploaded: f.state.initialUpload !== null, deployed: f.state.activeVersion !== null });
+      f.state.workerRouteMissing = false;
+    },
+  });
+  assert.deepEqual(result, { deployed: true, releaseTag: 'frontend-v1.2.3' });
+  assert.deepEqual(order, [{ uploaded: true, deployed: false }]);
+  assert.equal(f.state.activeVersion, newVersion);
+});
+
+test('R5 never deploys while the Worker route is undeclared after the upload', async () => {
+  const f = await enrollmentFixture({ empty: true });
+  f.state.workerRouteMissing = true;
+  await assert.rejects(f.publish({ ensureWorkerRoutes: async () => {} }), /protected canonical ingress/u);
+  assert.equal(f.state.activeVersion, null);
+  const without = await enrollmentFixture({ empty: true });
+  without.state.workerRouteMissing = true;
+  await assert.rejects(without.publish(), /protected canonical ingress/u);
+  assert.equal(without.state.activeVersion, null);
+});
 
 test('R5 publishes the first version of the canonical private Worker and records its certified source', async () => {
   const f = await enrollmentFixture({ empty: true });

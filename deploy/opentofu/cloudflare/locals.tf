@@ -30,7 +30,7 @@ locals {
   # Workerへ向けるrouteと、Workerを通さず原点（Tunnel）へ直接向けるrouteの二種。
   worker_route_scripts = merge(
     { for path in local.ui_routes.originRoutes : "${var.product_hostname}${path}" => null },
-    { for path in local.ui_routes.routes : "${var.product_hostname}${path}" => var.worker_name },
+    var.worker_routes_enabled ? { for path in local.ui_routes.routes : "${var.product_hostname}${path}" => var.worker_name } : {},
   )
 
   tunnel_cname = "${cloudflare_zero_trust_tunnel_cloudflared.codexia.id}.cfargotunnel.com"

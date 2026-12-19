@@ -47,7 +47,7 @@ import { ownerRecipientError, verifyOwnerRecipient } from './owner-recipient.mjs
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
-import { EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
+import { EXIT, NeedsAction, convergeCloudflareWith, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
 
@@ -353,6 +353,10 @@ export async function buildDeps(
     probe: null,
     protocolEnabled: false,
     protocolRequested: false,
+    // Cloudflare accepts a Worker route only after the Worker's first version exists. Until the first candidate is uploaded
+    // OpenTofu declares no Worker route; the publication then requests the transition.
+    workerNeverDeployed: true,
+    workerRoutesRequested: false,
   };
   const ui2 = {
     ...ui,
@@ -604,6 +608,7 @@ export async function buildDeps(
     service_token_purposes: JSON.stringify(PROBE_PURPOSES),
     // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
     public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested),
+    worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
   });
   const observerFor = token =>
     seam.createCloudflareObserver({
@@ -618,6 +623,8 @@ export async function buildDeps(
         tunnel_name: 'codexia',
         worker_name: 'codexia-frontend',
         service_token_purposes: PROBE_PURPOSES,
+        // Unset: the Worker's own state decides. Requested: the publication declares the routes after the first candidate upload.
+        worker_routes_enabled: state.workerRoutesRequested ? true : undefined,
       },
     });
 
@@ -770,6 +777,7 @@ export async function buildDeps(
     const observer = observerFor(await cloudflare.token('observation'));
     const observation = await observer.observe(state.selection);
     state.protocolEnabled = protocolObserved(observation);
+    state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
     // The Tunnel exists but the probe credential cannot be read (State not yet established, or no stored probe). The Worker
@@ -888,7 +896,13 @@ export async function buildDeps(
     const initial = admitted.mode === 'bootstrap';
     return (
       initial
-        ? initialFrontendPublisher({ edge, observeEdge, producer: admitted.frontend.producer, recordRelease: recordLocalRelease })
+        ? initialFrontendPublisher({
+            edge,
+            observeEdge,
+            producer: admitted.frontend.producer,
+            recordRelease: recordLocalRelease,
+            ensureWorkerRoutes: () => state.convergeWorkerRoutes(lock),
+          })
         : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: true }) })
     )({ admitted, lock });
   };
@@ -940,7 +954,7 @@ export async function buildDeps(
     publishFrontend: publisherFor,
   };
 
-  return {
+  const sessionDeps = {
     clock,
     ui: ui2,
     target,
@@ -1104,6 +1118,12 @@ export async function buildDeps(
       return complete;
     },
   };
+  // The Frontend publication declares the Worker routes between the first candidate upload and the deployment, under the same host lock.
+  state.convergeWorkerRoutes = async lock => {
+    state.workerRoutesRequested = true;
+    return convergeCloudflareWith({ deps: sessionDeps, target, lock });
+  };
+  return sessionDeps;
 }
 
 /**

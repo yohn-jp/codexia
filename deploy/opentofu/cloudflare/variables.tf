@@ -91,6 +91,13 @@ variable "public_protocol_enabled" {
   nullable    = false
 }
 
+variable "worker_routes_enabled" {
+  description = "通常WorkerへのrouteをOpenTofuが宣言するか。Workerへ向けるrouteは、そのWorkerに最初のversionが上がるまでCloudflareが作成させない（10019）。Bootstrapは未配備のあいだfalseにし、初回候補のupload後にtrueへ遷移させる。"
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "product_service" {
   description = "Tunnel connectorが製品へ転送する先。"
   type        = string

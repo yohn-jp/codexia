@@ -296,9 +296,13 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         'worker',
       );
 
+      // Cloudflare accepts a route to the Worker only after its first version exists. Without an explicit request the Worker's own
+      // state decides, so a deployed Worker always has its routes observed (and adopted) and a never-deployed one has none declared.
+      const workerNeverDeployed = workerName.length === 0 || workerName.every(worker => worker.deployed_on === null);
+      const workerRoutes = v.worker_routes_enabled === undefined ? !workerNeverDeployed : v.worker_routes_enabled !== false;
       // Worker routes: pattern identity; the script must match the contract (Worker for routes, none for origin routes).
       const routeScript = new Map([
-        ...uiRoutes.routes.map(item => [`${product}${item}`, v.worker_name]),
+        ...(workerRoutes ? uiRoutes.routes.map(item => [`${product}${item}`, v.worker_name]) : []),
         ...uiRoutes.originRoutes.map(item => [`${product}${item}`, null]),
       ]);
       for (const [pattern, script] of routeScript) {
@@ -322,7 +326,8 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         if (base.startsWith('cloudflare_zero_trust_access_service_token.')) continue;
         assert.ok(observedBases.has(base), `Observation is incomplete for ${base}`);
       }
-      return { target: { accountId, zoneId }, existing, absent: absent.sort() };
+      // The first version's existence decides when OpenTofu may declare the Worker routes.
+      return { target: { accountId, zoneId }, existing, absent: absent.sort(), workerNeverDeployed };
     },
   };
 }

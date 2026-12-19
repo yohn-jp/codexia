@@ -29,13 +29,15 @@ export function initialFrontendRelease(candidate, context) {
 /** Called only after the protected R5 controller has admitted the exact plan. */
 export async function publishInitialFrontend({
   edge,
-  observed,
+  observed: observedBefore,
   candidate,
   context,
   assertCurrentSource = async () => {},
   recordRelease,
   assets,
+  ensureWorkerRoutes,
 }) {
+  let observed = observedBefore;
   const release = initialFrontendRelease(candidate, context);
   const needsPublication = initialFrontendNeedsPublication(observed, candidate.identity);
   await assertCurrentSource();
@@ -47,6 +49,12 @@ export async function publishInitialFrontend({
       ...(assets === undefined ? {} : { assets }),
     });
     await assertCurrentSource();
+    // Cloudflare accepts a route to the Worker only once its first version exists. The routes are declared after the candidate
+    // upload and before the deployment; the deployment is bound to the ingress observed after that.
+    if (ensureWorkerRoutes) {
+      await ensureWorkerRoutes();
+      observed = await edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
+    }
     await edge.deployForOwnerEnrollment({ observed, staged, artifactDigest });
   }
   const after = await edge.observeLifecycle({ backendExpected: false, ownerSetup: true });

@@ -322,6 +322,14 @@ function reportVerdict(ui, result, diagnostics) {
  * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
  */
 export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
+  return convergeCloudflareWith({ deps, target, allowUpdate });
+}
+
+/**
+ * The same convergence for a caller that already holds the host lock (the Frontend publication runs under it and needs the
+ * Worker routes declared between the candidate upload and the deployment). Without `lock` it takes the host lock itself.
+ */
+export async function convergeCloudflareWith({ deps, target, allowUpdate = [], lock: heldLock }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
   await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
@@ -331,7 +339,8 @@ export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
   const observer = infrastructure.observer(token);
   const config = infrastructure.config(token);
   const refuse = what => new NeedsAction('NOT_APPROVED', `${what}が承認されなかった。変更なし`, '変更内容を確認し、承認して再実行');
-  return engine.withHostLock(deps.stateDirectory, async lock => {
+  const underLock = heldLock ? body => body(heldLock) : body => engine.withHostLock(deps.stateDirectory, body);
+  return underLock(async lock => {
     // 1. Adopt observed resources into the State: the approval is bound to exactly the pending (address, import id) list.
     const imported = await engine.importObservedResources(lock, config, {
       variables: infrastructure.variables,

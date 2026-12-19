@@ -385,3 +385,36 @@ describe('service tokens, optional resources and contract binding', () => {
     await assert.rejects(observer(fakeApi(world())).observe({ accountId: 'not-hex', zoneId: ZONE }), /hexadecimal|32-character/u);
   });
 });
+
+describe('Worker routes follow the Worker first version (Cloudflare refuses a route to a Worker that has no version)', () => {
+  const workerRouteAddress = 'cloudflare_workers_route.codexia["codexia.example.com/*"]';
+  const originRouteAddress = 'cloudflare_workers_route.codexia["codexia.example.com/api*"]';
+  const neverDeployed = () => {
+    const data = world();
+    data.workers = [{ ...data.workers[0], deployed_on: null }];
+    data.routes = data.routes.filter(route => route.script === null);
+    return data;
+  };
+
+  test('a never-deployed Worker has only its origin routes expected, and the route to the Worker is not reported absent', async () => {
+    const observation = await observer(fakeApi(neverDeployed())).observe(target);
+    assert.equal(observation.workerNeverDeployed, true);
+    assert.ok(originRouteAddress in observation.existing);
+    assert.ok(!observation.absent.includes(workerRouteAddress));
+    assert.ok(!(workerRouteAddress in observation.existing));
+  });
+
+  test('a deployed Worker has its routes expected again, so a missing one is reported absent', async () => {
+    const data = neverDeployed();
+    data.workers = [{ ...data.workers[0], deployed_on: '2026-12-19T00:00:00Z' }];
+    const observation = await observer(fakeApi(data)).observe(target);
+    assert.equal(observation.workerNeverDeployed, false);
+    assert.ok(observation.absent.includes(workerRouteAddress));
+  });
+
+  test('the publication requests the Worker routes before the first deployment: they are expected and reported absent', async () => {
+    const observation = await observer(fakeApi(neverDeployed()), { worker_routes_enabled: true }).observe(target);
+    assert.equal(observation.workerNeverDeployed, true);
+    assert.ok(observation.absent.includes(workerRouteAddress));
+  });
+});

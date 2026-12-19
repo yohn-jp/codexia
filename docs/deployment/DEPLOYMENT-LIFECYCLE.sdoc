@@ -32,7 +32,7 @@ STATEMENT: >>>
 | 責務 | 所有先 |
 | --- | --- |
 | 初回本人認証・限定資格 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] の公式cf Device Flow。GitHub Appは将来のActions設定時のみ |
-| Codexia固有DNS/Tunnel/Access/専用policy/Service Token/空Worker/routes | OpenTofu/HCL。共有資源とWorker version/deploymentは対象外 |
+| Codexia固有DNS/Tunnel/Access/専用policy/Service Token/空Worker/routes | OpenTofu/HCL。共有資源とWorker version/deploymentは対象外。Workerへ向けるrouteは、最初のversionをuploadした後（deploymentの前）に宣言する |
 | 管理接続 | 独立認証済みSSHによるVMローカル操作。将来のR8 Runnerのみ用途別Service Tokenとpinned OpenSSH |
 | 製品公開遮断 | 既存 Ansible lifecycle が所有する VM-local gate。標準 systemd .socket/.service と systemd-socket-proxyd を第一候補に適格性を実証 |
 | API / DB / backup | 既存 rootless Podman Quadlet、PostgreSQL、host lock、既存 backup producer と transaction/recovery intent |
