@@ -38,6 +38,7 @@ const oauthSourceFiles = new Set(
     'theme.ts',
     'oauth-theme.css.ts',
     'oauth-theme.css.ts.vanilla.css',
+    'oauth-favicon.svg',
     'theme-tokens.ts',
     'web-fonts.ts',
     'entries/oauth-consent.tsx',

@@ -6,6 +6,7 @@ import {
   sameOriginOAuthContinuation,
   submitOAuthConsent,
 } from './oauth-consent';
+import brandMark from './oauth-favicon.svg';
 
 const scopeDescriptions: Readonly<Record<string, string>> = {
   openid: 'Codexiaアカウントでサインインします。',
@@ -59,7 +60,10 @@ export function OAuthConsentPage() {
   return (
     <main className="pg-entry pg-desktop">
       <section className="pg-login" aria-labelledby={titleId}>
-        <p className="eyebrow">Codexia</p>
+        <p className="brand">
+          <img className="brand-mark" src={brandMark} alt="" width="28" height="28" />
+          Codexia
+        </p>
         <h1 id={titleId}>Codexia APIの利用を確認</h1>
         {loading ? (
           <p role="status">認可内容を確認しています。</p>
