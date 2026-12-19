@@ -586,7 +586,13 @@ export class ModuleRuntime {
     return this.invokeModuleAction(id, actionId, input, host, host.signal, 0);
   }
 
-  async invokeHttp(moduleId: string, contributionId: string, request: Request, host: ActionHostContext, localInference?: LocalInference): Promise<Response> {
+  async invokeHttp(
+    moduleId: string,
+    contributionId: string,
+    request: Request,
+    host: ActionHostContext,
+    localInference?: LocalInference,
+  ): Promise<Response> {
     if (moduleId === 'assistant' && host.caller === 'external-agent') {
       return httpFailure(403, 'external_agent_assistant_denied', 'External agents cannot invoke Assistant');
     }

@@ -430,9 +430,7 @@ export interface ModuleContext {
   createWorkerService(): Promise<WorkerService>;
 }
 export const LOCAL_INFERENCE_LIMITS = { inputBytes: 128 * 1024, outputBytes: 64 * 1024, timeoutMs: 120_000 } as const;
-export type StationInferenceFrame =
-  | { type: 'infer'; id: string; system: string; prompt: string }
-  | { type: 'cancel'; id: string };
+export type StationInferenceFrame = { type: 'infer'; id: string; system: string; prompt: string } | { type: 'cancel'; id: string };
 export type DesktopInferenceFrame =
   | { type: 'ready' }
   | { type: 'progress'; id: string; characters: number }
