@@ -186,11 +186,13 @@ async function runDeploy(
 
 async function observeRuntime(key, role) {
   assert.equal((await rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status'])).stdout.trim(), 'open');
+  // The probe must hold only the ingress group, like the proxy. `sudo -g` needs a runas-group rule that the runner's
+  // sudoers (sudo-rs on Ubuntu 26.04) does not grant, so drop privileges after becoming root instead.
   await run('sudo', [
-    '-u',
-    'nobody',
-    '-g',
-    'codexia-ingress',
+    'setpriv',
+    '--reuid=nobody',
+    '--regid=codexia-ingress',
+    '--clear-groups',
     'curl',
     '--noproxy',
     '*',
