@@ -18,7 +18,6 @@ on:
       - scripts/shared/podman.sh
       - 'Dockerfile.backend'
       - '.dockerignore'
-      - 'Dockerfile.backend.dockerignore'
       - 'deploy/backend/**'
       - 'deploy/fixtures/sshfs-server/**'
       - 'deploy/ansible/**'
