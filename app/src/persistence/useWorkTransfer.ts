@@ -17,7 +17,7 @@ export interface WorkTransferScope {
 }
 
 export interface WorkTransferCommands {
-  readonly protectTransition: () => Promise<boolean>;
+  readonly protectTransition: (isCurrent?: () => boolean, intent?: number) => Promise<boolean>;
   readonly setPageError: (message: string) => void;
   readonly upsertProject: Library['upsert'];
   readonly closeActiveDocument: () => void;
@@ -141,7 +141,10 @@ export function useWorkTransfer(
   async function importPortableWork(event: ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
-    if (!file || workTransferBusy || !(await protectTransition())) return;
+    if (!file || workTransferBusy) return;
+    const selectionIntent = coordinator.currentSelectionIntent();
+    const isSelectionCurrent = () => coordinator.isSelectionCurrent(selectionIntent);
+    if (!(await protectTransition(isSelectionCurrent, selectionIntent)) || !isSelectionCurrent()) return;
     const importSelection = { ...(coordinator.selection() ?? { projectId, documentId }) };
     const importEditor = coordinator.readSession();
     const importEditorIdentity = importEditor
@@ -163,14 +166,8 @@ export function useWorkTransfer(
       const raw: unknown = JSON.parse(await file.text());
       const imported = await api.importWorkArchive(raw);
       upsertProject(imported.project);
-      // Import commits before its response arrives. Protect input written while
-      // the request was pending before changing the selected work. If protection
-      // fails, keep the source editor in place and leave the imported work in the
-      // project list so it can be opened without submitting the archive again.
-      if (!(await protectTransition())) {
-        setWorkTransferStatus('作品JSONは取り込み済みです。元の原稿を保持しました。取り込み済みの作品は一覧から開けます。');
-        return;
-      }
+      // The import is already committed. Only protect a transition that still owns the user's selection intent.
+      const protectedSelection = isSelectionCurrent() && (await protectTransition(isSelectionCurrent, selectionIntent));
       const latestSelection = coordinator.selection() ?? { projectId, documentId };
       const latestEditor = coordinator.readSession();
       const sameSelection =
@@ -180,8 +177,12 @@ export function useWorkTransfer(
           ? latestEditor === null
           : latestEditor?.document.projectId === importEditorIdentity.projectId &&
             latestEditor.document.id === importEditorIdentity.documentId;
-      if (!sameSelection || !sameEditor) {
+      if (!isSelectionCurrent() || !sameSelection || !sameEditor) {
         setWorkTransferStatus('作品JSONは取り込み済みです。現在の選択を保持しました。取り込み済みの作品は一覧から開けます。');
+        return;
+      }
+      if (!protectedSelection || !coordinator.confirmTransition()) {
+        setWorkTransferStatus('作品JSONは取り込み済みです。元の原稿を保持しました。取り込み済みの作品は一覧から開けます。');
         return;
       }
       const protectedInterveningInput = Boolean(

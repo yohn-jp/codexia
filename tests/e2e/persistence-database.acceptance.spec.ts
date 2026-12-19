@@ -905,6 +905,43 @@ preparedAuthorTest('a delayed import protects intervening input before the norma
   }
 });
 
+preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection', async ({ page, authorizeAuthor }) => {
+  const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+  const other = await seedWritingProject(setup.fetch, setup.origin, 'Import selection B', 'B manuscript.');
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Import selection A', 'A manuscript.');
+  await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+  const projects = page.getByLabel('作品', { exact: true });
+  await expect(projects.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
+  const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
+  expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
+  const archive = await archiveResponse.json();
+  const heldImport = await holdNextWorkImport(page);
+  try {
+    const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
+    await transfer
+      .locator('input[type="file"]')
+      .setInputFiles({ name: 'portable-work.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+    expect(await heldImport.committed).toBe(201);
+
+    await projects.selectOption(other.project.id);
+    await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${other.project.id}`);
+    await projects.selectOption(fixture.project.id);
+    await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}`);
+    await openManuscriptScene(page, fixture.scene);
+    heldImport.release();
+
+    await transfer.locator('summary').click();
+    await expect(transfer.getByRole('status').filter({ hasText: '現在の選択を保持しました' })).toBeVisible();
+    await expect(manuscriptEditor(page)).toHaveText('A manuscript.');
+    expect(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.scene.id}`);
+    expect(heldImport.projectId).toBeTruthy();
+    await expect(projects.locator(`option[value="${heldImport.projectId}"]`)).toHaveCount(1);
+  } finally {
+    heldImport.release();
+    await heldImport.remove();
+  }
+});
+
 preparedAuthorTest('deleting the still-selected document safely selects the first remaining scene', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const a = await createOAuthWritingFixture(
