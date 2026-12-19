@@ -1,5 +1,7 @@
 import type { ActionDescriptor, ActionResult, ChangeProposal, ProjectObservation, ProposalEvidence } from '@codexia/contracts';
 
+const API_REQUEST_TIMEOUT_MS = 30_000;
+
 export interface McpActionClient {
   readonly projectId?: string;
   /** Available on the standalone bearer transport; an in-process HTTP request is project-bound. */
@@ -99,6 +101,8 @@ export class ApiClient implements McpActionClient {
 
   private async requestPath<T>(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const hasBody = body !== undefined;
+    const timeoutSignal = AbortSignal.timeout(API_REQUEST_TIMEOUT_MS);
+    const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     const response = await this.fetcher(`${this.baseUrl}${path}`, {
       method,
       headers: {
@@ -106,7 +110,7 @@ export class ApiClient implements McpActionClient {
         ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(hasBody ? { body: JSON.stringify(body) } : {}),
-      ...(signal ? { signal } : {}),
+      signal: requestSignal,
     });
     if (!response.ok) {
       const payload: unknown = await response.json().catch(() => undefined);

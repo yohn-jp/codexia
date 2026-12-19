@@ -32,7 +32,7 @@ const errorMessages: Readonly<Record<string, string>> = {
   BACKUP_REQUEST_REUSED: '同じ要求 ID に対して異なる入力は使用できません。',
 };
 
-export function backupErrorText(error: unknown): string {
+function backupErrorText(error: unknown): string {
   if (error instanceof BackupPasskeyError) return 'パスキーでの再認証を確認できませんでした。操作を送信する前に再認証してください。';
   if (!(error instanceof ApiError)) return '接続または結果を確認できません。通信を確認して状態を再取得してください。';
   const known = Object.hasOwn(errorMessages, error.code) ? errorMessages[error.code] : undefined;

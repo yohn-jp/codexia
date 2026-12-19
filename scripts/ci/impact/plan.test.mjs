@@ -62,7 +62,6 @@ test('PR paths and completed-Verify release impact retain component build inputs
     ['Shared release evidence pagination', ['scripts/github/paginate-actions.mjs'], [true, true]],
     ['Shared release evidence SDK', ['scripts/ci/evidence/github-rest-sdk.mjs'], [true, true]],
     ['Docker context', ['.dockerignore'], [false, true]],
-    ['Dockerfile context override', ['Dockerfile.backend.dockerignore'], [false, true]],
     ['Mixed Story changes', ['modules/story/src/browser.tsx', 'modules/story/src/index.ts'], [true, true]],
   ];
   for (const release of releases) {

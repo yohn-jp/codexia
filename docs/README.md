@@ -11,7 +11,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | Implementation workstreams, dependencies and acceptance | [Specification implementation contract](architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc) — workstream boundaries and integration gates, not proof of implementation |
 | Owner backup management | [Backup console contract](architecture/BACKUP-CONSOLE-CONTRACT.sdoc) · [Backup screen flows](design/ADMIN-SCREEN-FLOW.sdoc) — owner screens for configuration and evidence, backed by the operator-provisioned API and executor |
 | XState state-machine adoption | [XState v5 contract](design/XSTATE-STATE-MACHINE-CONTRACT.sdoc) — save/recovery first, independent server/DB invariants retained |
-| External dependencies, current-version policy and selected libraries | [Library selection policy](architecture/DEPENDENCY-POLICY.sdoc) — 採用理由・例外・連動条件。現在の依存値は `node scripts/verification/dependencies/renovate-policy.mjs --report` から生成 |
+| External dependencies, current-version policy and selected libraries | [Library selection policy](architecture/DEPENDENCY-POLICY.sdoc) — 採用理由・例外・連動条件。実際の依存値は各マニフェストとlockfileが所有 |
 | Approved specification toolchain and alternative decisions | [Toolchain architecture](architecture/SPECIFICATION-TOOLCHAIN.sdoc) — selected targets, implementation not yet certified |
 | Design document and requirements migration | [Specification toolchain: StrictDoc adoption](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc.html#DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針) · [StrictDoc traceability](requirements/STRICTDOC-TRACEABILITY.sdoc) · [migration acceptance](https://yohn-jp.github.io/codexia/requirements/html/docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc.html#DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-strictdoc全面移行の受入) — ネイティブSDocの正本と、移行を検証する独立した受入条件 |
 | HTTP/API schema-first target | [TypeSpec → Fastify/Orval](architecture/HTTP-PLATFORM-MIGRATION.sdoc) — schema-first Fastify routes, generated client and acceptance gates |
@@ -23,6 +23,16 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | HTTP API request/response/error contracts | [API contract](architecture/API-CONTRACT.sdoc) — 意味的API契約・競合と復旧。method/path、DTO、operationIdはTypeSpecが所有 |
 | PostgreSQL physical objects and declarative schema management | [DB detail contract](architecture/DATABASE-DETAIL-CONTRACT.sdoc) — tables, constraints, indexes, schema identity |
 | External service and protocol interfaces | [External interfaces](architecture/EXTERNAL-INTERFACES.sdoc) — trust, credential, failure/recovery and implementation mapping |
+| 脅威モデル | [脅威モデル](architecture/THREAT-MODEL.sdoc) — 信頼境界と脅威・対策の対応 |
+| Owner-managed OIDC | [Owner OIDC contract](architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc) — registration, activation and revision rules |
+| 離脱用の作品エクスポート | [作品エクスポート契約](architecture/OPEN-WORK-EXPORT-CONTRACT.sdoc) — OWNER-APIによるエクスポートの実装契約 |
+| 初回本番導入のローカル運用 | [初回本番導入](deployment/PRODUCTION-BOOTSTRAP.sdoc) — ローカルBootstrapの運用手順 |
+| 復元済み環境の引き渡し | [保護された復旧](deployment/PROTECTED-RECOVERY.sdoc) — 復元後の保護された引き渡し |
+| 廃止済みepoch切替 | [Epoch cutover](deployment/EPOCH-CUTOVER.sdoc) — 廃止した協調epoch配備の記録 |
+| Backup console operations | [Backup console control plane](deployment/BACKUP-CONSOLE-OPERATIONS.sdoc) — operator側の実行・運用境界 |
+| クラウド開発環境 | [クラウド開発](verification/CLOUD-DEVELOPMENT.sdoc) — 準備済み環境と検証コマンドの入口 |
+| HTTP/MCP conformance | [HTTP conformance](verification/HTTP-CONFORMANCE.sdoc) · [MCP conformance](verification/MCP-CONFORMANCE.sdoc) — Schemathesisとプロトコル適合検証 |
+| Outline tree integration | [Headless Tree outline](design/HEADLESS-TREE-OUTLINE.sdoc) — Outline統合契約 |
 | Principal/URL/HTTP authorization contract | [Route authorization](architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc) — API privileges by URL, principal, method and setup/owner state |
 | Complete screen, control and user journey catalog | [Screen control catalog](design/SCREEN-CONTROL-CATALOG.sdoc) — route/CTA/error/authorization traceability |
 | Individual screen state diagrams | [Screen State Atlas](design/SCREEN-STATE-ATLAS.sdoc) — all logical screen transitions and recovery paths |

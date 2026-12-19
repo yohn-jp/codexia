@@ -30,7 +30,7 @@ import {
   type NlpTokenizerCapability,
 } from './contracts.js';
 import { suggestTermVariants } from './termVariants.js';
-import { isSafeHuggingFaceModelId, resolveTokenCountConfiguration, validateTokenCountTexts } from './tokenCount.js';
+import { isSafeHuggingFaceModelId, MAX_TOKEN_COUNT_TEXTS, resolveTokenCountConfiguration, validateTokenCountTexts } from './tokenCount.js';
 import type { MorphologyAnalysis } from './tokenizer/types.js';
 
 export { assignTokensToSentences, buildMorphologyAnalysis } from './analyze/primitives.js';
@@ -392,9 +392,10 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
           if (
             !Array.isArray(input.words) ||
             input.words.length < 1 ||
+            input.words.length > MAX_TOKEN_COUNT_TEXTS ||
             input.words.some(word => typeof word !== 'string' || !word.trim() || word.length > 128)
           )
-            throw new TypeError('words must contain at least one non-empty string');
+            throw new TypeError(`words must contain between 1 and ${MAX_TOKEN_COUNT_TEXTS} non-empty strings`);
           if (input.context !== undefined && input.context !== 'negative' && input.context !== 'positive')
             throw new TypeError('context must be negative or positive');
           if (

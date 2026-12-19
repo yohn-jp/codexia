@@ -544,9 +544,7 @@ export function NativeChangeSetReview({
       )
         throw new Error('提案の引用元Revisionまたは範囲を確認できません。');
       const quote = revision.markdown.slice(anchor.fromUtf16, anchor.toUtf16);
-      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(quote)))]
-        .map(byte => byte.toString(16).padStart(2, '0'))
-        .join('');
+      const digest = await sha256(quote);
       if (!mounted.current || sequence.current !== sourceSequence) return;
       if (digest !== anchor.quoteSha256) throw new Error('引用元のハッシュが提案と一致しません。');
       setSourceQuote({ key, quote });

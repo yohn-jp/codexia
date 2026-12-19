@@ -1357,6 +1357,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const patch = parseRecord(input.patch, 'patch', 'invalid_input');
       const current = story.entities.get(stringValue(input.id, 'id'));
       if (!current) throw moduleActionInputError(`Entity not found: ${String(input.id)}`);
+      validateModuleActionInput(() => stringValue(input.baseRevision ?? input.base_revision, 'base_revision'));
       assertSourceRevision(input, sourceEntityRevision(current));
       const update = await prepareEntityUpdate({ story, context, id: current.id, patch });
       const freshness = Object.hasOwn(patch, 'notes')
