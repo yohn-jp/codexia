@@ -61,7 +61,7 @@ test('an unavailable initial version cannot incorrectly offer the standalone tok
     }),
   );
   await page.goto('/desktop/');
-  await expect(page.getByRole('heading', { name: 'PostgreSQLへ接続できません' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Codexiaサーバーへ接続できません' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'ページを再読み込み' })).toBeVisible();
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
 });

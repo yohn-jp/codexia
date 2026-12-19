@@ -20,13 +20,24 @@ export const login = style({
   background: themeVars.paper,
   boxShadow: `0 1rem 3rem ${themeVars.focusShadow}`,
 });
-export const loginTitle = style({ margin: '0' });
+export const loginTitle = style({ margin: '0', fontSize: '1.55rem', lineHeight: '1.5', textWrap: 'balance' });
 export const loginLink = style({ color: themeVars.accentStrong });
 
 /** Login card text: the card's paragraph spacing and muted colour. */
 export const loginText = style({ margin: '0.2rem 0', color: themeVars.muted });
-/** Caption above a card title: the card text spacing and colour, with the caption size. */
-export const eyebrow = style([loginText, { fontSize: '0.84rem', overflowWrap: 'anywhere' }]);
+/** Technical detail under the message: the observed cause, quieter than the message itself. */
+export const loginDetail = style([loginText, { fontSize: '0.84rem', overflowWrap: 'anywhere' }]);
+/** Brand row above a card title. */
+export const brand = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '0.6rem',
+  margin: '0',
+  color: themeVars.ink,
+  fontWeight: '600',
+  letterSpacing: '0.1em',
+});
+export const brandMark = style({ inlineSize: '1.75rem', blockSize: '1.75rem', borderRadius: '0.4rem' });
 
 /** Console navigation failure notice, fixed to the viewport bottom. */
 export const navError = style({

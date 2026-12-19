@@ -12,10 +12,53 @@ import {
   receiveSessionInvalidation,
   type WorkspaceAuthoringCoordinator,
 } from './authoring-composition';
-import { entry, eyebrow, login, loginLink, loginText, loginTitle, navError, navErrorText, workspaceFrame } from './PersistenceEntry.css';
+import {
+  brand,
+  brandMark,
+  entry,
+  login,
+  loginDetail,
+  loginLink,
+  loginText,
+  loginTitle,
+  navError,
+  navErrorText,
+  workspaceFrame,
+} from './PersistenceEntry.css';
 import { PersistenceWorkspace } from './PersistenceWorkspace';
 
 type EntryState = 'checking' | 'signed-out' | 'database' | 'failed';
+type CheckStep = 'version' | 'session' | 'persistence' | 'authority';
+
+/** What the author is told when the entry check fails: the cause that was actually observed, never a guess. */
+interface EntryFailure {
+  title: string;
+  message: string;
+  /** The server's own wording, shown only as a secondary technical note. */
+  detail?: string;
+}
+
+function describeFailure(step: CheckStep, error: unknown): EntryFailure {
+  const detail = error instanceof Error ? error.message : undefined;
+  if (error instanceof ApiError && error.status === 403)
+    return {
+      title: 'このアカウントでは利用できません',
+      message: 'サインインは確認できましたが、この環境へのアクセスは許可されていません。管理者に権限を確認してください。',
+      detail: `HTTP 403 — ${error.message}`,
+    };
+  if (step === 'authority')
+    return {
+      title: '原稿を編集する権限がありません',
+      message: 'このアカウントには原稿の編集権限がありません。管理者に権限を確認してください。',
+    };
+  if (step === 'persistence')
+    return {
+      title: 'PostgreSQLへ接続できません',
+      message: 'PostgreSQL保存基盤が利用できません。接続を確認して再試行してください。',
+      detail,
+    };
+  return { title: 'Codexiaサーバーへ接続できません', message: 'ネットワークまたはサーバーの状態を確認して、再試行してください。', detail };
+}
 
 export function PersistenceEntry() {
   const uniqueElementId = useId();
@@ -25,6 +68,7 @@ export function PersistenceEntry() {
   const [authorScope, setAuthorScope] = useState('owner');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [failure, setFailure] = useState<EntryFailure | null>(null);
   const pageWasHiddenRef = useRef(false);
   const workspaceScopeRef = useRef<string | null>(null);
   const inspectSequenceRef = useRef(0);
@@ -49,15 +93,19 @@ export function PersistenceEntry() {
     setBusy(true);
     setMessage('');
     let versionChecked = false;
+    let step: CheckStep = 'version';
     try {
       await api.version();
       if (sequence !== inspectSequenceRef.current) return;
       versionChecked = true;
+      step = 'session';
       const session = await api.session();
+      step = 'persistence';
       const persistence: PersistenceStatus = await api.persistenceStatus();
       if (!persistence.available || persistence.provider !== 'postgres') {
         throw new Error('PostgreSQL保存基盤が利用できません。');
       }
+      step = 'authority';
       if (!session.authorScope || !session.ownerId) {
         throw new Error('このアカウントには原稿編集権限がありません。');
       }
@@ -82,7 +130,7 @@ export function PersistenceEntry() {
         setState('signed-out');
       } else {
         setState('failed');
-        setMessage(error instanceof Error ? error.message : 'Codexia APIに接続できませんでした。');
+        setFailure(describeFailure(step, error));
       }
     } finally {
       if (sequence === inspectSequenceRef.current) {
@@ -250,22 +298,23 @@ export function PersistenceEntry() {
                 {message}
               </p>
               <p className={loginText}>編集中の原稿は現在の画面に保持しています。認証と接続を確認するまで編集を停止します。</p>
-              <button type="button" disabled={busy} onClick={() => void inspect()}>
+              <Button type="button" disabled={busy} onClick={() => void inspect()}>
                 再試行
-              </button>
-              <button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
+              </Button>
+              <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
                 Passkeyで再認証
-              </button>
+              </Button>
               {Boolean(authMethods?.upstreamOidc) && (
-                <button type="button" disabled={busy} onClick={() => void startSignIn('oidc')}>
+                <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
                   IDプロバイダーで再認証
-                </button>
+                </Button>
               )}
-              <button type="button" disabled={busy} onClick={() => void signOutOwnerSession()}>
+              <Button type="button" tone="outline" disabled={busy} onClick={() => void signOutOwnerSession()}>
                 ログアウトを再試行
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                tone="outline"
                 disabled={busy}
                 onClick={() =>
                   void (async () => {
@@ -278,7 +327,7 @@ export function PersistenceEntry() {
                 }
               >
                 下書きを保護して再読み込み
-              </button>
+              </Button>
             </section>
           </main>
         )}
@@ -294,21 +343,22 @@ export function PersistenceEntry() {
     return (
       <main className={entry}>
         <section className={login} aria-labelledby={`${uniqueElementId}-pg-entry-title`}>
-          <p className={eyebrow}>Codexia</p>
+          <EntryBrand />
           <h1 className={loginTitle} id={`${uniqueElementId}-pg-entry-title`}>
-            PostgreSQLへ接続できません
+            {failure?.title}
           </h1>
           <p className={loginText} role="alert">
-            {message}
+            {failure?.message}
           </p>
-          <button type="button" disabled={busy} onClick={() => void inspect()}>
+          {Boolean(failure?.detail) && <p className={loginDetail}>{failure?.detail}</p>}
+          <Button type="button" disabled={busy} onClick={() => void inspect()}>
             再試行
-          </button>
-          <button type="button" disabled={busy} onClick={() => window.location.reload()}>
+          </Button>
+          <Button type="button" tone="outline" disabled={busy} onClick={() => window.location.reload()}>
             ページを再読み込み
-          </button>
+          </Button>
           <a className={loginLink} href="/">
-            画面選択へ戻る
+            トップへ戻る
           </a>
         </section>
       </main>
@@ -316,7 +366,7 @@ export function PersistenceEntry() {
   return (
     <main className={entry}>
       <section className={login} aria-labelledby={`${uniqueElementId}-pg-sign-in-title`}>
-        <p className={eyebrow}>Codexia</p>
+        <EntryBrand />
         <h1 className={loginTitle} id={`${uniqueElementId}-pg-sign-in-title`}>
           Codexiaへサインイン
         </h1>
@@ -333,13 +383,13 @@ export function PersistenceEntry() {
         )}
         {authMethods ? (
           <>
-            <button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
+            <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
               {busy ? '認証を開始しています…' : 'Passkeyでサインイン'}
-            </button>
+            </Button>
             {Boolean(authMethods.upstreamOidc) && (
-              <button type="button" disabled={busy} onClick={() => void startSignIn('oidc')}>
+              <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
                 IDプロバイダーでサインイン
-              </button>
+              </Button>
             )}
           </>
         ) : (
@@ -350,7 +400,7 @@ export function PersistenceEntry() {
           )
         )}
         <a className={loginLink} href="/">
-          画面選択へ戻る
+          トップへ戻る
         </a>
       </section>
     </main>
@@ -388,4 +438,13 @@ function AuthoringScope({
   }, [authorScope, registerCoordinator]);
   if (!coordinator) return null;
   return <PersistenceWorkspace coordinator={coordinator} sessionBlocked={sessionBlocked} onSignOut={onSignOut} />;
+}
+
+function EntryBrand() {
+  return (
+    <p className={brand}>
+      <img className={brandMark} src="/favicon.svg" alt="" width="28" height="28" />
+      Codexia
+    </p>
+  );
 }

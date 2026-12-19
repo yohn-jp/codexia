@@ -80,8 +80,8 @@ const base = `http://127.0.0.1:${port}`;
   }
   try {
     for (const [path, heading] of [
-      ['/?utm_source=smoke', '執筆画面を選ぶ'],
-      ['/desktop', 'PostgreSQLへ接続できません'],
+      ['/?utm_source=smoke', '章を重ねても、物語の脈絡を手放さない。'],
+      ['/desktop', 'Codexiaサーバーへ接続できません'],
       ['/console/security', '管理コンソールを利用できません'],
       ['/console/backups/history', '管理コンソールを利用できません'],
       ['/console/setup', '初回所有者登録'],
