@@ -112,7 +112,14 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     assert.doesNotMatch(base.stdout, /codexia-(?:api|db)/u);
     const forbidden = await sudo(['-u', serviceUser, 'sudo', '-n', '/usr/bin/systemctl', 'show', connector], { allowFailure: true });
     assert.ok(Number.isInteger(forbidden.code) && forbidden.code !== 0, 'The runtime account gained unrestricted systemctl access');
-    await sudo(['python3', join(sources, 'verify-publication-gate.py'), serviceUser], { timeoutMs: 35_000 });
+    // TEMPORARY diagnostic: reveal which fixture sudo call exits 1.
+    const gateRun = await sudo(['python3', join(sources, 'verify-publication-gate.py'), serviceUser], {
+      timeoutMs: 35_000,
+      allowFailure: true,
+    });
+    if (gateRun.code !== 0)
+      process.stderr.write(`DIAG gate exit=${gateRun.code} signal=${gateRun.signal}\nstdout:${gateRun.stdout}\nstderr:${gateRun.stderr}\n`);
+    must(gateRun, 'verify-publication-gate');
     await sudo(['systemctl', 'daemon-reload']);
     const masked = await sudo(['systemctl', 'start', appSocket], { allowFailure: true });
     assert.ok(Number.isInteger(masked.code) && masked.code !== 0, 'Closed socket started after systemd reload');
