@@ -1,3 +1,3 @@
-# Verification
+# 検証
 
-[Open the native StrictDoc source](VERIFICATION-REFERENCE.sdoc) or [read the rendered documentation](https://yohn-jp.github.io/codexia/requirements/html/docs/verification/VERIFICATION-REFERENCE.sdoc.html).
+[StrictDocの原稿を開く](VERIFICATION-REFERENCE.sdoc)か、[生成された閲覧用文書を読む](https://yohn-jp.github.io/codexia/requirements/html/docs/verification/VERIFICATION-REFERENCE.sdoc.html)。

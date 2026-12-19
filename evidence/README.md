@@ -1,7 +1,7 @@
-# Historical verification evidence
+# 過去の検証証拠
 
-`deployment/` contains point-in-time observations from manual infrastructure acceptance. These records are non-normative and do not replace the owning design contracts or current CI and deployment acceptance.
+`deployment/` には、手動で行ったインフラ受入の時点観測を記録しています。これらは規範ではなく、所有する設計契約、現在のCI、配備受入の代わりにはなりません。
 
-The closed PostgreSQL migration campaign was removed from the active tree. Its exact records remain available at the archived commit [`c6003fc`](https://github.com/yohn-jp/codexia/tree/c6003fc338fdfb788dcde74b99797d91526be845/evidence/migration); no runtime or current verification depends on that historical ledger.
+終了したPostgreSQL移行作業の記録は現行ツリーから削除しました。記録の原本はアーカイブ済みコミット [`c6003fc`](https://github.com/yohn-jp/codexia/tree/c6003fc338fdfb788dcde74b99797d91526be845/evidence/migration)に残っています。現在のruntimeや検証は、過去の台帳に依存しません。
 
-Other historical performance measurements, test-audit ledgers, and UI redesign captures remain available in [Git history](https://github.com/yohn-jp/codexia/tree/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/evidence). Current verification produces independent GitHub Actions artifacts rather than checking in individual runs.
+その他の過去の性能計測、テスト監査台帳、UI再設計時のcaptureは[Git履歴](https://github.com/yohn-jp/codexia/tree/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/evidence)から参照できます。現在の検証では、個々の実行結果をrepositoryへ追加せず、GitHub Actionsの独立したartifactを生成します。

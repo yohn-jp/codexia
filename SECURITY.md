@@ -1,27 +1,27 @@
-# Security Policy
+# セキュリティ方針
 
-The [system design](docs/architecture/SYSTEM-DESIGN.sdoc), [API authentication and authorization](docs/architecture/API-AUTHN-AUTHZ.sdoc), and [owner security management transitions](docs/design/ADMIN-SCREEN-FLOW.sdoc) define security responsibilities. The [deployment state machines](docs/deployment/INITIAL-DEPLOYMENT-FLOW.sdoc) and [update state machines](docs/deployment/UPDATE-FLOW.sdoc) define operational safeguards.
+[システム設計](docs/architecture/SYSTEM-DESIGN.sdoc)、[API認証・認可](docs/architecture/API-AUTHN-AUTHZ.sdoc)、[所有者向けセキュリティ管理の遷移](docs/design/ADMIN-SCREEN-FLOW.sdoc)がセキュリティ上の責務を定めます。[配備状態機械](docs/deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)と[更新状態機械](docs/deployment/UPDATE-FLOW.sdoc)は運用上の安全策を定めます。
 
-Codexia is a single-owner writing application.
+Codexiaは、単一の所有者が使う執筆アプリケーションです。
 
-## Reporting
+## 脆弱性の報告
 
-Report suspected vulnerabilities through private GitHub Security Advisories. Do not publish tokens, manuscript contents, private service addresses, or unredacted server logs in public Issues.
+脆弱性の疑いは、GitHub Security Advisoriesの非公開窓口から報告してください。公開Issueに、トークン、原稿、非公開サービスのアドレス、未編集のサーバーログを掲載しないでください。
 
-## Deployment boundary
+## 配備の境界
 
-Codexia uses Better Auth with an enrolled owner, registered OAuth clients, and private PostgreSQL connections for application and authentication data. Desktop Web signs in with a Passkey or a configured upstream OIDC provider and accesses the API using a same-origin, HttpOnly Better Auth Cookie Session; the browser is not issued OAuth access or refresh tokens. Native iOS and registered remote MCP clients use OAuth Authorization Code with PKCE to obtain opaque API access tokens. The API validates the applicable Cookie Session or introspects an OAuth bearer token, then enforces the configured owner identity, client scopes, and resource authorization. An upstream OIDC token does not grant API bearer access. Provision secrets and enroll the owner through the [protected Better Auth procedure](docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc).
+Codexiaは、登録済みの所有者とOAuthクライアントをBetter Authで管理し、アプリケーションデータと認証データには非公開のPostgreSQL接続を使います。Desktop WebではPasskeyまたは設定済みの上流OIDCプロバイダーでサインインし、同一オリジンのHttpOnly Better Auth Cookie Sessionを使ってAPIにアクセスします。ブラウザーにOAuth access tokenやrefresh tokenを発行しません。ネイティブiOSと登録済みのリモートMCPクライアントは、OAuth Authorization Code with PKCEで不透明なAPI access tokenを取得します。APIは該当するCookie Sessionを検証するか、OAuth bearer tokenをイントロスペクトした上で、設定済みの所有者ID、クライアントscope、リソース認可を適用します。上流OIDC tokenだけではAPI bearer accessを取得できません。秘密情報の設定と所有者登録には、[保護されたBetter Auth手順](docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc)を使ってください。
 
-Registered MCP clients can operate only within their assigned projects and OAuth scopes. Canonical changes require separate author approval and application. Cloudflare Access can protect static UI entry. The API applies its own authorization checks.
+登録済みMCPクライアントは、割り当てられたプロジェクトとOAuth scopeの範囲内でのみ操作できます。確定データの変更には、作者による別途の承認と適用が必要です。Cloudflare Accessは静的なUI入口を保護できますが、APIは独自に認可を検証します。
 
-The default local listener is localhost. The OCI image listens on all container interfaces; bind its published port to localhost or place it behind a trusted HTTPS reverse proxy. Set `CODEXIA_TRUST_PROXY=1` only when that proxy controls and replaces `X-Forwarded-Proto`; this enables Secure cookies for externally HTTPS requests. Mutating API requests require a matching Origin. Never expose the instance through plain HTTP on an untrusted network.
+既定のローカルlistenerはlocalhostで待ち受けます。OCI imageはコンテナー内のすべてのinterfaceで待ち受けるため、公開portはlocalhostにbindするか、信頼できるHTTPS reverse proxyの背後に配置してください。`CODEXIA_TRUST_PROXY=1` は、proxyが `X-Forwarded-Proto` を制御し、受信値を置き換える場合に限って設定します。これにより外部HTTPS要求でSecure cookieを使用できます。状態を変更するAPI要求にはOriginの一致が必要です。信頼できないnetworkへ平文HTTPでinstanceを公開しないでください。
 
-PostgreSQL credentials, backups and database network access contain private writing and must be protected. Keep database passwords in a secret manager or protected secret files, use a least-privilege application role, and keep the database on an internal network. Do not publish the database port or include connection URLs in browser assets, images, shell history, logs or reports.
+PostgreSQLの資格情報、backup、databaseへのnetwork accessには非公開の原稿が含まれるため、保護してください。database passwordはsecret managerまたは保護されたsecret fileで管理し、最小権限のapplication roleを使い、databaseを内部networkに置いてください。database portを公開したり、接続URLをブラウザーasset、image、shell history、log、reportに含めたりしないでください。
 
-## Persistence and recovery
+## 保存と復旧
 
-PostgreSQL is the canonical store for projects, documents, immutable revisions, Knowledge, Evidence, module records, proposals and applied changes. The API requires a healthy database at startup and readiness. An unavailable database does not fall back to local files or Git. Saves use revision and project-version preconditions; conflicts retain browser recovery drafts for review instead of overwriting newer text.
+PostgreSQLは、project、document、不変revision、Knowledge、Evidence、module record、proposal、適用済み変更の正本です。APIは起動時とreadiness判定時にdatabaseが正常であることを必要とします。databaseが利用できなくても、ローカルfileやGitへ切り替えません。保存にはrevisionとproject versionの事前条件を使います。競合時は新しい本文を上書きせず、ブラウザーの復旧draftを保持して確認できるようにします。
 
-Browser drafts are local recovery copies and may contain private text. They remain on the browser after logout; use a trusted browser profile and clear it deliberately when retiring the device. Private browsing, storage limits or clearing site data can prevent recovery. The UI reports inability to store a draft; save or copy the text before leaving.
+ブラウザーのdraftは非公開の文章を含み得るローカル復旧コピーです。logout後もブラウザーに残るため、信頼できるprofileを使い、端末を廃止するときは意図的に消去してください。private browsing、保存容量の制限、site dataの消去によって復旧できない場合があります。draftを保存できない場合はUIに表示されます。画面を離れる前に保存するか、文章をコピーしてください。
 
-Keep PostgreSQL backups: job history, recent activity and Speaker state are PostgreSQL rows inside the same backup. `/data` contains derived module caches and can be rebuilt. The API can import existing manuscript data through the explicit migration workflow; it does not read or publish a Git repository during normal operation.
+PostgreSQLをbackupしてください。job history、recent activity、Speaker stateも同じbackup内のPostgreSQL rowとして保存されます。`/data` には再構築可能な派生module cacheが置かれます。APIは明示されたmigration手順から既存原稿をimportできますが、通常運用でGit repositoryを読み込んだり公開したりはしません。
