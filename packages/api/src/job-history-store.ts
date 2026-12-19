@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ActionResult, ModuleId } from '@codexia/contracts';
 import type { WorkerJobLifecycleSnapshot } from '@codexia/module-runtime';
+import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool, PoolClient } from 'pg';
 
 const MAX_RETAINED_JOBS = 500;
@@ -432,16 +433,13 @@ export class JobHistoryStore {
         throw new JobHistoryError('job_history_unavailable', 'Host job history database is unavailable');
       }
       try {
-        await client.query(`BEGIN; SELECT pg_advisory_xact_lock(${JOB_HISTORY_LOCK})`);
-        const result = await work(client);
-        await client.query('COMMIT');
-        return result;
+        return await runClientTransaction(client, async () => {
+          await client.query(`SELECT pg_advisory_xact_lock(${JOB_HISTORY_LOCK})`);
+          return work(client);
+        });
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => undefined);
         if (error instanceof JobHistoryError) throw error;
         throw new JobHistoryError('job_history_unavailable', 'Host job history database write failed');
-      } finally {
-        client.release();
       }
     };
     const result = this.serial.then(run);

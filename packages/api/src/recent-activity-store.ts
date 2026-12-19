@@ -3,6 +3,7 @@ import type {
   RecentActivityInput as ContractRecentActivityInput,
   RecentActivityItem as ContractRecentActivityItem,
 } from '@codexia/contracts';
+import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { PoolClient } from 'pg';
 import type { JobHistoryDatabase } from './job-history-store.js';
 
@@ -197,17 +198,13 @@ export class RecentActivityStore {
       throw new RecentActivityStoreError('recent_activity_unavailable', 'Recent activity database is unavailable');
     }
     try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`codexia.activity|${ownerKey}|${projectId}`]);
-      const result = await work(client);
-      await client.query('COMMIT');
-      return result;
+      return await runClientTransaction(client, async () => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`codexia.activity|${ownerKey}|${projectId}`]);
+        return work(client);
+      });
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
       if (error instanceof RecentActivityStoreError) throw error;
       throw new RecentActivityStoreError('recent_activity_unavailable', 'Recent activity database write failed');
-    } finally {
-      client.release();
     }
   }
 }
