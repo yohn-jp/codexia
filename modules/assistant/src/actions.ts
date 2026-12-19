@@ -1516,7 +1516,7 @@ export function createAssistantActions(): ModuleAction[] {
         return parseRecord(result.data, 'story context package');
       },
     ),
-    defineAssistantAction('assistant.context.prompt.preview', 'read', parseSharedContextRequest, async (input, context) =>
+    defineAssistantAction('assistant.context.prompt.preview', 'compute', parseSharedContextRequest, async (input, context) =>
       sharedContextPrompt(input, context),
     ),
     defineAssistantAction('assistant.rewrite', 'compute', parseRewriteInput, async (input, context) =>
