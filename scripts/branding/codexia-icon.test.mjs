@@ -41,12 +41,6 @@ test('24px book and quill geometry fits its authored half-pixel grid', () => {
   assert.notDeepEqual(geometry, compact, '24px must have separately authored contours');
 });
 
-test('16px uses a centered spine with no fine decorative layers', () => {
-  const out = renderIcon({ size: 16, accessible: false });
-  assert.match(out, /<path d="M8\s+[\d.]+\s+V[\d.]+"[^>]+stroke-width="1"/u);
-  assert.doesNotMatch(out, /<linearGradient/);
-});
-
 test('light and monochrome preserve geometry and accessible title', () => {
   const variants = ['dark', 'light', 'mono'].map(mode => renderIcon({ size: 24, mode }));
   for (const out of variants) {

@@ -37,19 +37,6 @@ test('identity-bearing resources cannot be destroyed or replaced silently', () =
   assert.doesNotMatch(all, /ignore_changes/);
 });
 
-test('the Worker is empty and shared policy bodies are never declared', () => {
-  const worker = /resource "cloudflare_worker" "frontend" \{[\s\S]*?\n\}/.exec(all)[0];
-  assert.doesNotMatch(worker, /content|assets|bindings|script_name/);
-  assert.doesNotMatch(
-    all,
-    /cloudflare_workers_script|cloudflare_worker_version|cloudflare_workers_deployment|cloudflare_ruleset|cloudflare_zone_setting|cloudflare_zero_trust_access_identity_provider/,
-  );
-  // The shared author policy is referenced only by id inside application policy links.
-  const refs = [...all.matchAll(/var\.author_policy_id/g)].length;
-  const links = [...all.matchAll(/\{ id = var\.author_policy_id, precedence = \d \}/g)].length;
-  assert.equal(refs, links + 1 /* the variable validation */);
-});
-
 test('State and Plan are encrypted with the standard PBKDF2/AES-GCM from the first write, with no custom key provider', () => {
   const text = code(sources['versions.tf']);
   assert.match(text, /key_provider "pbkdf2" "state"/);

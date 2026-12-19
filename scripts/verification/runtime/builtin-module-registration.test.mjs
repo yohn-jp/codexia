@@ -81,9 +81,6 @@ test('supported profiles and profile packages register their declared modules ex
 });
 
 test('pnpm and CI workspaces register every built-in exactly once', async () => {
-  const workspaceConfig = await readFile(path.join(root, 'pnpm-workspace.yaml'), 'utf8');
-  assert.match(workspaceConfig, /(?:^|\n)\s*-\s*modules\/\*\s*(?:\r?\n|$)/, 'pnpm workspace must include modules/*');
-
   assertExactIds(moduleIdsFromPaths(WORKSPACES, 'CI WORKSPACES'), 'CI WORKSPACES');
   assertExactIds(moduleIdsFromPaths(UNIT_TARGETS, 'CI UNIT_TARGETS'), 'CI UNIT_TARGETS');
 

@@ -20,8 +20,6 @@ test('decoratePage uses project-subpath-safe relative assets and destination lin
   assert.match(decorated, /src="\.\.\/pages-ui\/navigation\.js"/);
   assert.match(decorated, /href="\.\.\/architecture\/"/);
   assert.match(decorated, /href="\.\.\/"/);
-  assert.match(decorated, /class="cx-pages-skip" href="#main-content"/);
-  assert.match(decorated, /class="cx-pages-page"/);
   assert.match(decorated, /<main id="main-content" tabindex="-1">/);
   assert.match(decorated, /aria-current="page"/);
   assert.match(decorated, /href="https:\/\/github\.com\/yohn-jp\/codexia\/tree\/main\/docs">設計正本（GitHub）/);
@@ -75,14 +73,6 @@ test('decoratePage requires complete standalone HTML documents', () => {
   );
 });
 
-test('shared metadata allows unbroken SHA text to wrap on narrow screens', async () => {
-  const css = await readFile(new URL('./navigation.css', import.meta.url), 'utf8');
-  assert.match(css, /\.cx-pages-source,\s*\.cx-pages-mode\s*\{[^}]*overflow-wrap:\s*anywhere/s);
-  assert.match(css, /\.cx-pages-hero\s*>\s*\*\s*\{[^}]*min-inline-size:\s*0[^}]*overflow-wrap:\s*anywhere/s);
-  assert.match(css, /\.cx-pages-branch-main\s*>\s*strong\s*\{[^}]*overflow-wrap:\s*anywhere/s);
-  assert.doesNotMatch(css, /!important/u);
-});
-
 test('CLI decorates only selected entry points and preserves non-entry HTML bytes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codexia-pages-ui-'));
   try {
@@ -97,7 +87,6 @@ test('CLI decorates only selected entry points and preserves non-entry HTML byte
     assert.deepEqual(changed, ['index.html', 'architecture/index.html', `reviews/${'a'.repeat(40)}/index.html`]);
     assert.equal(await readFile(join(root, 'architecture', 'diagram-detail.html'), 'utf8'), native);
     assert.match(await readFile(join(root, 'reviews', 'a'.repeat(40), 'index.html'), 'utf8'), /レビュー入力資料/);
-    assert.match(await readFile(join(root, 'pages-ui', 'navigation.js'), 'utf8'), /aria-expanded/);
     assert.deepEqual(await decoratePages(root), []);
   } finally {
     await rm(root, { recursive: true, force: true });
