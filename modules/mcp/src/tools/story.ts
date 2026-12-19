@@ -215,4 +215,40 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
       });
     }),
   );
+
+  server.registerTool(
+    'get_thread_status',
+    {
+      description: 'Query foreshadowing thread status at a scene or for one thread',
+      inputSchema: z.object({
+        project_id: projectIdSchema,
+        at: z.string().optional().describe('Scene ID for story-point status'),
+        thread_id: z.string().optional().describe('Thread ID for its full lifecycle'),
+      }),
+      outputSchema: toolOutputSchema,
+    },
+    guarded(async ({ project_id, at, thread_id }) => {
+      if (!at && !thread_id) return errorResult('INVALID_INPUT', 'Provide at and/or thread_id');
+      return invoke(scopedClient(baseClient, project_id), 'story.threads.status', {
+        at,
+        threadId: thread_id,
+      });
+    }),
+  );
+
+  server.registerTool(
+    'compute_cooccurrence',
+    {
+      description: 'Compute scene-level character co-occurrence',
+      inputSchema: z.object({ project_id: projectIdSchema }),
+      outputSchema: toolOutputSchema,
+    },
+    guarded(async ({ project_id }) => {
+      const client = scopedClient(baseClient, project_id);
+      if (!(await client.listActions()).some(action => action.id === 'story.cooccurrence')) {
+        return unavailableModuleAction(client, 'story', 'compute_cooccurrence');
+      }
+      return invoke(client, 'story.cooccurrence', {});
+    }),
+  );
 }

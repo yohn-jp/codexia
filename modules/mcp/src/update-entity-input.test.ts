@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { ActionResult, ChangeProposal, SnapshotId } from '@codexia/contracts';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import type { McpActionClient } from './api-client.js';
-import { registerLegacyTools } from './tools/legacy.js';
+import { registerEntityTools } from './tools/entities.js';
 import { MAX_TOOL_INPUT_BYTES } from './tools/shared.js';
 
 const snapshot: SnapshotId = { projectId: 'project-one', projectVersion: 7 };
@@ -29,7 +29,7 @@ test('update_entity rejects an oversized patch before invoking the Story action'
       throw new Error('an oversized input must be rejected before proposal');
     },
   };
-  registerLegacyTools(server, client);
+  registerEntityTools(server, client);
   const updateEntity = tools.get('update_entity');
   assert.ok(updateEntity);
 
