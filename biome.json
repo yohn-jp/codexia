@@ -224,10 +224,6 @@
   },
   "overrides": [
     {
-      "includes": ["scripts/performance/k6-scenarios.js"],
-      "javascript": { "globals": ["__ENV"] }
-    },
-    {
       "includes": ["scripts/verification/artifacts/pages-smoke.mjs"],
       "javascript": { "globals": ["RAW_NODES", "LEGEND", "nodesDS", "network"] }
     },
