@@ -741,7 +741,7 @@ export function createDeploymentEdge({
         const path = management ? null : app.domain.slice(host.length);
         const policies = await list('Access policies', `${accountPath}/access/apps/${app.id}/policies`);
         const expected = management
-          ? [['non_identity', sshPolicyId, ['bootstrap', 'production'].map(stage => `repo-${repositoryId}-ssh-codexia-${stage}`)]]
+          ? [['non_identity', sshPolicyId, [`repo-${repositoryId}-ssh-codexia`]]]
           : path === ''
             ? [['allow', authorPolicyId]]
             : identityPaths.includes(path)

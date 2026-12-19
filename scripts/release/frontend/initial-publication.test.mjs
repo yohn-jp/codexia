@@ -220,10 +220,7 @@ function fixture() {
               id: sshPolicyId,
               decision: 'non_identity',
               precedence: 1,
-              include: [
-                include('repo-10-ssh-codexia-bootstrap'),
-                include(state.foreignSshTag ? 'repo-11-ssh-codexia-production' : 'repo-10-ssh-codexia-production'),
-              ],
+              include: [include(state.foreignSshTag ? 'repo-11-ssh-codexia' : 'repo-10-ssh-codexia')],
             },
           ]);
         }

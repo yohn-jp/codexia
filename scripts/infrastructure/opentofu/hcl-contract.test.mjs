@@ -97,6 +97,6 @@ test('a policy attached to an Access application has one service_token_tag inclu
 test('Worker routes are declared only while worker_routes_enabled (Cloudflare refuses a route to a Worker with no version)', () => {
   assert.match(code(sources['variables.tf']), /variable "worker_routes_enabled" \{[^}]*type\s*=\s*bool[^}]*default\s*=\s*true/su);
   const routes = /worker_route_scripts\s*=\s*merge\(([\s\S]*?)\n  \)/u.exec(code(sources['locals.tf']))?.[1] ?? '';
-  assert.match(routes, /var\.worker_routes_enabled\s*\?\s*\{[^}]*var\.worker_name[^}]*\}\s*:\s*\{\}/u);
-  assert.match(routes, /originRoutes[^}]*=>\s*null/u, 'the origin routes are always declared');
+  assert.match(routes, /var\.worker_routes_enabled\s*\?\s*\{\s*for path in local\.ui_routes\.routes[^\n]*=>\s*var\.worker_name\s*\}\s*:\s*\{\}/u);
+  assert.match(routes, /originRoutes[^\n]*=>\s*null/u, 'the origin routes are always declared');
 });
