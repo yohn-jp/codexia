@@ -10,7 +10,10 @@ export interface OAuthConsentContext {
   readonly redirectUri: string;
 }
 
-export type OwnerSessionCheck =
+export type OwnerSessionCheck = { readonly status: 200; readonly ownerId: string } | { readonly status: 401 | 403 };
+
+/** Internal admission result: carries the session lifetime used to bound event streams, never serialized. */
+export type OwnerSessionAdmission =
   | { readonly status: 200; readonly ownerId: string; readonly sessionId: string; readonly expiresAt: number }
   | { readonly status: 401 | 403 };
 
@@ -45,6 +48,29 @@ export function createSessionOperations(
   options: { readonly ownerSubject: string | undefined; readonly origin: string; readonly authSecret: string; readonly audience: string },
 ) {
   const { ownerSubject, origin, authSecret, audience } = options;
+  async function admitOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean }): Promise<OwnerSessionAdmission> {
+    const requestOrigin = headers.get('origin');
+    const fetchSite = headers.get('sec-fetch-site');
+    if (
+      headers.has('authorization') ||
+      ((!policy || policy.write || requestOrigin !== null) && requestOrigin !== origin) ||
+      (policy && fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')
+    ) {
+      return { status: 403 };
+    }
+    if (!headers.has('cookie')) return { status: 401 };
+    const session = await auth.api.getSession({
+      headers,
+      query: { disableCookieCache: true, disableRefresh: true },
+    });
+    if (!session) return { status: 401 };
+    if (!ownerSubject || session.user.id !== ownerSubject || (policy?.fresh && !isOwnerSessionFresh(session.session.createdAt)))
+      return { status: 403 };
+    const expiresAt = new Date(session.session.expiresAt).getTime();
+    if (!session.session.id || !Number.isFinite(expiresAt)) return { status: 401 };
+    return { status: 200, ownerId: session.user.id, sessionId: session.session.id, expiresAt };
+  }
+
   return {
     async listOwnerOAuthConsents(headers: Headers) {
       if (headers.has('authorization') || !headers.has('cookie')) return { status: 401 } as const;
@@ -70,27 +96,10 @@ export function createSessionOperations(
     },
     /** Confirms only the configured owner session. The caller decides which response fields to expose. */
     async checkOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean }): Promise<OwnerSessionCheck> {
-      const requestOrigin = headers.get('origin');
-      const fetchSite = headers.get('sec-fetch-site');
-      if (
-        headers.has('authorization') ||
-        ((!policy || policy.write || requestOrigin !== null) && requestOrigin !== origin) ||
-        (policy && fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')
-      ) {
-        return { status: 403 };
-      }
-      if (!headers.has('cookie')) return { status: 401 };
-      const session = await auth.api.getSession({
-        headers,
-        query: { disableCookieCache: true, disableRefresh: true },
-      });
-      if (!session) return { status: 401 };
-      if (!ownerSubject || session.user.id !== ownerSubject || (policy?.fresh && !isOwnerSessionFresh(session.session.createdAt)))
-        return { status: 403 };
-      const expiresAt = new Date(session.session.expiresAt).getTime();
-      if (!session.session.id || !Number.isFinite(expiresAt)) return { status: 401 };
-      return { status: 200, ownerId: session.user.id, sessionId: session.session.id, expiresAt };
+      const result = await admitOwnerSession(headers, policy);
+      return result.status === 200 ? { status: 200, ownerId: result.ownerId } : result;
     },
+    admitOwnerSession,
     async getConsentContext(headers: Headers, oauthQuery: string): Promise<OAuthConsentContext> {
       const session = await auth.api.getSession({ headers });
       if (!session) throw new Error('An active Codexia login is required to consent');

@@ -144,9 +144,9 @@ export function createRequestAdmission(dependencies: {
         throw httpFailure(403, 'AMBIGUOUS_CREDENTIALS', 'Send only one authentication credential');
       }
       if (policy === 'api' || policy === 'persistence') {
-        let session: Awaited<ReturnType<typeof betterAuth.checkOwnerSession>>;
+        let session: Awaited<ReturnType<typeof betterAuth.admitOwnerSession>>;
         try {
-          session = await betterAuth.checkOwnerSession(betterAuth.toHeaders(request.headers), { write: !isRead, fresh: false });
+          session = await betterAuth.admitOwnerSession(betterAuth.toHeaders(request.headers), { write: !isRead, fresh: false });
         } catch {
           throw httpFailure(503, 'OWNER_SESSION_UNAVAILABLE', 'Owner session verification is unavailable');
         }

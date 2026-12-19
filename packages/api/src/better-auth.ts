@@ -30,7 +30,7 @@ export {
   type BetterAuthClientRegistry,
 } from './better-auth/client-registry.js';
 export type { BetterAuthRuntimeConfig } from './better-auth/configuration.js';
-export type { OAuthConsentContext, OwnerSessionCheck } from './better-auth/session.js';
+export type { OAuthConsentContext, OwnerSessionAdmission, OwnerSessionCheck } from './better-auth/session.js';
 export { OIDC_PROVIDER_ID };
 
 export const CODEXIA_IOS_REDIRECT_URI = 'jp.yohn.codexia:/oauth2redirect';

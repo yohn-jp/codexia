@@ -720,12 +720,7 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
   ]);
   await admin.query("UPDATE codexia_backup.state SET active_revision = 1, active_health = 'ready'");
   const ownerAuth: Parameters<typeof registerBackupConsole>[1] = {
-    checkOwnerSession: async () => ({
-      status: 200,
-      ownerId: 'fixture-owner',
-      sessionId: 'fixture-session',
-      expiresAt: Date.now() + 60_000,
-    }),
+    checkOwnerSession: async () => ({ status: 200, ownerId: 'fixture-owner' }),
     toHeaders: () => new Headers(),
   };
   registerBackupConsole(server, ownerAuth, { store: new BackupConsoleStore(api), policy }, () => false);
