@@ -333,7 +333,7 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     const planFile = path.join(directory, 'change.plan');
     const planned = await run(['plan', '-input=false', '-detailed-exitcode', `-out=${planFile}`], vars);
     if (planned.code === 0) return { status: 'NOOP' };
-    if (planned.code !== 2) throw new Error('OpenTofu plan failed');
+    if (planned.code !== 2) throw new Error(`OpenTofu plan failed (${failureDetail(planned.stderr)})`);
     const shown = await run(['show', '-json', planFile]);
     if (shown.code !== 0) throw new Error('OpenTofu plan could not be reviewed');
     const plan = JSON.parse(shown.stdout);
@@ -352,7 +352,7 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     const digest = planDigest({ plan, observation, approvedTarget });
     if (!(await confirm({ digest, summary: review.summary, plan }))) return { status: 'NOT_APPROVED', digest, summary: review.summary };
     const applied = await run(['apply', '-input=false', planFile]);
-    if (applied.code !== 0) throw new Error('OpenTofu apply failed; observe before any retry');
+    if (applied.code !== 0) throw new Error(`OpenTofu apply failed (${failureDetail(applied.stderr)}); observe before any retry`);
     const after = await run(['plan', '-input=false', '-detailed-exitcode'], vars);
     if (after.code !== 0) throw new Error('Re-observation after apply is not converged');
     return { status: 'APPLIED', digest, summary: review.summary };
@@ -367,6 +367,7 @@ export function classifyImportFailure(stderr) {
   const text = String(stderr ?? '');
   const classes = [
     ['PERMISSION_DENIED', /\b(401|403)\b|unauthori[sz]ed|forbidden|authentication error|invalid api token|permission/iu],
+    ['RESOURCE_CONFLICT', /already exists|conflict|duplicate|\b409\b/iu],
     ['RESOURCE_NOT_FOUND', /cannot import non-existent|not found|\b404\b|does not exist in the account/iu],
     [
       'CONFIGURATION_EVALUATION',
@@ -376,6 +377,17 @@ export function classifyImportFailure(stderr) {
     ['PROVIDER', /plugin|provider|rpc error|schema/iu],
   ];
   return classes.find(([, pattern]) => pattern.test(text))?.[0] ?? 'UNCLASSIFIED';
+}
+
+/**
+ * Secret-free place of a failed OpenTofu command: the failing resource address and the Cloudflare numeric error code, when the
+ * stderr carries them. Only these two tokens are extracted; no other part of the stderr is kept.
+ */
+export function failureDetail(stderr) {
+  const text = String(stderr ?? '');
+  const address = /\bwith ([a-z][a-z0-9_]*\.[A-Za-z0-9_-]+(?:\["[^"\n]{1,200}"\]|\[\d+\])?)\s*,/u.exec(text)?.[1];
+  const code = /\b(?:code|error)[ =:"(]{1,4}(\d{4,6})\b|\((\d{4,6})\)/iu.exec(text);
+  return `${classifyImportFailure(text)}${address ? ` at ${address}` : ''}${code ? ` cf=${code[1] ?? code[2]}` : ''}`;
 }
 
 /**
@@ -431,7 +443,7 @@ export async function importObservedResources(lock, config, { variables = {}, ap
     for (const { address, importId } of pending) {
       const imported = await run(['import', '-input=false', ...vars, address, importId]);
       if (imported.code !== 0) {
-        throw new Error(`OpenTofu import of ${address} failed (${classifyImportFailure(imported.stderr)}); observe before any retry`);
+        throw new Error(`OpenTofu import of ${address} failed (${failureDetail(imported.stderr)}); observe before any retry`);
       }
     }
     assertStateBoundToObservation({ state: pending.length === 0 ? before : await read(), observation });

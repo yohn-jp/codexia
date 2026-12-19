@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { withHostLock } from './lock.mjs';
-import { changedAttributeNames, classifyImportFailure, importObservedResources, PlanStopped } from './tofu.mjs';
+import { changedAttributeNames, classifyImportFailure, failureDetail, importObservedResources, PlanStopped } from './tofu.mjs';
 
 // A real child process under the real host lock: a stand-in `tofu` keeps its "State" in the working directory so the
 // import transaction's own checks (State readable, id-bound imports, State matching the observation) are exercised.
@@ -247,4 +247,17 @@ test('a stopped plan names the addresses and the changed attribute names, never 
   assert.match(stopped.message, /unapproved-update a\.b\["x"\] \[tags\]/u);
   assert.ok(!stopped.message.includes('old-value') && !stopped.message.includes('two'));
   assert.match(new PlanStopped({ violations: [{ code: 'x', address: 'y' }] }).message, /x y$/u);
+});
+
+test('a failed command keeps only its class, the failing address and the Cloudflare error number', () => {
+  const stderr = [
+    'Error: failed to make http request: Authorization: Bearer secret-token-value',
+    '  with cloudflare_workers_route.codexia["x.example.com/*"],',
+    '  on worker.tf line 9: {"code":10020,"message":"script has no deployment"}',
+  ].join('\n');
+  const detail = failureDetail(stderr);
+  assert.equal(detail, 'UNCLASSIFIED at cloudflare_workers_route.codexia["x.example.com/*"] cf=10020');
+  assert.ok(!detail.includes('secret-token-value') && !detail.includes('no deployment'));
+  assert.equal(failureDetail('already exists'), 'RESOURCE_CONFLICT');
+  assert.equal(failureDetail(undefined), 'UNCLASSIFIED');
 });
