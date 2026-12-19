@@ -164,6 +164,69 @@ test('disabled modules are not imported; enabling an absent module reports redep
   await runtime.shutdown();
 });
 
+test('only the admitted MCP relay can compose the Assistant prompt preview and it still requires compute', async () => {
+  const assistant = manifest('assistant');
+  const mcp = manifest('mcp', {
+    http: [{ id: 'streamable', path: 'streamable', methods: ['POST'], access: 'owner', effect: 'propose' }],
+  });
+  const action = 'assistant.context.prompt.preview';
+  const runtime = new ModuleRuntime({
+    manifests: [assistant, mcp],
+    enabled: ['assistant', 'mcp'],
+    cacheDirectory: '/tmp/codexia-runtime-test',
+    loaders: {
+      assistant: async () =>
+        definition(assistant, {
+          id: action,
+          effect: 'compute',
+          inputSchema: schema,
+          outputSchema: schema,
+          async invoke() {
+            return { ok: true, snapshot, data: {} };
+          },
+        }),
+      mcp: async () => ({
+        manifest: mcp,
+        actions: [],
+        ui: [],
+        async dispose() {},
+        http: [
+          {
+            id: 'streamable',
+            path: 'streamable',
+            methods: ['POST'],
+            access: 'owner',
+            effect: 'propose',
+            async handle(_request, context) {
+              const result = await context.invoke(action, {});
+              return Response.json(result.ok ? 'ok' : result.error.code);
+            },
+          },
+        ],
+      }),
+    },
+  });
+  const host = { ...readContext(), access: 'owner' as const, caller: 'external-agent' as const };
+  const invoke = async (relay: boolean, allowedEffects: ActionHostContext['allowedEffects']) =>
+    (
+      await runtime.invokeHttp(
+        'mcp',
+        'streamable',
+        new Request('https://example.test/mcp', { method: 'POST' }),
+        { ...host, allowedEffects },
+        relay ? async () => 'unused' : undefined,
+      )
+    ).json();
+  try {
+    assert.equal(await invoke(false, ['read', 'compute']), 'external_agent_assistant_denied');
+    assert.equal(await invoke(true, ['read']), 'action_effect_denied');
+    assert.equal(await invoke(true, ['read', 'compute']), 'ok');
+    assert.equal((await runtime.invokeAction('assistant', action, {}, host)).ok, false);
+  } finally {
+    await runtime.shutdown();
+  }
+});
+
 test('external-agent admission excludes Assistant discovery and denies direct, future, and HTTP entrypoints before loading', async () => {
   const metadata = manifest('assistant', {
     http: [{ id: 'generate', path: 'generate', methods: ['POST'], access: 'owner', effect: 'compute' }],

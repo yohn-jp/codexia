@@ -1,6 +1,7 @@
 import { MCP_OAUTH_SCOPES, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 import { visit } from 'jsonc-parser';
 import { z } from 'zod';
+import { type EventStreamAuthorization, oauthGrantId } from './auth-credentials.js';
 import {
   createOAuthAccessTokenVerifier,
   type OAuthAccessTokenClaims,
@@ -30,6 +31,8 @@ export interface OAuthMcpPrincipal {
   readonly projectIds: readonly string[];
   /** Only MCP operation scopes; OpenID and refresh scopes are not API capabilities. */
   readonly scopes: readonly (typeof OAUTH_MCP_SCOPES)[number][];
+  /** Non-secret binding of long-running work to the admitting token and grant. */
+  readonly authorization: EventStreamAuthorization;
 }
 
 function configuredClientIds(values: readonly string[], label: string): Set<string> {
@@ -170,6 +173,11 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
         clientId: claims.clientId,
         projectIds,
         scopes: OAUTH_MCP_SCOPES.filter(scope => claims.scopes.includes(scope)),
+        authorization: {
+          expiresAt: claims.expiresAt,
+          oauthTokenId: claims.tokenId,
+          oauthGrantId: oauthGrantId(claims.issuer, claims.subject, claims.clientId),
+        },
       };
     },
   };

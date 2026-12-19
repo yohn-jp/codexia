@@ -1,4 +1,6 @@
 import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { DEFAULT_LOCAL_INFERENCE_PORT, LocalInferenceClient, type LocalModel } from './local-inference.js';
+import { StationInferenceBridge } from './station-inference.js';
 
 type Cleanup = Array<() => void>;
 type RecordValue = Record<string, unknown>;
@@ -223,7 +225,12 @@ function mountAspect(root: HTMLElement, context: BrowserModuleContext, cleanup: 
 }
 
 function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup: Cleanup): void {
-  root.append(element('p', '同一スナップショットのStoryコンテキストを準備します。生成は外部MCPクライアント側で実行します。'));
+  root.append(
+    element(
+      'p',
+      '既存の共有コンテキストプロンプトを、明示操作時にだけローカルのOpenAI互換モデルへ送信します。接続設定と外部MCP利用許可はこの画面を閉じると破棄されます。',
+    ),
+  );
   const scene = input('scene ID'),
     question = input('質問・用途'),
     character = input('character ID');
@@ -239,17 +246,198 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     option.value = value;
     purpose.append(option);
   }
+  const client = new LocalInferenceClient();
+  const apiKey = input('任意。メモリ内のみ');
+  apiKey.type = 'password';
+  apiKey.autocomplete = 'off';
+  apiKey.spellcheck = false;
+  const port = element('input');
+  port.type = 'number';
+  port.min = '1';
+  port.max = '65535';
+  port.step = '1';
+  port.value = String(DEFAULT_LOCAL_INFERENCE_PORT);
+  port.inputMode = 'numeric';
+  const localAddress = element('output', `接続先: http://127.0.0.1:${DEFAULT_LOCAL_INFERENCE_PORT}/v1`);
+  const diagnose = button('接続を診断してモデルを取得');
+  const diagnosisStatus = status();
+  const model = element('select');
+  model.disabled = true;
+  const modelPlaceholder = element('option', '接続診断後に選択できます');
+  modelPlaceholder.value = '';
+  modelPlaceholder.disabled = true;
+  model.append(modelPlaceholder);
+  const settings = section('ローカルモデル接続設定');
+  settings.append(
+    element('p', 'OpenAI 互換サーバーをこの端末で起動し、このサイトからの接続を許可してください。設定はパネルを閉じると消去されます。'),
+    field('ポート番号（127.0.0.1に固定）', port),
+    localAddress,
+    field('任意のAPIキー（この画面を閉じると破棄）', apiKey),
+    diagnose,
+    diagnosisStatus,
+    field('モデル', model),
+  );
+  const externalAllowed = element('input');
+  externalAllowed.type = 'checkbox';
+  externalAllowed.checked = false;
+  externalAllowed.disabled = true;
+  const externalStatus = status();
+  externalStatus.textContent = '外部MCPへの利用許可はオフです。';
+  const externalSection = section('外部MCPからの推論');
+  externalSection.append(
+    field('接続中だけ推論を許可する', externalAllowed),
+    element(
+      'p',
+      'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。許可をオフにするか、このパネルを閉じると停止します。',
+    ),
+    externalStatus,
+  );
+  let diagnosing = false;
+  let availableModels: string[] = [];
+  let directController: AbortController | null = null;
+  let bridgeInferenceActive = false;
+  const bridge = new StationInferenceBridge({
+    projectId: context.projectId,
+    client,
+    getInferenceOptions: () => ({ model: model.value, apiKey: apiKey.value }),
+    onPolicyClose: () => {
+      externalAllowed.checked = false;
+    },
+    onStatus: value => {
+      if (!context.signal.aborted) externalStatus.textContent = value;
+    },
+    onActivity: active => {
+      bridgeInferenceActive = active;
+      if (!context.signal.aborted) updateInferenceControls();
+    },
+    signal: context.signal,
+  });
+  cleanup.push(() => bridge.dispose());
+
+  let directGeneration = 0;
+  const updateInferenceControls = () => {
+    const hasModel = availableModels.includes(model.value);
+    const requestActive = directController !== null || bridgeInferenceActive;
+    const settingsLocked = diagnosing || requestActive;
+    port.disabled = settingsLocked;
+    apiKey.disabled = settingsLocked;
+    diagnose.disabled = settingsLocked;
+    model.disabled = settingsLocked || availableModels.length === 0;
+    generate.disabled = !hasModel || settingsLocked;
+    cancel.disabled = directController === null;
+    externalAllowed.disabled = !hasModel || diagnosing || directController !== null || (bridgeInferenceActive && !externalAllowed.checked);
+  };
+  const installModels = (models: LocalModel[]) => {
+    const previous = model.value;
+    availableModels = models.map(({ id }) => id);
+    model.replaceChildren(modelPlaceholder);
+    for (const id of availableModels) {
+      const option = element('option', id);
+      option.value = id;
+      model.append(option);
+    }
+    model.value = availableModels.includes(previous) ? previous : (availableModels[0] ?? '');
+    updateInferenceControls();
+  };
+  const dismissExternalPermission = () => {
+    if (!externalAllowed.checked) return;
+    externalAllowed.checked = false;
+    bridge.setEnabled(false);
+  };
+  let previousPortValue = port.value;
+  const refreshEndpoint = () => {
+    localAddress.textContent = `接続先: http://127.0.0.1:${port.value || '…'}/v1`;
+    if (port.value !== previousPortValue) {
+      previousPortValue = port.value;
+      apiKey.value = '';
+      installModels([]);
+      dismissExternalPermission();
+      diagnosisStatus.textContent = 'ポートを変更しました。APIキーを消去しました。再度診断してください。';
+    }
+  };
+  port.addEventListener('input', refreshEndpoint);
+  cleanup.push(() => port.removeEventListener('input', refreshEndpoint));
+  const handleModelChange = () => {
+    if (externalAllowed.checked) {
+      dismissExternalPermission();
+      externalStatus.textContent = 'モデルを変更したため、外部MCPへの利用許可を解除しました。';
+    }
+    updateInferenceControls();
+  };
+  model.addEventListener('change', handleModelChange);
+  cleanup.push(() => model.removeEventListener('change', handleModelChange));
+  const handleApiKeyInput = () => {
+    dismissExternalPermission();
+    installModels([]);
+    diagnosisStatus.textContent = 'APIキーを変更しました。再度診断してください。';
+  };
+  apiKey.addEventListener('input', handleApiKeyInput);
+  cleanup.push(() => apiKey.removeEventListener('input', handleApiKeyInput));
+  const handleExternalPermission = () => {
+    if (externalAllowed.checked && !availableModels.includes(model.value)) {
+      externalAllowed.checked = false;
+      externalStatus.textContent = '許可する前にローカル接続を診断し、モデルを選択してください。';
+      return;
+    }
+    bridge.setEnabled(externalAllowed.checked);
+  };
+  externalAllowed.addEventListener('change', handleExternalPermission);
+  cleanup.push(() => externalAllowed.removeEventListener('change', handleExternalPermission));
+
+  const handleDiagnose = () => {
+    if (diagnosing) return;
+    diagnosing = true;
+    updateInferenceControls();
+    diagnosisStatus.textContent = 'ローカルモデルへ接続しています…';
+    void (async () => {
+      try {
+        const entered = Number(port.value);
+        client.setPort(entered);
+        localAddress.textContent = `接続先: http://127.0.0.1:${client.getPort()}/v1`;
+        installModels([]);
+        dismissExternalPermission();
+        const models = await client.listModels(apiKey.value, context.signal);
+        if (context.signal.aborted) return;
+        installModels(models);
+        diagnosisStatus.textContent = models.length
+          ? `${models.length}件のモデルを確認しました。モデルを選択してください。`
+          : '接続できましたが、モデル一覧は空でした。';
+      } catch (error) {
+        if (!context.signal.aborted) {
+          installModels([]);
+          diagnosisStatus.textContent = error instanceof Error ? error.message : 'ローカルモデルへ接続できませんでした。';
+        }
+      } finally {
+        diagnosing = false;
+        if (!context.signal.aborted) updateInferenceControls();
+      }
+    })();
+  };
+  diagnose.addEventListener('click', handleDiagnose);
+  cleanup.push(() => diagnose.removeEventListener('click', handleDiagnose));
+
   const view = button('コンテキストを表示');
   const prompt = button('プロンプトを表示');
   const outcome = status(),
     promptStatus = status();
   const result = element('div'),
     promptResult = element('div');
+  const generate = button('ローカル生成');
+  const cancel = button('生成をキャンセル');
+  cancel.disabled = true;
+  const inferenceStatus = status();
+  const inferenceResult = element('pre');
+  inferenceResult.style.whiteSpace = 'pre-wrap';
+  inferenceResult.setAttribute('aria-live', 'polite');
+  const inferenceSection = section('ブラウザーから直接生成');
+  inferenceSection.append(generate, cancel, inferenceStatus, inferenceResult);
+  updateInferenceControls();
   const request = () => ({
     sceneId: scene.value.trim(),
     scope: scope.value,
     ...(scope.value === 'character' ? { characterId: character.value.trim() } : {}),
   });
+  const promptInput = () => ({ ...request(), purpose: purpose.value, question: question.value.trim(), maxTokens: 4096 });
   bind(
     view,
     () =>
@@ -266,25 +454,93 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
       ),
     cleanup,
   );
+  const invalidateDirectRequest = () => {
+    directGeneration++;
+    if (directController) {
+      directController.abort(new DOMException('Prompt inputs changed.', 'AbortError'));
+      directController = null;
+    }
+    inferenceResult.textContent = '';
+    inferenceStatus.textContent = '';
+    updateInferenceControls();
+  };
+  for (const node of [scene, question, character, scope, purpose]) {
+    node.addEventListener('input', invalidateDirectRequest);
+    node.addEventListener('change', invalidateDirectRequest);
+    cleanup.push(
+      () => node.removeEventListener('input', invalidateDirectRequest),
+      () => node.removeEventListener('change', invalidateDirectRequest),
+    );
+  }
+  const handleGenerate = async () => {
+    if (directController || !availableModels.includes(model.value)) return;
+    const generation = ++directGeneration;
+    const controller = new AbortController();
+    directController = controller;
+    const selection = { model: model.value, apiKey: apiKey.value };
+    inferenceStatus.textContent = '共有プロンプトを作成しています…';
+    inferenceResult.textContent = '';
+    updateInferenceControls();
+    try {
+      const response = await context.invoke('assistant.context.prompt.preview', promptInput());
+      if (context.signal.aborted || controller.signal.aborted || generation !== directGeneration) return;
+      if (!response.ok) throw new Error(response.error.message);
+      const data = response.data !== null && typeof response.data === 'object' ? (response.data as RecordValue) : {};
+      if (typeof data.system !== 'string' || typeof data.prompt !== 'string') {
+        throw new Error('共有コンテキストからsystem/promptを取得できませんでした。');
+      }
+      inferenceStatus.textContent = 'ローカルモデルで生成しています…';
+      const text = await client.infer(
+        data.system,
+        data.prompt,
+        selection,
+        controller.signal,
+        characters => {
+          if (!context.signal.aborted && generation === directGeneration) {
+            inferenceStatus.textContent = `${characters}文字を受信しました…`;
+          }
+        },
+        currentText => {
+          if (!context.signal.aborted && generation === directGeneration) inferenceResult.textContent = currentText;
+        },
+      );
+      if (!context.signal.aborted && !controller.signal.aborted && generation === directGeneration) {
+        inferenceResult.textContent = text;
+        inferenceStatus.textContent = '生成が完了しました。';
+      }
+    } catch (error) {
+      if (!context.signal.aborted && generation === directGeneration) {
+        inferenceStatus.textContent = controller.signal.aborted
+          ? '生成をキャンセルしました。'
+          : error instanceof Error
+            ? error.message
+            : 'ローカル推論を実行できませんでした。';
+      }
+    } finally {
+      if (directController === controller) directController = null;
+      if (!context.signal.aborted) updateInferenceControls();
+    }
+  };
+  bind(generate, () => void handleGenerate(), cleanup);
+  const cancelInference = () => {
+    if (!directController) return;
+    directController.abort(new DOMException('Cancelled by the user.', 'AbortError'));
+    inferenceStatus.textContent = '生成をキャンセルしました。';
+  };
+  cancel.addEventListener('click', cancelInference);
+  cleanup.push(() => cancel.removeEventListener('click', cancelInference));
+  cleanup.push(() => {
+    directController?.abort(new DOMException('Assistant panel closed.', 'AbortError'));
+    apiKey.value = '';
+  });
   bind(
     prompt,
-    () =>
-      void runAction(
-        context,
-        'assistant.context.prompt.preview',
-        {
-          ...request(),
-          purpose: purpose.value,
-          question: question.value.trim(),
-          maxTokens: 4096,
-        },
-        prompt,
-        promptStatus,
-        promptResult,
-      ),
+    () => void runAction(context, 'assistant.context.prompt.preview', promptInput(), prompt, promptStatus, promptResult),
     cleanup,
   );
   root.append(
+    settings,
+    externalSection,
     field('シーンID', scene),
     field('範囲', scope),
     field('キャラクターID（characterのみ）', character),
@@ -296,6 +552,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     prompt,
     promptStatus,
     promptResult,
+    inferenceSection,
   );
 }
 

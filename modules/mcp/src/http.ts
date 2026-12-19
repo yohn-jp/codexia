@@ -1,4 +1,4 @@
-import type { HttpContribution, ModuleActionContext } from '@codexia/contracts';
+import type { HttpContribution, LocalInference, ModuleActionContext } from '@codexia/contracts';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { actionClientFromContext } from './api-client.js';
 import { isMcpStrict } from './protocol-version.js';
@@ -11,8 +11,8 @@ export interface McpHttpOptions {
   now?: () => number;
 }
 
-function handlerFor(context: ModuleActionContext, strict: boolean) {
-  return createMcpHandler(() => createCodexiaMcpServer(actionClientFromContext(context)), {
+function handlerFor(context: ModuleActionContext, strict: boolean, localInference?: LocalInference) {
+  return createMcpHandler(() => createCodexiaMcpServer(actionClientFromContext(context), localInference), {
     legacy: strict ? 'reject' : 'stateless',
   });
 }
@@ -25,8 +25,11 @@ export function createMcpHttpContribution(options: McpHttpOptions = {}): HttpCon
     methods: ['GET', 'POST', 'DELETE'],
     access: 'owner',
     effect: 'propose',
-    async handle(request, context) {
-      const handler = handlerFor(context, options.strict ?? isMcpStrict((options.now ?? Date.now)()));
+    async handle(request, context, localInference) {
+      const relay: LocalInference | undefined = localInference
+        ? (input, signal, progress) => localInference(input, AbortSignal.any([context.signal, signal]), progress)
+        : undefined;
+      const handler = handlerFor(context, options.strict ?? isMcpStrict((options.now ?? Date.now)()), relay);
       return handler.fetch(request);
     },
   };

@@ -48,7 +48,10 @@ function authenticator(options: { active?: boolean; allowedClientIds?: readonly 
 test('verified MCP principal receives only the operation scopes granted by its token', async () => {
   const instance = authenticator();
   const principal = await instance.verify(token({ scope: 'offline_access mcp:read' }));
-  assert.deepEqual(principal, {
+  const { authorization, ...identity } = principal;
+  assert.equal(typeof authorization.oauthTokenId, 'string');
+  assert.equal(typeof authorization.oauthGrantId, 'string');
+  assert.deepEqual(identity, {
     kind: 'external-mcp',
     issuer,
     userId: 'internal-user-17',

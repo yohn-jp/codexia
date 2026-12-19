@@ -23,9 +23,15 @@ TITLE: Product boundary
 [TEXT]
 MID: b9b06aab1a54c34265d20206fb914167
 STATEMENT: >>>
-Codexia owns manuscript and creative knowledge, structured retrieval, deterministic validation, proposals, review and durable application. External AI clients (ChatGPT, Codex and other MCP clients) own generative inference, reasoning and drafting. MCP is the primary integration surface for these clients, not a second business logic or persistence layer.
+Codexia owns manuscript and creative knowledge, structured retrieval, deterministic validation, proposals, review and durable application. External AI clients (ChatGPT, Codex and other MCP clients) normally own generative inference, reasoning and drafting. MCP is the primary integration surface for these clients, not a second business logic or persistence layer.
 
-Internal LLM API execution is retired. The application must not load provider integrations or expose model selection, generation, provider streaming, inference queues, token charging, or provider-backed workflows. Assistant may retain local deterministic review, source-bound context/prompt previews, but no internal outbound model API. Retired Assistant provider settings and model usage features have no runtime or migration compatibility path. Do not introduce cleanup helpers or preservation adapters for them; manuscript and accepted-proposal integrity remains the responsibility of their existing owners. Optional local NLP, lexical/semantic retrieval, embeddings, speaker attribution and deterministic diagnostics remain distinct capabilities; do not make them Core dependencies.
+サーバーからの LLM API 呼び出しは禁止する。Station は推論先の資格情報を保持せず、モデル管理、課金、推論キューを提供しない。Assistant の決定論的な分析と、出典を確認できるプロンプトの生成は、推論を使わずに利用できる。
+
+[Issue #1795](https://github.com/yohn-jp/codexia/issues/1795) のローカル推論は Desktop の任意機能とする。作者はブラウザで 127.0.0.1 のポートを指定し、OpenAI 互換 API への接続を確認してモデルを選ぶ。画面と MCP は同じ作品の `assistant.context.prompt.preview` から得た指示と本文を、同じブラウザ内クライアントで処理する。接続先、認証情報、モデルは外部クライアントから指定できない。応答はテキストとして扱い、変更には従来の提案と作者承認を必要とする。
+
+作者が外部利用を明示的に許可した間だけ、Desktop から同一 Origin の Station に WSS で接続する。Station は Owner セッションと Origin を検証し、MCP の作品別認可を適用する。作品ごとに接続と実行中の要求を一つずつに制限し、要求 ID と接続の両方が一致する応答だけを受け取る。入力は 128 KiB、出力は 64 KiB、実行時間は 120 秒を上限とする。進捗通知には生成本文を含めない。許可の解除、失効、切断、取消、時間切れで実行を打ち切る。一時的な切断後は間隔を広げて再接続し、未完了の要求を再送しない。推論の停止は執筆、保存、他の MCP 操作を妨げない。
+
+Retired Assistant provider settings and model usage features have no runtime or migration compatibility path. Do not introduce cleanup helpers or preservation adapters for them; manuscript and accepted-proposal integrity remains the responsibility of their existing owners. Optional local NLP, lexical/semantic retrieval, embeddings, speaker attribution and deterministic diagnostics remain distinct capabilities; do not make them Core dependencies.
 <<<
 
 [[/SECTION]]
