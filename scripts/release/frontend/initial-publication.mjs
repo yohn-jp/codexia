@@ -273,7 +273,10 @@ export async function runInitialWorkerUpload({ accountId, workerId, workerToken,
       assert.ok(status === 201 && validJwt(result.jwt), 'Missing completed asset upload token');
       completionJwt = result.jwt;
     } else {
-      assert.ok([200, 202].includes(status) && !result.jwt, `Asset upload bucket ${index + 1}/${session.buckets.length} ended with status ${status}`);
+      assert.ok(
+        [200, 202].includes(status) && !result.jwt,
+        `Asset upload bucket ${index + 1}/${session.buckets.length} ended with status ${status}`,
+      );
     }
   }
   const { result: version } = await post(

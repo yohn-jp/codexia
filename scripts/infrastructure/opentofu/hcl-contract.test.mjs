@@ -91,12 +91,19 @@ test('a policy attached to an Access application has one service_token_tag inclu
   assert.equal((code(ssh).match(/service_token_tag\s*=/g) ?? []).length, 1);
   assert.doesNotMatch(code(ssh), /include\s*=\s*\[\s*for\b/);
   const locals = code(sources['locals.tf']);
-  assert.equal(/ssh_bootstrap\s*=\s*(.+)/.exec(locals)?.[1], /ssh_production\s*=\s*(.+)/.exec(locals)?.[1], 'both SSH purposes share the one tag');
+  assert.equal(
+    /ssh_bootstrap\s*=\s*(.+)/.exec(locals)?.[1],
+    /ssh_production\s*=\s*(.+)/.exec(locals)?.[1],
+    'both SSH purposes share the one tag',
+  );
 });
 
 test('Worker routes are declared only while worker_routes_enabled (Cloudflare refuses a route to a Worker with no version)', () => {
   assert.match(code(sources['variables.tf']), /variable "worker_routes_enabled" \{[^}]*type\s*=\s*bool[^}]*default\s*=\s*true/su);
-  const routes = /worker_route_scripts\s*=\s*merge\(([\s\S]*?)\n  \)/u.exec(code(sources['locals.tf']))?.[1] ?? '';
-  assert.match(routes, /var\.worker_routes_enabled\s*\?\s*\{\s*for path in local\.ui_routes\.routes[^\n]*=>\s*var\.worker_name\s*\}\s*:\s*\{\}/u);
+  const routes = /worker_route_scripts\s*=\s*merge\(([\s\S]*?)\n {2}\)/u.exec(code(sources['locals.tf']))?.[1] ?? '';
+  assert.match(
+    routes,
+    /var\.worker_routes_enabled\s*\?\s*\{\s*for path in local\.ui_routes\.routes[^\n]*=>\s*var\.worker_name\s*\}\s*:\s*\{\}/u,
+  );
   assert.match(routes, /originRoutes[^\n]*=>\s*null/u, 'the origin routes are always declared');
 });

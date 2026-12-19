@@ -237,7 +237,10 @@ describe('absence is reported only from a complete, consistent observation', () 
 
   test('with several failures the error is the first in the fixed read order, whatever finishes first', async () => {
     // Tags (network) precede Access applications (403) in the fixed order; the 403 answers first here.
-    const api = fakeApi(world(), { status: { [`/accounts/${ACCOUNT}/access/apps`]: 403 }, network: new Set([`/accounts/${ACCOUNT}/access/tags`]) });
+    const api = fakeApi(world(), {
+      status: { [`/accounts/${ACCOUNT}/access/apps`]: 403 },
+      network: new Set([`/accounts/${ACCOUNT}/access/tags`]),
+    });
     const slowTags = async (url, init) => {
       if (new URL(url).pathname.endsWith('/access/tags')) await new Promise(resolve => setTimeout(resolve, 20));
       return api.fetch(url, init);
