@@ -1,3 +1,4 @@
+import { oauthGrantId } from './auth-credentials.js';
 import {
   createOAuthAccessTokenVerifier,
   type OAuthAccessTokenClaims,
@@ -17,6 +18,10 @@ export interface OAuthPrincipal {
   readonly issuer: string;
   readonly subject: string;
   readonly scopes: readonly string[];
+  readonly expiresAt: number;
+  readonly tokenId: string;
+  readonly sessionId?: string;
+  readonly grantId: string;
 }
 
 export function createOAuthOwnerAuthenticator(options: OAuthOwnerOptions) {
@@ -41,7 +46,15 @@ export function createOAuthOwnerAuthenticator(options: OAuthOwnerOptions) {
       if (options.allowedClientIds && !options.allowedClientIds.includes(claims.clientId)) {
         throw new OAuthAuthenticationError(403, 'OAUTH_CLIENT_NOT_ALLOWED', 'OAuth client is not configured for owner access');
       }
-      return { issuer: claims.issuer, subject: claims.subject, scopes: claims.scopes };
+      return {
+        issuer: claims.issuer,
+        subject: claims.subject,
+        scopes: claims.scopes,
+        expiresAt: claims.expiresAt,
+        tokenId: claims.tokenId,
+        ...(claims.sessionId ? { sessionId: claims.sessionId } : {}),
+        grantId: oauthGrantId(claims.issuer, claims.subject, claims.clientId),
+      };
     },
   };
 }

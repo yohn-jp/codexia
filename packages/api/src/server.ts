@@ -21,7 +21,7 @@ import { verifyAuthSchema } from './auth-schema.js';
 import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } from './backup-console-routes.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
-import { EventStreams } from './event-streams.js';
+import { type EventStreamClock, EventStreams } from './event-streams.js';
 import { httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
@@ -128,6 +128,8 @@ export interface ApiServerOptions {
   oauthMcp?: OAuthMcpOptions;
   /** Better Auth is the standalone OIDC and OAuth provider when configured. */
   betterAuth?: ReturnType<typeof createBetterAuthRuntime>;
+  /** Injectable event-stream time source for deterministic lifetime verification. */
+  eventStreamClock?: EventStreamClock;
   /** Exact HTTPS browser origins allowed to call the API cross-origin with bearer tokens. */
   corsAllowedOrigins?: readonly string[];
   /** Defaults to `<cwd>/app/dist`. */
@@ -218,8 +220,13 @@ function createApiServer(
   const recentActivity = new RecentActivityStore(options.hostDatabase);
   const asyncDomainJobControllers = new Set<AbortController>();
   const activeDomainJobIds = new Set<string>();
-  const projectEventStreams = new EventStreams();
-  const jobEventStreams = new EventStreams();
+  const projectEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
+  const jobEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
+  const unsubscribeCredentialRevocations =
+    options.betterAuth?.subscribeCredentialRevocations?.(revocation => {
+      projectEventStreams.revokeCredential(revocation);
+      jobEventStreams.revokeCredential(revocation);
+    }) ?? (() => {});
   const capabilityProviders = options.runtimeOptions?.capabilityProviders ?? {};
   const hostCapabilities = options.runtimeOptions?.hostCapabilities ?? Object.keys(capabilityProviders);
   const runtime: RuntimeHttpHost =
@@ -256,7 +263,13 @@ function createApiServer(
       console.error(`Codexia worker lifecycle history was not retained (${code}).`);
     }
   });
-  const shutdownRuntime = createRuntimeShutdown({ runtime, asyncDomainJobControllers, unsubscribeJobLifecycle, jobHistory });
+  const shutdownRuntime = createRuntimeShutdown({
+    runtime,
+    asyncDomainJobControllers,
+    unsubscribeJobLifecycle,
+    unsubscribeCredentialRevocations,
+    jobHistory,
+  });
 
   app.addHook('onRequest', (request, reply, done) => {
     const nonce = randomBytes(18).toString('base64');

@@ -109,7 +109,7 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
       });
       return;
     },
-    project_events_get: async ({ response, reply, admittedMcpClient }) => {
+    project_events_get: async ({ response, reply, admittedMcpClient, streamAuthorization }) => {
       if (admittedMcpClient)
         throw httpFailure(
           403,
@@ -117,18 +117,23 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
           'Standalone MCP clients cannot subscribe to the owner-wide project event stream',
         );
       if (projectEventStreams.full) throw httpFailure(503, 'PROJECT_EVENT_STREAM_LIMIT', 'Too many project event streams are open');
+      if (!streamAuthorization) throw httpFailure(401, 'UNAUTHORIZED', 'Authentication required');
       reply.hijack();
-      projectEventStreams.open(response, 'no-store', undefined);
+      projectEventStreams.open(response, 'no-store', undefined, streamAuthorization);
       return;
     },
-    job_events_get: async ({ response, reply, isAuthor, reject }) => {
+    job_events_get: async ({ response, reply, isAuthor, reject, streamAuthorization }) => {
       if (!isAuthor) {
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Job events require an owner identity');
         return;
       }
       if (jobEventStreams.full) throw httpFailure(503, 'JOB_EVENT_STREAM_LIMIT', 'Too many job event streams are open');
+      if (!streamAuthorization) {
+        reject(401, 'UNAUTHORIZED', 'Authentication required');
+        return;
+      }
       reply.hijack();
-      jobEventStreams.open(response, 'no-cache', ': ok\n\n');
+      jobEventStreams.open(response, 'no-cache', ': ok\n\n', streamAuthorization);
       return;
     },
     jobs_list_get: async ({ isAuthor, json, reject }) => {

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { type ActionDescriptor, MCP_OAUTH_SCOPE_BY_EFFECT, protectedResourceMetadataUrl } from '@codexia/contracts';
 import type { FastifyRequest } from 'fastify';
+import type { EventStreamAuthorization } from '../auth-credentials.js';
 import type { createBetterAuthRuntime } from '../better-auth.js';
 import { createOAuthMcpAuthenticator, type OAuthMcpOptions, type OAuthMcpPrincipal } from '../oauth-mcp.js';
 import { createOAuthOwnerAuthenticator, type OAuthOwnerOptions } from '../oauth-owner.js';
@@ -136,15 +137,16 @@ export function createRequestAdmission(dependencies: {
     };
     let oauthPrincipal: ReturnType<NonNullable<typeof authenticateOAuthOwner>['authorize']> | undefined;
     let sessionOwnerId: string | undefined;
+    let streamAuthorization: EventStreamAuthorization | undefined;
     // Cookie credentials can only establish an author principal on author API routes.
     if (needsAuth && request.headers.cookie && (await betterAuth.hasSessionCookie(request.headers.cookie))) {
       if (authHeader !== undefined) {
         throw httpFailure(403, 'AMBIGUOUS_CREDENTIALS', 'Send only one authentication credential');
       }
       if (policy === 'api' || policy === 'persistence') {
-        let session: Awaited<ReturnType<typeof betterAuth.checkOwnerSession>>;
+        let session: Awaited<ReturnType<typeof betterAuth.admitOwnerSession>>;
         try {
-          session = await betterAuth.checkOwnerSession(betterAuth.toHeaders(request.headers), { write: !isRead, fresh: false });
+          session = await betterAuth.admitOwnerSession(betterAuth.toHeaders(request.headers), { write: !isRead, fresh: false });
         } catch {
           throw httpFailure(503, 'OWNER_SESSION_UNAVAILABLE', 'Owner session verification is unavailable');
         }
@@ -153,6 +155,7 @@ export function createRequestAdmission(dependencies: {
           throw httpFailure(401, 'UNAUTHORIZED', 'A valid owner session is required');
         }
         sessionOwnerId = session.ownerId;
+        streamAuthorization = { expiresAt: session.expiresAt, sessionId: session.sessionId };
       }
     }
     // OAuth admission returns the verified identity and policy fields.
@@ -173,6 +176,12 @@ export function createRequestAdmission(dependencies: {
         } else {
           try {
             oauthPrincipal = authenticateOAuthOwner.authorize(claims);
+            streamAuthorization = {
+              expiresAt: oauthPrincipal.expiresAt,
+              oauthTokenId: oauthPrincipal.tokenId,
+              oauthGrantId: oauthPrincipal.grantId,
+              ...(oauthPrincipal.sessionId ? { sessionId: oauthPrincipal.sessionId } : {}),
+            };
           } catch (error) {
             if (!authenticateOAuthMcp || !(error instanceof OAuthAuthenticationError) || error.code !== 'OAUTH_SCOPE_REQUIRED') throw error;
             admittedMcpClient = authenticateOAuthMcp.authorize(claims);
@@ -253,6 +262,7 @@ export function createRequestAdmission(dependencies: {
       isBearer,
       canReviewPrivateChangeSets,
       admittedMcpClient,
+      streamAuthorization,
       mcpAllowedEffects,
       requireMcpEffect,
       requireAuthorSession,

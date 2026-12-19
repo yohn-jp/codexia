@@ -1,3 +1,5 @@
+import { type CredentialRevocation, oauthGrantId, oauthTokenId } from '../auth-credentials.js';
+
 // Single-writer queues are process-wide, like the single PostgreSQL authority they protect.
 const passkeyDeletionQueues = new Map<string, Promise<void>>();
 const oauthGrantQueues = new Map<string, Promise<void>>();
@@ -44,14 +46,46 @@ async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: 
 
 interface LockedAuth {
   readonly handler: (request: Request) => Promise<Response>;
-  readonly api: { getSession(input: { headers: Headers }): Promise<{ user: { id: string } } | null> };
+  readonly api: {
+    getSession(input: {
+      headers: Headers;
+      query?: { disableCookieCache?: boolean; disableRefresh?: boolean };
+    }): Promise<{ user: { id: string } } | null>;
+  };
+}
+
+interface CredentialRevocationHooks {
+  readonly introspectAccessToken?: (token: string) => Promise<unknown>;
+  readonly onCredentialRevocation?: (revocation: CredentialRevocation) => void;
+}
+
+async function requestFields(request: Request): Promise<Record<string, unknown>> {
+  try {
+    const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+    if (contentType === 'application/x-www-form-urlencoded') {
+      const form = await request.clone().formData();
+      return Object.fromEntries([...form.entries()].filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+    }
+    if (contentType === 'application/json') {
+      const value: unknown = await request.clone().json();
+      return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+    }
+  } catch {
+    // Better Auth owns request validation and error responses.
+  }
+  return {};
 }
 
 /**
  * Route every HTTP entrance through its writer lock: Passkey deletion per user in all modes, and
  * OAuth grant mutations per issuer only in the normal owner runtime (the sole normal API writer).
  */
-export function createLockedAuthHandler(auth: LockedAuth, issuer: string, serializeOAuthGrants: boolean) {
+export function createLockedAuthHandler(
+  auth: LockedAuth,
+  issuer: string,
+  serializeOAuthGrants: boolean,
+  revocationHooks: CredentialRevocationHooks = {},
+) {
   const issuerPath = new URL(issuer).pathname;
   return async function handler(request: Request): Promise<Response> {
     const pathname = new URL(request.url).pathname;
@@ -60,9 +94,50 @@ export function createLockedAuthHandler(auth: LockedAuth, issuer: string, serial
       if (session) return withAuthMutationLock(passkeyDeletionQueues, session.user.id, () => auth.handler(request));
     }
     const relativePath = pathname.slice(issuerPath.length);
+    const observesAccessTokenRevocation =
+      serializeOAuthGrants && relativePath === '/oauth2/revoke' && Boolean(revocationHooks.onCredentialRevocation);
+    const observesGrantRevocation =
+      serializeOAuthGrants && relativePath === '/codexia/owner-security/revoke-consent' && Boolean(revocationHooks.onCredentialRevocation);
+    const fields = observesAccessTokenRevocation || observesGrantRevocation ? await requestFields(request) : {};
+    const action = async () => {
+      const response = await auth.handler(request);
+      if (!response.ok || !revocationHooks.onCredentialRevocation) return response;
+      if (observesAccessTokenRevocation) {
+        const token = fields.token;
+        if (typeof token !== 'string' || !token || fields.token_type_hint === 'refresh_token' || !revocationHooks.introspectAccessToken) {
+          return response;
+        }
+        try {
+          const status = await revocationHooks.introspectAccessToken(token);
+          if (typeof status === 'object' && status !== null && (status as Record<string, unknown>).active === false) {
+            revocationHooks.onCredentialRevocation({ kind: 'oauth-token', oauthTokenId: oauthTokenId(token) });
+          }
+        } catch {
+          // Revocation has already completed. A later request still uses authoritative introspection.
+        }
+      } else if (observesGrantRevocation && fields.clientId && typeof fields.clientId === 'string') {
+        try {
+          const result: unknown = await response.clone().json();
+          if (typeof result !== 'object' || result === null || (result as Record<string, unknown>).grantRevoked !== true) return response;
+          const session = await auth.api.getSession({
+            headers: request.headers,
+            query: { disableCookieCache: true, disableRefresh: true },
+          });
+          if (session) {
+            revocationHooks.onCredentialRevocation({
+              kind: 'oauth-grant',
+              oauthGrantId: oauthGrantId(issuer, session.user.id, fields.clientId),
+            });
+          }
+        } catch {
+          // Better Auth remains authoritative for admission after a completed grant withdrawal.
+        }
+      }
+      return response;
+    };
     if (serializeOAuthGrants && OAUTH_GRANT_MUTATION_PATHS.has(relativePath)) {
-      return withAuthMutationLock(oauthGrantQueues, issuer, () => auth.handler(request));
+      return withAuthMutationLock(oauthGrantQueues, issuer, action);
     }
-    return auth.handler(request);
+    return action();
   };
 }

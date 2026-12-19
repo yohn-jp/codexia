@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ActionDescriptor } from '@codexia/contracts';
 import type { ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
 import type { FastifyReply } from 'fastify';
+import type { EventStreamAuthorization } from '../auth-credentials.js';
 import type { ContractAdmission } from '../http-contract.js';
 import type { OAuthMcpPrincipal } from '../oauth-mcp.js';
 
@@ -22,6 +23,7 @@ export interface AdmittedRequest {
   isBearer: boolean;
   canReviewPrivateChangeSets: boolean;
   admittedMcpClient: OAuthMcpPrincipal | undefined;
+  streamAuthorization: EventStreamAuthorization | undefined;
   mcpAllowedEffects: readonly ActionDescriptor['effect'][] | undefined;
   requireMcpEffect: (effect: ActionDescriptor['effect']) => void;
   requireAuthorSession: () => Promise<string>;

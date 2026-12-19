@@ -69,6 +69,7 @@ export function createRuntimeShutdown(deps: {
   runtime: { shutdown(): Promise<void> };
   asyncDomainJobControllers: ReadonlySet<AbortController>;
   unsubscribeJobLifecycle: () => void;
+  unsubscribeCredentialRevocations?: () => void;
   jobHistory: Pick<JobHistoryStore, 'flush'>;
 }): () => Promise<void> {
   let runtimeShutdownPromise: Promise<void> | undefined;
@@ -80,6 +81,7 @@ export function createRuntimeShutdown(deps: {
       })
       .finally(async () => {
         deps.unsubscribeJobLifecycle();
+        deps.unsubscribeCredentialRevocations?.();
         await deps.jobHistory.flush();
       });
     return runtimeShutdownPromise;

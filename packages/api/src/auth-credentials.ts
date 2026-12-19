@@ -1,0 +1,24 @@
+import { createHash } from 'node:crypto';
+
+/** Non-secret identifiers used to bind a live stream to the credential that admitted it. */
+export interface EventStreamAuthorization {
+  readonly expiresAt: number;
+  readonly sessionId?: string;
+  readonly oauthTokenId?: string;
+  readonly oauthGrantId?: string;
+}
+
+export type CredentialRevocation =
+  | { readonly kind: 'session'; readonly sessionId: string }
+  | { readonly kind: 'oauth-token'; readonly oauthTokenId: string }
+  | { readonly kind: 'oauth-grant'; readonly oauthGrantId: string };
+
+export function oauthTokenId(token: string): string {
+  return createHash('sha256').update(token).digest('base64url');
+}
+
+export function oauthGrantId(issuer: string, subject: string, clientId: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify([issuer, subject, clientId]))
+    .digest('base64url');
+}

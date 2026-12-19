@@ -22,6 +22,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../../src/better-auth.js';
 import { createBetterAuthBootstrap } from '../../src/bootstrap-auth.js';
+import type { EventStreamClock } from '../../src/event-streams.js';
 import type { ApiServerOptions } from '../../src/server.js';
 import { createServer } from '../../src/server.js';
 
@@ -38,6 +39,7 @@ export interface BetterAuthFixtureOptions {
   readonly domain?: Pick<ApiServerOptions, 'store' | 'persistence'>;
   readonly createApiServer?: typeof createServer;
   readonly observeApiServer?: (server: Server) => void;
+  readonly eventStreamClock?: EventStreamClock;
   readonly appProfile?: Pick<ApiServerOptions, 'profile' | 'runtimeOptions'>;
   readonly registerInBrowser?: (bootstrapOrigin: string) => Promise<BootstrapRegistration>;
 }
@@ -68,6 +70,8 @@ export interface BetterAuthFixture {
   readonly introspectionClientId: string;
   readonly introspectionClientSecret: string;
   ownerSessionCookie(): string;
+  setOwnerSessionExpiresAt(cookie: string, expiresAt: number): Promise<void>;
+  setOwnerAccessTokenExpiresAt(cookie: string, expiresAt: number): Promise<void>;
   expireOwnerFreshProof(): Promise<void>;
   issueOwnerAccessToken(): Promise<string>;
   issueOwnerOAuthTokens(): Promise<{ accessToken: string; refreshToken: string }>;
@@ -502,6 +506,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         staticDir: options.staticDirectory ?? process.cwd(),
         hostDatabase,
         betterAuth: runtime!,
+        ...(options.eventStreamClock ? { eventStreamClock: options.eventStreamClock } : {}),
         ...(options.includeMcp ? { trustProxy: true } : {}),
         oauthOwner: {
           issuer,
@@ -747,6 +752,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       return { accessToken: token.access_token, refreshToken: token.refresh_token ?? '' };
     }
 
+    const fixtureSessionIds = new Map<string, string>();
     return {
       apiOrigin,
       backendOrigin: () => `http://127.0.0.1:${apiBackendPort}`,
@@ -763,6 +769,41 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       introspectionClientId: registered.introspectionClientId,
       introspectionClientSecret: runtimeConfig.oauthIntrospectionClientSecret,
       ownerSessionCookie: () => productionCookie.header(),
+      async setOwnerSessionExpiresAt(cookie, expiresAt) {
+        const existingSessionId = fixtureSessionIds.get(cookie);
+        const session = existingSessionId
+          ? undefined
+          : await runtime!.auth.api.getSession({
+              headers: new Headers({ cookie }),
+              query: { disableCookieCache: true, disableRefresh: true },
+            });
+        const sessionId = session?.session.id ?? existingSessionId;
+        if (!sessionId) throw new Error('Fixture owner session unavailable');
+        fixtureSessionIds.set(cookie, sessionId);
+        await (await runtime!.auth.$context).adapter.update({
+          model: 'session',
+          where: [{ field: 'id', value: sessionId }],
+          update: { expiresAt: new Date(expiresAt) },
+        });
+      },
+      async setOwnerAccessTokenExpiresAt(cookie, expiresAt) {
+        const existingSessionId = fixtureSessionIds.get(cookie);
+        const session = existingSessionId
+          ? undefined
+          : await runtime!.auth.api.getSession({
+              headers: new Headers({ cookie }),
+              query: { disableCookieCache: true, disableRefresh: true },
+            });
+        const sessionId = session?.session.id ?? existingSessionId;
+        if (!sessionId) throw new Error('Fixture owner session unavailable');
+        fixtureSessionIds.set(cookie, sessionId);
+        const updated = await (await runtime!.auth.$context).adapter.update({
+          model: 'oauthAccessToken',
+          where: [{ field: 'sessionId', value: sessionId }],
+          update: { expiresAt: new Date(expiresAt) },
+        });
+        if (!updated) throw new Error('Fixture owner access token unavailable');
+      },
       async expireOwnerFreshProof() {
         const active = await fixtureOwnerSession(productionCookie);
         if (!active) throw new Error('Fixture owner session unavailable');

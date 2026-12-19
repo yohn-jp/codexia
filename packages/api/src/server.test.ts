@@ -840,23 +840,28 @@ it('admits cookie authors on API reads and writes while excluding invalid, cross
     toHeaders: (input: Record<string, string | string[] | undefined>) => new Headers(input as HeadersInit),
     hasSessionCookie: (cookie: string) =>
       cookie.split(';').some(part => part.trim() === 'codexia_session=owner' || part.trim() === 'codexia_session=invalid'),
-    async checkOwnerSession(headers: Headers, options: { write?: boolean } = {}) {
-      const cookie = headers.get('cookie') ?? '';
-      checks.push({ cookie, write: options.write === true });
-      if (unavailable) throw new Error('session store unavailable');
-      const origin = headers.get('origin');
-      if (
-        (origin !== null && origin !== sameOrigin) ||
-        (options.write && origin !== sameOrigin) ||
-        headers.get('sec-fetch-site') === 'cross-site'
-      ) {
-        return { status: 403 } as const;
-      }
-      if (cookie.includes('codexia_session=owner')) return { status: 200, ownerId: 'owner' } as const;
-      if (cookie.includes('codexia_session=invalid')) return { status: 403 } as const;
-      return { status: 401 } as const;
+    checkOwnerSession,
+    async admitOwnerSession(headers: Headers, options: { write?: boolean } = {}) {
+      const result = await checkOwnerSession(headers, options);
+      return result.status === 200 ? { ...result, sessionId: 'owner-session', expiresAt: Date.now() + 3_600_000 } : result;
     },
   } as unknown as NonNullable<ApiServerOptions['betterAuth']>;
+  async function checkOwnerSession(headers: Headers, options: { write?: boolean } = {}) {
+    const cookie = headers.get('cookie') ?? '';
+    checks.push({ cookie, write: options.write === true });
+    if (unavailable) throw new Error('session store unavailable');
+    const origin = headers.get('origin');
+    if (
+      (origin !== null && origin !== sameOrigin) ||
+      (options.write && origin !== sameOrigin) ||
+      headers.get('sec-fetch-site') === 'cross-site'
+    ) {
+      return { status: 403 } as const;
+    }
+    if (cookie.includes('codexia_session=owner')) return { status: 200, ownerId: 'owner' } as const;
+    if (cookie.includes('codexia_session=invalid')) return { status: 403 } as const;
+    return { status: 401 } as const;
+  }
   const api = await startCustomApi(makeStore(), staticDir, {
     betterAuth,
     oauthMcp: testClientSettings('project-1', signedRequests.introspectAccessToken).oauthMcp,

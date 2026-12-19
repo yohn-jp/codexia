@@ -1,8 +1,13 @@
+import { oauthTokenId } from './auth-credentials.js';
+
 export interface OAuthAccessTokenClaims {
   readonly issuer: string;
   readonly subject: string;
   readonly clientId: string;
   readonly scopes: readonly string[];
+  readonly expiresAt: number;
+  readonly tokenId: string;
+  readonly sessionId?: string;
 }
 
 export interface OAuthAccessTokenVerifierOptions {
@@ -76,6 +81,7 @@ export function createOAuthAccessTokenVerifier(options: OAuthAccessTokenVerifier
       !payload.sub.trim() ||
       typeof payload.client_id !== 'string' ||
       !payload.client_id.trim() ||
+      (payload.sid !== undefined && (typeof payload.sid !== 'string' || !payload.sid.trim())) ||
       (payload.azp !== undefined && payload.azp !== payload.client_id) ||
       payload.cnf !== undefined ||
       typeof payload.token_type !== 'string' ||
@@ -90,6 +96,9 @@ export function createOAuthAccessTokenVerifier(options: OAuthAccessTokenVerifier
       subject: payload.sub,
       clientId: payload.client_id,
       scopes: [...new Set(payload.scope.split(' '))],
+      expiresAt: payload.exp * 1000,
+      tokenId: oauthTokenId(token),
+      ...(typeof payload.sid === 'string' ? { sessionId: payload.sid } : {}),
     };
   };
 }
