@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { withHostLock } from './lock.mjs';
-import { classifyImportFailure, importObservedResources } from './tofu.mjs';
+import { changedAttributeNames, classifyImportFailure, importObservedResources, PlanStopped } from './tofu.mjs';
 
 // A real child process under the real host lock: a stand-in `tofu` keeps its "State" in the working directory so the
 // import transaction's own checks (State readable, id-bound imports, State matching the observation) are exercised.
@@ -234,4 +234,17 @@ test('import failures fall into a fixed set of classes', () => {
   ]) {
     assert.equal(classifyImportFailure(stderr), expected, String(stderr));
   }
+});
+
+test('a stopped plan names the addresses and the changed attribute names, never the values', () => {
+  const plan = {
+    resource_changes: [
+      { address: 'a.b["x"]', change: { before: { tags: ['one'], secret: 'old-value' }, after: { tags: ['two'], secret: 'old-value' } } },
+    ],
+  };
+  assert.deepEqual(changedAttributeNames(plan, 'a.b["x"]'), ['tags']);
+  const stopped = new PlanStopped({ violations: [{ code: 'unapproved-update', address: 'a.b["x"]' }] }, plan);
+  assert.match(stopped.message, /unapproved-update a\.b\["x"\] \[tags\]/u);
+  assert.ok(!stopped.message.includes('old-value') && !stopped.message.includes('two'));
+  assert.match(new PlanStopped({ violations: [{ code: 'x', address: 'y' }] }).message, /x y$/u);
 });

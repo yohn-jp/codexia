@@ -238,9 +238,23 @@ export function describeChanges(plan) {
   return lines;
 }
 
+/** Names (never values) of the top-level attributes that differ in one planned change; the secret-bearing values stay unread. */
+export function changedAttributeNames(plan, address) {
+  const change = plan?.resource_changes?.find(item => item.address === address)?.change;
+  if (!change?.before || !change?.after) return [];
+  const keys = new Set([...Object.keys(change.before), ...Object.keys(change.after)]);
+  return [...keys].filter(key => JSON.stringify(change.before[key]) !== JSON.stringify(change.after[key])).sort();
+}
+
 export class PlanStopped extends Error {
-  constructor(result) {
-    super(`OpenTofu plan was stopped by the ownership guard: ${result.violations.map(v => v.code).join(', ')}`);
+  constructor(result, plan) {
+    const detail = result.violations
+      .map(v => {
+        const names = v.code === 'unapproved-update' ? changedAttributeNames(plan, v.address) : [];
+        return `${v.code} ${v.address}${names.length ? ` [${names.join(', ')}]` : ''}`;
+      })
+      .join('; ');
+    super(`OpenTofu plan was stopped by the ownership guard: ${detail}`);
     this.result = result;
   }
 }
@@ -333,7 +347,7 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
       allowRotate: asSet(allow.rotate),
       allowDelete: asSet(allow.delete),
     });
-    if (review.verdict !== 'PASS') throw new PlanStopped(review);
+    if (review.verdict !== 'PASS') throw new PlanStopped(review, plan);
     // The approval is checked against the exact saved Plan about to be applied, under the same lock; a mismatch applies nothing.
     const digest = planDigest({ plan, observation, approvedTarget });
     if (!(await confirm({ digest, summary: review.summary, plan }))) return { status: 'NOT_APPROVED', digest, summary: review.summary };

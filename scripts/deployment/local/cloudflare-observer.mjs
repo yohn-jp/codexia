@@ -82,16 +82,31 @@ function createClient({ token, fetchImpl }) {
 
   /** A complete listing: stops only on the reported last page; an unbounded listing is an error. */
   async function list(label, endpoint) {
-    const items = [];
     const separator = endpoint.includes('?') ? '&' : '?';
-    for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const fetchPage = async page => {
       const body = await get(label, `${endpoint}${separator}page=${page}&per_page=${PER_PAGE}`);
       if (!Array.isArray(body.result)) fail('API_FAILED', `Cloudflare ${label} list is invalid`);
-      items.push(...body.result);
-      const total = body.result_info?.total_pages;
-      if (Number.isSafeInteger(total) ? page >= total : body.result.length < PER_PAGE) return items;
+      return body;
+    };
+    const first = await fetchPage(1);
+    const items = [...first.result];
+    const total = first.result_info?.total_pages;
+    if (!Number.isSafeInteger(total)) {
+      // Without a reported page count the last page is the first short one: pages must be read in order.
+      for (let page = 2; first.result.length >= PER_PAGE && page <= MAX_PAGES; page += 1) {
+        const body = await fetchPage(page);
+        items.push(...body.result);
+        if (body.result.length < PER_PAGE) return items;
+      }
+      return first.result.length < PER_PAGE ? items : fail('API_FAILED', `Cloudflare ${label} pagination exceeded its bound`);
     }
-    return fail('API_FAILED', `Cloudflare ${label} pagination exceeded its bound`);
+    if (total > MAX_PAGES) return fail('API_FAILED', `Cloudflare ${label} pagination exceeded its bound`);
+    // The count is known after the first page: the rest are independent reads, concurrent and joined in page order.
+    const rest = await Promise.allSettled(Array.from({ length: Math.max(0, total - 1) }, (_, i) => fetchPage(i + 2)));
+    const failed = rest.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    for (const result of rest) items.push(...result.value.result);
+    return items;
   }
   /** A non-paginated endpoint returns its entire inventory in result. */
   async function listUnpaginated(label, endpoint) {
