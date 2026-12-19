@@ -122,6 +122,21 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
       approvals.push(request.id);
       return true;
     };
+    let animatedTask = false;
+    s.deps.ui.task = async (_label, run) => {
+      animatedTask = true;
+      try {
+        return await run(() => {});
+      } finally {
+        animatedTask = false;
+      }
+    };
+    const ansible = s.deps.ports.ansible;
+    const runAnsible = ansible.run;
+    ansible.run = (...args) => {
+      assert.equal(animatedTask, false, 'the supervisor approval owns the terminal during R4 and connector execution');
+      return runAnsible(...args);
+    };
     r4Infrastructure(s, { outputs: outputsOf });
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.equal(status, EXIT.OK, s.notices.join('\n'));

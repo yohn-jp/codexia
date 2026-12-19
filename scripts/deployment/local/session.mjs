@@ -440,9 +440,9 @@ export async function installConnector({ deps, target }) {
         mode: 0o600,
         flag: 'wx',
       });
-      await runTask(ui, 'connector を配置・起動して接続を確認', update =>
-        withProgress(deps, update, () => deps.ports.ansible.run('connector', { target: deps.target, extraVarsFile }, lock)),
-      );
+      // The external supervisor owns the terminal while asking for temporary sudo.
+      (ui.step ?? ui.notice)('connector の配置（別途、一時 sudo の確認が表示されます）');
+      await deps.ports.ansible.run('connector', { target: deps.target, extraVarsFile }, lock);
     });
     const probe = outputs.service_token_credentials?.probe;
     if (probe?.client_id && probe?.client_secret) deps.rememberProbe({ clientId: probe.client_id, clientSecret: probe.client_secret });
@@ -782,9 +782,16 @@ export async function runLocalBootstrap({ command, deps }) {
             flags: activationFlags(planRoute),
             ownerRecipient,
           });
-          const result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update =>
-            withProgress(deps, update, () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock })),
-          );
+          const deploy = () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
+          let result;
+          if (planRoute === 'R4') {
+            // The external supervisor must be able to draw its own approval prompt.
+            // The engine can resolve with FAILED or UNKNOWN, so only its verdict reports completion here.
+            (ui.step ?? ui.notice)('R4 基盤準備: 計画を再確認します。変更直前に、一時 sudo の確認が別途表示されます。');
+            result = await deploy();
+          } else {
+            result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update => withProgress(deps, update, deploy));
+          }
           const status = reportVerdict(ui, result, diagnostics);
           if (status !== EXIT.OK) return status;
           if (planRoute === 'R6') diagnostics?.setActivation('ACTIVE');

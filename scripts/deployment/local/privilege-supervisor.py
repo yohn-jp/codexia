@@ -266,11 +266,23 @@ class Lease:
 
 def approve(stage, child, stopping):
     # The child is blocked waiting for the response; only the already authenticated operator can approve.
-    print(f"\n{stage}: root への包括 sudo を最大10分間許可する場合は {stage} と入力: ", end="", file=sys.stderr, flush=True)
+    prompt = f"承認するには {stage} と入力。拒否は n または Enter: "
+    print(f"\n一時 sudo の確認（計画承認とは別）: {stage} に最大10分間の包括 sudo を許可しますか？\n{prompt}",
+          end="", file=sys.stderr, flush=True)
     with open("/dev/tty", "rb", buffering=0) as tty:
         while child.poll() is None and not stopping():
-            if select.select([tty], [], [], 0.25)[0]:
-                return os.read(tty.fileno(), 128).strip() == stage.encode() and not stopping()
+            if not select.select([tty], [], [], 0.25)[0]:
+                continue
+            line = os.read(tty.fileno(), 128)
+            # EOF, a partial/overlong line, or interruption is not an approval or a retry.
+            if not line.endswith(b"\n") or stopping():
+                return False
+            answer = line.strip()
+            if not answer or answer.lower() == b"n":
+                return False
+            if answer == stage.encode():
+                return True
+            print(f"入力が一致しません。{prompt}", end="", file=sys.stderr, flush=True)
     return False
 
 

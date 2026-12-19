@@ -148,6 +148,42 @@ with tempfile.TemporaryDirectory() as root:
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('a mistyped sudo approval retries but an explicit refusal, EOF, or interruption stops', () => {
+  const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
+  const result = spawnSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      String.raw`
+import contextlib, runpy, sys
+from types import SimpleNamespace
+from unittest.mock import patch
+approve = runpy.run_path(sys.argv[1])["approve"]
+child = SimpleNamespace(poll=lambda: None)
+tty = SimpleNamespace(fileno=lambda: 10)
+
+def check(inputs, expected, reads, stopping=lambda: False):
+    with patch("builtins.open", return_value=contextlib.nullcontext(tty)), \
+            patch("select.select", return_value=([tty], [], [])), \
+            patch("os.read", side_effect=inputs) as read:
+        assert approve("bootstrap", child, stopping) is expected
+        assert read.call_count == reads
+
+check([b"y\n", b"bootstrap\n"], True, 2)
+check([b"\n", b"bootstrap\n"], False, 1)
+check([b"N\n", b"bootstrap\n"], False, 1)
+check([b"", b"bootstrap\n"], False, 1)
+check([b"bootstrap", b"bootstrap\n"], False, 1)
+check([b"bootstrap\n"], False, 0, stopping=lambda: True)
+`,
+      file,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('supervisor uses the actual pipe protocol and releases before the next stage and on child exit', () => {
   const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
   const result = spawnSync(
