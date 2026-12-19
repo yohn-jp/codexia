@@ -5,6 +5,12 @@ import { execFile } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
+const args = process.argv.slice(2);
+const privateAuth = args.length === 1 && args[0] === '--private-auth-before-connector';
+if (args.length > 0 && !privateAuth) {
+  console.error('Unexpected clean API target argument');
+  process.exit(1);
+}
 const home = process.env.HOME;
 if (!home?.startsWith('/') || home.includes('\n')) {
   console.error('A canonical service home is required');
@@ -43,11 +49,11 @@ function status(command, args) {
   );
 }
 
-// All five commands are independent, read-only observations under the
+// These commands are independent, read-only observations under the
 // caller's deployment host lock. A timeout or unexpected rc fails closed.
 const [gate, connector, api, tunnel, userUnit] = await Promise.all([
   status('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']),
-  status('systemctl', ['is-active', 'codexia-cloudflared.service']),
+  privateAuth ? null : status('systemctl', ['is-active', 'codexia-cloudflared.service']),
   status('podman', ['container', 'exists', 'codexia-api']),
   status('podman', ['container', 'exists', 'codexia-tunnel']),
   status('systemctl', ['--user', 'show', '--property=LoadState,ActiveState', 'codexia-api.service']),
@@ -59,7 +65,10 @@ const requireState = (condition, message) => {
   }
 };
 requireState(gate.code === 0 && gate.out === 'closed', 'Initial setup requires the system publication gate to be closed');
-requireState(connector.code === 0 && connector.out === 'active', 'Initial setup requires the independent host Cloudflare connector');
+// R4 stages only the database before IaC can supply the connector; every publication call uses the strict default.
+if (!privateAuth) {
+  requireState(connector?.code === 0 && connector.out === 'active', 'Initial setup requires the independent host Cloudflare connector');
+}
 requireState(
   api.code === 1,
   api.code === 0

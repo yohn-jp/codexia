@@ -144,6 +144,31 @@ except (ValueError, OSError):
                         'esac\n')
         self.executable("codexia-require-clean-api-target", '#!/usr/bin/env bash\necho clean >>"$TRACE"\n')
 
+    def test_private_auth_staging_keeps_local_guards_without_starting_connector(self):
+        guard = Path(__file__).with_name("require-clean-api-target.mjs")
+        self.executable("systemctl", '#!/usr/bin/env bash\necho "$*" >>"$TRACE"\n'
+                        'if [[ "$1" == is-active ]]; then printf "inactive\\n"; exit 3; fi\n'
+                        'printf "LoadState=not-found\\nActiveState=inactive\\n"; exit 4\n')
+        self.executable("podman", '#!/usr/bin/env bash\n[[ "$1 $2" == "container exists" ]] && exit 1\nexit 90\n')
+
+        def check(*args):
+            return subprocess.run(["node", str(guard), *args], env=self.environment,
+                                  text=True, capture_output=True, check=False)
+
+        strict = check()
+        self.assertNotEqual(strict.returncode, 0)
+        self.assertIn("requires the independent host Cloudflare connector", strict.stderr)
+        self.trace.write_text("")
+        private = check("--private-auth-before-connector")
+        self.assertEqual(private.returncode, 0, private.stderr)
+        self.assertNotIn("is-active", self.trace.read_text())
+        self.assertNotEqual(check("--unexpected").returncode, 0)
+        self.gate_state.write_text("open\n")
+        self.assertIn("publication gate to be closed", check("--private-auth-before-connector").stderr)
+        self.gate_state.write_text("closed\n")
+        self.unit.symlink_to(self.home / "missing-unit")
+        self.assertIn("initial", check("--private-auth-before-connector").stderr.lower())
+
     def executable(self, name, content):
         path = self.bin / name
         path.write_text(content)

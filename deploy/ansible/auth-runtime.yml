@@ -2,6 +2,12 @@
 - name: Identify approved initial-install owner setup staging
   ansible.builtin.set_fact:
     owner_setup_requested: "{{ (codexia_owner_setup_install_intent | default(false)) or (codexia_owner_setup_approved | default(false)) }}"
+    private_auth_precedes_connector: >-
+      {{ codexia_stage == 'bootstrap' and (codexia_connector_deferred | default(false)) is sameas true
+         and (codexia_managed_bootstrap_secrets | default(false)) is sameas true
+         and (codexia_owner_setup_install_intent | default(false)) is sameas true
+         and not (codexia_owner_setup_approved | default(false))
+         and (codexia_host_lock_holder_pid | default('') | string) is match('^[1-9][0-9]*$') }}
 
 - name: Pin protected bootstrap resumption to the selected Full image
   when: codexia_expected_bootstrap_resume is defined
@@ -295,6 +301,8 @@
     fail_msg: An interrupted initial bootstrap requires fresh Preflight admission for the application ledger.
 
 - name: Bind the observed installation and exact ledger before Auth secret or schema changes
+  environment:
+    CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "{{ '1' if private_auth_precedes_connector else '0' }}"
   when: codexia_expected_bootstrap_resume is defined
   vars:
     resume: "{{ codexia_expected_bootstrap_resume }}"
@@ -395,6 +403,8 @@
   when: not codexia_auth_database_state_value.applicationConverged
 
 - name: Initialize only a pristine application schema under the shared host lock
+  environment:
+    CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "{{ '1' if private_auth_precedes_connector else '0' }}"
   ansible.builtin.command:
     argv: >-
       {{ [home + '/.local/bin/codexia-auth-runtime-bootstrap', 'initialize-application',
@@ -419,6 +429,7 @@
 
 - name: Create or verify the least-privilege auth role and schema under the shared deployment lock
   environment:
+    CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "{{ '1' if private_auth_precedes_connector else '0' }}"
     CODEXIA_AUTH_PASSWORD_SOURCE: "{{ 'podman' if codexia_managed_bootstrap_secrets | default(false) else 'stdin' }}"
   vars:
     resume: "{{ codexia_expected_bootstrap_resume | default({}) }}"
