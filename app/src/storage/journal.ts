@@ -9,12 +9,11 @@ import {
 import type { TextChange } from '../editor/evidence';
 
 const DATABASE_NAME = 'scriptorium-recovery';
-const DATABASE_VERSION = 6;
+const DATABASE_VERSION = 7;
 const ENTRY_STORE = 'pgOperations';
 const SCRATCH_STORE = 'pgScratch';
 const SCRATCH_PAYLOAD_STORE = 'pgScratchPayloads';
 const PROPOSAL_STORE = 'pgProposals';
-const APPLICATION_STORE = 'pgApplications';
 const PERSISTENCE_DRAFT_STORE = 'persistenceDrafts';
 
 export type JournalState = 'draft' | 'applying' | 'applied' | 'conflict';
@@ -380,6 +379,8 @@ export class BrowserJournal {
       };
       request.onupgradeneeded = () => {
         const database = request.result;
+        // Retired before the first release; live recovery stores are not rebuilt.
+        if (database.objectStoreNames.contains('pgApplications')) database.deleteObjectStore('pgApplications');
         if (!database.objectStoreNames.contains(ENTRY_STORE)) {
           const entries = database.createObjectStore(ENTRY_STORE, { keyPath: 'key' });
           entries.createIndex('documentKey', 'documentKey', { unique: false });
@@ -396,9 +397,6 @@ export class BrowserJournal {
         if (!database.objectStoreNames.contains(PROPOSAL_STORE)) {
           const proposals = database.createObjectStore(PROPOSAL_STORE, { keyPath: 'key' });
           proposals.createIndex('projectKey', 'projectKey', { unique: false });
-        }
-        if (!database.objectStoreNames.contains(APPLICATION_STORE)) {
-          database.createObjectStore(APPLICATION_STORE, { keyPath: 'key' });
         }
         if (!database.objectStoreNames.contains(PERSISTENCE_DRAFT_STORE)) {
           database.createObjectStore(PERSISTENCE_DRAFT_STORE, { keyPath: 'key' });
@@ -1059,60 +1057,6 @@ export class BrowserJournal {
       await done;
     } catch (error) {
       throw storageMessage(error, 'draft');
-    }
-  }
-
-  /** Retain the exact durable receipt and retire only its scoped, authorized generation. */
-  async acknowledgeApplication(projectId: string, authorScope: string, receipt: ApplyReceipt): Promise<number> {
-    const owner = projectKey(projectId);
-    if (!authorScope) throw new JournalError('The application receipt has no author scope.');
-    try {
-      const transaction = this.database.transaction([ENTRY_STORE, APPLICATION_STORE], 'readwrite', { durability: 'strict' });
-      const done = transactionDone(transaction);
-      const store = transaction.objectStore(ENTRY_STORE);
-      const entries = (await requestValue(store.index('projectKey').getAll(owner))) as JournalEntry[];
-      const matches = entries.filter(
-        entry =>
-          entry.projectId === projectId &&
-          entry.authorScope === authorScope &&
-          entry.operation.id === receipt.operationId &&
-          entry.operation.generation === receipt.generation &&
-          entry.state !== 'draft' &&
-          entry.state !== 'conflict',
-      );
-      for (const entry of matches) assertApplicationReceipt(receipt, entry.operation);
-      if (matches.length) {
-        transaction.objectStore(APPLICATION_STORE).put({
-          key: JSON.stringify([projectId, authorScope, receipt.operationId, receipt.generation]),
-          projectId,
-          authorScope,
-          receipt,
-        });
-        for (const entry of matches) store.delete(entry.key);
-      }
-      await done;
-      return matches.length;
-    } catch (error) {
-      if (error instanceof JournalError) throw error;
-      throw storageMessage(error, 'application receipt');
-    }
-  }
-
-  async getApplicationReceipts(projectId: string, authorScope: string): Promise<ApplyReceipt[]> {
-    projectKey(projectId);
-    if (!authorScope) throw new JournalError('The application receipt has no author scope.');
-    try {
-      const transaction = this.database.transaction(APPLICATION_STORE, 'readonly');
-      const done = transactionDone(transaction);
-      const records = (await requestValue(transaction.objectStore(APPLICATION_STORE).getAll())) as {
-        projectId: string;
-        authorScope: string;
-        receipt: ApplyReceipt;
-      }[];
-      await done;
-      return records.filter(record => record.projectId === projectId && record.authorScope === authorScope).map(record => record.receipt);
-    } catch (error) {
-      throw storageMessage(error, 'application receipt');
     }
   }
 

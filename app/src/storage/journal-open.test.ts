@@ -14,6 +14,7 @@ class FakeDatabase {
   }
 }
 class FakeRequest {
+  constructor(readonly version: number) {}
   onblocked: Handler = null;
   onsuccess: Handler = null;
   onerror: Handler = null;
@@ -28,8 +29,8 @@ function install() {
   Object.defineProperty(globalThis, 'indexedDB', {
     configurable: true,
     value: {
-      open: () => {
-        const request = new FakeRequest();
+      open: (_name: string, version: number) => {
+        const request = new FakeRequest(version);
         requests.push(request);
         return request;
       },
@@ -146,5 +147,24 @@ test('draft cleanup preserves an operation bound by another tab even when genera
   transaction.oncomplete?.();
   assert.equal(await removing, false);
   assert.equal(deleted, false);
+  journal.close();
+});
+
+test('upgrade removes only the retired receipt store and preserves live recovery stores', async () => {
+  install();
+  const opened = BrowserJournal.open();
+  const request = firstRequest();
+  assert.equal(request.version, 7);
+  const live = ['pgOperations', 'pgScratch', 'pgScratchPayloads', 'pgProposals', 'persistenceDrafts'];
+  const stores = new Set([...live, 'pgApplications']);
+  Object.assign(request.result, {
+    objectStoreNames: { contains: (name: string) => stores.has(name) },
+    createObjectStore: (name: string) => assert.fail(`Existing store must not be recreated: ${name}`),
+    deleteObjectStore: (name: string) => assert.equal(stores.delete(name), true),
+  });
+  request.onupgradeneeded?.();
+  request.onsuccess?.();
+  const journal = await opened;
+  assert.deepEqual([...stores], live);
   journal.close();
 });

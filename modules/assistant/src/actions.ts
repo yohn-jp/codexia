@@ -27,7 +27,7 @@ import {
   type PublicSpeakerDialogueListDto,
   type PublicSpeakerVoiceProfilesDto,
 } from './dialogue-context.js';
-import { CUSTOM_PROMPT_VERSIONS, composePrompt, renderPromptTemplate } from './prompts.js';
+import { composePrompt, renderPromptTemplate } from './prompts.js';
 import { buildRewriteLocalSuggestions, buildRewriteSuggestions } from './rewrite-local.js';
 
 const ASSISTANT_MODULE_VERSION = '0.1.0';
@@ -498,6 +498,13 @@ async function invokeData(context: ModuleActionContext, actionId: string, input:
   return record(result.data, `${actionId} result`);
 }
 
+function isCancellation(error: unknown, signal: AbortSignal): boolean {
+  if (signal.aborted) return true;
+  if (!error || typeof error !== 'object') return false;
+  const cancellation = error as { code?: unknown; name?: unknown };
+  return cancellation.name === 'AbortError' || cancellation.code === 'action_cancelled' || cancellation.code === 'job_cancelled';
+}
+
 function entity(snapshot: LoadedStorySnapshot, id: string): StoryEntity {
   const found = snapshot.entities.get(id);
   if (!found) throw codeError('assistant_source_missing', `Story entity ${id} was not found`);
@@ -610,7 +617,8 @@ async function runRewrite(
   let profilesData: PublicSpeakerVoiceProfilesDto | undefined;
   try {
     profilesData = (await invokeData(context, 'speaker.voice.profiles', {})) as unknown as PublicSpeakerVoiceProfilesDto;
-  } catch {
+  } catch (error) {
+    if (isCancellation(error, context.signal)) throw error;
     /* Like the source's optional SQLite index, learned style data may be unavailable. */
   }
   const dialogueSamples = await Promise.all(
@@ -621,7 +629,8 @@ async function runRewrite(
           character.id,
           Array.isArray(data.lines) ? data.lines.slice(0, 6).map(item => record(item)) : ([] as RecordValue[]),
         ] as const;
-      } catch {
+      } catch (error) {
+        if (isCancellation(error, context.signal)) throw error;
         return [character.id, [] as RecordValue[]] as const;
       }
     }),
@@ -726,7 +735,6 @@ async function runRewrite(
     model: 'codexia-rewrite-heuristics',
     modelVersion: 'source-heuristic-v1',
     moduleVersion: ASSISTANT_MODULE_VERSION,
-    promptVersion: `${CUSTOM_PROMPT_VERSIONS.rewrite}:local-only-v1`,
     generatedAt: new Date().toISOString(),
     sourceRevisions,
   };
@@ -742,7 +750,6 @@ async function runRewrite(
     citations: [sourceCitation(source.manuscript, selectedText, source.scene.id, 'selected passage')],
     model: provenance.model,
     provider: provenance.provider,
-    promptVersion: provenance.promptVersion,
     provenance,
   };
 }
@@ -1123,7 +1130,8 @@ async function readDialogueParticipants(story: LoadedStorySnapshot, participantI
   let speakerProfiles: PublicSpeakerVoiceProfilesDto | undefined;
   try {
     speakerProfiles = (await invokeData(context, 'speaker.voice.profiles', {})) as unknown as PublicSpeakerVoiceProfilesDto;
-  } catch {
+  } catch (error) {
+    if (isCancellation(error, context.signal)) throw error;
     /* The source index is optional; normalized YAML voice notes remain usable. */
   }
   return Promise.all(
@@ -1138,7 +1146,8 @@ async function readDialogueParticipants(story: LoadedStorySnapshot, participantI
           limit: 6,
           minConfidence: 'high',
         })) as unknown as PublicSpeakerDialogueListDto;
-      } catch {
+      } catch (error) {
+        if (isCancellation(error, context.signal)) throw error;
         /* Keep the source's best-effort behavior if the speaker index is absent. */
       }
       return {
@@ -1268,7 +1277,7 @@ async function buildDialogueTurnPrompt(context: ModuleActionContext, input: Dial
   }
   return {
     prompt,
-    promptVersion: single ? CUSTOM_PROMPT_VERSIONS.dialogueTurn : template.version,
+    promptVersion: template.version,
     sourceRevisions,
     citations,
     single,
