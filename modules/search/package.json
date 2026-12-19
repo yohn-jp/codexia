@@ -26,7 +26,8 @@
     "test": "node --import tsx --test src/*.test.ts"
   },
   "dependencies": {
-    "@codexia/contracts": "workspace:*"
+    "@codexia/contracts": "workspace:*",
+    "@codexia/module-runtime": "workspace:*"
   },
   "codexiaModule": {
     "id": "search",

@@ -19,9 +19,7 @@
       "import": "./dist/browser.js"
     }
   },
-  "files": [
-    "dist"
-  ],
+  "files": ["dist"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -30,6 +28,7 @@
   "dependencies": {
     "@codexia/core": "workspace:*",
     "@codexia/contracts": "workspace:*",
+    "@codexia/module-runtime": "workspace:*",
     "yaml": "catalog:production",
     "react": "catalog:production",
     "react-dom": "catalog:production"
@@ -49,9 +48,7 @@
       "meta/scriptorium/modules/story"
     ],
     "locality": "local",
-    "optionalRequires": [
-      "nlp.tokenizer"
-    ],
+    "optionalRequires": ["nlp.tokenizer"],
     "browserEntry": "./dist/browser.js"
   }
 }

@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
-  type ActionResult,
   assertProjectPath,
   type BrowserEditorDocument,
   type ChangeOperation,
@@ -11,12 +10,12 @@ import {
   type ModuleActionContext,
   type SnapshotId,
   snapshotKey,
-  type ValueSchema,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { isStructuredNotes, type NotesBlock } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { splitIntoSentenceOffsets, splitIntoSentences } from '@codexia/module-nlp';
+import { defineModuleAction, moduleActionInputError, parseRecord, validateModuleActionInput } from '@codexia/module-runtime/module-actions';
 import { readStorySnapshot, type StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
 import { z } from 'zod';
@@ -31,11 +30,6 @@ import { composePrompt, renderPromptTemplate } from './prompts.js';
 import { buildRewriteLocalSuggestions, buildRewriteSuggestions } from './rewrite-local.js';
 
 const ASSISTANT_MODULE_VERSION = '0.1.0';
-const outputSchema: ValueSchema = {
-  parse(value) {
-    return record(value, 'action output');
-  },
-};
 
 type RecordValue = Record<string, unknown>;
 type LoadedStorySnapshot = Awaited<ReturnType<typeof readStorySnapshot>>;
@@ -53,17 +47,13 @@ interface SourceCitation {
   revisionKind?: 'editor-document' | 'editor-scene';
   snapshot?: SnapshotId;
 }
-function record(value: unknown, label = 'input'): RecordValue {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
-  return value as RecordValue;
-}
 function parseString(value: unknown, label: string, max: number): string {
   if (typeof value !== 'string' || !value.trim() || value.length > max)
     throw new TypeError(`${label} must be a non-empty string of at most ${max} characters`);
   return value;
 }
 function parseSnapshotIdentity(value: unknown, label: string): SnapshotId {
-  const snapshot = record(value, label);
+  const snapshot = parseRecord(value, label);
   const projectId = parseString(snapshot.projectId, `${label}.projectId`, 512);
   if (!Number.isSafeInteger(snapshot.projectVersion) || (snapshot.projectVersion as number) < 0) {
     throw new TypeError(`${label}.projectVersion must be a non-negative safe integer`);
@@ -76,7 +66,7 @@ function sameRemoteSnapshot(left: SnapshotId, right: SnapshotId): boolean {
 }
 
 function parseEditorDraft(value: unknown): BrowserEditorDocument {
-  const draft = record(value, 'editorDraft');
+  const draft = parseRecord(value, 'editorDraft');
   const snapshot = parseSnapshotIdentity(draft.snapshot, 'editorDraft.snapshot');
   const baseSnapshot = parseSnapshotIdentity(draft.baseSnapshot, 'editorDraft.baseSnapshot');
   const sceneId = parseString(draft.sceneId, 'editorDraft.sceneId', 256);
@@ -134,7 +124,7 @@ function optionalString(input: RecordValue, key: string, max: number): string | 
   return parseString(input[key], key, max);
 }
 function parseRewriteInput(value: unknown): { sceneId: string; selectedText?: string; sentenceIndex?: number; instruction?: string } {
-  const input = record(value);
+  const input = parseRecord(value);
   const selectedText = optionalString(input, 'selectedText', 20_000);
   const sentenceIndex = input.sentenceIndex;
   if (
@@ -156,7 +146,7 @@ function parseRewriteProposalInput(value: unknown): {
   replacementText: string;
   sentenceIndex?: number;
 } {
-  const input = record(value);
+  const input = parseRecord(value);
   const sentenceIndex = input.sentenceIndex;
   if (
     sentenceIndex !== undefined &&
@@ -171,33 +161,33 @@ function parseRewriteProposalInput(value: unknown): {
   };
 }
 function parseAspectInput(value: unknown): { chapterId: string; aspects: AspectId[] } {
-  const input = record(value);
+  const input = parseRecord(value);
   if (Array.isArray(input.aspects) && input.aspects.length > 100) throw new TypeError('aspects must contain at most 100 entries');
   return { chapterId: parseString(input.chapterId, 'chapterId', 256), aspects: normalizeAspectIds(input.aspects) };
 }
 function parsePreviewIdInput(value: unknown, key: 'sceneId' | 'chapterId'): { id: string } {
-  const input = record(value);
+  const input = parseRecord(value);
   return { id: parseString(input[key], key, 256) };
 }
 function parseQaPreviewInput(value: unknown): { sceneId?: string } {
-  const input = record(value);
+  const input = parseRecord(value);
   const sceneId = optionalString(input, 'sceneId', 256);
   return sceneId ? { sceneId } : {};
 }
 function parseContinuationPreviewInput(value: unknown): ContinuationInput {
-  const input = record(value);
+  const input = parseRecord(value);
   return parseContinuationInput({ ...input, k: input.k ?? 8 });
 }
 function parseSynonymPreviewInput(value: unknown): SynonymRequest {
-  const input = record(value);
+  const input = parseRecord(value);
   const original = parseString(input.original, 'original', 256);
   const sentence = parseString(input.sentence, 'sentence', 8_000);
   if (!sentence.includes(original)) throw new TypeError('sentence must contain original');
   return { original, sentence, ...(optionalString(input, 'reason', 512) ? { reason: optionalString(input, 'reason', 512) } : {}) };
 }
 function parseSandboxZukanPreviewInput(value: unknown): { sketchId: string; turnRange?: { start: number; end: number } } {
-  const input = record(value);
-  const range = input.turnRange === undefined ? undefined : record(input.turnRange, 'turnRange');
+  const input = parseRecord(value);
+  const range = input.turnRange === undefined ? undefined : parseRecord(input.turnRange, 'turnRange');
   if (
     range &&
     (!Number.isSafeInteger(range.start) ||
@@ -213,7 +203,7 @@ function parseSandboxZukanPreviewInput(value: unknown): { sketchId: string; turn
   };
 }
 function parseDialogueTopicsInput(value: unknown): { participantEntityIds: string[] } {
-  const input = record(value);
+  const input = parseRecord(value);
   const ids = input.participantEntityIds;
   if (!Array.isArray(ids) || ids.length < 2 || ids.length > 8 || ids.some(id => typeof id !== 'string' || !id.trim() || id.length > 256))
     throw new TypeError('participantEntityIds must contain two to eight entity IDs');
@@ -233,7 +223,7 @@ interface DialogueTurnInput {
   situation?: string;
 }
 function parseDialogueTurnInput(value: unknown): DialogueTurnInput {
-  const input = record(value);
+  const input = parseRecord(value);
   if (
     !Array.isArray(input.participantEntityIds) ||
     input.participantEntityIds.length < 1 ||
@@ -244,7 +234,7 @@ function parseDialogueTurnInput(value: unknown): DialogueTurnInput {
   if (input.precedingLines !== undefined && (!Array.isArray(input.precedingLines) || input.precedingLines.length > 80))
     throw new TypeError('precedingLines must contain at most 80 lines');
   const precedingLines = ((input.precedingLines ?? []) as unknown[]).map((value, index) => {
-    const line = record(value, `precedingLines[${index}]`);
+    const line = parseRecord(value, `precedingLines[${index}]`);
     return {
       speakerEntityId: parseString(line.speakerEntityId, `precedingLines[${index}].speakerEntityId`, 256),
       text: parseString(line.text, `precedingLines[${index}].text`, 2_000),
@@ -284,7 +274,7 @@ interface ContinuationInput {
   tokenBudget?: number;
 }
 function parseContinuationInput(value: unknown): ContinuationInput {
-  const input = record(value);
+  const input = parseRecord(value);
   const sceneId = optionalString(input, 'sceneId', 256);
   const chapterId = optionalString(input, 'chapterId', 256);
   const editorDraft = input.editorDraft === undefined ? undefined : parseEditorDraft(input.editorDraft);
@@ -315,47 +305,33 @@ function parseContinuationInput(value: unknown): ContinuationInput {
 }
 function objectArray(value: unknown, label: string): RecordValue[] {
   if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`);
-  return value.map((item, index) => record(item, `${label}[${index}]`));
+  return value.map((item, index) => parseRecord(item, `${label}[${index}]`));
 }
 function codeError(code: string, message: string, retryable = false): Error {
   return Object.assign(new Error(message), { code, retryable });
 }
-function failure(context: ModuleActionContext, error: unknown): ActionResult {
-  const cause = error instanceof Error ? error : new Error(String(error));
-  const explicitCode =
-    typeof (error as { code?: unknown } | null)?.code === 'string' ? String((error as { code: string }).code) : undefined;
-  const code = explicitCode ?? (cause instanceof TypeError ? 'invalid_input' : 'assistant_action_failed');
-  const safeMessage = cause.message.slice(0, 512);
-  return {
-    ok: false,
-    snapshot: context.reader.snapshot,
-    error: { code, message: safeMessage, retryable: (error as { retryable?: unknown })?.retryable === true },
-  };
-}
-function action(
+function defineAssistantAction(
   id: string,
   effect: ModuleAction['effect'],
   parse: (value: unknown) => unknown,
   handler: (input: RecordValue, context: ModuleActionContext) => Promise<unknown>,
   jobType?: string,
 ): ModuleAction {
-  return {
+  return defineModuleAction(
     id,
     effect,
-    ...(jobType ? { job: { type: jobType } } : {}),
-    inputSchema: { parse },
-    outputSchema,
-    async invoke(value, context) {
-      try {
-        if (context.signal.aborted) throw context.signal.reason ?? codeError('action_cancelled', 'Assistant action was cancelled');
-        const result = await handler(record(parse(value)), context);
-        if (context.signal.aborted) throw context.signal.reason ?? codeError('action_cancelled', 'Assistant action was cancelled');
-        return { ok: true, snapshot: context.reader.snapshot, data: record(result, 'action output') };
-      } catch (error) {
-        return failure(context, error);
-      }
+    parse,
+    async (value, context) => {
+      if (context.signal.aborted) throw context.signal.reason ?? codeError('action_cancelled', 'Assistant action was cancelled');
+      const result = await handler(
+        validateModuleActionInput(() => parseRecord(parse(value))),
+        context,
+      );
+      if (context.signal.aborted) throw context.signal.reason ?? codeError('action_cancelled', 'Assistant action was cancelled');
+      return { ok: true, snapshot: context.reader.snapshot, data: parseRecord(result, 'action output') };
     },
-  };
+    { ...(jobType ? { job: { type: jobType } } : {}), failureCode: 'assistant_action_failed' },
+  );
 }
 
 function sha256(value: string): string {
@@ -369,18 +345,18 @@ function revisionList(files: readonly StoryFile[], extra: FileRevision[] = []): 
 }
 
 function parseSharedContextRequest(value: unknown) {
-  const raw = record(value, 'shared context request');
+  const raw = parseRecord(value, 'shared context request', 'invalid_input');
   const sceneId = parseString(raw.sceneId, 'sceneId', 256);
   const scope = raw.scope;
-  if (scope !== 'author' && scope !== 'character' && scope !== 'reader') throw new TypeError('Invalid context scope');
+  if (scope !== 'author' && scope !== 'character' && scope !== 'reader') throw moduleActionInputError('Invalid context scope');
   const characterId = scope === 'character' ? parseString(raw.characterId, 'characterId', 256) : undefined;
   const purpose = raw.purpose;
   if (purpose !== 'setting-qa' && purpose !== 'continuation-options' && purpose !== 'first-read-reaction')
-    throw new TypeError('Invalid context purpose');
+    throw moduleActionInputError('Invalid context purpose');
   const question = parseString(raw.question, 'question', 4000);
   const maxTokens = raw.maxTokens ?? 4096;
   if (typeof maxTokens !== 'number' || !Number.isSafeInteger(maxTokens) || maxTokens < 512 || maxTokens > 32768)
-    throw new TypeError('Invalid token budget');
+    throw moduleActionInputError('Invalid token budget');
   return { sceneId, scope, ...(characterId ? { characterId } : {}), purpose, question, maxTokens };
 }
 async function sharedContextPrompt(input: RecordValue, context: ModuleActionContext) {
@@ -393,7 +369,7 @@ async function sharedContextPrompt(input: RecordValue, context: ModuleActionCont
   });
   if (!result.ok) throw codeError(result.error.code, result.error.message);
   if (snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot)) throw codeError('stale_source', 'Context snapshot changed');
-  const data = record(result.data, 'context package');
+  const data = parseRecord(result.data, 'context package');
   const parts = objectArray(data.parts, 'context parts');
   const refs: FileRevision[] = [];
   const collect = (value: unknown): void => {
@@ -445,7 +421,7 @@ async function sharedContextPrompt(input: RecordValue, context: ModuleActionCont
   const counts = counted.counts;
   if (!Array.isArray(counts) || counts.length !== 2 || counts.some(count => !Number.isSafeInteger(count) || Number(count) < 0))
     throw codeError('assistant_token_counter_invalid', 'Invalid token counts');
-  const counter = record(counted.counter, 'token counter');
+  const counter = parseRecord(counted.counter, 'token counter');
   const tokenCount = Number(counts[0]) + Number(counts[1]);
   if (tokenCount > request.maxTokens)
     throw codeError(
@@ -495,7 +471,7 @@ function evidence(context: ModuleActionContext, kind: string, paths: FileRevisio
 async function invokeData(context: ModuleActionContext, actionId: string, input: unknown): Promise<RecordValue> {
   const result = await context.invoke(actionId, input);
   if (!result.ok) throw codeError(result.error.code, result.error.message);
-  return record(result.data, `${actionId} result`);
+  return parseRecord(result.data, `${actionId} result`);
 }
 
 function isCancellation(error: unknown, signal: AbortSignal): boolean {
@@ -523,7 +499,7 @@ function sceneContext(
   sceneId: string,
 ): { scene: StoryEntity; manuscript: StoryFile; body: string; bodyOffset: number } {
   const scene = entity(snapshot, sceneId);
-  if (scene.type !== 'scene') throw new TypeError(`${sceneId} is not a scene`);
+  if (scene.type !== 'scene') throw moduleActionInputError(`${sceneId} is not a scene`);
   const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   if (!manuscriptPath) throw codeError('assistant_source_missing', `Scene ${sceneId} has no manuscript reference`);
   assertProjectPath(manuscriptPath);
@@ -537,7 +513,7 @@ function chapterScenes(
   chapterId: string,
 ): { chapter: StoryEntity; scenes: Array<ReturnType<typeof sceneContext>> } {
   const chapter = entity(snapshot, chapterId);
-  if (chapter.type !== 'chapter') throw new TypeError(`${chapterId} is not a chapter`);
+  if (chapter.type !== 'chapter') throw moduleActionInputError(`${chapterId} is not a chapter`);
   const prefix = chapter.filePath.replace(/\/chapter\.ya?ml$/i, '/scenes/');
   const scenes = [...snapshot.entities.values()]
     .filter(candidate => candidate.type === 'scene' && candidate.filePath.startsWith(prefix))
@@ -627,7 +603,7 @@ async function runRewrite(
         const data = await invokeData(context, 'speaker.dialogue.list', { characterId: character.id, limit: 6, minConfidence: 'high' });
         return [
           character.id,
-          Array.isArray(data.lines) ? data.lines.slice(0, 6).map(item => record(item)) : ([] as RecordValue[]),
+          Array.isArray(data.lines) ? data.lines.slice(0, 6).map(item => parseRecord(item)) : ([] as RecordValue[]),
         ] as const;
       } catch (error) {
         if (isCancellation(error, context.signal)) throw error;
@@ -661,7 +637,7 @@ async function runRewrite(
     const data = await invokeData(context, 'semantic.search', { query: selectedText, mode: 'sentence', limit: 12, rerank: false });
     const seenDescriptions = new Set<string>();
     for (const value of Array.isArray(data.results) ? data.results : []) {
-      const hit = record(value);
+      const hit = parseRecord(value);
       if (hit.sceneId === source.scene.id && hit.sentenceIndex === selection.sentenceIndex) continue;
       if (typeof hit.sceneId !== 'string' || !hit.sceneId) continue;
       const description = typeof hit.snippet === 'string' ? hit.snippet.trim() : typeof hit.text === 'string' ? hit.text.trim() : '';
@@ -786,7 +762,7 @@ async function proposeRewrite(context: ModuleActionContext, input: ReturnType<ty
 
 function readYamlObject(content: string): RecordValue | null {
   try {
-    return record(YAML.parse(content));
+    return parseRecord(YAML.parse(content));
   } catch {
     return null;
   }
@@ -933,7 +909,7 @@ async function prepareContinuationContext(context: ModuleActionContext, input: C
       const result = await invokeData(context, 'semantic.search', { query: retrievalQuery, mode: 'scene', limit: 5, rerank: false });
       retrievalHits = normalizeContinuationRetrievalHits(
         (Array.isArray(result.results) ? result.results : []).map(
-          value => record(value) as { sceneId: string; entityId?: string | null; snippet?: string | null; text?: string | null },
+          value => parseRecord(value) as { sceneId: string; entityId?: string | null; snippet?: string | null; text?: string | null },
         ),
       );
     } catch {
@@ -950,7 +926,7 @@ async function prepareContinuationContext(context: ModuleActionContext, input: C
   const tokenTextsInOrder = [...tokenTexts];
   const counted = await invokeData(context, 'nlp.countTokens', { texts: tokenTextsInOrder });
   const counts = counted.counts;
-  const counter = record(counted.counter, 'NLP token counter identity');
+  const counter = parseRecord(counted.counter, 'NLP token counter identity');
   if (!counted.snapshot || snapshotKey(counted.snapshot as SnapshotId) !== snapshotKey(context.reader.snapshot)) {
     throw codeError('assistant_token_counter_snapshot_mismatch', 'The NLP token counter returned a result for a different snapshot');
   }
@@ -1065,7 +1041,7 @@ async function buildDialogueTopicsPrompt(context: ModuleActionContext, input: { 
     const participant = story.entities.get(id);
     if (participant?.type !== 'character' || !Array.isArray(participant.raw.relations)) continue;
     for (const rawRelation of participant.raw.relations) {
-      const relation = record(rawRelation, 'character relation');
+      const relation = parseRecord(rawRelation, 'character relation');
       if (relation.auto === true || typeof relation.target !== 'string' || !relation.target) continue;
       if (story.entities.get(relation.target)?.type !== 'character') continue;
       addPairRelation(
@@ -1291,7 +1267,7 @@ async function buildDialogueTurnPrompt(context: ModuleActionContext, input: Dial
 async function buildReaderReactionContext(context: ModuleActionContext, chapterId: string) {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const target = entity(story, chapterId);
-  if (target.type !== 'chapter') throw new TypeError(`${chapterId} is not a chapter`);
+  if (target.type !== 'chapter') throw moduleActionInputError(`${chapterId} is not a chapter`);
   const chapters = [...story.entities.values()]
     .filter(item => item.type === 'chapter')
     .sort((left, right) => {
@@ -1493,7 +1469,7 @@ async function previewQaPrompt(context: ModuleActionContext, sceneId?: string) {
 async function previewAspectPrompt(context: ModuleActionContext, input: { chapterId: string; aspects: AspectId[] }) {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const chapter = entity(story, input.chapterId);
-  if (chapter.type !== 'chapter') throw new TypeError(`${input.chapterId} is not a chapter`);
+  if (chapter.type !== 'chapter') throw moduleActionInputError(`${input.chapterId} is not a chapter`);
   const labels: Record<AspectId, string> = { tempo: 'テンポ', 'pov-shift': '視点の揺れ', 'over-explain': '説明過多' };
   const template = await renderPromptTemplate('aspectReview', {
     chapterId: input.chapterId,
@@ -1516,11 +1492,11 @@ async function previewDialogueSandboxZukanPrompt(
 
 export function createAssistantActions(): ModuleAction[] {
   return [
-    action(
+    defineAssistantAction(
       'assistant.context.preview',
       'read',
       value => {
-        const raw = record(value, 'context preview');
+        const raw = parseRecord(value, 'context preview');
         const sceneId = parseString(raw.sceneId, 'sceneId', 256);
         const scope = raw.scope;
         if (scope !== 'author' && scope !== 'character' && scope !== 'reader') throw new TypeError('Invalid context scope');
@@ -1537,74 +1513,74 @@ export function createAssistantActions(): ModuleAction[] {
         if (!result.ok) throw codeError(result.error.code, result.error.message);
         if (snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot))
           throw codeError('stale_source', 'Context snapshot changed');
-        return record(result.data, 'story context package');
+        return parseRecord(result.data, 'story context package');
       },
     ),
-    action('assistant.context.prompt.preview', 'read', parseSharedContextRequest, async (input, context) =>
+    defineAssistantAction('assistant.context.prompt.preview', 'read', parseSharedContextRequest, async (input, context) =>
       sharedContextPrompt(input, context),
     ),
-    action('assistant.rewrite', 'compute', parseRewriteInput, async (input, context) =>
+    defineAssistantAction('assistant.rewrite', 'compute', parseRewriteInput, async (input, context) =>
       runRewrite(context, input as ReturnType<typeof parseRewriteInput>),
     ),
-    action('assistant.rewrite.propose', 'propose', parseRewriteProposalInput, async (input, context) =>
+    defineAssistantAction('assistant.rewrite.propose', 'propose', parseRewriteProposalInput, async (input, context) =>
       proposeRewrite(context, input as ReturnType<typeof parseRewriteProposalInput>),
     ),
-    action(
+    defineAssistantAction(
       'assistant.aspect.review',
       'compute',
       parseAspectInput,
       async (input, context) => runAspectReview(context, input as ReturnType<typeof parseAspectInput>),
       'aspect-review',
     ),
-    action(
+    defineAssistantAction(
       'assistant.summary.scene.preview',
       'read',
       value => parsePreviewIdInput(value, 'sceneId'),
       async (input, context) => previewSceneSummaryPrompt(context, input.id as string),
     ),
-    action(
+    defineAssistantAction(
       'assistant.summary.chapter.preview',
       'read',
       value => parsePreviewIdInput(value, 'chapterId'),
       async (input, context) => previewChapterSummaryPrompt(context, input.id as string),
     ),
-    action('assistant.qa.preview', 'read', parseQaPreviewInput, async (input, context) =>
+    defineAssistantAction('assistant.qa.preview', 'read', parseQaPreviewInput, async (input, context) =>
       previewQaPrompt(context, input.sceneId as string | undefined),
     ),
-    action('assistant.continuation.preview', 'compute', parseContinuationPreviewInput, async (input, context) => {
+    defineAssistantAction('assistant.continuation.preview', 'compute', parseContinuationPreviewInput, async (input, context) => {
       const parsed = input as unknown as ReturnType<typeof parseContinuationPreviewInput>;
       const prepared = await prepareContinuationContext(context, parsed);
       return { prompt: prepared.prepared.prompt };
     }),
-    action('assistant.aspect.review.preview', 'read', parseAspectInput, async (input, context) =>
+    defineAssistantAction('assistant.aspect.review.preview', 'read', parseAspectInput, async (input, context) =>
       previewAspectPrompt(context, input as ReturnType<typeof parseAspectInput>),
     ),
-    action('assistant.dialogue.topics.preview', 'read', parseDialogueTopicsInput, async (input, context) => {
+    defineAssistantAction('assistant.dialogue.topics.preview', 'read', parseDialogueTopicsInput, async (input, context) => {
       const prepared = await buildDialogueTopicsPrompt(context, input as ReturnType<typeof parseDialogueTopicsInput>);
       return { prompt: prepared.prompt };
     }),
-    action('assistant.dialogue.turn.preview', 'read', parseDialogueTurnInput, async (input, context) => {
+    defineAssistantAction('assistant.dialogue.turn.preview', 'read', parseDialogueTurnInput, async (input, context) => {
       const parsed = input as unknown as ReturnType<typeof parseDialogueTurnInput>;
-      if (!parsed.speakerEntityId) throw new TypeError('speakerEntityId is required for single-line prompt preview');
+      if (!parsed.speakerEntityId) throw moduleActionInputError('speakerEntityId is required for single-line prompt preview');
       const prepared = await buildDialogueTurnPrompt(context, parsed);
       return { prompt: prepared.prompt };
     }),
-    action('assistant.dialogue.turns.preview', 'read', parseDialogueTurnInput, async (input, context) => {
+    defineAssistantAction('assistant.dialogue.turns.preview', 'read', parseDialogueTurnInput, async (input, context) => {
       const parsed = input as unknown as ReturnType<typeof parseDialogueTurnInput>;
-      if (parsed.lineCount === undefined) throw new TypeError('lineCount is required for bulk prompt preview');
+      if (parsed.lineCount === undefined) throw moduleActionInputError('lineCount is required for bulk prompt preview');
       const prepared = await buildDialogueTurnPrompt(context, parsed);
       return { prompt: prepared.prompt };
     }),
-    action(
+    defineAssistantAction(
       'assistant.reader.reaction.preview',
       'read',
       value => parsePreviewIdInput(value, 'chapterId'),
       async (input, context) => ({ prompt: (await buildReaderReactionContext(context, input.id as string)).prompt }),
     ),
-    action('assistant.synonyms.preview', 'read', parseSynonymPreviewInput, async (input, _context) => ({
+    defineAssistantAction('assistant.synonyms.preview', 'read', parseSynonymPreviewInput, async (input, _context) => ({
       prompt: await buildSynonymPrompt(input as unknown as SynonymRequest),
     })),
-    action('assistant.zukan.sandbox.preview', 'read', parseSandboxZukanPreviewInput, async (input, context) =>
+    defineAssistantAction('assistant.zukan.sandbox.preview', 'read', parseSandboxZukanPreviewInput, async (input, context) =>
       previewDialogueSandboxZukanPrompt(context, input as ReturnType<typeof parseSandboxZukanPreviewInput>),
     ),
   ];

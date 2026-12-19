@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { ModuleActionContext } from '@codexia/contracts';
+import { moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
 import { mergeSeriesOverlay } from '../domain/index.js';
-import { buildOperation, isRecord, type ObjectValue, parseRecord, readTextFile, stableJson } from '../operations.js';
+import { buildOperation, isRecord, type ObjectValue, readTextFile, stableJson } from '../operations.js';
 import { readStorySnapshot } from '../snapshot.js';
 import { assertSourceRevision, requestedOperationId, slugifyHint, stringValue } from './support.js';
 
@@ -134,8 +135,8 @@ export const seriesUpdate: ActionHandler = async (input, context) => {
   const { settings, revision } = await readSeriesSettings(context);
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
   const index = settings.series.findIndex(series => series.id === input.id);
-  if (index < 0) throw new TypeError(`Series not found: ${String(input.id)}`);
-  const patch = parseRecord(input.patch, 'patch');
+  if (index < 0) throw moduleActionInputError(`Series not found: ${String(input.id)}`);
+  const patch = parseRecord(input.patch, 'patch', 'invalid_input');
   const previous = settings.series[index] as SeriesRecord;
   const next: SeriesRecord = {
     ...previous,
@@ -146,7 +147,7 @@ export const seriesUpdate: ActionHandler = async (input, context) => {
       ? [...new Set(patch.memberProjectIds.filter((id): id is string => typeof id === 'string'))]
       : (previous.memberProjectIds ?? []),
   };
-  if (!next.name || !next.bibleProjectId) throw new TypeError('Series name and stable bibleProjectId are required');
+  if (!next.name || !next.bibleProjectId) throw moduleActionInputError('Series name and stable bibleProjectId are required');
   settings.series[index] = next;
   await proposeSeriesSettings(context, settings, revision, `Update Story series ${next.id}`, requestedOperationId(input));
   return next;
@@ -157,7 +158,7 @@ export const seriesDelete: ActionHandler = async (input, context) => {
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
   const before = settings.series.length;
   settings.series = settings.series.filter(series => series.id !== input.id);
-  if (settings.series.length === before) throw new TypeError(`Series not found: ${String(input.id)}`);
+  if (settings.series.length === before) throw moduleActionInputError(`Series not found: ${String(input.id)}`);
   settings.bindings = settings.bindings.filter(binding => binding.seriesId !== input.id);
   await proposeSeriesSettings(context, settings, revision, `Delete Story series ${String(input.id)}`, requestedOperationId(input));
   return { removed: true };
@@ -191,7 +192,7 @@ export const seriesBindingUpdate: ActionHandler = async (input, context) => {
   const { settings, revision } = await readSeriesSettings(context);
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
   const series = settings.series.find(entry => entry.id === input.seriesId);
-  if (!series) throw new TypeError('Series not found');
+  if (!series) throw moduleActionInputError('Series not found');
   if (!series.bibleProjectId)
     throw Object.assign(new Error('The series Bible still uses a legacy project ID and requires author review before it can be linked.'), {
       code: 'author_review_required',
@@ -213,7 +214,7 @@ export const seriesBindingDelete: ActionHandler = async (input, context) => {
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
   const projectId = context.reader.snapshot.projectId;
   const prior = settings.bindings.find(item => item.projectId === projectId);
-  if (!prior) throw new TypeError('Series binding not found');
+  if (!prior) throw moduleActionInputError('Series binding not found');
   settings.bindings = settings.bindings.filter(item => item.projectId !== projectId);
   const series = settings.series.find(item => item.id === prior.seriesId);
   if (series?.memberProjectIds) series.memberProjectIds = series.memberProjectIds.filter(id => id !== projectId);

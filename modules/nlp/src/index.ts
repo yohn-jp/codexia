@@ -8,10 +8,10 @@ import type {
   ModuleContext,
   ModuleDefinition,
   ModuleManifest,
-  ValueSchema,
   WorkerService,
 } from '@codexia/contracts';
 import { NLP_FEATURE_SETTINGS_KEY, parseNlpFeatureSettings } from '@codexia/contracts';
+import { defineModuleAction, moduleActionInputError, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import { aggregateCandidateTerms, type CandidateEntityInput, collectEntityTexts } from './candidateDiscovery.js';
 import { readCanonicalSnapshotEntities } from './canonicalSnapshot.js';
@@ -99,18 +99,14 @@ export const NLP_SYNONYM_DICTIONARY_PATH = 'meta/scriptorium/modules/nlp/synonym
 const IGNORED_PATH = 'meta/scriptorium/modules/nlp/candidate-ignore-list.yaml';
 
 type ObjectValue = Record<string, unknown>;
-function record(value: unknown, label: string): ObjectValue {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
-  return value as ObjectValue;
-}
 function textInput(value: unknown): { text: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH)
     throw new TypeError('text must be a string of at most 1000000 characters');
   return { text: input.text };
 }
 function tokenCountInput(value: unknown): { texts: string[]; modelId?: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   const texts = validateTokenCountTexts(input.texts);
   if (input.modelId === undefined) return { texts };
   if (typeof input.modelId !== 'string' || !isSafeHuggingFaceModelId(input.modelId.trim())) {
@@ -119,32 +115,8 @@ function tokenCountInput(value: unknown): { texts: string[]; modelId?: string } 
   return { texts, modelId: input.modelId.trim() };
 }
 function emptyInput(value: unknown): ObjectValue {
-  return record(value, 'input');
+  return parseRecord(value, 'input');
 }
-function objectOutput(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('action output must be an object');
-  return value;
-}
-const outputSchema: ValueSchema = { parse: objectOutput };
-
-function action(id: string, effect: ModuleAction['effect'], inputSchema: ValueSchema, invoke: ModuleAction['invoke']): ModuleAction {
-  return { id, effect, inputSchema, outputSchema, invoke };
-}
-
-async function withTokenizer<T>(
-  moduleContext: ModuleContext,
-  signal: AbortSignal,
-  fn: (tokenizer: NlpTokenizerCapability) => Promise<T>,
-): Promise<T> {
-  if (signal.aborted) throw Object.assign(new Error('NLP action was cancelled'), { code: 'job_cancelled' });
-  const lease = await moduleContext.acquireCapability<NlpTokenizerCapability>(NLP_TOKENIZER_CAPABILITY);
-  try {
-    return await fn(lease.value);
-  } finally {
-    await lease.release();
-  }
-}
-
 async function withTokenCounter<T>(
   moduleContext: ModuleContext,
   signal: AbortSignal,
@@ -237,7 +209,7 @@ export function parseSynonymGroups(
   const groups = value.groups ?? [];
   if (!Array.isArray(groups)) throw new TypeError(invalidGroupsMessage);
   return groups.map((item, index) => {
-    const group = record(item, `synonym group ${index + 1}`);
+    const group = parseRecord(item, `synonym group ${index + 1}`);
     if (!Array.isArray(group.words) || group.words.length < 2 || group.words.some(word => typeof word !== 'string' || !word.trim())) {
       throw new TypeError(`synonym group ${index + 1} must contain at least two words`);
     }
@@ -293,10 +265,13 @@ async function readFeatureSettings(context: ModuleActionContext) {
 
 function makeActions(moduleContext: ModuleContext): ModuleAction[] {
   return [
-    action('nlp.analyze', 'compute', { parse: textInput }, async (value, context) => {
+    defineModuleAction('nlp.analyze', 'compute', { parse: textInput }, async (value, context) => {
       const { text } = value as { text: string };
-      const analysis = await withTokenizer(moduleContext, context.signal, tokenizer =>
-        tokenizer.analyze(text, context.reader.snapshot, context.signal),
+      const analysis = await withModuleCapability(
+        moduleContext,
+        NLP_TOKENIZER_CAPABILITY,
+        context.signal,
+        (tokenizer: NlpTokenizerCapability) => tokenizer.analyze(text, context.reader.snapshot, context.signal),
       );
       return {
         ok: true,
@@ -304,14 +279,14 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         data: { analysis, engine: NLP_MODEL_ID, engineVersion: NLP_MODEL_VERSION },
       } as ActionResult;
     }),
-    action('nlp.countTokens', 'compute', { parse: tokenCountInput }, async (value, context) => {
+    defineModuleAction('nlp.countTokens', 'compute', { parse: tokenCountInput }, async (value, context) => {
       const input = value as { texts: string[]; modelId?: string };
       const batch = await withTokenCounter(moduleContext, context.signal, counter =>
         counter.countMany(input.texts, context.reader.snapshot, context.signal, input.modelId ? { modelId: input.modelId } : undefined),
       );
       return { ok: true, snapshot: context.reader.snapshot, data: batch } as ActionResult;
     }),
-    action('nlp.discoverCandidates', 'compute', { parse: emptyInput }, async (_value, context) => {
+    defineModuleAction('nlp.discoverCandidates', 'compute', { parse: emptyInput }, async (_value, context) => {
       const snapshotEntities = await readCanonicalSnapshotEntities(context.reader, context.signal);
       const entities: CandidateEntityInput[] = snapshotEntities.map(entity => ({
         id: entity.id,
@@ -324,18 +299,23 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         id: entity.id,
         texts: collectEntityTexts(entity),
       }));
-      const tokenized = await withTokenizer(moduleContext, context.signal, async tokenizer => {
-        const rows: Array<{ id: string; tokenizedTexts: MorphologyAnalysis['tokens'][] }> = [];
-        for (const document of documents) {
-          const tokenizedTexts: MorphologyAnalysis['tokens'][] = [];
-          for (const text of document.texts) {
-            if (context.signal.aborted) throw Object.assign(new Error('Candidate discovery was cancelled'), { code: 'job_cancelled' });
-            if (text) tokenizedTexts.push((await tokenizer.analyze(text, context.reader.snapshot, context.signal)).tokens);
+      const tokenized = await withModuleCapability(
+        moduleContext,
+        NLP_TOKENIZER_CAPABILITY,
+        context.signal,
+        async (tokenizer: NlpTokenizerCapability) => {
+          const rows: Array<{ id: string; tokenizedTexts: MorphologyAnalysis['tokens'][] }> = [];
+          for (const document of documents) {
+            const tokenizedTexts: MorphologyAnalysis['tokens'][] = [];
+            for (const text of document.texts) {
+              if (context.signal.aborted) throw Object.assign(new Error('Candidate discovery was cancelled'), { code: 'job_cancelled' });
+              if (text) tokenizedTexts.push((await tokenizer.analyze(text, context.reader.snapshot, context.signal)).tokens);
+            }
+            rows.push({ id: document.id, tokenizedTexts });
           }
-          rows.push({ id: document.id, tokenizedTexts });
-        }
-        return rows;
-      });
+          return rows;
+        },
+      );
       const knownTerms = new Set<string>();
       for (const entity of entities) {
         if (typeof entity.name === 'string' && entity.name) knownTerms.add(entity.name);
@@ -350,12 +330,12 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         data: { candidates, sourceCount: documents.length, model: NLP_MODEL_ID, modelVersion: NLP_MODEL_VERSION },
       } as ActionResult;
     }),
-    action(
+    defineModuleAction(
       'nlp.termVariants',
       'compute',
       {
         parse: value => {
-          const input = record(value, 'input');
+          const input = parseRecord(value, 'input');
           if (
             !Array.isArray(input.candidates) ||
             input.candidates.some(
@@ -381,12 +361,12 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         } as ActionResult;
       },
     ),
-    action(
+    defineModuleAction(
       'nlp.dictionary',
       'read',
       {
         parse: value => {
-          const input = record(value, 'input');
+          const input = parseRecord(value, 'input');
           if (typeof input.term !== 'string') throw new TypeError('term must be a string');
           return { term: input.term };
         },
@@ -403,12 +383,12 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         } as ActionResult;
       },
     ),
-    action(
+    defineModuleAction(
       'nlp.saveSynonymGroup',
       'propose',
       {
         parse: value => {
-          const input = record(value, 'input');
+          const input = parseRecord(value, 'input');
           if (
             !Array.isArray(input.words) ||
             input.words.length < 1 ||
@@ -441,7 +421,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         if (existingIndex >= 0)
           groups[existingIndex] = { ...groups[existingIndex], words: [...new Set([...groups[existingIndex].words, ...input.words])] };
         else {
-          if (input.words.length < 2) throw new TypeError('synonym groups require at least two distinct non-empty words');
+          if (input.words.length < 2) throw moduleActionInputError('synonym groups require at least two distinct non-empty words');
           groups.push({ words: input.words, ...(input.context ? { context: input.context } : {}) });
         }
         const content = YAML.stringify({ ...current, groups });
@@ -461,12 +441,12 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         return { ok: true, snapshot: context.reader.snapshot, data: { groups, proposal } } as ActionResult;
       },
     ),
-    action(
+    defineModuleAction(
       'nlp.ignoreCandidates',
       'propose',
       {
         parse: value => {
-          const input = record(value, 'input');
+          const input = parseRecord(value, 'input');
           if (
             !Array.isArray(input.terms) ||
             input.terms.length === 0 ||
@@ -498,7 +478,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         return { ok: true, snapshot: context.reader.snapshot, data: { ignored: [...ignored].sort(), proposal } } as ActionResult;
       },
     ),
-    action('nlp.features', 'read', { parse: emptyInput }, async (_value, context) => {
+    defineModuleAction('nlp.features', 'read', { parse: emptyInput }, async (_value, context) => {
       const { settings } = await readFeatureSettings(context);
       const features = featureRegistry.map(feature => ({
         ...feature,
@@ -506,13 +486,13 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       }));
       return { ok: true, snapshot: context.reader.snapshot, data: { features, settings } };
     }),
-    action(
+    defineModuleAction(
       'nlp.updateExternalConsent',
       'propose',
       {
         parse: value => {
-          const input = record(value, 'input');
-          const patch = record(input.externalEnabled, 'externalEnabled');
+          const input = parseRecord(value, 'input');
+          const patch = parseRecord(input.externalEnabled, 'externalEnabled');
           if (
             Object.entries(patch).some(
               ([key, enabled]) => !externalFeatures.some(feature => feature.id === key) || typeof enabled !== 'boolean',

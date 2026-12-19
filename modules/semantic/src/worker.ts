@@ -4,6 +4,7 @@ import path from 'node:path';
 import { assertProjectPath, type JobRequest, type SnapshotId, snapshotKey } from '@codexia/contracts';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { installWorkerHandler } from '@codexia/module-runtime';
+import { parseRecord } from '@codexia/module-runtime/module-actions';
 import {
   EMBEDDING_DIMENSIONS,
   EMBEDDING_MODEL_ID,
@@ -100,12 +101,6 @@ function assertRequest(request: JobRequest, signal: AbortSignal): void {
     throw errorWithCode('unsupported_semantic_model', 'Unsupported semantic embedding model identity');
   }
   if (signal.aborted) throw errorWithCode('job_cancelled', 'Semantic worker request was cancelled');
-}
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw errorWithCode('invalid_semantic_input', `${label} must be an object`);
-  return value as Record<string, unknown>;
 }
 
 function stableKey(entityId: string, sentenceIndex: number): string {
@@ -272,7 +267,7 @@ async function saveStore(cacheFile: string, store: IndexStore): Promise<void> {
 }
 
 function validatePassage(value: unknown): SemanticPassage {
-  const item = record(value, 'passage');
+  const item = parseRecord(value, 'passage', 'invalid_semantic_input');
   if (
     typeof item.entityId !== 'string' ||
     !item.entityId ||
@@ -591,13 +586,13 @@ async function contradictionPairs(
   }> = [];
   for (const groupValue of input.groups) {
     if (signal.aborted) throw errorWithCode('job_cancelled', 'Contradiction candidate generation was cancelled');
-    const group = record(groupValue, 'mention group');
+    const group = parseRecord(groupValue, 'mention group', 'invalid_semantic_input');
     if (typeof group.entityId !== 'string' || !group.entityId || !Array.isArray(group.anchors))
       throw errorWithCode('invalid_contradiction_pair_request', 'Mention group is invalid');
     // The source collector writes each scene+sentence key into a Map; the last duplicate wins.
     const unique = new Map<string, { sceneId: string; sentenceIndex: number }>();
     for (const value of group.anchors) {
-      const anchor = record(value, 'mention anchor');
+      const anchor = parseRecord(value, 'mention anchor', 'invalid_semantic_input');
       if (typeof anchor.sceneId !== 'string' || !Number.isSafeInteger(anchor.sentenceIndex) || (anchor.sentenceIndex as number) < 0)
         continue;
       unique.set(`${anchor.sceneId}:${anchor.sentenceIndex}`, { sceneId: anchor.sceneId, sentenceIndex: anchor.sentenceIndex as number });
@@ -741,7 +736,7 @@ async function status(input: Record<string, unknown>, request: JobRequest): Prom
 
 installWorkerHandler<unknown, unknown>(async (request: JobRequest, signal) => {
   assertRequest(request, signal);
-  const input = record(request.input, 'worker input');
+  const input = parseRecord(request.input, 'worker input', 'invalid_semantic_input');
   try {
     if (request.task === 'semantic.index.begin') return await beginIndex(request, input);
     if (request.task === 'semantic.index.batch') return await indexBatch(input, signal);

@@ -469,6 +469,9 @@ importers:
       '@codexia/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@codexia/module-runtime':
+        specifier: workspace:*
+        version: link:../../packages/module-runtime
 
   modules/semantic:
     dependencies:
@@ -530,6 +533,9 @@ importers:
       '@codexia/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@codexia/module-runtime':
+        specifier: workspace:*
+        version: link:../../packages/module-runtime
       react:
         specifier: catalog:production
         version: 19.3.1

@@ -10,8 +10,8 @@ import {
   type ModuleManifest,
   type SnapshotReader,
   snapshotKey,
-  type ValueSchema,
 } from '@codexia/contracts';
+import { defineModuleAction, moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
 import { SnapshotIndexCache } from './index-cache.js';
 import { combineTerms, nativeTerms, searchableTerms } from './native-terms.js';
 import { type SearchMode, searchDocuments, searchTerms } from './search-ranking.js';
@@ -38,26 +38,6 @@ interface NlpTokenizerPort {
   ): Promise<{ tokens: Array<{ surface: string; pos?: string }> }>;
 }
 
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
-  return value as Record<string, unknown>;
-}
-
-const outputSchema: ValueSchema = {
-  parse(value) {
-    return record(value, 'action output');
-  },
-};
-
-function action(
-  id: string,
-  effect: ModuleAction['effect'],
-  parse: (value: unknown) => unknown,
-  invoke: ModuleAction['invoke'],
-): ModuleAction {
-  return { id, effect, inputSchema: { parse }, outputSchema, invoke };
-}
-
 function parseQuery(value: unknown): {
   query: string;
   mode: SearchMode;
@@ -66,7 +46,7 @@ function parseQuery(value: unknown): {
   useNlp: boolean;
   includeSemantic: boolean;
 } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.query !== 'string' || !input.query.trim() || input.query.length > MAX_QUERY_LENGTH) {
     throw new TypeError(`query must contain 1 to ${MAX_QUERY_LENGTH} characters`);
   }
@@ -93,18 +73,18 @@ function parseQuery(value: unknown): {
 }
 
 function parseResolve(value: unknown): { text: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.text !== 'string' || input.text.length > MAX_VISIBLE_TEXT)
     throw new TypeError(`text must be at most ${MAX_VISIBLE_TEXT} UTF-16 code units`);
   return { text: input.text };
 }
 
 function parseEmpty(value: unknown): Record<string, unknown> {
-  return record(value, 'input');
+  return parseRecord(value, 'input');
 }
 
 function parseTermProposal(value: unknown): { id?: string; canonical: string; aliases: string[]; targetPath: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (input.id !== undefined && (typeof input.id !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/u.test(input.id)))
     throw new TypeError('id is invalid');
   if (typeof input.canonical !== 'string' || !input.canonical.trim() || input.canonical.length > 256)
@@ -128,7 +108,7 @@ function parseTermProposal(value: unknown): { id?: string; canonical: string; al
 }
 
 function parseTermRemoval(value: unknown): { id: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.id !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/u.test(input.id)) throw new TypeError('id is invalid');
   return { id: input.id };
 }
@@ -194,7 +174,7 @@ export function createSearchActions(
   };
 
   return [
-    action('search.query', 'compute', parseQuery, async (raw, context) => {
+    defineModuleAction('search.query', 'compute', parseQuery, async (raw, context) => {
       const input = raw as ReturnType<typeof parseQuery>;
       const index = await indexes.get(context.reader, context.signal);
       const warnings: string[] = [];
@@ -249,7 +229,7 @@ export function createSearchActions(
         },
       } as ActionResult;
     }),
-    action('search.terms.list', 'read', parseEmpty, async (_raw, context) => {
+    defineModuleAction('search.terms.list', 'read', parseEmpty, async (_raw, context) => {
       let registry: TermRegistry;
       let warning: string | undefined;
       try {
@@ -281,7 +261,7 @@ export function createSearchActions(
         },
       } as ActionResult;
     }),
-    action('search.terms.resolve', 'read', parseResolve, async (raw, context) => {
+    defineModuleAction('search.terms.resolve', 'read', parseResolve, async (raw, context) => {
       const input = raw as ReturnType<typeof parseResolve>;
       let registry: TermRegistry;
       let warning: string | undefined;
@@ -304,13 +284,13 @@ export function createSearchActions(
       const resolved = resolveTermSpans(input.text, terms, paths);
       return { ok: true, snapshot: context.reader.snapshot, data: { ...resolved, ...(warning ? { warning } : {}) } } as ActionResult;
     }),
-    action('search.terms.propose', 'propose', parseTermProposal, async (raw, context) => {
+    defineModuleAction('search.terms.propose', 'propose', parseTermProposal, async (raw, context) => {
       const input = raw as ReturnType<typeof parseTermProposal>;
       const paths = await indexes.documentPaths(context.reader, context.signal);
       if (!paths.has(input.targetPath))
         throw Object.assign(new Error('Term target is not an available document in this snapshot'), { code: 'term_target_unavailable' });
       const { registry, revision } = await readRegistry(context.reader);
-      if (input.id?.startsWith('knowledge-')) throw new TypeError('Knowledge aliases are managed in the Knowledge inspector');
+      if (input.id?.startsWith('knowledge-')) throw moduleActionInputError('Knowledge aliases are managed in the Knowledge inspector');
       const id =
         input.id ??
         registry.terms.find(term => normalizeTerm(term.canonical) === normalizeTerm(input.canonical))?.id ??
@@ -353,11 +333,11 @@ export function createSearchActions(
       registries.delete(snapshotKey(context.reader.snapshot));
       return { ok: true, snapshot: context.reader.snapshot, data: { term: nextTerm, proposal } } as ActionResult;
     }),
-    action(
+    defineModuleAction(
       'search.terms.linkKnowledge',
       'propose',
       value => {
-        const input = record(value, 'Knowledge terminology reference');
+        const input = parseRecord(value, 'Knowledge terminology reference');
         if (typeof input.knowledgeId !== 'string' || typeof input.targetPath !== 'string')
           throw new TypeError('Knowledge ID and target path required');
         assertProjectPath(input.targetPath);
@@ -379,11 +359,11 @@ export function createSearchActions(
         const { registry, revision } = await readRegistry(context.reader);
         const native = await nativeTerms(context.reader, registry);
         if (!native.revision || native.nodeTruncated || !native.terms.some(term => term.knowledgeId === input.knowledgeId))
-          throw new TypeError('Confirmed Knowledge unavailable');
+          throw moduleActionInputError('Confirmed Knowledge unavailable');
         if (!(await indexes.documentPaths(context.reader, context.signal)).has(input.targetPath))
-          throw new TypeError('Target document unavailable');
+          throw moduleActionInputError('Target document unavailable');
         const target = await context.reader.read(input.targetPath);
-        if (!target) throw new TypeError('Target document unavailable');
+        if (!target) throw moduleActionInputError('Target document unavailable');
         const next = parseTermRegistry({
           ...registry,
           knowledgeReferences: [...(registry.knowledgeReferences ?? []).filter(ref => ref.knowledgeId !== input.knowledgeId), input],
@@ -407,7 +387,7 @@ export function createSearchActions(
         return { ok: true, snapshot: context.reader.snapshot, data: { reference: input, proposal } } as ActionResult;
       },
     ),
-    action('search.terms.remove', 'propose', parseTermRemoval, async (raw, context) => {
+    defineModuleAction('search.terms.remove', 'propose', parseTermRemoval, async (raw, context) => {
       const input = raw as ReturnType<typeof parseTermRemoval>;
       const { registry, revision } = await readRegistry(context.reader);
       const existing = registry.terms.find(term => term.id === input.id);

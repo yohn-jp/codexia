@@ -15,7 +15,6 @@ import {
   type ModuleManifest,
   type SnapshotId,
   snapshotKey,
-  type ValueSchema,
 } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
@@ -29,6 +28,7 @@ import {
   parseSynonymGroups,
   readCanonicalSnapshotEntities,
 } from '@codexia/module-nlp';
+import { defineModuleAction, moduleActionInputError, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import {
   addSynonymDiagnosticIssues,
@@ -94,12 +94,8 @@ const NATIVE_SCENE_BODY_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}
 const MAX_WORKER_TIME_MS = 120_000;
 
 type RecordValue = Record<string, unknown>;
-function record(value: unknown, label: string): RecordValue {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
-  return value as RecordValue;
-}
 function parseInspectionScope(value: unknown): { scope?: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (input.scope !== undefined && typeof input.scope !== 'string') throw new TypeError('scope must be a string when provided');
   return typeof input.scope === 'string' ? { scope: input.scope } : {};
 }
@@ -108,11 +104,11 @@ function parseDeclaredVoice(value: unknown): {
   speakerDefinitions: Record<string, RecordValue>;
   sceneMetadata?: RecordValue;
 } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (!Array.isArray(input.attributions) || input.attributions.length > MAX_VOICE_ATTRIBUTIONS)
     throw new TypeError(`attributions must contain at most ${MAX_VOICE_ATTRIBUTIONS} utterances`);
   const attributions = input.attributions.map((value, index): DeclaredVoiceAttribution => {
-    const attribution = record(value, `attribution ${index + 1}`);
+    const attribution = parseRecord(value, `attribution ${index + 1}`);
     if (
       !(
         attribution.speakerEntityId === null ||
@@ -140,19 +136,11 @@ function parseDeclaredVoice(value: unknown): {
   if (entries.length > MAX_DIALOGUES) throw new TypeError('speakerDefinitions must contain at most 500 entries');
   for (const [id, definition] of entries) {
     if (!id || id.length > 256) throw new TypeError('speakerDefinitions contain an invalid entity ID');
-    speakerDefinitions[id] = record(definition, `speakerDefinitions.${id}`);
+    speakerDefinitions[id] = parseRecord(definition, `speakerDefinitions.${id}`);
   }
-  const sceneMetadata = input.sceneMetadata === undefined ? undefined : record(input.sceneMetadata, 'sceneMetadata');
+  const sceneMetadata = input.sceneMetadata === undefined ? undefined : parseRecord(input.sceneMetadata, 'sceneMetadata');
   return { attributions, speakerDefinitions, ...(sceneMetadata ? { sceneMetadata } : {}) };
 }
-function parseObjectOutput(value: unknown): unknown {
-  return record(value, 'output');
-}
-const outputSchema: ValueSchema = { parse: parseObjectOutput };
-function action(id: string, effect: ModuleAction['effect'], inputSchema: ValueSchema, invoke: ModuleAction['invoke']): ModuleAction {
-  return { id, effect, inputSchema, outputSchema, invoke };
-}
-
 function parseAnalyze(value: unknown): {
   text: string;
   sceneId?: string;
@@ -160,7 +148,7 @@ function parseAnalyze(value: unknown): {
   intendedTone?: string;
   goalConflictText?: string;
 } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH)
     throw new TypeError('text must be a string of at most 500000 characters');
   if (input.sceneId !== undefined && (typeof input.sceneId !== 'string' || input.sceneId.length > 256))
@@ -182,14 +170,14 @@ function parseAnalyze(value: unknown): {
 }
 
 function parseLint(value: unknown): { text: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH)
     throw new TypeError('text must be a string of at most 500000 characters');
   return { text: input.text };
 }
 
 function parseFix(value: unknown): { path: string; baseRevision?: string; operationId?: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.path !== 'string') throw new TypeError('path must be a manuscript path');
   assertProjectPath(input.path);
   if (!((input.path.startsWith(LINT_PATH_PREFIX) && input.path.endsWith('.md')) || NATIVE_SCENE_BODY_PATH.test(input.path))) {
@@ -206,7 +194,7 @@ function parseFix(value: unknown): { path: string; baseRevision?: string; operat
   };
 }
 function parseFormatManuscript(value: unknown): { sceneId: string; registerProposal: boolean } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256)
     throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
   if (input.registerProposal !== undefined && typeof input.registerProposal !== 'boolean')
@@ -214,7 +202,7 @@ function parseFormatManuscript(value: unknown): { sceneId: string; registerPropo
   return { sceneId: input.sceneId, registerProposal: input.registerProposal !== false };
 }
 function parseSceneDiagnostics(value: unknown): { sceneId: string; text?: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256)
     throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
   if (input.text !== undefined && (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH))
@@ -223,8 +211,8 @@ function parseSceneDiagnostics(value: unknown): { sceneId: string; text?: string
 }
 
 function parseVoice(value: unknown): { dialoguesByCharacter: Record<string, string[]> } {
-  const input = record(value, 'input');
-  const raw = record(input.dialoguesByCharacter, 'dialoguesByCharacter');
+  const input = parseRecord(value, 'input');
+  const raw = parseRecord(input.dialoguesByCharacter, 'dialoguesByCharacter');
   const dialoguesByCharacter: Record<string, string[]> = {};
   let total = 0;
   let characters = 0;
@@ -246,14 +234,14 @@ function parseVoice(value: unknown): { dialoguesByCharacter: Record<string, stri
 }
 
 function parseVoiceDeviations(value: unknown): { attributions: Array<Omit<StyleAttribution, 'tokens'>>; fingerprints: StyleFingerprint[] } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (!Array.isArray(input.attributions) || input.attributions.length > MAX_VOICE_ATTRIBUTIONS)
     throw new TypeError(`attributions must contain at most ${MAX_VOICE_ATTRIBUTIONS} utterances`);
   if (!Array.isArray(input.fingerprints) || input.fingerprints.length > MAX_DIALOGUES)
     throw new TypeError('fingerprints must be an array of at most 500 profiles');
   let characters = 0;
   const attributions = input.attributions.map((value, index) => {
-    const attribution = record(value, `attribution ${index + 1}`);
+    const attribution = parseRecord(value, `attribution ${index + 1}`);
     if (
       !(
         attribution.speakerEntityId === null ||
@@ -278,9 +266,9 @@ function parseVoiceDeviations(value: unknown): { attributions: Array<Omit<StyleA
   if (characters > MAX_VOICE_CORPUS_CHARACTERS) throw new TypeError(`attributions exceed ${MAX_VOICE_CORPUS_CHARACTERS} characters`);
 
   const fingerprints = input.fingerprints.map((value, index): StyleFingerprint => {
-    const fingerprint = record(value, `fingerprint ${index + 1}`);
+    const fingerprint = parseRecord(value, `fingerprint ${index + 1}`);
     const distribution = (value: unknown, label: string): Record<string, number> => {
-      const raw = record(value, label);
+      const raw = parseRecord(value, label);
       if (
         Object.keys(raw).length > 2_000 ||
         Object.values(raw).some(item => typeof item !== 'number' || !Number.isFinite(item) || item < 0)
@@ -326,14 +314,14 @@ function parseStylometricDeviations(value: unknown): {
   attributions: Array<Omit<StyleAttribution, 'tokens'>>;
   profiles: StylometricProfile[];
 } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (!Array.isArray(input.attributions) || input.attributions.length > MAX_VOICE_ATTRIBUTIONS)
     throw new TypeError(`attributions must contain at most ${MAX_VOICE_ATTRIBUTIONS} utterances`);
   if (!Array.isArray(input.profiles) || input.profiles.length > MAX_DIALOGUES)
     throw new TypeError('profiles must be an array of at most 500 records');
   let characters = 0;
   const attributions = input.attributions.map((value, index) => {
-    const attribution = record(value, `attribution ${index + 1}`);
+    const attribution = parseRecord(value, `attribution ${index + 1}`);
     if (
       !(
         attribution.speakerEntityId === null ||
@@ -359,14 +347,14 @@ function parseStylometricDeviations(value: unknown): {
 
   const metricKeys: Array<keyof StylometricMetrics> = ['typeTokenRatio', 'morphemeCount', 'commaFrequency', 'adjectiveRatio', 'verbRatio'];
   const parseMetrics = (value: unknown, label: string): StylometricMetrics => {
-    const metrics = record(value, label);
+    const metrics = parseRecord(value, label);
     for (const key of metricKeys)
       if (typeof metrics[key] !== 'number' || !Number.isFinite(metrics[key]) || (metrics[key] as number) < 0)
         throw new TypeError(`${label}.${key} must be a finite non-negative number`);
     return Object.fromEntries(metricKeys.map(key => [key, metrics[key]])) as unknown as StylometricMetrics;
   };
   const profiles = input.profiles.map((value, index): StylometricProfile => {
-    const profile = record(value, `profile ${index + 1}`);
+    const profile = parseRecord(value, `profile ${index + 1}`);
     if (
       typeof profile.entityId !== 'string' ||
       !profile.entityId ||
@@ -386,26 +374,12 @@ function parseStylometricDeviations(value: unknown): {
 }
 
 function parsePlotSemantics(value: unknown): { sceneId: string; text?: string } {
-  const input = record(value, 'input');
+  const input = parseRecord(value, 'input');
   if (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256)
     throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
   if (input.text !== undefined && (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH))
     throw new TypeError(`text must be a string of at most ${MAX_TEXT_LENGTH} characters`);
   return { sceneId: input.sceneId, ...(typeof input.text === 'string' ? { text: input.text } : {}) };
-}
-
-async function withTokenizer<T>(
-  moduleContext: ModuleContext,
-  signal: AbortSignal,
-  fn: (tokenizer: NlpTokenizerCapability) => Promise<T>,
-): Promise<T> {
-  if (signal.aborted) throw Object.assign(new Error('Diagnostics action was cancelled'), { code: 'job_cancelled' });
-  const lease = await moduleContext.acquireCapability<NlpTokenizerCapability>(NLP_TOKENIZER_CAPABILITY);
-  try {
-    return await fn(lease.value);
-  } finally {
-    await lease.release();
-  }
 }
 
 function makeRequest<T>(
@@ -437,7 +411,7 @@ async function runDiagnosticsWorker<T>(
 ): Promise<T> {
   const encoded = JSON.stringify(input);
   if (encoded === undefined || Buffer.byteLength(encoded, 'utf8') > MAX_JOB_INPUT_BYTES)
-    throw new TypeError(`Diagnostics worker input exceeds ${MAX_JOB_INPUT_BYTES} UTF-8 bytes`);
+    throw moduleActionInputError(`Diagnostics worker input exceeds ${MAX_JOB_INPUT_BYTES} UTF-8 bytes`);
   const worker: WorkerService = await moduleContext.createWorkerService();
   try {
     const request = makeRequest(context, task, input, DIAGNOSTICS_ENGINE_ID, DIAGNOSTICS_ENGINE_VERSION, DIAGNOSTICS_MODULE_VERSION);
@@ -723,7 +697,7 @@ function operation(context: ModuleActionContext, path: string, revision: string,
 
 async function analyzeAction(value: unknown, context: ModuleActionContext, moduleContext: ModuleContext): Promise<ActionResult> {
   const input = value as ReturnType<typeof parseAnalyze>;
-  return withTokenizer(moduleContext, context.signal, async tokenizer => {
+  return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
     const entities = await readSnapshotAnalysisEntities(context);
     const morphology: MorphologyAnalysis = await tokenizer.analyze(input.text, context.reader.snapshot, context.signal);
     const scene = input.sceneId ? entities.find(entity => entity.id === input.sceneId && entity.kind === 'scene') : undefined;
@@ -774,7 +748,7 @@ async function analyzeAction(value: unknown, context: ModuleActionContext, modul
             synonymData === undefined
               ? []
               : parseSynonymGroups(
-                  record(synonymData, NLP_SYNONYM_DICTIONARY_PATH),
+                  parseRecord(synonymData, NLP_SYNONYM_DICTIONARY_PATH),
                   `${NLP_SYNONYM_DICTIONARY_PATH}.groups must be an array`,
                 ),
         },
@@ -835,7 +809,7 @@ async function checkPlotSemanticsAction(value: unknown, context: ModuleActionCon
     text = splitManuscriptMarkdown(file.content).body.trim();
   }
   const bodyText: string = text;
-  return withTokenizer(moduleContext, context.signal, async tokenizer => {
+  return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
     const [goal, body, plotLexicon] = await Promise.all([
       tokenizer.analyze(goalConflictText, context.reader.snapshot, context.signal),
       tokenizer.analyze(bodyText, context.reader.snapshot, context.signal),
@@ -865,7 +839,7 @@ async function checkPlotSemanticsAction(value: unknown, context: ModuleActionCon
 function makeActions(moduleContext: ModuleContext): ModuleAction[] {
   const analyzeInput = { parse: parseAnalyze };
   return [
-    action('diagnostics.checkConsistency', 'read', { parse: parseInspectionScope }, async (value, context) => {
+    defineModuleAction('diagnostics.checkConsistency', 'read', { parse: parseInspectionScope }, async (value, context) => {
       const { scope } = value as ReturnType<typeof parseInspectionScope>;
       const issues = await checkProjectConsistency(context.reader, context.signal, scope);
       return {
@@ -874,26 +848,26 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         data: { ok: issues.every(issue => issue.severity !== 'error'), scope: scope?.trim() || null, issues },
       };
     }),
-    action('diagnostics.checkContinuity', 'read', { parse: parseInspectionScope }, async (value, context) => {
+    defineModuleAction('diagnostics.checkContinuity', 'read', { parse: parseInspectionScope }, async (value, context) => {
       const { scope } = value as ReturnType<typeof parseInspectionScope>;
       const warnings = await checkProjectContinuity(context.reader, context.signal, scope);
       return { ok: true, snapshot: context.reader.snapshot, data: { scope: scope?.trim() || null, warnings } };
     }),
-    action('diagnostics.voiceConsistency', 'read', { parse: parseDeclaredVoice }, async (value, context) => {
+    defineModuleAction('diagnostics.voiceConsistency', 'read', { parse: parseDeclaredVoice }, async (value, context) => {
       if (context.signal.aborted) throw Object.assign(new Error('Voice consistency check was cancelled'), { code: 'job_cancelled' });
       const input = value as ReturnType<typeof parseDeclaredVoice>;
       const warnings = checkDeclaredVoiceConsistency(input.attributions, input.speakerDefinitions, input.sceneMetadata);
       return { ok: true, snapshot: context.reader.snapshot, data: { warnings } };
     }),
-    action('diagnostics.analyze', 'compute', analyzeInput, (value, context) => analyzeAction(value, context, moduleContext)),
-    action('diagnostics.scene', 'compute', { parse: parseSceneDiagnostics }, async (value, context) => {
+    defineModuleAction('diagnostics.analyze', 'compute', analyzeInput, (value, context) => analyzeAction(value, context, moduleContext)),
+    defineModuleAction('diagnostics.scene', 'compute', { parse: parseSceneDiagnostics }, async (value, context) => {
       const result = await composeSceneDiagnostics(value as ReturnType<typeof parseSceneDiagnostics>, context);
       return { ok: true, snapshot: context.reader.snapshot, data: result };
     }),
-    action('diagnostics.checkPlotSemantics', 'compute', { parse: parsePlotSemantics }, (value, context) =>
+    defineModuleAction('diagnostics.checkPlotSemantics', 'compute', { parse: parsePlotSemantics }, (value, context) =>
       checkPlotSemanticsAction(value, context, moduleContext),
     ),
-    action('diagnostics.lint', 'compute', { parse: parseLint }, async (value, context) => {
+    defineModuleAction('diagnostics.lint', 'compute', { parse: parseLint }, async (value, context) => {
       const { text } = value as ReturnType<typeof parseLint>;
       const config = await loadLintRulesConfig(context.reader);
       const { warnings, transformed } = await runDiagnosticsWorker<{ warnings: LintWarning[]; transformed: string }>(
@@ -904,7 +878,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       );
       return { ok: true, snapshot: context.reader.snapshot, data: { warnings, fixed: transformed !== text, body: transformed } };
     }),
-    action('diagnostics.proposeLintFix', 'propose', { parse: parseFix }, async (value, context) => {
+    defineModuleAction('diagnostics.proposeLintFix', 'propose', { parse: parseFix }, async (value, context) => {
       const { path, baseRevision, operationId } = value as ReturnType<typeof parseFix>;
       const file = await context.reader.read(path);
       if (!file) throw Object.assign(new Error(`Manuscript not found: ${path}`), { code: 'not_found' });
@@ -926,7 +900,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       if (!linkedScene) {
         throw Object.assign(new Error('Lint-fix path is not the manuscript body of a canonical scene'), { code: 'invalid_path' });
       }
-      if (file.content.length > MAX_TEXT_LENGTH + 100_000) throw new TypeError('Manuscript exceeds the lint size limit');
+      if (file.content.length > MAX_TEXT_LENGTH + 100_000) throw moduleActionInputError('Manuscript exceeds the lint size limit');
       const config = await loadLintRulesConfig(context.reader);
       const { prefix, body } = splitManuscriptMarkdown(file.content);
       const { warnings, transformed } = await runDiagnosticsWorker<{ warnings: LintWarning[]; transformed: string }>(
@@ -957,7 +931,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         data: { path, warnings, fixed: true, body: transformed, operationId: proposedOperationId, baseRevision: file.revision, proposal },
       };
     }),
-    action('diagnostics.formatManuscript', 'propose', { parse: parseFormatManuscript }, async (value, context) => {
+    defineModuleAction('diagnostics.formatManuscript', 'propose', { parse: parseFormatManuscript }, async (value, context) => {
       const { sceneId, registerProposal } = value as ReturnType<typeof parseFormatManuscript>;
       if (context.signal.aborted) throw Object.assign(new Error('Manuscript formatting was cancelled'), { code: 'job_cancelled' });
       const entities = await readSnapshotAnalysisEntities(context);
@@ -1035,9 +1009,9 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         },
       } as ActionResult;
     }),
-    action('diagnostics.voiceProfiles', 'compute', { parse: parseVoice }, async (value, context) => {
+    defineModuleAction('diagnostics.voiceProfiles', 'compute', { parse: parseVoice }, async (value, context) => {
       const { dialoguesByCharacter } = value as ReturnType<typeof parseVoice>;
-      return withTokenizer(moduleContext, context.signal, async tokenizer => {
+      return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
         const tokenized: VoiceWorkerInput['dialoguesByCharacter'] = {};
         for (const [entityId, dialogues] of Object.entries(dialoguesByCharacter)) {
           tokenized[entityId] = [];
@@ -1065,9 +1039,9 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         };
       });
     }),
-    action('diagnostics.voiceDeviations', 'compute', { parse: parseVoiceDeviations }, async (value, context) => {
+    defineModuleAction('diagnostics.voiceDeviations', 'compute', { parse: parseVoiceDeviations }, async (value, context) => {
       const input = value as ReturnType<typeof parseVoiceDeviations>;
-      return withTokenizer(moduleContext, context.signal, async tokenizer => {
+      return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
         const attributions: StyleAttribution[] = [];
         for (const attribution of input.attributions) {
           const morphology = await tokenizer.analyze(removeDialogueBrackets(attribution.text), context.reader.snapshot, context.signal);
@@ -1093,9 +1067,9 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         };
       });
     }),
-    action('diagnostics.stylometricDeviations', 'compute', { parse: parseStylometricDeviations }, async (value, context) => {
+    defineModuleAction('diagnostics.stylometricDeviations', 'compute', { parse: parseStylometricDeviations }, async (value, context) => {
       const input = value as ReturnType<typeof parseStylometricDeviations>;
-      return withTokenizer(moduleContext, context.signal, async tokenizer => {
+      return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
         const attributions: StyleAttribution[] = [];
         for (const attribution of input.attributions) {
           const morphology = await tokenizer.analyze(removeDialogueBrackets(attribution.text), context.reader.snapshot, context.signal);
