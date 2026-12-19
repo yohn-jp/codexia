@@ -384,9 +384,11 @@ export function ConsoleEntry() {
                 </nav>
               </>
             ) : route === 'security' ? (
-              <IdentityManagementPanel placement="console" />
+              <div className={styles.pageBody}>
+                <IdentityManagementPanel placement="console" />
+              </div>
             ) : route === 'identity' ? (
-              <div className="identity-management">
+              <div className={`identity-management ${styles.pageBody}`}>
                 {methodsFailed ? (
                   <>
                     <p role="alert">外部IDプロバイダーの設定を確認できませんでした。</p>
