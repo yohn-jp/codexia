@@ -108,6 +108,9 @@ export function createFixtureProcess(environment) {
       kill: terminate,
       async wait() {
         const result = await settled;
+        // TEMPORARY diagnostic: name the failing fixture command and its stderr.
+        if (!allowFailure && file === 'sudo' && (result.code !== 0 || result.signal))
+          process.stderr.write(`DIAG ${file} ${JSON.stringify(args).slice(0, 400)}\n${result.stderr.slice(-1200)}\n`);
         return allowFailure ? result : must(result, file);
       },
     };
