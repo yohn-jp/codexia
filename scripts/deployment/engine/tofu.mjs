@@ -346,6 +346,22 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
 }
 
 /**
+ * Secret-free class of a failed `tofu import`, from a fixed set. Only the class is ever reported: the raw stderr can carry
+ * identifiers and provider/backend detail and is never kept. Order matters: the first matching class wins.
+ */
+export function classifyImportFailure(stderr) {
+  const text = String(stderr ?? '');
+  const classes = [
+    ['PERMISSION_DENIED', /\b(401|403)\b|unauthori[sz]ed|forbidden|authentication error|invalid api token|permission/iu],
+    ['RESOURCE_NOT_FOUND', /cannot import non-existent|not found|\b404\b|does not exist in the account/iu],
+    ['CONFIGURATION_EVALUATION', /invalid index|invalid for_each|unsupported attribute|reference to undeclared|resource precondition failed|error: invalid /iu],
+    ['STATE_BACKEND', /error acquiring the state lock|failed to (?:save|persist|get|load) state|backend|postgres|pq:|encryption|decrypt/iu],
+    ['PROVIDER', /plugin|provider|rpc error|schema/iu],
+  ];
+  return classes.find(([, pattern]) => pattern.test(text))?.[0] ?? 'UNCLASSIFIED';
+}
+
+/**
  * Adopt observed real resources into the State with OpenTofu's own `import` (never a create). One transaction under
  * the caller's host lock: credentials and State checks → init → readable State → every import is for an address whose
  * existence and id were observed and whose import ID carries that exact id → `tofu import` → the State must now match
@@ -397,7 +413,9 @@ export async function importObservedResources(lock, config, { variables = {}, ap
     }
     for (const { address, importId } of pending) {
       const imported = await run(['import', '-input=false', ...vars, address, importId]);
-      if (imported.code !== 0) throw new Error(`OpenTofu import of ${address} failed; observe before any retry`);
+      if (imported.code !== 0) {
+        throw new Error(`OpenTofu import of ${address} failed (${classifyImportFailure(imported.stderr)}); observe before any retry`);
+      }
     }
     assertStateBoundToObservation({ state: pending.length === 0 ? before : await read(), observation });
     return { status: pending.length === 0 ? 'NOOP' : 'IMPORTED', imported: pending.map(item => item.address) };

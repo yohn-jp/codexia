@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { withHostLock } from './lock.mjs';
-import { importObservedResources } from './tofu.mjs';
+import { classifyImportFailure, importObservedResources } from './tofu.mjs';
 
 // A real child process under the real host lock: a stand-in `tofu` keeps its "State" in the working directory so the
 // import transaction's own checks (State readable, id-bound imports, State matching the observation) are exercised.
@@ -20,6 +20,7 @@ if (args[0] === 'state' && args[1] === 'pull') {
   const state = read(); console.log(state.resources.length ? JSON.stringify(state) : ''); process.exit(0);
 }
 if (args[0] === 'import') {
+  if (fs.existsSync(process.cwd() + '/import-fails')) { console.error('Error: Invalid index on tunnel.tf for ' + process.env.CLOUDFLARE_API_TOKEN); process.exit(1); }
   fs.appendFileSync(process.cwd() + '/calls.log', args.join(' ') + '\\n');
   const [address, id] = args.slice(-2);
   const match = /^(\\w+)\\.(\\w+)(?:\\["(.*)"\\])?$/.exec(address);
@@ -200,4 +201,37 @@ test2('the approval shows the concrete redacted before/after of each change, nev
   assert2.match(text, /name: "old" -> "new"/u);
   assert2.match(text, /id: null -> \(適用後に決定\)/u);
   assert2.doesNotMatch(text, /S3CRET|N3WSECRET|a\.noop|ttl/u);
+});
+
+test('a failed import reports only a secret-free class, never the OpenTofu stderr', async () => {
+  const w = workspace();
+  try {
+    fs.writeFileSync(path.join(w.work, 'import-fails'), '');
+    await assert.rejects(
+      withHostLock(w.work, lock =>
+        importObservedResources(lock, w.config, { approvedTarget, observation, imports, confirm: async () => true }),
+      ),
+      error => {
+        assert.match(error.message, /import of \S+ failed \(CONFIGURATION_EVALUATION\); observe before any retry/u);
+        assert.ok(!error.message.includes('tunnel.tf') && !error.message.includes(w.config.token), 'no stderr text in the error');
+        return true;
+      },
+    );
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('import failures fall into a fixed set of classes', () => {
+  for (const [stderr, expected] of [
+    ['Error: ... 403 Authentication error', 'PERMISSION_DENIED'],
+    ['Error: Cannot import non-existent remote object', 'RESOURCE_NOT_FOUND'],
+    ['Error: Invalid index', 'CONFIGURATION_EVALUATION'],
+    ['Error: Error acquiring the state lock', 'STATE_BACKEND'],
+    ['Error: Failed to load plugin schemas', 'PROVIDER'],
+    ['something else', 'UNCLASSIFIED'],
+    [undefined, 'UNCLASSIFIED'],
+  ]) {
+    assert.equal(classifyImportFailure(stderr), expected, String(stderr));
+  }
 });
