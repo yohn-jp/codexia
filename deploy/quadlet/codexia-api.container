@@ -45,6 +45,9 @@ HealthRetries=3
 # A successful systemctl start now proves the real API healthcheck passed.
 Notify=healthy
 Volume=/var/lib/codexia-origin:/run/codexia:rw
+# The origin directory's default ACL names the proxy and readiness accounts. The kernel intersects its mask with the
+# socket's creation mode, so the default umask 022 would leave them unable to connect to the API socket.
+PodmanArgs=--umask=0007
 
 [Service]
 Restart=on-failure

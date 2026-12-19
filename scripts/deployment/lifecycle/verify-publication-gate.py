@@ -31,7 +31,7 @@ with socket.socket(socket.AF_UNIX) as client:
 
 assert gate("status") == "closed"
 assert not os.path.lexists(gate_address)
-# The API binds with this mask so the origin directory's default ACL stays effective.
+# The API container runs with this umask (PodmanArgs=--umask=0007) so the origin directory's default ACL stays effective.
 os.umask(0o007)
 with socket.socket(socket.AF_UNIX) as listener:
     listener.bind(origin)

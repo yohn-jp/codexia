@@ -9,6 +9,9 @@ ContainerName=codexia-api
 Network=codexia.network
 Network=codexia-data.network
 Volume=/var/lib/codexia-origin:/run/codexia:rw
+# The origin directory's default ACL names the proxy and readiness accounts. The kernel intersects its mask with the
+# socket's creation mode, so the default umask 022 would leave them unable to connect to the API socket.
+PodmanArgs=--umask=0007
 Secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL
 Secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET
 Secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET
