@@ -117,8 +117,16 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
       timeoutMs: 35_000,
       allowFailure: true,
     });
-    if (gateRun.code !== 0)
-      process.stderr.write(`DIAG gate exit=${gateRun.code} signal=${gateRun.signal}\nstdout:${gateRun.stdout}\nstderr:${gateRun.stderr}\n`);
+    if (gateRun.code !== 0) {
+      process.stderr.write(`DIAG gate exit=${gateRun.code}\nstderr:${gateRun.stderr}\n`);
+      for (const [file, args] of [
+        ['journalctl', ['-u', appGate, '-u', appSocket, '-n', '60', '--no-pager']],
+        ['getfacl', ['-p', '/var/lib/codexia-origin']],
+        ['systemctl', ['show', '-p', 'User,Group,SupplementaryGroups,DynamicUser,ActiveState,Result', appGate]],
+      ])
+        process.stderr.write(`DIAG ${file}\n${(await sudo([file, ...args], { allowFailure: true })).stdout}\n`);
+    }
+    process.stderr.write(`DIAG gate exit=${gateRun.code} signal=${gateRun.signal}\nstdout:${gateRun.stdout}\nstderr:${gateRun.stderr}\n`);
     must(gateRun, 'verify-publication-gate');
     await sudo(['systemctl', 'daemon-reload']);
     const masked = await sudo(['systemctl', 'start', appSocket], { allowFailure: true });
