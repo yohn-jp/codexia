@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { authClient } from './auth-client';
+import brandMark from './oauth-favicon.svg';
 import {
   type AuthMethodAvailability,
   continueOAuthLogin,
@@ -66,7 +67,7 @@ export function OAuthLoginPage() {
     <main className="pg-entry pg-desktop">
       <section className="pg-login" aria-labelledby={titleId}>
         <p className="brand">
-          <img className="brand-mark" src="/favicon.svg" alt="" width="28" height="28" />
+          <img className="brand-mark" src={brandMark} alt="" width="28" height="28" />
           Codexia
         </p>
         <h1 id={titleId}>Codexiaへサインイン</h1>
