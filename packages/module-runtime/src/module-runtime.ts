@@ -9,6 +9,7 @@ import {
   isModuleIdentifier,
   type JobOutcome,
   type JobRequest,
+  type LocalInference,
   type MachineError,
   MODULE_EFFECTS,
   type ModuleAction,
@@ -585,7 +586,7 @@ export class ModuleRuntime {
     return this.invokeModuleAction(id, actionId, input, host, host.signal, 0);
   }
 
-  async invokeHttp(moduleId: string, contributionId: string, request: Request, host: ActionHostContext): Promise<Response> {
+  async invokeHttp(moduleId: string, contributionId: string, request: Request, host: ActionHostContext, localInference?: LocalInference): Promise<Response> {
     if (moduleId === 'assistant' && host.caller === 'external-agent') {
       return httpFailure(403, 'external_agent_assistant_denied', 'External agents cannot invoke Assistant');
     }
@@ -643,7 +644,7 @@ export class ModuleRuntime {
         undefined,
         contribution.access === 'public',
       );
-      const response = await contribution.handle(request, context);
+      const response = await contribution.handle(request, context, localInference);
       if (signal.aborted) return httpFailure(499, 'request_cancelled', 'HTTP request was cancelled');
       if (!(response instanceof Response))
         return httpFailure(502, 'invalid_http_response', 'HTTP contribution returned an invalid response');
