@@ -202,7 +202,11 @@ const absentEdge = (origin, observation, now) => ({
 export const defaultSeams = Object.freeze({
   acquireBootstrapRelease,
   loadCfApproval,
-  prepareCfRuntime,
+  prepareCfRuntime: options =>
+    prepareCfRuntime({
+      ...options,
+      bundledDirectory: isPackagedBootstrap(repositoryRoot) ? path.join(supplyDirectory, 'cf-runtime') : undefined,
+    }),
   createCredentialStore,
   checkCredentialStorage,
   createTerminalApprover,
@@ -226,12 +230,20 @@ export async function environmentChecks(seam, options) {
   return [...(await seam.checkEnvironment(options)), seam.checkCredentialStorage()];
 }
 
+function isPackagedBootstrap(root) {
+  return (
+    root === '/usr/lib/codexia-bootstrap' ||
+    Boolean(fs.lstatSync(path.join(root, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY), { throwIfNoEntry: false })) ||
+    fs.existsSync(path.join(root, 'node/bin/node'))
+  );
+}
+
 /** Installed packages must use their own set. A source checkout may use an explicitly selected development release. */
 export function currentReleaseSource(values, root = repositoryRoot) {
   const packagedDirectory = path.join(root, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY);
   const directory = values['release-dir'];
   const tag = values['release-tag'];
-  if (fs.lstatSync(packagedDirectory, { throwIfNoEntry: false }) || fs.existsSync(path.join(root, 'node/bin/node'))) {
+  if (isPackagedBootstrap(root)) {
     if (directory !== undefined || tag !== undefined) {
       throw new NeedsAction(
         'RELEASE_SOURCE_INVALID',
