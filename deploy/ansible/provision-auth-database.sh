@@ -82,6 +82,16 @@ else
   fi
 fi
 
+require_clean_auth_database_target(){
+  if [[ "${CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR:-0}" == 1 ]]; then
+    # Only the private R4 database commands call this helper. The common engine holder was verified above.
+    [[ -n "${CODEXIA_HOST_LOCK_HOLDER_PID:-}" ]] || die 'Private Auth staging requires the common engine host lock'
+    "$HOME/.local/bin/codexia-require-clean-api-target" --private-auth-before-connector
+  else
+    "$HOME/.local/bin/codexia-require-clean-api-target"
+  fi
+}
+
 read_auth_password(){
   case "${CODEXIA_AUTH_PASSWORD_SOURCE:-stdin}" in
     stdin) IFS= read -r auth_password_b64 || die 'Auth password input is missing' ;;
@@ -189,7 +199,7 @@ application_schema(){
 verify_bootstrap_resume(){
   local expected_database="$1" fingerprint="$2" database intent
   local state_dir="$HOME/.local/state/codexia-deploy"
-  "$HOME/.local/bin/codexia-require-clean-api-target"
+  require_clean_auth_database_target
   intent="$state_dir/owner-setup.intent"
   [[ -f "$intent" && ! -L "$intent" && -O "$intent" && "$(stat -c %a -- "$intent")" == 600 &&
      "$(cat -- "$intent")" == "$repository:$repository_id:$owner_id:$expected_database:$image" ]] ||
@@ -212,7 +222,7 @@ SQL
 verify_empty_auth_resume(){
   local expected_database="$1" fingerprint="$2"
   local state_dir="$HOME/.local/state/codexia-deploy" intent database
-  "$HOME/.local/bin/codexia-require-clean-api-target"
+  require_clean_auth_database_target
   intent="$state_dir/owner-setup.intent"
   [[ -f "$intent" && ! -L "$intent" && -O "$intent" && "$(stat -c %a -- "$intent")" == 600 &&
      "$(cat -- "$intent")" == "$repository:$repository_id:$owner_id:$expected_database:$image" ]] ||
@@ -384,7 +394,7 @@ SELECT json_build_object(
 SQL
     ;;
   initialize-application)
-    "$HOME/.local/bin/codexia-require-clean-api-target"
+    require_clean_auth_database_target
     if [[ $# == 4 ]]; then
       state_dir="$HOME/.local/state/codexia-deploy"
       intent="$state_dir/owner-setup.intent"

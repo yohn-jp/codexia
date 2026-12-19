@@ -2,6 +2,496 @@
 - name: Identify approved initial-install owner setup staging
   ansible.builtin.set_fact:
     owner_setup_requested: "{{ (codexia_owner_setup_install_intent | default(false)) or (codexia_owner_setup_approved | default(false)) }}"
+    private_auth_precedes_connector: >-
+      {{ codexia_stage == 'bootstrap' and (codexia_connector_deferred | default(false)) is sameas true
+         and (codexia_managed_bootstrap_secrets | default(false)) is sameas true
+         and (codexia_owner_setup_install_intent | default(false)) is sameas true
+         and not (codexia_owner_setup_approved | default(false))
+         and (codexia_host_lock_holder_pid | default('') | string) is match('^[1-9][0-9]*
+
+- name: Pin protected bootstrap resumption to the selected Full image
+  when: codexia_expected_bootstrap_resume is defined
+  ansible.builtin.assert:
+    that:
+      - codexia_owner_setup_install_intent is sameas true
+      - not (codexia_owner_setup_approved | default(false))
+      - >-
+        (codexia_database_initialization_approved | default(false) is sameas true) or
+        (codexia_auth_continuation_approved | default(false) is sameas true)
+      - codexia_expected_bootstrap_resume is mapping
+      - codexia_expected_bootstrap_resume.image == codexia_auth_bootstrap_image
+      - codexia_expected_bootstrap_resume.clusterId is match('^[1-9][0-9]{0,19}$')
+      - codexia_expected_bootstrap_resume.databaseOid is match('^[1-9][0-9]{0,9}$')
+      - codexia_expected_bootstrap_resume.migrationFingerprint is match('^sha256:[a-f0-9]{64}$')
+      - codexia_expected_bootstrap_resume.checkpoint is not defined or codexia_expected_bootstrap_resume.checkpoint == 'empty-auth-schema'
+    fail_msg: Resuming an approved installation requires its exact database, image and application ledger.
+
+- name: Require explicit Better Auth runtime provisioning on the codexia service identity
+  ansible.builtin.assert:
+    that:
+      - codexia_auth_runtime_approved | default(false) | bool
+      - not ansible_check_mode
+      - codexia_service_user is string and codexia_service_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - codexia_service_uid is integer and codexia_service_uid > 0
+      - codexia_service_home == '/home/' + codexia_service_user
+      - codexia_managed_bootstrap_secrets | default(false) or codexia_auth_database_url_file is string and codexia_auth_database_url_file is match('^/[^\r\n]+$')
+      - codexia_managed_bootstrap_secrets | default(false) or codexia_auth_secret_file is string and codexia_auth_secret_file is match('^/[^\r\n]+$')
+      - codexia_managed_bootstrap_secrets | default(false) or codexia_oauth_introspection_client_secret_file is string and codexia_oauth_introspection_client_secret_file is match('^/[^\r\n]+$')
+      - >-
+        ((codexia_oidc_issuer is defined and codexia_oidc_client_id is defined and codexia_oidc_client_secret_file is defined) or
+         (codexia_oidc_issuer is not defined and codexia_oidc_client_id is not defined and codexia_oidc_client_secret_file is not defined))
+      - codexia_public_origin is string and codexia_public_origin is match('^https://[a-zA-Z0-9.-]+(:[0-9]+)?$')
+      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer is string and codexia_oidc_issuer is match('^[!-~]+$'))
+      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('scheme')) == 'https'
+      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('hostname')) is string
+      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('hostname') | length) > 0
+      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('username')) is none
+      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('password')) is none
+      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('query')) == ''
+      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('fragment')) == ''
+      - codexia_oidc_issuer is not defined or codexia_oidc_issuer != codexia_public_origin + '/api/auth'
+      - codexia_oidc_client_id is not defined or (codexia_oidc_client_id is string and codexia_oidc_client_id is match('^[a-zA-Z0-9._:/|+-]+$'))
+      - codexia_oauth_introspection_client_id is string and codexia_oauth_introspection_client_id is match('^[a-zA-Z0-9._:/|+-]+$')
+      - codexia_auth_enrollment_files_dir is not defined
+      - codexia_auth_registration_pending is not defined
+      - (codexia_owner_setup_install_intent | default(false)) is boolean
+      - (codexia_owner_setup_approved | default(false)) is boolean
+      - owner_setup_requested or (codexia_oauth_owner_subject | default('')) is match('^[a-zA-Z0-9._@:/|+-]+$')
+      - codexia_auth_passkey_bootstrap_owner_id is not defined
+      - codexia_auth_passkey_bootstrap_owner_email is not defined
+      - codexia_auth_passkey_bootstrap_owner_name is not defined
+      - codexia_oauth_owner_client_ids is string and codexia_oauth_owner_client_ids is match('^[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$')
+      - codexia_api_audience is not defined or codexia_api_audience == codexia_public_origin + '/api'
+    fail_msg: Better Auth provisioning requires explicit approval, the rootless Codexia account, protected secret files and validated public configuration.
+
+- name: Validate the approved fresh installation settings for owner setup
+  when: owner_setup_requested
+  ansible.builtin.assert:
+    that:
+      - not (codexia_owner_setup_approved | default(false)) or codexia_owner_setup_edge_approved | default(false) is sameas true
+      - >-
+        (codexia_database_initialization_approved | default(false) is sameas true) or
+        (codexia_expected_bootstrap_resume is defined and
+         codexia_auth_continuation_approved | default(false) is sameas true)
+      - codexia_auth_passkey_bootstrap_owner_id is not defined
+      - codexia_oauth_owner_subject is not defined
+      - codexia_oidc_issuer is not defined
+      - codexia_oauth_mcp_client_ids is not defined
+      - codexia_oauth_owner_client_ids.split(',') | length == 1
+      - codexia_auth_bootstrap_image is match(codexia_image_pattern)
+      - not (codexia_owner_setup_approved | default(false)) or codexia_owner_setup_age_recipient is match('^age1[0-9a-z]+$')
+    fail_msg: Staging owner setup requires approved database initialization or verified Auth continuation, a reviewed immutable Full image and the sole registered iOS client. Issuing the grant and opening setup also require a protected recipient and independent Cloudflare path approval.
+
+- name: Observe completed browser setup before rewriting the protected runtime settings
+  when: owner_setup_requested
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/state/codexia-deploy/owner-setup.promoted"
+    follow: false
+  register: owner_setup_promoted
+
+- name: Keep the prepared owner configuration when bootstrap is repeated
+  when: owner_setup_requested
+  ansible.builtin.assert:
+    that:
+      - not owner_setup_promoted.stat.exists
+    fail_msg: The owner is enrolled and first deployment has already been prepared.
+
+- name: Require a complete optional MCP client and project configuration
+  ansible.builtin.assert:
+    that:
+      - (codexia_oauth_mcp_client_ids is defined) == (codexia_oauth_mcp_project_assignments is defined)
+    fail_msg: Configure registered MCP clients and explicit project assignments together after owner enrollment.
+
+- name: Restrict MCP clients to their own registrations and explicit project assignments
+  ansible.builtin.assert:
+    that:
+      - codexia_oauth_mcp_client_ids is string and codexia_oauth_mcp_client_ids is match('^[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$')
+      - codexia_auth_mcp_client_ids | unique(case_sensitive=true) | list | length == codexia_auth_mcp_client_ids | length
+      - codexia_auth_mcp_client_ids | intersect(codexia_oauth_owner_client_ids.split(',') + [codexia_oauth_introspection_client_id]) | length == 0
+      - codexia_oauth_mcp_project_assignments is mapping
+      - codexia_auth_mcp_client_ids | symmetric_difference(codexia_oauth_mcp_project_assignments.keys() | list) | length == 0
+    fail_msg: MCP project assignments must match the unique registered MCP client IDs, separate from owner and introspection clients.
+  vars:
+    codexia_auth_mcp_client_ids: "{{ codexia_oauth_mcp_client_ids.split(',') }}"
+  when: codexia_oauth_mcp_client_ids is defined
+
+- name: Require each configured MCP client to have unique assigned project UUIDs
+  ansible.builtin.assert:
+    that:
+      - item.value is sequence and item.value is not string and item.value is not mapping and item.value | length > 0
+      - item.value | unique(case_sensitive=true) | list | length == item.value | length
+      - >-
+        item.value | select('match', '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') | list | length == item.value | length
+    fail_msg: Each configured MCP client requires at least one unique PostgreSQL project UUID.
+  loop: "{{ codexia_oauth_mcp_project_assignments | default({}) | dict2items }}"
+
+- name: Verify the declared rootless Codexia service identity
+  ansible.builtin.command:
+    argv: [getent, passwd, "{{ codexia_service_user }}"]
+  register: codexia_auth_service_identity
+  changed_when: false
+  failed_when: >-
+    codexia_auth_service_identity.rc != 0 or
+    codexia_auth_service_identity.stdout.split(':') | length != 7 or
+    codexia_auth_service_identity.stdout.split(':')[2] | int != codexia_service_uid or
+    codexia_auth_service_identity.stdout.split(':')[5] != codexia_service_home
+
+- name: Require rootless Podman for protected auth resources
+  ansible.builtin.command:
+    argv: [podman, info, --format, "{% raw %}{{.Host.Security.Rootless}}{% endraw %}"]
+  register: codexia_rootless_podman
+  changed_when: false
+  failed_when: codexia_rootless_podman.rc != 0 or codexia_rootless_podman.stdout != 'true'
+  # One host-identical observation per playbook run; later stages skip the ~1 s `podman info`.
+  when: codexia_rootless_podman is not defined
+
+- name: Verify the current database image, storage, network and admin secret identity
+  ansible.builtin.include_tasks: verify-base-db-container.yml
+
+- name: Read protected Better Auth inputs into no-log task memory
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.set_fact:
+    codexia_auth_secret_sources: >-
+      {{ {'codexia-auth-database-url': codexia_auth_database_url_file,
+          'codexia-auth-secret': codexia_auth_secret_file,
+          'codexia-oauth-introspection-client-secret': codexia_oauth_introspection_client_secret_file}
+         | combine({'codexia-oidc-client-secret': codexia_oidc_client_secret_file} if codexia_oidc_client_secret_file is defined else {}) }}
+    codexia_auth_database_url: "{{ lookup('ansible.builtin.file', codexia_auth_database_url_file, rstrip=false) | string }}"
+    codexia_auth_secret_value: "{{ lookup('ansible.builtin.file', codexia_auth_secret_file, rstrip=false) | string }}"
+    codexia_oidc_client_secret_value: "{{ lookup('ansible.builtin.file', codexia_oidc_client_secret_file, rstrip=false) | string if codexia_oidc_client_secret_file is defined else '' }}"
+    codexia_oauth_introspection_client_secret_value: "{{ lookup('ansible.builtin.file', codexia_oauth_introspection_client_secret_file, rstrip=false) | string }}"
+  no_log: true
+
+- name: Parse the PostgreSQL URL without placing its credentials in arguments
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.set_fact:
+    codexia_auth_database_parts: "{{ codexia_auth_database_url | ansible.builtin.urlsplit }}"
+    codexia_auth_database_password_b64: "{{ (codexia_auth_database_url | ansible.builtin.urlsplit('password') | ansible.builtin.urldecode) | b64encode }}"
+  no_log: true
+
+- name: Require the dedicated auth connection and complete secret values
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.assert:
+    that:
+      - codexia_auth_database_url is match('^[!-~]+$')
+      - codexia_auth_database_parts.scheme in ['postgres', 'postgresql']
+      - codexia_auth_database_parts.username == 'codexia_auth_runtime'
+      - codexia_auth_database_parts.password is string and codexia_auth_database_parts.password | length > 0
+      - codexia_auth_database_parts.hostname == 'codexia-db'
+      - codexia_auth_database_parts.port | int == 5432
+      - codexia_auth_database_parts.path == '/codexia'
+      - codexia_auth_database_parts.query == ''
+      - codexia_auth_database_parts.fragment == ''
+      - codexia_auth_secret_value | length >= 32 and codexia_auth_secret_value is match('^[!-~]+$')
+      - codexia_oidc_client_secret_file is not defined or (codexia_oidc_client_secret_value | length >= 16 and codexia_oidc_client_secret_value is match('^[!-~]+$'))
+      - codexia_oauth_introspection_client_secret_value | length >= (32 if owner_setup_requested else 16)
+      - codexia_oauth_introspection_client_secret_value is match('^[!-~]+$')
+    fail_msg: The Better Auth URL must target codexia_auth_runtime on the existing codexia database; secret inputs must be nonempty printable values.
+  no_log: true
+
+- name: Inspect protected auth secret files on the control node
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.stat:
+    path: "{{ item.value }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop: "{{ codexia_auth_secret_sources | default({}) | dict2items }}"
+  register: codexia_auth_input_files
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  no_log: true
+
+- name: Require regular private auth secret files
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg | default(false)
+      - not (item.stat.islnk | default(false))
+      - item.stat.mode in ['0400', '0600']
+    fail_msg: Better Auth secret inputs must be regular, non-symlink files with mode 0400 or 0600.
+  loop: "{{ codexia_auth_input_files.results | default([]) }}"
+  no_log: true
+
+- name: Observe the control-node identity that owns protected auth inputs
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.command:
+    argv: [id, -u]
+  register: codexia_auth_control_uid
+  changed_when: false
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Require protected auth inputs to belong to the invoking control identity
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.assert:
+    that: item.stat.uid == codexia_auth_control_uid.stdout | int
+    fail_msg: Better Auth secret inputs must be owned by the control-node identity that invokes this stage.
+  loop: "{{ codexia_auth_input_files.results | default([]) }}"
+  no_log: true
+
+- name: Create protected auth-runtime directories and shared deployment lock path
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ codexia_service_user }}"
+    group: "{{ codexia_service_group | default(codexia_service_user) }}"
+    mode: '0700'
+  loop:
+    - {path: "{{ home }}/.local/bin"}
+    - {path: "{{ home }}/.local/state/codexia-deploy"}
+    - {path: "{{ home }}/.config/codexia-auth"}
+
+- name: Install the shared clean API target check
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/ansible/require-clean-api-target.mjs"
+    dest: "{{ home }}/.local/bin/codexia-require-clean-api-target"
+    owner: "{{ codexia_service_user }}"
+    group: "{{ codexia_service_group | default(codexia_service_user) }}"
+    mode: '0700'
+
+- name: Install the locked auth database bootstrap helper
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/ansible/provision-auth-database.sh"
+    dest: "{{ home }}/.local/bin/codexia-auth-runtime-bootstrap"
+    owner: "{{ codexia_service_user }}"
+    group: "{{ codexia_service_group | default(codexia_service_user) }}"
+    mode: '0700'
+
+- name: Inspect existing auth role and schema under the shared deployment lock
+  ansible.builtin.command:
+    argv: ["{{ home }}/.local/bin/codexia-auth-runtime-bootstrap", inspect, "{{ home }}/.local/state/codexia-deploy/host.lock"]
+  register: codexia_auth_database_state
+  changed_when: false
+  no_log: true
+
+- name: Parse the nonsecret database bootstrap state
+  ansible.builtin.set_fact:
+    codexia_auth_database_state_value: "{{ codexia_auth_database_state.stdout | from_json }}"
+
+- name: Look for a previously approved installation on an initialized database
+  when: owner_setup_requested and codexia_auth_database_state_value.applicationConverged
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/state/codexia-deploy/{{ item }}"
+    follow: false
+  loop: [owner-setup.intent, owner-setup.installation]
+  register: owner_setup_existing_installation
+
+- name: Observe the completed setup installation marker
+  when: owner_setup_requested and codexia_auth_database_state_value.applicationConverged
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/state/codexia-deploy/owner-setup.installation"
+    follow: false
+  register: owner_setup_installation_marker
+
+- name: Reject owner setup on an initialized database without installation evidence
+  when: owner_setup_requested and codexia_auth_database_state_value.applicationConverged
+  ansible.builtin.assert:
+    that: owner_setup_existing_installation.results | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg') | list | length > 0
+    fail_msg: An initialized database without approved installation evidence is outside first-owner setup.
+
+- name: Restrict resume to the approved initialized application with no Auth schema
+  when: owner_setup_requested and codexia_auth_database_state_value.applicationConverged and not codexia_auth_database_state_value.schemaExists
+  ansible.builtin.assert:
+    that: codexia_expected_bootstrap_resume is defined
+    fail_msg: An interrupted initial bootstrap requires fresh Preflight admission for the application ledger.
+
+- name: Bind the observed installation and exact ledger before Auth secret or schema changes
+  environment:
+    CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "{{ '1' if private_auth_precedes_connector else '0' }}"
+  when: codexia_expected_bootstrap_resume is defined
+  vars:
+    resume: "{{ codexia_expected_bootstrap_resume }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ [home + '/.local/bin/codexia-auth-runtime-bootstrap', 'verify-bootstrap-resume',
+          home + '/.local/state/codexia-deploy/host.lock', resume.image,
+          resume.clusterId + ':' + resume.databaseOid, resume.migrationFingerprint]
+         + ([resume.checkpoint] if (resume.checkpoint | default('')) == 'empty-auth-schema' else []) }}
+    expand_argument_vars: false
+  changed_when: false
+  no_log: true
+
+- name: Refuse to adopt an existing auth schema with an unknown owner or missing login role
+  ansible.builtin.assert:
+    that:
+      - not codexia_auth_database_state_value.schemaExists or codexia_auth_database_state_value.schemaOwner == 'codexia_auth_runtime'
+      - not codexia_auth_database_state_value.schemaExists or codexia_auth_database_state_value.roleExists
+    fail_msg: Existing codexia_auth schema ownership is not the declared runtime role; stop for explicit recovery.
+
+- name: Require explicit empty-auth checkpoint evidence when resuming owner setup on an existing schema
+  when: owner_setup_requested and codexia_auth_database_state_value.applicationConverged and
+        codexia_auth_database_state_value.schemaExists and
+        not (owner_setup_installation_marker.stat.isreg | default(false))
+  ansible.builtin.assert:
+    that:
+      - codexia_owner_setup_install_intent | default(false) | bool
+      - codexia_expected_bootstrap_resume is mapping
+      - codexia_expected_bootstrap_resume.checkpoint | default('') == 'empty-auth-schema'
+      - codexia_expected_bootstrap_resume.image == codexia_auth_bootstrap_image
+      - codexia_expected_bootstrap_resume.migrationFingerprint is match('^sha256:[a-f0-9]{64}$')
+    fail_msg: An existing auth namespace can resume new owner setup only with the reviewed empty-auth R4 checkpoint.
+
+- name: Observe existing auth secret identities
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.command:
+    argv: [podman, secret, exists, "{{ item.key }}"]
+  loop: "{{ codexia_auth_secret_sources | default({}) | dict2items }}"
+  register: codexia_auth_secret_states
+  changed_when: false
+  failed_when: codexia_auth_secret_states.rc not in [0, 1]
+
+- name: Require all secrets for an existing auth schema and safe recovery of initial partial creation
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.assert:
+    that:
+      - not codexia_auth_database_state_value.schemaExists or (codexia_auth_secret_states.results | default([]) | selectattr('rc', 'equalto', 1) | list | length == 0)
+    fail_msg: Missing secrets for an existing auth schema require external recovery; initial partial secret creation can be retried only before schema creation.
+
+- name: Inspect existing auth secret values without disclosing them
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.command:
+    argv: [podman, secret, inspect, --showsecret, "{{ item.item.key }}"]
+  loop: "{{ codexia_auth_secret_states.results | default([]) | selectattr('rc', 'equalto', 0) | list }}"
+  register: codexia_auth_existing_secrets
+  changed_when: false
+  no_log: true
+
+- name: Refuse to rotate or replace an existing auth secret
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.assert:
+    that:
+      - (item.stdout | from_json | length) == 1
+      - (item.stdout | from_json | first).Spec.Name == item.item.item.key
+      - (item.stdout | from_json | first).SecretData == (lookup('ansible.builtin.file', codexia_auth_secret_sources[item.item.item.key], rstrip=false) | string)
+    fail_msg: An existing Better Auth Podman secret differs from its protected input; implicit rotation is forbidden.
+  loop: "{{ codexia_auth_existing_secrets.results | default([]) }}"
+  no_log: true
+
+- name: Verify the existing auth role password before secret creation or database changes
+  environment:
+    CODEXIA_AUTH_PASSWORD_SOURCE: "{{ 'podman' if codexia_managed_bootstrap_secrets | default(false) else 'stdin' }}"
+  ansible.builtin.command:
+    argv: ["{{ home }}/.local/bin/codexia-auth-runtime-bootstrap", verify, "{{ home }}/.local/state/codexia-deploy/host.lock"]
+    stdin: "{{ codexia_auth_database_password_b64 | default(omit) }}"
+    stdin_add_newline: true
+    expand_argument_vars: false
+  register: codexia_auth_role_verification
+  changed_when: false
+  when: codexia_auth_database_state_value.roleExists
+  no_log: true
+
+- name: Verify existing auth role privilege boundaries before secret creation
+  ansible.builtin.command:
+    argv: ["{{ home }}/.local/bin/codexia-auth-runtime-bootstrap", verify-permissions, "{{ home }}/.local/state/codexia-deploy/host.lock"]
+    expand_argument_vars: false
+  register: codexia_auth_role_permission_verification
+  changed_when: false
+  when: codexia_auth_database_state_value.roleExists
+  no_log: true
+
+- name: Require explicit approval and a reviewed immutable Full image before initializing application storage
+  ansible.builtin.assert:
+    that:
+      - codexia_database_initialization_approved | default(false) | bool
+      - (codexia_auth_bootstrap_image | default('')) is match(codexia_image_pattern)
+    fail_msg: Initialize a pristine application schema with explicit approval and a reviewed immutable Full image before provisioning the auth schema.
+  when: not codexia_auth_database_state_value.applicationConverged
+
+- name: Initialize only a pristine application schema under the shared host lock
+  environment:
+    CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "{{ '1' if private_auth_precedes_connector else '0' }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ [home + '/.local/bin/codexia-auth-runtime-bootstrap', 'initialize-application',
+          home + '/.local/state/codexia-deploy/host.lock', codexia_auth_bootstrap_image]
+         + (['OWNER_SETUP'] if owner_setup_requested else []) }}
+    expand_argument_vars: false
+  register: codexia_auth_application_schema
+  changed_when: "'INITIALIZED_FRESH_SCHEMA' in codexia_auth_application_schema.stdout"
+  when: not codexia_auth_database_state_value.applicationConverged
+
+- name: Create only missing auth Podman secrets after validating existing database ownership
+  when: not (codexia_managed_bootstrap_secrets | default(false))
+  ansible.builtin.command:
+    argv: [podman, secret, create, "{{ item.item.key }}", '-']
+    stdin: "{{ lookup('ansible.builtin.file', codexia_auth_secret_sources[item.item.key], rstrip=false) | string }}"
+    stdin_add_newline: false
+    expand_argument_vars: false
+  loop: "{{ codexia_auth_secret_states.results | default([]) | selectattr('rc', 'equalto', 1) | list }}"
+  register: codexia_auth_secret_creation
+  changed_when: true
+  no_log: true
+
+- name: Create or verify the least-privilege auth role and schema under the shared deployment lock
+  environment:
+    CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "{{ '1' if private_auth_precedes_connector else '0' }}"
+    CODEXIA_AUTH_PASSWORD_SOURCE: "{{ 'podman' if codexia_managed_bootstrap_secrets | default(false) else 'stdin' }}"
+  vars:
+    resume: "{{ codexia_expected_bootstrap_resume | default({}) }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ [home + '/.local/bin/codexia-auth-runtime-bootstrap', 'converge',
+          home + '/.local/state/codexia-deploy/host.lock']
+          + ([resume.image, resume.clusterId + ':' + resume.databaseOid, resume.migrationFingerprint]
+             + (['empty-auth-schema'] if (resume.checkpoint | default('')) == 'empty-auth-schema' else [])
+             if resume else []) }}
+    stdin: "{{ codexia_auth_database_password_b64 | default(omit) }}"
+    stdin_add_newline: true
+    expand_argument_vars: false
+  register: codexia_auth_database_convergence
+  changed_when: not codexia_auth_database_state_value.roleExists or not codexia_auth_database_state_value.schemaExists
+  no_log: true
+
+- name: Stage nonsecret Better Auth runtime settings for the API Quadlet
+  ansible.builtin.template:
+    src: "{{ repo_root }}/deploy/ansible/auth-runtime.env.j2"
+    dest: "{{ home }}/.config/codexia-auth/runtime.env"
+    owner: "{{ codexia_service_user }}"
+    group: "{{ codexia_service_group | default(codexia_service_user) }}"
+    mode: '0600'
+    force: "{{ not owner_setup_requested }}"
+
+- name: Remove retired first-owner launchers and staged enrollment inputs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ home }}/.local/bin/codexia-register-auth"
+    - "{{ home }}/.local/bin/codexia-grant-passkey-owner"
+    - "{{ home }}/.config/codexia-auth/bootstrap.env"
+    - "{{ home }}/.config/codexia-auth/tls.crt"
+    - "{{ home }}/.config/codexia-auth/tls.key"
+
+- name: Install the operator-mediated Passkey recovery grant launcher
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/ansible/grant-passkey-owner-recovery.sh"
+    dest: "{{ home }}/.local/bin/codexia-grant-passkey-recovery"
+    owner: "{{ codexia_service_user }}"
+    group: "{{ codexia_service_group | default(codexia_service_user) }}"
+    mode: '0700'
+
+- name: Install the isolated Passkey recovery listener launcher
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/ansible/recover-passkey-owner.sh"
+    dest: "{{ home }}/.local/bin/codexia-recover-passkey"
+    owner: "{{ codexia_service_user }}"
+    group: "{{ codexia_service_group | default(codexia_service_user) }}"
+    mode: '0700'
+
+- name: Stage the explicitly approved first-owner installation
+  when: owner_setup_requested
+  ansible.builtin.include_tasks: owner-setup.yml
+
+- name: Report staged auth role, schema and environment without enabling runtime
+  when: not (codexia_owner_setup_approved | default(false))
+  ansible.builtin.debug:
+    msg: Better Auth role and owned schema are verified; secret identities are provisioned without rotation; nonsecret runtime settings are staged. No API service was started or restarted.
+) }}
 
 - name: Pin protected bootstrap resumption to the selected Full image
   when: codexia_expected_bootstrap_resume is defined
