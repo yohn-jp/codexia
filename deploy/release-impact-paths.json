@@ -87,7 +87,6 @@
   "backend": [
     "Dockerfile.backend",
     ".dockerignore",
-    "Dockerfile.backend.dockerignore",
     "deploy/backend/**",
     "deploy/fixtures/sshfs-server/**",
     "scripts/verification/artifacts/sshfs-fixture*.mjs",
