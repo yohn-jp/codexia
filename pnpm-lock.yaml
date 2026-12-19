@@ -659,8 +659,8 @@ importers:
         specifier: 1.19.0
         version: 1.19.0(@typespec/compiler@1.19.0(@types/node@24.19.5))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@24.19.5)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@24.19.5))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@24.19.5))))
       fastify:
-        specifier: 5.12.9
-        version: 5.12.9
+        specifier: 5.12.10
+        version: 5.12.10
       yaml:
         specifier: 2.9.1
         version: 2.9.1
