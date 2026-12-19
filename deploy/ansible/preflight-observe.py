@@ -513,7 +513,7 @@ def require_no_legacy_history():
     require(command(["podman", "volume", "exists", "codexia-history"], (0, 1))[0] == 1)
 
 
-def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_query, volume_layout,
+def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_query, auth_query, volume_layout,
                      resume_clean=False, inspect_restored=False, held_from=None):
     if not volumes["codexia-postgres"]:
         require(not containers["codexia-db"])
@@ -522,19 +522,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, auth_quer
         return {"state": "pristine", "authState": "absent"} if volume_layout == "empty" else {"state": "unknown", "authState": "unknown"}
     if command(["podman", "inspect", "--format", "{{.State.Running}}", "codexia-db"])[1] != "true":
         return {"state": "unknown", "authState": "unknown"}
-    cluster = json_sql("postgres", """SELECT json_build_object(
-        'clusterId', (SELECT system_identifier::text FROM pg_control_system()),
-        'databaseOid', (SELECT oid::text FROM pg_database WHERE datname='codexia'),
-        'appExists', EXISTS (SELECT FROM pg_database WHERE datname='codexia'),
-        'rolesValid', EXISTS (SELECT FROM pg_roles WHERE rolname='codexia_admin' AND rolcanlogin AND rolsuper)
-          AND EXISTS (SELECT FROM pg_roles r WHERE rolname='codexia' AND rolcanlogin AND NOT rolsuper
-            AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
-            AND NOT EXISTS (SELECT FROM pg_auth_members WHERE roleid=r.oid OR member=r.oid)
-            AND (NOT EXISTS (SELECT FROM pg_database WHERE datname='codexia')
-              OR EXISTS (SELECT FROM pg_database d JOIN pg_roles o ON o.oid=d.datdba
-                WHERE d.datname='codexia' AND o.rolname='codexia_owner')))
-          AND EXISTS (SELECT FROM pg_roles WHERE rolname='codexia_owner' AND NOT rolcanlogin AND NOT rolinherit
-            AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls));""")
+    cluster = json_sql("postgres", cluster_query)
     require(re.fullmatch(r"[1-9][0-9]{0,19}", cluster["clusterId"]))
     require(cluster["rolesValid"] and volume_layout == "ready")
     if not cluster["appExists"]:
@@ -860,6 +848,7 @@ def observe():
             require(set(BASE_SECRETS + AUTH_SECRETS).issubset(secret_hashes) and
                     digest(secret_hashes) == recovery[0]["target"]["secretSetSha256"])
         database = observe_database(volumes, containers, state_dir, auth_dir, full,
+                                    os.environ["CODEXIA_POSTGRES_CLUSTER_QUERY"],
                                     os.environ["CODEXIA_AUTH_SCHEMA_QUERY"], facts["volumeLayout"],
                                     resume_clean=not observe_restore and lock_handle is not None and transaction is None and
                                     backend.get("state") == "absent" and not residue and

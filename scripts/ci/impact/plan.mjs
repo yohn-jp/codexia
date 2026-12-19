@@ -246,6 +246,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/pages-ui/navigation.mjs',
   'scripts/audit/repomix.config.json',
   '.github/workflows/production-preflight.yml',
+  'deploy/ansible/observe-postgres-cluster.sql',
   'deploy/ansible/preflight-observe.py',
   'deploy/ansible/reset-absent-app-database.py',
   'deploy/ansible/preflight-observe.yml',
