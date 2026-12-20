@@ -19,7 +19,7 @@ Bootstrapは導入済み版が固定する署名済みの既定セットを使�
 初回は専用VMへ SSH で接続した対話端末から、公式 `main` の導入スクリプトを通常ユーザーで実行します。
 
 ```bash
-( f=$(mktemp) && { trap 'rm -f -- "$f"' EXIT; url=https://raw.githubusercontent.com/yohn-jp/codexia/main/install.sh; if command -v curl >/dev/null; then curl --proto '=https' --proto-redir '=https' -fsSL "$url" -o "$f"; else wget --https-only -qO "$f" "$url"; fi && bash "$f"; } )
+( f=$(mktemp) && { trap 'rm -f -- "$f"' EXIT; url=https://raw.githubusercontent.com/yohn-jp/codexia/main/install.sh; if command -v curl >/dev/null; then curl --proto '=https' --proto-redir '=https' -fsSL "$url" -o "$f"; else wget --https-only --max-redirect=0 -qO "$f" "$url"; fi && bash "$f"; } )
 ```
 
 スクリプトは公式の `deploy/apt/codexia.sources` を登録し、APTの署名検証を経てパッケージを導入した後、対話型Bootstrapを起動します。curl または wget のどちらかが必要です。以前の手順で `/etc/apt/sources.list.d/codexia.list` を作ったVMでは、先に旧エントリを無効にしてください。Release tag・版番号・`.deb` のファイル名は指定しません。
