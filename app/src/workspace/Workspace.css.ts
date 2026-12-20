@@ -57,7 +57,7 @@ export const controls = style({
   flex: '0 0 auto',
   minWidth: '0',
   gap: '0.35rem',
-  paddingBlock: '5px',
+  paddingBlockStart: '5px',
   paddingInline: 'clamp(0.75rem, 2vw, 1.75rem)',
   borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
