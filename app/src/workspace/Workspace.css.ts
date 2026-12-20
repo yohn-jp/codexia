@@ -119,7 +119,7 @@ export const presetButton = style({
   selectors: { '&:focus-visible': { zIndex: '2' } },
 });
 
-export const panelMenu = style({ position: 'relative', zIndex: '3' });
+export const panelMenu = style({ flex: '0 0 auto' });
 
 export const panelMenuSummary = style({
   display: 'inline-flex',
@@ -140,12 +140,14 @@ export const panelMenuSummary = style({
 export const panelMenuList = style({
   position: 'absolute',
   top: 'calc(100% + 0.25rem)',
-  left: '0',
+  insetInlineStart: '0',
   display: 'grid',
-  minWidth: 'min(22rem, 88vw)',
-  maxHeight: '65vh',
-  gap: '0.35rem',
-  padding: '0.55rem',
+  boxSizing: 'border-box',
+  width: 'min(28rem, 100%)',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  maxHeight: 'min(65dvh, 32rem)',
+  gap: '0',
+  padding: '0.75rem',
   overflow: 'auto',
   border: `1px solid ${themeVars.line}`,
   borderRadius: '0.45rem',
@@ -153,7 +155,13 @@ export const panelMenuList = style({
   boxShadow: themeVars.shadowBar,
 });
 
-export const panelMenuSearch = style({ display: 'grid', gap: '0.25rem', fontSize: '0.8rem', color: themeVars.muted });
+export const panelMenuSearch = style({
+  display: 'grid',
+  gap: '0.25rem',
+  paddingBlockEnd: '0.75rem',
+  fontSize: '0.875rem',
+  color: themeVars.muted,
+});
 
 export const panelMenuSearchInput = style({
   width: '100%',
@@ -166,9 +174,41 @@ export const panelMenuSearchInput = style({
   background: themeVars.paper,
 });
 
-export const panelMenuItem = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' });
-export const panelMenuItemTitle = style({ minWidth: '0', overflowWrap: 'anywhere' });
-export const panelMenuButton = style({ ...controlBase, selectors: controlSelectors });
+export const panelMenuItem = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '0.5rem',
+  minWidth: '0',
+  paddingBlock: '0.5rem',
+  borderTop: `1px solid ${themeVars.line}`,
+});
+
+export const panelMenuIdentity = style({
+  display: 'grid',
+  flex: '1 1 9rem',
+  minWidth: '0',
+  gap: '0.125rem',
+});
+
+export const panelMenuItemTitle = style({
+  fontSize: '0.875rem',
+  fontWeight: '600',
+  overflowWrap: 'anywhere',
+});
+
+export const panelMenuState = style({ fontSize: '0.75rem', color: themeVars.muted });
+
+export const panelMenuActions = style({
+  display: 'flex',
+  flex: '0 1 auto',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '0.25rem',
+  minWidth: '0',
+  whiteSpace: 'nowrap',
+});
 
 export const saveButton = style({
   marginLeft: 'auto',
@@ -346,7 +386,7 @@ export const tabs = style({
   minWidth: '0',
   flex: '0 0 auto',
   gap: '0.2rem',
-  padding: '0.3rem 0.4rem 0',
+  padding: '0 0.5rem',
   overflowX: 'auto',
   borderBottom: `1px solid ${themeVars.line}`,
   background: themeVars.toolbarBg,
@@ -356,11 +396,15 @@ export const tab = style({
   ...controlBase,
   flex: '0 0 auto',
   whiteSpace: 'nowrap',
-  fontSize: '12px',
+  fontSize: '0.875rem',
+  border: '0',
+  borderRadius: '0',
+  borderBlockEnd: '3px solid transparent',
+  background: 'transparent',
   selectors: {
     ...controlSelectors,
     '&[aria-selected="true"]': {
-      borderBottom: `3px solid ${themeVars.inputBorder}`,
+      borderBlockEndColor: themeVars.accentStrong,
       color: themeVars.accentStrong,
       fontWeight: '700',
     },
@@ -439,9 +483,8 @@ export const panelTitle = style({
   margin: '0',
   overflow: 'hidden',
   color: themeVars.muted,
-  fontSize: '10px',
-  fontWeight: '550',
-  letterSpacing: '0.06em',
+  fontSize: '0.875rem',
+  fontWeight: '600',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 });

@@ -920,7 +920,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         }}
       >
         <summary className={styles.panelMenuSummary} aria-label="パネル">
-          {layout.preset === 'research' ? 'その他の調査パネル' : 'パネル'}
+          パネル一覧
         </summary>
         <div className={`${styles.panelMenuList} st-workspace-panel-menu-list`}>
           <label className={`${styles.panelMenuSearch} st-workspace-panel-menu-search`}>
@@ -938,26 +938,46 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             const isFloating = floating.some(item => item.panelId === panel.id);
             return (
               <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} key={panel.id}>
-                <span className={styles.panelMenuItemTitle}>{panel.title}</span>
-                <button className={styles.panelMenuButton} type="button" disabled={changing} onClick={() => openPanelFromMenu(panel.id)}>
-                  {isFloating ? `${panel.title}を配置に戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
-                </button>
-                {visible && (
-                  <button
-                    className={styles.panelMenuButton}
+                <div className={styles.panelMenuIdentity}>
+                  <span className={styles.panelMenuItemTitle}>{panel.title}</span>
+                  <span className={styles.panelMenuState}>{isFloating ? '別表示中' : visible ? '配置中' : '非表示'}</span>
+                </div>
+                <div className={styles.panelMenuActions}>
+                  <Button
+                    tone="outline"
+                    size="inline"
                     type="button"
-                    disabled={changing || visibleIds.length <= 1}
-                    onClick={() => hidePanel(panel.id)}
-                  >{`${panel.title}を隠す`}</button>
-                )}
-                {visible && visibleIds.length > 1 ? (
-                  <button
-                    className={styles.panelMenuButton}
-                    type="button"
+                    aria-label={isFloating ? `${panel.title}を配置に戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
                     disabled={changing}
-                    onClick={() => floatPanel(panel.id)}
-                  >{`${panel.title}を別ウィンドウにする`}</button>
-                ) : null}
+                    onClick={() => openPanelFromMenu(panel.id)}
+                  >
+                    {isFloating ? '戻す' : visible ? '開く' : '表示'}
+                  </Button>
+                  {visible && (
+                    <Button
+                      tone="chrome"
+                      size="inline"
+                      type="button"
+                      aria-label={`${panel.title}を隠す`}
+                      disabled={changing || visibleIds.length <= 1}
+                      onClick={() => hidePanel(panel.id)}
+                    >
+                      隠す
+                    </Button>
+                  )}
+                  {visible && visibleIds.length > 1 ? (
+                    <Button
+                      tone="chrome"
+                      size="inline"
+                      type="button"
+                      aria-label={`${panel.title}を別ウィンドウにする`}
+                      disabled={changing}
+                      onClick={() => floatPanel(panel.id)}
+                    >
+                      別表示
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             );
           })}

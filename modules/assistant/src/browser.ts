@@ -283,9 +283,9 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   externalAllowed.disabled = true;
   const externalStatus = status();
   externalStatus.textContent = '外部MCPへの利用許可はオフです。';
-  const externalSection = section('外部MCPからの推論');
+  const externalSection = section('外部MCPからの推論（WebSocket）');
   externalSection.append(
-    field('接続中だけ推論を許可する', externalAllowed),
+    field('WebSocket接続で外部MCPからの推論を許可する', externalAllowed),
     element(
       'p',
       'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。許可をオフにするか、このパネルを閉じると停止します。',
@@ -562,7 +562,7 @@ const contributions: Record<
 > = {
   'assistant.rewrite': { title: 'ローカル言い換え', mount: mountRewrite },
   'assistant.aspect-review': { title: '章のローカルレビュー', mount: mountAspect },
-  'assistant.context': { title: '外部AI向けコンテキスト', mount: mountContext },
+  'assistant.context': { title: 'AI連携・ローカルLLM', mount: mountContext },
 };
 
 export const browserModule: BrowserModuleDefinition = {
