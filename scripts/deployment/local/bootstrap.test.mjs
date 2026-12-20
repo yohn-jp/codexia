@@ -429,12 +429,19 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
   }
 });
 
-test('State取込みはhost lock・限定Planを使い、connector起動後の中断は本人の接続と公開実測で完了する', async () => {
+test('State取込みはhost lock・限定Planを使い、connector起動後の中断は本人の接続と公開実測で完了する', async t => {
   const f = fixture();
   const createHost = f.seams.localHostObserver;
   const tunnel = '00000000-0000-4000-8000-000000000001';
   const local = '00000000-0000-4000-8000-000000000002';
   let connected = null;
+  let prepared = false;
+  let socketPresent = false;
+  const socketPath = path.join(f.home, '.local/share/codexia-backup-postgres/socket/.s.PGSQL.5432');
+  const lstat = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (file, options) =>
+    file === socketPath && socketPresent ? { isSocket: () => true } : lstat(file, options),
+  );
   let frontendState = 'unknown';
   const existing = { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel, 'cloudflare_worker.frontend': 'worker' };
   f.seams.localHostObserver = (...args) => ({
@@ -449,6 +456,15 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
           gateState: 'closed',
         },
       };
+      if (prepared) {
+        observed.host.topology.hostReadyExceptConnector = true;
+        observed.host.database = {
+          state: 'initialized',
+          authState: 'pending',
+          schemaFingerprint: `sha256:${'b'.repeat(64)}`,
+          ownerSetupCheckpoint: { grantBindingSha256: null },
+        };
+      }
       if (connected) observed.host.H = 'ready';
       return observed;
     },
@@ -478,6 +494,14 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
       assert.ok(vars.codexia_connector_deferred);
       assert.equal(stage, 'bootstrap');
       calls.push(stage);
+      if (!socketPresent) {
+        socketPresent = true;
+        throw new Error('Interrupted before State credentials or auth-runtime');
+      }
+      prepared = true;
+      const dir = path.join(f.home, '.config/codexia-opentofu');
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(dir, name), 'test', { mode: 0o600 });
     };
     deps.engine.importObservedResources = async (lock, _config, options) => {
       assert.ok(lock.held());
@@ -492,8 +516,9 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
       calls.push('plan');
       return { status: 'NOOP' };
     };
+    await assert.rejects(deps.prepareStateForAdoption(adoption), /Interrupted/u);
     await deps.prepareStateForAdoption(adoption);
-    assert.deepEqual(calls, ['bootstrap', 'import', 'plan']);
+    assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
     const receipt = path.join(deps.stateDirectory, 'state-adoption.json');
     assert.ok(fs.existsSync(receipt));
     deps.rememberProbe({ clientId: 'test-client', clientSecret: 'test-secret' });
@@ -506,7 +531,7 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
     const verified = await deps.completeStateAdoption(adoption);
     assert.equal(verified.edge.frontendState, 'running');
     assert.equal(fs.existsSync(receipt), false);
-    assert.deepEqual(calls, ['bootstrap', 'import', 'plan']);
+    assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
   } finally {
     await deps.dispose();
     f.cleanup();

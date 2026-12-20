@@ -810,10 +810,11 @@ export async function buildDeps(
   };
 
   const adoptionReceipt = path.join(stateDirectory, 'state-adoption.json');
-  const readAdoption = () => {
+  const preparingReceipt = path.join(stateDirectory, 'state-adoption-preparing.json');
+  const readAdoption = file => {
     let fd;
     try {
-      fd = fs.openSync(adoptionReceipt, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     } catch (error) {
       if (error.code === 'ENOENT') return null;
       throw error;
@@ -852,7 +853,10 @@ export async function buildDeps(
     state.protocolEnabled = protocolObserved(observation);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
-    const receipt = inspectAdoption ? readAdoption() : null;
+    const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
+    const prepared = inspectAdoption ? readAdoption(adoptionReceipt) : null;
+    assert.ok(!preparing || !prepared, 'State 取込みの準備記録が競合しています');
+    const receipt = preparing ?? prepared;
     if (receipt) assert.deepEqual(receipt.existing, observation.existing, '記録した対象と Cloudflare 資源の観測結果が変わりました');
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
     // The Tunnel exists but the probe credential cannot be read (State not yet established, or no stored probe). The Worker
@@ -864,13 +868,13 @@ export async function buildDeps(
     const credentialDirectory = fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false });
     if (credentialDirectory) assertStateCredentials(serviceHome);
     if (socket && !socket.isSocket()) throw new Error('State の接続先が Unix Socket ではありません。取り込みは行いません');
-    if (Boolean(socket) !== Boolean(credentialDirectory))
+    if (!preparing && Boolean(socket) !== Boolean(credentialDirectory))
       throw new NeedsAction(
         'STATE_INCOMPLETE',
         'State の接続先と資格情報が揃っていません',
         '既存 State の接続先・資格情報を確認してください',
       );
-    const probe = state.probe ?? (socket ? await readProbe() : null);
+    const probe = state.probe ?? (socket && credentialDirectory ? await readProbe() : null);
     if (!probe || receipt) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))
@@ -916,7 +920,7 @@ export async function buildDeps(
           return { adoption: binding, connectorRunning: true };
         }
         await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
-        return { adoption: binding };
+        return { adoption: binding, host: host.host };
       }
       throw new NeedsAction(
         'PROBE_CREDENTIAL',
@@ -1113,9 +1117,17 @@ export async function buildDeps(
       return withHostLock(stateDirectory, async lock => {
         const fresh = await observeWorld({ inspectAdoption: true });
         assert.deepEqual(fresh.adoption, binding, 'State取込みの承認後に対象が変わりました。変更せず停止します');
-        const resume = readAdoption() !== null;
-        if (!resume) fs.writeFileSync(adoptionReceipt, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
-        if (!resume || !fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false }))
+        const prepared = readAdoption(adoptionReceipt);
+        if (!prepared && !readAdoption(preparingReceipt))
+          fs.writeFileSync(preparingReceipt, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
+        const hostReady = host =>
+          (host.H === 'ready' || host.topology?.hostReadyExceptConnector === true) &&
+          host.database?.state === 'initialized' &&
+          host.database.authState === 'pending' &&
+          host.database.schemaFingerprint === state.release.admission.certificate.identity.migrationFingerprint &&
+          host.database.ownerSetupCheckpoint?.grantBindingSha256 === null;
+        if (!hostReady(fresh.host)) {
+          assert.ok(!prepared, 'State を取り込んだ VM の基盤または登録状態が変わりました。書込みは行いません');
           await withPrivateDirectory('codexia-state-adoption-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
             fs.writeFileSync(
@@ -1125,7 +1137,7 @@ export async function buildDeps(
                 codexia_host_lock_holder_pid: process.pid,
                 codexia_auth_bootstrap_image: state.release.admission.certificate.image,
                 codexia_bootstrap_host_id: binding.hostId,
-                codexia_bootstrap_secret_hashes: {},
+                codexia_bootstrap_secret_hashes: fresh.host.topology?.secretHashes ?? {},
                 codexia_connector_deferred: true,
                 codexia_database_initialization_approved: true,
                 codexia_owner_setup_install_intent: true,
@@ -1135,7 +1147,10 @@ export async function buildDeps(
             );
             await ports.ansible.run('bootstrap', { target, extraVarsFile }, lock);
           });
-        await convergeCloudflareWith({ deps: sessionDeps, target: binding.target, lock, adoption: binding, resume });
+          assert.ok(hostReady((await hostObserver()).host), 'ローカル基盤・認定スキーマ・未登録状態を再確認できません');
+        }
+        if (!prepared) fs.renameSync(preparingReceipt, adoptionReceipt);
+        await convergeCloudflareWith({ deps: sessionDeps, target: binding.target, lock, adoption: binding, resume: Boolean(prepared) });
       });
     },
     async completeStateAdoption(binding) {
