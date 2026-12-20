@@ -159,6 +159,16 @@ test('writing support survives resize and restore without reinterpreting older c
     const sizes = ids.includes('outline') ? [15, 60, 25] : [75, 25];
     const restored = clone(resizeWorkspaceSplit(opened, opened.root.id, sizes));
     assert.equal(restored.root.type, 'split');
+    const withoutSupport = hideWorkspacePanel(restored, 'history');
+    const reopened = showWorkspacePanel(withoutSupport, 'inspector');
+    assert.equal(reopened.root.type, 'split');
+    assert.deepEqual(reopened.root.children, [
+      ...(ids.includes('outline') ? [{ type: 'leaf', panelId: 'outline' }] : []),
+      { type: 'leaf', panelId: 'editor' },
+      { type: 'leaf', panelId: 'inspector' },
+    ]);
+    assert.equal(validateWorkspaceLayout(reopened), true);
+
     const next = showWorkspacePanel(restored, 'inspector');
     assert.equal(next.root.type, 'split');
     assert.deepEqual(next.root.sizes, sizes);

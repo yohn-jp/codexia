@@ -547,6 +547,7 @@ test('writing keeps the outline and editor visible while tools share the right t
   const editor = page.locator('[data-workspace-panel="editor"]');
   const outline = page.locator('[data-workspace-panel="outline"]');
   const inspector = page.locator('[data-workspace-panel="inspector"]');
+  await expect(toolbar.locator('summary')).toHaveAccessibleName('パネル一覧');
   for (const mode of ['light', 'dark']) {
     await page.getByLabel('外観', { exact: true }).selectOption(mode);
     await expect(page.locator('html')).toHaveAttribute('data-zp-theme', mode);
@@ -651,7 +652,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
       return Response.json({ data: [{ id: 'fixture-model' }] });
     };
   });
-  const requests = () => page.evaluate(() => (window as Window & {localModelCalls:string[]}).localModelCalls);
+  const requests = () => page.evaluate(() => (window as Window & { localModelCalls?: string[] }).localModelCalls);
   await page.routeWebSocket('**/local-inference', socket => {
     sockets.push(socket.url());
     socket.onClose(() => closed.push(socket.url()));

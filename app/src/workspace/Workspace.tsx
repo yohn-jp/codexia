@@ -922,7 +922,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           if (!event.currentTarget.open) setPanelQuery('');
         }}
       >
-        <summary className={styles.panelMenuSummary} aria-label="パネル">
+        <summary className={styles.panelMenuSummary}>
           パネル一覧
         </summary>
         <div className={`${styles.panelMenuList} st-workspace-panel-menu-list`}>
