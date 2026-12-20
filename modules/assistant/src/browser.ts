@@ -271,7 +271,10 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   model.append(modelPlaceholder);
   const settings = section('ローカルモデル接続設定');
   settings.append(
-    element('p', 'OpenAI 互換サーバーをこの端末で起動してください。ブラウザーから確認が出たら、このサイトのローカルネットワーク接続を許可してください。設定はパネルを閉じると消去されます。'),
+    element(
+      'p',
+      'OpenAI 互換サーバーをこの端末で起動してください。ブラウザーから確認が出たら、このサイトのローカルネットワーク接続を許可してください。設定はパネルを閉じると消去されます。',
+    ),
     field('ポート番号（127.0.0.1に固定）', port),
     localAddress,
     field('任意のAPIキー（この画面を閉じると破棄）', apiKey),
@@ -429,7 +432,10 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   const cancel = button('生成をキャンセル');
   cancel.disabled = true;
   const inferenceStatus = status();
-  const promptRequirement = element('p', 'ローカル生成には保存済みシーンのIDと質問が必要です。キャラクター視点ではキャラクターIDも入力してください。');
+  const promptRequirement = element(
+    'p',
+    'ローカル生成には保存済みシーンのIDと質問が必要です。キャラクター視点ではキャラクターIDも入力してください。',
+  );
   const inferenceResult = element('pre');
   inferenceResult.style.whiteSpace = 'pre-wrap';
   inferenceResult.setAttribute('aria-live', 'polite');
