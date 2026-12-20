@@ -179,7 +179,11 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   assert.equal(authorizationServerMetadataResponse.status, 200);
   const authorizationServerMetadata = (await authorizationServerMetadataResponse.json()) as {
     authorization_response_iss_parameter_supported?: boolean;
+    client_id_metadata_document_supported?: boolean;
+    registration_endpoint?: string;
   };
+  assert.equal(authorizationServerMetadata.client_id_metadata_document_supported, true);
+  assert.equal(authorizationServerMetadata.registration_endpoint, undefined);
   assert.equal(
     authorizationServerMetadata.authorization_response_iss_parameter_supported,
     true,

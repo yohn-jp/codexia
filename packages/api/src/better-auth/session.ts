@@ -1,7 +1,8 @@
+import { isCimdClientIdUrlCandidate } from '@better-auth/cimd';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import { parseCookies } from 'better-auth/cookies';
 import { isOwnerSessionFresh } from '../owner-security.js';
-import { SUPPORTED_OAUTH_SCOPES } from './oauth-provider.js';
+import { MCP_CLIENT_SCOPES, SUPPORTED_OAUTH_SCOPES } from './oauth-provider.js';
 
 export interface OAuthConsentContext {
   readonly client: { readonly name: string };
@@ -45,7 +46,13 @@ function signedQueryParam(params: URLSearchParams, name: string): string {
 /** Owner session reads and the consent preflight. Callers decide which response fields to expose. */
 export function createSessionOperations(
   auth: SessionAuth,
-  options: { readonly ownerSubject: string | undefined; readonly origin: string; readonly authSecret: string; readonly audience: string },
+  options: {
+    readonly ownerSubject: string | undefined;
+    readonly origin: string;
+    readonly authSecret: string;
+    readonly audience: string;
+    readonly mcpClientIds?: readonly string[];
+  },
 ) {
   const { ownerSubject, origin, authSecret, audience } = options;
   async function admitOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean }): Promise<OwnerSessionAdmission> {
@@ -116,11 +123,26 @@ export function createSessionOperations(
       if (requestedScopes.some(value => !(SUPPORTED_OAUTH_SCOPES as readonly string[]).includes(value)))
         throw new Error('OAuth consent request includes an unsupported scope');
       const publicClient = await auth.api.getOAuthClientPublicPrelogin({ headers, body: { client_id: clientId, oauth_query: oauthQuery } });
-      const registeredClient = await auth.api.getOAuthClient({ headers, query: { client_id: clientId } });
-      const clientScopes = new Set((registeredClient.scope ?? '').split(/\s+/u).filter(Boolean));
-      if (!requestedScopes.every(value => clientScopes.has(value)))
-        throw new Error('OAuth consent request exceeds the registered client scope');
       const context = await auth.$context;
+      const discovered = isCimdClientIdUrlCandidate(clientId) && options.mcpClientIds?.includes(clientId) === true;
+      let clientScopes: readonly string[];
+      if (discovered) {
+        // The provider has verified the signed query and resolved the metadata above. CIMD records have no owning user,
+        // so the managed-client getOAuthClient endpoint cannot be used to read their scopes.
+        const clients = await context.adapter.findMany<{ clientDiscoveryId?: string; disabled?: boolean; scopes?: string[] }>({
+          model: 'oauthClient',
+          where: [{ field: 'clientId', value: clientId }],
+        });
+        const client = clients[0];
+        if (clients.length !== 1 || client?.clientDiscoveryId !== 'cimd' || client.disabled !== false)
+          throw new Error('OAuth consent requires an approved CIMD client');
+        clientScopes = (client.scopes ?? []).filter(scope => (MCP_CLIENT_SCOPES as readonly string[]).includes(scope));
+      } else {
+        const registeredClient = await auth.api.getOAuthClient({ headers, query: { client_id: clientId } });
+        clientScopes = (registeredClient.scope ?? '').split(/\s+/u).filter(Boolean);
+      }
+      if (!requestedScopes.every(value => clientScopes.includes(value)))
+        throw new Error('OAuth consent request exceeds the registered client scope');
       const linkedResources = await context.adapter.findMany({
         model: 'oauthClientResource',
         where: [{ field: 'clientId', value: clientId }],
@@ -131,7 +153,8 @@ export function createSessionOperations(
         )
       )
         throw new Error('OAuth client is not linked to the requested API resource');
-      return { client: { name: publicClient.client_name ?? 'Unknown client' }, requestedScopes, redirectUri };
+      const name = publicClient.client_name ?? 'Unknown client';
+      return { client: { name: discovered ? `${name} (${new URL(clientId).hostname})` : name }, requestedScopes, redirectUri };
     },
   };
 }

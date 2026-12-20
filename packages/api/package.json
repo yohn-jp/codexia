@@ -31,6 +31,7 @@
     "verify:auth-clients": "node dist/verify-auth-clients.js"
   },
   "dependencies": {
+    "@better-auth/cimd": "catalog:production",
     "@better-auth/core": "1.7.30",
     "@better-auth/oauth-provider": "catalog:production",
     "@better-auth/passkey": "catalog:production",
