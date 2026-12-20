@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 5fc027ada351a92e4cf0bf60a50b128a
-TITLE: Codexia — optical icon system
+TITLE: Codexiaのアイコン設計
 UID: DOC-DESIGN-BRAND-ICON
 OPTIONS:
   ENABLE_MID: True
@@ -12,13 +12,13 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: c3653f01db60d8cff6df1f7628cac851
 STATEMENT: >>>
-The Codexia literary brand icon is an open, leather-bound manuscript with a rising writing quill. The [normative visual design](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) owns its intended appearance, accessibility and optical requirements; `codexia-icon.cjs` is the single dependency-free JavaScript/SVG rendering implementation, not a competing design specification.
+Codexiaのブランドアイコンは、開いた革装の原稿と、上向きに伸びる羽根ペンを表す。[視覚設計の正本](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md)が、意図する外観・アクセシビリティ・サイズごとの光学調整を定める。`codexia-icon.cjs`は依存関係を持たない唯一のJavaScript/SVG描画実装であり、別のデザイン仕様ではない。
 <<<
 
 [[SECTION]]
 MID: 233f204e4110fe6f8e814d3e94848a72
 UID: DOC-DESIGN-BRAND-ICON-build-and-test
-TITLE: Build and test
+TITLE: 生成と検証
 
 [TEXT]
 MID: 5153680b73433f21554e78b16713265d
@@ -26,7 +26,7 @@ STATEMENT: >>>
     node scripts/branding/generate-icons.mjs
     node --test scripts/branding/codexia-icon.test.mjs
 
-The script regenerates `app/public/favicon.svg` and the size-specific SVGs in `app/public/icons/`. All are checked into this branch; Vite copies them into the frontend without a CDN request.
+このスクリプトは`app/public/favicon.svg`と`app/public/icons/`内のサイズ別SVGを再生成する。これらのファイルはこのブランチで管理し、ViteがCDNへアクセスせずフロントエンドへコピーする。
 <<<
 
 [[/SECTION]]
@@ -34,24 +34,24 @@ The script regenerates `app/public/favicon.svg` and the size-specific SVGs in `a
 [[SECTION]]
 MID: d19e610eca1e76644a3a4da4717d06ba
 UID: DOC-DESIGN-BRAND-ICON-pixel-grid-and-optical-rules
-TITLE: Pixel-grid and optical rules
+TITLE: ピクセルグリッドとサイズ別の調整
 
 [TEXT]
 MID: 98c8e1ab40d35d6cc14d13ee9edb163a
 STATEMENT: >>>
-- **16px**: preserve the manuscript silhouette and recognizable quill. The spine is a 1px stroke, important coordinates use intentional integer and half-pixel alignment. Details that would become noise are omitted.
-- **24px**: a separately authored 24-unit master, not a 75% rendering of the 32px art.
-- **32–40px**: dedicated compact master with strong paper/cover separation.
-- **41–96px**: the standard master adds paper depth and a clearer feather shaft.
-- **97px and above**: the premium master retains leather gilding, parchment curvature, ribbon and feather veins.
-- Keep high-quality antialiasing for diagonal curves: pixel alignment is not equivalent to disabling smoothing.
-- Preserve both the dark, light and single-color palettes. Never rely on the icon alone to communicate error/success states.
+- **16px**: 原稿の輪郭と羽根ペンを判別できる形で保つ。背表紙の線幅は1pxとし、重要な座標は整数または半ピクセルに意図して合わせる。ノイズになる細部は省く。
+- **24px**: 32px版を75%に縮小するのではなく、24単位の専用原版を作る。
+- **32–40px**: 紙面と表紙を明確に分けた小型専用版を使う。
+- **41–96px**: 標準版では紙の厚みと羽根軸をより明瞭にする。
+- **97px以上**: 上位版では革装の箔押し、羊皮紙の曲線、しおり、羽根の筋を残す。
+- 斜めの曲線には高品質なアンチエイリアスを使う。ピクセルへの位置合わせは、平滑化を無効にすることではない。
+- ダーク、ライト、単色の各パレットを保つ。エラーや成功の状態をアイコンの色だけで伝えない。
 
-Open `preview.html` to inspect actual CSS pixel sizes and the nearest-neighbor enlarged 16/24/32px rasters. At display scales other than 100%, OS/browser resampling affects the perceived pixel grid.
+`preview.html`を開き、CSS上の実寸と、16/24/32px画像をニアレストネイバー法で拡大した見え方を確認する。表示倍率が100%以外の場合、OSやブラウザーの再サンプリングによってピクセルグリッドの見え方が変わる。
 
-The icon is decorative in browser chrome; do not replace accessible page titles or text labels with it. The meaningful standalone SVG includes a description; decorative inline SVG may use `accessible:false`.
+ブラウザーの枠内では装飾として扱い、アクセシブルなページタイトルやテキストラベルを置き換えない。単独で意味を持つSVGには説明を含める。装飾用のインラインSVGでは`accessible:false`を指定できる。
 
-**Current scope:** SVG branding source and website favicon. Native iOS PNG, multi-resolution ICO and Apple Icon Composer builds remain separate release integration tasks; do not claim those formats have been produced by this branch. Mobile Web/PWA is retired and has no manifest adoption task. Recognition and WCAG 2.2 AA conformance still require manual/assistive-technology acceptance.
+**本書の対象:** SVGのブランド素材とWebサイトのfaviconを定める。ネイティブiOS用PNG、ICO、Apple Icon Composer向け形式の設計・生成は本書の対象外とし、Webのマニフェストに取り込まない。作者用クライアントの対応境界は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] を正本とする。アイコンの判別性とWCAG 2.2 AAへの適合は、手動および支援技術による受入確認を別途必要とする。
 <<<
 
 [[/SECTION]]

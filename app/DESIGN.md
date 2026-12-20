@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Codexia
-description: Owner-confirmed visual design targets for Desktop React Web only; native iOS SwiftUI is specified separately.
+description: Desktop React Webのみを対象とする、owner確認済みの視覚デザイン目標。ネイティブiOS SwiftUIの設計は別途定める。
 colors:
   light:
     accent: "#70452F"
@@ -37,98 +37,98 @@ spacing:
   2xl: 32px
 ---
 
-# Codexia — Design system
+# Codexia — Webデザインシステム
 
-The [normative UX contract](../docs/design/UX-CONTRACT.sdoc), [user screen flows](../docs/design/USER-SCREEN-FLOW.sdoc) and [owner security flows](../docs/design/ADMIN-SCREEN-FLOW.sdoc) define behavior and transitions; visual styling does not override them.
+振る舞いと遷移は[UX契約](../docs/design/UX-CONTRACT.sdoc)、[利用者画面遷移](../docs/design/USER-SCREEN-FLOW.sdoc)、[管理画面遷移](../docs/design/ADMIN-SCREEN-FLOW.sdoc)が定める。見た目の指定でこれらを上書きしない。
 
 <!-- impeccable:design-map -->
-Map: PRODUCT.md
-Full: .impeccable/design-full.md (expanded rationale and requirements; read sections as needed)
+構成: PRODUCT.md
+詳細版: .impeccable/design-full.md（設計根拠と要件の詳細。必要な節を参照する）
 
-## Overview
+## 概要
 
-**静かで文学的、明晰。** Writingは本文優先。他作業は情報密度と効率を高め、視認性・発見性・accessibilityを保つ。
+**静かで文学的、明晰。** 執筆画面では本文を優先する。それ以外の作業では情報密度と効率を高めつつ、視認性・見つけやすさ・アクセシビリティを保つ。
 
-**対象はWindows Chromium（Chrome/Edge）のDesktop React Webのみ**（Impeccable platform: `web`）。Mobile Web/PWA・Capacitor authoring UIは採用目標から除外。iOSは独立したSwiftUI設計であり、本WebデザイントークンやReact部品の共通化を要求しない。詳細は[iOS SwiftUI設計](../docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)。
+**対象はWindows Chromium（Chrome/Edge）上のDesktop React Webのみ**（Impeccableのplatform値は`web`）。Mobile Web/PWAやCapacitor/WebViewによる執筆画面は採用目標に含めない。iOSは独立したSwiftUI設計とし、本書のWebデザイントークンやReact部品との共通化を要求しない。詳細は[iOS SwiftUI設計](../docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)を参照する。
 
-本書の値は目標で実装証拠ではない。[詳細](.impeccable/design-full.md)。UX/a11yは[UX contract](../docs/design/UX-CONTRACT.sdoc)、過去案は[Visual history](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)、製品目的は[Product](PRODUCT.md)。
+本書の値は設計目標であり、実装の証拠ではない。[詳細な設計根拠](.impeccable/design-full.md)、[UX・アクセシビリティ契約](../docs/design/UX-CONTRACT.sdoc)、[過去の視覚案](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)、[製品目的](PRODUCT.md)を参照する。
 
-## Colors
+## 色
 
-Desktop Webは合意済みのLight／Dark／Paperを使用する。YAMLは合意済みの色値を示し、未決定のsurface・状態色を確定するものではない。原稿を視覚的重心とし、ニュートラルな面を基調に、主要操作・現在位置・重要な状態に必要な色を配分する。既存の型付きセマンティックトークンを用い、部品ごとの色値や第二のパレットを追加しない。色の意味、各操作状態、テーマ別のコントラストおよび実画面での受入は [色とテーマの詳細](.impeccable/design-full.md#色とテーマ) に従う。iOSネイティブ側の値は独立設計で定める。
+Desktop Webでは合意済みのLight／Dark／Paperテーマを使う。YAMLは合意済みの色値を示すが、未決定のsurface色や状態色までは定めない。原稿を画面の視覚的な中心に置き、ニュートラルな面を基調として、主要操作・現在位置・重要な状態に必要な色を配分する。既存の型付きセマンティックトークンを使い、部品ごとの色値や第二のパレットを追加しない。色の意味、各操作状態、テーマ別のコントラスト、実画面での受入条件は[色とテーマの詳細](.impeccable/design-full.md#色とテーマ)に従う。iOSネイティブ側の値は独立した設計で定める。
 
-## Typography
+## 文字
 
-UIはNoto Sans JP、原稿はNoto Sans JP／Noto Serif JPを製品標準とする。原稿の明朝／ゴシック選択（16px・行高1.8・最大幅960px）を維持し、狭幅に適応する。Desktop Webでは画面描画を外部通信でブロックしないようGoogle Fonts CSS2を起動後に非同期読み込みし、可変ウェイト400〜700と文字範囲別配信を利用する。OS書体をフォールバックに残す。実行時のフォント取得は表示・編集・保存の必須条件にせず、CSPはスタイル取得先 `fonts.googleapis.com` とフォント取得先 `fonts.gstatic.com` だけを追加許可する。実際の日本語組版、フォント読み込み時のレイアウト変化、転送量、外部通信の可否をブラウザーで検証する。iOS NativeにはこのWeb配信方式を強制しない。
+UIではNoto Sans JP、原稿ではNoto Sans JP／Noto Serif JPを標準書体とする。原稿の明朝／ゴシック選択（16px・行高1.8・最大幅960px）を維持し、狭い表示幅にも適応する。Desktop Webでは、外部通信を待たせて画面描画が止まらないよう、起動後にGoogle Fonts CSS2を非同期で読み込む。可変ウェイト400〜700と文字範囲別の配信を使い、OS書体も代替として残す。実行時のフォント取得は表示・編集・保存の必須条件にしない。CSPで新たに許可する取得先は、スタイル用の`fonts.googleapis.com`とフォント用の`fonts.gstatic.com`に限る。日本語組版、フォント読み込み時のレイアウト変化、転送量、外部通信の可否はブラウザーで検証する。iOSネイティブにはこのWeb配信方式を要求しない。
 
-## Layout
+## レイアウト
 
-Desktop WritingはQuiet Page。他作業は必要面だけ（常時3面にしない）。ブラウザーの拡大・リサイズとアクセシビリティを保つが、Mobile React専用レイアウトやモバイルviewportスクリーンショットは本製品の受入対象外。iOSのタッチ目標はネイティブUI契約で検証する。
+Desktopの執筆画面はQuiet Pageとする。それ以外の作業では必要な領域だけを表示し、常時3面にしない。ブラウザーの拡大・リサイズとアクセシビリティを保つ。Mobile React専用レイアウトやモバイルviewportのスクリーンショットは、本製品の受入対象外とする。iOSのタッチ目標はネイティブUI契約で検証する。
 
-## Elevation & Depth
+## 階層と奥行き
 
-階層はトーン・境界・余白で示し、操作境界を飾り線から分ける。影は浮上面だけ。
+階層は色調・境界・余白で示し、操作対象の境界を装飾線と区別する。影は浮き上がった面に限って使う。
 
-## Components
+## 部品
 
-選択・状態は色以外でも示す。保存・復旧はUX contract準拠。Focusは**3px solid outline、2px offset**、3:1以上、隠さない。
+選択や状態は色以外の手掛かりでも示す。保存・復旧の表示はUX契約に従う。フォーカスには**太さ3pxの実線アウトライン、2pxのオフセット**を付け、コントラスト比3:1以上を確保し、隠さない。
 
-## CSS implementation
+## CSSの実装
 
-Desktop Reactの静的スタイルは [採用技術契約](../docs/architecture/DEPENDENCY-POLICY.sdoc) のvanilla-extractを正本とする。既存CSSの段階移行中も恒久的な二重定義を増やさない。
+Desktop Reactの静的スタイルには、[採用技術契約](../docs/architecture/DEPENDENCY-POLICY.sdoc)で採用したvanilla-extractを使う。既存CSSを段階的に移行する間も、恒久的な二重定義を増やさない。
 
-- 色・余白・文字・状態など共有される意味は既存の型付きsemantic tokenで管理し、同じ設計知識を部品ごとに再定義しない。意味の異なる偶然同じ値は無理に共通化しない。未決定の見た目をlintの都合で確定しない。
-- 局所的な静的スタイルは `style`、意味のある離散的なvariantsは `recipe` を用いる。共有部品のスタイルを再利用する。グローバルなテーマ・基礎スタイル・外部ライブラリの契約等、局所クラスで表現できない境界にのみ `globalStyle` を使う。既存セレクター互換のための移行時の利用は共通化の対象とし、恒久的な拡張先にしない。
-- 静的なJSXインラインスタイルは局所スタイルへ移す。作者の組版設定、実測したパネル幅など実行時にしか決まらない値は、型付きCSS変数または必要な動的スタイルで扱う。CSPを緩和しない。
-- Modern Web GuidanceのCSS・アクセシビリティ指針を使用する。原稿の縦書きとリサイズを踏まえ、意図に合う論理プロパティ、局所スコープ、低い詳細度、ブラウザー標準のセレクターを優先する。例外は意味・互換性に基づき、ライブラリ提供の内部セレクターやリセットを無条件に禁止しない。
-- 静的に強制できる規約は [Biome品質ゲート](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/DEPENDENCY-POLICY.sdoc.html#DOC-ARCHITECTURE-DEPENDENCY-POLICY-biome品質ゲートの正本) で扱う。型付きスタイルの参照はTypeScript、テーマ・表示・操作・性能は実ブラウザー検証でも確認する。ソース行数の削減そのものを目的にしない。
+- 色・余白・文字・状態など共通の意味は既存の型付きセマンティックトークンで管理し、同じ設計判断を部品ごとに再定義しない。意味が異なるのに値だけが同じものは無理に共通化しない。未決定の見た目をlintの都合で決めない。
+- 部品内の静的スタイルには`style`、意味のある選択肢には`recipe`を使い、共通部品のスタイルを再利用する。グローバルなテーマ・基礎スタイル・外部ライブラリとの境界など、局所クラスで表現できない場所に限って`globalStyle`を使う。既存セレクターとの互換性を保つための移行時利用は、共通化と恒久的な拡張先の対象にしない。
+- JSXの静的なインラインスタイルは局所スタイルへ移す。作者の組版設定や実測したパネル幅など、実行時に決まる値は型付きCSS変数または必要な動的スタイルで扱う。CSPを緩和しない。
+- Modern Web GuidanceのCSS・アクセシビリティ指針を参照する。原稿の縦書きと拡大表示を踏まえ、用途に合う論理プロパティ、局所スコープ、低い詳細度、ブラウザー標準のセレクターを優先する。例外は意味と互換性に基づいて判断し、ライブラリの内部セレクターやリセットを一律に禁止しない。
+- 静的に強制できる規約は[Biome品質ゲート](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/DEPENDENCY-POLICY.sdoc.html#DOC-ARCHITECTURE-DEPENDENCY-POLICY-biome品質ゲートの正本)で扱う。型付きスタイルの参照はTypeScriptで確認し、テーマ・表示・操作・性能は実ブラウザーでも検証する。ソース行数の削減自体を目的にしない。
 
-### CSS architecture contract
+### CSSの構造と所有権
 
-Desktop Reactの静的スタイルの構造と所有権。例外は下記と「機械的強制」に列挙したものだけで、増やす場合は本書を更新する。
+Desktop Reactの静的スタイルの構造と所有権を定める。例外は以下と「機械的な強制」に列挙したものに限り、追加する場合は本書を更新する。
 
-**所有権と依存方向**（上位から下位へのみ参照する。逆・横断は禁止）:
+**所有権と依存の向き**（上位から下位だけを参照し、逆向きや横断する依存を作らない）:
 
-1. tokens — `app/src/theme-tokens.ts`と`theme.css.ts`。型付き意味tokenの唯一の宣言場所。Light/Dark/Paperの値をここだけに置き、第2のtoken系統を持たない。
-2. base — `app/src/styles.css.ts`。reset・document・フォーカスリング・reduced-motion・印刷の`globalStyle`。素の要素の見た目（button・input等）は持たない。
-3. `app/src/ui/*` — 共通部品（Button, Field, StatusMessage, Badge, DiffMark, Disclosure, VisuallyHidden）。造形・状態・variantを所有し、`recipe`/`style`で表現する。
+1. tokens — `app/src/theme-tokens.ts`と`theme.css.ts`。型付きセマンティックトークンを宣言する唯一の場所。Light/Dark/Paperの値はここに限り、別系統のトークンを作らない。
+2. base — `app/src/styles.css.ts`。reset・document・フォーカスリング・reduced-motion・印刷向けの`globalStyle`を所有する。素の要素（button・inputなど）の見た目は定めない。
+3. `app/src/ui/*` — 共通部品（Button、Field、StatusMessage、Badge、DiffMark、Disclosure、VisuallyHidden）。見た目・状態・variantを所有し、`recipe`または`style`で表現する。
 4. layout — `app/src/shells/*`、`app/src/workspace/*`。配置と領域管理だけを所有し、子部品の色・文字・境界・サイズを上書きしない。
-5. features — `console`、`settings`、`persistence`、`contributions`、`editor`、`components`。自featureの造形だけを持ち、他featureのCSSをimportしない。共有が必要なものは`ui`へ昇格する。
+5. features — `console`、`settings`、`persistence`、`contributions`、`editor`、`components`。各featureは自分の見た目だけを持ち、他featureのCSSをimportしない。共有が必要な見た目は`ui`へ移す。
 
-例外: `editor/codemirror.css.ts`（CodeMirror生成DOM）、`oauth*.css.ts`（分離されたOAuth entryのbundle）。
+例外: `editor/codemirror.css.ts`（CodeMirrorが生成するDOM）、`oauth*.css.ts`（分離されたOAuth entryのbundle）。
 
-**限定的な残存負債**（構造移行で解消せず、期限付きで追跡する。恒久的な例外にしない）:
+**期限を定めて扱う残存負債**（構造移行だけでは解消せず、恒久的な例外にはしない）:
 
-- 文字サイズ・余白・角丸の共有値は未整理で、semantic token化済みなのは色・影・Shell面。
+- 文字サイズ・余白・角丸の共通値は未整理であり、セマンティックトークン化済みなのは色・影・Shell面だけ。
 
 **共通規則**:
 
-- 造形・状態の所有者は部品自身。祖先セレクター（`.shell .child`）で子の造形を変更しない。文脈差はvariantまたは型付きCSS変数で受ける。
-- `globalStyle`は次に限定する: reset/base、外部ライブラリ内部（CodeMirror等）、`@media print`、Portal/ライブラリ生成DOM、`:root`のtheme宣言。それ以外は`style`/`recipe`。
-- 競合の解消に、詳細度の引き上げ、import順序への依存、`!important`を使わない。`!important`の例外は`prefers-reduced-motion`と`@media print`のみ。
-- `:where(#root)`等による詳細度の人工的な操作で順序依存を隠さない。同一要素・同一プロパティの宣言は1箇所に集約する。
-- 同じ造形を複数ファイルで再宣言しない。未使用class・非表示化された旧実装・互換用の重複宣言は、置換と同じ変更で撤去する。
-- 色・影・状態はsemantic tokenのみ。直接のhex/rgb値はtoken定義内に限る。複数の部品で同じ意味を持つ余白・文字サイズ・角丸も、その意味でtoken化する。意味の異なる偶然同じ値は共通化しない。10–11pxの文字は既存のa11y/UX契約に従う。
-- 静的なJSXインラインスタイルは禁止。実行時値（組版設定、実測寸法）は型付きCSS変数（`createVar`/`assignInlineVars`）で渡す。
-- Mobile Web専用のスタイル・コンポーネントを追加・保持しない。Desktopの拡大表示・リフローは`@media (max-width)`のモバイル最適化ではなく、論理プロパティ・`minmax`・折り返しで満たす。
+- 見た目と状態は各部品が所有する。祖先セレクター（`.shell .child`）で子部品の見た目を変えない。文脈による違いはvariantまたは型付きCSS変数で表す。
+- `globalStyle`はreset/base、外部ライブラリ内部（CodeMirrorなど）、`@media print`、Portalやライブラリが生成するDOM、`:root`のtheme宣言に限る。それ以外は`style`または`recipe`で表す。
+- 詳細度を上げたり、import順序に依存したり、`!important`を使ったりして競合を解消しない。`!important`を使える例外は`prefers-reduced-motion`と`@media print`だけ。
+- `:where(#root)`などで詳細度を人為的に操作し、順序への依存を隠さない。同じ要素とプロパティの宣言は1か所に集約する。
+- 同じ見た目を複数ファイルで再宣言しない。未使用class、非表示にした旧実装、互換性のための重複宣言は、置換と同じ変更で削除する。
+- 色・影・状態にはセマンティックトークンだけを使う。直接のhex/rgb値はトークン定義内に限る。複数部品で同じ意味を持つ余白・文字サイズ・角丸も、意味に応じてトークン化する。意味が異なり値だけ同じ場合は共通化しない。10–11pxの文字は既存のアクセシビリティ／UX契約に従う。
+- JSXの静的なインラインスタイルを使わない。組版設定や実測寸法などの実行時値は、型付きCSS変数（`createVar`/`assignInlineVars`）で渡す。
+- Mobile Web専用のスタイルや部品を追加・保持しない。Desktopの拡大表示とリフローは、`@media (max-width)`によるモバイル最適化ではなく、論理プロパティ・`minmax`・折り返しで対応する。
 
-**機械的強制**: 既存Biome（`biome ci`、`biome.json`のoverrides）を基盤とし、標準ルールで足りない設計制約だけを最小のGritQL pluginで補う（`scripts/ci/biome/plugins/`）。
+**機械的な強制**: 既存のBiome（`biome ci`と`biome.json`のoverrides）を基盤とする。標準ルールで表せない設計制約だけを、最小限のGritQL plugin（`scripts/ci/biome/plugins/`）で補う。
 
-- `no-important-outside-media`: `.css.ts`の`!important`は`print`と`prefers-reduced-motion`のルール内だけ許可する。その他の`@media`内でも禁止する。
-- `no-global-style-in-components`: `globalStyle`はdocument base（`styles.css.ts`）、theme契約、CodeMirror内部（`editor/codemirror.css.ts`、`editor/terminology.css.ts`）、独立したOAuth entryだけに限定する。許可ファイルは`biome.json`のoverrideで除外し、増やす場合は設計正本の更新を要する。
+- `no-important-outside-media`: `.css.ts`の`!important`は`print`と`prefers-reduced-motion`の規則内だけで許可する。それ以外の`@media`内でも禁止する。
+- `no-global-style-in-components`: `globalStyle`はdocument base（`styles.css.ts`）、theme契約、CodeMirror内部（`editor/codemirror.css.ts`、`editor/terminology.css.ts`）、独立したOAuth entryに限る。許可ファイルは`biome.json`のoverrideで除外し、追加時は設計正本を更新する。
 - `style/noInlineStyles`でJSXの静的なインラインスタイルを禁止する。実行時の値は型付きCSS変数で渡し、その代入箇所に値の由来を記した局所的な例外を置く。
-- `style/noRestrictedImports`: featureは他featureのCSSをimportしない。`app/src/ui`はfeatureのCSSをimportしない。共有が必要な造形は`ui`へ昇格する。
-- 変更ファイルは全体がBiomeの整形・lintを満たす（CI `biome-ci`）。個別のclass名・件数の文字列一致テストは追加しない。
+- `style/noRestrictedImports`: featureは他featureのCSSをimportしない。`app/src/ui`もfeatureのCSSをimportしない。共有する見た目は`ui`へ移す。
+- 変更したファイル全体をBiomeの整形・lintに適合させる（CIの`biome-ci`）。個別のclass名や件数を文字列一致で検査するテストは追加しない。
 
-**責務の分担**: 静的に強制できない規約（所有権、tokenの一元性、共通部品の造形を上書きしないこと）はコードレビューで担保する。実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）は表示品質と既存表示の維持を担保するもので、所有権やtokenの一元性を証明しない。
+**責務の分担**: 静的に強制できない規約（所有権、トークンの一元性、共通部品の見た目を上書きしないこと）はコードレビューで確認する。実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）は表示品質と既存表示の維持を確かめる。所有権やトークンの一元性を証明するものではない。
 
-## Brand icon
+## ブランドアイコン
 
-The approved Codexia mark represents an **open leather-bound manuscript and a rising writing quill**. It must read as literature and writing even at a 16px favicon size; tiny versions shall retain only strong, aligned book and quill silhouettes instead of shrinking ornamental detail indiscriminately. Use separately optically adjusted masters for 16px, 24px, 32–40px, 41–96px, and 97px-and-above presentations. Small sizes require intentional pixel-grid placement, while larger variants can restore paper, binding and feather details. Maintain light, dark and single-color palettes and usable contrast. The icon does not replace accessible text or convey state by color alone.
+承認済みのCodexiaロゴは、**開いた革装の原稿と、上向きに伸びる羽根ペン**を表す。faviconの16px表示でも文学と執筆を連想できる形にする。小さい版では装飾を一律に縮小せず、本と羽根ペンの輪郭をはっきり保つ。16px、24px、32–40px、41–96px、97px以上の各表示向けに、サイズに合わせて光学調整した原版を用意する。小さいサイズではピクセルグリッドに意図して配置し、大きい版では紙、表紙、羽根の細部を戻す。ライト、ダーク、単色の配色と十分なコントラストを保つ。アイコンでアクセシブルなテキストを置き換えたり、色だけで状態を伝えたりしない。
 
-The [SVG implementation and regeneration procedure](../docs/design/BRAND-ICON.sdoc) must conform to this visual contract. Native iOS raster asset creation, PWA installation metadata, ICO support and Apple icon packaging require their own build/acceptance work; the accepted visual design is not evidence those formats are shipped.
+SVGの実装と再生成手順は[アイコン設計](../docs/design/BRAND-ICON.sdoc)に従う。iOSネイティブ用のラスター画像、PWAのインストール情報、ICO対応、Apple向けアイコンのパッケージ化には、それぞれ別のビルド・受入作業が必要である。視覚設計の承認は、これらの形式が配布済みである証拠にはならない。
 
-## Do's and Don'ts
+## 推奨すること／避けること
 
-- Do: Quiet Page、作業密度、両shellの意味tokenを保つ。
-- Don't: dashboard化・過剰装飾・a11y/原稿保護の弱化・未決定値の補完。CSS・画像は証拠ではない。
+- 推奨: Quiet Page、適切な作業密度、両shellの意味トークンを保つ。
+- 避ける: ダッシュボード化、過剰な装飾、アクセシビリティや原稿保護の弱化、未決定値の補完。CSSや画像だけを根拠に適合を主張しない。

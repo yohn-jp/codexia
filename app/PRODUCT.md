@@ -8,7 +8,7 @@ web
 
 ## Users
 
-The primary user is an individual author writing Japanese-language novels. They manage works, volumes, chapters, and scenes while writing, revising, reading, consulting references, and reviewing changes.
+主な利用者は日本語の小説を書く個人の作者である。作品・巻・章・シーンを管理しながら、執筆、改稿、読書、資料参照、変更のレビューを行う。
 
 ## Product Purpose
 
@@ -16,45 +16,45 @@ The primary user is an individual author writing Japanese-language novels. They 
 
 ## Positioning
 
-Codexia is a manuscript-centered writing environment whose documented mechanism is PostgreSQL as the sole manuscript authority. Its core value is helping authors keep creative context while moving among writing, revision, reference, reading, and review. It is not a Git client or a generic project-management dashboard.
+Codexiaは原稿を中心に据えた執筆環境であり、執筆・改稿・資料参照・読書・レビューを行き来しても創作の文脈を保ち、作者が作品を育てられることを価値とする。Gitクライアントや汎用のプロジェクト管理ダッシュボードではない。原稿の保存・認可・復旧の正本は[システム設計](../docs/architecture/SYSTEM-DESIGN.sdoc)と各領域の設計契約に従う。
 
 ## Operating Context
 
-- **Current supported authoring product:** Windows Chromium (Chrome/Edge) Desktop Web (React/CodeMirror).
-- **Accepted iOS target:** a separate native iOS app (SwiftUI, with UIKit/TextKit where justified). Native development and automatic Xcode validation are paused; implementation and physical-device acceptance remain incomplete, so iOS is not currently a supported authoring deliverable.
-- Mobile Web/PWA and Capacitor/WebView authoring have been retired from the product, including the `/mobile/` route and Mobile authoring shell.
-- Desktop and iOS **do not share UI components or client-side state implementation**. They share only the server API/domain requirements and manuscript protection semantics. The web Impeccable design system applies to Desktop Web; native iOS design/acceptance is governed by [iOS SwiftUI architecture](../docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc). Android support is not implied.
-- Writing, reading, reference, and review are ways to work with the same manuscript context, not separate manuscript authorities.
+- 作者用クライアントの対応境界は[システム設計](../docs/architecture/SYSTEM-DESIGN.sdoc)と[要件登録簿](../docs/requirements/REQUIREMENT-REGISTER.sdoc)が所有する。
+- 採用済みのiOS目標は、必要に応じてSwiftUIとUIKit/TextKitを使う独立したネイティブアプリである。実装経路・テスト・提供状況は[トレーサビリティ登録簿](../docs/verification/TRACEABILITY-REGISTER.sdoc)と対象source SHAに紐づくCertificationを参照する。
+- Mobile Web/PWAのサポート境界は[システム設計](../docs/architecture/SYSTEM-DESIGN.sdoc)に従う。
+- DesktopとiOSで**UI部品やクライアント側状態の実装を共有しない**。共有するのはサーバーAPI／ドメインの要求と原稿保護の意味だけである。Web向けのImpeccableデザインシステムはDesktop Webに適用し、iOSネイティブの設計・受入は[iOS SwiftUIアーキテクチャ](../docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)に従う。Androidへの対応を意味しない。
+- 執筆、読書、資料参照、レビューは、同じ原稿の文脈を扱う方法であり、別々の原稿正本ではない。
 
 ## Capabilities and Constraints
 
-- Manuscripts are organized as works with volume, chapter, and scene structure.
-- PostgreSQL is the sole manuscript authority. Git persistence, synchronization, history, and compatibility fallbacks are retired.
-- In the accepted target architecture, Desktop Web and native iOS have independent presentation, interaction and client-side authoring/recovery implementations. The current supported authoring product is Desktop Web; native iOS implementation and acceptance are incomplete. PostgreSQL is the only authoritative manuscript store.
-- Search, analysis, and assistant tools are optional; local writing must not depend on their availability. Sending manuscript content to an external assistant requires explicit consent.
-- Preserve Japanese text entry and composition, reading position, manuscript formatting, and safe recovery across navigation and platform surfaces.
+- 原稿は作品を単位とし、巻・章・シーンで構成する。
+- PostgreSQLを原稿の唯一の正本とする。原稿の永続化・同期・履歴と互換性境界の詳細は[システム設計](../docs/architecture/SYSTEM-DESIGN.sdoc)と[データモデル](../docs/architecture/DATA-MODEL.sdoc)に従う。
+- Desktop WebとiOSネイティブは表示・操作・クライアント側の執筆／復旧実装を独立させる。原稿の正本と保存契約は[システム設計](../docs/architecture/SYSTEM-DESIGN.sdoc)と[操作・状態・復旧の詳細設計](../docs/design/INTERACTION-CONTRACT.sdoc)に従う。
+- 検索・分析・アシスタント機能は任意であり、ローカルでの執筆をそれらの利用可能性に依存させない。原稿を外部アシスタントへ送るときは明示的な同意を得る。
+- 日本語入力と文字変換、読書位置、原稿の書式を保ち、画面遷移や各プラットフォームで安全に復旧できるようにする。
 
 ## Brand Commitments
 
-The product name is Codexia. The accepted brand icon is an **open leather-bound manuscript with a rising quill**. Its design must remain recognizable at browser-favicon sizes, use deliberately simplified optical masters at small sizes, and remain available in light/dark and single-color variants. The [visual design system](DESIGN.md) owns the icon's intended appearance and accessibility constraints; the [icon generator](../docs/design/BRAND-ICON.sdoc) is an implementation, not a competing design authority. Unapproved brand voice, native icons and other identity assets are not implied by this decision.
+製品名はCodexiaとする。承認済みのブランドアイコンは、**開いた革装の原稿と上向きに伸びる羽根ペン**を表す。ブラウザーのfaviconサイズでも判別できる形を保ち、小さい表示向けには意図して簡略化・光学調整した原版を使う。ライト／ダークと単色の各版を用意する。[視覚デザインシステム](DESIGN.md)がアイコンの意図する外観とアクセシビリティ上の制約を所有し、[アイコン生成器](../docs/design/BRAND-ICON.sdoc)は実装であって、別のデザイン正本ではない。未承認のブランド文体、ネイティブアイコン、その他の識別素材は、この決定に含まれない。
 
 ## Evidence on Hand
 
-- [Canonical system design](../docs/architecture/SYSTEM-DESIGN.sdoc) and [documentation authority](../docs/architecture/DOCUMENTATION-AUTHORITY.sdoc) define the system's design-first source of truth, distinct from implementation.
-- [User screen transitions](../docs/design/USER-SCREEN-FLOW.sdoc) and [owner security transitions](../docs/design/ADMIN-SCREEN-FLOW.sdoc) define screen flow contracts.
-- [Design and UX contract](../docs/design/UX-CONTRACT.sdoc) defines the author experience and acceptance targets; it is not a report that every target is implemented or accepted in production.
-- [Codexia design system](DESIGN.md) records owner-confirmed visual direction and separates unresolved details from adopted decisions.
-- [Visual system history](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc) preserves existing proposals and comparisons; its earlier choices are not automatically current specifications.
-- [UI redesign acceptance record](https://github.com/yohn-jp/codexia/blob/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/evidence/ui-redesign-v2/acceptance.md) documents synthetic manuscript fixtures and the initial redesign capture. It notes that screenshots predate later review fixes, so they are not current rendered-state proof. No real user manuscript was used for those captures.
+- [システム設計](../docs/architecture/SYSTEM-DESIGN.sdoc)と[文書の正本と優先順位](../docs/architecture/DOCUMENTATION-AUTHORITY.sdoc)は、実装とは独立したDesign-firstの正本を定める。
+- [利用者画面遷移](../docs/design/USER-SCREEN-FLOW.sdoc)と[管理画面遷移](../docs/design/ADMIN-SCREEN-FLOW.sdoc)は、画面の遷移契約を定める。
+- [デザイン・UX契約](../docs/design/UX-CONTRACT.sdoc)は作者の体験と受入目標を定める。すべての目標が実装済み、または本番受入済みであると示す報告ではない。
+- [Codexiaデザインシステム](DESIGN.md)は所有者が確認した視覚方針を記録し、未決定事項と採用済みの決定を区別する。
+- [過去の視覚システム](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)は既存の提案と比較を保存している。過去の選択を現在の仕様として自動的に扱わない。
+- [UI再設計の受入記録](https://github.com/yohn-jp/codexia/blob/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/evidence/ui-redesign-v2/acceptance.md)は合成原稿fixtureと初期の再設計画面を記録する。スクリーンショットは後のレビュー修正より前のものであり、現在の描画状態を示す証拠ではない。撮影に実利用者の原稿は使っていない。
 
 ## Product Principles
 
-- Keep the author's current manuscript and creative context at the center of work.
-- Show manuscript protection and recovery truthfully; never imply a save or recovery that has not been confirmed.
-- Let authors move among writing, reading, references, and review without losing their place or editing context.
-- Design Desktop Web and native iOS independently for their input contexts; preserve the same manuscript and API authorization boundaries without forcing a shared UI implementation.
-- Keep optional analysis and external assistance from becoming prerequisites for writing.
+- 作業の中心に、作者が現在扱っている原稿と創作の文脈を置く。
+- 原稿の保護と復旧は確認できた範囲だけを正確に示し、確認前の保存や復旧を保証しない。
+- 執筆、読書、資料参照、レビューを行き来しても、読書位置や編集の文脈を失わないようにする。
+- Desktop WebとiOSネイティブは、それぞれの入力環境に合わせて独立に設計する。UI実装の共通化を強制せず、同じ原稿とAPI認可の境界を保つ。
+- 任意の分析や外部支援を執筆の前提条件にしない。
 
 ## Accessibility & Inclusion
 
-Use WCAG 2.2 A/AA as the applicable baseline. Support Japanese composition and ruby text, 200% text enlargement, and 320 CSS-pixel reflow where applicable. A 44×44 CSS-pixel target is the product goal for primary touch actions, above the WCAG AA minimum.
+該当する基準としてWCAG 2.2 A/AAを適用する。必要な箇所では、日本語の文字変換とルビ、文字の200%拡大、幅320 CSS pxでのリフローに対応する。主要なタッチ操作の目標サイズは44×44 CSS pxとし、WCAG AAの最低基準を上回る。

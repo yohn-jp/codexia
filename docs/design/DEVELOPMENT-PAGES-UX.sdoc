@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 640c32f0d3e021a90f729602c7307e00
-TITLE: GitHub Pages 統合ポータル — サイトマップと画面UX設計
+TITLE: GitHub Pages統合ポータル — サイトマップと画面体験設計
 UID: DOC-DESIGN-DEVELOPMENT-PAGES-UX
 OPTIONS:
   ENABLE_MID: True
@@ -13,7 +13,7 @@ IMPORT_FROM_FILE: @codexia
 MID: 4161ffe8b73d62b1a5b4dc93d0dfae09
 STATEMENT: >>>
 **文書種別は設計詳細。** Codexia の GitHub Pages が提供する開発ポータルの画面と操作を扱う。
-運用と出典は各機能の資料を参照する。[LINK: DOC-VERIFICATION-CI-CD, Pages公開契約] ／ [LINK: DOC-VERIFICATION-CI-CD, CI/CD] ／ [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] ／ [LINK: DOC-VERIFICATION-CI-DASHBOARD, CI Observatory]
+運用と出典は各機能の資料を参照する。[LINK: DOC-VERIFICATION-CI-CD, Pages公開契約] ／ [LINK: DOC-VERIFICATION-CI-CD, CI/CD] ／ [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, 設計図ポータル] ／ [LINK: DOC-VERIFICATION-CI-DASHBOARD, CI観測画面]
 
 公開設計は既存ポータルで、公式 Pagefind UI による日本語本文・UID・英数字の検索を提供する。検索結果は生成済みの StrictDoc 文書を開く。索引の入力と版管理は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-public-design-search, 仕様ツールチェーン] に従う。
 <<<
@@ -51,13 +51,13 @@ STATEMENT: >>>
 
 | URL | 表示名 / 画面ID | 責務 |
 | --- | --- | --- |
-| `/` | Portal / PORTAL-01 | 主要機能への入口、サイトマップ、ビルド SHA、GitHub への導線 |
-| `/architecture/` | Architecture Atlas / ARCH-01 | LikeC4 の構造図と Mermaid の設計図を選択し、SHA 固定の正本を閲覧 |
-| `/ci/` | CI Observatory / CI-01 | PR と実行 SHA を起点とする公開 CI テレメトリ、履歴、診断 JSON |
-| `/api/` | API Reference / API-01 | TypeSpec由来のOpenAPI契約からmethod、schema、security、error responseを参照 |
-| `/audit/` | Source Audit / AUDIT-01 | main HEADのsnapshot索引と収録状況 |
-| `/snapshots/<SHA>/` | Source Snapshot Artifacts / AUDIT-03 | Repomix の全体 JSON、分割 JSON、manifest。観測した main のみ `docs/` の全Git管理文書を収録した `docs.md` を提供し、Source Audit の main 導線からダウンロードできる。全体 Repomix JSON からは抽出せず、同一 SHA の Git tree と blob から直接生成する。冒頭に SHA・件数・原文バイト数・パス一覧を記載し、ファイルごとに見出しと原文を収録する。公開ポリシーに抵触するファイル、非UTF-8、非通常blob、欠落、改変、予算超過は失敗とし、不完全な文書を配布しない。manifest に成果物および各原文のサイズと SHA-256 を記録し、全件の復元・照合を行う。全体・分割JSONのRepomix経路は維持する。 |
-| GitHub Docs / Repository / Actions | External | 正本ドキュメント、ソース、Actions の実行記録 |
+| `/` | ポータル / PORTAL-01 | 主要機能への入口、サイトマップ、ビルド SHA、GitHub への導線 |
+| `/architecture/` | 設計図ポータル / ARCH-01 | LikeC4 の構造図と Mermaid の設計図を選択し、SHA 固定の正本を閲覧 |
+| `/ci/` | CI観測 / CI-01 | PR と実行 SHA を起点とする公開 CI テレメトリ、履歴、診断 JSON |
+| `/api/` | APIリファレンス / API-01 | TypeSpec由来のOpenAPI契約からmethod、schema、security、error responseを参照 |
+| `/audit/` | ソース監査 / AUDIT-01 | main HEADのsnapshot索引と収録状況 |
+| `/snapshots/<SHA>/` | ソーススナップショット成果物 / AUDIT-03 | Repomix の全体 JSON、分割 JSON、manifest。観測した main のみ `docs/` の全Git管理文書を収録した `docs.md` を提供し、ソース監査の main 導線からダウンロードできる。全体 Repomix JSON からは抽出せず、同一 SHA の Git tree と blob から直接生成する。冒頭に SHA・件数・原文バイト数・パス一覧を記載し、ファイルごとに見出しと原文を収録する。公開ポリシーに抵触するファイル、非UTF-8、非通常blob、欠落、改変、予算超過は失敗とし、不完全な文書を配布しない。manifest に成果物および各原文のサイズと SHA-256 を記録し、全件の復元・照合を行う。全体・分割JSONのRepomix経路は維持する。 |
+| GitHub Docs / Repository / Actions | 外部 | 正本ドキュメント、ソース、Actions の実行記録 |
 
 サイト内の `/` は GitHub Pages のプロジェクトパス `/codexia/` を指す。[LINK: DOC-VERIFICATION-CI-CD, Pages公開契約]
 <<<
@@ -72,7 +72,7 @@ MID: e1f33c037b36725d2cfe16259cff6008
 STATEMENT: >>>
 ```mermaid
 flowchart TB
-    HOME["/ — Development Portal<br/>サイトマップ・版と状態"]
+    HOME["/ — 開発ポータル<br/>サイトマップ・版と状態"]
     HOME --> ARCH["/architecture/<br/>設計図を探す"]
     HOME --> CI["/ci/<br/>CI観測を調べる"]
     HOME --> AUDIT["/audit/<br/>ソース監査資料"]
@@ -96,17 +96,17 @@ TITLE: 2. グローバルな情報設計
 [TEXT]
 MID: e68be1dd19b0effbb219b18f79869c62
 STATEMENT: >>>
-**Desktop:**
+**Desktop Web:**
 
-1. **グローバルヘッダー:** `Codexia / Development`、`概要`・`Architecture`・`CI`・`API`・`Source Audit`。正本GitHub Docsは外部リンクとして明示する。各機能の現在位置は`aria-current`で示す。
+1. **共通ヘッダー:** `Codexia / 開発ポータル`、`概要`・`設計図`・`CI`・`API`・`ソース監査`。正本GitHub Docsは外部リンクとして明示する。各機能の現在位置は`aria-current`で示す。
 2. **トップの主領域:** ユーザーのタスクから探せるカード。「設計を確認」「CIの待ちを分析」「監査資料を得る」。各カードは**何が分かるか・何が分からないか・データの基準**を短く記載し、一つの明確な操作リンクを置く。
 3. **サイトマップ:** 全主要URLと説明、詳細画面・ダウンロードの関係を表示。生成されなかった機能を機能一覧から消さず「利用不可／証拠不明」と示し、代替のGitHubリンクを提供する。
-4. **版とデータの帯:** 「Published Pages source SHA」（サイト生成に使用したmain SHA）と、各機能の観測モデルを別々に表示。CIを`live`、Atlasを`build snapshot`、Auditを`main snapshot`として区別する。
+4. **版とデータの帯:** 「Pagesの公開元SHA」（サイト生成に使用したmain SHA）と、各機能の観測モデルを別々に表示。CIを`live`、Atlasを`build snapshot`、Auditを`main snapshot`として区別する。
 5. **補助領域:** サイトの生成方針、検証対象、Docs・Actionsへのリンク。実際のrunner/CIのグリーン判定は表示しない。
 
-**Mobile（幅320pxから）:** ヘッダー・ナビを折畳可能にし、カードは1列、サイトマップは読みやすい入れ子リストへ。モーダルでナビを占有しない。ScalarのAPI Referenceはendpoint listを折返し、schemaやresponseの横幅を画面内に収める。長いファイル名/SHAは改行できる一方、全文をコピーできる。キーボード、focus-visible、スクリーンリーダーの見出し階層、reduce-motionに対応する。
+**モバイル表示（幅320pxから）:** ヘッダー・ナビを折畳可能にし、カードは1列、サイトマップは読みやすい入れ子リストへ。モーダルでナビを占有しない。ScalarのAPIリファレンスはendpoint listを折返し、schemaやresponseの横幅を画面内に収める。長いファイル名/SHAは改行できる一方、全文をコピーできる。キーボード、focus-visible、スクリーンリーダーの見出し階層、reduce-motionに対応する。
 
-**共通ルール:** カードは単なる大きなリンクにせず、説明・対象SHA・閲覧入口を分離。サイトのリンクはサイトルート相対/相対URLを使い`/codexia/`というGitHub Pagesのproject pathを壊さない。状態表示は`loading`・`ready`・`empty`・`unavailable`・`truncated`・`stale`を区別し、HTTPエラーやAPI制限を空データと混同しない。
+**共通ルール:** カードは単なる大きなリンクにせず、説明・対象SHA・閲覧入口を分離する。サイトのリンクはサイトルート相対/相対URLを使い、`/codexia/`というGitHub Pagesのproject pathを壊さない。状態表示は`loading`・`ready`・`empty`・`unavailable`・`truncated`・`stale`を区別し、HTTPエラーやAPI制限を空データと混同しない。
 
 共通ナビゲーションは、リンクの順序と現在位置を画面幅によらず揃える。
 キーボードで本文に移動できるようにし、フォーカスを明示する。
@@ -124,7 +124,7 @@ MID: bcdc5dcc9fa1f2be4faf7015dfab06e1
 STATEMENT: >>>
 ```mermaid
 flowchart LR
-    OPEN["Portal-01<br/>目的から選ぶ"] --> SELECT{"関心領域"}
+    OPEN["PORTAL-01<br/>目的から選ぶ"] --> SELECT{"関心領域"}
     SELECT -->|設計| A["ARCH-01<br/>設計図一覧"]
     SELECT -->|CI| C["CI-01<br/>PRとジョブ分析"]
     SELECT -->|監査| S["AUDIT-01<br/>main資料"]
@@ -169,7 +169,7 @@ Source Audit はmain HEADの詳細を展開し、SHAによる直リンクで該�
 [[SECTION]]
 MID: 567dbd09f9e321f9e84751e37b986ee3
 UID: DOC-DESIGN-DEVELOPMENT-PAGES-UX-5-ci分析のux
-TITLE: 5. CI分析のUX
+TITLE: 5. CI分析のユーザー体験
 
 [TEXT]
 MID: d97eb3596f25363cc4257657678e0d4e
@@ -229,12 +229,12 @@ flowchart LR
 [[SECTION]]
 MID: 8f135f64838d20cd18c504101ece6f37
 UID: DOC-DESIGN-DEVELOPMENT-PAGES-UX-6-auditとarchitectureのux
-TITLE: 6. AuditとArchitectureのUX
+TITLE: 6. ソース監査・設計図のユーザー体験
 
 [TEXT]
 MID: 4e8e6d14d1782a0c741cd53487ba35e2
 STATEMENT: >>>
-**Audit:** mainの正確なHEADだけを表示し、`ready`、`partial`、`blocked`を区別する。スナップショットの生成者・出典と「AIレビューを実行していないこと」を明記する。`/audit/`は索引画面であり、`/manifest.json`・`/snapshots/`を二重生成しない。他ブランチやOCRレビュー入力は公開しない。
+**ソース監査:** mainの正確なHEADだけを表示し、`ready`、`partial`、`blocked`を区別する。スナップショットの生成者・出典と「AIレビューを実行していないこと」を明記する。`/audit/`は索引画面であり、`/manifest.json`・`/snapshots/`を二重生成しない。他ブランチやOCRレビュー入力は公開しない。
 <<<
 
 [[SECTION]]
@@ -254,7 +254,7 @@ flowchart LR
     STOP --> BACK
 ```
 
-**Architecture:** 現在の原文SHA、採用設計/目標/未実装の別を示したうえで、図→文書→関連ファイルを明示的に移動する。図の選択だけで実装済みとしない。関連実装パスがある場合は、Atlas と同じコミット SHA の GitHub ソースに直接リンクする。
+**設計図:** 現在の原文SHA、採用設計/目標/未実装の別を示したうえで、図→文書→関連ファイルを明示的に移動する。図の選択だけで実装済みとしない。関連実装パスがある場合は、設計図ポータルと同じコミットSHAのGitHubソースに直接リンクする。
 <<<
 
 [[/SECTION]]
@@ -338,7 +338,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 25f480c2ed7afa41fc52f7229046206a
 UID: DOC-DESIGN-DEVELOPMENT-PAGES-UX-code-scanning-エクスポート認可境界
-TITLE: Code scanning エクスポート（認可境界）
+TITLE: Code scanningのエクスポート（認可境界）
 
 [TEXT]
 MID: 6dfcc5ac46602d3d5b459691d9a2a1ed

@@ -1,19 +1,17 @@
-# Codexia — Design system (expanded detail)
+# Codexiaのデザインシステム（詳細）
 
-> Expanded rationale and requirements for the design-system map in [DESIGN.md](../DESIGN.md). The map and this file preserve the owner-confirmed visual design. The map carries normative tokens and core rules; this file retains the full rationale and constraints.
-
-> **Status:** デザインの方向とLight／Dark／Paperの共通アクセント・補助文字・操作境界・選択境界・focus色はオーナー合意済み。背景・surface・状態色の細部と実画面での最終コントラスト確認は継続中。
+> [DESIGN.md](../DESIGN.md)のデザインシステム図を補足する理由と要件を記す。図と本書はownerが確認した視覚設計を保つ。図は規範となるtokenと基本規則を示し、本書はその根拠と制約を説明する。
 
 ## 文書の責務
 
-- [DESIGN.md](../DESIGN.md) is the visual design authority and token map; this file retains its expanded detail.
-- [UX contract](../../docs/design/UX-CONTRACT.sdoc) は、UX・操作・体験とアクセシビリティ契約の正本である。適用可能な契約を視覚判断で弱めない。
-- [Visual system](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc) は、既存案、比較、検討履歴を保管する。合意済みのデザイン仕様と異なる過去の提案は、現在の採用仕様として扱わない。
-- [Product](../PRODUCT.md) は、対象利用者、製品の目的、プラットフォームを定める。
+- [DESIGN.md](../DESIGN.md)は視覚設計とtoken mapの正本であり、本書は詳細を補足する。
+- [UX契約](../../docs/design/UX-CONTRACT.sdoc)は体験、操作、accessibilityの正本である。視覚設計の判断で適用可能な契約を弱めない。
+- [視覚システムの検討記録](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)には過去の案と比較を記録している。過去の提案を現在の採用仕様として扱わない。
+- [製品概要](../PRODUCT.md)は対象利用者、製品の目的、platformを定める。
 
-本書は、合意済みの視覚原則と未決定事項を区別する。CSSの現状やスクリーンショットは検討材料であり、それだけで採用判断とはみなさない。デザイン文書は実装状況や実機受入を証明しない。
+本書は、採用済みの視覚原則を定める。CSSの現状やscreenshotは検討材料であり、それだけで採用判断とはみなさない。デザイン文書は実装状況や実機受入を証明しない。
 
-## Creative North Star
+## デザインの中心となる方向
 
 **静かで文学的、明晰なデザインを基調とする。執筆時は本文への集中を最優先し、構成・調査・レビューでは情報密度と操作効率を高める。過剰な装飾やダッシュボード的な視覚表現は避けるが、情報の視認性、操作の発見可能性、アクセシビリティを犠牲にしない。**
 
@@ -21,9 +19,9 @@ Quiet Page を Writing の基本とする。Folio Atlas の考え方は、構成
 
 ## プラットフォームとシェル
 
-このImpeccable Webデザインシステムの対象はDesktop React Webのみ。iOSは独立SwiftUI Nativeアプリで、Mobile Web/PWAとCapacitor WebViewによる執筆機能は撤去済み。WebとiOSのReact部品・CSS・デザイントークンの共用は要求しない。Native詳細は[SwiftUI設計](../../docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)。
+このImpeccable Webデザインシステムの対象はDesktop React Webである。iOSは独立したSwiftUI native appとし、Mobile Web/PWAやCapacitor WebViewによる執筆を製品対象に含めない。WebとiOSでReact部品、CSS、デザイントークンを共有しない。nativeの詳細は[SwiftUI設計](../../docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)に従う。
 
-Desktop WebとNative iOSは独立UIを持つ。原稿・Revision・保護・認可のCore/API契約は同じだが、画面・操作・クライアント状態のコード共有は不要。Desktop Webのズーム・リサイズには配慮し、React Mobile専用viewport受入は行わない。
+Desktop WebとiOS nativeは独立UIを持つ。原稿・Revision・保護・認可のCore/API契約は同じだが、画面・操作・クライアント状態のコード共有は不要。Desktop Webのズーム・リサイズには配慮し、React Mobile専用viewport受入は行わない。
 
 ## 色とテーマ
 
@@ -31,7 +29,7 @@ Desktop WebとNative iOSは独立UIを持つ。原稿・Revision・保護・認�
 
 Desktop 由来の **ココア／ティール／墨** を共通paletteの方向とする。Desktop Webで同じセマンティック色の役割を共有し、Light/Dark/Paperを維持する。次表はWebの値でありiOS Nativeには強制しない。
 
-| Theme | Accent / On-accent | Secondary text | Interaction boundary | Selected boundary | Focus |
+| テーマ | accent / accent上の文字 | 補助文字 | 操作境界 | 選択境界 | focus |
 | --- | --- | --- | --- | --- | --- |
 | Light | `#70452F` / `#FFFEFA` | `#6D675E` | `#8D8375` | `#7F5B3F` | `#70452F` |
 | Dark | `#7DAF9F` / `#08120F` | `#93A0AE` | `#687583` | `#7DAF9F` | `#7DAF9F` |
@@ -43,16 +41,16 @@ Webの同じ意味tokenを二重化しない。Paper の原稿面とLight canvas
 
 | 役割 | 用途 |
 | --- | --- |
-| Canvas | シェル全体の背景 |
-| Surface / Subtle surface | 原稿、ナビゲーション、補助情報の面 |
-| Text / Secondary text | 本文と補助情報の文字 |
-| Accent / On-accent | 主操作や限られた強調、およびその上の文字 |
-| Decorative boundary | 面を静かに区切る境界。操作可能性や状態認識には使わない。色値は背景・surface決定後に設定 |
-| Interaction boundary | 入力欄、操作面など、操作可能性の認識に必要な境界。上表のtokenを使う |
-| Selected surface / Selected boundary | 選択中・現在位置の背景と境界。境界は上表のtokenを使い、色以外の状態手掛かりも保つ |
-| Focus | keyboard focus の可視表示。上表のtokenを使う |
-| Status | error、warning、success とその文字・記号 |
-| Difference | 追加・削除・変更の区別。色だけを意味の手掛かりにしない |
+| 背景 | シェル全体の背景 |
+| 面 / 控えめな面 | 原稿、navigation、補助情報の面 |
+| 本文 / 補助文字 | 本文と補助情報の文字 |
+| accent / accent上の文字 | 主操作や限られた強調、およびその上の文字 |
+| 装飾境界 | 面を静かに区切る境界。操作可能性や状態認識には使わない。色値は背景・面の決定後に設定 |
+| 操作境界 | 入力欄、操作面など、操作可能性の認識に必要な境界。上表のtokenを使う |
+| 選択面 / 選択境界 | 選択中・現在位置の背景と境界。境界は上表のtokenを使い、色以外の状態手掛かりも保つ |
+| focus | keyboard focusの可視表示。上表のtokenを使う |
+| 状態 | error、warning、successとその文字・記号 |
+| 差分 | 追加・削除・変更の区別。色だけを意味の手掛かりにしない |
 
 Desktop Web内では同じ役割を同じ意味で使う。装飾的な区切り線と操作・選択状態を示す境界は別の役割とし、薄い区切り線を操作状態の唯一の手掛かりにしない。
 
@@ -109,7 +107,7 @@ Desktop Web内では同じ役割を同じ意味で使う。装飾的な区切り
 
 Writing は Quiet Page を基調とし、本文と現在の執筆文脈へ視線を集める。構成や参照は必要に応じて呼び出せる。常時表示する道具を増やして本文幅を圧迫しない。
 
-### Research / Structure / Review
+### 調査・構成・レビュー
 
 作業別に必要な面を組み合わせる。常時「構成・原稿・参照」の3面を並べることは要求しない。比較・整理に必要な情報密度と操作効率を高めながら、原稿の可読幅と各情報の関係を保つ。狭い画面では同じ情報をタブ、ドロワー、シート等へ適応させる。
 
@@ -123,21 +121,15 @@ Writing は Quiet Page を基調とし、本文と現在の執筆文脈へ視線
 
 アクセシビリティ契約は [UX contract](../../docs/design/UX-CONTRACT.sdoc) をそのまま維持する。WCAG 2.2 A/AA、200%文字拡大、320 CSS px の reflow、keyboard と focus、状態通知、色に依存しない情報伝達など、適用される既存要件を変更しない。44×44 CSS px は主要タッチ操作の製品目標として保つ。
 
-### Focus 表示
+### focus表示
 
-- keyboard focus は `:focus-visible` で **3px solid outline、2px offset** を基本形とする。色だけ、または影だけの表示にしない。
-- Focus token は隣接色に対して3:1以上を確保し、選択中の背景上でも焦点の輪郭を見分けられること。
+- keyboard focus は `:focus-visible` で **3px solid outline、offset 2px** を基本形とする。色だけ、または影だけの表示にしない。
+- focus token は隣接色に対して3:1以上を確保し、選択中の背景上でも焦点の輪郭を見分けられること。
 - outline をclipせず、固定bar、sheet、画面端に隠さない。focus が移動・復帰した後も表示が明瞭であること。
-- Desktop Webでfocus tokenと基本形を使う。Native iOSはSwiftUI固有のfocus/VoiceOverで実機検証する。
+- Desktop Webでfocus tokenと基本形を使う。iOS nativeはSwiftUI固有のfocus/VoiceOverで実機検証する。
 
 コントラストの計算だけで画面適合を宣言しない。最終値の評価は、実際の前景・背景の組み合わせと操作状態を確認し、視認性、focus の発見可能性、文字拡大や狭幅での表示も含める。視覚上の受入と操作・原稿保護の受入は別に扱う。
 
-## 未決定事項
+## 未採用の色案
 
-現時点で合意が必要な主要原則は記録済み。次に比較してから決める事項は、主に次のとおり。
-
-- 背景・surface・状態色の実レンダリングを反映した最終コントラスト再計算
-- Decorative boundary、warning / error / success、difference 等、上表以外の色値
-- 実画面の比較で必要になった個別の面構成や表示密度
-
-これらは比較結果とオーナー合意を得てから更新する。既存画面や過去の提案から推測して埋めない。
+未採用の色案や、まだ比較していない具体値を本書で確定しない。変更案はIssueで扱い、採用決定後にデザイン正本を更新する。背景色や状態色を変更するときは、対象画面で隣接色を確認してコントラストを再計算する。
