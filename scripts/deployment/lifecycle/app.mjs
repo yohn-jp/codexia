@@ -17,6 +17,7 @@ import { successfulPublicationJobs, verifyExistingBackendRelease } from '../../r
 import { publicationInWorkflowWindow } from '../../release/components/record-model.mjs';
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
+import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 import { assertBackendProducerAttempt, selectBackendArtifacts } from '../../verification/artifacts/backend.mjs';
 import { selectPushDeploymentCertificateArtifact, validatePushDeploymentCertificatePair } from '../handoff/verify-push.mjs';
 
@@ -450,11 +451,15 @@ export function selectLifecycleTransition(head, prior) {
   return { from: 'prior', to: 'head', kind: 'published-upgrade' };
 }
 
-// The Quadlet publishes the API only on the origin Unix socket, so an earlier image can be deployed with it only if its
-// source already contains the socket publication.
-function servesPublicationSocket({ sourceSha }) {
+// A published baseline must serve the origin socket and support the host's PostgreSQL catalog.
+function supportsCurrentDeployment({ sourceSha }) {
   try {
     execFileSync('git', ['-C', root, 'cat-file', '-e', `${sourceSha}:packages/api/src/server/publication.ts`], { stdio: 'ignore' });
+    const quadlet = execFileSync('git', ['-C', root, 'show', `${sourceSha}:deploy/quadlet/codexia-db.container`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    parsePostgresImage(quadlet);
     return true;
   } catch {
     return false;
@@ -467,9 +472,9 @@ async function certifiedCompatibleCandidate(head) {
   const prior = selectPriorPublication(
     await paginateGitHubArray(octokit(), octokit().rest.repos.listReleases, { owner, repo }, { maxItems: 1_000_000 }),
     head.identity,
-    servesPublicationSocket,
+    supportsCurrentDeployment,
   );
-  check(prior, 'No earlier published backend matches the current API epoch and persistence format');
+  check(prior, 'No compatible published baseline for the current API, persistence format, publication socket and PostgreSQL host');
   const { release, metadata } = prior;
   let scratch;
   try {
