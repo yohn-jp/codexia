@@ -156,6 +156,7 @@ export function MountedContribution({
           projectId,
           snapshot,
           signal: controller.signal,
+          formClass: part => styles.browserPanelForm[part],
           readCurrentEditor: () => hostCallbacksRef.current.readCurrentEditor(),
           navigateDocument: navigateDocument
             ? async path => {

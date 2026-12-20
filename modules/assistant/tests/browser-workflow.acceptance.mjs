@@ -167,6 +167,12 @@ try {
   assert.equal(chats[0].model, 'second');
   assert.deepEqual(chats[1], chats[0]);
   await page.getByLabel('接続中だけ推論を許可する').uncheck();
+  const port = page.getByLabel('ポート番号（127.0.0.1に固定）');
+  const apiKey = page.getByLabel('任意のAPIキー（この画面を閉じると破棄）');
+  assert.equal(await port.getAttribute('autocomplete'), 'off');
+  assert.equal(await apiKey.getAttribute('autocomplete'), 'off');
+  assert.equal(await apiKey.getAttribute('type'), 'password');
+  assert.equal(await apiKey.evaluate(control => control.form), null, 'the local service credential is not a login form field');
   assert.deepEqual(unexpected, []);
   assert.deepEqual(pageErrors, []);
   await page.evaluate(() => window.unmountAssistant());

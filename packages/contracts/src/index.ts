@@ -787,10 +787,31 @@ export interface BrowserEditorDocument {
 }
 
 /** Browser modules mount real domain UI into shared slots without author approval authority. */
+/** Presentation roles for module-owned DOM, implemented by the desktop shell's shared parts. */
+export type BrowserPanelFormPart =
+  | 'stack'
+  | 'section'
+  | 'heading'
+  | 'help'
+  | 'field'
+  | 'compact'
+  | 'consent'
+  | 'actions'
+  | 'text'
+  | 'select'
+  | 'check'
+  | 'primary'
+  | 'secondary'
+  | 'status'
+  | 'endpoint'
+  | 'result';
+
 export interface BrowserModuleContext {
   projectId: string;
   snapshot: SnapshotId;
   signal: AbortSignal;
+  /** Supply host styles without making the browser module depend on the desktop app. */
+  formClass?(part: BrowserPanelFormPart): string;
   /** Read on demand so typing does not remount contributions or capture an obsolete draft. */
   readCurrentEditor?(): BrowserEditorDocument | null;
   invoke(actionId: string, input: unknown): Promise<ActionResult>;
