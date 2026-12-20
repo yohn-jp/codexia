@@ -61,7 +61,7 @@ pnpm ui:preview --no-capture
 > [!WARNING]
 > ローカルの認証情報と PostgreSQL は使い捨ての検証用データです。プレビュー停止時にデータベースは削除されます。**本番の Passkey ログインやデータ永続化を検証したことにはなりません。**
 
-追加モジュールを含む画面を試す場合は、次のコマンドで Full 構成を起動します。
+既定の Core 構成には AI 連携や MCP の入口が表示されません。これらを確認するには、次のコマンドで Full 構成を起動します。
 
 ```sh
 pnpm ui:preview --profile full --no-capture
@@ -98,6 +98,8 @@ Codexia は、**PostgreSQL を確定データの唯一の正本**とし、UI・A
 > MCP が提出した変更案は、作者の承認を経て適用します。生成 AI の実行自体は外部クライアントの責務であり、Codexia 内でのモデル実行を Core の前提にしません。
 
 任意の MCP モジュールは Streamable HTTP の `/mcp` とローカル stdio を提供します。HTTP クライアントは登録済み OAuth クライアントとして接続し、割り当てられた作品と `mcp:read`、`mcp:compute`、`mcp:propose` のスコープに制限されます。複数作品を割り当てられた場合は `/mcp?projectId=<assigned-id>` で対象を選択します。
+
+Full プレビューでは、作品の「AI連携」画面を確認できます。公開 MCP の接続先や外部クライアントによる OAuth 接続は、プレビューでは確認できません。外部の MCP クライアントには、公開 HTTPS エンドポイントと登録済み OAuth クライアントが必要です。
 
 接続要件と境界は [MCP OAuth 設計](docs/architecture/MCP-OAUTH.sdoc) と [MCPを優先する設計](docs/architecture/MCP-FIRST.sdoc) を参照してください。
 

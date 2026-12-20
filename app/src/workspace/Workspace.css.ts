@@ -488,14 +488,23 @@ export const panelBody = styleVariants({ plain: 'plain', editor: 'editor', outli
 
 export const unavailable = style({ margin: '1rem', color: themeVars.muted });
 
+/** Transient notice laid over the Workspace corner, so showing it never moves the panels below the toolbar. */
 export const messageLine = style({
-  flex: '0 0 auto',
-  minHeight: '0',
+  position: 'absolute',
+  zIndex: '40',
+  insetBlockEnd: '12px',
+  insetInlineStart: '12px',
+  maxInlineSize: 'calc(100% - 24px)',
   margin: '0',
-  paddingBlock: '3px',
-  paddingInline: 'clamp(18px, 3vw, 44px)',
+  paddingBlock: '4px',
+  paddingInline: '10px',
+  border: `1px solid ${themeVars.folioEdge}`,
+  borderRadius: '4px',
   color: themeVars.accentStrong,
+  background: themeVars.canvas,
+  boxShadow: themeVars.shadowPopover,
   fontSize: '12px',
+  pointerEvents: 'none',
 });
 
 export const storageState = style({

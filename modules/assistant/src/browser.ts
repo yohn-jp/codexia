@@ -1,4 +1,9 @@
-import type { BrowserModuleContext, BrowserModuleDefinition, BrowserPanelFormPart } from '@codexia/contracts';
+import {
+  type BrowserModuleContext,
+  type BrowserModuleDefinition,
+  type BrowserPanelFormPart,
+  protectedResourceMetadataUrl,
+} from '@codexia/contracts';
 import { DEFAULT_LOCAL_INFERENCE_PORT, LocalInferenceClient, type LocalModel } from './local-inference.js';
 import { StationInferenceBridge } from './station-inference.js';
 
@@ -297,7 +302,77 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   modelPlaceholder.value = '';
   modelPlaceholder.disabled = true;
   model.append(modelPlaceholder);
-  const settings = section('ローカルモデル接続設定');
+  const remote = section('外部AIをこの作品につなぐ');
+  const endpoint = paint(element('code'), 'endpoint');
+  const check = paint(button('MCPの接続先を確認'), 'secondary');
+  const copy = paint(button('URLをコピー'), 'secondary');
+  const notice = status();
+  copy.hidden = true;
+  remote.append(
+    paint(
+      element(
+        'p',
+        '接続先を外部AIのリモートMCP設定に追加し、Codexiaでログインしてアクセス範囲に同意します。作品への割り当ては管理者が行います。',
+      ),
+      'help',
+    ),
+    actionRow(check, copy),
+    endpoint,
+    notice,
+  );
+  bind(
+    check,
+    async () => {
+      check.disabled = true;
+      copy.hidden = true;
+      endpoint.textContent = '';
+      notice.textContent = '接続先を確認しています…';
+      try {
+        // An anonymous challenge confirms this is an MCP route, not a preview or login page.
+        const url = new URL('/mcp', window.location.href);
+        const expected = protectedResourceMetadataUrl(new URL('/api', url).href);
+        const reply = await fetch(url, {
+          credentials: 'omit',
+          redirect: 'error',
+          signal: context.signal,
+          headers: { Accept: 'application/json, text/event-stream' },
+        });
+        await reply.body?.cancel();
+        if (context.signal.aborted) return;
+        const challenge = reply.headers.get('www-authenticate') ?? '';
+        if (
+          reply.status !== 401 ||
+          !/^Bearer /iu.test(challenge) ||
+          !challenge.split(/,?\s+/u).includes(`resource_metadata="${expected}"`)
+        ) {
+          throw new Error();
+        }
+        url.searchParams.set('projectId', context.projectId);
+        endpoint.textContent = url.href;
+        copy.hidden = false;
+        notice.textContent = '接続先を確認しました。クライアントの登録・作品への割り当ては未確認です。';
+      } catch {
+        if (!context.signal.aborted)
+          notice.textContent = 'この画面では公開MCPの接続先を確認できません。管理者に公開設定と接続先を確認してください。';
+      } finally {
+        check.disabled = false;
+      }
+    },
+    cleanup,
+  );
+  bind(
+    copy,
+    async () => {
+      try {
+        await navigator.clipboard.writeText(endpoint.textContent ?? '');
+        notice.textContent = '接続先をコピーしました。';
+      } catch {
+        notice.textContent = 'コピーできませんでした。表示されたURLを選択してコピーしてください。';
+      }
+    },
+    cleanup,
+  );
+  const settings = section('このPCのモデルを使う');
   settings.append(
     element(
       'p',
@@ -605,7 +680,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   for (const note of [...settings.children, ...externalSection.children, ...inferenceSection.children]) {
     if (note instanceof HTMLParagraphElement) paint(note, 'help');
   }
-  formLayout.append(settings, externalSection, promptSection, inferenceSection);
+  formLayout.append(remote, settings, externalSection, promptSection, inferenceSection);
 }
 
 const contributions: Record<

@@ -29,7 +29,12 @@ const actionData = {
   'assistant.context.prompt.preview': { system: '根拠に基づきます。', prompt: 'ローカルの文脈' },
 };
 
-const server = await createServer({ configFile: false, root: packageRoot, logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
+const server = await createServer({
+  configFile: false,
+  root: packageRoot,
+  logLevel: 'error',
+  server: { host: '127.0.0.1', port: 0, hmr: false },
+});
 let browser;
 try {
   browser = await chromium.launch({
@@ -39,8 +44,22 @@ try {
   await server.listen();
   const address = server.httpServer.address();
   assert.ok(address && typeof address !== 'string');
-  const origin = `http://127.0.0.1:${address.port}`;
-  const page = await browser.newPage();
+  const viteOrigin = `http://127.0.0.1:${address.port}`;
+  const origin = `https://127.0.0.1:${address.port}`;
+  const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] });
+  // Route only this fixture origin to Vite; exercise a secure browser context without provisioning TLS.
+  await page.route(`${origin}/**`, async route => {
+    const { pathname, search } = new URL(route.request().url());
+    await route.fulfill({ response: await route.fetch({ url: `${viteOrigin}${pathname}${search}` }) });
+  });
+  let discoveries = 0;
+  await page.route(`${origin}/mcp`, route => {
+    discoveries++;
+    return route.fulfill({
+      status: 401,
+      headers: { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api", scope="mcp:read"` },
+    });
+  });
   const pageErrors = [];
   const outbound = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -66,7 +85,7 @@ try {
   });
   const events = new EventEmitter();
   let connections = 0;
-  await page.routeWebSocket(`ws://127.0.0.1:${address.port}/api/projects/${projectId}/local-inference`, socket => {
+  await page.routeWebSocket(`wss://127.0.0.1:${address.port}/api/projects/${projectId}/local-inference`, socket => {
     connections++;
     socket.onMessage(raw => {
       const frame = JSON.parse(raw);
@@ -142,6 +161,15 @@ try {
 
   await page.evaluate(() => window.mountAssistant('assistant.context'));
   assert.equal(await page.getByLabel('シーンID').inputValue(), 'sc-1');
+  assert.equal(discoveries, 0);
+  await page.getByRole('button', { name: 'MCPの接続先を確認' }).click();
+  const expectedEndpoint = `${origin}/mcp?projectId=${projectId}`;
+  await page.getByText(expectedEndpoint, { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'URLをコピー' }).click();
+  await page.getByText('接続先をコピーしました。', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedEndpoint);
+  assert.equal(discoveries, 1);
+  assert.equal(connections, 0);
   const generate = page.getByRole('button', { name: 'ローカル生成', exact: true });
   await page.getByRole('button', { name: /接続を診断/ }).click();
   await page.getByRole('combobox', { name: 'モデル', exact: true }).selectOption('second');
