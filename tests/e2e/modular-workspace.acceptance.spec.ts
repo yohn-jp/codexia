@@ -1169,7 +1169,10 @@ test('the placed local inference panel survives tab and saved revision changes, 
   );
   await workspaceToolbar(page).getByRole('button', { name: '調査', exact: true }).click();
   await expect(page.locator('.st-workspace')).toHaveAttribute('data-preset', 'research');
-  const title = '外部AI向けコンテキスト';
+  const catalog = await fixture.author.fetch(`/api/projects/${fixture.project.id}/contributions`);
+  expect(catalog.ok()).toBe(true);
+  const { title } = ((await catalog.json()) as Array<{ id: string; title: string }>).find(item => item.id === 'assistant.context') ?? {};
+  if (!title) throw new Error('The Assistant panel is missing from the Full contribution catalog');
   const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
   const permission = panel.getByLabel('接続中だけ推論を許可する');
   const show = async () => {
