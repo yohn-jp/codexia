@@ -345,6 +345,10 @@ export function createTerminalPresentation({
     lines(lines) {
       p.log.message(cleanLines(lines).join('\n'), opts);
     },
+    /** A command to copy: bare, one line, no frame, no gutter and no wrapping by this program (the terminal soft-wraps only). */
+    command(text) {
+      output.write(`\n${oneLine(text)}\n\n`);
+    },
     /** The single next operation, set apart from status output. */
     next(message) {
       p.log.step(`次の操作: ${oneLine(message)}`, opts);

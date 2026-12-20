@@ -381,3 +381,11 @@ test('line approval requires selecting 2 and submitting a complete line', async 
     }
   });
 });
+
+test('a command to copy is printed bare on one line, without a frame or gutter', async () => {
+  const terminal = linePresentation();
+  const command = 'sudo -u codexia -H /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --public-origin https://example.test';
+  terminal.ui.command(command);
+  await turn();
+  assert.equal(terminal.rendered, `\n${command}\n\n`);
+});

@@ -995,6 +995,11 @@ const STATUS_WORD = { 0: '完了', 1: '失敗', 2: '停止（承認または前�
  */
 function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnknown, stopCode, releaseAction }) {
   const facts = deps.summaryFacts?.() ?? {};
+  let resumeShown = false;
+  const resume = () => {
+    resumeShown = true;
+    return '下のコマンドをそのままコピーして実行';
+  };
   const awaiting = outcome === 'AWAITING_OWNER';
   const activated = outcome === 'ACTIVATED';
   const state =
@@ -1022,7 +1027,9 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     ]
       .filter(Boolean)
       .join('、')}`,
-    `次の操作: ${releaseAction ?? (status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? `上の手順で Owner が登録を済ませ、次で再開する → ${resumeOf(deps)}` : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resumeOf(deps)}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resumeOf(deps)}` : `表示された原因を解消し、次で再開する → ${resumeOf(deps)}`)}`,
+    `次の操作: ${releaseAction ?? (status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? `上の手順で Owner が登録を済ませ、次で再開する → ${resume()}` : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resume()}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resume()}` : `表示された原因を解消し、次で再開する → ${resume()}`)}`,
   ];
   showNote(ui, 'Bootstrap の結果', lines);
+  // A box wraps long lines and adds its frame, which breaks a copied command: it is printed once, bare, on a single line.
+  if (resumeShown) (ui.command ?? ui.notice)(resumeOf(deps));
 }

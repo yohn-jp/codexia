@@ -174,5 +174,7 @@ test('the closing block separates verified work from what was not done and names
   assert.match(text, /利用 URL: https:\/\/app.example.org/u);
   assert.match(text, /管理経路: ssh.example.org/u);
   assert.match(text, /ACCEPTED としない/u);
-  assert.match(text, /再開する → sudo -u codexia -H \/usr\/bin\/codexia-bootstrap run --release-tag v1/u);
+  // The command is never inside the framed block: it is its own bare line, so a copy has no frame or wrapping.
+  assert.match(text, /次で再開する → 下のコマンドをそのままコピーして実行/u);
+  assert.ok(notices.includes('sudo -u codexia -H /usr/bin/codexia-bootstrap run --release-tag v1'));
 });
