@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1131,6 +1132,22 @@ test('the placed local inference panel survives tab and saved revision changes, 
   // biome-ignore lint/suspicious/noSkippedTests: the Assistant browser panel is available only in Full.
   test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
   await page.setViewportSize({ width: 1440, height: 900 });
+  // The local fixture serves Desktop from the API process rather than the deployed frontend.
+  // Use the deployed connect-src without replacing the fixture's other CSP directives.
+  const connectSrc = (await readFile('edge/frontend/static/_headers', 'utf8'))
+    .split('\n')
+    .find(line => line.includes('Content-Security-Policy:') && line.includes('; connect-src '))
+    ?.split('; ')
+    .find(directive => directive.startsWith('connect-src '));
+  if (!connectSrc) throw new Error('Desktop connect-src is missing from the frontend headers');
+  await page.route('**/desktop/projects/**', async route => {
+    if (route.request().resourceType() !== 'document') return route.fallback();
+    const response = await route.fetch();
+    const headers = response.headers();
+    const csp = headers['content-security-policy'];
+    if (!csp) throw new Error('Desktop fixture did not supply a Content Security Policy');
+    await route.fulfill({ response, headers: { ...headers, 'content-security-policy': `${csp}; ${connectSrc}` } });
+  });
   const fixture = await openFixtureScene(page, authorizeAuthor);
   let connections = 0;
   let closes = 0;
