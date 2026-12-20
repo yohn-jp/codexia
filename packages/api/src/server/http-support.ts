@@ -63,8 +63,6 @@ export function sameOrigin(request: IncomingMessage, trustProxy: boolean): boole
   }
 }
 
-export const CORS_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
-export const VERSION_PATHS = ['/api/version', '/api/browser/version'];
 const RECENT_ACTIVITY_ORDER_WIRE_NAME = httpContractHeaderWireName('project_recent_activity_put');
 export const RECENT_ACTIVITY_ORDER_HEADER = RECENT_ACTIVITY_ORDER_WIRE_NAME.toLowerCase();
 export const CORS_HEADERS = new Map([
@@ -134,12 +132,6 @@ export function setSecurityHeaders(response: ServerResponse, styleNonce: string)
 export function sendJson(response: ServerResponse, status: number, value: unknown): void {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   response.end(JSON.stringify(value));
-}
-
-export function serializeParsedJson(value: unknown): string {
-  const serialized = JSON.stringify(value);
-  if (typeof serialized !== 'string') throw httpFailure(400, 'INVALID_JSON', 'Request body must be a JSON value');
-  return serialized;
 }
 
 export function isHttpFailure(error: unknown): error is HttpFailure {
