@@ -129,8 +129,7 @@ export function ManuscriptView({
         </section>
       )}
       <p className={`pg-editor-hint ${editorColumn.hint}`}>
-        <ActiveCharacterCount coordinator={coordinator} />字 ·
-        UTF-16差分をRevisionへ保存します。本文を送る前にIndexedDBの回復Journalへ記録します。
+        <ActiveCharacterCount coordinator={coordinator} />字
       </p>
     </>
   );
