@@ -58,11 +58,15 @@ pnpm ui:preview
 
 このcommandは選択したprofileと、ローカルOAuth issuer向けのUI assetをbuildする。共有fixtureは使い捨てPostgreSQLのschemaを初期化し、ローカルownerとclientを登録する。previewは認証済みAPI経由で、volume、chapter、2つのsceneを持つsample projectをseedする。実際のbrowser OAuth flowでサインインし、Desktopでseedしたsceneを開いて、PNGとscriptを除いたHTMLを `artifacts/ui-preview/snapshots/` に保存する。preview commandは起動したままになる。
 
-接続先はterminalに表示される。
+起動後、ターミナルに執筆画面と管理コンソールのURLが表示される。
 
-- `http://127.0.0.1:4173/desktop/`
+ブラウザーで操作するには、執筆画面の **OAuthでサインイン**、次に **IDプロバイダーでサインイン** を選ぶ。確認が表示された場合は **許可して続ける** を選ぶ。IDプロバイダーはプレビュー専用の使い捨てアカウントを使う。
+サインインしたブラウザーで管理コンソールを開くと、同じ所有者セッションで各画面に進める。[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面の遷移設計]
+所有者は起動時に登録済みのため、このプレビューは初回所有者登録の受入証拠にはならない。
 
-browserでpreviewを操作するには、**OAuthでサインイン**を選び、次に**IDプロバイダーでサインイン**を選択する。確認が表示された場合は**許可して続ける**を選ぶ。identity providerはpreview専用の使い捨てaccountを使う。capture後、別のloopback専用serverが配信するDesktop snapshotのURLがterminalに表示される。このserverはscriptを除去したrender済み文書を配信し、API requestを許可しない。
+ローカルモデルを試す場合は `pnpm ui:preview --profile full` で起動する。シーンの「AI連携」にある「このPCのモデルを使う」欄に、OpenAI互換サーバーのポート番号を入力して「接続を診断してモデルを取得」を実行する。モデルを選び、「接続中だけ推論を許可する」でプレビューへのWebSocket接続を開始する。ローカルAPI側で、ターミナルに表示されたプレビューURLのオリジンをCORSで許可する。外部MCPクライアントからのOAuth接続や公開経路はこの手順の対象外である。
+
+キャプチャー後、別のループバック専用サーバーが配信する執筆画面のスナップショットURLがターミナルに表示される。このサーバーはスクリプトを除いた描画済みの文書を配信し、APIリクエストを許可しない。
 
 previewを起動したまま、repository rootで別のPowerShellを開いて次を実行する。
 

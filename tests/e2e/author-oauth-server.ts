@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -160,12 +160,31 @@ export async function startAuthorBrowserFixture({
     const assets = useProducerAssets ? producerAssets : join(stateDirectory, 'assets');
     if (useProducerAssets) observePhase('profile-assets-reuse', assetsStarted, profile);
     const started = performance.now();
+    let desktopConnectSrc: string | undefined;
+    if (profile === 'full') {
+      // The Full local fixture serves Desktop from the API, not from the Edge.
+      const headers = await readFile(new URL('../../edge/frontend/static/_headers', import.meta.url), 'utf8');
+      const desktop = headers.match(/^\/desktop\*\r?\n((?:[ \t].+\r?\n)*)/mu)?.[1];
+      desktopConnectSrc = desktop?.match(/;\s*(connect-src[ \t][^;\r\n]+)/u)?.[1];
+      if (!desktopConnectSrc) throw new Error('Desktop connect-src is missing from the frontend headers');
+    }
+    const redirects = await readFile(new URL('../../edge/frontend/static/_redirects', import.meta.url), 'utf8');
+    const consoleEntryPaths = new Set(
+      redirects.split('\n').flatMap(line => {
+        const [source, destination, status] = line.trim().split(/\s+/u);
+        return (source === '/console' || source?.startsWith('/console/')) && destination === '/desktop/index.html' && status === '200'
+          ? [source]
+          : [];
+      }),
+    );
     server = await startBetterAuthFixture({
       databaseUrl,
       staticDirectory: assets,
       ...(apiPort === undefined ? {} : { apiPort }),
       ...(apiHostname === undefined ? {} : { apiHostname }),
       usePostgresPersistence: true,
+      consoleEntryPaths,
+      ...(desktopConnectSrc ? { desktopConnectSrc, enableLocalInferenceUpgrade: true } : {}),
       ...(pgschemaContainer ? { pgschemaContainer } : {}),
       appProfile: await browserServerProfile(profile, join(stateDirectory, 'module-cache')),
     });

@@ -147,21 +147,15 @@ ownerConsoleTest(
     await authorServer.restartApi();
     const origin = authorServer.apiOrigin;
     expect((await fetch(`${origin}/api/session`, { headers: { authorization: `Bearer ${iosGrant.accessToken}` } })).status).toBe(200);
-    // Mirror the exact Cloudflare Pages entry rewrites while Fastify serves the
-    // fixture's own same-origin scripts and authentication requests.
-    await page.route(
-      url => url.origin === origin && ['/console/security', '/console/identity'].includes(url.pathname),
-      async route => {
-        const entry = await route.fetch({ url: `${origin}/desktop/` });
-        await route.fulfill({ response: entry });
-      },
-    );
     await page.goto(`${origin}/console/security`);
     await expect(page.getByRole('heading', { name: '所有者としてサインイン' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'パスキー', exact: true })).toHaveCount(0);
 
     await signInAuthorBrowser(page, authorServer, 'desktop');
-    await page.goto(`${origin}/console/security`);
+    const consoleEntry = await page.goto(`${origin}/console`);
+    expect(consoleEntry?.status()).toBe(200);
+    await expect(page.getByRole('heading', { name: '管理コンソール', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'セキュリティ', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'セキュリティ', exact: true })).toBeVisible();
     const sessions = page.getByRole('list', { name: '有効なセッション' });
     const current = sessions.getByRole('listitem').filter({ hasText: '現在の端末' });

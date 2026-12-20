@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -671,25 +672,30 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   const sockets: string[] = [];
   const frames: string[] = [];
   const closed: string[] = [];
-  // Record calls at the browser boundary, including attempts blocked before network routing.
-  await page.addInitScript(() => {
-    const calls: string[] = [];
-    Object.assign(window, { localModelCalls: calls });
-    const fetch = window.fetch.bind(window);
-    window.fetch = async (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-      if (url.hostname !== '127.0.0.1' || !url.pathname.startsWith('/v1/')) return fetch(input, init);
-      calls.push(url.pathname);
-      return Response.json({ data: [{ id: 'fixture-model' }] });
-    };
-  });
-  const requests = () => page.evaluate(() => (window as Window & { localModelCalls?: string[] }).localModelCalls);
-  await page.routeWebSocket('**/local-inference', socket => {
+  // Observe the browser's real connection to the disposable API; do not intercept Upgrade.
+  page.on('websocket', socket => {
+    if (!new URL(socket.url()).pathname.endsWith('/local-inference')) return;
     sockets.push(socket.url());
-    socket.onMessage(frame => frames.push(frame.toString()));
-    socket.onClose(() => closed.push(socket.url()));
+    socket.on('framesent', ({ payload }) => frames.push(payload.toString()));
+    socket.on('close', () => closed.push(socket.url()));
   });
   const { project } = await openFixtureScene(page, authorizeAuthor);
+  const origin = new URL(page.url()).origin;
+  const requests: string[] = [];
+  await using modelApi = createHttpServer((request, response) => {
+    if (request.method !== 'GET' || request.url !== '/v1/models' || request.headers.origin !== origin) {
+      response.writeHead(404).end();
+      return;
+    }
+    requests.push(request.url);
+    response
+      .writeHead(200, { 'access-control-allow-origin': origin, 'content-type': 'application/json' })
+      .end(JSON.stringify({ data: [{ id: 'fixture-model' }] }));
+  });
+  modelApi.listen(0, '127.0.0.1');
+  await once(modelApi, 'listening');
+  const modelAddress = modelApi.address();
+  assert.ok(modelAddress && typeof modelAddress !== 'string');
   const entry = page.getByRole('button', { name: 'AI連携', exact: true });
   const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
   const layout = page.getByRole('button', { name: 'レイアウト', exact: true });
@@ -709,14 +715,16 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect(panel.getByText('この画面では公開MCPの接続先を確認できません。', { exact: false })).toBeVisible();
   const allow = panel.getByRole('checkbox', { name: '接続中だけ推論を許可する' });
   await expect(allow).toBeDisabled();
-  expect(await requests()).toEqual([]);
+  expect(requests).toEqual([]);
   expect(sockets).toEqual([]);
+  await panel.getByLabel('ポート番号（127.0.0.1に固定）').fill(String(modelAddress.port));
   await panel.getByRole('button', { name: '接続を診断してモデルを取得' }).click();
   await expect(panel.getByRole('combobox', { name: 'モデル', exact: true })).toHaveValue('fixture-model');
   await expect(allow).not.toBeChecked();
-  expect(await requests()).toEqual(['/v1/models']);
+  expect(requests).toEqual(['/v1/models']);
   expect(sockets).toEqual([]);
   await allow.check();
+  await expect(panel.getByText('Station に接続しました。', { exact: false })).toBeVisible();
   await expect.poll(() => frames).toEqual([JSON.stringify({ type: 'ready' })]);
   expect(sockets.map(url => new URL(url).pathname)).toEqual([`/api/projects/${project.id}/local-inference`]);
   expect(closed).toEqual([]);
@@ -728,7 +736,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect(allow).toBeDisabled();
   await expect(allow).not.toBeChecked();
   expect(sockets).toHaveLength(1);
-  expect(await requests()).toEqual(['/v1/models']);
+  expect(requests).toEqual(['/v1/models']);
 });
 
 test('desktop workspace presets, arbitrary docking, panel visibility and layout persistence preserve drafts', async ({
@@ -1359,22 +1367,6 @@ test('the placed local inference panel survives tab and saved revision changes, 
   // biome-ignore lint/suspicious/noSkippedTests: the Assistant browser panel is available only in Full.
   test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
   await page.setViewportSize({ width: 1440, height: 900 });
-  // The local fixture serves Desktop from the API process rather than the deployed frontend.
-  // Use the deployed connect-src without replacing the fixture's other CSP directives.
-  const connectSrc = (await readFile('edge/frontend/static/_headers', 'utf8'))
-    .split('\n')
-    .find(line => line.includes('Content-Security-Policy:') && line.includes('; connect-src '))
-    ?.split('; ')
-    .find(directive => directive.startsWith('connect-src '));
-  if (!connectSrc) throw new Error('Desktop connect-src is missing from the frontend headers');
-  await page.route('**/desktop/projects/**', async route => {
-    if (route.request().resourceType() !== 'document') return route.fallback();
-    const response = await route.fetch();
-    const headers = response.headers();
-    const csp = headers['content-security-policy'];
-    if (!csp) throw new Error('Desktop fixture did not supply a Content Security Policy');
-    await route.fulfill({ response, headers: { ...headers, 'content-security-policy': `${csp}; ${connectSrc}` } });
-  });
   const fixture = await openFixtureScene(page, authorizeAuthor);
   let connections = 0;
   let closes = 0;
