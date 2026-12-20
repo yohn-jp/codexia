@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 3262e1a1a47ba71c4689ab9f4bcc47f9
-TITLE: HTTP Schemathesis conformance
+TITLE: HTTP APIのSchemathesis適合検証
 UID: DOC-VERIFICATION-HTTP-CONFORMANCE
 OPTIONS:
   ENABLE_MID: True
@@ -12,31 +12,31 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: d1835dc70082a803cc38ea2020950014
 STATEMENT: >>>
-`run.mjs` runs the official Schemathesis CLI against the generated OpenAPI and the current Fastify server backed by a dedicated disposable PostgreSQL database. It selects all generated persistence operations and the owner API `GET` operations. The owner API selection is derived independently from the generated OpenAPI (owner-principal reads under `/api/session`, `/api/inbox`, `/api/review-queue` and `/api/projects`, excluding event streams and MCP transport) and is compared with the count Schemathesis selects. Auth, MCP, streaming, module, Backup Console, and mutating owner API operations are excluded from this G2 pass because they require their own fixture setup or independent evidence; they are not counted as covered here.
+`run.mjs` は、生成されたOpenAPIと、専用の使い捨てPostgreSQLデータベースを使うFastifyサーバーに対して、公式Schemathesis CLIを実行する。生成された全persistence操作と、owner APIの `GET` 操作を選ぶ。owner APIの対象は、生成OpenAPIから独立して導出する（`/api/session`、`/api/inbox`、`/api/review-queue`、`/api/projects` 配下のowner principalによる読み取り。イベントストリームとMCP transportは除外）。導出した件数をSchemathesisの選択件数と照合する。Auth、MCP、streaming、module、Backup Console、および変更を伴うowner API操作は、それぞれ専用fixtureか独立した証拠を必要とするため、このG2検証から除外し、ここで検証済みとは数えない。
 
-The harness runs four checks:
+検証ハーネスは次の4項目を実行する。
 
-1. The complete persistence operation selection against the PostgreSQL-backed Fastify fixture.
-2. The owner API read selection with the same fixture, bearer and PostgreSQL state, using status, content type, header and response schema checks. Schemathesis generates random identifiers, so selection and execution do not prove a normal response. A separate control reads each selected operation with the fixture's real project, scene and revision and requires a 2xx response; operations without a real-state control (currently the proposal read) are listed as unproven in the report and are not counted as success evidence.
-3. An unmodified `GET /api/v1/persistence/projects` response control.
-4. A test-only loopback proxy that changes that same operation's successful response body to `[]`. The official `ST108` response schema failure, operation, exact response body, nonzero exit, and single proxy mutation are required evidence.
+1. PostgreSQLを使うFastify fixtureに対し、選択されたpersistence操作をすべて実行する。
+2. 同じfixture、bearer、PostgreSQL状態を使い、選択されたowner APIの読み取り操作について、status、content type、header、response schemaを検査する。Schemathesisはランダムな識別子を生成するため、操作の選択と実行だけでは正常応答を証明できない。別の対照試験で、fixtureに実在するproject、scene、revisionを使って各操作を読み取り、2xx応答を要求する。実データ状態を使った対照試験のない操作（現在はproposalの読み取り）は、証明されていない項目として報告に記載し、成功の証拠に数えない。
+3. 変更を加えていない `GET /api/v1/persistence/projects` の応答を対照試験する。
+4. 同じ操作の成功応答bodyを `[]` に変える、試験専用のloopback proxyを使う。公式の `ST108` response schema違反、対象operation、実際のresponse body、非ゼロ終了コード、およびproxyによる変更が一箇所だけであることを証拠として要求する。
 <<<
 
 [[SECTION]]
 MID: 385f798615b3837b140ebec8a0bb1a75
 UID: DOC-VERIFICATION-HTTP-CONFORMANCE-local-run
-TITLE: Local run
+TITLE: ローカル実行
 
 [TEXT]
 MID: bff9f3f576ad4d78e9711e3309de725f
 STATEMENT: >>>
-Build the API dependency closure first:
+最初にAPIの依存関係一式をビルドする。
 
 ```sh
 pnpm --filter @codexia/api... build
 ```
 
-Create a fresh loopback-only disposable database named `codexia_perf_http_conformance`, then run:
+loopbackだけで接続できる、新しい使い捨てデータベース `codexia_perf_http_conformance` を作成し、次を実行する。
 
 ```sh
 CODEXIA_AUTH_TEST_DISPOSABLE=1 \
@@ -44,11 +44,11 @@ CODEXIA_HTTP_CONFORMANCE_DATABASE_URL=postgres://<test-user>:<test-password>@127
   node --import tsx tests/conformance/http/run.mjs
 ```
 
-The runner maps this URL into the existing Better Auth test fixture with its explicit disposable database opt-in. It requires the caller to set `CODEXIA_AUTH_TEST_DISPOSABLE=1` explicitly and refuses to start if that opt-in is missing or if the fixture's disposable-database guard rejects the URL. Schemathesis 4.34.2 is invoked with `uvx` locally. In CI, create the isolated Python environment from `requirements.lock.txt` using the shared Python environment helper and set `SCHEMATHESIS_BIN` to its executable.
+runnerは、このURLを既存のBetter Auth試験fixtureへ渡し、使い捨てデータベースを明示的に許可する。呼び出し側が `CODEXIA_AUTH_TEST_DISPOSABLE=1` を明示しなければ起動を拒否する。また、fixtureの使い捨てデータベース検査がURLを拒否した場合も起動しない。ローカルでは `uvx` からSchemathesis 4.34.2を呼び出す。CIでは共有Python環境helperを使い、`requirements.lock.txt` から隔離環境を作成して、実行ファイルを `SCHEMATHESIS_BIN` に設定する。
 
-`CODEXIA_CI_REPORT_DIR` selects the evidence directory; locally the default is ignored `test-results/conformance/http`. Reports and logs are sanitized before they are copied out of a temporary Schemathesis working directory.
+`CODEXIA_CI_REPORT_DIR` で証拠の保存先を指定する。ローカルでの既定値は、Git管理対象外の `test-results/conformance/http` である。reportとlogは一時的なSchemathesis作業ディレクトリの外へコピーする前に、秘密情報を除去する。
 
-The baseline still tests all 39 operations with native status/content/header/schema, negative-data and server-error checks. The registered domain-aware positive-data check delegates to the stock positive-data check except when a canonical, storage-free preflight independently predicts the exact domain rejection. Wire-shape failures and unexpected errors still fail. Recognized semantic rejections are recorded in `semantic-rejections.jsonl`. Authenticated HTTP/PostgreSQL controls prove successful cursor traversal, both save identity forms, export/import, merge and ChangeSet proposal and their corresponding rejection cases. The raw Schemathesis report and deliberate response-drift gate remain mandatory.
+標準検証は、選択されたoperationに対して、標準のstatus/content/header/schema検査、異常データ検査、サーバーエラー検査を行う。登録済みのdomain-awareな正常データ検査は、正本と照合する保存状態に依存しないpreflightが特定のdomain拒否を独立して予測する場合を除き、標準の正常データ検査へ委譲する。wire形式の違反と予期しないエラーは引き続き失敗とする。認識した意味上の拒否は `semantic-rejections.jsonl` に記録する。認証済みのHTTP/PostgreSQL対照試験では、cursorの正常な走査、2種類の保存identity、export/import、merge、ChangeSet proposal、およびそれぞれに対応する拒否を証明する。Schemathesisの生reportと、意図的な応答差分を検出するgateは必須である。
 <<<
 
 [[/SECTION]]

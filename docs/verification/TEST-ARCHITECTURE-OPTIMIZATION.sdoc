@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: a7334a7486f6e5903989459c823d2a55
-TITLE: Test architecture and proof placement
+TITLE: テスト設計と証拠の配置
 UID: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION
 OPTIONS:
   ENABLE_MID: True
@@ -14,23 +14,23 @@ MID: ae2473e7524cb40574c971de27bb6b6a
 STATEMENT: >>>
 **新しいBootstrap/IaC検証境界:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のNode.js Bootstrap+公式cf token発行+OpenTofu+PostgreSQL pg Backend+ローカルAnsibleを検証する。旧Go製CLIのテストやGo固有のプロセス構造を現行の検証に持ち込まない。GitHub Appに依存しない対象リポジトリ同定、TUI/JSON、Cloudflare専用資源の所有権、State消失後import、token秘密保護、plan/承認/冪等/中断回復、PostgreSQL role/lock、protected Actions handoffと本番認定不変条件はNode.js側の検証で維持する。静的なツール名一致を成功証拠にしない。
 
-Normative test design contract. [LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] owns execution, selection, artifact identity and release certification; [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) owns local commands. 配備ライフサイクルの全状態遷移に対する論理ケースと証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクル検証契約] に定める。 Existing implementation and acceptance evidence are separate from the target. 検証手段の維持・廃止は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-governance-lifecycle, 維持・統合・置換・廃止] に従う。本書は製品契約、実行時の安全制御、独立した出荷認定の緩和を認めない。
+**規範的なtest設計契約。** 実行、選択、artifact identity、release認定は [LINK: DOC-VERIFICATION-CI-CD, CI/CD設計] が、ローカルcommandは [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) が所有する。配備lifecycleの全状態遷移に対する論理caseと証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備lifecycle検証契約] に定める。既存実装と受入証拠は目標と分けて扱う。検証手段の維持・廃止は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-governance-lifecycle, 維持・統合・置換・廃止] に従う。本書は製品契約、実行時の安全制御、独立出荷認定を緩和しない。
 <<<
 
 [[SECTION]]
 MID: 96292db84c3da8274dd734a4fbeb3252
 UID: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-1-authority-と設計制約
-TITLE: 1. Authority と設計制約
+TITLE: 1. 正本と設計制約
 
 [TEXT]
 MID: d78927c250bc90d009ea0e1d85bb1101
 STATEMENT: >>>
-- [LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries]、[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP-first]、[LINK: DOC-DESIGN-UX-CONTRACT, UX contract] を製品契約の正本とする。テストは現行実装の追認ではなく、それらの契約を証明する。
-- 実行グラフと認証の正本は [LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] とする。
+- 製品契約の正本は [LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, 内部境界]、[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP優先設計]、[LINK: DOC-DESIGN-UX-CONTRACT, UX契約] とする。testは現行実装の追認ではなく、これらの契約を証明する。
+- 実行graphと認定の正本は [LINK: DOC-VERIFICATION-CI-CD, CI/CD設計] とする。
 - PostgreSQL単一正本、明示的作者承認、外部エージェントの権限、固定Snapshot、Core/Fullの構成境界を維持する。内部LLM開発凍結、Git永続化の廃止、閉鎖済み移行証拠の保全を変更しない。
 - 必要な義務は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-governance-obligations, 検証対象と検証義務] で採用済み契約から導出する。検証手段の変更・廃止を義務そのものの廃止と混同しない。
 - 検証には隔離した合成データを使用し、実作者データ・秘密値の持ち出しを禁止する。
-- Static CI assertions must establish independent admission/security/coverage invariants, not duplicate mutable Action versions, display names, command spelling, job layouts, runner counts or lane ordering. Derive coverage and scheduling inventory from the canonical executable definitions. Preserve exact source and artifact identities, protected boundaries, least privilege, failure semantics and behavioral counterexamples; replacing representation assertions is not permission to remove those checks.
+- 静的CI assertionは、独立した受付/security/coverage不変条件を確認する。変更可能なAction version、表示名、command表記、job構成、runner数、lane順序を重複管理しない。coverageとschedule inventoryは実行定義の正本から導出する。exact sourceとartifact identity、保護境界、最小権限、failureの意味、挙動上の反例を維持する。表現に関するassertionを置き換えても、これらの検査を削除してよいことにはならない。
 <<<
 
 [[/SECTION]]
@@ -229,7 +229,7 @@ TITLE: ブラウザー・プラットフォームの証明境界
 [TEXT]
 MID: 58d65bb39776438f019e2016d39c235c
 STATEMENT: >>>
-[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] の採用対象に従う。作者用DesktopのWebKit/macOS/Firefox互換性は独立した品質要求ではない。WebKitの重複実行を廃止し、Chromiumに残す正常・異常・境界証明を維持する。旧Mobileの撤去は #794 のNative受入条件を変更しない。公開reader・外部認証の契約は別管理し、狭幅アクセシビリティ、セキュリティ、実DB/実APIの証明は維持する。Windows固有のIME・入力・フォントは実Windows受入、NativeはSimulatorと物理iPhoneで証明する。Browser実行最適化の詳細は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution] が所有する。
+[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計] の採用対象に従う。author DesktopのWebKit/macOS/Firefox互換性は独立した品質要件ではない。重複WebKit実行を廃止し、Chromiumに残す正常・異常・境界の証明を維持する。旧Mobileの撤去は #794 のNative受入条件を変えない。公開readerと外部認証の契約は別に管理し、狭幅accessibility、security、実DB/実API証明を維持する。Windows固有のIME、入力、fontは実Windowsで受け入れ、NativeはSimulatorと物理iPhoneで証明する。Browser実行最適化は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行] が所有する。
 <<<
 
 [[/SECTION]]
@@ -268,7 +268,7 @@ Codexiaでは次のモデルを既存契約から定義する。実装の関数�
 [[SECTION]]
 MID: 57da716a7fe56289df56e214a9537cbb
 UID: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-32-探索とoracle
-TITLE: 3.2 探索とoracle
+TITLE: 3.2 探索と判定基準（oracle）
 
 [TEXT]
 MID: e0bc159b0b99d0dd69e8034109dfe4d3
@@ -292,7 +292,7 @@ TITLE: 4. ブラウザテストの保守性
 [[SECTION]]
 MID: b3b0f61710826d5b77a81f5611ab7b48
 UID: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-reusableoperator
-TITLE: ReusableOperator
+TITLE: 再利用可能な操作（ReusableOperator）
 
 [TEXT]
 MID: a8a0fcaabac7a05e0f2f0c9092c26529
@@ -307,7 +307,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: ea8d495807192566c11fcc9c7dfe5e68
 UID: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-contextstream
-TITLE: ContextStream
+TITLE: 文脈ストリーム（ContextStream）
 
 [TEXT]
 MID: 3d8f0967c6042e97073963a66a067dec
@@ -338,15 +338,15 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 82d6c9df8abd8206a280d33e7f273e13
 UID: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-5-acceptance-and-evolution
-TITLE: 5. Acceptance and evolution
+TITLE: 5. 受入と進化
 
 [TEXT]
 MID: 5bfd82a07c4494af707b46362df943ee
 STATEMENT: >>>
-- Define required and forbidden transitions, inputs, pre/postconditions and cross-component refinement before implementation. Keep expected outcomes independent from the implementation. Test logical combinations at their cheapest faithful layer; keep representative end-to-end scenarios that expose real integration failures.
-- For a migrated test, map the original contract and counterexample to the new proof and retained E2E scenario. Demonstrate equivalent or stronger detection before removing the original. Never substitute a mocked DB or screenshot for persistence/authorization evidence.
-- Keep deterministic failure seeds, trace and fixture identity. A blocked or skipped case is not a success. For performance and usability, use measured workload and representative author goals, not merely functional assertions; browser emulation is not physical IME/device acceptance.
-- Preserve Core/Full, real PostgreSQL, MCP transport, browser and OCI obligations. Measure CI optimization and verify release eligibility according to [LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture]. Do not introduce a new generic framework or formal verifier without a separately justified need.
+- 実装前に必須・禁止遷移、入力、事前・事後条件、component間の精緻化を定める。期待結果は実装から独立させる。論理的組合せは忠実性を保てる最小コストの層で検査し、実際の統合故障を明らかにする代表的なend-to-end scenarioを維持する。
+- testを移行する場合、元の契約と反例を新しい証拠・維持するE2E scenarioに対応付ける。元のtestを削除する前に、同等以上の検出能力を示す。mock DBやscreenshotで永続化・認可証拠を代替しない。
+- 決定的なfailure seed、trace、fixture identityを保持する。blockedまたはskipされたcaseは成功ではない。性能・操作性の評価では、機能assertionだけでなく、実測workloadと代表的なauthor目標を使う。browser emulationは物理IME/device受入ではない。
+- Core/Full、実PostgreSQL、MCP transport、browser、OCIの義務を維持する。CI最適化を計測し、release適格性は [LINK: DOC-VERIFICATION-CI-CD, CI/CD設計] に従って検証する。個別の必要性を正当化せずに汎用frameworkやformal verifierを導入しない。
 <<<
 
 [[/SECTION]]
