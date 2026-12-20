@@ -70,7 +70,9 @@ function createClient({ token, fetchImpl }) {
       body = await response.json();
     } catch (error) {
       // Keep the failure class (never the request or response body, which may carry credentials or private data).
-      const kind = [error?.name, error?.cause?.code ?? error?.code].filter(item => typeof item === 'string' && /^[A-Za-z0-9_]{1,64}$/u.test(item));
+      const kind = [error?.name, error?.cause?.code ?? error?.code].filter(
+        item => typeof item === 'string' && /^[A-Za-z0-9_]{1,64}$/u.test(item),
+      );
       fail('API_FAILED', `Cloudflare ${label} could not be observed${kind.length ? ` (${kind.join(' ')})` : ''}`);
     }
     if (response.status === 401 || response.status === 403) {
