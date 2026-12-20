@@ -514,7 +514,10 @@ function createApiServer(
     if (methods.length > 0) {
       if (request.method === 'OPTIONS' && isApi) {
         if (crossOrigin) requestAdmission.checkCorsPreflight(request.raw, reply.raw, methods, isMcp);
-        return reply.code(204).header('Allow', [...methods, 'OPTIONS'].join(', ')).send();
+        return reply
+          .code(204)
+          .header('Allow', [...methods, 'OPTIONS'].join(', '))
+          .send();
       }
       reply.header('Allow', methods.join(', '));
       throw httpFailure(405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
