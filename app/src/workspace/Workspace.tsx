@@ -1010,7 +1010,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                   </Button>
                   {visible && (
                     <Button
-                      tone="chrome"
+                      tone="quietMuted"
                       size="inline"
                       type="button"
                       aria-label={`${panel.title}を隠す`}
@@ -1022,7 +1022,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                   )}
                   {visible && visibleIds.length > 1 ? (
                     <Button
-                      tone="chrome"
+                      tone="quietMuted"
                       size="inline"
                       type="button"
                       aria-label={`${panel.title}を別ウィンドウにする`}

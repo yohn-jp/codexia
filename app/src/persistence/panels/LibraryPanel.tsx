@@ -66,7 +66,14 @@ export function LibraryPanel({
         )}
         {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
         {(!library.pageReady || library.nextCursor) && (
-          <Button type="button" tone="outline" size="control" onClick={library.loadMore} disabled={library.pageLoading}>
+          <Button
+            type="button"
+            tone="outline"
+            size="control"
+            className={libraryStyle.loadMore}
+            onClick={library.loadMore}
+            disabled={library.pageLoading}
+          >
             {library.pageLoading ? '作品一覧を読み込み中' : library.pageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
           </Button>
         )}

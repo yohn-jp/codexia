@@ -35,7 +35,7 @@ export const themeSelect = recipe({
     maxInlineSize: '100%',
     minWidth: '0',
     minHeight: '2.75rem',
-    borderColor: themeVars.inputBorder,
+    border: `1px solid ${themeVars.inputBorder}`,
     borderRadius: '0.35rem',
     color: themeVars.ink,
     background: themeVars.paper,

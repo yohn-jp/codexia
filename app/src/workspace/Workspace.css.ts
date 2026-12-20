@@ -118,12 +118,13 @@ export const panelMenuSummary = style({
   minHeight: '2.75rem',
   paddingBlock: '6px',
   paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
-  border: '1px solid transparent',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.35rem',
   cursor: 'pointer',
-  color: themeVars.muted,
+  color: themeVars.ink,
   background: 'transparent',
-  fontSize: '11px',
+  fontSize: '12px',
+  fontWeight: '600',
 });
 
 export const panelMenuList = style({
@@ -362,7 +363,7 @@ const panelRule = (maximized: boolean, editor: boolean, elsewhere: boolean): Sty
   ...(editor ? { containerName: 'editor-panel', containerType: 'inline-size' } : {}),
   ...(elsewhere ? { '@media': { '(max-width: 760px)': { maxWidth: '100vw' } } } : {}),
   selectors: {
-    '&:focus': { outline: `2px solid ${themeVars.focusRing}`, outlineOffset: '-2px' },
+    '&:focus-visible': { outline: `2px solid ${themeVars.focusRing}`, outlineOffset: '-2px' },
   },
 });
 export const panel = styleVariants(
@@ -457,8 +458,9 @@ export const dropZones = style({
 
 export const dropZone = style({
   display: 'grid',
-  width: '22px',
+  minWidth: '22px',
   height: '22px',
+  paddingInline: '0.25rem',
   placeItems: 'center',
   border: `1px dashed ${themeVars.surfaceSelectedBorder}`,
   borderRadius: '0.25rem',
@@ -493,7 +495,7 @@ export const messageLine = style({
   paddingBlock: '3px',
   paddingInline: 'clamp(18px, 3vw, 44px)',
   color: themeVars.accentStrong,
-  fontSize: '11px',
+  fontSize: '12px',
 });
 
 export const storageState = style({

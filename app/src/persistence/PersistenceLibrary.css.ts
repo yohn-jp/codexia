@@ -45,6 +45,9 @@ export const label = style({ display: 'block', color: themeVars.muted, fontSize:
 /** Width of the sidebar's select; the control itself is the canonical Field select. */
 export const select = style({ inlineSize: '100%' });
 
+/** Gap between the select and the load action that follows it. */
+export const loadMore = style({ marginBlockStart: '0.5rem' });
+
 export const breadcrumb = style({
   display: 'flex',
   flexWrap: 'wrap',
