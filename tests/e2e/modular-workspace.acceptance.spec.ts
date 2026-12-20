@@ -1418,6 +1418,7 @@ test('the placed local inference panel survives tab and saved revision changes, 
 });
 
 test('desktop floating panels preserve drafts and saved layout geometry', async ({ page, authorizeAuthor }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const fixture = await openFixtureScene(page, authorizeAuthor);
 
   const workspace = page.locator('.st-workspace');
@@ -1485,7 +1486,16 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
         height: Number.parseFloat(style.height),
       };
     });
+  const grip = await floating.locator('.st-workspace-float-mark').boundingBox();
+  if (!grip) throw new Error('The floating panel grip is not visible');
+  const gripX = grip.x + grip.width / 2;
+  const gripY = grip.y + grip.height / 2;
+  await page.mouse.move(gripX, gripY);
+  await page.mouse.down();
+  await page.mouse.move(gripX + 740, gripY + 220, { steps: 10 });
+  await page.mouse.up();
   const beforeReload = await floatingPlacement();
+  expect(beforeReload.left).toBeGreaterThan(768);
   expect(beforeReload.width).toBeGreaterThan(0);
   expect(beforeReload.height).toBeGreaterThan(0);
   await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
@@ -1493,13 +1503,21 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   expect(stored.raw).not.toBeNull();
   const savedRecord = JSON.parse(stored.raw!) as WorkspaceSnapshotRecord;
   expect(savedRecord.floating).toMatchObject([{ panelId: 'outline', ...beforeReload }]);
+  await page.setViewportSize({ width: 768, height: 590 });
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(floating).toBeVisible();
+  const dockButton = floating.getByRole('button', { name: 'パネルをドックへ戻す' });
+  await dockButton.click({ trial: true });
+  await floating.getByRole('button', { name: 'パネルを最大化' }).click({ trial: true });
+  expect((await workspaceStorage(page)).raw).toBe(stored.raw);
+  await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
+  expect(JSON.parse((await workspaceStorage(page)).raw!).floating).toEqual(savedRecord.floating);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(floatingPlacement).toEqual(beforeReload);
   await expect(page.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
 
-  await page.locator('[data-floating-panel="outline"]').getByRole('button', { name: 'パネルをドックへ戻す' }).click();
+  await dockButton.click();
   await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
   await expect(workspace.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
 });
