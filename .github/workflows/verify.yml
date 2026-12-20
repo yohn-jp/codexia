@@ -195,7 +195,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-          ${{ matrix.group == 'modules' && '--tmpfs /var/lib/postgresql/data:rw,size=1g' || '' }}
+          ${{ matrix.group == 'modules' && '--tmpfs /var/lib/postgresql:rw,size=1g' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -302,7 +302,7 @@ jobs:
         id: validation
         env:
           CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/unit-${{ matrix.group }}
-          # Opt-in, credential-free timings from the existing PostgreSQL 17 persistence suite.
+          # Opt-in, credential-free timings from the existing PostgreSQL 18 persistence suite.
           CODEXIA_SCHEMA_PROFILE: ${{ matrix.group == 'core' && '1' || '0' }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
           CODEXIA_CI_DB_CONTRACT_IMAGE: ${{ steps.db_contract_image.outcome }}

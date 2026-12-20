@@ -11,7 +11,6 @@ import { BROWSER_SHARDS, PROFILES, WORKSPACES } from '../impact/contract.mjs';
 import { createVerificationPlan } from '../impact/plan.mjs';
 import {
   captureTaskInputSource,
-  isNonExecutableDocumentation,
   isRequirementsTraceInput,
   isTaskInputDocument,
   readImmutableTaskSource,
@@ -145,7 +144,7 @@ test('a historical task closure uses package manager and PostgreSQL pins from it
   assert.notEqual(current.toolchain, historical.toolchain);
   const quadlet = path.join(root, 'deploy/quadlet/codexia-db.container');
   const original = await readFile(quadlet, 'utf8');
-  await writeFile(quadlet, original.replace(/^Image=.*$/mu, `Image=docker.io/library/postgres:17-bookworm@sha256:${'1'.repeat(64)}`));
+  await writeFile(quadlet, original.replace(/^Image=.*$/mu, `Image=docker.io/library/postgres:18.7-bookworm@sha256:${'1'.repeat(64)}`));
   await git(root, 'add', 'deploy/quadlet/codexia-db.container');
   await git(root, 'commit', '-qm', 'new PostgreSQL pin');
   assert.deepEqual(captureTaskInputClosure(input), historical);
@@ -283,7 +282,7 @@ test('Only the dedicated Passkey shards bind the acceptance opt-in', () => {
   }
 });
 
-test('database contract proof records its isolated PG17/pgTAP/tbls/age verification command', async t => {
+test('database contract proof records its isolated PG18/pgTAP/tbls/age verification command', async t => {
   const root = await fixture(t);
   const sha = await git(root, 'rev-parse', 'HEAD');
   assert.deepEqual(taskInvocation('db-contract', runtime.execPath), {

@@ -99,8 +99,8 @@ assert.equal(databaseImageLines.length, 1, 'the database Quadlet must declare ex
 const databaseImage = /^Image=(\S+)$/u.exec(databaseImageLines[0])?.[1];
 assert.match(
   databaseImage ?? '',
-  /^docker\.io\/library\/postgres:17-bookworm@sha256:[0-9a-f]{64}$/u,
-  'the live database must use an immutable official PostgreSQL 17 image',
+  /^docker\.io\/library\/postgres:18\.[0-9]+-bookworm@sha256:[0-9a-f]{64}$/u,
+  'the live database must use an immutable official PostgreSQL 18 image',
 );
 const dbBaseRuntime = await read('deploy/ansible/base-runtime.yml');
 const dbVerifier = await read('deploy/ansible/verify-base-db-container.yml');
@@ -108,18 +108,18 @@ assert.match(dbBaseRuntime, /codexia_db_image_valid \| bool/u);
 assert.match(dbVerifier, /codexia_db_image_valid \| bool/u);
 assert.match(
   dbVerifier,
-  /base_runtime_db_container\.image in \[\s*codexia_db_image,\s*codexia_db_image \| replace\(':17-bookworm@', '@'\)\s*\]/u,
+  /base_runtime_db_container\.image in \[\s*codexia_db_image,\s*codexia_db_image \| regex_replace\(':\[\^@\]\+@', '@'\)\s*\]/u,
   'database container verification must consume only canonical tagged/untagged image identities',
 );
 assert.doesNotMatch(
   dbBaseRuntime + dbVerifier,
-  /postgres(?::17-bookworm)?@sha256:[a-f0-9]{64}/u,
+  /postgres(?::[0-9]+(?:\.[0-9]+)?-bookworm)?@sha256:[a-f0-9]{64}/u,
   'Ansible database admission must not copy the canonical image digest',
 );
 const backupHelper = await read('deploy/backup/backup.sh');
 assert.doesNotMatch(
   backupHelper,
-  /postgres(?::17-bookworm)?@sha256:[a-f0-9]{64}/u,
+  /postgres(?::[0-9]+(?:\.[0-9]+)?-bookworm)?@sha256:[a-f0-9]{64}/u,
   'offline backup and isolated restore must not copy the canonical PostgreSQL image digest',
 );
 assert.match(
@@ -128,7 +128,7 @@ assert.match(
   'offline backup and isolated restore must resolve the PostgreSQL image from the canonical Quadlet',
 );
 assert.match(databaseQuadlet, /Network=codexia-data\.network/u);
-assert.match(databaseQuadlet, /Volume=codexia-postgres\.volume:\/var\/lib\/postgresql\/data/u);
+assert.match(databaseQuadlet, /^Volume=codexia-postgres\.volume:\/var\/lib\/postgresql$/mu);
 assert.match(databaseQuadlet, /POSTGRES_USER=codexia_admin/u);
 assert.match(databaseQuadlet, /POSTGRES_PASSWORD_FILE=\/run\/secrets\/admin-password/u);
 assert.match(

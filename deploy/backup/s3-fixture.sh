@@ -78,7 +78,7 @@ if [[ -n "$prepared" ]]; then
 fi
 
 pg_image="$(sed -n 's/^Image=//p' "$repo_root/deploy/quadlet/codexia-db.container")"
-[[ "$pg_image" == docker.io/library/postgres:17-bookworm@sha256:* && "$pg_image" != *$'\n'* ]] || die 'Database Quadlet does not declare the pinned PostgreSQL 17 image'
+[[ "$pg_image" =~ ^docker\.io/library/postgres:18\.[0-9]+-bookworm@sha256:[a-f0-9]{64}$ ]] || die 'Database Quadlet does not declare the pinned PostgreSQL 18 image'
 
 work_root="$repo_root/work"
 mkdir -p -- "$work_root"
@@ -236,7 +236,7 @@ if [[ "$transfer_only" != true ]]; then
 command -v "${ANSIBLE_PLAYBOOK:-ansible-playbook}" >/dev/null || die 'Missing pinned Ansible runtime for the isolated restore receipt'
 "${CODEXIA_FIXTURE_PODMAN:?}" run --pull=missing -d --name "$source_db" --network none \
   -e POSTGRES_DB=codexia -e POSTGRES_HOST_AUTH_METHOD=trust \
-  -v "$database_volume:/var/lib/postgresql/data" "$pg_image" >/dev/null
+  -v "$database_volume:/var/lib/postgresql" "$pg_image" >/dev/null
 database_ready=false
 for attempt in $(seq 1 60); do
   if "${CODEXIA_FIXTURE_PODMAN:?}" exec "$source_db" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'SELECT 1' >/dev/null 2>&1; then
@@ -245,7 +245,7 @@ for attempt in $(seq 1 60); do
   fi
   sleep 1
 done
-[[ "$database_ready" == true ]] || die 'Isolated PostgreSQL 17 fixture did not become ready'
+[[ "$database_ready" == true ]] || die 'Isolated PostgreSQL 18 fixture did not become ready'
 "${CODEXIA_FIXTURE_PODMAN:?}" exec -i "$source_db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia <<'SQL' >/dev/null
 CREATE ROLE codexia LOGIN;
 CREATE ROLE codexia_admin LOGIN SUPERUSER;
@@ -679,10 +679,10 @@ if json.loads(pathlib.Path(receipt).read_text()) != {
 }:
     raise SystemExit("Restore receipt differs from the verified v3 manifest and logical digest")
 PY
-printf '%s\n' 17 4096 synthetic-owner done 17 42 | cmp - "$CODEXIA_FIXTURE_RESTORED_ROWS" ||
-  die 'Loopback SQL observations differ from the expected isolated PostgreSQL 17 fixture state'
+printf '%s\n' 18 4096 synthetic-owner done 17 42 | cmp - "$CODEXIA_FIXTURE_RESTORED_ROWS" ||
+  die 'Loopback SQL observations differ from the expected isolated PostgreSQL 18 fixture state'
 
-printf 'S3 fixture verified: Silo transfer, pinned Boto3, age-encrypted v3, PostgreSQL 17, multipart, receipt, and isolated restore.\n'
+printf 'S3 fixture verified: Silo transfer, pinned Boto3, age-encrypted v3, PostgreSQL 18, multipart, receipt, and isolated restore.\n'
 printf 'Source identity: %s\nBackup ID: %s\nSHA256SUMS: %s\nLogical database SHA-256: %s\n' \
   "$source_identity" "$backup_id" "$artifact_hash" "${manifest_fields[1]}"
 printf '%s\n' 'AWS S3: NOT_RUN (no AWS sandbox or credentials were provisioned).'

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - scripts/shared/python-env.sh
+      - scripts/shared/postgres-image.mjs
       - deploy/ansible/**
       - deploy/backup/**
       - deploy/quadlet/**
@@ -21,6 +22,7 @@ on:
     branches: [main]
     paths:
       - scripts/shared/python-env.sh
+      - scripts/shared/postgres-image.mjs
       - deploy/ansible/**
       - deploy/backup/**
       - deploy/quadlet/**
@@ -116,7 +118,7 @@ jobs:
           findmnt -no TARGET,FSTYPE,OPTIONS "$xdg"
           XDG_RUNTIME_DIR="$xdg" node scripts/verification/infrastructure/cf-runtime-acceptance.mjs
           sudo umount "$xdg"
-      - name: Accept the shipped State backend and Cloudflare HCL on PostgreSQL 17 over a Unix socket
+      - name: Accept the shipped State backend and Cloudflare HCL on PostgreSQL 18 over a Unix socket
         env:
           POSTGRES_MODE: podman
         run: |

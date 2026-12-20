@@ -3,7 +3,7 @@ flowchart TD
     NODE --> INPUT["対象リポジトリ／Account／Zoneと希望するHCLを承認<br/>新規または既存環境の復旧を宣言"]
     INPUT --> CHECK{"inspect: 対象・DB/volume・復旧意図は一致?"}
     CHECK -->|不明/不一致| STOP1["停止: 既存状態を破棄・初期化しない"]
-    CHECK -->|はい| HOST["VMローカルAnsible<br/>host → secrets → base / PostgreSQL 17"]
+    CHECK -->|はい| HOST["VMローカルAnsible<br/>host → secrets → base / PostgreSQL 18"]
     HOST --> STATE["OpenTofu pg Backend<br/>専用DB/Role・既存State確認"]
     STATE --> CF["公式cf短寿命Token → OpenTofu<br/>既存資源import → plan → 承認済みapply"]
     CF -->|不明/衝突| STOP1

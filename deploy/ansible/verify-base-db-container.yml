@@ -28,7 +28,7 @@
       - codexia_db_image_valid | bool
       - base_runtime_db_container.image in [
           codexia_db_image,
-          codexia_db_image | replace(':17-bookworm@', '@')
+          codexia_db_image | regex_replace(':[^@]+@', '@')
         ]
     fail_msg: The existing database container does not use the repository's verified PostgreSQL image pin.
 - name: Inspect both current database secret identities together
@@ -44,7 +44,7 @@
         (base_runtime_db_container.mounts
         | selectattr('Type', 'equalto', 'volume')
         | selectattr('Name', 'equalto', 'codexia-postgres')
-        | selectattr('Destination', 'equalto', '/var/lib/postgresql/data')
+        | selectattr('Destination', 'equalto', '/var/lib/postgresql')
         | list | length) == 1
       - >-
         (base_runtime_db_container.mounts
@@ -85,7 +85,7 @@
       - base_runtime_db_container.networks.keys() | list == ['codexia-data']
       - base_runtime_db_container.ports is none or base_runtime_db_container.ports == {}
       - >-
-        (base_runtime_db_container.environment | select('equalto', 'PGDATA=/var/lib/postgresql/data/pgdata') | list | length) == 1
+        (base_runtime_db_container.environment | select('equalto', 'PGDATA=/var/lib/postgresql/18/docker') | list | length) == 1
       - >-
         (base_runtime_db_container.environment | select('equalto', 'POSTGRES_DB=codexia') | list | length) == 1
       - >-

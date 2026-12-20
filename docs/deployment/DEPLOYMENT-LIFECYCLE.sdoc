@@ -364,7 +364,7 @@ MID: e80f69f76359f7b3f28ee1def3ba25c7
 STATEMENT: >>>
 互換性検査の変更は非互換拒否と通常更新の回帰を、Bootstrap/Activationの変更は初回経路と通常deployの安全性を実証する。旧Cutover専用fixture・認定レーンは廃止し、既存の通常deploy/backup/restore/認証・成果物認定の検証は弱めない。計画改変、陳腐化、別host/DB/候補への承認流用、未知transaction、当該経路で必要な証拠欠落は拒否する。
 
-CIは認定済み候補、使い捨てUbuntu/rootless Podman/PostgreSQL 17、Cloudflare限定権限fixture/APIモックで以下を検証する。実VM・実edgeの成功とは区別する。経路判定は全状態の直積を網羅的に評価し、各入力に対して選択経路が一意または明示停止となること、各分岐に到達可能な代表ケースがあることを確認する。
+CIは認定済み候補、使い捨てUbuntu/rootless Podman/PostgreSQL 18、Cloudflare限定権限fixture/APIモックで以下を検証する。実VM・実edgeの成功とは区別する。経路判定は全状態の直積を網羅的に評価し、各入力に対して選択経路が一意または明示停止となること、各分岐に到達可能な代表ケースがあることを確認する。
 
 | ケース | 必要な検証 |
 | --- | --- |

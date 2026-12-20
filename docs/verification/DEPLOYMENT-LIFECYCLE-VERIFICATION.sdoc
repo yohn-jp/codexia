@@ -93,7 +93,7 @@ STATEMENT: >>>
 | `DLV-R4-03` | VM connectorのみ既存、外部資源・設定が部分欠落 | 同一性を再検証し不足だけ収束。別ownerのconnectorを流用しない | H＋E | H |
 | `DLV-R4-04` | canonicalな部分構築、既存UID/volume/Secret・roleがある | 既存同一性を保った冪等収束。Secret自動rotation・別DB削除なし | H | H,X |
 | `DLV-R4-05` | DB初期化承認がない、未確定または未認定Full | schema・release binding・Auth・Owner・公開を変更しない | I＋H | V,S,X |
-| `DLV-R4-06` | DB不存在と新規意図・初期化承認・Fullが確認済み | PostgreSQL17の専用logical DB、schema binding、Auth schemaを正規に初期化、対象外cluster/DBを保持 | H | X,Y |
+| `DLV-R4-06` | DB不存在と新規意図・初期化承認・Fullが確認済み | 正規PostgreSQLの専用logical DB、schema binding、Auth schemaを正規に初期化、対象外cluster/DBを保持 | H | X,Y |
 | `DLV-R4-07` | 既存clusterでlogical DBのみ不存在、旧API/Owner/Release残存 | queue＋lock内で不存在と対象同一性を再検証してDBに束縛された残存状態だけ整理。既存データがあれば停止 | I＋H | V |
 | `DLV-R4-08` | 初期化・schema・marker・grantの各Checkpointで中断 | 同一cluster・同一install intent・Owner未登録の証明がある場合だけ再開。証拠不明ならR0 | I＋H | S,V |
 | `DLV-R4-09` | 既存互換DB・Owner/Secretが存在する採用・再適用 | cluster・schema binding・Owner・Passkey・Secret・dataを保持。登録キーを再発行しない | H | H,Y |

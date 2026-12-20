@@ -10,7 +10,7 @@ resolve_pg_image(){
   quadlet="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../quadlet/codexia-db.container"
   [[ -f "$quadlet" ]] || quadlet="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd/codexia-db.container"
   mapfile -t images < <(sed -n 's/^Image=//p' "$quadlet" 2>/dev/null)
-  [[ ${#images[@]} -eq 1 && "${images[0]}" =~ ^docker\.io/library/postgres:17-bookworm@sha256:[a-f0-9]{64}$ ]] || die 'Cannot resolve the single pinned PostgreSQL image from the database Quadlet'
+  [[ ${#images[@]} -eq 1 && "${images[0]}" =~ ^docker\.io/library/postgres:18\.[0-9]+-bookworm@sha256:[a-f0-9]{64}$ ]] || die 'Cannot resolve the single pinned PostgreSQL image from the database Quadlet'
   PG_IMAGE="${images[0]}"
 }
 die(){ printf '%s\n' "$*" >&2; exit 1; }
@@ -542,7 +542,7 @@ case "${1:-}" in
     db_created=true
     resolve_pg_image
     podman run -d --name "$db" --label "$label=$suffix" --network none --security-opt no-new-privileges \
-      -e POSTGRES_DB=codexia -e POSTGRES_HOST_AUTH_METHOD=trust -v "$data:/var/lib/postgresql/data" "$PG_IMAGE" >/dev/null
+      -e POSTGRES_DB=codexia -e POSTGRES_HOST_AUTH_METHOD=trust -v "$data:/var/lib/postgresql" "$PG_IMAGE" >/dev/null
     [[ "$(podman inspect --format "{{index .Config.Labels \"$label\"}}" "$db")" == "$suffix" ]] || die 'Could not verify isolated restore container'
     # The official image starts a temporary Unix-socket-only server during
     # initdb. Socket pg_isready can succeed just before that server shuts

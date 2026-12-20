@@ -185,7 +185,7 @@ try {
 
   stage = 'PostgreSQL cluster and schema release binding';
   requireEvidence(systemd('ActiveState', 'codexia-db.service') === 'active');
-  requireVolume('codexia-db', 'codexia-postgres', '/var/lib/postgresql/data');
+  requireVolume('codexia-db', 'codexia-postgres', '/var/lib/postgresql');
   const databaseEvidence = JSON.parse(postgres(`SELECT json_build_object(
     'clusterId', (SELECT system_identifier::text FROM pg_control_system()),
     'schemaFingerprint', substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$')

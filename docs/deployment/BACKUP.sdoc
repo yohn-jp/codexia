@@ -150,7 +150,7 @@ writerには、固定object prefixに対する`s3:PutObject`、`s3:GetObject`、
 bash deploy/backup/s3-fixture.sh
 ```
 
-このfixtureは一時CA、bucket、権限を絞ったwriterを使い、固定版Silo S3互換serviceをloopbackで起動する。PostgreSQL 17に合成したapplication、Auth、job、activity、Speakerの行を作り、正規の`backup.sh` v3 producerを呼び出して暗号化artifactを転送・downloadし、正規のAnsible隔離復元drillを実行する。固定版`deploy/ansible/requirements.txt` runtimeの実行ファイルがPATHにない場合は、`ANSIBLE_PLAYBOOK`にそのpathを指定する。fixtureは非公開restore receipt内のchecksum manifestと論理DB SHA-256を検査する。fixture専用command shimは合成資源をローカルrootless Podmanに対応付けるが、本番helperは変更しない。完了後、一時credential、identity、container、volume、artifactを削除する。fixtureはAWSやAWS credentialを使用しない。
+このfixtureは一時CA、bucket、権限を絞ったwriterを使い、固定版Silo S3互換serviceをloopbackで起動する。PostgreSQL 18に合成したapplication、Auth、job、activity、Speakerの行を作り、正規の`backup.sh` v3 producerを呼び出して暗号化artifactを転送・downloadし、正規のAnsible隔離復元drillを実行する。固定版`deploy/ansible/requirements.txt` runtimeの実行ファイルがPATHにない場合は、`ANSIBLE_PLAYBOOK`にそのpathを指定する。fixtureは非公開restore receipt内のchecksum manifestと論理DB SHA-256を検査する。fixture専用command shimは合成資源をローカルrootless Podmanに対応付けるが、本番helperは変更しない。完了後、一時credential、identity、container、volume、artifactを削除する。fixtureはAWSやAWS credentialを使用しない。
 <<<
 
 [[/SECTION]]
@@ -291,7 +291,7 @@ TITLE: PostgreSQL単独の保全・復旧受入
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1102
 STATEMENT: >>>
-論理pg_dump、age暗号化、S3互換転送、byte単位の読み戻し、独立receipt、単一producer、既存host lockと入場検査の権限を維持する。復旧に必要なすべてのapplication schemaを、一貫性のある単一PostgreSQL snapshotからdumpする。role再構築と保護されたsecretは既存の独立復旧手順に含め、平文でS3に置かない。復元時に旧`/history`や`/data`を要求しない。定期・手動バックアップでは、実際の単一DB snapshotと完全性契約に照らしwriter静止が引き続き必要か評価する。並行書込みとreceiptの一貫性が証明された場合に限り静止を省略できる。配備時に必要なwriter停止と公開安全条件は引き続き適用する。WAL archive、物理backup、PITRは採用しない。VM外保護、commit marker公開前の失敗、新規PostgreSQL 17への復元、復元対象範囲とrole再構築、readinessを検証してから既存RPO/RTO目標を実測する。新たな初回導入gateや破壊的な保持操作は承認されていない。
+論理pg_dump、age暗号化、S3互換転送、byte単位の読み戻し、独立receipt、単一producer、既存host lockと入場検査の権限を維持する。復旧に必要なすべてのapplication schemaを、一貫性のある単一PostgreSQL snapshotからdumpする。role再構築と保護されたsecretは既存の独立復旧手順に含め、平文でS3に置かない。復元時に旧`/history`や`/data`を要求しない。定期・手動バックアップでは、実際の単一DB snapshotと完全性契約に照らしwriter静止が引き続き必要か評価する。並行書込みとreceiptの一貫性が証明された場合に限り静止を省略できる。配備時に必要なwriter停止と公開安全条件は引き続き適用する。WAL archive、物理backup、PITRは採用しない。VM外保護、commit marker公開前の失敗、新規PostgreSQL 18への復元、復元対象範囲とrole再構築、readinessを検証してから既存RPO/RTO目標を実測する。新たな初回導入gateや破壊的な保持操作は承認されていない。
 <<<
 
 [[/SECTION]]

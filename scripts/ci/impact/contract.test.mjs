@@ -283,14 +283,14 @@ test('every default browser spec is assigned exactly one Chromium shard', () => 
 test('Repowise native service image is deterministically derived from the Quadlet without changing the job', () => {
   const source = readFileSync(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8');
   const content = readFileSync(new URL('../../../.github/workflows/repowise-runtime-evidence.yml', import.meta.url), 'utf8');
-  const expected = /^Image=(docker\.io\/library\/postgres:17-bookworm@sha256:[a-f0-9]{64})$/mu.exec(source)?.[1];
-  assert.ok(expected, 'The Quadlet must pin exactly one official PostgreSQL 17 image');
+  const expected = /^Image=(docker\.io\/library\/postgres:18\.[0-9]+-bookworm@sha256:[a-f0-9]{64})$/mu.exec(source)?.[1];
+  assert.ok(expected, 'The Quadlet must pin exactly one official PostgreSQL 18 image');
   assert.equal(synchronizeRepowisePostgres(content, source), content, 'Regenerate the native service pin from Quadlet');
   const definition = parse(content);
   const service = definition.jobs['runtime-evidence'].services.postgres;
   assert.equal(service.image, expected);
   // Changing only the source must regenerate this derived service pin.
-  const changedSource = source.replace(/^Image=.*$/mu, `Image=docker.io/library/postgres:17-bookworm@sha256:${'f'.repeat(64)}`);
+  const changedSource = source.replace(/^Image=.*$/mu, `Image=docker.io/library/postgres:18.7-bookworm@sha256:${'f'.repeat(64)}`);
   const generated = synchronizeRepowisePostgres(content, changedSource);
   assert.notEqual(generated, content);
   assert.equal(parse(generated).jobs['runtime-evidence'].services.postgres.image, /^Image=(\S+)$/mu.exec(changedSource)?.[1]);

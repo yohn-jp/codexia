@@ -324,7 +324,7 @@ export async function checkEnvironment({
     }
   }
 
-  // 7. PostgreSQL 17 Unix Socket of the state database.
+  // 7. PostgreSQL 18 Unix Socket of the state database.
   try {
     if (!path.isAbsolute(socketDirectory ?? ''))
       add(
@@ -340,7 +340,7 @@ export async function checkEnvironment({
           'postgres.socket',
           'MISSING',
           'PostgreSQL の Unix Socket がありません。',
-          'PostgreSQL 17 のコンテナを base 段階で収束させ、起動を確認してください。',
+          'PostgreSQL 18 のコンテナを base 段階で収束させ、起動を確認してください。',
         );
         checks.at(-1).absent = true;
       } else if (!stat.isSocket())

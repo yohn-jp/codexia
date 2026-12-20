@@ -87,7 +87,7 @@ TITLE: V-DB-01 — 純粋schema検証
 [TEXT]
 MID: 42d7a97d4c216ccbb4de68de52cf9c29
 STATEMENT: >>>
-毎回新規の合成PostgreSQL 17 DBを作成し、宣言的DDL正本を空DBへ適用し、続けて再planの差分ゼロと認定済み前版からの加算更新を検証する。
+毎回新規の合成PostgreSQL 18 DBを作成し、宣言的DDL正本を空DBへ適用し、続けて再planの差分ゼロと認定済み前版からの加算更新を検証する。
 
 - `pg_catalog` からrelation/column type/default/nullability、PK/UK/FK/CHECK、index definition、trigger/function、schema/role/grantを抽出して、設計上の期待値と照合する。
 - **pgTAP** は実際に適用したDBのオブジェクト構造を試験する。pgTAP extensionを**使い捨て検証DBにだけ**導入可能な環境で起動し、宣言的DDL正本へ `CREATE EXTENSION pgtap` を混入させない。

@@ -30,13 +30,13 @@ local_docker() {
 }
 if local_docker; then
   if bash scripts/dev/cloud-db.sh &&
-    docker compose --project-name codexia-cloud-test --project-directory "$state" \
-      --env-file "$state/runtime.env" -f "$root/scripts/dev/compose.yaml" exec -T postgres \
+    env -u CODEXIA_CLOUD_DB_IMAGE docker compose --project-name codexia-cloud-test --project-directory "$state" \
+      --env-file "$state/runtime.env" --env-file "$state/image.env" -f "$root/scripts/dev/compose.yaml" exec -T postgres \
       sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -Xw -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SHOW server_version_num"' \
-      | grep -Eq '^17[0-9]{4}$'; then
-    echo 'CODEXIA_VALIDATION_DATABASE_READY PostgreSQL=17'
+      | grep -Eq '^18[0-9]{4}$'; then
+    echo 'CODEXIA_VALIDATION_DATABASE_READY PostgreSQL=18'
   else
-    report_blocked 'database: disposable PostgreSQL 17 could not be started and queried'
+    report_blocked 'database: disposable PostgreSQL 18 could not be started and queried'
   fi
 else
   report_blocked 'database: local Docker/Compose unavailable (remote daemons refused)'
