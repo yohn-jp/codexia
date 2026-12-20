@@ -115,6 +115,30 @@ test("a hidden research contribution opens in the auxiliary stack, even after la
   assert.deepEqual(visiblePanelIds(withExtra.root.children[1]), ["outline", "inspector", "module:terms", "module:extra"]);
 });
 
+test("opening writing tools preserves the outline and manuscript alongside the support region", () => {
+  const writing = createWorkspacePreset("writing", panels);
+  const withTerms = showWorkspacePanel(writing, "module:terms");
+  const withHistory = showWorkspacePanel(withTerms, "history");
+  assert.equal(validateWorkspaceLayout(withHistory), true);
+  assert.equal(withHistory.root.type, "split");
+  if (withHistory.root.type !== "split") return;
+  assert.deepEqual(withHistory.root.children.slice(0, 2), [
+    { type: "leaf", panelId: "outline" },
+    { type: "leaf", panelId: "editor" },
+  ]);
+  assert.deepEqual(withHistory.root.sizes, [20, 54, 26]);
+  assert.equal(withHistory.root.children[2]?.type, "stack");
+  if (withHistory.root.children[2]?.type !== "stack") return;
+  assert.equal(withHistory.root.children[2].activePanelId, "history");
+  assert.deepEqual(visiblePanelIds(withHistory.root.children[2]), ["module:terms", "history"]);
+
+  const editorOnly = createWorkspacePreset("writing", ["editor", "module:terms"]);
+  const withSupport = showWorkspacePanel(editorOnly, "module:terms");
+  assert.equal(validateWorkspaceLayout(withSupport), true);
+  assert.equal(withSupport.root.type, "split");
+  assert.deepEqual(visiblePanelIds(withSupport.root), ["editor", "module:terms"]);
+});
+
 test("panels can be hidden and restored, while the final visible panel is retained", () => {
   const initial = createWorkspacePreset("writing", panels);
   const hidden = hideWorkspacePanel(initial, "outline");

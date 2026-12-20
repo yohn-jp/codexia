@@ -332,20 +332,32 @@ function addToFirstPanel(node: WorkspaceNode, panelId: string, root: WorkspaceNo
 
 export function showWorkspacePanel(layout: WorkspaceLayout, panelId: string): WorkspaceLayout {
   if (visiblePanelIds(layout.root).includes(panelId) || !validPanelId(panelId)) return layout;
-  // Preserve the editor as the primary research surface when opening a hidden tool.
-  // Use the existing auxiliary stack, including after the first activation makes
-  // the layout custom. Never move or rewrite an author's separately saved layout.
-  const root =
-    layout.root.type === 'split' &&
-    layout.root.children.length === 2 &&
-    layout.root.children[0]?.type === 'leaf' &&
-    layout.root.children[0].panelId === 'editor' &&
-    layout.root.children[1]?.type === 'stack'
-      ? {
-          ...layout.root,
-          children: layout.root.children.map((child, index) => (index === 1 ? addToFirstPanel(child, panelId, layout.root) : child)),
-        }
-      : addToFirstPanel(layout.root, panelId, layout.root);
+  // Opening a tool from the writing preset adds a support region without replacing the manuscript or outline.
+  // In the resulting custom layout, reuse the existing support region without changing its dimensions.
+  const base = layout.root;
+  let root: WorkspaceNode;
+  if (layout.preset === 'writing' && base.type === 'leaf' && base.panelId === 'editor') {
+    root = split(base, 'horizontal', [base, leaf(panelId)], [68, 32]);
+  } else if (base.type === 'split' && base.direction === 'horizontal') {
+    const [left, middle, right] = base.children;
+    const writingRegions = left?.type === 'leaf' && left.panelId === 'outline' && middle?.type === 'leaf' && middle.panelId === 'editor';
+    if (layout.preset === 'writing' && writingRegions && base.children.length === 2) {
+      root = { ...base, children: [...base.children, leaf(panelId)], sizes: [20, 54, 26] };
+    } else {
+      const supportIndex =
+        writingRegions && base.children.length === 3 && right?.type !== 'split'
+          ? 2
+          : base.children.length === 2 && left?.type === 'leaf' && left.panelId === 'editor' && middle?.type !== 'split'
+            ? 1
+            : 0;
+      root = {
+        ...base,
+        children: base.children.map((child, index) => (index === supportIndex ? addToFirstPanel(child, panelId, base) : child)),
+      };
+    }
+  } else {
+    root = addToFirstPanel(base, panelId, base);
+  }
   const updated = {
     ...layout,
     preset: 'custom' as const,
