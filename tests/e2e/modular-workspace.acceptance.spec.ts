@@ -672,7 +672,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect(page.locator('.st-workspace-panel.is-maximized')).toHaveCount(0);
   await layout.click();
   await expect(page.getByRole('tab', { name: 'AI連携', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(panel.getByRole('heading', { name: 'AI連携', exact: true })).toHaveCount(1);
+  await expect(panel.getByRole('heading', { name: 'ローカルモデル接続設定', exact: true })).toHaveCount(1);
   const allow = panel.getByRole('checkbox', { name: '接続中だけ推論を許可する' });
   await expect(allow).toBeDisabled();
   expect(await requests()).toEqual([]);

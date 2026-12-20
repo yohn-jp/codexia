@@ -786,8 +786,7 @@ export interface BrowserEditorDocument {
   baseSceneRevision: string | null;
 }
 
-/** Browser modules mount real domain UI into shared slots without author approval authority. */
-/** Presentation roles for module-owned DOM, implemented by the desktop shell's shared parts. */
+/** Styling hooks for module-created HTML, independent of action and HTTP contracts. */
 export type BrowserPanelFormPart =
   | 'stack'
   | 'section'
@@ -806,11 +805,12 @@ export type BrowserPanelFormPart =
   | 'endpoint'
   | 'result';
 
+/** Browser modules mount real domain UI into shared slots without author approval authority. */
 export interface BrowserModuleContext {
   projectId: string;
   snapshot: SnapshotId;
   signal: AbortSignal;
-  /** Supply host styles without making the browser module depend on the desktop app. */
+  /** Optional shared presentation; the module owns its DOM and behavior regardless of host styling. */
   formClass?(part: BrowserPanelFormPart): string;
   /** Read on demand so typing does not remount contributions or capture an obsolete draft. */
   readCurrentEditor?(): BrowserEditorDocument | null;
