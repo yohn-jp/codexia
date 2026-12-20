@@ -512,53 +512,54 @@ export async function buildDeps(
       const short = sha256 => String(sha256 ?? '').slice(0, 12) || '不明';
       // An explicit --author-policy-id that names exactly one observed candidate is the operator's own selection: asking again on every
       // run adds no decision (the policy is still re-verified and shown in the approval that precedes any change).
-      const candidate = nonInteractive || (requestedPolicy && selectable.length === 1)
-        ? selectable[0]
-        : await ui2.select({
-            id: 'cloudflare-identity',
-            title: '共有Allow policyの選択（誰が Codexia にアクセスできるか）',
-            details: [
-              `Account ${accounts.find(account => account.id === accountId)?.name ?? ''}（ID ${accountId}） / Zone ${zones.find(zone => zone.id === zoneId)?.name ?? ''}（ID ${zoneId}）`,
-              `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
-              `repository ${target.repository} (${target.repositoryId})`,
-              `公開 origin ${state.origin.origin} / 管理用 ${managementHostname}`,
-              'この policy は「Codexia の画面と API にアクセスできる人」の条件（include / require / exclude）を定めます',
-              '適用先: Codexia の Access Application（公開 FQDN 全体）と本人確認用の経路。管理用ホスト名（SSH）には適用しません',
-              '既存の共有 policy の内容は変更しません。Codexia 専用の policy がこれを参照して使うだけで、この policy を使うアプリが 1 つ増えます',
-              '選択しただけでは何も変更されません。変更は後の承認でのみ行います',
-            ],
-            candidates: selectable,
-            label: policy => `${policy.name} (${policy.id.slice(0, 8)})`,
-            describeCandidate: policy => [
-              `適用中 ${policy.appCount === null ? '不明' : `${policy.appCount} アプリ`} · 条件 ${short(policy.conditionsSha256)}`,
-            ],
-            detail: policy => [
-              `ID ${policy.id}`,
-              `この policy を使う既存アプリ数: ${policy.appCount === null ? '不明' : policy.appCount}`,
-              `条件の識別子 (sha256): ${short(policy.conditionsSha256)}`,
-              ...describeAccessPolicyConditions(policy),
-            ],
-            binding: {
-              accountId,
-              zoneId,
-              authDomain: organization.authDomain,
-              teamName,
-              repository: target.repository,
-              repositoryId: target.repositoryId,
-              origin: state.origin.origin,
-              managementHostname,
-              candidates: candidates.map(({ id, name, decision, appCount, include, require, exclude, conditionsSha256 }) => ({
-                id,
-                name,
-                decision,
-                appCount,
-                include,
-                require,
-                exclude,
-                conditionsSha256,
-              })),
-            },
-          });
+      const candidate =
+        nonInteractive || (requestedPolicy && selectable.length === 1)
+          ? selectable[0]
+          : await ui2.select({
+              id: 'cloudflare-identity',
+              title: '共有Allow policyの選択（誰が Codexia にアクセスできるか）',
+              details: [
+                `Account ${accounts.find(account => account.id === accountId)?.name ?? ''}（ID ${accountId}） / Zone ${zones.find(zone => zone.id === zoneId)?.name ?? ''}（ID ${zoneId}）`,
+                `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
+                `repository ${target.repository} (${target.repositoryId})`,
+                `公開 origin ${state.origin.origin} / 管理用 ${managementHostname}`,
+                'この policy は「Codexia の画面と API にアクセスできる人」の条件（include / require / exclude）を定めます',
+                '適用先: Codexia の Access Application（公開 FQDN 全体）と本人確認用の経路。管理用ホスト名（SSH）には適用しません',
+                '既存の共有 policy の内容は変更しません。Codexia 専用の policy がこれを参照して使うだけで、この policy を使うアプリが 1 つ増えます',
+                '選択しただけでは何も変更されません。変更は後の承認でのみ行います',
+              ],
+              candidates: selectable,
+              label: policy => `${policy.name} (${policy.id.slice(0, 8)})`,
+              describeCandidate: policy => [
+                `適用中 ${policy.appCount === null ? '不明' : `${policy.appCount} アプリ`} · 条件 ${short(policy.conditionsSha256)}`,
+              ],
+              detail: policy => [
+                `ID ${policy.id}`,
+                `この policy を使う既存アプリ数: ${policy.appCount === null ? '不明' : policy.appCount}`,
+                `条件の識別子 (sha256): ${short(policy.conditionsSha256)}`,
+                ...describeAccessPolicyConditions(policy),
+              ],
+              binding: {
+                accountId,
+                zoneId,
+                authDomain: organization.authDomain,
+                teamName,
+                repository: target.repository,
+                repositoryId: target.repositoryId,
+                origin: state.origin.origin,
+                managementHostname,
+                candidates: candidates.map(({ id, name, decision, appCount, include, require, exclude, conditionsSha256 }) => ({
+                  id,
+                  name,
+                  decision,
+                  appCount,
+                  include,
+                  require,
+                  exclude,
+                  conditionsSha256,
+                })),
+              },
+            });
       if (!candidate)
         throw new NeedsAction('IDENTITY_SELECTION', 'author policy選択は取消または未確定。変更なし', 'codexia-bootstrap run で再開');
       state.teamName = teamName;

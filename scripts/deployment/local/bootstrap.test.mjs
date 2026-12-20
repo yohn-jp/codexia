@@ -253,10 +253,13 @@ test('an explicit --author-policy-id naming one observed candidate is not asked 
       return request.candidates[0];
     };
     const interactiveFlags = omitOptions(flags, new Set(['--non-interactive', ...(explicit ? [] : ['--author-policy-id', '--team-name'])]));
-    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags.filter(flag => flag !== '--non-interactive'), '--service-home', f.home]), {
-      ui: { notice: () => {} },
-      seams: f.seams,
-    });
+    const deps = await buildDeps(
+      parseCli(['plan', ...interactiveFlags.filter(flag => flag !== '--non-interactive'), '--service-home', f.home]),
+      {
+        ui: { notice: () => {} },
+        seams: f.seams,
+      },
+    );
     try {
       await deps.acquireRelease();
       await deps.cloudflare.select();
