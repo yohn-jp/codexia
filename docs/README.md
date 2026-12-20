@@ -1,109 +1,109 @@
-# Codexia documentation
+# Codexiaの文書
 
-Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optional trusted modules. Git repository persistence and publishing are not part of the runtime. **Approved design documents, not the current code, are the architectural source of truth.** Start with [Documentation authority](architecture/DOCUMENTATION-AUTHORITY.sdoc) and [System design](architecture/SYSTEM-DESIGN.sdoc); runtime and CI are compliance evidence, not substitute specifications.
+CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCoreに、信頼された任意モジュールを追加できます。Gitリポジトリを使った保存と公開は実行時の機能に含みません。アーキテクチャの正本は現行コードではなく、承認済みの設計文書です。まず[文書の正本と保守規則](architecture/DOCUMENTATION-AUTHORITY.sdoc)と[システム設計](architecture/SYSTEM-DESIGN.sdoc)を確認してください。実装とCIは適合を確認する証拠であり、仕様の代わりにはなりません。
 
-| Topic | Reference |
+| 領域 | 参照先・正本 |
 | --- | --- |
-| Browser E2E execution and optimization | [E2E execution](verification/E2E-EXECUTION.sdoc) — Chromium target, migration gates, fixture/artifact reuse and measured optimization |
+| ブラウザーE2Eの実行と最適化 | [E2E実行](verification/E2E-EXECUTION.sdoc) — Chromiumの実行対象、移行判定条件、テスト用データと成果物の再利用、実測に基づく最適化 |
 | SDoc執筆・日本語表記・文書階層 | [SDoc執筆規約](architecture/SDOC-AUTHORING.sdoc) — 正本の記述、分割、閲覧、受入 |
-| 配備ライフサイクル状態遷移の検証義務 | [配備状態遷移検証契約](verification/DEPLOYMENT-LIFECYCLE-VERIFICATION.sdoc) — R0〜R8の正本に対する全ケース、Oracle、証明層とCI・実環境の境界 |
-| Documentation precedence and change governance | [Documentation authority](architecture/DOCUMENTATION-AUTHORITY.sdoc) — canonical design-first governance |
+| 配備ライフサイクルの状態遷移検証 | [配備状態遷移検証契約](verification/DEPLOYMENT-LIFECYCLE-VERIFICATION.sdoc) — R0〜R8の正本に対する全ケース、判定基準、証明層とCI・実環境の境界 |
+| 文書の優先順位と変更管理 | [文書の正本と保守規則](architecture/DOCUMENTATION-AUTHORITY.sdoc) — 設計を先に承認する管理規則 |
 | コーディング規約・変更と統合 | [仕様駆動アーキテクチャの変更・統合契約](architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc) — 実装・テストの追加判定と統合条件 |
-| Owner backup management | [Backup console contract](architecture/BACKUP-CONSOLE-CONTRACT.sdoc) · [Backup screen flows](design/ADMIN-SCREEN-FLOW.sdoc) — owner screens for configuration and evidence, backed by the operator-provisioned API and executor |
-| XState state-machine adoption | [XState v5 contract](design/XSTATE-STATE-MACHINE-CONTRACT.sdoc) — save/recovery first, independent server/DB invariants retained |
-| External dependencies, current-version policy and selected libraries | [Library selection policy](architecture/DEPENDENCY-POLICY.sdoc) — 採用理由・例外・連動条件。実際の依存値は各マニフェストとlockfileが所有 |
-| Approved specification toolchain and alternative decisions | [Toolchain architecture](architecture/SPECIFICATION-TOOLCHAIN.sdoc) — selected targets, implementation not yet certified |
-| Design document and requirements migration | [Specification toolchain: StrictDoc adoption](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc.html#DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針) · [StrictDoc traceability](requirements/STRICTDOC-TRACEABILITY.sdoc) · [migration acceptance](https://yohn-jp.github.io/codexia/requirements/html/docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc.html#DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-strictdoc全面移行の受入) — ネイティブSDocの正本と、移行を検証する独立した受入条件 |
-| HTTP/API schema-first target | [TypeSpec → Fastify/Orval](architecture/HTTP-PLATFORM-MIGRATION.sdoc) — schema-first Fastify routes, generated client and acceptance gates |
-| PostgreSQL schema verification target | [PostgreSQL verification](architecture/POSTGRES-CONTRACT-VERIFICATION.sdoc) — SQL/pgTAP/catalog/tbls and isolated restore |
-| MCP protocol modernization | [MCP SDK v2 migration](architecture/MCP-V2-MIGRATION.sdoc) — 2026-era stateless transport, OAuth and conformance |
-| Specification verification and public documentation | [Tooling acceptance](verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc) — CI gates, LikeC4, Threagile, k6, Scalar, single Pages publisher |
-| Product requirements and stable requirement IDs | [Requirements governance](requirements/REQUIREMENTS-GOVERNANCE.sdoc) · [Requirement register](requirements/REQUIREMENT-REGISTER.sdoc) — initial adopted requirement baseline and explicit gaps; not a proof of complete coverage |
-| Requirement → design → code → test → evidence mapping | [Bidirectional traceability](verification/TRACEABILITY-REGISTER.sdoc) — 実装・テスト・証拠への追跡。適合認定とは区別する |
-| HTTP API request/response/error contracts | [API contract](architecture/API-CONTRACT.sdoc) — 意味的API契約・競合と復旧。method/path、DTO、operationIdはTypeSpecが所有 |
-| PostgreSQL physical objects and declarative schema management | [DB detail contract](architecture/DATABASE-DETAIL-CONTRACT.sdoc) — tables, constraints, indexes, schema identity |
-| External service and protocol interfaces | [External interfaces](architecture/EXTERNAL-INTERFACES.sdoc) — trust, credential, failure/recovery and implementation mapping |
+| Ownerによるバックアップ管理 | [バックアップコンソール契約](architecture/BACKUP-CONSOLE-CONTRACT.sdoc) · [バックアップ画面遷移](design/ADMIN-SCREEN-FLOW.sdoc) — 設定と証拠を扱うOwner向け画面。APIと実行処理は運用者が用意する |
+| XStateによる状態機械の採用 | [XState v5契約](design/XSTATE-STATE-MACHINE-CONTRACT.sdoc) — 保存と復旧を先に扱い、サーバーとDBの独立した不変条件も維持する |
+| 外部依存、現行版の方針、採用ライブラリ | [ライブラリ選定方針](architecture/DEPENDENCY-POLICY.sdoc) — 採用理由、例外、連動条件。依存値は各マニフェストとlockfileが所有する |
+| 承認済みの仕様ツールチェーンと代替案 | [仕様ツールチェーン設計](architecture/SPECIFICATION-TOOLCHAIN.sdoc) — 採用対象と実装の未認定状態 |
+| 設計文書と要求の移行 | [仕様ツールチェーン: StrictDoc採用](https://yohn-jp.github.io/codexia/requirements/html/docs/architecture/SPECIFICATION-TOOLCHAIN.sdoc.html#DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN-strictdocによる設計正本の全面移行採用済み方針) · [StrictDoc追跡性](requirements/STRICTDOC-TRACEABILITY.sdoc) · [移行受入](https://yohn-jp.github.io/codexia/requirements/html/docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc.html#DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-strictdoc全面移行の受入) — ネイティブSDocの正本と、移行を検証する独立した受入条件 |
+| HTTP/APIをスキーマ先行で定義する目標 | [TypeSpec → Fastify/Orval](architecture/HTTP-PLATFORM-MIGRATION.sdoc) — スキーマ先行のFastify経路、生成クライアント、受入条件 |
+| PostgreSQLスキーマの検証目標 | [PostgreSQL検証](architecture/POSTGRES-CONTRACT-VERIFICATION.sdoc) — SQL、pgTAP、カタログ、tbls、隔離復元 |
+| MCPプロトコルの更新 | [MCP SDK v2移行](architecture/MCP-V2-MIGRATION.sdoc) — ステートレスなトランスポート、OAuth、適合検証 |
+| 仕様検証と公開文書 | [ツール受入](verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc) — CI判定条件、LikeC4、Threagile、k6、Scalar、単一のPages公開処理 |
+| 製品要求と安定した要求ID | [要求管理規約](requirements/REQUIREMENTS-GOVERNANCE.sdoc) · [要求登録簿](requirements/REQUIREMENT-REGISTER.sdoc) — 初期採用要求と明示された不足。完全な追跡の証明ではない |
+| 要求 → 設計 → コード → 試験 → 証拠の対応 | [双方向トレーサビリティ](verification/TRACEABILITY-REGISTER.sdoc) — 実装・試験・証拠への追跡。適合認定とは区別する |
+| HTTP APIの要求・応答・エラー契約 | [API契約](architecture/API-CONTRACT.sdoc) — 意味上のAPI契約、競合、復旧。method/path、DTO、operationIdはTypeSpecが所有する |
+| PostgreSQLの物理構造と宣言的スキーマ管理 | [DB詳細契約](architecture/DATABASE-DETAIL-CONTRACT.sdoc) — 表、制約、索引、スキーマ識別 |
+| 外部サービスとプロトコルの接点 | [外部インターフェース](architecture/EXTERNAL-INTERFACES.sdoc) — 信頼、資格情報、障害・復旧、実装対応 |
 | 脅威モデル | [脅威モデル](architecture/THREAT-MODEL.sdoc) — 信頼境界と脅威・対策の対応 |
-| Owner-managed OIDC | [Owner OIDC contract](architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc) — registration, activation and revision rules |
-| 離脱用の作品エクスポート | [作品エクスポート契約](architecture/OPEN-WORK-EXPORT-CONTRACT.sdoc) — OWNER-APIによるエクスポートの実装契約 |
-| 初回本番導入のローカル運用 | [初回本番導入](deployment/PRODUCTION-BOOTSTRAP.sdoc) — ローカルBootstrapの運用手順 |
+| Ownerが管理するOIDC | [Owner管理OIDC契約](architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc) — 登録、有効化、Revisionの規則 |
+| 作品を持ち出すためのエクスポート | [作品エクスポート契約](architecture/OPEN-WORK-EXPORT-CONTRACT.sdoc) — OWNER-APIによるエクスポートの実装契約 |
+| 初回の本番導入に使うローカル運用 | [初回本番導入](deployment/PRODUCTION-BOOTSTRAP.sdoc) — ローカルBootstrapの運用手順 |
 | 復元済み環境の引き渡し | [保護された復旧](deployment/PROTECTED-RECOVERY.sdoc) — 復元後の保護された引き渡し |
-| 廃止済みepoch切替 | [Epoch cutover](deployment/EPOCH-CUTOVER.sdoc) — 廃止した協調epoch配備の記録 |
-| Backup console operations | [Backup console control plane](deployment/BACKUP-CONSOLE-OPERATIONS.sdoc) — operator側の実行・運用境界 |
+| 廃止済みエポック切替 | [エポック切替](deployment/EPOCH-CUTOVER.sdoc) — 廃止した協調エポック配備の記録 |
+| バックアップコンソールの運用制御 | [バックアップコンソール制御面](deployment/BACKUP-CONSOLE-OPERATIONS.sdoc) — 運用者側の実行・運用境界 |
 | クラウド開発環境 | [クラウド開発](verification/CLOUD-DEVELOPMENT.sdoc) — 準備済み環境と検証コマンドの入口 |
-| HTTP/MCP conformance | [HTTP conformance](verification/HTTP-CONFORMANCE.sdoc) · [MCP conformance](verification/MCP-CONFORMANCE.sdoc) — Schemathesisとプロトコル適合検証 |
-| Outline tree integration | [Headless Tree outline](design/HEADLESS-TREE-OUTLINE.sdoc) — Outline統合契約 |
-| Principal/URL/HTTP authorization contract | [Route authorization](architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc) — API privileges by URL, principal, method and setup/owner state |
-| Complete screen, control and user journey catalog | [Screen control catalog](design/SCREEN-CONTROL-CATALOG.sdoc) — route/CTA/error/authorization traceability |
-| Individual screen state diagrams | [Screen State Atlas](design/SCREEN-STATE-ATLAS.sdoc) — all logical screen transitions and recovery paths |
-| Official product website | [Product site](design/PRODUCT-SITE.sdoc) — normative product-led editorial experience, truthful demo, visual and interaction acceptance, independent Cloudflare delivery |
-| GitHub Pages feature inventory and publication boundaries | [Pages inventory](verification/CI-CD.sdoc) — generated routes, data sources and publication requirements |
-| Development Pages unified portal and screen navigation | [Pages sitemap and UX design](design/DEVELOPMENT-PAGES-UX.sdoc) — portal and shared navigation design; see the Pages inventory for generated features |
-| Graphical, source-bound diagrams | [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/) · [viewer and verification](verification/ARCHITECTURE-ATLAS.sdoc) — SVG diagram viewer, built and validated by Repository Audit Pages |
-| Overall architecture and trust boundaries | [System design](architecture/SYSTEM-DESIGN.sdoc) — canonical system design |
-| PostgreSQL domain and schema invariants | [Data model](architecture/DATA-MODEL.sdoc) — canonical domain design |
-| User screen navigation and recovery | [User screen flows](design/USER-SCREEN-FLOW.sdoc) — canonical state transitions |
-| Owner security management and admin boundaries | [Admin screen flows](design/ADMIN-SCREEN-FLOW.sdoc) — Desktop Web Console, owner enrollment, Passkey and session management, and saved OAuth grant revocation. Owner-managed OIDC remains a design target. Backup operations require operator provisioning and separate deployment acceptance. |
-| Production deployment lifecycle and route selection | [Deployment lifecycle](deployment/DEPLOYMENT-LIFECYCLE.sdoc) — normative state classification, initial pair activation, compatible updates, maintenance/recovery and shared acceptance |
-| BootstrapのAPT配布とR2公開 | [APT配布とR2公開](deployment/APT-DISTRIBUTION.sdoc) — 署名・公開先変数・配布/更新の規範的設計 |
-| Initial deployment and Cloudflare IaC (adopted) | [Local Node.js Bootstrap / OpenTofu / PostgreSQL](deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) — normative dedicated-VM first-install design, cf short-lived token, state reconstruction, approval and Actions handoff, and the Bootstrap UX, identity, approval, recovery and acceptance invariants |
-| Pristine VM, one-time setup key, first owner and recovery | [Initial deployment flows](deployment/INITIAL-DEPLOYMENT-FLOW.sdoc) — SSH-ready VM, Ansible, Workers setup-only/API, protected activation and existing-owner restore contract |
-| Compatible backend updates and rollback | [Update flows](deployment/UPDATE-FLOW.sdoc) — canonical state transitions |
-| Visual design system | [App design system](../app/DESIGN.md) — canonical visual direction and owner-confirmed decisions |
-| Design, information architecture and UX acceptance | [Design and UX contract](design/UX-CONTRACT.sdoc) — normative target, not a runtime certification |
-| iOS native writing | [iOS authoring](design/MOBILE-AUTHORING.sdoc) — SwiftUI/TextKitの執筆契約。実機受入は[iOS配布・検証](deployment/IOS-CLIENT.sdoc)を参照 |
-| Interaction and recovery states | [Interaction contract](design/INTERACTION-CONTRACT.sdoc) — adopted interaction contract |
-| Trial-reading files and reader links | [Publishing design](design/PUBLISHING.sdoc) |
-| Installation and local startup | [Repository README](../README.md) |
-| Editing, recovery, history and layouts | [Authoring](authoring.sdoc) |
-| Portable work JSON, new-project import and one-time source conversion | [Portable works](authoring-portable.sdoc) |
-| First-party file names and ownership directories | [Source layout and naming](architecture/SOURCE-LAYOUT-CONVENTIONS.sdoc) — 採用済みの命名と配置の規約 |
-| Scripts migration tracking | [Issue #690](https://github.com/yohn-jp/codexia/issues/690) — implementation plan and full path map; not a normative document |
-| Shared internal ownership, maintainability and Desktop React Web internal structure (layers, state ownership, coordinator, effects, rendering) | [Internal boundaries](architecture/INTERNAL-BOUNDARIES.sdoc) |
-| Storage, snapshots, mutation and authentication | [Core architecture](architecture/CORE.sdoc) |
-| Passkey-first login, optional OIDC administration, API OAuth and BOLA prevention | [API authentication and authorization](architecture/API-AUTHN-AUTHZ.sdoc) — current behavior and accepted target; not deployment evidence |
-| Standalone MCP OAuth resource metadata and operation scopes | [Standalone MCP OAuth](architecture/MCP-OAUTH.sdoc) |
-| Backend read models, snapshot reuse and scalability | [Backend read model](architecture/BACKEND-READ-MODEL.sdoc) — normative target |
-| Panels, foreground reads, search and terminology | [Modular workspace](architecture/MODULAR-WORKSPACE.sdoc) |
-| External AI integration and internal LLM freeze | [MCP-first creative architecture](architecture/MCP-FIRST.sdoc) |
-| ローカル推論の参照構成 | [参照構成の導入手順](../deploy/local-inference/README.md) — Unsloth と Gemma 4 12B QAT の取得元・起動値（`profile.json`）と導入・更新。接続契約は MCP-first が正本 |
-| Optional module ownership and lifecycle | [Modules](architecture/MODULES.sdoc) |
-| Native iOS interaction rules | [Native interactions](architecture/MOBILE-INTERACTION-UX.sdoc) |
-| Source ownership and licensing | [Source provenance](architecture/SOURCE-PROVENANCE.md) |
-| Standalone image checks | [OCI verification](verification/OCI.sdoc) |
-| Edge UI, API service and operations | [Deployment](deployment/DEPLOYMENT-REFERENCE.sdoc) |
-| PostgreSQL recovery and backup simplification | [Backup contract](deployment/BACKUP.sdoc) |
-| Native SwiftUI iOS client and device acceptance | [iOS client](deployment/IOS-CLIENT.sdoc) — native target and manual SwiftUI verification |
-| Declarative standalone VM configuration | [Infrastructure as code](deployment/IAC.sdoc) |
-| UI visual preview and Impeccable Detector | [UI preview and scanning](verification/UI-PREVIEW.sdoc) — disposable local PostgreSQL, API and authenticated visual baselines |
-| Development and verification commands | [Verification](verification/VERIFICATION-REFERENCE.sdoc) |
-| Test design and proof placement | [Test architecture](verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc) — normative target |
-| CI graph, artifact trust, certification and delivery gates | [CI/CD architecture](verification/CI-CD.sdoc) — normative target |
-| Recovery, MCP and model acceptance | [Integration verification](verification/INTEGRATION.sdoc) |
-| Performance measurement | [Performance](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime Measurement](performance/REPOWISE-RUNTIME-MEASUREMENT.sdoc) |
-| Release gates | [OCI releases](verification/OCI-RELEASE.sdoc) |
+| HTTP/MCP適合検証 | [HTTP適合検証](verification/HTTP-CONFORMANCE.sdoc) · [MCP適合検証](verification/MCP-CONFORMANCE.sdoc) — Schemathesisとプロトコルの適合検証 |
+| アウトラインツリー統合 | [Headless Treeアウトライン](design/HEADLESS-TREE-OUTLINE.sdoc) — アウトライン統合契約 |
+| 主体・URL・HTTP認可契約 | [経路認可](architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc) — URL、主体、method、setup/owner状態ごとのAPI権限 |
+| 全画面・操作部品・利用者の導線 | [画面操作カタログ](design/SCREEN-CONTROL-CATALOG.sdoc) — 画面経路、CTA、エラー、認可の追跡 |
+| 個別画面の状態図 | [画面状態一覧](design/SCREEN-STATE-ATLAS.sdoc) — 論理画面の全遷移と復旧経路 |
+| 公式製品サイト | [製品サイト](design/PRODUCT-SITE.sdoc) — 製品の価値を先に示す編集方針、誤解を招かないdemo、視覚・操作の受入、独立したCloudflare配信 |
+| GitHub Pagesの機能一覧と公開境界 | [Pages機能一覧](verification/CI-CD.sdoc) — 生成経路、データソース、公開要件 |
+| 開発Pagesの統合ポータルと画面遷移 | [PagesサイトマップとUX設計](design/DEVELOPMENT-PAGES-UX.sdoc) — ポータルと共通ナビゲーション。生成機能はPages機能一覧を参照 |
+| 図とソースの対応 | [アーキテクチャ図アトラス](https://yohn-jp.github.io/codexia/architecture/) · [表示と検証](verification/ARCHITECTURE-ATLAS.sdoc) — SVG図の表示、Repository Audit Pagesによる生成と検証 |
+| 全体アーキテクチャと信頼境界 | [システム設計](architecture/SYSTEM-DESIGN.sdoc) — システム設計の正本 |
+| PostgreSQLのドメインとスキーマ不変条件 | [データモデル](architecture/DATA-MODEL.sdoc) — ドメイン設計の正本 |
+| 利用者向け画面遷移と復旧 | [利用者画面の遷移](design/USER-SCREEN-FLOW.sdoc) — 状態遷移の正本 |
+| Ownerのセキュリティ管理と管理境界 | [管理画面の遷移](design/ADMIN-SCREEN-FLOW.sdoc) — Desktop Web Console、Owner登録、Passkeyとセッション管理、保存済みOAuth権限の失効。Owner管理OIDCは設計目標。Backup操作には運用者による準備と独立した配備受入が必要 |
+| 本番配備のライフサイクルと経路選択 | [配備ライフサイクル](deployment/DEPLOYMENT-LIFECYCLE.sdoc) — 規範的な状態分類、初回pairの有効化、互換更新、保守・復旧、共通の受入条件 |
+| 初回構成機能のAPT配布とR2公開 | [APT配布とR2公開](deployment/APT-DISTRIBUTION.sdoc) — 署名、公開先変数、配布・更新の規範的設計 |
+| 初回配備とCloudflare IaC（採用済み） | [初回構成（Node.js / OpenTofu / PostgreSQL）](deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc) — 専用VMへの初回導入設計、短期Cloudflareトークン、状態の復元、承認とActionsへの引き渡し、初回構成の操作性、識別情報、承認、復旧、受入の不変条件 |
+| 初期VM、使い切りの初回設定キー、最初のOwner、復旧 | [初回配備の流れ](deployment/INITIAL-DEPLOYMENT-FLOW.sdoc) — SSH接続可能なVM、Ansible、Workersの初回設定専用モード/API、保護された有効化、既存Ownerの復元契約 |
+| 互換性のあるバックエンド更新とロールバック | [更新の流れ](deployment/UPDATE-FLOW.sdoc) — 状態遷移の正本 |
+| 視覚デザインシステム | [アプリデザインシステム](../app/DESIGN.md) — 視覚方針とOwner確認済みの判断の正本 |
+| デザイン、情報設計、UX受入 | [デザインとUX契約](design/UX-CONTRACT.sdoc) — 規範的な目標。実行時の適合認定ではない |
+| iOSネイティブ執筆 | [iOS執筆](design/MOBILE-AUTHORING.sdoc) — SwiftUI/TextKitの執筆契約。実機受入は[iOS配布・検証](deployment/IOS-CLIENT.sdoc)を参照 |
+| 操作と復旧の状態 | [操作契約](design/INTERACTION-CONTRACT.sdoc) — 採用済み操作契約 |
+| 試読ファイルと読者リンク | [公開設計](design/PUBLISHING.sdoc) |
+| インストールとローカル起動 | [リポジトリREADME](../README.md) |
+| 編集、復旧、履歴、レイアウト | [執筆ガイド](authoring.sdoc) |
+| 持ち出し可能な作品JSON、新規作品の取り込み、一度限りの移行 | [作品データの持ち出し形式](authoring-portable.sdoc) |
+| 自社管理ファイルの名前と配置 | [ソース配置・命名](architecture/SOURCE-LAYOUT-CONVENTIONS.sdoc) — 採用済みの命名と配置の規約 |
+| スクリプトの移行追跡 | [Issue #690](https://github.com/yohn-jp/codexia/issues/690) — 実装計画と全パス一覧。規範文書ではない |
+| 内部の責務分担、保守性、Desktop版React Webの内部構造 | [内部境界](architecture/INTERNAL-BOUNDARIES.sdoc) — 層、状態の所有、調整役、効果処理、描画 |
+| 保存、スナップショット、変更、認証 | [Coreアーキテクチャ](architecture/CORE.sdoc) |
+| Passkey優先のログイン、任意のOIDC管理、API OAuth、BOLA防止 | [API認証と認可](architecture/API-AUTHN-AUTHZ.sdoc) — 現在の挙動と採用済み目標。配備証拠ではない |
+| MCP OAuthのリソースメタデータと操作スコープ | [単独MCP OAuth](architecture/MCP-OAUTH.sdoc) |
+| バックエンド読み取りモデル、スナップショットの再利用、拡張性 | [バックエンド読み取りモデル](architecture/BACKEND-READ-MODEL.sdoc) — 規範的目標 |
+| パネル、前景読み取り、検索、用語 | [モジュール型ワークスペース](architecture/MODULAR-WORKSPACE.sdoc) |
+| 外部AI連携と内部LLMの凍結 | [MCP優先の創作アーキテクチャ](architecture/MCP-FIRST.sdoc) |
+| ローカル推論の参照構成 | [参照構成の導入手順](../deploy/local-inference/README.md) — Unsloth と Gemma 4 12B QAT の取得元・起動値（`profile.json`）と導入・更新。接続契約はMCP優先アーキテクチャを正本とします |
+| 任意モジュールの所有とライフサイクル | [モジュール](architecture/MODULES.sdoc) |
+| iOSネイティブの操作規則 | [ネイティブ操作](architecture/MOBILE-INTERACTION-UX.sdoc) |
+| ソースの所有者とライセンス | [ソース由来](architecture/SOURCE-PROVENANCE.md) |
+| 単独のイメージ検証 | [OCI検証](verification/OCI.sdoc) |
+| エッジUI、APIサービス、運用 | [配備](deployment/DEPLOYMENT-REFERENCE.sdoc) |
+| PostgreSQLの復旧とバックアップの簡素化 | [バックアップ契約](deployment/BACKUP.sdoc) |
+| SwiftUIのネイティブiOSクライアントと実機受入 | [iOSクライアント](deployment/IOS-CLIENT.sdoc) — ネイティブ対象と手動のSwiftUI検証 |
+| 単独VMの宣言的構成 | [コードとしてのインフラ管理](deployment/IAC.sdoc) |
+| UIの視覚プレビューとImpeccable Detector | [UIプレビューと検査](verification/UI-PREVIEW.sdoc) — 使い捨てPostgreSQL、API、認証済み視覚基準 |
+| 開発・検証コマンド | [検証リファレンス](verification/VERIFICATION-REFERENCE.sdoc) |
+| 試験設計と証拠の置き場 | [試験アーキテクチャ](verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc) — 規範的目標 |
+| CI構成、成果物の信頼性、認定、配信条件 | [CI/CD設計](verification/CI-CD.sdoc) — 規範的目標 |
+| 復旧、MCP、モデルの受入 | [統合検証](verification/INTEGRATION.sdoc) |
+| 性能計測 | [性能計測](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime計測](performance/REPOWISE-RUNTIME-MEASUREMENT.sdoc) |
+| リリース判定条件 | [OCIリリース](verification/OCI-RELEASE.sdoc) |
 
-未採用のDesktop/Knowledge再設計は [Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)、製品サイト比較は [Issue #1481](https://github.com/yohn-jp/codexia/issues/1481) に移管した。残余の文書移行作業は [Issue #1477](https://github.com/yohn-jp/codexia/issues/1477) で扱う。公開Plugin Platformの提案は [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)、将来の統合創作基盤は [Issue #1479](https://github.com/yohn-jp/codexia/issues/1479) に移管した。既存のProposal文書を新たな設計正本として参照しない。 The topic owners above are the canonical references; update the owning document rather than adding a competing specification.
+未採用のDesktop/Knowledge再設計は[Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)、製品サイトの比較検討は[Issue #1481](https://github.com/yohn-jp/codexia/issues/1481)に移管しました。残る文書移行作業は[Issue #1477](https://github.com/yohn-jp/codexia/issues/1477)で管理します。公開Plugin Platformの提案は[Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)、将来の統合創作基盤は[Issue #1479](https://github.com/yohn-jp/codexia/issues/1479)に移管しました。既存の提案文書を新たな設計正本として参照しません。上記の領域別文書を正本として参照し、競合する仕様を追加せず、正本を直接更新してください。
 
-採用済み設計の正本はStrictDocに限定する。未採用案・時点情報・証拠・履歴はそれぞれIssue、Manifest、CI/PR、Gitが所有する。 Execution results belong to test reports and build artifacts; contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+採用済み設計の正本はStrictDocに限定します。未採用案、時点情報、証拠、履歴はそれぞれIssue、マニフェスト、CI/PR、Gitが所有します。実行結果は試験報告とビルド成果物に記録します。貢献規約は[CONTRIBUTING.md](../CONTRIBUTING.md)を参照してください。
 
-## Supporting and operational document register
+## 補助・運用文書の一覧
 
-These maintained documents supplement the topic owners above. The classification prevents an implementation note, work-in-progress design or generated visual audit from silently becoming an architectural source of truth.
+これらの文書は、上記の領域別正本を補足します。分類により、実装メモ、作業中の設計、生成された視覚監査が、アーキテクチャの正本として扱われることを防ぎます。
 
-| Scope | Document | Authority |
+| 範囲 | 文書 | 権限・位置付け |
 | --- | --- | --- |
-| Governance | [Agent governance](../AGENTS.md) · [Security reporting](../SECURITY.md) | Contributing and disclosure policy; not a second architecture |
-| Product brief | [Product purpose](../app/PRODUCT.md) | Product intent and accepted UX context |
-| Native SwiftUI implementation | [iOS SwiftUI architecture](architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc) | SwiftUIの設計正本。実機受入は[iOS配布・検証](deployment/IOS-CLIENT.sdoc)に従う。 |
-| Authentication provisioning | [Better Auth runbook](deployment/ANSIBLE-AUTH-RUNTIME.sdoc) | Operational procedure |
-| Base deployment | [Ansible deployment](deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc) · [Base runtime](deployment/ANSIBLE-BASE-RUNTIME.sdoc) · [Base secrets](deployment/ANSIBLE-BASE-SECRETS.sdoc) | Operational procedures, subordinate to deployment design |
-| Edge configuration | [Cloudflare Access policy migration](deployment/ACCESS-POLICY-MIGRATION.sdoc) | Operational procedure |
-| Release and handoff | [Push deployment runbook](deployment/PUSH-DEPLOYMENT.sdoc) · [Handoff revalidation](deployment/BACKEND-HANDOFF-REVALIDATION.sdoc) | Operational procedures, subordinate to update design |
-| Recovery | [Encrypted backup, S3-compatible storage and isolated restore](deployment/BACKUP.sdoc) · [Disposable host acceptance](deployment/PUSH-HOST-CI.sdoc) | Operational procedures and recovery acceptance requirements |
-| Architecture decisions | [Optimization boundaries](architecture/decisions/OPTIMIZATION-BOUNDARIES.sdoc) | Adopted bounded decisions; no legacy runtime authority |
-| CI observability | [CI dashboard](verification/CI-DASHBOARD.sdoc) | Verification / visualization guidance, not runtime authority |
-| Module runtime | [Module runtime](architecture/MODULE-RUNTIME.sdoc) · [Diagnostics lexicon provenance](../modules/diagnostics/src/data/README.md) | Library guidance and provenance |
-| Assets and performance fixtures | [Icon design](design/BRAND-ICON.sdoc) · [Performance harness](performance/PERFORMANCE-HARNESS.sdoc) | Implementation and verification guidance |
+| ガバナンス | [エージェント規約](../AGENTS.md) · [セキュリティ報告](../SECURITY.md) | 貢献・開示方針。別のアーキテクチャ正本ではない |
+| 製品概要 | [製品の目的](../app/PRODUCT.md) | 製品の意図と採用済みUXの文脈 |
+| SwiftUIネイティブ実装 | [iOS SwiftUIアーキテクチャ](architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc) | SwiftUI設計の正本。実機受入は[iOS配布・検証](deployment/IOS-CLIENT.sdoc)に従う |
+| 認証の払い出し | [Better Auth運用手順](deployment/ANSIBLE-AUTH-RUNTIME.sdoc) | 運用手順 |
+| 基本配備 | [Ansible配備](deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc) · [基本ランタイム](deployment/ANSIBLE-BASE-RUNTIME.sdoc) · [基本シークレット](deployment/ANSIBLE-BASE-SECRETS.sdoc) | 配備設計に従う運用手順 |
+| エッジ設定 | [Cloudflare Access方針移行](deployment/ACCESS-POLICY-MIGRATION.sdoc) | 運用手順 |
+| リリースと引き渡し | [Push配備手順](deployment/PUSH-DEPLOYMENT.sdoc) · [引き渡し再検証](deployment/BACKEND-HANDOFF-REVALIDATION.sdoc) | 更新設計に従う運用手順 |
+| 復旧 | [暗号化バックアップ、S3互換ストレージ、隔離復元](deployment/BACKUP.sdoc) · [使い捨てホスト受入](deployment/PUSH-HOST-CI.sdoc) | 運用手順と復旧受入要件 |
+| アーキテクチャ判断 | [最適化の境界](architecture/decisions/OPTIMIZATION-BOUNDARIES.sdoc) | 採用済みの範囲制限。旧実行時環境の正本ではない |
+| CIの可観測性 | [CIダッシュボード](verification/CI-DASHBOARD.sdoc) | 検証・可視化の案内。実行時環境の正本ではない |
+| モジュール実行時環境 | [モジュール実行時環境](architecture/MODULE-RUNTIME.sdoc) · [Diagnostics用語集の由来](../modules/diagnostics/src/data/README.md) | ライブラリ案内と由来情報 |
+| 素材と性能テスト用データ | [アイコン設計](design/BRAND-ICON.sdoc) · [性能ハーネス](performance/PERFORMANCE-HARNESS.sdoc) | 実装・検証の案内 |
 
-Tool-generated design records under `app/.impeccable/`, historical dated plans under `docs/superpowers/`, archived migration evidence under `evidence/`, third-party bundled skills under `.agents/` and Assistant `*.prompt.md` templates are **not normative Codexia architecture documents**. Keep required provenance and licensing, and avoid editing bundled upstream reference material merely to make it look like current product policy.
+`app/.impeccable/`配下のツール生成設計記録、`docs/superpowers/`配下の日付付き計画、`evidence/`配下の移行記録、`.agents/`配下の第三者が同梱したスキル、Assistantの`*.prompt.md`テンプレートは、**Codexiaの規範的なアーキテクチャ文書ではありません**。必要な出典表示とライセンスを維持してください。現行製品の方針に見せるためだけに、同梱された上流資料を書き換えないでください。
