@@ -167,6 +167,10 @@ const connectorPin = () => {
   };
 };
 const PROBE_PURPOSES = ['probe'];
+// Pinned provider 5.29.0: after a rotation the previous secret stays accepted until previous_client_secret_expires_at, which may be
+// moved later (to extend) or into the past (to retire) at any time. The grace is fixed from the one rotation version, so import,
+// saved Plan and apply agree on it, and is long enough to verify and place the new credential; the old one is retired afterwards.
+const PROBE_PREVIOUS_SECRET_GRACE_SECONDS = 24 * 60 * 60;
 const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
 const PROTOCOL_POLICY = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
 const protocolPaths = () =>
@@ -611,8 +615,9 @@ export async function buildDeps(
     ...(state.probeSecretVersion
       ? {
           service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }),
-          // The provider requires the previous secret's expiry with a new version; the old secret is unrecoverable, so it ends shortly.
-          service_token_previous_secret_expires_at: new Date((state.probeSecretVersion + 300) * 1000).toISOString(),
+          service_token_previous_secret_expires_at: new Date(
+            (state.probeSecretVersion + PROBE_PREVIOUS_SECRET_GRACE_SECONDS) * 1000,
+          ).toISOString(),
         }
       : {}),
   });

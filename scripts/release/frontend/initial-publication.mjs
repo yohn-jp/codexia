@@ -764,23 +764,26 @@ export function createDeploymentEdge({
       ...Object.values(identities).map(({ path, tunnelPath }) => [tunnelPath, [audits[path], audits['']].sort()]),
       [null, [audits['']]],
     ];
-    // Reviewed HCL moves the Tunnel ingress (for example its origin service). A read-only world observation tolerates that
-    // stale configuration, because only the approved OpenTofu run can converge it; every acting caller stays strict.
+    // Target identity is never tolerated: the account-scoped request and the independently pinned Tunnel identity are
+    // authoritative. Configuration GET response metadata are optional in the provider schema; any supplied contradiction,
+    // and any ingress entry for a host other than the target or its management host, remain fatal for every caller.
+    const ingress = tunnel?.config?.ingress;
+    assert.ok(
+      tunnel &&
+        (tunnel.tunnel_id === undefined || tunnel.tunnel_id === tunnelId) &&
+        (tunnel.account_id === undefined || tunnel.account_id === accountId) &&
+        (tunnel.source === undefined || tunnel.source === 'cloudflare') &&
+        Array.isArray(ingress) &&
+        ingress.every(
+          item => item && typeof item === 'object' && (!item.hostname || item.hostname === host || item.hostname === managementHost),
+        ),
+      'Cloudflare Tunnel authority or ingress list differs from the reviewed topology',
+    );
+    // Reviewed HCL moves the Tunnel ingress (for example its origin service or Access audience). Only that drift, which the
+    // approved OpenTofu run converges, is reported as unconverged to a read-only world observation; every acting caller stays strict.
     let ingressConverged = true;
     try {
-      const ingress = tunnel.config?.ingress;
-      // The account-scoped request and independently pinned Tunnel identity are
-      // authoritative. Configuration GET response metadata are optional in the
-      // provider schema; any supplied contradiction remains fatal.
-      assert.ok(
-        tunnel &&
-          (tunnel.tunnel_id === undefined || tunnel.tunnel_id === tunnelId) &&
-          (tunnel.account_id === undefined || tunnel.account_id === accountId) &&
-          (tunnel.source === undefined || tunnel.source === 'cloudflare') &&
-          Array.isArray(ingress) &&
-          ingress.length === expectedIngress.length + 2,
-        'Cloudflare Tunnel authority or ingress list differs from the reviewed topology',
-      );
+      assert.ok(ingress.length === expectedIngress.length + 2, 'Cloudflare Tunnel ingress list differs from the reviewed topology');
       for (const [index, [path, aud]] of expectedIngress.entries()) {
         const item = ingress[index];
         const access = item.originRequest?.access;

@@ -5,11 +5,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
-import { backendExpectedByHost, planFromObservations as observeWithContext } from './observe.mjs';
+import { backendExpectedByHost, planFromObservations as observeWithContext, r4PublicationReady, r4PublicationUnmet } from './observe.mjs';
 import { baseQuadletNames, frontendCandidateSourceEligible, parsePreflightRequest } from './run.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
 const planFromObservations = evidence => observeWithContext({ ...evidence, context });
+
+test('R4 publication readiness and its diagnosis come from one decision and require converged Tunnel ingress', () => {
+  const host = { H: 'ready', topology: { systemUnits: { gateState: 'closed' } }, backend: { state: 'absent' } };
+  const edge = { routesReady: true, ingressConverged: true, publicProtocolEnabled: false, backend: null };
+  assert.equal(r4PublicationReady(host, edge), true);
+  assert.deepEqual(r4PublicationUnmet(host, edge), []);
+  const stale = { ...edge, ingressConverged: false };
+  assert.equal(r4PublicationReady(host, stale), false);
+  assert.deepEqual(r4PublicationUnmet(host, stale), ['Tunnel ingressが承認済みの構成に収束していない']);
+});
 
 test('R4 base observation excludes the separately managed setup and production API slot', () => {
   assert.deepEqual(

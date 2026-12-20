@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describeChanges } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { r4PublicationReady } from '../preflight/observe.mjs';
+import { r4PublicationUnmet } from '../preflight/observe.mjs';
 import { approvalDigest } from './approvals.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
@@ -464,17 +464,8 @@ export async function installConnector({ deps, target }) {
     const { host, edge } = await deps.observeWorld().catch(error => {
       throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
-    const unmet = [
-      ['VM基盤が収束していない', host?.H === 'ready'],
-      ['公開ゲートが閉鎖されていない', host?.topology?.systemUnits?.gateState === 'closed'],
-      ['Backendが未配備ではない', host?.backend?.state === 'absent'],
-      ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
-      ['公開プロトコルが無効ではない', edge?.publicProtocolEnabled === false],
-      ['公開経路にBackendが応答している', edge?.backend === null],
-    ]
-      .filter(([, ok]) => !ok)
-      .map(([label]) => label);
-    if (!r4PublicationReady(host, edge)) throw unverified(unmet.length ? unmet.join('、') : '条件を特定できない');
+    const unmet = r4PublicationUnmet(host, edge);
+    if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
     return 'INSTALLED';

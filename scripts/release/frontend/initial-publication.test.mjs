@@ -68,6 +68,7 @@ function fixture() {
     foreignSshTag: false,
     bypassPublicationGate: false,
     omitTunnelMetadata: false,
+    foreignIngressHost: false,
     wrongTunnelMetadata: false,
     candidateIdentity: null,
     rejectPromotion: false,
@@ -230,7 +231,7 @@ function fixture() {
       }
       if (path === `${accountPath}/cfd_tunnel/${tunnelId}/configurations`) {
         const ingress = ['^/api/version$', '^/desktop/update-identity\\.json$', undefined].map((path, index) => ({
-          hostname,
+          hostname: state.foreignIngressHost && index === 0 ? 'other.example.com' : hostname,
           path,
           service: state.bypassPublicationGate ? 'unix:/var/lib/codexia-origin/api.sock' : 'unix:/run/codexia-ingress.sock',
           originRequest: {
@@ -275,14 +276,28 @@ test('edge observation refuses foreign SSH tags and direct ingress to the API', 
   assert.deepEqual(writes, []);
 });
 
-test('a read-only observation reports stale Tunnel ingress as unconverged instead of failing', async () => {
+test('a read-only observation reports only HCL-repairable Tunnel ingress drift as unconverged', async () => {
   const { client, state, writes } = fixture();
   state.bypassPublicationGate = true;
+  state.backendAbsent = true;
   const observed = await client.observeIngress({ lifecycle: true, tolerateStaleIngress: true });
   assert.equal(observed.ingressConverged, false);
-  const lifecycle = await client.observeLifecycle({ backendExpected: false, tolerateStaleIngress: true }).catch(error => error);
-  assert.doesNotMatch(String(lifecycle?.message ?? ''), /Tunnel ingress endpoint/u);
+  const lifecycle = await client.observeLifecycle({ backendExpected: false, tolerateStaleIngress: true });
+  assert.equal(lifecycle.ingressConverged, false);
   await assert.rejects(client.observeIngress({ lifecycle: true }), /Tunnel ingress endpoint/u);
+  state.bypassPublicationGate = false;
+  assert.equal((await client.observeLifecycle({ backendExpected: false, tolerateStaleIngress: true })).ingressConverged, true);
+  assert.deepEqual(writes, []);
+});
+
+test('Tunnel identity contradictions are rejected even by a tolerant read-only observation', async () => {
+  const { client, state, writes } = fixture();
+  state.bypassPublicationGate = true;
+  state.wrongTunnelMetadata = true;
+  await assert.rejects(client.observeIngress({ lifecycle: true, tolerateStaleIngress: true }), /Tunnel authority or ingress list/u);
+  state.wrongTunnelMetadata = false;
+  state.foreignIngressHost = true;
+  await assert.rejects(client.observeIngress({ lifecycle: true, tolerateStaleIngress: true }), /Tunnel authority or ingress list/u);
   assert.deepEqual(writes, []);
 });
 
