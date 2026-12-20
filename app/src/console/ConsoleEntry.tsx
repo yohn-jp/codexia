@@ -80,7 +80,7 @@ export function ConsoleEntry() {
     setMethods(null);
     setMethodsFailed(false);
     setAccess(result);
-    if (result === 'unauthorized' || (result === 'owner' && route === 'identity')) {
+    if (result === 'unauthorized') {
       try {
         const availability = await fetchAuthMethodAvailability((url, init) =>
           fetch(url, {
@@ -95,7 +95,7 @@ export function ConsoleEntry() {
       }
     }
     return result;
-  }, [route]);
+  }, []);
 
   useEffect(() => {
     if (route === 'setup' || route === 'not-found') return;
@@ -389,18 +389,7 @@ export function ConsoleEntry() {
               </div>
             ) : route === 'identity' ? (
               <div className={`identity-management ${styles.pageBody}`}>
-                {methodsFailed ? (
-                  <>
-                    <p role="alert">外部IDプロバイダーの設定を確認できませんでした。</p>
-                    <Button tone="quiet" type="button" onClick={() => void inspect()}>
-                      再試行
-                    </Button>
-                  </>
-                ) : methods ? (
-                  <OwnerIdentityPanel oidcConfigured={methods.upstreamOidc} headingLevel={2} />
-                ) : (
-                  <p>外部IDプロバイダーの設定を確認しています。</p>
-                )}
+                <OwnerIdentityPanel headingLevel={2} />
               </div>
             ) : (
               <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />
