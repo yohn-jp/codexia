@@ -81,7 +81,7 @@ export class StationInferenceBridge {
       opened = performance.now();
       this.unopened = 0;
       this.send(socket, { type: 'ready' });
-      this.options.onStatus('外部MCPから利用できます。');
+      this.options.onStatus('Station に接続しました。外部MCPの認可と推論結果は、利用するクライアントで確認してください。');
     };
     socket.onmessage = event => {
       if (socket !== this.socket || this.options.signal.aborted) return;
@@ -114,11 +114,16 @@ export class StationInferenceBridge {
   }
 
   private send(socket: WebSocket, frame: DesktopInferenceFrame) {
-    if (socket === this.socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
+    if (socket !== this.socket || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(frame));
+    return true;
   }
 
   private async infer(socket: WebSocket, { id, system, prompt }: Extract<StationInferenceFrame, { type: 'infer' }>) {
-    if (this.active) return this.send(socket, { type: 'error', id });
+    if (this.active) {
+      this.send(socket, { type: 'error', id });
+      return;
+    }
     const controller = new AbortController();
     this.active = { id, controller };
     this.options.onActivity(true);
@@ -131,9 +136,13 @@ export class StationInferenceBridge {
           this.send(socket, { type: 'progress', id, characters });
         }
       });
-      if (!controller.signal.aborted) this.send(socket, { type: 'result', id, text });
+      if (!controller.signal.aborted && this.send(socket, { type: 'result', id, text })) {
+        this.options.onStatus('ローカルモデルの回答を Station に送信しました。外部MCPクライアントで受信結果を確認してください。');
+      }
     } catch {
-      if (!controller.signal.aborted) this.send(socket, { type: 'error', id });
+      if (!controller.signal.aborted && this.send(socket, { type: 'error', id })) {
+        this.options.onStatus('外部MCPからの推論に失敗しました。ローカルモデルの稼働を確認してください。');
+      }
     } finally {
       if (this.active?.controller === controller) {
         this.active = undefined;
