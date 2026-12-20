@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 8958538b3257df59cb239cfb8942c0e7
-TITLE: CI Observatory — GitHub Pages timing dashboard
+TITLE: CI Observatory — GitHub Actions実行時間ダッシュボード
 UID: DOC-VERIFICATION-CI-DASHBOARD
 OPTIONS:
   ENABLE_MID: True
@@ -12,23 +12,23 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 59985bc80a3a7bc7a02b5f653b5d6216
 STATEMENT: >>>
-CI Observatory displays a progressively enumerated inventory of public GitHub Actions PR revisions and retrieves job/step metadata only for the selected revision inside the development portal. The selected PR, full executed SHA and observation time identify the source of each result. See the [LINK: DOC-DESIGN-DEVELOPMENT-PAGES-UX-5-ci分析のux, CI screen design].
+CI Observatoryは、開発ポータル内でGitHub ActionsのpublicなPR revision一覧を順次取得して表示する。job/step metadataを取得するのは選択されたrevisionだけである。結果の出典は、選択中のPR、実行された完全なSHA、観測時刻で特定する。[LINK: DOC-DESIGN-DEVELOPMENT-PAGES-UX-5-ci分析のux, CI画面設計] を参照する。
 <<<
 
 [[SECTION]]
 MID: cdbd4da5518dc87c88ee9ca692e3d0ca
 UID: DOC-VERIFICATION-CI-DASHBOARD-deployment-and-ownership
-TITLE: Deployment and ownership
+TITLE: 公開と所有権
 
 [TEXT]
 MID: bbf166b8835e32abb3554ca54561c844
 STATEMENT: >>>
-- Single publishing authority: [Repository Audit Pages](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/repository-audit.yml). The CI dashboard is bundled at **/ci/** inside its existing Pages artifact. No second Pages publisher or competing root site.
-- Triggers: **main push only**. Repository Audit Pages does not run for PRs, other branches, manual dispatch, schedule or workflow_run. It publishes only the main HEAD audit snapshot. The static bundle contains no captured run data.
-- Existing Pages upload/deploy actions and the **github-pages** environment are reused. Pages Source must be GitHub Actions.
-- The packaging workflow needs only **contents: read**. The browser requests public Actions metadata directly from GitHub's unauthenticated API.
-- Published URL: the repository's configured Pages base plus **/ci/** (typically https://yohn-jp.github.io/codexia/ci/ unless a custom domain is configured).
-- Data is fetched when a visitor opens **/ci/**, so it reflects current public run metadata without publishing a generated run-data file. The initial request reads up to 100 workflow runs. **残りのPR・リビジョンを全件読み込む** fetches successive inventory pages without the former 20-PR/20-workflow cap. Job/step requests are made only for the selected revision (up to 20 job pages per workflow, failing rather than silently truncating beyond that bound). API rate limits, history retention and API search-result limits can still prevent a truly complete historical inventory; the UI must report that it is partial, not assert completeness.
+- 公開者は[Repository Audit Pages](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/repository-audit.yml)だけである。CI dashboardは既存Pages artifactの **/ci/** に同梱する。2つ目のPages publisherや競合するroot siteを設けない。
+- 起動条件は **mainへのpushのみ**。Repository Audit PagesはPR、他branch、手動実行、schedule、workflow_runでは起動しない。main HEADの監査snapshotだけを公開する。静的bundleにrun dataを取り込まない。
+- 既存のPages upload/deploy actionと **github-pages** environmentを再利用する。Pages SourceはGitHub Actionsに設定する。
+- package workflowに必要な権限は **contents: read** のみ。browserはGitHubの未認証APIへ直接問い合わせ、publicなActions metadataを取得する。
+- 公開URLは、repositoryで設定されたPages baseに **/ci/** を加えたものとする（custom domainを設定していない場合は通常 https://yohn-jp.github.io/codexia/ci/）。
+- visitorが **/ci/** を開いたときにdataを取得するため、run dataを生成fileとして公開せず、最新のpublic run metadataを表示できる。初回requestではworkflow runを最大100件取得する。**残りのPR・リビジョンを全件読み込む**操作では、以前の20 PR/20 workflowの上限を設けず、inventoryの後続pageを取得する。job/step requestは選択されたrevisionに対してのみ行う（workflowごとに最大20 job page。上限を超える場合は、黙って切り詰めず失敗させる）。API rate limit、履歴保持期間、検索結果上限によって過去のinventoryを完全に取得できない場合がある。そのときUIは結果を不完全と示し、完全であると断定しない。
 <<<
 
 [[/SECTION]]
@@ -36,24 +36,24 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d7d8a49a4d526e9c90455a899bda45b4
 UID: DOC-VERIFICATION-CI-DASHBOARD-source-and-sampling
-TITLE: Source and sampling
+TITLE: データの出典と抽出
 
 [TEXT]
 MID: b2bb854c967a1f4e42f0459e2191c530
 STATEMENT: >>>
-Collector: [collect.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/dashboard/collect.mjs); analyzer: [analysis.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/dashboard/analysis.mjs); [static client](https://github.com/yohn-jp/codexia/tree/main/scripts/ci/dashboard/site).
+collectorは [collect.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/dashboard/collect.mjs)、analyzerは [analysis.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/dashboard/analysis.mjs)、静的clientは [site](https://github.com/yohn-jp/codexia/tree/main/scripts/ci/dashboard/site) が所有する。
 
-1. The browser initially queries one page of repository `pull_request` Actions runs (100 records). The full-history control requests additional pages until the API stops returning pages or an error interrupts the scan. After ten full pages in one filtered GitHub search (the 1,000-result search window), it advances a dated `created` cursor to continue with older runs and deduplicates overlapping boundary records. Runs are deduplicated by run ID across pages. The status reports fetched runs, GitHub's reported total when supplied, unresolved associations, and whether more history may exist.
-2. A run is attributable only when `run.head_sha` is a valid executed source SHA and GitHub associates it with exactly one distinct PR number. The mutable `pull_requests[].head.sha` is not used for grouping. Runs with missing or ambiguous PR/source identity are excluded and counted as unresolved. **No Verify requirement or fixed PR/workflow count may hide otherwise attributable revisions.**
-3. Group by PR number and executed `run.head_sha`; retain the newest attempt per workflow ID. Do not download every group's jobs during enumeration. Selecting a revision downloads its workflow attempts' job/step records, and the browser caches those observations by the exact run IDs and attempts. A new inventory page invalidates a cache entry if its run group changed.
-4. Historical comparison and diagnostic JSON use only revisions whose job/step metadata has actually been fetched. A revision without an observed Verify remains selectable, but is not a successful Verify comparison sample. Unloaded revisions have unknown timing, not zero.
-5. The browser fetches only public run/job/step metadata. No downloaded logs, tokens, artifacts or executable PR code. An API rate-limit or pagination failure retains already enumerated revisions but must not certify a complete history. The UI's full-history control means **attempt to enumerate all GitHub API-accessible history**, not a guarantee that every historical PR commit or expired run exists in the API.
+1. browserは最初にrepositoryの `pull_request` eventに対応するActions runを1 page取得する（100 record）。全履歴のcontrolを使うと、APIがpageを返さなくなるか、errorでscanが中断するまで後続pageを要求する。filter付きGitHub searchで10 page（検索上限の1,000件）まで読み込んだ後は、`created` の日付cursorを進めて古いrunを取得し、境界で重複したrecordを除く。pageをまたいでrun IDを重複排除する。statusには取得済みrun数、GitHubが返した場合はその総数、未解決の関連付け、さらに履歴がある可能性を表示する。
+2. `run.head_sha` が有効な実行source SHAであり、GitHubがそれを一つだけの異なるPR番号に関連付けた場合に限り、runをPRに帰属させる。変更可能な `pull_requests[].head.sha` はgroupingに使わない。PRまたはsource identityが欠落・曖昧なrunは対象外とし、未解決件数に含める。**帰属可能なrevisionを隠す目的で、Verify要件やPR/workflow数の固定上限を設けない。**
+3. PR番号と実行された `run.head_sha` でgroup化し、workflow IDごとに最新attemptを保持する。inventoryの列挙時に、すべてのgroupのjobをdownloadしない。revisionを選択した時点でworkflow attemptのjob/step recordを取得し、browserは実際のrun IDとattemptに対応付けてcacheする。run groupが変化したinventory pageを取得した場合は、該当するcache entryを無効にする。
+4. 過去との比較と診断JSONには、job/step metadataを実際に取得したrevisionだけを使う。Verifyの観測がないrevisionも選択できるが、成功したVerify比較sampleとは数えない。未読込revisionの実行時間は0ではなく不明とする。
+5. browserが取得するのはpublicなrun/job/step metadataだけである。log、token、artifact、実行可能なPR codeはdownloadしない。API rate limitやpagination errorが起きた場合、取得済みrevisionは保持するが、履歴全体が揃ったと認定してはならない。UIの全履歴controlは、**GitHub APIから取得可能な履歴をすべて列挙しようとする**操作であり、すべての過去PR commitや期限切れrunがAPI上にあることを保証しない。
 
-**複数HEADのPR負荷:** 選択中PRの各HEADに属する公開Workflow実行は、inventory上で重複するrun IDを排除して数える。HEAD数、Workflow数、success/failure/cancelled/in_progressを集約する。Runner秒は実際に取得したjob/step記録だけを加算し、未取得のrunは明示的に未観測とする。キャンセル数からRunnerコストを外挿しない。選択中のHEADだけのwall-clockと、PR全HEADの累積負荷を混同しない。集計は読み取り専用で、既存のPR選択・実行証拠の認定を変更しない。
+**複数HEADを持つPRの負荷:** 選択中PRの各HEADに属するpublic workflow runは、inventory上の重複run IDを除いて数える。HEAD数、workflow数、success/failure/cancelled/in_progressを集計する。Runner秒は実際に取得したjob/step recordだけから算出し、取得していないrunは未観測と明示する。cancel数からrunner costを推定しない。選択中のHEADだけにかかったwall-clockと、PR内の全HEADで累積した負荷を混同しない。この集計はread-onlyであり、既存のPR選択や実行証拠の認定を変更しない。
 
-**性能比較:** 既存の診断JSONで行うJob名集合一致は候補比較に過ぎない。異なるsourceに対するselected task、runner class、cache state、toolchainが確認できない場合は厳密な性能回帰判定を出さず、比較不能な理由を表示する。同一条件3件以上が確認できる場合に限り中央値・ばらつきと実測増減を観測上の警告として示し、GitHub Hosted Runnerの単回測定では必須CIを落とさない。認定済みの不変条件違反だけを既存の決定論的契約テストで拒否する。
+**性能比較:** 既存診断JSONのjob名集合が一致しても、候補を絞り込めるだけである。異なるsourceのselected task、runner class、cache state、toolchainを確認できない場合は、厳密な性能回帰判定を行わず、比較できない理由を表示する。同じ条件のsampleが3件以上ある場合に限り、中央値・ばらつき・実測増減を観測上の警告として示す。GitHub-hosted runnerで1回だけ測った結果を理由に必須CIを失敗させない。認定済みの不変条件違反のみを、既存の決定論的な契約testで拒否する。
 
-The selected revision can be shared through `?pr=<number>&sha=<executed-sha>` while GitHub still exposes its run. A direct link scans subsequent inventory pages until that revision is found or the available API history is exhausted. Each workflow links to its recorded run. Expanding a job shows its recorded steps, including steps with unavailable timing.
+GitHub上でrunが参照できる間は、`?pr=<number>&sha=<executed-sha>` を使って選択中revisionへのlinkを共有できる。直接linkを開くと、revisionが見つかるか、取得可能なAPI履歴を読み終えるまでinventoryの後続pageをscanする。各workflowから記録されたrunへ移動できる。jobを展開すると、実行時間を取得できないstepも含め、記録されたstepを表示する。
 <<<
 
 [[/SECTION]]
@@ -61,20 +61,20 @@ The selected revision can be shared through `?pr=<number>&sha=<executed-sha>` wh
 [[SECTION]]
 MID: 30e7d2a33965c35cf476301453d7683e
 UID: DOC-VERIFICATION-CI-DASHBOARD-bottleneck-attribution-first-attempt-successful-verify-only
-TITLE: Bottleneck attribution (first-attempt successful Verify only)
+TITLE: ボトルネックの特定（初回attemptでVerifyが成功した場合）
 
 [TEXT]
 MID: 4aa3e72e3b5ef08528491bbe5a763131
 STATEMENT: >>>
-- The **last canonical validation leaf** is the latest finished required validation job preceding successful `certification`. Its observed dependency ancestry is derived from the exact published Verify needs graph, not inferred from bar lengths alone.
-- Profile validation is called through `profile-core` and `profile-full`; each reusable call owns its `build-<profile>` job and corresponding `browser-<group>` matrix. Interpret the matching Build → Browser dependency within that call as the artifact producer edge. The two profile calls are independent siblings under Plan, and Certification waits for both calls and the other required lanes. Job names remain the validation identities; a reusable workflow call or matrix display name does not replace the canonical task inventory.
-- **Runner queue** is the recorded job creation-to-start interval. **Before validation** is the job start to `Run selected validations` step start; it may include VM/container provisioning, checkout, dependency installation, artifact restoration and runtime checks. It is **not** a pure image pull or startup measurement.
-- **Container initialization** is the `Initialize containers` step duration when GitHub provides it. **Validation** is only the duration of `Run selected validations`; it includes all tasks scheduled by `group.mjs` and is not a sum of per-task execution times. **After validation** is the interval from that step's end to the job's end.
-- **Runner-up gap** is the observed finish-time difference between the last canonical validation leaf and the second-latest one. **Near finish** lists other leaves within 15 seconds of that finish. The gap is not guaranteed time saved by optimizing one job: shared resource contention and reruns can alter the result.
-- **Certification tail** is last-leaf completion to certification completion, including dependency/job scheduling and the certification steps.
-- Missing, cancelled, failed, carried or subsequent-attempt evidence yields an unavailable attribution, not a successful claim. Missing step timestamps render individual phase values unknown, not zero.
-- Individual tasks already report timing in the `group.mjs` logs and `ci-evidence-*/report.json` artifacts. The public, no-token dashboard deliberately does not download job logs or authenticated artifacts, and therefore **cannot identify the slowest Playwright task**. Use the exact run's logs or evidence artifact for task-level attribution; a future telemetry export must be independently reviewed for permissions, privacy and source identity.
-- Browser coverage retains a title-based stable test ID (independent of line number), source SHA, profile/shard/project, run/attempt identity, runtime OS/architecture/Node, individual attempt status, named CI/E2E phase timings, the innermost observed failed phase or unclassified status, a coarse failure grouping signature, and repository-relative trace references where available. Failed coverage is retained in the existing diagnostics artifact; it is never admitted as a successful certification receipt. Compare exact-source, profile, fixture recipe, pinned runtime/runner/cache conditions and independent run attempts before concluding instability; mixed outcomes across different revisions are candidates, not a measured flake rate. Use the existing CI Observatory run links and source-bound artifacts/logs for investigation, without giving the public browser access to authenticated artifacts. Never export raw exception text, credentials or manuscript content into structured diagnostics.
+- **最後に完了した正規検証leaf**は、`certification` 成功の直前に完了した最後の必須検証jobを指す。依存の系譜は公開済みのVerify needs graphから取得し、barの長さだけで推定しない。
+- profile検証は `profile-core` と `profile-full` を通じて呼び出す。各再利用callには `build-<profile>` jobと対応する `browser-<group>` matrixがある。同じcall内のBuildからBrowserへの依存をartifact producerとの接続として読む。2つのprofile callはPlan配下で独立しており、Certificationは両callと他の必須laneを待つ。job名が検証identityであり、再利用workflow call名やmatrix表示名で正規task一覧を置き換えない。
+- **Runner待ち時間**はjob作成から開始までの記録時間である。**検証前の処理時間**はjob開始から `Run selected validations` step開始までで、VM/container準備、checkout、依存導入、artifact復元、runtime検査などを含む場合がある。純粋なimage取得時間や起動時間を測る値ではない。
+- **Container初期化時間**はGitHubから取得できる場合の `Initialize containers` stepの所要時間である。**検証時間**は `Run selected validations` stepの所要時間だけを指す。この時間には `group.mjs` が選んだtaskがすべて含まれ、個別task時間の合計ではない。**検証後の処理時間**は同stepの終了からjob終了までの時間である。
+- **後続検証との差**は最後の正規検証leafと、2番目に遅く完了したleafとの観測上の終了時刻差である。**終了間際の検証**には、最後のleafの終了から15秒以内に完了した他のleafを表示する。この差がjob最適化による確実な短縮時間を示すわけではない。共有資源の競合や再実行によって結果は変わる。
+- **認定までのtail**は最後のleaf完了からcertification完了までを指し、依存/jobのscheduleとcertification stepを含む。
+- 証拠の欠落、cancel、失敗、引継ぎ、後続attemptのいずれかがあれば、帰属結果は利用不可とする。成功を主張しない。step時刻がない場合、そのphaseの値は0ではなく不明とする。
+- 個々のtaskは `group.mjs` のlogと `ci-evidence-*/report.json` artifactに所要時間を記録する。public dashboardは意図的にjob logや認証が必要なartifactをdownloadしないため、**最も遅いPlaywright taskを特定できない**。task単位で調べるには、該当runのlogまたは証拠artifactを使う。将来telemetryをexportする場合は、権限、privacy、source identityを別途審査する。
+- Browser coverageでは、行番号に依存しないtitleベースのstable test ID、source SHA、profile/shard/project、run/attempt identity、runtime OS/architecture/Node、個々のattempt status、名前付きCI/E2E phaseの所要時間、最深の失敗phaseまたは未分類status、粗い失敗分類signature、取得できる場合はrepository相対trace参照を保持する。失敗coverageは既存diagnostics artifactに残すが、成功した認定receiptとして扱わない。不安定性を判断する前に、exact source、profile、fixture recipe、固定runtime/runner/cache条件、独立したrun attemptを比較する。異なるrevision間で結果が分かれても、測定済みflake率とはみなさず、候補として扱う。調査には既存のCI Observatory run linkとsourceに結び付いたartifact/logを使い、public browserに認証済みartifactへのアクセスを与えない。raw exception text、資格情報、原稿内容はstructured diagnosticsへ出力しない。
 <<<
 
 [[/SECTION]]
@@ -82,41 +82,31 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 938bdc9330c4f5a6b3eb73dba8d3fe50
 UID: DOC-VERIFICATION-CI-DASHBOARD-copyable-diagnostic-json
-TITLE: Copyable diagnostic JSON
+TITLE: コピー可能な診断JSON
 
 [TEXT]
 MID: 27e24dd63b4111c25bf8b38a68ec02e2
 STATEMENT: >>>
-**診断JSONをコピー** copies a source-bound, selected-revision
-`codexia-ci-diagnostics/v1` JSON document for the selected PR revision
-using the browser's HTTPS clipboard API. It adds no alternate publisher, file export,
-GitHub token, new API fetch, CI task or certification gate. Copy failure is reported,
-not silently treated as success.
+**診断JSONをコピー** は、選択中のPR revisionに対応する
+`codexia-ci-diagnostics/v1` JSON documentを、browserのHTTPS clipboard APIでcopyする。
+別のpublisher、file export、GitHub token、新しいAPI fetch、CI task、認定gateは追加しない。
+copyに失敗した場合はその旨を報告し、黙って成功として扱わない。
 
-The copied diagnostic model aggregates:
+copyされる診断modelには次を集約する。
 
-- Executed source SHA, PR number, observation timestamp, enumerated history/identity
-  coverage, workflow IDs, attempts, outcomes, timing and current-attempt job/step evidence.
-- Per-job queue and execution elapsed seconds, GitHub runner labels, raw step timestamps
-  and durations, classified phase totals, validation start/end, container initialization,
-  and missing step counts. A missing stage is `null`, never zero.
-- Observed Verify dependency family, prerequisite release-to-start interval,
-  last canonical leaf, latest-finishing competing leaves, remaining finish-time slack,
-  certification tail, longest jobs/steps and measured runner time by step phase.
-- Bounded historical comparisons: first-attempt complete successful Verify runs
-  with the **same executed job-name set**, among previously inspected revisions, plus sample count, p50/p90/min/max/mean
-  for certification/queue/runner and each job. Matching names do not prove matching
-  selected tasks, cache state, VM/image, source input closure or runner load.
-- Explicit `interpretation.notMeasured` reasons for unavailable telemetry.
+- 実行source SHA、PR番号、観測時刻、列挙した履歴/identityの範囲、workflow ID、attempt、結果、時間、現在のattemptに属するjob/step証拠。
+- jobごとの待ち時間と実行時間（秒）、GitHub runner label、stepの記録時刻と所要時間、分類済みphaseの合計、検証の開始/終了時刻、container初期化、step欠落数。stageが欠ける場合は `null` とし、0にしない。
+- 観測したVerify依存group、前提処理完了から検証開始までの時間、最後に完了した正規leaf、最も遅く完了した他のleaf、残る終了余裕、認定tail、所要時間が最長のjob/step、step phase別の実測runner時間。
+- 履歴比較は対象を限定する。以前に調査したrevisionのうち、初回attemptで完了し、同じ実行job名の集合を持つVerify runを対象にする。認定/待ち時間/runner時間および各jobのsample数、p50/p90/min/max/meanも含める。job名が一致しても、selected task、cache state、VM/image、source input closure、runner負荷の一致は証明されない。
+- telemetryを取得できない理由を `interpretation.notMeasured` に明示する。
 
-**Collection boundary:** The browser only reads public GitHub Actions REST run/job/step
-metadata. The existing per-task timings in `group.mjs` logs and `ci-evidence`
-artifacts cannot be read as API step metrics. Likewise, CPU PSI, memory usage,
-I/O, per-test Playwright timings, pure image pull and cache-hit evidence remain
-unavailable without separately authorized CI telemetry collection. The JSON does not
-fabricate those values, retrieve logs or artifact ZIPs, or claim all branch-protection
-checks have been sampled. Observed dependencies and slack are not counterfactual
-speedup predictions.
+**取得範囲:** browserが読むのはpublicなGitHub Actions REST APIのrun/job/step
+metadataだけである。`group.mjs` のlogや `ci-evidence` artifactにあるtask別時間は、
+APIのstep metricとしては取得できない。同様にCPU PSI、memory使用量、I/O、testごとの
+Playwright時間、純粋なimage取得時間、cache hitの証拠も、個別に認可されたCI telemetry
+収集がなければ取得できない。JSONはこれらを捏造せず、logやartifact ZIPも取得せず、
+branch protectionのcheckをすべて調査したとは主張しない。観測した依存関係や終了余裕は、
+反実仮想の短縮予測ではない。
 <<<
 
 [[/SECTION]]
@@ -124,24 +114,24 @@ speedup predictions.
 [[SECTION]]
 MID: 1be4278c85fc7dd6b85bf33dd86b5b8e
 UID: DOC-VERIFICATION-CI-DASHBOARD-metrics-and-limitations
-TITLE: Metrics and limitations
+TITLE: 指標と限界
 
 [TEXT]
 MID: ceee8cc18d62f5b2aee67261f667fdb0
 STATEMENT: >>>
-| Metric | Definition |
+| 指標 | 定義 |
 | --- | --- |
-| Observed PR window | First selected workflow creation to last selected job completion, only if all selected workflows finished. Not proof that every required check was discovered. |
-| Verify certification | Certification job completion minus attempt boundary. Separate from whole Verify workflow elapsed. |
-| Runner time | Sum of current-attempt job execution intervals, excluding skipped/carried jobs. Not billed minutes. |
-| Queue intervals | Sum of recorded job creation-to-start intervals. Does not isolate runner capacity, dependency waiting or network pulls. |
-| Blocking chain | Walk the current Verify and reusable profile workflow needs graphs backwards from successful certification, selecting each latest completed predecessor. The Pages collector projects both workflow files once into a static JSON dependency graph using the pinned YAML parser. The browser uses this graph, not the YAML; reusable call identities and dynamic matrix job names are matched to their templates. |
-| Longest steps | API step start-to-end intervals. Install/container phases are not pure download timings. |
-| History p50 / p90 | Nearest-rank of **inspected** complete initial-attempt PR/source groups containing Verify; uninspected, incomplete or Verify-less groups are excluded. Not normalized for full/affected plans, runner/image, cache or missing external checks. |
+| 観測したPRの実行区間 | 最初に選択したworkflowの作成から、選択した最後のjobの完了まで。ただし選択された全workflowが完了した場合に限る。すべての必須checkを取得した証明ではない。 |
+| Verify認定時間 | attemptの開始境界からCertification job完了まで。Verify workflow全体の所要時間とは別である。 |
+| Runner時間 | 現在のattemptに属するjob実行時間の合計。skipまたは引継ぎjobは除外する。請求時間ではない。 |
+| Queue時間 | job作成から開始までの記録時間の合計。runnerの空き状況、依存待ち、network取得時間を個別に分離しない。 |
+| 認定を塞ぐ依存列 | 現行Verifyと再利用profile workflowのneeds graphを、認定成功から逆にたどり、各時点で最後に完了した前提jobを選ぶ。Pages collectorは固定YAML parserを使い、両workflow fileを一度だけ静的JSON依存graphへ変換する。browserはYAMLではなくこのgraphを参照し、再利用call identityや動的matrix job名をtemplateへ対応させる。 |
+| 所要時間が最長のstep | APIから取得したstepの開始・終了間隔。install/container phaseは純粋なdownload時間ではない。 |
+| 履歴p50 / p90 | **調査済み**で、初回attemptが完了し、Verifyを含むPR/source groupから計算するnearest-rank。未調査、不完全、Verifyなしのgroupは除外する。full/affected plan、runner/image、cache、欠落した外部checkを正規化しない。 |
 
-The chain is the **observed latest-finishing dependency chain**, not a calculated counterfactual critical path or guaranteed saving. For unavailable or ambiguous DAG/timestamps, show unknown rather than inventing a value. A long job outside the certification path may still affect total workflow completion but not the certification gate.
+この依存列は**観測上、最後に完了した依存列**であり、反実仮想のcritical pathや確実な短縮時間を計算したものではない。DAGやtimestampを取得できない、または曖昧な場合は値を作らず不明と表示する。認定経路外の長いjobがworkflow全体の完了には影響しても、認定gateには影響しないことがある。
 
-The inventory does **not** establish all required checks: API history retention, partial pagination and unresolved associations can omit workflows; third-party checks/branch rules are not enumerated; some runs lack PR head association. Verify is canonical certification, not the repository's whole merge-protection policy. **Never use the dashboard as release or merge authority.** See [LINK: DOC-VERIFICATION-CI-CD, CI/CD contract].
+inventoryは必須checkをすべて確認したとは**証明しない**。APIの履歴保持、paginationの途中終了、未解決の関連付けによってworkflowが欠落することがある。third-party checkやbranch ruleは列挙せず、PR headとの関連付けがないrunもある。Verifyは正規の認定であり、repository全体のmerge保護方針ではない。**dashboardをreleaseやmergeの権限判断に使わない。** [LINK: DOC-VERIFICATION-CI-CD, CI/CD契約] を参照する。
 <<<
 
 [[/SECTION]]
@@ -149,16 +139,16 @@ The inventory does **not** establish all required checks: API history retention,
 [[SECTION]]
 MID: 623629745978590986c1d4660f95d349
 UID: DOC-VERIFICATION-CI-DASHBOARD-optimization-procedure
-TITLE: Optimization procedure
+TITLE: 最適化の手順
 
 [TEXT]
 MID: e3674e73abf099b03c6354da844cee1d
 STATEMENT: >>>
-1. Compare at least three matched successful **full-plan** runs for the same tested source classes, profiles, toolchain, runner/image and cache state where feasible.
-2. Break down plan, dependency install, each profile Build, same-profile Browser matrix, artifact transfer/restoration, queue intervals and certification. Confirm whether a candidate is on the observed blocking chain.
-3. Change only a demonstrated bottleneck without weakening per-task proofs, exact-source certification, browser coverage, PostgreSQL isolation or producer identity.
-4. Re-measure equivalent runs and compare **both** gate completion and runner seconds. A faster job outside the gate is not necessarily a faster PR.
-5. Compare Xcode/ARM and Intel only using equivalent work, not hardware specifications. Xcode 27 is native iOS packaging, not a replacement for Ubuntu browser certification.
+1. 可能な範囲で、同じsource区分、profile、toolchain、runner/image、cache状態の下で成功した**full-plan** runを3件以上比較する。
+2. plan、依存導入、各profileのBuild、同profileのBrowser matrix、artifact転送/復元、queue時間、認定の内訳を確認する。候補が観測された依存列上にあるかを確認する。
+3. taskごとの証明、exact-source認定、browser coverage、PostgreSQL隔離、producer identityを弱めず、実証されたボトルネックだけを変更する。
+4. 条件を揃えたrunを再計測し、gate完了時間とrunner秒数の**両方**を比較する。gate外のjobが速くなっても、PR全体が速くなるとは限らない。
+5. Xcode/ARMとIntelの比較では、hardware仕様ではなく同等の処理を用いる。Xcode 27はnative iOS package化のためのもので、Ubuntu上のbrowser認定を置き換えない。
 <<<
 
 [[/SECTION]]
@@ -166,14 +156,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: e33e5a76478b3c5b5135b2b3b3564dc4
 UID: DOC-VERIFICATION-CI-DASHBOARD-ci-impact-and-ios-agreement
-TITLE: CI impact and iOS agreement
+TITLE: CI影響範囲とiOS検証
 
 [TEXT]
 MID: e910badc7e0dc236b94a6efffde75e31
 STATEMENT: >>>
-Pure changes under **scripts/ci/dashboard/** select the canonical **unit-root + coverage** task pair instead of the full browser/OCI graph. Unknown paths remain full; mixed shared application changes retain affected tests. This addresses the unnecessary all-tasks selection observed in [#449](https://github.com/yohn-jp/codexia/issues/449). Its measured improvement must still be checked against a real PR run.
+変更pathに応じたCI taskの選択は `scripts/ci/impact/contract.mjs` が所有する。dashboardだけの変更で実行するtask、未知pathの扱い、共有applicationの変更時に保持する検証も、同じ正本で管理する。本書は選択条件を別に定義しない。dashboardで観測した時間は、実PR runの結果と照合する。
 
-The [Native iOS workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml) builds the unsigned SwiftUI app on manual dispatch using Xcode 27 on ARM64 with a minimum deployment target of iOS 27.0. Simulator testing, device signing and physical installation have separate acceptance criteria in the [LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS client contract].
+[Native iOS workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml)の実行条件とtoolchain値は同workflowが所有する。simulator test、端末への署名、実機へのinstallには、それぞれ [LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOSクライアント契約] の受入条件が適用される。CI dashboardは実機での受入証拠を代替しない。
 <<<
 
 [[/SECTION]]
@@ -181,25 +171,25 @@ The [Native iOS workflow](https://github.com/yohn-jp/codexia/blob/main/.github/w
 [[SECTION]]
 MID: 6b08f93e489177fb109645a53c6d182d
 UID: DOC-VERIFICATION-CI-DASHBOARD-local-checks
-TITLE: Local checks
+TITLE: ローカル検証
 
 [TEXT]
 MID: b0ea657e601d2b893d60e69039cb31f2
 STATEMENT: >>>
-With repository Node/pnpm dependencies installed:
+repositoryのNode/pnpm依存関係を導入してから実行する。
 
 ~~~sh
 node --test scripts/ci/dashboard/*.test.mjs scripts/ci/impact/plan.test.mjs
 ~~~
 
-The static preview bundle requires no GitHub credentials:
+静的preview bundleの生成にGitHub資格情報は不要である。
 
 ~~~sh
 mkdir -p /tmp/codexia-audit-site
 node scripts/ci/dashboard/collect.mjs /tmp/codexia-audit-site --preview
 ~~~
 
-If GitHub's public telemetry API is unavailable or rate-limited, the page shows the error with a retry control and a link to GitHub Actions. The browser client renders job names as text and permits only constrained GitHub run URLs.
+GitHubのpublic telemetry APIが利用できないかrate limitに達した場合、pageはerror、再試行control、GitHub Actionsへのlinkを表示する。browser clientはjob名をtextとして描画し、許可するGitHub run URLを限定する。
 <<<
 
 [[/SECTION]]

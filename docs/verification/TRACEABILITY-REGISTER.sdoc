@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 4215250e01d71116ae64a46f5a215062
 STATEMENT: >>>
-**種別: 追跡方式と生成結果の説明。** 要求の採否とIDは [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, Requirements]、要求内容は [LINK: DOC-REQUIREMENT-REGISTER, Requirement register] が唯一の編集正本である。この文書は別の要求台帳ではなく、生成レポートの読み方と観測範囲を記録する。実装・追跡・適合の状態は対象source、関係、認定済みの観測から導出する。Requirement Registerに観測値を持たせない。
+**種別: 追跡方式と生成結果の説明。** 要求の採否とIDは [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, 要求管理]、要求内容は [LINK: DOC-REQUIREMENT-REGISTER, 要求台帳] が唯一の編集正本である。本書は別の要求台帳ではなく、生成reportの読み方と観測範囲を記録する。実装・追跡・適合状態は対象source、関係、認定済み観測から導出する。要求台帳に観測値を転記しない。
 <<<
 
 [[SECTION]]
@@ -23,15 +23,15 @@ TITLE: レコードの完全形
 [TEXT]
 MID: e1e0e0e74cb501b0ce87094a33e1c8c9
 STATEMENT: >>>
-| フィールド | 必須内容 |
+| 項目 | 必須内容 |
 | --- | --- |
-| Requirement / obligation | REQ-ID と個々の義務 O01/O02...。正常、拒否、競合、障害、回復、性能を独立に追跡 |
-| Decision / target | 採用と対象範囲の扱いは [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY-文書の種別, 文書の種別と状態ラベル] に従う |
-| Design owner | 一意の設計正本＋節/anchor＋API Operation/DB object/UI CTRL/外部IF |
-| Implementation path | リポジトリパス＋symbol/route/SQLオブジェクト/設定key。処理が別層へ渡る場合は中間adapterも記録 |
-| Verification | TEST-ID、再現条件、入力、期待する許可/拒否/回復、実DB/API/画面/VM等の観測点 |
-| Evidence | exact SHA、run/job/attempt、artifact ID/digest、環境・profile・ブラウザー・DB、実際の結果 |
-| State | UNMAPPED / MAPPED_UNVERIFIED / PARTIAL / DEVIATION / BLOCKED / VERIFIED / NOT_APPLICABLE と理由 |
+| 要求・義務 | REQ-IDと個々の義務O01/O02...。正常、拒否、競合、障害、回復、性能を独立して追跡する |
+| 判断・対象 | 採否と対象範囲は [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY-文書の種別, 文書種別と状態label] に従う |
+| 設計所有者 | 一意の設計正本＋節/anchor＋API Operation/DB object/UI CTRL/外部IF |
+| 実装path | repository path＋symbol/route/SQL object/設定key。処理が別層へ渡る場合は中間adapterも記録する |
+| 検証 | TEST-ID、再現条件、入力、期待する許可/拒否/回復、実DB/API/画面/VM等の観測点 |
+| 証拠 | exact SHA、run/job/attempt、artifact ID/digest、環境・profile・browser・DB、実際の結果 |
+| 状態 | UNMAPPED / MAPPED_UNVERIFIED / PARTIAL / DEVIATION / BLOCKED / VERIFIED / NOT_APPLICABLE とその理由 |
 
 多対多を許可するが、単なるファイル参照で完結としない。ブラウザー操作→admission→Core→PostgreSQL→receipt→UI復帰、HTTP/stdio MCP→OAuth→effect→提案→作者承認→DBのように**中間境界を通過する処理**も追跡する。運用要求の終点はAction、ホスト上の設定と実行証拠まで含む。
 
@@ -44,7 +44,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 35913555037ec96180f55f0f3f11b7cb
 UID: DOC-VERIFICATION-TRACEABILITY-REGISTER-現行-source-の生成結果
-TITLE: 現行 source の生成結果
+TITLE: 対象sourceから生成する結果
 
 [TEXT]
 MID: 9c76aa3ee5a28083da60eb7209f8b59d
@@ -70,7 +70,7 @@ G7 には未接続の実装面、未実行のテスト、証拠を得られて�
 [[SECTION]]
 MID: 661b53410712ed616e3fb64b3c899c64
 UID: DOC-VERIFICATION-TRACEABILITY-REGISTER-mcp-v2-migration-verification-crosswalk
-TITLE: MCP v2 migration verification crosswalk
+TITLE: MCP v2移行の検証対応
 
 [TEXT]
 MID: 5490fcc8e37c292640aa45123d3ca10d
@@ -107,7 +107,7 @@ TITLE: 実装からの逆走査を必須にする
 [TEXT]
 MID: 9a052bcffba2642035f8bfc58fe35bc8
 STATEMENT: >>>
-| 走査元 | 仕様との対応付け対象 |
+| 走査元 | 仕様との対応対象 |
 | --- | --- |
 | packages/api/src/server.ts、persistence-routes.ts、Better Auth、各module HTTP contribution | 全 method+route、入力・出力DTO、拒否、エラー |
 | modules/mcp/src/tools/、module action manifest | 全tool名、effect、scope、input/output Schema |

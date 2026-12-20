@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 907a129542291242c9b54f22c04abdde
-TITLE: Browser E2E execution and optimization contract
+TITLE: ブラウザーE2Eの実行・最適化契約
 UID: DOC-VERIFICATION-E2E-EXECUTION
 OPTIONS:
   ENABLE_MID: True
@@ -12,27 +12,29 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 9ca0d72924cf97c982d63335916115ff
 STATEMENT: >>>
-**Status: accepted design target; implementation and measured acceptance pending.** Owner: CI/verification maintainers. Audience: implementers, reviewers and CI operators. [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] owns supported clients; [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, Test architecture] owns proof placement; [LINK: DOC-VERIFICATION-CI-CD, CI/CD] owns the sole execution plan, certification, artifact identity, release and runner security. This document refines browser execution only. No parallel task inventory, alternate release gate, new browser framework or production migration is authorized by this document.
+本書はbrowser実行に関する設計契約である。対応clientは [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]、証拠の配置は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test設計]、唯一の実行plan、認定、artifact identity、release、runner securityは [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。本書はbrowser実行の詳細を定める。並行するtask inventory、別のrelease gate、新しいbrowser framework、本番移行を認可しない。
 <<<
 
 [[SECTION]]
 MID: 63aeaaa98511774e858d00ce2a51199d
 UID: DOC-VERIFICATION-E2E-EXECUTION-1-required-proof-and-platform-boundary
-TITLE: 1. Required proof and platform boundary
+TITLE: 1. 必要な証拠とプラットフォーム境界
 
 [TEXT]
 MID: 3c40faba1f01f7740a8f30359a307e90
 STATEMENT: >>>
-| Surface | Target evidence | Transition / exclusion |
+| 対象 | 必要な証拠 | 境界・除外 |
 | --- | --- | --- |
-| Author Desktop Web | Windows Chrome/Edge (Chromium); real Chromium + exact profile + real API/PostgreSQL in routine CI; Windows device evidence for OS-specific IME, input, font and accessibility | macOS/Safari/Firefox/other OS compatibility is not an author product requirement; no UA-based blocking |
-| Owner console | Real supported Chromium and API/authz; focus, zoom, accessibility and failure/recovery | No removal of narrow viewport accessibility or protected owner admission tests |
-| Public reader and externally presented auth/consent | Real Chromium; independent route, authentication, authorization, reader behavior and accessibility contracts | Preserve all functional and security proofs; no separate WebKit compatibility obligation in routine CI |
-| Native iOS | Swift Testing/XCTest and XCUITest on the accepted simulator and actual iPhone for native/device obligations; same real API semantics | Playwright WebKit is neither Safari on an actual device nor native SwiftUI/TextKit/Keychain/system-auth evidence. macOS build hosts are not macOS product clients |
-| Legacy Mobile React/Capacitor | Retired from the supported product; no Mobile Web viewport acceptance target | The production route, authoring shell, package dependencies and implementation tests are removed. Preserve negative route assertions, shared Desktop and independent public/auth proof; native physical-device acceptance remains required for any future native release |
-| Core and Full | Both real profiles, profile-specific UI/module boundaries, API/authz, persistence, representative browser acceptance and OCI startup | Shared implementation does not prove equal runtime composition; move a redundant obligation only under the proof-placement contract |
+| 対象 | 必要な証拠 | 境界・除外 |
+| --- | --- | --- |
+| Author Desktop Web | Windows Chrome/Edge（Chromium）。通常CIで実Chromium、正確なprofile、実API/PostgreSQLを組み合わせる。OS固有のIME、入力、font、accessibilityにはWindows端末の証拠を使う | macOS/Safari/Firefox/他OS互換性はauthor製品要件ではなく、UAによる遮断もしない |
+| Owner console | 対応する実ChromiumとAPI/authz、focus、zoom、accessibility、失敗・復旧 | 狭いviewportのaccessibilityや保護owner受付testを削除しない |
+| Public readerと外部向けauth/consent | 実Chromium、独立したroute、authentication、authorization、reader動作、accessibility契約 | 機能・security証拠を維持する。通常CIに独立WebKit互換性義務はない |
+| Native iOS | native/device義務には、承認済みsimulatorと実iPhoneでSwift Testing/XCTest、XCUITestを行い、実APIと同じ意味を検証する | Playwright WebKitは実端末Safariでもnative SwiftUI/TextKit/Keychain/system-authの証拠でもない。macOS build hostはmacOS製品clientではない |
+| 旧Mobile React/Capacitor | 対応製品から廃止済み。Mobile Webのviewport受入目標はない | 本番route、執筆shell、package依存、実装testは削除済み。route不存在のassertion、共有Desktop、独立public/auth証明は維持する。将来native releaseを行う場合は実機受入が引き続き必要 |
+| CoreとFull | 両実profile、profile固有UI/module境界、API/authz、永続化、代表的browser受入、OCI起動 | 実装共有だけではruntime構成の同等性を証明しない。重複義務を移す場合は証拠配置契約に従う |
 
-Routine browser CI is Chromium-only for both Core and Full, including public/auth and any remaining legacy behavior. Retire the duplicate WebKit project and image; every existing Chromium spec remains selected, including mixed and narrow-viewport behavior. The Mobile Web retirement and native device admission remain governed by their own contracts. No WebKit fallback for missing Chromium proof. Retain independent API, auth, persistence, accessibility and native obligations; do not delete functional tests merely to remove a browser. No browser-specific production changes are authorized by this CI retirement.
+通常のbrowser CIは、public/authと残存legacy動作を含め、Core/Full両方でChromiumのみを使う。重複したWebKit projectとimageを廃止し、混在操作や狭いviewportの挙動を含む既存Chromium specはすべて選択し続ける。Mobile Webの廃止とnative実機の受付はそれぞれの契約に従う。Chromium証拠欠落時にWebKitで代替しない。API、auth、永続化、accessibility、nativeの独立義務を維持し、browserを減らす目的だけで機能testを削除しない。このCI廃止でbrowser固有の本番変更を認可しない。
 <<<
 
 [[/SECTION]]
@@ -40,28 +42,28 @@ Routine browser CI is Chromium-only for both Core and Full, including public/aut
 [[SECTION]]
 MID: 495fd63666e1942e438808e8d054d092
 UID: DOC-VERIFICATION-E2E-EXECUTION-2-single-execution-authority-and-intended-graph
-TITLE: 2. Single execution authority and intended graph
+TITLE: 2. 唯一の実行正本と想定graph
 
 [TEXT]
 MID: 32d0a3a6f8f119e4caa885e225c57b2a
 STATEMENT: >>>
-Use six Chromium-only lanes (Core/Full × writing/reference/ui-v1), retaining the existing runner budget and at most two independent validations per runner, one worker per spec. 全レーンは同一のdigest固定Chromium OCIイメージから事前生成され、GHCRのOCI ArtifactのManifest digestとSHA-256で固定されたSquashFSを直接取得・検証してマウントし、Ubuntu Nobleホストの固定Node/pnpm/Playwrightと組み合わせて使用する。PostgreSQLは同一digestのサービスをループバックで利用し、正規サービス名 `postgres` と既存の分離DB契約を維持する。CI/CDのブラウザ配布方針に従う。 The UI-v1 lane pairs the UI suite with modular workspace, native review, outline headings and the job inbox. The reference lane runs the visual performance measurement after its other selected tasks complete. Repartition by measured cost and dependency/fixture affinity before proposing a runner increase.
+Chromiumのみの6 lane（Core/Full × writing/reference/ui-v1）を使い、既存runner予算、runnerあたり独立検証最大2つ、spec内worker 1つを維持する。全laneは同じdigest固定Chromium OCI imageから事前生成したものを使う。GHCRのOCI ArtifactからManifest digestとSHA-256で固定したSquashFSを直接取得・検証・mountし、Ubuntu Noble hostの固定Node/pnpm/Playwrightと組み合わせる。PostgreSQLには同一digestのserviceをloopbackで使い、正規service名 `postgres` と既存の分離DB契約を維持する。CI/CDのbrowser配布方針に従う。UI-v1 laneはUI suiteにmodular workspace、native review、outline headings、job inboxを組み合わせる。reference laneは他の選択task完了後にvisual性能計測を行う。runner数の増加を提案する前に、実測コストと依存関係・fixtureの親和性に基づいて再配分する。
 
 ```mermaid
 flowchart TD
-  P[Exact source and impact plan] --> B[Core and Full profile producers]
-  P --> R[Selected browser runner preparation]
-  B --> V[Verify immutable profile receipt]
+  P[exact sourceとimpact plan] --> B[Core/Full profile producer]
+  P --> R[選択browser runnerの準備]
+  B --> V[不変profile receiptを検証]
   R --> V
-  V --> S[Isolated fixture and runtime configuration]
-  S --> W[Balanced selected Chromium tasks]
-  W --> E[Per task evidence]
-  E --> C[Exact source certification]
-  P --> N[Independent API DB unit OCI and security proof]
+  V --> S[隔離fixtureとruntime設定]
+  S --> W[選択Chromium taskを均衡配置]
+  W --> E[taskごとの証拠]
+  E --> C[exact source認定]
+  P --> N[独立したAPI/DB/unit/OCI/security証明]
   N --> C
 ```
 
-Use the existing BROWSER_SHARDS, VERIFICATION_GROUPS, impact/coverage, input fingerprints, producer receipt and certifier. Derive any finer test selection from canonical task definitions; prove the union equals the required inventory with no duplicates, gaps, unexpected skips, unreported failures or foreign evidence. Preserve negative admission controls and partial-rerun behavior. Changes to runtime images, test identity, invocation, profile, artifact and fixture recipe invalidate affected evidence; do not promote an old WebKit-inclusive proof as an unexplained substitute. Preserve the existing exact-source main release rules. Merge queue, runner infrastructure or release governance changes are separate decisions.
+既存のBROWSER_SHARDS、VERIFICATION_GROUPS、impact/coverage、input fingerprint、producer receipt、certifierを使う。細分化したtest選択は正本task定義から導き、統合範囲が必須inventory全体と一致し、重複、欠落、予期しないskip、未報告失敗、別source証拠がないことを証明する。negative admission controlと部分rerun動作を維持する。runtime image、test identity、呼出方法、profile、artifact、fixture recipeを変更すると該当証拠は無効になる。古いWebKit込み証拠を説明なく代替利用しない。既存のexact-source main release規則を維持する。merge queue、runner基盤、release governanceの変更は別の判断とする。
 <<<
 
 [[/SECTION]]
@@ -69,21 +71,23 @@ Use the existing BROWSER_SHARDS, VERIFICATION_GROUPS, impact/coverage, input fin
 [[SECTION]]
 MID: 6ac0f4ba4eab39c254d49bd759d39788
 UID: DOC-VERIFICATION-E2E-EXECUTION-3-minimize-work-at-its-owning-layer
-TITLE: 3. Minimize work at its owning layer
+TITLE: 3. 各所有層で作業を最小化する
 
 [TEXT]
 MID: 669f88bd804d2ba4e2158f7d461ea7df
 STATEMENT: >>>
-| Obligation | Required strategy |
+| 義務 | 必要な方法 |
 | --- | --- |
-| Pure state/decision/expiry/pagination combinations | Independent unit/property or domain/API contract tests at the cheapest faithful layer; retain representative actual UI behavior |
-| DOM/focus/layout | Component or actual Chromium harness when no backend boundary is under test; no unnecessary DB/auth startup |
-| Persistence, authorization, token expiry and transactions | Real API and PostgreSQL contract checks; no mock DB/token as equivalent proof |
-| Author journeys, browser recovery and IndexedDB | Representative real browser, real authenticated API, independent contexts, fault injection and observable persisted outcomes |
-| Browser performance smoke | Retain isolated representative workload; never run concurrently with CPU-heavy siblings or claim functional assertions as performance evidence |
-| Native interaction | Native test tools and actual device acceptance, not a shared JS browser automation abstraction |
+| 義務 | 必要な方法 |
+| --- | --- |
+| 状態・判断・期限・paginationの純粋な組合せ | 独立unit/propertyまたはdomain/API契約testを、忠実性を保てる最も低コストの層で行い、代表的な実UI挙動も維持する |
+| DOM/focus/layout | backend境界をtestしない場合はcomponentまたは実Chromium harnessを使い、不要なDB/auth起動を避ける |
+| 永続化、認可、token期限、transaction | 実APIとPostgreSQLの契約検査を行い、mock DB/tokenを同等証拠にしない |
+| author操作、browser復旧、IndexedDB | 代表的な実browser、実認証API、独立context、fault injection、観測可能な永続化結果を使う |
+| browser性能smoke | 隔離した代表workloadを維持する。CPU負荷の高い兄弟処理と並行させず、機能assertionを性能証拠と主張しない |
+| native操作 | 共通JS browser自動化抽象ではなく、native test toolと実機受入を使う |
 
-For each migrated or deleted test record governing requirement, old identifier, independently observable failure/counterexample, new/retained test and layer, profile/browser applicability, negative-control evidence and cost. Apply existing [#615](https://github.com/yohn-jp/codexia/issues/615) proof-debt governance. Do not target test count, duplicate the implementation as an oracle, weaken assertions or remove a test before its retained/replacement proof executes. Independent public/auth and real DB contracts remain unchanged.
+testを移行・削除する場合、支配する要件、旧identifier、独立して観測できる失敗・反例、新規または維持testと層、profile/browserへの適用、negative-control証拠、コストを記録する。既存の[#615](https://github.com/yohn-jp/codexia/issues/615) proof-debt governanceに従う。test件数を目標にせず、実装をoracleとして重複させず、assertionを弱めず、維持・置換証拠を実行する前にtestを削除しない。独立したpublic/authおよび実DB契約は変更しない。
 <<<
 
 [[/SECTION]]
@@ -91,19 +95,19 @@ For each migrated or deleted test record governing requirement, old identifier, 
 [[SECTION]]
 MID: 2eabee6fb03f0e21458a8fda57ca9d7f
 UID: DOC-VERIFICATION-E2E-EXECUTION-4-fixture-authentication-and-build-lifecycle
-TITLE: 4. Fixture, authentication and build lifecycle
+TITLE: 4. テスト用データ、認証、ビルドのライフサイクル
 
 [TEXT]
 MID: a813776a1f8424c5af75efa70fccb0f1
 STATEMENT: >>>
-- The `profile-core` and `profile-full` reusable calls each run their profile Build before that profile's Browser matrix. Browser runner setup may overlap the Build, while GitHub's direct job dependency gates artifact restoration and execution on the successful same-profile Build. Do not poll for producer artifacts or use an unverified artifact. Inspect actual fixture calls as well as top-level build steps: the prebuilt flag alone does not prove that no Vite build executes.
-- Target one build of each required profile/entry per distinct source/toolchain/configuration closure. The current author OAuth fixture injects issuer, origin, client ID and redirect configuration and rebuilds entries; measure it separately. Prefer reuse of the immutable producer with verified fixture-specific configuration, or reuse of a configuration-equivalent isolated build, only after proving behavior and provenance. Runtime configuration must preserve trusted origin/issuer/audience/redirect restrictions, CSP and fail-closed validation; never accept untrusted URL/query configuration, bypass real OAuth, alter a certified artifact in place or introduce production configuration solely to make tests fast. If equivalence is not demonstrated, retain required distinct builds.
-- Split fixtures by proof: component-only tasks need only the actual required browser/harness; author integration requires the existing disposable PostgreSQL, real API, real auth. Use worker-scoped server and immutable initialization where safe, distinct DB/state/ports for independent tasks, per-test isolated contexts and unique data. Benchmark template DB cloning versus migrations; bind template to exact schema/extension/toolchain and ensure no live connections, credentials or mutable author data are copied. Preserve dedicated migration, bootstrap, restart, failure and recovery tests that cannot use a preinitialized fixture.
-- Auth-specific tests exercise actual OAuth, bootstrap, PKCE, passkey, session revocation, expiry and recovery. For unrelated editing, prepare real authenticated state through the existing fixture and restore into an isolated context only when the actual token/session/storage semantics permit. Playwright storageState is a candidate, not evidence by itself (session storage/in-memory credentials may require another legitimate path). For explicitly classified non-authentication scenarios, the disposable browser fixture may obtain a real Better Auth code-flow token once per independent test from the worker-owned authenticated fixture, then initialize the canonical in-memory token setter before mount through a fixture-only Vite transform of the exact product entry, built from the same source and profile. The selected document claims its token once through a main-frame/exact-URL binding; without a pending claim ordinary browser OAuth remains unchanged. Do not intercept HTML or disable the HTTP cache for authentication preparation. Keep the canonical entry, version/session/persistence/author admission, real API authorization and PostgreSQL behavior; no fabricated response, persistent credential file, production entry, shared token across tests, or relaxation of dedicated OAuth/recovery proof. Explicitly requested continuation/re-authentication retains the ordinary browser path. Measure entry build and token preparation as well as avoided browser transactions. No shared mutable auth state across independent accounts, fabricated token, bypass, credential artifact or stale auth receipt. Separate fixture self-checks from duplicated negative assertions only after retaining their independent proof.
-- Use declarative readiness, deferred responses and observable state notifications. Fixed elapsed sleep is not synchronization. Browser clock controls browser time; server expiry must be driven by an appropriate server/domain clock or an equivalent independently tested boundary, not by changing the client clock. Preserve real expiry denial and UI error/recovery; do not reduce a production timeout just to speed CI.
-- Use the canonical manuscript operators in `tests/e2e/postgres-fixture.ts` for ordinary CodeMirror replacement and append. Do not use locator.fill() on the CodeMirror contenteditable. Verify the exact intended text before injecting external changes or judging persistence/navigation. For a virtualized long manuscript, verify the complete outstanding journal record for the selected document and separately verify visible editor behavior. Retain deliberate selection, undo, IME and other actual input-specific interactions. Register response observers before actions that can issue them.
-- For races, explicitly observe the armed fault or blocked operation, perform the competing action while it is still blocked, then release it and verify the product invariant. A fixed delay cannot establish that order. Use Playwright's native test.step with static `E2E phase: <code>` labels for readiness, fault injection/observation, user action, external change, synchronization and product assertions where distinct. An operation failure is not automatically a fixture failure or product defect. Preserve the earliest observed failure and trace.
-- Keep locked minimal pnpm dependency closures, avoid hidden install/build calls and compare fetch/restore with local computation. Use existing cache hierarchy and admission rules; no new remote cache service by default. Preserve failure traces, source/attempt binding and required visual evidence; do not compress already-compressed files twice or collect unnecessary artifacts.
+ - `profile-core` と `profile-full` の再利用callは、それぞれのprofile Buildを実行してから同profileのBrowser matrixを動かす。Browser runnerの準備はBuildと並行してよいが、artifactのrestoreと実行はGitHubの直接job依存によって同profile Buildの成功後に限る。producer artifactをpollingしたり、未検証artifactを使ったりしない。top-level build stepだけでなく実際のfixture呼出も確認する。prebuilt flagだけではVite buildが実行されない証明にならない。
+- 異なるsource/toolchain/configuration閉包ごとに、必要な各profile/entryのbuildを1回にする。現在のauthor OAuth fixtureはissuer、origin、client ID、redirect設定を注入してentryを再buildするため、別に計測する。不変producerをfixture固有設定とともに再利用するか、設定同等の隔離buildを再利用する場合は、動作とprovenanceを証明してから優先する。runtime設定では信頼済みorigin/issuer/audience/redirect制約、CSP、fail-closed検証を維持する。信頼できないURL/query設定を受け付けない。実OAuthを迂回せず、認定artifactをその場で変更せず、test高速化だけのために本番設定を導入しない。同等性を証明できない場合は必要な別buildを維持する。
+- 証明する内容に応じてfixtureを分ける。componentだけのtaskは必要な実browser/harnessのみを使い、author integrationは既存の使い捨てPostgreSQL、実API、実authを必要とする。安全な場合はworker単位のserverと不変初期化を使い、独立taskには別DB/state/portを割り当て、各testのcontextとdataを隔離する。template DB複製とmigrationを比較計測し、templateは正確なschema/extension/toolchainに結び付ける。実接続、credential、変更可能なauthor dataを複製しない。事前初期化fixtureを使えない専用migration、bootstrap、restart、失敗、復旧testを維持する。
+- auth専用testでは実OAuth、bootstrap、PKCE、passkey、session失効、期限切れ、復旧を扱う。無関係な編集用には既存fixtureで実認証状態を準備し、実際のtoken/session/storageの意味が許す場合に限って隔離contextへ復元する。Playwright storageStateは候補手段であり、それだけでは証拠にならない（session storageやmemory credentialには別の正当な経路が必要な場合がある）。明示的に非認証scenarioと分類した場合、使い捨てbrowser fixtureはworker所有の認証fixtureからtestごとに一度だけ実Better Auth code-flow tokenを取得してよい。その後、同じsource/profileからbuildした正確な製品entryにfixture専用Vite transformを適用し、mount前に正規のmemory token setterを初期化する。選択文書はmain-frame/exact-URL bindingを通じて一度だけtokenを取得する。取得要求が保留中でない場合は通常のbrowser OAuthを変えない。認証準備のためHTMLをinterceptしたりHTTP cacheを無効化したりしない。正本entry、version/session/persistence/author受付、実API認可、PostgreSQL動作を維持する。偽response、永続credential file、本番entry、test間で共有するtokenを設けず、専用OAuth/復旧証明を弱めない。明示的に要求された継続/re-authenticationには通常browser経路を使う。省略したbrowser transactionだけでなくentry buildとtoken準備も計測する。独立account間で変更可能なauth stateを共有せず、偽token、迂回、credential artifact、古いauth receiptを使わない。fixture自身のself-checkを重複negative assertionから分けるのは、独立証明を維持した後に限る。
+- 宣言的readiness、deferred response、観測可能なstate通知を使う。固定時間sleepは同期手段にならない。Browser clockはbrowserの時間を制御する。server期限は適切なserver/domain clock、または独立testした同等の境界を使って進め、client clockの変更で代替しない。実際の期限切れ拒否、UI error、復旧を維持する。CI高速化のために本番timeoutを短くしない。
+- 通常のCodeMirror置換・追記には `tests/e2e/postgres-fixture.ts` の正本manuscript operatorを使う。CodeMirror contenteditableにlocator.fill()を使わない。外部変更を注入したり永続化・遷移を判定したりする前に、意図した正確なtextを確認する。長文manuscriptがvirtualizeされる場合は、選択文書の未処理journal record全体と、画面に見えるeditor動作を別々に確認する。明示的selection、undo、IME、その他実入力固有の操作を維持する。responseを発生させる可能性のあるactionより前にobserverを登録する。
+- race検証ではfaultが仕掛けられた状態または処理がblockされた状態を明示的に観測し、block中に競合actionを行ってから解放し、製品不変条件を検証する。固定delayではこの順序を証明できない。異なるreadiness、fault注入・観測、user action、外部変更、同期、製品assertionには、静的な `E2E phase: <code>` labelを持つPlaywright標準test.stepを使う。操作の失敗を自動的にfixture失敗や製品欠陥とみなさない。最初に観測したfailureとtraceを保持する。
+- 最小限の固定pnpm dependency閉包を維持し、隠れたinstall/build呼出を避け、fetch/restoreとローカル計算を比較する。既存cache階層と受付規則を使い、既定ではremote cache serviceを追加しない。failure trace、source/attempt binding、必要なvisual証拠を維持する。圧縮済みfileを二重圧縮せず、不要artifactを収集しない。
 <<<
 
 [[/SECTION]]
@@ -111,16 +115,16 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 57717d243a99881f3e0ffcd072f0ede0
 UID: DOC-VERIFICATION-E2E-EXECUTION-5-scheduling-and-measurement
-TITLE: 5. Scheduling and measurement
+TITLE: 5. 実行順序と計測
 
 [TEXT]
 MID: 60a1b39abc62af5f79ff6472dd055a1d
 STATEMENT: >>>
-Measure actual full-run critical path, not the sum of parallel test durations. Use existing [LINK: DOC-VERIFICATION-CI-DASHBOARD, CI Observatory] and source-bound logs/artifacts; extend the existing reporter if needed rather than creating a second telemetry authority. Record per lane: queue, image pull/extract and PostgreSQL readiness, checkout/toolchain/install/cache, Build-to-Browser DAG release, artifact transfer/restoration/verification, fixture DB/migration/bootstrap/key generation, Vite build, browser/context/auth, spec and test including hooks, controlled/real waits, teardown and artifact transfer. Distinguish concurrent work, elapsed duration and runner consumption. Preserve performance smoke isolation and stable task identity.
+並行test時間の合計ではなく、実際の全run critical pathを計測する。既存の [LINK: DOC-VERIFICATION-CI-DASHBOARD, CI Observatory] とsourceに束縛したlog/artifactを使う。必要なら既存reporterを拡張し、第2のtelemetry正本を作らない。laneごとにqueue、image pull/extractとPostgreSQL readiness、checkout/toolchain/install/cache、BuildからBrowserへのDAG解放、artifact転送/restore/検証、fixture DB/migration/bootstrap/key生成、Vite build、browser/context/auth、hookを含むspec/test、制御・実時間の待機、teardown、artifact転送を記録する。並行作業、経過時間、runner消費時間を区別する。performance smokeの隔離と安定したtask identityを維持する。
 
-Keep long UI and auth tasks balanced across existing Chromium lanes. Partition large specs only if independently isolated; do not increase Playwright worker count inside a spec under the current CI contract. A change to concurrency or runner count needs a reviewed budget and evidence that isolation, failure propagation and proof remain valid. Schedule independent runner preparation alongside the Build; the direct dependency, not polling or an artificial delay, gates artifact use.
+時間のかかるUI/auth taskは既存Chromium lane間で均衡させる。大きなspecを分割するのは個別隔離できる場合だけとし、現行CI契約下ではspec内のPlaywright worker数を増やさない。同時実行数やrunner数の変更にはreview済み予算と、隔離・failure伝播・証拠が有効であることの証明が必要である。独立したrunner準備をBuildと並行実行し、pollingや人為的delayではなく直接依存でartifact利用をgateする。
 
-Keep Playwright as the browser runner; use its native fixtures, clock, storage state and measured scheduling. Swift Testing/XCTest/XCUITest own native proof. Existing unit runner and real API/DB tests own their layers; evaluate Testing Library or fast-check only for a concrete migration, after checking existing dependencies, independent detection and total cost. Do not adopt Cypress, Selenium, WebdriverIO, Puppeteer, Appium or a generic testing DSL merely to replace Playwright or unify unrelated clients. New dependencies follow [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, dependency policy].
+browser runnerにはPlaywrightを維持し、標準fixture、clock、storage state、計測済みscheduleを使う。native証明はSwift Testing/XCTest/XCUITestが所有する。既存unit runnerと実API/DB testはそれぞれの層を所有する。Testing Libraryまたはfast-checkは、既存依存関係、独立した検出能力、総コストを確認したうえで具体的な移行時にのみ評価する。Playwrightを置換したり無関係なclientを統一したりするだけの理由で、Cypress、Selenium、WebdriverIO、Puppeteer、Appium、汎用test DSLを採用しない。依存追加は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, dependency policy] に従う。
 <<<
 
 [[/SECTION]]
@@ -128,18 +132,18 @@ Keep Playwright as the browser runner; use its native fixtures, clock, storage s
 [[SECTION]]
 MID: a8bc178a3e468891b7c988edba8e878c
 UID: DOC-VERIFICATION-E2E-EXECUTION-6-admission-and-completion
-TITLE: 6. Admission and completion
+TITLE: 6. 受付と完了条件
 
 [TEXT]
 MID: 371d286bfa1e51d31ed9ef681f215cbe
 STATEMENT: >>>
-For every execution change:
-1. Pin main/candidate source, plan, runner class, runtime digest, lock, fixture and cache condition. Compare at least three matched successful full runs where practical, record all results and any unmatched dimensions. Record per-task and per-phase measurements, wall-clock, critical path, total runner time, queue, flake/retry rate, evidence size and failure behavior in PR/run artifacts.
-2. Prove all required obligations via the canonical plan/coverage and independent certifier; prove invalid/missing/wrong-profile/foreign/stale evidence is rejected. Report NOT_SELECTED/NOT_RUN/BLOCKED distinctly from PASS. A benchmark alone never certifies a release.
-3. Demonstrate lower critical-path time or total runner consumption without weaker detection or unacceptable regression in the other metric. Prefer reducing actual work; do not transfer waste to an unrelated runner. Target browser completion at or below the longest independent non-browser lane on comparable full CI, not an absolute mandatory seconds threshold. Track certification tail separately.
-4. Retire obsolete image pins, dependency entries, cache paths, selectors, workflow branches, docs and references when the corresponding proof has been deliberately retired; retain historical evidence. No parallel canonical lists. Do not restore the retired Mobile Web route or its viewport acceptance gate. No unsupported-client blocking, new macOS client, production auth changes or changes to API/PostgreSQL authority.
+実行方法を変更する場合は、毎回次を行う。
+1. main/candidate source、plan、runner class、runtime digest、lock、fixture、cache条件をpinする。可能なら条件を合わせた成功full runを3件以上比較し、全結果と条件が揃わない次元を記録する。task/phaseごとの計測、wall-clock、critical path、runner総時間、queue、flake/retry率、証拠size、failure動作をPR/run artifactに記録する。
+2. 正本plan/coverageと独立certifierによって必須義務すべてを証明し、不正・欠落・profile違い・別source・古い証拠が拒否されることを示す。`NOT_SELECTED`/`NOT_RUN`/`BLOCKED` はPASSと区別して報告する。benchmarkだけでreleaseを認定しない。
+3. 検出能力を弱めず、他の指標に許容できない悪化を生じさせずにcritical-path時間またはrunner総消費を減らす。実作業の削減を優先し、無駄を無関係なrunnerへ移さない。同等条件のfull CIでbrowser完了を独立non-browser laneの最長時間以下にすることを目標とするが、絶対秒数を必須gateにしない。認定完了までのtailは別に追跡する。
+4. 対応する証明を意図的に廃止した場合は、不要となったimage pin、dependency entry、cache path、selector、workflow分岐、文書、参照を整理し、履歴証拠は維持する。別の正本一覧を作らない。廃止済みMobile Web routeやviewport受入gateを復活させない。非対応clientの遮断、新macOS client、本番auth変更、API/PostgreSQL正本の変更は行わない。
 
-The implementation sequence is governed by the relevant Issues/PRs, not a second work backlog in this document. Design adoption is not implementation completion or measured acceleration.
+実装の順序は関連Issue/PRで管理し、本書に別の作業backlogを設けない。設計の採用は実装完了でも、速度向上を計測したことでもない。
 <<<
 
 [[/SECTION]]

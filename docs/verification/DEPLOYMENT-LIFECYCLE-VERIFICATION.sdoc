@@ -17,11 +17,11 @@ TITLE: 目的・正本・適用範囲
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab147900000003
 STATEMENT: >>>
-**採用済み初回Bootstrap検証の追加契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を参照する。既存DLV-R0〜R8のケースID、oracle、拒否/回復の意味、74ケースとF0〜F7は維持する。CLIの実装手段にかかわらず、別の状態遷移・認定エンジンは追加しない。Cloudflare cf→短寿命Account API Token→OpenTofu、pg Backend Unix Socket/暗号化/lock、既存資源のimport/同一性/共有資源保護、専用VMでのローカルAnsible、GitHub Actions R6引渡し、秘密の無漏えい、State消失からの再構築/不明停止を独立の適格性ゲートとして実証する。旧実装に対する試験の経緯はGit履歴で参照する。
+**初回Bootstrap検証の追加契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を参照する。既存DLV-R0〜R8のケースID、oracle、拒否・回復の意味、ケース、F0〜F7は維持する。CLIの実装手段にかかわらず、別の状態遷移・認定engineを追加しない。Cloudflare cf→短命Account API Token→OpenTofu、pg Backend Unix Socket/暗号化/lock、既存資源のimport/identity/共有資源保護、専用VMでのローカルAnsible、GitHub Actions R6引渡し、secret漏えい防止、State消失後の再構築・不明状態での停止を独立した適格性gateとして実証する。旧実装に対するtestの経緯はGit履歴で参照する。
 
 **種別: 正本・規範的な検証契約。** 所有領域は配備状態遷移に対する検証義務の全量と証拠境界。対象読者は配備設計者、実装者、検証・CI担当者、運用受入担当者。本書は製品仕様そのものを定義し直さない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] のM/H/D/A/B/F/T状態軸、R0〜R8（R7廃止）、成功段階と経路優先順位が最上位。初回・更新・Backup・復旧の詳細はそれぞれ [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡し] が所有する。本書はそれらの適合性を確認する独立した検証義務の対応表である。
 
-[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が独立性と証明の配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、Ansible、Backup Producer、Auth、systemd/Podman、ローカルBootstrapをXState等へ置換する判断は本書に含めない。新たなDeployment Controller、状態台帳、旧Cutover経路を導入しない。
+[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test設計] が独立性と証拠配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、Ansible、Backup Producer、Auth、systemd/Podman、ローカルBootstrapをXState等へ置き換える判断は本書に含めない。新しいDeployment Controller、状態台帳、旧Cutover経路を導入しない。
 
 **設計の採用と実行証拠による認定は別である。** 本書は規範として採用された検証義務を定める。実装対応とCI・実VMの認定は対象sourceに結び付いた証拠で判断する。App/Authの独立した証明は、同等以上の証拠を得るまで削除・省略しない。
 <<<
@@ -51,7 +51,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d1e6a4b8c2f59e0730ab147900000006
 UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-observation
-TITLE: 状態観測・経路選択・Admission
+TITLE: 状態の観測・経路選択・受付
 
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab147900000007
@@ -105,7 +105,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d1e6a4b8c2f59e0730ab14790000000a
 UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-owner
-TITLE: R5 初回Owner登録・Activation準備
+TITLE: R5 初回Owner登録・有効化準備
 
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab14790000000b
@@ -128,7 +128,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d1e6a4b8c2f59e0730ab14790000000c
 UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-activation
-TITLE: R6 初回Activation・既存DB採用
+TITLE: R6 初回有効化・既存DBの採用
 
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab14790000000d
@@ -153,7 +153,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d1e6a4b8c2f59e0730ab14790000000e
 UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-update
-TITLE: R8 更新・保全・Rollback
+TITLE: R8 更新・保全・切り戻し
 
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab14790000000f
@@ -211,7 +211,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d1e6a4b8c2f59e0730ab147900000012
 UID: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION-invariants
-TITLE: 全遷移に共通する不変条件・最終受入
+TITLE: 全遷移に共通する不変条件と最終受入
 
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab147900000013

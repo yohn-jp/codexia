@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 9a327e186b018916040e12879783a98c
-TITLE: Verification
+TITLE: 検証手順
 UID: DOC-VERIFICATION-VERIFICATION-REFERENCE
 OPTIONS:
   ENABLE_MID: True
@@ -12,17 +12,17 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 8e1e380352c73983549b2f732633f554
 STATEMENT: >>>
-For isolated Codex Cloud tasks, use the [LINK: DOC-VERIFICATION-CLOUD-DEVELOPMENT, Cloud development procedure] rather than a separately maintained application/authentication launcher.
+隔離されたCodex Cloud taskでは、アプリケーションや認証のlauncherを別に保守せず、[LINK: DOC-VERIFICATION-CLOUD-DEVELOPMENT, クラウド開発手順]を使う。
 
 [LINK: DOC-VERIFICATION-CI-CD, Pages公開契約]は単一の公開ワークフローと各画面のデータ出典、観測の限界をまとめる。
 [LINK: DOC-DESIGN-DEVELOPMENT-PAGES-UX, Pages統合サイトマップと画面UX設計]は画面の設計正本を定義する。
 統合ポータルの受入証拠は、対象SHAのRepository Audit Pagesの結果と生成物を参照する。
 
-[LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] specifies static SVG generation and actual browser acceptance for the canonical architecture and UI/deployment transitions.
+[LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas]は、正本にあるアーキテクチャやUI・配備の状態遷移について、静的SVGの生成と実ブラウザーでの受入を定める。
 
-Verification demonstrates conformance to the [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, canonical design], [LINK: DOC-DESIGN-USER-SCREEN-FLOW, user/owner navigation], [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, owner security], [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, initial deployment], and [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, updates]; a passing unit or browser suite does not establish live-VM or independent recovery acceptance.
+検証では、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, 正本となるシステム設計]、[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者・ownerの画面遷移]、[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, ownerのセキュリティ]、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新]への適合を確認する。unitまたはbrowser suiteが成功しても、稼働VMや独立復旧の受入を証明したことにはならない。
 
-Run from the repository root with Node.js and pnpm versions satisfying `package.json`.
+`package.json` が指定する範囲を満たすNode.jsとpnpmを使い、repository rootから実行する。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -34,15 +34,15 @@ pnpm build
 pnpm audit:core
 ```
 
-`pnpm test` runs workspace suites and root script tests. `pnpm typecheck:tests` builds prerequisites for all test-source scopes. To check one scope, run `pnpm typecheck:tests modules`, `pnpm typecheck:tests packages`, or `pnpm typecheck:tests app-e2e`. `typecheck:safety` applies stricter scoped compiler checks. Core dependency auditing requires a Core build; use `CODEXIA_PROFILE=core pnpm build` if a Full build replaced the outputs.
+`pnpm test` はworkspace suiteとroot script testを実行する。`pnpm typecheck:tests` はすべてのtest source scopeに必要な前提をbuildする。範囲を一つだけ確認する場合は、`pnpm typecheck:tests modules`、`pnpm typecheck:tests packages`、`pnpm typecheck:tests app-e2e` のいずれかを実行する。`typecheck:safety` は、scopeを絞ったより厳しいcompiler検査を適用する。Core依存関係の監査にはCoreのbuildが必要である。Full buildで出力が置き換わった場合は `CODEXIA_PROFILE=core pnpm build` を実行する。
 
-For feedback before pushing, run `pnpm test:unit:changed` from the repository root after installing dependencies. It compares the working tree, including untracked non-ignored files, with the merge base of HEAD and your local `origin/main` ref. Refresh that ref with `git fetch origin main` when needed. Use `pnpm test:unit:changed --list` to preview the selection, or pass a different base, e.g. `pnpm test:unit:changed HEAD` for uncommitted edits. The command uses the PR impact rules, prepares the selected unit suites' workspace dependencies once, and runs those suites. Unknown paths select all unit suites. Database-backed suites require their normal disposable databases. CI owns the broader verification and certification.
+push前に確認する場合は、依存関係を導入した上でrepository rootから `pnpm test:unit:changed` を実行する。このcommandは未追跡かつignore対象外のfileを含むworking treeを、HEADとローカル `origin/main` refのmerge baseと比較する。必要に応じて `git fetch origin main` でrefを更新する。選択範囲を事前に見る場合は `pnpm test:unit:changed --list` を使う。未commitの変更を確認するなど、別のbaseを指定する場合は `pnpm test:unit:changed HEAD` のように実行する。このcommandはPRのimpact ruleを使い、選択されたunit suiteのworkspace依存を一度だけ準備してから実行する。未知のpathがあれば、全unit suiteを選択する。databaseを使うsuiteには通常の使い捨てdatabaseが必要である。広範な検証と認定はCIが担う。
 
-The PostgreSQL persistence suite is part of `pnpm test` and requires a disposable PostgreSQL 17 database in `CODEXIA_TEST_DATABASE_URL`. It initializes the declarative schema with the pinned pgschema and exercises persistence transactions; it does not clean the database after the run. The fresh-schema regression creates and removes a separate random disposable database, so use a disposable PostgreSQL server with a test role allowed to create databases. For example, start a disposable local server, then run `CODEXIA_TEST_DATABASE_URL=postgres://codexia:codexia@127.0.0.1:55440/codexia_test pnpm test`. The verification workflow supplies its own PostgreSQL service.
+PostgreSQL persistence suiteは `pnpm test` に含まれ、`CODEXIA_TEST_DATABASE_URL` で指定する使い捨てPostgreSQL 17 databaseを必要とする。固定されたpgschemaで宣言的schemaを初期化し、永続化transactionを検査する。実行後にdatabaseを削除しない。fresh-schema回帰検査は別のランダムな使い捨てdatabaseを作成・削除する。そのため、database作成権限を持つtest roleを使い、使い捨てPostgreSQL serverで実行する。たとえばローカルの使い捨てserverを起動してから、`CODEXIA_TEST_DATABASE_URL=postgres://codexia:codexia@127.0.0.1:55440/codexia_test pnpm test` を実行する。verification workflowは専用のPostgreSQL serviceを用意する。
 
-For an application database, converge the schema with `CODEXIA_DATABASE_URL='postgres://user:password@host:5432/database' pnpm --filter @codexia/persistence-postgres migrate`. The command plans each declarative schema with native pgschema in a disposable database, applies only plans whose steps are additive `create` steps, and records the release binding as a convergence receipt only after every schema converged and a replan is empty. An interrupted initialization has no receipt and is unconverged; the same release resumes it only while no application data exists. Changing an installed database is a separate approved maintenance path: `node packages/persistence-postgres/dist/schema.js --plan` prints the reviewable plan and its digest without changing anything, and `--converge-approved <file>` applies exactly that approved plan (a changed, grown or mismatched plan is refused and needs a new approval). API startup verifies that the database release binding exactly matches the packaged declarative schema sources, even when startup initialization is disabled. A missing, altered, newer or unfinished binding prevents startup. With `CODEXIA_DATABASE_MIGRATE_ON_START=0` (or unset), this verification is read-only and does not initialize or change the database.
+アプリケーションdatabaseのschemaを収束させるには、`CODEXIA_DATABASE_URL='postgres://user:password@host:5432/database' pnpm --filter @codexia/persistence-postgres migrate` を実行する。このcommandは使い捨てdatabase上で各宣言的schemaのplanをnative pgschemaで作成し、`create` の追加だけを含むplanに限って適用する。すべてのschemaが収束し、再planが空になった後にのみrelease bindingを収束receiptとして記録する。初期化が中断されるとreceiptがなく未収束となる。同じreleaseによる再開は、アプリケーションデータが存在しない場合に限る。導入済みdatabaseの変更には、別の承認済み保守経路を使う。`node packages/persistence-postgres/dist/schema.js --plan` は変更を加えず、レビュー可能なplanとdigestを表示する。`--converge-approved <file>` は承認されたplanをそのまま適用する。planに変更・追加がある場合や一致しない場合は拒否し、改めて承認を求める。API起動時は、起動時の初期化を無効にしていても、databaseのrelease bindingとpackageに含まれる宣言的schema sourceが完全に一致することを検証する。bindingが欠けている、改変されている、新しい版を示している、または未完了の場合は起動を拒否する。`CODEXIA_DATABASE_MIGRATE_ON_START=0`（または未設定）の場合、この検証はread-onlyであり、databaseを初期化・変更しない。
 
-The packaged schema identity is the SHA-256 of the UTF-8 JSON array of `[filename, sha256]` pairs sorted by filename, prefixed by `sha256:`, over the declarative sources in `packages/persistence-postgres/schema`. The pgschema release is pinned in `schema/toolchain.json` with a SHA-256 per platform and is installed by `scripts/install-pgschema.mjs` during the package build. To obtain the identity without a database, verify the stored binding, or prove that the physical schema equals the sources:
+packageのschema identityは、`packages/persistence-postgres/schema` の宣言的sourceに対応する。identityの計算とpgschemaの配布物・checksumは、それぞれ既存のsource実装と `schema/toolchain.json` が所有する。package buildでは `scripts/install-pgschema.mjs` が固定されたpgschemaを導入する。databaseを使わずidentityを取得する、保存済みbindingを検証する、または物理schemaとsourceの一致を確認するには、次を実行する。
 
 ```sh
 pnpm --filter @codexia/persistence-postgres build
@@ -51,18 +51,18 @@ CODEXIA_DATABASE_URL='<database-url>' node packages/persistence-postgres/dist/sc
 CODEXIA_DATABASE_URL='<administrator-database-url>' node packages/persistence-postgres/dist/schema.js --assert-converged
 ```
 
-The second command prints the fingerprint only when the stored release binding exactly matches the packaged sources. The third command, run with the administrator role, additionally requires a zero pgschema plan difference for every schema and no invalid index, so a matching binding alone is never taken as proof of physical equality. A mismatch or unavailable database is a nonzero exit, not permission to change the schema.
+2番目のcommandは、保存済みrelease bindingがpackageのsourceと完全に一致する場合に限りfingerprintを表示する。3番目は管理者roleで実行し、すべてのschemaでpgschema planの差分がなく、無効なindexもないことを追加で要求する。bindingが一致しただけで物理schemaも一致すると判断してはならない。不一致やdatabaseに接続できない場合は非ゼロで終了する。これはschemaを変更する許可ではない。
 <<<
 
 [[SECTION]]
 MID: 8a1d8baa988790b72b47a1e232d3aeb3
 UID: DOC-VERIFICATION-VERIFICATION-REFERENCE-browser-checks
-TITLE: Browser checks
+TITLE: ブラウザー検証
 
 [TEXT]
 MID: 34acadf2f231815a5f38cdf21b19b973
 STATEMENT: >>>
-Install Chromium and run acceptance against each profile, as required by [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution]. The duplicate WebKit project is retired:
+[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計] に従い、Chromiumを導入して各profileの受入検証を実行する。重複していたWebKit projectは廃止済みである。
 
 ```sh
 pnpm exec playwright install chromium
@@ -72,9 +72,9 @@ CODEXIA_PROFILE=core pnpm test:e2e
 CODEXIA_PROFILE=full pnpm test:e2e
 ```
 
-On a verification host (not necessarily a supported product OS), `CODEXIA_E2E_CHROMIUM` selects a system Chromium executable. The Playwright configuration and test sources define browser/display requirements and conditional cases. A skipped case is not a passed check. Physical-device keyboards, OS IME and native gestures require Windows/iPhone device testing beyond Linux Chromium and synthetic composition events.
+検証hostは製品対応OSである必要はない。`CODEXIA_E2E_CHROMIUM` でシステムのChromium executableを指定できる。browserと画面の要件、および条件付きcaseはPlaywright設定とtest sourceが定める。skipしたcaseを成功として扱わない。端末keyboard、OSのIME、native gestureには、Linux Chromiumや合成composition eventを超えるWindows/iPhone実機での検証が必要である。
 
-Browser acceptance covers editing, conflicts, recovery, shell switching, module contributions, workspace layouts, terminology and job review. Tests use generated repositories and isolated browser state. Do not point fixture-driven tests at author work.
+browser受入では、編集、競合、復旧、shell切替、moduleの寄与、workspace layout、用語表示、job reviewを検証する。testは生成したrepositoryと隔離browser stateを使う。fixtureを使うtestを作者の作品データへ接続してはならない。
 <<<
 
 [[/SECTION]]
@@ -82,14 +82,14 @@ Browser acceptance covers editing, conflicts, recovery, shell switching, module 
 [[SECTION]]
 MID: 22cf4e4e5295bcdabc6f1c7173a33ebd
 UID: DOC-VERIFICATION-VERIFICATION-REFERENCE-oci-and-integration-checks
-TITLE: OCI and integration checks
+TITLE: OCIと統合検証
 
 [TEXT]
 MID: b2505666bbac35fa94703e9495821b54
 STATEMENT: >>>
-[LINK: DOC-VERIFICATION-OCI, OCI verification] checks packaging and startup for the Core and Full profiles. [LINK: DOC-VERIFICATION-INTEGRATION, Integration verification] describes MCP, import, actual model execution and PostgreSQL restore/container replacement.
+[LINK: DOC-VERIFICATION-OCI, OCI検証] はCoreとFull profileのpackage化および起動を確認する。[LINK: DOC-VERIFICATION-INTEGRATION, 統合検証] はMCP、import、実際のmodel実行、PostgreSQL復元とcontainer置換を定める。
 
-`pnpm verify` runs frozen installation, production/test-source/safety type checks, tests, Core and Full builds, Core auditing, browser and OCI checks, MCP and Diagnostics persistence acceptance. It requires the configured browsers, OCI engine and tokenizer artifacts. Separate CPU model lifecycle and PostgreSQL restore/container recovery checks require their own inputs and commands. Historical Git publish and real-provider streaming tests remain in repository history.
+`pnpm verify` はfrozen install、production/test-source/safetyの型検査、test、CoreとFullのbuild、Core監査、browserとOCIの検査、MCPおよびDiagnosticsの永続化受入を実行する。設定済みのbrowser、OCI engine、tokenizer artifactが必要である。CPU modelのライフサイクルとPostgreSQL復元・container復旧の検査には、それぞれ専用の入力とcommandを使う。
 <<<
 
 [[/SECTION]]
@@ -97,14 +97,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 052b8e635840ad976cced5e8d810f3cf
 UID: DOC-VERIFICATION-VERIFICATION-REFERENCE-repository-ci-and-release
-TITLE: Repository CI and release
+TITLE: リポジトリCIとリリース
 
 [TEXT]
 MID: d3a4a37c9495b610f97b57bbddba9eb3
 STATEMENT: >>>
-[LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] is the execution, evidence and certification contract. [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, Test architecture] defines the proof placement and model-based/representative E2E strategy. [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution] defines the browser optimization target and transition gates. The executable inventory is maintained in [ci-contract.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/contract.mjs).
+[LINK: DOC-VERIFICATION-CI-CD, CI/CD設計] は実行、証拠、認定の契約を定める。[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] は証明の配置とmodel-based/代表的なE2E戦略を定める。[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計] はbrowser最適化の目標と移行gateを定める。実行可能なtask一覧は [ci-contract.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/contract.mjs) が所有する。
 
-Local verification and CI are separate results. Record exact commands, source identity, exits and skipped or blocked cases in PR checks and machine artifacts. Verification does not publish or deploy. See [LINK: DOC-VERIFICATION-OCI-RELEASE, OCI releases] and [LINK: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE, Deployment] for delivery and operational checks.
+ローカル検証とCIは別の結果として扱う。正確なcommand、source identity、終了結果、skipまたはblockされたcaseは、PR checkと機械可読artifactに記録する。検証によって公開や配備を行わない。配布と運用の検査は [LINK: DOC-VERIFICATION-OCI-RELEASE, OCIリリース] と [LINK: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE, 配備] を参照する。
 <<<
 
 [[/SECTION]]
