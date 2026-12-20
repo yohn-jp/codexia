@@ -9,7 +9,7 @@ import { guard } from '../../infrastructure/opentofu/plan-guard.mjs';
 const absolute = value => typeof value === 'string' && path.isAbsolute(value) && !/[\n\0]/u.test(value);
 
 /** Owner-only State credentials created by Ansible (`state-backend.yml`); checked before any tofu start. */
-export function assertStateCredentials(serviceHome) {
+export function assertStateCredentials(serviceHome, { allowMissingFiles = false } = {}) {
   assert.ok(absolute(serviceHome), 'Invalid service home');
   const directory = path.join(serviceHome, '.config/codexia-opentofu');
   const parent = fs.lstatSync(directory, { throwIfNoEntry: false });
@@ -18,14 +18,19 @@ export function assertStateCredentials(serviceHome) {
     'State credential directory is missing or not owner-only',
   );
   const files = { pgpassFile: path.join(directory, 'state.pgpass'), passphraseFile: path.join(directory, 'state.passphrase') };
+  let complete = true;
   for (const file of Object.values(files)) {
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat && allowMissingFiles) {
+      complete = false;
+      continue;
+    }
     assert.ok(
       stat?.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600 && stat.size > 0,
       'State credential file is missing or not an owner-only regular file',
     );
   }
-  return files;
+  return complete ? files : null;
 }
 
 /**

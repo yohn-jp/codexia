@@ -116,6 +116,25 @@ const observer = (api, variables = {}, extra = {}) =>
   });
 const target = { accountId: ACCOUNT, zoneId: ZONE };
 
+test('既存 Tunnel の takeover は接続ゼロ、または自VMの単独接続だけを受け入れる', async () => {
+  const local = '00000000-0000-4000-8000-000000000001';
+  const other = '00000000-0000-4000-8000-000000000002';
+  let clients = [];
+  const api = observer({
+    fetch: async input => {
+      assert.ok(String(input).endsWith(`/accounts/${ACCOUNT}/cfd_tunnel/${TUNNEL}/connections`));
+      return json(200, envelope(clients));
+    },
+  });
+  await api.assertTunnelConnectors(ACCOUNT, TUNNEL);
+  await assert.rejects(api.assertTunnelConnectors(ACCOUNT, TUNNEL, local));
+  clients = [{ id: local, conns: [{ is_pending_reconnect: false }] }];
+  await api.assertTunnelConnectors(ACCOUNT, TUNNEL, local);
+  await assert.rejects(api.assertTunnelConnectors(ACCOUNT, TUNNEL));
+  clients.push({ id: other, conns: [{ is_pending_reconnect: false }] });
+  await assert.rejects(api.assertTunnelConnectors(ACCOUNT, TUNNEL, local));
+});
+
 describe('observation of a complete, correctly owned world', () => {
   test('every contracted resource is existing with its real identifier, nothing is absent, and no address is reported twice', async () => {
     const data = world();
