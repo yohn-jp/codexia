@@ -510,7 +510,9 @@ export async function buildDeps(
       }
       const selectable = requestedPolicy ? candidates.filter(policy => policy.id === requestedPolicy) : candidates;
       const short = sha256 => String(sha256 ?? '').slice(0, 12) || '不明';
-      const candidate = nonInteractive
+      // An explicit --author-policy-id that names exactly one observed candidate is the operator's own selection: asking again on every
+      // run adds no decision (the policy is still re-verified and shown in the approval that precedes any change).
+      const candidate = nonInteractive || (requestedPolicy && selectable.length === 1)
         ? selectable[0]
         : await ui2.select({
             id: 'cloudflare-identity',
@@ -778,6 +780,11 @@ export async function buildDeps(
     const outputs = await readStateOutputs(['service_token_credentials']);
     const probe = outputs.service_token_credentials?.probe;
     state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
+    // A rotated token keeps its secret version in the State. Later runs must carry the same value in the configuration: omitting it
+    // plans a change back to "no version", which Cloudflare rejects (a version may never decrease).
+    if (probe?.client_secret && Number.isInteger(probe.client_secret_version) && probe.client_secret_version > 0) {
+      state.probeSecretVersion = probe.client_secret_version;
+    }
     // An imported Service Token never restores its secret. Only with the explicit per-token rotation grant is a new secret version
     // requested (one value per run, so the import, the saved Plan and the apply agree); without the grant the guard stops the run.
     if (probe?.client_id && !probe.client_secret && (values['allow-rotate'] ?? []).includes(PROBE_TOKEN_ADDRESS)) {
