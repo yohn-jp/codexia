@@ -17,7 +17,7 @@ url=https://raw.githubusercontent.com/yohn-jp/codexia/main/deploy/apt/codexia.so
 if command -v curl >/dev/null; then
   curl --proto '=https' --proto-redir '=https' -fsSL "$url" -o "$sources"
 else
-  wget --https-only -qO "$sources" "$url"
+  wget --https-only --max-redirect=0 -qO "$sources" "$url"
 fi
 sudo install -m 0644 -- "$sources" /etc/apt/sources.list.d/codexia.sources
 sudo apt-get -o APT::Update::Error-Mode=any update
