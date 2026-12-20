@@ -116,4 +116,6 @@ resource "cloudflare_zero_trust_access_service_token" "purpose" {
   account_id = var.account_id
   name       = "codexia-${var.repository_id}-${replace(each.key, "_", "-")}"
   tags       = { (local.service_token_scope_key) = local.service_token_tags[each.key] }
+  # 版を変えたときだけ、プロバイダーが新しい client_secret を返す（承認された rotation）。未指定なら現在の版を保つ。
+  client_secret_version = lookup(var.service_token_secret_versions, each.key, null)
 }

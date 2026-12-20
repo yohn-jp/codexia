@@ -167,6 +167,7 @@ const connectorPin = () => {
   };
 };
 const PROBE_PURPOSES = ['probe'];
+const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
 const PROTOCOL_POLICY = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
 const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
@@ -607,6 +608,7 @@ export async function buildDeps(
     // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
     public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested),
     worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
+    ...(state.probeSecretVersion ? { service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }) } : {}),
   });
   const observerFor = token =>
     seam.createCloudflareObserver({
@@ -765,6 +767,11 @@ export async function buildDeps(
     const outputs = await readStateOutputs(['service_token_credentials']);
     const probe = outputs.service_token_credentials?.probe;
     state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
+    // An imported Service Token never restores its secret. Only with the explicit per-token rotation grant is a new secret version
+    // requested (one value per run, so the import, the saved Plan and the apply agree); without the grant the guard stops the run.
+    if (probe?.client_id && !probe.client_secret && (values['allow-rotate'] ?? []).includes(PROBE_TOKEN_ADDRESS)) {
+      state.probeSecretVersion ??= Math.floor(clock().getTime() / 1000);
+    }
     return state.probe;
   };
 
