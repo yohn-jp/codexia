@@ -253,6 +253,8 @@ ownerConsoleTest(
       await expect(sessions.getByRole('listitem')).toHaveCount(1);
       await expect(current).toBeVisible();
 
+      // A verified owner can still manage existing consent when public sign-in discovery is unavailable.
+      await page.route(`${origin}/api/auth/codexia/auth-methods`, route => route.fulfill({ status: 503 }));
       await page.getByRole('link', { name: '連携ID', exact: true }).click();
       await expect(page.getByRole('heading', { name: '外部IDプロバイダー', exact: true })).toBeVisible();
       await expect(page.getByText('運用者による設定があります。所有者との連携はこの画面では未確認です。', { exact: true })).toBeVisible();
