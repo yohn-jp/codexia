@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parsePreviewArgs, parsePublishedPort } from './preview.mjs';
+import { invocation, parsePreviewArgs, parsePublishedPort } from './preview.mjs';
 import { checkedSnapshotUrl } from './scan.mjs';
 
 test('UI preview defaults to isolated core UI with Desktop browser snapshots', () => {
@@ -50,4 +50,16 @@ test('scan accepts only local snapshot server origin', () => {
   ]) {
     assert.throws(() => checkedSnapshotUrl(url));
   }
+});
+
+test('pnpm runs through its JavaScript entry so no shell is needed', () => {
+  assert.deepEqual(invocation('pnpm', ['run', 'build'], { npm_execpath: '/pnpm/bin/pnpm.cjs' }), {
+    executable: process.execPath,
+    args: ['/pnpm/bin/pnpm.cjs', 'run', 'build'],
+  });
+  assert.deepEqual(invocation('pnpm', ['run'], { npm_execpath: 'C:\\pnpm\\pnpm.exe' }), {
+    executable: 'C:\\pnpm\\pnpm.exe',
+    args: ['run'],
+  });
+  assert.deepEqual(invocation('docker', ['info'], { npm_execpath: '/pnpm/bin/pnpm.cjs' }), { executable: 'docker', args: ['info'] });
 });

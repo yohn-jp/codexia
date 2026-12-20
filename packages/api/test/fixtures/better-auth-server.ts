@@ -17,7 +17,12 @@ import { pipeline } from 'node:stream';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
-import { createPostgresPersistence, initializeFreshPostgresSchema, inspectPostgresSchema } from '@codexia/persistence-postgres';
+import {
+  createPostgresPersistence,
+  initializeFreshPostgresSchema,
+  inspectPostgresSchema,
+  type SchemaRoleOptions,
+} from '@codexia/persistence-postgres';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../../src/better-auth.js';
@@ -41,7 +46,15 @@ export interface BetterAuthFixtureOptions {
   readonly observeApiServer?: (server: Server) => void;
   readonly eventStreamClock?: EventStreamClock;
   readonly appProfile?: Pick<ApiServerOptions, 'profile' | 'runtimeOptions'>;
+  /** Run schema initialization in this disposable PostgreSQL container (`pnpm ui:preview`). */
+  readonly pgschemaContainer?: SchemaRoleOptions['pgschemaContainer'];
   readonly registerInBrowser?: (bootstrapOrigin: string) => Promise<BootstrapRegistration>;
+}
+
+/** A fixture handle that the surrounding scenario has already created; absence is a fixture defect. */
+function required<T>(value: T | undefined, name: string): T {
+  if (value === undefined) throw new Error(`Auth fixture ${name} is not available`);
+  return value;
 }
 
 export interface BootstrapRegistration {
@@ -236,7 +249,7 @@ function cookieJar() {
   return {
     remember(response: Response) {
       for (const line of response.headers.getSetCookie()) {
-        const pair = line.split(';', 1)[0]!;
+        const pair = line.split(';', 1)[0] ?? '';
         const index = pair.indexOf('=');
         if (index > 0) values.set(pair.slice(0, index), pair.slice(index + 1));
       }
@@ -306,37 +319,40 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
   let domainStore: CoreStore | undefined;
   try {
     process.env.NODE_ENV = 'test';
-    tlsDirectory = await mkdtemp(join(tmpdir(), 'codexia-auth-fixture-tls-'));
-    const certificatePath = join(tlsDirectory, 'certificate.pem');
-    const privateKeyPath = join(tlsDirectory, 'private-key.pem');
-    execFileSync(
-      'openssl',
-      [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-keyout',
-        privateKeyPath,
-        '-out',
-        certificatePath,
-        '-days',
-        '1',
-        '-subj',
-        '/CN=127.0.0.1',
-        '-addext',
-        'subjectAltName=DNS:localhost,DNS:codexia-mcp-fixture.test,IP:127.0.0.1',
-        '-addext',
-        'basicConstraints=critical,CA:TRUE',
-      ],
-      { stdio: 'ignore' },
-    );
-    const certificate = await readFile(certificatePath);
-    const privateKey = await readFile(privateKeyPath);
+    // Only the MCP OAuth fixture serves TLS; the ordinary fixture and `pnpm ui:preview` need no openssl.
+    let tls: { certificate: Buffer; privateKey: Buffer } | undefined;
     if (options.includeMcp) {
+      tlsDirectory = await mkdtemp(join(tmpdir(), 'codexia-auth-fixture-tls-'));
+      const certificatePath = join(tlsDirectory, 'certificate.pem');
+      const privateKeyPath = join(tlsDirectory, 'private-key.pem');
+      execFileSync(
+        'openssl',
+        [
+          'req',
+          '-x509',
+          '-newkey',
+          'rsa:2048',
+          '-nodes',
+          '-keyout',
+          privateKeyPath,
+          '-out',
+          certificatePath,
+          '-days',
+          '1',
+          '-subj',
+          '/CN=127.0.0.1',
+          '-addext',
+          'subjectAltName=DNS:localhost,DNS:codexia-mcp-fixture.test,IP:127.0.0.1',
+          '-addext',
+          'basicConstraints=critical,CA:TRUE',
+        ],
+        { stdio: 'ignore' },
+      );
+      tls = { certificate: await readFile(certificatePath), privateKey: await readFile(privateKeyPath) };
+    }
+    if (tls) {
       const previousFixtureCertificates = getCACertificates('default');
-      setDefaultCACertificates([...previousFixtureCertificates, certificate]);
+      setDefaultCACertificates([...previousFixtureCertificates, tls.certificate]);
       restoreFixtureTls = () => setDefaultCACertificates(previousFixtureCertificates);
       const originalLookup = dns.lookup;
       dns.lookup = ((hostname: string, ...args: unknown[]) => {
@@ -421,15 +437,13 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         response.end();
       }
     };
-    idpServer = options.includeMcp ? createHttpsServer({ cert: certificate, key: privateKey }, idpHandler) : createHttpServer(idpHandler);
+    idpServer = tls ? createHttpsServer({ cert: tls.certificate, key: tls.privateKey }, idpHandler) : createHttpServer(idpHandler);
     const idpPort = options.includeMcp ? await listenHttps(idpServer as HttpsServer) : await listen(idpServer);
     idpIssuer = `${options.includeMcp ? 'https' : 'http'}://127.0.0.1:${idpPort}`;
     let publicPort = 0;
     const proxyHandler = (request: IncomingMessage, response: ServerResponse) =>
       proxyApiRequests(request, response, () => apiBackendPort, options.includeMcp === true);
-    apiProxyServer = options.includeMcp
-      ? createHttpsServer({ cert: certificate, key: privateKey }, proxyHandler)
-      : createHttpServer(proxyHandler);
+    apiProxyServer = tls ? createHttpsServer({ cert: tls.certificate, key: tls.privateKey }, proxyHandler) : createHttpServer(proxyHandler);
     publicPort = options.includeMcp
       ? await listenHttps(apiProxyServer as HttpsServer, options.apiPort ?? 0)
       : await listen(apiProxyServer, options.apiPort ?? 0);
@@ -446,7 +460,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         clonedDatabase &&
         database.pathname === `/${clonedDatabase}` &&
         process.env.CI === 'true' &&
-        Boolean(process.env.CODEXIA_E2E_SHARD) &&
+        process.env.CODEXIA_E2E_SHARD &&
         database.hostname === 'postgres' &&
         /^codexia_ci_[a-f0-9]{32}$/u.test(clonedDatabase)
       ) {
@@ -454,7 +468,10 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           throw new Error('Cloned browser database does not have the converged application schema');
         }
       } else {
-        await initializeFreshPostgresSchema(options.databaseUrl);
+        await initializeFreshPostgresSchema(
+          options.databaseUrl,
+          options.pgschemaContainer ? { pgschemaContainer: options.pgschemaContainer } : {},
+        );
       }
     }
 
@@ -505,7 +522,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         persistence: options.domain?.persistence ?? domainPersistence ?? persistenceForAuthFixture(),
         staticDir: options.staticDirectory ?? process.cwd(),
         hostDatabase,
-        betterAuth: runtime!,
+        betterAuth: required(runtime, 'runtime'),
         ...(options.eventStreamClock ? { eventStreamClock: options.eventStreamClock } : {}),
         ...(options.includeMcp ? { trustProxy: true } : {}),
         oauthOwner: {
@@ -514,7 +531,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           ownerSubject,
           requiredScopes: [CODEXIA_OWNER_SCOPE],
           allowedClientIds: ownerClientIds,
-          introspectAccessToken: runtime!.introspectAccessToken,
+          introspectAccessToken: required(runtime, 'runtime').introspectAccessToken,
           allowInsecureLoopbackForTests: true,
         },
         ...(mcpClientIds.length > 0 && mcpProjectId
@@ -525,8 +542,8 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
                 ownerSubject,
                 allowedClientIds: mcpClientIds,
                 ownerClientIds,
-                projectIdsByClient: { [mcpClientIds[0]!]: [mcpProjectId] },
-                introspectAccessToken: runtime!.introspectAccessToken,
+                projectIdsByClient: { [mcpClientIds[0] ?? '']: [mcpProjectId] },
+                introspectAccessToken: required(runtime, 'runtime').introspectAccessToken,
               },
             }
           : {}),
@@ -607,7 +624,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     await runtime.pool.end();
     runtime = createBetterAuthRuntime(runtimeConfig);
     async function signInFixtureOwner() {
-      const activeRuntime = runtime!;
+      const activeRuntime = required(runtime, 'runtime');
       const signIn = await activeRuntime.auth.api.signInSocial({
         body: { provider: 'workspace-oidc', callbackURL: '/oauth/login', requestSignUp: true },
         asResponse: true,
@@ -625,7 +642,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     }
 
     function fixtureOwnerSession(cookie: ReturnType<typeof cookieJar>) {
-      return runtime!.auth.api.getSession({
+      return required(runtime, 'runtime').auth.api.getSession({
         headers: new Headers({ cookie: cookie.header() }),
         query: { disableCookieCache: true, disableRefresh: true },
       });
@@ -756,7 +773,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     return {
       apiOrigin,
       backendOrigin: () => `http://127.0.0.1:${apiBackendPort}`,
-      ...(options.includeMcp ? { tlsCaCertificate: certificate.toString('utf8') } : {}),
+      ...(tls ? { tlsCaCertificate: tls.certificate.toString('utf8') } : {}),
       issuer,
       audience,
       idpIssuer,
@@ -773,14 +790,14 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         const existingSessionId = fixtureSessionIds.get(cookie);
         const session = existingSessionId
           ? undefined
-          : await runtime!.auth.api.getSession({
+          : await required(runtime, 'runtime').auth.api.getSession({
               headers: new Headers({ cookie }),
               query: { disableCookieCache: true, disableRefresh: true },
             });
         const sessionId = session?.session.id ?? existingSessionId;
         if (!sessionId) throw new Error('Fixture owner session unavailable');
         fixtureSessionIds.set(cookie, sessionId);
-        await (await runtime!.auth.$context).adapter.update({
+        await (await required(runtime, 'runtime').auth.$context).adapter.update({
           model: 'session',
           where: [{ field: 'id', value: sessionId }],
           update: { expiresAt: new Date(expiresAt) },
@@ -790,14 +807,14 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         const existingSessionId = fixtureSessionIds.get(cookie);
         const session = existingSessionId
           ? undefined
-          : await runtime!.auth.api.getSession({
+          : await required(runtime, 'runtime').auth.api.getSession({
               headers: new Headers({ cookie }),
               query: { disableCookieCache: true, disableRefresh: true },
             });
         const sessionId = session?.session.id ?? existingSessionId;
         if (!sessionId) throw new Error('Fixture owner session unavailable');
         fixtureSessionIds.set(cookie, sessionId);
-        const updated = await (await runtime!.auth.$context).adapter.update({
+        const updated = await (await required(runtime, 'runtime').auth.$context).adapter.update({
           model: 'oauthAccessToken',
           where: [{ field: 'sessionId', value: sessionId }],
           update: { expiresAt: new Date(expiresAt) },
@@ -807,7 +824,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       async expireOwnerFreshProof() {
         const active = await fixtureOwnerSession(productionCookie);
         if (!active) throw new Error('Fixture owner session unavailable');
-        await (await runtime!.auth.$context).adapter.update({
+        await (await required(runtime, 'runtime').auth.$context).adapter.update({
           model: 'session',
           where: [{ field: 'id', value: active.session.id }],
           update: { createdAt: new Date(Date.now() - 10 * 60 * 1000) },
@@ -825,7 +842,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       async ageOwnerSession() {
         const current = await fixtureOwnerSession(productionCookie);
         if (!current) throw new Error('Fixture owner session is unavailable');
-        await (await runtime!.auth.$context).internalAdapter.updateSession(current.session.token, {
+        await (await required(runtime, 'runtime').auth.$context).internalAdapter.updateSession(current.session.token, {
           createdAt: new Date(Date.now() - 6 * 60_000),
         });
       },
@@ -864,7 +881,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           domainPersistence = createPostgresPersistence(options.databaseUrl);
           domainStore = new CoreStore({ persistence: domainPersistence });
         }
-        await runtime!.pool.end();
+        await required(runtime, 'runtime').pool.end();
         runtime = createBetterAuthRuntime(runtimeConfig);
         await runtime.assertRegisteredClients();
         apiServer = makeApi();
@@ -874,15 +891,17 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         try {
           // Shut off the external fixture ingress before draining the real
           // API. Keep its normal shutdown path and database cleanup intact.
-          if (apiProxyServer) await observeFixtureClose('proxy', () => closeFixtureProxy(apiProxyServer!));
-          if (apiServer) await observeFixtureClose('api', () => close(apiServer!));
-          if (bootstrapServer) await observeFixtureClose('bootstrap', () => close(bootstrapServer!));
-          if (idpServer) await observeFixtureClose('idp', () => close(idpServer!));
-          if (runtime) await observeFixtureClose('auth-pool', () => runtime!.pool.end());
-          if (domainPersistence) await observeFixtureClose('domain-persistence', () => domainPersistence!.close());
-          if (hostDatabase) await observeFixtureClose('host-database', () => hostDatabase!.end());
-          if (bootstrapPool) await observeFixtureClose('bootstrap-pool', () => bootstrapPool!.end());
-          if (tlsDirectory) await observeFixtureClose('tls-directory', () => rm(tlsDirectory!, { recursive: true, force: true }));
+          if (apiProxyServer) await observeFixtureClose('proxy', () => closeFixtureProxy(required(apiProxyServer, 'apiProxyServer')));
+          if (apiServer) await observeFixtureClose('api', () => close(required(apiServer, 'apiServer')));
+          if (bootstrapServer) await observeFixtureClose('bootstrap', () => close(required(bootstrapServer, 'bootstrapServer')));
+          if (idpServer) await observeFixtureClose('idp', () => close(required(idpServer, 'idpServer')));
+          if (runtime) await observeFixtureClose('auth-pool', () => required(runtime, 'runtime').pool.end());
+          if (domainPersistence)
+            await observeFixtureClose('domain-persistence', () => required(domainPersistence, 'domainPersistence').close());
+          if (hostDatabase) await observeFixtureClose('host-database', () => required(hostDatabase, 'hostDatabase').end());
+          if (bootstrapPool) await observeFixtureClose('bootstrap-pool', () => required(bootstrapPool, 'bootstrapPool').end());
+          if (tlsDirectory)
+            await observeFixtureClose('tls-directory', () => rm(required(tlsDirectory, 'tlsDirectory'), { recursive: true, force: true }));
         } finally {
           restoreFixtureDns?.();
           restoreFixtureTls?.();

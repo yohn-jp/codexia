@@ -5,10 +5,15 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const toolchain = JSON.parse(await readFile(path.join(root, 'schema/toolchain.json'), 'utf8'));
-const asset = toolchain.assets[`${process.platform}-${process.arch}`];
+// `--container` installs the Linux binary that `pnpm ui:preview` runs inside its PostgreSQL container on any OS.
+// pgschema has no Windows build, so a native Windows install has nothing to do.
+const container = process.argv.includes('--container');
+const platform = container ? 'linux' : process.platform;
+if (platform === 'win32') process.exit(0);
+const asset = toolchain.assets[`${platform}-${process.arch}`];
 if (!asset) throw new Error('pgschema requires a supported Linux/macOS build host');
 const dir = path.join(root, 'bin');
-const binary = path.join(dir, 'pgschema');
+const binary = path.join(dir, container ? 'pgschema-linux' : 'pgschema');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 await mkdir(dir, { recursive: true });
 const installed = await readFile(binary).catch(error => {

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const artifactDir = path.join(root, 'artifacts', 'ui-preview');
+const postgresImage = 'postgres:17';
 const requirePostgres = createRequire(new URL('../../../packages/persistence-postgres/package.json', import.meta.url));
 
 export function parsePreviewArgs(argv) {
@@ -42,8 +43,15 @@ export function parsePublishedPort(output) {
   return port;
 }
 
-function invocation(command, args) {
-  return { executable: command, args, shell: command === 'pnpm' && process.platform === 'win32' };
+// pnpm is a .cmd shim on Windows, which Node cannot spawn without a shell. Run the entry `pnpm run` exports (a JavaScript file
+// with this Node, or the pnpm executable itself) so no argument is shell-concatenated.
+export function invocation(command, args, environment = process.env) {
+  const entry = environment.npm_execpath;
+  if (command === 'pnpm' && entry) {
+    if (/\.[cm]?js$/u.test(entry)) return { executable: process.execPath, args: [entry, ...args] };
+    if (/\.exe$/iu.test(entry)) return { executable: entry, args };
+  }
+  return { executable: command, args };
 }
 
 async function run(command, args, { env = process.env, inherit = false } = {}) {
@@ -54,7 +62,6 @@ async function run(command, args, { env = process.env, inherit = false } = {}) {
     const child = spawn(inv.executable, inv.args, {
       cwd: root,
       env,
-      shell: inv.shell,
       stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -317,6 +324,7 @@ async function main() {
     await new Promise(resolve => probe.close(resolve));
     if (!options.skipBuild) await build(options.profile);
     await verifyBuild(options.profile);
+    await run(process.execPath, ['packages/persistence-postgres/scripts/install-pgschema.mjs', '--container'], { inherit: true });
     console.log(`Starting disposable PostgreSQL 17 with ${engine}`);
     await run(engine, [
       'run',
@@ -334,7 +342,7 @@ async function main() {
       `POSTGRES_DB=${databaseName}`,
       '-p',
       '127.0.0.1::5432',
-      'postgres:17',
+      postgresImage,
     ]);
     containerStarted = true;
     const databasePort = parsePublishedPort(await run(engine, ['port', container, '5432/tcp']));
@@ -343,7 +351,13 @@ async function main() {
     process.env.CODEXIA_AUTH_TEST_DISPOSABLE = '1';
     const { tsImport } = await import('tsx/esm/api');
     const { startAuthorBrowserFixture, signInAuthorBrowser } = await tsImport('../../../tests/e2e/author-oauth-server.ts', import.meta.url);
-    fixture = await startAuthorBrowserFixture({ databaseUrl: connectionString, profile: options.profile, apiPort: options.port });
+    fixture = await startAuthorBrowserFixture({
+      databaseUrl: connectionString,
+      profile: options.profile,
+      apiPort: options.port,
+      // The pinned Linux pgschema runs inside this disposable PostgreSQL container on every OS (it has no Windows build).
+      pgschemaContainer: { engine, database: container },
+    });
     const baseURL = fixture.apiOrigin;
     await checkPreviewReady(baseURL);
     const writing = await seedPreviewProject(fixture);

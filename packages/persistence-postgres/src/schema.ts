@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { escapeIdentifier, Pool, type PoolClient, type PoolConfig } from 'pg';
+import { containerDatabaseEndpoint, type PgschemaContainer, runPgschemaInContainer } from './pgschema-container.js';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
 
 export { packagedSchemaFingerprint } from './schema-source.js';
@@ -58,6 +59,8 @@ END $$;`;
 
 export interface SchemaRoleOptions {
   readonly ownerRole?: string;
+  /** Run pgschema inside this caller-owned disposable PostgreSQL container instead of the native binary. */
+  readonly pgschemaContainer?: PgschemaContainer;
   /** When set, its privileges are reconciled before the convergence receipt is written. */
   readonly applicationRole?: string;
 }
@@ -83,6 +86,7 @@ interface Planner {
   readonly scratch: string;
   readonly directory: string;
   readonly owner?: string;
+  readonly container?: PgschemaContainer;
 }
 
 interface SchemaStepPlan {
@@ -246,11 +250,13 @@ async function pgschemaCommand(
   const connection = planner.client as PoolClient & { host: string; port: number; user: string; password?: string; ssl?: unknown };
   if (!connection.host || !connection.user || !Number.isInteger(connection.port)) throw new Error('Invalid planner connection');
   if (connection.ssl) throw new Error('pgschema requires the protected local non-TLS database connection');
+  const { container } = planner;
+  const { host, port } = container ? containerDatabaseEndpoint : connection;
   const endpoint = [
     '--host',
-    connection.host,
+    host,
     '--port',
-    String(connection.port),
+    String(port),
     '--user',
     connection.user,
     '--db',
@@ -261,9 +267,9 @@ async function pgschemaCommand(
   ];
   const scratch = [
     '--plan-host',
-    connection.host,
+    host,
     '--plan-port',
-    String(connection.port),
+    String(port),
     '--plan-user',
     connection.user,
     '--plan-db',
@@ -271,20 +277,10 @@ async function pgschemaCommand(
     '--plan-sslmode',
     'disable',
   ];
-  const args =
+  const args = ({ sqlFile, planPath }: { sqlFile: string; planPath: string }) =>
     command === 'plan'
-      ? [
-          'plan',
-          ...endpoint,
-          ...scratch,
-          '--schema',
-          schema,
-          '--file',
-          path.join(planner.directory, `${schema}.sql`),
-          '--output-json',
-          plan,
-        ]
-      : ['apply', ...endpoint, '--schema', schema, '--plan', plan, '--auto-approve', '--lock-timeout', '30s'];
+      ? ['plan', ...endpoint, ...scratch, '--schema', schema, '--file', sqlFile, '--output-json', planPath]
+      : ['apply', ...endpoint, '--schema', schema, '--plan', planPath, '--auto-approve', '--lock-timeout', '30s'];
   const env = {
     ...process.env,
     PGPASSWORD: connection.password ?? '',
@@ -293,7 +289,16 @@ async function pgschemaCommand(
   };
   const commandStarted = performance.now();
   try {
-    await run(pgschema, args, { cwd: planner.directory, env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
+    if (container) {
+      await runPgschemaInContainer(
+        container,
+        { directory: planner.directory, schema, planFile: plan, plan: command === 'plan' ? 'write' : 'read', args },
+        env,
+      );
+    } else {
+      const sqlFile = path.join(planner.directory, `${schema}.sql`);
+      await run(pgschema, args({ sqlFile, planPath: plan }), { cwd: planner.directory, env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
+    }
   } catch (error) {
     const lines = String((error as { stderr?: unknown }).stderr ?? '')
       .split('\n')
@@ -479,7 +484,14 @@ export async function convergeApplication(
       }
       const database = await observeDatabase(client);
       return await withScratchDatabase(client, database, owner, async scratch => {
-        const planner: Planner = { client, database, scratch, directory, ...(owner ? { owner } : {}) };
+        const planner: Planner = {
+          client,
+          database,
+          scratch,
+          directory,
+          ...(owner ? { owner } : {}),
+          ...(options.pgschemaContainer ? { container: options.pgschemaContainer } : {}),
+        };
         if (converged) {
           await requireZeroDiff(planner, temporary);
           return [];
@@ -573,7 +585,14 @@ export async function planPostgresSchemaChange(
       // declarations it is the residual of that change, whose origin is the prior release.
       const interrupted = binding.state !== 'bound' && options.priorDirectory !== undefined;
       return await withScratchDatabase(client, database, owner, async scratch => {
-        const planner: Planner = { client, database, scratch, directory, ...(owner ? { owner } : {}) };
+        const planner: Planner = {
+          client,
+          database,
+          scratch,
+          directory,
+          ...(owner ? { owner } : {}),
+          ...(options.pgschemaContainer ? { container: options.pgschemaContainer } : {}),
+        };
         const plans = await planAll(planner, applicationSchemas, temporary);
         requireApprovableSteps(stepsOf(plans));
         if (options.priorDirectory) {
