@@ -132,6 +132,7 @@
   ansible.builtin.set_fact:
     codexia_current_auth_mode_lines: "{{ codexia_current_api_unit_content.content | b64decode | regex_findall('(?m)^Environment=CODEXIA_AUTH_MODE=([^\r\n]*)$') }}"
     codexia_admitted_api_unit_sha256: "{{ (codexia_current_api_unit_content.content | b64decode) | hash('sha256') }}"
+    codexia_current_auth_settings_digests: "{{ codexia_current_api_unit_content.content | b64decode | regex_findall('(?m)^Environment=CODEXIA_AUTH_SETTINGS_SHA256=([a-f0-9]{64})$') }}"
     codexia_current_api_unit_images: "{{ codexia_current_api_unit_content.content | b64decode | regex_findall('(?m)^Image=([^\r\n]*)$') }}"
   when: codexia_api_present | bool
   no_log: true
@@ -391,6 +392,19 @@
       - codexia_auth_runtime_settings_text is not search('(?m)^CODEXIA_(AUTH_DATABASE_URL|AUTH_SECRET|OIDC_CLIENT_SECRET|OAUTH_INTROSPECTION_CLIENT_SECRET)=')
     fail_msg: Better Auth runtime settings are incomplete or include secret values; activation fails closed.
   no_log: true
+
+- name: Require explicit R8 admission before replacing running Better Auth settings
+  ansible.builtin.assert:
+    that:
+      - codexia_current_auth_settings_digests | length == 1
+      - >-
+        (codexia_expected_auth_settings is not defined and
+        codexia_current_auth_settings_digests == [codexia_auth_settings_sha256]) or
+        (codexia_expected_auth_settings is defined and
+        codexia_expected_auth_settings.priorUnitSha256 == codexia_admitted_api_unit_sha256 and
+        codexia_expected_auth_settings.stagedSha256 == codexia_auth_settings_sha256)
+    fail_msg: Staged Better Auth settings differ from the admitted running settings. Re-observe and approve the exact R8 Auth change.
+  when: codexia_api_present | bool
 
 - name: Preserve the exact settings for each Better Auth Quadlet
   ansible.builtin.copy:

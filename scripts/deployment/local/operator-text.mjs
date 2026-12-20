@@ -77,6 +77,7 @@ const APPROVAL = {
   'owner-enrollment': 'Owner 登録の開始（登録用 grant の発行）',
   'first-install': '初回インストール（通常 Backend の初回有効化）',
   'database-use': '既存データベースの使用',
+  'auth-settings': 'ステージ済み認証設定の適用（Backend の再有効化）',
   publication: '認定 release の公開',
   recovery: '復旧',
   maintenance: '保守',

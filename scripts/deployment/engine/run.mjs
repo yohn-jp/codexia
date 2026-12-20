@@ -118,6 +118,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const candidateFrontend = { identity: admitted.frontend.identity, artifactDigest: admitted.frontend.archiveSha256 };
   let checkpoint = null;
   let first = null;
+  let approvedAuthSettings = null;
   const completed = new Set();
 
   const observeState = async ({ skipSchemaPlan = false } = {}) => {
@@ -192,6 +193,14 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   };
 
   first = await preflight();
+  if (first.plan.requiredApprovals.includes('auth-settings')) {
+    const stagedSha256 = first.host.database?.settingsSha256;
+    const priorUnit = first.host.backend?.writer?.quadletSha256;
+    assert.match(stagedSha256 ?? '', /^[a-f0-9]{64}$/u, 'The approved staged Auth settings digest is required');
+    assert.match(priorUnit ?? '', /^sha256:[a-f0-9]{64}$/u, 'The approved prior Quadlet digest is required');
+    assert.ok(phases.includes('backend'), 'Changing Auth settings requires an approved Backend phase');
+    approvedAuthSettings = { stagedSha256, priorUnitSha256: priorUnit.slice(7) };
+  }
   const admittedStages = first.admission?.stages ?? [];
 
   // Each admitted bootstrap stage has its own convergence condition; an unknown relevant axis is never a success.
@@ -245,7 +254,11 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     if (phase === 'backend') {
       if (mode === 'activation' && state.A !== 'ready') return 'unknown';
       if (axisUnknown(state, ['B', 'T'])) return 'unknown';
-      if (state.B === 'compatible' && fresh.host.backend?.writer?.image === admitted.certificate.image && state.T === 'none') {
+      const writer = fresh.host.backend?.writer;
+      if (approvedAuthSettings && fresh.host.database?.settingsSha256 !== approvedAuthSettings.stagedSha256) return 'unknown';
+      const authConverged =
+        !approvedAuthSettings || (state.A === 'ready' && writer?.settingsSha256 === `sha256:${approvedAuthSettings.stagedSha256}`);
+      if (state.B === 'compatible' && writer?.image === admitted.certificate.image && state.T === 'none' && authConverged) {
         return gate === 'open' ? 'converged' : 'unknown';
       }
       return 'pending';
@@ -439,6 +452,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
                 schemaPlan: fresh.host.database?.schemaPlan ?? null,
                 heldSchemaChange: held,
                 schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change'),
+                approvedAuthSettings,
               }),
               null,
             );

@@ -49,7 +49,7 @@ test('the terminal ports pass question, impact and per-candidate detail through 
   assert.equal(selected.detail, detail);
 });
 
-test('--auto-approve answers the confirmation, logs what it approved, and leaves public protocol and R5 to a person', async () => {
+test('--auto-approve answers the confirmation, logs what it approved, and leaves changes requiring explicit approval to a person', async () => {
   const lines = [];
   const asked = [];
   const approve = createAutoApprover(
@@ -72,5 +72,6 @@ test('--auto-approve answers the confirmation, logs what it approved, and leaves
   assert.equal(await approve({ id: 'cf-token:observation', binding: {} }), true);
   assert.equal(await approve({ id: 'public-protocol', binding: {} }), false);
   assert.equal(await approve({ id: 'r5-owner-setup', binding: {} }), false);
-  assert.deepEqual(asked, ['public-protocol', 'r5-owner-setup']);
+  assert.equal(await approve({ id: 'r8-auth-settings', binding: {} }), false);
+  assert.deepEqual(asked, ['public-protocol', 'r5-owner-setup', 'r8-auth-settings']);
 });

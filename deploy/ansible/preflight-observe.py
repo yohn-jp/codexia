@@ -312,6 +312,10 @@ def restored_owner_settings(auth_dir):
           AND (SELECT count(*) FROM codexia_auth."user") = 1
           AND EXISTS (SELECT FROM codexia_auth."user" u JOIN codexia_auth."passkey" p ON p."userId"=u.id
             WHERE u.id=setup.owner_id);""")
+    return read_staged_owner_settings(auth_dir, owner)
+
+
+def read_staged_owner_settings(auth_dir, owner):
     require(re.fullmatch("sha256:" + RAW_HASH, owner))
     runtime_path = auth_dir / "runtime.env"
     runtime_info = metadata(runtime_path)
@@ -547,7 +551,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         result["authState"] = "ready"
         return result
     if writer and writer.get("authMode") == "better-auth":
-        result["ownerBindingSha256"] = writer["ownerBindingSha256"]
+        result.update(read_staged_owner_settings(auth_dir, writer["ownerBindingSha256"]))
         # Reuse the existing read-only Better Auth schema/client verifier in the
         # already running API container. Never start a setup or candidate image.
         status, _ = command(["podman", "exec", writer["containerId"], "node",

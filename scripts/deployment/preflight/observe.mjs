@@ -204,6 +204,15 @@ function deriveDatabaseAndAuth(host, target, ctx) {
   if (database?.state === 'initialized' && database.schemaFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host))
     changeAxes.push('sql-ledger');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
+  const activeSettings = host.backend?.writer?.settingsSha256;
+  if (
+    state.A === 'ready' &&
+    rawHash.test(database?.settingsSha256 ?? '') &&
+    taggedHash.test(activeSettings ?? '') &&
+    activeSettings.slice(7) !== database.settingsSha256
+  ) {
+    changeAxes.push('auth-settings');
+  }
   if (['ready', 'pending', 'unprepared', 'recovery'].includes(state.A)) {
     if (!taggedHash.test(database.authSchemaSha256 ?? '')) {
       if (state.A !== 'recovery') state.A = 'unknown';

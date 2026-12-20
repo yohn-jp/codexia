@@ -775,8 +775,9 @@ export async function runLocalBootstrap({ command, deps }) {
         if (baseReady) {
           ui.notice('SKIPPED  基盤設定は観測済み。Cloudflare と connector の確認から再開します');
         } else {
-          const gate = resumePublication ? 'r5-owner-publish' : (shape.gate ?? planRoute.toLowerCase());
-          const label = resumePublication ? 'R5 登録専用APIの公開再開' : shape.label;
+          const authSettings = plan.requiredApprovals.includes('auth-settings');
+          const gate = resumePublication ? 'r5-owner-publish' : authSettings ? 'r8-auth-settings' : (shape.gate ?? planRoute.toLowerCase());
+          const label = resumePublication ? 'R5 登録専用APIの公開再開' : authSettings ? 'R8 認証設定を含む通常更新' : shape.label;
           const binding = stablePlanDigest(plan);
           const approved = await ui.approve({
             id: gate,
