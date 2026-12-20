@@ -454,16 +454,27 @@ export async function installConnector({ deps, target }) {
     });
     const probe = outputs.service_token_credentials?.probe;
     if (probe?.client_id && probe?.client_secret) deps.rememberProbe({ clientId: probe.client_id, clientSecret: probe.client_secret });
-    const unverified = () =>
+    // The reason is never dropped: a failed observation reports its own (fixed-text) message, an unmet condition is named.
+    const unverified = reason =>
       new UnknownState(
         'CONNECTOR_UNVERIFIED',
-        'connector と保護された公開経路の収束を確認できませんでした',
+        `connector と保護された公開経路の収束を確認できませんでした（${reason}）`,
         'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する',
       );
-    const { host, edge } = await deps.observeWorld().catch(() => {
-      throw unverified();
+    const { host, edge } = await deps.observeWorld().catch(error => {
+      throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
-    if (!r4PublicationReady(host, edge)) throw unverified();
+    const unmet = [
+      ['VM基盤が収束していない', host?.H === 'ready'],
+      ['公開ゲートが閉鎖されていない', host?.topology?.systemUnits?.gateState === 'closed'],
+      ['Backendが未配備ではない', host?.backend?.state === 'absent'],
+      ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
+      ['公開プロトコルが無効ではない', edge?.publicProtocolEnabled === false],
+      ['公開経路にBackendが応答している', edge?.backend === null],
+    ]
+      .filter(([, ok]) => !ok)
+      .map(([label]) => label);
+    if (!r4PublicationReady(host, edge)) throw unverified(unmet.length ? unmet.join('、') : '条件を特定できない');
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
     return 'INSTALLED';
