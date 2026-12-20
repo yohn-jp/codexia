@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test as authorTest, createAuthorSession, expect } from './author-oauth-fixture';
-import { liveOwnerSessionCookie, seedOwnerSessionCookie } from './author-oauth-server';
+import { liveOwnerSessionCookie, seedOwnerSessionCookie, workspaceHeading } from './author-oauth-server';
 
 /** Restore the fixture owner's HttpOnly Cookie Session without passing credentials through app JavaScript. */
 async function openPreparedAuthor(
@@ -9,7 +9,7 @@ async function openPreparedAuthor(
   cookie: string,
   shell: 'desktop',
   destination: URL,
-  expectedView = page.getByRole('heading', { name: 'Database workspace' }),
+  expectedView = workspaceHeading(page),
 ): Promise<void> {
   if (destination.origin !== origin || (destination.pathname !== `/${shell}` && !destination.pathname.startsWith(`/${shell}/`))) {
     throw new Error('Prepared author navigation escaped the fixture shell');

@@ -5,6 +5,7 @@ import {
   type Shell,
   signInAuthorBrowser,
   startAuthorBrowserFixture,
+  workspaceHeading,
 } from './author-oauth-server';
 
 export type AuthorApiFetch = APIRequestContext['fetch'];
@@ -78,7 +79,7 @@ export const test = base.extend<
           return sessionFor(await base.step('CI phase: api-auth', () => authorServer.issueOwnerAccessToken()));
         }
         const previous = navigation.continueCurrentPage && sessions.get(targetPage);
-        const view = navigation.expectedView ?? targetPage.getByRole('heading', { name: 'Database workspace' });
+        const view = navigation.expectedView ?? workspaceHeading(targetPage);
         if (previous && new URL(targetPage.url()).origin === origin && (await view.isVisible())) return previous;
         await base.step('CI phase: browser-cookie-session', () => signInAuthorBrowser(targetPage, authorServer, shell, navigation));
         const session = sessionFor(await base.step('CI phase: api-auth', () => authorServer.issueOwnerAccessToken()));

@@ -7,6 +7,7 @@ import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page, Response } from '@playwright/test';
 import { CoreStore } from '../../packages/core/src/index.js';
 import { type AuthorApiFetch, type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
+import { workspaceHeading } from './author-oauth-server';
 import {
   confirmRevisionRestore,
   manuscriptEditor as editor,
@@ -88,7 +89,7 @@ async function fixture(page: Page, authorizeAuthor: AuthorizeAuthor, openProject
   const two = await createDocument('Scene Two', 'b');
   const projectPath = `/desktop/projects/${project.id}`;
   await authorizeAuthor('desktop', page, { path: openProjectOnly ? projectPath : `${projectPath}/scenes/${one.document.id}` });
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(page)).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/desktop/projects/${project.id}/scenes/${one.document.id}`));
   await expectEditor(page, one.revision.markdown);
   return { projectId: project.id, one, two, fetch: author.fetch, authorizeAuthor };

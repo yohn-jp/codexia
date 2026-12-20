@@ -3,6 +3,7 @@ import type { DocumentId, ProjectId, RevisionId } from '@codexia/persistence-con
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page, Request, Route } from '@playwright/test';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
+import { workspaceHeading } from './author-oauth-server';
 import {
   createOAuthWritingFixture,
   expectDeviceDraft,
@@ -597,7 +598,8 @@ test('project switch fences a late unified-feed response and withdrawn author sc
   });
   await openReview(page);
   await expect.poll(() => held).toBe(true);
-  await page.getByRole('tab', { name: '作品と構成' }).click();
+  await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
+  await expect(manuscriptEditor(page)).toBeVisible();
   const targetTitle = `切替先 ${crypto.randomUUID()}`;
   await (await openProjectCreator(page)).fill(targetTitle);
   await page
@@ -629,7 +631,7 @@ test('project switch fences a late unified-feed response and withdrawn author sc
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   const missingAuthorControls = page.getByRole('alert').filter({ hasText: '原稿編集権限がありません' });
   await expect(missingAuthorControls).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toHaveCount(0);
+  await expect(workspaceHeading(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: '承認する' })).toHaveCount(0);
 });
 

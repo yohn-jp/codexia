@@ -4,6 +4,7 @@ import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page } from '@playwright/test';
 import { CoreStore } from '../../packages/core/src/index.js';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
+import { workspaceHeading } from './author-oauth-server';
 import { createOAuthWritingFixture } from './postgres-fixture';
 
 const zukanPath = 'meta/scriptorium/modules/story/zukan-suggestions.jsonl';
@@ -262,7 +263,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   // Open the seeded project through its canonical route. A prior workspace
   // selection can otherwise keep an older document active during async guards.
   const author = await authorizeAuthor('desktop', page, { path: `/desktop/projects/${encodeURIComponent(project.id)}` });
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(page)).toBeVisible();
   await expect(page.locator('.pg-document-list')).toContainText('Review Volume', { timeout: 30_000 });
   await expect(page.locator('.pg-document-list')).toContainText('Review Scene');
 

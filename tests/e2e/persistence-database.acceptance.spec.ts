@@ -3,6 +3,7 @@ import type { KnowledgeAliasId, KnowledgeNodeId, ProjectId } from '@codexia/pers
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page, Request, Response, Route } from '@playwright/test';
 import { type AuthorApiFetch, expect, test } from './author-oauth-fixture';
+import { workspaceHeading } from './author-oauth-server';
 import {
   appendManuscript,
   confirmRevisionRestore,
@@ -1367,7 +1368,7 @@ preparedAuthorTest(
       },
     );
     await authorizeAuthor('desktop', page, { path: `/desktop/projects/${target.id}` });
-    await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+    await expect(workspaceHeading(page)).toBeVisible();
     await expect(page.getByRole('heading', { name: target.title, exact: true })).toBeVisible();
     await expect(page.getByLabel('作品', { exact: true })).toHaveValue(target.id);
     expect(pageRequests, 'a direct project link must request its target without enumerating the project library').toBe(0);
@@ -2214,7 +2215,7 @@ test('[TEST-DATA-001-001] Git store selector cannot bypass PostgreSQL-only autho
   });
   await expect(page.getByRole('heading', { name: 'PostgreSQLへ接続できません' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('PostgreSQL保存基盤が利用できません');
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toHaveCount(0);
+  await expect(workspaceHeading(page)).toHaveCount(0);
 });
 
 preparedAuthorTest(
@@ -2275,7 +2276,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   const firstDraft = '第一稿😀\n人物は青い塔を見た。';
 
   await authorizeAuthor('desktop', page, { path: '/desktop/?acceptance=database' });
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(page)).toBeVisible();
 
   const outline = page.locator('[data-workspace-panel="outline"]');
   await outline.locator('.pg-library-create > summary').click();
@@ -2381,7 +2382,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
     }
   });
   await authorizeAuthor('desktop', otherPage, { path: '/desktop/?store=postgres' });
-  await expect(otherPage.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(otherPage)).toBeVisible();
   await otherPage.getByLabel('作品', { exact: true }).selectOption({ label: projectTitle });
   const otherDocument = otherPage.locator('.pg-document-list').getByRole('treeitem', { name: new RegExp(documentTitle, 'u') });
   await expect(otherDocument).toBeVisible();
@@ -2415,7 +2416,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await otherPage.unroute('**/api/v1/persistence/projects/*/documents/*');
   await otherPage.reload();
   await authorizeAuthor('desktop', otherPage, { continueCurrentPage: true });
-  await expect(otherPage.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(otherPage)).toBeVisible();
   await otherPage.getByLabel('作品', { exact: true }).selectOption({ label: projectTitle });
   await expect(otherPage.locator('.pg-document-list').getByRole('treeitem', { name: new RegExp(documentTitle, 'u') })).toBeVisible();
   await otherPage

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
 import { type AuthorizeAuthor, type AuthorSession, test as base, expect } from './author-oauth-fixture';
+import { workspaceHeading } from './author-oauth-server';
 import {
   expectNoUnsavedDeviceChanges,
   expectServerSaved,
@@ -396,7 +397,7 @@ async function openFixtureScene(
   const route = `/desktop/projects/${fixture.project.id}/scenes/${scene!.document.id}`;
   const author = await authorizeAuthor('desktop', page, { path: route });
   await expect(page).toHaveURL(new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${scene!.document.id}`));
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(page)).toBeVisible();
   fixture.scene = scene!;
   await expect(page.getByRole('heading', { name: scene!.document.title, exact: true })).toBeVisible();
   await expect(manuscriptEditor(page)).toBeVisible();
@@ -523,6 +524,175 @@ async function saveWorkspace(page: Page): Promise<WorkspaceState> {
   expect(storage.raw).not.toBeNull();
   return (JSON.parse(storage.raw!) as WorkspaceSnapshotRecord).layout;
 }
+
+async function panelAction(page: Page, name: string) {
+  await openPanelMenu(page);
+  await workspaceToolbar(page).getByRole('button', { name, exact: true }).click();
+  await closePanelMenu(page);
+}
+
+async function floatOutlineFromList(page: Page) {
+  await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
+  await openPanelMenu(page);
+  const action = workspaceToolbar(page).getByRole('button', { name: '作品と構成を別ウィンドウにする', exact: true });
+  await expect(action).toHaveText('別ウィンドウ');
+  await action.click();
+  await closePanelMenu(page);
+}
+
+test('writing keeps the outline and editor visible while tools share the right tab group', async ({ page, authorizeAuthor }) => {
+  await page.setViewportSize({ width: 768, height: 960 });
+  await openFixtureScene(page, authorizeAuthor);
+  const toolbar = workspaceToolbar(page);
+  const editor = page.locator('[data-workspace-panel="editor"]');
+  const outline = page.locator('[data-workspace-panel="outline"]');
+  const inspector = page.locator('[data-workspace-panel="inspector"]');
+  for (const mode of ['light', 'dark']) {
+    await page.getByLabel('外観', { exact: true }).selectOption(mode);
+    await expect(page.locator('html')).toHaveAttribute('data-zp-theme', mode);
+    await toolbar.getByRole('button', { name: '執筆', exact: true }).click();
+    await openPanelMenu(page);
+    const list = toolbar.locator('.st-workspace-panel-menu-list');
+    const action = list.getByRole('button', { name: '作品と構成を別ウィンドウにする', exact: true });
+    await expect(action).toHaveText('別ウィンドウ');
+    await expect(action).toBeInViewport({ ratio: 1 });
+    for (const surface of [page.locator('html'), page.locator('.st-studio-topbar'), list, action]) {
+      expect(await surface.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await panelAction(page, '知識と根拠を表示');
+    await expect(inspector).toBeVisible();
+    await expect(outline).toBeVisible();
+    await expect(editor).toBeVisible();
+    const left = await outline.boundingBox();
+    const middle = await editor.boundingBox();
+    const right = await inspector.boundingBox();
+    if (!left || !middle || !right) throw new Error('Writing panels must have visible bounds');
+    expect(left.x + left.width).toBeLessThanOrEqual(middle.x + 1);
+    expect(middle.x + middle.width).toBeLessThanOrEqual(right.x + 1);
+    await panelAction(page, '提案レビューを表示');
+    const tabs = page.getByRole('tablist', { name: 'パネル' });
+    const review = tabs.getByRole('tab', { name: '提案レビュー', exact: true });
+    const knowledge = tabs.getByRole('tab', { name: '知識と根拠', exact: true });
+    await expect(review).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('tab')).toHaveCount(2);
+    await review.press('ArrowLeft');
+    await expect(knowledge).toBeFocused();
+    await expect(knowledge).toHaveAttribute('aria-selected', 'true');
+    await expect(inspector).toBeVisible();
+    await expect(inspector.getByRole('heading', { name: '知識と根拠', exact: true })).toHaveCount(0);
+    await knowledge.press('ArrowRight');
+    await expect(review).toBeFocused();
+    await expect(review).toBeInViewport({ ratio: 1 });
+    await expect(outline).toBeVisible();
+    await expect(editor).toBeVisible();
+    expect(await tabs.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(middle.x + middle.width - 1);
+  }
+});
+
+test('editor-only writing splits on first tool but legacy custom layouts retain their original target', async ({
+  page,
+  authorizeAuthor,
+}) => {
+  await openFixtureScene(page, authorizeAuthor);
+  await saveWorkspace(page);
+  const { key, raw } = await workspaceStorage(page);
+  if (!raw) throw new Error('Expected a saved writing preset');
+  const snapshot = JSON.parse(raw) as WorkspaceSnapshotRecord;
+  const editor = { type: 'leaf', panelId: 'editor' };
+  const inspector = { type: 'leaf', panelId: 'inspector' };
+  const restore = async () => {
+    const bytes = JSON.stringify(snapshot);
+    await page.evaluate(({ key, bytes }) => localStorage.setItem(key, bytes), { key, bytes });
+    await page.reload();
+    await expect(manuscriptEditor(page)).toBeVisible();
+    return bytes;
+  };
+  snapshot.layout.root = editor;
+  snapshot.layout.hiddenPanelIds.push('outline');
+  await restore();
+  await panelAction(page, '知識と根拠を表示');
+  const first = await saveWorkspace(page);
+  expect(first.root).toMatchObject({ type: 'split', direction: 'horizontal', children: [editor, inspector] });
+  await panelAction(page, '提案レビューを表示');
+  expect((await saveWorkspace(page)).root).toMatchObject({
+    children: [editor, { type: 'stack', activePanelId: 'review', children: [inspector, { panelId: 'review' }] }],
+  });
+
+  snapshot.layout = {
+    ...first,
+    preset: 'custom',
+    root: { type: 'split', direction: 'horizontal', id: 'split-legacy', sizes: [72, 28], children: [editor, inspector] },
+  };
+  const original = await restore();
+  await panelAction(page, '提案レビューを表示');
+  await expect(page.getByRole('tab', { name: '原稿', exact: true })).toBeVisible();
+  await expect(page.locator('[data-workspace-panel="inspector"]')).toBeVisible();
+  expect((await workspaceStorage(page)).raw).toBe(original);
+  await page.reload();
+  await expect(manuscriptEditor(page)).toBeVisible();
+  await expect(page.locator('[data-workspace-panel="inspector"]')).toBeVisible();
+  await expect(page.getByRole('tab', { name: '提案レビュー' })).toHaveCount(0);
+});
+
+test('AI panel restores focus from maximization and releases only explicitly authorized inference', async ({ page, authorizeAuthor }) => {
+  // biome-ignore lint/suspicious/noSkippedTests: only Full installs the Assistant contribution.
+  test.skip(profile !== 'full', 'Requires the Assistant contribution.');
+  const sockets: string[] = [];
+  const closed: string[] = [];
+  // Record calls at the browser boundary, including attempts blocked before network routing.
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    Object.assign(window, { localModelCalls: calls });
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.hostname !== '127.0.0.1' || !url.pathname.startsWith('/v1/')) return fetch(input, init);
+      calls.push(url.pathname);
+      return Response.json({ data: [{ id: 'fixture-model' }] });
+    };
+  });
+  const requests = () => page.evaluate(() => (window as Window & {localModelCalls:string[]}).localModelCalls);
+  await page.routeWebSocket('**/local-inference', socket => {
+    sockets.push(socket.url());
+    socket.onClose(() => closed.push(socket.url()));
+  });
+  const { project } = await openFixtureScene(page, authorizeAuthor);
+  const entry = page.getByRole('button', { name: 'AI連携', exact: true });
+  const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
+  const layout = page.locator('.st-workspace-move-menu > summary');
+  await panelAction(page, '知識と根拠を表示');
+  await layout.click();
+  await page.getByRole('button', { name: '原稿を最大化', exact: true }).click();
+  await expect(page.locator('[data-workspace-panel="editor"].is-maximized')).toBeVisible();
+  await entry.click();
+  await expect(panel).toBeFocused();
+  await expect(page.locator('.st-workspace-panel.is-maximized')).toHaveCount(0);
+  await layout.click();
+  await expect(page.getByRole('tab', { name: 'AI連携', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('heading', { name: 'AI連携', exact: true })).toHaveCount(1);
+  const allow = panel.getByRole('checkbox', { name: '接続中だけ推論を許可する' });
+  await expect(allow).toBeDisabled();
+  expect(await requests()).toEqual([]);
+  expect(sockets).toEqual([]);
+  await panel.getByRole('button', { name: '接続を診断してモデルを取得' }).click();
+  await expect(panel.getByRole('combobox', { name: 'モデル', exact: true })).toHaveValue('fixture-model');
+  await expect(allow).not.toBeChecked();
+  expect(await requests()).toEqual(['/v1/models']);
+  expect(sockets).toEqual([]);
+  await allow.check();
+  await expect(panel.getByText('外部MCPから利用できます。', { exact: true })).toBeVisible();
+  expect(sockets.map(url => new URL(url).pathname)).toEqual(['/api/projects/' + project.id + '/local-inference']);
+  expect(closed).toEqual([]);
+  await panelAction(page, 'AI連携を隠す');
+  await expect(panel).toHaveCount(0);
+  await expect.poll(() => closed).toEqual(sockets);
+  await entry.click();
+  await expect(panel).toBeFocused();
+  await expect(allow).toBeDisabled();
+  await expect(allow).not.toBeChecked();
+  expect(sockets).toHaveLength(1);
+  expect(await requests()).toEqual(['/v1/models']);
+});
 
 test('desktop workspace presets, arbitrary docking, panel visibility and layout persistence preserve drafts', async ({
   page,
@@ -925,7 +1095,7 @@ test('failed IndexedDB open blocks editing and preserves the PostgreSQL manuscri
   await authorServer.createFreshOwnerSession();
   const recoveredAuthor = await authorizeAuthor('desktop', page, { continueCurrentPage: true });
 
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(page)).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('ブラウザーの保存領域を利用できません');
   await expect(page.locator('.pg-document-list')).toContainText('Scene One');
   await expect(page.locator('.pg-editor')).toHaveCount(0);
@@ -975,7 +1145,7 @@ test('PostgreSQL API restart preserves canonical content and replays the exact b
 
   await page.reload();
   const recoveredAuthor = await authorizeAuthor('desktop', page, { continueCurrentPage: true });
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(page)).toBeVisible();
   await expect(page.locator('.cm-content')).toHaveText(authorText);
   await expectDraft(page, fixture.scene.document.id, authorText);
   await page.unroute(`**${documentUrl}`);
@@ -998,9 +1168,13 @@ test('[TEST-CORE-001-001] Core-only workspace keeps authoring available without 
   expect(contributions.ok()).toBe(true);
   const contributionIds = ((await contributions.json()) as Array<{ id: string }>).map(item => item.id);
   expect(contributionIds.some(id => id.startsWith('search.'))).toBe(false);
+  expect(contributionIds).not.toContain('assistant.context');
+  await expect(page.getByRole('button', { name: 'AI連携', exact: true })).toHaveCount(0);
+  await openPanelMenu(page);
   await expect(workspaceToolbar(page).getByRole('button', { name: '全文検索を表示', exact: true })).toHaveCount(0);
   await expect(workspaceToolbar(page).getByRole('button', { name: '用語辞典を表示', exact: true })).toHaveCount(0);
 
+  await closePanelMenu(page);
   const draft = 'Core authoring works with optional search disabled.';
   // Hold remote acknowledgement so this specifically checks IndexedDB recovery,
   // not a draft already removed after a successful PostgreSQL save.
@@ -1142,9 +1316,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(manuscript).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 
-  await workspace.getByRole('tab', { name: '作品と構成', exact: true }).click();
-  await workspace.locator('.st-workspace-move-menu > summary').click();
-  await workspace.locator('[data-workspace-panel="outline"]').getByRole('button', { name: '作品と構成を別ウィンドウにする' }).click();
+  await floatOutlineFromList(page);
   const floating = workspace.locator('[data-floating-panel="outline"]');
   await expect(floating).toBeVisible();
   await expect(manuscript).toHaveText(draft);
@@ -1213,9 +1385,7 @@ test('a failed workspace record write preserves the previous dock and floating l
   await openPanelMenu(page);
   await workspaceToolbar(page).getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
   await closePanelMenu(page);
-  await workspace.getByRole('tab', { name: '作品と構成', exact: true }).click();
-  await workspace.locator('.st-workspace-move-menu > summary').click();
-  await workspace.locator('[data-workspace-panel="outline"]').getByRole('button', { name: '作品と構成を別ウィンドウにする' }).click();
+  await floatOutlineFromList(page);
   const floating = workspace.locator('[data-floating-panel="outline"]');
   await expect(floating).toBeVisible();
   await saveWorkspace(page);
