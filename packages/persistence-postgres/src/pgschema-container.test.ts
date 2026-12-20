@@ -1,72 +1,67 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pgschemaContainer, pgschemaContainerSteps, pgschemaCreateArguments, runPgschemaInContainer } from './pgschema-container.js';
+import { pgschemaContainer, pgschemaContainerSteps, runPgschemaInContainer } from './pgschema-container.js';
 
-const configured = { CODEXIA_PGSCHEMA_ENGINE: 'podman', CODEXIA_PGSCHEMA_IMAGE: 'postgres:17', CODEXIA_PGSCHEMA_DATABASE_CONTAINER: 'db' };
-
-test('the container route is explicit, never inferred from the platform alone', () => {
-  assert.equal(pgschemaContainer({}, 'linux'), undefined);
-  assert.equal(pgschemaContainer({}, 'darwin'), undefined);
-  assert.throws(() => pgschemaContainer({}, 'win32'), /pnpm ui:preview/u);
-  assert.throws(() => pgschemaContainer({ CODEXIA_PGSCHEMA_ENGINE: 'podman' }, 'linux'), /pnpm ui:preview/u);
-  assert.deepEqual(pgschemaContainer(configured, 'win32'), { engine: 'podman', image: 'postgres:17', database: 'db' });
+test('the container route is explicit and needs both names', () => {
+  assert.equal(pgschemaContainer({}), undefined);
+  assert.throws(() => pgschemaContainer({ CODEXIA_PGSCHEMA_ENGINE: 'podman' }), /set together/u);
+  assert.throws(() => pgschemaContainer({ CODEXIA_PGSCHEMA_DATABASE_CONTAINER: 'db' }), /set together/u);
+  assert.deepEqual(pgschemaContainer({ CODEXIA_PGSCHEMA_ENGINE: 'podman', CODEXIA_PGSCHEMA_DATABASE_CONTAINER: 'db' }), {
+    engine: 'podman',
+    database: 'db',
+  });
 });
 
-test('container commands join the database network, copy files and never carry credentials in arguments', () => {
-  const create = pgschemaCreateArguments({ engine: 'podman', image: 'postgres:17', database: 'db' }, ['plan', '--db', 'x']);
-  assert.deepEqual(create.slice(0, 8), ['create', '--network', 'container:db', '-e', 'PGPASSWORD', '-e', 'PGSCHEMA_PLAN_PASSWORD', '-e']);
-  assert.deepEqual(create.slice(-4), ['sh', 'plan', '--db', 'x']);
-  assert.equal(create.includes('--name'), false);
-  const base = { binary: 'C:\\repo\\bin\\pgschema', directory: 'C:\\tmp\\schema', planFile: 'C:\\tmp\\plan.json', args: [] };
-  const plan = pgschemaContainerSteps('abc', { ...base, plan: 'write' });
-  assert.deepEqual(plan.copyIn, [
-    ['cp', base.binary, 'abc:/pgschema'],
-    ['cp', base.directory, 'abc:/work'],
+const args = ({ sqlFile, planPath }: { sqlFile: string; planPath: string }) => ['plan', '--file', sqlFile, '--output-json', planPath];
+const base = { directory: 'C:\\tmp\\schema', schema: 'public', planFile: 'C:\\tmp\\plan.json', args };
+
+test('steps copy files into one work directory, run inside the database container and never carry credentials', () => {
+  const plan = pgschemaContainerSteps('db', '/tmp/w', { ...base, plan: 'write' }, 'BIN');
+  assert.deepEqual(plan.prepare, [
+    ['exec', '--user', 'root', 'db', 'mkdir', '/tmp/w'],
+    ['cp', 'BIN', 'db:/tmp/w/pgschema'],
+    ['cp', base.directory, 'db:/tmp/w/schema'],
   ]);
-  assert.deepEqual(plan.copyOut, [['cp', 'abc:/plan.json', base.planFile]]);
-  assert.deepEqual(plan.remove, ['rm', '--force', '--volumes', 'abc']);
-  const apply = pgschemaContainerSteps('abc', { ...base, plan: 'read' });
-  assert.deepEqual(apply.copyIn.at(-1), ['cp', base.planFile, 'abc:/plan.json']);
-  assert.deepEqual(apply.copyOut, []);
+  assert.deepEqual(plan.run.slice(-6, -1), ['sh', 'plan', '--file', '/tmp/w/schema/public.sql', '--output-json']);
+  assert.equal(plan.run.at(-1), '/tmp/w/plan.json');
+  assert.deepEqual(plan.run.slice(3, 9), ['-e', 'PGPASSWORD', '-e', 'PGSCHEMA_PLAN_PASSWORD', '-e', 'PGOPTIONS']);
+  assert.deepEqual(plan.collect, [['cp', 'db:/tmp/w/plan.json', base.planFile]]);
+  assert.deepEqual(plan.remove, ['exec', '--user', 'root', 'db', 'rm', '-rf', '/tmp/w']);
+  const apply = pgschemaContainerSteps('db', '/tmp/w', { ...base, plan: 'read' }, 'BIN');
+  assert.deepEqual(apply.prepare.at(-1), ['cp', base.planFile, 'db:/tmp/w/plan.json']);
+  assert.deepEqual(apply.collect, []);
 });
 
-const id = 'abcdef123456';
-const run = { binary: 'b', directory: 'd', planFile: 'p', plan: 'write' as const, args: ['plan'] };
-const container = { engine: 'podman', image: 'postgres:17', database: 'db' };
+const container = { engine: 'podman', database: 'db' };
 
-function engine(fail: (verb: string) => Error | undefined) {
-  const verbs: string[] = [];
+function engine(fail: (verb: string, args: readonly string[]) => Error | undefined) {
+  const calls: (readonly string[])[] = [];
   const execute = async (_command: string, args: readonly string[]) => {
-    const verb = args[0] as string;
-    verbs.push(verb);
-    const error = fail(verb);
+    calls.push(args);
+    const error = fail(args[0] as string, args);
     if (error) throw error;
-    return { stdout: verb === 'create' ? `${id}\n` : '' };
+    return { stdout: '' };
   };
-  return { verbs, execute };
+  return { calls, execute };
 }
 
-test('the created container runs once and is always removed', async () => {
+test('the work directory is prepared, run, collected and always removed', async () => {
   const fake = engine(() => undefined);
-  await runPgschemaInContainer(container, run, {}, fake.execute);
-  assert.deepEqual(fake.verbs, ['create', 'cp', 'cp', 'start', 'cp', 'rm']);
-});
-
-test('a failed create removes nothing and keeps its error', async () => {
-  const failure = new Error('create failed');
-  const fake = engine(verb => (verb === 'create' ? failure : undefined));
-  await assert.rejects(runPgschemaInContainer(container, run, {}, fake.execute), failure);
-  assert.deepEqual(fake.verbs, ['create']);
+  await runPgschemaInContainer(container, { ...base, plan: 'write' }, {}, fake.execute);
+  assert.deepEqual(
+    fake.calls.map(call => (call[0] === 'exec' && call.includes('rm') ? 'rm' : call[0])),
+    ['exec', 'cp', 'cp', 'exec', 'cp', 'rm'],
+  );
 });
 
 test('cleanup failure is reported, with the run failure when both fail', async () => {
   const cleanup = new Error('rm failed');
-  const alone = engine(verb => (verb === 'rm' ? cleanup : undefined));
-  await assert.rejects(runPgschemaInContainer(container, run, {}, alone.execute), { cause: cleanup });
-  const started = new Error('start failed');
-  const both = engine(verb => (verb === 'start' ? started : verb === 'rm' ? cleanup : undefined));
-  await assert.rejects(runPgschemaInContainer(container, run, {}, both.execute), (error: AggregateError) => {
-    assert.deepEqual(error.errors, [started, cleanup]);
+  const removal = (_verb: string, args: readonly string[]) => (args.includes('rm') ? cleanup : undefined);
+  await assert.rejects(runPgschemaInContainer(container, { ...base, plan: 'write' }, {}, engine(removal).execute), { cause: cleanup });
+  const failed = new Error('run failed');
+  const both = engine((verb, args) => (args.includes('rm') ? cleanup : verb === 'exec' && args.includes('sh') ? failed : undefined));
+  await assert.rejects(runPgschemaInContainer(container, { ...base, plan: 'write' }, {}, both.execute), (error: AggregateError) => {
+    assert.deepEqual(error.errors, [failed, cleanup]);
     return true;
   });
 });

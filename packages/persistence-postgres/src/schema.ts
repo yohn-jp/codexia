@@ -7,13 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { escapeIdentifier, Pool, type PoolClient, type PoolConfig } from 'pg';
-import {
-  containerDatabaseEndpoint,
-  containerPlanFile,
-  containerSchemaDirectory,
-  pgschemaContainer,
-  runPgschemaInContainer,
-} from './pgschema-container.js';
+import { containerDatabaseEndpoint, pgschemaContainer, runPgschemaInContainer } from './pgschema-container.js';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
 
 export { packagedSchemaFingerprint } from './schema-source.js';
@@ -254,8 +248,6 @@ async function pgschemaCommand(
   if (!connection.host || !connection.user || !Number.isInteger(connection.port)) throw new Error('Invalid planner connection');
   if (connection.ssl) throw new Error('pgschema requires the protected local non-TLS database connection');
   const container = pgschemaContainer();
-  const schemaFile = container ? `${containerSchemaDirectory}/${schema}.sql` : path.join(planner.directory, `${schema}.sql`);
-  const planFile = container ? containerPlanFile : plan;
   const { host, port } = container ? containerDatabaseEndpoint : connection;
   const endpoint = [
     '--host',
@@ -282,10 +274,10 @@ async function pgschemaCommand(
     '--plan-sslmode',
     'disable',
   ];
-  const args =
+  const args = ({ sqlFile, planPath }: { sqlFile: string; planPath: string }) =>
     command === 'plan'
-      ? ['plan', ...endpoint, ...scratch, '--schema', schema, '--file', schemaFile, '--output-json', planFile]
-      : ['apply', ...endpoint, '--schema', schema, '--plan', planFile, '--auto-approve', '--lock-timeout', '30s'];
+      ? ['plan', ...endpoint, ...scratch, '--schema', schema, '--file', sqlFile, '--output-json', planPath]
+      : ['apply', ...endpoint, '--schema', schema, '--plan', planPath, '--auto-approve', '--lock-timeout', '30s'];
   const env = {
     ...process.env,
     PGPASSWORD: connection.password ?? '',
@@ -297,10 +289,13 @@ async function pgschemaCommand(
     if (container) {
       await runPgschemaInContainer(
         container,
-        { binary: pgschema, directory: planner.directory, planFile: plan, plan: command === 'plan' ? 'write' : 'read', args },
+        { directory: planner.directory, schema, planFile: plan, plan: command === 'plan' ? 'write' : 'read', args },
         env,
       );
-    } else await run(pgschema, args, { cwd: planner.directory, env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
+    } else {
+      const sqlFile = path.join(planner.directory, `${schema}.sql`);
+      await run(pgschema, args({ sqlFile, planPath: plan }), { cwd: planner.directory, env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
+    }
   } catch (error) {
     const lines = String((error as { stderr?: unknown }).stderr ?? '')
       .split('\n')

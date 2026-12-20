@@ -324,6 +324,7 @@ async function main() {
     await new Promise(resolve => probe.close(resolve));
     if (!options.skipBuild) await build(options.profile);
     await verifyBuild(options.profile);
+    await run(process.execPath, ['packages/persistence-postgres/scripts/install-pgschema.mjs', '--container'], { inherit: true });
     console.log(`Starting disposable PostgreSQL 17 with ${engine}`);
     await run(engine, [
       'run',
@@ -348,12 +349,9 @@ async function main() {
     const connectionString = `postgres://codexia:${password}@127.0.0.1:${databasePort}/${databaseName}`;
     await waitForDatabase(connectionString);
     process.env.CODEXIA_AUTH_TEST_DISPOSABLE = '1';
-    // Windows has no native pgschema; the schema step runs the pinned Linux binary in this engine, inside the database container's network.
-    if (process.platform === 'win32') {
-      process.env.CODEXIA_PGSCHEMA_ENGINE = engine;
-      process.env.CODEXIA_PGSCHEMA_IMAGE = postgresImage;
-      process.env.CODEXIA_PGSCHEMA_DATABASE_CONTAINER = container;
-    }
+    // The pinned Linux pgschema runs inside this disposable PostgreSQL container on every OS (it has no Windows build).
+    process.env.CODEXIA_PGSCHEMA_ENGINE = engine;
+    process.env.CODEXIA_PGSCHEMA_DATABASE_CONTAINER = container;
     const { tsImport } = await import('tsx/esm/api');
     const { startAuthorBrowserFixture, signInAuthorBrowser } = await tsImport('../../../tests/e2e/author-oauth-server.ts', import.meta.url);
     fixture = await startAuthorBrowserFixture({ databaseUrl: connectionString, profile: options.profile, apiPort: options.port });
