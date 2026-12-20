@@ -55,13 +55,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0 # checkout-history: protected handoff revalidates certified source and main ancestry
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Log in to GHCR with rootless Podman
         uses: ./.github/actions/product-podman
         with:
@@ -173,14 +167,8 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || needs.verify-handoff.outputs.verified-main-sha }}
           fetch-depth: 0 # checkout-history: protected handoff revalidates certified source and main ancestry
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
         if: steps.deployment-gate.outputs.enabled == 'true'
-        with:
-          node-version-file: .node-version
       - name: Install frozen CI evidence dependencies
         if: steps.deployment-gate.outputs.enabled == 'true'
         run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts

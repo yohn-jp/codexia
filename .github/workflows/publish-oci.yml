@@ -20,13 +20,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
         run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Require exact successful main source, native, OCI and browser verification
@@ -51,13 +45,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
         run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Validate release tag and determine image

@@ -23,13 +23,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - id: dependencies
         uses: $/.github/actions/pnpm-dependency-cache
         with:
@@ -138,13 +132,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Verify and mount read-only Chromium SquashFS
         id: chromium-input
         shell: bash

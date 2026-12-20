@@ -29,13 +29,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1 # main source snapshot only
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen workspace dependencies
         run: |
           pnpm --version
@@ -97,13 +91,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Prepare architecture output
         run: mkdir -p "$RUNNER_TEMP/site"
       - name: Detect the installed Chromium browser
@@ -157,13 +145,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0 # checkout-history: StrictDoc archives origin/main baseline requirements from Git history
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
@@ -238,13 +220,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen workspace dependencies
         run: |
           pnpm --version
@@ -294,13 +270,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0 # checkout-history: Pages portal compares historical source snapshots and baseline inputs
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Install pinned pnpm
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen workspace dependencies
         run: |
           pnpm --version
