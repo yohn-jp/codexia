@@ -9,6 +9,6 @@ flowchart TD
     PREVIEW --> CONFIRM{"作者が影響を確認?"}
     CONFIRM -->|はい| PROPOSE
     CONFIRM -->|いいえ| DETAIL
-    PROPOSE --> RESULT{"DBのversionと受領記録を照合"}
+    PROPOSE --> RESULT{"DBの版と受領記録を照合"}
     RESULT -->|成功| DETAIL
     RESULT -->|競合| RECHECK

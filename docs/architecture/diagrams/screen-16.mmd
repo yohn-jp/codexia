@@ -4,7 +4,7 @@ flowchart TD
     LOCAL --> CHECK{"設定を保存できた?"}
     CHECK -->|はい| RETURN["同じ原稿/scrollへ"]
     CHECK -->|いいえ| NOTICE["保存失敗を表示 / 原稿は維持"]
-    TYPE -->|認証・セキュリティ| OWNER{"Better Authのowner sessionがあるか"}
+    TYPE -->|認証・セキュリティ| OWNER{"Better Authの所有者セッションがあるか"}
     OWNER -->|いいえ| LOGIN["下書きを守って再認証"]
     OWNER -->|はい| PANEL["Desktop Webのダイアログ（旧Mobile設定routeは撤去済み）"]
     PANEL -->|Passkey／session操作| VERIFY["サーバー側で認可・新たな本人確認・結果を再取得"]
