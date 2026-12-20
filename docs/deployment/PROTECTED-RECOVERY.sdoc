@@ -72,7 +72,7 @@ worker の再開は、元の executor を停止するか書込みを遮断し、
 [[SECTION]]
 MID: d12c21bf89d872b21b9bd59427cb54ee
 UID: DOC-DEPLOYMENT-PROTECTED-RECOVERY-preflight-へ引き渡す非秘密の証拠
-TITLE: Preflight へ引き渡す非秘密の証拠
+TITLE: Preflightに渡す非秘密の証拠
 
 [TEXT]
 MID: 64caf948d1b38a74a0cca32af5c328b2

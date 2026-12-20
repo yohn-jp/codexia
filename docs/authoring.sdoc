@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: fc78805e5629d0f05a923fb11f63a87d
-TITLE: Authoring and recovery
+TITLE: 執筆と復旧
 UID: DOC-AUTHORING
 OPTIONS:
   ENABLE_MID: True
@@ -12,14 +12,14 @@ IMPORT_FROM_FILE: @codexia
 [[SECTION]]
 MID: a4c57105758d1be32ee72628e2111224
 UID: DOC-AUTHORING-postgresql-projects
-TITLE: PostgreSQL projects
+TITLE: PostgreSQL上の作品データ
 
 [TEXT]
 MID: 7183151f54447fda5aa250fbd4189df0
 STATEMENT: >>>
-Codexia stores projects, hierarchy, manuscript revisions, Knowledge, Evidence and approved changes in PostgreSQL. The authoring API exposes this data through stable project/document identifiers; compatibility paths do not represent a Git checkout.
+Codexiaは作品、階層、原稿Revision、Knowledge、Evidence、承認済み変更をPostgreSQLに保存します。執筆APIは安定した作品・文書識別子を通じてデータを扱います。互換用パスはGitチェックアウトを表しません。
 
-The writing hierarchy uses the familiar YAML and Markdown shape:
+執筆階層は、よく使われるYAMLとMarkdownの構成に沿っています。
 
 ```text
 plot/volumes/<volume>/volume.yaml
@@ -28,7 +28,7 @@ plot/volumes/<volume>/chapters/<chapter>/scenes/<scene>.yaml
 manuscript/<volume>/<chapter>/<scene>.md
 ```
 
-Scene metadata names its Markdown document with `manuscript: manuscript/.../scene.md`. The authenticated author UI uses idempotent Persistence API creation and version-checked metadata changes for hierarchy entries; external-agent and module hierarchy changes use reviewed Core operations. Editing a manuscript preserves frontmatter, unsupported metadata and unrelated records.
+シーンのメタデータでは、`manuscript: manuscript/.../scene.md` にMarkdown文書を指定します。認証済み作者UIはPersistence APIで冪等な作成を行い、階層項目のメタデータ変更ではバージョンを照合します。外部エージェントやモジュールによる階層変更には、レビュー済みのCore操作を使います。原稿の編集ではフロントマター、未対応のメタデータ、無関係な記録を保持します。
 <<<
 
 [[/SECTION]]
@@ -36,21 +36,21 @@ Scene metadata names its Markdown document with `manuscript: manuscript/.../scen
 [[SECTION]]
 MID: 7f4ee6685a143e4cd59c78879de3e48b
 UID: DOC-AUTHORING-draft-and-saved
-TITLE: Draft and Saved
+TITLE: 下書きと保存済みの状態
 
 [TEXT]
 MID: 3d0d1fdf5ceb27fb0a235dcef365441f
 STATEMENT: >>>
-| State | Meaning | Recovery boundary |
+| 状態 | 意味 | 復旧できる範囲 |
 | --- | --- | --- |
-| Draft | Text retained in the browser recovery journal | Same browser, author and origin |
-| Saved | The PostgreSQL revision transaction has committed | Recoverable from PostgreSQL project history |
+| 下書き | ブラウザーの復旧記録に保持されたテキスト | 同じブラウザー、作者、オリジン |
+| 保存済み | PostgreSQLのRevisionトランザクションがコミット済み | PostgreSQLの作品履歴から復旧可能 |
 
-The browser reconciles its journal before presenting an editor as recovered and writable. Changing scenes, switching shells or refreshing must preserve recoverable input. A storage error is shown to the author; it is not reported as saved. Clearing browser storage removes that browser recovery copy. Keep pending work in the same browser and origin until it has been saved.
+復旧した編集可能状態を表示する前に、ブラウザーは復旧記録と内容を照合します。シーンの切り替え、シェルの切り替え、再読み込みでも復旧可能な入力を保持します。保存領域のエラーは作者に表示し、保存済みとは報告しません。ブラウザーの保存領域を消去すると、そのブラウザーの復旧用コピーも削除されます。未保存の作業は保存されるまで同じブラウザーとオリジンで保持してください。
 
-A first request definitively rejected before the write releases only that operation's binding, keeping the draft. The author can correct and save it under a new operation ID. A lost or otherwise uncertain result retains the original operation for reconciliation; a rejection of the retry does not settle the earlier attempt.
+書き込み前に最初の要求が明確に拒否された場合、その操作に限って結び付けを解除し、下書きを保持します。作者は内容を修正し、新しいoperation IDで保存できます。結果が失われた場合など、成功・失敗が確定できないときは、照合のため元の操作を保持します。再試行が拒否されても、先行する要求の結果が確定したことにはなりません。
 
-Project versions and document revision IDs fence writes. When another operation has changed the selected base version, Codexia reports a conflict and keeps the author's text for review. It does not automatically merge manuscript prose or overwrite a newer revision.
+作品versionと文書Revision IDで書き込みを保護します。別の操作で選択中の基準versionが変わった場合、Codexiaは競合を報告し、作者のテキストをレビュー用に保持します。原稿を自動で統合したり、新しいRevisionを上書きしたりしません。
 <<<
 
 [[/SECTION]]
@@ -58,14 +58,14 @@ Project versions and document revision IDs fence writes. When another operation 
 [[SECTION]]
 MID: 79eb8534a2360a256dbe306d8845d4c2
 UID: DOC-AUTHORING-desktop-authoring
-TITLE: Desktop authoring
+TITLE: Desktopでの執筆
 
 [TEXT]
 MID: 280f8ca40a0e23ef76f12f40df3d5320
 STATEMENT: >>>
-The current browser authoring UI is Desktop, served at `/desktop/`. The former Mobile Web shell and `/mobile/` route have been retired; they are not supported browser entry points. Native iOS is a separate accepted target, but development and automatic Xcode validation are paused and device acceptance is incomplete. This browser guide and the local preview do not describe or accept the iOS app.
+現在のブラウザー執筆UIはDesktopで、`/desktop/`から利用します。以前のMobile Webシェルと`/mobile/`経路は廃止され、ブラウザーの入口としてはサポートしません。ネイティブiOSは独立した対象であり、その設計と実機受入はiOSの正本に従います。このブラウザー向けガイドとローカルプレビューは、iOSアプリの仕様や受入を定めません。
 
-The editor supports Japanese manuscript typography, ruby and vertical reading. Finish an IME composition before navigation that would unmount the editor; blocked navigation keeps the active text.
+エディターは日本語原稿の組版、ルビ、縦書きに対応します。エディターを外す画面遷移の前にIMEの変換を確定してください。遷移がブロックされたときは、入力中のテキストを保持します。
 <<<
 
 [[/SECTION]]
@@ -73,14 +73,14 @@ The editor supports Japanese manuscript typography, ruby and vertical reading. F
 [[SECTION]]
 MID: e231dc5476f19ef070c5e554b9e23fae
 UID: DOC-AUTHORING-workspace-layouts
-TITLE: Workspace layouts
+TITLE: ワークスペースのレイアウト
 
 [TEXT]
 MID: 21d283fa0d3180d6176c9ee66e4914b9
 STATEMENT: >>>
-Writing, Research and Review presets assemble independent Editor, Outline, Inspector, History and Review panels. Desktop panel grips and dock targets, plus keyboard-accessible move controls, support splits, tabs, ordering, resizing and visibility.
+「執筆」「調査」「レビュー」のプリセットには、独立したエディター、アウトライン、インスペクター、履歴、レビューの各パネルを配置します。Desktopのパネルつまみとdockの配置先、およびキーボードで操作できる移動コントロールで、分割、タブ化、順序変更、サイズ変更、表示・非表示を切り替えます。
 
-**Save layout** stores the arrangement for the author in this browser, separately from draft recovery and PostgreSQL. A malformed layout falls back to a Core preset while preserving the stored value until an explicit replacement save. Missing optional contributions do not prevent other panels from working.
+**レイアウトを保存**すると、配置が作者ごとにこのブラウザーへ保存されます。下書きの復旧記録とPostgreSQLの保存データには含まれません。レイアウトが不正な場合はCoreのプリセットに戻しますが、明示的に別のレイアウトを保存するまでは保存値を保持します。任意のパネルが利用できなくても、他のパネルは引き続き利用できます。
 <<<
 
 [[/SECTION]]
@@ -88,16 +88,16 @@ Writing, Research and Review presets assemble independent Editor, Outline, Inspe
 [[SECTION]]
 MID: d26027adfe11a0544fa4037caded7a40
 UID: DOC-AUTHORING-search-and-terminology
-TITLE: Search and terminology
+TITLE: 検索と用語
 
 [TEXT]
 MID: 86914f71409c36402fa82e503c80e6af
 STATEMENT: >>>
-The optional Search/Terminology module indexes PostgreSQL document revisions. It supports lexical, exact, prefix and scoped queries. Dictionary changes use reviewable proposals.
+任意のSearch/Terminologyモジュールは、PostgreSQLの文書Revisionを索引化します。語句検索、完全一致、前方一致、対象を絞った検索に対応します。辞書の変更はレビュー可能な提案として行います。
 
-Term links are temporary editor and reading decorations; they do not insert links into Markdown. Use Ctrl/Command-click or Ctrl/Command-Enter on an editor term to navigate. Ambiguous aliases remain plain text and can be inspected in the terminology panel.
+用語リンクはエディターと閲覧時だけに表示する一時的な装飾で、Markdownにリンクを書き込みません。エディター内の用語をCtrl/CommandキーとクリックまたはEnterの組み合わせで操作すると移動します。曖昧な別名は通常のテキストとして扱い、用語パネルで確認できます。
 
-Search can explicitly request NLP or Semantic capabilities. Ordinary lexical search does not load models. A Core-only build retains editing without the search module.
+検索ではNLPまたはSemantic機能を明示的に要求できます。通常の語句検索ではモデルを読み込みません。Coreだけの構成でも、検索モジュールなしで執筆できます。
 <<<
 
 [[/SECTION]]
@@ -105,14 +105,14 @@ Search can explicitly request NLP or Semantic capabilities. Ordinary lexical sea
 [[SECTION]]
 MID: eb9b53415f1d5adfe1347b6d8539d507
 UID: DOC-AUTHORING-optional-analysis
-TITLE: Optional analysis
+TITLE: 任意の分析機能
 
 [TEXT]
 MID: 4cde8cb34fe456b1d47aa08f1cc80f66
 STATEMENT: >>>
-Module settings distinguish absent, disabled, enabled-idle and active modules. A missing package requires a compatible image; an enable toggle does not install executable code. Analysis results carry their source project/document revision. Applying a proposal requires author approval and revision validation.
+モジュール設定では、未導入、無効、有効だが待機中、実行中を区別します。パッケージがない場合は互換性のあるコンテナーイメージが必要です。有効化の切り替えだけで実行コードはインストールされません。分析結果には、元になった作品・文書Revisionを記録します。提案を適用するには作者の承認とRevisionの再検証が必要です。
 
-Assistant provider execution requires configuration and explicit consent for external transmission. Selecting no provider keeps local writing and review available. Host-owned usage and job history is stored separately from project data; preserve the deployment's history volume when replacing a container.
+Assistantプロバイダーを使うには設定と、外部送信への明示的な同意が必要です。プロバイダーを選択しない場合も、ローカルでの執筆とレビューを利用できます。ホストが所有する利用記録とジョブ履歴は作品データと分離して保存します。コンテナーを置き換えるときは、配備で指定された履歴ボリュームを保持してください。
 <<<
 
 [[/SECTION]]

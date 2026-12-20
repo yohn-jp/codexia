@@ -12,13 +12,13 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 6fb5091e203be0ff9969bc840e21d81e
 STATEMENT: >>>
-**種別: 採用済み品質ゲート設計・CI未変更。** 本書は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain] のツールを、[LINK: DOC-VERIFICATION-CI-CD, CI/CD]、[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, Test architecture]、[LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, Traceability] に従って**どの証拠で採用可否を判断するか**を所有する。CIの既存 `scripts/ci/impact/contract.mjs` と `.github/workflows/verify.yml` は依然唯一のverification task/plan authority。新しい単独ワークフローを乱立させたり、未実行の検証をpassしたことにしたりしない。
+**種別: 品質gateの受入設計。** 本書は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様toolchain] のtoolを、[LINK: DOC-VERIFICATION-CI-CD, CI/CD]、[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test設計]、[LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, traceability] に従い、**どの証拠で採用可否を判断するか**を定める。唯一のverification task/plan正本は既存の `scripts/ci/impact/contract.mjs` と `.github/workflows/verify.yml` である。単独workflowを新設したり、未実行の検証をpassとみなしたりしない。
 <<<
 
 [[SECTION]]
 MID: c2965d04c9d17c965670207075a45251
 UID: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-ツールと責務対抗案
-TITLE: ツールと責務（対抗案）
+TITLE: ツールと責務の比較案
 
 [TEXT]
 MID: 734dc4c5184226003493da4c792a05a0
@@ -42,7 +42,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 500e746d70b44743f5cdb8fadaa9598f
 UID: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-ci-validationと適合段階
-TITLE: CI validationと適合段階
+TITLE: CI検証と適合段階
 
 [TEXT]
 MID: 6a7d59aa42d9b34a0689bd4b70a3f131
@@ -96,7 +96,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 4bfafe764bdbb042183893bd4cd0a147
 UID: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-openapi-lintdiffruntime検証の分界
-TITLE: OpenAPI lint・diff・runtime検証の分界
+TITLE: OpenAPIのlint・差分・runtime検証の境界
 
 [TEXT]
 MID: 0f682a4a68e870d6dcaab62888c45ae3
@@ -117,7 +117,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: f435525f0b54a21aee60ab1aaa741c32
 UID: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-likec4architecture-atlasのownership
-TITLE: LikeC4・Architecture Atlasのownership
+TITLE: LikeC4・Architecture Atlasの所有領域
 
 [TEXT]
 MID: 1561122df68ba7e6751723f8e9dbe61d
@@ -158,7 +158,7 @@ PRでは小さな回帰チェック、長時間/高負荷は適切に隔離し�
 [[SECTION]]
 MID: d09bc7a2947b5f3e0876708e41165e32
 UID: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-strictdoc全面移行の受入
-TITLE: StrictDoc全面移行の受入
+TITLE: StrictDocへの全面移行の受入
 
 [TEXT]
 MID: 768b77ba6eed590d08eb616cfe562a0b

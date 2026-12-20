@@ -29,7 +29,7 @@ MID: b9d321c0a12449d88e16a4e390d17214
 STATEMENT: >>>
 公開基盤はCloudflare R2の静的オブジェクトとカスタムドメインを用いる。利用者向けの公式配布URLは `deploy/apt/codexia.sources` の `URIs` が所有する。公開WorkflowはRepository Variablesを実行時設定として受け取り、`APT_BASE_URL` をその公式URLと同じオリジンに設定する。バケット名とCloudflare Account IDはWorkflowやCanonに固定しない。
 
-| Actions Variable | 意味・制約 |
+| GitHub Actions変数 | 意味・制約 |
 | --- | --- |
 | `APT_BASE_URL` | `deploy/apt/codexia.sources` に記載した公式公開先のHTTPSオリジン。末尾のスラッシュを正規化し、空値・HTTP・path混入を拒否する |
 | `APT_R2_BUCKET` | 公開用R2バケット。製品ごとのprefixを収容する |

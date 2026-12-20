@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: de31616ecc421835c7c19034b9379144
-TITLE: Infrastructure as code
+TITLE: コードによるインフラ管理（IaC）
 UID: DOC-DEPLOYMENT-IAC
 OPTIONS:
   ENABLE_MID: True
@@ -45,12 +45,12 @@ R4は認証DBを準備する。基盤Tunnelは管理接続として先に稼働�
 [[SECTION]]
 MID: 4d0f924e8fe14805323945c1b3431fe7
 UID: DOC-DEPLOYMENT-IAC-supported-ansible-operations
-TITLE: Supported Ansible operations
+TITLE: 対応するAnsible操作
 
 [TEXT]
 MID: 71e4bcc5159a9be55179565be85b9c9b
 STATEMENT: >>>
-| Stage | 責務 |
+| stage | 責務 |
 | --- | --- |
 | `inspect` | hostとPodmanの読取り専用観測 |
 | `bootstrap` | host、SSH配備鍵、保護された基本secretとruntimeの収束。承認済みの場合のみAuthも準備 |

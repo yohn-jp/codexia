@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: bb9d3d44dace9fee925af2138b6bb48a
-TITLE: PostgreSQL performance baseline harness
+TITLE: PostgreSQL性能計測ハーネス
 UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS
 OPTIONS:
   ENABLE_MID: True
@@ -12,18 +12,18 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 2a487abee86c2f54b6658a80c5be6793
 STATEMENT: >>>
-See [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, Performance measurement] for evidence rules and [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model] for supported and rejected work envelopes. The harness uses PostgreSQL as the only runtime authority. Git carries deterministic synthetic fixture files only.
+計測証拠の扱いは [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測と証拠管理]、測定対象の上限と拒否される処理の範囲は [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, バックエンド読み取りモデル] に従う。ハーネスではPostgreSQLを実行時データの唯一の正本として扱い、Git上の決定的なテスト用データは合成入力の搬送にのみ使う。
 <<<
 
 [[SECTION]]
 MID: 960ff23bf780f890b32f0d04d0424bd7
 UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-run-against-disposable-postgresql
-TITLE: Run against disposable PostgreSQL
+TITLE: 使い捨てPostgreSQLで実行する
 
 [TEXT]
 MID: 211f4e1c951e06f96b1fb2651ff0ff14
 STATEMENT: >>>
-Use a fresh loopback PostgreSQL database named `codexia_perf_*`. The fixture applies the repository declarative schema and creates synthetic records without cleanup. Do not point it at author, shared, CI, or production databases. From the repository root:
+loopbackからのみ接続できる新しいPostgreSQLデータベースを用意し、リポジトリの宣言的スキーマを適用する。fixtureは合成レコードを追加し、自動では後片付けしない。作業者用、共有、CI、本番のデータベースへ接続してはならない。以下はリポジトリのルートから使い捨てDBを起動する例である。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -35,18 +35,15 @@ podman run --detach --rm --name codexia-perf-baseline-20261115 \
   "$(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { parsePostgresImage } from "./scripts/shared/postgres-image.mjs"; console.log(parsePostgresImage(readFileSync("deploy/quadlet/codexia-db.container", "utf8")))')"
 export CODEXIA_TEST_DATABASE_URL='postgres://codexia:codexia@127.0.0.1:55440/codexia_perf_baseline'
 export CODEXIA_AUTH_TEST_DISPOSABLE=1
-export BENCH_REPEATS=20
-export BENCH_BROWSER_SAVE_REPEATS=3
-export BENCH_TIMEOUT_MS=600000
-export CODEXIA_PERF_POOL_MAX=10
-export CODEXIA_PERF_LOCK_POLL_MS=25
 node scripts/performance/run.mjs /tmp/codexia-postgresql-baseline-20261115
 node scripts/performance/summarize.mjs /tmp/codexia-postgresql-baseline-20261115/results
 ```
 
-The output path must be new. The runner records the exact source and dirty state, built output hashes, toolchain, OS/CPU, PostgreSQL version and `pg_settings` snapshot/hash, fixture hashes, sample counts and cold/warm conditions. Raw JSON, the machine summary, Markdown tables and Chromium CPU profiles remain under the output directory. Keep raw evidence outside product documentation.
+出力先には新しいディレクトリのパスを指定する。実行scriptは対象ソースと作業ツリーの変更状態、build成果物のhash、実行環境のtoolchain、OS／CPU、PostgreSQL versionと設定のsnapshot、fixture hash、標本数、初回／再利用の条件を記録する。生のJSON、機械可読なsummary、Markdown表、Chromium CPU profileは出力ディレクトリ内に保持する。生データは製品文書やGitへ入れず、[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測と証拠管理] の保管規則に従う。
 
-`BENCH_SIZES` selects a comma-separated subset of `small,long-form,knowledge-dense,limit-999,limit-1000,limit-1001`. The default measures `small,long-form,knowledge-dense,limit-999`. `BENCH_BROWSER_SIZES` selects browser runs and defaults to `small,long-form`. `BENCH_TIMEOUT_MS` defaults to 600000 (10 minutes) per worker; the earlier 180-second budget is insufficient for the measured long-form fixture. `BENCH_REPEATS` controls Core and browser navigation repeats; `BENCH_BROWSER_SAVE_REPEATS` controls editor save/receipt repeats per document size and defaults to 3. Set these variables before the command to narrow a run. `CODEXIA_E2E_CHROMIUM` selects a system Chromium; otherwise Playwright's installed Chromium is used. Browser probes use `/desktop/`, the Better Auth browser OAuth flow, the authenticated Persistence API, real PostgreSQL revisions, isolated browser storage and the current IndexedDB journal/save protocol.
+データセットの名称・規模・内容・件数・境界と、選択したときの結果は `scripts/performance/dataset.mjs`、`scripts/performance/run.mjs` および対応するテストが所有する。本書にテスト用データごとの寸法や期待結果を複製しない。入力manifest、transport plan、シーン本文のバイト列が同一であることは取込処理が検証する。DBに保存された文書／Revision数、Markdownのバイト数、PostgreSQL tupleのバイト数、Knowledge／Evidenceの件数・容量、投影容量は実DBまたはCore projectionから記録し、テスト用データの準備時間と計測対象処理の所要時間を分ける。
+
+`BENCH_SIZES` と `BENCH_BROWSER_SIZES` は既存の実行スクリプトで計測対象のデータセットを選ぶ。実際の識別子と既定値は実行スクリプトが所有する。反復回数・timeout・pool設定・lock観測間隔を変更する場合は、該当scriptの入力契約を確認する。`CODEXIA_E2E_CHROMIUM` はsystem Chromiumの選択に使い、未指定時はPlaywrightのChromiumを使う。ブラウザーprobeは `/desktop/`、Better AuthのブラウザーOAuthフロー、認証済みPersistence API、PostgreSQL Revision、分離したブラウザーstorage、現行IndexedDB journal／save protocolを使う。
 <<<
 
 [[/SECTION]]
@@ -54,21 +51,14 @@ The output path must be new. The runner records the exact source and dirty state
 [[SECTION]]
 MID: 94062317e6eaa734913ed0fcc7eb604c
 UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-postgresql-fixture-dimensions
-TITLE: PostgreSQL fixture dimensions
+TITLE: PostgreSQL計測用テストデータの定義元
 
 [TEXT]
 MID: 93198d3abad08dfe76e5e9b82f5af6f8
 STATEMENT: >>>
-| Fixture | Planned documents | Shape and additional records | Expected outcome |
-| --- | ---: | --- | --- |
-| `small` | 8 | 1 volume, 1 chapter, 6 scenes; first 3 bodies are 1 KiB, 100 KiB and 1 MiB, remaining bodies 4 KiB; 3 extra revisions on the first scene | supported |
-| `long-form` | 400 | 2 volumes, 20 chapters, 378 scenes; first 3 bodies are 1 KiB, 100 KiB and 1 MiB, remaining bodies 4 KiB; 10 extra revisions on the first scene | supported |
-| `knowledge-dense` | 100 | 1 volume, 5 chapters, 94 scenes; first 3 bodies are 1 KiB, 100 KiB and 1 MiB, remaining bodies 2 KiB; 100 Knowledge nodes, 200 aliases, 400 Evidence anchors/mentions, 100 assertions and supporting links; 5 extra revisions | supported |
-| `limit-999` | 999 | 1 volume, 1 chapter, 997 scenes; first 3 bodies are 1 KiB, 100 KiB and 1 MiB, remaining bodies 1 KiB; 1 extra revision | supported |
-| `limit-1000` | 1,000 | 1 volume, 1 chapter, 998 scenes; first 3 bodies are 1 KiB, 100 KiB and 1 MiB, remaining bodies 1 KiB; 1 extra revision | seeding rejected with `conflict` |
-| `limit-1001` | 1,001 | 1 volume, 1 chapter, 999 scenes; first 3 bodies are 1 KiB, 100 KiB and 1 MiB, remaining bodies 1 KiB; 1 extra revision | seeding rejected with `conflict` |
+計測用データセットの名称、構造、record数、本文量、追加データ、拒否される境界は `scripts/performance/dataset.mjs` が定義し、`scripts/performance/performance.test.mjs` が入力の再現性と境界での結果を検証する。これらの機械的な値を別の表で管理しない。
 
-Dataset identity is derived from the fixed plan and content hashes, independent of the temporary output path or generated PostgreSQL IDs. Before migration or seeding, the importer verifies the manifest, transport plan and exact scene bytes against that identity. Persisted document and revision counts, logical Markdown bytes, PostgreSQL tuple bytes, Knowledge/Evidence row counts and bytes, and measured projection bytes are recorded from the database or actual Core projection. Fixture setup time is recorded separately and is never included in workload latency.
+ハーネスはmanifestとtransport planを照合してからテスト用データを作成する。永続化されたrecord数と容量は、生成計画ではなく対象databaseと実際のCore projectionから取得する。初期化時間は個々の処理負荷の計測時間に含めない。
 <<<
 
 [[/SECTION]]
@@ -76,33 +66,29 @@ Dataset identity is derived from the fixed plan and content hashes, independent 
 [[SECTION]]
 MID: a1947e22842c703e112adbeb7938672d
 UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-workloads-and-interpretation
-TITLE: Workloads and interpretation
+TITLE: 計測処理と結果の読み方
 
 [TEXT]
 MID: f28aba7ea81f151c44b493079ecaa15e
 STATEMENT: >>>
-Core workloads measure cold current snapshot materialization, repeated current reads, first and warm pinned reads, scene/tree reads, Knowledge/Evidence projection access, literal search, writing statistics, revision listing/body reads, and document save/proposal/approval/apply/receipt replay. Projection bytes are recorded from the pinned reader; projection generation is included in cold snapshot materialization. `limit-999` measures cold Core materialization at the persistence limit.
+Coreの計測では、現在のsnapshotの初回構築、現在状態の読み取りの再利用、固定snapshotの読み取り、scene／tree、Knowledge／Evidenceの投影、文字列検索、執筆統計、Revision一覧と本文、文書保存、提案／承認／適用／receipt再送を計測する。投影容量は固定snapshot readerから記録し、初回snapshot構築には投影の生成も含む。受入上限付近と意図的に拒否されるテスト用データを選択した実行では、拒否結果とstatusを保持する。拒否された初期化を計測対象処理の成功時間として扱わず、必要な入力が計測されなかった実行は正常完了とみなさない。
 
-To exercise the seed-time rejection, select `BENCH_SIZES=limit-1000,limit-1001` explicitly. The PostgreSQL persistence adapter rejects creation of the 1,000th active document with `conflict`. The Core worker result records the error with status `NOT_CHECKED`. The failure occurs before the worker records any snapshot operation or sample. The runner exits nonzero. Run the separate `summarize.mjs` command shown above to carry the worker status and error into `summary.json`.
+ブラウザー計測ではログイン可能状態、authorのログイン、project／scene間の移動、editorでの編集、IndexedDB journalへの書き込み、PostgreSQL save receiptを観測する。各browser workerはOAuth登録に必要なassetを生成し、その識別情報をreportに含める。認証用テストデータの準備とbrowser assetのbuildは、計測対象処理の所要時間から分ける。合成keyboard eventとanimation frameの観測はprobeであり、native IMEや入力から画素までの受入証拠ではない。
 
-Browser workloads measure login readiness, author login, project/scene navigation, editor changes, strict IndexedDB journal writes, and PostgreSQL save receipts at the three body sizes. They use the built API and the product authoring UI. Each browser worker builds assets for its own OAuth registration and records their hash under `harness.browserAssets`. Authentication fixture setup and browser asset build time are separate from the measured workload phases. Synthetic keyboard events and animation-frame opportunities are probes, not native IME or input-to-pixel acceptance.
+`scripts/performance/render-profile.mjs <dataset> <output.json> [--runs N]` はproduction buildのDesktop執筆画面を計測する。待機、入力、caret移動、selection変更、save receipt、文書切替を対象とする。取得項目と指標の表記はscriptの出力契約に従う。component名ごとの計測とminified buildの性能計測を分け、同じrunの値を混同しない。`CODEXIA_PERF_UNMINIFIED` と `PERF_CPU_PROFILE_OPS` の値・選択方法はscriptが所有する。browser asset buildの環境設定も実行scriptの契約を参照する。計測probeは製品bundleに含まれない。
 
-`scripts/performance/render-profile.mjs <dataset> <output.json> [--runs N]` profiles the Desktop authoring surface of the production build. For idle, typing, caret movement, selection change, a manual save receipt and document switching it records React commits and the performed renders per component, ScriptDuration, task, layout and style-recalculation deltas over the operation interval, long tasks, the input-to-animation-frame distribution, and the ordered API requests. Run it once per independent process and database; report the median and the range of at least three runs. Per-component counts need component names, so run one attribution pass with `CODEXIA_PERF_UNMINIFIED=1` (the same build with minification off); take timings from the minified build. `PERF_CPU_PROFILE_OPS` lists operations to profile with the V8 sampler. The fixture builds browser assets with `NODE_ENV=production`; the Better Auth fixture otherwise leaves `NODE_ENV=test` for the Vite build and bundles React's development build. The probe observes commits through the React DevTools hook and is not part of the product bundle.
+成功したoperationごとに、アプリケーションの実時間、Node CPU／RSS、SQL query数、返却row数、PostgreSQL driverのrowCount、serialized result bytes、SQL round-trip、pool取得、transaction時間、lock待ち、投影／result容量、process I/Oを取得可能な範囲で記録する。ブラウザーの各計測区間ではbrowser CPU／RSS、IndexedDB活動、API status／body容量、network転送、long taskも記録する。SQL round-tripにはclient／networkの時間が含まれ、PostgreSQL executorだけの時間ではない。lock計測は短い待機を取り逃すことがある。PostgreSQL serverのCPU／RSSと、scan row数・物理I/O数はこのハーネスでは測定しない。
 
-Each successful operation stores application wall time, Node CPU/RSS, SQL query count, returned rows, PostgreSQL driver's `rowCount`, serialized result bytes, SQL round-trip time, pool acquisition time, transaction duration, sampled PostgreSQL lock waits, projection/result bytes and process I/O where available. Browser phases also capture browser CPU/RSS, IndexedDB activity, API status/body sizes, network transfer and long tasks. SQL round-trip time includes client/network overhead; it is not PostgreSQL executor-only time. Lock wait is a 25 ms `pg_stat_activity` sample and may miss short waits. PostgreSQL server CPU/RSS and scanned-row/physical-I/O counts are not measured by this harness.
+初回／再利用の定義、条件を揃えた比較、timeoutや失敗の扱いは [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測と証拠管理] に従う。実行スクリプトが `NOT_CHECKED` とした結果は、成功した標本が一部あっても未完了である。
 
-Cold means the first Core materialization in a fresh worker for a new project version. PostgreSQL shared buffers and host page caches are not flushed. Pinned reads use the durable projection written by that cold materialization. Compare only matched source/build, fixture, browser, database configuration, pool settings, sample counts and conditions. Seeding, migrations, API startup, failed operations, pending operations and timeouts are not successful workload latency. A `NOT_CHECKED` worker remains incomplete even when earlier successful samples are retained.
-
-Run the focused harness tests with the other required checks from [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md):
+変更時は既存の対象テストと他の必須検証を実行する。[検証手引き](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) に記載した他の必要な確認と合わせて実行する、ハーネスに絞った既存testの例:
 
 ```sh
 CODEXIA_TEST_DATABASE_URL='postgres://codexia:codexia@127.0.0.1:55440/codexia_perf_harness_tests' \
   pnpm exec node --test scripts/performance/*.test.mjs
 ```
 
-Set `CODEXIA_E2E_CHROMIUM` and `CODEXIA_AUTH_TEST_DISPOSABLE=1` after a Core build to additionally execute the browser benchmark smoke and IndexedDB probes. The Core CI writing browser lane also executes the same smoke against a fresh disposable database on its private PostgreSQL service, through a loopback-only forwarding adapter. The smoke is not a full matched performance campaign. The focused test database must also be disposable; the persistence pipeline test adds records and does not clean them up. Full verification uses the separate `codexia_test` database described by the verification guide.
-
-Historical Core64, Git/OCI and release probes are specific to their recorded source and artifact identities. The retired Core64 and C62 OCI probe sources are available at commit `91b6cb64a85da6c8f4b864a5843ac7fb776e08fa` under `scripts/performance/`. Use the source, runtime and artifact identities from the historical report for reproduction. The historical wave0 manifest remains accessible in the [pinned archive revision](https://github.com/yohn-jp/codexia/blob/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/evidence/performance/wave0/INDEX.json); use the current [artifact verifier](https://github.com/yohn-jp/codexia/blob/main/scripts/performance/artifacts.mjs) with a local copy of that manifest.
+Coreのbuild後、`CODEXIA_E2E_CHROMIUM` と `CODEXIA_AUTH_TEST_DISPOSABLE` を設定すると、browser benchmark smokeとIndexedDB probeも実行できる。Core CIのwriting browser laneも、専用PostgreSQL service上の新しい使い捨てDBで同じsmokeを実行する。このsmokeは条件を揃えた性能campaignの代替ではない。focused test databaseも使い捨てにし、testがrecordを追加した後に削除しない点に注意する。全体検証に使う `codexia_test` databaseは検証手引きの所有に従う。
 <<<
 
 [[/SECTION]]
@@ -110,14 +96,14 @@ Historical Core64, Git/OCI and release probes are specific to their recorded sou
 [[SECTION]]
 MID: a7749de2d8fa416d9dcab9a4d80c1911
 UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-api-startup
-TITLE: API startup lifecycle harness
+TITLE: API起動計測ハーネス
 
 [TEXT]
 MID: a7749de2d8fa416d9dcab9a4d80c1912
 STATEMENT: >>>
-The startup collector and validator are owned by `scripts/performance/api-startup.mjs`; its co-located unit tests run with `node --test scripts/performance/api-startup.test.mjs`. The existing disposable App/Auth lifecycle fixture calls the collector's `capture` command after runtime continuity verification with the outcome and evidence paths, checkpoint, image role, container ID, image ID, OCI timestamps and systemd timestamps, and passes container output through stdin. Only fixed startup milestones and numeric timings are persisted, not raw logs.
+起動計測collectorとvalidatorは `scripts/performance/api-startup.mjs` が所有し、対応するtestで検証する。使い捨てApp/Auth lifecycle fixtureはruntime continuity確認後にcollectorを呼び、結果と証拠へのpathを渡す。container出力はstdin経由で受け取り、生logではなく固定の起動milestoneと数値のtimingだけを保存する。
 
-The workflow invokes `node scripts/performance/api-startup.mjs validate "$RUNNER_TEMP/codexia-push-app-lifecycle/outcome.json"` to check profile completeness and write a job summary. The separate `api-startup-profile.json` artifact uses schema version 1 and contains source SHA, run ID, attempt, scenario and per-container samples with image identity, checkpoint labels, status, milestone uptimes/durations and separate host timing observations. The diagnostic artifact is retained for 90 days independently of the lifecycle acceptance bundle. The collector does not run a second host lifecycle or own any deployment mutation. See [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, performance measurement] for comparison and evidence rules.
+既存のworkflowはcollectorの`capture`／`validate` contractに従い、artifactとjob summaryを出力する。artifactのschema、field、保存期間はcollectorとworkflowが所有し、本書に複製しない。診断artifactはlifecycle acceptance bundleと分離し、collectorは別のhost lifecycleや配備変更を実行しない。計測の比較・証拠の扱いは [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測と証拠管理] に従う。既存のworkflowは `node scripts/performance/api-startup.mjs validate "$RUNNER_TEMP/codexia-push-app-lifecycle/outcome.json"` を実行してprofileの完全性を確認し、job summaryを出力する。collectorの単体testは `node --test scripts/performance/api-startup.test.mjs` で実行する。
 <<<
 
 [[/SECTION]]

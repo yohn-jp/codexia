@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 534a41a605a51045469a89c999a118a3
-TITLE: PostgreSQL 物理データ詳細契約
+TITLE: PostgreSQLの物理データ詳細契約
 UID: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT
 OPTIONS:
   ENABLE_MID: True
@@ -12,9 +12,9 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: c664c5ed3f7ecd0627e41dff5ac70d22
 STATEMENT: >>>
-**種別: PostgreSQLの意味・schema変更ライフサイクルを定義する規範的設計契約。** 概念関係・author-owned data・immutable revision・project境界は [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] と [LINK: DOC-ARCHITECTURE-CORE, Core] が所有する。物理テーブル・列・DDL制約・索引の唯一の定義元は宣言的SQLであり、本書のDB-ID・表は意味上の責務・権限・schema変更の受入条件を説明する。物理構造を独立して再定義しない。設計と実SQLが矛盾した場合は変更判断を所有正本へ戻す。
+**種別: PostgreSQLの意味とスキーマ変更の流れを定める規範的設計契約。** 概念関係、作者が所有するデータ、不変Revision、作品境界は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] と [LINK: DOC-ARCHITECTURE-CORE, Core] が所有する。物理テーブル・列・DDL制約・索引の唯一の定義元は宣言的SQLである。本書は意味上の責務、権限、スキーマ変更の受入条件を定め、物理構造を独立して再定義しない。設計と実SQLが矛盾した場合は、変更判断を該当する正本へ戻す。
 
-**物理正本:** `packages/persistence-postgres/schema/` の宣言的DDL、統合器は `src/schema.ts` と `src/schema-source.ts`、認証スキーマは `packages/api/src/auth-schema.ts` が所有する。live DBのDDL差分と適合状況は対象環境から観測し、本書へ手入力しない。
+**物理正本:** `packages/persistence-postgres/schema/` の宣言的DDL、統合器は `src/schema.ts` と `src/schema-source.ts`、認証スキーマは `packages/api/src/auth-schema.ts` が所有する。対象DBのDDL差分と適合状況は対象環境から観測し、本書へ手入力しない。
 <<<
 
 [[SECTION]]
@@ -25,16 +25,16 @@ TITLE: スキーマの分離と所有権
 [TEXT]
 MID: e0d56c3f8c792eea29527c77c3375306
 STATEMENT: >>>
-| DB ID | 所属 | 所有実装 | 責務・不変条件 |
+| DB識別子 | 責務の範囲 | 正本・参照先 | 契約上の意味 |
 | --- | --- | --- | --- |
-| DB-APP-001 | public のアプリドメイン表 | packages/persistence-postgres/schema/public.sql、postgres-store.ts | 作者原稿・構成・Revision・Knowledge・Evidence・ChangeSet・module recordの唯一の永続正本 |
-| DB-BIND-001 | public schemaのcomment（収束の受領印） | packages/persistence-postgres/src/schema.ts | `codexia-schema:<fingerprint>` はDDL正本のSHA-256識別を、全schemaがその版へ収束し差分ゼロを確認した後に1回だけ記録する受領印である。表を持たず、作品正本データではない。物理一致の証明でも、更新の承認でもない |
-| DB-AUTH-001 | codexia_auth | packages/api/src/auth-schema.ts、migrate-auth.ts、better-auth.ts | Better Authのuser、Passkey、session、OAuth等とrevocation。アプリpublic schemaから分離する |
-| DB-CLIENT-001 | browser IndexedDB | app/src/storage/、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, Interaction] | 未確定のdraft/回復journal。PostgreSQLの代替正本や第二writerではない |
-| DB-STATE-001 | codexia_job_history、codexia_activity、codexia_speaker_state | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-サーバー永続状態req-data-005, サーバー永続状態] | 同一クラスタ上のジョブ、操作位置、適用済み Speaker 状態。専用の所有者と DML 権限を持ち、既存アプリ DB ログインを共有する |
-| DB-DERIVED-001 | module cache / index / model | [LINK: DOC-ARCHITECTURE-MODULES, Modules] | 再構築可能な派生物。原稿や作者判断を再保存しない |
+| DB-APP-001 | 採用済みの作品データ | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、[LINK: DOC-ARCHITECTURE-CORE, Core]、宣言的SQL | 作者原稿・構成・Revision・Knowledge・Evidence・ChangeSet・モジュール記録の唯一の永続正本 |
+| DB-BIND-001 | スキーマ収束の受領印 | packages/persistence-postgres/src/schema.ts | `codexia-schema:<fingerprint>` はDDL正本のSHA-256識別を、全対象スキーマがその版へ収束し差分ゼロを確認した後に一度だけ記録する受領印である。表を持たず、作品正本データではない。物理一致の証明でも、更新の承認でもない |
+| DB-AUTH-001 | 認証・失効記録 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証と認可] | Better Authが所有する認証データはアプリケーションデータから分離する |
+| DB-CLIENT-001 | ブラウザーのIndexedDB | app/src/storage/、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作契約] | 未確定の下書きと回復記録。PostgreSQLの代替正本や2つ目の書き込み元ではない |
+| DB-STATE-001 | サーバー運用状態 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-サーバー永続状態req-data-005, サーバー永続状態] | ジョブ、操作位置、適用済み Speaker 状態を同じクラスタ内の別々の領域に保存する。専用の所有者と DML 権限を持ち、既存アプリ DB ログインを共有する |
+| DB-DERIVED-001 | 再構築可能な派生データ | [LINK: DOC-ARCHITECTURE-MODULES, モジュール] | モジュールのキャッシュ、索引、モデルなどの派生物。原稿や作者の判断を再保存しない |
 
-認証schemaの物理DDLをpublicのアプリ宣言的スキーマへ移さない。認証用role、スキーマ管理role、アプリroleの分離は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, Auth]、deploy/ansible/verify-postgres-roles.sql、[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証ランタイム手順] と照合する。roleが一致するだけで権限全体を検証済みとはしない。
+認証スキーマの物理DDLを公開アプリの宣言的スキーマへ移さない。認証用role、スキーマ管理role、アプリroleの分離は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証と認可]、deploy/ansible/verify-postgres-roles.sql、[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証ランタイム手順] と照合する。roleが一致するだけで権限全体を検証済みとはしない。
 <<<
 
 [[/SECTION]]
@@ -47,22 +47,7 @@ TITLE: アプリスキーマの定義元と意味索引
 [TEXT]
 MID: f953e515638054c3182f6855d4c75971
 STATEMENT: >>>
-公開アプリケーションデータの表、列、型、default、nullability、キー、制約、索引、triggerの唯一の定義元は [公開アプリスキーマの宣言的SQL](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/public.sql) とする。データの意味と所有範囲は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、作者が確定する操作と正本の意味は [LINK: DOC-ARCHITECTURE-CORE, Core] が所有する。実DBのデータ辞書・ERDは正規SQLを適用した使い捨てDBから導出し、手書きの物理台帳を設けない。
-
-DB-T001〜DB-T014は次の領域内の識別子を指す。対応するDDLは上記のSQLで参照し、この索引へ再掲しない。
-
-| DB ID | 意味上の対象 |
-| --- | --- |
-| DB-T001 | 作品 |
-| DB-T002 | 文書・階層・論理削除 |
-| DB-T003 | 不変Revision |
-| DB-T004 | 編集要求の同一性・保存receipt |
-| DB-T005〜007 | Knowledgeのnode・alias・relation（曖昧な名前をID同一性の証明に使わない） |
-| DB-T008〜009 | EvidenceのRevision上の位置・引用照合と位置履歴 |
-| DB-T010 | Evidenceとnodeの紐付け |
-| DB-T011〜012 | 構造化されたAssertionと、その根拠との関係 |
-| DB-T013 | ChangeSetの承認と適用 |
-| DB-T014 | moduleが所有するauthor-approvedな記録（再構築可能なcacheとは分離） |
+公開アプリケーションデータの表、列、型、既定値、NULL許容性、キー、制約、索引、トリガーの唯一の定義元は [公開アプリスキーマの宣言的SQL](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/public.sql) とする。データの意味と所有範囲は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、作者が確定する操作と正本の意味は [LINK: DOC-ARCHITECTURE-CORE, Core] が所有する。この参照先が意味上の対象を定義し、SQLが物理構造を定義する。実DBのデータ辞書・ERDは正規SQLを適用した使い捨てDBから導出し、手書きの物理台帳や対象索引を設けない。
 <<<
 
 [[/SECTION]]
@@ -70,12 +55,12 @@ DB-T001〜DB-T014は次の領域内の識別子を指す。対応するDDLは上
 [[SECTION]]
 MID: bcd098c27b0879aa44677752422c2f95
 UID: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-主な参照整合性indextrigger
-TITLE: 主な参照整合性・index・trigger
+TITLE: 主な参照整合性・索引・トリガー
 
 [TEXT]
 MID: f4536be74d975ced6642d2673431366b
 STATEMENT: >>>
-参照・履歴・承認の意味は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] に従う。索引・外部キー・triggerの名前や定義は [公開アプリスキーマの宣言的SQL](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/public.sql) が所有する。索引の存在、定義、重複、選択度、実クエリ計画は別々に検査する。表示名や説明だけでは性能要求を満たしたことにならない。期待catalogを実DBに追従させて逸脱を容認してはならない。
+参照・履歴・承認の意味は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] に従う。索引・外部キー・トリガーの名前や定義は [公開アプリスキーマの宣言的SQL](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/public.sql) が所有する。索引の存在、定義、重複、選択度、実クエリ計画は別々に検査する。表示名や説明だけでは性能要求を満たしたことにならない。期待catalogを実DBに追従させて逸脱を容認してはならない。
 <<<
 
 [[/SECTION]]
@@ -83,22 +68,22 @@ STATEMENT: >>>
 [[SECTION]]
 MID: fad537bad41100b3ad5b6b8983fcb516
 UID: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-migration互換性実行条件
-TITLE: Migration・互換性・実行条件
+TITLE: 移行・互換性・実行条件
 
 [TEXT]
 MID: 9c3b0a3b305318572efd232aa19dd79c
 STATEMENT: >>>
-- DDLの正本は schema/ の宣言的SQL（public、codexia_job_history、codexia_activity、codexia_speaker_state、backup/codexia_backup）だけである。番号付きmigration、適用台帳表、journal、独自のSQL列挙、独自の移行engineは持たない。差分算出・DDL生成・依存順・plan時点のDB状態照合は[ツールチェーン宣言](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/toolchain.json) で固定した pgschema のネイティブ plan/apply（`--output-json`、`--plan`、fingerprint照合）が担い、src/schema.ts は呼び出し、advisory lock、検証用DBの隔離、承認planの照合、所有者・未管理objectの判定だけを統合する。単一トランザクションでの適用は要求しない。部分適用は許容するが、未収束状態を公開してはならず、正常状態として扱ってはならない。
+- DDLの正本は schema/ 配下の宣言的SQLだけである。対象やファイルの構成は宣言的SQLとそのソース定義が所有する。番号付き移行、適用台帳、実行記録、独自のSQL列挙、独自の移行エンジンは持たない。差分算出・DDL生成・依存順・plan時点のDB状態照合は[ツールチェーン宣言](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/toolchain.json) で固定した pgschema のネイティブなplan/apply（`--output-json`、`--plan`、fingerprint照合）が担い、src/schema.ts は呼び出し、advisory lock、検証用DBの隔離、承認済みplanの照合、所有者・未管理objectの判定だけを統合する。単一トランザクションでの適用は要求しない。部分適用は許容するが、未収束状態を公開してはならず、正常状態として扱ってはならない。
 - 収束の受領印はfingerprintをpublic schemaのcommentに記録するだけで、全schemaの適用、plan差分ゼロの確認、実効権限（所有者roleとアプリケーションroleのACL）の確定が済んだ後にだけ書く。権限の確定に失敗した場合は受領印を発行せず未収束のままにする。適用を始める前に受領印を外すため、中断した状態は常に「受領印なし」の未収束として観測される。受領印の一致は物理schemaの一致を意味しない。runtimeは読取りだけで受領印を照合し、一致しなければ起動を拒否する。
 - 物理一致は管理者権限の assertPostgresSchemaConverged が、受領印の一致、全schemaのpgschema plan差分ゼロ、無効indexの不在で証明する。受領印が一致していても、未管理object、列・制約・indexの差異、削除されたobjectはdriftとして停止し、自動修復も採用もしない。
 - plan・検証は対象DBとは別の使い捨てDB（`codexia_plan_*`）で行う。対象DBへ一時schemaを作らない。使い捨てDBは実行ごとに作成し、その実行が作ったものだけを破棄する。DB名は所有・生成・用途の証拠ではないため、既存の同名prefixのDBや異常終了で残ったDBを自動で削除せず、運用者の判断に委ねる。CREATEDB権限は管理者だけが持つ。
 - 初期化は、未収束かつ作品データを持たない状態だけを同一リリースとして再開できる。空のDB（拡張・event trigger・他schema・未管理objectなし）または同一fingerprintで中断した状態で、各schemaをネイティブplanで適用し、収束後に受領印を書く。別リリース、作品データのある未収束、未知objectを含む状態は無変更で拒否する。同時実行はadvisory lockで直列化され、適用は1回だけ行われる。
-- 未管理objectを含むDBの初期化拒否は、他のschemaを作る前に行い、拒否時に物理状態を変えない。backup/codexia_backup は、関係を1つも持たない管理者所有namespaceだけを初期化（またはその中断再実行）として扱う。初期化の完了は、最後に書く schema comment の完了印（`codexia-backup:initialized`）と state singleton で表し、DDL適用後・singleton作成前の中断は初期化印（`codexia-backup:initializing`）で稼働状態の喪失と区別して再開できる。初期化印のない稼働状態でtableが欠損している場合（全relationの喪失を含む）は、createで再作成せず無変更で停止し、state singletonも黙って再作成しない。
+- 未管理objectを含むDBの初期化拒否は、他のschemaを作る前に行い、拒否時に物理状態を変えない。バックアップ用スキーマは、関係を1つも持たない管理者所有namespaceだけを初期化（またはその中断再実行）として扱う。初期化の完了は、最後に書く schema comment の完了印（`codexia-backup:initialized`）と state singleton で表し、DDL適用後・singleton作成前の中断は初期化印（`codexia-backup:initializing`）で稼働状態の喪失と区別して再開できる。初期化印のない稼働状態でtableが欠損している場合（全relationの喪失を含む）は、createで再作成せず無変更で停止し、state singletonも黙って再作成しない。
 - 保守（既存DBのschema更新）は明示的な承認済みplanだけで行う。`planPostgresSchemaChange` は対象DBの現状と候補版の差を使い捨てDBで計算し、保存済みnative plan集合のdigest、保存先、旧版・目標版の識別とschema別step数を返す。独自承認形式やstep集合の正本は返さない。適用側は同じdigestの承認をそのまま要求し、承認後にplanが変わった場合（stepの増減、対象版・前版の不一致）は再承認を求める。承認できるstepはtable、table.index、table.constraint、table.trigger、function のcreateと、宣言済みtableへの非破壊な列追加（単一の `ALTER TABLE ... ADD COLUMN`。generated・identity・関数または式のDEFAULTによるtable書換えを伴うものを除く）だけで、drop・その他のalter・rewrite・未知directive付き・権限stepは拒否する。列追加に伴うCHECK制約はtable.constraintのcreate（NOT VALID後にVALIDATE）として同じ承認に含まれ、既存データに適合しなければ適用は失敗して全体がロールバックされる。認定済み旧版の列欠損は旧版宣言との差として拒否し、承認済み追加として計画しない（pgschemaの読取専用wait directiveは例外とし、独立したDDL承認対象にしない）。データ保全、writer停止、公開gate閉鎖、事前backup、承認のbindingは既存のDeployment Engineが所有し、schema libraryは承認digestの検証と適用だけを担う。
-- 管理者は NOLOGIN 所有者を `PGOPTIONS=-c role=<owner>` のセッションroleとして使い、pgschemaが作成するobjectの所有者を所有者roleに保つ。所有者が単一であることは適用前に確認し、他roleが所有するobjectは検査できないため拒否する。ACLはpgschema管理外で privileges/application-privileges.sql が収束させる。backup/codexia_backup は同じネイティブplan/applyで収束し、宣言SQL内のGRANTはpgschemaが管理する。
+- 管理者は NOLOGIN 所有者を `PGOPTIONS=-c role=<owner>` のセッションroleとして使い、pgschemaが作成するobjectの所有者を所有者roleに保つ。所有者が単一であることは適用前に確認し、他roleが所有するobjectは検査できないため拒否する。ACLはpgschema管理外で privileges/application-privileges.sql が収束させる。バックアップ用スキーマは同じネイティブなplan/applyで収束し、宣言SQL内のGRANTはpgschemaが管理する。
 - 通常起動はschema変更を暗黙適用しない。受領印が対象版と異なる更新は、承認された物理schema変更としてだけ実行できる。Preflightがplan-maintenance（読取りのみ）でnative planを保存し、そのdigestをDeployment planと承認に束縛する。承認後の更新処理が、host lock・再観測・公開ゲート閉鎖・writer停止・更新前バックアップを経てapply-maintenance（承認digest必須、API writerが稼働していないことを要求）で承認済みplanをそのまま適用する。失敗時は公開を閉じたまま、再計画・再承認または明示restoreで収束する。
-- Better Authのcodexia_authは公式Better Auth migrationとCodexia revocation migrationが対象で、pgschemaの管理対象外。packages/api/src/auth-schema.ts はcatalog fingerprintを照合する。packages/api/src/migrate-auth.ts の適用は明示 --apply と専用role/schema identityを必要とする。
-- API epochはTypeSpecの単一宣言（`packages/http-contract/src/main.tsp`）、persistence formatは deploy/update-compatibility.json と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] に従う。SQLの追加だけを互換宣言にしない。
+- Better Authの認証スキーマは公式Better Auth migrationとCodexiaの失効migrationが対象で、pgschemaの管理対象外。packages/api/src/auth-schema.ts はcatalog fingerprintを照合する。packages/api/src/migrate-auth.ts の適用は明示 --apply と専用role/schema identityを必要とする。
+- API epochはTypeSpecの単一宣言（`packages/http-contract/src/main.tsp`）、永続化形式は deploy/update-compatibility.json と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] に従う。SQLの追加だけを互換宣言にしない。
 <<<
 
 [[/SECTION]]
@@ -111,19 +96,19 @@ TITLE: 宣言的スキーマ管理の正本・識別・状態分類
 [TEXT]
 MID: a471b5d2517c4803989a15b783ff6202
 STATEMENT: >>>
-**種別: 採用済み規範的設計。** 本節は PostgreSQL の「あるSQLを何回実行したか」ではなく「承認された所望の物理状態に収束したか」を判断する唯一のスキーマ管理モデルである。対象は public、codexia_job_history、codexia_activity、codexia_speaker_state と、独立した運用主体が所有する codexia_backup。概念データの意味と実効権限は本書の他節・[LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model]・[LINK: DOC-DEPLOYMENT-BACKUP, Backup] に従う。配備の操作経路と承認は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] が所有する。
+**種別: 採用済み規範的設計。** 本節は PostgreSQL が承認された所望の物理状態へ収束したかを判断する唯一のスキーマ管理モデルである。対象スキーマの構成は宣言的SQLが所有し、バックアップスキーマは独立した運用主体が所有する。概念データの意味と実効権限は本書の他節・[LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]・[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] に従う。配備の操作経路と承認は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備のライフサイクル] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] が所有する。
 
-| 対象 | 唯一のauthority・証拠 | 同一視してはならないもの |
+| 対象 | 唯一の正本・証拠 | 同一視してはならないもの |
 | --- | --- | --- |
-| 所望の物理形状 | packages/persistence-postgres/schema/ の4アプリSQLと backup/codexia_backup.sql。承認済みDB詳細設計を実行可能な形で表す | 過去の累積DDL、migration履歴、既存DBの偶然の形状 |
-| アプリschemaのソース識別 | 4アプリDDLから schema-source.ts が算出する fingerprint。OCI内の認定済み宣言と対応する。Backup DDLは別の運用schema authorityとして検証する | 実DBの物理一致、Backup schemaの完了印、API epoch、persistence format、OCI digest |
-| 実DBの現在状態 | 対象cluster/DBを特定したpgschema native planの差分、pg_catalog、無効index、所有者・ACLと必要なデータ契約 | schema commentの一致、テストfixtureの期待値、推定した適用履歴 |
-| 変更内容 | pgschemaのnative JSON plan（対象状態・依存順・plan fingerprintを含む保存ファイル） | 独自step一覧・順序エンジン・独立の承認文書 |
+| 所望の物理形状 | packages/persistence-postgres/schema/ 配下の宣言的SQL。物理オブジェクトの定義はSQLだけが所有する | 過去の累積DDL、migration履歴、既存DBの偶然の形状 |
+| アプリスキーマのソース識別 | 宣言的SQLの対象から算出するfingerprint。入力と識別方法はソース定義およびツールチェーン宣言が所有する | 実DBの物理一致、バックアップスキーマの完了印、API epoch、永続化形式、OCI digest |
+| 実DBの現在状態 | 対象cluster/DBを特定したpgschemaネイティブ計画の差分、pg_catalog、無効な索引、所有者・ACLと必要なデータ契約 | スキーマcommentの一致、テストfixtureの期待値、推定した適用履歴 |
+| 変更内容 | pgschemaのネイティブJSON計画（対象状態・依存順・計画fingerprintを含む保存ファイル） | 独自step一覧・順序エンジン・独立の承認文書 |
 | 変更許可と復旧intent | 既存Deployment plan/approval、host lock、同じdeployment transaction/backup証跡 | DBの受領印、別のschema-controllerや新journal |
-| 実行完了の軽量な受領印 | public schema commentの codexia-schema:<fingerprint>。全schema再plan差分ゼロ・実効権限と必要な契約の検査後にのみ発行 | 物理一致の独立証明、権限、実行承認 |
-| 他のauthority | Better Authはcodexia_auth、Ansibleは管理role/資格情報、OpenTofuはインフラ/State Backend | アプリDDLへの認証schema取り込み、State Backendに対するpgschema適用 |
+| 実行完了の軽量な受領印 | public schema commentの codexia-schema:<fingerprint>。全対象schemaの再計画差分がゼロで、実効権限と必要な契約を検査した後にのみ発行 | 物理一致の独立証明、権限、実行承認 |
+| 他の正本 | Better Authは認証データ、Ansibleは管理role/資格情報、OpenTofuはインフラ/State Backendを所有する | アプリDDLへの認証schema取り込み、State Backendに対するpgschema適用 |
 
-**観測は物理状態・受領印・操作intentの組で行う。** 受領印だけで正常、受領印の不在だけで空DB、SQLの空白・コメント変更だけで非互換とは決めない。source SHA/OCI digest・DDL source識別・native plan・実DBの状態・互換性（API epoch/persistence format）を別々に照合する。通常のAPI起動は受領印の読取り検査だけを行い、DDL実行やpgschema起動を行わない。管理側の公開・更新・採用判断には別途物理収束の証明を要求する。
+**観測は物理状態・受領印・操作intentの組で行う。** 受領印だけで正常、受領印の不在だけで空DB、SQLの空白・コメント変更だけで非互換とは決めない。source SHA/OCI digest・DDL source識別・native plan・実DBの状態・互換性（API epoch/永続化形式）を別々に照合する。通常のAPI起動は受領印の読取り検査だけを行い、DDL実行やpgschema起動を行わない。管理側の公開・更新・採用判断には別途物理収束の証明を要求する。
 
 | 分類 | 必要な観測と前提 | 許される次の操作 |
 | --- | --- | --- |
@@ -143,7 +128,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: a471b5d2517c4803989a15b783ff6203
 UID: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval
-TITLE: Native Planの承認境界・適用・中断復旧
+TITLE: ネイティブ計画の承認境界・適用・中断復旧
 
 [TEXT]
 MID: a471b5d2517c4803989a15b783ff6204
@@ -152,18 +137,18 @@ STATEMENT: >>>
 
 | 境界 | 必須の事前条件・実行 | 禁止・失敗時の帰結 |
 | --- | --- | --- |
-| Plan作成 | [ツールチェーン宣言](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/toolchain.json) に定めた配布物・checksumのpgschemaを用い、対象DBとは別の同一PG17クラスタ内の使い捨てplan DBでnative planを生成する。計画は本番対象DBのread-only観測であり、検証用DBだけを当該操作が所有する | 対象DBに一時schemaを作らない。名前prefixを根拠とする既存/異常残存DBのDROPは禁止。検証不能な計画を承認可能にしない |
-| 非破壊判定 | 保存native planのステップ種別・操作を保守的許可リストで検査し、認定済みprior版の実構造が欠けていないことを確認する | 許可範囲と例外は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-migration互換性実行条件, 更新の実行条件] に従う。失われた既存objectの再createは拒否し、createという語だけを安全性の証明にしない |
+| 計画作成 | [ツールチェーン宣言](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/toolchain.json) に定めた配布物・checksumのpgschemaを用い、対象DBと同じPostgreSQLクラスタの使い捨て計画DBでネイティブ計画を生成する。計画は本番対象DBの読取り専用観測であり、検証用DBだけを当該操作が所有する | 対象DBに一時schemaを作らない。名前prefixを根拠とする既存/異常残存DBのDROPは禁止。検証不能な計画を承認可能にしない |
+| 非破壊判定 | 保存済みネイティブ計画のステップ種別・操作を保守的許可リストで検査し、認定済み旧版の実構造が欠けていないことを確認する | 許可範囲と例外は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-migration互換性実行条件, 更新の実行条件] に従う。失われた既存objectの再createは拒否し、createという語だけを安全性の証明にしない |
 | 承認 | 物理stepがある変更だけ、同じ対象・同じ候補・同じPlan digestに対する既存Deployment承認を要求する | 独自SchemaPlanApproval、stepハッシュ、部分集合再利用、別controller、第二journalを作らない |
 | 適用前の最終観測 | 同じhost lock、対象DB identity・候補OCI・Planファイルとdigestを再検証。writerを停止、公開gateを閉じ、既存backup契約で変更前の保全証拠を確定する | 変更前の保全や排他を省略したDDL実行、通常API起動経路からの暗黙DDL実行を拒否 |
-| 適用 | 承認済み保存ファイルそのものをpgschema native apply --planへ渡す。pgschemaのplan時点状態fingerprint照合・依存順・schemaごとの適用トランザクションを利用する。管理用roleとアプリDML用roleを分離し、ACLは別責務の正本で収束させる | 独自SQL逐次runner・別の差分エンジンを作らない。planが変化/期限切れ/対象不一致なら無変更停止し、再plan・再承認を要する |
+| 適用 | 承認済み保存ファイルそのものをpgschemaのネイティブな `apply --plan` へ渡す。pgschemaの計画時点状態fingerprint照合・依存順・schemaごとの適用トランザクションを利用する。管理用roleとアプリDML用roleを分離し、ACLは別責務の正本で収束させる | 独自SQL逐次runner・別の差分エンジンを作らない。計画が変化/期限切れ/対象不一致なら無変更停止し、再計画・再承認を要する |
 | 収束認定・公開 | 全対象schemaを再planして差分ゼロを検査し、無効index、必要なowner/ACL、実データ契約、Auth・互換性・候補readinessを確認してから受領印と公開を確定する | 受領印だけを見て公開しない。権限/物理検査失敗時は受領印を正常発行しない。新candidateを起動・公開しない |
 | 中断と再開 | 既存transaction、保存済み旧Quadlet・認定release、完了済み事前backup、実DB、閉じたgateと停止writerを再照合。残差native planを生成し、変更されたPlanを既存承認で再承認して同じjournalを継続する | 旧承認の流用、元Planの無条件再適用、journal破棄、異なる候補への暗黙移行を禁止 |
 | 失敗後の切戻し | DDL未適用と旧版物理一致を旧版自身のnative plan差分ゼロ・受領印で証明できる場合だけ旧サービスへの復旧を許す。適用済み/不明なら旧Quadlet定義だけ保護してwriterは起動せず、公開停止とjournal保持を継続する | 旧Quadletを書き戻したことをDB復元の証拠にしない。部分適用を単純なrelease切替で巻き戻さない。復元は独立backupから明示実行する |
 
 **排他と権限:** Deploymentのhost lockはAPI停止・保全・公開の一連の操作を直列化し、PostgreSQL advisory lockはスキーマ収束処理を直列化する。pgschemaで生成するオブジェクトの所有者は管理されたNOLOGIN role、通常APIのroleはDMLのみとし、DDL・所有者へのSET ROLE・資格情報更新を許さない。停止・通信断・プロセス強制終了を含む失敗は、実際のゲート・writer・DB・journalを再観測してから次の遷移を決める。観測不能は成功ではない。
 
-**Backupの例外ではなく別の所有範囲:** codexia_backupのdesired stateもpgschemaで管理するが、管理用スキーマの初期化中断はその既存初期化印とsingletonから認定する。稼働済みbackup表やsingletonの欠落を自動修復しない。Better Authのmigration、OpenTofu State Backend、オフVM暗号化backupの記録はこのschema planに取り込まない。
+**バックアップは例外ではなく別の所有範囲:** バックアップ用スキーマの所望状態もpgschemaで管理するが、管理用スキーマの初期化中断はその既存初期化印とsingletonから認定する。稼働済みbackup表やsingletonの欠落を自動修復しない。Better Authのmigration、OpenTofu State Backend、オフVM暗号化backupの記録はこのschema planに取り込まない。
 <<<
 
 [[/SECTION]]
@@ -176,18 +161,18 @@ TITLE: 宣言的移行の検証義務と完了判定
 [TEXT]
 MID: a471b5d2517c4803989a15b783ff6206
 STATEMENT: >>>
-**以下は受入基準であって、現行実装の合格記録ではない。** 詳細な物理検証の実行所有者は [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL contract verification]、Deployment状態遷移の検証所有者は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, Deployment lifecycle verification]。テスト名、手動で書いた仕様書、過去HEADの成功、ローカルユニットテストだけでは製品の本番実行経路の受入を代替しない。
+**以下は受入基準であって、現行実装の合格記録ではない。** 詳細な物理検証の実行所有者は [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL契約検証]、配備状態遷移の検証所有者は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクル検証]。テスト名、手書きの仕様書、過去HEADの成功、ローカルユニットテストだけでは製品の本番実行経路の受入を代替しない。
 
-| 検証の契約 | 必要な独立証拠・失敗時のOracle |
+| 検証の契約 | 必要な独立証拠・失敗時の判定基準 |
 | --- | --- |
-| 正本の一意性 | 旧累積migration、台帳、旧runner、比較専用経路、旧backup手書きupgradeが実行系にない。4アプリDDL＋backup DDL、pgschema配布物/checksum、運用・StrictDoc参照が同じauthorityを指す |
-| 初期化と再実行 | PG17、管理されたNOLOGIN所有者、Unix Socket/rootless Podmanで空DBからnative初期化→物理差分ゼロ。中断後は同一初期化intentだけ再開。未管理object・作品データあり・異なる認定版は書換え前に拒否 |
+| 正本の一意性 | 旧累積migration、台帳、旧runner、比較専用経路、旧backup手書きupgradeが実行系にない。宣言的DDL、pgschema配布物/checksum、運用・StrictDoc参照が同じ正本を指す |
+| 初期化と再実行 | [DB契約検証ツールチェーン](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/tests/db-contract/toolchain.json) が宣言するPostgreSQL major version、管理されたNOLOGIN所有者、Unix Socket/rootless Podmanを使い、空DBからネイティブ初期化して物理差分ゼロを確認する。中断後は同一初期化intentだけを再開する。未管理object・作品データあり・異なる認定版は書換え前に拒否 |
 | 互換・無変更 | 同一DDLは再planゼロ、DDLの書式/コメントだけの変更は物理DDLを実行せず、正当な受領印更新だけ実施。通常API起動とimage-only更新はDDL無変更 |
 | 承認済み加算更新 | 既存行/Revision、所有者・ACL、candidate/plan/backupの同一性を維持。native planのdigest一致でapplyし、変更/陳腐化、旧構造の欠落、drop/alter/未知step、別候補を拒否 |
 | 変更前の失敗 | 誤digest/未承認のplanを拒否し、DBが不変なら旧版を安全復旧してjournalを消せる。復旧不能は成功にせず保護状態を保持 |
 | 物理変更後の失敗 | 2 schema間の部分適用、applyプロセス中断、候補起動失敗では公開閉・writer停止・旧版未起動・journal/backup保持を実測。receiptだけの判断を禁止 |
 | 残差再承認と再々開 | partial→held→誤/旧承認拒否→残差Planの再承認→同じjournal/backupで正常公開。再開失敗/電源断からの再々開と一時ファイル残存を実経路で検証 |
-| restoreと運用状態 | 独立restoreで物理catalog、実データ・Revision、owner/ACL、auth/backupの一致を証明。Backup初期化中断と稼働中の物理欠損を区別 |
+| restoreと運用状態 | 独立復元で物理カタログ、実データ・Revision、所有者/ACL、認証/バックアップの一致を証明。Backup初期化中断と稼働中の物理欠損を区別 |
 | 並行性・安全境界 | host lock/DB advisory lock、API writerの停止確認、管理者role境界、未管理object、無効index、pgTAP/catalog、保護された公開gateを検証 |
 | コストと単純化 | 旧/新の管理コード・DDL・テストの行数、独自責務の有無、同一環境の初期化/no-op/加算更新/復元所要時間を分離比較。CI全体の所要時間をDDL実行速度と混同しない |
 
@@ -321,9 +306,9 @@ TITLE: 確定状態の保存と独立復旧
 [TEXT]
 MID: 5cb0dcfeb076fbd225d67b14b657f2ee
 STATEMENT: >>>
-1. 正規新規構築で全確定状態をDBに保存する。ファイルベースのhistory mount、ストア、形式読取、保守CLIを製品経路に置かない。
-2. backup producerはDB専用の単一経路とし、age・S3・独立receipt・host lock・復元時の権限検証は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] に従う。
-3. PostgreSQL 17と空の派生cacheから新規隔離VMを復元する受入を先行させ、その構成で実S3・独立復元の本番運用受入を行う。保全物や独立鍵は削除しない。旧v2 reader・予防的互換実装は設けない。
+確定した作品データはPostgreSQLに保存する。ファイルベースのhistory mount、ストア、形式読取、保守CLIを製品経路に置かない。旧v2 readerや予防的互換実装を設けない。
+
+DBのbackup producerは単一経路とし、age・S3・独立receipt・host lock・復元時の権限検証は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] に従う。独立復旧の受入では隔離環境へ復元し、保持した保全物と独立鍵を使って、作品データと運用状態が回復することを検証する。具体的な構成と実行時点は配備・バックアップの正本と対象HEADのCI/PR証拠に従う。
 <<<
 
 [[/SECTION]]
@@ -363,7 +348,7 @@ TITLE: 変更・逸脱の扱いとツール検討の境界
 MID: 0099824a6d01ff340dd1bd4418316906
 STATEMENT: >>>
 - 新テーブル/列の採否は論理設計、宣言的DDL、加算更新plan、既存データ互換、rollback/restore、必要なAPI・MCP・UI・テストを一体でレビューする。
-- **採用済みの検証経路:** [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL contract verification] に従い、使い捨て DB に正規 SQL を適用する。pgTAP と pg_catalog で物理 schema を照合し、tbls で可視化を生成する。対象コミットの検証結果は対応する CI 証拠で確認する。
+- **採用済みの検証経路:** [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL契約検証] に従い、使い捨て DB に正規 SQL を適用する。pgTAP と pg_catalog で物理schemaを照合し、tbls で可視化を生成する。対象コミットの検証結果は対応する CI 証拠で確認する。
 - ERDとデータ辞書はこの規範契約とSQLを適用した実DBから生成・照合する派生物であり、新しい独立DB正本としない。
 - DBスキーマ管理は固定版pgschemaの宣言的plan/applyに限る。OpenTofuはインフラ正本のまま、DBスキーマとは独立する。pgschemaが扱わないrole・ACL・認証schemaは既存の保護された経路が所有し、独自のmigration engineや旧方式との二重運用を作らない。
 - 物理形状、認証スキーマの権限、CRUDから実DBへの追跡はそれぞれ独立に検証する。索引の照合だけで全体の適合を認定しない。
@@ -379,11 +364,11 @@ TITLE: 書込トランザクションの有限待機
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1002
 STATEMENT: >>>
-作品単位の既存lock・advisory lockと冪等性を維持し、runtime接続のlock待機、statement実行、idle in transactionに有限の上限を設ける。値は正規の接続／トランザクション設定で所有し、保存・大規模apply・保守を区別した実PG17計測で決める。固定値の採用は計測前に宣言しない。timeout・abort・接続断でtransactionを確実にrollbackし、poolの接続を安全に解放する。DB確定前の成功receiptを返さない。同一projectのlock保持、別projectの並行保存、idle接続、timeout後の再試行、commit後応答喪失を実DBで検証する。HTTPエラーと再送は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] が所有する。
+作品単位の既存lock・advisory lockと冪等性を維持し、runtime接続のlock待機、statement実行、idle in transactionに有限の上限を設ける。値は正規の接続／トランザクション設定で所有する。timeout・abort・接続断でtransactionを確実にrollbackし、poolの接続を安全に解放する。DB確定前の成功receiptを返さない。同一projectのlock保持、別projectの並行保存、idle接続、timeout後の再試行、commit後応答喪失を実DBで検証する。HTTPエラーと再送は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約] が所有する。
 
 接続取得、lock待機、statement実行、idle in transactionの採用値は、[POSTGRES_WAIT_BUDGET](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/src/postgres-store.ts) が所有し、runtime Poolの全接続へ適用する。呼出側が明示した値だけがこれを上書きでき、`read` の明示statement予算はtransaction内で優先される。保守CLIなど経路別の予算が必要になった場合は、同じ設定の所有者で明示的に上書きし、第二の設定経路を作らない。
 
-値は実PostgreSQL 17で、無制限設定のPoolを用いて次の経路を区別して計測し決めた。既存文書へのrevision保存（直列と並行）、ChangeSetの作成・承認後のapply（操作数を段階的に増加）、保守CLIが使う走査クエリ（多数のprojectに対するページ取得）、Pool飽和時の接続取得待ち、同一project lock待ちである。lock待ちは最長のapplyが完了する時間に余裕を持たせ、statementとidleは最長の1 transaction全体より長く1 statementよりはるかに長い値とした。単一ホストの合成計測であり、実運用の分布や全域性能は証明しない。[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] に絶対閾値はないため、承認済み予算との衝突はない。観測で不足が示された場合は計測を添えて値を改訂する。測定コマンドと結果は検証を行うPull Requestに残し、この文書へ実行結果を置かない。
+採用値はPostgreSQLの実測に基づき決定した。測定条件・集計値・測定限界は採用時の [PR #1319](https://github.com/yohn-jp/codexia/pull/1319) を参照し、本書へ実測内容を再掲しない。以後の再計測と適合証拠は対象HEADのPR/CIで確認する。性能上の絶対閾値は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] で定めていないため、承認済み予算との衝突はない。
 
 lock_timeout（55P03）、statement_timeout（57014）、idle-in-transaction終了（25P03）、接続断・connection取得超過は `PersistenceError` の `unavailable` に写像し、既存のAPIは503 `PERSISTENCE_UNAVAILABLE` を返す。transactionがrollbackまたはサーバー側で終了した失敗と、COMMIT応答喪失のような結果不明を同じ型で返すため、利用者は同一Idempotency-Keyでのみ再送し、保存済みならreceiptの再生で確定する。ROLLBACKに失敗した接続とサーバーに切断された接続はPoolへ戻さず破棄する。
 <<<

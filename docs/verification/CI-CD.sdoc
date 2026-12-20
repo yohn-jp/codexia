@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [[SECTION]]
 MID: 5e56186f06cb608ceec458ccb0919270
 UID: DOC-VERIFICATION-CI-CD-bootstrap-and-publication-boundary
-TITLE: Bootstrapの認定と配布の境界
+TITLE: 初回セットアップ用成果物の認定と配布の境界
 
 [TEXT]
 MID: 578a3e3a4a3a840aa6ca0ae7ac30ba6e
@@ -29,14 +29,14 @@ Backend OCI publicationと本番handoffは `backend-release.yml` と `backend-de
 [[SECTION]]
 MID: e44d525a3bd77ef33278552421fd2990
 UID: DOC-VERIFICATION-CI-CD-incompatible-deployment-admission-and-impact
-TITLE: Incompatible deployment admission and impact
+TITLE: 非互換環境の配備受付と影響範囲
 
 [TEXT]
 MID: 8252e24d7f8f69d6cf9347fb4b1e675a
 STATEMENT: >>>
-The [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-実行系統と互換性境界, Deployment lifecycle] owns route selection, compatibility axes, approval, checkpoint and recovery semantics. Incompatible installed environments are refused without mutation. There is no automated epoch transition or coordinated deployment fixture inventory. Candidate Backend and Frontend must remain mutually compatible.
+配備経路の選択、互換性の軸、承認、チェックポイント、復旧の意味は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-実行系統と互換性境界, 配備ライフサイクル] が所有する。互換性のない導入済み環境は変更を加えずに拒否する。epochの自動移行や、配備fixtureの一括台帳は設けない。候補のBackendとFrontendは相互に互換でなければならない。
 
-The ordinary verification graph retains deployment contract, read-only planner, bootstrap admission, release compatibility, backup/restore and ordinary transaction regression tests. The disposable lifecycle workflow exercises initial activation, compatible update and rollback. No exact-source, mandatory main, or release certificate requirement is relaxed; old publication certificates are read-only historical evidence, never an executable transition. Production enrollment and live acceptance are not CI claims.
+通常の検証graphには、配備契約、読み取り専用planner、bootstrap受付、release互換性、backup/restore、通常トランザクションの回帰試験を残す。使い捨てライフサイクルworkflowでは、初回有効化、互換更新、rollbackを検証する。exact-source、必須main、release certificateの要件は緩和しない。過去のpublication certificateは読み取り専用の履歴証拠であり、実行可能な状態遷移には使わない。本番登録と実環境での受入をCIの証明として扱わない。
 <<<
 
 [[/SECTION]]
@@ -44,22 +44,22 @@ The ordinary verification graph retains deployment contract, read-only planner, 
 [[SECTION]]
 MID: 8772502139efd18a44a3c151132bb882
 UID: DOC-VERIFICATION-CI-CD-desktop-toolchain--independent-migration-gates
-TITLE: Desktop toolchain — independent migration gates
+TITLE: Desktopの開発ツール一式と独立した移行ゲート
 
 [TEXT]
 MID: 79143939223c1b7c24affc6529b60214
 STATEMENT: >>>
-WEB-01 ([#790](https://github.com/yohn-jp/codexia/issues/790)) accepts TypeScript 7 native type checking with Vite 8 independently of CSS migration. Require workspace and test type checking, emitted declarations, Node built-in types, Core/Full builds and OCI, OAuth source boundaries, Desktop browser E2E and existing mandatory verification and security checks. Do not use TypeScript 5 fallback, suppressed diagnostics or skipped tasks as proof.
+WEB-01 ([#790](https://github.com/yohn-jp/codexia/issues/790)) では、CSS移行とは独立して、Vite 8と組み合わせたTypeScript 7標準の型検査を受け入れる。workspaceとtestの型検査、宣言ファイルの出力、Node組み込み型、Core/FullのbuildとOCI、OAuthのソース境界、Desktopのbrowser E2E、既存の必須検証とsecurity checkを要求する。TypeScript 5へのfallback、診断の抑制、taskのskipを証拠に使わない。
 
-WEB-02 ([#791](https://github.com/yohn-jp/codexia/issues/791)) integrated vanilla-extract into the Desktop build. Its verification covers Light/Dark/Paper theme parity, CSS/JS output and performance comparisons, CodeMirror interaction and Desktop browser E2E. WEB-01 compiler acceptance and native iOS SwiftUI acceptance remain independent.
+WEB-02 ([#791](https://github.com/yohn-jp/codexia/issues/791)) ではvanilla-extractをDesktop buildに統合した。その検証ではLight/Dark/Paper各themeの同等性、CSS/JSの出力と性能比較、CodeMirrorの操作、Desktopのbrowser E2Eを確認する。WEB-01のcompiler受入とiOS SwiftUIのnative受入は、それぞれ独立している。
 
-Workspace builds and `pnpm typecheck`, `pnpm typecheck:tests`, `pnpm typecheck:safety`, and `pnpm typecheck:deployment` use the root TypeScript 7 native `tsc`. The test-source runner supplies each existing verification scope as a project and reports compiler diagnostics through the corresponding `test-types-*` task. The shared tsconfig opts in to the installed Node types so project checks and declaration emit resolve Node built-ins consistently.
+workspaceのbuildと `pnpm typecheck`、`pnpm typecheck:tests`、`pnpm typecheck:safety`、`pnpm typecheck:deployment` は、rootのTypeScript 7標準 `tsc` を使う。test-source runnerは既存の各検証範囲をprojectとして渡し、対応する `test-types-*` taskでcompiler診断を報告する。共通tsconfigは導入済みのNode型を明示的に使い、project検査と宣言出力でNode組み込み型を一貫して解決する。
 
-The [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, system design] owns deployment boundaries; [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] owns cross-component route selection, initial pair activation, coordinated maintenance/recovery and shared exclusion; [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, first activation] and [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, compatible update / rollback] own operational transitions. CI supplies source-bound conformance evidence and cannot redefine their requirements.
+配備境界は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計] が所有する。component間の経路選択、初回pairの有効化、協調した保守・復旧、共有排他は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] が所有する。運用上の遷移は [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回有効化] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新・rollback] が所有する。CIはsourceに結び付いた適合証拠を提供し、これらの要件を定義し直さない。
 
-This is the normative execution and release architecture. [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, Test architecture] owns proof placement and test design; [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) owns local commands; [Deployment](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md), [LINK: DOC-VERIFICATION-OCI-RELEASE, OCI releases], [LINK: DOC-DEPLOYMENT-IAC, Infrastructure as code] and [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] own artifact formats, operator procedures and compatibility policy. This contract describes required behavior, including requirements not yet implemented; a green run is evidence only for the checks actually performed.
+本書は実行とreleaseに関する規範的な設計である。証拠の配置とtest設計は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test設計] が、ローカル実行commandは [Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md) が所有する。artifact形式、運用手順、互換性方針は [Deployment](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)、[LINK: DOC-VERIFICATION-OCI-RELEASE, OCI release]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備] が所有する。本契約は未実装の要件も含めて要求動作を記述する。runが成功しても、実際に行った検査の証拠に限られる。
 
-**仕様ツール導入の採用済み目標:** [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, Specification tooling acceptance] はTypeSpec/StrictDoc/MCP v2/pgTAP/LikeC4/Threagile/k6の検証義務を定義する。これは既存verification task/impact selectionの置換や新CIタスクの実行完了を意味しない。実装PRが既存のsingle machine authorityへ登録し、exact-source/selected task証明を満たした場合にのみgateとして有効化する。
+**仕様ツール導入の採用済み目標:** [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, 仕様ツールの受入設計] はTypeSpec/StrictDoc/MCP v2/pgTAP/LikeC4/Threagile/k6の検証義務を定義する。これは既存のverification taskやimpact selectionの置換、新CI taskの実行完了を意味しない。実装PRで既存のsingle machine authorityに登録し、exact-sourceとselected taskの証明を満たした場合に限りgateとして有効化する。
 <<<
 
 [[/SECTION]]
@@ -67,25 +67,25 @@ This is the normative execution and release architecture. [LINK: DOC-VERIFICATIO
 [[SECTION]]
 MID: cf91c35b2153408f5d4ef7c699a5edc7
 UID: DOC-VERIFICATION-CI-CD-single-machine-authority
-TITLE: Single machine authority
+TITLE: 機械的な正本を一つに保つ
 
 [TEXT]
 MID: 863ee755a7a019ae05637dcac0a9993b
 STATEMENT: >>>
-| Responsibility | Canonical implementation |
+| 責務 | 正本となる実装 |
 | --- | --- |
-| Task inventory, groups, producer dependency and required job names | [ci-contract.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/contract.mjs) |
-| Impact selection, plan validation and digest | [plan.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/plan.mjs) |
-| Per-task input-closure proof validation | [ci-task-input-proof.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/input-proof.mjs) |
-| Task producer invocation, input-proof generation, and coverage input inventory | [group.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/group.mjs), [ci-task-input-proof.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/input-proof.mjs), [ci-coverage-inputs.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/coverage-inputs.mjs) |
-| Workspace prerequisites and execution | [ci-workspace.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/workspace.mjs), [group.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/group.mjs) |
-| Verification DAG | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) calls [verify-profile.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify-profile.yml) for `profile-core` and `profile-full`; each call owns that profile Build and Browser matrix. |
-| Same-run artifact retrieval and final certification | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) retrieves each selector-validated immutable artifact ID through [download-artifacts.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/download-artifacts.mjs), verifies its SHA-256 and extracts only the plan or report JSON. Certification downloads at most two selected reports at a time. Each report has its own output directory, and both downloads settle before a failed batch stops certification. [certify.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/certification/certify.mjs) validates the downloaded evidence. |
-| Release eligibility and exact main source | [policy.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/policy.mjs), [verify-source.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/verify-source.mjs) |
+| task inventory、group、producer依存、必須job名 | [ci-contract.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/contract.mjs) |
+| 影響範囲の選択、planの検証、digest | [plan.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/plan.mjs) |
+| taskごとの入力閉包証明の検証 | [ci-task-input-proof.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/input-proof.mjs) |
+| task producerの起動、入力証明の生成、coverage入力inventory | [group.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/group.mjs), [ci-task-input-proof.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/input-proof.mjs), [ci-coverage-inputs.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/coverage-inputs.mjs) |
+| workspaceの前提条件と実行 | [ci-workspace.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/workspace.mjs), [group.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/group.mjs) |
+| 検証DAG | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) は `profile-core` と `profile-full` について [verify-profile.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify-profile.yml) を呼び出す。各callが該当profileのBuildとBrowser matrixを所有する。 |
+| 同一runのartifact取得と最終認定 | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) は [download-artifacts.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/download-artifacts.mjs) を使い、selectorで検証した各不変artifact IDを取得し、SHA-256を検証してplanまたはreportのJSONだけを展開する。Certificationは一度に最大2件の選択済みreportを取得する。各reportには専用出力directoryがあり、失敗したbatchで認定を止める前に両方の取得結果を確定する。[certify.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/certification/certify.mjs) が取得した証拠を検証する。 |
+| release適格性とexact main source | [policy.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/policy.mjs), [verify-source.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/verify-source.mjs) |
 
 変更パスは Git の NUL 区切り差分で取得し、改名元と改名先を別々に判定する。PR の三点比較、セキュリティ検査のマージ結果、統合候補の親とツリーの照合は、それぞれの認定条件に従う。
 
-Do not maintain a parallel hand-written inventory. Update the declarative contract, workflow, impact rules, coverage checks, evidence selector, certifier and release consumers together when their interfaces change. Every workspace, test source, required profile and named validation must be covered. Workspace prerequisites come from package scripts and declared dependencies, never regex parsing the root test command.
+並行する手書きinventoryを維持しない。宣言的contract、workflow、impact規則、coverage検査、証拠selector、certifier、release consumerのinterfaceを変える場合は、関連箇所を同時に更新する。すべてのworkspace、test source、必須profile、名前付き検証を対象に含める。workspaceの前提条件はpackage scriptと宣言済み依存関係から得る。rootのtest commandを正規表現で解析して決めない。
 <<<
 
 [[/SECTION]]
@@ -93,25 +93,14 @@ Do not maintain a parallel hand-written inventory. Update the declarative contra
 [[SECTION]]
 MID: 40f412f5051580224989696fe20b87ad
 UID: DOC-VERIFICATION-CI-CD-http-contract-verification
-TITLE: HTTP contract verification
+TITLE: HTTP契約の検証
 
 [TEXT]
 MID: 01351ec8ef3d31c60189ad7f06e894ca
 STATEMENT: >>>
-The TypeSpec compiler, deterministic OpenAPI artifact check, Redocly lint,
-Fastify schema and route checks, and oasdiff run through the existing HTTP
-contract tasks. Changes to a shared contract select the affected downstream
-client checks under their existing owners. The Repository Audit Pages workflow
-validates and publishes the static API reference for its own checked-out SHA.
+TypeSpec compiler、決定論的なOpenAPI artifact検査、Redocly lint、Fastify schema・route検査、oasdiffは、既存のHTTP契約taskで実行する。共有contractを変更した場合は、既存の責務に従って影響を受ける下流clientの検査を選択する。Repository Audit Pages workflowは、自身がcheckoutしたSHAに対応する静的API参照を検証して公開する。
 
-Compare the candidate OpenAPI with the event's immutable base commit. Pull
-requests use `pull_request.base.sha` and pushes use `before`. For historical
-bases read the approved OpenAPI blob. For source-only bases, build in a separate
-checkout of that SHA with its frozen toolchain. An unavailable base fails the
-comparison. A generation
-mismatch, invalid contract, rejected schema conversion or error-level breaking
-change fails the contract task. The Verify certifier still binds task execution
-to the selected source, plan, run attempt and immutable artifact.
+候補OpenAPIをeventの不変base commitと比較する。pull requestでは `pull_request.base.sha`、pushでは `before` を使う。過去のbaseでは承認済みOpenAPI blobを読む。sourceしかないbaseでは、そのSHAを別checkoutし、固定toolchainでbuildする。baseを取得できない場合は比較を失敗させる。生成結果の不一致、無効なcontract、拒否されたschema変換、error重大度の破壊的変更があればcontract taskを失敗させる。Verify certifierは引き続きtask実行を選択source、plan、run attempt、不変artifactに結び付ける。
 <<<
 
 [[/SECTION]]
@@ -119,16 +108,16 @@ to the selected source, plan, run attempt and immutable artifact.
 [[SECTION]]
 MID: e1997f003981117142c40dd53bba7468
 UID: DOC-VERIFICATION-CI-CD-declarative-waits-and-controlled-time
-TITLE: Declarative waits and controlled time
+TITLE: 条件に基づく待機と時間の制御
 
 [TEXT]
 MID: c0893ffbb25b06d78287fe01df0ad007
 STATEMENT: >>>
-**Default: no `sleep` for synchronization.** A fixed-duration `sleep`, `delay`, or equivalent time-based polling is not evidence that a service is ready, that a process has failed, or that an asynchronous operation has completed. CI runners, integration and browser tests, and deployment scripts must wait on the actual contract: a systemd unit and health notification, Podman/Docker state or health event, PostgreSQL readiness, an HTTP status, a process exit, an emitted event, or a resolvable promise. Use injectable/virtual clocks for application timer semantics. A finite timeout caps failure latency; reaching it is a failure, not proof of success.
+**既定では同期に `sleep` を使わない。** 固定時間の `sleep`、`delay`、その他の時間依存pollingは、serviceの準備完了、processの失敗、非同期処理の完了を示す証拠にならない。CI runner、統合・browser test、配備scriptは実際の契約を待つ。対象にはsystemd unitとhealth通知、Podman/Dockerの状態またはhealth event、PostgreSQLのreadiness、HTTP status、process終了、発行event、解決可能なpromiseがある。アプリケーションのtimer動作には注入可能な仮想clockを使う。有限timeoutは失敗までの時間を制限するもので、timeout到達は失敗であり成功の証拠ではない。
 
-A genuine exception requires an explicit timing requirement in the specification or an irreducible protocol interval. Document the provider/requirement, the shortest justifiable bound, the real condition being observed and why an event/condition-based wait cannot replace it. Do not conceal unconditional sleeps behind retry wrappers or choose a shorter arbitrary interval in place of the original arbitrary 60 seconds.
+例外を認めるには、仕様上の明示的な時間要件、または取り除けないprotocol上の待ち時間が必要である。提供元と要件、正当化できる最短の上限、実際に観測する条件、eventや条件を待つ方法で代替できない理由を記録する。無条件のsleepをretry wrapperで隠したり、根拠のない60秒を別の短い時間に置き換えたりしない。
 
-This rule is the **repository-wide target and review contract**. Existing fixed-sleep loops outside the deployment transaction and lifecycle paths are not claimed to be migrated by this policy. Migrate them in their owning components without weakening tests, production behavior, or the single CI task/impact authority. The [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-disposable-app-lifecycle-ci, push-deployment lifecycle contract] is already enforced by targeted tests for its critical paths.
+この規則は**repository全体の目標であり、review契約でもある**。配備transactionとlifecycle path以外に既存する固定sleep loopまで、この方針で移行済みとは主張しない。test、本番動作、CI taskとimpactの唯一の正本を弱めず、それぞれの所有componentで移行する。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-disposable-app-lifecycle-ci, push配備ライフサイクル契約] の重要pathは、すでに対象testで強制している。
 <<<
 
 [[/SECTION]]
@@ -136,147 +125,81 @@ This rule is the **repository-wide target and review contract**. Existing fixed-
 [[SECTION]]
 MID: 37797917b8ccd63912dc4725306074e9
 UID: DOC-VERIFICATION-CI-CD-ci-admission-execution-and-resource-policy
-TITLE: CI admission, execution and resource policy
+TITLE: CIの受付・実行・資源利用方針
 
 [TEXT]
 MID: 52b9c44ceee80ee55588e614a3d9f020
 STATEMENT: >>>
-This section is the **normative scheduling and resource contract**. The canonical machine inventory, impact selection, input-closure proof and certifier implement this design as the single executable authorities for their respective responsibilities.
-Workflow `paths`, local shell guards and special-purpose release filters are implementation
-of those decisions, never independent permission to waive a required verification task.
-The design below is the accepted target; an item is operational only after its workflow,
-impact rules, tests and CI acceptance are committed and observed.
+この節は**scheduleと資源利用に関する規範契約**である。正本のmachine inventory、impact選択、入力閉包の証明、certifierが、それぞれの責務について本設計を唯一の実行可能な正本として実装する。
+workflowの `paths`、ローカルshell guard、用途別release filterはこれらの判断を実装するものであり、必須検証taskを免除する独立した権限ではない。
+以下の設計は採用済みの目標である。各項目はworkflow、impact規則、test、CI受入をcommitして実行結果を確認した後に限り、運用中とみなす。
 <<<
 
 [[SECTION]]
 MID: 867bcadcaa11ecdc9ec3d0c3361b49ee
 UID: DOC-VERIFICATION-CI-CD-admission-and-ownership
-TITLE: Admission and ownership
+TITLE: 受付段階と責務の所有者
 
 [TEXT]
 MID: c646b74185852e09badcb1d122d5cc7b
 STATEMENT: >>>
-**Three distinct stages must not be conflated:**
+**次の3段階を混同しない。**
 
-1. **Event admission** prevents a workflow run from being created when none of its
-   required obligations can be affected. Use `on.pull_request.paths` / `on.push.paths`
-   only for domains with a complete and independently tested input-closure mapping;
-   include the workflow and its relevant policy/configuration files. A change outside
-   that closure must not activate unrelated release or integration lanes.
-2. **Job admission** happens in one cheap exact-source plan. Use the existing
-   `scripts/ci/impact/plan.mjs` task selection and `scripts/ci/impact/contract.mjs` job inventory; expose selected
-   prerequisites explicitly. Do not launch a costly job merely because another task
-   shares its job family. Unknown paths, unavailable diffs, invalid identities and
-   unreviewed dependency edges fail closed to wider verification.
-3. **Step admission / reuse** installs or executes expensive tools only for actually
-   selected tasks. Chromium, StrictDoc, model files, image builds and temporary hosts
-   must not be prepared for a `NOT_SELECTED` task. Reuse only through existing
-   content-addressed, toolchain-bound and source/attempt-verified receipts.
+1. **Event受付**は、必須義務のいずれにも影響しない場合にworkflow runを作らないための段階である。`on.pull_request.paths` / `on.push.paths` は、入力閉包の対応関係が完全で、独立したtestで検証済みの領域に限って使う。workflowと関連するpolicy/configuration fileも含める。その閉包外の変更で、無関係なreleaseまたはintegration laneを起動してはならない。
+2. **Job受付**は、低コストのexact-source plan一つで行う。既存の `scripts/ci/impact/plan.mjs` によるtask選択と `scripts/ci/impact/contract.mjs` のjob inventoryを使い、選択済みの前提条件を明示する。別taskが同じjob familyに属するというだけで高コストjobを起動しない。未知のpath、取得不能なdiff、不正なidentity、未reviewの依存関係は、より広い検証を行うfail-closedの判断にする。
+3. **Step受付と再利用**では、実際に選択されたtaskだけに対して高コストtoolを導入または実行する。`NOT_SELECTED` のtask向けにChromium、StrictDoc、model file、image build、使い捨てhostを準備しない。再利用は既存のcontent-addressed、toolchainに束縛され、source/attemptを検証したreceiptだけを通じて行う。
 
 ```mermaid
 flowchart TD
-  E[PR or main event] --> C{Owning domain impacted?}
-  C -->|No, complete closure proved| X[No independent heavy workflow]
-  C -->|Yes or unknown| P[Exact-source canonical plan]
-  P --> S{Task or component selected?}
-  S -->|No| N[NOT_SELECTED with certifier evidence]
-  S -->|Yes| T[Prepare only required tools]
-  T --> V[Run tests and retain proof]
-  N --> G[Canonical certification]
+  E[PRまたはmainのevent] --> C{所有領域に影響するか?}
+  C -->|いいえ、完全な閉包を証明済み| X[独立した高コストworkflowなし]
+  C -->|はい、または不明| P[正本のexact-source plan]
+  P --> S{taskまたはcomponentを選択したか?}
+  S -->|いいえ| N[certifier証拠付きNOT_SELECTED]
+  S -->|はい| T[必要なtoolだけを準備]
+  T --> V[testを実行して証拠を保存]
+  N --> G[正本による認定]
   V --> G
-  G -->|Certified main source only| R[Release eligibility]
+  G -->|認定済みmain sourceのみ| R[release適格性]
 ```
 
-| Change/input owner | Required proof | Avoid when unrelated |
+| 変更・入力の所有領域 | 必要な証拠 | 無関係な場合に避ける処理 |
 | --- | --- | --- |
-| Native iOS SwiftUI/transport and Xcode projects | Native Swift build, API contract, simulator/physical acceptance as specified by iOS design | Desktop browser E2E, backend OCI, real-model OCI |
+| iOS SwiftUI/transportとXcode project | iOS設計で定めるNative Swift build、API契約、simulator・実機受入 | Desktop browser E2E、backend OCI、実model OCI |
 
-| Database contract-only tests / isolated proof fixtures | DB contract, affected type/unit and coverage | Backend/frontend image release builds, app host lifecycle, real-model OCI |
-| Runtime Backend/Core/Full sources and packaging inputs | Applicable unit/type, actual Core/Full OCI, API/integration and exact-image identity | Unrelated Pages and iOS workflows |
-| Desktop React, static assets, or frontend build inputs | Desktop type/build, affected browser shards, UI asset packaging/delivery | Backend publication and VM lifecycle unless shared runtime inputs change |
-| Auth, PostgreSQL runtime schema or deployment state machine | Owning DB/API contract, auth E2E, relevant host and rollback acceptance | Unrelated model, native or Pages integration |
-| StrictDoc/specification inputs | Requirements trace with its pinned StrictDoc/Chromium toolchain and affected Pages acceptance | Full model or backend image solely because a trace test changed |
-| Pages generators, diagram/audit inputs | Generator tests, source-bound report, faithful browser rendering | OCI builds and host lifecycle |
-| JavaScript/TypeScript or analyzer rule inputs | CodeQL and quality checks per analyzed source closure | A CodeQL run for unrelated native/docs-only input |
-| Dependency, container, IaC and secret-handling inputs | Trivy and appropriate config/security checks, plus affected runtime proofs | Full Git-history scan for every unchanged history |
-| New, renamed, deleted, unknown or missing-diff inputs | Conservative safe superset / full verification until closure is proven | Unverified skipping or unconditional success |
+| DB契約だけのtest / 隔離proof fixture | DB契約、影響するtype/unit、coverage | Backend/Frontend image release build、app host lifecycle、実model OCI |
+| Runtime Backend/Core/Full sourceとpackage入力 | 適用されるunit/type、実際のCore/Full OCI、API/integration、exact-image identity | 無関係なPagesとiOS workflow |
+| Desktop React、static asset、Frontend build入力 | Desktop type/build、影響するbrowser shard、UI assetのpackage化・配信 | 共有runtime入力が変わらない限り、Backend公開とVM lifecycle |
+| Auth、PostgreSQL runtime schema、配備state machine | 所有するDB/API契約、auth E2E、関連host、rollback受入 | 無関係なmodel、native、Pages integration |
+| StrictDoc/specification入力 | 固定StrictDoc/Chromium toolchainによるrequirements trace、影響するPages受入 | trace test変更だけを理由とするFull modelまたはBackend image |
+| Pages generator、diagram/audit入力 | generator test、sourceに束縛したreport、忠実なbrowser表示 | OCI buildとhost lifecycle |
+| JavaScript/TypeScriptまたはanalyzer rule入力 | 解析対象source閉包に応じたCodeQLと品質検査 | 無関係なnative/docs-only入力に対するCodeQL実行 |
+| 追加・改名・削除・未知・diff欠落の入力 | 閉包を証明するまでの保守的な安全範囲・全検証 | 未検証のskipや無条件成功 |
 
-Native-only PR admission is bounded to reviewed `ios/CodexiaTransport/`,
-`ios/CodexiaApp/` and `ios/CodexiaEditor/` Swift/Xcode/configuration inputs
-and dedicated `ios-api.yml` / `ios-editor.yml` workflows. The exact PR diff
-receives `unit-root` and canonical `coverage` proof; native build and
-simulator acceptance remain owned by native workflows. Shared OpenAPI inputs
-retain their affected contract tasks; lockfiles or unknown inputs retain the
-applicable conservative verification scope.
+native-only PRの受付はreview済みの `ios/CodexiaTransport/`、`ios/CodexiaApp/`、`ios/CodexiaEditor/` のSwift/Xcode/configuration入力と、専用の `ios-api.yml` / `ios-editor.yml` workflowに限定する。正確なPR diffには `unit-root` と正本の `coverage` 証明を適用する。native buildとsimulator受入はnative workflowが引き続き所有する。共有OpenAPI入力では影響する契約taskを維持し、lockfileや未知入力では該当する保守的な検証範囲を維持する。
 
-**Temporary iOS application freeze.** Native iOS development and automatic native Xcode CI (state model, editor/app Simulator, API contract and transport/Keychain Simulator, and the native SwiftUI unsigned IPA) are frozen until explicitly re-enabled. [Native iOS](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml) and [Native iOS API](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-api.yml) remain available via `workflow_dispatch` only. Desktop/backend and shared API contract verification remain active. Native acceptance evidence is deferred, not waived; do not claim iOS release readiness during the freeze.
+**iOS appの一時停止。** Native iOS開発と自動native Xcode CI（state model、editor/app Simulator、API契約とtransport/Keychain Simulator、native SwiftUIのunsigned IPA）は、明示的に再開されるまで停止する。[Native iOS](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml) と [Native iOS API](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-api.yml) は `workflow_dispatch` からのみ実行できる。Desktop/Backendと共有API契約の検証は継続する。native受入証拠は免除ではなく延期であり、停止期間中にiOSのrelease準備完了を主張しない。
 
-**Native iOS execution.** As with independent Chromium groups, keep native state-model, UIKit editor Simulator, SwiftUI application Simulator and ARM64 unsigned IPA proof in independent hosted `xcode-27` lanes; do not fail-fast across them. Preserve PR-only supersession cancellation, exact candidate checkout, SDK/architecture validation, locked SwiftPM inputs, and the existing signing/archive certificate. Each Simulator lane first builds its own test products for the generic ARM64 iOS Simulator destination, without starting the device concurrently, then waits for the selected iOS 27 iPhone to become ready and executes the same scheme's complete test inventory from its local `.xctestrun` without rebuilding. Keep build, boot and test as independently timed steps. The cold-start comparison supports this ordering; do not enable speculative remote compiler caches or disable indexing without measured net savings and unchanged test evidence. Both build and actual Simulator readiness must succeed; missing or ambiguous test products and missing successful result bundles fail the lane. Keep lane/source/attempt-specific Simulator evidence. The test-product compilation replaces a redundant standalone Editor Simulator build; macOS state-model tests remain independent until their separate obligation is explicitly retired. Native API uses three independent lanes: macOS generation and contract tests, signed KeychainProbe Simulator, and Transport package Simulator. The latter two use the same build-for-testing / boot / test-without-building ordering and retain the complete existing scheme inventories, locked dependencies and signing. The standalone unsigned iOS compilation is replaced by test-product compilation. Physical-device acceptance follows [LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS実機受入] and must not be waived. Mobile Web retirement (N5) follows [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, Native iOS architecture]. The separate legacy deployment mechanism is governed by [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-旧cutover機構の撤去境界, 配備の旧機構撤去]; it is not a native acceptance step. Measure queue time, runner seconds, boot, build, test, and wall-clock separately; do not adopt remote DerivedData or cached test results as proof.
+**Native iOSの実行。** 独立したChromium groupと同様、native state-model、UIKit editor Simulator、SwiftUI app Simulator、ARM64 unsigned IPAの証明は、hosted `xcode-27` の別々のlaneに保ち、相互にfail-fastしない。PR内でのみ古いrunをcancelすること、候補のexact checkout、SDK/architecture検証、固定SwiftPM入力、既存の署名/archive証明書を維持する。各Simulator laneはdeviceを同時起動せず、まず汎用ARM64 iOS Simulator向けのtest productをbuildする。その後、選択したiOS 27 iPhoneの準備完了を待ち、同じschemeの全test inventoryを、再buildせずローカル `.xctestrun` から実行する。build、boot、testはそれぞれ別に時間を計測する。この順序はcold-start比較で裏付ける。正味の削減効果を測り、test証拠が変わらないことを確認するまでは、実験的なremote compiler cacheを有効化したりindexingを無効化したりしない。buildと実際のSimulator準備完了の両方を成功条件とする。test productが欠落・曖昧な場合や成功したresult bundleがない場合はlaneを失敗させる。Simulator証拠はlane/source/attemptごとに保持する。test productのcompileは重複する単独Editor Simulator buildを置き換える。macOS state-model testは別の義務を明示的に廃止するまで独立して維持する。Native APIは、macOS生成・契約test、署名済みKeychainProbe Simulator、Transport package Simulatorの3つの独立laneを使う。後者2つは同じbuild-for-testing / boot / test-without-buildingの順序を使い、既存scheme inventory、固定依存関係、署名をすべて維持する。単独unsigned iOS compileはtest productのcompileで置き換える。実機受入は [LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS実機受入] に従い、免除しない。Mobile Webの廃止（N5）は [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, Native iOS設計] に従う。別の旧配備機構は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-旧cutover機構の撤去境界, 配備の旧機構撤去] が定め、native受入には含めない。queue時間、runner秒、boot、build、test、wall-clockを別々に計測する。remote DerivedDataやcached test resultを証拠として採用しない。
 
 
-**Independent-workflow owners.** `verify.yml` is the only owner of task inventory
-and canonical certification. `backend-release.yml` and `frontend-release.yml` own
-component build, package, promotion and publication; `push-app-lifecycle.yml`,
-deployment-config/host/backup flows own real operational proof; `repository-audit.yml`
-owns development Pages; `ios-*.yml` own native acceptance;
-`codeql.yml` and `security-scans.yml` own static security scanning.
-The official-only `product-site.yml` owns independent public product-site static verification, build, publication and URL identity observation under [LINK: DOC-DESIGN-PRODUCT-SITE, Product site]. It does not admit application releases, alter the runtime deployment or replace canonical Verify. Its Cloudflare credentials are confined to the main-only protected publication job.
-Do not run a backend image or disposable VM lifecycle merely because a
-`packages/**` test file or unrelated deployment documentation changed. Conversely,
-include packaging scripts, profile manifests, dependency locks, workflows and actual
-runtime inputs in the relevant closure. A package filename suffix is not by itself
-proof that a file is irrelevant: generated/test assets consumed by a build remain inputs.
+**独立workflowの所有者。** `verify.yml` だけがtask inventoryと正本の認定を所有する。`backend-release.yml` と `frontend-release.yml` はcomponentのbuild、package化、昇格、公開を所有する。`push-app-lifecycle.yml` とdeployment-config/host/backup flowは実運用の証明を所有する。開発用Pagesは `repository-audit.yml`、native受入は `ios-*.yml`、静的security scanは `codeql.yml` と `security-scans.yml` が所有する。
+公式repository限定の `product-site.yml` は、[LINK: DOC-DESIGN-PRODUCT-SITE, 製品サイト] に基づく公開製品siteの独立した静的検証、build、公開、URL identity観測を所有する。application releaseを受け付けず、runtime配備を変更せず、正本Verifyを置き換えない。Cloudflare credentialはmain限定の保護された公開jobだけで利用する。
+`packages/**` のtest fileや無関係な配備文書が変更されたという理由だけで、backend imageや使い捨てVM lifecycleを実行しない。一方、該当する閉包にはpackage script、profile manifest、dependency lock、workflow、実際のruntime入力を含める。packageのfilename suffixだけでは無関係と判断できない。buildで使う生成物やtest assetも入力である。
 
-**Audit Pages workflow admission.** Repository Audit Pages runs only on pushes to
-`main`, where it builds, validates and publishes the full portal. PR branches do not
-trigger Audit Pages previews or publication. Main publication includes only the exact
-`main` HEAD source snapshot; other branch snapshots and OCR review packets are not
-produced. Pages-owned generator and renderer changes receive full portal verification
-after merging to `main`. Canonical
-requirements-trace validation remains in Verify for relevant PR changes. Audit Pages is an independent observation snapshot: it never waits for Verify or its Certification, and its generation/publication does not depend on product verification success. It uses only available exact-source successful producer artifacts, identifies the observed run status and observation time, and links to the live run. Missing evidence is not success. Keep the single publisher and Pages-owned validation; do not trigger a second publication on Verify completion. The disposable app lifecycle
-workflow runs on PRs touching transaction, host/Quadlet, backup, auth/bootstrap,
-PostgreSQL schema/connection or image packaging/admission inputs. Ordinary module
-feature or core logic changes retain Verify, backend artifact and browser proof but
-do not re-exercise the host state machine. A selected lifecycle run must still pass
-both independent `app` and `auth` scenarios with exact-source evidence; neither
-filter is a substitute for main certification or production-host acceptance.
+**Audit Pages workflowの受付。** Repository Audit Pagesは `main` へのpushでのみ実行し、portal全体をbuild、検証、公開する。PR branchではAudit Pagesのpreviewや公開を起動しない。mainで公開するのは正確な `main` HEADのsource snapshotだけであり、他branchのsnapshotやOCR review packetは生成しない。Pages所有のgeneratorとrendererが変わった場合は、mainへのmerge後にportal全体を検証する。関連PRでは、requirements traceの正本検証を引き続きVerifyで行う。Audit Pagesは独立した観測snapshotであり、VerifyやCertificationを待たず、その生成・公開も製品検証の成功に依存しない。取得可能なexact-source成功producer artifactだけを使い、観測したrun状態と観測時刻を示して実行中runへlinkする。証拠がない状態は成功ではない。publisherは一つに保ち、Pages所有の検証を行う。Verify完了を契機に二度目の公開を起動しない。使い捨てapp lifecycle workflowは、transaction、host/Quadlet、backup、auth/bootstrap、PostgreSQL schema/connection、image package化・受付入力に触れるPRで実行する。通常のmodule featureやcore logicの変更では、Verify、backend artifact、browser証明を維持するが、host state machineを再実行しない。選択されたlifecycle runでは、独立した `app` と `auth` の両scenarioについてexact-source証拠を伴う成功を要求する。いずれのfilterもmain認定や本番host受入の代わりにならない。
 
-**Security scope implementation.** `scripts/ci/impact/security-admission.mjs`
-uses the exact PR merge result and its two verified parents to determine a
-CodeQL/Trivy net-change closure. The stable check jobs remain present, but
-scanner steps are omitted for proven unrelated inputs. Missing history,
-checkout identity disagreement, unexpected extensions or unresolved scope
-runs both scans. Main/scheduled scans and Gitleaks are never filtered here.
-`scripts/ci/impact/design-admission.mjs` uses the same verified PR
-merge-result identity to keep the existing Impeccable check job while skipping
-the actual scan and SARIF upload for isolated `app` or `modules/*/src`
-test/spec changes. The existing workflow event `paths` are retained because
-effective legacy required-check policy could not be read through the connector.
+**Security scopeの実装。** `scripts/ci/impact/security-admission.mjs` は正確なPR merge結果と検証済みの両親commitから、CodeQL/Trivyの差分閉包を判定する。安定したcheck jobは残すが、無関係であると証明した入力ではscanner stepを省く。履歴欠落、checkout identityの不一致、想定外extension、解決できない範囲があれば両scanを実行する。main/schedule scanとGitleaksはこの仕組みでfilterしない。`scripts/ci/impact/design-admission.mjs` は同じ検証済みPR merge-result identityを使い、既存のImpeccable check jobを残しながら、単独の `app` または `modules/*/src` のtest/spec変更ではscan本体とSARIF uploadをskipする。effectiveな従来のrequired-check policyをconnectorから読めなかったため、既存workflow eventの `paths` は維持する。
 
-The admission decision is recorded in the job log and step summary; a skipped
-scanner must never be reported as having analyzed changed code.
+受付判断はjob logとstep summaryに記録する。scannerをskipしたとき、変更codeを解析したと報告してはならない。
 
-**Security admission.** CodeQL PR analysis must cover changed analyzable JS/TS
-or analyzer configuration, with main/default-branch and scheduled scanning retained.
-Trivy must cover dependency locks, Dockerfiles, containers, IaC, action/dependency
-security configuration and other verified scanner inputs. Gitleaks must inspect new
-PR commits (including file renames) without rescanning unrelated full history on
-each PR, and retain complete-history review on main/schedule. If the commit base,
-history span, or scan coverage cannot be verified, run the broader scan or fail.
-Preserve SARIF upload/category behavior and non-bypassed security controls.
-Security alerts, static policy gates and CI certification are separate obligations.
+**Security検査の受付。** CodeQLのPR解析では、変更された解析可能なJS/TSまたはanalyzer設定を対象とし、main/default branchおよびscheduleでのscanを維持する。Trivyはdependency lock、Dockerfile、container、IaC、action/dependencyのsecurity設定、その他検証済みscanner入力を対象とする。Gitleaksは各PRで無関係な全履歴を再scanせず、新規PR commit（file renameを含む）を検査し、main/scheduleでは全履歴の検査を維持する。commit base、履歴範囲、scan coverageを検証できない場合は広いscanを実行するか失敗させる。SARIFのupload/category動作と迂回されないsecurity controlを維持する。security alert、静的policy gate、CI認定はそれぞれ別の義務である。
 
-**Main and delivery.** Every main source requires full exact-source verification or
-the already defined strictly validated same-tree merged-PR reuse. Direct pushes,
-manual runs and invalid reuse use full execution. Publication/deployment starts
-only after successful exact-main certification; the completed event is not an
-excuse to create redundant backend/frontend jobs for unaffected components.
-Never cancel source certification, image publication, rollback or protected
-deployment merely because a later PR arrives. Cancel only superseded PR heads
-in the *same* workflow and PR; no cross-PR or cross-source cancellation.
-Reuse verified artifacts, not stale success statuses or unverified skip contexts.
+**mainとdelivery。** すべてのmain sourceに対して、全義務のexact-source検証、または既定済みで厳密に検証した同一treeのmerged-PR証拠の再利用を要求する。直接push、手動run、無効な再利用では全検証を実行する。公開・配備はexact-main認定の成功後に限って開始する。eventが完了したことを理由に、影響しないcomponentのbackend/frontend jobを重複起動しない。
+後続PRが来たという理由だけでsource認定、image公開、rollback、保護された配備をcancelしない。cancelできるのは**同一workflow・同一PR**で後続に置き換えられたPR headだけとし、PR間やsource間ではcancelしない。
+古い成功statusや未検証のskip contextではなく、検証済みartifactを再利用する。
 
-**Normative workflow DAG and ownership.** Approved design is the authority; implementation and execution evidence must conform. Solid arrows denote required admission or execution relationships, dotted arrows denote nonblocking observation. An event is not a certificate. Merge protection may require several independent statuses without creating execution dependencies. A selected independent workflow must retain its own proof even if another owner fails.
+**規範的なworkflow DAGと所有者。** 承認済み設計を正本とし、実装と実行証拠はこれに適合させる。実線矢印は必須の受付・実行依存を、点線矢印は非阻塞の観測を表す。eventはcertificateではない。merge protectionは、実行依存関係を作らず複数の独立statusを必須にできる。選択された独立workflowは、別の所有workflowが失敗しても自身の証明を保持する。
 
 ```mermaid
 flowchart TD
@@ -284,62 +207,58 @@ flowchart TD
   E --> A[Repository Audit Pages]
   E --> S[CodeQL / Trivy / Gitleaks]
   E --> D[Impeccable]
-  E --> PS[Product Site verification]
-  E --> H[Selected deployment and host contract CI]
-  E --> P[Component PR build proof]
-  V -.->|Available exact-source producer receipts| A
-  V -->|Successful exact-main-push gate| F[Frontend release]
-  V -->|Successful exact-main-push gate| B[Backend image release]
-  B -->|Certified image handoff| T[Backend deployment]
-  A -->|Main only - Pages proof| AP[Audit Pages publication]
-  PS -->|Own main gate| DP[Product Site publication]
-  M[Explicit protected dispatch] --> O[Preflight / bootstrap / revalidation]
-  M --> L[Manual publication admission]
-  N[Explicit native dispatch] --> I[Native iOS acceptance]
+  E --> PS[製品site検証]
+  E --> H[選択された配備・host契約CI]
+  E --> P[component PR build証明]
+  V -.->|利用可能なexact-source producer receipt| A
+  V -->|exact-main-push gate成功| F[Frontend release]
+  V -->|exact-main-push gate成功| B[Backend image release]
+  B -->|認定済みimageの引渡し| T[Backend配備]
+  A -->|main限定のPages証明| AP[Audit Pages公開]
+  PS -->|独自main gate| DP[製品site公開]
+  M[明示的な保護dispatch] --> O[Preflight / bootstrap / 再検証]
+  M --> L[手動公開の受付]
+  N[明示的なnative dispatch] --> I[Native iOS受入]
 ```
 
-| Workflow owner | Proof or operation | Required relationship |
+| workflowの所有者 | 証拠・操作 | 必要な関係 |
 | --- | --- | --- |
-| Verify / reusable profile | Product source, runtime and exact-source certification | Own plan and selected producers; no dependency on Audit Pages or scanners |
-| Repository Audit Pages | Source audit, architecture, StrictDoc, references and integrated portal browser acceptance | Own source and producer artifacts; trace/browser receipts are observations, not a completion gate |
-| CodeQL / security scans | JS/TS analysis, dependency/container/IaC policy and secrets | Independent input closure; no product build prerequisite |
-| Impeccable | Desktop design policy | Own design inputs, independent of certification |
-| Product Site | Static site build, behavior and publication identity | Own verification before protected main publication; no application release authority |
-| Deployment config / Ansible host / base secrets / push host / push backup | Configuration, host roles, rootless secrets, bootstrap and backup contracts | Selected operational closure and isolated proof; no dependency of unrelated product jobs |
-| Push app lifecycle | Disposable app and auth lifecycle | Exact fixture archive producer before independent scenario consumers |
-| Frontend / Backend release | PR artifact proof or exact-main component packaging and publication | PR build independent of completed Verify; mutation requires exact-main certification and lane-specific gates |
-| Backend handoff / revalidation | Certified candidate, protected activation and read-only revalidation | Activation requires admitted immutable handoff; revalidation cannot authorize mutation |
-| Bootstrap Release / tagged OCI publisher | Artifact publication and identity | Exact certified source and owning admission; no substitution for Verify or runtime activation |
-| Production preflight / bootstrap | Ingress/host observations and protected operations | Explicit mode, admitted candidate, applicable host identity, environment approval and lifecycle prerequisites |
-| Native iOS API/editor | Native macOS/Simulator/unsigned IPA proofs | Manual only during freeze; no prerequisite of unrelated desktop work |
-| Full-model OCI acceptance | Real pinned Full model lifecycle | Selected PR call or matching main/manual event; no required certification artifact |
-| Dependency cache / Chromium CI image | Bounded cache maintenance and pinned browser image qualification/publication | Independent infrastructure owners; cached inputs or tool image cannot certify product behavior |
+| workflowの所有者 | 証拠・処理 | 必要な関係 |
+| --- | --- | --- |
+| Verify / reusable profile | 製品source、runtime、exact-source認定 | 自身のplanと選択producerを所有し、Audit Pagesやscannerには依存しない |
+| Repository Audit Pages | source監査、architecture、StrictDoc、参照資料、統合portal browser受入 | 自身のsourceとproducer artifactを使う。trace/browser receiptは観測であり完了gateではない |
+| CodeQL / security scan | JS/TS解析、dependency/container/IaC policy、secret | 独立した入力閉包を持ち、製品buildを前提としない |
+| Impeccable | Desktop design policy | 認定から独立した、自身のdesign入力 |
+| Product Site | static site build、動作、公開identity | 保護main公開前に独自検証し、application release権限は持たない |
+| 配備設定 / Ansible host / base secret / push host / push backup | 設定、host role、rootless secret、bootstrap、backup契約 | 選択された運用閉包と隔離証明を持ち、無関係な製品jobには依存しない |
+| Push app lifecycle | 使い捨てappとauthのlifecycle | 独立scenario consumerより先にexact fixture archive producerを完了する |
+| Frontend / Backend release | PR artifact証明、またはexact-main componentのpackage化と公開 | PR buildはVerify完了から独立する。変更を伴う公開にはexact-main認定とlane固有gateを要求する |
+| Backend handoff / 再検証 | 認定済み候補、保護された有効化、読み取り専用再検証 | 有効化には受付済み不変handoffが必要。再検証は変更を認可しない |
+| Bootstrap Release / tag付きOCI publisher | artifact公開とidentity | 認定済みexact sourceと所有者の受付が必要。Verifyやruntime有効化の代用にはならない |
+| 本番preflight / bootstrap | ingress/host観測と保護された操作 | 明示的mode、受付済み候補、該当host identity、environment承認、lifecycle前提 |
+| Native iOS API/editor | native macOS/Simulator/unsigned IPAの証明 | 停止中は手動のみ。無関係なDesktop作業の前提条件ではない |
+| Full-model OCI受入 | pin済み実model lifecycle | 選択されたPR call、または対応するmain/manual event。必須certification artifactはない |
+| Dependency cache / Chromium CI image | 範囲を限定したcache保守、pin済みbrowser imageの適格性・公開 | 独立した基盤所有者を持つ。cache入力やtool imageで製品動作を認定できない |
 
-**Audit Pages job DAG.** Four independent producers validate disjoint outputs against the same source. Pack requires all four successful identity-checked outputs to assemble one portal and test its integrated links and browser behavior. Producer failure blocks Pack and publication, not Verify. Main deploy requires successful Pack and Pages-specific admission.
+**Audit Pages job DAG。** 4つの独立producerが同じsourceに対する重複しない出力を検証する。Packは、identityを検証した4つすべての成功出力を受け取ってportalを組み立て、統合linkとbrowser動作をtestする。producerの失敗はPackと公開を止めるが、Verifyは止めない。mainでのdeployにはPackの成功とPages固有の受付を要求する。
 
 ```mermaid
 flowchart TD
-  E[Exact Pages source] --> A[audit - inventory and reports]
-  E --> B[architecture - diagrams]
-  E --> S[specification - StrictDoc and trace snapshot]
-  E --> R[reference - API and UX references]
-  V[Available Verify receipts] -.->|No waiting| S
-  A --> P[pack - assemble and verify portal]
+  E[Exact Pages source] --> A[audit - inventoryとreport]
+  E --> B[architecture - diagram]
+  E --> S[specification - StrictDocとtrace snapshot]
+  E --> R[reference - APIとUX参照資料]
+  V[利用可能なVerify receipt] -.->|待機しない| S
+  A --> P[pack - portalの組立と検証]
   B --> P
   S --> P
   R --> P
-  P -->|PR only| Q[Preview artifact]
-  P -->|Main only| D[deploy]
+  P -->|PR限定| Q[preview artifact]
+  P -->|main限定| D[deploy]
 ```
 
-**Required checks.** Before enabling a GitHub event-level path exclusion, verify
-the active branch ruleset and every effective required check context for the repo.
-An excluded workflow may leave a required check pending; a skipped job may appear
-successful while proving nothing. Keep a cheap, stable admission/certification
-status, emit `NOT_SELECTED` with an explicit owning input closure and reason,
-and independently verify that no selected task or security gate disappeared.
-Branch protection/merge queue and status check migration must be updated atomically;
-if effective rules cannot be read, do not deploy a potentially deadlocking filter.
+**必須check。** GitHub event単位のpath除外を有効にする前に、repositoryの有効なbranch rulesetと実効required check contextをすべて確認する。workflowを除外するとrequired checkがpendingのまま残る場合がある。jobをskipすると、何も証明していないのに成功に見えることがある。低コストで安定した受付・認定statusを維持し、所有する入力閉包と理由を明示して `NOT_SELECTED` を出す。選択されたtaskやsecurity gateが消えていないことを独立して検証する。
+branch protection/merge queueとstatus checkの移行は同時に更新する。有効な規則を確認できない場合は、処理を停止させる可能性のあるfilterを導入しない。
 <<<
 
 [[/SECTION]]
@@ -347,63 +266,22 @@ if effective rules cannot be read, do not deploy a potentially deadlocking filte
 [[SECTION]]
 MID: 8196dadff337d37837313a8e67da14f2
 UID: DOC-VERIFICATION-CI-CD-measurement-and-change-acceptance
-TITLE: Measurement and change acceptance
+TITLE: 計測と変更の受入
 
 [TEXT]
 MID: 8cf01ed7d740222d290e05054d36bfe7
 STATEMENT: >>>
-Measure **run count**, cancellation before and after runner acquisition,
-per-PR workflow multiplicity, executed versus queued job count, p50/p95 queue time, runner seconds,
-critical path, wall clock, cold/warm cache state, failure/retry rate, and the
-specific phases (tool downloads, fixture setup, build, browser, artifacts).
-`cancelled` run count is *not* equal to wasted runner minutes; check actual job
-start/logs before making a savings claim. Actions queued/waiting jobs may expose
-placeholder start timestamps; they consume no observed runner seconds and must
-not be counted as executed jobs. Cancelled jobs may also expose placeholder
-timestamps even after becoming `completed`; require a positive assigned
-`runner_id` before claiming runner consumption, and report pre/post-runner
-cancellations separately. Prefer comparable exact-source and
-toolchain runs; record counterfactual estimates separately from observed results.
-Compare a full run, native-only changes, test-only DB changes, documentation-only
-changes, frontend/backend runtime changes, unknown/new paths and changed workflow
-definitions before and after an admission change. For rapid consecutive main merges,
-record each source SHA and its actual PR plan mode, base SHA, merge parent,
-reusable proof decision, queued jobs, executed jobs and runner seconds. A green
-`affected` PR check is not a complete main certificate; a stale base or
-unverified proof must trigger exact-source execution, not an implicit pass.
+**run数**、runner取得前後のcancel数、PRあたりのworkflow数、実行jobとqueue済みjobの数、p50/p95 queue時間、runner秒、critical path、wall-clock、cold/warm cacheの状態、失敗・retry率、各処理段階（tool取得、fixture準備、build、browser、artifact）を計測する。
+`cancelled` run数は無駄になったrunner時間と**同じではない**。節約を主張する前に実際のjob開始状況とlogを確認する。Actionsのqueue中・待機中jobに仮の開始時刻が含まれる場合がある。観測されたrunner秒を消費していないため、実行jobに数えない。cancel済みjobも `completed` 後に仮の時刻を示す場合がある。runnerを使ったと判断するには割当済みの正の `runner_id` を要求し、runner取得前後のcancelを分けて報告する。比較可能なexact-source/toolchainのrunを優先し、反実仮想の見積りは実測と分けて記録する。
+受付を変更する前後で、全run、native-only変更、test-onlyのDB変更、文書だけの変更、Frontend/Backend runtime変更、未知・新規path、workflow定義の変更を比較する。main mergeが短時間に連続した場合、各source SHA、実際のPR plan mode、base SHA、merge parent、証拠再利用の判断、queue済みjob、実行job、runner秒を記録する。PRの `affected` 検査が成功してもmainの完全なcertificateではない。baseが古い、または証明を検証できない場合は暗黙に成功とせず、exact-sourceの実行が必要である。
 
-A rollout passes only when (a) the canonical plan and actual workflow trigger
-agree; (b) every selected task is proven or blocked/fails, never silently skipped;
-(c) selected security and release gates remain enforced; (d) source/attempt/lock/
-profile identities are preserved; (e) test-only and unrelated changes no longer
-start expensive lanes; and (f) comparable actual CI demonstrates improved queue,
-runner and wall-clock behavior. A budget alone never authorizes dropping proof.
+rolloutの合格には、(a) 正本planと実際のworkflow起動条件が一致すること、(b) 選択taskすべての証明または明示的なblocked/failedがあり、黙ってskipされないこと、(c) 選択されたsecurityとrelease gateが維持されること、(d) source/attempt/lock/profile identityが保持されること、(e) test-onlyと無関係な変更で高コストlaneを起動しなくなること、(f) 実際の比較可能なCIでqueue、runner、wall-clockの改善が示されることが必要である。予算だけを理由に証明を減らしてはならない。
 
-**Deployment optimization invariants:** Batch repeated read-only Podman
-admission queries into bounded metadata reads: exact-name inspection for
-PostgreSQL and Better Auth secrets, a names-and-IDs snapshot for preflight,
-and inspection of current API state and private networks. Reject missing or
-duplicate identities and unhealthy API state. An outside-lock observation is
-not admission evidence: recheck identity, authorization, health and recovery
-under the host lock. Keep immutable digest and signed source checks, certified
-registry pull, backup admission, durable intent, publication gate and rollback.
-Retain both canonical recovery helpers and auth-client verification; neither
-guard-only checks nor an unverified state-derived shortcut replaces them.
-The selected Ansible strategy and dependency pins remain in their executable
-configuration; preserve rootless ACL handling, pipelining and ControlPersist.
+**配備最適化の不変条件:** Podmanによる反復する読み取り専用の受付queryは、上限のあるmetadata取得にまとめる。PostgreSQLとBetter Auth secretは正確な名前を検査し、preflightでは名前とIDのsnapshotを取得し、現在のAPI状態とprivate networkも調べる。identityがない・重複する場合やAPIが不健全な場合は拒否する。lock外の観測は受付証拠ではない。host lockを取得した後にidentity、認可、health、復旧状態を再確認する。不変digestと署名済みsourceの検査、認定済みregistry pull、backup受付、永続intent、公開gate、rollbackを維持する。正本の復旧helper両方とauth-client検証を残し、guardのみの検査や未検証のstate由来shortcutで置き換えない。選択済みAnsible strategyとdependency pinは実行設定に残し、rootless ACL、pipelining、ControlPersistを維持する。
 
-Do not repeat systemd daemon reload for an exact no-op with a matching active
-Quadlet and canonical activation link. Reload after link repair or a changed
-candidate unit, and recheck the active service and Podman health under the
-same host lock. Optimize subprocesses without splitting or bypassing the
-canonical single-writer transaction.
+active Quadletと正本activation linkが一致する完全なno-opでは、systemd daemon reloadを繰り返さない。link修復後または候補unit変更後はreloadし、同じhost lock内でactive serviceとPodman healthを再確認する。正本のsingle-writer transactionを分割・迂回せずにsubprocessを最適化する。
 
-Before accepting a change to these paths, require exact-head Verify and
-coverage of App/Auth first activation, compatible update, unchanged digest,
-missing-link repair, failed-candidate rollback, interrupted recovery, and
-private backup/secret drift. Compare equivalent cases and runner classes for
-performance claims; hosted disposable performance does not prove a production
-Cloudflare Tunnel or SSH speedup. Record measurements in CI or PR evidence.
+これらのpathの変更を受け入れる前に、exact-head Verifyと、App/Authの初回有効化、互換更新、digest不変、link欠落の修復、候補失敗時のrollback、中断後の復旧、private backup/secretのdriftを網羅することを要求する。性能を主張する場合は同等caseとrunner classを比較する。hostedの使い捨て環境での性能から、本番Cloudflare TunnelやSSHが高速化したとは証明できない。計測結果はCIまたはPRの証拠に記録する。
 <<<
 
 [[/SECTION]]
@@ -413,12 +291,12 @@ Cloudflare Tunnel or SSH speedup. Record measurements in CI or PR evidence.
 [[SECTION]]
 MID: 2e69dcdf45a8f4547ff84925e9634fc1
 UID: DOC-VERIFICATION-CI-CD-static-quality-and-code-scanning-contract
-TITLE: Static quality and Code Scanning contract
+TITLE: 静的品質とCode Scanningの契約
 
 [TEXT]
 MID: 4919e85306b9008cc48e6736a6e6bb44
 STATEMENT: >>>
-The accepted JS/TS quality-toolchain design uses [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, Biome] as the single Lint, formatter and import-organizing authority. Run non-mutating `biome ci` as a required PR quality gate and upload **Lint-only** SARIF to GitHub Code Scanning under its own category, separate from CodeQL. Formatting findings fail the CI check, but must not be uploaded as security alerts. TypeScript type checks, CodeQL's security and data-flow analysis, tests and architecture boundaries remain independent obligations; a passing Biome job never satisfies a skipped or failed security check.
+採用済みのJS/TS品質toolchain設計では、[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, Biome]をLint、formatter、import整理の唯一の正本とする。変更を加えない `biome ci` をPRの必須品質gateとして実行し、CodeQLとは別categoryで **Lintのみ** のSARIFをGitHub Code Scanningへ送信する。formatting指摘はCIを失敗させるが、security alertとして送信しない。TypeScript型検査、CodeQLのsecurity/data-flow解析、test、architecture境界は引き続き独立した義務である。Biome jobが成功してもskipまたは失敗したsecurity checkを満たさない。
 
 `biome-ci` は、正規の影響判定が対象のソースまたは検査設定の変更を選んだPRと、mainの全体計画で実行する。JS/TSと既存HTMLエントリー・fixtureの正確な適用範囲は `biome.json` が所有する。影響判定は起動候補を保守的に選び、除外とVCS無視はBiome自身が判定する。対象に加える既存スクリプトは、追加時に整形とlintの基準を満たす。
 
@@ -451,20 +329,20 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 2cd76148349e9e0cfe48abb41013b6bd
 UID: DOC-VERIFICATION-CI-CD-verification-execution
-TITLE: Verification execution
+TITLE: 検証の実行
 
 [TEXT]
 MID: 2611afb119866e3057c63c0fc53060b3
 STATEMENT: >>>
-PRs verify the exact source selected by the workflow, using the affected-task plan. Superseded runs of the same PR are cancelled immediately; main/manual runs have independent run identities. Documentation-only PRs retain coverage checks unless a document is an executable assertion input. Explicitly reviewed operational inputs, including the enumerated root-only CI contract tests, select the root unit and coverage checks; CI orchestration implementation changes and unknown test paths remain fail-closed, with dedicated infrastructure, audit or static-delivery integration as applicable. Shared foundation/unknown paths or missing diff history select the full inventory. Plan calls `profile-core` and `profile-full`; within each call, its Build directly gates only the corresponding Browser matrix. Main pushes and manual verification plan every obligation. Manual runs always execute the full graph. Before an authorized direct merge, fetch current main and the PR head and run `node scripts/ci/certification/merge-readiness.mjs PR_NUMBER` (add `--queue` only while GitHub Merge Queue is enabled; the queue group candidate's required checks then gate integration and a stale PR base is not rejected) with the repository read token in `GH_TOKEN` and the existing CI evidence dependencies installed. A stale base, pending/failed exact-head Verify or moving head is not ready; an affected plan legitimately requires full main verification. The compact-candidate result is advisory only; the main certifier must revalidate the actual merged tree and all evidence. This is not a new required CI job or a release authority. A main push may certify existing complete PR source proof instead of executing the graph only under the merged-tree reuse contract below. A manual or PR success alone is not a main-push release certification.
+PRではworkflowが選んだexact sourceをaffected-task planに基づいて検証する。同一PRの古いrunは直ちにcancelし、main/manual runはそれぞれ独立したrun identityを持つ。文書だけのPRでも、その文書が実行可能なassertion入力でない限りcoverage checkを維持する。列挙したroot-only CI契約testを含む、明示的にreview済みの運用入力ではroot unitとcoverage checkを選択する。CI orchestration実装の変更と未知のtest pathはfail-closedにし、該当する専用infrastructure、audit、static-delivery integrationを選択する。共有foundation/未知pathまたはdiff履歴の欠落ではinventory全体を選択する。Planは `profile-core` と `profile-full` を呼び出し、各callではBuildが対応するBrowser matrixだけを直接gateする。main pushと手動検証ではすべての義務をplanに含める。手動runは常にgraph全体を実行する。認可された直接mergeの前に、最新mainとPR headを取得し、既存のCI証拠依存を導入したうえでrepository read tokenを `GH_TOKEN` に設定し、`node scripts/ci/certification/merge-readiness.mjs PR_NUMBER` を実行する（GitHub Merge Queue有効時だけ `--queue` を追加する。この場合、queue group候補の必須checkが統合をgateし、古いPR baseは拒否されない）。baseが古い、exact-head Verifyがpending/failed、headが移動中のいずれかなら準備完了ではない。affected planではmainの全検証が必要である。compact candidateの結果は助言に限られ、main certifierが実際のmerge済みtreeと全証拠を再検証する。これは新しい必須CI jobでもrelease権限でもない。main pushで既存のPR source証明を使ってgraphの実行を省けるのは、以下のmerge済みtree再利用契約に適合する場合だけである。手動またはPRでの成功だけではmain-push release認定にならない。
 
-The certified graph retains the normative cap of at most twenty-two execution jobs, including Plan and Certification. It preserves stable logical identities for Plan, `profile-core`, `profile-full`, and Certification, plus the established `build-<profile>` and `browser-<group>` validation jobs inside each reusable profile call. Plan selects profile work; each profile Build gates its own Browser matrix independently, and Certification evaluates evidence across all selected obligations. A failed profile does not suppress selected work in the other profile. Keep the API suite and DB contract in independent lanes rather than serializing them with root/HTTP/foundation checks. Keep the original task inventory and independent exact-source evidence. No additional task inventory or runner pool is used to evade the budget. Keep independent work parallel and fail-fast disabled for independent groups. Within a group retain individual results even after a sibling failure. Each browser job restores its exact immutable profile Build artifact; artifact absence, identity mismatch, or failed Build fails the dependent browser validation. Reruns may execute a failed profile and its failed dependencies without rerunning a successful sibling profile. Certification requires complete source/run-attempt-bound evidence for every selected obligation, preserving failed, blocked and not-selected distinctions. The Full-model OCI workload is a supplemental high-cost reusable job: Verify calls it only for its exact pull-request input paths, while the standalone workflow runs it for matching main pushes or manual dispatch. It remains outside the artifact-evidence and twenty-two-job certification inventory, but Certification depends on its job outcome: when the impact plan selects it, the Full-model OCI job must succeed before the single required `certification` check may pass; when not selected it must be skipped. Failed, cancelled and missing outcomes fail closed. This does not introduce an additional artifact producer or execution job.
+認定graphではPlanとCertificationを含む実行job数を最大22に保つ。Plan、`profile-core`、`profile-full`、Certificationの安定した論理identityと、各再利用profile call内の既存 `build-<profile>`、`browser-<group>` 検証jobを維持する。Planがprofile作業を選択し、各profileのBuildが自身のBrowser matrixだけを独立にgateする。Certificationは選択されたすべての義務の証拠を評価する。一方のprofileが失敗しても、もう一方で選択された作業を抑止しない。API suiteとDB契約は、root/HTTP/foundation検査に直列化せず独立laneに保つ。既存task inventoryと独立したexact-source証拠を維持し、上限を回避するためのtask inventoryやrunner poolを追加しない。独立処理は並行実行し、独立groupではfail-fastを無効にする。同じgroup内では兄弟taskが失敗しても個々の結果を保持する。各browser jobは同一profile Buildの正確で不変なartifactを復元する。artifact欠落、identity不一致、Build失敗は依存browser検証を失敗させる。rerunでは成功済みの兄弟profileを再実行せず、失敗profileとその失敗依存だけを再実行してよい。Certificationは選択義務すべてについてsource/run-attemptに束縛された完全な証拠を要求し、failed、blocked、not-selectedを区別して保持する。Full-model OCI workloadは補助的な高コスト再利用jobである。Verifyからは正確なpull request入力pathに対してのみ呼び出し、単独workflowは一致するmain pushまたは手動dispatchで実行する。これはartifact evidenceおよび22-job認定inventoryの外に置くが、Certificationはjob結果に依存する。impact planが選択した場合は、唯一の必須 `certification` checkが成功する前にFull-model OCI jobの成功を要求する。非選択時にはskipを要求する。失敗、cancel、結果欠落はfail-closedとする。追加のartifact producerや実行jobは設けない。
 
 静的な `coverage` の実行分類と入力証明は、Git が追跡する全テスト・受入ソースを対象とする。ローカルでは Git の除外規則に該当しない未追跡ファイルも含める。疎チェックアウトでも同じファイル名規則で対象を展開し、Workspace 外の追加・削除や内容変更を証拠の再利用判定に反映する。
 
-The `coverage` task reports a per-task input closure for its static-only check. The closure binds coverage and orchestration sources, the Verify workflow, workspace manifests and directories, discovered test file paths and contents, runtime/toolchain identity, invocation recipe, and the empty prerequisite set. Every other passed task in a successful full main run also reports a task execution proof. That conservative closure binds the exact Git tree except documentation paths excluded by the impact selector, test file identities, dependency manifests, runner/toolchain identity, canonical task invocation, and declared producer prerequisites. Documents asserted by root tests select the root unit and stay in the Git tree fingerprint. Each process captures the shared input digests once per exact source and runner, including the package manager from that source tree. The planner and certifier recompute independently, and each task still binds its own recipe and producer prerequisites. Impact selection is authoritative for PR execution: a task outside the verified changed-input closure is NOT_SELECTED, not PASSED or REUSED, and requires no historical task proof. Missing diff history, an unknown input, or a shared foundation change still selects the full graph. Certification independently checks the exact PR base and changed-file inventory against Git, recomputes the canonical plan, and requires verified execution reports for every selected task. Only the selected static `coverage` check may optionally reuse its own latest successful exact-base main proof when its seven input-closure dimensions match; absent, stale, incomplete, failed, foreign, expired, or mismatched coverage proof causes that check to execute normally, never a plan expansion. Supplemental CI contract tests still execute as required. On main/manual pushes the full graph remains mandatory unless the strict same-tree reuse of a previously fully verified PR passes independent certification; an affected PR plan never authorizes compact main certification.
+`coverage` taskは静的検査専用のtaskごとの入力閉包をreportする。閉包はcoverageとorchestration source、Verify workflow、workspace manifestとdirectory、検出されたtest fileのpathと内容、runtime/toolchain identity、呼出recipe、前提条件が空であることに束縛する。成功したmainの全plan runでは、他のPASSED taskもそれぞれtask実行証明をreportする。この保守的な閉包は、impact selectorが除外した文書pathを除く正確なGit tree、test file identity、dependency manifest、runner/toolchain identity、正本taskの呼出、宣言されたproducer前提条件に束縛する。root testがassertする文書はroot unitを選択し、Git tree fingerprintに残す。各processはexact sourceとrunnerごとに、source tree上のpackage managerも含む共有入力digestを一度だけ取得する。plannerとcertifierは独立に再計算し、各taskは自身のrecipeとproducer前提条件にも引き続き束縛する。PR実行ではimpact選択が正本である。検証済み変更入力閉包の外にあるtaskは `NOT_SELECTED` であり、PASSEDやREUSEDではなく、過去task証明も要求しない。diff履歴の欠落、未知入力、共有foundationの変更があればgraph全体を選択する。Certificationは正確なPR baseと変更file inventoryをGitと独立照合し、正本planを再計算し、選択された全taskの検証済み実行reportを要求する。静的な `coverage` checkだけは、7つの入力閉包次元が一致すれば、選択済みの自身の最新成功exact-base main証明を任意で再利用してよい。coverage証明がない、古い、不完全、失敗、他source、期限切れ、不一致の場合はそのcheckを通常実行し、planを拡大しない。補助CI契約testは引き続き必須実行とする。main/manual pushでは、以前に全検証済みのPRと厳密に同じtreeであり、独立認定を通る場合を除きgraph全体が必須である。affected PR planはcompact main認定を許可しない。
 
-**Normative full-plan job DAG.** Each leaf is a required execution owner. An affected plan removes only explicitly NOT_SELECTED obligations; the compact main path retains its separately defined proof contract. Edges to Certification mean completion and evaluation, not success-only scheduling. Supplemental Full-model OCI is outside the 22-job certification inventory, but selected failure fails the overall workflow.
+**全plan時の規範job DAG。** 各leafは必須実行の所有者である。affected planでは明示的に `NOT_SELECTED` とした義務だけを除く。compact main pathは別途定めた証拠契約を維持する。Certificationへのedgeはjobの終了と評価を表し、成功jobだけをscheduleする意味ではない。補助Full-model OCIは22-job認定inventoryの外にあるが、選択時の失敗はworkflow全体を失敗させる。
 
 ```mermaid
 flowchart TD
@@ -508,29 +386,29 @@ flowchart TD
   F0 --> G
   F1 --> G
   F2 --> G
-  P --> FM[Supplemental Full-model OCI]
-  G --> R[Verify workflow outcome]
+  P --> FM[補助Full-model OCI]
+  G --> R[Verify workflowの結果]
   FM --> R
 ```
 
-| Job or group | Required validation | Dependency rationale |
+| jobまたはgroup | 必須の検証 | 依存関係の理由 |
 | --- | --- | --- |
-| plan | Exact source, selected obligations and plan digest | All producers consume the same verified plan |
-| biome | Static formatting and lint policy | Needs source and plan only; no runtime prerequisite |
-| unit-core | Contracts, persistence contracts/PostgreSQL implementation, module runtime, Core, HTTP contract, Desktop app and Speaker unit behavior | Local declared workspace build; independent of browser and OCI |
-| unit-api | API unit and integration behavior | Local API prerequisites; separate from Core and DB to avoid needless serialization |
-| unit-db | PostgreSQL DB contract and HTTP/MCP protocol conformance | Pinned restore image or official tools and isolated fixtures; serialize heavy fixture work |
-| unit-modules | Root scripts/integration and remaining module unit behavior | Shared declared workspace build and isolated PostgreSQL; independent of unit-core completion and profile build |
-| unit-architecture | G5 architecture and Linux Swift | Separate proof domains share a runner; resource barriers, not success dependencies |
-| types-sources | Foundation, Core/API, HTTP contract, app and module typechecks; safety | Local generated and declared type inputs only |
-| types-tests | App E2E, package and module test typechecks; static inventory coverage | Static type and inventory checks do not need a successful test run |
-| types-trace | StrictDoc requirement/test mapping and trace validation | Pinned trace toolchain; Pages may observe receipts but never waits |
-| oci-core | Actual Core image build, startup/shutdown and profile contract | Own real OCI packaging; browser build is not equivalent proof |
-| oci-full | Actual Full image build, startup/shutdown and profile contract | Own real OCI packaging; independent of Core |
-| build-core / build-full | Exact profile build; Core additionally proves forbidden Full-only content absent | Core audit follows its build; each profile publishes its own immutable browser input, independently |
-| browser writing / reference / ui-v1 per profile | Writing and persistence; reference/activity, auth, backup, review and visual acceptance; UI/workspace/native-review/headings/jobs respectively | Only same-profile admitted Build plus isolated fixtures; no cross-profile prerequisite |
-| Supplemental Full-model OCI | Real pinned Full model lifecycle | Owning input selection; independent of certification artifact inventory |
-| certification | Recomputed plan, all selected results, producer identity, digest and permitted reuse | Wait for all required producers to settle; fail closed on missing, failed or blocked proof |
+| plan | exact source、選択義務、plan digest | すべてのproducerが同じ検証済みplanを使う |
+| biome | 静的formatとlint policy | sourceとplanのみが前提で、runtime前提はない |
+| unit-core | contract、persistence contract/PostgreSQL実装、module runtime、Core、HTTP contract、Desktop app、Speakerのunit動作 | 宣言済みのローカルworkspace build。browserとOCIから独立 |
+| unit-api | APIのunitと統合動作 | APIのローカル前提。不要な直列化を避けCore、DBと分離 |
+| unit-db | PostgreSQL DB contractとHTTP/MCP protocol適合 | pin済みrestore imageまたは公式toolと隔離fixture。高負荷fixture処理を直列化 |
+| unit-modules | root script/integrationと残るmodule unit動作 | 共有宣言workspace buildと隔離PostgreSQL。unit-core完了やprofile buildから独立 |
+| unit-architecture | G5 architectureとLinux Swift | 別の証明領域でrunnerを共有する。成功依存ではなく資源barrierを使う |
+| types-sources | Foundation、Core/API、HTTP contract、app・moduleのtypecheck、安全性 | ローカル生成型と宣言済み型の入力のみ |
+| types-tests | app E2E、package・module testのtypecheck、静的inventory coverage | 静的型・inventory検査にはtest実行の成功は不要 |
+| types-trace | StrictDocのrequirement/test対応とtrace検証 | pin済みtrace toolchain。Pagesはreceiptを観測してよいが待機しない |
+| oci-core | 実際のCore image build、起動・終了、profile contract | 実OCI package化を独自に検証。browser buildで代用できない |
+| oci-full | 実際のFull image build、起動・終了、profile contract | 実OCI package化を独自に検証し、Coreから独立 |
+| build-core / build-full | 正確なprofile build。CoreはFull限定内容がないことも追加検証 | Core auditは自身のbuild後に実施。各profileが別々に不変browser入力を公開 |
+| profileごとのbrowser writing / reference / ui-v1 | 執筆と保存、reference/activity、auth、backup、review、visual受入、UI/workspace/native-review/headings/jobs | 同profileで受付済みのBuildと隔離fixtureのみ。他profileへの前提依存なし |
+| Supplemental Full-model OCI | pin済み実Full model lifecycle | 所有者による入力選択。認定artifact inventoryから独立 |
+| certification | 再計算plan、選択結果すべて、producer identity、digest、許可された再利用 | 必須producerすべての終了を待ち、証明の欠落・失敗・blockedをfail-closedで扱う |
 
 **影響範囲の限定。** 共通authorブラウザーfixture（author-oauth-fixture、author-oauth-server、prepared-author-session）のみの変更は、両profileの全ブラウザー受入・同profile build・E2E型検査・preview/performance等のroot consumer・静的検証を選択する。製品runtimeや未分類入力の全量選択は維持する。Swift LinuxはSwiftPMのソース・試験・依存、OpenAPIの実際の生成入力と生成器、固定toolchainおよび共通実行・認定レシピに影響する場合に選択する。Fastify専用生成器や破壊的変更比較スクリプトだけの変更はSwift生成入力ではない。diff欠落は保守的に扱う。共通Verify workflow変更時は、正確なGit比較元・候補のYAMLを解析し、workflow共通設定、plan、unit、certification、およびjob集合が不変で、独立jobのみの変更と証明できる場合に限りSwiftを除外する。認定時に同じ不変入力から独立に照合し、不明・不一致なら除外しない。共有unit/plan/certificationの変更は引き続きSwiftを選択する。
 
@@ -538,39 +416,39 @@ flowchart TD
 
 **PR再検証の証拠再利用境界。** 現行task input proofは実行可能source全体を拘束し、Workspace graphは補助閉包である。異なるsourceの単体・E2E・DB試験をWorkspace所有者だけで同等と判定する根拠はない。PRで認める再利用は既存のexact-base静的coverage証拠に限定し、merge_groupの同一tree認定およびmainの既存read-only task再利用を維持する。既存証明で全入力・実行条件・provenanceの等価性を確認できない場合は必ず実行する。
 
-**Runner-local task design.** The machine inventory implements the above allocation, not a second design authority. Workspace preparation builds declared dependencies in topological order, once per selected group. Only consumers of failed prerequisites are blocked. Run at most two independent tasks, with exclusive barriers for writers, shared fixtures, CPU-heavy work and performance measurement. Canonical task order is not itself a product dependency.
+**Runner内のtask設計。** machine inventoryは上記の割当てを実装するもので、別の設計正本ではない。workspace準備では選択groupごとに、宣言された依存関係をtopological orderで一度だけbuildする。失敗した前提に依存するconsumerだけをblockedにする。同時に実行する独立taskは最大2つとし、writer、共有fixture、CPU負荷の高い処理、性能計測には排他的barrierを設ける。正本のtask順序自体は製品依存関係ではない。
 
 ```mermaid
 flowchart TD
-  P[Selected tasks and frozen inputs] --> W[Declared workspace dependency builds]
-  P --> T[Pinned tool and fixture preparation]
-  W --> I[Ready independent tasks - at most two]
+  P[選択taskと固定入力] --> W[宣言workspace依存のbuild]
+  P --> T[pin済みtoolとfixtureの準備]
+  W --> I[実行可能な独立task - 最大2つ]
   T --> I
-  W --> E[Exclusive selected task]
+  W --> E[選択された排他task]
   T --> E
-  I --> R[Settle results and input proofs]
+  I --> R[結果と入力証明を確定]
   E --> R
 ```
 
-The diagram describes prerequisites applicable to each task, not a universal requirement to prepare both workspace and external tools. The scheduler settles a ready batch before an exclusive barrier and continues independent work after failures. DB and protocol proofs remain independent even when serialized. Browser groups may overlap isolated fixtures but visual performance measurement is exclusive.
+図は各taskに適用される前提を示すものであり、すべてのtaskでworkspaceと外部toolの両方を準備することを求めない。schedulerは排他barrierに入る前に準備済みbatchの結果を確定し、失敗後も独立taskを続行する。DBとprotocolの証明は直列実行でも独立性を保つ。browser groupは隔離fixtureを並行利用してよいが、visual性能計測は排他的に行う。
 
 ```mermaid
 flowchart TD
-  P[Selected architecture group] --> G[Architecture G5]
-  P --> S[Swift tool acquisition]
-  G -->|Workspace released even on failure| W[Swift workspace work and tests]
+  P[選択されたarchitecture group] --> G[Architecture G5]
+  P --> S[Swift tool取得]
+  G -->|失敗時もworkspaceを解放| W[Swift workspace作業とtest]
   S --> W
-  G --> Q[Settle G5 and Swift]
+  G --> Q[G5とSwiftの結果を確定]
   W --> Q
-  Q --> R[Group evidence]
+  Q --> R[group証拠]
 ```
 
-This is the full selected architecture group with concurrency two. Swift tool acquisition may overlap G5; its first workspace operation must wait until G5 releases the shared workspace, including failure. This is resource exclusion rather than G5-success dependence. With concurrency one or partial selection, execute only selected tasks. Cache reuse cannot waive any validation. Core build success gates Core audit and admissible profile artifact publication; browser consumers restore only that artifact.
+これは全architecture groupを選び、同時実行数を2にした場合を示す。Swift tool取得はG5と並行してよいが、最初のworkspace操作はG5が成功・失敗のいずれでも共有workspaceを解放するまで待つ。これは資源の排他であり、G5成功への依存ではない。同時実行数が1の場合や一部taskだけを選んだ場合は、選択taskだけを実行する。cache再利用で検証を免除しない。Core buildの成功後にCore auditと適格なprofile artifact公開を行い、browser consumerはそのartifactだけを復元する。
 
-- Within a Runner, use at most two concurrent independent validations, retaining results in canonical task order. Build shared workspace prerequisites once per selected unit/type group; a failed build blocks only tasks that require its outputs. Serialize workspace writers, CPU-heavy model suites and performance measurement with respect to siblings. Browser specs own distinct disposable databases, API/control port pairs, state and trace output directories; do not increase worker count inside a spec. Keep profile generation within its profile Build.
-- Chromium browser lanes consume the same-profile build output through their direct reusable-workflow dependency; there is no producer polling. Each browser lane records bounded before/after container-visible CPU, cgroup quota/throttling, memory/pressure, kernel and image identity observations, tied to the source/run/attempt. They are diagnostic artifacts only and do not substitute for validation. Missing measurements remain unknown; provider/region must be confirmed from runner provisioner logs. The lane name does not redefine its test inventory. Each spec retains isolated DB, server, browser context, port and temporary state. Do not rebuild the workspace in each consumer.
-- Standalone OCI checks still exercise the actual selected image, startup and shutdown. Browser build success does not certify an OCI image. Component release packaging may reuse a proven equivalent artifact but must verify the exact image or assets being released. The root unit's canonical `test:scripts` includes route/runtime configuration, release identity tests and Worker typecheck/request tests. The frontend release lane retains its distinct static asset packaging, Wrangler dry-run, browser delivery and exact main certification gate, but does not repeat these root checks. The dedicated infrastructure workflow owns Ansible syntax and fixtures.
-- A common prerequisite failure blocks dependent work, not independent checks. The final certification always evaluates available evidence and fails closed.
+- Runner内では独立検証を最大2つまで並行実行し、結果を正本task順で保持する。共有workspaceの前提は選択されたunit/type groupごとに一度だけbuildし、build失敗で出力を必要とするtaskだけをblockedにする。workspace writer、CPU負荷の高いmodel suite、性能計測は他taskと直列化する。browser specごとに別の使い捨てDB、API/control portの組、state、trace出力directoryを持たせる。spec内のworker数は増やさない。profile固有生成はそのprofile Build内で行う。
+- Chromium browser laneは同じprofileのBuild出力を、直接の再利用workflow依存を通じて受け取る。producerをpollingしない。各browser laneで、source/run/attemptにひも付けた、上限付きのcontainer可視CPU、cgroup quota/throttling、memory/pressure、kernel、image identityの前後観測を記録する。これらはdiagnostic artifactであり、検証の代わりにはならない。計測欠落は不明として扱う。provider/regionはrunner provisioner logから確認する。lane名でtest inventoryを定義し直さない。各specはDB、server、browser context、port、temporary stateを隔離する。consumerごとにworkspaceを再buildしない。
+- 単独OCI検査では実際に選択されたimage、起動、終了を検証する。browser buildが成功してもOCI imageの認定にはならない。component releaseのpackage化では同等性を証明したartifactを再利用してよいが、実際に公開するimageまたはassetを検証する。root unitの正本 `test:scripts` にはroute/runtime設定、release identity test、Worker typecheck/request testを含む。frontend release laneは独自のstatic asset package化、Wrangler dry-run、browser配信、exact main認定gateを維持するが、これらroot checkを繰り返さない。専用のinfrastructure workflowがAnsible syntaxとfixtureを所有する。
+- 共通前提の失敗で止めるのは依存する処理だけであり、独立checkは続行する。最終認定では常に利用可能な証拠を評価し、fail-closedで判定する。
 <<<
 
 [TEXT]
@@ -589,39 +467,39 @@ STATEMENT: >>>
 [[SECTION]]
 MID: ef358a61c8bb07f0a6a39dc4d02c7a6b
 UID: DOC-VERIFICATION-CI-CD-evidence-and-trust
-TITLE: Evidence and trust
+TITLE: 証拠と信頼境界
 
 [TEXT]
 MID: 44325132b191a92decaca6ced3d33880
 STATEMENT: >>>
-Use the plan's exact source, plan digest, producer run/job/attempt, artifact ID, profile/selection, toolchain, platform, lock/recipe identity and file checksums/sizes as applicable. Bind consumer receipts to the precise verified producer; same name, branch, cache hit or old successful attempt is insufficient. OCI manifests/configs and registry digests must be verified as required by their existing contracts. Reuse exact producer artifacts within a run; reuse prior test results only through the explicit merged-tree certification contract below. Refuse missing, corrupted, stale, wrong-profile or wrong-source evidence, unsafe archive paths and symlink escapes. Do not transmit credentials to redirect targets or include author data, secrets, session tokens or model caches in build artifacts.
+必要に応じて、planのexact source、plan digest、producer run/job/attempt、artifact ID、profile/選択内容、toolchain、platform、lock/recipe identity、file checksum/sizeを使う。consumer receiptを正確に検証済みのproducerへ結び付ける。同じ名前、branch、cache hit、過去の成功attemptだけでは足りない。OCI manifest/configとregistry digestは既存契約に従って検証する。同一run内では正確なproducer artifactを再利用する。過去test結果を再利用できるのは、下記の明示的なmerge済みtree認定契約に従う場合だけである。証拠欠落、破損、期限切れ、profile違い、source違い、安全でないarchive path、symlink escapeを拒否する。credentialをredirect先へ送らず、author data、secret、session token、model cacheをbuild artifactに含めない。
 
-| State | Meaning |
+| 状態 | 意味 |
 | --- | --- |
-| PASSED | Required validation ran against the bound source/artifact and its success evidence exists |
-| FAILED | Executed validation failed |
-| BLOCKED | Selected validation could not run because a prerequisite failed or evidence was missing |
-| NOT_SELECTED | Canonical impact plan explicitly excludes the validation |
-| NOT_CHECKED | External or manual acceptance was not performed; never equivalent to PASSED |
+| PASSED | 束縛されたsource/artifactを使って必須検証を実行し、成功証拠がある |
+| FAILED | 実行した検証が失敗した |
+| BLOCKED | 前提処理の失敗または証拠欠落により、選択検証を実行できなかった |
+| NOT_SELECTED | 正本のimpact planが検証を明示的に選択から除外した |
+| NOT_CHECKED | 外部または手動の受入を行っていない。PASSEDと同等ではない |
 
-A skipped job is not proof of a selected task. Certification must validate the plan, all selected task/group results and producer identities. Missing, duplicate or contradictory evidence fails. Main release eligibility requires a successful exact-SHA main-push run and certification success. The normal path requires every required job exactly once; the compact path requires an explicit successful merged-PR-proof certification step and the exact skipped family placeholders. A skip is never a passed validation. Read all API result pages and fail closed on incomplete or invalid evidence; a historical or PR result cannot authorize a release. A failed main verification must never be overridden by manual image publication or deployment.
+skip済みjobは選択taskの証明ではない。Certificationはplan、選択task/groupの全結果、producer identityを検証しなければならない。証拠欠落、重複、矛盾があれば失敗する。main releaseの適格性には、exact-SHA main-push runの成功とcertificationの成功が必要である。通常pathではすべての必須jobが正確に一度ずつ必要となる。compact pathでは、merged-PR-proof用の明示的な認定step成功と、定めたfamilyの正確なskip placeholderが必要である。skipは検証成功ではない。API結果の全pageを読み込み、証拠の欠落や不正があればfail-closedにする。過去runやPR結果はreleaseを認可しない。main検証が失敗した場合に、手動のimage公開や配備で上書きしてはならない。
 <<<
 
 [[SECTION]]
 MID: 7b7891fcf43d53728ad725fe04787f7b
 UID: DOC-VERIFICATION-CI-CD-merged-tree-source-certification-build-once-test-once-promote-many
-TITLE: Merged-tree source certification (Build once, Test once, Promote many)
+TITLE: マージ済みtreeのソース認定（ビルドとテストは一度、昇格は複数回）
 
 [TEXT]
 MID: e5121a009f181d8b3dbf5e18abf17675
 STATEMENT: >>>
-The source-certification increment in #215 retains the existing Verify workflow and canonical task inventory. Its main-push plan may select the compact path only for a single two-parent merge commit whose second parent is the successfully verified same-repository PR head, whose first parent is the actual push's previous main, and whose Git tree is byte-for-byte identical to the verified head. The original PR must have been verified against that first parent and the exact actual diff. Read the merged PR association and latest exact workflow/attempt from GitHub, require successful pre-merge certification, revalidate the plan and all selected reports and producer identities by immutable artifact ID/digest. The compact path requires a complete full PR plan. Main verification retains the full task and group inventory when the merged PR used an affected plan. Individual previously passed read-only TypeScript validation tasks may omit duplicate execution only after independent verification of the same-tree, same-repository merged PR, its certification and exact selected artifact identities, original producer inventory, and matching seven-dimensional input closure. Plain no-emit typechecks without lifecycle hooks and the isolated module test typecheck are eligible; generators, builds, database and browser validations, image verification, and other effectful tasks execute normally. Main prerequisites still execute. Missing or mismatched evidence at execution falls back to normal execution; certification independently re-resolves any consumed proof and rejects a mismatch. No PR artifact is executed or promoted. The `scripts/ci/evidence/input-proof.mjs` validator defines the fail-closed input-proof shape covering source, tests, dependency closure, environment, toolchain, recipe and producers, and compares complete task inventories. Verify execution reports also carry a producer inventory with the source, workflow run/attempt/job, selected task inventory, top-level task/group commands and runner identity. The plan passes only the eligible flag to certification; certification independently resolves and validates exact-source proof before succeeding, without persisting API lookup receipts between jobs. Every heavy group must be skipped for the compact main path. Direct pushes, fork PRs, different trees, stale bases, unavailable/expired/ambiguous evidence, failed or pending proof and any mismatch fall back to the full graph at planning; invalidated proof at certification fails the run. The only release authority remains the successful exact-main-push certification. Never execute a downloaded PR artifact in a privileged context.
+##215のsource認定追加でも、既存Verify workflowと正本task inventoryを維持する。main-push planでcompact pathを選べるのは、単一の2-parent merge commitで、第二parentが同一repositoryの検証済みPR head、第一parentが実際のpush直前のmain、Git treeが検証済みheadとbyte単位ですべて一致する場合に限る。元PRはその第一parentと正確な実diffを基準に検証済みでなければならない。GitHubからmerge済みPRの関連付けと最新のexact workflow/attemptを読み、merge前認定の成功を要求し、不変artifact ID/digestによりplan、選択された全report、producer identityを再検証する。compact pathにはPRの全義務を含むfull planが必要である。merge済みPRがaffected planを使った場合、main検証ではfull task/group inventoryを維持する。以前成功した読み取り専用TypeScript検証taskは、同一tree・同一repositoryのmerge済みPR、その認定、選択されたartifact identity、元producer inventory、7次元入力閉包の一致を独立に検証できた場合に限り、重複実行を省いてよい。lifecycle hookのない通常no-emit typecheckと、隔離module test typecheckが対象になり得る。generator、build、database/browser検証、image検証、その他副作用のあるtaskは通常どおり実行する。mainの前提taskも実行する。実行時に証拠がない、または一致しない場合は通常実行に戻す。Certificationは消費した証拠を独立に再解決し、不一致を拒否する。PR artifactを実行・昇格しない。`scripts/ci/evidence/input-proof.mjs` validatorがsource、test、dependency閉包、environment、toolchain、recipe、producerを含むfail-closed入力証明の形式を定め、task inventory全体を比較する。Verify execution reportにもsource、workflow run/attempt/job、選択task inventory、最上位task/group command、runner identityを含むproducer inventoryを記録する。planは適格性flagだけをCertificationへ渡す。Certificationはjob間にAPI lookup receiptを保存せず、成功前にexact-source証明を独立に解決・検証する。compact main pathでは高コストgroupすべてがskipされていなければならない。直接push、fork PR、異なるtree、古いbase、取得不能・期限切れ・曖昧な証拠、failed/pending証明、不一致がある場合はplanning時にgraph全体を選ぶ。Certification時点で証拠が無効ならrunを失敗させる。release権限は引き続き成功したexact-main-push認定だけが持つ。特権contextでdownload済みPR artifactを決して実行しない。
 
-Frontend main releases may promote the immutable UI archive from the latest successful same-repository PR run when the canonical resolver proves its full-plan verification, exact merged tree/base and current successful build attempt. The selector makes one bounded lookup for the latest exact-SHA main Verify push run. Release selection starts only after a completed successful exact-main Verify event, so release runners never poll unfinished verification. Unavailable or invalid PR promotion evidence falls back to an exact-source frontend build inside the verified release workflow. Protected deployment independently requires the successful exact-SHA main push certification before accepting a promoted artifact or deploying. The artifact name binds the PR number, producer run, head SHA and attempt; the protected consumer checks its digest and embedded identity without running its code. The UI keeps its producer SHA/version, while the GitHub release tag and top-level release metadata stay bound to the exact merged main SHA and record the producer receipt separately. Missing, stale, foreign, failed, ambiguous, tree-mismatched, incompatible or non-newer artifacts fall back to the exact-source main build. Main source certification, protected deployment preflight, live API compatibility and post-deploy identity checks still gate publication and deployment.
+Frontendのmain releaseは、正本resolverがfull-plan検証、正確なmerge済みtree/base、現在のbuild attempt成功を証明できる場合、同一repositoryにおける最新成功PR runの不変UI archiveを昇格してよい。selectorは最新exact-SHA main Verify push runを上限付きで一度だけ検索する。release選択はexact-main Verify eventの完了・成功後に始め、release runnerが未完了検証をpollしないようにする。PR昇格証拠が取得不能または無効なら、検証済みrelease workflow内でexact-sourceのFrontend buildを行う。保護された配備では昇格artifactの受入や配備前に、exact-SHA main push認定の成功を別途要求する。artifact名をPR番号、producer run、head SHA、attemptに束縛し、保護consumerはcodeを実行せずdigestと埋込identityを検査する。UIはproducer SHA/versionを保持し、GitHub release tagと最上位release metadataは正確なmerge済みmain SHAに束縛し、producer receiptを別に記録する。artifactが欠落、古い、別source、失敗、曖昧、tree不一致、非互換、または新しさ不足の場合はexact-source main buildへ戻る。main source認定、保護配備preflight、稼働API互換性、配備後identity検査は公開と配備のgateとして維持する。
 
-Backend main releases may promote the exact Core and Full OCI archives produced by rootless Podman from the latest successful same-repository PR backend workflow when the canonical full-plan resolver proves the merged PR's exact tree/base. Both profile artifacts must belong to the same latest workflow run and successful producer attempt, have verified artifact digests, carry matching embedded source/version/compatibility identity, and be strictly newer than published backend releases. Otherwise both profiles are built and smoke-tested from the exact main source. A read-only promotion job writes a short-lived main-run handoff containing both tested archives and their producer receipt; the publisher independently rechecks the main proof, producer artifacts and handoff hashes, then emits immutable GHCR digests and a deployment certificate. The read-only deployment handoff rechecks the backend publication, artifact receipt and both images before exposing deployment inputs. Backend release builds and promotion checks start after completed Verify, trading some release latency for zero runner-held verification wait. The embedded image `sourceSha` remains the producer SHA; the GitHub backend release tag and top-level metadata bind the exact merged main commit and preserve PR producer, verification and artifact identities separately. Main exact-source verification, immutable registry digest checks and compatibility checks remain mandatory. Independent infrastructure and model workflows retain their own proof ownership. Main pushes may reuse the exact successful pre-merge same-repository PR job only after checking merged-tree/base identity, latest attempt and positive required verification steps. The deployment configuration gate checks each scope selected by the actual merged diff; Full-model main resolves the distinct successful Verify PR caller and checksum/lifecycle steps. The push backup workflow verifies lock ownership, writer quiescence and interrupted-deployment recovery; this CI proof does not replace target-host restore acceptance. Manual model dispatch always executes. Task-level input fingerprints must be migrated explicitly; do not infer independent proofs from the source-certification shortcut. Strict merge governance/merge queue and latest-only delivery may be introduced separately without weakening immutable publication and activation contracts.
+Backendのmain releaseでは、正本full-plan resolverがmerge済みPRの正確なtree/baseを証明できる場合、同一repositoryの最新成功PR backend workflowがrootless Podmanで作成したCore/Full OCI archiveを昇格してよい。両profile artifactは同一の最新workflow runと成功producer attemptに属し、artifact digestが検証済みで、埋込source/version/互換性identityが一致し、公開済みbackend releaseより新しくなければならない。そうでない場合、両profileをexact main sourceからbuildしてsmoke testする。読み取り専用promotion jobは、検証済みarchive両方とproducer receiptを含む短命main-run handoffを作成する。publisherはmain証明、producer artifact、handoff hashを独立に再確認した後、不変GHCR digestと配備certificateを出す。読み取り専用deployment handoffはbackend公開、artifact receipt、両imageを再確認してから配備入力を提供する。Backend release buildとpromotion検査はVerify完了後に開始し、release遅延を許容する代わりにrunner上で検証完了を待つ時間をなくす。imageの埋込 `sourceSha` はproducer SHAのままとする。GitHub backend release tagと最上位metadataは正確なmerge済みmain commitに束縛し、PR producer、検証、artifact identityは分けて保持する。main exact-source検証、不変registry digest検査、互換性検査は必須である。独立したinfrastructure/model workflowはそれぞれ自身の証明を所有する。main pushでは、merge済みtree/base identity、最新attempt、必須検証step成功を確認した場合に限り、merge前に成功した同一repository PR jobの証拠を再利用してよい。配備設定gateは実際のmerge diffが選択したscopeを検査する。Full-modelのmainでは、別の成功Verify PR callerとchecksum/lifecycle stepを解決する。push backup workflowはlock所有権、writer停止、配備中断後の復旧を検証するが、このCI証明は対象hostでのrestore受入の代わりにならない。手動model dispatchは常に実行する。task単位の入力fingerprintは明示的に移行し、source認定shortcutから独立証明を推定しない。immutable公開・有効化契約を弱めない範囲で、厳格なmerge governance/merge queueと最新のみの配布は別途導入できる。
 
-For backend promotion, resolver rejection or handoff-upload failure before build selection runs the exact-main fallback in that same workflow. If promotion was selected and the build matrix skipped, a publisher handoff recheck failure aborts publication; there is no same-run fallback after that point.
+Backend昇格でbuild選択前にresolverが拒否するかhandoff uploadが失敗した場合は、そのworkflow内でexact-main fallbackを実行する。昇格が選択されbuild matrixがskipされた後にpublisherのhandoff再確認が失敗した場合は公開を中止し、同一run内でfallbackしない。
 <<<
 
 [[/SECTION]]
@@ -631,34 +509,34 @@ For backend promotion, resolver rejection or handoff-upload failure before build
 [[SECTION]]
 MID: 2d22e5c40a8a801cfa66ab0086083a9d
 UID: DOC-VERIFICATION-CI-CD-independent-component-delivery
-TITLE: Independent component delivery
+TITLE: 構成要素ごとの独立した配布
 
 [TEXT]
 MID: a6597b45a1058df7a442a81c0a0223f8
 STATEMENT: >>>
 ```mermaid
 flowchart LR
-  M[Main source] --> V[Full verification and certification]
-  V --> F[Frontend artifact promotion or exact-source build]
-  V --> B[Backend PR promotion or exact-source Core / Full build]
+  M[main source] --> V[全検証と認定]
+  V --> F[Frontend artifact昇格またはexact-source build]
+  V --> B[Backend PR昇格またはexact-source Core / Full build]
   V --> FG[Frontend release gate]
   F --> FG
   V --> BG[Backend release gate]
   B --> BG
-  FG --> A[Live API compatibility then assets-only deploy]
-  A --> I[Verify deployed identity then record frontend release]
-  BG --> R[Immutable registry digests then record backend release]
-  R --> P[Protected Access / Tunnel / SSH / Ansible push deployment (target)]
+  FG --> A[稼働API互換性の確認後にassetのみを配備]
+  A --> I[配備identityを検証後Frontend releaseを記録]
+  BG --> R[不変registry digestを記録してBackend releaseを記録]
+  R --> P[保護されたAccess / Tunnel / SSH / Ansible push配備（対象）]
 ```
 
-Independent deployment means distinct source-change filters on the completed Verify event, version streams, artifacts and deployment owners; it does not mean independent security bypasses. UI-only changes must not publish a backend or require a VM restart. Backend-only changes must not deploy a Worker. Shared inputs select both affected release lanes. PRs may build/test both lanes but may not publish, deploy, sign a channel or modify production. Verification never publishes.
+独立配備とは、完了したVerify eventに対するsource変更filter、version系列、artifact、配備所有者を分けることを指す。security controlを独立して回避する意味ではない。UIだけの変更でbackendを公開したりVMを再起動したりしない。Backendだけの変更でWorkerを配備しない。共有入力は影響する両方のrelease laneを選択する。PRでは両laneをbuild/testしてよいが、公開、配備、channel署名、本番変更は行わない。検証workflowは公開しない。
 
-The normative release gate is common to **both** main-source component lanes: complete exact-source main certification plus the lane's own successful artifact verification, before any external mutation. Backend publication already uses the source gate; frontend must use the same gate before switching the Worker. Its live API compatibility check is an additional gate, not a substitute for certification. The read-only production Access preflight for release runs after verified event admission and before frontend deployment and publication, verifies both identity paths and anonymous identity denial plus external denial on out-of-scope routes (Access or edge challenge), and must succeed before the frontend mutation job. It may also be dispatched independently and runs daily from main; no publishing credentials are exposed to it. Keep the existing tagged full-product OCI release path separately gated. The completed Verify event supplies immutable head SHA and run ID; workflow_run GITHUB_SHA points to default-branch HEAD and cannot substitute for the verified source. The source gate uses the certified Verify push boundary for component impact and rejects unrelated Git history, incomplete or failed certification, and mismatched job inventories. The current main tree supersedes the older source only when the component inputs differ between the two. A later change and revert with no net component delta preserves eligibility. Frontend and backend deployment jobs recheck component freshness after acquiring their production slot. Backend handoffs queue so a late publisher cannot displace a pending newer release. The VM accepts a different digest only when its certified backend version is newer than the installed version. Reapplying the installed digest remains idempotent. Release jobs need no new verification job inventory and must not trigger a second verification run for the same source.
+規範release gateはmain sourceの**両component laneに共通**である。外部変更前に、exact-source main認定全体と各lane固有のartifact検証成功を要求する。Backend公開では既にsource gateを使っており、FrontendもWorker切替前に同じgateを使う。稼働API互換性検査は追加gateであり、認定の代わりにはならない。release用の読み取り専用production Access preflightは、event受付を検証した後、Frontend配備・公開の前に実行する。両identity経路、anonymous identityの拒否、対象外routeへの外部アクセス拒否（Accessまたはedge challenge）を検証し、Frontend変更jobより前に成功しなければならない。独立dispatchも可能であり、mainから毎日実行する。公開credentialをpreflightに渡さない。既存のtag付きfull-product OCI release pathは別のgateを維持する。完了したVerify eventは不変head SHAとrun IDを提供する。workflow_runのGITHUB_SHAはdefault branch HEADを指すため、検証済みsourceの代わりにしない。source gateは認定済みVerify push境界でcomponent影響を判定し、無関係なGit履歴、不完全・失敗認定、job inventory不一致を拒否する。現在のmain treeが古いsourceを上書きできるのは両者でcomponent入力が異なる場合に限る。後続の変更後に元へ戻し、component差分がなくなった場合は適格性を維持する。FrontendとBackendの配備jobはproduction slot取得後にcomponentの最新性を再確認する。遅れて到着したpublisherが保留中の新しいreleaseを押しのけないよう、Backend handoffはqueueに入れる。VMが別digestを受け入れるのは、その認定済みbackend versionが導入済みversionより新しい場合だけである。導入済みdigestの再適用はidempotentのままとする。release jobのために検証job inventoryを増やしたり、同じsourceの検証runを二度起動したりしない。
 
-- Frontend: build and verify the exact Full assets, validate actual running backend profile and API epoch via the protected origin, deploy assets only, observe the deployed identity, then record immutable release metadata. A missing configuration, credential, incompatible/unobservable API or stale artifact blocks deployment. No guessed fallback URL, epoch or auth mode. Serialize production replacement and reject stale releases that would overwrite a newer deployed identity.
-- Backend: independently build and verify Core/Full, publish exact tested immutable SHA-addressed images after certification, verify pulled digests and record both identities; publication remains independent from protected runtime activation. On retry, use the existing exact-artifact verification rules, never repoint a tag. Only protected production lifecycle operations may use management SSH; the approved replacement path is defined by [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, single Tunnel management]. Until integration acceptance, the existing transport remains an implementation observation, not a second approved target; ordinary release activation uses the production deploy job and unprivileged service identity, while bootstrap uses its separately approved administrator identity. Ansible serializes activation, enforces encrypted backup for compatible Backend image changes and rejects incompatible database migrations.
-- Compatibility: component SemVer is independent; profile/API epoch compatibility is checked against real deployed identities in both directions. DB migration/persistence format changes or incompatible installed API epochs stop without mutation. A pristine install uses the protected R5 ordinary Frontend publication and R6 Backend-only activation; ordinary compatibility checks remain mandatory. All production mutation lanes must share the target's production slot and durable maintenance state. Only the currently supported deployed API identity is admitted; retired updater formats have no compatibility path.
-- Release configuration belongs to protected GitHub environments and host provisioning. Scope package writes, contents writes and Cloudflare credentials only to the necessary mutation jobs. Verify provisioning without printing secrets. A release record, artifact publication, actual deployment and operational acceptance are distinct outcomes.
+- **Frontend:** exact Full assetをbuild・検証し、保護origin経由で実際に稼働中のbackend profileとAPI epochを確認する。assetだけを配備してidentityを観測し、不変release metadataを記録する。configuration/credentialがない、APIが非互換または観測不能、artifactが古い場合は配備を止める。推測したfallback URL、epoch、auth modeを使わない。本番の置換は直列化し、新しい配備identityを上書きする古いreleaseを拒否する。
+- **Backend:** Core/Fullを別々にbuild・検証し、認定後に実際にtestした不変SHA-addressed imageを公開する。pullしたdigestを検証し両identityを記録する。公開と保護runtimeの有効化は独立させる。retry時には既存のexact-artifact検証規則を使い、tagを別imageへ向け直さない。管理SSHを使えるのは保護された本番lifecycle操作だけであり、承認済み置換経路は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一Tunnel管理] に定める。統合受入まで、既存transportは実装の観測対象であり、別の承認済み目標ではない。通常releaseの有効化には本番deploy jobと非特権service identityを使い、bootstrapには個別に承認された管理者identityを使う。Ansibleは有効化を直列化し、互換backend image変更時の暗号化backupを要求し、非互換DB migrationを拒否する。
+- **互換性:** component SemVerは独立している。profile/API epoch互換性は実際に配備済みidentityを使って双方向に確認する。DB migration/persistence形式の変更や導入済みAPI epochとの非互換がある場合は変更せずに停止する。新規環境では保護されたR5通常Frontend公開とR6 Backendのみの有効化を使う。通常の互換性検査は必須のままである。本番変更を行うすべてのlaneは、対象のproduction slotと永続maintenance stateを共有する。現在サポート中の配備API identityだけを受け入れ、廃止したupdater formatには互換pathを設けない。
+- release設定は保護GitHub environmentとhost provisioningが所有する。package write、contents write、Cloudflare credentialは変更に必要なjobだけに限定する。secretを表示せずprovisioningを検証する。release記録、artifact公開、実配備、運用受入はそれぞれ異なる結果である。
 <<<
 
 [[/SECTION]]
@@ -666,12 +544,12 @@ The normative release gate is common to **both** main-source component lanes: co
 [[SECTION]]
 MID: 7f138b2369eacfa32bf84a3469cf6d62
 UID: DOC-VERIFICATION-CI-CD-measuring-and-changing-the-graph
-TITLE: Measuring and changing the graph
+TITLE: graphの計測と変更
 
 [TEXT]
 MID: 25444c67329a3a13331a8dca4fdaae0e
 STATEMENT: >>>
-Use [measure.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/dashboard/measure.mjs), the [LINK: DOC-VERIFICATION-CI-DASHBOARD, CI Observatory Pages dashboard] and actual workflow/artifact evidence. Pages timing is a bounded observational sample, not certification or measured counterfactual critical-path savings. Compare equivalent full/affected plans, runner classes, toolchain, profiles, fixture and cache conditions. Record wall-clock, critical path, queue and runner seconds, producer build/transfer/extraction, fixture setup, failure/retry rates and per-test time separately. Compare at least three matched successful runs where practical; record all values and limitations. No runtime target is justification for changing verification coverage or release gates. The optimization objective is shorter critical path and lower total runner time with equal or stronger detection and certification. Cache immutable model data by the exact pinned manifest digest, not by unrelated workflow/test edits, and verify every file checksum before use. Do not install workspace dependencies on the backend image runner outside the image build when its host probes use only Node built-ins.
+計測には[measure.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/dashboard/measure.mjs)、[LINK: DOC-VERIFICATION-CI-DASHBOARD, CI Observatory Pages dashboard]、実際のworkflow/artifact証拠を使う。Pagesの時間は範囲を限定した観測sampleであり、認定証拠でも反実仮想critical-path短縮の実測でもない。同等のfull/affected plan、runner class、toolchain、profile、fixture、cache条件を比較する。wall-clock、critical path、queue時間とrunner秒、producerのbuild/転送/展開、fixture準備、失敗/retry率、testごとの時間を別々に記録する。可能な場合は条件を合わせた成功runを最低3件比較し、すべての値と限界を記録する。実行時間の目標を検証範囲やrelease gateを変更する理由にしない。最適化の目的は、検出と認定を維持または強化しながらcritical pathとrunner総時間を短縮することである。immutable model dataは、無関係なworkflow/test変更ではなく、正確にpinされたmanifest digestでcacheする。利用前にすべてのfile checksumを検証する。host probeがNode組み込み機能のみを使うbackend image runnerでは、image build外でworkspace依存を導入しない。
 
 **採用済み最適化の維持契約（CI Optimization Invariants、2026-12-04）:** 最適化の正本はWorkflow YAMLの行順・Job名・Matrixの個数ではなく、検証義務と独立性、source-boundな成果物、実際の性能と総消費量である。現行の採用構造を後続の変更で無自覚に退行させないため、次の条件を守る。
 
@@ -684,18 +562,18 @@ Use [measure.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/dashbo
 
 **不採用構成の再評価:** 不採用となった構成を再検討するときは、比較条件を揃えて必須検証を維持し、待ち時間とRunner総稼働時間を含む全体の効果を示す。単発の最短値を採用理由にしない。試行結果・採否の履歴はPR、既存Observatory、実行証拠で管理する。
 
-A graph change must demonstrate complete coverage, dependency failure propagation, exact-source/attempt binding, correct partial reruns, and rejection of stale, missing or tampered artifacts. Test both allowed and denied release cases. Any removal or migration of test obligations must follow the [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test architecture] and [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution]. Record execution evidence in PRs and machine artifacts, not in this document.
+graph変更では、完全なcoverage、依存先失敗の伝播、exact-source/attemptへのbinding、正しい部分rerun、古い・欠落・改ざんartifactの拒否を実証する。release許可・拒否の両caseをtestする。test義務の廃止や移行は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test設計] と [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行] に従う。実行証拠は本書ではなくPRと機械artifactに記録する。
 <<<
 
 [[SECTION]]
 MID: d56a1110b58ff0eceae97ca0b039dc2e
 UID: DOC-VERIFICATION-CI-CD-standalone-vm-configuration-proof
-TITLE: Standalone VM configuration proof
+TITLE: 単独VM設定の証明
 
 [TEXT]
 MID: 57b11ec764156114347267001cb4f07d
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-IAC, Infrastructure as code] defines the normative Ansible desired-state and lifecycle coverage. Artifact publication, Ansible syntax checks and database-role fixtures are distinct from VM convergence and acceptance. The `Verify Ansible Host`, `Verify Ansible Base Secrets`, `Verify Deployment Configuration` and `Push deployment host bootstrap` workflows provide isolated host and deployment-contract evidence; a green release is not evidence of production VM rollout. Keep routine PR checks in those owning workflows, and record target-VM acceptance separately. Routine PR and verification workflows must not receive production VM SSH credentials; the protected deployment job uses its dedicated SSH secret only after the main handoff checks. Do not weaken the protected frontend compatibility gate.
+[LINK: DOC-DEPLOYMENT-IAC, IaC] は規範的なAnsible desired stateとlifecycle coverageを定める。artifact公開、Ansible syntax検査、database role fixtureはVMの収束・受入とは別である。`Verify Ansible Host`、`Verify Ansible Base Secrets`、`Verify Deployment Configuration`、`Push deployment host bootstrap` workflowは、隔離されたhost・配備契約の証拠を提供する。releaseが成功しても本番VMへ展開できた証拠にはならない。通常のPR検査は各所有workflowに残し、対象VMの受入は別に記録する。通常のPR・検証workflowへ本番VMのSSH credentialを渡さない。保護された配備jobはmain handoff検査の後に限り専用SSH secretを使う。保護されたFrontend互換性gateを弱めない。
 <<<
 
 [[/SECTION]]
@@ -726,7 +604,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: f7e4b57dcfd1d5a8b7698ecc0a7995f8
 UID: DOC-VERIFICATION-CI-CD-ci-cache-admission-and-storage-hierarchy
-TITLE: CI cache admission and storage hierarchy
+TITLE: CIキャッシュの受付とstorage階層
 
 [TEXT]
 MID: 31bb00bad136a4daeb17fbe6b2cbe598
@@ -735,27 +613,27 @@ Workspace の直接依存は、対象ソースの各 `package.json` にある本
 
 本番コードの型検査は各 Workspace の `typecheck` を必須とし、グループ内では pnpm が依存順に直列実行する。テストの型検査対象は実行と依存準備で共有し、App/E2E の API ビルドは準備にだけ加える。入力証明のダイジェストは、同じ Git ツリーで対象文書と検査言語の規則が一致する場合に共有する。各タスクの実行条件と生成元は個別に照合する。
 
-Workspace execution, impact selection and task proof fingerprints share the manifest dependency graph and the task-to-workspace root mapping for Unit, production/test typechecks, and workspace preparation for the API-backed tasks. Resolve dependencies from the checked-out verified source for planning/execution and from the requested immutable Git tree for historical proof. Transitive declared consumers of a workspace source change are included; unresolved graphs fall back conservatively. The app/E2E task prepares API plus declared app dependencies without building the app itself. Retain the whole-source fingerprint for tasks with unproven implicit inputs, rather than asserting cross-tree equivalence from package manifests alone. Narrowing a source closure requires independent counterexample coverage for dynamic imports, generated files and non-workspace inputs.
+workspaceの実行、impact選択、task証明fingerprintは、manifest dependency graphとtaskからworkspace rootへの対応を共有する。これはUnit、production/test typecheck、API依存task向けworkspace準備に適用する。plan/実行の依存関係はcheckoutして検証したsourceから解決し、過去の証拠では要求された不変Git treeから解決する。workspace sourceの変更を使う宣言済み推移consumerを含める。graphを解決できない場合は保守的に広げる。app/E2E taskはAPIと宣言済みapp依存を準備するが、app自体をbuildしない。暗黙入力が証明されていないtaskでは、package manifestだけを根拠にtree間の同等性を主張せず、source全体のfingerprintを維持する。source閉包を狭めるにはdynamic import、生成file、workspace外入力について独立した反例coverageを要求する。
 
-Certification artifacts carry only the group execution report and independently consumed trace/browser case receipts. Stage these files by explicit evidence type, not by archiving the entire report directory. The existing artifact IDs, run/attempt/source bindings, SHA-256 verification, ZIP safety limits, required case checks and failure semantics remain mandatory. Large diagnostic outputs are separate optional artifacts and cannot fail certification merely by their size or availability; rendered StrictDoc pages remain owned by Repository Audit Pages. Missing required receipt data fails the producer. No optional diagnostic artifact can authorize release.
+Certification artifactにはgroup実行reportと独立に消費するtrace/browser case receiptだけを含める。report directory全体をarchiveせず、証拠の種別を明示してこれらのfileをstageする。既存artifact ID、run/attempt/source binding、SHA-256検証、ZIP安全上限、必須case検査、失敗の意味を維持する。大きなdiagnostic出力は別の任意artifactとし、サイズや取得可否だけを理由に認定を失敗させない。render済みStrictDoc pageは引き続きRepository Audit Pagesが所有する。必須receipt dataの欠落はproducerを失敗させる。任意diagnostic artifactでreleaseを認可しない。
 
 外部ActionコードはGitHub Actionsのworkflow dependency lockfile (`.github/workflows/actions.lock`) で固定し、lockfileは公式 `gh actions-lock` extensionだけで生成する。対象Workflowと解決先の一覧はlockfileから取得し、Workflowの参照との整合性を検証する。lock差分をレビューし、`gh actions-lock`の正規再生成で更新する。Renovateからの更新候補と個別承認は [Renovate設定](https://github.com/yohn-jp/codexia/blob/main/renovate.json) に従い、採用時は同じlock再生成・検証を要する。必要なローカルcomposite actionは同一repository用のlockable syntaxを使う。Reusable workflow、image、言語・tool依存はこのlockfileの対象外であり、既存の信頼・lock管理を維持する。
 
 `security-scans.yml` の3つの外部Action参照は、workflow内で完全なcommit SHAを維持したまま、公式生成器が作るlockfileで直接・推移依存とrepository identityを検証する。SHA参照を可変tagへ置き換えたり、lockfileを手作業で合成したりしない。SHA固定を含むworkflowのlockを更新するときは `gh actions-lock --no-narrow` を使い、workflow本文のSHAを保ったうえで `gh actions-lock --verify` によるprovenance検証と `gh actions-lock --verify-local` によるcoverage検証を行う。
 
-The primary execution tiers are runner-local computation/Podman build cache mounts, GitHub Actions Cache for bounded content-addressed dependency stores, and immutable GHCR toolchain images. Cache entries are disposable accelerators, never verification evidence. Do not automatically export or restore whole product build graphs on each PR. Retain the local builder, one frozen pnpm store shared by filtered install/deploy, and fast gzip-compatible exact-image archive compression. A missing local store triggers retrieval of locked packages, not an unverified cache acceptance.
+主な実行tierはrunner内計算とPodman build cache mount、上限を設けたcontent-addressed dependency store向けGitHub Actions Cache、不変GHCR toolchain imageである。cache entryは破棄可能な高速化手段であり、検証証拠ではない。PRごとに製品build graph全体を自動exportまたはrestoreしない。ローカルbuilder、filtered install/deploy間で共有する固定pnpm store、gzip互換の高速なexact-image archive圧縮を維持する。ローカルstoreがない場合はlock済みpackageを取得し、未検証cacheを受け入れない。
 
-Host Verify jobs restore the exact lock/toolchain GHA dependency cache and do not upload PR-local duplicates. [Maintain bounded CI dependency cache](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ci-dependency-cache.yml) is the single host-cache writer on main lock/toolchain changes, independent of compact Verify reuse. The separate main browser cache owner is the full-reference shard, which installs the entire dependency set. Core browser, API and DB-only jobs use frozen filtered installs without restoring or saving a full-store cache. API integration runs on its own runner. The DB lane builds the API closure once for its selected DB contract, HTTP Schemathesis and MCP conformance tasks. It starts the PostgreSQL service only for selected protocol fixtures, each with a dedicated database. The DB contract keeps its separate container and encrypted restore. It requires the digest-pinned restore image only when selected; a failed pull blocks that task while selected protocol proofs still run. The explicit pull prepares the pinned PostgreSQL base in the shared local rootless Podman store for the source build and isolated restore. GitHub Actions Cache owns eviction through its retention and capacity policies. Repository workflows do not delete dependency caches when a PR closes. Cache misses install frozen dependencies; no cache availability requirement is added to product verification.
+Host Verify jobは正確なlock/toolchainのGHA dependency cacheをrestoreし、PR専用の重複copyはuploadしない。[Maintain bounded CI dependency cache](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ci-dependency-cache.yml) はmain上のlock/toolchain変更時にhost cacheを書き込む唯一のworkflowであり、compact Verifyの再利用とは独立している。mainのbrowser cacheの別所有者はfull-reference shardであり、依存関係全体を導入する。Core browser、API、DB-only jobは、full-store cacheをrestore/saveせず、固定されたfiltered installを使う。API integrationは専用runnerで実行する。DB laneは選択されたDB contract、HTTP Schemathesis、MCP適合task向けにAPI閉包を一度buildする。選択されたprotocol fixtureがある場合に限ってPostgreSQL serviceを起動し、fixtureごとに専用databaseを使う。DB contractは独立したcontainerと暗号化restoreを維持する。選択された場合だけdigest pin済みrestore imageを必要とする。pull失敗はそのtaskをblockedにするが、選択済みprotocol証明は続行する。明示的なpullで、source buildと隔離restore用のpin済みPostgreSQL baseを共有ローカルrootless Podman storeに準備する。GitHub Actions Cacheは保持期間と容量policyによりevictionを管理する。PR close時にrepository workflowからdependency cacheを削除しない。cache miss時は固定dependencyを導入し、製品検証にcache利用可能性の条件を追加しない。
 
-GHCRをdigest固定のChromium OCIの生成元とし、Browser E2Eは事前生成済みのCI専用SquashFS OCI Artifactを取得する。各Verify runで再生成・転送せず、製品ReleaseをCI配布の第二経路にしない。 The Requirements Trace job provisions StrictDoc through the shared uv-based host environment and installs the pinned Chromium headless shell used by browser acceptance. The two locked installations run concurrently, and both setup commands and the trace/browser verifier must succeed.
+GHCRをdigest固定Chromium OCIの生成元とし、Browser E2Eは事前生成したCI専用SquashFS OCI Artifactを取得する。各Verify runで再生成・転送せず、製品ReleaseをCI配布の第2経路にしない。Requirements Trace jobは共通uv host environmentを通じてStrictDocを準備し、browser受入に使うpin済みChromium headless shellを導入する。二つの固定導入処理は並行実行し、両方のsetup commandとtrace/browser verifierの成功を要求する。
 
-Python package management uses [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-pythonパッケージ管理, uv]. All active Python dependency installation paths share [`scripts/shared/python-env.sh`](https://github.com/yohn-jp/codexia/blob/main/scripts/shared/python-env.sh). Use the official uv release pinned by platform/architecture and SHA-256, the caller's existing Python interpreter, a fresh isolated environment (or the explicitly admitted existing protected S3 environment), and the existing dependency declarations. Retain hash verification and forced reinstall for the S3 lock. StrictDoc in Verify and Repository Audit Pages retains Python 3.12 and the unchanged exact-version `requirements.lock.txt`. Fail closed on tool acquisition, dependency installation or dependency-check failure; do not fall back to pip or reuse verification results. Keep Chromium provisioning parallel in Verify. Treat dependency setup as distinct from end-to-end Verify performance, and retain exact-source trace/certification and frozen lockfile semantics. Use the same installer for Ansible/Mitogen, S3, Hugging Face and iOS PyYAML. Preserve root-owned Ansible environments, protected workflow approval, the model-cache and revision/hash gates, the isolated S3 restore, and native generation and Simulator gates. Changes to the shared installer must select every consuming independent validation; no real production operation is authorized by a CI optimization. Do not add a remote Python cache without measured net savings.
+Python package管理は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY-pythonパッケージ管理, uv] に従う。稼働中のPython dependency導入経路はすべて [`scripts/shared/python-env.sh`](https://github.com/yohn-jp/codexia/blob/main/scripts/shared/python-env.sh) を共用する。platform/architectureとSHA-256でpinした公式uv release、呼出側が既に使っているPython interpreter、新しい隔離environment（または明示的に許可された既存の保護S3 environment）、既存dependency宣言を使う。S3 lockにはhash検証と強制reinstallを維持する。VerifyとRepository Audit Pages内のStrictDocはPython 3.12と変更していないexact-version `requirements.lock.txt` を使う。tool取得、dependency導入、dependency検査の失敗はいずれもfail-closedとし、pipへのfallbackや検証結果の再利用をしない。VerifyではChromium準備を並行実行する。dependency準備はVerify全体の性能と区別して扱い、exact-source trace/certificationと固定lockfileの意味を維持する。同じinstallerをAnsible/Mitogen、S3、Hugging Face、iOS PyYAMLで使う。root所有Ansible environment、保護workflow承認、model cacheとrevision/hash gate、隔離S3 restore、native生成・Simulator gateを維持する。共有installer変更時には、それを使う独立検証をすべて選択する。CI最適化で本番操作を認可しない。正味の削減を実測しない限りremote Python cacheを追加しない。
 
-Each profile Build packages the union of its required workspace roots and dependencies once with pnpm's topological scheduling. Registry generation and the profile-specific UI are produced in that Build before it uploads the immutable profile artifact. Its Browser matrix restores the artifact only after the successful same-call Build, without polling or rebuilding the workspace. Core and Full Build jobs and Browser matrices are independent under Plan, preserving partial reruns and per-profile failure isolation. Retain pnpm execution and the adopted minimum-input checkout and filtered installs below; do not introduce an unfrozen tool or weaken certified proof. Coverage retains all existing test discoveries; full-source audit/security lanes stay complete.
+各profile Buildでは、必要なworkspace rootと依存関係の和集合をpnpmのtopological schedulingで一度だけpackage化する。Registry生成とprofile固有UIはBuild内で作成し、その後、不変profile artifactをuploadする。Browser matrixは同一call内のBuildが成功した後に限ってartifactをrestoreし、pollingもworkspace再buildもしない。Core/FullのBuild jobとBrowser matrixはPlanの下で独立させ、部分rerunとprofileごとの失敗分離を維持する。pnpm実行、採用済みの最小入力checkoutとfiltered installを維持し、版を固定していないtoolを導入したり認定証拠を弱めたりしない。Coverageは既存のtest検出範囲を保ち、全source監査/security laneは完全な範囲を維持する。
 
-Plan and certification use blobless sparse checkout bootstrapped from the same [evidence input selector](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/evidence-checkout.mjs), retaining full history, all workspace manifests, all discovered tests, both `verify.yml` and `verify-profile.yml`, all scripts/deploy/profile files and historical migration inputs. The selector derives the inventory from the exact Git tree, asserts all required paths were materialized, and expands to full checkout for unknown workspace directory layouts or unsafe literal patterns. Do not use sparse checkout for global audits, coverage execution or product/security verification. Core and Full OCI builds install only the respective profile dependency closure (plus the Desktop workspace for the combined image), without an unconditional all-workspace fetch. Core Verify build also installs the selected profile, Desktop and evidence dependencies only, avoiding restoration of the full pnpm store. The architecture-only lane installs just its evidence dependency before its existing independent architecture toolchain. A failure of any selected build, actual OCI startup, identity, deployment or certification check remains a failure; no fallback to skipping validation is permitted. Benchmark the exact source/runner and retain complete required proof.
+PlanとCertificationは、共通の[evidence input selector](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/evidence-checkout.mjs)をbootstrapに使ったblobless sparse checkoutを行う。全履歴、全workspace manifest、検出された全test、`verify.yml` と `verify-profile.yml`、すべてのscripts/deploy/profile file、過去の移行入力を保持する。selectorは正確なGit treeからinventoryを導出し、必要pathがすべて展開されたことをassertする。未知のworkspace directory構成や安全でないliteral patternではcheckout全体に広げる。全体監査、coverage実行、製品/security検証にsparse checkoutを使わない。Core/Full OCI buildは該当profileのdependency閉包だけを導入し（combined imageではDesktop workspaceも含む）、workspace全体を無条件に取得しない。Core Verify buildも選択profile、Desktop、証拠dependencyのみを導入し、pnpm store全体のrestoreを避ける。architecture-only laneは既存の独立architecture toolchain前に必要な証拠dependencyだけを導入する。選択されたbuild、実OCI起動、identity、配備、認定検査の失敗は常に失敗のままとし、検証skipへのfallbackは認めない。正確なsource/runnerでbenchmarkし、必須証拠をすべて保持する。
 
-R2 is a future optional storage backend only: require measured net savings (lookup, transfer, decompression, execution, export, contention, misses and eviction), immutable content-addressed keys, bounded retention/size by workload, verified producer identity, and separate CI/backup buckets and credentials before enabling it. Prefer bounded prefetch during independent computation and recomputation on a cache miss. No R2 client, storage abstraction, credentials, bucket or lifecycle mutation is introduced until there is a measured storage need. Maintain exact-source certification and release admission regardless of cache behavior.
+R2は将来の任意storage backendに限る。導入前に、lookup、転送、展開、実行、export、競合、miss、evictionを含む正味の削減を計測し、不変content-addressed key、workloadごとの保持期間・size上限、検証済みproducer identity、CIとbackupで分離したbucket/credentialを要求する。独立計算の間に上限付きprefetchを行い、cache missでは再計算する。storage需要を実測するまではR2 client、storage abstraction、credential、bucket、lifecycle変更を導入しない。cacheの状態によらずexact-source認定とrelease受付を維持する。
 <<<
 
 [[/SECTION]]
@@ -765,12 +643,12 @@ R2 is a future optional storage backend only: require measured net savings (look
 [[SECTION]]
 MID: a6a77c6043f44791af8b00c19a0c1901
 UID: DOC-VERIFICATION-CI-CD-proof-convergence
-TITLE: Proof convergence without weakening certification
+TITLE: 認定を弱めない証明処理の共通化
 
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1902
 STATEMENT: >>>
-Retain the deliberately advisory merge-readiness model and explicit authorized exact-head Verify procedure; required status checks or mandatory review-count rules are not adopted by this change. GitHub merge admission is not artifact certification. Consolidate shared proof schemas, producer/input identity validation and evidence lookup across task-level, merged-tree and coverage reuse where semantics are identical; keep purpose-specific admissibility rules and distinct independent verification. Use one canonical test-discovery implementation and reuse its source-bound projection only when identity and freshness are proven. Do not replace exact-main certification, seven-dimensional input closure, provenance, release promotion, or independent negative proof with a status check, cache hit or self-attestation. Do not mandate a fixed LOC reduction or new workflow. Compare affected-plan and full-plan results, stale/missing/corrupt/foreign proof rejection, exact attempt selection, cold/reuse critical path and runner usage before adopting simplification. Preserve existing action lock and explicit SHA-pin exceptions under their existing policy.
+助言に留めるmerge-readiness modelと、認可されたexact-head Verify手順を明示する方式を維持する。本変更では必須status checkや必須review件数の規則を採用しない。GitHubのmerge受付はartifact認定ではない。意味が同じ場合は、task単位、merge済みtree、coverage再利用で共通するproof schema、producer/input identity検証、証拠lookupを共通化する。用途別の適格性規則と独立検証はそれぞれ残す。test検出は正本実装を一つにし、identityと最新性が証明できる場合に限ってsourceに束縛したprojectionを再利用する。exact-main認定、7次元入力閉包、provenance、release昇格、独立したnegative proofをstatus check、cache hit、自己申告で置き換えない。固定LOC削減や新workflowを必須としない。簡素化を採用する前に、affected/full planの結果、古い・欠落・破損・他sourceの証明の拒否、正確なattempt選択、cold/reuse時のcritical pathとrunner利用を比較する。既存policyに定めたaction lockと明示的SHA-pin例外を維持する。
 <<<
 
 [[/SECTION]]
@@ -806,7 +684,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: e5ef36a6c8a240b3fec17121354a49c1
 UID: DOC-VERIFICATION-CI-CD-repowise-node-coverage
-TITLE: Repowise向けNode実行行カバレッジ
+TITLE: Repowise向けNode.js実行行カバレッジ
 
 [TEXT]
 MID: e18ba6b6898ad864d526ba85afe7c645

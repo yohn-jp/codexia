@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 9a935f4339e7a0d7b7d5b5b27a55bcf6
-TITLE: Performance measurement
+TITLE: 性能計測と証拠管理
 UID: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT
 OPTIONS:
   ENABLE_MID: True
@@ -12,30 +12,30 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 8679a0d58ec81d5931e8b5799de8941b
 STATEMENT: >>>
-The [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, backend read model] and [LINK: DOC-ARCHITECTURE-DECISIONS-OPTIMIZATION-BOUNDARIES, optimization decisions] define correctness constraints. This document owns how to measure improvements, not a second architecture or benchmark campaign status.
+[LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, バックエンド読み取りモデル] と [LINK: DOC-ARCHITECTURE-DECISIONS-OPTIMIZATION-BOUNDARIES, 最適化の境界] は、性能改善を評価する際に維持する正しさの条件を定める。本書は計測方法と証拠の扱いを所有し、別のアーキテクチャや計測キャンペーンの進捗を定義しない。
 
-Use matched synthetic PostgreSQL workloads, disposable databases and exact baseline/candidate source and build identities. Measure current and pinned reads, cold construction and warm reuse, Knowledge/Evidence projection, tree/scene, search/statistics, history, mutations/receipts, and end-to-end navigation separately. Compare the same project hierarchy, body bytes, revision history, evidence density, concurrency, database settings, toolchain, instrumentation and cache conditions. Record counts of actual persisted records, not Git fixture file totals.
+使い捨てデータベースで合成データを用い、比較対象のソースとビルドを特定して計測する。現在状態の読み取りと固定状態の読み取り、初回構築と再利用、Knowledge／Evidence投影、ツリー・シーン、検索・統計、履歴、変更・receipt、画面遷移を分ける。作品階層、本文量、改訂履歴、根拠資料の密度、並行性、データベース設定、実行環境のツール一式、計測器、キャッシュ条件を揃える。Git上のテスト用データのファイル数ではなく、実際に保存されたレコード数を使う。
 
-For backend work capture SQL query counts, rows and bytes, database and application wall time, transaction/lock duration, CPU, RSS, pool contention, projection bytes and growth. Capture cold and warm distributions with sample counts and raw measurements, and distinguish one-time seeding from operations. Include near-limit and rejected cases; timeouts and errors are not successful latency observations. Do not combine separate experiments into an aggregate speedup. Do not use real author data or change authentication, durability, scope or revision checks to improve a metric.
+バックエンドではSQL照会数、行数・容量、データベースとアプリケーションの経過時間、transaction／lockの待機、CPU、RSS、pool競合、投影容量と増加量を記録する。初回と再利用の分布、標本数、生データを残し、初期データ投入と処理時間を分ける。上限に近い入力と拒否される入力も含める。timeoutやerrorを成功した処理時間として扱わない。別々の実験を一つの速度向上率にまとめない。指標の改善を理由に、実作者データの使用、認証・永続性・対象範囲・Revision確認の変更を行わない。
 
-The [LINK: DOC-PERFORMANCE-PERFORMANCE-HARNESS, benchmark harness] documents runnable entrypoints and limitations. Its deterministic Git fixture is transport only; both Core and browser workloads run against the current PostgreSQL-backed product. The browser probe uses the authenticated Persistence API, current editor, IndexedDB recovery journal and PostgreSQL revision receipt. Historical Git-era measurements do not describe current PostgreSQL behavior. Actual browser/IME acceptance remains separate from performance probes and synthetic events.
+実行方法と計測器の制約は [LINK: DOC-PERFORMANCE-PERFORMANCE-HARNESS, 性能計測ハーネス] を参照する。Git上の決定的なテスト用データはデータ搬送用であり、Coreとブラウザーの計測はいずれもPostgreSQLを使う現在の製品で行う。ブラウザー計測は認証済みPersistence API、現在のエディター、IndexedDBの復旧journal、PostgreSQLのRevision receiptを使う。Git時代の計測結果はPostgreSQL利用時の性能を示さない。実端末のブラウザーやIMEの受入は、合成イベントを使う性能計測とは別に行う。
 
-Treat cold as first Core materialization in a fresh worker for a new project version. Database and host caches are not flushed. Compare exact source/build, fixture, database configuration, browser, sample counts and cold/warm conditions. Fixture setup, failed operations and timeouts are not successful workload latency. Store baseline manifests and summary results outside the repository checkout, or as explicitly retained CI/release artifacts. Do not commit raw measurement output. Keep large raw machine evidence in immutable release assets; do not turn a measurement baseline into a performance improvement claim.
+初回計測とは、新しいproject versionに対して、使い捨てworker内でCoreの実体化を初めて行うことを指す。固定snapshotの読み取りには、その実体化で永続化したprojectionを使う。PostgreSQLの共有bufferやホストのpage cacheは消去しない。比較時はソースとビルド、テスト用データ、データベースとpoolの設定、ブラウザー、標本数、初回／再利用の条件を揃える。テスト用データの準備、migration、失敗、保留、進行中、timeoutを処理時間の成功標本に含めない。基準計測のmanifestと要約はcheckout外、または保持対象を明示したCI／Release artifactに保管する。生の計測出力をGitへコミットしない。大容量の生データを保持する場合は不変のRelease artifactを使い、基準計測を改善実績と誤認させない。
 <<<
 
 [[SECTION]]
 MID: 2dd7ece26461856173a8af7a28f826e2
 UID: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT-retaining-new-measurement-evidence
-TITLE: Retaining new measurement evidence
+TITLE: 新しい計測証拠の保管
 
 [TEXT]
 MID: ebc703dddb6b3bebea7aa3eb51b6fb34
 STATEMENT: >>>
-Keep generated scene bodies, CPU profiles and bulky raw results out of Git commits. Retain the exact source/build identities, fixture plan and dataset manifest, per-file hashes, environment, summary and sample counts. The deterministic fixture generator at the recorded source must reproduce the recorded fixture identity and scene hashes; if it cannot, preserve the actual input bytes in the archive as well. Historical evidence is retained in immutable Git history and published release assets; do not rewrite historical revisions.
+生成したシーン本文、CPU profile、大容量の生データをGitの変更へ含めない。対象ソースとビルド、fixture planとdataset manifest、ファイルhash、環境、要約、標本数を対応付けて保管する。記録したソースから決定的fixtureを再生成できない場合は、実際に使った入力bytesもarchiveに残す。
 
-Use the existing archive packer with an explicit list of reviewed synthetic result files. Stage selected files under unique, flat basenames outside the checkout (prefix before/after filenames for matched runs), preserving the mapping to their original paths in the summary. Do not collect an entire workspace, Git directory, database dump, author data, credentials or model caches. Inspect and redact machine-local sensitive information before computing checksums; record redactions without altering measurements.
+既存のarchive packerには、レビュー済みの合成計測ファイルだけを明示して渡す。対象checkoutの外に一意な短い名前でファイルを準備し、比較する実行の対応関係はsummaryに記録する。workspace全体、Git directory、database dump、作者データ、資格情報、model cacheを収集しない。checksumの計算前に端末固有の機微情報を確認・除去し、変更せずに測定結果から除外した内容を記録する。
 
-Example, with a new output directory and an immutable release asset URL:
+新しい出力ディレクトリと、CI／Releaseで保持する不変のartifact URLを使う例:
 
 ```sh
 node scripts/performance/artifacts.mjs inventory /tmp/evidence-recipe.json /tmp/reviewed-results \
@@ -45,7 +45,7 @@ node scripts/performance/artifacts.mjs pack /tmp/evidence-recipe.json /tmp/revie
 node scripts/performance/artifacts.mjs verify /tmp/evidence-archive/INDEX.json /tmp/evidence-archive
 ```
 
-Replace the example filenames and URL with the actual reviewed inputs and planned release tag (quote the URL in a shell). An authorized publisher uploads the archive without replacing an existing asset. Download it again and verify its archive and member hashes using the procedure below before publishing the final INDEX.json and summary in an immutable archive. A planned URL or locally generated manifest alone does not establish retention. If publication or verification fails, retain the local evidence and do not claim it is archived.
+例のfilenameとURLは、実際にレビューした入力と予定するRelease tagに置き換え、shellではURLを引用符で囲む。許可された公開担当者は、既存assetを置換せずarchiveを公開する。公開後に再度downloadし、最終の INDEX.json とsummaryを不変archiveへ置く前に、archiveと各memberのhashを既存verifierで確認する。予定URLやローカル生成manifestだけでは保管済みとみなさない。公開または検証に失敗した場合はローカルの証拠を保持し、archive済みと報告しない。
 <<<
 
 [[/SECTION]]
@@ -53,12 +53,12 @@ Replace the example filenames and URL with the actual reviewed inputs and planne
 [[SECTION]]
 MID: 92171abba016b3f35c51a41f28347447
 UID: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT-immutable-historical-evidence
-TITLE: Immutable historical evidence
+TITLE: 過去の計測証拠の再検証
 
 [TEXT]
 MID: 7eb6152135e6c8691667b77379b0e975
 STATEMENT: >>>
-Select the immutable archive manifest from the [archived wave0 evidence](https://github.com/yohn-jp/codexia/blob/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/evidence/performance/wave0/INDEX.json). Download the manifest before running the procedure below. Its storage record is authoritative for the release repository, tag, asset name, length and SHA-256; do not derive these from the current product name. Check the archive before extraction and validate each compressed and raw member using the existing artifact verifier. Run the following in Bash with GitHub CLI authentication for the repository named in the manifest:
+過去の不変archiveを再検証する場合は、その計測に対応するCI／PRまたはarchiveのmanifestを取得する。保存記録にあるRelease repository、tag、asset名、長さ、SHA-256を正とし、現在の製品名などから推測しない。展開前にarchiveを検証し、既存artifact verifierで圧縮memberとraw memberをそれぞれ検証する。以下はmanifestに記録されたrepositoryに対するGitHub CLI認証を用いるBash手順である。
 
 ```sh
 set -e
@@ -82,7 +82,7 @@ tar -xf "$evidence/$archive" -C "$evidence"
 node scripts/performance/artifacts.mjs verify "$index" "$evidence"
 ```
 
-Retain immutable comparison inputs and raw evidence outside product documentation. A historical archive is not a current performance claim; specialized probes must bind their own runtime and artifact identities.
+過去の比較入力と生データは製品文書の外にある不変の保管先に置く。過去のarchiveは現在の性能実績ではない。個別probeを再現する場合は、その実行に結び付いたruntimeとartifact identityを使う。
 <<<
 
 [[/SECTION]]
@@ -90,25 +90,26 @@ Retain immutable comparison inputs and raw evidence outside product documentatio
 [[SECTION]]
 MID: a6a77c6043f44791af8b00c19a0c1701
 UID: DOC-PERFORMANCE-MEASUREMENT-authoring-vitals
-TITLE: Authoring performance and recovery observations
+TITLE: 執筆性能と復旧性の計測
 
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1702
 STATEMENT: >>>
-REQ-QUAL-003 uses the existing UX thresholds (field INP p75 ≤ 200 ms and CLS p75 ≤ 0.1). Measure with the supported browser PerformanceObserver event/layout-shift entries or an adopted maintained Web Vitals library; use correct interaction and layout-shift aggregation, not arbitrary input event latency as INP. Retain source SHA, browser/OS, profile, sample size, scenario, observation method, raw samples and limitations. Separate real field percentiles from repeatable lab proxies and explicitly report insufficient samples or unsupported metrics. Measure Japanese IME/input-to-render, caret/focus and layout stability, journal-to-receipt, offline/unknown-response and reload/crash recovery independently with the existing performance harness. Linux Chromium CI is a regression signal, not Windows Chromium field acceptance. Use synthetic manuscripts and never collect private manuscript contents. Bind new TEST-IDs and execution evidence to the actual scenarios when implemented; do not infer a pass from a dashboard.
+REQ-QUAL-003が参照するWeb Vitalsの閾値は [LINK: DOC-DESIGN-UX-CONTRACT, UX契約] が所有する。採用済みの指標と集計方法に従い、PerformanceObserverのEvent Timing／layout-shift entry、または採用済みの保守されたWeb Vitals libraryを使う。任意のinput event遅延をINPとして扱わない。ソースSHA、ブラウザー／OS、profile、標本数、シナリオ、観測方法、生データ、制約を記録する。実環境のpercentileと再現可能なlab proxyを分け、標本不足や未対応metricを明記する。
+
+日本語IMEと入力から描画まで、caret／focusとレイアウトの安定性、journalからreceipt、オフライン時／応答不明時、再読み込み／クラッシュ後の復旧をそれぞれ独立して評価する。Linux Chromium CIは回帰の兆候を捉えるためのもので、Windows Chromium実機での受入を代替しない。非公開の原稿内容を収集せず、シナリオを実装・追加するときは該当TEST-IDと実行証拠を結び付ける。ダッシュボードだけから合格を推定しない。
 <<<
 
 [TEXT]
 MID: 92257970b1b640afb331206fc1086b35
 STATEMENT: >>>
-**Desktop React のレンダリング計測。** 原稿入力・文書切替・機能固有の操作が、無関係な領域の再描画や重複通信を起こしていないかを、変更前後で比較する。[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-7-rendering-and-performance-design, レンダリングと性能の設計] の構造的な不変条件の観測方法であり、閾値は新設しない。
+**Desktop Reactの描画計測。** 原稿入力、文書切替、機能固有の操作が無関係な領域の再描画や重複通信を起こしていないか、変更前後で比較する。[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-7-rendering-and-performance-design, 描画と性能の設計] の構造的な不変条件を観測する方法であり、新しい閾値を定めない。
 
-- **条件:** 正式対応の Chromium、本番相当の build（Core profile）、既存の harness の合成 fixture（`small` と `long-form`、文書数の違いを見る）、PostgreSQL を使う API と認証 fixture。測定ごとに新しい使い捨て DB を使い、各シナリオを3回以上繰り返す。対象 source の SHA と作業ツリーの dirty 状態、Node・Chromium・OS・CPU・viewport を記録する。
-- **観測:** 製品コードを変更せず、ページへ注入する React DevTools の global hook で commit ごとの回数と、描画を実行した関数・class component の数を数える。component 名は build で短縮されるため、結果は DOM の landmark（`pg-` で始まる class、role、`aria-label`）ごとに集計する。CDP の `Performance.getMetrics` で `ScriptDuration`・`TaskDuration`・`LayoutDuration`・`RecalcStyleDuration` の差分を取る。入力から二つ後の animation frame までの遅延、PerformanceObserver の `longtask` と Event Timing による INP、API request の method と正規化した path ごとの回数を併せて記録する。
-- **シナリオ:** 待機なしの連続入力、間隔入力（保護と自動保存を含む）、文書切替、outline の絞り込み、無操作。操作の窓と、窓の後に起きる自動保存などの commit を分けて数える。
-- **限界:** 本番相当の build では React の描画時間（`actualDuration`）を取得できないため、commit 数・component 数と CDP の合計 script 時間で代替し、推定値を実測値として扱わない。Linux の headless Chromium は Windows Chromium の field 受入ではなく、IME の実機入力は別に検証する。計測できなかった項目は理由とともに明記する。
+正式対応のChromium、本番相当のCore build、`scripts/performance/dataset.mjs` が定義する合成fixture、APIと認証fixtureを使う。各独立計測では新しい使い捨てDBを用い、対象source SHAとdirty状態、Node・Chromium・OS・CPU・viewportを揃える。製品コードを変更せずReact DevTools hookでcommit数と描画を実行したcomponentを数える。component名が短縮される場合はDOM landmark（`pg-`で始まるclass、role、`aria-label`）ごとに集計する。CDPの`Performance.getMetrics`で`ScriptDuration`、`TaskDuration`、`LayoutDuration`、`RecalcStyleDuration`の差分を取り、入力から二度目のanimation frameまでの遅延分布、PerformanceObserverの`longtask`とEvent TimingによるINP、API requestのmethodと正規化したpathごとの回数を記録する。取得項目名、出力schemaと機械的な操作IDは `scripts/performance/render-profile.mjs` が所有する。
 
-正式な基準値は、変更の前に、CIが採用するtoolchain（Node.js、PostgreSQLのmajor）と同一の条件で取得する。条件が異なる実行は予備計測として明示し、比較の基準にしない。注入するhook、シナリオの手順、集計の方法は後続の作業から再現できる形でPRへ記録し、raw の結果と summary は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT-retaining-new-measurement-evidence, 証跡の保存規則] に従い checkout の外に置き、PR の記述には条件と summary だけを載せる。
+無操作、待機なしの連続入力、保護処理と自動保存を含む間隔入力、文書切替、outlineの絞り込みを比較し、操作時間と、その後の自動保存などの遅延処理を分けて観測する。各実行は独立したprocessとdatabaseで行う。条件を揃えた少なくとも3回の結果から中央値と範囲を報告する。production buildではReactの描画所要時間を直接取得できないため、commit／componentの観測とCDPによる合計script時間で代替し、推定を実測として扱わない。計測scriptが提供する操作一覧や出力だけで、ここに定めた全シナリオの完了をみなさない。componentごとの計測と通常buildのtimingを混同しない。Linuxのheadless ChromiumをWindows Chromium実機での受入に使わず、IMEの実機入力は別に検証する。計測できなかった項目と理由をPRに記録する。
+
+正式な基準計測は、CIで採用するツール一式（Node.jsとPostgreSQLのmajorを含む）と同じ条件で、変更前に取得する。条件の異なる実行は予備計測とし、比較の基準には使わない。hookや操作手順など計測の再現に必要な詳細は、その変更を扱うPRに記録する。生データと要約は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT-retaining-new-measurement-evidence, 計測証拠の保管] に従ってcheckoutの外に置く。
 <<<
 
 [[/SECTION]]
@@ -116,14 +117,16 @@ STATEMENT: >>>
 [[SECTION]]
 MID: a7749de2d8fa416d9dcab9a4d80c1901
 UID: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT-api-startup
-TITLE: API startup performance
+TITLE: API起動時の性能
 
 [TEXT]
 MID: a7749de2d8fa416d9dcab9a4d80c1902
 STATEMENT: >>>
-Measure observed healthy API writers during the existing disposable App/Auth deployment lifecycle scenarios. Record process-monotonic Node bootstrap/static import, core load, Better Auth creation/schema/client verification, profile load, PostgreSQL schema/connection, project assignment and projection validation, history validation, server creation, listen, first HTTP request, first successful Fastify ready, first readiness handler entry and the first successful readiness handler. Distinguish the time before the first request (including external probe scheduling) from Fastify initialization and the actual readiness handler; the last interval may include retry waiting if a handler initially reports unavailable. Record systemd activation using its monotonic timestamps and OCI create-to-start using OCI wall-clock timestamps separately. Do not subtract or sum different clock domains or infer causal attribution from their residual.
+既存の使い捨てApp/Auth配備ライフサイクルscenarioで、正常稼働したAPI writerの起動を観測する。Node bootstrapとCore読み込み、Auth・profile・databaseの確認、assignment・projection・historyの検証、server起動、listen、最初のHTTP request、readiness handlerの開始と成功を記録する。個々の計測点と出力形式は `scripts/performance/api-startup.mjs` が所有する。最初のHTTP requestより前にかかる時間（外部probeの起動待ちを含む）と、Fastify初期化・readiness handlerの処理時間を分ける。handlerが最初にunavailableを返した場合、最後の区間に再試行待ちが含まれることがある。
 
-Bind each observation to source SHA, run ID, attempt, scenario, container start and immutable image identity. Deduplicate repeated observations of the same container start while retaining checkpoint labels. Prior published images may lack instrumentation; never treat missing measurements as zero. Current-source observations must be complete for a successful collection. Use repeated matched same-host measurements for performance claims, keeping admission, backup, recovery and readiness checks unchanged. No absolute latency threshold is imposed before repeatable baselines exist. The report is diagnostic, not release certification. Never collect raw runtime logs, credentials or request data into performance artifacts. The [LINK: DOC-PERFORMANCE-PERFORMANCE-HARNESS, performance harness] owns the executable collection and reporting interface.
+systemdの起動時間とOCI containerのcreate-to-start時間は別々のclock domainで記録する。異なるclockの値を加減算せず、差分から原因を推定しない。観測をsource SHA、run ID、attempt、scenario、container start、immutable image identityに結び付ける。同一container startの重複観測をまとめる場合もcheckpoint labelを保持する。計測を持たない過去imageを0として扱わず、現sourceの計測に欠落がある場合はcollectionを完了扱いしない。
+
+性能を主張する場合は同一hostで条件を合わせて複数回計測する。admission、backup、復旧、readinessの確認を省略しない。再現可能なbaselineが確立する前に絶対遅延閾値を設けない。本報告は診断情報でありRelease認定ではない。raw runtime log、資格情報、request dataをperformance artifactに含めない。実行可能なcollectorと報告形式は [LINK: DOC-PERFORMANCE-PERFORMANCE-HARNESS, 性能計測ハーネス] を参照する。
 <<<
 
 [[/SECTION]]

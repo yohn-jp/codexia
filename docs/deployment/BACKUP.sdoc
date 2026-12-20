@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 7cc7f6035b37e940704696118f611dd7
-TITLE: Encrypted push-deployment backups
+TITLE: Push配備の暗号化バックアップ
 UID: DOC-DEPLOYMENT-BACKUP
 OPTIONS:
   ENABLE_MID: True
@@ -16,25 +16,25 @@ STATEMENT: >>>
 
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
-The [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] owns when backup, independent recovery evidence and restore are required for route admission and operation acceptance. Fresh R4–R6 does not require backup or restore evidence; adoption/recovery and subsequent updates protect existing data. Backup is a prerequisite in the [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, compatible update state machine], and recovery acceptance is required by the [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, initial deployment state machine]. A verified ciphertext file alone is not proof of independent-host recoverability.
+バックアップ、独立復旧証拠、復元を経路の入場検査や運用受入のどの時点で要求するかは、[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] が所有する。新規のR4〜R6ではバックアップや復元の証拠を要求せず、既存環境の採用・復旧と以後の更新では既存データを保護する。[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新の状態遷移] は更新前バックアップを前提とし、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備の状態遷移] は復旧受入を要求する。暗号文の検証だけでは独立ホストで復旧できる証明にならない。
 
-[`deploy/backup/backup.sh`](https://github.com/yohn-jp/codexia/blob/main/deploy/backup/backup.sh) is the canonical producer. The protected Ansible push transaction and the operator-provisioned backup executor invoke it under the same host lock. The executor can request backups in operator-approved maintenance windows.
+[`deploy/backup/backup.sh`](https://github.com/yohn-jp/codexia/blob/main/deploy/backup/backup.sh) が唯一のproducerである。保護されたAnsible push transactionと運用者が構成したbackup executorは、同じhost lockの下でこれを呼び出す。executorは運用者が承認した保守時間帯にバックアップを要求できる。
 
-For an installed API update, the Ansible `deploy` stage requires the active Console backup revision. The VM-local [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, executor settings] supply a private staging directory and the age recipient for both ordinary runs and updates. A remote NFS/CIFS/SSHFS destination is also supported and undergoes additional host-identity validation. Deployment is serialized under `~/.local/state/codexia-deploy/host.lock`. After verifying closure of the publication gate and stopping the API writer, the shared VM backup runner invokes `backup-locked` with the inherited lock descriptor. The producer confirms the writer is quiesced, produces the v3 PostgreSQL backup as `database.dump.age`, `manifest.age`, and `SHA256SUMS`, and verifies the logical database fingerprint and ciphertext checksums. The executor verifies off-VM preservation against the pinned revision before the candidate can start. Recovery after loss of the VM or its disk relies on the verified off-VM artifact.
+稼働中APIを更新する場合、Ansibleの`deploy` stageにはConsoleでactiveにしたbackup revisionが必要となる。VM内の[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, executor設定]で通常実行と更新の両方に用いる非公開staging directoryとage recipientを指定する。remote NFS/CIFS/SSHFS保存先も利用でき、その場合はhost identityを追加検証する。配備は`~/.local/state/codexia-deploy/host.lock`の下で直列化する。公開gateが閉じたことを検証してAPI writerを停止した後、共有VM backup runnerが継承したlock descriptorを用いて`backup-locked`を呼び出す。producerはwriterの静止を確認し、v3 PostgreSQLバックアップを`database.dump.age`、`manifest.age`、`SHA256SUMS`として生成した上で、論理DB fingerprintと暗号文checksumを検証する。候補起動前にexecutorが固定revisionに基づきVM外保管を検証する。VMまたはそのdiskを失った後の復旧には検証済みVM外artifactを使う。
 
 独立 `restore-drill` は隔離復旧ホストでPostgreSQL単独の暗号化artifactを復号し、論理DB・role・schema・fingerprint・Authを検証する。旧history形式のreaderは要求しない。本番への書込みと資格のGit登録は禁止する。
 
 候補の認定済みFull imageとschema release binding、保護されたruntime設定・内省secretを使って隔離DBでAPI readinessを検証する。
 
-Use the approved protected operator procedure and an independently supplied recipient/recovery identity on a recovery host. Only the holder of the external backup encryption private key can perform the restore drill. Production recovery keys, backup credentials and recovery material are not supplied to GitHub Actions.
+復旧ホストでは、承認済みの保護された運用者手順と、独立して提供されたrecipient/recovery identityを使う。外部バックアップ暗号化の秘密鍵を持つ人だけがrestore drillを実行できる。本番復旧鍵、バックアップ資格情報、復旧資材はGitHub Actionsに渡さない。
 
-The deployment backup is a pre-rollout recovery point for the application database. PostgreSQL roles and Podman secrets require separate recovery. Current push deployment admission rejects migration-fingerprint, API-epoch, and persistence-format changes. These changes require a separately reviewed operation with its own approval, encrypted pre-change backup, migration verification, and tested restore procedure.
+配備前バックアップは、アプリケーションDBの更新前復旧点となる。PostgreSQL roleとPodman secretは別途復旧する。現在のpush配備入場検査はmigration fingerprint、API epoch、永続化形式の変更を拒否する。これらの変更には、独立した審査と承認、変更前の暗号化バックアップ、migration検証、試験済みの復元手順を備えた別操作が必要となる。
 <<<
 
 [[SECTION]]
 MID: 33f4840cfd1070e1beb06e8352c6e5ee
 UID: DOC-DEPLOYMENT-BACKUP-accepted-target-one-postgresql-application-state-recovery-source
-TITLE: Accepted target: one PostgreSQL application-state recovery source
+TITLE: 採用済みの復旧対象：PostgreSQL上のアプリケーション状態
 
 [TEXT]
 MID: 249b6aa663bb1fa12b4e8464fd78f876
@@ -49,12 +49,12 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d91da329768f1ac9c3b91ef1272a6b83
 UID: DOC-DEPLOYMENT-BACKUP-verify-a-candidate-schema-on-a-restored-backup
-TITLE: Verify a candidate schema on a restored backup
+TITLE: 復元したバックアップで候補schemaを検証する
 
 [TEXT]
 MID: b3c62c577b49ba3b9c3ab863bc035cfb
 STATEMENT: >>>
-Load the reviewed, publication-certified Full backend image by its immutable digest on the isolated recovery host. Set `CODEXIA_IMAGE_REPOSITORY` to `ghcr.io/<lowercase-owner>/codexia-backend` using the repository identity verified in the protected recovery review. Use the schema fingerprint from the same certified image.
+審査と公開認定を受けたFull backend imageを、隔離復旧ホスト上で不変digestにより読み込む。保護された復旧審査で検証したrepository identityを用い、`CODEXIA_IMAGE_REPOSITORY`を`ghcr.io/<lowercase-owner>/codexia-backend`に設定する。同じ認定imageのschema fingerprintを使う。
 
 ```sh
 CODEXIA_IMAGE_REPOSITORY="$reviewed_image_repository" \
@@ -62,7 +62,7 @@ CODEXIA_IMAGE_REPOSITORY="$reviewed_image_repository" \
   --candidate-full-image "$certified_full_image" --candidate-ledger "$schema_fingerprint"
 ```
 
-After verifying the restored database fingerprint, the drill checks the candidate's PostgreSQL schema release binding using a read-only role in the scratch database and proves physical equality with a zero pgschema plan difference. Retain the checksum-manifest SHA-256 and the verified schema fingerprint as recovery evidence.
+復元したDB fingerprintを検証した後、drillはscratch DBのread-only roleを使って候補のPostgreSQL schema release bindingを検査し、pgschema planに差分がないことで物理構造の一致を証明する。checksum manifestのSHA-256と検証済みschema fingerprintを復旧証拠として保持する。
 <<<
 
 [[/SECTION]]
@@ -105,7 +105,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: b3ad9751a348db978e696035773a1f53
 UID: DOC-DEPLOYMENT-BACKUP-ops-01-transfer-adapter
-TITLE: OPS-01 transfer adapter
+TITLE: OPS-01転送adapter
 
 [TEXT]
 MID: 6b494cad562fb08baece11366e18386b
@@ -138,19 +138,19 @@ bash deploy/backup/backup.sh drill \
   /protected/age-recovery-identity --approved
 ```
 
-`upload` verifies each uploaded object's size and SHA-256 by downloading it again. It saves the expected commit marker identity in the protected local receipt directory, publishes the marker, and verifies it by readback before writing the final independent receipt. A retry using the same receipt path can verify the original marker even if the bucket capability observations have changed. `COMMIT.json` is limited to 64 KiB; downloads reject larger or mismatched declared lengths and close the response stream on success and failure. Receipt directories must be private and receipt files are created mode `0600`. Retries use conditional object creation and refuse changed ciphertext under the same backup ID. Multipart upload IDs are held in a private local journal so the helper can abort the exact unfinished upload without `ListBucketMultipartUploads`. A provider lifecycle rule should also abort incomplete uploads left by a host loss before the local upload ID is recorded. The helper operates with write and readback permissions scoped to the backup prefix.
+`upload`は各アップロード済みobjectを再ダウンロードし、sizeとSHA-256を検証する。保護されたローカルreceipt directoryに期待するcommit marker identityを保存してmarkerを公開し、読み戻して検証した後、最終的な独立receiptを書き込む。同じreceipt pathで再試行すれば、bucket capabilityの観測が変化していても元のmarkerを検証できる。`COMMIT.json`は64 KiBまでとする。downloadはそれを超えるsizeや宣言されたlengthとの不一致を拒否し、成功時も失敗時もresponse streamを閉じる。receipt directoryは非公開とし、receipt fileはmode `0600`で作成する。再試行では条件付きobject作成を使い、同じbackup IDで異なる暗号文を拒否する。multipart upload IDは非公開のローカルjournalに保存し、`ListBucketMultipartUploads`なしで該当する未完了uploadを中止できるようにする。ローカルにupload IDが記録される前にhostを失った場合に備え、provider側のlifecycle ruleでも未完了uploadを中止する。helperの書込み・読戻し権限はbackup prefixに限定する。
 
-When the profile requests retention, readback must confirm the requested Object Lock mode and a retain-until date at least as late as requested on each exact object version. This includes reused objects on retry. The adapter verifies the commit marker's retention before issuing the independent receipt.
+profileが保持期間を要求する場合、読み戻し時に個々のobject versionについて、要求されたObject Lock modeと同等以上のretain-until dateを確認する。再試行時に再利用したobjectも対象とする。adapterはcommit markerの保持期間も検証してから独立receiptを発行する。
 
-The writer needs `s3:PutObject`, `s3:GetObject`, and `s3:AbortMultipartUpload` on the fixed object prefix, plus `s3:ListBucket` scoped by `s3:prefix` to return an unambiguous missing-object result for conditional creation. It queries bucket versioning and Object Lock configuration to report observed capabilities. The writer and recovery reader need `s3:GetObjectVersion` for versioned readback. For a Console revision requesting retention days, the adapter observes the provider-applied retention on each exact ciphertext and marker version. The writer needs `s3:GetObjectRetention` for that check. Standalone operator-requested explicit retention additionally requires `s3:PutObjectRetention` and `s3:GetObjectRetention` for the writer on that same prefix. The adapter never calls `ListMultipartUploads`, `DeleteObject`, or `DeleteBucket`.
+writerには、固定object prefixに対する`s3:PutObject`、`s3:GetObject`、`s3:AbortMultipartUpload`と、条件付き作成時にobjectの不存在を一意に判定するため、`s3:prefix`で範囲を絞った`s3:ListBucket`が必要となる。bucketのversioningとObject Lock設定を照会し、観測できたcapabilityを報告する。version付き読み戻しにはwriterと復旧readerの両方に`s3:GetObjectVersion`が必要となる。Console revisionが保持日数を要求する場合、adapterは各暗号文versionとmarker versionにproviderが適用した保持期間を観測する。この検査にはwriterの`s3:GetObjectRetention`が必要となる。運用者が単独で明示保持期間を要求する場合は、同じprefixに対してwriterの`s3:PutObjectRetention`と`s3:GetObjectRetention`も必要となる。adapterは`ListMultipartUploads`、`DeleteObject`、`DeleteBucket`を呼び出さない。
 
-Run the separate synthetic-provider fixture with:
+独立した合成provider fixtureは次のcommandで実行する。
 
 ```sh
 bash deploy/backup/s3-fixture.sh
 ```
 
-It starts the pinned Silo S3-compatible service on loopback with a temporary CA, bucket, and restricted writer. It creates synthetic application, Auth, job, activity and Speaker rows in PostgreSQL 17, invokes the canonical `backup.sh` v3 producer, transfers and downloads the encrypted artifact, and runs the canonical Ansible isolated restore drill. Set `ANSIBLE_PLAYBOOK` to the executable from the pinned `deploy/ansible/requirements.txt` runtime if it is outside PATH. The fixture checks the checksum manifest and logical database SHA-256 in the private restore receipt. Its fixture-only command shim maps synthetic resources to local rootless Podman; it does not change the production helper. Temporary credentials, identities, containers, volumes and artifacts are removed on completion. The fixture does not contact AWS or use AWS credentials.
+このfixtureは一時CA、bucket、権限を絞ったwriterを使い、固定版Silo S3互換serviceをloopbackで起動する。PostgreSQL 17に合成したapplication、Auth、job、activity、Speakerの行を作り、正規の`backup.sh` v3 producerを呼び出して暗号化artifactを転送・downloadし、正規のAnsible隔離復元drillを実行する。固定版`deploy/ansible/requirements.txt` runtimeの実行ファイルがPATHにない場合は、`ANSIBLE_PLAYBOOK`にそのpathを指定する。fixtureは非公開restore receipt内のchecksum manifestと論理DB SHA-256を検査する。fixture専用command shimは合成資源をローカルrootless Podmanに対応付けるが、本番helperは変更しない。完了後、一時credential、identity、container、volume、artifactを削除する。fixtureはAWSやAWS credentialを使用しない。
 <<<
 
 [[/SECTION]]
@@ -269,7 +269,7 @@ TITLE: 通常運用のバックアップと災害復旧
 [TEXT]
 MID: 76c1d4393a4f23a3201063ed86e063aa
 STATEMENT: >>>
-No initial backup, credential escrow, S3 profile, recovery Environment, independent restore receipt, or backup encryption recipient is required to bootstrap and activate a genuinely new installation. R4 generates internal credentials on the VM; R5 enrolls the owner; R6 starts the normal Backend. These steps do not establish disaster-recovery acceptance.
+本当に新規のインストールをbootstrapして起動する際、初回backup、credential escrow、S3 profile、復旧用Environment、独立restore receipt、バックアップ暗号化用recipientは要求しない。R4はVM内で内部credentialを生成し、R5はownerを登録し、R6は通常Backendを起動する。この工程だけでは災害復旧の受入は成立しない。
 
 1. ACTIVE後、インフラ管理者は実バケット・prefix・IAM/retentionを準備する。復旧担当は独立秘密管理に復号鍵、復旧reader資格情報、復旧に不可欠なVM秘密（Podman secrets、DB role資格、Better Auth/内省、backup executorの封印解除鍵等の現行利用対象）を保全する。外部Tunnel/OIDC等は元の管理面から再取得または再発行できることを確認する。保全・取得は既存の保護されたoperator手順で行い、手製復旧bundle、独自の資格情報エスクロー、新規Workflowを要求しない。鍵/秘密を紛失したらDR未受入とする。
 2. 所有者は `/console/backups` で保存先・資格・保護方針を設定し、probe・有効化・通常backupを実行する。共通producerのPostgreSQL単独artifactを転送・readbackする。GitHubへの保管先・age鍵・S3資格の転記は不要。手動・定期・通常Backend更新前で同じ実行経路を使用する。
@@ -286,12 +286,12 @@ GitHub Environment の廃止は既存資料の保全と運用承認に従う。
 [[SECTION]]
 MID: a6a77c6043f44791af8b00c19a0c1101
 UID: DOC-DEPLOYMENT-BACKUP-postgres-only-acceptance
-TITLE: PostgreSQL-only preservation and recovery acceptance
+TITLE: PostgreSQL単独の保全・復旧受入
 
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1102
 STATEMENT: >>>
-Keep logical pg_dump, age encryption, S3-compatible transfer, byte-level readback, independent receipt, one producer and the existing host-lock/admission authority. Dump all recovery-required application schemas from one consistent PostgreSQL snapshot; include role reconstruction and protected secrets in the existing independent recovery procedure, not plaintext in S3. Do not require old /history or /data to restore. For scheduled/manual backups, evaluate whether writer quiescence remains necessary from the actual single-DB snapshot and integrity contract; remove it only when concurrent writes and receipt consistency are proven. Deployment still observes its own writer-stop/publication safety requirements. No WAL archiving, physical backup or PITR is adopted. Validate off-VM protection, failure before commit marker, restore into a fresh PostgreSQL 17 instance, scope and role reconstruction, and readiness, then measure the existing RPO/RTO targets. No new first-install gate or destructive retention action is authorized.
+論理pg_dump、age暗号化、S3互換転送、byte単位の読み戻し、独立receipt、単一producer、既存host lockと入場検査の権限を維持する。復旧に必要なすべてのapplication schemaを、一貫性のある単一PostgreSQL snapshotからdumpする。role再構築と保護されたsecretは既存の独立復旧手順に含め、平文でS3に置かない。復元時に旧`/history`や`/data`を要求しない。定期・手動バックアップでは、実際の単一DB snapshotと完全性契約に照らしwriter静止が引き続き必要か評価する。並行書込みとreceiptの一貫性が証明された場合に限り静止を省略できる。配備時に必要なwriter停止と公開安全条件は引き続き適用する。WAL archive、物理backup、PITRは採用しない。VM外保護、commit marker公開前の失敗、新規PostgreSQL 17への復元、復元対象範囲とrole再構築、readinessを検証してから既存RPO/RTO目標を実測する。新たな初回導入gateや破壊的な保持操作は承認されていない。
 <<<
 
 [[/SECTION]]

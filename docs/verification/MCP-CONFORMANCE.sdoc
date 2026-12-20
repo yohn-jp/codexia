@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 31657efc62afe44e49035b99a53f150f
-TITLE: MCP conformance
+TITLE: MCP適合検証
 UID: DOC-VERIFICATION-MCP-CONFORMANCE
 OPTIONS:
   ENABLE_MID: True
@@ -12,17 +12,17 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 1056a19063159fb43e29aa0d74d6e7f5
 STATEMENT: >>>
-The locked official conformance CLI runs the 2026-07-28 server requirements derived from the official frozen manifest against both a loopback fixture using the current SDK/registrars and the live Fastify/Core/PostgreSQL product. It invokes scenarios individually so each native report retains its required or non-scored classification. The full required scenario set, including `dns-rebinding-protection`, runs against fixed loopback endpoints. Pending and extension scenarios remain unscored and are run with the official CLI's `--force` flag so native pass/failure/skipped outcomes are visible. A separate run removes the JSON-RPC `id` from a successful synthetic `tools/list` response and requires the official wire-schema check to report the missing field.
+lockfileで固定した公式conformance CLIを使い、公式の固定manifestから得たserver要件を、現行SDK/registrarを使うloopback fixtureと、稼働中のFastify/Core/PostgreSQL製品の両方で検証する。各シナリオを個別に実行し、公式reportにrequiredまたはnon-scoredの分類をそのまま残す。`dns-rebinding-protection` を含むrequiredシナリオ一式を、固定したloopback endpointに対して実行する。保留中のシナリオと拡張シナリオはnon-scoredのままとし、公式CLIの `--force` flagで実行して、公式のpass/failure/skipped結果を確認できるようにする。別の実行では、成功する合成 `tools/list` responseからJSON-RPC `id` を除き、公式wire-schema検査がフィールドの欠落を報告することを要求する。
 
-The product suite runs through a loopback proxy that supplies one fixture token to the actual Fastify/Core/PostgreSQL endpoint. It does not add conformance-only tools or alter the production tool catalog. Inspector connects directly over HTTP and through the shipped stdio entry point. It exercises the catalog, a Core action, and admission or schema errors. SDK probes verify wire errors and record the negotiated stdio versions. Host and Origin admission are exercised directly and through the product proxy. The proxy translates its valid loopback authority but preserves an untrusted Host/Origin for rejection by the actual product; it never uses these headers to choose a socket destination.
+製品側の検証はloopback proxyを経由し、実際のFastify/Core/PostgreSQL endpointへfixture tokenを一つ渡す。適合検証専用toolを追加したり、製品のtool catalogを変更したりしない。InspectorはHTTPへ直接接続し、配布するstdio entry point経由でも接続する。catalog、Core action、admissionまたはschema errorを検査する。SDK probeでwire errorを検証し、合意したstdio versionを記録する。HostとOriginのadmissionは、製品へ直接要求する経路と製品proxy経由の両方で検証する。proxyは有効なloopback authorityを変換する一方、信頼できないHost/Originは製品側で拒否されるようそのまま渡す。これらのheaderをsocket接続先の選択には使わない。
 
-The live product must return a JSON-RPC parse error `-32700` (HTTP 400, null id) for malformed JSON after MCP admission. The TypeSpec contract declares this envelope alongside the existing ApiError. The API compatibility guard keeps rejecting same-epoch breaking changes; an epoch advance before the first production release is reported rather than matched against a fixed error set.
+MCP admission後に不正なJSONを受け取った場合、稼働中の製品はJSON-RPC parse error `-32700`（HTTP 400、null id）を返さなければならない。TypeSpec契約は既存のApiErrorと併せて、この応答形式を宣言する。API互換性gateは、同じepoch内の破壊的変更を引き続き拒否する。最初の本番release前にepochが進んだ場合は、その事実を報告し、固定されたerror一覧へ無理に照合しない。
 <<<
 
 [[SECTION]]
 MID: 1112bfa43f632b82cd3c6e9be0398be9
 UID: DOC-VERIFICATION-MCP-CONFORMANCE-local-run
-TITLE: Local run
+TITLE: ローカル実行
 
 [TEXT]
 MID: 81263cd25da60303188835a9e800cef6
@@ -32,7 +32,7 @@ pnpm --filter @codexia/api... build
 corepack pnpm --dir tests/conformance/mcp install --frozen-lockfile --ignore-scripts
 ```
 
-Create a dedicated disposable database named `codexia_perf_mcp_conformance` on a loopback PostgreSQL server, then run:
+loopback PostgreSQL server上に、専用の使い捨てデータベース `codexia_perf_mcp_conformance` を作成し、次を実行する。
 
 ```sh
 CODEXIA_AUTH_TEST_DISPOSABLE=1 \
@@ -40,9 +40,9 @@ CODEXIA_MCP_CONFORMANCE_DATABASE_URL='postgres://test-user:test-password@127.0.0
   node --import tsx tests/conformance/mcp/run.mjs
 ```
 
-The runner creates a fresh subdirectory under `CODEXIA_CI_REPORT_DIR`, which defaults to the ignored `test-results/conformance/mcp`. Open `report.json` for the outcome and use the remainder of that subdirectory for official CLI logs and checks. The scenario summary records successful scenarios with official warnings as `SUCCESS_WITH_WARNINGS`. The authorization summary requires direct Host/Origin rejection and a proxy-path regression check as well as the existing OAuth checks. Required failures and exclusions cause a nonzero exit.
+runnerは `CODEXIA_CI_REPORT_DIR` の下に新しいサブディレクトリを作成する。既定値はGit管理対象外の `test-results/conformance/mcp`。結果は `report.json` で確認し、同じサブディレクトリにある他のファイルで公式CLIのlogとcheckを確認する。公式warningを伴って成功したシナリオは、scenario summaryに `SUCCESS_WITH_WARNINGS` と記録する。認可summaryでは、既存のOAuth検査に加え、直接経路でのHost/Origin拒否とproxy経路の回帰検査も要求する。requiredの失敗や除外があれば、実行は非ゼロで終了する。
 
-The native required results and `fullRequirementSetPassed` are reported unchanged. Product acceptance (`productProfile`) is distinct: observed discovery and tool catalog must be tools-only, and only the pinned diagnostic-tool/unsupported-feature signatures may be not applicable. Any other native failure, missing report, malformed wire response, or capability change fails acceptance. Product acceptance does not certify the generic reference-server suite. Real tool invocation, invalid arguments, unknown tool, HTTP/stdio, authentication, Host and Origin checks remain mandatory.
+公式のrequired結果と `fullRequirementSetPassed` は変更せず報告する。製品受入（`productProfile`）は別の判定である。観測したdiscoveryとtool catalogはtools-onlyでなければならず、固定したdiagnostic-tool/unsupported-featureのsignatureだけを非該当として扱える。それ以外の公式失敗、report欠落、不正なwire response、capabilityの変化があれば受入失敗とする。製品受入は汎用reference-server一式の適合を証明しない。実際のtool呼出し、不正な引数、未知のtool、HTTP/stdio、認証、Host、Originの検査は引き続き必須である。
 <<<
 
 [[/SECTION]]

@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: c1cb5a3acea7c69d73eb910bc871830d
-TITLE: Integration verification
+TITLE: 統合検証
 UID: DOC-VERIFICATION-INTEGRATION
 OPTIONS:
   ENABLE_MID: True
@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 2fa306b1630fb024d8e4ba3b478f1c1e
 STATEMENT: >>>
-Build the Full workspace before integration tests. Run acceptance only against disposable synthetic data. Model caches, credentials and generated artifacts belong outside the checkout.
+統合テストの前にFull workspaceをビルドする。受入検証は使い捨ての合成データだけを使って実行する。モデルcache、資格情報、生成artifactはcheckoutの外に置く。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -23,12 +23,12 @@ CODEXIA_PROFILE=full pnpm build
 [[SECTION]]
 MID: eaefd7e31caeec69863882a81411cc02
 UID: DOC-VERIFICATION-INTEGRATION-mcp-and-approved-mutation
-TITLE: MCP and approved mutation
+TITLE: MCPと承認済みの変更
 
 [TEXT]
 MID: dcce3ff095b58a51df004e93aaf5ceb7
 STATEMENT: >>>
-These required checks need a disposable PostgreSQL database. Set `CODEXIA_TEST_DATABASE_URL` to the disposable database. A database-dependent skip is not acceptance evidence. For a local run:
+これらの必須検証には使い捨てPostgreSQL databaseが必要である。`CODEXIA_TEST_DATABASE_URL` にそのdatabaseを指定する。database不足によるskipは受入証拠にならない。ローカルでは次のように起動する。
 
 ```sh
 docker run --rm -d --name codexia-integration-postgres \
@@ -38,14 +38,14 @@ export CODEXIA_TEST_DATABASE_URL='postgres://codexia:codexia@127.0.0.1:55440/cod
 until docker exec codexia-integration-postgres pg_isready -q -U codexia -d codexia_test >/dev/null 2>&1; do sleep 1; done
 ```
 
-Stop the disposable database after verification with `docker stop codexia-integration-postgres`.
+検証後は `docker stop codexia-integration-postgres` で使い捨てdatabaseを停止する。
 
 ```sh
 CODEXIA_MCP_ACCEPTANCE_MODULES=story,nlp,diagnostics,semantic,speaker,assistant,publishing,mcp \
   node --test tests/integration/mcp-acceptance.test.mjs
 ```
 
-CI runs this file with the Story range-evidence, Speaker scene and Story acceptance tests through `pnpm run test:integration`, which the `unit-root` task executes. The single test ledger in `scripts/ci/impact/contract.mjs` classifies every test and acceptance source as executed by a unit target, a browser shard, another named CI owner, or manual-only; `coverage` rejects any other file. The commands in this document remain the manual procedure. The MCP acceptance runs production stdio and SDK Streamable HTTP transports against PostgreSQL. It checks scoped native Knowledge access, project/version boundaries, proposal replay, stale-preview rejection, provider non-execution, MCP bearer denial of approval/application, and owner HTTP approval/application with a durable receipt. With the full module set shown here, a separate test also exercises cancellation through the real NLP worker on both transports; a restricted native MCP composition does not require NLP. The restricted `story,nlp,mcp` composition in `scripts/verification/runtime/native-mcp-acceptance.test.mjs` proves the same five transport and persistence obligations with other module manifests and loaders absent; the full composition separately proves interactions with the enabled modules, including Assistant admission. Neither composition may substitute for the other without an equivalent independent proof. Both consume the root task's prepared workspace build instead of rebuilding it. Partial module proposal approval and retry after Core reconstruction remain covered by `packages/api/src/server.test.ts` and `modules/story/tests/production.acceptance.mjs`. MCP can propose native changes; it cannot grant itself author approval. The provider-admission probe confirms denied Assistant calls make no provider request or usage record.
+CIは `pnpm run test:integration` を通じて本ファイルをStoryのrange-evidence、Speakerのscene、Storyの受入テストと共に実行し、`unit-root` taskが呼び出す。`scripts/ci/impact/contract.mjs` の単一test ledgerは、すべてのtestと受入sourceを、unit target、browser shard、別の名前付きCI owner、manual-onlyのいずれかに分類する。`coverage` はこれらに分類されていないfileを拒否する。本書のcommandは手動実行手順として維持する。MCP受入検証は、PostgreSQLを使って製品と同じstdioおよびSDK Streamable HTTP transportを実行する。scopeで制限したnative Knowledgeアクセス、project/version境界、proposalの再送、古いpreviewの拒否、providerを呼ばないこと、MCP bearerによる承認・適用の拒否、ownerによるHTTP承認・適用と永続receiptを検査する。ここに示すFull module構成では、別のtestが実NLP worker経由で両transportのcancelも検査する。制限されたnative MCP構成はNLPを必要としない。`scripts/verification/runtime/native-mcp-acceptance.test.mjs` の制限構成 `story,nlp,mcp` は、他のmodule manifestとloaderを含めずに、同じ5つのtransportと永続化の義務を証明する。Full構成はAssistant admissionを含む有効module間の連携を別途証明する。両構成の間で、同等の独立した証明なしに検証を置き換えてはならない。どちらもworkspaceを再buildせず、root taskが準備したbuildを使う。部分的なmodule proposalの承認とCore再構築後の再試行は、`packages/api/src/server.test.ts` と `modules/story/tests/production.acceptance.mjs` が引き続き検証する。MCPはnative変更案を出せるが、自ら作者承認を与えることはできない。provider-admission probeは、拒否されたAssistant要求でprovider呼び出しやusage記録が発生しないことを確認する。
 <<<
 
 [[/SECTION]]
@@ -53,7 +53,7 @@ CI runs this file with the Story range-evidence, Speaker scene and Story accepta
 [[SECTION]]
 MID: e22a73161e778af333eb1fc3484d2e18
 UID: DOC-VERIFICATION-INTEGRATION-derived-state-reconstruction
-TITLE: Derived-state reconstruction
+TITLE: 派生状態の再構築
 
 [TEXT]
 MID: b0b5b2eb5ba63034e799c85841e9935c
@@ -65,7 +65,7 @@ export CODEXIA_TOKENIZER_MODELS_DIR=/path/to/tokenizer-cache
 node --test modules/diagnostics/tests/production.acceptance.mjs
 ```
 
-The Diagnostics acceptance checks derived-state recovery after reopening PostgreSQL. The [archived converter acceptance](https://github.com/yohn-jp/codexia/blob/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/tests/integration/migration-acceptance.test.mjs) stays with the historical Git, SQLite and workspace import code. Current [LINK: DOC-AUTHORING-PORTABLE, portable work import and export] are covered by the API and browser acceptance suites.
+Diagnosticsの受入検証は、PostgreSQL再接続後に派生状態を復旧できることを確認する。現在の[LINK: DOC-AUTHORING-PORTABLE, 作品の移出入]はAPIおよびbrowser受入suiteで検証する。
 <<<
 
 [[/SECTION]]
@@ -73,12 +73,12 @@ The Diagnostics acceptance checks derived-state recovery after reopening Postgre
 [[SECTION]]
 MID: bfd957e6b17acf3833270ad8ed4d5cd4
 UID: DOC-VERIFICATION-INTEGRATION-cpu-model-lifecycle
-TITLE: CPU model lifecycle
+TITLE: CPUモデルのライフサイクル
 
 [TEXT]
 MID: 36fed308007bf13c50d44dd76ab4fec1
 STATEMENT: >>>
-The host test also requires the disposable PostgreSQL database configured above via `CODEXIA_TEST_DATABASE_URL`. The OCI test starts its own pinned disposable PostgreSQL instance on an internal container network, with no published database port. Both seed synthetic manuscript and module records through approved Core operations. The host fixture scene count is bounded by the current Core snapshot limit (16–997 scenes). Provide a model cache containing the artifacts required by the acceptance sources. The tests bind model repository/revision identities; arbitrary replacement weights do not satisfy those checks. Cache preparation may require downloading public models and tokenizer artifacts. Review their licenses and reserve appropriate disk and memory capacity.
+ホスト上のtestにも、上記の `CODEXIA_TEST_DATABASE_URL` で指定する使い捨てPostgreSQL databaseが必要である。OCI testは内部container network上に独自の使い捨てPostgreSQL instanceを起動し、database portを公開しない。どちらのfixtureも、承認済みCore操作を通じて合成原稿とmodule recordを登録する。host fixtureではCoreが受け付けるsnapshot範囲内のscene数を使う。受入sourceが必要とするartifactを含むmodel cacheを用意する。testはmodel repositoryとrevisionのidentityを照合するため、任意の重みに置き換えても検査を満たさない。cacheの準備にpublic modelやtokenizer artifactの取得が必要な場合がある。配布前に各licenseを確認し、必要なdisk容量とmemoryを確保する。
 
 ```sh
 CODEXIA_P13_MODEL_CACHE=/path/to/model-cache \
@@ -88,7 +88,7 @@ OCI_ENGINE=podman CODEXIA_P13_MODEL_CACHE=/path/to/model-cache \
   node --test tests/integration/model-oci-lifecycle.acceptance.mjs
 ```
 
-The OCI test builds the Full production image, mounts the model cache read-only and exercises inference without external network access; the private network is used only for PostgreSQL. The replacement launcher uses the same disposable database and compares canonical settings and snapshot identity. It checks shared model leases, cancellation, disable/release, index rebuild, launcher replacement, health and preserved author state. Confirm actual worker/process release; dropping a JavaScript reference alone does not establish native memory release. Model absence or an unsupported host is an unavailable check, not successful inference.
+OCI testはFullのproduction imageをbuildし、model cacheをread-onlyでmountして、外部networkに接続せず推論を行う。非公開networkはPostgreSQLだけに使う。置換launcherは同じ使い捨てdatabaseを使い、正規設定とsnapshot identityを比較する。共有model lease、cancel、disable/release、index再構築、launcher置換、health、作者状態の保持を検査する。worker/processが実際に終了したことを確認する。JavaScriptの参照を解放しただけではnative memoryが解放されたことにならない。modelがない場合やhostが対応範囲外の場合は検証不能であり、推論成功として扱わない。
 <<<
 
 [[/SECTION]]
@@ -96,12 +96,12 @@ The OCI test builds the Full production image, mounts the model cache read-only 
 [[SECTION]]
 MID: fbea731a0273910dc14b1db6583f6e99
 UID: DOC-VERIFICATION-INTEGRATION-provider-execution
-TITLE: Provider execution
+TITLE: providerの実行
 
 [TEXT]
 MID: 0f1f8d257d2599c3adf9a6f777180214
 STATEMENT: >>>
-MCP integration acceptance uses a synthetic provider probe only to verify that denied Assistant requests make no provider call or usage record. The previous local-provider reference that streamed model output and published approved rewrites is retired with the Git publish and `remoteCommit` verification contract. Optional CPU model execution is described above; it requires its own model cache and does not certify provider streaming or model output quality.
+MCP統合受入では合成provider probeを使い、拒否されたAssistant要求でprovider呼び出しやusage記録が発生しないことだけを検証する。任意のCPU model実行は前節のとおりであり、専用のmodel cacheを必要とする。provider streamingやmodel出力の品質は証明しない。
 <<<
 
 [[/SECTION]]
@@ -109,16 +109,16 @@ MCP integration acceptance uses a synthetic provider probe only to verify that d
 [[SECTION]]
 MID: a9e975582ca424f8d772f82bc483b429
 UID: DOC-VERIFICATION-INTEGRATION-postgresql-restore-and-container-replacement
-TITLE: PostgreSQL restore and container replacement
+TITLE: PostgreSQLの復元とコンテナの置換
 
 [TEXT]
 MID: 0adb983b188cf0a5afe1931703e9be5f
 STATEMENT: >>>
-Use an isolated PostgreSQL database with synthetic projects. Apply the declarative schema with pgschema, create sample documents and revisions through the API, then dump and restore the database into a blank instance. Start a replacement API process against the restored database and verify project/document history, revision reads, authorization scope, `/health/ready`, and browser draft recovery on the same origin. Keep the PostgreSQL URL and restored data private. `OCI_ENGINE` selects the local engine and `CODEXIA_E2E_CHROMIUM` may select a system browser.
+合成projectを使う隔離PostgreSQL databaseを用意する。pgschemaで宣言的schemaを適用し、API経由でsample documentとrevisionを作成してから、databaseをdumpし、空のinstanceへrestoreする。復元したdatabaseに置換後のAPI processを接続し、同一origin上でproject/document history、revisionの読み取り、認可scope、`/health/ready`、browser draftの復旧を検証する。PostgreSQL URLと復元データは非公開に保つ。`OCI_ENGINE` でローカルengineを選び、`CODEXIA_E2E_CHROMIUM` でシステムbrowserを指定できる。
 
-Current publishing evidence comes from the Publishing module tests and the Full browser tests in `tests/e2e/core.acceptance.spec.ts`. That browser suite also verifies draft recovery, conflict handling, and PostgreSQL state after Core restart. Database backup and restore use the separate operational procedure above. The historical Git runtime acceptance remains in repository history and the closed migration evidence.
+Publishingの受入義務はPublishing moduleのtestと、`tests/e2e/core.acceptance.spec.ts` のFull browser testで検証する。このbrowser suiteは、Core再起動後のdraft復旧、競合処理、PostgreSQL stateも確認する。databaseのbackupとrestoreは前述の独立した運用手順に従う。
 
-Only the exact tested source/artifact and executed assertions are certified. Keep private fixture URLs, tokens, manuscript content and raw recovery records out of public reports.
+認定の対象は、実際に検証したsource/artifactと実行済みassertionに限る。非公開のfixture URL、token、原稿内容、復旧記録の生データをpublic reportに含めない。
 <<<
 
 [[/SECTION]]

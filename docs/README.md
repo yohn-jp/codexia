@@ -8,7 +8,7 @@ CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCore�
 | SDoc執筆・日本語表記・文書階層 | [SDoc執筆規約](architecture/SDOC-AUTHORING.sdoc) — 正本の記述、分割、閲覧、受入 |
 | 配備ライフサイクルの状態遷移検証 | [配備状態遷移検証契約](verification/DEPLOYMENT-LIFECYCLE-VERIFICATION.sdoc) — R0〜R8の正本に対する全ケース、判定基準、証明層とCI・実環境の境界 |
 | 文書の優先順位と変更管理 | [文書の正本と保守規則](architecture/DOCUMENTATION-AUTHORITY.sdoc) — 設計を先に承認する管理規則 |
-| 実装作業の領域・依存・受入 | [仕様実装契約](architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc) — 作業領域と統合条件。実装の証明ではない |
+| コーディング規約・変更と統合 | [仕様駆動アーキテクチャの変更・統合契約](architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc) — 実装・テストの追加判定と統合条件 |
 | Ownerによるバックアップ管理 | [バックアップコンソール契約](architecture/BACKUP-CONSOLE-CONTRACT.sdoc) · [バックアップ画面遷移](design/ADMIN-SCREEN-FLOW.sdoc) — 設定と証拠を扱うOwner向け画面。APIと実行処理は運用者が用意する |
 | XStateによる状態機械の採用 | [XState v5契約](design/XSTATE-STATE-MACHINE-CONTRACT.sdoc) — 保存と復旧を先に扱い、サーバーとDBの独立した不変条件も維持する |
 | 外部依存、現行版の方針、採用ライブラリ | [ライブラリ選定方針](architecture/DEPENDENCY-POLICY.sdoc) — 採用理由、例外、連動条件。依存値は各マニフェストとlockfileが所有する |

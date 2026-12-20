@@ -30,19 +30,19 @@ TITLE: リクエスト経路と配布経路
 MID: 4a349b2bc200c4f56040316dd3744390
 STATEMENT: >>>
 ```text
-Browser
-  -> Cloudflare Access (one hostname and identity policy)
-  -> assets-only catch-all -> codexia-frontend Static Assets -> Vite assets
-  -> scriptless API/health/MCP exclusions -> Cloudflare Tunnel
-     -> systemd publication gate -> codexia-api container
+ブラウザー
+  -> Cloudflare Access（単一hostnameとidentity policy）
+  -> asset専用のcatch-all -> codexia-frontend Static Assets -> Vite assets
+  -> scriptを実行しないAPI/health/MCPの除外経路 -> Cloudflare Tunnel
+     -> systemd公開gate -> codexia-api container
 
-API browser calls stay on the same hostname at /api/*.
-The Worker has no API route and no origin-proxy fallback.
+ブラウザーからのAPI呼び出しは同じhostnameの`/api/*`を使う。
+WorkerにAPI routeやorigin-proxyへのfallbackはない。
 ```
 
-The route contract in `deploy/cloudflare/ui-routes.json` assigns a catch-all to the assets-only Worker and more-specific scriptless exclusions to the Tunnel for API, health, MCP and OAuth metadata paths. This also covers query-string root requests. Unknown static paths and missing assets return 404. No Worker script, binding, or Worker-first route is deployed. Static 200 proxies in `edge/frontend/static/_redirects` serve the Desktop and reader shells without executing code at the edge.
+`deploy/cloudflare/ui-routes.json`のroute契約では、catch-allをasset専用Workerに割り当て、API、health、MCP、OAuth metadataの各pathにはより具体的な、scriptを実行しないTunnel向け除外を設定する。query string付きのroot requestもこの契約の対象となる。不明なstatic pathや存在しないassetには404を返す。Worker script、binding、Workerを先に通すrouteは配備しない。`edge/frontend/static/_redirects`のStatic 200 proxyは、edgeでcodeを実行せずにDesktopとreaderのshellを配信する。
 
-Static response headers are defined in `edge/frontend/static/_headers`. The static UI sends host-only HSTS (`max-age=31536000`) without `includeSubDomains` or `preload`; this header does not assert the production zone's current HTTPS/HSTS settings. Script execution is restricted to same-origin external scripts; dynamic CodeMirror styles require inline styles in the static delivery CSP. The API-hosted UI retains per-response style nonces. The static frontend contains no secrets or origin-proxy code. Static asset requests do not incur Worker invocation charges.
+static response headerは`edge/frontend/static/_headers`を正本とする。static UIはhostのみに適用し、`includeSubDomains`や`preload`を付けないHSTSを送る。このheaderは本番zoneの現在のHTTPS/HSTS設定を示すものではない。scriptの実行は同一originの外部scriptに限定する。動的なCodeMirror styleには、static配信のCSPでinline styleが必要となる。API配信UIでは応答ごとのstyle nonceを維持する。static frontendに秘密情報やorigin-proxy codeを含めない。static asset requestではWorker invocation料金は発生しない。
 <<<
 
 [[/SECTION]]
@@ -55,9 +55,9 @@ TITLE: 認証・API URL・CORS
 [TEXT]
 MID: 3a1ced560a0cc2728b8add96da4b4fad
 STATEMENT: >>>
-Deployments use the embedded Better Auth provider. Follow the [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, staged first-activation procedure] to provision its dedicated database role, enroll the owner Passkey, and register OAuth clients. The [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authorization contract] and [LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS client guide] describe Web and native authorization.
+配備では組込みBetter Auth providerを使う。専用database roleを構成し、ownerのPasskey登録とOAuth client登録を行うには、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, stage別の初回activation手順]に従う。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認可契約]と[LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS client guide]に、Webとnativeの認可を記載する。
 
-Cloudflare Access applies the outer identity allowlist to the application hostname. The Tunnel origin also requires the Access application audience. Codexia enforces its API authorization boundary independently.
+Cloudflare Accessはapplication hostnameに外側のidentity allowlistを適用する。TunnelのoriginもAccess application audienceを要求する。CodexiaはAPIの認可境界を独立して適用する。
 
 Desktop Webは相対 `/api/...` URLと同一Origin Cookie Sessionを用いる。`VITE_API_URL`、Desktop OAuth client ID/callback、環境固有のFrontend秘密を要求しない。別OriginからのCookieを禁止し、明示的に許可されたHTTPS originのBearer CORSは登録済み非ブラウザー資格の契約を変更しない。Cloudflare routeを暗黙に変更しない。
 <<<
@@ -118,17 +118,13 @@ MID: bb79e466ffb79cf6ef2ef02e43c37383
 STATEMENT: >>>
 [LINK: DOC-DEPLOYMENT-IAC, IaC設計] がVM所望状態を所有する。既存Ansibleはhost、rootless secrets、storage、network、PostgreSQL、host connectorを宣言的に収束・検証する。初回はVMローカル実行とし、アプリ配備は [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Backend配備]、独立復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] に従う。
 
-`deploy/quadlet/codexia-api.container` に関連するruntime設定は以下とする。
+API containerのruntime宣言は[`deploy/quadlet/codexia-api.container`](https://github.com/yohn-jp/codexia/blob/main/deploy/quadlet/codexia-api.container)が正本であり、値を本書へ複製しない。運用上の不変条件は以下のとおりである。
 
-| 変数 | 管理責務 | 用途 |
-| --- | --- | --- |
-| `HOST=0.0.0.0` | Container | 非公開Podman network上でlistenする |
-| `PORT=3000` | Container | host公開ゲートの背後にあるAPI用port |
-| `CODEXIA_PROFILE=full` | Release | 本番には認定済みFull profileのみを使用 |
-| `CODEXIA_DATA_DIR=/data` | VM運用者 | 再生成可能なmodule cache。作品・確定状態はPostgreSQLのみ |
-| `CODEXIA_DATABASE_MIGRATE_ON_START=0` | VM運用者 | 起動時のschema変更を禁止。初期化済みで互換なDBのみ起動 |
-| `CODEXIA_DATABASE_PASSWORD_FILE` | Podman Secret | `codexia` アプリroleの16進passwordから非公開接続URLを組み立てる |
-| 公開APIの通信境界 | API admission | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]を参照 |
+- APIは内部専用Podman networkで待ち受け、hostへportを公開しない。公開経路は承認済みgateを経由する。
+- 本番BackendにはCIで認定されたFull profileを用いる。選択する成果物identityとdigestは認定Manifestに従う。
+- VMのcache領域には再生成可能なmodule cacheだけを置き、作品と確定状態はPostgreSQLに保存する。
+- API起動時のschema変更を禁止する。DB初期化・変更は専用の承認済み操作で行い、起動するDBが初期化済みかつ互換であることを確認する。
+- DB接続には最小権限の`codexia`アプリroleを使い、Podman Secretからpasswordを読み取る。詳細な通信・認証・認可境界は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従う。
 
 旧 `CODEXIA_USAGE_DIR=/history` と永続history volumeはDB集約の初回運用受入までに撤去する採用目標であり、恒久的な配備要件にしない。現行実装が残っている場合は未適合とし、互換readerや移行処理を追加しない。
 

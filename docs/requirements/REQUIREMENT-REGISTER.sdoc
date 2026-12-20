@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 6b6adaafffa810bdab6adf625a8ba029
-TITLE: Codexia — 採用済み要求正本
+TITLE: Codexiaの採用済み要求正本
 UID: DOC-REQUIREMENT-REGISTER
 OPTIONS:
   ENABLE_MID: True
@@ -18,9 +18,9 @@ STATEMENT: >>>
 [REQUIREMENT]
 MID: 92e471d983d9375170f8efc2eb20eb43
 UID: REQ-CORE-001
-TITLE: REQ-CORE-001
+TITLE: 任意モジュールなしでの執筆継続
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [System design](../architecture/SYSTEM-DESIGN.sdoc)、[Core](../architecture/CORE.sdoc)
+DESIGN_OWNER: [システム基本設計](../architecture/SYSTEM-DESIGN.sdoc)、[Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/core/src/; packages/module-runtime/
 VERIFICATION_IDENTIFIERS: tests/e2e/core.acceptance.spec.ts
 STATEMENT: Optional module停止・未導入でも作品作成、執筆、保存、履歴、復元を継続する
@@ -35,8 +35,8 @@ RELATIONS:
 [OBLIGATION]
 MID: f48e7869132615dd5f981973829b8ec8
 UID: OBL-REQ-CORE-001-O01
-TITLE: OBL-REQ-CORE-001-O01
-DESIGN_REFERENCE: [System design](../architecture/SYSTEM-DESIGN.sdoc)、[Core](../architecture/CORE.sdoc)
+TITLE: REQ-CORE-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [システム基本設計](../architecture/SYSTEM-DESIGN.sdoc)、[Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/persistence-routes.ts; app/src/persistence/PersistenceWorkspace.tsx
 TEST_IDS: TEST-CORE-001-001
 STATEMENT: >>>
@@ -53,9 +53,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: fddfda8c0e816de124b2f7206e7f78cd
 UID: REQ-CORE-002
-TITLE: REQ-CORE-002
+TITLE: 提案を経た変更と作者承認
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Core](../architecture/CORE.sdoc)、[Modules](../architecture/MODULES.sdoc)
+DESIGN_OWNER: [Core](../architecture/CORE.sdoc)、[モジュール](../architecture/MODULES.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/native-knowledge-actions.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/module-proposals.ts; packages/core/src/apply-operation.ts
 VERIFICATION_IDENTIFIERS: tests/e2e/native-review.acceptance.spec.ts
 STATEMENT: module/MCPの変更は提案を経由し、作者承認・再検査前に原稿を直接変更しない
@@ -78,8 +78,8 @@ RELATIONS:
 [OBLIGATION]
 MID: f630a50db80fb29dc7887323f93b6a66
 UID: OBL-REQ-CORE-002-O01
-TITLE: OBL-REQ-CORE-002-O01
-DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)、[Modules](../architecture/MODULES.sdoc)
+TITLE: REQ-CORE-002の成立を検証ケースで確認
+DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)、[モジュール](../architecture/MODULES.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/native-knowledge-actions.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/module-proposals.ts; packages/core/src/apply-operation.ts
 TEST_IDS: TEST-CORE-002-001
 STATEMENT: >>>
@@ -100,7 +100,7 @@ RELATIONS:
 [REQUIREMENT]
 MID: c44c1b1260eb80b27eefb84ad6b51406
 UID: REQ-CORE-003
-TITLE: REQ-CORE-003
+TITLE: スナップショットと作品版の固定
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/core-actions.ts
@@ -129,7 +129,7 @@ RELATIONS:
 [OBLIGATION]
 MID: e6dc945711cd5059ddd0fa0ae1967af8
 UID: OBL-REQ-CORE-003-O01
-TITLE: OBL-REQ-CORE-003-O01
+TITLE: REQ-CORE-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/core-actions.ts
 TEST_IDS: TEST-CORE-003-001
@@ -157,9 +157,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: e5307f1475469b659a8d449fc5a0e200
 UID: REQ-DATA-001
-TITLE: REQ-DATA-001
+TITLE: PostgreSQLを唯一の作品正本にする
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)
+DESIGN_OWNER: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
 VERIFICATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.test.ts
 STATEMENT: 原稿・構成・Revision・Knowledge・Evidence・ChangeSet・module recordの正本はPostgreSQLのみ
@@ -174,8 +174,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 587009b33333c1d20a24054bb84fcc06
 UID: OBL-REQ-DATA-001-O01
-TITLE: OBL-REQ-DATA-001-O01
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
+TITLE: REQ-DATA-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
 TEST_IDS: TEST-DATA-001-001
 STATEMENT: >>>
@@ -190,9 +190,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 007dd05315cc86292a93e108e688d796
 UID: REQ-DATA-002
-TITLE: REQ-DATA-002
+TITLE: 不変リビジョンと保存受付記録
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)、[Core](../architecture/CORE.sdoc)
+DESIGN_OWNER: [データモデル](../architecture/DATA-MODEL.sdoc)、[Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: document_revision; document_revision_immutable trigger; edit_operation; packages/api/src/persistence-routes.ts
 VERIFICATION_IDENTIFIERS: tests/e2e/persistence-database.acceptance.spec.ts
 STATEMENT: 原稿revisionは不変で、保存・復元は整合性を守る新RevisionとDB receiptで表す
@@ -209,8 +209,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 6fe5dbbfcfc87b5afcb11e6acfc21a9f
 UID: OBL-REQ-DATA-002-O01
-TITLE: OBL-REQ-DATA-002-O01
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)、[Core](../architecture/CORE.sdoc)
+TITLE: REQ-DATA-002の成立を検証ケースで確認
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)、[Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/persistence-routes.ts
 TEST_IDS: TEST-DATA-002-001, TEST-DATA-002-002
 STATEMENT: >>>
@@ -225,9 +225,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 7ed62661666f111b1326977dd407e519
 UID: REQ-DATA-003
-TITLE: REQ-DATA-003
+TITLE: 関連データの作品境界
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)
+DESIGN_OWNER: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: schema/public.sql の複合FK; postgres-store.ts
 VERIFICATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.test.ts
 STATEMENT: project境界をすべての関連オブジェクト・階層・根拠・提案の参照と書込で保持する
@@ -240,8 +240,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 7e42cc0ab0f57e7a7742882ac1150d85
 UID: OBL-REQ-DATA-003-O01
-TITLE: OBL-REQ-DATA-003-O01
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
+TITLE: REQ-DATA-003の成立を検証ケースで確認
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
 TEST_IDS: TEST-DATA-003-001
 STATEMENT: >>>
@@ -256,9 +256,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 2fd422dfc7f2115ff4a44f858905d5b8
 UID: REQ-DATA-004
-TITLE: REQ-DATA-004
+TITLE: 宣言的スキーマ変更の承認
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)、[Update flow](../deployment/UPDATE-FLOW.sdoc)
+DESIGN_OWNER: [データモデル](../architecture/DATA-MODEL.sdoc)、[更新フロー](../deployment/UPDATE-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/schema.ts; schema-source.ts
 VERIFICATION_IDENTIFIERS: packages/persistence-postgres/src/schema-maintenance.test.ts
 STATEMENT: 宣言的スキーマのfingerprintと物理差分を検証し、未承認のDB schema変更をアプリ更新で行わない
@@ -275,8 +275,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 38e9159a4e5adf2a4eaa16e6974ae275
 UID: OBL-REQ-DATA-004-O01
-TITLE: OBL-REQ-DATA-004-O01
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)、[Update flow](../deployment/UPDATE-FLOW.sdoc)
+TITLE: REQ-DATA-004の成立を検証ケースで確認
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)、[更新フロー](../deployment/UPDATE-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/schema.ts
 TEST_IDS: TEST-DATA-004-001
 STATEMENT: >>>
@@ -291,9 +291,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: ed2b65f98d9d2d9b409105157c1629cf
 UID: REQ-AUTH-001
-TITLE: REQ-AUTH-001
+TITLE: API認証と業務認可
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [API AuthN/AuthZ](../architecture/API-AUTHN-AUTHZ.sdoc)
+DESIGN_OWNER: [API認証・認可](../architecture/API-AUTHN-AUTHZ.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-owner.ts; oauth-token.ts; server.ts
 VERIFICATION_IDENTIFIERS: tests/e2e/oauth-web.acceptance.spec.ts
 STATEMENT: owner APIはDesktopの権威的Cookie SessionまたはiOSのOpaque ATを非cache検証し、issuer/resource・client・scope・owner（Bearer経路）と業務認可を照合する
@@ -308,8 +308,8 @@ RELATIONS:
 [OBLIGATION]
 MID: d9ff68cdbd1e9aacb2f1dce8c3329274
 UID: OBL-REQ-AUTH-001-O01
-TITLE: OBL-REQ-AUTH-001-O01
-DESIGN_REFERENCE: [API AuthN/AuthZ](../architecture/API-AUTHN-AUTHZ.sdoc)
+TITLE: REQ-AUTH-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [API認証・認可](../architecture/API-AUTHN-AUTHZ.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-owner.ts
 TEST_IDS: TEST-AUTH-001-001
 STATEMENT: >>>
@@ -324,9 +324,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: dbadd0a9d5ffe4d1daca067a90a4b332
 UID: REQ-AUTH-002
-TITLE: REQ-AUTH-002
+TITLE: 失敗時に許可しない主体別認可
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
+DESIGN_OWNER: [経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; persistence-routes.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/handlers/project-actions.ts
 VERIFICATION_IDENTIFIERS: packages/api/src/server.test.ts; packages/api/src/oauth-mcp.test.ts
 STATEMENT: HTTP methodとpathだけでなくprincipal・project・object・revision・effectでfail-closed認可する
@@ -349,8 +349,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 776050b1910f9ec630205e8d81b4583a
 UID: OBL-REQ-AUTH-002-O01
-TITLE: OBL-REQ-AUTH-002-O01
-DESIGN_REFERENCE: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
+TITLE: REQ-AUTH-002の成立を検証ケースで確認
+DESIGN_REFERENCE: [経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/handlers/project-actions.ts
 TEST_IDS: TEST-AUTH-002-001
 STATEMENT: >>>
@@ -371,9 +371,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: a2f6832213e2e0d2e71082b0c87a2e0e
 UID: REQ-AUTH-003
-TITLE: REQ-AUTH-003
+TITLE: MCPクライアントの権限範囲と作品制限
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [MCP OAuth](../architecture/MCP-OAUTH.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
+DESIGN_OWNER: [MCP OAuth契約](../architecture/MCP-OAUTH.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-mcp.ts; modules/mcp/src/http.ts; tools.ts
 VERIFICATION_IDENTIFIERS: tests/integration/mcp-acceptance.test.mjs
 STATEMENT: MCP clientは割当projectとread/compute/proposeまで。承認/applyやowner私有操作を行えない
@@ -392,8 +392,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 80542f6c2058d64041c4ee2f99c6e995
 UID: OBL-REQ-AUTH-003-O01
-TITLE: OBL-REQ-AUTH-003-O01
-DESIGN_REFERENCE: [MCP OAuth](../architecture/MCP-OAUTH.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
+TITLE: REQ-AUTH-003の成立を検証ケースで確認
+DESIGN_REFERENCE: [MCP OAuth契約](../architecture/MCP-OAUTH.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-mcp.ts; modules/mcp/src/http.ts
 TEST_IDS: TEST-AUTH-003-001, TEST-AUTH-003-002
 STATEMENT: >>>
@@ -410,10 +410,10 @@ RELATIONS:
 [REQUIREMENT]
 MID: 98f28a41293b47032faa301b09ce740e
 UID: REQ-AUTH-004
-TITLE: REQ-AUTH-004
+TITLE: Passkeyを優先する一度限りの所有者登録
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [API AuthN/AuthZ](../architecture/API-AUTHN-AUTHZ.sdoc)、[Initial deployment](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: /console/setup、setup-only Fastify、codexia_auth.owner_setup、Ansible の protected owner-setup operation。公開経路と初回配備の運用受入は別途確認する
+DESIGN_OWNER: [API認証・認可](../architecture/API-AUTHN-AUTHZ.sdoc)、[初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
+IMPLEMENTATION_IDENTIFIERS: /console/setup、setup-only Fastify、codexia_auth.owner_setup、Ansible の protected owner-setup operation
 VERIFICATION_IDENTIFIERS: tests/e2e/passkey-bootstrap.acceptance.spec.ts, packages/api/test/passkey-bootstrap.acceptance.test.ts
 STATEMENT: Passkey-firstの初回owner登録は一回限りsetup資格、owner不在、認証ceremonyを満たす
 RELATIONS:
@@ -435,8 +435,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 3b0c65af649c6eb349022e21fbe542a6
 UID: OBL-REQ-AUTH-004-O01
-TITLE: OBL-REQ-AUTH-004-O01
-DESIGN_REFERENCE: [API AuthN/AuthZ](../architecture/API-AUTHN-AUTHZ.sdoc)、[Initial deployment](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
+TITLE: REQ-AUTH-004の成立を検証ケースで確認
+DESIGN_REFERENCE: [API認証・認可](../architecture/API-AUTHN-AUTHZ.sdoc)、[初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleSetup.tsx; packages/api/src/owner-setup.ts; deploy/ansible/owner-setup.yml
 SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/prepare-owner-activation.yml
 TEST_IDS: TEST-AUTH-004-001
@@ -458,9 +458,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 962171018b777bef7028ea6af006f662
 UID: REQ-AUTH-005
-TITLE: REQ-AUTH-005
+TITLE: 所有者管理操作の再認証
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Admin screen flow](../design/ADMIN-SCREEN-FLOW.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
+DESIGN_OWNER: [管理画面フロー](../design/ADMIN-SCREEN-FLOW.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleEntry.tsx; packages/api/src/owner-security.ts; `/console/security`; `/console/identity`
 VERIFICATION_IDENTIFIERS: tests/e2e/auth-recovery.acceptance.spec.ts; packages/api/src/better-auth.test.ts; packages/api/src/owner-security.test.ts
 STATEMENT: `/console`管理、Passkey/session、OIDC設定はowner権限と再認証に拘束する
@@ -479,8 +479,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 53a8b9037ebbb65c5e04b1b797ccf099
 UID: OBL-REQ-AUTH-005-O01
-TITLE: OBL-REQ-AUTH-005-O01
-DESIGN_REFERENCE: [Admin screen flow](../design/ADMIN-SCREEN-FLOW.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
+TITLE: REQ-AUTH-005の成立を検証ケースで確認
+DESIGN_REFERENCE: [管理画面フロー](../design/ADMIN-SCREEN-FLOW.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleEntry.tsx; packages/api/src/owner-security.ts; packages/http-contract/src/routes-auth.tsp
 SURFACE_IDENTIFIERS: httpOperation=GET /api/auth/codexia/owner-security/identity; httpOperation=POST /api/auth/codexia/owner-security/revoke-consent
 TEST_IDS: TEST-AUTH-005-001
@@ -498,7 +498,7 @@ RELATIONS:
 [OBLIGATION]
 MID: a6fa24ddd1cfa0669806801115d74834
 UID: OBL-REQ-AUTH-005-O02
-TITLE: OBL-REQ-AUTH-005-O02
+TITLE: owner_oidc_getで秘密を返さない
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 STATEMENT: `owner_oidc_get` はownerに限りactive/candidate概要、revisionと検証状態を返し、秘密値・raw ID tokenを返さずno-storeとする。
 RELATIONS:
@@ -510,7 +510,7 @@ RELATIONS:
 [OBLIGATION]
 MID: 2774a9d1a184f026355d15be2a41480f
 UID: OBL-REQ-AUTH-005-O03
-TITLE: OBL-REQ-AUTH-005-O03
+TITLE: owner_oidc_stage_postで候補変更を検証する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 STATEMENT: `owner_oidc_stage_post` はowner cookie・Origin・CSRF・fresh auth、revision、operation IDとOPERATOR許可issuer境界を検証し、失敗時も従来activeを保持する。
 RELATIONS:
@@ -522,7 +522,7 @@ RELATIONS:
 [OBLIGATION]
 MID: cd5f676bdd41e9a189993b685238d211
 UID: OBL-REQ-AUTH-005-O04
-TITLE: OBL-REQ-AUTH-005-O04
+TITLE: owner_oidc_link_start_postの一回限り紐付け
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 STATEMENT: `owner_oidc_link_start_post` は正確なcandidate revisionと起動owner session・Better Auth stateに短寿命一回限りlinkを結び、callbackの消費とissuer/sub bindingを同一DBトランザクションで確定する。
 RELATIONS:
@@ -534,7 +534,7 @@ RELATIONS:
 [OBLIGATION]
 MID: ff8207a1dee9ce606efec39ad502632d
 UID: OBL-REQ-AUTH-005-O05
-TITLE: OBL-REQ-AUTH-005-O05
+TITLE: owner_oidc_activate_postでactive設定を切り替える
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 STATEMENT: `owner_oidc_activate_post` はfresh owner承認と同一candidateのowner検証を要求し、active referenceを原子的に更新する。
 RELATIONS:
@@ -546,7 +546,7 @@ RELATIONS:
 [OBLIGATION]
 MID: cd2a6a4b4a6a0037d890a77328487a6c
 UID: OBL-REQ-AUTH-005-O06
-TITLE: OBL-REQ-AUTH-005-O06
+TITLE: owner_oidc_disable_postで安全に停止する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 STATEMENT: `owner_oidc_disable_post` はfresh owner承認とrevisionを検証し、active sign-inを停止して検証済み設定とPasskeyを維持する。
 RELATIONS:
@@ -558,7 +558,7 @@ RELATIONS:
 [OBLIGATION]
 MID: 22c01031f057bd48f16817d55c7ed0a5
 UID: OBL-REQ-AUTH-005-O07
-TITLE: OBL-REQ-AUTH-005-O07
+TITLE: owner_oidc_remove_postで設定を安全に削除する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 STATEMENT: `owner_oidc_remove_post` はdisabled/stagedの対象のみを承認付きで削除し、同じownerと独立した利用可能な認証経路を維持する。
 RELATIONS:
@@ -570,9 +570,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 1da786a43f72f653d2cd7d1a3551d9f6
 UID: REQ-API-001
-TITLE: REQ-API-001
+TITLE: HTTP操作契約の特定
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [API contract](../architecture/API-CONTRACT.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
+DESIGN_OWNER: [API契約](../architecture/API-CONTRACT.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; persistence-routes.ts; 各moduleのHTTP contribution; packages/api/src/server/handlers/platform.ts; packages/api/src/server/handlers/project.ts; packages/api/src/server/handlers/project-actions.ts; packages/api/src/server/handlers/auth.ts; packages/api/src/server/handlers/module-contribution.ts; packages/api/src/server/handlers/persistence.ts; packages/api/src/server/web-bridge.ts
 VERIFICATION_IDENTIFIERS: packages/api/src/persistence-routes.test.ts
 STATEMENT: APIの入口、body/query、レスポンス、エラー、認可、競合、冪等性をmethod/path/Operationで特定する
@@ -603,8 +603,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 4f4a92eac39e5a67333e045ec8782a64
 UID: OBL-REQ-API-001-O01
-TITLE: OBL-REQ-API-001-O01
-DESIGN_REFERENCE: [API contract](../architecture/API-CONTRACT.sdoc)、[Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
+TITLE: REQ-API-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [API契約](../architecture/API-CONTRACT.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/server/handlers/platform.ts; packages/api/src/server/handlers/project.ts; packages/api/src/server/handlers/project-actions.ts; packages/api/src/server/handlers/auth.ts; packages/api/src/server/handlers/module-contribution.ts; packages/api/src/server/handlers/persistence.ts; packages/api/src/server/web-bridge.ts
 TEST_IDS: TEST-API-001-001
 STATEMENT: >>>
@@ -633,9 +633,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 8ffbcb3626affc11f13e649ed5cf1a02
 UID: REQ-API-002
-TITLE: REQ-API-002
+TITLE: 作者向け変更の冪等な確定
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Core](../architecture/CORE.sdoc)、[Interaction contract](../design/INTERACTION-CONTRACT.sdoc)
+DESIGN_OWNER: [Core](../architecture/CORE.sdoc)、[操作契約](../design/INTERACTION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: persistence-routes.ts; postgres-store.ts; app/src/api-documents.ts
 VERIFICATION_IDENTIFIERS: tests/e2e/core.acceptance.spec.ts
 STATEMENT: 作者向けMutationでrequest identity・precondition・receiptを確認し、競合/応答不明を偽成功にしない
@@ -652,8 +652,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 2054c8ca1ebb89dfc9c67169bd819bf3
 UID: OBL-REQ-API-002-O01
-TITLE: OBL-REQ-API-002-O01
-DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)、[Interaction contract](../design/INTERACTION-CONTRACT.sdoc)
+TITLE: REQ-API-002の成立を検証ケースで確認
+DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)、[操作契約](../design/INTERACTION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/api-documents.ts
 TEST_IDS: TEST-API-002-001
 STATEMENT: >>>
@@ -668,9 +668,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: d88c4eafb567643571dfdac39b451bbf
 UID: REQ-MCP-001
-TITLE: REQ-MCP-001
+TITLE: stdio/HTTP共通のCore境界
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [MCP-first](../architecture/MCP-FIRST.sdoc)、[Modules](../architecture/MODULES.sdoc)、[MCP v2 migration](../architecture/MCP-V2-MIGRATION.sdoc)
+DESIGN_OWNER: [MCP優先](../architecture/MCP-FIRST.sdoc)、[モジュール](../architecture/MODULES.sdoc)、[MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/stdio.ts; modules/mcp/src/tools.ts; modules/mcp/src/tools/shared.ts; modules/mcp/src/tools/project.ts; modules/mcp/src/tools/knowledge.ts
 VERIFICATION_IDENTIFIERS: MCPV-001..008; tests/integration/mcp-acceptance.test.mjs; modules/mcp/src/tools.test.ts; packages/api/test/better-auth.integration.test.ts
 STATEMENT: stdioとHTTPのMCPは同じCore action/effect境界に到達し、独立writerを持たない
@@ -689,8 +689,8 @@ RELATIONS:
 [OBLIGATION]
 MID: e32620abf2dfe0ecf7a094cafd8f3e17
 UID: OBL-REQ-MCP-001-O01
-TITLE: OBL-REQ-MCP-001-O01
-DESIGN_REFERENCE: [MCP-first](../architecture/MCP-FIRST.sdoc)、[Modules](../architecture/MODULES.sdoc)
+TITLE: REQ-MCP-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [MCP優先](../architecture/MCP-FIRST.sdoc)、[モジュール](../architecture/MODULES.sdoc)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/stdio.ts; modules/mcp/src/tools.ts
 TEST_IDS: TEST-MCPV-004-001; TEST-MCPV-004-002; TEST-MCPV-004-003
 STATEMENT: >>>
@@ -711,8 +711,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 48ec31f4c3b8aa919dbb427ef88fb358
 UID: OBL-REQ-MCP-001-O02
-TITLE: OBL-REQ-MCP-001-O02
-DESIGN_REFERENCE: [MCP v2 migration](../architecture/MCP-V2-MIGRATION.sdoc#tool-schemaと追跡)
+TITLE: SDKのツール一覧と入力スキーマの検証
+DESIGN_REFERENCE: [MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc#tool-schemaと追跡)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/tools.ts: registerMcpTools; modules/mcp/src/tools/knowledge.ts: registerKnowledgeTools
 TEST_IDS: TEST-MCPV-001-001; TEST-MCPV-001-002
 STATEMENT: 公式SDK v2のtool登録と公開catalogを一致させ、登録したSchemaで引数を検証する。公開名、入力Schema、native KnowledgeのUUID・操作範囲を含む。
@@ -727,8 +727,8 @@ RELATIONS:
 [OBLIGATION]
 MID: a421ecc15ad1918d430f31479b15accc
 UID: OBL-REQ-MCP-001-O03
-TITLE: OBL-REQ-MCP-001-O03
-DESIGN_REFERENCE: [MCP v2 migration](../architecture/MCP-V2-MIGRATION.sdoc#プロトコルの互換期間)
+TITLE: 旧MCP通信方式との期限付き互換
+DESIGN_REFERENCE: [MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc#プロトコルの互換期間)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; modules/mcp/src/protocol-version.ts: isMcpStrict; modules/mcp/src/stdio.ts: serveStdio
 TEST_IDS: TEST-MCPV-007-001; TEST-MCPV-007-002; TEST-MCPV-007-003; TEST-MCPV-007-004
 STATEMENT: 2026世代のHTTP交換をリクエスト単位で扱い、旧世代のstateless fallbackを承認済みの期限までに制限する。旧session操作を提供せず、期限以降は新規stdio接続と各HTTPリクエストで旧世代を拒否する。
@@ -745,8 +745,8 @@ RELATIONS:
 [OBLIGATION]
 MID: f34fab5cb281e94ef96f4e5b8304e2c0
 UID: OBL-REQ-MCP-001-O04
-TITLE: OBL-REQ-MCP-001-O04
-DESIGN_REFERENCE: [MCP v2 migration](../architecture/MCP-V2-MIGRATION.sdoc#検証計画)
+TITLE: MCP要求のキャンセルと停止処理
+DESIGN_REFERENCE: [MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc#検証計画)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; modules/mcp/src/stdio.ts: serveStdio; packages/api/src/server.ts: createServer; packages/api/src/server/lifecycle.ts: createRequestScopes, createRuntimeShutdown, installDrainingClose
 TEST_IDS: TEST-MCPV-006-001; TEST-MCPV-006-002; TEST-MCPV-006-003; TEST-MCPV-006-004; TEST-MCPV-006-005; TEST-MCPV-006-006; TEST-MCPV-006-007
 STATEMENT: HTTPとstdioの要求境界でキャンセルを処理し、処理中のactionを解放する。HTTPでは不正header・過大入力をtool dispatch前に拒否し、停止時に進行中の処理を終結させる。
@@ -765,9 +765,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: cd52c2dfae742db14351fecaa42331c7
 UID: REQ-MCP-002
-TITLE: REQ-MCP-002
+TITLE: 外部AIとCore編集の分離
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [MCP-first](../architecture/MCP-FIRST.sdoc)、[MCP v2 migration](../architecture/MCP-V2-MIGRATION.sdoc)
+DESIGN_OWNER: [MCP優先](../architecture/MCP-FIRST.sdoc)、[MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/tools.ts; modules/mcp/src/tools/shared.ts; modules/mcp/src/tools/project.ts; modules/mcp/src/tools/knowledge.ts
 VERIFICATION_IDENTIFIERS: tests/integration/mcp-acceptance.test.mjs; MCPV-001..008
 STATEMENT: 外部AIによる推論とCodexia内のCore編集を分離し、内部LLM API拡張を再開しない
@@ -784,8 +784,8 @@ RELATIONS:
 [OBLIGATION]
 MID: d226d181f7a78354bf16607e64ed06e6
 UID: OBL-REQ-MCP-002-O01
-TITLE: OBL-REQ-MCP-002-O01
-DESIGN_REFERENCE: [MCP-first](../architecture/MCP-FIRST.sdoc)
+TITLE: REQ-MCP-002の成立を検証ケースで確認
+DESIGN_REFERENCE: [MCP優先](../architecture/MCP-FIRST.sdoc)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/tools.ts; modules/mcp/src/tools/shared.ts
 TEST_IDS: TEST-MCP-CORE-001-001
 STATEMENT: >>>
@@ -806,9 +806,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: b67567c59a7c147a08ef65e95b62bbd4
 UID: REQ-UI-001
-TITLE: REQ-UI-001
+TITLE: 作者向けデスクトップWebの対応範囲
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [UX contract](../design/UX-CONTRACT.sdoc)、[iOS architecture](../architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)
+DESIGN_OWNER: [UX契約](../design/UX-CONTRACT.sdoc)、[iOSアーキテクチャ](../architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/launcher.tsx; app/src/shells/
 VERIFICATION_IDENTIFIERS: tests/e2e/modular-workspace.acceptance.spec.ts
 STATEMENT: 作者用Desktop React Webの正式対応はWindows Chromium（Chrome/Edge）に限定する。DesktopとiOS SwiftUIはUIを共有せず、共通のCore/API・Revision・保存/復旧契約を満たす。Mobile Web/PWA作者UIは対象外。旧Mobile撤去の受入条件および独立した公開reader/外部認証契約は維持する
@@ -825,8 +825,8 @@ RELATIONS:
 [OBLIGATION]
 MID: f207ea617780f2a05b318ccc1874a257
 UID: OBL-REQ-UI-001-O01
-TITLE: OBL-REQ-UI-001-O01
-DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)、[iOS architecture](../architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)
+TITLE: REQ-UI-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [UX契約](../design/UX-CONTRACT.sdoc)、[iOSアーキテクチャ](../architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/launcher.tsx
 SURFACE_IDENTIFIERS: nativeIosView=LibraryView; nativeIosView=AccountScreen; nativeIosView=ProjectScreen; nativeIosView=ProductEditorScreen; nativeIosView=FixtureProjectView; nativeIosView=FixtureListView; nativeIosView=FixtureEditorDestination; nativeIosView=AuthoringView
 TEST_IDS: TEST-UI-001-001
@@ -846,9 +846,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 340d6519232659932dbdaec6237e7b82
 UID: REQ-UI-002
-TITLE: REQ-UI-002
+TITLE: 下書きと保存状態の保護
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Interaction contract](../design/INTERACTION-CONTRACT.sdoc)、[UX contract](../design/UX-CONTRACT.sdoc)
+DESIGN_OWNER: [操作契約](../design/INTERACTION-CONTRACT.sdoc)、[UX契約](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/storage/; app/src/application/persistence-save-protocol.ts; app/src/journal.test.ts
 VERIFICATION_IDENTIFIERS: tests/e2e/auth-recovery.acceptance.spec.ts; tests/e2e/core.acceptance.spec.ts
 STATEMENT: 未送信/保存中/DB確定/応答不明を区別し、下書きを黙って捨てない
@@ -869,8 +869,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 375573280f98b604ac8b6f18d376e847
 UID: OBL-REQ-UI-002-O01
-TITLE: OBL-REQ-UI-002-O01
-DESIGN_REFERENCE: [Interaction contract](../design/INTERACTION-CONTRACT.sdoc)、[UX contract](../design/UX-CONTRACT.sdoc)
+TITLE: REQ-UI-002の成立を検証ケースで確認
+DESIGN_REFERENCE: [操作契約](../design/INTERACTION-CONTRACT.sdoc)、[UX契約](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/application/persistence-save-protocol.ts
 TEST_IDS: TEST-UI-002-001
 STATEMENT: >>>
@@ -885,9 +885,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 36bebb605863f74dde54ec6552d3a350
 UID: REQ-UI-003
-TITLE: REQ-UI-003
+TITLE: 画面操作と遷移の識別
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Screen catalog](../design/SCREEN-CONTROL-CATALOG.sdoc)、[State Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
+DESIGN_OWNER: [画面カタログ](../design/SCREEN-CONTROL-CATALOG.sdoc)、[状態アトラス](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/application/navigation.ts (parseApplicationLocation, applicationPath); app/src/persistence/PersistenceWorkspace.tsx (PersistenceWorkspace); app/src/shells/desktop/DesktopShell.tsx (DesktopShell)
 VERIFICATION_IDENTIFIERS: tests/e2e/ui-v1.acceptance.spec.ts
 STATEMENT: 画面、操作、遷移、戻り先、エラー、principalを画面ID/CTRL IDで特定する
@@ -908,8 +908,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 6129fe71966b7841314c39b71c52cddf
 UID: OBL-REQ-UI-003-O01
-TITLE: OBL-REQ-UI-003-O01
-DESIGN_REFERENCE: [Screen catalog](../design/SCREEN-CONTROL-CATALOG.sdoc)、[State Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
+TITLE: REQ-UI-003の成立を検証ケースで確認
+DESIGN_REFERENCE: [画面カタログ](../design/SCREEN-CONTROL-CATALOG.sdoc)、[状態アトラス](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/application/navigation.ts (parseApplicationLocation, applicationPath); app/src/persistence/PersistenceWorkspace.tsx (PersistenceWorkspace); app/src/shells/desktop/DesktopShell.tsx (DesktopShell)
 TEST_IDS: TEST-UI-003-001
 STATEMENT: >>>
@@ -928,9 +928,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 2f4e5f4c69d3f698da4db40133a73bb0
 UID: REQ-UI-004
-TITLE: REQ-UI-004
+TITLE: 日本語入力と画面移動時の原稿保持
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [UX contract](../design/UX-CONTRACT.sdoc)
+DESIGN_OWNER: [UX契約](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/editor/; app/src/shells/
 VERIFICATION_IDENTIFIERS: tests/e2e/core.acceptance.spec.ts
 STATEMENT: IME、選択、focus、編集中の遅延・画面移動でも原稿と復旧可能性を保持する
@@ -943,8 +943,8 @@ RELATIONS:
 [OBLIGATION]
 MID: cc5211ab48ff071e1224a01e69710c4a
 UID: OBL-REQ-UI-004-O01
-TITLE: OBL-REQ-UI-004-O01
-DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)
+TITLE: REQ-UI-004の成立を検証ケースで確認
+DESIGN_REFERENCE: [UX契約](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/editor/ManuscriptInput.tsx; app/src/editor/cm/compositionGuard.ts
 TEST_IDS: TEST-UI-004-001
 STATEMENT: >>>
@@ -961,9 +961,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 0350c31a526959de6554b0a6c1ff960f
 UID: REQ-UI-005
-TITLE: REQ-UI-005
+TITLE: アクセシビリティ受入
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [UX contract](../design/UX-CONTRACT.sdoc)
+DESIGN_OWNER: [UX契約](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/components/; app/src/shells/
 VERIFICATION_IDENTIFIERS: tests/e2e/redesign-visual.acceptance.spec.ts
 STATEMENT: 適用可能なWCAG 2.2 A/AA、keyboard、reflow等の受入義務を満たす
@@ -976,8 +976,8 @@ RELATIONS:
 [OBLIGATION]
 MID: e888cfbfa2be257121c132812e3289e2
 UID: OBL-REQ-UI-005-O01
-TITLE: OBL-REQ-UI-005-O01
-DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)
+TITLE: REQ-UI-005の成立を検証ケースで確認
+DESIGN_REFERENCE: [UX契約](../design/UX-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/workspace/Workspace.tsx
 TEST_IDS: TEST-UI-005-001
 STATEMENT: >>>
@@ -992,9 +992,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 75284b8b389d3d311edce1c19e4029c6
 UID: REQ-UI-006
-TITLE: REQ-UI-006
+TITLE: 複雑な状態遷移の独立検証
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [XState contract](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[Screen Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
+DESIGN_OWNER: [XState契約](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[画面状態アトラス](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/application/persistence-save-machine.ts; app/src/persistence/PersistenceWorkspace.tsx; app/src/persistence/native-review-machine.ts; app/src/settings/owner-passkey-reauth-machine.ts; app/src/settings/owner-grant-revocation-machine.ts; app/src/console/backup-workflow.ts
 VERIFICATION_IDENTIFIERS: tests/e2e/core.acceptance.spec.ts; app/src/persistence/native-review-machine.test.ts; tests/e2e/native-review.acceptance.spec.ts; app/src/settings/owner-passkey-reauth-machine.test.ts; app/src/settings/owner-grant-revocation-machine.test.ts; app/src/console/backup-workflow.test.ts; tests/e2e/backup-console.acceptance.spec.ts
 STATEMENT: 原稿保存・復旧、ChangeSet、認証、バックアップの複雑な状態と失敗・競合・接続断を決定的な遷移と独立テストで検証し、未確認の副作用を成功表示にしない
@@ -1007,8 +1007,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 0c54e429ce48db0abde06145b4640017
 UID: OBL-REQ-UI-006-O01
-TITLE: OBL-REQ-UI-006-O01
-DESIGN_REFERENCE: [XState contract](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[Screen Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
+TITLE: 保存・復旧結果の照合
+DESIGN_REFERENCE: [XState契約](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[画面状態アトラス](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/application/persistence-save-machine.ts: createPersistenceSaveMachine; app/src/application/persistence-save-machine/actors.ts: createActors; app/src/application/persistence-save-machine/guards.ts: guards; app/src/application/persistence-save-machine/actions.ts: beginManualOperation; app/src/application/persistence-save-machine/predicates.ts: operationToStart; app/src/persistence/PersistenceWorkspace.tsx: PersistenceWorkspace
 TEST_IDS: TEST-UI-006-002
 STATEMENT: WRT-01/REC-01の保存・復旧で応答不明時に同じ保存操作を再照合し、確認済みreceiptを受け取るまでDB確定を表示しない。競合、接続断、再起動、別文書・別作者、ブラウザー保護失敗でも未確定原稿を保護する。
@@ -1031,8 +1031,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 005dd3deb0796799ee2165c4779cd238
 UID: OBL-REQ-UI-006-O02
-TITLE: OBL-REQ-UI-006-O02
-DESIGN_REFERENCE: [XState contract](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[Screen Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
+TITLE: ChangeSet承認と適用の分離
+DESIGN_REFERENCE: [XState契約](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[画面状態アトラス](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/persistence/native-review-machine.ts: createNativeReviewMachine
 TEST_IDS: TEST-UI-006-003; TEST-UI-006-004
 STATEMENT: REV-01/REV-02のChangeSet reviewで承認と適用を別操作にし、競合時は現行状態を取り直す。適用結果が不明なら元の操作を再照合し、確定済みの適用を重複させない。
@@ -1045,8 +1045,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 8d0f98b6e493ce99986244c669003b75
 UID: OBL-REQ-UI-006-O03
-TITLE: OBL-REQ-UI-006-O03
-DESIGN_REFERENCE: [XState contract](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[Screen Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
+TITLE: 再認証とOAuth撤回結果の照合
+DESIGN_REFERENCE: [XState契約](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[画面状態アトラス](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/settings/owner-passkey-reauth-machine.ts: createOwnerPasskeyReauthMachine; app/src/settings/owner-grant-revocation-machine.ts: createOwnerGrantRevocationMachine
 TEST_IDS: TEST-UI-006-005; TEST-UI-006-006
 STATEMENT: CON-10/CON-20の本人認証管理でWebAuthn中断を成功と扱わず、結果不明のOAuth同意撤回は対象grantをサーバーのidentityから再照合する。
@@ -1061,8 +1061,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 71c18268fd062de0776b8fbe66a766a8
 UID: OBL-REQ-UI-006-O04
-TITLE: OBL-REQ-UI-006-O04
-DESIGN_REFERENCE: [XState contract](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[Screen Atlas](../design/SCREEN-STATE-ATLAS.sdoc)
+TITLE: バックアップ操作結果の確定
+DESIGN_REFERENCE: [XState契約](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[画面状態アトラス](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/console/backup-workflow.ts: backupWorkflowMachine; app/src/console/backup-actions.ts: useBackupWorkflow
 TEST_IDS: TEST-UI-006-007; TEST-UI-006-008; TEST-UI-006-009
 STATEMENT: CON-30〜34のバックアップ状態管理で、受付・検証・実行結果を区別し、接続断後は同じrun IDを再照合する。確認済みreceiptを受け取るまで成功を表示しない。
@@ -1077,11 +1077,11 @@ RELATIONS:
 [REQUIREMENT]
 MID: a3a584fb55f4b2aa688acf1243deb5f3
 UID: REQ-EXT-001
-TITLE: REQ-EXT-001
+TITLE: Edge配信とCore認可の分離
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Deployment](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[System design](../architecture/SYSTEM-DESIGN.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; deploy/cloudflare/identity-probes.json; deploy/cloudflare/public-protocol-paths.json; OpenTofu/HCL (design target)
-VERIFICATION_IDENTIFIERS: scripts/verification/infrastructure/deployment-config.mjs; Provider適格性検証 (design target)
+DESIGN_OWNER: [配備](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[システム基本設計](../architecture/SYSTEM-DESIGN.sdoc)
+IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; deploy/cloudflare/identity-probes.json; deploy/cloudflare/public-protocol-paths.json
+VERIFICATION_IDENTIFIERS: scripts/verification/infrastructure/deployment-config.mjs
 STATEMENT: Edgeの静的UI配信とAPI/Tunnelのルーティングを分け、AccessをCore認可の代わりにしない
 RELATIONS:
 - TYPE: File
@@ -1096,9 +1096,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 38f8a579218352387edacbee564f0d62
 UID: OBL-REQ-EXT-001-O01
-TITLE: OBL-REQ-EXT-001-O01
-DESIGN_REFERENCE: [Deployment](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[System design](../architecture/SYSTEM-DESIGN.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json; OpenTofu/HCL (design target)
+TITLE: REQ-EXT-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [配備](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[システム基本設計](../architecture/SYSTEM-DESIGN.sdoc)
+IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json
 SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareRoute.origin:/api*; iacResource=cloudflareRoute.origin:/health*; iacResource=cloudflareRoute.origin:/mcp*; iacResource=cloudflareRoute.origin:/.well-known/*; iacResource=cloudflareAccess.probe:/api/version; iacResource=cloudflareAccess.probe:/desktop/update-identity.json; iacResource=cloudflareAccess.protocol:/mcp; iacResource=cloudflareAccess.protocol:/.well-known/oauth-protected-resource/api; iacResource=cloudflareAccess.protocol:/.well-known/oauth-authorization-server/api/auth; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/authorize; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/token; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/introspect; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/revoke; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent-context; iacResource=cloudflareAccess.protocol:/api/auth/codexia/auth-methods; iacResource=cloudflareAccess.protocol:/api/auth/get-session; iacResource=cloudflareAccess.protocol:/api/auth/passkey/generate-authenticate-options; iacResource=cloudflareAccess.protocol:/api/auth/passkey/verify-authentication; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/social; iacResource=cloudflareAccess.protocol:/api/auth/callback/workspace-oidc; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/sso; iacResource=cloudflareAccess.protocol:/api/auth/sso/callback/codexia-owner-oidc; iacResource=cloudflareAccess.protocol:/oauth/login; iacResource=cloudflareAccess.protocol:/oauth/consent; iacResource=cloudflareAccess.protocol:/oauth/assets/*
 TEST_IDS: TEST-EXT-001-001
 STATEMENT: >>>
@@ -1115,9 +1115,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: e752ee48cf448d04c76e06aaad7394f5
 UID: REQ-EXT-002
-TITLE: REQ-EXT-002
+TITLE: 外部認証と公開閲覧者の境界
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[External interfaces](../architecture/EXTERNAL-INTERFACES.sdoc)、[スタンドアロンMCPのOAuth契約](../architecture/MCP-OAUTH.sdoc)
+DESIGN_OWNER: [経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[外部インターフェース](../architecture/EXTERNAL-INTERFACES.sdoc)、[スタンドアロンMCPのOAuth契約](../architecture/MCP-OAUTH.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/contracts/src/oauth-metadata.ts; packages/api/src/better-auth.ts; packages/api/src/better-auth/oauth-provider.ts; packages/api/src/better-auth/client-registry.ts; modules/mcp/src/http.ts
 VERIFICATION_IDENTIFIERS: packages/contracts/src/oauth-metadata.test.ts
 STATEMENT: OAuth/OIDC、MCP、公開readerの外部境界はscope/audience/公開範囲を個別に検証する
@@ -1144,8 +1144,8 @@ RELATIONS:
 [OBLIGATION]
 MID: be2e78e6b8d67707146f62d4b4029872
 UID: OBL-REQ-EXT-002-O01
-TITLE: OBL-REQ-EXT-002-O01
-DESIGN_REFERENCE: [Route authorization](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[External interfaces](../architecture/EXTERNAL-INTERFACES.sdoc)、[スタンドアロンMCPのOAuth契約](../architecture/MCP-OAUTH.sdoc)
+TITLE: REQ-EXT-002の成立を検証ケースで確認
+DESIGN_REFERENCE: [経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)、[外部インターフェース](../architecture/EXTERNAL-INTERFACES.sdoc)、[スタンドアロンMCPのOAuth契約](../architecture/MCP-OAUTH.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/contracts/src/oauth-metadata.ts; packages/api/src/better-auth.ts; packages/api/src/better-auth/oauth-provider.ts; packages/api/src/better-auth/client-registry.ts; modules/mcp/src/http.ts
 TEST_IDS: TEST-EXT-002-001
 STATEMENT: >>>
@@ -1168,9 +1168,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 5f8a8fd04ffea1957b4289dd57c5e2a2
 UID: REQ-OPS-001
-TITLE: REQ-OPS-001
+TITLE: 初回セットアップと所有者登録の段階化
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Initial deployment](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
+DESIGN_OWNER: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; auth-runtime.yml
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う。R4〜R6は専用VMローカルのみ。
 RELATIONS:
@@ -1182,8 +1182,8 @@ RELATIONS:
 [OBLIGATION]
 MID: b1a5dc144cb722c750aeea9c4cb2f85f
 UID: OBL-REQ-OPS-001-O01
-TITLE: OBL-REQ-OPS-001-O01
-DESIGN_REFERENCE: [Initial deployment](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
+TITLE: REQ-OPS-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml
 SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inspect.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/preflight-observe.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/verify-base-db-container.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
 TEST_IDS: TEST-OPS-001-001
@@ -1225,7 +1225,7 @@ RELATIONS:
 [OBLIGATION]
 MID: cb27b407c7973bbd49d24c26765176d7
 UID: OBL-REQ-OPS-001-O02
-TITLE: OBL-REQ-OPS-001-O02
+TITLE: ローカルR4〜R6による初回配備
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
 STATEMENT: 独立SSHのVMローカルR4〜R6はGitHub App・Actions・Environment・管理Tunnel SSHを必須にせず、認定済み不変Full成果物と配備先identityを検証し、初回Frontend配備・Passkey登録・Backend activationを順に実行する。
 RELATIONS:
@@ -1237,7 +1237,7 @@ RELATIONS:
 [OBLIGATION]
 MID: 1dd15d998eb7f1350b3d4d54672ba648
 UID: OBL-REQ-OPS-001-O03
-TITLE: OBL-REQ-OPS-001-O03
+TITLE: Cloudflareトークンの短寿命化
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
 STATEMENT: 公式cf Device Flowから最小権限・短寿命Account API Tokenを事前取得してOpenTofuに渡し、利用後に失効する。資格値をログやGitへ出さない。
 RELATIONS:
@@ -1249,7 +1249,7 @@ RELATIONS:
 [OBLIGATION]
 MID: c8e6b0c97ba2d35ede30f0fbc6982622
 UID: OBL-REQ-OPS-001-O04
-TITLE: OBL-REQ-OPS-001-O04
+TITLE: OpenTofuの状態バックエンドの分離
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
 STATEMENT: OpenTofuのpg Backendを同一PostgreSQLクラスタの専用DB/Role/Schema、Unix SocketのSCRAM、公式State/Plan暗号化、DB外の保護鍵で構成し、製品roleとの相互アクセスを拒否する。
 RELATIONS:
@@ -1261,7 +1261,7 @@ RELATIONS:
 [OBLIGATION]
 MID: 2c1d988af5c2ca068a8d45441c492323
 UID: OBL-REQ-OPS-001-O05
-TITLE: OBL-REQ-OPS-001-O05
+TITLE: 状態・鍵喪失時の安全な復旧
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
 STATEMENT: State・鍵喪失時はCloudflare実資源の同一性確認・import・planで回復し、秘密値の再配置が必要なService Tokenのみ承認付きrotation/再発行・疎通後の旧資格失効を行う。専用外部State backupや互換経路を設けない。
 RELATIONS:
@@ -1273,7 +1273,7 @@ RELATIONS:
 [OBLIGATION]
 MID: e04db70924719cd594c7481b87e0f179
 UID: OBL-REQ-OPS-001-O06
-TITLE: OBL-REQ-OPS-001-O06
+TITLE: Actions用資格情報の登録
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
 STATEMENT: Actions復旧時はOpenTofu管理の用途別Service Tokenの秘密値を対応するGitHub Environment Secretsへ直接登録し、読戻しや第三保管先を要求しない。初回ローカル配備の必須条件にしない。
 RELATIONS:
@@ -1285,9 +1285,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: ce4f2bf883e22452b4a76a7a5d58e84a
 UID: REQ-OPS-002
-TITLE: REQ-OPS-002
+TITLE: 更新と失敗時の停止・復旧
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Update flow](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
+DESIGN_OWNER: [更新フロー](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; scripts/shared/api-epoch.mjs; .github/workflows/backend-release.yml
 VERIFICATION_IDENTIFIERS: scripts/deployment/lifecycle/fixture.mjs
 STATEMENT: 更新はexact-source検証、互換性、snapshot保全、失敗時停止/rollback規則を守る。R8はVMローカル優先、将来Actionsも同じ配備処理を起動する。
@@ -1306,8 +1306,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 56539a1c84fb09cfed6287762023ff6c
 UID: OBL-REQ-OPS-002-O01
-TITLE: OBL-REQ-OPS-002-O01
-DESIGN_REFERENCE: [Update flow](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
+TITLE: REQ-OPS-002の成立を検証ケースで確認
+DESIGN_REFERENCE: [更新フロー](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; .github/workflows/backend-release.yml; scripts/deployment/lifecycle/fixture.mjs
 SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareAccess.protocol:/mcp; ansibleSource=deploy/ansible/deploy-lifecycle-fixture.yml; ansibleSource=deploy/ansible/deploy-prepare.yml; ansibleSource=deploy/ansible/deploy-transaction.yml; ansibleSource=deploy/ansible/deploy.yml; ansibleSource=deploy/ansible/verify-deploy-base-runtime.yml
 TEST_IDS: TEST-OPS-002-001
@@ -1337,9 +1337,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: e4124266c15f499a077b6ff54563008b
 UID: REQ-OPS-003
-TITLE: REQ-OPS-003
+TITLE: バックアップと隔離復元
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Backup](../deployment/BACKUP.sdoc)
+DESIGN_OWNER: [バックアップ](../deployment/BACKUP.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `deploy/backup/s3_transfer.py`, `deploy/ansible/restore-drill.yml
 STATEMENT: >>>
 バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
@@ -1356,8 +1356,8 @@ RELATIONS:
 [OBLIGATION]
 MID: c2b97bf1e5ffaeba8abf5c29e5729378
 UID: OBL-REQ-OPS-003-O01
-TITLE: OBL-REQ-OPS-003-O01
-DESIGN_REFERENCE: [Backup](../deployment/BACKUP.sdoc)
+TITLE: REQ-OPS-003の成立を検証ケースで確認
+DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/ansible/restore-drill.yml
 SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/restore-drill.yml
 TEST_IDS: TEST-OPS-003-001
@@ -1371,8 +1371,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 3b0d4955a5e6732c8786dc25527f603a
 UID: OBL-REQ-OPS-003-O02
-TITLE: OBL-REQ-OPS-003-O02
-DESIGN_REFERENCE: [Backup](../deployment/BACKUP.sdoc)、[Backup console contract](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
+TITLE: REQ-OPS-003の成立を検証ケースで確認
+DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)、[バックアップコンソール契約](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: S3BackupTransfer.upload_artifact`, `S3BackupTransfer.download_artifact`, `restore-drill.yml
 STATEMENT: S3互換ストレージへのage暗号化済みバックアップの転送、検証、取得、および隔離復元をサポートする。
 RELATIONS:
@@ -1386,9 +1386,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 4c77b2e2f9b1aa8aef0dd51ae3d35222
 UID: REQ-OPS-004
-TITLE: REQ-OPS-004
+TITLE: バックアップ先の所有者管理
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Backup console](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[Admin flow](../design/ADMIN-SCREEN-FLOW.sdoc)
+DESIGN_OWNER: [バックアップコンソール](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[管理フロー](../design/ADMIN-SCREEN-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor (BKC-001〜007)
 VERIFICATION_IDENTIFIERS: packages/api/test/backup-console.integration.test.ts
 STATEMENT: ownerは管理コンソールからS3互換バックアップ先のdraft/検証/有効化/停止を操作できる。資格情報write-only、revisionとfresh再認証、operator保護のlocal staging/age鍵の非変更を保証する
@@ -1403,8 +1403,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 7697c8d75f77faffd9e000e9b2db06b2
 UID: OBL-REQ-OPS-004-O01
-TITLE: OBL-REQ-OPS-004-O01
-DESIGN_REFERENCE: [Backup console](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[Admin flow](../design/ADMIN-SCREEN-FLOW.sdoc)
+TITLE: REQ-OPS-004の成立を検証ケースで確認
+DESIGN_REFERENCE: [バックアップコンソール](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[管理フロー](../design/ADMIN-SCREEN-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor (BKC-001〜007)
 SURFACE_IDENTIFIERS: routeId=GET /api/console/backups/status; routeId=GET /api/console/backups/config; routeId=PUT /api/console/backups/config/draft; routeId=POST /api/console/backups/config/probes; routeId=GET /api/console/backups/config/probes/{probeId}; routeId=POST /api/console/backups/config/activate; routeId=POST /api/console/backups/config/disable
 TEST_IDS: TEST-OPS-004-001
@@ -1424,9 +1424,9 @@ RELATIONS:
 [TEST]
 MID: ce4e13acc7debed5ae86d232431558d1
 UID: TEST-OPS-004-001
-TITLE: TEST-OPS-004-001
+TITLE: 所有者セッションとバックアップ設定の受付検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Verifies owner-session admission, credential isolation, revision handling, and executor-verified backup configuration in a disposable PostgreSQL database.
+STATEMENT: 使い捨てのPostgreSQLデータベースで、ownerセッションの受付、資格情報の分離、Revisionの取扱い、executorが確認したバックアップ設定を検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-004
@@ -1434,9 +1434,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 8aff323e8c18bb058160c82a27869785
 UID: REQ-OPS-005
-TITLE: REQ-OPS-005
+TITLE: 手動バックアップとWeb操作の境界
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Backup console](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[Backup](../deployment/BACKUP.sdoc)
+DESIGN_OWNER: [バックアップコンソール](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[バックアップ](../deployment/BACKUP.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor; deploy/backup/backup.sh (BKC-008〜010)
 VERIFICATION_IDENTIFIERS: packages/api/test/backup-console.integration.test.ts
 STATEMENT: ownerが手動保全を要求してrun/暗号文/独立復旧証拠を区別して確認でき、実副作用は既存host lock/backup.shと保護されたexecutorだけが実施。本番復元・遠隔削除をWebから禁止する
@@ -1451,8 +1451,8 @@ RELATIONS:
 [OBLIGATION]
 MID: fe1292405731f817303d8340e74e674e
 UID: OBL-REQ-OPS-005-O01
-TITLE: OBL-REQ-OPS-005-O01
-DESIGN_REFERENCE: [Backup console](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[Backup](../deployment/BACKUP.sdoc)
+TITLE: REQ-OPS-005の成立を検証ケースで確認
+DESIGN_REFERENCE: [バックアップコンソール](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[バックアップ](../deployment/BACKUP.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor; deploy/backup/backup.sh (BKC-008〜010)
 SURFACE_IDENTIFIERS: routeId=POST /api/console/backups/runs; routeId=GET /api/console/backups/runs; routeId=GET /api/console/backups/runs/{runId}; routeId=GET /api/console/backups/recovery
 TEST_IDS: TEST-OPS-005-001
@@ -1474,9 +1474,9 @@ RELATIONS:
 [TEST]
 MID: d975a41570fbb2454417adb7f9672f11
 UID: TEST-OPS-005-001
-TITLE: TEST-OPS-005-001
+TITLE: 手動バックアップ実行の状態と復旧証拠
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Verifies manual run admission, persisted run state and recovery evidence boundaries in a disposable PostgreSQL database.
+STATEMENT: 使い捨てのPostgreSQLデータベースで、手動runの受付、run状態の永続化、復旧証拠の境界を検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-005
@@ -1484,9 +1484,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 9bfc3694283aff3d376a2a615a38f4bd
 UID: REQ-QUAL-001
-TITLE: REQ-QUAL-001
+TITLE: 独立したテスト層の証明
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Test architecture](../verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)
+DESIGN_OWNER: [テストアーキテクチャ](../verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)
 IMPLEMENTATION_IDENTIFIERS: tests/e2e/; tests/integration/; packages/配下test
 STATEMENT: テストは契約の正常/異常/境界と実DB/API/UI/hostを分け、モックでは境界統合を証明しない
 RELATIONS:
@@ -1496,8 +1496,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 62309ca44d6dfc7d3809c3b7c170bd84
 UID: OBL-REQ-QUAL-001-O01
-TITLE: OBL-REQ-QUAL-001-O01
-DESIGN_REFERENCE: [Test architecture](../verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)
+TITLE: REQ-QUAL-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [テストアーキテクチャ](../verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)
 IMPLEMENTATION_IDENTIFIERS: scripts/ci/impact/contract.mjs; .github/workflows/verify.yml
 TEST_IDS: TEST-QUAL-001-001
 STATEMENT: >>>
@@ -1514,7 +1514,7 @@ RELATIONS:
 [REQUIREMENT]
 MID: 430a641c09fcc6c2f116d72d7d1db617
 UID: REQ-QUAL-002
-TITLE: REQ-QUAL-002
+TITLE: CIによる対象ソースと一致する認定
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: .github/workflows/verify.yml; scripts/ci/impact/plan.mjs
@@ -1530,7 +1530,7 @@ RELATIONS:
 [OBLIGATION]
 MID: 0cfaf3b35ae9ac319c02611733dc2fc8
 UID: OBL-REQ-QUAL-002-O01
-TITLE: OBL-REQ-QUAL-002-O01
+TITLE: REQ-QUAL-002の成立を検証ケースで確認
 DESIGN_REFERENCE: [CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: .github/workflows/verify.yml; scripts/ci/impact/plan.mjs
 SURFACE_IDENTIFIERS: ciWorkflow=.github/workflows/verify.yml
@@ -1549,9 +1549,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: b33da6513a3ef2c6dc165912550fccab
 UID: REQ-QUAL-003
-TITLE: REQ-QUAL-003
+TITLE: 入力・保存・復旧の性能評価
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [UX contract](../design/UX-CONTRACT.sdoc)、[Performance](../performance/PERFORMANCE-MEASUREMENT.sdoc)
+DESIGN_OWNER: [UX契約](../design/UX-CONTRACT.sdoc)、[性能](../performance/PERFORMANCE-MEASUREMENT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: scripts/performance/
 STATEMENT: INP p75、CLS p75の品質目安に加え、原稿入力・保存・復旧の別々の実測で評価する
 RELATIONS:
@@ -1563,9 +1563,8 @@ RELATIONS:
 [OBLIGATION]
 MID: e872dec9510925c3657296aea82ce557
 UID: OBL-REQ-QUAL-003-O01
-TITLE: OBL-REQ-QUAL-003-O01
-DESIGN_REFERENCE: [UX contract](../design/UX-CONTRACT.sdoc)、[Performance](../performance/PERFORMANCE-MEASUREMENT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: UNMAPPED (candidate source file not identified)
+TITLE: REQ-QUAL-003の成立を検証ケースで確認
+DESIGN_REFERENCE: [UX契約](../design/UX-CONTRACT.sdoc)、[性能](../performance/PERFORMANCE-MEASUREMENT.sdoc)
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-QUAL-003, 親要求] の成立を確認する。
 <<<
@@ -1576,9 +1575,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: 5178ac05b8be2783fc02a6a8f24dc3cf
 UID: REQ-TRACE-001
-TITLE: REQ-TRACE-001
+TITLE: 要求義務から検証証拠への追跡
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Requirements governance](REQUIREMENTS-GOVERNANCE.sdoc)、[Traceability register](../verification/TRACEABILITY-REGISTER.sdoc)
+DESIGN_OWNER: [要求管理](REQUIREMENTS-GOVERNANCE.sdoc)、[トレーサビリティ登録簿](../verification/TRACEABILITY-REGISTER.sdoc)
 IMPLEMENTATION_IDENTIFIERS: この台帳とAPI・DB・外部IFの初期契約
 VERIFICATION_IDENTIFIERS: scripts/strictdoc/verify.test.mjs; scripts/audit/specifications.test.mjs; scripts/ci/evidence/trace-receipt.test.mjs
 STATEMENT: すべての採用済み要求のobligationを正本→実装→検証→証拠まで双方向に追跡する
@@ -1591,8 +1590,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 8f9ebbb8fb98f1bec1d72619b3835d64
 UID: OBL-REQ-TRACE-001-O01
-TITLE: OBL-REQ-TRACE-001-O01
-DESIGN_REFERENCE: [Requirements governance](REQUIREMENTS-GOVERNANCE.sdoc)、[Traceability register](../verification/TRACEABILITY-REGISTER.sdoc)
+TITLE: REQ-TRACE-001の成立を検証ケースで確認
+DESIGN_REFERENCE: [要求管理](REQUIREMENTS-GOVERNANCE.sdoc)、[トレーサビリティ登録簿](../verification/TRACEABILITY-REGISTER.sdoc)
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/verify.mjs
 TEST_IDS: TEST-TRC-01-001
 STATEMENT: 各採用REQ-IDがStrictDoc requirement nodeとして一度だけ定義され、IDの欠落・重複を検査できる
@@ -1607,11 +1606,11 @@ RELATIONS:
 [OBLIGATION]
 MID: 0966fc7db2c488c5abd936cd7db8556f
 UID: OBL-REQ-TRACE-001-O02
-TITLE: OBL-REQ-TRACE-001-O02
+TITLE: StrictDoc HTML/JSON生成の再現性
 DESIGN_REFERENCE: docs/requirements/STRICTDOC-TRACEABILITY.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/verify.mjs: compareExports
 TEST_IDS: TEST-TRC-02-001; TEST-TRC-02-002
-STATEMENT: StrictDoc Markdown parsing and same-input HTML/JSON export are repeatable within the recorded version and observed normalization rules.
+STATEMENT: 記録されたバージョンと観測済みの正規化規則のもとで、StrictDoc Markdownの解析と、同一入力からのHTML/JSON出力を再現できることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1621,11 +1620,11 @@ RELATIONS:
 [OBLIGATION]
 MID: 1e736c2a4c3d45d1ba659c1f0c85cfe6
 UID: OBL-REQ-TRACE-001-O03
-TITLE: OBL-REQ-TRACE-001-O03
+TITLE: 要求のソース関係を検証
 DESIGN_REFERENCE: docs/requirements/STRICTDOC-TRACEABILITY.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/verify.mjs
 TEST_IDS: TEST-TRC-03-001
-STATEMENT: A requirement-to-source relation must resolve to a repository file. The verifier rejects authored line ranges and derives test locations from native test registrations.
+STATEMENT: 要求からソースへのrelationはリポジトリ内のファイルを指さなければならない。検証器は手入力の行範囲を拒否し、テスト位置はネイティブなテスト登録から導出する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1635,11 +1634,11 @@ RELATIONS:
 [OBLIGATION]
 MID: 6a8582691c1bc79a39f22ad3e99ee2b0
 UID: OBL-REQ-TRACE-001-O04
-TITLE: OBL-REQ-TRACE-001-O04
+TITLE: 実装面の逆引き一覧
 DESIGN_REFERENCE: docs/requirements/STRICTDOC-TRACEABILITY.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/verify.mjs: verifySourceInventory; scripts/strictdoc/reverse-trace.mjs: discoverReverseSurfaces
 TEST_IDS: TEST-TRC-04-001; TEST-TRC-04-002, TEST-TRC-04-003
-STATEMENT: Reverse inventory keeps discovered HTTP routes, MCP tools, database objects, Desktop UI controls, Native iOS views, and IaC resources or Ansible sources visible when classification or requirement mapping is missing.
+STATEMENT: 逆引き一覧では、分類または要求との対応付けが欠けているHTTP route、MCP tool、DB object、Desktop UI control、Native iOS view、IaC resource、Ansible sourceも確認できる状態に保つ。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1651,11 +1650,11 @@ RELATIONS:
 [OBLIGATION]
 MID: f108acf33cf12b70e9072e7828390202
 UID: OBL-REQ-TRACE-001-O05
-TITLE: OBL-REQ-TRACE-001-O05
+TITLE: 対象ソースと一致する実行参照の保持
 DESIGN_REFERENCE: docs/requirements/STRICTDOC-TRACEABILITY.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/verify.mjs: resolveRunIdentity
 TEST_IDS: TEST-TRC-05-001; TEST-TRC-05-002; TEST-TRC-05-003, TEST-TRC-05-004
-STATEMENT: Execution references retain exact repository, source SHA, run, attempt, job, task, and observed case result; local execution remains NOT_RUN.
+STATEMENT: 実行参照にはrepository、source SHA、run、attempt、job、task、観測したcase resultを正確に保持し、ローカル実行は`NOT_RUN`のまま記録する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1665,11 +1664,11 @@ RELATIONS:
 [OBLIGATION]
 MID: b08ae2a844fd70c84798b3e5c2606a83
 UID: OBL-REQ-TRACE-001-O06
-TITLE: OBL-REQ-TRACE-001-O06
+TITLE: 識別子・関係異常の拒否
 DESIGN_REFERENCE: docs/requirements/STRICTDOC-TRACEABILITY.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/verify.test.mjs
 TEST_IDS: TEST-TRC-01-001; TEST-TRC-03-001; TEST-TRC-04-001; TEST-TRC-04-002, TEST-TRC-04-003, TEST-TRC-05-004, TEST-TRC-06-001, TEST-TRC-06-002
-STATEMENT: Fault injection rejects duplicate requirement IDs, missing source files or authored line ranges, and unclassified reverse inventory entries.
+STATEMENT: fault injectionにより、重複した要求ID、存在しないsource file、手入力の行範囲、分類されていない逆引き項目を拒否する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1679,11 +1678,11 @@ RELATIONS:
 [OBLIGATION]
 MID: a0b534c63b2f6a4249115f574cb2bcac
 UID: OBL-REQ-TRACE-001-O07
-TITLE: OBL-REQ-TRACE-001-O07
+TITLE: 要求UIDのブラウザー表示
 DESIGN_REFERENCE: docs/requirements/STRICTDOC-TRACEABILITY.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/verify.browser.mjs
 TEST_IDS: TEST-TRC-07-001
-STATEMENT: The staged static StrictDoc page renders every requirement UID in the browser check.
+STATEMENT: ステージングした静的StrictDocページで、ブラウザー検証がすべての要求UIDを表示することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1693,8 +1692,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 5bfdcec3e2f8dbfabaf2f48f81f6b297
 UID: OBL-REQ-TRACE-001-O08
-TITLE: OBL-REQ-TRACE-001-O08
-DESIGN_REFERENCE: [StrictDoc traceability](STRICTDOC-TRACEABILITY.sdoc)
+TITLE: 要求から実装・テストへ辿る公開ページ
+DESIGN_REFERENCE: [StrictDoc要求追跡設計](STRICTDOC-TRACEABILITY.sdoc)
 IMPLEMENTATION_IDENTIFIERS: scripts/audit/specifications.mjs; scripts/audit/traceability-ui.js; scripts/audit/traceability.css; scripts/pages-ui/navigation.mjs
 SURFACE_IDENTIFIERS: ciWorkflow=.github/workflows/repository-audit.yml
 TEST_IDS: TEST-TRC-08-001
@@ -1718,8 +1717,8 @@ RELATIONS:
 [OBLIGATION]
 MID: cfcbe4617d5a8e5ba96f52635d2e21d6
 UID: OBL-REQ-TRACE-001-O09
-TITLE: OBL-REQ-TRACE-001-O09
-DESIGN_REFERENCE: [StrictDoc traceability](STRICTDOC-TRACEABILITY.sdoc)、[Tooling acceptance](../verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc)
+TITLE: 公開物とソース SHAの照合
+DESIGN_REFERENCE: [StrictDoc要求追跡設計](STRICTDOC-TRACEABILITY.sdoc)、[ツールチェーン受入](../verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: .github/workflows/repository-audit.yml; scripts/verification/artifacts/pages-live-requirements.mjs; scripts/audit/traceability-ui.js
 SURFACE_IDENTIFIERS: ciWorkflow=.github/workflows/repository-audit.yml
 TEST_IDS: TEST-TRC-07-002
@@ -1737,12 +1736,12 @@ RELATIONS:
 [OBLIGATION]
 MID: ad50ca5561638f31c50b903a29477981
 UID: OBL-REQ-API-002-O02
-TITLE: OBL-REQ-API-002-O02
+TITLE: 保存操作識別情報とDB 受付記録
 DESIGN_REFERENCE: docs/architecture/API-CONTRACT.sdoc; docs/design/INTERACTION-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: API-PERSIST-007
 SURFACE_IDENTIFIERS: httpOperation=PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}
 TEST_IDS: TEST-API-002-001
-STATEMENT: The document save operation binds author request identity, base revision precondition, idempotency identity and database receipt; conflict or uncertain response is not represented as success.
+STATEMENT: 文書保存処理が作者リクエストID、base revisionの前提条件、冪等性ID、DB receiptを束縛し、競合や応答不明を成功として扱わないことを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-002
@@ -1752,12 +1751,12 @@ RELATIONS:
 [OBLIGATION]
 MID: 0d4dc9d2f913e49708a6689e1490df6e
 UID: OBL-REQ-DATA-002-O02
-TITLE: OBL-REQ-DATA-002-O02
+TITLE: リビジョンの変更・削除拒否
 DESIGN_REFERENCE: docs/architecture/DATA-MODEL.sdoc
 IMPLEMENTATION_IDENTIFIERS: document_revision_immutable
 SURFACE_IDENTIFIERS: objectId=document_revision_immutable
 TEST_IDS: TEST-DATA-002-001
-STATEMENT: A persisted document revision rejects mutation and deletion.
+STATEMENT: PostgreSQLに保存済みの文書Revisionへの更新要求が拒否されることを検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-002
@@ -1767,12 +1766,12 @@ RELATIONS:
 [OBLIGATION]
 MID: 4a8f75df53d052043d83da6905248eae
 UID: OBL-REQ-DATA-002-O03
-TITLE: OBL-REQ-DATA-002-O03
+TITLE: 保存・復元時の新規リビジョン
 DESIGN_REFERENCE: docs/architecture/DATA-MODEL.sdoc; docs/architecture/API-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: edit_operation; API-PERSIST-007
 SURFACE_IDENTIFIERS: objectId=edit_operation; httpOperation=PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}
 TEST_IDS: TEST-DATA-002-002
-STATEMENT: A save or restore creates a new immutable revision and a database receipt for the author operation.
+STATEMENT: 保存または復元により、新しい不変Revisionと作者操作のDB receiptが作成されることを検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-002
@@ -1784,12 +1783,12 @@ RELATIONS:
 [OBLIGATION]
 MID: 2e4c67561042509e3d3d139bd9421578
 UID: OBL-REQ-UI-002-O02
-TITLE: OBL-REQ-UI-002-O02
+TITLE: 下書きの永続ジャーナル記録
 DESIGN_REFERENCE: docs/design/INTERACTION-CONTRACT.sdoc; docs/design/SCREEN-CONTROL-CATALOG.sdoc
 IMPLEMENTATION_IDENTIFIERS: WRT-01.A; REC-01.A; REC-01.B
 SURFACE_IDENTIFIERS: controlId=WRT-01.A; controlId=REC-01.A; controlId=REC-01.B
 TEST_IDS: TEST-UI-002-001
-STATEMENT: A recovery draft is durably journaled before remote write, and an unknown response can be reconciled with the same operation identity.
+STATEMENT: 復旧用下書きがサーバーへの書き込み前に永続journalへ記録され、応答不明時は同じ操作IDで照合できることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-002
@@ -1801,9 +1800,9 @@ RELATIONS:
 [TEST]
 MID: e3482a445ad89e23de0934b7060fb831
 UID: TEST-TRC-01-001
-TITLE: TEST-TRC-01-001
+TITLE: REQ UID・MIDの一意性検証
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Reject a duplicate REQ UID and a non-deterministic MID before any trace result can be accepted.
+STATEMENT: 追跡結果を受理する前に、重複したREQ UIDと決定性のないMIDを拒否する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1811,9 +1810,9 @@ RELATIONS:
 [TEST]
 MID: 142f8d11bd7808018d86a61ae7ad234b
 UID: TEST-TRC-02-001
-TITLE: TEST-TRC-02-001
+TITLE: StrictDoc出力の再現性検証
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Normalize the observed search index timestamp and volatile shell MID while preserving requirement MIDs and ordinary source text.
+STATEMENT: 観測された検索インデックスのtimestampと変動するshell MIDだけを正規化し、要求MIDと通常のソース本文は保持する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1821,9 +1820,9 @@ RELATIONS:
 [TEST]
 MID: 0b50405ac994547b312f8858a5c6373c
 UID: TEST-TRC-03-001
-TITLE: TEST-TRC-03-001
+TITLE: ソース関係の参照先を検証
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Reject missing source files and authored line ranges.
+STATEMENT: 存在しないsource fileと手入力の行範囲を拒否する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1831,9 +1830,9 @@ RELATIONS:
 [TEST]
 MID: f0fa01e090c0dd89617942f1bf473c0d
 UID: TEST-TRC-04-001
-TITLE: TEST-TRC-04-001
+TITLE: 未分類の実装面を一覧に残す
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Keep discovered HTTP routes, MCP tools, database objects, Desktop UI controls, Native iOS views, Cloudflare edge contracts, and Ansible sources visible as unclassified until each has a reasoned requirement or non-requirement classification.
+STATEMENT: HTTP route、MCP tool、DB object、Desktop UI control、Native iOS view、Cloudflare edge contract、Ansible sourceを発見した状態のまま一覧に保つ。根拠のある要求対象または対象外の分類が付くまでは未分類として示す。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1841,9 +1840,9 @@ RELATIONS:
 [TEST]
 MID: 08934503ff235c4aeddbf3cfbefc600f
 UID: TEST-TRC-04-002
-TITLE: TEST-TRC-04-002
+TITLE: ソースからの逆引き一覧生成
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Derive bounded inventory entries from current source files so an unclassified SQL table or route fixture cannot be hidden by an unchanged cached discovered list.
+STATEMENT: 現在のsource fileから範囲を限定した一覧項目を導出し、SQL tableやroute fixtureが未分類のまま、変化していないキャッシュ済み一覧に隠れることを防ぐ。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1851,9 +1850,9 @@ RELATIONS:
 [TEST]
 MID: 140994365cbcd7dbb64e9fb7c5684b96
 UID: TEST-TRC-05-001
-TITLE: TEST-TRC-05-001
+TITLE: 実行参照に含まれる識別情報の厳密な検証
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Require the repository, SHA, run ID, attempt, job, and task before recording a GitHub Actions run reference.
+STATEMENT: GitHub Actionsのrun参照を記録する前に、repository、SHA、run ID、attempt、job、taskが揃っていることを要求する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1861,9 +1860,9 @@ RELATIONS:
 [TEST]
 MID: 8f0c942ae1d8c4ada43721d71cc2c230
 UID: TEST-TRC-05-002
-TITLE: TEST-TRC-05-002
+TITLE: ローカル検証をNOT_RUNとして記録
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Record local verification as NOT_RUN with no synthesized workflow URL.
+STATEMENT: workflow URLを作り出さず、ローカル検証は`NOT_RUN`として記録する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1871,9 +1870,9 @@ RELATIONS:
 [TEST]
 MID: 579c4dfa47305f4a4ba796d297302a2d
 UID: TEST-TRC-05-003
-TITLE: TEST-TRC-05-003
+TITLE: テスト登録と親要求・ソースの照合
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Reject test IDs with an absent parent requirement, missing case name, or source-file text that does not contain the declared case name.
+STATEMENT: 親要求がない、case nameがない、source fileの本文に宣言されたcase nameがないTEST-IDを拒否する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1881,9 +1880,9 @@ RELATIONS:
 [TEST]
 MID: 3771602c3129d2aeeb52306a21e8013b
 UID: TEST-TRC-07-001
-TITLE: TEST-TRC-07-001
+TITLE: 生成ページでの要求UID表示
 EXECUTION_SCOPE: TRACE_BROWSER
-STATEMENT: Use Playwright to open the generated static page and verify that every UID in the generated JSON is visible in the browser.
+STATEMENT: Playwrightで生成済みの静的ページを開き、生成JSONにあるすべてのUIDがブラウザー上で見えることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1891,9 +1890,9 @@ RELATIONS:
 [TEST]
 MID: 7554b5f2d31df6dadb5d2307590bf5a5
 UID: TEST-TRC-08-001
-TITLE: TEST-TRC-08-001
+TITLE: 公開要求ビューの整合性
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Verify the public Requirements projection preserves explicit obligation links, candidate-only classifications, declared test sources, source SHA links, and existing conformance states.
+STATEMENT: 公開Requirements投影で、明示されたobligation link、候補のみの分類、宣言されたtest source、source SHAへのlink、既存の適合状態が保持されることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1901,9 +1900,9 @@ RELATIONS:
 [TEST]
 MID: e1f17904a09691d2dd5d777e2639577e
 UID: TEST-TRC-02-002
-TITLE: TEST-TRC-02-002
+TITLE: 検索インデックスの決定的な正規化
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Canonicalize StrictDoc search-index keys and unordered set membership while preserving all other generated JavaScript text.
+STATEMENT: ほかの生成JavaScript本文を保持したまま、StrictDoc検索インデックスのkeyと順序を持たないset要素だけを正規化する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1911,9 +1910,9 @@ RELATIONS:
 [TEST]
 MID: 553a90f344c0743e6be1b613946071da
 UID: TEST-MCPV-001-001
-TITLE: TEST-MCPV-001-001
+TITLE: Native Knowledgeスキーマの不正入力拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Verify the registered native Knowledge schemas reject invalid UUIDs and out-of-contract operations. This is a runtime-schema test candidate; it does not establish full SDK protocol conformance or a hosted exact-source result.
+STATEMENT: 登録済みのネイティブKnowledge schemaが、不正なUUIDと契約外の操作を拒否することを確認する。このケースはruntime schemaの検証候補であり、SDK protocolへの完全準拠やホスト環境でのexact-source結果を証明するものではない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -1921,9 +1920,9 @@ RELATIONS:
 [TEST]
 MID: b304ab460592f7f49cbda0cd9d4c39ac
 UID: TEST-MCP-CORE-001-001
-TITLE: TEST-MCP-CORE-001-001
+TITLE: 外部アシスタント受付と提供元非呼出し
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Verify the configured external Assistant admission boundary and that MCP dispatch does not call the configured model provider. This is an REQ-MCP-002 scenario, not the MCP SDK protocol conformance CLI run required by MCPV-002.
+STATEMENT: 設定済みの外部Assistant受付境界と、MCP dispatchが設定済みmodel providerを呼び出さないことを確認する。これはREQ-MCP-002のシナリオであり、MCPV-002が求めるMCP SDK protocol適合CLIの実行ではない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-002
@@ -1931,9 +1930,9 @@ RELATIONS:
 [TEST]
 MID: 9d036a15f7de684bfe7ee1f6093eb235
 UID: TEST-MCPV-004-001
-TITLE: TEST-MCPV-004-001
+TITLE: MCP提案のレビューと両通信方式検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Exercise selected-project scope, proposal-only MCP writes, replay handling, author review, receipt, and both stdio and Streamable HTTP transports against PostgreSQL. It is a candidate for MCPV-004 and MCPV-005; each protocol authorization dimension remains separately unverified until its specific case evidence exists.
+STATEMENT: PostgreSQLに対して、選択projectのscope、proposalに限ったMCP書き込み、再送処理、作者レビュー、receipt、stdioとStreamable HTTPの両transportを検証する。MCPV-004とMCPV-005に対応する候補ケースであり、各protocol認可項目は専用caseの証拠で個別に検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -1941,9 +1940,9 @@ RELATIONS:
 [TEST]
 MID: 4a482103850c55bc7b177207fc5182d8
 UID: TEST-MCPV-006-001
-TITLE: TEST-MCPV-006-001
+TITLE: NLPジョブのキャンセルとHTTP処理の完了待ち
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Exercise cancellation of real NLP jobs over both transports. HTTP shutdown and drain are exercised by the same test through `verifyHttpDrain`; protocol header limits and cross-request isolation still need separate evidence.
+STATEMENT: 両transportで実NLP jobのキャンセルを検証する。同じテスト内の`verifyHttpDrain`でHTTPのshutdownとdrainも確認する。protocol headerの上限とrequest間の分離は、それぞれ別の証拠で確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -1951,7 +1950,7 @@ RELATIONS:
 [TEST]
 MID: 9a4e2608082648f649f3e4d15808ce37
 UID: TEST-MCPV-004-002
-TITLE: TEST-MCPV-004-002
+TITLE: MCP Bearerトークンの権限範囲と作品認可
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: MCPのOpaque Bearerを非cache Introspectionで検証し、client、scope、割当project、owner権限とeffect境界の許可・拒否を確認する。手製fixtureだけではOAuth PKCE発行・実client相互運用を認定しない。
 RELATIONS:
@@ -1961,9 +1960,9 @@ RELATIONS:
 [TEST]
 MID: e8177bf3a4aebd82fd6d5542fc959d82
 UID: TEST-MCPV-001-002
-TITLE: TEST-MCPV-001-002
+TITLE: SDKの公開ツール一覧検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Check the SDK tools/list catalog against the 53 public tool names and ensure every advertised input schema is an object with valid required fields and expected defaults. This is catalog coverage, not a protocol conformance result.
+STATEMENT: SDKの`tools/list` catalogを53個の公開tool名と照合し、公開する各input schemaがobjectであり、必須fieldと既定値が正しいことを確認する。これはcatalogの検証であり、protocol適合の結果ではない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -1971,9 +1970,9 @@ RELATIONS:
 [TEST]
 MID: 648436169a722ca028a296e5a785b465
 UID: TEST-MCPV-006-002
-TITLE: TEST-MCPV-006-002
+TITLE: HTTP中断シグナルのSDK伝播
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Check that aborting the host Web Request cancels the SDK exchange, propagates the abort signal, closes the exchange with 499, and releases the pending action. It complements the real worker cancellation and shutdown drain integration case.
+STATEMENT: hostのWeb Requestを中断するとSDK exchangeがキャンセルされ、中断signalが伝播し、exchangeが499で閉じ、処理中のactionが解放されることを確認する。実workerのキャンセルとshutdown drainを扱う統合ケースを補完する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -1981,9 +1980,9 @@ RELATIONS:
 [TEST]
 MID: bc85b804bdf4f21c36706b3fd4b4b81f
 UID: TEST-MCPV-007-001
-TITLE: TEST-MCPV-007-001
+TITLE: 公式v2クライアントのStreamable HTTP一覧
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Exercise the official v2 client against the modern pinned protocol version and confirm per-request Streamable HTTP tool listing.
+STATEMENT: 公式v2 clientを現在固定されているprotocol versionに接続し、各requestでStreamable HTTPのtool一覧を取得できることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -1991,9 +1990,9 @@ RELATIONS:
 [TEST]
 MID: 184f741818cfa72a7be4d7de0603bf08
 UID: TEST-MCPV-007-002
-TITLE: TEST-MCPV-007-002
+TITLE: 期限付きの旧方式へのフォールバック動作
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Exercise the temporary legacy stateless JSON-RPC tools/list fallback while that compatibility window remains open.
+STATEMENT: 互換期間中に限り、一時的なlegacy stateless JSON-RPCの`tools/list` fallbackを検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2001,9 +2000,9 @@ RELATIONS:
 [TEST]
 MID: 1169579fc2155d97d587f1edeb82d3ee
 UID: TEST-MCPV-007-003
-TITLE: TEST-MCPV-007-003
+TITLE: 旧方式拒否と未対応メソッドの応答
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Check strict mode rejects legacy stateless traffic and delegates unsupported GET/DELETE methods with 405.
+STATEMENT: strict modeがlegacy stateless通信を拒否し、未対応のGET/DELETE methodを405で処理することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2011,9 +2010,9 @@ RELATIONS:
 [TEST]
 MID: 01551c49fc512cac6bef9515c2d86fef
 UID: TEST-MCPV-007-004
-TITLE: TEST-MCPV-007-004
+TITLE: プロトコル互換期限の境界判定
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Check the compatibility predicate immediately before, at, and after the six-month protocol cutoff.
+STATEMENT: 6か月のprotocol互換期限の直前・期限時点・直後で互換性判定を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2021,9 +2020,9 @@ RELATIONS:
 [TEST]
 MID: 7e194994663116ff2e6509e25a9b37b4
 UID: TEST-MCPV-006-003
-TITLE: TEST-MCPV-006-003
+TITLE: MCPメソッドとnameヘッダーの不一致を拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Check mismatched modern MCP method/name headers are rejected before any tool dispatch.
+STATEMENT: modern MCPのmethod/name headerが一致しない要求を、tool dispatchの前に拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2031,9 +2030,9 @@ RELATIONS:
 [TEST]
 MID: cb127df399b9b085e9ffc9c5f05af3dd
 UID: TEST-MCPV-006-004
-TITLE: TEST-MCPV-006-004
+TITLE: 過大リクエスト本文の事前拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Check an oversized request body receives 413 before the SDK action context is accessed.
+STATEMENT: 大きすぎるrequest bodyを、SDK action contextにアクセスする前に413で拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2041,9 +2040,9 @@ RELATIONS:
 [TEST]
 MID: 79d00c3ff35b508520399c674c4976ab
 UID: TEST-MCPV-006-005
-TITLE: TEST-MCPV-006-005
+TITLE: OAuth受付中の切断処理
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Close an MCP connection during OAuth admission and confirm that only the connected control request reaches module activation.
+STATEMENT: OAuth受付中にMCP接続を閉じ、接続が維持されたcontrol requestだけがmodule activationへ進むことを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2051,9 +2050,9 @@ RELATIONS:
 [TEST]
 MID: 99f25a31e16e6afd5fb2eb1a33028639
 UID: TEST-MCPV-006-006
-TITLE: TEST-MCPV-006-006
+TITLE: Streamable HTTPの作品認可分離
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Interleave Streamable HTTP clients of different projects and OAuth clients on one real Core and PostgreSQL host without cross-project reads. Verify wrong-client, author-principal and anonymous admission, spoofed Host/Origin, malformed protocol input and a guessed session identifier, with no ChangeSet created by rejected input. Verify read-only scope refusal, independent token revocation, effect isolation by project, and rejection after token expiry. This is fixture OAuth and complements the Better Auth PKCE case; it is not an external-client acceptance.
+STATEMENT: 実際のCoreとPostgreSQL host上で、異なるprojectとOAuth clientのStreamable HTTP要求を交互に実行し、projectをまたぐ読取りがないことを確認する。誤ったclient、author principal、anonymousの受付拒否、偽装Host/Origin、不正なprotocol入力、推測したsession IDを検証し、拒否された要求でChangeSetが作成されないことを確認する。read-only scopeの拒否、tokenの個別失効、projectごとのeffect分離、期限切れtokenの拒否も確認する。fixture OAuthを用いるケースであり、Better Auth PKCEのケースを補完するが、外部clientの受入証拠ではない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2061,9 +2060,9 @@ RELATIONS:
 [TEST]
 MID: db1592ef098ff8209bb43b84c956a7b8
 UID: TEST-MCPV-006-007
-TITLE: TEST-MCPV-006-007
+TITLE: stdio/HTTPの作品・トークン分離
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Run independent stdio processes and Streamable HTTP clients on one real Core and PostgreSQL host. Interleave stdio clients of different projects and OAuth clients without cross-project reads, and verify that unassigned client or project access returns PROJECT_NOT_FOUND. Verify that neither transport exposes an approve, apply, reject or publish tool, that ChangeSet approval Actions are unavailable, that an unknown tool is a JSON-RPC -32602 error leaving the connection usable, and that no ChangeSet is created by those calls. Verify that stdio refuses a revoked token with OAUTH_TOKEN_INACTIVE and an expired token with OAUTH_TOKEN_INVALID on its next request without affecting other processes, and that a client request timeout fails with the SDK REQUEST_TIMEOUT error, cancels the call and leaves no real worker job active on both transports. This is fixture OAuth and is not an external-client acceptance.
+STATEMENT: 実際のCoreとPostgreSQL host上で独立したstdio processとStreamable HTTP clientを実行する。異なるprojectのstdio clientとOAuth clientを交互に動かし、projectをまたぐ読取りがなく、割り当てのないclientまたはprojectへのアクセスが`PROJECT_NOT_FOUND`を返すことを確認する。どちらのtransportもapprove/apply/reject/publish toolを公開しないこと、ChangeSet承認Actionを利用できないこと、未知のtoolが接続を継続可能なJSON-RPC `-32602` errorになること、これらの呼出しでChangeSetが作成されないことを検証する。stdioでは、失効済みtokenに次のrequestで`OAUTH_TOKEN_INACTIVE`、期限切れtokenに`OAUTH_TOKEN_INVALID`を返し、他processに影響しないことを確認する。両transportでclient request timeoutがSDKの`REQUEST_TIMEOUT` errorとなり、呼出しをキャンセルして実worker jobを残さないことも検証する。fixture OAuthを用いるケースであり、外部clientの受入証拠ではない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2071,9 +2070,9 @@ RELATIONS:
 [TEST]
 MID: 290cc979d9a509fd13d2b4d6ce86b894
 UID: TEST-MCPV-004-003
-TITLE: TEST-MCPV-004-003
+TITLE: Better Auth PKCE クライアントのHTTP連携
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Exercise Better Auth public-client registration, authorization code with PKCE, registered resource, refresh, token revocation, project scope, and 2026 HTTP tool calls through the existing Fastify boundary and PostgreSQL. This test is partial evidence for MCPV-008; it does not establish admission through an external AI client.
+STATEMENT: 既存のFastify境界とPostgreSQLを通して、Better Auth public-client登録、PKCE付きauthorization code、登録済みresource、refresh、token失効、project scope、2026世代のHTTP tool callを検証する。このcaseはMCPV-008の一部を検証するもので、外部AI client経由の受付を証明しない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2081,9 +2080,9 @@ RELATIONS:
 [TEST]
 MID: 185414049c5eb1d2e04f77a167bb140c
 UID: TEST-CORE-001-001
-TITLE: TEST-CORE-001-001
+TITLE: 任意パネルがないCore執筆環境
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the core-only author workspace without the optional search and terminology panels.
+STATEMENT: 任意の検索・用語パネルを使わず、Coreだけで作者の作業環境を利用できることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-CORE-001
@@ -2091,9 +2090,9 @@ RELATIONS:
 [TEST]
 MID: 0f608e16790fef30a5afe8e68441c1cf
 UID: TEST-CORE-002-001
-TITLE: TEST-CORE-002-001
+TITLE: 提案の承認と適用の分離
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks that Desktop approval and application stay separate for a native proposal.
+STATEMENT: ネイティブな提案に対するDesktopでの承認と適用が別操作であることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-CORE-002
@@ -2101,9 +2100,9 @@ RELATIONS:
 [TEST]
 MID: 015192e462e2cbc0c84cdd9c822aa529
 UID: TEST-CORE-003-001
-TITLE: TEST-CORE-003-001
+TITLE: 現行・固定スナップショットの文書選択
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the selected document and revision on current and pinned snapshots.
+STATEMENT: 現行snapshotと固定snapshotのそれぞれで、選択中の文書とRevisionを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-CORE-003
@@ -2111,9 +2110,9 @@ RELATIONS:
 [TEST]
 MID: 485a1595569c9f6e4a98dbc89167fd58
 UID: TEST-DATA-001-001
-TITLE: TEST-DATA-001-001
+TITLE: 廃止済みGit選択による正本変更の拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks that the retired Git selector cannot change the manuscript authority.
+STATEMENT: 廃止済みGit selectorによって原稿の正本が変わらないことを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-001
@@ -2121,9 +2120,9 @@ RELATIONS:
 [TEST]
 MID: a89e6eb9e61f92d81a1c5fbb62ea4d41
 UID: TEST-DATA-002-001
-TITLE: TEST-DATA-002-001
+TITLE: 保存済みリビジョンの更新拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks update rejection for an existing PostgreSQL document revision. Delete rejection still requires a matching case.
+STATEMENT: PostgreSQLに保存済みの文書Revisionへの更新要求が拒否されることを検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-002
@@ -2131,9 +2130,9 @@ RELATIONS:
 [TEST]
 MID: 86d4bd4e81bcd5668ee52a26857715d5
 UID: TEST-DATA-002-002
-TITLE: TEST-DATA-002-002
+TITLE: リビジョン保存・再送・復元の整合
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks revision creation, exact retry, restore and stale-head conflict in PostgreSQL.
+STATEMENT: PostgreSQLでRevision作成、同一requestの再送、復元、古いheadによる競合を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-002
@@ -2141,9 +2140,9 @@ RELATIONS:
 [TEST]
 MID: e50ce01b5b362ae6d85710d64c90c4d1
 UID: TEST-DATA-003-001
-TITLE: TEST-DATA-003-001
+TITLE: Knowledgeの関係における作品境界
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the PostgreSQL project boundary for Knowledge relations.
+STATEMENT: PostgreSQLでKnowledge relationがproject境界を守ることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-003
@@ -2151,9 +2150,9 @@ RELATIONS:
 [TEST]
 MID: 48f3286bb2251c83e9d8cda25588c56b
 UID: TEST-DATA-004-001
-TITLE: TEST-DATA-004-001
+TITLE: スキーマ公開版の紐付けで不正値を拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks rejection of missing, altered and newer schema release bindings.
+STATEMENT: 存在しないschema release binding、改変されたbinding、新しいbindingが拒否されることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004
@@ -2161,9 +2160,9 @@ RELATIONS:
 [TEST]
 MID: f1568451c92530e0fd44403408b56497
 UID: TEST-AUTH-001-001
-TITLE: TEST-AUTH-001-001
+TITLE: audienceごとに所有者トークンを必須化
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the API entry point rejects writes without a verified owner token for its audience.
+STATEMENT: API入口が、対象audienceに対して検証済みのowner tokenがない書き込みを拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-001
@@ -2171,9 +2170,9 @@ RELATIONS:
 [TEST]
 MID: 4ca46d58f11ffa03396df371ecd52a05
 UID: TEST-AUTH-002-001
-TITLE: TEST-AUTH-002-001
+TITLE: HTTPメソッドとOrigin受付順序
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks admission ordering and refusal of unregistered methods and origins.
+STATEMENT: 受付順序と未登録method/originの拒否を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-002
@@ -2181,9 +2180,9 @@ RELATIONS:
 [TEST]
 MID: f8859594d441465515ed94af70b93c74
 UID: TEST-AUTH-003-001
-TITLE: TEST-AUTH-003-001
+TITLE: MCPの作品割当と設定検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks exact MCP project assignment and rejection of malformed configuration.
+STATEMENT: MCPへのproject割当が厳密であり、不正な設定が拒否されることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-003
@@ -2191,9 +2190,9 @@ RELATIONS:
 [TEST]
 MID: a208fcd03e8a4f2427dc2c62e2da8f6a
 UID: TEST-AUTH-003-002
-TITLE: TEST-AUTH-003-002
+TITLE: MCPの権限範囲と所有者操作の認可
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks admitted MCP scope and denies owner operations through Fastify.
+STATEMENT: 受付済みMCP scopeを確認し、Fastify経由のowner操作が拒否されることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-003
@@ -2201,9 +2200,9 @@ RELATIONS:
 [TEST]
 MID: 87c4eb8d847862e609ba67aa845da0ce
 UID: TEST-AUTH-004-001
-TITLE: TEST-AUTH-004-001
+TITLE: 所有者登録とsetup endpoint閉鎖
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks verified owner enrollment and closure of the isolated setup endpoint.
+STATEMENT: 検証済みowner登録と、分離されたsetup endpointの閉鎖を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-004
@@ -2211,9 +2210,9 @@ RELATIONS:
 [TEST]
 MID: 5e061d5d151d5d83d821f24f76deac62
 UID: TEST-AUTH-005-001
-TITLE: TEST-AUTH-005-001
+TITLE: 所有者の再認証とPasskeyによる保護
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks fresh-owner authorization and preservation of the final passkey.
+STATEMENT: fresh owner認証と最後のPasskeyが保持されることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-005
@@ -2221,9 +2220,9 @@ RELATIONS:
 [TEST]
 MID: 445b67648bfb9ff548d962c23e7d3a2e
 UID: TEST-API-001-001
-TITLE: TEST-API-001-001
+TITLE: HTTP cursor契約と古いスナップショットを拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks one HTTP operation's cursor contract and rejection of stale snapshots.
+STATEMENT: HTTP operation一つのcursor契約と古いsnapshotの拒否を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-001
@@ -2231,9 +2230,9 @@ RELATIONS:
 [TEST]
 MID: 0a2034eae039ef847c3980b32816f7f6
 UID: TEST-API-002-001
-TITLE: TEST-API-002-001
+TITLE: 保存応答喪失後の識別情報再利用
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks recovery after a lost response to a committed save with the original operation identity.
+STATEMENT: 保存がcommitされた後に応答を失った場合、元のoperation identityで復旧できることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-002
@@ -2241,9 +2240,9 @@ RELATIONS:
 [TEST]
 MID: 1d581794ed7e9c7e03333bec48c25c24
 UID: TEST-UI-001-001
-TITLE: TEST-UI-001-001
+TITLE: デスクトップ起動画面と旧モバイル経路
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the Desktop launcher and retired Mobile routes. The scenario covers the Web branch.
+STATEMENT: Desktop launcherと廃止済みMobile routeを確認する。このシナリオはWeb側の分岐を対象とする。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-001
@@ -2251,9 +2250,9 @@ RELATIONS:
 [TEST]
 MID: e64f90cfa8b1f2db8d6556c95d239d10
 UID: TEST-UI-002-001
-TITLE: TEST-UI-002-001
+TITLE: 応答不明時の新しい下書き保持
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks preservation and reconciliation of the newer draft after an uncertain save.
+STATEMENT: 保存結果が不明な場合も新しい下書きが保持され、照合できることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-002
@@ -2261,9 +2260,9 @@ RELATIONS:
 [TEST]
 MID: 83cb8a7fd19a88e76412f8a9eeb9ac61
 UID: TEST-UI-003-001
-TITLE: TEST-UI-003-001
+TITLE: デスクトップのタブ遷移とフォーカス更新
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks a guarded Desktop tab transition and rejects obsolete focus.
+STATEMENT: Desktop tabの遷移をguardし、古いfocus状態を拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-003
@@ -2271,9 +2270,9 @@ RELATIONS:
 [TEST]
 MID: 5355b19a94521a4d5cc5d0cf3aa64557
 UID: TEST-UI-004-001
-TITLE: TEST-UI-004-001
+TITLE: シーン遷移中の日本語入力変換
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks composition during scene navigation preserves the correct document boundary.
+STATEMENT: sceneの移動中も日本語入力のcompositionが正しい文書境界を保つことを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-004
@@ -2281,9 +2280,9 @@ RELATIONS:
 [TEST]
 MID: 4d4f7499e20ad11e32e329fe726434b6
 UID: TEST-UI-005-001
-TITLE: TEST-UI-005-001
+TITLE: デスクトップのタブ操作におけるフォーカス順
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks keyboard focus order and panel associations for the Desktop tab stack.
+STATEMENT: Desktop tab stackのkeyboard focus順序とpanelの関連付けを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-005
@@ -2291,9 +2290,9 @@ RELATIONS:
 [TEST]
 MID: 7b626d7bf92e75476f19fb6c9ab25cbc
 UID: TEST-UI-006-002
-TITLE: TEST-UI-006-002
+TITLE: Chromiumでの下書き復旧とリベース
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks Chromium recovery retains newer edits after a lost response and rebases after acknowledgement.
+STATEMENT: Chromiumで応答を失った後も新しい編集内容が保持され、確認応答後にrebaseされることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-006
@@ -2301,9 +2300,9 @@ RELATIONS:
 [TEST]
 MID: 37274f1e217be18c48a9b7e642f42af7
 UID: TEST-UI-006-003
-TITLE: TEST-UI-006-003
+TITLE: 版競合中のChangeSet更新停止
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the machine blocks another ChangeSet mutation until fresh details resolve a version conflict.
+STATEMENT: 最新の詳細情報でversion競合を解消するまで、状態機械が別のChangeSet変更を止めることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-006
@@ -2311,9 +2310,9 @@ RELATIONS:
 [TEST]
 MID: 88330daf9ec769ec9fa7e29b370a2650
 UID: TEST-UI-006-004
-TITLE: TEST-UI-006-004
+TITLE: DB確定後にChangeSet応答を照合
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks Chromium reconciles a lost ChangeSet apply response after the database commits.
+STATEMENT: DB commit後にChangeSet適用の応答を失った場合、Chromiumが結果を照合できることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-006
@@ -2321,9 +2320,9 @@ RELATIONS:
 [TEST]
 MID: 1e347c42545fb1287dd77f5d6389e66c
 UID: TEST-UI-006-005
-TITLE: TEST-UI-006-005
+TITLE: 認証キャンセルの未成功扱い
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks cancellation cannot report successful owner reauthentication.
+STATEMENT: キャンセル後にownerの再認証を成功と報告しないことを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-006
@@ -2331,9 +2330,9 @@ RELATIONS:
 [TEST]
 MID: 24724101b874344eae1cced50374bd28
 UID: TEST-UI-006-006
-TITLE: TEST-UI-006-006
+TITLE: OAuth同意撤回の結果を識別情報と照合
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the machine reconciles an uncertain revocation against freshly fetched identity.
+STATEMENT: 状態機械が、再取得したidentityを使って結果不明の失効処理を照合することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-006
@@ -2341,9 +2340,9 @@ RELATIONS:
 [TEST]
 MID: 3dad75dbf9890e7bc22319e42ac33574
 UID: TEST-UI-006-007
-TITLE: TEST-UI-006-007
+TITLE: probe応答喪失後の要求再利用
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks that losing an accepted probe response in Chromium and reloading reuses the original request identity in the real owner API.
+STATEMENT: Chromiumで受理済みprobeの応答を失って再読み込みした後も、実際のowner APIで元のrequest identityを再利用することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-006
@@ -2351,9 +2350,9 @@ RELATIONS:
 [TEST]
 MID: 843800c9068da8d9284eff01b69a5ead
 UID: TEST-UI-006-008
-TITLE: TEST-UI-006-008
+TITLE: バックアップコンソール遷移と所有者セッションの復旧
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks direct Backup Console navigation, keyboard focus, narrow reflow, browser Back, and owner session recovery with real PostgreSQL and Better Auth.
+STATEMENT: 実PostgreSQLとBetter Authを用いて、Backup Consoleへの直接遷移、keyboard focus、狭い画面でのreflow、browser Back、owner sessionの復旧を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-006
@@ -2361,9 +2360,9 @@ RELATIONS:
 [TEST]
 MID: 51871b45feaac23db1571e1d99a63b57
 UID: TEST-UI-006-009
-TITLE: TEST-UI-006-009
+TITLE: 手動バックアップの結果が不明な場合に再照合
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks that an unknown manual backup outcome keeps its identity through disconnection and advances on the matching authoritative recheck.
+STATEMENT: 手動backupの結果が不明な場合、切断中もそのidentityを保ち、正本に基づく一致した再確認の後にだけ処理を進めることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-006
@@ -2371,9 +2370,9 @@ RELATIONS:
 [TEST]
 MID: fbb0da7847cde11b3166cfbba9899e28
 UID: TEST-EXT-001-001
-TITLE: TEST-EXT-001-001
+TITLE: テスト用データによるEdge経路と拒否の検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the probe's expected routing and denial observations with fixtures. Live Edge verification requires its own execution.
+STATEMENT: fixtureを用いてprobeが想定するroutingと拒否を確認する。Live Edgeの検証は独立した実行で確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-EXT-001
@@ -2381,9 +2380,9 @@ RELATIONS:
 [TEST]
 MID: a267862223d54a509a5b93726ebb3505
 UID: TEST-EXT-002-001
-TITLE: TEST-EXT-002-001
+TITLE: OAuthメタデータにおけるMCP権限範囲の上限
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks the externally published MCP scope ceiling in OAuth metadata.
+STATEMENT: OAuth metadataで外部公開するMCP scopeの上限を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-EXT-002
@@ -2391,9 +2390,9 @@ RELATIONS:
 [TEST]
 MID: 71abc3d8ea0b266e760e25a8b5f0666e
 UID: TEST-OPS-001-001
-TITLE: TEST-OPS-001-001
+TITLE: 初期セットアップ状態の分離と所有者権限の再発行拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks separation of the bootstrap admission states and refusal to reissue an existing owner grant.
+STATEMENT: bootstrapの受付状態が分離され、既存owner grantの再発行を拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-001
@@ -2401,9 +2400,9 @@ RELATIONS:
 [TEST]
 MID: 81d87f39e0e51220bdedf453db454bec
 UID: TEST-OPS-002-001
-TITLE: TEST-OPS-002-001
+TITLE: 更新引き継ぎにおけるソース認定の拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks source certification rejection in the update handoff with fixtures.
+STATEMENT: fixtureを用いて、更新handoffでsource認定が拒否される条件を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-002
@@ -2411,9 +2410,9 @@ RELATIONS:
 [TEST]
 MID: 39af32e2e1ba0c9596ca11da0ccb83a7
 UID: TEST-OPS-003-001
-TITLE: TEST-OPS-003-001
+TITLE: 復元時のスキーマ紐付けをテスト用データで検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks restore proof and candidate schema-binding verification with fixtures. Live S3 transfer and independent restore execution still require evidence.
+STATEMENT: fixtureを用いて復元証明と候補schema bindingの検証を確認する。実S3転送と独立復元の実行は別の検証で確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-003
@@ -2421,9 +2420,9 @@ RELATIONS:
 [TEST]
 MID: 95e1f928a883a2ff425e74ce6cb7034e
 UID: TEST-QUAL-001-001
-TITLE: TEST-QUAL-001-001
+TITLE: ライフサイクル証明と作業領域テストの分離
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks that workspace tests cannot substitute for the isolated lifecycle proof.
+STATEMENT: workspace testを分離したlifecycle証明の代わりにできないことを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-QUAL-001
@@ -2431,9 +2430,9 @@ RELATIONS:
 [TEST]
 MID: caaf25963c3500c09149e168699bf6d0
 UID: TEST-QUAL-002-001
-TITLE: TEST-QUAL-002-001
+TITLE: 選択タスク証拠の不足拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: Checks rejection of insufficient selected-task evidence.
+STATEMENT: 選択taskの証拠が不足する場合に拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-QUAL-002
@@ -2441,9 +2440,9 @@ RELATIONS:
 [TEST]
 MID: 77afb3792554e354b69dc58fdb3008a5
 UID: TEST-TRC-04-003
-TITLE: TEST-TRC-04-003
+TITLE: 未検出の経路・ツール・DB識別子を拒否
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Checks rejection when documented route, tool and database identities are no longer discovered.
+STATEMENT: 文書に記載されたroute、tool、DB identityが検出されなくなった場合に拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -2451,9 +2450,9 @@ RELATIONS:
 [TEST]
 MID: 2e92518dec80e9ba9e72d53b18016a52
 UID: TEST-TRC-05-004
-TITLE: TEST-TRC-05-004
+TITLE: 成果物出所とスキップ結果の区別
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Checks artifact provenance, producer attempts and refusal to promote a skipped case.
+STATEMENT: artifactのprovenanceとproducer attemptを確認し、skipされたcaseを昇格しないことを検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -2461,9 +2460,9 @@ RELATIONS:
 [TEST]
 MID: c777c4e74536f31f6b3d79106743d409
 UID: TEST-TRC-06-001
-TITLE: TEST-TRC-06-001
+TITLE: 成功ケースをUI適合と誤認しない
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Checks that an observed passing case does not establish UI conformance.
+STATEMENT: 観測済みのcaseが成功しても、UI適合の証明とはみなさないことを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -2471,9 +2470,9 @@ RELATIONS:
 [TEST]
 MID: 6961c6ddf4daccf12a2e8963c1e83c0a
 UID: TEST-TRC-06-002
-TITLE: TEST-TRC-06-002
+TITLE: S3 受付記録欠落の制限保持
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Checks that the trace retains a missing S3 receipt as a limitation.
+STATEMENT: S3 receiptがない場合、その制限が追跡結果に残ることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -2481,9 +2480,9 @@ RELATIONS:
 [TEST]
 MID: 3694489c139146c11b7ff49148e69fc9
 UID: TEST-TRC-07-002
-TITLE: TEST-TRC-07-002
+TITLE: 公開経路の識別情報と対象ソースの出力バイト列を照合
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: Checks public route identity and exact-source output bytes with controlled responses.
+STATEMENT: 制御した応答を用いて、公開routeのidentityとexact-source出力byte列を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -2491,10 +2490,10 @@ RELATIONS:
 [REQUIREMENT]
 MID: ad3b54d5fb2fa830c9b9d69a177a3d92
 UID: REQ-DATA-005
-TITLE: REQ-DATA-005
+TITLE: 確定済みサーバー状態のPostgreSQL集約
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: JobHistoryStore; RecentActivityStore; PostgreSQL persistence and approved declarative schema updates; Quadlet volume lifecycle (design target)
+DESIGN_OWNER: [データモデル](../architecture/DATA-MODEL.sdoc)
+IMPLEMENTATION_IDENTIFIERS: JobHistoryStore; RecentActivityStore; PostgreSQL persistence and approved declarative schema updates
 STATEMENT: 復旧に必要な確定済みサーバーアプリケーション状態を単一PostgreSQLクラスタに集約し、DB外のアプリケーション領域は再生成可能なデータまたは一時領域に限定する。初回本番運用受入に先行し、旧データのない正規新規構築で完成させる。
 RELATIONS:
 - TYPE: File
@@ -2503,9 +2502,9 @@ RELATIONS:
 [OBLIGATION]
 MID: c3c4e72ae44536489c0d5bdb6a09634f
 UID: OBL-REQ-DATA-005-O01
-TITLE: OBL-REQ-DATA-005-O01
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/; packages/api/src/backup-console-store.ts (target candidate)
+TITLE: 実行時永続状態のPostgreSQL集約
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/
 STATEMENT: 全runtime profileの永続状態を棚卸しし、作品、認証、ユーザー状態、運用記録を単一クラスタに保存する。スキーマ・role・owner/project境界を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2514,9 +2513,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 510d6a0da145483ee20d5ba748b4072c
 UID: OBL-REQ-DATA-005-O02
-TITLE: OBL-REQ-DATA-005-O02
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/job-history-store.ts: JobHistoryStore (target candidate)
+TITLE: ジョブ・通知状態の原子的更新
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 STATEMENT: ジョブ、結果、通知、既読と状態遷移を原子的に確定し、既存の状態・保持・中断契約を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2525,9 +2523,8 @@ RELATIONS:
 [OBLIGATION]
 MID: bd6d8ac8e1cf067b17dd1daeb2b3d29a
 UID: OBL-REQ-DATA-005-O03
-TITLE: OBL-REQ-DATA-005-O03
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/recent-activity-store.ts: RecentActivityStore (target candidate)
+TITLE: 最近のアクティビティの順序整合性
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 STATEMENT: Recent Activityのcursorとwriter/page順序を同一DBトランザクションで更新し、競合と遅延応答で新しい状態を失わない。
 RELATIONS:
 - TYPE: Parent
@@ -2536,9 +2533,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 3610bface7e2a1e65b22bdbe02506477
 UID: OBL-REQ-DATA-005-O04
-TITLE: OBL-REQ-DATA-005-O04
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/; deploy/quadlet/codexia-api.container (target candidate)
+TITLE: 旧履歴・二重書き込みのない初期構築
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/
 STATEMENT: 正規新規構築で空のDBを初期化し、旧history・旧ファイル移行、dual-write、互換分岐を設けない。既存または不明なデータは無変更停止し、DB障害時の代替ファイル書込みを禁止する。DB専用受入後に旧ストア・volume・保守CLIを廃止する。
 RELATIONS:
 - TYPE: Parent
@@ -2547,9 +2544,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 52bf39baaa7f67f9de79d9378e0d6565
 UID: OBL-REQ-DATA-005-O05
-TITLE: OBL-REQ-DATA-005-O05
-DESIGN_REFERENCE: [Data model](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh; deploy/ansible/restore-drill.yml (target candidate)
+TITLE: 独立バックアップからのDB復旧
+DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh
 STATEMENT: 独立保全されたDB、再配備した構成/秘密情報、空の派生cacheだけで新規VMの確定済み状態を復旧できることを実証する。初回本番運用受入に先行し、単一のpg_dump＋age＋S3保全経路で証明する。PITR・旧形式の予防的互換処理は対象外。既存保全物の削除は許可しない。
 RELATIONS:
 - TYPE: Parent
@@ -2558,9 +2555,9 @@ RELATIONS:
 [REQUIREMENT]
 MID: d9983b4b35d1e4e841037b838c59c303
 UID: REQ-DATA-006
-TITLE: REQ-DATA-006
+TITLE: 作品の持ち出し用エクスポート
 DECISION_STATUS: ACCEPTED
-DESIGN_OWNER: [Portable works](../authoring-portable.sdoc)
+DESIGN_OWNER: [持ち出し可能な作品](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/open-work-export.ts: generateOpenWorkZip; packages/api/src/server/handlers/persistence.ts: openWorkExport; app/src/persistence/useWorkTransfer.ts
 VERIFICATION_IDENTIFIERS: packages/api/src/open-work-export.test.ts; packages/api/test/persistence-author-api.integration.test.ts; tests/e2e/ui-v1.acceptance.spec.ts
 STATEMENT: 作者がCodexiaなしで作品の確定済み本文・構成・知識・根拠・保持された過去Revisionを利用できる、公開仕様のZIP/UTF-8 Markdown/JSONによる離脱用エクスポートを提供する。
@@ -2571,8 +2568,8 @@ RELATIONS:
 [OBLIGATION]
 MID: f856ef5614d12e7c2de882e9e0667d07
 UID: OBL-REQ-DATA-006-O01
-TITLE: OBL-REQ-DATA-006-O01
-DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
+TITLE: ZIP/Markdown形式の作品出力
+DESIGN_REFERENCE: [持ち出し可能な作品](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/open-work-export.ts; packages/api/src/open-work-export-v1.schema.json
 TEST_IDS: TEST-DATA-006-001, TEST-DATA-006-004
 STATEMENT: 作品をZIPで取得し、一般的な展開ツールとエディタでMarkdownを利用できる。公開version付きmanifest、JSON Schema、説明書、パス・順序・ID・hashを同梱する。
@@ -2583,8 +2580,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 48001e1bbab80bd75f8bdc781b211fb2
 UID: OBL-REQ-DATA-006-O02
-TITLE: OBL-REQ-DATA-006-O02
-DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
+TITLE: 過去リビジョンと論理削除の保持
+DESIGN_REFERENCE: [持ち出し可能な作品](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.ts: scanOpenWorkExport; packages/api/src/open-work-export.ts
 TEST_IDS: TEST-DATA-006-001, TEST-DATA-006-002
 STATEMENT: 保持された過去Revisionと回復可能な論理削除文書を区別し、全本文の文字・改行・階層・順序と参照を保存する。
@@ -2595,8 +2592,8 @@ RELATIONS:
 [OBLIGATION]
 MID: cb217de1704bb6bfbc287a509ef2ee3c
 UID: OBL-REQ-DATA-006-O03
-TITLE: OBL-REQ-DATA-006-O03
-DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
+TITLE: Knowledge・証拠の構造化出力
+DESIGN_REFERENCE: [持ち出し可能な作品](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/open-work-export.ts; packages/api/src/open-work-export-v1.schema.json
 STATEMENT: Knowledge、Evidence、Assertion、未解決参照、許可された作者所有module recordsを構造化出力し、参照の真正な対応を保持する。
 RELATIONS:
@@ -2606,8 +2603,8 @@ RELATIONS:
 [OBLIGATION]
 MID: be77b9ff6017d4687d70ed902ce5ade2
 UID: OBL-REQ-DATA-006-O04
-TITLE: OBL-REQ-DATA-006-O04
-DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
+TITLE: 離脱用出力の認可と秘匿
+DESIGN_REFERENCE: [持ち出し可能な作品](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server/handlers/persistence.ts: openWorkExport; packages/api/src/work-archive.ts: omitPortableModuleRecord
 SURFACE_IDENTIFIERS: httpOperation=GET /api/v1/persistence/projects/{projectId}/open-export; controlId=LIB-01.E
 TEST_IDS: TEST-DATA-006-001, TEST-DATA-006-003
@@ -2619,8 +2616,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 24fc9e798a49c823411b221652b104af
 UID: OBL-REQ-DATA-006-O05
-TITLE: OBL-REQ-DATA-006-O05
-DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
+TITLE: 大容量作品の一貫した出力
+DESIGN_REFERENCE: [持ち出し可能な作品](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.ts: scanOpenWorkExport; packages/api/src/open-work-export.ts; app/src/api-documents.ts
 TEST_IDS: TEST-DATA-006-002, TEST-DATA-006-004
 STATEMENT: 単一snapshotから大容量作品と全ページを欠落なく生成し、リソース上限、異常、キャンセルを完了と誤表示しない。
@@ -2631,8 +2628,8 @@ RELATIONS:
 [OBLIGATION]
 MID: db33b8c0c008bb5ea1092fcb44e9dd9b
 UID: OBL-REQ-DATA-006-O06
-TITLE: OBL-REQ-DATA-006-O06
-DESIGN_REFERENCE: [Portable works](../authoring-portable.sdoc)
+TITLE: 既存JSON交換経路の維持
+DESIGN_REFERENCE: [持ち出し可能な作品](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/work-archive.ts; packages/api/src/open-work-export.ts; packages/http-contract/src/routes-persistence.tsp
 TEST_IDS: TEST-DATA-006-003, TEST-DATA-006-004
 STATEMENT: 既存のJSON交換・import、認可と正本を維持し、保守されたZIPライブラリと既存永続化読み取り経路を利用する。
@@ -2643,7 +2640,7 @@ RELATIONS:
 [TEST]
 MID: 11490505fda9967414d901afda1234aa
 UID: TEST-DATA-006-001
-TITLE: TEST-DATA-006-001
+TITLE: 全リビジョンのUnicode・ハッシュ・機密除外
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: 実 PostgreSQL から Unicode と混合改行を含む論理削除文書の全 Revision を取得し、本文、ファイルの長さと SHA-256、機密の除外を照合する。
 RELATIONS:
@@ -2653,7 +2650,7 @@ RELATIONS:
 [TEST]
 MID: 267f1feb540477bae639de971f98c7ae
 UID: TEST-DATA-006-002
-TITLE: TEST-DATA-006-002
+TITLE: スナップショット一貫性と容量上限
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: 別の PostgreSQL トランザクションで編集を確定してから読み取りを続け、開始時点の本文だけを保持した ZIP を検証する。容量超過を型付きエラーとし、以降の要求が完了することを確認する。
 RELATIONS:
@@ -2663,7 +2660,7 @@ RELATIONS:
 [TEST]
 MID: fffd1b8f7562416440027bf5c239bf42
 UID: TEST-DATA-006-003
-TITLE: TEST-DATA-006-003
+TITLE: API認証・作品出力拒否検証
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: Fastify、Better Auth、PostgreSQL と生成 Orval クライアントを通し、作者のダウンロード、未認証と対象作品不在の拒否を確認する。
 RELATIONS:
@@ -2673,7 +2670,7 @@ RELATIONS:
 [TEST]
 MID: c7b30f0992b70570a7c21d4c5fffcf4a
 UID: TEST-DATA-006-004
-TITLE: TEST-DATA-006-004
+TITLE: ブラウザーからの離脱用ZIP/JSON
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: Chromium の作品画面から離脱用 ZIP と交換用 JSON を取得し、既存 import で元の作品を置き換えないことを確認する。Windows と非本番 Tunnel は別途実測する。
 RELATIONS:
@@ -2683,9 +2680,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 5d4fef476ddc1eeb3769cb59041cce11
 UID: OBL-REQ-DATA-002-O04
-TITLE: OBL-REQ-DATA-002-O04
+TITLE: 実行時ロールによる不変性の保護
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/; deploy/postgres/010-create-app-role.sh (target candidate)
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/
 STATEMENT: 実runtimeログインによるimmutable Revisionと確定receiptのUPDATE/DELETE/TRUNCATE、trigger変更・無効化を拒否し、正規の新Revision作成と読取を許可する。
 RELATIONS:
 - TYPE: Parent
@@ -2694,9 +2691,9 @@ RELATIONS:
 [OBLIGATION]
 MID: b70665ddce4da0bd7eb5fe1abe7ca2ee
 UID: OBL-REQ-DATA-004-O02
-TITLE: OBL-REQ-DATA-004-O02
+TITLE: スキーマ所有権と実行時権限の分離
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: deploy/postgres/010-create-app-role.sh; packages/persistence-postgres/src/schema.ts (target candidate)
+IMPLEMENTATION_IDENTIFIERS: deploy/postgres/010-create-app-role.sh
 STATEMENT: runtimeログインはDB・schema・tableの所有権、DDL、所有者へのSET ROLE、grant、release binding改変を持たない。正規初期化とbinding照合は別権限で成立する。
 RELATIONS:
 - TYPE: Parent
@@ -2705,9 +2702,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 0e0e79f255f5c65e590cab655006678c
 UID: OBL-REQ-API-002-O03
-TITLE: OBL-REQ-API-002-O03
+TITLE: 有限待機とトランザクション復旧
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.ts; packages/api/src/persistence-routes.ts (target candidate)
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.ts
 STATEMENT: 書込のlock／statement／idle待機を有限にし、timeoutや接続断後のrollback、接続解放、同一IDでの再送とreceipt照合を実DBで証明する。
 RELATIONS:
 - TYPE: Parent
@@ -2716,9 +2713,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 0b442ceb2cc8eed63c709c27a7147506
 UID: OBL-REQ-AUTH-002-O02
-TITLE: OBL-REQ-AUTH-002-O02
+TITLE: 操作単位の中央認可
 DESIGN_REFERENCE: docs/architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/; packages/api/src/server.ts (target candidate)
+IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/
 STATEMENT: 全Operationの明示principal・effect・project bindingを生成metadataと中央admissionで強制し、未知policy・越権・別project・作者専用操作を独立認可行列で拒否する。
 RELATIONS:
 - TYPE: Parent
@@ -2727,9 +2724,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 910a21367f04412255a23d25fab4321b
 UID: OBL-REQ-API-001-O02
-TITLE: OBL-REQ-API-001-O02
+TITLE: API応答スキーマと生成クライアントの整合
 DESIGN_REFERENCE: docs/architecture/HTTP-PLATFORM-MIGRATION.sdoc
-IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/; packages/api/src/server.ts (target candidate)
+IMPLEMENTATION_IDENTIFIERS: packages/http-contract/src/
 STATEMENT: Codexia所有JSON成功応答のschema例外を廃止し、宣言外private fieldの不露出と正規生成clientとの整合を実APIで証明する。7操作の200応答是正を含む全operationの契約収束を、正式リリース前の単一契約として行う。
 RELATIONS:
 - TYPE: Parent
@@ -2738,9 +2735,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 9aa07ffcf8e77bba039356e04bc36860
 UID: OBL-REQ-API-001-O03
-TITLE: OBL-REQ-API-001-O03
+TITLE: 認証入口の本文上限と濫用制御
 DESIGN_REFERENCE: docs/architecture/API-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/api/src/better-auth.ts (target candidate); packages/api/src/better-auth/passkey.ts (target candidate); packages/api/src/better-auth/auth-plugins.ts (target candidate)
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts
 STATEMENT: 公開認証入口の有限body上限、濫用時制御、正常OAuth/Passkeyを既存SDK・edgeを含めて検証する。未確認のedge緩和を成功としない。
 RELATIONS:
 - TYPE: Parent
@@ -2749,9 +2746,8 @@ RELATIONS:
 [OBLIGATION]
 MID: 8742d1040bcb2d7c23518f82daa73462
 UID: OBL-REQ-UI-002-O03
-TITLE: OBL-REQ-UI-002-O03
+TITLE: ジャーナル保存失敗の通知
 DESIGN_REFERENCE: docs/design/UX-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts (target candidate)
 STATEMENT: Desktop journalの永続化要求の結果と容量／書込失敗を観測し、拒否・未対応時に保護の限界を表示し、DB確定を偽装しない。
 RELATIONS:
 - TYPE: Parent
@@ -2760,9 +2756,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 1a3cad79668bbaf6368a702c2c636bb4
 UID: OBL-REQ-UI-002-O04
-TITLE: OBL-REQ-UI-002-O04
+TITLE: 複数タブの書き手排他と復旧
 DESIGN_REFERENCE: docs/design/INTERACTION-CONTRACT.sdoc
-IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts; app/src/application/ (target candidate)
+IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts
 STATEMENT: 同一owner/project/documentのWeb Locksによるwriter排他、複数タブ、close/reload/crash後の安全な再取得と原稿保持を実ブラウザで証明する。
 RELATIONS:
 - TYPE: Parent
@@ -2771,9 +2767,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 372f8d0d886f3e7b2c8ec4432767d1dc
 UID: OBL-REQ-OPS-002-O02
-TITLE: OBL-REQ-OPS-002-O02
+TITLE: 更新の重複抑止と安全な再試行
 DESIGN_REFERENCE: docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc
-IMPLEMENTATION_IDENTIFIERS: .github/workflows/backend-deployment-handoff.yml; scripts/deployment/ (target candidate)
+IMPLEMENTATION_IDENTIFIERS: .github/workflows/backend-deployment-handoff.yml
 STATEMENT: 認定対象とoperation intentの重複通知で本番副作用を重複させず、同一SHAの正当な再試行／復旧、未知状態の停止、適用済みno-opを証明する。
 RELATIONS:
 - TYPE: Parent
@@ -2782,9 +2778,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 288a73cf89b8b1a62ec6739733ba6a5d
 UID: OBL-REQ-QUAL-002-O02
-TITLE: OBL-REQ-QUAL-002-O02
+TITLE: ソースに結び付いた証拠の完全性
 DESIGN_REFERENCE: docs/verification/CI-CD.sdoc
-IMPLEMENTATION_IDENTIFIERS: scripts/ci/evidence/; scripts/ci/certification/ (target candidate)
+IMPLEMENTATION_IDENTIFIERS: scripts/ci/evidence/
 STATEMENT: 証拠の共通validationとsource-bound入力閉包を統合し、異source・欠落・改変・古いattemptを拒否し、既存認定能力と実測結果を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2793,9 +2789,8 @@ RELATIONS:
 [OBLIGATION]
 MID: c095900b5f65e09583b013943ac9ff46
 UID: OBL-REQ-QUAL-003-O02
-TITLE: OBL-REQ-QUAL-003-O02
+TITLE: INP/CLS計測の環境分離
 DESIGN_REFERENCE: docs/performance/PERFORMANCE-MEASUREMENT.sdoc
-IMPLEMENTATION_IDENTIFIERS: scripts/performance/ (target candidate)
 STATEMENT: INP/CLSを正しい観測定義で計測し、field p75とlab proxy、Windows Chromium実機とLinux CI、未計測を区別する。
 RELATIONS:
 - TYPE: Parent
@@ -2804,9 +2799,9 @@ RELATIONS:
 [OBLIGATION]
 MID: 819e812b7655e211de601078cf8161a4
 UID: OBL-REQ-QUAL-003-O03
-TITLE: OBL-REQ-QUAL-003-O03
+TITLE: 日本語入力・保存・復旧の実測
 DESIGN_REFERENCE: docs/performance/PERFORMANCE-MEASUREMENT.sdoc
-IMPLEMENTATION_IDENTIFIERS: scripts/performance/; tests/e2e/ (target candidate)
+IMPLEMENTATION_IDENTIFIERS: scripts/performance/
 STATEMENT: 日本語入力・caret/focus、journal-to-receipt、offline/応答不明、reload/crash復旧を別々に測定し、sourceと環境に結び付ける。
 RELATIONS:
 - TYPE: Parent
@@ -2815,9 +2810,9 @@ RELATIONS:
 [OBLIGATION]
 MID: c783075185da95a63620392e618d6851
 UID: OBL-REQ-TRACE-001-O10
-TITLE: OBL-REQ-TRACE-001-O10
+TITLE: テスト-IDから実行証拠への投影
 DESIGN_REFERENCE: docs/verification/TRACEABILITY-REGISTER.sdoc
-IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/; scripts/ci/evidence/ (target candidate)
+IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/
 STATEMENT: 同一sourceのTEST-ID discoveryを共通化し、実行証拠を正規レポートから要求別に投影する。時点値を要求カノンへ書き戻さない。
 RELATIONS:
 - TYPE: Parent
