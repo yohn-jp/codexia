@@ -62,7 +62,7 @@ import { type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
 import { OutlinePanelSection } from './panels/OutlinePanelSection';
 import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog';
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
-import { profileLabel } from './profile-label';
+import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { useWorkspaceJournal } from './use-workspace-journal';
@@ -1155,7 +1155,7 @@ export function PersistenceWorkspace({
         header={
           <>
             <h1 className={visuallyHidden}>作品ワークスペース</h1>
-            {moduleProfileLabel && <Badge title="この環境には追加モジュールが同梱されています">{moduleProfileLabel}</Badge>}
+            {moduleProfileLabel && <Badge title={PROFILE_DESCRIPTION[moduleProfileLabel]}>{moduleProfileLabel}</Badge>}
             {assistantPanel && (
               <Button
                 type="button"
