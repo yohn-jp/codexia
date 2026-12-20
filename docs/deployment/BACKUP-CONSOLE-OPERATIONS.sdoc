@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: fb58c7b4013e0c8f43f176926698cbe3
-TITLE: Backup console control plane
+TITLE: バックアップコンソールの制御面
 UID: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS
 OPTIONS:
   ENABLE_MID: True
@@ -16,24 +16,24 @@ STATEMENT: >>>
 
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
-BKC-001 through BKC-010 are enabled by an operator on a single-owner installation. The Fastify routes and executor share the `codexia_backup` operational schema on PostgreSQL. The executor has no HTTP listener. Ansible converges the operational schema declared in [codexia_backup.sql](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/backup/codexia_backup.sql) with the pinned pgschema (additive operations only) and preserves existing settings. An unrecognized or non-additive difference stops without change.
+BKC-001からBKC-010は、Ownerが一人のインストール環境で運用者が有効にする。FastifyのrouteとexecutorはPostgreSQL上の運用schema `codexia_backup` を共有する。executorはHTTP listenerを持たない。Ansibleは、[codexia_backup.sql](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/backup/codexia_backup.sql) で宣言した運用schemaを固定版pgschemaで収束させる（加算操作のみ）。既存設定を維持し、認識できない差分または加算以外の差分があれば変更せず停止する。
 <<<
 
 [[SECTION]]
 MID: 9f374378459e1180cde0245bba4800c6
 UID: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS-provisioning
-TITLE: Provisioning
+TITLE: 構成
 
 [TEXT]
 MID: a5afe269fb0ce42db122925f399d1451
 STATEMENT: >>>
-After an installation reaches ACTIVE, select `provision-backups` in the existing [protected production workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/production-bootstrap.yml) on main. It uses the `codexia-production` rootless SSH identity and runs only the backup tasks of the Ansible `base` stage. The protected production controller reads the recovery operator’s **public** age recipient from `~/.config/codexia-backup/age-recipient.txt` and the approved destinations and maintenance windows from `policy.json` in the same private VM directory. The recipient can encrypt backups. Only the recovery operator holds its decryption identity. The owner supplies the actual destination and write-only credential in the Console.
+インストールがACTIVEになった後、mainにある既存の[保護された本番workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/production-bootstrap.yml)で`provision-backups`を選択する。このworkflowはrootless SSH identity `codexia-production`を使い、Ansibleの`base` stageからバックアップtaskだけを実行する。保護された本番controllerは、復旧担当者の**公開**age recipientを`~/.config/codexia-backup/age-recipient.txt`から読み、承認済み保存先と保守時間帯を同じVM内の非公開ディレクトリにある`policy.json`から読み取る。recipientはバックアップを暗号化できる。復号identityを持つのは復旧担当者だけである。OwnerはConsoleで実際の保存先と書込み専用資格情報を指定する。
 
-The stage reads the deployed release record, checks the healthy Full image and extracts its Node runtime and executor. It verifies the preconfigured PostgreSQL host Unix socket and provisions dedicated SCRAM logins directly through the host PostgreSQL client, applies the operational schema or its journal upgrade, generates the local sealing key once and attaches only the API credential, public key and policy to the existing API. Backup activation does not restart PostgreSQL merely to change the connection transport. It starts the user service under the shared deployment lock and checks its database heartbeat. Reapplying the stage adopts matching settings. A mismatch in existing credentials, policy or release identity requires protected maintenance. Keep the original keys and journal when adopting an existing installation. After a compatible image update, the deployment transaction selects the committed executor version. The operator may prune inactive extracted runtime directories during maintenance.
+このstageは配備済みrelease記録を読み、正常なFull imageを確認して、そのNode runtimeとexecutorを展開する。事前構成済みのPostgreSQL host Unix socketを検証し、host PostgreSQL clientから専用SCRAM loginを設定する。運用schemaまたはそのjournal更新を適用し、ローカル封印鍵を一度だけ生成して、API credential、公開鍵、policyだけを既存APIへ接続する。バックアップの有効化を理由に接続方式を変える目的でPostgreSQLを再起動しない。共有配備lockの下でuser serviceを起動し、DB heartbeatを確認する。stageを再適用したときは一致する設定を引き継ぐ。既存credential、policy、release identityに不一致があれば保護された保守操作を要求する。既存環境を採用するときは元の鍵とjournalを保持する。互換image更新後は配備transactionが確定済みexecutor版を選択する。運用者は保守中に未使用の展開済みruntime directoryを削除できる。
 
-The authenticated Unix socket is required from the initial PostgreSQL Quadlet startup. The backup runtime uses it directly and never installs a separate socket drop-in, restarts PostgreSQL to change socket settings or executes a legacy schema change. Subsequent backups preserve the normal recovery journal and database identity checks; these are operational invariants, not compatibility or conversion paths.
+認証付きUnix socketは、PostgreSQL Quadletの初回起動時から必要とする。バックアップruntimeはこのsocketを直接使い、別のsocket drop-inを追加せず、socket設定を変えるためにPostgreSQLを再起動せず、旧schema変更を実行しない。以後のバックアップでも通常の復旧journalとDB identity検査を維持する。これらは運用上の不変条件であり、互換経路や変換経路ではない。
 
-For example, the following policy permits one destination and one manual maintenance window.
+たとえば、次のpolicyでは保存先を1つ、手動保守時間帯を1つ許可する。
 
 ```json
 {
@@ -53,21 +53,21 @@ For example, the following policy permits one destination and one manual mainten
 }
 ```
 
-The owner can confirm a manual run in an open operator-approved window. Scheduling remains disabled in the supported Console contract. A maintenance window alone never authorizes a scheduled writer stop.
+Ownerは、運用者が承認した時間帯が有効な間に手動実行を確認できる。対応するConsole契約ではスケジュール実行を無効のままとする。保守時間帯の設定だけでは、定期実行のためにwriterを停止する権限を与えない。
 
 ステージングと転送の受領記録（receipt）の既定の配置先は `~/.local/share/codexia-backup` 配下です。保護ワークフローの `provision-backups` は既定の配置先を使用します。バックアップの転送と読み戻しが成功したら、`~/.local/share/codexia-backup/receipts` に生成された該当の転送受領記録を、VM とバックアップ保存先のどちらからも独立した保護領域に保全します。復旧担当者は、元の VM がなくてもその記録を取得できることを確認します。S3 の commit marker だけでは、復旧時に必要な独立した記録の代わりにはなりません。
 
 保護された手順で Ansible を直接実行する場合は、`codexia_backup_receipt_directory` に保護されたマウント先を指定できます。指定したマウントが実際に利用でき、元の VM に依存せず記録を取得できることを運用者が確認します。復旧担当者は age の秘密鍵と復旧用の読取資格を VM の外に保管します。既存マウントを `codexia_backup_staging_directory` に指定できます。独立した二次保管先として承認されている場合は、`codexia_backup_secondary_independent_mount` に同じマウント先を指定します。この二次保管を使うときは、バックアップ生成処理が実際のファイルシステムと接続先ホストを検証します。
 
-The executor uses `~/.config/codexia-backup/executor.json`. The default names the VM-local private sealing key. For an operator role or private endpoint, maintain the protected `operatorCredential` and `transportByOrigin` there. The API has no mount for this file or its keys. The executor’s private PostgreSQL connection is in `database.env`. The worker and R8 use the same local `executor.env` for staging, age, transfer and receipt settings.
+executorは`~/.config/codexia-backup/executor.json`を使う。既定設定ではVM内の非公開封印鍵を指定する。operator roleまたは非公開endpointを使う場合、保護された`operatorCredential`と`transportByOrigin`をこのファイルで管理する。APIにはこのファイルや鍵をmountしない。executor専用のPostgreSQL接続情報は`database.env`に置く。workerとR8は、staging、age、転送、receiptの設定に同じローカル`executor.env`を使う。
 
-After an isolated `restore-drill.yml` succeeds, an operator may import its protected receipt with `codexia-backup-control record-restore <runId> <receiptFile>`. The command requires a private regular receipt whose checksum manifest SHA-256 matches the verified source run. Newly generated drill receipts also record the verified logical PostgreSQL SHA-256. To include API readiness, supply the protected candidate image, schema fingerprint, settings, introspection secret and the protected root auth secret (`--candidate-auth-secret-file`, a private regular file owned by the recovery user with mode 0400 or 0600) to the drill. The restored OAuth client secrets are encrypted under a key derived from that same root secret, so the drill never generates, rotates or re-seals it, and a different root fails closed. Import validates the verified image digest against the source run. BKC-010 reports partial evidence and the missing readiness check when the receipt proves only PostgreSQL recovery.
+隔離環境の`restore-drill.yml`が成功した後、運用者は保護されたreceiptを`codexia-backup-control record-restore <runId> <receiptFile>`で取り込める。このcommandには、checksum manifestのSHA-256が検証済みsource runと一致する、非公開の通常ファイルreceiptが必要となる。新たに生成するdrill receiptには、検証済み論理PostgreSQLのSHA-256も記録する。API readinessまで検証するには、保護された候補image、schema fingerprint、設定、introspection secret、および保護されたroot auth secret（`--candidate-auth-secret-file`。復旧userが所有するmode 0400または0600の非公開通常ファイル）をdrillに渡す。復元したOAuth client secretは同じroot secretから導出した鍵で暗号化されているため、drillはその鍵を生成、ローテーション、再封印しない。異なるroot secretでは安全側に停止する。取り込み時は検証済みimage digestをsource runと照合する。receiptがPostgreSQL復旧だけを証明する場合、BKC-010は証拠が部分的であることと未実施のreadiness検査を報告する。
 
-For a restored database, keep the target executor stopped and disabled. Confirm the source executor fence through the protected recovery process. Under the existing protected operator authority, run `codexia-backup-control reconcile-restored-journal <receiptFile> <approvedTransferReceiptSha256> <executorFenceSha256>` with the private independently preserved transfer receipt. The launcher acquires the shared host lock. The command binds the selected run to the receipt and blocks replay of the restored requests.
+復元したDBでは、対象executorを停止して無効のままにする。保護された復旧手順でsource executorのfenceを確認する。既存の保護された運用者権限の下で、別途保全した非公開の転送receiptを使い、`codexia-backup-control reconcile-restored-journal <receiptFile> <approvedTransferReceiptSha256> <executorFenceSha256>`を実行する。launcherは共有host lockを取得する。このcommandは選択したrunをreceiptに結び付け、復元済みrequestの再実行を防ぐ。
 
-For each remaining `UNKNOWN` run, import its matching verified transfer receipt with the same fence or record the independently confirmed absence of a verified transfer. After checking the provider and independent records, use `codexia-backup-control reconcile-restored-absence <evidenceFile> <approvedEvidenceSha256>`. The protected JSON record contains `format: "codexia-backup-run-disposition/v1"`, the run UUID as `backupId`, `executorFenceSha256` and `conclusion: "no_verified_transfer"`. The existing journal retains the protected record digest. Leave a run `UNKNOWN` while its outcome is uncertain. Revalidate the policy, active revision, keys and provider access before enabling the worker. Record the isolated restore using the separate restore receipt.
+残る各`UNKNOWN` runについて、同じfenceに対応する検証済み転送receiptを取り込むか、検証済み転送がないことを独立に確認して記録する。providerと独立記録を確認した後、`codexia-backup-control reconcile-restored-absence <evidenceFile> <approvedEvidenceSha256>`を使う。保護されたJSON記録には、`format: "codexia-backup-run-disposition/v1"`、run UUIDを示す`backupId`、`executorFenceSha256`、`conclusion: "no_verified_transfer"`を含める。既存journalは保護された記録のdigestを保持する。結果が不確かなrunは`UNKNOWN`のままとする。workerを有効にする前にpolicy、active revision、鍵、providerへのアクセスを再検証する。隔離復旧は専用のrestore receiptで記録する。
 
-For a key rotation, load the new private key alongside the old one, switch the API to the new public key, and submit a fresh draft credential. Probe and activate the new revision before removing the old worker key. Removing a key makes revisions sealed to it unavailable to the executor. Revoke upstream credentials through the provider's existing operator process.
+鍵をローテーションする場合、新しい非公開鍵を古い鍵と並行して読み込み、APIを新しい公開鍵へ切り替え、新しいdraft credentialを送信する。古いworker鍵を削除する前に、新revisionをprobeして有効化する。鍵を削除すると、その鍵で封印されたrevisionをexecutorが利用できなくなる。上流credentialはprovider既存の運用者手順で失効させる。
 <<<
 
 [[/SECTION]]
@@ -75,16 +75,16 @@ For a key rotation, load the new private key alongside the old one, switch the A
 [[SECTION]]
 MID: 8824c9ab03769522347f5c984b3c66b9
 UID: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS-api-requests
-TITLE: API requests
+TITLE: API要求
 
 [TEXT]
 MID: b1b168b92d9572987033076ecc4ed0b7
 STATEMENT: >>>
-All mutations require the exact browser Origin and `X-Codexia-CSRF: 1`. Draft writes, activate and disable also require a recent Better Auth owner session. GET config returns the current draft ETag. Draft writes use that value as `If-Match`.
+すべての変更要求には正確なbrowser Originと`X-Codexia-CSRF: 1`が必要となる。draft書込み、activate、disableには、最近認証されたBetter Auth owner sessionも必要となる。GET configは現在のdraft ETagを返し、draft書込みではその値を`If-Match`に指定する。
 
-Send an `Idempotency-Key` for each POST and reuse it after an ambiguous response. Probe takes `revision`. Activate takes `revision`, `probeId` and `confirmed: true`. Disable takes the active `revision` and `confirmed: true`. Probe results are available at `GET /api/console/backups/config/probes/:id`. Configuration operation results are available at `GET /api/console/backups/status?requestId=<Idempotency-Key>`.
+各POSTに`Idempotency-Key`を付与し、応答が不明な場合も同じ値を再利用する。Probeには`revision`を指定する。Activateには`revision`、`probeId`、`confirmed: true`を指定する。Disableにはactiveな`revision`と`confirmed: true`を指定する。Probe結果は`GET /api/console/backups/config/probes/:id`で、設定操作の結果は`GET /api/console/backups/status?requestId=<Idempotency-Key>`で取得する。
 
-For a day-based retention request, activation requires an observed bucket Object Lock default retention at least that long. A requested generation count stays in the draft pending independent evidence of retained backup generations. The executor revalidates the draft and S3 connection for activation and atomically records the applied revision and operation receipt. An existing required destination cannot be disabled or replaced with a secondary destination while alternate protection evidence is unavailable. Probe results and applied configuration do not establish that an off-VM backup or independent restore has succeeded.
+日数で保持期間を要求する場合、activationには、bucketで観測したObject Lockの既定保持期間が要求日数以上であることを要する。世代数の要求は、保持済みバックアップ世代の独立証拠が得られるまでdraftに留める。executorはactivation時にdraftとS3接続を再検証し、適用revisionと操作receiptを原子的に記録する。代替保護の証拠が得られない間は、既存の必須保存先を無効化したり二次保存先に置き換えたりできない。Probe結果と適用済み設定は、VM外へのバックアップ保管や独立復旧の成功を証明しない。
 <<<
 
 [[/SECTION]]

@@ -39,26 +39,26 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 3a9a8cda203ddce1d64aa043f74b1e79
 UID: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-gated-access-independent-oauth-and-mcp-paths
-TITLE: Gated Access-independent OAuth and MCP paths
+TITLE: Access認証から独立させるOAuth・MCP経路の段階的な公開
 
 [TEXT]
 MID: 5bb75d9a7d1cb22beccd0dd831d035fe
 STATEMENT: >>>
-Public OAuth and MCP paths require verified Passkey-first Better Auth runtime, a registered owner, limited MCP OAuth clients, API admission and remote MCP acceptance.
-Before authorizing the exact-path transition, check the observed Bypass policies, Tunnel ingress and the product publication state.
-The change stages the expected Tunnel routing before enabling the corresponding Bypass applications.
+OAuthとMCPの公開経路は、Passkeyを優先するBetter Authランタイム、登録済みowner、権限を限定したMCP OAuth client、API admission、remote MCP受入を確認してから有効にする。
+対象を限定した経路への切替を承認する前に、観測したBypass policy、Tunnel ingress、製品公開状態を確認する。
+切替では、対応するBypass applicationを有効にする前に、必要なTunnel routingを設定する。
 
-`public-protocol-paths.json` is the route allowlist. It includes only `/mcp`, the exact protected-resource and OAuth discovery metadata paths, OAuth authorization/token/introspection/revocation/consent endpoints, the login method and session reads, Passkey authentication options/verification, and fixed upstream OIDC sign-in/callback endpoints. The dedicated OAuth UI has exact Access paths for `/oauth/login`, `/oauth/consent`, and `/oauth/assets/*`; these static paths do not get Tunnel ingress entries. It does not include OAuth client registration, auth administration, Passkey management, project/data API routes, or wildcard `/api/auth/*`. FastifyはOpaque AT、権威的Session、scope、project/object認可を維持する。採用目標ではAT用JWKSと不要な下流OIDC/UserInfo公開経路をallowlistから除く。Cloudflare Access JWT検証と上流OIDC検証は廃止対象外。 Preserve the author application, the two CI identity applications and their AUDs. The catch-all Tunnel rule requires the author AUD.
+`public-protocol-paths.json` がroute allowlistの正本である。対象は `/mcp`、保護対象リソースとOAuth discovery metadataの個別path、OAuthのauthorization/token/introspection/revocation/consent endpoint、login methodとsession読取り、Passkeyの認証options/verification、固定された上流OIDCのsign-in/callback endpointに限る。専用OAuth UIには `/oauth/login`、`/oauth/consent`、`/oauth/assets/*` の個別Access pathを設定する。これらの静的pathにTunnel ingressを設定しない。OAuth client登録、認証管理、Passkey管理、project/data API route、wildcard `/api/auth/*` は含めない。FastifyはOpaque AT、権威的なSession、scope、project/object認可を維持する。採用目標ではAT用JWKSと不要な下流OIDC/UserInfo公開経路をallowlistから除く。Cloudflare Access JWT検証と上流OIDC検証は廃止対象外とする。author application、2つのCI identity applicationとそれぞれのAUDは維持する。catch-all Tunnel ruleではauthor AUDを必須とする。
 
-Cloudflare documents that a more specific app path takes precedence without inheriting the hostname's parent policy, and that a Bypass/Everyone rule disables Access enforcement for that path. The OAuth login and consent pages use a dedicated Vite entry whose HTML and hashed assets stay under `/oauth/assets/*`. The Bypass entries cover only these two pages and that asset prefix; generic `/assets/*`, the Desktop UI route and all other static content stay behind the parent Access application. The retired `/mobile/` route has no Access exception or compatibility alias. Do not claim remote end-to-end OAuth acceptance from source review or metadata alone. See [Application paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) and [Bypass a public endpoint](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint).
+Cloudflareの仕様では、より具体的なapp pathはhostnameの親policyを継承せずに優先され、Bypass/Everyone ruleを設定するとそのpathではAccess enforcementが無効になる。OAuthのlogin pageとconsent pageは専用Vite entryを使用し、HTMLとhash付きassetを `/oauth/assets/*` 配下に置く。Bypass entryの対象はこの2つのpageとasset prefixだけとする。一般の `/assets/*`、Desktop UI route、その他すべての静的コンテンツには親Access applicationを適用する。廃止済みの `/mobile/` routeにはAccessの例外も互換aliasも設けない。source reviewやmetadataだけを根拠にremote end-to-end OAuth受入済みと主張しない。詳細は[Application paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)および[Bypass a public endpoint](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint)を参照する。
 
-The zone owner controls the shared WAF and rate-limit rules. If an interactive challenge affects an allowed protocol path, the zone rule owner must review a narrow method/path exception that preserves the rule's other predicates and all rate controls. Do not skip the whole hostname, `/api/*`, `/api/auth/*`, or all requests to a public route.
+共有WAFとrate-limit ruleはzone ownerが管理する。対話型challengeが許可済みprotocol pathに影響する場合、zone ruleのownerは、ほかのpredicateとすべてのrate controlを維持する限定的なmethod/path例外を審査する。hostname全体、`/api/*`、`/api/auth/*`、公開routeへの全requestを除外してはならない。
 
-Require a reviewed diff limited to the named exact-path Access apps and the corresponding Tunnel ingress.
-For rollback, verify that origin-side Access JWT validation is restored before removing the Bypass applications.
-Source verification uses isolated fixtures and preserves the live deployment.
+レビュー対象のdiffは、指定されたpath限定のAccess appと対応するTunnel ingressだけに絞る。
+切り戻しでは、Bypass applicationを削除する前にorigin側のAccess JWT検証が復元されたことを確認する。
+source検証には隔離fixtureを使い、稼働中の配備環境を変更しない。
 
-After a separately authorized edge change, run `pnpm verify:public-oauth-edge` with only `CODEXIA_PUBLIC_ORIGIN` set. This read-only probe sends no Access service token, cookie or bearer token. It checks the exact resource metadata audience and scope ceiling, OAuth AS discovery（Opaque構成では下流OIDC/JWKSを要求しない）, the two required login reads, the dedicated login/consent HTML and every directly referenced `/oauth/assets/*` file, the expected `/mcp` 401 challenge, anonymous denial of `/api/projects`, and continued Access protection of `/desktop`. It does not complete an OAuth authorization code flow; use the disposable OAuth integration acceptance for that.
+edge変更を別途承認した後、`CODEXIA_PUBLIC_ORIGIN` だけを設定して `pnpm verify:public-oauth-edge` を実行する。この読取り専用probeはAccess service token、cookie、bearer tokenを送信しない。resource metadataのaudienceとscope上限、OAuth AS discovery（Opaque構成では下流OIDC/JWKSを要求しない）、必要な2種類のlogin read、専用login/consent HTMLとそこから直接参照される `/oauth/assets/*` の全file、想定される `/mcp` の401 challenge、匿名による `/api/projects` の拒否、`/desktop` にAccessが引き続き適用されることを確認する。OAuth authorization code flowは完了しないため、その確認には使い捨てOAuth integration acceptanceを使う。
 <<<
 
 [[/SECTION]]

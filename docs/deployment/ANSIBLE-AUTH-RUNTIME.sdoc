@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: e05e7a4f81e6f88ad5cfa8e363dbfe90
-TITLE: Better Auth runtime provisioning
+TITLE: Better Authランタイムの構成
 UID: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME
 OPTIONS:
   ENABLE_MID: True
@@ -29,7 +29,7 @@ secret bytesは `no_log` で読み、標準入力からrootless Podman secrets�
 [[SECTION]]
 MID: 3f2b9856d94c83ce34f6f3a6f7aac70a
 UID: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser
-TITLE: First owner through the browser
+TITLE: ブラウザーからの初回Owner登録
 
 [TEXT]
 MID: a4c1ebf90318bab84b6e7acb5aea889f
@@ -53,7 +53,7 @@ ownerがPasskeyを登録した後、VM内の共通Bootstrapで `--prepare-activa
 [[SECTION]]
 MID: 6f64a8d6997d79ac25a2cbb092d540ac
 UID: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-legacy-initial-owner-and-oauth-client-registration
-TITLE: Legacy initial owner and OAuth client registration
+TITLE: 廃止した初回Owner登録とOAuth client登録
 
 [TEXT]
 MID: 5202e2dacb0b0536ad258ba3ed109fde
@@ -66,12 +66,12 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 13e29989163f492a7f83fc99085734ee
 UID: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-standalone-mcp-oauth-configuration
-TITLE: Standalone MCP OAuth configuration
+TITLE: 独立MCP OAuth clientの設定
 
 [TEXT]
 MID: 670f2498a80963ea1cb04bd1df6ad2c6
 STATEMENT: >>>
-After owner enrollment, configure `codexia_oauth_mcp_client_ids` and `codexia_oauth_mcp_project_assignments` together for separately approved, registered MCP clients. The IDs are comma-separated. The assignments map each client to a nonempty list of existing PostgreSQL project UUIDs. Owner and introspection clients have distinct IDs. The stage writes both settings to the private runtime snapshot. The API verifies registered clients and existing project assignments at startup. Leave both settings omitted to keep MCP OAuth clients disabled.
+owner登録後、別途承認・登録したMCP clientについて、`codexia_oauth_mcp_client_ids` と `codexia_oauth_mcp_project_assignments` を必ず同時に設定する。IDはカンマ区切りで指定する。割当てでは、各clientに既存PostgreSQL project UUIDを1件以上対応付ける。owner clientとintrospection clientには異なるIDを使う。このstageは両方の設定を非公開のruntime snapshotに書き込む。APIは起動時に、clientの登録状態と割り当て先projectの存在を確認する。MCP OAuth clientを無効のままにする場合は、両設定を省略する。
 <<<
 
 [[/SECTION]]
@@ -79,14 +79,14 @@ After owner enrollment, configure `codexia_oauth_mcp_client_ids` and `codexia_oa
 [[SECTION]]
 MID: 8c99165b5a5abea76349f1fa068ead7e
 UID: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-existing-owner-device-loss-recovery
-TITLE: Existing owner device-loss recovery
+TITLE: 既存Ownerが端末を失った場合の復旧
 
 [TEXT]
 MID: 9fdd56ad10555bbf86f336ade0506aac
 STATEMENT: >>>
-Recovery applies only to the exact `CODEXIA_OAUTH_OWNER_SUBJECT` already staged for a healthy Better Auth deployment. Prepare private `bootstrap.env`, `tls.crt`, and `tls.key` files owned by `codexia`, with `bootstrap.env` containing only the dedicated `CODEXIA_AUTH_BOOTSTRAP_ORIGIN=https://<bootstrap-host>:8443`. The setup hostname must be a strict subdomain of the staged production authentication hostname, so the replacement credential remains valid on the production Passkey RP. Open the pinned operator SSH connection and use the service shell described above to run `~/.local/bin/codexia-grant-passkey-recovery --apply <reviewed-full-image-digest>`. This explicit transaction revokes every owner session and every stored OAuth access and refresh grant, including `offline_access`, then prints one ten-minute grant stored by digest. The transaction also writes a durable `codexia_auth.passkey_recovery_audit` record with the owner ID, timestamp, revocation counts, and grant expiry; the one-use grant is never included in that record. The launcher writes the same sanitized event to the system journal under `codexia-passkey-recovery`, without logging the grant. A second grant cannot be issued until the active grant expires.
+この復旧手順は、正常稼働中のBetter Auth配備にすでに設定されている `CODEXIA_OAUTH_OWNER_SUBJECT` と完全に一致するownerだけを対象とする。`codexia` が所有する非公開の `bootstrap.env`、`tls.crt`、`tls.key` を準備する。`bootstrap.env` には専用の `CODEXIA_AUTH_BOOTSTRAP_ORIGIN=https://<bootstrap-host>:8443` だけを記載する。新しいcredentialを本番Passkey RPでも使えるように、setup hostnameは設定済みの本番認証hostnameの厳密なsubdomainとする。固定したoperator SSH接続を開き、前述のservice shellから `~/.local/bin/codexia-grant-passkey-recovery --apply <reviewed-full-image-digest>` を実行する。この明示的なtransactionは、`offline_access`を含むすべてのowner sessionと保存済みOAuth access/refresh grantを失効させ、digestで保護された10分間有効のgrantを1つ表示する。あわせて、owner ID、時刻、失効件数、grantの有効期限を `codexia_auth.passkey_recovery_audit` に永続記録する。1回限りのgrant自体は監査記録へ含めない。launcherは同じ内容を秘匿処理したeventを `codexia-passkey-recovery` というsystem journal項目に記録し、grantは記録しない。有効なgrantの期限が切れるまで、2つ目のgrantは発行できない。
 
-With the operator SSH forward open, run `~/.local/bin/codexia-recover-passkey --apply <reviewed-full-image-digest>`. Open the dedicated HTTPS setup page, enter the one-time grant, and register a replacement Passkey for the existing owner ID. Close the launcher and SSH forward and remove the temporary bootstrap and TLS files. Sign in again through the normal production login page. Recovery does not create an author, delete or migrate manuscript data, change the configured owner ID, or register OAuth clients.
+operator SSH forwardを開いたまま、`~/.local/bin/codexia-recover-passkey --apply <reviewed-full-image-digest>` を実行する。専用HTTPS setup pageを開き、1回限りのgrantを入力して、既存owner IDに代替Passkeyを登録する。launcherとSSH forwardを閉じ、一時的なbootstrap/TLS fileを削除する。通常の本番login pageから再度サインインする。この復旧では新しい作者を作成せず、原稿データを削除・移行せず、設定済みowner IDを変更せず、OAuth clientを登録しない。
 <<<
 
 [[/SECTION]]
