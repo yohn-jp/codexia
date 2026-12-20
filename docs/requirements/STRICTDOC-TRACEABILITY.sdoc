@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 062a5341738d7a9440a01e403c0efc99
 STATEMENT: >>>
-**種別: 規範的な要求・実装・検証の追跡設計。** [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, Requirements governance] と [LINK: DOC-REQUIREMENT-REGISTER, Requirement register] が採用済みREQ-IDと追跡対象を所有する。要求の正しさや製品適合をStrictDoc単独で証明するものではない。ゲートの観測・残件の現在値は生成ビューとIssueに置き、本書は生成と判定の契約を定義する。ツール選定は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain]。
+**種別: 規範的な要求・実装・検証の追跡設計。** [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, 要求管理] と [LINK: DOC-REQUIREMENT-REGISTER, 採用済み要求正本] が採用済みREQ-IDと追跡対象を所有する。要求の正しさや製品適合をStrictDoc単独で証明するものではない。ゲートの観測・残件の現在値は生成ビューとIssueに置き、本書は生成と判定の契約を定義する。ツール選定は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様ツールチェーン]。
 <<<
 
 [[SECTION]]
@@ -23,11 +23,11 @@ TITLE: 二択の結論と適用範囲
 [TEXT]
 MID: 8e477ceb9a7794ae13ea1cdac92e70b6
 STATEMENT: >>>
-- **採用:** StrictDoc。要求の関係・source file/range trace、双方向coverage matrix、静的HTML、JSON/ReqIF exportが中核。
-- **不採用:** Sphinx-Needs。強力なDocs-as-Codeだが、Sphinx/MyST、各種need import/link拡張を組み合わせて今回の追跡を構築する設計となる。Codexiaは要求とソース追跡を専門ツールに一元化したい。
-- **未保証:** StrictDocのMarkdown文書形式は公式にexperimental。ネイティブSDoc内では標準の本文マークアップを利用する。TypeScript/TSXのAST関数同定は公式な実装済み保証がなく、Node `node:test` / PlaywrightのJUnit形式は、StrictDocが公式に挙げる自動取り込み形式に含まれていない。ファイル/範囲relationとテストID参照が基礎であり、自動symbol coverageやJUnit ingestの完全対応を前提にしない。
+- **採用:** StrictDoc。要求の関係、ソースファイルと範囲の追跡、双方向の網羅性マトリクス、静的HTML生成、JSON/ReqIF形式への出力が中核。
+- **不採用:** Sphinx-Needs。強力なDocs-as-Codeだが、Sphinx/MyST、各種needの取り込み・リンク拡張を組み合わせて今回の追跡を構築する設計となる。Codexiaは要求とソース追跡を専門ツールに一元化したい。
+- **未保証:** StrictDocのMarkdown文書形式は公式にexperimental（実験的）である。ネイティブSDocでは標準の本文記法を利用する。TypeScript/TSXのASTによる関数同定は公式に実装済みの保証がなく、Nodeの`node:test`やPlaywrightのJUnit形式は、StrictDocが公式に挙げる自動取り込み形式に含まれていない。ファイルや範囲の関係とテストID参照が基礎となり、シンボル単位の自動網羅やJUnit形式の完全な取り込みを前提にしない。
 
-公式: [StrictDoc formats](https://strictdoc-project.github.io/formats/)、[Markdown specification](https://strictdoc.readthedocs.io/en/latest/latest/spec/Markdown.md.html)、[Source-code traceability](https://strictdoc.readthedocs.io/en/latest/latest/docs/strictdoc_01_user_guide.html)。
+公式: [StrictDocの形式](https://strictdoc-project.github.io/formats/)、[Markdown仕様](https://strictdoc.readthedocs.io/en/latest/latest/spec/Markdown.md.html)、[ソースコード追跡](https://strictdoc.readthedocs.io/en/latest/latest/docs/strictdoc_01_user_guide.html)。
 <<<
 
 [[/SECTION]]
@@ -40,21 +40,21 @@ TITLE: 要求の編集正本と導出
 [TEXT]
 MID: 65ee74b8568e17ff69ddcb3cfe46c94b
 STATEMENT: >>>
-`docs/requirements/REQUIREMENT-REGISTER.sdoc` はStrictDoc nodeの**唯一の編集正本**である。REQ-ID、要求文、採用ラベル、設計owner参照を所有する。採用状態と実装/適合の時点状態は異なり、実装候補とテスト候補の参照を適合証拠とみなさない。
+`docs/requirements/REQUIREMENT-REGISTER.sdoc` はStrictDocノードの**唯一の編集正本**である。REQ-ID、要求文、採用ラベル、設計所有者への参照を所有する。採用状態と実装・適合の時点状態は異なり、実装候補とテスト候補の参照を適合証拠とみなさない。
 
-1. 各`REQ-*`は個別のネイティブStrictDoc nodeで管理する。改訂時は設計の所有カノンと照合し、意味と参照を維持する。
-2. `REQ-*` の既存IDは変更・再利用しない。`O01/O02` 等の個々の検証義務もrelation可能なnodeまたは検証IDとして管理する。
-3. 同一要求をMarkdown表とStrictDoc nodeで**並行編集しない**。Requirement registerだけを編集し、HTML/JSONを生成物として扱う。
-4. 正本の移動・分割では、採用済み要求と検証義務、採用判断、MID、relationを継承する。専門契約や図の所有権は領域ごとの専門モデルに残す。
-5. 生成されたHTML、matrix、JSON、ReqIFは派生物。公開済み表に誤りがあれば要求源と関連付けを直し、生成物を手編集しない。
+1. 各`REQ-*`は個別のネイティブStrictDocノードで管理する。改訂時は設計を所有するカノンと照合し、意味と参照を維持する。
+2. `REQ-*`の既存IDは変更・再利用しない。`O01/O02`などの個々の検証義務も、関係付け可能なノードまたは検証IDとして管理する。
+3. 同一要求をMarkdownの表とStrictDocノードで**並行編集しない**。要求登録簿だけを編集し、HTML/JSONは生成物として扱う。
+4. 正本の移動・分割では、採用済み要求と検証義務、採用判断、MID、関係を引き継ぐ。専門契約や図の所有権は各領域の専門モデルに残す。
+5. 生成されたHTML、マトリクス、JSON、ReqIFは派生物である。公開済みの表に誤りがあれば、要求の正本と関係を直し、生成物を手編集しない。
 
-**Authoring形式:** `scripts/strictdoc/requirements.in` と対応するlockfileに固定したStrictDoc、および共有Grammar `codexia.sgra` を使う。Grammar は `REQUIREMENT`、`OBLIGATION`、`TEST` の既存属性と関係を定義する。CI は同一 source から標準 HTML/JSON を2回生成し、HTML の検索タイムスタンプと、StrictDoc 検索インデックスの key 順および集合の列挙順だけを正規化する。両出力で MID、集合の要素とその他の内容を比較する。
+**執筆形式:** `scripts/strictdoc/requirements.in` と対応するlockfileに固定したStrictDoc、および共有Grammar `codexia.sgra` を使う。Grammar は `REQUIREMENT`、`OBLIGATION`、`TEST` の既存属性と関係を定義する。CIは同一のソースから標準HTML/JSONを2回生成する。HTMLの検索タイムスタンプとStrictDoc検索インデックスのキー順、集合の列挙順だけを正規化し、両出力のMID、集合の要素、その他の内容を比較する。
 
-TEST nodeには、`Execution scope`として`TRACE_NODE`、`TRACE_BROWSER`、`PRODUCT`のいずれかを記録する。テスト実装のネイティブ登録には、安定したTEST-IDを文字列リテラルの`[TEST-ID]` prefixとして置く。AST discoveryは登録からID、source path、行、表示名を導出する。複数の独立したTEST-IDを一つのテストケースが検証する場合は、登録タイトルの先頭に異なるID prefixを連続して置き、各IDを同じsource registrationへ結ぶ。Requirement RegisterのTEST nodeには`Case name`や`File` relationを複製せず、source位置を手入力しない。
+TESTノードには、`EXECUTION_SCOPE`として`TRACE_NODE`、`TRACE_BROWSER`、`PRODUCT`のいずれかを記録する。テスト実装のネイティブ登録には、安定したTEST-IDを文字列リテラルの`[TEST-ID]`という接頭辞として置く。ASTによる静的検出からID、ソースパス、行番号、表示名を導出する。複数の独立したTEST-IDを一つのテストケースが検証する場合は、登録タイトルの先頭に異なるID接頭辞を続けて置き、各IDを同じソース登録に結び付ける。要求登録簿のTESTノードには`Case name`や`File`関係を複製せず、ソース位置を手入力しない。
 
-AST discoveryは静的な登録を列挙し、実行結果とは別の情報として扱う。discovery対象のテストsourceを変更したPRは既存の`requirements-trace` taskを選択する。テストをStrictDoc trace taskの実行対象から移動しても、登録に付いたExecution scopeからsource fileを再発見して同じsuiteへ含める。`TRACE_NODE`と`TRACE_BROWSER`はStrictDoc trace taskで実行し、`PRODUCT`は通常の製品検証taskで実行する。trace taskで実行しない`PRODUCT`の結果を`NOT_RUN`から昇格しない。
+ASTによる静的検出ではテスト登録を列挙し、実行結果とは別の情報として扱う。静的検出対象のテストソースを変更したPRは、既存の`requirements-trace`タスクを選択する。テストをStrictDocの追跡タスクの実行対象から移動しても、登録に付いた`EXECUTION_SCOPE`からソースファイルを再発見し、同じテストスイートに含める。`TRACE_NODE`と`TRACE_BROWSER`はStrictDocの追跡タスクで実行し、`PRODUCT`は通常の製品検証タスクで実行する。追跡タスクで実行しない`PRODUCT`の結果を`NOT_RUN`から昇格しない。
 
-要求nodeは`REQUIREMENT-REGISTER.sdoc`に記録し、StrictDoc grammarとJSON exportをCIで検査する。以下は簡略化した構造例:
+要求ノードは`REQUIREMENT-REGISTER.sdoc`に記録し、StrictDocのGrammarとJSON出力をCIで検査する。以下は簡略化した構造例:
 
 ~~~strictdoc
 [REQUIREMENT]
@@ -63,7 +63,7 @@ DECISION_STATUS: ACCEPTED
 STATEMENT: 全ての作品本文・Revision等の永続正本はPostgreSQLとする。
 ~~~
 
-要求登録簿は`Decision status = ACCEPTED`のみを採用ラベルとして保持し、ID一意性を検証する。`Conformance status`・`Applicability`・`Exact-run reference`は登録簿で手入力せず、Traceabilityの生成ビューで観測として分類する。実際の要求本文と受入条件は各nodeおよびowner文書が所有する。
+要求登録簿は`DECISION_STATUS: ACCEPTED`だけを採用ラベルとして保持し、IDの一意性を検証する。`CONFORMANCE_STATUS`、`APPLICABILITY`、`EXACT_RUN_REFERENCE`は登録簿へ手入力せず、要求追跡の生成ビューで観測結果として分類する。要求本文と受入条件は各ノードと所有文書が持つ。
 <<<
 
 [[/SECTION]]
@@ -76,18 +76,18 @@ TITLE: 関係モデル
 [TEXT]
 MID: 1a9f16b3884660981a7c736a264f5e42
 STATEMENT: >>>
-| 関係 | 始点 → 終点 | 具体的なリンク |
+| 関係 | 始点 → 終点 | 具体例 |
 | --- | --- | --- |
-| decomposes | REQ → obligation | REQ-API-002 → 保存競合・冪等性・応答不明の各義務 |
-| specified-by | obligation → normative design | API-CONTRACTのoperation、AUTHN/AUTHZのprincipal、STATE-ATLASのscreen state |
-| realized-by | obligation → implementation | `packages/api/src/persistence-routes.ts` のPATCH分岐と関連store symbol |
-| exercised-by | obligation → verification scenario | TEST-API-...、TEST-DB-...、existing test title/target |
-| verified-by | TEST-ID → exact-source evidence | GitHub Actions run/job/attempt/artifact/digest（実行済みである場合のみ） |
-| reverse-trace | code/test/route/object → REQ | 意味が不明なコード・旧compatibility・無関係テストを見つける |
+| 分解 | REQ → 義務 | REQ-API-002 → 保存競合、冪等性、応答不明に関する各義務 |
+| 規定 | 義務 → 規範的な設計 | API-CONTRACTの操作、AUTHN/AUTHZの主体、STATE-ATLASの画面状態 |
+| 実現 | 義務 → 実装 | `packages/api/src/persistence-routes.ts` のPATCH分岐と関連storeシンボル |
+| 検証 | 義務 → 検証シナリオ | TEST-API-...、TEST-DB-...、既存テストの名称・対象 |
+| 証拠 | TEST-ID → 対象ソースに一致する実行証拠 | GitHub Actionsのrun/job/attempt/artifact/digest（実行済みである場合のみ） |
+| 逆引き追跡 | コード・テスト・経路・オブジェクト → REQ | 意味が不明なコード、旧互換経路、無関係なテストを見つける |
 
-正本には対象ファイルと変更に追随可能な実装識別子を記録し、行番号は生成時に導出する。実装relationはsource file scopeと既存の関数・export・route・DDL object等の意味的識別子を保持し、手入力の`Lines`属性を持たない。ファイル関係だけで個々の義務を実装済みとみなさない。
+正本には対象ファイルと変更に追随可能な実装識別子を記録し、行番号は生成時に導出する。実装関係にはソースファイルの範囲と、既存の関数・export・経路・DDLオブジェクトなどの意味的識別子を保持し、手入力の`Lines`属性を持たない。ファイル関係だけで個々の義務を実装済みとみなさない。
 
-外部のOpenAPI Operation ID、MCP tool名、SQL table/trigger、Cloudflare edge contract、CI taskなどへは、主に契約ファイル/owner内の一意のID・安定したGitのsource pathへ参照を作る。存在するコードを自動的に要求へ採用しない。
+外部のOpenAPI Operation ID、MCP ツール名、SQLのテーブルやトリガー、Cloudflare Edge契約、CIタスクなどへは、主に契約ファイルや所有文書内の一意のID、変更に追随可能なGitのソースパスを参照する。存在するコードを自動的に要求へ採用しない。
 <<<
 
 [[/SECTION]]
@@ -102,9 +102,9 @@ MID: 94eb78a0e6369518f9fca43f68af6541
 STATEMENT: >>>
 要求の採用判断と実装・検証の観測状態は別の正本で管理する。要求登録簿は`DECISION_STATUS: ACCEPTED`だけを持つ。`PROPOSED`はIssue、`RETIRED`はGit履歴・終了Issue/PRが所有する。採用済みの将来契約も`ACCEPTED`であり、`CURRENT`/`FUTURE_TARGET`をカノンの時点ラベルとしない。
 
-- **追跡対応:** `UNMAPPED`、`PARTIAL`、`BLOCKED`、`MAPPED_UNVERIFIED`は登録済みrelationとソースから導出する。実装完了や意味的適合を意味しない。
+- **追跡対応:** `UNMAPPED`、`PARTIAL`、`BLOCKED`、`MAPPED_UNVERIFIED`は登録済みの関係とソースから導出する。実装完了や意味的適合を意味しない。
 - **製品適合:** `VERIFIED`、`DEVIATION`、`NOT_APPLICABLE`には対象ソース・環境・義務・実行根拠が必要である。設計正本の静的属性から導出しない。
-- **実行証拠:** source SHA、repository、run/attempt、job/task、TEST-ID、結果、artifact digestを正規producerから取得する。未実行・失敗を成功扱いしない。
+- **実行証拠:** ソースSHA、リポジトリ、run/attempt、job/task、TEST-ID、結果、artifact digestを正規生成元から取得する。未実行・失敗を成功扱いしない。
 - **公開:** 公開ビューには必要な要約だけを載せ、資格情報、作者原稿、保護された実行資料を含めない。
 
 状態ラベルの名称と唯一の所有先は [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY-文書の種別, 文書の種別と状態ラベル] に従う。
@@ -124,13 +124,13 @@ STATEMENT: >>>
 | --- | --- | --- |
 | TRC-01 | 採用済みREQ-IDの一意性・安定性 | ただ一つのStrictDoc要求正本からUID/MID/関係を照合する |
 | TRC-02 | SDocからの決定論的HTML/JSON生成 | 同じ正本入力は同じ出力となる。生成結果を編集正本にしない |
-| TRC-03 | REQ→obligation→設計/source→TEST-ID | 明示された関係だけを投影。欠損をgapとして表示し、source参照を適合証拠と見なさない |
-| TRC-04 | 実装面からの逆引き | HTTP/MCP/DB/Web/iOS/IaC/Ansible/CIを同じsource SHAでbounded探索。動的副作用・実環境を静的sourceから推測しない |
-| TRC-05 | TEST-IDから実行観測へ | TEST登録のAST discoveryと対象source・run/attempt・artifactの一致を確認する。存在だけをPASSにしない |
-| TRC-06 | 識別子・関係の異常検出 | 重複UID、不正MID、切れた関係、source不一致の実行証拠を拒否する |
-| TRC-07 | 要求・追跡の公開投影 | 単一のRepository Audit Pages公開者を利用し、sourceと公開URLの観測を別に扱う |
+| TRC-03 | REQ→義務→設計・ソース→TEST-ID | 明示された関係だけを投影する。欠落は未解決項目として表示し、ソース参照を適合証拠と見なさない |
+| TRC-04 | 実装面からの逆引き | HTTP/MCP/DB/Web/iOS/IaC/Ansible/CIを同じソースSHAで範囲を限定して探索する。動的な副作用や実環境の状態を静的なソースから推測しない |
+| TRC-05 | TEST-IDから実行観測へ | TEST登録のASTによる静的検出と、対象ソース・run/attempt・artifactの一致を確認する。登録の存在だけでPASSにしない |
+| TRC-06 | 識別子・関係の異常検出 | 重複UID、不正MID、切れた関係、ソースと一致しない実行証拠を拒否する |
+| TRC-07 | 要求・追跡の公開投影 | 単一のRepository Audit Pages公開処理を利用し、ソースと公開URLの観測を別に扱う |
 
-個別ゲートの`PASS`/`PARTIAL`/`BLOCKED`、当該SHAの残件と実測は生成レポート・PRが所有する。本表へ時点結果を書き戻さない。
+個別ゲートの`PASS`/`PARTIAL`/`BLOCKED`、当該SHAの残件と実測は生成レポートやPRに記録する。本表へ時点結果を書き戻さない。
 <<<
 
 [[/SECTION]]
@@ -143,9 +143,9 @@ TITLE: 追跡ビューの投影境界
 [TEXT]
 MID: ccd0e5638ce63e1e3cfacfba5b1f2575
 STATEMENT: >>>
-追跡ビュー`/requirements/traceability/`は、同一source SHAに結び付く`obligationTrace`、`reverseTrace`、`caseExecutions`から要求・義務・実装面・テスト・証拠・gapを投影する。StrictDocのMatrix、Deep Trace、Coverage Table、HTML/JSONへの参照も導出する。候補REQを採用済みrelationへ昇格しない。
+追跡ビュー`/requirements/traceability/`は、同じソースSHAに結び付く`obligationTrace`、`reverseTrace`、`caseExecutions`から要求・義務・実装面・テスト・証拠・未解決項目を表示する。StrictDocの`Matrix`（マトリクス）、`Deep Trace`（詳細追跡）、`Coverage Table`（網羅性表）、HTML/JSONへの参照も導出する。候補REQを採用済みの関係へ昇格しない。
 
-検索・領域・追跡状態・surface種別のフィルタは生成ビューに置き、状態と対象SHAを区別できるようにする。`UNMAPPED`は記録上の未接続を意味し、実装不存在を証明しない。静的source scanは動的route、実画面・実機、live DB、適用済みCloudflare・Ansible/hostの実際の挙動を保証しない。これらの観測不足は生成ビューに置き、カノンに現在の残件一覧を手入力しない。
+検索・領域・追跡状態・実装面の種別のフィルタは生成ビューに置き、状態と対象SHAを区別できるようにする。`UNMAPPED`は記録上の未接続を意味し、実装の不存在を証明しない。静的なソース走査では、動的な経路、実画面や実機の挙動、稼働中のDB、適用済みCloudflareやAnsible、ホストの実際の挙動を保証できない。こうした観測不足は生成ビューに置き、カノンに現在の残件一覧を手入力しない。
 <<<
 
 [[/SECTION]]
@@ -153,20 +153,20 @@ STATEMENT: >>>
 [[SECTION]]
 MID: bc127675fad37da966d77f21c5967149
 UID: DOC-REQUIREMENTS-STRICTDOC-TRACEABILITY-個別義務trace-projection
-TITLE: 個別義務trace projection
+TITLE: 個別義務の追跡投影
 
 [TEXT]
 MID: fd186a766efbf0017ca4fa7604f501e1
 STATEMENT: >>>
-`scripts/strictdoc/obligation-trace.mjs` は、StrictDoc node、ASTで発見したテスト登録、実行観測値から要求→個別義務→設計→source fileと意味的識別子→TEST-ID→exact-source run referenceを投影する補助APIである。入力にないrelationは推測せず、各欠落を`gaps`へ残す。要求の適合状態を認定せず、行の状態は最大でも`MAPPED_UNVERIFIED`であり、実行候補をVERIFIEDへ昇格しない。
+`scripts/strictdoc/obligation-trace.mjs`は、StrictDocノード、ASTで検出したテスト登録、実行の観測値から、要求→個別義務→設計→ソースファイルと意味的識別子→TEST-ID→対象ソースに一致する実行参照を投影する補助APIである。入力にない関係は推測せず、欠落をそれぞれ`gaps`に残す。要求の適合状態は認定しない。行の状態は最大でも`MAPPED_UNVERIFIED`であり、実行候補を`VERIFIED`へ昇格しない。
 
-個別義務nodeは`OBL-<REQ-ID>-O01` UID、`Parent` relationからREQ-ID、`Design reference`文字列から設計アンカー、`Test IDs`から明示TEST-IDを受け取る。実装relationはFile pathと既存の意味的識別子を保持し、手入力の`Lines`を持たない。TEST nodeはREQ `Parent` relationと`Execution scope`を持ち、source path、行、表示名はネイティブ登録のAST discoveryから導出する。TEST nodeに`Case name`や`File` relationを複製しない。義務node側の`Test IDs`がその義務との対応を示す。名前の類似度や実行されたcaseだけからTEST-ID relationを推定しない。
+個別義務ノードは`OBL-<REQ-ID>-O01` UID、`Parent`関係からREQ-ID、`DESIGN_REFERENCE`文字列から設計アンカー、`TEST_IDS`から明示されたTEST-IDを受け取る。実装関係は`File`パスと既存の意味的識別子を保持し、手入力の`Lines`を持たない。TESTノードはREQの`Parent`関係と`EXECUTION_SCOPE`を持つ。ソースパス、行番号、表示名はネイティブ登録をASTで静的検出して導出する。TESTノードに`Case name`や`File`関係を複製しない。義務ノードの`TEST_IDS`がその義務との対応を示す。名前の類似度や実行されたテストケースだけからTEST-IDとの関係を推定しない。
 
-discoveryはliteral `[TEST-ID]` prefixのあるネイティブ登録を静的に列挙する。trace taskは`TRACE_NODE`と`TRACE_BROWSER`に属する発見済みsource fileに加え、既存の固定補助suiteを実行する。`PRODUCT` suiteは製品検証taskに属し、trace taskが未実行結果をPASSに変えない。実行時reporterはTEST-IDとdiscovery済みsource identityで観測を対応づける。未検出・曖昧・未実行の登録はgapまたは個別の未実行状態として残す。
+discoveryは文字列リテラル `[TEST-ID]` 接頭辞のあるネイティブ登録を静的に列挙する。追跡タスクは`TRACE_NODE`と`TRACE_BROWSER`に属する発見済みソースファイルに加え、既存の固定補助テストスイートを実行する。`PRODUCT` テストスイートは製品検証taskに属し、追跡タスクが未実行結果をPASSに変えない。実行時レポーターはTEST-IDとdiscovery済みソース識別情報で観測を対応づける。未検出・曖昧・未実行の登録は未解決項目または個別の未実行状態として残す。
 
-APIの`runEvidence`は観測済みcase execution候補であり、各値は`testId`, canonical `url`, `repository`, `sourceSha`, `runId`, `attempt`, `job`, `task`, `result`を含む。呼出側は`expectedRepository`と`expectedSourceSha`を指定する。run URL、repository、source SHAの不一致や識別情報不足は違反となる。まだartifact upload前のrunも記録できるためartifact ID/digestはこの候補データに含めない。既存 Verify の certification job は製品全体の認定を担い、その契約は変更しない。Pages は個別の成功済みproducerとZIPのidentityを照合して実行観測の要約を生成する。認定状態と観測状態を分離し、未完了・失敗・未実行・取得不能は成功と扱わない。Verify全体の失敗や未完了はPages生成・公開を妨げない。ポーリング、完了待ち、追加publisher、Verify完了を契機とする再生成は設けない。観測時点以降の状態はrunリンクで確認する。登録簿へ`Exact-run reference`を手入力せず、正規の実行証拠から生成する。
+APIの`runEvidence`は観測済みのテストケース実行候補であり、各値は`testId`、正規の`url`、`repository`、`sourceSha`、`runId`、`attempt`、`job`、`task`、`result`を含む。呼出側は`expectedRepository`と`expectedSourceSha`を指定する。run URL、リポジトリ、ソースSHAの不一致や識別情報不足は違反となる。artifactをアップロードする前のrunも記録できるため、artifact ID/digestは候補データに含めない。既存Verifyのcertification jobは製品全体の認定を担い、その契約は変更しない。Pagesは個別の成功済み生成主体とZIPの識別情報を照合して、実行観測の要約を生成する。認定状態と観測状態を分離し、未完了・失敗・未実行・取得不能は成功と扱わない。Verify全体の失敗や未完了はPages生成・公開を妨げない。ポーリング、完了待ち、追加の公開処理、Verify完了を契機とする再生成は設けない。観測時点以降の状態はrunへのリンクから確認する。登録簿へ`EXACT_RUN_REFERENCE`を手入力せず、正規の実行証拠から生成する。
 
-故障注入テストは重複義務UID、切れたTEST-ID、repository外source path、不一致repository、exact-source実行の欠落を検査する。testの存在だけ、または成功結果だけでは要求の適合を証明しない。
+故障注入テストは重複義務UID、切れたTEST-ID、リポジトリ外ソースパス、不一致リポジトリ、対象ソースに一致する実行の欠落を検査する。testの存在だけ、または成功結果だけでは要求の適合を証明しない。
 <<<
 
 [[/SECTION]]
