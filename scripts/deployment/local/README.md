@@ -91,7 +91,16 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 実観測に基づき、R5 Owner有効化準備とR6通常Backend稼働を別々のPlan・承認で進めます。既存Ownerを確認し、登録専用Backendを閉じてから通常Backendを有効化します。Owner登録grantは再発行しません。終了時の後始末が `VERIFIED` であり、再観測でR6が収束していることを確認します。
 
-## 5. 稼働中のBackendを更新する（R8）
+## 5. 執筆を始める・任意で外部 MCP を公開する
+
+終了時の「執筆を始める」URL（公開 origin の `/desktop/`）を開き、Passkey でサインインします。
+「最初の作品を作成」から作品と文書を作り、本文を入力して「作品に保存済み」を確認します。
+外部 MCP クライアントやローカル AI の設定は執筆・保存の前提ではありません。
+
+外部 MCP クライアントが必要な場合だけ、R6 が収束した同じ配備先で `run --enable-public-protocol` を別実行し、表示された対象と公開経路を確認して承認します。
+外部公開の前提と承認境界は[公開プロトコルの段階承認](../../../docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)、クライアント接続要件は [MCP OAuth 設計](../../../docs/architecture/MCP-OAUTH.sdoc) を参照してください。
+
+## 6. 稼働中のBackendを更新する（R8）
 
 初回稼働とは別に、[通常更新の正本](../../../docs/deployment/UPDATE-FLOW.sdoc)に従って保全と独立復元の受入を済ませてから開始します。APTはBootstrapと次の認定済み配備セットを更新するだけで、稼働中のBackendは切り替えません。
 

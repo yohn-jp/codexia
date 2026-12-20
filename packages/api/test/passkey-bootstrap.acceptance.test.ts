@@ -1310,6 +1310,11 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       { setupPath, winnerToken },
     );
     assert.deepEqual(completed, { status: 200, body: { state: 'owner-enrolled', clientsReady: true, sessionConfirmed: true } });
+    if (dist) {
+      await winningPage.goto(`${config.publicOrigin}/console/setup`);
+      await expect(winningPage.getByText(/構築を担当している場合は、SSH 端末で Bootstrap を再開/u)).toBeVisible();
+      await expect(winningPage.getByRole('link', { name: '執筆を始める' })).toHaveCount(0);
+    }
     assert.equal(await app.prepareActivation(), enrolledId);
     // Exactly the iOS owner client and the Introspection client are registered; no Desktop OAuth client exists.
     assert.deepEqual(

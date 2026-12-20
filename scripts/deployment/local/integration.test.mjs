@@ -233,9 +233,12 @@ test('guided runs stop at Owner handoff, then resume through independent prepara
       return true;
     };
     r4Infrastructure(s, { outputs: outputsOf });
+    s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
+    s.deps.protocol = { enabled: () => false };
 
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup']);
+    assert.doesNotMatch(s.notices.join('\n'), /執筆を始める|--enable-public-protocol/u);
     assert.equal(selections, 1);
     assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
     assert.equal(s.readWorld().host.backend.state, 'setup');
@@ -245,6 +248,9 @@ test('guided runs stop at Owner handoff, then resume through independent prepara
     fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(ids.slice(4), ['r5-prepare-activation', 'r6']);
+    const summary = s.notices.join('\n');
+    assert.match(summary, /執筆を始める: https:\/\/example\.test\/desktop\//u);
+    assert.match(summary, /外部 MCP.*--enable-public-protocol/u);
     assert.equal(selections, 2);
     assert.equal(s.readWorld().host.backend.state, 'running');
     assert.ok(hostLockFree(s.state));
@@ -539,13 +545,27 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
     interrupted.host.topology.systemUnits = { gateState: 'closed' };
     fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(interrupted));
 
-    const ids = [];
+    const requests = [];
+    s.deps.multiStage = true;
     s.deps.ui.approve = async request => {
-      ids.push(request.id);
+      requests.push(request);
       return true;
     };
+    const withoutCheckpoint = s.readWorld();
+    delete withoutCheckpoint.host.database.ownerSetupCheckpoint;
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(withoutCheckpoint));
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN);
+    assert.deepEqual(requests, []);
+    assert.ok(s.notices.some(line => /OWNER_SETUP_CHECKPOINT_UNKNOWN/u.test(line)));
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(interrupted));
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(ids, ['r5-owner-publish']);
+    assert.deepEqual(
+      requests.map(request => request.id),
+      ['r5-owner-publish'],
+    );
+    const details = requests[0].details.join('\n');
+    assert.match(details, /発行済みの登録キーは再表示しません/u);
+    assert.doesNotMatch(details, /grant を発行する|grant の発行|キーを一度だけ表示する/u);
     const { vars } = s.calls().at(-1);
     assert.equal(vars.codexia_owner_setup_operation, 'owner-setup-resume');
     assert.equal(vars.codexia_owner_setup_digest, undefined);
@@ -948,8 +968,14 @@ test('public protocol: only a converged runtime may take the approved transition
     const converge = deploy(early);
     early.deps.enablePublicProtocol = true;
     early.deps.ui.approve = async () => assert.fail('R5 must not reach the public-protocol approval');
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: early.deps }), EXIT.NEEDS_ACTION);
-    assert.ok(early.notices.some(line => /PROTOCOL_NOT_ADMITTED/u.test(line)));
+    for (const command of ['plan', 'run']) {
+      early.notices.length = 0;
+      assert.equal(await runLocalBootstrap({ command, deps: early.deps }), EXIT.NEEDS_ACTION);
+      assert.ok(
+        early.notices.some(line => /PROTOCOL_NOT_ADMITTED/u.test(line)),
+        command,
+      );
+    }
     assert.equal(converge.length, 0);
     assert.equal(protocol.requested, false);
   } finally {
@@ -964,6 +990,9 @@ test('public protocol: only a converged runtime may take the approved transition
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     const converge = deploy(s);
     s.deps.enablePublicProtocol = true;
+    s.deps.ui.approve = async () => assert.fail('a plan must not request approval to change the edge');
+    assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
+    assert.equal(converge.length, 0);
     const asked = [];
     s.deps.ui.approve = async request => {
       asked.push(request);

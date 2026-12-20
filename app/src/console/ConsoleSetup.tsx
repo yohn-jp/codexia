@@ -211,15 +211,19 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
       )}
       {current === 'active' && (
         <p role="status" className={styles.lead}>
-          初回登録は完了しています。管理コンソールでPasskeyを使ってサインインできます。
+          初回登録は完了しています。Passkey でサインインして執筆を始められます。
         </p>
       )}
       {typeof status !== 'string' && status.state === 'owner-enrolled' && (
         <>
           <p role="status" className={styles.lead}>
             {status.clientsReady
-              ? 'PasskeyとOAuthクライアントの準備が完了しました。構築担当者が公開を承認するまでお待ちください。'
-              : '所有者のPasskeyを登録しました。Web・iOS・API認証に必要なクライアントの準備状況を確認してください。'}
+              ? 'Passkey と OAuth クライアントの準備が完了しました。通常の機能はまだ利用できません。'
+              : '所有者の Passkey を登録しました。OAuth クライアントの準備状況はまだ確認できていません。'}
+          </p>
+          <p className={styles.lead}>
+            構築を担当している場合は、SSH 端末で Bootstrap を再開し、通常 Backend の有効化を確認してください。
+            構築担当者が別にいる場合は、登録完了を伝えてください。
           </p>
           {Boolean(status.sessionConfirmed) && <p className={styles.lead}>このブラウザーで登録完了を確認しました。</p>}
         </>
@@ -338,6 +342,11 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
             >
               登録状況を更新
             </Button>
+          )}
+          {current === 'active' && (
+            <a href="/desktop/" className={`codexia-console__link ${styles.link}`}>
+              執筆を始める
+            </a>
           )}
           {(current === 'active' || current === 'blocked') && (
             <a href={consoleUrl} className={`codexia-console__link ${styles.link}`}>
