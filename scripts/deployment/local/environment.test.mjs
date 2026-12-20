@@ -173,7 +173,8 @@ describe('fresh VM state', () => {
     fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
     const receipt = path.join(options.stateDirectory, 'bootstrap-secret-ids.json');
     fs.writeFileSync(receipt, '{}', { mode: 0o600 });
-    for (const id of ['state.credentials', 'postgres.socket']) assert.equal(byId(await checkEnvironment(options), id).status, 'PENDING', id);
+    for (const id of ['state.credentials', 'postgres.socket'])
+      assert.equal(byId(await checkEnvironment(options), id).status, 'PENDING', id);
     fs.chmodSync(receipt, 0o644);
     assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'MISSING', 'a non-private receipt is no evidence');
   });
