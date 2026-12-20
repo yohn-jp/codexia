@@ -546,9 +546,6 @@ function createApiServer(
     }
     void ready.then(() => app.routing(request, response)).catch((error: unknown) => sendError(response, error));
   });
-  // The Fastify server option that defaults to 72 s does not apply to this externally created Node server.
-  // Node's own 5 s would close idle keep-alive connections before a client that was briefly busy reuses them.
-  server.keepAliveTimeout = 72_000;
   const sockets = new WebSocketServer({
     noServer: true,
     clientTracking: false,

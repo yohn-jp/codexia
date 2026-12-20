@@ -12,6 +12,7 @@ export type AuthorApiFetch = APIRequestContext['fetch'];
 export interface AuthorSession {
   origin: string;
   fetch: AuthorApiFetch;
+  withRequestContext(request: APIRequestContext): AuthorSession;
 }
 export type AuthorizeAuthor = (
   shell: Shell,
@@ -34,6 +35,7 @@ export function createAuthorSession(request: APIRequestContext, origin: string, 
         headers: { ...options?.headers, Authorization: `Bearer ${accessToken}` },
       });
     },
+    withRequestContext: next => createAuthorSession(next, origin, accessToken),
   };
 }
 

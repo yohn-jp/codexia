@@ -689,10 +689,20 @@ for (const departure of [false, true]) {
   test(`recent activity rejects reversed PUT delivery${departure ? ' during pagehide keepalive' : ''}`, async ({
     browser,
     page,
+    playwright,
     authorizeAuthor,
   }) => {
     const f = await longFixture(authorizeAuthor, page);
     const { author } = f;
+    const readDeliveredActivity = async (session: AuthorSession) => {
+      // The stored-state oracle is independent of the idle lifetime of the fixture proxy's previous connection.
+      const request = await playwright.request.newContext();
+      try {
+        return await activity(session.withRequestContext(request), f.project.id);
+      } finally {
+        await request.dispose();
+      }
+    };
     const editor = manuscriptEditor(page);
     await editor.press('Control+End');
     await expect
@@ -751,9 +761,9 @@ for (const departure of [false, true]) {
       // establish reversed delivery; require the newer PUT's own completion.
       expect((await newerResponse).ok()).toBe(true);
       await expect
-        .poll(async () => (await activity(author, f.project.id)).items.find(item => item.deviceType === 'desktop')?.sentenceOffset)
+        .poll(async () => (await readDeliveredActivity(author)).items.find(item => item.deviceType === 'desktop')?.sentenceOffset)
         .toBe(latest.sentenceOffset);
-      const newer = (await activity(author, f.project.id)).items.find(item => item.deviceType === 'desktop');
+      const newer = (await readDeliveredActivity(author)).items.find(item => item.deviceType === 'desktop');
       const olderResponse = page.waitForResponse(
         response =>
           response.url().endsWith('/recent-activity') &&
@@ -762,12 +772,12 @@ for (const departure of [false, true]) {
       );
       release();
       expect((await olderResponse).ok()).toBe(true);
-      expect((await activity(author, f.project.id)).items.find(item => item.deviceType === 'desktop')).toEqual(newer);
+      expect((await readDeliveredActivity(author)).items.find(item => item.deviceType === 'desktop')).toEqual(newer);
       const secondContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
       try {
         const other = await secondContext.newPage();
         const otherAuthor = await authorizeAuthor('desktop', other, { path: writingFixturePath('desktop', f.project, f.scene) });
-        expect((await activity(otherAuthor, f.project.id)).items.find(item => item.deviceType === 'desktop')?.sentenceOffset).toBe(
+        expect((await readDeliveredActivity(otherAuthor)).items.find(item => item.deviceType === 'desktop')?.sentenceOffset).toBe(
           latest.sentenceOffset,
         );
       } finally {
