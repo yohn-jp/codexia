@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +25,7 @@ export interface AuthorBrowserFixture extends BetterAuthFixture {
 }
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const producerAssets = join(root, 'app/dist');
 
 function observePhase(stage: string, started: number, profile: string): void {
   if (process.env.CI !== 'true') return;
@@ -113,7 +114,7 @@ export function buildAuthorBrowserAssets(profile: string, assets: string): void 
   observePhase('vite-build', started, profile);
   if (process.env.CI === 'true' && process.env.CODEXIA_CI_PROFILE_RESTORE === 'success' && process.env.CODEXIA_E2E_COMPARE_ASSETS === '1') {
     const compareStarted = performance.now();
-    compareAuthorAssets(join(root, 'app/dist'), assets, profile);
+    compareAuthorAssets(producerAssets, assets, profile);
     observePhase('asset-comparison', compareStarted, profile);
   }
 }
@@ -142,7 +143,19 @@ export async function startAuthorBrowserFixture({
     }
   };
   try {
-    const assets = join(stateDirectory, 'assets');
+    // The browser CI group verifies this receipt against the same source, run and profile
+    // before launching the shard. Local, comparison and custom builds stay isolated.
+    const assetsStarted = performance.now();
+    const useProducerAssets =
+      hasRestoredBrowserProfile(profile) &&
+      process.env.CODEXIA_PROFILE === profile &&
+      existsSync(process.env.CODEXIA_CI_PROFILE_RECEIPT ?? '') &&
+      process.env.CODEXIA_E2E_COMPARE_ASSETS !== '1' &&
+      process.env.CODEXIA_PERF_UNMINIFIED !== '1' &&
+      !process.env.CODEXIA_BROWSER_MODULE_PROFILE_PATH &&
+      !process.env.CODEXIA_VITE_BUILD_OUTPUT_ROOT;
+    const assets = useProducerAssets ? producerAssets : join(stateDirectory, 'assets');
+    if (useProducerAssets) observePhase('profile-assets-reuse', assetsStarted, profile);
     const started = performance.now();
     server = await startBetterAuthFixture({
       databaseUrl,
@@ -153,7 +166,7 @@ export async function startAuthorBrowserFixture({
       appProfile: await browserServerProfile(profile, join(stateDirectory, 'module-cache')),
     });
     observePhase('api-db-auth-bootstrap', started, profile);
-    buildAuthorBrowserAssets(profile, assets);
+    if (!useProducerAssets) buildAuthorBrowserAssets(profile, assets);
     return { ...server, close, preparedAuthorEntries, startupMs: Math.round(performance.now() - fixtureStarted) };
   } catch (error) {
     await close();
