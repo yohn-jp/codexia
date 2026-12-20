@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import { ModuleRuntime, type ModuleRuntimeOptions, type WorkerJobLifecycleSnapshot } from '@codexia/module-runtime';
-import { type Persistence, PersistenceError } from '@codexia/persistence-contracts';
+import { type Persistence, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
 import {
   createHostDatabasePool,
   createPostgresPersistence,
@@ -14,7 +14,7 @@ import {
   type PostgresPersistence,
   verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
-import Fastify, { type FastifyInstance, type HTTPMethods } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance, type HTTPMethods } from 'fastify';
 import type { Pool } from 'pg';
 import { WebSocketServer } from 'ws';
 import { resolveBetterAuthOidcSettings } from './auth-mode.js';
@@ -39,18 +39,7 @@ import { createPersistenceHandlers } from './server/handlers/persistence.js';
 import { createPlatformHandlers } from './server/handlers/platform.js';
 import { createProjectHandlers } from './server/handlers/project.js';
 import { createProjectActionHandlers } from './server/handlers/project-actions.js';
-import {
-  CORS_HEADERS,
-  type HttpFailure,
-  httpFailure,
-  isHttpFailure,
-  MCP_CORS_HEADERS,
-  queryOf,
-  requestPath,
-  sameOrigin,
-  sendError,
-  setSecurityHeaders,
-} from './server/http-support.js';
+import { type HttpFailure, httpFailure, isHttpFailure, queryOf, sendError, setSecurityHeaders } from './server/http-support.js';
 import {
   createRequestScopes,
   createRuntimeShutdown,
@@ -99,6 +88,7 @@ const BETTER_AUTH_HTTP_ROUTES = [
   ['POST', '/api/auth/passkey/delete-passkey'],
 ] as const;
 
+const ROUTE_METHODS: readonly HTTPMethods[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const MAX_JSON_BYTES = 12 * 1024 * 1024;
 const apiManifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const standaloneIdentity =
@@ -207,17 +197,16 @@ function createApiServer(
   const access = createProjectAccess(options.store, options.persistence);
   const { freshReader } = access;
   const lifecycle = createServerLifecycle();
-  const { admit, checkRequestTarget, checkOrigin, checkPathParams, routeContexts, oauthMcpMetadata, oauthMcpMetadataUrl } =
-    createRequestAdmission({
-      betterAuth: options.betterAuth,
-      oauthOwner: options.oauthOwner,
-      oauthMcp: options.oauthMcp,
-      corsAllowedOrigins: options.corsAllowedOrigins,
-      trustProxy,
-      access,
-      requestScopes,
-      lifecycle,
-    });
+  const requestAdmission = createRequestAdmission({
+    betterAuth: options.betterAuth,
+    oauthOwner: options.oauthOwner,
+    oauthMcp: options.oauthMcp,
+    corsAllowedOrigins: options.corsAllowedOrigins,
+    trustProxy,
+    access,
+    requestScopes,
+    lifecycle,
+  });
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'app/dist');
   if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
   const jobHistory = history ?? new JobHistoryStore(options.hostDatabase);
@@ -228,7 +217,7 @@ function createApiServer(
   const jobEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
   const localInferenceBridges = new LocalInferenceBridges();
   const unsubscribeCredentialRevocations =
-    options.betterAuth?.subscribeCredentialRevocations?.(revocation => {
+    options.betterAuth.subscribeCredentialRevocations?.(revocation => {
       projectEventStreams.revokeCredential(revocation);
       jobEventStreams.revokeCredential(revocation);
       localInferenceBridges.revokeCredential(revocation);
@@ -287,14 +276,14 @@ function createApiServer(
     });
     done();
   });
-  app.setErrorHandler((error: Error & { statusCode?: number; validationContext?: string; code?: string }, _request, reply) => {
+  app.setErrorHandler((error: FastifyError, request, reply) => {
     // Admission and non-MCP errors keep ApiError. Only authenticated MCP
     // POSTs that reached the JSON parser get the JSON-RPC parse error.
-    const route = _request.routeOptions.url;
-    const mcpPost = _request.method === 'POST' && (route === '/mcp' || route === '/api/projects/:projectId/modules/mcp/streamable');
+    const route = request.routeOptions.url;
+    const mcpPost = request.method === 'POST' && (route === '/mcp' || route === '/api/projects/:projectId/modules/mcp/streamable');
     if (
       mcpPost &&
-      routeContexts.has(_request) &&
+      requestAdmission.routeContexts.has(request) &&
       error.statusCode === 400 &&
       !error.validationContext &&
       (error instanceof SyntaxError || error.code === 'FST_ERR_CTP_INVALID_JSON_BODY' || error.code === 'FST_ERR_CTP_EMPTY_JSON_BODY')
@@ -316,10 +305,10 @@ function createApiServer(
     else if (error.validationContext) {
       const code =
         error.validationContext === 'querystring' &&
-        _request.routeOptions.url === '/api/projects/:projectId/snapshot' &&
-        error.message.includes('/projection')
+        route === '/api/projects/:projectId/snapshot' &&
+        error.validation?.some(issue => issue.instancePath === '/projection')
           ? 'INVALID_PROJECTION'
-          : error.validationContext === 'querystring' && queryOf(_request.raw).has('view')
+          : error.validationContext === 'querystring' && queryOf(request.raw).has('view')
             ? 'INVALID_SNAPSHOT'
             : error.validationContext === 'querystring'
               ? 'INVALID_QUERY'
@@ -367,10 +356,8 @@ function createApiServer(
     }),
     ...createProjectHandlers({ store: options.store, access, recentActivity }),
     ...createProjectActionHandlers({ runtime, actionHost, freshReader, jobHistory, asyncDomainJobControllers }),
-    ...createAuthHandlers({ betterAuth: options.betterAuth, trustProxy, oauthMcpMetadata }),
+    ...createAuthHandlers({ betterAuth: options.betterAuth, trustProxy, oauthMcpMetadata: requestAdmission.oauthMcpMetadata }),
   };
-  const pathMethods = new Map<string, Set<HTTPMethods>>();
-  const knownMethods = new Set<HTTPMethods>();
   for (const schema of httpContract.schemas) app.addSchema(schema);
 
   const register = (
@@ -381,10 +368,6 @@ function createApiServer(
     contract?: (typeof httpContract.routes)[number],
     policy: AdmissionPolicy = 'public',
   ) => {
-    const methods = pathMethods.get(url) ?? new Set<HTTPMethods>();
-    methods.add(method);
-    knownMethods.add(method);
-    pathMethods.set(url, methods);
     const schema = contract && { ...contract.schema };
     instance.route({
       method,
@@ -395,18 +378,14 @@ function createApiServer(
         const response = reply.raw;
         const params = (request.params ?? {}) as Record<string, string>;
         const query = queryOf(input);
-        const crossOrigin = checkOrigin(
+        const crossOrigin = requestAdmission.checkOrigin(
           input,
           response,
           url.startsWith('/api/') || url === '/mcp',
           policy === 'mcp' || policy === 'mcp-module',
         );
-        checkPathParams(params);
-        if (contract?.admission.exactOrigin) {
-          if (!sameOrigin(input, trustProxy))
-            throw httpFailure(403, 'CROSS_ORIGIN_REQUEST', 'The authentication operation requires the exact same origin');
-        }
-        const admission = await admit(input, response, params, query, policy, undefined, contract?.admission);
+        requestAdmission.checkPathParams(params);
+        const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
         const requestContentTypes = contract?.requestContentTypes ?? [];
         if (requestContentTypes.length > 0) {
           const contentType = input.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
@@ -414,17 +393,17 @@ function createApiServer(
             throw httpFailure(415, 'JSON_REQUIRED', 'Send a supported request body');
           }
         }
-        routeContexts.set(request, { ...admission, params, query, crossOrigin });
+        requestAdmission.routeContexts.set(request, { ...admitted, params, query, crossOrigin });
       },
       handler: async (request, reply) => {
-        const admission = routeContexts.get(request);
-        if (!admission) throw new Error('The request was not admitted before its handler ran');
+        const admitted = requestAdmission.routeContexts.get(request);
+        if (!admitted) throw new Error('The request was not admitted before its handler ran');
         const json: SendJson = (status, value) => {
           void reply.code(status).type('application/json; charset=utf-8').send(value);
         };
         try {
           await handler({
-            ...admission,
+            ...admitted,
             request: request.raw,
             response: reply.raw,
             reply,
@@ -467,26 +446,21 @@ function createApiServer(
     true,
   );
 
-  const { persistenceHandler, openWorkExport } = createPersistenceHandlers({ persistence: options.persistence, access, admit });
-  const streamingPersistenceHandlers: Partial<Record<string, Handler>> = {
-    persistence_project_open_export_get: openWorkExport,
-  };
+  const { persistenceHandler, openWorkExport } = createPersistenceHandlers({
+    persistence: options.persistence,
+    access,
+    admit: requestAdmission.admit,
+  });
   for (const route of httpContract.routes) {
     const policy = route.admission.kind;
-    if (
-      policy === 'mcp-module' ||
-      policy === 'unserved' ||
-      policy === 'setup' ||
-      policy === 'auth' ||
-      policy === 'share' ||
-      policy === 'backup'
-    )
-      continue;
+    if (policy !== 'public' && policy !== 'api' && policy !== 'persistence' && policy !== 'mcp') continue;
     const handler =
       policy === 'mcp'
         ? standaloneMcp
         : policy === 'persistence'
-          ? (streamingPersistenceHandlers[route.operationId] ?? persistenceHandler(route))
+          ? route.operationId === 'persistence_project_open_export_get'
+            ? openWorkExport
+            : persistenceHandler(route)
           : (handlers[route.operationId] ?? (route.method === 'HEAD' ? handlers[route.operationId.replace(/_head$/u, '_get')] : undefined));
     if (!handler) throw new Error(`No handler registered for ${route.operationId}`);
     register(app, route.method, route.url, handler, route, policy);
@@ -495,7 +469,6 @@ function createApiServer(
   registerBackupConsole(app, options.betterAuth, options.backupConsole, () => lifecycle.shuttingDown);
 
   app.register(async auth => {
-    if (!options.betterAuth) return;
     auth.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, body));
     for (const route of httpContract.routes) {
       if (route.admission.kind === 'auth') {
@@ -507,8 +480,8 @@ function createApiServer(
     register(auth, 'GET', '/.well-known/oauth-authorization-server/api/auth', requiredHandler('authorizationServerMetadata'));
     for (const [method, url] of BETTER_AUTH_HTTP_ROUTES) register(auth, method, url, requiredHandler('betterAuthWeb'));
   });
-  if (oauthMcpMetadataUrl && oauthMcpMetadata) {
-    register(app, 'GET', new URL(oauthMcpMetadataUrl).pathname, requiredHandler('protectedResourceMetadata'));
+  if (requestAdmission.oauthMcpMetadataUrl && requestAdmission.oauthMcpMetadata) {
+    register(app, 'GET', new URL(requestAdmission.oauthMcpMetadataUrl).pathname, requiredHandler('protectedResourceMetadata'));
   }
   for (const route of moduleHttpRoutes) {
     const contract = contractByRoute.get(`${route.method} ${route.url}`);
@@ -532,43 +505,24 @@ function createApiServer(
     );
   }
 
-  app.after(() => {
-    for (const [url, methods] of pathMethods) {
-      if (!(url.startsWith('/api/') || url === '/mcp')) continue;
-      app.options(url, async (request, reply) => {
-        const mcp = url === '/mcp' || url === '/api/projects/:projectId/modules/mcp/streamable';
-        const crossOrigin = checkOrigin(request.raw, reply.raw, true, mcp);
-        const allow = [...methods, 'OPTIONS'].join(', ');
-        if (crossOrigin) {
-          const requestedMethod = request.headers['access-control-request-method'];
-          if (typeof requestedMethod !== 'string' || !methods.has(requestedMethod.toUpperCase() as HTTPMethods)) {
-            throw httpFailure(403, 'CORS_METHOD_DENIED', 'Cross-origin API method is not allowed');
-          }
-          const rawHeaders = request.headers['access-control-request-headers'];
-          const requestedHeaders =
-            typeof rawHeaders === 'string' && rawHeaders.trim() ? rawHeaders.split(',').map(header => header.trim().toLowerCase()) : [];
-          const available = (header: string) => CORS_HEADERS.get(header) ?? (mcp ? MCP_CORS_HEADERS.get(header) : undefined);
-          if (requestedHeaders.some(header => !available(header))) {
-            throw httpFailure(403, 'CORS_HEADER_DENIED', 'Cross-origin API request headers are not allowed');
-          }
-          reply.header('Access-Control-Allow-Methods', requestedMethod.toUpperCase());
-          if (requestedHeaders.length)
-            reply.header('Access-Control-Allow-Headers', [...new Set(requestedHeaders)].map(available).join(', '));
-        }
-        return reply.code(204).header('Allow', allow).send();
-      });
-    }
-  });
   app.setNotFoundHandler(async (request, reply) => {
-    const isMcp = request.url.split('?', 1)[0] === '/mcp';
-    checkOrigin(request.raw, reply.raw, request.url.startsWith('/api/') || isMcp, isMcp);
-    const methods = [...knownMethods].filter(method => app.findRoute({ method, url: request.url }));
+    const rawPath = (request.url ?? '/').split('?', 1)[0] ?? '/';
+    const isApi = rawPath.startsWith('/api/') || rawPath === '/mcp';
+    const isMcp = rawPath === '/mcp' || /^\/api\/projects\/[^/]+\/modules\/mcp\/streamable$/u.test(rawPath);
+    const crossOrigin = requestAdmission.checkOrigin(request.raw, reply.raw, isApi, isMcp);
+    const methods = ROUTE_METHODS.filter(method => app.findRoute({ method, url: rawPath }));
     if (methods.length > 0) {
+      if (request.method === 'OPTIONS' && isApi) {
+        if (crossOrigin) requestAdmission.checkCorsPreflight(request.raw, reply.raw, methods, isMcp);
+        return reply
+          .code(204)
+          .header('Allow', [...methods, 'OPTIONS'].join(', '))
+          .send();
+      }
       reply.header('Allow', methods.join(', '));
       throw httpFailure(405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
     }
-    const path = requestPath(request.raw);
-    if (['GET', 'HEAD'].includes(request.method) && !path.startsWith('/api/') && path !== '/mcp') {
+    if (['GET', 'HEAD'].includes(request.method) && !isApi) {
       const styleNonce = STYLE_NONCES.get(request.raw);
       if (styleNonce !== undefined && (await serveStatic(request.raw, reply.raw, staticDir, styleNonce))) {
         reply.hijack();
@@ -592,7 +546,6 @@ function createApiServer(
     }
     void ready.then(() => app.routing(request, response)).catch((error: unknown) => sendError(response, error));
   });
-  const auth = options.betterAuth;
   const sockets = new WebSocketServer({
     noServer: true,
     clientTracking: false,
@@ -610,38 +563,17 @@ function createApiServer(
     socket.on('error', onError);
     void ready
       .then(async () => {
-        const match = /^\/api\/projects\/([^/?#]+)\/local-inference$/u.exec(request.url ?? '');
-        if (!match) return reject(404);
-        if (request.headers.authorization !== undefined || !sameOrigin(request, trustProxy)) return reject(403);
-        let projectId: string;
-        try {
-          checkRequestTarget(request, true);
-          projectId = decodeURIComponent(match[1]);
-          checkPathParams({ projectId });
-        } catch {
-          return reject(400);
-        }
-        if (lifecycle.shuttingDown) return reject(503);
-        const headers = auth.toHeaders(request.headers);
-        const admitOwner = () => auth.admitOwnerSession(headers, { write: false, fresh: false });
-        const session = await admitOwner();
-        if (session.status !== 200) return reject(session.status);
-        if (!Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) return reject(401);
-        const enabled = (id: string) => ['enabled-idle', 'active'].includes(runtime.status(id).availability);
-        if (!enabled('mcp') || !enabled('assistant') || !(await access.findAuthorizedProject(projectId))) return reject(404);
+        const { projectId, session, validateSession } = await requestAdmission.admitLocalInferenceUpgrade(request, () =>
+          ['mcp', 'assistant'].every(id => ['enabled-idle', 'active'].includes(runtime.status(id).availability)),
+        );
         if (socket.destroyed || lifecycle.shuttingDown) return reject(503);
         // ws validates the handshake synchronously. Invalid handshakes never reserve a project.
         if (localInferenceBridges.hasProject(projectId)) return reject(409);
         if (localInferenceBridges.full) return reject(503);
         socket.off('error', onError);
-        sockets.handleUpgrade(request, socket, head, ws => {
-          localInferenceBridges.attach(projectId, session, ws, async () => {
-            const current = await admitOwner();
-            return current.status === 200 ? current : undefined;
-          });
-        });
+        sockets.handleUpgrade(request, socket, head, ws => localInferenceBridges.attach(projectId, session, ws, validateSession));
       })
-      .catch(() => reject(503));
+      .catch((error: unknown) => reject(isHttpFailure(error) ? error.status : 503));
   });
   installDrainingClose(server, {
     app,
@@ -816,20 +748,18 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     const runtimeOptions = await loadProfileRuntimeOptions(profile);
     startupMark('profile_loaded');
     persistenceOptions = await postgresPersistenceOptions();
-    if (Object.keys(mcpProjectAssignments).length > 0) {
-      const { persistence } = persistenceOptions;
-      if (!persistence) throw new Error('MCP project assignments require PostgreSQL persistence');
-      const missingMcpProjects = await persistence.read(async reader => {
-        const missing: string[] = [];
-        for (const projectIds of Object.values(mcpProjectAssignments)) {
-          for (const projectId of projectIds) {
-            const project = await reader.getProject(projectId as import('@codexia/persistence-contracts').ProjectId);
-            if (project?.id !== projectId) missing.push(projectId);
-          }
+    const assignedProjectIds = [...new Set(Object.values(mcpProjectAssignments).flat())] as ProjectId[];
+    if (assignedProjectIds.length > 0) {
+      const hasMissing = await persistenceOptions.persistence.read(async reader => {
+        if (!reader.listProjectPage) throw new Error('PostgreSQL persistence reader must support listProjectPage');
+        const existing = new Set<string>();
+        for (let offset = 0; offset < assignedProjectIds.length; offset += 200) {
+          const batch = assignedProjectIds.slice(offset, offset + 200);
+          for (const project of await reader.listProjectPage(batch.length, undefined, batch)) existing.add(project.id);
         }
-        return missing;
+        return assignedProjectIds.some(id => !existing.has(id));
       });
-      if (missingMcpProjects.length) throw new Error('CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS contains a project that does not exist');
+      if (hasMissing) throw new Error('CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS contains a project that does not exist');
     }
     startupMark('assignments_verified');
     await assertSnapshotProjectionReady(persistenceOptions.persistence, SNAPSHOT_PROJECTION_EPOCH);

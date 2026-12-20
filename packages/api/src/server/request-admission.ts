@@ -1,13 +1,22 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { type ActionDescriptor, MCP_OAUTH_SCOPE_BY_EFFECT, protectedResourceMetadataUrl } from '@codexia/contracts';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyRequest, HTTPMethods } from 'fastify';
 import type { EventStreamAuthorization } from '../auth-credentials.js';
 import type { createBetterAuthRuntime } from '../better-auth.js';
 import { createOAuthMcpAuthenticator, type OAuthMcpOptions, type OAuthMcpPrincipal } from '../oauth-mcp.js';
 import { createOAuthOwnerAuthenticator, type OAuthOwnerOptions } from '../oauth-owner.js';
 import { OAuthAuthenticationError } from '../oauth-token.js';
 import type { Admission, AdmitRequest } from './handler-context.js';
-import { httpFailure, mcpChallenge, normalizeCorsOrigins, requestProtocol, sameOrigin, vary } from './http-support.js';
+import {
+  CORS_HEADERS,
+  httpFailure,
+  MCP_CORS_HEADERS,
+  mcpChallenge,
+  normalizeCorsOrigins,
+  requestProtocol,
+  sameOrigin,
+  vary,
+} from './http-support.js';
 import type { RequestScopes, ServerLifecycle } from './lifecycle.js';
 import type { createProjectAccess } from './project-access.js';
 import { publicationOrigin } from './publication.js';
@@ -99,6 +108,22 @@ export function createRequestAdmission(dependencies: {
 
     return crossOrigin;
   };
+  const checkCorsPreflight = (request: IncomingMessage, response: ServerResponse, methods: readonly HTTPMethods[], mcp: boolean): void => {
+    const requestedMethod = request.headers['access-control-request-method'];
+    if (typeof requestedMethod !== 'string' || !methods.includes(requestedMethod.toUpperCase() as HTTPMethods)) {
+      throw httpFailure(403, 'CORS_METHOD_DENIED', 'Cross-origin API method is not allowed');
+    }
+    const rawHeaders = request.headers['access-control-request-headers'];
+    const requestedHeaders =
+      typeof rawHeaders === 'string' && rawHeaders.trim() ? rawHeaders.split(',').map(header => header.trim().toLowerCase()) : [];
+    const available = (header: string) => CORS_HEADERS.get(header) ?? (mcp ? MCP_CORS_HEADERS.get(header) : undefined);
+    if (requestedHeaders.some(header => !available(header))) {
+      throw httpFailure(403, 'CORS_HEADER_DENIED', 'Cross-origin API request headers are not allowed');
+    }
+    response.setHeader('Access-Control-Allow-Methods', requestedMethod.toUpperCase());
+    if (requestedHeaders.length)
+      response.setHeader('Access-Control-Allow-Headers', [...new Set(requestedHeaders)].map(available).join(', '));
+  };
   const checkPathParams = (params: Record<string, string>): void => {
     for (const param of Object.values(params)) {
       if (
@@ -110,7 +135,23 @@ export function createRequestAdmission(dependencies: {
       }
     }
   };
+  const admitOwnerCookieSession = async (headers: Headers, write: boolean) => {
+    let session: Awaited<ReturnType<typeof betterAuth.admitOwnerSession>>;
+    try {
+      session = await betterAuth.admitOwnerSession(headers, { write, fresh: false });
+    } catch {
+      throw httpFailure(503, 'OWNER_SESSION_UNAVAILABLE', 'Owner session verification is unavailable');
+    }
+    if (session.status === 403) throw httpFailure(403, 'OWNER_SESSION_DENIED', 'Owner session admission was denied');
+    if (session.status !== 200 || !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
+      throw httpFailure(401, 'UNAUTHORIZED', 'A valid owner session is required');
+    }
+    return session;
+  };
   const admit: AdmitRequest = async (request, response, params, query, policy, deadline, declared) => {
+    if (declared?.exactOrigin && !sameOrigin(request, trustProxy)) {
+      throw httpFailure(403, 'CROSS_ORIGIN_REQUEST', 'The authentication operation requires the exact same origin');
+    }
     const standaloneMcpRoute = policy === 'mcp';
     const mcpStreamableRoute = standaloneMcpRoute || policy === 'mcp-module';
     const needsAuth = policy !== 'public';
@@ -144,16 +185,7 @@ export function createRequestAdmission(dependencies: {
         throw httpFailure(403, 'AMBIGUOUS_CREDENTIALS', 'Send only one authentication credential');
       }
       if (policy === 'api' || policy === 'persistence') {
-        let session: Awaited<ReturnType<typeof betterAuth.admitOwnerSession>>;
-        try {
-          session = await betterAuth.admitOwnerSession(betterAuth.toHeaders(request.headers), { write: !isRead, fresh: false });
-        } catch {
-          throw httpFailure(503, 'OWNER_SESSION_UNAVAILABLE', 'Owner session verification is unavailable');
-        }
-        if (session.status !== 200) {
-          if (session.status === 403) throw httpFailure(403, 'OWNER_SESSION_DENIED', 'Owner session admission was denied');
-          throw httpFailure(401, 'UNAUTHORIZED', 'A valid owner session is required');
-        }
+        const session = await admitOwnerCookieSession(betterAuth.toHeaders(request.headers), !isRead);
         sessionOwnerId = session.ownerId;
         streamAuthorization = { expiresAt: session.expiresAt, sessionId: session.sessionId };
       }
@@ -272,7 +304,44 @@ export function createRequestAdmission(dependencies: {
       signal: requestScopes.signalFor(request, response),
     };
   };
+  const admitLocalInferenceUpgrade = async (request: IncomingMessage, areModulesEnabled: () => boolean) => {
+    const match = /^\/api\/projects\/([^/?#]+)\/local-inference$/u.exec(request.url ?? '');
+    if (!match) throw httpFailure(404, 'NOT_FOUND', 'Route not found');
+    if (request.headers.authorization !== undefined || !sameOrigin(request, trustProxy))
+      throw httpFailure(403, 'CROSS_ORIGIN_REQUEST', 'Local inference requires a same-origin owner session');
+    checkRequestTarget(request, true);
+    let projectId: string;
+    try {
+      projectId = decodeURIComponent(match[1]);
+    } catch {
+      throw httpFailure(400, 'INVALID_ID', 'Invalid route parameter');
+    }
+    checkPathParams({ projectId });
+    if (lifecycle.shuttingDown) throw httpFailure(503, 'SHUTTING_DOWN', 'The server is shutting down');
+    const headers = betterAuth.toHeaders(request.headers);
+    const session = await admitOwnerCookieSession(headers, false);
+    if (!areModulesEnabled() || !(await findAuthorizedProject(projectId)))
+      throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
+    if (lifecycle.shuttingDown) throw httpFailure(503, 'SHUTTING_DOWN', 'The server is shutting down');
+    return {
+      projectId,
+      session,
+      validateSession: async () => {
+        const current = await betterAuth.admitOwnerSession(headers, { write: false, fresh: false });
+        return current.status === 200 ? current : undefined;
+      },
+    };
+  };
   const routeContexts = new WeakMap<FastifyRequest, Admission>();
 
-  return { admit, checkRequestTarget, checkOrigin, checkPathParams, routeContexts, oauthMcpMetadata, oauthMcpMetadataUrl };
+  return {
+    admit,
+    admitLocalInferenceUpgrade,
+    checkCorsPreflight,
+    checkOrigin,
+    checkPathParams,
+    routeContexts,
+    oauthMcpMetadata,
+    oauthMcpMetadataUrl,
+  };
 }
