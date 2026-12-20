@@ -268,6 +268,7 @@ export function PersistenceWorkspace({
     sessionBlocked,
   });
   const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
+  const moduleProfileLabel = profileLabel(modules);
   const knowledgeBrowse = useKnowledgeBrowse(coordinator, projectId, sessionBlocked);
   const knowledge = useKnowledge(
     coordinator,
@@ -1154,7 +1155,7 @@ export function PersistenceWorkspace({
         header={
           <>
             <h1 className={visuallyHidden}>作品ワークスペース</h1>
-            {profileLabel(modules) && <Badge title="この環境に同梱されているモジュールの構成です">{profileLabel(modules)}</Badge>}
+            {moduleProfileLabel && <Badge title="この環境には追加モジュールが同梱されています">{moduleProfileLabel}</Badge>}
             {assistantPanel && (
               <Button
                 type="button"
