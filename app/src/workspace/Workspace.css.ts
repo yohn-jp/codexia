@@ -448,7 +448,7 @@ const panelRule = (maximized: boolean, editor: boolean, elsewhere: boolean): Sty
   ...(editor ? { containerName: 'editor-panel', containerType: 'inline-size' } : {}),
   ...(elsewhere ? { '@media': { '(max-width: 760px)': { maxWidth: '100vw' } } } : {}),
   selectors: {
-    '&:focus': { outline: `2px solid ${themeVars.focusRing}`, outlineOffset: '-2px' },
+    '&:focus-visible': { outline: `2px solid ${themeVars.focusRing}`, outlineOffset: '-2px' },
   },
 });
 export const panel = styleVariants(
@@ -571,7 +571,7 @@ export const messageLine = style({
   paddingBlock: '3px',
   paddingInline: 'clamp(18px, 3vw, 44px)',
   color: themeVars.accentStrong,
-  fontSize: '11px',
+  fontSize: '12px',
 });
 
 export const storageState = style({

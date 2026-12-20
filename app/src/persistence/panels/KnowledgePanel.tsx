@@ -225,7 +225,7 @@ export function KnowledgeSection({
           )}
         </form>
       </search>
-      <p role="status" aria-live="polite">
+      <p className={knowledgeStyle.note} role="status" aria-live="polite">
         {knowledge.listLoading
           ? 'Knowledgeを検索しています。'
           : knowledge.listError
@@ -333,7 +333,7 @@ export function KnowledgeSection({
           <h3>{selectedNode.name}の根拠</h3>
           {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
           {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
-          {selectedNodeEvidence?.length === 0 && <p>このKnowledgeにリンクされた根拠はありません。</p>}
+          {selectedNodeEvidence?.length === 0 && <p className={knowledgeStyle.note}>このKnowledgeにリンクされた根拠はありません。</p>}
           <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
             {selectedNodeEvidence?.map(item => {
               const { anchor, quote } = item;
@@ -391,8 +391,8 @@ export function EvidenceSection({
   return (
     <section className={knowledgeStyle.panel} aria-busy={documentEvidence.loading}>
       <h2 className={knowledgeStyle.heading}>本文の根拠</h2>
-      {!active && <p>文書を開くと、この作品の知識と根拠を利用できます。</p>}
-      {Boolean(documentEvidence.loading) && <p>Text Anchorを読み込んでいます。</p>}
+      {!active && <p className={knowledgeStyle.note}>文書を開くと、この作品の知識と根拠を利用できます。</p>}
+      {Boolean(documentEvidence.loading) && <p className={knowledgeStyle.note}>Text Anchorを読み込んでいます。</p>}
       {!documentEvidence.loading && documentEvidence.issue && (
         <div className={`pg-alert ${noticeStyle.alert}`}>
           <p>Text Anchorを取得できませんでした。{documentEvidence.issue.message}</p>
@@ -406,7 +406,7 @@ export function EvidenceSection({
           {evidence => (
             <>
               {!documentEvidence.loading && !documentEvidence.issue && evidence.anchors.length === 0 && (
-                <p>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
+                <p className={knowledgeStyle.note}>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
               )}
               {evidence.anchors.length > 0 && (
                 <ul className={`pg-evidence-list ${knowledgeStyle.list}`}>

@@ -87,4 +87,7 @@ export const meta = style({ color: themeVars.muted });
 
 export const quote = style({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 
+/** Panel status and empty-state sentence: one quiet scale shared by every Knowledge/Evidence note. */
+export const note = style({ margin: '0.5rem 0', color: themeVars.muted, fontSize: '0.8125rem', lineHeight: 1.6 });
+
 export const paragraph = style({ margin: '0.35rem 0' });
