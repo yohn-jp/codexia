@@ -2,7 +2,8 @@ import type { SnapshotId } from '@codexia/contracts';
 import { buildSceneLocationInfos } from './graph.js';
 import { type StoryEntity, type StoryGraphInput, type StorySnapshotResult, snapshotResult } from './types.js';
 
-export type SceneStateEventKind = 'location' | 'acquaintance' | 'ownership' | 'knowledge' | 'attribute';
+export const SCENE_STATE_EVENT_KINDS = ['location', 'acquaintance', 'ownership', 'knowledge', 'attribute'] as const;
+export type SceneStateEventKind = (typeof SCENE_STATE_EVENT_KINDS)[number];
 export type SceneStateEventSource = 'rule' | 'llm-draft' | 'manual';
 export type StateAssertionStatus = 'proposed' | 'confirmed' | 'rejected' | 'superseded';
 
@@ -152,7 +153,7 @@ function parseSceneEffects(raw: unknown): SceneEffect[] {
 }
 
 function isSceneStateEventKind(value: unknown): value is SceneStateEventKind {
-  return value === 'location' || value === 'ownership' || value === 'acquaintance' || value === 'knowledge' || value === 'attribute';
+  return typeof value === 'string' && (SCENE_STATE_EVENT_KINDS as readonly string[]).includes(value);
 }
 
 function stateEventFromRaw(raw: unknown, sceneId: string, order: number, requireSceneId: boolean): SceneStateEvent | null {

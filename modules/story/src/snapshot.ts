@@ -10,19 +10,19 @@ import { inferStoryEntityType, STORY_SOURCE_PREFIXES } from '@codexia/contracts/
 import YAML from 'yaml';
 import type { StoryEntity, StoryGraphInput, StoryLink } from './domain/index.js';
 
-const LINK_FIELDS: Readonly<Record<string, string>> = {
-  appears: 'appears',
-  mentions: 'mentions',
-  plants: 'plants',
-  advances: 'advances',
-  related: 'related',
-  pov: 'pov',
-  affiliated: 'affiliated',
-  target: 'target',
-  first_appears: 'first_appears',
-  planted: 'planted',
-  payoff: 'payoff',
-};
+export const STORY_LINK_FIELDS = [
+  'appears',
+  'mentions',
+  'plants',
+  'advances',
+  'related',
+  'pov',
+  'affiliated',
+  'target',
+  'first_appears',
+  'planted',
+  'payoff',
+] as const;
 
 export interface StoryFile {
   path: string;
@@ -52,6 +52,16 @@ export function requireStoryFile(story: LoadedStorySnapshot, path: string): Stor
   return found;
 }
 
+/** Resolve the manuscript entity referenced by a scene's `manuscript` path. */
+export function findSceneManuscript(entities: Iterable<StoryEntity>, scene: Pick<StoryEntity, 'raw'>): StoryEntity | undefined {
+  if (typeof scene.raw.manuscript !== 'string') return undefined;
+  const manuscriptPath = scene.raw.manuscript;
+  for (const entity of entities) {
+    if (entity.type === 'manuscript' && entity.filePath === manuscriptPath) return entity;
+  }
+  return undefined;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
@@ -62,18 +72,18 @@ function appendLink(links: StoryLink[], from: string, to: unknown, kind: string,
 }
 
 function extractLinks(entityId: string, raw: Record<string, unknown>, links: StoryLink[]): void {
-  for (const [field, kind] of Object.entries(LINK_FIELDS)) {
+  for (const field of STORY_LINK_FIELDS) {
     const value = raw[field];
     if (Array.isArray(value)) {
       for (const item of value) {
-        if (typeof item === 'string') appendLink(links, entityId, item, kind);
+        if (typeof item === 'string') appendLink(links, entityId, item, field);
         else {
           const ref = asRecord(item);
-          if (ref) appendLink(links, entityId, ref.target ?? ref.scene ?? ref.id, kind, ref.note);
+          if (ref) appendLink(links, entityId, ref.target ?? ref.scene ?? ref.id, field, ref.note);
         }
       }
     } else if (typeof value === 'string') {
-      appendLink(links, entityId, value, kind);
+      appendLink(links, entityId, value, field);
     }
   }
 
@@ -88,10 +98,10 @@ function extractLinks(entityId: string, raw: Record<string, unknown>, links: Sto
 
   const nestedEntities = asRecord(raw.entities);
   if (nestedEntities) {
-    for (const [field, kind] of Object.entries(LINK_FIELDS)) {
+    for (const field of STORY_LINK_FIELDS) {
       const targets = nestedEntities[field];
       if (Array.isArray(targets)) {
-        for (const target of targets) appendLink(links, entityId, target, kind);
+        for (const target of targets) appendLink(links, entityId, target, field);
       }
     }
   }
@@ -272,7 +282,7 @@ export async function readStorySnapshot(reader: SnapshotReader, options: StorySn
       }
     }
     if (entity.type !== 'scene' || typeof entity.raw.manuscript !== 'string') continue;
-    const manuscript = [...entities.values()].find(candidate => candidate.filePath === entity.raw.manuscript);
+    const manuscript = findSceneManuscript(entities.values(), entity);
     if (manuscript) appendLink(links, entity.id, manuscript.id, 'manuscript');
   }
 
