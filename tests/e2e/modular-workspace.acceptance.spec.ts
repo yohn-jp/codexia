@@ -1287,8 +1287,9 @@ test('full profile exposes optional lexical search and terminology without chang
   await termsPanel.getByRole('button', { name: '用語「Beacon Quay」の参照先を開く', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
 
-  await page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '作品と構成', exact: true }).click();
-  await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click();
+  const outline = page.locator('[data-workspace-panel="outline"]');
+  await expect(outline).toBeVisible();
+  await outline.getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene One' })).toBeVisible();
   await page.getByRole('button', { name: '読む', exact: true }).click();
   const termLink = page.getByRole('button', { name: 'Beacon Quay、用語を開く', exact: true });
@@ -1317,17 +1318,23 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(manuscript).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 
+  const moveMenu = workspace.locator('.st-workspace-move-menu');
+  await moveMenu.locator('summary').click();
+  await expect(workspace).toHaveAttribute('data-layout-editing', 'true');
+
   await floatOutlineFromList(page);
   const floating = workspace.locator('[data-floating-panel="outline"]');
   await expect(floating).toBeVisible();
+  await expect(workspace.locator('[data-workspace-panel="outline"]')).toHaveCount(0);
   await expect(manuscript).toHaveText(draft);
 
-  const moveMenu = workspace.locator('.st-workspace-move-menu');
-  if (!(await moveMenu.evaluate(element => (element as HTMLDetailsElement).open))) await moveMenu.locator('summary').click();
   const editorPanel = workspace.locator('[data-workspace-panel="editor"]');
+  const maximize = editorPanel.getByRole('button', { name: '原稿を最大化' });
+  await maximize.hover();
   const docked = await editorPanel.boundingBox();
   if (!docked) throw new Error('The docked manuscript panel is not visible');
-  await editorPanel.getByRole('button', { name: '原稿を最大化' }).click();
+  await maximize.click();
+  await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
   await expect
     .poll(async () => {
       const bounds = await editorPanel.boundingBox();
@@ -1336,6 +1343,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
     .toBeGreaterThan(docked.width * docked.height);
   await expect(manuscript).toHaveText(draft);
   await editorPanel.getByRole('button', { name: '原稿を元に戻す' }).click();
+  await expect(workspace).not.toHaveAttribute('data-maximized-panel', 'editor');
   await expect
     .poll(async () => {
       const restored = await editorPanel.boundingBox();

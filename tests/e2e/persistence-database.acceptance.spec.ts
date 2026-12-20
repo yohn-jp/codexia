@@ -1180,16 +1180,19 @@ preparedAuthorTest('a Knowledge save error stays with the visible form across De
   };
 
   await openResearchInspector(page);
-  const panelMenu = page.locator('.st-workspace-panel-menu > summary');
-  await panelMenu.click();
+  const panelMenu = page.locator('details.st-workspace-panel-menu');
+  const togglePanelMenu = panelMenu.locator('summary');
+  await expect(panelMenu).toHaveJSProperty('open', false);
+  await togglePanelMenu.click();
   await page.getByRole('button', { name: '原稿を隠す', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="editor"]')).toHaveCount(0);
-  await panelMenu.click();
+  if (await panelMenu.evaluate(menu => (menu as HTMLDetailsElement).open)) await togglePanelMenu.click();
+  await expect(panelMenu).toHaveJSProperty('open', false);
   await submit();
-  await panelMenu.click();
+  await togglePanelMenu.click();
   await page.getByRole('button', { name: '原稿を表示', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="editor"]')).toBeVisible();
-  await panelMenu.click();
+  await expect(panelMenu).toHaveJSProperty('open', false);
   await expect(alert).toHaveCount(0);
   await page.getByRole('tab', { name: '知識と根拠', exact: true }).click();
   await expect(alert).toBeVisible();
