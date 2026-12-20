@@ -349,12 +349,15 @@ async function main() {
     const connectionString = `postgres://codexia:${password}@127.0.0.1:${databasePort}/${databaseName}`;
     await waitForDatabase(connectionString);
     process.env.CODEXIA_AUTH_TEST_DISPOSABLE = '1';
-    // The pinned Linux pgschema runs inside this disposable PostgreSQL container on every OS (it has no Windows build).
-    process.env.CODEXIA_PGSCHEMA_ENGINE = engine;
-    process.env.CODEXIA_PGSCHEMA_DATABASE_CONTAINER = container;
     const { tsImport } = await import('tsx/esm/api');
     const { startAuthorBrowserFixture, signInAuthorBrowser } = await tsImport('../../../tests/e2e/author-oauth-server.ts', import.meta.url);
-    fixture = await startAuthorBrowserFixture({ databaseUrl: connectionString, profile: options.profile, apiPort: options.port });
+    fixture = await startAuthorBrowserFixture({
+      databaseUrl: connectionString,
+      profile: options.profile,
+      apiPort: options.port,
+      // The pinned Linux pgschema runs inside this disposable PostgreSQL container on every OS (it has no Windows build).
+      pgschemaContainer: { engine, database: container },
+    });
     const baseURL = fixture.apiOrigin;
     await checkPreviewReady(baseURL);
     const writing = await seedPreviewProject(fixture);

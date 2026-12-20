@@ -6,9 +6,9 @@ import { promisify } from 'node:util';
 const execute = promisify(execFile);
 
 /**
- * `pnpm ui:preview` already runs a disposable PostgreSQL container on every OS. It names that container and its engine so
- * the pinned Linux pgschema runs inside it, next to the database. Production, Bootstrap and maintenance never set this and
- * keep the native binary.
+ * `pnpm ui:preview` already runs a disposable PostgreSQL container on every OS. It passes that container and its engine
+ * explicitly so the pinned Linux pgschema runs inside it, next to the database. Production, Bootstrap and maintenance pass
+ * nothing and keep the native binary.
  */
 export interface PgschemaContainer {
   readonly engine: string;
@@ -18,14 +18,6 @@ export interface PgschemaContainer {
 
 export const containerDatabaseEndpoint = { host: '127.0.0.1', port: 5432 } as const;
 export const containerPgschemaBinary = fileURLToPath(new URL('../bin/pgschema-linux', import.meta.url));
-
-export function pgschemaContainer(environment: NodeJS.ProcessEnv = process.env): PgschemaContainer | undefined {
-  const engine = environment.CODEXIA_PGSCHEMA_ENGINE;
-  const database = environment.CODEXIA_PGSCHEMA_DATABASE_CONTAINER;
-  if (engine && database) return { engine, database };
-  if (engine || database) throw new Error('CODEXIA_PGSCHEMA_ENGINE and CODEXIA_PGSCHEMA_DATABASE_CONTAINER must be set together');
-  return undefined;
-}
 
 interface PgschemaRun {
   readonly directory: string;

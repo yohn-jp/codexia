@@ -1,16 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pgschemaContainer, pgschemaContainerSteps, runPgschemaInContainer } from './pgschema-container.js';
-
-test('the container route is explicit and needs both names', () => {
-  assert.equal(pgschemaContainer({}), undefined);
-  assert.throws(() => pgschemaContainer({ CODEXIA_PGSCHEMA_ENGINE: 'podman' }), /set together/u);
-  assert.throws(() => pgschemaContainer({ CODEXIA_PGSCHEMA_DATABASE_CONTAINER: 'db' }), /set together/u);
-  assert.deepEqual(pgschemaContainer({ CODEXIA_PGSCHEMA_ENGINE: 'podman', CODEXIA_PGSCHEMA_DATABASE_CONTAINER: 'db' }), {
-    engine: 'podman',
-    database: 'db',
-  });
-});
+import { pgschemaContainerSteps, runPgschemaInContainer } from './pgschema-container.js';
 
 const args = ({ sqlFile, planPath }: { sqlFile: string; planPath: string }) => ['plan', '--file', sqlFile, '--output-json', planPath];
 const base = { directory: 'C:\\tmp\\schema', schema: 'public', planFile: 'C:\\tmp\\plan.json', args };

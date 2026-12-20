@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, expect, type Locator, type Page } from '@playwright/test';
 import { type BetterAuthFixture, startBetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
+import type { SchemaRoleOptions } from '../../packages/persistence-postgres/src/schema.js';
 import { browserServerProfile, hasRestoredBrowserProfile } from './browser-server-profile';
 
 export function workspaceHeading(page: Page): Locator {
@@ -125,12 +126,14 @@ export async function startAuthorBrowserFixture({
   apiPort,
   apiHostname,
   preparedAuthorEntries = false,
+  pgschemaContainer,
 }: {
   databaseUrl: string;
   profile: string;
   apiPort?: number;
   apiHostname?: 'localhost' | '127.0.0.1';
   preparedAuthorEntries?: boolean;
+  pgschemaContainer?: SchemaRoleOptions['pgschemaContainer'];
 }): Promise<AuthorBrowserFixture> {
   const fixtureStarted = performance.now();
   const stateDirectory = await mkdtemp(join(tmpdir(), 'codexia-author-browser-'));
@@ -163,6 +166,7 @@ export async function startAuthorBrowserFixture({
       ...(apiPort === undefined ? {} : { apiPort }),
       ...(apiHostname === undefined ? {} : { apiHostname }),
       usePostgresPersistence: true,
+      ...(pgschemaContainer ? { pgschemaContainer } : {}),
       appProfile: await browserServerProfile(profile, join(stateDirectory, 'module-cache')),
     });
     observePhase('api-db-auth-bootstrap', started, profile);
