@@ -53,6 +53,8 @@ test.beforeEach(async ({ context }) => {
   });
 });
 
+test.describe.configure({ timeout: 26_000 });
+
 test('an unavailable initial version cannot incorrectly offer the standalone token form', async ({ page }) => {
   await page.route(/\/api\/(?:browser\/)?version$/u, route =>
     route.fulfill({
@@ -475,17 +477,24 @@ test('an interrupted initial project bootstrap resumes after persisted pageshow'
       if (abort) await route.abort('failed').catch(() => undefined);
       else await route.fulfill({ response }).catch(() => undefined);
     });
-    const opening = authorizeAuthor('desktop', resumed);
-    await pending;
-    await resumed.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
-    await resumed.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-    release();
-    await retried;
-    await opening;
-    await expect(resumed.getByLabel('作品', { exact: true })).toBeVisible({ timeout: 15_000 });
-    expect(requests).toBeGreaterThanOrEqual(2);
-    await expect(resumed.getByRole('alert')).toHaveCount(0);
-    await context.close();
+    try {
+      await Promise.all([
+        authorizeAuthor('desktop', resumed),
+        test.step('E2E phase: resume-held-initial-project-request', async () => {
+          await pending;
+          await resumed.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+          await resumed.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+          release();
+          await retried;
+        }),
+      ]);
+      await expect(resumed.getByLabel('作品', { exact: true })).toBeVisible({ timeout: 15_000 });
+      expect(requests).toBeGreaterThanOrEqual(2);
+      await expect(resumed.getByRole('alert')).toHaveCount(0);
+    } finally {
+      release();
+      await context.close();
+    }
   }
 });
 
@@ -507,15 +516,19 @@ test('the library shows creation guidance only after a successful empty project 
     await held;
     await route.fulfill({ status: 503, json: { code: 'PERSISTENCE_UNAVAILABLE', error: 'Library unavailable' } });
   });
-  const opening = authorizeAuthor('desktop', page, { path: '/desktop/' });
   const empty = page.getByRole('heading', { name: '最初の作品を作成してください' });
   try {
-    await requested;
-    await expect(empty).toHaveCount(0);
+    await Promise.all([
+      authorizeAuthor('desktop', page, { path: '/desktop/' }),
+      test.step('E2E phase: observe-held-project-list-before-failure', async () => {
+        await requested;
+        await expect(empty).toHaveCount(0);
+        release();
+      }),
+    ]);
   } finally {
     release();
   }
-  await opening;
   await expect(page.getByRole('alert').filter({ hasText: 'Library unavailable' })).toBeVisible();
   await expect(empty).toHaveCount(0);
   await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
@@ -546,12 +559,19 @@ test('direct-link, active scene, and project activation resume after persisted p
     await held;
     await route.fulfill({ response }).catch(() => undefined);
   });
-  const opening = authorizeAuthor('desktop', page, { path: writingFixturePath('desktop', project, scene) });
-  await pending;
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-  release();
-  await opening;
+  try {
+    await Promise.all([
+      authorizeAuthor('desktop', page, { path: writingFixturePath('desktop', project, scene) }),
+      test.step('E2E phase: resume-held-document-request', async () => {
+        await pending;
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+        release();
+      }),
+    ]);
+  } finally {
+    release();
+  }
   await expect(manuscriptEditor(page)).toContainText(initial);
   expect(reads).toBeGreaterThanOrEqual(2);
   await page

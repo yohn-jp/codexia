@@ -254,7 +254,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   page,
   authorizeAuthor,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(21_000);
   // The Full profile lane provides Story and Speaker review contributions.
   // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'Story and Speaker review contributions are selected by the full profile.');
@@ -264,12 +264,13 @@ test('full profile renders Story and Speaker review queues and turns both author
   // selection can otherwise keep an older document active during async guards.
   const author = await authorizeAuthor('desktop', page, { path: `/desktop/projects/${encodeURIComponent(project.id)}` });
   await expect(workspaceHeading(page)).toBeVisible();
-  await expect(page.locator('.pg-document-list')).toContainText('Review Volume', { timeout: 30_000 });
+  await expect(page.locator('.pg-document-list')).toContainText('Review Volume');
   await expect(page.locator('.pg-document-list')).toContainText('Review Scene');
 
-  const zukanListResponse = page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.list'), { timeout: 60_000 });
-  const zukanPanel = await openWorkspaceContributionPanel(page, 'story.zukan-review', 'Zukan suggestions');
-  const zukanResponse = await zukanListResponse;
+  const [zukanResponse, zukanPanel] = await Promise.all([
+    page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.list')),
+    openWorkspaceContributionPanel(page, 'story.zukan-review', 'Zukan suggestions'),
+  ]);
   expect(zukanResponse.ok()).toBe(true);
   const zukanResult = (await zukanResponse.json()) as {
     ok: boolean;
@@ -285,11 +286,10 @@ test('full profile renders Story and Speaker review queues and turns both author
   await expect(zukanPanel.getByText('1 pending suggestion(s)')).toBeVisible();
   await expect(zukanPanel.getByText('Akari collects old maps.')).toBeVisible();
 
-  const zukanProposalResponse = page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.reject'), {
-    timeout: 30_000,
-  });
-  await zukanPanel.getByRole('button', { name: 'Propose rejection' }).click();
-  const zukanAction = await zukanProposalResponse;
+  const [zukanAction] = await Promise.all([
+    page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.reject')),
+    zukanPanel.getByRole('button', { name: 'Propose rejection' }).click(),
+  ]);
   expect(zukanAction.ok()).toBe(true);
   const zukanProposalResult = (await zukanAction.json()) as ProposalActionResult;
   expect(zukanProposalResult.ok).toBe(true);
@@ -307,9 +307,10 @@ test('full profile renders Story and Speaker review queues and turns both author
   await expect(zukanPanel.getByText('1 pending suggestion(s)')).toBeVisible();
   await expect(zukanPanel.getByText('Akari collects old maps.')).toBeVisible();
 
-  const speakerQueueResponse = page.waitForResponse(response => actionResponse(response, 'speaker.review.queue'), { timeout: 120_000 });
-  const speakerPanel = await openWorkspaceContributionPanel(page, 'speaker.review', '話者確認キュー');
-  const speakerResponse = await speakerQueueResponse;
+  const [speakerResponse, speakerPanel] = await Promise.all([
+    page.waitForResponse(response => actionResponse(response, 'speaker.review.queue')),
+    openWorkspaceContributionPanel(page, 'speaker.review', '話者確認キュー'),
+  ]);
   expect(speakerResponse.ok()).toBe(true);
   const speakerResult = (await speakerResponse.json()) as {
     ok: boolean;
@@ -328,9 +329,10 @@ test('full profile renders Story and Speaker review queues and turns both author
 
   const speakerRow = speakerPanel.locator('article').filter({ hasText: '『この古地図を探している。』' }).first();
   await speakerRow.getByLabel('話者').selectOption('char-akari');
-  const speakerProposalResponse = page.waitForResponse(response => actionResponse(response, 'speaker.override'), { timeout: 30_000 });
-  await speakerRow.getByRole('button', { name: 'この話者をレビュー案として確定' }).click();
-  const speakerAction = await speakerProposalResponse;
+  const [speakerAction] = await Promise.all([
+    page.waitForResponse(response => actionResponse(response, 'speaker.override')),
+    speakerRow.getByRole('button', { name: 'この話者をレビュー案として確定' }).click(),
+  ]);
   expect(speakerAction.ok()).toBe(true);
   const speakerProposalResult = (await speakerAction.json()) as ProposalActionResult;
   expect(speakerProposalResult.ok).toBe(true);

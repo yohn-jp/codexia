@@ -177,15 +177,6 @@ preparedAuthorTest(
   },
 );
 
-// A history page that the page abandons (the document changed, the list closed) ends as an aborted request, not a
-// response. Aborting abandons the wait; it does not undo anything on the server.
-function settledHistoryRequest(page: import('@playwright/test').Page, matches: (url: URL) => boolean): Promise<unknown> {
-  return Promise.race([
-    page.waitForResponse(response => matches(new URL(response.url()))),
-    page.waitForEvent('requestfailed', request => matches(new URL(request.url()))),
-  ]);
-}
-
 preparedAuthorTest(
   'legacy draft import retains the confirmed PostgreSQL revision and creates a new generation',
   { tag: '@author-desktop' },
@@ -432,7 +423,7 @@ preparedAuthorTest(
   'revision history restarts a blocked page after a save on the same scene',
   { tag: '@author-desktop' },
   async ({ page, authorizeAuthor }) => {
-    preparedAuthorTest.setTimeout(90_000);
+    preparedAuthorTest.setTimeout(58_000);
     const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page);
     const documentPath = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
     const current = await seedManuscriptRevisions(
@@ -473,24 +464,28 @@ preparedAuthorTest(
         await route.continue();
       },
     );
-    await history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click();
-    await pageStarted;
-    const savedMarkdown = 'A new receipt arrives while history is loading.';
-    await replaceManuscript(page, savedMarkdown);
-    await expect.poll(async () => persistedMarkdown(author, project.id, scene.id)).toBe(savedMarkdown);
-    await expect(page.getByRole('button', { name: '今すぐ保存', exact: true })).toBeDisabled();
-    releasePage();
-    await refreshStarted;
-    await expect(history.locator('article')).toHaveCount(50);
-    await expect(history).toContainText(savedMarkdown);
-    await expect(history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true })).toBeEnabled();
+    try {
+      await history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click();
+      await pageStarted;
+      const savedMarkdown = 'A new receipt arrives while history is loading.';
+      await replaceManuscript(page, savedMarkdown);
+      await expect.poll(async () => persistedMarkdown(author, project.id, scene.id)).toBe(savedMarkdown);
+      await expect(page.getByRole('button', { name: '今すぐ保存', exact: true })).toBeDisabled();
+      releasePage();
+      await refreshStarted;
+      await expect(history.locator('article')).toHaveCount(50);
+      await expect(history).toContainText(savedMarkdown);
+      await expect(history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true })).toBeEnabled();
+    } finally {
+      releasePage();
+    }
   },
 );
 
 preparedAuthorTest(
   'revision history pages tied PostgreSQL revisions through retry, navigation, and restore',
   async ({ page, authorizeAuthor }) => {
-    preparedAuthorTest.setTimeout(120_000);
+    preparedAuthorTest.setTimeout(62_000);
     const { project, scene, second, author } = await createOAuthWritingFixture(authorizeAuthor, page);
     const documentPath = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
     const historyUrl = (url: URL) => url.pathname === `${documentPath}/revisions`;
@@ -596,30 +591,27 @@ preparedAuthorTest(
       .evaluateAll(articles => articles.map(article => article.getAttribute('data-revision-id')));
     expect(new Set(pageIds).size).toBe(100);
 
-    let releasePage!: () => void;
-    let markPageStarted!: () => void;
-    const pageGate = new Promise<void>(resolve => {
-      releasePage = resolve;
-    });
-    const pageStarted = new Promise<void>(resolve => {
-      markPageStarted = resolve;
-    });
+    const pageGate = Promise.withResolvers<void>();
+    const isOlderPage = (url: URL) => historyUrl(url) && url.searchParams.has('before');
     await page.unroute(historyUrl);
     await page.route(historyUrl, async route => {
-      if (new URL(route.request().url()).searchParams.has('before')) {
-        markPageStarted();
-        await pageGate;
-      }
+      if (isOlderPage(new URL(route.request().url()))) await pageGate.promise;
       await route.continue();
     });
-    await history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click();
-    await pageStarted;
-    const stalePageResponse = settledHistoryRequest(page, url => historyUrl(url) && url.searchParams.has('before'));
-    await openManuscriptScene(page, second);
-    releasePage();
-    await stalePageResponse;
-    await expect(history).toHaveCount(0);
-    await page.unroute(historyUrl);
+    try {
+      const [staleRequest] = await Promise.all([
+        page.waitForRequest(request => request.method() === 'GET' && isOlderPage(new URL(request.url()))),
+        history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click(),
+      ]);
+      await openManuscriptScene(page, second);
+      pageGate.resolve();
+      // The exact request can complete with a response or be canceled during the scene change.
+      await staleRequest.response();
+      await expect(history).toHaveCount(0);
+    } finally {
+      pageGate.resolve();
+      await page.unroute(historyUrl);
+    }
     await openRevisionHistory(page);
     await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).not.toContainText('Stored revision');
 

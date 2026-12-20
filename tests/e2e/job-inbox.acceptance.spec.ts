@@ -33,6 +33,7 @@ async function emitJobEvent(page: Page, event: Record<string, unknown>): Promise
 }
 
 test('the authenticated inbox UI retains terminal jobs and marks notifications read', async ({ page, authorizeAuthor, authorServer }) => {
+  test.setTimeout(15_000);
   const jobs = [
     fixtureJob({ id: 'job-running-1' }),
     fixtureJob({
@@ -90,12 +91,9 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
   let gateNextJobsRead = false;
   let terminalEventSent = false;
   let releaseQueuedRead!: () => void;
-  let reportQueuedReadStarted!: () => void;
+  let queuedReadStarted = false;
   const queuedReadGate = new Promise<void>(resolve => {
     releaseQueuedRead = resolve;
-  });
-  const queuedReadStarted = new Promise<void>(resolve => {
-    reportQueuedReadStarted = resolve;
   });
 
   const raceQueuedJob = fixtureJob({
@@ -198,7 +196,7 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
       if (path === '/api/jobs' && route.request().method() === 'GET') {
         if (gateNextJobsRead) {
           gateNextJobsRead = false;
-          reportQueuedReadStarted?.();
+          queuedReadStarted = true;
           await queuedReadGate;
           await route.fulfill({ json: [...jobs, raceQueuedJob] });
           return;
@@ -275,27 +273,32 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
   await expect(notifications).toContainText('Synthetic completion message');
   await expect(notifications).toContainText('Synthetic failure message');
 
-  gateNextJobsRead = true;
-  await emitJobEvent(page, {
-    type: 'job-status',
-    jobId: 'job-race-1',
-    jobType: 'speaker-evaluation-race',
-    status: 'queued',
-    progress: 0,
-    at: '2026-10-17T00:02:30.000Z',
+  await test.step('deliver a terminal event while the queued response is held', async () => {
+    try {
+      gateNextJobsRead = true;
+      await emitJobEvent(page, {
+        type: 'job-status',
+        jobId: 'job-race-1',
+        jobType: 'speaker-evaluation-race',
+        status: 'queued',
+        progress: 0,
+        at: '2026-10-17T00:02:30.000Z',
+      });
+      await expect.poll(() => queuedReadStarted, { message: 'Queued jobs read reaches its held route' }).toBe(true);
+      terminalEventSent = true;
+      await emitJobEvent(page, {
+        type: 'job-status',
+        jobId: 'job-race-1',
+        jobType: 'speaker-evaluation-race',
+        status: 'done',
+        progress: 1,
+        at: '2026-10-17T00:03:00.000Z',
+      });
+      if (!inboxItems.some(item => item.id === raceCompletionItem.id)) inboxItems.push(raceCompletionItem);
+    } finally {
+      releaseQueuedRead();
+    }
   });
-  await queuedReadStarted;
-  terminalEventSent = true;
-  await emitJobEvent(page, {
-    type: 'job-status',
-    jobId: 'job-race-1',
-    jobType: 'speaker-evaluation-race',
-    status: 'done',
-    progress: 1,
-    at: '2026-10-17T00:03:00.000Z',
-  });
-  if (!inboxItems.some(item => item.id === raceCompletionItem.id)) inboxItems.push(raceCompletionItem);
-  releaseQueuedRead?.();
   const racedJob = dialog.getByRole('listitem').filter({ hasText: 'speaker-evaluation-race' });
   await expect(racedJob).toContainText('完了');
   await expect(notifications).toContainText('Completion after queued snapshot');
