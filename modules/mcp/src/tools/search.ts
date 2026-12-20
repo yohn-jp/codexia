@@ -34,7 +34,7 @@ export function registerSearchTools(server: McpServer, baseClient: McpActionClie
       const client = scopedClient(baseClient, project_id);
       const actions = await client.listActions();
       if (!actions.some(action => action.id === 'search.query')) {
-        return unavailableModuleAction(client, 'search', 'search_lexical');
+        return unavailableModuleAction(actions, 'search', 'search_lexical');
       }
       return invoke(client, 'search.query', {
         query,
@@ -61,7 +61,7 @@ export function registerSearchTools(server: McpServer, baseClient: McpActionClie
       const client = scopedClient(baseClient, project_id);
       const actions = await client.listActions();
       if (!actions.some(action => action.id === 'semantic.search')) {
-        return unavailableModuleAction(client, 'semantic', 'search');
+        return unavailableModuleAction(actions, 'semantic', 'search');
       }
       return invoke(client, 'semantic.search', { query, ...(limit === undefined ? {} : { limit }) });
     }),

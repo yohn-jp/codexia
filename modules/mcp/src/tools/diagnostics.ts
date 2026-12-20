@@ -44,7 +44,7 @@ async function sceneVoiceWarnings(
   if (!context.manuscriptBody) return errorResult('NOT_FOUND', `Scene not found or has no manuscript body: ${sceneId}`);
   const actions = await client.listActions();
   if (!actions.some(action => action.id === 'speaker.voice.check')) {
-    return unavailableModuleAction(client, 'speaker', toolName);
+    return unavailableModuleAction(actions, 'speaker', toolName);
   }
   const voice = await client.invoke('speaker.voice.check', { sceneId });
   if (!voice.ok) return actionResult(voice);
@@ -71,7 +71,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       const { result, context } = await savedScene(client, scene_id);
       const actions = await client.listActions();
       if (!actions.some(action => action.id === 'diagnostics.analyze')) {
-        return unavailableModuleAction(client, 'diagnostics', 'analyze_manuscript');
+        return unavailableModuleAction(actions, 'diagnostics', 'analyze_manuscript');
       }
       const analysis = await client.invoke('diagnostics.analyze', {
         text: context.manuscriptBody,
@@ -98,7 +98,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       const client = scopedClient(baseClient, project_id);
       const actions = await client.listActions();
       if (!actions.some(action => action.id === 'diagnostics.scene')) {
-        return unavailableModuleAction(client, 'diagnostics', 'get_diagnostics');
+        return unavailableModuleAction(actions, 'diagnostics', 'get_diagnostics');
       }
       return invoke(client, 'diagnostics.scene', {
         sceneId: scene_id,
@@ -198,7 +198,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       const { result, context } = await savedScene(client, scene_id);
       const actions = await client.listActions();
       if (!actions.some(action => action.id === 'diagnostics.checkPlotSemantics')) {
-        return unavailableModuleAction(client, 'diagnostics', 'check_plot_semantics');
+        return unavailableModuleAction(actions, 'diagnostics', 'check_plot_semantics');
       }
       const diagnostics = await client.invoke('diagnostics.checkPlotSemantics', {
         sceneId: scene_id,
@@ -219,8 +219,9 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     },
     guarded(async ({ project_id }) => {
       const client = scopedClient(baseClient, project_id);
-      if (!(await client.listActions()).some(action => action.id === 'diagnostics.checkConsistency')) {
-        return unavailableModuleAction(client, 'diagnostics', 'check_consistency');
+      const actions = await client.listActions();
+      if (!actions.some(action => action.id === 'diagnostics.checkConsistency')) {
+        return unavailableModuleAction(actions, 'diagnostics', 'check_consistency');
       }
       const result = await client.invoke('diagnostics.checkConsistency', {});
       if (!result.ok) return actionResult(result);
@@ -241,8 +242,9 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     },
     guarded(async ({ project_id }) => {
       const client = scopedClient(baseClient, project_id);
-      if (!(await client.listActions()).some(action => action.id === 'diagnostics.checkContinuity')) {
-        return unavailableModuleAction(client, 'diagnostics', 'check_continuity');
+      const actions = await client.listActions();
+      if (!actions.some(action => action.id === 'diagnostics.checkContinuity')) {
+        return unavailableModuleAction(actions, 'diagnostics', 'check_continuity');
       }
       const result = await client.invoke('diagnostics.checkContinuity', {});
       if (!result.ok) return actionResult(result);
@@ -299,7 +301,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       const client = scopedClient(baseClient, project_id);
       const actions = await client.listActions();
       if (!actions.some(action => action.id === 'speaker.dialogue.list')) {
-        return unavailableModuleAction(client, 'speaker', 'get_dialogue');
+        return unavailableModuleAction(actions, 'speaker', 'get_dialogue');
       }
       const result = await client.invoke('speaker.dialogue.list', {
         characterId: character_id,
@@ -325,7 +327,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       const client = scopedClient(baseClient, project_id);
       const actions = await client.listActions();
       if (!actions.some(action => action.id === 'diagnostics.formatManuscript')) {
-        return unavailableModuleAction(client, 'diagnostics', 'format_manuscript');
+        return unavailableModuleAction(actions, 'diagnostics', 'format_manuscript');
       }
       const result = await client.invoke('diagnostics.formatManuscript', {
         sceneId: scene_id,

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { type ActionResult, type ChangeProposal, snapshotKey } from '@codexia/contracts';
+import { type ActionDescriptor, type ActionResult, type ChangeProposal, snapshotKey } from '@codexia/contracts';
 import type { ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import { type McpActionClient, McpApiError } from '../api-client.js';
@@ -59,8 +59,7 @@ export function errorResult(code: string, message: string, details?: unknown) {
   return { isError: true, structuredContent: { error }, content: [{ type: 'text' as const, text: JSON.stringify(error) }] };
 }
 
-export async function unavailableModuleAction(client: McpActionClient, moduleId: string, toolName: string) {
-  const actions = await client.listActions();
+export function unavailableModuleAction(actions: readonly ActionDescriptor[], moduleId: string, toolName: string) {
   const installed = actions.some(action => action.module === moduleId);
   return errorResult(
     installed ? 'ACTION_UNAVAILABLE' : 'MODULE_UNAVAILABLE',
