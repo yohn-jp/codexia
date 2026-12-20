@@ -31,6 +31,7 @@ import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { themeVars } from '../theme.css';
+import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
@@ -61,6 +62,7 @@ import { type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
 import { OutlinePanelSection } from './panels/OutlinePanelSection';
 import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog';
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
+import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
 import { useWorkspaceJournal } from './use-workspace-journal';
@@ -266,6 +268,7 @@ export function PersistenceWorkspace({
     sessionBlocked,
   });
   const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
+  const moduleProfileLabel = profileLabel(modules);
   const knowledgeBrowse = useKnowledgeBrowse(coordinator, projectId, sessionBlocked);
   const knowledge = useKnowledge(
     coordinator,
@@ -1152,6 +1155,7 @@ export function PersistenceWorkspace({
         header={
           <>
             <h1 className={visuallyHidden}>作品ワークスペース</h1>
+            {moduleProfileLabel && <Badge title={PROFILE_DESCRIPTION[moduleProfileLabel]}>{moduleProfileLabel}</Badge>}
             {assistantPanel && (
               <Button
                 type="button"
