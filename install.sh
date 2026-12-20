@@ -32,4 +32,4 @@ main() (
   sudo /usr/bin/codexia-bootstrap run "$@"
 )
 
-main "$@"
+{ main "$@"; }
