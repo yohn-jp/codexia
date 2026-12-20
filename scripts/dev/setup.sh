@@ -52,11 +52,10 @@ name="node-v$version-linux-$arch"
 dir="$base/$name"
 node_bin=''
 if [[ "$(node --version 2>/dev/null || true)" == "v$version" ]]; then
-  candidate="$(dirname "$(realpath "$(command -v node)")")"
-  if [[ -x "$candidate/corepack" ]]; then node_bin="$candidate"; fi
+  node_bin="$(dirname "$(realpath "$(command -v node)")")"
 fi
 if [[ -z "$node_bin" ]]; then
-  if [[ ! -x "$dir/bin/corepack" || "$("$dir/bin/node" --version 2>/dev/null || true)" != "v$version" ]]; then
+  if [[ "$("$dir/bin/node" --version 2>/dev/null || true)" != "v$version" ]]; then
     [[ ! -e "$dir" ]] || { echo "SETUP_NODE_CACHE: invalid cached runtime: $dir" >&2; exit 1; }
     tmp="$(mktemp -d "$base/.download.XXXXXX")"
     trap 'rm -rf -- "$tmp"' EXIT
@@ -65,7 +64,14 @@ if [[ -z "$node_bin" ]]; then
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 120 "$url/$archive" -o "$tmp/$archive"
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 60 "$url/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
     (cd "$tmp"; awk -v name="$archive" '$2 == name && length($1) == 64 && $1 !~ /[^a-f0-9]/ { print; count++ } END { if (count != 1) exit 1 }' SHASUMS256.txt > checksum; sha256sum --check checksum; tar -xJf "$archive")
-    [[ "$("$tmp/$name/bin/node" --version)" == "v$version" && -x "$tmp/$name/bin/corepack" ]]
+    if ! observed_version="$("$tmp/$name/bin/node" --version 2>&1)"; then
+      printf '%s\n' "$observed_version" >&2
+      if [[ "$observed_version" == *libatomic.so.1* ]]; then
+        echo 'SETUP_NODE_LIBATOMIC: install the OS package providing libatomic.so.1 (libatomic1 on Debian/Ubuntu).' >&2
+      fi
+      exit 1
+    fi
+    [[ "$observed_version" == "v$version" ]]
     mv -T "$tmp/$name" "$dir"
     rm -rf -- "$tmp"
     trap - EXIT
@@ -75,13 +81,14 @@ fi
 export PATH="$node_bin:$PATH"
 manager="$(node -p 'require("./package.json").packageManager')"
 [[ "$manager" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'SETUP_PNPM_PIN: packageManager must pin pnpm' >&2; exit 1; }
-export COREPACK_HOME="$base/corepack"
 export NODE_USE_ENV_PROXY=1
 export CODEXIA_CLOUD_STATE_DIR="$base/state/test-postgres"
-shim="$base/shims/$name"
-mkdir -p "$shim"
-"$node_bin/corepack" enable --install-directory "$shim" pnpm
-export PATH="$shim:$PATH"
+# Node 25+ no longer distributes Corepack: install the pnpm pinned by packageManager with the npm shipped with Node.
+pnpm_prefix="$base/pnpm-${manager#pnpm@}"
+if [[ "$("$pnpm_prefix/bin/pnpm" --version 2>/dev/null || true)" != "${manager#pnpm@}" ]]; then
+  npm install --global --prefix "$pnpm_prefix" --no-audit --no-fund "$manager" >/dev/null
+fi
+export PATH="$pnpm_prefix/bin:$PATH"
 [[ "$(node --version)" == "v$version" && "$(pnpm --version)" == "${manager#pnpm@}" ]]
 # pnpm owns the lockfile/workspace/cache decision. Never skip solely on a stamp or node_modules existence.
 # Keep successful install output out of the model context; retain the private log for a failure diagnosis.
@@ -167,8 +174,7 @@ envfile="$base/env.sh"
 tmp="$(mktemp "$base/.env.XXXXXX")"
 trap 'rm -f -- "$tmp"' EXIT
 {
-  printf 'case "$PATH": in %q:%q:*) ;; *) export PATH=%q:%q:"$PATH" ;; esac\n' "$shim" "$node_bin" "$shim" "$node_bin"
-  printf 'export COREPACK_HOME=%q\n' "$COREPACK_HOME"
+  printf 'case "$PATH": in %q:%q:*) ;; *) export PATH=%q:%q:"$PATH" ;; esac\n' "$pnpm_prefix/bin" "$node_bin" "$pnpm_prefix/bin" "$node_bin"
   printf 'export NODE_USE_ENV_PROXY=1\n'
   printf 'export CODEXIA_CLOUD_STATE_DIR=%q\n' "$CODEXIA_CLOUD_STATE_DIR"
   printf 'export RTK_TELEMETRY=off\n'

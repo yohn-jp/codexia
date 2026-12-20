@@ -42,13 +42,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }} # checkout-history: main-only merged-PR reuse validates merge ancestry
-      - uses: actions/setup-node@v7.1.0
+      - uses: ./.github/actions/setup-node-pnpm
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          node-version-file: .node-version
       - name: Install frozen CI evidence dependencies
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve reusable independent PR proof
         id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

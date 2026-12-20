@@ -19,7 +19,7 @@ export function readApprovedOpenapi(repositoryRoot, sha) {
     git(['worktree', 'add', '--quiet', '--detach', checkout, sha]);
     try {
       const run = args =>
-        execFileSync('corepack', ['pnpm', '--filter', '@codexia/http-contract', ...args], {
+        execFileSync('pnpm', ['--filter', '@codexia/http-contract', ...args], {
           cwd: checkout,
           stdio: ['ignore', 'inherit', 'inherit'],
         });

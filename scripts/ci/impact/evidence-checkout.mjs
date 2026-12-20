@@ -11,6 +11,7 @@ import { testFilePattern } from './contract.mjs';
 // and every pnpm workspace importer. Git objects retain full ancestry.
 const workspaces = /^(?:packages|modules)\/[^/]+\/package\.json$/u;
 const exactPaths = new Set([
+  '.github/actions/setup-node-pnpm/action.yml',
   '.github/workflows/verify.yml',
   '.github/workflows/verify-profile.yml',
   'app/package.json',

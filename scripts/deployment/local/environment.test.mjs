@@ -303,7 +303,7 @@ describe('checkEnvironment', () => {
     assert.equal(nodeMinimumMajor('{"engines":{"node":">=24.0.0"}}'), 24);
     assert.throws(() => nodeMinimumMajor('{"engines":{"node":"^24"}}'), /engines\.node/u);
     assert.equal(byId(await check({ os: { nodeVersion: '22.23.5' } }), 'runtime.node').status, 'MISSING');
-    assert.equal(byId(await check({ os: { nodeVersion: '24.23.0' } }), 'runtime.node').status, 'OK');
+    assert.equal(byId(await check({ os: { nodeVersion: '99.0.0' } }), 'runtime.node').status, 'OK');
   });
 
   test('npm must come from the same Node distribution (cf-runtime resolves npm-cli.js next to process.execPath)', async () => {

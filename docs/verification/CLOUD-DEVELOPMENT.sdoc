@@ -23,8 +23,9 @@ TITLE: 境界と初期化
 [TEXT]
 MID: 03c786b329af33008440085954b70617
 STATEMENT: >>>
-- Linux x86-64/arm64、Bash、curl、flock、tar/xz、sha256sum等が使用できる開発ホストを対象とする。OS全体のNodeを変更しない。必要なNodeは公式配布元から取得し、同配布元のSHA256と照合してユーザー領域へ配置する。これは別経路の署名検証ではない。
-- 固定Nodeに対応するCorepackで固定pnpmを用意し、全開発依存をfrozen lockfileから導入する。キャッシュが存在してもpnpm自身の整合判定を通し、lockfile変更・checkout差分を見落とさない。導入失敗は非0で終了し、CODEXIA_DEV_READYを出さない。詳細ログはcheckout外に保持する。
+- Linux x86-64/arm64、公式Nodeの実行に必要な `libatomic.so.1`（Debian/Ubuntuでは `libatomic1`）、Bash、curl、flock、tar/xz、sha256sum等が使用できる開発ホストを対象とする。OS全体のNodeを変更しない。必要なNodeは公式配布元から取得し、同配布元のSHA256と照合してユーザー領域へ配置する。これは別経路の署名検証ではない。
+- Node.jsの版は `.node-version` を唯一の正本とし、CI・クラウド・Bootstrap同梱Node・esbuild targetはここから導出する。更新時に同時に変更する導出できない値は、`package.json` の `engines.node`（下限のmajor）と `@types/node`、`scripts/deployment/local/prestart-pins.json` の `node.sha256`（公式 `SHASUMS256.txt`）、`Dockerfile`・`Dockerfile.backend`・`.github/docker/playwright-ubuntu-minimal.Dockerfile` の公式node imageのtagとdigest、`renovate.json` の `@types/node` 上限に限る。
+- pnpmはNode 25以降でCorepackが配布されないため、`package.json` の `packageManager` を唯一の正本とし、Node.jsに同梱のnpmで `npm install --global pnpm@<版>` により導入する。CI・Docker・Windowsも同じ方法を使う。固定pnpmで、全開発依存をfrozen lockfileから導入する。キャッシュが存在してもpnpm自身の整合判定を通し、lockfile変更・checkout差分を見落とさない。導入失敗は非0で終了し、CODEXIA_DEV_READYを出さない。詳細ログはcheckout外に保持する。
 - トークン節約用の任意ツールとして [RTK OSS](https://github.com/rtk-ai/rtk)（Apache-2.0）を共通setupで導入する。公式安定版とchecksum manifestのSHA-256をsetup内で固定し、Linux x86-64/arm64向けOSS配布物のSHA-256を照合してユーザー領域に配置する。キャッシュを再利用し、取得・検証・起動に失敗した場合は警告して通常コマンドを使える状態を維持する。本番・CIの検証コマンドの依存にはしない。
 - Gitのauthor/committerはcheckoutローカルで 環境変数 `CODEXIA_GIT_NAME` と `CODEXIA_GIT_EMAIL` で指定されたidentity（GitHub noreplyのみ）に設定し、別shellにも実効identityを引き継ぐ。未設定・不正な値は拒否し、個人固有の値をリポジトリに保存しない。user.useConfigOnlyを有効化する。OS全体のGit設定は変更しない。tracked hookの実効identity検査と、既存CIと同じ版でSHA-256固定したGitleaksによるstaged差分検査を必須とする。Gitleaks取得・検証が失敗した場合、準備完了とはみなさない。Hookの実行回避やGitHub Web/API経由のコミットはこの検査を通らないため、remoteのプッシュ保護・CIの責務を代替しない。
 - 本番資格、DB、Cloudflare、VM、原稿データにはアクセスしない。隔離クラウドのSetupでは、既存の検証用DBと配備検証ホストの準備までを自動化する。製品build、全テスト、本番操作は実行しない。ブラウザーの準備は既存の手順を利用する。

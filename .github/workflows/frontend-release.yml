@@ -139,11 +139,9 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0 # checkout-history: frontend producer and deployment verify historical source ancestry
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify completed source and select changed frontend paths
         id: gate
         env:
@@ -187,9 +185,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0 # checkout-history: frontend producer and deployment verify historical source ancestry
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
@@ -199,7 +195,7 @@ jobs:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify the selected production Cloudflare ingress
         env:
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
@@ -248,9 +244,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: ${{ github.event_name == 'workflow_run' && '0' || '1' }} # checkout-history: frontend producer and deployment verify historical source ancestry
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'candidate' }}
@@ -259,8 +253,7 @@ jobs:
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Prepare locked pnpm toolchain
         run: |
-          corepack enable
-          corepack pnpm --version
+          pnpm --version
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
       - name: Build UI without building the API
@@ -270,7 +263,7 @@ jobs:
       # Shared route/Worker checks are owned by Verify's unit-root task.
       # The exact main-source certification gate requires that proof before deploy.
       - name: Install pinned Wrangler
-        run: corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
+        run: pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Validate Wrangler assets-only bundle
         run: edge/frontend/node_modules/.bin/wrangler deploy --dry-run --config edge/frontend/wrangler.jsonc --outdir "$RUNNER_TEMP/codexia-frontend-worker"
       - name: Verify and mount read-only Chromium SquashFS
@@ -354,9 +347,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0 # checkout-history: frontend producer and deployment verify historical source ancestry
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
@@ -366,7 +357,7 @@ jobs:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Recheck component source after acquiring the deployment slot
         id: freshness
         env:
@@ -374,7 +365,7 @@ jobs:
         run: node scripts/release/components/source-gate.mjs frontend
       - name: Install pinned Wrangler
         if: steps.freshness.outputs.affected == 'true'
-        run: corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
+        run: pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Verify exact frontend artifact provenance
         if: steps.freshness.outputs.affected == 'true'
         env:
@@ -471,9 +462,7 @@ jobs:
         with:
           run-id: ${{ inputs.preflight_run_id }}
           management: runtime
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: ${{ github.event_name == 'pull_request' && 'fixture' || 'repository' }}
@@ -483,9 +472,9 @@ jobs:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install pinned Wrangler
-        run: corepack pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
+        run: pnpm --dir edge/frontend install --frozen-lockfile --ignore-scripts
       - name: Log in to GHCR with rootless Podman
         uses: ./.github/actions/product-podman
         with:

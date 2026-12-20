@@ -5,7 +5,7 @@
   "license": "MIT",
   "packageManager": "pnpm@12.21.0",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   },
   "scripts": {
     "build": "node scripts/build/root.mjs",
@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "@types/node": "^24.19.2",
+    "@types/node": "^26.6.12",
     "parse5": "8.1.1",
     "tsx": "^4.23.15",
     "typescript": "7.0.2",

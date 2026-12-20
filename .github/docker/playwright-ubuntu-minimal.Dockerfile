@@ -1,7 +1,7 @@
 # Ubuntu 24.04 runtime matching the official Playwright image's OS family.
 # Base digests are the exact versions used by the passing image build. Review
 # base updates with the browser smoke test before selecting a new runtime digest.
-FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS node
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS node
 FROM ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289
 COPY --from=node /usr/local/ /usr/local/
 ENV PATH=/usr/local/bin:$PATH
@@ -9,7 +9,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 ARG PLAYWRIGHT_VERSION
 RUN set -eux; \
     test "$PLAYWRIGHT_VERSION" = '1.65.1'; \
-    apt-get update; apt-get install -y --no-install-recommends ca-certificates git; \
+    apt-get update; apt-get install -y --no-install-recommends ca-certificates git libatomic1; \
     useradd --create-home --uid 10001 --shell /usr/sbin/nologin codexia-browser; \
     mkdir -p /tmp/pw-install; \
     npm install --prefix /tmp/pw-install --no-audit --no-fund --no-save "playwright@${PLAYWRIGHT_VERSION}"; \

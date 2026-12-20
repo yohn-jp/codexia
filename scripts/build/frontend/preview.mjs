@@ -43,9 +43,7 @@ export function parsePublishedPort(output) {
 }
 
 function invocation(command, args) {
-  return command === 'pnpm'
-    ? { executable: 'corepack', args: ['pnpm', ...args], shell: process.platform === 'win32' }
-    : { executable: command, args, shell: false };
+  return { executable: command, args, shell: command === 'pnpm' && process.platform === 'win32' };
 }
 
 async function run(command, args, { env = process.env, inherit = false } = {}) {
@@ -193,7 +191,7 @@ async function captureScreenshots(fixture, { project, scene }, signInAuthorBrows
       browser = await chromium.launch({ headless: true });
     }
   } catch {
-    throw new Error('Browser capture requires Chrome or Playwright Chromium. Install with: corepack pnpm exec playwright install chromium');
+    throw new Error('Browser capture requires Chrome or Playwright Chromium. Install with: pnpm exec playwright install chromium');
   }
   const htmlByMode = {};
   try {
@@ -357,7 +355,7 @@ async function main() {
       await mkdir(artifactDir, { recursive: true });
       await writeFile(sessionFile, JSON.stringify({ id, snapshotBaseURL: `http://127.0.0.1:${options.snapshotPort}` }, null, 2));
       console.log(`Frozen, authenticated visual snapshots: http://127.0.0.1:${options.snapshotPort}/desktop/`);
-      console.log('Run in another terminal: corepack pnpm ui:scan');
+      console.log('Run in another terminal: pnpm ui:scan');
       console.log(`Screenshots: ${path.relative(root, path.join(artifactDir, 'snapshots'))}`);
     } else {
       console.log('Capture disabled; run again without --no-capture to scan authenticated UI snapshots.');

@@ -47,7 +47,7 @@ function fixture(t) {
   write(join(bin, 'node'), '#!/bin/bash\nif [[ $1 == --version ]]; then echo v22.0.0; else exec "$FIXTURE_NODE" "$@"; fi\n', 0o755);
   write(
     join(bin, 'curl'),
-    '#!/bin/bash\nset -eu\nwhile [[ $# -gt 0 ]]; do\n case "$1" in https://*) url="$1";; -o) shift; out="$1";; esac\n shift\ndone\nprintf "download %s\\n" "${url##*/}" >> "$FIXTURE_TRACE"\ncp "$FIXTURE_DIST/${url##*/}" "$out"\n',
+    `#!/bin/bash\nset -eu\nwhile [[ $# -gt 0 ]]; do\n case "$1" in https://*) url="$1";; -o) shift; out="$1";; esac\n shift\ndone\nprintf "download %s\\n" "\${url##*/}" >> "$FIXTURE_TRACE"\ncp "$FIXTURE_DIST/\${url##*/}" "$out"\n`,
     0o755,
   );
   function distribution(version) {
@@ -62,8 +62,8 @@ function fixture(t) {
       0o755,
     );
     write(
-      join(target, 'corepack'),
-      `#!/bin/bash\nset -eu\n[[ $1 == enable && $2 == --install-directory && $4 == pnpm ]]\ncat > "$3/pnpm" <<'SH'\n#!/bin/bash\nset -eu\nif [[ $1 == --version ]]; then node -p 'require("./package.json").packageManager.split("@")[1]'; exit; fi\nprintf 'install %s\\n' "$*" >> "$FIXTURE_TRACE"\n[[ "${'${FIXTURE_INSTALL_FAIL:-}'}" != 1 ]]\nSH\nchmod +x "$3/pnpm"\n`,
+      join(target, 'npm'),
+      `#!/bin/bash\nset -eu\n[[ $1 == install && $2 == --global && $3 == --prefix && $7 == pnpm@* ]]\nmkdir -p "$4/bin"\ncat > "$4/bin/pnpm" <<'SH'\n#!/bin/bash\nset -eu\nif [[ $1 == --version ]]; then node -p 'require("./package.json").packageManager.split("@")[1]'; exit; fi\nprintf 'install %s\\n' "$*" >> "$FIXTURE_TRACE"\n[[ "\${FIXTURE_INSTALL_FAIL:-}" != 1 ]]\nSH\nchmod +x "$4/bin/pnpm"\n`,
       0o755,
     );
     execFileSync('tar', ['-cJf', `${name}.tar.xz`, name], { cwd: dist });
@@ -82,7 +82,7 @@ function fixture(t) {
   mkdirSync(join(dist, 'gitleaks-fixture'));
   write(
     join(dist, 'gitleaks-fixture/gitleaks'),
-    '#!/bin/bash\nif [[ $1 == version ]]; then echo 8.30.1; else printf "gitleaks %s\\n" "$*" >> "$FIXTURE_TRACE"; [[ "${FIXTURE_GITLEAKS_FAIL:-}" != 1 ]]; fi\n',
+    `#!/bin/bash\nif [[ $1 == version ]]; then echo 8.30.1; else printf "gitleaks %s\\n" "$*" >> "$FIXTURE_TRACE"; [[ "\${FIXTURE_GITLEAKS_FAIL:-}" != 1 ]]; fi\n`,
     0o755,
   );
   execFileSync('tar', ['-czf', gitleaksAsset, '-C', 'gitleaks-fixture', 'gitleaks'], { cwd: dist });

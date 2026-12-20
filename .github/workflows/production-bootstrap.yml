@@ -67,11 +67,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install the frozen GitHub evidence reader
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install pinned Ansible Python dependencies
         run: |
           set -euo pipefail
@@ -222,9 +220,7 @@ jobs:
         with:
           run-id: ${{ inputs.preflight_run_id }}
           management: bootstrap
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Load reviewed production OAuth settings
         env:
           CODEXIA_CONFIGURATION_MODE: repository
@@ -235,7 +231,7 @@ jobs:
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
         if: inputs.mode != 'preflight'
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Log in to GHCR with rootless Podman
         if: inputs.mode != 'preflight'
         uses: ./.github/actions/product-podman

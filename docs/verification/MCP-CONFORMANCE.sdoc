@@ -29,7 +29,7 @@ MID: 81263cd25da60303188835a9e800cef6
 STATEMENT: >>>
 ```sh
 pnpm --filter @codexia/api... build
-corepack pnpm --dir tests/conformance/mcp install --frozen-lockfile --ignore-scripts
+pnpm --dir tests/conformance/mcp install --frozen-lockfile --ignore-scripts
 ```
 
 loopback PostgreSQL server上に、専用の使い捨てデータベース `codexia_perf_mcp_conformance` を作成し、次を実行する。

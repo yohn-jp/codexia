@@ -160,6 +160,9 @@ function readDefaultRelease(directory) {
 }
 const defaultRelease = values['default-release'] ? readDefaultRelease(path.resolve(values['default-release'])) : null;
 const pins = JSON.parse(readFileSync(path.join(root, 'scripts/deployment/local/prestart-pins.json'), 'utf8'));
+// Nodeの版の正本は .node-version だけ。配布物のURLと esbuild target はここから導出し、prestart-pins.json はSHA-256だけを持つ。
+const nodeVersion = readFileSync(path.join(root, '.node-version'), 'utf8').trim();
+const nodeTarget = `node${nodeVersion.split('.')[0]}`;
 const out = path.resolve(values.out);
 mkdirSync(out, { recursive: true });
 // 固定版の公式配布物だけを受け付け、取得した全バイトのSHA-256を固定値と照合してから、ファイルへ書かずにtarへ渡す。
@@ -171,11 +174,8 @@ async function pinnedArchive(name, pin, url) {
   if (sha256(bytes) !== pin.sha256) throw new Error(`${name}配布物のsha256が固定値と一致しない`);
   return bytes;
 }
-const nodeArchive = await pinnedArchive(
-  'node',
-  pins.node,
-  `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.xz`,
-);
+const nodeUrl = `https://nodejs.org/dist/v${nodeVersion}/node-v${nodeVersion}-linux-x64.tar.xz`;
+const nodeArchive = await pinnedArchive('node', { ...pins.node, url: nodeUrl }, nodeUrl);
 const ghArchive = await pinnedArchive(
   'gh',
   pins.gh,
@@ -215,7 +215,7 @@ const graph = await build({
   metafile: true,
   platform: 'node',
   format: 'esm',
-  target: 'node24',
+  target: nodeTarget,
   packages: 'external',
   logLevel: 'error',
 });
@@ -286,7 +286,7 @@ for (const name of vendored) {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node24',
+    target: nodeTarget,
     logLevel: 'warning',
   });
   writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name, type: 'module', exports: './index.mjs' }));
@@ -322,7 +322,7 @@ writeFileSync(
     'Priority: optional',
     `Architecture: ${APT_IDENTITY.architecture}`,
     'Maintainer: Codexia <noreply@codexia.invalid>',
-    'Depends: ca-certificates, curl, util-linux, python3, git',
+    'Depends: ca-certificates, curl, util-linux, python3, git, libatomic1',
     'Description: Codexia Bootstrap CLI',
     ' Ubuntu 26.04 amd64 専用の初回配備CLI。固定版Node.jsを同梱する。',
     '',

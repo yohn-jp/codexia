@@ -53,15 +53,14 @@ jobs:
           sparse-checkout: |
             scripts
             .node-version
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+            .github/actions
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Materialize exact evidence inputs
         env:
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/ci/impact/evidence-checkout.mjs
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select affected validations
         id: select
         env:
@@ -120,11 +119,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0 # checkout-history: Biome changed-file comparison requires the plan base Git object
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install pinned Biome 2.6.8
         uses: biomejs/setup-biome@v2
         with:
@@ -208,9 +205,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - id: dependencies
         uses: $/.github/actions/pnpm-dependency-cache
         with:
@@ -300,7 +295,7 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          corepack pnpm --dir tests/conformance/mcp install --frozen-lockfile --ignore-scripts
+          pnpm --dir tests/conformance/mcp install --frozen-lockfile --ignore-scripts
           docker exec "$POSTGRES_CONTAINER" createdb -U codexia codexia_perf_mcp_conformance
           echo 'CODEXIA_MCP_CONFORMANCE_DATABASE_URL=postgres://codexia:codexia@127.0.0.1:5432/codexia_perf_mcp_conformance' >> "$GITHUB_ENV"
       - name: Run selected validations
@@ -405,9 +400,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: ${{ matrix.group == 'trace' && '0' || '1' }} # checkout-history: requirements trace conditionally reads base history
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - uses: actions/setup-python@v7.1.0
         # Use the canonical per-task plan; coverage/test-type checks do not need StrictDoc or Chromium.
         if: matrix.group == 'trace'
@@ -515,11 +508,9 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v8.0.2
         with:
           name: ci-plan
@@ -580,15 +571,14 @@ jobs:
           sparse-checkout: |
             scripts
             .node-version
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+            .github/actions
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Materialize exact evidence inputs
         env:
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/ci/impact/evidence-checkout.mjs
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select latest exact-run plan and job inventory
         if: needs.plan.outputs.reuse != 'true'
         id: select-plan
@@ -675,14 +665,12 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Install frozen c8 reporter dependencies
         working-directory: scripts/ci/repowise-coverage
-        run: corepack pnpm install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm install --prod --frozen-lockfile --ignore-scripts
       - name: Verify source-map hit counts with the pinned c8 reporter
         run: node --test scripts/ci/repowise-coverage/remap.integration.mjs
       - name: Validate exact Verify plan, shards and merge Node coverage
