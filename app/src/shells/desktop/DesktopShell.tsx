@@ -25,11 +25,15 @@ export function DesktopShell({
               codexia<span className={styles.wordmarkMark}>.</span>
             </a>
             <nav className={`${styles.breadcrumb} st-studio-breadcrumb`} aria-label="現在の原稿">
-              <span>{documentContext || '作品ライブラリ'}</span>
+              <span className={styles.breadcrumbContext} title={documentContext || undefined}>
+                {documentContext || '作品ライブラリ'}
+              </span>
               {documentTitle ? (
                 <>
                   <span aria-hidden="true">/</span>
-                  <strong className={styles.breadcrumbCurrent}>{documentTitle}</strong>
+                  <strong className={styles.breadcrumbCurrent} title={documentTitle}>
+                    {documentTitle}
+                  </strong>
                 </>
               ) : null}
             </nav>

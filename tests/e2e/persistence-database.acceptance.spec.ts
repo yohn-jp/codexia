@@ -1541,12 +1541,12 @@ preparedAuthorTest(
 
 async function moveEditorIntoDesktopStack(page: Page): Promise<void> {
   await page.getByRole('toolbar', { name: 'ワークスペース配置' }).getByRole('button', { name: '調査', exact: true }).click();
-  const menu = page.locator('.st-workspace-move-menu');
-  if (!(await menu.evaluate(element => (element as HTMLDetailsElement).open))) await menu.locator('summary').click();
-  const controls = menu.locator('.st-workspace-move-controls');
-  await controls.locator('select').nth(0).selectOption('editor');
-  await controls.locator('select').nth(1).selectOption('outline');
-  await controls.locator('select').nth(2).selectOption('tab');
+  const toggle = page.getByRole('button', { name: 'レイアウト', exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  const controls = page.getByRole('group', { name: 'パネルの配置' });
+  await controls.getByRole('combobox', { name: '移動するパネル', exact: true }).selectOption('editor');
+  await controls.getByRole('combobox', { name: '移動先のパネル', exact: true }).selectOption('outline');
+  await controls.getByRole('combobox', { name: '配置', exact: true }).selectOption('tab');
   await controls.getByRole('button', { name: 'パネルを移動' }).click();
   await expect(page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '原稿', exact: true })).toBeVisible();
 }

@@ -69,7 +69,7 @@ function errorMessage(error: unknown): string {
   return 'OAuth grantを取り消せませんでした。一覧を確認してから再試行してください。';
 }
 
-export function OwnerIdentityPanel({ headingLevel = 3 }: { oidcConfigured?: boolean; headingLevel?: 2 | 3 }) {
+export function OwnerIdentityPanel({ headingLevel = 3 }: { headingLevel?: 2 | 3 }) {
   const id = useId();
   const [state, setState] = useState<IdentityState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);

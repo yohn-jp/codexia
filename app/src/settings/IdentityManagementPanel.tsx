@@ -54,7 +54,7 @@ type OwnerAccess =
   | { status: 'checking' }
   | { status: 'hidden' }
   | { status: 'unavailable'; reason: 'client' | 'session' }
-  | { status: 'ready'; currentSessionToken: string; oidcConfigured: boolean };
+  | { status: 'ready'; currentSessionToken: string };
 
 function authData<T>(result: unknown, fallback: string): T | null {
   if (!result || typeof result !== 'object') throw new Error(fallback);
@@ -140,12 +140,12 @@ function supportsPasskeyRegistration(): boolean {
   );
 }
 
-async function readPasskeyAuthRuntime(): Promise<{ oidcConfigured: boolean } | null> {
+async function isPasskeyAuthRuntimeAvailable(): Promise<boolean> {
   try {
-    const methods = await fetchAuthMethodAvailability(fetch, AbortSignal.timeout(5_000));
-    return { oidcConfigured: methods.upstreamOidc };
+    await fetchAuthMethodAvailability(fetch, AbortSignal.timeout(5_000));
+    return true;
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -207,8 +207,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     let active = true;
     void (async () => {
       // Check passkey capability before requesting the authenticated owner session.
-      const runtime = await readPasskeyAuthRuntime();
-      if (!runtime) {
+      if (!(await isPasskeyAuthRuntimeAvailable())) {
         if (active) setAccess(placement === 'console' ? { status: 'unavailable', reason: 'client' } : { status: 'hidden' });
         return;
       }
@@ -245,7 +244,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
           if (active) setAccess({ status: 'unavailable', reason: 'session' });
           return;
         }
-        if (active) setAccess({ status: 'ready', currentSessionToken: token, oidcConfigured: runtime.oidcConfigured });
+        if (active) setAccess({ status: 'ready', currentSessionToken: token });
       } catch {
         if (active) setAccess({ status: 'unavailable', reason: 'session' });
       }
@@ -645,7 +644,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
         )}
       </section>
 
-      {placement !== 'console' && panelVisible && <OwnerIdentityPanel oidcConfigured={access.oidcConfigured} />}
+      {placement !== 'console' && panelVisible && <OwnerIdentityPanel />}
     </div>
   );
 

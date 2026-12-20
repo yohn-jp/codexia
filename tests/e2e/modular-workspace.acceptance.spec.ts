@@ -589,6 +589,15 @@ test('writing keeps the outline and editor visible while tools share the right t
     await expect(editor).toBeVisible();
     expect(await tabs.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(middle.x + middle.width - 1);
   }
+
+  const workspace = page.getByRole('region', { name: '可変ワークスペース' });
+  await workspace.getByText('レイアウト', { exact: true }).click();
+  await editor.getByRole('button', { name: '原稿を最大化' }).click();
+  await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
+  await openPanelMenu(page);
+  await toolbar.getByRole('button', { name: '作品と構成を開く', exact: true }).press('Enter');
+  await expect(outline).toBeFocused();
+  await outline.getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click({ trial: true });
 });
 
 test('editor-only writing splits on first tool but legacy custom layouts retain their original target', async ({
@@ -663,7 +672,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   const { project } = await openFixtureScene(page, authorizeAuthor);
   const entry = page.getByRole('button', { name: 'AI連携', exact: true });
   const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
-  const layout = page.locator('.st-workspace-move-menu > summary');
+  const layout = page.getByRole('button', { name: 'レイアウト', exact: true });
   await panelAction(page, '知識と根拠を表示');
   await layout.click();
   await page.getByRole('button', { name: '原稿を最大化', exact: true }).click();
@@ -724,7 +733,7 @@ test('desktop workspace presets, arbitrary docking, panel visibility and layout 
   await toolbar.getByRole('button', { name: '執筆', exact: true }).click();
   await saveWorkspace(page);
 
-  await workspace.locator('.st-workspace-move-menu summary').click();
+  await workspace.getByRole('button', { name: 'レイアウト', exact: true }).click();
   const moveControls = workspace.locator('.st-workspace-move-controls');
   const movePanel = moveControls.getByLabel('移動するパネル');
   const moveNextTo = moveControls.getByLabel('移動先のパネル');
@@ -810,11 +819,22 @@ test('desktop preset sizing updates the live split without replacing the editor 
   expect(persistedBeforePreset.raw).not.toBeNull();
   const savedEditorShare = await editorShare();
 
-  const layoutMenu = workspace.locator('.st-workspace-move-menu');
-  const layoutSummary = layoutMenu.locator('summary');
+  const layoutToggle = toolbar.getByRole('button', { name: 'レイアウト', exact: true });
   const closedEditorPanelTop = await editorPanel.evaluate(element => element.getBoundingClientRect().top);
-  await layoutSummary.click();
-  await expect(layoutMenu.locator('.st-workspace-move-controls')).toBeVisible();
+  await layoutToggle.press('Enter');
+  await expect(layoutToggle).toBeFocused();
+  await expect(layoutToggle).toHaveAttribute('aria-expanded', 'true');
+  const moveControls = workspace.getByRole('group', { name: 'パネルの配置' });
+  await expect(moveControls).toBeVisible();
+  await layoutToggle.press('Tab');
+  await expect(moveControls.getByRole('combobox', { name: '移動するパネル', exact: true })).toBeFocused();
+  const outlineTitle = workspace.locator('[data-workspace-panel="outline"]').getByRole('heading', { name: '作品と構成', exact: true });
+  await expect(outlineTitle).toBeVisible();
+  expect(await outlineTitle.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const saveBounds = await toolbar.getByRole('button', { name: '配置を保存', exact: true }).boundingBox();
+  const toggleBounds = await layoutToggle.boundingBox();
+  if (!saveBounds || !toggleBounds) throw new Error('Workspace actions must remain visible while editing the layout');
+  expect(Math.abs(saveBounds.y - toggleBounds.y)).toBeLessThan(2);
   const openGeometry = await page.evaluate(() => {
     const controls = document.querySelector<HTMLElement>('.st-workspace-move-controls');
     const editor = document.querySelector<HTMLElement>('[data-workspace-panel="editor"]');
@@ -832,7 +852,9 @@ test('desktop preset sizing updates the live split without replacing the editor 
   await expect(saveStatus.locator('.pg-save-state-detail')).toBeVisible();
   await saveStatus.locator('summary').click();
   await expect(saveStatus.locator('.pg-save-state-detail')).not.toBeVisible();
-  await layoutSummary.click();
+  await layoutToggle.click();
+  await expect(layoutToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(workspace.getByRole('group', { name: 'パネルの配置' })).toHaveCount(0);
   await expect.poll(() => editorPanel.evaluate(element => element.getBoundingClientRect().top)).toBe(closedEditorPanelTop);
 
   const writingPreset = toolbar.getByRole('button', { name: '執筆', exact: true });
@@ -1396,6 +1418,7 @@ test('the placed local inference panel survives tab and saved revision changes, 
 });
 
 test('desktop floating panels preserve drafts and saved layout geometry', async ({ page, authorizeAuthor }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const fixture = await openFixtureScene(page, authorizeAuthor);
 
   const workspace = page.locator('.st-workspace');
@@ -1419,9 +1442,9 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(workspace.locator('[data-workspace-panel="outline"]')).toHaveCount(0);
   await expect(manuscript).toHaveText(draft);
 
-  const moveMenu = workspace.locator('.st-workspace-move-menu');
-  await expect(moveMenu).toHaveJSProperty('open', false);
-  await moveMenu.locator('summary').click();
+  const layoutToggle = workspace.getByRole('button', { name: 'レイアウト', exact: true });
+  await expect(layoutToggle).toHaveAttribute('aria-expanded', 'false');
+  await layoutToggle.click();
   await expect(workspace).toHaveAttribute('data-layout-editing', 'true');
   const editorPanel = workspace.locator('[data-workspace-panel="editor"]');
   const maximize = editorPanel.getByRole('button', { name: '原稿を最大化' });
@@ -1463,7 +1486,16 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
         height: Number.parseFloat(style.height),
       };
     });
+  const grip = await floating.locator('.st-workspace-float-mark').boundingBox();
+  if (!grip) throw new Error('The floating panel grip is not visible');
+  const gripX = grip.x + grip.width / 2;
+  const gripY = grip.y + grip.height / 2;
+  await page.mouse.move(gripX, gripY);
+  await page.mouse.down();
+  await page.mouse.move(gripX + 740, gripY + 220, { steps: 10 });
+  await page.mouse.up();
   const beforeReload = await floatingPlacement();
+  expect(beforeReload.left).toBeGreaterThan(768);
   expect(beforeReload.width).toBeGreaterThan(0);
   expect(beforeReload.height).toBeGreaterThan(0);
   await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
@@ -1471,13 +1503,21 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   expect(stored.raw).not.toBeNull();
   const savedRecord = JSON.parse(stored.raw!) as WorkspaceSnapshotRecord;
   expect(savedRecord.floating).toMatchObject([{ panelId: 'outline', ...beforeReload }]);
+  await page.setViewportSize({ width: 768, height: 590 });
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(floating).toBeVisible();
+  const dockButton = floating.getByRole('button', { name: 'パネルをドックへ戻す' });
+  await dockButton.click({ trial: true });
+  await floating.getByRole('button', { name: 'パネルを最大化' }).click({ trial: true });
+  expect((await workspaceStorage(page)).raw).toBe(stored.raw);
+  await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
+  expect(JSON.parse((await workspaceStorage(page)).raw!).floating).toEqual(savedRecord.floating);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(floatingPlacement).toEqual(beforeReload);
   await expect(page.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
 
-  await page.locator('[data-floating-panel="outline"]').getByRole('button', { name: 'パネルをドックへ戻す' }).click();
+  await dockButton.click();
   await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
   await expect(workspace.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
 });

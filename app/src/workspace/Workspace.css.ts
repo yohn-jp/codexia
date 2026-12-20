@@ -50,30 +50,19 @@ export const workspace = style({
   vars: { [themeVars.paper]: themeVars.canvas, [themeVars.line]: themeVars.folioEdge, [themeVars.toolbarBg]: themeVars.canvas },
 });
 
-const controlsRule = (editing: boolean): StyleRule => ({
+export const controls = style({
   position: 'relative',
   zIndex: '4',
   display: 'grid',
   flex: '0 0 auto',
   minWidth: '0',
-  alignItems: editing ? 'stretch' : 'center',
-  flexWrap: editing ? 'wrap' : 'nowrap',
-  gridTemplateColumns: 'minmax(0, 1fr) auto',
-  minHeight: 'calc(2.75rem + 5px)',
-  gap: 'clamp(0.4rem, 1vw, 0.9rem)',
-  paddingTop: '5px',
+  gap: '0.35rem',
+  paddingBlockStart: '5px',
   paddingInline: 'clamp(0.75rem, 2vw, 1.75rem)',
-  overflow: 'visible',
-  border: '0',
-  borderBottom: `1px solid ${themeVars.folioEdge}`,
+  borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
-  ...(editing ? {} : { '@media': { '(max-width: 680px)': { flexWrap: 'wrap' } } }),
-  '@container': {
-    'st-main (max-width: 760px)': { gap: '0.35rem', paddingInline: '0.75rem' },
-    'st-main (max-width: 540px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
-  },
+  '@container': { 'st-main (max-width: 760px)': { paddingInline: '0.75rem' } },
 });
-export const controls = styleVariants({ idle: false, editing: true }, editing => controlsRule(editing));
 
 export const toolbar = style({
   position: 'relative',
@@ -212,111 +201,37 @@ export const panelMenuActions = style({
   whiteSpace: 'nowrap',
 });
 
-export const saveButton = style({
-  marginLeft: 'auto',
-  minWidth: '2.75rem',
-  paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
-  fontSize: '11px',
-  fontWeight: '700',
-  selectors: { '&:focus-visible': { zIndex: '2' } },
-});
-
-const moveMenuRule = (editing: boolean): StyleRule => ({
-  position: editing ? 'static' : 'relative',
-  zIndex: '5',
-  flex: editing ? '1 0 100%' : '0 0 auto',
-  alignSelf: editing ? 'stretch' : 'center',
-  justifySelf: editing ? 'stretch' : 'end',
-  border: '0',
-  ...(editing
-    ? { display: 'grid', gridColumn: '1 / -1', gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.5rem', margin: '0' }
-    : { marginRight: '14px' }),
-  ...(editing
-    ? {}
-    : {
-        '@media': {
-          '(max-width: 900px)': { marginRight: '8px' },
-          '(max-width: 680px)': { margin: '0 8px 6px auto' },
-        },
-      }),
-});
-export const moveMenu = styleVariants({ idle: false, editing: true }, editing => moveMenuRule(editing));
-
-const moveSummaryRule = (open: boolean): StyleRule => ({
-  cursor: 'pointer',
-  userSelect: 'none',
-  display: 'inline-flex',
+export const layoutActions = style({
+  display: 'flex',
   alignItems: 'center',
-  justifyContent: 'center',
-  minWidth: '2.75rem',
-  minHeight: '2.75rem',
-  paddingBlock: '6px',
-  paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
-  border: `1px solid ${themeVars.line}`,
-  borderRadius: '0.25rem',
-  color: open ? themeVars.ink : themeVars.muted,
-  background: open ? themeVars.paper : 'transparent',
-  ...(open ? { borderColor: themeVars.line, justifySelf: 'end' } : {}),
-  fontSize: '12px',
-  fontWeight: '600',
-  whiteSpace: 'nowrap',
+  marginInlineStart: 'auto',
+  gap: '0.35rem',
 });
-export const moveMenuSummary = styleVariants({ idle: false, open: true }, open => moveSummaryRule(open));
 
-const moveControlsRule = (open: boolean): StyleRule => ({
-  display: open ? 'grid' : 'none',
-  position: 'static',
-  top: 'calc(100% + 5px)',
-  right: '0',
-  flexWrap: 'wrap',
-  justifySelf: 'end',
-  width: 'min(42rem, 100%)',
-  maxHeight: 'min(70dvh, 28rem)',
-  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+export const moveControls = style({
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.75fr) auto',
   alignItems: 'end',
-  gap: '0.75rem',
-  padding: '1rem',
-  overflow: 'auto',
-  border: `1px solid ${themeVars.line}`,
-  borderRadius: '0.5rem',
-  background: themeVars.paper,
-  boxShadow: 'none',
-  ...(open ? { '@container': { 'st-main (max-width: 540px)': { gridTemplateColumns: 'minmax(0, 1fr)' } } } : {}),
+  gap: '0.55rem',
+  minWidth: '0',
+  margin: '0',
+  paddingBlock: '0.45rem 0.55rem',
+  paddingInline: '0',
+  border: '0',
+  borderBlockStart: `1px solid ${themeVars.folioEdge}`,
+  selectors: { '&[hidden]': { display: 'none' } },
+  '@container': { 'st-main (max-width: 620px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },
 });
-export const moveControls = styleVariants({ idle: false, open: true }, open => moveControlsRule(open));
 
 export const moveLabel = style({
-  display: 'flex',
+  display: 'grid',
+  gap: '0.25rem',
   minWidth: '0',
-  flexDirection: 'column',
-  alignItems: 'stretch',
-  gap: '0.35rem',
   color: themeVars.muted,
-  fontSize: 'inherit',
+  fontSize: '0.8rem',
 });
 
-export const moveSelect = style({
-  width: '100%',
-  minWidth: '0',
-  maxWidth: 'none',
-  minHeight: '2.75rem',
-  padding: '0.3rem',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '0.35rem',
-  color: themeVars.ink,
-  background: themeVars.paper,
-  font: 'inherit',
-});
-
-export const moveButton = style({
-  minWidth: '7rem',
-  gridColumn: '1 / -1',
-  justifySelf: 'end',
-  fontSize: '12px',
-  fontWeight: '650',
-  '@container': { 'st-main (max-width: 540px)': { gridColumn: 'auto', justifySelf: 'stretch' } },
-  selectors: { '&:focus-visible': { zIndex: '2' } },
-});
+export const moveSelect = style({ width: '100%', minWidth: '0' });
 
 export const layout = style({
   width: '100%',
@@ -466,12 +381,16 @@ export const panel = styleVariants(
 const headingRule = (editing: boolean, hideHeading: boolean): StyleRule => ({
   position: 'relative',
   zIndex: '1',
-  display: hideHeading ? 'none' : 'flex',
+  display: hideHeading ? 'none' : editing ? 'grid' : 'flex',
   flex: '0 0 auto',
   alignItems: 'center',
   gap: '0.4rem',
   minHeight: '38px',
-  padding: '6px clamp(14px, 2vw, 26px)',
+  padding: editing ? '6px 0.65rem' : '6px clamp(14px, 2vw, 26px)',
+  ...(editing && {
+    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+    gridTemplateAreas: '"grip title actions" ". targets targets"',
+  }),
   border: '0',
   background: editing ? themeVars.surfaceSelected : 'transparent',
 });
@@ -481,6 +400,7 @@ export const panelHeading = styleVariants(
 );
 
 export const panelTitle = style({
+  gridArea: 'title',
   minWidth: '0',
   flex: '1 1 auto',
   margin: '0',
@@ -494,6 +414,7 @@ export const panelTitle = style({
 
 export const frameActions = styleVariants({ idle: false, editing: true }, editing => ({
   display: editing ? 'flex' : 'none',
+  gridArea: 'actions',
   alignItems: 'center',
   gap: '4px',
 }));
@@ -514,6 +435,7 @@ export const frameButton = style(frameButtonRule(false));
 export const hideButton = style(frameButtonRule(true));
 
 export const dragGrip = style({
+  gridArea: 'grip',
   flex: '0 0 auto',
   paddingBlock: '4px',
   paddingInline: '6px',
@@ -528,7 +450,8 @@ export const dragGrip = style({
 
 export const dropZones = style({
   display: 'flex',
-  flex: '0 0 auto',
+  gridArea: 'targets',
+  flexWrap: 'wrap',
   gap: '3px',
   '@media': { '(max-width: 42rem)': { display: 'none' } },
 });
@@ -593,6 +516,10 @@ export const warning = style({
   fontSize: '0.76rem',
 });
 
+// Fit the saved rectangle to the Workspace without changing the saved geometry.
+const floatDisplayedLeft = `max(0px, min(${floatLeft}, calc(100% - ${floatWidth})))`;
+const floatDisplayedTop = `max(0px, min(${floatTop}, calc(100% - ${floatHeight})))`;
+
 const floatFrameRule = (maximized: boolean): StyleRule => ({
   position: maximized ? 'fixed' : 'absolute',
   zIndex: maximized ? '35' : '8',
@@ -603,12 +530,12 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   ...(maximized
     ? { inset: '145px 14px 42px 70px', width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
     : {
-        left: floatLeft,
-        top: floatTop,
+        left: floatDisplayedLeft,
+        top: floatDisplayedTop,
         width: floatWidth,
         height: floatHeight,
-        maxWidth: 'calc(100% - 8px)',
-        maxHeight: 'calc(100% - 8px)',
+        maxWidth: `calc(100% - ${floatDisplayedLeft})`,
+        maxHeight: `calc(100% - ${floatDisplayedTop})`,
         resize: 'both',
       }),
   border: `1px solid ${themeVars.line}`,
