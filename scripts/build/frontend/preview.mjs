@@ -42,8 +42,12 @@ export function parsePublishedPort(output) {
   return port;
 }
 
-function invocation(command, args) {
-  return { executable: command, args, shell: command === 'pnpm' && process.platform === 'win32' };
+// pnpm is a .cmd shim on Windows, which Node cannot spawn without a shell. Run pnpm's own JavaScript entry (set by
+// `pnpm run`) with this Node instead, so no argument is shell-concatenated.
+export function invocation(command, args, environment = process.env) {
+  const entry = environment.npm_execpath;
+  if (command === 'pnpm' && entry && /\.[cm]?js$/u.test(entry)) return { executable: process.execPath, args: [entry, ...args] };
+  return { executable: command, args };
 }
 
 async function run(command, args, { env = process.env, inherit = false } = {}) {
@@ -54,7 +58,6 @@ async function run(command, args, { env = process.env, inherit = false } = {}) {
     const child = spawn(inv.executable, inv.args, {
       cwd: root,
       env,
-      shell: inv.shell,
       stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
