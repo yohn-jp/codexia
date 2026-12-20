@@ -99,7 +99,7 @@ Codexia は、**PostgreSQL を確定データの唯一の正本**とし、UI・A
 
 任意の MCP モジュールは Streamable HTTP の `/mcp` とローカル stdio を提供します。HTTP クライアントは登録済み OAuth クライアントとして接続し、割り当てられた作品と `mcp:read`、`mcp:compute`、`mcp:propose` のスコープに制限されます。複数作品を割り当てられた場合は `/mcp?projectId=<assigned-id>` で対象を選択します。
 
-ローカルプレビューの `/mcp` は `127.0.0.1` 向けの使い捨て環境です。外部の MCP クライアントから接続するには、公開された HTTPS のエンドポイントと登録済みの OAuth クライアントが必要で、ローカルプレビューとは条件が異なります。
+Full プレビューでは、作品の「AI連携」画面を確認できます。公開 MCP の接続先や外部クライアントによる OAuth 接続は、プレビューでは確認できません。外部の MCP クライアントには、公開 HTTPS エンドポイントと登録済み OAuth クライアントが必要です。
 
 接続要件と境界は [MCP OAuth 設計](docs/architecture/MCP-OAUTH.sdoc) と [MCPを優先する設計](docs/architecture/MCP-FIRST.sdoc) を参照してください。
 
