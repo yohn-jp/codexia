@@ -279,7 +279,7 @@ TITLE: 設定UIとAPI動作
 [TEXT]
 MID: 5025d5be0b0c09731be382bea34d0cc5
 STATEMENT: >>>
-**目標routing:** Cloudflare Workers Static Assetsは`/console`（ownerホーム）、`/console/setup`（初回ownerのみ）、`/console/security`（Passkeyとsession）、`/console/identity`（紐付けたIdPとOAuth client／consent管理）、**`/console/backups`（owner管理のS3 backup先、検証、実行状態、復旧証拠）**を提供する。backup console routeではcredential変更、有効化・無効化、手動実行時にOWNER-SESSIONとserver側の再認証を必要とする。OPERATOR、SSH、Podman、PostgreSQL管理者、S3 IAMの権限は発行しない。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console契約]が詳細を所有する。owner OAuth API bearerやMCP tokenでこれらのrouteへアクセスさせない。既存Desktop設定の設計と共有型付きcommand／policyを再利用する。旧Mobile設定UIは廃止され、互換対象ではない。既存Desktop dialogは、入口をconsoleに移すかconsoleへのlinkを設けるまで維持する。Browser WebAuthnは利用者が明示的に操作した場合だけ開始する。採用済みiOS目標ではnative system認証を使う。認証後は、authenticatorやproviderが利用できなくなってもローカルの執筆内容を失わない。
+**目標routing:** Cloudflare Workers Static Assetsは`/console`（ownerホーム）、`/console/setup`（初回ownerのみ）、`/console/security`（Passkeyとsession）、`/console/identity`（紐付けたIdPとOAuth client／consent管理）、**`/console/backups`（owner管理のS3 backup先、検証、実行状態、復旧証拠）**を提供する。backup console routeではcredential変更、有効化・無効化、手動実行時にOWNER-SESSIONとserver側の再認証を必要とする。OPERATOR、SSH、Podman、PostgreSQL管理者、S3 IAMの権限は発行しない。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理画面の契約]が詳細を所有する。owner OAuth API bearerやMCP tokenでこれらのrouteへアクセスさせない。既存Desktop設定の設計と共有型付きcommand／policyを再利用する。旧Mobile設定UIは廃止され、互換対象ではない。既存Desktop dialogは、入口をconsoleに移すかconsoleへのlinkを設けるまで維持する。Browser WebAuthnは利用者が明示的に操作した場合だけ開始する。採用済みiOS目標ではnative system認証を使う。認証後は、authenticatorやproviderが利用できなくなってもローカルの執筆内容を失わない。
 
 | 画面／状態 | 利用者に提供する操作と説明 |
 | --- | --- |

@@ -58,7 +58,7 @@ STATEMENT: >>>
 | `/console` | ownerの管理home | OWNER-SESSION＋API側owner確認 |
 | `/console/setup` | 初回だけの本人登録ウィザード | SETUP＋DBが新規構築承認済みかつowner未登録 |
 | `/console/security` | Passkey/sessionの本人管理 | OWNER-SESSION＋危険操作のfresh再認証 |
-| `/console/identity` | 連携OIDCとOAuth clients/grantsの管理。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, Owner OIDC契約] を参照 | OWNER-SESSION＋owner確認＋対象別権限 |
+| `/console/identity` | 連携OIDCとOAuth clients/grantsの管理。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, ownerのOIDC契約] を参照 | OWNER-SESSION＋owner確認＋対象別権限 |
 | `/console/backups` | S3保管先設定、remote保全・復元証拠、手動保全要求 | OWNER-SESSION、危険変更はfresh reauth |
 | `/console/backups/destination` | S3 draftとwrite-only secretの設定 | OWNER-SESSION。credential登録と有効化はfresh |
 | `/console/backups/verification` | 接続試験、probeとactiveの独立結果照合 | OWNER-SESSION。activationはfresh |
@@ -69,7 +69,7 @@ STATEMENT: >>>
 Cloudflare Worker Static Assetsは画面を配信し、API、MCP、OAuth metadataをTunnel経由でFastifyへ通す。**URLごとのAccess policyとWAF除外は明示的に設計・検証する**。author画面のAccess制御を、公開share、setup、必要なOAuth protocolに機械的に継承しない。逆に公開例外は作者API全体へ広げない。静的画面が表示できても、APIから認可済みデータが返ることを意味しない。
 
 バックアップ API と executor はオペレーターが有効にする。
-S3 保全と独立復旧の受入には、それぞれの環境での証拠が必要となる。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, backup Console契約]
+S3 保全と独立復旧の受入には、それぞれの環境での証拠が必要となる。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理画面の契約]
 <<<
 
 [[/SECTION]]
@@ -99,7 +99,7 @@ STATEMENT: >>>
 | `POST /api/auth/codexia/owner-session` | 通常APIのOWNER-SESSION、正確なsame-origin、空のJSON object | bearer、setup専用モード、owner以外、セッション情報の開示 |
 | `POST /api/auth/oauth2/consent-context`、同意決定 | OWNER-SESSION、same-origin、signed request、CSRF | cross-origin、scope逸脱、黙ったauto-consent |
 | `/api/auth/*` Passkey/session/consent管理 | OWNER-SESSION。追加削除・ポリシー変更はfresh再認証 | MCP/OWNER-API bearer/SETUPキーを管理セッション化 |
-| `GET /api/auth/codexia/owner-security/oidc`、同じリソースの `POST /{stage,link,activate,disable,remove}` | OWNER-SESSION。更新は exact Origin、CSRF、fresh再認証。各操作で対象 revision と許可済み issuer を検証する。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, Owner OIDC 契約] | 管理用 bearer、operator 許可範囲外の登録、無検証の有効化、Better Auth の provider 管理 API への公開アクセス |
+| `GET /api/auth/codexia/owner-security/oidc`、同じリソースの `POST /{stage,link,activate,disable,remove}` | OWNER-SESSION。更新は exact Origin、CSRF、fresh再認証。各操作で対象 revision と許可済み issuer を検証する。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, ownerのOIDC契約] | 管理用 bearer、operator 許可範囲外の登録、無検証の有効化、Better Auth の provider 管理 API への公開アクセス |
 | `POST /api/auth/sign-in/sso`、`GET /api/auth/sso/callback/codexia-owner-oidc` | 通常ログインは同一 origin と固定 provider key。callback は Better Auth が検証した state と、候補の紐付け時には開始した owner session を照合する | ブラウザー指定の任意 provider、任意の戻り先、未検証の state での紐付け |
 | `GET /api/auth/codexia/setup/status` | ANONへ機密のない登録可否状態のみ | ownerの存在詳細、grant値の漏えい・cache |
 | `POST /api/auth/codexia/setup/authorize` | owner不在＋NEW_APPROVED、期限内grant、CSRF/Origin、rate limit。短命setup transactionのみ生成 | 普通のAPI bearerやowner session発行、キーreplay、復旧DBでの新規owner |
@@ -270,7 +270,7 @@ TITLE: バックアップ専用操作の分離
 [TEXT]
 MID: c0a8de3f823e7324aa14770581e26314
 STATEMENT: >>>
-`BKC-001`〜`BKC-010`の全method/path・入力/結果・proxy境界は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, backup Console契約] が詳細化する。owner sessionを検証したFastify APIは、専用の運用schemaへ**設定・durable request**だけを書き、実際のS3送受信・writer停止・host lock・backup.sh・復元はoperator provisioned executorへ委任する。Web APIで秘密鍵を読取/配布したり任意のshell実行を行わせない。S3 provider egress allowlistとTLS/SSRF保護はAPI入力検証だけでなくexecutorでも独立に強制する。
+`BKC-001`〜`BKC-010`の全method/path・入力/結果・proxy境界は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理画面の契約] が詳細化する。owner sessionを検証したFastify APIは、専用の運用schemaへ**設定・durable request**だけを書き、実際のS3送受信・writer停止・host lock・backup.sh・復元はoperator provisioned executorへ委任する。Web APIで秘密鍵を読取/配布したり任意のshell実行を行わせない。S3 provider egress allowlistとTLS/SSRF保護はAPI入力検証だけでなくexecutorでも独立に強制する。
 
 **否定テスト:** ANON、OWNER-API、MCP-CLIENT（mcp:propose含む）、SETUP、SHARE-READER、EDGE-CIのすべてで`/api/console/backups/*`を拒否。owner sessionでもCSRF、Origin、古いrevision、古いprobe、credential未登録、reauth期限切れ、required保存先disable、二重run、unknown endpointは拒否し、秘密/API成功状態/遠隔削除を漏らさない。
 <<<

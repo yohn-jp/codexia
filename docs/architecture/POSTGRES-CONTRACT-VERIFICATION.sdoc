@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 70b151900e858e52e84145696d3c98aa
 STATEMENT: >>>
-**種別: 物理契約検証の規範。** データの意味・正本・整合性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, PostgreSQLデータモデル]、PostgreSQL固有の保存・復旧契約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細]、schemaを更新してよい条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] / [LINK: DOC-DEPLOYMENT-BACKUP, backupと復旧] / [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。SQL-first + pgTAP + `pg_catalog` + tblsを**仕様と実DBを照合する方式**として採用する。PostgreSQL正本がGit/ORMへ移るわけではない。
+**種別: 物理契約検証の規範。** データの意味・正本・整合性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, PostgreSQLデータモデル]、PostgreSQL固有の保存・復旧契約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細]、schemaを更新してよい条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] / [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] / [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。SQL-first + pgTAP + `pg_catalog` + tblsを**仕様と実DBを照合する方式**として採用する。PostgreSQL正本がGit/ORMへ移るわけではない。
 
 実装は `packages/persistence-postgres/tests/db-contract/` と `scripts/postgres-contract/` に置く。各実行は検証対象文書、API auth schema、宣言的DDL正本、pgschema固定版、lockfile、runner、期待catalogのexact-source identityを記録し、schema fingerprintと実DB catalogを照合する。
 <<<

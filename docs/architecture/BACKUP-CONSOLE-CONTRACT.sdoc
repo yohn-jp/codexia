@@ -12,9 +12,9 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 4d894a40d11383e320294292729b533a
 STATEMENT: >>>
-**種別: 採用済みの機能・安全設計。** 本書は `/console/backups` の**運用設定・S3保管先・ジョブ要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態図]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, backupと復旧]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備] に従う。
+**種別: 採用済みの機能・安全設計。** 本書は `/console/backups` の**運用設定・S3保管先・ジョブ要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態図]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push型の配備] に従う。
 
-対象は**単一ownerのインストール**。BKC-001〜010のAPIとexecutorはオペレーターによる明示的な設定で有効になる。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, backup Consoleの設定] を参照。
+対象は**単一ownerのインストール**。BKC-001〜010のAPIとexecutorはオペレーターによる明示的な設定で有効になる。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ管理画面の設定] を参照。
 
 Desktop Web の OWNER-SESSION 向け画面は、バックアップ先の指定、検証、有効化、保全状態と証拠の参照に対応する。
 実 S3 での保全および独立復旧の運用受入には、それぞれの環境での証拠を要する。

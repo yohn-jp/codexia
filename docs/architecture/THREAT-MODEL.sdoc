@@ -35,7 +35,7 @@ STATEMENT: >>>
 | `codexia-false-db-receipt` | REQ-DATA-002, REQ-API-002 | REQ-DATA-002:O01, REQ-API-002:O01, MCPV-005; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 既存E2E候補] | PostgreSQLの永続的revision receiptなしに更新成功を報告する |
 | `codexia-edge-operations-plane` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | EXT-EDGE-001/002, EXT-OPS-001, AUTH-07, G5 | Cloudflare公開経路をプロジェクト認可やホスト管理と混同する |
 | `codexia-backup-key-restore` | REQ-OPS-003, REQ-OPS-004, REQ-OPS-005 | EXT-OPS-003, BACKUP-S3-001–007, BKC-T04–08 and BKC-T10 | age鍵分離、暗号文identity、独立receiptまたは隔離復元の失敗 |
-| `codexia-iac-state-credentials` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, local Bootstrap/OpenTofu] | State/Plan・一時資格の漏えい、製品/State roleの混同、不安全なimport・rotation、成果物・配備先identityの混同 |
+| `codexia-iac-state-credentials` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu] | State/Plan・一時資格の漏えい、製品/State roleの混同、不安全なimport・rotation、成果物・配備先identityの混同 |
 | `codexia-public-pages-disclosure` | REQ-EXT-002, REQ-QUAL-002 | AUTH-08, G5; `scripts/audit/portal.test.mjs` | 公開静的設計成果物への資格情報・非公開sourceの混入 |
 
 参照先はリポジトリの要求・インターフェース・受入識別子であり、実行時テストの成功を主張しない。対応付け済み・未検証、未対応付け、未実装の状態は[LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ台帳]を正本とする。G5は各リスクの`check`フィールドにある正確な参照を検証する。

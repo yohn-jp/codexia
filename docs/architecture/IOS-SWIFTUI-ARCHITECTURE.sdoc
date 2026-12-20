@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: af1c02e17ddddcce0175ee069a787791
 STATEMENT: >>>
-**種別: iOSフロントエンド実装の規範的設計。** 製品とclientの分担は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]が所有する。backendの正本は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、[LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]である。作者に見える不変条件は[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者画面遷移]と[LINK: DOC-DESIGN-UX-CONTRACT, UX契約]、package化・署名・実機受入は[LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS配布]が所有する。
+**種別: iOSフロントエンド実装の規範的設計。** 製品とclientの分担は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]が所有する。backendの正本は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、[LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]である。作者に見える不変条件は[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者画面遷移]と[LINK: DOC-DESIGN-UX-CONTRACT, UX契約]、package化・署名・実機受入は[LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS配布]が所有する。
 <<<
 
 [[SECTION]]
@@ -110,7 +110,7 @@ STATEMENT: >>>
   [Swift Packageのlockfile](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/Package.resolved)で、generator、runtime、URLSession通信層の版を固定する。
   新しいcheckoutでは`pnpm install --frozen-lockfile`でworkspace dependencyを導入し、Swift 6.2以降とPyYAML 6.0.3を備えたPythonを用意する。Xcodeを開く、またはSwiftPMを実行する前に`ios/CodexiaTransport/generate.sh`を実行する。契約またはgenerator入力を変更した後にも再実行する。scriptは生成した各operation ID、method、pathを検査する。`--check`では新しいdirectoryを二つ用いて生成し、出力全体が一致することを確認してからclientを配置する。
   ネイティブ受入suiteではtransportとstatus／receiptの挙動を検証する。
-  schema互換性と既存のnullable値の正規化は[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP platform契約]が定める。
+  schema互換性と既存のnullable値の正規化は[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤契約]が定める。
 - iOSはBetter Authの公開OAuth client、Authorization Code + PKCE S256、exact redirect、state、resource/scope、固定issuerとOS認証（[ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/)）を使用する。Opaque ATは解析・署名検証せず、下流ID Token、nonce、JWKSに依存しない。トークン交換後と再起動/更新時は既存 `GET /api/session` でサーバーが確定した安定owner識別子を取得し、Draft Journalを同一ownerに束縛する。未確認・不一致時は原稿送信を拒否し、下書きを保持する。Cloudflare AccessはAPI認可ではない。
 - access tokenはmemoryに、rotationされるrefresh tokenは端末保護付きKeychainにのみ保存する。secretをbinary、build log、下書き、公開artifactに含めない。サインアウト時は保持しているAT／RTを公式RFC 7009で失効させ、結果を確認できない場合はその旨を明示する。上流OIDC ID tokenを通常のAPIへ送らない。
 - native URLSessionに正確なHTTPS API origin／path policyを適用する。暗黙にCookie権限を持たせず、別originへのredirectを追わず、取消しと再試行に上限を設ける。公開reader originとAPI originを分ける。SSE／event streamには適切なstreaming URLSession実装を用意するか、未対応機能と明示する。WebView CORS fallbackで代用しない。旧Capacitor bridgeのbuffered SSE制約は過去の実装挙動であり、ネイティブ設計に持ち込まない。

@@ -25,7 +25,7 @@ TITLE: 責務の所有と依存方向
 [TEXT]
 MID: 83c0696a6974b2705cd9bb2bc7320235
 STATEMENT: >>>
-[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可契約]は、独立したBetter Auth OAuthの入場制御とobject単位の認可を定める。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備]はownerの登録と承認済み有効化を説明する。
+[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可契約]は、独立したBetter Auth OAuthの入場制御とobject単位の認可を定める。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push型の配備]はownerの登録と承認済み有効化を説明する。
 
 Desktop React WebとネイティブSwiftUI iOSは、同じ認証済みAPIを使う別々のUI実装である。APIの入場制御は認証、project認可、origin検査、取消、終了処理を所有する。Cloudflare Accessで静的UIへの入口を制限できる。Better Authは作者のidentityを提供し、登録済みMCP clientにOAuth access tokenを発行する。APIは各MCP clientへのproject割り当てとoperation scopeを強制する。CoreはPersistenceを通じてmodule snapshotと承認済み変更を調整し、PostgreSQL adapterはtransactionとrecord検証を所有する。Coreは任意moduleの実装やmodel providerをimportしない。
 
@@ -79,11 +79,11 @@ TITLE: スナップショットの構築・保持・利用
 [TEXT]
 MID: 61cc7ee7a26c482ca820d40100000004
 STATEMENT: >>>
-[LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model] をSnapshotの一貫性、再利用、資源制限、性能の正本とする。内部設計では以下の境界を維持する。
+[LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, バックエンド読取モデル] をSnapshotの一貫性、再利用、資源制限、性能の正本とする。内部設計では以下の境界を維持する。
 
 - 構築処理は呼出元が選択した同一のPersistenceReaderまたはPersistenceTransactionで観測した情報からManifestを組み立てる。読取・書込のトランザクションを暗黙に開き直さない。階層の正規ID、親子関係、パス、Revision Hash、Knowledge・Evidence、対象Module Recordの投影は同一Snapshotに拘束する。
 - Manifestの構築と現行版・固定版の選択を分ける。永続Manifestの検証、Fingerprint照合、同時生成、互換性証明、明示的な投影移行はライフサイクルの所有者に集約する。普通の読取が互換性移行やProject Versionの変更を開始してはならない。未取得・不整合の固定版を現行版で補わない。
-- ファイル読取はManifestが指定したRevisionのみに解決し、Hashとscopeを検証する。索引、Story投影、検索、統計は固定された入力から導出する。読取モデルごとに階層・論理ID・パス解決の第二実装を作らない。公開参照の衝突時の順序、拒否条件、Unicodeの位置・集計規則を維持する。確定済み文書の同一性と統計の集計・投影は [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model] の物理IDと論理IDの境界に従う。
+- ファイル読取はManifestが指定したRevisionのみに解決し、Hashとscopeを検証する。索引、Story投影、検索、統計は固定された入力から導出する。読取モデルごとに階層・論理ID・パス解決の第二実装を作らない。公開参照の衝突時の順序、拒否条件、Unicodeの位置・集計規則を維持する。確定済み文書の同一性と統計の集計・投影は [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, バックエンド読取モデル] の物理IDと論理IDの境界に従う。
 - キャッシュはCoreインスタンス内の派生状態とし、ProjectとSnapshotの識別、容量・件数の上限、Eviction、再検証を保持する。索引とStory投影の有効性判定を混同しない。同一の容量管理規則を共有する場合も、独立した資源予算とFingerprint検証を維持する。キャッシュを永続的な履歴・承認・Receiptの代替にしない。
 - 投影の変更は固定版の意味を暗黙に変更しない。互換性証明、Projection Epoch、既存の明示保守の契約を維持する。構造整理を理由とする永続形式・Fingerprint・保存キーの変更は禁止する。
 <<<
@@ -195,7 +195,7 @@ TITLE: 作品の取り込み・書き出し・バックアップ
 [TEXT]
 MID: 6eb8ba9827b2ce943ff68b8c8d2b98b6
 STATEMENT: >>>
-製品間の標準交換形式は、version付き`codexia-work/v1` JSONの現在状態archiveである。exportではwork metadata、Markdown、Knowledge、対応するEvidence、作者所有のmodule recordについて、一貫したPostgreSQL snapshotを読む。importでは参照とhashを検証し、新しいprojectを原子的に作成する。既存projectは上書きしない。stale Evidenceは現在のanchorを偽装せず、明示的に保持する。過去revision、credential、承認状態、browser下書きを、portable contentとして暗黙に含めない。[LINK: DOC-AUTHORING-PORTABLE, Portable works]を参照。
+製品間の標準交換形式は、version付き`codexia-work/v1` JSONの現在状態archiveである。exportではwork metadata、Markdown、Knowledge、対応するEvidence、作者所有のmodule recordについて、一貫したPostgreSQL snapshotを読む。importでは参照とhashを検証し、新しいprojectを原子的に作成する。既存projectは上書きしない。stale Evidenceは現在のanchorを偽装せず、明示的に保持する。過去revision、credential、承認状態、browser下書きを、portable contentとして暗黙に含めない。[LINK: DOC-AUTHORING-PORTABLE, 作品の持ち出し]を参照。
 
 実装済みの[LINK: DOC-AUTHORING-PORTABLE-離脱用オープンエクスポート契約req-data-006, 離脱用オープンexport]は、作者向けの別形式であり、そのまま利用できるUTF-8 Markdownと説明付きJSONを格納したversion付きZIPである。内部のauthorityや認証dataを公開せず、保持された作者所有revisionと復旧可能な削除済みdocumentを含める。既存のJSON import契約や災害復旧用backupを置き換えるものではない。
 

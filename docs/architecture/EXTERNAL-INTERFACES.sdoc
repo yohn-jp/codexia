@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 5eec4a950e1b60f3c81b73ce3bfa54ae
 STATEMENT: >>>
-**種別: 規範的外部IF設計。** Codexiaの境界を越える通信・配布・資格情報・データ交換・障害/回復を、インターフェースごとに一意のIDで追跡する。サービスの機能・責務は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]、principal別の認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可]、OAuth/MCPは [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可] / [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、初期導入・更新は [デプロイ概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] が正本である。ここに別の認証系や代替管理プレーンを発明しない。
+**種別: 規範的外部IF設計。** Codexiaの境界を越える通信・配布・資格情報・データ交換・障害/回復を、インターフェースごとに一意のIDで追跡する。サービスの機能・責務は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]、principal別の認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]、OAuth/MCPは [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可] / [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、初期導入・更新は [デプロイ概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] が正本である。ここに別の認証系や代替管理プレーンを発明しない。
 
 以下は設計と関連設定/コードの所在を確認する契約台帳であり、本番のCloudflare/IdP/GHCRに実際に接続し、正常/異常を受入した証拠ではない。
 <<<
@@ -36,10 +36,10 @@ STATEMENT: >>>
 | EXT-DB-001 | VM API/Core → PostgreSQL | pg protocol/transaction、別schema | 永続dataはPostgreSQLを正本とし、auth schemaとroleを分離 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細]、packages/persistence-postgres/src/postgres-store.ts、packages/api/src/auth-schema.ts |
 | EXT-OPS-001 | GitHub Actions → Access Service Auth → 共用Cloudflare Tunnelの管理専用hostname → pinned SSH → Ansible → VM | 保護されたmanagement SSH / 宣言的deployment | 保護されたenvironment、用途別token、host keyの固定、release certificateを使う。製品用hostname・policy・公開gateとは分離 | [デプロイ概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)、deploy/ansible/、.github/workflows/backend-deployment-handoff.yml |
 | EXT-OPS-002 | GitHub Actions ↔ GHCR / frontend Workers release | registry / CI artifacts / Cloudflare API | exact-source certification、不変digest、component別releaseと権限 | [LINK: DOC-VERIFICATION-CI-CD, CI/CD]、.github/workflows/backend-release.yml、frontend-release.yml |
-| EXT-OPS-004 | owner向けbrowser console → Fastify /api/console/backups/* → restricted backup executor | owner sessionで保護するHTTPS。運用schemaの設定、job、receiptを扱い、operatorがAPIとexecutorを有効化 | ownerはS3保管先だけを指定する。APIはVM/SSH/IAM/operator credentialを渡さない。任意RPC・SSRF・MCP bearerを許可しない | [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console]、[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, Admin UI]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可] |
-| EXT-OPS-003 | VM/backup job → local/remote backup保護先・**S3互換オブジェクトストレージ**と隔離restore | age暗号化backup/restoreとS3 HTTPS APIを使う。実S3と独立復旧hostで運用受入を行う | 原稿・認証・host履歴の扱い、鍵・宛先・保管/復旧権限を分離する。S3 writerに削除権限を与えない | [LINK: DOC-DEPLOYMENT-BACKUP, backupと復旧]、deploy/backup/、.github/workflows/push-backup.yml |
-| EXT-SHARE-001 | 公開reader → 公開コンテンツAPI | HTTPS GET /api/public/projects/:p/modules/:module/* | 共有リンクの対象範囲だけを読み取る。範囲外の本文・非公開Evidenceは対象外 | [LINK: DOC-DESIGN-PUBLISHING, 公開設計]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可] |
-| EXT-IOS-001 | iOS SwiftUI native app → Codexia API/OAuth | 共有OpenAPIから生成したSwift型付きclient、OSのOAuth public client/PKCE callback、URLSessionによるHTTPS | bundleにclient secretを埋め込まず、Keychainでrefresh tokenを管理する。nativeの保護journalを使い、Core/API権限を共通にする | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]、[LINK: DOC-DEPLOYMENT-IOS-CLIENT, 配布・実機受入] |
+| EXT-OPS-004 | owner向けbrowser console → Fastify /api/console/backups/* → restricted backup executor | owner sessionで保護するHTTPS。運用schemaの設定、job、receiptを扱い、operatorがAPIとexecutorを有効化 | ownerはS3保管先だけを指定する。APIはVM/SSH/IAM/operator credentialを渡さない。任意RPC・SSRF・MCP bearerを許可しない | [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理画面]、[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理UI]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約] |
+| EXT-OPS-003 | VM/backup job → local/remote backup保護先・**S3互換オブジェクトストレージ**と隔離restore | age暗号化backup/restoreとS3 HTTPS APIを使う。実S3と独立復旧hostで運用受入を行う | 原稿・認証・host履歴の扱い、鍵・宛先・保管/復旧権限を分離する。S3 writerに削除権限を与えない | [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]、deploy/backup/、.github/workflows/push-backup.yml |
+| EXT-SHARE-001 | 公開reader → 公開コンテンツAPI | HTTPS GET /api/public/projects/:p/modules/:module/* | 共有リンクの対象範囲だけを読み取る。範囲外の本文・非公開Evidenceは対象外 | [LINK: DOC-DESIGN-PUBLISHING, 公開設計]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約] |
+| EXT-IOS-001 | iOS SwiftUI native app → Codexia API/OAuth | 共有OpenAPIから生成したSwift型付きclient、OSのOAuth public client/PKCE callback、URLSessionによるHTTPS | bundleにclient secretを埋め込まず、Keychainでrefresh tokenを管理する。nativeの保護journalを使い、Core/API権限を共通にする | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOSのSwiftUI設計]、[LINK: DOC-DEPLOYMENT-IOS-CLIENT, 配布・実機受入] |
 
 この台帳には認証が成功した/通信可能であるという判定を含めない。EXT-OPS-003の具体的な保管先など、保護情報は公開Markdownへ平文で書かない。Secretの**名称、責任、参照元、更新/失効方式**を記述し、値は環境のsecret managerに置く。
 <<<
@@ -155,7 +155,7 @@ TITLE: tool導入の前提
 [TEXT]
 MID: 68db37d38b658c444307d4df2ff8dd18
 STATEMENT: >>>
-**採用済み目標:** [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain]、[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤]、[LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP v2]、[LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, toolchainの受入]。外部IFは実際のプロトコルに適したschema/宣言を維持し、TypeSpec/OpenAPIをMCPやCloudflare edge契約の第二正本として強制しない。LikeC4は構成図、Threagileは脅威リスク、既存Mermaidは画面/状態遷移を所有する。上記のEXT-EDGE-002に記したFastifyは**継続採用する実行基盤**。TypeSpec/OpenAPIと明示的なFastifyルートを採用する。ツール選定によって、仕様上の主体・権限・管理経路を変更しない。
+**採用済み目標:** [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, ツールチェーン]、[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤]、[LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP v2]、[LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, ツールチェーンの受入]。外部IFは実際のプロトコルに適したschema/宣言を維持し、TypeSpec/OpenAPIをMCPやCloudflare edge契約の第二正本として強制しない。LikeC4は構成図、Threagileは脅威リスク、既存Mermaidは画面/状態遷移を所有する。上記のEXT-EDGE-002に記したFastifyは**継続採用する実行基盤**。TypeSpec/OpenAPIと明示的なFastifyルートを採用する。ツール選定によって、仕様上の主体・権限・管理経路を変更しない。
 <<<
 
 [[/SECTION]]

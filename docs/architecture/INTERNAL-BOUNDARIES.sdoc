@@ -261,7 +261,7 @@ TITLE: 12. Desktop React Web の内部構造
 [TEXT]
 MID: 4a1e4537ab654d73b636bb08dd9c4725
 STATEMENT: >>>
-**種別: 規範的な内部設計。** 所有領域は Desktop React Web の責務階層、状態所有権、非同期処理とレンダリングの規律である。対象読者は Desktop の実装者・レビュアー・エージェント。§2 の不変条件、§3 の保存プロトコル、API・DB スキーマ・認証方式、Native iOS の設計は変更しない。React 外の判断（XState の適用範囲）は [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState 契約] が、レンダリングの計測方法は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] が、証明の配置は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が所有する。
+**種別: 規範的な内部設計。** 所有領域は Desktop React Web の責務階層、状態所有権、非同期処理とレンダリングの規律である。対象読者は Desktop の実装者・レビュアー・エージェント。§2 の不変条件、§3 の保存プロトコル、API・DB スキーマ・認証方式、Native iOS の設計は変更しない。React 外の判断（XState の適用範囲）は [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState契約] が、レンダリングの計測方法は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] が、証明の配置は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] が所有する。
 
 本節は目標構造を定める。現行実装との差分、計測値、作業順序は Issue・PR・検証成果物に記録し、本書へ追記しない。ファイル名・hook 名・分割数は固定しない。固定するのは責務、依存方向、所有者と受入条件である。ファイル数・行数・hook 数の削減自体は目的ではない。
 <<<
@@ -431,7 +431,7 @@ feature は自分の状態と読み取りの寿命を所有する。所有の単
 | job 一覧・event stream | jobs | `authorScope` | stream の event。接続の再試行は有限の待機と上限を持つ |
 | 再開位置 | resume | `projectId`、`authorScope` | 可視化・`pageshow`・間隔。書込は debounce |
 
-各 feature の読み取りは、共通の表示状態（読み込み中・成功・回復可能な失敗・未認証・権限なし・競合・結果不明）を [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState 契約] の規則で区別し、一つの `error` に潰さない。単純な読み取りの標準は、React の `useEffect` と `AbortController` である。所有権、key の変化、cleanup、旧応答の棄却を保証できる既存の command や adapter も許容する。abort できない処理や完了済みの処理に対して、abort の呼び出し自体を形式的な条件にしない。汎用の取得 framework や cache を新設せず、server state の library も採用しない。理由は §12.7 に記す。
+各 feature の読み取りは、共通の表示状態（読み込み中・成功・回復可能な失敗・未認証・権限なし・競合・結果不明）を [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState契約] の規則で区別し、一つの `error` に潰さない。単純な読み取りの標準は、React の `useEffect` と `AbortController` である。所有権、key の変化、cleanup、旧応答の棄却を保証できる既存の command や adapter も許容する。abort できない処理や完了済みの処理に対して、abort の呼び出し自体を形式的な条件にしない。汎用の取得 framework や cache を新設せず、server state の library も採用しない。理由は §12.7 に記す。
 
 feature の書込は、その feature の画面操作として明示した command で実行し、同じ操作 ID を再送に使う。**書込の中止（abort）は応答待ちの放棄であり、DB の commit の取消しではない**。応答が不明な書込は、元の操作 ID で再照合する。
 <<<
@@ -469,7 +469,7 @@ STATEMENT: >>>
 3. **寿命を持つものは、生成した場所に cleanup を置く。** subscription、timer、`AbortController`、listener は生成と解放を同じ単位で閉じ、component の再 mount に対して安全にする。
 4. **render は純粋にする。** render 中に ref を書かない、`Date.now` などの非決定的な値を読まない、環境（localStorage・URL）を読む処理を毎 render で実行しない。初期値は lazy initializer で一度だけ計算する。
 5. **Effect の内部で最新の props・state を読む必要がある場合は `useEffectEvent` を使う。** callback を render 中に ref へ代入して stale closure を回避しない。通常の event handler や外部へ渡す callback の代替として一律に要求するものではない。
-6. **XState に置くもの:** 保存・復旧・遷移保護、ChangeSet review、本人認証、backup など、状態の組合せ・中止・再試行・結果不明が契約に含まれる遷移だけ。入力欄・開閉・単純な読み込み状態は React の局所 state とする（[LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState 契約]）。
+6. **XState に置くもの:** 保存・復旧・遷移保護、ChangeSet review、本人認証、backup など、状態の組合せ・中止・再試行・結果不明が契約に含まれる遷移だけ。入力欄・開閉・単純な読み込み状態は React の局所 state とする（[LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState契約]）。
 7. **memoization は根拠を持つものだけ。** 参照の同一性が契約の一部である場合（Effect の依存、外部 store の snapshot、Context の値）、または実測で高コストと確認した計算に限って使う。広範な memoization で構造の問題を隠さない。再 render の抑止は、購読範囲と所有者の修正を先に行う。
 
 **必要な安全機構と偶発的な複雑性の区別**
