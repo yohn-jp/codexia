@@ -458,8 +458,9 @@ export const dropZones = style({
 
 export const dropZone = style({
   display: 'grid',
-  width: '22px',
+  minWidth: '22px',
   height: '22px',
+  paddingInline: '0.25rem',
   placeItems: 'center',
   border: `1px dashed ${themeVars.surfaceSelectedBorder}`,
   borderRadius: '0.25rem',
