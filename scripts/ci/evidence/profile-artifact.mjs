@@ -144,9 +144,10 @@ export async function restoreProfile(root, bundle, expected) {
     });
     assert.equal(existing, null, `Profile output already exists: ${dir}`);
   }
+  const directories = new Set(bundle.files.map(file => path.dirname(file.path)));
+  for (const directory of directories) await mkdir(path.join(root, directory), { recursive: true });
   for (const file of bundle.files) {
     const target = path.join(root, file.path);
-    await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, Buffer.from(file.data, 'base64'), { flag: 'wx', mode: 0o644 });
   }
 }
