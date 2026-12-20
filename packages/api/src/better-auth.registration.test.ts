@@ -150,9 +150,17 @@ test('an approved CIMD client can first register during authorization without re
     requirePKCE: null,
   });
   await assertBetterAuthClientRegistrations(configured, makeRegistry({ clients: { ...validClients(), [clientId]: client } }));
-  for (const patch of [{ clientDiscoveryId: null }, { requirePKCE: false }, { skipConsent: true }, { tokenEndpointAuthMethod: 'client_secret_post' }]) {
+  for (const patch of [
+    { clientDiscoveryId: null },
+    { requirePKCE: false },
+    { skipConsent: true },
+    { tokenEndpointAuthMethod: 'client_secret_post' },
+  ]) {
     await assert.rejects(
-      assertBetterAuthClientRegistrations(configured, makeRegistry({ clients: { ...validClients(), [clientId]: { ...client, ...patch } } })),
+      assertBetterAuthClientRegistrations(
+        configured,
+        makeRegistry({ clients: { ...validClients(), [clientId]: { ...client, ...patch } } }),
+      ),
       /disabled or does not require Authorization Code with PKCE/u,
     );
   }
