@@ -57,5 +57,9 @@ test('pnpm runs through its JavaScript entry so no shell is needed', () => {
     executable: process.execPath,
     args: ['/pnpm/bin/pnpm.cjs', 'run', 'build'],
   });
+  assert.deepEqual(invocation('pnpm', ['run'], { npm_execpath: 'C:\\pnpm\\pnpm.exe' }), {
+    executable: 'C:\\pnpm\\pnpm.exe',
+    args: ['run'],
+  });
   assert.deepEqual(invocation('docker', ['info'], { npm_execpath: '/pnpm/bin/pnpm.cjs' }), { executable: 'docker', args: ['info'] });
 });

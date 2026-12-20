@@ -7,7 +7,13 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { escapeIdentifier, Pool, type PoolClient, type PoolConfig } from 'pg';
-import { containerPlanFile, containerSchemaDirectory, pgschemaContainer, runPgschemaInContainer } from './pgschema-container.js';
+import {
+  containerDatabaseEndpoint,
+  containerPlanFile,
+  containerSchemaDirectory,
+  pgschemaContainer,
+  runPgschemaInContainer,
+} from './pgschema-container.js';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
 
 export { packagedSchemaFingerprint } from './schema-source.js';
@@ -250,11 +256,12 @@ async function pgschemaCommand(
   const container = pgschemaContainer();
   const schemaFile = container ? `${containerSchemaDirectory}/${schema}.sql` : path.join(planner.directory, `${schema}.sql`);
   const planFile = container ? containerPlanFile : plan;
+  const { host, port } = container ? containerDatabaseEndpoint : connection;
   const endpoint = [
     '--host',
-    connection.host,
+    host,
     '--port',
-    String(connection.port),
+    String(port),
     '--user',
     connection.user,
     '--db',
@@ -265,9 +272,9 @@ async function pgschemaCommand(
   ];
   const scratch = [
     '--plan-host',
-    connection.host,
+    host,
     '--plan-port',
-    String(connection.port),
+    String(port),
     '--plan-user',
     connection.user,
     '--plan-db',

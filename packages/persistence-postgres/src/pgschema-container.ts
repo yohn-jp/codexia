@@ -8,7 +8,10 @@ const execute = promisify(execFile);
 export interface PgschemaContainer {
   readonly engine: string;
   readonly image: string;
+  /** The disposable PostgreSQL container whose network namespace pgschema joins, so the database is `127.0.0.1:5432`. */
+  readonly database: string;
 }
+export const containerDatabaseEndpoint = { host: '127.0.0.1', port: 5432 } as const;
 
 export const containerSchemaDirectory = '/work';
 export const containerPlanFile = '/plan.json';
@@ -20,8 +23,9 @@ export function pgschemaContainer(
   if (platform !== 'win32') return undefined;
   const engine = environment.CODEXIA_PGSCHEMA_ENGINE;
   const image = environment.CODEXIA_PGSCHEMA_IMAGE;
-  if (!engine || !image) throw new Error('pgschema on Windows runs in a container; start it through `pnpm ui:preview`');
-  return { engine, image };
+  const database = environment.CODEXIA_PGSCHEMA_DATABASE_CONTAINER;
+  if (!engine || !image || !database) throw new Error('pgschema on Windows runs in a container; start it through `pnpm ui:preview`');
+  return { engine, image, database };
 }
 
 /**
@@ -29,7 +33,7 @@ export function pgschemaContainer(
  * Only the connection variables are inherited, so no credential appears in a process argument.
  */
 export function pgschemaContainerSteps(
-  { engine, image }: PgschemaContainer,
+  { engine, image, database }: PgschemaContainer,
   name: string,
   options: { binary: string; directory: string; planFile: string; plan: 'read' | 'write'; args: readonly string[] },
 ): { create: string[]; copyIn: string[][]; start: string[]; copyOut: string[][]; remove: string[]; engine: string } {
@@ -45,7 +49,7 @@ export function pgschemaContainerSteps(
       '--name',
       name,
       '--network',
-      'host',
+      `container:${database}`,
       '-e',
       'PGPASSWORD',
       '-e',
@@ -63,7 +67,8 @@ export function pgschemaContainerSteps(
     copyIn: options.plan === 'read' ? [...copyIn, [engine, 'cp', planPath[0], planPath[1]]] : copyIn,
     start: ['start', '--attach', name],
     copyOut: options.plan === 'write' ? [[engine, 'cp', planPath[1], planPath[0]]] : [],
-    remove: ['rm', '--force', name],
+    // The image declares a data volume; `--volumes` removes the anonymous one this helper created.
+    remove: ['rm', '--force', '--volumes', name],
   };
 }
 
@@ -75,12 +80,21 @@ export async function runPgschemaInContainer(
   const name = `codexia-pgschema-${randomUUID().slice(0, 12)}`;
   const steps = pgschemaContainerSteps(container, name, options);
   const limits = { env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 };
+  let failure: { error: unknown } | undefined;
   try {
     await execute(steps.engine, steps.create, limits);
     for (const [command, ...args] of steps.copyIn) await execute(command as string, args, limits);
     await execute(steps.engine, steps.start, limits);
     for (const [command, ...args] of steps.copyOut) await execute(command as string, args, limits);
-  } finally {
-    await execute(steps.engine, steps.remove, limits).catch(() => undefined);
+  } catch (error) {
+    failure = { error };
   }
+  try {
+    await execute(steps.engine, steps.remove, limits);
+  } catch (cleanupError) {
+    // Never report success after a failed cleanup; keep the original failure when both fail.
+    if (failure) throw new AggregateError([failure.error, cleanupError], 'pgschema container run and cleanup both failed');
+    throw new Error('Removing the pgschema container failed', { cause: cleanupError });
+  }
+  if (failure) throw failure.error;
 }

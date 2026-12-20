@@ -43,11 +43,14 @@ export function parsePublishedPort(output) {
   return port;
 }
 
-// pnpm is a .cmd shim on Windows, which Node cannot spawn without a shell. Run pnpm's own JavaScript entry (set by
-// `pnpm run`) with this Node instead, so no argument is shell-concatenated.
+// pnpm is a .cmd shim on Windows, which Node cannot spawn without a shell. Run the entry `pnpm run` exports (a JavaScript file
+// with this Node, or the pnpm executable itself) so no argument is shell-concatenated.
 export function invocation(command, args, environment = process.env) {
   const entry = environment.npm_execpath;
-  if (command === 'pnpm' && entry && /\.[cm]?js$/u.test(entry)) return { executable: process.execPath, args: [entry, ...args] };
+  if (command === 'pnpm' && entry) {
+    if (/\.[cm]?js$/u.test(entry)) return { executable: process.execPath, args: [entry, ...args] };
+    if (/\.exe$/iu.test(entry)) return { executable: entry, args };
+  }
   return { executable: command, args };
 }
 
@@ -345,9 +348,10 @@ async function main() {
     const connectionString = `postgres://codexia:${password}@127.0.0.1:${databasePort}/${databaseName}`;
     await waitForDatabase(connectionString);
     process.env.CODEXIA_AUTH_TEST_DISPOSABLE = '1';
-    // Windows has no native pgschema; the schema step runs the pinned Linux binary in this same engine and image.
+    // Windows has no native pgschema; the schema step runs the pinned Linux binary in this engine, inside the database container's network.
     process.env.CODEXIA_PGSCHEMA_ENGINE = engine;
     process.env.CODEXIA_PGSCHEMA_IMAGE = postgresImage;
+    process.env.CODEXIA_PGSCHEMA_DATABASE_CONTAINER = container;
     const { tsImport } = await import('tsx/esm/api');
     const { startAuthorBrowserFixture, signInAuthorBrowser } = await tsImport('../../../tests/e2e/author-oauth-server.ts', import.meta.url);
     fixture = await startAuthorBrowserFixture({ databaseUrl: connectionString, profile: options.profile, apiPort: options.port });
