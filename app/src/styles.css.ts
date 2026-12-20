@@ -29,8 +29,6 @@ globalStyle('html, body, #root', { minWidth: '320px', minHeight: '100%', margin:
 globalStyle('#root', { display: 'flow-root' });
 globalStyle('body', { minHeight: '100vh', color: themeVars.ink, background: themeVars.pageBg });
 globalStyle('button, input, textarea', { font: 'inherit' });
-// Thin, low-contrast scrollbars so panel scrolling does not draw heavy native bars between panes.
-globalStyle('*', { scrollbarWidth: 'thin', scrollbarColor: `${themeVars.folioEdge} transparent` });
 globalStyle(
   'button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, [tabindex]:focus-visible',
   { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' },
