@@ -1,5 +1,4 @@
 import '../styles.css';
-import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installNativeSelectCspCompatibility } from '../browser/nativeSelect';
 import { applyThemeMode, loadThemeMode } from '../theme';
@@ -26,16 +25,11 @@ const theme = loadThemeMode();
 applyThemeMode(theme);
 installNativeSelectCspCompatibility(document);
 const isConsole = window.location.pathname === '/console' || window.location.pathname.startsWith('/console/');
-// Load only the selected screen; an import failure is distinct from its session or persistence state.
-const Entry = lazy(() =>
-  (isConsole
-    ? import('../console/ConsoleEntry').then(module => ({ default: module.ConsoleEntry }))
-    : import('../persistence/PersistenceEntry').then(module => ({ default: module.PersistenceEntry }))
-  ).catch(() => ({ default: EntryLoadFailure })),
-);
-createRoot(root).render(
-  <Suspense fallback={<StatusMessage role="status">画面を読み込み中…</StatusMessage>}>
-    <Entry />
-  </Suspense>,
-);
+// Load only the selected screen; the static loading notice in index.html stays until it is ready. An import failure is
+// distinct from its session or persistence state. No Suspense: React throttles a resolved boundary with a timer.
+const Entry = await (isConsole
+  ? import('../console/ConsoleEntry').then(module => module.ConsoleEntry)
+  : import('../persistence/PersistenceEntry').then(module => module.PersistenceEntry)
+).catch(() => EntryLoadFailure);
+createRoot(root).render(<Entry />);
 loadProductWebFonts();
