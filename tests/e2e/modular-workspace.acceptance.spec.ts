@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -165,6 +166,7 @@ test('a newer browser history selection supersedes a pending guarded popstate', 
   await page.addInitScript(() => {
     const descriptor = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, 'oncomplete');
     if (!descriptor?.get || !descriptor.set) throw new Error('IndexedDB transaction completion hooks are unavailable.');
+    const { get, set } = descriptor;
     let holdNext = false;
     let releaseRequested = false;
     let release: (() => void) | undefined;
@@ -185,21 +187,21 @@ test('a newer browser history selection supersedes a pending guarded popstate', 
       configurable: true,
       enumerable: descriptor.enumerable,
       get() {
-        return descriptor.get!.call(this);
+        return get.call(this);
       },
       set(handler: ((this: IDBTransaction, event: Event) => unknown) | null) {
         if (holdNext && this.mode === 'readwrite' && Array.from(this.objectStoreNames).includes('persistenceDrafts')) {
           holdNext = false;
-          descriptor.set!.call(this, function (this: IDBTransaction, event: Event) {
+          set.call(this, function (this: IDBTransaction, event: Event) {
             if (releaseRequested) handler?.call(this, event);
             else release = () => handler?.call(this, event);
           });
-        } else descriptor.set!.call(this, handler);
+        } else set.call(this, handler);
       },
     });
   });
   const fixture = await openFixtureScene(page, authorizeAuthor);
-  const second = fixture.scenes[1]!;
+  const second = fixture.scenes[1];
   const secondRoute = new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${second.document.id}$`);
   const secondSceneButton = page.locator(
     `.pg-document-list .pg-outline-item[data-document-id="${second.document.id}"] > .pg-outline-row > .pg-outline-document`,
@@ -247,7 +249,7 @@ test('a newer browser history selection supersedes a pending guarded popstate', 
 test('a denied browser Back preserves the original history entry for retry', async ({ page, authorizeAuthor }) => {
   const fixture = await openFixtureScene(page, authorizeAuthor);
   const first = fixture.scene.document;
-  const second = fixture.scenes[1]!.document;
+  const second = fixture.scenes[1].document;
   const firstRoute = new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${first.id}$`);
   const secondRoute = new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${second.id}$`);
   await page.locator(`.pg-outline-item[data-document-id="${second.id}"] > .pg-outline-row > .pg-outline-document`).click();
@@ -288,7 +290,7 @@ interface WorkspaceDocument {
 
 interface WorkspaceFixture {
   project: { id: string; title: string };
-  scenes: Array<{ document: WorkspaceDocument; revision: { id: string; markdown: string } }>;
+  scenes: [WorkspaceFixture['scene'], WorkspaceFixture['scene']];
   scene: { document: WorkspaceDocument; revision: { id: string; markdown: string } };
 }
 
@@ -351,7 +353,7 @@ async function createWorkspaceFixture(author: AuthorSession): Promise<WorkspaceF
 async function seedTermRegistry(author: AuthorSession, fixture: WorkspaceFixture): Promise<void> {
   const { origin } = author;
   const projectPath = `/api/projects/${fixture.project.id}`;
-  const documentId = fixture.scenes[1]!.document.id;
+  const documentId = fixture.scenes[1].document.id;
   const snapshotResponse = await author.fetch(`${projectPath}/snapshot?projection=editor&documentId=${encodeURIComponent(documentId)}`);
   expect(snapshotResponse.ok()).toBe(true);
   const snapshotRead = (await snapshotResponse.json()) as {
@@ -405,16 +407,16 @@ async function openFixtureScene(
   const fixture = await createWorkspaceFixture(initialAuthor);
   if (seedTerms) await seedTermRegistry(initialAuthor, fixture);
   const scene = fixture.scenes[sceneIndex];
-  expect(scene).toBeTruthy();
+  assert.ok(scene);
   // Select by canonical project/document IDs. Several fixtures use the same
   // visible "Scene One" title; a stale prior project can otherwise satisfy
   // the heading check before asynchronous guarded navigation commits.
-  const route = `/desktop/projects/${fixture.project.id}/scenes/${scene!.document.id}`;
+  const route = `/desktop/projects/${fixture.project.id}/scenes/${scene.document.id}`;
   const author = await authorizeAuthor('desktop', page, { path: route });
-  await expect(page).toHaveURL(new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${scene!.document.id}`));
+  await expect(page).toHaveURL(new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${scene.document.id}`));
   await expect(workspaceHeading(page)).toBeVisible();
-  fixture.scene = scene!;
-  await expect(page.getByRole('heading', { name: scene!.document.title, exact: true })).toBeVisible();
+  fixture.scene = scene;
+  await expect(page.getByRole('heading', { name: scene.document.title, exact: true })).toBeVisible();
   await expect(manuscriptEditor(page)).toBeVisible();
   await expect(page.getByLabel('作品', { exact: true })).toHaveValue(fixture.project.id);
   await expect(page.locator('.pg-editor-heading .eyebrow')).toContainText(fixture.project.title);
@@ -429,7 +431,7 @@ async function openFixtureScene(
             .replace(/\n+$/u, ''),
         ),
     )
-    .toBe(scene!.revision.markdown.replace(/\n+$/u, ''));
+    .toBe(scene.revision.markdown.replace(/\n+$/u, ''));
   await expectNoUnsavedDeviceChanges(page);
   return { ...fixture, author };
 }
@@ -469,8 +471,8 @@ async function readPersistedDocument(
   const response = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents/${documentId}`);
   expect(response.ok()).toBe(true);
   const value = (await response.json()) as { revision?: { id: string; markdown: string } };
-  expect(value.revision?.markdown).toBeDefined();
-  return value.revision!;
+  assert.ok(value.revision && typeof value.revision.markdown === 'string');
+  return value.revision;
 }
 
 function workspaceToolbar(page: Page) {
@@ -532,12 +534,16 @@ function firstSplitSizes(root: unknown): number[] | null {
   return null;
 }
 
+function parseStoredWorkspace(raw: string | null): WorkspaceSnapshotRecord {
+  assert.ok(raw, '保存済みのワークスペースがありません');
+  return JSON.parse(raw) as WorkspaceSnapshotRecord;
+}
+
 async function saveWorkspace(page: Page): Promise<WorkspaceState> {
   await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
   const storage = await workspaceStorage(page);
   expect(storage.key).not.toBe('');
-  expect(storage.raw).not.toBeNull();
-  return (JSON.parse(storage.raw!) as WorkspaceSnapshotRecord).layout;
+  return parseStoredWorkspace(storage.raw).layout;
 }
 
 async function panelAction(page: Page, name: string) {
@@ -696,7 +702,11 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect(page.locator('.st-workspace-panel.is-maximized')).toHaveCount(0);
   await layout.click();
   await expect(page.getByRole('tab', { name: 'AI連携', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(panel.getByRole('heading', { name: 'ローカルモデル接続設定', exact: true })).toHaveCount(1);
+  await expect(panel.getByRole('heading', { name: 'このPCのモデルを使う', exact: true })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: '外部AIをこの作品につなぐ', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'URLをコピー' })).toBeHidden();
+  await panel.getByRole('button', { name: 'MCPの接続先を確認' }).click();
+  await expect(panel.getByText('この画面では公開MCPの接続先を確認できません。', { exact: false })).toBeVisible();
   const allow = panel.getByRole('checkbox', { name: '接続中だけ推論を許可する' });
   await expect(allow).toBeDisabled();
   expect(await requests()).toEqual([]);
@@ -708,7 +718,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   expect(sockets).toEqual([]);
   await allow.check();
   await expect.poll(() => frames).toEqual([JSON.stringify({ type: 'ready' })]);
-  expect(sockets.map(url => new URL(url).pathname)).toEqual(['/api/projects/' + project.id + '/local-inference']);
+  expect(sockets.map(url => new URL(url).pathname)).toEqual([`/api/projects/${project.id}/local-inference`]);
   expect(closed).toEqual([]);
   await panelAction(page, 'AI連携を隠す');
   await expect(panel).toHaveCount(0);
@@ -992,7 +1002,7 @@ test('malformed workspace settings are retained until the owner explicitly saves
 
   const replacement = await saveWorkspace(page);
   expect(replacement.version).toBe(1);
-  expect((JSON.parse((await workspaceStorage(page)).raw!) as WorkspaceSnapshotRecord).layout).toMatchObject({
+  expect(parseStoredWorkspace((await workspaceStorage(page)).raw).layout).toMatchObject({
     version: 1,
     preset: 'writing',
   });
@@ -1025,19 +1035,20 @@ test('editor remains unavailable until delayed browser recovery completes, then 
 
     const descriptor = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess');
     if (!descriptor?.get || !descriptor.set) throw new Error('IndexedDB success hooks are unavailable in this browser.');
+    const { get, set } = descriptor;
     Object.defineProperty(IDBRequest.prototype, 'onsuccess', {
       configurable: true,
       enumerable: descriptor.enumerable,
       get() {
-        return descriptor.get!.call(this);
+        return get.call(this);
       },
       set(handler: ((this: IDBRequest, event: Event) => unknown) | null) {
         if (!handler) {
-          descriptor.set!.call(this, handler);
+          set.call(this, handler);
           return;
         }
         const request = this;
-        descriptor.set!.call(this, function (this: IDBRequest, event: Event) {
+        set.call(this, function (this: IDBRequest, event: Event) {
           const currentGate = (window as GatedWindow).__workspaceRecoveryGate;
           const database = request.result as IDBDatabase | undefined;
           if (database?.name === 'scriptorium-recovery' && currentGate && !currentGate.opened) {
@@ -1280,9 +1291,10 @@ test('full profile exposes optional lexical search and terminology without chang
     expect(response.status()).toBe(200);
     const result = (await response.json()) as { ok: boolean; data?: { proposal: { id: string } } };
     expect(result.ok, JSON.stringify(result)).toBe(true);
-    const persisted = await fixture.author.fetch(`${projectPath}/proposals/${result.data!.proposal.id}`);
+    assert.ok(result.data);
+    const persisted = await fixture.author.fetch(`${projectPath}/proposals/${result.data.proposal.id}`);
     expect(persisted.status()).toBe(200);
-    expect(await persisted.json()).toMatchObject({ proposal: { id: result.data!.proposal.id, evidence: [{ module: 'search', kind }] } });
+    expect(await persisted.json()).toMatchObject({ proposal: { id: result.data.proposal.id, evidence: [{ module: 'search', kind }] } });
   }
 
   const sourceBefore = (await readPersistedDocument(fixture.author, projectId, fixture.scene.document.id)).markdown;
@@ -1299,7 +1311,7 @@ test('full profile exposes optional lexical search and terminology without chang
   await query.fill('submerged brass archive');
   await query.press('Enter');
   await expect(searchPanel.getByRole('list')).toContainText('Scene Two');
-  const sceneTwoPath = `documents/${fixture.scenes[1]!.document.id}.md`;
+  const sceneTwoPath = `documents/${fixture.scenes[1].document.id}.md`;
   await searchPanel.getByRole('button', { name: `この文書を開く: ${sceneTwoPath}`, exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
 
@@ -1315,7 +1327,8 @@ test('full profile exposes optional lexical search and terminology without chang
     .poll(() =>
       selectedResearchTab.evaluate(element => {
         const tab = element.getBoundingClientRect();
-        const parent = element.parentElement!.getBoundingClientRect();
+        const parent = element.parentElement?.getBoundingClientRect();
+        if (!parent) return false;
         return tab.left >= parent.left - 1 && tab.right <= parent.right + 1;
       }),
     )
@@ -1514,8 +1527,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   expect(beforeReload.height).toBeGreaterThan(0);
   await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
   const stored = await workspaceStorage(page);
-  expect(stored.raw).not.toBeNull();
-  const savedRecord = JSON.parse(stored.raw!) as WorkspaceSnapshotRecord;
+  const savedRecord = parseStoredWorkspace(stored.raw);
   expect(savedRecord.floating).toMatchObject([{ panelId: 'outline', ...beforeReload }]);
   await page.setViewportSize({ width: 768, height: 590 });
   await page.reload();
@@ -1526,7 +1538,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await floating.getByRole('button', { name: 'パネルを最大化' }).click({ trial: true });
   expect((await workspaceStorage(page)).raw).toBe(stored.raw);
   await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
-  expect(JSON.parse((await workspaceStorage(page)).raw!).floating).toEqual(savedRecord.floating);
+  expect(parseStoredWorkspace((await workspaceStorage(page)).raw).floating).toEqual(savedRecord.floating);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(floatingPlacement).toEqual(beforeReload);
   await expect(page.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
@@ -1549,9 +1561,8 @@ test('a failed workspace record write preserves the previous dock and floating l
   await saveWorkspace(page);
   const oldSnapshot = await workspaceStorage(page);
   expect(oldSnapshot.key).not.toBe('');
-  expect(oldSnapshot.raw).not.toBeNull();
   const previousSnapshotBytes = oldSnapshot.raw;
-  const previousSnapshot = JSON.parse(previousSnapshotBytes!) as WorkspaceSnapshotRecord;
+  const previousSnapshot = parseStoredWorkspace(previousSnapshotBytes);
   expect(previousSnapshot.floating).toHaveLength(1);
 
   const resizeHandle = page.getByRole('separator', { name: 'Resize horizontal workspace panels' });
@@ -1562,10 +1573,11 @@ test('a failed workspace record write preserves the previous dock and floating l
 
   await page.evaluate(workspaceKey => {
     const prototype = Storage.prototype as Storage & { __workspaceOriginalSetItem?: typeof Storage.prototype.setItem };
-    prototype.__workspaceOriginalSetItem = prototype.setItem;
+    const setItem = prototype.setItem;
+    prototype.__workspaceOriginalSetItem = setItem;
     Storage.prototype.setItem = function (key: string, value: string): void {
       if (key === workspaceKey) throw new DOMException('quota exceeded', 'QuotaExceededError');
-      prototype.__workspaceOriginalSetItem!.call(this, key, value);
+      setItem.call(this, key, value);
     };
   }, oldSnapshot.key);
   await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
@@ -1582,7 +1594,7 @@ test('a failed workspace record write preserves the previous dock and floating l
   await expect(page.locator('[data-floating-panel="outline"]')).toBeVisible();
   const afterReloadSnapshot = await page.evaluate(key => localStorage.getItem(key), oldSnapshot.key);
   expect(afterReloadSnapshot).toBe(previousSnapshotBytes);
-  const restored = JSON.parse(afterReloadSnapshot!) as WorkspaceSnapshotRecord;
+  const restored = parseStoredWorkspace(afterReloadSnapshot);
   expect(restored.layout).toEqual(previousSnapshot.layout);
   expect(restored.floating).toEqual(previousSnapshot.floating);
 });
