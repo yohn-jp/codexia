@@ -166,6 +166,7 @@ try {
   const expectedEndpoint = `${origin}/mcp?projectId=${projectId}`;
   await page.getByText(expectedEndpoint, { exact: true }).waitFor();
   await page.getByRole('button', { name: 'URLをコピー' }).click();
+  await page.getByText('接続先をコピーしました。', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedEndpoint);
   assert.equal(discoveries, 1);
   assert.equal(connections, 0);
