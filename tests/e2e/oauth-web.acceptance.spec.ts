@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { type BrowserContext, expect, test } from '@playwright/test';
 import type { BetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { signInAuthorBrowser, startAuthorBrowserFixture } from './author-oauth-server';
 
@@ -24,7 +24,18 @@ async function disposableDatabase(): Promise<string> {
   return fixtureDatabaseUrl;
 }
 
-test('Desktop Cookie Session admits an owner without browser OAuth credentials', async ({ page }) => {
+test.describe.configure({ timeout: 32_000 });
+
+async function closeBrowserAndServer(context: BrowserContext, server: BetterAuthFixture): Promise<void> {
+  // The test owns these browser routes and background requests; do not leave them open while the fixture waits for HTTP shutdown.
+  try {
+    await context.close();
+  } finally {
+    await server.close();
+  }
+}
+
+test('Desktop Cookie Session admits an owner without browser OAuth credentials', async ({ page, context }) => {
   const server = await startAuthorBrowserFixture({
     databaseUrl: await disposableDatabase(),
     profile: process.env.CODEXIA_PROFILE ?? 'core',
@@ -50,11 +61,11 @@ test('Desktop Cookie Session admits an owner without browser OAuth credentials',
     const ownerCookie = cookies.find(cookie => cookie.name.includes('session'));
     expect(ownerCookie?.httpOnly).toBe(true);
   } finally {
-    await server.close();
+    await closeBrowserAndServer(context, server);
   }
 });
 
-test('Native iOS OAuth grant consent remains available with effect-only scopes', async ({ page }) => {
+test('Native iOS OAuth grant consent remains available with effect-only scopes', async ({ page, context }) => {
   const server = await startAuthorBrowserFixture({
     databaseUrl: await disposableDatabase(),
     profile: process.env.CODEXIA_PROFILE ?? 'core',
@@ -107,7 +118,7 @@ test('Native iOS OAuth grant consent remains available with effect-only scopes',
     expect(callback.searchParams.get('state')).toBe(state);
     expect(callback.searchParams.get('code')).toBeTruthy();
   } finally {
-    await server.close();
+    await closeBrowserAndServer(context, server);
   }
 });
 
@@ -122,14 +133,7 @@ const ownerConsoleTest = test.extend<{ authorServer: BetterAuthFixture }>({
     try {
       await use(server);
     } finally {
-      // This test owns browser routes and background authentication requests.
-      // Playwright otherwise tears down authorServer before its page/context.
-      // Dispose the client first, even when a test assertion fails.
-      try {
-        await context.close();
-      } finally {
-        await server.close();
-      }
+      await closeBrowserAndServer(context, server);
     }
   },
 });

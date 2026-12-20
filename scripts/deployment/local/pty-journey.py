@@ -4,7 +4,7 @@
 Each step waits for a pattern in the output produced since the previous step, then types. The transcript (ANSI removed,
 typed echo collapsed) is written to the given file. Synthetic fixture only: no network, VM or production system.
 """
-import json, os, pty, re, select, struct, fcntl, termios, time, sys
+import json, os, pty, re, select, signal, struct, fcntl, termios, time, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -21,7 +21,28 @@ def run(steps, *, cols=80, rows=50, env=None, term="xterm-256color", timeout=30)
         os.chdir(ROOT)
         e = os.environ.copy(); e.update({"CODEXIA_PTY_FIXTURE": "1", "TERM": term}); e.update(env or {})
         os.execvpe("node", ["node", str(ENTRY)], e)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    try:
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        return drive(pid, fd, steps, timeout)
+    finally:
+        try:
+            if not os.waitpid(pid, os.WNOHANG)[0]:
+                kill_and_reap(pid)
+        except ChildProcessError:
+            pass  # drive already reaped the child.
+        finally:
+            os.close(fd)
+
+
+def kill_and_reap(pid):
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+
+def drive(pid, fd, steps, timeout):
     buf = b""; mark = 0; status = None; trace = []
     def pump(wait=0.2):
         nonlocal buf
@@ -50,19 +71,21 @@ def run(steps, *, cols=80, rows=50, env=None, term="xterm-256color", timeout=30)
         for key in keys:
             os.write(fd, key.encode("latin-1").decode("unicode_escape").encode("latin-1") if key.isascii() else key.encode())
     end = time.monotonic() + timeout
-    while time.monotonic() < end and alive:
-        alive = pump()
-        try:
-            done, st = os.waitpid(pid, os.WNOHANG)
-            if done: status = os.waitstatus_to_exitcode(st); break
-        except ChildProcessError: break
-    for _ in range(5): pump(0.1)
+    while (remaining := end - time.monotonic()) > 0:
+        done, st = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = os.waitstatus_to_exitcode(st)
+            break
+        if alive:
+            alive = pump(min(0.2, remaining))
+        else:
+            # Closing the terminal does not prove the process has exited.
+            time.sleep(min(0.01, remaining))
     if status is None:
-        # A child that did not end by itself is killed, and always reaped: no zombie and no unreported status.
-        try: os.kill(pid, 9)
-        except ProcessLookupError: pass
-        try: status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
-        except ChildProcessError: pass
+        status = kill_and_reap(pid)
+    # Preserve pending output without waiting for a terminal that has already closed.
+    while alive and time.monotonic() < end and select.select([fd], [], [], 0)[0]:
+        alive = pump(0)
     return status, clean(buf), trace
 
 POLICY = (r"共有Allow policyの選択.*to navigate|policy.*to navigate", [])

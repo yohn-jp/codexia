@@ -48,6 +48,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { acquireHostLock, hostLockFree, waitForHostLockRelease, withHostLock } from '../../deployment/engine/lock.mjs';
 import {
   changeInfrastructure,
@@ -120,14 +121,13 @@ function check(id, condition, evidence) {
   record(id, condition ? 'VERIFIED' : 'FAILED', evidence);
   return condition;
 }
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function waitFor(label, condition, timeoutMs = WAIT_MS) {
+async function waitFor(label, condition, timeoutMs = WAIT_MS, signal) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = await condition();
     if (value) return value;
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
-    await sleep(25);
+    await delay(25, undefined, { signal });
   }
 }
 
@@ -277,24 +277,28 @@ function tfBackground(args, gate, { hostLock = false } = {}) {
       resolve({ code, signal, out: strip(out) });
     }),
   );
-  const reached = () =>
-    Promise.race([
-      waitFor(`${gate} reached`, () => existsSync(path.join(flags, `${gate}.reached`))),
-      done.then(result => {
-        throw new Error(`apply exited (${result.code ?? result.signal}) before ${gate}: ${flat(result.out).slice(-500)}`);
-      }),
-    ]);
+  const reached = async () => {
+    const observation = new AbortController();
+    try {
+      return await Promise.race([
+        waitFor(`${gate} reached`, () => existsSync(path.join(flags, `${gate}.reached`)), WAIT_MS, observation.signal),
+        done.then(result => {
+          throw new Error(`apply exited (${result.code ?? result.signal}) before ${gate}: ${flat(result.out).slice(-500)}`);
+        }),
+      ]);
+    } finally {
+      observation.abort();
+    }
+  };
   const release = () => writeFileSync(path.join(flags, `${gate}.release`), '');
   return { child, done, reached, release };
 }
 const advisoryLocks = () => Number(admin('tofu_state', "select count(*) from pg_locks where locktype='advisory'").out.trim());
-const bounded = (promise, label) =>
-  Promise.race([
-    promise,
-    sleep(WAIT_MS).then(() => {
-      throw new Error(`timed out waiting for ${label}`);
-    }),
-  ]);
+async function bounded(operation, label) {
+  const { promise, reject } = Promise.withResolvers();
+  using _timer = setTimeout(() => reject(new Error(`timed out waiting for ${label}`)), WAIT_MS);
+  return await Promise.race([operation, promise]);
+}
 
 async function main() {
   for (const dir of [sockDir, work, flags, path.dirname(hostLockFile)]) mkdirSync(dir, { recursive: true });

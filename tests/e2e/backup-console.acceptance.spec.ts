@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -27,7 +28,12 @@ const activation = {
   resultId: '00000000-0000-4000-8000-000000000005',
 };
 
-test('Backup Console displays fixture-backed evidence and recovers a lost probe response after a reload', async ({ page }, testInfo) => {
+test.describe.configure({ timeout: 30_000 });
+
+test('Backup Console displays fixture-backed evidence and recovers a lost probe response after a reload', async ({
+  context,
+  page,
+}, testInfo) => {
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? '/', 'http://localhost').pathname;
     const asset = /^\/desktop\/assets\/([A-Za-z0-9_.-]+)$/u.exec(path)?.[1];
@@ -47,7 +53,7 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
       () => response.writeHead(404).end(),
     );
   });
-  await new Promise<void>(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+  await once(server.listen(0, '127.0.0.1'), 'listening');
   try {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Fixture listener unavailable');
@@ -299,14 +305,18 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await expect(page.getByText('最新の保全点からの独立した復元試験')).toBeVisible();
     await expect(page.getByRole('button', { name: /本番の復元/u })).toHaveCount(0);
   } finally {
-    await new Promise<void>((resolveClose, reject) => server.close(error => (error ? reject(error) : resolveClose())));
+    try {
+      await context.close();
+    } finally {
+      await new Promise<void>((resolveClose, reject) => server.close(error => (error ? reject(error) : resolveClose())));
+    }
   }
 });
 
 type BackupDatabase = ConstructorParameters<typeof BackupConsoleStore>[0];
 
 const realBackupTest = test.extend<{ backup: { origin: string; scope: string; admin: BackupDatabase; executor: BackupConsoleExecutor } }>({
-  backup: async ({ page }, use) => {
+  backup: async ({ context, page }, use) => {
     const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
     if (!databaseUrl) throw new Error('The Backup Console browser test requires a disposable PostgreSQL database');
     assertDisposableAuthFixtureDatabaseUrl(databaseUrl);
@@ -377,7 +387,11 @@ const realBackupTest = test.extend<{ backup: { origin: string; scope: string; ad
       await use({ origin, scope, admin, executor });
     } finally {
       try {
-        await fixture?.close();
+        try {
+          await context.close();
+        } finally {
+          await fixture?.close();
+        }
       } finally {
         try {
           await Promise.all([apiPool.end(), executorPool.end()]);
