@@ -5,11 +5,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
-import { backendExpectedByHost, planFromObservations as observeWithContext } from './observe.mjs';
+import { backendExpectedByHost, planFromObservations as observeWithContext, r4PublicationReady, r4PublicationUnmet } from './observe.mjs';
 import { baseQuadletNames, frontendCandidateSourceEligible, parsePreflightRequest } from './run.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
 const planFromObservations = evidence => observeWithContext({ ...evidence, context });
+
+test('R4 publication readiness and its diagnosis come from one decision and require converged Tunnel ingress', () => {
+  const host = { H: 'ready', topology: { systemUnits: { gateState: 'closed' } }, backend: { state: 'absent' } };
+  const edge = { routesReady: true, ingressConverged: true, publicProtocolEnabled: false, backend: null };
+  assert.equal(r4PublicationReady(host, edge), true);
+  assert.deepEqual(r4PublicationUnmet(host, edge), []);
+  const stale = { ...edge, ingressConverged: false };
+  assert.equal(r4PublicationReady(host, stale), false);
+  assert.deepEqual(r4PublicationUnmet(host, stale), ['Tunnel ingressが承認済みの構成に収束していない']);
+});
 
 test('R4 base observation excludes the separately managed setup and production API slot', () => {
   assert.deepEqual(
@@ -166,6 +176,15 @@ test('observed pair: exact no-op, backend-only and frontend-only updates', () =>
   ui.candidateFrontend.identity = { ...ui.candidateFrontend.identity, version: '1.0.1' };
   assert.equal(planFromObservations(ui).plan.route, 'R8');
   assert.deepEqual(planFromObservations(ui).plan.observation.changeAxes, ['frontend']);
+});
+test('an unconverged Tunnel ingress is never a converged edge outside the approved R4 repair', () => {
+  const f = fixture();
+  assert.equal(planFromObservations(f).plan.noOp, true);
+  f.edge.ingressConverged = false;
+  const { plan } = planFromObservations(f);
+  assert.equal(plan.noOp, false);
+  assert.equal(plan.route, 'R0');
+  assert.ok(plan.blockers.includes('unconverged-tunnel-ingress'));
 });
 test('verified missing logical database selects approved fresh bootstrap, not an epoch transition', () => {
   const f = fixture();

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { BrowserJournal, ScratchPayloadReference, ScratchPayloadWrite, ScratchSnapshot } from '../storage/journal';
 import { Button } from '../ui/Button';
+import { TextArea } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
 import * as scratch from './PersistenceScratch.css';
 
@@ -421,71 +422,79 @@ export function PersistenceScratch({
   return (
     <details className={`scratch-panel ${scratch.panel}`}>
       <summary className={scratch.summary}>スクラッチ · {protectedGeneration === draft.generation ? 'Draft を保護済み' : '記録中'}</summary>
-      <label htmlFor={`${uniqueElementId}-pg-scratch`}>本文に含まれないメモ</label>
-      <textarea
-        className={scratch.note}
-        id={`${uniqueElementId}-pg-scratch`}
-        value={draft.text}
-        disabled={loading || loadFailed || saving}
-        onChange={event =>
-          publish({
-            ...draftRef.current,
-            text: event.target.value,
-            generation: draftRef.current.generation + 1,
-            contentGeneration: draftRef.current.contentGeneration + 1,
-          })
-        }
-      />
-      <label>
-        画像を添付
-        <input
-          className={fieldStyle({ control: 'text' })}
-          aria-label="スクラッチ画像を添付"
-          type="file"
-          accept="image/*"
-          multiple
+      <div className={scratch.body}>
+        <label className={scratch.label} htmlFor={`${uniqueElementId}-pg-scratch`}>
+          本文に含まれないメモ
+        </label>
+        <TextArea
+          className={scratch.note}
+          id={`${uniqueElementId}-pg-scratch`}
+          value={draft.text}
           disabled={loading || loadFailed || saving}
-          onChange={event => {
-            void attach(Array.from(event.target.files ?? []));
-            event.target.value = '';
-          }}
+          onChange={event =>
+            publish({
+              ...draftRef.current,
+              text: event.target.value,
+              generation: draftRef.current.generation + 1,
+              contentGeneration: draftRef.current.contentGeneration + 1,
+            })
+          }
         />
-      </label>
-      {draft.images.map(image => (
-        <img key={image.id} src={image.data} alt={image.name} width="120" />
-      ))}
-      <Button
-        tone="outline"
-        size="control"
-        type="button"
-        disabled={loading || loadFailed || saving}
-        onClick={() => void protect().catch(() => {})}
-      >
-        続ける
-      </Button>
-      {draft.pendingNoteRequest && !pendingMatchesCurrent && (
-        <p role="status">前回送信した内容の保存結果が未確認です。照合では現在のスクラッチを保持します。</p>
-      )}
-      <Button
-        tone="outline"
-        size="control"
-        type="button"
-        disabled={!canCreateNote || loading || loadFailed || saving || (!draft.text && !draft.images.length && !draft.pendingNoteRequest)}
-        onClick={() => void saveNote()}
-      >
-        {draft.pendingNoteRequest
-          ? pendingMatchesCurrent
-            ? 'ノート保存を再試行'
-            : '前のノート保存を照合'
-          : 'ノートとしてPostgreSQLへ保存'}
-      </Button>
-      {Boolean(attachmentError) && <p role="alert">{attachmentError}</p>}
-      {Boolean(error) && <p role="alert">{error}</p>}
-      {loadFailed ? (
-        <Button tone="outline" size="control" type="button" onClick={() => setLoadAttempt(value => value + 1)}>
-          スクラッチを再読み込み
-        </Button>
-      ) : null}
+        <label className={scratch.label}>
+          画像を添付
+          <input
+            className={fieldStyle({ control: 'file' })}
+            aria-label="スクラッチ画像を添付"
+            type="file"
+            accept="image/*"
+            multiple
+            disabled={loading || loadFailed || saving}
+            onChange={event => {
+              void attach(Array.from(event.target.files ?? []));
+              event.target.value = '';
+            }}
+          />
+        </label>
+        {draft.images.map(image => (
+          <img key={image.id} src={image.data} alt={image.name} width="120" />
+        ))}
+        <div className={scratch.actions}>
+          <Button
+            tone="outline"
+            size="control"
+            type="button"
+            disabled={loading || loadFailed || saving}
+            onClick={() => void protect().catch(() => {})}
+          >
+            続ける
+          </Button>
+          {draft.pendingNoteRequest && !pendingMatchesCurrent && (
+            <p role="status">前回送信した内容の保存結果が未確認です。照合では現在のスクラッチを保持します。</p>
+          )}
+          <Button
+            tone="outline"
+            size="control"
+            type="button"
+            disabled={
+              !canCreateNote || loading || loadFailed || saving || (!draft.text && !draft.images.length && !draft.pendingNoteRequest)
+            }
+            onClick={() => void saveNote()}
+          >
+            {draft.pendingNoteRequest
+              ? pendingMatchesCurrent
+                ? 'ノート保存を再試行'
+                : '前のノート保存を照合'
+              : 'ノートとしてPostgreSQLへ保存'}
+          </Button>
+        </div>
+        {Boolean(attachmentError) && <p role="alert">{attachmentError}</p>}
+        {Boolean(error) && <p role="alert">{error}</p>}
+        {loadFailed ? (
+          <Button tone="outline" size="control" type="button" onClick={() => setLoadAttempt(value => value + 1)}>
+            スクラッチを再読み込み
+          </Button>
+        ) : null}
+      </div>
     </details>
   );
 }

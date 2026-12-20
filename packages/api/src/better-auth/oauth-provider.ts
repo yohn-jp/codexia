@@ -9,6 +9,7 @@ export const OIDC_PROVIDER_ID = 'workspace-oidc';
 export const ACCESS_TOKEN_LIFETIME_SECONDS = 300;
 export const SUPPORTED_OAUTH_SCOPES = [OFFLINE_ACCESS_SCOPE, CODEXIA_OWNER_SCOPE, ...MCP_OAUTH_SCOPES] as const;
 export const OWNER_PUBLIC_SCOPES = [OFFLINE_ACCESS_SCOPE, CODEXIA_OWNER_SCOPE] as const;
+export const MCP_CLIENT_SCOPES = [OFFLINE_ACCESS_SCOPE, ...MCP_OAUTH_SCOPES] as const;
 export const CONFIDENTIAL_TOKEN_AUTH_METHODS = ['client_secret_basic', 'client_secret_post', 'private_key_jwt'] as const;
 
 /** The frozen legacy OIDC provider; bootstrap runtimes pin the account subject to the approved identity. */
@@ -78,6 +79,7 @@ export function createOAuthProviderPlugin(options: {
         allowedScopes: [...SUPPORTED_OAUTH_SCOPES],
       },
     ],
+    clientRegistrationDefaultScopes: [...MCP_CLIENT_SCOPES],
     clientRegistrationDefaultResources: [audience],
     clientRegistrationAllowedResources: [audience],
     grantTypes: ['authorization_code', 'refresh_token'],

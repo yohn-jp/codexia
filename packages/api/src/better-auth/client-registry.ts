@@ -1,5 +1,6 @@
-import { CODEXIA_OWNER_SCOPE, MCP_OAUTH_SCOPES, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
-import { CONFIDENTIAL_TOKEN_AUTH_METHODS, OWNER_PUBLIC_SCOPES } from './oauth-provider.js';
+import { isCimdClientIdUrlCandidate, validateClientIdUrl } from '@better-auth/cimd';
+import { CODEXIA_OWNER_SCOPE, MCP_OAUTH_SCOPES } from '@codexia/contracts';
+import { CONFIDENTIAL_TOKEN_AUTH_METHODS, MCP_CLIENT_SCOPES, OWNER_PUBLIC_SCOPES } from './oauth-provider.js';
 
 export interface BetterAuthClientRegistry {
   getOwner(ownerSubject: string): Promise<unknown | null | undefined>;
@@ -80,15 +81,24 @@ export async function assertBetterAuthClientRegistrations(
   };
   /** Validate one public client from a single registry read and return the scopes it was validated with. */
   const assertPublicClient = async (clientId: string, requiredScopes: readonly string[], kind: 'owner' | 'MCP'): Promise<string[]> => {
+    const discovered = kind === 'MCP' && isCimdClientIdUrlCandidate(clientId);
+    if (discovered && validateClientIdUrl(clientId) !== null) throw new Error('Invalid approved MCP metadata document URL');
     const client = asRecord(await registry.getClient(clientId));
+    // A preapproved CIMD identity is registered by Better Auth on its first authorization request, not during startup.
+    if (!client && discovered) return [...MCP_CLIENT_SCOPES];
     if (!client) throw new Error(`Registered Better Auth ${kind} client is missing: ${clientId}`);
     if (
       client.disabled !== false ||
-      client.tokenEndpointAuthMethod !== 'none' ||
+      (discovered
+        ? client.clientDiscoveryId !== 'cimd' ||
+          !['none', 'private_key_jwt'].includes(String(client.tokenEndpointAuthMethod)) ||
+          (client.clientSecret !== undefined && client.clientSecret !== null) ||
+          client.skipConsent === true ||
+          client.requirePKCE === false
+        : client.tokenEndpointAuthMethod !== 'none' || client.clientDiscoveryId === 'cimd' || client.requirePKCE !== true) ||
       !stringList(client.grantTypes).includes('authorization_code') ||
       !stringList(client.grantTypes).includes('refresh_token') ||
-      !stringList(client.responseTypes).includes('code') ||
-      client.requirePKCE !== true
+      !stringList(client.responseTypes).includes('code')
     ) {
       throw new Error(`Registered Better Auth ${kind} client is disabled or does not require Authorization Code with PKCE: ${clientId}`);
     }
@@ -96,7 +106,7 @@ export async function assertBetterAuthClientRegistrations(
     if (!requiredScopes.every(scope => scopes.includes(scope))) {
       throw new Error(`Registered Better Auth ${kind} client is missing required scopes: ${clientId}`);
     }
-    const allowedScopes = kind === 'owner' ? OWNER_PUBLIC_SCOPES : [OFFLINE_ACCESS_SCOPE, ...MCP_OAUTH_SCOPES];
+    const allowedScopes = kind === 'owner' ? OWNER_PUBLIC_SCOPES : MCP_CLIENT_SCOPES;
     if (scopes.some(scope => !(allowedScopes as readonly string[]).includes(scope))) {
       throw new Error(`Registered Better Auth ${kind} client has an unsupported scope: ${clientId}`);
     }

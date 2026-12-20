@@ -67,7 +67,7 @@ def run(steps, *, cols=80, rows=50, env=None, term="xterm-256color", timeout=30)
 
 POLICY = (r"共有Allow policyの選択.*to navigate|policy.*to navigate", [])
 def yes(title):
-    return (title + r"(を実行)?してよいですか？.*\[中止\].*\[この内容で実行\]", ["\\x1b[B", "\\r"])
+    return (title + r"(を実行)?してよいですか？.*中止する.*この内容で実行する", ["\\x1b[B", "\\r"])
 
 NORMAL = [yes("R4 基盤準備"), yes("connector をこの VM に配置して起動"), yes("R5 Frontend の初回公開"), yes("R5 Owner 登録の引渡し"), yes("R5 Owner 有効化の準備"), yes("R6 Backend の有効化")]
 

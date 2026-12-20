@@ -130,6 +130,7 @@ test('normal Better Auth registers the owner security endpoints only for the est
   try {
     const context = await runtime.auth.$context;
     assert.equal(context.hasPlugin('codexia-owner-security'), true);
+    assert.equal(context.hasPlugin('cimd'), true);
     assert.equal('ownerSecurityIdentity' in runtime.auth.api, true);
     assert.equal('ownerSecurityRevokeConsent' in runtime.auth.api, true);
   } finally {
@@ -145,7 +146,11 @@ test('ordinary owner security policy stays outside operator setup and recovery r
     createBetterAuthRuntime(config, { nextClientId: configure, passkeyRecoveryOwnerId: config.ownerSubject }),
   ];
   try {
-    for (const runtime of runtimes) assert.equal((await runtime.auth.$context).hasPlugin('codexia-owner-security'), false);
+    for (const runtime of runtimes) {
+      const context = await runtime.auth.$context;
+      assert.equal(context.hasPlugin('codexia-owner-security'), false);
+      assert.equal(context.hasPlugin('cimd'), false);
+    }
   } finally {
     await Promise.all(runtimes.map(runtime => runtime.pool.end()));
   }

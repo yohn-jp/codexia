@@ -25,7 +25,8 @@
   ansible.builtin.assert:
     that:
       - codexia_deployment_certificate.format == 'codexia-backend-deployment-certificate/v1'
-      - codexia_target_repository == codexia_actions_repository
+      # Under GitHub Actions the runner's repository must be the target; an independent local operator has no runner context and supplies the reviewed target.
+      - codexia_actions_repository == '' or codexia_target_repository == codexia_actions_repository
       - codexia_target_repository_id is match('^[1-9][0-9]*$')
       - codexia_target_owner_id is match('^[1-9][0-9]*$')
       - codexia_deployment_certificate.verifyRun.repository == codexia_target_repository

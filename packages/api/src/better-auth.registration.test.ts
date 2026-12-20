@@ -139,3 +139,33 @@ test('client registry validation reads each configured client once and checks MC
   });
   await assert.rejects(assertBetterAuthClientRegistrations(config, withoutMcpScope), /missing a limited MCP scope/u);
 });
+
+test('an approved CIMD client can first register during authorization without relaxing managed client validation', async () => {
+  const clientId = 'https://chatgpt.com/oauth/client.json';
+  const configured = { ...config, mcpClientIds: [clientId] };
+  await assertBetterAuthClientRegistrations(configured, makeRegistry());
+  const client = publicClient(clientId, ['mcp:read'], {
+    clientDiscoveryId: 'cimd',
+    tokenEndpointAuthMethod: 'private_key_jwt',
+    requirePKCE: null,
+  });
+  await assertBetterAuthClientRegistrations(configured, makeRegistry({ clients: { ...validClients(), [clientId]: client } }));
+  for (const patch of [
+    { clientDiscoveryId: null },
+    { requirePKCE: false },
+    { skipConsent: true },
+    { tokenEndpointAuthMethod: 'client_secret_post' },
+  ]) {
+    await assert.rejects(
+      assertBetterAuthClientRegistrations(
+        configured,
+        makeRegistry({ clients: { ...validClients(), [clientId]: { ...client, ...patch } } }),
+      ),
+      /disabled or does not require Authorization Code with PKCE/u,
+    );
+  }
+  await assert.rejects(
+    assertBetterAuthClientRegistrations({ ...config, mcpClientIds: ['https://127.0.0.1/client.json'] }, makeRegistry()),
+    /Invalid approved MCP metadata document URL/u,
+  );
+});

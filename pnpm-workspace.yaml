@@ -12,6 +12,7 @@ catalogs:
     '@types/react-dom': ^19.3.0
   # Catalog ownership does not override package.json dependencies boundaries.
   production:
+    '@better-auth/cimd': 1.7.30
     '@better-auth/oauth-provider': 1.7.30
     '@better-auth/passkey': 1.7.30
     better-auth: 1.7.30

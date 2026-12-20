@@ -244,6 +244,33 @@ test('a changed shared-policy condition stops before the Cloudflare change appro
   }
 });
 
+test('an explicit --author-policy-id naming one observed candidate is not asked again, while without it the operator still chooses', async () => {
+  for (const explicit of [true, false]) {
+    const f = fixture();
+    let asked = 0;
+    f.seams.createTerminalSelector = () => async request => {
+      asked += 1;
+      return request.candidates[0];
+    };
+    const interactiveFlags = omitOptions(flags, new Set(['--non-interactive', ...(explicit ? [] : ['--author-policy-id', '--team-name'])]));
+    const deps = await buildDeps(
+      parseCli(['plan', ...interactiveFlags.filter(flag => flag !== '--non-interactive'), '--service-home', f.home]),
+      {
+        ui: { notice: () => {} },
+        seams: f.seams,
+      },
+    );
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      assert.equal(asked, explicit ? 0 : 1);
+    } finally {
+      await deps.dispose();
+      f.cleanup();
+    }
+  }
+});
+
 test('run without a grant stops at the approval with the exact grant to pass, and changes nothing', async () => {
   const f = fixture();
   const scopes = [];
@@ -937,6 +964,41 @@ test('preliminary host observation skips native schema planning without weakenin
       assert.equal(planCount, 1, 'full observation must invoke the native planner');
       assert.equal(reviewed.host.database.schemaPlan.steps, 1);
       assert.equal(reviewed.host.database.schemaPlan.digest, `sha256:${'c'.repeat(64)}`);
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('the read-only VM preflight observation is reused once by the first world observation of the run, never by a later one', async () => {
+  const f = fixture();
+  let observed = 0;
+  const original = f.seams.localHostObserver;
+  f.seams.localHostObserver = options => {
+    const inner = original(options);
+    return {
+      observe: async (...args) => {
+        observed += 1;
+        return inner.observe(...args);
+      },
+    };
+  };
+  try {
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
+      ui: { notice() {}, step() {} },
+      seams: f.seams,
+    });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      await deps.preflightHost();
+      assert.equal(observed, 1);
+      await deps.ports.observe();
+      assert.equal(observed, 1, 'the first world observation reuses the preflight VM observation');
+      await deps.ports.observe();
+      assert.equal(observed, 2, 'every later observation is fresh');
     } finally {
       await deps.dispose();
     }

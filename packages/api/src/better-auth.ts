@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { cimd } from '@better-auth/cimd';
+import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider';
 import { createRuntimePostgresPool } from '@codexia/persistence-postgres';
 import { betterAuth } from 'better-auth';
@@ -119,6 +121,16 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         introspectionClientSecret: config.oauthIntrospectionClientSecret,
         bootstrap,
       }),
+      ...(normalOwnerId
+        ? [
+            cimd({
+              fetchClientMetadataResource,
+              metadataProfile: 'mcp-2026-07-28',
+              isMetadataDocumentUrlAllowed: clientId => mcpClientIds.includes(clientId),
+              originBoundFields: ['redirect_uris', 'post_logout_redirect_uris'],
+            }),
+          ]
+        : []),
     ],
   });
   const sessions = createSessionOperations(auth, {
@@ -126,6 +138,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     origin: publicOrigin.origin,
     authSecret: config.authSecret,
     audience,
+    mcpClientIds,
   });
   return {
     auth,

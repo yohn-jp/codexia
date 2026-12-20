@@ -68,8 +68,12 @@ function createClient({ token, fetchImpl }) {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       body = await response.json();
-    } catch {
-      fail('API_FAILED', `Cloudflare ${label} could not be observed`);
+    } catch (error) {
+      // Keep the failure class (never the request or response body, which may carry credentials or private data).
+      const kind = [error?.name, error?.cause?.code ?? error?.code].filter(
+        item => typeof item === 'string' && /^[A-Za-z0-9_]{1,64}$/u.test(item),
+      );
+      fail('API_FAILED', `Cloudflare ${label} could not be observed${kind.length ? ` (${kind.join(' ')})` : ''}`);
     }
     if (response.status === 401 || response.status === 403) {
       fail('PERMISSION_DENIED', `Cloudflare ${label} was refused (HTTP ${response.status}); this is not an observed absence`);
