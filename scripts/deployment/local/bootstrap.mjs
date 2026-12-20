@@ -866,15 +866,8 @@ export async function buildDeps(
     // probe, so that stays a stop that names the missing credential; it is never guessed.
     const socket = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false });
     const credentialDirectory = fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false });
-    if (credentialDirectory) assertStateCredentials(serviceHome);
-    if (socket && !socket.isSocket()) throw new Error('State の接続先が Unix Socket ではありません。取り込みは行いません');
-    if (!preparing && Boolean(socket) !== Boolean(credentialDirectory))
-      throw new NeedsAction(
-        'STATE_INCOMPLETE',
-        'State の接続先と資格情報が揃っていません',
-        '既存 State の接続先・資格情報を確認してください',
-      );
-    const probe = state.probe ?? (socket && credentialDirectory ? await readProbe() : null);
+    const credentials = credentialDirectory && assertStateCredentials(serviceHome, { allowMissingFiles: true });
+    const probe = state.probe ?? (socket?.isSocket() && credentials ? await readProbe() : null);
     if (!probe || receipt) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))
@@ -897,6 +890,13 @@ export async function buildDeps(
         assert.ok(!receipt, '記録した Frontend deployment がありません。取込みを中止します');
         return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
       }
+      if (socket && !socket.isSocket()) throw new Error('State の接続先が Unix Socket ではありません。取り込みは行いません');
+      if (!preparing && (Boolean(socket) !== Boolean(credentialDirectory) || (credentialDirectory && !credentials)))
+        throw new NeedsAction(
+          'STATE_INCOMPLETE',
+          'State の接続先と資格情報が揃っていません',
+          '既存 State の接続先・資格情報を確認してください',
+        );
       const pristine =
         !socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent';
       if (

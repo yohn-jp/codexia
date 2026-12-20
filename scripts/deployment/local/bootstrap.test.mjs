@@ -325,6 +325,10 @@ test('an existing Tunnel without a readable probe credential still plans R4 when
     const f = fixture();
     const lines = [];
     let deploymentReads = 0;
+    // Interrupted ordinary R4: secrets already exist, base has not started PostgreSQL.
+    const dir = path.join(f.home, '.config/codexia-opentofu');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(dir, name), 'test', { mode: 0o600 });
     f.seams.createCloudflareObserver = () => ({
       observe: async target => ({
         target,
@@ -496,6 +500,7 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
       calls.push(stage);
       if (!socketPresent) {
         socketPresent = true;
+        fs.mkdirSync(path.join(f.home, '.config/codexia-opentofu'), { recursive: true, mode: 0o700 });
         throw new Error('Interrupted before State credentials or auth-runtime');
       }
       prepared = true;
