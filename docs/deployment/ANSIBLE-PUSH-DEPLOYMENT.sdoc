@@ -20,7 +20,7 @@ STATEMENT: >>>
 
 保護されたGitHub Actions workflowは、Cloudflare Access Service AuthとTunnelを通じて、固定済みSSH hostへ接続する。Ansibleはrootless PostgreSQL/API Quadletを収束させ、製品とは独立したhost公開ゲートを制御する。`site.yml`は廃止済みのpull-updater stageを拒否する。
 
-本番Backend handoff、lifecycle Preflight、Bootstrap、backup保守用controller runnerと、使い捨てApp/Auth/host CIは、同じAnsible依存宣言とstrategy設定を使う。依存版の正本は [`deploy/ansible/requirements.txt`](../../deploy/ansible/requirements.txt)、strategyの設定とplugin解決は [`scripts/ci/ansible/strategy_env.py`](../../scripts/ci/ansible/strategy_env.py) が所有する。これにより、各taskでSSH moduleを起動する方式を、接続を再利用するPython RPC方式に置き換える。正規Ansible playbook、承認済みSSH identity、Cloudflare Access境界、状態のadmission、host-lock transactionは維持する。使い捨てlifecycleの成功は互換性の証拠であり、本番Tunnel/SSHの遅延を測定した結果ではない。
+本番Backend handoff、lifecycle Preflight、Bootstrap、backup保守用controller runnerと、使い捨てApp/Auth/host CIは、同じAnsible依存宣言とstrategy設定を使う。依存版の正本は [`deploy/ansible/requirements.txt`](https://github.com/yohn-jp/codexia/blob/main/deploy/ansible/requirements.txt)、strategyの設定とplugin解決は [`scripts/ci/ansible/strategy_env.py`](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/ansible/strategy_env.py) が所有する。これにより、各taskでSSH moduleを起動する方式を、接続を再利用するPython RPC方式に置き換える。正規Ansible playbook、承認済みSSH identity、Cloudflare Access境界、状態のadmission、host-lock transactionは維持する。使い捨てlifecycleの成功は互換性の証拠であり、本番Tunnel/SSHの遅延を測定した結果ではない。
 
 保護されたcontrollerはinventoryを生成し、SSH接続先を固定する。stageを隔離して試す場合は、専用inventoryを使う。
 
