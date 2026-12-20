@@ -113,7 +113,7 @@ export function createTerminalPresentation({
   const plainOutput = () => !isTTY || lineMode() || Boolean(process.env.NO_COLOR);
   const opts = { input, output, ...(signal ? { signal } : {}), accessible: !isTTY || lineMode() };
   // Colour only on a styled terminal; plain output (no TTY, TERM=dumb, NO_COLOR) is byte-for-byte what it was.
-  const paint = (format, text) => (plainOutput() ? text : styleText(format, text));
+  const paint = (format, text) => (plainOutput() ? text : styleText(format, text, { stream: output }));
   /** One approval detail line: what is created, changed or destroyed stands out; supporting facts recede. */
   const tint = line => {
     const text = line.trimStart();
