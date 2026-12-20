@@ -234,6 +234,8 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   const scene = input('scene ID'),
     question = input('質問・用途'),
     character = input('character ID');
+  scene.value = context.readCurrentEditor?.()?.sceneId ?? '';
+  question.maxLength = 4000;
   const scope = element('select');
   for (const value of ['author', 'character', 'reader']) {
     const option = element('option', value);
@@ -269,7 +271,10 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   model.append(modelPlaceholder);
   const settings = section('ローカルモデル接続設定');
   settings.append(
-    element('p', 'OpenAI 互換サーバーをこの端末で起動し、このサイトからの接続を許可してください。設定はパネルを閉じると消去されます。'),
+    element(
+      'p',
+      'OpenAI 互換サーバーをこの端末で起動してください。ブラウザーから確認が出たら、このサイトのローカルネットワーク接続を許可してください。設定はパネルを閉じると消去されます。',
+    ),
     field('ポート番号（127.0.0.1に固定）', port),
     localAddress,
     field('任意のAPIキー（この画面を閉じると破棄）', apiKey),
@@ -323,7 +328,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     apiKey.disabled = settingsLocked;
     diagnose.disabled = settingsLocked;
     model.disabled = settingsLocked || availableModels.length === 0;
-    generate.disabled = !hasModel || settingsLocked;
+    generate.disabled = !hasModel || settingsLocked || !promptInputReady();
     cancel.disabled = directController === null;
     externalAllowed.disabled = !hasModel || diagnosing || directController !== null || (bridgeInferenceActive && !externalAllowed.checked);
   };
@@ -398,6 +403,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
         dismissExternalPermission();
         const models = await client.listModels(apiKey.value, context.signal);
         if (context.signal.aborted) return;
+        if (!scene.value.trim()) scene.value = context.readCurrentEditor?.()?.sceneId ?? '';
         installModels(models);
         diagnosisStatus.textContent = models.length
           ? `${models.length}件のモデルを確認しました。モデルを選択してください。`
@@ -426,11 +432,17 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   const cancel = button('生成をキャンセル');
   cancel.disabled = true;
   const inferenceStatus = status();
+  const promptRequirement = element(
+    'p',
+    'ローカル生成には保存済みシーンのIDと質問が必要です。キャラクター視点ではキャラクターIDも入力してください。',
+  );
   const inferenceResult = element('pre');
   inferenceResult.style.whiteSpace = 'pre-wrap';
   inferenceResult.setAttribute('aria-live', 'polite');
   const inferenceSection = section('ブラウザーから直接生成');
-  inferenceSection.append(generate, cancel, inferenceStatus, inferenceResult);
+  inferenceSection.append(promptRequirement, generate, cancel, inferenceStatus, inferenceResult);
+  const promptInputReady = () =>
+    Boolean(scene.value.trim() && question.value.trim() && (scope.value !== 'character' || character.value.trim()));
   updateInferenceControls();
   const request = () => ({
     sceneId: scene.value.trim(),
@@ -473,7 +485,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     );
   }
   const handleGenerate = async () => {
-    if (directController || !availableModels.includes(model.value)) return;
+    if (directController || !availableModels.includes(model.value) || !promptInputReady()) return;
     const generation = ++directGeneration;
     const controller = new AbortController();
     directController = controller;

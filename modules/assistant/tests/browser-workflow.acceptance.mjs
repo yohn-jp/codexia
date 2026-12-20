@@ -90,6 +90,7 @@ try {
       projectId: 'assistant-browser-fixture',
       snapshot: { projectId: 'assistant-browser-fixture', projectVersion: 1 },
       signal: new AbortController().signal,
+      readCurrentEditor: () => ({ sceneId: 'sc-1' }),
       invoke: (id, input) => window.assistantInvoke(id, input),
       propose: async () => {
         throw new Error('UI may not approve mutations');
@@ -140,7 +141,11 @@ try {
   });
 
   await page.evaluate(() => window.mountAssistant('assistant.context'));
-  await page.getByLabel('シーンID').fill('sc-1');
+  assert.equal(await page.getByLabel('シーンID').inputValue(), 'sc-1');
+  const generate = page.getByRole('button', { name: 'ローカル生成', exact: true });
+  await page.getByRole('button', { name: /接続を診断/ }).click();
+  await page.getByRole('combobox', { name: 'モデル', exact: true }).selectOption('second');
+  assert.equal(await generate.isDisabled(), true, 'a model alone does not make a prompt ready');
   await page.getByLabel('質問').fill('駅はどこですか？');
   await page.getByRole('button', { name: 'コンテキストを表示' }).click();
   await page.getByText('実際の原稿').waitFor();
@@ -152,17 +157,17 @@ try {
   );
 
   assert.deepEqual(outbound, [], 'preview remains independent of inference');
-  await page.getByRole('button', { name: /接続を診断/ }).click();
-  await page.getByRole('combobox', { name: 'モデル', exact: true }).selectOption('second');
-  await page.getByRole('button', { name: 'ローカル生成', exact: true }).click();
+  await generate.click();
   await page.getByText('ローカル回答', { exact: true }).waitFor();
   assert.equal(connections, 0);
   const ready = once(events, 'ready', { signal: AbortSignal.timeout(10_000) });
   await page.getByLabel('接続中だけ推論を許可する').check();
   const [socket] = await ready;
+  await page.getByText(/Station に接続しました。外部MCPの認可と推論結果/).waitFor();
   const result = once(events, 'result', { signal: AbortSignal.timeout(10_000) });
   socket.send(JSON.stringify({ type: 'infer', id: 'request-one', ...actionData['assistant.context.prompt.preview'] }));
   assert.deepEqual((await result)[0], { type: 'result', id: 'request-one', text: 'ローカル回答' });
+  await page.getByText(/ローカルモデルの回答を Station に送信しました/).waitFor();
   assert.equal(chats.length, 2);
   assert.equal(chats[0].model, 'second');
   assert.deepEqual(chats[1], chats[0]);
