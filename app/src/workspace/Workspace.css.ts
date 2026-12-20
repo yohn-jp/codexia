@@ -129,12 +129,13 @@ export const panelMenuSummary = style({
   minHeight: '2.75rem',
   paddingBlock: '6px',
   paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
-  border: '1px solid transparent',
+  border: `1px solid ${themeVars.line}`,
   borderRadius: '0.35rem',
   cursor: 'pointer',
-  color: themeVars.muted,
+  color: themeVars.ink,
   background: 'transparent',
-  fontSize: '11px',
+  fontSize: '12px',
+  fontWeight: '600',
 });
 
 export const panelMenuList = style({
