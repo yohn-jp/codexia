@@ -167,6 +167,11 @@ const connectorPin = () => {
   };
 };
 const PROBE_PURPOSES = ['probe'];
+// Pinned provider 5.29.0: after a rotation the previous secret stays accepted until previous_client_secret_expires_at, which may be
+// moved later (to extend) or into the past (to retire) at any time. The grace is fixed from the one rotation version, so import,
+// saved Plan and apply agree on it, and is long enough to verify and place the new credential; the old one is retired afterwards.
+const PROBE_PREVIOUS_SECRET_GRACE_SECONDS = 24 * 60 * 60;
+const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
 const PROTOCOL_POLICY = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
 const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
@@ -505,53 +510,56 @@ export async function buildDeps(
       }
       const selectable = requestedPolicy ? candidates.filter(policy => policy.id === requestedPolicy) : candidates;
       const short = sha256 => String(sha256 ?? '').slice(0, 12) || '不明';
-      const candidate = nonInteractive
-        ? selectable[0]
-        : await ui2.select({
-            id: 'cloudflare-identity',
-            title: '共有Allow policyの選択（誰が Codexia にアクセスできるか）',
-            details: [
-              `Account ${accounts.find(account => account.id === accountId)?.name ?? ''}（ID ${accountId}） / Zone ${zones.find(zone => zone.id === zoneId)?.name ?? ''}（ID ${zoneId}）`,
-              `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
-              `repository ${target.repository} (${target.repositoryId})`,
-              `公開 origin ${state.origin.origin} / 管理用 ${managementHostname}`,
-              'この policy は「Codexia の画面と API にアクセスできる人」の条件（include / require / exclude）を定めます',
-              '適用先: Codexia の Access Application（公開 FQDN 全体）と本人確認用の経路。管理用ホスト名（SSH）には適用しません',
-              '既存の共有 policy の内容は変更しません。Codexia 専用の policy がこれを参照して使うだけで、この policy を使うアプリが 1 つ増えます',
-              '選択しただけでは何も変更されません。変更は後の承認でのみ行います',
-            ],
-            candidates: selectable,
-            label: policy => `${policy.name} (${policy.id.slice(0, 8)})`,
-            describeCandidate: policy => [
-              `適用中 ${policy.appCount === null ? '不明' : `${policy.appCount} アプリ`} · 条件 ${short(policy.conditionsSha256)}`,
-            ],
-            detail: policy => [
-              `ID ${policy.id}`,
-              `この policy を使う既存アプリ数: ${policy.appCount === null ? '不明' : policy.appCount}`,
-              `条件の識別子 (sha256): ${short(policy.conditionsSha256)}`,
-              ...describeAccessPolicyConditions(policy),
-            ],
-            binding: {
-              accountId,
-              zoneId,
-              authDomain: organization.authDomain,
-              teamName,
-              repository: target.repository,
-              repositoryId: target.repositoryId,
-              origin: state.origin.origin,
-              managementHostname,
-              candidates: candidates.map(({ id, name, decision, appCount, include, require, exclude, conditionsSha256 }) => ({
-                id,
-                name,
-                decision,
-                appCount,
-                include,
-                require,
-                exclude,
-                conditionsSha256,
-              })),
-            },
-          });
+      // An explicit --author-policy-id that names exactly one observed candidate is the operator's own selection: asking again on every
+      // run adds no decision (the policy is still re-verified and shown in the approval that precedes any change).
+      const candidate =
+        nonInteractive || (requestedPolicy && selectable.length === 1)
+          ? selectable[0]
+          : await ui2.select({
+              id: 'cloudflare-identity',
+              title: '共有Allow policyの選択（誰が Codexia にアクセスできるか）',
+              details: [
+                `Account ${accounts.find(account => account.id === accountId)?.name ?? ''}（ID ${accountId}） / Zone ${zones.find(zone => zone.id === zoneId)?.name ?? ''}（ID ${zoneId}）`,
+                `Zero Trust organization ${organization.authDomain} (team ${teamName})`,
+                `repository ${target.repository} (${target.repositoryId})`,
+                `公開 origin ${state.origin.origin} / 管理用 ${managementHostname}`,
+                'この policy は「Codexia の画面と API にアクセスできる人」の条件（include / require / exclude）を定めます',
+                '適用先: Codexia の Access Application（公開 FQDN 全体）と本人確認用の経路。管理用ホスト名（SSH）には適用しません',
+                '既存の共有 policy の内容は変更しません。Codexia 専用の policy がこれを参照して使うだけで、この policy を使うアプリが 1 つ増えます',
+                '選択しただけでは何も変更されません。変更は後の承認でのみ行います',
+              ],
+              candidates: selectable,
+              label: policy => `${policy.name} (${policy.id.slice(0, 8)})`,
+              describeCandidate: policy => [
+                `適用中 ${policy.appCount === null ? '不明' : `${policy.appCount} アプリ`} · 条件 ${short(policy.conditionsSha256)}`,
+              ],
+              detail: policy => [
+                `ID ${policy.id}`,
+                `この policy を使う既存アプリ数: ${policy.appCount === null ? '不明' : policy.appCount}`,
+                `条件の識別子 (sha256): ${short(policy.conditionsSha256)}`,
+                ...describeAccessPolicyConditions(policy),
+              ],
+              binding: {
+                accountId,
+                zoneId,
+                authDomain: organization.authDomain,
+                teamName,
+                repository: target.repository,
+                repositoryId: target.repositoryId,
+                origin: state.origin.origin,
+                managementHostname,
+                candidates: candidates.map(({ id, name, decision, appCount, include, require, exclude, conditionsSha256 }) => ({
+                  id,
+                  name,
+                  decision,
+                  appCount,
+                  include,
+                  require,
+                  exclude,
+                  conditionsSha256,
+                })),
+              },
+            });
       if (!candidate)
         throw new NeedsAction('IDENTITY_SELECTION', 'author policy選択は取消または未確定。変更なし', 'codexia-bootstrap run で再開');
       state.teamName = teamName;
@@ -607,6 +615,14 @@ export async function buildDeps(
     // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
     public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested),
     worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
+    ...(state.probeSecretVersion
+      ? {
+          service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }),
+          service_token_previous_secret_expires_at: new Date(
+            (state.probeSecretVersion + PROBE_PREVIOUS_SECRET_GRACE_SECONDS) * 1000,
+          ).toISOString(),
+        }
+      : {}),
   });
   const observerFor = token =>
     seam.createCloudflareObserver({
@@ -698,6 +714,15 @@ export async function buildDeps(
 
   let inventory = null;
   let stageRuns = 0;
+  let preflight = null;
+  const PREFLIGHT_REUSE_MS = 3 * 60 * 1000;
+  const takePreflight = ({ skipSchemaPlan }) => {
+    const taken = preflight;
+    preflight = null;
+    return taken && !skipSchemaPlan && taken.stageRuns === stageRuns && clock().getTime() - taken.at <= PREFLIGHT_REUSE_MS
+      ? taken.observed
+      : null;
+  };
   const hostObserver = async ({ skipSchemaPlan = false } = {}) => {
     inventory ??= seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }) });
     const observed = await seam
@@ -765,18 +790,29 @@ export async function buildDeps(
     const outputs = await readStateOutputs(['service_token_credentials']);
     const probe = outputs.service_token_credentials?.probe;
     state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
+    // A rotated token keeps its secret version in the State. Later runs must carry the same value in the configuration: omitting it
+    // plans a change back to "no version", which Cloudflare rejects (a version may never decrease).
+    if (probe?.client_secret && Number.isInteger(probe.client_secret_version) && probe.client_secret_version > 0) {
+      state.probeSecretVersion = probe.client_secret_version;
+    }
+    // An imported Service Token never restores its secret. Only with the explicit per-token rotation grant is a new secret version
+    // requested (one value per run, so the import, the saved Plan and the apply agree); without the grant the guard stops the run.
+    if (probe?.client_id && !probe.client_secret && (values['allow-rotate'] ?? []).includes(PROBE_TOKEN_ADDRESS)) {
+      state.probeSecretVersion ??= Math.floor(clock().getTime() / 1000);
+    }
     return state.probe;
   };
 
   const observeWorld = async ({ skipSchemaPlan = false } = {}) => {
     state.edgeOptions = null;
-    const host = await hostObserver({ skipSchemaPlan });
+    // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
+    const observer = observerFor(await cloudflare.token('observation'));
+    const reused = takePreflight({ skipSchemaPlan });
+    const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
     }
-    const observer = observerFor(await cloudflare.token('observation'));
-    const observation = await observer.observe(state.selection);
     state.protocolEnabled = protocolObserved(observation);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
@@ -851,6 +887,8 @@ export async function buildDeps(
       edge: await edge.observeLifecycle({
         backendExpected: backendExpectedByHost(host.host),
         ownerSetup: host.host.backend?.state === 'setup',
+        // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
+        tolerateStaleIngress: true,
       }),
     };
   };
@@ -997,7 +1035,13 @@ export async function buildDeps(
       sourceSha: state.release?.summary?.sourceSha ?? null,
     }),
     // Local-only host observation (no Cloudflare, no credential): lets the session show the host state before authentication.
-    preflightHost: async () => hostObserver(),
+    preflightHost: async () => {
+      const observed = await hostObserver();
+      // The first world observation of this run reuses it (nothing can change the VM between the two: only the read-only
+      // Cloudflare sign-in and selection run in between). It is used once and only while recent; every later observation is fresh.
+      preflight = { observed, at: clock().getTime(), stageRuns };
+      return observed;
+    },
     cloudflare,
     observeWorld,
     ports,

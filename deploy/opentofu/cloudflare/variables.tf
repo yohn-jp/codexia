@@ -130,6 +130,19 @@ variable "service_token_purposes" {
   }
 }
 
+variable "service_token_secret_versions" {
+  description = "承認された rotation の対象 Service Token だけに、新しい client_secret_version を指定する。既存 Token の秘密は import で復元されないため、版を変えて新しい秘密を取得する。通常は空。"
+  type        = map(number)
+  default     = {}
+  nullable    = false
+}
+
+variable "service_token_previous_secret_expires_at" {
+  description = "rotation する Service Token の旧 client_secret の失効時刻（RFC3339）。client_secret_version を指定するときにプロバイダーが必須とする。rotation しない通常の実行では null。"
+  type        = string
+  default     = null
+}
+
 variable "contract_directory" {
   description = "認定sourceの deploy/cloudflare を指すディレクトリ。未指定ならリポジトリの正本を使う。"
   type        = string

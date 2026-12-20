@@ -239,13 +239,20 @@ function deriveFrontend(edge, target, ctx) {
 }
 
 // The local R4 connector completion and the next preflight must use the same publication evidence.
-export const r4PublicationReady = (host, edge) =>
-  host?.H === 'ready' &&
-  host.topology?.systemUnits?.gateState === 'closed' &&
-  host.backend?.state === 'absent' &&
-  edge?.routesReady === true &&
-  edge.publicProtocolEnabled === false &&
-  edge.backend === null;
+// Each unmet condition is named by the same owner that decides readiness, so a diagnosis never drifts from the decision.
+export const r4PublicationUnmet = (host, edge) =>
+  [
+    ['VM基盤が収束していない', host?.H === 'ready'],
+    ['公開ゲートが閉鎖されていない', host?.topology?.systemUnits?.gateState === 'closed'],
+    ['Backendが未配備ではない', host?.backend?.state === 'absent'],
+    ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
+    ['Tunnel ingressが承認済みの構成に収束していない', edge?.ingressConverged !== false],
+    ['公開プロトコルが無効ではない', edge?.publicProtocolEnabled === false],
+    ['公開経路にBackendが応答している', edge?.backend === null],
+  ]
+    .filter(([, ok]) => !ok)
+    .map(([label]) => label);
+export const r4PublicationReady = (host, edge) => r4PublicationUnmet(host, edge).length === 0;
 
 // Continuations that must be proven against the live database and recovery record:
 // a protected restoration and an interrupted fresh installation. Neither is inferred from state alone.
@@ -445,6 +452,15 @@ export function planFromObservations({
   const times = [host, edge].filter(value => value != null).map(value => assertFreshObservationTime(value.observedAt, { now }));
   const observedAt = times.length ? new Date(Math.min(...times)).toISOString() : now.toISOString();
   const continuation = deriveContinuations(host, edge, intent, window, targetIdentity, candidateFrontend, ctx);
+  // A read-only observation may report Tunnel ingress drift as unconverged. Only the R4 repair (an approved infrastructure change,
+  // or its own blocker) may proceed on it; any other plan must not treat a serving Backend/Frontend as a converged edge.
+  if (
+    edge?.ingressConverged === false &&
+    !changeAxes.includes('infrastructure') &&
+    !blockers.includes('unverified-bootstrap-publication')
+  ) {
+    blockers.push('unconverged-tunnel-ingress');
+  }
   const { restored, ...continuationFields } = continuation;
   const observation = {
     state,

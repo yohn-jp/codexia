@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describeChanges } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { r4PublicationReady } from '../preflight/observe.mjs';
+import { r4PublicationUnmet } from '../preflight/observe.mjs';
 import { approvalDigest } from './approvals.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
@@ -470,16 +470,18 @@ export async function installConnector({ deps, target }) {
     });
     const probe = outputs.service_token_credentials?.probe;
     if (probe?.client_id && probe?.client_secret) deps.rememberProbe({ clientId: probe.client_id, clientSecret: probe.client_secret });
-    const unverified = () =>
+    // The reason is never dropped: a failed observation reports its own (fixed-text) message, an unmet condition is named.
+    const unverified = reason =>
       new UnknownState(
         'CONNECTOR_UNVERIFIED',
-        'connector と保護された公開経路の収束を確認できませんでした',
+        `connector と保護された公開経路の収束を確認できませんでした（${reason}）`,
         'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する',
       );
-    const { host, edge } = await deps.observeWorld().catch(() => {
-      throw unverified();
+    const { host, edge } = await deps.observeWorld().catch(error => {
+      throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
-    if (!r4PublicationReady(host, edge)) throw unverified();
+    const unmet = r4PublicationUnmet(host, edge);
+    if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
     return 'INSTALLED';
@@ -536,10 +538,10 @@ export async function enablePublicProtocol({ deps, target, plan }) {
   await convergeCloudflare({ deps, target, allowUpdate: PROTOCOL_UPDATES });
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
   const after = await deps.observeWorld();
-  if (after.edge.publicProtocolEnabled !== true || !deps.protocol.enabled()) {
+  if (after.edge.publicProtocolEnabled !== true || after.edge.ingressConverged === false || !deps.protocol.enabled()) {
     throw new UnknownState(
       'PROTOCOL_UNVERIFIED',
-      '再観測で公開プロトコルの有効状態を確認できない。UNKNOWNとして扱う（終了値 3）',
+      '再観測で公開プロトコルの有効状態とTunnel ingressの収束を確認できない。UNKNOWNとして扱う（終了値 3）',
       'Cloudflareの実状態を確認し、観測から再実行',
     );
   }
