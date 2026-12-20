@@ -12,9 +12,9 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: f0e48821cc474456c6cc7f92aba00540
 STATEMENT: >>>
-手元で校正したい場合はPublishingの書き出しを開き、形式と範囲を選ぶ。
+手元で校正したい場合は公開・書き出しパネルを開き、形式と範囲を選ぶ。
 期限付きで読んでもらいたい場合は、読み取り専用の読者リンクを選ぶ。
-Desktop Webでは、作者向けのPublishingパネルから書き出しと読者リンクを操作する。iOSの画面は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, SwiftUI設計]に従う。
+Desktop Webでは、作者向けの公開・書き出しパネルから書き出しと読者リンクを操作する。iOSの画面は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]に従う。
 <<<
 
 [[SECTION]]

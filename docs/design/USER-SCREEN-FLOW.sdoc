@@ -12,9 +12,9 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 04ee9ae640ea9a5908c9161fe2790032
 STATEMENT: >>>
-**画面ごとの詳細正本:** [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 全画面・ボタン台帳]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 状態遷移図] と [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, URL/API認可] に各画面の入口・主操作・異常系・principalを紐付ける。本書は作者体験の横断契約であり、個別画面の権限を曖昧にしない。[設計ジャーニーと構成画面の正本](https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-journeys.json)を参照する。
+**画面ごとの詳細正本:** [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 全画面・操作台帳]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態アトラス] と [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, URL/API認可] に各画面の入口・主操作・異常系・権限主体を紐付ける。本書は作者体験の横断契約であり、個別画面の権限を曖昧にしない。[設計ジャーニーと構成画面の正本](https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-journeys.json)を参照する。
 
-**種別: 正本・規範的設計。** 本書は作者が Desktop Web（React）/ iOSアプリ（SwiftUI）から作品を利用する際の画面、遷移条件、失敗時の扱いを定義する。画面配置・内部 UI の実装をそのまま設計の正本にしない。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]、[LINK: DOC-DESIGN-UX-CONTRACT, UX 契約]に従う。
+**種別: 正本・規範的設計。** 本書は作者が Desktop Web（React）/ iOSアプリ（SwiftUI）から作品を利用する際の画面、遷移条件、失敗時の扱いを定義する。画面配置・内部 UI の実装をそのまま設計の正本にしない。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]、[LINK: DOC-DESIGN-UX-CONTRACT, ユーザー体験契約]に従う。
 
 **採用した製品導線:** Desktop WebはWindows Chromium向け、iOSは独立したNative SwiftUIアプリとする。図とiOSの導線は採用された設計契約を表し、実装・実機受入の証拠ではない。Mobile Webと`/mobile/`は設計対象外とする。
 <<<
@@ -31,7 +31,7 @@ STATEMENT: >>>
 
 [ANCHOR: ATLAS-DIAGRAM-user-1]
 
-[Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/user-1.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=user-1)
+[Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/user-1.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=user-1)
 
 `/console`以下の画面・遷移・初回登録の認可は[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面の遷移設計]が正本となる。Workersが静的ルートを配信し、VM上のBetter Authが認証・owner確認を担当する。通常の執筆用モード選択へ迂回させない。
 
@@ -52,7 +52,7 @@ STATEMENT: >>>
 
 [ANCHOR: ATLAS-DIAGRAM-user-2]
 
-[Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/user-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=user-2)
+[Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/user-2.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=user-2)
 
 - **作品と構成:** 作成、インポート、選択、再開、巻・章・シーン・ノートの作成・移動を許された API 操作へ結び付ける。存在しない文書の直接リンクを空の編集画面で成功扱いしない。
 - **原稿:** DesktopはCodeMirror、iOSはUIKit UITextView/TextKit 2ベースのネイティブ編集面でIME・カーソル・選択・undoを保護する。読書表示や日本語組版の変更は Markdown 原稿への暗黙の編集としない。
@@ -72,25 +72,25 @@ TITLE: Desktop Web とネイティブ iOS の導線
 [TEXT]
 MID: 0a04f958674c67995ef2601f2f7dc094
 STATEMENT: >>>
-| 観点 | Desktop Web (React) | iOS App (SwiftUI) |
+| 観点 | Desktop Web (React) | iOSアプリ (SwiftUI) |
 | --- | --- | --- |
 | 入口 | `/desktop/` | iOSアプリアイコン・許可されたアプリdeep link |
-| 作品・文書 | `/desktop/projects/:projectId` / `.../scenes/:documentId` | ネイティブのLibrary/Outline/Editor経路。/mobile/ URLを使用しない |
-| 作業面 | 可動Workspace、タブ、構成、原稿、知識、レビュー | 本文中心のネイティブ画面、必要時に構成・保存・知識を表示 |
-| 遷移の保護 | ブラウザーdraft journalとguard | 保護されたiOS draft journalとnative guard |
+| 作品・文書 | `/desktop/projects/:projectId` / `.../scenes/:documentId` | ネイティブのライブラリ／構成／編集画面への経路。/mobile/ URLを使用しない |
+| 作業面 | 可動式Workspace、タブ、構成、原稿、知識、レビュー | 本文中心のネイティブ画面、必要時に構成・保存・知識を表示 |
+| 遷移の保護 | ブラウザー内の下書きjournalと遷移guard | 保護されたiOS下書きjournalとネイティブguard |
 | 共通契約 | Core/API・認証認可・Revision/receipt/競合復旧 | 同じCore/API・認証認可・Revision/receipt/競合復旧 |
 
 ~~~mermaid
 flowchart TD
-    I["iOS SwiftUI 起動"] --> AUTH["System OAuth + PKCE"]
-    AUTH --> LIB["Library / 作品"]
-    LIB --> TREE["Outline / 構成"]
-    TREE --> WRITE["Writing / TextKit 2"]
-    WRITE -->|保護済み遷移| REF["Knowledge / Review / History"]
-    WRITE -->|一時参照| SHEET["Native Sheet: 構成・保存状況"]
+    I["iOS SwiftUIの起動"] --> AUTH["システムOAuth + PKCE"]
+    AUTH --> LIB["ライブラリ / 作品"]
+    LIB --> TREE["構成 / 目次"]
+    TREE --> WRITE["執筆 / TextKit 2"]
+    WRITE -->|保護済み遷移| REF["知識 / 提案確認 / 履歴"]
+    WRITE -->|一時参照| SHEET["ネイティブシート: 構成・保存状況"]
     SHEET -->|閉じる、入力状態保持| WRITE
     REF -->|作業文脈を保持| WRITE
-    WRITE -->|ローカル保護 + API receipt| REC["Draft / Saving / Conflict / Unknown"]
+    WRITE -->|ローカル保護 + API receipt| REC["下書き / 保存中 / 競合 / 結果不明"]
     REC --> WRITE
 ~~~
 
@@ -109,9 +109,9 @@ MID: e40a3fb282d48893c0d1da207b74e854
 STATEMENT: >>>
 [ANCHOR: ATLAS-DIAGRAM-user-3]
 
-[Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/user-3.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=user-3)
+[Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/user-3.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=user-3)
 
-「保存中」「この端末に下書きあり」「PostgreSQL へ保存済み」「状態の確認が必要」は相互排他的な一個の変数ではない。保存要求後に加えた入力を、先に返った成功 receipt の内容に含めない。競合、local quota 不足、ネットワーク断、認証失効、unknown response は異なる回復指示を出す。原稿を黙って破棄・強制上書き・自動 conflict merge しない。具体的な UI 状態は [LINK: DOC-DESIGN-INTERACTION-CONTRACT, Interaction contract] を使用する。
+「保存中」「この端末に下書きあり」「PostgreSQL へ保存済み」「状態の確認が必要」は相互排他的な一個の変数ではない。保存要求後に加えた入力を、先に返った成功 receipt の内容に含めない。競合、local quota 不足、ネットワーク断、認証失効、unknown response は異なる回復指示を出す。原稿を黙って破棄・強制上書き・自動 conflict merge しない。具体的な UI 状態は [LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧の詳細設計] を使用する。
 <<<
 
 [[/SECTION]]
@@ -134,7 +134,7 @@ STATEMENT: >>>
 | optional module 不可 | 関連する panel のエラーに限定し、Core 原稿を利用可能に保つ |
 | 競合・回復保護に失敗 | 遷移を禁止し、原稿・journal・作業 context を残す |
 
-**受入証拠:** Desktop WebはWindows Chromiumを正式対象とし、Chromiumと実PostgreSQL、Windows固有の操作は実Windowsで、iOSはSimulatorに加えて物理iPhoneと実PostgreSQLで、各認証方式/IME/保存追加入力/競合/応答喪失/アプリ復帰/作者切替/権限拒否を確認する。Mobile React向けviewport E2Eは受入対象としない。iOSの受入は現在停止中であり、延期は免除ではない。本書は画面操作の正本であり、上記がすべて実装・検証済みであるとの宣言ではない。
+**受入証拠:** Desktop WebはWindows Chromiumを正式対象とし、Chromiumと実PostgreSQL、Windows固有の操作は実Windowsで、iOSはSimulatorに加えて物理iPhoneと実PostgreSQLで、各認証方式/IME/保存追加入力/競合/応答喪失/アプリ復帰/作者切替/権限拒否を確認する。Mobile React向けviewport E2Eは受入対象としない。本書は画面操作の正本であり、実装・検証状態は[LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿]と対象source SHAに紐づくCertificationから判断する。
 <<<
 
 [[/SECTION]]

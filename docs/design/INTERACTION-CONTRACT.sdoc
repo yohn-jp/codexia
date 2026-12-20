@@ -23,7 +23,7 @@ TITLE: 位置付け
 [TEXT]
 MID: aa42b4712198851a19fa44394778b06f
 STATEMENT: >>>
-[LINK: DOC-DESIGN-UX-CONTRACT, UX contract] の状態・遷移を具体化する採用済みの設計契約。画面上の言葉や状態表示を規定するが、保存、認可、提案、正本を決める既存のCore／API／journalの契約が優先される。新たな保存プロトコルやデータ正本を導入しない。
+[LINK: DOC-DESIGN-UX-CONTRACT, UX契約] の状態・遷移を具体化する採用済みの設計契約。画面上の言葉や状態表示を規定するが、保存、認可、提案、正本を定める既存のCore／API／journalの契約が優先される。新たな保存プロトコルやデータ正本を導入しない。
 <<<
 
 [[/SECTION]]
@@ -53,7 +53,7 @@ STATEMENT: >>>
 | DB応答失敗／不明 | 保存結果を要確認 | 確定できた保護範囲。既存operationを照合。同一operationの再試行のみ |
 | API認証失効／権限拒否 | 認証が必要／編集権限なし | 最新の入力を保護したうえで認証を再確認。権限を緩めない |
 
-同じ条件で競合と保存中などが重なるときは、対処が必要な状態を主表示にし、副状態を詳細に残す。ブラウザーの容量不足は日本語で説明し、失敗中はDB書込みを開始せず、既存journalへの再保護を明示操作で試せる。保存応答不明時の再試行は保管された同一operationの照合・再送とし、新規保存の成功を推定しない。現在の `desktopDurabilityFor` / `desktopDurabilityDetail` は4種の表示を返す。変更は既存stateから上の表示を導出する責務に限り、同じ意味の別state machineをUIだけで作らない。
+同じ条件で競合と保存中などが重なるときは、対処が必要な状態を主表示にし、副状態を詳細に残す。ブラウザーの容量不足は日本語で説明し、失敗中はDB書込みを開始せず、既存journalへの再保護を明示操作で試せる。保存応答不明時の再試行は保管された同一operationの照合・再送とし、新規保存の成功を推定しない。表示の種類と導出規則は本書が所有し、実装経路・テスト対応・適合証拠は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] と対象source SHAに紐づくCertificationが所有する。変更は既存stateから上記の表示を導出する責務に限り、同じ意味の別state machineをUIだけで作らない。
 <<<
 
 [[SECTION]]
@@ -70,7 +70,7 @@ STATEMENT: >>>
                      ↘ 失敗／競合 → 保護状態と比較・回復
 ```
 
-通常の自動保存（現在はjournal記録後900msの遅延）と明示保存のauthorityを共有する。遅延変更は別途性能測定に基づく。UIがタイマー経過から保存成功を作らない。通信が切れても、権限と保護条件が確認できる範囲の編集は既存契約に従い、完全offline同期を約束しない。
+通常の自動保存と明示保存は、journalへの記録後に同じ正本を使って処理する。自動保存の遅延を変更する場合は、別途性能を測定する。UIはタイマーの経過だけを根拠に保存成功を表示しない。通信が切れても、権限と保護条件を確認できる範囲の編集は既存契約に従い、完全なオフライン同期を約束しない。
 <<<
 
 [[/SECTION]]
@@ -102,7 +102,7 @@ STATEMENT: >>>
 | 配置変更／保存 | Workspace guardとcatalog | 現配置の変化／明示的なlayout保存 | 元layout保持、原稿保存成功と表示しない |
 | サインアウト・shell変更 | `protectTransition`で現在の作者の下書きを保護 | OAuthサインアウトまたはshell切替 | 保護できない時は遷移拒否。復帰時は同じ作者で照合 |
 
-Desktop WebとiOS Nativeは別public OAuth clientで同じBetter Auth/API認可を利用する。Webでは`protectTransition`でIndexedDB draftを保護し、iOSではSwift coordinatorで保護されたdraft journalを確定してから破壊的遷移する。Webのサインアウトはメモリ内のAPIアクセス・トークンを破棄し、Better Authにブラウザーセッションの終了を要求する。終了を確認できなければ画面に伝える。Cloudflare Accessは静的UIの入口を制御する。APIは作者用クライアント、本人、対象作品への権限を検証する。
+Desktop WebとiOS Nativeは、別々のpublic OAuth clientから同じBetter Auth/API認可を利用する。Webでは`protectTransition`でIndexedDBのdraftを保護し、iOSではSwift coordinatorが保護済みdraft journalを確定してから、元へ戻せない遷移を行う。Webからサインアウトするときはメモリ内のAPI access tokenを破棄し、Better Authにブラウザーセッションの終了を要求する。終了を確認できない場合は画面に伝える。Cloudflare Accessは静的UIへの入口を制御し、APIは作者用クライアント、本人、対象作品への権限を検証する。
 <<<
 
 [[/SECTION]]
@@ -141,18 +141,18 @@ MID: 169f8fe851e27e4afc8ba4f98150198d
 STATEMENT: >>>
 以下は実装後の観測要件であり試験結果ではない。既存のテストを拡張する場合は、対応する受入シナリオを実際に証明する最小限の追加とする。
 
-| 観測対象 | fixture・操作 | 必須の結果 | 既存確認経路 |
-| --- | --- | --- | --- |
-| 起動・再認証 | 直接リンク、SSO失効、既存Draft | 正しいscope、トークン不要、復旧保持 | auth-recovery.acceptance.spec.ts |
-| 構成と原稿 | 複数巻・章、同名シーン、移動・順序変更 | stable ID、実DBのmetadata、衝突時非上書き | persistence-database.acceptance.spec.ts |
-| 保存 | 後続入力、通信断、応答損失、別tab、競合 | UI表示とjournal／receipt一致、入力保持 | core.acceptance.spec.ts / persistence-database.acceptance.spec.ts |
-| 配置 | 3プリセット、カスタム、壊れた保存値、Core-only | 復元可能、原稿非変更、全操作への代替手段 | modular-workspace.acceptance.spec.ts |
-| 根拠 | 確定・古い・曖昧・孤立anchor、同名ノード | 正確な対象、偽の位置確定なし | persistence-database.acceptance.spec.ts |
-| レビュー | 未承認、承認のみ、適用、stale、応答損失、replay | 正本とreceipt一致、許可されない変更なし | native-review.acceptance.spec.ts / review-contributions.acceptance.spec.ts |
-| iOS Native | SwiftUI sheet、TextKit IME、back、背景復帰、長文編集 | editor/draft/selection保持、receipt/guard、物理iPhone受入 | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]（未検証） |
-| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで重心、contrast、focus、overflow確認 | [過去の視覚設計履歴](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc) |
+| 観測対象 | fixture・操作 | 必須の結果 |
+| --- | --- | --- |
+| 起動・再認証 | 直接リンク、SSO失効、既存Draft | 正しいscope、トークン不要、復旧保持 |
+| 構成と原稿 | 複数巻・章、同名シーン、移動・順序変更 | stable ID、実DBのmetadata、衝突時非上書き |
+| 保存 | 後続入力、通信断、応答損失、別tab、競合 | UI表示とjournal／receipt一致、入力保持 |
+| 配置 | 3プリセット、カスタム、壊れた保存値、Core-only | 復元可能、原稿非変更、全操作への代替手段 |
+| 根拠 | 確定・古い・曖昧・孤立anchor、同名ノード | 正確な対象、偽の位置確定なし |
+| レビュー | 未承認、承認のみ、適用、stale、応答損失、replay | 正本とreceipt一致、許可されない変更なし |
+| iOSネイティブ | SwiftUI sheet、TextKit IME、戻る操作、背景からの復帰、長文編集 | editor/draft/selection保持、receipt/guard、実機iPhone受入 |
+| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで視覚的重心、コントラスト、focus、はみ出しを確認 |
 
-全体の受入はUX-CONTRACTのS-A各条件と[Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md)を維持する。ブラウザの実操作、DB状態・receipt、スクリーンショットを別種の証拠として確認する。外部IdP・本番Tunnel、物理端末・実IME等の環境固有要件はシミュレーション結果と区別する。
+この表は独立して検証すべき受入義務を列挙し、テストファイルとの対応は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] が所有する。全体の受入ではUX-CONTRACTのS-A各条件と[検証文書](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md)を維持する。ブラウザーの実操作、DB状態・receipt、スクリーンショットは別種の証拠として確認する。外部IdP・本番Tunnel、物理端末・実IME等の環境固有要件はシミュレーション結果と区別する。
 <<<
 
 [[SECTION]]
@@ -197,7 +197,7 @@ Desktop WebとiOS Nativeの保存詳細は、現在の入力を**この端末**�
 [[SECTION]]
 MID: a6a77c6043f44791af8b00c19a0c1601
 UID: DOC-DESIGN-INTERACTION-CONTRACT-desktop-journal-ownership
-TITLE: Desktop journal ownership and storage persistence
+TITLE: Desktopのjournalの所有権と保存の永続性
 
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1602

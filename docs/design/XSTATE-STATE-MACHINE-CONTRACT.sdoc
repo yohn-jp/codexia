@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 430b0ff5fd3c668fbce8327c5fc26254
 STATEMENT: >>>
-**種別: 採用済みの状態機械設計。** XState v5の適用範囲を定める。状態の意味・許される操作とエラー時の復旧は [LINK: DOC-DESIGN-INTERACTION-CONTRACT, Interaction contract]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console] が先に決める。XStateは複雑な遷移だけを**実行可能な状態機械に写像する**ため採用する。既存React UIの単純なローカル状態を機械的に全面置換しない。
+**種別: 採用済みの状態機械設計。** XState v5の適用範囲を定める。状態の意味・許される操作とエラー時の復旧は [LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧の詳細設計]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態アトラス]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, ルート認可契約]、[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理の受入契約] が先に決める。XStateは複雑な遷移だけを**実行可能な状態機械に写像する**ため採用する。既存React UIの単純なローカル状態を機械的に全面置換しない。
 <<<
 
 [[SECTION]]
@@ -23,14 +23,14 @@ TITLE: 対象と不変条件
 [TEXT]
 MID: 34a553a11d6c70a9c0f1c634ee328414
 STATEMENT: >>>
-| 領域 | 導入順 | machineの責務 | 正本・副作用の責務 |
-| --- | --- | --- | --- |
-| WRT-01/REC-01 原稿保存・復旧 | **最初** | 未送信・ブラウザー保護・DB保存中・応答不明・409競合・復旧・確認済みの直交状態とevent/guardをモデル化 | PostgreSQLのcommit/receipt、IndexedDBのjournal、IMEは既存の専用サービスが担う |
-| REV-01/REV-02 ChangeSet | 保存machineの受入後 | 提案の読み込み・比較・承認・適用・競合・拒否と要求者のイベント | 作者承認/適用の可否はCore/API/DB transactionが決定 |
-| AUTH/CON-10・CON-20 | 保存machineの受入後に適用範囲判断 | ownerの画面認証状態、WebAuthnキャンセル、待機、リンク検証 | Better Auth/OAuth/WebAuthnのプロトコル/署名/権限はライブラリとAPIのまま |
-| CON-30〜34 バックアップ | console workflowの実装時 | draft・probe・activate・job受付・接続断/結果不明・receipt確認・service再接続 | 進行中の保全run・secret・worker・S3・Podman・PGはバックアップ制御プレーンが正本 |
+| 領域 | 状態機械の責務 | 正本・副作用の責務 |
+| --- | --- | --- |
+| WRT-01/REC-01 原稿保存・復旧 | 未送信・ブラウザー保護・DB保存中・応答不明・409競合・復旧・確認済みの直交状態とevent/guardをモデル化 | PostgreSQLのcommit/receipt、IndexedDBのjournal、IMEは既存の専用サービスが担う |
+| REV-01/REV-02 ChangeSet | 提案の読み込み・比較・承認・適用・競合・拒否と要求者のイベント | 作者承認/適用の可否はCore/API/DB transactionが決定 |
+| AUTH/CON-10・CON-20 | ownerの画面認証状態、WebAuthnキャンセル、待機、リンク検証 | Better Auth/OAuth/WebAuthnのプロトコル/署名/権限はライブラリとAPIのまま |
+| CON-30〜34 バックアップ | draft・probe・activate・job受付・接続断/結果不明・receipt確認・service再接続 | 進行中の保全run・secret・worker・S3・Podman・PGはバックアップ制御プレーンが正本 |
 
-**必須不変条件:** `saved`や`backup succeeded`はサーバー側で確認したreceiptを受けた場合だけ成立。画面で`SUBMIT`を送った時点では成立しない。MCP/owner権限はmachine guardの見た目ではなくAPI/Coreで再判定する。初回owner登録・認証失効は既存のidentity正本を更新しない。API再起動・ブラウザリロードは新たな永続正本の生成を意味しない。
+**必須不変条件:** `saved`や`backup succeeded`はサーバー側で確認したreceiptを受けた場合だけ成立。画面で`SUBMIT`を送った時点では成立しない。MCP/owner権限は状態機械のguardの見かけ上の判定ではなくAPI/Coreで再判定する。初回owner登録・認証失効は既存のidentity正本を更新しない。API再起動・ブラウザー再読み込みは新たな永続正本の生成を意味しない。
 <<<
 
 [[/SECTION]]
@@ -43,13 +43,13 @@ TITLE: 状態設計の規則
 [TEXT]
 MID: fa5f1da8527eebf1618b1de5499a4121
 STATEMENT: >>>
-1. 機能の要件ID、画面ID、CTRL ID、API operation ID、machineの`state`/`event`/`guard`を対応付け、**到達不能状態・失敗系・キャンセル**をモデルに含める。単純なbooleanフラグ群の二重正本は作らない。
-2. machine contextは画面の一時情報とID、受信した観測値だけを保持する。原稿本文の確定正本、認証資格、S3 secret、job receiptの唯一正本をmachine contextに作らない。
+1. 機能の要件ID、画面ID、CTRL ID、API operation ID、状態機械の`state`/`event`/`guard`を対応付け、**到達不能状態・失敗系・キャンセル**をモデルに含める。単純なbooleanフラグ群の二重正本は作らない。
+2. 状態機械のcontextは画面の一時情報とID、受信した観測値だけを保持する。原稿本文の確定正本、認証資格、S3 secret、job receiptの唯一正本を状態機械のcontextに作らない。
 3. actorの非同期処理は既存のHTTP/IndexedDBサービスを呼び出すadapterを通す。retryには同じrequest identity/idempotencyを持たせ、`abort`が実DB commitを巻き戻したとみなさない。
 4. `loading`、`ready`、`recoverable-error`、`unauthorized`、`forbidden`、`unknown-result`、`conflict`などの共通表示は要件に従って写像し、異なる原因をひとつの`error`に潰さない。
 5. 独立した複数状態（例: ブラウザーdraft保護とDB receipt）には明示的なparallel stateを使用できるが、状態の組合せが許可されることをcounterexampleで検証する。
 6. effectを実行するactivity/actorは安全なcleanupと再起動条件を持ち、同じイベントを2度配信しても原稿や保全jobが重複作成されない。
-7. diagrams/READMEは要件・machineの対応を説明する派生表示。Mermaid画面図の業務意味は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas] が所有し、machineから図を生成する場合も両者の意味的差分をレビューする。
+7. diagrams/READMEは要件・状態機械の対応を説明する派生表示。Mermaid画面図の業務意味は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態アトラス] が所有し、状態機械から図を生成する場合も両者の意味的差分をレビューする。
 <<<
 
 [[/SECTION]]
@@ -57,7 +57,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 1bc64dc35aa125e295480366d111d287
 UID: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT-machineとapiの具体例
-TITLE: machineとAPIの具体例
+TITLE: 状態機械とAPIの具体例
 
 [TEXT]
 MID: b37d3e166eb5960e7640241c3571eb85
@@ -80,7 +80,7 @@ TITLE: 実装対象の境界
 MID: 97173b802678e26cee07c9db473956b4
 STATEMENT: >>>
 - 既存UI状態管理、React 19、現在のauthoring API/journal実装を確認し、状態機械の実装を**対象機能の既存コンポーネント/フック**へ導入する。新しい巨大なglobal app state storeを作らない。
-- XState `createMachine`、actor等のv5安定APIと、Reactとの連携には保守される公式パッケージを使う。v5の更新・連動制約は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, Dependency policy] に従い、導入版はマニフェストとlockfileで管理する。v6 betaやAPIの無根拠なpinは採用しない。
+- XState `createMachine`、actor等のv5安定APIと、Reactとの連携には保守される公式パッケージを使う。v5の更新・連動制約は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存関係ポリシー] に従い、導入版はマニフェストとlockfileで管理する。v6 betaやAPIの無根拠なpinは採用しない。
 - テストはmachineの全到達state/edgeを機械的に列挙しただけでは不十分。**独立した設計要件から期待状態と拒否・副作用を作る**。サーバーAPI/IndexedDBとブラウザーの実結合をE2Eで検証し、machineの実装を期待値へコピーしない。
 <<<
 
@@ -96,16 +96,16 @@ MID: c6d4fa06935544dfad540830424c972b
 STATEMENT: >>>
 Desktop の保存・復旧 machine は、保存・復旧・競合・遷移保護に関する**判断の唯一の所有者**である。React と [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-desktop-react-web-internal-architecture, Desktop React Web の内部構造] の Authoring Coordinator は、event を送り、machine の state と context を projection として読む。
 
-1. **判断を二重に持たない。** 保存してよいか、再送するか、競合か、遷移を許すかを、React の state・ref・callback が独立に判断しない。React 側で machine の `save`・`recovery`・`dirty`・`generation`・`remoteConflict`・`error` に相当する値を別に保持せず、`getSnapshot().matches` の結果で command を事前に拒否しない。拒否はmachineのguardが行い、呼び出し側は結果の state を読む。editor session が同期的に確定した識別値（generation など）を event として渡すことは、判断の二重実装ではなく観測の受け渡しである。
-2. **自動保存の待機は machine が持つ。** 保護済み・dirty・競合なしの状態で、連続入力をまとめる待機を machine の遅延遷移として持ち、世代が進めば待機は破棄される。手動保存と自動保存は別の event とし、「明示保存が必要な文書」の判断は machine の guard が行う。React の Effect timer で保存を起動しない。
-3. **競合の事実は一つ。** 保存の 409/412、最新 Revision の観測、復旧時の競合は、いずれも同一の context（競合した Revision の識別）へ収束する。
-4. **遷移保護は machine が可否を決める。** `NAVIGATION.REQUESTED` は IME の確定・scratch の保護・journal の書込を行う遷移保護 service を起動し、成功なら `allowed`、失敗なら `blocked` に遷移する。command の結果は machine の最終 state から返す。記録専用で誰も読まない領域を置かない。
-5. **context は判断に使う値と識別に限る。** 原稿本文、確定 Revision の正本、表示文言を持たない。契約上の責務と到達可能な利用経路を持たない event・context・状態領域（記録専用の領域など）は削除する。event の発行数や context の読み取り回数を適合の条件にしない。エラーは種別コードで保持し、表示文言は表示層が種別から作る。
-6. **service は生成時に渡す。** journal・保存プロトコル・typed API を machine の生成時の input または provide で渡し、生成後に差し替えない。render ごとの再代入を行わない。
-7. **開始済みの保存操作は文書の切替で失われない。** machine の現在の文書に属する状態は切替で初期化してよいが、切替前に開始された操作の識別と回復に必要な durable な情報（journal の記録）は、machine の初期化、actor の破棄、認証失効で消失させない。その操作は元の対象に対して元の操作 ID で確定または再照合し、完了を現在の文書の保存成功として表示しない。abort は DB の commit を取り消さない。遷移保護の許可は、要求時点の対象・generation・選択 intent に結び付き、保護 service の開始後の追加編集、IME の未確定、より新しい選択 intent によって失効する。詳細は [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-3-authoring-coordinator, Authoring Coordinator] が所有する。図は概略であり、409/412、結果不明、追加入力、journal 障害、別タブ、author 変更を省略する根拠にしない。
-8. **既存の安全規則は維持する。** 保護前の保存拒否、世代変更時の旧 actor の中断、同じ操作 ID での再送、receipt の確認前に確定と表示しないこと、abort が DB commit を取り消さないこと、同じ event の二重配信で原稿・jobが重複しないこと。
+1. **判断を二重に持たない。** 保存してよいか、再送するか、競合か、遷移を許すかを、Reactのstate・ref・callbackが独立に判断しない。React側で状態機械の`save`・`recovery`・`dirty`・`generation`・`remoteConflict`・`error`に相当する値を別に保持せず、`getSnapshot().matches`の結果でcommandを事前に拒否しない。拒否は状態機械のguardが行い、呼び出し側は結果のstateを読む。editor sessionが同期的に確定した識別値（generationなど）をeventとして渡すことは、判断の二重実装ではなく観測の受け渡しである。
+2. **自動保存の待機は状態機械が持つ。** 保護済み・dirty・競合なしの状態で、連続入力をまとめる待機を遅延遷移として持ち、世代が進めば待機は破棄される。手動保存と自動保存は別のeventとし、「明示保存が必要な文書」の判断は状態機械のguardが行う。ReactのEffect timerで保存を起動しない。
+3. **競合の事実は一つ。** 保存の409/412、最新Revisionの観測、復旧時の競合は、いずれも同一のcontext（競合したRevisionの識別）へ収束する。
+4. **遷移保護の可否は状態機械が決める。** `NAVIGATION.REQUESTED`はIMEの確定・scratchの保護・journalの書込を行う遷移保護serviceを起動し、成功なら`allowed`、失敗なら`blocked`に遷移する。commandの結果は状態機械の最終stateから返す。記録専用で誰も読まない領域を置かない。
+5. **contextは判断に使う値と識別に限る。** 原稿本文、確定Revisionの正本、表示文言を持たない。契約上の責務と到達可能な利用経路を持たないevent・context・状態領域（記録専用の領域など）は削除する。eventの発行数やcontextの読み取り回数を適合の条件にしない。エラーは種別コードで保持し、表示文言は表示層が種別から作る。
+6. **serviceは生成時に渡す。** journal・保存プロトコル・typed APIを状態機械の生成時のinputまたはprovideで渡し、生成後に差し替えない。renderごとの再代入を行わない。
+7. **開始済みの保存操作は文書の切替で失われない。** 状態機械の現在の文書に属する状態は切替で初期化してよいが、切替前に開始された操作の識別と回復に必要なdurableな情報（journalの記録）は、状態機械の初期化、actorの破棄、認証失効で消失させない。その操作は元の対象に対して元の操作IDで確定または再照合し、完了を現在の文書の保存成功として表示しない。abortはDBのcommitを取り消さない。遷移保護の許可は、要求時点の対象・generation・選択intentに結び付き、保護serviceの開始後の追加編集、IMEの未確定、より新しい選択intentによって失効する。詳細は [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-3-authoring-coordinator, 執筆コーディネーター] が所有する。図は概略であり、409/412、結果不明、追加入力、journal障害、別タブ、author変更を省略する根拠にしない。
+8. **既存の安全規則は維持する。** 保護前の保存拒否、世代変更時の旧actorの中断、同じ操作IDでの再送、receiptの確認前に確定と表示しないこと、abortがDB commitを取り消さないこと、同じeventの二重配信で原稿・jobが重複しないこと。
 
-**XState を適用する境界。** 状態の組合せ、中止、再試行、結果不明、競合が契約に含まれる遷移だけを machine にする（本書の対象表）。入力欄、絞り込み、開閉、dialog、tab、layout、単純な読み込み状態は React の局所 state とし、機械的に置換しない。同期 editor 参照（IME・Undo・選択の即時の正しさ）、IndexedDB の回復データ、React の表示 projection は、machine の context と重複した状態ではなく、別の責務である。
+**XStateを適用する境界。** 状態の組合せ、中止、再試行、結果不明、競合が契約に含まれる遷移だけを状態機械にする（本書の対象表）。入力欄、絞り込み、開閉、dialog、tab、layout、単純な読み込み状態はReactの局所stateとし、機械的に置換しない。同期editor参照（IME・Undo・選択の即時の正しさ）、IndexedDBの回復データ、Reactの表示projectionは、状態機械のcontextと重複した状態ではなく、別の責務である。
 
 ```mermaid
 sequenceDiagram
@@ -154,43 +154,40 @@ STATEMENT: >>>
 | --- | --- |
 | XST-001 | 保存・復旧について要件/画面ID/全イベント、不正遷移と失敗/中止のテストを写像 |
 | XST-002 | 409/412、応答消失、連続編集、2tab、別document/author、再起動、IME、IndexedDB quota不足で未確定原稿を失わない |
-| XST-003 | receiptが無い状態をDB確定表示にしない。各保存操作のidempotencyとrecoveryを実PostgreSQL/Chromiumで検証（旧Mobile・公開面の例外は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution]） |
+| XST-003 | receiptが無い状態をDB確定表示にしない。各保存操作のidempotencyとrecoveryを実PostgreSQL/Chromiumで検証（旧Mobile・公開面の例外は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計]） |
 | XST-004 | 状態機械の拒否だけに依存する認可を作らず、既存APIのprincipal/owner/BOLA拒否を維持 |
 | XST-005 | ChangeSet/auth/backupへの展開はそれぞれの状態正本と比較し、重複stateや不要なglobal actorを追加しない |
 | XST-006 | 決定したXState version、API、採用範囲、追加したCI source/test identityをexact-sourceで検証 |
 | XST-007 | 保存・復旧・競合・遷移の可否をReact側のstate・ref・callbackで独立に判断しない。各event・context・状態領域が契約上の責務と到達可能な利用経路を持ち、記録専用の状態を残さない。自動保存の待機と遷移保護の可否をmachineが所有する。独立した意味的テストで状態遷移を証明する |
 | XST-008 | machineの単体テストは独立した契約から作り、旧文書・旧世代の遅延結果、同一event二重配信、auth失効、author変更、競合のsource一貫性、保存開始後の文書切替と旧receiptの到着、遷移保護中の追加入力を含む。既存の保護前拒否、世代中断、同一操作ID再送、receipt前に確定表示しない規則を維持する |
 
-DesktopのWRT-01/REC-01保存・復旧は [`persistence-save-machine.ts`](https://github.com/yohn-jp/codexia/blob/main/app/src/application/persistence-save-machine.ts) と [`PersistenceWorkspace.tsx`](https://github.com/yohn-jp/codexia/blob/main/app/src/persistence/PersistenceWorkspace.tsx) が担当する。machineの宣言（setup・全領域の遷移表）と公開APIは前者に置き、guard・action・actorの本体と型は同名の内部ディレクトリ `persistence-save-machine/` に置く。内部ディレクトリはmachineの外から参照せず、独立したcontext・timer・actor・判断所有者を持たない。
+保存・復旧の採用済み状態遷移、正本、失敗時の回復義務は本書と [LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧の詳細設計] が所有する。実装経路、テスト対象、対応状態および証拠は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] と対象source SHAに紐づくCertificationを参照する。宣言の所在や内部構成をこの文書に複製しない。
 <<<
 
 [[SECTION]]
 MID: 4d737edb7bf0c2baf2d4ef223ea9f212
 UID: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT-desktop-の保存と復旧のイベント対応
-TITLE: Desktop の保存と復旧のイベント対応
+TITLE: Desktopの保存と復旧のイベント契約
 
 [TEXT]
 MID: fb77a7fb15fa35821d25bddc53e7462f
 STATEMENT: >>>
-この表は REQ-UI-006 と XST-001 の実装対応を示す。
+この表は REQ-UI-006 と XST-001 の採用済みイベント契約と期待される観測結果を示す。
 操作の意味は画面台帳、ワイヤー契約は TypeSpec が定める。
 保存処理は `persistence_document_patch`、最新 Revision の取得は `persistence_document_get` を使う。
-[LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面台帳] / [TypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-persistence.tsp)
+[LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ] / [TypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-persistence.tsp)
 
-| 画面と操作 | machine の公開イベント | ガードと遷移 | 検証する観測結果 |
+| 画面と操作 | 状態機械の公開イベント | ガードと遷移 | 検証する観測結果 |
 | --- | --- | --- | --- |
 | WRT-01、REC-01 の表示と復旧 | `RECOVERY.READY` | 選択した作品と文書を設定する。journal の保護済み世代、競合、再送対象を読み込み、保護待ち、競合、または保存中に進む。 | 選択を切り替えた後も旧文書の遅延結果が新文書の競合を消さず、選択先の未確認操作は元の ID で再送する。 |
 | WRT-01 の編集、REC-01.A の再保護 | `DRAFT.CHANGED` | 作品と文書が一致する編集を保護に回す。保護中に同じ文書を編集した場合は旧世代の actor を中断する。 | 旧世代の保護完了で新世代を保護済みにせず、現在の世代の保護が終わるまで送信しない。 |
-| WRT-01.B、REC-01.A の保護結果 | `PROTECTION.RETRY`、`SESSION.REPLACED` | 保護結果（保護済み、失敗、quota 超過、別タブ）は journal の保護 service の結果として machine が反映し、画面アダプターは書込結果を event として送らない。再保護の要求と、editor session が本文を置き換えた観測（旧原稿の取り込み、Revision の復元、競合の解決）だけを event で受ける。 | 旧原稿の取り込みは保護済み世代を保存できる。quota エラーや別タブの更新時には、未保護の世代をサーバーに送信しない。 |
-| WRT-01.A の保存 | `SAVE.MANUAL`（自動保存は保護済み・dirty・競合なしでの待機満了による machine の遅延遷移） | 文書、保護済み世代、未確定変更の存在を確認する。競合がなければ操作 ID を使い `persistence_document_patch` を実行する。明示保存が必要な下書きは自動保存の対象にせず、手動保存だけが書き込む。 | 保護前には PATCH が発生しない。対象操作と一致する receipt を確認するまで DB 確定表示に進まない。 |
+| WRT-01.B、REC-01.A の保護結果 | `PROTECTION.RETRY`、`SESSION.REPLACED` | 保護結果（保護済み、失敗、quota超過、別タブ）はjournalの保護serviceの結果として状態機械が反映し、画面アダプターは書込結果をeventとして送らない。再保護の要求と、editor sessionが本文を置き換えた観測（旧原稿の取り込み、Revisionの復元、競合の解決）だけをeventで受ける。 | 旧原稿の取り込みは保護済み世代を保存できる。quotaエラーや別タブの更新時には、未保護の世代をサーバーに送信しない。 |
+| WRT-01.A の保存 | `SAVE.MANUAL`（自動保存は保護済み・dirty・競合なしでの待機満了による状態機械の遅延遷移） | 文書、保護済み世代、未確定変更の存在を確認する。競合がなければ操作IDを使い`persistence_document_patch`を実行する。明示保存が必要な下書きは自動保存の対象にせず、手動保存だけが書き込む。 | 保護前にはPATCHが発生しない。対象操作と一致するreceiptを確認するまでDB確定表示に進まない。 |
 | REC-01.B の再照合 | `SAVE.RETRY` | `unknown` で保留中の操作 ID を使い、同じ `persistence_document_patch` を再送する。 | 応答を失った操作の再送 ID が変わらず、receipt の確認でだけ確定する。再読み込みの前後で同じ操作を使用する。 |
-| REC-01.C の競合検出と比較 | `SAVE.CONFLICT.OBSERVED`、`REMOTE.HEAD.OBSERVED`、`SAVE.CONFLICT.RESOLVED` | 最新 Revision の取得で競合を観測する。未確定変更がある文書で head が動いた観測は、自分の保存操作が未照合でなければ競合として一つの context に集約する。比較後の解決は保存待ちに戻し、別の明示保存操作を待つ。PATCH の 409/412 も競合へ進む。 | 競合中と照合失敗時に下書きを保持する。比較後に独立した保存操作でだけ書き込む。 |
-| WRT-01.B、OUT-01.B の画面遷移 | `NAVIGATION.REQUESTED`、`NAVIGATION.CONSUME` | 遷移保護 service（scratch の保護、journal の書込）の結果から、machine の最終 state が許可またはブロックを決める。許可は要求時点の文書・generation・選択 intent に結び付き、追加編集、IME の未確定、より新しい要求で失効する。IME を確定できない場合と、保護に失敗した場合は遷移をブロックする。許可を実際に使う直前（対象文書の再読込みの後など、await を挟んだ後）に、editor を観測し直して `NAVIGATION.CONSUME` を送り、許可が有効なときだけ使う。失効していれば再度保護するか拒否する。 | IME 処理や保護を中断しても旧文書の原稿を保持し、新文書に書き込まない。 |
+| REC-01.C の競合検出と比較 | `SAVE.CONFLICT.OBSERVED`、`REMOTE.HEAD.OBSERVED`、`SAVE.CONFLICT.RESOLVED` | 最新Revisionの取得で競合を観測する。未確定変更がある文書でheadが動いた観測は、自分の保存操作が未照合でなければ競合として一つのcontextに集約する。比較後の解決は保存待ちに戻し、別の明示保存操作を待つ。PATCHの409/412も競合へ進む。 | 競合中と照合失敗時に下書きを保持する。比較後に独立した保存操作でだけ書き込む。 |
+| WRT-01.B、OUT-01.B の画面遷移 | `NAVIGATION.REQUESTED`、`NAVIGATION.CONSUME` | 遷移保護service（scratchの保護、journalの書込）の結果から、状態機械の最終stateが許可またはブロックを決める。許可は要求時点の文書・generation・選択intentに結び付き、追加編集、IMEの未確定、より新しい要求で失効する。IMEを確定できない場合と、保護に失敗した場合は遷移をブロックする。許可を実際に使う直前（対象文書の再読込みの後など、awaitを挟んだ後）にeditorを観測し直して`NAVIGATION.CONSUME`を送り、許可が有効なときだけ使う。失効していれば再度保護するか拒否する。 | IME処理や保護を中断しても旧文書の原稿を保持し、新文書に書き込まない。 |
 
-machine 単体テストは保護前の保存拒否、世代変更時の actor 中断、412 の競合、保留操作の再送、遷移拒否を検証する。
-Chromium と PostgreSQL の受入テストは、別タブからの更新、作者別の journal、再読み込み後の receipt 照合、IME 中の画面遷移、IndexedDB quota を実際の操作から検証する。
-イベントとテストの対応は以下のテストソースをたどり、実行証跡は対象リビジョンの Certification で確認する。
-[machine 単体テスト](https://github.com/yohn-jp/codexia/blob/main/app/src/application/persistence-save-machine.test.ts) / [Core 受入](https://github.com/yohn-jp/codexia/blob/main/tests/e2e/core.acceptance.spec.ts) / [Desktop UI 受入](https://github.com/yohn-jp/codexia/blob/main/tests/e2e/ui-v1.acceptance.spec.ts) / [PostgreSQL 受入](https://github.com/yohn-jp/codexia/blob/main/tests/e2e/persistence-database.acceptance.spec.ts)
+独立した設計要件に基づくmachine単体テストで、保護前の保存拒否、世代変更時のactor中断、412の競合、保留操作の再送、遷移拒否を検証する。ChromiumとPostgreSQLの受入テストでは、別タブからの更新、作者別のjournal、再読み込み後のreceipt照合、IME中の画面遷移、IndexedDB quotaを実際の操作から検証する。要求・義務からテストへの追跡は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] が所有し、各テストの実行結果は対象source SHAに紐づくCertificationで確認する。テストのパス・行・表示名を複製しない。
 <<<
 
 [[/SECTION]]
@@ -205,11 +202,11 @@ MID: 2c44b675ab6a9bd41714949639073f5d
 STATEMENT: >>>
 | 画面・操作 | Desktopでの適用範囲 | 判定と再照合の正本 |
 | --- | --- | --- |
-| REV-01.A、REV-02.A | [Native ChangeSet review](https://github.com/yohn-jp/codexia/blob/main/app/src/persistence/native-review-machine.ts) の取得・選択、承認・却下と別操作での適用、競合・応答不明 | review feed、ChangeSet APIのversion・statusと適用receipt |
-| CON-10.A | [Passkey再認証](https://github.com/yohn-jp/codexia/blob/main/app/src/settings/owner-passkey-reauth-machine.ts) とWebAuthnの中断、結果の再取得 | Better Authのセッション・Passkey API |
-| CON-20・CON-21.A | Desktop連携先画面の [OAuth同意撤回](https://github.com/yohn-jp/codexia/blob/main/app/src/settings/owner-grant-revocation-machine.ts)、本人確認、撤回結果の再照合 | owner-security identity・revoke-consent APIの対象grant・revision・receipt |
+| REV-01.A、REV-02.A | ChangeSetの取得・選択、承認・却下と別操作での適用、競合・応答不明 | review feed、ChangeSet APIのversion・statusと適用receipt |
+| CON-10.A | Passkey再認証とWebAuthnの中断、結果の再取得 | Better Authのセッション・Passkey API |
+| CON-20・CON-21.A | Desktop連携先画面でのOAuth同意撤回、本人確認、撤回結果の再照合 | owner-security identity・revoke-consent APIの対象grant・revision・receipt |
 
-機械の単体テストと、既存の `native-review`・`oauth-web` Chromiumタスクで状態と副作用を検証する。画面を経由しないChangeSetの認可拒否は、Better AuthのAPI統合テストで確認する。
+状態遷移と副作用の独立した検証義務は各XST受入条件に従う。要求・義務とテストの対応、実行結果は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] と対象source SHAに紐づくCertificationが所有する。画面を経由しないChangeSetの認可拒否は、Better AuthのAPI統合テストで確認する。
 
 Module proposalの承認・適用とローカルの非表示、OIDCプロバイダーの設定・リンク管理、バックアップ操作はこの適用範囲の外にある。ネイティブSwiftUIクライアントにはReact/XState runtimeを導入しない。
 <<<
