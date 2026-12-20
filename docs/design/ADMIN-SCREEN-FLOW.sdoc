@@ -25,7 +25,7 @@ VM、リリース、Cloudflare の運用は独立した運用プレーンが担�
 
 バックアップ先の指定、接続検証、実行履歴の参照には `/console/backups` を使う。
 実 S3 保管と独立復旧の受入は運用環境ごとに確認する。
-特権 VM 操作と本番復元は運用プレーンが担う。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract]
+特権 VM 操作と本番復元は運用プレーンが担う。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップコンソール契約]
 
 作者向けWeb製品はDesktop Webである。
 iOSネイティブはSwiftUIで独立して設計し、実機で受け入れる。[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]
