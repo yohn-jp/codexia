@@ -349,9 +349,11 @@ async function main() {
     await waitForDatabase(connectionString);
     process.env.CODEXIA_AUTH_TEST_DISPOSABLE = '1';
     // Windows has no native pgschema; the schema step runs the pinned Linux binary in this engine, inside the database container's network.
-    process.env.CODEXIA_PGSCHEMA_ENGINE = engine;
-    process.env.CODEXIA_PGSCHEMA_IMAGE = postgresImage;
-    process.env.CODEXIA_PGSCHEMA_DATABASE_CONTAINER = container;
+    if (process.platform === 'win32') {
+      process.env.CODEXIA_PGSCHEMA_ENGINE = engine;
+      process.env.CODEXIA_PGSCHEMA_IMAGE = postgresImage;
+      process.env.CODEXIA_PGSCHEMA_DATABASE_CONTAINER = container;
+    }
     const { tsImport } = await import('tsx/esm/api');
     const { startAuthorBrowserFixture, signInAuthorBrowser } = await tsImport('../../../tests/e2e/author-oauth-server.ts', import.meta.url);
     fixture = await startAuthorBrowserFixture({ databaseUrl: connectionString, profile: options.profile, apiPort: options.port });
