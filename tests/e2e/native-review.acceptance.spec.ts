@@ -596,19 +596,22 @@ test('project switch fences a late unified-feed response and withdrawn author sc
     await gate;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(oldFeed) }).catch(() => undefined);
   });
-  await openReview(page);
-  await expect.poll(() => held).toBe(true);
-  await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
-  await expect(manuscriptEditor(page)).toBeVisible();
-  const targetTitle = `切替先 ${crypto.randomUUID()}`;
-  await (await openProjectCreator(page)).fill(targetTitle);
-  await page
-    .locator('[data-workspace-panel="outline"]')
-    .locator('.pg-library-create')
-    .getByRole('button', { name: '作成', exact: true })
-    .click();
-  await expect(page.locator('body')).toContainText(targetTitle);
-  release();
+  try {
+    await openReview(page);
+    await expect.poll(() => held, { message: 'Old project review feed reaches its held route' }).toBe(true);
+    await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
+    await expect(manuscriptEditor(page)).toBeVisible();
+    const targetTitle = `切替先 ${crypto.randomUUID()}`;
+    await (await openProjectCreator(page)).fill(targetTitle);
+    await page
+      .locator('[data-workspace-panel="outline"]')
+      .locator('.pg-library-create')
+      .getByRole('button', { name: '作成', exact: true })
+      .click();
+    await expect(page.locator('body')).toContainText(targetTitle);
+  } finally {
+    release();
+  }
   const reviewTab = page.getByRole('tab', { name: '提案レビュー' });
   if (await reviewTab.isVisible()) await reviewTab.click();
   await expect(page.getByRole('heading', { name: '変更提案' })).toBeVisible();
@@ -694,70 +697,67 @@ test('a work record requested after applying a ChangeSet is not adopted once the
   const recordPath = `/api/v1/persistence/projects/${project.id}`;
   const recordUrl = (url: URL) => url.pathname === recordPath;
   let release!: () => void;
-  let held!: () => void;
-  let markAnswered!: () => void;
   let heldRequest: Request | undefined;
+  let answered = false;
   const gate = new Promise<void>(resolve => {
     release = resolve;
   });
-  const reached = new Promise<void>(resolve => {
-    held = resolve;
-  });
-  const answerReceived = new Promise<void>(resolve => {
-    markAnswered = resolve;
-  });
-  let armed = true;
   const holdRecord = async (route: Route) => {
-    if (!armed || route.request().method() !== 'GET') return route.continue();
-    armed = false;
+    if (heldRequest || route.request().method() !== 'GET') return route.continue();
     heldRequest = route.request();
-    held();
     await gate;
     await route
       .fulfill({ status: 200, contentType: 'application/json', body: staleBody })
       .catch(() => undefined)
-      .finally(markAnswered);
+      .finally(() => {
+        answered = true;
+      });
   };
   await page.route(recordUrl, holdRecord);
-  await page.getByRole('button', { name: '承認済み提案を適用' }).click();
-  await expect(page.getByRole('region', { name: '適用receipt' })).toBeVisible();
-  await reached;
+  try {
+    await page.getByRole('button', { name: '承認済み提案を適用' }).click();
+    await expect(page.getByRole('region', { name: '適用receipt' })).toBeVisible();
+    await expect.poll(() => Boolean(heldRequest), { message: 'Applied work record reaches its held route' }).toBe(true);
 
-  // The session is lost and the same author resumes before the held answer arrives.
-  const expire = (route: Route) =>
-    route.fulfill({
-      status: 401,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'Authentication required', code: 'UNAUTHORIZED' }),
+    // The session is lost and the same author resumes before the held answer arrives.
+    const expire = (route: Route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Authentication required', code: 'UNAUTHORIZED' }),
+      });
+    const sessionUrl = (url: URL) => url.pathname === '/api/session';
+    await test.step('E2E phase: observe expired session and resume', async () => {
+      await page.route(sessionUrl, expire);
+      // Use the existing browser resume path rather than depending on incidental panel requests.
+      await Promise.all([
+        page.waitForResponse(response => sessionUrl(new URL(response.url())) && response.status() === 401, { timeout: 8_000 }),
+        page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))),
+      ]);
+      await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
+      await page.unroute(sessionUrl, expire);
+      await page.getByRole('button', { name: '再試行', exact: true }).click({ timeout: 15_000 });
+      await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
     });
-  const sessionUrl = (url: URL) => url.pathname === '/api/session';
-  await test.step('E2E phase: observe expired session and resume', async () => {
-    await page.route(sessionUrl, expire);
-    const rejected = page.waitForResponse(response => sessionUrl(new URL(response.url())) && response.status() === 401);
-    // Use the existing browser resume path rather than depending on incidental panel requests.
-    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-    await rejected;
-    await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
-    await page.unroute(sessionUrl, expire);
-    await page.getByRole('button', { name: '再試行', exact: true }).click({ timeout: 15_000 });
-    await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
-  });
 
-  await test.step('E2E phase: synchronize late record outcome', async () => {
-    const request = heldRequest;
-    if (!request) throw new Error('The held work record request was not captured');
+    await test.step('E2E phase: synchronize late record outcome', async () => {
+      const request = heldRequest;
+      if (!request) throw new Error('The held work record request was not captured');
+      release();
+      await expect.poll(() => answered, { message: 'Late work record route settles after release' }).toBe(true);
+      // Query the original request; a failure may already have occurred during session invalidation.
+      const response = await request.response();
+      if (response) {
+        await response.finished();
+        expect(response.status()).toBe(200);
+      } else {
+        expect(request.failure()).not.toBeNull();
+      }
+      test.info().annotations.push({ type: 'late-record-outcome', description: response ? 'response-delivered' : 'request-abandoned' });
+    });
+  } finally {
     release();
-    await answerReceived;
-    // Query the original request; a failure may already have occurred during session invalidation.
-    const response = await request.response();
-    if (response) {
-      await response.finished();
-      expect(response.status()).toBe(200);
-    } else {
-      expect(request.failure()).not.toBeNull();
-    }
-    test.info().annotations.push({ type: 'late-record-outcome', description: response ? 'response-delivered' : 'request-abandoned' });
-  });
-  await page.unroute(recordUrl, holdRecord);
+    await page.unroute(recordUrl, holdRecord);
+  }
   await expect(page.getByText('STALE-WORK-TITLE')).toHaveCount(0);
 });

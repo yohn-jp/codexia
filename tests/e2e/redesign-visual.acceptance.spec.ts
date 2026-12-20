@@ -12,7 +12,7 @@ async function selectTheme(page: Page, mode: 'light' | 'dark' | 'paper'): Promis
 }
 
 test('renders and exercises the full Quiet Page authoring surfaces', async ({ page, authorizeAuthor }, testInfo) => {
-  test.setTimeout(180_000);
+  test.setTimeout(42_000);
   const captureDirectory = process.env.CODEXIA_UI_REVIEW_CAPTURE_DIR ?? testInfo.outputPath('ui-review');
   await mkdir(captureDirectory, { recursive: true });
   await page.addInitScript(() => {

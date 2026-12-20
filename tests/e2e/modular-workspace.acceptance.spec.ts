@@ -157,25 +157,30 @@ test('[TEST-UI-003-001] desktop tab guard denial retains selection and a delayed
 });
 
 test('a newer browser history selection supersedes a pending guarded popstate', async ({ page, authorizeAuthor }) => {
+  type JournalGateWindow = Window & {
+    __holdNextPersistenceJournalCompletion?: () => void;
+    __hasHeldPersistenceJournalCompletion?: () => boolean;
+    __releasePersistenceJournalCompletion?: () => void;
+  };
   await page.addInitScript(() => {
     const descriptor = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, 'oncomplete');
     if (!descriptor?.get || !descriptor.set) throw new Error('IndexedDB transaction completion hooks are unavailable.');
     let holdNext = false;
-    let heldResolve: (() => void) | undefined;
-    const hooks = window as Window & {
-      __holdNextPersistenceJournalCompletion?: () => void;
-      __waitForHeldPersistenceJournalCompletion?: () => Promise<void>;
-      __releasePersistenceJournalCompletion?: () => void;
-    };
-    const held = new Promise<void>(resolve => {
-      heldResolve = resolve;
-    });
+    let releaseRequested = false;
     let release: (() => void) | undefined;
+    const hooks = window as JournalGateWindow;
     hooks.__holdNextPersistenceJournalCompletion = () => {
       holdNext = true;
+      releaseRequested = false;
     };
-    hooks.__waitForHeldPersistenceJournalCompletion = () => held;
-    hooks.__releasePersistenceJournalCompletion = () => release?.();
+    hooks.__hasHeldPersistenceJournalCompletion = () => release !== undefined;
+    hooks.__releasePersistenceJournalCompletion = () => {
+      holdNext = false;
+      releaseRequested = true;
+      const resume = release;
+      release = undefined;
+      resume?.();
+    };
     Object.defineProperty(IDBTransaction.prototype, 'oncomplete', {
       configurable: true,
       enumerable: descriptor.enumerable,
@@ -186,8 +191,8 @@ test('a newer browser history selection supersedes a pending guarded popstate', 
         if (holdNext && this.mode === 'readwrite' && Array.from(this.objectStoreNames).includes('persistenceDrafts')) {
           holdNext = false;
           descriptor.set!.call(this, function (this: IDBTransaction, event: Event) {
-            heldResolve?.();
-            release = () => handler?.call(this, event);
+            if (releaseRequested) handler?.call(this, event);
+            else release = () => handler?.call(this, event);
           });
         } else descriptor.set!.call(this, handler);
       },
@@ -202,32 +207,41 @@ test('a newer browser history selection supersedes a pending guarded popstate', 
   await secondSceneButton.click();
   await expect(secondSceneButton).toHaveAttribute('aria-current', 'page');
   const secondDraft = 'The forward history entry must remain the active manuscript.';
-  await page.route(
-    `**/api/v1/persistence/projects/${fixture.project.id}/documents/${second.document.id}`,
-    () => new Promise(() => undefined),
-  );
-  await replaceManuscript(page, secondDraft);
-  await expectDraft(page, second.document.id, secondDraft);
-  await page.evaluate(() =>
-    (window as Window & { __holdNextPersistenceJournalCompletion?: () => void }).__holdNextPersistenceJournalCompletion?.(),
-  );
-
-  await page.evaluate(() => history.back());
-  await expect(page).toHaveURL(new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${fixture.scene.document.id}$`));
-  await page.evaluate(async () => {
-    const hooks = window as Window & { __waitForHeldPersistenceJournalCompletion?: () => Promise<void> };
-    await hooks.__waitForHeldPersistenceJournalCompletion?.();
+  const documentRoute = `**/api/v1/persistence/projects/${fixture.project.id}/documents/${second.document.id}`;
+  let releasePendingRequest!: () => void;
+  const pendingRequest = new Promise<void>(resolve => {
+    releasePendingRequest = resolve;
   });
-  await page.evaluate(() => history.forward());
-  await expect(page).toHaveURL(secondRoute);
-  await page.evaluate(() =>
-    (window as Window & { __releasePersistenceJournalCompletion?: () => void }).__releasePersistenceJournalCompletion?.(),
-  );
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.route(documentRoute, async route => {
+    await pendingRequest;
+    // An abandoned browser request may already have been canceled.
+    await route.abort().catch(() => undefined);
+  });
+  const releaseJournal = () => page.evaluate(() => (window as JournalGateWindow).__releasePersistenceJournalCompletion?.());
+  try {
+    await replaceManuscript(page, secondDraft);
+    await expectDraft(page, second.document.id, secondDraft);
+    await page.evaluate(() => (window as JournalGateWindow).__holdNextPersistenceJournalCompletion?.());
 
-  await expect(page).toHaveURL(secondRoute);
-  await expect(secondSceneButton).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: second.document.title, exact: true })).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(new RegExp(`/desktop/projects/${fixture.project.id}/scenes/${fixture.scene.document.id}$`));
+    await expect.poll(() => page.evaluate(() => (window as JournalGateWindow).__hasHeldPersistenceJournalCompletion?.())).toBe(true);
+    await page.evaluate(() => history.forward());
+    await expect(page).toHaveURL(secondRoute);
+    await releaseJournal();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+    await expect(page).toHaveURL(secondRoute);
+    await expect(secondSceneButton).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { name: second.document.title, exact: true })).toBeVisible();
+  } finally {
+    releasePendingRequest();
+    try {
+      if (!page.isClosed()) await releaseJournal();
+    } finally {
+      await page.unroute(documentRoute);
+    }
+  }
 });
 
 test('a denied browser Back preserves the original history entry for retry', async ({ page, authorizeAuthor }) => {
@@ -1141,31 +1155,31 @@ test('PostgreSQL API restart preserves canonical content and replays the exact b
   authorizeAuthor,
   authorServer,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(30_000);
   const fixture = await openFixtureScene(page, authorizeAuthor);
   const authorText = 'Exact browser recovery draft survives an API restart.';
   const documentUrl = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.document.id}`;
   let releaseSave!: () => void;
-  let signalSave!: () => void;
   const saveGate = new Promise<void>(resolve => {
     releaseSave = resolve;
   });
-  const saveStarted = new Promise<void>(resolve => {
-    signalSave = resolve;
-  });
   await page.route(`**${documentUrl}`, async route => {
     if (route.request().method() !== 'PATCH') return route.continue();
-    signalSave();
     await saveGate;
     await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic interrupted save' }) });
   });
 
-  await replaceManuscript(page, authorText);
-  await expectDraft(page, fixture.scene.document.id, authorText);
-  await saveStarted;
-  await authorServer.restartApi();
-  expect((await fetch(`${fixture.author.origin}/api/health`)).ok).toBe(true);
-  releaseSave();
+  try {
+    await Promise.all([
+      page.waitForRequest(request => request.method() === 'PATCH' && new URL(request.url()).pathname === documentUrl),
+      replaceManuscript(page, authorText),
+    ]);
+    await expectDraft(page, fixture.scene.document.id, authorText);
+    await authorServer.restartApi();
+    expect((await fetch(`${fixture.author.origin}/api/health`)).ok).toBe(true);
+  } finally {
+    releaseSave();
+  }
   await expectServerSaveFailure(page);
   expect((await readPersistedDocument(fixture.author, fixture.project.id, fixture.scene.document.id)).markdown).toBe(INITIAL_SCENE_ONE);
 
