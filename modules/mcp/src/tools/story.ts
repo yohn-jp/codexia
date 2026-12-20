@@ -50,7 +50,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
   const available = async (client: McpActionClient, actionId: string, toolName: string) => {
     const actions = await client.listActions();
     if (actions.some(action => action.id === actionId)) return undefined;
-    return unavailableModuleAction(client, 'story', toolName);
+    return unavailableModuleAction(actions, 'story', toolName);
   };
 
   server.registerTool(
@@ -245,8 +245,9 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     },
     guarded(async ({ project_id }) => {
       const client = scopedClient(baseClient, project_id);
-      if (!(await client.listActions()).some(action => action.id === 'story.cooccurrence')) {
-        return unavailableModuleAction(client, 'story', 'compute_cooccurrence');
+      const actions = await client.listActions();
+      if (!actions.some(action => action.id === 'story.cooccurrence')) {
+        return unavailableModuleAction(actions, 'story', 'compute_cooccurrence');
       }
       return invoke(client, 'story.cooccurrence', {});
     }),

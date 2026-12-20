@@ -27,9 +27,11 @@ function setup(actions: ActionDescriptor[], respond: (id: string, input: unknown
   } as unknown as McpServer;
   const calls: Array<{ id: string; input: unknown }> = [];
   const signals: Array<AbortSignal | undefined> = [];
+  let catalogReads = 0;
   const client: McpActionClient = {
     projectId: 'project-one',
     async listActions() {
+      catalogReads += 1;
       return actions;
     },
     async invoke(id, input, signal) {
@@ -42,7 +44,7 @@ function setup(actions: ActionDescriptor[], respond: (id: string, input: unknown
     },
   };
   registerMcpTools(server, client);
-  return { tools, calls, signals };
+  return { tools, calls, signals, catalogReads: () => catalogReads };
 }
 
 const descriptor = (id: string, module: ActionDescriptor['module'], effect: ActionDescriptor['effect'] = 'compute'): ActionDescriptor => ({
@@ -141,6 +143,7 @@ test('search_lexical requests semantic enrichment only when opted in and preserv
   assert.equal((failure as { isError: boolean }).isError, true);
   assert.equal((failure as { structuredContent: { error: { code: string } } }).structuredContent.error.code, 'MODULE_UNAVAILABLE');
   assert.deepEqual(disabled.calls, []);
+  assert.equal(disabled.catalogReads(), 1);
 });
 
 test('legacy search retains semantic action ID and Story Context preserves producer output', async () => {
