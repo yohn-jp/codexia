@@ -29,6 +29,8 @@ Codexiaは原稿と創作知識、構造化検索、決定論的な検証、提�
 
 [Issue #1795](https://github.com/yohn-jp/codexia/issues/1795) のローカル推論は Desktop の任意機能とする。作者はブラウザで 127.0.0.1 のポートを指定し、OpenAI 互換 API への接続を確認してモデルを選ぶ。画面と MCP は同じ作品の `assistant.context.prompt.preview` から得た指示と本文を、同じブラウザ内クライアントで処理する。接続先、認証情報、モデルは外部クライアントから指定できない。応答はテキストとして扱い、変更には従来の提案と作者承認を必要とする。
 
+ローカル推論の接続契約は、OpenAI 互換 API の最小部分に限る。接続先は常に `http://127.0.0.1:{port}/v1` とし、リダイレクトを追わず、Cookie と Referrer を送らない。`GET /v1/models` の `data[].id` からモデルを選び、`POST /v1/chat/completions` に `model`、`messages`（system と user の各 1 件）、`stream: true` を送り、`text/event-stream` の `choices[0].delta.content` を `[DONE]` まで受け取る。`Authorization: Bearer` は作者がブラウザーで入力した API キーがある場合だけ付ける。サンプリング、思考の制御、ツール呼び出しは指定せず、この契約を満たすサーバーであればモデルと推論基盤を問わない。Codexia 本体は特定のモデルや Unsloth に依存しない。参照構成（Unsloth と Gemma 4 12B QAT）の取得元、リビジョン、起動値は `deploy/local-inference/profile.json`、導入・起動・更新の手順は同ディレクトリの README を正本とし、ここには複製しない。
+
 作者が外部利用を明示的に許可した間だけ、Desktop から同一 Origin の Station に WSS で接続する。Station は Owner セッションと Origin を検証し、MCP の作品別認可を適用する。作品ごとに接続と実行中の要求を一つずつに制限し、要求 ID と接続の両方が一致する応答だけを受け取る。入力は 128 KiB、出力は 64 KiB、実行時間は 120 秒を上限とする。進捗通知には生成本文を含めない。許可の解除、失効、切断、取消、時間切れで実行を打ち切る。一時的な切断後は間隔を広げて再接続し、未完了の要求を再送しない。推論の停止は執筆、保存、他の MCP 操作を妨げない。
 
 廃止済みのAssistant provider設定とモデル利用機能には、実行時または移行時の互換経路を設けない。それらのための後片付け用ヘルパーや保持用アダプターを追加しない。原稿と採用済み提案の整合性は、既存の所有者が引き続き担う。任意機能のローカルNLP、字句・意味検索、埋め込み、話者帰属、決定論的診断はそれぞれ独立した機能とし、Coreの依存にしない。
