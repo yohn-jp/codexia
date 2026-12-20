@@ -63,6 +63,7 @@ export function reportChecks(ui, checks) {
       `[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`,
     );
 }
+const SECTION_HEADING = /^(変更する内容|変更しないもの|現在の観測|必要な承認)$/u;
 const lineMode = () => process.env.TERM === 'dumb';
 const askLine = (input, output, prompt, signal, { rejectPartialEof = false } = {}) =>
   new Promise(resolve => {
@@ -124,6 +125,8 @@ export function createTerminalPresentation({
     };
     if (/^(削除|置換|再作成|破棄)/u.test(text)) return indent + paint(['red', 'bold'], text);
     if (/^変更の内訳/u.test(text)) return indent + paint(['cyan', 'bold'], text);
+    if (SECTION_HEADING.test(text)) return indent + paint('bold', text);
+    if (/^(この承認の有効期間|実行中は対象 VM をロック)/u.test(text)) return indent + paint('dim', text);
     return (
       labelled(['green', 'bold'], /^新規作成[:：]/u) ??
       labelled(['yellow', 'bold'], /^(変更|更新)[:：]/u) ??
@@ -245,9 +248,13 @@ export function createTerminalPresentation({
           output.write('中止は 1 または Enter、この内容で実行する場合は 2 と Enter を押してください\n');
         }
       }
-      p.log.step(oneLine(title), opts);
-      for (const line of cleanLines(details)) output.write(`  ${tint(line)}\n`);
-      for (const line of cleanLines(impact)) output.write(`  ${paint('dim', `影響: ${line}`)}\n`);
+      // One framed block per approval: the title, then facts grouped under bold section headings (clack note, no dimming of the body).
+      // A blank line sets each bold section heading apart from the facts above it.
+      const body = [
+        ...cleanLines(details).flatMap((line, index) => (index > 0 && SECTION_HEADING.test(line) ? ['', tint(line)] : [tint(line)])),
+        ...cleanLines(impact).map(line => paint('dim', `影響: ${line}`)),
+      ];
+      p.note(body.join('\n'), oneLine(title), { ...opts, format: line => line });
       const answer = await prompt(
         promptSignal =>
           p.select({
@@ -255,8 +262,8 @@ export function createTerminalPresentation({
             signal: promptSignal,
             message,
             options: [
-              { value: false, label: paint('red', '[中止]') },
-              { value: true, label: paint(['green', 'bold'], '[この内容で実行]') },
+              { value: false, label: paint('red', '中止する') },
+              { value: true, label: paint(['green', 'bold'], 'この内容で実行する') },
             ],
             initialValue: false,
           }),
@@ -330,7 +337,7 @@ export function createTerminalPresentation({
           throw error;
         }
       }
-      const spin = p.spinner({ output, ...(signal ? { signal } : {}) });
+      const spin = p.spinner({ output, indicator: 'timer', ...(signal ? { signal } : {}) });
       const interrupted = (_character, key) => {
         if (key?.ctrl && key.name === 'c') {
           spin.clear();
@@ -351,10 +358,10 @@ export function createTerminalPresentation({
       };
       try {
         const value = await fn(update);
-        spin.stop(`✓ ${text}`);
+        spin.stop(text);
         return value;
       } catch (error) {
-        spin.error(`✗ ${text}`);
+        spin.error(text);
         throw error;
       } finally {
         input.removeListener?.('keypress', interrupted);
@@ -367,6 +374,13 @@ export function createTerminalPresentation({
     /** A command to copy: bare, one line, no frame, no gutter and no wrapping by this program (the terminal soft-wraps only). */
     command(text) {
       output.write(`\n${oneLine(text)}\n\n`);
+    },
+    /** Opens and closes the guided session's frame (clack intro / outro). Plain output has no frame. */
+    intro(title) {
+      if (!plainOutput()) p.intro(oneLine(title), opts);
+    },
+    outro(message) {
+      if (!plainOutput()) p.outro(oneLine(message), opts);
     },
     /** The single next operation, set apart from status output. */
     next(message) {
