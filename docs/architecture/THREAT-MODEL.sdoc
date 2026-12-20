@@ -29,13 +29,13 @@ STATEMENT: >>>
 
 | ThreagileリスクID | 設計参照 | 既存検証参照 | 脅威の概要 |
 | --- | --- | --- | --- |
-| `codexia-bola-project-isolation` | REQ-AUTH-002, REQ-DATA-003 | AUTH-06, MCPV-004; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, traceability register] | オブジェクトまたはプロジェクト識別子が認可境界を越える |
+| `codexia-bola-project-isolation` | REQ-AUTH-002, REQ-DATA-003 | AUTH-06, MCPV-004; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡登録簿] | オブジェクトまたはプロジェクト識別子が認可境界を越える |
 | `codexia-mcp-issuer-resource` | REQ-AUTH-001, REQ-AUTH-003, REQ-MCP-001 | EXT-MCP-001, AUTH-05/06, MCPV-002/004 | OAuth issuer、resource、client割当またはMCP scopeの混同 |
 | `codexia-session-scope-confusion` | REQ-AUTH-002, REQ-AUTH-003, REQ-AUTH-005 | EXT-AUTH-001, EXT-SHARE-001, AUTH-04/05/06 | owner、ブラウザーsession、外部MCP client、読者への開示範囲の混同 |
-| `codexia-false-db-receipt` | REQ-DATA-002, REQ-API-002 | REQ-DATA-002:O01, REQ-API-002:O01, MCPV-005; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, existing E2E candidate] | PostgreSQLの永続的revision receiptなしに更新成功を報告する |
+| `codexia-false-db-receipt` | REQ-DATA-002, REQ-API-002 | REQ-DATA-002:O01, REQ-API-002:O01, MCPV-005; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 既存E2E候補] | PostgreSQLの永続的revision receiptなしに更新成功を報告する |
 | `codexia-edge-operations-plane` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | EXT-EDGE-001/002, EXT-OPS-001, AUTH-07, G5 | Cloudflare公開経路をプロジェクト認可やホスト管理と混同する |
 | `codexia-backup-key-restore` | REQ-OPS-003, REQ-OPS-004, REQ-OPS-005 | EXT-OPS-003, BACKUP-S3-001–007, BKC-T04–08 and BKC-T10 | age鍵分離、暗号文identity、独立receiptまたは隔離復元の失敗 |
-| `codexia-iac-state-credentials` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, local Bootstrap/OpenTofu] | State/Plan・一時資格の漏えい、製品/State roleの混同、不安全なimport・rotation、成果物・配備先identityの混同 |
+| `codexia-iac-state-credentials` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu] | State/Plan・一時資格の漏えい、製品/State roleの混同、不安全なimport・rotation、成果物・配備先identityの混同 |
 | `codexia-public-pages-disclosure` | REQ-EXT-002, REQ-QUAL-002 | AUTH-08, G5; `scripts/audit/portal.test.mjs` | 公開静的設計成果物への資格情報・非公開sourceの混入 |
 
 参照先はリポジトリの要求・インターフェース・受入識別子であり、実行時テストの成功を主張しない。対応付け済み・未検証、未対応付け、未実装の状態は[LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ台帳]を正本とする。G5は各リスクの`check`フィールドにある正確な参照を検証する。
@@ -53,10 +53,10 @@ TITLE: 責務と信頼境界
 [TEXT]
 MID: eca588c456d91a5a6542b57c74a5ae55
 STATEMENT: >>>
-- **クライアント:** 現行の執筆プロダクトはDesktop Web。native iOSは採用済み目標だが開発・Xcode自動検証は停止中で、実機受入も未完了。端末内のdraft journalは復元可能な補助保存先であり原稿正本ではない。Mobile WebとCapacitor認証bridgeは廃止した。[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, OAuth旧登録の廃止] を参照。
+- **クライアント:** Desktop WebとネイティブiOS SwiftUIは別個の執筆UIであり、共通のAPIと認証・認可境界を利用する。端末内の下書きjournalは復元可能な補助保存先であり、原稿の正本ではない。Mobile WebとCapacitor認証bridgeは製品対象に含めない。[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, iOS実装区分と受入条件]を参照。
 - **Cloudflare edge:** Workers Static AssetsとTunnel/API ingressが通信を振り分ける。AccessはUIを保護するが、Fastifyのprincipal・project・object・effect認可に代わるものではない。
 - **アプリとデータ:** Fastify admission、Better Auth、MCP、共有domain action、信頼済み任意module runtime、PostgreSQL永続化adapterから構成し、PostgreSQLを確定済みアプリ状態の単一正本とする。
-- **ホスト運用:** 初回R4〜R6は独立SSH、VM内Bootstrap、OpenTofuと共通Ansibleで完結する。R8はローカルを先行し、後続Actionsは専用Access Service Auth、共有Tunnel、pin固定SSHから共通処理を起動する。製品公開ゲートは独立してfail closedとし、Cloudflareの障害は共通可用性リスクとして扱う。有限期限Service Tokenと連携認証の一時identityを区別する。Web UI、API、MCPからSSH、Ansible、OpenTofu、State DBにはアクセスさせない。
+- **ホスト運用:** 配備とInfrastructure as Codeは、製品runtimeとは分離された専用の運用経路で行う。ローカルと承認済みCIの各入口は既存の配備契約に従い、共通TunnelやSSHの利用主体を認証・制限する。製品公開gateは独立してfail closedとし、Cloudflareの障害は共通の可用性リスクとして扱う。有限期限のService Tokenと連携認証で使う一時identityを区別する。Web UI、API、MCPからSSH、Ansible、OpenTofu、State DBへアクセスさせない。
 - **バックアップと独立保存:** host lock下の `backup.sh` はPostgreSQL単独の確定データをage暗号化し、S3互換保存先へ転送する。取得したbytesと独立保護receiptを検証する。実保存先への転送・readbackと独立hostでの隔離復元を本番受入に要求する。旧history形式は復旧入力としない。[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ]
 - **公開Pages:** Repository Audit Pagesはallowlistで許可した静的成果物のみを公開する。本番運用・保護Actionsとは別境界とし、G5はモデル入力・公開元の秘密らしき値を検知する。
 

@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 3d4a87e305e78ddbf2deb02063a5e00e
 STATEMENT: >>>
-**種別: 採用済み技術方針と受入境界。** 要求・意味的な仕様の正本は [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, Documentation authority]、[LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, Requirements]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] などの領域正本が所有する。本書は**その仕様を型・コード・検証へ落とし込む方式と導入判定**を所有する。領域ごとの導入と適合は [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, 受入契約] が規定する。
+**種別: 採用済み技術方針と受入境界。** 要求・意味的な仕様の正本は [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 文書正本の規則]、[LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, 要求登録簿]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] などの領域正本が所有する。本書は**その仕様を型・コード・検証へ落とし込む方式と導入判定**を所有する。領域ごとの導入と適合は [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, 受入契約] が規定する。
 <<<
 
 [[SECTION]]
@@ -204,7 +204,7 @@ STATEMENT: >>>
 | MCP | [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCPプロトコル契約] に従う。HTTPはrequestごとにowner、project、scopeを検証し、CORS、切断、ストリーム、再試行の境界を保持する。stdioとHTTPはツール登録とCoreのaction/effectを共有し、stdioは標準出力のJSON-RPC、切断、プロトコル交渉を検証する |
 | DB | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB正本] に従う。物理定義は宣言的SQLで、schema・fingerprint・trigger・role・隔離復元を検証し、実DBの観測に合わせて正本を書き換えない |
 | 要求・設計 | [LINK: DOC-REQUIREMENTS-STRICTDOC-TRACEABILITY, 追跡契約] に従う。REQ/OBL/TESTのUID/MIDと関係を維持し、独立した旧編集正本を残さない |
-| 閲覧・公開 | [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Atlas] に従う。LikeC4構成図とMermaid状態図を別責務で扱い、領域契約や専門モデルを第二正本に置換しない。Atlas、StrictDoc、Scalarを既存の単一publisherと公開経路に統合する |
+| 閲覧・公開 | [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] に従う。LikeC4構成図とMermaid状態図を別責務で扱い、領域契約や専門モデルを第二正本に置換しない。Atlas、StrictDoc、Scalarを既存の単一publisherと公開経路に統合する |
 
 認証/principal（ANON、OWNER-SESSION、OWNER-API、MCP-CLIENT、SHARE-READER、SETUP、OPERATOR）やPostgreSQL単一正本、作者による承認、Core/Full、既存の管理経路の認可境界、exact-source CI基準は**ツールチェーン移行によって変更しない**。管理経路そのものの後続採用決定は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Tunnel 管理経路] が所有する。
 <<<

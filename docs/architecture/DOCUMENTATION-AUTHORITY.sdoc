@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 76dcfc289bca4d2a0e602de5e32cc939
 STATEMENT: >>>
-**種別: 正本・規範的設計。** Codexia は **Design-first / Design-as-authority** を採用する。リポジトリのコードを「現行動作の観測」には利用するが、コードの存在を理由に製品設計を追認しない。本書は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, SYSTEM-DESIGN] と併せて、文書間の優先順位と設計変更の手続きを定める。
+**種別: 正本・規範的設計。** Codexia は **Design-first / Design-as-authority** を採用する。リポジトリのコードを「現行動作の観測」には利用するが、コードの存在を理由に製品設計を追認しない。本書は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] と併せて、文書間の優先順位と設計変更の手続きを定める。
 <<<
 
 [[SECTION]]
@@ -64,40 +64,40 @@ MID: 61782107f2dc9ef5a3e694bac5cc256b
 STATEMENT: >>>
 | 対象 | 設計上の所有先 |
 | --- | --- |
-| 採用済み仕様ツールチェーンと移行の比較・合格条件 | [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Specification toolchain]（設計正本は本書と各領域に従う） |
+| 採用済み仕様ツールチェーンと移行の比較・合格条件 | [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様ツールチェーン]（設計正本は本書と各領域に従う） |
 | XState採用対象・machineとAPI/DB副作用の境界 | [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState状態機械設計]（Webクライアントの対象。ネイティブSwiftUIにはReact/XState runtimeを要求しない） |
-| Windows Chromiumの作者用Web対応境界・Desktop ReactとネイティブiOS SwiftUI・モバイルWeb廃止 | [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design]（製品境界）・[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI architecture]（ネイティブ実装正本） |
+| Windows Chromiumの作者用Web対応境界・Desktop ReactとネイティブiOS SwiftUI・モバイルWeb廃止 | [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]（製品境界）・[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOSのSwiftUI設計]（ネイティブ実装正本） |
 | 仕様駆動移行の実装分割/依存関係/検証引渡し | [LINK: DOC-ARCHITECTURE-SPECIFICATION-IMPLEMENTATION-CONTRACT, 実装契約と統合計画]（製品要求の第二正本ではない） |
-| ファイル命名・ソース配置の規範 | [LINK: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS, Source layout and naming]（全リポジトリの新規・移動ファイルの配置と例外） |
+| ファイル命名・ソース配置の規範 | [LINK: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS, ソース配置と命名]（全リポジトリの新規・移動ファイルの配置と例外） |
 | 外部ライブラリの選定・最新版方針・依存境界 | [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定規約]（現在値・版一覧はManifestと生成レポート） |
-| 要求管理/StrictDoc移行 | [LINK: DOC-REQUIREMENTS-STRICTDOC-TRACEABILITY, StrictDoc traceability]（REQ-ID内容の正本は要求登録簿） |
-| HTTP実行基盤/生成器の移行目標 | [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP platform migration]（認可の意味は Route authorization） |
-| DB契約検証ツールと対象 | [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL contract verification]（Data modelとDB detailが正本） |
-| MCP v2 SDK・プロトコル移行 | [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP v2 migration]（MCP OAuth/Coreの権限が正本） |
-| 新規CI検証と成果公開の受入 | [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, Tooling acceptance]（CI/CDが実行の正本） |
-| 要求ID・採用済み要件登録 | [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, Requirements governance]・[LINK: DOC-REQUIREMENT-REGISTER, Requirement register] |
-| 要件から実装・テスト・証拠への双方向追跡 | [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, Traceability] |
-| HTTP APIの意味・競合・冪等性・復旧 | [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract]（wireとoperation IDはTypeSpec、認可はRoute authorizationが正本） |
+| 要求管理/StrictDoc移行 | [LINK: DOC-REQUIREMENTS-STRICTDOC-TRACEABILITY, StrictDocの要求追跡]（REQ-ID内容の正本は要求登録簿） |
+| HTTP実行基盤/生成器の移行目標 | [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤の移行]（認可の意味は Route authorization） |
+| DB契約検証ツールと対象 | [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL契約の検証]（Data modelとDB detailが正本） |
+| MCP v2 SDK・プロトコル移行 | [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP v2の移行]（MCP OAuth/Coreの権限が正本） |
+| 新規CI検証と成果公開の受入 | [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, ツールチェーンの受入]（CI/CDが実行の正本） |
+| 要求ID・採用済み要件登録 | [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, 要求の管理規則]・[LINK: DOC-REQUIREMENT-REGISTER, 要求登録簿] |
+| 要件から実装・テスト・証拠への双方向追跡 | [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡性登録簿] |
+| HTTP APIの意味・競合・冪等性・復旧 | [LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約]（wireとoperation IDはTypeSpec、認可はRoute authorizationが正本） |
 | DBの物理テーブル・列・制約・索引 | `packages/persistence-postgres/schema/`の宣言的SQL、認証スキーマは`packages/api/src/auth-schema.ts` |
-| DBの意味・責務・schema承認・収束の不変条件 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB detail contract]（概念データはData modelが所有） |
+| DBの意味・責務・schema承認・収束の不変条件 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約]（概念データはData modelが所有） |
 | 宣言的PostgreSQL schemaの所望状態、物理収束、native plan、受領印、非破壊判定・適用条件 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, 宣言的スキーマ状態モデル]・[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 承認と適用の境界]（配備経路の状態遷移はDeployment lifecycleとUpdate flow、検証証拠はPostgreSQL contract verification） |
-| 外部IF・trust/障害/復旧 | [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, External interfaces]（OAuth/MCP/配備の詳細は既存所有文書が正本） |
-| システム構成と責務 | [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]・[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries] |
+| 外部IF・trust/障害/復旧 | [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, 外部インターフェース]（OAuth/MCP/配備の詳細は既存所有文書が正本） |
+| システム構成と責務 | [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]・[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, 内部の責務境界] |
 | PostgreSQL とドメイン ID | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]・[LINK: DOC-ARCHITECTURE-CORE, Core] |
-| principal別のアクセス境界 | [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization contract]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication] |
-| 画面ID・操作ボタン・状態遷移の全体台帳 | [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, Screen control catalog]・[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas] |
-| API admission / Better Auth / OAuth / project 認可 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication]・[LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth] |
-| Module と外部 AI | [LINK: DOC-ARCHITECTURE-MODULES, Modules]・[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP-first]・[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace] |
-| UI/UX と利用者操作 | [LINK: DOC-DESIGN-UX-CONTRACT, UX contract]・[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] |
-| 所有者の管理 UI | [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication]・[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理・S3制御]（運用設定と意味上の責務。公開ワイヤはTypeSpec、具体画面遷移はScreen State Atlas） |
-| 本番運用サイクル・実行者/実行面・入力/秘密の正本・経路選択・初回配備・更新・復旧・排他/再開 | [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle]（横断契約。個別stage・認証・CI・backupの正本を置換しない） |
+| principal別のアクセス境界 | [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可] |
+| 画面ID・操作ボタン・状態遷移の全体台帳 | [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ]・[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態図] |
+| API admission / Better Auth / OAuth / project 認可 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]・[LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約] |
+| Module と外部 AI | [LINK: DOC-ARCHITECTURE-MODULES, モジュール群]・[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCPを優先する設計]・[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, モジュール化されたWorkspace] |
+| UI/UX と利用者操作 | [LINK: DOC-DESIGN-UX-CONTRACT, UX契約]・[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] |
+| 所有者の管理 UI | [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]・[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理・S3制御]（運用設定と意味上の責務。公開ワイヤはTypeSpec、具体画面遷移はScreen State Atlas） |
+| 本番運用サイクル・実行者/実行面・入力/秘密の正本・経路選択・初回配備・更新・復旧・排他/再開 | [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル]（横断契約。個別stage・認証・CI・backupの正本を置換しない） |
 | 初回配備・Cloudflare IaC・専用VM 上のローカル構築・OpenTofu State | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC]（採用済みの統合正本。旧 Go/cf CRUD/初回Runner境界のみ置換） |
 | BootstrapのAPT配布、署名・鍵、R2公開、GitHub Actions Variables、初回ソース登録・更新 | [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APT配布とR2公開]（配布の唯一の詳細正本。R4〜R6本体・認定は別領域が所有） |
 | Bootstrapの UX・識別/承認/中断/復旧要件 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-ux, Bootstrap の UX・認証・中断復旧契約]（ローカルBootstrap正本の一節） |
 | 初期導入・VM の収束 | [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入遷移]・[LINK: DOC-DEPLOYMENT-IAC, IaC] |
-| 自動更新・復旧 | [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新遷移]・[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] |
-| GitHub Pages の画面設計、機能、公開 | [LINK: DOC-DESIGN-DEVELOPMENT-PAGES-UX, Pages設計]（表示契約）・[LINK: DOC-VERIFICATION-CI-CD, CI/CD]（公開契約。観測一覧は派生物） |
-| CI・証明・実測 | [LINK: DOC-VERIFICATION-CI-CD, CI/CD]（実行・認定の契約）・[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, Test architecture]（証明配置） |
+| 自動更新・復旧 | [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新遷移]・[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push型の配備] |
+| GitHub Pages の画面設計、機能、公開 | [LINK: DOC-DESIGN-DEVELOPMENT-PAGES-UX, Pages公開設計]（表示契約）・[LINK: DOC-VERIFICATION-CI-CD, CI/CD]（公開契約。観測一覧は派生物） |
+| CI・証明・実測 | [LINK: DOC-VERIFICATION-CI-CD, CI/CD]（実行・認定の契約）・[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計]（証明配置） |
 <<<
 
 [[/SECTION]]

@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 1073fe0b15fe01795a010e8d453b279d
-TITLE: iOS native writing interactions
+TITLE: iOSネイティブ執筆の操作
 UID: DOC-ARCHITECTURE-MOBILE-INTERACTION-UX
 OPTIONS:
   ENABLE_MID: True
@@ -12,17 +12,17 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 5d45aeed04d08e91b713fdce05e39c1d
 STATEMENT: >>>
-**Accepted SwiftUI target; implementation and physical-device acceptance unverified. Native development and automatic Xcode validation are paused.** This document supersedes Ionic React Mobile Web interactions. See [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, Native iOS architecture], [LINK: DOC-DESIGN-USER-SCREEN-FLOW, User flows] and [LINK: DOC-DESIGN-UX-CONTRACT, UX contract].
+**採用済みのSwiftUI設計目標。** 本書はiOSアプリの実装状況や実機受入の結果を示すものではない。操作全体は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUIアーキテクチャ]、画面遷移は[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者画面遷移]、操作と受入条件は[LINK: DOC-DESIGN-UX-CONTRACT, UX契約]を参照する。
 
-| Step | Native interaction and outcome |
+| 段階 | ネイティブ操作と結果 |
 | --- | --- |
-| Resume | Load authorized project/document and reconcile the protected native journal with server Revision/receipt |
-| Write | UIKit UITextView/TextKit 2 owns Japanese marked text, caret, selection, undo, layout and scrolling. SwiftUI updates do not replace pending composition |
-| Refer | Native SwiftUI sheet/popover displays Outline/Knowledge/Save details without destroying the editor buffer; leaving the document requires the protection guard |
-| Return | Back/dismiss preserves the work context and safe focus; closing an animation does not prove save |
-| Change scene | Protect pending local edits first; refuse navigation when protection fails |
-| Background/relaunch | Recover local draft and unknown operation identity, distinguish unsaved from confirmed PostgreSQL revision |
-| Conflict | Preserve draft, base revision and operation identity; explicit author decision, never force-overwrite |
+| 再開 | 権限のある作品・文書を読み込み、保護されたネイティブ操作記録とサーバー上のRevision／receiptを照合する |
+| 執筆 | UIKitのUITextView／TextKit 2が日本語の変換中テキスト、カーソル、選択、Undo、レイアウト、スクロールを管理する。SwiftUIの更新で確定前の変換入力を置き換えない |
+| 参照 | ネイティブのSwiftUIシート／ポップオーバーでアウトライン、Knowledge、保存の詳細を表示し、エディターのバッファを破棄しない。文書を離れるときは保護確認を通す |
+| 戻る | 戻る／閉じる操作で作業の文脈と安全なフォーカスを保つ。アニメーションを閉じただけでは保存の証明にならない |
+| シーン変更 | 未確定のローカル編集を先に保護する。保護に失敗した場合は画面遷移を拒否する |
+| バックグラウンド／再起動 | ローカル下書きと結果不明の操作IDを復旧し、未保存の変更とPostgreSQLで確定したRevisionを区別する |
+| 競合 | 下書き、基準Revision、操作IDを保持し、作者の明示的な判断を求める。強制上書きしない |
 
-SwiftUI owns presentation, the native authoring coordinator owns client recovery, and the Fastify/Core/API owns authorization, mutation and canonical storage. Verify physical-iPhone Japanese IME, keyboard, safe area, VoiceOver, long-text typing latency, memory and scroll hitches. Mobile React viewport/Ionic/WKWebView E2E is not accepted native evidence or a future release gate. The production Mobile Web route and authoring shell have been removed; any remaining mobile-specific tests are legacy cleanup, not current product or native acceptance evidence.
+SwiftUIは画面表示を、ネイティブ執筆コーディネーターはクライアント側の復旧を、Fastify/Core/APIは認可・変更・確定データの保存をそれぞれ所有する。実機で日本語IME、キーボード、安全領域、VoiceOver、長文入力時の遅延、メモリ使用量、スクロールの引っ掛かりを検証する。Mobile Reactのviewport試験、Ionic、WKWebViewのE2E結果は、iOSネイティブの受入証拠として扱わない。
 <<<

@@ -3,7 +3,7 @@ flowchart TD
     CONSOLE -->|はい| ADMIN["所有者管理コンソール<br/>/console/setup または認証・設定"]
     CONSOLE -->|いいえ| PATH{"URLは公開 reader /r/* か"}
     PATH -->|はい| READER["公開 reader<br/>読み取り専用"]
-    PATH -->|いいえ| OAUTH_PAGE{"OAuth login / consent の専用URLか"}
+    PATH -->|いいえ| OAUTH_PAGE{"OAuthのログイン／同意用URLか"}
     OAUTH_PAGE -->|はい| OA["Better Auth ログインまたは同意"]
     OAUTH_PAGE -->|いいえ| ENTRY["Desktop Web 起動<br/>/desktop/（React）"]
     NATIVE["iOSアプリ起動<br/>SwiftUI"] --> NATIVE_AUTH["OS認証 / PKCE"]

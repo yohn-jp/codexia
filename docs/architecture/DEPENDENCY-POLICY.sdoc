@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: a5db147bdcef449276fbf647de88e4f2
 STATEMENT: >>>
-**IaC採用決定:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] の初回配備にOSS `OpenTofu` と `cloudflare/cloudflare` Provider、および一時 Node.js/TypeScript Bootstrap を採用する。Terraform CLI と旧Go製CLIの正規リリース契約は撤去済みであり、新実装の二重系統にしない。正式版は実装PRで版/署名・SHA・ライセンス・Provider互換性・State暗号化・pg Backend Unix Socket・cf token発行・運用Ansible共通Roleを証明して固定する。現行Go/旧CLI依存記録は移行監査対象として残す。
+**IaC採用決定:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計]に従い、初回配備にOSSの`OpenTofu`、`cloudflare/cloudflare` Provider、一時的なNode.js／TypeScript Bootstrapを採用する。Terraform CLIと旧Go製CLIを新実装で併用しない。実装PRではrelease版、署名／SHA、license、Provider互換性、State暗号化、pg Backend Unix Socket、cf token発行、共通Ansible Roleを検証する。旧実装の経緯はGit履歴で確認する。
 
 **種別: 正本・規範的設計（normative）。** 本書はCodexia全体の外部依存の選定、バージョン管理、既存の独自実装の置換、および受入条件を定義する。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]と[LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 設計書の正本]に従う。認証・永続化・UI・CIの個別仕様を上書きしない。
 <<<
@@ -20,7 +20,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 5fedcf9e3cf66acca86d087121fadbf6
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-1-library-first-原則
-TITLE: 1. Library-first 原則
+TITLE: 1. ライブラリ優先の原則
 
 [TEXT]
 MID: 17e60b312470020cfdf33127442793e6
@@ -38,28 +38,28 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d9e868e058892f4b25bdbcae695916c9
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-2-バージョンとサプライチェーン
-TITLE: 2. バージョンとサプライチェーン
+TITLE: 2. バージョン管理とサプライチェーン
 
 [TEXT]
 MID: 87828f7dab5aa4c54e8aac72b96da420
 STATEMENT: >>>
-直接依存の宣言と区分はマニフェスト、解決版とintegrityは対応するlockfileで管理する。Renovateの実行設定はリポジトリルートの `renovate.json` が所有する。新規採用時は本書の判断基準に従い、標準方針を外れる制約・連動条件と理由を本書に記録する。
+直接依存の宣言と区分はマニフェスト、解決版とintegrityは対応するlockfileで管理する。Renovateの実行設定はリポジトリルートの`renovate.json`が所有する。新規採用時は本書の判断基準に従い、標準方針を外れる制約・連動条件と理由を本書に記録する。実際の宣言値、解決版、更新間隔、例外対象は各設定ファイルを正本とし、本書で重複管理しない。
 
 - **新規導入・更新はnpm等の`latest` dist-tagが指す最新の安定版を原則とする。** `next`、`beta`、canary、nightlyは標準採用しない。古いメジャーを習慣的に保持しない。パッケージ選定時と実装PR作成時に再確認する。
-- **マニフェストの指定範囲とlockfileの実版を区別する。** `1.2.3`は直接依存の厳密指定、`^1.2.3`・`~1.2.3`はSemVer範囲であり「最新版」の宣言ではない。`pnpm-lock.yaml`（rootおよび独立ツール用）で解決版とintegrityを固定する。新しい直接依存は原則**exact**で採用し、範囲指定を使う場合は理由・更新責務を台帳に記録する。`latest`や`*`を実行時に動的解決せず、更新はマニフェストとlockfileを同じPRで改訂する。採用理由・連動条件・例外が変わる場合は設計台帳も同時に改訂する。
+- **マニフェストの指定範囲とlockfileの解決結果を区別する。** `pnpm-lock.yaml`（rootおよび独立ツール用）で解決版とintegrityを固定する。新しい直接依存は原則**exact**で採用し、範囲指定を使う場合は理由と更新責務を明示する。`latest`や`*`を実行時に動的解決せず、更新時はマニフェストとlockfileを同じPRで改訂する。採用理由・連動条件・例外が変わる場合は設計判断を同時に更新する。
 - 最新安定版が現在のNode.js、ブラウザー、TypeScript、peer依存または既存の設計契約に対応しない場合、**古い版を黙って採用しない**。まず保守された代替製品・標準APIを選ぶ。古い版しか使えない例外は、阻害条件、保持する版・範囲、リスク、解消条件と更新時の検証を設計変更として承認する。
-- バージョン範囲の上限や固定メジャーを、検証済みという理由だけで永続的な互換性例外にしない。破壊的更新は動作変更を評価して別PRで対応する。通常の依存関係更新PRの正規経路はRenovateのみとし、Dependabotのversion updates設定（`.github/dependabot.yml`）は置かない。CIの省略や無検証マージを許可しない。**自動PRが作られても、それが最新版・互換性保証・採用承認を意味しない。** レジストリの`latest`・変更履歴・PR baseからの差分・現行mainへの追従・最終CIをそれぞれ確認する。
+- 検証済みであることだけを理由に、バージョン範囲の上限や固定メジャーを永続的な互換性例外にしない。破壊的更新は動作変更を評価して別PRで対応する。通常の依存更新はRenovateを正規経路とし、CI省略や未検証mergeを認めない。**自動PRの作成は最新版、互換性、採用承認を意味しない。** registryの最新情報、変更履歴、PR baseからの差分、最新mainへの追従、最終CIを確認する。
 - 公開元、ライセンス、メンテナンス・セキュリティポリシー、依存関係、インストール時実行、アーカイブ・通信・秘密情報の取扱いを確認する。`pnpm audit`等とCodeQLは相補的であり、依存パッケージのスキャンで実装上の安全性を保証したとみなさない。
-- この文書の具体的な採用基準版は**選定時点の最新安定版を示す初期ベースライン**である。実装時にさらに新しい安定版があればそちらを使用し、選定表を更新する。古い版に戻すための固定上限ではない。
-- **更新の可否は「連動更新」「再現された阻害による一時保留」「更新待ち」「削除・再評価」「制約根拠未確認」に区別する。** 依存している実行環境・peer API・型・生成物を切り離して更新しない。古い版が必要な場合は、再現できる阻害・保持範囲・解除条件を当該PRへ、継続的な採用条件は本書に記録する。 `--report`はその正本とマニフェストを読む出力であり、編集先ではない。
+- 本書は採用するライブラリと互換性方針を決める。版・digestなど実際の選定値は宣言元のマニフェストとlockfileが所有し、ここには複製しない。
+- 依存する実行環境・peer API・型・生成物を切り離して更新しない。古い版が必要な場合は、再現できる阻害、保持範囲、解除条件を当該PRに記録し、継続的な採用条件だけを本書に残す。`--report`は正本とマニフェストから導出する出力であり、編集先ではない。
 - **非JS依存も対象**とする。SwiftPMのexact、Ansibleの`==`、GitHub Actions、OCIイメージdigest、Node/pnpmおよび複数のlockfileの整合を同様に審査する。
-- **ローカル推論の中継（#1795）の実行時依存。** Stationの`ws`はNodeに標準のWebSocketサーバーがないため採用し、`packages/api`でexact固定する。ブラウザー側の`eventsource-parser`は標準の`fetch`ストリームで受けたSSEの解析だけを担い、`modules/assistant`でexact固定する。`ws@8.23.4`はDoS修正を含む版であり、公開から3日未満のためpnpmのリリース待機の除外対象に限って登録している。3日が経過した時点で`pnpm-workspace.yaml`の`minimumReleaseAgeExclude`から削除する。
+- ローカル推論の中継で使うWebSocket serverはNode.jsの標準APIにないため、Station側で`ws`を使う。browser側の`eventsource-parser`は標準`fetch` streamから受けたSSEを解析する。直接依存と解決版は各package manifestとlockfileに置く。
 <<<
 
 [[SECTION]]
 MID: b83f6508e40e50cdb4750494e3c3b09e
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-pythonパッケージ管理
-TITLE: Pythonパッケージ管理
+TITLE: Python依存の管理
 
 [TEXT]
 MID: 75855a09dd86d6dcffb29cf2cb5cf7ce
@@ -72,7 +72,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: ef0eb5748383295dba70e85f2d9eb966
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-pnpm-catalog-と依存の実行区分
-TITLE: pnpm Catalog と依存の実行区分
+TITLE: pnpm Catalogと依存関係の実行区分
 
 [TEXT]
 MID: 48539755c1831469887b6942f2c49f48
@@ -81,7 +81,7 @@ STATEMENT: >>>
 - **実行時・本番依存は各ワークスペースの `dependencies`、型・ビルド・テスト専用依存は `devDependencies` が正本**とする。Catalog名とフィールドを必ず対応させる。実行時利用のあるライブラリをキャッシュやバンドルサイズだけを理由にdevへ移動しない。型定義は原則devに保ち、Core/Full OCIの実配布閉包を別途検査する。
 - **実行時にマニフェストの依存宣言文字列をバージョン識別として利用する実装は、正規のパッケージメタデータ参照へ移行するまでCatalog化しない。** Catalog参照文字列が製品のAPI出力やモデルIDに混入してはならない。
 - 互換範囲が異なるpeer依存は、Catalogへの一律統合で契約を広げたり狭めたりしない。共通の候補がなく単一ワークスペースでしか利用されない依存や、`workspace:`・`file:`等のローカル参照は、必要性が認められる限り宣言元に保持する。
-- Catalog・manifest・lockfileは同時更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core/Full実ビルド、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。Catalog更新検知はRenovateが担当する。Catalog導入により検証義務やリリース証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開ドキュメント生成）はroot Catalogの対象外とし、各workspace内の固定pnpm lockfileを維持する。 **初回BootstrapのCloudflare CLI `cf` はこのPRの移行対象外**とする。現行の独立npm lockfileと`npm audit signatures`は、pnpmによる代替が署名・Sigstore provenance・発行者identity・透明性ログを同等に検証する実測受入を満たすまで維持し、検証義務を省略しない。
+- Catalog・manifest・lockfileは同時に更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core／Full実build、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。Catalog更新の検出はRenovateが担当する。Catalog導入によって検証義務やrelease証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開文書生成）はroot Catalogの対象外とし、各workspaceのpnpm lockfileで依存を固定する。Cloudflare CLI `cf`のdependency managerを変更する場合は、署名、Sigstore provenance、発行者identity、透明性logの検証を維持する。検証義務を省略しない。
 <<<
 
 [[/SECTION]]
@@ -91,14 +91,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 9315409dd0e7a3965a0ebab890e76d43
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-desktop-web技術選定確定未実装
-TITLE: Desktop Web技術選定
+TITLE: Desktop Webの技術選択
 
 [TEXT]
 MID: bb0b92d2026ffa276f2f9a3e6114b965
 STATEMENT: >>>
-Desktop Reactは **TypeScript 7 + Vite 8 + vanilla-extract** を正本とする。TypeScript 7のnative型検査を必須とし、既知のNode型解決障害を修正する。Vite 8を維持し、Rsbuild/StyleX/Tailwind/Panda/Bootstrapは本移行の採用対象としない。CSSは `@vanilla-extract/css` の型付きテーマ／トークン、`@vanilla-extract/recipes` のvariants、`@vanilla-extract/vite-plugin` のビルド統合を採用する。既存CSSは段階的に置換して不要分を削除し、重複した恒久スタイル正本を設けない。SwiftUI Nativeは独立したフロントエンドである。
+Desktop Reactの技術標準は**TypeScript 7、Vite 8、vanilla-extract**とする。TypeScriptのnative型検査を必須とし、Node型解決の問題を解消する。Rsbuild、StyleX、Tailwind、Panda、Bootstrapは採用しない。CSSには`@vanilla-extract/css`の型付きtheme／token、`@vanilla-extract/recipes`のvariant、`@vanilla-extract/vite-plugin`のbuild統合を使う。既存CSSを置き換えて不要分を削除し、恒久的なstyleの第二正本を作らない。SwiftUI Nativeは独立したfrontendとする。
 
-これは採用契約であって導入完了の宣言ではない。最新版・peer互換・TS7/Vite8の統合、CSS成果物、テーマ、Desktop E2E、CIは実装PRで検証する。
+これらは採用契約であり、導入完了の宣言ではない。実装PRで互換性、統合、CSS成果物、theme、Desktop E2E、CIを検証する。実際の版はmanifestとlockfileを正本とする。
 <<<
 
 [[/SECTION]]
@@ -106,7 +106,7 @@ Desktop Reactは **TypeScript 7 + Vite 8 + vanilla-extract** を正本とする�
 [[SECTION]]
 MID: a4be980ae33d5ad847946bef07caafc4
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-3-選定済みライブラリ台帳
-TITLE: 3. 選定済みライブラリ台帳
+TITLE: 3. 採用するライブラリと責務
 
 [TEXT]
 MID: 2c7abd97c7f75fdada8b359e93f5bcf5
@@ -115,13 +115,13 @@ STATEMENT: >>>
 
 | 用途 | 選定済みパッケージ | 適用対象／責務 | 選定理由と受入境界 |
 | --- | --- | --- | --- |
-| ターミナルCLIの対話・表示 | [`@clack/prompts`](https://github.com/bombshell-dev/clack) | ローカルBootstrapの候補選択、変更確認、工程・Device Flow表示 | MIT。Node.js `>=20.12.0`。入出力と描画のみを担い、認可・digest拘束・状態遷移・秘密管理には関与させない。既定No、取消時は既存中断契約へ接続し、TTY/PTYの端末復元を検証 |
+| ターミナルCLIの対話・表示 | [`@clack/prompts`](https://github.com/bombshell-dev/clack) | ローカルBootstrapの候補選択、変更確認、工程・Device Flow表示 | MIT。対応Node.js範囲はpackage metadataに従う。入出力と描画だけを担い、認可、digest拘束、状態遷移、secret管理には関与させない。既定はNoとし、取消時は既存中断契約に従う。TTY／PTYの端末復元を検証する |
 | 開発エージェントのCLI出力削減 | [RTK OSS](https://github.com/rtk-ai/rtk) | クラウド共通開発setup専用・Apache-2.0 | 公式安定版と配布checksumを固定し、原文取得・通常コマンドを維持する。更新時はcold/warm・別shell・失敗時の継続を検証する |
-| 信頼境界を越えるZIP読取 | [`@zip.js/zip.js`](https://gildas-lormeau.github.io/zip.js/) | `scripts/ci/evidence/download-artifacts.mjs`の独自ZIP構文解析を置換する対象 | CIはNode.js 24系。厳格モード、ストリーミング出力・容量上限、パス／リンク検査が必須 |
+| 信頼境界を越えるZIP読取 | [`@zip.js/zip.js`](https://gildas-lormeau.github.io/zip.js/) | `scripts/ci/evidence/download-artifacts.mjs`の独自ZIP構文解析を置き換える | CIのNode.js環境はCI toolchainが所有する。厳格mode、stream出力・容量上限、path／link検査を必須とする |
 | PRの参考Node行coverage生成 | [`c8`](https://github.com/bcoe/c8) | `scripts/ci/repowise-coverage`の独立した任意reporter専用 | ISC。Node.js V8実行記録からLCOV line recordを生成する。Verifyのtest runner・必須task・certificationへ依存を持ち込まず、source map・`--all` scope・artifact完全性をCodexia側で検証する |
-| API・MCP・外部データの実行時検証 | [`zod`](https://zod.dev/) | API、MCP、Assistant等の境界検証の正本。手動検査の統一対象 | Zod 4はTypeScript 5.5以上で検証されている。`strict`設定・Core-only依存閉包を維持 |
+| API・MCP・外部データの実行時検証 | [`zod`](https://zod.dev/) | API、MCP、Assistant等の境界検証の正本。手動検査の統一対象 | 対応するTypeScript peer条件をmanifestとlockfileで照合する。`strict`設定とCore-only依存閉包を維持 |
 | Desktop WebのHTTP契約生成 | [`orval`](https://orval.dev/) | TypeSpec由来のOpenAPI 3.1からfetch clientとZod DTOを生成するappの開発依存 | 生成器をlockfileで固定し、更新時にOpenAPI照合、決定的な再生成、アプリの型検査と応答検証を確認 |
-| GitHub RESTの通信層 | [`@octokit/rest`](https://github.com/octokit/rest.js) | `scripts/`のGitHub REST呼出し・ページ処理を統一する対象 | Node.js 20以上。既存の証拠同一性検査、許可API、認証情報送信制限は別途必須 |
+| GitHub RESTの通信層 | [`@octokit/rest`](https://github.com/octokit/rest.js) | `scripts/`のGitHub REST呼出し・ページ処理を統一する | 対応Node.js範囲はpackage metadataに従う。既存の証拠同一性検査、許可API、認証情報送信制限は別途必須 |
 | 厳格JSON構文と重複キーの検出 | [`jsonc-parser`](https://github.com/microsoft/node-jsonc-parser) | `packages/api/src/oauth-mcp.ts`のJSONキー抽出正規表現の置換対象 | JSONCの許容は**禁止**。コメント、末尾カンマ、構文エラー、同一オブジェクト内の重複キーを拒否 |
 | JS/TS品質・フォーマット・import管理 | [`@biomejs/biome`](https://biomejs.dev/) | リポジトリのLint・Formatter正本、Code ScanningへのSARIF送信 | CLIの安定版。CodeQLと型検査を代替しない。SARIFはLintに限定しFormatterはCIの合否で扱う |
 <<<
@@ -138,7 +138,7 @@ STATEMENT: >>>
 
 - 保持する制約: PKCE S256、予測困難な`state`、タブ単位・有効期限付きトランザクション、callbackでの`state`・`iss`（RFC 9207）・redirect照合、`resource`（RFC 8707）・API audience、認可サーバーとendpointの厳密な同一オリジン、tokenのメモリ保持、誤応答時のfail-closed。
 - 比較対象の[`openid-client`](https://github.com/panva/openid-client)はプロトコル処理を高レベルに抽象化するが、この用途では既存の個別制約を明示して監査することを優先し、**採用しない**。セキュリティ品質が劣るという判断ではない。
-- 現行SwiftUI iOS appは`ASWebAuthenticationSession`とnative transportを使う。Retired AppAuth-iOS/Capacitor auth bridge is removed. iOSのSwift typed clientはWeb Orvalとは別に同じOpenAPIから生成する。Better Authのclient helperはAPIアクセストークン取得契約の置換対象として選ばない。
+- SwiftUI iOS appは`ASWebAuthenticationSession`とnative transportを使う。AppAuth-iOS／Capacitor auth bridgeは採用対象に含めない。iOSのSwift typed clientはWeb Orvalとは別に、同じOpenAPIから生成する。Better Authのclient helperをAPI access token取得契約の代わりに使わない。
 - 受入: 正常なAuthorization Code + PKCEに加え、state不一致・リプレイ・期限切れ・iss不一致・endpoint変更・不正token type・redirect逸脱・token漏えいが拒否されることをブラウザーで確認する。
 <<<
 
@@ -181,7 +181,7 @@ HTTP body、query、外部API応答、MCP DTO、インポート等の**不信頼
 [[SECTION]]
 MID: 72f190dcbcc906446bd4a0ac72add2f1
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-octokitgithub-restの通信に限定採用
-TITLE: Octokit：GitHub RESTの通信に限定採用
+TITLE: Octokit：GitHub REST通信に限定して採用
 
 [TEXT]
 MID: 65b8a131da8ca8b662f94d9b013847b1
@@ -196,7 +196,7 @@ GitHub APIのbearer tokenを署名付きArtifactのリダイレクト先へ転�
 [[SECTION]]
 MID: 1f2e2961f674add694e51d876298845b
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-厳格jsonjsonc-parser--zodを採用
-TITLE: 厳格JSON：jsonc-parser + Zodを採用
+TITLE: 厳格なJSON処理：jsonc-parserとZodを採用
 
 [TEXT]
 MID: 5c9005730942687c93d013f382600e17
@@ -232,7 +232,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 5576a1255c9263299d2cc0287b064d3d
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-今回の確定済み追加採用ターゲット
-TITLE: 今回の確定済み追加採用ターゲット
+TITLE: 追加採用する技術
 
 [TEXT]
 MID: f2c7970cad1c9857f23aa0cb037cf253
@@ -285,11 +285,11 @@ TITLE: 参照元
 [TEXT]
 MID: ebfc87965706d49f3568ee1bae2b3936
 STATEMENT: >>>
-- OAuth protocol: [oauth4webapi](https://github.com/panva/oauth4webapi/blob/main/docs/README.md)、比較対象の[openid-client](https://github.com/panva/openid-client)、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証契約]
-- ZIP: [zip.js untrusted ZIP guidance](https://gildas-lormeau.github.io/zip.js/)、[既存のCI証拠取得](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/download-artifacts.mjs)
-- Schema: [Zod requirements](https://zod.dev/)、[jsonc-parser visitor/parse options](https://github.com/microsoft/node-jsonc-parser)
-- GitHub: [Octokit REST](https://github.com/octokit/rest.js)、[SARIF upload](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file)
-- Quality: [Biome CI](https://biomejs.dev/recipes/continuous-integration/)、[Biome SARIF reporter](https://biomejs.dev/reference/reporters/)
+- OAuthプロトコル: [oauth4webapi](https://github.com/panva/oauth4webapi/blob/main/docs/README.md)、比較対象の[openid-client](https://github.com/panva/openid-client)、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証契約]
+- ZIP: [zip.jsの信頼できないZIP取扱資料](https://gildas-lormeau.github.io/zip.js/)、[既存のCI証拠取得](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/download-artifacts.mjs)
+- Schema: [Zodの要求事項](https://zod.dev/)、[jsonc-parserのvisitor／parse options](https://github.com/microsoft/node-jsonc-parser)
+- GitHub: [Octokit REST](https://github.com/octokit/rest.js)、[SARIFのアップロード](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file)
+- 品質: [Biome CI](https://biomejs.dev/recipes/continuous-integration/)、[Biome SARIF reporter](https://biomejs.dev/reference/reporters/)
 <<<
 
 [[/SECTION]]
@@ -297,14 +297,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 65c4a44e30834afda8ebf6e4897c8ab1
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-6-renovate-governance
-TITLE: 6. Renovate更新制御
+TITLE: 6. Renovateによる更新制御
 
 [TEXT]
 MID: 349ea84c87de4f63a637729d4b918f2a
 STATEMENT: >>>
-Renovateは最新版の検出と変更PR作成を担当し、採用判断・実行時受入・マージ認定を代行しない。実際のRenovate設定はリポジトリルートの`renovate.json`に宣言し、本書は更新方針、例外、連動条件の理由を定める。すべての直接依存に既定の「サポートされる最新安定版を検証後に採用」を適用し、理由がある例外と連動更新だけを個別に列挙する。互換性阻害が既知のJS依存は`dependencyDashboardApproval`で更新候補を表示したままPR生成を停止し、明示承認された場合のみ連動グループ単位で受入する。実際の版・digestはマニフェスト、lockfile、供給manifestに従い、固定値を本欄に複製しない。
+Renovateは更新候補の検出と変更PRの作成を担う。採用判断、実行時受入、merge認定は代行しない。実際のRenovate設定はリポジトリrootの`renovate.json`が所有し、本書は更新方針、例外、連動条件の理由を定める。すべての直接依存に「対応可能な最新安定版を検証後に採用する」という原則を適用し、例外と連動更新は根拠を明示する。互換性の阻害が確認されている依存は、設定された承認手順に従って更新を保留する。実際の版・digest、PR生成間隔、同時実行上限、package別の例外は設定ファイルとmanifestを正本とし、本書に転記しない。
 
-安全な自動マージにはGitHub rulesetで必須Certificationの強制、対象テストの網羅、bot認証・実PRのCI受入が必要である。未充足の間は`automerge:false`でfail-closedとする。GitHub Actions lock、OCI digest、OpenTofuの署名済み供給manifest等は、単なるバージョン置換で正本を更新できないため自動PRを抑止する。これらの最新版検出・固定の理由は本書で管理する。認証に使用するGitHub Appのinstallation tokenは短寿命とし、GitHub Actions内で都度発行する。Workflowは6時間ごと（UTC 03:17、09:17、15:17、21:17）、設定変更時および手動で実行する。通常更新は同時10 PR/branchを上限とし、PRを直ちに作成して認定を開始する。npmの通常更新は最新安定版を優先し、3日間のrelease ageをパッケージマネージャーによるlockfile解決にも適用する。GitHub脆弱性アラートによる修正PRは通常の待機・生成上限から独立させ、最新修正版を優先し、認定前に自動マージしない。npmのlockfile maintenanceを毎週月曜UTC 03:00〜09:59に実施し、独立したcf供給lockfileは署名・provenance・SRIとの連動受入が成立するまで除外する。Secrets `RENOVATE_APP_ID`・`RENOVATE_APP_PRIVATE_KEY`（推奨）でinstallation tokenを発行するか、専用bot PATを`RENOVATE_TOKEN`として用意する。通常の`GITHUB_TOKEN`はPR作成後のCI起動を保証しないため採用しない。資格情報がない場合はfail-closed。Dependabotのversion updatesはRenovateの実PR生成・必要CIの正常起動・重複防止の受入後に停止済みである。Dependabot alertsとsecurity updatesはリポジトリ設定の独立機能であり、この停止の対象ではない。main rulesetでCertificationを強制する前にautomergeを有効化してはならない。mainの必須4チェックとstrict（最新mainへの追従）が有効な場合に限り、`parse5`と`@types/node`のdevDependency Patchを限定的に自動マージする。他の更新は個別受入とし、認定証拠を省略しない。更新候補の保留はDependency Dashboardで再評価し、阻害が解消したものから承認制を解除する。設定変更は`renovate.json`に直接反映し、本書の運用方針との整合を確認する。
+自動mergeは、GitHubの必須検証、対象範囲の網羅、bot認証、実PRでのCI起動を受け入れ条件とする。条件を満たさない場合はmergeをfail closedとする。GitHub Actions lockfile、OCI digest、OpenTofu署名済み供給manifestなど、version置換だけでは正本を安全に更新できない対象は自動化しない。認証には短命のGitHub App installation tokenを使い、Workflow内で発行する。tokenの発行に使うsecret名と実行条件はrepository／Workflow設定が所有する。脆弱性修正も必要な認定を経てからmergeする。npm更新のrelease age、lockfile maintenance間隔、cf供給lockfileの除外は、それぞれのmanager設定が正本である。更新候補の一時保留理由はDashboardまたはPRに記録し、恒久的な採用条件だけを本書で扱う。
 
 <<<
 

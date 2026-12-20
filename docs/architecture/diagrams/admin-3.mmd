@@ -1,11 +1,11 @@
 flowchart LR
     ADMIN["運用者の承認済み操作"] --> LOCAL["独立SSH・VMローカル共通配備"]
-    FUTURE["将来のR8 Actions"] -.-> SSH["専用Access Service Auth / Tunnel / pinned SSH"]
+    FUTURE["将来のR8 Actions"] -.-> SSH["専用Access Service Auth / Tunnel / 固定SSH接続"]
     SSH -.-> LOCAL
     LOCAL --> ANS["Ansible: inspect / host / secrets / base / auth-runtime / deploy"]
-    ANS --> QUAD["rootless Quadlet + PostgreSQL"]
-    ADMIN --> BOOT["Node Bootstrap / 公式cf Device Flow"]
+    ANS --> QUAD["rootless方式のQuadlet + PostgreSQL"]
+    ADMIN --> BOOT["Node.jsによる初期設定 / 公式cfデバイス認証フロー"]
     BOOT --> TOFU["OpenTofu"]
-    TOFU --> STATE[("専用State DB / Role")]
+    TOFU --> STATE[("専用State DB / PostgreSQLロール")]
     TOFU --> EDGE["専用Cloudflare資源"]
     EDGE --> ROUTE["製品公開 routing"]

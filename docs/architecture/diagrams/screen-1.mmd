@@ -1,6 +1,6 @@
 flowchart TD
-    WEB["Web /desktop/"] --> SESSION["APIと認証を照合"]
-    IOS["iOS Native SwiftUI App"] --> PKCE["System OAuth + PKCE"]
+    WEB["Web版 /desktop/"] --> SESSION["APIと認証を照合"]
+    IOS["iOSネイティブSwiftUIアプリ"] --> PKCE["OSのOAuth + PKCE"]
     PKCE --> SESSION
     SESSION -->|未認証| SIGNIN["AUTH-01"]
     SESSION -->|ownerかつDB可| LIBRARY["LIB-01"]

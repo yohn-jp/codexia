@@ -1,8 +1,8 @@
 flowchart TD
-    ENTRY["ChangeSetまたはmodule proposal"] --> DIFF["対象・before/after・根拠・snapshotを表示"]
+    ENTRY["ChangeSetまたはモジュール提案"] --> DIFF["対象・before/after・根拠・snapshotを表示"]
     DIFF --> TYPE{"提案の権威"}
-    TYPE -->|Native ChangeSet| NATIVE["proposed / approved / applied / rejected"]
-    TYPE -->|Module proposal| MODULE["browser journalとserver proposalを照合"]
+    TYPE -->|ネイティブのChangeSet| NATIVE["提案済み / 承認済み / 適用済み / 却下"]
+    TYPE -->|モジュール提案| MODULE["ブラウザーjournalとサーバー側proposalを照合"]
     NATIVE -->|作者承認| APPROVE["versionを検査し承認"]
     NATIVE -->|作者却下| REJECT["状態を再取得して却下"]
     APPROVE --> APPLY["作者が別操作で適用"]

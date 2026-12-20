@@ -1,5 +1,5 @@
 flowchart TD
-    ENTRY["/console"] --> SESSION{"owner sessionとAPI scopeは有効?"}
+    ENTRY["/console"] --> SESSION{"owner sessionとAPI scopeは有効か"}
     SESSION -->|未ログイン| LOGIN["Passkey/OIDCログイン"]
     SESSION -->|owner以外| DENY["403 管理UI/操作拒否"]
     LOGIN --> SESSION

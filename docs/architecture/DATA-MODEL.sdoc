@@ -85,7 +85,7 @@ STATEMENT: >>>
 - 対象は旧DB・旧history・旧Speaker状態が存在しない正規新規構築とする。DB不在と初期化承認を既存R4で確認し、認定済みの宣言的schemaを空のDBから構築する。旧ファイルimport、旧台帳変換、移行receipt、dual-write、互換分岐は実装しない。既存または不明なデータを検出した場合は無変更停止し、別途判断を求める。
 - 隔離した実PostgreSQL 17で状態遷移、同時更新、順序逆転、DB停止、初期化失敗、API再起動、同一ID再送、権限拒否を検証する。実ログインとpgTAPで実効権限を確認する。DB専用producerで独立復元を受入検証する。旧history volume・ファイルストアと関連保守処理は製品経路に置かない。既存保全物の削除は許可しない。
 - 空のVMに構成・秘密情報を正規経路で再配備し、独立保全されたPostgreSQLクラスタを復元する。確定済み原稿／履歴、owner認証、運用設定、ジョブ・通知、編集位置の同一性とAPI readiness、派生データの再生成を照合する。旧 `/history` や `/data` のコピーなしで成立することを受入条件とする。
-- [LINK: DOC-DEPLOYMENT-BACKUP, Backup] がDB専用の保全・独立復旧を所有する。集約だけで独立復旧試験や従来の保護義務を免除しない。
+- [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] がDB専用の保全・独立復旧を所有する。集約だけで独立復旧試験や従来の保護義務を免除しない。
 <<<
 
 [[/SECTION]]
@@ -145,10 +145,10 @@ MID: 4a859aac0cd617edff3579cf631a14cd
 STATEMENT: >>>
 物理スキーマの正本、収束判定、変更承認、中断復旧は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] に従う。コンテナーのイメージ切戻しとデータベースの復元は別操作であり、独立保全と隔離復元は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] が所有する。
 
-- 読取性能と Snapshot: [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model]
+- 読取性能と Snapshot: [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, バックエンド読取モデル]
 - 認証 schema: [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API 認証・認可]
-- クライアント回復: [LINK: DOC-DESIGN-INTERACTION-CONTRACT, Interaction contract]
-- DB 運用: [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]・[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新]・[LINK: DOC-DEPLOYMENT-BACKUP, Backups]
+- クライアント回復: [LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作契約]
+- DB 運用: [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]・[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新]・[LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]
 <<<
 
 [[/SECTION]]

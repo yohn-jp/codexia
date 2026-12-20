@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [[SECTION]]
 MID: 609a085492e478047cf693caf5a33e57
 UID: DOC-ARCHITECTURE-SYSTEM-DESIGN-desktop-frontend-toolchain--independent-acceptance-gates
-TITLE: Desktop frontend toolchain — independent acceptance gates
+TITLE: Desktop frontendツールチェーン — 独立した受入ゲート
 
 [TEXT]
 MID: 766558a20337d9ceb2152b0b49e9c02f
@@ -20,11 +20,11 @@ STATEMENT: >>>
 
 **初回配備IaCの採用済み目標:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC]。専用 VM 上の一時 Node.js Bootstrap が公式cfから短寿命Account API Tokenを受け取り、OpenTofu Cloudflare Providerを利用する。OpenTofuのpg Backendは同じPostgreSQL 17クラスタのアプリから分離したDB/Roleに置き、State消失は実資源を同定したimportで復旧し、初回の独立Stateバックアップを必須化しない。VM初回構築は同一Ansible Roleをローカル実行する。R4〜R6はVMローカルのみ、R8も共通ローカル配備を先行し、後続のGitHub Actions → Tunnel → SSHは同一入口の起動adapterとする。GitHub Actions認定・Owner Passkey・公開ゲート/host lock・製品データの独立復旧は変更しない。設計決定は実環境受入ではない。
 
-The accepted Desktop Web toolchain is **TypeScript 7 (native compiler/type checking) + Vite 8 + vanilla-extract**, including `@vanilla-extract/css`, `@vanilla-extract/vite-plugin`, and `@vanilla-extract/recipes` for typed design tokens, Light/Dark/Paper theme contracts and component variants. React 19, Headless Tree and CodeMirror retain their existing responsibilities. Desktop workspace panels use react-resizable-panels. Vite remains the bundler; replacing it with Rsbuild or another bundler is not part of this decision. The iOS client remains native SwiftUI and does not share Web UI/CSS implementation.
+Desktop Webでは**TypeScript 7（native compiler／型検査）、Vite 8、vanilla-extract**を採用する。`@vanilla-extract/css`、`@vanilla-extract/vite-plugin`、`@vanilla-extract/recipes`を用いて、型付きdesign token、Light／Dark／Paperのtheme契約、component variantを扱う。React 19、Headless Tree、CodeMirrorは既存の責務を維持する。Desktop workspaceのpanelにはreact-resizable-panelsを使う。bundlerはViteとし、Rsbuildなどへの置き換えは本判断に含めない。iOS clientはnative SwiftUIとし、Web UI／CSS実装を共有しない。
 
-**WEB-01 — TypeScript 7 native compiler + Vite 8:** The compiler migration is implemented in the dependency manifests and workspace verification commands. Node ambient types are explicit; no TypeScript 5 fallback or diagnostic suppression is permitted. Acceptance requires workspace and test type checking, declaration emit, Core/Full builds and OCI, desktop/OAuth boundaries and browser verification. Exact-source CI evidence establishes acceptance for the integrated revision, not production deployment. See [#790](https://github.com/yohn-jp/codexia/issues/790).
+**WEB-01 — TypeScript 7 native compiler + Vite 8:** Node ambient typeを明示し、TypeScript 5へのfallbackや診断の抑制を認めない。受入にはworkspaceとtestの型検査、declaration emit、Core／Full buildとOCI、Desktop／OAuth境界、browser検証を必要とする。manifestとlockfileは宣言値・解決版の正本である。統合revisionの受入はexact-source CI証拠で判定し、本番配備の受入とは区別する。
 
-**WEB-02 — vanilla-extract:** The Desktop Web theme migration is integrated under [#791](https://github.com/yohn-jp/codexia/issues/791). This is an independent CSS migration after WEB-01; it is not a prerequisite for accepting the compiler migration. Preserve Light/Dark/Paper, CodeMirror and desktop interactions, compare CSS/JS output and performance, and remove superseded global CSS without retaining a duplicate theme authority. See [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, dependency inventory] and [LINK: DOC-VERIFICATION-CI-CD, CI acceptance].
+**WEB-02 — vanilla-extract:** CSS移行はWEB-01とは独立した作業であり、compiler移行の受入条件ではない。Light／Dark／Paper、CodeMirror、Desktop操作を維持し、CSS／JS出力と性能を比較する。置き換えたglobal CSSを削除し、themeの第二正本を残さない。[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存ライブラリの採用規約]と[LINK: DOC-VERIFICATION-CI-CD, CI受入]を参照する。
 
 [図をグラフィカルに閲覧する](https://yohn-jp.github.io/codexia/architecture/?diagram=system-1)
 

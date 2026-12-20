@@ -9,7 +9,7 @@ flowchart TD
     ACTIVE -->|PENDING / UNKNOWN| ACTIVE
     ACTIVE -->|ACTIVE| STATUS
     ACTIVE -->|REJECTED / CONFLICT| CFG
-    STATUS --> HIST["CON-33 /console/backups/history<br/>run/remote receipt"]
+    STATUS --> HIST["CON-33 /console/backups/history<br/>run／リモート受付記録"]
     HIST --> RECOVERY["CON-34 /console/backups/recovery<br/>独立復旧の証拠と運用導線"]
     RECOVERY -->|本番復元要求| BLOCK["Webでは禁止<br/>保護された運用プレーンを参照"]
     STATUS -->|明示確認| REQUEST["手動バックアップを要求<br/>202 = 受付のみ"]

@@ -1,5 +1,5 @@
 flowchart TD
-    ENTRY["/console/security / Passkeys"] --> OWNER{"owner sessionとfresh proof"}
+    ENTRY["/console/security / パスキー"] --> OWNER{"owner sessionと新しい認証証明を確認"}
     OWNER -->|不十分| LOGIN["再認証して戻る"]
     OWNER -->|OK| LIST["既存Passkey一覧"]
     LIST -->|追加| ADD["WebAuthn登録/同一owner照合"]

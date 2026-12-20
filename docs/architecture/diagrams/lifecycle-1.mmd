@@ -1,19 +1,19 @@
 flowchart TD
     INF["インフラ管理者: VM / Cloudflare管理・製品経路準備"] --> REQ["配備運用者: Deployment要求 / 所望release"]
-    REQ --> OBS["Production Preflight<br/>VM・DB・Auth・API・Frontend・操作記録"]
+    REQ --> OBS["本番の事前確認<br/>VM・DB・Auth・API・Frontend・操作記録"]
     OBS --> KNOWN{"必要な観測・承認が確定?"}
     KNOWN -->|いいえ| STOP["R0: 停止 / 前提準備"]
     KNOWN -->|はい| PENDING{"既知の未完了操作?"}
     PENDING -->|あり| REC["R1: 再開または切戻し"]
     REC --> OBS
     PENDING -->|なし| LOST{"既存状態の復旧が必要?"}
-    LOST -->|はい| RESTORE["R2: 復旧担当 / 独立ホスト<br/>backup・必要なSecret復元"]
+    LOST -->|はい| RESTORE["R2: 復旧担当 / 独立ホスト<br/>バックアップと必要なSecretを復元"]
     RESTORE --> HANDOFF["既存Preflight / 復元証拠・承認を照合"]
     HANDOFF -->|一致| RECOVERED["R3: 共通Ansible配備処理で公開"]
     HANDOFF -->|不成立| STOP
     RECOVERED --> ACCEPT
     LOST -->|いいえ| EMPTYDB{"DB不在を確認・新規承認済み・基盤正常?"}
-    EMPTYDB -->|はい| BOOT["R4: Actions → Access / Tunnel → SSH → Ansible<br/>基盤・VM内部秘密・DB/Auth"]
+    EMPTYDB -->|はい| BOOT["R4: Actions → Access / Tunnel → SSH → Ansible<br/>基盤・VM内部の秘密情報・DB／認証"]
     EMPTYDB -->|いいえ| INCOMPAT{"既存DB/Auth/Backend非互換?"}
     INCOMPAT -->|はい| STOP
     INCOMPAT -->|いいえ| DRIFT{"drift・障害?"}
@@ -28,10 +28,10 @@ flowchart TD
     OWNER -->|はい| API{"cleanなAPI未配備?"}
     API -->|はい| FRONT{"互換Frontend稼働済み?"}
     FRONT -->|いいえ| STOP
-    FRONT -->|はい| ACT["R6: 配備運用者 / Actions<br/>互換Frontend確認後の初回Backend activation"]
+    FRONT -->|はい| ACT["R6: 配備運用者 / Actions<br/>互換Frontend確認後にBackendを初回有効化"]
     API -->|いいえ| COMPAT{"通常release admission成立?"}
     COMPAT -->|いいえ| STOP
-    COMPAT -->|はい| UPDATE["R8: Actions / 通常更新<br/>Backend変更前はVMの共通backup経路<br/>同一digest no-op"]
+    COMPAT -->|はい| UPDATE["R8: Actions / 通常更新<br/>Backend変更前はVMの共通バックアップ経路<br/>同一digestなら更新なし"]
     MAINT --> OBS
     ACT --> ACCEPT["identity・health・Auth・データ・公開境界を検証"]
     UPDATE --> ACCEPT

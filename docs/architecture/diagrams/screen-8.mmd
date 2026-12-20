@@ -1,5 +1,5 @@
 flowchart TD
-    ENTRY["WRT-01から履歴"] --> LOAD["immutable Revision一覧取得"]
+    ENTRY["WRT-01から履歴"] --> LOAD["変更不能なRevisionの一覧を取得"]
     LOAD -->|失敗| RETRY["履歴取得を再試行"]
     RETRY --> LOAD
     LOAD -->|選択| DIFF["基準/現在の差分とIDを表示"]

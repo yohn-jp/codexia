@@ -3,24 +3,24 @@ flowchart TD
     VERIFY --> PASS{"すべての必須検証と証明が成功したか"}
     PASS -->|いいえ / 不明| BLOCK["停止: publish不可"]
     PASS -->|はい| BUILD["Backend release<br/>Core/Full OCIを不変digestで発行"]
-    BUILD --> HANDOFF["Read-only handoff<br/>main・producer・イメージ・証明書の照合"]
+    BUILD --> HANDOFF["読み取り専用の引継ぎ<br/>main・producer・イメージ・証明書の照合"]
     HANDOFF --> TRUST{"digestとcertificateが一致するか"}
     TRUST -->|いいえ| BLOCK
     TRUST -->|はい| QUEUE["codexia-production の保護された deploy queue"]
     QUEUE --> ENABLE{"有効化フラグと保護環境の承認あり"}
     ENABLE -->|いいえ| SKIP["安全に skip: VM不変"]
-    ENABLE -->|はい| FRESH["queue内でsourceとreleaseを再検証"]
+    ENABLE -->|はい| FRESH["queue内でソースとreleaseを再検証"]
     FRESH --> COMPAT{"Full / API epoch / schema fingerprint<br/>/ persistence format / auth schema の互換性"}
     COMPAT -->|不明または不一致| MAINT["停止: 非互換・不明状態を観測"]
-    COMPAT -->|一致| SSH["Access Service Auth / Tunnel → pinned SSH<br/>rootless codexia"]
+    COMPAT -->|一致| SSH["Access Service Auth / Tunnel → 固定SSH接続<br/>rootless方式のcodexia"]
     SSH --> LOCK["host lock / 中断transactionの回復確認"]
     LOCK --> SAME{"候補digestは稼働中と同一か"}
     SAME -->|はい| NOOP["healthとidentityを再確認<br/>再配置しない"]
     SAME -->|いいえ| STOP["製品公開ゲート閉鎖とAPI writer停止を確認"]
-    STOP --> BACKUP["age暗号化DB・historyバックアップ<br/>manifest/checksum・保存先を検証"]
+    STOP --> BACKUP["ageで暗号化したDB・履歴のバックアップ<br/>manifest／checksum・保存先を検証"]
     BACKUP --> OKBACK{"保全は成功したか"}
     OKBACK -->|いいえ| OLD["停止: 候補を起動せず旧状態を保護"]
-    OKBACK -->|はい| SWITCH["候補digest固定Quadlet / release recordを適用"]
+    OKBACK -->|はい| SWITCH["候補digestに固定したQuadlet／release recordを適用"]
     SWITCH --> HEALTH{"新APIの認証・DB・readiness検査"}
     HEALTH -->|成功| TUNNEL["製品公開ゲートを開放、外部疎通を監視"]
     HEALTH -->|失敗| ROLLBACK["既知良好のQuadletとrelease recordへ復帰"]

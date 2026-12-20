@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 70b151900e858e52e84145696d3c98aa
 STATEMENT: >>>
-**種別: 物理契約検証の規範。** データの意味・正本・整合性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model]、PostgreSQL固有の保存・復旧契約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB detail]、schemaを更新してよい条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, Update flow] / [LINK: DOC-DEPLOYMENT-BACKUP, Backup] / [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。SQL-first + pgTAP + `pg_catalog` + tblsを**仕様と実DBを照合する方式**として採用する。PostgreSQL正本がGit/ORMへ移るわけではない。
+**種別: 物理契約検証の規範。** データの意味・正本・整合性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, PostgreSQLデータモデル]、PostgreSQL固有の保存・復旧契約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細]、schemaを更新してよい条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] / [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] / [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。SQL-first + pgTAP + `pg_catalog` + tblsを**仕様と実DBを照合する方式**として採用する。PostgreSQL正本がGit/ORMへ移るわけではない。
 
 実装は `packages/persistence-postgres/tests/db-contract/` と `scripts/postgres-contract/` に置く。各実行は検証対象文書、API auth schema、宣言的DDL正本、pgschema固定版、lockfile、runner、期待catalogのexact-source identityを記録し、schema fingerprintと実DB catalogを照合する。
 <<<
@@ -39,7 +39,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 47b2a688330a4b5e87c2cf2928c53034
 UID: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION-ownership
-TITLE: ownership
+TITLE: 正本の所有者
 
 [TEXT]
 MID: bbae74171556a0f1888676d05c5f9a6c
@@ -48,10 +48,10 @@ STATEMENT: >>>
 | --- | --- | --- |
 | データ不変条件と採否 | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] | 要求/受入シナリオを明文化 |
 | 正式なアプリDDL | packages/persistence-postgres/schema/*.sql（4アプリschemaとbackup/） | 隔離DBへpgschemaで適用しschema catalogを取得し、再planの差分ゼロを確認 |
-| release identity | schema-source.ts、schema.ts、public schemaのcomment | DDL正本ファイルSHA-256から成るfingerprintとbindingの完全一致。物理一致はpgschema plan差分ゼロで別に証明 |
+| release識別 | schema-source.ts、schema.ts、public schemaのcomment | DDL正本ファイルSHA-256から成るfingerprintとbindingの完全一致。物理一致はpgschema plan差分ゼロで別に証明 |
 | 認証DDL | Better Auth公式migration + Codexiaのrevocation追加、独立したcodexia_auth schema | 専用role/schema、catalog fingerprint、公式バージョン間の変更の明示承認 |
 | 作成済みDBの観測 | PostgreSQL pg_catalog | table/column/PK/FK/CHECK/index/trigger/function/grantsを実DBから読取 |
-| DB受入テスト | pgTAP + SQL/Nodeの統合テスト | スキーマ構造、拒否、実transaction、異常系、復旧 |
+| DB受入test | pgTAP + SQL/Nodeの統合テスト | スキーマ構造、拒否、実transaction、異常系、復旧 |
 | ERD/辞書 | tblsで生成 | 宣言的スキーマを適用した**使い捨てDB**の観測の派生物。手編集しない |
 
 宣言的SQLを「設計書より上位」にしない。SQLは**承認済み物理詳細を実行可能な形にする契約**であり、論理データ設計と矛盾したら `DEVIATION` とする。コードを逆に追認して設計を改変しない。
@@ -117,7 +117,7 @@ STATEMENT: >>>
 | DBV-007 | backup/restore | encrypted backupをisolated targetへ復元し、schema fingerprint、原稿/Revision/ownerの同一性と可用性を確認 |
 | DBV-008 | schema update | 正規の明示メンテナンスだけが加算的な差分DDLを許す。OCI起動や互換イメージ更新が暗黙にschemaを変更しない |
 
-各TEST-IDを [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, Traceability] に関連付け、アプリ単体/実DB/デプロイのどの層が証明するかを明確にする。
+各TEST-IDを [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡性登録簿] に関連付け、アプリ単体/実DB/デプロイのどの層が証明するかを明確にする。
 <<<
 
 [[/SECTION]]

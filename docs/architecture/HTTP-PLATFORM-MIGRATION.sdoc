@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: e73611f602688202b641c2d8e954255b
 STATEMENT: >>>
-**種別: 採用済み設計。** HTTPワイヤ契約は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract]、principal・method・resource・effect認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、OAuthは [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API AuthN/AuthZ] が所有する。[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain] に基づき、**TypeSpec → OpenAPI 3.1 → Fastify JSON Schema/Ajvと生成クライアント**へ一方向に接続する。Honoへのランタイム移行は採用しない。
+**種別: 採用済み設計。** HTTPワイヤ契約は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約]、principal・method・resource・effect認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]、OAuthは [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可] が所有する。[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, ツールチェーン] に基づき、**TypeSpec → OpenAPI 3.1 → Fastify JSON Schema/Ajvと生成クライアント**へ一方向に接続する。Honoへのランタイム移行は採用しない。
 
 TypeSpecからの生成、スキーマ変換と検査は `packages/http-contract` が所有する。
 本番 API と setup 専用 API は TypeSpec から生成した Fastify スキーマを使用する。
@@ -35,7 +35,7 @@ STATEMENT: >>>
 | HTTP runtime | **Fastify v5系（導入時に最新安定を確認）** | Hono: Web標準とOrval Hono server generatorは利点だが、VM上のNode専用APIではFastifyのAjv validation、response serializer、encapsulated plugins、onClose等の既存機能を置き換える利益が限定的。全面移行は不要 |
 | Wire契約 | **TypeSpec + OpenAPI 3.1.0** | OpenAPI YAMLの独立手書き: DTO/operationを重複管理する |
 | HTTP検証 | **Fastify JSON Schema/Ajv + response serializer** | ZodをHTTP wireの第二の手書き正本にする方式: schemaの二重定義が発生する |
-| 生成client | **Web TypeScript: Orval / iOS SwiftUI: 同一OpenAPIからSwift生成client** | OrvalをSwift generatorとみなさず、iOS wire DTOの第二手書き正本を作らない。詳細は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS Native設計] |
+| 生成client | **Web TypeScript: Orval / iOS SwiftUI: 同一OpenAPIからSwift生成client** | OrvalをSwift generatorとみなさず、iOS wire DTOの第二手書き正本を作らない。詳細は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOSネイティブ設計] |
 | 業務/MCP schema | **Zod v4** | TypeBoxを別のHTTP schema正本として導入する方式: 生成されたJSON Schemaと二重化する |
 
 **公式参照:** [Fastify validation/serialization](https://fastify.dev/docs/latest/Reference/Validation-and-Serialization/)、[Fastify plugins/encapsulation](https://fastify.dev/docs/latest/Reference/Encapsulation/)、[Fastify lifecycle](https://fastify.dev/docs/latest/Reference/Lifecycle/)、[TypeSpec OpenAPI emitter](https://typespec.io/docs/emitters/openapi3/reference/emitter/)、[Orval output configuration](https://orval.dev/docs/reference/configuration/output/)。
@@ -80,7 +80,7 @@ STATEMENT: >>>
   承認済みの公開スキーマと実応答の差が記録されている操作では、TypeSpecの `x-codexia-desktop-response-schema` がDesktop Webで検証する実応答のスキーマを参照する。
   oasdiffは公開OpenAPIのスキーマを引き続き比較する。
   現行Swift生成のnullable正規化は同じ3.1方言内で型とnullの和を表し、扱えない形では失敗する。
-  iOSでのOAuth、headers、Idempotency-Key、abort/retry、status別応答、streamingの受入は [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI正本] に従う。
+  iOSでのOAuth、headers、Idempotency-Key、abort/retry、status別応答、streamingの受入は [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計の正本] に従う。
 - Desktop Webのfetch境界で、OWNER-APIのbearer、Consoleの同一origin cookie、初期セットアップの資格情報ポリシーを適用する。
   JSON成功応答は生成Zod schemaで検証し、追加フィールドを保持する。Job EventStreamは生成関数から未消費のレスポンスを受け取り、既存のストリーム処理へ渡す。
   呼び出し側が中断と再送を制御する。保存の再送では最初と同じ冪等性キーを使用する。
@@ -162,10 +162,10 @@ TITLE: 導入と受入
 MID: b5a8c9f9196a7d641ff850af95253ae1
 STATEMENT: >>>
 - **A: インベントリ** — Fastify catch-all、persistence dispatch、Better Auth、MCP、module contributions、share reader、health、SSEの全method/pathとschema/認可を列挙。
-- **B: 契約生成** — TypeSpec→OpenAPI 3.1→Redocly/oasdiff、OpenAPI→Fastify schema/route定義とOrval Web clientを生成・照合。iOS Swift生成の受入は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI正本]に分離する。変換後のSchemaで正常/異常/境界を試し、変換で情報を失ったらfail。
+- **B: 契約生成** — TypeSpec→OpenAPI 3.1→Redocly/oasdiff、OpenAPI→Fastify schema/route定義とOrval Web clientを生成・照合。iOS Swift生成の受入は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計の正本]に分離する。変換後のSchemaで正常/異常/境界を試し、変換で情報を失ったらfail。
 - **C: 明示ルート** — Fastify上でrouteを段階移管し、中央admission、Ajv、response serializer、エラーとstreamingを検証。業務handlerをgenerator-owned directoryへ置かない。
 - **D: 特殊経路** — Better Auth、MCP SDK v2、module HTTP、SSE、public reader、graceful shutdownを検証。旧catch-all/二重validator/不要compatibilityを除去。
-- **E: 実動作認定** — 実DB/API/MCP/正式対応Chromium/OCIの受入を維持し、ブラウザー実行はChromiumに一本化し、[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution] に従い、contract testとexact-source CI証拠を結合する。
+- **E: 実動作認定** — 実DB/API/MCP/正式対応Chromium/OCIの受入を維持し、ブラウザー実行はChromiumに一本化し、[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E検証] に従い、contract testとexact-source CI証拠を結合する。
 
 **Fastify vs Honoの実装ベンチマークは選定条件としない。** Fastifyを維持した状態での性能回帰（p50/p95/p99、RSS、SSE、起動・drain）は別途確認する。仕様からの生成、認可、stream、response serializer、DB semanticsが成立しない場合は未完了と判定する。
 
@@ -179,7 +179,7 @@ Swiftは `ios/CodexiaTransport/Package.resolved` を使用し、oasdiffは取得
 [[SECTION]]
 MID: a6a77c6043f44791af8b00c19a0c1301
 UID: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION-operation-authorization-and-response-closure
-TITLE: 生成admissionと応答契約の完全化
+TITLE: 生成routeの受付と応答契約の完全化
 
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1302

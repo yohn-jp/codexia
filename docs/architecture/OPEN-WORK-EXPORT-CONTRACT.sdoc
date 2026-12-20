@@ -75,7 +75,7 @@ Desktop Web の作品パネル [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, LIB-01.
 `200` のメディア型が `application/zip` で、宣言された応答長が上限内のときに受信を続ける。
 受信量が宣言値を超えた時点で中断し、転送の正常終了時に実測値が宣言値と一致する場合にだけ保存用のファイルをブラウザーへ渡す。
 状態表示は「ZIP の受信完了」とし、ブラウザーによる保存先とファイル書き込みの成否はブラウザーが所有する。
-Native iOS の操作追加は凍結解除後に [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, Native 契約]で扱う。
+Native iOS の操作追加は凍結解除後に [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, ネイティブ契約]で扱う。
 <<<
 
 [[/SECTION]]

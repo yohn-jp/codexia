@@ -1,4 +1,12 @@
 stateDiagram-v2
+    state "正常な旧版" as HealthyOld
+    state "検証済み" as Validated
+    state "書き込み停止済み" as Quiesced
+    state "バックアップ済み" as BackedUp
+    state "候補版" as Candidate
+    state "正常な新版" as HealthyNew
+    state "復元中" as Restoring
+    state "隔離中" as Isolated
     [*] --> HealthyOld
     HealthyOld --> Validated : 新版の証明と互換性
     Validated --> HealthyOld : 同一digest / 更新不要
