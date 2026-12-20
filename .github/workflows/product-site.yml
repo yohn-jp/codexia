@@ -156,11 +156,13 @@ jobs:
         run: |
           set -euo pipefail
           url="${VERSION_URL%/}/codexia/"
-          curl --fail --silent --show-error --max-time 30 -D "$RUNNER_TEMP/product-site-headers" "${url}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/product-site-index.html"
+          # Version URL は upload 直後に伝播するまで 5xx を返すことがあるため、curl 標準の再試行で有限に待つ。
+          retry=(--retry 6 --retry-delay 5 --retry-all-errors)
+          curl --fail --silent --show-error --max-time 30 "${retry[@]}" -D "$RUNNER_TEMP/product-site-headers" "${url}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/product-site-index.html"
           grep -F "<meta name=\"codexia-source\" content=\"$GITHUB_SHA\">" "$RUNNER_TEMP/product-site-index.html"
           grep -i '^content-security-policy:' "$RUNNER_TEMP/product-site-headers"
           for asset in site.css site.js favicon.svg display.woff2 display-font-OFL.txt; do
-            curl --fail --silent --show-error --max-time 30 "${url}${asset}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/$asset"
+            curl --fail --silent --show-error --max-time 30 "${retry[@]}" "${url}${asset}?source=$GITHUB_SHA" -o "$RUNNER_TEMP/$asset"
             cmp "edge/product-site/dist/codexia/$asset" "$RUNNER_TEMP/$asset"
           done
       - name: Promote only the verified Worker version
