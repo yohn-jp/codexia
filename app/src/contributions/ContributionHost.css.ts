@@ -54,8 +54,8 @@ export const browserPanelForm: Record<BrowserPanelFormPart, string> = {
   text: fieldStyle({ control: 'text' }),
   select: fieldStyle({ control: 'select' }),
   check: fieldStyle({ control: 'check' }),
-  primary: buttonStyle({ tone: 'primary', size: 'compact' }),
-  secondary: buttonStyle({ tone: 'outline', size: 'compact' }),
+  primary: style([buttonStyle({ tone: 'primary', size: 'compact' }), { fontSize: '0.875rem' }]),
+  secondary: style([buttonStyle({ tone: 'outline', size: 'compact' }), { fontSize: '0.875rem' }]),
   status: style([
     statusStyle(),
     {
