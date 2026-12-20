@@ -27,7 +27,7 @@ jobs:
   publish:
     name: Build, attest and store the exact Bootstrap .deb
     needs: standard
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write

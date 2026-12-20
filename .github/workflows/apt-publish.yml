@@ -30,7 +30,7 @@ jobs:
   publish:
     name: Publish the signed APT repository to R2
     if: github.repository == 'yohn-jp/codexia' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     environment: apt-publish
     env:

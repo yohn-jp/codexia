@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   audit:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -211,7 +211,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   reference:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -400,7 +400,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: pack
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read

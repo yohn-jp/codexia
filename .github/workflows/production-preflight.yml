@@ -41,7 +41,7 @@ jobs:
   probe:
     name: Verify production Access and identity paths
     if: github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'access'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: codexia-production
     steps:
@@ -74,7 +74,7 @@ jobs:
   lifecycle-candidate:
     name: Verify certified candidate pair before observing the production host
     if: github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'lifecycle'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     environment: codexia-production
     permissions:
@@ -126,7 +126,7 @@ jobs:
     name: Observe the pinned production host without mutation
     needs: lifecycle-candidate
     if: github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'lifecycle'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: ${{ inputs.management == 'bootstrap' && 'codexia-bootstrap' || 'codexia-production' }}
     permissions:
@@ -216,7 +216,7 @@ jobs:
     name: Compute the read-only lifecycle plan from fresh host and certified candidate evidence
     needs: [lifecycle-candidate, lifecycle-host]
     if: always() && !cancelled() && github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'lifecycle'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     environment: codexia-production
     permissions:
