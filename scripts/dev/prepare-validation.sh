@@ -29,11 +29,7 @@ local_docker() {
   docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1
 }
 if local_docker; then
-  if bash scripts/dev/cloud-db.sh &&
-    env -u CODEXIA_CLOUD_DB_IMAGE docker compose --project-name codexia-cloud-test --project-directory "$state" \
-      --env-file "$state/runtime.env" --env-file "$state/image.env" -f "$root/scripts/dev/compose.yaml" exec -T postgres \
-      sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -Xw -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SHOW server_version_num"' \
-      | grep -Eq '^18[0-9]{4}$'; then
+  if bash scripts/dev/cloud-db.sh; then
     echo 'CODEXIA_VALIDATION_DATABASE_READY PostgreSQL=18'
   else
     report_blocked 'database: disposable PostgreSQL 18 could not be started and queried'

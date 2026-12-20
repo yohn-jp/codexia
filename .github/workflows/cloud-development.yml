@@ -63,9 +63,10 @@ jobs:
           mkdir -p "$CODEXIA_CLOUD_STATE_DIR"
           state="$CODEXIA_CLOUD_STATE_DIR"
           cleanup() {
-            if [[ -s "$state/runtime.env" && -s "$state/image.env" ]]; then
-              docker compose --project-name codexia-cloud-test --project-directory "$state" \
-                --env-file "$state/runtime.env" --env-file "$state/image.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" \
+            if [[ -s "$state/runtime.env" ]]; then
+              CODEXIA_CLOUD_DB_IMAGE="$(sed -n 's/^Image=//p' "$GITHUB_WORKSPACE/deploy/quadlet/codexia-db.container")" \
+                docker compose --project-name codexia-cloud-test --project-directory "$state" \
+                --env-file "$state/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" \
                 down --volumes >/dev/null 2>&1 || true
             fi
           }
@@ -99,7 +100,15 @@ jobs:
           set -euo pipefail
           export CODEXIA_CLOUD_STATE_DIR="$RUNNER_TEMP/codexia-cloud-host"
           mkdir -p "$CODEXIA_CLOUD_STATE_DIR"
-          trap 'if [[ -s "$CODEXIA_CLOUD_STATE_DIR/runtime.env" && -s "$CODEXIA_CLOUD_STATE_DIR/image.env" ]]; then docker compose --project-name codexia-cloud-test --project-directory "$CODEXIA_CLOUD_STATE_DIR" --env-file "$CODEXIA_CLOUD_STATE_DIR/runtime.env" --env-file "$CODEXIA_CLOUD_STATE_DIR/image.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" down --volumes >/dev/null 2>&1 || true; fi' EXIT
+          cleanup() {
+            if [[ -s "$CODEXIA_CLOUD_STATE_DIR/runtime.env" ]]; then
+              CODEXIA_CLOUD_DB_IMAGE="$(sed -n 's/^Image=//p' "$GITHUB_WORKSPACE/deploy/quadlet/codexia-db.container")" \
+                docker compose --project-name codexia-cloud-test --project-directory "$CODEXIA_CLOUD_STATE_DIR" \
+                --env-file "$CODEXIA_CLOUD_STATE_DIR/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" \
+                down --volumes >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
           bash -n scripts/dev/prepare-validation.sh
           mkdir -p "$HOME/.local/share/codexia-dev"
           printf 'export CODEXIA_SETUP_SMOKE=1\n' > "$HOME/.local/share/codexia-dev/env.sh"

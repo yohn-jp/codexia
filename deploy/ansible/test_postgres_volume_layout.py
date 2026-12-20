@@ -53,16 +53,6 @@ class PostgresVolumeLayoutTests(unittest.TestCase):
             )
             self.assertEqual((pgdata / "PG_VERSION").read_bytes(), before)
 
-    def test_postgres_17_legacy_layout_is_rejected_without_rewriting_the_volume(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            version = root / "pgdata" / "PG_VERSION"
-            version.parent.mkdir()
-            version.write_bytes(b"17\n")
-            self.assertEqual(inspect_volume(root), {"state": "mismatch", "reason": "unexpected-volume-layout"})
-            self.assertEqual(list(root.iterdir()), [version.parent])
-            self.assertEqual(version.read_bytes(), b"17\n")
-
     def test_nonempty_cluster_without_pg_version_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             pgdata = Path(temporary) / "18" / "docker"
@@ -74,12 +64,18 @@ class PostgresVolumeLayoutTests(unittest.TestCase):
             )
 
     def test_data_outside_the_canonical_pgdata_directory_is_rejected(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            (Path(temporary) / "PG_VERSION").write_text("18\n", encoding="ascii")
-            self.assertEqual(
-                inspect_volume(Path(temporary)),
-                {"state": "mismatch", "reason": "unexpected-volume-layout"},
-            )
+        for relative in ("PG_VERSION", "pgdata/PG_VERSION"):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                version = root / relative
+                version.parent.mkdir(exist_ok=True)
+                version.write_bytes(b"17\n")
+                self.assertEqual(
+                    inspect_volume(root),
+                    {"state": "mismatch", "reason": "unexpected-volume-layout"},
+                )
+                self.assertEqual(version.read_bytes(), b"17\n")
+                self.assertFalse((root / "18").exists())
 
     def test_symlinked_major_directory_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

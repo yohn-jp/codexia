@@ -15,11 +15,6 @@ image="$(sed -n 's/^Image=//p' "$quadlet")"
   echo 'Cloud verification requires the single pinned PostgreSQL 18 image from the database Quadlet.' >&2
   exit 78
 }
-image_env="$(mktemp "$state/image.XXXXXX")"
-trap 'rm -f -- "$image_env"' EXIT
-printf 'CODEXIA_CLOUD_DB_IMAGE=%s\n' "$image" > "$image_env"
-mv -T -- "$image_env" "$state/image.env"
-trap - EXIT
 
 if [[ ! -s "$runtime" ]]; then
   password="$(openssl rand -hex 32)"
@@ -50,7 +45,7 @@ trap - EXIT
 
 # Use the saved password and port, not an ambient override. Compose provides
 # startup, health-based waiting, and container/volume lifecycle management.
-env -u CODEXIA_CLOUD_DB_PASSWORD -u CODEXIA_CLOUD_DB_PORT -u CODEXIA_CLOUD_DB_IMAGE \
+env -u CODEXIA_CLOUD_DB_PASSWORD -u CODEXIA_CLOUD_DB_PORT CODEXIA_CLOUD_DB_IMAGE="$image" \
   docker compose --project-name codexia-cloud-test \
-  --project-directory "$state" --env-file "$runtime" --env-file "$state/image.env" -f "$here/compose.yaml" up -d --wait --wait-timeout 60
+  --project-directory "$state" --env-file "$runtime" -f "$here/compose.yaml" up -d --wait --wait-timeout 60
 printf 'Disposable PostgreSQL ready. Source %s for database-backed checks.\n' "$runtime"

@@ -3804,12 +3804,62 @@
     {
       "schema": "codexia_auth",
       "relation": "account",
+      "name": "account_accountId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"accountId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "account",
+      "name": "account_createdAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"createdAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "account",
+      "name": "account_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "account",
       "name": "account_pkey",
       "kind": "p",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "account",
+      "name": "account_providerId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"providerId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "account",
+      "name": "account_updatedAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"updatedAt\""
     },
     {
       "schema": "codexia_auth",
@@ -3823,6 +3873,16 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "account",
+      "name": "account_userId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"userId\""
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "oauthAccessToken",
       "name": "oauthAccessToken_clientId_fkey",
       "kind": "f",
@@ -3830,6 +3890,46 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "FOREIGN KEY (\"clientId\") REFERENCES codexia_auth.\"oauthClient\"(\"clientId\") ON DELETE CASCADE"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthAccessToken",
+      "name": "oauthAccessToken_clientId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"clientId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthAccessToken",
+      "name": "oauthAccessToken_createdAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"createdAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthAccessToken",
+      "name": "oauthAccessToken_expiresAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"expiresAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthAccessToken",
+      "name": "oauthAccessToken_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
     },
     {
       "schema": "codexia_auth",
@@ -3854,6 +3954,16 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthAccessToken",
+      "name": "oauthAccessToken_scopes_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL scopes"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthAccessToken",
       "name": "oauthAccessToken_sessionId_fkey",
       "kind": "f",
       "deferrable": false,
@@ -3870,6 +3980,16 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "UNIQUE (token)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthAccessToken",
+      "name": "oauthAccessToken_token_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL token"
     },
     {
       "schema": "codexia_auth",
@@ -3894,6 +4014,26 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
+      "name": "oauthClient_clientId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"clientId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthClient",
+      "name": "oauthClient_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthClient",
       "name": "oauthClient_pkey",
       "kind": "p",
       "deferrable": false,
@@ -3904,12 +4044,42 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthClient",
+      "name": "oauthClient_redirectUris_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"redirectUris\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthClient",
       "name": "oauthClient_userId_fkey",
       "kind": "f",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "FOREIGN KEY (\"userId\") REFERENCES codexia_auth.\"user\"(id) ON DELETE CASCADE"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthClientAssertion",
+      "name": "oauthClientAssertion_expiresAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"expiresAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthClientAssertion",
+      "name": "oauthClientAssertion_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
     },
     {
       "schema": "codexia_auth",
@@ -3934,6 +4104,26 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthClientResource",
+      "name": "oauthClientResource_clientId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"clientId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthClientResource",
+      "name": "oauthClientResource_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthClientResource",
       "name": "oauthClientResource_pkey",
       "kind": "p",
       "deferrable": false,
@@ -3953,6 +4143,16 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "oauthClientResource",
+      "name": "oauthClientResource_resourceId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"resourceId\""
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "oauthConsent",
       "name": "oauthConsent_clientId_fkey",
       "kind": "f",
@@ -3964,12 +4164,62 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthConsent",
+      "name": "oauthConsent_clientId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"clientId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthConsent",
+      "name": "oauthConsent_createdAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"createdAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthConsent",
+      "name": "oauthConsent_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthConsent",
       "name": "oauthConsent_pkey",
       "kind": "p",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthConsent",
+      "name": "oauthConsent_scopes_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL scopes"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthConsent",
+      "name": "oauthConsent_updatedAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"updatedAt\""
     },
     {
       "schema": "codexia_auth",
@@ -3994,12 +4244,62 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
+      "name": "oauthRefreshToken_clientId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"clientId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthRefreshToken",
+      "name": "oauthRefreshToken_createdAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"createdAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthRefreshToken",
+      "name": "oauthRefreshToken_expiresAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"expiresAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthRefreshToken",
+      "name": "oauthRefreshToken_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthRefreshToken",
       "name": "oauthRefreshToken_pkey",
       "kind": "p",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthRefreshToken",
+      "name": "oauthRefreshToken_scopes_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL scopes"
     },
     {
       "schema": "codexia_auth",
@@ -4024,12 +4324,42 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthRefreshToken",
+      "name": "oauthRefreshToken_token_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL token"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthRefreshToken",
       "name": "oauthRefreshToken_userId_fkey",
       "kind": "f",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "FOREIGN KEY (\"userId\") REFERENCES codexia_auth.\"user\"(id) ON DELETE CASCADE"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthRefreshToken",
+      "name": "oauthRefreshToken_userId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"userId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthResource",
+      "name": "oauthResource_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
     },
     {
       "schema": "codexia_auth",
@@ -4044,12 +4374,82 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthResource",
+      "name": "oauthResource_identifier_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL identifier"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthResource",
+      "name": "oauthResource_name_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL name"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "oauthResource",
       "name": "oauthResource_pkey",
       "kind": "p",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey",
+      "name": "passkey_backedUp_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"backedUp\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey",
+      "name": "passkey_counter_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL counter"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey",
+      "name": "passkey_credentialID_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"credentialID\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey",
+      "name": "passkey_deviceType_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"deviceType\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey",
+      "name": "passkey_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
     },
     {
       "schema": "codexia_auth",
@@ -4064,12 +4464,72 @@
     {
       "schema": "codexia_auth",
       "relation": "passkey",
+      "name": "passkey_publicKey_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"publicKey\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey",
       "name": "passkey_userId_fkey",
       "kind": "f",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "FOREIGN KEY (\"userId\") REFERENCES codexia_auth.\"user\"(id) ON DELETE CASCADE"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey",
+      "name": "passkey_userId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"userId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey_recovery_audit",
+      "name": "passkey_recovery_audit_access_grants_revoked_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL access_grants_revoked"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey_recovery_audit",
+      "name": "passkey_recovery_audit_grant_expires_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL grant_expires_at"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey_recovery_audit",
+      "name": "passkey_recovery_audit_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey_recovery_audit",
+      "name": "passkey_recovery_audit_owner_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL owner_id"
     },
     {
       "schema": "codexia_auth",
@@ -4080,6 +4540,66 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey_recovery_audit",
+      "name": "passkey_recovery_audit_recorded_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL recorded_at"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey_recovery_audit",
+      "name": "passkey_recovery_audit_refresh_grants_revoked_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL refresh_grants_revoked"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "passkey_recovery_audit",
+      "name": "passkey_recovery_audit_sessions_revoked_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL sessions_revoked"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "session",
+      "name": "session_createdAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"createdAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "session",
+      "name": "session_expiresAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"expiresAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "session",
+      "name": "session_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
     },
     {
       "schema": "codexia_auth",
@@ -4104,12 +4624,62 @@
     {
       "schema": "codexia_auth",
       "relation": "session",
+      "name": "session_token_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL token"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "session",
+      "name": "session_updatedAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"updatedAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "session",
       "name": "session_userId_fkey",
       "kind": "f",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "FOREIGN KEY (\"userId\") REFERENCES codexia_auth.\"user\"(id) ON DELETE CASCADE"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "session",
+      "name": "session_userId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"userId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "user",
+      "name": "user_createdAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"createdAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "user",
+      "name": "user_emailVerified_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"emailVerified\""
     },
     {
       "schema": "codexia_auth",
@@ -4124,12 +4694,92 @@
     {
       "schema": "codexia_auth",
       "relation": "user",
+      "name": "user_email_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL email"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "user",
+      "name": "user_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "user",
+      "name": "user_name_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL name"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "user",
       "name": "user_pkey",
       "kind": "p",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "user",
+      "name": "user_updatedAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"updatedAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "verification",
+      "name": "verification_createdAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"createdAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "verification",
+      "name": "verification_expiresAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"expiresAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "verification",
+      "name": "verification_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "verification",
+      "name": "verification_identifier_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL identifier"
     },
     {
       "schema": "codexia_auth",
@@ -4142,6 +4792,46 @@
       "definition": "PRIMARY KEY (id)"
     },
     {
+      "schema": "codexia_auth",
+      "relation": "verification",
+      "name": "verification_updatedAt_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"updatedAt\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "verification",
+      "name": "verification_value_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL value"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "name": "anchor_history_document_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL document_id"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "name": "anchor_history_evidence_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL evidence_id"
+    },
+    {
       "schema": "public",
       "relation": "anchor_history",
       "name": "anchor_history_from_utf16_check",
@@ -4150,6 +4840,16 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((from_utf16 >= 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "name": "anchor_history_from_utf16_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL from_utf16"
     },
     {
       "schema": "public",
@@ -4184,12 +4884,42 @@
     {
       "schema": "public",
       "relation": "anchor_history",
+      "name": "anchor_history_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
       "name": "anchor_history_range_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((to_utf16 >= from_utf16))"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "name": "anchor_history_recorded_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL recorded_at"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "name": "anchor_history_revision_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL revision_id"
     },
     {
       "schema": "public",
@@ -4204,12 +4934,42 @@
     {
       "schema": "public",
       "relation": "anchor_history",
+      "name": "anchor_history_status_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL status"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "name": "anchor_history_to_utf16_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL to_utf16"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
       "name": "anchor_history_version_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((version > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "anchor_history",
+      "name": "anchor_history_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
     },
     {
       "schema": "public",
@@ -4224,12 +4984,62 @@
     {
       "schema": "public",
       "relation": "assertion",
+      "name": "assertion_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "name": "assertion_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "name": "assertion_modality_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL modality"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
       "name": "assertion_narrative_time_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((jsonb_typeof(narrative_time) = 'object'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "name": "assertion_narrative_time_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL narrative_time"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "name": "assertion_perspective_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL perspective"
     },
     {
       "schema": "public",
@@ -4254,12 +5064,32 @@
     {
       "schema": "public",
       "relation": "assertion",
+      "name": "assertion_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
       "name": "assertion_proposition_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((jsonb_typeof(proposition) = 'object'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "name": "assertion_proposition_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL proposition"
     },
     {
       "schema": "public",
@@ -4274,12 +5104,72 @@
     {
       "schema": "public",
       "relation": "assertion",
+      "name": "assertion_status_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL status"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "name": "assertion_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
       "name": "assertion_version_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((version > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion",
+      "name": "assertion_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "name": "assertion_evidence_assertion_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL assertion_id"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "name": "assertion_evidence_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "name": "assertion_evidence_evidence_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL evidence_id"
     },
     {
       "schema": "public",
@@ -4290,6 +5180,16 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((evidence_role = ANY (ARRAY['supports'::text, 'contradicts'::text, 'quotes'::text, 'context'::text])))"
+    },
+    {
+      "schema": "public",
+      "relation": "assertion_evidence",
+      "name": "assertion_evidence_evidence_role_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL evidence_role"
     },
     {
       "schema": "public",
@@ -4323,6 +5223,16 @@
     },
     {
       "schema": "public",
+      "relation": "assertion_evidence",
+      "name": "assertion_evidence_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
       "relation": "change_set",
       "name": "change_set_author_id_check",
       "kind": "c",
@@ -4330,6 +5240,16 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((length(btrim(author_id)) > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "name": "change_set_author_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL author_id"
     },
     {
       "schema": "public",
@@ -4364,6 +5284,26 @@
     {
       "schema": "public",
       "relation": "change_set",
+      "name": "change_set_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "name": "change_set_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
       "name": "change_set_idempotency_key_check",
       "kind": "c",
       "deferrable": false,
@@ -4374,12 +5314,32 @@
     {
       "schema": "public",
       "relation": "change_set",
+      "name": "change_set_idempotency_key_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL idempotency_key"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
       "name": "change_set_operations_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK (((jsonb_typeof(operations) = 'array'::text) AND (jsonb_array_length(operations) > 0)))"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "name": "change_set_operations_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL operations"
     },
     {
       "schema": "public",
@@ -4414,12 +5374,32 @@
     {
       "schema": "public",
       "relation": "change_set",
+      "name": "change_set_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
       "name": "change_set_provenance_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((jsonb_typeof(provenance) = 'object'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "name": "change_set_provenance_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL provenance"
     },
     {
       "schema": "public",
@@ -4434,12 +5414,32 @@
     {
       "schema": "public",
       "relation": "change_set",
+      "name": "change_set_read_set_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL read_set"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
       "name": "change_set_request_sha256_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((request_sha256 ~ '^[0-9a-f]{64}$'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "name": "change_set_request_sha256_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL request_sha256"
     },
     {
       "schema": "public",
@@ -4454,6 +5454,16 @@
     {
       "schema": "public",
       "relation": "change_set",
+      "name": "change_set_status_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL status"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
       "name": "change_set_version_check",
       "kind": "c",
       "deferrable": false,
@@ -4464,12 +5474,32 @@
     {
       "schema": "public",
       "relation": "change_set",
+      "name": "change_set_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
       "name": "change_set_write_set_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((jsonb_typeof(write_set) = 'array'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "change_set",
+      "name": "change_set_write_set_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL write_set"
     },
     {
       "schema": "public",
@@ -4484,6 +5514,16 @@
     {
       "schema": "public",
       "relation": "document",
+      "name": "document_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "document",
       "name": "document_head_revision_fk",
       "kind": "f",
       "deferrable": true,
@@ -4494,12 +5534,42 @@
     {
       "schema": "public",
       "relation": "document",
+      "name": "document_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "public",
+      "relation": "document",
       "name": "document_kind_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((length(btrim(kind)) > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "name": "document_kind_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL kind"
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "name": "document_order_key_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL order_key"
     },
     {
       "schema": "public",
@@ -4534,6 +5604,16 @@
     {
       "schema": "public",
       "relation": "document",
+      "name": "document_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "document",
       "name": "document_project_id_parent_id_fkey",
       "kind": "f",
       "deferrable": false,
@@ -4554,12 +5634,42 @@
     {
       "schema": "public",
       "relation": "document",
+      "name": "document_title_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL title"
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "name": "document_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
+    },
+    {
+      "schema": "public",
+      "relation": "document",
       "name": "document_version_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((version >= 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "document",
+      "name": "document_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
     },
     {
       "schema": "public",
@@ -4570,6 +5680,56 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((length(btrim(author_id)) > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "name": "document_revision_author_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL author_id"
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "name": "document_revision_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "name": "document_revision_document_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL document_id"
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "name": "document_revision_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "name": "document_revision_markdown_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL markdown"
     },
     {
       "schema": "public",
@@ -4604,12 +5764,72 @@
     {
       "schema": "public",
       "relation": "document_revision",
+      "name": "document_revision_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
       "name": "document_revision_sha256_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "document_revision",
+      "name": "document_revision_sha256_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL sha256"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "name": "edit_operation_change_desc_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL change_desc"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "name": "edit_operation_client_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL client_id"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "name": "edit_operation_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "name": "edit_operation_document_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL document_id"
     },
     {
       "schema": "public",
@@ -4624,12 +5844,42 @@
     {
       "schema": "public",
       "relation": "edit_operation",
+      "name": "edit_operation_idempotency_key_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL idempotency_key"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "name": "edit_operation_new_revision_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL new_revision_id"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
       "name": "edit_operation_operation_type_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((operation_type = ANY (ARRAY['document.create'::text, 'document.save'::text, 'document.restore'::text])))"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "name": "edit_operation_operation_type_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL operation_type"
     },
     {
       "schema": "public",
@@ -4674,12 +5924,72 @@
     {
       "schema": "public",
       "relation": "edit_operation",
+      "name": "edit_operation_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
       "name": "edit_operation_request_sha256_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((request_sha256 ~ '^[0-9a-f]{64}$'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "name": "edit_operation_request_sha256_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL request_sha256"
+    },
+    {
+      "schema": "public",
+      "relation": "edit_operation",
+      "name": "edit_operation_response_document_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL response_document"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "name": "knowledge_alias_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "name": "knowledge_alias_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "name": "knowledge_alias_node_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL node_id"
     },
     {
       "schema": "public",
@@ -4690,6 +6000,16 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((length(btrim(normalized)) > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "name": "knowledge_alias_normalized_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL normalized"
     },
     {
       "schema": "public",
@@ -4714,6 +6034,16 @@
     {
       "schema": "public",
       "relation": "knowledge_alias",
+      "name": "knowledge_alias_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
       "name": "knowledge_alias_status_check",
       "kind": "c",
       "deferrable": false,
@@ -4724,12 +6054,42 @@
     {
       "schema": "public",
       "relation": "knowledge_alias",
+      "name": "knowledge_alias_status_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL status"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
       "name": "knowledge_alias_surface_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((length(btrim(surface)) > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "name": "knowledge_alias_surface_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL surface"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_alias",
+      "name": "knowledge_alias_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
     },
     {
       "schema": "public",
@@ -4744,12 +6104,52 @@
     {
       "schema": "public",
       "relation": "knowledge_node",
+      "name": "knowledge_node_attributes_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL attributes"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "name": "knowledge_node_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "name": "knowledge_node_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
       "name": "knowledge_node_name_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((length(btrim(name)) > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "name": "knowledge_node_name_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL name"
     },
     {
       "schema": "public",
@@ -4774,12 +6174,32 @@
     {
       "schema": "public",
       "relation": "knowledge_node",
+      "name": "knowledge_node_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
       "name": "knowledge_node_status_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((status = ANY (ARRAY['proposed'::text, 'confirmed'::text, 'retired'::text])))"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "name": "knowledge_node_status_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL status"
     },
     {
       "schema": "public",
@@ -4794,12 +6214,42 @@
     {
       "schema": "public",
       "relation": "knowledge_node",
+      "name": "knowledge_node_type_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL type"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "name": "knowledge_node_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
       "name": "knowledge_node_version_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((version > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_node",
+      "name": "knowledge_node_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
     },
     {
       "schema": "public",
@@ -4814,12 +6264,52 @@
     {
       "schema": "public",
       "relation": "knowledge_relation",
+      "name": "knowledge_relation_attributes_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL attributes"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "name": "knowledge_relation_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "name": "knowledge_relation_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
       "name": "knowledge_relation_pkey",
       "kind": "p",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "PRIMARY KEY (project_id, id)"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "name": "knowledge_relation_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
     },
     {
       "schema": "public",
@@ -4844,12 +6334,42 @@
     {
       "schema": "public",
       "relation": "knowledge_relation",
+      "name": "knowledge_relation_source_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL source_id"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
       "name": "knowledge_relation_status_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((status = ANY (ARRAY['proposed'::text, 'confirmed'::text, 'rejected'::text, 'retired'::text])))"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "name": "knowledge_relation_status_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL status"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "name": "knowledge_relation_target_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL target_id"
     },
     {
       "schema": "public",
@@ -4864,12 +6384,42 @@
     {
       "schema": "public",
       "relation": "knowledge_relation",
+      "name": "knowledge_relation_type_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL type"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "name": "knowledge_relation_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
       "name": "knowledge_relation_validity_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((jsonb_typeof(validity) = 'object'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "knowledge_relation",
+      "name": "knowledge_relation_validity_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL validity"
     },
     {
       "schema": "public",
@@ -4883,6 +6433,16 @@
     },
     {
       "schema": "public",
+      "relation": "knowledge_relation",
+      "name": "knowledge_relation_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
+    },
+    {
+      "schema": "public",
       "relation": "mention_link",
       "name": "mention_link_confidence_check",
       "kind": "c",
@@ -4890,6 +6450,36 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK (((confidence >= (0)::double precision) AND (confidence <= (1)::double precision)))"
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "name": "mention_link_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "name": "mention_link_evidence_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL evidence_id"
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "name": "mention_link_node_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL node_id"
     },
     {
       "schema": "public",
@@ -4924,6 +6514,16 @@
     {
       "schema": "public",
       "relation": "mention_link",
+      "name": "mention_link_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
       "name": "mention_link_source_check",
       "kind": "c",
       "deferrable": false,
@@ -4934,12 +6534,52 @@
     {
       "schema": "public",
       "relation": "mention_link",
+      "name": "mention_link_source_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL source"
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
       "name": "mention_link_status_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((status = ANY (ARRAY['proposed'::text, 'confirmed'::text, 'ambiguous'::text, 'rejected'::text])))"
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "name": "mention_link_status_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL status"
+    },
+    {
+      "schema": "public",
+      "relation": "mention_link",
+      "name": "mention_link_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "name": "module_record_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
     },
     {
       "schema": "public",
@@ -4954,12 +6594,32 @@
     {
       "schema": "public",
       "relation": "module_record",
+      "name": "module_record_key_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL key"
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
       "name": "module_record_module_id_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((length(btrim(module_id)) > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "name": "module_record_module_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL module_id"
     },
     {
       "schema": "public",
@@ -4984,6 +6644,26 @@
     {
       "schema": "public",
       "relation": "module_record",
+      "name": "module_record_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "name": "module_record_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
       "name": "module_record_value_check",
       "kind": "c",
       "deferrable": false,
@@ -4994,12 +6674,52 @@
     {
       "schema": "public",
       "relation": "module_record",
+      "name": "module_record_value_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL value"
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
       "name": "module_record_version_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((version > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "module_record",
+      "name": "module_record_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "name": "project_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "name": "project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
     },
     {
       "schema": "public",
@@ -5024,12 +6744,42 @@
     {
       "schema": "public",
       "relation": "project",
+      "name": "project_settings_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL settings"
+    },
+    {
+      "schema": "public",
+      "relation": "project",
       "name": "project_title_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((length(btrim(title)) > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "name": "project_title_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL title"
+    },
+    {
+      "schema": "public",
+      "relation": "project",
+      "name": "project_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
     },
     {
       "schema": "public",
@@ -5043,6 +6793,46 @@
     },
     {
       "schema": "public",
+      "relation": "project",
+      "name": "project_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_current_revision_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL current_revision_id"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_document_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL document_id"
+    },
+    {
+      "schema": "public",
       "relation": "text_anchor",
       "name": "text_anchor_from_utf16_check",
       "kind": "c",
@@ -5050,6 +6840,26 @@
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((from_utf16 >= 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_from_utf16_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL from_utf16"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
     },
     {
       "schema": "public",
@@ -5094,12 +6904,32 @@
     {
       "schema": "public",
       "relation": "text_anchor",
+      "name": "text_anchor_project_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_id"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
       "name": "text_anchor_quote_sha256_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((quote_sha256 ~ '^[0-9a-f]{64}$'::text))"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_quote_sha256_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL quote_sha256"
     },
     {
       "schema": "public",
@@ -5124,12 +6954,52 @@
     {
       "schema": "public",
       "relation": "text_anchor",
+      "name": "text_anchor_status_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL status"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_to_utf16_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL to_utf16"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_updated_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL updated_at"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
       "name": "text_anchor_version_check",
       "kind": "c",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
       "definition": "CHECK ((version > 0))"
+    },
+    {
+      "schema": "public",
+      "relation": "text_anchor",
+      "name": "text_anchor_version_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL version"
     }
   ],
   "indexes": [
