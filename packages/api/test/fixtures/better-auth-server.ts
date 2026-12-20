@@ -11,9 +11,10 @@ import {
 } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pipeline } from 'node:stream';
+import { type Duplex, pipeline } from 'node:stream';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
@@ -34,12 +35,16 @@ import { createServer } from '../../src/server.js';
 export interface BetterAuthFixtureOptions {
   readonly databaseUrl: string;
   readonly staticDirectory?: string;
+  readonly consoleEntryPaths?: ReadonlySet<string>;
   readonly apiPort?: number;
   /** Use localhost for browser acceptance that performs real WebAuthn. */
   readonly apiHostname?: 'localhost' | '127.0.0.1' | 'codexia-mcp-fixture.test';
   readonly usePostgresPersistence?: boolean;
   /** Register a real MCP client with a single assigned PostgreSQL project. */
   readonly includeMcp?: boolean;
+  /** Forward HTTP Upgrade to the same disposable API backend as regular requests. */
+  readonly enableLocalInferenceUpgrade?: boolean;
+  readonly desktopConnectSrc?: string;
   /** A caller-owned store and pool that the fixture does not replace or close. */
   readonly domain?: Pick<ApiServerOptions, 'store' | 'persistence'>;
   readonly createApiServer?: typeof createServer;
@@ -171,6 +176,8 @@ function proxyApiRequests(
   outgoing: ServerResponse,
   backendPort: () => number | undefined,
   useTls: boolean,
+  desktopConnectSrc?: string,
+  consoleEntryPaths?: ReadonlySet<string>,
 ): void {
   const port = backendPort();
   if (!port) {
@@ -182,11 +189,24 @@ function proxyApiRequests(
   const headers = useTls
     ? { ...incoming.headers, 'x-forwarded-proto': 'https', ...(host ? { 'x-forwarded-host': host } : {}) }
     : incoming.headers;
+  const pathname = incoming.url?.split('?', 1)[0] ?? '';
+  const isConsoleEntry = (incoming.method === 'GET' || incoming.method === 'HEAD') && consoleEntryPaths?.has(pathname);
   // The backend is replaced on restartApi(); never reuse a pooled socket to the retired listener.
   const upstream = nodeHttpRequest(
-    { hostname: '127.0.0.1', port, method: incoming.method, path: incoming.url, headers, agent: false },
+    { hostname: '127.0.0.1', port, method: incoming.method, path: isConsoleEntry ? '/desktop/' : incoming.url, headers, agent: false },
     response => {
-      outgoing.writeHead(response.statusCode ?? 502, response.headers);
+      const responseHeaders = response.headers;
+      const policy = responseHeaders['content-security-policy'];
+      if (
+        desktopConnectSrc &&
+        (pathname === '/desktop' || pathname.startsWith('/desktop/')) &&
+        responseHeaders['content-type']?.startsWith('text/html') &&
+        typeof policy === 'string' &&
+        !/(?:^|;)\s*connect-src\s/u.test(policy)
+      ) {
+        responseHeaders['content-security-policy'] = `${policy}; ${desktopConnectSrc}`;
+      }
+      outgoing.writeHead(response.statusCode ?? 502, responseHeaders);
       // Propagate interrupted backend streams so the proxy can close before its client is disposed.
       pipeline(response, outgoing, () => {});
     },
@@ -200,6 +220,25 @@ function proxyApiRequests(
     if (!outgoing.writableEnded) upstream.destroy();
   });
   incoming.pipe(upstream);
+}
+
+// Transport only. The canonical API decides the path, Host, Origin, session, and project.
+function forwardFixtureUpgrade(incoming: IncomingMessage, client: Duplex, head: Buffer, port: number): void {
+  const upstream = connect(port, '127.0.0.1');
+  client.on('error', () => upstream.destroy());
+  upstream.on('error', () => client.destroy());
+  client.once('close', () => upstream.destroy());
+  upstream.once('close', () => {
+    if (!upstream.readableEnded) client.destroy();
+  });
+  const headers: string[] = [];
+  for (let i = 0; i < incoming.rawHeaders.length; i += 2) {
+    headers.push(`${incoming.rawHeaders[i]}: ${incoming.rawHeaders[i + 1]}`);
+  }
+  upstream.write([`${incoming.method} ${incoming.url} HTTP/${incoming.httpVersion}`, ...headers, '', ''].join('\r\n'), 'latin1');
+  upstream.write(head);
+  client.pipe(upstream);
+  upstream.pipe(client);
 }
 
 function close(server: Server): Promise<void> {
@@ -308,6 +347,12 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
   let apiServer: Server | undefined;
   let apiProxyServer: Server | undefined;
   let apiBackendPort: number | undefined;
+  const upgradeClients = new Set<Duplex>();
+  function closeApiProxy(server: Server): Promise<void> {
+    const drained = closeFixtureProxy(server);
+    for (const client of upgradeClients) client.destroy();
+    return drained;
+  }
   let tlsDirectory: string | undefined;
   let bootstrapServer: Server | undefined;
   let idpServer: Server | undefined;
@@ -442,8 +487,27 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     idpIssuer = `${options.includeMcp ? 'https' : 'http'}://127.0.0.1:${idpPort}`;
     let publicPort = 0;
     const proxyHandler = (request: IncomingMessage, response: ServerResponse) =>
-      proxyApiRequests(request, response, () => apiBackendPort, options.includeMcp === true);
+      proxyApiRequests(
+        request,
+        response,
+        () => apiBackendPort,
+        options.includeMcp === true,
+        options.desktopConnectSrc,
+        options.consoleEntryPaths,
+      );
     apiProxyServer = tls ? createHttpsServer({ cert: tls.certificate, key: tls.privateKey }, proxyHandler) : createHttpServer(proxyHandler);
+    // This is the Full local HTTP preview path, not the separate MCP HTTPS fixture.
+    if (options.enableLocalInferenceUpgrade && !tls) {
+      apiProxyServer.on('upgrade', (incoming, socket, head) => {
+        if (!apiBackendPort || incoming.headers.upgrade?.toLowerCase() !== 'websocket') {
+          socket.destroy();
+          return;
+        }
+        upgradeClients.add(socket);
+        socket.once('close', () => upgradeClients.delete(socket));
+        forwardFixtureUpgrade(incoming, socket, head, apiBackendPort);
+      });
+    }
     publicPort = options.includeMcp
       ? await listenHttps(apiProxyServer as HttpsServer, options.apiPort ?? 0)
       : await listen(apiProxyServer, options.apiPort ?? 0);
@@ -891,7 +955,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         try {
           // Shut off the external fixture ingress before draining the real
           // API. Keep its normal shutdown path and database cleanup intact.
-          if (apiProxyServer) await observeFixtureClose('proxy', () => closeFixtureProxy(required(apiProxyServer, 'apiProxyServer')));
+          if (apiProxyServer) await observeFixtureClose('proxy', () => closeApiProxy(required(apiProxyServer, 'apiProxyServer')));
           if (apiServer) await observeFixtureClose('api', () => close(required(apiServer, 'apiServer')));
           if (bootstrapServer) await observeFixtureClose('bootstrap', () => close(required(bootstrapServer, 'bootstrapServer')));
           if (idpServer) await observeFixtureClose('idp', () => close(required(idpServer, 'idpServer')));
@@ -910,7 +974,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       },
     };
   } catch (error) {
-    if (apiProxyServer) await closeFixtureProxy(apiProxyServer).catch(() => undefined);
+    if (apiProxyServer) await closeApiProxy(apiProxyServer).catch(() => undefined);
     if (apiServer) await close(apiServer).catch(() => undefined);
     if (bootstrapServer) await close(bootstrapServer).catch(() => undefined);
     await bootstrap?.close().catch(() => undefined);

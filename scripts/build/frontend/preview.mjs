@@ -363,6 +363,7 @@ async function main() {
     await checkPreviewReady(baseURL);
     const writing = await seedPreviewProject(fixture);
     console.log(`\nCodexia preview: ${baseURL}/desktop/`);
+    console.log(`管理コンソール: ${baseURL}/console`);
     console.log('Screenshot capture signs in with the fixture owner Cookie Session.');
     if (options.capture) {
       const htmlByMode = await captureScreenshots(fixture, writing, signInAuthorBrowser);
