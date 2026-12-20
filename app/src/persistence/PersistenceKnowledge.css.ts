@@ -46,7 +46,13 @@ export const filters = style({
 });
 
 /** Label of a panel field: the caption size shared with the library sidebar. */
-export const label = style({ display: 'block', color: themeVars.muted, fontSize: '12px', fontWeight: '600' });
+export const label = style({
+  display: 'block',
+  marginBlockEnd: '4px',
+  color: themeVars.muted,
+  fontSize: '12px',
+  fontWeight: '600',
+});
 
 /** Width of the panel's select; the control itself is the canonical Field select. */
 export const select = style({ inlineSize: '100%' });
