@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 取得が途中で切れても、関数全体を読み終えるまでは導入を開始しない。
-main() {
+main() (
   set -euo pipefail
 
   if (( EUID == 0 )); then
@@ -30,6 +30,6 @@ main() {
   sudo apt-get install -y codexia-bootstrap
 
   sudo /usr/bin/codexia-bootstrap run "$@"
-}
+)
 
 main "$@"
