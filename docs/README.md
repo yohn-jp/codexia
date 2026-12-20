@@ -8,7 +8,7 @@ Codexia is a PostgreSQL-backed writing workspace with a minimal Core and optiona
 | SDoc執筆・日本語表記・文書階層 | [SDoc執筆規約](architecture/SDOC-AUTHORING.sdoc) — 正本の記述、分割、閲覧、受入 |
 | 配備ライフサイクル状態遷移の検証義務 | [配備状態遷移検証契約](verification/DEPLOYMENT-LIFECYCLE-VERIFICATION.sdoc) — R0〜R8の正本に対する全ケース、Oracle、証明層とCI・実環境の境界 |
 | Documentation precedence and change governance | [Documentation authority](architecture/DOCUMENTATION-AUTHORITY.sdoc) — canonical design-first governance |
-| Implementation workstreams, dependencies and acceptance | [Specification implementation contract](architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc) — workstream boundaries and integration gates, not proof of implementation |
+| コーディング規約・変更と統合 | [仕様駆動アーキテクチャの変更・統合契約](architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc) — 実装・テストの追加判定と統合条件 |
 | Owner backup management | [Backup console contract](architecture/BACKUP-CONSOLE-CONTRACT.sdoc) · [Backup screen flows](design/ADMIN-SCREEN-FLOW.sdoc) — owner screens for configuration and evidence, backed by the operator-provisioned API and executor |
 | XState state-machine adoption | [XState v5 contract](design/XSTATE-STATE-MACHINE-CONTRACT.sdoc) — save/recovery first, independent server/DB invariants retained |
 | External dependencies, current-version policy and selected libraries | [Library selection policy](architecture/DEPENDENCY-POLICY.sdoc) — 採用理由・例外・連動条件。実際の依存値は各マニフェストとlockfileが所有 |

@@ -4,7 +4,7 @@
 
 ## 正本と作業範囲
 
-最新の明示的なユーザー指示、承認済みIssue、対象領域の設計正本に従う。[文書の正本と優先順位](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc) を確認する。実装・テスト・CIは適合の証拠であり、設計正本ではない。不整合は明示的に解決し、実装に合わせて仕様を変更しない。承認された成果を完成させ、周辺作業に範囲を広げない。不要な後方互換性、二重実装、抽象化、要件を追加しない。[依存関係の採用規約](docs/architecture/DEPENDENCY-POLICY.sdoc) に従い、既存の責務境界、標準機能、ライブラリを活用する。
+最新の明示的なユーザー指示、承認済みIssue、対象領域の設計正本に従う。[文書の正本と優先順位](docs/architecture/DOCUMENTATION-AUTHORITY.sdoc) を確認する。実装・テスト・CIは適合の証拠であり、設計正本ではない。不整合は明示的に解決し、実装に合わせて仕様を変更しない。承認された成果を完成させ、周辺作業に範囲を広げない。不要な後方互換性、抽象化、要件を追加しない。実装・テストの追加とそのレビューは [コーディング規約](docs/architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc) に従う。
 
 原稿の正本はPostgreSQLに限定する。製品対象はWindows ChromiumデスクトップWebとネイティブiOS SwiftUI。執筆用モバイルWeb・PWA、執筆UIのクロスブラウザー受入は対象外。公開・認証固有の検証義務は維持する。モックアップは仕様ではない。セキュリティ・配備の正本に従い、アプリのOwner権限をインフラ操作・復元の権限に転用しない。
 
@@ -29,7 +29,7 @@
 
 ## 検証
 
-準備済みクラウド環境と `bash scripts/dev/exec.sh <command> [args...]` を使う（[クラウド開発手順](docs/verification/CLOUD-DEVELOPMENT.sdoc)）。ツールチェーンが欠落・不一致なら検証済みとしない。必要時は `pnpm install --frozen-lockfile` を実行する。ローカル単体検証は `bash scripts/dev/exec.sh pnpm test:unit:changed` を使い、該当する契約・型・ビルド・ブラウザー・統合・配備検証を追加する。必須検証は既存CIの影響範囲判定と検証契約が決める。ローカル選択検証はexact-head Verifyを代替しない。既存証拠とfixtureを再利用し、不足する独立証明または具体的な回帰事例だけを追加する。実行中・スキップ・阻害・未実行を成功とみなさない。重複実行、固定sleep、無目的なCIポーリングを避け、実際の完了と上限付きの条件・イベント待機を使う。検証は公開・配備を伴わない。
+準備済みクラウド環境と `bash scripts/dev/exec.sh <command> [args...]` を使う（[クラウド開発手順](docs/verification/CLOUD-DEVELOPMENT.sdoc)）。ツールチェーンが欠落・不一致なら検証済みとしない。必要時は `pnpm install --frozen-lockfile` を実行する。ローカル単体検証は `bash scripts/dev/exec.sh pnpm test:unit:changed` を使い、該当する契約・型・ビルド・ブラウザー・統合・配備検証を追加する。必須検証は既存CIの影響範囲判定と検証契約が決める。ローカル選択検証はexact-head Verifyを代替しない。実行中・スキップ・阻害・未実行を成功とみなさない。重複実行、固定sleep、無目的なCIポーリングを避け、実際の完了と上限付きの条件・イベント待機を使う。検証は公開・配備を伴わない。
 
 大量の探索出力には任意のRTKを優先し、利用できなければ元のコマンドを使う。正本、差分、機械可読出力、失敗詳細、正式な証拠は加工せず読む。出力取得だけを目的に副作用のある操作を再実行しない。`rtk gain` は推定削減量であり、総トークン消費の実測ではない。
 
