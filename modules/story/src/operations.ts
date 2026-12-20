@@ -356,9 +356,7 @@ export function buildOperation(input: {
     effect: input.effect,
     reads: input.reads,
     ...(input.readScopes ? { readScopes: input.readScopes } : {}),
-    writes: input.writes.map(
-      (write): FileChange => ({ path: write.path, revision: write.revision, content: write.content }),
-    ),
+    writes: input.writes.map((write): FileChange => ({ path: write.path, revision: write.revision, content: write.content })),
     message: input.message,
   };
 }

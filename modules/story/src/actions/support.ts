@@ -180,7 +180,9 @@ export function canonical(value: unknown): unknown {
 }
 
 export function contentRevision(value: unknown): string {
-  return `"sha256-${createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')}"`;
+  return `"sha256-${createHash('sha256')
+    .update(JSON.stringify(canonical(value)))
+    .digest('hex')}"`;
 }
 export function sourceEntityRevision(entity: Pick<StoryEntity, 'raw' | 'body'>): string {
   return contentRevision({ raw: entity.raw, body: entity.body ?? null });

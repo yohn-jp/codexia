@@ -461,9 +461,7 @@ export function verifyNarrativeChangeSetReplay(
   const envelope = (existingData as { proposal?: { payloadComplete?: boolean; proposal?: unknown } }).proposal;
   if (envelope?.payloadComplete === false) {
     throw Object.assign(
-      new Error(
-        'The complete original Story change proposal payload is unavailable; it cannot be reconstructed from the accepted subset',
-      ),
+      new Error('The complete original Story change proposal payload is unavailable; it cannot be reconstructed from the accepted subset'),
       { code: 'PROPOSAL_PAYLOAD_UNAVAILABLE' },
     );
   }
