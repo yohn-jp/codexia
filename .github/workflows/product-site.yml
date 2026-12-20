@@ -1,7 +1,7 @@
 name: Product Site
 on:
   pull_request:
-    paths:
+    paths: &product-site-inputs
       - 'edge/product-site/**'
       - 'edge/frontend/test/wrangler-smoke.mjs'
       - 'edge/frontend/package.json'
@@ -14,16 +14,7 @@ on:
       - 'scripts/ci/browser/**'
   push:
     branches: [main]
-    paths:
-      - 'edge/product-site/**'
-      - 'edge/frontend/package.json'
-      - 'edge/frontend/pnpm-lock.yaml'
-      - 'edge/frontend/pnpm-workspace.yaml'
-      - '.github/workflows/product-site.yml'
-      - '.github/actions/setup-node-pnpm/action.yml'
-      - '.node-version'
-      - 'package.json'
-      - 'scripts/ci/browser/**'
+    paths: *product-site-inputs
   workflow_dispatch:
 
 permissions:
@@ -127,7 +118,11 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
-          git diff --exit-code "$GITHUB_SHA" refs/remotes/origin/main -- edge/product-site edge/frontend/package.json edge/frontend/pnpm-lock.yaml edge/frontend/pnpm-workspace.yaml .github/workflows/product-site.yml
+          git diff --exit-code "$GITHUB_SHA" refs/remotes/origin/main -- \
+            edge/product-site edge/frontend/test/wrangler-smoke.mjs \
+            edge/frontend/package.json edge/frontend/pnpm-lock.yaml edge/frontend/pnpm-workspace.yaml \
+            .github/workflows/product-site.yml .github/actions/setup-node-pnpm/action.yml \
+            .node-version package.json scripts/ci/browser
           getent ahosts products.yohn.jp >/dev/null || { echo "::error::Provision the shared proxied products.yohn.jp DNS record before publishing."; exit 1; }
       - name: Enable Version URLs without exposing workers.dev
         env:
