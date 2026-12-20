@@ -137,6 +137,12 @@ variable "service_token_secret_versions" {
   nullable    = false
 }
 
+variable "service_token_previous_secret_expires_at" {
+  description = "rotation する Service Token の旧 client_secret の失効時刻（RFC3339）。client_secret_version を指定するときにプロバイダーが必須とする。rotation しない通常の実行では null。"
+  type        = string
+  default     = null
+}
+
 variable "contract_directory" {
   description = "認定sourceの deploy/cloudflare を指すディレクトリ。未指定ならリポジトリの正本を使う。"
   type        = string

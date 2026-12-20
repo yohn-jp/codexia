@@ -608,7 +608,13 @@ export async function buildDeps(
     // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
     public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested),
     worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
-    ...(state.probeSecretVersion ? { service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }) } : {}),
+    ...(state.probeSecretVersion
+      ? {
+          service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }),
+          // The provider requires the previous secret's expiry with a new version; the old secret is unrecoverable, so it ends shortly.
+          service_token_previous_secret_expires_at: new Date((state.probeSecretVersion + 300) * 1000).toISOString(),
+        }
+      : {}),
   });
   const observerFor = token =>
     seam.createCloudflareObserver({
