@@ -533,9 +533,24 @@ interface FloatingFrameProps {
   maximized: boolean;
 }
 function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }: FloatingFrameProps): ReactNode {
-  const dragging = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const frameRef = useRef<HTMLElement>(null);
+  const dragging = useRef<{ x: number; y: number; moveBy: (dx: number, dy: number) => void } | null>(null);
+  const movementFromDisplay = () => {
+    const frame = frameRef.current;
+    const workspace = frame?.offsetParent;
+    if (maximized || !frame || !workspace) return null;
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = frame;
+    const maxLeft = workspace.clientWidth - offsetWidth;
+    const maxTop = workspace.clientHeight - offsetHeight;
+    return (dx: number, dy: number) => {
+      const left = Math.max(0, Math.min(maxLeft, offsetLeft + dx));
+      const top = Math.max(0, Math.min(maxTop, offsetTop + dy));
+      onMove(record.panelId, left === offsetLeft ? record.left : left, top === offsetTop ? record.top : top);
+    };
+  };
   return (
     <section
+      ref={frameRef}
       className={`${styles.floatFrame[maximized ? 'maximized' : 'plain']} st-workspace-float${maximized ? ' is-maximized' : ''}`}
       data-floating-panel={record.panelId}
       aria-label={panel?.title ?? record.panelId}
@@ -555,12 +570,14 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
         aria-label="フローティングパネル操作"
         onPointerDown={event => {
           if (event.target !== event.currentTarget || event.button !== 0) return;
-          dragging.current = { x: event.clientX, y: event.clientY, left: record.left, top: record.top };
+          const moveBy = movementFromDisplay();
+          if (!moveBy) return;
+          dragging.current = { x: event.clientX, y: event.clientY, moveBy };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
         onPointerMove={event => {
           const origin = dragging.current;
-          if (origin) onMove(record.panelId, origin.left + event.clientX - origin.x, origin.top + event.clientY - origin.y);
+          if (origin) origin.moveBy(event.clientX - origin.x, event.clientY - origin.y);
         }}
         onPointerUp={() => {
           dragging.current = null;
@@ -576,9 +593,10 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
             ArrowDown: [0, 20],
           };
           const move = directions[event.key];
-          if (move) {
+          const moveBy = move ? movementFromDisplay() : null;
+          if (move && moveBy) {
             event.preventDefault();
-            onMove(record.panelId, record.left + (move[0] ?? 0), record.top + (move[1] ?? 0));
+            moveBy(...move);
           }
         }}
       >
@@ -792,7 +810,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       const element = Array.from(workspaceRef.current?.querySelectorAll<HTMLElement>('[data-floating-panel]') ?? []).find(
         candidate => candidate.dataset.floatingPanel === item.panelId,
       );
-      return element ? { ...item, width: Math.round(element.offsetWidth), height: Math.round(element.offsetHeight) } : item;
+      // Chromium writes inline dimensions on native resizing, not on a CSS viewport constraint or maximization.
+      const width = Number.parseFloat(element?.style.width ?? '');
+      const height = Number.parseFloat(element?.style.height ?? '');
+      return { ...item, width: Math.round(width || item.width), height: Math.round(height || item.height) };
     });
     const saved = storage
       ? saveWorkspaceSnapshot(storage, scope, mode, {
@@ -801,6 +822,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         })
       : false;
     if (saved) {
+      setFloating(measuredFloating);
       setPersistenceState('valid');
       setMessage('この端末に配置を保存しました。');
     } else {

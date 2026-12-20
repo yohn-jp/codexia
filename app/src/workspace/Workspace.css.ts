@@ -592,6 +592,10 @@ export const warning = style({
   fontSize: '0.76rem',
 });
 
+// Fit the saved rectangle to the Workspace without changing the saved geometry.
+const floatDisplayedLeft = `max(0px, min(${floatLeft}, calc(100% - ${floatWidth})))`;
+const floatDisplayedTop = `max(0px, min(${floatTop}, calc(100% - ${floatHeight})))`;
+
 const floatFrameRule = (maximized: boolean): StyleRule => ({
   position: maximized ? 'fixed' : 'absolute',
   zIndex: maximized ? '35' : '8',
@@ -602,12 +606,12 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   ...(maximized
     ? { inset: '145px 14px 42px 70px', width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
     : {
-        left: floatLeft,
-        top: floatTop,
+        left: floatDisplayedLeft,
+        top: floatDisplayedTop,
         width: floatWidth,
         height: floatHeight,
-        maxWidth: 'calc(100% - 8px)',
-        maxHeight: 'calc(100% - 8px)',
+        maxWidth: `calc(100% - ${floatDisplayedLeft})`,
+        maxHeight: `calc(100% - ${floatDisplayedTop})`,
         resize: 'both',
       }),
   border: `1px solid ${themeVars.line}`,
