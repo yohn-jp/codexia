@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const artifactDir = path.join(root, 'artifacts', 'ui-preview');
+const postgresImage = 'postgres:17';
 const requirePostgres = createRequire(new URL('../../../packages/persistence-postgres/package.json', import.meta.url));
 
 export function parsePreviewArgs(argv) {
@@ -337,13 +338,16 @@ async function main() {
       `POSTGRES_DB=${databaseName}`,
       '-p',
       '127.0.0.1::5432',
-      'postgres:17',
+      postgresImage,
     ]);
     containerStarted = true;
     const databasePort = parsePublishedPort(await run(engine, ['port', container, '5432/tcp']));
     const connectionString = `postgres://codexia:${password}@127.0.0.1:${databasePort}/${databaseName}`;
     await waitForDatabase(connectionString);
     process.env.CODEXIA_AUTH_TEST_DISPOSABLE = '1';
+    // Windows has no native pgschema; the schema step runs the pinned Linux binary in this same engine and image.
+    process.env.CODEXIA_PGSCHEMA_ENGINE = engine;
+    process.env.CODEXIA_PGSCHEMA_IMAGE = postgresImage;
     const { tsImport } = await import('tsx/esm/api');
     const { startAuthorBrowserFixture, signInAuthorBrowser } = await tsImport('../../../tests/e2e/author-oauth-server.ts', import.meta.url);
     fixture = await startAuthorBrowserFixture({ databaseUrl: connectionString, profile: options.profile, apiPort: options.port });

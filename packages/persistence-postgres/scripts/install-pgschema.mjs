@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const toolchain = JSON.parse(await readFile(path.join(root, 'schema/toolchain.json'), 'utf8'));
-const asset = toolchain.assets[`${process.platform}-${process.arch}`];
-if (!asset) throw new Error('pgschema requires a supported Linux/macOS build host');
+// pgschema has no Windows build; Windows runs the pinned Linux binary in a container (src/pgschema-container.ts).
+const asset = toolchain.assets[`${process.platform === 'win32' ? 'linux' : process.platform}-${process.arch}`];
+if (!asset) throw new Error('pgschema requires a supported Linux/macOS/Windows build host');
 const dir = path.join(root, 'bin');
 const binary = path.join(dir, 'pgschema');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');

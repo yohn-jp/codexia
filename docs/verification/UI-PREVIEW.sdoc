@@ -44,6 +44,7 @@ MID: 59e46085550bd8f55338d7df434e0484
 STATEMENT: >>>
 - rootの `package.json` が対応するNode.jsの範囲（`engines.node`）とpnpmの固定値（`packageManager`）を所有する。開発toolchainで使うNode.jsの厳密なversionは `.node-version` に記載する。
 - `postgres:17` を取得できる、起動済みの **Docker Desktop** またはPodman engine。harnessはランダム名のcontainerを使い、host portはloopbackにのみ一時公開する。passwordはランダムに生成する。projectやdatabaseのvolumeをmountせず、終了時にcontainerを削除する。
+- pgschemaにはWindows版がない。Windowsではpreviewが選択したengineと同じ `postgres:17` imageで、固定されたLinux版pgschemaを使い捨てcontainer（`--network host`、ファイルは `cp` で受け渡す）として実行する。Linux/macOSの実行経路は変わらない。
 - 認証済みの画面snapshot取得にChromeまたはPlaywright Chromiumが必要である。どちらもない場合は `pnpm exec playwright install chromium` を実行する。ImpeccableのURL検査では、別途インストール済みのChrome/Chromium/Edgeを使う。
 - pnpmが未導入なら、Node.jsに同梱のnpmで `package.json` の `packageManager` が指定する版を導入する（Node 25以降はCorepackが同梱されない）: `npm install --global pnpm@<packageManagerの版>`。
 - repository rootから `pnpm install --frozen-lockfile` を実行する。
