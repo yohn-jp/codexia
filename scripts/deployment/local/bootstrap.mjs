@@ -714,6 +714,15 @@ export async function buildDeps(
 
   let inventory = null;
   let stageRuns = 0;
+  let preflight = null;
+  const PREFLIGHT_REUSE_MS = 3 * 60 * 1000;
+  const takePreflight = ({ skipSchemaPlan }) => {
+    const taken = preflight;
+    preflight = null;
+    return taken && !skipSchemaPlan && taken.stageRuns === stageRuns && clock().getTime() - taken.at <= PREFLIGHT_REUSE_MS
+      ? taken.observed
+      : null;
+  };
   const hostObserver = async ({ skipSchemaPlan = false } = {}) => {
     inventory ??= seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }) });
     const observed = await seam
@@ -798,7 +807,8 @@ export async function buildDeps(
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
     const observer = observerFor(await cloudflare.token('observation'));
-    const [host, observation] = await Promise.all([hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
+    const reused = takePreflight({ skipSchemaPlan });
+    const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
@@ -1025,7 +1035,13 @@ export async function buildDeps(
       sourceSha: state.release?.summary?.sourceSha ?? null,
     }),
     // Local-only host observation (no Cloudflare, no credential): lets the session show the host state before authentication.
-    preflightHost: async () => hostObserver(),
+    preflightHost: async () => {
+      const observed = await hostObserver();
+      // The first world observation of this run reuses it (nothing can change the VM between the two: only the read-only
+      // Cloudflare sign-in and selection run in between). It is used once and only while recent; every later observation is fresh.
+      preflight = { observed, at: clock().getTime(), stageRuns };
+      return observed;
+    },
     cloudflare,
     observeWorld,
     ports,

@@ -972,6 +972,41 @@ test('preliminary host observation skips native schema planning without weakenin
   }
 });
 
+test('the read-only VM preflight observation is reused once by the first world observation of the run, never by a later one', async () => {
+  const f = fixture();
+  let observed = 0;
+  const original = f.seams.localHostObserver;
+  f.seams.localHostObserver = options => {
+    const inner = original(options);
+    return {
+      observe: async (...args) => {
+        observed += 1;
+        return inner.observe(...args);
+      },
+    };
+  };
+  try {
+    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
+      ui: { notice() {}, step() {} },
+      seams: f.seams,
+    });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      await deps.preflightHost();
+      assert.equal(observed, 1);
+      await deps.ports.observe();
+      assert.equal(observed, 1, 'the first world observation reuses the preflight VM observation');
+      await deps.ports.observe();
+      assert.equal(observed, 2, 'every later observation is fresh');
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
 test('an unexpected failure is explained in structure and saved as redacted diagnostics under the State directory; success writes none', async () => {
   const f = fixture();
   const out = [];
