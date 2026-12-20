@@ -1159,7 +1159,7 @@ export function PersistenceWorkspace({
               disabled={!localInferencePanel || !projectId || !moduleSnapshot}
               title={localInferencePanel ? 'ローカルLLMと外部MCPの接続設定を開く' : 'Assistantモジュールが利用できません'}
               onClick={() => {
-                if (localInferencePanel) requestPanel({ id: localInferencePanel.id });
+                if (localInferencePanel) requestPanel({ id: localInferencePanel.id, getFocusTarget: panel => panel });
               }}
             >
               AI連携

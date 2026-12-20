@@ -285,7 +285,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   externalStatus.textContent = '外部MCPへの利用許可はオフです。';
   const externalSection = section('外部MCPからの推論（WebSocket）');
   externalSection.append(
-    field('WebSocket接続で外部MCPからの推論を許可する', externalAllowed),
+    field('接続中だけ推論を許可する', externalAllowed),
     element(
       'p',
       'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。許可をオフにするか、このパネルを閉じると停止します。',
