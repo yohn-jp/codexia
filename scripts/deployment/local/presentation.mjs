@@ -63,6 +63,7 @@ export function reportChecks(ui, checks) {
       `[${check.status}] ${check.id}: ${check.detail}${check.status === 'OK' || check.status === 'PENDING' ? '' : ` → ${check.remedy}`}`,
     );
 }
+const SECTION_HEADING = /^(変更する内容|変更しないもの|現在の観測|必要な承認)$/u;
 const lineMode = () => process.env.TERM === 'dumb';
 const askLine = (input, output, prompt, signal, { rejectPartialEof = false } = {}) =>
   new Promise(resolve => {
@@ -124,7 +125,7 @@ export function createTerminalPresentation({
     };
     if (/^(削除|置換|再作成|破棄)/u.test(text)) return indent + paint(['red', 'bold'], text);
     if (/^変更の内訳/u.test(text)) return indent + paint(['cyan', 'bold'], text);
-    if (/^(変更する内容|変更しないもの|現在の観測|必要な承認)$/u.test(text)) return indent + paint('bold', text);
+    if (SECTION_HEADING.test(text)) return indent + paint('bold', text);
     if (/^(この承認の有効期間|実行中は対象 VM をロック)/u.test(text)) return indent + paint('dim', text);
     return (
       labelled(['green', 'bold'], /^新規作成[:：]/u) ??
@@ -248,7 +249,11 @@ export function createTerminalPresentation({
         }
       }
       // One framed block per approval: the title, then facts grouped under bold section headings (clack note, no dimming of the body).
-      const body = [...cleanLines(details).map(tint), ...cleanLines(impact).map(line => paint('dim', `影響: ${line}`))];
+      // A blank line sets each bold section heading apart from the facts above it.
+      const body = [
+        ...cleanLines(details).flatMap((line, index) => (index > 0 && SECTION_HEADING.test(line) ? ['', tint(line)] : [tint(line)])),
+        ...cleanLines(impact).map(line => paint('dim', `影響: ${line}`)),
+      ];
       p.note(body.join('\n'), oneLine(title), { ...opts, format: line => line });
       const answer = await prompt(
         promptSignal =>
@@ -257,8 +262,8 @@ export function createTerminalPresentation({
             signal: promptSignal,
             message,
             options: [
-              { value: false, label: paint('red', '[中止]') },
-              { value: true, label: paint(['green', 'bold'], '[この内容で実行]') },
+              { value: false, label: paint('red', '中止する') },
+              { value: true, label: paint(['green', 'bold'], 'この内容で実行する') },
             ],
             initialValue: false,
           }),

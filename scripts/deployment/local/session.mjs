@@ -688,10 +688,11 @@ export async function runLocalBootstrap({ command, deps }) {
                 ...describeState(axes)
                   .filter(line => !/^(管理方式|中断された作業): (準備済み|なし)/u.test(line))
                   .map(line => `・${line}`),
-                '実行中は対象 VM をロック（他の配備操作と同時に実行しない）',
                 '必要な承認',
                 ...(shape.approval ? [shape.approval] : describeApprovals(plan.requiredApprovals)).map(approval => `・${approval}`),
                 ...(plan.window ? describeWindow(plan.window, { timeZone: deps.timeZone }) : []),
+                '',
+                '実行中は対象 VM をロック（他の配備操作と同時に実行しない）',
               ]
             : describePlan(plan, planSha256, { timeZone: deps.timeZone })),
           ...(shape?.changes.backend
@@ -1041,7 +1042,8 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
         : (STATUS_WORD[status] ?? '停止');
   const lines = [
     `状態: ${state}`,
-    `完了した工程（実観測で確認済み）: ${completedStages.length ? completedStages.map(stage => STAGE_NAME[stage] ?? stage).join(' → ') : 'なし'}`,
+    '完了した工程（実観測で確認済み）',
+    ...(completedStages.length ? completedStages.map(stage => `✓ ${STAGE_NAME[stage] ?? stage}`) : ['なし']),
     ...(facts.origin ? [`利用 URL: ${facts.origin}${activated ? '' : '（Owner 登録・有効化が済むまで通常利用は未開始）'}`] : []),
     ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`] : []),
     `この実行で未実施・未検証: ${[
@@ -1056,6 +1058,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
   ];
   showNote(ui, 'Bootstrap の結果', lines);
   // A box wraps long lines and adds its frame, which breaks a copied command: it is printed once, bare, on a single line.
-  ui.outro?.(state);
+  // The box above already carries the detail: the closing line is the status alone.
+  ui.outro?.(status === EXIT.OK ? (activated ? '完了' : awaiting ? '一時停止: Owner の Passkey 登録待ち' : '完了') : state);
   if (resumeShown) (ui.command ?? ui.notice)(resumeOf(deps));
 }
