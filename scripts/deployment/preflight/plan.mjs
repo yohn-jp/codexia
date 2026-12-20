@@ -24,6 +24,7 @@ const changes = Object.freeze([
   'persistence-format',
   'auth-schema',
   'auth-mode',
+  'auth-settings',
   'infrastructure',
 ]);
 const mutationApprovals = Object.freeze({
@@ -222,6 +223,7 @@ export function createDeploymentPlan({
   // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
   // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
   if (schemaChange) requiredApprovals.push('database-schema-change');
+  if (candidateRoute === 'R8' && changeAxes.includes('auth-settings')) requiredApprovals.push('auth-settings');
   if (candidateRoute === 'R4' && (observation.bootstrapResume || ['absent', 'pristine'].includes(state.D))) {
     requiredApprovals.push('database-initialization');
   }

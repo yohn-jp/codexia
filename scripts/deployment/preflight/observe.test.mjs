@@ -177,6 +177,22 @@ test('observed pair: exact no-op, backend-only and frontend-only updates', () =>
   assert.equal(planFromObservations(ui).plan.route, 'R8');
   assert.deepEqual(planFromObservations(ui).plan.observation.changeAxes, ['frontend']);
 });
+test('an unapplied Auth snapshot selects a separately approved R8 without a new image', () => {
+  const f = fixture();
+  f.host.backend.writer.settingsSha256 = `sha256:${h('2')}`;
+  f.host.database.settingsSha256 = h('3');
+
+  const staged = planFromObservations(f);
+  assert.equal(staged.plan.candidateRoute, 'R8');
+  assert.equal(staged.plan.noOp, false);
+  assert.deepEqual(staged.plan.observation.changeAxes, ['auth-settings']);
+  assert.deepEqual(staged.plan.requiredApprovals, ['auth-settings']);
+
+  f.host.database.settingsSha256 = h('4');
+  assert.notEqual(planFromObservations(f).planSha256, staged.planSha256);
+  f.host.backend.writer.settingsSha256 = `sha256:${h('4')}`;
+  assert.equal(planFromObservations(f).plan.noOp, true);
+});
 test('an unconverged Tunnel ingress is never a converged edge outside the approved R4 repair', () => {
   const f = fixture();
   assert.equal(planFromObservations(f).plan.noOp, true);

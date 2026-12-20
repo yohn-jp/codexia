@@ -288,7 +288,14 @@ function ports(s, calls, hooks = {}) {
         if (stage === 'deploy') {
           s.world.host.backend = {
             state: 'running',
-            writer: { image: s.certificate.image, identity: s.certificate.identity, authMode: 'better-auth' },
+            writer: {
+              image: s.certificate.image,
+              identity: s.certificate.identity,
+              authMode: 'better-auth',
+              ...(vars.codexia_expected_auth_settings
+                ? { settingsSha256: `sha256:${vars.codexia_expected_auth_settings.stagedSha256}` }
+                : {}),
+            },
           };
           s.world.host.topology.systemUnits = { ...s.world.host.topology.systemUnits, gateState: 'open' };
           s.world.edge.backend = {
@@ -372,6 +379,54 @@ test('an update admits, plans, locks, deploys and re-observes in order with real
     assert.deepEqual(effects(calls), ['frontend:locked', 'ansible:deploy:unlocked']);
     assert.equal(calls[0], 'observe', 'Preflight observation precedes every mutation');
     assert.ok(hostLockFree(state));
+  } finally {
+    cleanup();
+  }
+});
+
+test('an approved Auth snapshot reaches the same-image Backend transaction and verifies its active digest', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const { image, identity } = s.certificate;
+    const stagedSha256 = h('3');
+    const priorUnitSha256 = h('4');
+    Object.assign(s.world.host.backend.writer, { image, identity, settingsSha256: digest('2'), quadletSha256: digest('4') });
+    s.world.host.database.settingsSha256 = stagedSha256;
+    s.world.edge.backend.version = identity.version;
+    s.world.edge.frontend = s.frontendIdentity;
+    const priorBackend = s.certificate;
+    const { plan, planSha256 } = planFromObservations({
+      ...s.observation(),
+      ...s.preflightBase,
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      priorBackend,
+      now: s.clock(),
+      context: target,
+    });
+    const call = grants => {
+      const candidate = request(s, state);
+      candidate.admission.installed = { image, identity };
+      candidate.preflight = { ...s.preflightBase, priorBackend, approved: { plan, planSha256, approval: { planSha256, grants } } };
+      candidate.previousRelease = image;
+      return candidate;
+    };
+    const calls = [];
+    await assert.rejects(
+      runDeployment({ request: call([]), ports: ports(s, calls), clock: s.clock }),
+      /Approval does not match exact deployment plan/u,
+    );
+    assert.deepEqual(effects(calls), []);
+    const result = await runDeployment({
+      request: call(['auth-settings']),
+      ports: ports(s, calls, {
+        vars: (_stage, vars) => assert.deepEqual(vars.codexia_expected_auth_settings, { stagedSha256, priorUnitSha256 }),
+      }),
+      clock: s.clock,
+    });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
+    assert.equal(s.world.host.backend.writer.settingsSha256, digest('3'));
   } finally {
     cleanup();
   }

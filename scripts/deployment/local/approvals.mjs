@@ -66,8 +66,8 @@ export function createTerminalApprover({
   };
 }
 
-/** Gates that always need a person, even with --auto-approve: public protocol exposure, and R5 (Owner enrolment and first activation). */
-export const MANUAL_GATES = Object.freeze(['public-protocol', 'r5']);
+/** Gates that always need an explicit approval, even with --auto-approve. */
+export const MANUAL_GATES = Object.freeze(['public-protocol', 'r5', 'r8-auth-settings']);
 
 /**
  * `--auto-approve`: answers the confirmation itself, and records what it approved (gate, digest, create/change/delete lines).

@@ -51,6 +51,7 @@ export function deployAnsibleVariables({
   schemaPlan = null,
   schemaChangeApproved = false,
   heldSchemaChange = null,
+  approvedAuthSettings = null,
 }) {
   assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
   const { mode, certificate } = admitted;
@@ -64,6 +65,7 @@ export function deployAnsibleVariables({
     codexia_deployment_certificate_file: certificateFile,
     // The release the approved plan observed; deploy-transaction.yml refuses to start unless the running API is exactly it.
     codexia_expected_prior_image: priorImage,
+    ...(approvedAuthSettings ? { codexia_expected_auth_settings: approvedAuthSettings } : {}),
     codexia_initial_install_approved: mode === 'activation' && flags.initialInstall === true,
     codexia_database_initialization_approved: mode === 'activation' && flags.databaseUse === true,
     codexia_database_adoption_approved: mode === 'adoption' && flags.databaseAdoption === true,
