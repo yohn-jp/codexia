@@ -293,7 +293,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     field('接続中だけ推論を許可する', externalAllowed),
     element(
       'p',
-      'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。許可をオフにするか、このパネルを閉じると停止します。',
+      'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。同じ作品では、別パネルのタブでも推論できます。許可をオフにするか、このパネルを閉じると停止します。',
     ),
     externalStatus,
   );
@@ -305,8 +305,13 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     projectId: context.projectId,
     client,
     getInferenceOptions: () => ({ model: model.value, apiKey: apiKey.value }),
-    onPolicyClose: () => {
+    onPolicyClose: resetSettings => {
       externalAllowed.checked = false;
+      if (resetSettings) {
+        apiKey.value = '';
+        installModels([]);
+        diagnosisStatus.textContent = '接続設定を消去しました。再度診断してください。';
+      }
     },
     onStatus: value => {
       if (!context.signal.aborted) externalStatus.textContent = value;

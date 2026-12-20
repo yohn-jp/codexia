@@ -113,21 +113,27 @@ export function MountedContribution({
   onNativeChangeSetProposed,
   readCurrentEditor,
   navigateDocument,
+  keepAcrossSnapshots = false,
 }: {
   item: UiContribution;
   projectId: string;
   authorScope: string;
-  snapshot: SnapshotId;
+  snapshot: SnapshotId | null;
   refresh: () => Promise<void>;
   journal: BrowserJournal | null;
   onProposalStored: () => void;
   onNativeChangeSetProposed: (projectId: string, changeSetId: string) => void;
   readCurrentEditor: () => BrowserEditorDocument | null;
   navigateDocument?: (path: string) => Promise<void>;
+  keepAcrossSnapshots?: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
-  const snapshotId = snapshotKey(snapshot);
+  const mountSnapshotId = !keepAcrossSnapshots && snapshot ? snapshotKey(snapshot) : null;
+  const snapshotRef = useRef(snapshot);
+  useLayoutEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
   // Callback identities change with workspace render state. Refresh their values
   // without remounting a live module panel or discarding in-flight search results.
   // The module panel calls them after the effect that mounted it, so they follow the committed props, not the render.
@@ -140,6 +146,13 @@ export function MountedContribution({
     let cancelled = false;
     let dispose: (() => void) | undefined;
     const controller = new AbortController();
+    const getSnapshot = () => {
+      const current = snapshotRef.current;
+      if (!current || current.projectId !== projectId) throw new Error('作品の保存済みの版を読み込み中です。もう一度お試しください。');
+      if (mountSnapshotId !== null && snapshotKey(current) !== mountSnapshotId)
+        throw new Error('作品の版が変わりました。もう一度お試しください。');
+      return current;
+    };
     setError('');
     const loader = moduleBrowserLoaders[item.module];
     if (!loader) {
@@ -154,7 +167,9 @@ export function MountedContribution({
         if (!element || cancelled) return;
         const context: BrowserModuleContext = {
           projectId,
-          snapshot,
+          get snapshot() {
+            return getSnapshot();
+          },
           signal: controller.signal,
           readCurrentEditor: () => hostCallbacksRef.current.readCurrentEditor(),
           navigateDocument: navigateDocument
@@ -166,9 +181,12 @@ export function MountedContribution({
               }
             : undefined,
           invoke: async (actionId, input) => {
+            const snapshot = getSnapshot();
+            const snapshotId = snapshotKey(snapshot);
             const result = await api.action(projectId, actionId, input, controller.signal, snapshot);
             if (controller.signal.aborted) throw new DOMException('Panel closed', 'AbortError');
-            if (snapshotKey(result.snapshot) !== snapshotId) throw new Error('Action result belongs to a different project revision.');
+            if (snapshotKey(result.snapshot) !== snapshotId || snapshotKey(getSnapshot()) !== snapshotId)
+              throw new Error('作品の版が変わりました。もう一度お試しください。');
             const nativeReviewReference = NATIVE_REVIEW_REFERENCE_ACTIONS.has(actionId);
             if (result.ok && (nativeReviewReference || actionId === 'core.hierarchy.reorder')) {
               const changeSet = readActionChangeSet(result.data, nativeReviewReference);
@@ -186,6 +204,7 @@ export function MountedContribution({
             const abortError = () => new DOMException('Panel closed', 'AbortError');
             if (isCancelled()) throw abortError();
             if (!journal) throw new Error('Browser recovery storage is unavailable; the module proposal was not delivered to its panel.');
+            const snapshot = getSnapshot();
             const proposalJournal = journal;
             const ownedProposals = new Map<string, JournalProposalOwnership>();
             // A cancelled POST may already be durable in Core even if no reply arrived.
@@ -276,7 +295,7 @@ export function MountedContribution({
       controller.abort();
       dispose?.();
     };
-  }, [authorScope, item.action, item.id, item.module, journal, projectId, snapshotId]);
+  }, [authorScope, item.action, item.id, item.module, journal, projectId, mountSnapshotId]);
 
   return (
     <article className={`contribution-card ${styles.card}`} aria-label={item.title}>

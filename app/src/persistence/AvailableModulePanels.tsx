@@ -30,27 +30,34 @@ export function availableModulePanels({
   readCurrentEditor: () => BrowserEditorDocument | null;
   navigateDocument: (path: string) => Promise<void>;
 }): WorkspacePanel[] {
-  return items.map(item => ({
-    id: `module:${item.id}`,
-    title: item.title,
-    render: () =>
-      projectId !== null && snapshot ? (
-        <WorkspaceContribution
-          item={item}
-          contributions={contributions}
-          modules={modules}
-          projectId={projectId}
-          authorScope={authorScope}
-          snapshot={snapshot}
-          refresh={refresh}
-          journal={journal}
-          onProposalStored={onProposalStored}
-          onNativeChangeSetProposed={onNativeChangeSetProposed}
-          readCurrentEditor={readCurrentEditor}
-          navigateDocument={navigateDocument}
-        />
-      ) : (
-        <p>作品を選択してください。</p>
-      ),
-  }));
+  return items.map(item => {
+    // Local inference belongs to the placed project panel, not to the active manuscript revision.
+    const keepAcrossSnapshots = item.id === 'assistant.context';
+    return {
+      id: `module:${item.id}`,
+      title: item.title,
+      keepMountedWhilePlaced: keepAcrossSnapshots,
+      render: () =>
+        projectId !== null && (snapshot || keepAcrossSnapshots) ? (
+          <WorkspaceContribution
+            key={projectId}
+            item={item}
+            contributions={contributions}
+            modules={modules}
+            projectId={projectId}
+            authorScope={authorScope}
+            snapshot={snapshot}
+            keepAcrossSnapshots={keepAcrossSnapshots}
+            refresh={refresh}
+            journal={journal}
+            onProposalStored={onProposalStored}
+            onNativeChangeSetProposed={onNativeChangeSetProposed}
+            readCurrentEditor={readCurrentEditor}
+            navigateDocument={navigateDocument}
+          />
+        ) : (
+          <p>作品を選択してください。</p>
+        ),
+    };
+  });
 }

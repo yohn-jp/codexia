@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1122,6 +1123,98 @@ test('full profile exposes optional lexical search and terminology without chang
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
   const sourceAfter = (await readPersistedDocument(fixture.author, projectId, fixture.scene.document.id)).markdown;
   expect(sourceAfter).toBe(sourceBefore);
+});
+
+test('the placed local inference panel survives tab and saved revision changes, and closes on removal', async ({
+  page,
+  authorizeAuthor,
+}) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the Assistant browser panel is available only in Full.
+  test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The local fixture serves Desktop from the API process rather than the deployed frontend.
+  // Use the deployed connect-src without replacing the fixture's other CSP directives.
+  const connectSrc = (await readFile('edge/frontend/static/_headers', 'utf8'))
+    .split('\n')
+    .find(line => line.includes('Content-Security-Policy:') && line.includes('; connect-src '))
+    ?.split('; ')
+    .find(directive => directive.startsWith('connect-src '));
+  if (!connectSrc) throw new Error('Desktop connect-src is missing from the frontend headers');
+  await page.route('**/desktop/projects/**', async route => {
+    if (route.request().resourceType() !== 'document') return route.fallback();
+    const response = await route.fetch();
+    const headers = response.headers();
+    const csp = headers['content-security-policy'];
+    if (!csp) throw new Error('Desktop fixture did not supply a Content Security Policy');
+    await route.fulfill({ response, headers: { ...headers, 'content-security-policy': `${csp}; ${connectSrc}` } });
+  });
+  const fixture = await openFixtureScene(page, authorizeAuthor);
+  let connections = 0;
+  let closes = 0;
+  await page.routeWebSocket(`**/api/projects/${fixture.project.id}/local-inference`, socket => {
+    connections++;
+    socket.onClose(() => {
+      closes++;
+    });
+  });
+  await page.route('http://127.0.0.1:1234/v1/models', route =>
+    route.fulfill({
+      headers: {
+        'access-control-allow-origin': new URL(page.url()).origin,
+        'access-control-allow-headers': 'authorization',
+        'access-control-allow-methods': 'GET',
+      },
+      json: { data: [{ id: 'workspace-model' }] },
+    }),
+  );
+  await workspaceToolbar(page).getByRole('button', { name: '調査', exact: true }).click();
+  await expect(page.locator('.st-workspace')).toHaveAttribute('data-preset', 'research');
+  const catalog = await fixture.author.fetch(`/api/projects/${fixture.project.id}/contributions`);
+  expect(catalog.ok()).toBe(true);
+  const { title } = ((await catalog.json()) as Array<{ id: string; title: string }>).find(item => item.id === 'assistant.context') ?? {};
+  if (!title) throw new Error('The Assistant panel is missing from the Full contribution catalog');
+  const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
+  const permission = panel.getByLabel('接続中だけ推論を許可する');
+  const show = async () => {
+    await openPanelMenu(page);
+    await workspaceToolbar(page)
+      .getByRole('button', { name: `${title}を表示`, exact: true })
+      .click();
+    await closePanelMenu(page);
+  };
+  await show();
+  await panel.getByLabel('任意のAPIキー（この画面を閉じると破棄）').fill('browser-test-key');
+  await panel.getByRole('button', { name: /接続を診断/ }).click();
+  await expect(panel.getByRole('combobox', { name: 'モデル', exact: true })).toHaveValue('workspace-model');
+  expect(connections).toBe(0);
+  await permission.check();
+  await expect.poll(() => connections).toBe(1);
+
+  const assistantTab = page.getByRole('tab', { name: title, exact: true });
+  const sameStack = assistantTab.locator('..');
+  const otherTab = sameStack.getByRole('tab').filter({ hasNotText: title }).first();
+  await otherTab.click();
+  await expect(panel).toHaveCount(0);
+  const updated = '# Scene One\n\nThe saved revision changes while the Assistant tab is parked.';
+  await replaceManuscript(page, updated);
+  await expectServerSaved(page);
+  await expect
+    .poll(async () => (await readPersistedDocument(fixture.author, fixture.project.id, fixture.scene.document.id)).markdown.trim())
+    .toBe(updated);
+  await assistantTab.click();
+  await expect(permission).toBeChecked();
+  expect(connections).toBe(1);
+  expect(closes).toBe(0);
+
+  await openPanelMenu(page);
+  await workspaceToolbar(page)
+    .getByRole('button', { name: `${title}を隠す`, exact: true })
+    .click();
+  await expect.poll(() => closes).toBe(1);
+  await show();
+  await expect(permission).not.toBeChecked();
+  await expect(panel.getByLabel('任意のAPIキー（この画面を閉じると破棄）')).toHaveValue('');
+  expect(connections).toBe(1);
 });
 
 test('desktop floating panels preserve drafts and saved layout geometry', async ({ page, authorizeAuthor }) => {

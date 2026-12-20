@@ -6,7 +6,7 @@ interface StationInferenceBridgeOptions {
   client: LocalInferenceClient;
   getInferenceOptions(): LocalInferenceOptions;
   onStatus(status: string): void;
-  onPolicyClose(): void;
+  onPolicyClose(resetSettings?: boolean): void;
   onActivity(active: boolean): void;
   signal: AbortSignal;
 }
@@ -96,7 +96,7 @@ export class StationInferenceBridge {
       this.socket = undefined;
       this.cancel();
       if (event.code === 1008 || event.code >= 4000) {
-        this.options.onPolicyClose();
+        this.options.onPolicyClose(event.code === 1008);
         this.options.onStatus('接続が拒否されました。ログイン状態と他のタブでの利用を確認し、もう一度許可してください。');
         return;
       }
