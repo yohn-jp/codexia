@@ -6,8 +6,7 @@ import { moduleActionInputError, parseRecord } from '@codexia/module-runtime/mod
 import type { StoryEntity } from '../domain/index.js';
 import { appendProposedTextToNotes, readStoryNotes } from '../notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, readTextFile } from '../operations.js';
-import type { LoadedStorySnapshot } from '../snapshot.js';
-import { readStorySnapshot } from '../snapshot.js';
+import { findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot } from '../snapshot.js';
 import { canonical, requestedOperationId, stringValue } from './support.js';
 
 const ZUKAN_SUGGESTIONS_PATH = 'meta/scriptorium/modules/story/zukan-suggestions.jsonl';
@@ -49,9 +48,7 @@ function collectManuscriptSources(
     if (scene?.type !== 'scene' || story.duplicateIds.has(item.sceneId) || typeof scene.raw.manuscript !== 'string') {
       throw zukanSourceError(`Manuscript evidence scene is missing or ambiguous: ${item.sceneId}`);
     }
-    const manuscript = [...story.entities.values()].find(
-      candidate => candidate.type === 'manuscript' && candidate.filePath === scene.raw.manuscript,
-    );
+    const manuscript = findSceneManuscript(story.entities.values(), scene);
     if (!manuscript || typeof manuscript.body !== 'string')
       throw zukanSourceError(`Manuscript evidence source is missing: ${item.sceneId}`);
     if (!sourceContainsQuote(manuscript.body, item.quote))

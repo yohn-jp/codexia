@@ -1,21 +1,42 @@
 import { createHash } from 'node:crypto';
-import {
-  type ChangeOperation,
-  type ModuleActionContext,
-  nextOrderKey,
-  type ProposalEvidence,
-  type SnapshotReader,
-  snapshotScopeRevision,
-} from '@codexia/contracts';
+import type { ChangeOperation, ChangeProposal, ModuleActionContext, ProposalEvidence } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
-import { assertStoryNotes } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
-import YAML from 'yaml';
-import { entityCollectionRevision, STATE_PROPOSALS_PATH, sourceEntityRevision } from './actions/support.js';
+import {
+  assertStateProposalFresh,
+  entityCollectionRevision,
+  normalizeStoredProposal,
+  readStateProposals,
+  STATE_PROPOSALS_PATH,
+  sourceEntityRevision,
+} from './actions/support.js';
 import { listRuleStateEvents } from './domain/index.js';
 import type { StoryEntity, StoryEntityType } from './domain/types.js';
-import { invalidNewRelationKind, isRecord, type ObjectValue, readTextFile, relationDirectionAllowed } from './operations.js';
-import { type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
+import {
+  applyEntityPatch,
+  containsEntityLink,
+  isRecord,
+  makeStoryRelation,
+  nextSiblingOrder,
+  type ObjectValue,
+  orderChapterScenesWithInsertion,
+  pathForEntity,
+  referencedEntityIds,
+  relationDirectionAllowed,
+  STORY_ENTITY_TYPES,
+  sanitizeEntityLabels,
+  sceneManuscriptPath,
+  sceneManuscriptStub,
+  serializeEntityYaml,
+  storyEntityScopes,
+  validateEntityReferences,
+  validateNewRelationDirections,
+  validateStateEventReferences,
+  validateStateEventSemantics,
+} from './operations.js';
+import { findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot } from './snapshot.js';
+
+export const NARRATIVE_CHANGE_SET_EVIDENCE_KIND = 'source.narrative-change-set.v1';
 
 type NarrativeOperation = ObjectValue & { id: string; kind: string; evidenceIds: string[]; assessment: ObjectValue };
 type NarrativeChangeSet = {
@@ -33,21 +54,30 @@ type VirtualFile = { content: string; revision: string | null };
 type StoryWrite = { revision: string | null; content: string | null; textChanges?: ChangeOperation['writes'][number]['textChanges'] };
 type WorkEntity = { id: string; type: StoryEntityType; filePath: string; raw: ObjectValue; body?: string };
 
+export interface NarrativeChangeSetIdentity {
+  changeSetId: string;
+  coreProposalId: string;
+  sourceFingerprint: string;
+  operationIds: string[];
+}
+
+export interface NarrativeChangeSetSummary {
+  changeSetId: string;
+  proposalId: string;
+  coreProposalId: string;
+  submittedAt: string;
+  operationIds: string[];
+  operationMap: Record<string, string>;
+  dependencies: Record<string, string[]>;
+  resultIds: Record<string, string>;
+  resultPaths: Record<string, string[]>;
+  resultRevisions: Record<string, string>;
+  affectedEntities: Record<string, Array<{ id: string; revision: string }>>;
+  sourceFingerprint: string;
+  replayed: boolean;
+}
+
 const CORE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const SAFE_ID = /^[A-Za-z0-9_-]+$/;
-const CREATE_TYPES = new Set([
-  'character',
-  'location',
-  'item',
-  'faction',
-  'event',
-  'thread',
-  'chapter',
-  'volume',
-  'arc',
-  'lore',
-  'dialogue_sketch',
-]);
 const OP_KINDS = new Set([
   'manuscript.replace-range',
   'entity.create',
@@ -59,17 +89,6 @@ const OP_KINDS = new Set([
   'thread.link-scene',
   'reference.link',
 ]);
-const ENTITY_PREFIX: Partial<Record<StoryEntityType, string>> = {
-  character: 'bible/characters',
-  location: 'bible/locations',
-  item: 'bible/items',
-  faction: 'bible/factions',
-  event: 'bible/timeline/events',
-  lore: 'bible/lore',
-  thread: 'plot/threads',
-  arc: 'plot/arcs',
-  dialogue_sketch: 'bible/dialogue_sketches',
-};
 
 function fail(message: string, code = 'invalid_input'): never {
   throw Object.assign(new TypeError(message), { code });
@@ -136,8 +155,8 @@ function assertJson(value: unknown, label: string): void {
 function range(value: unknown, label: string): { start: number; end: number } {
   const row = assertRecord(value, label);
   exactKeys(row, ['start', 'end'], label);
-  const start = finite(row.start, `${label}.start`),
-    end = finite(row.end, `${label}.end`);
+  const start = finite(row.start, `${label}.start`);
+  const end = finite(row.end, `${label}.end`);
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) fail(`${label} is invalid`);
   return { start, end };
 }
@@ -178,10 +197,10 @@ function validateEvent(value: unknown, label: string): ObjectValue {
   identity(row.subject, `${label}.subject`);
   identity(row.eventId, `${label}.eventId`);
   if (!Number.isInteger(row.order) || typeof row.order !== 'number') fail(`${label}.order is invalid`);
-  if (!['location', 'acquaintance', 'ownership', 'knowledge'].includes(String(row.kind))) fail(`${label}.kind is invalid`);
   if (row.object !== null && typeof row.object !== 'string') fail(`${label}.object is invalid`);
   if (!isRecord(row.payload) || !['rule', 'llm-draft', 'manual'].includes(String(row.source)) || row.status !== 'confirmed')
     fail(`${label} is invalid`);
+  validateStateEventSemantics(row.kind, row.object, row.payload);
   for (const field of ['propositionId', 'replacesEventId'] as const)
     if (row[field] !== undefined) identity(row[field], `${label}.${field}`);
   if (row.confidence !== undefined && (finite(row.confidence, `${label}.confidence`) < 0 || Number(row.confidence) > 1))
@@ -205,8 +224,8 @@ function validateEvent(value: unknown, label: string): ObjectValue {
   return row;
 }
 function validateEvidence(value: unknown, index: number): ObjectValue {
-  const label = `evidence[${index}]`,
-    row = assertRecord(value, label);
+  const label = `evidence[${index}]`;
+  const row = assertRecord(value, label);
   exactKeys(row, ['id', 'sourceKind', 'sourceId', 'revision', 'range'], label);
   identity(row.id, `${label}.id`);
   identity(row.sourceId, `${label}.sourceId`);
@@ -217,8 +236,8 @@ function validateEvidence(value: unknown, index: number): ObjectValue {
   return row;
 }
 function validateOperation(value: unknown, index: number): NarrativeOperation {
-  const label = `operations[${index}]`,
-    row = assertRecord(value, label);
+  const label = `operations[${index}]`;
+  const row = assertRecord(value, label);
   const kind = identity(row.kind, `${label}.kind`);
   if (!OP_KINDS.has(kind)) fail(`${label}.kind is unsupported`);
   identity(row.id, `${label}.id`);
@@ -339,8 +358,8 @@ function validateChangeSet(value: unknown, context: ModuleActionContext): Narrat
     'NarrativeChangeSet',
   );
   if (row.schemaVersion !== 1) fail('Unsupported NarrativeChangeSet version');
-  const id = identity(row.id, 'id'),
-    projectId = identity(row.projectId, 'projectId');
+  const id = identity(row.id, 'id');
+  const projectId = identity(row.projectId, 'projectId');
   if (projectId !== context.projectId)
     fail('NarrativeChangeSet projectId does not match the active project', 'operation_precondition_conflict');
   if (typeof row.goal !== 'string' || !row.goal.length || row.goal.length > 10_000) fail('NarrativeChangeSet goal is invalid');
@@ -356,9 +375,9 @@ function validateChangeSet(value: unknown, context: ModuleActionContext): Narrat
     if (evidenceIds.has(evidenceId)) fail('NarrativeChangeSet has duplicate evidence IDs');
     evidenceIds.add(evidenceId);
   }
-  const operations = row.operations.map(validateOperation),
-    opIds = new Set<string>(),
-    targets = new Set<string>();
+  const operations = row.operations.map(validateOperation);
+  const opIds = new Set<string>();
+  const targets = new Set<string>();
   for (const [index, op] of operations.entries()) {
     if (opIds.has(op.id)) fail(`Duplicate operation ID at operations[${index}]`);
     opIds.add(op.id);
@@ -368,10 +387,10 @@ function validateChangeSet(value: unknown, context: ModuleActionContext): Narrat
     for (const evidenceId of op.evidenceIds)
       if (!evidenceIds.has(evidenceId)) fail(`Operation ${op.id} refers to missing evidence ${evidenceId}`);
     if (op.kind === 'entity.create' || op.kind === 'scene.create') {
-      const targetValue = op.target as ObjectValue,
-        values = op.values as ObjectValue;
-      const entityId = String(targetValue.entityId ?? targetValue.sceneId),
-        type = op.kind === 'scene.create' ? 'scene' : String(targetValue.entityType);
+      const targetValue = op.target as ObjectValue;
+      const values = op.values as ObjectValue;
+      const entityId = String(targetValue.entityId ?? targetValue.sceneId);
+      const type = op.kind === 'scene.create' ? 'scene' : String(targetValue.entityType);
       if (values.id !== undefined && values.id !== entityId) fail(`Operation ${op.id} has a mismatched values.id`);
       if (values.type !== undefined && values.type !== type) fail(`Operation ${op.id} has a mismatched values.type`);
     }
@@ -394,8 +413,8 @@ function validateChangeSet(value: unknown, context: ModuleActionContext): Narrat
         fail(`scene.insert ${op.id} has invalid expected siblings`);
     }
     if (op.kind === 'state.append-event') {
-      const targetValue = op.target as ObjectValue,
-        event = op.event as ObjectValue;
+      const targetValue = op.target as ObjectValue;
+      const event = op.event as ObjectValue;
       if (event.sceneId !== targetValue.sceneId || event.eventId !== targetValue.eventId)
         fail(`state.append-event ${op.id} target does not match event`);
     }
@@ -423,15 +442,8 @@ function validateChangeSet(value: unknown, context: ModuleActionContext): Narrat
     diagnostics,
   };
 }
-export function identifyNarrativeChangeSet(
-  context: ModuleActionContext,
-  rawInput: unknown,
-): {
-  changeSetId: string;
-  coreProposalId: string;
-  sourceFingerprint: string;
-  operationIds: string[];
-} {
+
+export function identifyNarrativeChangeSet(context: ModuleActionContext, rawInput: unknown): NarrativeChangeSetIdentity {
   const sourceObject = assertRecord(rawInput, 'NarrativeChangeSet');
   const changeSet = validateChangeSet(rawInput, context);
   return {
@@ -441,54 +453,82 @@ export function identifyNarrativeChangeSet(
     operationIds: changeSet.operations.map(operation => operation.id),
   };
 }
-function parseStateProposalFile(content: string): ObjectValue[] {
-  const rows: ObjectValue[] = [];
-  const ids = new Set<string>();
-  for (const [index, line] of content.split(/\r?\n/).entries()) {
-    if (!line.trim()) continue;
-    let value: unknown;
-    try {
-      value = JSON.parse(line);
-    } catch {
-      fail(`Malformed Story state proposal JSONL row ${index + 1}`, 'operation_precondition_conflict');
-    }
-    if (!isRecord(value) || typeof value.id !== 'string' || !value.id) {
-      fail(`Malformed Story state proposal JSONL row ${index + 1}`, 'operation_precondition_conflict');
-    }
-    if (ids.has(value.id)) fail(`Duplicate Story state proposal ID: ${value.id}`, 'operation_precondition_conflict');
-    ids.add(value.id);
-    rows.push(value);
+
+/** Verify an existing Core proposal against `source.narrative-change-set.v1` evidence for idempotent replay. */
+export function verifyNarrativeChangeSetReplay(
+  existingData: unknown,
+  source: NarrativeChangeSetIdentity,
+): { summary: NarrativeChangeSetSummary; proposal: ChangeProposal } {
+  const envelope = (existingData as { proposal?: { payloadComplete?: boolean; proposal?: unknown } }).proposal;
+  if (envelope?.payloadComplete === false) {
+    throw Object.assign(
+      new Error('The complete original Story change proposal payload is unavailable; it cannot be reconstructed from the accepted subset'),
+      { code: 'PROPOSAL_PAYLOAD_UNAVAILABLE' },
+    );
   }
-  return rows;
-}
-function parseProposalJsonField(value: unknown, label: string): unknown {
-  if (typeof value !== 'string') return value;
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    fail(`Malformed Story state proposal ${label}`, 'operation_precondition_conflict');
+  const prior = envelope?.proposal;
+  if (!isRecord(prior) || !Array.isArray(prior.evidence)) {
+    throw Object.assign(new Error('Existing Core proposal has no Story source identity evidence'), {
+      code: 'change_set_identity_conflict',
+    });
   }
+  const evidenceItem = prior.evidence.find(item => isRecord(item) && item.kind === NARRATIVE_CHANGE_SET_EVIDENCE_KIND);
+  const details = isRecord(evidenceItem) && isRecord(evidenceItem.details) ? evidenceItem.details : undefined;
+  if (
+    prior.id !== source.coreProposalId ||
+    details?.sourceFingerprint !== source.sourceFingerprint ||
+    details.coreProposalId !== source.coreProposalId ||
+    !isRecord(details.operationMap)
+  ) {
+    throw Object.assign(new Error('This NarrativeChangeSet ID is already bound to a different source payload'), {
+      code: 'change_set_identity_conflict',
+    });
+  }
+  const operationMap = details.operationMap;
+  const sourceOperationIds = source.operationIds;
+  if (
+    Object.keys(operationMap).length !== sourceOperationIds.length ||
+    sourceOperationIds.some(id => typeof operationMap[id] !== 'string') ||
+    Object.values(operationMap).some(id => typeof id !== 'string')
+  ) {
+    throw Object.assign(new Error('Existing Story proposal has an incomplete source operation mapping'), {
+      code: 'change_set_identity_conflict',
+    });
+  }
+  if (typeof details.submittedAt !== 'string' || Number.isNaN(Date.parse(details.submittedAt))) {
+    throw Object.assign(new Error('Existing Story proposal is missing its source submission timestamp'), {
+      code: 'change_set_identity_conflict',
+    });
+  }
+  for (const field of ['dependencies', 'resultIds', 'resultPaths', 'resultRevisions', 'affectedEntities'] as const) {
+    if (!isRecord(details[field])) {
+      throw Object.assign(new Error(`Existing Story proposal is missing ${field} evidence`), {
+        code: 'change_set_identity_conflict',
+      });
+    }
+  }
+  return {
+    summary: {
+      changeSetId: source.changeSetId,
+      proposalId: source.coreProposalId,
+      coreProposalId: source.coreProposalId,
+      submittedAt: details.submittedAt,
+      operationIds: sourceOperationIds.map(id => operationMap[id] as string),
+      operationMap: operationMap as Record<string, string>,
+      dependencies: details.dependencies as Record<string, string[]>,
+      resultIds: details.resultIds as Record<string, string>,
+      resultPaths: details.resultPaths as Record<string, string[]>,
+      resultRevisions: details.resultRevisions as Record<string, string>,
+      affectedEntities: details.affectedEntities as Record<string, Array<{ id: string; revision: string }>>,
+      sourceFingerprint: source.sourceFingerprint,
+      replayed: true,
+    },
+    proposal: prior as unknown as ChangeProposal,
+  };
 }
+
 function revisionOf(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
-}
-function pathForEntity(type: string, id: string, raw: ObjectValue): string {
-  if (!SAFE_ID.test(id)) fail(`Unsafe entity ID: ${id}`);
-  const flat = ENTITY_PREFIX[type as StoryEntityType];
-  if (flat) return `${flat}/${id}.yaml`;
-  if (type === 'volume') return `plot/volumes/${id}/volume.yaml`;
-  if (type === 'chapter') {
-    const volume = identity(raw.volume, 'chapter.volume');
-    if (!SAFE_ID.test(volume)) fail('Unsafe chapter volume ID');
-    return `plot/volumes/${volume}/chapters/${id}/chapter.yaml`;
-  }
-  if (type === 'scene') {
-    const volume = identity(raw.volume, 'scene.volume'),
-      chapter = identity(raw.chapter, 'scene.chapter');
-    if (!SAFE_ID.test(volume) || !SAFE_ID.test(chapter)) fail('Unsafe scene parent ID');
-    return `plot/volumes/${volume}/chapters/${chapter}/scenes/${id}.yaml`;
-  }
-  fail(`Unsupported entity type: ${type}`);
 }
 function workEntity(entity: StoryEntity): WorkEntity {
   return {
@@ -498,10 +538,6 @@ function workEntity(entity: StoryEntity): WorkEntity {
     raw: structuredClone(entity.raw),
     ...(entity.body !== undefined ? { body: entity.body } : {}),
   };
-}
-function outputYaml(value: ObjectValue): string {
-  assertStoryNotes(value.notes);
-  return YAML.stringify(value);
 }
 function assertPrecondition(entity: WorkEntity | undefined, condition: ObjectValue, label: string): void {
   if (condition.kind === 'absent') {
@@ -513,126 +549,11 @@ function assertPrecondition(entity: WorkEntity | undefined, condition: ObjectVal
     condition.kind === 'content-hash' && entity.type === 'manuscript' ? fnv1aHash(entity.body ?? '') : sourceEntityRevision(entity);
   if (actual !== condition.value) fail(`${label} revision does not match the selected Story snapshot`, 'operation_precondition_conflict');
 }
-function entityReferenceIds(raw: ObjectValue): string[] {
-  const ids = new Set<string>();
-  const fields = [
-    'appears',
-    'mentions',
-    'plants',
-    'advances',
-    'related',
-    'pov',
-    'affiliated',
-    'target',
-    'first_appears',
-    'planted',
-    'payoff',
-  ];
-  const add = (value: unknown) => {
-    for (const item of Array.isArray(value) ? value : [value]) {
-      if (typeof item === 'string' && item) ids.add(item);
-      else if (isRecord(item)) {
-        const id = item.target ?? item.to ?? item.scene ?? item.id;
-        if (typeof id === 'string' && id) ids.add(id);
-      }
-    }
-  };
-  for (const key of ['volume', 'chapter', 'pov', 'location', 'resolution', ...fields]) add(raw[key]);
-  if (Array.isArray(raw.relations)) add(raw.relations);
-  if (isRecord(raw.entities)) for (const key of fields) add(raw.entities[key]);
-  if (isRecord(raw.threads)) {
-    add(raw.threads.plants);
-    add(raw.threads.advances);
-  }
-  return [...ids].sort((a, b) => a.localeCompare(b));
-}
-function entityReferences(entities: Map<string, WorkEntity>, raw: ObjectValue, omit?: string): void {
-  const require = (value: unknown, label: string, type?: string) => {
-    const referenced = typeof value === 'string' ? entities.get(value) : undefined;
-    if (!referenced || value === omit) fail(`${label} must reference an existing entity`, 'operation_precondition_conflict');
-    if (type && referenced.type !== type) fail(`${label} must reference a ${type}`, 'operation_precondition_conflict');
-  };
-  for (const id of entityReferenceIds(raw)) require(id, 'Story reference');
-  for (const [key, type] of [
-    ['volume', 'volume'],
-    ['chapter', 'chapter'],
-    ['pov', 'character'],
-    ['location', 'location'],
-    ['resolution', 'scene'],
-  ] as const)
-    if (raw[key] !== undefined && raw[key] !== null) require(raw[key], key, type);
-  for (const field of [
-    'appears',
-    'mentions',
-    'plants',
-    'advances',
-    'related',
-    'pov',
-    'affiliated',
-    'target',
-    'first_appears',
-    'planted',
-    'payoff',
-  ]) {
-    const value = raw[field],
-      refs = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
-    for (const ref of refs)
-      if (typeof ref === 'string') require(ref, field);
-      else if (isRecord(ref)) require(ref.target ?? ref.scene ?? ref.id, field);
-  }
-  if (Array.isArray(raw.relations))
-    for (const relation of raw.relations)
-      if (isRecord(relation) && relation.target !== undefined) require(relation.target, 'relations.target');
-}
-function validateNewRelationDirections(before: unknown, after: unknown, from: WorkEntity, entities: Map<string, WorkEntity>): void {
-  const invalid = invalidNewRelationKind(before, after, from, entities);
-  if (invalid !== null) {
-    fail(
-      `The ${invalid} thread relation must point between a scene and a thread in the supported direction`,
-      'operation_precondition_conflict',
-    );
-  }
-}
-
-function containsLink(entity: WorkEntity, to: string, kind: string): boolean {
-  if (
-    Array.isArray(entity.raw.relations) &&
-    entity.raw.relations.some(relation => isRecord(relation) && relation.to === to && relation.kind === kind)
-  )
-    return true;
-  for (const field of [
-    'appears',
-    'mentions',
-    'plants',
-    'advances',
-    'related',
-    'pov',
-    'affiliated',
-    'target',
-    'first_appears',
-    'planted',
-    'payoff',
-  ]) {
-    const values = Array.isArray(entity.raw[field]) ? (entity.raw[field] as unknown[]) : [entity.raw[field]];
-    if (
-      values.some(
-        value =>
-          value === to ||
-          (isRecord(value) && (value.target ?? value.scene ?? value.id) === to && (value.kind === undefined || value.kind === kind)),
-      )
-    )
-      return true;
-  }
-  return false;
-}
 function safeHash(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 48);
 }
 function coreProposalId(sourceId: string): string {
   return CORE_ID.test(sourceId) ? sourceId : `story-cs-${createHash('sha256').update(sourceId, 'utf8').digest('hex')}`;
-}
-function entityBySourceId(entities: Map<string, WorkEntity>, id: string): WorkEntity | undefined {
-  return entities.get(id);
 }
 
 function mapEvidence(changeSet: NarrativeChangeSet, story: LoadedStorySnapshot, context: ModuleActionContext): ProposalEvidence[] {
@@ -694,27 +615,6 @@ function makeOperation(
     evidenceIds,
   };
 }
-async function storyEntityScopes(context: ModuleActionContext, files: Map<string, VirtualFile>) {
-  const reader: SnapshotReader = {
-    snapshot: context.reader.snapshot,
-    async read(path) {
-      const virtual = files.get(path);
-      if (virtual) return { content: virtual.content, revision: virtual.revision ?? revisionOf(virtual.content) };
-      return context.reader.read(path);
-    },
-    async list(prefix) {
-      const base = await context.reader.list(prefix);
-      const virtual = [...files.keys()].filter(path => path === prefix || path.startsWith(`${prefix}/`));
-      return [...new Set([...base, ...virtual])].sort((a, b) => a.localeCompare(b));
-    },
-  };
-  return Promise.all(
-    ['bible', 'plot'].map(async prefix => ({
-      prefix,
-      revision: await snapshotScopeRevision(reader, prefix),
-    })),
-  );
-}
 function setFileWrite(
   files: Map<string, VirtualFile>,
   reads: Map<string, string | null>,
@@ -738,24 +638,17 @@ function writeEntity(
 ): void {
   setFileWrite(files, reads, writes, entity.filePath, content);
 }
-function validateEntityValues(type: string, id: string, values: ObjectValue, entities: Map<string, WorkEntity>): ObjectValue {
-  if (!CREATE_TYPES.has(type) && type !== 'scene') fail(`Entity creation type is unsupported: ${type}`);
+function validateEntityValues(
+  type: string,
+  id: string,
+  values: ObjectValue,
+  entities: Map<string, WorkEntity>,
+  duplicateIds: ReadonlyMap<string, readonly string[]>,
+): ObjectValue {
+  if (!STORY_ENTITY_TYPES.has(type as StoryEntityType)) fail(`Entity creation type is unsupported: ${type}`);
   const raw: ObjectValue = { ...values, id, type };
-  if (typeof raw.title === 'string')
-    raw.title = raw.title
-      .split(/\r?\n/)
-      .map(line => line.trim())
-      .filter(line => line && !/^[=\-_~]{3,}\s*$/.test(line))
-      .join(' ')
-      .trim();
-  if (typeof raw.name === 'string')
-    raw.name = raw.name
-      .split(/\r?\n/)
-      .map(line => line.trim())
-      .filter(line => line && !/^[=\-_~]{3,}\s*$/.test(line))
-      .join(' ')
-      .trim();
-  entityReferences(entities, raw, id);
+  sanitizeEntityLabels(raw);
+  validateEntityReferences(entities, raw, { omitId: id, duplicateIds, errorCode: 'operation_precondition_conflict' });
   return raw;
 }
 
@@ -794,53 +687,44 @@ function resultIdentity(operation: NarrativeOperation): string {
 export async function buildNarrativeChangeProposal(
   context: ModuleActionContext,
   rawInput: unknown,
-  preparedIdentity?: ReturnType<typeof identifyNarrativeChangeSet>,
+  preparedIdentity?: NarrativeChangeSetIdentity,
 ): Promise<{
-  changeSetId: string;
   proposalId: string;
-  coreProposalId: string;
-  submittedAt: string;
-  operationIds: string[];
-  operationMap: Record<string, string>;
-  dependencies: Record<string, string[]>;
-  resultIds: Record<string, string>;
-  resultPaths: Record<string, string[]>;
-  resultRevisions: Record<string, string>;
-  affectedEntities: Record<string, Array<{ id: string; revision: string }>>;
-  sourceFingerprint: string;
+  summary: NarrativeChangeSetSummary;
   operations: ChangeOperation[];
   evidence: ProposalEvidence[];
 }> {
   const sourceObject = assertRecord(rawInput, 'NarrativeChangeSet');
   const changeSet = validateChangeSet(rawInput, context);
-  const identity = preparedIdentity ?? identifyNarrativeChangeSet(context, rawInput);
-  const mappedCoreProposalId = identity.coreProposalId;
-  const sourceFingerprint = identity.sourceFingerprint;
+  const resolvedIdentity = preparedIdentity ?? identifyNarrativeChangeSet(context, rawInput);
+  const mappedCoreProposalId = resolvedIdentity.coreProposalId;
+  const sourceFingerprint = resolvedIdentity.sourceFingerprint;
   const submittedAt = new Date().toISOString();
   const story = await readStorySnapshot(context.reader);
   const entities = new Map([...story.entities].map(([id, entity]) => [id, workEntity(entity)]));
   const files = new Map<string, VirtualFile>(
     [...story.files].map(([path, file]) => [path, { content: file.content, revision: file.revision }]),
   );
-  const evidence = mapEvidence(changeSet, story, context),
-    evidenceIds = evidenceIdMap(changeSet);
-  const operations: ChangeOperation[] = [],
-    operationMap: Record<string, string> = {},
-    dependencies: Record<string, string[]> = {},
-    resultIds: Record<string, string> = {},
-    resultPaths: Record<string, string[]> = {},
-    resultRevisions: Record<string, string> = {},
-    affectedEntities: Record<string, Array<{ id: string; revision: string }>> = {};
+  const evidence = mapEvidence(changeSet, story, context);
+  const evidenceIds = evidenceIdMap(changeSet);
+  const operations: ChangeOperation[] = [];
+  const operationMap: Record<string, string> = {};
+  const dependencies: Record<string, string[]> = {};
+  const resultIds: Record<string, string> = {};
+  const resultPaths: Record<string, string[]> = {};
+  const resultRevisions: Record<string, string> = {};
+  const affectedEntities: Record<string, Array<{ id: string; revision: string }>> = {};
   const createdScenes = new Map<string, string>();
-  for (const [_index, op] of changeSet.operations.entries()) {
-    const readScopes = op.kind === 'entity.create' || op.kind === 'scene.create' ? await storyEntityScopes(context, files) : undefined;
+  for (const op of changeSet.operations) {
+    const readScopes =
+      op.kind === 'entity.create' || op.kind === 'scene.create' ? await storyEntityScopes(context.reader, files) : undefined;
     const target = op.target as ObjectValue;
     const condition = op.precondition as ObjectValue;
-    const reads = new Map<string, string | null>(),
-      writes = new Map<string, StoryWrite>();
+    const reads = new Map<string, string | null>();
+    const writes = new Map<string, StoryWrite>();
     const findUnique = (id: string): WorkEntity | undefined => {
       if (story.duplicateIds.has(id)) fail(`Duplicate entity ID in Story snapshot: ${id}`, 'operation_precondition_conflict');
-      return entityBySourceId(entities, id);
+      return entities.get(id);
     };
     const requireTarget = (id: string, label: string): WorkEntity => {
       const entity = findUnique(id);
@@ -852,12 +736,24 @@ export async function buildNarrativeChangeProposal(
       reads.set(entity.filePath, file?.revision ?? null);
     };
     const addReferenceReads = (raw: ObjectValue): void => {
-      for (const id of entityReferenceIds(raw)) {
+      for (const id of referencedEntityIds(raw)) {
         if (id === raw.id) continue;
-        const referenced = requireTarget(id, 'Referenced entity');
-        if (story.duplicateIds.has(id)) fail(`Ambiguous duplicate entity ID in Story snapshot: ${id}`, 'operation_precondition_conflict');
-        addEntityRead(referenced);
+        addEntityRead(requireTarget(id, 'Referenced entity'));
       }
+    };
+    const appendRelation = (from: WorkEntity, to: WorkEntity, kind: string, duplicateMessage: string): void => {
+      assertPrecondition(from, condition, `${from.type === 'thread' ? 'Thread' : 'Entity'} ${from.id}`);
+      addEntityRead(from);
+      addEntityRead(to);
+      if (containsEntityLink(from.raw, to.id, kind)) fail(duplicateMessage, 'operation_precondition_conflict');
+      if (!relationDirectionAllowed(from, to, kind)) {
+        fail('The thread relation direction is unsupported', 'operation_precondition_conflict');
+      }
+      const relation = makeStoryRelation(to.id, kind, typeof op.note === 'string' ? op.note : undefined);
+      const existingRelations = Array.isArray(from.raw.relations) ? (from.raw.relations as unknown[]) : [];
+      const nextRaw = { ...from.raw, relations: [...existingRelations, relation] };
+      from.raw = nextRaw;
+      writeEntity(from, serializeEntityYaml(nextRaw), files, reads, writes);
     };
     if (op.kind === 'manuscript.replace-range') {
       const manuscript = requireTarget(String(target.manuscriptId), 'Manuscript');
@@ -876,32 +772,28 @@ export async function buildNarrativeChangeProposal(
       if (!manuscriptFile) fail(`Manuscript file not found: ${manuscript.filePath}`);
       const { prefix, body: rawBody } = splitManuscriptMarkdown(manuscriptFile.content);
       const replacementRange = op.range as ObjectValue;
-      const start = Number(replacementRange.start),
-        end = Number(replacementRange.end);
+      const start = Number(replacementRange.start);
+      const end = Number(replacementRange.end);
       if (end > rawBody.trim().length) fail('Manuscript replacement range exceeds the selected body', 'operation_precondition_conflict');
       const leftTrim = rawBody.length - rawBody.trimStart().length;
       const replacement = String(op.replacement);
       const body = rawBody.slice(0, leftTrim + start) + replacement + rawBody.slice(leftTrim + end);
-      const next = prefix + body;
-      setFileWrite(files, reads, writes, manuscript.filePath, next, [
-        {
-          fromUtf16: prefix.length + leftTrim + start,
-          toUtf16: prefix.length + leftTrim + end,
-          insert: replacement,
-        },
+      setFileWrite(files, reads, writes, manuscript.filePath, prefix + body, [
+        { fromUtf16: prefix.length + leftTrim + start, toUtf16: prefix.length + leftTrim + end, insert: replacement },
       ]);
       manuscript.body = body.trim();
     } else if (op.kind === 'entity.create' || op.kind === 'scene.create') {
       const id = String(op.kind === 'scene.create' ? target.sceneId : target.entityId);
       const type = op.kind === 'scene.create' ? 'scene' : String(target.entityType);
-      if (op.kind === 'entity.create' && !CREATE_TYPES.has(type)) fail(`Entity creation type is unsupported: ${type}`);
-      const existing = findUnique(id);
-      assertPrecondition(existing, condition, `Entity ${id}`);
-      const raw = validateEntityValues(type, id, op.values as ObjectValue, entities);
+      if (op.kind === 'entity.create' && (type === 'scene' || !STORY_ENTITY_TYPES.has(type as StoryEntityType))) {
+        fail(`Entity creation type is unsupported: ${type}`);
+      }
+      assertPrecondition(findUnique(id), condition, `Entity ${id}`);
+      const raw = validateEntityValues(type, id, op.values as ObjectValue, entities, story.duplicateIds);
       addReferenceReads(raw);
       const path = pathForEntity(type, id, raw);
       if (files.has(path)) fail(`Entity file already exists: ${path}`, 'operation_precondition_conflict');
-      validateNewRelationDirections([], raw.relations, { id, type: type as StoryEntityType, filePath: path, raw }, entities);
+      validateNewRelationDirections([], raw.relations, { type }, entities, 'operation_precondition_conflict');
       if (op.kind === 'scene.create' && op.collectionRevision !== undefined) {
         if (entityCollectionRevision(entities.values()) !== op.collectionRevision)
           fail('Scene creation collection revision is stale', 'operation_precondition_conflict');
@@ -918,10 +810,7 @@ export async function buildNarrativeChangeProposal(
         if (parent.type !== 'volume') fail('Chapter volume must reference a volume', 'operation_precondition_conflict');
       }
       if ((type === 'chapter' || type === 'scene') && (raw.order === undefined || raw.order === null)) {
-        const parentKey = type === 'chapter' ? 'volume' : 'chapter';
-        const parentId = String(raw[parentKey]);
-        const siblings = [...entities.values()].filter(entity => entity.type === type && entity.raw[parentKey] === parentId);
-        raw.order = nextOrderKey(siblings.map(entity => String(entity.raw.order ?? '')));
+        raw.order = nextSiblingOrder(entities.values(), type, type === 'chapter' ? raw.volume : raw.chapter);
       }
       const entity: WorkEntity = {
         id,
@@ -930,38 +819,40 @@ export async function buildNarrativeChangeProposal(
         raw,
         ...(typeof raw.body === 'string' ? { body: raw.body } : {}),
       };
-      setFileWrite(files, reads, writes, path, outputYaml(raw));
+      setFileWrite(files, reads, writes, path, serializeEntityYaml(raw));
       entities.set(id, entity);
       if (op.kind === 'scene.create') {
-        const manuscriptPath = `manuscript/${String(raw.volume)}/${String(raw.chapter)}/${id}.md`;
+        const manuscriptPath = sceneManuscriptPath(String(raw.volume), String(raw.chapter), id);
         if (files.has(manuscriptPath)) fail(`Manuscript file already exists: ${manuscriptPath}`, 'operation_precondition_conflict');
         raw.manuscript = manuscriptPath;
-        setFileWrite(files, reads, writes, path, outputYaml(raw));
-        const stubFrontmatter = YAML.stringify({ title: typeof raw.title === 'string' ? raw.title : id, status: 'planned' });
-        setFileWrite(files, reads, writes, manuscriptPath, `---\n${stubFrontmatter}---\n`);
+        setFileWrite(files, reads, writes, path, serializeEntityYaml(raw));
+        setFileWrite(files, reads, writes, manuscriptPath, sceneManuscriptStub(id, raw.title));
         createdScenes.set(id, op.id);
       }
     } else if (op.kind === 'entity.update' || op.kind === 'scene.update') {
-      const id = String(op.kind === 'scene.update' ? target.sceneId : target.entityId),
-        entity = requireTarget(id, 'Entity');
+      const id = String(op.kind === 'scene.update' ? target.sceneId : target.entityId);
+      const entity = requireTarget(id, 'Entity');
       if (op.kind === 'scene.update' && entity.type !== 'scene') fail(`Entity ${id} is not a scene`, 'operation_precondition_conflict');
       if (op.kind === 'entity.update' && ['scene', 'manuscript'].includes(entity.type))
         fail(`Entity ${id} cannot be updated through entity.update`, 'operation_precondition_conflict');
       assertPrecondition(entity, condition, `Entity ${id}`);
       addEntityRead(entity);
       const changes = op.changes as ObjectValue;
-      const nextRaw: ObjectValue = { ...entity.raw, ...changes, id: entity.id, type: entity.type };
-      for (const [key, value] of Object.entries(changes)) if (value === null) delete nextRaw[key];
-      entityReferences(entities, nextRaw, entity.id);
-      validateNewRelationDirections(entity.raw.relations, nextRaw.relations, entity, entities);
+      const nextRaw = applyEntityPatch(entity, changes);
+      validateEntityReferences(entities, nextRaw, {
+        omitId: entity.id,
+        duplicateIds: story.duplicateIds,
+        errorCode: 'operation_precondition_conflict',
+      });
+      validateNewRelationDirections(entity.raw.relations, nextRaw.relations, entity, entities, 'operation_precondition_conflict');
       addReferenceReads(nextRaw);
       entity.raw = nextRaw;
-      writeEntity(entity, outputYaml(nextRaw), files, reads, writes);
+      writeEntity(entity, serializeEntityYaml(nextRaw), files, reads, writes);
     } else if (op.kind === 'scene.insert') {
-      const sceneId = String(target.sceneId),
-        chapterId = String(target.chapterId),
-        chapter = requireTarget(chapterId, 'Chapter'),
-        scene = requireTarget(sceneId, 'Scene');
+      const sceneId = String(target.sceneId);
+      const chapterId = String(target.chapterId);
+      const chapter = requireTarget(chapterId, 'Chapter');
+      const scene = requireTarget(sceneId, 'Scene');
       if (chapter.type !== 'chapter' || scene.type !== 'scene' || scene.raw.chapter !== chapterId)
         fail('scene.insert target does not belong to the named chapter', 'operation_precondition_conflict');
       assertPrecondition(chapter, condition, `Chapter ${chapterId}`);
@@ -976,25 +867,17 @@ export async function buildNarrativeChangeProposal(
       if (JSON.stringify(expected) !== JSON.stringify(siblings))
         fail('Scene insertion sibling revisions are stale', 'operation_precondition_conflict');
       for (const sibling of entities.values()) if (sibling.type === 'scene' && sibling.raw.chapter === chapterId) addEntityRead(sibling);
-      const ordered = [...entities.values()]
-        .filter(entity => entity.type === 'scene' && entity.raw.chapter === chapterId)
-        .sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0) || a.id.localeCompare(b.id))
-        .filter(entity => entity.id !== sceneId)
-        .map(entity => entity.id);
-      const insertAt = Math.min(Number(op.position) - 1, ordered.length);
-      ordered.splice(insertAt, 0, sceneId);
-      for (const [position, id] of ordered.entries()) {
+      for (const [position, id] of orderChapterScenesWithInsertion(entities.values(), chapterId, sceneId, Number(op.position)).entries()) {
         const entity = requireTarget(id, 'Scene');
-        const nextRaw = { ...entity.raw, order: position + 1 };
-        entity.raw = nextRaw;
-        writeEntity(entity, outputYaml(nextRaw), files, reads, writes);
+        entity.raw = { ...entity.raw, order: position + 1 };
+        writeEntity(entity, serializeEntityYaml(entity.raw), files, reads, writes);
       }
       const createId = createdScenes.get(sceneId);
       if (!createId) fail('scene.insert depends on a scene.create operation in this change set');
       dependencies[op.id] = [createId];
     } else if (op.kind === 'state.append-event') {
-      const scene = requireTarget(String(target.sceneId), 'Scene'),
-        event = op.event as ObjectValue;
+      const scene = requireTarget(String(target.sceneId), 'Scene');
+      const event = op.event as ObjectValue;
       if (scene.type !== 'scene') fail('State events can only be appended to a scene', 'operation_precondition_conflict');
       assertPrecondition(scene, condition, `Scene ${scene.id}`);
       addEntityRead(scene);
@@ -1011,84 +894,46 @@ export async function buildNarrativeChangeProposal(
       }
       if (op.sourceProposal !== undefined) {
         const sourceProposal = op.sourceProposal as ObjectValue;
-        const proposalFile = await readTextFile(context.reader, STATE_PROPOSALS_PATH);
-        const proposal = parseStateProposalFile(proposalFile.content).find(row => row.id === sourceProposal.id);
-        if (!proposal) fail(`State proposal not found: ${String(sourceProposal.id)}`, 'operation_precondition_conflict');
-        const proposalEvent = parseProposalJsonField(proposal.event_json, 'event_json');
-        const conflicts = parseProposalJsonField(proposal.conflict_event_ids_json, 'conflict_event_ids_json');
-        if (!isRecord(proposalEvent) || !Array.isArray(conflicts))
-          fail('Malformed Story state proposal', 'operation_precondition_conflict');
+        const { rows: proposalRows, revision: proposalRevision } = await readStateProposals(
+          context.reader,
+          'operation_precondition_conflict',
+        );
+        const storedRow = proposalRows.find(row => row.id === sourceProposal.id);
+        if (!storedRow) fail(`State proposal not found: ${String(sourceProposal.id)}`, 'operation_precondition_conflict');
+        const proposal = normalizeStoredProposal(storedRow, 'operation_precondition_conflict');
         const sourceScene = story.entities.get(scene.id);
-        const manuscriptPath =
-          sourceScene?.type === 'scene' && typeof sourceScene.raw.manuscript === 'string' ? sourceScene.raw.manuscript : undefined;
-        const manuscript = manuscriptPath
-          ? [...story.entities.values()].find(entity => entity.type === 'manuscript' && entity.filePath === manuscriptPath)
-          : undefined;
+        const manuscript = sourceScene?.type === 'scene' ? findSceneManuscript(story.entities.values(), sourceScene) : undefined;
         const manuscriptHash = manuscript?.body === undefined ? undefined : fnv1aHash(manuscript.body);
-        if (
-          proposal.status !== 'proposed' ||
-          conflicts.length > 0 ||
-          proposal.duplicate_of_proposal_id ||
-          proposal.manuscript_hash !== sourceProposal.manuscriptHash ||
-          proposalEvent.sceneId !== event.sceneId ||
-          proposalEvent.order !== event.order ||
-          proposalEvent.kind !== event.kind ||
-          proposalEvent.subject !== event.subject ||
-          proposalEvent.object !== event.object ||
-          JSON.stringify(proposalEvent.payload) !== JSON.stringify(event.payload) ||
-          manuscriptHash !== proposal.manuscript_hash
-        ) {
-          fail('State proposal is stale or does not match the appended event', 'operation_precondition_conflict');
-        }
-        reads.set(STATE_PROPOSALS_PATH, proposalFile.revision);
+        assertStateProposalFresh(proposal, manuscriptHash, {
+          expectedHash: String(sourceProposal.manuscriptHash),
+          expectedEvent: event,
+          statusErrorCode: 'operation_precondition_conflict',
+          staleErrorCode: 'operation_precondition_conflict',
+        });
+        reads.set(STATE_PROPOSALS_PATH, proposalRevision);
       }
-      const subject = requireTarget(String(event.subject), 'State event subject');
-      const object = event.object === null ? undefined : requireTarget(String(event.object), 'State event object');
+      const { subject, object } = validateStateEventReferences(event, entities, {
+        duplicateIds: story.duplicateIds,
+        errorCode: 'operation_precondition_conflict',
+      });
       addEntityRead(subject);
       if (object) addEntityRead(object);
-      if (event.kind === 'location' && (subject.type !== 'character' || object?.type !== 'location'))
-        fail('Location event references have invalid entity types', 'operation_precondition_conflict');
-      if (event.kind === 'ownership' && subject.type !== 'item')
-        fail('Ownership event subject must be an item', 'operation_precondition_conflict');
-      const nextRaw = { ...scene.raw, state_events: [...events, event] };
-      scene.raw = nextRaw;
-      writeEntity(scene, outputYaml(nextRaw), files, reads, writes);
+      scene.raw = { ...scene.raw, state_events: [...events, event] };
+      writeEntity(scene, serializeEntityYaml(scene.raw), files, reads, writes);
     } else if (op.kind === 'thread.link-scene') {
-      const thread = requireTarget(String(target.threadId), 'Thread'),
-        scene = requireTarget(String(target.sceneId), 'Scene');
+      const thread = requireTarget(String(target.threadId), 'Thread');
+      const scene = requireTarget(String(target.sceneId), 'Scene');
       if (thread.type !== 'thread' || scene.type !== 'scene')
         fail('Thread and scene references have invalid types', 'operation_precondition_conflict');
       if (op.relation === 'advanced') fail('Source apply does not support advanced thread links', 'feature_unsupported');
-      assertPrecondition(thread, condition, `Thread ${thread.id}`);
-      addEntityRead(thread);
-      addEntityRead(scene);
-      if (containsLink(thread, scene.id, String(op.relation)))
-        fail('Thread already has this scene relation', 'operation_precondition_conflict');
-      const relation: ObjectValue = { to: scene.id, kind: op.relation, ...(typeof op.note === 'string' ? { note: op.note } : {}) };
-      if (!relationDirectionAllowed(thread, scene, String(op.relation)))
-        fail('The thread relation direction is unsupported', 'operation_precondition_conflict');
-      const nextRaw = {
-        ...thread.raw,
-        relations: [...(Array.isArray(thread.raw.relations) ? (thread.raw.relations as unknown[]) : []), relation],
-      };
-      thread.raw = nextRaw;
-      writeEntity(thread, outputYaml(nextRaw), files, reads, writes);
+      appendRelation(thread, scene, String(op.relation), 'Thread already has this scene relation');
     } else {
-      const from = requireTarget(String(target.from), 'Reference source'),
-        to = requireTarget(String(target.to), 'Reference target');
-      assertPrecondition(from, condition, `Entity ${from.id}`);
-      addEntityRead(from);
-      addEntityRead(to);
-      if (!relationDirectionAllowed(from, to, String(target.kind)))
-        fail('The thread relation direction is unsupported', 'operation_precondition_conflict');
-      if (containsLink(from, to.id, String(target.kind))) fail('Reference already exists', 'operation_precondition_conflict');
-      const relation: ObjectValue = { to: to.id, kind: target.kind, ...(typeof op.note === 'string' ? { note: op.note } : {}) };
-      const nextRaw = {
-        ...from.raw,
-        relations: [...(Array.isArray(from.raw.relations) ? (from.raw.relations as unknown[]) : []), relation],
-      };
-      from.raw = nextRaw;
-      writeEntity(from, outputYaml(nextRaw), files, reads, writes);
+      appendRelation(
+        requireTarget(String(target.from), 'Reference source'),
+        requireTarget(String(target.to), 'Reference target'),
+        String(target.kind),
+        'Reference already exists',
+      );
     }
     if (reads.size > 512 || writes.size > 256) fail(`Operation ${op.id} exceeds Core file operation limits`);
     const operation = makeOperation(context, changeSet.id, op, reads, writes, linkedEvidenceIds(op, evidenceIds), readScopes);
@@ -1126,7 +971,7 @@ export async function buildNarrativeChangeProposal(
     id: metadataEvidenceId,
     snapshot: context.reader.snapshot,
     module: 'story',
-    kind: 'source.narrative-change-set.v1',
+    kind: NARRATIVE_CHANGE_SET_EVIDENCE_KIND,
     paths: [],
     details: {
       sourceChangeSet: sourceObject,
@@ -1144,18 +989,22 @@ export async function buildNarrativeChangeProposal(
   const evidenceBytes = Buffer.byteLength(JSON.stringify(evidence), 'utf8');
   if (evidenceBytes > 1_000_000) fail('NarrativeChangeSet source evidence exceeds the Core proposal evidence limit');
   return {
-    changeSetId: changeSet.id,
     proposalId: mappedCoreProposalId,
-    coreProposalId: mappedCoreProposalId,
-    submittedAt,
-    operationIds: operations.map(op => op.id),
-    operationMap,
-    dependencies,
-    resultIds,
-    resultPaths,
-    resultRevisions,
-    affectedEntities,
-    sourceFingerprint,
+    summary: {
+      changeSetId: changeSet.id,
+      proposalId: mappedCoreProposalId,
+      coreProposalId: mappedCoreProposalId,
+      submittedAt,
+      operationIds: operations.map(op => op.id),
+      operationMap,
+      dependencies,
+      resultIds,
+      resultPaths,
+      resultRevisions,
+      affectedEntities,
+      sourceFingerprint,
+      replayed: false,
+    },
     operations,
     evidence,
   };

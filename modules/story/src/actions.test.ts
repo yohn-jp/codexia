@@ -3038,3 +3038,238 @@ test('author context reports native projection bounds without revealing them in 
     assert.doesNotMatch(JSON.stringify(result.data), /knowledgeTruncated|inventory-limit|Secret inventory|bounded-node/u);
   }
 });
+
+test('NarrativeChangeSet enforces canonical character path, relation target shape, and state event validation', async () => {
+  const files = fixtureFiles({
+    'plot/threads/thread-main.yaml': yaml({ id: 'thread-main', name: 'A promise', type: 'thread', relations: [] }),
+  });
+  const makeContext = () => {
+    const reader = makeReader(files);
+    const context = makeActionContext(reader);
+    context.invoke = async actionId =>
+      actionId === 'core.proposals.get'
+        ? { ok: false, snapshot: reader.snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'missing', retryable: false } }
+        : { ok: false, snapshot: reader.snapshot, error: { code: 'missing_action', message: 'not wired', retryable: false } };
+    return context;
+  };
+  const context = makeContext();
+  const entities = (await invoke<Array<{ id: string; revision: string }>>('story.entities.list', {}, context)).data;
+  const rev = (id: string) => requiredValue(entities.find(entity => entity.id === id)).revision;
+  const opBase = { evidenceIds: [] as string[], assessment: { confidence: 0.9, risk: 'low' as const } };
+  const propose = (id: string, operations: unknown[], ctx = context) =>
+    actionById('story.changes.propose').invoke(
+      {
+        schemaVersion: 1,
+        id,
+        projectId: ctx.projectId,
+        goal: 'Verify single-SoT Story domain rules',
+        status: 'proposed',
+        assessment: { confidence: 0.9, risk: 'low' },
+        operations,
+        evidence: [],
+        diagnostics: { before: null, after: null },
+      },
+      ctx,
+    );
+
+  const valid = await propose('ncs-sot-canonical', [
+    {
+      ...opBase,
+      id: 'create-char',
+      kind: 'entity.create',
+      precondition: { kind: 'absent' },
+      target: { entityId: 'char-new', entityType: 'character' },
+      values: { id: 'char-new', type: 'character', name: 'New Lead' },
+    },
+    {
+      ...opBase,
+      id: 'link-thread',
+      kind: 'thread.link-scene',
+      precondition: { kind: 'revision', value: rev('thread-main') },
+      target: { threadId: 'thread-main', sceneId: 'sc-1' },
+      relation: 'planted',
+      note: 'Planted here',
+    },
+    {
+      ...opBase,
+      id: 'link-ref',
+      kind: 'reference.link',
+      precondition: { kind: 'revision', value: rev('char-uma') },
+      target: { from: 'char-uma', to: 'loc-cafe', kind: 'related' },
+      note: 'Frequent visitor',
+    },
+    {
+      ...opBase,
+      id: 'append-attr',
+      kind: 'state.append-event',
+      precondition: { kind: 'revision', value: rev('sc-1') },
+      target: { sceneId: 'sc-1', eventId: 'evt-rank-1' },
+      event: {
+        sceneId: 'sc-1',
+        order: 1,
+        kind: 'attribute',
+        subject: 'char-uma',
+        object: null,
+        payload: { predicate: 'rank', value: 'Captain' },
+        source: 'manual',
+        eventId: 'evt-rank-1',
+        status: 'confirmed',
+      },
+    },
+  ]);
+  assert.equal(valid.ok, true, valid.ok ? undefined : `${valid.error.code}: ${valid.error.message}`);
+  if (!valid.ok) return;
+  const ops = requiredValue(requiredValue(valid.proposals)[0]).operations;
+  assert.equal(requiredValue(requiredValue(ops[0]).writes[0]).path, 'bible/characters/char-new/profile.yaml');
+  assert.deepEqual(YAML.parse(requiredValue(requiredValue(requiredValue(ops[1]).writes[0]).content)).relations, [
+    { target: 'sc-1', kind: 'planted', note: 'Planted here' },
+  ]);
+  assert.deepEqual(YAML.parse(requiredValue(requiredValue(requiredValue(ops[2]).writes[0]).content)).relations, [
+    { target: 'loc-cafe', kind: 'related', note: 'Frequent visitor' },
+  ]);
+
+  for (const op of ops) for (const write of op.writes) files.set(write.path, requiredValue(write.content));
+  files.set('bible/characters/char-new/voice.yaml', yaml({ cadence: 'calm' }));
+  const reloaded = await readStorySnapshot(makeReader(files));
+  assert.deepEqual(reloaded.entities.get('char-new')?.raw.voice, { cadence: 'calm' });
+  assert.ok(reloaded.links.some(link => link.from === 'thread-main' && link.to === 'sc-1' && link.kind === 'planted'));
+  assert.ok(reloaded.links.some(link => link.from === 'char-uma' && link.to === 'loc-cafe' && link.kind === 'related'));
+
+  const nextContext = makeContext();
+  const threadRev = (await invoke<{ revision: string }>('story.entities.get', { id: 'thread-main' }, nextContext)).data.revision;
+  const dupLink = await propose(
+    'ncs-sot-dup-link',
+    [
+      {
+        ...opBase,
+        id: 'dup-thread-link',
+        kind: 'thread.link-scene',
+        precondition: { kind: 'revision', value: threadRev },
+        target: { threadId: 'thread-main', sceneId: 'sc-1' },
+        relation: 'planted',
+      },
+    ],
+    nextContext,
+  );
+  assert.equal(dupLink.ok, false);
+  if (!dupLink.ok) assert.equal(dupLink.error.code, 'operation_precondition_conflict');
+
+  const sceneRev = (await invoke<{ revision: string }>('story.entities.get', { id: 'sc-1' }, nextContext)).data.revision;
+  const badKnowledge = await propose(
+    'ncs-sot-bad-knowledge',
+    [
+      {
+        ...opBase,
+        id: 'bad-knowledge',
+        kind: 'state.append-event',
+        precondition: { kind: 'revision', value: sceneRev },
+        target: { sceneId: 'sc-1', eventId: 'evt-know-bad' },
+        event: {
+          sceneId: 'sc-1',
+          order: 1,
+          kind: 'knowledge',
+          subject: 'loc-cafe',
+          object: 'char-uma',
+          payload: {},
+          source: 'manual',
+          eventId: 'evt-know-bad',
+          status: 'confirmed',
+        },
+      },
+    ],
+    nextContext,
+  );
+  assert.equal(badKnowledge.ok, false);
+  if (!badKnowledge.ok) assert.equal(badKnowledge.error.code, 'operation_precondition_conflict');
+
+  const badAttr = await propose(
+    'ncs-sot-bad-attr',
+    [
+      {
+        ...opBase,
+        id: 'bad-attr',
+        kind: 'state.append-event',
+        precondition: { kind: 'revision', value: sceneRev },
+        target: { sceneId: 'sc-1', eventId: 'evt-attr-bad' },
+        event: {
+          sceneId: 'sc-1',
+          order: 1,
+          kind: 'attribute',
+          subject: 'char-uma',
+          object: 'loc-cafe',
+          payload: { predicate: 'rank', value: 'Captain' },
+          source: 'manual',
+          eventId: 'evt-attr-bad',
+          status: 'confirmed',
+        },
+      },
+    ],
+    nextContext,
+  );
+  assert.equal(badAttr.ok, false);
+  if (!badAttr.ok) assert.equal(badAttr.error.code, 'invalid_input');
+});
+
+test('entity updates through an action and a NarrativeChangeSet share the same domain rules', async () => {
+  const reader = makeReader(fixtureFiles());
+  const proposals: ChangeProposal[] = [];
+  const context = makeActionContext(reader, { proposals });
+  context.invoke = async () => ({
+    ok: false,
+    snapshot: reader.snapshot,
+    error: { code: 'proposal_not_found', message: 'missing', retryable: false },
+  });
+  const uma = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
+  const sc2 = (await invoke<{ revision: string }>('story.entities.get', { id: 'sc-2' }, context)).data;
+  const proposeChange = (
+    id: string,
+    kind: 'entity.update' | 'scene.update',
+    targetKey: string,
+    targetId: string,
+    revision: string,
+    changes: object,
+  ) =>
+    actionById('story.changes.propose').invoke(
+      {
+        schemaVersion: 1,
+        id,
+        projectId: context.projectId,
+        goal: 'Update',
+        status: 'proposed',
+        assessment: { confidence: 0.8, risk: 'low' },
+        operations: [
+          {
+            id: `${id}-op`,
+            kind,
+            precondition: { kind: 'revision', value: revision },
+            target: { [targetKey]: targetId },
+            changes,
+            evidenceIds: [],
+            assessment: { confidence: 0.8, risk: 'low' },
+          },
+        ],
+        evidence: [],
+        diagnostics: { before: null, after: null },
+      },
+      context,
+    );
+
+  // A relation outside the canonical { target, kind } form is refused on every write boundary, never stored.
+  const missing = [{ to: 'missing-id', kind: 'related' }];
+  const viaAction = await actionById('story.entities.update').invoke(
+    { id: 'char-uma', patch: { relations: missing }, base_revision: uma.revision, operation_id: 'rel-action' },
+    context,
+  );
+  assert.equal(viaAction.ok, false);
+  assert.equal((await proposeChange('rel-cs', 'entity.update', 'entityId', 'char-uma', uma.revision, { relations: missing })).ok, false);
+
+  // Scene world_time is validated and labels are normalized by the same rule for both paths.
+  const badTime = await proposeChange('time-cs', 'scene.update', 'sceneId', 'sc-2', sc2.revision, {
+    world_time: { earliest: 3, latest: 1 },
+  });
+  assert.equal(badTime.ok, false);
+  const labeled = await proposeChange('label-cs', 'entity.update', 'entityId', 'char-uma', uma.revision, { name: ' Uma\n=== \nKato ' });
+  assert.equal(labeled.ok, true, labeled.ok ? undefined : labeled.error.message);
+  const written = requiredValue(requiredValue(proposals[0]).operations[0]).writes[0]?.content ?? '';
+  assert.equal(YAML.parse(written).name, 'Uma Kato');
+});
