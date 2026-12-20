@@ -783,13 +783,13 @@ export async function buildDeps(
 
   const observeWorld = async ({ skipSchemaPlan = false } = {}) => {
     state.edgeOptions = null;
-    const host = await hostObserver({ skipSchemaPlan });
+    // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
+    const observer = observerFor(await cloudflare.token('observation'));
+    const [host, observation] = await Promise.all([hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
     }
-    const observer = observerFor(await cloudflare.token('observation'));
-    const observation = await observer.observe(state.selection);
     state.protocolEnabled = protocolObserved(observation);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
