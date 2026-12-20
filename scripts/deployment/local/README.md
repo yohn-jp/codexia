@@ -16,13 +16,13 @@ Bootstrapは導入済み版が固定する署名済みの既定セットを使�
 
 署名済みAPT索引から対象パッケージを検証・取得できることが前提です。確認できない場合は停止し、GitHub Releaseの手動ダウンロードや未署名の導入で代用しません。
 
-初回は専用VMへ SSH で接続した対話端末から、公式 `main` の導入スクリプトを通常ユーザーで実行します。
+公式 `main` の導入スクリプトを、専用VMの対話端末から通常ユーザーで実行します。
 
 ```bash
-( f=$(mktemp) && { trap 'rm -f -- "$f"' EXIT; url=https://raw.githubusercontent.com/yohn-jp/codexia/main/install.sh; if command -v curl >/dev/null; then curl --proto '=https' --proto-redir '=https' -fsSL "$url" -o "$f"; else wget --https-only --max-redirect=0 -qO "$f" "$url"; fi && bash "$f"; } )
+curl --proto '=https' --proto-redir '=https' -fsSL https://raw.githubusercontent.com/yohn-jp/codexia/main/install.sh | bash
 ```
 
-スクリプトは公式の `deploy/apt/codexia.sources` を登録し、APTの署名検証を経てパッケージを導入した後、対話型Bootstrapを起動します。curl または wget のどちらかが必要です。以前の手順で `/etc/apt/sources.list.d/codexia.list` を作ったVMでは、先に旧エントリを無効にしてください。Release tag・版番号・`.deb` のファイル名は指定しません。
+スクリプトは公式の `deploy/apt/codexia.sources` を登録し、APTの署名検証を経てパッケージを導入した後、対話型Bootstrapを起動します。Release tag・版番号・`.deb` のファイル名は指定しません。
 
 2回目以降の配備再開は、導入スクリプトではなく `sudo codexia-bootstrap run` を使います。
 
