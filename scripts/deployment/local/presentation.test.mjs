@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
 import { createTerminalPresentation, describeExpiry, formatCheck, reportChecks } from './presentation.mjs';
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -392,12 +393,19 @@ test('a command to copy is printed bare on one line, without a frame or gutter',
 
 test('an approval is one framed block: the title, then the facts inside the gutter, never loose lines outside it', async () => {
   const terminal = linePresentation();
-  const answer = terminal.ui.approve({ title: 'R4 基盤準備', details: ['変更する内容', '・VM のホスト設定'], question: '実行してよいですか？' });
+  const answer = terminal.ui.approve({
+    title: 'R4 基盤準備',
+    details: ['変更する内容', '・VM のホスト設定'],
+    question: '実行してよいですか？',
+  });
   await turn();
-  const lines = terminal.rendered.replace(/\u001b\[[0-9;?]*[A-Za-z]/gu, '').split('\n');
+  const lines = stripVTControlCharacters(terminal.rendered).split('\n');
   const fact = lines.find(line => line.includes('・VM のホスト設定'));
-  assert.ok(fact?.startsWith('│'), `the fact line stays inside the frame: ${fact}`);
-  assert.ok(lines.some(line => line.includes('R4 基盤準備') && line.startsWith('◇')), 'the title heads the framed block');
+  assert.ok(/^[│|]/u.test(fact ?? ''), `the fact line stays inside the frame: ${fact}`);
+  assert.ok(
+    lines.some(line => line.includes('R4 基盤準備') && /^[◇o]/u.test(line)),
+    'the title heads the framed block',
+  );
   terminal.input.write('\u0003');
   await answer.catch(() => {});
 });

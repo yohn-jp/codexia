@@ -1043,9 +1043,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     `状態: ${state}`,
     `完了した工程（実観測で確認済み）: ${completedStages.length ? completedStages.map(stage => STAGE_NAME[stage] ?? stage).join(' → ') : 'なし'}`,
     ...(facts.origin ? [`利用 URL: ${facts.origin}${activated ? '' : '（Owner 登録・有効化が済むまで通常利用は未開始）'}`] : []),
-    ...(facts.managementHostname
-      ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`]
-      : []),
+    ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`] : []),
     `この実行で未実施・未検証: ${[
       activated ? null : '通常 Backend の有効化',
       '実環境の本番受入（#168 の独立確認。ここでは ACCEPTED としない）',
