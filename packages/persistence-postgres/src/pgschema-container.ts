@@ -79,9 +79,16 @@ export function pgschemaContainerSteps(id: string, options: PgschemaRun) {
   };
 }
 
-export async function runPgschemaInContainer(container: PgschemaContainer, options: PgschemaRun, env: NodeJS.ProcessEnv): Promise<void> {
+type Engine = (command: string, args: readonly string[], limits: object) => Promise<{ stdout: string }>;
+
+export async function runPgschemaInContainer(
+  container: PgschemaContainer,
+  options: PgschemaRun,
+  env: NodeJS.ProcessEnv,
+  run: Engine = execute as Engine,
+): Promise<void> {
   const limits = { env, timeout: 300_000, maxBuffer: 4 * 1024 * 1024 };
-  const engine = (args: readonly string[]) => execute(container.engine, args, limits);
+  const engine = (args: readonly string[]) => run(container.engine, args, limits);
   // Only the container this call created, by the id `create` returned, is ever removed; a failed create leaves nothing behind.
   const id = (await engine(pgschemaCreateArguments(container, options.args))).stdout.trim();
   if (!/^[a-f0-9]{12,64}$/u.test(id)) throw new Error('The container engine did not return a container id');

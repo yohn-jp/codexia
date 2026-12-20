@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pgschemaContainer, pgschemaContainerSteps, pgschemaCreateArguments } from './pgschema-container.js';
+import { pgschemaContainer, pgschemaContainerSteps, pgschemaCreateArguments, runPgschemaInContainer } from './pgschema-container.js';
 
 const configured = { CODEXIA_PGSCHEMA_ENGINE: 'podman', CODEXIA_PGSCHEMA_IMAGE: 'postgres:17', CODEXIA_PGSCHEMA_DATABASE_CONTAINER: 'db' };
 
@@ -28,4 +28,45 @@ test('container commands join the database network, copy files and never carry c
   const apply = pgschemaContainerSteps('abc', { ...base, plan: 'read' });
   assert.deepEqual(apply.copyIn.at(-1), ['cp', base.planFile, 'abc:/plan.json']);
   assert.deepEqual(apply.copyOut, []);
+});
+
+const id = 'abcdef123456';
+const run = { binary: 'b', directory: 'd', planFile: 'p', plan: 'write' as const, args: ['plan'] };
+const container = { engine: 'podman', image: 'postgres:17', database: 'db' };
+
+function engine(fail: (verb: string) => Error | undefined) {
+  const verbs: string[] = [];
+  const execute = async (_command: string, args: readonly string[]) => {
+    const verb = args[0] as string;
+    verbs.push(verb);
+    const error = fail(verb);
+    if (error) throw error;
+    return { stdout: verb === 'create' ? `${id}\n` : '' };
+  };
+  return { verbs, execute };
+}
+
+test('the created container runs once and is always removed', async () => {
+  const fake = engine(() => undefined);
+  await runPgschemaInContainer(container, run, {}, fake.execute);
+  assert.deepEqual(fake.verbs, ['create', 'cp', 'cp', 'start', 'cp', 'rm']);
+});
+
+test('a failed create removes nothing and keeps its error', async () => {
+  const failure = new Error('create failed');
+  const fake = engine(verb => (verb === 'create' ? failure : undefined));
+  await assert.rejects(runPgschemaInContainer(container, run, {}, fake.execute), failure);
+  assert.deepEqual(fake.verbs, ['create']);
+});
+
+test('cleanup failure is reported, with the run failure when both fail', async () => {
+  const cleanup = new Error('rm failed');
+  const alone = engine(verb => (verb === 'rm' ? cleanup : undefined));
+  await assert.rejects(runPgschemaInContainer(container, run, {}, alone.execute), { cause: cleanup });
+  const started = new Error('start failed');
+  const both = engine(verb => (verb === 'start' ? started : verb === 'rm' ? cleanup : undefined));
+  await assert.rejects(runPgschemaInContainer(container, run, {}, both.execute), (error: AggregateError) => {
+    assert.deepEqual(error.errors, [started, cleanup]);
+    return true;
+  });
 });
