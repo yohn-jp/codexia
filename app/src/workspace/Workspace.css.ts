@@ -187,7 +187,7 @@ export const panelMenuItem = style({
 
 export const panelMenuIdentity = style({
   display: 'grid',
-  flex: '1 1 9rem',
+  flex: '1 1 11rem',
   minWidth: '0',
   gap: '0.125rem',
 });
@@ -203,6 +203,7 @@ export const panelMenuState = style({ fontSize: '0.75rem', color: themeVars.mute
 export const panelMenuActions = style({
   display: 'flex',
   flex: '0 1 auto',
+  maxWidth: '100%',
   flexWrap: 'wrap',
   alignItems: 'center',
   gap: '0.25rem',
@@ -386,7 +387,8 @@ export const tabs = style({
   minWidth: '0',
   flex: '0 0 auto',
   gap: '0.2rem',
-  padding: '0 0.5rem',
+  padding: '5px 0.5rem',
+  scrollPaddingInline: '5px',
   overflowX: 'auto',
   borderBottom: `1px solid ${themeVars.line}`,
   background: themeVars.toolbarBg,
@@ -460,10 +462,10 @@ export const panel = styleVariants(
   ([maximized, editor, elsewhere]) => panelRule(maximized, editor, elsewhere),
 );
 
-const headingRule = (editing: boolean, editorIdle: boolean): StyleRule => ({
+const headingRule = (editing: boolean, hideHeading: boolean): StyleRule => ({
   position: 'relative',
   zIndex: '1',
-  display: editorIdle ? 'none' : 'flex',
+  display: hideHeading ? 'none' : 'flex',
   flex: '0 0 auto',
   alignItems: 'center',
   gap: '0.4rem',
@@ -473,8 +475,8 @@ const headingRule = (editing: boolean, editorIdle: boolean): StyleRule => ({
   background: editing ? themeVars.surfaceSelected : 'transparent',
 });
 export const panelHeading = styleVariants(
-  { plain: [false, false], editing: [true, false], editorHidden: [false, true] },
-  ([editing, editorIdle]) => headingRule(editing, editorIdle),
+  { plain: [false, false], editing: [true, false], hidden: [false, true] },
+  ([editing, hideHeading]) => headingRule(editing, hideHeading),
 );
 
 export const panelTitle = style({

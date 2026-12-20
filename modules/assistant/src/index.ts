@@ -29,7 +29,7 @@ export async function createModule(): Promise<ModuleDefinition> {
         title: '章のローカルレビュー',
         action: 'assistant.aspect.review',
       },
-      { id: 'assistant.context', module: 'assistant', slot: 'dock', title: 'AI連携・ローカルLLM', action: 'assistant.context.preview' },
+      { id: 'assistant.context', module: 'assistant', slot: 'dock', title: 'AI連携', action: 'assistant.context.preview' },
     ],
     async dispose() {},
   };

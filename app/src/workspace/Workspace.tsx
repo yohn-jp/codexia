@@ -84,9 +84,9 @@ function panelVariant(panelId: string, maximized: boolean, elsewhere: boolean): 
   return editor ? 'editor' : 'plain';
 }
 
-function headingVariant(panelId: string, layoutEditing: boolean): keyof typeof styles.panelHeading {
+function headingVariant(panelId: string, layoutEditing: boolean, tabbed: boolean): keyof typeof styles.panelHeading {
   if (layoutEditing) return 'editing';
-  return panelId === 'editor' ? 'editorHidden' : 'plain';
+  return tabbed || panelId === 'editor' ? 'hidden' : 'plain';
 }
 
 function bodyVariant(panelId: string): keyof typeof styles.panelBody {
@@ -137,6 +137,7 @@ function PanelContent({ panel }: { panel?: WorkspacePanel }): ReactNode {
 }
 
 interface PanelFrameProps {
+  tabbed?: boolean;
   panelId: string;
   panel?: WorkspacePanel;
   layoutEditing: boolean;
@@ -150,6 +151,7 @@ interface PanelFrameProps {
 }
 
 function PanelFrame({
+  tabbed = false,
   panelId,
   panel,
   layoutEditing,
@@ -198,7 +200,7 @@ function PanelFrame({
       data-workspace-panel={panelId}
       aria-labelledby={domId('st-workspace-heading', panelId)}
     >
-      <header className={`${styles.panelHeading[headingVariant(panelId, layoutEditing)]} st-workspace-panel-heading`}>
+      <header className={`${styles.panelHeading[headingVariant(panelId, layoutEditing, tabbed && !maximized)]} st-workspace-panel-heading`}>
         {layoutEditing ? (
           <div
             className={`${styles.dragGrip} st-workspace-drag-grip`}
@@ -408,6 +410,7 @@ function WorkspaceTree({
           tabIndex={0}
         >
           <PanelFrame
+            tabbed
             panelId={node.activePanelId}
             panel={catalog.get(node.activePanelId)}
             layoutEditing={layoutEditing}
@@ -662,7 +665,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         const allowed = runPreflight && beforeLayoutChange ? await beforeLayoutChange() : true;
         if (!isCurrent()) return false;
         if (!allowed) {
-          setMessage('回復Journalの状態を確認できないため、パネル配置は変更していません。');
+          setMessage('回復用ジャーナルの状態を確認できないため、パネル配置は変更していません。');
           return false;
         }
         setLayout(current => (isCurrent() ? change(current) : current));
@@ -940,7 +943,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
               <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} key={panel.id}>
                 <div className={styles.panelMenuIdentity}>
                   <span className={styles.panelMenuItemTitle}>{panel.title}</span>
-                  <span className={styles.panelMenuState}>{isFloating ? '別表示中' : visible ? '配置中' : '非表示'}</span>
+                  <span className={styles.panelMenuState}>{isFloating ? '別ウィンドウで表示中' : visible ? '配置中' : '非表示'}</span>
                 </div>
                 <div className={styles.panelMenuActions}>
                   <Button
@@ -974,7 +977,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                       disabled={changing}
                       onClick={() => floatPanel(panel.id)}
                     >
-                      別表示
+                      別ウィンドウ
                     </Button>
                   ) : null}
                 </div>

@@ -1100,7 +1100,7 @@ export function PersistenceWorkspace({
     },
     navigateDocument: navigateReference,
   });
-  const localInferencePanel = modulePanels.find(panel => panel.id === 'module:assistant.context');
+  const assistantPanel = modulePanels.find(panel => panel.id === 'module:assistant.context');
   panels.push(
     {
       id: 'review',
@@ -1152,18 +1152,24 @@ export function PersistenceWorkspace({
         header={
           <>
             <h1 className={visuallyHidden}>作品ワークスペース</h1>
-            <Button
-              type="button"
-              tone="quietMuted"
-              size="inline"
-              disabled={!localInferencePanel || !projectId || !moduleSnapshot}
-              title={localInferencePanel ? 'ローカルLLMと外部MCPの接続設定を開く' : 'Assistantモジュールが利用できません'}
-              onClick={() => {
-                if (localInferencePanel) requestPanel({ id: localInferencePanel.id, getFocusTarget: panel => panel });
-              }}
-            >
-              AI連携
-            </Button>
+            {assistantPanel && (
+              <Button
+                type="button"
+                tone="quietMuted"
+                size="inline"
+                disabled={!projectId || !moduleSnapshot}
+                title={
+                  !projectId
+                    ? '作品を選択するとAI連携を開けます'
+                    : !moduleSnapshot
+                      ? '作品情報を準備しています'
+                      : 'ローカルLLMと外部MCPの接続設定を開く'
+                }
+                onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
+              >
+                AI連携
+              </Button>
+            )}
             <JobInbox sessionBlocked={sessionBlocked} />
             <ThemeControl
               mode={theme}

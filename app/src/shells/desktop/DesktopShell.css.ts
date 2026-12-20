@@ -85,6 +85,7 @@ export const breadcrumb = style({
   display: 'flex',
   minWidth: '0',
   maxInlineSize: 'min(52vw, 46rem)',
+  justifyContent: 'flex-end',
   alignItems: 'center',
   gap: '8px',
   overflow: 'hidden',
@@ -95,6 +96,8 @@ export const breadcrumb = style({
 });
 
 export const breadcrumbCurrent = style({
+  flexShrink: '0',
+  maxWidth: '65%',
   minWidth: '0',
   overflow: 'hidden',
   color: themeVars.ink,

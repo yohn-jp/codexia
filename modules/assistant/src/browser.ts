@@ -562,7 +562,7 @@ const contributions: Record<
 > = {
   'assistant.rewrite': { title: 'ローカル言い換え', mount: mountRewrite },
   'assistant.aspect-review': { title: '章のローカルレビュー', mount: mountAspect },
-  'assistant.context': { title: 'AI連携・ローカルLLM', mount: mountContext },
+  'assistant.context': { title: 'AI連携', mount: mountContext },
 };
 
 export const browserModule: BrowserModuleDefinition = {
@@ -570,7 +570,9 @@ export const browserModule: BrowserModuleDefinition = {
     const contribution = contributions[id];
     if (!contribution) throw new Error(`Unknown assistant contribution: ${id}`);
     const cleanup: Cleanup = [];
-    root.replaceChildren(element('h3', contribution.title));
+    // The workspace contribution card already supplies the AI panel heading.
+    if (id === 'assistant.context') root.replaceChildren();
+    else root.replaceChildren(element('h3', contribution.title));
     contribution.mount(root, context, cleanup);
     const abort = () => {
       for (const dispose of cleanup.splice(0)) dispose();

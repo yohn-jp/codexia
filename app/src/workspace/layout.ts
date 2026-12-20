@@ -332,22 +332,30 @@ function addToFirstPanel(node: WorkspaceNode, panelId: string, root: WorkspaceNo
 
 export function showWorkspacePanel(layout: WorkspaceLayout, panelId: string): WorkspaceLayout {
   if (visiblePanelIds(layout.root).includes(panelId) || !validPanelId(panelId)) return layout;
-  // Opening a tool from the writing preset adds a support region without replacing the manuscript or outline.
-  // In the resulting custom layout, reuse the existing support region without changing its dimensions.
   const base = layout.root;
+  // Only splits created for writing tools opt into the new destination.
+  // Existing custom trees can have the same shape but different author intent.
+  const writingSplitId = 'split-writing-support';
   let root: WorkspaceNode;
   if (layout.preset === 'writing' && base.type === 'leaf' && base.panelId === 'editor') {
-    root = split(base, 'horizontal', [base, leaf(panelId)], [68, 32]);
-  } else if (base.type === 'split' && base.direction === 'horizontal') {
+    root = { type: 'split', id: writingSplitId, direction: 'horizontal', children: [base, leaf(panelId)], sizes: [68, 32] };
+  } else if (base.type === 'split') {
     const [left, middle, right] = base.children;
-    const writingRegions = left?.type === 'leaf' && left.panelId === 'outline' && middle?.type === 'leaf' && middle.panelId === 'editor';
+    const editorFirst = left?.type === 'leaf' && left.panelId === 'editor' && base.children.length === 2;
+    const writingRegions =
+      base.direction === 'horizontal' &&
+      left?.type === 'leaf' &&
+      left.panelId === 'outline' &&
+      middle?.type === 'leaf' &&
+      middle.panelId === 'editor';
     if (layout.preset === 'writing' && writingRegions && base.children.length === 2) {
-      root = { ...base, children: [...base.children, leaf(panelId)], sizes: [20, 54, 26] };
+      root = { ...base, id: writingSplitId, children: [...base.children, leaf(panelId)], sizes: [20, 54, 26] };
     } else {
+      const writingSupport = base.id === writingSplitId && base.direction === 'horizontal';
       const supportIndex =
-        writingRegions && base.children.length === 3 && right?.type !== 'split'
+        writingSupport && writingRegions && base.children.length === 3 && right?.type !== 'split'
           ? 2
-          : base.children.length === 2 && left?.type === 'leaf' && left.panelId === 'editor' && middle?.type !== 'split'
+          : editorFirst && (middle?.type === 'stack' || (writingSupport && middle?.type === 'leaf'))
             ? 1
             : 0;
       root = {

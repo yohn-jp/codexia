@@ -50,7 +50,10 @@ test('validation rejects malformed, duplicate, oversized, deep, and executable-l
     id: 'split-duplicate',
     direction: 'horizontal',
     sizes: [50, 50],
-    children: [{ type: 'leaf', panelId: 'editor' }, { type: 'leaf', panelId: 'editor' }],
+    children: [
+      { type: 'leaf', panelId: 'editor' },
+      { type: 'leaf', panelId: 'editor' },
+    ],
   };
   duplicate.hiddenPanelIds = [];
   assert.equal(validateWorkspaceLayout(duplicate), false);
@@ -60,7 +63,10 @@ test('validation rejects malformed, duplicate, oversized, deep, and executable-l
   assert.equal(validateWorkspaceLayout({ ...valid, version: 2 }), false);
   assert.equal(validateWorkspaceLayout({ ...valid, hiddenPanelIds: [...valid.hiddenPanelIds, 'bad id'] }), false);
 
-  const oversizedIds = createWorkspacePreset('writing', Array.from({ length: 65 }, (_, index) => `panel${index}`));
+  const oversizedIds = createWorkspacePreset(
+    'writing',
+    Array.from({ length: 65 }, (_, index) => `panel${index}`),
+  );
   assert.equal(validateWorkspaceLayout(oversizedIds), false);
 
   let deep: WorkspaceLayout['root'] = { type: 'leaf', panelId: 'editor' };
@@ -84,7 +90,7 @@ test('dock operations create tab stacks and horizontal or vertical splits', () =
   assert.equal(
     tabbed.root.type === 'split' && tabbed.root.children[1]?.type === 'stack'
       ? tabbed.root.children[1].children.some(child => child.panelId === 'outline') &&
-        tabbed.root.children[1].children.some(child => child.panelId === 'inspector')
+          tabbed.root.children[1].children.some(child => child.panelId === 'inspector')
       : false,
     true,
   );
@@ -144,6 +150,29 @@ test('opening writing tools preserves the outline and manuscript alongside the s
   assert.equal(validateWorkspaceLayout(withSupport), true);
   assert.equal(withSupport.root.type, 'split');
   assert.deepEqual(visiblePanelIds(withSupport.root), ['editor', 'module:terms']);
+});
+
+test('writing support survives resize and restore without reinterpreting older custom splits', () => {
+  for (const ids of [panels, panels.filter(id => id !== 'outline')]) {
+    const opened = showWorkspacePanel(createWorkspacePreset('writing', ids), 'history');
+    assert.equal(opened.root.type, 'split');
+    const sizes = ids.includes('outline') ? [15, 60, 25] : [75, 25];
+    const restored = clone(resizeWorkspaceSplit(opened, opened.root.id, sizes));
+    assert.equal(restored.root.type, 'split');
+    const next = showWorkspacePanel(restored, 'inspector');
+    assert.equal(next.root.type, 'split');
+    assert.deepEqual(next.root.sizes, sizes);
+    assert.deepEqual(visiblePanelIds(next.root), [...ids.filter(id => id === 'outline'), 'editor', 'history', 'inspector']);
+    const legacy = clone(restored);
+    assert.equal(legacy.root.type, 'split');
+    legacy.root.id = 'split-preset-main';
+    const before = clone(legacy);
+    const updated = showWorkspacePanel(legacy, 'inspector');
+    assert.deepEqual(legacy, before);
+    assert.equal(updated.root.type, 'split');
+    assert.deepEqual(updated.root.children.slice(1), legacy.root.children.slice(1));
+    assert.equal(updated.root.children[0]?.type, 'stack');
+  }
 });
 
 test('panels can be hidden and restored, while the final visible panel is retained', () => {
