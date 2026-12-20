@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: fcb256b55d50ab2055fbfde3ceb82bea
-TITLE: Codexia — Internal Boundaries and Maintainability Contract
+TITLE: Codexiaの内部境界と保守性契約
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES
 OPTIONS:
   ENABLE_MID: True
@@ -14,20 +14,20 @@ MID: e398419f79d9ee9681bc389747ce7fe9
 STATEMENT: >>>
 > This is a normative architecture contract, not an audit log or implementation-status report. It defines the desired responsibility boundaries regardless of branch, release or verification date. Execution evidence belongs in tests, Issues, PRs and verification records.
 
-System-level ownership and authority are defined by [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] and [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, Documentation authority]; implementation is checked against those contracts, not treated as their source. First-party path and filename conventions are governed by [LINK: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS, Source layout and naming]; the separate [migration Issue #690](https://github.com/yohn-jp/codexia/issues/690) changes paths only, not these module/application responsibility boundaries.
+システム全体の責務と正本は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]と[LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 文書正本の規則]が定める。実装はそれらの契約に照らして検証し、正本として扱わない。自前コードのパスとファイル名は[LINK: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS, ソース配置と命名]に従う。[移行Issue #690](https://github.com/yohn-jp/codexia/issues/690)はパスだけを変更し、moduleやapplicationの責務境界は変更しない。
 <<<
 
 [[SECTION]]
 MID: e39ae64b160d1d065905270074d8696f
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-1-authority-and-architectural-decision
-TITLE: 1. Authority and architectural decision
+TITLE: 1. 正本とアーキテクチャ上の決定
 
 [TEXT]
 MID: f55c6d74898ec6ee9ee899c37547037d
 STATEMENT: >>>
-This contract refines the internal implementation boundaries of [LINK: DOC-ARCHITECTURE-CORE, Core], [LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular Workspace]. It does not replace their canonical persistence, recovery, module, authorization or presentation contracts. The independently planned [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)（未採用の外部Plugin設計） is a separate architectural capability; an internal refactor does not confer untrusted-plugin isolation.
+本契約は[LINK: DOC-ARCHITECTURE-CORE, Core]と[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, モジュール化されたWorkspace]の内部実装境界を定める。各文書が所有する永続化、復旧、module、認可、表示の契約は置き換えない。[Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)で提案中の外部Pluginは別のアーキテクチャ機能であり、内部のリファクタリングによって信頼できないPluginの隔離が実現するわけではない。
 
-**Decision:** retain one PostgreSQL manuscript authority and one HTTP admission boundary. Desktop React Web owns its browser recovery and Web authoring coordinator; SwiftUI iOS owns its protected native draft journal and Swift coordinator. They implement the same API/Revision/receipt invariants **without sharing React state or creating a second server writer**. See [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, native design].
+**採用方針:** PostgreSQLを原稿の正本とし、HTTP受付境界を一つに保つ。Desktop React Webはブラウザーでの復旧とWeb執筆Coordinatorを、iOS SwiftUIは保護されたネイティブ下書きjournalとSwift Coordinatorを所有する。両者はReact stateを共有せず、サーバー側の書込主体を増やさずに、同じAPI・Revision・receiptの不変条件を実装する。[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOSネイティブ設計]を参照。
 <<<
 
 [[SECTION]]
@@ -54,25 +54,25 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 781c984074fc5de694280f2967606689
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-dependency-direction
-TITLE: Dependency direction
+TITLE: 依存方向
 
 [TEXT]
 MID: 45556cbfb71b0b30efd581c339adba3b
 STATEMENT: >>>
 ```text
-DesktopShell / Workspace                 SwiftUI / UIKit TextKit editor
-            |                                        |
-Web authoring coordinator                     Swift authoring coordinator
-       |             |                           |             |
-IndexedDB journal  Web typed client       Native draft journal  Swift typed client
-       |             |                           |             |
-       +-------------+---------------------------+-------------+
-                                 |
-                      authenticated API admission
-                                 |
-                Persistence / Core module coordinator
-                                 |
-                    PostgreSQL transactions/revisions
+DesktopShell / Workspace                  SwiftUI / UIKit TextKit editor
+            |                                         |
+Web執筆Coordinator                          Swift執筆Coordinator
+       |              |                           |              |
+IndexedDB journal   Web型付きclient         native下書きjournal  Swift型付きclient
+       |              |                           |              |
+       +--------------+---------------------------+--------------+
+                                  |
+                       認証済みAPI受付境界
+                                  |
+                 Persistence / Core module coordinator
+                                  |
+                    PostgreSQL transaction / Revision
 ```
 <<<
 
@@ -83,18 +83,18 @@ IndexedDB journal  Web typed client       Native draft journal  Swift typed clie
 [[SECTION]]
 MID: 5c624eb92b1af4d1fd05a4dbba61643a
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-2-invariants-every-refactor-preserves
-TITLE: 2. Invariants every refactor preserves
+TITLE: 2. リファクタリングで維持する不変条件
 
 [TEXT]
 MID: 8080a5c29633a6014e23525b4184414c
 STATEMENT: >>>
-1. **Canonical data:** PostgreSQL holds projects, hierarchy, immutable document revisions, Knowledge, Evidence, Text Anchors and module records. Desktop IndexedDB and iOS protected native files hold recoverable drafts, not authoritative manuscripts. Layouts, caches and analysis indexes are not manuscript authorities.
-2. **Durability:** input, journaled draft, in-flight write and confirmed database revision are distinct. An optimistic UI transition is not a save receipt.
-3. **Concurrency:** mutations require project authorization, exact revision/version preconditions and stable operation identities. Module proposals require authenticated author approval. No automatic prose merge or hidden mutation.
-4. **Recoverability:** retries retain operation identity, generation, project/author scope and proposal bindings. Abort, response loss, conflicts, IndexedDB failure and container replacement never silently discard recovery records.
-5. **Foreground correctness:** Desktop CodeMirror and native iOS TextKit buffers remain immediately authoritative for locally pending edits. Slow network, background refresh, deferred rendering and stale navigation responses cannot replace current input.
-6. **Profiles and trust:** Core authoring has no optional model dependency. Built-in modules remain trusted; worker supervision is not a third-party security sandbox.
-7. **Verification truth:** checks apply to the submitted source revision. Missing, skipped, stale or blocked validation is not passing evidence. Keep the canonical CI inventory, coverage detection, exact-source certification and gated release requirements.
+1. **正本データ:** PostgreSQLがproject、階層、変更不能な文書Revision、Knowledge、Evidence、Text Anchor、module記録を保持する。Desktop IndexedDBとiOSの保護されたネイティブファイルは復旧可能な下書きを保持し、正本の原稿は保持しない。layout、cache、解析indexは原稿の正本ではない。
+2. **永続性:** 入力中の本文、journalに記録した下書き、処理中の書込、確定済みのdatabase Revisionは別の状態である。楽観的なUI遷移は保存receiptではない。
+3. **同時実行:** 変更にはproject認可、Revisionとversionの完全一致を要求する事前条件、安定した操作識別子が必要である。module提案には認証済みauthorの承認を要する。本文を自動mergeしたり、隠れた変更を行ったりしない。
+4. **復旧可能性:** 再試行では操作識別子、generation、projectとauthorのscope、提案との結び付きを保持する。中断、応答喪失、競合、IndexedDB障害、containerの交換が起きても、復旧記録を暗黙に破棄しない。
+5. **前景入力の正確性:** Desktop CodeMirrorとiOS TextKitのbufferは、端末内で保留中の編集に対する即時の正本であり続ける。遅いnetwork、background refresh、遅延render、古い画面遷移の応答で現在の入力を置き換えない。
+6. **profileと信頼:** Coreの執筆機能は任意のmodelに依存しない。組み込みmoduleは信頼済みとして扱い、workerの監督機構を第三者向けsecurity sandboxとみなさない。
+7. **検証証拠の正確性:** 検査対象は提出されたsource revisionである。検証の欠落、skip、古い結果、blockedは合格の証拠にならない。CIの正本inventory、coverage検出、exact-source認証、release gateを維持する。
 <<<
 
 [[/SECTION]]
@@ -102,14 +102,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: fe84956aac1ca90b069719b2f627b072
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-3-one-durable-save-protocol
-TITLE: 3. One durable save protocol
+TITLE: 3. 単一の永続保存プロトコル
 
 [TEXT]
 MID: 8b97cc52111fff588e5725c9035dbbee
 STATEMENT: >>>
-The authoring coordinator journals the current draft before a server write, binds the save to its observed revision and stable idempotency key, then records the confirmed result before clearing redundant recovery data. Proposal review follows the same principle: preserve the exact payload and approval binding until its durable application receipt is reconciled.
+執筆Coordinatorはサーバーへ書き込む前に現在の下書きをjournalへ記録し、観測したRevisionと安定した冪等keyに保存を結び付ける。確定結果を記録してから、重複した復旧データを消去する。提案のreviewも同じ原則に従い、永続的な適用receiptを照合するまでpayloadと承認の結び付きを保持する。
 
-A 409 conflict preserves the current draft for explicit author recovery. A lost response is reconciled against the original operation identity. Navigation generations fence presentation; they cannot undo a database write that already committed. Normal saves and recovery must share these rules rather than maintaining independent state machines.
+409競合が起きた場合、現在の下書きを保持してauthorが明示的に復旧できるようにする。応答を失った場合は、元の操作識別子で結果を照合する。画面遷移のgenerationは表示を制御するが、commit済みのdatabase書込を取り消さない。通常保存と復旧で別々のstate machineを持たず、同じ規則を使う。
 <<<
 
 [[/SECTION]]
@@ -117,22 +117,22 @@ A 409 conflict preserves the current draft for explicit author recovery. A lost 
 [[SECTION]]
 MID: 43f52da73c1fb6fe92f7eb9ea4ab4532
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-4-shared-authoring-coordinator-and-presentation
-TITLE: 4. Shared authoring coordinator and presentation
+TITLE: 4. 執筆Coordinatorと表示の分担
 
 [TEXT]
 MID: a6cd236448ec5192d2c6c83f975f2842
 STATEMENT: >>>
-`SharedApplication` is the Desktop Web React composition root, not a shared runtime for SwiftUI. The independent Swift native authoring coordinator implements the same API save/receipt/recovery contract without importing React state.
+`SharedApplication`はDesktop Web ReactのComposition Rootであり、SwiftUIと共有するruntimeではない。iOSのSwift執筆CoordinatorはReact stateをimportせず、同じAPI保存・receipt・復旧契約を実装する。
 
-- Keep the existing synchronous editor/session reference and bounded deferred React publication: render state is a projection, not a second write authority.
-- Extract **presentation-only** sections (library/outline, document/inspector, status/recovery visibility, and available panels) into small components receiving explicit data and callbacks. A component extracted solely for its line count is not an improvement.
-- Desktop React Web is the supported authoring client during the iOS freeze. The [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, Desktop-only interim decision] retired Mobile Web independently of native acceptance. Keep Desktop accessibility when resizing the browser. SwiftUI owns its own UI components.
-- Keep journal reconciliation and navigation guards owned once. If a self-contained application hook is extracted, it must not duplicate the session, timers, abort signals, author scope or polling across hooks.
-- Workspace layout and module panels consume permission-checked host contributions; they do not own manuscript durability, write receipts, database transactions or revision authority.
+- 既存の同期editor/session参照と上限のあるReactへの遅延公開を維持する。render stateはprojectionであり、第二の書込正本ではない。
+- library/outline、document/inspector、statusと復旧状態の表示、利用可能なpanelなど、**表示だけを担う**領域は、明示的なdataとcallbackを受け取る小さなcomponentに分ける。行数を減らすためだけのcomponent分割は改善とみなさない。
+- Desktop React WebとiOS SwiftUIはそれぞれの執筆UIを所有し、UI componentを共有しない。Mobile Webは対象外とし、Desktopのbrowser幅変更時もaccessibilityを維持する。iOSの受入条件は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, Desktop WebとiOSの受入境界]に従う。
+- journalの照合と画面遷移guardはそれぞれ一つの所有者に集約する。application hookを独立させる場合も、session、timer、abort signal、author scope、pollingをhook間で複製しない。
+- Workspace layoutとmodule panelは認可済みのhost contributionを利用し、原稿の永続性、書込receipt、database transaction、Revisionの正本を所有しない。
 
-Minimal design target: the authoring coordinator chooses *what* state and commands are available; presentational components decide *how* to render them; the save protocol decides *how one save attempt proceeds*. Do not add Redux, an event bus, a DI container or new observable state infrastructure.
+執筆Coordinatorが利用可能なstateとcommandを決め、表示componentがそのrender方法を決め、保存protocolが個々の保存処理の進み方を決める。Redux、event bus、DI container、新しいobservable state基盤は追加しない。
 
-The Desktop React Web layering, state ownership, coordinator command/projection boundary, effect discipline and rendering design are owned by [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-desktop-react-web-internal-architecture, §12].
+Desktop React Webの層構造、stateの所有権、Coordinatorのcommandとprojectionの境界、effectの規律、render設計は[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-desktop-react-web-internal-architecture, §12]が所有する。
 <<<
 
 [[/SECTION]]
@@ -140,17 +140,17 @@ The Desktop React Web layering, state ownership, coordinator command/projection 
 [[SECTION]]
 MID: 601a323542689dd77712fee774b25233
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-5-built-in-module-identity-and-extensibility
-TITLE: 5. Built-in module identity and extensibility
+TITLE: 5. 組み込みmoduleの識別と拡張性
 
 [TEXT]
 MID: 91c1802bd20b2cdc71cb317358febfb8
 STATEMENT: >>>
-Define a single `BUILTIN_MODULE_IDS` readonly tuple in `@codexia/contracts` and derive the internal `ModuleId` union from its values. The existing IDs and contract wire values remain compatible.
+`@codexia/contracts`に`BUILTIN_MODULE_IDS` readonly tupleを一つ定義し、その値から内部の`ModuleId` unionを導出する。既存IDと契約上のwire valueとの互換性を保つ。
 
-- Module Runtime's membership validation and browser HTTP DTO guards consume this value rather than independently maintaining a list of recognized built-in IDs.
-- Build profiles, manifests, registered workspaces and CI inventories may retain their own *responsibilities*; where they enumerate the installed built-ins, executable conformance checks must reject missing or extra IDs. Do not rely on `satisfies readonly ModuleId[]` alone as proof that every ID is registered.
-- Importing the identifier metadata must not load module implementations, native models or workers into the Core-only dependency closure. Runtime activation stays lazy and capability-scoped.
-- This internal, closed built-in vocabulary is not the public Plugin ID namespace. Public manifest/ABI negotiation and untrusted execution isolation are not adopted by this contract; the proposal is tracked in [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478) and requires separate adoption and acceptance.
+- Module Runtimeの所属検証とbrowser HTTP DTO guardは、この値を参照する。認識する組み込みIDの一覧を別々に保守しない。
+- build profile、manifest、登録済みworkspace、CI inventoryは、それぞれ固有の*責務*を維持してよい。導入済みの組み込みmoduleを列挙する場合、実行可能な適合検査でIDの不足と余分な登録を拒否する。すべてのIDが登録済みである証明として`satisfies readonly ModuleId[]`だけに頼らない。
+- 識別子metadataをimportしても、Coreのみの依存closureにmodule実装、native model、workerを読み込まない。Runtimeの起動は遅延し、capabilityのscope内に限る。
+- 内部用の閉じた組み込みmodule語彙は、公開Plugin ID namespaceとは異なる。本契約では公開manifest/ABI negotiationと信頼できない実行の隔離を採用しない。[Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)の提案は、別途採用決定と受入を要する。
 <<<
 
 [[/SECTION]]
@@ -158,14 +158,14 @@ Define a single `BUILTIN_MODULE_IDS` readonly tuple in `@codexia/contracts` and 
 [[SECTION]]
 MID: bf3d162a4b3d2a057541b6375e51c9ee
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-6-core-computation-and-persistence-effects
-TITLE: 6. Core computation and persistence effects
+TITLE: 6. Coreの計算と永続化の副作用
 
 [TEXT]
 MID: 253839160c9813f9c405d34efb929c31
 STATEMENT: >>>
-Core owns consistent module snapshots, domain projections, approved proposal coordination and receipt lookup through the existing Persistence boundary. [LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model] owns the detailed read and scalability contract. PostgreSQL transactions own canonical writes. Keep normalization, digest and read-set validation deterministic; do not duplicate authorities or replace durable records with process-local state.
+Coreは既存のPersistence境界を通じて、整合したmodule snapshot、domain projection、承認済み提案の調整、receipt照会を所有する。[LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, バックエンド読取モデル]は詳細な読取・拡張性契約を所有する。正本への書込はPostgreSQL transactionが担う。normalization、digest、read-set検証を決定的に保ち、正本を複製したり、永続記録をprocess内stateで置き換えたりしない。
 
-Document and module revisions, project version fences, scope membership guards and approval identity must be checked in the same transaction as application. A pinned historical reader must not silently read current records. Module paths are validated domain identifiers over database records, never filesystem paths for manuscript storage.
+文書とmoduleのRevision、project version fence、scope所属guard、承認者の識別を、適用と同じtransaction内で検証する。過去の版に固定されたreaderが、暗黙に現行recordを読むことを認めない。module pathはdatabase record上の検証済みdomain identifierとし、原稿保存用のfilesystem pathとして扱わない。
 <<<
 
 [[/SECTION]]
@@ -192,12 +192,12 @@ OAuthの検証やintrospectionが利用できないときはfail-closedとする
 [[SECTION]]
 MID: 1d69e8cf75459d695484294c0d0ecd1c
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-8-verification-authority
-TITLE: 8. Verification authority
+TITLE: 8. 検証の正本
 
 [TEXT]
 MID: 57461cbe8772d3a562c0393d88566d39
 STATEMENT: >>>
-[LINK: DOC-VERIFICATION-CI-CD, CI/CD architecture] owns execution, evidence and release gates; [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, Test architecture] owns proof placement. The executable inventory remains in `scripts/ci/impact/contract.mjs`. Keep workspace prerequisites declared in package scripts and dependencies; no duplicate task authority.
+[LINK: DOC-VERIFICATION-CI-CD, CI/CD設計]は実行、証拠、release gateを所有し、[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計]は証明の配置を所有する。実行可能なinventoryは`scripts/ci/impact/contract.mjs`に置く。workspaceの前提条件はpackage scriptとdependencyに宣言し、taskの正本を複製しない。
 <<<
 
 [[/SECTION]]
@@ -205,20 +205,20 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 2a24ffb0c84d9c06c3a21b4bb7a1bbc3
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-9-structural-acceptance-contract
-TITLE: 9. Structural acceptance contract
+TITLE: 9. 構造変更の受入契約
 
 [TEXT]
 MID: 32f74d64129e9b9b19adb7c0e66ed788
 STATEMENT: >>>
-| Boundary | Executable proof required |
+| 境界 | 必要な実行可能証拠 |
 | --- | --- |
-| Revision protocol | Normal and recovery entrypoints use one effect sequence; injected failures at journal/propose/approve/save/receipt/cleanup preserve recovery, ID and scope; lost response is reconcilable; existing real browser/Core durability tests pass |
-| Client authoring split | Desktop Web and native iOS separately prove editing, journal, scope, API receipt and conflict recovery. Desktop browser E2E and iOS physical-device tests are distinct; Mobile React viewport E2E is not a target |
-| Built-in registration | Type derives from one canonical value; Runtime and DTO guard accept exactly the known built-ins; all supported profiles, manifests and CI registrations are checked for omissions and extras; Core-only closure stays clean |
-| Core pure helpers | Golden operation/proposal digests, serialized records, stale preconditions, replay, conflict, path safety and one-writer semantics match the prior behavior and acceptance fixtures |
-| CI workspace preparation | Independent unit-target preparation remains valid if root test orchestration is reordered without semantic change; current CI inventory, all gates, exact-source attestation and release-policy deny cases still pass |
+| Revision保存protocol | 通常保存と復旧の入口が同じeffect順序を使う。journal・propose・approve・save・receipt・cleanupで注入した障害後も復旧情報、ID、scopeを保持する。応答喪失後に照合できる。既存の実browser/Core永続性testが成功する |
+| クライアント執筆機能の分担 | Desktop WebとiOS nativeで編集、journal、scope、API receipt、競合復旧を個別に証明する。Desktop browser E2EとiOS実機testは別々に実行する。Mobile React viewport E2Eは対象外とする |
+| 組み込みmoduleの登録 | 型は一つの正本値から導出する。RuntimeとDTO guardは既知の組み込みmoduleだけを受け入れる。全profile、manifest、CI登録について不足と余分を検査し、Coreのみの依存closureを保つ |
+| Coreのpure helper | operation/proposal digest、serialize済みrecord、古い事前条件、再実行、競合、path安全性、単一writerの各性質が既存の振る舞いと受入fixtureに一致する |
+| CI workspaceの準備 | root test orchestrationを意味を変えず並べ替えても、独立したunit targetの準備が成立する。CI inventory、各gate、exact-source attestation、release policyの拒否事例を検証する |
 
-Run focused assertions at each changed boundary before full integrated verification. Report source SHA, commands, test outcomes and conditional skips precisely. Browser, deployment, release and model acceptance require their own executed checks.
+統合検証の前に、変更した各境界を対象とするassertionを実行する。source SHA、command、test結果、条件付きskipを正確に記録する。browser、deployment、release、modelの受入には、それぞれの検査を実行する。
 <<<
 
 [[/SECTION]]
@@ -226,16 +226,16 @@ Run focused assertions at each changed boundary before full integrated verificat
 [[SECTION]]
 MID: 01fd524a911633ccbfb4265ddf5c80f3
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-10-implementation-and-evolution-rules
-TITLE: 10. Implementation and evolution rules
+TITLE: 10. 実装と進化の規則
 
 [TEXT]
 MID: 719915c121c311d2ebfdf6a15b9098ea
 STATEMENT: >>>
-- Consolidate the save protocol before extracting UI presentation that depends on it. The built-in ID, Core pure helper and CI workspace-preparation changes are otherwise independent and may be implemented in isolated worktrees.
-- Assign exactly one owner to each shared contract or touched implementation file. Integrate dependent changes against the actual accepted producer SHA, not sibling uncommitted files. Keep the set of changes bounded; finish each boundary with its focused tests before composing the next.
-- Prefer deletion of duplicate code and dependencies to new interfaces. If an extraction adds more concepts than it removes, keep the existing owner and narrow the extraction.
-- Issue state, implementation state and verification state are separate. Resolve historical lifecycle Issues by mapping each original criterion to real evidence; an open Issue alone does not mean an absent feature. Do not reopen completed migration work or silently claim previously unexecuted external validation.
-- Evolve this document when the *design contract* changes, not by appending audit dates, HEAD snapshots, transient job counts, benchmark tables or implementation diaries. Store those in Issues, PRs and versioned verification evidence.
+- 保存protocolに依存するUI表示を分離する前に、保存protocolを集約する。組み込みID、Coreのpure helper、CI workspace準備の変更は互いに独立しており、分離したworktreeで実装できる。
+- 共有契約と変更対象の実装fileには、それぞれ所有者を一つ割り当てる。依存する変更は、兄弟worktreeの未commit fileではなく、実際に受け入れたproducer SHAに対して統合する。変更範囲を限定し、次の境界を組み合わせる前に対象testを完了する。
+- 新しいinterfaceを増やすより、重複codeと依存を削除する。分離によって削減数を上回る概念が増えるなら、既存の所有者を保ち、分離範囲を狭める。
+- Issue、実装、検証の状態は別々に管理する。過去のlifecycle Issueは、各受入基準を実際の証拠に対応付けて解決する。Issueがopenであることだけでは機能の欠落を意味しない。完了した移行作業を再開せず、未実施の外部検証を暗黙に完了扱いしない。
+- 本書は*設計契約*が変わったときに改訂する。監査日、HEAD snapshot、一時的なjob件数、benchmark表、実装日誌を追記しない。これらはIssue、PR、版管理された検証証拠に記録する。
 <<<
 
 [[/SECTION]]
@@ -243,12 +243,12 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 1143ae336c65172720f2cc9c75d0b6bb
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-11-non-goals
-TITLE: 11. Non-goals
+TITLE: 11. 対象外
 
 [TEXT]
 MID: 8c891115a298cf69214cbf2216c3009c
 STATEMENT: >>>
-Adding an ORM or a second manuscript authority, automatically approving module proposals, forcing shared React/SwiftUI UI components, creating a new routing framework, introducing a state-management platform, implementing the public third-party Plugin SDK/sandbox/marketplace, reintroducing retired migration paths, changing production resources or publishing OCI images solely because of this refactor.
+ORMや第二の原稿正本の導入、module提案の自動承認、React/SwiftUI間のUI component共有の強制、新routing frameworkやstate management platformの導入、公開第三者向けPlugin SDK・sandbox・marketplaceの実装、廃止済み移行経路の再導入、本番resourceの変更、このリファクタリングだけを理由とするOCI imageの公開は対象外とする。
 <<<
 
 [[/SECTION]]
@@ -296,12 +296,12 @@ Entry ── Composition Root ────────────────�
 
 | 層 | 責務 | 持ってはならないもの |
 | --- | --- | --- |
-| Entry / Composition Root | 認証済み author の確定、`authorScope` ごとの service 構築、Coordinator の生成と破棄、セッション無効化の単一受信点、feature の配置 | 業務判断、feature 固有の状態、取得処理 |
+| 入口 / Composition Root | 認証済み author の確定、`authorScope` ごとの service 構築、Coordinator の生成と破棄、セッション無効化の単一受信点、feature の配置 | 業務判断、feature 固有の状態、取得処理 |
 | Shell / Workspace layout | パネルの配置・分割・float・表示/非表示・レイアウト永続化。パネルは host が受け取る descriptor | 原稿・保存・復旧・Revision の知識。feature の内部状態 |
-| Feature container | 一つの機能の状態、読み取り、非同期の寿命、エラー・読み込み・空状態、その機能の UI の結線 | 他 feature の状態や取得結果。保存・復旧・文書切替の判断 |
-| Authoring Coordinator | 開いている原稿の同期 session、保存・復旧・競合・遷移保護の判断、文書切替の世代 fence、command と projection | React、DOM、Shell、feature、`window`。typed port 以外への依存 |
-| Ports / Adapters | IndexedDB journal、typed API client、evidence 取得。外部 I/O の型付き境界 | Coordinator・feature・Shell への依存。UI 文言 |
-| Presentation primitive | 表示と入力の部品（`ui`、CodeMirror view 等）。受け取った値と callback だけで動く | API 通信、journal、Coordinator への依存 |
+| 機能container | 一つの機能の状態、読み取り、非同期の寿命、エラー・読み込み・空状態、その機能の UI の結線 | 他 feature の状態や取得結果。保存・復旧・文書切替の判断 |
+| 執筆Coordinator | 開いている原稿の同期 session、保存・復旧・競合・遷移保護の判断、文書切替の世代 fence、command と projection | React、DOM、Shell、feature、`window`。typed port 以外への依存 |
+| Port / Adapter | IndexedDB journal、typed API client、evidence 取得。外部 I/O の型付き境界 | Coordinator・feature・Shell への依存。UI 文言 |
+| 表示の基本部品 | 表示と入力の部品（`ui`、CodeMirror view 等）。受け取った値と callback だけで動く | API 通信、journal、Coordinator への依存 |
 
 既存ディレクトリは責務で次のように対応づける。`application` は Coordinator と純粋な保存・遷移ロジック、`storage` と `api*` は Ports、`editor` は CodeMirror view と純粋なテキスト処理、`ui` と `components` は Presentation primitive、`shells` と `workspace` は Shell、`persistence` は feature 群と Composition の現配置。ディレクトリ名と配置は実装が決めてよい。ただし上の依存方向はディレクトリ単位でも成立させ、Biome の `noRestrictedImports` と `noImportCycles` で検査可能な形にする。API を呼ぶ adapter が `editor` に、React component が `application` に残ることは、この規則への逸脱として扱う。
 <<<
@@ -338,7 +338,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d0722abc1f8f4b73b6f5d4d75a8cbb72
 UID: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-3-authoring-coordinator
-TITLE: 12.3 Authoring Coordinator
+TITLE: 12.3 執筆Coordinator
 
 [TEXT]
 MID: 2553eb8165184e539140c4f34c480624

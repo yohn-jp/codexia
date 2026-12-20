@@ -1,4 +1,15 @@
 stateDiagram-v2
+    state "下書きを読み込む" as LoadDraft
+    state "編集中" as Editing
+    state "保存中" as Saving
+    state "下書き保存済み" as DraftSaved
+    state "接続確認中" as Probing
+    state "接続確認失敗" as ProbeFailed
+    state "接続確認済み" as ProbePassed
+    state "再認証中" as Reauth
+    state "有効化待ち" as ActivationPending
+    state "有効" as Active
+    state "状態不明" as Unknown
     [*] --> LoadDraft
     LoadDraft --> Editing : existing draft / new
     Editing --> Saving : BKC-003 + If-Match
@@ -11,7 +22,7 @@ stateDiagram-v2
     ProbePassed --> Reauth : owner明示確認
     Reauth --> ActivationPending : BKC-006 / 202 operation ID
     Reauth --> Editing : reauth失敗・取消
-    ActivationPending --> Active : actual executor ACTIVE receipt
+    ActivationPending --> Active : 実際の実行主体からACTIVE receiptを取得
     ActivationPending --> Unknown : timeout / reconnect
     Unknown --> ActivationPending : 同じoperation IDで照合
     ActivationPending --> Editing : 409 / 412 / FAILED

@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 14109dec29a01bdb41e58d7f5e376d19
-TITLE: iOS native client architecture — SwiftUI
+TITLE: iOSネイティブクライアント設計 — SwiftUI
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE
 OPTIONS:
   ENABLE_MID: True
@@ -12,23 +12,21 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: af1c02e17ddddcce0175ee069a787791
 STATEMENT: >>>
-**Status: accepted target architecture; native implementation and physical-device acceptance remain incomplete. Native development and automatic Xcode validation are paused; acceptance is deferred, not waived.**
-This document owns the **iOS frontend implementation design**. [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] owns the product/client split; [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API AuthN/AuthZ], [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract], [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization], [LINK: DOC-ARCHITECTURE-CORE, Core] and [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] retain backend authority. [LINK: DOC-DESIGN-USER-SCREEN-FLOW, User flow] and [LINK: DOC-DESIGN-UX-CONTRACT, UX contract] own author-visible invariants. [LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS delivery] owns packaging, signing and device acceptance.
+**種別: iOSフロントエンド実装の規範的設計。** 製品とclientの分担は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]が所有する。backendの正本は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、[LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]である。作者に見える不変条件は[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者画面遷移]と[LINK: DOC-DESIGN-UX-CONTRACT, UX契約]、package化・署名・実機受入は[LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS配布]が所有する。
 <<<
 
 [[SECTION]]
 MID: 65429f3f879f2838d2dffeeb1e28384f
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-1-decision-and-scope
-TITLE: 1. Decision and scope
+TITLE: 1. 採用方針と適用範囲
 
 [TEXT]
 MID: 4212980e29bd5858429e8518d85fd2cf
 STATEMENT: >>>
-- **Desktop: React + CodeMirror on Windows Chromium (Chrome/Edge). iPhone: native SwiftUI application.** They have **no required UI component, routing, state-container or design-system code reuse**; API contracts and semantic guarantees are shared.
-- **Mobile Web/PWA is retired as a supported authoring product.** The Ionic React authoring shell and `/mobile/` product route have been removed. The retired Capacitor plugin, Ionic shell, WebView packaging scripts, and their private dependency manifests have been removed; they were never the SwiftUI client. Do not build a second mobile React app or a permanent React/Swift fallback. No Android deliverable is implied.
-- **Core/PostgreSQL remains the only authoritative manuscript store.** Native local drafts are recoverable pending work, not replicated manuscript authority. The iOS app is an authenticated API client, never a local Core, direct DB client, VM operator or MCP writer.
-- A built or installable IPA is not proof that SwiftUI screens, Japanese text editing, recovery and security work on a physical iPhone. Preserve the distinction in every milestone.
-- The Desktop-only interim decision in section 7 governs Mobile Web retirement while native acceptance is paused.
+- **Desktop:** Windows Chromium（Chrome／Edge）上のReact + CodeMirror。**iPhone:** SwiftUIによるネイティブアプリ。両者でUI部品、routing、state container、design systemの実装を共有する必要はない。API契約と意味上の保証は共有する。
+- **執筆用Mobile Web／PWAは対象外とする。** Ionic Reactの執筆shellと`/mobile/` routeを再導入しない。CapacitorやWebViewを使った別の執筆client、React／Swift間の恒久fallbackも設けない。Android対応は含まない。
+- **原稿の唯一の正本はCore／PostgreSQLである。** ネイティブのローカル下書きは未確定作業の復旧用であり、複製された原稿正本ではない。iOS appは認証済みAPI clientであり、ローカルCore、直接DB client、VM運用主体、MCP writerにはならない。
+- IPAをbuildまたはinstallできることだけでは、実機iPhoneでSwiftUI画面、日本語編集、復旧、安全性が機能する証明にならない。両者を明確に区別する。
 <<<
 
 [[/SECTION]]
@@ -36,29 +34,30 @@ STATEMENT: >>>
 [[SECTION]]
 MID: cf0f291cb72ff190474c8e4b938c6613
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-2-target-system-and-responsibilities
-TITLE: 2. Target system and responsibilities
+TITLE: 2. システム構成と責務
 
 [TEXT]
 MID: 3f0e5c82f4a518393e2aa79b364adf27
 STATEMENT: >>>
 ~~~mermaid
 flowchart TD
-    WEB["Desktop Web\nReact + CodeMirror"] --> API["HTTPS / TypeSpec OpenAPI contract\nBetter Auth Cookie / Opaque OAuth + Fastify admission"]
-    IOS["iOS application\nSwiftUI screens + UIKit TextKit editor"] --> NET["Generated Swift client / URLSession\nnative OAuth + Keychain"]
+    WEB["Desktop Web\nReact + CodeMirror"] --> API["HTTPS / TypeSpec OpenAPI契約\nBetter Auth Cookie / opaque OAuth + Fastify受付"]
+    IOS["iOSアプリ\nSwiftUI画面 + UIKit TextKit editor"] --> NET["生成Swift client / URLSession\nネイティブOAuth + Keychain"]
     NET --> API
-    API --> CORE["Core / PostgreSQL authoritative manuscript"]
-    IOS <--> DRAFT["On-device protected draft journal\nrecovery only; author/project/document scoped"]
+    API --> CORE["Core / PostgreSQLの原稿正本"]
+    IOS <--> DRAFT["端末内の保護された下書きjournal\n復旧専用。作者／作品／文書ごとに分離"]
 ~~~
 
-| Component | Ownership | Must not do |
+| 構成要素 | 所有する責務 | 行ってはならないこと |
 | --- | --- | --- |
-| SwiftUI App/scene coordinator | Lifecycle, navigation, screen composition, focus/accessibility, user-visible states | Decide server authorization or invent committed revisions |
-| Native editor adapter | Text editing, IME marked text, selection, undo, text layout, caret/scroll | Send API requests from text callbacks or overwrite marked text on view refresh |
-| Authoring coordinator | Base revision, in-flight operation, queued edits, recovery state, navigation protection | Treat request submission or HTTP 202 as a confirmed save |
-| Protected draft journal | Atomic local pending-draft and operation record, scope isolation, crash/force-quit recovery | Become a second authoritative manuscript store; erase unresolved drafts on logout |
-| Typed API client | Generated request/response DTO, HTTPS transport, cancellation, idempotency headers, receipt handling | Handwrite a parallel wire schema, infer permissions from UI, follow untrusted redirects |
-| Auth client | System authentication, public-client OAuth/PKCE, in-memory access token, Keychain refresh token | Embed static token/client secret or send an upstream OIDC ID token to manuscript APIs |
-| Core/API | Authorize project/object/revision/effect, enforce mutation preconditions, persist receipts | Delegate authorization to SwiftUI or native local storage |
+| 構成要素 | 所有する責務 | 行ってはならないこと |
+| SwiftUI App／scene coordinator | lifecycle、navigation、画面構成、focus／accessibility、利用者に見える状態 | server認可を決めたり、確定していないRevisionを作り出したりしない |
+| ネイティブeditor adapter | text編集、IME変換中テキスト、選択、Undo、text layout、caret／scroll | text callbackからAPI要求を送ったり、view更新時に変換中テキストを上書きしたりしない |
+| 執筆coordinator | 基準Revision、実行中operation、待機中の編集、復旧状態、画面遷移の保護 | 要求の送信やHTTP 202を保存確定として扱わない |
+| 保護された下書きjournal | 未確定下書きとoperation recordの原子的保存、scope分離、crash／強制終了からの復旧 | 第二の原稿正本になったり、logout時に未解決下書きを削除したりしない |
+| 型付きAPI client | 生成されたrequest／response DTO、HTTPS transport、取消し、idempotency header、receipt処理 | wire schemaを独自に複製したり、UIから権限を推測したり、信頼されていないredirectを追ったりしない |
+| 認証client | system認証、public client OAuth／PKCE、memory上のaccess token、Keychain内のrefresh token | 固定token／client secretを埋め込んだり、上流OIDC ID tokenを原稿APIへ送ったりしない |
+| Core／API | 作品／object／Revision／操作の認可、変更preconditionの検査、receiptの永続化 | 認可をSwiftUIやネイティブのローカル保存に委ねない |
 <<<
 
 [[/SECTION]]
@@ -66,16 +65,16 @@ flowchart TD
 [[SECTION]]
 MID: 8dbc3250595b66c76187b1ce5ea7f338
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-3-native-ui-and-navigation
-TITLE: 3. Native UI and navigation
+TITLE: 3. ネイティブUIと画面遷移
 
 [TEXT]
 MID: 0b989e06504fee5833effd8ffb861b6b
 STATEMENT: >>>
-- Use SwiftUI for **Library → Project/Outline → Writing/Reading → History/Review/Knowledge → Settings**. Reuse *logical* screen IDs and domain actions from [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, screen catalog], not React routes, CSS, Ionic sheets, DOM or shared React view models.
-- Keep the current work/project/document/revision identity during navigation. For transient reference, use native sheet/popover/navigation presentation according to context; close it without destroying unsaved editor state. If editor identity must change, the authoring coordinator performs the same draft-protection gate first.
-- Desktop layout, panels, saved browser layout settings and /desktop/ routes are not imported into the iOS UI. iOS app navigation is native application state/deep-link handling; /mobile/?view=... is not a canonical iOS URI.
-- The installed iOS client does not render /console in a privileged embedded WebView. Operator/deployment management remains separate; owner account operations use the same owner-only API contract or an explicitly approved external Web entry, preserving draft protection.
-- Preserve OS accessibility: Dynamic Type where appropriate, VoiceOver labels/traits/announcements, hardware keyboard, focus return, safe areas, keyboard occlusion, reduced motion and non-color-only state cues. No fixed CSS viewport tests are substituted for native acceptance.
+- SwiftUIで**Library → Project／Outline → Writing／Reading → History／Review／Knowledge → Settings**を構成する。[LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面・操作カタログ]の論理screen IDとdomain actionは共有できるが、React route、CSS、Ionic sheet、DOM、React view modelは共有しない。
+- 画面遷移中も現在の作品／project／文書／Revisionのidentityを保つ。一時的な参照情報は状況に応じてネイティブsheet／popover／navigationで表示し、閉じるときに未保存のeditor状態を破棄しない。editorのidentityを変える場合、執筆coordinatorが先に同じ下書き保護gateを通す。
+- Desktopのlayout、panel、browserに保存されたlayout設定、`/desktop/` routeをiOS UIへ持ち込まない。iOS appの遷移はネイティブのapplication stateとdeep linkで扱い、`/mobile/?view=...`をiOSの正規URIにしない。
+- iOS clientから、権限を持つembedded WebViewで`/console`を表示しない。運用／配備管理は分離する。Ownerのaccount操作には、下書き保護を維持した上で、Owner専用API契約または明示的に承認された外部Web entryを使う。
+- OSのaccessibilityを維持する。必要に応じたDynamic Type、VoiceOverのlabel／trait／announcement、hardware keyboard、focusの復帰、安全領域、keyboardによる隠れ、motion低減、色だけに依存しない状態表示を扱う。固定CSS viewportの試験でネイティブ受入を代替しない。
 <<<
 
 [[/SECTION]]
@@ -83,18 +82,18 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 80f82624a4f3301fc4eb8146b4e8e790
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-4-japanese-manuscript-editor
-TITLE: 4. Japanese manuscript editor
+TITLE: 4. 日本語原稿のエディター
 
 [TEXT]
 MID: a7dc4c1c5b8f9ff69b7ffbc342111c29
 STATEMENT: >>>
-**Selected implementation baseline:** SwiftUI composition with a dedicated UIKit **UITextView / TextKit 2** editing surface wrapped through UIViewRepresentable. SwiftUI TextEditor may be measured as a short-lived spike comparator, **not shipped as a parallel fallback editor**. If physical-device evidence disqualifies the selected baseline, request a design change before introducing a different editor engine.
+**採用する実装の基準:** SwiftUIの画面に、UIViewRepresentableで包んだUIKitの**UITextView／TextKit 2**編集面を組み込む。SwiftUI TextEditorは短期間の比較実験に限って評価できるが、**並行して配布するfallback editorにはしない**。実機証拠によって選択した方式が不適合と判明した場合、別のeditor engineを導入する前に設計変更を求める。
 
-- The text view owns marked text, insertion point, selection affinity/ranges, hardware/soft keyboard input, dictation, undo grouping and scroll position. Synchronize committed edits outward without forcing a full attributed-string rewrite after every keystroke or while IME composition is active.
-- Represent manuscript Markdown as source text; ruby, vertical reading/typography, preview and search highlights are *derived views*. Do not silently mutate source Markdown because visual formatting changes. Ruby/vertical layout feasibility must be verified separately; TextKit 2 alone is **not evidence** of complete Japanese book typography.
-- Document identity, base revision and the locally edited text version are separate from rendered layout state. A delayed server response cannot overwrite newer local input or a different open document.
-- Evaluate 10k / 100k / 500k Japanese-character fixtures, including long scene names, emoji, ruby markup and mixed newline widths. Record typing-to-paint latency distributions, scroll hitches, memory high-water mark and recovery correctness on the same physical iPhone against the existing WKWebView/CodeMirror baseline.
-- Every native editor integration must prove IME conversion/reconversion/cancellation, selection, paste, undo/redo, caret visibility, app background/foreground and forced termination without discarded author input.
+- text viewが変換中テキスト、挿入位置、選択範囲と方向、hardware／soft keyboard入力、音声入力、Undo grouping、scroll位置を所有する。確定した編集を外へ同期する際、各keystroke後やIME変換中にattributed string全体を書き換えない。
+- 原稿のMarkdownはsource textとして保持する。ruby、縦書き／組版、preview、検索highlightは**派生表示**とし、見た目の変更を理由にsource Markdownを書き換えない。ruby／縦書きの実現性は別に検証する。TextKit 2を使うだけでは、日本語の書籍組版が完全である証明にならない。
+- 文書identity、基準Revision、ローカルで編集したtext版は、描画layoutの状態とは別に管理する。遅れて届いたserver応答で、新しいローカル入力や別のopen documentを上書きしない。
+- 長いscene名、絵文字、ruby markup、改行幅の混在を含む、日本語文字数10k／100k／500kのfixtureで評価する。同一の実機iPhone上で、既存WKWebView／CodeMirror方式を比較対象にし、入力から描画までの遅延分布、scrollの引っ掛かり、memoryの最大使用量、復旧の正確さを記録する。
+- ネイティブeditor連携ごとに、作者入力を失わずに、IME変換／再変換／取消し、選択、paste、Undo／Redo、caret表示、appのbackground／foreground、強制終了からの復旧を検証する。
 <<<
 
 [[/SECTION]]
@@ -102,20 +101,20 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 5d8a52523853526381e8eb39ee04c5dd
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth
-TITLE: 5. API client and OAuth
+TITLE: 5. APIクライアントとOAuth
 
 [TEXT]
 MID: 5f81093155879f1347810e55267e53e9
 STATEMENT: >>>
-- **One wire source.** Apple Swift OpenAPI Generator reads OpenAPI 3.1 compiled from the [TypeSpec entry point](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/main.tsp).
-  The [Swift package lock](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/Package.resolved) fixes the generator, runtime and URLSession transport versions.
-  From a fresh checkout, install the workspace dependencies with `pnpm install --frozen-lockfile` and provide Swift 6.2 or later and Python with PyYAML 6.0.3. Run `ios/CodexiaTransport/generate.sh` before opening Xcode or invoking SwiftPM. Repeat after changing the contract or generator inputs. The script checks each generated operation ID, method and path. With `--check` it generates into two fresh directories and compares the complete outputs before installing the client.
-  The native acceptance suite tests transport and status/receipt behavior.
-  The [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP platform contract] defines schema compatibility and the existing nullable normalization.
+- **wire契約の正本は一つ。** Apple Swift OpenAPI Generatorは、[TypeSpecの起点](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/main.tsp)から生成したOpenAPI 3.1を読み込む。
+  [Swift Packageのlockfile](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/Package.resolved)で、generator、runtime、URLSession通信層の版を固定する。
+  新しいcheckoutでは`pnpm install --frozen-lockfile`でworkspace dependencyを導入し、Swift 6.2以降とPyYAML 6.0.3を備えたPythonを用意する。Xcodeを開く、またはSwiftPMを実行する前に`ios/CodexiaTransport/generate.sh`を実行する。契約またはgenerator入力を変更した後にも再実行する。scriptは生成した各operation ID、method、pathを検査する。`--check`では新しいdirectoryを二つ用いて生成し、出力全体が一致することを確認してからclientを配置する。
+  ネイティブ受入suiteではtransportとstatus／receiptの挙動を検証する。
+  schema互換性と既存のnullable値の正規化は[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP platform契約]が定める。
 - iOSはBetter Authの公開OAuth client、Authorization Code + PKCE S256、exact redirect、state、resource/scope、固定issuerとOS認証（[ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/)）を使用する。Opaque ATは解析・署名検証せず、下流ID Token、nonce、JWKSに依存しない。トークン交換後と再起動/更新時は既存 `GET /api/session` でサーバーが確定した安定owner識別子を取得し、Draft Journalを同一ownerに束縛する。未確認・不一致時は原稿送信を拒否し、下書きを保持する。Cloudflare AccessはAPI認可ではない。
-- Keep access tokens in memory and rotated refresh tokens only in device-protected Keychain; do not include secrets in binary, build logs, drafts or published artifacts. サインアウトは保持AT/RTを公式RFC 7009で失効し、結果が未確認なら明示する。 Never send upstream OIDC ID tokens to ordinary APIs.
-- Use native URLSession with an exact HTTPS API-origin/path policy, no ambient cookie authority, no redirect to another origin, and bounded cancellation/retry behavior. Keep public reader origin separate from API origin. SSE/event streams need a proper streaming URLSession implementation or an explicitly documented unsupported feature decision, **not** a WebView CORS fallback. The retired Capacitor bridge's buffered SSE limitation is a legacy behavior, not native design.
-- Treat 401, 403, 409, 412, lost response, 202 acceptance, offline and 5xx as distinct states. Only the server's actual receipt/revision establishes a committed manuscript save; a client request or retry is never proof.
+- access tokenはmemoryに、rotationされるrefresh tokenは端末保護付きKeychainにのみ保存する。secretをbinary、build log、下書き、公開artifactに含めない。サインアウト時は保持しているAT／RTを公式RFC 7009で失効させ、結果を確認できない場合はその旨を明示する。上流OIDC ID tokenを通常のAPIへ送らない。
+- native URLSessionに正確なHTTPS API origin／path policyを適用する。暗黙にCookie権限を持たせず、別originへのredirectを追わず、取消しと再試行に上限を設ける。公開reader originとAPI originを分ける。SSE／event streamには適切なstreaming URLSession実装を用意するか、未対応機能と明示する。WebView CORS fallbackで代用しない。旧Capacitor bridgeのbuffered SSE制約は過去の実装挙動であり、ネイティブ設計に持ち込まない。
+- 401、403、409、412、応答喪失、202受付、offline、5xxをそれぞれ別の状態として扱う。原稿保存の確定はserverから返された実際のreceipt／Revisionだけで判断する。clientの要求や再試行だけでは保存を証明しない。
 <<<
 
 [[/SECTION]]
@@ -123,16 +122,16 @@ STATEMENT: >>>
 [[SECTION]]
 MID: e3979e3d4ec23a2b17de401fab85784f
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-6-draft-journal-and-recovery-contract
-TITLE: 6. Draft journal and recovery contract
+TITLE: 6. 下書きjournalと復旧の契約
 
 [TEXT]
 MID: 13db72fef32907f9b09d48d6115ce5cb
 STATEMENT: >>>
-- Native pending edits and operation metadata are stored atomically in **Application Support** with appropriate iOS file protection. The journal is keyed by the authenticated author, API origin, project and document, with version/base revision, operation identity, content hash and recovery state. Protect against crashes, interrupted writes and accidental cross-author display. Keychain owns credentials **only**, not draft payloads.
-- A save starts from a known base revision with an idempotency/operation key. When a response is lost, reconcile the **same operation ID** before issuing a distinct mutation. A stale base yields explicit compare/resolve; never force-overwrite prose or silently merge conflicts.
-- Preserve subsequent typing during an in-flight save; its local version remains pending until its own receipt. Require a successful local protection gate before destructive navigation, sign-out, account switch or upgrade. Failed local persistence must surface At Risk, not Saved.
-- Suspend/background/force-quit/OS process termination, authentication expiry and token revocation must retain unresolved local input; protect draft confidentiality while an author is signed out. A signed IPA upgrade and free-signing/reinstallation may affect data continuity; verify on hardware rather than assuming preservation.
-- The **server** decides authorization, scope and mutation legality. UI state guards and local journal are UX protections, never alternative access control or a second DB.
+- 未確定のネイティブ編集とoperation metadataは、適切なiOS file protectionを設定した**Application Support**に原子的に保存する。journalは認証済み作者、API origin、作品、文書をkeyとし、版／基準Revision、operation identity、content hash、復旧状態を保持する。crash、中断した書込、別作者への誤表示から保護する。Keychainが管理するのは資格情報**だけ**であり、下書きpayloadは保存しない。
+- 保存は既知の基準Revisionとidempotency／operation keyから開始する。応答を失った場合、別の変更を送る前に**同じoperation ID**の結果を照合する。基準が古ければ明示的な比較／解決を行い、文章を強制上書きしたり競合を暗黙にmergeしたりしない。
+- 保存中に続けて入力された内容を保持し、そのlocal版は自身のreceiptを受け取るまで未確定とする。破壊的な画面遷移、sign-out、account切替、upgradeの前に、local保存の保護gateを成功させる。local保存に失敗した場合は「保存済み」ではなくAt Riskを表示する。
+- suspend／background／force-quit／OS process終了、認証期限切れ、token失効の後も、未解決の入力を保持する。作者がsign-out中も下書きの機密性を守る。署名済みIPAのupgradeやfree-signingによる再installでデータが継続するとは限らないため、保持を前提とせず実機で検証する。
+- 認可、scope、変更の可否を決めるのは**server**である。UI state guardとlocal journalはUX上の保護であり、access controlや第二のDBの代わりにはならない。
 <<<
 
 [[/SECTION]]
@@ -140,27 +139,26 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d32fa39d6b3e8e08fd1d902d5b6fe79c
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates
-TITLE: 7. Implementation slices and acceptance gates
+TITLE: 7. iOSネイティブ機能の受入条件
 
 [TEXT]
 MID: 3dafa47e7a3fc82574006cbb80970b6c
 STATEMENT: >>>
-**Desktop-only interim product decision.** Mobile Web retirement is independent of native release readiness: during the iOS freeze, the supported authoring product is Desktop Web only. Execute N5 without waiting for N1–N4 physical-device acceptance. This does not waive any native acceptance evidence or enable native release; keep Swift sources and manual native CI. Do not delete or rewrite existing author drafts, and do not revoke live credentials or change production configuration as part of source retirement.
+ネイティブiOSを受け入れたとみなす前に、以下の独立した検証義務を満たす。packagingやCIの成功だけで機能受入を認定しない。
 
-| Gate | Deliverable | Evidence required |
-| --- | --- | --- |
-| N0: API contract dependency | TypeSpec source, OpenAPI version and epoch, scope, errors and receipts | Two independent generator runs produce identical Swift sources and cover every OpenAPI operation ID, method and path |
-| N1: Native shell | SwiftUI app, deep links, native navigation, account entry | Xcode 27 build + iOS Simulator functional checks; no Capacitor authoring runtime in target |
-| N2: Editor feasibility | TextKit 2 adapter, Japanese input and markdown source, navigation guards | Physical-device IME, selection, undo, large fixture latency/memory results |
-| N3: Data safety | Native journal, receipt reconciliation, conflict/unknown recovery, OAuth/Keychain | Crash/force-quit/401/403/409/412/offline/timeout/reinstall-re-sign tests against disposable API |
-| N4: Feature acceptance | Library, authoring, reading, outlines, history, proposals/approval, knowledge and permitted settings | Native UI tests + actual target iPhone + real isolated PostgreSQL; unsupported features listed explicitly |
-| N5: Cutover | Retire /mobile/ Web/PWA and Capacitor/Ionic/JS-native bridge + obsolete CI/caches/tests | Source inventory; route/deep-link policy; no dangling imports, outputs or published mobile Web link; Desktop/reader/console and API remain functional |
+- **API契約と生成client:** TypeSpec、OpenAPIの版・epoch、scope、error、receiptの契約を維持する。独立したgenerator実行で同じSwift sourceを生成し、OpenAPIの全operation ID、method、pathを網羅する。評価対象のsourceを変更した後は[生成script](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/generate.sh)を再実行する。scriptはSwiftPM／Xcode用のSwift sourceを`ios/CodexiaTransport/Sources/CodexiaAPI/Generated/`に生成する。生成物は手編集・commitしない。
+- **ネイティブshell:** SwiftUI app、deep link、ネイティブnavigation、account entryをXcode buildとiOS Simulatorの機能検証で確認する。Capacitor執筆runtimeをtargetに含めない。
+- **日本語editor:** TextKit 2 adapter、IME入力、Markdown source、画面遷移時の保護を、実機のIME、選択、Undo、大きなfixtureでの遅延とmemoryを含めて検証する。
+- **データ保全:** native journal、receipt照合、競合／結果不明時の復旧、OAuth／Keychainを対象にする。使い捨てAPIでcrash／force-quit／401／403／409／412／offline／timeout／再install・再署名を試験する。
+- **機能受入:** Library、執筆、読書、outline、history、提案／承認、Knowledge、許可された設定を対象にする。ネイティブUI試験、対象iPhoneの実機、隔離された実PostgreSQLで検証し、未対応機能を明示する。
 
-- **Route and OAuth policy:** `/mobile/`, `/mobile/` deep links and old Mobile bundle assets have no compatibility alias and return not-found; route-negative checks remain in Desktop/reader/API verification. Native deep links use the iOS URI scheme and exact callback `jp.yohn.codexia:/oauth2redirect`, declared by `ios/CodexiaTransport/Sources/CodexiaTransport/OAuthConfiguration.swift` and provisioned by `packages/api/src/setup-oauth-clients.ts`. The retired Capacitor bridge used the same callback URI, so matching callback/scheme does not identify a separate legacy client. Desktop OAuth configとcallbackはCookie化の実装で廃止する。旧Mobile Web runtime/routeは復活させない。
-- **資格廃止:** Desktop公開OAuth clientはCookie化の採用目標から除外する。旧CapacitorとiOSのcallback URIが同じであるため、callback/schemeだけで登録を削除してはならない。既存環境への操作は独立した運用者承認を要し、Native iOS client、owner同一性と原稿を保持する。旧JWT/旧Desktop OAuth互換実装は要求しない。iOS実機検証凍結は解除しない。
-- **No React Mobile-size UI validation target:** Mobile Web 320/375/390/430 CSS-px screenshots, emulated mobile Chromium/WebKit acceptance, Ionic gesture tests and mobile WebView packaging checks are not current product acceptance gates. Do not delete general browser security, Desktop Web, /console or public-reader tests merely because their viewport is narrow. For iOS, require Simulator and physical-iPhone evidence; emulated mobile WebKit is not native device evidence. The author Desktop WebKit compatibility requirement is independently retired per [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design]; [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E execution] governs Chromium-only browser CI; native-device obligations remain independent. macOS native is a separate future decision. Native acceptance remains required. Resuming automatic macOS Xcode workflows requires a separate decision to lift the iOS validation freeze.
-- Maintain Core/Full and API schema/authorization verification; do not change or weaken the #652 workstream, CI evidence ownership or exact-source rule. Keep the negative-route checks for `/mobile/` without testing the retired Mobile Web or Capacitor implementation as a Desktop capability.
-- The [generation script](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/generate.sh) materializes ignored Swift sources under `ios/CodexiaTransport/Sources/CodexiaAPI/Generated/` for SwiftPM and Xcode. N0 requires regeneration and operation coverage for the evaluated source. Native runtime and device acceptance follow N1–N4.
+`/mobile/`とそのdeep linkに互換aliasを設けず、not-foundとする。負のroute確認はDesktop／reader／API検証に残す。iOS deep linkは`ios/CodexiaTransport/Sources/CodexiaTransport/OAuthConfiguration.swift`に定義されたschemeとcallbackを使い、`packages/api/src/setup-oauth-clients.ts`で登録する。値の正本はこれらの設定に置き、本書に重複して記載しない。callbackやschemeが一致するだけで別のlegacy clientを特定できるとはみなさない。旧Mobile Web runtime／routeを再導入しない。
+
+DesktopとiOSのOAuth・認証設定を別々に扱い、iOS clientの変更に伴って既存のDesktop設定、Owner identity、原稿を削除・変更しない。資格情報や本番構成への操作には、配備領域が定める独立した運用者承認が必要である。旧JWT等の互換実装は追加しない。
+
+Mobile Webの320／375／390／430 CSS-px screenshot、emulated mobile Chromium／WebKit、Ionic gesture、mobile WebView packagingの試験は、iOSネイティブ受入の代わりにならない。viewportが狭いという理由だけで、一般的なbrowser security、Desktop Web、`/console`、公開readerのtestを削除しない。iOSではSimulatorと実機iPhoneの証拠を要求する。emulated mobile WebKitはネイティブ実機の証拠ではない。Desktop Webの互換性境界は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]、Chromium限定のbrowser CIは[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行]が所有し、ネイティブ実機の検証義務は独立して維持する。macOS native対応や自動Xcode workflowの変更は、別の設計判断で扱う。
+
+Core／Fullの構成とAPI schema／認可の検証、CI証拠の所有、exact-source規則を維持する。`/mobile/`の負のroute確認は残すが、廃止したMobile Web／Capacitor実装をDesktop機能として検証しない。
 <<<
 
 [[/SECTION]]
@@ -168,12 +166,12 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 81e98ff84e7ab17620593137b26a38e6
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-8-explicit-non-goals
-TITLE: 8. Explicit non-goals
+TITLE: 8. 明示的な対象外
 
 [TEXT]
 MID: 47b7e39a5b5c516f15f258c88c75e073
 STATEMENT: >>>
-No React Native, no Mobile Web/PWA support, no UIKit-only application rewrite (UIKit for editor integration is allowed), no standalone iOS Core/PostgreSQL, no Android, no permanent dual mobile UI, no API/auth/DB redesign, no automatic migration of private author drafts via a server-side workaround, and no feature-completion claim from CI packaging alone.
+React Native、Mobile Web／PWA対応、UIKitだけで構成するappへの全面書き換え（editor連携にUIKitを使うことは認める）、iOS独自のCore／PostgreSQL、Android、二重のモバイルUI、API／認証／DBの再設計、server側の回避策による非公開作者下書きの自動移行を対象としない。CI packagingの成功だけを根拠に機能完了を主張しない。
 <<<
 
 [[/SECTION]]
@@ -181,7 +179,7 @@ No React Native, no Mobile Web/PWA support, no UIKit-only application rewrite (U
 [[SECTION]]
 MID: 4d56de2081f80872eccf96fbaf5b118d
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-references
-TITLE: References
+TITLE: 参考資料
 
 [TEXT]
 MID: fadefc22bc630498b7dc638f66973582

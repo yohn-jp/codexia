@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: dadb18dbbfb93f54cde4d8af483d41a8
-TITLE: Core architecture
+TITLE: Coreアーキテクチャ
 UID: DOC-ARCHITECTURE-CORE
 OPTIONS:
   ENABLE_MID: True
@@ -12,32 +12,32 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 1f1d2a17b566b2e8c93c9c4d2c4fe785
 STATEMENT: >>>
-**Normative Core contract.** [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, System design] is the overall architecture authority, [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] owns canonical entity relationships, and [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, Documentation authority] governs design changes. Current code is implementation evidence, not a replacement for these decisions.
+**Coreの規範的な契約。** [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計]は全体アーキテクチャの正本、[LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]は正規entity間の関係の正本であり、[LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 文書の正本と保守規則]は設計変更を統制する。現在のコードは実装の証拠であり、これらの判断に取って代わるものではない。
 
-PostgreSQL is the sole authority for projects, document hierarchy, Markdown bodies, immutable revisions, Knowledge, Evidence, Text Anchors and module-owned records. Core authoring works without optional modules or model credentials. A missing or unavailable database fails closed; no Git workspace or filesystem manuscript fallback is available.
+PostgreSQLは、project、document階層、Markdown本文、変更不能なrevision、Knowledge、Evidence、Text Anchor、module所有recordの唯一の正本である。Coreの執筆機能は任意moduleやmodel credentialなしで動作する。databaseが存在しない、または利用できない場合はfail closedとし、Git workspaceやfilesystem上の原稿へフォールバックしない。
 <<<
 
 [[SECTION]]
 MID: e46c55d64c436efdc4b3172ca8f31f8f
 UID: DOC-ARCHITECTURE-CORE-ownership-and-dependency-direction
-TITLE: Ownership and dependency direction
+TITLE: 責務の所有と依存方向
 
 [TEXT]
 MID: 83c0696a6974b2705cd9bb2bc7320235
 STATEMENT: >>>
-The [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication and authorization contract] defines standalone Better Auth OAuth admission and object-level authorization. [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] describes owner enrollment and approved activation.
+[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可契約]は、独立したBetter Auth OAuthの入場制御とobject単位の認可を定める。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備]はownerの登録と承認済み有効化を説明する。
 
-Desktop React Web and native SwiftUI iOS are separate UI implementations using the same authenticated API. API admission owns authentication, project authorization, origin checks, cancellation and lifecycle draining. Cloudflare Access can restrict entry to the static UI. Better Auth provides author identity and issues OAuth access tokens to registered MCP clients. The API enforces each MCP client's project assignments and operation scopes. Core coordinates module snapshots and approved mutations through Persistence, and the PostgreSQL adapter owns transactions and record validation. Core never imports optional module implementations or model providers.
+Desktop React WebとネイティブSwiftUI iOSは、同じ認証済みAPIを使う別々のUI実装である。APIの入場制御は認証、project認可、origin検査、取消、終了処理を所有する。Cloudflare Accessで静的UIへの入口を制限できる。Better Authは作者のidentityを提供し、登録済みMCP clientにOAuth access tokenを発行する。APIは各MCP clientへのproject割り当てとoperation scopeを強制する。CoreはPersistenceを通じてmodule snapshotと承認済み変更を調整し、PostgreSQL adapterはtransactionとrecord検証を所有する。Coreは任意moduleの実装やmodel providerをimportしない。
 
-| Area | Owner |
+| 領域 | 所有者 |
 | --- | --- |
-| Snapshot, operation and trusted module contracts | `packages/contracts` |
-| Canonical records, revision and ChangeSet interfaces | `packages/persistence-contracts` |
-| PostgreSQL transactions, schema and checked migrations | `packages/persistence-postgres` |
-| Project read models and module proposal coordination | `packages/core` |
-| Authentication, API admission and host integration | `packages/api` |
-| Lazy module activation and supervised workers | `packages/module-runtime` |
-| Authoring, browser recovery and separate shells | `app` |
+| Snapshot、operation、信頼済みmoduleの契約 | `packages/contracts` |
+| 正規record、revision、ChangeSetのinterface | `packages/persistence-contracts` |
+| PostgreSQL transaction、schema、検査済みmigration | `packages/persistence-postgres` |
+| Project read modelとmodule proposalの調整 | `packages/core` |
+| 認証、API入場制御、host連携 | `packages/api` |
+| 遅延module有効化と監督下のworker | `packages/module-runtime` |
+| 執筆、browser復旧、個別shell | `app` |
 <<<
 
 [[/SECTION]]
@@ -74,7 +74,7 @@ CoreStoreは公開操作を束ねる唯一の調整入口であり、MutationCoo
 [[SECTION]]
 MID: 61cc7ee7a26c482ca820d40100000003
 UID: DOC-ARCHITECTURE-CORE-snapshot-internal-boundaries
-TITLE: Snapshotの構築・保持・利用
+TITLE: スナップショットの構築・保持・利用
 
 [TEXT]
 MID: 61cc7ee7a26c482ca820d40100000004
@@ -149,19 +149,19 @@ Coreの変更は、機能を追加する前に当該判断・状態・副作用�
 [[SECTION]]
 MID: 38c3231bb28751f34e742936ec401aeb
 UID: DOC-ARCHITECTURE-CORE-canonical-state-and-snapshots
-TITLE: Canonical state and snapshots
+TITLE: 正規状態とスナップショット
 
 [TEXT]
 MID: 23458a851b74f0937b9f1f56aa4cf8c8
 STATEMENT: >>>
-Documents retain stable IDs, hierarchy, order and immutable body revisions. Metadata changes use version preconditions. Deletion preserves historical revisions and evidence rather than erasing author data. Knowledge and Evidence are project-scoped; Text Anchors bind UTF-16 ranges and quote hashes to exact document revisions. Saving a body maps unaffected anchors and marks overlapping or removed ranges for review.
+Documentは安定したID、階層、順序、変更不能な本文revisionを保持する。metadataの変更にはversionの前提条件を用いる。削除時も作者のデータを消去せず、過去のrevisionとevidenceを保持する。KnowledgeとEvidenceはproject単位で管理し、Text AnchorはUTF-16範囲と引用hashを正確なdocument revisionに結び付ける。本文の保存時は影響を受けないanchorを対応付け、重複または削除された範囲をレビュー対象として示す。
 
-A module `SnapshotId` contains `projectId` and `projectVersion`. The Core materializes one consistent PostgreSQL read and retains pinned views for asynchronous work. Content mutations advance the project version atomically. Read models cannot combine content from different snapshots or substitute current content for an unavailable historical revision.
+moduleの`SnapshotId`は`projectId`と`projectVersion`を含む。Coreは一貫したPostgreSQL readを実体化し、非同期処理向けに固定viewを保持する。contentの変更ではproject versionを原子的に進める。read modelは異なるsnapshotのcontentを組み合わせず、利用できない過去revisionを現在のcontentで代替しない。
 
-[LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, Backend read model] specifies snapshot reuse, bounded set-oriented persistence reads, internal indexes, resource envelopes and performance acceptance without changing this authority.
+[LINK: DOC-ARCHITECTURE-BACKEND-READ-MODEL, バックエンド読取モデル]は、この正本を変えずにsnapshotの再利用、上限付き集合読み取り、内部index、resource上限、性能の受入を定める。
 
-The module file-shaped reader is a projection over PostgreSQL records. Stable manuscript, hierarchy and `meta/scriptorium/modules/<module-id>/` paths are domain identifiers, not checkout locations. They preserve existing module formats and unknown data without introducing another authority. Search indexes, model artifacts and caches remain reconstructible derivatives keyed by source revision and model/schema identity.
-Story reads hierarchy identity and order from the typed projection of the same pinned snapshot.
+moduleのfile-shaped readerはPostgreSQL recordのprojectionである。原稿、階層、`meta/scriptorium/modules/<module-id>/`の安定したpathはdomain識別子であり、checkout先ではない。既存module formatと未知のdataを保持するが、別の正本は追加しない。検索index、model artifact、cacheはsource revisionとmodel／schema identityをkeyとする再構築可能な派生物とする。
+Storyは同じ固定snapshotの型付きprojectionから階層のidentityと順序を読み取る。
 <<<
 
 [[/SECTION]]
@@ -169,20 +169,20 @@ Story reads hierarchy identity and order from the typed projection of the same p
 [[SECTION]]
 MID: 4d9340c777f1540b5b069519a7ab26e8
 UID: DOC-ARCHITECTURE-CORE-mutation-and-recovery
-TITLE: Mutation and recovery
+TITLE: 変更と復旧
 
 [TEXT]
 MID: da475516d4a14ad0170adc3b164da445
 STATEMENT: >>>
-Document saves require the observed base revision, exact text changes, resulting hash and an idempotency key. A stale base conflicts without overwriting the author's draft. Revision restore creates a new immutable revision. Retry returns the original successful result rather than duplicating the write.
+Documentの保存には、観測したbase revision、正確なtext変更、結果hash、idempotency keyが必要である。baseが古い場合は競合とし、作者の下書きを上書きしない。revisionの復元では新しい変更不能revisionを作る。再試行時には書き込みを重複させず、元の成功結果を返す。
 
-Modules and MCP receive read and proposal ports. Only the authenticated author boundary may approve. Approved operations declare their read/write sets and scope guards; PostgreSQL transactions recheck preconditions and apply writes atomically. Durable proposal state and application receipts survive process or local-state replacement. Cancellation or a lost response does not imply that an accepted write was rolled back.
+moduleとMCPにはreadおよびproposal portを提供する。承認できるのは認証済み作者の境界だけである。承認対象のoperationはread/write setとscope guardを宣言し、PostgreSQL transactionが前提条件を再検証して原子的に書き込む。永続proposal状態と適用receiptは、processやローカル状態を置き換えても保持する。取消や応答の喪失だけを根拠に、受け付けた書き込みがrollbackされたと判断しない。
 
 作者が確認した Knowledge マージと承認済み Knowledge マージ ChangeSet は、同じ Persistence の計画処理とトランザクション実装を使用する。参照の移管とマージ監査記録の前に、project version と preview digest を照合する。
 
 マージの取得上限は作品全体ではなく、操作対象に関係する完全な参照集合に適用する。Assertion は対象ノードの `proposition` と `narrativeTime` の任意深度にある値（配列要素を含む）、および `perspective` を漏れなく照合する。DB の抽出条件が上位集合を返す場合も、既存の参照判定で絞り込んだ後の集合の完全性を証明する。対象に無関係な Assertion の件数だけを理由に拒否しない。関連 Assertion の上限は 1,000 件とし、上限超過または完全性が証明できない場合は拒否する。取得上限に一致しただけの結果を完全とはみなさない。未対応の参照形式を検出した場合は従来どおり拒否し、Preview と Apply は同じ参照判定と競合判定を使用する。承認・digest・project fence・原子的な参照移管の境界は変更しない。
 
-Browser IndexedDB stores recoverable drafts and pending proposals separately from canonical records. Input and IME state remain immediately authoritative while editing. A save indicator requires the database result and the corresponding durable local journal transition. Conflicts, storage errors and uncertain responses preserve recovery data. Author/project scope and navigation generations fence late responses.
+BrowserのIndexedDBには、復旧可能な下書きと保留中のproposalを正規recordとは分けて保存する。編集中はinputとIMEの状態を即時の正本として扱う。保存済み表示にはdatabaseの結果と、それに対応する永続ローカルjournalの遷移を必要とする。競合、storage error、応答不明の場合も復旧用dataを保持する。author／project scopeとnavigation generationで遅れて届く応答を遮断する。
 <<<
 
 [[/SECTION]]
@@ -190,18 +190,18 @@ Browser IndexedDB stores recoverable drafts and pending proposals separately fro
 [[SECTION]]
 MID: 2489645f07dcfde7750fd03449c96441
 UID: DOC-ARCHITECTURE-CORE-portable-work-import-export-and-backup
-TITLE: Portable work import, export and backup
+TITLE: 作品の取り込み・書き出し・バックアップ
 
 [TEXT]
 MID: 6eb8ba9827b2ce943ff68b8c8d2b98b6
 STATEMENT: >>>
-The standard product exchange is a versioned `codexia-work/v1` JSON current-state archive. Export reads one consistent PostgreSQL snapshot of work metadata, Markdown, Knowledge, supported Evidence and author-owned module records. Import validates references and hashes, creates a fresh project atomically, and never overwrites an existing project. Stale Evidence is retained explicitly without forging a current anchor. Historical revisions, credentials, approval state and browser drafts are not silently presented as portable content; see [LINK: DOC-AUTHORING-PORTABLE, Portable works].
+製品間の標準交換形式は、version付き`codexia-work/v1` JSONの現在状態archiveである。exportではwork metadata、Markdown、Knowledge、対応するEvidence、作者所有のmodule recordについて、一貫したPostgreSQL snapshotを読む。importでは参照とhashを検証し、新しいprojectを原子的に作成する。既存projectは上書きしない。stale Evidenceは現在のanchorを偽装せず、明示的に保持する。過去revision、credential、承認状態、browser下書きを、portable contentとして暗黙に含めない。[LINK: DOC-AUTHORING-PORTABLE, Portable works]を参照。
 
-The implemented [LINK: DOC-AUTHORING-PORTABLE-離脱用オープンエクスポート契約req-data-006, open exit export] is a separate author-facing, versioned ZIP of directly usable UTF-8 Markdown and documented JSON. It preserves retained author-owned revisions and recoverable deleted documents, without exposing internal authority or authentication data. It is not a replacement for the existing JSON import contract or a disaster-recovery backup. Acceptance on Windows and a non-production Cloudflare Tunnel remains pending.
+実装済みの[LINK: DOC-AUTHORING-PORTABLE-離脱用オープンエクスポート契約req-data-006, 離脱用オープンexport]は、作者向けの別形式であり、そのまま利用できるUTF-8 Markdownと説明付きJSONを格納したversion付きZIPである。内部のauthorityや認証dataを公開せず、保持された作者所有revisionと復旧可能な削除済みdocumentを含める。既存のJSON import契約や災害復旧用backupを置き換えるものではない。
 
-For one-time conversion of older Git, SQLite or workspace data, use the [archived converter and its operator instructions](https://github.com/yohn-jp/codexia/blob/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/packages/migration/README.md) from an isolated checkout of that revision. Keep source backups and use a disposable PostgreSQL database for conversion and author review. Export the converted work as `codexia-work/v1` for import into the current release.
+古いGit、SQLite、workspace dataを一度だけ変換する場合は、対象revisionを隔離checkoutし、[アーカイブ済みconverterと運用手順](https://github.com/yohn-jp/codexia/blob/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/packages/migration/README.md)を使う。変換元のbackupを保持し、使い捨てのPostgreSQL databaseで変換と作者レビューを行う。変換後のworkは`codexia-work/v1`としてexportし、現行releaseへimportする。
 
-Publishing exports read pinned PostgreSQL projections. Until the [LINK: DOC-ARCHITECTURE-DATA-MODEL, server durability consolidation] is accepted in operation, operational recovery uses protected PostgreSQL backups plus private host-history backups. The accepted target is a single PostgreSQL application-state recovery source; the existing backup path remains authoritative until its replacement is separately accepted. See [LINK: DOC-DEPLOYMENT-BACKUP, Backup]. Rehearse restoration into an isolated replacement database before changing service routing. Do not restore over the only copy or operate on production data during verification.
+公開用の書き出しは固定されたPostgreSQL投影を読み取る。アプリケーション状態の復旧元に関する意味は[LINK: DOC-ARCHITECTURE-DATA-MODEL, サーバー耐久性の集約]に従い、運用復旧には保護されたPostgreSQLバックアップと非公開のホスト履歴バックアップを使う。既存バックアップ経路は、置き換えが別途承認されるまで正本として扱う。[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約]を参照する。サービス経路を変更する前に、隔離した代替データベースへの復旧をリハーサルする。唯一のコピーに上書きせず、検証中に本番データを操作しない。
 <<<
 
 [[/SECTION]]

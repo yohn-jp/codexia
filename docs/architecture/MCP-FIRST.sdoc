@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 934958595c2487c56412d05f1370e930
-TITLE: MCP-first creative architecture
+TITLE: MCPを中心とする創作支援アーキテクチャ
 UID: DOC-ARCHITECTURE-MCP-FIRST
 OPTIONS:
   ENABLE_MID: True
@@ -12,18 +12,18 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 64664a7d0e6a0e047c0ed90c9d94a428
 STATEMENT: >>>
-Status: accepted architecture contract. This defines the target architecture, not a claim of implementation or deployment acceptance. It refines [LINK: DOC-ARCHITECTURE-CORE, Core], [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries], [LINK: DOC-ARCHITECTURE-MODULES, Modules], [LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace] and [Issue #1479](https://github.com/yohn-jp/codexia/issues/1479)（未採用提案）. Where older proposals describe expanding internal LLM execution, this contract takes precedence. Existing storage, authoring, authorization and release invariants remain authoritative.
+**採用済みの規範的設計契約。** 本書は目標アーキテクチャを定めるものであり、実装や配備の受入を示すものではない。[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, 内部責務境界]、[LINK: DOC-ARCHITECTURE-MODULES, モジュール群]、[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, モジュール化されたWorkspace] を具体化する。過去の提案が内部LLM実行の拡大を示している場合も、本契約を優先する。既存の保存、執筆、認可、リリースに関する不変条件は引き続き正本とする。
 <<<
 
 [[SECTION]]
 MID: a33f7f9d23ffcfd40fdfd193888e6def
 UID: DOC-ARCHITECTURE-MCP-FIRST-product-boundary
-TITLE: Product boundary
+TITLE: 製品の境界
 
 [TEXT]
 MID: b9b06aab1a54c34265d20206fb914167
 STATEMENT: >>>
-Codexia owns manuscript and creative knowledge, structured retrieval, deterministic validation, proposals, review and durable application. External AI clients (ChatGPT, Codex and other MCP clients) normally own generative inference, reasoning and drafting. MCP is the primary integration surface for these clients, not a second business logic or persistence layer.
+Codexiaは原稿と創作知識、構造化検索、決定論的な検証、提案、レビュー、永続化を所有する。外部AIクライアント（ChatGPT、Codex、その他のMCPクライアント）は、通常、生成推論、推論処理、下書き作成を担う。MCPはこれらのクライアントとの主要な連携面であり、業務ロジックや永続化の第二層ではない。
 
 サーバーからの LLM API 呼び出しは禁止する。Station は推論先の資格情報を保持せず、モデル管理、課金、推論キューを提供しない。Assistant の決定論的な分析と、出典を確認できるプロンプトの生成は、推論を使わずに利用できる。
 
@@ -31,7 +31,7 @@ Codexia owns manuscript and creative knowledge, structured retrieval, determinis
 
 作者が外部利用を明示的に許可した間だけ、Desktop から同一 Origin の Station に WSS で接続する。Station は Owner セッションと Origin を検証し、MCP の作品別認可を適用する。作品ごとに接続と実行中の要求を一つずつに制限し、要求 ID と接続の両方が一致する応答だけを受け取る。入力は 128 KiB、出力は 64 KiB、実行時間は 120 秒を上限とする。進捗通知には生成本文を含めない。許可の解除、失効、切断、取消、時間切れで実行を打ち切る。一時的な切断後は間隔を広げて再接続し、未完了の要求を再送しない。推論の停止は執筆、保存、他の MCP 操作を妨げない。
 
-Retired Assistant provider settings and model usage features have no runtime or migration compatibility path. Do not introduce cleanup helpers or preservation adapters for them; manuscript and accepted-proposal integrity remains the responsibility of their existing owners. Optional local NLP, lexical/semantic retrieval, embeddings, speaker attribution and deterministic diagnostics remain distinct capabilities; do not make them Core dependencies.
+廃止済みのAssistant provider設定とモデル利用機能には、実行時または移行時の互換経路を設けない。それらのための後片付け用ヘルパーや保持用アダプターを追加しない。原稿と採用済み提案の整合性は、既存の所有者が引き続き担う。任意機能のローカルNLP、字句・意味検索、埋め込み、話者帰属、決定論的診断はそれぞれ独立した機能とし、Coreの依存にしない。
 <<<
 
 [[/SECTION]]
@@ -39,14 +39,14 @@ Retired Assistant provider settings and model usage features have no runtime or 
 [[SECTION]]
 MID: 70ab2cf586c9cac9abed45d2e51e07b2
 UID: DOC-ARCHITECTURE-MCP-FIRST-logical-architecture
-TITLE: Logical architecture
+TITLE: 論理アーキテクチャ
 
 [TEXT]
 MID: 62c7f2f7b4c725b80df06249dd1c012f
 STATEMENT: >>>
 ```text
-External AI -> MCP adapter (stdio / Streamable HTTP) --+
-Web UI      -> authenticated HTTP API ----------------+ 
+外部AI      -> MCP adapter (stdio / Streamable HTTP) --+
+Web UI      -> 認証済みHTTP API ----------------------+
                                                        v
                          Shared Action / application services
                          Story | Knowledge | Evidence | Search
@@ -56,7 +56,7 @@ Web UI      -> authenticated HTTP API ----------------+
                          PostgreSQL (sole canonical authority)
 ```
 
-Retain the trusted module runtime and its profile, capability and lifecycle contracts. Functional decomposition is an internal ownership decision, not a requirement for independent deployment, additional databases, microservices or untrusted-plugin isolation. Keep each domain operation owned once. HTTP and MCP delegate to the same application service, using existing Action dispatch where applicable. Extract only shared logic needed to make this true; keep transport, authorization, cancellation, error serialization and snapshot fences centralized. Organize MCP tool registration by feature where it improves ownership; preserve existing compatible tool IDs and contracts.
+信頼済みモジュールの実行環境と、プロファイル、機能、ライフサイクルに関する契約を維持する。機能の分割は内部の責務所有に関する判断であり、独立配備、追加データベース、マイクロサービス、信頼されないプラグインの隔離を要求するものではない。各ドメイン操作の所有者は一つにする。HTTPとMCPは、該当する場合は既存のAction dispatchを用い、同じアプリケーションサービスへ委譲する。この構成に必要な共有ロジックだけを抽出し、transport、認可、取消、エラー直列化、snapshot fenceは一元管理する。所有関係が明確になる場合はMCP toolの登録を機能ごとに整理する。既存の互換性のあるtool IDと契約を維持する。
 <<<
 
 [[/SECTION]]
@@ -64,20 +64,20 @@ Retain the trusted module runtime and its profile, capability and lifecycle cont
 [[SECTION]]
 MID: 679aa165d55b2598580a878dc3c711c9
 UID: DOC-ARCHITECTURE-MCP-FIRST-action-and-authorization-boundary
-TITLE: Action and authorization boundary
+TITLE: Actionと認可の境界
 
 [TEXT]
 MID: a7d2bd1bab7f335de4e66f4cee6661ad
 STATEMENT: >>>
-Use the existing discovery and invocation interfaces and typed domain contracts. Publish bounded, documented input/output schemas for feature tools; generic dispatch cannot bypass the same exposure policy. A read/compute/propose effect alone is insufficient to authorize provider execution or author-only operations. The target MCP surface must not invoke internal generative LLMs, directly or transitively, including through generic dispatch, named tools or streaming routes. Enforce this in the shared server-side admission/dispatch path rather than only hiding tools. An action declares author-only authority with its definition; the shared dispatch hides it from and denies it to external agents, and no adapter keeps its own list. Retired generation features and their HTTP endpoints must be absent from installed runtimes, including indirect dispatch and stale UI contributions.
+既存のdiscovery・invocation interfaceと型付きドメイン契約を使う。機能別toolには、上限があり文書化された入出力schemaを公開する。generic dispatchでも同じ公開ポリシーを適用する。read、compute、proposeのいずれかの効果を持つだけでは、providerの実行や作者専用操作を認可する根拠にならない。MCPの提供面から、generic dispatch、名前付きtool、streaming routeを介する場合も含め、内部の生成LLMを直接・間接に呼び出してはならない。toolを隠すだけでなく、サーバー側の共通入場・dispatch経路で強制する。Actionは定義内で作者専用権限を宣言し、共通dispatchが外部エージェントに公開せず拒否する。各adapterに独自の一覧を持たせない。廃止済み生成機能とそのHTTP endpointは、間接dispatchや古いUI contributionを含め、導入済み実行環境に存在させない。
 
-Bind requests to the authenticated actor, authorized project and selected snapshot. Derive actor/provenance server-side. Enforce enabled capabilities, read and proposal scopes, cancellation, bounded results and stale preconditions. Context returned through MCP is subject to explicit authenticated project access and scope; author, character and reader views must not be confused. Do not forward MCP data to a separate model provider. MCP tool results are limited to 8 MiB of UTF-8 JSON. An oversized result returns `RESULT_TOO_LARGE`. When an accepted proposal submission exceeds the response limit, the error reports up to 50 known proposal IDs for the existing review flow.
+要求を認証済みactor、認可済みproject、選択されたsnapshotに結び付ける。actorとprovenanceはサーバー側で導出する。有効なcapability、read・proposal scope、取消、結果上限、stale時の前提条件を強制する。MCPで返すcontextには、明示的に認証されたprojectへのアクセス権とscopeを適用する。作者・登場人物・読者の各視点を混同しない。MCPのデータを別のmodel providerへ転送しない。MCP toolの結果はUTF-8 JSONで8 MiBまでとする。上限を超えた結果には`RESULT_TOO_LARGE`を返す。採用済みproposalの送信結果が応答上限を超えた場合、既存のreview flowで確認できる既知のproposal IDを最大50件エラーに含める。
 
-MCP may read, compute and submit proposals, not authorize or apply canonical changes, publish, reconcile author recovery, or perform direct author persistence mutations. Ordinary authenticated author edits retain their current save protocol. Proposal creation, explicit author approval and transactional application are separate operations; proposal status and receipts are queryable. Do not treat a client-supplied approval flag as author authority.
+MCPは読み取り、計算、proposalの送信を行える。正本への変更の認可・適用、公開、作者の復旧処理、作者としての直接的な永続化変更は行わない。認証済み作者による通常の編集は、現行の保存protocolを維持する。proposalの作成、作者による明示的な承認、transaction内での適用は別々の操作とし、proposalの状態とreceiptを照会できるようにする。クライアントが送る承認flagを作者権限として扱わない。
 
-Streamable HTTP uses the API's OAuth-protected `/mcp` endpoint. Better Auth issues the access token to a registered MCP client. The API enforces that client's project assignments and the requested `mcp:read`, `mcp:compute` or `mcp:propose` scope. Both transports use this authorization boundary. See [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API authentication and authorization].
+Streamable HTTPはAPIのOAuth保護対象である`/mcp` endpointを使う。Better Authは登録済みMCP clientにaccess tokenを発行する。APIはclientに割り当てられたprojectと、要求された`mcp:read`、`mcp:compute`、`mcp:propose` scopeを強制する。どちらのtransportにもこの認可境界を適用する。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]を参照。
 
-For a local stdio connection, supply `codexia-mcp` with an already-issued OAuth access token for a registered MCP client through `CODEXIA_MCP_ACCESS_TOKEN`. Use `CODEXIA_API_URL` for the configured API origin and, if needed, `CODEXIA_PROJECT_ID` for an assigned project. The CLI forwards the token as a bearer credential and keeps it in process memory. Obtain a new access token through the registered OAuth client when the API reports expiration.
+ローカルのstdio接続では、登録済みMCP clientに発行済みのOAuth access tokenを`CODEXIA_MCP_ACCESS_TOKEN`で`codexia-mcp`に渡す。設定済みAPI originには`CODEXIA_API_URL`を使い、必要に応じて割り当て済みprojectを`CODEXIA_PROJECT_ID`で指定する。CLIはtokenをbearer credentialとして転送し、プロセスのメモリ内に保持する。APIが期限切れを報告した場合は、登録済みOAuth clientを通じて新しいaccess tokenを取得する。
 <<<
 
 [[/SECTION]]
@@ -85,22 +85,22 @@ For a local stdio connection, supply `codexia-mcp` with an already-issued OAuth 
 [[SECTION]]
 MID: 87003f3997290b18c9ad3dd76033df33
 UID: DOC-ARCHITECTURE-MCP-FIRST-domain-surfaces
-TITLE: Domain surfaces
+TITLE: ドメインの提供面
 
 [TEXT]
 MID: 9169d59295caef4efc631b26bcac5a67
 STATEMENT: >>>
-| Domain | Contract |
+| ドメイン | 契約 |
 | --- | --- |
-| Knowledge | Stable PostgreSQL node IDs, lookup, aliases, relationships, proposed creation/edit/merge; explicit identity mapping with Story; no same-name inference |
-| Evidence | Revision-bound anchors, quotes, mentions, assertions, reverse lookup and history; distinguish confirmed, candidate, stale and orphaned evidence |
-| Story | Existing entities, hierarchy, world state, chronology, thread lifecycle, narrative review and explicit perspectives; reuse current domain calculations |
-| Search | Ordinary lexical retrieval via Search; optional Semantic enrichment when enabled; explicit Knowledge UUID references and collision-safe aliases |
-| Context | Shared snapshot-bound package of manuscript excerpts, Knowledge, Evidence, world state, perspectives, threads, source revisions and exclusions; independent of Assistant provider |
-| Scenario | Compare externally supplied alternatives against a fixed snapshot; save and propose adoption through existing Story operations; no contamination of canon |
-| Editing / diagnostics | External agent supplies proposed text, structured facts or findings; Codexia validates against observed revisions and produces reviewable operations |
+| Knowledge | 安定したPostgreSQL node ID、検索、別名、関係、作成・編集・統合のproposal。Storyとの明示的なidentity mapping。同名だけで推定しない |
+| Evidence | revisionに束縛されたanchor、引用、言及、assertion、逆引き、履歴。確認済み・候補・stale・孤立したevidenceを区別する |
+| Story | 既存entity、階層、world state、時系列、thread lifecycle、物語レビュー、明示的な視点。現行のdomain計算を再利用する |
+| Search | Searchによる通常の字句検索。有効時はSemanticによる任意の拡張。明示的なKnowledge UUID参照と衝突に安全な別名 |
+| Context | 原稿抜粋、Knowledge、Evidence、world state、視点、thread、source revision、除外情報を含むsnapshotに束縛された共通package。Assistant providerから独立する |
+| Scenario | 固定snapshotに対して外部提供の代替案を比較する。既存Story操作を通じて保存し、採用proposalを作る。正本に混入させない |
+| 編集・診断 | 外部agentが提案文、構造化事実、所見を渡す。Codexiaは観測したrevisionと照合し、レビュー可能な操作を作る |
 
-Knowledge/Evidence is a Core responsibility even when optional modules are absent. Reuse the existing native typed ChangeSet operations, read/write sets, versions, idempotency and transactions. Connect native proposals to author review and status using a single explicit mapping or the existing native authority; never duplicate a proposal's authority, encode native knowledge as a second file-backed truth, or let MCP call author-only persistence writes. Existing Core module proposals retain their established meaning. Cross-domain operations must preserve atomicity or explicitly separate reviewable units; do not pretend different transactions are atomic.
+Knowledge/Evidenceは、任意moduleが存在しない場合もCoreの責務である。既存のnative typed ChangeSet操作、read/write set、version、idempotency、transactionを再利用する。native proposalと作者レビュー・状態の接続には、明示的なmappingを一つだけ使うか既存のnative authorityを使う。proposalの権限を複製したり、native knowledgeをファイルベースの第二正本として保存したり、MCPに作者専用の永続化書き込みを許可したりしない。既存のCore module proposalは確立済みの意味を維持する。複数domainにまたがる操作はatomicityを維持するか、レビュー可能な単位に明示的に分割する。別々のtransactionがatomicであるかのように扱わない。
 <<<
 
 [[/SECTION]]
@@ -108,14 +108,14 @@ Knowledge/Evidence is a Core responsibility even when optional modules are absen
 [[SECTION]]
 MID: 9155a31e0fb51510ab09486c86196b28
 UID: DOC-ARCHITECTURE-MCP-FIRST-context-and-editing-contract
-TITLE: Context and editing contract
+TITLE: Contextと編集の契約
 
 [TEXT]
 MID: 750f4883a4229de1761a425faba7c31d
 STATEMENT: >>>
-Build upon Story snapshot projection, existing writing context and manifest, and Knowledge/Evidence reads. Context selects by project, snapshot, target, purpose, perspective and bounded budget; include stable IDs, revision, source quote, certainty, exclusions and truncation. Reader views exclude undisclosed facts and character views exclude unacquired knowledge. A historical snapshot must not silently read current knowledge. Use deterministic ranking and bounded retrieval without depending on an internal LLM. Prompt preview may remain a local formatting convenience, not an execution prerequisite.
+Storyのsnapshot projection、既存のwriting contextとmanifest、Knowledge/Evidenceの読み取りを基礎にする。Contextはproject、snapshot、target、purpose、perspective、上限付きbudgetで選び、安定したID、revision、source quote、確度、除外、切り詰めの情報を含める。読者向けviewでは未公開の事実を除外し、登場人物向けviewでは未取得の知識を除外する。過去のsnapshotから現在のknowledgeを暗黙に読み取らない。内部LLMに依存せず、決定論的な順位付けと上限付き検索を使う。prompt previewはローカルの書式整形用機能として提供してよいが、実行の前提条件にしない。
 
-The external client reads context, generates alternatives outside Codexia, submits typed changes with the source snapshot and revision preconditions, and receives a durable proposal identifier. The author reviews the exact changes in the existing UI, approves explicitly, and the existing PostgreSQL transaction checks read/write sets and applies them. Retrying uses stable identities; stale inputs, conflicting changes and lost responses preserve review/recovery rather than overwriting data.
+外部clientはcontextを読み、Codexiaの外で代替案を生成し、source snapshotとrevisionの前提条件を付けた型付き変更を送信して、永続的なproposal IDを受け取る。作者は既存UIで変更内容を確認して明示的に承認する。既存のPostgreSQL transactionはread/write setを検証して変更を適用する。再試行では安定した識別子を使う。入力のstale、変更の競合、応答の喪失があっても、データを上書きせずレビュー・復旧の機会を保つ。
 <<<
 
 [[/SECTION]]
@@ -123,19 +123,19 @@ The external client reads context, generates alternatives outside Codexia, submi
 [[SECTION]]
 MID: 7ff5c177de68d85ef5eef79c64535926
 UID: DOC-ARCHITECTURE-MCP-FIRST-acceptance
-TITLE: Acceptance
+TITLE: 受入条件
 
 [TEXT]
 MID: bfad37a878eb85ece6e1a3526430891d
 STATEMENT: >>>
-- With Assistant absent, disabled or local-only, the primary MCP workflows remain usable; verify that no internal generative provider can execute through direct HTTP, module actions, generic dispatch or either MCP transport.
-- Stdio and Streamable HTTP expose consistent authorized operations; disabled capabilities, cross-project access and author-only operations fail closed.
-- Native Knowledge/Evidence proposals preserve IDs, source revisions, links and history; unapproved changes cannot alter canon, approval/application are transactional and stale/replay cases are tested against real PostgreSQL.
-- Ordinary lexical search works without Semantic. Ambiguous aliases do not auto-link. Context and Story results are tied to one snapshot and respect perspective.
-- Scenario alternatives remain hypothetical until author-approved adoption. External edits are reviewable and revision-checked through the existing authoring UI.
-- Preserve Core/Full profiles, existing migration evidence, browser durability, CI inventory, exact-source certification, and release gates. No changes to the operational update/backup architecture are required by this decision.
+- Assistantがない、無効、またはローカル限定の場合も、主要なMCP workflowを利用できる。直接HTTP、module action、generic dispatch、どちらのMCP transportからも内部生成providerを実行できないことを検証する。
+- stdioとStreamable HTTPで一貫した認可済み操作を公開する。無効なcapability、他projectへのアクセス、作者専用操作はfail closedとする。
+- Native Knowledge/Evidence proposalはID、source revision、link、履歴を維持する。未承認の変更は正本を変更できず、承認・適用はtransaction内で行う。staleと再送のケースを実PostgreSQLで検証する。
+- 通常の字句検索はSemanticなしで動作する。曖昧な別名を自動linkしない。ContextとStoryの結果は一つのsnapshotに結び付き、視点を尊重する。
+- Scenarioの代替案は作者が採用を承認するまで仮説のままとする。外部編集は既存執筆UIでレビューでき、revisionを照合する。
+- Core/Full profile、既存の移行証拠、ブラウザーの耐久性、CIの検証一覧、exact-source認定、release gateを維持する。本判断は運用更新・backupアーキテクチャの変更を要求しない。
 
-Non-goals: replacing PostgreSQL, a new approval engine, rewriting existing domain algorithms, general plugin isolation, microservices, provider-backed AI expansion, or production deployment as part of architecture adoption.
+非目標: PostgreSQLの置き換え、新しい承認エンジン、既存domain algorithmの書き換え、汎用plugin隔離、microservice化、providerを介するAI機能の拡大、アーキテクチャ採用の一環としての本番配備。
 <<<
 
 [[/SECTION]]

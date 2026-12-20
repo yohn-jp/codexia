@@ -12,13 +12,13 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: da00a08d7ee554349e68fc9b6519b959
 STATEMENT: >>>
-**種別: 規範的設計。** 本書は、入口URL、HTTP method、呼出principal、作品/対象資源、デプロイ状態を組み合わせた許可・拒否の正本である。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証設計]、[LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth]、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]を具体化する。**単一owner製品**であり、未合意の組織管理者、共同編集者、二線レビュアー等のロールを新設しない。
+**種別: 規範的設計。** 本書は、入口URL、HTTP method、呼出principal、作品/対象資源、デプロイ状態を組み合わせた許可・拒否の正本である。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証設計]、[LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]を具体化する。**単一owner製品**であり、未合意の組織管理者、共同編集者、二線レビュアー等のロールを新設しない。
 <<<
 
 [[SECTION]]
 MID: 78939079fa64a70fd1d1858b04f10c9a
 UID: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT-principal-と所有権
-TITLE: Principal と所有権
+TITLE: 認証主体と所有権
 
 [TEXT]
 MID: 85afda1dce4150c2dfb31a52bf41286a
@@ -69,7 +69,7 @@ STATEMENT: >>>
 Cloudflare Worker Static Assetsは画面を配信し、API、MCP、OAuth metadataをTunnel経由でFastifyへ通す。**URLごとのAccess policyとWAF除外は明示的に設計・検証する**。author画面のAccess制御を、公開share、setup、必要なOAuth protocolに機械的に継承しない。逆に公開例外は作者API全体へ広げない。静的画面が表示できても、APIから認可済みデータが返ることを意味しない。
 
 バックアップ API と executor はオペレーターが有効にする。
-S3 保全と独立復旧の受入には、それぞれの環境での証拠が必要となる。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract]
+S3 保全と独立復旧の受入には、それぞれの環境での証拠が必要となる。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, backup Console契約]
 <<<
 
 [[/SECTION]]
@@ -270,7 +270,7 @@ TITLE: バックアップ専用操作の分離
 [TEXT]
 MID: c0a8de3f823e7324aa14770581e26314
 STATEMENT: >>>
-`BKC-001`〜`BKC-010`の全method/path・入力/結果・proxy境界は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract] が詳細化する。owner sessionを検証したFastify APIは、専用の運用schemaへ**設定・durable request**だけを書き、実際のS3送受信・writer停止・host lock・backup.sh・復元はoperator provisioned executorへ委任する。Web APIで秘密鍵を読取/配布したり任意のshell実行を行わせない。S3 provider egress allowlistとTLS/SSRF保護はAPI入力検証だけでなくexecutorでも独立に強制する。
+`BKC-001`〜`BKC-010`の全method/path・入力/結果・proxy境界は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, backup Console契約] が詳細化する。owner sessionを検証したFastify APIは、専用の運用schemaへ**設定・durable request**だけを書き、実際のS3送受信・writer停止・host lock・backup.sh・復元はoperator provisioned executorへ委任する。Web APIで秘密鍵を読取/配布したり任意のshell実行を行わせない。S3 provider egress allowlistとTLS/SSRF保護はAPI入力検証だけでなくexecutorでも独立に強制する。
 
 **否定テスト:** ANON、OWNER-API、MCP-CLIENT（mcp:propose含む）、SETUP、SHARE-READER、EDGE-CIのすべてで`/api/console/backups/*`を拒否。owner sessionでもCSRF、Origin、古いrevision、古いprobe、credential未登録、reauth期限切れ、required保存先disable、二重run、unknown endpointは拒否し、秘密/API成功状態/遠隔削除を漏らさない。
 <<<

@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: e6c9a9b489540d9031be810624c2fc75
-TITLE: HTTP API 詳細契約・Operation台帳
+TITLE: HTTP API詳細契約と操作一覧
 UID: DOC-ARCHITECTURE-API-CONTRACT
 OPTIONS:
   ENABLE_MID: True
@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: d9fe656c43c69f2192c8b257a070310c
 STATEMENT: >>>
-**種別: 規範的API設計。** この文書は操作の意味、競合・冪等性、互換性、検証義務を定める。principalとURLごとの許可・拒否は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、OAuthとBetter Authのプロトコルは [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API AuthN/AuthZ] と [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth]、Coreの変更とreceiptの意味は [LINK: DOC-ARCHITECTURE-CORE, Core] が正本である。
+**種別: 規範的API設計。** この文書は操作の意味、競合・冪等性、互換性、検証義務を定める。principalとURLごとの許可・拒否は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可]、OAuthとBetter Authのプロトコルは [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可] と [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、Coreの変更とreceiptの意味は [LINK: DOC-ARCHITECTURE-CORE, Core] が正本である。
 
 Codexiaが所有するHTTPのmethodとpath、DTO、header、ステータス、エラー、securityの正本は [TypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/main.tsp) とする。
 公開中の [API Reference](https://yohn-jp.github.io/codexia/api/) で各操作のHTTP表現を参照できる。ローカルでは `pnpm --filter @codexia/http-contract generate` で同じリビジョンのOpenAPIを生成する。
@@ -20,7 +20,7 @@ Codexiaが所有するHTTPのmethodとpath、DTO、header、ステータス、�
 [ルート照合用のテストフィクスチャ](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/test/fixtures/admitted-routes.json) は、TypeSpecから導出した契約と実装を独立に照合するために用いる。公開範囲はTypeSpecが定義する。
 公開契約と実応答の照合は [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION-operation-authorization-and-response-closure, 生成admissionと応答契約の完全化] に従う。
 MCP の HTTP 入口は TypeSpec で定義し、JSON-RPC のペイロードは [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP プロトコル契約] に従う。
-WebSocket Upgrade の `GET /api/projects/{projectId}/local-inference`（[Issue #1795](https://github.com/yohn-jp/codexia/issues/1795)）はNodeの`upgrade`イベントで処理し、Fastifyのルートではないため、TypeSpec・OpenAPI・ルート照合の対象外とする例外である。対象はこの1経路に限り、認証・認可と拒否の応答は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization] を正本とする。フレーム仕様は`packages/contracts`の型を正本とし、Upgradeの拒否は`packages/api/test/better-auth.integration.test.ts`が実サーバーのハンドラーに対して、接続後の要求の境界は`local-inference-bridge.test.ts`とAssistantのブラウザー受入で確認する。
+WebSocket Upgrade の `GET /api/projects/{projectId}/local-inference`（[Issue #1795](https://github.com/yohn-jp/codexia/issues/1795)）はNodeの`upgrade`イベントで処理し、Fastifyのルートではないため、TypeSpec・OpenAPI・ルート照合の対象外とする例外である。対象はこの1経路に限り、認証・認可と拒否の応答は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可] を正本とする。フレーム仕様は`packages/contracts`の型を正本とし、Upgradeの拒否は`packages/api/test/better-auth.integration.test.ts`が実サーバーのハンドラーに対して、接続後の要求の境界は`local-inference-bridge.test.ts`とAssistantのブラウザー受入で確認する。
 `POST /mcp` と作品別の POST 入口を公式 SDK に委譲する。
 同じ二つの URL に対する GET と DELETE は、認可されたリクエストにも 405 を返す。 405 は公式MCP SDKが生成するJSON-RPCエラーと `Allow: POST` を返し、認証失敗・作品割当失敗の入場前拒否は別のHTTP契約として維持する。
 Persistence の UUID、版番号、必須項目、長さ・範囲制約およびポータブルアーカイブの形状を TypeSpec 正本に記述する。MCP POST の 400 応答は、認可等の ApiError と JSON-RPC parse error の両方を明示する。Persistence の JSON body を要求する操作は未対応メディア型に415を返す。 PostgreSQLに永続化するpersistenceのJSON入力ではU+0000を含む文字列・object keyを任意深度で禁止する。TypeSpecで明示した書込操作の `x-codexia-postgres-nul-free-input` 宣言を生成時に再帰JSON Schemaへ反映し、公開OpenAPIとFastify/Ajvの入力検証を同一とする。NULを黙示的に削除・置換・符号化せず、正常な改行・タブ・日本語・絵文字は保持する。非永続化の応答・認証JSONへは適用しない。opaque cursorはAPIから返された値を使用する。保存はX-Client-Idまたは本文clientIdを必須とし、ChangeSetは7種のnative operationの形状、pathとcommandのproject一致およびwrite identity一意性を要求する。アーカイブの参照整合性、自己merge禁止等の業務制約は静的スキーマとは別に実行時に検証する。
@@ -37,7 +37,7 @@ STATEMENT: >>>
 - **Web/iOS/Core API:** packages/api/src/server.ts がFastifyの共通admissionとCore API routeを所有。DesktopのCookieまたはiOSのOpaque Bearerによる認証済みownerを、APIからproject/objectまで検証する。
 - **PostgreSQL persistence API:** packages/api/src/persistence-routes.ts が /api/v1/persistence/ 以下の明示的操作を所有する。MCP bearerの直接アクセスは拒否する。
 - **Better Auth:** /api/auth/ 以下のprotocol endpointはpackages/api/src/better-auth.ts と使用する公式ライブラリの契約に従う。ログインUIやMCPは独自のOAuth serverを作らない。
-- **MCP HTTP:** /mcp とproject下のstreamable入口は modules/mcp/src/http.ts のtransport契約であり、HTTP上のJSON-RPC toolは [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, External interfaces] とMCPのtool Schemaを持つ。独立した原稿保存APIではない。
+- **MCP HTTP:** /mcp とproject下のstreamable入口は modules/mcp/src/http.ts のtransport契約であり、HTTP上のJSON-RPC toolは [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, 外部interface] とMCPのtool Schemaを持つ。独立した原稿保存APIではない。
 - **Module contribution:** packages/api/src/server.ts、modules/各実装、capability/Action descriptorに従う。module名だけでowner-wide readを許可しない。
 - **Public reader:** /api/public/projects/... はshare capabilityに限る。公開範囲とprivate persistenceを混ぜない。
 - **Edge:** deploy/cloudflare/ui-routes.json のorigin route対象と一致しなければ公開可能とみなさない。Edge経由の通過とアプリの認可を分離する。
@@ -57,12 +57,12 @@ Operation IDは安定の設計用識別子であり、URLの改名や実装完�
 
 | 構成要素 | 必須契約 |
 | --- | --- |
-| Request | method・path・path/query/header/bodyの各field、型、必須/任意、最大長・上限、既定値 |
-| Response | 2xx各statusとfield/schema、nullable、cursor、etag/receipt、content-type、streaming lifecycle |
-| Failure | 400/401/403/404/405/409/412/429/503等の**実際に適用される**status/code、漏えい禁止、retryの可否、client復旧 |
-| State | principal、project/object、version/revision、idempotency、transaction、変更の帰結と副作用 |
-| Link | REQ-ID、設計節、handler symbol、関連SQL object、DTO定義、TEST-IDと実行証拠 |
-| Lifecycle | 正式採用の判断と変更時の契約評価・release epoch。実装・適合は別に観測する |
+| 要求 | method・path・path/query/header/bodyの各field、型、必須/任意、最大長・上限、既定値 |
+| 応答 | 2xx各statusとfield/schema、nullable、cursor、etag/receipt、content-type、streaming lifecycle |
+| 失敗 | 400/401/403/404/405/409/412/429/503等の**実際に適用される**status/code、漏えい禁止、retryの可否、client復旧 |
+| 状態 | principal、project/object、version/revision、idempotency、transaction、変更の帰結と副作用 |
+| 参照 | REQ-ID、設計節、handler symbol、関連SQL object、DTO定義、TEST-IDと実行証拠 |
+| 変更・lifecycle | 正式採用の判断と変更時の契約評価・release epoch。実装・適合は別に観測する |
 
 TypeSpecの各操作には、英小文字と数字をアンダースコアで区切った明示的な `operationId` を付ける。
 IDは重複させず、表示名や説明を変えるときも維持する。
@@ -109,7 +109,7 @@ STATEMENT: >>>
 - POST `/api/auth/codexia/owner-session`。JSON bodyは空object `{}`、cookie credentialだけを受け付ける。要求には公開originと完全一致する`Origin`が必要。missing/mismatched `Origin`、`Authorization` header、cookieとbearerの併用を拒否する。
 - Better Authが署名・期限を検証したセッションのuser IDが、server設定のowner subjectと一致する場合だけHTTP 200、bodyは`{"authenticated":true}`。user/session ID、email、consent、credentialを返さない。
 - 有効sessionがない場合は401 `AUTHENTICATION_REQUIRED`。owner以外、bearer credential、cross-originは403。JSON bodyが空object以外または型が違う場合は400 `OWNER_SESSION_REQUEST_INVALID`。
-- `Cache-Control: no-store`はserver共通security headerで適用。cookieをBearerへ変換しない。Desktopの業務APIは同じ権威的SessionでOWNER-API入場を検証する。`GET /api/session` は `authenticated`、`authorScope` とサーバー確定の安定owner識別子を返す。既存の確認adapterは機密情報を返さない。実装は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route authorization] のOWNER-SESSION境界とconsoleの入口で使う。
+- `Cache-Control: no-store`はserver共通security headerで適用。cookieをBearerへ変換しない。Desktopの業務APIは同じ権威的SessionでOWNER-API入場を検証する。`GET /api/session` は `authenticated`、`authorScope` とサーバー確定の安定owner識別子を返す。既存の確認adapterは機密情報を返さない。実装は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可] のOWNER-SESSION境界とconsoleの入口で使う。
 - SOURCE: `packages/api/src/server.ts` のexplicit route admission、`packages/api/src/better-auth.ts` の`checkOwnerSession`。
 - TEST: `packages/api/src/server.test.ts` と `packages/api/src/better-auth.persistence.test.ts`。
 <<<
@@ -261,8 +261,8 @@ MID: 146803e86c92c23e5e22dc75b0662c64
 STATEMENT: >>>
 1. server.ts、persistence-routes.ts、auth providerの登録済みルート、全module contribution、public reader、/mcpを列挙し、path+methodの全行をこの台帳と照合する。
 2. 全入力/出力のDTO、エラーとheader、version・idempotency・authorizationにSchema定義または等価な型契約を与える。
-3. 仕様→handler・型・DB object・test、handler→要求の双方を [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, Traceability] に記録する。
-4. TypeSpecからOpenAPI 3.1.0を生成し、決定性、構造、互換性、実装との照合を [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP platform migration] と [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, ツール受入契約] に従って検証する。
+3. 仕様→handler・型・DB object・test、handler→要求の双方を [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡性登録簿] に記録する。
+4. TypeSpecからOpenAPI 3.1.0を生成し、決定性、構造、互換性、実装との照合を [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤の移行] と [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, ツール受入契約] に従って検証する。
 5. Better Authが提供するライブラリ操作は公式契約に委ねる。Codexiaの認証アダプターとMCPのHTTP入口はTypeSpecに含め、MCPのtool schemaはSDK側が所有する。
 <<<
 
@@ -295,7 +295,7 @@ TITLE: バックアップ管理API
 [TEXT]
 MID: 0d4b53e768e8a059f6cb3de469663955
 STATEMENT: >>>
-`/api/console/backups/*` は通常の `OWNER-API` 作品APIでもMCPのtool/actionでもない。Cloudflare Workers配信 `/console/backups` から**OWNER-SESSION専用・CSRF/Origin保護**で呼ぶ。fresh proofが必要な変更、revision・冪等性の判定、秘密情報の取扱いを含む操作の意味は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, Backup console contract] が所有する。HTTP method、status、エラー形式はTypeSpecに従う。
+`/api/console/backups/*` は通常の `OWNER-API` 作品APIでもMCPのtool/actionでもない。Cloudflare Workers配信 `/console/backups` から**OWNER-SESSION専用・CSRF/Origin保護**で呼ぶ。fresh proofが必要な変更、revision・冪等性の判定、秘密情報の取扱いを含む操作の意味は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, backup Console契約] が所有する。HTTP method、status、エラー形式はTypeSpecに従う。
 
 - [Backup ConsoleのTypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-backup-console.tsp) が定義する操作を、Fastifyのバックアップ管理プラグインが登録する。公開ワイヤはTypeSpecから一意に生成し、認証宣言・受付条件の既存認可およびAPIの実行時契約との一致を要求する。手書きの乖離注記や時点ごとの適合状態を第二正本にしない。バックアップ実行基盤の有効化手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Backup Console provisioning] を参照する。
 - 秘密を含む入力は書き込み専用とし、公開契約の例やScalarへ秘密値を含めない。

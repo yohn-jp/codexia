@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: ddddec87f348e70a6c886662f91cd901
-TITLE: Module runtime
+TITLE: モジュールランタイム
 UID: DOC-ARCHITECTURE-MODULE-RUNTIME
 OPTIONS:
   ENABLE_MID: True
@@ -12,11 +12,11 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 5c6003bd05f15f63921de2b4251a7ad6
 STATEMENT: >>>
-The runtime resolves installed module metadata before evaluating any module code. It accepts only the published module IDs in `BUILTIN_MODULE_IDS` from `@codexia/contracts`; work data can choose among installed IDs but cannot supply package names or entry points. `resolveModulePlan` validates module and contract versions, dependencies, cycles, and required capabilities without importing packages.
+ランタイムは、モジュールのコードを評価する前に、インストール済みモジュールのメタデータを解決する。`@codexia/contracts` の `BUILTIN_MODULE_IDS` に登録された公開モジュールIDだけを受け入れる。作品データから選べるのはインストール済みIDに限り、パッケージ名やentry pointは指定できない。`resolveModulePlan` はパッケージをimportせずに、モジュール版、契約版、依存関係、循環、必須capabilityを検証する。
 
-`ModuleRuntime` receives metadata and lazy `createModule(context)` loaders from the selected profile. An absent module reports `redeployment_required` when enabled. An installed module stays unimported while disabled. `activate()` imports enabled module code and exposes its action, UI, and HTTP descriptors; capability factories run only when a module explicitly acquires a required or self-provided capability. A loaded definition must register every capability in its manifest. Optional capabilities are availability-gated: resolving a profile does not enable their provider, and acquisition reports `optional_capability_unavailable` if the provider is absent or disabled. Disabling a provider while required consumers depend on it, or optional consumers hold its lease, is rejected. Module disable aborts calls, cancels jobs, releases capability leases, disposes worker services and calls `dispose()`; the in-process call drain is bounded by `moduleDrainTimeoutMs` (30 seconds by default). A timeout is returned as `module_drain_timeout` after cleanup proceeds. Module disable does not touch module-owned author data.
+選択したprofileから、`ModuleRuntime`はメタデータと遅延評価される`createModule(context)` loaderを受け取る。未導入モジュールを有効化しようとした場合は`redeployment_required`を返す。導入済みでも無効なモジュールはimportしない。`activate()`は有効なモジュールのコードをimportし、そのaction、UI、HTTP descriptorを公開する。capability factoryを実行するのは、モジュールが必須または自ら提供するcapabilityを明示的に取得したときだけである。ロードした定義はmanifestにあるすべてのcapabilityを登録しなければならない。任意capabilityはproviderの利用可否に従う。profileを解決してもproviderは有効にならず、providerが未導入または無効なら、取得時に`optional_capability_unavailable`を返す。必須consumerが依存中、または任意consumerがleaseを保持中のproviderは無効化できない。モジュールを無効化すると、呼出しを中断し、jobを取消し、capability leaseを解放し、worker serviceを破棄して`dispose()`を呼び出す。プロセス内の呼出し終了待ちは`moduleDrainTimeoutMs`（既定30秒）で上限を設ける。期限に達しても後続のcleanupは続け、その後`module_drain_timeout`を返す。無効化によってモジュール所有の作者データを変更しない。
 
-Action contexts expose the current project and immutable reader, plus `invoke()`/`listActions()` for the shared namespaced action registry and `linkedReader()` for host-registered repositories owned by the same account. Core actions are supplied by the host in `ActionHostContext.actions`; the runtime verifies snapshot identity and effect rules, limits nested dispatch depth, and never provides an author-approval or write port. HTTP contributions are validated when the module activates, but `httpContributions()` returns descriptors without handlers. The API registers those descriptors and calls `invokeHttp()` with its access context; public read handlers cannot propose changes or call more privileged actions. A handler that finishes after its request or module is cancelled cannot return a response. Streamed responses remain part of the module's active-call drain until the body closes, errors, or is cancelled.
+action contextは、現在の作品と不変readerを公開する。また、共通の名前空間付きaction registryに対する`invoke()`／`listActions()`と、同一アカウントが所有しhostに登録されたrepositoryを参照する`linkedReader()`を提供する。Core actionはhostが`ActionHostContext.actions`から渡す。ランタイムはsnapshotの同一性と副作用の規則を検証し、入れ子dispatchの深さを制限する。作者による承認経路や書込portは提供しない。HTTP contributionはモジュールの有効化時に検証するが、`httpContributions()`はhandlerを含まないdescriptorを返す。APIがdescriptorを登録し、自身のアクセスcontextを使って`invokeHttp()`を呼び出す。公開read handlerは変更を提案したり、より強い権限のactionを呼び出したりできない。要求またはモジュールが取消された後に終了したhandlerは応答を返せない。stream応答はbodyの終了、エラー、取消しのいずれかまで、モジュールの呼出し終了待ちに含める。
 
 単発ジョブは監督下の Node 子プロセスで専用 IPC を使用して実行し、結果を返した後に終了する。Capability provider は自身が宣言した Worker entry に対して再利用可能な `WorkerService` を生成できる。最初の Lease でプロセスを起動し、各 Consumer の有界な要求を処理し、最後の Lease が解放されたときに終了する。`WorkerService.request(request, signal)` は呼出元 Consumer の AbortSignal を必須とする。
 
@@ -26,18 +26,18 @@ Action contexts expose the current project and immutable reader, plus `invoke()`
 
 Worker は JSON で有界な要求（入力・出力それぞれ最大 8 MiB）と、許可された `PATH`、一時ディレクトリ、ロケール、タイムゾーン、ネイティブライブラリ変数だけを含む最小環境を受け取る。Git や provider の資格情報、`HOME`、`NODE_OPTIONS` は継承しない。ログは stderr に出力する。Supervisor は要求の期限（既定 15 分）、module/model/Snapshot の同一性、出力サイズを検証し、キャンセル・解放・起動失敗時に子プロセスの終了または close を待つ。既定の受付上限は CPU 数に基づく単発ジョブの並行数（最大 8）と待機 8 件、永続サービス最大 8、サービスごとに実行中 1 件と待機 4 件とする。ホストは `WorkerSupervisorOptions` で有限の上限と `workerExecPath` を設定できる。飽和時は `worker_overloaded`、起動失敗時は `worker_start_failed` を返し、占有枠を解放する。世代交代でもこれらの予算と期限を維持する。
 
-The `ModuleContext` capability pool pins one provider version per capability ID and shares one value across consumers. Capability providers should keep configuration-sensitive model routing in their bounded worker request metadata; the worker must distinguish incompatible model configurations rather than silently reusing one allocation. The profile generator reads pure `codexiaModule` package metadata, follows the selected modules' required dependency closure, and emits lazy server and browser loaders only for that closure. `--verify-deploy` checks the actual deployed package tree and its built imports. Core profile generation therefore produces empty optional-module loader maps and does not import or statically reference module packages.
+`ModuleContext`のcapability poolはcapability IDごとにproviderの版を一つ固定し、consumer間で一つの値を共有する。設定に依存するモデルの振分け情報は、上限のあるworker要求メタデータで扱う。workerは互換性のないモデル設定を区別し、同じ資源割当を暗黙に使い回さない。profile生成器は純粋な`codexiaModule` package metadataを読み、選択されたモジュールの必須依存関係をたどって、その範囲だけに遅延server／browser loaderを出力する。`--verify-deploy`は実際に配備されるpackage treeとbuild済みimportを検証する。そのためCore profileでは任意モジュール用loader mapを空にし、モジュールpackageをimportも静的参照もしない。
 <<<
 
 [[SECTION]]
 MID: 2b8b8dff63810ca941d6f0834fc14fa8
 UID: DOC-ARCHITECTURE-MODULE-RUNTIME-worker-entry
-TITLE: Worker entry
+TITLE: Workerエントリの登録
 
 [TEXT]
 MID: 4084aca0ad608fded7e02c92a3d2aee0
 STATEMENT: >>>
-Compiled worker entry points may use `installWorkerHandler`:
+コンパイル済みworker entry pointでは、`installWorkerHandler`を使用できる。
 
 ```ts
 installWorkerHandler(async (request, signal) => {
@@ -45,7 +45,7 @@ installWorkerHandler(async (request, signal) => {
 });
 ```
 
-The helper accepts one `job` IPC message, passes an `AbortSignal` to the handler, and returns one machine-readable result or error over IPC. A cancellation message aborts the handler; the supervisor then terminates the process if it does not drain within the configured grace period.
+このhelperは`job` IPC messageを一つ受け取り、handlerへ`AbortSignal`を渡す。結果またはエラーは機械可読形式で一つだけIPCを通じて返す。取消messageを受け取るとhandlerを中断する。設定された猶予時間内に処理が終了しない場合、supervisorはプロセスを終了する。
 <<<
 
 [[/SECTION]]

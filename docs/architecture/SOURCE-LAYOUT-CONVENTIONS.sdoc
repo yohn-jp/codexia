@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 0bc3ed67526553bfb7e196a5e6276622
-TITLE: Source layout and file naming — normative contract
+TITLE: ソースの配置とファイル命名の規約
 UID: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS
 OPTIONS:
   ENABLE_MID: True
@@ -12,27 +12,27 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: d8bd2368117862403b60da28b6e03268
 STATEMENT: >>>
-**Status: accepted target architecture; W1 and W2 are adopted on main, and W3–W5 paths are implemented in the Issue #690 migration PR.**
-**Owner:** source layout, naming and script responsibility boundaries. **Audience:** contributors, implementation agents and reviewers.  
-**Authority:** [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, Documentation authority] and [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries]. Runtime and CI contracts remain owned by [LINK: DOC-VERIFICATION-CI-CD, CI/CD], [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, Dependency policy] and their respective domain designs. This document defines **where code belongs**, not a second implementation, task inventory or deployment interface.
+**種別:** 自前ソースの配置・命名に関する規範。**所有領域:** sourceの配置、命名、script責務の境界。**対象読者:** 貢献者、実装エージェント、レビュアー。
+
+優先順位は[LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 文書の正本と優先順位]と[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, 内部責務境界]に従う。runtimeとCIの契約は、それぞれ[LINK: DOC-VERIFICATION-CI-CD, CI/CD設計]、[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 依存関係の採用規約]および領域ごとの正本が所有する。本書は**コードを配置する場所と命名の規則**を定める。実装内容、作業一覧、配備interfaceを別途定義しない。
 <<<
 
 [[SECTION]]
 MID: 41cf28b1c2d95352c5c0a23151bb63b7
 UID: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS-1-scope-and-design-rules
-TITLE: 1. Scope and design rules
+TITLE: 1. 適用範囲と配置原則
 
 [TEXT]
 MID: f86856213914f1e2e097f39aa2033e10
 STATEMENT: >>>
-- Apply to **new or relocated first-party source** in `scripts/`, `packages/`, `modules/`, `app/` and first-party tools. The approved first migration is **`scripts/` only**, governed by [Issue #690](https://github.com/yohn-jp/codexia/issues/690).
-- A directory denotes a **responsibility owner**, not file type, language, length, activity verb or presumed execution frequency. Place each implementation at one owner. Keep imports pointing to that owner; do not duplicate logic to satisfy old paths.
-- Name a file by its **local role** within its owner. Do not repeat the directory's domain prefix (e.g., `ci/impact/plan.mjs`, not `ci/impact/ci-impact.mjs`). Names must be intelligible in an editor/search result without relying on `index`.
-- Prefer `scripts/<domain>/<responsibility>/<file>` (three levels below the repository root); a domain-level entry such as `scripts/build/root.mjs` is permitted. Add a deeper level only for separately owned resources such as `ci/dashboard/site/`.
-- Co-locate a test with the production module it verifies where one exists; a cross-domain contract/acceptance test belongs to the owner of the **tested invariant**, not arbitrarily to its fixture. Test-only files are valid.
-- Avoid one-file directories, speculative abstractions, umbrella `utils/` and repeated `common/` packages. `scripts/shared/` is allowed only for established helpers used across distinct domain owners; owners remain explicit.
-- No permanent aliases, forwarding scripts, symlinks, wrappers, parallel source trees or old-path compatibility layers to accomplish a move. Migrate callers and test assertions in the same implementation PR.
-- Preserve stable external names whose spelling is a tool/protocol contract (e.g., `package.json`, `Dockerfile`, `Package.swift`, `.github/workflows/*.yml`). Do not bulk-rename `app/`, `packages/` or `modules/` as part of the scripts migration.
+- `scripts/`、`packages/`、`modules/`、`app/`および自前のtoolに新規作成・移動する、自前のsourceへ適用する。特定の移行順序や作業計画は本書で定めない。
+- directoryはfile type、言語、長さ、動作名、推定実行頻度ではなく、**責務の所有者**を表す。実装ごとに所有者を一つ定め、importはその所有元を参照する。旧pathに合わせるため処理を複製しない。
+- file名は所有領域内の**局所的な役割**を表す。directory名のdomain prefixを繰り返さない（例: `ci/impact/ci-impact.mjs`ではなく`ci/impact/plan.mjs`）。`index`に頼らず、editorや検索結果で内容が分かる名前にする。
+- `scripts/<domain>/<responsibility>/<file>`のように、repository rootから3階層までの配置を基本とする。`scripts/build/root.mjs`のようなdomain直下のentryも認める。より深い階層は`ci/dashboard/site/`のように独立した所有単位がある場合に限る。
+- 対応するproduction moduleがあるtestは、原則としてそのmoduleと同じ所有領域に置く。複数domainにまたがる契約・受入testはfixtureの置き場所ではなく、**検証対象の不変条件**を所有する領域に置く。testだけのfileも認める。
+- file一つだけのdirectory、根拠のない抽象化、包括的な`utils/`、重複する`common/` packageを増やさない。`scripts/shared/`は、異なる責務間で利用実績のあるhelperに限って使い、各所有者を明確にする。
+- path移動のためだけに永続alias、中継script、symlink、wrapper、並行source tree、旧path互換層を設けない。呼出元とtest assertionは同じ実装PRで移行する。
+- file名がtool／protocol契約の一部であるもの（例: `package.json`、`Dockerfile`、`Package.swift`、`.github/workflows/*.yml`）は維持する。`app/`、`packages/`、`modules/`の名前を一括変更しない。
 <<<
 
 [[/SECTION]]
@@ -40,23 +40,23 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 441f34b2abf4e5a9439665ef93c93a26
 UID: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS-2-naming-contract
-TITLE: 2. Naming contract
+TITLE: 2. 命名規約
 
 [TEXT]
 MID: 1af5d0ed50efafb39d0ae3e99e90c5c6
 STATEMENT: >>>
-| Kind | Naming rule | Example | Exception |
+| 種別 | 命名規則 | 例 | 例外 |
 | --- | --- | --- | --- |
-| Directory | lowercase kebab-case | `release-management/`, `ci/` | framework/OS mandated names |
-| JS/TS source module and CLI entry | lowercase kebab-case | `input-proof.mjs`, `revision-store.ts` | fixed tooling entry or generated file |
-| JS/TS test | exact tested stem + `.test.<ext>` | `input-proof.test.mjs` | externally prescribed E2E `.spec.ts` naming |
-| React/SwiftUI view component and its direct source | PascalCase | `DocumentEditor.tsx`, `DocumentEditor.swift` | keep existing framework conventions |
-| React UI style via vanilla-extract | kebab-case + `.css.ts` | `document-editor.css.ts` | external styles belonging to editor/library |
-| Shell, Python, CSS, HTML | lowercase kebab-case | `oci.sh`, `candidates.py`, `dashboard.css` | supplied vendor or tool-defined files |
-| JSON/configuration/lockfiles | required ecosystem name first | `package.json`, `tsconfig.json` | no custom filename casing policy over tool contracts |
-| Identifiers *inside code* | language convention, independent of filename | `camelCase`, `PascalCase` | standard language conventions |
+| ディレクトリ | lowercase kebab-case | `release-management/`, `ci/` | framework／OSが定める名前 |
+| JS/TSソースモジュール、CLIエントリ | lowercase kebab-case | `input-proof.mjs`, `revision-store.ts` | toolが固定するentryや生成ファイル |
+| JS/TSテスト | テスト対象のstemと`.test.<ext>`を一致させる | `input-proof.test.mjs` | E2E toolが定める`.spec.ts`形式 |
+| React／SwiftUIの画面部品と対応するソース | PascalCase | `DocumentEditor.tsx`, `DocumentEditor.swift` | 既存frameworkの規約を維持する |
+| vanilla-extractを使うReact UIスタイル | kebab-caseと`.css.ts` | `document-editor.css.ts` | editor／libraryに属する外部style |
+| Shell、Python、CSS、HTML | lowercase kebab-case | `oci.sh`, `candidates.py`, `dashboard.css` | 同梱vendorまたはtoolが定めるファイル |
+| JSON、設定、lockfile | ecosystemが要求する名前を先頭に置く | `package.json`, `tsconfig.json` | tool契約を独自の大文字・小文字規則で上書きしない |
+| コード内の識別子 | ファイル名とは独立した言語規約 | `camelCase`, `PascalCase` | 各言語の標準的な規約 |
 
-Use lowercase ASCII for new first-party paths unless a language/tool contract expressly requires otherwise. Avoid whitespace, mixed-case alternate spelling and `index.mjs` as a default generic entrypoint. Keeping kebab-case for scripts does **not** imply changing TypeScript identifiers, SwiftUI class names or existing runtime routes.
+言語やtoolの契約で別の形式が必須とされない限り、新しい自前pathには小文字ASCIIを使う。空白、大文字小文字が混在する別表記、汎用entrypointとしての既定`index.mjs`は避ける。scriptでkebab-caseを使うことは、TypeScript identifier、SwiftUI class名、既存runtime routeの変更を意味しない。
 <<<
 
 [[/SECTION]]
@@ -64,77 +64,23 @@ Use lowercase ASCII for new first-party paths unless a language/tool contract ex
 [[SECTION]]
 MID: ec772bbf5ab658e2dd0884ae166b9b30
 UID: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS-3-adopted-scripts-ownership-tree
-TITLE: 3. Adopted scripts/ ownership tree
+TITLE: 3. 配置先を選ぶ原則
 
 [TEXT]
 MID: 808bf688ddd43a5187f1ff6a0499b4f9
 STATEMENT: >>>
-```text
-scripts/
-├── github/               # Octokit setup and evidence pagination validation for automation scripts
-├── ci/
-│   ├── impact/            # canonical task inventory, diff analysis and affected plan
-│   ├── execution/         # workspace preparation, bounded group execution, test-type checks
-│   ├── evidence/          # task inputs, receipts, artifacts, optional selected-task proof
-│   ├── certification/     # exact-source certification and merge-proof admission
-│   ├── browser/           # browser shards, fixtures, pinned runtime checks
-│   └── dashboard/         # CI Observatory generation, assets and timing
-├── build/
-│   ├── frontend/          # frontend build and UI development preview/scan
-│   ├── backend/           # reserved for a real separately owned backend build module
-│   └── packaging/         # core/full profile packaging and build preparation
-├── release/
-│   ├── frontend/          # frontend release/promotion contracts
-│   ├── backend/           # backend registry, release identity and promotion
-│   └── components/        # shared release policy, version and source gate
-├── deployment/
-│   ├── admission/         # preflight, guarded admission and certificates
-│   ├── lifecycle/         # push/host lifecycle and authenticated updates
-│   ├── handoff/           # backend and promotion handoff verification
-│   └── recovery/          # interrupted deployment and backup recovery checks
-├── verification/
-│   ├── run.mjs             # top-level local verification runner
-│   ├── runtime/           # OCI/runtime verification and fixtures
-│   ├── dependencies/      # dependency closure and runtime dependency audit
-│   ├── artifacts/         # artifact, Pages validation
-│   └── infrastructure/    # deployment config and public identity probes
-├── shared/                # only proven cross-owner helpers
-├── architecture/          # retained diagram/source contract verifier
-├── code-scanning-pages/   # retained static security report publisher
-├── postgres-contract/     # retained database contract runner
-├── strictdoc/             # retained requirements trace toolchain
-├── audit/                 # retain existing audit subdomain
-├── performance/           # retain existing performance subdomain
-├── branding/              # retain existing branding subdomain
-├── ios/                   # retain existing native tooling
-├── architecture-diagrams/ # retain existing diagram publisher
-└── pages-ui/              # retain existing Pages navigation tooling
-```
-
-Directory names in this tree define **ownership namespaces**, not an obligation to create empty folders. In particular, `build/backend/` is a reserved responsibility; do not create it or move unrelated OCI checks there solely to match the drawing.
+個々のsourceの配置先は、その実装が担う責務と、領域の設計正本が定める所有境界に基づいて決める。既存directoryの一覧と配備・CIの構成は、実際のsource、workflow、各領域の正本が所有する。本書にdirectory treeや作業進捗を複製しない。未使用のdirectoryを図に合わせて作成したり、既存構成を図に合わせて移動したりしない。
 <<<
 
 [[SECTION]]
 MID: 86e4e088e215cad663eb5465af9b1d26
 UID: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS-boundary-decisions
-TITLE: Boundary decisions
+TITLE: 責務境界の参照先
 
 [TEXT]
 MID: 85396000f1d593d0f6c0efd847657cc4
 STATEMENT: >>>
-| Responsibility | Sole owner | Not owned here |
-| --- | --- | --- |
-| Verification inventory and impact selection | `ci/impact/` | individual test logic or CI job outcome |
-| Runner selection and execution | `ci/execution/` and `ci/browser/` | release admission |
-| Input closure / reusable proof | `ci/evidence/` | deciding which tests are affected |
-| Exact-source pass/fail certification | `ci/certification/` | changing the impact plan because a proof is missing |
-| Build/profile packaging | `build/` | publishing/promoting releases |
-| Artifact verification | `verification/artifacts/` | a second artifact/release canonical owner |
-| Release eligibility, promotion | `release/` | deployment permissions and transactional update |
-| Deployment actions/rollback | `deployment/` | CI task inventory |
-| Audit, performance and individual Pages tools | their established directories | generic CI execution |
-
-The normative [LINK: DOC-VERIFICATION-CI-CD, CI/CD contract] is unchanged: `NOT_SELECTED` is distinct from `PASSED` and `REUSED`. Renaming files must never silently broaden/narrow impact selection or bypass existing exact-source evidence and security gates.
+実行検証、影響範囲の選択、証拠、認定、build、artifact確認、release、配備の責務と依存関係は、規範である[LINK: DOC-VERIFICATION-CI-CD, CI/CD契約]が所有する。audit、性能、Pagesなどの個別toolは、それぞれの領域の正本に従う。本書はこれらの責務やpathを再定義しない。`NOT_SELECTED`は`PASSED`や`REUSED`とは異なる。file名の変更で影響範囲の選択を暗黙に広げたり狭めたり、既存のexact-source証拠やsecurity gateを迂回したりしてはならない。
 <<<
 
 [[/SECTION]]
@@ -144,14 +90,14 @@ The normative [LINK: DOC-VERIFICATION-CI-CD, CI/CD contract] is unchanged: `NOT_
 [[SECTION]]
 MID: 2352458024fec0e8a47ba80dd7457cba
 UID: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS-4-migration-acceptance
-TITLE: 4. Migration acceptance
+TITLE: 4. file移動の受入
 
 [TEXT]
 MID: 92c05135f8e5e5a4abb98b1e330d038e
 STATEMENT: >>>
-[Issue #690](https://github.com/yohn-jp/codexia/issues/690) owns the complete source-to-target mapping, migration waves, prerequisites and verification. Every migrated PR must update imports, child-process commands, workspaces, package scripts, Docker/OCI contexts, workflows, test fixtures, documentation links and literal source-input closures affected by the move **atomically**. Keep executable path/permissions of `.sh` tools, relative `import.meta.url` resources and ESM resolution valid. A clean build is not a substitute for tested CI/release/host behavior.
+pathを移動する変更では、影響を受けるimport、子processのcommand、workspace、package script、Docker／OCI context、workflow、test fixture、文書link、source入力の閉包を、同じ変更内で**原子的に**更新する。`.sh` toolの実行pathとpermission、相対`import.meta.url`で参照するresource、ESM解決を維持する。buildが成功しただけでは、CI／release／host上の動作を検証したことにならない。
 
-If a target collision or ownership contradiction is discovered, first amend this normative file and the path map; never introduce a temporary duplicate authority. Documentation acceptance does not assert any file was already moved.
+移動先の衝突や所有責務の矛盾が判明した場合は、変更前に所有する正本を改訂して判断を確定する。一時的な重複正本を作らない。本書の受入条件は、特定のfileが移動済みであることを示す進捗記録ではない。
 <<<
 
 [[/SECTION]]

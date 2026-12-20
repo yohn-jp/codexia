@@ -1,5 +1,5 @@
 flowchart TD
-    ENTRY["Workspaceのmodule panel"] --> AVAILABLE{"選択profileで利用可能?"}
+    ENTRY["Workspaceのモジュールpanel"] --> AVAILABLE{"選択profileで利用可能?"}
     AVAILABLE -->|無効/未導入| CORE["Core執筆は継続"]
     AVAILABLE -->|利用可能| ACTION["宣言されたread/compute/proposeを選択"]
     ACTION --> GUARD{"権限・project/snapshot/effectは一致?"}

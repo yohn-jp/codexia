@@ -1,5 +1,5 @@
 flowchart TD
-    ENTRY["/console/security / Sessions"] --> LOAD["owner session一覧"]
+    ENTRY["/console/security / セッション"] --> LOAD["ownerのsession一覧"]
     LOAD --> LIST["現在の端末と他端末を区別"]
     LIST -->|他セッション選択| CONFIRM["対象端末を確認"]
     LIST -->|全他端末終了| CONFIRMALL["現在の端末を残す"]

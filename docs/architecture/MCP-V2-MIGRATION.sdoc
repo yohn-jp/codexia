@@ -12,17 +12,17 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: a6c6bc15e00edbb9f279fc7dacff807c
 STATEMENT: >>>
-**種別: 採用済みSDK移行契約。** MCP OAuthの `resource`/audience、client identity、`mcp:read/compute/propose`、assigned project、author-only承認は [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、[LINK: DOC-ARCHITECTURE-CORE, Core] が正本。MCPをHTTP API/独自driverで再実装せず、[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain] の公式MCP TypeScript SDK v2を使用する。
+**種別: 採用済みSDK移行契約。** MCP OAuthの `resource`/audience、client identity、`mcp:read/compute/propose`、assigned project、author-only承認は [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可]、[LINK: DOC-ARCHITECTURE-CORE, Core] が正本。MCPをHTTP API/独自driverで再実装せず、[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様toolchain] の公式MCP TypeScript SDK v2を使用する。
 
 HTTP は `modules/mcp/src/http.ts` の `createMcpHandler`、stdio は `modules/mcp/src/stdio.ts` の `serveStdio` で受ける。
-両 transport は `modules/mcp/src/tools.ts` の `createCodexiaMcpServer` から同じツールを登録する。
+両transportは `modules/mcp/src/tools.ts` の `createCodexiaMcpServer` から同じツールを登録する。
 `packages/api/src/oauth-mcp.ts` は OAuth の owner と MCP の権限を分ける。
 <<<
 
 [[SECTION]]
 MID: 76b26b3b279f8864e1785e723f645587
 UID: DOC-ARCHITECTURE-MCP-V2-MIGRATION-v2-sdkの採用とプロトコル世代を分ける
-TITLE: v2 SDKの採用とプロトコル世代を分ける
+TITLE: SDK v2とprotocol世代の区別
 
 [TEXT]
 MID: 47ec34ca06b2e9fd13dae56044fc11a3
@@ -31,7 +31,7 @@ STATEMENT: >>>
   Fastify の既存 module HTTP adapter が渡す Web Request を公式 `fetch` ハンドラーへ接続する。
   stdio は `@modelcontextprotocol/server/stdio` を使う。
 - **ツール:** `McpServer` の登録方式を公式migration guideに沿って変更する。input/output Schema、tool metadata、戻り値とerrorのvalidationをZod v4へ統一する。既存のtool nameやeffect権限を無断変更しない。
-- **2026-07-28 wire protocol:** SDK v2のインストールだけでは自動で新世代にならない。2026のHTTPは原則statelessで、旧 `initialize`、`Mcp-Session-Id`、GET stream/DELETE sessionへの依存を取り除く。公式 `createMcpHandler(factory)` が2026 per-request HTTP entrypoint、stdioは `serveStdio(factory)` が新旧世代の接続を選ぶ。
+- **2026-07-28 wire protocol:** SDK v2のインストールだけでは自動で新世代にならない。2026のHTTPは原則statelessで、旧 `initialize`、`Mcp-Session-Id`、GET stream/DELETE sessionへの依存を取り除く。公式 `createMcpHandler(factory)` を2026世代のHTTP request入口とし、stdioでは `serveStdio(factory)` が新旧protocol世代の接続を選ぶ。
 - **異なる世代への扱い**。現行クライアントの移行期間と拒否条件は次節に定める。
 - **Zod:** v2公式exampleは `zod/v4` に従う。v1互換の `zod/v3` が残るのは移行対象。v2側にschemaを導入しただけではcore toolの出力整合は証明されない。
 
@@ -48,9 +48,8 @@ TITLE: プロトコルの互換期間
 [TEXT]
 MID: 531891039d38c5cccbb15911e19e62c8
 STATEMENT: >>>
-Codex CLI 0.172.0 は HTTP 接続時に `2025-06-18` の `initialize` を送る。
 既存クライアントの移行期間として、2027-01-28 00:00 UTC より前は、公式 SDK v2 の旧世代 stateless fallback を利用できる。
-互換モードで交渉できる版は SDK 2.4.0 の `SUPPORTED_PROTOCOL_VERSIONS` に従い、`2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`、`2024-10-07` を含む。
+互換モードで交渉するprotocol版は、依存lockfileで解決したSDKが公開する `SUPPORTED_PROTOCOL_VERSIONS` に従う。対応版の一覧を本書へ複製しない。
 stdio の新規プロセスも同じ期限まで SDK が提供する旧世代の接続を受け付ける。
 期限以降は HTTP の各リクエストと新規 stdio プロセスに `legacy: "reject"` を適用する。
 互換期間中も、接続元の認可と対象作品の選択は各リクエストでやり直す。
@@ -102,21 +101,21 @@ Proposalの送信ではoperation生成時のprojectとversionを維持する。�
 [[SECTION]]
 MID: 0e6bda475aff861549d73bbe2823073e
 UID: DOC-ARCHITECTURE-MCP-V2-MIGRATION-http-transportoauthsessionの変更
-TITLE: HTTP transport、OAuth、sessionの変更
+TITLE: HTTP transport・OAuth・sessionの変更
 
 [TEXT]
 MID: 9b35102637634ab836fdaad47d817b5b
 STATEMENT: >>>
-| 項目 | v2 SDKと2026 wireの契約 | 受入観点 |
+| 項目 | SDK v2と2026 protocolの契約 | 受入観点 |
 | --- | --- | --- |
-| handshake | 2026-era per-request envelopeと必要なcapability discovery | supported protocol版本のnegotiation |
+| 接続開始 | 2026-era per-request envelopeと必要なcapability discovery | supported protocol版本のnegotiation |
 | session | 2026-eraではper-request state。author projectの状態はserver trusted contextで再解決 | request間のidentity混同とメモリリークを拒否 |
 | HTTP method | SDK公式2026 HTTP handling。旧session処理を削除 | POST/Content-Type/headers/abortと不正method拒否 |
 | stream | 2026 per-request SSEとcloseによるcancellation、必要なsubscription protocol | 中断やerrorが別clientへ漏れない |
-| identity | token/client/assigned projectを**毎request**検証 | cross-client replay、stale assignment、scope step-up |
-| protocol headers | `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` とリクエストごとの `_meta` | ヘッダーと本文の不一致、CORS、401/403 |
+| 認証主体 | token/client/assigned projectを**毎request**検証 | cross-client replay、stale assignment、scope step-up |
+| protocol header | `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name` とリクエストごとの `_meta` | ヘッダーと本文の不一致、CORS、401/403 |
 | stdio | serveStdio factory、stdioから同じtool/action群 | STDOUTはJSON-RPCのみ、終了/abort、caps |
-| approval | **同じ**Core actionと権限。MCP approve/applyは引き続き禁止 | scopeだけでauthorに昇格不可 |
+| 承認 | **同じ**Core actionと権限。MCP approve/applyは引き続き禁止 | scopeだけでauthorに昇格不可 |
 
 2026-eraではserver-side identityがper-requestとなる。過去のv1サーバーで使った内部lifecycle mapを新しいprotocolへそのまま引き継ぐことはしない。既存のresource/response/partial streamの保持が必要なら、approved state modelとして再設計し、理由とcleanup条件を明記する。
 <<<
@@ -126,16 +125,16 @@ STATEMENT: >>>
 [[SECTION]]
 MID: f240b6594bbbf7c311cafdcd2aee28fe
 UID: DOC-ARCHITECTURE-MCP-V2-MIGRATION-oauthacl公開経路
-TITLE: OAuth/ACL/公開経路
+TITLE: OAuth・ACL・公開経路
 
 [TEXT]
 MID: 318d610ac01e9627971889b8274155a4
 STATEMENT: >>>
-1. OAuth protected-resource metadataのexact resource、issuer、Opaque ATとRFC 7662の非cache検証は現行 [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth] の規範を維持する。Cloudflare Accessの通過、Better Auth session、owner bearer、MCP bearerは代替可能な同一権限ではない。
+1. OAuth protected-resource metadataのexact resource、issuer、Opaque ATとRFC 7662の非cache検証は現行 [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約] の規範を維持する。Cloudflare Accessの通過、Better Auth session、owner bearer、MCP bearerは代替可能な同一権限ではない。
 2. `CODEXIA_OAUTH_MCP_CLIENT_IDS` とserver側assigned projectsの保護を維持。管理画面でclientを表示したこと自体では認可許可にしない。
-3. `mcp:read` / `mcp:compute` / `mcp:propose` は効果上限。実ツールのeffect、project、object/revision権限の**両方**をAPI admission/adapterで検証する。
+3. `mcp:read` / `mcp:compute` / `mcp:propose` は効果上限。実ツールのeffect、project、object/revision権限の**両方**をAPI受付/adapterで検証する。
 4. 2026-07-28に要求されたissuer識別やtoken/credential分離、scope step-upはSDKのoptionが存在するだけで成立しない。Better Auth OAuth Providerと認可層のconfig/protocolが実際に満たすことを確認する。**公式 `createMcpHandler` はHost/Origin検査を実施しないため、Fastify outer ingressで許可Host・OriginとDNS rebinding保護を実装し、ヘッダー不一致・Host偽装を負のテストで拒否する。**
-5. public metadataと/api/authのpathは [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, External interfaces]・[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP platform migration]と一致させる。Better Auth公式endpointの変化をMCPからのアクセス拡大に使わない。
+5. public metadataと/api/authのpathは [LINK: DOC-ARCHITECTURE-EXTERNAL-INTERFACES, 外部interface]・[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤の移行]と一致させる。Better Auth公式endpointの変化をMCPからのアクセス拡大に使わない。
 6. strict `/mcp` と、割当作品を示す `?projectId` の正規化・URL逸脱を検証する。Cloudflare Edge、Fastify、SDKでpath解釈が異なってはならない。
 <<<
 
@@ -144,13 +143,13 @@ STATEMENT: >>>
 [[SECTION]]
 MID: e28879337ea7ecfe32b45bcdd94ea85e
 UID: DOC-ARCHITECTURE-MCP-V2-MIGRATION-tool-schemaと追跡
-TITLE: Tool Schemaと追跡
+TITLE: tool schemaと要求追跡
 
 [TEXT]
 MID: 803231c5fd291b3696104af8140bd873
 STATEMENT: >>>
 - `modules/mcp/src/tools/{project,project-state,knowledge,story,search,entities,context,change-sets,diagnostics}.ts` と `tools.ts` で実際に登録するtoolをインベントリ化。tool名、説明、input/output Schema、read/compute/propose、project/snapshot requirement、size/time limit、エラーcode、対応するAction IDを記録する。
-- Tool Schemaの正本はSDKに渡す実行Schemaに置き、Markdownからの入力/出力を二重に手書き維持しない。設計上の意味、作用と禁止はMCP-OAUTH/CORE/MODULESが所有する。
+- tool schemaの正本はSDKに渡す実行Schemaに置き、Markdownからの入力/出力を二重に手書き維持しない。設計上の意味、作用と禁止はMCP-OAUTH/CORE/MODULESが所有する。
 - StrictDocでは `REQ-MCP-*`、`EXT-MCP-*`、tool/Action、source fileと意味的識別子、TEST-ID、CI証拠を接続する。行位置はsourceから生成する。単にtools/listに載るだけではproposal/author-only invariantを満たしたことにならない。
 - `legacy.ts` 等の名前だけで廃止と判断しない。要求・runtime使用の逆照合で不要と確定したcompatibilityのみ削除する。旧仕様の保持を無期限に認めることもしない。
 <<<
@@ -165,16 +164,16 @@ TITLE: 検証計画
 [TEXT]
 MID: b1fc71e3eac334a649fbe446f5aeb388
 STATEMENT: >>>
-| ID | 層 | 試験と合否 |
+| ID | 検証層 | 試験と合否 |
 | --- | --- | --- |
-| MCPV-001 | Compile/schema | v2 SDK+Zod v4で全toolの登録・入出力schemaが型・実行時に有効 |
-| MCPV-002 | Protocol conformance | `npx @modelcontextprotocol/conformance server --url <isolated-url>/mcp --requirements 2026-07-28` を隔離認可環境で実行。全required scenarioを実行しnative結果を保存。採用済みtools-only製品プロファイルの適用対象にfailureなし。汎用参照サーバーのfull-suite結果とスコア対象外failureは別記 |
+| MCPV-001 | compileとschema | v2 SDK+Zod v4で全toolの登録・入出力schemaが型・実行時に有効 |
+| MCPV-002 | protocol適合性 | `npx @modelcontextprotocol/conformance server --url <isolated-url>/mcp --requirements 2026-07-28` を隔離認可環境で実行。全required scenarioを実行しnative結果を保存。採用済みtools-only製品プロファイルの適用対象にfailureなし。汎用参照サーバーのfull-suite結果とスコア対象外failureは別記 |
 | MCPV-003 | Inspector | Inspector CLI/Webでツール名/Schema、各transport、相互運用・再接続・新世代へのnegotiationを確認 |
-| MCPV-004 | Cross-principal | owner、MCP、失効client、別project、scope不足/過剰の認可拒否。MCPによるapprove/apply不可 |
-| MCPV-005 | State integrity | snapshot競合、提案後の作者承認、replay/duplicate、transaction receipt、実PostgreSQL再起動 |
-| MCPV-006 | Transport/lifecycle | HTTP/stdio、stream abort、timeout、invalid header、oversized input、shutdown/drain、別request/別clientの漏えい |
-| MCPV-007 | Protocol-era boundary | 2026-only と期限付きの 2025 fallback を試す。旧 sessionful 操作は移行期間中も 405 となり、期限以降は 2025 系の呼び出しも拒否する |
-| MCPV-008 | Client interop | 採用する外部AIクライアントでOAuth PKCE、token refresh、対象選択、Tool/Resultの実通信 |
+| MCPV-004 | 複数主体間の認可 | owner、MCP、失効client、別project、scope不足/過剰の認可拒否。MCPによるapprove/apply不可 |
+| MCPV-005 | 状態の整合性 | snapshot競合、提案後の作者承認、replay/duplicate、transaction receipt、実PostgreSQL再起動 |
+| MCPV-006 | transportとlifecycle | HTTP/stdio、stream abort、timeout、invalid header、oversized input、shutdown/drain、別request/別clientの漏えい |
+| MCPV-007 | protocol世代の境界 | 2026-only と期限付きの 2025 fallback を試す。旧 sessionful 操作は移行期間中も 405 となり、期限以降は 2025 系の呼び出しも拒否する |
+| MCPV-008 | client相互運用 | 採用する外部AIクライアントでOAuth PKCE、token refresh、対象選択、tool/resultの実通信 |
 
 初回本番受入では MCPV-007 と MCPV-008 を組み合わせ、採用する外部AIクライアントの実際の製品名・版・transport・交渉されたプロトコル世代と、`2026-07-28` の認証付き実tool呼出しを証拠として残す。期限境界の直前・直後について、HTTPの各リクエストと新規stdioプロセスで旧世代の許否、新世代の継続利用、拒否理由を確認する。旧世代しか利用できないクライアントは期限後の対応済みとは扱わず、利用者に非対応と移行方法を明示する。必須クライアントが新世代で動作しない場合は受入未達として扱う。期限を暗黙に延長しない。前倒し廃止は採用対象の相互運用を証明してから明示的に設計変更し、期限後は不要になった互換分岐と試験fixtureを整理する。
 

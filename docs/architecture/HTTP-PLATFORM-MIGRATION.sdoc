@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: e73611f602688202b641c2d8e954255b
 STATEMENT: >>>
-**種別: 採用済み設計。** HTTPワイヤ契約は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract]、principal・method・resource・effect認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、OAuthは [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API AuthN/AuthZ] が所有する。[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain] に基づき、**TypeSpec → OpenAPI 3.1 → Fastify JSON Schema/Ajvと生成クライアント**へ一方向に接続する。Honoへのランタイム移行は採用しない。
+**種別: 採用済み設計。** HTTPワイヤ契約は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約]、principal・method・resource・effect認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可]、OAuthは [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可] が所有する。[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Toolchain] に基づき、**TypeSpec → OpenAPI 3.1 → Fastify JSON Schema/Ajvと生成クライアント**へ一方向に接続する。Honoへのランタイム移行は採用しない。
 
 TypeSpecからの生成、スキーマ変換と検査は `packages/http-contract` が所有する。
 本番 API と setup 専用 API は TypeSpec から生成した Fastify スキーマを使用する。

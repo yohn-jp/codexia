@@ -1,5 +1,5 @@
 flowchart TD
-    OPEN["/oauth/consent"] --> LOAD["signed requestとclient/scopeを読み込む"]
+    OPEN["/oauth/consent"] --> LOAD["署名済みrequestとclient／scopeを読み込む"]
     LOAD --> VERIFY{"owner sessionと登録情報が適合?"}
     VERIFY -->|不一致| DENY["許可disabled / 再認証へ"]
     VERIFY -->|適合| REVIEW["client名・scope・期限を表示"]

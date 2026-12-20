@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: c7b601136a88bb6fa2914021f769a91e
-TITLE: Backend read model and scalability contract
+TITLE: バックエンド読取モデルと拡張性の契約
 UID: DOC-ARCHITECTURE-BACKEND-READ-MODEL
 OPTIONS:
   ENABLE_MID: True
@@ -12,21 +12,21 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 9a3dc8d315ee470ac1f57f82a4decf24
 STATEMENT: >>>
-Normative architecture for PostgreSQL-backed reads and derived computation. [LINK: DOC-ARCHITECTURE-CORE, Core] owns canonical records, mutation and SnapshotId semantics; [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, Internal boundaries] owns dependency direction; [LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace] owns foreground/background scheduling. This document specifies the read implementation target, not a claim that every optimization is already implemented.
+PostgreSQLを使う読み取りと派生計算の規範的なアーキテクチャ。[LINK: DOC-ARCHITECTURE-CORE, Core]は正規レコード、変更、SnapshotIdの意味を所有する。[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, 内部責務境界]は依存方向を、[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, モジュール化ワークスペース]は前景・背景処理のスケジュールを所有する。本書は読み取り実装の目標を定めるものであり、すべての最適化が実装済みだと示すものではない。
 <<<
 
 [[SECTION]]
 MID: 85d9baa60e283162d75e26d70531abcb
 UID: DOC-ARCHITECTURE-BACKEND-READ-MODEL-authority-and-identity
-TITLE: Authority and identity
+TITLE: 正本と識別
 
 [TEXT]
 MID: a2e9c1b857a9f419c358f34eb49157fc
 STATEMENT: >>>
-- PostgreSQL is the sole durable authority. Every API read is authorized before entering Core. Queries, cache keys and joins require the project identity. MCP reads remain within the client's assigned projects and allowed scopes when they reuse a cache or service.
-- A current read observes the project version from PostgreSQL in the same consistent read transaction as any dependent records. A pinned read resolves precisely the requested project and version or returns the existing unavailable/scope error. It never falls back to head. Revision contents and projected path bytes must remain identical for the same retained snapshot.
-- Distinguish canonical records, durable pinned projections (which support historical readers across restart), and evictable in-memory indexes. An in-memory cache is never a substitute for durable historical availability, approvals, receipts or read-set validation. No TTL may define currentness.
-- Keep the existing public HTTP/MCP DTOs, errors, IDs, ordering, Unicode semantics and authorization contracts. No API epoch, schema fingerprint or persistence-format change is implied by internal optimization.
+- PostgreSQLを唯一の永続的な正本とする。APIの読み取りはCoreに入る前に認可する。query、cache key、joinにはproject IDを含める。cacheまたはserviceを再利用する場合も、MCPの読み取りはclientに割り当てられたprojectと許可されたscopeの範囲内に保つ。
+- 現在の状態を読むときは、依存レコードと同じ一貫したread transaction内でPostgreSQLからproject versionを取得する。固定された状態を読むときは、指定されたprojectとversionを厳密に解決し、できなければ既存の利用不可またはscopeエラーを返す。最新状態へフォールバックしない。同じ保持済みsnapshotでは、revisionの内容と投影されたpathのbyte列を同一に保つ。
+- 正規レコード、再起動後も過去の読み取りに使える永続的な固定projection、破棄可能なメモリ内indexを区別する。メモリ内cacheで、過去データの永続的な可用性、承認、receipt、read-set検証を代替しない。TTLで現在性を定義しない。
+- 既存の公開HTTP/MCP DTO、error、ID、順序、Unicodeの意味、認可契約を維持する。内部最適化によってAPI epoch、schema fingerprint、永続化形式が変わることを含意しない。
 <<<
 
 [[/SECTION]]
@@ -34,14 +34,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: fd80c12867cf92fb5142d7f651b557f5
 UID: DOC-ARCHITECTURE-BACKEND-READ-MODEL-project-library
-TITLE: Project library
+TITLE: プロジェクト一覧
 
 [TEXT]
 MID: b122f7fb069fd323155184afc38b9d3e
 STATEMENT: >>>
-- Owner project discovery is a bounded keyset read ordered by `updatedAt` descending and project ID ascending. `GET /api/v1/persistence/projects` returns `{ projects, nextCursor }`. The optional `limit` ranges from 1 to 200 and defaults to 200. Pass the opaque `nextCursor` as `cursor` to continue. A null continuation ends the listing.
-- `GET /api/projects` returns `{ projects, nextCursor }` for every successful request. Use optional `limit` (1–200, default 200) and pass a returned opaque string as `cursor`. A null continuation ends the listing. MCP `list_projects` exposes that continuation as `next_cursor`. OAuth MCP discovery includes only the client’s assigned projects. A project deep link reads its requested identity directly and returns an error if the project is missing.
-- `core.projects.list` uses the first page of the same authorized discovery with a limit of 200 and returns `{ projects }`. For a scoped MCP caller, select the assigned projects before applying that limit.
+- Ownerによるproject検索は上限付きのkeyset readとし、`updatedAt`の降順、project IDの昇順で並べる。`GET /api/v1/persistence/projects`は`{ projects, nextCursor }`を返す。任意の`limit`は1から200までで、既定値は200。続行時は不透明な`nextCursor`を`cursor`として渡す。続きがnullなら一覧は終了する。
+- 成功した`GET /api/projects`は常に`{ projects, nextCursor }`を返す。任意の`limit`（1–200、既定値200）を指定し、返された不透明な文字列を`cursor`に渡す。続きがnullなら一覧は終了する。MCPの`list_projects`では続きの値を`next_cursor`として公開する。OAuth経由のMCP検索にはclientに割り当てられたprojectだけを含める。projectへのdeep linkでは要求された識別子を直接読み、projectがなければerrorを返す。
+- `core.projects.list`は、同じ認可済み検索の先頭ページを`limit` 200で取得して`{ projects }`を返す。scopeが限定されたMCP callerでは、上限を適用する前に割当済みprojectを選ぶ。
 <<<
 
 [[/SECTION]]
@@ -49,23 +49,23 @@ STATEMENT: >>>
 [[SECTION]]
 MID: d6dbff68d7a2567504c559a3f3a46470
 UID: DOC-ARCHITECTURE-BACKEND-READ-MODEL-read-paths-and-ownership
-TITLE: Read paths and ownership
+TITLE: 読み取り経路と所有者
 
 [TEXT]
 MID: 3db2432b169fc071ee25283f8b2307a4
 STATEMENT: >>>
-| Path | Required behavior | Owner |
+| 経路 | 必須の動作 | 所有者 |
 | --- | --- | --- |
-| Current scene / outline | Resolve current version and read the minimum needed data; no optional worker, external provider, or unrelated projection on the foreground critical path unless required to preserve the existing snapshot contract | Core, via Persistence |
-| Pinned module reader | Resolve exact retained version, preserve file paths, hashes, enumeration and immutable historical reads | Core |
-| Knowledge / Evidence projection | Read nodes, aliases, relations, mentions, anchors, source revisions and assertions consistently; preserve explicit mapping, classifications, quote validation and omission | Core projection; SQL and row mapping in Persistence |
-| Literal search, tree and writing statistics | Reuse snapshot-local indexes; preserve search scoring/ties, Unicode offsets, hierarchy ordering and count rules | Core |
-| Revision history | Project/document-scoped, bounded and deterministically ordered; avoid loading irrelevant bodies where only metadata is needed | Persistence and Core |
-| Optional search / semantic / Story | Existing module-owned derivatives keyed to the exact source identity; see [LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, Modular workspace] and [LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP-first] | Module Runtime and respective module |
+| 現在のscene／outline | 現在のversionを解決し、必要最小限のデータを読む。既存snapshot契約の維持に必要な場合を除き、任意worker、外部provider、無関係なprojectionを前景のクリティカルパスに置かない | Persistenceを介したCore |
+| 固定されたmodule reader | 保持されているversionを厳密に解決し、file path、hash、列挙順、変更されない過去の読み取りを維持する | Core |
+| Knowledge／Evidence projection | node、別名、関係、言及、anchor、source revision、assertionを一貫して読む。明示的mapping、分類、引用検証、除外規則を維持する | Core projection。SQLと行mappingはPersistence |
+| 文字列検索、tree、執筆統計 | snapshot内のindexを再利用する。検索順位と同順位の扱い、Unicode offset、階層順、件数規則を維持する | Core |
+| Revision履歴 | project／document単位で対象を限定し、件数に上限を設けて決定論的に並べる。metadataだけで足りる場合は不要な本文を読み込まない | PersistenceとCore |
+| 任意の検索／意味検索／Story | 正確なsource identityをkeyにする既存module所有の派生データ。[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, モジュール化ワークスペース]と[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCPを中心とする創作支援アーキテクチャ]を参照 | Module Runtimeと各module |
 
-HTTP and MCP reuse the same domain operations. Do not introduce a second snapshot authority or generic read service.
+HTTPとMCPは同じdomain operationを再利用する。snapshotの第二正本や汎用read serviceを追加しない。
 
-Workspace module initialization uses the pinned snapshot identity and the active document path and revision hash from `GET /api/projects/{projectId}/snapshot?projection=editor`. This view resolves at most one canonical document path through Core's snapshot reader. API epoch 2 requires `projection=editor` for this route. Domain actions serve scoped module reads, and the portable work archive serves current-state export.
+Workspace moduleの初期化には、固定されたsnapshot identityと、`GET /api/projects/{projectId}/snapshot?projection=editor`が返すactive document pathおよびrevision hashを使う。このviewはCoreのsnapshot readerを介して正規document pathを最大1件解決する。API epoch 2では、このrouteに`projection=editor`を必須とする。domain actionはscopeが限定されたmoduleの読み取りを担い、portable work archiveは現在状態のexportを担う。
 <<<
 
 [[/SECTION]]
@@ -73,16 +73,16 @@ Workspace module initialization uses the pinned snapshot identity and the active
 [[SECTION]]
 MID: effe91475bf6daeb9dc5f980f6b05a22
 UID: DOC-ARCHITECTURE-BACKEND-READ-MODEL-snapshot-materialization-and-reuse
-TITLE: Snapshot materialization and reuse
+TITLE: スナップショットの実体化と再利用
 
 [TEXT]
 MID: daa54039d52383fb1c24b4d42a4db35a
 STATEMENT: >>>
-Separate the semantic snapshot identity from physical materialization. The current-version path may reuse the durable projection for the observed version only after demonstrating that every dependency that affects its bytes advances that version atomically. Audit project metadata, document hierarchy and heads, Knowledge/Evidence and relevant module records, including changes introduced through ChangeSets. Internal proposal, receipt and snapshot bookkeeping preserves the content version unless it changes the projection. Existing pinned records remain readable. The current projection epoch has a separate authority proof tied to the immutable snapshot record version. Before request admission, a read-only PostgreSQL query checks for current records without proof across the installation's projects. If it finds a gap, startup reports a bounded set of affected project IDs and requires explicit maintenance.
+snapshotの意味上のidentityと物理的な実体化を分ける。観測したversionの永続projectionを現在versionの経路で再利用できるのは、そのbyte列に影響するすべての依存関係がversionを同一transaction内で進めると確認した後に限る。ChangeSetによる変更を含め、project metadata、document階層とhead、Knowledge/Evidence、関連module recordを監査する。内部proposal、receipt、snapshotの管理情報だけでは、projectionが変わらない限りcontent versionを変えない。既存の固定recordは引き続き読める。現在のprojection epochには、変更不能なsnapshot record versionに結び付く別個のauthority proofを設ける。requestを受け付ける前に、読み取り専用のPostgreSQL queryで導入済みprojectのうちproofがないcurrent recordを調べる。不足があれば、起動時に該当project IDを上限付きで報告し、明示的な保守作業を要求する。
 
-Run the packaged `maintain-snapshot-projections --check [--project UUID]` command with the approved database connection. It reports projects with pending snapshot proofs and projects with live legacy Publishing records separately, including Publishing records for projects without a materialized snapshot. Apply transitions only through approved maintenance using the exact certified image, verified backup and exclusive writer. The `--apply` command first converts the live Publishing records under the project fence, then compares remaining pending snapshot records against the canonical projection. It records proof for equivalent bytes while preserving the project version. If bytes differ, it advances the project version and retains the old SnapshotId and exact pinned bytes. Version-bound proposals then report stale. The check uses read-only queries, and apply requires the writable PostgreSQL role. Normal startup requires both checks to clear for its scope. A future incompatible projection implementation must advance the proof epoch and establish rollback compatibility.
+承認済みdatabase connectionを使って、同梱の`maintain-snapshot-projections --check [--project UUID]` commandを実行する。snapshot proofが未処理のprojectと、稼働中の旧Publishing recordを持つprojectを別々に報告する。後者にはmaterialize済みsnapshotがないprojectのPublishing recordも含める。状態遷移を適用できるのは、正確な認定済みimage、検証済みbackup、排他的なwriterを使う承認済み保守作業だけである。`--apply` commandは、まずproject fenceの下で稼働中のPublishing recordを変換し、続いて残ったsnapshot未処理recordを正規projectionと比較する。byte列が等価ならproject versionを維持してproofを記録する。異なる場合はproject versionを進め、旧SnapshotIdと固定byte列を保持する。その後、versionに束縛されたproposalはstaleを返す。checkは読み取り専用queryを使い、applyには書き込み可能なPostgreSQL roleが必要である。通常の起動時には、対象scope内で両方のcheckが解消していなければならない。将来、互換性のないprojection実装を導入するときはproof epochを進め、rollback互換性を確立する。
 
-For a cold version, obtain the projection and its document heads in one repeatable-read transaction. New retained manifests store the document ID, immutable revision ID and stored SHA-256 for each manuscript path. PostgreSQL remains the body authority. A body read resolves the exact project, document and revision tuple, checks the retained digest and uses bounded batches for multiple paths. Older pinned manifests retain their exact inline bytes. Hash-only validation uses retained path digests without materializing bodies. Persist the projection before promising durable availability. Concurrent builders reuse an equivalent result or fail on a discrepancy, and a later project version never changes the retained snapshot. Preserve missing-head errors and stale proposal rejection. Keep unrelated work outside the project writer lock.
+未生成のversionでは、projectionとdocument headを一つのrepeatable-read transaction内で取得する。新しい保持manifestには、各原稿pathのdocument ID、変更不能なrevision ID、保存済みSHA-256を記録する。本文の正本は引き続きPostgreSQLとする。本文の読み取りではproject、document、revisionの組を厳密に解決し、保持済みdigestを検証する。複数pathは上限付きbatchで読む。古い固定manifestでは正確なinline byte列を維持する。hashだけを検証する場合は、本文を実体化せず保持済みpath digestを使う。永続的に利用できると約束する前にprojectionを保存する。同時に構築する場合は等価な結果を再利用するか、不一致として失敗する。後のproject versionで保持済みsnapshotを変更しない。head欠落時のerrorとstale proposalの拒否を維持する。project writer lockの範囲外で無関係な作業を行う。
 
 文書 ID、親 ID、論理 ID、メタデータと本文のパスについて、要求または Snapshot に閉じた単一の索引を導出する。公開参照の衝突、順序、検索優先順位を維持し、同名・重複論理 ID を同一性の証拠にしない。対象文書が確定した後は物理 `document.id` と対応する Revision で本文・親子関係を解決し、論理 ID で逆引きし直さない。共有する索引要素は不変かつ有界とし、メモリ・バイト数・削除を管理する。無制限のプロセス全体キャッシュや外部キャッシュサービスを導入しない。検索索引は1文書2 MiBを超える文書だけを索引から除外し、除外件数を検索結果の警告で返す。除外は他の文書の検索を妨げず、文書数・総バイト数の上限は維持する。
 
@@ -94,16 +94,16 @@ For a cold version, obtain the projection and its document heads in one repeatab
 [[SECTION]]
 MID: 423d34493c99ab30e7c1d4d217392824
 UID: DOC-ARCHITECTURE-BACKEND-READ-MODEL-set-oriented-persistence-reads
-TITLE: Set-oriented persistence reads
+TITLE: 集合単位の永続化読み取り
 
 [TEXT]
 MID: a48f2084c4f86262b960011c2b46f2d4
 STATEMENT: >>>
-The PostgreSQL adapter owns parameterized SQL, transaction scope, deterministic ordering and row mapping. Replace per-document head-revision lookups and repeated per-node/per-anchor lookups with bounded set-oriented reads where equivalence is established. Include project ID and exact document/revision keys, not just revision UUID or current head. Chunk large input sets within measured resource bounds; do not replace serial SQL with unbounded Promise.all across separate transactions.
+PostgreSQL adapterはparameterized SQL、transactionの範囲、決定論的な順序、行mappingを所有する。同等性を確認できる箇所では、documentごとのhead revision検索やnode／anchorごとの反復検索を、上限付きの集合単位読み取りに置き換える。revision UUIDや現在のheadだけではなく、project IDと正確なdocument／revision keyを含める。大きな入力集合は実測したresource上限内で分割する。逐次SQLを、別transactionにまたがる上限なしの`Promise.all`で置き換えない。
 
-Preserve each existing per-parent limit, sort order, inclusion/exclusion rule and limit-reached indicator. A global LIMIT over many parents is not equivalent. Apply quote byte budgets in the original deterministic projection order and retain quote hash/UTF-16 verification, historical source revisions, missing-record handling and ambiguous mapping. Distinguish empty results from truncated or failed reads. Reuse shared evidence/revision/ assertion data within the same snapshot where safe. Do not join rows in a way that multiplies evidence or changes provenance.
+親ごとに定められた既存の上限、sort順、包含・除外規則、上限到達indicatorを維持する。複数の親に対する単一のglobal LIMITは同等ではない。元の決定論的なprojection順で引用byte予算を適用し、quote hash／UTF-16検証、過去のsource revision、record欠落時の扱い、曖昧なmappingを維持する。空の結果と、切り詰められた結果または読み取り失敗を区別する。同じsnapshot内で安全な場合は、共通のevidence／revision／assertion dataを再利用する。joinによってevidenceを重複させたりprovenanceを変えたりしない。
 
-For history, the selected manifest's document head bounds the reachable revision ancestry for lists, full reads and restore proposals. Push filtering, ordering and bounded selection toward PostgreSQL without changing existing visible history semantics. Establish a stable tie policy consistent with the previous contract; any externally observable change requires explicit acceptance. Preserve immutable revision bodies for full historical reads; metadata-only results must not masquerade as full revisions.
+履歴では、選択したmanifestのdocument headを、一覧、全件読み取り、復元proposalで到達可能なrevision系譜の上限とする。既存の可視な履歴の意味を変えずに、filter、順序付け、上限付き選択をPostgreSQL側で行う。従来の契約と一貫する安定した同順位処理を定め、外部から観測できる変更には明示的な採用判断を必要とする。過去の全件読み取りでは変更不能なrevision本文を維持する。metadataだけの結果を完全なrevisionとして扱わない。
 <<<
 
 [[/SECTION]]
@@ -111,7 +111,7 @@ For history, the selected manifest's document head bounds the reachable revision
 [[SECTION]]
 MID: 80178d7a272210743cce3fc3ccf9ff5f
 UID: DOC-ARCHITECTURE-BACKEND-READ-MODEL-resource-envelope-and-long-form-works
-TITLE: Resource envelope and long-form works
+TITLE: リソース上限と長編作品
 
 [TEXT]
 MID: c8be8d9f3201f38bb87759068aa76583
@@ -122,9 +122,9 @@ STATEMENT: >>>
 
 規模拡張は独立の性能基盤改善として優先し、上限値を無根拠に増やすのではなく、既存Snapshot全件materialization、投影、SQL、索引、serializationのコストを切り分ける。増分索引と整合したページングを候補として比較し、数千シーン・数万アンカーの長編fixtureでforeground操作のINP 200ms以下を含む既存性能契約への適合を評価する。実測で支持される範囲のみ上限変更を承認する。
 
-The long-term target is long-form manuscripts without full-work CPU/SQL/serialization on every scene switch. Establish supported dataset sizes and resource budgets with actual PostgreSQL measurements, including boundary cases around the existing guard, many revisions and dense Knowledge/Evidence. Use deterministic paging or bounded bulk reads inside one consistent snapshot when evolving limits. Separate foreground reads from complete module projections where semantics allow; retain immutable revision/path behavior and prove callers that need the full projection still receive it. Reject unsupported work explicitly rather than returning partial success. Changing SQL schema or durable snapshot encoding requires a separately accepted compatibility/upgrade design under [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment].
+長期目標は、sceneを切り替えるたびに作品全体のCPU処理、SQL、serializationを行わずに長編原稿を扱えるようにすることである。既存guard付近の境界例、多数のrevision、密度の高いKnowledge/Evidenceを含め、実際のPostgreSQL計測によって対応するdataset規模とresource予算を定める。上限を見直すときは、一貫したsnapshot内で決定論的なpagingまたは上限付きbulk readを用いる。意味を保てる場合は前景読み取りとmodule全体のprojectionを分離する。変更不能なrevision／pathの動作を維持し、完全projectionが必要なcallerには引き続き全体を返すことを証明する。未対応の処理は部分的な成功を返さず、明示的に拒否する。SQL schemaまたは永続snapshot encodingを変更する場合は、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備]に従って、互換性・upgrade設計を別途採用する。
 
-Retained projection volume, write amplification, transaction duration, connection-pool contention and process memory must be measured. Do not delete historical snapshots, introduce retention expiry, compress durable records or change backup requirements as a side effect of speed work. A new retention/storage design must prove referenced jobs, historical reads, approval/receipt recovery and restore remain available.
+保持projectionの容量、write amplification、transaction時間、connection poolの競合、process memoryを計測する。速度改善の副作用として過去のsnapshotを削除したり、保持期限を導入したり、永続recordを圧縮したり、backup要件を変えたりしない。新しい保持・storage設計では、参照中のjob、過去の読み取り、承認・receiptの復旧、restoreが引き続き利用できることを証明する。
 <<<
 
 [[/SECTION]]
@@ -132,21 +132,21 @@ Retained projection volume, write amplification, transaction duration, connectio
 [[SECTION]]
 MID: 504633e97dde2b7dd01d093618e7ea53
 UID: DOC-ARCHITECTURE-BACKEND-READ-MODEL-acceptance
-TITLE: Acceptance
+TITLE: 受入条件
 
 [TEXT]
 MID: a3a1c5f5d06abcd3584a67b7eecfdd39
 STATEMENT: >>>
-| Boundary | Required proof |
+| 対象境界 | 必要な証明 |
 | --- | --- |
-| Cold vs warm snapshot | Equal outputs/hashes on identical version; no regeneration/write lock on a valid warm reuse path; fresh reads reflect committed changes; pinned reads remain identical after mutation and restart |
-| Concurrency and isolation | Real PostgreSQL tests for interleaving mutation/read, concurrent builders, project/author separation, missing revision and stale version; no cross-version result or hidden canonical mutation |
-| Batch reads | Compare with existing single-record semantics for missing rows, duplicate keys, empty sets, multiple parents, truncation, ordering, historical revision and quote budget |
-| Tree/search/stats/history | Golden outputs on nested hierarchy, duplicate logical IDs, Japanese/Unicode bodies, equal scores, deleted documents and historical views; demonstrate work scales with inputs rather than repeated full scans |
-| Work envelope | Record supported vs rejected cases, query count, DB time, row/byte volume, lock/transaction time, memory and cold/warm latency; no silent partial result |
-| Integration | Existing Core/Full, HTTP/MCP, persistence, approval/replay and browser acceptance remain valid; no optional model dependency in Core |
+| Cold／warm snapshot | 同じversionで出力・hashが一致すること。有効なwarm再利用経路で再生成やwrite lockが発生しないこと。fresh readにcommit済み変更が反映されること。変更や再起動後も固定readが同一であること |
+| 並行性と分離 | 変更と読み取りの割り込み、並行builder、project／authorの分離、revision欠落、stale versionを実PostgreSQLで検証する。versionをまたぐ結果や隠れた正本の変更がないこと |
+| Batch read | row欠落、重複key、空集合、複数親、切り詰め、順序、過去revision、引用予算について、既存の単一recordの意味と比較する |
+| tree／検索／統計／履歴 | 入れ子階層、重複logical ID、日本語／Unicode本文、同点score、削除済み文書、過去viewでgolden outputを確認する。全件再走査を繰り返すのではなく入力に応じて処理量が増えることを示す |
+| 処理上限 | 対応・拒否するケース、query件数、DB時間、行・byte量、lock／transaction時間、memory、cold／warm latencyを記録する。部分結果を黙って返さない |
+| 統合 | 既存のCore／Full、HTTP／MCP、永続化、承認／再送、browser受入を維持する。Coreに任意のmodel依存を持ち込まない |
 
-Use [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, Performance measurement] for evidence and [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test architecture] for test placement. The optimization order is to establish the PostgreSQL baseline, eliminate redundant materialization and SQL round trips, then address larger work envelopes and retention by measured need. No new infrastructure, migration or public contract change is authorized merely to improve a benchmark.
+[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測]を証拠の正本、[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計]をテスト配置の正本とする。最適化は、PostgreSQLの基準値を確立し、冗長な実体化とSQLの往復を除き、その後に実測した必要性に基づいて処理上限と保持設計に取り組む順で行う。benchmark改善だけを理由に、新しい基盤、migration、公開契約の変更を認めない。
 <<<
 
 [[/SECTION]]

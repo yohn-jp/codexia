@@ -1,4 +1,12 @@
 stateDiagram-v2
+    state "確定済み" as Confirmed
+    state "編集中" as Editing
+    state "journal記録済み" as Journaled
+    state "保護に懸念あり" as AtRisk
+    state "保存中" as Saving
+    state "照合済み" as Reconciled
+    state "競合中" as Conflict
+    state "結果不明" as Uncertain
     [*] --> Confirmed : 確定 Revision を読取
     Confirmed --> Editing : 入力
     Editing --> Journaled : 下書きをローカル保護

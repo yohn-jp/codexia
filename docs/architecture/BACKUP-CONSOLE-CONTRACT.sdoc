@@ -12,9 +12,9 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 4d894a40d11383e320294292729b533a
 STATEMENT: >>>
-**種別: 採用済みの機能・安全設計。** 本書は `/console/backups` の**運用設定・S3保管先・ジョブ要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, Screen control catalog]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, Screen State Atlas]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, Route authorization]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, Backup]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] に従う。
+**種別: 採用済みの機能・安全設計。** 本書は `/console/backups` の**運用設定・S3保管先・ジョブ要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態図]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, backupと復旧]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備] に従う。
 
-対象は**単一ownerのインストール**。BKC-001〜010のAPIとexecutorはオペレーターによる明示的な設定で有効になる。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Backup console provisioning] を参照。
+対象は**単一ownerのインストール**。BKC-001〜010のAPIとexecutorはオペレーターによる明示的な設定で有効になる。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, backup Consoleの設定] を参照。
 
 Desktop Web の OWNER-SESSION 向け画面は、バックアップ先の指定、検証、有効化、保全状態と証拠の参照に対応する。
 実 S3 での保全および独立復旧の運用受入には、それぞれの環境での証拠を要する。
@@ -29,7 +29,7 @@ TITLE: 配備との一意の責務分担
 [TEXT]
 MID: 6d391c8a329151d8a394d3377150116e
 STATEMENT: >>>
-純新規R4〜R6ではバックアップ先、保存資格、復号鍵、復元証拠を要求しない。R6が通常Consoleを利用可能にする。配備運用者は必要な既存backup実行主体と運用schemaを既存Ansible/認定成果物で配備する（独自の手製bundleや新Environmentは作らない）。所有者はACTIVE後に本画面で保存先・資格・scheduleを設定し、手動保全を実行する。復旧担当は別ホストで復元を実証して運用受入に進む。詳細の時点・責務は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
+純新規R4〜R6ではバックアップ先、保存資格、復号鍵、復元証拠を要求しない。R6が通常Consoleを利用可能にする。配備運用者は必要な既存backup実行主体と運用schemaを既存Ansible/認定成果物で配備する（独自の手製bundleや新Environmentは作らない）。所有者はACTIVE後に本画面で保存先・資格・scheduleを設定し、手動保全を実行する。復旧担当は別ホストで復元を実証して運用受入に進む。詳細の時点・責務は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル] に従う。
 
 | 対象 | 正本・実行主体 | Webからの許可 |
 | --- | --- | --- |
@@ -127,7 +127,7 @@ STATEMENT: >>>
 
 既知の対象revision、明示確認、probeやmaintenance windowの指定は上記の操作の意味に従う。未知のリクエスト項目は受け付けない。同じ冪等キーで同じ入力を再送したときは同じ受付結果を返し、異なる入力は拒否する。タイムアウト・応答不明時は受付を再照会し、二重実行しない。資格・endpoint・バケット詳細は応答とログで安全にマスキングする。未認証、権限不足、存在隠蔽、稼働状態不整合、revision不一致、入力不正、頻度超過、executor/DB/S3停止を区別する。
 
-公開ワイヤ（操作一覧、HTTP method、path、認証宣言、受付項目、制約、ヘッダー、応答）は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API contract] が指すTypeSpecが所有する。生成OpenAPIと公開API参照画面はそこから導出し、実行時の受付と一致させる。Backup ConsoleはOWNER-SESSION専用であり、公開認証宣言にBearerを継承しない。BKC-IDは安定した要求識別子であり、HTTP handler名に依存しない。
+公開ワイヤ（操作一覧、HTTP method、path、認証宣言、受付項目、制約、ヘッダー、応答）は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約] が指すTypeSpecが所有する。生成OpenAPIと公開API参照画面はそこから導出し、実行時の受付と一致させる。Backup ConsoleはOWNER-SESSION専用であり、公開認証宣言にBearerを継承しない。BKC-IDは安定した要求識別子であり、HTTP handler名に依存しない。
 <<<
 
 [[/SECTION]]

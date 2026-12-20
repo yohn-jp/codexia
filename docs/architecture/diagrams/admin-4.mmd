@@ -1,5 +1,5 @@
 flowchart TD
-    ENTRY["/console または /console/* に移動"] --> ROUTE{"要求URLは /console/setup ?"}
+    ENTRY["/console または /console/* に移動"] --> ROUTE{"要求URLは /console/setup か"}
     ROUTE -->|はい| STATUS["セットアップ状態をAPIで取得"]
     STATUS -->|初回登録待ち| SETUP["/console/setup 初回登録"]
     STATUS -->|owner登録済み| SETUPCLOSED["登録を閉鎖・新規owner禁止"]

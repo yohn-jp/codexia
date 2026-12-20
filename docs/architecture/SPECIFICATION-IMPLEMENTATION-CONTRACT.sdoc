@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 324aeb7aa01ca9ea1c4ca591b32a6c65
 STATEMENT: >>>
-**種別: 規範的な変更・統合契約。** 合意済み技術選定の正本は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, Specification toolchain]、要求・検証は [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, Requirements] と [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, Tooling acceptance]。HTTP、DB、MCP、バックアップ、画面の個別意味はそれぞれの領域正本が優先。本書は**作業の境界、依存関係、受入と統合条件**を定める。導入状態と検証結果は各領域の実装と実行証拠から判断する。
+**種別: 規範的な変更・統合契約。** 合意済み技術選定の正本は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様toolchain]、要求・検証は [LINK: DOC-REQUIREMENTS-REQUIREMENTS-GOVERNANCE, 要求登録簿] と [LINK: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE, toolchainの受入]。HTTP、DB、MCP、バックアップ、画面の個別意味はそれぞれの領域正本が優先。本書は**作業の境界、依存関係、受入と統合条件**を定める。導入状態と検証結果は各領域の実装と実行証拠から判断する。
 <<<
 
 [[SECTION]]
@@ -27,7 +27,7 @@ STATEMENT: >>>
 
 - HTTP契約・生成は [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤]、ネイティブiOSは [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS設計]。
 - PostgreSQLの論理契約は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、物理契約・DBおよび認証スキーマの境界は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細]。
-- principal・認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, ルート認可]、作者とMCPの操作境界は [LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP-first]。
+- principal・認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, ルート認可]、作者とMCPの操作境界は [LINK: DOC-ARCHITECTURE-MCP-FIRST, MCPを優先する設計]。
 - 管理と配備は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル]、バックアップ管理画面と実行者の分離は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理]。
 - 設計図と閲覧は [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas]、認定と公開は [LINK: DOC-VERIFICATION-CI-CD, CI/CD]。図や表示を適合証拠にしない。
 <<<
@@ -77,7 +77,7 @@ STATEMENT: >>>
 - Issueには Goal、Authority、対象と除外、所有パス、他Issueへの依存、実装義務、セキュリティ反例、機能・統合・CI受入、削除する旧処理を記載する。
 - 実装セッションは専用worktree/branchで独立し、実装と独立したレビューを分ける。commit、push、PRは責務として必須。マージはreview/CI/規定の権限のある段階で別判定する。
 - 受入は既存テストの実装コピーで代用しない。誤資格、未知route/tool、409/412、リトライ、突然の切断、部分成功、DB失敗、権限失効、暗号化/restore失敗等の該当反例を持つ。
-- 追加ライブラリは [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, Dependency policy] に従い実導入時点の最新安定版・peer制約・lock identityを記録。不要な新規RPC、control plane、状態DB、CI pipelineを作らない。
+- 追加ライブラリは [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, dependency管理規則] に従い実導入時点の最新安定版・peer制約・lock identityを記録。不要な新規RPC、control plane、状態DB、CI pipelineを作らない。
 - 並行中のPRについては開始時の**最新main/全Open PR**を再照合し、同一境界の差分がある場合は統合順と利用SHAを決めてから実装する。
 <<<
 

@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: a6747da85863eb81d0235b47c370b9c6
-TITLE: Trusted modules
+TITLE: 信頼された組み込みモジュール
 UID: DOC-ARCHITECTURE-MODULES
 OPTIONS:
   ENABLE_MID: True
@@ -12,32 +12,32 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 566a2f4b71eee3a7c8c04450312b7e14
 STATEMENT: >>>
-The module runtime composes trusted built-in packages around public Core contracts. JavaScript imports and child processes are not security sandboxes for untrusted third-party code. External plugin isolation belongs to the [Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)（未採用の外部Plugin設計）.
+モジュールランタイムは、公開Core契約を使って信頼された組み込みpackageを組み合わせる。JavaScriptのimportや子processは、信頼されていない第三者コードのsecurity sandboxにはならない。本書の対象は組み込みモジュールであり、外部pluginの隔離契約はここでは定義しない。
 <<<
 
 [[SECTION]]
 MID: 026ad297281248b0afc7628ffc91f2ee
 UID: DOC-ARCHITECTURE-MODULES-feature-ownership
-TITLE: Feature ownership
+TITLE: 機能の所有範囲
 
 [TEXT]
 MID: 54f64885661644abce3af6ecef81ef97
 STATEMENT: >>>
-| Module | Responsibility |
+| モジュール | 責務 |
 | --- | --- |
-| Story | Narrative entities, hierarchy, bible, plots and related proposals |
-| NLP | Tokenization, linguistic analysis and shared tokenizer capabilities |
-| Diagnostics | Snapshot-bound narrative diagnostics and reviewable findings |
-| Semantic | Embeddings, vector indexes, retrieval and reranking |
-| Speaker | Speaker attribution, correction and statistical training |
-| Assistant | Local deterministic review, source-bound context/prompt previews, review proposals; no provider runtime |
-| Publishing | Export, publication metadata and controlled reader sharing |
-| MCP | Stdio and Streamable HTTP tool adapters using shared actions |
-| Search | Lightweight lexical index, terminology registry and editor links |
+| Story | 物語のentity、階層、設定資料、プロット、および関連する提案 |
+| NLP | Tokenization、言語解析、共通tokenizer capability |
+| Diagnostics | snapshotに結び付いた物語診断と、レビュー可能な指摘 |
+| Semantic | embedding、vector index、検索、再順位付け |
+| Speaker | 話者の推定、訂正、統計的な学習 |
+| Assistant | 決定的なローカルレビュー、sourceに結び付いたcontext／promptのプレビュー、レビュー用提案。provider runtimeは持たない |
+| Publishing | export、公開メタデータ、制御された読者共有 |
+| MCP | 共通actionを使うstdio／Streamable HTTP tool adapter |
+| Search | 軽量な語彙index、用語registry、editor link |
 
 Storyエンティティの任意の `notes` は、`lead` と入れ子の `sections[].body` に型付きブロック（`paragraph`、`definitions`、`steps`）を持つ構造に限定する。作成・更新、変更提案の適用、作品アーカイブ取込では不適合なノートを拒否する。読み手は同じ形を参照し、旧テキスト形式や型なしブロックを変換しない。バックアップ・保全データの保存バイトはこの契約で書き換えない。
 
-Profiles select packages at build time. The Core profile excludes optional modules. Full includes the module composition. Module resolution rejects unknown modules, cycles, incompatible contracts and missing required capabilities.
+profileはbuild時にpackageを選ぶ。Core profileには任意モジュールを含めず、Full profileにはモジュール構成を含める。モジュール解決では、未知のモジュール、循環依存、互換性のない契約、必須capabilityの不足を拒否する。
 <<<
 
 [[/SECTION]]
@@ -45,21 +45,21 @@ Profiles select packages at build time. The Core profile excludes optional modul
 [[SECTION]]
 MID: 16f266e44bd2284d0fff3c1367437f49
 UID: DOC-ARCHITECTURE-MODULES-lifecycle
-TITLE: Lifecycle
+TITLE: ライフサイクル
 
 [TEXT]
 MID: 7e9c6d1f55d135d947d0cc3e13944094
 STATEMENT: >>>
-| State | Contract |
+| 状態 | 契約 |
 | --- | --- |
-| Absent | Package, native dependencies, browser assets and weights are outside the profile closure |
-| Disabled | No initialization, routes/actions, jobs, timers, workers or model load |
-| Enabled-idle | Declared surfaces are available; heavy resources remain unallocated |
-| Active | Bounded jobs/resources are allocated on demand and support cancellation and drain |
+| 未導入（Absent） | package、native dependency、browser asset、model weightをprofileの依存閉包に含めない |
+| 無効（Disabled） | 初期化せず、route／action、job、timer、worker、model loadを起動しない |
+| 有効・待機中（Enabled-idle） | 宣言された機能を利用可能にするが、大きな資源は割り当てない |
+| 実行中（Active） | 必要に応じて上限付きのjob／資源を割り当て、取消しと終了待ちに対応する |
 
-A manifest declares identity/version, contract compatibility, dependencies/capabilities, browser/server/worker entries, state schemas and resource metadata. Metadata resolution does not import module code. Enabling an absent module requires a compatible image; the runtime does not install packages.
+manifestはidentity／version、契約の互換性、dependency／capability、browser／server／workerのentry、state schema、資源メタデータを宣言する。メタデータの解決時にモジュールのコードをimportしない。未導入モジュールの有効化には互換imageが必要であり、ランタイムはpackageをインストールしない。
 
-A shared capability provider owns compatible model/tokenizer allocations. Consumers lease that provider instead of independently loading the same model. Releasing the last consumer drains the relevant process. Worker jobs carry snapshot and job identities, deadlines and bounded input/output. Workers return results or proposals; they have no independent manuscript write authority and do not inherit unnecessary credentials.
+共通capability providerが互換性のあるmodel／tokenizerの割当を所有する。consumerは同じmodelを個別にロードせず、providerからleaseを取得する。最後のconsumerがleaseを解放した後、該当processを終了させる。worker jobにはsnapshotとjobの識別子、期限、上限付きの入出力を持たせる。workerは結果または提案を返すだけで、独立した原稿の書込権限を持たず、不要な資格情報も引き継がない。
 <<<
 
 [[/SECTION]]
@@ -67,16 +67,16 @@ A shared capability provider owns compatible model/tokenizer allocations. Consum
 [[SECTION]]
 MID: a652e3b35d379c4cac8f4e62ed0a19fb
 UID: DOC-ARCHITECTURE-MODULES-data-and-permission-boundaries
-TITLE: Data and permission boundaries
+TITLE: データと権限の境界
 
 [TEXT]
 MID: 9609bfc699f0a323ee39f31d007daac8
 STATEMENT: >>>
-Author corrections, settings, dictionaries, accepted small-model parameters and publication metadata use author-approved Core operations and PostgreSQL module records. Indexes, vectors, downloaded weights and generated diagnostics are derived caches. Disabling a module releases its resources without deleting author data. Re-enabling can rebuild derivatives from the selected snapshot.
+作者の訂正、設定、辞書、承認済みの小型モデルparameter、公開メタデータは、作者が承認するCore操作とPostgreSQLのmodule recordを使う。index、vector、download済みweight、生成された診断結果は派生cacheである。モジュールを無効化すると、作者データを削除せずに資源を解放する。再び有効にしたとき、選択したsnapshotから派生物を再構築できる。
 
-Browser contributions use host-owned panels and permitted snapshot-scoped actions. Closing or switching a contribution aborts requests and disposes mounts. Route, UI and MCP availability derive from the same resolved capabilities; disabled features cannot retain hidden write endpoints.
+browser contributionはhost所有のpanelと許可されたsnapshot範囲のactionを使う。contributionを閉じるか切り替えると、要求を中断してmountを破棄する。route、UI、MCPの利用可否は同じcapability解決結果から決まり、無効な機能に隠れたwrite endpointを残さない。
 
-[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP-first creative architecture] governs AI integration. Internal Assistant provider SDKs, external model transmission, model selection, generation queues and streaming endpoints are retired. Keep local assistant computations without reviving an outbound API. External generative inference belongs to authenticated MCP clients; keep the server-side action admission boundary. Do not extend provider execution. Shared context, editing, MCP and review must work without Assistant or a configured provider; the target MCP surface must not trigger internal generative inference.
+AI連携は[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCPを優先する創作アーキテクチャ]に従う。内部Assistant provider SDK、外部モデルへのデータ送信、モデル選択、生成queue、streaming endpointは廃止済みである。外向きAPIを復活させず、ローカルのAssistant計算は維持する。外部の生成推論は認証済みMCP clientから利用し、サーバー側のaction admission境界を維持する。providerの実行処理を拡張しない。共有context、編集、MCP、レビューはAssistantやprovider設定がなくても動作させる。対象MCP面から内部の生成推論を開始してはならない。
 <<<
 
 [[/SECTION]]
@@ -84,14 +84,14 @@ Browser contributions use host-owned panels and permitted snapshot-scoped action
 [[SECTION]]
 MID: 41e80ddd24a72fe93bf5271b77c1fa65
 UID: DOC-ARCHITECTURE-MODULES-one-time-source-compatibility-and-normal-work-import
-TITLE: One-time source compatibility and normal work import
+TITLE: 旧データの一度限りの変換と通常の作品インポート
 
 [TEXT]
 MID: 24eeff528f577ed65d574d8723e6ded7
 STATEMENT: >>>
-The ordinary end-user workflow is the PostgreSQL [LINK: DOC-AUTHORING-PORTABLE, portable work archive]. For one-time conversion of old Git/Scriptorium data, follow the [LINK: DOC-ARCHITECTURE-CORE-portable-work-import-export-and-backup, archived converter procedure]. Review the converter's proposed changes and any unresolved records before exporting the work. Human corrections remain authoritative even when stored beside disposable vectors.
+通常の利用者向け手順は、PostgreSQLから利用する[LINK: DOC-AUTHORING-PORTABLE, 可搬作品アーカイブ]である。古いGit／Scriptoriumデータを一度だけ変換するときは、[LINK: DOC-ARCHITECTURE-CORE-portable-work-import-export-and-backup, アーカイブ変換手順]に従う。作品をexportする前に、変換器が提案する変更と未解決レコードを確認する。人が確定した訂正は、破棄可能なvectorの隣に保存されている場合も正本として扱う。
 
-Keep source copies for pending local commits, provisional browser work and records that the portable archive does not carry. Keep secrets and private source data out of public fixtures.
+ローカルで未確定の変更、暫定的なbrowser作業、可搬アーカイブに含まれない記録については、必要な原資料の写しを保持する。秘密情報と非公開の原資料を公開fixtureへ含めない。
 <<<
 
 [[/SECTION]]
