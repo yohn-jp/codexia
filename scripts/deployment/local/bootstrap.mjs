@@ -851,6 +851,8 @@ export async function buildDeps(
       edge: await edge.observeLifecycle({
         backendExpected: backendExpectedByHost(host.host),
         ownerSetup: host.host.backend?.state === 'setup',
+        // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
+        tolerateStaleIngress: true,
       }),
     };
   };

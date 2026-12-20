@@ -622,7 +622,7 @@ export function createDeploymentEdge({
     });
   }
 
-  async function observeIngress({ lifecycle = false } = {}) {
+  async function observeIngress({ lifecycle = false, tolerateStaleIngress = false } = {}) {
     const policyIds = [authorPolicyId, ciPolicyId, sshPolicyId];
     assert.ok(
       policyIds.every(id => uuid.test(id)) &&
@@ -764,59 +764,67 @@ export function createDeploymentEdge({
       ...Object.values(identities).map(({ path, tunnelPath }) => [tunnelPath, [audits[path], audits['']].sort()]),
       [null, [audits['']]],
     ];
-    const ingress = tunnel.config?.ingress;
-    // The account-scoped request and independently pinned Tunnel identity are
-    // authoritative. Configuration GET response metadata are optional in the
-    // provider schema; any supplied contradiction remains fatal.
-    assert.ok(
-      tunnel &&
-        (tunnel.tunnel_id === undefined || tunnel.tunnel_id === tunnelId) &&
-        (tunnel.account_id === undefined || tunnel.account_id === accountId) &&
-        (tunnel.source === undefined || tunnel.source === 'cloudflare') &&
-        Array.isArray(ingress) &&
-        ingress.length === expectedIngress.length + 2,
-      'Cloudflare Tunnel authority or ingress list differs from the reviewed topology',
-    );
-    for (const [index, [path, aud]] of expectedIngress.entries()) {
-      const item = ingress[index];
-      const access = item.originRequest?.access;
+    // Reviewed HCL moves the Tunnel ingress (for example its origin service). A read-only world observation tolerates that
+    // stale configuration, because only the approved OpenTofu run can converge it; every acting caller stays strict.
+    let ingressConverged = true;
+    try {
+      const ingress = tunnel.config?.ingress;
+      // The account-scoped request and independently pinned Tunnel identity are
+      // authoritative. Configuration GET response metadata are optional in the
+      // provider schema; any supplied contradiction remains fatal.
       assert.ok(
-        item.hostname === host &&
-          (item.path || null) === path &&
-          item.service === publicationService &&
-          item.originRequest?.httpHostHeader === host,
-        'Cloudflare Tunnel ingress endpoint differs from the reviewed topology',
+        tunnel &&
+          (tunnel.tunnel_id === undefined || tunnel.tunnel_id === tunnelId) &&
+          (tunnel.account_id === undefined || tunnel.account_id === accountId) &&
+          (tunnel.source === undefined || tunnel.source === 'cloudflare') &&
+          Array.isArray(ingress) &&
+          ingress.length === expectedIngress.length + 2,
+        'Cloudflare Tunnel authority or ingress list differs from the reviewed topology',
       );
-      if (aud) {
+      for (const [index, [path, aud]] of expectedIngress.entries()) {
+        const item = ingress[index];
+        const access = item.originRequest?.access;
         assert.ok(
-          access?.required === true &&
-            access.teamName === tunnelTeamName &&
-            Array.isArray(access.audTag) &&
-            aud.length === access.audTag.length &&
-            aud.every(tag => access.audTag.includes(tag)),
-          'Cloudflare Tunnel Access audience differs from the reviewed topology',
+          item.hostname === host &&
+            (item.path || null) === path &&
+            item.service === publicationService &&
+            item.originRequest?.httpHostHeader === host,
+          'Cloudflare Tunnel ingress endpoint differs from the reviewed topology',
         );
-      } else {
-        assert.ok(!access || access.required === false, 'Cloudflare public protocol Tunnel entry has unexpected Access settings');
+        if (aud) {
+          assert.ok(
+            access?.required === true &&
+              access.teamName === tunnelTeamName &&
+              Array.isArray(access.audTag) &&
+              aud.length === access.audTag.length &&
+              aud.every(tag => access.audTag.includes(tag)),
+            'Cloudflare Tunnel Access audience differs from the reviewed topology',
+          );
+        } else {
+          assert.ok(!access || access.required === false, 'Cloudflare public protocol Tunnel entry has unexpected Access settings');
+        }
       }
+      const sshIngress = ingress.at(-2);
+      const sshAccess = sshIngress.originRequest?.access;
+      assert.ok(
+        sshIngress.hostname === managementHost &&
+          !sshIngress.path &&
+          sshIngress.service === managementService &&
+          sshAccess?.required === true &&
+          sshAccess.teamName === tunnelTeamName &&
+          Array.isArray(sshAccess.audTag) &&
+          sshAccess.audTag.length === 1 &&
+          sshAccess.audTag[0] === audits[managementHost],
+        'Cloudflare SSH ingress target or Access audience differs from the reviewed topology',
+      );
+      assert.ok(
+        !ingress.at(-1).hostname && !ingress.at(-1).path && ingress.at(-1).service === 'http_status:404',
+        'Cloudflare Tunnel must end with an unconditional 404',
+      );
+    } catch (error) {
+      if (!tolerateStaleIngress || !(error instanceof assert.AssertionError)) throw error;
+      ingressConverged = false;
     }
-    const sshIngress = ingress.at(-2);
-    const sshAccess = sshIngress.originRequest?.access;
-    assert.ok(
-      sshIngress.hostname === managementHost &&
-        !sshIngress.path &&
-        sshIngress.service === managementService &&
-        sshAccess?.required === true &&
-        sshAccess.teamName === tunnelTeamName &&
-        Array.isArray(sshAccess.audTag) &&
-        sshAccess.audTag.length === 1 &&
-        sshAccess.audTag[0] === audits[managementHost],
-      'Cloudflare SSH ingress target or Access audience differs from the reviewed topology',
-    );
-    assert.ok(
-      !ingress.at(-1).hostname && !ingress.at(-1).path && ingress.at(-1).service === 'http_status:404',
-      'Cloudflare Tunnel must end with an unconditional 404',
-    );
     const workerId = normalWorker?.id ?? null;
     const topology = {
       dns: dns[0].id,
@@ -842,14 +850,15 @@ export function createDeploymentEdge({
             routesReady: scriptPresent && routePlan.length > 0 && routesComplete,
             workerRoutesDeclared,
             publicProtocolEnabled,
+            ingressConverged,
           }
         : {}),
     };
   }
 
-  async function observeLifecycle({ backendExpected, ownerSetup = false }) {
+  async function observeLifecycle({ backendExpected, ownerSetup = false, tolerateStaleIngress = false }) {
     assert.ok(typeof backendExpected === 'boolean', 'Lifecycle backend observation mode is invalid');
-    const ingress = await observeIngress({ lifecycle: true });
+    const ingress = await observeIngress({ lifecycle: true, tolerateStaleIngress });
     const { origin: liveOrigin, clientId, clientSecret } = readFrontendReleaseConfiguration(accessEnv);
     assert.ok(liveOrigin.origin === target.origin, 'Protected identity origin differs from the pinned hostname');
     const credentials = { clientId, clientSecret };

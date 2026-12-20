@@ -275,6 +275,15 @@ test('edge observation refuses foreign SSH tags and direct ingress to the API', 
   assert.deepEqual(writes, []);
 });
 
+test('a read-only observation reports stale Tunnel ingress as unconverged instead of failing', async () => {
+  const { client, state, writes } = fixture();
+  state.bypassPublicationGate = true;
+  const observed = await client.observeIngress({ lifecycle: true, tolerateStaleIngress: true });
+  assert.equal(observed.ingressConverged, false);
+  await assert.rejects(client.observeIngress({ lifecycle: true }), /Tunnel ingress endpoint/u);
+  assert.deepEqual(writes, []);
+});
+
 test('Cloudflare optional Tunnel metadata does not block a verified scoped ingress, but contradictions do', async () => {
   const { client, state, writes } = fixture();
   state.omitTunnelMetadata = true;
