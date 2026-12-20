@@ -9,19 +9,12 @@ export const panel = style({
   background: themeVars.scratchBg,
 });
 
-export const summary = style({ minHeight: '2.7rem', padding: '0.7rem', color: themeVars.muted, cursor: 'pointer' });
+export const summary = style({ minHeight: '2.7rem', padding: '0.7rem 0.9rem', color: themeVars.muted, cursor: 'pointer' });
 
-export const note = style({
-  width: 'calc(100% - 1.2rem)',
-  minHeight: '5.5rem',
-  margin: '0 0.6rem 0.6rem',
-  resize: 'vertical',
-  minWidth: '0',
-  padding: '0.9rem',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '0.35rem',
-  color: themeVars.ink,
-  background: themeVars.paper,
-  font: 'inherit',
-  fontSize: '0.92rem',
-});
+export const body = style({ display: 'grid', gap: '0.7rem', padding: '0 0.9rem 0.9rem' });
+
+export const label = style({ display: 'grid', gap: '0.35rem', color: themeVars.muted, fontSize: '0.8125rem', fontWeight: '600' });
+
+export const actions = style({ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' });
+
+export const note = style({ minBlockSize: '5.5rem', resize: 'vertical', fontSize: '0.92rem' });

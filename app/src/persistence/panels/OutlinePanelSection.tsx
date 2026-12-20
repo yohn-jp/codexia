@@ -4,7 +4,7 @@ import type { ManuscriptPosition } from '../../editor/ManuscriptInput';
 import { formatHandoffHint, mergeContinueCandidates } from '../../resume/continueCandidates';
 import type { RecentActivityResumeState } from '../../resume/useRecentActivityResume';
 import { Button } from '../../ui/Button';
-import { TextInput } from '../../ui/Field';
+import { Select, TextInput } from '../../ui/Field';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
 import { documentKindLabel, type OutlineDocument, outlineAncestors } from '../outline-projection';
 import { PersistenceLegacyDraftImport } from '../PersistenceLegacyDraftImport';
@@ -274,7 +274,9 @@ export function OutlinePanelSection({
       <details className="pg-library-create-document">
         <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
         <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
-          <label htmlFor={`${idPrefix}-pg-document-title`}>文書名</label>
+          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-title`}>
+            文書名
+          </label>
           <TextInput
             id={`${idPrefix}-pg-document-title`}
             value={documentTitle}
@@ -283,8 +285,10 @@ export function OutlinePanelSection({
             required
             placeholder="章・シーン名"
           />
-          <label htmlFor={`${idPrefix}-pg-document-kind`}>種類</label>
-          <select
+          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-kind`}>
+            種類
+          </label>
+          <Select
             className={libraryStyle.select}
             id={`${idPrefix}-pg-document-kind`}
             value={documentKind}
@@ -294,9 +298,11 @@ export function OutlinePanelSection({
             <option value="chapter">章</option>
             <option value="scene">シーン</option>
             <option value="note">ノート</option>
-          </select>
-          <label htmlFor={`${idPrefix}-pg-document-parent`}>追加先</label>
-          <select
+          </Select>
+          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-parent`}>
+            追加先
+          </label>
+          <Select
             className={libraryStyle.select}
             id={`${idPrefix}-pg-document-parent`}
             value={newDocumentParent}
@@ -308,7 +314,7 @@ export function OutlinePanelSection({
                 {item.title}
               </option>
             ))}
-          </select>
+          </Select>
           <Button tone="outline" size="control" type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
             作成
           </Button>
@@ -325,7 +331,9 @@ export function OutlinePanelSection({
               if (renameTitle.trim()) void editStructure({ title: renameTitle.trim() });
             }}
           >
-            <label htmlFor={`${idPrefix}-pg-rename`}>新しい文書名</label>
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-rename`}>
+              新しい文書名
+            </label>
             <TextInput
               id={`${idPrefix}-pg-rename`}
               value={renameTitle}
@@ -345,8 +353,10 @@ export function OutlinePanelSection({
               if (moveTargetAvailable) void editStructure({ parentId: moveParent || null });
             }}
           >
-            <label htmlFor={`${idPrefix}-pg-move`}>移動先</label>
-            <select
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-move`}>
+              移動先
+            </label>
+            <Select
               className={libraryStyle.select}
               id={`${idPrefix}-pg-move`}
               value={moveParent}
@@ -363,7 +373,7 @@ export function OutlinePanelSection({
                   {target.label}
                 </option>
               ))}
-            </select>
+            </Select>
             <Button tone="outline" size="control" type="submit" disabled={!moveTargetAvailable}>
               文書を移動
             </Button>
@@ -376,7 +386,9 @@ export function OutlinePanelSection({
               void editStructure({ orderKey: String(orderRank).padStart(8, '0') });
             }}
           >
-            <label htmlFor={`${idPrefix}-pg-order`}>並び順</label>
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-order`}>
+              並び順
+            </label>
             <TextInput
               id={`${idPrefix}-pg-order`}
               type="number"
