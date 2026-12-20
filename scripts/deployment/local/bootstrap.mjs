@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -803,7 +804,14 @@ export async function buildDeps(
     return state.probe;
   };
 
-  const observeWorld = async ({ skipSchemaPlan = false } = {}) => {
+  const adoptionReceipt = path.join(stateDirectory, 'state-adoption.json');
+  const readAdoption = () => {
+    const stat = fs.lstatSync(adoptionReceipt, { throwIfNoEntry: false });
+    if (!stat) return null;
+    assert.ok(stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600, 'State 取込み記録の所有者または mode が不正です');
+    return JSON.parse(fs.readFileSync(adoptionReceipt, 'utf8'));
+  };
+  const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
     const observer = observerFor(await cloudflare.token('observation'));
@@ -822,21 +830,15 @@ export async function buildDeps(
     // absent-Frontend one, so the approved R4 prepares the host and adopts/configures the existing Cloudflare resources first
     // (an existing Service Token is never re-issued without approval). A Frontend that exists cannot be identified without the
     // probe, so that stays a stop that names the missing credential; it is never guessed.
-    const stateReachable = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false })?.isSocket() === true;
-    // The probe exists only after the approved IaC created it in an established State: skip the read when the State
-    // credentials or socket are not there yet (a first run, or one interrupted before the State backend existed).
-    const stateEstablished =
-      stateReachable &&
-      (() => {
-        try {
-          assertStateCredentials(serviceHome);
-          return true;
-        } catch {
-          return false;
-        }
-      })();
-    const probe = state.probe ?? (stateEstablished ? await readProbe() : null);
-    if (!probe) {
+    const socket = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false });
+    const credentialDirectory = fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false });
+    if (credentialDirectory) assertStateCredentials(serviceHome);
+    if (socket && !socket.isSocket()) throw new Error('State の接続先が Unix Socket ではありません。取り込みは行いません');
+    if (Boolean(socket) !== Boolean(credentialDirectory))
+      throw new NeedsAction('STATE_INCOMPLETE', 'State の接続先と資格情報が揃っていません', '既存 State の接続先・資格情報を確認してください');
+    const receipt = inspectAdoption ? readAdoption() : null;
+    const probe = state.probe ?? (socket ? await readProbe() : null);
+    if (!probe || receipt) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))
         return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
@@ -856,6 +858,15 @@ export async function buildDeps(
       });
       if ((await unprobed.observeDeployment({ allowAbsent: true })) === null)
         return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
+      const pristine = !socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent';
+      if (inspectAdoption && !state.protocolEnabled && (pristine || receipt) &&
+          host.host.backend?.state === 'absent' && host.host.transaction === null) {
+        const binding = { target: state.selection, hostId: host.host.hostId, tunnel, existing: observation.existing,
+          sourceSha: state.release.summary.sourceSha, origin: state.origin.origin };
+        if (receipt) assert.deepEqual(binding, receipt, '保存済みの State 取込み対象と実観測が一致しません');
+        await observer.assertTunnelIdle(state.selection.accountId, tunnel);
+        return { adoption: binding };
+      }
       throw new NeedsAction(
         'PROBE_CREDENTIAL',
         '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない',
@@ -1045,6 +1056,30 @@ export async function buildDeps(
     },
     cloudflare,
     observeWorld,
+    probeTokenAddress: PROBE_TOKEN_ADDRESS,
+    async prepareStateForAdoption(binding) {
+      return withHostLock(stateDirectory, async lock => {
+        const fresh = await observeWorld({ inspectAdoption: true });
+        assert.deepEqual(fresh.adoption, binding, 'State取込みの承認後に対象が変わりました。変更せず停止します');
+        const resume = readAdoption() !== null;
+        if (!resume) fs.writeFileSync(adoptionReceipt, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
+        if (!resume || !fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false }))
+          await withPrivateDirectory('codexia-state-adoption-', async directory => {
+          const extraVarsFile = path.join(directory, 'vars.json');
+          fs.writeFileSync(extraVarsFile, JSON.stringify({
+            codexia_bootstrap_stages: ['host', 'secrets', 'base', 'auth-runtime'],
+            codexia_auth_bootstrap_image: state.release.admission.certificate.image,
+            codexia_bootstrap_host_id: binding.hostId, codexia_bootstrap_secret_hashes: {},
+            codexia_connector_deferred: true, codexia_database_initialization_approved: true,
+            codexia_owner_setup_install_intent: true,
+            ...ownerSetupFrontendBindings(state.release.admission.frontend.identity, binding.origin),
+          }), { mode: 0o600, flag: 'wx' });
+          await ports.ansible.run('bootstrap', { target, extraVarsFile }, lock);
+        });
+        await convergeCloudflareWith({ deps: sessionDeps, target: binding.target, lock, adoption: binding, resume });
+      });
+    },
+    completeStateAdoption: () => fs.unlinkSync(adoptionReceipt),
     ports,
     lifecycle,
     get authSchemas() {
@@ -1093,6 +1128,7 @@ export async function buildDeps(
         const observer = observerFor(token);
         return {
           observe: target2 => observer.observe(target2),
+          assertTunnelIdle: (...args) => observer.assertTunnelIdle(...args),
           plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }),
         };
       },
@@ -1109,6 +1145,17 @@ export async function buildDeps(
           workingDirectory: hclDirectory,
           token,
         };
+      },
+      reconcileProbeRotation: async ({ lock, config, observation, rotate }) => {
+        if (!rotate.includes(PROBE_TOKEN_ADDRESS) || !observation.existing[PROBE_TOKEN_ADDRESS]) return;
+        const { service_token_credentials: credentials } = await readSensitiveOutputs(lock, config, {
+          names: ['service_token_credentials'],
+        });
+        const probe = credentials?.probe;
+        if (probe?.client_secret) return;
+        // An imported token exists in State and Cloudflare, but import does not populate the secret output.
+        // The regular Cloudflare change confirmation still binds the rotation to the exact saved plan.
+        state.probeSecretVersion ??= Math.floor(clock().getTime() / 1000);
       },
       prepare: toolchain,
       get prepared() {

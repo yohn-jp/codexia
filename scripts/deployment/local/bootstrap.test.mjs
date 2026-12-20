@@ -387,6 +387,37 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
   }
 });
 
+test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run は State 作成前に停止する', async () => {
+  const f = fixture();
+  const createHost = f.seams.localHostObserver;
+  f.seams.localHostObserver = (...args) => ({
+    observe: async options => {
+      const observed = await createHost(...args).observe(options);
+      observed.host.topology.storagePresent = false;
+      return observed;
+    },
+  });
+  let idle = true;
+  f.seams.createCloudflareObserver = () => ({
+    observe: async target => ({ target, existing: {
+      'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel', 'cloudflare_worker.frontend': 'worker',
+    }, absent: [] }),
+    assertTunnelIdle: async () => { assert.ok(idle, '旧 connector が接続中'); },
+  });
+  f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => ({ id: 'deployment' }) });
+  try {
+    for (const [command, expected] of [['plan', /新しい VM に State がなく/u], ['run', /state-adoption/u], ['run', /旧 connector が接続中/u]]) {
+      const lines = [];
+      assert.notEqual(await run([command, ...flags, '--service-home', f.home], f.seams, lines), 0);
+      assert.match(lines.join(''), expected);
+      assert.equal(fs.existsSync(path.join(f.home, '.local/state/codexia-deploy/state-adoption.json')), false);
+      if (command === 'run') idle = false;
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
 test('R8 prior Backend: the running image is backed by its own signed Release', async () => {
   const f = fixture();
   const acquired = [];

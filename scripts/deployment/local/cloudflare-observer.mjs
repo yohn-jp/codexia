@@ -159,6 +159,11 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
   const client = createClient({ token, fetchImpl });
 
   return {
+    async assertTunnelIdle(accountId, tunnelId) {
+      assert.ok(hex32.test(accountId) && uuid.test(tunnelId), 'Invalid Tunnel identity');
+      const connections = await client.listUnpaginated('tunnel connections', `/accounts/${accountId}/cfd_tunnel/${tunnelId}/connections`);
+      if (connections.length) fail('AMBIGUOUS', '既存 Tunnel に接続中の connector があります。旧 VM を停止して再観測してください');
+    },
     /** Observes `{ target: {accountId, zoneId}, existing: {address: id}, absent: [address] }` under the caller's lock. */
     async observe({ accountId, zoneId }) {
       assert.ok(hex32.test(accountId ?? '') && hex32.test(zoneId ?? ''), 'accountId and zoneId must be 32-character hex identifiers');
