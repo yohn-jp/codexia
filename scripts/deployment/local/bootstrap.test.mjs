@@ -399,14 +399,25 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
   });
   let idle = true;
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing: {
-      'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel', 'cloudflare_worker.frontend': 'worker',
-    }, absent: [] }),
-    assertTunnelIdle: async () => { assert.ok(idle, '旧 connector が接続中'); },
+    observe: async target => ({
+      target,
+      existing: {
+        'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel',
+        'cloudflare_worker.frontend': 'worker',
+      },
+      absent: [],
+    }),
+    assertTunnelConnectors: async () => {
+      assert.ok(idle, '旧 connector が接続中');
+    },
   });
   f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => ({ id: 'deployment' }) });
   try {
-    for (const [command, expected] of [['plan', /新しい VM に State がなく/u], ['run', /state-adoption/u], ['run', /旧 connector が接続中/u]]) {
+    for (const [command, expected] of [
+      ['plan', /新しい VM に State がなく/u],
+      ['run', /対話承認が必要/u],
+      ['run', /旧 connector が接続中/u],
+    ]) {
       const lines = [];
       assert.notEqual(await run([command, ...flags, '--service-home', f.home], f.seams, lines), 0);
       assert.match(lines.join(''), expected);
@@ -414,6 +425,90 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
       if (command === 'run') idle = false;
     }
   } finally {
+    f.cleanup();
+  }
+});
+
+test('State取込みはhost lock・限定Planを使い、connector起動後の中断は本人の接続と公開実測で完了する', async () => {
+  const f = fixture();
+  const createHost = f.seams.localHostObserver;
+  const tunnel = '00000000-0000-4000-8000-000000000001';
+  const local = '00000000-0000-4000-8000-000000000002';
+  let connected = null;
+  let frontendState = 'unknown';
+  const existing = { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel, 'cloudflare_worker.frontend': 'worker' };
+  f.seams.localHostObserver = (...args) => ({
+    observe: async options => {
+      const observed = await createHost(...args).observe(options);
+      observed.host.topology = {
+        storagePresent: Boolean(connected),
+        systemUnits: {
+          unitsMatch: Boolean(connected),
+          connectorReady: Boolean(connected),
+          connectorActive: Boolean(connected),
+          gateState: 'closed',
+        },
+      };
+      if (connected) observed.host.H = 'ready';
+      return observed;
+    },
+  });
+  f.seams.readLocalConnector = async () => ({ tunnelID: tunnel, connectorID: local, connections: [{ isConnected: true }] });
+  f.seams.createCloudflareObserver = () => ({
+    observe: async target => ({ target, existing, absent: [] }),
+    assertTunnelConnectors: async (_account, id, connector = null) => {
+      assert.equal(id, tunnel);
+      assert.equal(connected, connector, '別VMの接続');
+    },
+  });
+  f.seams.createDeploymentEdge = () => ({
+    observeDeployment: async () => ({ id: 'deployment' }),
+    observeLifecycle: async () => ({ frontendState, routesReady: true, publicProtocolEnabled: false, backend: null }),
+  });
+  const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+  try {
+    await deps.acquireRelease();
+    await deps.cloudflare.select();
+    const { adoption } = await deps.observeWorld({ inspectAdoption: true });
+    const calls = [];
+    deps.ports.ansible.run = async (stage, { extraVarsFile }, lock) => {
+      const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
+      assert.ok(lock.held());
+      assert.equal(vars.codexia_host_lock_holder_pid, process.pid);
+      assert.ok(vars.codexia_connector_deferred);
+      assert.equal(stage, 'bootstrap');
+      calls.push(stage);
+    };
+    deps.engine.importObservedResources = async (lock, _config, options) => {
+      assert.ok(lock.held());
+      assert.deepEqual(options.observation.existing, existing);
+      assert.throws(() => options.imports(options.observation, { serial: 7, resources: [] }), /空ではない/u);
+      calls.push('import');
+      return { status: 'IMPORTED' };
+    };
+    deps.engine.changeInfrastructure = async (lock, _config, options) => {
+      assert.ok(lock.held());
+      assert.deepEqual(options.allow, { create: [], update: [], delete: [], rotate: [deps.probeTokenAddress] });
+      calls.push('plan');
+      return { status: 'NOOP' };
+    };
+    await deps.prepareStateForAdoption(adoption);
+    assert.deepEqual(calls, ['bootstrap', 'import', 'plan']);
+    const receipt = path.join(deps.stateDirectory, 'state-adoption.json');
+    assert.ok(fs.existsSync(receipt));
+    deps.rememberProbe({ clientId: 'test-client', clientSecret: 'test-secret' });
+    connected = '00000000-0000-4000-8000-000000000003';
+    await assert.rejects(deps.completeStateAdoption(adoption), /別VMの接続/u);
+    connected = local;
+    await assert.rejects(deps.completeStateAdoption(adoption), /Frontend identity/u);
+    assert.ok(fs.existsSync(receipt));
+    frontendState = 'running';
+    const verified = await deps.completeStateAdoption(adoption);
+    assert.equal(verified.edge.frontendState, 'running');
+    assert.equal(fs.existsSync(receipt), false);
+    assert.deepEqual(calls, ['bootstrap', 'import', 'plan']);
+  } finally {
+    await deps.dispose();
     f.cleanup();
   }
 });

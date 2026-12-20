@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -8,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
+import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { currentHostLock, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
@@ -20,7 +20,7 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { backendExpectedByHost, planFromObservations } from '../preflight/observe.mjs';
+import { backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
@@ -229,6 +229,11 @@ export const defaultSeams = Object.freeze({
   prepareToolchain,
   checkEnvironment,
   createDeploymentEdge,
+  readLocalConnector: async () => {
+    const response = await fetch('http://127.0.0.1:2000/diag/tunnel', { redirect: 'error', signal: AbortSignal.timeout(3000) });
+    assert.equal(response.status, 200, 'connector の診断情報を取得できません');
+    return response.json();
+  },
 });
 
 /** One list of preconditions for doctor, plan and run (the credential storage is part of the environment, never a doctor-only check). */
@@ -806,10 +811,33 @@ export async function buildDeps(
 
   const adoptionReceipt = path.join(stateDirectory, 'state-adoption.json');
   const readAdoption = () => {
-    const stat = fs.lstatSync(adoptionReceipt, { throwIfNoEntry: false });
-    if (!stat) return null;
-    assert.ok(stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600, 'State 取込み記録の所有者または mode が不正です');
-    return JSON.parse(fs.readFileSync(adoptionReceipt, 'utf8'));
+    let fd;
+    try {
+      fd = fs.openSync(adoptionReceipt, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+    try {
+      const stat = fs.fstatSync(fd);
+      assert.ok(
+        stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600,
+        'State 取込み記録の所有者または mode が不正です',
+      );
+      return JSON.parse(fs.readFileSync(fd, 'utf8'));
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  const verifyLocalConnector = async (binding, units, observer) => {
+    assert.ok(units?.unitsMatch && units.connectorActive && units.connectorReady, '認定済み connector の稼働を確認できません');
+    const identity = await seam.readLocalConnector();
+    assert.ok(typeof identity.connectorID === 'string' && identity.connectorID.length > 0, 'ローカル connector ID を確認できません');
+    assert.ok(
+      identity.tunnelID === binding.tunnel && identity.connections?.some(item => item.isConnected === true),
+      'ローカル connector が承認対象 Tunnel に接続していません',
+    );
+    await observer.assertTunnelConnectors(binding.target.accountId, binding.tunnel, identity.connectorID);
   };
   const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false } = {}) => {
     state.edgeOptions = null;
@@ -824,6 +852,8 @@ export async function buildDeps(
     state.protocolEnabled = protocolObserved(observation);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
+    const receipt = inspectAdoption ? readAdoption() : null;
+    if (receipt) assert.deepEqual(receipt.existing, observation.existing, '記録した対象と Cloudflare 資源の観測結果が変わりました');
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
     // The Tunnel exists but the probe credential cannot be read (State not yet established, or no stored probe). The Worker
     // deployment is observable with the read token alone: if the Frontend is positively absent the world is the ordinary
@@ -835,8 +865,11 @@ export async function buildDeps(
     if (credentialDirectory) assertStateCredentials(serviceHome);
     if (socket && !socket.isSocket()) throw new Error('State の接続先が Unix Socket ではありません。取り込みは行いません');
     if (Boolean(socket) !== Boolean(credentialDirectory))
-      throw new NeedsAction('STATE_INCOMPLETE', 'State の接続先と資格情報が揃っていません', '既存 State の接続先・資格情報を確認してください');
-    const receipt = inspectAdoption ? readAdoption() : null;
+      throw new NeedsAction(
+        'STATE_INCOMPLETE',
+        'State の接続先と資格情報が揃っていません',
+        '既存 State の接続先・資格情報を確認してください',
+      );
     const probe = state.probe ?? (socket ? await readProbe() : null);
     if (!probe || receipt) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
@@ -856,15 +889,33 @@ export async function buildDeps(
         readToken: await cloudflare.token('observation'),
         accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin },
       });
-      if ((await unprobed.observeDeployment({ allowAbsent: true })) === null)
+      if ((await unprobed.observeDeployment({ allowAbsent: true })) === null) {
+        assert.ok(!receipt, '記録した Frontend deployment がありません。取込みを中止します');
         return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
-      const pristine = !socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent';
-      if (inspectAdoption && !state.protocolEnabled && (pristine || receipt) &&
-          host.host.backend?.state === 'absent' && host.host.transaction === null) {
-        const binding = { target: state.selection, hostId: host.host.hostId, tunnel, existing: observation.existing,
-          sourceSha: state.release.summary.sourceSha, origin: state.origin.origin };
+      }
+      const pristine =
+        !socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent';
+      if (
+        inspectAdoption &&
+        !state.protocolEnabled &&
+        (pristine || receipt) &&
+        host.host.backend?.state === 'absent' &&
+        host.host.transaction === null
+      ) {
+        const binding = {
+          target: state.selection,
+          hostId: host.host.hostId,
+          tunnel,
+          existing: observation.existing,
+          sourceSha: state.release.summary.sourceSha,
+          origin: state.origin.origin,
+        };
         if (receipt) assert.deepEqual(binding, receipt, '保存済みの State 取込み対象と実観測が一致しません');
-        await observer.assertTunnelIdle(state.selection.accountId, tunnel);
+        if (receipt && probe && host.host.topology?.systemUnits?.connectorActive) {
+          await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
+          return { adoption: binding, connectorRunning: true };
+        }
+        await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
         return { adoption: binding };
       }
       throw new NeedsAction(
@@ -1056,6 +1107,7 @@ export async function buildDeps(
     },
     cloudflare,
     observeWorld,
+    interactiveAdoption: !nonInteractive && !values['auto-approve'],
     probeTokenAddress: PROBE_TOKEN_ADDRESS,
     async prepareStateForAdoption(binding) {
       return withHostLock(stateDirectory, async lock => {
@@ -1065,21 +1117,39 @@ export async function buildDeps(
         if (!resume) fs.writeFileSync(adoptionReceipt, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
         if (!resume || !fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false }))
           await withPrivateDirectory('codexia-state-adoption-', async directory => {
-          const extraVarsFile = path.join(directory, 'vars.json');
-          fs.writeFileSync(extraVarsFile, JSON.stringify({
-            codexia_bootstrap_stages: ['host', 'secrets', 'base', 'auth-runtime'],
-            codexia_auth_bootstrap_image: state.release.admission.certificate.image,
-            codexia_bootstrap_host_id: binding.hostId, codexia_bootstrap_secret_hashes: {},
-            codexia_connector_deferred: true, codexia_database_initialization_approved: true,
-            codexia_owner_setup_install_intent: true,
-            ...ownerSetupFrontendBindings(state.release.admission.frontend.identity, binding.origin),
-          }), { mode: 0o600, flag: 'wx' });
-          await ports.ansible.run('bootstrap', { target, extraVarsFile }, lock);
-        });
+            const extraVarsFile = path.join(directory, 'vars.json');
+            fs.writeFileSync(
+              extraVarsFile,
+              JSON.stringify({
+                codexia_bootstrap_stages: ['host', 'secrets', 'base', 'auth-runtime'],
+                codexia_host_lock_holder_pid: process.pid,
+                codexia_auth_bootstrap_image: state.release.admission.certificate.image,
+                codexia_bootstrap_host_id: binding.hostId,
+                codexia_bootstrap_secret_hashes: {},
+                codexia_connector_deferred: true,
+                codexia_database_initialization_approved: true,
+                codexia_owner_setup_install_intent: true,
+                ...ownerSetupFrontendBindings(state.release.admission.frontend.identity, binding.origin),
+              }),
+              { mode: 0o600, flag: 'wx' },
+            );
+            await ports.ansible.run('bootstrap', { target, extraVarsFile }, lock);
+          });
         await convergeCloudflareWith({ deps: sessionDeps, target: binding.target, lock, adoption: binding, resume });
       });
     },
-    completeStateAdoption: () => fs.unlinkSync(adoptionReceipt),
+    async completeStateAdoption(binding) {
+      return withHostLock(stateDirectory, async () => {
+        const resumed = await observeWorld({ inspectAdoption: true });
+        assert.deepEqual(resumed.adoption, binding);
+        assert.equal(resumed.connectorRunning, true);
+        const verified = await observeWorld();
+        assert.equal(verified.edge?.frontendState, 'running', 'Frontend identity を実測できません');
+        assert.ok(r4PublicationReady(verified.host, verified.edge), '公開経路または新 VM の準備が完了していません');
+        fs.unlinkSync(adoptionReceipt);
+        return verified;
+      });
+    },
     ports,
     lifecycle,
     get authSchemas() {
@@ -1128,7 +1198,7 @@ export async function buildDeps(
         const observer = observerFor(token);
         return {
           observe: target2 => observer.observe(target2),
-          assertTunnelIdle: (...args) => observer.assertTunnelIdle(...args),
+          assertTunnelConnectors: (...args) => observer.assertTunnelConnectors(...args),
           plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }),
         };
       },

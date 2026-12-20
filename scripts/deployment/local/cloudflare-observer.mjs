@@ -159,10 +159,18 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
   const client = createClient({ token, fetchImpl });
 
   return {
-    async assertTunnelIdle(accountId, tunnelId) {
+    async assertTunnelConnectors(accountId, tunnelId, localId = null) {
       assert.ok(hex32.test(accountId) && uuid.test(tunnelId), 'Invalid Tunnel identity');
       const connections = await client.listUnpaginated('tunnel connections', `/accounts/${accountId}/cfd_tunnel/${tunnelId}/connections`);
-      if (connections.length) fail('AMBIGUOUS', '既存 Tunnel に接続中の connector があります。旧 VM を停止して再観測してください');
+      if (localId !== null) {
+        assert.ok(uuid.test(localId), '新 VM の connector ID を確認できません');
+        assert.ok(
+          connections.length === 1 &&
+            connections[0].id === localId &&
+            connections[0].conns?.some(connection => connection.is_pending_reconnect === false),
+          '新 VM だけが接続することを Cloudflare で確認できません',
+        );
+      } else if (connections.length) fail('AMBIGUOUS', '既存 Tunnel に接続中の connector があります。旧 VM を停止して再観測してください');
     },
     /** Observes `{ target: {accountId, zoneId}, existing: {address: id}, absent: [address] }` under the caller's lock. */
     async observe({ accountId, zoneId }) {

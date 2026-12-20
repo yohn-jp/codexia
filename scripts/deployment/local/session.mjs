@@ -373,7 +373,7 @@ export async function convergeCloudflareWith({ deps, target, allowUpdate = [], l
     const seen = await observer.observe(target);
     if (adoption) {
       assert.deepEqual(seen.existing, adoption.existing, '承認した資源とCloudflareの観測が一致しません');
-      await observer.assertTunnelIdle(target.accountId, adoption.tunnel);
+      await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
     const imported = await engine.importObservedResources(lock, config, {
       variables: infrastructure.variables,
@@ -383,7 +383,10 @@ export async function convergeCloudflareWith({ deps, target, allowUpdate = [], l
         if (adoption && state) {
           if (!resume) assert.ok(state.serial === 0 && state.resources?.length === 0, 'State が空ではないため取り込みません');
           for (const [address, id] of stateResourceIds(state)) {
-            assert.ok(Object.hasOwn(adoption.existing, address) && adoption.existing[address] === id, '記録済みの State が取込み対象と一致しません');
+            assert.ok(
+              Object.hasOwn(adoption.existing, address) && adoption.existing[address] === id,
+              '記録済みの State が取込み対象と一致しません',
+            );
           }
         }
         return observer.plannedImports({ observation, state });
@@ -404,7 +407,7 @@ export async function convergeCloudflareWith({ deps, target, allowUpdate = [], l
     const observation = await observer.observe(target);
     if (adoption) {
       assert.deepEqual(observation.existing, adoption.existing);
-      await observer.assertTunnelIdle(target.accountId, adoption.tunnel);
+      await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
     await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate });
@@ -488,7 +491,7 @@ export async function installConnector({ deps, target, adoption }) {
     if (adoption) {
       assert.equal(tunnelId, adoption.tunnel);
       const observer = infrastructure.observer(await deps.cloudflare.token('observation'));
-      await observer.assertTunnelIdle(target.accountId, tunnelId);
+      await observer.assertTunnelConnectors(target.accountId, tunnelId);
     }
     const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token', 'service_token_credentials'] });
     if (outputs.tunnel_id !== tunnelId)
@@ -675,19 +678,38 @@ export async function runLocalBootstrap({ command, deps }) {
         );
         if (observed.adoption) {
           const binding = observed.adoption;
-          if (command !== 'run') throw new NeedsAction('STATE_ADOPTION', '新しい VM に State がなく、既存の Cloudflare 資源があります', 'run で対象を確認し、取り込みを選択してください');
-          if (!(await ui.approve({
-            id: 'state-adoption', binding, title: 'State のない新しい VM に既存資源を取り込む',
-            details: [`対象: ${binding.origin} / Tunnel ${binding.tunnel}`, ...Object.keys(binding.existing).sort()],
-            impact: ['この VM の PostgreSQL、空の State、Owner 登録用のスキーマを準備する。原稿・旧データは復元しない',
-              '既存資源の import と、失われた観測用 Service Token 資格の更新は各計画を確認して実行する',
-              '旧 VM の connector を停止し、自動起動しないようにしてください。接続がないという観測だけでは停止を保証できません'],
-            question: '旧 VM が再接続しないことを確認し、この VM に取り込みますか？',
-          }))) throw new NeedsAction('NOT_APPROVED', 'State の取り込みを中止しました', '変更はありません');
-          await deps.prepareStateForAdoption(binding);
-          await installConnector({ deps, target, adoption: binding });
-          deps.completeStateAdoption();
-          observed = await deps.observeWorld();
+          if (command !== 'run')
+            throw new NeedsAction(
+              'STATE_ADOPTION',
+              '新しい VM に State がなく、既存の Cloudflare 資源があります',
+              'run で対象を確認し、取り込みを選択してください',
+            );
+          if (!deps.interactiveAdoption)
+            throw new NeedsAction(
+              'STATE_ADOPTION_MANUAL',
+              'State の取込みは対話承認が必要です',
+              '--auto-approve と --non-interactive を外して実行してください',
+            );
+          if (
+            !(await ui.approve({
+              id: 'state-adoption',
+              binding,
+              title: 'State のない新しい VM に既存資源を取り込む',
+              details: [`対象: ${binding.origin} / Tunnel ${binding.tunnel}`, ...Object.keys(binding.existing).sort()],
+              impact: [
+                'この VM の PostgreSQL、空の State、Owner 登録用のスキーマを準備する。原稿・旧データは復元しない',
+                '既存資源の import と、失われた観測用 Service Token 資格の更新は各計画を確認して実行する',
+                '旧 VM の connector を停止し、自動起動しないようにしてください。接続がないという観測だけでは停止を保証できません',
+              ],
+              question: '旧 VM が再接続しないことを確認し、この VM に取り込みますか？',
+            }))
+          )
+            throw new NeedsAction('NOT_APPROVED', 'State の取り込みを中止しました', '変更はありません');
+          if (!observed.connectorRunning) {
+            await deps.prepareStateForAdoption(binding);
+            await installConnector({ deps, target, adoption: binding });
+          }
+          observed = await deps.completeStateAdoption(binding);
         }
         const intent = intentOf(observed);
         const probeFailures = observed.edge?.probeFailures;
