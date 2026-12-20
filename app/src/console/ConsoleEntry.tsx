@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { BackupConsole } from './BackupConsole';
 import { ConsoleSetup } from './ConsoleSetup';
 import * as styles from './console.css';
-import { consumeConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return';
+import { CONSOLE_RETURN_FALLBACK, consumeConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return';
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
 
 const SECTIONS = [
@@ -141,25 +141,11 @@ export function ConsoleEntry() {
     }
   }
 
-  function returnToAuthoring(): void {
-    try {
-      const target = consumeConsoleReturnLocation(window.location.search, window.sessionStorage);
-      window.location.assign(target);
-    } catch {
-      setMessage('執筆画面への戻り先を確認できませんでした。ブラウザーの戻る操作をお試しください。');
-    }
-  }
-
   if (route === 'setup')
     return (
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
-          <header className={styles.masthead}>
-            <ConsoleBrand returnLabel />
-            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
-              執筆画面へ戻る
-            </Button>
-          </header>
+          <ConsoleMasthead />
           <ConsoleSetup consoleUrl={consoleHref('/console')} headingId={`${uniqueElementId}-console-title`} />
         </div>
       </main>
@@ -169,9 +155,7 @@ export function ConsoleEntry() {
     return (
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
-          <header className={styles.masthead}>
-            <ConsoleBrand />
-          </header>
+          <ConsoleMasthead />
           <section className={styles.panel}>
             <p className={styles.eyebrow}>404</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
@@ -192,9 +176,7 @@ export function ConsoleEntry() {
     return (
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
-          <header className={styles.masthead}>
-            <ConsoleBrand />
-          </header>
+          <ConsoleMasthead />
           <section className={styles.panel}>
             <p className={styles.eyebrow}>OWNER-SESSION</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
@@ -212,12 +194,7 @@ export function ConsoleEntry() {
     return (
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
-          <header className={styles.masthead}>
-            <ConsoleBrand />
-            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
-              執筆画面へ戻る
-            </Button>
-          </header>
+          <ConsoleMasthead />
           <section className={styles.panel}>
             <p className={styles.eyebrow}>接続を確認</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
@@ -230,9 +207,6 @@ export function ConsoleEntry() {
               <Button type="button" disabled={busy} onClick={() => void inspect()}>
                 再試行
               </Button>
-              <Button tone="quiet" type="button" onClick={returnToAuthoring}>
-                執筆画面へ戻る
-              </Button>
             </div>
           </section>
         </div>
@@ -243,12 +217,7 @@ export function ConsoleEntry() {
     return (
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
-          <header className={styles.masthead}>
-            <ConsoleBrand />
-            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
-              執筆画面へ戻る
-            </Button>
-          </header>
+          <ConsoleMasthead />
           <section className={styles.signIn} aria-labelledby={`${uniqueElementId}-console-title`}>
             <p className={styles.eyebrow}>OWNER-SESSION</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
@@ -300,12 +269,7 @@ export function ConsoleEntry() {
     return (
       <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
         <div className={styles.wrap}>
-          <header className={styles.masthead}>
-            <ConsoleBrand />
-            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
-              執筆画面へ戻る
-            </Button>
-          </header>
+          <ConsoleMasthead />
           <section className={styles.panel}>
             <p className={styles.eyebrow}>403 · FORBIDDEN</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
@@ -314,11 +278,6 @@ export function ConsoleEntry() {
             <p role="alert" className={styles.lead}>
               このセッションは管理コンソールの所有者として確認されませんでした。管理情報は表示していません。
             </p>
-            <div className={styles.actionRow}>
-              <Button tone="quiet" type="button" onClick={returnToAuthoring}>
-                執筆画面へ戻る
-              </Button>
-            </div>
           </section>
         </div>
       </main>
@@ -327,17 +286,7 @@ export function ConsoleEntry() {
   return (
     <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
       <div className={styles.wrap}>
-        <header className={styles.masthead}>
-          <ConsoleBrand returnLabel />
-          <div className={styles.mastheadActions}>
-            <span className={styles.session} role="status">
-              所有者セッションを確認済み
-            </span>
-            <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
-              執筆画面へ戻る
-            </Button>
-          </div>
-        </header>
+        <ConsoleMasthead ownerConfirmed />
         <div className={styles.layout}>
           <aside className={styles.sidebar} aria-label="管理メニュー">
             <p className={styles.eyebrow}>OWNER CONSOLE</p>
@@ -409,9 +358,6 @@ export function ConsoleEntry() {
               <Button type="button" disabled={busy} onClick={() => void inspect()}>
                 セッションを再確認
               </Button>
-              <Button tone="quiet" type="button" onClick={returnToAuthoring}>
-                執筆画面へ戻る
-              </Button>
             </div>
           </section>
         </div>
@@ -420,17 +366,65 @@ export function ConsoleEntry() {
   );
 }
 
-/** Masthead brand link back to Desktop: the Codexia mark and wordmark shared with the entry screens. */
-function ConsoleBrand({ returnLabel = false }: { returnLabel?: boolean }) {
+function consoleReturnTarget(action: 'preview' | 'consume'): string {
+  try {
+    const search = window.location.search;
+    const storage = window.sessionStorage;
+    return action === 'consume' ? consumeConsoleReturnLocation(search, storage) : resolveConsoleReturnLocation(search, storage).target;
+  } catch {
+    return CONSOLE_RETURN_FALLBACK;
+  }
+}
+
+function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean }) {
+  const [returnError, setReturnError] = useState(false);
+
+  function returnToAuthoring(): void {
+    try {
+      window.location.assign(consoleReturnTarget('consume'));
+    } catch {
+      setReturnError(true);
+    }
+  }
+
   return (
-    <a className={styles.brand} href="/desktop/" aria-label={returnLabel ? 'Codexiaへ戻る' : undefined}>
-      <img className={styles.brandIcon} src="/favicon.svg" alt="" width="28" height="28" />
-      <span>
-        Codexia
-        <span className={styles.brandMark} aria-hidden="true">
-          .
-        </span>
-      </span>
-    </a>
+    <>
+      <header className={styles.masthead}>
+        <a
+          className={styles.brand}
+          href={consoleReturnTarget('preview')}
+          aria-label="Codexiaへ戻る"
+          onClick={event => {
+            // Native modified clicks do not consume a one-tab handoff.
+            if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            returnToAuthoring();
+          }}
+        >
+          <img className={styles.brandIcon} src="/favicon.svg" alt="" width="28" height="28" />
+          <span>
+            Codexia
+            <span className={styles.brandMark} aria-hidden="true">
+              .
+            </span>
+          </span>
+        </a>
+        <div className={styles.mastheadActions}>
+          {Boolean(ownerConfirmed) && (
+            <span className={styles.session} role="status">
+              所有者セッションを確認済み
+            </span>
+          )}
+          <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
+            執筆画面へ戻る
+          </Button>
+        </div>
+      </header>
+      {Boolean(returnError) && (
+        <p role="alert" className={styles.alert}>
+          執筆画面へ移動できませんでした。ブラウザーの戻る操作をお試しください。
+        </p>
+      )}
+    </>
   );
 }
