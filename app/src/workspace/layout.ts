@@ -38,6 +38,7 @@ const PANEL_ID = /^[A-Za-z][A-Za-z0-9._:-]{0,159}$/;
 const NODE_ID = /^(split|stack)-[A-Za-z0-9-]{1,80}$/;
 const MAX_DEPTH = 12;
 const MAX_NODES = 64;
+const WRITING_SUPPORT_SPLIT_ID = 'split-writing-support';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -321,7 +322,9 @@ export function hideWorkspacePanel(layout: WorkspaceLayout, panelId: string): Wo
   if (!visiblePanelIds(layout.root).includes(panelId) || visiblePanelIds(layout.root).length <= 1) return layout;
   const root = removePanel(layout.root, panelId);
   if (!root) return layout;
-  return { ...layout, preset: 'custom', root, hiddenPanelIds: [...layout.hiddenPanelIds, panelId] };
+  const editorOnlyWriting =
+    layout.root.type === 'split' && layout.root.id === WRITING_SUPPORT_SPLIT_ID && root.type === 'leaf' && root.panelId === 'editor';
+  return { ...layout, preset: editorOnlyWriting ? 'writing' : 'custom', root, hiddenPanelIds: [...layout.hiddenPanelIds, panelId] };
 }
 
 function addToFirstPanel(node: WorkspaceNode, panelId: string, root: WorkspaceNode): WorkspaceNode {
@@ -332,20 +335,44 @@ function addToFirstPanel(node: WorkspaceNode, panelId: string, root: WorkspaceNo
 
 export function showWorkspacePanel(layout: WorkspaceLayout, panelId: string): WorkspaceLayout {
   if (visiblePanelIds(layout.root).includes(panelId) || !validPanelId(panelId)) return layout;
-  // Preserve the editor as the primary research surface when opening a hidden tool.
-  // Use the existing auxiliary stack, including after the first activation makes
-  // the layout custom. Never move or rewrite an author's separately saved layout.
-  const root =
-    layout.root.type === 'split' &&
-    layout.root.children.length === 2 &&
-    layout.root.children[0]?.type === 'leaf' &&
-    layout.root.children[0].panelId === 'editor' &&
-    layout.root.children[1]?.type === 'stack'
-      ? {
-          ...layout.root,
-          children: layout.root.children.map((child, index) => (index === 1 ? addToFirstPanel(child, panelId, layout.root) : child)),
-        }
-      : addToFirstPanel(layout.root, panelId, layout.root);
+  const base = layout.root;
+  // Only splits created for writing tools opt into the new destination.
+  // Existing custom trees can have the same shape but different author intent.
+  let root: WorkspaceNode;
+  if (layout.preset === 'writing' && base.type === 'leaf' && base.panelId === 'editor') {
+    root = { type: 'split', id: WRITING_SUPPORT_SPLIT_ID, direction: 'horizontal', children: [base, leaf(panelId)], sizes: [68, 32] };
+  } else if (base.type === 'split') {
+    const [left, middle, right] = base.children;
+    const writingSupport = base.id === WRITING_SUPPORT_SPLIT_ID && base.direction === 'horizontal';
+    const editorFirst = left?.type === 'leaf' && left.panelId === 'editor' && base.children.length === 2;
+    const writingRegions =
+      base.direction === 'horizontal' &&
+      left?.type === 'leaf' &&
+      left.panelId === 'outline' &&
+      middle?.type === 'leaf' &&
+      middle.panelId === 'editor';
+    if ((layout.preset === 'writing' || writingSupport) && writingRegions && base.children.length === 2) {
+      root = {
+        ...base,
+        id: WRITING_SUPPORT_SPLIT_ID,
+        children: [...base.children, leaf(panelId)],
+        sizes: writingSupport ? [...base.sizes.map(size => size * 0.74), 26] : [20, 54, 26],
+      };
+    } else {
+      const supportIndex =
+        writingSupport && writingRegions && base.children.length === 3 && right?.type !== 'split'
+          ? 2
+          : editorFirst && (middle?.type === 'stack' || (writingSupport && middle?.type === 'leaf'))
+            ? 1
+            : 0;
+      root = {
+        ...base,
+        children: base.children.map((child, index) => (index === supportIndex ? addToFirstPanel(child, panelId, base) : child)),
+      };
+    }
+  } else {
+    root = addToFirstPanel(base, panelId, base);
+  }
   const updated = {
     ...layout,
     preset: 'custom' as const,

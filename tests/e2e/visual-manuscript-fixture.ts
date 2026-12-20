@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { type AuthorizeAuthor, type AuthorSession, expect } from './author-oauth-fixture';
+import { workspaceHeading } from './author-oauth-server';
 import { expectServerSaved, manuscriptEditor } from './postgres-fixture';
 
 const prose = [
@@ -207,7 +208,7 @@ export async function buildManuscript(page: Page, mode: 'desktop', authorizeAuth
   const fixture = await seedVisualManuscript(initial);
   const author = await authorizeAuthor(mode, page, { path: `/${mode}/projects/${fixture.project.id}/scenes/${fixture.firstScene.id}` });
   await expect(manuscriptEditor(page)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Database workspace' })).toBeVisible();
+  await expect(workspaceHeading(page)).toBeVisible();
   await expectServerSaved(page);
   await expect(manuscriptEditor(page)).toContainText('誰かが選ばなかった未来');
   return { ...fixture, author };

@@ -9,6 +9,10 @@ import { type BrowserContext, expect, type Locator, type Page } from '@playwrigh
 import { type BetterAuthFixture, startBetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { browserServerProfile, hasRestoredBrowserProfile } from './browser-server-profile';
 
+export function workspaceHeading(page: Page): Locator {
+  return page.getByRole('heading', { level: 1, name: '作品ワークスペース', exact: true });
+}
+
 export type Shell = 'desktop';
 export interface AuthorNavigation {
   path?: string;
@@ -266,7 +270,7 @@ export async function signInAuthorBrowser(
   page.on('requestfinished', observe);
   try {
     phases.navigation = now();
-    const expectedView = navigation.expectedView ?? page.getByRole('heading', { name: 'Database workspace' });
+    const expectedView = navigation.expectedView ?? workspaceHeading(page);
     const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
     if (navigation.continueCurrentPage) await page.reload();
     else await page.goto(destination.href);

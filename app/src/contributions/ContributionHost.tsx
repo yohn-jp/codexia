@@ -104,6 +104,7 @@ export function ContributionHost({
 
 export function MountedContribution({
   item,
+  showTitle = true,
   projectId,
   authorScope,
   snapshot,
@@ -116,6 +117,7 @@ export function MountedContribution({
   keepAcrossSnapshots = false,
 }: {
   item: UiContribution;
+  showTitle?: boolean;
   projectId: string;
   authorScope: string;
   snapshot: SnapshotId | null;
@@ -171,6 +173,7 @@ export function MountedContribution({
             return getSnapshot();
           },
           signal: controller.signal,
+          formClass: part => styles.browserPanelForm[part],
           readCurrentEditor: () => hostCallbacksRef.current.readCurrentEditor(),
           navigateDocument: navigateDocument
             ? async path => {
@@ -299,7 +302,7 @@ export function MountedContribution({
 
   return (
     <article className={`contribution-card ${styles.card}`} aria-label={item.title}>
-      <h3 className={styles.cardTitle}>{item.title}</h3>
+      {showTitle ? <h3 className={styles.cardTitle}>{item.title}</h3> : null}
       {Boolean(error) && (
         <StatusMessage tone="error" data-kind="error" role="status">
           {error}
@@ -320,5 +323,7 @@ export function WorkspaceContribution(
   const allowed = workspaceContributions(props.contributions, props.modules).some(
     item => item.id === props.item.id && item.module === props.item.module && item.action === props.item.action,
   );
-  return allowed ? <MountedContribution {...props} /> : <p role="status">このパネルは利用できません。</p>;
+  if (!allowed) return <p role="status">このパネルは利用できません。</p>;
+  // This form opens with its setup heading; the workspace already names the Assistant panel.
+  return <MountedContribution {...props} showTitle={props.item.id !== 'assistant.context'} />;
 }

@@ -44,9 +44,9 @@ export const topbar = style({
   flex: '0 0 auto',
   alignItems: 'center',
   justifyContent: 'space-between',
-  gap: 'clamp(12px, 2vw, 28px)',
+  gap: 'clamp(8px, 1vw, 16px)',
   paddingBlock: '0',
-  paddingInline: 'clamp(18px, 3vw, 44px)',
+  paddingInline: 'clamp(12px, 1.5vw, 24px)',
   borderColor: themeVars.folioEdge,
   borderBottom: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
@@ -85,6 +85,7 @@ export const breadcrumb = style({
   display: 'flex',
   minWidth: '0',
   maxInlineSize: 'min(52vw, 46rem)',
+  justifyContent: 'flex-end',
   alignItems: 'center',
   gap: '8px',
   overflow: 'hidden',
@@ -92,12 +93,11 @@ export const breadcrumb = style({
   fontSize: '12px',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  '@media': {
-    '(max-width: 1180px)': { display: 'none' },
-  },
 });
 
 export const breadcrumbCurrent = style({
+  flexShrink: '0',
+  maxWidth: '65%',
   minWidth: '0',
   overflow: 'hidden',
   color: themeVars.ink,

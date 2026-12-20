@@ -1,4 +1,4 @@
-import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import type { BrowserModuleContext, BrowserModuleDefinition, BrowserPanelFormPart } from '@codexia/contracts';
 import { DEFAULT_LOCAL_INFERENCE_PORT, LocalInferenceClient, type LocalModel } from './local-inference.js';
 import { StationInferenceBridge } from './station-inference.js';
 
@@ -225,12 +225,36 @@ function mountAspect(root: HTMLElement, context: BrowserModuleContext, cleanup: 
 }
 
 function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup: Cleanup): void {
-  root.append(
-    element(
-      'p',
-      '既存の共有コンテキストプロンプトを、明示操作時にだけローカルのOpenAI互換モデルへ送信します。接続設定と外部MCP利用許可はこの画面を閉じると破棄されます。',
-    ),
-  );
+  const paint = <T extends HTMLElement>(node: T, part: BrowserPanelFormPart): T => {
+    const className = context.formClass?.(part);
+    if (className) node.className = className;
+    return node;
+  };
+  const section = (title: string) => {
+    const panel = paint(element('section'), 'section');
+    panel.append(paint(element('h4', title), 'heading'));
+    return panel;
+  };
+  const field = (label: string, control: HTMLElement) => {
+    const node = paint(element('label'), 'field');
+    paint(control, control instanceof HTMLSelectElement ? 'select' : 'text');
+    const wrapper = control === port ? paint(element('span'), 'compact') : undefined;
+    wrapper?.append(control);
+    node.append(element('span', label), wrapper ?? control);
+    return node;
+  };
+  const actionRow = (...actions: HTMLButtonElement[]) => {
+    const row = paint(element('div'), 'actions');
+    row.append(...actions);
+    return row;
+  };
+  const status = () => {
+    const node = paint(element('output'), 'status');
+    node.setAttribute('aria-live', 'polite');
+    return node;
+  };
+  const formLayout = paint(element('div'), 'stack');
+  root.append(formLayout);
   const scene = input('scene ID'),
     question = input('質問・用途'),
     character = input('character ID');
@@ -251,17 +275,21 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   const client = new LocalInferenceClient();
   const apiKey = input('任意。メモリ内のみ');
   apiKey.type = 'password';
+  // This is a transient local-service token, not an account password or submitted form.
   apiKey.autocomplete = 'off';
+  apiKey.autocapitalize = 'off';
   apiKey.spellcheck = false;
   const port = element('input');
   port.type = 'number';
+  port.autocomplete = 'off';
   port.min = '1';
   port.max = '65535';
   port.step = '1';
   port.value = String(DEFAULT_LOCAL_INFERENCE_PORT);
   port.inputMode = 'numeric';
-  const localAddress = element('output', `接続先: http://127.0.0.1:${DEFAULT_LOCAL_INFERENCE_PORT}/v1`);
-  const diagnose = button('接続を診断してモデルを取得');
+  const localAddress = paint(element('output', `接続先: http://127.0.0.1:${DEFAULT_LOCAL_INFERENCE_PORT}/v1`), 'endpoint');
+  const diagnose = paint(button('接続を診断'), 'primary');
+  diagnose.setAttribute('aria-label', '接続を診断してモデルを取得');
   const diagnosisStatus = status();
   const model = element('select');
   model.disabled = true;
@@ -278,7 +306,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     field('ポート番号（127.0.0.1に固定）', port),
     localAddress,
     field('任意のAPIキー（この画面を閉じると破棄）', apiKey),
-    diagnose,
+    actionRow(diagnose),
     diagnosisStatus,
     field('モデル', model),
   );
@@ -288,9 +316,11 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   externalAllowed.disabled = true;
   const externalStatus = status();
   externalStatus.textContent = '外部MCPへの利用許可はオフです。';
-  const externalSection = section('外部MCPからの推論');
+  const externalSection = section('外部MCPからの推論（WebSocket）');
+  const consentLabel = paint(element('label'), 'consent');
+  consentLabel.append(paint(externalAllowed, 'check'), element('span', '接続中だけ推論を許可する'));
   externalSection.append(
-    field('接続中だけ推論を許可する', externalAllowed),
+    consentLabel,
     element(
       'p',
       'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。同じ作品では、別パネルのタブでも推論できます。許可をオフにするか、このパネルを閉じると停止します。',
@@ -332,6 +362,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     port.disabled = settingsLocked;
     apiKey.disabled = settingsLocked;
     diagnose.disabled = settingsLocked;
+    diagnose.setAttribute('aria-busy', String(diagnosing));
     model.disabled = settingsLocked || availableModels.length === 0;
     generate.disabled = !hasModel || settingsLocked || !promptInputReady();
     cancel.disabled = directController === null;
@@ -427,12 +458,12 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   diagnose.addEventListener('click', handleDiagnose);
   cleanup.push(() => diagnose.removeEventListener('click', handleDiagnose));
 
-  const view = button('コンテキストを表示');
-  const prompt = button('プロンプトを表示');
+  const view = paint(button('コンテキストを表示'), 'secondary');
+  const prompt = paint(button('プロンプトを表示'), 'secondary');
   const outcome = status(),
     promptStatus = status();
-  const result = element('div'),
-    promptResult = element('div');
+  const result = paint(element('div'), 'result'),
+    promptResult = paint(element('div'), 'result');
   const generate = button('ローカル生成');
   const cancel = button('生成をキャンセル');
   cancel.disabled = true;
@@ -555,22 +586,26 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     () => void runAction(context, 'assistant.context.prompt.preview', promptInput(), prompt, promptStatus, promptResult),
     cleanup,
   );
-  root.append(
-    settings,
-    externalSection,
+  const promptSection = section('プロンプトと参照範囲');
+  promptSection.append(
     field('シーンID', scene),
     field('範囲', scope),
     field('キャラクターID（characterのみ）', character),
     field('用途', purpose),
     field('質問', question),
-    view,
+    actionRow(view, prompt),
     outcome,
     result,
-    prompt,
     promptStatus,
     promptResult,
-    inferenceSection,
   );
+  const generationActions = actionRow(paint(generate, 'primary'), paint(cancel, 'secondary'));
+  inferenceSection.insertBefore(generationActions, inferenceStatus);
+  paint(inferenceResult, 'result');
+  for (const note of [...settings.children, ...externalSection.children, ...inferenceSection.children]) {
+    if (note instanceof HTMLParagraphElement) paint(note, 'help');
+  }
+  formLayout.append(settings, externalSection, promptSection, inferenceSection);
 }
 
 const contributions: Record<
@@ -579,7 +614,7 @@ const contributions: Record<
 > = {
   'assistant.rewrite': { title: 'ローカル言い換え', mount: mountRewrite },
   'assistant.aspect-review': { title: '章のローカルレビュー', mount: mountAspect },
-  'assistant.context': { title: '外部AI向けコンテキスト', mount: mountContext },
+  'assistant.context': { title: 'AI連携', mount: mountContext },
 };
 
 export const browserModule: BrowserModuleDefinition = {
@@ -587,7 +622,9 @@ export const browserModule: BrowserModuleDefinition = {
     const contribution = contributions[id];
     if (!contribution) throw new Error(`Unknown assistant contribution: ${id}`);
     const cleanup: Cleanup = [];
-    root.replaceChildren(element('h3', contribution.title));
+    // The workspace contribution card already supplies the AI panel heading.
+    if (id === 'assistant.context') root.replaceChildren();
+    else root.replaceChildren(element('h3', contribution.title));
     contribution.mount(root, context, cleanup);
     const abort = () => {
       for (const dispose of cleanup.splice(0)) dispose();

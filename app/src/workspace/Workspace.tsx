@@ -85,9 +85,9 @@ function panelVariant(panelId: string, maximized: boolean, elsewhere: boolean): 
   return editor ? 'editor' : 'plain';
 }
 
-function headingVariant(panelId: string, layoutEditing: boolean): keyof typeof styles.panelHeading {
+function headingVariant(panelId: string, layoutEditing: boolean, tabbed: boolean): keyof typeof styles.panelHeading {
   if (layoutEditing) return 'editing';
-  return panelId === 'editor' ? 'editorHidden' : 'plain';
+  return tabbed || panelId === 'editor' ? 'hidden' : 'plain';
 }
 
 function bodyVariant(panelId: string): keyof typeof styles.panelBody {
@@ -152,6 +152,7 @@ function RetainedPanel({
 }
 
 interface PanelFrameProps {
+  tabbed?: boolean;
   panelId: string;
   panel?: WorkspacePanel;
   layoutEditing: boolean;
@@ -165,6 +166,7 @@ interface PanelFrameProps {
 }
 
 function PanelFrame({
+  tabbed = false,
   panelId,
   panel,
   layoutEditing,
@@ -213,7 +215,7 @@ function PanelFrame({
       data-workspace-panel={panelId}
       aria-labelledby={domId('st-workspace-heading', panelId)}
     >
-      <header className={`${styles.panelHeading[headingVariant(panelId, layoutEditing)]} st-workspace-panel-heading`}>
+      <header className={`${styles.panelHeading[headingVariant(panelId, layoutEditing, tabbed && !maximized)]} st-workspace-panel-heading`}>
         {layoutEditing ? (
           <div
             className={`${styles.dragGrip} st-workspace-drag-grip`}
@@ -423,6 +425,7 @@ function WorkspaceTree({
           tabIndex={0}
         >
           <PanelFrame
+            tabbed
             panelId={node.activePanelId}
             panel={catalog.get(node.activePanelId)}
             layoutEditing={layoutEditing}
@@ -703,7 +706,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         const allowed = runPreflight && beforeLayoutChange ? await beforeLayoutChange() : true;
         if (!isCurrent()) return false;
         if (!allowed) {
-          setMessage('回復Journalの状態を確認できないため、パネル配置は変更していません。');
+          setMessage('回復用ジャーナルの状態を確認できないため、パネル配置は変更していません。');
           return false;
         }
         setLayout(current => (isCurrent() ? change(current) : current));
@@ -960,9 +963,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           if (!event.currentTarget.open) setPanelQuery('');
         }}
       >
-        <summary className={styles.panelMenuSummary} aria-label="パネル">
-          {layout.preset === 'research' ? 'その他の調査パネル' : 'パネル'}
-        </summary>
+        <summary className={styles.panelMenuSummary}>パネル一覧</summary>
         <div className={`${styles.panelMenuList} st-workspace-panel-menu-list`}>
           <label className={`${styles.panelMenuSearch} st-workspace-panel-menu-search`}>
             パネルを検索
@@ -979,26 +980,46 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             const isFloating = floating.some(item => item.panelId === panel.id);
             return (
               <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} key={panel.id}>
-                <span className={styles.panelMenuItemTitle}>{panel.title}</span>
-                <button className={styles.panelMenuButton} type="button" disabled={changing} onClick={() => openPanelFromMenu(panel.id)}>
-                  {isFloating ? `${panel.title}を配置に戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
-                </button>
-                {visible && (
-                  <button
-                    className={styles.panelMenuButton}
+                <div className={styles.panelMenuIdentity}>
+                  <span className={styles.panelMenuItemTitle}>{panel.title}</span>
+                  <span className={styles.panelMenuState}>{isFloating ? '別ウィンドウで表示中' : visible ? '配置中' : '非表示'}</span>
+                </div>
+                <div className={styles.panelMenuActions}>
+                  <Button
+                    tone="outline"
+                    size="inline"
                     type="button"
-                    disabled={changing || visibleIds.length <= 1}
-                    onClick={() => hidePanel(panel.id)}
-                  >{`${panel.title}を隠す`}</button>
-                )}
-                {visible && visibleIds.length > 1 ? (
-                  <button
-                    className={styles.panelMenuButton}
-                    type="button"
+                    aria-label={isFloating ? `${panel.title}を配置に戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
                     disabled={changing}
-                    onClick={() => floatPanel(panel.id)}
-                  >{`${panel.title}を別ウィンドウにする`}</button>
-                ) : null}
+                    onClick={() => openPanelFromMenu(panel.id)}
+                  >
+                    {isFloating ? '戻す' : visible ? '開く' : '表示'}
+                  </Button>
+                  {visible && (
+                    <Button
+                      tone="chrome"
+                      size="inline"
+                      type="button"
+                      aria-label={`${panel.title}を隠す`}
+                      disabled={changing || visibleIds.length <= 1}
+                      onClick={() => hidePanel(panel.id)}
+                    >
+                      隠す
+                    </Button>
+                  )}
+                  {visible && visibleIds.length > 1 ? (
+                    <Button
+                      tone="chrome"
+                      size="inline"
+                      type="button"
+                      aria-label={`${panel.title}を別ウィンドウにする`}
+                      disabled={changing}
+                      onClick={() => floatPanel(panel.id)}
+                    >
+                      別ウィンドウ
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             );
           })}
