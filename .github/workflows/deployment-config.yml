@@ -41,7 +41,7 @@ concurrency:
 jobs:
   configuration:
     name: Verify Ansible configuration
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -82,7 +82,7 @@ jobs:
           ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-host-validation.sh
   opentofu-iac:
     name: Verify OpenTofu IaC foundation
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read

@@ -61,7 +61,7 @@ jobs:
   contract:
     name: Verify isolated bootstrap controller contract
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
@@ -130,7 +130,7 @@ jobs:
   runtime-identity:
     name: Derive the existing runtime SSH public key before R4
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && inputs.mode == 'bootstrap'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: codexia-production
     outputs:
@@ -165,7 +165,7 @@ jobs:
     needs: runtime-identity
     name: Protected production controller (${{ inputs.mode }})
     if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && inputs.mode != 'provision-backups' && (inputs.mode != 'bootstrap' || needs.runtime-identity.result == 'success')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     environment:
       name: codexia-bootstrap
@@ -357,7 +357,7 @@ jobs:
       always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && ((inputs.mode == 'bootstrap' && needs.bootstrap.result == 'success') ||
       (inputs.mode == 'provision-backups' && needs.bootstrap.result == 'skipped'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: codexia-production
     permissions:

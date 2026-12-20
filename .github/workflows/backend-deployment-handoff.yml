@@ -37,7 +37,7 @@ jobs:
       github.event.workflow_run.head_repository.id == github.repository_id &&
       github.event.workflow_run.head_repository.owner.id == github.repository_owner_id &&
       github.event.workflow_run.head_repository.full_name == github.repository)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
       certified-full-image: ${{ steps.verify.outputs.full-image || steps.manual.outputs.full-image }}
@@ -108,7 +108,7 @@ jobs:
       needs.verify-handoff.outputs.certified-full-image != '' &&
       needs.verify-handoff.outputs.verified-main-sha != '' &&
       needs.verify-handoff.outputs.deployment-certificate != ''
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     environment:
       name: codexia-production

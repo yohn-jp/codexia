@@ -132,7 +132,7 @@ jobs:
       github.event.workflow_run.head_repository.id == github.repository_id &&
       github.event.workflow_run.head_repository.owner.id == github.repository_owner_id &&
       github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -160,7 +160,7 @@ jobs:
     name: Resolve verified backend promotion
     needs: source
     if: needs.source.result == 'success' && needs.source.outputs.affected == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
       contents: read
@@ -289,7 +289,7 @@ jobs:
       needs.source.result == 'success' && needs.source.outputs.affected == 'true' &&
       ((needs.promotion.result == 'success' && needs.promotion.outputs.promoted == 'true' && needs.build-test.result == 'skipped') ||
       ((needs.promotion.result != 'success' || needs.promotion.outputs.promoted != 'true') && needs.build-test.result == 'success'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 70
     permissions:
       contents: write

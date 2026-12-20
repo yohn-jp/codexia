@@ -125,7 +125,7 @@ jobs:
       github.event.workflow_run.head_repository.id == github.repository_id &&
       github.event.workflow_run.head_repository.owner.id == github.repository_owner_id &&
       github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -157,7 +157,7 @@ jobs:
     if: >-
       needs.source.result == 'success' && needs.source.outputs.affected == 'true' &&
       github.event.workflow_run.event == 'push' && vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET != ''
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: codexia-production
     permissions:
@@ -320,7 +320,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_run' && needs.source.result == 'success' &&
       needs.source.outputs.affected == 'true' && needs.preflight.result == 'success' && needs.build.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     concurrency:
       group: codexia-production
@@ -438,7 +438,7 @@ jobs:
   initial-frontend:
     name: Publish canonical frontend for initial owner enrollment
     if: github.event_name == 'workflow_dispatch' && github.event.repository.name == 'codexia' && github.event.repository.default_branch == 'main' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: codexia-production
     concurrency:
