@@ -269,10 +269,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   model.append(modelPlaceholder);
   const settings = section('ローカルモデル接続設定');
   settings.append(
-    element(
-      'p',
-      'OpenAI 互換サーバーをこの端末で起動し、このサイトからの接続を許可してください。別パネルのタブに移動しても接続は続きます。このパネルを閉じるか作品を離れると設定を消去します。',
-    ),
+    element('p', 'OpenAI 互換サーバーをこの端末で起動し、このサイトからの接続を許可してください。設定はパネルを閉じると消去されます。'),
     field('ポート番号（127.0.0.1に固定）', port),
     localAddress,
     field('任意のAPIキー（この画面を閉じると破棄）', apiKey),
