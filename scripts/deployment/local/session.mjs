@@ -299,8 +299,11 @@ const PHASE_NAME = {
 /** Report the engine's verdict in the vocabulary of the contract: VERIFIED, FAILED, UNKNOWN, NOT_RUN. */
 function reportVerdict(ui, result, diagnostics) {
   for (const [phase, state] of Object.entries(result.phases)) {
-    if (state !== 'NOT_RUN' || !ui.step)
-      ui.notice(
+    // The verdict line below says VERIFIED once; a verified phase is not announced a second time in the styled flow.
+    if (ui.step && state === 'VERIFIED' && result.verdict === 'VERIFIED') {
+      // reported by the verdict
+    } else if (state !== 'NOT_RUN' || !ui.step)
+      (state === 'FAILED' || state === 'UNKNOWN' ? (ui.error ?? ui.notice) : ui.notice)(
         `${PHASE_NAME[phase] ?? phase}  ${state}${result.errors[phase] && !result.failures?.[phase]?.diagnostic ? ` — ${redactText(result.errors[phase])}` : ''}`,
       );
     const failure = result.failures?.[phase];
@@ -327,7 +330,12 @@ function reportVerdict(ui, result, diagnostics) {
       evidence: described?.evidence ?? (failure?.task ? { failedTask: failure.task } : {}),
     });
   }
-  (result.verdict === 'VERIFIED' ? (ui.success ?? ui.notice) : (ui.error ?? ui.notice))(`結果: ${result.verdict}`);
+  const phaseNames = Object.keys(result.phases)
+    .filter(phase => result.phases[phase] === 'VERIFIED')
+    .map(phase => PHASE_NAME[phase] ?? phase);
+  (result.verdict === 'VERIFIED' ? (ui.success ?? ui.notice) : (ui.error ?? ui.notice))(
+    `結果: ${result.verdict}${ui.step && result.verdict === 'VERIFIED' && phaseNames.length ? `（${phaseNames.join('・')}）` : ''}`,
+  );
   return result.verdict === 'VERIFIED' ? EXIT.OK : result.verdict === 'FAILED' ? EXIT.FAILED : EXIT.UNKNOWN;
 }
 
@@ -347,7 +355,8 @@ export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
 export async function convergeCloudflareWith({ deps, target, allowUpdate = [], lock: heldLock }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
-  await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
+  if (infrastructure.prepared) await infrastructure.prepare();
+  else await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
   const token = await deps.cloudflare.token('infrastructure');
   const v = infrastructure.variables;
   const names = { repositoryId: v.repository_id, productHostname: v.product_hostname, managementHostname: v.management_hostname };
@@ -427,7 +436,8 @@ export async function convergeCloudflareWith({ deps, target, allowUpdate = [], l
 export async function installConnector({ deps, target }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
-  await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
+  if (infrastructure.prepared) await infrastructure.prepare();
+  else await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
   const observation = await infrastructure.observer(await deps.cloudflare.token('observation')).observe(target);
   const tunnelId = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
   if (!tunnelId) throw new NeedsAction('CONNECTOR_TUNNEL_ABSENT', 'Tunnelが未作成。Cloudflare収束が先', 'R4をやり直す');
@@ -565,6 +575,7 @@ export async function runLocalBootstrap({ command, deps }) {
   const completedStages = [];
   const execute = async () => {
     try {
+      ui.intro?.('Codexia Bootstrap');
       ui.step?.('前提条件を検査');
       const checks = await deps.checkEnvironment();
       reportChecks(ui, checks);
@@ -622,7 +633,7 @@ export async function runLocalBootstrap({ command, deps }) {
       const target = await deps.cloudflare.select();
       if (ui.step) {
         ui.success?.('Cloudflare の変更対象を確認');
-        ui.notice(`Account\n${target.accountId}\nZone\n${target.zoneId}`);
+        ui.notice(`Account ${target.accountId}\nZone    ${target.zoneId}`);
       } else ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
 
       let nextStages = null;
@@ -1033,7 +1044,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     `完了した工程（実観測で確認済み）: ${completedStages.length ? completedStages.map(stage => STAGE_NAME[stage] ?? stage).join(' → ') : 'なし'}`,
     ...(facts.origin ? [`利用 URL: ${facts.origin}${activated ? '' : '（Owner 登録・有効化が済むまで通常利用は未開始）'}`] : []),
     ...(facts.managementHostname
-      ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH。Access policy を通った運用者のみ）`]
+      ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`]
       : []),
     `この実行で未実施・未検証: ${[
       activated ? null : '通常 Backend の有効化',
@@ -1047,5 +1058,6 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
   ];
   showNote(ui, 'Bootstrap の結果', lines);
   // A box wraps long lines and adds its frame, which breaks a copied command: it is printed once, bare, on a single line.
+  ui.outro?.(state);
   if (resumeShown) (ui.command ?? ui.notice)(resumeOf(deps));
 }

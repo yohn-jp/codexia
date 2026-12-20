@@ -1066,6 +1066,9 @@ export async function buildDeps(
         };
       },
       prepare: toolchain,
+      get prepared() {
+        return Boolean(state.toolchain);
+      },
       get connectorPin() {
         return connectorPin();
       },
