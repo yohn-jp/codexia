@@ -681,9 +681,15 @@ export async function runLocalBootstrap({ command, deps }) {
         let enrollmentKey;
         const interactiveRun = command === 'run' && deps.multiStage;
         const axes = plan.observation.state;
-        // An issued grant can resume publication, but the one-time key cannot be shown again.
-        const resumePublication =
-          shape?.bootstrapMode === 'owner-setup' && observed.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null;
+        const grantBinding = observed.host.database?.ownerSetupCheckpoint?.grantBindingSha256;
+        const hasIssuedGrant = typeof grantBinding === 'string';
+        if (shape?.bootstrapMode === 'owner-setup' && !hasIssuedGrant && grantBinding !== null)
+          throw new UnknownState(
+            'OWNER_SETUP_CHECKPOINT_UNKNOWN',
+            '登録キーの発行状態を確認できません。発行も公開再開も行いません',
+            'VM の登録状態を確認して同じ設定で再実行',
+          );
+        const resumePublication = shape?.bootstrapMode === 'owner-setup' && hasIssuedGrant;
         const detail = [
           '公開 origin',
           observed.edge?.origin ?? '未確認',

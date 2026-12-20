@@ -551,6 +551,13 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
       requests.push(request);
       return true;
     };
+    const withoutCheckpoint = s.readWorld();
+    delete withoutCheckpoint.host.database.ownerSetupCheckpoint;
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(withoutCheckpoint));
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN);
+    assert.deepEqual(requests, []);
+    assert.ok(s.notices.some(line => /OWNER_SETUP_CHECKPOINT_UNKNOWN/u.test(line)));
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(interrupted));
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(
       requests.map(request => request.id),
