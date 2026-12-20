@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -17,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
 import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
+import { Select } from '../ui/Field';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import type { FloatingPanelLayout } from './floating';
 import {
@@ -616,6 +618,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const [moveTarget, setMoveTarget] = useState<string>(() => panelIds.find(id => id !== 'editor') ?? '');
   const [placement, setPlacement] = useState<Placement>('tab');
   const [layoutEditing, setLayoutEditing] = useState(false);
+  const moveControlsId = useId();
   const [presetRevision, setPresetRevision] = useState(0);
   const [message, setMessage] = useState('');
   const [panelQuery, setPanelQuery] = useState('');
@@ -1025,91 +1028,91 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           })}
         </div>
       </details>
-      <Button
-        tone="quietMuted"
-        size="control"
-        className={`${styles.saveButton} st-workspace-save`}
-        type="button"
-        aria-label="配置を保存"
-        onClick={save}
-        disabled={changing}
-      >
-        配置を保存
-      </Button>
+      <div className={styles.layoutActions}>
+        <Button tone="quietMuted" size="control" type="button" aria-label="配置を保存" onClick={save} disabled={changing}>
+          配置を保存
+        </Button>
+        <Button
+          tone={layoutEditing ? 'outline' : 'quietMuted'}
+          size="control"
+          type="button"
+          aria-controls={moveControlsId}
+          aria-expanded={layoutEditing}
+          onClick={() => {
+            if (!layoutEditing && panelMenuRef.current?.open) panelMenuRef.current.open = false;
+            setLayoutEditing(!layoutEditing);
+          }}
+        >
+          レイアウト
+        </Button>
+      </div>
     </div>
   );
-  const layoutMoveMenu = (
-    <details
-      className={`${styles.moveMenu[layoutEditing ? 'editing' : 'idle']} st-workspace-move-menu`}
-      open={layoutEditing}
-      onToggle={event => {
-        const open = event.currentTarget.open;
-        setLayoutEditing(open);
-        if (open && panelMenuRef.current?.open) panelMenuRef.current.open = false;
-      }}
+  const layoutMoveControls = (
+    <fieldset
+      id={moveControlsId}
+      className={`${styles.moveControls} st-workspace-move-controls`}
+      aria-label="パネルの配置"
+      hidden={!layoutEditing}
     >
-      <summary className={styles.moveMenuSummary[layoutEditing ? 'open' : 'idle']}>レイアウト</summary>
-      <div className={`${styles.moveControls[layoutEditing ? 'open' : 'idle']} st-workspace-move-controls`}>
-        <label className={styles.moveLabel}>
-          <span>移動するパネル</span>
-          <select
-            className={styles.moveSelect}
-            value={moveSource}
-            onChange={event => setMoveSource(event.target.value)}
-            disabled={changing || visibleIds.length < 2}
-          >
-            {visibleIds.map(id => (
+      <label className={styles.moveLabel}>
+        <span>移動するパネル</span>
+        <Select
+          className={styles.moveSelect}
+          value={moveSource}
+          onChange={event => setMoveSource(event.target.value)}
+          disabled={changing || visibleIds.length < 2}
+        >
+          {visibleIds.map(id => (
+            <option value={id} key={id}>
+              {titleOf(id)}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <label className={styles.moveLabel}>
+        <span>移動先のパネル</span>
+        <Select
+          className={styles.moveSelect}
+          value={moveTarget}
+          onChange={event => setMoveTarget(event.target.value)}
+          disabled={changing || visibleIds.length < 2}
+        >
+          {visibleIds
+            .filter(id => id !== moveSource)
+            .map(id => (
               <option value={id} key={id}>
                 {titleOf(id)}
               </option>
             ))}
-          </select>
-        </label>
-        <label className={styles.moveLabel}>
-          <span>移動先のパネル</span>
-          <select
-            className={styles.moveSelect}
-            value={moveTarget}
-            onChange={event => setMoveTarget(event.target.value)}
-            disabled={changing || visibleIds.length < 2}
-          >
-            {visibleIds
-              .filter(id => id !== moveSource)
-              .map(id => (
-                <option value={id} key={id}>
-                  {titleOf(id)}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label className={styles.moveLabel}>
-          <span>配置</span>
-          <select
-            className={styles.moveSelect}
-            value={placement}
-            onChange={event => setPlacement(event.target.value as Placement)}
-            disabled={changing}
-          >
-            <option value="tab">同じタブ</option>
-            <option value="left">左</option>
-            <option value="right">右</option>
-            <option value="top">上</option>
-            <option value="bottom">下</option>
-          </select>
-        </label>
-        <Button
-          tone="primary"
-          size="control"
-          className={styles.moveButton}
-          type="button"
-          aria-label="パネルを移動"
-          disabled={changing || !moveSource || !moveTarget}
-          onClick={() => movePanel(moveSource, moveTarget, placement)}
+        </Select>
+      </label>
+      <label className={styles.moveLabel}>
+        <span>配置</span>
+        <Select
+          className={styles.moveSelect}
+          value={placement}
+          onChange={event => setPlacement(event.target.value as Placement)}
+          disabled={changing}
         >
-          移動
-        </Button>
-      </div>
-    </details>
+          <option value="tab">同じタブ</option>
+          <option value="left">左</option>
+          <option value="right">右</option>
+          <option value="top">上</option>
+          <option value="bottom">下</option>
+        </Select>
+      </label>
+      <Button
+        tone="primary"
+        size="control"
+        type="button"
+        aria-label="パネルを移動"
+        disabled={changing || !moveSource || !moveTarget}
+        onClick={() => movePanel(moveSource, moveTarget, placement)}
+      >
+        移動
+      </Button>
+    </fieldset>
   );
   const noteActivePanel = (target: EventTarget | null): void => {
     if (!(target instanceof HTMLElement)) return;
@@ -1128,9 +1131,9 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       onFocusCapture={event => noteActivePanel(event.target)}
       onPointerDownCapture={event => noteActivePanel(event.target)}
     >
-      <div className={`${styles.controls[layoutEditing ? 'editing' : 'idle']} st-workspace-desktop-controls`}>
+      <div className={`${styles.controls} st-workspace-desktop-controls`}>
         {workspaceToolbar}
-        {layoutMoveMenu}
+        {layoutMoveControls}
       </div>
 
       {persistenceState === 'invalid' ? (
