@@ -1,3 +1,5 @@
+export const CONSOLE_RETURN_FALLBACK = '/desktop/';
+
 const HANDOFF_PREFIX = 'codexia.console.return.v1:';
 const HANDOFF_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
@@ -59,10 +61,10 @@ export function resolveConsoleReturnLocation(
   const params = new URLSearchParams(search);
   const values = params.getAll('return');
   const id = values[0];
-  if (values.length !== 1 || id === undefined || !HANDOFF_ID.test(id)) return { target: '/desktop/', id: null };
+  if (values.length !== 1 || id === undefined || !HANDOFF_ID.test(id)) return { target: CONSOLE_RETURN_FALLBACK, id: null };
   const stored = storage.getItem(`${HANDOFF_PREFIX}${id}`);
   const target = stored ? safeAuthorPath(stored) : null;
-  if (!target) return { target: '/desktop/', id };
+  if (!target) return { target: CONSOLE_RETURN_FALLBACK, id };
   return { target, id };
 }
 

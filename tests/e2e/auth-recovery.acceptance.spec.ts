@@ -224,7 +224,10 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
     await anonymousRequest.dispose();
   }
 
-  await page.getByRole('button', { name: '執筆画面へ戻る', exact: true }).first().click();
+  const returnButton = page.getByRole('button', { name: '執筆画面へ戻る', exact: true });
+  await expect(returnButton).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Codexiaへ戻る', exact: true })).toHaveAttribute('href', authoringUrl.slice(origin.length));
+  await returnButton.click();
   await expect.poll(() => page.url()).toBe(authoringUrl);
   expect((await readPersistenceDrafts(page)).some(record => record.documentId === fixture.scene.id && record.markdown === draft)).toBe(
     true,
@@ -295,6 +298,22 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   await expect(page.getByRole('navigation', { name: '管理コンソール' })).toHaveCount(0);
   await page.unroute(ownerSessionWithBearer, sendBearerToOwnerSession);
   await virtualAuthenticator?.detach();
+
+  // A browser that blocks storage must still offer one safe way back from the unavailable console.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', {
+      get() {
+        throw new DOMException('Storage is blocked for this document', 'SecurityError');
+      },
+    });
+  });
+  await page.route(ownerSessionWithBearer, route => route.fulfill({ status: 503 }));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '管理コンソールを利用できません', exact: true })).toBeVisible();
+  await expect(returnButton).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Codexiaへ戻る', exact: true })).toHaveAttribute('href', '/desktop/');
+  await returnButton.click();
+  await expect(page).toHaveURL(`${origin}/desktop/`);
 });
 
 test('a failed Cookie Session logout keeps the editor protected and lets the author retry', async ({ page, authorizeAuthor }) => {
