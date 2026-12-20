@@ -280,6 +280,8 @@ test('a read-only observation reports stale Tunnel ingress as unconverged instea
   state.bypassPublicationGate = true;
   const observed = await client.observeIngress({ lifecycle: true, tolerateStaleIngress: true });
   assert.equal(observed.ingressConverged, false);
+  const lifecycle = await client.observeLifecycle({ backendExpected: false, tolerateStaleIngress: true }).catch(error => error);
+  assert.doesNotMatch(String(lifecycle?.message ?? ''), /Tunnel ingress endpoint/u);
   await assert.rejects(client.observeIngress({ lifecycle: true }), /Tunnel ingress endpoint/u);
   assert.deepEqual(writes, []);
 });

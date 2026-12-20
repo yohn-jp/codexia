@@ -928,7 +928,7 @@ export function createDeploymentEdge({
       probeFailures.backend = classifyEdgeFailure(error);
     }
     if (!backendExpected && backend !== null) throw new Error('Public backend contradicts observed host absence');
-    const after = await observeIngress({ lifecycle: true });
+    const after = await observeIngress({ lifecycle: true, tolerateStaleIngress });
     assert.deepEqual(
       { deployment: ingress.deployment, ingressDigest: ingress.ingressDigest, scriptPresent: ingress.scriptPresent },
       { deployment: after.deployment, ingressDigest: after.ingressDigest, scriptPresent: after.scriptPresent },
