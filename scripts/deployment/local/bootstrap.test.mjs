@@ -885,7 +885,7 @@ test('Release verification and target configuration are separate steps; prefligh
   const f = fixture();
   const steps = [];
   try {
-    const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
+    const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home, '--enable-public-protocol']), {
       ui: { notice() {}, step: line => steps.push(line) },
       seams: f.seams,
     });
@@ -898,7 +898,7 @@ test('Release verification and target configuration are separate steps; prefligh
       assert.match(steps[0], /公開先の設定/u);
       assert.equal(
         deps.resumeCommand({ privileged: false }),
-        `sudo -u codexia -H /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`,
+        `sudo -u codexia -H /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test --enable-public-protocol`,
       );
       assert.deepEqual(deps.summaryFacts(), {
         origin: 'https://example.test',
@@ -909,9 +909,13 @@ test('Release verification and target configuration are separate steps; prefligh
       });
       assert.equal(
         deps.resumeCommand(),
-        `sudo /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`,
+        `sudo /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test --enable-public-protocol`,
       );
-      assert.doesNotMatch(deps.resumeCommand(), /--approve|token|secret/u);
+      const command = deps.resumeCommand();
+      assert.doesNotMatch(command, /--approve|token|secret/u);
+      const resumed = parseCli(command.split(' ').slice(2));
+      assert.equal(resumed.command, 'run');
+      assert.equal(resumed.values['enable-public-protocol'], true);
       assert.equal((await deps.preflightHost()).host.M, 'ready');
       assert.equal(typeof deps.progress, 'object');
     } finally {

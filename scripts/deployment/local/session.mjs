@@ -106,8 +106,11 @@ const ROUTES = Object.freeze({
     bootstrapMode: 'owner-setup',
     changes: { ownerSetup: true },
     gate: 'r5-owner-setup',
-    impact: ['Owner 登録用の一回限り grant を発行する', '承認した本人の管理端末に登録キーを一度だけ表示する。再発行は別途承認が必要'],
-    unchanged: ['公開 Frontend・Backend の稼働状態', '既存の登録済み Owner'],
+    impact: [
+      'Owner 登録用の一回限り grant を発行し、登録専用 API を公開する',
+      '承認した本人の管理端末に登録キーを一度だけ表示する。再発行は別途承認が必要',
+    ],
+    unchanged: ['通常 Frontend と通常 Backend の稼働状態', '既存の登録済み Owner'],
   },
   'R5-prepare': {
     label: 'R5 Owner 有効化の準備',
@@ -501,15 +504,7 @@ export async function installConnector({ deps, target }) {
 /** The only per-address update the public-protocol transition needs: the Tunnel ingress gains the canonical protocol paths. */
 export const PROTOCOL_UPDATES = Object.freeze(['cloudflare_zero_trust_tunnel_cloudflared_config.codexia']);
 
-/**
- * The approved transition `public_protocol_enabled=false→true` of the ordinary runtime: the canonical limited MCP/OAuth
- * protocol paths (public-protocol-paths.json, the only path authority) become reachable by external clients; every other
- * path keeps its Access/application authorisation. It is admitted only for a converged runtime (Backend serving the certified
- * release and the matching Frontend, no pending change), never for R5 or earlier, and goes through the same OpenTofu/State/
- * plan-guard transaction and host lock as every Cloudflare change, then the edge is re-observed with the new desired value.
- */
-export async function enablePublicProtocol({ deps, target, plan }) {
-  const { ui } = deps;
+function requirePublicProtocolAdmission(plan) {
   const { state } = plan.observation;
   const converged =
     plan.candidateRoute === 'R8' &&
@@ -526,6 +521,15 @@ export async function enablePublicProtocol({ deps, target, plan }) {
       'R6完了後に --enable-public-protocol を付けて再実行',
     );
   }
+}
+
+/**
+ * Open the canonical MCP/OAuth paths with the same OpenTofu transaction and lock as other Cloudflare changes.
+ * Other paths keep their Access/application authorisation. The new desired state is independently re-observed.
+ */
+export async function enablePublicProtocol({ deps, target, plan }) {
+  requirePublicProtocolAdmission(plan);
+  const { ui } = deps;
   if (deps.protocol.enabled()) {
     ui.notice('変更なし: 公開プロトコルは有効（実観測）');
     return 'ENABLED';
@@ -677,21 +681,32 @@ export async function runLocalBootstrap({ command, deps }) {
         let enrollmentKey;
         const interactiveRun = command === 'run' && deps.multiStage;
         const axes = plan.observation.state;
+        // An issued grant can resume publication, but the one-time key cannot be shown again.
+        const resumePublication =
+          shape?.bootstrapMode === 'owner-setup' && observed.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null;
         const detail = [
           '公開 origin',
           observed.edge?.origin ?? '未確認',
           ...(interactiveRun && shape
             ? [
                 '変更する内容',
-                ...shape.impact.map(operation => `・${operation}`),
+                ...(resumePublication ? ['既存の grant のまま登録専用 API の公開だけを再開する'] : shape.impact).map(
+                  operation => `・${operation}`,
+                ),
                 '変更しないもの',
                 ...shape.unchanged.map(item => `・${item}`),
+                ...(resumePublication ? ['・発行済みの登録キーは再表示しません。キーを受け取っていない場合の再発行は別承認です'] : []),
                 '現在の観測',
                 ...describeState(axes)
                   .filter(line => !/^(管理方式|中断された作業): (準備済み|なし)/u.test(line))
                   .map(line => `・${line}`),
                 '必要な承認',
-                ...(shape.approval ? [shape.approval] : describeApprovals(plan.requiredApprovals)).map(approval => `・${approval}`),
+                ...(resumePublication
+                  ? ['登録専用 API の公開再開']
+                  : shape.approval
+                    ? [shape.approval]
+                    : describeApprovals(plan.requiredApprovals)
+                ).map(approval => `・${approval}`),
                 ...(plan.window ? describeWindow(plan.window, { timeZone: deps.timeZone }) : []),
                 '',
                 '実行中は対象 VM をロック（他の配備操作と同時に実行しない）',
@@ -737,20 +752,26 @@ export async function runLocalBootstrap({ command, deps }) {
             '状態と阻害要因を確認して、最後に表示する再開コマンドを実行',
           );
         }
-        if (!shape) {
-          if (interactiveRun) for (const line of detail) ui.notice(line);
-          ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
-          return EXIT.NEEDS_ACTION;
-        }
         if (deps.enablePublicProtocol) {
+          if (!shape && interactiveRun) for (const line of detail) ui.notice(line);
           if (command === 'plan') {
-            ui.notice('公開プロトコルの有効化は run で別承認（public-protocol）として実行する');
+            requirePublicProtocolAdmission(plan);
+            ui.notice(
+              deps.protocol.enabled()
+                ? '変更なし: 公開プロトコルは有効（実観測）'
+                : '外部 MCP クライアント向けの限定公開が可能です。run --enable-public-protocol で別承認を求めます。',
+            );
             return EXIT.OK;
           }
           await enablePublicProtocol({ deps, target, plan });
           completedStages.push('public-protocol');
           outcome = 'ACTIVATED';
           return EXIT.OK;
+        }
+        if (!shape) {
+          if (interactiveRun) for (const line of detail) ui.notice(line);
+          ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
+          return EXIT.NEEDS_ACTION;
         }
         if (plan.noOp) {
           ui.notice('変更なし: 収束済み');
@@ -763,9 +784,6 @@ export async function runLocalBootstrap({ command, deps }) {
           return EXIT.OK;
         }
 
-        // A grant already issued by an interrupted R5 resumes only the setup-only API publication; the key is never shown again.
-        const resumePublication =
-          shape.bootstrapMode === 'owner-setup' && observed.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null;
         const baseReady =
           planRoute === 'R4' &&
           observed.host.topology?.hostReadyExceptConnector === true &&
@@ -785,8 +803,8 @@ export async function runLocalBootstrap({ command, deps }) {
             question: `${label}を実行してよいですか？`,
             details: [
               ...detail,
-              ...(resumePublication
-                ? ['発行済みの登録キーは再表示しません。キーを受け取っていない場合の再発行は、この承認とは別の承認です']
+              ...(resumePublication && !interactiveRun
+                ? ['既存の grant のまま登録専用 API の公開だけを再開します。登録キーは再表示せず、再発行は別承認です']
                 : []),
               ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : []),
             ],
@@ -1032,6 +1050,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
   };
   const awaiting = outcome === 'AWAITING_OWNER';
   const activated = outcome === 'ACTIVATED';
+  const readyToWrite = activated && status === EXIT.OK;
   const state =
     status === EXIT.OK
       ? activated
@@ -1046,7 +1065,16 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     `状態: ${state}`,
     '完了した工程（実観測で確認済み）',
     ...(completedStages.length ? completedStages.map(stage => `✓ ${STAGE_NAME[stage] ?? stage}`) : ['なし']),
-    ...(facts.origin ? [`利用 URL: ${facts.origin}${activated ? '' : '（Owner 登録・有効化が済むまで通常利用は未開始）'}`] : []),
+    ...(facts.origin
+      ? [
+          readyToWrite
+            ? `執筆を始める: ${new URL('/desktop/', facts.origin).href}（Passkey でサインイン）`
+            : `利用 URL: ${facts.origin}${activated ? '' : '（Owner 登録・有効化が済むまで通常利用は未開始）'}`,
+        ]
+      : []),
+    ...(readyToWrite && deps.protocol?.enabled() === false
+      ? ['任意: 外部 MCP を使う場合だけ、別の run に --enable-public-protocol を付けて実行（別承認）']
+      : []),
     ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`] : []),
     `この実行で未実施・未検証: ${[
       activated ? null : '通常 Backend の有効化',
@@ -1056,7 +1084,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
     ]
       .filter(Boolean)
       .join('、')}`,
-    `次の操作: ${releaseAction ?? (status === EXIT.OK && activated ? '#168 の受入確認へ進む（本番 ACCEPTED は別途）' : status === EXIT.OK && awaiting ? `上の手順で Owner が登録を済ませ、次で再開する → ${resume()}` : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resume()}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resume()}` : `表示された原因を解消し、次で再開する → ${resume()}`)}`,
+    `次の操作: ${releaseAction ?? (readyToWrite ? 'Passkey でサインインして執筆を始める（本番受入は別途 #168）' : status === EXIT.OK && awaiting ? `上の手順で Owner が登録を済ませ、次で再開する → ${resume()}` : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resume()}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resume()}` : `表示された原因を解消し、次で再開する → ${resume()}`)}`,
   ];
   showNote(ui, 'Bootstrap の結果', lines);
   // A box wraps long lines and adds its frame, which breaks a copied command: it is printed once, bare, on a single line.
