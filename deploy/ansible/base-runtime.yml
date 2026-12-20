@@ -152,7 +152,7 @@
     that:
       - (base_runtime_pgdata_before.stdout | from_json).state in ['empty', 'ready']
       - base_runtime_db_container_presence.rc != 0 or (base_runtime_pgdata_before.stdout | from_json).state == 'ready'
-    fail_msg: Existing PostgreSQL volume data is not a canonical PostgreSQL 17 cluster; no DB service will be started.
+    fail_msg: Existing PostgreSQL volume data is not a canonical PostgreSQL 18 cluster; no DB service will be started.
   when: base_runtime_pgdata_before is not skipped
 - name: Inspect every existing base Quadlet before changing host files or Podman resources
   ansible.builtin.stat:
@@ -474,12 +474,12 @@
   register: base_runtime_pgdata_after_start
   changed_when: false
   failed_when: base_runtime_pgdata_after_start.rc != 0
-- name: Require the adopted or freshly initialized cluster to remain PostgreSQL 17
+- name: Require the adopted or freshly initialized cluster to remain PostgreSQL 18
   ansible.builtin.assert:
     that:
       - (base_runtime_pgdata_after_start.stdout | from_json).state == 'ready'
-      - (base_runtime_pgdata_after_start.stdout | from_json).version == '17'
-    fail_msg: PostgreSQL did not leave an adoptable version-17 data directory; no schema migration was attempted.
+      - (base_runtime_pgdata_after_start.stdout | from_json).version == '18'
+    fail_msg: PostgreSQL did not leave an adoptable version-18 data directory; no schema migration was attempted.
 - name: Read existing database secrets only into protected Ansible task memory
   no_log: true
   ansible.builtin.command:
@@ -671,4 +671,4 @@
     fail_msg: PostgreSQL schema release binding differs from the packaged release; no schema changes were made.
 - name: Report safe base runtime adoption without mutating database schema
   ansible.builtin.debug:
-    msg: Verified canonical rootless networks, exact persistent volume names, pinned PostgreSQL 17, schema release identity when present, and separate database roles. Existing database data and credentials were preserved.
+    msg: Verified canonical rootless networks, exact persistent volume names, pinned PostgreSQL 18, schema release identity when present, and separate database roles. Existing database data and credentials were preserved.

@@ -36,7 +36,7 @@ jobs:
       postgres:
         # Generated from deploy/quadlet/codexia-db.container by scripts/ci/impact/sync-repowise-postgres.mjs.
         # Update the Quadlet and run the synchronizer; do not edit this pin manually.
-        image: docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536
+        image: docker.io/library/postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
         env:
           POSTGRES_DB: codexia_perf_repowevidence
           POSTGRES_USER: codexia

@@ -30,7 +30,7 @@ ansible-playbook -i /private/codexia-inventory.yml deploy/ansible/site.yml -e co
 
 利用できるstageは `inspect`、`bootstrap`、`host`、`secrets`、`base`、`auth-runtime`、`deploy`、`deploy-lifecycle-fixture`、`restore-drill` である。lifecycle fixture stageは、実行runに結び付いた使い捨てGitHub Actions workflowからのみ起動し、本番操作には使用しない。
 
-`host` stageはUbuntu 26.04、systemd、cgroup v2を確認し、承認済みservice accountを作成するか、既存accountを引き継ぐ。`secrets` stageはPostgreSQLの2つのcredentialを導入し、暗黙のrotationは行わない。`base` stageはnetwork、volume、PostgreSQL 17を収束させ、既存host connectorを検証し、初期状態の閉じた公開ゲートを設置する。これらのstageは新しいAPI imageを公開しない。base収束では、PostgreSQLの読取り専用application role、database owner、schema object数を認証済み `psql` queryで観測する。承認条件と空schemaの検査条件は変えない。
+`host` stageはUbuntu 26.04、systemd、cgroup v2を確認し、承認済みservice accountを作成するか、既存accountを引き継ぐ。`secrets` stageはPostgreSQLの2つのcredentialを導入し、暗黙のrotationは行わない。`base` stageはnetwork、volume、PostgreSQL 18を収束させ、既存host connectorを検証し、初期状態の閉じた公開ゲートを設置する。これらのstageは新しいAPI imageを公開しない。base収束では、PostgreSQLの読取り専用application role、database owner、schema object数を認証済み `psql` queryで観測する。承認条件と空schemaの検査条件は変えない。
 
 **Ansibleの所望状態の正本と実行境界。** レビュー対象repository内の `deploy/quadlet/*.network`、`*.volume`、`*.container` がPodman network、永続volume、container設定を宣言する。構成管理の正本は、Ansible組込みの `file`、`copy`、`template`、`stat`/`find`、`assert`、`systemd_service` taskである。base収束はその宣言からrootless systemd unitを生成し、不足するnetwork/volume resourceだけを対応するunit経由で有効化する。既存の永続volume identityとdata配置のadmissionを保ち、独立したPython/JS/Bash実装や新しいAnsible collectionを追加しない。resourceを変更する前に、変更不能なsource Quadletを検証する。本番Preflightは保護対象Quadletのchecksumを取得し、path/type/SHA-256をcontroller側で検証する。sourceの不一致、fileの欠落、symlinkは従来どおりfail-closedで拒否する。
 

@@ -8,10 +8,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const artifactDir = path.join(root, 'artifacts', 'ui-preview');
-const postgresImage = 'postgres:17';
 const requirePostgres = createRequire(new URL('../../../packages/persistence-postgres/package.json', import.meta.url));
 
 export function parsePreviewArgs(argv) {
@@ -96,7 +96,7 @@ async function engineFor(preference) {
       /* Try the next installed, running engine. */
     }
   }
-  throw new Error('Start Docker Desktop or Podman first. UI preview needs an isolated disposable PostgreSQL 17 container.');
+  throw new Error('Start Docker Desktop or Podman first. UI preview needs an isolated disposable PostgreSQL container.');
 }
 
 async function build(profile) {
@@ -325,7 +325,8 @@ async function main() {
     if (!options.skipBuild) await build(options.profile);
     await verifyBuild(options.profile);
     await run(process.execPath, ['packages/persistence-postgres/scripts/install-pgschema.mjs', '--container'], { inherit: true });
-    console.log(`Starting disposable PostgreSQL 17 with ${engine}`);
+    const postgresImage = parsePostgresImage(await readFile(path.join(root, 'deploy/quadlet/codexia-db.container'), 'utf8'));
+    console.log(`Starting disposable PostgreSQL with ${engine} (${postgresImage})`);
     await run(engine, [
       'run',
       '-d',

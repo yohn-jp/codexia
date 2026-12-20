@@ -5,6 +5,8 @@ on:
       - 'scripts/dev/setup.sh'
       - 'scripts/dev/prepare-validation.sh'
       - 'scripts/dev/cloud-db.sh'
+      - 'scripts/dev/cloud-db.test.mjs'
+      - 'deploy/quadlet/codexia-db.container'
       - 'scripts/dev/compose.yaml'
       - 'scripts/dev/exec.sh'
       - 'scripts/dev/setup.test.mjs'
@@ -53,7 +55,7 @@ jobs:
           time bash scripts/dev/setup.sh --persist-shell
           bash -c 'source "$HOME/.bashrc"; node --version; pnpm --version; pnpm exec tsc --version; rtk --version; rtk git status; rtk gain'
           git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
-      - name: Verify real disposable PostgreSQL 17 and unsupported deployment host
+      - name: Verify real disposable PostgreSQL 18 and unsupported deployment host
         shell: bash
         run: |
           set -euo pipefail
@@ -62,7 +64,8 @@ jobs:
           state="$CODEXIA_CLOUD_STATE_DIR"
           cleanup() {
             if [[ -s "$state/runtime.env" ]]; then
-              docker compose --project-name codexia-cloud-test --project-directory "$state" \
+              CODEXIA_CLOUD_DB_IMAGE="$(sed -n 's/^Image=//p' "$GITHUB_WORKSPACE/deploy/quadlet/codexia-db.container")" \
+                docker compose --project-name codexia-cloud-test --project-directory "$state" \
                 --env-file "$state/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" \
                 down --volumes >/dev/null 2>&1 || true
             fi
@@ -73,7 +76,7 @@ jobs:
             bash scripts/dev/prepare-validation.sh >"$RUNNER_TEMP/validation-$iteration.log" 2>&1 || result=$?
             cat "$RUNNER_TEMP/validation-$iteration.log"
             [[ "$result" == 78 ]]
-            grep -Fxq 'CODEXIA_VALIDATION_DATABASE_READY PostgreSQL=17' "$RUNNER_TEMP/validation-$iteration.log"
+            grep -Fxq 'CODEXIA_VALIDATION_DATABASE_READY PostgreSQL=18' "$RUNNER_TEMP/validation-$iteration.log"
             grep -Fq 'CODEXIA_VALIDATION_BLOCKED deployment:' "$RUNNER_TEMP/validation-$iteration.log"
           done
           result=0
@@ -91,13 +94,21 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Exercise real rootless host and PostgreSQL 17 readiness
+      - name: Exercise real rootless host and PostgreSQL 18 readiness
         shell: bash
         run: |
           set -euo pipefail
           export CODEXIA_CLOUD_STATE_DIR="$RUNNER_TEMP/codexia-cloud-host"
           mkdir -p "$CODEXIA_CLOUD_STATE_DIR"
-          trap 'if [[ -f "$CODEXIA_CLOUD_STATE_DIR/runtime.env" ]]; then docker compose --project-name codexia-cloud-test --project-directory "$CODEXIA_CLOUD_STATE_DIR" --env-file "$CODEXIA_CLOUD_STATE_DIR/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" down --volumes >/dev/null 2>&1 || true; fi' EXIT
+          cleanup() {
+            if [[ -s "$CODEXIA_CLOUD_STATE_DIR/runtime.env" ]]; then
+              CODEXIA_CLOUD_DB_IMAGE="$(sed -n 's/^Image=//p' "$GITHUB_WORKSPACE/deploy/quadlet/codexia-db.container")" \
+                docker compose --project-name codexia-cloud-test --project-directory "$CODEXIA_CLOUD_STATE_DIR" \
+                --env-file "$CODEXIA_CLOUD_STATE_DIR/runtime.env" -f "$GITHUB_WORKSPACE/scripts/dev/compose.yaml" \
+                down --volumes >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
           bash -n scripts/dev/prepare-validation.sh
           mkdir -p "$HOME/.local/share/codexia-dev"
           printf 'export CODEXIA_SETUP_SMOKE=1\n' > "$HOME/.local/share/codexia-dev/env.sh"

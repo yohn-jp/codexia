@@ -481,9 +481,10 @@ case "$actual_db_image" in
 esac
 test "$(podman inspect --format '{{json .NetworkSettings.Networks}}' codexia-db | jq -r 'keys | join(",")')" = codexia-data
 test "$(podman inspect --format '{{json .HostConfig.PortBindings}}' codexia-db | jq -c 'if . == null then {} else . end')" = '{}'
-test "$(podman inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}|{{.Destination}}{{"\n"}}{{end}}{{end}}' codexia-db)" = 'codexia-postgres|/var/lib/postgresql/data'
-podman inspect --format '{{json .Mounts}}' codexia-db | jq -e '[.[] | select(.Destination == "/var/lib/postgresql/data" or (.Destination | startswith("/var/lib/postgresql/data/")) or (.Destination | startswith("/var/lib/postgresql/")))] | length == 1 and .[0].Type == "volume" and .[0].Name == "codexia-postgres" and .[0].Destination == "/var/lib/postgresql/data" and .[0].RW == true' >/dev/null
-podman inspect --format '{{json .Config.Env}}' codexia-db | jq -e 'index("PGDATA=/var/lib/postgresql/data/pgdata") != null and index("POSTGRES_DB=codexia") != null and index("POSTGRES_USER=codexia_admin") != null and index("POSTGRES_PASSWORD_FILE=/run/secrets/admin-password") != null' >/dev/null
+test "$(podman inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}|{{.Destination}}{{"\n"}}{{end}}{{end}}' codexia-db)" = 'codexia-postgres|/var/lib/postgresql'
+podman inspect --format '{{json .Mounts}}' codexia-db | jq -e '[.[] | select(.Destination == "/var/lib/postgresql" or (.Destination | startswith("/var/lib/postgresql/")))] | length == 1 and .[0].Type == "volume" and .[0].Name == "codexia-postgres" and .[0].Destination == "/var/lib/postgresql" and .[0].RW == true' >/dev/null
+podman inspect --format '{{json .Config.Env}}' codexia-db | jq -e 'index("PGDATA=/var/lib/postgresql/18/docker") != null and index("POSTGRES_DB=codexia") != null and index("POSTGRES_USER=codexia_admin") != null and index("POSTGRES_PASSWORD_FILE=/run/secrets/admin-password") != null' >/dev/null
+test "$(podman exec codexia-db id -u postgres):$(podman exec codexia-db id -g postgres)" = '999:999'
 podman exec codexia-db pg_isready -h 127.0.0.1 -U codexia -d codexia >/dev/null
 # Host management must use the same Unix socket installed at initial DB startup.
 as_service test -S "$service_home/.local/share/codexia-backup-postgres/socket/.s.PGSQL.5432"
@@ -493,6 +494,9 @@ test "$(as_service bash -ec '
     psql -XqAtw -v ON_ERROR_STOP=1 -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia \
       -c "SELECT inet_client_addr() IS NULL"
 ')" = t
+[[ "$expected_db_image" =~ :([0-9]+)\.([0-9]+)-bookworm@ ]]
+printf -v expected_server_version '%d%04d' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+test "$(fixture_admin_psql -qAt -U codexia_admin -d codexia -c 'SHOW server_version_num')" = "$expected_server_version"
 
 # Independent management remains available after the database adoption checks.
 assert_fixture_management_continues
@@ -627,7 +631,7 @@ apply_base > "$tmp/adopt.log" || { cat "$tmp/adopt.log"; exit 1; }
 test "$(podman volume inspect --format '{{.CreatedAt}}|{{.Mountpoint}}' codexia-postgres)" = "$volume_created"
 test "$(podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/app-password)"; psql -X -qAt -h 127.0.0.1 -U codexia -d codexia -c "SELECT value FROM public.phase_b_adoption_probe WHERE id=1"')" = preserved-data
 
-# A major-version mismatch must fail before a new database process can touch that volume.
+# A retained PostgreSQL 17 layout must be rejected before a new database process can touch that volume.
 mountpoint=${volume_created#*|}
 systemctl --user stop codexia-db.service
 if podman container exists codexia-db; then
@@ -635,7 +639,7 @@ if podman container exists codexia-db; then
   podman rm codexia-db >/dev/null
 fi
 systemctl --user reset-failed codexia-db.service >/dev/null 2>&1 || true
-podman unshare sh -ec 'printf "16\n" > "$1/pgdata/PG_VERSION"' sh "$mountpoint"
+podman unshare sh -ec 'mv "$1/18/docker" "$1/pgdata"; rmdir "$1/18"; printf "17\n" > "$1/pgdata/PG_VERSION"' sh "$mountpoint"
 if apply_base > "$tmp/major-mismatch.log" 2>&1; then
   echo 'Base convergence accepted a PostgreSQL major-version mismatch' >&2
   exit 1
@@ -644,6 +648,8 @@ rc=0; podman container exists codexia-db || rc=$?
 test "$rc" = 1
 rc=0; systemctl --user is-active codexia-db.service >/dev/null 2>&1 || rc=$?
 test "$rc" != 0
-test "$(podman unshare cat "$mountpoint/pgdata/PG_VERSION")" = 16
+grep -q 'Existing PostgreSQL volume data is not a canonical PostgreSQL 18 cluster' "$tmp/major-mismatch.log"
+test "$(podman unshare cat "$mountpoint/pgdata/PG_VERSION")" = 17
+podman unshare test ! -e "$mountpoint/18"
 
 printf '%s\n' 'Verified rootless Quadlet convergence, fresh PostgreSQL init, no-change repeat, data adoption, mismatch denial, pinned roles, private networks, and closed publication with continuous management.'

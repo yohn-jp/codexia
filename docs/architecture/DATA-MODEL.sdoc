@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 62b5996b4ce191ef2702bac7bb7a9273
 STATEMENT: >>>
-**インフラStateの分類:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] により同じPostgreSQL 17クラスタ内にOpenTofu `pg` Backend専用DB/Roleを設けるが、このStateはProject/Document/Revision/Better Auth等の製品ドメイン正本ではない。HCLが所望状態、Cloudflare実資源が実在状態であり、Stateはimportで再構築可能な管理記録である。製品DBの初期化・更新・バックアップ復元はState DBを変更しない。State DBの障害・再採用は原稿のschema migration/owner再登録を引き起こさない。
+**インフラStateの分類:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] により同じPostgreSQL 18クラスタ内にOpenTofu `pg` Backend専用DB/Roleを設けるが、このStateはProject/Document/Revision/Better Auth等の製品ドメイン正本ではない。HCLが所望状態、Cloudflare実資源が実在状態であり、Stateはimportで再構築可能な管理記録である。製品DBの初期化・更新・バックアップ復元はState DBを変更しない。State DBの障害・再採用は原稿のschema migration/owner再登録を引き起こさない。
 
 **種別: 正本・規範的設計。** 本書は [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] のデータ責務を具体化する。物理列型・索引・制約の現行実装は `packages/persistence-postgres/schema/*.sql`（宣言的DDLの唯一の正本）により照合するが、変更の可否は本書と [LINK: DOC-ARCHITECTURE-CORE, Core] の不変条件で判断する。
 <<<
@@ -83,7 +83,7 @@ MID: b7759d9e6c7b9b78e4ab4447e09a3e04
 STATEMENT: >>>
 - 全runtime profile、ファイル書込み、外部依存、volumeを棚卸しし、永続／派生／一時／独立保全を分類する。派生物は空のcacheから復元でき、作者の確定判断を失わないことを実際に検証する。Speaker の適用済み gate と表示対象の評価結果は PostgreSQL から復旧し、検索索引などの派生物は空の cache から再生成する。
 - 対象は旧DB・旧history・旧Speaker状態が存在しない正規新規構築とする。DB不在と初期化承認を既存R4で確認し、認定済みの宣言的schemaを空のDBから構築する。旧ファイルimport、旧台帳変換、移行receipt、dual-write、互換分岐は実装しない。既存または不明なデータを検出した場合は無変更停止し、別途判断を求める。
-- 隔離した実PostgreSQL 17で状態遷移、同時更新、順序逆転、DB停止、初期化失敗、API再起動、同一ID再送、権限拒否を検証する。実ログインとpgTAPで実効権限を確認する。DB専用producerで独立復元を受入検証する。旧history volume・ファイルストアと関連保守処理は製品経路に置かない。既存保全物の削除は許可しない。
+- 隔離した実PostgreSQL 18で状態遷移、同時更新、順序逆転、DB停止、初期化失敗、API再起動、同一ID再送、権限拒否を検証する。実ログインとpgTAPで実効権限を確認する。DB専用producerで独立復元を受入検証する。旧history volume・ファイルストアと関連保守処理は製品経路に置かない。既存保全物の削除は許可しない。
 - 空のVMに構成・秘密情報を正規経路で再配備し、独立保全されたPostgreSQLクラスタを復元する。確定済み原稿／履歴、owner認証、運用設定、ジョブ・通知、編集位置の同一性とAPI readiness、派生データの再生成を照合する。旧 `/history` や `/data` のコピーなしで成立することを受入条件とする。
 - [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] がDB専用の保全・独立復旧を所有する。集約だけで独立復旧試験や従来の保護義務を免除しない。
 <<<

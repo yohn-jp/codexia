@@ -591,7 +591,7 @@ async function main() {
   const tempDirectory = await mkdtemp(path.join(os.tmpdir(), 'codexia-pg-contract-'));
   const evidenceParent = process.env.CODEXIA_CI_REPORT_DIR || path.join(root, 'work/postgres-contract-evidence');
   await mkdir(evidenceParent, { recursive: true });
-  const evidenceDirectory = path.join(evidenceParent, `pg17-${Date.now()}-${randomBytes(3).toString('hex')}`);
+  const evidenceDirectory = path.join(evidenceParent, `pg${toolchain.postgresMajor}-${Date.now()}-${randomBytes(3).toString('hex')}`);
   await mkdir(evidenceDirectory);
   const containerName = `codexia-db-contract-${process.pid}-${randomBytes(3).toString('hex')}`;
   let imageBuilt = false;

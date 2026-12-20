@@ -1,5 +1,5 @@
 {
-  "postgresMajor": 17,
+  "postgresMajor": 18,
   "pgtap": {
     "version": "1.3.4",
     "archiveUrl": "https://codeload.github.com/theory/pgtap/tar.gz/refs/tags/v1.3.4",

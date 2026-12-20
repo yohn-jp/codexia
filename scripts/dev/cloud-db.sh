@@ -9,6 +9,12 @@ mkdir -p -- "$state"
 chmod 700 -- "$state"
 state="$(cd -- "$state" && pwd)"
 runtime="$state/runtime.env"
+quadlet="$here/../../deploy/quadlet/codexia-db.container"
+image="$(sed -n 's/^Image=//p' "$quadlet")"
+[[ "$image" =~ ^docker\.io/library/postgres:18\.[0-9]+-bookworm@sha256:[a-f0-9]{64}$ ]] || {
+  echo 'Cloud verification requires the single pinned PostgreSQL 18 image from the database Quadlet.' >&2
+  exit 78
+}
 
 if [[ ! -s "$runtime" ]]; then
   password="$(openssl rand -hex 32)"
@@ -39,7 +45,7 @@ trap - EXIT
 
 # Use the saved password and port, not an ambient override. Compose provides
 # startup, health-based waiting, and container/volume lifecycle management.
-env -u CODEXIA_CLOUD_DB_PASSWORD -u CODEXIA_CLOUD_DB_PORT \
+env -u CODEXIA_CLOUD_DB_PASSWORD -u CODEXIA_CLOUD_DB_PORT CODEXIA_CLOUD_DB_IMAGE="$image" \
   docker compose --project-name codexia-cloud-test \
   --project-directory "$state" --env-file "$runtime" -f "$here/compose.yaml" up -d --wait --wait-timeout 60
 printf 'Disposable PostgreSQL ready. Source %s for database-backed checks.\n' "$runtime"

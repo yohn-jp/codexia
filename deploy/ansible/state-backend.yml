@@ -1,5 +1,5 @@
 ---
-# OpenTofu `pg` State backend: dedicated database, role and schema in the existing PostgreSQL 17 cluster, plus the
+# OpenTofu `pg` State backend: dedicated database, role and schema in the existing PostgreSQL 18 cluster, plus the
 # owner-only credential files (PGPASSFILE and the State/Plan encryption passphrase). Included by base-runtime.yml after
 # the administrator and application logins have been verified. No additional DB server, KMS, daemon or key provider.
 - name: Require the rootless service account and administrator facts before the State backend

@@ -40,8 +40,8 @@ STATEMENT: >>>
 | Cloudflare 本人認証 | 公式 `cf` の Device Flow | 一時隔離プロファイル。OAuth 内部 token 抽出禁止 |
 | Cloudflare 資源の所望状態 | OpenTofu + `cloudflare/cloudflare` Provider | Git の HCL。OpenTofu State は実資源への管理上の対応記録 |
 | VM・OS・DB・secret・systemd/Quadlet の所望状態 | 既存 Ansible Role/Playbook | Git、VM の承認済み保護 secret |
-| 製品原稿・Auth・運用データ | PostgreSQL 17 | アプリ専用 DB/Role/Schema |
-| OpenTofu の管理状態 | PostgreSQL 17 `pg` Backend | 同一クラスタの専用 DB/Role/Schema。アプリから不可視 |
+| 製品原稿・Auth・運用データ | PostgreSQL 18 | アプリ専用 DB/Role/Schema |
+| OpenTofu の管理状態 | PostgreSQL 18 `pg` Backend | 同一クラスタの専用 DB/Role/Schema。アプリから不可視 |
 | 本番Frontend/Backend配備・Activation | 専用VMの共通配備処理（将来R8のActionsも同じ処理を起動） | 認定済み不変Full成果物、検証済み配備先identity、明示承認 |
 | クラウド実在資源 | Cloudflare | Cloudflare の実状態。共有 account 資源は管理対象外 |
 | アプリケーションバックアップ・独立復旧 | 既存 backup producer と OPERATOR | 暗号化外部保全・独立秘密・復旧証跡 |
@@ -134,7 +134,7 @@ TITLE: PostgreSQL pg Backendと暗号化
 [TEXT]
 MID: ad0f202611290000000000000000000d
 STATEMENT: >>>
-OpenTofu `pg` BackendはPostgreSQL 17の専用DB・Role・Schemaで利用する。既存Unix Socket上のSCRAM認証を用い、アプリroleからStateを読み書きできず、State roleから製品DBを読み書きできない。Ansibleのhost/secrets/baseで専用資格とDBを準備する。TCP public listenerを追加しない。接続資格をHCL/plan/cache/logへ埋め込まず、安全な子プロセス環境で渡す。schema初期化、権限、advisory lock、接続断、再起動、並行apply、失敗時退避を検証する。
+OpenTofu `pg` BackendはPostgreSQL 18の専用DB・Role・Schemaで利用する。既存Unix Socket上のSCRAM認証を用い、アプリroleからStateを読み書きできず、State roleから製品DBを読み書きできない。Ansibleのhost/secrets/baseで専用資格とDBを準備する。TCP public listenerを追加しない。接続資格をHCL/plan/cache/logへ埋め込まず、安全な子プロセス環境で渡す。schema初期化、権限、advisory lock、接続断、再起動、並行apply、失敗時退避を検証する。
 
 OpenTofu公式のState/Plan暗号化を採用し、鍵はDB外のVM上の所有者限定保護ファイルに置く。暗号化方式・取得経路は固定版で検証する。State、ローカル退避、provider cache、plan、CLI出力は機密扱いとし、共有履歴・CI artifactへ出さない。VM全損・鍵喪失時はStateを実資源から再構築する。アプリケーション復旧鍵の独立保管とは別とする。
 <<<
@@ -177,7 +177,7 @@ STATEMENT: >>>
 | 供給検証 | `scripts/infrastructure/opentofu/supply.mjs` | 取得・検証・ミラー配置（[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply, 供給と検証]） |
 | 計画審査 | `scripts/infrastructure/opentofu/plan-guard.mjs` | `tofu show -json` が出す計画の所有境界審査。承認・apply・State変更は行わない |
 | State DB・資格 | `deploy/ansible/state-backend.yml`・`provision-state-database.sql`・`state-backend-files.py` | 既存Ansibleの `base` 段階がPostgreSQL検証後に収束する |
-| 受入 | `scripts/verification/infrastructure/state-backend-acceptance.mjs` | 出荷物と共通配備エンジンのOpenTofu実行（`engine/tofu.mjs`・`engine/lock.mjs`）を実PostgreSQL 17と実OpenTofuで検証する |
+| 受入 | `scripts/verification/infrastructure/state-backend-acceptance.mjs` | 出荷物と共通配備エンジンのOpenTofu実行（`engine/tofu.mjs`・`engine/lock.mjs`）を実PostgreSQL 18と実OpenTofuで検証する |
 
 **入力（identity）。** `account_id`・`zone_id`・`repository_id`・`team_name`・`product_hostname`・`management_hostname`・`author_policy_id` は既定値を持たず、運用者が承認し認定sourceと照合した値だけをBootstrapが渡す。資源識別子・hostname・資格をHCLに複製しない。経路とpathは認定sourceの `deploy/cloudflare/ui-routes.json`・`identity-probes.json`・`public-protocol-paths.json` を `contract_directory`（既定はリポジトリの正本）から読む。`public_protocol_enabled`（既定false）は承認された遷移でのみtrueにし、`service_token_purposes`（`probe`・`ssh_bootstrap`・`ssh_production` の部分集合。既定は空）は、ローカル初回では公開経路の実観測用に `probe` だけを指定し、`ssh_*` はActions復旧時にだけ指定する。`tunnel_name`・`worker_name`・`product_service`・`management_service` は既存の契約値を既定とする。
 
@@ -226,7 +226,7 @@ MID: ad0f2026112900000000000000000011
 STATEMENT: >>>
 1. 対象 VM・署名済み Bootstrap Release・GitHub repo/main SHA・host key・運用者権限・既存データ/owner/秘密の有無を観測し、R0/R1/R2/純新規を分類する。
 2. 公式 `cf` Device Flowで運用者を認証し、認定source/repo・Account/Zone・hostnameのidentityと変更意図を確認する。GitHub App・Environment・Actionsは要求しない。
-3. 専用 VM で既存 Ansible の `host → secrets → base` を所望状態として**ローカルに**適用し、Podman・PostgreSQL 17 と State 専用 DB/Role を準備する。既存データ/secretは無断初期化・回転しない。
+3. 専用 VM で既存 Ansible の `host → secrets → base` を所望状態として**ローカルに**適用し、Podman・PostgreSQL 18 と State 専用 DB/Role を準備する。既存データ/secretは無断初期化・回転しない。
 4. State既存なら検査、欠損なら Cloudflare実資源を観測して import する。cf が発行した一時 Account API Token を OpenTofu に渡し、差分・対象・delete/replace を審査し、承認範囲内だけを apply/reobserve する。
 5. Tunnel connector tokenとローカル公開・観測に必要な資格を安全に準備する。Actions専用Access Service Token/SSH鍵・Environment登録は後続のR8 Actions復旧まで要求しない。
 6. 単一host `cloudflared` connector、製品Access/Tunnel経路と閉鎖された公開gateを検証する。独立SSHによる管理を維持する。将来のActions管理ingressは別hostname/Accessとし、製品API/DB/gateに依存させない。Tailscaleを復活させない。
@@ -336,7 +336,7 @@ STATEMENT: >>>
 
 **Release取得の契約。** 公開リポジトリのRelease取得は認証不要の公式GitHub HTTPS経路を通常経路とする。タグ・対象repo・不変Release・Draft/prereleaseの拒否・4成果物の取得を公式metadataと照合し、既存の署名、認定、digestの検証へ渡す。HTTPエラー、取得不能、不変性未確認、資産不足、署名不適合を区別する。リダイレクト先・サイズ・timeoutを制限し、認証資格を外部へ転送しない。認証が必要な非公開リポジトリまたは事前取得済み成果物は既存の認可済み取得経路または `--release-dir` を使う。取得経路の変更は検証の省略を許さない。`gh` は署名検証等の必要な責務を維持し、公開Release取得のためだけのログインを要求しない。
 
-段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。対話runは段階の実行結果と後始末を確認して再観測し、次のPlanと独立承認へ進む。段階境界だけを理由に再起動・再認証を要求しない。Owner本人登録の引渡し、明示取消、阻害条件、資格期限切れ等の安全な境界では停止・再開する。非対話runの単一段階契約は維持する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 17、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
+段階の承認は混用しない。R4の承認でR5を、R5の承認でR6を実行しない。各段階は新しい実観測から作った別のPlanとdigestで承認する。対話runは段階の実行結果と後始末を確認して再観測し、次のPlanと独立承認へ進む。段階境界だけを理由に再起動・再認証を要求しない。Owner本人登録の引渡し、明示取消、阻害条件、資格期限切れ等の安全な境界では停止・再開する。非対話runの単一段階契約は維持する。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 18、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
 
 **Cloudflare承認の拘束。** `cloudflare-adopt`（既存資源のState取込み）の承認は対象Account/Zoneとholdした時点のState・観測から導出した取込みリスト（アドレスとimport ID）のdigestに、`cloudflare-change`（apply）の承認は対象・観測した実資源・具体的な差分（秘密値は伏せる）を含む保存Planのdigest（`planDigest`）に拘束する。digestはhost lockの下で同じ保存Planから再計算し、承認時と異なれば何も適用せず停止する。digestはlock下の保存Planからしか得られないため、この2つの承認はhost lockを保持したまま問い合わせる（拒否・不一致では何も変更せずlockを解放する）。
 
@@ -899,7 +899,7 @@ TITLE: 実装の安全条件と受入証拠
 [TEXT]
 MID: ad0f202611290000000000000000001b
 STATEMENT: >>>
-本節は採用済み設計を変更せず、実装が満たすべき**実装条件**と、実サービスでしか閉じない**未実証ゲート**を所有する。実行結果・経過・日付は本節に置かず、PRの検証記録とCI artifactに残す。再現手順は `scripts/verification/infrastructure/state-backend-acceptance.mjs`（実PostgreSQL 17と供給検証済みの実OpenTofuを使用、Cloudflare非接続）である。この手順は出荷するAnsible SQL・資格ファイル作成処理・`deploy/opentofu/cloudflare/versions.tf` の暗号化とbackend設定・Cloudflare HCLそのものを検証し、設計の写しを検証しない。
+本節は採用済み設計を変更せず、実装が満たすべき**実装条件**と、実サービスでしか閉じない**未実証ゲート**を所有する。実行結果・経過・日付は本節に置かず、PRの検証記録とCI artifactに残す。再現手順は `scripts/verification/infrastructure/state-backend-acceptance.mjs`（実PostgreSQL 18と供給検証済みの実OpenTofuを使用、Cloudflare非接続）である。この手順は出荷するAnsible SQL・資格ファイル作成処理・`deploy/opentofu/cloudflare/versions.tf` の暗号化とbackend設定・Cloudflare HCLそのものを検証し、設計の写しを検証しない。
 
 **実装条件**
 

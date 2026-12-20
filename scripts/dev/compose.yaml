@@ -1,7 +1,7 @@
 # Local disposable verification only. Never use this service for author work.
 services:
   postgres:
-    image: postgres:17
+    image: ${CODEXIA_CLOUD_DB_IMAGE:?Run scripts/dev/cloud-db.sh}
     environment:
       POSTGRES_USER: codexia
       POSTGRES_DB: codexia_test
@@ -9,18 +9,19 @@ services:
     ports:
       - "127.0.0.1:${CODEXIA_CLOUD_DB_PORT:?Run scripts/dev/cloud-db.sh}:5432"
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres18-data:/var/lib/postgresql
       - ./init.sql:/docker-entrypoint-initdb.d/10-test-databases.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
         - >-
           PGPASSWORD="$$POSTGRES_PASSWORD" psql -Xw -h 127.0.0.1 -U "$$POSTGRES_USER"
-          -d "$$POSTGRES_DB" -Atc "SELECT count(*) = 4 FROM pg_database WHERE datallowconn
+          -d "$$POSTGRES_DB" -Atc "SELECT current_setting('server_version_num')::int / 10000 = 18 AND count(*) = 4
+          FROM pg_database WHERE datallowconn
           AND datname IN (current_database(), 'codexia_auth_test', 'codexia_e2e_compat_cloud', 'codexia_web_oauth_test')"
           | grep -qx t
       interval: 2s
       timeout: 3s
       retries: 25
 volumes:
-  postgres-data:
+  postgres18-data:

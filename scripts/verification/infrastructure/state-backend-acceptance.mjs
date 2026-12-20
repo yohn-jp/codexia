@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Acceptance of the OpenTofu IaC foundation (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc). It runs a real
-// PostgreSQL 17 cluster and the real, supply-verified OpenTofu binary in a throwaway directory and never touches
+// PostgreSQL 18 cluster and the real, supply-verified OpenTofu binary in a throwaway directory and never touches
 // Cloudflare. It exercises the shipped artifacts themselves, not copies of their design:
 //   - deploy/ansible/provision-state-database.sql and deploy/ansible/state-backend-files.py (Ansible's State DB/role/schema
 //     and credential files),
@@ -14,8 +14,8 @@
 // TOFU_BIN and TF_CLI_CONFIG_FILE come from `scripts/infrastructure/opentofu/supply.mjs mirror` (pinned binary and the
 // filesystem-mirror Provider). Needs `psql` on PATH (or PSQL_BIN) and `python3`. Must not run as root.
 //
-// POSTGRES_MODE=embedded (default): a PostgreSQL 17 build from POSTGRES_BIN_DIR on a private Unix socket.
-// POSTGRES_MODE=podman: the digest-pinned PostgreSQL 17 OCI image declared in deploy/quadlet/codexia-db.container
+// POSTGRES_MODE=embedded (default): a PostgreSQL 18 build from POSTGRES_BIN_DIR on a private Unix socket.
+// POSTGRES_MODE=podman: the digest-pinned PostgreSQL 18 OCI image declared in deploy/quadlet/codexia-db.container
 //   (override with PG_IMAGE) run by rootless Podman with the production container shape: read-only root,
 //   no published port, SCRAM-only hba file, the secret mounted as a file, and the host-visible Unix socket
 //   directory owned by the container's mapped UID. Needs `podman` (PODMAN_BIN, optional PODMAN_RUNTIME such as runc)
@@ -58,6 +58,7 @@ import {
   shippedEncryption,
   stateResourceIds,
 } from '../../deployment/engine/tofu.mjs';
+import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 
 const mode = process.env.POSTGRES_MODE || 'embedded';
 const pgBin = process.env.POSTGRES_BIN_DIR;
@@ -348,8 +349,7 @@ async function main() {
     check('pg.cluster-start', init.code === 0 && admin('postgres', 'select 1').out.trim() === '1', version);
   } else {
     const quadlet = readFileSync(new URL('../../../deploy/quadlet/codexia-db.container', import.meta.url), 'utf8');
-    const image = process.env.PG_IMAGE || /^Image=(\S+@sha256:[0-9a-f]{64})$/m.exec(quadlet)?.[1];
-    if (!image) throw new Error('no digest-pinned PostgreSQL image found');
+    const image = process.env.PG_IMAGE ?? parsePostgresImage(quadlet);
     if (podman(['image', 'exists', image]).code !== 0) check('podman.pull-pinned-image', podman(['pull', '-q', image]).code === 0, image);
     const hba = path.join(root, 'pg_hba.conf');
     writeFileSync(hba, canonicalHba, { mode: 0o644 });
@@ -378,7 +378,7 @@ async function main() {
       '--tmpfs',
       '/run/postgresql:rw,nosuid,nodev,noexec,size=16m',
       '-v',
-      `${names.volume}:/var/lib/postgresql/data`,
+      `${names.volume}:/var/lib/postgresql`,
       '-v',
       `${sockDir}:/run/codexia-backup-postgresql:rw,z`,
       '-v',
@@ -392,7 +392,7 @@ async function main() {
       '-e',
       'POSTGRES_PASSWORD_FILE=/run/secrets/admin-password',
       '-e',
-      'PGDATA=/var/lib/postgresql/data/pgdata',
+      'PGDATA=/var/lib/postgresql/18/docker',
       image,
       'postgres',
       '-c',

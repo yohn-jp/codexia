@@ -52,7 +52,7 @@ STATEMENT: >>>
 | `inspect` | 該当するSSH利用者とホスト鍵pin | サポート対象 OS、所有 ID、既存資源の観測 | 読取専用で中断 |
 | `host` | 必要な sudo とアカウント作成承認 | rootless user、Podman/systemd 条件 | UID 衝突や既存 unit の予期せぬ自動起動を拒否 |
 | `secrets` | VM 内の PostgreSQL/認証用 secret、新規生成または既存採用の承認。外部 Tunnel token は独立した host systemd credential | Podman secret の内容・所有が一致し、Tunnel credential を Podman に格納しない | 不足・異なる secret を自動修復・rotation しない |
-| `base` | network/volume/PG/Tunnel の所望状態 | 固定 volume、Podman、PostgreSQL 17 の同一性 | 既存 DB・container drift を拒否 |
+| `base` | network/volume/PG/Tunnel の所望状態 | 固定 volume、Podman、PostgreSQL 18 の同一性 | 既存 DB・container drift を拒否 |
 | `auth-runtime` | 審査済み Full digest、DB・認証初期化承認 | 原稿 宣言的schema、別 auth role/schema、秘密設定 | API は非公開のまま停止 |
 | 初回登録の開始 | 承認済みの新規配備 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従い登録専用入口を開く | 不成立なら通常APIを有効化しない |
 | owner・client 登録 | Workersの`/console/setup`、有効な初期キー、本人のWebAuthn | Better Authの永続owner、Passkey、iOS/内省client照合。キー即時失効 | 中断・再送・競合でもowner一人。未完成時は業務APIを有効化しない |

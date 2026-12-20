@@ -3,10 +3,10 @@ Description=Codexia PostgreSQL persistence
 After=network-online.target
 
 [Container]
-Image=docker.io/library/postgres:17-bookworm@sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536
+Image=docker.io/library/postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
 ContainerName=codexia-db
 Network=codexia-data.network
-Volume=codexia-postgres.volume:/var/lib/postgresql/data
+Volume=codexia-postgres.volume:/var/lib/postgresql
 Volume=/etc/codexia/postgres/010-create-app-role.sh:/docker-entrypoint-initdb.d/010-create-app-role.sh:ro,Z
 Volume=%h/.local/share/codexia-backup-postgres/socket:/run/codexia-backup-postgresql:rw,z
 Volume=%h/.local/share/codexia-backup-postgres/pg_hba.conf:/run/codexia-backup-pg_hba.conf:ro,z
@@ -16,7 +16,7 @@ Secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password
 Environment=POSTGRES_DB=codexia
 Environment=POSTGRES_USER=codexia_admin
 Environment=POSTGRES_PASSWORD_FILE=/run/secrets/admin-password
-Environment=PGDATA=/var/lib/postgresql/data/pgdata
+Environment=PGDATA=/var/lib/postgresql/18/docker
 ReadOnly=true
 Tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m
 Tmpfs=/run/postgresql:rw,nosuid,nodev,noexec,size=16m

@@ -6,6 +6,7 @@ on:
       - scripts/shared/python-env.sh
       - scripts/shared/podman.sh
       - deploy/backup/**
+      - deploy/quadlet/codexia-db.container
       - deploy/ansible/deploy.yml
       - deploy/ansible/deploy-transaction.yml
       - deploy/ansible/codexia-api-gate*
@@ -24,6 +25,7 @@ on:
       - scripts/shared/python-env.sh
       - scripts/shared/podman.sh
       - deploy/backup/**
+      - deploy/quadlet/codexia-db.container
       - deploy/ansible/deploy.yml
       - deploy/ansible/deploy-transaction.yml
       - deploy/ansible/codexia-api-gate*

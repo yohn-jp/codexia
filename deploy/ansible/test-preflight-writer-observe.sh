@@ -65,7 +65,7 @@ case "$*" in
   'inspect --type container --format '*Mounts*codexia-api)
     printf '%s\n' '[{"Type":"volume","Name":"codexia-data","Destination":"/data","RW":true}]';;
   'inspect --type container --format '*Mounts*codexia-db)
-    printf '%s\n' '[{"Type":"volume","Name":"codexia-postgres","Destination":"/var/lib/postgresql/data","RW":true}]';;
+    printf '%s\n' '[{"Type":"volume","Name":"codexia-postgres","Destination":"/var/lib/postgresql","RW":true}]';;
   'inspect --type container --format '*codexia-api)
     printf '%s true %s %s healthy\n' "$TEST_WRITER_ID" "$TEST_WRITER_ID" "$TEST_WRITER_IMAGE";;
   'image inspect --format '*RepoDigests*) printf '["%s"]\n' "${TEST_IMAGE_BINDING:-$TEST_WRITER_IMAGE}";;
