@@ -174,7 +174,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       },
     ]);
     const proposal = {
-      id: generated.coreProposalId,
+      id: generated.proposalId,
       snapshot: reader.snapshot,
       operations: generated.operations,
       source: 'module',
@@ -232,7 +232,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       const nextGenerated = await buildNarrativeChangeProposal({ ...context, reader: nextReader }, nextInput);
       mutateOperation?.(nextGenerated.operations[0], nextContent);
       const nextProposal = {
-        id: nextGenerated.coreProposalId,
+        id: nextGenerated.proposalId,
         snapshot: nextReader.snapshot,
         operations: nextGenerated.operations,
         source: 'module',
