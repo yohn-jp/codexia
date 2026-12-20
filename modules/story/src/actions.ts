@@ -83,11 +83,12 @@ import {
   narrativeSourceFingerprint,
 } from './domain/narrativeReview.js';
 import { nativeKnowledge } from './domain/nativeKnowledge.js';
-import { parseWorldTime, temporalScene } from './domain/temporal.js';
+import { temporalScene } from './domain/temporal.js';
 import type { SceneStateEvent } from './domain/worldState.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet, verifyNarrativeChangeSetReplay } from './narrativeChangeSet.js';
 import { readStoryNotes } from './notes.js';
 import {
+  applyEntityPatch,
   buildOperation,
   isRecord,
   makeStoryRelation,
@@ -308,10 +309,7 @@ async function prepareEntityUpdate(input: {
     patch.relations = relations;
     delete patch['links[+]'];
   }
-  if (entity.type === 'scene' && Object.hasOwn(patch, 'world_time')) parseWorldTime(patch.world_time);
-  const next: ObjectValue = { ...entity.raw, ...patch, id: entity.id, type: entity.type };
-  sanitizeEntityLabels(next);
-  for (const [key, value] of Object.entries(patch)) if (value === null) delete next[key];
+  const next = applyEntityPatch(entity, patch);
   validateNewRelationDirections(entity.raw.relations, next.relations, entity, input.story.entities);
   validateEntityReferences(input.story.entities, next, { omitId: entity.id, duplicateIds: input.story.duplicateIds });
   const file = await readTextFile(input.context.reader, entity.filePath);

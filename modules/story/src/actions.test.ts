@@ -3209,3 +3209,67 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
   assert.equal(badAttr.ok, false);
   if (!badAttr.ok) assert.equal(badAttr.error.code, 'invalid_input');
 });
+
+test('entity updates through an action and a NarrativeChangeSet share the same domain rules', async () => {
+  const reader = makeReader(fixtureFiles());
+  const proposals: ChangeProposal[] = [];
+  const context = makeActionContext(reader, { proposals });
+  context.invoke = async () => ({
+    ok: false,
+    snapshot: reader.snapshot,
+    error: { code: 'proposal_not_found', message: 'missing', retryable: false },
+  });
+  const uma = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
+  const sc2 = (await invoke<{ revision: string }>('story.entities.get', { id: 'sc-2' }, context)).data;
+  const proposeChange = (
+    id: string,
+    kind: 'entity.update' | 'scene.update',
+    targetKey: string,
+    targetId: string,
+    revision: string,
+    changes: object,
+  ) =>
+    actionById('story.changes.propose').invoke(
+      {
+        schemaVersion: 1,
+        id,
+        projectId: context.projectId,
+        goal: 'Update',
+        status: 'proposed',
+        assessment: { confidence: 0.8, risk: 'low' },
+        operations: [
+          {
+            id: `${id}-op`,
+            kind,
+            precondition: { kind: 'revision', value: revision },
+            target: { [targetKey]: targetId },
+            changes,
+            evidenceIds: [],
+            assessment: { confidence: 0.8, risk: 'low' },
+          },
+        ],
+        evidence: [],
+        diagnostics: { before: null, after: null },
+      },
+      context,
+    );
+
+  // A relation outside the canonical { target, kind } form is refused on every write boundary, never stored.
+  const missing = [{ to: 'missing-id', kind: 'related' }];
+  const viaAction = await actionById('story.entities.update').invoke(
+    { id: 'char-uma', patch: { relations: missing }, base_revision: uma.revision, operation_id: 'rel-action' },
+    context,
+  );
+  assert.equal(viaAction.ok, false);
+  assert.equal((await proposeChange('rel-cs', 'entity.update', 'entityId', 'char-uma', uma.revision, { relations: missing })).ok, false);
+
+  // Scene world_time is validated and labels are normalized by the same rule for both paths.
+  const badTime = await proposeChange('time-cs', 'scene.update', 'sceneId', 'sc-2', sc2.revision, {
+    world_time: { earliest: 3, latest: 1 },
+  });
+  assert.equal(badTime.ok, false);
+  const labeled = await proposeChange('label-cs', 'entity.update', 'entityId', 'char-uma', uma.revision, { name: ' Uma\n=== \nKato ' });
+  assert.equal(labeled.ok, true, labeled.ok ? undefined : labeled.error.message);
+  const written = requiredValue(requiredValue(proposals[0]).operations[0]).writes[0]?.content ?? '';
+  assert.equal(YAML.parse(written).name, 'Uma Kato');
+});

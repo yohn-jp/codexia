@@ -13,6 +13,7 @@ import {
 import { assertStoryNotes, type StoryEntityType } from '@codexia/contracts/story-notes';
 import { moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
+import { parseWorldTime } from './domain/temporal.js';
 import { SCENE_STATE_EVENT_KINDS, type SceneStateEventKind } from './domain/worldState.js';
 import { STORY_LINK_FIELDS } from './snapshot.js';
 
@@ -134,6 +135,15 @@ export function sanitizeEntityLabels(raw: ObjectValue): void {
   if ('title' in raw) raw.title = sanitizeScalar(raw.title);
 }
 
+// The single owner of how a patch becomes an entity's next values: scene world_time validation, label normalization and null removal.
+export function applyEntityPatch(entity: { id: string; type: string; raw: ObjectValue }, patch: ObjectValue): ObjectValue {
+  if (entity.type === 'scene' && Object.hasOwn(patch, 'world_time')) parseWorldTime(patch.world_time);
+  const next: ObjectValue = { ...entity.raw, ...patch, id: entity.id, type: entity.type };
+  sanitizeEntityLabels(next);
+  for (const [key, value] of Object.entries(patch)) if (value === null) delete next[key];
+  return next;
+}
+
 export function serializeEntityYaml(value: ObjectValue): string {
   assertStoryNotes(value.notes);
   return YAML.stringify(value);
@@ -188,10 +198,13 @@ export function validateEntityReferences(
     const refs = Array.isArray(raw[field]) ? raw[field] : typeof raw[field] === 'string' ? [raw[field]] : [];
     for (const ref of refs) if (isRecord(ref)) requireEntity(relationTargetId(ref), field);
   }
-  if (Array.isArray(raw.relations)) {
-    for (const relation of raw.relations) {
-      if (isRecord(relation) && relation.target !== undefined) requireEntity(relation.target, 'relations.target');
+  // Relations are written only in the canonical { target, kind, note? } form; any other shape is refused, never stored.
+  if (raw.relations !== undefined && !Array.isArray(raw.relations)) throw storyError('relations must be a list', errorCode);
+  for (const relation of raw.relations ?? []) {
+    if (!isRecord(relation) || typeof relation.target !== 'string' || typeof relation.kind !== 'string') {
+      throw storyError('Each relation must be { target, kind, note? }', errorCode);
     }
+    requireEntity(relation.target, 'relations.target');
   }
 }
 

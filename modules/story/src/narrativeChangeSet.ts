@@ -13,6 +13,7 @@ import {
 import { listRuleStateEvents } from './domain/index.js';
 import type { StoryEntity, StoryEntityType } from './domain/types.js';
 import {
+  applyEntityPatch,
   containsEntityLink,
   isRecord,
   makeStoryRelation,
@@ -837,8 +838,7 @@ export async function buildNarrativeChangeProposal(
       assertPrecondition(entity, condition, `Entity ${id}`);
       addEntityRead(entity);
       const changes = op.changes as ObjectValue;
-      const nextRaw: ObjectValue = { ...entity.raw, ...changes, id: entity.id, type: entity.type };
-      for (const [key, value] of Object.entries(changes)) if (value === null) delete nextRaw[key];
+      const nextRaw = applyEntityPatch(entity, changes);
       validateEntityReferences(entities, nextRaw, {
         omitId: entity.id,
         duplicateIds: story.duplicateIds,
