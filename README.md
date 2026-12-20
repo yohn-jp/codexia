@@ -10,18 +10,9 @@ Codexia は、1人の作者が原稿を執筆し、作品の構成や資料を�
 - **外部 AI との連携:** モジュールや MCP クライアントは割り当てられた範囲で読み取り・計算・提案を行います。原稿への反映には作者の承認が必要です。
 - **作品の持ち出し:** `codexia-work/v1` 形式の JSON で作品をエクスポートし、別プロジェクトとしてインポートできます。履歴全体の保全や運用バックアップとは別の機能です。
 
-## 現在の提供範囲
+## 対応プラットフォーム
 
-| 対象 | 状態 |
-| --- | --- |
-| **Desktop Web** | 現在の主な執筆環境です。**Windows の Chrome / Edge（Chromium 系）**を正式対応範囲とします。 |
-| **iOS ネイティブ** | SwiftUI による独立したクライアントを設計対象としていますが、開発・自動 Xcode 検証は一時停止中です。端末での受入は未完了で、現在の提供対象ではありません。 |
-| **Mobile Web / PWA** | 執筆機能の対象外です。旧 `/mobile/` ルートと Capacitor WebView による執筆機能は廃止済みです。 |
-| **その他の OS・ブラウザー** | 作者向け UI の互換性・回帰保証の対象外です。ただし、公開閲覧や認証にはそれぞれの要件が適用されます。対応範囲外であること自体は、User-Agent によるアクセス遮断を要求しません。 |
-
-Core の執筆機能と、追加モジュールを組み込む Full 構成を区別しています。Full 構成に含まれる機能でも、すべてが本番で受入済みとは限りません。設計の採用、実装、CI での適合、本番での受入はそれぞれ独立して判断します。
-
-詳しい製品境界は [システム基本設計](docs/architecture/SYSTEM-DESIGN.sdoc)、執筆操作は [作者向け機能](docs/authoring.sdoc)、iOS の扱いは [iOS アーキテクチャ](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc) を参照してください。
+対応するクライアント、互換性の範囲、受入条件は [システム基本設計](docs/architecture/SYSTEM-DESIGN.sdoc)、[iOSアーキテクチャ](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)、[利用画面の遷移設計](docs/design/USER-SCREEN-FLOW.sdoc) を参照してください。採用済みの設計、実装状況、CIの適合証拠、本番環境の受入はそれぞれの正本と検証記録で確認します。
 
 ## ローカルで試す
 
@@ -29,8 +20,8 @@ Desktop Web の動作を確認するには、永続的な本番環境とは独�
 
 **必要な環境**
 
-- Node.js **24 以上**、ルートの [`package.json`](package.json) が指定する pnpm
-- Docker または Podman（PostgreSQL 17 の一時コンテナーを起動できること）
+- [開発用の Node.js](.node-version) と [ルートの設定](package.json) が指定する pnpm
+- Docker または Podman（PostgreSQL の一時コンテナーを起動できること）
 - プレビューへ接続するブラウザー
 
 リポジトリのルートで実行します。
@@ -73,7 +64,7 @@ Codexia は、**PostgreSQL を確定データの唯一の正本**とし、UI・A
 
 任意の MCP モジュールは Streamable HTTP の `/mcp` とローカル stdio を提供します。HTTP クライアントは登録済み OAuth クライアントとして接続し、割り当てられた作品と `mcp:read`、`mcp:compute`、`mcp:propose` のスコープに制限されます。複数作品を割り当てられた場合は `/mcp?projectId=<assigned-id>` で対象を選択します。
 
-MCP が提出した変更案は、作者の承認を経て適用します。生成 AI の実行自体は外部クライアントの責務であり、Codexia 内でのモデル実行を Core の前提にしません。接続要件と境界は [MCP OAuth 設計](docs/architecture/MCP-OAUTH.sdoc) と [MCP-first 設計](docs/architecture/MCP-FIRST.sdoc) を参照してください。
+MCP が提出した変更案は、作者の承認を経て適用します。生成 AI の実行自体は外部クライアントの責務であり、Codexia 内でのモデル実行を Core の前提にしません。接続要件と境界は [MCP OAuth 設計](docs/architecture/MCP-OAUTH.sdoc) と [MCPを優先する設計](docs/architecture/MCP-FIRST.sdoc) を参照してください。
 
 ## 専用 VM への初回導入・運用
 
