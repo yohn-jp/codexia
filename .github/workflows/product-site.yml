@@ -8,6 +8,10 @@ on:
       - 'edge/frontend/pnpm-lock.yaml'
       - 'edge/frontend/pnpm-workspace.yaml'
       - '.github/workflows/product-site.yml'
+      - '.github/actions/setup-node-pnpm/action.yml'
+      - '.node-version'
+      - 'package.json'
+      - 'scripts/ci/browser/**'
   push:
     branches: [main]
     paths:
@@ -16,6 +20,10 @@ on:
       - 'edge/frontend/pnpm-lock.yaml'
       - 'edge/frontend/pnpm-workspace.yaml'
       - '.github/workflows/product-site.yml'
+      - '.github/actions/setup-node-pnpm/action.yml'
+      - '.node-version'
+      - 'package.json'
+      - 'scripts/ci/browser/**'
   workflow_dispatch:
 
 permissions:
@@ -35,12 +43,6 @@ jobs:
     permissions:
       contents: read
       packages: read
-    container:
-      image: ghcr.io/yohn-jp/codexia/playwright-ubuntu-chromium@sha256:d11b4fa1128d937fcda9dd0106d138b65c3e72cbad07d4801547aa66fc1c4725
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-      options: --init --ipc=host
     defaults:
       run:
         shell: bash
@@ -49,12 +51,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Trust only the checked-out workspace inside the browser container
-        run: |
-          printf 'GIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=safe.directory\nGIT_CONFIG_VALUE_0=%s\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node: 'false'
       - name: Build and verify exact-source static assets
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -71,11 +68,18 @@ jobs:
         run: edge/frontend/node_modules/.bin/wrangler versions upload --config edge/product-site/wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/product-site-dry-run"
       - name: Install locked isolated browser toolchain
         run: pnpm --dir edge/product-site install --frozen-lockfile --ignore-scripts
+      - name: Verify and mount read-only Chromium SquashFS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/browser/squashfs.sh mount
       - name: Verify browser interactions and Worker static delivery
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PRODUCT_SITE_EVIDENCE: ${{ runner.temp }}/product-site-evidence
         run: node edge/product-site/browser-smoke.mjs
+      - name: Unmount Chromium SquashFS
+        if: always()
+        run: bash scripts/ci/browser/squashfs.sh unmount
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:

@@ -64,7 +64,14 @@ if [[ -z "$node_bin" ]]; then
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 120 "$url/$archive" -o "$tmp/$archive"
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 60 "$url/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
     (cd "$tmp"; awk -v name="$archive" '$2 == name && length($1) == 64 && $1 !~ /[^a-f0-9]/ { print; count++ } END { if (count != 1) exit 1 }' SHASUMS256.txt > checksum; sha256sum --check checksum; tar -xJf "$archive")
-    [[ "$("$tmp/$name/bin/node" --version)" == "v$version" ]]
+    if ! observed_version="$("$tmp/$name/bin/node" --version 2>&1)"; then
+      printf '%s\n' "$observed_version" >&2
+      if [[ "$observed_version" == *libatomic.so.1* ]]; then
+        echo 'SETUP_NODE_LIBATOMIC: install the OS package providing libatomic.so.1 (libatomic1 on Debian/Ubuntu).' >&2
+      fi
+      exit 1
+    fi
+    [[ "$observed_version" == "v$version" ]]
     mv -T "$tmp/$name" "$dir"
     rm -rf -- "$tmp"
     trap - EXIT

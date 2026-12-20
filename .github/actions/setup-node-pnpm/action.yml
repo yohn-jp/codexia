@@ -1,14 +1,9 @@
 name: Set up Node.js and pnpm
 description: Install Node.js from .node-version and the pnpm pinned by package.json packageManager (Node 25+ ships no Corepack)
-inputs:
-  node:
-    description: Install Node.js from .node-version; 'false' keeps the Node.js already present (browser container)
-    default: 'true'
 runs:
   using: composite
   steps:
-    - if: inputs.node == 'true'
-      uses: actions/setup-node@v7.1.0
+    - uses: actions/setup-node@v7.1.0
       with:
         node-version-file: .node-version
     - shell: bash
