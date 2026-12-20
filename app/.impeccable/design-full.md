@@ -27,15 +27,9 @@ Desktop WebとiOS nativeは独立UIを持つ。原稿・Revision・保護・認�
 
 ### 合意済みの方向
 
-Desktop 由来の **ココア／ティール／墨** を共通paletteの方向とする。Desktop Webで同じセマンティック色の役割を共有し、Light/Dark/Paperを維持する。次表はWebの値でありiOS Nativeには強制しない。
+Desktop由来の**ココア／ティール／墨**を共通paletteの方向とする。Desktop Webでは同じ意味のセマンティック色を共有し、Light／Dark／Paperテーマを維持する。色値とトークン名の正本は[DESIGN.md](../DESIGN.md)のYAML front matterに置き、本書では表を複製しない。iOSネイティブにはWebの色値を強制しない。
 
-| テーマ | accent / accent上の文字 | 補助文字 | 操作境界 | 選択境界 | focus |
-| --- | --- | --- | --- | --- | --- |
-| Light | `#70452F` / `#FFFEFA` | `#6D675E` | `#8D8375` | `#7F5B3F` | `#70452F` |
-| Dark | `#7DAF9F` / `#08120F` | `#93A0AE` | `#687583` | `#7DAF9F` | `#7DAF9F` |
-| Paper | `#3D3429` / `#FFFFFF` | `#605B53` | `#817462` | `#75644F` | `#3D3429` |
-
-Webの同じ意味tokenを二重化しない。Paper の原稿面とLight canvas等、ここに挙げていない背景・surface・状態色の具体値は本表では新たに決めない。コントラスト値は現行Desktopの面色を比較基準に算出しているため、背景または状態色を変える時はDesktop Webの実際の隣接色で再計算する。
+Paperの原稿面やLight canvasなど、まだ定めていない背景・surface・状態色の具体値は本書で新たに決めない。コントラスト値はDesktop Webで実際に隣接する色を基準に算出し、背景または状態色を変える場合は対象画面の色で再計算する。
 
 ### セマンティックな役割
 

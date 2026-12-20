@@ -141,18 +141,18 @@ MID: 169f8fe851e27e4afc8ba4f98150198d
 STATEMENT: >>>
 以下は実装後の観測要件であり試験結果ではない。既存のテストを拡張する場合は、対応する受入シナリオを実際に証明する最小限の追加とする。
 
-| 観測対象 | fixture・操作 | 必須の結果 | 既存確認経路 |
-| --- | --- | --- | --- |
-| 起動・再認証 | 直接リンク、SSO失効、既存Draft | 正しいscope、トークン不要、復旧保持 | auth-recovery.acceptance.spec.ts |
-| 構成と原稿 | 複数巻・章、同名シーン、移動・順序変更 | stable ID、実DBのmetadata、衝突時非上書き | persistence-database.acceptance.spec.ts |
-| 保存 | 後続入力、通信断、応答損失、別tab、競合 | UI表示とjournal／receipt一致、入力保持 | core.acceptance.spec.ts / persistence-database.acceptance.spec.ts |
-| 配置 | 3プリセット、カスタム、壊れた保存値、Core-only | 復元可能、原稿非変更、全操作への代替手段 | modular-workspace.acceptance.spec.ts |
-| 根拠 | 確定・古い・曖昧・孤立anchor、同名ノード | 正確な対象、偽の位置確定なし | persistence-database.acceptance.spec.ts |
-| レビュー | 未承認、承認のみ、適用、stale、応答損失、replay | 正本とreceipt一致、許可されない変更なし | native-review.acceptance.spec.ts / review-contributions.acceptance.spec.ts |
-| iOS Native | SwiftUI sheet、TextKit IME、back、背景復帰、長文編集 | editor/draft/selection保持、receipt/guard、物理iPhone受入 | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]（未検証） |
-| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで重心、contrast、focus、overflow確認 | [過去の視覚設計履歴](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc) |
+| 観測対象 | fixture・操作 | 必須の結果 |
+| --- | --- | --- |
+| 起動・再認証 | 直接リンク、SSO失効、既存Draft | 正しいscope、トークン不要、復旧保持 |
+| 構成と原稿 | 複数巻・章、同名シーン、移動・順序変更 | stable ID、実DBのmetadata、衝突時非上書き |
+| 保存 | 後続入力、通信断、応答損失、別tab、競合 | UI表示とjournal／receipt一致、入力保持 |
+| 配置 | 3プリセット、カスタム、壊れた保存値、Core-only | 復元可能、原稿非変更、全操作への代替手段 |
+| 根拠 | 確定・古い・曖昧・孤立anchor、同名ノード | 正確な対象、偽の位置確定なし |
+| レビュー | 未承認、承認のみ、適用、stale、応答損失、replay | 正本とreceipt一致、許可されない変更なし |
+| iOSネイティブ | SwiftUI sheet、TextKit IME、戻る操作、背景からの復帰、長文編集 | editor/draft/selection保持、receipt/guard、実機iPhone受入 |
+| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで視覚的重心、コントラスト、focus、はみ出しを確認 |
 
-全体の受入はUX-CONTRACTのS-A各条件と[Verification](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md)を維持する。ブラウザの実操作、DB状態・receipt、スクリーンショットを別種の証拠として確認する。外部IdP・本番Tunnel、物理端末・実IME等の環境固有要件はシミュレーション結果と区別する。
+この表は独立して検証すべき受入義務を列挙し、テストファイルとの対応は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] が所有する。全体の受入ではUX-CONTRACTのS-A各条件と[検証文書](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md)を維持する。ブラウザーの実操作、DB状態・receipt、スクリーンショットは別種の証拠として確認する。外部IdP・本番Tunnel、物理端末・実IME等の環境固有要件はシミュレーション結果と区別する。
 <<<
 
 [[SECTION]]

@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 7d5d1f9c677c2c854a72df91ae2ba0c1
 STATEMENT: >>>
-**規範的な画面遷移の正本:** [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面] と [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面] を参照する。画面コードの現在状態は受入証拠であり、本書と遷移設計の要求を上書きしない。
+**規範的な画面遷移の正本:** [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面] と [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面] を参照する。実装経路・対応状態・テスト対象は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿]、実行結果と適合証拠は対象source SHAに紐づくCertificationで確認し、本書へ現在状態を転記しない。
 <<<
 
 [[SECTION]]

@@ -2,9 +2,9 @@
   "screens": [
     {
       "id": "ENTRY-01",
-      "title": "/desktop/へのDesktop起動",
+      "title": "Desktop向けの起動画面 /desktop/",
       "principal": "ANON",
-      "purpose": "Desktop React Webを起動する。iOSではnative appのentryから起動する",
+      "purpose": "React Web版を起動する。iOSでは採用済みの設計目標であるネイティブアプリの起動口から起動する",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -38,7 +38,7 @@
       "id": "LIB-01",
       "title": "Desktop Web /desktop/・iOSネイティブの作品一覧（旧/mobile/は廃止）",
       "principal": "OWNER-API",
-      "purpose": "作品の選択・作成・取込・書出から構成や本文へ進む",
+      "purpose": "作品を選択・作成・取り込み・書き出し、構成または本文へ進む",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -48,9 +48,9 @@
     },
     {
       "id": "OUT-01",
-      "title": "Desktopの構成panel・iOS native Outline",
+      "title": "Desktopの構成パネル・iOSネイティブのアウトライン",
       "principal": "OWNER-API",
-      "purpose": "巻・章・sceneの選択、移動、検索から本文へ進む",
+      "purpose": "巻・章・シーンを選択、移動、検索し、本文へ進む",
       "adoption": "adopted",
       "form": "panel",
       "platforms": [
@@ -60,9 +60,9 @@
     },
     {
       "id": "WRT-01",
-      "title": "Desktop Web /desktop/projects/:projectId/scenes/:documentId・iOS nativeの遷移先",
+      "title": "Desktop Web /desktop/projects/:projectId/scenes/:documentId・iOSネイティブの遷移先",
       "principal": "OWNER-API",
-      "purpose": "編集、保存、閲覧、根拠、Revisionの確認から元の本文へ戻る",
+      "purpose": "編集、保存、閲覧、根拠、Revisionを確認し、元の本文へ戻る",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -72,7 +72,7 @@
     },
     {
       "id": "READ-01",
-      "title": "Desktop reader・iOS native Reader",
+      "title": "Desktopの読書画面・iOSネイティブの読書画面",
       "principal": "OWNER-API",
       "purpose": "文字組み、縦書き・横書き、参照から同じRevisionの編集位置へ移動する",
       "adoption": "adopted",
@@ -108,9 +108,9 @@
     },
     {
       "id": "KNO-01",
-      "title": "Desktop Knowledge panel・iOS native Knowledge",
+      "title": "DesktopのKnowledgeパネル・iOSネイティブのKnowledge画面",
       "principal": "OWNER-API",
-      "purpose": "候補の一覧、検索、確定からKNO-02または原稿へ進む",
+      "purpose": "候補を一覧・検索・確定し、KNO-02または原稿へ進む",
       "adoption": "adopted",
       "form": "panel",
       "platforms": [
@@ -120,9 +120,9 @@
     },
     {
       "id": "KNO-02",
-      "title": "Knowledge nodeの詳細・Evidence inspector",
+      "title": "Knowledgeノードの詳細・Evidenceインスペクター",
       "principal": "OWNER-API",
-      "purpose": "Relation、Assertion、Text Anchor、根拠から元の文書へ移動する",
+      "purpose": "Relation、Assertion、Text Anchor、根拠を確認し、元の文書へ移動する",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -132,7 +132,7 @@
     },
     {
       "id": "REV-01",
-      "title": "Desktop ChangeSet・Module proposal・iOS native Review",
+      "title": "DesktopのChangeSet・Module提案とiOSネイティブのReview",
       "principal": "OWNER-API",
       "purpose": "内容と作者が判断する対象を選び、REV-02へ進む",
       "adoption": "adopted",
@@ -156,7 +156,7 @@
     },
     {
       "id": "TOOL-01",
-      "title": "Workspaceのmodule:*可変panel",
+      "title": "ワークスペースのmodule:*可変パネル",
       "principal": "OWNER-API、MCPは独立tool側",
       "purpose": "Moduleのread・compute・proposeと非同期jobを使い、同じ作品へ戻る",
       "adoption": "adopted",
@@ -170,7 +170,7 @@
       "id": "JOB-01",
       "title": "ヘッダーの受信箱・jobダイアログ",
       "principal": "OWNER-API",
-      "purpose": "通知とjobを確認し、既読にして元の作業へ戻る",
+      "purpose": "通知とjobを確認して既読にし、元の作業へ戻る",
       "adoption": "adopted",
       "form": "dialog",
       "platforms": [
@@ -180,9 +180,9 @@
     },
     {
       "id": "DISPLAY-01",
-      "title": "テーマ・組版・Workspace配置",
+      "title": "テーマ・組版・ワークスペース配置",
       "principal": "本人のbrowser UI state",
-      "purpose": "見た目やlayoutを変更して元の作業へ戻る。原稿は変更しない",
+      "purpose": "見た目やレイアウトを変更し、原稿を変えずに元の作業へ戻る",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -192,9 +192,9 @@
     },
     {
       "id": "PREF-01",
-      "title": "Desktopの認証ダイアログと/console/security・iOS native設定",
+      "title": "Desktopの認証ダイアログと/console/security・iOSネイティブ設定",
       "principal": "OWNER-SESSION（実APIはowner確認）",
-      "purpose": "Passkeyやsessionを管理し、元の作業へ戻る",
+      "purpose": "Passkeyとセッションを管理し、元の作業へ戻る",
       "adoption": "adopted",
       "form": "dialog",
       "platforms": [
@@ -226,9 +226,9 @@
     },
     {
       "id": "CON-01",
-      "title": "/console/setupの開始と登録key入力",
+      "title": "/console/setupの開始と登録キー入力",
       "principal": "SETUP",
-      "purpose": "状態を確認してkeyを認可し、CON-02へ進む",
+      "purpose": "状態を確認してキーを検証し、CON-02へ進む",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -239,7 +239,7 @@
       "id": "CON-02",
       "title": "/console/setupのPasskey登録と確認",
       "principal": "SETUP",
-      "purpose": "WebAuthnでownerを一意に確定し、CON-03へ進む",
+      "purpose": "WebAuthnを使ってownerを一意に確定し、CON-03へ進む",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -250,7 +250,7 @@
       "id": "CON-03",
       "title": "/console/setupのclient登録と公開待ち",
       "principal": "SETUPのread-only状態（本人作成後は本人session）",
-      "purpose": "準備状況を確認して通常のowner loginへ進む",
+      "purpose": "準備状況を確認し、通常のownerログインへ進む",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -261,7 +261,7 @@
       "id": "CON-10",
       "title": "/console/securityのPasskey管理",
       "principal": "OWNER-SESSION＋fresh確認",
-      "purpose": "Passkeyを追加・改名・削除し、現在の認証手段を維持してCON-00へ戻る",
+      "purpose": "Passkeyを追加・改名・削除し、利用可能な認証手段を維持してCON-00へ戻る",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -270,9 +270,9 @@
     },
     {
       "id": "CON-11",
-      "title": "/console/securityのsession管理",
+      "title": "/console/securityのセッション管理",
       "principal": "OWNER-SESSION＋fresh確認（操作による）",
-      "purpose": "他端末または他の全sessionを終了し、CON-00へ戻る",
+      "purpose": "他端末のセッション、または他の全セッションを終了してCON-00へ戻る",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -294,7 +294,7 @@
       "id": "CON-21",
       "title": "/console/identityのOAuth clientとgrant",
       "principal": "OWNER-SESSION＋object/scope認可",
-      "purpose": "clientと同意を参照し、許可されたgrant失効を行ってCON-00へ戻る",
+      "purpose": "clientと同意を参照し、許可されたgrantの失効を行ってCON-00へ戻る",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -305,7 +305,7 @@
       "id": "CON-30",
       "title": "/console/backups",
       "principal": "OWNER-SESSION",
-      "purpose": "S3保存先、適用状態、VM外保全、復旧検証の状況から各backup画面へ進む",
+      "purpose": "S3保存先、適用状態、VM外保全、復旧検証の状況を確認し、各バックアップ画面へ進む",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -327,7 +327,7 @@
       "id": "CON-32",
       "title": "/console/backups/verification",
       "principal": "OWNER-SESSION＋fresh（activate時）",
-      "purpose": "probe、Revision照合、active設定の適用結果を再取得してCON-30へ戻る",
+      "purpose": "probeを実行してRevisionを照合し、active設定の適用結果を再取得してCON-30へ戻る",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -338,7 +338,7 @@
       "id": "CON-33",
       "title": "/console/backups/history",
       "principal": "OWNER-SESSION",
-      "purpose": "backup実行、暗号文receipt、失敗、未確認を表示し、CON-30またはCON-34へ進む",
+      "purpose": "バックアップ実行、暗号文receipt、失敗、未確認を表示し、CON-30またはCON-34へ進む",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -349,7 +349,7 @@
       "id": "CON-34",
       "title": "/console/backups/recovery",
       "principal": "OWNER-SESSIONのread-only",
-      "purpose": "隔離restore演習の証拠とOPERATOR向け復旧手順を説明する。production復元は行わない",
+      "purpose": "隔離環境での復元演習の証拠とOPERATOR向け復旧手順を説明する。本番環境の復元は行わない",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
@@ -358,16 +358,16 @@
     },
     {
       "id": "OPS-01",
-      "title": "Web UIではなく保護されたworkflowとSSH",
+      "title": "Web UIではなく保護されたワークフローとSSH",
       "principal": "OPERATOR",
-      "purpose": "VMの構築・更新・production復旧はdeployment文書に従う。保存先はCON-30〜34のowner UIで設定し、host backup/restoreは保護されたexecutorとoperatorが行う",
+      "purpose": "VMの構築・更新・本番復旧はデプロイ文書に従う。保存先はCON-30〜34のowner UIで設定し、ホストのバックアップ・復元は保護された実行環境と運用者が行う",
       "adoption": "external",
       "form": "page",
       "platforms": []
     },
     {
       "id": "CFG-01",
-      "title": "表示設定と本人のsecurity設定",
+      "title": "表示設定と本人のセキュリティ設定",
       "purpose": "DISPLAY-01とPREF-01を分類する",
       "adoption": "conceptual",
       "platforms": []
@@ -519,7 +519,7 @@
     {
       "id": "WRT-01.C",
       "screen": "WRT-01",
-      "label": "選択範囲をText Anchor化",
+      "label": "選択範囲をText Anchorに変換",
       "prerequisite": "OWNER-API、確定Revision、選択UTF-16とquote hash",
       "success": "KNO-02の根拠へ",
       "recovery": "dirty/stale/位置不明は無効化"
@@ -583,7 +583,7 @@
     {
       "id": "KNO-01.B",
       "screen": "KNO-01",
-      "label": "Knowledge候補を保存/確定",
+      "label": "Knowledge候補を保存・確定",
       "prerequisite": "OWNER-API、PUT …/nodes/:id、version",
       "success": "KNO-02・同じノード",
       "recovery": "失敗/応答不明は同一IDを照合"
@@ -591,7 +591,7 @@
     {
       "id": "KNO-02.A",
       "screen": "KNO-02",
-      "label": "Evidence/Anchorを開く",
+      "label": "Evidence／Anchorを開く",
       "prerequisite": "OWNER-API、Revision一致と対象project",
       "success": "原稿の該当引用へ。戻り先保持",
       "recovery": "orphan/staleなら位置再確認へ"
@@ -615,7 +615,7 @@
     {
       "id": "REV-01.A",
       "screen": "REV-01",
-      "label": "提案/ChangeSetを開く",
+      "label": "提案・ChangeSetを開く",
       "prerequisite": "OWNER-API、read-set対象の認可",
       "success": "REV-02、元のproject保持",
       "recovery": "stale/欠損を成功として扱わない"
@@ -639,7 +639,7 @@
     {
       "id": "TOOL-01.A",
       "screen": "TOOL-01",
-      "label": "分析/外部module actionを起動",
+      "label": "分析または外部module actionを起動",
       "prerequisite": "OWNER-API、宣言されたeffect+module availability",
       "success": "局所結果またはJOB-01へ",
       "recovery": "未導入/失敗はCore執筆へ波及させない"
@@ -647,7 +647,7 @@
     {
       "id": "JOB-01.A",
       "screen": "JOB-01",
-      "label": "job/通知を読む・再取得・既読",
+      "label": "job・通知の確認、再取得、既読",
       "prerequisite": "OWNER-API、/api/jobs*//api/inbox*",
       "success": "dialog内状態更新、元の作業維持",
       "recovery": "stream失敗はpoll/retry、既読成功を偽装しない"
@@ -655,7 +655,7 @@
     {
       "id": "DISPLAY-01.A",
       "screen": "DISPLAY-01",
-      "label": "Theme・layout・組版",
+      "label": "テーマ・レイアウト・組版",
       "prerequisite": "LOCAL、author/device classの表示設定",
       "success": "同じ原稿・位置",
       "recovery": "保存設定の失敗を通知、原稿無変更"
@@ -735,7 +735,7 @@
     {
       "id": "CON-21.A",
       "screen": "CON-21",
-      "label": "OAuth client/grantを確認・revoke",
+      "label": "OAuth client・grantの確認と失効",
       "prerequisite": "OWNER-SESSION、owner＋client/scope対象",
       "success": "revoke receipt/状態再取得",
       "recovery": "Desktop Sessionの失効とiOS/MCP OAuth grantの失効を区別し、未確認の失効を成功と表示しない"
@@ -799,7 +799,7 @@
     {
       "id": "CON-33.A",
       "screen": "CON-33",
-      "label": "backup runとreceiptを開く",
+      "label": "バックアップ実行とreceiptを開く",
       "prerequisite": "GET /api/console/backups/runsとGET .../runs/:id、OWNER-SESSION",
       "success": "同じrun IDの状態と暗号文receiptを表示",
       "recovery": "UNKNOWN/FAILED/接続断を成功扱いしない"
@@ -807,7 +807,7 @@
     {
       "id": "CON-34.A",
       "screen": "CON-34",
-      "label": "独立restore証拠を表示",
+      "label": "独立した復元証拠を表示",
       "prerequisite": "GET /api/console/backups/recovery、OWNER-SESSION",
       "success": "証拠と保護された運用手順を表示",
       "recovery": "実本番restore/SSH/Ansibleを実行しない"
