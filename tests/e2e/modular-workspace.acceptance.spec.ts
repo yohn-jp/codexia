@@ -589,6 +589,15 @@ test('writing keeps the outline and editor visible while tools share the right t
     await expect(editor).toBeVisible();
     expect(await tabs.evaluate(el => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(middle.x + middle.width - 1);
   }
+
+  const workspace = page.getByRole('region', { name: '可変ワークスペース' });
+  await workspace.getByText('レイアウト', { exact: true }).click();
+  await editor.getByRole('button', { name: '原稿を最大化' }).click();
+  await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
+  await openPanelMenu(page);
+  await toolbar.getByRole('button', { name: '作品と構成を開く', exact: true }).press('Enter');
+  await expect(outline).toBeFocused();
+  await outline.getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click({ trial: true });
 });
 
 test('editor-only writing splits on first tool but legacy custom layouts retain their original target', async ({

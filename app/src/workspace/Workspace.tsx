@@ -623,6 +623,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const [panelFocus, setPanelFocus] = useState<{
     panelId: string;
     getFocusTarget: WorkspacePanelRequest['getFocusTarget'];
+    preventScroll: boolean;
     isCurrent: () => boolean;
   }>();
   const changingRef = useRef(false);
@@ -729,7 +730,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   // running waits for it, as the layout change itself is serialized.
   const revealTokenRef = useRef(0);
   const revealPanel = useCallback(
-    ({ id: panelId, getFocusTarget }: WorkspacePanelRequest): void => {
+    ({ id: panelId, getFocusTarget }: WorkspacePanelRequest, source: 'host' | 'menu' = 'host'): void => {
+      const fromMenu = source === 'menu';
       const token = ++revealTokenRef.current;
       const isCurrent = () =>
         workspaceIdentityRef.current.scope === scope && workspaceIdentityRef.current.mode === mode && revealTokenRef.current === token;
@@ -742,16 +744,24 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         if (!isCurrent()) return;
         const change = (current: WorkspaceLayout) =>
           visiblePanelIds(current.root).includes(panelId) ? activateWorkspacePanel(current, panelId) : showWorkspacePanel(current, panelId);
-        const allowed = await changeLayout(change, 'パネルを開きました。次回も使うには配置を保存してください。', true, isCurrent);
+        const success =
+          fromMenu && visibleIds.includes(panelId)
+            ? 'パネルを選びました。次回も使うには配置を保存してください。'
+            : 'パネルを開きました。次回も使うには配置を保存してください。';
+        const allowed = await changeLayout(change, success, true, isCurrent);
         if (!allowed || !isCurrent()) return;
         setFloating(current => (isCurrent() ? current.filter(item => item.panelId !== panelId) : current));
-        if (getFocusTarget) setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
+        if (fromMenu || getFocusTarget) setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
+        if (fromMenu) {
+          if (panelMenuRef.current) panelMenuRef.current.open = false;
+          setPanelQuery('');
+        }
         onActivePanelChange?.(panelId);
-        setPanelFocus({ panelId, getFocusTarget, isCurrent });
+        setPanelFocus({ panelId, getFocusTarget, preventScroll: fromMenu, isCurrent });
       };
       void reveal();
     },
-    [catalog, changeLayout, mode, onActivePanelChange, scope],
+    [catalog, changeLayout, mode, onActivePanelChange, scope, visibleIds],
   );
   useImperativeHandle(commands, () => ({ revealPanel }), [revealPanel]);
 
@@ -763,7 +773,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     );
     if (!element) return;
     const target = panelFocus.getFocusTarget?.(element) ?? element;
-    target.focus();
+    target.focus({ preventScroll: panelFocus.preventScroll });
     if (panelFocus.getFocusTarget && document.activeElement !== target) {
       const frame = window.requestAnimationFrame(() => {
         if (panelFocus.isCurrent() && target.isConnected) target.focus();
@@ -883,28 +893,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     }
   };
 
-  const openPanelFromMenu = (panelId: string): void => {
-    const wasVisible = visibleIds.includes(panelId);
-    const operation = wasVisible
-      ? activateTab(panelId)
-      : changeLayout(current => showWorkspacePanel(current, panelId), 'パネルを開きました。次回も使うには配置を保存してください。');
-    void operation.then(allowed => {
-      if (!allowed) return;
-      if (!wasVisible) {
-        setFloating(current => current.filter(item => item.panelId !== panelId));
-        onActivePanelChange?.(panelId);
-      }
-      if (panelMenuRef.current) panelMenuRef.current.open = false;
-      setPanelQuery('');
-      window.requestAnimationFrame(() => {
-        const target = Array.from(workspaceRef.current?.querySelectorAll<HTMLElement>('[data-workspace-panel]') ?? []).find(
-          element => element.dataset.workspacePanel === panelId,
-        );
-        target?.focus({ preventScroll: true });
-      });
-    });
-  };
-
   const titleOf = (panelId: string): string => catalog.get(panelId)?.title ?? panelId;
   const storageLabel =
     persistenceState === 'valid'
@@ -991,7 +979,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                     type="button"
                     aria-label={isFloating ? `${panel.title}を配置に戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
                     disabled={changing}
-                    onClick={() => openPanelFromMenu(panel.id)}
+                    onClick={() => revealPanel({ id: panel.id }, 'menu')}
                   >
                     {isFloating ? '戻す' : visible ? '開く' : '表示'}
                   </Button>
