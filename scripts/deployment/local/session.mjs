@@ -522,10 +522,10 @@ export async function enablePublicProtocol({ deps, target, plan }) {
   await convergeCloudflare({ deps, target, allowUpdate: PROTOCOL_UPDATES });
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
   const after = await deps.observeWorld();
-  if (after.edge.publicProtocolEnabled !== true || !deps.protocol.enabled()) {
+  if (after.edge.publicProtocolEnabled !== true || after.edge.ingressConverged === false || !deps.protocol.enabled()) {
     throw new UnknownState(
       'PROTOCOL_UNVERIFIED',
-      '再観測で公開プロトコルの有効状態を確認できない。UNKNOWNとして扱う（終了値 3）',
+      '再観測で公開プロトコルの有効状態とTunnel ingressの収束を確認できない。UNKNOWNとして扱う（終了値 3）',
       'Cloudflareの実状態を確認し、観測から再実行',
     );
   }

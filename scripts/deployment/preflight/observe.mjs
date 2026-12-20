@@ -452,6 +452,15 @@ export function planFromObservations({
   const times = [host, edge].filter(value => value != null).map(value => assertFreshObservationTime(value.observedAt, { now }));
   const observedAt = times.length ? new Date(Math.min(...times)).toISOString() : now.toISOString();
   const continuation = deriveContinuations(host, edge, intent, window, targetIdentity, candidateFrontend, ctx);
+  // A read-only observation may report Tunnel ingress drift as unconverged. Only the R4 repair (an approved infrastructure change,
+  // or its own blocker) may proceed on it; any other plan must not treat a serving Backend/Frontend as a converged edge.
+  if (
+    edge?.ingressConverged === false &&
+    !changeAxes.includes('infrastructure') &&
+    !blockers.includes('unverified-bootstrap-publication')
+  ) {
+    blockers.push('unconverged-tunnel-ingress');
+  }
   const { restored, ...continuationFields } = continuation;
   const observation = {
     state,

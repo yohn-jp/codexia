@@ -987,4 +987,21 @@ test('public protocol: only a converged runtime may take the approved transition
   } finally {
     s.cleanup();
   }
+
+  // Tunnel ingress that is not converged is no converged runtime: neither the plan nor the enablement may report success.
+  const drifted = scenario('r8');
+  try {
+    drifted.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.OK, drifted.notices.join('\n'));
+    const world = drifted.readWorld();
+    world.edge = { ...world.edge, ingressConverged: false };
+    fs.writeFileSync(path.join(drifted.dir, 'world.json'), JSON.stringify(world));
+    drifted.deps.ui.approve = async () => assert.fail('an unconverged ingress must not reach any approval');
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
+    assert.ok(!drifted.notices.some(line => /変更なし: 収束済み/u.test(line)));
+    drifted.deps.enablePublicProtocol = true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
+  } finally {
+    drifted.cleanup();
+  }
 });

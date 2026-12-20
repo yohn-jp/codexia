@@ -177,6 +177,15 @@ test('observed pair: exact no-op, backend-only and frontend-only updates', () =>
   assert.equal(planFromObservations(ui).plan.route, 'R8');
   assert.deepEqual(planFromObservations(ui).plan.observation.changeAxes, ['frontend']);
 });
+test('an unconverged Tunnel ingress is never a converged edge outside the approved R4 repair', () => {
+  const f = fixture();
+  assert.equal(planFromObservations(f).plan.noOp, true);
+  f.edge.ingressConverged = false;
+  const { plan } = planFromObservations(f);
+  assert.equal(plan.noOp, false);
+  assert.equal(plan.route, 'R0');
+  assert.ok(plan.blockers.includes('unconverged-tunnel-ingress'));
+});
 test('verified missing logical database selects approved fresh bootstrap, not an epoch transition', () => {
   const f = fixture();
   f.candidateBackend = { ...f.candidateBackend, identity: { ...f.candidateBackend.identity, apiEpoch: 3, version: '2.0.0' } };

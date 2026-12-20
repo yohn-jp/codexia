@@ -181,6 +181,7 @@ export function createDeploymentPlan({
     'held-schema-change-mismatch',
     'unverified-fresh-installation',
     'unverified-bootstrap-publication',
+    'unconverged-tunnel-ingress',
   ];
   requireCondition(
     Array.isArray(evidenceBlockers) &&
