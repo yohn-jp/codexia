@@ -41,7 +41,6 @@ export async function validateApplyPreconditions(
   proposal: ChangeProposal,
   operation: ChangeOperation,
 ): Promise<void> {
-  const reader = makeSnapshotReader(manifest, heads => transaction.getDocumentHeadRevisions(pid(projectId), heads));
   assertKnowledgeRevision(manifest, operation);
   assertEvidenceRevisions(manifest, proposal, operation);
   for (const precondition of [...operation.reads, ...operation.writes]) {
@@ -50,9 +49,12 @@ export async function validateApplyPreconditions(
       fail(409, 'revision_conflict', `The revision changed: ${precondition.path}`);
     }
   }
-  for (const scope of operation.readScopes ?? []) {
-    if ((await snapshotScopeRevision(reader, scope.prefix)) !== scope.revision) {
-      fail(409, 'scope_conflict', `The scope changed: ${scope.prefix}`);
+  if (operation.readScopes?.length) {
+    const reader = makeSnapshotReader(manifest, heads => transaction.getDocumentHeadRevisions(pid(projectId), heads));
+    for (const scope of operation.readScopes) {
+      if ((await snapshotScopeRevision(reader, scope.prefix)) !== scope.revision) {
+        fail(409, 'scope_conflict', `The scope changed: ${scope.prefix}`);
+      }
     }
   }
   for (const set of operation.readDocumentSets ?? []) {
