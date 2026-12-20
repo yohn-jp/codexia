@@ -938,8 +938,11 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
 
 if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
   test('[TEST-AUTH-004-001] same-origin setup-only Fastify commits one verified owner and closes setup before OAuth activation', {
-    timeout: 120_000,
+    timeout: 25_000,
   }, async t => {
+    const startedAt = performance.now();
+    const phase = (name: string) => t.diagnostic(`setup-owner: ${name} (+${Math.round(performance.now() - startedAt)}ms)`);
+    phase('prepare database and setup fixture');
     const sourceDatabaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL!;
     assertDisposableAuthFixtureDatabaseUrl(sourceDatabaseUrl);
     const previousEnvironment = process.env.NODE_ENV;
@@ -957,6 +960,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     let browser: Browser | undefined;
     let active: Awaited<ReturnType<typeof startRuntimeHttpFixture>> | undefined;
     t.after(async () => {
+      phase('close browser and clean up fixtures');
       await browser?.close().catch(() => undefined);
       await app?.close().catch(() => undefined);
       await authPool?.end().catch(() => undefined);
@@ -1146,6 +1150,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     assert.equal(await issueOwnerSetupGrant(authPool, { replaceGrantId: original.grantId }, digest(key)), true);
     assert.equal(await issueOwnerSetupGrant(authPool, { replaceGrantId: original.grantId }, digest(originalKey)), false);
 
+    phase('exercise setup in Chromium');
     browser = await chromium.launch({
       headless: true,
       ...(process.env.CODEXIA_E2E_CHROMIUM ? { executablePath: process.env.CODEXIA_E2E_CHROMIUM } : {}),
@@ -1248,6 +1253,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       await failedCommitPage.context().close();
     }
 
+    phase('register one owner with competing browser attempts');
     const [firstToken, secondToken] = await Promise.all([authorize(first, 'first'), authorize(second, 'second')]);
     await first.bringToFront();
     const firstAttempt = await registerPasskey(first, firstToken, { setup: true, hold: true });
@@ -1311,9 +1317,19 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     );
     assert.deepEqual(completed, { status: 200, body: { state: 'owner-enrolled', clientsReady: true, sessionConfirmed: true } });
     if (dist) {
-      await winningPage.goto(`${config.publicOrigin}/console/setup`);
-      await expect(winningPage.getByText(/構築を担当している場合は、SSH 端末で Bootstrap を再開/u)).toBeVisible();
-      await expect(winningPage.getByRole('link', { name: '執筆を始める' })).toHaveCount(0);
+      phase('verify the setup handoff screen');
+      // Close the real UI's connections before stopping the listener, without
+      // closing the owner browser that holds the virtual passkey for sign-in.
+      const handoffContext = await browser.newContext({ storageState: await winningPage.context().storageState() });
+      try {
+        const handoffPage = await handoffContext.newPage();
+        await handoffPage.goto(`${config.publicOrigin}/console/setup`, { waitUntil: 'domcontentloaded' });
+        await expect(handoffPage.getByText(/構築を担当している場合は、SSH 端末で Bootstrap を再開/u)).toBeVisible();
+        await expect(handoffPage.getByRole('link', { name: '執筆を始める' })).toHaveCount(0);
+      } finally {
+        phase('close the setup handoff browser context');
+        await handoffContext.close();
+      }
     }
     assert.equal(await app.prepareActivation(), enrolledId);
     // Exactly the iOS owner client and the Introspection client are registered; no Desktop OAuth client exists.
@@ -1351,8 +1367,10 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     const credential = await authPool.query<{ credentialID: string }>('SELECT "credentialID" FROM "passkey" WHERE "userId" = $1', [
       enrolledId,
     ]);
+    phase('close the setup-only HTTP listener');
     await app.close();
     app = undefined;
+    phase('activate the normal backend and sign in');
     active = await startRuntimeHttpFixture({ ...config, ownerSubject: enrolledId });
     const sessionHeaders = async () => {
       const browserCookies = await winningPage.context().cookies();
@@ -1372,6 +1390,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     // -> reload -> database Revision) on the application schema that setup initialised. Cookie, origin and runtime are the ones above.
     const ownerCookie = (await sessionHeaders()).get('cookie')!;
     // The production topology is one origin: the author API (which also serves Better Auth) takes over the origin the setup fixture held.
+    phase('save and reload the first manuscript revision');
     await active.fixture.close();
     const manuscriptPersistence = createPostgresPersistence(databaseUrl);
     const manuscriptDatabase = new Pool({ connectionString: databaseUrl });
