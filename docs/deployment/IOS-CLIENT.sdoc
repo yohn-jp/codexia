@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 0e454aef0d0c6498eefbd33c929ef12c
-TITLE: iOSネイティブSwiftUIクライアント：ビルド、配布、受入
+TITLE: iOSネイティブSwiftUI clientのbuild・配布・受入
 UID: DOC-DEPLOYMENT-IOS-CLIENT
 OPTIONS:
   ENABLE_MID: True
@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 2f3bbc9ee43e148e572e503f15505635
 STATEMENT: >>>
-**iOSの採用対象はネイティブSwiftUIとし、執筆用deliverableには含めない。** ネイティブアプリの受入は延期するが、免除しない。iOS workflowは手動dispatchのみとする。実装architectureは[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI architecture]に従う。[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者向け画面フロー]、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証認可]、[LINK: DOC-ARCHITECTURE-CORE, Core]が動作と権限の正本である。
+iOSの執筆clientはネイティブSwiftUI appとする。build、配布、署名はDesktop WebやVM deploymentとは独立した経路を持つ。本書はartifactの生成と端末への配布境界を定める。製品境界と受入条件は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]、[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者向け画面遷移]、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、[LINK: DOC-ARCHITECTURE-CORE, Core]を正本とする。workflow、build設定、宣言値はそれぞれの設定ファイルを参照し、実行証拠はCIとPRに記録する。
 <<<
 
 [[SECTION]]
@@ -23,9 +23,9 @@ TITLE: 目標と境界
 [TEXT]
 MID: 9ccb41de683c863b9788066257f012a5
 STATEMENT: >>>
-個人所有のiPhoneにinstallできる**ネイティブSwiftUI**のiOS applicationを提供する。Desktop WebはWindows上のChromium（Chrome/Edge）で動くReact applicationとする。macOS Xcode CIはiOSのbuild/受入環境として維持し、macOS用執筆clientには対応しない。Mobile Web/PWA、Capacitor/Ionic WebViewによる執筆、WebView上のCodeMirror、React Mobile shellとの同等性はdeliverableにしない。iOSとDesktopではUI component、route state、client側のapplication実装を共有しない。両方で**同じ**Fastify/Better Auth/Core/PostgreSQL APIと原稿認可契約を使う。Core/DB/MCPを端末へ移さない。
+個人所有のiPhoneで使う**ネイティブSwiftUI**のiOS applicationを提供する。Desktop WebはWindows上のChromium（Chrome/Edge）で動作するReact applicationとする。iOS buildと端末受入にはmacOS上のXcode環境を使い、macOS用執筆clientは対象に含めない。Mobile Web/PWA、Capacitor/Ionic WebViewによる執筆、WebView上のCodeMirror、React Mobile shellとの同等性は対象外とする。iOSとDesktopではUI部品、route state、client application実装を共有しない。両clientは共通のFastify/Better Auth/Core/PostgreSQL APIと原稿認可契約を使う。Core、DB、MCPを端末へ移さない。
 
-Webのstatic assetはCloudflare Accessの背後に置く。appからHTTPS APIへ接続するには、別途登録した**公開OAuth/PKCE iOS client**を使い、同じowner/project/effect認可を適用する。既存のWeb同一hostnameへの配備は、Accessに依存しないAPI到達性を証明**しない**。必要なingressと認可の切替は[配備文書](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)と[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証認可]に従う。
+Webのstatic assetはCloudflare Accessの背後で配信する。iOS appからHTTPS APIへの接続、公開OAuth client、PKCE、owner/project/effect認可の条件は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]と[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]が所有する。Webと同じhostnameへの配備だけでは、Accessに依存しないAPI到達性を証明**しない**。ingressの構成は[配備概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)を参照する。
 
 <<<
 
@@ -34,16 +34,16 @@ Webのstatic assetはCloudflare Accessの背後に置く。appからHTTPS APIへ
 [[SECTION]]
 MID: 624a086e4d8f5b13e559f894ebff2d6c
 UID: DOC-DEPLOYMENT-IOS-CLIENT-target-native-packaging
-TITLE: ネイティブpackageの目標
+TITLE: ネイティブpackageの受入
 
 [TEXT]
 MID: ba30e17fb3a7d871f858de04d07289aa
 STATEMENT: >>>
-- iOS minimum deployment target: **27.0**. Xcode 27, iOS 27 SDK and ARM64 macOS CI are the accepted target. Explicitly check minimum OS in the app/IPA. SwiftUI is the only iOS application implementation.
-- Build a SwiftUI executable/IPA from the **exact commit under test**. Record the Xcode/Swift toolchain, dependency lock/resolution, source revision, architectures, bundle ID, entitlements, build status, archive structure, artifact digest and retention policy.
-- The manual Xcode workflows run [Swift client generation](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/generate.sh) before building from a fresh checkout. For a local build, prepare the [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, native generation prerequisites] and run the same script before opening the project. Use generated Swift OpenAPI client DTOs from the same TypeSpec-derived OpenAPI 3.1 as Web; dependencies and compiler/toolchain compatibility must be pinned and validated. No iOS API schema fork or embedded credential.
-- Do not put Apple Account credentials, signing certificates, provisioning profiles, OAuth refresh tokens, Opaque AT or user manuscripts in repository, GitHub Actions artifacts or distributed unsigned binaries.
-- To build an unsigned SwiftUI IPA, manually dispatch [Native iOS](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml). Supply both the public HTTPS API origin and the registered public OAuth client ID for a configured build. Leaving both inputs empty produces an unconfigured proof archive. The native packaging script certifies the archive before the workflow uploads it.
+- iOSのminimum deployment target、Xcode/SDK版、build architectureはXcode projectとworkflowの設定を正本とする。buildしたapp/IPAが設定された最低OSとarchitectureを満たすことを検証する。iOS applicationはSwiftUIで実装する。
+- **検証対象と同じcommit**からSwiftUI executable/IPAをbuildする。source revision、Xcode/Swift toolchain、dependency lock/resolution、architecture、bundle ID、entitlement、build結果、archive構造、artifact digest、保持条件を記録する。
+- 新しいcheckoutからbuildするときは、[Swift client生成script](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/generate.sh)でclientを生成してからbuildする。local buildの前提条件は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, native client生成の前提]に従う。Webと同じTypeSpec由来のOpenAPIから生成したSwift OpenAPI client DTOを使い、依存とcompiler/toolchainの互換性を検証する。iOS用API schemaを分岐させず、credentialを埋め込まない。
+- Apple Account credential、署名証明書、provisioning profile、OAuth refresh token、Opaque AT、利用者の原稿をrepository、GitHub Actions artifact、配布する未署名binaryに含めない。
+- 未署名SwiftUI IPAのbuildには[iOS native workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml)を使う。構成済みbuildに必要な入力名と値はworkflowの宣言を参照する。必要な入力を省いた場合は未構成の証明用archiveを生成する。workflowはupload前にnative packaging scriptでarchiveを認証する。
 <<<
 
 [[/SECTION]]
@@ -51,16 +51,16 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 213c8a16da5d2648a1a85a79710b3444
 UID: DOC-DEPLOYMENT-IOS-CLIENT-authentication-and-network
-TITLE: 認証とnetwork
+TITLE: 認証と通信
 
 [TEXT]
 MID: ce7ac226e6d5ff39df6f90ec22c9b1e9
 STATEMENT: >>>
-- Native clientはOpaque ATを使い、JWKSや下流ID Tokenに依存しない。`GET /api/session`で得られる安定したowner識別子をDraft Journalに結び付ける。callbackの完全一致、discovery、PKCE S256、CSRF state、OAuth resource/scope検査、安全なKeychainでのrefresh tokenローテーションに対応する、nativeのsystem認証flowを優先する。SwiftUI sourceでは`ASWebAuthenticationSession`を使う。
-- NativeのHTTPS URLSession networkは、設定済みAPI originと許可されたAPI pathだけを受け入れる。cross-origin redirectとambient cookieを拒否し、上流IdPのID TokenをAPI bearerとして使わず、公開reader URLのoriginを分離する。
-- Tokenの期限切れ、取消し、credential失効、API停止、応答喪失、競合、logoutの後も、保留中draftを復旧可能な状態に保つ。Desktopと異なるAPI権限をappに付与しない。
-- サインアウトは保持AT/RTを公式RFC 7009 `/api/auth/oauth2/revoke` で失効し、応答未確認を成功扱いしない。下書きを保持する。offline grantはブラウザーSession終了だけでは失効しない。
-- Native clientではjob/events streamingを検証する。実際の対応状況はnative clientの受入項目とする。
+- iOS clientはAPI contractで定める認証情報とsession識別を使い、認証情報を下書きjournalのscopeに結び付ける。callback、discovery、PKCE、CSRF、OAuth resource/scope、Keychainでのrefresh token管理には、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]と[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]の規則を適用する。
+- HTTPS通信では設定されたAPI originと許可されたAPI pathだけを使う。cross-origin redirectとambient cookieを拒否し、上流IdPのID TokenをAPI bearerに使わず、公開readerのoriginを分離する。認証・認可の詳細はAPI契約に従う。
+- tokenの期限切れ・取消し、credential失効、API停止、応答喪失、競合、logoutの後も、保留中の下書きを復旧できる状態に保つ。Desktopと異なるAPI権限をappに付与しない。
+- logout時はAPIが定めるcredential失効手順を使い、応答未確認を成功扱いしない。下書きは保持する。offline grantの失効をbrowser session終了だけで推定しない。
+- jobとevent streamはiOS clientの受入条件に含め、実機で検証する。対応状況はCI/PRの証拠に記録する。
 <<<
 
 [[/SECTION]]
@@ -75,8 +75,8 @@ MID: f563948bda54f5f4d6d153e4f2219251
 STATEMENT: >>>
 CIが生成する未署名IPAは、端末にinstallできる持続的な署名済みappではない。無償Personal Team署名は通常、provisioningの有効期間と登録端末数に制限がある。提案されている無償sideload/re-sign経路は独立検証が必要である。根拠なく、永久に無償でinstall可能、無償programでTestFlightに対応、または第三者署名toolがcredentialを安全に扱うと主張しない。
 
-- 利用可能なhardwareに対応した、文書化済みの最小権限署名flowを優先する。bundle identifierが維持されることと、upgrade/re-sign/reinstall後もappの保護されたlocal draft journalが維持されることを検証してから使用する。
-- 初回の個人端末受入では、App StoreやTestFlightへの公開、一般配布、Androidを対象外とする。対応するinstall経路は製品UI architectureとは別に決定する。
+- 利用可能なhardwareに対応する、文書化済みの最小権限署名flowを使う。bundle identifierが維持され、upgrade/re-sign/reinstall後も保護されたlocal draft journalが残ることを検証する。
+- 個人端末での受入はApp Store、TestFlight、一般配布、Androidの採用を意味しない。install経路は製品UI architectureとは別に定める。
 <<<
 
 [[/SECTION]]
@@ -84,17 +84,17 @@ CIが生成する未署名IPAは、端末にinstallできる持続的な署名�
 [[SECTION]]
 MID: 181d89644ec315a90c5c12c3b4be8bbd
 UID: DOC-DEPLOYMENT-IOS-CLIENT-acceptance-gates
-TITLE: 受入gate
+TITLE: 受入条件
 
 [TEXT]
 MID: e9b703bfdd4af5fc3c16a1a897071b7e
 STATEMENT: >>>
-- 所定のXcode/iOS toolchainでネイティブSwiftUI app、生成済みSwift API client、UIKit/TextKit editorをbuildして実行する。source SHAとartifactを記録する。**旧Capacitor IPAでは要件を満たさない。**
-- 実機iPhoneでOAuth/PKCE callback、system認証を介したPasskey、正確なAPI audience、Keychainのローテーション、失効・期限切れcredentialを検証する。appにclient secretや固定tokenを含めない。
-- 実際の日本語IME（変換・再変換・取消し）、選択・undo、editor focus、safe area、hardware/software keyboard、長い原稿、VoiceOver、読書、native navigationを試す。計測したlatency/memoryと実機記録を必須とする。
-- 使い捨ての実API/PostgreSQLに対し、作成・編集、server save receipt、続けて入力する操作、不明な応答、offline/force quit/local journal、revision競合、提案の承認・適用、projectをまたぐ変更の拒否を試す。
-- upgradeをre-sign/installし直し、保留中draft、author scope、認証lifecycle、設定が安全に維持されることを検証する。data lossの危険と復旧方法があれば明示的に記録する。
-- Desktop専用の移行期間中に、対応対象外のMobile Web/PWA、Ionic/Capacitor、`/mobile/` route、mobile React viewport E2Eを廃止する。native受入とは独立に、source inventoryとDesktop/reader/consoleの回帰証拠を残す。未実装の対象を完了済みとして扱わない。
+- 設定されたXcode/iOS toolchainでネイティブSwiftUI app、生成済みSwift API client、UIKit/TextKit editorをbuildして実行する。source SHAとartifactを記録する。**Capacitor IPAでは要件を満たさない。**
+- 実機iPhoneで、iOS/API設計が定めるOAuth/PKCE、Passkey、API audience、Keychainのcredential管理、失効・期限切れを検証する。appにclient secretや固定tokenを含めない。
+- 実機で日本語IME（変換・再変換・取消し）、選択・undo、editor focus、safe area、hardware/software keyboard、長い原稿、VoiceOver、読書、native navigationを検証する。latency/memoryの計測と実機記録を残す。
+- 使い捨ての実API/PostgreSQLで、作成・編集、server save receipt、保存中の追加入力、応答不明、offline/force quit/local journal、revision競合、提案の承認・適用、projectをまたぐ変更の拒否を検証する。
+- upgrade後にre-sign/installし、保留中の下書き、author scope、認証lifecycle、設定が維持されることを検証する。data lossの危険や復旧方法は証拠に記録する。
+- Mobile Web/PWA、Ionic/Capacitor、`/mobile/` route、mobile React viewport E2Eを製品対象に含めない。native受入とは別に、source inventoryとDesktop/reader/consoleの回帰証拠を確認する。未実装の対象を完了済みと扱わない。
 
 参考資料：[Apple公式のdeveloper account案内](https://developer.apple.com/help/account/basics/about-your-developer-account/)、[RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)、[ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/)、[SideStore FAQ](https://docs.sidestore.io/docs/faq)。
 <<<
