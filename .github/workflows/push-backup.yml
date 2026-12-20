@@ -61,9 +61,13 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - name: Install frozen CI evidence dependencies
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: corepack pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve reusable independent PR proof
         id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -41,7 +41,11 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
-      - run: corepack pnpm --filter @codexia/bootstrap --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --ignore-scripts
+      - name: Install pinned pnpm
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+      - run: pnpm --filter @codexia/bootstrap --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --ignore-scripts
       - name: Acquire the exact signed standard set from this run
         env:
           GH_TOKEN: ${{ github.token }}

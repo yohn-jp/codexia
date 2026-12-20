@@ -32,14 +32,17 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - name: Install frozen workspace dependencies
         run: |
-          corepack enable
-          corepack pnpm --version
+          pnpm --version
           pnpm install --frozen-lockfile
       - name: Install frozen audit tools
         run: |
-          corepack pnpm --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
+          pnpm --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
           echo "CODEXIA_AUDIT_REPOMIX_BIN=$GITHUB_WORKSPACE/scripts/audit/ci-tools/node_modules/.bin/repomix" >> "$GITHUB_ENV"
           echo "CODEXIA_AUDIT_TOOL_DIR=$GITHUB_WORKSPACE/scripts/audit/ci-tools" >> "$GITHUB_ENV"
       - name: Test Pages generators, analysis and component interactions
@@ -97,6 +100,10 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - name: Prepare architecture output
         run: mkdir -p "$RUNNER_TEMP/site"
       - name: Detect the installed Chromium browser
@@ -109,9 +116,9 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: '1'
         run: |
-          corepack pnpm --dir scripts/audit/architecture-renderer install --frozen-lockfile --ignore-scripts --prefer-offline
+          pnpm --dir scripts/audit/architecture-renderer install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Install locked LikeC4 CLI
-        run: corepack pnpm --dir scripts/architecture install --frozen-lockfile --ignore-scripts --prefer-offline
+        run: pnpm --dir scripts/architecture install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Render all canonical architecture diagrams
         run: |
           node scripts/architecture-diagrams/pack.mjs \
@@ -153,13 +160,16 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
       - name: Install frozen workspace dependencies
         run: |
-          corepack enable
-          corepack pnpm --version
+          pnpm --version
           pnpm install --frozen-lockfile
       - name: Install pinned StrictDoc dependencies
         run: |
@@ -190,7 +200,7 @@ jobs:
           node scripts/audit/specifications.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/strictdoc-output" "$(git rev-parse HEAD)" "$RUNNER_TEMP/verify-receipt.json"
       - name: Build Japanese search for the staged public specifications
         run: |
-          corepack pnpm --dir scripts/audit/pagefind install --frozen-lockfile --ignore-scripts
+          pnpm --dir scripts/audit/pagefind install --frozen-lockfile --ignore-scripts
           scripts/audit/pagefind/node_modules/.bin/pagefind \
             --site "$RUNNER_TEMP/site/requirements/html" \
             --output-path "$RUNNER_TEMP/site/design-search" \
@@ -231,13 +241,16 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - name: Install frozen workspace dependencies
         run: |
-          corepack enable
-          corepack pnpm --version
+          pnpm --version
           pnpm install --frozen-lockfile
       - name: Install locked Scalar static reference builder
-        run: corepack pnpm --dir scripts/pages-api install --frozen-lockfile --ignore-scripts
+        run: pnpm --dir scripts/pages-api install --frozen-lockfile --ignore-scripts
       - name: Test Scalar publication policy
         run: node --test scripts/pages-api/*.test.mjs
       - name: Prepare reference output
@@ -284,14 +297,17 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - name: Install frozen workspace dependencies
         run: |
-          corepack enable
-          corepack pnpm --version
+          pnpm --version
           pnpm install --frozen-lockfile
       - name: Install frozen audit browser tool
         run: |
-          corepack pnpm --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
+          pnpm --dir scripts/audit/ci-tools install --frozen-lockfile --ignore-scripts --prefer-offline
           echo "CODEXIA_AUDIT_TOOL_DIR=$GITHUB_WORKSPACE/scripts/audit/ci-tools" >> "$GITHUB_ENV"
       - name: Detect the installed Chromium browser
         run: |

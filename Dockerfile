@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-ARG NODE_IMAGE=docker.io/library/node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+ARG NODE_IMAGE=docker.io/library/node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 ARG PROFILE=core
 
 FROM ${NODE_IMAGE} AS pnpm-base
@@ -7,8 +7,8 @@ ENV CI=true \
     CODEXIA_PNPM_STORE_DIR=/pnpm/store
 WORKDIR /opt/codexia
 COPY package.json ./
-RUN corepack enable \
- && corepack pnpm --version
+RUN npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')" \
+ && pnpm --version
 
 FROM pnpm-base AS source
 ARG PROFILE

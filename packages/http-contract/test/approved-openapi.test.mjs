@@ -46,7 +46,7 @@ test('reads a historical blob and rebuilds a source-only base with its own locke
       "copyFileSync('src/main.tsp', 'openapi/codexia.openapi.yaml');",
     ].join('\n'),
   );
-  execFileSync('corepack', ['pnpm', 'install', '--lockfile-only'], { cwd: root });
+  execFileSync('pnpm', ['install', '--lockfile-only'], { cwd: root });
   const base = commit();
   writeFileSync(path.join(pkg, 'generate.mjs'), "throw Error('candidate generator must never run for the base');");
   writeFileSync(artifact, 'untrusted working copy');

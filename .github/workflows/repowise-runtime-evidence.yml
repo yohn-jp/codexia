@@ -55,10 +55,13 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - name: Prepare exact pnpm toolchain
         run: |
-          corepack enable
-          corepack pnpm --version
+          pnpm --version
       - name: Start preparation timing
         id: preparation
         run: printf 'started_ms=%s\n' "$(date +%s%3N)" >> "$GITHUB_OUTPUT"

@@ -47,8 +47,7 @@ jobs:
             git -c safe.directory=/work rev-parse HEAD)"
           test "$observed" = "$SOURCE_SHA"
           node_pin="v$(cat .node-version)"
-          pnpm_pin="$(node -p 'require("./package.json").packageManager.slice(5)')"
-          docker run --rm -e NODE_PIN="$node_pin" -e PNPM_PIN="$pnpm_pin" "$image" sh -ec 'test "$(id -u)" -ne 0; test -w "$HOME"; test "$(node --version)" = "$NODE_PIN"; test "$(corepack pnpm@"$PNPM_PIN" --version)" = "$PNPM_PIN"; git --version'
+          docker run --rm -e NODE_PIN="$node_pin" "$image" sh -ec 'test "$(id -u)" -ne 0; test -w "$HOME"; test "$(node --version)" = "$NODE_PIN"; git --version'
           docker image inspect --format 'Uncompressed size: {{.Size}} bytes' "$image" >> "$GITHUB_STEP_SUMMARY"
 
   publish:

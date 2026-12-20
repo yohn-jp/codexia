@@ -27,8 +27,8 @@ Desktop Web の動作を確認するには、永続的な本番環境とは独�
 リポジトリのルートで実行します。
 
 ```sh
-corepack pnpm install --frozen-lockfile
-corepack pnpm ui:preview --no-capture
+pnpm install --frozen-lockfile
+pnpm ui:preview --no-capture
 ```
 
 ブラウザーで **http://127.0.0.1:4173/desktop/** を開き、「OAuthでサインイン」から「IDプロバイダーでサインイン」を選んでください。ローカルの認証情報と PostgreSQL は使い捨ての検証用データです。プレビュー停止時にデータベースは削除されます。**本番の Passkey ログインやデータ永続化を検証したことにはなりません。**
@@ -36,7 +36,7 @@ corepack pnpm ui:preview --no-capture
 追加モジュールを含む画面を試す場合は、次のコマンドで Full 構成を起動します。
 
 ```sh
-corepack pnpm ui:preview --profile full --no-capture
+pnpm ui:preview --profile full --no-capture
 ```
 
 スクリーンショット取得、UI スキャン、起動オプション、停止時の後始末は [UI プレビュー手順](docs/verification/UI-PREVIEW.sdoc) を参照してください。クラウド開発環境では [クラウド開発手順](docs/verification/CLOUD-DEVELOPMENT.sdoc) を使用します。

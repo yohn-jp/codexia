@@ -44,15 +44,16 @@ MID: 59e46085550bd8f55338d7df434e0484
 STATEMENT: >>>
 - rootの `package.json` が対応するNode.jsの範囲（`engines.node`）とpnpmの固定値（`packageManager`）を所有する。開発toolchainで使うNode.jsの厳密なversionは `.node-version` に記載する。
 - `postgres:17` を取得できる、起動済みの **Docker Desktop** またはPodman engine。harnessはランダム名のcontainerを使い、host portはloopbackにのみ一時公開する。passwordはランダムに生成する。projectやdatabaseのvolumeをmountせず、終了時にcontainerを削除する。
-- 認証済みの画面snapshot取得にChromeまたはPlaywright Chromiumが必要である。どちらもない場合は `corepack pnpm exec playwright install chromium` を実行する。ImpeccableのURL検査では、別途インストール済みのChrome/Chromium/Edgeを使う。
-- repository rootから `corepack pnpm install --frozen-lockfile` を実行する。
+- 認証済みの画面snapshot取得にChromeまたはPlaywright Chromiumが必要である。どちらもない場合は `pnpm exec playwright install chromium` を実行する。ImpeccableのURL検査では、別途インストール済みのChrome/Chromium/Edgeを使う。
+- pnpmが未導入なら、Node.jsに同梱のnpmで `package.json` の `packageManager` が指定する版を導入する（Node 25以降はCorepackが同梱されない）: `npm install --global pnpm@<packageManagerの版>`。
+- repository rootから `pnpm install --frozen-lockfile` を実行する。
 
 cloneのrootでPowerShellを開く（`app/` から実行しない）。
 
 ```powershell
 cd G:\Download\dev\codexia
-corepack pnpm install --frozen-lockfile
-corepack pnpm ui:preview
+pnpm install --frozen-lockfile
+pnpm ui:preview
 ```
 
 このcommandは選択したprofileと、ローカルOAuth issuer向けのUI assetをbuildする。共有fixtureは使い捨てPostgreSQLのschemaを初期化し、ローカルownerとclientを登録する。previewは認証済みAPI経由で、volume、chapter、2つのsceneを持つsample projectをseedする。実際のbrowser OAuth flowでサインインし、Desktopでseedしたsceneを開いて、PNGとscriptを除いたHTMLを `artifacts/ui-preview/snapshots/` に保存する。preview commandは起動したままになる。
@@ -66,7 +67,7 @@ browserでpreviewを操作するには、**OAuthでサインイン**を選び、
 previewを起動したまま、repository rootで別のPowerShellを開いて次を実行する。
 
 ```powershell
-corepack pnpm ui:scan
+pnpm ui:scan
 ```
 
 scannerは固定されたImpeccable engineで `app/` と `1440x900` のDesktop snapshotを検査する。reportは `artifacts/ui-preview/detector/{source,desktop,summary}.json` に保存され、Git管理対象外である。Impeccableの終了値 **2** は指摘あり、**1** はscan失敗を示す。成功したscanだけをsummaryに含める。HTTP request失敗時に空のJSONが返っても、UIに指摘がないとは判断しない。scanはsourceやdesign systemのfileを変更しない。
@@ -86,12 +87,12 @@ TITLE: トラブルシューティング
 [TEXT]
 MID: 363229126db9e0bcf6b7a86c80cfaec3
 STATEMENT: >>>
-- **`EUNSUPPORTEDPROTOCOL workspace:*`**: npm installを使わず、repository rootで `corepack pnpm install --frozen-lockfile` を実行する。
+- **`EUNSUPPORTEDPROTOCOL workspace:*`**: npm installを使わず、repository rootで `pnpm install --frozen-lockfile` を実行する。
 - **Viteの `browser-modules` importが見つからない**: Viteを直接起動しない。preview buildはUI配信前に正規profile generatorを呼び出す。
 - **`ERR_CONNECTION_REFUSED` または空のscan JSON**: preview commandが起動中であることと、`ui:scan` が対応するsnapshot sessionを認識していることを確認する。scannerはURL scanの失敗を拒否する。
 - **`PostgreSQLへ接続できません (404)`**: Vite専用portはAPI serverではない。APIとDesktop UIを同じoriginから配信するpreview port（既定値は `4173`）を使う。
 - **Browser captureに失敗する**: 前述の手順でChromiumを導入してから `ui:preview` を再実行する。APIを調べる間だけ `ui:preview --no-capture` を使う方法もある。
-- **Portが使用中**: `corepack pnpm ui:preview --port 4181` を実行する。scannerは実行中のsessionからsnapshot portを取得する。
+- **Portが使用中**: `pnpm ui:preview --port 4181` を実行する。scannerは実行中のsessionからsnapshot portを取得する。
 
 指摘は視覚設計とUX契約に照らして確認する。認証済みsnapshotで表示layoutとcontrastを調べ、操作可能なpreviewでfocusと編集動作を検証する。
 <<<

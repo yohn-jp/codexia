@@ -97,11 +97,11 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "連動制約: Node24の@types。Node26ランタイム移行前のMajorを禁止",
+      "description": "連動制約: Node26の@types。Node27ランタイム移行前のMajorを禁止",
       "matchPackageNames": [
         "@types/node"
       ],
-      "allowedVersions": "<25"
+      "allowedVersions": "<27"
     },
     {
       "description": "連動制約: PlaywrightとブラウザOCI/SquashFSが同時受入されるまで単独PRを禁止",
