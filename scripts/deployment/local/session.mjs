@@ -35,9 +35,24 @@ export const EXIT = Object.freeze({ OK: 0, FAILED: 1, NEEDS_ACTION: 2, UNKNOWN: 
  * Routes the playbook task names of the run in progress (the real process boundary, never an estimate) to the progress
  * line. The sink is detached afterwards so a late event never reaches a finished step.
  */
+// The operator sees the Japanese name of the stage and how far it is, never the playbook's internal stage id or English task name.
+const STAGE_TEXT = Object.freeze({
+  observation: 'VM の状態を観測',
+  'schema plan': 'データベース変更の事前確認',
+  bootstrap: '基盤準備',
+  host: 'ホスト設定',
+  secrets: '秘密情報の準備',
+  base: 'データベースの準備',
+  'auth-runtime': '認証基盤の準備',
+  connector: 'connector の配置',
+  deploy: 'Backend の配備',
+  'owner-setup.yml': 'Owner 登録の準備',
+  'prepare-owner-activation.yml': 'Owner 有効化の準備',
+});
+const stageText = label => STAGE_TEXT[label] ?? '配備処理';
 async function withProgress(deps, update, fn) {
   if (!deps.progress) return fn();
-  deps.progress.sink = event => update(`${event.label}: ${event.task}`);
+  deps.progress.sink = event => update(`${stageText(event.label)}（${event.index} 番目の手順）`);
   try {
     return await fn();
   } finally {
@@ -100,6 +115,7 @@ const ROUTES = Object.freeze({
     bootstrapMode: 'prepare-activation',
     changes: { prepareActivation: true },
     gate: 'r5-prepare-activation',
+    approval: 'Owner 有効化の準備（登録済み Owner の検証と、登録専用 Backend の停止）',
     impact: ['登録済み Owner と OAuth client を検証する', '登録専用 Backend を停止する'],
     unchanged: ['Owner の登録内容', 'Cloudflare 資源'],
   },
@@ -663,7 +679,7 @@ export async function runLocalBootstrap({ command, deps }) {
                   .map(line => `・${line}`),
                 '実行中は対象 VM をロック（他の配備操作と同時に実行しない）',
                 '必要な承認',
-                ...describeApprovals(plan.requiredApprovals).map(approval => `・${approval}`),
+                ...(shape.approval ? [shape.approval] : describeApprovals(plan.requiredApprovals)).map(approval => `・${approval}`),
                 ...(plan.window ? describeWindow(plan.window, { timeZone: deps.timeZone }) : []),
               ]
             : describePlan(plan, planSha256, { timeZone: deps.timeZone })),
@@ -704,7 +720,7 @@ export async function runLocalBootstrap({ command, deps }) {
           throw new NeedsAction(
             'STAGE_CHANGED',
             '再観測で予定していた次の段階を確認できませんでした',
-            `状態と阻害要因を確認して ${resumeOf(deps)} を再実行`,
+            '状態と阻害要因を確認して、最後に表示する再開コマンドを実行',
           );
         }
         if (!shape) {
@@ -765,7 +781,7 @@ export async function runLocalBootstrap({ command, deps }) {
             throw new NeedsAction(
               'NOT_APPROVED',
               'この段階は承認されませんでした。この段階の変更は行っていません',
-              `再開するには ${resumeOf(deps)} を実行`,
+              '再開するには、最後に表示するコマンドを実行',
             );
           // An approval that returned is not a licence to start: the stop request may have arrived while it was pending.
           running(deps);
@@ -847,7 +863,7 @@ export async function runLocalBootstrap({ command, deps }) {
             showNote(ui, 'Owner 登録の手順', [
               `1. 下に表示される登録キーを、次の URL に貼り付けて、Passkey の本人登録を完了します: ${origin}/console/setup`,
               '   登録キーは、1 回限りで、発行から 24 時間有効です。ログと診断には残しません。',
-              `2. 登録が完了したら、同じ設定で再開します: ${resumeOf(deps)}`,
+              '2. 登録が完了したら、最後に表示するコマンドで同じ設定のまま再開します',
             ]);
             deps.revealSecret('登録キー（Owner Setup Grant）', enrollmentKey);
             outcome = 'AWAITING_OWNER';
@@ -856,7 +872,7 @@ export async function runLocalBootstrap({ command, deps }) {
         }
         if (shape.bootstrapMode === 'prepare-activation') {
           ui.notice('Owner有効化の準備完了。登録済みOwnerとOAuth clientを検証し、登録専用Backendを停止しました');
-          ui.notice(`次の段階（R6 通常 Backend の有効化）に続きます。中断した場合の再開: ${resumeOf(deps)}`);
+          ui.notice('次の段階（R6 通常 Backend の有効化）に続きます。中断した場合は、最後に表示するコマンドで再開できます');
         }
         nextStages = deps.multiStage ? continuation[shapeId] : null;
         if (!nextStages) {
@@ -868,7 +884,7 @@ export async function runLocalBootstrap({ command, deps }) {
             ui.notice('通常更新を確認しました');
           } else if (!deps.multiStage && continuation[shapeId]) {
             outcome = 'CONTINUES';
-            ui.notice(`次の段階は新しい実観測と別承認で開始する（再実行: ${resumeOf(deps)}）`);
+            ui.notice('次の段階は新しい実観測と別承認で開始する（再実行のコマンドは最後に表示）');
           }
           return EXIT.OK;
         }

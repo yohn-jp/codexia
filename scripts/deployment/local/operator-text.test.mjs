@@ -178,3 +178,12 @@ test('the closing block separates verified work from what was not done and names
   assert.match(text, /次で再開する → 下のコマンドをそのままコピーして実行/u);
   assert.ok(notices.includes('sudo -u codexia -H /usr/bin/codexia-bootstrap run --release-tag v1'));
 });
+
+test('an approval window in UTC is shown once, and in another zone with its UTC equivalent', () => {
+  const window = { notBefore: '2026-12-20T03:05:00.000Z', notAfter: '2026-12-20T04:05:00.000Z' };
+  const [utc] = describeWindow(window, { timeZone: 'UTC' });
+  assert.doesNotMatch(utc, /（UTC/u, utc);
+  assert.match(utc, /03:05 UTC から .*04:05 UTC まで/u, utc);
+  const [tokyo] = describeWindow(window, { timeZone: 'Asia/Tokyo' });
+  assert.match(tokyo, /2026\/12\/20 12:05.*（UTC 2026-12-20 03:05）/u);
+});

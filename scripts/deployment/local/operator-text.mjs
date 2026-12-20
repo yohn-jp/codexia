@@ -96,7 +96,8 @@ export function describeWindow(window, { timeZone } = {}) {
       timeZoneName: 'short',
       ...(timeZone ? { timeZone } : {}),
     }).format(date);
-    return `${local}（UTC ${date.toISOString().slice(0, 16).replace('T', ' ')}）`;
+    // When the operator's zone already is UTC the second rendering only repeats the first.
+    return /\sUTC$/u.test(local) ? local : `${local}（UTC ${date.toISOString().slice(0, 16).replace('T', ' ')}）`;
   };
   return [`この承認の有効期間: ${format(window.notBefore)} から ${format(window.notAfter)} まで`];
 }
