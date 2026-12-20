@@ -639,6 +639,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   // biome-ignore lint/suspicious/noSkippedTests: only Full installs the Assistant contribution.
   test.skip(profile !== 'full', 'Requires the Assistant contribution.');
   const sockets: string[] = [];
+  const frames: string[] = [];
   const closed: string[] = [];
   // Record calls at the browser boundary, including attempts blocked before network routing.
   await page.addInitScript(() => {
@@ -655,6 +656,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   const requests = () => page.evaluate(() => (window as Window & { localModelCalls?: string[] }).localModelCalls);
   await page.routeWebSocket('**/local-inference', socket => {
     sockets.push(socket.url());
+    socket.onMessage(frame => frames.push(frame.toString()));
     socket.onClose(() => closed.push(socket.url()));
   });
   const { project } = await openFixtureScene(page, authorizeAuthor);
@@ -681,7 +683,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   expect(await requests()).toEqual(['/v1/models']);
   expect(sockets).toEqual([]);
   await allow.check();
-  await expect(panel.getByText('外部MCPから利用できます。', { exact: true })).toBeVisible();
+  await expect.poll(() => frames).toEqual([JSON.stringify({ type: 'ready' })]);
   expect(sockets.map(url => new URL(url).pathname)).toEqual(['/api/projects/' + project.id + '/local-inference']);
   expect(closed).toEqual([]);
   await panelAction(page, 'AI連携を隠す');
@@ -1318,16 +1320,16 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(manuscript).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 
-  const moveMenu = workspace.locator('.st-workspace-move-menu');
-  await moveMenu.locator('summary').click();
-  await expect(workspace).toHaveAttribute('data-layout-editing', 'true');
-
   await floatOutlineFromList(page);
   const floating = workspace.locator('[data-floating-panel="outline"]');
   await expect(floating).toBeVisible();
   await expect(workspace.locator('[data-workspace-panel="outline"]')).toHaveCount(0);
   await expect(manuscript).toHaveText(draft);
 
+  const moveMenu = workspace.locator('.st-workspace-move-menu');
+  await expect(moveMenu).toHaveJSProperty('open', false);
+  await moveMenu.locator('summary').click();
+  await expect(workspace).toHaveAttribute('data-layout-editing', 'true');
   const editorPanel = workspace.locator('[data-workspace-panel="editor"]');
   const maximize = editorPanel.getByRole('button', { name: '原稿を最大化' });
   await maximize.hover();
