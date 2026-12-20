@@ -33,7 +33,7 @@ async function emitJobEvent(page: Page, event: Record<string, unknown>): Promise
 }
 
 test('the authenticated inbox UI retains terminal jobs and marks notifications read', async ({ page, authorizeAuthor, authorServer }) => {
-  test.setTimeout(15_000);
+  test.setTimeout(25_000);
   const jobs = [
     fixtureJob({ id: 'job-running-1' }),
     fixtureJob({

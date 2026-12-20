@@ -208,9 +208,12 @@ test('a newer browser history selection supersedes a pending guarded popstate', 
   await expect(secondSceneButton).toHaveAttribute('aria-current', 'page');
   const secondDraft = 'The forward history entry must remain the active manuscript.';
   const documentRoute = `**/api/v1/persistence/projects/${fixture.project.id}/documents/${second.document.id}`;
-  const pendingRequest = Promise.withResolvers<void>();
+  let releasePendingRequest!: () => void;
+  const pendingRequest = new Promise<void>(resolve => {
+    releasePendingRequest = resolve;
+  });
   await page.route(documentRoute, async route => {
-    await pendingRequest.promise;
+    await pendingRequest;
     // An abandoned browser request may already have been canceled.
     await route.abort().catch(() => undefined);
   });
@@ -232,7 +235,7 @@ test('a newer browser history selection supersedes a pending guarded popstate', 
     await expect(secondSceneButton).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: second.document.title, exact: true })).toBeVisible();
   } finally {
-    pendingRequest.resolve();
+    releasePendingRequest();
     try {
       if (!page.isClosed()) await releaseJournal();
     } finally {
@@ -1156,10 +1159,13 @@ test('PostgreSQL API restart preserves canonical content and replays the exact b
   const fixture = await openFixtureScene(page, authorizeAuthor);
   const authorText = 'Exact browser recovery draft survives an API restart.';
   const documentUrl = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.document.id}`;
-  const saveGate = Promise.withResolvers<void>();
+  let releaseSave!: () => void;
+  const saveGate = new Promise<void>(resolve => {
+    releaseSave = resolve;
+  });
   await page.route(`**${documentUrl}`, async route => {
     if (route.request().method() !== 'PATCH') return route.continue();
-    await saveGate.promise;
+    await saveGate;
     await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic interrupted save' }) });
   });
 
@@ -1172,7 +1178,7 @@ test('PostgreSQL API restart preserves canonical content and replays the exact b
     await authorServer.restartApi();
     expect((await fetch(`${fixture.author.origin}/api/health`)).ok).toBe(true);
   } finally {
-    saveGate.resolve();
+    releaseSave();
   }
   await expectServerSaveFailure(page);
   expect((await readPersistedDocument(fixture.author, fixture.project.id, fixture.scene.document.id)).markdown).toBe(INITIAL_SCENE_ONE);

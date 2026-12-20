@@ -591,11 +591,14 @@ preparedAuthorTest(
       .evaluateAll(articles => articles.map(article => article.getAttribute('data-revision-id')));
     expect(new Set(pageIds).size).toBe(100);
 
-    const pageGate = Promise.withResolvers<void>();
+    let releasePage!: () => void;
+    const pageGate = new Promise<void>(resolve => {
+      releasePage = resolve;
+    });
     const isOlderPage = (url: URL) => historyUrl(url) && url.searchParams.has('before');
     await page.unroute(historyUrl);
     await page.route(historyUrl, async route => {
-      if (isOlderPage(new URL(route.request().url()))) await pageGate.promise;
+      if (isOlderPage(new URL(route.request().url()))) await pageGate;
       await route.continue();
     });
     try {
@@ -604,12 +607,12 @@ preparedAuthorTest(
         history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click(),
       ]);
       await openManuscriptScene(page, second);
-      pageGate.resolve();
+      releasePage();
       // The exact request can complete with a response or be canceled during the scene change.
       await staleRequest.response();
       await expect(history).toHaveCount(0);
     } finally {
-      pageGate.resolve();
+      releasePage();
       await page.unroute(historyUrl);
     }
     await openRevisionHistory(page);

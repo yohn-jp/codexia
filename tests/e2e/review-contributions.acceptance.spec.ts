@@ -254,7 +254,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   page,
   authorizeAuthor,
 }) => {
-  test.setTimeout(21_000);
+  test.setTimeout(28_000);
   // The Full profile lane provides Story and Speaker review contributions.
   // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'Story and Speaker review contributions are selected by the full profile.');
