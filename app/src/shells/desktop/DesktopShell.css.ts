@@ -83,22 +83,26 @@ export const wordmarkMark = style({ color: themeVars.accentStrong });
 
 export const breadcrumb = style({
   display: 'flex',
-  minWidth: '0',
-  maxInlineSize: 'min(52vw, 46rem)',
-  justifyContent: 'flex-end',
+  minInlineSize: 0,
+  maxInlineSize: '46rem',
   alignItems: 'center',
   gap: '8px',
   overflow: 'hidden',
   color: themeVars.muted,
   fontSize: '12px',
-  textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
+});
+
+export const breadcrumbContext = style({
+  minInlineSize: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
 });
 
 export const breadcrumbCurrent = style({
   flexShrink: '0',
-  maxWidth: '65%',
-  minWidth: '0',
+  maxInlineSize: '65%',
+  minInlineSize: 0,
   overflow: 'hidden',
   color: themeVars.ink,
   fontWeight: '600',
