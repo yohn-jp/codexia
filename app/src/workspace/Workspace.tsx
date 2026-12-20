@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
 import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
@@ -110,16 +111,17 @@ function PreservedPanelSlot({
 }): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!hostRef.current) return;
+    const host = hostRef.current;
+    if (!host) return;
     container.hidden = false;
     container.inert = false;
     container.removeAttribute('aria-hidden');
-    moveContainer(hostRef.current, container);
+    moveContainer(host, container);
     return () => {
       container.hidden = true;
       container.inert = true;
       container.setAttribute('aria-hidden', 'true');
-      if (parkingRef?.current) moveContainer(parkingRef.current, container);
+      if (parkingRef?.current && container.parentElement === host) moveContainer(parkingRef.current, container);
     };
   }, [container, parkingRef]);
   return <div className="st-workspace-preserved-panel-slot" ref={hostRef} />;
@@ -133,7 +135,20 @@ function PanelContent({ panel }: { panel?: WorkspacePanel }): ReactNode {
       </p>
     );
   if (panel.preserveContainer) return <PreservedPanelSlot container={panel.preserveContainer} parkingRef={panel.preserveParkingRef} />;
-  return <>{panel.render()}</>;
+  return panel.keepMountedWhilePlaced ? null : panel.render();
+}
+
+/** The layout moves the slot, not the placed panel's React tree. */
+function RetainedPanel({
+  panel,
+  register,
+}: {
+  panel: WorkspacePanel;
+  register: (id: string, container: HTMLElement) => () => void;
+}): ReactNode {
+  const [container] = useState(() => document.createElement('div'));
+  useLayoutEffect(() => register(panel.id, container), [container, panel.id, register]);
+  return createPortal(panel.render(), container);
 }
 
 interface PanelFrameProps {
@@ -589,7 +604,6 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
 
 export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayoutChange, commands }: WorkspaceProps): ReactNode {
   const panelIds = useMemo(() => [...new Set(panels.map(panel => panel.id))], [panels]);
-  const catalog = useMemo(() => new Map(panels.map(panel => [panel.id, panel])), [panels]);
   const [initial] = useState(() => loadFor(scope, mode, panelIds));
   const [layout, setLayout] = useState<WorkspaceLayout>(initial.layout);
   const [floating, setFloating] = useState<FloatingPanelLayout[]>(initial.floating);
@@ -616,6 +630,33 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     workspaceIdentityRef.current = { scope, mode };
   }, [scope, mode]);
   const visibleIds = useMemo(() => visiblePanelIds(layout.root), [layout.root]);
+  const retainedParkingRef = useRef<HTMLDivElement>(null);
+  const [retainedContainers, setRetainedContainers] = useState<ReadonlyMap<string, HTMLElement>>(() => new Map());
+  const registerRetainedContainer = useCallback((id: string, container: HTMLElement) => {
+    setRetainedContainers(current => new Map(current).set(id, container));
+    return () => {
+      container.remove();
+      setRetainedContainers(current => {
+        if (current.get(id) !== container) return current;
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+    };
+  }, []);
+  const retainedPanels = panels.filter(
+    panel => panel.keepMountedWhilePlaced && (visibleIds.includes(panel.id) || floating.some(item => item.panelId === panel.id)),
+  );
+  const catalog = useMemo(
+    () =>
+      new Map(
+        panels.map(panel => {
+          const container = retainedContainers.get(panel.id);
+          return [panel.id, container ? { ...panel, preserveContainer: container, preserveParkingRef: retainedParkingRef } : panel];
+        }),
+      ),
+    [panels, retainedContainers],
+  );
   const matchingPanels = useMemo(() => {
     const query = panelQuery.trim().toLocaleLowerCase('ja-JP');
     return query ? panels.filter(panel => panel.title.toLocaleLowerCase('ja-JP').includes(query)) : panels;
@@ -1087,6 +1128,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </p>
       ) : null}
 
+      <div hidden inert aria-hidden="true" ref={retainedParkingRef} />
+      {retainedPanels.map(panel => (
+        <RetainedPanel key={panel.id} panel={panel} register={registerRetainedContainer} />
+      ))}
       <div className={`${styles.layout} st-workspace-layout`}>
         <WorkspaceTree
           node={layout.root}

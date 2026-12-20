@@ -4,6 +4,8 @@ import type { ReactNode, Ref, RefObject } from 'react';
 export interface WorkspacePanel {
   id: string;
   title: string;
+  /** Keep the panel mounted while placed, including when parked behind another tab. */
+  keepMountedWhilePlaced?: boolean;
   /** Reparent this stable portal container into the panel's active slot. */
   preserveContainer?: HTMLElement;
   preserveParkingRef?: RefObject<HTMLDivElement | null>;

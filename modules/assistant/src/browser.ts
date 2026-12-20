@@ -269,7 +269,10 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   model.append(modelPlaceholder);
   const settings = section('ローカルモデル接続設定');
   settings.append(
-    element('p', 'OpenAI 互換サーバーをこの端末で起動し、このサイトからの接続を許可してください。設定はパネルを閉じると消去されます。'),
+    element(
+      'p',
+      'OpenAI 互換サーバーをこの端末で起動し、このサイトからの接続を許可してください。別パネルのタブに移動しても接続は続きます。このパネルを閉じるか作品を離れると設定を消去します。',
+    ),
     field('ポート番号（127.0.0.1に固定）', port),
     localAddress,
     field('任意のAPIキー（この画面を閉じると破棄）', apiKey),
@@ -288,7 +291,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     field('接続中だけ推論を許可する', externalAllowed),
     element(
       'p',
-      'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。許可をオフにするか、このパネルを閉じると停止します。',
+      'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。同じ作品では、別パネルのタブでも推論できます。許可をオフにするか、このパネルを閉じると停止します。',
     ),
     externalStatus,
   );
@@ -300,8 +303,13 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     projectId: context.projectId,
     client,
     getInferenceOptions: () => ({ model: model.value, apiKey: apiKey.value }),
-    onPolicyClose: () => {
+    onPolicyClose: resetSettings => {
       externalAllowed.checked = false;
+      if (resetSettings) {
+        apiKey.value = '';
+        installModels([]);
+        diagnosisStatus.textContent = '接続設定を消去しました。再度診断してください。';
+      }
     },
     onStatus: value => {
       if (!context.signal.aborted) externalStatus.textContent = value;
