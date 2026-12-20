@@ -135,7 +135,7 @@ export function LibraryPanel({
           </label>
           <input
             id={`${idPrefix}-pg-work-import`}
-            className={fieldStyle({ control: 'text' })}
+            className={fieldStyle({ control: 'file' })}
             data-ux-control="LIB-01.C"
             type="file"
             accept=".json,application/json"
