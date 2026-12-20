@@ -16,20 +16,15 @@ Bootstrapは導入済み版が固定する署名済みの既定セットを使�
 
 署名済みAPT索引から対象パッケージを検証・取得できることが前提です。確認できない場合は停止し、GitHub Releaseの手動ダウンロードや未署名の導入で代用しません。
 
-初回は公式 `main` の設定ファイルを登録してからインストールします。以前の手順で `/etc/apt/sources.list.d/codexia.list` を作ったVMでは、APT設定の重複を避けるため、旧エントリを先に無効にしてください。
+初回は専用VMへ SSH で接続した対話端末から、公式 `main` の導入スクリプトを通常ユーザーで実行します。
 
 ```bash
-sudo curl -fsSL https://raw.githubusercontent.com/yohn-jp/codexia/main/deploy/apt/codexia.sources -o /etc/apt/sources.list.d/codexia.sources &&
-sudo apt update -o APT::Update::Error-Mode=any && sudo apt install -y codexia-bootstrap
+( f=$(mktemp) && { trap 'rm -f -- "$f"' EXIT; url=https://raw.githubusercontent.com/yohn-jp/codexia/main/install.sh; if command -v curl >/dev/null; then curl --proto '=https' --proto-redir '=https' -fsSL "$url" -o "$f"; else wget --https-only -qO "$f" "$url"; fi && bash "$f"; } )
 ```
 
-2回目以降は設定ファイルの取得は不要です。Release tag・版番号・`.deb`のファイル名は指定しません。
+スクリプトは公式の `deploy/apt/codexia.sources` を登録し、APTの署名検証を経てパッケージを導入した後、対話型Bootstrapを起動します。curl または wget のどちらかが必要です。以前の手順で `/etc/apt/sources.list.d/codexia.list` を作ったVMでは、先に旧エントリを無効にしてください。Release tag・版番号・`.deb` のファイル名は指定しません。
 
-APTの署名検証が成功しても、同梱の製品配備Manifestの検証、Cloudflare承認、R4〜R6は別です。別途、運用者が次を実行します。
-
-```bash
-sudo codexia-bootstrap run
-```
+2回目以降の配備再開は、導入スクリプトではなく `sudo codexia-bootstrap run` を使います。
 
 `sudo codexia-bootstrap run` はサービスアカウント `codexia` が未作成の空VMから到達できる特権起動入口です。変更前に承認を表示し、承認を得られなければ安全停止します。必要ならsudo-rsからsudo.wsへの明示承認済み切替、サービスアカウントの作成、既存Ansible環境の準備を行い、R4以降は既存の配備正本に従います。パッケージ導入そのものがCloudflareやDBを変更することはありません。
 
