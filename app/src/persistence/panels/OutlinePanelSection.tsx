@@ -108,58 +108,44 @@ export function OutlinePanelSection({
     creation;
   const { renameTitle, setRenameTitle, moveParent, setMoveParent, orderRank, setOrderRank, moveTargets, moveTargetAvailable } =
     structureForm;
+  const continueCandidates = mergeContinueCandidates(
+    resume.localWriting,
+    resume.items,
+    { documents },
+    {
+      identity: {
+        authorScope,
+        projectScopeKey: projectId,
+        projectId,
+        documentId,
+        viewTarget: reading ? 'reading' : 'writing',
+      },
+      snapshotIdentityKey: resume.snapshotIdentityKey,
+    },
+  );
   return (
     <section className={libraryStyle.panel}>
       <h2 className={libraryStyle.heading}>目次</h2>
-      <details className="pg-library-continue">
-        <summary className={libraryStyle.summary}>続きを開く</summary>
-        <section className={libraryStyle.continuePanel} aria-label="続きから">
-          {Boolean(resume.error) && <p role="status">再開位置を同期できません: {resume.error}</p>}
-          {mergeContinueCandidates(
-            resume.localWriting,
-            resume.items,
-            { documents },
-            {
-              identity: {
-                authorScope,
-                projectScopeKey: projectId,
-                projectId,
-                documentId,
-                viewTarget: reading ? 'reading' : 'writing',
-              },
-              snapshotIdentityKey: resume.snapshotIdentityKey,
-            },
-          ).map(candidate => {
-            const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
-            const path = outlineAncestors(documentOutline, candidate.sceneId)
-              ?.map(item => item.title)
-              .join(' › ');
-            const contextId = `${idPrefix}-resume-${candidate.sceneId}`;
-            const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, resume.itemsReadAtMs, resume.deviceType);
-            return (
-              <p key={candidate.sceneId} className={libraryStyle.continueItem}>
-                <span id={contextId} className={libraryStyle.continueContext}>
-                  {path ? <small className={libraryStyle.continueMeta}>{path}</small> : null}
-                  <strong>{title}</strong>
-                </span>
-                {handoff ? <small className={libraryStyle.continueMeta}>{handoff}</small> : null}
-                <span className={libraryStyle.continueActions}>
-                  <Button
-                    aria-describedby={contextId}
-                    tone="outline"
-                    size="control"
-                    type="button"
-                    onClick={() =>
-                      void selectDocument(candidate.sceneId, {
-                        kind: 'writing',
-                        cursorSentenceIndex: candidate.sentenceOffset,
-                        scrollTop: candidate.scrollTop ?? 0,
-                      })
-                    }
-                  >
-                    続きを書く
-                  </Button>
-                  {candidate.pageIndex !== null && (
+      {(continueCandidates.length > 0 || Boolean(resume.error)) && (
+        <details className="pg-library-continue">
+          <summary className={libraryStyle.summary}>続きを開く</summary>
+          <section className={libraryStyle.continuePanel} aria-label="続きから">
+            {Boolean(resume.error) && <p role="status">再開位置を同期できません: {resume.error}</p>}
+            {continueCandidates.map(candidate => {
+              const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
+              const path = outlineAncestors(documentOutline, candidate.sceneId)
+                ?.map(item => item.title)
+                .join(' › ');
+              const contextId = `${idPrefix}-resume-${candidate.sceneId}`;
+              const handoff = formatHandoffHint(candidate.deviceType, candidate.updatedAt, resume.itemsReadAtMs, resume.deviceType);
+              return (
+                <p key={candidate.sceneId} className={libraryStyle.continueItem}>
+                  <span id={contextId} className={libraryStyle.continueContext}>
+                    {path ? <small className={libraryStyle.continueMeta}>{path}</small> : null}
+                    <strong>{title}</strong>
+                  </span>
+                  {handoff ? <small className={libraryStyle.continueMeta}>{handoff}</small> : null}
+                  <span className={libraryStyle.continueActions}>
                     <Button
                       aria-describedby={contextId}
                       tone="outline"
@@ -167,20 +153,37 @@ export function OutlinePanelSection({
                       type="button"
                       onClick={() =>
                         void selectDocument(candidate.sceneId, {
-                          kind: 'reading',
-                          pageIndex: candidate.pageIndex ?? 0,
+                          kind: 'writing',
+                          cursorSentenceIndex: candidate.sentenceOffset,
+                          scrollTop: candidate.scrollTop ?? 0,
                         })
                       }
                     >
-                      読書位置を開く
+                      続きを書く
                     </Button>
-                  )}
-                </span>
-              </p>
-            );
-          })}
-        </section>
-      </details>
+                    {candidate.pageIndex !== null && (
+                      <Button
+                        aria-describedby={contextId}
+                        tone="outline"
+                        size="control"
+                        type="button"
+                        onClick={() =>
+                          void selectDocument(candidate.sceneId, {
+                            kind: 'reading',
+                            pageIndex: candidate.pageIndex ?? 0,
+                          })
+                        }
+                      >
+                        読書位置を開く
+                      </Button>
+                    )}
+                  </span>
+                </p>
+              );
+            })}
+          </section>
+        </details>
+      )}
       {Boolean(outlineError) && (
         <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
           {outlineError}
