@@ -171,7 +171,6 @@ jobs:
         if: always() && !cancelled() && steps.chromium-input.outcome == 'success'
         env:
           CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}
-          CODEXIA_UI_REVIEW_CAPTURE_DIR: ${{ runner.temp }}/ui-review-screens
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
           CODEXIA_CI_PROFILE_RESTORE: ${{ steps.restore-profile.outcome }}
           CODEXIA_CI_PROFILE_RECEIPT: ${{ runner.temp }}/profile-receipt.json
@@ -197,14 +196,6 @@ jobs:
         with:
           path: ${{ steps.dependencies.outputs.store }}
           key: ${{ steps.dependencies.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v7.0.2
-        if: always() && matrix.captureUiReview
-        with:
-          name: ui-refinement-visual-${{ matrix.group }}-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ runner.temp }}/ui-review-screens
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:

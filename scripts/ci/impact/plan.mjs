@@ -858,12 +858,7 @@ export function verificationPlanOutputs(plan) {
     JSON.stringify(
       ['writing', 'reference', 'ui-v1']
         .filter(id => plan.groups.includes(`browser-${profile}-${id}`))
-        .map(id => {
-          const group = `${profile}-${id}`;
-          const visualTask = `browser-${profile}-redesign-visual`;
-          const captureUiReview = VERIFICATION_GROUPS[`browser-${group}`].includes(visualTask) && plan.tasks.includes(visualTask);
-          return { group, profile, captureUiReview };
-        }),
+        .map(id => ({ group: `${profile}-${id}`, profile })),
     );
   return {
     plan: JSON.stringify(plan),

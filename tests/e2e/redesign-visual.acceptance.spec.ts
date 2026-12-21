@@ -11,10 +11,13 @@ async function selectTheme(page: Page, mode: 'light' | 'dark' | 'paper'): Promis
   await page.getByLabel('外観').selectOption(mode);
 }
 
-test('renders and exercises the full Quiet Page authoring surfaces', async ({ page, authorizeAuthor }, testInfo) => {
+test('renders and exercises the full Quiet Page authoring surfaces', async ({ page, authorizeAuthor }) => {
   test.setTimeout(42_000);
-  const captureDirectory = process.env.CODEXIA_UI_REVIEW_CAPTURE_DIR ?? testInfo.outputPath('ui-review');
-  await mkdir(captureDirectory, { recursive: true });
+  const captureDirectory = process.env.CODEXIA_UI_REVIEW_CAPTURE_DIR;
+  if (captureDirectory) await mkdir(captureDirectory, { recursive: true });
+  const captureScreenshot = async (fileName: string) => {
+    if (captureDirectory) await page.screenshot({ path: join(captureDirectory, fileName) });
+  };
   await page.addInitScript(() => {
     const windowWithMetrics = window as Window & {
       __codexiaVitals?: {
@@ -128,10 +131,10 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await selectTheme(page, 'light');
   await expect(page.locator('.st-workspace')).toHaveAttribute('data-preset', 'writing');
   await expect(page.getByRole('navigation', { name: '執筆の移動' })).toBeVisible();
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-writing.png') });
+  await captureScreenshot('after-desktop-writing.png');
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(manuscriptEditor(page)).toBeVisible();
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-writing-1024.png') });
+  await captureScreenshot('after-desktop-writing-1024.png');
   const displayMenu = page.locator('.pg-editor-display-menu');
   await displayMenu.locator('summary').click();
   await expect(displayMenu.getByLabel('原稿の文字サイズ')).toBeVisible();
@@ -143,7 +146,7 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await page.getByText('最新版との違い', { exact: true }).click();
   await expect(page.locator('.pg-revision-diff-preview')).toContainText('まだ誰にも読まれていない海図');
   await page.locator('.pg-revision-diff-preview').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-revisions.png') });
+  await captureScreenshot('after-desktop-revisions.png');
   await openRevisionHistory(page);
 
   await page.evaluate(() => performance.mark('desktop-research:start'));
@@ -151,9 +154,9 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await expect(page.locator('.st-workspace[data-preset="research"]')).toBeVisible();
   await expect(page.locator('[data-workspace-panel="inspector"]')).toBeVisible();
   interactionMeasurementsMs.desktopResearchPreset = await measureSince('desktop-research');
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-research.png') });
+  await captureScreenshot('after-desktop-research.png');
   await selectTheme(page, 'dark');
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-research-dark.png') });
+  await captureScreenshot('after-desktop-research-dark.png');
   await selectTheme(page, 'light');
 
   await page.evaluate(() => performance.mark('desktop-review:start'));
@@ -162,17 +165,18 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await expect(page.locator('[data-workspace-panel="review"]')).toBeVisible();
   await expect(page.locator('[data-workspace-panel="review"]')).toContainText('凪');
   interactionMeasurementsMs.desktopReviewPreset = await measureSince('desktop-review');
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-review.png') });
+  await captureScreenshot('after-desktop-review.png');
   await selectTheme(page, 'dark');
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-review-dark.png') });
+  await captureScreenshot('after-desktop-review-dark.png');
   await selectTheme(page, 'light');
 
   await useLayoutControl(page, '執筆');
   await selectTheme(page, 'paper');
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-paper.png') });
+  await captureScreenshot('after-desktop-paper.png');
   await selectTheme(page, 'dark');
-  await page.screenshot({ path: join(captureDirectory, 'after-desktop-dark.png') });
+  await captureScreenshot('after-desktop-dark.png');
 
+  if (!captureDirectory) return;
   await writeFile(
     join(captureDirectory, 'performance.json'),
     `${JSON.stringify(
