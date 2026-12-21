@@ -1,6 +1,7 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useState } from 'react';
 import type { ManuscriptInputHandle } from '../../editor/ManuscriptInput';
 import {
+  parseFontSizeInput,
   storeTypographySettings,
   TYPOGRAPHY_PRESETS,
   type TypographyPresetId,
@@ -56,6 +57,7 @@ export function EditorActions({
   setReadingDirection: (direction: 'horizontal' | 'vertical') => void;
   editorReadOnly: boolean;
 }) {
+  const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   return (
     <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
       <legend className={visuallyHidden}>原稿の操作</legend>
@@ -127,12 +129,17 @@ export function EditorActions({
               type="number"
               min="14"
               max="24"
-              value={typography.fontSize}
+              value={fontSizeDraft ?? String(typography.fontSize)}
               onChange={event => {
-                const next = { ...typography, fontSize: Math.max(14, Math.min(24, Number(event.target.value))) };
+                const raw = event.target.value;
+                setFontSizeDraft(raw);
+                const fontSize = parseFontSizeInput(raw);
+                if (fontSize === null) return;
+                const next = { ...typography, fontSize };
                 setTypography(next);
                 storeTypographySettings(next);
               }}
+              onBlur={() => setFontSizeDraft(null)}
             />
           </label>
           {Boolean(reading) && (
