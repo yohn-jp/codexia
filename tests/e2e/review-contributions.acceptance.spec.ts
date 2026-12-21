@@ -104,7 +104,8 @@ async function createReviewProject(author: AuthorSession): Promise<Project> {
     {
       path: 'plot/volumes/vol-review/chapters/ch-review/chapter.yaml',
       revision: null,
-      content: 'id: ch-review\ntype: chapter\nname: Review Chapter\nvolume: vol-review\norder: 1\n',
+      content:
+        'id: ch-review\ntype: chapter\nname: 『東の岬で最後に拾った地図』の来歴をたどりながら旅人と灯台守の証言を照合する章\nvolume: vol-review\norder: 1\n',
     },
     {
       path: scenePath,
@@ -237,7 +238,7 @@ test('Core presents native Knowledge review without Story or Speaker contributio
   const workspace = page.getByRole('toolbar', { name: 'ワークスペース配置' });
   const panelMenu = workspace.locator('.st-workspace-panel-menu');
   await panelMenu.locator('summary').click();
-  await expect(panelMenu.getByRole('button', { name: 'Zukan suggestionsを表示' })).toHaveCount(0);
+  await expect(panelMenu.getByRole('button', { name: '図鑑への提案を表示' })).toHaveCount(0);
   await expect(panelMenu.getByRole('button', { name: '話者確認キューを表示' })).toHaveCount(0);
   await panelMenu.locator('summary').click();
   await openWorkspaceReviewPanel(page);
@@ -266,9 +267,26 @@ test('full profile renders Story and Speaker review queues and turns both author
   await expect(page.locator('.pg-document-list')).toContainText('Review Volume');
   await expect(page.locator('.pg-document-list')).toContainText('Review Scene');
 
+  // A long chapter title must not push the Story controls past the edge of the manuscript's side panel.
+  await page.setViewportSize({ width: 1180, height: 900 });
+  for (const [id, title, field] of [
+    ['story.inspector', '作品の設定', '作品の設定項目'],
+    ['story.continuity', '伏線と時系列', '章'],
+  ] as const) {
+    const panel = await openWorkspaceContributionPanel(page, id, title);
+    const select = panel.getByRole('combobox', { name: field, exact: true });
+    await expect(select.locator('option').nth(1)).toBeAttached();
+    expect(
+      await select.evaluate(element => {
+        const control = element.getBoundingClientRect();
+        const frame = element.closest('[data-workspace-panel]')?.getBoundingClientRect();
+        return Boolean(frame && control.left >= frame.left && control.right <= frame.right);
+      }),
+    ).toBe(true);
+  }
   const [zukanResponse, zukanPanel] = await Promise.all([
     page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.list')),
-    openWorkspaceContributionPanel(page, 'story.zukan-review', 'Zukan suggestions'),
+    openWorkspaceContributionPanel(page, 'story.zukan-review', '図鑑への提案'),
   ]);
   expect(zukanResponse.ok()).toBe(true);
   const zukanResult = (await zukanResponse.json()) as {
@@ -280,14 +298,14 @@ test('full profile renders Story and Speaker review queues and turns both author
   expect(zukanResult.data?.suggestions?.some(item => item.id === 'zukan-review-queue-item' && item.status === 'pending')).toBe(true);
   await expect(zukanPanel.locator('[data-contribution="story.zukan-review"]')).toBeVisible();
   await expect(
-    zukanPanel.locator('[data-contribution="story.zukan-review"]').getByRole('heading', { name: 'Zukan suggestions' }),
+    zukanPanel.locator('[data-contribution="story.zukan-review"]').getByRole('heading', { name: '図鑑に加える候補を確認する' }),
   ).toBeVisible();
-  await expect(zukanPanel.getByText('1 pending suggestion(s)')).toBeVisible();
+  await expect(zukanPanel.getByText('確認待ち：1件')).toBeVisible();
   await expect(zukanPanel.getByText('Akari collects old maps.')).toBeVisible();
 
   const [zukanAction] = await Promise.all([
     page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.reject')),
-    zukanPanel.getByRole('button', { name: 'Propose rejection' }).click(),
+    zukanPanel.getByRole('button', { name: '却下を提案' }).click(),
   ]);
   expect(zukanAction.ok()).toBe(true);
   const zukanProposalResult = (await zukanAction.json()) as ProposalActionResult;
@@ -303,7 +321,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   expect(zukanStatus.proposal.operations[0]?.writes.map(write => write.path)).toContain(zukanPath);
   // A profile refresh may remount the module and clear its transient notice.
   // The proposal must still leave the canonical suggestion pending until approval.
-  await expect(zukanPanel.getByText('1 pending suggestion(s)')).toBeVisible();
+  await expect(zukanPanel.getByText('確認待ち：1件')).toBeVisible();
   await expect(zukanPanel.getByText('Akari collects old maps.')).toBeVisible();
 
   const [speakerResponse, speakerPanel] = await Promise.all([

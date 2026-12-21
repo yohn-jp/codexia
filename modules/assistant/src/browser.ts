@@ -686,7 +686,7 @@ const contributions: Record<
   string,
   { title: string; mount: (root: HTMLElement, context: BrowserModuleContext, cleanup: Cleanup) => void }
 > = {
-  'assistant.rewrite': { title: 'ローカル言い換え', mount: mountRewrite },
+  'assistant.rewrite': { title: '一文の言い換え案を比べる', mount: mountRewrite },
   'assistant.aspect-review': { title: '章のローカルレビュー', mount: mountAspect },
   'assistant.context': { title: 'AI連携', mount: mountContext },
 };
