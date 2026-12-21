@@ -58,7 +58,7 @@ export function LibraryPanel({
           >
             {projectId && !projects.some(item => item.id === projectId) && (
               <option value={projectId} disabled>
-                指定した作品を取得できません ({projectId})
+                {library.error ? `指定した作品を取得できません (${projectId})` : '作品を読み込み中'}
               </option>
             )}
             {projects.map(item => (

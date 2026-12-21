@@ -5,6 +5,16 @@ import * as revisionPanel from '../PersistenceRevisions.css';
 import { RevisionDifference } from '../RevisionDifference';
 import type { RevisionHistory } from '../useRevisionHistory';
 
+const previewLength = 700;
+
+/** The head of a Revision body, cut before a surrogate pair is split and marked when text follows. */
+function revisionPreview(markdown: string): string {
+  if (markdown.length <= previewLength) return markdown || '（空の原稿）';
+  let end = previewLength;
+  if ((markdown.charCodeAt(end) & 0xfc00) === 0xdc00) end += 1;
+  return `${markdown.slice(0, end)}…`;
+}
+
 /**
  * The saved Revisions of the open document. The history is read by the Revision feature; a restore is only
  * requested here and confirmed by the workspace before the Coordinator performs it.
@@ -34,7 +44,7 @@ export function RevisionHistoryPanel({
           <p>
             {new Date(revision.createdAt).toLocaleString()} · {revision.id === current.id ? '現在' : '保存済み'}
           </p>
-          <pre className={conflict.text}>{revision.markdown.slice(0, 700) || '（空の原稿）'}</pre>
+          <pre className={conflict.text}>{revisionPreview(revision.markdown)}</pre>
           {revision.id !== current.id && <RevisionDifference previous={revision} current={current} />}
           {revision.id !== current.id && (
             <Button
@@ -52,7 +62,9 @@ export function RevisionHistoryPanel({
         </article>
       ))}
       {Boolean(history.error) && <p role="alert">{history.error}</p>}
-      {Boolean(history.loading) && <p role="status">古いRevision履歴を読み込んでいます。</p>}
+      {Boolean(history.loading) && (
+        <p role="status">{history.revisions.length > 0 ? '古いRevision履歴を読み込んでいます。' : 'Revision履歴を読み込んでいます。'}</p>
+      )}
       {Boolean(history.cursor) && (
         <Button
           tone="outline"
