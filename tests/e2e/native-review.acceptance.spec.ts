@@ -122,7 +122,7 @@ async function openReview(page: Page) {
   if (await show.count()) await show.click();
   if (await panelMenu.evaluate((element: HTMLDetailsElement) => element.open)) await menu.click();
   await expect(panelMenu).not.toHaveAttribute('open', '');
-  await expect(page.getByRole('heading', { name: '変更提案' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '変更提案', exact: true })).toBeVisible();
 }
 
 async function returnToEditor(page: Page) {
@@ -625,7 +625,7 @@ test('project switch fences a late unified-feed response and withdrawn author sc
   }
   const reviewTab = page.getByRole('tab', { name: '提案レビュー' });
   if (await reviewTab.isVisible()) await reviewTab.click();
-  await expect(page.getByRole('heading', { name: '変更提案' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '変更提案', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'この一覧にはまだ変更提案がありません。' })).toBeVisible();
   await expect(page.locator('.native-changeset-card')).toHaveCount(0);
 
