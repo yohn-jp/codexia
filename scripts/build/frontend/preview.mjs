@@ -372,7 +372,12 @@ async function main() {
       const browser = await launchPreviewBrowser();
       try {
         const { directory, failed } = await captureAll({
-          browser, fixture, signInAuthorBrowser, artifactDir, profile: options.profile, shouldStop: () => stopRequested,
+          browser,
+          fixture,
+          signInAuthorBrowser,
+          artifactDir,
+          profile: options.profile,
+          shouldStop: () => stopRequested,
         });
         console.log(`スクリーンショットと撮影結果: ${path.relative(root, directory)}`);
         if (stopRequested) process.exitCode = 130;
@@ -417,9 +422,10 @@ async function main() {
         await fixture?.close();
       } finally {
         if (containerStarted)
-          await run(engine, ['stop', '--time', '3', container]).catch(error =>
-            console.error('Remove preview container manually:', container, error.message),
-          );
+          await run(engine, ['stop', '--time', '3', container]).catch(error => {
+            if (options.captureAll) process.exitCode ||= 1;
+            console.error('Remove preview container manually:', container, error.message);
+          });
       }
     }
   }

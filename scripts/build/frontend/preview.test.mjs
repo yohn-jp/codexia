@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { invocation, parsePreviewArgs, parsePublishedPort } from './preview.mjs';
 import { checkedSnapshotUrl } from './scan.mjs';
 
 test('UI preview defaults to isolated core UI with Desktop browser snapshots', () => {
-  assert.deepEqual(parsePreviewArgs([]), { profile: 'core', port: 4173, engine: 'auto', skipBuild: false, capture: true, captureAll: false });
+  assert.deepEqual(parsePreviewArgs([]), {
+    profile: 'core',
+    port: 4173,
+    engine: 'auto',
+    skipBuild: false,
+    capture: true,
+    captureAll: false,
+  });
 });
 
 test('UI preview accepts deliberate profile, port and capture settings', () => {
@@ -23,6 +33,19 @@ test('one-shot capture is explicit and cannot be combined with no-capture', () =
   assert.equal(parsePreviewArgs(['--profile', 'full', '--capture-all']).captureAll, true);
   assert.throws(() => parsePreviewArgs(['--capture-all', '--no-capture']), /cannot be combined/u);
   assert.throws(() => parsePreviewArgs(['--no-capture', '--capture-all']), /cannot be combined/u);
+});
+
+test('local capture rejects a linked output ancestor before writing outside the checkout', async t => {
+  const { createCaptureDirectory } = await import('./preview-capture.mjs');
+  const directory = await mkdtemp(join(tmpdir(), 'codexia-capture-path-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const checkout = join(directory, 'checkout');
+  const other = join(directory, 'other');
+  await mkdir(checkout);
+  await mkdir(other);
+  await symlink(other, join(checkout, 'artifacts'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(createCaptureDirectory(join(checkout, 'artifacts', 'ui-preview'), 'full'), /Capture output/);
+  assert.deepEqual(await readdir(other), []);
 });
 
 test('UI preview rejects unknown flags and dangerous invalid options', () => {

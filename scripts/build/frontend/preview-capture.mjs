@@ -1,10 +1,26 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const desktop = { width: 1440, height: 900 };
 const narrow = { width: 1024, height: 768 };
 const sameOriginOnly = (context, origin) =>
   context.route('**/*', route => (new URL(route.request().url()).origin === origin ? route.continue() : route.abort()));
+
+export async function createCaptureDirectory(artifactDir, profile) {
+  let directory = await realpath(join(artifactDir, '..', '..'));
+  for (const segment of ['artifacts', 'ui-preview', 'captures']) {
+    directory = join(directory, segment);
+    // Walk trusted names one at a time; never create descendants through a link or Windows junction.
+    const entry = await lstat(directory).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (!entry) await mkdir(directory);
+    else if (!entry.isDirectory() || entry.isSymbolicLink())
+      throw new Error('Capture output requires real directories inside the checkout');
+  }
+  return mkdtemp(join(directory, `${profile}-`));
+}
 
 async function renderSheets(browser, directory, screens) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -58,10 +74,11 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
   const { tsImport } = await import('tsx/esm/api');
   const { createAuthorSession } = await tsImport('../../../tests/e2e/author-oauth-fixture.ts', import.meta.url);
   const { seedVisualManuscript } = await tsImport('../../../tests/e2e/visual-manuscript-fixture.ts', import.meta.url);
-  const { manuscriptEditor, openRevisionHistory, useLayoutControl } = await tsImport('../../../tests/e2e/postgres-fixture.ts', import.meta.url);
-  const captures = join(artifactDir, 'captures');
-  await mkdir(captures, { recursive: true });
-  const directory = await mkdtemp(join(captures, `${profile}-`));
+  const { manuscriptEditor, openRevisionHistory, useLayoutControl } = await tsImport(
+    '../../../tests/e2e/postgres-fixture.ts',
+    import.meta.url,
+  );
+  const directory = await createCaptureDirectory(artifactDir, profile);
   await mkdir(join(directory, 'screens'));
   await mkdir(join(directory, 'sheets'));
 
@@ -79,12 +96,11 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         throw new Error('Expected preview route did not open');
       }
     };
-    const capture = async (group, id, title, prepare) => {
+    const capture = async (group, id, title, prepare, unavailability) => {
       const row = { group, id, title, status: 'failed' };
       screens.push(row);
       if (shouldStop()) {
-        row.status = 'out-of-scope';
-        row.reason = 'interrupted';
+        row.status = 'interrupted';
         return;
       }
       try {
@@ -100,7 +116,8 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         const file = `screens/${String(screens.length).padStart(3, '0')}.png`;
         await page.screenshot({ path: join(directory, file), animations: 'disabled', caret: 'hide' });
         row.file = file;
-        row.status = 'captured';
+        row.status = unavailability ? 'unavailable' : 'captured';
+        if (unavailability) row.reason = unavailability;
       } catch {
         // Browser errors may contain a query string, disclosure code, or auth header. Keep only the target identity.
         row.reason = 'screen-not-ready-or-capture-failed';
@@ -118,11 +135,13 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
     }
 
     let writing;
+    let ownerReady = false;
     const api = await request.newContext({ timeout: 7_000 });
     try {
       writing = await seedVisualManuscript(createAuthorSession(api, origin, await fixture.issueOwnerAccessToken()));
       const path = `/desktop/projects/${writing.project.id}/scenes/${writing.firstScene.id}`;
       await signInAuthorBrowser(page, fixture, 'desktop', { path });
+      ownerReady = true;
     } catch {
       // The fixture may fail before the panel catalog is populated; absence is not a successful empty capture.
       screens.push({ group: 'desktop', id: 'owner-workspace', title: '認証済み作品', status: 'failed', reason: 'fixture-not-ready' });
@@ -130,7 +149,7 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
       await api.dispose();
     }
 
-    if (!screens.some(screen => screen.id === 'owner-workspace')) {
+    if (ownerReady) {
       const path = `/desktop/projects/${writing.project.id}/scenes/${writing.firstScene.id}`;
       const editor = manuscriptEditor(page);
       const theme = async mode => {
@@ -154,7 +173,10 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         await editor.waitFor();
       });
       await page.setViewportSize(desktop);
-      for (const [id, name] of [['research', '調査'], ['review', 'レビュー']]) {
+      for (const [id, name] of [
+        ['research', '調査'],
+        ['review', 'レビュー'],
+      ]) {
         await capture('desktop', id, name, async () => {
           await useLayoutControl(page, name);
           await page.locator(`.st-workspace[data-preset="${id}"]`).waitFor();
@@ -171,6 +193,11 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         await page.locator('.pg-revision-diff-preview').scrollIntoViewIfNeeded();
       });
 
+      await capture('desktop', 'security-dialog', '認証とセキュリティ', async () => {
+        await page.getByRole('button', { name: '認証・セキュリティ', exact: true }).click();
+        await page.getByRole('dialog', { name: '認証とセキュリティ', exact: true }).waitFor();
+      });
+
       const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
       const menu = toolbar.locator('details');
       const openMenu = async () => {
@@ -183,9 +210,11 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         // The profile badge appears only after the workspace has read its real status and contribution inventory.
         await page.getByText(profile === 'full' ? 'Full' : 'Core', { exact: true }).waitFor();
         await openMenu();
-        panels = await menu.locator('[data-panel-menu-id]').evaluateAll(entries =>
-          entries.map(entry => ({ id: entry.dataset.panelMenuId, title: entry.querySelector('span').textContent })),
-        );
+        panels = await menu
+          .locator('[data-panel-menu-id]')
+          .evaluateAll(entries =>
+            entries.map(entry => ({ id: entry.dataset.panelMenuId, title: entry.querySelector('span').textContent })),
+          );
         if (panels.length === 0 || (profile === 'full' && !panels.some(panel => panel.id.startsWith('module:')))) {
           throw new Error('Workspace panel catalog is incomplete');
         }
@@ -208,28 +237,52 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         await menu.getByRole('button', { name: '作品と構成を浮かせる' }).click();
         await page.locator('[data-floating-panel="outline"]').waitFor();
       });
-
-      const routes = new Set([...fixture.consoleEntryPaths].map(path => path.replace(/\/$/u, '')));
-      for (const path of routes) {
-        if (path === '/console/setup') {
-          screens.push({ group: 'console', id: path, title: '初回所有者登録', status: 'out-of-scope', reason: 'fixture-owner-already-enrolled' });
-          continue;
-        }
-        await capture('console', path, path, async () => {
+    } else {
+      screens.push({ group: 'panels', id: 'panel-inventory', title: '登録パネル', status: 'not-captured', reason: 'fixture-not-ready' });
+    }
+    const routes = new Set([...fixture.consoleEntryPaths].map(path => path.replace(/\/$/u, '')));
+    for (const path of routes) {
+      if (path === '/console/setup') {
+        screens.push({
+          group: 'console',
+          id: path,
+          title: '初回所有者登録',
+          status: 'out-of-scope',
+          reason: 'fixture-owner-already-enrolled',
+        });
+        continue;
+      }
+      if (!ownerReady || shouldStop()) {
+        screens.push({
+          group: 'console',
+          id: path,
+          title: path,
+          status: shouldStop() ? 'interrupted' : 'not-captured',
+          reason: shouldStop() ? 'interrupted' : 'fixture-not-ready',
+        });
+        continue;
+      }
+      const backup = path === '/console/backups' || path.startsWith('/console/backups/');
+      await capture(
+        'console',
+        path,
+        path,
+        async () => {
           await visit(path);
-          await page.getByRole('button', { name: 'セッションを再確認' }).waitFor();
-          if (path === '/console/backups' || path.startsWith('/console/backups/')) {
+          await page.getByRole('button', { name: 'セッションを再確認', exact: true }).waitFor();
+          if (backup) {
             const selected = page.getByRole('navigation', { name: 'バックアップ管理' }).locator('[aria-current="page"]');
             await expect(selected).toHaveAttribute('href', path);
-            const heading = (await selected.innerText()).trim();
-            await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+            // The preview has no Backup control plane. Wait for the actual settled unavailable screen, not its loading frame.
+            await page.getByRole('alert').filter({ hasText: 'バックアップサービスまたは確認結果が利用できません。' }).waitFor();
           }
-        });
-      }
+        },
+        backup ? 'preview-backup-control-plane-unavailable' : undefined,
+      );
     }
   } finally {
-    await context.close();
     try {
+      await context.close();
       await renderSheets(browser, directory, screens);
     } finally {
       await writeFile(join(directory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
