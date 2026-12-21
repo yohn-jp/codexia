@@ -823,9 +823,13 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     if (!element) return;
     const target = panelFocus.getFocusTarget?.(element) ?? element;
     target.focus({ preventScroll: panelFocus.preventScroll });
-    if (panelFocus.getFocusTarget && document.activeElement !== target) {
+    const focused =
+      target instanceof HTMLElement
+        ? element.ownerDocument.activeElement === target
+        : element.contains(element.ownerDocument.activeElement);
+    if (panelFocus.getFocusTarget && !focused) {
       const frame = window.requestAnimationFrame(() => {
-        if (panelFocus.isCurrent() && target.isConnected) target.focus();
+        if (panelFocus.isCurrent() && (target instanceof HTMLElement ? target : element).isConnected) target.focus();
       });
       return () => window.cancelAnimationFrame(frame);
     }

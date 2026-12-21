@@ -1,11 +1,14 @@
 import type { ReactNode, Ref, RefObject } from 'react';
 
+/* Normal elements and editor adapters both own focus; a rich editor must synchronize its own selection. */
+type PanelFocusTarget = (panel: HTMLElement) => Pick<HTMLElement, 'focus'> | undefined;
+
 /** A host-approved panel definition. The workspace stores its ID, never its renderer. */
 export interface WorkspacePanel {
   id: string;
   title: string;
   /** Optional in-place writing destination; its host owns which content should receive focus. */
-  destination?: { label: string; focusTarget: (panel: HTMLElement) => HTMLElement | undefined };
+  destination?: { label: string; focusTarget: PanelFocusTarget };
   /** Keep the panel mounted while placed, including when parked behind another tab. */
   keepMountedWhilePlaced?: boolean;
   /** Reparent this stable portal container into the panel's active slot. */
@@ -17,7 +20,7 @@ export interface WorkspacePanel {
 export interface WorkspacePanelRequest {
   id: string;
   /** Choose the focus target after the requested panel is revealed. */
-  getFocusTarget?: (panel: HTMLElement) => HTMLElement | undefined;
+  getFocusTarget?: PanelFocusTarget;
 }
 
 /** What the Workspace layout lets its host do. A request is a call, not state that the layout has to notice. */

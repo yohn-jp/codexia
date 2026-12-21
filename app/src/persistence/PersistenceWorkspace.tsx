@@ -1019,7 +1019,8 @@ export function PersistenceWorkspace({
     active && !loadingDocument
       ? {
           label: '本文へ',
-          focusTarget: panel => panel.querySelector<HTMLElement>(reading ? '.scene-reading' : '#manuscript') ?? undefined,
+          // CodeMirror's focus restores the model selection; focusing its contenteditable directly can reset the DOM caret.
+          focusTarget: panel => (reading ? panel.querySelector<HTMLElement>('.scene-reading') : editorRef.current) ?? undefined,
         }
       : undefined;
   const knowledgePanel = (
