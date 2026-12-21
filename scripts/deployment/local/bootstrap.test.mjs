@@ -452,7 +452,11 @@ async function checkAdoption(t, approved) {
     file === socketPath && socketPresent ? { isSocket: () => true } : lstat(file, options),
   );
   let frontendState = 'unknown';
-  const existing = { [tunnelConfig]: tunnel, 'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel, 'cloudflare_worker.frontend': 'worker' };
+  const existing = {
+    [tunnelConfig]: tunnel,
+    'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel,
+    'cloudflare_worker.frontend': 'worker',
+  };
   f.seams.localHostObserver = (...args) => ({
     observe: async options => {
       const observed = await createHost(...args).observe(options);
@@ -524,11 +528,18 @@ async function checkAdoption(t, approved) {
     deps.engine.changeInfrastructure = async (lock, _config, options) => {
       assert.ok(lock.held());
       assert.deepEqual(options.allow, { create: [], update: approved ? [tunnelConfig] : [], delete: [], rotate: [deps.probeTokenAddress] });
-      const change = { actions: ['update'], before: { service: 'http://codexia-api:3000' }, after: { service: 'unix:/run/codexia-ingress.sock' } };
+      const change = {
+        actions: ['update'],
+        before: { service: 'http://codexia-api:3000' },
+        after: { service: 'unix:/run/codexia-ingress.sock' },
+      };
       const plan = { format_version: '1.2', resource_changes: [{ address: tunnelConfig, mode: 'managed', change }] };
       const result = guard(plan, { contract: options.contract, allowUpdate: new Set(options.allow.update) });
       assert.equal(result.verdict, approved ? 'PASS' : 'STOP');
-      assert.deepEqual(result.violations.map(v => v.code), approved ? [] : ['unapproved-update']);
+      assert.deepEqual(
+        result.violations.map(v => v.code),
+        approved ? [] : ['unapproved-update'],
+      );
       calls.push('plan');
       return { status: 'NOOP' };
     };
