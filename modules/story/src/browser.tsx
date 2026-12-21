@@ -702,21 +702,30 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
           <form style={panelStyle} onSubmit={event => void saveMetadata(event)}>
             <h4>シーンの設定</h4>
             {['title', 'date', 'pov', 'location'].map(key => (
-              <label key={key}>
+              <label {...fieldProps(context, 'field')} key={key}>
                 {EDITABLE_FIELDS.scene?.find(field => field.key === key)?.label}{' '}
-                <input value={metadata[key] ?? ''} onChange={event => setMetadata(value => ({ ...value, [key]: event.target.value }))} />
+                <input
+                  {...fieldProps(context, 'text')}
+                  value={metadata[key] ?? ''}
+                  onChange={event => setMetadata(value => ({ ...value, [key]: event.target.value }))}
+                />
               </label>
             ))}
             {['goal', 'conflict'].map(key => (
-              <label key={key}>
+              <label {...fieldProps(context, 'field')} key={key}>
                 {EDITABLE_FIELDS.scene?.find(field => field.key === key)?.label}{' '}
-                <textarea value={metadata[key] ?? ''} onChange={event => setMetadata(value => ({ ...value, [key]: event.target.value }))} />
+                <textarea
+                  style={boundedControl}
+                  value={metadata[key] ?? ''}
+                  onChange={event => setMetadata(value => ({ ...value, [key]: event.target.value }))}
+                />
               </label>
             ))}
             {['appears', 'mentions'].map(key => (
-              <label key={key}>
+              <label {...fieldProps(context, 'field')} key={key}>
                 {EDITABLE_FIELDS.scene?.find(field => field.key === key)?.label}{' '}
                 <input
+                  {...fieldProps(context, 'text')}
                   value={metadata[key] ?? ''}
                   placeholder="複数のIDは半角カンマで区切ります"
                   onChange={event => setMetadata(value => ({ ...value, [key]: event.target.value }))}
@@ -1855,9 +1864,13 @@ function NarrativeReviewPanel({ context, sceneId }: { context: BrowserModuleCont
                   </li>
                 ))}
               </ul>
-              <label>
+              <label {...fieldProps(context, 'field')}>
                 判断の理由
-                <textarea value={reasons[finding.id] ?? ''} onChange={e => setReasons(old => ({ ...old, [finding.id]: e.target.value }))} />
+                <textarea
+                  style={boundedControl}
+                  value={reasons[finding.id] ?? ''}
+                  onChange={e => setReasons(old => ({ ...old, [finding.id]: e.target.value }))}
+                />
               </label>
               <div style={rowStyle}>
                 {['confirmed', 'rejected', 'held', 'exception'].map(decision => (
@@ -2000,7 +2013,7 @@ function SharedContextExecution({
     <section aria-label="共有する情報のプレビュー" style={panelStyle}>
       <h3>AIに渡す本文と設定</h3>
       <p>AIを動かさずに、渡す情報だけを確認できます。実行するには「AI連携」を開いてください。</p>
-      <label>
+      <label {...fieldProps(context, 'field')}>
         視点{' '}
         <select {...fieldProps(context, 'select')} value={scope} onChange={e => setScope(e.target.value as typeof scope)}>
           <option value="author">作者</option>
@@ -2008,7 +2021,7 @@ function SharedContextExecution({
           <option value="reader">読者</option>
         </select>
       </label>
-      <label>
+      <label {...fieldProps(context, 'field')}>
         用途{' '}
         <select {...fieldProps(context, 'select')} value={purpose} onChange={e => setPurpose(e.target.value)}>
           <option value="setting-qa">設定への質問</option>
@@ -2016,9 +2029,9 @@ function SharedContextExecution({
           <option value="first-read-reaction">読者の反応</option>
         </select>
       </label>
-      <label>
+      <label {...fieldProps(context, 'field')}>
         質問
-        <textarea value={question} maxLength={4000} onChange={e => setQuestion(e.target.value)} />
+        <textarea style={boundedControl} value={question} maxLength={4000} onChange={e => setQuestion(e.target.value)} />
       </label>
       <button
         type="button"
@@ -2156,7 +2169,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
     <section aria-label="シーン時点の設定" style={panelStyle}>
       <h3>シーン時点の日時と設定</h3>
       {!scenes.length && <p style={mutedStyle}>確認するシーンがありません。「作品と構成」でシーンを追加してください。</p>}
-      <label>
+      <label {...fieldProps(context, 'field')}>
         シーン{' '}
         <select {...fieldProps(context, 'select')} value={sceneId} onChange={e => selectScene(e.target.value)}>
           <option value="">シーンを選択</option>
@@ -2168,11 +2181,13 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
         </select>
       </label>
       <div style={rowStyle}>
-        <label>
-          最も早い日 <input type="number" step="1" value={earliest} onChange={e => setEarliest(e.target.value)} />
+        <label {...fieldProps(context, 'field')}>
+          最も早い日{' '}
+          <input {...fieldProps(context, 'text')} type="number" step="1" value={earliest} onChange={e => setEarliest(e.target.value)} />
         </label>
-        <label>
-          最も遅い日 <input type="number" step="1" value={latest} onChange={e => setLatest(e.target.value)} />
+        <label {...fieldProps(context, 'field')}>
+          最も遅い日{' '}
+          <input {...fieldProps(context, 'text')} type="number" step="1" value={latest} onChange={e => setLatest(e.target.value)} />
         </label>
       </div>
       <p style={mutedStyle}>
@@ -2215,7 +2230,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
         </section>
       )}
       <h3>仮説を比較する</h3>
-      <label>
+      <label {...fieldProps(context, 'field')}>
         登場人物{' '}
         <select
           {...fieldProps(context, 'select')}
@@ -2236,7 +2251,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
             ))}
         </select>
       </label>
-      <label>
+      <label {...fieldProps(context, 'field')}>
         比べる設定{' '}
         <select
           {...fieldProps(context, 'select')}
@@ -2251,9 +2266,10 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
           <option value="life">生死</option>
         </select>
       </label>
-      <label>
+      <label {...fieldProps(context, 'field')}>
         案A{' '}
         <input
+          {...fieldProps(context, 'text')}
           value={valueA}
           onChange={e => {
             setValueA(e.target.value);
@@ -2261,9 +2277,10 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
           }}
         />
       </label>
-      <label>
+      <label {...fieldProps(context, 'field')}>
         案B{' '}
         <input
+          {...fieldProps(context, 'text')}
           value={valueB}
           onChange={e => {
             setValueB(e.target.value);
@@ -2305,9 +2322,15 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
               .catch(() => undefined);
           }}
         >
-          <label>
+          <label {...fieldProps(context, 'field')}>
             仮説の名前
-            <input value={scenarioLabel} onChange={e => setScenarioLabel(e.target.value)} required maxLength={256} />
+            <input
+              {...fieldProps(context, 'text')}
+              value={scenarioLabel}
+              onChange={e => setScenarioLabel(e.target.value)}
+              required
+              maxLength={256}
+            />
           </label>
           <button type="submit" disabled={busy || !scenarioLabel.trim()}>
             仮説の保存を提案
@@ -2427,9 +2450,10 @@ function WorldStatePanel({ context }: { context: BrowserModuleContext }) {
                 {proposal.event.object ? ` → ${entityName(proposal.event.object)}` : ''} · {entityName(proposal.event.sceneId)}
                 {editingId === proposal.id ? (
                   <div style={panelStyle}>
-                    <label>
+                    <label {...fieldProps(context, 'field')}>
                       変更案の内容{' '}
                       <textarea
+                        style={boundedControl}
                         aria-label="出来事のデータ（JSON）"
                         rows={10}
                         value={draft}
@@ -2637,10 +2661,10 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
         <p style={mutedStyle}>シリーズはまだありません。名前と共通設定集に使う作品を指定して、作成を提案できます。</p>
       )}
       <form style={panelStyle} onSubmit={event => void create(event)}>
-        <label>
-          シリーズ名 <input value={name} onChange={event => setName(event.target.value)} />
+        <label {...fieldProps(context, 'field')}>
+          シリーズ名 <input {...fieldProps(context, 'text')} value={name} onChange={event => setName(event.target.value)} />
         </label>
-        <label>
+        <label {...fieldProps(context, 'field')}>
           共通設定集に使う作品{' '}
           <select
             {...fieldProps(context, 'select')}
@@ -2660,7 +2684,7 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
           シリーズの作成を提案
         </button>
       </form>
-      <label>
+      <label {...fieldProps(context, 'field')}>
         シリーズ{' '}
         <select {...fieldProps(context, 'select')} value={selected} onChange={event => setSelected(event.target.value)}>
           <option value="">シリーズを選択</option>
