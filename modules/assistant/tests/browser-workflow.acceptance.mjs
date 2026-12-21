@@ -257,18 +257,23 @@ try {
 
   const question = page.getByRole('textbox', { name: '質問', exact: true });
   await question.fill('切り替える前の質問');
+  const previousPrompt = page.locator('pre').filter({ hasText: '前の場面の入力' });
+  await page.getByRole('button', { name: 'プロンプトを表示' }).click();
+  await previousPrompt.waitFor();
+  const started = once(slowChatStarted, 'request', { signal: AbortSignal.timeout(10_000) });
   await generate.click();
-  await Promise.race([slowChatStarted.promise, once(new EventEmitter(), 'never', { signal: AbortSignal.timeout(10_000) })]);
+  await started;
   await page.evaluate(() => window.switchScene('sc-3'));
   slowChat.resolve();
   await page.waitForFunction(
     () => ![...document.querySelectorAll('button')].find(button => button.textContent === 'ローカル生成').disabled,
   );
   assert.equal(await page.getByText('前の場面の遅い回答', { exact: true }).count(), 0, 'late answer must not be shown in the next scene');
-  assert.equal(await page.getByText('前の場面の入力').count(), 0, 'a finished preview from the previous scene must also be cleared');
+  assert.equal(await previousPrompt.count(), 0, 'a finished preview from the previous scene must also be cleared');
   assert.equal(connections, 1, 'changing scenes must not reconnect the project bridge');
   assert.equal(await page.getByLabel('接続中だけ推論を許可する').isChecked(), true);
-  assert.equal(await question.inputValue(), '切り替える前の質問', 'changing scenes must retain settings and the question');
+  assert.equal(await question.inputValue(), '切り替える前の質問', 'changing scenes must retain the question');
+  assert.equal(await page.getByRole('combobox', { name: 'モデル', exact: true }).inputValue(), 'second');
   await question.fill('新しい場面について');
   await generate.click();
   await page.getByText('ローカル回答', { exact: true }).waitFor();
