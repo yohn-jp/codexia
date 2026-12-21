@@ -49,6 +49,8 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
   const [pageLoading, setPageLoading] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
+  // The failure of the selected work's own read. A list read that succeeds does not clear it.
+  const [workError, setWorkError] = useState('');
   const pageControllerRef = useRef<AbortController | null>(null);
   // Which read of a work's record may still be adopted. A page read, a newer reload, a change of the selected work,
   // a lost session or an unmount ends the older ones.
@@ -117,7 +119,9 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     [projectId, sessionBlocked, recordReads],
   );
   useEffect(() => {
-    if (sessionBlocked || !projectId || known) return;
+    if (sessionBlocked || !projectId) return;
+    setWorkError('');
+    if (known) return;
     const controller = new AbortController();
     void api
       .persistenceProject(projectId, controller.signal)
@@ -128,11 +132,11 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
             ? current.map(item => (item.id === project.id ? project : item))
             : [project, ...current],
         );
-        setError('');
+        setWorkError('');
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
-          setError(
+          setWorkError(
             `指定された作品 (${projectId}) を読み込めませんでした。${cause instanceof Error ? cause.message : '作品を取得できませんでした。'}`,
           );
       });
@@ -191,5 +195,5 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     [coordinator, recordReads],
   );
 
-  return { projects, pageReady, pageLoading, nextCursor, error, loadMore, upsert, reload, revalidate };
+  return { projects, pageReady, pageLoading, nextCursor, error: error || workError, loadMore, upsert, reload, revalidate };
 }

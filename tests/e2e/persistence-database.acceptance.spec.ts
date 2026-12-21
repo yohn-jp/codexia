@@ -306,6 +306,35 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Last.A');
 });
 
+preparedAuthorTest('a failed read of the selected work stays reported after the work list loads', async ({ page, authorizeAuthor }) => {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Work read failure ${crypto.randomUUID()}`);
+  const workPath = `/api/v1/persistence/projects/${fixture.project.id}`;
+  await page.route(
+    url => url.pathname === workPath,
+    route => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+  );
+  // The loaded page does not hold the selected work, as when it lies beyond the first page.
+  await page.route(
+    url => url.pathname === '/api/v1/persistence/projects',
+    route =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], nextCursor: null }) })
+        : route.continue(),
+  );
+
+  await authorizeAuthor('desktop', page, {
+    path: new URL(`/desktop/projects/${fixture.project.id}/scenes/${fixture.scene.id}`, page.url()).toString(),
+  });
+  const unavailable = page.locator('[data-ux-control="LIB-01.A"] option[disabled]');
+  await expect(page.getByRole('alert').filter({ hasText: '指定された作品' })).toBeVisible();
+  await expect(unavailable).toContainText('指定した作品を取得できません');
+
+  await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
+  await expect(page.getByText('読み込み済みの作品:')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: '指定された作品' })).toBeVisible();
+  await expect(unavailable).toContainText('指定した作品を取得できません');
+});
+
 preparedAuthorTest(
   'an unavailable explicit scene route stays non-editable until the author selects a document',
   async ({ page, authorizeAuthor }) => {
