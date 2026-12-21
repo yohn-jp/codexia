@@ -1,19 +1,10 @@
 import { assign, fromPromise, setup } from 'xstate';
+import { classifyAuthFailure } from './owner-auth-client';
 
 export type OwnerPasskeyReauthenticate = () => Promise<void>;
 interface Context {
   readonly reauthenticate: OwnerPasskeyReauthenticate;
   readonly error: unknown;
-}
-
-function isCancellation(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const value = error as { name?: unknown; message?: unknown; code?: unknown };
-  const details = [value.name, value.message, value.code]
-    .filter(item => typeof item === 'string')
-    .join(' ')
-    .toLowerCase();
-  return /notallowederror|cancel|aborted/u.test(details);
 }
 
 export const createOwnerPasskeyReauthMachine = (reauthenticate: OwnerPasskeyReauthenticate) =>
@@ -26,7 +17,7 @@ export const createOwnerPasskeyReauthMachine = (reauthenticate: OwnerPasskeyReau
       reauthenticate: fromPromise<void, { reauthenticate: OwnerPasskeyReauthenticate }>(({ input }) => input.reauthenticate()),
     },
     guards: {
-      wasCancelled: ({ event }) => 'error' in event && isCancellation(event.error),
+      wasCancelled: ({ event }) => 'error' in event && classifyAuthFailure(event.error) === 'cancelled',
     },
     actions: {
       begin: assign({ error: null }),
