@@ -225,5 +225,12 @@ test('resizing updates only the addressed split and keeps percentages normalized
   const resized = resizeWorkspaceSplit(initial, initial.root.id, [60, 40]);
   assert.deepEqual(resized.root.type === 'split' ? resized.root.sizes : [], [60, 40]);
   assert.equal(resized.preset, 'custom');
+  // The expanded dock percentages must not overwrite a floating sibling's authored space.
+  const three = showWorkspacePanel(initial, 'inspector');
+  if (three.root.type !== 'split') throw new Error('Expected a three-pane writing layout');
+  const changed = resizeWorkspaceSplit(three, three.root.id, [25, 75], ['outline']);
+  if (changed.root.type !== 'split') throw new Error('Expected to retain the split');
+  const reserved = three.root.sizes[0] ?? 0;
+  assert.deepEqual(changed.root.sizes, [reserved, (100 - reserved) / 4, ((100 - reserved) * 3) / 4]);
   assert.equal(validateWorkspaceLayout(resized), true);
 });

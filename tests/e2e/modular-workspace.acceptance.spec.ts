@@ -159,6 +159,83 @@ test('[TEST-UI-003-001] desktop tab guard denial retains selection and a delayed
   expect(await page.evaluate(() => document.activeElement?.id ?? '')).not.toBe(obsoleteTabId);
 });
 
+// Purpose: a desktop drag commits once on release, through the draft guard, and returns to the actual source tab.
+test('[TEST-UI-005-001] drag detaches and returns to the original dock without committing a cancelled gesture', async ({
+  page,
+  transitionURL,
+}) => {
+  const { tabs } = await openDesktopTabsFixture(page, transitionURL);
+  // The fixture has no application shell to size its flex child.
+  await page.addStyleTag({ content: '.st-workspace { height: 650px; } [data-testid="fixture-inspector"] { min-height: 1200px; }' });
+  const source = tabs.getByRole('tab', { name: 'Inspector' });
+  const docked = page.locator('[data-workspace-panel="inspector"]');
+  const floating = page.locator('[data-floating-panel="inspector"]');
+  const note = page.getByRole('textbox', { name: 'Inspector note' });
+  await note.fill('移動中の下書き');
+  await docked.locator('.st-workspace-panel-body').evaluate(el => {
+    el.scrollTop = 96;
+  });
+  const box = async (locator: typeof source) => {
+    const rect = await locator.boundingBox();
+    if (!rect) throw new Error('Expected a visible drag surface');
+    return rect;
+  };
+  const start = async (locator: typeof source) => {
+    const rect = await box(locator);
+    await page.mouse.move(rect.x + 12, rect.y + rect.height / 2);
+    await page.mouse.down();
+  };
+  const editor = await box(page.getByTestId('fixture-editor'));
+  const away = () => page.mouse.move(editor.x + 80, editor.y + 45, { steps: 8 });
+  const saved = () => page.evaluate(() => localStorage.getItem('scriptorium:workspace:v2:desktop-tabs-fixture:desktop'));
+  const before = await saved();
+  await armDesktopTabsGuard(page, [false, true]);
+  await start(source);
+  await away();
+  await expect(docked).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(await desktopTabsGuardCalls(page)).toBe(0);
+  for (const expected of [1, 2]) {
+    await start(source);
+    await away();
+    await expect(docked).toBeVisible();
+    await page.mouse.up();
+    await expect.poll(() => desktopTabsGuardCalls(page)).toBe(expected);
+  }
+  await expect(floating).toBeVisible();
+  await expect(note).toHaveValue('移動中の下書き');
+  expect(await saved()).toBe(before);
+  await expect(note).toBeFocused();
+  await expect.poll(() => floating.locator('.st-workspace-float-content').evaluate(el => el.scrollTop)).toBe(96);
+  const home = await box(page.locator('[data-workspace-panel="outline"]'));
+  await start(floating.locator('.st-workspace-float-mark'));
+  await page.mouse.move(home.x + home.width / 2, home.y + 90, { steps: 8 });
+  await expect(page.getByText('ここに戻す', { exact: true })).toBeVisible();
+  await expect(floating).toBeVisible();
+  await page.mouse.up();
+  await expect(floating).toHaveCount(0);
+  await expect(source).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('tab')).toHaveText(['Outline', 'Inspector']);
+  await expect(note).toHaveValue('移動中の下書き');
+  expect(await saved()).toBe(before);
+  await expect(note).toBeFocused();
+  // Saving an undocked tab persists its actual home. Reload must not reattach to the first unrelated panel.
+  await start(source);
+  await away();
+  await page.mouse.up();
+  await expect(floating).toBeVisible();
+  await page.getByRole('button', { name: '配置を保存', exact: true }).click();
+  const committed = await saved();
+  expect(committed).not.toBe(before);
+  await page.reload();
+  await expect(floating).toBeVisible();
+  await floating.getByRole('button', { name: 'パネルをドックへ戻す' }).click();
+  await expect(source).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('tab')).toHaveText(['Outline', 'Inspector']);
+  expect(await saved()).toBe(committed);
+});
+
 test('a newer browser history selection supersedes a pending guarded popstate', async ({ page, authorizeAuthor }) => {
   type JournalGateWindow = Window & {
     __holdNextPersistenceJournalCompletion?: () => void;
