@@ -1045,7 +1045,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             const visible = visibleIds.includes(panel.id);
             const isFloating = floating.some(item => item.panelId === panel.id);
             return (
-              <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} key={panel.id}>
+              <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} data-panel-menu-id={panel.id} key={panel.id}>
                 <div className={styles.panelMenuIdentity}>
                   <span className={styles.panelMenuItemTitle}>{panel.title}</span>
                   <span className={styles.panelMenuState}>{isFloating ? '浮動表示中' : visible ? '配置中' : '非表示'}</span>

@@ -80,6 +80,10 @@ snapshotはseed済みの認証後layoutを保つが、**操作はできない**�
 
 終了時（`Ctrl+C`）にscriptはAPIを停止し、PostgreSQL containerと一時serverの状態を削除して、実行中のscan session fileを消す。screenshotとreportは、利用者が削除するまで `artifacts/` に残る。異常終了後に残ったcontainerを調べるには `docker ps --filter label=dev.codexia.purpose=ui-preview`（または `podman ps ...`）を使い、preview用と特定できたcontainerだけを停止する。
 
+`--capture-all` は同じ使い捨てDBとテスト用所有者で、合成した日本語原稿の画面を一括撮影し、完了後に終了する。`pnpm ui:preview --profile full --capture-all` で追加モジュールも含める。通常のプレビューや `pnpm ui:scan` の動作は変わらない。`--no-capture` との併用はできない。
+
+実際に登録された執筆パネル、管理画面、代表的な執筆状態を撮影する。初回所有者登録と対話的なOAuthログイン・同意は対象外である。 バックアップは実サービスを初期化しないため、利用不可の画面として記録する。PNG、一覧画像、状態と寸法を記録した `manifest.json` は `artifacts/ui-preview/captures/` 下の実行ごとのディレクトリに保存する。画像は外部へ送らない。失敗時にも撮影できた画像と記録を残す。この撮影は画面レビューの補助であり、CIや製品受入の判定ではない。
+
 `--port 4173`、`--profile core|full`、`--engine auto|docker|podman`、`--skip-build`、`--no-capture` などのoptionを使える。`--skip-build` を指定すると、以前buildしたpackageとprofile artifactを再利用する。ただし、現在のOAuth client向けUI assetはbuildする。`--no-capture` は操作可能なpreviewだけを配信する。Full profileのmoduleには既存のbuild依存関係が必要である。
 <<<
 
