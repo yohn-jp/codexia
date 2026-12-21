@@ -43,6 +43,7 @@ import { refreshAfterReview } from './native-review-refresh';
 import {
   buildDocumentOutline,
   buildOutlineTreeItems,
+  documentMoveTargets,
   filterDocumentOutline,
   findOutlineNode,
   findOutlineTreeItem,
@@ -166,6 +167,9 @@ export function PersistenceWorkspace({
   const requestPanel = useCallback((request: WorkspacePanelRequest): void => workspaceCommands.current?.revealPanel(request), []);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
+  const [renameTitle, setRenameTitle] = useState('');
+  const [orderRank, setOrderRank] = useState(0);
+  const [moveParent, setMoveParent] = useState('');
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
 
   const library = useProjectLibrary(
@@ -320,6 +324,8 @@ export function PersistenceWorkspace({
       .concat(project ? [project.title] : [])
       .join(' / ');
   }, [activeDocument, documentOutline, outlineReadyProject, project]);
+  const moveTargets = useMemo(() => (activeDocument ? documentMoveTargets(documents, activeDocument) : []), [documents, activeDocument]);
+  const moveTargetAvailable = !moveParent || moveTargets.some(target => target.id === moveParent);
   const libraryHandle = useRef<LibraryPanelHandle>(null);
   const outlineHandle = useRef<OutlinePanelHandle>(null);
   const readingRef = useRef<HTMLElement>(null);
@@ -847,6 +853,16 @@ export function PersistenceWorkspace({
           hasJournal={journal !== null}
           canCreateDocument={canCreateDocument}
           creation={creation}
+          structureForm={{
+            renameTitle,
+            setRenameTitle,
+            moveParent,
+            setMoveParent,
+            orderRank,
+            setOrderRank,
+            moveTargets,
+            moveTargetAvailable,
+          }}
           handle={outlineHandle}
           selectDocument={selectDocument}
           revealHeading={revealHeading}
