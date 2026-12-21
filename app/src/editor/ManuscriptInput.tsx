@@ -17,7 +17,7 @@ import { planWritingSymbol, type WritingSymbolId } from './writingSymbols';
 import './terminology.css';
 
 export interface ManuscriptInputHandle {
-  focus(): void;
+  focus(options?: FocusOptions): void;
   isComposing(): boolean;
   flushComposition(): Promise<string>;
   readForNavigation(): string;
@@ -170,8 +170,12 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   useImperativeHandle(
     ref,
     () => ({
-      focus() {
-        viewRef.current?.focus();
+      focus(options) {
+        const view = viewRef.current;
+        if (!view) return;
+        view.focus();
+        // CodeMirror restores the selection without scrolling. A writing destination also reveals that caret.
+        if (options?.preventScroll === false) view.dispatch({ scrollIntoView: true });
       },
       isComposing() {
         const view = viewRef.current;

@@ -331,6 +331,14 @@ function WorkspaceTree({
   const resizeGestureRef = useRef(false);
   const groupRef = useRef<GroupImperativeHandle | null>(null);
   const stackTabsRef = useRef<HTMLDivElement | null>(null);
+  const keyboardTabFocus = useRef<HTMLButtonElement | null>(null);
+  const focusCommittedTab = useCallback(() => {
+    const target = keyboardTabFocus.current;
+    if (!target) return;
+    if (target.isConnected && target.getAttribute('aria-selected') !== 'true') return;
+    keyboardTabFocus.current = null;
+    if (target.isConnected) target.focus();
+  }, []);
   // The layout of the committed split, read when a preset is applied, not mirrored into a ref while rendering.
   const applyPresetLayout = useEffectEvent(() => {
     if (node.type !== 'split') return;
@@ -343,6 +351,7 @@ function WorkspaceTree({
   }, [presetRevision]);
   useLayoutEffect(() => {
     if (node.type !== 'stack') return;
+    focusCommittedTab();
     const tabs = stackTabsRef.current;
     const selected = tabs?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     if (!tabs || !selected) return;
@@ -350,7 +359,7 @@ function WorkspaceTree({
     const tab = selected.getBoundingClientRect();
     if (tab.left < viewport.left) tabs.scrollLeft -= viewport.left - tab.left;
     else if (tab.right > viewport.right) tabs.scrollLeft += tab.right - viewport.right;
-  }, [node.type === 'stack' ? node.activePanelId : null]);
+  }, [node.type === 'stack' ? node.activePanelId : null, focusCommittedTab]);
 
   if (node.type === 'leaf') {
     return (
@@ -413,10 +422,10 @@ function WorkspaceTree({
                   if (!next) return;
                   const trigger = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role=tab]')[nextIndex];
                   void onActivate(next.panelId).then(allowed => {
-                    if (!allowed || !trigger) return;
-                    window.requestAnimationFrame(() => {
-                      if (trigger.isConnected && trigger.getAttribute('aria-selected') === 'true') trigger.focus();
-                    });
+                    if (!allowed || !trigger?.isConnected) return;
+                    // The guard and React's DOM commit can settle in either order.
+                    keyboardTabFocus.current = trigger;
+                    focusCommittedTab();
                   });
                 }}
               >
@@ -829,7 +838,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         : element.contains(element.ownerDocument.activeElement);
     if (panelFocus.getFocusTarget && !focused) {
       const frame = window.requestAnimationFrame(() => {
-        if (panelFocus.isCurrent() && (target instanceof HTMLElement ? target : element).isConnected) target.focus();
+        if (panelFocus.isCurrent() && (target instanceof HTMLElement ? target : element).isConnected)
+          target.focus({ preventScroll: panelFocus.preventScroll });
       });
       return () => window.cancelAnimationFrame(frame);
     }

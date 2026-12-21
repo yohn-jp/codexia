@@ -1007,6 +1007,25 @@ test('narrow Desktop keeps the manuscript internally scrollable while shell and 
   expect(scrollState.lastLineVisible).toBe(true);
 
   await expect(toolbar.getByRole('button', { name: '本文へ', exact: true })).toBeInViewport();
+  await editor.press('Control+Home');
+  await toolbar.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
+  const reference = page.locator('[data-workspace-panel="inspector"]');
+  await expect(reference.getByRole('searchbox')).toBeFocused();
+  await page.locator('.st-workspace-layout').evaluate(layout => {
+    layout.scrollLeft = layout.scrollWidth;
+  });
+  await reference.getByRole('button', { name: '本文へ戻る', exact: true }).press('Enter');
+  await expect(editor).toBeFocused();
+  await expect
+    .poll(() =>
+      editor.evaluate(content => {
+        const selection = content.ownerDocument.getSelection();
+        if (!selection?.rangeCount || !content.contains(selection.focusNode)) return false;
+        const caret = selection.getRangeAt(0).getBoundingClientRect();
+        return caret.height > 0 && caret.left >= 0 && caret.right <= window.innerWidth;
+      }),
+    )
+    .toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await expect(page).toHaveURL(/\/desktop\//u);
 });
