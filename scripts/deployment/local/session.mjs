@@ -352,6 +352,8 @@ export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
   return convergeCloudflareWith({ deps, target, allowUpdate });
 }
 
+const TUNNEL_CONFIG = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
+
 /**
  * The same convergence for a caller that already holds the host lock (the Frontend publication runs under it and needs the
  * Worker routes declared between the candidate upload and the deployment). Without `lock` it takes the host lock itself.
@@ -413,7 +415,9 @@ export async function convergeCloudflareWith({ deps, target, allowUpdate = [], l
     await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate });
     const allow = {
       create: adoption ? [] : observation.absent,
-      update: adoption ? [] : [...deps.allow.update, ...allowUpdate],
+      update: adoption
+        ? deps.allow.update.filter(address => address === TUNNEL_CONFIG && adoption.existing[address] === adoption.tunnel)
+        : [...deps.allow.update, ...allowUpdate],
       rotate,
       delete: adoption ? [] : deps.allow.delete,
     };
@@ -530,7 +534,7 @@ export async function installConnector({ deps, target, adoption }) {
 }
 
 /** The only per-address update the public-protocol transition needs: the Tunnel ingress gains the canonical protocol paths. */
-export const PROTOCOL_UPDATES = Object.freeze(['cloudflare_zero_trust_tunnel_cloudflared_config.codexia']);
+export const PROTOCOL_UPDATES = Object.freeze([TUNNEL_CONFIG]);
 
 function requirePublicProtocolAdmission(plan) {
   const { state } = plan.observation;
@@ -699,6 +703,7 @@ export async function runLocalBootstrap({ command, deps }) {
               impact: [
                 'この VM の PostgreSQL、空の State、Owner 登録用のスキーマを準備する。原稿・旧データは復元しない',
                 '既存資源の import と、失われた観測用 Service Token 資格の更新は各計画を確認して実行する',
+                ...(deps.allow.update.includes(TUNNEL_CONFIG) ? ['専用 Tunnel の経路設定の更新は別途 Plan を確認して承認する'] : []),
                 '旧 VM の connector を停止し、自動起動しないようにしてください。接続がないという観測だけでは停止を保証できません',
               ],
               question: '旧 VM が再接続しないことを確認し、この VM に取り込みますか？',

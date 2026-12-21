@@ -62,6 +62,10 @@ sudo /usr/bin/codexia-bootstrap run \
 
 この対話実行では、新しい観測に基づき、R4基盤準備、Cloudflare収束、connector配置、R5 Frontend公開、Owner登録の引渡しまでを順に案内します。各変更には個別のPlanと既定拒否の承認があります。R4でAnsibleが必要な直前には、Bootstrap上の承認に加えて運用者本人が特権段階を承認します。期限付きsudoersはそのAnsible段階のためだけに作られ、実行後に撤去・検証されます。認証、OpenTofu、Plan待ち、R5/R6に包括sudoは付与されません。
 
+State のない新しい VM に既存の専用 Tunnel と配備済み Frontend を取り込む場合は、旧 VM の connector を停止し、再接続しないことを確認します。原稿や旧 State は移行されません。
+
+取込み時に専用 Tunnel の経路設定の更新が必要と判明した場合だけ、対象を照合したうえで上のコマンドに `--allow-update cloudflare_zero_trust_tunnel_cloudflared_config.codexia` を追加して再実行します。取込みと変更計画の承認は別です。適用前に製品と管理用 SSH の転送先を確認し、想定外の差分があれば中止します。取込み中はほかの資源の通常更新を許可できません。
+
 初回にCloudflare認証が必要な場合、公式Device Flowのverification URL、user code、有効期限が別々に表示されます。URLをブラウザーで開き、表示された公式codeを使って対象と要求権限を確認してください。Bootstrap独自の承認コードを転記する操作はありません。通常の一回の実行内では、工程の境界や入力誤りを理由に再認証しません。期限切れや失効を観測した場合は理由を表示します。
 
 共有Allow policy候補は条件（include/require/exclude）を確認して、カーソルまたは番号で選択します。無効番号は同じ画面で再入力できます。変更承認は既定Noです。画面の「変更する内容」「変更しないもの」「現在の観測」「必要な承認」を確認し、`y` で承認、`n` またはEnterで拒否します。`y` を押すとEnterなしで確定します。内部digestは承認対象に拘束され、入力・転記は不要です。候補やPlanが変わると以前の承認は使えません。
