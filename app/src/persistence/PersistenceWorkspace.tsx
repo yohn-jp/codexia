@@ -57,9 +57,9 @@ import { EditorActions } from './panels/EditorActions';
 import { EditorColumn, ManuscriptSection } from './panels/EditorColumn';
 import { EditorNotices } from './panels/EditorNotices';
 import { EvidenceSection, KnowledgePanel, KnowledgeSection, type NodeEvidenceTarget } from './panels/KnowledgePanel';
-import { LibraryPanel } from './panels/LibraryPanel';
+import { LibraryPanel, type LibraryPanelHandle } from './panels/LibraryPanel';
 import { type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
-import { OutlinePanelSection } from './panels/OutlinePanelSection';
+import { type OutlinePanelHandle, OutlinePanelSection } from './panels/OutlinePanelSection';
 import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog';
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
@@ -326,17 +326,14 @@ export function PersistenceWorkspace({
   }, [activeDocument, documentOutline, outlineReadyProject, project]);
   const moveTargets = useMemo(() => (activeDocument ? documentMoveTargets(documents, activeDocument) : []), [documents, activeDocument]);
   const moveTargetAvailable = !moveParent || moveTargets.some(target => target.id === moveParent);
+  const libraryHandle = useRef<LibraryPanelHandle>(null);
+  const outlineHandle = useRef<OutlinePanelHandle>(null);
+  const readingRef = useRef<HTMLElement>(null);
   const openCreation = useCallback(
     (kind: 'project' | 'document') => {
       requestPanel({
         id: 'outline',
-        getFocusTarget: panel => {
-          const selector = kind === 'project' ? '.pg-library-create' : '.pg-library-create-document';
-          const details = panel.querySelector<HTMLDetailsElement>(selector);
-          if (!details) return undefined;
-          details.open = true;
-          return details.querySelector<HTMLInputElement>('input') ?? undefined;
-        },
+        getFocusTarget: () => (kind === 'project' ? libraryHandle : outlineHandle).current?.openCreation(),
       });
     },
     [requestPanel],
@@ -831,6 +828,7 @@ export function PersistenceWorkspace({
       creation={creation}
       transfer={transfer}
       selectProject={selectProject}
+      handle={libraryHandle}
     >
       {project !== null && (
         <OutlinePanelSection
@@ -865,6 +863,7 @@ export function PersistenceWorkspace({
             moveTargets,
             moveTargetAvailable,
           }}
+          handle={outlineHandle}
           selectDocument={selectDocument}
           revealHeading={revealHeading}
           editStructure={editStructure}
@@ -960,6 +959,7 @@ export function PersistenceWorkspace({
             hideEditor={hideEditor}
             typographyStyle={typographyStyle}
             editorRef={editorRef}
+            readingRef={readingRef}
             resolveTerms={moduleFeature.resolveTerms}
             moduleSnapshot={moduleSnapshot}
             onTermNavigate={handleTermNavigate}
@@ -1020,7 +1020,7 @@ export function PersistenceWorkspace({
       ? {
           label: '本文へ',
           // CodeMirror's focus restores the model selection; focusing its contenteditable directly can reset the DOM caret.
-          focusTarget: panel => (reading ? panel.querySelector<HTMLElement>('.scene-reading') : editorRef.current) ?? undefined,
+          focusTarget: () => (reading ? readingRef.current : editorRef.current) ?? undefined,
         }
       : undefined;
   const knowledgePanel = (
@@ -1061,11 +1061,7 @@ export function PersistenceWorkspace({
       title: '作品と構成',
       destination: {
         label: '構成へ',
-        focusTarget: panel =>
-          panel.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ??
-          panel.querySelector<HTMLElement>('[data-ux-control="OUT-01.A"]') ??
-          panel.querySelector<HTMLElement>('select, .pg-library-create > summary') ??
-          undefined,
+        focusTarget: () => outlineHandle.current?.focusEntry() ?? libraryHandle.current?.focusEntry(),
       },
       render: () => libraryPanel,
     },

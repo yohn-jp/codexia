@@ -1,5 +1,6 @@
 import { nextOrderKey } from '@codexia/contracts';
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
+import { type Ref, useImperativeHandle, useRef } from 'react';
 import type { ManuscriptPosition } from '../../editor/ManuscriptInput';
 import { formatHandoffHint, mergeContinueCandidates } from '../../resume/continueCandidates';
 import type { RecentActivityResumeState } from '../../resume/useRecentActivityResume';
@@ -25,6 +26,12 @@ export interface StructureForm {
   readonly setOrderRank: (value: number) => void;
   readonly moveTargets: ReadonlyArray<{ id: string; label: string }>;
   readonly moveTargetAvailable: boolean;
+}
+
+/** What the host may focus in the outline half: the way into the panel, and the document creation form. */
+export interface OutlinePanelHandle {
+  focusEntry(): HTMLElement | undefined;
+  openCreation(): HTMLElement | undefined;
 }
 
 /**
@@ -55,6 +62,7 @@ export function OutlinePanelSection({
   canCreateDocument,
   creation,
   structureForm,
+  handle,
   selectDocument,
   revealHeading,
   editStructure,
@@ -93,6 +101,7 @@ export function OutlinePanelSection({
     | 'setNewDocumentParent'
   >;
   structureForm: StructureForm;
+  handle?: Ref<OutlinePanelHandle>;
   selectDocument: (
     id: string,
     position?: ({ kind: 'writing' } & ManuscriptPosition) | { kind: 'reading'; pageIndex: number },
@@ -108,8 +117,25 @@ export function OutlinePanelSection({
     creation;
   const { renameTitle, setRenameTitle, moveParent, setMoveParent, orderRank, setOrderRank, moveTargets, moveTargetAvailable } =
     structureForm;
+  const root = useRef<HTMLElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const creationDetails = useRef<HTMLDetailsElement>(null);
+  const creationInput = useRef<HTMLInputElement>(null);
+  useImperativeHandle(
+    handle,
+    () => ({
+      focusEntry: () =>
+        root.current?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ?? searchInput.current ?? undefined,
+      openCreation: () => {
+        if (!creationDetails.current) return undefined;
+        creationDetails.current.open = true;
+        return creationInput.current ?? undefined;
+      },
+    }),
+    [],
+  );
   return (
-    <section className={libraryStyle.panel}>
+    <section className={libraryStyle.panel} ref={root}>
       <h2 className={libraryStyle.heading}>目次</h2>
       <details className="pg-library-continue">
         <summary className={libraryStyle.summary}>続きを開く</summary>
@@ -193,6 +219,7 @@ export function OutlinePanelSection({
       <input
         type="search"
         id={`${idPrefix}-pg-outline-search`}
+        ref={searchInput}
         className={libraryStyle.searchInput}
         data-ux-control="OUT-01.A"
         value={outline.view.query}
@@ -271,7 +298,7 @@ export function OutlinePanelSection({
           onImport={importLegacyDraft}
         />
       )}
-      <details className="pg-library-create-document">
+      <details className="pg-library-create-document" ref={creationDetails}>
         <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
         <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
           <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-title`}>
@@ -279,6 +306,7 @@ export function OutlinePanelSection({
           </label>
           <TextInput
             id={`${idPrefix}-pg-document-title`}
+            ref={creationInput}
             value={documentTitle}
             onChange={event => setDocumentTitle(event.target.value)}
             maxLength={256}

@@ -29,6 +29,7 @@ export function ManuscriptView({
   hideEditor,
   typographyStyle,
   editorRef,
+  readingRef,
   resolveTerms,
   moduleSnapshot,
   onTermNavigate,
@@ -52,6 +53,7 @@ export function ManuscriptView({
   hideEditor: boolean;
   typographyStyle: CSSProperties;
   editorRef: RefObject<ManuscriptInputHandle | null>;
+  readingRef: RefObject<HTMLElement | null>;
   resolveTerms: (text: string, signal: AbortSignal) => Promise<readonly EditorTermSpan[]>;
   moduleSnapshot: Parameters<typeof snapshotKey>[0] | null;
   onTermNavigate: (path: string) => void;
@@ -116,6 +118,7 @@ export function ManuscriptView({
       {Boolean(reading) && (
         <section
           aria-label="原稿の閲覧"
+          ref={readingRef}
           tabIndex={-1}
           className={`scene-reading scene-reading-${readingDirection} ${readingStyle.view}`}
           // biome-ignore lint/style/noInlineStyles: Author typography is runtime user preference data exposed through CSS variables.
