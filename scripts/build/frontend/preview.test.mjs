@@ -4,7 +4,7 @@ import { invocation, parsePreviewArgs, parsePublishedPort } from './preview.mjs'
 import { checkedSnapshotUrl } from './scan.mjs';
 
 test('UI preview defaults to isolated core UI with Desktop browser snapshots', () => {
-  assert.deepEqual(parsePreviewArgs([]), { profile: 'core', port: 4173, engine: 'auto', skipBuild: false, capture: true });
+  assert.deepEqual(parsePreviewArgs([]), { profile: 'core', port: 4173, engine: 'auto', skipBuild: false, capture: true, captureAll: false });
 });
 
 test('UI preview accepts deliberate profile, port and capture settings', () => {
@@ -14,7 +14,15 @@ test('UI preview accepts deliberate profile, port and capture settings', () => {
     engine: 'podman',
     skipBuild: true,
     capture: false,
+    captureAll: false,
   });
+});
+
+test('one-shot capture is explicit and cannot be combined with no-capture', () => {
+  assert.equal(parsePreviewArgs([]).captureAll, false);
+  assert.equal(parsePreviewArgs(['--profile', 'full', '--capture-all']).captureAll, true);
+  assert.throws(() => parsePreviewArgs(['--capture-all', '--no-capture']), /cannot be combined/u);
+  assert.throws(() => parsePreviewArgs(['--no-capture', '--capture-all']), /cannot be combined/u);
 });
 
 test('UI preview rejects unknown flags and dangerous invalid options', () => {

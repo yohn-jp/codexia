@@ -15,11 +15,12 @@ const artifactDir = path.join(root, 'artifacts', 'ui-preview');
 const requirePostgres = createRequire(new URL('../../../packages/persistence-postgres/package.json', import.meta.url));
 
 export function parsePreviewArgs(argv) {
-  const options = { profile: 'core', port: 4173, engine: 'auto', skipBuild: false, capture: true };
+  const options = { profile: 'core', port: 4173, engine: 'auto', skipBuild: false, capture: true, captureAll: false };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === '--skip-build') options.skipBuild = true;
     else if (flag === '--no-capture') options.capture = false;
+    else if (flag === '--capture-all') options.captureAll = true;
     else if (['--profile', '--port', '--engine'].includes(flag)) {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
@@ -31,6 +32,7 @@ export function parsePreviewArgs(argv) {
   if (!['core', 'full'].includes(options.profile)) throw new Error('--profile must be core or full');
   if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65533) throw new Error('--port must be 1024..65533');
   if (!['auto', 'docker', 'podman'].includes(options.engine)) throw new Error('--engine must be auto, docker or podman');
+  if (options.captureAll && !options.capture) throw new Error('--capture-all and --no-capture cannot be combined');
   return options;
 }
 
@@ -188,18 +190,21 @@ async function seedPreviewProject(fixture) {
   return { project, scene };
 }
 
-async function captureScreenshots(fixture, { project, scene }, signInAuthorBrowser) {
+async function launchPreviewBrowser() {
   const { chromium } = await import('@playwright/test');
-  let browser;
   try {
     try {
-      browser = await chromium.launch({ channel: 'chrome', headless: true });
+      return await chromium.launch({ channel: 'chrome', headless: true });
     } catch {
-      browser = await chromium.launch({ headless: true });
+      return await chromium.launch({ headless: true });
     }
   } catch {
     throw new Error('Browser capture requires Chrome or Playwright Chromium. Install with: pnpm exec playwright install chromium');
   }
+}
+
+async function captureScreenshots(fixture, { project, scene }, signInAuthorBrowser) {
+  const browser = await launchPreviewBrowser();
   const htmlByMode = {};
   try {
     await mkdir(path.join(artifactDir, 'snapshots'), { recursive: true });
@@ -306,6 +311,7 @@ async function main() {
   const sessionFile = path.join(artifactDir, 'session.json');
   let fixture;
   let snapshotServer;
+  let ownsSnapshotSession = false;
   let containerStarted = false;
   let stopRequested = false;
   const requestStop = () => {
@@ -361,6 +367,21 @@ async function main() {
     });
     const baseURL = fixture.apiOrigin;
     await checkPreviewReady(baseURL);
+    if (options.captureAll) {
+      const { captureAll } = await import('./preview-capture.mjs');
+      const browser = await launchPreviewBrowser();
+      try {
+        const { directory, failed } = await captureAll({
+          browser, fixture, signInAuthorBrowser, artifactDir, profile: options.profile, shouldStop: () => stopRequested,
+        });
+        console.log(`スクリーンショットと撮影結果: ${path.relative(root, directory)}`);
+        if (stopRequested) process.exitCode = 130;
+        else if (failed) throw new Error(`${failed}画面の撮影に失敗しました。manifest.json を確認してください。`);
+      } finally {
+        await browser.close();
+      }
+      return;
+    }
     const writing = await seedPreviewProject(fixture);
     console.log(`\nCodexia preview: ${baseURL}/desktop/`);
     console.log(`管理コンソール: ${baseURL}/console`);
@@ -371,6 +392,7 @@ async function main() {
       await mkdir(artifactDir, { recursive: true });
       await writeFile(sessionFile, JSON.stringify({ id, snapshotBaseURL: `http://127.0.0.1:${options.snapshotPort}` }, null, 2));
       console.log(`Frozen, authenticated visual snapshots: http://127.0.0.1:${options.snapshotPort}/desktop/`);
+      ownsSnapshotSession = true;
       console.log('Run in another terminal: pnpm ui:scan');
       console.log(`Screenshots: ${path.relative(root, path.join(artifactDir, 'snapshots'))}`);
     } else {
@@ -381,15 +403,24 @@ async function main() {
   } finally {
     process.removeListener('SIGINT', requestStop);
     process.removeListener('SIGTERM', requestStop);
-    if (snapshotServer) await new Promise(resolve => snapshotServer.close(resolve));
-    await rm(sessionFile, { force: true });
     try {
-      await fixture?.close();
+      if (snapshotServer) await new Promise(resolve => snapshotServer.close(resolve));
+      if (ownsSnapshotSession) {
+        const session = await readFile(sessionFile, 'utf8').then(JSON.parse, error => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        });
+        if (session?.id === id) await rm(sessionFile, { force: true });
+      }
     } finally {
-      if (containerStarted)
-        await run(engine, ['stop', '--time', '3', container]).catch(error =>
-          console.error('Remove preview container manually:', container, error.message),
-        );
+      try {
+        await fixture?.close();
+      } finally {
+        if (containerStarted)
+          await run(engine, ['stop', '--time', '3', container]).catch(error =>
+            console.error('Remove preview container manually:', container, error.message),
+          );
+      }
     }
   }
 }

@@ -22,6 +22,7 @@ export interface AuthorNavigation {
 }
 export interface AuthorBrowserFixture extends BetterAuthFixture {
   readonly preparedAuthorEntries: boolean;
+  readonly consoleEntryPaths: ReadonlySet<string>;
   readonly startupMs: number;
 }
 
@@ -190,7 +191,7 @@ export async function startAuthorBrowserFixture({
     });
     observePhase('api-db-auth-bootstrap', started, profile);
     if (!useProducerAssets) buildAuthorBrowserAssets(profile, assets);
-    return { ...server, close, preparedAuthorEntries, startupMs: Math.round(performance.now() - fixtureStarted) };
+    return { ...server, close, preparedAuthorEntries, consoleEntryPaths, startupMs: Math.round(performance.now() - fixtureStarted) };
   } catch (error) {
     await close();
     throw error;
