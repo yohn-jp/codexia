@@ -1,6 +1,8 @@
-import { type Dispatch, type RefObject, type SetStateAction, useId } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useId, useState } from 'react';
 import type { ManuscriptInputHandle } from '../../editor/ManuscriptInput';
 import {
+  FONT_SIZE_RANGE,
+  parseFontSizeInput,
   storeTypographySettings,
   TYPOGRAPHY_PRESETS,
   type TypographyPresetId,
@@ -56,6 +58,7 @@ export function EditorActions({
   setReadingDirection: (direction: 'horizontal' | 'vertical') => void;
   editorReadOnly: boolean;
 }) {
+  const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const menuGroup = useId();
   return (
     <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
@@ -126,14 +129,19 @@ export function EditorActions({
             <TextInput
               aria-label="原稿の文字サイズ"
               type="number"
-              min="14"
-              max="24"
-              value={typography.fontSize}
+              min={FONT_SIZE_RANGE.min}
+              max={FONT_SIZE_RANGE.max}
+              value={fontSizeDraft ?? String(typography.fontSize)}
               onChange={event => {
-                const next = { ...typography, fontSize: Math.max(14, Math.min(24, Number(event.target.value))) };
+                const raw = event.target.value;
+                setFontSizeDraft(raw);
+                const fontSize = parseFontSizeInput(raw);
+                if (fontSize === null) return;
+                const next = { ...typography, fontSize };
                 setTypography(next);
                 storeTypographySettings(next);
               }}
+              onBlur={() => setFontSizeDraft(null)}
             />
           </label>
           {Boolean(reading) && (

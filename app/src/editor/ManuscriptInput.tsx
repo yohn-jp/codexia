@@ -202,7 +202,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       },
       insert(symbol) {
         const view = viewRef.current;
-        if (!view || view.state.readOnly) return;
+        if (!view || view.state.readOnly || isViewComposing(view)) return;
         const selection = view.state.selection.main;
         const plan = planWritingSymbol(view.state.doc.toString(), selection.from, selection.to, symbol);
         view.dispatch({
