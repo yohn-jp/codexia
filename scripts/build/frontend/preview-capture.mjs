@@ -22,12 +22,13 @@ export async function createCaptureDirectory(artifactDir, profile) {
   return mkdtemp(join(directory, `${profile}-`));
 }
 
-async function renderSheets(browser, directory, screens) {
+async function renderSheets(browser, directory, screens, shouldStop) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   try {
     for (const group of new Set(screens.map(screen => screen.group))) {
       const items = screens.filter(screen => screen.group === group);
       for (let start = 0; start < items.length; start += 6) {
+        if (shouldStop()) return;
         const batch = await Promise.all(
           items.slice(start, start + 6).map(async screen => ({
             title: screen.title,
@@ -85,8 +86,17 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
   const origin = fixture.apiOrigin;
   const manifest = { profile, generatedAt: new Date().toISOString(), screens: [] };
   const { screens } = manifest;
-  const context = await browser.newContext({ viewport: desktop, serviceWorkers: 'block' });
+  // Reserve routes before navigation so even an interrupted browser leaves an honest inventory.
+  const consoleScreens = [...new Set([...fixture.consoleEntryPaths].map(id => id.replace(/\/$/u, '')))].map(id =>
+    id === '/console/setup'
+      ? { group: 'console', id, title: '初回所有者登録', status: 'out-of-scope', reason: 'fixture-owner-already-enrolled' }
+      : { group: 'console', id, title: id, status: 'not-captured' },
+  );
+  let context;
+  let ownerReady = false;
+  let imageNumber = 0;
   try {
+    context = await browser.newContext({ viewport: desktop, serviceWorkers: 'block' });
     await sameOriginOnly(context, origin);
     const page = await context.newPage();
     page.setDefaultTimeout(7_000);
@@ -97,14 +107,19 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
       }
     };
     const capture = async (group, id, title, prepare, unavailability) => {
-      const row = { group, id, title, status: 'failed' };
-      screens.push(row);
+      const reserved = group === 'console' ? consoleScreens.find(screen => screen.id === id) : undefined;
+      const row = reserved ?? { group, id, title, status: 'not-captured' };
+      if (!reserved) screens.push(row);
       if (shouldStop()) {
         row.status = 'interrupted';
         return;
       }
       try {
         const panel = await prepare();
+        if (shouldStop()) {
+          row.status = 'interrupted';
+          return;
+        }
         row.viewport = page.viewportSize();
         row.horizontalOverflow = await page.locator('html').evaluate(el => el.scrollWidth > el.clientWidth + 1);
         if (panel) {
@@ -113,14 +128,15 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
             horizontalOverflow: el.scrollWidth > el.clientWidth + 1,
           }));
         }
-        const file = `screens/${String(screens.length).padStart(3, '0')}.png`;
+        const file = `screens/${String(++imageNumber).padStart(3, '0')}.png`;
         await page.screenshot({ path: join(directory, file), animations: 'disabled', caret: 'hide' });
         row.file = file;
         row.status = unavailability ? 'unavailable' : 'captured';
         if (unavailability) row.reason = unavailability;
       } catch {
         // Browser errors may contain a query string, disclosure code, or auth header. Keep only the target identity.
-        row.reason = 'screen-not-ready-or-capture-failed';
+        row.status = shouldStop() ? 'interrupted' : 'failed';
+        if (row.status === 'failed') row.reason = 'screen-not-ready-or-capture-failed';
       }
     };
     await capture('desktop', 'launcher', '未認証入口', async () => {
@@ -135,21 +151,28 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
     }
 
     let writing;
-    let ownerReady = false;
-    const api = await request.newContext({ timeout: 7_000 });
-    try {
-      writing = await seedVisualManuscript(createAuthorSession(api, origin, await fixture.issueOwnerAccessToken()));
-      const path = `/desktop/projects/${writing.project.id}/scenes/${writing.firstScene.id}`;
-      await signInAuthorBrowser(page, fixture, 'desktop', { path });
-      ownerReady = true;
-    } catch {
-      // The fixture may fail before the panel catalog is populated; absence is not a successful empty capture.
-      screens.push({ group: 'desktop', id: 'owner-workspace', title: '認証済み作品', status: 'failed', reason: 'fixture-not-ready' });
-    } finally {
-      await api.dispose();
+    if (!shouldStop()) {
+      const api = await request.newContext({ timeout: 7_000 });
+      try {
+        writing = await seedVisualManuscript(createAuthorSession(api, origin, await fixture.issueOwnerAccessToken()));
+        const path = `/desktop/projects/${writing.project.id}/scenes/${writing.firstScene.id}`;
+        await signInAuthorBrowser(page, fixture, 'desktop', { path });
+        ownerReady = true;
+      } catch {
+        // The fixture may fail before the panel catalog is populated; absence is not a successful empty capture.
+        screens.push({
+          group: 'desktop',
+          id: 'owner-workspace',
+          title: '認証済み作品',
+          status: shouldStop() ? 'interrupted' : 'failed',
+          reason: shouldStop() ? 'interrupted' : 'fixture-not-ready',
+        });
+      } finally {
+        await api.dispose();
+      }
     }
 
-    if (ownerReady) {
+    if (ownerReady && !shouldStop()) {
       const path = `/desktop/projects/${writing.project.id}/scenes/${writing.firstScene.id}`;
       const editor = manuscriptEditor(page);
       const theme = async mode => {
@@ -172,7 +195,7 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         await page.setViewportSize(narrow);
         await editor.waitFor();
       });
-      await page.setViewportSize(desktop);
+      if (!shouldStop()) await page.setViewportSize(desktop);
       for (const [id, name] of [
         ['research', '調査'],
         ['review', 'レビュー'],
@@ -238,30 +261,17 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         await page.locator('[data-floating-panel="outline"]').waitFor();
       });
     } else {
-      screens.push({ group: 'panels', id: 'panel-inventory', title: '登録パネル', status: 'not-captured', reason: 'fixture-not-ready' });
+      screens.push({
+        group: 'panels',
+        id: 'panel-inventory',
+        title: '登録パネル',
+        status: shouldStop() ? 'interrupted' : 'not-captured',
+        reason: shouldStop() ? 'interrupted' : 'fixture-not-ready',
+      });
     }
-    const routes = new Set([...fixture.consoleEntryPaths].map(path => path.replace(/\/$/u, '')));
-    for (const path of routes) {
-      if (path === '/console/setup') {
-        screens.push({
-          group: 'console',
-          id: path,
-          title: '初回所有者登録',
-          status: 'out-of-scope',
-          reason: 'fixture-owner-already-enrolled',
-        });
-        continue;
-      }
-      if (!ownerReady || shouldStop()) {
-        screens.push({
-          group: 'console',
-          id: path,
-          title: path,
-          status: shouldStop() ? 'interrupted' : 'not-captured',
-          reason: shouldStop() ? 'interrupted' : 'fixture-not-ready',
-        });
-        continue;
-      }
+    for (const row of consoleScreens) {
+      if (row.status === 'out-of-scope' || !ownerReady || shouldStop()) continue;
+      const path = row.id;
       const backup = path === '/console/backups' || path.startsWith('/console/backups/');
       await capture(
         'console',
@@ -281,9 +291,15 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
       );
     }
   } finally {
+    for (const row of consoleScreens) {
+      if (row.status !== 'not-captured') continue;
+      if (shouldStop()) row.status = 'interrupted';
+      else row.reason = ownerReady ? 'capture-ended-before-screen' : 'fixture-not-ready';
+    }
+    screens.push(...consoleScreens);
     try {
-      await context.close();
-      await renderSheets(browser, directory, screens);
+      await context?.close();
+      if (!shouldStop() && browser.isConnected()) await renderSheets(browser, directory, screens, shouldStop);
     } finally {
       await writeFile(join(directory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     }

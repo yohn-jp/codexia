@@ -190,13 +190,15 @@ async function seedPreviewProject(fixture) {
   return { project, scene };
 }
 
-async function launchPreviewBrowser() {
+async function launchPreviewBrowser(batch = false) {
   const { chromium } = await import('@playwright/test');
+  // Only the batch run owns a cooperative shutdown: write its partial manifest before closing Chromium.
+  const launchOptions = batch ? { headless: true, handleSIGINT: false, handleSIGTERM: false } : { headless: true };
   try {
     try {
-      return await chromium.launch({ channel: 'chrome', headless: true });
+      return await chromium.launch({ ...launchOptions, channel: 'chrome' });
     } catch {
-      return await chromium.launch({ headless: true });
+      return await chromium.launch(launchOptions);
     }
   } catch {
     throw new Error('Browser capture requires Chrome or Playwright Chromium. Install with: pnpm exec playwright install chromium');
@@ -369,7 +371,7 @@ async function main() {
     await checkPreviewReady(baseURL);
     if (options.captureAll) {
       const { captureAll } = await import('./preview-capture.mjs');
-      const browser = await launchPreviewBrowser();
+      const browser = await launchPreviewBrowser(true);
       try {
         const { directory, failed } = await captureAll({
           browser,
