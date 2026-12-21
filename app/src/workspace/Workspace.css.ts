@@ -254,31 +254,6 @@ export const layoutActions = style({
   gap: '0.35rem',
 });
 
-export const moveControls = style({
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.75fr) auto',
-  alignItems: 'end',
-  gap: '0.55rem',
-  minWidth: '0',
-  margin: '0',
-  paddingBlock: '0.45rem 0.55rem',
-  paddingInline: '0',
-  border: '0',
-  borderBlockStart: `1px solid ${themeVars.folioEdge}`,
-  selectors: { '&[hidden]': { display: 'none' } },
-  '@container': { 'st-main (max-width: 620px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },
-});
-
-export const moveLabel = style({
-  display: 'grid',
-  gap: '0.25rem',
-  minWidth: '0',
-  color: themeVars.muted,
-  fontSize: '0.8rem',
-});
-
-export const moveSelect = style({ width: '100%', minWidth: '0' });
-
 export const layout = style({
   width: '100%',
   height: '100%',
@@ -428,15 +403,17 @@ const headingRule = (editing: boolean, hideHeading: boolean): StyleRule => ({
   position: 'relative',
   zIndex: '1',
   display: hideHeading ? 'none' : editing ? 'grid' : 'flex',
-  cursor: 'grab',
+  cursor: editing ? 'grab' : 'default',
+  userSelect: 'none',
+  selectors: { '&:focus-visible': { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' } },
   flex: '0 0 auto',
   alignItems: 'center',
   gap: '0.4rem',
   minHeight: '38px',
-  padding: editing ? '6px 0.65rem' : '6px clamp(14px, 2vw, 26px)',
+  padding: editing ? '2px 0.4rem' : '6px clamp(14px, 2vw, 26px)',
   ...(editing && {
-    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
-    gridTemplateAreas: '"grip title actions" ". targets targets"',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    gridTemplateAreas: '"title actions"',
   }),
   border: '0',
   background: editing ? themeVars.surfaceSelected : 'transparent',
@@ -488,41 +465,6 @@ export const frameActions = styleVariants({
   ],
 });
 
-export const dragGrip = style({
-  gridArea: 'grip',
-  flex: '0 0 auto',
-  paddingBlock: '4px',
-  paddingInline: '6px',
-  border: '1px solid transparent',
-  borderRadius: '0.3rem',
-  color: themeVars.muted,
-  background: 'transparent',
-  cursor: 'grab',
-  userSelect: 'none',
-  selectors: { '&:active': { cursor: 'grabbing' } },
-});
-
-export const dropZones = style({
-  display: 'flex',
-  gridArea: 'targets',
-  flexWrap: 'wrap',
-  gap: '3px',
-  '@media': { '(max-width: 42rem)': { display: 'none' } },
-});
-
-export const dropZone = style({
-  display: 'grid',
-  minWidth: '22px',
-  height: '22px',
-  paddingInline: '0.25rem',
-  placeItems: 'center',
-  border: `1px dashed ${themeVars.surfaceSelectedBorder}`,
-  borderRadius: '0.25rem',
-  color: themeVars.accentStrong,
-  background: themeVars.surfaceSubtle,
-  fontSize: '0.72rem',
-});
-
 export const panelBody = styleVariants({ plain: 'plain', editor: 'editor', outline: 'outline' }, variant => ({
   minWidth: '0',
   minHeight: '0',
@@ -549,16 +491,6 @@ export const messageLine = style({
   maxInlineSize: '100%',
   maxBlockSize: '25%',
   overflow: 'auto',
-});
-
-export const storageState = style({
-  flex: '0 0 auto',
-  minHeight: '0',
-  margin: '0',
-  paddingBlock: '3px',
-  paddingInline: 'clamp(18px, 3vw, 44px)',
-  color: themeVars.muted,
-  fontSize: '11px',
 });
 
 export const warning = style({
@@ -639,11 +571,25 @@ export const dragHint = style({
   pointerEvents: 'none',
   display: 'grid',
   placeItems: 'center',
-  border: `2px dashed ${themeVars.surfaceSelectedBorder}`,
+  border: `2px solid ${themeVars.surfaceSelectedBorder}`,
   borderRadius: '6px',
-  background: `color-mix(in srgb, ${themeVars.canvas} 72%, transparent)`,
+  background: `color-mix(in srgb, ${themeVars.surfaceSelected} 72%, transparent)`,
   color: themeVars.ink,
   fontWeight: '650',
   fontSize: '0.85rem',
-  selectors: { '&[hidden]': { display: 'none' }, '&[data-over="true"]': { borderStyle: 'solid', borderColor: themeVars.focusRing } },
+  selectors: {
+    '&[hidden]': { display: 'none' },
+    '&[data-slot="true"]': { background: themeVars.focusRing, borderColor: themeVars.focusRing },
+  },
+});
+export const contextMenu = style({
+  position: 'fixed',
+  margin: 0,
+  inset: 'auto',
+  background: themeVars.canvas,
+  color: themeVars.ink,
+  border: `1px solid ${themeVars.folioEdge}`,
+  borderRadius: '8px',
+  padding: '6px',
+  selectors: { '&:popover-open': { display: 'grid' } },
 });

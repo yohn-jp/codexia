@@ -18,7 +18,7 @@ export interface WritingFixture {
 }
 
 /** Use a layout-editing command without leaving a previously closed layout editor on screen. */
-export async function useLayoutControl(page: Page, name: '執筆' | '調査' | 'レビュー' | '配置を保存'): Promise<void> {
+export async function useLayoutControl(page: Page, name: '執筆' | '調査' | 'レビュー'): Promise<void> {
   const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
   const toggle = toolbar.getByRole('button', { name: 'レイアウト', exact: true });
   const open = (await toggle.getAttribute('aria-expanded')) === 'true';
@@ -223,4 +223,13 @@ export async function readPersistenceDrafts(
       db.close();
     }
   });
+}
+
+export async function placeEditor(page: Page, ratio: number) {
+  const source = page.locator('[data-workspace-panel="editor"] .st-workspace-panel-heading');
+  const target = page.locator('[data-workspace-panel="outline"]');
+  const box = await target.boundingBox();
+  if (!box) throw new Error('Outline is missing');
+  await source.dragTo(target, { targetPosition: { x: box.width * ratio, y: box.height / 2 } });
+  await expect(page.locator('.st-workspace')).toHaveAttribute('data-preset', 'custom');
 }

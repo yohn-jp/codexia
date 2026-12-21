@@ -178,3 +178,11 @@ test('storage errors fall back without pretending that persistence succeeded', (
   assert.equal(saveWorkspaceSnapshot(inaccessible, 'author:one', 'desktop', { layout, floating }), false);
   assert.deepEqual(writes, [workspaceSnapshotStorageKey('author:one', 'desktop')]);
 });
+
+test('v2 floating records retain their original layout slot', () => {
+  const storage = new MemoryStorage();
+  const layout = createWorkspacePreset('writing', panelIds);
+  const floating = [{ panelId: 'outline', home: 'layout' as const, left: 80, top: 80, width: 350, height: 410 }];
+  assert.ok(saveWorkspaceSnapshot(storage, 'legacy', 'desktop', { layout, floating }));
+  assert.deepEqual(loadWorkspaceSnapshot(storage, 'legacy', 'desktop', panelIds).floating, floating);
+});

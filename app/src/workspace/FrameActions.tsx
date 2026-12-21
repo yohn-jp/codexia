@@ -63,6 +63,9 @@ export function FrameActions({
       >
         {floating ? '戻す' : '浮かせる'}
       </Button>
+      <Button type="button" tone="chrome" size="icon" className="st-workspace-more" aria-label={`${title}の操作`}>
+        ⋮
+      </Button>
     </div>
   );
 }

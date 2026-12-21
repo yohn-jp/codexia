@@ -16,6 +16,7 @@ import {
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
+  placeEditor,
   readManuscriptMarkdown,
   readPersistenceDrafts,
   replaceManuscript,
@@ -1627,11 +1628,7 @@ async function moveEditorIntoDesktopStack(page: Page): Promise<void> {
   await useLayoutControl(page, '調査');
   const toggle = page.getByRole('button', { name: 'レイアウト', exact: true });
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  const controls = page.getByRole('group', { name: 'パネルの配置' });
-  await controls.getByRole('combobox', { name: '移動するパネル', exact: true }).selectOption('editor');
-  await controls.getByRole('combobox', { name: '移動先のパネル', exact: true }).selectOption('outline');
-  await controls.getByRole('combobox', { name: '配置', exact: true }).selectOption('tab');
-  await controls.getByRole('button', { name: 'パネルを移動' }).click();
+  await placeEditor(page, 0.5);
   await expect(page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '原稿', exact: true })).toBeVisible();
 }
 
