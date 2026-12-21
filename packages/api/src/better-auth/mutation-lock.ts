@@ -25,7 +25,6 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/passkey/verify-registration',
   '/sign-in/social',
   '/sign-in/sso',
-  '/sign-up/email',
 ]);
 
 async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: string, action: () => Promise<T>): Promise<T> {
