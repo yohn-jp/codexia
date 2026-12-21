@@ -658,7 +658,9 @@ test('writing keeps the outline and editor visible while tools share the right t
   await editor.getByRole('button', { name: '原稿を最大化' }).click();
   await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
   await openPanelMenu(page);
-  await toolbar.getByRole('button', { name: '作品と構成を開く', exact: true }).press('Enter');
+  const openOutline = list.getByRole('button', { name: '作品と構成を開く', exact: true });
+  await openOutline.click({ trial: true });
+  await openOutline.press('Enter');
   await expect(outline).toBeFocused();
   await outline.getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click({ trial: true });
 });

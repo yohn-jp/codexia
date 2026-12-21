@@ -50,6 +50,10 @@ export const workspace = style({
   vars: { [themeVars.paper]: themeVars.canvas, [themeVars.line]: themeVars.folioEdge, [themeVars.toolbarBg]: themeVars.canvas },
 });
 
+const panelMenuAnchor = '--workspace-panel-menu-anchor';
+
+export const panelMenu = style({ flex: '0 0 auto', anchorScope: panelMenuAnchor });
+
 export const controls = style({
   position: 'relative',
   zIndex: '4',
@@ -61,6 +65,8 @@ export const controls = style({
   paddingInline: 'clamp(0.75rem, 2vw, 1.75rem)',
   borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
+  // Keep the open list reachable above the maximized Workspace frames.
+  selectors: { [`&:has(.${panelMenu}[open])`]: { zIndex: '36' } },
   '@container': { 'st-main (max-width: 760px)': { paddingInline: '0.75rem' } },
 });
 
@@ -115,10 +121,6 @@ export const presetButton = style({
   fontWeight: '600',
   selectors: { '&:focus-visible': { zIndex: '2' } },
 });
-
-const panelMenuAnchor = '--workspace-panel-menu-anchor';
-
-export const panelMenu = style({ flex: '0 0 auto', anchorScope: panelMenuAnchor });
 
 export const panelMenuSummary = style({
   anchorName: panelMenuAnchor,
