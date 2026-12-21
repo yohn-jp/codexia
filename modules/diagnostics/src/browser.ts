@@ -1,7 +1,11 @@
-import { type BrowserModuleContext, type BrowserModuleDefinition, type PanelForm, panelForm } from '@codexia/contracts';
+import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+
+import type { DiagnosticIssue } from './analysis.js';
+import type { LintWarning } from './linter/types.js';
+import type { ContinuityWarning, ValidationIssue } from './projectDiagnostics.js';
 
 type Data = Record<string, unknown>;
-type Issue = { kind: string; severity: string; message: string; sentenceIndex?: number; range?: { start: number; end: number } };
 type Cleanup = Array<() => void>;
 
 const SEVERITIES: Record<string, string> = { critical: '重大', high: '高', medium: '中', low: '低', info: '参考' };
@@ -34,13 +38,20 @@ function listen(node: HTMLElement, type: 'click' | 'change', handler: () => unkn
   cleanup.push(() => node.removeEventListener(type, handler));
 }
 
-function issueList(form: PanelForm, issues: Issue[]): HTMLElement {
+function sourceRange(start: number, end: number): string {
+  return `位置 ${start}–${end}（UTF-16）`;
+}
+
+function issueList(form: PanelForm, issues: DiagnosticIssue[]): HTMLElement {
   const list = form.el('ol', undefined, 'list');
   for (const issue of issues) {
     const item = form.el('li', undefined, 'item');
-    const position = issue.sentenceIndex ? ` · ${issue.sentenceIndex}文目` : '';
+    const position = [
+      ...(issue.sentenceIndex !== undefined ? [`${issue.sentenceIndex}文目`] : []),
+      ...(issue.range ? [sourceRange(issue.range.start, issue.range.end)] : []),
+    ];
     item.append(
-      form.el('strong', `${SEVERITIES[issue.severity] ?? issue.severity} · ${KINDS[issue.kind] ?? '指摘'}${position}`),
+      form.el('strong', [SEVERITIES[issue.severity] ?? issue.severity, KINDS[issue.kind] ?? '指摘', ...position].join(' · ')),
       form.el('span', issue.message),
     );
     list.append(item);
@@ -77,7 +88,7 @@ function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: P
         sentimentArc: { mean: number };
       };
       const prose = data.proseBalance as { dialogueRatio: number };
-      const issues = data.issues as Issue[];
+      const issues = data.issues as DiagnosticIssue[];
       results.append(
         form.help(
           `${analysis.charCount}文字・${analysis.sentenceCount}文 · セリフ ${(prose.dialogueRatio * 100).toFixed(0)}% · 感情の平均 ${analysis.sentimentArc.mean.toFixed(2)}`,
@@ -131,11 +142,12 @@ function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext,
     try {
       const data = await invoke(context, 'diagnostics.scene', { sceneId, ...(!useSaved.checked ? { text: text.value } : {}) });
       const analysis = data.analysis as { charCount: number; sentenceCount: number; sentimentArc: { mean: number } };
-      const issues = data.issues as Issue[];
-      const speakers = Array.isArray(data.speakerAttributions) ? data.speakerAttributions.length : 0;
+      const issues = data.issues as DiagnosticIssue[];
+      const attributions = Array.isArray(data.speakerAttributions) ? data.speakerAttributions : [];
+      const assigned = attributions.filter(row => typeof row?.speakerEntityId === 'string').length;
       results.append(
         form.help(
-          `${analysis.charCount}文字・${analysis.sentenceCount}文 · 感情の平均 ${analysis.sentimentArc.mean.toFixed(2)} · 話者を特定した台詞 ${speakers} 件`,
+          `${analysis.charCount}文字・${analysis.sentenceCount}文 · 感情の平均 ${analysis.sentimentArc.mean.toFixed(2)} · 話者候補のある台詞 ${assigned} / ${attributions.length} 件`,
         ),
         issueList(form, issues),
       );
@@ -150,7 +162,7 @@ function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext,
   listen(run, 'click', onClick, cleanup);
   root.append(
     form.stack(
-      form.help('原稿で開いている場面を診断します。'),
+      form.el('h4', '保存済みの本文や下書きを診断する', 'heading'),
       form.consent('保存済みの原稿を使う', useSaved),
       form.field('保存前の本文を診断する場合の本文', text),
       form.actions(run),
@@ -173,8 +185,13 @@ function mountLint(root: HTMLElement, context: BrowserModuleContext, form: Panel
     status.textContent = 'ルールを確認しています…';
     try {
       const data = await invoke(context, 'diagnostics.lint', { text: text.value });
-      const warnings = data.warnings as Array<{ message: string; excerpt?: string }>;
-      results.textContent = warnings.map(warning => `${warning.message}${warning.excerpt ? `（${warning.excerpt}）` : ''}`).join('\n');
+      const warnings = data.warnings as LintWarning[];
+      results.textContent = warnings
+        .map(
+          warning =>
+            `${sourceRange(warning.offset, warning.offset + warning.length)}: ${warning.message}${warning.excerpt ? `（${warning.excerpt}）` : ''}`,
+        )
+        .join('\n');
       status.textContent =
         warnings.length === 0 && !data.fixed
           ? '宣言したルールに合っています。'
@@ -210,6 +227,17 @@ function mountLint(root: HTMLElement, context: BrowserModuleContext, form: Panel
   root.append(form.stack(form.field('確認する本文', text), form.actions(run, propose), status, results));
 }
 
+const CONTINUITY_REASONS: Record<ContinuityWarning['reason'], string> = {
+  'non-adjacent-location': '場所の隣接関係が登録されていません',
+  'item-owner-mismatch': '持ち物の所有者が一致しません',
+  'unrecorded-teleport': '移動が記録されていません',
+  'timeline-reversal': '場面の時系列が逆転しています',
+  'timeline-gap': '場面の間に時間の空白があります',
+  'travel-impossible': '移動に必要な時間が足りません',
+  'travel-severe': '移動の日程が厳しくなっています',
+  'travel-tight': '移動の日程に余裕がありません',
+};
+
 function mountProjectCheck(
   action: 'diagnostics.checkConsistency' | 'diagnostics.checkContinuity',
   label: string,
@@ -227,11 +255,21 @@ function mountProjectCheck(
     results.replaceChildren();
     try {
       const data = await invoke(context, action, {});
-      const rows = (action === 'diagnostics.checkConsistency' ? data.issues : data.warnings) as Array<Record<string, unknown>>;
-      for (const row of rows) {
-        const message = typeof row.message === 'string' ? row.message : '内容を確認してください。';
-        results.append(form.el('li', message, 'item'));
-      }
+      const rows =
+        action === 'diagnostics.checkConsistency'
+          ? (data.issues as ValidationIssue[]).map(issue => form.el('li', issue.message, 'item'))
+          : (data.warnings as ContinuityWarning[]).map(warning => {
+              const item = form.el('li', undefined, 'item');
+              item.append(
+                form.el('strong', CONTINUITY_REASONS[warning.reason]),
+                form.el('span', `場面: ${warning.previousSceneId} → ${warning.sceneId}`),
+              );
+              if (warning.detail) item.append(form.el('span', warning.detail));
+              else if (warning.fromLocationId && warning.toLocationId)
+                item.append(form.el('span', `人物 ${warning.characterEntityId}: ${warning.fromLocationId} → ${warning.toLocationId}`));
+              return item;
+            });
+      for (const row of rows) results.append(row);
       status.textContent = rows.length === 0 ? '指摘はありませんでした。' : `${rows.length} 件の指摘があります。`;
     } catch (error) {
       status.textContent = failure(error, `${label}を押して再試行してください。`);

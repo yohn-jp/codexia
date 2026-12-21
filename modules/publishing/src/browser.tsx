@@ -399,7 +399,7 @@ function ExportPanels({
       {contributionId === 'publishing.export.epub' && <EpubPanel context={context} tree={tree} treeError={treeError} />}
 
       {contributionId === 'publishing.export.vertical-print' && (
-        <Section>
+        <Section title="印刷範囲と組版">
           <Help>選択した範囲の保存済み本文を縦書きで確認できます。PDF ファイルの作成はブラウザーの印刷画面で行います。</Help>
           <ScopeFields
             tree={tree}
@@ -507,7 +507,7 @@ function EpubPanel({ context, tree, treeError }: { context: BrowserModuleContext
     }
   }
   return (
-    <Section>
+    <Section title="本文の範囲・表紙・付録">
       <Help>
         選択した範囲の保存済み本文を、目次・ルビ・傍点を含む EPUB3
         ファイルに書き出します。読者への受け渡しはファイルを取得した後に行います。
@@ -612,7 +612,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
   const selectedChapters = availableVolumes.find(volume => volume.id === selectedVolume)?.chapters ?? [];
   const sceneChoices = selectedChapters.find(chapter => chapter.id === selectedEpisode?.scopeId)?.scenes ?? [];
   return (
-    <Section>
+    <Section title="話数と巻・章の対応">
       <Help>投稿サイトの話数と巻・章の対応を保存します。公開日は原稿メタデータとして保持されます。</Help>
       <Section title="公開回">
         {episodes.length ? (
@@ -843,7 +843,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
     }
   }
   return (
-    <Section>
+    <Section title="リンクの発行・失効を提案">
       <Help>
         読者は有効期限まで、選択した範囲の保存済み本文を閲覧できます。公開中に原稿を保存すると、読者がアクセスしたときの本文も変わります。
       </Help>

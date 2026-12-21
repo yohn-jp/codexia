@@ -1,7 +1,7 @@
-import { type ActionResult, type BrowserModuleContext, type BrowserModuleDefinition, type PanelForm, panelForm } from '@codexia/contracts';
+import type { ActionResult, BrowserModuleContext, BrowserModuleDefinition, SnapshotId } from '@codexia/contracts';
+import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 
 type Data = Record<string, unknown>;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const DOCUMENT_NAVIGATION_UNAVAILABLE = 'この表示からは文書へ移動できません。';
 
 type SearchBrowserContext = BrowserModuleContext & { navigateDocument?(path: string): Promise<void> };
@@ -15,6 +15,30 @@ async function invokeResult(context: BrowserModuleContext, id: string, input: un
 async function invoke(context: BrowserModuleContext, id: string, input: unknown): Promise<Data> {
   const result = await invokeResult(context, id, input);
   return result.data as Data;
+}
+
+function indexDiffers(snapshot: SnapshotId, value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || !('projectId' in value) || !('projectVersion' in value)) return false;
+  return value.projectId !== snapshot.projectId || value.projectVersion !== snapshot.projectVersion;
+}
+
+function searchWarning(code: string): string {
+  const [kind, count] = code.split(':');
+  switch (kind) {
+    case 'nlp_tokenizer_unavailable':
+      return '日本語の分かち書きを使わずに検索しました。';
+    case 'term_registry_unavailable':
+    case 'knowledge_terminology_unavailable':
+      return '一部の用語を検索できませんでした。';
+    case 'knowledge_inventory_truncated':
+      return '用語が多いため、検索対象は一部に限られます。';
+    case 'search_documents_skipped_oversized':
+      return `サイズの大きい文書${count ? ` ${count} 件` : ''}は検索対象外です。`;
+    case 'semantic_unavailable':
+      return '意味検索の結果は取得できませんでした。';
+    default:
+      return '検索対象の一部を確認できませんでした。';
+  }
 }
 
 function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: PanelForm, cleanup: Array<() => void>): void {
@@ -36,6 +60,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
   const scope = element('input');
   scope.type = 'text';
   scope.maxLength = 1024;
+  scope.placeholder = 'manuscript/vol-1/ch-1';
   const useNlp = element('input');
   useNlp.type = 'checkbox';
   const includeSemantic = element('input');
@@ -43,6 +68,8 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
   const run = form.button('検索', 'primary');
   run.disabled = context.signal.aborted;
   const status = form.status();
+  const prompt = '検索語を入力してください。';
+  status.textContent = prompt;
   const results = element('ol', undefined, 'list');
   let generation = 0;
   let hasSearched = false;
@@ -51,11 +78,17 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     if (!hasSearched || context.signal.aborted) return;
     generation += 1;
     results.replaceChildren();
+    run.ariaDisabled = null;
+    run.textContent = '検索';
     if (!conditionsInvalidated) status.textContent = '検索条件が変更されました。再検索してください。';
     conditionsInvalidated = true;
   };
   const onSearch = async () => {
-    if (context.signal.aborted) return;
+    if (run.ariaDisabled === 'true' || context.signal.aborted) return;
+    if (!query.value.trim()) {
+      status.textContent = prompt;
+      return;
+    }
     hasSearched = true;
     conditionsInvalidated = false;
     const current = ++generation;
@@ -68,20 +101,27 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       includeSemantic: includeSemantic.checked,
     };
     results.replaceChildren();
+    // Keep keyboard focus on the action so the same button can retry after a failure.
+    run.ariaDisabled = 'true';
+    run.textContent = '検索中';
     status.textContent = '検索しています…';
     try {
-      const data = await invoke(context, 'search.query', submitted);
+      const result = await invokeResult(context, 'search.query', submitted);
+      const data = result.data as Data;
       if (context.signal.aborted || current !== generation) return;
       const hits = Array.isArray(data.results) ? (data.results as Array<Record<string, unknown>>) : [];
       for (const hit of hits) {
         const item = element('li', undefined, 'item');
-        const named = typeof hit.title === 'string' && hit.title !== '' && !UUID.test(hit.title);
-        const title = named ? String(hit.title) : hit.kind === 'term' ? '用語' : '文書';
         const path = typeof hit.path === 'string' ? hit.path : '';
+        const targetTitle = context.readDocumentTitle?.(path);
+        const sourceTitle = typeof hit.title === 'string' ? hit.title : path;
+        const term = hit.kind === 'term';
+        const title = term || targetTitle === undefined ? sourceTitle : (targetTitle ?? '題名を確認できない文書');
         item.append(element('strong', title));
         if (typeof hit.snippet === 'string' && hit.snippet) item.append(element('p', hit.snippet));
-        if (named) item.append(element('small', hit.kind === 'term' ? '用語' : '文書', 'help'));
-        const open = form.button(named ? `「${title}」を開く` : 'この文書を開く');
+        const kind = term ? '用語' : '文書';
+        item.append(element('small', targetTitle === undefined && path ? `${kind} · ${path}` : kind, 'help'));
+        const open = form.button(`この文書を開く: ${targetTitle ?? title}`);
         open.dataset.testid = 'search-result-open';
         const onOpen = async () => {
           if (!context.navigateDocument) {
@@ -102,21 +142,42 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       const warnings = Array.isArray(data.warnings) ? data.warnings.filter((value): value is string => typeof value === 'string') : [];
       const semantic = Array.isArray(data.semanticResults) ? data.semanticResults : [];
       const modes: Record<string, string> = { fulltext: '全文', exact: '完全一致', prefix: '前方一致' };
-      const scopeLabel = submitted.scope.trim() ? ` · 範囲 ${submitted.scope.trim()}` : '';
-      const semanticLabel = submitted.includeSemantic ? ` · 意味検索 ${semantic.length} 件` : '';
-      const base =
-        hits.length === 0
-          ? `「${submitted.query.trim()}」に該当する文書は見つかりませんでした · ${modes[submitted.mode] ?? submitted.mode}`
-          : `${hits.length} 件 · 「${submitted.query.trim()}」 · ${modes[submitted.mode] ?? submitted.mode}`;
-      status.textContent = `${base}${scopeLabel}${semanticLabel}${warnings.length ? ` · ${warnings.join(' · ')}` : ''}`;
+      const summary = [
+        `「${submitted.query.trim()}」：${submitted.includeSemantic ? '語句 ' : ''}${hits.length} 件`,
+        modes[submitted.mode] ?? submitted.mode,
+        submitted.scope.trim() || '全範囲',
+        `${String(data.indexedDocuments ?? 0)} 文書を索引`,
+      ];
+      if (submitted.includeSemantic && !warnings.some(code => code.startsWith('semantic_unavailable:')))
+        summary.push(`意味検索 ${semantic.length} 件`);
+      run.textContent = '検索';
+      const notes = [...new Set(warnings.map(searchWarning))];
+      if (indexDiffers(result.snapshot, data.indexSnapshot))
+        notes.unshift('最新の変更が検索結果に反映されていない可能性があります。再検索してください。');
+      if (!hits.length) {
+        notes.push(
+          submitted.includeSemantic && semantic.length > 0
+            ? '語句の一致はありませんが、意味検索では候補が見つかりました。'
+            : '検索した範囲に一致する語句がありません。別の検索語で試してください。',
+        );
+      }
+      status.textContent = summary.join(' · ') + (notes.length ? `。${notes.join(' ')}` : '');
     } catch (error) {
-      if (!context.signal.aborted && current === generation)
-        status.textContent = `${error instanceof Error ? error.message : String(error)} 検索条件を確認して、もう一度検索してください。`;
+      if (context.signal.aborted || current !== generation) return;
+      if (error instanceof Error && 'code' in error && error.code === 'invalid_input') {
+        run.textContent = '検索';
+        status.textContent = '検索条件を確認してください。範囲を指定する場合は、作品内のパスを入力します。';
+      } else {
+        status.textContent = '検索できませんでした。同じ条件で再試行できます。';
+        run.textContent = '再試行';
+      }
+    } finally {
+      if (!context.signal.aborted && current === generation) run.ariaDisabled = null;
     }
   };
   run.addEventListener('click', onSearch);
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter') void onSearch();
+    if (event.key === 'Enter' && !event.isComposing) void onSearch();
   };
   query.addEventListener('keydown', onKeyDown);
   query.addEventListener('input', onConditionsChange);

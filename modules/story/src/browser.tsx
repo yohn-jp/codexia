@@ -645,7 +645,8 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
   const names = (items: Entity[]) => items.map(entityLabel).join('、') || 'なし';
   const metadataFields = (EDITABLE_FIELDS.scene ?? []).filter(field => field.key !== 'tags');
   return (
-    <Stack label="場面の目次">
+    <Stack label="物語の構成">
+      <Heading>巻・章・シーンをたどる</Heading>
       <Actions>
         <Button onClick={() => void refresh().catch(() => undefined)}>目次を更新</Button>
       </Actions>
@@ -938,7 +939,8 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   const workEntityIds = new Set(availableEntities.map(item => item.id));
   const textList = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
   return (
-    <Stack label="設定の確認と編集">
+    <Stack label="作品の設定">
+      <Heading>設定項目を探す・編集する</Heading>
       <Actions>
         <Button aria-expanded={showCreate} onClick={() => setShowCreate(value => !value)}>
           {showCreate ? '作成フォームを閉じる' : '設定項目を作る'}
@@ -1071,7 +1073,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
           ))}
         </ChoiceField>
         <ChoiceField
-          label="項目"
+          label="作品の設定項目"
           value={entity && workEntityIds.has(entity.id) && visibleWorkEntities.some(item => item.id === entity.id) ? entity.id : ''}
           onChange={event => {
             if (event.target.value) void openEntity(event.target.value);
@@ -1377,6 +1379,7 @@ function ContinuityPanel({ context }: { context: BrowserModuleContext }) {
   const chapters = tree.flatMap(({ volume, chapters: rows }) => rows.map(({ chapter }) => ({ volume, chapter })));
   return (
     <Stack label="伏線と時系列">
+      <Heading>伏線の進み具合を確認する</Heading>
       <Group title="伏線の経過">
         <ChoiceField label="伏線" value={selected} onChange={event => void openThread(event.target.value)}>
           <option value="">伏線を選ぶ</option>
@@ -2268,7 +2271,8 @@ function WorldStatePanel({ context }: { context: BrowserModuleContext }) {
     return entity ? entityLabel(entity) : '見つからない項目';
   };
   return (
-    <Stack label="物語世界の状態">
+    <Stack label="作中世界の状態">
+      <Heading>作中の変化を確認する</Heading>
       <Actions>
         <Button disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
           状態を更新
@@ -2396,8 +2400,9 @@ function ZukanReviewPanel({ context }: { context: BrowserModuleContext }) {
     }
   };
   return (
-    <Stack label="図鑑の提案">
-      <Help>確認待ちの提案 {pendingCount}件</Help>
+    <Stack label="図鑑への提案">
+      <Heading>図鑑に加える候補を確認する</Heading>
+      <Help>確認待ち：{pendingCount}件</Help>
       <Actions>
         <Button disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
           提案を更新
@@ -2490,7 +2495,8 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
   const selectedSeries = useMemo(() => series.find(item => item.id === selected), [series, selected]);
   const projectTitle = (id: string) => repositories.find(project => project.id === id)?.title ?? '見つからない作品';
   return (
-    <Stack label="シリーズと設定資料の連携">
+    <Stack label="シリーズ設定">
+      <Heading>作品と共通設定集を結び付ける</Heading>
       <form onSubmit={event => void create(event)}>
         <Group title="シリーズを作る">
           <TextField label="シリーズ名" value={name} onChange={event => setName(event.target.value)} />

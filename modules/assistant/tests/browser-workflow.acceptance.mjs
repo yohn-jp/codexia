@@ -11,6 +11,7 @@ const projectId = 'assistant-browser-fixture';
 const snapshot = { projectId, projectVersion: 1 };
 const calls = [];
 const unexpected = [];
+let characterLoads = 0;
 const malicious = '<img data-injected onerror=alert(1)>';
 const actionData = {
   'assistant.rewrite': {
@@ -96,6 +97,14 @@ try {
   await page.goto(`${origin}/tests/browser-workflow.html`);
   await page.exposeFunction('assistantInvoke', async (actionId, input) => {
     calls.push({ actionId, input });
+    if (actionId === 'story.entities.list' && input.type === 'chapter') {
+      return { ok: true, snapshot, data: [{ id: 'ch-1', name: '第一章' }] };
+    }
+    if (actionId === 'story.entities.list' && input.type === 'character') {
+      characterLoads++;
+      if (characterLoads === 1) throw new Error('作品の保存済みの版を読み込み中です。');
+      return { ok: true, snapshot, data: characterLoads === 2 ? [] : [{ id: 'char-1', name: '星野' }] };
+    }
     if (!(actionId in actionData)) {
       unexpected.push(actionId);
       throw new Error(`unexpected assistant action: ${actionId}`);
@@ -105,11 +114,12 @@ try {
   });
   await page.evaluate(async base => {
     const { browserModule } = await import(`${base}/src/browser.ts`);
+    window.currentSceneId = 'sc-1';
     const context = {
       projectId: 'assistant-browser-fixture',
       snapshot: { projectId: 'assistant-browser-fixture', projectVersion: 1 },
       signal: new AbortController().signal,
-      readCurrentEditor: () => ({ sceneId: 'sc-1' }),
+      readCurrentEditor: () => ({ sceneId: window.currentSceneId, documentRevision: 'revision-1' }),
       invoke: (id, input) => window.assistantInvoke(id, input),
       propose: async () => {
         throw new Error('UI may not approve mutations');
@@ -123,8 +133,7 @@ try {
   }, origin);
 
   await page.evaluate(() => window.mountAssistant('assistant.rewrite'));
-  await page.getByLabel('シーンID').fill('sc-1');
-  await page.getByLabel('対象文').fill('夜の駅で彼を見つけた。');
+  await page.getByLabel('対象の文（任意）').fill('夜の駅で彼を見つけた。');
   await page.getByRole('button', { name: 'ローカル候補を表示' }).click();
   await page.getByText('暗い駅で彼を見つけた。').first().waitFor();
   assert.equal(await page.locator('[data-injected]').count(), 0, 'untrusted suggestion must be displayed only as text');
@@ -141,15 +150,19 @@ try {
     sentenceIndex: 1,
   });
 
-  await page.getByLabel('シーンID').fill('sc-stale');
+  await page.evaluate(() => {
+    window.currentSceneId = 'sc-2'; // The saved project version is unchanged by navigation.
+  });
+  await page.getByRole('button', { name: 'この候補をレビューへ送る' }).first().click();
+  assert.equal(calls.filter(call => call.actionId === 'assistant.rewrite.propose').length, 1, 'must not send scene 1 from scene 2');
   assert.equal(
     await page.getByRole('button', { name: 'この候補をレビューへ送る' }).count(),
     0,
-    'editing the selected scene must invalidate stale rewrite proposals',
+    'switching the active scene must invalidate stale rewrite proposals',
   );
 
   await page.evaluate(() => window.mountAssistant('assistant.aspect-review'));
-  await page.getByLabel('章ID').fill('ch-1');
+  await page.getByRole('combobox', { name: '章', exact: true }).selectOption({ label: '第一章' });
   await page.getByRole('button', { name: '章をレビュー' }).click();
   await page.getByText('間を少し短くできます。').waitFor();
   await page.getByRole('button', { name: 'プロンプトを表示' }).click();
@@ -160,7 +173,6 @@ try {
   });
 
   await page.evaluate(() => window.mountAssistant('assistant.context'));
-  assert.equal(await page.getByLabel('シーンID').inputValue(), 'sc-1');
   assert.equal(discoveries, 0);
   await page.getByRole('button', { name: 'MCPの接続先を確認' }).click();
   const expectedEndpoint = `${origin}/mcp?projectId=${projectId}`;
@@ -174,11 +186,25 @@ try {
   await page.getByRole('button', { name: /接続を診断/ }).click();
   await page.getByRole('combobox', { name: 'モデル', exact: true }).selectOption('second');
   assert.equal(await generate.isDisabled(), true, 'a model alone does not make a prompt ready');
-  await page.getByLabel('質問').fill('駅はどこですか？');
+  await page.getByRole('textbox', { name: '質問', exact: true }).fill('駅はどこですか？');
   await page.getByRole('button', { name: 'コンテキストを表示' }).click();
   await page.getByText('実際の原稿').waitFor();
+  assert.deepEqual(calls.find(call => call.actionId === 'assistant.context.preview').input, {
+    sceneId: 'sc-2',
+    scope: 'author',
+    budget: 12000,
+  });
+  const scope = page.getByRole('combobox', { name: '範囲', exact: true });
+  await scope.selectOption('character');
+  await page.getByText('人物の一覧を読み込めませんでした。').waitFor();
+  const retryCharacters = page.getByRole('button', { name: '人物の一覧を再読み込み' });
+  await retryCharacters.click();
+  await page.getByText('登場人物がまだ登録されていません。').waitFor();
+  await retryCharacters.click();
+  await page.getByLabel('登場人物（登場人物の視点のみ）').selectOption({ label: '星野' });
   await page.getByRole('button', { name: 'プロンプトを表示' }).click();
   await page.getByText('ローカルの文脈').waitFor();
+  assert.equal(calls.find(call => call.actionId === 'assistant.context.prompt.preview').input.characterId, 'char-1');
   assert.equal(
     calls.some(({ actionId }) => actionId === 'assistant.context.generate'),
     false,

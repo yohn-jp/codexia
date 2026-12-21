@@ -828,6 +828,8 @@ export interface BrowserModuleContext {
   invoke(actionId: string, input: unknown): Promise<ActionResult>;
   /** The shell journals the complete proposal before acknowledging it to the module UI. */
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string): Promise<ChangeProposal>;
+  /** A native reference's loaded title, null if missing, or undefined for an authored path. Never performs I/O. */
+  readDocumentTitle?(path: string): string | null | undefined;
   /** Host-validated navigation within the bound project/snapshot. */
   navigateDocument?(path: string): Promise<void>;
   refresh(): Promise<void>;
@@ -877,4 +879,3 @@ export interface RecentActivityItem extends RecentActivityInput {
 export interface RecentActivityResponse {
   items: RecentActivityItem[];
 }
-export { type PanelForm, panelForm } from './panel-form.js';

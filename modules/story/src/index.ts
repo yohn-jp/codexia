@@ -20,12 +20,12 @@ export function createModule(context: ModuleContext): ModuleDefinition {
     manifest: storyManifest,
     actions: createStoryActions(context),
     ui: [
-      { id: 'story.navigator', module: 'story', slot: 'dock', title: '場面の目次', action: 'story.volumes.tree' },
-      { id: 'story.inspector', module: 'story', slot: 'inspection', title: '設定の確認と編集', action: 'story.entities.get' },
+      { id: 'story.navigator', module: 'story', slot: 'dock', title: '物語の構成', action: 'story.volumes.tree' },
+      { id: 'story.inspector', module: 'story', slot: 'inspection', title: '作品の設定', action: 'story.entities.get' },
       { id: 'story.continuity', module: 'story', slot: 'review', title: '伏線と時系列', action: 'story.threads.lifecycle' },
-      { id: 'story.world-state', module: 'story', slot: 'review', title: '物語世界の状態', action: 'story.world-state.workbench' },
-      { id: 'story.zukan-review', module: 'story', slot: 'review', title: '図鑑の提案', action: 'story.zukan-suggestions.list' },
-      { id: 'story.series', module: 'story', slot: 'settings', title: 'シリーズ連携', action: 'story.series.list' },
+      { id: 'story.world-state', module: 'story', slot: 'review', title: '作中世界の状態', action: 'story.world-state.workbench' },
+      { id: 'story.zukan-review', module: 'story', slot: 'review', title: '図鑑への提案', action: 'story.zukan-suggestions.list' },
+      { id: 'story.series', module: 'story', slot: 'settings', title: 'シリーズ設定', action: 'story.series.list' },
     ],
     async dispose() {},
   };

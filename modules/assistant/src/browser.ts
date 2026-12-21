@@ -1,10 +1,5 @@
-import {
-  type BrowserModuleContext,
-  type BrowserModuleDefinition,
-  type PanelForm,
-  panelForm,
-  protectedResourceMetadataUrl,
-} from '@codexia/contracts';
+import { type BrowserModuleContext, type BrowserModuleDefinition, protectedResourceMetadataUrl } from '@codexia/contracts';
+import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 import { DEFAULT_LOCAL_INFERENCE_PORT, LocalInferenceClient, type LocalModel } from './local-inference.js';
 import { StationInferenceBridge } from './station-inference.js';
 
@@ -26,7 +21,8 @@ function currentSceneId(context: BrowserModuleContext): string {
 /** Lists story entities of one type as readable choices, so authors never type an internal ID. */
 async function loadChoices(context: BrowserModuleContext, type: 'chapter' | 'character'): Promise<Choice[]> {
   const response = await context.invoke('story.entities.list', { type });
-  if (!response.ok || !Array.isArray(response.data)) return [];
+  if (!response.ok) throw new Error(response.error.message);
+  if (!Array.isArray(response.data)) throw new Error('一覧を読み込めませんでした。');
   return response.data.flatMap(entity => {
     const value = entity as RecordValue;
     if (typeof value.id !== 'string') return [];
@@ -90,11 +86,10 @@ function mountRewrite(root: HTMLElement, context: BrowserModuleContext, form: Pa
   const message = form.status();
   const result = form.el('div');
   const proposals = form.section('候補から選ぶ');
-  proposals.hidden = true;
   let generation = 0;
   const invalidate = () => {
     generation++;
-    proposals.hidden = true;
+    proposals.remove();
     proposals.replaceChildren(form.el('h4', '候補から選ぶ', 'heading'));
     result.replaceChildren();
     message.textContent = '';
@@ -104,15 +99,23 @@ function mountRewrite(root: HTMLElement, context: BrowserModuleContext, form: Pa
   bind(
     run,
     () => {
-      const sceneId = currentSceneId(context);
-      if (!sceneId) {
+      const editor = context.readCurrentEditor?.();
+      invalidate();
+      if (!editor?.sceneId) {
         message.textContent = OPEN_SCENE_FIRST;
         return;
       }
-      const request = ++generation;
+      const { sceneId, documentRevision } = editor;
+      const request = generation;
       const selection = selected.value;
-      proposals.hidden = true;
-      proposals.replaceChildren(form.el('h4', '候補から選ぶ', 'heading'));
+      const stillCurrent = () => {
+        if (generation !== request) return false;
+        const active = context.readCurrentEditor?.();
+        if (active?.sceneId === sceneId && active.documentRevision === documentRevision && selected.value === selection) return true;
+        invalidate();
+        message.textContent = '対象が変わりました。開いている場面で候補を表示し直してください。';
+        return false;
+      };
       void runAction(
         form,
         context,
@@ -122,7 +125,7 @@ function mountRewrite(root: HTMLElement, context: BrowserModuleContext, form: Pa
         message,
         result,
         value => {
-          proposals.hidden = false;
+          result.after(proposals);
           const suggestions = Array.isArray(value.suggestions) ? value.suggestions : [];
           if (suggestions.length === 0)
             proposals.append(form.help('候補は見つかりませんでした。対象の文を入力して、もう一度お試しください。'));
@@ -136,6 +139,7 @@ function mountRewrite(root: HTMLElement, context: BrowserModuleContext, form: Pa
             bind(
               propose,
               () => {
+                if (!stillCurrent()) return;
                 void runAction(
                   form,
                   context,
@@ -156,19 +160,19 @@ function mountRewrite(root: HTMLElement, context: BrowserModuleContext, form: Pa
             proposals.append(form.el('p', rewrite), form.actions(propose), proposeStatus, proposeResult);
           }
         },
-        () => generation === request && currentSceneId(context) === sceneId && selected.value === selection,
+        stillCurrent,
       );
     },
     cleanup,
   );
   root.append(
     form.stack(
+      form.el('h4', '一文の言い換え案を比べる', 'heading'),
       form.help('ローカルのヒューリスティックで、開いている場面の文章候補を作ります。外部の生成AIへ原稿を送信しません。'),
       form.field('対象の文（任意）', selected),
       form.actions(run),
       message,
       result,
-      proposals,
     ),
   );
 }
@@ -239,15 +243,6 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
   question.placeholder = '質問や用途';
   question.maxLength = 4000;
   const characterChoice = form.el('select');
-  fillChoices(form, characterChoice, '人物を選択', []);
-  characterChoice.disabled = true;
-  void loadChoices(context, 'character')
-    .then(choices => {
-      if (context.signal.aborted) return;
-      fillChoices(form, characterChoice, '人物を選択', choices);
-      characterChoice.disabled = choices.length === 0;
-    })
-    .catch(() => undefined);
   const scope = element('select');
   for (const [value, label] of [
     ['author', '作者'],
@@ -648,11 +643,51 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
     () => void runAction(form, context, 'assistant.context.prompt.preview', promptInput(), prompt, promptStatus, promptResult),
     cleanup,
   );
+  const scopeField = field('範囲', scope);
+  const charactersStatus = status();
+  const characterFields = form.stack(field('登場人物（登場人物の視点のみ）', characterChoice), charactersStatus);
+  const retryCharacters = form.button('人物の一覧を再読み込み');
+  const retryRow = actionRow(retryCharacters);
+  let readingCharacters = false;
+  const refreshCharacters = async () => {
+    if (readingCharacters) return;
+    readingCharacters = true;
+    const previous = characterChoice.value;
+    characterChoice.replaceChildren();
+    characterChoice.disabled = true;
+    retryRow.remove();
+    charactersStatus.textContent = '人物の一覧を読み込んでいます…';
+    updateInferenceControls();
+    try {
+      const choices = await loadChoices(context, 'character');
+      if (context.signal.aborted) return;
+      fillChoices(form, characterChoice, '人物を選択', choices);
+      if (choices.some(choice => choice.id === previous)) characterChoice.value = previous;
+      characterChoice.disabled = choices.length === 0;
+      charactersStatus.textContent = choices.length ? '' : '登場人物がまだ登録されていません。';
+      if (!choices.length) characterFields.append(retryRow);
+    } catch {
+      if (context.signal.aborted) return;
+      charactersStatus.textContent = '人物の一覧を読み込めませんでした。';
+      characterFields.append(retryRow);
+    } finally {
+      readingCharacters = false;
+      if (!context.signal.aborted) updateInferenceControls();
+    }
+  };
+  const changeScope = () => {
+    if (scope.value === 'character') {
+      scopeField.after(characterFields);
+      void refreshCharacters();
+    } else characterFields.remove();
+  };
+  scope.addEventListener('change', changeScope);
+  cleanup.push(() => scope.removeEventListener('change', changeScope));
+  bind(retryCharacters, () => void refreshCharacters(), cleanup);
   const promptSection = section(
     'プロンプトと参照範囲',
     form.help('原稿で開いている場面を対象にします。'),
-    field('範囲', scope),
-    field('登場人物（登場人物の視点のみ）', characterChoice),
+    scopeField,
     field('用途', purpose),
     field('質問', question),
     actionRow(view, prompt),

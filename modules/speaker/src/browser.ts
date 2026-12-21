@@ -1,4 +1,5 @@
-import { type BrowserModuleContext, type BrowserModuleDefinition, type PanelForm, panelForm } from '@codexia/contracts';
+import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 
 type Data = Record<string, unknown>;
 type Attribution = {

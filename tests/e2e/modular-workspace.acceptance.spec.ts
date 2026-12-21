@@ -159,6 +159,90 @@ test('[TEST-UI-003-001] desktop tab guard denial retains selection and a delayed
   expect(await page.evaluate(() => document.activeElement?.id ?? '')).not.toBe(obsoleteTabId);
 });
 
+// Purpose: a desktop drag commits once on release, through the draft guard, and returns to the actual source tab.
+test('drag detaches and returns to the original dock without committing a cancelled gesture', async ({ page, transitionURL }) => {
+  const { tabs } = await openDesktopTabsFixture(page, transitionURL);
+  // The fixture has no application shell to size its flex child.
+  await page.addStyleTag({ content: '.st-workspace { height: 650px; } [data-testid="fixture-inspector"] { min-height: 1200px; }' });
+  const source = tabs.getByRole('tab', { name: 'Inspector' });
+  const docked = page.locator('[data-workspace-panel="inspector"]');
+  const floating = page.locator('[data-floating-panel="inspector"]');
+  const note = page.getByRole('textbox', { name: 'Inspector note' });
+  await note.focus();
+  await source.click();
+  await expect(source).toBeFocused();
+  await note.fill('移動中の下書き');
+  await docked.locator('.st-workspace-panel-body').evaluate(el => {
+    el.scrollTop = 96;
+  });
+  const box = async (locator: typeof source) => {
+    const rect = await locator.boundingBox();
+    if (!rect) throw new Error('Expected a visible drag surface');
+    return rect;
+  };
+  const start = async (locator: typeof source) => {
+    const rect = await box(locator);
+    await page.mouse.move(rect.x + 12, rect.y + rect.height / 2);
+    await page.mouse.down();
+  };
+  const editor = await box(page.getByTestId('fixture-editor'));
+  const away = () => page.mouse.move(editor.x + 80, editor.y + 45, { steps: 8 });
+  const saved = () => page.evaluate(() => localStorage.getItem('scriptorium:workspace:v2:desktop-tabs-fixture:desktop'));
+  const before = await saved();
+  await armDesktopTabsGuard(page, [false, true]);
+  await start(source);
+  await away();
+  await expect(docked).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(await desktopTabsGuardCalls(page)).toBe(0);
+  for (const expected of [1, 2]) {
+    await start(source);
+    await away();
+    await expect(docked).toBeVisible();
+    await page.mouse.up();
+    await expect.poll(() => desktopTabsGuardCalls(page)).toBe(expected);
+  }
+  await expect(floating).toBeVisible();
+  await expect(note).toHaveValue('移動中の下書き');
+  expect(await saved()).toBe(before);
+  await expect(note).toBeFocused();
+  await expect.poll(() => floating.locator('.st-workspace-float-content').evaluate(el => el.scrollTop)).toBe(96);
+  const home = await box(page.locator('[data-workspace-panel="outline"]'));
+  await start(floating.locator('.st-workspace-float-mark'));
+  await page.mouse.move(home.x + home.width / 2, home.y + 90, { steps: 8 });
+  await expect(page.getByText('ここに戻す', { exact: true })).toBeVisible();
+  await expect(floating).toBeVisible();
+  await page.mouse.up();
+  await expect(floating).toHaveCount(0);
+  await expect(source).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('tab')).toHaveText(['Outline', 'Inspector']);
+  await expect(note).toHaveValue('移動中の下書き');
+  expect(await saved()).toBe(before);
+  await expect(note).toBeFocused();
+  // A newer focus destination takes priority while the original manuscript guard is pending.
+  await armDesktopTabsGuard(page, ['delayed']);
+  await start(source);
+  await away();
+  await page.mouse.up();
+  await expect.poll(() => desktopTabsGuardCalls(page)).toBe(1);
+  const newDestination = page.getByRole('button', { name: 'レイアウト', exact: true });
+  await newDestination.focus();
+  await page.evaluate(() => (window as DesktopTabsFixtureWindow).__desktopTabsFixture?.releaseGuard());
+  await expect(floating).toBeVisible();
+  await expect(newDestination).toBeFocused();
+  // Saving an undocked tab persists its actual home. Reload must not reattach to the first unrelated panel.
+  await useLayoutControl(page, '配置を保存');
+  const committed = await saved();
+  expect(committed).not.toBe(before);
+  await page.reload();
+  await expect(floating).toBeVisible();
+  await floating.getByRole('button', { name: /ドック[にへ]戻す$/u }).click();
+  await expect(source).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('tab')).toHaveText(['Outline', 'Inspector']);
+  expect(await saved()).toBe(committed);
+});
+
 test('a newer browser history selection supersedes a pending guarded popstate', async ({ page, authorizeAuthor }) => {
   type JournalGateWindow = Window & {
     __holdNextPersistenceJournalCompletion?: () => void;
@@ -564,19 +648,44 @@ async function floatOutlineFromList(page: Page) {
 }
 
 test('writing keeps the outline and editor visible while tools share the right tab group', async ({ page, authorizeAuthor }) => {
-  await page.setViewportSize({ width: 768, height: 960 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await openFixtureScene(page, authorizeAuthor);
   const toolbar = workspaceToolbar(page);
   const editor = page.locator('[data-workspace-panel="editor"]');
   const outline = page.locator('[data-workspace-panel="outline"]');
   const inspector = page.locator('[data-workspace-panel="inspector"]');
-  await expect(toolbar.locator('summary')).toHaveAccessibleName('パネル一覧');
+  const trigger = toolbar.locator('summary');
+  const list = toolbar.locator('.st-workspace-panel-menu-list');
+  await expect(trigger).toHaveAccessibleName('パネル一覧');
+  // Opening is explicit, and the search stays next to its trigger in the tab order and on screen.
+  await trigger.hover();
+  await expect(list).toBeHidden();
+  await trigger.press('Enter');
+  await expect(list).toBeInViewport({ ratio: 1 });
+  const origin = await trigger.boundingBox();
+  const popup = await list.boundingBox();
+  assert.ok(origin && popup);
+  expect(popup.x).toBeLessThan(origin.x + origin.width);
+  expect(popup.x + popup.width).toBeGreaterThan(origin.x);
+  expect(popup.y - origin.y - origin.height).toBeGreaterThanOrEqual(0);
+  expect(popup.y - origin.y - origin.height).toBeLessThan(12);
+  await page.mouse.move(0, 0);
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Tab');
+  const panelSearch = list.getByRole('searchbox', { name: 'パネルを検索' });
+  await expect(panelSearch).toBeFocused();
+  await panelSearch.fill('作品と構成');
+  await panelSearch.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.setViewportSize({ width: 768, height: 960 });
   for (const mode of ['light', 'dark']) {
     await page.getByLabel('外観', { exact: true }).selectOption(mode);
     await expect(page.locator('html')).toHaveAttribute('data-zp-theme', mode);
     await useLayoutControl(page, '執筆');
     await openPanelMenu(page);
-    const list = toolbar.locator('.st-workspace-panel-menu-list');
+    await expect(panelSearch).toHaveValue('');
     const action = list.getByRole('button', { name: '作品と構成を浮かせる', exact: true });
     await expect(action).toHaveText('浮かせる');
     await expect(action).toBeInViewport({ ratio: 1 });
@@ -633,7 +742,9 @@ test('writing keeps the outline and editor visible while tools share the right t
   await editor.getByRole('button', { name: '原稿を最大化' }).click();
   await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
   await openPanelMenu(page);
-  await toolbar.getByRole('button', { name: '作品と構成を開く', exact: true }).press('Enter');
+  const openOutline = list.getByRole('button', { name: '作品と構成を開く', exact: true });
+  await openOutline.click({ trial: true });
+  await openOutline.press('Enter');
   await expect(outline).toBeFocused();
   await outline.getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click({ trial: true });
 });
@@ -1360,12 +1471,10 @@ test('full profile exposes optional lexical search and terminology without chang
   const query = searchPanel.getByLabel('検索語');
   await query.fill('submerged brass archive');
   await query.press('Enter');
-  await expect(searchPanel.getByRole('list')).toContainText('Scene Two');
-  await searchPanel
-    .getByRole('listitem')
-    .filter({ hasText: 'Scene Two' })
-    .getByRole('button', { name: 'この文書を開く', exact: true })
-    .click();
+  const hit = searchPanel.getByRole('listitem').filter({ hasText: 'submerged brass archive' });
+  await expect(hit.locator('strong')).toHaveText('Scene Two');
+  await expect(hit).not.toContainText(fixture.scenes[1].document.id);
+  await hit.getByRole('button', { name: 'この文書を開く: Scene Two', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
 
   await openPanelMenu(page);
@@ -1635,7 +1744,13 @@ test('a failed workspace record write preserves the previous dock and floating l
     };
   }, oldSnapshot.key);
   await useLayoutControl(page, '配置を保存');
-  await expect(page.locator('.st-workspace-message')).toContainText('保存できませんでした');
+  const notice = page.locator('.st-workspace-message');
+  await expect(notice).toContainText('保存できませんでした');
+  // A bottom-clamped float must not paint over the reason the previous record was kept.
+  await page.setViewportSize({ width: 640, height: 450 });
+  const [frameBox, noticeBox] = await Promise.all([floating.boundingBox(), notice.boundingBox()]);
+  assert.ok(frameBox && noticeBox);
+  expect(frameBox.y + frameBox.height).toBeLessThanOrEqual(noticeBox.y);
   await page.evaluate(() => {
     const prototype = Storage.prototype as Storage & { __workspaceOriginalSetItem?: typeof Storage.prototype.setItem };
     if (prototype.__workspaceOriginalSetItem) prototype.setItem = prototype.__workspaceOriginalSetItem;
@@ -1670,6 +1785,25 @@ test('desktop activity stays selected on denied navigation and narrow appearance
   await expect(review).toHaveAttribute('aria-pressed', 'false');
   await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: '日本語', bubbles: true })));
   await page.setViewportSize({ width: 650, height: 900 });
+  await review.press('Tab');
+  const panelList = navigation.locator('summary');
+  await expect(panelList).toBeFocused();
+  // A click-through notice can still hide the keyboard focus outline at this width.
+  expect(
+    await panelList.evaluate(trigger => {
+      const notice = document.querySelector('.st-workspace-message')?.getBoundingClientRect();
+      if (!notice) return false;
+      const box = trigger.getBoundingClientRect();
+      const style = getComputedStyle(trigger);
+      const ring = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+      return (
+        notice.bottom <= box.top - ring ||
+        notice.top >= box.bottom + ring ||
+        notice.right <= box.left - ring ||
+        notice.left >= box.right + ring
+      );
+    }),
+  ).toBe(true);
   const theme = page.getByLabel('外観');
   await expect(theme).toBeVisible();
   await theme.selectOption('paper');

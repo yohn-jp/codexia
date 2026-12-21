@@ -2337,7 +2337,7 @@ test('Desktop publishing preserves proposal, scope, expiration, reader isolation
   expect(actionResponse.request().postDataJSON()).toMatchObject({ input: { kind: 'scene', id: rootScene.document.id } });
   await expect(panel).toContainText('発行提案中：作品直下 / 同じタイトル');
   await expect(panel).toContainText('提案作成時点では読者はまだ開けません');
-  await expect(panel).toContainText('今回の提案を承認・適用し');
+  await expect(panel).not.toContainText(actionBody.data.proposalId);
 
   const issuedUrl = new URL((await panel.locator('code').textContent()) ?? '');
   expect(issuedUrl.origin).toBe(publicReaderOrigin.origin);

@@ -71,11 +71,11 @@ function walk(root: TestElement): TestElement[] {
 }
 
 function findField(root: TestElement, label: string): TestElement {
-  const field = walk(root).find(node => node.tagName === 'label' && node.children[0]?.textContent === label);
-  assert.ok(field, `expected field ${label}`);
-  const control = field.children[1];
-  assert.ok(control, `expected control ${label}`);
-  return control;
+  const field = find(
+    root,
+    node => node.tagName === 'label' && node.children.some(child => child.tagName === 'span' && child.textContent === label),
+  );
+  return find(field, node => node.tagName === 'input' || node.tagName === 'select');
 }
 
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
@@ -98,6 +98,7 @@ function actionResult(
 async function mountSearchPanel(options: {
   invoke(actionId: string, input: unknown): Promise<unknown>;
   signal?: AbortSignal;
+  readDocumentTitle?(path: string): string | null | undefined;
   navigateDocument?(path: string): Promise<void>;
   propose?(): Promise<unknown>;
 }): Promise<{
@@ -118,6 +119,7 @@ async function mountSearchPanel(options: {
     invoke: options.invoke as never,
     propose: (options.propose ?? (async () => ({}))) as never,
     refresh: async () => undefined,
+    readDocumentTitle: options.readDocumentTitle,
     navigateDocument: options.navigateDocument,
   };
   const dispose = await browserModule.mount('search.panel', root as never, context as never);
@@ -165,7 +167,7 @@ test('changing the query while a response is pending cannot display results for 
   }
 });
 
-test('repeated submissions keep the latest empty response and its submitted snapshot', async () => {
+test('repeated submissions keep the latest empty response and report freshness without snapshot identifiers', async () => {
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
   try {
@@ -185,13 +187,20 @@ test('repeated submissions keep the latest empty response and its submitted snap
     });
 
     panel.query.value = 'query A';
+    panel.query.dispatch('keydown', { key: 'Enter', isComposing: true });
+    assert.equal(inputs.length, 0, 'conversion confirmation must not start a search');
     panel.run.click();
+    panel.query.dispatch('keydown', { key: 'Enter' });
+    assert.equal(inputs.length, 1, 'the pending conditions must not be submitted twice');
     panel.query.value = 'query B';
     panel.query.dispatch('input');
     panel.scope.value = 'manuscript/vol-1';
     panel.scope.dispatch('input');
     panel.mode.value = 'exact';
     panel.mode.dispatch('change');
+    const semantic = findField(panel.root, '意味の近さも使う');
+    semantic.checked = true;
+    semantic.dispatch('change');
     panel.run.click();
     assert.equal(inputs.length, 2, 'a new submission should run while the older response is pending');
     assert.deepEqual(
@@ -202,24 +211,28 @@ test('repeated submissions keep the latest empty response and its submitted snap
     assert.equal(inputs[1]?.input.scope, 'manuscript/vol-1');
     assert.equal(inputs[1]?.input.mode, 'exact');
     assert.equal(inputs[1]?.input.useNlp, false);
-    assert.equal(inputs[1]?.input.includeSemantic, false);
+    assert.equal(inputs[1]?.input.includeSemantic, true);
 
     second.resolve(
       actionResult({
         results: [],
-        indexedDocuments: 0,
-        semanticResults: [],
+        indexedDocuments: 15,
+        semanticResults: [{ title: '関連する場面' }],
         warnings: [],
         indexSnapshot: { projectId: 'project-one', projectVersion: 10 },
       }),
     );
     await settle();
     assert.equal(panel.results.children.length, 0);
-    assert.match(panel.status.textContent, /見つかりませんでした/u);
+    assert.match(panel.status.textContent, /0 件/u);
     assert.match(panel.status.textContent, /query B/u);
     assert.match(panel.status.textContent, /完全一致/u);
     assert.match(panel.status.textContent, /manuscript\/vol-1/u);
-    assert.doesNotMatch(panel.status.textContent, /project-one/u);
+    assert.match(panel.status.textContent, /語句 0 件/u);
+    assert.match(panel.status.textContent, /意味検索 1 件/u);
+    assert.match(panel.status.textContent, /意味検索では候補が見つかりました/u);
+    assert.match(panel.status.textContent, /最新の変更/u);
+    assert.doesNotMatch(panel.status.textContent, /project-one|snapshot/iu);
 
     first.resolve(
       actionResult({ results: [{ title: 'Stale result from A', path: 'manuscript/a.md', kind: 'document' }], indexedDocuments: 1 }),
@@ -227,7 +240,7 @@ test('repeated submissions keep the latest empty response and its submitted snap
     await settle();
     assert.equal(panel.results.children.length, 0, 'an older response must not replace the latest empty response');
     assert.match(panel.status.textContent, /query B/u);
-    assert.match(panel.status.textContent, /見つかりませんでした/u);
+    assert.match(panel.status.textContent, /0 件/u);
     assert.equal(proposals, 0, 'search must not create manuscript proposals');
     panel.dispose();
   } finally {
@@ -262,26 +275,62 @@ test('aborting a contribution disables search and prevents further action calls'
   }
 });
 
-test('current search result navigation keeps using the host document callback', async () => {
+test('a failed search can retry the same conditions and open a recovered result', async () => {
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
   try {
     const opened: string[] = [];
+    const submitted: unknown[] = [];
+    const ids = [
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    ] as const;
+    const reference = (id: string) => `documents/${id}.md`;
     const panel = await mountSearchPanel({
-      invoke: async () =>
-        actionResult({ results: [{ title: 'Scene', path: 'manuscript/scene.md', kind: 'document' }], indexedDocuments: 1 }),
+      invoke: async (_actionId, input) => {
+        submitted.push(input);
+        if (submitted.length === 1) throw new Error('Request failed (503)');
+        return actionResult({
+          results: [
+            ...ids.map(id => ({ title: id, path: reference(id), kind: 'document' })),
+            { title: '港の用語', path: reference(ids[0]), kind: 'term' },
+            { title: ids[2], path: `manuscript/${ids[2]}.md`, kind: 'document' },
+          ],
+        });
+      },
+      readDocumentTitle: path => {
+        if (path === reference(ids[2])) return null;
+        return ids.slice(0, 2).some(id => reference(id) === path) ? '同じ題名' : undefined;
+      },
       navigateDocument: async path => {
         opened.push(path);
       },
     });
+    assert.match(panel.status.textContent, /検索語を入力/u);
     panel.query.value = 'scene';
     panel.run.click();
+    assert.match(panel.status.textContent, /検索しています/u);
     await settle();
-    const open = walk(panel.root).find(node => node.tagName === 'button' && node.textContent === '「Scene」を開く');
-    assert.ok(open);
-    open.click();
+    assert.match(panel.status.textContent, /検索できませんでした/u);
+    assert.equal(panel.run.textContent, '再試行');
+    panel.run.click();
     await settle();
-    assert.deepEqual(opened, ['manuscript/scene.md']);
+    assert.deepEqual(submitted, [submitted[0], submitted[0]]);
+    assert.equal(panel.run.textContent, '検索');
+    const rows = panel.results.children.map(row => walk(row));
+    assert.deepEqual(
+      rows.map(row => row.find(node => node.tagName === 'strong')?.textContent),
+      ['同じ題名', '同じ題名', '題名を確認できない文書', '港の用語', ids[2]],
+    );
+    for (const row of rows.slice(0, 4)) assert.doesNotMatch(row.map(node => node.textContent).join(' '), /documents\/|00000000-/u);
+    const sameTitle = rows[1]?.find(node => node.tagName === 'button');
+    const term = rows[3]?.find(node => node.tagName === 'button');
+    assert.ok(sameTitle && term);
+    sameTitle.click();
+    term.click();
+    await settle();
+    assert.deepEqual(opened, [reference(ids[1]), reference(ids[0])]);
     panel.dispose();
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

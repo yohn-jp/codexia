@@ -1,4 +1,5 @@
-import { type BrowserModuleContext, type BrowserModuleDefinition, type PanelForm, panelForm } from '@codexia/contracts';
+import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 
 type Data = Record<string, unknown>;
 const CONTRADICTION_KINDS: Record<string, string> = {
@@ -288,7 +289,7 @@ function mountIndex(root: HTMLElement, context: BrowserModuleContext, form: Pane
   rerank.type = 'checkbox';
   const save = form.button('設定案を作成');
   const privacy = form.help(
-    '文の埋め込みと並べ替えは、この端末のCPUだけで実行し、作品の内容を外部へ送りません。モデルのファイルは、まだ無い場合に一度だけダウンロードされます。モデルと検索用の索引は、この端末のキャッシュに保存されます。',
+    '文の埋め込みと検索結果の並べ替えはStationのCPUで処理し、作品の内容を外部サービスへ送りません。モデルファイルがない場合だけダウンロードします。モデルと検索用の索引はStationのキャッシュに保存します。',
   );
   let runningTask: string | null = null;
   const onRefresh = async () => {
@@ -297,7 +298,7 @@ function mountIndex(root: HTMLElement, context: BrowserModuleContext, form: Pane
         invoke(context, 'semantic.index.status', {}),
         invoke(context, 'semantic.settings.read', {}),
       ]);
-      status.textContent = `${index.indexAvailable ? `${String(index.passageCount)} 文を索引済み` : '現在の原稿の意味インデックスはまだありません'} · 並べ替え用モデル ${index.modelLoaded ? '読み込み済み' : '未読み込み'}`;
+      status.textContent = `${index.indexAvailable ? `${String(index.passageCount)} 文を索引済み` : '現在の原稿の意味インデックスはまだありません'} · 並べ替え用モデル ${index.rerankerLoaded ? '読み込み済み' : '未読み込み'}`;
       rerank.checked = Boolean((settings.settings as { rerankerEnabled?: boolean }).rerankerEnabled);
     } catch (error) {
       status.textContent = `${message(error)} 状態を更新して再試行してください。`;

@@ -1,4 +1,5 @@
-import { type BrowserModuleContext, type BrowserModuleDefinition, type PanelForm, panelForm } from '@codexia/contracts';
+import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 
 type ActionData = Record<string, unknown>;
 type Cleanup = Array<() => void>;
@@ -35,15 +36,13 @@ function mountAnalyzer(root: HTMLElement, context: BrowserModuleContext, form: P
       for (const token of tokens) {
         const item = form.el('li', undefined, 'item');
         item.append(form.el('strong', token.surface));
-        item.append(
-          form.el('span', `${token.reading ? `読み ${token.reading} · ` : ''}${token.pos} · ${token.start + 1}〜${token.end}文字目`),
-        );
+        item.append(form.el('span', `${token.reading ? `読み ${token.reading} · ` : ''}${token.pos} · 位置 ${token.start}–${token.end}`));
         result.append(item);
       }
       status.textContent =
         tokens.length === 0
           ? '解析できる語がありませんでした。本文を入力して再度お試しください。'
-          : `${tokens.length} 語、${analysis.sentences?.length ?? 0} 文を解析しました。`;
+          : `${tokens.length} 語、${analysis.sentences?.length ?? 0} 文を解析しました。位置はUTF-16単位で、先頭を0とし、終了位置は含みません。`;
     } catch (error) {
       status.textContent = `解析できませんでした。${message(error)}`;
     } finally {
