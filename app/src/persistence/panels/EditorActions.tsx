@@ -1,6 +1,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, useId, useState } from 'react';
 import type { ManuscriptInputHandle } from '../../editor/ManuscriptInput';
 import {
+  FONT_SIZE_RANGE,
   parseFontSizeInput,
   storeTypographySettings,
   TYPOGRAPHY_PRESETS,
@@ -128,8 +129,8 @@ export function EditorActions({
             <TextInput
               aria-label="原稿の文字サイズ"
               type="number"
-              min="14"
-              max="24"
+              min={FONT_SIZE_RANGE.min}
+              max={FONT_SIZE_RANGE.max}
               value={fontSizeDraft ?? String(typography.fontSize)}
               onChange={event => {
                 const raw = event.target.value;
