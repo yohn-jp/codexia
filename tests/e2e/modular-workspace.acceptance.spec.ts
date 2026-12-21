@@ -557,10 +557,10 @@ async function panelAction(page: Page, name: string) {
 async function floatOutlineFromList(page: Page) {
   await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
   await openPanelMenu(page);
-  const action = workspaceToolbar(page).getByRole('button', { name: '作品と構成を別ウィンドウにする', exact: true });
-  await expect(action).toHaveText('別ウィンドウ');
-  await action.click();
-  await closePanelMenu(page);
+  const action = workspaceToolbar(page).getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+  await expect(action).toHaveText('浮かせる');
+  await action.press('Enter');
+  await expect(page.locator('[data-floating-panel="outline"]').getByRole('button', { name: '作品と構成をドックに戻す' })).toBeFocused();
 }
 
 test('writing keeps the outline and editor visible while tools share the right tab group', async ({ page, authorizeAuthor }) => {
@@ -577,8 +577,8 @@ test('writing keeps the outline and editor visible while tools share the right t
     await useLayoutControl(page, '執筆');
     await openPanelMenu(page);
     const list = toolbar.locator('.st-workspace-panel-menu-list');
-    const action = list.getByRole('button', { name: '作品と構成を別ウィンドウにする', exact: true });
-    await expect(action).toHaveText('別ウィンドウ');
+    const action = list.getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+    await expect(action).toHaveText('浮かせる');
     await expect(action).toBeInViewport({ ratio: 1 });
     for (const surface of [page.locator('html'), page.locator('.st-studio-topbar'), list, action]) {
       expect(await surface.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -636,6 +636,29 @@ test('writing keeps the outline and editor visible while tools share the right t
   await toolbar.getByRole('button', { name: '作品と構成を開く', exact: true }).press('Enter');
   await expect(outline).toBeFocused();
   await outline.getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click({ trial: true });
+
+  // 表示中の見出しから、配置編集に入らずキーボードで往復しても原稿とフォーカスを失わない。
+  await useLayoutControl(page, '執筆');
+  const layout = workspace.getByRole('button', { name: 'レイアウト', exact: true });
+  if ((await layout.getAttribute('aria-expanded')) === 'true') await layout.click();
+  const heading = outline.locator('header');
+  const detach = heading.getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+  await heading.hover();
+  await expect(detach).toBeInViewport({ ratio: 1 });
+  await expect(workspace.locator('[data-floating-panel]')).toHaveCount(0);
+  await outline.focus();
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Tab');
+  await expect(heading.getByRole('button', { name: '作品と構成を最大化' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(detach).toBeFocused();
+  await page.keyboard.press('Enter');
+  const dock = workspace.locator('[data-floating-panel="outline"]').getByRole('button', { name: '作品と構成をドックに戻す' });
+  await expect(dock).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(outline).toBeVisible();
+  await expect.poll(() => outline.evaluate(frame => frame.contains(document.activeElement))).toBe(true);
+  await expect(manuscriptEditor(page)).toContainText('冬の参照前と後');
 });
 
 test('editor-only writing splits on first tool but legacy custom layouts retain their original target', async ({
@@ -1523,7 +1546,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
     })
     .toBeGreaterThan(docked.width * docked.height);
   await expect(manuscript).toHaveText(draft);
-  await editorPanel.getByRole('button', { name: '原稿を元に戻す' }).click();
+  await editorPanel.getByRole('button', { name: '原稿を元のサイズに戻す' }).click();
   await expect(workspace).not.toHaveAttribute('data-maximized-panel', 'editor');
   await expect
     .poll(async () => {
@@ -1569,9 +1592,9 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(floating).toBeVisible();
-  const dockButton = floating.getByRole('button', { name: 'パネルをドックへ戻す' });
+  const dockButton = floating.getByRole('button', { name: '作品と構成をドックに戻す' });
   await dockButton.click({ trial: true });
-  await floating.getByRole('button', { name: 'パネルを最大化' }).click({ trial: true });
+  await floating.getByRole('button', { name: '作品と構成を最大化' }).click({ trial: true });
   expect((await workspaceStorage(page)).raw).toBe(stored.raw);
   await useLayoutControl(page, '配置を保存');
   expect(parseStoredWorkspace((await workspaceStorage(page)).raw).floating).toEqual(savedRecord.floating);

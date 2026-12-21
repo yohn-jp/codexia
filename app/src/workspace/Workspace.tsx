@@ -20,6 +20,7 @@ import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Field';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
+import { FrameActions } from './FrameActions';
 import type { FloatingPanelLayout } from './floating';
 import {
   activateWorkspacePanel,
@@ -248,39 +249,15 @@ function PanelFrame({
             ))}
           </div>
         ) : null}
-        <div className={`${styles.frameActions[layoutEditing ? 'editing' : 'idle']} st-workspace-frame-actions`}>
-          <button
-            type="button"
-            className={`${styles.frameButton} st-workspace-float-button`}
-            title={`${title}を別ウィンドウにする`}
-            aria-label={`${title}を別ウィンドウにする`}
-            disabled={!canHide}
-            onClick={() => onFloat(panelId)}
-          >
-            ◱
-          </button>
-          <button
-            type="button"
-            className={`${styles.frameButton} st-workspace-maximize`}
-            title={maximized ? `${title}を元に戻す` : `${title}を最大化`}
-            aria-label={maximized ? `${title}を元に戻す` : `${title}を最大化`}
-            onClick={() => onMaximize(panelId)}
-          >
-            {maximized ? '↙' : '⛶'}
-          </button>
-          {layoutEditing ? (
-            <button
-              className={`${styles.hideButton} st-workspace-hide`}
-              type="button"
-              aria-label={`${title}を隠す`}
-              title={`${title}を隠す`}
-              disabled={!canHide}
-              onClick={() => onHide(panelId)}
-            >
-              ×
-            </button>
-          ) : null}
-        </div>
+        <FrameActions
+          title={title}
+          editing={layoutEditing}
+          maximized={maximized}
+          canMove={canHide}
+          onPlace={() => onFloat(panelId)}
+          onMaximize={() => onMaximize(panelId)}
+          onHide={layoutEditing ? () => onHide(panelId) : undefined}
+        />
       </header>
       <div className={`${styles.panelBody[bodyVariant(panelId)]} st-workspace-panel-body`}>
         <PanelContent panel={panel} />
@@ -623,17 +600,13 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
           ⠿
         </span>
         <span className={`${styles.floatTitle} st-workspace-float-title`}>{panel?.title ?? record.panelId}</span>
-        <button
-          type="button"
-          className={styles.floatHandleButton}
-          aria-label={maximized ? '元のサイズに戻す' : 'パネルを最大化'}
-          onClick={() => onMaximize(record.panelId)}
-        >
-          {maximized ? '↙' : '⛶'}
-        </button>
-        <button type="button" className={styles.floatHandleButton} aria-label="パネルをドックへ戻す" onClick={() => onDock(record.panelId)}>
-          ↙ 戻す
-        </button>
+        <FrameActions
+          title={panel?.title ?? record.panelId}
+          floating
+          maximized={maximized}
+          onPlace={() => onDock(record.panelId)}
+          onMaximize={() => onMaximize(record.panelId)}
+        />
       </div>
       <div className={`${styles.floatContent} st-workspace-float-content`}>
         <PanelContent panel={panel} />
@@ -666,6 +639,14 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   }>();
   const changingRef = useRef(false);
   const workspaceRef = useRef<HTMLElement | null>(null);
+  const pendingFrameButton = useRef<{
+    id: string;
+    source: HTMLButtonElement;
+    wasFloating: boolean;
+    fromList: boolean;
+    scope: string;
+    mode: UiMode;
+  } | null>(null);
   const panelMenuRef = useRef<HTMLDetailsElement | null>(null);
   const workspaceIdentityRef = useRef({ scope, mode });
   useLayoutEffect(() => {
@@ -845,6 +826,43 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     }
   }, [panelFocus]);
 
+  // Only an explicit placement button hands focus to its inverse. Hover and drag do not.
+  const placeFromButton = (id: string, move: (id: string) => void): void => {
+    const source = workspaceRef.current?.ownerDocument.activeElement;
+    pendingFrameButton.current =
+      source instanceof HTMLButtonElement
+        ? {
+            id,
+            source,
+            wasFloating: !!source.closest('[data-floating-panel]'),
+            fromList: !!panelMenuRef.current?.contains(source),
+            scope,
+            mode,
+          }
+        : null;
+    move(id);
+  };
+  useLayoutEffect(() => {
+    const intent = pendingFrameButton.current;
+    if (!intent) return;
+    const { source } = intent;
+    const active = source.ownerDocument.activeElement;
+    if (intent.scope !== scope || intent.mode !== mode || (active !== source && active !== source.ownerDocument.body)) {
+      pendingFrameButton.current = null;
+      return;
+    }
+    if (source.isConnected || floating.some(item => item.panelId === intent.id) === intent.wasFloating) return;
+    const frame = displayedFrame(workspaceRef.current, intent.id);
+    if (!frame) return;
+    pendingFrameButton.current = null;
+    if (intent.fromList && panelMenuRef.current) {
+      panelMenuRef.current.open = false;
+      setPanelQuery('');
+    }
+    const inverse = frame.querySelector<HTMLButtonElement>('.st-workspace-float-button');
+    (inverse && !inverse.disabled && inverse.getClientRects().length ? inverse : frame).focus({ preventScroll: true });
+  }, [floating, scope, mode]);
+
   const changePreset = (preset: Exclude<WorkspacePreset, 'custom'>): void => {
     void changeLayout(
       () => createWorkspacePreset(preset, panelIds),
@@ -901,7 +919,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     if (!visibleIds.includes(panelId) || visibleIds.length < 2) return;
     void changeLayout(
       current => hideWorkspacePanel(current, panelId),
-      'パネルを別ウィンドウにしました。次回も使うには配置を保存してください。',
+      'パネルを同じワークスペース内で浮かせました。次回も使うには配置を保存してください。',
     ).then(allowed => {
       if (!allowed) return;
       setFloating(current =>
@@ -918,7 +936,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const dockFloatingPanel = (panelId: string): void => {
     void changeLayout(
       current => showWorkspacePanel(current, panelId),
-      'パネルを配置に戻しました。次回も使うには配置を保存してください。',
+      'パネルをドックに戻しました。次回も使うには配置を保存してください。',
     ).then(allowed => {
       if (allowed) setFloating(current => current.filter(item => item.panelId !== panelId));
     });
@@ -1036,18 +1054,18 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
               <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} key={panel.id}>
                 <div className={styles.panelMenuIdentity}>
                   <span className={styles.panelMenuItemTitle}>{panel.title}</span>
-                  <span className={styles.panelMenuState}>{isFloating ? '別ウィンドウで表示中' : visible ? '配置中' : '非表示'}</span>
+                  <span className={styles.panelMenuState}>{isFloating ? '浮動表示中' : visible ? '配置中' : '非表示'}</span>
                 </div>
                 <div className={styles.panelMenuActions}>
                   <Button
                     tone="outline"
                     size="inline"
                     type="button"
-                    aria-label={isFloating ? `${panel.title}を配置に戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
+                    aria-label={isFloating ? `${panel.title}をドックに戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
                     disabled={changing}
                     onClick={() => revealPanel({ id: panel.id }, 'menu')}
                   >
-                    {isFloating ? '戻す' : visible ? '開く' : '表示'}
+                    {isFloating ? 'ドックに戻す' : visible ? '開く' : '表示'}
                   </Button>
                   {visible && (
                     <Button
@@ -1066,11 +1084,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                       tone="quietMuted"
                       size="inline"
                       type="button"
-                      aria-label={`${panel.title}を別ウィンドウにする`}
+                      aria-label={`${panel.title}を浮かせる`}
                       disabled={changing}
-                      onClick={() => floatPanel(panel.id)}
+                      onClick={() => placeFromButton(panel.id, floatPanel)}
                     >
-                      別ウィンドウ
+                      浮かせる
                     </Button>
                   ) : null}
                 </div>
@@ -1221,7 +1239,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           onHide={hidePanel}
           onDrop={handleDrop}
           onResize={resize}
-          onFloat={floatPanel}
+          onFloat={id => placeFromButton(id, floatPanel)}
           onMaximize={toggleMaximize}
           maximizedPanelId={maximizedPanelId}
           presetRevision={presetRevision}
@@ -1233,7 +1251,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           record={item}
           panel={catalog.get(item.panelId)}
           onMove={moveFloatingPanel}
-          onDock={dockFloatingPanel}
+          onDock={id => placeFromButton(id, dockFloatingPanel)}
           maximized={maximizedPanelId === item.panelId}
           onMaximize={toggleMaximize}
         />
