@@ -71,7 +71,8 @@ function Install-Unsloth {
   if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $s.sha256.ToUpper()) { Remove-Item -LiteralPath $file -Force; throw 'install.ps1 の SHA-256 が profile.json と一致しません。' }
   # 環境変数は子プロセスだけに渡す。導入後に自動起動(GUI/サーバー)させない。
   $env:UNSLOTH_STUDIO_HOME = $unslothHome; $env:UNSLOTH_SKIP_AUTOSTART = '1'
-  try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file }
+  # 出力は画面へ流す。パイプラインに残すと Resolve-Tool の戻り値(ツールのパス)に混ざる。
+  try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file | Out-Host }
   finally { Remove-Item Env:UNSLOTH_STUDIO_HOME, Env:UNSLOTH_SKIP_AUTOSTART -ErrorAction SilentlyContinue }
   if ($LASTEXITCODE -ne 0) { throw "Unsloth の導入が失敗しました (exit $LASTEXITCODE)" }
 }
