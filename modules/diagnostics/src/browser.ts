@@ -281,7 +281,7 @@ export const browserModule: BrowserModuleDefinition = {
     const cleanup: Array<() => void> = [];
     const config = {
       'diagnostics.analysis': { title: '日本語本文の統合診断', mount: mountAnalysis },
-      'diagnostics.scene': { title: 'シーン統合診断', mount: mountSceneDiagnostics },
+      'diagnostics.scene': { title: '保存済みの本文や下書きを診断する', mount: mountSceneDiagnostics },
       'diagnostics.lint': { title: '宣言型の組版ルール', mount: mountLint },
       'diagnostics.voice': { title: '声・文体の統計プロファイル', mount: mountVoice },
       'diagnostics.consistency': {
