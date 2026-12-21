@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
-import { fieldStyle } from '../../ui/field.css';
+import { fieldHeading, fieldStyle } from '../../ui/field.css';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import type { Library } from '../useProjectLibrary';
 import type { WorkCreation } from '../useWorkCreation';
@@ -33,18 +33,22 @@ export function LibraryPanel({
   selectProject: (projectId: string) => Promise<void>;
   children?: ReactNode;
 }) {
+  const management = useRef<HTMLElement>(null);
   const { projects } = library;
   const { createProject, projectTitle, setProjectTitle } = creation;
   const { exportOpenWork, exportCurrentWork, importPortableWork } = transfer;
   return (
     <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
-      <section className={libraryStyle.panel}>
-        {(projects.length > 0 || projectId) && (
-          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project`}>
-            作品
-          </label>
-        )}
-        {(projects.length > 0 || projectId) && (
+      {(projects.length > 0 || projectId) && (
+        <section className={libraryStyle.panel}>
+          <div className={fieldHeading}>
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project`}>
+              作品
+            </label>
+            <Button type="button" tone="ghost" size="inline" onClick={() => management.current?.focus()}>
+              作品の管理へ
+            </Button>
+          </div>
           <Select
             className={libraryStyle.select}
             id={`${idPrefix}-pg-project`}
@@ -63,8 +67,12 @@ export function LibraryPanel({
               </option>
             ))}
           </Select>
-        )}
-        {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
+          {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
+        </section>
+      )}
+      {children}
+      <section className={libraryStyle.panel} aria-label="作品の管理" tabIndex={-1} ref={management}>
+        <h3 className={libraryStyle.heading}>作品の管理</h3>
         {(!library.pageReady || library.nextCursor) && (
           <Button
             type="button"
@@ -153,7 +161,6 @@ export function LibraryPanel({
           {Boolean(transfer.status) && <p role="status">{transfer.status}</p>}
         </details>
       </section>
-      {children}
     </aside>
   );
 }

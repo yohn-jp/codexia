@@ -90,6 +90,14 @@ export const presets = style({
   '@container': { 'st-main (max-width: 760px)': { flex: '1 1 auto' } },
 });
 
+export const destinations = style([
+  presets,
+  {
+    marginInlineEnd: 'auto',
+    flexWrap: 'wrap',
+  },
+]);
+
 export const presetLabel = style({
   marginInlineEnd: '4px',
   color: themeVars.muted,
@@ -204,7 +212,6 @@ export const panelMenuActions = style({
 export const layoutActions = style({
   display: 'flex',
   alignItems: 'center',
-  marginInlineStart: 'auto',
   gap: '0.35rem',
 });
 

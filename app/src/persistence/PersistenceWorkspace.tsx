@@ -1015,6 +1015,14 @@ export function PersistenceWorkspace({
       )}
     </EditorColumn>
   );
+  const manuscriptDestination: WorkspacePanel['destination'] =
+    active && !loadingDocument
+      ? {
+          label: '本文へ',
+          // CodeMirror's focus restores the model selection; focusing its contenteditable directly can reset the DOM caret.
+          focusTarget: panel => (reading ? panel.querySelector<HTMLElement>('.scene-reading') : editorRef.current) ?? undefined,
+        }
+      : undefined;
   const knowledgePanel = (
     <KnowledgePanel>
       <KnowledgeSection
@@ -1031,6 +1039,7 @@ export function PersistenceWorkspace({
         hasConflict={hasConflict}
         selectedEvidenceId={selectedEvidenceId}
         documentEvidence={documentEvidence}
+        onReturnToManuscript={manuscriptDestination ? () => workspaceCommands.current?.focusDestination('editor') : undefined}
         openNodeEvidence={openNodeEvidence}
       />
       <EvidenceSection
@@ -1047,15 +1056,38 @@ export function PersistenceWorkspace({
     </KnowledgePanel>
   );
   const panels: WorkspacePanel[] = [
-    { id: 'outline', title: '作品と構成', render: () => libraryPanel },
+    {
+      id: 'outline',
+      title: '作品と構成',
+      destination: {
+        label: '構成へ',
+        focusTarget: panel =>
+          panel.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ??
+          panel.querySelector<HTMLElement>('[data-ux-control="OUT-01.A"]') ??
+          panel.querySelector<HTMLElement>('select, .pg-library-create > summary') ??
+          undefined,
+      },
+      render: () => libraryPanel,
+    },
     {
       id: 'editor',
       title: '原稿',
+      destination: manuscriptDestination,
       preserveContainer: editorPortalContainer ?? undefined,
       preserveParkingRef: editorPortalParkingRef,
       render: () => editor,
     },
-    { id: 'inspector', title: '知識と根拠', render: () => knowledgePanel },
+    {
+      id: 'inspector',
+      title: '知識と根拠',
+      destination: project
+        ? {
+            label: '知識を参照',
+            focusTarget: panel => panel.querySelector<HTMLInputElement>('[data-ux-control="KNO-01.A"]') ?? undefined,
+          }
+        : undefined,
+      render: () => knowledgePanel,
+    },
   ];
   const readCurrentEditor = (): BrowserEditorDocument | null => {
     const current = coordinator.readSession();
