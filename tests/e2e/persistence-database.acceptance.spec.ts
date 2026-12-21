@@ -24,6 +24,12 @@ import {
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
 
+/** A value the scenario has already established; an absent one fails the test at the use site. */
+function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('The scenario expected a value that is absent.');
+  return value;
+}
+
 test.describe.configure({ timeout: 26_000 });
 
 // Build the extra entry once for this spec, not once per test or worker transition.
@@ -84,7 +90,7 @@ preparedAuthorTest('preserves unsent Knowledge forms per node while switching A 
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge draft isolation ${crypto.randomUUID()}`);
   const nodeA = crypto.randomUUID() as KnowledgeNodeId;
   const nodeB = crypto.randomUUID() as KnowledgeNodeId;
-  const persistence = createPostgresPersistence(databaseUrl!);
+  const persistence = createPostgresPersistence(present(databaseUrl));
   try {
     await persistence.transaction(async transaction => {
       await transaction.saveKnowledgeNode({
@@ -507,16 +513,16 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
 }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge browse ${crypto.randomUUID()}`);
-  const persistence = createPostgresPersistence(databaseUrl!);
+  const persistence = createPostgresPersistence(present(databaseUrl));
   const ids = Array.from({ length: 501 }, () => crypto.randomUUID() as KnowledgeNodeId);
-  const duplicateIds = [ids[10]!, ids[11]!].sort();
+  const duplicateIds = [present(ids[10]), present(ids[11])].sort();
   const longJapaneseName = '長い日本語のKnowledge名'.repeat(30);
   try {
     await persistence.transaction(async transaction => {
       for (let index = 0; index < ids.length; index += 1) {
         await transaction.saveKnowledgeNode({
           projectId: fixture.project.id as ProjectId,
-          id: ids[index]!,
+          id: present(ids[index]),
           type: index === 0 ? 'my_custom_type' : index % 2 ? 'person' : 'place',
           name: index === 10 || index === 11 ? '同じ名前' : index === 500 ? longJapaneseName : `Browse ${String(index).padStart(4, '0')}`,
           attributes: {},
@@ -527,7 +533,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
       await transaction.saveKnowledgeAlias({
         projectId: fixture.project.id as ProjectId,
         id: crypto.randomUUID() as KnowledgeAliasId,
-        nodeId: ids[500]!,
+        nodeId: present(ids[500]),
         surface: 'Literal%_!Alias',
         normalized: 'literal%_!alias',
         scope: null,
@@ -644,7 +650,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   const relationDisclosure = detail.locator('details').filter({ hasText: '関係を追加' });
   await relationDisclosure.locator('summary').click();
   const targetSelect = relationDisclosure.locator('select');
-  const targetNodeId = ids[1]!;
+  const targetNodeId = present(ids[1]);
   await targetSelect.selectOption(targetNodeId);
   await search.fill('Browse 0000');
   await expect(targetSelect).toHaveValue(targetNodeId);
@@ -652,10 +658,10 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await search.fill('');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   const textAnchorTarget = page.getByLabel('Text AnchorのKnowledge先', { exact: true });
-  await textAnchorTarget.selectOption(ids[2]!);
+  await textAnchorTarget.selectOption(present(ids[2]));
   await search.fill('Browse 0000');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(1);
-  await expect(textAnchorTarget).toHaveValue(ids[2]!);
+  await expect(textAnchorTarget).toHaveValue(present(ids[2]));
   await expect(textAnchorTarget.locator(`option[value="${ids[2]}"]`)).toContainText('選択中');
 
   const retryQuery = 'Browse 0001';
@@ -857,7 +863,7 @@ preparedAuthorTest(
       expect(listedProjects.some(item => item.id === importedId)).toBe(true);
       await page.getByLabel('作品', { exact: true }).selectOption(importedId);
       const importedDocuments = await readProjectDocuments(fixture.author.fetch, importedId);
-      await openManuscriptScene(page, importedDocuments.find(item => item.title === fixture.scene.title)!);
+      await openManuscriptScene(page, present(importedDocuments.find(item => item.title === fixture.scene.title)));
     } finally {
       heldImport.release();
       await heldImport.remove();
@@ -1207,7 +1213,7 @@ preparedAuthorTest(
   async ({ page, authorizeAuthor }) => {
     expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
     const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge create retry ${crypto.randomUUID()}`);
-    const persistence = createPostgresPersistence(databaseUrl!);
+    const persistence = createPostgresPersistence(present(databaseUrl));
     const projectId = fixture.project.id as ProjectId;
     const readNodes = () => persistence.read(reader => reader.listKnowledgeNodes(projectId, 100));
     const existingIds = new Set((await readNodes()).map(node => node.id));
@@ -1225,7 +1231,7 @@ preparedAuthorTest(
     const nodeRoute = new RegExp(`/api/v1/persistence/projects/${fixture.project.id}/nodes/[^/?]+$`);
     const interceptNodeSave = async (route: import('@playwright/test').Route) => {
       const request = route.request();
-      const nodeId = new URL(request.url()).pathname.split('/').at(-1)!;
+      const nodeId = present(new URL(request.url()).pathname.split('/').at(-1));
       if (request.method() === 'GET' && nodeId === lostId) lostReconciliationIds.push(nodeId);
       if (request.method() === 'GET' && blockReconciliationFor === nodeId) {
         blockReconciliationFor = null;
@@ -1643,7 +1649,7 @@ async function setPersistenceDraftWritesFailing(page: Page, fail: boolean): Prom
         const current = window as Window & { __acceptanceDraftPut?: typeof IDBObjectStore.prototype.put; __acceptanceDraftFail?: boolean };
         if (this.name === 'persistenceDrafts' && current.__acceptanceDraftFail)
           throw new DOMException('Acceptance quota failure', 'QuotaExceededError');
-        const put = current.__acceptanceDraftPut!;
+        const put = present(current.__acceptanceDraftPut);
         return key === undefined ? put.call(this, value) : put.call(this, value, key);
       };
     }
@@ -1892,7 +1898,7 @@ for (const forceAppendFallback of [false, true]) {
         heldSave.release();
         await switchingAway;
         expect(
-          await retainedContent!.evaluate(element => {
+          await present(retainedContent).evaluate(element => {
             const container = element.closest<HTMLElement>('.pg-preserved-editor-container');
             return {
               connected: element.isConnected,
@@ -1909,10 +1915,10 @@ for (const forceAppendFallback of [false, true]) {
         expect(firstSaved.revisionId).not.toBe(initialRevision.revisionId);
 
         await changePanel(true);
-        await expect.poll(() => retainedContent!.evaluate(element => element.isConnected)).toBe(true);
+        await expect.poll(() => present(retainedContent).evaluate(element => element.isConnected)).toBe(true);
         expect(await page.locator('.cm-content').evaluate((element, previous) => element === previous, retainedContent)).toBe(true);
         expect(
-          await retainedContent!.evaluate(element => {
+          await present(retainedContent).evaluate(element => {
             const container = element.closest<HTMLElement>('.pg-preserved-editor-container');
             return { hidden: container?.hidden, inert: container?.inert, ariaHidden: container?.getAttribute('aria-hidden') };
           }),
@@ -2041,7 +2047,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
     expect(body).not.toHaveProperty('idempotencyKey');
     const idempotencyKey = await route.request().headerValue('idempotency-key');
     expect(idempotencyKey).toBeTruthy();
-    documentBodies.push({ ...body, idempotencyKey: idempotencyKey! });
+    documentBodies.push({ ...body, idempotencyKey: present(idempotencyKey) });
     if (!documentTimeoutInjected) {
       documentTimeoutInjected = true;
       const response = await route.fetch();
@@ -2111,7 +2117,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   await expect.poll(() => projectBodies.length).toBe(3);
   const projectId = projectBodies[2]?.id;
   expect(projectId).toBeTruthy();
-  await expect(outline.getByLabel('作品', { exact: true })).toHaveValue(projectId!);
+  await expect(outline.getByLabel('作品', { exact: true })).toHaveValue(present(projectId));
   const projectsAfterSameTitle = await author.fetch('/api/v1/persistence/projects?limit=100');
   expect(projectsAfterSameTitle.ok()).toBe(true);
   const afterSameTitle = (await projectsAfterSameTitle.json()) as { projects: Array<{ id: string; title: string }> };
@@ -2156,7 +2162,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   // A response proving that the requested ID belongs to another document
   // must release the old creation intent; ambiguous 504 + 404 above must not.
   const collisionTitle = `Collision scene ${crypto.randomUUID()}`;
-  const existingReadResponse = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents/${allDocuments[0]!.id}`);
+  const existingReadResponse = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents/${present(allDocuments[0]).id}`);
   expect(existingReadResponse.ok()).toBe(true);
   const existingRead = (await existingReadResponse.json()) as {
     document: { id: string; title: string; [key: string]: unknown };
@@ -2170,7 +2176,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
       expect(body).not.toHaveProperty('idempotencyKey');
       const idempotencyKey = await route.request().headerValue('idempotency-key');
       expect(idempotencyKey).toBeTruthy();
-      collidingAttempt = { ...body, idempotencyKey: idempotencyKey! };
+      collidingAttempt = { ...body, idempotencyKey: present(idempotencyKey) };
       await route.fulfill({ status: 409, json: { error: 'synthetic document ID collision' } });
       return;
     }
@@ -2476,7 +2482,7 @@ test('Knowledge relation pagination keeps the forty-first fetched relation actio
   const data = await author.fetch(`${path}/${source}`);
   const { relations } = (await data.json()) as { relations: Array<{ id: string; type: string; status: string }> };
   expect(relations).toHaveLength(41);
-  const last = relations[40]!;
+  const last = present(relations[40]);
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   // Wait for the persisted document and recovery journal to finish activation
@@ -2646,7 +2652,7 @@ preparedAuthorTest(
     });
     expect(response.status()).toBe(201);
     const { project } = (await response.json()) as { project: { id: string } };
-    const last = documents[500]!;
+    const last = present(documents[500]);
     await authorizeAuthor('desktop', page, { path: `/desktop/projects/${project.id}/scenes/${last.id}` });
     await expect(manuscriptEditor(page)).toHaveText(last.markdown);
     const outline = page.locator('[data-workspace-panel="outline"]');
@@ -3019,14 +3025,14 @@ preparedAuthorTest(
 // after its key has changed is not shown.
 async function seedOwnershipNodes(projectId: string, names: string[]): Promise<KnowledgeNodeId[]> {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
-  const persistence = createPostgresPersistence(databaseUrl!);
+  const persistence = createPostgresPersistence(present(databaseUrl));
   const ids = names.map(() => crypto.randomUUID() as KnowledgeNodeId);
   try {
     await persistence.transaction(async transaction => {
       for (const [index, name] of names.entries()) {
         await transaction.saveKnowledgeNode({
           projectId: projectId as ProjectId,
-          id: ids[index]!,
+          id: present(ids[index]),
           type: 'person',
           name,
           attributes: {},
