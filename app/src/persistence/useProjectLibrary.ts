@@ -199,5 +199,16 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
   );
 
   const workError = failedWork?.projectId === projectId ? failedWork.message : '';
-  return { projects, pageReady, pageLoading, nextCursor, error: [error, workError].filter(Boolean).join(' '), workError, loadMore, upsert, reload, revalidate };
+  return {
+    projects,
+    pageReady,
+    pageLoading,
+    nextCursor,
+    error: [error, workError].filter(Boolean).join(' '),
+    workError,
+    loadMore,
+    upsert,
+    reload,
+    revalidate,
+  };
 }
