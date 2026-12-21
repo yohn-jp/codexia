@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@codexia/contracts": "workspace:*",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "zod": "catalog:production"
   },
   "codexiaModule": {
@@ -47,6 +47,6 @@
     "codexia-mcp": "./dist/stdio.js"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.5.0"
+    "@modelcontextprotocol/client": "2.6.0"
   }
 }
