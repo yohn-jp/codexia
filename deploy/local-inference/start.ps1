@@ -123,6 +123,11 @@ Remove-Item -LiteralPath Env:GGML_CUDA_DISABLE_GRAPHS -ErrorAction SilentlyConti
 
 $port = if ($Port -gt 0) { $Port } else { $run.port }
 $unsloth = Resolve-Tool $UnslothPath 'unsloth'
+# 標準外の場所の unsloth は導入先を自力で見つけられない。<home>\bin\unsloth.exe / <home>\unsloth_studio\Scripts\unsloth.exe から導入先を求めて渡す。
+$leaf = Split-Path -Parent $unsloth
+$studioHome = if ((Split-Path -Leaf $leaf) -eq 'bin') { Split-Path -Parent $leaf }
+  elseif ((Split-Path -Leaf $leaf) -eq 'Scripts' -and (Split-Path -Leaf (Split-Path -Parent $leaf)) -eq 'unsloth_studio') { Split-Path -Parent (Split-Path -Parent $leaf) }
+if ($studioHome) { $env:UNSLOTH_STUDIO_HOME = $studioHome }
 $runArgs = @(
   'run',
   '--model', (Join-Path $ModelDir $model.files.target.name),
