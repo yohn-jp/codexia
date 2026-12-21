@@ -3,7 +3,11 @@
     "repository": "unslothai/unsloth",
     "release": "v0.1.939-beta",
     "asset": "Unsloth-Desktop-Windows-x64.exe",
-    "sha256": "56778dba35094cc4e46052c246c491531e1a788a82455239cbbadc35d21b8cd5"
+    "sha256": "56778dba35094cc4e46052c246c491531e1a788a82455239cbbadc35d21b8cd5",
+    "installScript": {
+      "url": "https://raw.githubusercontent.com/unslothai/unsloth/v0.1.939-beta/install.ps1",
+      "sha256": "e108df90a7213955095343bfda7031d3a7aed28d573e11d95a23bac8fa4e1b00"
+    }
   },
   "model": {
     "repository": "unsloth/gemma-4-12B-it-qat-GGUF",
@@ -23,9 +27,16 @@
     "maxSeqLength": 32768,
     "speculativeType": "mtp",
     "specDraftNMax": 2,
+    "parallel": 1,
+    "cacheTypeK": "f16",
+    "cacheTypeV": "f16",
+    "ubatchSize": 512,
+    "flashAttn": "on",
+    "reasoning": "off",
     "host": "127.0.0.1",
     "port": 1234,
     "apiOnly": true,
+    "corsOrigins": ["http://127.0.0.1:4173", "http://localhost:4173"],
     "apiKeyName": "codexia-local"
   }
 }
