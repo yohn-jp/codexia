@@ -57,7 +57,7 @@ export const controls = style({
   flex: '0 0 auto',
   minWidth: '0',
   gap: '0.35rem',
-  paddingBlockStart: '5px',
+  paddingBlock: '5px 3px',
   paddingInline: 'clamp(0.75rem, 2vw, 1.75rem)',
   borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
@@ -89,6 +89,14 @@ export const presets = style({
   gap: 'clamp(0.15rem, 0.45vw, 0.5rem)',
   '@container': { 'st-main (max-width: 760px)': { flex: '1 1 auto' } },
 });
+
+export const destinations = style([
+  presets,
+  {
+    marginInlineEnd: 'auto',
+    flexWrap: 'wrap',
+  },
+]);
 
 export const presetLabel = style({
   marginInlineEnd: '4px',
@@ -204,7 +212,6 @@ export const panelMenuActions = style({
 export const layoutActions = style({
   display: 'flex',
   alignItems: 'center',
-  marginInlineStart: 'auto',
   gap: '0.35rem',
 });
 
@@ -241,7 +248,7 @@ export const layout = style({
   flex: '1 1 auto',
   overflow: 'hidden',
   gap: '0',
-  padding: '12px',
+  padding: 'clamp(6px, 1.3dvh, 12px)',
   background: themeVars.canvas,
   '@media': { '(max-width: 760px)': { overflow: 'auto' } },
 });
@@ -255,7 +262,7 @@ export const split = styleVariants({ horizontal: true, vertical: false }, horizo
   overflow: 'hidden',
   gap: horizontal ? '0' : '7px',
   background: 'transparent',
-  ...(horizontal ? { '@media': { '(max-width: 760px)': { minWidth: '720px' } } } : {}),
+  ...(horizontal ? { '@media': { '(max-width: 760px)': { minWidth: '540px' } } } : {}),
 }));
 
 export const resizablePanel = style({
@@ -412,27 +419,34 @@ export const panelTitle = style({
   whiteSpace: 'nowrap',
 });
 
-export const frameActions = styleVariants({ idle: false, editing: true }, editing => ({
-  display: editing ? 'flex' : 'none',
+const actionRow = style({
+  display: 'flex',
+  flex: '0 0 auto',
   gridArea: 'actions',
   alignItems: 'center',
+  whiteSpace: 'nowrap',
   gap: '4px',
-}));
-
-const frameButtonRule = (hide: boolean): StyleRule => ({
-  minWidth: '28px',
-  minHeight: '2.75rem',
-  paddingBlock: '3px',
-  paddingInline: hide ? '0.45rem' : '6px',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '4px',
-  color: themeVars.muted,
-  background: 'transparent',
-  fontSize: '12px',
-  selectors: controlSelectors,
 });
-export const frameButton = style(frameButtonRule(false));
-export const hideButton = style(frameButtonRule(true));
+export const frameActions = styleVariants({
+  shown: [actionRow],
+  quiet: [
+    actionRow,
+    {
+      '@media': {
+        '(hover: hover) and (pointer: fine)': {
+          selectors: {
+            [`${panelHeading.plain}:not(:hover):not(:focus-within) &`]: {
+              inlineSize: '0',
+              overflow: 'hidden',
+              opacity: 0,
+              pointerEvents: 'none',
+            },
+          },
+        },
+      },
+    },
+  ],
+});
 
 export const dragGrip = style({
   gridArea: 'grip',
@@ -584,14 +598,6 @@ export const floatTitle = style({
   whiteSpace: 'nowrap',
   fontSize: '12px',
   fontWeight: '650',
-});
-
-export const floatHandleButton = style({
-  ...controlBase,
-  flex: '0 0 auto',
-  padding: '3px 7px',
-  fontSize: '11px',
-  selectors: controlSelectors,
 });
 
 export const floatContent = style({ minWidth: '0', minHeight: '0', overflow: 'auto', flex: '1' });

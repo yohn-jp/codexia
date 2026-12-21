@@ -17,6 +17,16 @@ export interface WritingFixture {
   second: FixtureDocument;
 }
 
+/** Use a layout-editing command without leaving a previously closed layout editor on screen. */
+export async function useLayoutControl(page: Page, name: '執筆' | '調査' | 'レビュー' | '配置を保存'): Promise<void> {
+  const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
+  const toggle = toolbar.getByRole('button', { name: 'レイアウト', exact: true });
+  const open = (await toggle.getAttribute('aria-expanded')) === 'true';
+  if (!open) await toggle.click();
+  await toolbar.getByRole('button', { name, exact: true }).click();
+  if (!open) await toggle.click();
+}
+
 /** Shared manuscript operator; callers own the scenario and text assertions. */
 export const manuscriptEditor = (page: Page) => page.getByRole('textbox', { name: '本文', exact: true });
 export async function openProtectionDetails(page: Page): Promise<Locator> {

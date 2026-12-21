@@ -1,6 +1,8 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, useId, useState } from 'react';
 import type { ManuscriptInputHandle } from '../../editor/ManuscriptInput';
 import {
+  FONT_SIZE_RANGE,
+  parseFontSizeInput,
   storeTypographySettings,
   TYPOGRAPHY_PRESETS,
   type TypographyPresetId,
@@ -56,6 +58,8 @@ export function EditorActions({
   setReadingDirection: (direction: 'horizontal' | 'vertical') => void;
   editorReadOnly: boolean;
 }) {
+  const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
+  const menuGroup = useId();
   return (
     <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
       <legend className={visuallyHidden}>原稿の操作</legend>
@@ -63,7 +67,7 @@ export function EditorActions({
       <button className={editorStyle.actionButton} type="button" data-ux-control="WRT-01.B" aria-pressed={reading} onClick={toggleReading}>
         {reading ? '編集へ戻る' : '読む'}
       </button>
-      <details className={`pg-editor-command-menu ${editorStyle.menu}`}>
+      <details name={menuGroup} className={`pg-editor-command-menu ${editorStyle.menu}`}>
         <summary className={editorStyle.menuSummary}>その他</summary>
         <div className={editorStyle.menuPanel}>
           <button className={editorStyle.actionButton} type="button" onClick={requestPrint}>
@@ -95,10 +99,10 @@ export function EditorActions({
           </button>
         </div>
       </details>
-      <details className={`pg-editor-display-menu ${editorStyle.menu}`}>
+      <details name={menuGroup} className={`pg-editor-display-menu ${editorStyle.menu}`}>
         <summary className={editorStyle.menuSummary}>表示と書式</summary>
         <div className={editorStyle.menuPanel}>
-          <label>
+          <label className={editorStyle.setting}>
             組版
             <Select
               data-ux-control="WRT-01.D"
@@ -120,23 +124,28 @@ export function EditorActions({
               ))}
             </Select>
           </label>
-          <label>
+          <label className={editorStyle.setting}>
             文字サイズ
             <TextInput
               aria-label="原稿の文字サイズ"
               type="number"
-              min="14"
-              max="24"
-              value={typography.fontSize}
+              min={FONT_SIZE_RANGE.min}
+              max={FONT_SIZE_RANGE.max}
+              value={fontSizeDraft ?? String(typography.fontSize)}
               onChange={event => {
-                const next = { ...typography, fontSize: Math.max(14, Math.min(24, Number(event.target.value))) };
+                const raw = event.target.value;
+                setFontSizeDraft(raw);
+                const fontSize = parseFontSizeInput(raw);
+                if (fontSize === null) return;
+                const next = { ...typography, fontSize };
                 setTypography(next);
                 storeTypographySettings(next);
               }}
+              onBlur={() => setFontSizeDraft(null)}
             />
           </label>
           {Boolean(reading) && (
-            <label>
+            <label className={editorStyle.setting}>
               組方向
               <Select
                 aria-label="組方向"
@@ -149,7 +158,7 @@ export function EditorActions({
             </label>
           )}
           {!reading && (
-            <div className="pg-editor-symbol-menu">
+            <div className={`pg-editor-symbol-menu ${editorStyle.symbols}`}>
               {WRITING_SYMBOLS.map(symbol => (
                 <button
                   className={editorStyle.actionButton}

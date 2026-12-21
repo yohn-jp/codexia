@@ -3,25 +3,30 @@ export interface TypographySettings {
   lineHeight: number;
   letterSpacing: number;
   maxWidth: number;
-  fontFamily: "mincho" | "gothic";
+  fontFamily: 'mincho' | 'gothic';
 }
 
-export type TypographyPresetId = "bunko" | "web-novel" | "genko";
+export type TypographyPresetId = 'bunko' | 'web-novel' | 'genko';
 
-export const TYPOGRAPHY_PRESETS: Record<TypographyPresetId, { label: string; values: Pick<TypographySettings, "lineHeight" | "letterSpacing" | "maxWidth" | "fontFamily"> }> = {
-  bunko: { label: "文庫風", values: { fontFamily: "mincho", lineHeight: 1.7, maxWidth: 560, letterSpacing: 0.02 } },
-  "web-novel": { label: "Web小説風", values: { fontFamily: "gothic", lineHeight: 2, maxWidth: 720, letterSpacing: 0 } },
-  genko: { label: "原稿用紙風", values: { fontFamily: "mincho", lineHeight: 2.2, maxWidth: 480, letterSpacing: 0.04 } },
+export const TYPOGRAPHY_PRESETS: Record<
+  TypographyPresetId,
+  { label: string; values: Pick<TypographySettings, 'lineHeight' | 'letterSpacing' | 'maxWidth' | 'fontFamily'> }
+> = {
+  bunko: { label: '文庫風', values: { fontFamily: 'mincho', lineHeight: 1.7, maxWidth: 560, letterSpacing: 0.02 } },
+  'web-novel': { label: 'Web小説風', values: { fontFamily: 'gothic', lineHeight: 2, maxWidth: 720, letterSpacing: 0 } },
+  genko: { label: '原稿用紙風', values: { fontFamily: 'mincho', lineHeight: 2.2, maxWidth: 480, letterSpacing: 0.04 } },
 };
 
-const STORAGE_KEY = "scriptorium:editor-typography";
+export const FONT_SIZE_RANGE = { min: 14, max: 24 } as const;
+
+const STORAGE_KEY = 'scriptorium:editor-typography';
 
 const DEFAULTS: TypographySettings = {
   fontSize: 16,
   lineHeight: 1.8,
   letterSpacing: 0,
   maxWidth: 960,
-  fontFamily: "gothic",
+  fontFamily: 'gothic',
 };
 
 function bounded(value: unknown, minimum: number, maximum: number, fallback: number): number {
@@ -30,17 +35,26 @@ function bounded(value: unknown, minimum: number, maximum: number, fallback: num
 }
 
 export function normalizeTypographySettings(value: unknown): TypographySettings {
-  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
   return {
-    fontSize: bounded(record.fontSize, 14, 24, DEFAULTS.fontSize),
+    fontSize: bounded(record.fontSize, FONT_SIZE_RANGE.min, FONT_SIZE_RANGE.max, DEFAULTS.fontSize),
     lineHeight: bounded(record.lineHeight, 1.4, 2.4, DEFAULTS.lineHeight),
     letterSpacing: bounded(record.letterSpacing, 0, 0.2, DEFAULTS.letterSpacing),
     maxWidth: bounded(record.maxWidth, 480, 960, DEFAULTS.maxWidth),
-    fontFamily: record.fontFamily === "mincho" || record.fontFamily === "gothic" ? record.fontFamily : DEFAULTS.fontFamily,
+    fontFamily: record.fontFamily === 'mincho' || record.fontFamily === 'gothic' ? record.fontFamily : DEFAULTS.fontFamily,
   };
 }
 
-export function typographyPresetValues(id: TypographyPresetId): Pick<TypographySettings, "lineHeight" | "letterSpacing" | "maxWidth" | "fontFamily"> {
+/** An input draft is a font size only once it is a whole number in the supported range; anything else stays a draft. */
+export function parseFontSizeInput(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const size = Number(raw);
+  return size >= FONT_SIZE_RANGE.min && size <= FONT_SIZE_RANGE.max ? size : null;
+}
+
+export function typographyPresetValues(
+  id: TypographyPresetId,
+): Pick<TypographySettings, 'lineHeight' | 'letterSpacing' | 'maxWidth' | 'fontFamily'> {
   return { ...TYPOGRAPHY_PRESETS[id].values };
 }
 

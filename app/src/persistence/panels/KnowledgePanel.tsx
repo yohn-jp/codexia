@@ -3,6 +3,7 @@ import { type ReactNode, useRef } from 'react';
 import type { PersistenceAnchorView } from '../../api';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
+import { fieldHeading } from '../../ui/field.css';
 import { ActiveEvidence } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { KnowledgeContextInspector } from '../KnowledgeContextInspector';
@@ -60,6 +61,7 @@ export function KnowledgeSection({
   selectedEvidenceId,
   documentEvidence,
   openNodeEvidence,
+  onReturnToManuscript,
 }: {
   idPrefix: string;
   project: { id: string } | null;
@@ -75,6 +77,7 @@ export function KnowledgeSection({
   selectedEvidenceId: string;
   documentEvidence: Pick<DocumentEvidence, 'savedAnchors' | 'issue' | 'reload' | 'ensureRevision' | 'reloadAfterNodeConfirmation'>;
   openNodeEvidence: (item: NodeEvidenceTarget) => Promise<void>;
+  onReturnToManuscript?: () => void;
 }) {
   const searchInput = useRef<HTMLInputElement>(null);
   const filtered = Boolean(knowledge.query || knowledge.typeFilter || knowledge.statusFilter);
@@ -154,9 +157,16 @@ export function KnowledgeSection({
       )}
       <search aria-label="Knowledgeを検索・絞り込み">
         <form className={knowledgeStyle.form} onSubmit={event => event.preventDefault()}>
-          <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-search`}>
-            名前または別名で検索
-          </label>
+          <div className={fieldHeading}>
+            <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-search`}>
+              名前または別名で検索
+            </label>
+            {onReturnToManuscript ? (
+              <Button type="button" tone="ghost" size="inline" onClick={onReturnToManuscript}>
+                本文へ戻る
+              </Button>
+            ) : null}
+          </div>
           <TextInput
             id={`${idPrefix}-pg-knowledge-search`}
             ref={searchInput}

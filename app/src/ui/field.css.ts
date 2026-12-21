@@ -1,5 +1,15 @@
+import { style } from '@vanilla-extract/css';
 import { type RecipeVariants, recipe } from '@vanilla-extract/recipes';
 import { themeVars } from '../theme.css';
+
+/* A field's label can share a row with one contextual navigation action. */
+export const fieldHeading = style({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '0.25rem',
+});
 
 /** Canonical form controls. Contexts pick a control; they never restyle it from an ancestor selector. */
 export const fieldStyle = recipe({

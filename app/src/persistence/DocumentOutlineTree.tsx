@@ -75,6 +75,9 @@ export function DocumentOutlineTree({
     [index, forceExpanded, collapsedIds],
   );
 
+  const effectiveFocusedId =
+    focusedId && index.byId.has(focusedId) ? focusedId : selectedId && index.byId.has(selectedId) ? selectedId : (index.roots[0] ?? null);
+
   const tree = useTree<OutlineTreeDocument>({
     rootItemId: ROOT_ID,
     dataLoader: {
@@ -85,12 +88,7 @@ export function DocumentOutlineTree({
     isItemFolder: item => item.getId() === ROOT_ID || item.getItemData().children.length > 0,
     state: {
       expandedItems,
-      focusedItem:
-        focusedId && index.byId.has(focusedId)
-          ? focusedId
-          : selectedId && index.byId.has(selectedId)
-            ? selectedId
-            : (index.roots[0] ?? null),
+      focusedItem: effectiveFocusedId,
     },
     setFocusedItem: next => {
       const value = typeof next === 'function' ? next(focusedId || null) : next;
@@ -234,7 +232,7 @@ export function DocumentOutlineTree({
                   item.primaryAction();
                 }}
               >
-                <span>{isHeading && !node.title ? `見出し H${node.headingLevel}` : node.title}</span>
+                <span className={outline.documentTitle}>{isHeading && !node.title ? `見出し H${node.headingLevel}` : node.title}</span>
                 <small className={outline.meta({ selected: !isHeading && id === selectedId })}>
                   {isHeading
                     ? `見出し H${node.headingLevel} · ${node.headingLine}行目`
@@ -247,7 +245,7 @@ export function DocumentOutlineTree({
             {!isHeading && hasChildren && (
               <button
                 type="button"
-                tabIndex={id === focusedId ? 0 : -1}
+                tabIndex={id === effectiveFocusedId ? 0 : -1}
                 className={`pg-outline-zoom ${outline.zoom}`}
                 aria-label={`${node.title}を拡大`}
                 onClick={() => onZoom(id)}
@@ -260,7 +258,7 @@ export function DocumentOutlineTree({
                 {...item.getDragHandleProps()}
                 type="button"
                 className={`pg-outline-drag ${outline.drag}`}
-                tabIndex={id === focusedId ? 0 : -1}
+                tabIndex={id === effectiveFocusedId ? 0 : -1}
                 aria-label={`${node.title}を移動`}
                 disabled={busy}
               >

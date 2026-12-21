@@ -1,54 +1,16 @@
 import { useActorRef, useSelector } from '@xstate/react';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import { authClient } from '../auth-client';
-import { checkOwnerSession } from '../console/console-session';
 import { fetchAuthMethodAvailability } from '../oauth-login';
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
 import { OwnerIdentityPanel } from './OwnerIdentityPanel';
+import * as ownerAuth from './owner-auth-client';
+import { type BetterAuthSession, classifyAuthFailure, type PasskeyRecord } from './owner-auth-client';
 import { createOwnerPasskeyReauthMachine } from './owner-passkey-reauth-machine';
-import { confirmAuthMutation, outcomeWasUnconfirmed } from './owner-security-client';
-
-type AuthClientResult<T> = { data?: T | null; error?: unknown };
-
-interface PasskeyRecord {
-  id: string;
-  name?: string | null;
-  createdAt?: string | Date | null;
-  deviceType?: string | null;
-  backedUp?: boolean;
-}
-
-interface BetterAuthSession {
-  id: string;
-  token: string;
-  createdAt?: string | Date | null;
-  updatedAt?: string | Date | null;
-  expiresAt?: string | Date | null;
-  userAgent?: string | null;
-}
-
-interface BetterAuthSessionPayload {
-  session?: { token?: string | null } | null;
-}
-
-/**
- * The auth runtime phase wires passkeyClient() into the shared client. Keep this
- * view on that single Better Auth authority while its generated plugin types
- * arrive with the runtime change.
- */
-interface BetterAuthPasskeyClient {
-  listUserPasskeys(): Promise<AuthClientResult<PasskeyRecord[]>>;
-  addPasskey(input: { name?: string }): Promise<AuthClientResult<unknown>>;
-  updatePasskey(input: { id: string; name: string }): Promise<AuthClientResult<unknown>>;
-  deletePasskey(input: { id: string }): Promise<AuthClientResult<unknown>>;
-}
-
-// Check the optional plugin surface before showing credential actions.
-const passkeyClient = (authClient as typeof authClient & { passkey?: BetterAuthPasskeyClient }).passkey;
+import { outcomeWasUnconfirmed } from './owner-security-client';
 
 type OwnerAccess =
   | { status: 'checking' }
@@ -56,56 +18,21 @@ type OwnerAccess =
   | { status: 'unavailable'; reason: 'client' | 'session' }
   | { status: 'ready'; currentSessionToken: string };
 
-function authData<T>(result: unknown, fallback: string): T | null {
-  if (!result || typeof result !== 'object') throw new Error(fallback);
-  const response = result as AuthClientResult<T>;
-  if (response.error) throw response.error;
-  if (!('data' in response)) throw new Error(fallback);
-  return response.data ?? null;
-}
-
-function passkeyId(data: unknown): string | undefined {
-  if (data && typeof data === 'object' && 'id' in data && typeof data.id === 'string' && data.id) return data.id;
-  return undefined;
-}
-
-function authStatusTrue(data: unknown): boolean {
-  return Boolean(data && typeof data === 'object' && 'status' in data && data.status === true);
-}
-
-async function confirmOwnerSessionToken(): Promise<string | null> {
-  if ((await checkOwnerSession()) !== 'owner') return null;
-  const current = authData<BetterAuthSessionPayload>(await authClient.getSession(), 'Better Auth session is unavailable');
-  return current?.session?.token ?? null;
-}
-
-function errorText(error: unknown): string {
-  if (error instanceof Error) return `${error.name} ${error.message}`;
-  if (!error || typeof error !== 'object') return String(error ?? '');
-  const record = error as { code?: unknown; message?: unknown; name?: unknown };
-  return [record.code, record.name, record.message].filter(part => typeof part === 'string').join(' ');
-}
-
 function securityErrorMessage(error: unknown, fallback: string): string {
-  const details = errorText(error).toLowerCase();
-  if (/fresh|reauth|re-auth|session.*expired|expired.*session/.test(details)) {
-    return '認証の有効期限が切れているか、再認証が必要です。サインインし直してから再試行してください。';
+  switch (classifyAuthFailure(error)) {
+    case 'reauth-required':
+      return '認証の有効期限が切れているか、再認証が必要です。サインインし直してから再試行してください。';
+    case 'last-passkey':
+      return '最後のパスキーは削除できません。別のパスキーを追加してから再試行してください。';
+    case 'cancelled':
+      return 'パスキー登録はキャンセルされました。必要な場合はもう一度お試しください。';
+    case 'already-registered':
+      return 'この認証器には登録済みのパスキーがあります。既存の一覧を確認してください。';
+    case 'insecure-context':
+      return 'この接続ではパスキーを登録できません。安全な接続を確認してから再試行してください。';
+    default:
+      return fallback;
   }
-  if (/last.{0,30}(passkey|credential|method)|passkey.{0,30}last/.test(details)) {
-    return '最後のパスキーは削除できません。別のパスキーを追加してから再試行してください。';
-  }
-  if (
-    /notallowederror|ceremony_aborted|registration_cancelled|user cancelled|user canceled|cancelled by user|canceled by user/.test(details)
-  ) {
-    return 'パスキー登録はキャンセルされました。必要な場合はもう一度お試しください。';
-  }
-  if (/invalidstateerror|previously_registered|already exists|already registered/.test(details)) {
-    return 'この認証器には登録済みのパスキーがあります。既存の一覧を確認してください。';
-  }
-  if (/securityerror|rp.?id|secure context|origin/.test(details)) {
-    return 'この接続ではパスキーを登録できません。安全な接続を確認してから再試行してください。';
-  }
-  return fallback;
 }
 
 async function mutationErrorMessage(error: unknown, fallback: string, reload: () => Promise<boolean>): Promise<string> {
@@ -180,14 +107,14 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
         const previousToken = accessRef.current.status === 'ready' ? accessRef.current.currentSessionToken : null;
         if (!previousToken) throw new Error('OWNER_SESSION_REQUIRED');
         try {
-          const result = authData<BetterAuthSessionPayload>(await authClient.signIn.passkey(), 'Better Auth response is unavailable');
-          const token = await confirmOwnerSessionToken();
-          if (!token || token === previousToken || token !== result?.session?.token) {
+          const signedInToken = await ownerAuth.signInWithPasskey();
+          const token = await ownerAuth.currentOwnerSessionToken();
+          if (!token || token === previousToken || token !== signedInToken) {
             throw new TypeError('Better Auth did not confirm the new owner session');
           }
           setAccess(current => (current.status === 'ready' ? { ...current, currentSessionToken: token } : current));
         } catch (error) {
-          const token = await confirmOwnerSessionToken().catch(() => null);
+          const token = await ownerAuth.currentOwnerSessionToken().catch(() => null);
           if (!token) {
             setAccess({ status: 'unavailable', reason: 'session' });
           } else if (token !== previousToken) {
@@ -224,22 +151,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
         }
       }
       try {
-        const clientReady = Boolean(
-          passkeyClient &&
-            typeof passkeyClient.listUserPasskeys === 'function' &&
-            typeof passkeyClient.addPasskey === 'function' &&
-            typeof passkeyClient.updatePasskey === 'function' &&
-            typeof passkeyClient.deletePasskey === 'function' &&
-            typeof authClient.listSessions === 'function' &&
-            typeof authClient.revokeSession === 'function' &&
-            typeof authClient.revokeOtherSessions === 'function' &&
-            typeof authClient.getSession === 'function',
-        );
-        if (!clientReady) {
-          if (active) setAccess({ status: 'unavailable', reason: 'client' });
-          return;
-        }
-        const token = await confirmOwnerSessionToken();
+        const token = await ownerAuth.currentOwnerSessionToken();
         if (!token) {
           if (active) setAccess({ status: 'unavailable', reason: 'session' });
           return;
@@ -258,9 +170,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     setPasskeyLoading(true);
     setPasskeyError('');
     try {
-      const rows = authData<PasskeyRecord[]>(await passkeyClient?.listUserPasskeys(), 'Passkey list is unavailable');
-      if (!Array.isArray(rows)) throw new Error('Passkey list is unavailable');
-      setPasskeys(rows);
+      setPasskeys(await ownerAuth.listPasskeys());
       return true;
     } catch (error) {
       setPasskeys([]);
@@ -275,9 +185,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     setSessionLoading(true);
     setSessionError('');
     try {
-      const rows = authData<BetterAuthSession[]>(await authClient.listSessions(), 'Session list is unavailable');
-      if (!Array.isArray(rows)) throw new Error('Session list is unavailable');
-      setSessions(rows);
+      setSessions(await ownerAuth.listSessions());
       return true;
     } catch (error) {
       setSessions([]);
@@ -321,8 +229,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     setPasskeyError('');
     setPasskeyMessage('');
     try {
-      const name = newPasskeyName.trim();
-      confirmAuthMutation(await passkeyClient?.addPasskey(name ? { name } : {}), data => Boolean(passkeyId(data)));
+      await ownerAuth.addPasskey(newPasskeyName.trim());
       setNewPasskeyName('');
       const refreshed = await loadPasskeys();
       setPasskeyMessage(
@@ -340,9 +247,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     setPasskeyError('');
     setPasskeyMessage('');
     try {
-      confirmAuthMutation(await passkeyClient?.updatePasskey({ id, name }), data =>
-        Boolean(data && typeof data === 'object' && 'passkey' in data && passkeyId(data.passkey) === id),
-      );
+      await ownerAuth.renamePasskey(id, name);
       const refreshed = await loadPasskeys();
       setPasskeyMessage(
         refreshed
@@ -367,7 +272,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     setPasskeyError('');
     setPasskeyMessage('');
     try {
-      confirmAuthMutation(await passkeyClient?.deletePasskey({ id }), authStatusTrue);
+      await ownerAuth.deletePasskey(id);
       const refreshed = await loadPasskeys();
       setPasskeyMessage(
         refreshed ? 'パスキーを削除しました。' : '削除は完了しましたが、一覧を更新できませんでした。ページを再読み込みしてください。',
@@ -387,7 +292,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     setSessionError('');
     setSessionMessage('');
     try {
-      confirmAuthMutation(await authClient.revokeSession({ token: session.token }), authStatusTrue);
+      await ownerAuth.revokeSession(session.token);
       const refreshed = await loadSessions();
       setSessionMessage(
         refreshed
@@ -408,7 +313,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     setSessionError('');
     setSessionMessage('');
     try {
-      confirmAuthMutation(await authClient.revokeOtherSessions(), authStatusTrue);
+      await ownerAuth.revokeOtherSessions();
       const refreshed = await loadSessions();
       setConfirmingOtherSessions(false);
       setSessionMessage(

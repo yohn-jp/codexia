@@ -14,6 +14,7 @@ import {
   expectServerSaveFailure,
   manuscriptEditor,
   replaceManuscript,
+  useLayoutControl,
 } from './postgres-fixture';
 
 const profile = process.env.CODEXIA_PROFILE ?? 'core';
@@ -541,7 +542,7 @@ function parseStoredWorkspace(raw: string | null): WorkspaceSnapshotRecord {
 }
 
 async function saveWorkspace(page: Page): Promise<WorkspaceState> {
-  await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
+  await useLayoutControl(page, '配置を保存');
   const storage = await workspaceStorage(page);
   expect(storage.key).not.toBe('');
   return parseStoredWorkspace(storage.raw).layout;
@@ -556,10 +557,10 @@ async function panelAction(page: Page, name: string) {
 async function floatOutlineFromList(page: Page) {
   await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
   await openPanelMenu(page);
-  const action = workspaceToolbar(page).getByRole('button', { name: '作品と構成を別ウィンドウにする', exact: true });
-  await expect(action).toHaveText('別ウィンドウ');
-  await action.click();
-  await closePanelMenu(page);
+  const action = workspaceToolbar(page).getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+  await expect(action).toHaveText('浮かせる');
+  await action.press('Enter');
+  await expect(page.locator('[data-floating-panel="outline"]').getByRole('button', { name: '作品と構成をドックに戻す' })).toBeFocused();
 }
 
 test('writing keeps the outline and editor visible while tools share the right tab group', async ({ page, authorizeAuthor }) => {
@@ -573,16 +574,32 @@ test('writing keeps the outline and editor visible while tools share the right t
   for (const mode of ['light', 'dark']) {
     await page.getByLabel('外観', { exact: true }).selectOption(mode);
     await expect(page.locator('html')).toHaveAttribute('data-zp-theme', mode);
-    await toolbar.getByRole('button', { name: '執筆', exact: true }).click();
+    await useLayoutControl(page, '執筆');
     await openPanelMenu(page);
     const list = toolbar.locator('.st-workspace-panel-menu-list');
-    const action = list.getByRole('button', { name: '作品と構成を別ウィンドウにする', exact: true });
-    await expect(action).toHaveText('別ウィンドウ');
+    const action = list.getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+    await expect(action).toHaveText('浮かせる');
     await expect(action).toBeInViewport({ ratio: 1 });
     for (const surface of [page.locator('html'), page.locator('.st-studio-topbar'), list, action]) {
       expect(await surface.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     }
-    await panelAction(page, '知識と根拠を表示');
+    await closePanelMenu(page);
+    const navigation = page.getByRole('navigation', { name: '執筆の移動' });
+    const manuscript = manuscriptEditor(page);
+    await manuscript.press('Control+End');
+    const draft = mode === 'light' ? '春の参照' : '冬の参照';
+    await page.keyboard.insertText(`${draft}前後`);
+    await manuscript.press('ArrowLeft');
+    await navigation.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
+    const search = inspector.getByRole('searchbox');
+    await expect(search).toBeFocused();
+    await search.fill('Beacon');
+    await page.keyboard.press('Shift+Tab');
+    await expect(inspector.getByRole('button', { name: '本文へ戻る', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(manuscript).toBeFocused();
+    await page.keyboard.insertText('と');
+    await expect(manuscript).toContainText(`${draft}前と後`);
     await expect(inspector).toBeVisible();
     await expect(outline).toBeVisible();
     await expect(editor).toBeVisible();
@@ -755,14 +772,14 @@ test('desktop workspace presets, arbitrary docking, panel visibility and layout 
     { label: '調査', preset: 'research' },
     { label: 'レビュー', preset: 'review' },
   ] as const) {
-    await toolbar.getByRole('button', { name: label, exact: true }).click();
+    await useLayoutControl(page, label);
     const saved = await saveWorkspace(page);
     expect(saved.version).toBe(1);
     expect(saved.preset).toBe(preset);
     await expect(workspace.locator('[data-workspace-panel="editor"]')).toBeVisible();
   }
 
-  await toolbar.getByRole('button', { name: '執筆', exact: true }).click();
+  await useLayoutControl(page, '執筆');
   await saveWorkspace(page);
 
   await workspace.getByRole('button', { name: 'レイアウト', exact: true }).click();
@@ -889,6 +906,7 @@ test('desktop preset sizing updates the live split without replacing the editor 
   await expect(workspace.getByRole('group', { name: 'パネルの配置' })).toHaveCount(0);
   await expect.poll(() => editorPanel.evaluate(element => element.getBoundingClientRect().top)).toBe(closedEditorPanelTop);
 
+  await layoutToggle.click();
   const writingPreset = toolbar.getByRole('button', { name: '執筆', exact: true });
   const researchPreset = toolbar.getByRole('button', { name: '調査', exact: true });
   await writingPreset.focus();
@@ -988,7 +1006,26 @@ test('narrow Desktop keeps the manuscript internally scrollable while shell and 
   expect(scrollState.documentScrollAfter).toBe(scrollState.documentScrollBefore);
   expect(scrollState.lastLineVisible).toBe(true);
 
-  await expect(toolbar.getByRole('button', { name: '執筆', exact: true })).toBeInViewport();
+  await expect(toolbar.getByRole('button', { name: '本文へ', exact: true })).toBeInViewport();
+  await editor.press('Control+Home');
+  await toolbar.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
+  const reference = page.locator('[data-workspace-panel="inspector"]');
+  await expect(reference.getByRole('searchbox')).toBeFocused();
+  await page.locator('.st-workspace-layout').evaluate(layout => {
+    layout.scrollLeft = layout.scrollWidth;
+  });
+  await reference.getByRole('button', { name: '本文へ戻る', exact: true }).press('Enter');
+  await expect(editor).toBeFocused();
+  await expect
+    .poll(() =>
+      editor.evaluate(content => {
+        const selection = content.ownerDocument.getSelection();
+        if (!selection?.rangeCount || !content.contains(selection.focusNode)) return false;
+        const caret = selection.getRangeAt(0).getBoundingClientRect();
+        return caret.height > 0 && caret.left >= 0 && caret.right <= window.innerWidth;
+      }),
+    )
+    .toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await expect(page).toHaveURL(/\/desktop\//u);
 });
@@ -1158,6 +1195,11 @@ test('failed IndexedDB open blocks editing and preserves the PostgreSQL manuscri
   await expect(page.getByRole('alert')).toContainText('ブラウザーの保存領域を利用できません');
   await expect(page.locator('.pg-document-list')).toContainText('Scene One');
   await expect(page.locator('.pg-editor')).toHaveCount(0);
+  const search = page.getByRole('searchbox', { name: '構成を検索', exact: true });
+  await search.fill('該当する文書がない検索');
+  await expect(page.getByRole('treeitem', { selected: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '構成へ', exact: true }).click();
+  await expect(search).toBeFocused();
   expect((await readPersistedDocument(recoveredAuthor, fixture.project.id, fixture.scene.document.id)).markdown).toBe(INITIAL_SCENE_ONE);
   const retained = await page.evaluate(() =>
     (
@@ -1386,7 +1428,7 @@ test('the placed local inference panel survives tab and saved revision changes, 
       json: { data: [{ id: 'workspace-model' }] },
     }),
   );
-  await workspaceToolbar(page).getByRole('button', { name: '調査', exact: true }).click();
+  await useLayoutControl(page, '調査');
   await expect(page.locator('.st-workspace')).toHaveAttribute('data-preset', 'research');
   const catalog = await fixture.author.fetch(`/api/projects/${fixture.project.id}/contributions`);
   expect(catalog.ok()).toBe(true);
@@ -1455,9 +1497,25 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(manuscript).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 
-  await floatOutlineFromList(page);
+  // 通常見出しはホバーだけでは動かず、TabとEnterで下書きを保ったまま分離できる。
+  const outline = workspace.locator('[data-workspace-panel="outline"]');
+  const heading = outline.locator('header');
+  const detach = heading.getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+  await heading.hover();
+  await expect(detach).toBeInViewport({ ratio: 1 });
+  await expect(workspace.locator('[data-floating-panel]')).toHaveCount(0);
+  await outline.focus();
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Tab');
+  await expect(heading.getByRole('button', { name: '作品と構成を最大化' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(detach).toBeFocused();
+  await page.keyboard.press('Enter');
   const floating = workspace.locator('[data-floating-panel="outline"]');
   await expect(floating).toBeVisible();
+  await expect(floating.getByRole('button', { name: '作品と構成をドックに戻す' })).toBeFocused();
+  await workspace.getByRole('button', { name: '構成へ', exact: true }).click();
+  await expect(floating.getByRole('treeitem', { selected: true })).toBeFocused();
   await expect(workspace.locator('[data-workspace-panel="outline"]')).toHaveCount(0);
   await expect(manuscript).toHaveText(draft);
 
@@ -1479,7 +1537,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
     })
     .toBeGreaterThan(docked.width * docked.height);
   await expect(manuscript).toHaveText(draft);
-  await editorPanel.getByRole('button', { name: '原稿を元に戻す' }).click();
+  await editorPanel.getByRole('button', { name: '原稿を元のサイズに戻す' }).click();
   await expect(workspace).not.toHaveAttribute('data-maximized-panel', 'editor');
   await expect
     .poll(async () => {
@@ -1517,7 +1575,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   expect(beforeReload.left).toBeGreaterThan(768);
   expect(beforeReload.width).toBeGreaterThan(0);
   expect(beforeReload.height).toBeGreaterThan(0);
-  await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
+  await useLayoutControl(page, '配置を保存');
   const stored = await workspaceStorage(page);
   const savedRecord = parseStoredWorkspace(stored.raw);
   expect(savedRecord.floating).toMatchObject([{ panelId: 'outline', ...beforeReload }]);
@@ -1525,18 +1583,19 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(floating).toBeVisible();
-  const dockButton = floating.getByRole('button', { name: 'パネルをドックへ戻す' });
+  const dockButton = floating.getByRole('button', { name: '作品と構成をドックに戻す' });
   await dockButton.click({ trial: true });
-  await floating.getByRole('button', { name: 'パネルを最大化' }).click({ trial: true });
+  await floating.getByRole('button', { name: '作品と構成を最大化' }).click({ trial: true });
   expect((await workspaceStorage(page)).raw).toBe(stored.raw);
-  await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
+  await useLayoutControl(page, '配置を保存');
   expect(parseStoredWorkspace((await workspaceStorage(page)).raw).floating).toEqual(savedRecord.floating);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(floatingPlacement).toEqual(beforeReload);
   await expect(page.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
 
-  await dockButton.click();
-  await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
+  await dockButton.press('Space');
+  await expect(outline).toBeVisible();
+  await expect.poll(() => outline.evaluate(frame => frame.contains(document.activeElement))).toBe(true);
   await expect(workspace.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
 });
 
@@ -1572,7 +1631,7 @@ test('a failed workspace record write preserves the previous dock and floating l
       setItem.call(this, key, value);
     };
   }, oldSnapshot.key);
-  await workspaceToolbar(page).getByRole('button', { name: '配置を保存', exact: true }).click();
+  await useLayoutControl(page, '配置を保存');
   await expect(page.locator('.st-workspace-message')).toContainText('保存できませんでした');
   await page.evaluate(() => {
     const prototype = Storage.prototype as Storage & { __workspaceOriginalSetItem?: typeof Storage.prototype.setItem };
@@ -1597,6 +1656,7 @@ test('desktop activity stays selected on denied navigation and narrow appearance
   const editor = manuscriptEditor(page);
   await editor.click();
   const navigation = page.getByRole('toolbar', { name: 'ワークスペース配置' });
+  await navigation.getByRole('button', { name: 'レイアウト', exact: true }).click();
   const writing = navigation.getByRole('button', { name: '執筆', exact: true });
   const review = navigation.getByRole('button', { name: 'レビュー', exact: true });
   await expect(writing).toHaveAttribute('aria-pressed', 'true');

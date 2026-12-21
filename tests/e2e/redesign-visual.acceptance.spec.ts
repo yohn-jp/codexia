@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
 import { expect, test } from './author-oauth-fixture';
-import { manuscriptEditor, openRevisionHistory } from './postgres-fixture';
+import { manuscriptEditor, openRevisionHistory, useLayoutControl } from './postgres-fixture';
 import { buildManuscript, type CreatedDocument, createDocument } from './visual-manuscript-fixture';
 
 async function selectTheme(page: Page, mode: 'light' | 'dark' | 'paper'): Promise<void> {
@@ -126,14 +126,18 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await capturePerformance();
 
   await selectTheme(page, 'light');
-  await expect(page.getByRole('button', { name: '執筆' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.st-workspace')).toHaveAttribute('data-preset', 'writing');
+  await expect(page.getByRole('navigation', { name: '執筆の移動' })).toBeVisible();
   await page.screenshot({ path: join(captureDirectory, 'after-desktop-writing.png') });
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(manuscriptEditor(page)).toBeVisible();
   await page.screenshot({ path: join(captureDirectory, 'after-desktop-writing-1024.png') });
-  await page.setViewportSize({ width: 1440, height: 900 });
-
+  const displayMenu = page.locator('.pg-editor-display-menu');
+  await displayMenu.locator('summary').click();
+  await expect(displayMenu.getByLabel('原稿の文字サイズ')).toBeVisible();
   await page.locator('.pg-editor-command-menu > summary').click();
+  await expect(displayMenu.getByLabel('原稿の文字サイズ')).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await openRevisionHistory(page);
   await expect(page.getByRole('region', { name: 'Revision履歴' })).toContainText('羅針盤');
   await page.getByText('最新版との違い', { exact: true }).click();
@@ -143,7 +147,7 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await openRevisionHistory(page);
 
   await page.evaluate(() => performance.mark('desktop-research:start'));
-  await page.getByRole('button', { name: '調査' }).click();
+  await useLayoutControl(page, '調査');
   await expect(page.locator('.st-workspace[data-preset="research"]')).toBeVisible();
   await expect(page.locator('[data-workspace-panel="inspector"]')).toBeVisible();
   interactionMeasurementsMs.desktopResearchPreset = await measureSince('desktop-research');
@@ -153,7 +157,7 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await selectTheme(page, 'light');
 
   await page.evaluate(() => performance.mark('desktop-review:start'));
-  await page.getByRole('button', { name: 'レビュー' }).click();
+  await useLayoutControl(page, 'レビュー');
   await expect(page.locator('.st-workspace[data-preset="review"]')).toBeVisible();
   await expect(page.locator('[data-workspace-panel="review"]')).toBeVisible();
   await expect(page.locator('[data-workspace-panel="review"]')).toContainText('凪');
@@ -163,7 +167,7 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await page.screenshot({ path: join(captureDirectory, 'after-desktop-review-dark.png') });
   await selectTheme(page, 'light');
 
-  await page.getByRole('button', { name: '執筆' }).click();
+  await useLayoutControl(page, '執筆');
   await selectTheme(page, 'paper');
   await page.screenshot({ path: join(captureDirectory, 'after-desktop-paper.png') });
   await selectTheme(page, 'dark');

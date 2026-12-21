@@ -1,11 +1,17 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
-import { fieldStyle } from '../../ui/field.css';
+import { fieldHeading, fieldStyle } from '../../ui/field.css';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import type { Library } from '../useProjectLibrary';
 import type { WorkCreation } from '../useWorkCreation';
 import type { WorkTransfer } from '../useWorkTransfer';
+
+/** What the host may focus in the works half: the way into the panel, and the work creation form. */
+export interface LibraryPanelHandle {
+  focusEntry(): HTMLElement | undefined;
+  openCreation(): HTMLElement | undefined;
+}
 
 /**
  * The works half of the library panel: choosing a work, creating one, and the transfer of a work. Everything it
@@ -21,6 +27,7 @@ export function LibraryPanel({
   creation,
   transfer,
   selectProject,
+  handle,
   children,
 }: {
   idPrefix: string;
@@ -31,30 +38,52 @@ export function LibraryPanel({
   creation: Pick<WorkCreation, 'createProject' | 'projectTitle' | 'setProjectTitle'>;
   transfer: WorkTransfer;
   selectProject: (projectId: string) => Promise<void>;
+  handle?: Ref<LibraryPanelHandle>;
   children?: ReactNode;
 }) {
+  const management = useRef<HTMLElement>(null);
+  const projectSelect = useRef<HTMLSelectElement>(null);
+  const creationDetails = useRef<HTMLDetailsElement>(null);
+  const creationSummary = useRef<HTMLElement>(null);
+  const creationInput = useRef<HTMLInputElement>(null);
+  useImperativeHandle(
+    handle,
+    () => ({
+      focusEntry: () => projectSelect.current ?? creationSummary.current ?? undefined,
+      openCreation: () => {
+        if (!creationDetails.current) return undefined;
+        creationDetails.current.open = true;
+        return creationInput.current ?? undefined;
+      },
+    }),
+    [],
+  );
   const { projects } = library;
   const { createProject, projectTitle, setProjectTitle } = creation;
   const { exportOpenWork, exportCurrentWork, importPortableWork } = transfer;
   return (
     <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
-      <section className={libraryStyle.panel}>
-        {(projects.length > 0 || projectId) && (
-          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project`}>
-            作品
-          </label>
-        )}
-        {(projects.length > 0 || projectId) && (
+      {(projects.length > 0 || projectId) && (
+        <section className={libraryStyle.panel}>
+          <div className={fieldHeading}>
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project`}>
+              作品
+            </label>
+            <Button type="button" tone="ghost" size="inline" onClick={() => management.current?.focus()}>
+              作品の管理へ
+            </Button>
+          </div>
           <Select
             className={libraryStyle.select}
             id={`${idPrefix}-pg-project`}
+            ref={projectSelect}
             data-ux-control="LIB-01.A"
             value={projectId}
             onChange={event => void selectProject(event.target.value)}
           >
             {projectId && !projects.some(item => item.id === projectId) && (
               <option value={projectId} disabled>
-                指定した作品を取得できません ({projectId})
+                {library.workError ? `指定した作品を取得できません (${projectId})` : '作品を読み込み中'}
               </option>
             )}
             {projects.map(item => (
@@ -63,8 +92,12 @@ export function LibraryPanel({
               </option>
             ))}
           </Select>
-        )}
-        {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
+          {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
+        </section>
+      )}
+      {children}
+      <section className={libraryStyle.panel} aria-label="作品の管理" tabIndex={-1} ref={management}>
+        <h3 className={libraryStyle.heading}>作品の管理</h3>
         {(!library.pageReady || library.nextCursor) && (
           <Button
             type="button"
@@ -78,14 +111,17 @@ export function LibraryPanel({
           </Button>
         )}
         {Boolean(library.pageReady) && <p>読み込み済みの作品: {projects.length}</p>}
-        <details className="pg-library-create">
-          <summary className={libraryStyle.summary}>作品を作成</summary>
+        <details className="pg-library-create" ref={creationDetails}>
+          <summary className={libraryStyle.summary} ref={creationSummary}>
+            作品を作成
+          </summary>
           <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
             <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project-title`}>
               作品名
             </label>
             <TextInput
               id={`${idPrefix}-pg-project-title`}
+              ref={creationInput}
               value={projectTitle}
               onChange={event => setProjectTitle(event.target.value)}
               maxLength={256}
@@ -153,7 +189,6 @@ export function LibraryPanel({
           {Boolean(transfer.status) && <p role="status">{transfer.status}</p>}
         </details>
       </section>
-      {children}
     </aside>
   );
 }

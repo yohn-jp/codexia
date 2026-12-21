@@ -6,7 +6,7 @@ import { resolveBracketInput } from './editor/cm/bracketLogic';
 import { dispatchManuscriptTransactions } from './editor/cm/editability';
 import { ellipsisNormalizeExtension, normalizeEllipsisInsert } from './editor/cm/ellipsisNormalize';
 import { externalDocumentSync } from './editor/cm/textAnchorDecorations';
-import { normalizeTypographySettings } from './editor/typography';
+import { normalizeTypographySettings, parseFontSizeInput } from './editor/typography';
 import { planWritingSymbol } from './editor/writingSymbols';
 
 // The Node/tsx test does not run Vite's vanilla-extract transform: evaluate the ruby styles in their file scope first.
@@ -115,4 +115,10 @@ test('typography preferences retain source ranges and reject invalid values', ()
     fontFamily: 'gothic',
   });
   assert.equal(normalizeTypographySettings({ maxWidth: 100 }).maxWidth, 960);
+});
+
+test('font size input stays a draft until it is a whole number in range', () => {
+  assert.equal(parseFontSizeInput('20'), 20);
+  assert.equal(parseFontSizeInput('14'), 14);
+  for (const draft of ['', '2', '25', '1.5', '-16', 'e', '１８']) assert.equal(parseFontSizeInput(draft), null);
 });

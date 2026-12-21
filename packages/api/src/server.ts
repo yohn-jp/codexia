@@ -77,7 +77,6 @@ const BETTER_AUTH_HTTP_ROUTES = [
   ['POST', '/api/auth/sign-in/sso'],
   ['POST', '/api/auth/sign-in/social'],
   ['GET', '/api/auth/callback/workspace-oidc'],
-  ['POST', '/api/auth/sign-up/email'],
   ['GET', '/api/auth/sso/callback/codexia-owner-oidc'],
   ['GET', '/api/auth/passkey/generate-authenticate-options'],
   ['POST', '/api/auth/passkey/verify-authentication'],

@@ -30,9 +30,6 @@ export const main = style({
   minWidth: '0',
   minHeight: '0',
   overflow: 'clip',
-  '@media': {
-    '(max-width: 900px)': { gridTemplateRows: 'auto minmax(0, 1fr) 30px' },
-  },
 });
 
 export const topbar = style({
@@ -41,6 +38,7 @@ export const topbar = style({
   display: 'flex',
   minWidth: '0',
   minHeight: '54px',
+  flexWrap: 'wrap',
   flex: '0 0 auto',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -51,8 +49,7 @@ export const topbar = style({
   borderBottom: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
   '@media': {
-    '(max-width: 850px)': { minHeight: '4.5rem' },
-    '(max-width: 900px)': { flexWrap: 'wrap', paddingBlock: '8px' },
+    '(max-width: 900px)': { paddingBlock: '4px', rowGap: '4px' },
     print: { display: 'none !important' },
   },
 });
@@ -60,12 +57,9 @@ export const topbar = style({
 export const identity = style({
   display: 'flex',
   minWidth: '0',
-  flex: '1 1 auto',
+  flex: '1 1 14rem',
   alignItems: 'center',
   gap: 'clamp(14px, 2vw, 30px)',
-  '@media': {
-    '(max-width: 900px)': { flex: '1 1 100%' },
-  },
 });
 
 export const wordmark = style({
@@ -112,7 +106,9 @@ export const breadcrumbCurrent = style({
 export const mastheadActions = style({
   display: 'flex',
   minWidth: '0',
-  flex: '0 0 auto',
+  flex: '0 1 auto',
+  marginInlineStart: 'auto',
+  flexWrap: 'wrap',
   alignItems: 'center',
   gap: '10px',
   '@container': {
