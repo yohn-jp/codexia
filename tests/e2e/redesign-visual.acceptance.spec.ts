@@ -132,9 +132,12 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(manuscriptEditor(page)).toBeVisible();
   await page.screenshot({ path: join(captureDirectory, 'after-desktop-writing-1024.png') });
-  await page.setViewportSize({ width: 1440, height: 900 });
-
+  const displayMenu = page.locator('.pg-editor-display-menu');
+  await displayMenu.locator('summary').click();
+  await expect(displayMenu.getByLabel('原稿の文字サイズ')).toBeVisible();
   await page.locator('.pg-editor-command-menu > summary').click();
+  await expect(displayMenu.getByLabel('原稿の文字サイズ')).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await openRevisionHistory(page);
   await expect(page.getByRole('region', { name: 'Revision履歴' })).toContainText('羅針盤');
   await page.getByText('最新版との違い', { exact: true }).click();

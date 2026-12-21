@@ -4,15 +4,15 @@ import { themeVars } from '../theme.css';
 
 /** Outline tree (作品の構成). The outline owns the look of its own rows, buttons and metadata. */
 
-export const list = style({ display: 'grid', gap: '4px', marginBlock: '14px 22px', padding: '0', listStyle: 'none' });
+export const list = style({ display: 'grid', gap: '4px', marginBlock: '8px 16px', padding: '0', listStyle: 'none' });
 
 export const item = style({ minWidth: '0' });
 
 export const row = recipe({
-  base: { display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr) auto 24px', alignItems: 'stretch', gap: '2px' },
+  base: { display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto 24px', alignItems: 'stretch', gap: '2px' },
   variants: {
     heading: {
-      true: { gridTemplateColumns: '20px minmax(0, 1fr)' },
+      true: { gridTemplateColumns: '24px minmax(0, 1fr)' },
       false: {},
     },
     dropTarget: {
@@ -23,10 +23,10 @@ export const row = recipe({
   defaultVariants: { heading: false, dropTarget: false },
 });
 
-/** Shared slot of the expand toggle and its spacer, so both occupy the same 20px column. */
+/** Shared slot of the expand toggle and its spacer, so both occupy the same 24px column. */
 const slot = style({
   display: 'grid',
-  width: '20px',
+  width: '24px',
   minHeight: '34px',
   placeItems: 'center',
   padding: '0',
@@ -42,7 +42,7 @@ export const toggle = style([
   {
     gap: '0.2rem',
     textAlign: 'start',
-    selectors: { '&:hover:not(:disabled)': { background: 'transparent' } },
+    selectors: { '&:hover:not(:disabled)': { background: themeVars.surfaceHover } },
   },
 ]);
 
@@ -51,12 +51,13 @@ export const spacer = slot;
 export const documentItem = style({
   display: 'grid',
   width: '100%',
+  gridTemplateColumns: 'minmax(0, 1fr)',
   justifyItems: 'start',
   gap: '0',
   textAlign: 'start',
   minWidth: '0',
   minHeight: '40px',
-  padding: '7px 9px',
+  padding: '5px 6px',
   border: '0',
   borderInlineStart: '2px solid transparent',
   borderRadius: '0',
@@ -77,7 +78,7 @@ export const documentItem = style({
 export const documentTitle = style({ maxInlineSize: '100%', overflowWrap: 'anywhere', textWrap: 'balance' });
 
 export const meta = recipe({
-  base: { display: 'block', margin: '1px 0 0', color: themeVars.muted, fontSize: '11px', fontWeight: '400' },
+  base: { display: 'block', margin: '1px 0 0', color: themeVars.muted, fontSize: '12px', fontWeight: '400' },
   variants: {
     selected: {
       true: { color: themeVars.ink },
@@ -90,7 +91,7 @@ export const meta = recipe({
 export const zoom = style({
   display: 'grid',
   width: '100%',
-  justifyItems: 'start',
+  placeItems: 'center',
   gap: '0.2rem',
   textAlign: 'start',
   minHeight: '40px',
@@ -100,14 +101,14 @@ export const zoom = style({
   borderRadius: '0',
   background: 'transparent',
   color: themeVars.muted,
-  fontSize: '11px',
-  selectors: { '&:hover:not(:disabled)': { background: 'transparent', color: themeVars.ink } },
+  fontSize: '12px',
+  selectors: { '&:hover:not(:disabled)': { background: themeVars.surfaceHover, color: themeVars.ink } },
 });
 
 export const drag = style({
   display: 'grid',
   width: '100%',
-  justifyItems: 'start',
+  placeItems: 'center',
   gap: '0.2rem',
   textAlign: 'start',
   minWidth: '24px',
@@ -122,7 +123,7 @@ export const drag = style({
   touchAction: 'none',
   userSelect: 'none',
   selectors: {
-    '&:hover:not(:disabled)': { background: 'transparent' },
+    '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
     '&:disabled': { cursor: 'grab' },
     '&:active': { cursor: 'grabbing' },
   },
