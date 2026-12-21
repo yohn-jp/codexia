@@ -3209,12 +3209,12 @@ preparedAuthorTest(
     const release = await holdRevisionHistory(page, matches);
     try {
       await Promise.all([page.waitForRequest(request => matches(new URL(request.url())), { timeout: 4_000 }), openRevisionHistory(page)]);
-      await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toBeVisible();
       await page.getByRole('button', { name: 'Revision履歴', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toHaveCount(0);
       await expect.poll(() => abandoned.length).toBeGreaterThan(0);
       expect(abandoned[0]).toMatch(/ABORTED/u);
-      await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
     } finally {
       await release();
     }
@@ -3316,7 +3316,7 @@ preparedAuthorTest(
         page.waitForRequest(request => revisionsUrl(new URL(request.url())), { timeout: 4_000 }),
         openRevisionHistory(page),
       ]);
-      await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toBeVisible();
       // The session is lost while that page is still waiting; the answer for it never arrives.
       const expire = (route: Route) =>
         route.fulfill({
@@ -3339,13 +3339,13 @@ preparedAuthorTest(
       await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
       // The same author resumed on the same document and head. The list that waited for the lost session is not
       // left open and loading; the waiting request was abandoned, so a new read can proceed.
-      await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
       await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toHaveCount(0);
     } finally {
       await release();
     }
     await openRevisionHistory(page);
     await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
   },
 );
