@@ -30,26 +30,6 @@ export const themeControl = recipe({
 
 export type ThemeControlVariants = NonNullable<RecipeVariants<typeof themeControl>>;
 
-export const themeSelect = recipe({
-  base: {
-    maxInlineSize: '100%',
-    minWidth: '0',
-    minHeight: '2.75rem',
-    border: `1px solid ${themeVars.inputBorder}`,
-    borderRadius: '0.35rem',
-    color: themeVars.ink,
-    background: themeVars.paper,
-    font: 'inherit',
-  },
-  variants: {
-    placement: {
-      inline: { padding: '0.35rem 0.5rem' },
-      header: { padding: '0.35rem 8px', fontSize: '12px' },
-    },
-  },
-  defaultVariants: { placement: 'inline' },
-});
-
 export const themeError = style({
   position: 'absolute',
   top: '100%',
@@ -57,7 +37,7 @@ export const themeError = style({
   zIndex: '4',
   padding: '0.35rem 0.55rem',
   border: `1px solid ${themeVars.errorBorder}`,
-  borderRadius: '0.35rem',
+  borderRadius: themeVars.radiusControl,
   color: themeVars.errorText,
   background: themeVars.errorBg,
   fontSize: '0.75rem',

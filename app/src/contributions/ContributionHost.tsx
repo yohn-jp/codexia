@@ -8,15 +8,14 @@ import {
   snapshotKey,
   type UiContribution,
 } from '@codexia/contracts';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { readActionChangeSet } from '../api-knowledge';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
 import type { BrowserJournal, JournalProposalOwnership } from '../storage/journal';
-import { Select } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './ContributionHost.css';
-import { discoverableContributions, workspaceContributions } from './catalog';
+import { workspaceContributions } from './catalog';
 
 const NATIVE_REVIEW_REFERENCE_ACTIONS = new Set([
   'publishing.episodes.propose',
@@ -25,86 +24,8 @@ const NATIVE_REVIEW_REFERENCE_ACTIONS = new Set([
   'nlp.updateExternalConsent',
 ]);
 
-const SLOT_LABELS = {
-  editor: '執筆ツール',
-  dock: 'ドック',
-  inspection: '確認',
-  review: 'レビュー',
-  settings: '設定',
-} as const;
-
-export function ContributionHost({
-  projectId,
-  authorScope,
-  slot,
-  contributions,
-  modules,
-  snapshot,
-  refresh,
-  journal,
-  onProposalStored,
-  onNativeChangeSetProposed,
-  readCurrentEditor,
-}: {
-  projectId: string;
-  authorScope: string;
-  slot: UiContribution['slot'];
-  contributions: UiContribution[];
-  modules: ModuleStatus[];
-  snapshot: SnapshotId;
-  refresh: () => Promise<void>;
-  journal: BrowserJournal | null;
-  onProposalStored: () => void;
-  onNativeChangeSetProposed: (projectId: string, changeSetId: string) => void;
-  readCurrentEditor: () => BrowserEditorDocument | null;
-}) {
-  const visible = discoverableContributions(contributions, modules, slot);
-  const [selection, setSelection] = useState('');
-  const headingId = useId();
-  const selectorId = useId();
-  const selected = visible.find(item => item.id === selection);
-  useEffect(() => {
-    if (selection && !selected) setSelection('');
-  }, [selection, selected]);
-  if (visible.length === 0) return null;
-
-  return (
-    <section className={`contribution-host contribution-host-${slot} ${styles.host}`} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.heading}>
-        {SLOT_LABELS[slot]}
-      </h2>
-      <label className="contribution-selector" htmlFor={selectorId}>
-        <span>機能を選択</span>
-        <Select id={selectorId} value={selected?.id ?? ''} onChange={event => setSelection(event.currentTarget.value)}>
-          <option value="">選択してください</option>
-          {visible.map(item => (
-            <option key={item.id} value={item.id}>
-              {item.title}（{item.module}）
-            </option>
-          ))}
-        </Select>
-      </label>
-      {selected && (
-        <MountedContribution
-          key={selected.id}
-          item={selected}
-          projectId={projectId}
-          authorScope={authorScope}
-          snapshot={snapshot}
-          refresh={refresh}
-          journal={journal}
-          onProposalStored={onProposalStored}
-          onNativeChangeSetProposed={onNativeChangeSetProposed}
-          readCurrentEditor={readCurrentEditor}
-        />
-      )}
-    </section>
-  );
-}
-
 export function MountedContribution({
   item,
-  showTitle = true,
   projectId,
   authorScope,
   snapshot,
@@ -118,7 +39,6 @@ export function MountedContribution({
   keepAcrossSnapshots = false,
 }: {
   item: UiContribution;
-  showTitle?: boolean;
   projectId: string;
   authorScope: string;
   snapshot: SnapshotId | null;
@@ -174,7 +94,7 @@ export function MountedContribution({
     setError('');
     const loader = moduleBrowserLoaders[item.module];
     if (!loader) {
-      setError('この機能のブラウザーパネルは選択中の Core プロファイルに含まれていません。');
+      setError('この機能は現在の構成に含まれていないため、パネルを表示できません。');
       return;
     }
 
@@ -196,7 +116,7 @@ export function MountedContribution({
             ? async path => {
                 if (controller.signal.aborted) throw new DOMException('Panel closed', 'AbortError');
                 const navigate = hostCallbacksRef.current.navigateDocument;
-                if (!navigate) throw new Error('Document navigation is unavailable.');
+                if (!navigate) throw new Error('この操作では文書を移動できません。');
                 await navigate(path);
               }
             : undefined,
@@ -210,10 +130,10 @@ export function MountedContribution({
             const nativeReviewReference = NATIVE_REVIEW_REFERENCE_ACTIONS.has(actionId);
             if (result.ok && (nativeReviewReference || actionId === 'core.hierarchy.reorder')) {
               const changeSet = readActionChangeSet(result.data, nativeReviewReference);
-              if (changeSet.projectId !== projectId) throw new Error('ChangeSet belongs to a different project.');
+              if (changeSet.projectId !== projectId) throw new Error('この変更セットは別の作品のものです。');
               hostCallbacksRef.current.onNativeChangeSetProposed(changeSet.projectId, changeSet.id);
             } else if (result.ok && result.proposals?.length) {
-              if (!journal) throw new Error('Browser recovery storage is unavailable; the module proposal was not delivered to its panel.');
+              if (!journal) throw new Error('ブラウザーの復旧用保存領域を使えないため、提案をパネルへ渡せませんでした。');
               for (const proposal of result.proposals) await journal.putProposal(snapshot.projectId, authorScope, proposal);
               if (result.proposals.length > 0) hostCallbacksRef.current.onProposalStored();
             }
@@ -223,7 +143,7 @@ export function MountedContribution({
             const isCancelled = () => cancelled || controller.signal.aborted;
             const abortError = () => new DOMException('Panel closed', 'AbortError');
             if (isCancelled()) throw abortError();
-            if (!journal) throw new Error('Browser recovery storage is unavailable; the module proposal was not delivered to its panel.');
+            if (!journal) throw new Error('ブラウザーの復旧用保存領域を使えないため、提案をパネルへ渡せませんでした。');
             const snapshot = getSnapshot();
             const proposalJournal = journal;
             const ownedProposals = new Map<string, JournalProposalOwnership>();
@@ -306,7 +226,7 @@ export function MountedContribution({
           dispose = cleanup;
         }
       } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : 'Contribution panel could not be loaded.');
+        if (!cancelled) setError(cause instanceof Error ? cause.message : 'パネルを読み込めませんでした。');
       }
     })();
 
@@ -319,7 +239,6 @@ export function MountedContribution({
 
   return (
     <article className={`contribution-card ${styles.card}`} aria-label={item.title}>
-      {showTitle ? <h3 className={styles.cardTitle}>{item.title}</h3> : null}
       {Boolean(error) && (
         <StatusMessage tone="error" data-kind="error" role="status">
           {error}
@@ -341,6 +260,6 @@ export function WorkspaceContribution(
     item => item.id === props.item.id && item.module === props.item.module && item.action === props.item.action,
   );
   if (!allowed) return <p role="status">このパネルは利用できません。</p>;
-  // This form opens with its setup heading; the workspace already names the Assistant panel.
-  return <MountedContribution {...props} showTitle={props.item.id !== 'assistant.context'} />;
+  // The workspace panel header already names the panel; the module's own sections follow directly.
+  return <MountedContribution {...props} />;
 }

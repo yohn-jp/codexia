@@ -80,7 +80,7 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
   }
 
   await expect(projects.locator(`option[value="${createdId}"]`)).toHaveText(title);
-  await expect(page.getByText('PostgreSQLの状態を読み込んでいます。', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('作品の状態を読み込んでいます。', { exact: true })).toHaveCount(0);
   await expect(projects).toHaveValue(next.project.id);
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(draft);
 });
@@ -2171,7 +2171,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   await outline.locator('.pg-library-create > summary').click();
   await outline.getByLabel('作品名').fill(projectTitle);
   await outline.locator('.pg-library-create').getByRole('button', { name: '作成', exact: true }).click();
-  const editorAlert = page.getByRole('main', { name: 'PostgreSQL原稿編集' }).getByRole('alert');
+  const editorAlert = page.getByRole('main', { name: '原稿編集' }).getByRole('alert');
   await expect(editorAlert).toHaveText('synthetic gateway timeout');
   await expect(editorAlert).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(1);
@@ -2297,10 +2297,10 @@ test('[TEST-DATA-001-001] Git store selector cannot bypass PostgreSQL-only autho
   });
   await authorizeAuthor('desktop', page, {
     path: '/desktop/?store=git',
-    expectedView: page.getByRole('heading', { name: 'PostgreSQLへ接続できません' }),
+    expectedView: page.getByRole('heading', { name: '保存先へ接続できません' }),
   });
-  await expect(page.getByRole('heading', { name: 'PostgreSQLへ接続できません' })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('PostgreSQL保存基盤が利用できません');
+  await expect(page.getByRole('heading', { name: '保存先へ接続できません' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('保存基盤が利用できません');
   await expect(workspaceHeading(page)).toHaveCount(0);
 });
 

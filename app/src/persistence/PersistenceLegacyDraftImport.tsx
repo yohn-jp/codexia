@@ -63,7 +63,7 @@ export function PersistenceLegacyDraftImport({ targetKey, targetLabel, beforeImp
   }
   return (
     <details className="pg-legacy-import">
-      <summary className={librarySummary}>旧ブラウザーDraftの回復</summary>
+      <summary className={librarySummary}>旧ブラウザーの下書きを回復</summary>
       <p>保存元と移行先を確認して取り込んでください。旧記録には作者情報がありません。</p>
       <Button tone="outline" size="control" type="button" onClick={inspect} disabled={busy}>
         旧Draftを確認

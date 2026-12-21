@@ -505,7 +505,7 @@ async function openFixtureScene(
   await expect(page.getByRole('heading', { name: scene.document.title, exact: true })).toBeVisible();
   await expect(manuscriptEditor(page)).toBeVisible();
   await expect(page.getByLabel('作品', { exact: true })).toHaveValue(fixture.project.id);
-  await expect(page.locator('.pg-editor-heading .eyebrow')).toContainText(fixture.project.title);
+  await expect(page.getByRole('navigation', { name: '現在の原稿' })).toContainText(fixture.project.title);
   await expect
     .poll(async () =>
       manuscriptEditor(page)
@@ -1744,7 +1744,17 @@ test('a failed workspace record write preserves the previous dock and floating l
     };
   }, oldSnapshot.key);
   await useLayoutControl(page, '配置を保存');
-  await expect(page.locator('.st-workspace-message')).toContainText('保存できませんでした');
+  const notice = page.locator('.st-workspace-message');
+  await expect(notice).toContainText('保存できませんでした');
+  // The failure remains readable below both a bottom-clamped and a maximized float.
+  await page.setViewportSize({ width: 640, height: 290 });
+  for (const maximized of [false, true]) {
+    if (maximized) await floating.getByRole('button', { name: '作品と構成を最大化' }).press('Space');
+    const [frameBox, noticeBox] = await Promise.all([floating.boundingBox(), notice.boundingBox()]);
+    assert.ok(frameBox && noticeBox);
+    expect(frameBox.y + frameBox.height).toBeLessThanOrEqual(noticeBox.y);
+  }
+  await floating.getByRole('button', { name: '作品と構成を元のサイズに戻す' }).press('Space');
   await page.evaluate(() => {
     const prototype = Storage.prototype as Storage & { __workspaceOriginalSetItem?: typeof Storage.prototype.setItem };
     if (prototype.__workspaceOriginalSetItem) prototype.setItem = prototype.__workspaceOriginalSetItem;
@@ -1779,6 +1789,25 @@ test('desktop activity stays selected on denied navigation and narrow appearance
   await expect(review).toHaveAttribute('aria-pressed', 'false');
   await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: '日本語', bubbles: true })));
   await page.setViewportSize({ width: 650, height: 900 });
+  await review.press('Tab');
+  const panelList = navigation.locator('summary');
+  await expect(panelList).toBeFocused();
+  // A click-through notice can still hide the keyboard focus outline at this width.
+  expect(
+    await panelList.evaluate(trigger => {
+      const notice = document.querySelector('.st-workspace-message')?.getBoundingClientRect();
+      if (!notice) return false;
+      const box = trigger.getBoundingClientRect();
+      const style = getComputedStyle(trigger);
+      const ring = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+      return (
+        notice.bottom <= box.top - ring ||
+        notice.top >= box.bottom + ring ||
+        notice.right <= box.left - ring ||
+        notice.left >= box.right + ring
+      );
+    }),
+  ).toBe(true);
   const theme = page.getByLabel('外観');
   await expect(theme).toBeVisible();
   await theme.selectOption('paper');

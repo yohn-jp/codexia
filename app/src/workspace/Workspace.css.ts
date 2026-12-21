@@ -33,8 +33,25 @@ const controlSelectors = {
   '&:focus-visible': { zIndex: '2' },
 } satisfies StyleRule['selectors'];
 
+const workspaceSurfaceAnchor = '--st-workspace-surface';
+
+/** The entire floating coordinate space ends before its sibling notice, without changing its origin. */
+export const workspaceWithNotice = style({
+  display: 'flex',
+  flex: '1 1 auto',
+  flexDirection: 'column',
+  minInlineSize: '0',
+  minBlockSize: '0',
+  anchorScope: workspaceSurfaceAnchor,
+});
+
+/** Maximized frames retain their viewport offsets but stop at the bottom of the actual workspace. */
+const maximizedInsets = `145px 14px max(42px, anchor(${workspaceSurfaceAnchor} bottom, 42px)) 70px`;
+const narrowMaximizedInsets = `110px 7px max(35px, anchor(${workspaceSurfaceAnchor} bottom, 35px)) 50px`;
+
 /** Presentation of the workspace root; `--paper`, `--line` and `--toolbar-bg` are read by feature panels. */
 export const workspace = style({
+  anchorName: workspaceSurfaceAnchor,
   position: 'relative',
   display: 'flex',
   width: '100%',
@@ -379,7 +396,7 @@ const panelRule = (maximized: boolean, editor: boolean, elsewhere: boolean): Sty
   ...(maximized
     ? {
         position: 'fixed',
-        inset: '145px 14px 42px 70px',
+        inset: maximizedInsets,
         width: 'auto',
         height: 'auto',
         maxWidth: 'none',
@@ -525,23 +542,13 @@ export const panelBody = styleVariants({ plain: 'plain', editor: 'editor', outli
 
 export const unavailable = style({ margin: '1rem', color: themeVars.muted });
 
-/** Transient notice laid over the Workspace corner, so showing it never moves the panels below the toolbar. */
+/** The notice takes space below the panels without shifting their starting edge or covering the toolbar. */
 export const messageLine = style({
-  position: 'absolute',
-  zIndex: '40',
-  insetBlockEnd: '12px',
-  insetInlineStart: '12px',
-  maxInlineSize: 'calc(100% - 24px)',
-  margin: '0',
-  paddingBlock: '4px',
-  paddingInline: '10px',
-  border: `1px solid ${themeVars.folioEdge}`,
-  borderRadius: '4px',
-  color: themeVars.accentStrong,
-  background: themeVars.canvas,
-  boxShadow: themeVars.shadowPopover,
-  fontSize: '12px',
-  pointerEvents: 'none',
+  flex: '0 0 auto',
+  alignSelf: 'center',
+  maxInlineSize: '100%',
+  maxBlockSize: '25%',
+  overflow: 'auto',
 });
 
 export const storageState = style({
@@ -573,9 +580,9 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   display: 'flex',
   flexDirection: 'column',
   minWidth: '180px',
-  minHeight: '150px',
+  minHeight: maximized ? '0' : '150px',
   ...(maximized
-    ? { inset: '145px 14px 42px 70px', width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
+    ? { inset: maximizedInsets, width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
     : {
         left: floatDisplayedLeft,
         top: floatDisplayedTop,
@@ -590,7 +597,7 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   background: themeVars.paper,
   boxShadow: themeVars.shadowFloatActive,
   overflow: 'hidden',
-  ...(maximized ? { '@media': { '(max-width: 760px)': { inset: '110px 7px 35px 50px' } } } : {}),
+  ...(maximized ? { '@media': { '(max-width: 760px)': { inset: narrowMaximizedInsets } } } : {}),
   selectors: { '&:focus-within': { zIndex: maximized ? '35' : '9' } },
 });
 export const floatFrame = styleVariants({ plain: false, maximized: true }, m => floatFrameRule(m));

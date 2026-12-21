@@ -1,24 +1,8 @@
 import { style } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
+import { selectedSurface } from '../ui/selection.css';
 
 const panelBorder = `1px solid ${themeVars.line}`;
-
-/** Text field on the page background, shared by console forms. */
-export const pageField = style({
-  minInlineSize: 0,
-  inlineSize: '100%',
-  minBlockSize: '2.75rem',
-  padding: '0.55rem 0.7rem',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '0.35rem',
-  color: themeVars.ink,
-  background: themeVars.pageBg,
-  font: 'inherit',
-  fontWeight: 'normal',
-  selectors: {
-    '&:user-invalid, &[aria-invalid="true"]': { borderColor: themeVars.errorBorder },
-  },
-});
 
 export const root = style({
   height: '100vh',
@@ -43,8 +27,8 @@ const row = style({
 export const masthead = style([
   row,
   {
-    minHeight: '3.25rem',
-    paddingBlockEnd: '0.8rem',
+    minHeight: themeVars.headerHeight,
+    paddingBlockEnd: themeVars.spaceMd,
     borderBottom: panelBorder,
     '@media': { '(max-width: 35rem)': { alignItems: 'flex-start', flexWrap: 'wrap' } },
   },
@@ -72,7 +56,6 @@ export const brand = style({
 });
 
 export const brandMark = style({ color: themeVars.accent });
-export const brandIcon = style({ inlineSize: '1.75rem', blockSize: '1.75rem', borderRadius: '0.4rem' });
 
 /** Placement only; color, border and size come from Button. */
 export const returnButton = style({ minWidth: '0', whiteSpace: 'normal' });
@@ -97,7 +80,7 @@ export const sidebar = style({
   alignSelf: 'start',
   padding: '1rem',
   border: panelBorder,
-  borderRadius: '0.65rem',
+  borderRadius: themeVars.radiusPanel,
   background: themeVars.paper,
   '@media': { '(max-width: 35rem)': { padding: '0.75rem' } },
 });
@@ -113,19 +96,19 @@ export const sidebarNav = style({
 export const sidebarLink = style({
   display: 'flex',
   alignItems: 'center',
-  minHeight: '2.75rem',
+  minHeight: themeVars.controlHeight,
   padding: '0.5rem 0.65rem',
-  borderRadius: '0.35rem',
+  border: '1px solid transparent',
+  borderRadius: themeVars.radiusControl,
   color: themeVars.ink,
   textDecoration: 'none',
   overflowWrap: 'anywhere',
   selectors: {
     '&:hover': { background: themeVars.surfaceHover },
     '&[aria-current="page"]': {
+      ...selectedSurface,
       color: themeVars.accentStrong,
       fontWeight: '700',
-      background: themeVars.surfaceSelected,
-      boxShadow: `inset 3px 0 ${themeVars.surfaceSelectedBorder}`,
     },
   },
 });
@@ -161,15 +144,6 @@ export const lead = style({
   overflowWrap: 'anywhere',
 });
 
-export const eyebrow = style({
-  margin: '0 0 0.65rem',
-  color: themeVars.muted,
-  fontSize: '0.74rem',
-  fontWeight: '700',
-  letterSpacing: '0.08em',
-  overflowWrap: 'anywhere',
-});
-
 export const cards = style({
   display: 'grid',
   gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
@@ -186,7 +160,7 @@ export const card = style({
   minHeight: '9rem',
   padding: '1rem',
   border: panelBorder,
-  borderRadius: '0.55rem',
+  borderRadius: themeVars.radiusPanel,
   color: themeVars.ink,
   background: themeVars.paper,
   textDecoration: 'none',
@@ -207,7 +181,7 @@ export const panel = style({
   marginBlockStart: '1.25rem',
   padding: 'clamp(1rem, 3vw, 1.5rem)',
   border: panelBorder,
-  borderRadius: '0.65rem',
+  borderRadius: themeVars.radiusPanel,
   background: themeVars.paper,
 });
 
@@ -216,7 +190,7 @@ export const signIn = style([panel, { width: 'min(38rem, 100%)', margin: 'clamp(
 export const link = style({
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: '2.75rem',
+  minHeight: themeVars.controlHeight,
   color: themeVars.accentStrong,
   fontWeight: '650',
   selectors: { '&:hover': { textDecorationThickness: '2px' } },
@@ -237,28 +211,9 @@ export const actions = style([actionRow, { marginBlockStart: '1.25rem' }]);
 export const authActions = style([actionRow, { marginBlockStart: '1.5rem' }]);
 export const formActions = style([actionRow, { marginBlockStart: '0.75rem' }]);
 
-export const alert = style({
-  padding: '0.75rem',
-  borderInlineStart: `3px solid ${themeVars.error}`,
-  color: themeVars.errorText,
-  background: themeVars.errorBg,
-  lineHeight: '1.5',
-  overflowWrap: 'anywhere',
-});
-
 export const setup = style([panel, { width: 'min(37rem, 100%)', marginInline: 'auto', marginBlockStart: 'clamp(1.5rem, 6vh, 4rem)' }]);
 
 export const setupForm = style({ display: 'grid', gap: '.6rem', marginBlockStart: '1.5rem' });
 export const setupLabel = style({ marginBlockStart: '.35rem', fontWeight: '650' });
 export const setupHint = style({ color: themeVars.muted, lineHeight: '1.55' });
 export const setupSubmit = style({ justifySelf: 'start', marginBlockStart: '.6rem' });
-export const setupError = style([
-  lead,
-  {
-    padding: '.75rem',
-    border: `1px solid ${themeVars.errorBorder}`,
-    borderRadius: '.35rem',
-    color: themeVars.errorText,
-    background: themeVars.errorBg,
-  },
-]);

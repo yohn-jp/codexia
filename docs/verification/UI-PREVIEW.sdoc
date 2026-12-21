@@ -94,7 +94,7 @@ STATEMENT: >>>
 - **`EUNSUPPORTEDPROTOCOL workspace:*`**: npm installを使わず、repository rootで `pnpm install --frozen-lockfile` を実行する。
 - **Viteの `browser-modules` importが見つからない**: Viteを直接起動しない。preview buildはUI配信前に正規profile generatorを呼び出す。
 - **`ERR_CONNECTION_REFUSED` または空のscan JSON**: preview commandが起動中であることと、`ui:scan` が対応するsnapshot sessionを認識していることを確認する。scannerはURL scanの失敗を拒否する。
-- **`PostgreSQLへ接続できません (404)`**: Vite専用portはAPI serverではない。APIとDesktop UIを同じoriginから配信するpreview port（既定値は `4173`）を使う。
+- **`保存先へ接続できません (404)`**: Vite専用portはAPI serverではない。APIとDesktop UIを同じoriginから配信するpreview port（既定値は `4173`）を使う。
 - **Browser captureに失敗する**: 前述の手順でChromiumを導入してから `ui:preview` を再実行する。APIを調べる間だけ `ui:preview --no-capture` を使う方法もある。
 - **Portが使用中**: `pnpm ui:preview --port 4181` を実行する。scannerは実行中のsessionからsnapshot portを取得する。
 

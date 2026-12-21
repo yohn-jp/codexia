@@ -97,9 +97,9 @@ Desktop Reactの静的スタイルの構造と所有権を定める。例外は�
 
 例外: `editor/codemirror.css.ts`（CodeMirrorが生成するDOM）、`oauth*.css.ts`（分離されたOAuth entryのbundle）。
 
-**期限を定めて扱う残存負債**（構造移行だけでは解消せず、恒久的な例外にはしない）:
+**共通値のトークン**: 角丸（`radiusControl`・`radiusPanel`）、余白（`spaceXs`〜`spaceXl`、YAMLのxs〜xlに対応）、UIの文字サイズ（`fontSizeBody`・`fontSizeSmall`）、操作の高さ（`controlHeight`・`controlHeightCompact`・`controlHeightDense`）、ヘッダー高さ（`headerHeight`）は`theme-tokens.ts`のセマンティックトークンで管理する。共通部品とshellはこれを参照し、同じ意味の値を再宣言しない。原稿の組版と、まだ意味が揃っていない局所の寸法はトークン化の対象外とし、移行は触れた部品から進める。
 
-- 文字サイズ・余白・角丸の共通値は未整理であり、セマンティックトークン化済みなのは色・影・Shell面だけ。
+**選択・通知・ブランド**: 選択中・現在位置は`ui/selection.css.ts`の塗りと全周の境界で示し、片側だけの装飾線は使わない（階層を示すガイド線、区切り線は維持する）。通知は`StatusMessage`の`frame="notice"`で全周を囲み、トーンで色を変える。ブランドマークは`ui/BrandMark`だけが描く。フォームの部品は`BrowserPanelFormPart`が定める表現契約を`contributions/ContributionHost.css.ts`が実装し、モジュールは部品名だけを指定する。
 
 **共通規則**:
 

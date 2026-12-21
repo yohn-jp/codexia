@@ -37,7 +37,6 @@ export const brand = style({
   fontWeight: '600',
   letterSpacing: '0.1em',
 });
-export const brandMark = style({ inlineSize: '1.75rem', blockSize: '1.75rem', borderRadius: '0.4rem' });
 
 /** Console navigation failure notice, fixed to the viewport bottom. */
 export const navError = style({

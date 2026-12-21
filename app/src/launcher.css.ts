@@ -16,7 +16,6 @@ export const page = style({
 });
 
 export const brand = style({ display: 'flex', alignItems: 'center', gap: '0.75rem' });
-export const brandMark = style({ inlineSize: '2.5rem', blockSize: '2.5rem', borderRadius: '0.6rem', boxShadow: themeVars.shadowPopover });
 export const brandName = style({ color: themeVars.ink, fontSize: '1.1rem', fontWeight: '600', letterSpacing: '0.12em' });
 
 export const headline = style({

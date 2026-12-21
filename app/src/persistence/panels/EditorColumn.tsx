@@ -11,7 +11,7 @@ import type { DocumentEvidence } from '../useDocumentEvidence';
 /** The landmark of the manuscript panel. The workspace places the dialog, the notices and the open manuscript in it. */
 export function EditorColumn({ children }: { children: ReactNode }) {
   return (
-    <main className={`pg-editor-column ${editorColumn.column}`} aria-label="PostgreSQL原稿編集">
+    <main className={`pg-editor-column ${editorColumn.column}`} aria-label="原稿編集">
       {children}
     </main>
   );
@@ -25,7 +25,6 @@ export function ManuscriptSection({
   coordinator,
   active,
   reading,
-  writingContext,
   documentEvidence,
   saveFailureDetail,
   sessionBlocked,
@@ -35,7 +34,6 @@ export function ManuscriptSection({
   coordinator: WorkspaceAuthoringCoordinator;
   active: ActiveStructure;
   reading: boolean;
-  writingContext: string;
   documentEvidence: Pick<DocumentEvidence, 'loading' | 'issue' | 'retry'>;
   saveFailureDetail: { identity: { projectId: string; documentId: string }; message: string } | null;
   sessionBlocked: boolean;
@@ -46,7 +44,6 @@ export function ManuscriptSection({
     <section className={`pg-editor ${editorColumn.surface}`} data-reader={reading ? 'true' : undefined} aria-label={active.document.title}>
       <div className={`pg-editor-heading ${editorStyle.heading}`}>
         <div className={editorStyle.titleGroup}>
-          <p className={`eyebrow ${editorStyle.headingEyebrow}`}>{writingContext}</p>
           <h2 className={editorStyle.headingTitle}>{active.document.title}</h2>
         </div>
         <SaveStateDisclosure

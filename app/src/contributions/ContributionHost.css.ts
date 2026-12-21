@@ -5,69 +5,68 @@ import { buttonStyle } from '../ui/button.css';
 import { fieldStyle } from '../ui/field.css';
 import { statusMarginBlock, statusStyle } from '../ui/status.css';
 
-export const host = style({
-  margin: '1rem 0',
-  padding: '1rem',
-  border: `1px solid ${themeVars.line}`,
-  borderRadius: '0.55rem',
-  background: themeVars.paper,
-  '@media': { print: { display: 'none !important' } },
-});
+/** A module panel fills the workspace panel body. The workspace owns the frame and the title; this adds neither, only the inset. */
+export const card = style({ minWidth: '0', paddingBlock: themeVars.spaceSm, paddingInline: themeVars.spaceMd });
 
-export const heading = style({ margin: '0 0 0.7rem', fontSize: '1rem' });
-
-export const card = style({
-  minWidth: '0',
-  padding: '0.75rem',
-  border: `1px solid ${themeVars.line}`,
-  borderRadius: '0.45rem',
-  background: themeVars.proposalBg,
-});
-
-export const cardTitle = style({ margin: '0 0 0.55rem', fontSize: '0.92rem' });
-
-/** Layout for module-owned form DOM. Controls themselves use the shared desktop recipes. */
+/**
+ * Presentation of module-created form DOM: the host's answer to `BrowserPanelFormPart`.
+ * Layout parts own spacing only. Control parts reuse the shared recipes, so a module never restyles a control.
+ */
 export const browserPanelForm: Record<BrowserPanelFormPart, string> = {
-  stack: style({ display: 'grid', gap: '1rem', minInlineSize: 0 }),
+  stack: style({ display: 'grid', gap: themeVars.spaceLg, minInlineSize: 0 }),
   section: style({
     display: 'grid',
-    gap: '0.625rem',
+    gap: themeVars.spaceSm,
     minInlineSize: 0,
-    selectors: { '&:not(:first-child)': { borderBlockStart: `1px solid ${themeVars.line}`, paddingBlockStart: '0.875rem' } },
+    selectors: { '&:not(:first-child)': { borderBlockStart: `1px solid ${themeVars.line}`, paddingBlockStart: themeVars.spaceMd } },
   }),
-  heading: style({ margin: 0, color: themeVars.ink, fontSize: '0.875rem', fontWeight: 650, lineHeight: 1.4 }),
-  help: style({ margin: 0, color: themeVars.muted, fontSize: '0.8125rem', lineHeight: 1.55, overflowWrap: 'anywhere' }),
-  field: style({ display: 'grid', gap: '0.25rem', minInlineSize: 0, fontSize: '0.875rem', lineHeight: 1.4, color: themeVars.ink }),
+  heading: style({ margin: 0, color: themeVars.ink, fontSize: themeVars.fontSizeBody, fontWeight: 650, lineHeight: 1.4 }),
+  help: style({ margin: 0, color: themeVars.muted, fontSize: themeVars.fontSizeSmall, lineHeight: 1.55, overflowWrap: 'anywhere' }),
+  field: style({
+    display: 'grid',
+    gap: themeVars.spaceXs,
+    minInlineSize: 0,
+    fontSize: themeVars.fontSizeBody,
+    lineHeight: 1.4,
+    color: themeVars.ink,
+  }),
   compact: style({ display: 'block', maxInlineSize: '8rem' }),
   consent: style({
     display: 'flex',
     alignItems: 'center',
-    gap: '0.625rem',
-    minBlockSize: '2.4rem',
-    fontSize: '0.875rem',
+    gap: themeVars.spaceSm,
+    minBlockSize: themeVars.controlHeightCompact,
+    fontSize: themeVars.fontSizeBody,
     lineHeight: 1.45,
     color: themeVars.ink,
     cursor: 'pointer',
     selectors: { '&:has(input:disabled)': { color: themeVars.muted, cursor: 'not-allowed' } },
   }),
-  actions: style({ display: 'flex', flexWrap: 'wrap', columnGap: '0.5rem', rowGap: '0.375rem', alignItems: 'center', minInlineSize: 0 }),
+  actions: style({ display: 'flex', flexWrap: 'wrap', gap: themeVars.spaceSm, alignItems: 'center', minInlineSize: 0 }),
   text: fieldStyle({ control: 'text' }),
   select: fieldStyle({ control: 'select' }),
   check: fieldStyle({ control: 'check' }),
-  primary: style([buttonStyle({ tone: 'primary', size: 'compact' }), { fontSize: '0.875rem' }]),
-  secondary: style([buttonStyle({ tone: 'outline', size: 'compact' }), { fontSize: '0.875rem' }]),
+  radio: fieldStyle({ control: 'radio' }),
+  primary: style([buttonStyle({ tone: 'primary', size: 'compact' }), { fontSize: themeVars.fontSizeBody }]),
+  secondary: style([buttonStyle({ tone: 'outline', size: 'compact' }), { fontSize: themeVars.fontSizeBody }]),
   status: style([
     statusStyle(),
     {
       display: 'block',
       minInlineSize: 0,
-      fontSize: '0.8125rem',
+      fontSize: themeVars.fontSizeSmall,
       overflowWrap: 'anywhere',
       vars: { [statusMarginBlock]: '0' },
       selectors: { '&:empty': { minBlockSize: 0, position: 'absolute' } },
     },
   ]),
-  endpoint: style({ display: 'block', minInlineSize: 0, color: themeVars.muted, fontSize: '0.8125rem', overflowWrap: 'anywhere' }),
+  endpoint: style({
+    display: 'block',
+    minInlineSize: 0,
+    color: themeVars.muted,
+    fontSize: themeVars.fontSizeSmall,
+    overflowWrap: 'anywhere',
+  }),
   result: style({
     margin: 0,
     minInlineSize: 0,

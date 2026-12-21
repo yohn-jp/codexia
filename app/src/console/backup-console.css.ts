@@ -64,3 +64,6 @@ export const listItem = style({
 });
 export const detailRow = style({ display: 'contents' });
 export const runId = style({ marginInlineStart: '0.6rem', fontWeight: 'normal' });
+
+/** A failure notice and its one follow-up action. */
+export const feedback = style({ display: 'grid', justifyItems: 'start', gap: themeVars.spaceSm });

@@ -70,7 +70,7 @@ export function EditorNotices({
       {!project && !projectId && libraryPageReady && !libraryPageLoading && projectCount === 0 && !pageError && !libraryError && (
         <section className={`pg-empty ${noticeStyle.empty}`}>
           <h2 className={noticeStyle.emptyHeading}>最初の作品を作成してください</h2>
-          <p className={noticeStyle.emptyText}>作品、原稿Revision、Knowledge、EvidenceはPostgreSQLへ保存されます。</p>
+          <p className={noticeStyle.emptyText}>作品、原稿の版、知識、根拠は保存先へ保存されます。</p>
           <Button tone="outline" size="control" type="button" onClick={() => openCreation('project')}>
             最初の作品を作成
           </Button>
