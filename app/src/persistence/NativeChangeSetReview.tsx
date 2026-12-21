@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
+import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './NativeChangeSetReview.css';
 import { createNativeReviewMachine } from './native-review-machine';
 
@@ -472,6 +473,7 @@ export function NativeChangeSetReview({
   const selectedId = reviewSnapshot.context.selectedId;
   const detail = reviewSnapshot.context.detail;
   const feedback = message || reviewSnapshot.context.message;
+  const confirmedFeedback = Boolean(feedback) && !message && reviewSnapshot.matches('confirmed');
   const reviewOutcomeSequence = reviewSnapshot.context.outcomeSequence;
   const sourceInspection = useRef<AbortController | null>(null);
   const cancelSourceInspection = useCallback(() => {
@@ -594,10 +596,17 @@ export function NativeChangeSetReview({
           </span>
         )}
       </div>
-      {Boolean(feedback) && (
-        <p className={`native-review-message ${styles.notice({ tone: 'error' })}`} role="alert">
+      <div role="status" aria-label="提案の操作結果" aria-atomic="true">
+        {confirmedFeedback ? (
+          <StatusMessage frame="notice" tone="success">
+            {feedback}
+          </StatusMessage>
+        ) : null}
+      </div>
+      {Boolean(feedback) && !confirmedFeedback && (
+        <StatusMessage frame="notice" role="alert" tone="error">
           {feedback}
-        </p>
+        </StatusMessage>
       )}
       {coreReviews.length > 0 && (
         <section className={styles.coreFeed} aria-label="Core提案の承認と適用状況">
@@ -655,17 +664,18 @@ export function NativeChangeSetReview({
           </ul>
         </section>
       )}
-      {changeSets.length === 0 && !loading ? (
+      {changeSets?.length === 0 && reviewSnapshot.matches('idle') && (
         <div className={styles.emptyState}>
           <span aria-hidden="true" className={styles.emptyMark}>
             —
           </span>
-          <h3 className={styles.emptyTitle}>この作品にネイティブ提案はありません。</h3>
+          <h3 className={styles.emptyTitle}>一括適用の提案はありません。</h3>
           <p className={styles.emptyText}>承認待ちや適用済みの変更が届くと、ここに表示されます。</p>
         </div>
-      ) : (
+      )}
+      {changeSets !== null && changeSets.length > 0 && (
         <div className={styles.layout}>
-          <aside className={styles.queue} aria-label="ネイティブ提案一覧">
+          <aside className={styles.queue} aria-label="一括適用の提案一覧">
             <div className={styles.queueHeading}>
               <h3 className={styles.queueTitle}>提案一覧</h3>
               <span className={styles.queueCount}>{changeSets.length}件</span>

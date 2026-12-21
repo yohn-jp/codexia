@@ -40,7 +40,7 @@ interface NativeReviewContext {
   selectedId: string;
   requestedId: string;
   detail: NativeReviewDetail | null;
-  changeSets: ChangeSet[];
+  changeSets: ChangeSet[] | null;
   coreReviews: Array<Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }>>;
   action: NativeReviewAction | null;
   message: string;
@@ -95,7 +95,8 @@ function errorTextForRead(error: unknown): string {
   if (status === 403) return 'この提案を読む権限がありません。';
   if (status === 409 || status === 412)
     return `提案の状態が更新されています。最新状態を再取得してください。${error instanceof Error && error.message ? ` ${error.message}` : ''}`;
-  return error instanceof Error ? error.message : '提案を読み込めませんでした。最新状態を再取得してください。';
+  if (status === null && error instanceof Error && !(error instanceof TypeError) && error.message) return error.message;
+  return '提案の最新状態を読み込めませんでした。「最新状態を再確認」で読み込み直してください。';
 }
 
 export function createNativeReviewMachine(services: NativeReviewServices) {
@@ -276,7 +277,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
       selectedId: '',
       requestedId: '',
       detail: null,
-      changeSets: [],
+      changeSets: null,
       coreReviews: [],
       action: null,
       message: '',
