@@ -1,6 +1,6 @@
 import type { BrowserEditorDocument } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
-import type { ChangeSet, Document as ProjectDocument, DocumentRevision } from '@codexia/persistence-contracts';
+import type { ChangeSet, DocumentRevision, Document as ProjectDocument } from '@codexia/persistence-contracts';
 import { useSelector } from '@xstate/react';
 import {
   type CSSProperties,
