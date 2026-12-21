@@ -32,8 +32,15 @@ import {
   type WorkspaceNode,
   type WorkspacePreset,
 } from './layout';
-import { beginPanelDrag, floatingPosition } from './panel-drag';
-import { loadWorkspaceSnapshot, presetTitle, saveWorkspaceSnapshot, type WorkspaceLoad, type WorkspaceStorage } from './persistence';
+import { beginPanelDrag, floatingPosition, homeBounds } from './panel-drag';
+import {
+  loadWorkspaceSnapshot,
+  presetTitle,
+  saveWorkspaceSnapshot,
+  type WorkspaceLoad,
+  type WorkspaceSnapshot,
+  type WorkspaceStorage,
+} from './persistence';
 import * as styles from './Workspace.css';
 
 interface WorkspaceProps {
@@ -59,6 +66,10 @@ function loadFor(scope: string, mode: UiMode, panelIds: string[]): WorkspaceLoad
   return loadWorkspaceSnapshot(storage, scope, mode, panelIds);
 }
 
+function persistWorkspace(scope: string, mode: 'desktop', snapshot: WorkspaceSnapshot): boolean {
+  const storage = browserStorage();
+  return storage !== null && saveWorkspaceSnapshot(storage, scope, mode, snapshot);
+}
 function dockView(layout: WorkspaceLayout, floating: FloatingPanelLayout[], returning?: string): WorkspaceLayout {
   return floating.reduce(
     (view, panel) => (panel.home && panel.panelId !== returning ? hideWorkspacePanel(view, panel.panelId) : view),
@@ -775,10 +786,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     previous.current = { scope, mode, layout, floating };
     const delay = resizing.current;
     resizing.current = false;
-    if (persistenceState === 'invalid' || persistenceState === 'unavailable') return;
+    if (persistenceState === 'invalid') return;
     const save = () => {
-      const storage = browserStorage();
-      if (!storage || !saveWorkspaceSnapshot(storage, scope, mode, { layout, floating })) setPersistenceState('unavailable');
+      const saved = persistWorkspace(scope, mode, { layout, floating });
+      setPersistenceState(state => (saved ? (state === 'unavailable' ? 'valid' : state) : 'unavailable'));
     };
     if (!delay) {
       save();
@@ -881,7 +892,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const storageLabel =
     persistenceState === 'invalid'
       ? '保存済みの配置を読み取れません。自動保存を停止しています。'
-      : 'ブラウザーに配置を保存できませんでした。';
+      : 'ブラウザーに配置を保存できませんでした。最後に保存できた配置が残っています。';
   const menu = useRef<HTMLDivElement>(null);
   const [menuId, setMenuId] = useState('');
   const menuFloat = floating.some(f => f.panelId === menuId);
@@ -1056,9 +1067,15 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     if (!frame || !panelId || !surface) return;
     const record = floating.find(item => item.panelId === panelId);
     if (!record && visibleIds.length < 2) return;
-    if (!layoutEditing && !record) return;
     const focused =
       frame.contains(document.activeElement) && document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    const area = surface.getBoundingClientRect();
+    const root = record?.home ? dockView(layout, floating, panelId).root : record ? showWorkspacePanel(docked, panelId).root : docked.root;
+    let home = record
+      ? homeBounds(root, panelId, area)
+      : (frame.closest<HTMLElement>('.st-workspace-stack') ?? frame).getBoundingClientRect();
+    // A full-workspace tab group still needs both a return target and somewhere to float.
+    if (home && root.type !== 'split') home = { left: home.left, top: home.top, width: home.width, height: Math.min(52, home.height) };
     const body = frame.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
     const previousScroll = body ? ([body.scrollLeft, body.scrollTop] as const) : undefined;
     dragSession.current?.abort();
@@ -1070,6 +1087,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       hint,
       panelId,
       record,
+      home,
       titleOf,
       result => {
         if (!currentWorkspace()) return;
@@ -1079,16 +1097,23 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         }
         const focusAtDrop = document.activeElement;
         const ownedFocus = (focused && focusAtDrop === focused) || tab?.contains(focusAtDrop) || handle?.contains(focusAtDrop);
-        if (result.kind !== 'float' && moveWorkspacePanel(layout, panelId, result.targetId, result.placement) === layout) return;
+        if (
+          result.kind !== 'float' &&
+          result.kind !== 'dock' &&
+          moveWorkspacePanel(layout, panelId, result.targetId, result.placement) === layout
+        )
+          return;
         const committed =
-          result.kind === 'float'
-            ? floatPanel(panelId, result)
-            : changeLayout(current => moveWorkspacePanel(current, panelId, result.targetId, result.placement), currentWorkspace).then(
-                ok => {
-                  if (ok && record && currentWorkspace()) setFloating(items => items.filter(i => i.panelId !== panelId));
-                  return ok;
-                },
-              );
+          result.kind === 'dock'
+            ? dockFloatingPanel(panelId)
+            : result.kind === 'float'
+              ? floatPanel(panelId, result)
+              : changeLayout(current => moveWorkspacePanel(current, panelId, result.targetId, result.placement), currentWorkspace).then(
+                  ok => {
+                    if (ok && record && currentWorkspace()) setFloating(items => items.filter(i => i.panelId !== panelId));
+                    return ok;
+                  },
+                );
         // The already guarded placement is the only operation; restore presentation after its DOM commit.
         void committed.then(allowed =>
           requestAnimationFrame(() => {
@@ -1189,6 +1214,21 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           </Button>
           <Button
             type="button"
+            disabled={visibleIds.length < 2}
+            onClick={() => {
+              menu.current?.hidePopover();
+              const workspace = workspaceRef.current;
+              const origin = displayedFrame(workspace, menuId);
+              const grip =
+                document.getElementById(domId('st-workspace-tab', menuId)) ??
+                origin?.querySelector<HTMLElement>('.st-workspace-panel-heading,.st-workspace-float-handle');
+              if (workspace && grip) startPlacement(grip, workspace, null);
+            }}
+          >
+            移動先を選ぶ
+          </Button>
+          <Button
+            type="button"
             disabled={!menuFloat && visibleIds.length < 2}
             onClick={() => {
               menu.current?.hidePopover();
@@ -1273,6 +1313,14 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       {message || persistenceState === 'unavailable' ? (
         <StatusMessage className={`${styles.messageLine} st-workspace-message`} frame="notice" role="status" aria-live="polite">
           {message || storageLabel}
+          {!message && persistenceState === 'unavailable' ? (
+            <Button
+              type="button"
+              onClick={() => setPersistenceState(persistWorkspace(scope, mode, { layout, floating }) ? 'valid' : 'unavailable')}
+            >
+              現在の配置を再試行
+            </Button>
+          ) : null}
         </StatusMessage>
       ) : null}
     </div>

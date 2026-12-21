@@ -1,9 +1,26 @@
 import type { FloatingPanelLayout } from './floating';
-import type { DockSide, WorkspacePlacement } from './layout';
+import type { DockSide, WorkspaceNode, WorkspacePlacement } from './layout';
 
 type Rect = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
 type Position = Pick<FloatingPanelLayout, 'left' | 'top'>;
 const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
+
+/** Resolve the original slot from the one authored tree, including collapsed splits and inactive stack tabs. */
+export function homeBounds(node: WorkspaceNode, panelId: string, box: Rect): Rect | undefined {
+  if (node.type === 'leaf') return node.panelId === panelId ? box : undefined;
+  if (node.type === 'stack') return node.children.some(child => child.panelId === panelId) ? box : undefined;
+  let offset = 0;
+  for (const [index, child] of node.children.entries()) {
+    const fraction = (node.sizes[index] ?? 0) / 100;
+    const bounds =
+      node.direction === 'horizontal'
+        ? { left: box.left + box.width * offset, width: box.width * fraction, top: box.top, height: box.height }
+        : { top: box.top + box.height * offset, height: box.height * fraction, left: box.left, width: box.width };
+    const found = homeBounds(child, panelId, bounds);
+    if (found) return found;
+    offset += fraction;
+  }
+}
 export function floatingPosition(frame: HTMLElement, record: FloatingPanelLayout, dx: number, dy: number): Position {
   const parent = frame.offsetParent;
   if (!parent) return record;
@@ -18,7 +35,7 @@ type Destination = Preview & {
   placement: WorkspacePlacement;
   hit: Rect;
 };
-export type DropTarget = Destination | (Preview & Position & { kind: 'float' });
+export type DropTarget = Destination | (Preview & Position & { kind: 'float' }) | (Preview & { kind: 'dock' });
 const sides = { left: '左', right: '右', top: '上', bottom: '下' };
 function strip(box: Rect, side: DockSide, size: number): Rect {
   const { left, top, width, height } = box;
@@ -109,6 +126,7 @@ export function beginPanelDrag(
   hint: HTMLElement,
   source: string,
   record: FloatingPanelLayout | undefined,
+  home: Rect | undefined,
   title: (id: string) => string,
   commit: (drop: DropTarget) => void,
   guide: (text: string) => void,
@@ -168,7 +186,20 @@ export function beginPanelDrag(
   );
   if (!down) {
     preview();
-    window.addEventListener('pointerdown', abort, options);
+    // Menu-started placement: hovering previews the same candidates as a drag, and a click confirms one.
+    const at = (event: PointerEvent | MouseEvent) => targets.find(t => contains(t.hit, event.clientX, event.clientY));
+    window.addEventListener('pointermove', event => preview(at(event) ?? current), options);
+    window.addEventListener(
+      'click',
+      event => {
+        const target = at(event);
+        event.preventDefault();
+        event.stopPropagation();
+        abort();
+        if (target) commit(target);
+      },
+      options,
+    );
     return session;
   }
   const editing = workspace.dataset.layoutEditing === 'true';
@@ -178,6 +209,7 @@ export function beginPanelDrag(
     const target = editing && targets.find(t => contains(t.hit, x, y));
     if (target) return target;
     if (editing && ignoredSlots.some(box => contains(box, x, y))) return;
+    if (record && home && contains(home, x, y)) return { kind: 'dock', label: 'ここに戻す', previewRect: home };
     const point = record
       ? floatingPosition(frame, record, x - down.clientX, y - down.clientY)
       : { left: clamp(x - bounds.left - 100, 10000), top: clamp(y - bounds.top - 18, 10000) };

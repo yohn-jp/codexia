@@ -226,6 +226,8 @@ export async function readPersistenceDrafts(
 }
 
 export async function placeEditor(page: Page, ratio: number) {
+  const layout = page.getByRole('button', { name: 'レイアウト', exact: true });
+  if ((await layout.getAttribute('aria-expanded')) !== 'true') await layout.click();
   const source = page.locator('[data-workspace-panel="editor"] .st-workspace-panel-heading');
   const target = page.locator('[data-workspace-panel="outline"]');
   const box = await target.boundingBox();

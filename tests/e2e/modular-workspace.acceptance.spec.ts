@@ -839,7 +839,8 @@ test('editor-only writing splits on first tool but legacy custom layouts retain 
   expect((await workspaceStorage(page)).raw).not.toBe(original);
 
   await page.reload();
-  await expect(manuscriptEditor(page)).toBeVisible();
+  // The auto-saved review tab is active in the editor's group, so only the manuscript tab is visible.
+  await expect(page.getByRole('tab', { name: '原稿', exact: true })).toBeVisible();
   await expect(page.locator('[data-workspace-panel="inspector"]')).toBeVisible();
   await expect(page.getByRole('tab', { name: '提案レビュー' })).toHaveCount(1);
 });
@@ -1701,6 +1702,9 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
     })
     .toBeLessThan(8);
 
+  // Floating panels move freely outside layout editing; inside it a drop on a panel is a dock target.
+  await layoutToggle.click();
+  await expect(workspace).toHaveAttribute('data-layout-editing', 'false');
   const floatingPlacement = () =>
     floating.evaluate(element => {
       const style = getComputedStyle(element);

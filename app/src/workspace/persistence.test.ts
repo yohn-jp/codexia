@@ -99,7 +99,7 @@ test('a failed workspace record write leaves the previous complete snapshot avai
   assert.ok(previousBytes);
 
   const changedLayout = resizeWorkspaceSplit(previousLayout, previousLayout.root.type === 'split' ? previousLayout.root.id : '', [72, 28]);
-  const changed = { layout: changedLayout, floating: [{ ...previousFloating[0]!, left: 120 }] };
+  const changed = { layout: changedLayout, floating: previousFloating.map(item => ({ ...item, left: 120 })) };
   storage.failKey = key;
   assert.equal(saveWorkspaceSnapshot(storage, 'author:one', 'desktop', changed), false);
   storage.failKey = null;
