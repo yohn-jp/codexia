@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { KnowledgeAliasId, KnowledgeNodeId, ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
-import type { Page, Request, Response, Route } from '@playwright/test';
-import { type AuthorApiFetch, expect, test } from './author-oauth-fixture';
+import type { Locator, Page, Request, Response, Route } from '@playwright/test';
+import { type AuthorApiFetch, type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
   appendManuscript,
@@ -23,6 +23,12 @@ import {
   useLayoutControl,
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
+
+/** A value the scenario has already established; an absent one fails the test at the use site. */
+function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('The scenario expected a value that is absent.');
+  return value;
+}
 
 test.describe.configure({ timeout: 26_000 });
 
@@ -84,7 +90,7 @@ preparedAuthorTest('preserves unsent Knowledge forms per node while switching A 
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge draft isolation ${crypto.randomUUID()}`);
   const nodeA = crypto.randomUUID() as KnowledgeNodeId;
   const nodeB = crypto.randomUUID() as KnowledgeNodeId;
-  const persistence = createPostgresPersistence(databaseUrl!);
+  const persistence = createPostgresPersistence(present(databaseUrl));
   try {
     await persistence.transaction(async transaction => {
       await transaction.saveKnowledgeNode({
@@ -300,6 +306,83 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Last.A');
 });
 
+/**
+ * Opens a deep link to a work whose own read and whose list read the scenario controls. The work read is failed or held;
+ * the list read is answered with a page that lacks the work, or failed. Both are met only when the list is requested.
+ */
+async function openWorkWithControlledReads(
+  page: Page,
+  authorizeAuthor: AuthorizeAuthor,
+  reads: { work: 'fail' | 'hold'; list: 'lacks-work' | 'fail' },
+): Promise<{ release: () => void; workSelect: Locator; title: string }> {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Work read ${crypto.randomUUID()}`);
+  let release!: () => void;
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(
+    url => url.pathname === `/api/v1/persistence/projects/${fixture.project.id}`,
+    async route => {
+      if (reads.work === 'hold') {
+        await released;
+        return route.continue();
+      }
+      return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+    },
+  );
+  await page.route(
+    url => url.pathname === '/api/v1/persistence/projects',
+    route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      return reads.list === 'fail'
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], nextCursor: null }) });
+    },
+  );
+  await authorizeAuthor('desktop', page, {
+    path: new URL(`/desktop/projects/${fixture.project.id}/scenes/${fixture.scene.id}`, page.url()).toString(),
+  });
+  return { release, workSelect: page.locator('[data-ux-control="LIB-01.A"]'), title: fixture.project.title };
+}
+
+const workReadFailure = (page: Page) => page.getByRole('alert').filter({ hasText: '指定された作品' });
+
+preparedAuthorTest('a failed read of the selected work stays reported after the work list loads', async ({ page, authorizeAuthor }) => {
+  const { workSelect } = await openWorkWithControlledReads(page, authorizeAuthor, { work: 'fail', list: 'lacks-work' });
+  await expect(workReadFailure(page)).toBeVisible();
+  await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
+
+  await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
+  await expect(page.getByText('読み込み済みの作品:')).toBeVisible();
+  await expect(workReadFailure(page)).toBeVisible();
+  await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
+});
+
+preparedAuthorTest('a failed work list does not report a work whose own read is still pending', async ({ page, authorizeAuthor }) => {
+  const { release, workSelect, title } = await openWorkWithControlledReads(page, authorizeAuthor, { work: 'hold', list: 'fail' });
+  try {
+    await expect(workSelect.locator('option[disabled]')).toContainText('作品を読み込み中');
+    await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
+    await expect(page.getByRole('alert')).not.toHaveCount(0);
+    await expect(workReadFailure(page)).toHaveCount(0);
+    await expect(workSelect.locator('option[disabled]')).toContainText('作品を読み込み中');
+    await expect(workSelect.locator('option[disabled]')).not.toContainText('取得できません');
+  } finally {
+    release();
+  }
+  await expect(workSelect.locator('option[disabled]')).toHaveCount(0);
+  await expect(workSelect.locator('option:checked')).toHaveText(title);
+});
+
+preparedAuthorTest('a failed work list and a failed read of the selected work are both reported', async ({ page, authorizeAuthor }) => {
+  const { workSelect } = await openWorkWithControlledReads(page, authorizeAuthor, { work: 'fail', list: 'fail' });
+  await expect(workReadFailure(page)).toBeVisible();
+  await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
+  await expect(page.getByRole('button', { name: '作品一覧を読み込む' })).toBeEnabled();
+  await expect(workReadFailure(page)).toBeVisible();
+  await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
+});
+
 preparedAuthorTest(
   'an unavailable explicit scene route stays non-editable until the author selects a document',
   async ({ page, authorizeAuthor }) => {
@@ -507,16 +590,16 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
 }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge browse ${crypto.randomUUID()}`);
-  const persistence = createPostgresPersistence(databaseUrl!);
+  const persistence = createPostgresPersistence(present(databaseUrl));
   const ids = Array.from({ length: 501 }, () => crypto.randomUUID() as KnowledgeNodeId);
-  const duplicateIds = [ids[10]!, ids[11]!].sort();
+  const duplicateIds = [present(ids[10]), present(ids[11])].sort();
   const longJapaneseName = '長い日本語のKnowledge名'.repeat(30);
   try {
     await persistence.transaction(async transaction => {
       for (let index = 0; index < ids.length; index += 1) {
         await transaction.saveKnowledgeNode({
           projectId: fixture.project.id as ProjectId,
-          id: ids[index]!,
+          id: present(ids[index]),
           type: index === 0 ? 'my_custom_type' : index % 2 ? 'person' : 'place',
           name: index === 10 || index === 11 ? '同じ名前' : index === 500 ? longJapaneseName : `Browse ${String(index).padStart(4, '0')}`,
           attributes: {},
@@ -527,7 +610,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
       await transaction.saveKnowledgeAlias({
         projectId: fixture.project.id as ProjectId,
         id: crypto.randomUUID() as KnowledgeAliasId,
-        nodeId: ids[500]!,
+        nodeId: present(ids[500]),
         surface: 'Literal%_!Alias',
         normalized: 'literal%_!alias',
         scope: null,
@@ -644,7 +727,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   const relationDisclosure = detail.locator('details').filter({ hasText: '関係を追加' });
   await relationDisclosure.locator('summary').click();
   const targetSelect = relationDisclosure.locator('select');
-  const targetNodeId = ids[1]!;
+  const targetNodeId = present(ids[1]);
   await targetSelect.selectOption(targetNodeId);
   await search.fill('Browse 0000');
   await expect(targetSelect).toHaveValue(targetNodeId);
@@ -652,10 +735,10 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await search.fill('');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   const textAnchorTarget = page.getByLabel('Text AnchorのKnowledge先', { exact: true });
-  await textAnchorTarget.selectOption(ids[2]!);
+  await textAnchorTarget.selectOption(present(ids[2]));
   await search.fill('Browse 0000');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(1);
-  await expect(textAnchorTarget).toHaveValue(ids[2]!);
+  await expect(textAnchorTarget).toHaveValue(present(ids[2]));
   await expect(textAnchorTarget.locator(`option[value="${ids[2]}"]`)).toContainText('選択中');
 
   const retryQuery = 'Browse 0001';
@@ -857,7 +940,7 @@ preparedAuthorTest(
       expect(listedProjects.some(item => item.id === importedId)).toBe(true);
       await page.getByLabel('作品', { exact: true }).selectOption(importedId);
       const importedDocuments = await readProjectDocuments(fixture.author.fetch, importedId);
-      await openManuscriptScene(page, importedDocuments.find(item => item.title === fixture.scene.title)!);
+      await openManuscriptScene(page, present(importedDocuments.find(item => item.title === fixture.scene.title)));
     } finally {
       heldImport.release();
       await heldImport.remove();
@@ -1207,7 +1290,7 @@ preparedAuthorTest(
   async ({ page, authorizeAuthor }) => {
     expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
     const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge create retry ${crypto.randomUUID()}`);
-    const persistence = createPostgresPersistence(databaseUrl!);
+    const persistence = createPostgresPersistence(present(databaseUrl));
     const projectId = fixture.project.id as ProjectId;
     const readNodes = () => persistence.read(reader => reader.listKnowledgeNodes(projectId, 100));
     const existingIds = new Set((await readNodes()).map(node => node.id));
@@ -1225,7 +1308,7 @@ preparedAuthorTest(
     const nodeRoute = new RegExp(`/api/v1/persistence/projects/${fixture.project.id}/nodes/[^/?]+$`);
     const interceptNodeSave = async (route: import('@playwright/test').Route) => {
       const request = route.request();
-      const nodeId = new URL(request.url()).pathname.split('/').at(-1)!;
+      const nodeId = present(new URL(request.url()).pathname.split('/').at(-1));
       if (request.method() === 'GET' && nodeId === lostId) lostReconciliationIds.push(nodeId);
       if (request.method() === 'GET' && blockReconciliationFor === nodeId) {
         blockReconciliationFor = null;
@@ -1638,12 +1721,12 @@ async function setPersistenceDraftWritesFailing(page: Page, fail: boolean): Prom
   await page.evaluate(shouldFail => {
     const state = window as Window & { __acceptanceDraftPut?: typeof IDBObjectStore.prototype.put; __acceptanceDraftFail?: boolean };
     if (!state.__acceptanceDraftPut) {
-      state.__acceptanceDraftPut = IDBObjectStore.prototype.put;
+      const put = IDBObjectStore.prototype.put;
+      state.__acceptanceDraftPut = put;
       IDBObjectStore.prototype.put = function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
-        const current = window as Window & { __acceptanceDraftPut?: typeof IDBObjectStore.prototype.put; __acceptanceDraftFail?: boolean };
+        const current = window as Window & { __acceptanceDraftFail?: boolean };
         if (this.name === 'persistenceDrafts' && current.__acceptanceDraftFail)
           throw new DOMException('Acceptance quota failure', 'QuotaExceededError');
-        const put = current.__acceptanceDraftPut!;
         return key === undefined ? put.call(this, value) : put.call(this, value, key);
       };
     }
@@ -1892,7 +1975,7 @@ for (const forceAppendFallback of [false, true]) {
         heldSave.release();
         await switchingAway;
         expect(
-          await retainedContent!.evaluate(element => {
+          await present(retainedContent).evaluate(element => {
             const container = element.closest<HTMLElement>('.pg-preserved-editor-container');
             return {
               connected: element.isConnected,
@@ -1909,10 +1992,10 @@ for (const forceAppendFallback of [false, true]) {
         expect(firstSaved.revisionId).not.toBe(initialRevision.revisionId);
 
         await changePanel(true);
-        await expect.poll(() => retainedContent!.evaluate(element => element.isConnected)).toBe(true);
+        await expect.poll(() => present(retainedContent).evaluate(element => element.isConnected)).toBe(true);
         expect(await page.locator('.cm-content').evaluate((element, previous) => element === previous, retainedContent)).toBe(true);
         expect(
-          await retainedContent!.evaluate(element => {
+          await present(retainedContent).evaluate(element => {
             const container = element.closest<HTMLElement>('.pg-preserved-editor-container');
             return { hidden: container?.hidden, inert: container?.inert, ariaHidden: container?.getAttribute('aria-hidden') };
           }),
@@ -2041,7 +2124,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
     expect(body).not.toHaveProperty('idempotencyKey');
     const idempotencyKey = await route.request().headerValue('idempotency-key');
     expect(idempotencyKey).toBeTruthy();
-    documentBodies.push({ ...body, idempotencyKey: idempotencyKey! });
+    documentBodies.push({ ...body, idempotencyKey: present(idempotencyKey) });
     if (!documentTimeoutInjected) {
       documentTimeoutInjected = true;
       const response = await route.fetch();
@@ -2111,7 +2194,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   await expect.poll(() => projectBodies.length).toBe(3);
   const projectId = projectBodies[2]?.id;
   expect(projectId).toBeTruthy();
-  await expect(outline.getByLabel('作品', { exact: true })).toHaveValue(projectId!);
+  await expect(outline.getByLabel('作品', { exact: true })).toHaveValue(present(projectId));
   const projectsAfterSameTitle = await author.fetch('/api/v1/persistence/projects?limit=100');
   expect(projectsAfterSameTitle.ok()).toBe(true);
   const afterSameTitle = (await projectsAfterSameTitle.json()) as { projects: Array<{ id: string; title: string }> };
@@ -2156,7 +2239,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   // A response proving that the requested ID belongs to another document
   // must release the old creation intent; ambiguous 504 + 404 above must not.
   const collisionTitle = `Collision scene ${crypto.randomUUID()}`;
-  const existingReadResponse = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents/${allDocuments[0]!.id}`);
+  const existingReadResponse = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents/${present(allDocuments[0]).id}`);
   expect(existingReadResponse.ok()).toBe(true);
   const existingRead = (await existingReadResponse.json()) as {
     document: { id: string; title: string; [key: string]: unknown };
@@ -2170,7 +2253,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
       expect(body).not.toHaveProperty('idempotencyKey');
       const idempotencyKey = await route.request().headerValue('idempotency-key');
       expect(idempotencyKey).toBeTruthy();
-      collidingAttempt = { ...body, idempotencyKey: idempotencyKey! };
+      collidingAttempt = { ...body, idempotencyKey: present(idempotencyKey) };
       await route.fulfill({ status: 409, json: { error: 'synthetic document ID collision' } });
       return;
     }
@@ -2476,7 +2559,7 @@ test('Knowledge relation pagination keeps the forty-first fetched relation actio
   const data = await author.fetch(`${path}/${source}`);
   const { relations } = (await data.json()) as { relations: Array<{ id: string; type: string; status: string }> };
   expect(relations).toHaveLength(41);
-  const last = relations[40]!;
+  const last = present(relations[40]);
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   // Wait for the persisted document and recovery journal to finish activation
@@ -2646,7 +2729,7 @@ preparedAuthorTest(
     });
     expect(response.status()).toBe(201);
     const { project } = (await response.json()) as { project: { id: string } };
-    const last = documents[500]!;
+    const last = present(documents[500]);
     await authorizeAuthor('desktop', page, { path: `/desktop/projects/${project.id}/scenes/${last.id}` });
     await expect(manuscriptEditor(page)).toHaveText(last.markdown);
     const outline = page.locator('[data-workspace-panel="outline"]');
@@ -3019,14 +3102,14 @@ preparedAuthorTest(
 // after its key has changed is not shown.
 async function seedOwnershipNodes(projectId: string, names: string[]): Promise<KnowledgeNodeId[]> {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
-  const persistence = createPostgresPersistence(databaseUrl!);
+  const persistence = createPostgresPersistence(present(databaseUrl));
   const ids = names.map(() => crypto.randomUUID() as KnowledgeNodeId);
   try {
     await persistence.transaction(async transaction => {
       for (const [index, name] of names.entries()) {
         await transaction.saveKnowledgeNode({
           projectId: projectId as ProjectId,
-          id: ids[index]!,
+          id: present(ids[index]),
           type: 'person',
           name,
           attributes: {},
@@ -3209,12 +3292,12 @@ preparedAuthorTest(
     const release = await holdRevisionHistory(page, matches);
     try {
       await Promise.all([page.waitForRequest(request => matches(new URL(request.url())), { timeout: 4_000 }), openRevisionHistory(page)]);
-      await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toBeVisible();
       await page.getByRole('button', { name: 'Revision履歴', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toHaveCount(0);
       await expect.poll(() => abandoned.length).toBeGreaterThan(0);
       expect(abandoned[0]).toMatch(/ABORTED/u);
-      await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
     } finally {
       await release();
     }
@@ -3316,7 +3399,7 @@ preparedAuthorTest(
         page.waitForRequest(request => revisionsUrl(new URL(request.url())), { timeout: 4_000 }),
         openRevisionHistory(page),
       ]);
-      await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toBeVisible();
       // The session is lost while that page is still waiting; the answer for it never arrives.
       const expire = (route: Route) =>
         route.fulfill({
@@ -3339,13 +3422,13 @@ preparedAuthorTest(
       await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
       // The same author resumed on the same document and head. The list that waited for the lost session is not
       // left open and loading; the waiting request was abandoned, so a new read can proceed.
-      await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
       await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toHaveCount(0);
     } finally {
       await release();
     }
     await openRevisionHistory(page);
     await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: '古いRevision履歴を読み込んでいます。' })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
   },
 );

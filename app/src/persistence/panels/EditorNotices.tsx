@@ -56,14 +56,16 @@ export function EditorNotices({
         </p>
       )}
       {Boolean(journalError) && (
-        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-          {journalError}
+        <div className={`pg-alert ${noticeStyle.alert} ${noticeStyle.alertWithAction}`}>
+          <p className={noticeStyle.alertText} role="alert">
+            {journalError}
+          </p>
           {onRetryJournal ? (
             <Button tone="outline" size="control" type="button" onClick={onRetryJournal}>
               再試行
             </Button>
           ) : null}
-        </p>
+        </div>
       )}
       {!project && !projectId && libraryPageReady && !libraryPageLoading && projectCount === 0 && !pageError && !libraryError && (
         <section className={`pg-empty ${noticeStyle.empty}`}>

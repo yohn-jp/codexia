@@ -32,6 +32,8 @@ export interface Library {
   readonly nextCursor: string | null;
   /** Why the last read of the works failed. Owned here: no other feature's result clears or sets it. */
   readonly error: string;
+  /** Why the selected work's own read failed; empty while it is loading or once the work is held. Independent of the list. */
+  readonly workError: string;
   /** Reads the next page, or the first one when none has arrived. */
   loadMore(): void;
   /** Shows a work that a command created or imported, or replaces the one the library already holds. */
@@ -49,6 +51,8 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
   const [pageLoading, setPageLoading] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
+  // The failure of the selected work's own read. A list read that succeeds does not clear it.
+  const [failedWork, setFailedWork] = useState<{ projectId: string; message: string } | null>(null);
   const pageControllerRef = useRef<AbortController | null>(null);
   // Which read of a work's record may still be adopted. A page read, a newer reload, a change of the selected work,
   // a lost session or an unmount ends the older ones.
@@ -117,7 +121,9 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     [projectId, sessionBlocked, recordReads],
   );
   useEffect(() => {
-    if (sessionBlocked || !projectId || known) return;
+    if (sessionBlocked || !projectId) return;
+    setFailedWork(null);
+    if (known) return;
     const controller = new AbortController();
     void api
       .persistenceProject(projectId, controller.signal)
@@ -128,13 +134,14 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
             ? current.map(item => (item.id === project.id ? project : item))
             : [project, ...current],
         );
-        setError('');
+        setFailedWork(null);
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
-          setError(
-            `指定された作品 (${projectId}) を読み込めませんでした。${cause instanceof Error ? cause.message : '作品を取得できませんでした。'}`,
-          );
+          setFailedWork({
+            projectId,
+            message: `指定された作品 (${projectId}) を読み込めませんでした。${cause instanceof Error ? cause.message : '作品を取得できませんでした。'}`,
+          });
       });
     return () => controller.abort();
   }, [coordinator, projectId, known, sessionBlocked]);
@@ -191,5 +198,17 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     [coordinator, recordReads],
   );
 
-  return { projects, pageReady, pageLoading, nextCursor, error, loadMore, upsert, reload, revalidate };
+  const workError = failedWork?.projectId === projectId ? failedWork.message : '';
+  return {
+    projects,
+    pageReady,
+    pageLoading,
+    nextCursor,
+    error: [error, workError].filter(Boolean).join(' '),
+    workError,
+    loadMore,
+    upsert,
+    reload,
+    revalidate,
+  };
 }
