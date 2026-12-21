@@ -156,15 +156,8 @@ function PanelContent({ panel }: { panel?: WorkspacePanel }): ReactNode {
 }
 
 /** The layout moves the slot, not the placed panel's React tree. */
-function RetainedPanel({
-  panel,
-  register,
-}: {
-  panel: WorkspacePanel;
-  register: (id: string, container: HTMLElement) => () => void;
-}): ReactNode {
-  const [container] = useState(() => document.createElement('div'));
-  useLayoutEffect(() => register(panel.id, container), [container, panel.id, register]);
+function RetainedPanel({ panel, container }: { panel: WorkspacePanel; container: HTMLElement }): ReactNode {
+  useEffect(() => () => container.remove(), [container]);
   return createPortal(panel.render(), container);
 }
 
@@ -410,7 +403,11 @@ function WorkspaceTree({
                   event.dataTransfer.effectAllowed = 'move';
                 }}
                 onClick={event => {
-                  if (selected) return;
+                  // Mouse-down on the selected tab defers focus until we know this was a click, not a drag.
+                  if (selected) {
+                    event.currentTarget.focus({ preventScroll: true });
+                    return;
+                  }
                   const tablist = event.currentTarget.closest<HTMLElement>('[role="tablist"]');
                   void onActivate(child.panelId).then(allowed => {
                     if (!allowed && tablist?.isConnected) {
@@ -656,25 +653,24 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   useLayoutEffect(() => () => dragSession.current?.abort(), [scope, mode]);
   const retainedParkingRef = useRef<HTMLDivElement>(null);
   const [retainedContainers, setRetainedContainers] = useState<ReadonlyMap<string, HTMLElement>>(() => new Map());
-  const registerRetainedContainer = useCallback((id: string, container: HTMLElement) => {
-    setRetainedContainers(current => new Map(current).set(id, container));
-    return () => {
-      container.remove();
-      setRetainedContainers(current => {
-        if (current.get(id) !== container) return current;
-        const next = new Map(current);
-        next.delete(id);
-        return next;
-      });
-    };
-  }, []);
   // Keep the active component alive when its slot moves, without mounting inactive tabs unless the host asked for it.
   const displayed = (node: WorkspaceNode): string[] =>
     node.type === 'split' ? node.children.flatMap(displayed) : [firstActivePanel(node)];
   const mountedIds = new Set([...displayed(docked.root), ...floating.map(panel => panel.panelId)]);
-  const retainedPanels = panels.filter(
-    panel => !panel.preserveContainer && (mountedIds.has(panel.id) || (panel.keepMountedWhilePlaced && visibleIds.includes(panel.id))),
+  const retainedPanels = new Map(
+    panels
+      .filter(
+        panel => !panel.preserveContainer && (mountedIds.has(panel.id) || (panel.keepMountedWhilePlaced && visibleIds.includes(panel.id))),
+      )
+      .map(panel => [panel.id, panel] as const),
   );
+  // Resolve slot identities before this commit: a form opened from the toolbar needs its real focus target
+  // immediately, not an empty frame while a post-commit portal registration triggers another render.
+  if (retainedContainers.size !== retainedPanels.size || [...retainedPanels.keys()].some(id => !retainedContainers.has(id))) {
+    setRetainedContainers(
+      new Map(Array.from(retainedPanels.keys(), id => [id, retainedContainers.get(id) ?? document.createElement('div')])),
+    );
+  }
   const catalog = useMemo(
     () =>
       new Map(
@@ -1243,6 +1239,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             moveFloatingPanel(panelId, result.left, result.top);
             return;
           }
+          const focusAtDrop = document.activeElement;
+          const ownedFocus = (focused && focusAtDrop === focused) || tab?.contains(focusAtDrop) || handle?.contains(focusAtDrop);
           const committed = result.kind === 'dock' ? dockFloatingPanel(panelId) : floatPanel(panelId, result);
           // The already guarded placement is the only operation; restore presentation after its DOM commit.
           void committed.then(allowed =>
@@ -1252,8 +1250,13 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
               if (!next || next === frame) return;
               const nextBody = next.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
               if (previousScroll && nextBody) nextBody.scrollTo(...previousScroll);
-              if (focused && next.contains(focused)) focused.focus({ preventScroll: true });
-              else if (document.activeElement === document.body) next.focus({ preventScroll: true });
+              // A delayed draft guard must not take focus back from a newer keyboard or pointer destination.
+              if (!ownedFocus || (document.activeElement !== document.body && document.activeElement !== focusAtDrop)) return;
+              if (focused && next.contains(focused)) {
+                if (panelId === 'editor' && focused.isContentEditable) {
+                  catalog.get(panelId)?.destination?.focusTarget(next)?.focus({ preventScroll: true });
+                } else focused.focus({ preventScroll: true });
+              } else if (document.activeElement === document.body) next.focus({ preventScroll: true });
             }),
           );
         });
@@ -1282,9 +1285,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
 
       <div className={styles.dragHint} hidden ref={dragHintRef} aria-hidden="true" />
       <div hidden inert aria-hidden="true" ref={retainedParkingRef} />
-      {retainedPanels.map(panel => (
-        <RetainedPanel key={panel.id} panel={panel} register={registerRetainedContainer} />
-      ))}
+      {Array.from(retainedPanels.values(), panel => {
+        const container = retainedContainers.get(panel.id);
+        return container && <RetainedPanel key={panel.id} panel={panel} container={container} />;
+      })}
       <div className={`${styles.layout} st-workspace-layout`}>
         <WorkspaceTree
           node={docked.root}

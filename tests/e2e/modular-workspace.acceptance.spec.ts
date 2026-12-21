@@ -160,10 +160,7 @@ test('[TEST-UI-003-001] desktop tab guard denial retains selection and a delayed
 });
 
 // Purpose: a desktop drag commits once on release, through the draft guard, and returns to the actual source tab.
-test('[TEST-UI-005-001] drag detaches and returns to the original dock without committing a cancelled gesture', async ({
-  page,
-  transitionURL,
-}) => {
+test('drag detaches and returns to the original dock without committing a cancelled gesture', async ({ page, transitionURL }) => {
   const { tabs } = await openDesktopTabsFixture(page, transitionURL);
   // The fixture has no application shell to size its flex child.
   await page.addStyleTag({ content: '.st-workspace { height: 650px; } [data-testid="fixture-inspector"] { min-height: 1200px; }' });
@@ -171,6 +168,9 @@ test('[TEST-UI-005-001] drag detaches and returns to the original dock without c
   const docked = page.locator('[data-workspace-panel="inspector"]');
   const floating = page.locator('[data-floating-panel="inspector"]');
   const note = page.getByRole('textbox', { name: 'Inspector note' });
+  await note.focus();
+  await source.click();
+  await expect(source).toBeFocused();
   await note.fill('移動中の下書き');
   await docked.locator('.st-workspace-panel-body').evaluate(el => {
     el.scrollTop = 96;
@@ -220,17 +220,24 @@ test('[TEST-UI-005-001] drag detaches and returns to the original dock without c
   await expect(note).toHaveValue('移動中の下書き');
   expect(await saved()).toBe(before);
   await expect(note).toBeFocused();
-  // Saving an undocked tab persists its actual home. Reload must not reattach to the first unrelated panel.
+  // A newer focus destination takes priority while the original manuscript guard is pending.
+  await armDesktopTabsGuard(page, ['delayed']);
   await start(source);
   await away();
   await page.mouse.up();
+  await expect.poll(() => desktopTabsGuardCalls(page)).toBe(1);
+  const newDestination = page.getByRole('button', { name: 'レイアウト', exact: true });
+  await newDestination.focus();
+  await page.evaluate(() => (window as DesktopTabsFixtureWindow).__desktopTabsFixture?.releaseGuard());
   await expect(floating).toBeVisible();
-  await page.getByRole('button', { name: '配置を保存', exact: true }).click();
+  await expect(newDestination).toBeFocused();
+  // Saving an undocked tab persists its actual home. Reload must not reattach to the first unrelated panel.
+  await useLayoutControl(page, '配置を保存');
   const committed = await saved();
   expect(committed).not.toBe(before);
   await page.reload();
   await expect(floating).toBeVisible();
-  await floating.getByRole('button', { name: 'パネルをドックへ戻す' }).click();
+  await floating.getByRole('button', { name: /ドック[にへ]戻す$/u }).click();
   await expect(source).toHaveAttribute('aria-selected', 'true');
   await expect(tabs.getByRole('tab')).toHaveText(['Outline', 'Inspector']);
   expect(await saved()).toBe(committed);

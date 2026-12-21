@@ -109,6 +109,7 @@ export function beginPanelDrag(
     options,
   );
   window.addEventListener('blur', () => session.abort(), options);
+  window.addEventListener('resize', () => session.abort(), options);
   window.addEventListener(
     'keydown',
     event => {
