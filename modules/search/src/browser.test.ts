@@ -90,6 +90,7 @@ function actionResult(
 async function mountSearchPanel(options: {
   invoke(actionId: string, input: unknown): Promise<unknown>;
   signal?: AbortSignal;
+  readDocumentTitle?(path: string): string | null | undefined;
   navigateDocument?(path: string): Promise<void>;
   propose?(): Promise<unknown>;
 }): Promise<{
@@ -110,6 +111,7 @@ async function mountSearchPanel(options: {
     invoke: options.invoke as never,
     propose: (options.propose ?? (async () => ({}))) as never,
     refresh: async () => undefined,
+    readDocumentTitle: options.readDocumentTitle,
     navigateDocument: options.navigateDocument,
   };
   const dispose = await browserModule.mount('search.panel', root as never, context as never);
@@ -271,11 +273,27 @@ test('a failed search can retry the same conditions and open a recovered result'
   try {
     const opened: string[] = [];
     const submitted: unknown[] = [];
+    const ids = [
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    ] as const;
+    const reference = (id: string) => `documents/${id}.md`;
     const panel = await mountSearchPanel({
       invoke: async (_actionId, input) => {
         submitted.push(input);
         if (submitted.length === 1) throw new Error('Request failed (503)');
-        return actionResult({ results: [{ title: 'Scene', path: 'manuscript/scene.md', kind: 'document' }], indexedDocuments: 1 });
+        return actionResult({
+          results: [
+            ...ids.map(id => ({ title: id, path: reference(id), kind: 'document' })),
+            { title: '港の用語', path: reference(ids[0]), kind: 'term' },
+            { title: ids[2], path: `manuscript/${ids[2]}.md`, kind: 'document' },
+          ],
+        });
+      },
+      readDocumentTitle: path => {
+        if (path === reference(ids[2])) return null;
+        return ids.slice(0, 2).some(id => reference(id) === path) ? '同じ題名' : undefined;
       },
       navigateDocument: async path => {
         opened.push(path);
@@ -292,11 +310,19 @@ test('a failed search can retry the same conditions and open a recovered result'
     await settle();
     assert.deepEqual(submitted, [submitted[0], submitted[0]]);
     assert.equal(panel.run.textContent, '検索');
-    const open = walk(panel.root).find(node => node.tagName === 'button' && node.textContent === 'この文書を開く: manuscript/scene.md');
-    assert.ok(open);
-    open.click();
+    const rows = panel.results.children.map(row => walk(row));
+    assert.deepEqual(
+      rows.map(row => row.find(node => node.tagName === 'strong')?.textContent),
+      ['同じ題名', '同じ題名', '題名を確認できない文書', '港の用語', ids[2]],
+    );
+    for (const row of rows.slice(0, 4)) assert.doesNotMatch(row.map(node => node.textContent).join(' '), /documents\/|00000000-/u);
+    const sameTitle = rows[1]?.find(node => node.tagName === 'button');
+    const term = rows[3]?.find(node => node.tagName === 'button');
+    assert.ok(sameTitle && term);
+    sameTitle.click();
+    term.click();
     await settle();
-    assert.deepEqual(opened, ['manuscript/scene.md']);
+    assert.deepEqual(opened, [reference(ids[1]), reference(ids[0])]);
     panel.dispose();
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

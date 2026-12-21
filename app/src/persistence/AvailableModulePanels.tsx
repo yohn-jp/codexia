@@ -1,4 +1,4 @@
-import type { BrowserEditorDocument, ModuleStatus, SnapshotId, UiContribution } from '@codexia/contracts';
+import type { BrowserEditorDocument, BrowserModuleContext, ModuleStatus, SnapshotId, UiContribution } from '@codexia/contracts';
 import { WorkspaceContribution } from '../contributions/ContributionHost';
 import type { BrowserJournal } from '../storage/journal';
 import type { WorkspacePanel } from '../workspace/contracts';
@@ -15,6 +15,7 @@ export function availableModulePanels({
   onProposalStored,
   onNativeChangeSetProposed,
   readCurrentEditor,
+  readDocumentTitle,
   navigateDocument,
 }: {
   items: UiContribution[];
@@ -28,6 +29,7 @@ export function availableModulePanels({
   onProposalStored: () => void;
   onNativeChangeSetProposed: (projectId: string, changeSetId: string) => void;
   readCurrentEditor: () => BrowserEditorDocument | null;
+  readDocumentTitle?: BrowserModuleContext['readDocumentTitle'];
   navigateDocument: (path: string) => Promise<void>;
 }): WorkspacePanel[] {
   return items.map(item => {
@@ -53,6 +55,7 @@ export function availableModulePanels({
             onProposalStored={onProposalStored}
             onNativeChangeSetProposed={onNativeChangeSetProposed}
             readCurrentEditor={readCurrentEditor}
+            readDocumentTitle={readDocumentTitle}
             navigateDocument={navigateDocument}
           />
         ) : (
