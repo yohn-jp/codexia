@@ -889,7 +889,9 @@ preparedAuthorTest(
           // Read in one panel so the reader itself is checked for reflow.
           const panels = page.getByRole('toolbar', { name: 'ワークスペース配置' }).locator('details');
           await panels.locator('summary').click();
-          await panels.getByRole('button', { name: '作品と構成を隠す', exact: true }).click();
+          // A confirmed hide is auto-saved, so a later narrow viewport in this loop starts with the outline already hidden.
+          const hideOutline = panels.getByRole('button', { name: '作品と構成を隠す', exact: true });
+          if (await hideOutline.count()) await hideOutline.click();
           await panels.locator('summary').click();
         }
         await page.getByRole('button', { name: '読む', exact: true }).click();

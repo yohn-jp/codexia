@@ -1,13 +1,11 @@
 import {
   type CSSProperties,
-  type DragEvent,
   type ReactNode,
   type Ref,
   type RefObject,
   useCallback,
   useEffect,
   useEffectEvent,
-  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -18,7 +16,6 @@ import { createPortal } from 'react-dom';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
 import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
-import { Select } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import { FrameActions } from './FrameActions';
@@ -26,7 +23,6 @@ import type { FloatingPanelLayout } from './floating';
 import {
   activateWorkspacePanel,
   createWorkspacePreset,
-  type DockSide,
   hideWorkspacePanel,
   moveWorkspacePanel,
   resizeWorkspaceSplit,
@@ -36,8 +32,15 @@ import {
   type WorkspaceNode,
   type WorkspacePreset,
 } from './layout';
-import { beginPanelDrag, floatingPosition, homeBounds } from './panel-drag';
-import { loadWorkspaceSnapshot, presetTitle, saveWorkspaceSnapshot, type WorkspaceLoad, type WorkspaceStorage } from './persistence';
+import { beginPanelDrag, floatingPosition, homeBounds, type PlacementInput, placementZones } from './panel-drag';
+import {
+  loadWorkspaceSnapshot,
+  presetTitle,
+  saveWorkspaceSnapshot,
+  type WorkspaceLoad,
+  type WorkspaceSnapshot,
+  type WorkspaceStorage,
+} from './persistence';
 import * as styles from './Workspace.css';
 
 interface WorkspaceProps {
@@ -48,8 +51,6 @@ interface WorkspaceProps {
   beforeLayoutChange?: () => Promise<boolean>;
   commands?: Ref<WorkspaceCommands>;
 }
-
-type Placement = 'tab' | DockSide;
 
 function browserStorage(): WorkspaceStorage | null {
   try {
@@ -65,6 +66,26 @@ function loadFor(scope: string, mode: UiMode, panelIds: string[]): WorkspaceLoad
   return loadWorkspaceSnapshot(storage, scope, mode, panelIds);
 }
 
+type WorkspacePersistenceState = WorkspaceLoad['state'] | 'write-failed';
+
+function persistWorkspace(
+  scope: string,
+  mode: 'desktop',
+  snapshot: WorkspaceSnapshot,
+  panelIds: string[],
+  state: WorkspacePersistenceState,
+  pending: boolean,
+): WorkspacePersistenceState {
+  if (state === 'invalid') return state;
+  const storage = browserStorage();
+  if (!storage) return state === 'unavailable' ? state : 'write-failed';
+  if (state === 'unavailable') {
+    // Reading failed at load. Check the existing value before writing a layout based on the fallback.
+    const restored = loadWorkspaceSnapshot(storage, scope, mode, panelIds).state;
+    if (restored === 'invalid' || restored === 'unavailable' || !pending) return restored;
+  }
+  return saveWorkspaceSnapshot(storage, scope, mode, snapshot) ? 'valid' : 'write-failed';
+}
 function dockView(layout: WorkspaceLayout, floating: FloatingPanelLayout[], returning?: string): WorkspaceLayout {
   return floating.reduce(
     (view, panel) => (panel.home && panel.panelId !== returning ? hideWorkspacePanel(view, panel.panelId) : view),
@@ -170,7 +191,6 @@ interface PanelFrameProps {
   layoutEditing: boolean;
   canHide: boolean;
   onHide(panelId: string): void;
-  onDrop(sourceId: string, targetId: string, placement: Placement): void;
   onFloat(panelId: string, button: HTMLButtonElement): void;
   onMaximize(panelId: string): void;
   maximized: boolean;
@@ -184,41 +204,12 @@ function PanelFrame({
   layoutEditing,
   canHide,
   onHide,
-  onDrop,
   onFloat,
   onMaximize,
   maximized,
   maximizedElsewhere,
 }: PanelFrameProps): ReactNode {
   const title = panel?.title ?? panelId;
-  const dragStart = (event: DragEvent<HTMLDivElement>): void => {
-    event.dataTransfer.setData('text/plain', panelId);
-    event.dataTransfer.effectAllowed = 'move';
-  };
-  const drop =
-    (placement: Placement) =>
-    (event: DragEvent<HTMLDivElement>): void => {
-      event.preventDefault();
-      const sourceId = event.dataTransfer.getData('text/plain');
-      if (sourceId) onDrop(sourceId, panelId, placement);
-    };
-  const acceptDrop = (event: DragEvent<HTMLDivElement>): void => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-  };
-  const placementTitles: ReadonlyArray<{ placement: Placement; mark: string }> = [
-    { placement: 'tab', mark: 'Tab' },
-    { placement: 'left', mark: '←' },
-    { placement: 'right', mark: '→' },
-    { placement: 'top', mark: '↑' },
-    { placement: 'bottom', mark: '↓' },
-  ];
-  const dock = (event: DragEvent<HTMLDivElement>): void => {
-    const zone = (event.target as HTMLElement).closest<HTMLElement>('[data-placement]');
-    if (!zone) return;
-    const value = zone.dataset.placement;
-    if (value === 'tab' || value === 'left' || value === 'right' || value === 'top' || value === 'bottom') drop(value)(event);
-  };
 
   return (
     <section
@@ -227,30 +218,14 @@ function PanelFrame({
       data-workspace-panel={panelId}
       aria-labelledby={domId('st-workspace-heading', panelId)}
     >
-      <header className={`${styles.panelHeading[headingVariant(panelId, layoutEditing, tabbed && !maximized)]} st-workspace-panel-heading`}>
-        {layoutEditing ? (
-          <div
-            className={`${styles.dragGrip} st-workspace-drag-grip`}
-            draggable
-            aria-hidden="true"
-            onDragStart={dragStart}
-            title={`${title}をドラッグして移動`}
-          >
-            ⠿
-          </div>
-        ) : null}
+      <header
+        tabIndex={layoutEditing ? 0 : undefined}
+        className={`${styles.panelHeading[headingVariant(panelId, layoutEditing, tabbed && !maximized)]} st-workspace-panel-heading`}
+      >
         <h2 className={styles.panelTitle} id={domId('st-workspace-heading', panelId)}>
           {title}
         </h2>
-        {layoutEditing ? (
-          <div className={`${styles.dropZones} st-workspace-drop-zones`} aria-hidden="true" onDragOver={acceptDrop} onDrop={dock}>
-            {placementTitles.map(({ placement, mark }) => (
-              <div key={placement} className={`${styles.dropZone} st-workspace-drop-zone`} data-placement={placement}>
-                {mark}
-              </div>
-            ))}
-          </div>
-        ) : null}
+
         <FrameActions
           title={title}
           editing={layoutEditing}
@@ -277,7 +252,6 @@ interface TreeViewProps {
   visibleCount: number;
   onActivate(panelId: string): Promise<boolean>;
   onHide(panelId: string): void;
-  onDrop(sourceId: string, targetId: string, placement: Placement): void;
   onResize(splitId: string, sizes: number[]): void;
   onFloat(panelId: string, button: HTMLButtonElement): void;
   onMaximize(panelId: string): void;
@@ -300,14 +274,12 @@ function WorkspaceTree({
   visibleCount,
   onActivate,
   onHide,
-  onDrop,
   onResize,
   onFloat,
   onMaximize,
   maximizedPanelId,
   presetRevision,
 }: TreeViewProps): ReactNode {
-  const resizeGestureRef = useRef(false);
   const groupRef = useRef<GroupImperativeHandle | null>(null);
   const stackTabsRef = useRef<HTMLDivElement | null>(null);
   const keyboardTabFocus = useRef<HTMLButtonElement | null>(null);
@@ -348,7 +320,6 @@ function WorkspaceTree({
         layoutEditing={layoutEditing}
         canHide={visibleCount > 1}
         onHide={onHide}
-        onDrop={onDrop}
         onFloat={onFloat}
         onMaximize={onMaximize}
         maximized={maximizedPanelId === node.panelId}
@@ -374,12 +345,7 @@ function WorkspaceTree({
                 role="tab"
                 aria-selected={selected}
                 tabIndex={selected ? 0 : -1}
-                draggable
                 data-panel-tab={child.panelId}
-                onDragStart={event => {
-                  event.dataTransfer.setData('text/plain', child.panelId);
-                  event.dataTransfer.effectAllowed = 'move';
-                }}
                 onClick={event => {
                   // Mouse-down on the selected tab defers focus until we know this was a click, not a drag.
                   if (selected) {
@@ -433,7 +399,6 @@ function WorkspaceTree({
             layoutEditing={layoutEditing}
             canHide={visibleCount > 1}
             onHide={onHide}
-            onDrop={onDrop}
             onFloat={onFloat}
             onMaximize={onMaximize}
             maximized={maximizedPanelId === node.activePanelId}
@@ -450,13 +415,13 @@ function WorkspaceTree({
       className={`${styles.split[node.direction]} st-workspace-split st-workspace-split-${node.direction}`}
       id={`st-workspace-${node.id}`}
       orientation={node.direction}
-      onLayoutChange={layout => {
-        if (resizeGestureRef.current) {
-          onResize(
-            node.id,
-            node.children.map((_, index) => layout[`st-workspace-panel-${node.id}-${index}`] ?? node.sizes[index] ?? 0),
-          );
-        }
+      onLayoutChanged={(layout, { isUserInteraction, requestedLayout }) => {
+        if (!isUserInteraction) return;
+        const sizes = requestedLayout ?? layout;
+        onResize(
+          node.id,
+          node.children.map((_, index) => sizes[`st-workspace-panel-${node.id}-${index}`] ?? node.sizes[index] ?? 0),
+        );
       }}
     >
       {node.children.flatMap((child, index) => [
@@ -464,7 +429,7 @@ function WorkspaceTree({
           key={child.type === 'leaf' ? child.panelId : child.id}
           id={`st-workspace-panel-${node.id}-${index}`}
           defaultSize={`${node.sizes[index]}%`}
-          minSize="260px"
+          minSize={visiblePanelIds(child).includes('editor') ? '260px' : '180px'}
           className={`${styles.resizablePanel} st-workspace-resizable-panel`}
         >
           <WorkspaceTree
@@ -476,7 +441,6 @@ function WorkspaceTree({
             visibleCount={visibleCount}
             onActivate={onActivate}
             onHide={onHide}
-            onDrop={onDrop}
             onResize={onResize}
             onFloat={onFloat}
             onMaximize={onMaximize}
@@ -497,27 +461,12 @@ function WorkspaceTree({
                 className={`${styles.resizeHandle[node.direction]} st-workspace-resize-handle st-workspace-resize-${node.direction}`}
                 aria-label={
                   depth === 0 && index === 0
-                    ? `Resize ${node.direction} workspace panels`
+                    ? node.direction === 'horizontal'
+                      ? '左右のパネル幅を変更'
+                      : '上下のパネル高さを変更'
                     : `「${describeNode(node.children[index] as WorkspaceNode, catalog)}」と「${describeNode(node.children[index + 1] as WorkspaceNode, catalog)}」の間の幅を変更`
                 }
                 aria-orientation={node.direction === 'horizontal' ? 'vertical' : 'horizontal'}
-                onPointerDownCapture={() => {
-                  resizeGestureRef.current = true;
-                }}
-                onPointerUpCapture={() => {
-                  resizeGestureRef.current = false;
-                }}
-                onPointerCancelCapture={() => {
-                  resizeGestureRef.current = false;
-                }}
-                onKeyDownCapture={event => {
-                  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
-                    resizeGestureRef.current = true;
-                  }
-                }}
-                onKeyUpCapture={() => {
-                  resizeGestureRef.current = false;
-                }}
               />,
             ]
           : []),
@@ -530,12 +479,54 @@ interface FloatingFrameProps {
   record: FloatingPanelLayout;
   panel?: WorkspacePanel;
   onMove(panelId: string, left: number, top: number): void;
+  onResize(panelId: string, width: number, height: number): void;
   onDock(panelId: string, button: HTMLButtonElement): void;
   onMaximize(panelId: string): void;
   maximized: boolean;
 }
-function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }: FloatingFrameProps): ReactNode {
+/** Chromium's native resizer writes inline pixels while the pointer is held. Commit only on release. */
+function observeFloatingResize(frame: HTMLElement, pointerId: number, commit: (width: number, height: number) => void): AbortController {
+  const session = new AbortController();
+  const options = { capture: true, signal: session.signal };
+  const { width, height } = frame.style;
+  const abort = () => session.abort();
+  session.signal.addEventListener('abort', () => {
+    frame.style.width = width;
+    frame.style.height = height;
+  });
+  window.addEventListener(
+    'blur',
+    event => {
+      if (event.target === window) abort();
+    },
+    options,
+  );
+  window.addEventListener(
+    'pointercancel',
+    event => {
+      if (event.pointerId === pointerId) abort();
+    },
+    options,
+  );
+  window.addEventListener(
+    'pointerup',
+    event => {
+      if (event.pointerId !== pointerId) return;
+      const measured = { width: frame.style.width, height: frame.style.height };
+      abort();
+      if (measured.width !== width || measured.height !== height) {
+        commit(Math.round(Number.parseFloat(measured.width)), Math.round(Number.parseFloat(measured.height)));
+      }
+    },
+    options,
+  );
+  return session;
+}
+
+function FloatingFrame({ record, panel, onMove, onResize, onDock, onMaximize, maximized }: FloatingFrameProps): ReactNode {
   const frameRef = useRef<HTMLElement>(null);
+  const resizeSession = useRef<AbortController | undefined>(undefined);
+  useLayoutEffect(() => () => resizeSession.current?.abort(), [maximized]);
   return (
     <section
       ref={frameRef}
@@ -543,6 +534,13 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
       tabIndex={-1}
       data-floating-panel={record.panelId}
       aria-label={panel?.title ?? record.panelId}
+      onPointerDown={event => {
+        if (maximized || !event.isPrimary || event.button !== 0 || event.target !== event.currentTarget) return;
+        resizeSession.current?.abort();
+        resizeSession.current = observeFloatingResize(event.currentTarget, event.pointerId, (width, height) =>
+          onResize(record.panelId, width, height),
+        );
+      }}
       // biome-ignore lint/style/noInlineStyles: Floating panel geometry is measured at runtime and passed as typed CSS variables.
       style={
         {
@@ -555,6 +553,7 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
     >
       <div
         className={`${styles.floatHandle} st-workspace-float-handle`}
+        tabIndex={maximized ? -1 : 0}
         role="toolbar"
         aria-label="フローティングパネル操作"
         onKeyDown={event => {
@@ -597,12 +596,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const [layout, setLayout] = useState<WorkspaceLayout>(initial.layout);
   const [floating, setFloating] = useState<FloatingPanelLayout[]>(initial.floating);
   const [maximizedPanelId, setMaximizedPanelId] = useState<string | null>(null);
-  const [persistenceState, setPersistenceState] = useState<WorkspaceLoad['state']>(initial.state);
-  const [moveSource, setMoveSource] = useState<string>(() => firstActivePanel(initial.layout.root));
-  const [moveTarget, setMoveTarget] = useState<string>(() => panelIds.find(id => id !== 'editor') ?? '');
-  const [placement, setPlacement] = useState<Placement>('tab');
+  const [persistenceState, setPersistenceState] = useState<WorkspacePersistenceState>(initial.state);
+
   const [layoutEditing, setLayoutEditing] = useState(false);
-  const moveControlsId = useId();
+
   const [presetRevision, setPresetRevision] = useState(0);
   const [message, setMessage] = useState('');
   const [panelQuery, setPanelQuery] = useState('');
@@ -624,8 +621,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const docked = useMemo(() => dockView(layout, floating), [layout, floating]);
   const visibleIds = useMemo(() => visiblePanelIds(docked.root), [docked.root]);
   const dragHintRef = useRef<HTMLDivElement>(null);
-  const dragSession = useRef<AbortController | undefined>(undefined);
-  useLayoutEffect(() => () => dragSession.current?.abort(), [scope, mode]);
+  const dragSession = useRef<{ controller: AbortController; input: PlacementInput } | undefined>(undefined);
+  useLayoutEffect(() => () => dragSession.current?.controller.abort(), [scope, mode]);
   const retainedParkingRef = useRef<HTMLDivElement>(null);
   const [retainedContainers, setRetainedContainers] = useState<ReadonlyMap<string, HTMLElement>>(() => new Map());
   // Keep the active component alive when its slot moves, without mounting inactive tabs unless the host asked for it.
@@ -661,36 +658,28 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     return query ? panels.filter(panel => panel.title.toLocaleLowerCase('ja-JP').includes(query)) : panels;
   }, [panels, panelQuery]);
 
+  const previous = useRef({ scope, mode, layout, floating });
+  const pendingPersistence = useRef(false);
   useEffect(() => {
     const loaded = loadFor(scope, mode, panelIds);
+    previous.current = { scope, mode, ...loaded };
+    pendingPersistence.current = false;
     setLayout(loaded.layout);
     setFloating(loaded.floating);
     setMaximizedPanelId(null);
     setPersistenceState(loaded.state);
-    setMoveSource(firstActivePanel(loaded.layout.root));
-    setMoveTarget(panelIds.find(id => id !== 'editor') ?? '');
+
     setLayoutEditing(false);
     setPanelQuery('');
     setMessage('');
     onActivePanelChange?.(firstActivePanel(loaded.layout.root));
   }, [scope, mode, onActivePanelChange]);
 
-  useEffect(() => {
-    if (!visibleIds.includes(moveSource)) setMoveSource(visibleIds[0] ?? 'editor');
-    if (!visibleIds.includes(moveTarget) || moveTarget === moveSource) {
-      setMoveTarget(visibleIds.find(id => id !== moveSource) ?? '');
-    }
-  }, [visibleIds, moveSource, moveTarget]);
-
   const layoutChangeRef = useRef<Promise<unknown> | null>(null);
   const changeLayout = useCallback(
-    async (
-      change: (current: WorkspaceLayout) => WorkspaceLayout,
-      success = '配置を変更しました。次回も使うには配置を保存してください。',
-      runPreflight = true,
-      isCurrent: () => boolean = () => true,
-    ): Promise<boolean> => {
+    async (change: (current: WorkspaceLayout) => WorkspaceLayout, isCurrent: () => boolean = () => true): Promise<boolean> => {
       if (changingRef.current) return false;
+      const identity = workspaceIdentityRef.current;
       changingRef.current = true;
       setChanging(true);
       setMessage('');
@@ -699,14 +688,14 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         settle = resolve;
       });
       try {
-        const allowed = runPreflight && beforeLayoutChange ? await beforeLayoutChange() : true;
-        if (!isCurrent()) return false;
+        const allowed = beforeLayoutChange ? await beforeLayoutChange() : true;
+        if (!isCurrent() || identity !== workspaceIdentityRef.current) return false;
         if (!allowed) {
           setMessage('回復用ジャーナルの状態を確認できないため、パネル配置は変更していません。');
           return false;
         }
         setLayout(current => (isCurrent() ? change(current) : current));
-        setMessage(success);
+
         return true;
       } catch (error) {
         setMessage(error instanceof Error && error.message ? error.message : '入力状態を保護できず、パネル配置を変更できませんでした。');
@@ -746,11 +735,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             visiblePanelIds(current.root).includes(panelId)
               ? activateWorkspacePanel(current, panelId)
               : showWorkspacePanel(current, panelId);
-          const success =
-            fromMenu && visibleIds.includes(panelId)
-              ? 'パネルを選びました。次回も使うには配置を保存してください。'
-              : 'パネルを開きました。次回も使うには配置を保存してください。';
-          const allowed = await changeLayout(change, inPlace ? '' : success, true, isCurrent);
+          const allowed = await changeLayout(change, isCurrent);
           if (!allowed || !isCurrent()) return;
         }
         const floatingTarget = placed?.dataset.floatingPanel === panelId;
@@ -832,10 +817,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   };
 
   const changePreset = (preset: Exclude<WorkspacePreset, 'custom'>): void => {
-    void changeLayout(
-      () => createWorkspacePreset(preset, panelIds),
-      `${presetTitle(preset)}の作業面を開きました。次回も使うには配置を保存してください。`,
-    ).then(allowed => {
+    void changeLayout(() => createWorkspacePreset(preset, panelIds)).then(allowed => {
       if (allowed) {
         setFloating([]);
         setMaximizedPanelId(null);
@@ -845,54 +827,67 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     });
   };
 
-  const save = (): void => {
-    const storage = browserStorage();
-    const measuredFloating = floating.map(item => {
-      const element = Array.from(workspaceRef.current?.querySelectorAll<HTMLElement>('[data-floating-panel]') ?? []).find(
-        candidate => candidate.dataset.floatingPanel === item.panelId,
-      );
-      // Chromium writes inline dimensions on native resizing, not on a CSS viewport constraint or maximization.
-      const width = Number.parseFloat(element?.style.width ?? '');
-      const height = Number.parseFloat(element?.style.height ?? '');
-      return { ...item, width: Math.round(width || item.width), height: Math.round(height || item.height) };
-    });
-    const saved = storage
-      ? saveWorkspaceSnapshot(storage, scope, mode, {
-          layout,
-          floating: measuredFloating,
-        })
-      : false;
-    if (saved) {
-      setFloating(measuredFloating);
-      setPersistenceState('valid');
-      setMessage('この端末に配置を保存しました。');
-    } else {
-      setMessage('このブラウザーに配置を保存できませんでした。');
+  const [zones, setZones] = useState<{ left: number; top: number; width: number; height: number }[]>([]);
+  useLayoutEffect(() => {
+    const root = workspaceRef.current;
+    const surface = root?.querySelector<HTMLElement>('.st-workspace-layout');
+    if (!root || !surface || !layoutEditing || maximizedPanelId) {
+      setZones([]);
+      return;
     }
-  };
+    const measure = () => {
+      const origin = root.getBoundingClientRect();
+      setZones(
+        placementZones(surface, titleOf).map(({ left, top, width, height }) => ({
+          left: left - origin.left,
+          top: top - origin.top,
+          width,
+          height,
+        })),
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    surface.addEventListener('scroll', measure, { capture: true, passive: true });
+    return () => {
+      observer.disconnect();
+      surface.removeEventListener('scroll', measure, { capture: true });
+    };
+  }, [layoutEditing, maximizedPanelId, docked, floating]);
+
+  const persistCurrentWorkspace = useCallback(() => {
+    const current = previous.current;
+    if (current.scope !== scope || current.mode !== mode) return;
+    const next = persistWorkspace(scope, mode, { layout, floating }, panelIds, persistenceState, pendingPersistence.current);
+    if (next === 'valid' || next === 'missing') pendingPersistence.current = false;
+    setPersistenceState(next);
+  }, [floating, layout, mode, panelIds, persistenceState, scope]);
+
+  useLayoutEffect(() => {
+    const old = previous.current;
+    if (old.layout === layout && old.floating === floating) return;
+    if (old.scope !== scope || old.mode !== mode) return;
+    previous.current = { scope, mode, layout, floating };
+    pendingPersistence.current = true;
+    persistCurrentWorkspace();
+  }, [layout, floating, scope, mode, persistCurrentWorkspace]);
 
   const hidePanel = (panelId: string): void => {
     void changeLayout(current => hideWorkspacePanel(current, panelId)).then(allowed => {
-      if (allowed) setMaximizedPanelId(current => (current === panelId ? null : current));
+      if (allowed) {
+        setFloating(items => items.filter(f => f.panelId !== panelId));
+        setMaximizedPanelId(current => (current === panelId ? null : current));
+      }
       if (allowed) window.setTimeout(() => workspaceRef.current?.querySelector<HTMLElement>('.st-workspace-panel')?.focus(), 0);
     });
   };
 
-  const _showPanel = (panelId: string): void => {
-    void changeLayout(current => showWorkspacePanel(current, panelId)).then(allowed => {
-      if (allowed) setFloating(current => current.filter(item => item.panelId !== panelId));
-    });
-  };
   const workspaceIdentity = workspaceIdentityRef.current;
   const currentWorkspace = () => workspaceIdentityRef.current === workspaceIdentity;
   const floatPanel = async (panelId: string, point?: { left: number; top: number }): Promise<boolean> => {
-    if (!visibleIds.includes(panelId) || visibleIds.length < 2) return false;
-    const allowed = await changeLayout(
-      current => current,
-      'パネルを同じワークスペース内で浮かせました。次回も使うには配置を保存してください。',
-      true,
-      currentWorkspace,
-    );
+    if (floating.length >= 12 || !visibleIds.includes(panelId) || visibleIds.length < 2) return false;
+    const allowed = await changeLayout(current => current, currentWorkspace);
     if (!allowed || !currentWorkspace()) return false;
     setFloating(current =>
       current.concat({
@@ -911,8 +906,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     const allowed = await changeLayout(
       current =>
         visiblePanelIds(current.root).includes(panelId) ? activateWorkspacePanel(current, panelId) : showWorkspacePanel(current, panelId),
-      'パネルをドックに戻しました。次回も使うには配置を保存してください。',
-      true,
       currentWorkspace,
     );
     if (!allowed || !currentWorkspace()) return false;
@@ -926,19 +919,24 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       ),
     );
   };
+  const resizeFloatingPanel = (panelId: string, width: number, height: number): void => {
+    if (!currentWorkspace()) return;
+    setFloating(current => {
+      const item = current.find(panel => panel.panelId === panelId);
+      if (!item) return current;
+      const nextWidth = width || item.width;
+      const nextHeight = height || item.height;
+      if (item.width === nextWidth && item.height === nextHeight) return current;
+      return current.map(panel => (panel === item ? { ...item, width: nextWidth, height: nextHeight } : panel));
+    });
+  };
   const toggleMaximize = (panelId: string): void => {
     setMaximizedPanelId(current => (current === panelId ? null : panelId));
-  };
-
-  const movePanel = (sourceId: string, targetId: string, nextPlacement: Placement): void => {
-    void changeLayout(current => moveWorkspacePanel(current, sourceId, targetId, nextPlacement));
   };
 
   const activateTab = (panelId: string): Promise<boolean> => {
     return changeLayout(
       current => activateWorkspacePanel(current, panelId),
-      'パネルを選びました。次回も使うには配置を保存してください。',
-      true,
       () => workspaceIdentityRef.current.scope === scope && workspaceIdentityRef.current.mode === mode,
     ).then(allowed => {
       if (allowed) onActivePanelChange?.(panelId);
@@ -957,21 +955,32 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     );
   };
 
-  const handleDrop = (sourceId: string, targetId: string, nextPlacement: Placement): void => {
-    if (sourceId !== targetId && visibleIds.includes(sourceId) && visibleIds.includes(targetId)) {
-      movePanel(sourceId, targetId, nextPlacement);
-    }
-  };
-
-  const titleOf = (panelId: string): string => catalog.get(panelId)?.title ?? panelId;
+  const titleOf = (id: string) => catalog.get(id)?.title ?? id;
+  const storageRecovery = persistenceState === 'unavailable' || persistenceState === 'write-failed';
   const storageLabel =
-    persistenceState === 'valid'
-      ? '保存済みの配置を読み込みました。'
-      : persistenceState === 'invalid'
-        ? '保存済みの配置を読み取れません。執筆の初期配置を表示中です。配置を保存すると置き換わります。'
-        : persistenceState === 'unavailable'
-          ? 'ブラウザーの保存領域を利用できません。'
-          : '配置の変更は「配置を保存」を選ぶまで記録されません。';
+    persistenceState === 'invalid'
+      ? '保存済みの配置を読み取れません。自動保存を停止しています。'
+      : persistenceState === 'unavailable'
+        ? '保存済みの配置を確認できませんでした。確認できるまで上書きしません。'
+        : 'ブラウザーに配置を保存できませんでした。最後に保存できた配置が残っています。';
+  const menu = useRef<HTMLDivElement>(null);
+  const [menuId, setMenuId] = useState('');
+  const menuFloat = floating.some(f => f.panelId === menuId);
+  function openMenu(target: HTMLElement, x: number, y: number) {
+    const id =
+      target.closest<HTMLElement>('[data-panel-tab]')?.dataset.panelTab ??
+      target.closest<HTMLElement>('[data-workspace-panel]')?.dataset.workspacePanel ??
+      target.closest<HTMLElement>('[data-floating-panel]')?.dataset.floatingPanel;
+    const el = menu.current;
+    if (!id || !el) return;
+    dragSession.current?.controller.abort();
+    setMenuId(id);
+    el.showPopover();
+    el.style.left = `${Math.max(0, Math.min(x, window.innerWidth - el.offsetWidth))}px`;
+    el.style.top = `${Math.max(0, Math.min(y, window.innerHeight - el.offsetHeight))}px`;
+    el.querySelector('button')?.focus();
+  }
+
   const workspaceToolbar = (
     <div className={`${styles.toolbar} st-workspace-toolbar`} role="toolbar" aria-label="ワークスペース配置">
       {layoutEditing ? (
@@ -1092,16 +1101,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </div>
       </details>
       <div className={styles.layoutActions}>
-        {Boolean(layoutEditing) && (
-          <Button tone="quietMuted" size="control" type="button" aria-label="配置を保存" onClick={save} disabled={changing}>
-            配置を保存
-          </Button>
-        )}
         <Button
           tone={layoutEditing ? 'outline' : 'quietMuted'}
           size="control"
           type="button"
-          aria-controls={moveControlsId}
+          title="ドラッグまたはSpaceと矢印キーで配置"
           aria-expanded={layoutEditing}
           onClick={() => {
             if (!layoutEditing && panelMenuRef.current?.open) panelMenuRef.current.open = false;
@@ -1113,78 +1117,105 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       </div>
     </div>
   );
-  const layoutMoveControls = (
-    <fieldset
-      id={moveControlsId}
-      className={`${styles.moveControls} st-workspace-move-controls`}
-      aria-label="パネルの配置"
-      hidden={!layoutEditing}
-    >
-      <label className={styles.moveLabel}>
-        <span>移動するパネル</span>
-        <Select
-          className={styles.moveSelect}
-          value={moveSource}
-          onChange={event => setMoveSource(event.target.value)}
-          disabled={changing || visibleIds.length < 2}
-        >
-          {visibleIds.map(id => (
-            <option value={id} key={id}>
-              {titleOf(id)}
-            </option>
-          ))}
-        </Select>
-      </label>
-      <label className={styles.moveLabel}>
-        <span>移動先のパネル</span>
-        <Select
-          className={styles.moveSelect}
-          value={moveTarget}
-          onChange={event => setMoveTarget(event.target.value)}
-          disabled={changing || visibleIds.length < 2}
-        >
-          {visibleIds
-            .filter(id => id !== moveSource)
-            .map(id => (
-              <option value={id} key={id}>
-                {titleOf(id)}
-              </option>
-            ))}
-        </Select>
-      </label>
-      <label className={styles.moveLabel}>
-        <span>配置</span>
-        <Select
-          className={styles.moveSelect}
-          value={placement}
-          onChange={event => setPlacement(event.target.value as Placement)}
-          disabled={changing}
-        >
-          <option value="tab">同じタブ</option>
-          <option value="left">左</option>
-          <option value="right">右</option>
-          <option value="top">上</option>
-          <option value="bottom">下</option>
-        </Select>
-      </label>
-      <Button
-        tone="primary"
-        size="control"
-        type="button"
-        aria-label="パネルを移動"
-        disabled={changing || !moveSource || !moveTarget}
-        onClick={() => movePanel(moveSource, moveTarget, placement)}
-      >
-        移動
-      </Button>
-    </fieldset>
-  );
+
   const noteActivePanel = (target: EventTarget | null): void => {
     if (!(target instanceof HTMLElement)) return;
     const panelId = target.closest<HTMLElement>('[data-workspace-panel]')?.dataset.workspacePanel;
     if (panelId) onActivePanelChange?.(panelId);
   };
-
+  function startPlacement(target: HTMLElement, workspace: HTMLElement, input: PlacementInput) {
+    const down = typeof input === 'string' ? undefined : input;
+    const hint = dragHintRef.current;
+    if (!hint || maximizedPanelId || changingRef.current) return;
+    const tab = target.closest<HTMLElement>('[data-panel-tab]');
+    const handle = target.closest<HTMLElement>('.st-workspace-panel-heading,.st-workspace-float-handle');
+    if (!tab && (!handle || target.closest('button,input,select,textarea,a,[contenteditable=true]'))) return;
+    const frame =
+      tab?.closest('.st-workspace-stack')?.querySelector<HTMLElement>('[data-workspace-panel]') ??
+      handle?.closest<HTMLElement>('[data-workspace-panel],[data-floating-panel]');
+    const panelId = tab?.dataset.panelTab ?? frame?.dataset.floatingPanel ?? frame?.dataset.workspacePanel;
+    const surface = workspace.querySelector<HTMLElement>('.st-workspace-layout');
+    if (!frame || !panelId || !surface) return;
+    const record = floating.find(item => item.panelId === panelId);
+    if (!record && visibleIds.length < 2) return;
+    dragSession.current?.controller.abort();
+    if (input === 'destination') (tab ?? frame).focus({ preventScroll: true });
+    const focused =
+      frame.contains(document.activeElement) && document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    const area = surface.getBoundingClientRect();
+    const root = record?.home ? dockView(layout, floating, panelId).root : record ? showWorkspacePanel(docked, panelId).root : docked.root;
+    let home = record
+      ? homeBounds(root, panelId, area)
+      : (frame.closest<HTMLElement>('.st-workspace-stack') ?? frame).getBoundingClientRect();
+    // A full-workspace tab group still needs both a return target and somewhere to float.
+    if (home && root.type !== 'split') home = { left: home.left, top: home.top, width: home.width, height: Math.min(52, home.height) };
+    const body = frame.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
+    const previousScroll = body ? ([body.scrollLeft, body.scrollTop] as const) : undefined;
+    if (down && (!tab || tab.getAttribute('aria-selected') === 'true')) down.preventDefault();
+    const controller = beginPanelDrag(
+      input,
+      workspace,
+      frame,
+      hint,
+      panelId,
+      record,
+      home,
+      titleOf,
+      result => {
+        if (!currentWorkspace()) return;
+        if (result.kind === 'float' && record) {
+          moveFloatingPanel(panelId, result.left, result.top);
+          return;
+        }
+        const focusAtDrop = document.activeElement;
+        const ownedFocus = (focused && focusAtDrop === focused) || tab?.contains(focusAtDrop) || handle?.contains(focusAtDrop);
+        if (
+          result.kind !== 'float' &&
+          result.kind !== 'dock' &&
+          moveWorkspacePanel(layout, panelId, result.targetId, result.placement) === layout
+        )
+          return;
+        const committed =
+          result.kind === 'dock'
+            ? dockFloatingPanel(panelId)
+            : result.kind === 'float'
+              ? floatPanel(panelId, result)
+              : changeLayout(current => moveWorkspacePanel(current, panelId, result.targetId, result.placement), currentWorkspace).then(
+                  ok => {
+                    if (ok && record && currentWorkspace()) setFloating(items => items.filter(i => i.panelId !== panelId));
+                    return ok;
+                  },
+                );
+        // The already guarded placement is the only operation; restore presentation after its DOM commit.
+        void committed.then(allowed =>
+          requestAnimationFrame(() => {
+            if (!allowed || !currentWorkspace()) return;
+            const next = displayedFrame(workspaceRef.current, panelId);
+            if (!next) return;
+            const nextBody = next.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
+            if (previousScroll && nextBody) nextBody.scrollTo(...previousScroll);
+            // A delayed draft guard must not take focus back from a newer keyboard or pointer destination.
+            if (!ownedFocus || (document.activeElement !== document.body && document.activeElement !== focusAtDrop)) return;
+            if (!down) {
+              (
+                document.getElementById(domId('st-workspace-tab', panelId)) ??
+                next.querySelector<HTMLElement>('.st-workspace-panel-heading') ??
+                next
+              ).focus({ preventScroll: true });
+              return;
+            }
+            if (focused && next.contains(focused)) {
+              if (panelId === 'editor' && focused.isContentEditable) {
+                catalog.get(panelId)?.destination?.focusTarget(next)?.focus({ preventScroll: true });
+              } else focused.focus({ preventScroll: true });
+            } else if (document.activeElement === document.body) next.focus({ preventScroll: true });
+          }),
+        );
+      },
+      setMessage,
+    );
+    dragSession.current = { controller, input };
+  }
   const surface = (
     <section
       ref={workspaceRef}
@@ -1194,103 +1225,142 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       data-maximized-panel={maximizedPanelId ?? undefined}
       aria-label="可変ワークスペース"
       onFocusCapture={event => noteActivePanel(event.target)}
+      onContextMenu={event => {
+        const el = event.target;
+        if (!(el instanceof HTMLElement) || !el.closest('[data-panel-tab],.st-workspace-panel-heading,.st-workspace-float-handle')) return;
+        event.preventDefault();
+        openMenu(el, event.clientX, event.clientY);
+      }}
+      onClickCapture={event => {
+        const el = event.target;
+        if (el instanceof HTMLElement && el.closest('.st-workspace-more')) {
+          const rect = el.getBoundingClientRect();
+          openMenu(el, rect.left, rect.bottom);
+        }
+      }}
+      onKeyDownCapture={event => {
+        const el = event.target;
+        if (
+          !layoutEditing ||
+          event.nativeEvent.isComposing ||
+          event.repeat ||
+          !(el instanceof HTMLElement) ||
+          !el.matches('[data-panel-tab],.st-workspace-panel-heading,.st-workspace-float-handle') ||
+          ![' ', 'Enter'].includes(event.key)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        startPlacement(el, event.currentTarget, 'keyboard');
+      }}
       onPointerDownCapture={event => {
+        if (dragSession.current?.input === 'destination' && !dragSession.current.controller.signal.aborted) return;
         noteActivePanel(event.target);
-        const target = event.target;
-        const hint = dragHintRef.current;
         if (
-          !(target instanceof HTMLElement) ||
-          !hint ||
-          changingRef.current ||
-          maximizedPanelId ||
-          !event.isPrimary ||
-          event.pointerType !== 'mouse' ||
-          event.button !== 0 ||
-          event.altKey ||
-          event.ctrlKey ||
-          event.metaKey ||
-          event.shiftKey
+          event.target instanceof HTMLElement &&
+          event.isPrimary &&
+          event.button === 0 &&
+          !event.altKey &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.shiftKey
         )
-          return;
-        const tab = target.closest<HTMLElement>('[data-panel-tab]');
-        const handle = target.closest<HTMLElement>('.st-workspace-panel-heading,.st-workspace-float-handle');
-        // Layout editing owns native tab/grip drags and its five explicit placement targets.
-        if (
-          tab
-            ? layoutEditing
-            : !handle || target.closest('button,input,select,textarea,a,[contenteditable=true],[draggable=true],[data-placement]')
-        )
-          return;
-        const frame =
-          tab?.closest('.st-workspace-stack')?.querySelector<HTMLElement>('[data-workspace-panel]') ??
-          handle?.closest<HTMLElement>('[data-workspace-panel],[data-floating-panel]');
-        const panelId = tab?.dataset.panelTab ?? frame?.dataset.floatingPanel ?? frame?.dataset.workspacePanel;
-        const surface = event.currentTarget.querySelector<HTMLElement>('.st-workspace-layout');
-        if (!frame || !panelId || !surface) return;
-        const record = floating.find(item => item.panelId === panelId);
-        if (!record && visibleIds.length < 2) return;
-        const source = frame.closest<HTMLElement>('.st-workspace-stack') ?? frame;
-        const root = record?.home
-          ? dockView(layout, floating, panelId).root
-          : record
-            ? showWorkspacePanel(docked, panelId).root
-            : docked.root;
-        const area = surface.getBoundingClientRect();
-        let home = record ? homeBounds(root, panelId, area) : source.getBoundingClientRect();
-        // A full-workspace tab group still needs both a return target and somewhere to float.
-        if (home && root.type !== 'split') home = { left: home.left, top: home.top, width: home.width, height: Math.min(52, home.height) };
-        if (!home) return;
-        const focused =
-          frame.contains(document.activeElement) && document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-        const body = frame.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
-        const previousScroll = body ? ([body.scrollLeft, body.scrollTop] as const) : undefined;
-        dragSession.current?.abort();
-        if (!tab || tab.getAttribute('aria-selected') === 'true') event.preventDefault();
-        dragSession.current = beginPanelDrag(event.nativeEvent, event.currentTarget, frame, hint, home, record, result => {
-          if (!currentWorkspace()) return;
-          if (result.kind === 'move') {
-            moveFloatingPanel(panelId, result.left, result.top);
-            return;
-          }
-          const focusAtDrop = document.activeElement;
-          const ownedFocus = (focused && focusAtDrop === focused) || tab?.contains(focusAtDrop) || handle?.contains(focusAtDrop);
-          const committed = result.kind === 'dock' ? dockFloatingPanel(panelId) : floatPanel(panelId, result);
-          // The already guarded placement is the only operation; restore presentation after its DOM commit.
-          void committed.then(allowed =>
-            requestAnimationFrame(() => {
-              if (!allowed || !currentWorkspace()) return;
-              const next = displayedFrame(workspaceRef.current, panelId);
-              if (!next || next === frame) return;
-              const nextBody = next.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
-              if (previousScroll && nextBody) nextBody.scrollTo(...previousScroll);
-              // A delayed draft guard must not take focus back from a newer keyboard or pointer destination.
-              if (!ownedFocus || (document.activeElement !== document.body && document.activeElement !== focusAtDrop)) return;
-              if (focused && next.contains(focused)) {
-                if (panelId === 'editor' && focused.isContentEditable) {
-                  catalog.get(panelId)?.destination?.focusTarget(next)?.focus({ preventScroll: true });
-                } else focused.focus({ preventScroll: true });
-              } else if (document.activeElement === document.body) next.focus({ preventScroll: true });
-            }),
-          );
-        });
+          startPlacement(event.target, event.currentTarget, event.nativeEvent);
       }}
     >
       <div className={`${styles.controls} st-workspace-desktop-controls`}>
         {workspaceToolbar}
-        {layoutMoveControls}
+        <div popover="auto" ref={menu} className={styles.contextMenu}>
+          <Button
+            type="button"
+            onClick={() => {
+              menu.current?.hidePopover();
+              if (menuFloat || displayedFrame(workspaceRef.current, menuId)) {
+                toggleMaximize(menuId);
+                return;
+              }
+              if (!visibleIds.includes(menuId)) return;
+              void activateTab(menuId).then(ok => {
+                if (ok) toggleMaximize(menuId);
+              });
+            }}
+          >
+            {maximizedPanelId === menuId ? '元のサイズに戻す' : '最大化'}
+          </Button>
+          <Button
+            type="button"
+            disabled={!menuFloat && visibleIds.length < 2}
+            onClick={() => {
+              menu.current?.hidePopover();
+              const workspace = workspaceRef.current;
+              const origin = displayedFrame(workspace, menuId);
+              const grip =
+                document.getElementById(domId('st-workspace-tab', menuId)) ??
+                origin?.querySelector<HTMLElement>('.st-workspace-panel-heading,.st-workspace-float-handle');
+              if (workspace && grip) startPlacement(grip, workspace, 'destination');
+            }}
+          >
+            移動先を選ぶ
+          </Button>
+          <Button
+            type="button"
+            disabled={!menuFloat && visibleIds.length < 2}
+            onClick={() => {
+              menu.current?.hidePopover();
+              void (menuFloat ? dockFloatingPanel(menuId) : floatPanel(menuId));
+            }}
+          >
+            {menuFloat ? 'ドックに戻す' : '浮かせる'}
+          </Button>
+          <Button
+            type="button"
+            disabled={!menuFloat && visibleIds.length < 2}
+            onClick={() => {
+              menu.current?.hidePopover();
+              hidePanel(menuId);
+            }}
+          >
+            隠す
+          </Button>
+        </div>
       </div>
 
       {persistenceState === 'invalid' ? (
         <p className={`${styles.warning} st-workspace-warning`} role="alert">
           {storageLabel}
-        </p>
-      ) : null}
-      {!message && persistenceState === 'unavailable' ? (
-        <p className={`${styles.storageState} st-workspace-storage-state`} role="status">
-          {storageLabel}
+          <Button
+            type="button"
+            disabled={changing}
+            onClick={() => {
+              void changeLayout(() => createWorkspacePreset('writing', panelIds), currentWorkspace).then(ok => {
+                if (ok) {
+                  setFloating([]);
+                  setMaximizedPanelId(null);
+                  setPersistenceState('missing');
+                }
+              });
+            }}
+          >
+            初期配置で上書きして保存
+          </Button>
         </p>
       ) : null}
 
+      {layoutEditing ? <div className={`${styles.layoutModeFrame} st-workspace-layout-frame`} aria-hidden="true" /> : null}
+      {layoutEditing ? (
+        <p className={`${styles.layoutModeBanner} st-workspace-layout-banner`} role="status">
+          レイアウト編集中：枠の示す場所へ見出しやタブをドラッグするか、⋮の「移動先を選ぶ」で配置します。「レイアウト」で終了します。
+        </p>
+      ) : null}
+      {zones.map(zone => (
+        <div
+          key={`${zone.left}:${zone.top}:${zone.width}:${zone.height}`}
+          className={`${styles.dropZone} st-workspace-drop-zone`}
+          aria-hidden="true"
+          // biome-ignore lint/style/noInlineStyles: Zone geometry is measured from the rendered layout at runtime.
+          style={{ left: zone.left, top: zone.top, width: zone.width, height: zone.height }}
+        />
+      ))}
       <div className={styles.dragHint} hidden ref={dragHintRef} aria-hidden="true" />
       <div hidden inert aria-hidden="true" ref={retainedParkingRef} />
       {Array.from(retainedPanels.values(), panel => {
@@ -1307,7 +1377,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           visibleCount={visibleIds.length}
           onActivate={activateTab}
           onHide={hidePanel}
-          onDrop={handleDrop}
           onResize={resize}
           onFloat={(id, button) => placeFromButton(id, button, floatPanel)}
           onMaximize={toggleMaximize}
@@ -1321,6 +1390,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           record={item}
           panel={catalog.get(item.panelId)}
           onMove={moveFloatingPanel}
+          onResize={resizeFloatingPanel}
           onDock={(id, button) => placeFromButton(id, button, dockFloatingPanel)}
           maximized={maximizedPanelId === item.panelId}
           onMaximize={toggleMaximize}
@@ -1331,9 +1401,18 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   return (
     <div className={styles.workspaceWithNotice}>
       {surface}
-      {message ? (
+      {message || storageRecovery ? (
         <StatusMessage className={`${styles.messageLine} st-workspace-message`} frame="notice" role="status" aria-live="polite">
           {message}
+          {storageRecovery ? (
+            <>
+              {message ? ' ' : ''}
+              {storageLabel}
+              <Button type="button" disabled={changing} onClick={persistCurrentWorkspace}>
+                {persistenceState === 'unavailable' ? '保存状態を再確認' : '現在の配置を再試行'}
+              </Button>
+            </>
+          ) : null}
         </StatusMessage>
       ) : null}
     </div>

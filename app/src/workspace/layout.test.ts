@@ -234,3 +234,18 @@ test('resizing updates only the addressed split and keeps percentages normalized
   assert.deepEqual(changed.root.sizes, [reserved, (100 - reserved) / 4, ((100 - reserved) * 3) / 4]);
   assert.equal(validateWorkspaceLayout(resized), true);
 });
+
+test('insert, reorder, detach and dock a hidden panel at the workspace edge', () => {
+  const start = createWorkspacePreset('writing', panels);
+  const tabbed = moveWorkspacePanel(start, 'inspector', 'outline', { kind: 'tab', position: 'before' });
+  assert.deepEqual(visiblePanelIds(tabbed.root), ['inspector', 'outline', 'editor']);
+  const reordered = moveWorkspacePanel(tabbed, 'inspector', 'outline', 'tab');
+  assert.deepEqual(visiblePanelIds(reordered.root), ['outline', 'inspector', 'editor']);
+  const detached = moveWorkspacePanel(reordered, 'inspector', 'outline', 'right');
+  assert.ok(detached.root.type === 'split' && detached.root.children[0]?.type === 'split');
+  const edge = moveWorkspacePanel(start, 'inspector', '', { kind: 'edge', side: 'bottom' });
+  assert.ok(edge.root.type === 'split' && edge.root.direction === 'vertical');
+  assert.deepEqual(edge.root.sizes, [76, 24]);
+  assert.equal(edge.hiddenPanelIds.includes('inspector'), false);
+  assert.ok(validateWorkspaceLayout(edge));
+});

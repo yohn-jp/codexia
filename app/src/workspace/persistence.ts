@@ -63,7 +63,7 @@ export function loadWorkspaceSnapshot(storage: WorkspaceStorage, scope: string, 
   }
 }
 
-/** Persistence happens only after an explicit user save action. */
+/** Persist a committed workspace snapshot. */
 export function saveWorkspaceSnapshot(storage: WorkspaceStorage, scope: string, mode: 'desktop', snapshot: WorkspaceSnapshot): boolean {
   const value = { version: 2 as const, layout: snapshot.layout, floating: snapshot.floating };
   if (!isWorkspaceSnapshot(value)) return false;

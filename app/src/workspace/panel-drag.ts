@@ -1,10 +1,9 @@
 import type { FloatingPanelLayout } from './floating';
-import type { WorkspaceNode } from './layout';
+import type { DockSide, WorkspaceNode, WorkspacePlacement } from './layout';
 
 type Rect = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
 type Position = Pick<FloatingPanelLayout, 'left' | 'top'>;
-type Drop = { kind: 'dock' } | ({ kind: 'float' | 'move' } & Position);
-const clamp = (value: number, maximum: number) => Math.max(0, Math.min(value, maximum));
+const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
 
 /** Resolve the original slot from the one authored tree, including collapsed splits and inactive stack tabs. */
 export function homeBounds(node: WorkspaceNode, panelId: string, box: Rect): Rect | undefined {
@@ -22,7 +21,6 @@ export function homeBounds(node: WorkspaceNode, panelId: string, box: Rect): Rec
     offset += fraction;
   }
 }
-
 export function floatingPosition(frame: HTMLElement, record: FloatingPanelLayout, dx: number, dy: number): Position {
   const parent = frame.offsetParent;
   if (!parent) return record;
@@ -30,105 +28,297 @@ export function floatingPosition(frame: HTMLElement, record: FloatingPanelLayout
   const top = clamp(frame.offsetTop + dy, parent.clientHeight - frame.offsetHeight);
   return { left: left === frame.offsetLeft ? record.left : left, top: top === frame.offsetTop ? record.top : top };
 }
-
-function contains(box: Rect, x: number, y: number): boolean {
+type Preview = { previewRect: Rect; label: string };
+type Destination = Preview & {
+  kind: 'workspace-edge' | 'panel-zone' | 'tab-slot';
+  targetId: string;
+  placement: WorkspacePlacement;
+  hit: Rect;
+};
+export type DropTarget = Destination | (Preview & Position & { kind: 'float' }) | (Preview & { kind: 'dock' });
+const sides = { left: '左', right: '右', top: '上', bottom: '下' };
+function strip(box: Rect, side: DockSide, size: number): Rect {
+  const { left, top, width, height } = box;
+  return side === 'left' || side === 'right'
+    ? { left: left + (side === 'right' ? width - size : 0), top, width: size, height }
+    : { left, top: top + (side === 'bottom' ? height - size : 0), width, height: size };
+}
+function collect(surface: HTMLElement, source: string, title: (id: string) => string) {
+  const targets: Destination[] = [];
+  const area = surface.getBoundingClientRect();
+  const ignoredSlots: Rect[] = [];
+  function zones(box: Rect, id?: string) {
+    for (const side of Object.keys(sides) as DockSide[]) {
+      const extent = side === 'left' || side === 'right' ? box.width : box.height;
+      targets.push({
+        kind: id ? 'panel-zone' : 'workspace-edge',
+        targetId: id ?? '',
+        placement: id ? side : { kind: 'edge', side },
+        label: `${id ? title(id) : '画面全体'}の${sides[side]}に配置`,
+        previewRect: strip(box, side, id ? extent / 2 : Math.max(80, Math.min(220, extent * 0.22))),
+        hit: strip(box, side, id ? extent * (side === 'left' || side === 'right' ? 0.25 : 0.22) : 24),
+      });
+    }
+  }
+  for (const tab of surface.querySelectorAll<HTMLElement>('[data-panel-tab]')) {
+    const id = tab.dataset.panelTab;
+    if (!id) continue;
+    const box = tab.getBoundingClientRect();
+    for (const position of ['before', 'after'] as const) {
+      const before = position === 'before';
+      const side = before ? 'left' : 'right';
+      const hit = strip(box, side, box.width / 2);
+      if (id === source || (before ? tab.previousElementSibling : tab.nextElementSibling)?.getAttribute('data-panel-tab') === source) {
+        ignoredSlots.push(hit);
+        continue;
+      }
+      targets.push({
+        kind: 'tab-slot',
+        targetId: id,
+        placement: { kind: 'tab', position },
+        label: `${title(id) + (before ? 'の前' : 'の後')}に挿入`,
+        hit,
+        previewRect: strip(box, side, 4),
+      });
+    }
+  }
+  zones(area);
+  for (const panel of surface.querySelectorAll<HTMLElement>('[data-workspace-panel]')) {
+    const id = panel.dataset.workspacePanel;
+    if (!id) continue;
+    const stack = panel.closest('.st-workspace-stack');
+    const sibling = stack?.querySelector<HTMLElement>('[data-panel-tab][aria-selected=false]')?.dataset.panelTab;
+    const target = id === source ? sibling : id;
+    if (!target) continue;
+    const box = panel.getBoundingClientRect();
+    zones(box, target);
+    if (
+      id !== source &&
+      !Array.from(stack?.querySelectorAll<HTMLElement>('[data-panel-tab]') ?? []).some(tab => tab.dataset.panelTab === source)
+    )
+      targets.push({ kind: 'panel-zone', targetId: id, placement: 'tab', label: `${title(id)}にタブで追加`, hit: box, previewRect: box });
+  }
+  return { area, targets, ignoredSlots };
+}
+/** Every drop area a placement can land on, in viewport coordinates; the whole-panel tab target is the remainder and is not framed. */
+export function placementZones(surface: HTMLElement, title: (id: string) => string): Rect[] {
+  return collect(surface, '', title)
+    .targets.filter(target => target.placement !== 'tab')
+    .map(target => target.hit);
+}
+export function nextKeyboardDropTarget<T extends Preview>(from: Rect, targets: T[], key: string) {
+  let best: T | undefined;
+  let distance = Infinity;
+  for (const target of targets) {
+    const box = target.previewRect;
+    const x = box.left - from.left + (box.width - from.width) / 2,
+      y = box.top - from.top + (box.height - from.height) / 2;
+    const dot = key === 'ArrowLeft' ? -x : key === 'ArrowRight' ? x : key === 'ArrowUp' ? -y : key === 'ArrowDown' ? y : 0;
+    const d = Math.hypot(x, y);
+    if (dot > 0 && d < distance) {
+      distance = d;
+      best = target;
+    }
+  }
+  return best;
+}
+function contains(box: Rect, x: number, y: number) {
   return x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height;
 }
+export type PlacementInput = PointerEvent | 'keyboard' | 'destination';
 
-/** Only a released primary drag commits. A visual preview never mutates the float record or the saved layout. */
+/** A processed drag must not send a trailing click to a tab even when Esc released pointer capture. */
+function suppressDragClick(pointerId: number): void {
+  const session = new AbortController();
+  const options = { signal: session.signal, capture: true };
+  const clear = () => session.abort();
+  window.addEventListener('pointerdown', clear, options);
+  window.addEventListener(
+    'blur',
+    event => {
+      if (event.target === window) clear();
+    },
+    options,
+  );
+  window.addEventListener(
+    'click',
+    event => {
+      if (!(event instanceof PointerEvent) || event.pointerId !== pointerId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clear();
+    },
+    options,
+  );
+}
+
 export function beginPanelDrag(
-  down: PointerEvent,
+  input: PlacementInput,
   workspace: HTMLElement,
   frame: HTMLElement,
   hint: HTMLElement,
-  home: Rect,
+  source: string,
   record: FloatingPanelLayout | undefined,
-  commit: (drop: Drop) => void,
-): AbortController {
+  home: Rect | undefined,
+  title: (id: string) => string,
+  commit: (drop: DropTarget) => void,
+  guide: (text: string) => void,
+) {
   const session = new AbortController();
-  const options = { capture: true, signal: session.signal };
-  const grab = frame.getBoundingClientRect();
+  const options = { signal: session.signal, capture: true };
+  const surface = workspace.querySelector<HTMLElement>('.st-workspace-layout') ?? workspace;
+  const { area, targets, ignoredSlots } = collect(surface, source, title);
+  const down = typeof input === 'string' ? undefined : input;
+  const isIgnored = (x: number, y: number) => ignoredSlots.some(box => contains(box, x, y));
+  const at = (x: number, y: number) => (contains(area, x, y) && !isIgnored(x, y) ? targets.find(t => contains(t.hit, x, y)) : undefined);
+  const bounds = workspace.getBoundingClientRect();
+  const origin = frame.getBoundingClientRect();
+  const focus = document.activeElement;
+  let current: DropTarget | undefined;
   let active = false;
-  const showHint = (box: Rect, text: string, over: boolean) => {
-    hint.style.left = `${box.left}px`;
-    hint.style.top = `${box.top}px`;
-    hint.style.width = `${box.width}px`;
-    hint.style.height = `${box.height}px`;
-    hint.textContent = text;
-    hint.dataset.over = String(over);
-    hint.hidden = false;
-  };
-  const changed = (event: PointerEvent) => {
-    if (event.pointerId !== down.pointerId || (!active && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 6))
-      return;
-    active = true;
-    event.preventDefault();
-    if (!workspace.hasPointerCapture(down.pointerId)) workspace.setPointerCapture(down.pointerId);
-    const inside = contains(home, event.clientX, event.clientY);
-    if (record) {
-      const position = floatingPosition(frame, record, event.clientX - down.clientX, event.clientY - down.clientY);
-      const viewport = frame.offsetParent;
-      if (viewport)
-        frame.style.translate = `${clamp(position.left, viewport.clientWidth - frame.offsetWidth) - frame.offsetLeft}px ${clamp(position.top, viewport.clientHeight - frame.offsetHeight) - frame.offsetTop}px`;
-      showHint(home, 'ここに戻す', inside);
-    } else if (!inside && contains(workspace.getBoundingClientRect(), event.clientX, event.clientY)) {
-      showHint({ left: event.clientX - 46, top: event.clientY + 12, width: 92, height: 32 }, '離して浮かせる', true);
-    } else hint.hidden = true;
-  };
-  const finish = (event: PointerEvent) => {
-    if (event.pointerId !== down.pointerId) return;
-    const { clientX: x, clientY: y } = event;
-    const bounds = workspace.getBoundingClientRect();
-    const over = contains(home, x, y);
-    session.abort();
-    if (!active || !frame.isConnected || !contains(bounds, x, y)) return;
-    if (record) {
-      if (over) commit({ kind: 'dock' });
-      else commit({ kind: 'move', ...floatingPosition(frame, record, x - down.clientX, y - down.clientY) });
-    } else if (!over)
-      commit({
-        kind: 'float',
-        left: clamp(x - bounds.left - Math.min(150, Math.max(0, down.clientX - grab.left)), 10000),
-        top: clamp(y - bounds.top - 18, 10000),
-      });
-  };
-  window.addEventListener('pointermove', changed, options);
-  window.addEventListener('pointerup', finish, options);
+  function preview(target?: DropTarget) {
+    current = target;
+    hint.hidden = !target;
+    if (target) {
+      const { left, top, width, height } = target.previewRect;
+      Object.assign(hint.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+      hint.dataset.slot = String(target.kind === 'tab-slot');
+      hint.textContent = target.kind === 'tab-slot' ? '' : target.label;
+    }
+    if (!down)
+      guide(`「${title(source)}」を移動中（${target?.label ?? '移動先を選択'}）。矢印キーで移動先を選び、Enterで確定・Escで取消。`);
+  }
+  const abort = () => session.abort();
+  session.signal.addEventListener('abort', () => {
+    hint.hidden = true;
+    if (!down) guide('');
+    if (down && workspace.hasPointerCapture(down.pointerId)) workspace.releasePointerCapture(down.pointerId);
+  });
   window.addEventListener(
-    'pointercancel',
+    'blur',
     event => {
-      if (event.pointerId === down.pointerId) session.abort();
+      if (event.target === window) abort();
     },
     options,
   );
-  workspace.addEventListener(
-    'lostpointercapture',
-    event => {
-      if (event.pointerId === down.pointerId) session.abort();
-    },
-    options,
-  );
-  window.addEventListener('blur', () => session.abort(), options);
-  window.addEventListener('resize', () => session.abort(), options);
+  window.addEventListener('resize', abort, options);
   window.addEventListener(
     'keydown',
     event => {
+      if (event.isComposing) return;
       if (event.key === 'Escape') {
-        if (active) event.preventDefault();
-        session.abort();
+        event.preventDefault();
+        event.stopPropagation();
+        abort();
+        if (!down && focus instanceof HTMLElement) focus.focus();
+      } else if (!down) {
+        if (event.key === 'Tab') {
+          abort();
+          return;
+        }
+        if (
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          !['Enter', ' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat && !event.key.startsWith('Arrow')) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          abort();
+          if (current) commit(current);
+        } else preview(nextKeyboardDropTarget(current?.previewRect ?? origin, targets, event.key) ?? current);
       }
     },
     options,
   );
-  window.addEventListener('dragstart', event => event.preventDefault(), options);
-  session.signal.addEventListener(
-    'abort',
-    () => {
-      hint.hidden = true;
-      frame.style.removeProperty('translate');
-      if (workspace.hasPointerCapture(down.pointerId)) workspace.releasePointerCapture(down.pointerId);
+  if (!down) {
+    preview();
+    if (input === 'keyboard') {
+      window.addEventListener('pointerdown', abort, options);
+    } else {
+      window.addEventListener('pointermove', event => preview(at(event.clientX, event.clientY)), options);
+      window.addEventListener(
+        'pointerdown',
+        event => {
+          if (event.button === 0 && at(event.clientX, event.clientY)) event.preventDefault();
+        },
+        options,
+      );
+      window.addEventListener(
+        'click',
+        event => {
+          const target = event.detail > 0 ? at(event.clientX, event.clientY) : undefined;
+          abort();
+          if (!target || !frame.isConnected) return;
+          event.preventDefault();
+          event.stopPropagation();
+          commit(target);
+        },
+        options,
+      );
+    }
+    return session;
+  }
+  const editing = workspace.dataset.layoutEditing === 'true';
+  const resolve = (event: PointerEvent): DropTarget | undefined => {
+    const { clientX: x, clientY: y } = event;
+    if (!contains(area, x, y)) return;
+    if (editing && isIgnored(x, y)) return;
+    const target = editing && at(x, y);
+    if (target) return target;
+    if (home && contains(home, x, y)) {
+      if (record) return { kind: 'dock', label: 'ここに戻す', previewRect: home };
+      if (!editing) return;
+    }
+    const point = record
+      ? floatingPosition(frame, record, x - down.clientX, y - down.clientY)
+      : { left: clamp(x - bounds.left - 100, 10000), top: clamp(y - bounds.top - 18, 10000) };
+    return {
+      kind: 'float',
+      left: point.left,
+      top: point.top,
+      label: record ? 'ここに移動' : '離して浮かせる',
+      previewRect: {
+        left: bounds.left + point.left,
+        top: bounds.top + point.top,
+        width: record ? origin.width : 200,
+        height: record ? origin.height : 36,
+      },
+    };
+  };
+  window.addEventListener(
+    'pointermove',
+    event => {
+      if (event.pointerId !== down.pointerId || (!active && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 6))
+        return;
+      event.preventDefault();
+      if (!active) {
+        workspace.setPointerCapture(down.pointerId);
+        suppressDragClick(down.pointerId);
+        active = true;
+      }
+      preview(resolve(event));
     },
-    { once: true },
+    options,
   );
+  window.addEventListener(
+    'pointerup',
+    event => {
+      if (event.pointerId !== down.pointerId) return;
+      const target = active && frame.isConnected && resolve(event);
+      abort();
+      if (target) commit(target);
+    },
+    options,
+  );
+  const cancel = (e: PointerEvent) => {
+    if (e.pointerId === down.pointerId) abort();
+  };
+  window.addEventListener('pointercancel', cancel, options);
+  workspace.addEventListener('lostpointercapture', cancel, options);
+  window.addEventListener('dragstart', e => e.preventDefault(), options);
   return session;
 }

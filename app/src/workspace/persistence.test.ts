@@ -99,7 +99,7 @@ test('a failed workspace record write leaves the previous complete snapshot avai
   assert.ok(previousBytes);
 
   const changedLayout = resizeWorkspaceSplit(previousLayout, previousLayout.root.type === 'split' ? previousLayout.root.id : '', [72, 28]);
-  const changed = { layout: changedLayout, floating: [{ ...previousFloating[0]!, left: 120 }] };
+  const changed = { layout: changedLayout, floating: previousFloating.map(item => ({ ...item, left: 120 })) };
   storage.failKey = key;
   assert.equal(saveWorkspaceSnapshot(storage, 'author:one', 'desktop', changed), false);
   storage.failKey = null;
@@ -177,4 +177,12 @@ test('storage errors fall back without pretending that persistence succeeded', (
   const { layout, floating } = desktop;
   assert.equal(saveWorkspaceSnapshot(inaccessible, 'author:one', 'desktop', { layout, floating }), false);
   assert.deepEqual(writes, [workspaceSnapshotStorageKey('author:one', 'desktop')]);
+});
+
+test('v2 floating records retain their original layout slot', () => {
+  const storage = new MemoryStorage();
+  const layout = createWorkspacePreset('writing', panelIds);
+  const floating = [{ panelId: 'outline', home: 'layout' as const, left: 80, top: 80, width: 350, height: 410 }];
+  assert.ok(saveWorkspaceSnapshot(storage, 'legacy', 'desktop', { layout, floating }));
+  assert.deepEqual(loadWorkspaceSnapshot(storage, 'legacy', 'desktop', panelIds).floating, floating);
 });

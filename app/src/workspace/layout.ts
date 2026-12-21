@@ -270,21 +270,22 @@ function removePanel(node: WorkspaceNode, panelId: string): WorkspaceNode | null
   return { ...node, children, sizes: normalizeSizes(sizes) };
 }
 
-function insertAsTab(node: WorkspaceNode, targetId: string, sourceId: string, root: WorkspaceNode): WorkspaceNode {
+export type WorkspacePlacement = 'tab' | DockSide | { kind: 'tab'; position: 'before' | 'after' } | { kind: 'edge'; side: DockSide };
+function insertAsTab(node: WorkspaceNode, targetId: string, sourceId: string, root: WorkspaceNode, before = false): WorkspaceNode {
   if (node.type === 'leaf') {
     if (node.panelId !== targetId) return node;
-    return stack(root, [node, leaf(sourceId)], sourceId);
+    return stack(root, before ? [leaf(sourceId), node] : [node, leaf(sourceId)], sourceId);
   }
   if (node.type === 'stack') {
     const targetIndex = node.children.findIndex(child => child.panelId === targetId);
     if (targetIndex >= 0) {
       const children = [...node.children];
-      children.splice(targetIndex + 1, 0, leaf(sourceId));
+      children.splice(targetIndex + (before ? 0 : 1), 0, leaf(sourceId));
       return { ...node, children, activePanelId: sourceId };
     }
     return node;
   }
-  return { ...node, children: node.children.map(child => insertAsTab(child, targetId, sourceId, root)) };
+  return { ...node, children: node.children.map(child => insertAsTab(child, targetId, sourceId, root, before)) };
 }
 
 function insertBeside(node: WorkspaceNode, targetId: string, sourceId: string, side: DockSide, root: WorkspaceNode): WorkspaceNode {
@@ -304,17 +305,31 @@ export function moveWorkspacePanel(
   layout: WorkspaceLayout,
   sourceId: string,
   targetId: string,
-  placement: 'tab' | DockSide,
+  placement: WorkspacePlacement,
 ): WorkspaceLayout {
-  if (sourceId === targetId || !visiblePanelIds(layout.root).includes(sourceId) || !visiblePanelIds(layout.root).includes(targetId))
-    return layout;
-  const remaining = removePanel(layout.root, sourceId);
+  const hidden = layout.hiddenPanelIds.includes(sourceId);
+  const ids = visiblePanelIds(layout.root);
+  if (!hidden && !ids.includes(sourceId)) return layout;
+  const remaining = hidden ? layout.root : removePanel(layout.root, sourceId);
   if (!remaining) return layout;
-  const root =
-    placement === 'tab'
-      ? insertAsTab(remaining, targetId, sourceId, remaining)
-      : insertBeside(remaining, targetId, sourceId, placement, remaining);
-  const updated = { ...layout, preset: 'custom' as const, root };
+  let root: WorkspaceNode;
+  if (typeof placement === 'object' && placement.kind === 'edge') {
+    const { side } = placement;
+    const first = side === 'left' || side === 'top';
+    root = split(
+      remaining,
+      side === 'left' || side === 'right' ? 'horizontal' : 'vertical',
+      first ? [leaf(sourceId), remaining] : [remaining, leaf(sourceId)],
+      first ? [24, 76] : [76, 24],
+    );
+  } else {
+    if (sourceId === targetId || !ids.includes(targetId)) return layout;
+    root =
+      typeof placement === 'object' || placement === 'tab'
+        ? insertAsTab(remaining, targetId, sourceId, remaining, typeof placement === 'object' && placement.position === 'before')
+        : insertBeside(remaining, targetId, sourceId, placement, remaining);
+  }
+  const updated = { ...layout, preset: 'custom' as const, root, hiddenPanelIds: layout.hiddenPanelIds.filter(id => id !== sourceId) };
   return validateWorkspaceLayout(updated) ? updated : layout;
 }
 
