@@ -124,7 +124,7 @@ test("changing the query while a response is pending cannot display results for 
   }
 });
 
-test("repeated submissions keep the latest empty response and its submitted snapshot", async () => {
+test("repeated submissions keep the latest empty response and report freshness without snapshot identifiers", async () => {
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", { configurable: true, value: new TestDocument() });
   try {
@@ -141,7 +141,11 @@ test("repeated submissions keep the latest empty response and its submitted snap
     });
 
     panel.query.value = "query A";
+    panel.query.dispatch("keydown", { key: "Enter", isComposing: true });
+    assert.equal(inputs.length, 0, "conversion confirmation must not start a search");
     panel.run.click();
+    panel.query.dispatch("keydown", { key: "Enter" });
+    assert.equal(inputs.length, 1, "the pending conditions must not be submitted twice");
     panel.query.value = "query B";
     panel.query.dispatch("input");
     panel.scope.value = "manuscript/vol-1";
@@ -157,15 +161,16 @@ test("repeated submissions keep the latest empty response and its submitted snap
     assert.equal(inputs[1]?.input.useNlp, false);
     assert.equal(inputs[1]?.input.includeSemantic, false);
 
-    second.resolve(actionResult({ results: [], indexedDocuments: 0, semanticResults: [], warnings: [], indexSnapshot: { projectId: "project-one", projectVersion: 10 } }));
+    second.resolve(actionResult({ results: [], indexedDocuments: 15, semanticResults: [], warnings: [], indexSnapshot: { projectId: "project-one", projectVersion: 10 } }));
     await settle();
     assert.equal(panel.results.children.length, 0);
     assert.match(panel.status.textContent, /0 件/u);
     assert.match(panel.status.textContent, /query B/u);
     assert.match(panel.status.textContent, /完全一致/u);
     assert.match(panel.status.textContent, /manuscript\/vol-1/u);
-    assert.match(panel.status.textContent, /project-one@12/u);
-    assert.match(panel.status.textContent, /project-one@10/u);
+    assert.match(panel.status.textContent, /別の検索語/u);
+    assert.match(panel.status.textContent, /最新の変更/u);
+    assert.doesNotMatch(panel.status.textContent, /project-one|snapshot/iu);
 
     first.resolve(actionResult({ results: [{ title: "Stale result from A", path: "manuscript/a.md", kind: "document" }], indexedDocuments: 1 }));
     await settle();
@@ -200,18 +205,31 @@ test("aborting a contribution disables search and prevents further action calls"
   }
 });
 
-test("current search result navigation keeps using the host document callback", async () => {
+test("a failed search can retry the same conditions and open a recovered result", async () => {
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", { configurable: true, value: new TestDocument() });
   try {
     const opened: string[] = [];
+    const submitted: unknown[] = [];
     const panel = await mountSearchPanel({
-      invoke: async () => actionResult({ results: [{ title: "Scene", path: "manuscript/scene.md", kind: "document" }], indexedDocuments: 1 }),
+      invoke: async (_actionId, input) => {
+        submitted.push(input);
+        if (submitted.length === 1) throw new Error("Request failed (503)");
+        return actionResult({ results: [{ title: "Scene", path: "manuscript/scene.md", kind: "document" }], indexedDocuments: 1 });
+      },
       navigateDocument: async (path) => { opened.push(path); },
     });
+    assert.match(panel.status.textContent, /検索語を入力/u);
     panel.query.value = "scene";
     panel.run.click();
+    assert.match(panel.status.textContent, /検索しています/u);
     await settle();
+    assert.match(panel.status.textContent, /検索できませんでした/u);
+    assert.equal(panel.run.textContent, "再試行");
+    panel.run.click();
+    await settle();
+    assert.deepEqual(submitted, [submitted[0], submitted[0]]);
+    assert.equal(panel.run.textContent, "検索");
     const open = walk(panel.root).find((node) => node.tagName === "button" && node.textContent === "この文書を開く: manuscript/scene.md");
     assert.ok(open);
     open.click();
