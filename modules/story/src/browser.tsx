@@ -115,6 +115,9 @@ const panelStyle: React.CSSProperties = {
   overflowWrap: 'anywhere',
 };
 const boundedControl: React.CSSProperties = { maxInlineSize: '100%', minInlineSize: 0 };
+function fieldProps(context: BrowserModuleContext, part: 'field' | 'text' | 'select') {
+  return { className: context.formClass?.(part), style: boundedControl };
+}
 const rowStyle: React.CSSProperties = { display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' };
 const mutedStyle: React.CSSProperties = { opacity: 0.72, fontSize: '0.9em' };
 const buttonStyle: React.CSSProperties = { minHeight: '2.25rem', padding: '0.35rem 0.65rem' };
@@ -179,7 +182,7 @@ const storyTerms: Record<string, string> = {
   create: '作成',
 };
 function storyTerm(value: string): string {
-  return Object.hasOwn(storyTerms, value) ? storyTerms[value]! : value;
+  return (Object.hasOwn(storyTerms, value) ? storyTerms[value] : undefined) ?? value;
 }
 
 type EditableField = { key: string; label: string; kind?: 'text' | 'textarea' | 'list' | 'number' };
@@ -298,16 +301,18 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
         <label key={`${prefix}-${index}`} style={{ display: 'grid', gap: '0.2rem' }}>
           段落{' '}
           <textarea
+            style={boundedControl}
             value={block.text}
             onChange={event => update(index, prior => (prior.type === 'paragraph' ? { ...prior, text: event.target.value } : prior))}
           />
         </label>
       ) : (
-        <fieldset key={`${prefix}-${index}`}>
+        <fieldset style={boundedControl} key={`${prefix}-${index}`}>
           <legend>{block.type === 'steps' ? '手順' : '用語と説明'}</legend>
           {block.items.map((item, itemIndex) => (
             <div key={itemIndex} style={rowStyle}>
               <input
+                style={boundedControl}
                 aria-label="用語"
                 placeholder="用語"
                 value={item.term}
@@ -323,6 +328,7 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
                 }
               />
               <input
+                style={boundedControl}
                 aria-label="説明"
                 placeholder="説明"
                 value={item.description}
@@ -343,9 +349,10 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
       ),
     );
   const renderSection = (section: NotesSection, path: number[]) => (
-    <fieldset key={path.join('.')} style={{ marginLeft: `${Math.min(path.length, 3) * 0.45}rem` }}>
+    <fieldset key={path.join('.')} style={{ ...boundedControl, marginLeft: `${Math.min(path.length, 3) * 0.45}rem` }}>
       <legend>メモの節</legend>
       <input
+        style={boundedControl}
         aria-label="節の見出し"
         value={section.heading}
         onChange={event =>
@@ -585,7 +592,9 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
       // The host remounts this panel when the snapshot changes and pins both actions to its snapshot.
       await invoke('core.hierarchy.reorder', { ...input, idempotencyKey: submission.idempotencyKey });
       if (pendingReorder.current === submission) pendingReorder.current = null;
-      setMessage(`${target.kind === 'chapter' ? '章' : 'シーン'}の並べ替えを提案しました。「提案レビュー」で適用すると、構成に反映されます。`);
+      setMessage(
+        `${target.kind === 'chapter' ? '章' : 'シーン'}の並べ替えを提案しました。「提案レビュー」で適用すると、構成に反映されます。`,
+      );
     } catch {
       /* The panel displays the machine error. */
     }
@@ -910,15 +919,21 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   return (
     <section style={panelStyle} aria-label="作品の設定">
       <h2>設定項目を探す・編集する</h2>
-      <button type="button" className={context.formClass?.('secondary')} aria-expanded={showCreate} onClick={() => setShowCreate(value => !value)}>
+      <button
+        type="button"
+        className={context.formClass?.('secondary')}
+        aria-expanded={showCreate}
+        onClick={() => setShowCreate(value => !value)}
+      >
         {showCreate ? '作成欄を閉じる' : '設定項目を作成'}
       </button>
       {showCreate ? (
         <form style={panelStyle} onSubmit={event => void create(event)}>
           <h3>新しい設定項目</h3>
-          <label className={context.formClass?.('field')} style={boundedControl}>
+          <label {...fieldProps(context, 'field')}>
             種類{' '}
-            <select className={context.formClass?.('select')} style={boundedControl}
+            <select
+              {...fieldProps(context, 'select')}
               value={createType}
               onChange={event => {
                 setCreateType(event.target.value);
@@ -945,21 +960,28 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
               ))}
             </select>
           </label>
-          <label className={context.formClass?.('field')} style={boundedControl}>
+          <label {...fieldProps(context, 'field')}>
             {createType === 'scene' ? 'シーン名' : '名前'}{' '}
-            <input className={context.formClass?.('text')} style={boundedControl} required value={createName} onChange={event => setCreateName(event.target.value)} />
+            <input {...fieldProps(context, 'text')} required value={createName} onChange={event => setCreateName(event.target.value)} />
           </label>
-          <label className={context.formClass?.('field')} style={boundedControl}>
-            項目ID（任意） <input className={context.formClass?.('text')} style={boundedControl} value={createId} onChange={event => setCreateId(event.target.value)} />
+          <label {...fieldProps(context, 'field')}>
+            項目ID（任意） <input {...fieldProps(context, 'text')} value={createId} onChange={event => setCreateId(event.target.value)} />
           </label>
-          <label className={context.formClass?.('field')} style={boundedControl}>
-            タグ <input className={context.formClass?.('text')} style={boundedControl} value={createTags} onChange={event => setCreateTags(event.target.value)} placeholder="複数は半角カンマで区切ります" />
+          <label {...fieldProps(context, 'field')}>
+            タグ{' '}
+            <input
+              {...fieldProps(context, 'text')}
+              value={createTags}
+              onChange={event => setCreateTags(event.target.value)}
+              placeholder="複数は半角カンマで区切ります"
+            />
           </label>
           {createType === 'scene' && (
             <>
-              <label className={context.formClass?.('field')} style={boundedControl}>
+              <label {...fieldProps(context, 'field')}>
                 巻{' '}
-                <select className={context.formClass?.('select')} style={boundedControl}
+                <select
+                  {...fieldProps(context, 'select')}
                   required
                   value={createVolume}
                   onChange={event => {
@@ -975,9 +997,14 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                   ))}
                 </select>
               </label>
-              <label className={context.formClass?.('field')} style={boundedControl}>
+              <label {...fieldProps(context, 'field')}>
                 章{' '}
-                <select className={context.formClass?.('select')} style={boundedControl} required value={createChapter} onChange={event => setCreateChapter(event.target.value)}>
+                <select
+                  {...fieldProps(context, 'select')}
+                  required
+                  value={createChapter}
+                  onChange={event => setCreateChapter(event.target.value)}
+                >
                   <option value="">章を選択</option>
                   {chapters.map(chapter => (
                     <option key={chapter.id} value={chapter.id}>
@@ -986,9 +1013,10 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                   ))}
                 </select>
               </label>
-              <label className={context.formClass?.('field')} style={boundedControl}>
+              <label {...fieldProps(context, 'field')}>
                 このシーンの登場人物{' '}
-                <select className={context.formClass?.('select')} style={boundedControl}
+                <select
+                  {...fieldProps(context, 'select')}
                   multiple
                   value={createCharacters}
                   onChange={event => setCreateCharacters(Array.from(event.target.selectedOptions, option => option.value))}
@@ -1005,9 +1033,14 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
             </>
           )}
           {createType === 'chapter' && (
-            <label className={context.formClass?.('field')} style={boundedControl}>
+            <label {...fieldProps(context, 'field')}>
               巻{' '}
-              <select className={context.formClass?.('select')} style={boundedControl} required value={createVolume} onChange={event => setCreateVolume(event.target.value)}>
+              <select
+                {...fieldProps(context, 'select')}
+                required
+                value={createVolume}
+                onChange={event => setCreateVolume(event.target.value)}
+              >
                 <option value="">巻を選択</option>
                 {volumes.map(volume => (
                   <option key={volume.id} value={volume.id}>
@@ -1020,16 +1053,18 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
           {createFieldsForType
             .filter(field => field.key !== 'tags' && field.key !== 'title')
             .map(field => (
-              <label className={context.formClass?.('field')} style={boundedControl} key={field.key} htmlFor={`story-create-${field.key}`}>
+              <label {...fieldProps(context, 'field')} key={field.key} htmlFor={`story-create-${field.key}`}>
                 {field.label}
                 {field.kind === 'textarea' ? (
-                  <textarea className={context.formClass?.('text')} style={boundedControl}
+                  <textarea
+                    {...fieldProps(context, 'text')}
                     id={`story-create-${field.key}`}
                     value={createFields[field.key] ?? ''}
                     onChange={event => setCreateFields(value => ({ ...value, [field.key]: event.target.value }))}
                   />
                 ) : (
-                  <input className={context.formClass?.('text')} style={boundedControl}
+                  <input
+                    {...fieldProps(context, 'text')}
                     id={`story-create-${field.key}`}
                     type={field.kind === 'number' ? 'number' : 'text'}
                     value={createFields[field.key] ?? ''}
@@ -1054,25 +1089,26 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
         </form>
       ) : null}
       <form style={rowStyle} onSubmit={event => void open(event)}>
-        <label className={context.formClass?.('field')} style={boundedControl}>
-          設定項目のID <input className={context.formClass?.('text')} style={boundedControl} value={id} onChange={event => setId(event.target.value)} />
+        <label {...fieldProps(context, 'field')}>
+          設定項目のID <input {...fieldProps(context, 'text')} value={id} onChange={event => setId(event.target.value)} />
         </label>
         <button type="submit" className={context.formClass?.('secondary')} disabled={busy || !id.trim()}>
           IDで開く
         </button>
       </form>
-      <label className={context.formClass?.('field')} style={boundedControl}>
+      <label {...fieldProps(context, 'field')}>
         作品の設定を検索{' '}
-        <input className={context.formClass?.('text')} style={boundedControl}
+        <input
+          {...fieldProps(context, 'text')}
           type="search"
           value={workSearch}
           onChange={event => setWorkSearch(event.target.value)}
           placeholder="名前、別名、タグ、ID"
         />
       </label>
-      <label className={context.formClass?.('field')} style={boundedControl}>
+      <label {...fieldProps(context, 'field')}>
         設定の種類{' '}
-        <select className={context.formClass?.('select')} style={boundedControl} value={workTypeFilter} onChange={event => setWorkTypeFilter(event.target.value)}>
+        <select {...fieldProps(context, 'select')} value={workTypeFilter} onChange={event => setWorkTypeFilter(event.target.value)}>
           <option value="">すべての種類</option>
           {workTypes.map(type => (
             <option key={type} value={type}>
@@ -1081,9 +1117,10 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
           ))}
         </select>
       </label>
-      <label className={context.formClass?.('field')} style={boundedControl}>
+      <label {...fieldProps(context, 'field')}>
         作品の設定項目{' '}
-        <select className={context.formClass?.('select')} style={boundedControl}
+        <select
+          {...fieldProps(context, 'select')}
           value={entity && workEntityIds.has(entity.id) && visibleWorkEntities.some(item => item.id === entity.id) ? entity.id : ''}
           onChange={event => {
             const selectedId = event.target.value;
@@ -1106,28 +1143,36 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
         </select>
       </label>
       {!busy && !status && !visibleWorkEntities.length && (
-        <p style={mutedStyle}>{availableEntities.length ? '条件に合う項目がありません。検索語か種類を変えてください。' : 'この作品には設定項目がまだありません。「設定項目を作成」から人物や場所を追加できます。'}</p>
+        <p style={mutedStyle}>
+          {availableEntities.length
+            ? '条件に合う項目がありません。検索語か種類を変えてください。'
+            : 'この作品には設定項目がまだありません。「設定項目を作成」から人物や場所を追加できます。'}
+        </p>
       )}
       <section aria-label="シリーズ設定集の参照">
         <h3>シリーズの共通設定を参照</h3>
         {seriesOverlay ? (
           <>
-            <p style={mutedStyle}>
-              作品の版： {seriesOverlay.workSnapshot.projectId}@{seriesOverlay.workSnapshot.projectVersion}／ 設定集の版：{' '}
-              {seriesOverlay.bibleSnapshot.projectId}@{seriesOverlay.bibleSnapshot.projectVersion}.
-            </p>
-            <label className={context.formClass?.('field')} style={boundedControl}>
+            <details>
+              <summary>参照している作品と設定集の版</summary>
+              <p style={mutedStyle}>
+                作品：{seriesOverlay.workSnapshot.projectId}@{seriesOverlay.workSnapshot.projectVersion} ／ 設定集：
+                {seriesOverlay.bibleSnapshot.projectId}@{seriesOverlay.bibleSnapshot.projectVersion}
+              </p>
+            </details>
+            <label {...fieldProps(context, 'field')}>
               設定集を検索{' '}
-              <input className={context.formClass?.('text')} style={boundedControl}
+              <input
+                {...fieldProps(context, 'text')}
                 type="search"
                 value={bibleSearch}
                 onChange={event => setBibleSearch(event.target.value)}
                 placeholder="名前、別名、タグ、ID"
               />
             </label>
-            <label className={context.formClass?.('field')} style={boundedControl}>
+            <label {...fieldProps(context, 'field')}>
               設定集の項目の種類{' '}
-              <select className={context.formClass?.('select')} style={boundedControl} value={bibleTypeFilter} onChange={event => setBibleTypeFilter(event.target.value)}>
+              <select {...fieldProps(context, 'select')} value={bibleTypeFilter} onChange={event => setBibleTypeFilter(event.target.value)}>
                 <option value="">すべての種類</option>
                 {bibleTypes.map(type => (
                   <option key={type} value={type}>
@@ -1136,9 +1181,10 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                 ))}
               </select>
             </label>
-            <label className={context.formClass?.('field')} style={boundedControl}>
+            <label {...fieldProps(context, 'field')}>
               設定集の項目{' '}
-              <select className={context.formClass?.('select')} style={boundedControl}
+              <select
+                {...fieldProps(context, 'select')}
                 value={visibleBibleEntities.some(item => item.id === selectedBibleEntityId) ? selectedBibleEntityId : ''}
                 onChange={event => setSelectedBibleEntityId(event.target.value)}
               >
@@ -1178,9 +1224,11 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
               </article>
             ) : (
               <p style={mutedStyle}>
-                {visibleBibleEntities.length ? '設定集の項目を選ぶと、内容を確認できます。'
-                  : bibleEntities.length ? '条件に合う設定がありません。検索語か種類を変えてください。'
-                  : '共通設定集にはまだ項目がありません。設定集に使っている作品で項目を追加してください。'}
+                {visibleBibleEntities.length
+                  ? '設定集の項目を選ぶと、内容を確認できます。'
+                  : bibleEntities.length
+                    ? '条件に合う設定がありません。検索語か種類を変えてください。'
+                    : '共通設定集にはまだ項目がありません。設定集に使っている作品で項目を追加してください。'}
               </p>
             )}
           </>
@@ -1194,25 +1242,28 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
             {storyTerm(entity.type)} · {entity.filePath} · {entity.status ? storyTerm(entity.status) : '状態未設定'}
           </p>
           <form style={panelStyle} onSubmit={event => void save(event)}>
-            <label className={context.formClass?.('field')} style={boundedControl}>
-              名前・タイトル <input className={context.formClass?.('text')} style={boundedControl} value={name} onChange={event => setName(event.target.value)} />
+            <label {...fieldProps(context, 'field')}>
+              名前・タイトル <input {...fieldProps(context, 'text')} value={name} onChange={event => setName(event.target.value)} />
             </label>
-            <label className={context.formClass?.('field')} style={boundedControl}>
-              タグ（半角カンマ区切り） <input className={context.formClass?.('text')} style={boundedControl} value={tags} onChange={event => setTags(event.target.value)} />
+            <label {...fieldProps(context, 'field')}>
+              タグ（半角カンマ区切り）{' '}
+              <input {...fieldProps(context, 'text')} value={tags} onChange={event => setTags(event.target.value)} />
             </label>
             {(EDITABLE_FIELDS[entity.type] ?? [])
               .filter(field => field.key !== 'tags')
               .map(field => (
-                <label className={context.formClass?.('field')} style={boundedControl} key={field.key} htmlFor={`story-edit-${field.key}`}>
+                <label {...fieldProps(context, 'field')} key={field.key} htmlFor={`story-edit-${field.key}`}>
                   {field.label}
                   {field.kind === 'textarea' ? (
-                    <textarea className={context.formClass?.('text')} style={boundedControl}
+                    <textarea
+                      {...fieldProps(context, 'text')}
                       id={`story-edit-${field.key}`}
                       value={fields[field.key] ?? ''}
                       onChange={event => setFields(value => ({ ...value, [field.key]: event.target.value }))}
                     />
                   ) : (
-                    <input className={context.formClass?.('text')} style={boundedControl}
+                    <input
+                      {...fieldProps(context, 'text')}
                       id={`story-edit-${field.key}`}
                       type={field.kind === 'number' ? 'number' : 'text'}
                       value={fields[field.key] ?? ''}
@@ -1256,9 +1307,13 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                 ))}
               </ul>
               <div style={rowStyle}>
-                <label className={context.formClass?.('field')} style={boundedControl}>
+                <label {...fieldProps(context, 'field')}>
                   参照する項目{' '}
-                  <select className={context.formClass?.('select')} style={boundedControl} value={relationTarget} onChange={event => setRelationTarget(event.target.value)}>
+                  <select
+                    {...fieldProps(context, 'select')}
+                    value={relationTarget}
+                    onChange={event => setRelationTarget(event.target.value)}
+                  >
                     <option value="">設定項目を選択</option>
                     {relationTargets.map(item => (
                       <option key={item.id} value={item.id}>
@@ -1267,9 +1322,10 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                     ))}
                   </select>
                 </label>
-                <label className={context.formClass?.('field')} style={boundedControl}>
+                <label {...fieldProps(context, 'field')}>
                   関係{' '}
-                  <select className={context.formClass?.('select')} style={boundedControl}
+                  <select
+                    {...fieldProps(context, 'select')}
                     value={selectedRelation?.kind ?? 'related'}
                     onChange={event => {
                       setRelationKind(event.target.value);
@@ -1308,7 +1364,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
           {backlinks.length ? (
             <ul>
               {backlinks.map(({ entity: from, link }, index) => (
-                <li key={`${from.id}-${storyTerm(link.kind)}-${index}`}>
+                <li key={`${from.id}-${link.kind}-${index}`}>
                   {from.name ?? from.id} · {storyTerm(link.kind)}
                 </li>
               ))}
@@ -1421,10 +1477,12 @@ function ContinuityPanel({ context }: { context: BrowserModuleContext }) {
   return (
     <section style={panelStyle} aria-label="伏線と時系列">
       <h2>伏線の進み具合を確認する</h2>
-      {!busy && !status && !threads.length && <p style={mutedStyle}>登録した伏線はありません。「作品の設定」で伏線を追加すると、ここで経過を確認できます。</p>}
-      <label className={context.formClass?.('field')} style={boundedControl}>
+      {!busy && !status && !threads.length && (
+        <p style={mutedStyle}>登録した伏線はありません。「作品の設定」で伏線の追加を提案し、適用すると経過を確認できます。</p>
+      )}
+      <label {...fieldProps(context, 'field')}>
         伏線{' '}
-        <select className={context.formClass?.('select')} style={boundedControl} value={selected} onChange={event => void openThread(event.target.value)}>
+        <select {...fieldProps(context, 'select')} value={selected} onChange={event => void openThread(event.target.value)}>
           <option value="">伏線を選択</option>
           {threads.map(thread => (
             <option key={thread.id} value={thread.id}>
@@ -1503,9 +1561,10 @@ function ContinuityPanel({ context }: { context: BrowserModuleContext }) {
       <section aria-label="読者に明かした情報">
         <h3>章末までに読者に伝わったこと</h3>
         <div style={rowStyle}>
-          <label className={context.formClass?.('field')} style={boundedControl}>
+          <label {...fieldProps(context, 'field')}>
             章{' '}
-            <select className={context.formClass?.('select')} style={boundedControl}
+            <select
+              {...fieldProps(context, 'select')}
               value={chapterId}
               onChange={event => {
                 setChapterId(event.target.value);
@@ -1520,15 +1579,20 @@ function ContinuityPanel({ context }: { context: BrowserModuleContext }) {
               ))}
             </select>
           </label>
-          <button type="button" className={context.formClass?.('secondary')} disabled={busy || !chapterId} onClick={() => void buildReaderModel()}>
+          <button
+            type="button"
+            className={context.formClass?.('secondary')}
+            disabled={busy || !chapterId}
+            onClick={() => void buildReaderModel()}
+          >
             この章までの情報を確認
           </button>
         </div>
         {readerModel ? (
           <>
             <p>
-              {readerModel.disclosures.length} 件の開示 ／ {readerModel.knowledgeGaps.length} 件の認識差 ／{' '}
-              {readerModel.forgetRisks.length} 件の伏線の間隔を確認
+              {readerModel.disclosures.length} 件の開示 ／ {readerModel.knowledgeGaps.length} 件の認識差 ／ {readerModel.forgetRisks.length}{' '}
+              件の伏線の間隔を確認
             </p>
             <h4>読者が本文で目にした項目</h4>
             {readerModel.disclosures.length ? (
@@ -1569,14 +1633,17 @@ function ContinuityPanel({ context }: { context: BrowserModuleContext }) {
             ) : (
               <p style={mutedStyle}>間隔を確認する伏線はありません。</p>
             )}
-            <p style={mutedStyle}>
-              本文に出たことと、登場人物が知っていることは区別します。記録がない場合は「不明」です。
-            </p>
+            <p style={mutedStyle}>本文に出たことと、登場人物が知っていることは区別します。記録がない場合は「不明」です。</p>
           </>
         ) : null}
       </section>
       <h3>人物相関図</h3>
-      <button type="button" className={context.formClass?.('secondary')} aria-pressed={showCooccurrence} onClick={() => setShowCooccurrence(value => !value)}>
+      <button
+        type="button"
+        className={context.formClass?.('secondary')}
+        aria-pressed={showCooccurrence}
+        onClick={() => setShowCooccurrence(value => !value)}
+      >
         {showCooccurrence ? '共に登場した人物を隠す' : '共に登場した人物を表示'}
       </button>
       {showCooccurrence && graph && cooccurrence ? <CharacterGraphOverlay graph={graph} cooccurrence={cooccurrence} /> : null}
@@ -1609,9 +1676,7 @@ function CharacterGraphOverlay({
   const cooccurrenceKeys = new Set(cooccurrence.edges.map(edge => [edge.a, edge.b].sort().join('|')));
   return (
     <section aria-label="人物の共演関係">
-      <p style={mutedStyle}>
-        登録した人物関係に、同じシーンに登場した組み合わせを橙色で重ねます。太い線ほど登場シーンがよく重なります。
-      </p>
+      <p style={mutedStyle}>登録した人物関係に、同じシーンに登場した組み合わせを橙色で重ねます。太い線ほど登場シーンがよく重なります。</p>
       <svg
         viewBox="0 0 420 320"
         role="img"
@@ -1680,7 +1745,8 @@ function CharacterGraphOverlay({
       <ul aria-label="同じシーンに登場した組み合わせ">
         {cooccurrence.edges.slice(0, 30).map(edge => (
           <li key={`${edge.a}-${edge.b}`}>
-            {names.get(edge.a) ?? edge.a} × {names.get(edge.b) ?? edge.b} · {edge.sceneCount} シーンで共演 ／ 類似度 {edge.jaccard.toFixed(2)} ／ PMI {edge.pmi.toFixed(2)}
+            {names.get(edge.a) ?? edge.a} × {names.get(edge.b) ?? edge.b} · {edge.sceneCount} シーンで共演 ／ 類似度{' '}
+            {edge.jaccard.toFixed(2)} ／ PMI {edge.pmi.toFixed(2)}
           </li>
         ))}
       </ul>
@@ -1770,8 +1836,7 @@ function NarrativeReviewPanel({ context, sceneId }: { context: BrowserModuleCont
       {review ? (
         <>
           <p>
-            {review.findings.length} 件の指摘 ／{' '}
-            {review.diagnosticsAvailable ? '文章診断の結果を含む' : '追加の文章診断は利用できません'}
+            {review.findings.length} 件の指摘 ／ {review.diagnosticsAvailable ? '文章診断の結果を含む' : '追加の文章診断は利用できません'}
           </p>
           {review.findings.map(finding => (
             <article key={finding.id}>
@@ -1937,7 +2002,7 @@ function SharedContextExecution({
       <p>AIを動かさずに、渡す情報だけを確認できます。実行するには「AI連携」を開いてください。</p>
       <label>
         視点{' '}
-        <select value={scope} onChange={e => setScope(e.target.value as typeof scope)}>
+        <select {...fieldProps(context, 'select')} value={scope} onChange={e => setScope(e.target.value as typeof scope)}>
           <option value="author">作者</option>
           <option value="character">登場人物</option>
           <option value="reader">読者</option>
@@ -1945,7 +2010,7 @@ function SharedContextExecution({
       </label>
       <label>
         用途{' '}
-        <select value={purpose} onChange={e => setPurpose(e.target.value)}>
+        <select {...fieldProps(context, 'select')} value={purpose} onChange={e => setPurpose(e.target.value)}>
           <option value="setting-qa">設定への質問</option>
           <option value="continuation-options">続きを書く</option>
           <option value="first-read-reaction">読者の反応</option>
@@ -2090,9 +2155,10 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
   return (
     <section aria-label="シーン時点の設定" style={panelStyle}>
       <h3>シーン時点の日時と設定</h3>
+      {!scenes.length && <p style={mutedStyle}>確認するシーンがありません。「作品と構成」でシーンを追加してください。</p>}
       <label>
         シーン{' '}
-        <select value={sceneId} onChange={e => selectScene(e.target.value)}>
+        <select {...fieldProps(context, 'select')} value={sceneId} onChange={e => selectScene(e.target.value)}>
           <option value="">シーンを選択</option>
           {scenes.map(scene => (
             <option key={scene.id} value={scene.id}>
@@ -2109,7 +2175,9 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
           最も遅い日 <input type="number" step="1" value={latest} onChange={e => setLatest(e.target.value)} />
         </label>
       </div>
-      <p style={mutedStyle}>作中の基準日を0として整数で指定します。同じ日なら日付が確定し、空欄なら未確定です。章やシーンの並び順には影響しません。</p>
+      <p style={mutedStyle}>
+        作中の基準日を0として整数で指定します。同じ日なら日付が確定し、空欄なら未確定です。章やシーンの並び順には影響しません。
+      </p>
       <div style={rowStyle}>
         <button type="button" disabled={!sceneId || busy} onClick={() => void proposeTime()}>
           日付の変更を提案
@@ -2150,6 +2218,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
       <label>
         登場人物{' '}
         <select
+          {...fieldProps(context, 'select')}
           value={characterId}
           onChange={e => {
             setCharacterId(e.target.value);
@@ -2170,6 +2239,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
       <label>
         比べる設定{' '}
         <select
+          {...fieldProps(context, 'select')}
           value={predicate}
           onChange={e => {
             setPredicate(e.target.value);
@@ -2352,7 +2422,8 @@ function WorldStatePanel({ context }: { context: BrowserModuleContext }) {
           <ul>
             {workbench.proposals.map(proposal => (
               <li key={proposal.id}>
-                <strong>{storyTerm(proposal.status)}</strong> · {storyTerm(String(proposal.event.kind ?? 'event'))} 対象： {entityName(proposal.event.subject)}
+                <strong>{storyTerm(proposal.status)}</strong> · {storyTerm(String(proposal.event.kind ?? 'event'))} 対象：{' '}
+                {entityName(proposal.event.subject)}
                 {proposal.event.object ? ` → ${entityName(proposal.event.object)}` : ''} · {entityName(proposal.event.sceneId)}
                 {editingId === proposal.id ? (
                   <div style={panelStyle}>
@@ -2459,7 +2530,7 @@ function ZukanReviewPanel({ context }: { context: BrowserModuleContext }) {
   return (
     <section style={panelStyle} aria-label="図鑑への提案">
       <h2>図鑑に加える候補を確認する</h2>
-      <p>確認待ち：{pendingCount}件</p>
+      {pendingCount > 0 && <p>確認待ち：{pendingCount}件</p>}
       <button type="button" style={buttonStyle} disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
         候補を再読み込み
       </button>
@@ -2467,7 +2538,8 @@ function ZukanReviewPanel({ context }: { context: BrowserModuleContext }) {
         <ul>
           {suggestions.map(item => (
             <li key={item.id}>
-              <strong>{item.entityName ?? item.entityId}</strong> · {storyTerm(item.kind ?? 'note')} · {storyTerm(item.source)} · {item.blockPath}
+              <strong>{item.entityName ?? item.entityId}</strong> · {storyTerm(item.kind ?? 'note')} · {storyTerm(item.source)} ·{' '}
+              {item.blockPath}
               <p>{item.proposedText}</p>
               {item.evidence.length > 0 && (
                 <details>
@@ -2561,14 +2633,21 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
   return (
     <section style={panelStyle} aria-label="シリーズ設定">
       <h2>作品と共通設定集を結び付ける</h2>
-      {!busy && !status && !series.length && <p style={mutedStyle}>シリーズはまだありません。名前と共通設定集に使う作品を指定して、作成を提案できます。</p>}
+      {!busy && !status && !series.length && (
+        <p style={mutedStyle}>シリーズはまだありません。名前と共通設定集に使う作品を指定して、作成を提案できます。</p>
+      )}
       <form style={panelStyle} onSubmit={event => void create(event)}>
         <label>
           シリーズ名 <input value={name} onChange={event => setName(event.target.value)} />
         </label>
         <label>
           共通設定集に使う作品{' '}
-          <select required value={bibleProjectId} onChange={event => setBibleRepositoryId(event.target.value)}>
+          <select
+            {...fieldProps(context, 'select')}
+            required
+            value={bibleProjectId}
+            onChange={event => setBibleRepositoryId(event.target.value)}
+          >
             <option value="">作品を選択</option>
             {repositories.map(project => (
               <option key={project.id} value={project.id}>
@@ -2583,7 +2662,7 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
       </form>
       <label>
         シリーズ{' '}
-        <select value={selected} onChange={event => setSelected(event.target.value)}>
+        <select {...fieldProps(context, 'select')} value={selected} onChange={event => setSelected(event.target.value)}>
           <option value="">シリーズを選択</option>
           {series.map(item => (
             <option key={item.id} value={item.id}>

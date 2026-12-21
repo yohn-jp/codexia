@@ -104,7 +104,8 @@ async function createReviewProject(author: AuthorSession): Promise<Project> {
     {
       path: 'plot/volumes/vol-review/chapters/ch-review/chapter.yaml',
       revision: null,
-      content: 'id: ch-review\ntype: chapter\nname: 『東の岬で最後に拾った地図』の来歴をたどりながら旅人と灯台守の証言を照合する章\nvolume: vol-review\norder: 1\n',
+      content:
+        'id: ch-review\ntype: chapter\nname: 『東の岬で最後に拾った地図』の来歴をたどりながら旅人と灯台守の証言を照合する章\nvolume: vol-review\norder: 1\n',
     },
     {
       path: scenePath,
@@ -275,11 +276,13 @@ test('full profile renders Story and Speaker review queues and turns both author
     const panel = await openWorkspaceContributionPanel(page, id, title);
     const select = panel.getByRole('combobox', { name: field, exact: true });
     await expect(select.locator('option').nth(1)).toBeAttached();
-    expect(await select.evaluate(element => {
-      const control = element.getBoundingClientRect();
-      const frame = element.closest('[data-workspace-panel]')!.getBoundingClientRect();
-      return control.left >= frame.left && control.right <= frame.right;
-    })).toBe(true);
+    expect(
+      await select.evaluate(element => {
+        const control = element.getBoundingClientRect();
+        const frame = element.closest('[data-workspace-panel]')?.getBoundingClientRect();
+        return Boolean(frame && control.left >= frame.left && control.right <= frame.right);
+      }),
+    ).toBe(true);
   }
   const [zukanResponse, zukanPanel] = await Promise.all([
     page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.list')),
