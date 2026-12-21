@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { KnowledgeAliasId, KnowledgeNodeId, ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
-import type { Page, Request, Response, Route } from '@playwright/test';
-import { type AuthorApiFetch, expect, test } from './author-oauth-fixture';
+import type { Locator, Page, Request, Response, Route } from '@playwright/test';
+import { type AuthorApiFetch, type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
   appendManuscript,
@@ -306,33 +306,81 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Last.A');
 });
 
-preparedAuthorTest('a failed read of the selected work stays reported after the work list loads', async ({ page, authorizeAuthor }) => {
-  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Work read failure ${crypto.randomUUID()}`);
-  const workPath = `/api/v1/persistence/projects/${fixture.project.id}`;
+/**
+ * Opens a deep link to a work whose own read and whose list read the scenario controls. The work read is failed or held;
+ * the list read is answered with a page that lacks the work, or failed. Both are met only when the list is requested.
+ */
+async function openWorkWithControlledReads(
+  page: Page,
+  authorizeAuthor: AuthorizeAuthor,
+  reads: { work: 'fail' | 'hold'; list: 'lacks-work' | 'fail' },
+): Promise<{ release: () => void; workSelect: Locator; title: string }> {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Work read ${crypto.randomUUID()}`);
+  let release!: () => void;
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await page.route(
-    url => url.pathname === workPath,
-    route => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+    url => url.pathname === `/api/v1/persistence/projects/${fixture.project.id}`,
+    async route => {
+      if (reads.work === 'hold') {
+        await released;
+        return route.continue();
+      }
+      return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+    },
   );
-  // The loaded page does not hold the selected work, as when it lies beyond the first page.
   await page.route(
     url => url.pathname === '/api/v1/persistence/projects',
-    route =>
-      route.request().method() === 'GET'
-        ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], nextCursor: null }) })
-        : route.continue(),
+    route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      return reads.list === 'fail'
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], nextCursor: null }) });
+    },
   );
-
   await authorizeAuthor('desktop', page, {
     path: new URL(`/desktop/projects/${fixture.project.id}/scenes/${fixture.scene.id}`, page.url()).toString(),
   });
-  const unavailable = page.locator('[data-ux-control="LIB-01.A"] option[disabled]');
-  await expect(page.getByRole('alert').filter({ hasText: '指定された作品' })).toBeVisible();
-  await expect(unavailable).toContainText('指定した作品を取得できません');
+  return { release, workSelect: page.locator('[data-ux-control="LIB-01.A"]'), title: fixture.project.title };
+}
+
+const workReadFailure = (page: Page) => page.getByRole('alert').filter({ hasText: '指定された作品' });
+
+preparedAuthorTest('a failed read of the selected work stays reported after the work list loads', async ({ page, authorizeAuthor }) => {
+  const { workSelect } = await openWorkWithControlledReads(page, authorizeAuthor, { work: 'fail', list: 'lacks-work' });
+  await expect(workReadFailure(page)).toBeVisible();
+  await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
 
   await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
   await expect(page.getByText('読み込み済みの作品:')).toBeVisible();
-  await expect(page.getByRole('alert').filter({ hasText: '指定された作品' })).toBeVisible();
-  await expect(unavailable).toContainText('指定した作品を取得できません');
+  await expect(workReadFailure(page)).toBeVisible();
+  await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
+});
+
+preparedAuthorTest('a failed work list does not report a work whose own read is still pending', async ({ page, authorizeAuthor }) => {
+  const { release, workSelect, title } = await openWorkWithControlledReads(page, authorizeAuthor, { work: 'hold', list: 'fail' });
+  try {
+    await expect(workSelect.locator('option[disabled]')).toContainText('作品を読み込み中');
+    await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
+    await expect(page.getByRole('alert')).not.toHaveCount(0);
+    await expect(workReadFailure(page)).toHaveCount(0);
+    await expect(workSelect.locator('option[disabled]')).toContainText('作品を読み込み中');
+    await expect(workSelect.locator('option[disabled]')).not.toContainText('取得できません');
+  } finally {
+    release();
+  }
+  await expect(workSelect.locator('option[disabled]')).toHaveCount(0);
+  await expect(workSelect.locator('option:checked')).toHaveText(title);
+});
+
+preparedAuthorTest('a failed work list and a failed read of the selected work are both reported', async ({ page, authorizeAuthor }) => {
+  const { workSelect } = await openWorkWithControlledReads(page, authorizeAuthor, { work: 'fail', list: 'fail' });
+  await expect(workReadFailure(page)).toBeVisible();
+  await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
+  await expect(page.getByRole('button', { name: '作品一覧を読み込む' })).toBeEnabled();
+  await expect(workReadFailure(page)).toBeVisible();
+  await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
 });
 
 preparedAuthorTest(
