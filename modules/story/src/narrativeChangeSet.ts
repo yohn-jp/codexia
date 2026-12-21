@@ -717,7 +717,11 @@ export async function buildNarrativeChangeProposal(
   const createdScenes = new Map<string, string>();
   for (const op of changeSet.operations) {
     const readScopes =
-      op.kind === 'entity.create' || op.kind === 'scene.create' ? await storyEntityScopes(context.reader, files) : undefined;
+      op.kind === 'entity.create' || op.kind === 'scene.create'
+        ? await storyEntityScopes(context.reader, files)
+        : op.kind === 'state.append-event'
+          ? (await storyEntityScopes(context.reader, files)).filter(scope => scope.prefix === 'plot')
+          : undefined;
     const target = op.target as ObjectValue;
     const condition = op.precondition as ObjectValue;
     const reads = new Map<string, string | null>();
@@ -883,7 +887,7 @@ export async function buildNarrativeChangeProposal(
       addEntityRead(scene);
       if (event.sceneId !== scene.id || event.eventId !== target.eventId) fail('State event target mismatch');
       const events = Array.isArray(scene.raw.state_events) ? (scene.raw.state_events as unknown[]) : [];
-      const identityConflict = findStateEventIdentityConflict(story, event);
+      const identityConflict = findStateEventIdentityConflict({ ...story, entities }, event);
       if (identityConflict) fail(identityConflict, 'operation_precondition_conflict');
       if (op.sourceProposal !== undefined) {
         const sourceProposal = op.sourceProposal as ObjectValue;
