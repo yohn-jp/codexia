@@ -473,7 +473,7 @@ export function NativeChangeSetReview({
   const selectedId = reviewSnapshot.context.selectedId;
   const detail = reviewSnapshot.context.detail;
   const feedback = message || reviewSnapshot.context.message;
-  const confirmedFeedback = !message && reviewSnapshot.matches('confirmed');
+  const confirmedFeedback = Boolean(feedback) && !message && reviewSnapshot.matches('confirmed');
   const reviewOutcomeSequence = reviewSnapshot.context.outcomeSequence;
   const sourceInspection = useRef<AbortController | null>(null);
   const cancelSourceInspection = useCallback(() => {
@@ -597,13 +597,13 @@ export function NativeChangeSetReview({
         )}
       </div>
       <div role="status" aria-label="提案の操作結果" aria-atomic="true">
-        {confirmedFeedback && feedback && (
+        {confirmedFeedback ? (
           <StatusMessage frame="notice" tone="success">
             {feedback}
           </StatusMessage>
-        )}
+        ) : null}
       </div>
-      {!confirmedFeedback && feedback && (
+      {Boolean(feedback) && !confirmedFeedback && (
         <StatusMessage frame="notice" role="alert" tone="error">
           {feedback}
         </StatusMessage>
