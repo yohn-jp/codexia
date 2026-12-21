@@ -30,6 +30,8 @@ param(
   # unsloth / hf の場所。既定: $env:CODEXIA_UNSLOTH / $env:CODEXIA_HF、無ければ PATH、標準の場所、<WorkDir>\unsloth の順に探す
   [string]$UnslothPath = $env:CODEXIA_UNSLOTH,
   [string]$HfPath = $env:CODEXIA_HF,
+  # ブラウザーからの接続を許可するオリジン(UNSLOTH_CORS_ORIGINS)。既定: $env:CODEXIA_CORS_ORIGINS(カンマ区切り)、無ければ profile.json の run.corsOrigins
+  [string[]]$CorsOrigin = $(if ($env:CODEXIA_CORS_ORIGINS) { $env:CODEXIA_CORS_ORIGINS -split '\s*,\s*' } else { @() }),
   # 取得と検証だけ行い、起動しない
   [switch]$FetchOnly,
   # unsloth run へそのまま渡す追加引数
@@ -128,6 +130,9 @@ $leaf = Split-Path -Parent $unsloth
 $studioHome = if ((Split-Path -Leaf $leaf) -eq 'bin') { Split-Path -Parent $leaf }
   elseif ((Split-Path -Leaf $leaf) -eq 'Scripts' -and (Split-Path -Leaf (Split-Path -Parent $leaf)) -eq 'unsloth_studio') { Split-Path -Parent (Split-Path -Parent $leaf) }
 if ($studioHome) { $env:UNSLOTH_STUDIO_HOME = $studioHome }
+# --api-only ではデスクトップ向けのCORS制限が効き、ブラウザーの画面(pnpm ui:preview など)からの接続は許可したオリジンだけになる。ループバックの全ポート許可は使わない。
+$origins = @(if ($CorsOrigin.Count -gt 0) { $CorsOrigin } else { $run.corsOrigins }) | Where-Object { $_ }
+if ($origins.Count -gt 0) { $env:UNSLOTH_CORS_ORIGINS = $origins -join ','; Write-Host "CORS 許可オリジン: $($env:UNSLOTH_CORS_ORIGINS)" }
 $runArgs = @(
   'run',
   '--model', (Join-Path $ModelDir $model.files.target.name),
