@@ -18,7 +18,7 @@ export function FrameActions({
   editing?: boolean;
   maximized: boolean;
   canMove?: boolean;
-  onPlace(): void;
+  onPlace(button: HTMLButtonElement): void;
   onMaximize(): void;
   onHide?: () => void;
 }): ReactNode {
@@ -59,7 +59,7 @@ export function FrameActions({
         title={placement}
         aria-label={placement}
         disabled={!canMove}
-        onClick={onPlace}
+        onClick={event => onPlace(event.currentTarget)}
       >
         {floating ? '戻す' : '浮かせる'}
       </Button>

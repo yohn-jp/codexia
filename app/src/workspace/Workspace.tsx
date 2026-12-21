@@ -169,7 +169,7 @@ interface PanelFrameProps {
   canHide: boolean;
   onHide(panelId: string): void;
   onDrop(sourceId: string, targetId: string, placement: Placement): void;
-  onFloat(panelId: string): void;
+  onFloat(panelId: string, button: HTMLButtonElement): void;
   onMaximize(panelId: string): void;
   maximized: boolean;
   maximizedElsewhere: boolean;
@@ -254,7 +254,7 @@ function PanelFrame({
           editing={layoutEditing}
           maximized={maximized}
           canMove={canHide}
-          onPlace={() => onFloat(panelId)}
+          onPlace={button => onFloat(panelId, button)}
           onMaximize={() => onMaximize(panelId)}
           onHide={layoutEditing ? () => onHide(panelId) : undefined}
         />
@@ -277,7 +277,7 @@ interface TreeViewProps {
   onHide(panelId: string): void;
   onDrop(sourceId: string, targetId: string, placement: Placement): void;
   onResize(splitId: string, sizes: number[]): void;
-  onFloat(panelId: string): void;
+  onFloat(panelId: string, button: HTMLButtonElement): void;
   onMaximize(panelId: string): void;
   maximizedPanelId: string | null;
   presetRevision: number;
@@ -523,7 +523,7 @@ interface FloatingFrameProps {
   record: FloatingPanelLayout;
   panel?: WorkspacePanel;
   onMove(panelId: string, left: number, top: number): void;
-  onDock(panelId: string): void;
+  onDock(panelId: string, button: HTMLButtonElement): void;
   onMaximize(panelId: string): void;
   maximized: boolean;
 }
@@ -604,7 +604,7 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
           title={panel?.title ?? record.panelId}
           floating
           maximized={maximized}
-          onPlace={() => onDock(record.panelId)}
+          onPlace={button => onDock(record.panelId, button)}
           onMaximize={() => onMaximize(record.panelId)}
         />
       </div>
@@ -639,14 +639,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   }>();
   const changingRef = useRef(false);
   const workspaceRef = useRef<HTMLElement | null>(null);
-  const pendingFrameButton = useRef<{
-    id: string;
-    source: HTMLButtonElement;
-    wasFloating: boolean;
-    fromList: boolean;
-    scope: string;
-    mode: UiMode;
-  } | null>(null);
   const panelMenuRef = useRef<HTMLDetailsElement | null>(null);
   const workspaceIdentityRef = useRef({ scope, mode });
   useLayoutEffect(() => {
@@ -826,42 +818,34 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     }
   }, [panelFocus]);
 
-  // Only an explicit placement button hands focus to its inverse. Hover and drag do not.
-  const placeFromButton = (id: string, move: (id: string) => void): void => {
-    const source = workspaceRef.current?.ownerDocument.activeElement;
-    pendingFrameButton.current =
-      source instanceof HTMLButtonElement
-        ? {
-            id,
-            source,
-            wasFloating: !!source.closest('[data-floating-panel]'),
-            fromList: !!panelMenuRef.current?.contains(source),
-            scope,
-            mode,
-          }
-        : null;
-    move(id);
+  // Only the operation that actually moved this button's panel owns the focus handoff.
+  const placeFromButton = (id: string, source: HTMLButtonElement, move: (id: string) => Promise<boolean>): void => {
+    const identity = workspaceIdentityRef.current;
+    const reveal = revealTokenRef.current;
+    const doc = source.ownerDocument;
+    const fromList = panelMenuRef.current?.contains(source);
+    const hadFocus = doc.activeElement === source;
+    const isCurrent = () =>
+      workspaceIdentityRef.current === identity &&
+      revealTokenRef.current === reveal &&
+      (doc.activeElement === source || doc.activeElement === doc.body);
+    void move(id).then(moved => {
+      if (!moved || !hadFocus || !isCurrent()) return;
+      if (fromList && panelMenuRef.current) {
+        panelMenuRef.current.open = false;
+        setPanelQuery('');
+      }
+      setPanelFocus({
+        panelId: id,
+        preventScroll: true,
+        isCurrent,
+        getFocusTarget: frame => {
+          const inverse = frame.querySelector<HTMLButtonElement>('.st-workspace-float-button');
+          return inverse && !inverse.disabled && inverse.getClientRects().length ? inverse : frame;
+        },
+      });
+    });
   };
-  useLayoutEffect(() => {
-    const intent = pendingFrameButton.current;
-    if (!intent) return;
-    const { source } = intent;
-    const active = source.ownerDocument.activeElement;
-    if (intent.scope !== scope || intent.mode !== mode || (active !== source && active !== source.ownerDocument.body)) {
-      pendingFrameButton.current = null;
-      return;
-    }
-    if (source.isConnected || floating.some(item => item.panelId === intent.id) === intent.wasFloating) return;
-    const frame = displayedFrame(workspaceRef.current, intent.id);
-    if (!frame) return;
-    pendingFrameButton.current = null;
-    if (intent.fromList && panelMenuRef.current) {
-      panelMenuRef.current.open = false;
-      setPanelQuery('');
-    }
-    const inverse = frame.querySelector<HTMLButtonElement>('.st-workspace-float-button');
-    (inverse && !inverse.disabled && inverse.getClientRects().length ? inverse : frame).focus({ preventScroll: true });
-  }, [floating, scope, mode]);
 
   const changePreset = (preset: Exclude<WorkspacePreset, 'custom'>): void => {
     void changeLayout(
@@ -915,31 +899,39 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       if (allowed) setFloating(current => current.filter(item => item.panelId !== panelId));
     });
   };
-  const floatPanel = (panelId: string): void => {
-    if (!visibleIds.includes(panelId) || visibleIds.length < 2) return;
-    void changeLayout(
+  const floatPanel = async (panelId: string): Promise<boolean> => {
+    if (!visibleIds.includes(panelId) || visibleIds.length < 2) return false;
+    const identity = workspaceIdentityRef.current;
+    const allowed = await changeLayout(
       current => hideWorkspacePanel(current, panelId),
       'パネルを同じワークスペース内で浮かせました。次回も使うには配置を保存してください。',
-    ).then(allowed => {
-      if (!allowed) return;
-      setFloating(current =>
-        current.concat({
-          panelId,
-          left: 180 + 18 * current.length,
-          top: 146 + 22 * current.length,
-          width: panelId === 'editor' ? 710 : 350,
-          height: panelId === 'editor' ? 560 : 410,
-        }),
-      );
-    });
+      true,
+      () => workspaceIdentityRef.current === identity,
+    );
+    if (!allowed) return false;
+    setFloating(current =>
+      current.concat({
+        panelId,
+        left: 180 + 18 * current.length,
+        top: 146 + 22 * current.length,
+        width: panelId === 'editor' ? 710 : 350,
+        height: panelId === 'editor' ? 560 : 410,
+      }),
+    );
+    return true;
   };
-  const dockFloatingPanel = (panelId: string): void => {
-    void changeLayout(
+  const dockFloatingPanel = async (panelId: string): Promise<boolean> => {
+    if (!floating.some(record => record.panelId === panelId)) return false;
+    const identity = workspaceIdentityRef.current;
+    const allowed = await changeLayout(
       current => showWorkspacePanel(current, panelId),
       'パネルをドックに戻しました。次回も使うには配置を保存してください。',
-    ).then(allowed => {
-      if (allowed) setFloating(current => current.filter(item => item.panelId !== panelId));
-    });
+      true,
+      () => workspaceIdentityRef.current === identity,
+    );
+    if (!allowed) return false;
+    setFloating(current => current.filter(item => item.panelId !== panelId));
+    return true;
   };
   const moveFloatingPanel = (panelId: string, left: number, top: number): void => {
     setFloating(current =>
@@ -1086,7 +1078,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                       type="button"
                       aria-label={`${panel.title}を浮かせる`}
                       disabled={changing}
-                      onClick={() => placeFromButton(panel.id, floatPanel)}
+                      onClick={event => placeFromButton(panel.id, event.currentTarget, floatPanel)}
                     >
                       浮かせる
                     </Button>
@@ -1239,7 +1231,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           onHide={hidePanel}
           onDrop={handleDrop}
           onResize={resize}
-          onFloat={id => placeFromButton(id, floatPanel)}
+          onFloat={(id, button) => placeFromButton(id, button, floatPanel)}
           onMaximize={toggleMaximize}
           maximizedPanelId={maximizedPanelId}
           presetRevision={presetRevision}
@@ -1251,7 +1243,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           record={item}
           panel={catalog.get(item.panelId)}
           onMove={moveFloatingPanel}
-          onDock={id => placeFromButton(id, dockFloatingPanel)}
+          onDock={(id, button) => placeFromButton(id, button, dockFloatingPanel)}
           maximized={maximizedPanelId === item.panelId}
           onMaximize={toggleMaximize}
         />
