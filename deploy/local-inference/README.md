@@ -30,15 +30,18 @@ hf download <model.repository> <model.files.target.name> <model.files.mtp.name> 
 
 ## 起動
 
-`run` の値をそのまま使い、標準の `unsloth run` を起動します。
+`run` の値をそのまま使い、標準の `unsloth run` を起動します。`--cache-type-k` 以降はllama-serverへの引き渡しで、Unslothの自動値より後勝ちで優先されます。
 
 ```powershell
-unsloth run --model <モデル保存先>/<model.files.target.name> --max-seq-length <run.maxSeqLength> --speculative-type <run.speculativeType> --spec-draft-n-max <run.specDraftNMax> --host <run.host> --port <run.port> --api-only --api-key-name <run.apiKeyName>
+unsloth run --model <モデル保存先>/<model.files.target.name> --max-seq-length <run.maxSeqLength> --speculative-type <run.speculativeType> --spec-draft-n-max <run.specDraftNMax> --parallel <run.parallel> --host <run.host> --port <run.port> --api-only --api-key-name <run.apiKeyName> -y --cache-type-k <run.cacheTypeK> --cache-type-v <run.cacheTypeV> --ubatch-size <run.ubatchSize> --flash-attn <run.flashAttn> --reasoning <run.reasoning> --model-draft <モデル保存先>/<model.files.mtp.name>
 ```
 
 - `--api-only` は `run.apiOnly` が `true` であることに対応します。
-- MTPヘッドは `--model` のファイルと同じディレクトリにある `model.files.mtp` が使われます。
-- 上記以外（KVキャッシュ型、バッチ、思考の無効化など）はUnslothの既定に従い、このリポジトリでは上書きしません。
+- `--model-draft` でMTPヘッドを明示します。省略すると、同じディレクトリに `mtp-*-Q4_0.gguf` など別のMTPファイルがある場合にUnslothの自動検出がそちらを選びます。起動ログには自動検出の名前が出ますが、実際に使われるのは最後の `--model-draft` です。`--reasoning` も同様に二重指定の警告が出ますが、後勝ちで反映されます。
+- 思考は `run.reasoning` で無効にします。LoRAは指定しません。CUDA Graphsは既定の有効のままにし、`GGML_CUDA_DISABLE_GRAPHS` は設定しません。
+- 環境変数 `LLAMA_ARG_*` は引数より先に読まれ、上書きの原因になります。起動前に `LLAMA_` で始まる環境変数が残っていないことを確認します。
+- 上記以外（`--cache-ram 0`、`--threads 2`、`--ctx-checkpoints` など）はUnslothの管理値に従い、上書きしません。
+- Unsloth Desktopが同じGPUでモデルを読み込んでいる間は、VRAM不足のため同時に起動できません。
 - 起動ログに、APIの基底URL（`http://{run.host}:{run.port}/v1`）とAPIキーが表示されます。キーは `run.apiKeyName` で識別され、以降の起動でも再利用されます。キーはログから作者が手元で扱い、リポジトリや設定ファイルへ書き込みません。
 - キーなしの要求は拒否されます。
 
