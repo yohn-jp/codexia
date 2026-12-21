@@ -57,7 +57,7 @@ export const controls = style({
   flex: '0 0 auto',
   minWidth: '0',
   gap: '0.35rem',
-  paddingBlockStart: '5px',
+  paddingBlock: '5px 3px',
   paddingInline: 'clamp(0.75rem, 2vw, 1.75rem)',
   borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
@@ -248,7 +248,7 @@ export const layout = style({
   flex: '1 1 auto',
   overflow: 'hidden',
   gap: '0',
-  padding: '12px',
+  padding: 'clamp(6px, 1.3dvh, 12px)',
   background: themeVars.canvas,
   '@media': { '(max-width: 760px)': { overflow: 'auto' } },
 });
@@ -262,7 +262,7 @@ export const split = styleVariants({ horizontal: true, vertical: false }, horizo
   overflow: 'hidden',
   gap: horizontal ? '0' : '7px',
   background: 'transparent',
-  ...(horizontal ? { '@media': { '(max-width: 760px)': { minWidth: '720px' } } } : {}),
+  ...(horizontal ? { '@media': { '(max-width: 760px)': { minWidth: '540px' } } } : {}),
 }));
 
 export const resizablePanel = style({

@@ -45,7 +45,7 @@ export function ManuscriptSection({
   return (
     <section className={`pg-editor ${editorColumn.surface}`} data-reader={reading ? 'true' : undefined} aria-label={active.document.title}>
       <div className={`pg-editor-heading ${editorStyle.heading}`}>
-        <div>
+        <div className={editorStyle.titleGroup}>
           <p className={`eyebrow ${editorStyle.headingEyebrow}`}>{writingContext}</p>
           <h2 className={editorStyle.headingTitle}>{active.document.title}</h2>
         </div>

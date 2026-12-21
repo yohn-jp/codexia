@@ -8,10 +8,12 @@ export const heading = style({
   alignItems: 'center',
   gap: '12px',
   flexWrap: 'wrap',
-  marginBlockEnd: '6px',
+  marginBlockEnd: '0',
   paddingBlockEnd: '7px',
   borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
 });
+
+export const titleGroup = style({ flex: '1 1 12rem', minInlineSize: 0 });
 
 export const headingTitle = style({
   margin: '0',
@@ -24,12 +26,13 @@ export const headingTitle = style({
 export const headingEyebrow = style({
   margin: '0 0 2px',
   color: themeVars.muted,
-  fontSize: '10px',
+  fontSize: '0.75rem',
   overflowWrap: 'anywhere',
 });
 
 /** Editor action bar: a fieldset with no chrome; it becomes a two-column grid on narrow screens. */
 export const actions = style({
+  position: 'relative',
   display: 'flex',
   flexWrap: 'wrap',
   gap: '4px',
@@ -37,8 +40,8 @@ export const actions = style({
   padding: '0',
   border: '0',
   minWidth: '0',
-  '@media': {
-    '(max-width: 620px)': { display: 'grid', gridTemplateColumns: '1fr 1fr' },
+  '@container': {
+    'manuscript (inline-size < 18rem)': { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
   },
 });
 
@@ -58,7 +61,10 @@ export const actionButton = style({
 });
 
 /** Disclosure that opens a command or display menu from the action bar. */
-export const menu = style({ position: 'relative' });
+export const menu = style({
+  position: 'relative',
+  '@container': { 'manuscript (inline-size < 34rem)': { position: 'static' } },
+});
 
 export const menuSummary = style({
   minBlockSize: '32px',
@@ -70,6 +76,21 @@ export const menuSummary = style({
   color: themeVars.ink,
   fontSize: '12px',
   cursor: 'pointer',
+  justifyContent: 'center',
+  gap: '0.5rem',
+  selectors: {
+    '&::after': {
+      content: '""',
+      inlineSize: '0.375rem',
+      blockSize: '0.375rem',
+      borderInlineEnd: '1.5px solid',
+      borderBlockEnd: '1.5px solid',
+      transform: 'translateY(-2px) rotate(45deg)',
+    },
+    'details[open] > &': { background: themeVars.surfaceSelected, color: themeVars.accentStrong },
+    'details[open] > &::after': { transform: 'translateY(2px) rotate(225deg)' },
+    '&:hover': { background: themeVars.surfaceHover },
+  },
 });
 
 /** Popover panel of an open menu. */
@@ -78,9 +99,14 @@ export const menuPanel = style({
     'details[open] > &': {
       position: 'absolute',
       zIndex: '8',
-      top: '100%',
+      top: 'calc(100% + 4px)',
       insetInlineStart: '0',
-      minInlineSize: '15rem',
+      display: 'grid',
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      gap: '6px',
+      inlineSize: 'min(20rem, 100cqi)',
+      maxBlockSize: 'min(24rem, 38dvh)',
+      overflow: 'auto',
       padding: '8px',
       border: `1px solid ${themeVars.folioEdge}`,
       borderRadius: '4px',
@@ -89,3 +115,13 @@ export const menuPanel = style({
     },
   },
 });
+
+export const setting = style({
+  display: 'grid',
+  gridTemplateColumns: '5.5em minmax(0, 1fr)',
+  alignItems: 'center',
+  gap: '4px',
+  fontSize: '0.875rem',
+});
+
+export const symbols = style({ display: 'flex', flexWrap: 'wrap', gap: '4px' });
