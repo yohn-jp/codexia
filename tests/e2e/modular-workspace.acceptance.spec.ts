@@ -648,19 +648,44 @@ async function floatOutlineFromList(page: Page) {
 }
 
 test('writing keeps the outline and editor visible while tools share the right tab group', async ({ page, authorizeAuthor }) => {
-  await page.setViewportSize({ width: 768, height: 960 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await openFixtureScene(page, authorizeAuthor);
   const toolbar = workspaceToolbar(page);
   const editor = page.locator('[data-workspace-panel="editor"]');
   const outline = page.locator('[data-workspace-panel="outline"]');
   const inspector = page.locator('[data-workspace-panel="inspector"]');
-  await expect(toolbar.locator('summary')).toHaveAccessibleName('パネル一覧');
+  const trigger = toolbar.locator('summary');
+  const list = toolbar.locator('.st-workspace-panel-menu-list');
+  await expect(trigger).toHaveAccessibleName('パネル一覧');
+  // Opening is explicit, and the search stays next to its trigger in the tab order and on screen.
+  await trigger.hover();
+  await expect(list).toBeHidden();
+  await trigger.press('Enter');
+  await expect(list).toBeInViewport({ ratio: 1 });
+  const origin = await trigger.boundingBox();
+  const popup = await list.boundingBox();
+  assert.ok(origin && popup);
+  expect(popup.x).toBeLessThan(origin.x + origin.width);
+  expect(popup.x + popup.width).toBeGreaterThan(origin.x);
+  expect(popup.y - origin.y - origin.height).toBeGreaterThanOrEqual(0);
+  expect(popup.y - origin.y - origin.height).toBeLessThan(12);
+  await page.mouse.move(0, 0);
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Tab');
+  const panelSearch = list.getByRole('searchbox', { name: 'パネルを検索' });
+  await expect(panelSearch).toBeFocused();
+  await panelSearch.fill('作品と構成');
+  await panelSearch.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.setViewportSize({ width: 768, height: 960 });
   for (const mode of ['light', 'dark']) {
     await page.getByLabel('外観', { exact: true }).selectOption(mode);
     await expect(page.locator('html')).toHaveAttribute('data-zp-theme', mode);
     await useLayoutControl(page, '執筆');
     await openPanelMenu(page);
-    const list = toolbar.locator('.st-workspace-panel-menu-list');
+    await expect(panelSearch).toHaveValue('');
     const action = list.getByRole('button', { name: '作品と構成を浮かせる', exact: true });
     await expect(action).toHaveText('浮かせる');
     await expect(action).toBeInViewport({ ratio: 1 });
@@ -717,7 +742,9 @@ test('writing keeps the outline and editor visible while tools share the right t
   await editor.getByRole('button', { name: '原稿を最大化' }).click();
   await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
   await openPanelMenu(page);
-  await toolbar.getByRole('button', { name: '作品と構成を開く', exact: true }).press('Enter');
+  const openOutline = list.getByRole('button', { name: '作品と構成を開く', exact: true });
+  await openOutline.click({ trial: true });
+  await openOutline.press('Enter');
   await expect(outline).toBeFocused();
   await outline.getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click({ trial: true });
 });
