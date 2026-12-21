@@ -108,30 +108,28 @@ export function OutlinePanelSection({
     creation;
   const { renameTitle, setRenameTitle, moveParent, setMoveParent, orderRank, setOrderRank, moveTargets, moveTargetAvailable } =
     structureForm;
-  const continueCandidates = mergeContinueCandidates(
-    resume.localWriting,
-    resume.items,
-    { documents },
-    {
-      identity: {
-        authorScope,
-        projectScopeKey: projectId,
-        projectId,
-        documentId,
-        viewTarget: reading ? 'reading' : 'writing',
-      },
-      snapshotIdentityKey: resume.snapshotIdentityKey,
-    },
-  );
   return (
     <section className={libraryStyle.panel}>
       <h2 className={libraryStyle.heading}>目次</h2>
-      {/* hidden keeps the disclosure's open state while the candidate list is briefly empty. */}
-      <details className="pg-library-continue" hidden={continueCandidates.length === 0 && !resume.error}>
+      <details className="pg-library-continue">
         <summary className={libraryStyle.summary}>続きを開く</summary>
         <section className={libraryStyle.continuePanel} aria-label="続きから">
           {Boolean(resume.error) && <p role="status">再開位置を同期できません: {resume.error}</p>}
-          {continueCandidates.map(candidate => {
+          {mergeContinueCandidates(
+            resume.localWriting,
+            resume.items,
+            { documents },
+            {
+              identity: {
+                authorScope,
+                projectScopeKey: projectId,
+                projectId,
+                documentId,
+                viewTarget: reading ? 'reading' : 'writing',
+              },
+              snapshotIdentityKey: resume.snapshotIdentityKey,
+            },
+          ).map(candidate => {
             const title = documents.find(item => item.id === candidate.sceneId)?.title ?? candidate.sceneId;
             const path = outlineAncestors(documentOutline, candidate.sceneId)
               ?.map(item => item.title)
