@@ -225,13 +225,13 @@ export async function readPersistenceDrafts(
   });
 }
 
-export async function placeEditor(page: Page, ratio: number) {
+export async function placeEditor(page: Page, ratio: number, panel = 'outline') {
   const layout = page.getByRole('button', { name: 'レイアウト', exact: true });
   if ((await layout.getAttribute('aria-expanded')) !== 'true') await layout.click();
   const source = page.locator('[data-workspace-panel="editor"] .st-workspace-panel-heading');
-  const target = page.locator('[data-workspace-panel="outline"]');
+  const target = page.locator(`[data-workspace-panel="${panel}"]`);
   const box = await target.boundingBox();
-  if (!box) throw new Error('Outline is missing');
+  if (!box) throw new Error(`${panel} is missing`);
   await source.dragTo(target, { targetPosition: { x: box.width * ratio, y: box.height / 2 } });
   await expect(page.locator('.st-workspace')).toHaveAttribute('data-preset', 'custom');
 }

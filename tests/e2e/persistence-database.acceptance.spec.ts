@@ -1628,7 +1628,8 @@ async function moveEditorIntoDesktopStack(page: Page): Promise<void> {
   await useLayoutControl(page, '調査');
   const toggle = page.getByRole('button', { name: 'レイアウト', exact: true });
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  await placeEditor(page, 0.5);
+  // The research preset shows the inspector; the outline is its inactive tab and has no panel element.
+  await placeEditor(page, 0.5, 'inspector');
   await expect(page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '原稿', exact: true })).toBeVisible();
 }
 
