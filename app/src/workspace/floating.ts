@@ -1,5 +1,7 @@
 export interface FloatingPanelLayout {
   panelId: string;
+  /** This floating panel still owns its exact slot in the declarative dock tree. */
+  home?: 'layout';
   left: number;
   top: number;
   width: number;
@@ -18,12 +20,14 @@ export function validateFloatingPanels(
   for (const item of value) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
     const v = item as Record<string, unknown>;
-    if (Object.keys(v).length !== 5 || !['panelId', 'left', 'top', 'width', 'height'].every(k => Object.hasOwn(v, k))) return false;
+    const anchored = v.home === 'layout';
+    if (Object.keys(v).length !== (anchored ? 6 : 5) || !['panelId', 'left', 'top', 'width', 'height'].every(k => Object.hasOwn(v, k)))
+      return false;
     if (
       typeof v.panelId !== 'string' ||
       !panelIdPattern.test(v.panelId) ||
       !known.has(v.panelId) ||
-      !hidden.has(v.panelId) ||
+      anchored === hidden.has(v.panelId) ||
       found.has(v.panelId)
     )
       return false;
@@ -41,5 +45,5 @@ export function validateFloatingPanels(
     )
       return false;
   }
-  return true;
+  return knownIds.some(id => !hidden.has(id) && !found.has(id));
 }

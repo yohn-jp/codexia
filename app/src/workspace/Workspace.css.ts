@@ -389,6 +389,7 @@ const headingRule = (editing: boolean, hideHeading: boolean): StyleRule => ({
   position: 'relative',
   zIndex: '1',
   display: hideHeading ? 'none' : editing ? 'grid' : 'flex',
+  cursor: 'grab',
   flex: '0 0 auto',
   alignItems: 'center',
   gap: '0.4rem',
@@ -601,3 +602,19 @@ export const floatTitle = style({
 });
 
 export const floatContent = style({ minWidth: '0', minHeight: '0', overflow: 'auto', flex: '1' });
+
+/** Hit-testing is derived from the same layout as this pointer-transparent return target. */
+export const dragHint = style({
+  position: 'fixed',
+  zIndex: '36',
+  pointerEvents: 'none',
+  display: 'grid',
+  placeItems: 'center',
+  border: `2px dashed ${themeVars.surfaceSelectedBorder}`,
+  borderRadius: '6px',
+  background: `color-mix(in srgb, ${themeVars.canvas} 72%, transparent)`,
+  color: themeVars.ink,
+  fontWeight: '650',
+  fontSize: '0.85rem',
+  selectors: { '&[hidden]': { display: 'none' }, '&[data-over="true"]': { borderStyle: 'solid', borderColor: themeVars.focusRing } },
+});

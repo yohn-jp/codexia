@@ -382,12 +382,21 @@ export function showWorkspacePanel(layout: WorkspaceLayout, panelId: string): Wo
   return validateWorkspaceLayout(updated) ? updated : layout;
 }
 
-export function resizeWorkspaceSplit(layout: WorkspaceLayout, splitId: string, sizes: number[]): WorkspaceLayout {
+export function resizeWorkspaceSplit(
+  layout: WorkspaceLayout,
+  splitId: string,
+  sizes: number[],
+  floatingIds: readonly string[] = [],
+): WorkspaceLayout {
   if (sizes.some(size => !Number.isFinite(size) || size < 1 || size > 99)) return layout;
   const update = (node: WorkspaceNode): WorkspaceNode => {
     if (node.type !== 'split') return node;
-    if (node.id === splitId && sizes.length === node.children.length) {
-      const normalized = normalizeSizes(sizes);
+    if (node.id === splitId) {
+      const docked = node.children.map(child => visiblePanelIds(child).some(id => !floatingIds.includes(id)));
+      if (docked.filter(Boolean).length !== sizes.length) return node;
+      const available = node.sizes.reduce((sum, size, index) => sum + (docked[index] ? size : 0), 0);
+      let used = 0;
+      const normalized = normalizeSizes(node.sizes.map((size, index) => (docked[index] ? ((sizes[used++] ?? 0) * available) / 100 : size)));
       if (node.sizes.every((size, index) => Math.abs(size - (normalized[index] ?? Number.NaN)) < 0.01)) return node;
       return { ...node, sizes: normalized };
     }

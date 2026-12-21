@@ -26,7 +26,16 @@ const panelIds = ['editor', 'outline', 'inspector'];
 const workspacePanels: WorkspacePanel[] = [
   { id: 'editor', title: 'Editor', render: () => <div data-testid="fixture-editor">Editor fixture</div> },
   { id: 'outline', title: 'Outline', render: () => <div data-testid="fixture-outline">Outline fixture</div> },
-  { id: 'inspector', title: 'Inspector', render: () => <div data-testid="fixture-inspector">Inspector fixture</div> },
+  {
+    id: 'inspector',
+    title: 'Inspector',
+    render: () => (
+      <div data-testid="fixture-inspector">
+        Inspector fixture
+        <input aria-label="Inspector note" />
+      </div>
+    ),
+  },
 ];
 
 function fixtureMetrics(): DesktopTabsFixtureMetrics {
