@@ -23,7 +23,10 @@ export function documentKindLabel(kind: string): string {
   }
 }
 
-export function documentMoveTargets(documents: PersistenceDocument[], selected: PersistenceDocument): Array<{ id: string; label: string }> {
+export function documentMoveTargets(
+  documents: readonly PersistenceDocument[],
+  selected: PersistenceDocument,
+): Array<{ id: string; label: string }> {
   const byId = new Map<string, PersistenceDocument>(
     documents.filter(document => document.projectId === selected.projectId).map(document => [document.id, document]),
   );
