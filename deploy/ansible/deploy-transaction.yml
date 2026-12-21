@@ -501,12 +501,7 @@
          'publication close or API stop' if 'Could not close publication or stop API' in (codexia_deploy_transaction.stderr | default('')) else
          'deployment record commit' if 'Could not commit the successful deployment record' in (codexia_deploy_transaction.stderr | default('')) else
          'an unclassified transaction command' }}
-      (cause: {{ 'PostgreSQL authentication' if 'password authentication failed' in (codexia_deploy_transaction.stderr | default('')) else
-                 'PostgreSQL connectivity' if 'ECONNREFUSED' in (codexia_deploy_transaction.stderr | default('')) or 'could not translate host name' in (codexia_deploy_transaction.stderr | default('')) else
-                 'PostgreSQL authorization' if 'permission denied for schema' in (codexia_deploy_transaction.stderr | default('')) or 'must be owner of' in (codexia_deploy_transaction.stderr | default('')) else
-                 'migration packaging' if 'ERR_MODULE_NOT_FOUND' in (codexia_deploy_transaction.stderr | default('')) or 'Cannot find package' in (codexia_deploy_transaction.stderr | default('')) else
-                 'container secret or file permissions' if 'EACCES' in (codexia_deploy_transaction.stderr | default('')) or 'permission denied' in (codexia_deploy_transaction.stderr | default('')) else
-                 'database pristine-schema guard' if 'untracked database objects' in (codexia_deploy_transaction.stderr | default('')) or 'not pristine' in (codexia_deploy_transaction.stderr | default('')) else
+      (cause: {{ 'container secret or file permissions' if 'EACCES' in (codexia_deploy_transaction.stderr | default('')) or 'permission denied' in (codexia_deploy_transaction.stderr | default('')) else
                  'run the approved base stage with verified production data under the codexia service account' if 'Deployment base runtime requires' in (codexia_deploy_transaction.stderr | default('')) else
                  'container runtime or unclassified initializer error' }}, exit code {{ codexia_deploy_transaction.rc | default('unknown') }}).
   when: (codexia_deploy_transaction.rc | default(1) | int) != 0
