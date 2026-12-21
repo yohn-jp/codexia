@@ -469,7 +469,7 @@ function EpubPanel({ context, tree, treeError }: { context: BrowserModuleContext
     }
   }
   return (
-    <Panel title="EPUB 書き出し">
+    <Panel title="本文の範囲・表紙・付録">
       <p style={{ margin: 0 }}>
         選択した範囲の保存済み本文を、目次・ルビ・傍点を含む EPUB3
         ファイルに書き出します。読者への受け渡しはファイルを取得した後に行います。
@@ -575,7 +575,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
       : (availableVolumes.find(volume => volume.chapters.some(chapter => chapter.id === selectedEpisode?.scopeId))?.id ?? '');
   const selectedChapters = availableVolumes.find(volume => volume.id === selectedVolume)?.chapters ?? [];
   return (
-    <Panel title="公開回マッピング">
+    <Panel title="話数と巻・章の対応">
       <p style={{ margin: 0 }}>投稿サイトの話数と巻・章の対応を保存します。公開日は原稿メタデータとして保持されます。</p>
       <div style={{ display: 'flex', gap: 16, alignItems: 'start' }}>
         <div>
@@ -835,7 +835,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
     }
   }
   return (
-    <Panel title="読み取り専用共有リンク">
+    <Panel title="リンクの発行・失効を提案">
       <p style={{ margin: 0 }}>
         読者は有効期限まで、選択した範囲の保存済み本文を閲覧できます。公開中に原稿を保存すると、読者がアクセスしたときの本文も変わります。
       </p>
