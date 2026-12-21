@@ -20,6 +20,7 @@ import {
   readPersistenceDrafts,
   replaceManuscript,
   seedWritingProject,
+  useLayoutControl,
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
 
@@ -1540,7 +1541,7 @@ preparedAuthorTest(
 );
 
 async function moveEditorIntoDesktopStack(page: Page): Promise<void> {
-  await page.getByRole('toolbar', { name: 'ワークスペース配置' }).getByRole('button', { name: '調査', exact: true }).click();
+  await useLayoutControl(page, '調査');
   const toggle = page.getByRole('button', { name: 'レイアウト', exact: true });
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
   const controls = page.getByRole('group', { name: 'パネルの配置' });
@@ -2005,8 +2006,7 @@ async function openResearchInspector(page: import('@playwright/test').Page) {
   // proves the editor is ready before its navigation guard runs.
   await manuscriptEditor(page).focus();
   await expect(page.locator('.cm-editor')).toHaveClass(/cm-focused/u);
-  const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
-  await toolbar.getByRole('button', { name: '調査', exact: true }).click();
+  await useLayoutControl(page, '調査');
   await expect(page.locator('[data-workspace-panel="inspector"]')).toBeVisible();
   const knowledgeTools = page.locator('.pg-knowledge-tools');
   if ((await knowledgeTools.count()) && !(await knowledgeTools.evaluate(element => (element as HTMLDetailsElement).open))) {

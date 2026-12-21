@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { CoreStore } from '../../packages/core/src/index.js';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
-import { createOAuthWritingFixture } from './postgres-fixture';
+import { createOAuthWritingFixture, useLayoutControl } from './postgres-fixture';
 
 const zukanPath = 'meta/scriptorium/modules/story/zukan-suggestions.jsonl';
 const scenePath = 'plot/volumes/vol-review/chapters/ch-review/scenes/scene-review.yaml';
@@ -167,7 +167,7 @@ function actionResponse(response: { url(): string; request(): { method(): string
 
 async function openWorkspaceContributionPanel(page: Page, id: string, title: string): Promise<ReturnType<Page['locator']>> {
   const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
-  await toolbar.getByRole('button', { name: '調査', exact: true }).click();
+  await useLayoutControl(page, '調査');
   const menu = toolbar.locator('.st-workspace-panel-menu');
   await menu.locator('summary').click();
   await menu.getByRole('searchbox', { name: 'パネルを検索' }).fill(title);
@@ -178,8 +178,7 @@ async function openWorkspaceContributionPanel(page: Page, id: string, title: str
 }
 
 async function openWorkspaceReviewPanel(page: Page): Promise<void> {
-  const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
-  await toolbar.getByRole('button', { name: 'レビュー', exact: true }).click();
+  await useLayoutControl(page, 'レビュー');
   await page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '提案レビュー', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="review"]')).toBeVisible();
 }

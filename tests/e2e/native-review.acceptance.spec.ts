@@ -11,6 +11,7 @@ import {
   manuscriptEditor,
   readManuscriptMarkdown,
   replaceManuscript,
+  useLayoutControl,
 } from './postgres-fixture';
 
 const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
@@ -125,7 +126,7 @@ async function openReview(page: Page) {
 }
 
 async function returnToEditor(page: Page) {
-  await page.getByRole('toolbar', { name: 'ワークスペース配置' }).getByRole('button', { name: '執筆', exact: true }).click();
+  await useLayoutControl(page, '執筆');
 }
 
 async function openProjectCreator(page: Page) {

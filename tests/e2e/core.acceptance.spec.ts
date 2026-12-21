@@ -17,6 +17,7 @@ import {
   openRevisionHistory,
   readManuscriptMarkdown,
   replaceManuscript,
+  useLayoutControl,
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
 
@@ -229,9 +230,8 @@ test('creation actions reveal and focus Outline from the Review workspace', asyn
   );
   await authorizeAuthor('desktop', page);
   const outline = page.locator('[data-workspace-panel="outline"]');
-  const review = page.getByRole('toolbar', { name: 'ワークスペース配置' }).getByRole('button', { name: 'レビュー', exact: true });
 
-  await review.click();
+  await useLayoutControl(page, 'レビュー');
   await expect(outline).toHaveCount(0);
   await page.getByRole('button', { name: '最初の作品を作成' }).click();
   const title = outline.getByLabel('作品名', { exact: true });
@@ -241,7 +241,7 @@ test('creation actions reveal and focus Outline from the Review workspace', asyn
 
   const createDocument = page.getByRole('button', { name: '最初の文書を作成' });
   await expect(createDocument).toBeVisible();
-  await review.click();
+  await useLayoutControl(page, 'レビュー');
   await expect(outline).toHaveCount(0);
   await createDocument.click();
   await expect(outline.getByLabel('文書名', { exact: true })).toBeFocused();

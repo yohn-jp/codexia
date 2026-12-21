@@ -1047,15 +1047,43 @@ export function PersistenceWorkspace({
     </KnowledgePanel>
   );
   const panels: WorkspacePanel[] = [
-    { id: 'outline', title: '作品と構成', render: () => libraryPanel },
+    {
+      id: 'outline',
+      title: '作品と構成',
+      destination: {
+        label: '構成へ',
+        focusTarget: panel =>
+          panel.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ??
+          panel.querySelector<HTMLElement>('select, .pg-library-create > summary') ??
+          undefined,
+      },
+      render: () => libraryPanel,
+    },
     {
       id: 'editor',
       title: '原稿',
+      destination:
+        active && !loadingDocument
+          ? {
+              label: '本文へ',
+              focusTarget: panel => panel.querySelector<HTMLElement>(reading ? '.scene-reading' : '#manuscript') ?? undefined,
+            }
+          : undefined,
       preserveContainer: editorPortalContainer ?? undefined,
       preserveParkingRef: editorPortalParkingRef,
       render: () => editor,
     },
-    { id: 'inspector', title: '知識と根拠', render: () => knowledgePanel },
+    {
+      id: 'inspector',
+      title: '知識と根拠',
+      destination: project
+        ? {
+            label: '知識を参照',
+            focusTarget: panel => panel.querySelector<HTMLInputElement>('[data-ux-control="KNO-01.A"]') ?? undefined,
+          }
+        : undefined,
+      render: () => knowledgePanel,
+    },
   ];
   const readCurrentEditor = (): BrowserEditorDocument | null => {
     const current = coordinator.readSession();

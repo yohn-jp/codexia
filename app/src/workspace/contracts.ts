@@ -4,6 +4,8 @@ import type { ReactNode, Ref, RefObject } from 'react';
 export interface WorkspacePanel {
   id: string;
   title: string;
+  /** Optional in-place writing destination; its host owns which content should receive focus. */
+  destination?: { label: string; focusTarget: (panel: HTMLElement) => HTMLElement | undefined };
   /** Keep the panel mounted while placed, including when parked behind another tab. */
   keepMountedWhilePlaced?: boolean;
   /** Reparent this stable portal container into the panel's active slot. */

@@ -554,6 +554,7 @@ function FloatingFrame({ record, panel, onMove, onDock, onMaximize, maximized }:
     <section
       ref={frameRef}
       className={`${styles.floatFrame[maximized ? 'maximized' : 'plain']} st-workspace-float${maximized ? ' is-maximized' : ''}`}
+      tabIndex={-1}
       data-floating-panel={record.panelId}
       aria-label={panel?.title ?? record.panelId}
       // biome-ignore lint/style/noInlineStyles: Floating panel geometry is measured at runtime and passed as typed CSS variables.
@@ -751,7 +752,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   // running waits for it, as the layout change itself is serialized.
   const revealTokenRef = useRef(0);
   const revealPanel = useCallback(
-    ({ id: panelId, getFocusTarget }: WorkspacePanelRequest, source: 'host' | 'menu' = 'host'): void => {
+    ({ id: panelId, getFocusTarget }: WorkspacePanelRequest, source: 'host' | 'menu' | 'destination' = 'host'): void => {
+      const inPlace = source === 'destination';
       const fromMenu = source === 'menu';
       const token = ++revealTokenRef.current;
       const isCurrent = () =>
@@ -763,17 +765,28 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       const reveal = async (): Promise<void> => {
         while (layoutChangeRef.current) await layoutChangeRef.current.catch(() => undefined);
         if (!isCurrent()) return;
+        const floatingTarget = inPlace && floating.some(item => item.panelId === panelId);
         const change = (current: WorkspaceLayout) =>
-          visiblePanelIds(current.root).includes(panelId) ? activateWorkspacePanel(current, panelId) : showWorkspacePanel(current, panelId);
+          floatingTarget
+            ? current
+            : visiblePanelIds(current.root).includes(panelId)
+              ? activateWorkspacePanel(current, panelId)
+              : showWorkspacePanel(current, panelId);
         const success =
           fromMenu && visibleIds.includes(panelId)
             ? 'パネルを選びました。次回も使うには配置を保存してください。'
             : 'パネルを開きました。次回も使うには配置を保存してください。';
-        const allowed = await changeLayout(change, success, true, isCurrent);
+        const allowed = await changeLayout(change, inPlace ? '' : success, true, isCurrent);
         if (!allowed || !isCurrent()) return;
-        setFloating(current => (isCurrent() ? current.filter(item => item.panelId !== panelId) : current));
+        setFloating(current => {
+          if (!isCurrent()) return current;
+          const target = current.find(item => item.panelId === panelId);
+          if (!target || (floatingTarget && current.at(-1) === target)) return current;
+          const others = current.filter(item => item !== target);
+          return floatingTarget ? [...others, target] : others;
+        });
         if (fromMenu || getFocusTarget) setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
-        if (fromMenu) {
+        if (fromMenu || inPlace) {
           if (panelMenuRef.current) panelMenuRef.current.open = false;
           setPanelQuery('');
         }
@@ -782,16 +795,16 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       };
       void reveal();
     },
-    [catalog, changeLayout, mode, onActivePanelChange, scope, visibleIds],
+    [catalog, changeLayout, floating, mode, onActivePanelChange, scope, visibleIds],
   );
   useImperativeHandle(commands, () => ({ revealPanel }), [revealPanel]);
 
   useLayoutEffect(() => {
     if (!panelFocus?.isCurrent()) return;
     // The panel's DOM and any preserved content are available after React commits its layout.
-    const element = Array.from(workspaceRef.current?.querySelectorAll<HTMLElement>('[data-workspace-panel]') ?? []).find(
-      candidate => candidate.dataset.workspacePanel === panelFocus.panelId,
-    );
+    const element = Array.from(
+      workspaceRef.current?.querySelectorAll<HTMLElement>('[data-workspace-panel], [data-floating-panel]') ?? [],
+    ).find(candidate => (candidate.dataset.workspacePanel ?? candidate.dataset.floatingPanel) === panelFocus.panelId);
     if (!element) return;
     const target = panelFocus.getFocusTarget?.(element) ?? element;
     target.focus({ preventScroll: panelFocus.preventScroll });
@@ -929,45 +942,44 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           : '配置の変更は「配置を保存」を選ぶまで記録されません。';
   const workspaceToolbar = (
     <div className={`${styles.toolbar} st-workspace-toolbar`} role="toolbar" aria-label="ワークスペース配置">
-      <div className={`${styles.presets} st-workspace-presets`}>
-        <span className={`${styles.presetLabel} st-workspace-preset-label`}>作業面</span>
-        <Button
-          type="button"
-          tone="ghost"
-          size="control"
-          className={styles.presetButton}
-          aria-label="執筆"
-          aria-pressed={layout.preset === 'writing'}
-          onClick={() => changePreset('writing')}
-          disabled={changing}
-        >
-          執筆
-        </Button>
-        <Button
-          type="button"
-          tone="ghost"
-          size="control"
-          className={styles.presetButton}
-          aria-label="調査"
-          aria-pressed={layout.preset === 'research'}
-          onClick={() => changePreset('research')}
-          disabled={changing}
-        >
-          調査
-        </Button>
-        <Button
-          type="button"
-          tone="ghost"
-          size="control"
-          className={styles.presetButton}
-          aria-label="レビュー"
-          aria-pressed={layout.preset === 'review'}
-          onClick={() => changePreset('review')}
-          disabled={changing}
-        >
-          レビュー
-        </Button>
-      </div>
+      {layoutEditing ? (
+        <div className={`${styles.presets} st-workspace-presets`}>
+          <span className={`${styles.presetLabel} st-workspace-preset-label`}>初期配置</span>
+          {(['writing', 'research', 'review'] as const).map(preset => (
+            <Button
+              key={preset}
+              type="button"
+              tone="ghost"
+              size="control"
+              className={styles.presetButton}
+              aria-pressed={layout.preset === preset}
+              onClick={() => changePreset(preset)}
+              disabled={changing}
+            >
+              {presetTitle(preset)}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <nav className={styles.destinations} aria-label="執筆の移動">
+          {panels.map(
+            ({ id, destination }) =>
+              destination && (
+                <Button
+                  key={id}
+                  type="button"
+                  tone="ghost"
+                  size="control"
+                  className={styles.presetButton}
+                  disabled={changing}
+                  onClick={() => revealPanel({ id, getFocusTarget: destination.focusTarget }, 'destination')}
+                >
+                  {destination.label}
+                </Button>
+              ),
+          )}
+        </nav>
+      )}
       <details
         className={`${styles.panelMenu} st-workspace-panel-menu`}
         ref={panelMenuRef}
@@ -1039,9 +1051,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </div>
       </details>
       <div className={styles.layoutActions}>
-        <Button tone="quietMuted" size="control" type="button" aria-label="配置を保存" onClick={save} disabled={changing}>
-          配置を保存
-        </Button>
+        {Boolean(layoutEditing) && (
+          <Button tone="quietMuted" size="control" type="button" aria-label="配置を保存" onClick={save} disabled={changing}>
+            配置を保存
+          </Button>
+        )}
         <Button
           tone={layoutEditing ? 'outline' : 'quietMuted'}
           size="control"

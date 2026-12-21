@@ -38,13 +38,11 @@ export function LibraryPanel({
   const { exportOpenWork, exportCurrentWork, importPortableWork } = transfer;
   return (
     <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
-      <section className={libraryStyle.panel}>
-        {(projects.length > 0 || projectId) && (
+      {(projects.length > 0 || projectId) && (
+        <section className={libraryStyle.panel}>
           <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project`}>
             作品
           </label>
-        )}
-        {(projects.length > 0 || projectId) && (
           <Select
             className={libraryStyle.select}
             id={`${idPrefix}-pg-project`}
@@ -63,8 +61,12 @@ export function LibraryPanel({
               </option>
             ))}
           </Select>
-        )}
-        {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
+          {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
+        </section>
+      )}
+      {children}
+      <section className={libraryStyle.panel} aria-label="作品の管理">
+        <h3 className={libraryStyle.heading}>作品の管理</h3>
         {(!library.pageReady || library.nextCursor) && (
           <Button
             type="button"
@@ -153,7 +155,6 @@ export function LibraryPanel({
           {Boolean(transfer.status) && <p role="status">{transfer.status}</p>}
         </details>
       </section>
-      {children}
     </aside>
   );
 }

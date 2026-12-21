@@ -116,6 +116,7 @@ export function ManuscriptView({
       {Boolean(reading) && (
         <section
           aria-label="原稿の閲覧"
+          tabIndex={-1}
           className={`scene-reading scene-reading-${readingDirection} ${readingStyle.view}`}
           // biome-ignore lint/style/noInlineStyles: Author typography is runtime user preference data exposed through CSS variables.
           style={typographyStyle}
