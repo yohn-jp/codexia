@@ -116,9 +116,12 @@ export const presetButton = style({
   selectors: { '&:focus-visible': { zIndex: '2' } },
 });
 
-export const panelMenu = style({ flex: '0 0 auto' });
+const panelMenuAnchor = '--workspace-panel-menu-anchor';
+
+export const panelMenu = style({ flex: '0 0 auto', anchorScope: panelMenuAnchor });
 
 export const panelMenuSummary = style({
+  anchorName: panelMenuAnchor,
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -137,13 +140,13 @@ export const panelMenuSummary = style({
 
 export const panelMenuList = style({
   position: 'absolute',
-  top: 'calc(100% + 0.25rem)',
-  insetInlineStart: '0',
+  insetBlockStart: 'calc(100% + 0.25rem)',
+  insetInlineEnd: '0',
   display: 'grid',
   boxSizing: 'border-box',
-  width: 'min(28rem, 100%)',
+  inlineSize: 'min(28rem, 100%)',
   gridTemplateColumns: 'minmax(0, 1fr)',
-  maxHeight: 'min(65dvh, 32rem)',
+  maxBlockSize: 'min(65dvh, 32rem)',
   gap: '0',
   padding: '0.75rem',
   overflow: 'auto',
@@ -151,6 +154,23 @@ export const panelMenuList = style({
   borderRadius: '0.45rem',
   background: themeVars.paper,
   boxShadow: themeVars.shadowBar,
+  overscrollBehavior: 'contain',
+  '@supports': {
+    '(position-area: block-end span-all) and (position-try-fallbacks: flip-block)': {
+      position: 'fixed',
+      inset: 'auto',
+      positionAnchor: panelMenuAnchor,
+      positionArea: 'block-end span-all',
+      justifySelf: 'anchor-center',
+      alignSelf: 'start',
+      marginBlock: '0.25rem',
+      marginInline: '0.5rem',
+      inlineSize: 'min(28rem, calc(100% - 1rem))',
+      maxBlockSize: 'min(65dvh, 32rem, calc(100% - 0.5rem))',
+      positionTryFallbacks: 'flip-block',
+      positionTryOrder: 'most-block-size',
+    },
+  },
 });
 
 export const panelMenuSearch = style({

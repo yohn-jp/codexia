@@ -640,6 +640,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const changingRef = useRef(false);
   const workspaceRef = useRef<HTMLElement | null>(null);
   const panelMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const panelMenuTriggerRef = useRef<HTMLElement | null>(null);
   const workspaceIdentityRef = useRef({ scope, mode });
   useLayoutEffect(() => {
     workspaceIdentityRef.current = { scope, mode };
@@ -1026,8 +1027,17 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           if (event.currentTarget.open) setLayoutEditing(false);
           if (!event.currentTarget.open) setPanelQuery('');
         }}
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.open) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.open = false;
+          panelMenuTriggerRef.current?.focus({ preventScroll: true });
+        }}
       >
-        <summary className={styles.panelMenuSummary}>パネル一覧</summary>
+        <summary className={styles.panelMenuSummary} ref={panelMenuTriggerRef}>
+          パネル一覧
+        </summary>
         <div className={`${styles.panelMenuList} st-workspace-panel-menu-list`}>
           <label className={`${styles.panelMenuSearch} st-workspace-panel-menu-search`}>
             パネルを検索
