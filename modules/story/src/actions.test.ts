@@ -3208,6 +3208,70 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
   );
   assert.equal(badAttr.ok, false);
   if (!badAttr.ok) assert.equal(badAttr.error.code, 'invalid_input');
+
+  const otherSceneRev = (await invoke<{ revision: string }>('story.entities.get', { id: 'sc-2' }, nextContext)).data.revision;
+  const crossSceneDuplicate = await propose(
+    'ncs-sot-cross-scene-event-id',
+    [
+      {
+        ...opBase,
+        id: 'cross-scene-duplicate',
+        kind: 'state.append-event',
+        precondition: { kind: 'revision', value: otherSceneRev },
+        target: { sceneId: 'sc-2', eventId: 'evt-rank-1' },
+        event: {
+          sceneId: 'sc-2',
+          order: 2,
+          kind: 'attribute',
+          subject: 'char-uma',
+          object: null,
+          payload: { predicate: 'rank', value: 'Major' },
+          source: 'manual',
+          eventId: 'evt-rank-1',
+          status: 'confirmed',
+        },
+      },
+    ],
+    nextContext,
+  );
+  assert.equal(crossSceneDuplicate.ok, false);
+  if (!crossSceneDuplicate.ok) assert.match(crossSceneDuplicate.error.message, /Conflicting state event identity/);
+
+  const sameIdEvent = (sceneId: string, order: number) => ({
+    sceneId,
+    order,
+    kind: 'attribute',
+    subject: 'char-uma',
+    object: null,
+    payload: { predicate: 'rank', value: `rank-${sceneId}` },
+    source: 'manual',
+    eventId: 'evt-same-changeset',
+    status: 'confirmed',
+  });
+  const sameChangeSetDuplicate = await propose(
+    'ncs-sot-same-changeset-event-id',
+    [
+      {
+        ...opBase,
+        id: 'same-id-sc-1',
+        kind: 'state.append-event',
+        precondition: { kind: 'revision', value: sceneRev },
+        target: { sceneId: 'sc-1', eventId: 'evt-same-changeset' },
+        event: sameIdEvent('sc-1', 1),
+      },
+      {
+        ...opBase,
+        id: 'same-id-sc-2',
+        kind: 'state.append-event',
+        precondition: { kind: 'revision', value: otherSceneRev },
+        target: { sceneId: 'sc-2', eventId: 'evt-same-changeset' },
+        event: sameIdEvent('sc-2', 2),
+      },
+    ],
+    nextContext,
+  );
+  assert.equal(sameChangeSetDuplicate.ok, false);
+  if (!sameChangeSetDuplicate.ok) assert.match(sameChangeSetDuplicate.error.message, /Conflicting state event identity/);
 });
 
 test('entity updates through an action and a NarrativeChangeSet share the same domain rules', async () => {
