@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { guard } from '../../infrastructure/opentofu/plan-guard.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
@@ -433,7 +434,11 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
   }
 });
 
-test('State取込みはhost lock・限定Planを使い、connector起動後の中断は本人の接続と公開実測で完了する', async t => {
+test('State取込みは既定で更新を拒否し、connector起動後の中断は本人の接続と公開実測で完了する', t => checkAdoption(t, false));
+test('State取込みは明示指定した専用Tunnel設定だけを更新対象にする', t => checkAdoption(t, true));
+
+async function checkAdoption(t, approved) {
+  const tunnelConfig = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
   const f = fixture();
   const createHost = f.seams.localHostObserver;
   const tunnel = '00000000-0000-4000-8000-000000000001';
@@ -447,7 +452,11 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
     file === socketPath && socketPresent ? { isSocket: () => true } : lstat(file, options),
   );
   let frontendState = 'unknown';
-  const existing = { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel, 'cloudflare_worker.frontend': 'worker' };
+  const existing = {
+    [tunnelConfig]: tunnel,
+    'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel,
+    'cloudflare_worker.frontend': 'worker',
+  };
   f.seams.localHostObserver = (...args) => ({
     observe: async options => {
       const observed = await createHost(...args).observe(options);
@@ -485,7 +494,8 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
     observeDeployment: async () => ({ id: 'deployment' }),
     observeLifecycle: async () => ({ frontendState, routesReady: true, publicProtocolEnabled: false, backend: null }),
   });
-  const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+  const updates = approved ? ['--allow-update', tunnelConfig, '--allow-update', 'cloudflare_worker.frontend'] : [];
+  const deps = await buildDeps(parseCli(['run', ...flags, ...updates, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
   try {
     await deps.acquireRelease();
     await deps.cloudflare.select();
@@ -517,7 +527,19 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
     };
     deps.engine.changeInfrastructure = async (lock, _config, options) => {
       assert.ok(lock.held());
-      assert.deepEqual(options.allow, { create: [], update: [], delete: [], rotate: [deps.probeTokenAddress] });
+      assert.deepEqual(options.allow, { create: [], update: approved ? [tunnelConfig] : [], delete: [], rotate: [deps.probeTokenAddress] });
+      const change = {
+        actions: ['update'],
+        before: { service: 'http://codexia-api:3000' },
+        after: { service: 'unix:/run/codexia-ingress.sock' },
+      };
+      const plan = { format_version: '1.2', resource_changes: [{ address: tunnelConfig, mode: 'managed', change }] };
+      const result = guard(plan, { contract: options.contract, allowUpdate: new Set(options.allow.update) });
+      assert.equal(result.verdict, approved ? 'PASS' : 'STOP');
+      assert.deepEqual(
+        result.violations.map(v => v.code),
+        approved ? [] : ['unapproved-update'],
+      );
       calls.push('plan');
       return { status: 'NOOP' };
     };
@@ -541,7 +563,7 @@ test('State取込みはhost lock・限定Planを使い、connector起動後の�
     await deps.dispose();
     f.cleanup();
   }
-});
+}
 
 test('R8 prior Backend: the running image is backed by its own signed Release', async () => {
   const f = fixture();
