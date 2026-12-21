@@ -62,7 +62,7 @@ PC固有の値は引数または環境変数で渡し、リポジトリには置
 - Unsloth Desktopが同じGPUでモデルを読み込んでいる間は、VRAM不足のため同時に起動できません。
 - 起動ログに、APIの基底URL（`http://{run.host}:{run.port}/v1`）とAPIキーが表示されます。キーは `run.apiKeyName` で識別され、以降の起動でも再利用されます。キーはログから作者が手元で扱い、リポジトリや設定ファイルへ書き込みません。
 - キーなしの要求は拒否されます。
-- `--api-only` ではデスクトップ向けのCORS制限が効くため、ブラウザーの画面（`pnpm ui:preview --profile full` など）から接続するには、その画面のオリジンを許可する必要があります。`start.ps1` は `run.corsOrigins`（既定はプレビューの `http://127.0.0.1:4173` と `http://localhost:4173`）を `UNSLOTH_CORS_ORIGINS` として渡します。プレビューを `--port` で変えた場合は `-CorsOrigin` で同じオリジンを指定します。ループバックの全ポート許可は使いません。
+- `--api-only` ではデスクトップ向けのCORS制限が効くため、ブラウザーの画面（`pnpm ui:preview --profile full` など）から接続するには、その画面のオリジンを許可する必要があります。`start.ps1` は `run.corsOrigins`（既定はプレビューの `http://127.0.0.1:4173` と `http://localhost:4173`）を `UNSLOTH_CORS_ORIGINS` として渡します。プレビューを `--port` で変えた場合は `-CorsOrigin` で同じオリジンを指定します。ループバックの全ポート許可は使いません。`run.corsOrigins` は `pnpm ui:preview` の既定オリジンだけを持ちます。本番などのオリジンはリポジトリへ書かず、`-CorsOrigin` または `CODEXIA_CORS_ORIGINS` で実行時に渡します。指定すると既定値は使われず、指定したオリジンだけが許可されます。
 
 ## Codexiaとの接続
 
