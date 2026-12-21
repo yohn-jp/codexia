@@ -1,6 +1,7 @@
 import { type ActionResult, type BrowserModuleContext, type BrowserModuleDefinition, type PanelForm, panelForm } from '@codexia/contracts';
 
 type Data = Record<string, unknown>;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const DOCUMENT_NAVIGATION_UNAVAILABLE = 'この表示からは文書へ移動できません。';
 
 type SearchBrowserContext = BrowserModuleContext & { navigateDocument?(path: string): Promise<void> };
@@ -74,7 +75,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       const hits = Array.isArray(data.results) ? (data.results as Array<Record<string, unknown>>) : [];
       for (const hit of hits) {
         const item = element('li', undefined, 'item');
-        const title = typeof hit.title === 'string' ? hit.title : String(hit.path ?? '');
+        const title = typeof hit.title === 'string' && hit.title && !UUID.test(hit.title) ? hit.title : '名前のない文書';
         const path = typeof hit.path === 'string' ? hit.path : '';
         item.append(element('strong', title));
         if (typeof hit.snippet === 'string' && hit.snippet) item.append(element('p', hit.snippet));
