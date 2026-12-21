@@ -350,7 +350,7 @@ function ExportPanels({
       {contributionId === 'publishing.export.epub' && <EpubPanel context={context} tree={tree} treeError={treeError} />}
 
       {contributionId === 'publishing.export.vertical-print' && (
-        <Panel title="縦書き PDF">
+        <Panel title="印刷範囲と組版">
           <p style={{ margin: 0 }}>
             選択した範囲の保存済み本文を縦書きで確認できます。PDF ファイルの作成はブラウザーの印刷画面で行います。
           </p>
