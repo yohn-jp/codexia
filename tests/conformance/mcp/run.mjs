@@ -31,8 +31,8 @@ const secretValues = databaseUrl ? [databaseUrl] : [];
 const failures = [];
 const evidence = {
   sourceSha: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
-  conformanceTool: '@modelcontextprotocol/conformance@0.2.0-alpha.12',
-  inspectorTool: '@modelcontextprotocol/inspector@2.16.0',
+  conformanceTool: await installedToolIdentity('@modelcontextprotocol/conformance'),
+  inspectorTool: await installedToolIdentity('@modelcontextprotocol/inspector'),
   officialConformance: { status: 'NOT_RUN' },
   fullRequiredSuiteAgainstProduct: { status: 'NOT_RUN' },
   stdioProtocolProbe: { status: 'NOT_RUN' },
@@ -44,6 +44,13 @@ const evidence = {
 };
 
 await mkdir(output, { recursive: true });
+
+async function installedToolIdentity(packageName) {
+  const manifest = JSON.parse(await readFile(resolve(toolRoot, 'node_modules', packageName, 'package.json'), 'utf8'));
+  assert.equal(manifest.name, packageName);
+  assert.ok(typeof manifest.version === 'string' && manifest.version.length > 0, `Missing version in installed ${packageName}`);
+  return `${manifest.name}@${manifest.version}`;
+}
 
 function safeEnv(extra = {}) {
   const env = { ...process.env, ...extra };
