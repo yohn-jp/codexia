@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useId } from 'react';
 import { Button } from '../ui/Button';
-import { CheckInput } from '../ui/Field';
+import { CheckInput, TextInput } from '../ui/Field';
 import {
   backupObservation,
   beginBackupAction,
@@ -173,8 +173,7 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
               >
                 <label className={styles.field}>
                   承認済みの保守時間帯 ID（必須）
-                  <input
-                    className={consoleStyles.pageField}
+                  <TextInput
                     name="window"
                     autoComplete="off"
                     autoCapitalize="none"

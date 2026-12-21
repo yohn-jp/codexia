@@ -318,11 +318,8 @@ export function PersistenceWorkspace({
   const writingContext = useMemo(() => {
     const ancestors =
       activeDocument && outlineReadyProject === activeDocument.projectId ? outlineAncestors(documentOutline, activeDocument.id) : null;
-    return [...(ancestors ?? [])]
-      .reverse()
-      .map(ancestor => ancestor.title)
-      .concat(project ? [project.title] : [])
-      .join(' / ');
+    // Outline ancestors run from the root; the trail reads work, volume, chapter.
+    return (project ? [project.title] : []).concat((ancestors ?? []).map(ancestor => ancestor.title)).join(' / ');
   }, [activeDocument, documentOutline, outlineReadyProject, project]);
   const moveTargets = useMemo(() => (activeDocument ? documentMoveTargets(documents, activeDocument) : []), [documents, activeDocument]);
   const moveTargetAvailable = !moveParent || moveTargets.some(target => target.id === moveParent);
@@ -925,7 +922,6 @@ export function PersistenceWorkspace({
           coordinator={coordinator}
           active={active}
           reading={reading}
-          writingContext={writingContext}
           documentEvidence={documentEvidence}
           saveFailureDetail={saveFailureDetail}
           sessionBlocked={sessionBlocked}
@@ -1234,7 +1230,7 @@ export function PersistenceWorkspace({
         }
         documentTitle={active?.document.title}
         documentContext={writingContext}
-        status={loading && <p role="status">PostgreSQLの状態を読み込んでいます。</p>}
+        status={loading && <p role="status">作品の状態を読み込んでいます。</p>}
         workspaceScope={`postgres:${authorScope}`}
         panels={panels}
         commands={workspaceCommands}

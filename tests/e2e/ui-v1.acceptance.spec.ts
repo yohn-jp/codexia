@@ -748,7 +748,7 @@ preparedAuthorTest('same-named scenes show their chapter in the Desktop writing 
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    const context = page.locator('.pg-editor-heading .eyebrow');
+    const context = page.getByRole('navigation', { name: '現在の原稿' });
     for (const [document, chapter] of [
       [writing, '第三章'],
       [source, '第一章'],
@@ -756,7 +756,7 @@ preparedAuthorTest('same-named scenes show their chapter in the Desktop writing 
       await authorizeAuthor('desktop', page, { path: writingFixturePath('desktop', project, document) });
       await expect(editor(page)).toBeVisible();
       await expect(context).toBeVisible();
-      await expect(context).toHaveText(`${chapter} / ${project.title}`);
+      await expect(context).toContainText(`${project.title} / ${chapter}`);
     }
   }
 });

@@ -1,7 +1,7 @@
 import { style } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
 
-/** Editor header: the scene title, its eyebrow, and the save-state disclosure beside them. */
+/** Editor header: the scene title and the save-state disclosure beside them. */
 export const heading = style({
   display: 'flex',
   justifyContent: 'space-between',
@@ -20,13 +20,6 @@ export const headingTitle = style({
   font: `500 clamp(1.35rem, 2cqi, 1.65rem)/1.25 ${themeVars.manuscriptSerif}`,
   letterSpacing: '.015em',
   textWrap: 'balance',
-  overflowWrap: 'anywhere',
-});
-
-export const headingEyebrow = style({
-  margin: '0 0 2px',
-  color: themeVars.muted,
-  fontSize: '0.75rem',
   overflowWrap: 'anywhere',
 });
 

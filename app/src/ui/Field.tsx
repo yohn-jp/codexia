@@ -13,7 +13,7 @@ export function TextInput({
 }
 
 export function CheckInput({ className, ...props }: Omit<ComponentPropsWithRef<'input'>, 'type'> & { type: 'checkbox' | 'radio' }) {
-  return <input {...props} className={join(fieldStyle({ control: 'check' }), className)} />;
+  return <input {...props} className={join(fieldStyle({ control: props.type === 'radio' ? 'radio' : 'check' }), className)} />;
 }
 
 export function TextArea({ className, ...props }: ComponentPropsWithRef<'textarea'>) {

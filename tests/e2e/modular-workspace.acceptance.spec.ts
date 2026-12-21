@@ -421,7 +421,7 @@ async function openFixtureScene(
   await expect(page.getByRole('heading', { name: scene.document.title, exact: true })).toBeVisible();
   await expect(manuscriptEditor(page)).toBeVisible();
   await expect(page.getByLabel('作品', { exact: true })).toHaveValue(fixture.project.id);
-  await expect(page.locator('.pg-editor-heading .eyebrow')).toContainText(fixture.project.title);
+  await expect(page.getByRole('navigation', { name: '現在の原稿' })).toContainText(fixture.project.title);
   await expect
     .poll(async () =>
       manuscriptEditor(page)

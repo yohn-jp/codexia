@@ -4,7 +4,9 @@ import { authClient } from '../auth-client';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability } from '../oauth-login';
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
 import { OwnerIdentityPanel } from '../settings/OwnerIdentityPanel';
+import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
+import { StatusMessage } from '../ui/StatusMessage';
 import { BackupConsole } from './BackupConsole';
 import { ConsoleSetup } from './ConsoleSetup';
 import * as styles from './console.css';
@@ -157,7 +159,6 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.panel}>
-            <p className={styles.eyebrow}>404</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               {routeTitle(route)}
             </h1>
@@ -178,7 +179,6 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.panel}>
-            <p className={styles.eyebrow}>OWNER-SESSION</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               管理コンソール
             </h1>
@@ -196,7 +196,6 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.panel}>
-            <p className={styles.eyebrow}>接続を確認</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               管理コンソールを利用できません
             </h1>
@@ -219,17 +218,16 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.signIn} aria-labelledby={`${uniqueElementId}-console-title`}>
-            <p className={styles.eyebrow}>OWNER-SESSION</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               所有者としてサインイン
             </h1>
             <p className={styles.lead}>
-              管理画面へ入るには、登録済みのBetter Authセッションを確認します。作品用APIトークンは管理権限として使いません。
+              管理画面へ入るには、所有者のサインイン状態を確認します。作品用のAPIトークンは管理権限として使いません。
             </p>
             {Boolean(message) && (
-              <p className={styles.alert} role="alert">
+              <StatusMessage tone="error" frame="notice" role="alert">
                 {message}
-              </p>
+              </StatusMessage>
             )}
             {methodsFailed ? (
               <>
@@ -271,7 +269,6 @@ export function ConsoleEntry() {
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.panel}>
-            <p className={styles.eyebrow}>403 · FORBIDDEN</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               管理権限がありません
             </h1>
@@ -289,7 +286,6 @@ export function ConsoleEntry() {
         <ConsoleMasthead ownerConfirmed />
         <div className={styles.layout}>
           <aside className={styles.sidebar} aria-label="管理メニュー">
-            <p className={styles.eyebrow}>OWNER CONSOLE</p>
             <nav className={styles.sidebarNav} aria-label="管理コンソール">
               <a className={styles.sidebarLink} href={consoleHref('/console')} aria-current={route === 'home' ? 'page' : undefined}>
                 ホーム
@@ -308,14 +304,13 @@ export function ConsoleEntry() {
             <p className={styles.sidebarNote}>本人の認証と設定を行います。VMや本番環境の操作は提供しません。</p>
           </aside>
           <section className={styles.content} aria-labelledby={`${uniqueElementId}-console-title`}>
-            <p className={styles.eyebrow}>CODEXIA · OWNER-SESSION</p>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
               {routeTitle(route)}
             </h1>
             {Boolean(message) && (
-              <p className={styles.alert} role="alert">
+              <StatusMessage tone="error" frame="notice" role="alert">
                 {message}
-              </p>
+              </StatusMessage>
             )}
             {route === 'home' ? (
               <>
@@ -390,7 +385,7 @@ function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean 
             returnToAuthoring();
           }}
         >
-          <img className={styles.brandIcon} src="/favicon.svg" alt="" width="28" height="28" />
+          <BrandMark />
           <span>
             Codexia
             <span className={styles.brandMark} aria-hidden="true">
@@ -410,9 +405,9 @@ function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean 
         </div>
       </header>
       {Boolean(returnError) && (
-        <p role="alert" className={styles.alert}>
+        <StatusMessage tone="error" frame="notice" role="alert">
           執筆画面へ移動できませんでした。ブラウザーの戻る操作をお試しください。
-        </p>
+        </StatusMessage>
       )}
     </>
   );

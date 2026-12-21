@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
+import { StatusMessage } from '../ui/StatusMessage';
 import { BackupPasskeyError } from './backup-actions';
 import * as styles from './backup-console.css';
-import * as consoleStyles from './console.css';
 
 const root = '/console/backups';
 export type BackupHref = (path: string) => string;
@@ -62,8 +62,10 @@ export function BackupFeedback({ error, busy, onReauthenticate }: { error: unkno
     <>
       <div role="status">{busy ? '処理しています…' : ''}</div>
       {error ? (
-        <div className={consoleStyles.alert}>
-          <p role="alert">{backupErrorText(error)}</p>
+        <div className={styles.feedback}>
+          <StatusMessage tone="error" frame="notice" role="alert">
+            {backupErrorText(error)}
+          </StatusMessage>
           {error instanceof ApiError && (error.status === 401 || error.status === 403) && (
             <Button tone="quiet" type="button" onClick={onReauthenticate}>
               所有者セッションを再確認

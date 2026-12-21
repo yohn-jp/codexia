@@ -6,6 +6,7 @@ import { authClient } from '../auth-client';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability } from '../oauth-login';
+import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
 import {
   createWorkspaceAuthoringCoordinator,
@@ -14,7 +15,6 @@ import {
 } from './authoring-composition';
 import {
   brand,
-  brandMark,
   entry,
   login,
   loginDetail,
@@ -53,8 +53,8 @@ function describeFailure(observed: ObservedFailure | undefined, error: unknown):
     };
   if (observed === 'persistence-unavailable' || (error instanceof ApiError && error.code === 'PERSISTENCE_UNAVAILABLE'))
     return {
-      title: 'PostgreSQLへ接続できません',
-      message: 'PostgreSQL保存基盤が利用できません。接続を確認して再試行してください。',
+      title: '保存先へ接続できません',
+      message: '保存基盤が利用できません。接続を確認して再試行してください。',
       detail,
     };
   return { title: 'Codexiaサーバーへ接続できません', message: 'ネットワークまたはサーバーの状態を確認して、再試行してください。', detail };
@@ -102,7 +102,7 @@ export function PersistenceEntry() {
       const persistence: PersistenceStatus = await api.persistenceStatus();
       if (!persistence.available || persistence.provider !== 'postgres') {
         observed = 'persistence-unavailable';
-        throw new Error('PostgreSQL保存基盤が利用できません。');
+        throw new Error('保存基盤が利用できません。');
       }
       if (!session.authorScope || !session.ownerId) {
         observed = 'authority';
@@ -122,7 +122,7 @@ export function PersistenceEntry() {
       if (workspaceScopeRef.current !== null) {
         // Do not destroy the current editor or expose it to a different author.
         setSessionBlocked(true);
-        setMessage(error instanceof Error ? error.message : '認証またはPostgreSQL接続を確認できませんでした。');
+        setMessage(error instanceof Error ? error.message : '認証または保存基盤への接続を確認できませんでした。');
         return;
       }
       if (versionChecked && error instanceof ApiError && error.status === 401) {
@@ -335,7 +335,7 @@ export function PersistenceEntry() {
   if (state === 'checking')
     return (
       <main className={entry}>
-        <p role="status">PostgreSQL保存基盤を確認しています。</p>
+        <p role="status">保存基盤を確認しています。</p>
       </main>
     );
   if (state === 'failed')
@@ -442,7 +442,7 @@ function AuthoringScope({
 function EntryBrand() {
   return (
     <p className={brand}>
-      <img className={brandMark} src="/favicon.svg" alt="" width="28" height="28" />
+      <BrandMark />
       Codexia
     </p>
   );

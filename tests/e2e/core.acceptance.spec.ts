@@ -2161,7 +2161,7 @@ test('Issue 42: failed PostgreSQL availability preserves the author session and 
   await page.reload();
   const author = await authorizeAuthor('desktop', page, {
     continueCurrentPage: true,
-    expectedView: page.getByRole('heading', { name: 'PostgreSQLへ接続できません' }),
+    expectedView: page.getByRole('heading', { name: '保存先へ接続できません' }),
   });
   expect((await author.fetch('/api/session')).status()).toBe(200);
   page.on('request', request => {

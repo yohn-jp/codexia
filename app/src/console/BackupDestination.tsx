@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useState } from 'react';
 import { Button } from '../ui/Button';
-import { CheckInput } from '../ui/Field';
+import { CheckInput, Select, TextInput } from '../ui/Field';
 import {
   backupObservation,
   beginBackupAction,
@@ -170,66 +170,40 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           <legend>接続先</legend>
           <label className={styles.field}>
             S3 の種類
-            <select
-              className={consoleStyles.pageField}
+            <Select
               name="provider"
               value={provider}
               onChange={event => setProvider(event.currentTarget.value === 's3-compatible' ? 's3-compatible' : 'aws-s3')}
             >
               <option value="aws-s3">Amazon S3</option>
               <option value="s3-compatible">S3 互換サービス</option>
-            </select>
+            </Select>
           </label>
           {provider === 's3-compatible' && (
             <label className={styles.field}>
               許可された HTTPS オリジン（必須）
-              <input
-                className={consoleStyles.pageField}
-                type="url"
-                name="endpoint"
-                required
-                maxLength={300}
-                spellCheck={false}
-                autoCapitalize="none"
-              />
+              <TextInput type="url" name="endpoint" required maxLength={300} spellCheck={false} autoCapitalize="none" />
             </label>
           )}
           <p className={styles.hint}>接続方式は {provider === 'aws-s3' ? 'virtual-hosted-style' : 'path-style'} です。</p>
           <label className={styles.field}>
             リージョン（必須）
-            <input
-              className={consoleStyles.pageField}
-              name="region"
-              required
-              spellCheck={false}
-              autoCapitalize="none"
-              defaultValue={current?.region}
-              maxLength={64}
-            />
+            <TextInput name="region" required spellCheck={false} autoCapitalize="none" defaultValue={current?.region} maxLength={64} />
           </label>
           <label className={styles.field}>
             バケット（必須）
-            <input className={consoleStyles.pageField} name="bucket" required spellCheck={false} autoCapitalize="none" maxLength={63} />
+            <TextInput name="bucket" required spellCheck={false} autoCapitalize="none" maxLength={63} />
           </label>
           <label className={styles.field}>
             プレフィックス（必須）
-            <input
-              className={consoleStyles.pageField}
-              name="prefix"
-              required
-              spellCheck={false}
-              autoCapitalize="none"
-              defaultValue={current?.prefix}
-              maxLength={900}
-            />
+            <TextInput name="prefix" required spellCheck={false} autoCapitalize="none" defaultValue={current?.prefix} maxLength={900} />
           </label>
         </fieldset>
         <fieldset className={styles.fieldGroup} disabled={mutation.busy}>
           <legend>資格情報と保護方針</legend>
           <label className={styles.field}>
             認証方法
-            <select
-              className={consoleStyles.pageField}
+            <Select
               name="credentialMode"
               value={credentialMode}
               onChange={event =>
@@ -238,7 +212,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
             >
               <option value="operator-role">運用担当者が設定したロール</option>
               <option value="sealed-access-key">アクセスキー</option>
-            </select>
+            </Select>
           </label>
           {credentialMode === 'sealed-access-key' && (
             <>
@@ -250,8 +224,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               </p>
               <label className={styles.field}>
                 アクセスキー ID
-                <input
-                  className={consoleStyles.pageField}
+                <TextInput
                   name="accessKeyId"
                   type="password"
                   autoComplete="new-password"
@@ -261,8 +234,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               </label>
               <label className={styles.field}>
                 シークレットアクセスキー
-                <input
-                  className={consoleStyles.pageField}
+                <TextInput
                   name="secretAccessKey"
                   type="password"
                   autoComplete="new-password"
@@ -272,30 +244,23 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               </label>
               <label className={styles.field}>
                 セッショントークン（任意）
-                <input
-                  className={consoleStyles.pageField}
-                  name="sessionToken"
-                  type="password"
-                  autoComplete="new-password"
-                  maxLength={4096}
-                />
+                <TextInput name="sessionToken" type="password" autoComplete="new-password" maxLength={4096} />
               </label>
             </>
           )}
           <label className={styles.field}>
             遠隔保全の方針（必須）
-            <select className={consoleStyles.pageField} name="offVmPolicy" defaultValue={current?.offVmPolicy ?? ''} required>
+            <Select name="offVmPolicy" defaultValue={current?.offVmPolicy ?? ''} required>
               <option value="" disabled>
                 選択してください
               </option>
               <option value="required">必須</option>
               <option value="secondary">補助</option>
-            </select>
+            </Select>
           </label>
           <label className={styles.field}>
             保持を要求する日数（任意）
-            <input
-              className={consoleStyles.pageField}
+            <TextInput
               name="days"
               type="number"
               min={1}
@@ -305,8 +270,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           </label>
           <label className={styles.field}>
             保持を要求する世代数（任意）
-            <input
-              className={consoleStyles.pageField}
+            <TextInput
               name="generations"
               type="number"
               min={1}

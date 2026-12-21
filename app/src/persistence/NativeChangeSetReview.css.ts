@@ -180,7 +180,6 @@ export const changesetSelect = style({
   padding: '0.7rem 0.8rem',
   border: '0',
   borderBottom: `1px solid ${themeVars.folioEdge}`,
-  borderInlineStart: '2px solid transparent',
   borderRadius: '0',
   color: themeVars.ink,
   background: 'transparent',
@@ -367,8 +366,8 @@ export const diffSide = recipe({
   base: { minWidth: '0', padding: '0.65rem', borderRadius: '0', background: themeVars.surfaceSelected },
   variants: {
     side: {
-      before: { border: `1px solid ${themeVars.line}`, borderInlineStart: `2px solid ${themeVars.folioEdge}` },
-      after: { border: `1px solid ${themeVars.surfaceSelectedBorder}`, borderInlineStart: `2px solid ${themeVars.success}` },
+      before: { border: `1px solid ${themeVars.line}` },
+      after: { border: `1px solid ${themeVars.surfaceSelectedBorder}` },
     },
   },
   defaultVariants: { side: 'before' },

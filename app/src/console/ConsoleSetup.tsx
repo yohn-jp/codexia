@@ -2,6 +2,8 @@ import { passkeyClient } from '@better-auth/passkey/client';
 import { createAuthClient } from 'better-auth/react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
+import { TextInput } from '../ui/Field';
+import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './console.css';
 import {
   authorizeOwnerSetup,
@@ -240,9 +242,8 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
             <label className={styles.setupLabel} htmlFor={`${uniqueElementId}-setup-key`}>
               初期登録キー
             </label>
-            <input
+            <TextInput
               id={`${uniqueElementId}-setup-key`}
-              className={styles.pageField}
               name="setup-key"
               type="password"
               disabled={busy || !webAuthnSupported}
@@ -274,9 +275,8 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
             <label className={styles.setupLabel} htmlFor={`${uniqueElementId}-setup-name`}>
               表示名
             </label>
-            <input
+            <TextInput
               id={`${uniqueElementId}-setup-name`}
-              className={styles.pageField}
               autoComplete="name"
               required
               maxLength={120}
@@ -287,9 +287,8 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
             <label className={styles.setupLabel} htmlFor={`${uniqueElementId}-setup-email`}>
               連絡先メールアドレス
             </label>
-            <input
+            <TextInput
               id={`${uniqueElementId}-setup-email`}
-              className={styles.pageField}
               type="email"
               autoComplete="email"
               required
@@ -323,9 +322,9 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
         </>
       )}
       {Boolean(message) && (
-        <p className={styles.setupError} role="alert">
+        <StatusMessage tone="error" frame="notice" role="alert">
           {message}
-        </p>
+        </StatusMessage>
       )}
       {current !== 'setup-pending' && current !== 'checking' && (
         <div className={styles.actions}>

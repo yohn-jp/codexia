@@ -1,6 +1,7 @@
 import { style } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
 import { themeVars } from '../theme.css';
+import { selectedSurface } from '../ui/selection.css';
 
 /** Outline tree (作品の構成). The outline owns the look of its own rows, buttons and metadata. */
 
@@ -9,7 +10,7 @@ export const list = style({ display: 'grid', gap: '4px', marginBlock: '8px 16px'
 export const item = style({ minWidth: '0' });
 
 export const row = recipe({
-  base: { display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto 24px', alignItems: 'stretch', gap: '2px' },
+  base: { display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) 2.75rem 1.75rem', alignItems: 'stretch', gap: '2px' },
   variants: {
     heading: {
       true: { gridTemplateColumns: '24px minmax(0, 1fr)' },
@@ -58,20 +59,15 @@ export const documentItem = style({
   minWidth: '0',
   minHeight: '40px',
   padding: '5px 6px',
-  border: '0',
-  borderInlineStart: '2px solid transparent',
-  borderRadius: '0',
+  border: '1px solid transparent',
+  borderRadius: themeVars.radiusControl,
   color: themeVars.ink,
   background: 'transparent',
   fontSize: '13px',
   fontWeight: '500',
   selectors: {
     '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
-    '&.is-selected': {
-      borderInlineStartColor: themeVars.accentStrong,
-      background: themeVars.surfaceSelected,
-      fontWeight: '650',
-    },
+    '&.is-selected': { ...selectedSurface, fontWeight: '650' },
   },
 });
 
@@ -89,6 +85,7 @@ export const meta = recipe({
 });
 
 export const zoom = style({
+  gridColumn: '3',
   display: 'grid',
   width: '100%',
   placeItems: 'center',
@@ -97,8 +94,7 @@ export const zoom = style({
   minHeight: '40px',
   padding: '7px 5px',
   border: '0',
-  borderInlineStart: '2px solid transparent',
-  borderRadius: '0',
+  borderRadius: themeVars.radiusControl,
   background: 'transparent',
   color: themeVars.muted,
   fontSize: '12px',
@@ -106,17 +102,17 @@ export const zoom = style({
 });
 
 export const drag = style({
+  gridColumn: '4',
   display: 'grid',
   width: '100%',
   placeItems: 'center',
   gap: '0.2rem',
   textAlign: 'start',
-  minWidth: '24px',
+  minWidth: '0',
   minHeight: '40px',
   padding: '7px 4px',
   border: '0',
-  borderInlineStart: '2px solid transparent',
-  borderRadius: '0',
+  borderRadius: themeVars.radiusControl,
   color: themeVars.ink,
   background: 'transparent',
   cursor: 'grab',

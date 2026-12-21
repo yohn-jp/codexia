@@ -786,7 +786,15 @@ export interface BrowserEditorDocument {
   baseSceneRevision: string | null;
 }
 
-/** Styling hooks for module-created HTML, independent of action and HTTP contracts. */
+/**
+ * The complete set of presentation hooks a module may request for the HTML it creates.
+ * A module applies each part to the named element only; the host decides the look and may return an empty class.
+ * Layout: `stack` (form root), `section` (group; the host draws the divider between groups), `field` (label wrapping one
+ * control), `compact` (narrow wrapper of a short control), `consent` (label row of one `check` or `radio`), `actions` (button row).
+ * Text: `heading` (section heading, one level only), `help` (explanation), `endpoint` (connection target), `status` (live message),
+ * `result` (preformatted output). Controls: `text`, `select`, `check`, `radio`, `primary`, `secondary`.
+ * Presentation stays independent of action and HTTP contracts, and adding a part is a contract change.
+ */
 export type BrowserPanelFormPart =
   | 'stack'
   | 'section'
@@ -799,6 +807,7 @@ export type BrowserPanelFormPart =
   | 'text'
   | 'select'
   | 'check'
+  | 'radio'
   | 'primary'
   | 'secondary'
   | 'status'
