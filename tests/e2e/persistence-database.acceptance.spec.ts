@@ -1644,12 +1644,12 @@ async function setPersistenceDraftWritesFailing(page: Page, fail: boolean): Prom
   await page.evaluate(shouldFail => {
     const state = window as Window & { __acceptanceDraftPut?: typeof IDBObjectStore.prototype.put; __acceptanceDraftFail?: boolean };
     if (!state.__acceptanceDraftPut) {
-      state.__acceptanceDraftPut = IDBObjectStore.prototype.put;
+      const put = IDBObjectStore.prototype.put;
+      state.__acceptanceDraftPut = put;
       IDBObjectStore.prototype.put = function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
-        const current = window as Window & { __acceptanceDraftPut?: typeof IDBObjectStore.prototype.put; __acceptanceDraftFail?: boolean };
+        const current = window as Window & { __acceptanceDraftFail?: boolean };
         if (this.name === 'persistenceDrafts' && current.__acceptanceDraftFail)
           throw new DOMException('Acceptance quota failure', 'QuotaExceededError');
-        const put = present(current.__acceptanceDraftPut);
         return key === undefined ? put.call(this, value) : put.call(this, value, key);
       };
     }
