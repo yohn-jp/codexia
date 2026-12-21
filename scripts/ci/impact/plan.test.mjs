@@ -647,23 +647,15 @@ test('OAuth browser acceptance is selected in both profile browser lanes', async
   assert.ok(!selected.tasks.includes('unit-api'));
 });
 
-test('UI review screenshot upload follows selected visual tasks in the browser matrix', async () => {
+test('reference browser lanes keep their profile matrix without a screenshot upload flag', async () => {
   const { verificationPlanOutputs } = await import('./plan.mjs');
 
-  for (const [file, captureUiReview] of [
-    ['recent-activity', false],
-    ['redesign-visual', true],
-  ]) {
+  for (const file of ['recent-activity', 'redesign-visual']) {
     const selected = await plan([`tests/e2e/${file}.acceptance.spec.ts`]);
     const outputs = verificationPlanOutputs(selected);
     for (const profile of ['core', 'full']) {
-      assert.deepEqual(JSON.parse(outputs[`browser_${profile}`]), [
-        {
-          group: `${profile}-reference`,
-          profile,
-          captureUiReview,
-        },
-      ]);
+      assert.equal(selected.tasks.includes(`browser-${profile}-redesign-visual`), file === 'redesign-visual');
+      assert.deepEqual(JSON.parse(outputs[`browser_${profile}`]), [{ group: `${profile}-reference`, profile }]);
     }
   }
 });
