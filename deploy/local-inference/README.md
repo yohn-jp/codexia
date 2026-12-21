@@ -36,15 +36,19 @@ irm https://raw.githubusercontent.com/yohn-jp/codexia/main/deploy/local-inferenc
 3. `LLAMA_` で始まる環境変数と `GGML_CUDA_DISABLE_GRAPHS` を除去します。前者は引数より先に読まれて明示した引数と食い違う原因になり、後者はCUDA Graphsを無効にします。
 4. `run` の値で標準の `unsloth run` を起動します。
 
-PC固有の値は引数または環境変数で渡し、リポジトリには置きません。
+PC固有の値は引数または環境変数で渡し、リポジトリには置きません。指定が無ければ、**カレントディレクトリ配下の専用フォルダ** `.codexia-local-inference` を作業フォルダとして、モデル（`models`）、Hugging Faceのキャッシュ（`hf`、`HF_HOME` に設定）、導入したUnsloth（`unsloth`）をすべてその中へ置きます。作業フォルダのパスに空白があると導入できないため、空白を含む場合は開始前に停止します。毎回同じ場所を使うには、`-WorkDir` または `CODEXIA_WORK_DIR` で固定してください。
 
 | 引数 | 環境変数 | 既定 |
 |---|---|---|
-| `-ModelDir` | `CODEXIA_MODEL_DIR` | `%LOCALAPPDATA%\Codexia\local-inference\models` |
+| `-WorkDir` | `CODEXIA_WORK_DIR` | `<カレント>\.codexia-local-inference` |
+| `-ModelDir` | `CODEXIA_MODEL_DIR` | `<WorkDir>\models` |
+| `-Install` | `CODEXIA_INSTALL=1` | 無効（見つからなければ停止） |
 | `-Port` | `CODEXIA_PORT` | `run.port` |
-| `-UnslothPath` | `CODEXIA_UNSLOTH` | PATH上の `unsloth` |
-| `-HfPath` | `CODEXIA_HF` | PATH上の `hf` |
+| `-UnslothPath` | `CODEXIA_UNSLOTH` | 下記の探索順 |
+| `-HfPath` | `CODEXIA_HF` | 下記の探索順 |
 | `-ProfileUrl` | `CODEXIA_PROFILE_URL` | mainの `profile.json` |
+
+`unsloth` と `hf` は、明示指定、PATH、標準の場所（`UNSLOTH_STUDIO_HOME`、`UNSLOTH_HOME\studio`、`%USERPROFILE%\.unsloth\studio`。Unsloth Desktopが使う場所）、`<WorkDir>\unsloth` の順に探し、最初に見つかったものを使います。どこにも無く `-Install` を付けた場合だけ、`unsloth.installScript` のURLから `install.ps1` を取得し、SHA-256が `unsloth.installScript.sha256` と一致することを確認してから、`UNSLOTH_STUDIO_HOME=<WorkDir>\unsloth` を指定して実行します（導入後の自動起動はしません）。
 
 `iex` で実行する場合は引数を渡せないため、環境変数を使います。取得と検証だけ行うには `-FetchOnly`、`unsloth run` への追加引数は末尾にそのまま渡せます。
 
@@ -66,6 +70,6 @@ Codexia Desktopのローカル推論で、ポートに `run.port`、APIキーに
 
 Unsloth、モデル、起動値の変更は、`profile.json` を更新するPRとして行います。
 
-- **Unsloth:** 新しいReleaseの対象assetを取得し、SHA-256と署名を確認して上書きインストールします。`unsloth.release` と `unsloth.sha256` を新しい値へ更新します。
+- **Unsloth:** 新しいReleaseの対象assetを取得し、SHA-256と署名を確認して上書きインストールします。`unsloth.release` と `unsloth.sha256` に加え、新しいタグの `install.ps1` を取得して `unsloth.installScript.url` と `unsloth.installScript.sha256` も更新します。
 - **モデル:** 新しいリビジョンの2ファイルのSHA-256を確認し、`model.revision` と `model.files.*.sha256` を更新します。`unsloth run` の起動値が変わる場合は `run` も同じPRで更新します。
 - 更新後は上記の「モデルの取得と起動」を再実行し、Codexiaからの接続確認まで通します。
