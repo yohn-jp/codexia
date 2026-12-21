@@ -2,11 +2,11 @@ import { style } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
 
 /** Library aside (作品と文書). The outline panel is its only host, so these values are the combined desktop cascade. */
-export const aside = style({ minWidth: '0', display: 'grid', gap: '1rem', padding: '0 0 28px' });
+export const aside = style({ minWidth: '0', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '12px', padding: '0 0 28px' });
 
 /** Top-level sections of the aside: flat rows separated by a folio rule. */
 export const panel = style({
-  padding: '14px 0 18px',
+  padding: '0 0 12px',
   border: '0',
   borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
   borderRadius: '0',
@@ -33,7 +33,7 @@ export const continueContext = style({ display: 'grid', gap: '0.15rem' });
 export const continueMeta = style({ color: themeVars.muted, fontSize: '12px', lineHeight: '1.5' });
 export const continueActions = style({ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' });
 
-export const heading = style({ margin: '0 0 10px', font: `500 15px/1.5 ${themeVars.manuscriptSerif}` });
+export const heading = style({ margin: '0 0 4px', fontSize: '0.9375rem', fontWeight: '650' });
 
 export const form = style({ display: 'grid', gap: '0.45rem', marginBlockStart: '12px' });
 
@@ -59,7 +59,13 @@ export const breadcrumb = style({
 
 export const breadcrumbAction = style({ fontSize: '12px' });
 export const searchHint = style({ marginBlock: '8px', color: themeVars.muted, fontSize: '13px', lineHeight: '1.6' });
-export const searchLabel = style({ display: 'block', marginBlockStart: '10px', color: themeVars.muted, fontSize: '12px' });
+export const searchLabel = style({
+  display: 'block',
+  marginBlockStart: '4px',
+  color: themeVars.muted,
+  fontSize: '12px',
+  fontWeight: '600',
+});
 
 /** Outline search field: a full-width text field, taller than the other fields of the outline. */
 export const searchInput = style({
@@ -72,5 +78,6 @@ export const searchInput = style({
   borderRadius: '0.35rem',
   color: themeVars.ink,
   background: themeVars.paper,
-  font: 'inherit',
+  fontFamily: 'inherit',
+  fontSize: '0.875rem',
 });
