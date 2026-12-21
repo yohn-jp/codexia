@@ -63,6 +63,7 @@ import {
   buildStoryCooccurrence,
   collectSceneTextInputs,
   findMentions,
+  findStateEventIdentityConflict,
   getBacklinks,
   getEntityAppearances,
   getEntityStateHistory,
@@ -754,13 +755,8 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
   assertStateProposalFresh(prior, fnv1aHash(manuscript));
   validateStateEventReferences(prior.event, story.entities);
-  const eventId = prior.event.eventId;
-  if (
-    typeof eventId === 'string' &&
-    (eventId === prior.event.replacesEventId || listRuleStateEvents(story).data.some(event => event.eventId === eventId))
-  ) {
-    throw moduleActionInputError(`Conflicting state event identity: ${eventId}`);
-  }
+  const identityConflict = findStateEventIdentityConflict(story, prior.event);
+  if (identityConflict) throw moduleActionInputError(identityConflict);
   const event = { ...prior.event, source: 'manual', status: 'confirmed' };
   const rawEvents = Array.isArray(scene.raw.state_events) ? scene.raw.state_events : [];
   const now = new Date().toISOString();
@@ -785,7 +781,7 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
       { path: scene.filePath, revision: sceneFile.revision, content: serializeEntityYaml(sceneRaw) },
       { path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) },
     ],
-    ...(typeof eventId === 'string'
+    ...(typeof prior.event.eventId === 'string'
       ? { readScopes: [{ prefix: 'plot', revision: await snapshotScopeRevision(context.reader, 'plot') }] }
       : {}),
     message: `Confirm world-state event from proposal ${prior.id}`,

@@ -437,4 +437,16 @@ export function listRuleStateEvents(input: StoryGraphInput): StorySnapshotResult
   return snapshotResult(input.snapshot, extractRuleStateEventsData(input));
 }
 
+/** 状態イベント追記の同一性規則。個別承認とChangeSet適用の双方がこの判定を使う。 */
+export function findStateEventIdentityConflict(
+  input: StoryGraphInput,
+  event: { eventId?: unknown; replacesEventId?: unknown },
+): string | undefined {
+  const { eventId } = event;
+  if (typeof eventId !== 'string') return undefined;
+  if (eventId === event.replacesEventId || listRuleStateEvents(input).data.some(prior => prior.eventId === eventId))
+    return `Conflicting state event identity: ${eventId}`;
+  return undefined;
+}
+
 export type { StoryEntity };

@@ -10,7 +10,7 @@ import {
   STATE_PROPOSALS_PATH,
   sourceEntityRevision,
 } from './actions/support.js';
-import { listRuleStateEvents } from './domain/index.js';
+import { findStateEventIdentityConflict } from './domain/index.js';
 import type { StoryEntity, StoryEntityType } from './domain/types.js';
 import {
   applyEntityPatch,
@@ -883,15 +883,8 @@ export async function buildNarrativeChangeProposal(
       addEntityRead(scene);
       if (event.sceneId !== scene.id || event.eventId !== target.eventId) fail('State event target mismatch');
       const events = Array.isArray(scene.raw.state_events) ? (scene.raw.state_events as unknown[]) : [];
-      if (events.some(item => isRecord(item) && item.eventId === event.eventId))
-        fail(`State event already exists: ${String(event.eventId)}`, 'operation_precondition_conflict');
-      if (
-        listRuleStateEvents(story).data.some(
-          prior => prior.kind === event.kind && prior.subject === event.subject && prior.object !== event.object,
-        )
-      ) {
-        fail('State event conflicts with an existing rule event', 'operation_precondition_conflict');
-      }
+      const identityConflict = findStateEventIdentityConflict(story, event);
+      if (identityConflict) fail(identityConflict, 'operation_precondition_conflict');
       if (op.sourceProposal !== undefined) {
         const sourceProposal = op.sourceProposal as ObjectValue;
         const { rows: proposalRows, revision: proposalRevision } = await readStateProposals(
