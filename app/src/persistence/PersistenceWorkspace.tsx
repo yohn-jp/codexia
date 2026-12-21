@@ -1,6 +1,6 @@
 import type { BrowserEditorDocument } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
-import type { ChangeSet, DocumentRevision } from '@codexia/persistence-contracts';
+import type { ChangeSet, Document as ProjectDocument, DocumentRevision } from '@codexia/persistence-contracts';
 import { useSelector } from '@xstate/react';
 import {
   type CSSProperties,
@@ -721,7 +721,7 @@ export function PersistenceWorkspace({
 
   // Only the loaded project's documents can name or open a default snapshot reference.
   const documentsById = useMemo(
-    () => new Map(documents.filter(item => item.projectId === projectId).map(item => [item.id, item])),
+    () => new Map<string, ProjectDocument>(documents.filter(item => item.projectId === projectId).map(item => [item.id, item])),
     [documents, projectId],
   );
   const localDocumentReference = useCallback(
