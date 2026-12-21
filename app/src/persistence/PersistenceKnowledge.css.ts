@@ -7,14 +7,12 @@ export const aside = style({
   display: 'grid',
   gap: '1rem',
   padding: '0.75rem',
-  '@media': {
-    '(max-width: 1000px)': { gridColumn: '1 / -1', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
-    '(max-width: 620px)': { gridColumn: 'auto', gridTemplateColumns: '1fr' },
-  },
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))',
 });
 
 /** Top-level sections of the aside: flat rows separated by a folio rule. */
 export const panel = style({
+  minInlineSize: '0',
   padding: '12px 14px 16px',
   border: '0',
   borderTop: `1px solid ${themeVars.folioEdge}`,

@@ -70,6 +70,13 @@ function firstActivePanel(node: WorkspaceNode): string {
   return firstActivePanel(first);
 }
 
+/** Only active docked tabs and existing floating frames can receive focus without a layout change. */
+function displayedFrame(root: HTMLElement | null, id: string): HTMLElement | undefined {
+  return Array.from(root?.querySelectorAll<HTMLElement>('[data-workspace-panel], [data-floating-panel]') ?? []).find(
+    frame => (frame.dataset.workspacePanel ?? frame.dataset.floatingPanel) === id,
+  );
+}
+
 function panelIdentity(node: WorkspaceNode): string {
   return node.type === 'leaf' ? node.panelId : node.id;
 }
@@ -765,19 +772,22 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       const reveal = async (): Promise<void> => {
         while (layoutChangeRef.current) await layoutChangeRef.current.catch(() => undefined);
         if (!isCurrent()) return;
-        const floatingTarget = inPlace && floating.some(item => item.panelId === panelId);
-        const change = (current: WorkspaceLayout) =>
-          floatingTarget
-            ? current
-            : visiblePanelIds(current.root).includes(panelId)
+        const placed = inPlace ? displayedFrame(workspaceRef.current, panelId) : undefined;
+        // Focusing an already mounted surface cannot unmount the editor or write the journal.
+        // A hidden panel or an inactive tab still goes through the guarded layout transaction.
+        if (!placed) {
+          const change = (current: WorkspaceLayout) =>
+            visiblePanelIds(current.root).includes(panelId)
               ? activateWorkspacePanel(current, panelId)
               : showWorkspacePanel(current, panelId);
-        const success =
-          fromMenu && visibleIds.includes(panelId)
-            ? 'パネルを選びました。次回も使うには配置を保存してください。'
-            : 'パネルを開きました。次回も使うには配置を保存してください。';
-        const allowed = await changeLayout(change, inPlace ? '' : success, true, isCurrent);
-        if (!allowed || !isCurrent()) return;
+          const success =
+            fromMenu && visibleIds.includes(panelId)
+              ? 'パネルを選びました。次回も使うには配置を保存してください。'
+              : 'パネルを開きました。次回も使うには配置を保存してください。';
+          const allowed = await changeLayout(change, inPlace ? '' : success, true, isCurrent);
+          if (!allowed || !isCurrent()) return;
+        }
+        const floatingTarget = placed?.dataset.floatingPanel === panelId;
         setFloating(current => {
           if (!isCurrent()) return current;
           const target = current.find(item => item.panelId === panelId);
@@ -795,16 +805,21 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       };
       void reveal();
     },
-    [catalog, changeLayout, floating, mode, onActivePanelChange, scope, visibleIds],
+    [catalog, changeLayout, mode, onActivePanelChange, scope, visibleIds],
   );
-  useImperativeHandle(commands, () => ({ revealPanel }), [revealPanel]);
+  const focusDestination = useCallback(
+    (id: string) => {
+      const destination = catalog.get(id)?.destination;
+      if (destination) revealPanel({ id, getFocusTarget: destination.focusTarget }, 'destination');
+    },
+    [catalog, revealPanel],
+  );
+  useImperativeHandle(commands, () => ({ revealPanel, focusDestination }), [revealPanel, focusDestination]);
 
   useLayoutEffect(() => {
     if (!panelFocus?.isCurrent()) return;
     // The panel's DOM and any preserved content are available after React commits its layout.
-    const element = Array.from(
-      workspaceRef.current?.querySelectorAll<HTMLElement>('[data-workspace-panel], [data-floating-panel]') ?? [],
-    ).find(candidate => (candidate.dataset.workspacePanel ?? candidate.dataset.floatingPanel) === panelFocus.panelId);
+    const element = displayedFrame(workspaceRef.current, panelFocus.panelId);
     if (!element) return;
     const target = panelFocus.getFocusTarget?.(element) ?? element;
     target.focus({ preventScroll: panelFocus.preventScroll });
@@ -972,7 +987,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                   size="control"
                   className={styles.presetButton}
                   disabled={changing}
-                  onClick={() => revealPanel({ id, getFocusTarget: destination.focusTarget }, 'destination')}
+                  onClick={() => focusDestination(id)}
                 >
                   {destination.label}
                 </Button>

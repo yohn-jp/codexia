@@ -587,14 +587,19 @@ test('writing keeps the outline and editor visible while tools share the right t
     const navigation = page.getByRole('navigation', { name: '執筆の移動' });
     const manuscript = manuscriptEditor(page);
     await manuscript.press('Control+End');
-    await page.keyboard.insertText('参照前後');
+    const draft = mode === 'light' ? '春の参照' : '冬の参照';
+    await page.keyboard.insertText(`${draft}前後`);
     await manuscript.press('ArrowLeft');
     await navigation.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
-    await expect(inspector.getByRole('searchbox')).toBeFocused();
-    await navigation.getByRole('button', { name: '本文へ', exact: true }).press('Enter');
+    const search = inspector.getByRole('searchbox');
+    await expect(search).toBeFocused();
+    await search.fill('Beacon');
+    await page.keyboard.press('Shift+Tab');
+    await expect(inspector.getByRole('button', { name: '本文へ戻る', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(manuscript).toBeFocused();
     await page.keyboard.insertText('と');
-    await expect(manuscript).toContainText('参照前と後');
+    await expect(manuscript).toContainText(`${draft}前と後`);
     await expect(inspector).toBeVisible();
     await expect(outline).toBeVisible();
     await expect(editor).toBeVisible();
@@ -1171,6 +1176,11 @@ test('failed IndexedDB open blocks editing and preserves the PostgreSQL manuscri
   await expect(page.getByRole('alert')).toContainText('ブラウザーの保存領域を利用できません');
   await expect(page.locator('.pg-document-list')).toContainText('Scene One');
   await expect(page.locator('.pg-editor')).toHaveCount(0);
+  const search = page.getByRole('searchbox', { name: '構成を検索', exact: true });
+  await search.fill('該当する文書がない検索');
+  await expect(page.getByRole('treeitem', { selected: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '構成へ', exact: true }).click();
+  await expect(search).toBeFocused();
   expect((await readPersistedDocument(recoveredAuthor, fixture.project.id, fixture.scene.document.id)).markdown).toBe(INITIAL_SCENE_ONE);
   const retained = await page.evaluate(() =>
     (
@@ -1471,6 +1481,8 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await floatOutlineFromList(page);
   const floating = workspace.locator('[data-floating-panel="outline"]');
   await expect(floating).toBeVisible();
+  await workspace.getByRole('button', { name: '構成へ', exact: true }).click();
+  await expect(floating.getByRole('treeitem', { selected: true })).toBeFocused();
   await expect(workspace.locator('[data-workspace-panel="outline"]')).toHaveCount(0);
   await expect(manuscript).toHaveText(draft);
 

@@ -1015,6 +1015,13 @@ export function PersistenceWorkspace({
       )}
     </EditorColumn>
   );
+  const manuscriptDestination: WorkspacePanel['destination'] =
+    active && !loadingDocument
+      ? {
+          label: '本文へ',
+          focusTarget: panel => panel.querySelector<HTMLElement>(reading ? '.scene-reading' : '#manuscript') ?? undefined,
+        }
+      : undefined;
   const knowledgePanel = (
     <KnowledgePanel>
       <KnowledgeSection
@@ -1031,6 +1038,7 @@ export function PersistenceWorkspace({
         hasConflict={hasConflict}
         selectedEvidenceId={selectedEvidenceId}
         documentEvidence={documentEvidence}
+        onReturnToManuscript={manuscriptDestination ? () => workspaceCommands.current?.focusDestination('editor') : undefined}
         openNodeEvidence={openNodeEvidence}
       />
       <EvidenceSection
@@ -1054,6 +1062,7 @@ export function PersistenceWorkspace({
         label: '構成へ',
         focusTarget: panel =>
           panel.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ??
+          panel.querySelector<HTMLElement>('[data-ux-control="OUT-01.A"]') ??
           panel.querySelector<HTMLElement>('select, .pg-library-create > summary') ??
           undefined,
       },
@@ -1062,13 +1071,7 @@ export function PersistenceWorkspace({
     {
       id: 'editor',
       title: '原稿',
-      destination:
-        active && !loadingDocument
-          ? {
-              label: '本文へ',
-              focusTarget: panel => panel.querySelector<HTMLElement>(reading ? '.scene-reading' : '#manuscript') ?? undefined,
-            }
-          : undefined,
+      destination: manuscriptDestination,
       preserveContainer: editorPortalContainer ?? undefined,
       preserveParkingRef: editorPortalParkingRef,
       render: () => editor,

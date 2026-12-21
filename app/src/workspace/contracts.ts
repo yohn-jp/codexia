@@ -24,6 +24,8 @@ export interface WorkspacePanelRequest {
 export interface WorkspaceCommands {
   /** Reveals a panel and moves focus into it once its layout is committed. A newer request replaces an older one. */
   revealPanel(request: WorkspacePanelRequest): void;
+  /** Uses the host-declared writing destination without changing an existing floating placement. */
+  focusDestination(id: string): void;
 }
 
 /** Production Desktop UI assembled by the application controller. */
