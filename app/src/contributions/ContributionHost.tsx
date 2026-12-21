@@ -113,6 +113,7 @@ export function MountedContribution({
   onProposalStored,
   onNativeChangeSetProposed,
   readCurrentEditor,
+  readDocumentTitle,
   navigateDocument,
   keepAcrossSnapshots = false,
 }: {
@@ -126,6 +127,7 @@ export function MountedContribution({
   onProposalStored: () => void;
   onNativeChangeSetProposed: (projectId: string, changeSetId: string) => void;
   readCurrentEditor: () => BrowserEditorDocument | null;
+  readDocumentTitle?: BrowserModuleContext['readDocumentTitle'];
   navigateDocument?: (path: string) => Promise<void>;
   keepAcrossSnapshots?: boolean;
 }) {
@@ -139,10 +141,24 @@ export function MountedContribution({
   // Callback identities change with workspace render state. Refresh their values
   // without remounting a live module panel or discarding in-flight search results.
   // The module panel calls them after the effect that mounted it, so they follow the committed props, not the render.
-  const hostCallbacksRef = useRef({ readCurrentEditor, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh });
+  const hostCallbacksRef = useRef({
+    readCurrentEditor,
+    readDocumentTitle,
+    navigateDocument,
+    onProposalStored,
+    onNativeChangeSetProposed,
+    refresh,
+  });
   useLayoutEffect(() => {
-    hostCallbacksRef.current = { readCurrentEditor, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh };
-  }, [readCurrentEditor, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh]);
+    hostCallbacksRef.current = {
+      readCurrentEditor,
+      readDocumentTitle,
+      navigateDocument,
+      onProposalStored,
+      onNativeChangeSetProposed,
+      refresh,
+    };
+  }, [readCurrentEditor, readDocumentTitle, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,6 +191,7 @@ export function MountedContribution({
           signal: controller.signal,
           formClass: part => styles.browserPanelForm[part],
           readCurrentEditor: () => hostCallbacksRef.current.readCurrentEditor(),
+          readDocumentTitle: path => hostCallbacksRef.current.readDocumentTitle?.(path),
           navigateDocument: navigateDocument
             ? async path => {
                 if (controller.signal.aborted) throw new DOMException('Panel closed', 'AbortError');

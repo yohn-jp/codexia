@@ -719,14 +719,27 @@ export function PersistenceWorkspace({
     setNotice('最新Revisionを基準に下書きを保護します。作品へ反映するには「今すぐ保存」を選んでください。');
   }
 
+  // Only the loaded project's documents can name or open a default snapshot reference.
+  const documentsById = useMemo(
+    () => new Map(documents.filter(item => item.projectId === projectId).map(item => [item.id, item])),
+    [documents, projectId],
+  );
+  const localDocumentReference = useCallback(
+    (path: string) => {
+      const id = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u.exec(path)?.[1];
+      return id ? (documentsById.get(id) ?? null) : undefined;
+    },
+    [documentsById],
+  );
   const navigateReference = useCallback(
     async (path: string): Promise<void> => {
       // Snapshot file revisions are content hashes; PostgreSQL headRevisionId is a
       // revision UUID. Never equate them when resolving a module's document link.
-      const canonicalPath = /^documents\/([^/]+)\.md$/u.exec(path);
-      const findDocument = (id: string | null | undefined) => documents.find(item => item.projectId === projectId && item.id === id);
-      let target = findDocument(canonicalPath?.[1]);
-      if (!target) target = findDocument(await api.resolveDocumentReference(projectId, path, moduleSnapshot ?? undefined));
+      let target = localDocumentReference(path);
+      if (!target) {
+        const id = await api.resolveDocumentReference(projectId, path, moduleSnapshot ?? undefined);
+        target = id ? documentsById.get(id) : undefined;
+      }
       if (projectIdRef.current !== projectId || coordinator.isSessionBlocked()) return;
       if (!target) throw new Error('この作品の文書が見つかりません。');
       if (!(await selectDocument(target.id))) throw new Error('回復JournalまたはIMEを確認できないため、参照先を開けませんでした。');
@@ -734,7 +747,7 @@ export function PersistenceWorkspace({
       // selected manuscript through the existing guarded panel request path.
       requestPanel({ id: 'editor' });
     },
-    [coordinator, documents, moduleSnapshot, projectId, requestPanel, selectDocument],
+    [coordinator, documentsById, localDocumentReference, moduleSnapshot, projectId, requestPanel, selectDocument],
   );
   const handleEvidenceRangeResult = useCallback((request: EvidenceRangeRequest, revealed: boolean) => {
     setEvidenceJump(current => (current === request ? undefined : current));
@@ -1128,6 +1141,10 @@ export function PersistenceWorkspace({
       if (projectIdRef.current === proposedProjectId && !coordinator.isSessionBlocked()) {
         setNativeReviewRequest({ projectId: proposedProjectId, changeSetId });
       }
+    },
+    readDocumentTitle: path => {
+      const target = localDocumentReference(path);
+      return target ? target.title : target;
     },
     navigateDocument: navigateReference,
   });

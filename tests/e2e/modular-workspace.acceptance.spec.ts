@@ -1471,9 +1471,10 @@ test('full profile exposes optional lexical search and terminology without chang
   const query = searchPanel.getByLabel('検索語');
   await query.fill('submerged brass archive');
   await query.press('Enter');
-  await expect(searchPanel.getByRole('list')).toContainText('Scene Two');
-  const sceneTwoPath = `documents/${fixture.scenes[1].document.id}.md`;
-  await searchPanel.getByRole('button', { name: `この文書を開く: ${sceneTwoPath}`, exact: true }).click();
+  const hit = searchPanel.getByRole('listitem').filter({ hasText: 'submerged brass archive' });
+  await expect(hit.locator('strong')).toHaveText('Scene Two');
+  await expect(hit).not.toContainText(fixture.scenes[1].document.id);
+  await hit.getByRole('button', { name: 'この文書を開く: Scene Two', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
 
   await openPanelMenu(page);
