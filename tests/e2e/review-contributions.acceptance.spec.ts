@@ -237,7 +237,7 @@ test('Core presents native Knowledge review without Story or Speaker contributio
   const workspace = page.getByRole('toolbar', { name: 'ワークスペース配置' });
   const panelMenu = workspace.locator('.st-workspace-panel-menu');
   await panelMenu.locator('summary').click();
-  await expect(panelMenu.getByRole('button', { name: 'Zukan suggestionsを表示' })).toHaveCount(0);
+  await expect(panelMenu.getByRole('button', { name: '図鑑の提案を表示' })).toHaveCount(0);
   await expect(panelMenu.getByRole('button', { name: '話者確認キューを表示' })).toHaveCount(0);
   await panelMenu.locator('summary').click();
   await openWorkspaceReviewPanel(page);
@@ -268,7 +268,7 @@ test('full profile renders Story and Speaker review queues and turns both author
 
   const [zukanResponse, zukanPanel] = await Promise.all([
     page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.list')),
-    openWorkspaceContributionPanel(page, 'story.zukan-review', 'Zukan suggestions'),
+    openWorkspaceContributionPanel(page, 'story.zukan-review', '図鑑の提案'),
   ]);
   expect(zukanResponse.ok()).toBe(true);
   const zukanResult = (await zukanResponse.json()) as {
@@ -279,23 +279,21 @@ test('full profile renders Story and Speaker review queues and turns both author
   expect(zukanResult.data?.pendingCount).toBe(1);
   expect(zukanResult.data?.suggestions?.some(item => item.id === 'zukan-review-queue-item' && item.status === 'pending')).toBe(true);
   await expect(zukanPanel.locator('[data-contribution="story.zukan-review"]')).toBeVisible();
-  await expect(
-    zukanPanel.locator('[data-contribution="story.zukan-review"]').getByRole('heading', { name: 'Zukan suggestions' }),
-  ).toBeVisible();
-  await expect(zukanPanel.getByText('1 pending suggestion(s)')).toBeVisible();
+  await expect(zukanPanel.getByText('確認待ちの提案 1件')).toBeVisible();
   await expect(zukanPanel.getByText('Akari collects old maps.')).toBeVisible();
 
   const [zukanAction] = await Promise.all([
     page.waitForResponse(response => actionResponse(response, 'story.zukan-suggestions.reject')),
-    zukanPanel.getByRole('button', { name: 'Propose rejection' }).click(),
+    zukanPanel.getByRole('button', { name: '却下を提案' }).click(),
   ]);
   expect(zukanAction.ok()).toBe(true);
   const zukanProposalResult = (await zukanAction.json()) as ProposalActionResult;
   expect(zukanProposalResult.ok).toBe(true);
   expect(zukanProposalResult.data?.suggestion).toMatchObject({ id: 'zukan-review-queue-item', status: 'rejected' });
   const zukanProposalId = zukanProposalResult.proposals?.[0]?.id;
+  if (!zukanProposalId) throw new Error('The zukan proposal was not created');
   expect(zukanProposalId).toBeTruthy();
-  const zukanStatus = await readProposalStatus(author, project.id, zukanProposalId!);
+  const zukanStatus = await readProposalStatus(author, project.id, zukanProposalId);
   expect(zukanStatus.state).toBe('proposed');
   expect(zukanStatus.approvedOperationIds).toEqual([]);
   expect(zukanStatus.applications).toEqual([]);
@@ -303,7 +301,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   expect(zukanStatus.proposal.operations[0]?.writes.map(write => write.path)).toContain(zukanPath);
   // A profile refresh may remount the module and clear its transient notice.
   // The proposal must still leave the canonical suggestion pending until approval.
-  await expect(zukanPanel.getByText('1 pending suggestion(s)')).toBeVisible();
+  await expect(zukanPanel.getByText('確認待ちの提案 1件')).toBeVisible();
   await expect(zukanPanel.getByText('Akari collects old maps.')).toBeVisible();
 
   const [speakerResponse, speakerPanel] = await Promise.all([
@@ -336,8 +334,9 @@ test('full profile renders Story and Speaker review queues and turns both author
   const speakerProposalResult = (await speakerAction.json()) as ProposalActionResult;
   expect(speakerProposalResult.ok).toBe(true);
   const speakerProposalId = speakerProposalResult.proposals?.[0]?.id;
+  if (!speakerProposalId) throw new Error('The speaker proposal was not created');
   expect(speakerProposalId).toBeTruthy();
-  const speakerStatus = await readProposalStatus(author, project.id, speakerProposalId!);
+  const speakerStatus = await readProposalStatus(author, project.id, speakerProposalId);
   expect(speakerStatus.state).toBe('proposed');
   expect(speakerStatus.approvedOperationIds).toEqual([]);
   expect(speakerStatus.applications).toEqual([]);
@@ -351,7 +350,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   await expect(speakerPanel.getByText('『この古地図を探している。』')).toBeVisible();
 
   const proposedFiles = await readReviewFiles(project.id, [zukanPath, scenePath, correctionsPath]);
-  expect(JSON.parse(proposedFiles.get(zukanPath)!.trim()).status).toBe('pending');
+  expect(JSON.parse((proposedFiles.get(zukanPath) ?? '').trim()).status).toBe('pending');
   expect(proposedFiles.get(scenePath)).not.toMatch(/^speakerOverrides:/mu);
   expect(proposedFiles.has(correctionsPath)).toBe(false);
 
@@ -369,13 +368,13 @@ test('full profile renders Story and Speaker review queues and turns both author
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openWorkspaceReviewPanel(page);
-  const zukanCard = page.locator('.module-proposal-card').filter({ hasText: zukanProposalId! });
-  const speakerCard = page.locator('.module-proposal-card').filter({ hasText: speakerProposalId! });
+  const zukanCard = page.locator('.module-proposal-card').filter({ hasText: zukanProposalId });
+  const speakerCard = page.locator('.module-proposal-card').filter({ hasText: speakerProposalId });
   await expect(zukanCard).toContainText('承認待ち');
   await expect(speakerCard).toContainText('承認待ち');
   await zukanCard.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
   await expect(zukanCard).toContainText('PostgreSQL 保存済み');
-  const approvedZukanStatus = await readProposalStatus(author, project.id, zukanProposalId!);
+  const approvedZukanStatus = await readProposalStatus(author, project.id, zukanProposalId);
   const zukanOperationIds = zukanProposalResult.proposals?.[0]?.operations.map(operation => operation.id) ?? [];
   expect(approvedZukanStatus.approvedOperationIds).toEqual(zukanOperationIds);
   expect(approvedZukanStatus.appliedOperationIds).toEqual(zukanOperationIds);
@@ -388,7 +387,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   await expect(zukanCard).toContainText('PostgreSQL 保存済み');
   await expect(speakerCard).toContainText('承認待ち');
   const finalFiles = await readReviewFiles(project.id, [zukanPath, scenePath, correctionsPath]);
-  expect(JSON.parse(finalFiles.get(zukanPath)!.trim()).status).toBe('rejected');
+  expect(JSON.parse((finalFiles.get(zukanPath) ?? '').trim()).status).toBe('rejected');
   expect(finalFiles.get(scenePath)).not.toMatch(/^speakerOverrides:/mu);
   expect(finalFiles.has(correctionsPath)).toBe(false);
 });

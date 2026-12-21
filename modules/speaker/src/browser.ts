@@ -1,4 +1,4 @@
-import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type BrowserModuleContext, type BrowserModuleDefinition, type PanelForm, panelForm } from '@codexia/contracts';
 
 type Data = Record<string, unknown>;
 type Attribution = {
@@ -10,54 +10,18 @@ type Attribution = {
   confidence: 'high' | 'low' | 'none';
 };
 type ReviewContext = { speakerName?: string | null; otherResolvableCount?: number };
-type SceneChoice = { id: string; name: string };
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(label: string): HTMLButtonElement {
-  const node = el('button', label);
-  node.type = 'button';
-  return node;
-}
-
-function field(labelText: string, control: HTMLElement): HTMLLabelElement {
-  const label = el('label');
-  label.append(el('span', labelText), control);
-  label.style.display = 'grid';
-  label.style.gap = '0.35rem';
-  return label;
-}
-
-function statusNode(): HTMLOutputElement {
-  const status = el('output');
-  status.setAttribute('aria-live', 'polite');
-  status.style.display = 'block';
-  status.style.marginBlock = '0.5rem';
-  return status;
-}
-
-function section(title: string): HTMLElement {
-  const node = el('section');
-  node.style.display = 'grid';
-  node.style.gap = '0.5rem';
-  node.style.marginBlock = '0.75rem';
-  node.append(el('h4', title));
-  return node;
-}
+type Choice = { id: string; name: string };
+type Cleanups = Array<() => void>;
 
 function ensureData(value: unknown): Data {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Speaker module returned an invalid result');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('話者機能から不正な結果が返されました。');
   return value as Data;
 }
 
 async function invoke<T = Data>(context: BrowserModuleContext, actionId: string, input: unknown): Promise<T> {
   const result = await context.invoke(actionId, input);
   if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
-  if (!result.data || typeof result.data !== 'object') throw new Error('Speaker module returned an invalid result');
+  if (!result.data || typeof result.data !== 'object') throw new Error('話者機能から不正な結果が返されました。');
   return result.data as T;
 }
 
@@ -65,19 +29,10 @@ function appendWarning(status: HTMLOutputElement, error: unknown): void {
   status.textContent = error instanceof Error ? error.message : String(error);
 }
 
-function scenePicker(scenes: SceneChoice[]): HTMLSelectElement {
-  const select = el('select');
-  select.setAttribute('aria-label', 'シーン');
-  select.append(new Option('シーンを選択', ''));
-  for (const scene of scenes) select.append(new Option(scene.name, scene.id));
-  return select;
-}
-
-function speakerPicker(candidates: Array<{ id: string; name: string }>): HTMLSelectElement {
-  const select = el('select');
-  select.append(new Option('不明 / モブ', ''));
-  for (const candidate of candidates) select.append(new Option(candidate.name, candidate.id));
-  return select;
+function select(form: PanelForm, ...options: Array<[string, string]>): HTMLSelectElement {
+  const node = form.el('select');
+  for (const [label, value] of options) node.append(new Option(label, value));
+  return node;
 }
 
 function reasonLabel(reason: string): string {
@@ -98,67 +53,53 @@ function reasonLabel(reason: string): string {
   return labels[reason] ?? reason;
 }
 
-function confidenceLabel(confidence: Attribution['confidence']): string {
+function confidenceLabel(confidence: unknown): string {
   return confidence === 'high' ? '高' : confidence === 'low' ? '低' : '未確定';
 }
 
-async function loadScenes(context: BrowserModuleContext): Promise<SceneChoice[]> {
+function toChoices(rows: unknown[]): Choice[] {
+  return rows.map(row => {
+    const item = ensureData(row);
+    return { id: String(item.id), name: String(item.name ?? '名前未設定') };
+  });
+}
+
+async function loadScenes(context: BrowserModuleContext): Promise<Choice[]> {
   const data = await invoke(context, 'speaker.scenes.list', {});
-  if (!Array.isArray(data.scenes)) throw new Error('シーン一覧が不正です');
-  return data.scenes.map(row => {
-    const item = ensureData(row);
-    return { id: String(item.id), name: String(item.name ?? item.id) };
-  });
+  if (!Array.isArray(data.scenes)) throw new Error('シーン一覧を読み込めませんでした。');
+  return toChoices(data.scenes);
 }
 
-async function loadCharacters(context: BrowserModuleContext): Promise<SceneChoice[]> {
+async function loadCharacters(context: BrowserModuleContext): Promise<Choice[]> {
   const data = await invoke<unknown>(context, 'story.entities.list', { type: 'character' });
-  if (!Array.isArray(data)) throw new Error('キャラクター一覧が不正です');
-  return data.map(row => {
-    const item = ensureData(row);
-    return { id: String(item.id), name: String(item.name ?? item.id) };
-  });
-}
-
-function characterPicker(): HTMLSelectElement {
-  const select = el('select');
-  select.setAttribute('aria-label', 'キャラクター');
-  select.append(new Option('キャラクターを選択', ''));
-  return select;
+  if (!Array.isArray(data)) throw new Error('キャラクター一覧を読み込めませんでした。');
+  return toChoices(data);
 }
 
 function attributionRow(
+  form: PanelForm,
   attribution: Attribution,
-  candidates: Array<{ id: string; name: string }>,
+  candidates: Choice[],
   sceneId: string,
   context: BrowserModuleContext,
   status: HTMLOutputElement,
   review: ReviewContext = {},
 ): HTMLElement {
-  const row = el('article');
-  row.style.borderBottom = '1px solid currentColor';
-  row.style.paddingBlock = '0.45rem';
-  row.style.display = 'grid';
-  row.style.gap = '0.35rem';
+  const row = form.el('article', undefined, 'item');
   const speakerName =
     review.speakerName ??
     (attribution.speakerEntityId
-      ? (candidates.find(candidate => candidate.id === attribution.speakerEntityId)?.name ?? attribution.speakerEntityId)
+      ? (candidates.find(candidate => candidate.id === attribution.speakerEntityId)?.name ?? '名前未設定のキャラクター')
       : attribution.speakerGroupId
         ? '未解決クラスタ'
         : '不明');
-  const line = el(
+  const line = form.el(
     'div',
-    `${speakerName} · 文 ${attribution.sentenceIndex} · ${confidenceLabel(attribution.confidence)} · ${reasonLabel(attribution.reason)} · ${attribution.text}`,
+    `${speakerName} · ${attribution.sentenceIndex}文目 · 信頼度 ${confidenceLabel(attribution.confidence)} · ${reasonLabel(attribution.reason)} · ${attribution.text}`,
   );
-  line.style.overflowWrap = 'anywhere';
-  const groupSummary =
-    review.otherResolvableCount !== undefined
-      ? el('small', review.otherResolvableCount > 0 ? `この確定で他 ${review.otherResolvableCount} 行が解決` : '単独行（クラスタ波及なし）')
-      : null;
-  const select = speakerPicker(candidates);
-  if (attribution.speakerEntityId) select.value = attribution.speakerEntityId;
-  const confirm = button('この話者をレビュー案として確定');
+  const picker = select(form, ['不明 / モブ', ''], ...candidates.map((candidate): [string, string] => [candidate.name, candidate.id]));
+  if (attribution.speakerEntityId) picker.value = attribution.speakerEntityId;
+  const confirm = form.button('この話者をレビュー案として確定', 'primary');
   const onConfirm = async () => {
     confirm.disabled = true;
     try {
@@ -166,7 +107,7 @@ function attributionRow(
         sceneId,
         sentenceIndex: attribution.sentenceIndex,
         dialogueText: attribution.text,
-        speakerEntityId: select.value || null,
+        speakerEntityId: picker.value || null,
       });
       status.textContent = result.proposal
         ? '確定案をレビューキューに作成しました。承認後に正本へ反映されます。'
@@ -178,60 +119,61 @@ function attributionRow(
     }
   };
   confirm.addEventListener('click', onConfirm);
-  row.append(line, ...(groupSummary ? [groupSummary] : []), field('話者', select), confirm);
+  row.append(line);
+  if (review.otherResolvableCount !== undefined)
+    row.append(
+      form.help(review.otherResolvableCount > 0 ? `この確定で他 ${review.otherResolvableCount} 行が解決` : '単独行（クラスタ波及なし）'),
+    );
+  row.append(form.field('話者', picker), form.actions(confirm));
   (row as HTMLElement & { dispose?: () => void }).dispose = () => confirm.removeEventListener('click', onConfirm);
   return row;
 }
 
-function mountAttribution(root: HTMLElement, context: BrowserModuleContext, cleanups: Array<() => void>): void {
-  const status = statusNode();
-  const results = section('帰属結果');
-  const scenes = scenePicker([]);
-  const run = button('話者を推定');
-  const voice = button('口調・文体を診断');
-  const count = el('input');
+function collectDisposers(rows: HTMLElement[], cleanups: Cleanups): void {
+  cleanups.push(() => {
+    for (const row of rows) (row as HTMLElement & { dispose?: () => void }).dispose?.();
+  });
+}
+
+function mountAttribution(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanups: Cleanups): void {
+  const status = form.status();
+  const results = form.section(null);
+  const scenes = select(form, ['シーンを選択', '']);
+  const run = form.button('話者を推定', 'primary');
+  const voice = form.button('口調・文体を診断');
+  const count = form.el('input');
   count.type = 'number';
   count.min = '1';
   count.max = '1000';
-  const updateCount = button('話者数のレビュー案を作成');
+  const updateCount = form.button('話者数のレビュー案を作成');
+  const needScene = () => {
+    if (scenes.value) return false;
+    status.textContent = '先にシーンを選択してください。';
+    return true;
+  };
   const onRun = async () => {
-    if (!scenes.value) {
-      status.textContent = '先にシーンを選択してください。';
-      return;
-    }
+    if (needScene()) return;
     run.disabled = true;
-    status.textContent = '共有日本語 tokenizer で話者帰属を計算しています…';
-    results.replaceChildren(el('h4', '帰属結果'));
+    status.textContent = '話者を推定しています…';
+    results.replaceChildren();
     try {
       const data = await invoke(context, 'speaker.attribute', { sceneId: scenes.value });
       const attrs = Array.isArray(data.attributions) ? (data.attributions as Attribution[]) : [];
-      const candidates = Array.isArray(data.candidates)
-        ? data.candidates.map(value => {
-            const row = ensureData(value);
-            return { id: String(row.id), name: String(row.name ?? row.id) };
-          })
-        : [];
-      const summary = el(
-        'p',
-        `${attrs.filter(row => row.speakerGroupId !== null).length}/${attrs.length} 件をクラスタ化 · 推定話者数 ${String(data.estimatedN)}${data.fromManual ? '（手動指定あり）' : ''}`,
+      const candidates = Array.isArray(data.candidates) ? toChoices(data.candidates) : [];
+      const list = form.el('div', undefined, 'list');
+      const rows = attrs.map(attribution => attributionRow(form, attribution, candidates, scenes.value, context, status));
+      list.append(...rows);
+      collectDisposers(rows, cleanups);
+      results.append(
+        form.el('h4', '話者の推定結果', 'heading'),
+        form.help(
+          `${attrs.filter(row => row.speakerGroupId !== null).length}/${attrs.length} 件を話者ごとにまとめました。推定した話者数は ${String(data.estimatedN)} 人${data.fromManual ? '（手動指定あり）' : ''}です。`,
+        ),
+        attrs.length === 0 ? form.help('このシーンには台詞がありません。') : list,
       );
-      const list = el('div');
-      const rowCleanups: Array<() => void> = [];
-      for (const attribution of attrs) {
-        const row = attributionRow(attribution, candidates, scenes.value, context, status);
-        const dispose = (row as HTMLElement & { dispose?: () => void }).dispose;
-        if (dispose) rowCleanups.push(dispose);
-        list.append(row);
-      }
-      cleanups.push(() => {
-        rowCleanups.forEach(dispose => {
-          dispose();
-        });
-      });
-      results.append(summary, list);
       const estimated = Number(data.estimatedN);
       if (Number.isSafeInteger(estimated) && estimated > 0) count.value = String(estimated);
-      status.textContent = `話者モデル ${String(data.model)}@${String(data.modelVersion)} · 共有 tokenizer ${String(data.tokenizerModel)}@${String(data.tokenizerModelVersion)} · ${attrs.length} 件の台詞`;
+      status.textContent = `${attrs.length} 件の台詞を推定しました。`;
     } catch (error) {
       appendWarning(status, error);
     } finally {
@@ -239,24 +181,22 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, clea
     }
   };
   const onVoice = async () => {
-    if (!scenes.value) {
-      status.textContent = '先にシーンを選択してください。';
-      return;
-    }
+    if (needScene()) return;
     voice.disabled = true;
-    status.textContent = '全作品の高信頼発話から文体プロファイルを計算しています…';
+    status.textContent = '作品全体の高信頼な台詞から文体を調べています…';
     try {
       const data = await invoke(context, 'speaker.voice.check', { sceneId: scenes.value });
       const issues = Array.isArray(data.issues) ? data.issues.map(ensureData) : [];
-      const list = el('ol');
-      for (const issue of issues)
-        list.append(
-          el(
-            'li',
-            `文 ${String(issue.sentenceIndex)} · ${String(issue.issueLabel)} · ${String(issue.source)} · ${String(issue.text)}${typeof issue.found === 'string' && issue.found ? `（検出: ${issue.found}）` : ''}`,
-          ),
-        );
-      results.append(el('h4', '登録口調・学習指紋・統計逸脱'), list);
+      const list = form.el('ol', undefined, 'list');
+      for (const issue of issues) {
+        const item = form.el('li', undefined, 'item');
+        item.textContent = `${String(issue.sentenceIndex)}文目 · ${String(issue.issueLabel)} · ${String(issue.source)} · ${String(issue.text)}${typeof issue.found === 'string' && issue.found ? `（検出: ${issue.found}）` : ''}`;
+        list.append(item);
+      }
+      results.append(
+        form.el('h4', '口調・文体の警告', 'heading'),
+        issues.length === 0 ? form.help('口調・文体の警告はありません。') : list,
+      );
       status.textContent = `${issues.length} 件の口調・文体警告`;
     } catch (error) {
       appendWarning(status, error);
@@ -265,10 +205,7 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, clea
     }
   };
   const onCount = async () => {
-    if (!scenes.value) {
-      status.textContent = '先にシーンを選択してください。';
-      return;
-    }
+    if (needScene()) return;
     const value = Number(count.value);
     if (!Number.isSafeInteger(value) || value < 1) {
       status.textContent = '正の整数を入力してください。';
@@ -284,15 +221,22 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, clea
       updateCount.disabled = false;
     }
   };
-  run.addEventListener('click', onRun);
-  voice.addEventListener('click', onVoice);
-  updateCount.addEventListener('click', onCount);
-  cleanups.push(
-    () => run.removeEventListener('click', onRun),
-    () => voice.removeEventListener('click', onVoice),
-    () => updateCount.removeEventListener('click', onCount),
+  for (const [node, handler] of [
+    [run, onRun],
+    [voice, onVoice],
+    [updateCount, onCount],
+  ] as const) {
+    node.addEventListener('click', handler);
+    cleanups.push(() => node.removeEventListener('click', handler));
+  }
+  root.append(
+    form.stack(
+      form.section(null, form.field('シーン', scenes), form.actions(run, voice)),
+      form.section(null, form.field('話者数', count), form.actions(updateCount)),
+      status,
+      results,
+    ),
   );
-  root.append(field('シーン', scenes), run, voice, field('話者数', count), updateCount, status, results);
   void loadScenes(context)
     .then(items => {
       for (const scene of items) scenes.append(new Option(scene.name, scene.id));
@@ -300,74 +244,74 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, clea
     .catch(error => appendWarning(status, error));
 }
 
-function mountReviewQueue(root: HTMLElement, context: BrowserModuleContext, cleanups: Array<() => void>): void {
-  const status = statusNode();
-  const results = section('未確定・低信頼の話者帰属');
-  const reload = button('確認キューを更新');
+function mountReviewQueue(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanups: Cleanups): void {
+  const status = form.status();
+  const results = form.section('未確定・低信頼の話者帰属');
+  const reload = form.button('確認キューを更新');
+  let disposers: HTMLElement[] = [];
   const onReload = async () => {
     reload.disabled = true;
     status.textContent = '全シーンを走査しています…';
-    results.replaceChildren(el('h4', '未確定・低信頼の話者帰属'));
+    results.replaceChildren(form.el('h4', '未確定・低信頼の話者帰属', 'heading'));
     try {
       const data = await invoke(context, 'speaker.review.queue', {});
       const rows = Array.isArray(data.rows) ? data.rows.map(ensureData) : [];
-      const list = el('div');
-      const rowCleanups: Array<() => void> = [];
+      const list = form.el('div', undefined, 'list');
+      disposers = [];
       for (const row of rows) {
-        const item = ensureData(row.attribution);
-        const candidates = Array.isArray(row.candidates)
-          ? row.candidates.map(value => {
-              const candidate = ensureData(value);
-              return { id: String(candidate.id), name: String(candidate.name ?? candidate.id) };
-            })
-          : [];
-        const rendered = attributionRow(item as unknown as Attribution, candidates, String(row.sceneId), context, status, {
-          speakerName: typeof row.speakerName === 'string' ? row.speakerName : null,
-          otherResolvableCount: Number(row.otherResolvableCount ?? 0),
-        });
-        rendered.prepend(el('strong', String(row.sceneName)));
-        const dispose = (rendered as HTMLElement & { dispose?: () => void }).dispose;
-        if (dispose) rowCleanups.push(dispose);
+        const candidates = Array.isArray(row.candidates) ? toChoices(row.candidates) : [];
+        const rendered = attributionRow(
+          form,
+          ensureData(row.attribution) as unknown as Attribution,
+          candidates,
+          String(row.sceneId),
+          context,
+          status,
+          {
+            speakerName: typeof row.speakerName === 'string' ? row.speakerName : null,
+            otherResolvableCount: Number(row.otherResolvableCount ?? 0),
+          },
+        );
+        rendered.prepend(form.el('strong', String(row.sceneName)));
+        disposers.push(rendered);
         list.append(rendered);
       }
-      cleanups.push(() => {
-        rowCleanups.forEach(dispose => {
-          dispose();
-        });
-      });
-      results.append(list);
-      status.textContent = `${rows.length} 件。未確定を優先し、続いて低信頼を表示しています。確認は Core のレビュー提案として作成されます。`;
+      results.append(rows.length === 0 ? form.help('確認が必要な話者帰属はありません。') : list);
+      status.textContent =
+        rows.length === 0
+          ? '未確定・低信頼の話者帰属はありません。'
+          : `${rows.length} 件。未確定を優先し、続いて低信頼を表示しています。確認はレビュー提案として作成されます。`;
     } catch (error) {
       appendWarning(status, error);
+      results.append(form.help('確認キューを読み込めませんでした。「確認キューを更新」で再試行できます。'));
     } finally {
       reload.disabled = false;
     }
   };
   reload.addEventListener('click', onReload);
   cleanups.push(() => reload.removeEventListener('click', onReload));
-  root.append(reload, status, results);
+  cleanups.push(() => {
+    for (const row of disposers) (row as HTMLElement & { dispose?: () => void }).dispose?.();
+  });
+  root.append(form.stack(form.actions(reload), status, results));
   void onReload();
 }
 
-function mountCharacterDialogue(root: HTMLElement, context: BrowserModuleContext, cleanups: Array<() => void>): void {
-  const status = statusNode();
-  const character = characterPicker();
-  const scene = scenePicker([]);
-  const allScenes = scene.options[0];
-  if (allScenes) allScenes.textContent = 'すべてのシーン';
-  const confidence = el('select');
-  confidence.setAttribute('aria-label', '最低信頼度');
-  confidence.append(new Option('高・低信頼', 'low'), new Option('高信頼のみ', 'high'));
-  const reload = button('再読込');
-  const results = section('セリフ一覧');
+function mountCharacterDialogue(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanups: Cleanups): void {
+  const status = form.status();
+  const character = select(form, ['キャラクターを選択', '']);
+  const scene = select(form, ['すべてのシーン', '']);
+  const confidence = select(form, ['高・低信頼', 'low'], ['高信頼のみ', 'high']);
+  const reload = form.button('再読込');
+  const results = form.section('セリフ一覧');
   const onReload = async () => {
     if (!character.value) {
       status.textContent = '先にキャラクターを選択してください。';
       return;
     }
     reload.disabled = true;
-    status.textContent = 'キャラクターの帰属セリフを走査しています…';
-    results.replaceChildren(el('h4', 'セリフ一覧'));
+    status.textContent = 'キャラクターのセリフを走査しています…';
+    results.replaceChildren(form.el('h4', 'セリフ一覧', 'heading'));
     try {
       const data = await invoke(context, 'speaker.dialogue.list', {
         characterId: character.value,
@@ -378,23 +322,26 @@ function mountCharacterDialogue(root: HTMLElement, context: BrowserModuleContext
       const lines = Array.isArray(data.lines) ? data.lines.map(ensureData) : [];
       const byScene = new Map<string, { name: string; lines: Data[] }>();
       for (const line of lines) {
-        const sceneId = String(line.sceneId ?? '(unknown)');
-        const group = byScene.get(sceneId) ?? { name: String(line.sceneName ?? sceneId), lines: [] };
+        const sceneId = String(line.sceneId ?? '');
+        const group = byScene.get(sceneId) ?? { name: String(line.sceneName ?? 'シーン名なし'), lines: [] };
         group.lines.push(line);
         byScene.set(sceneId, group);
       }
-      if (lines.length === 0) results.append(el('p', '帰属セリフはまだありません。'));
-      for (const [sceneId, group] of byScene) {
-        const groupSection = section(group.name || sceneId);
+      if (lines.length === 0) results.append(form.help('このキャラクターに帰属したセリフはまだありません。'));
+      for (const group of byScene.values()) {
+        const groupSection = form.section(group.name);
+        const list = form.el('ul', undefined, 'list');
         for (const line of group.lines) {
-          groupSection.append(el('p', String(line.text ?? '—')));
-          groupSection.append(
-            el(
-              'small',
-              `文 ${String(line.sentenceIndex)} · ${confidenceLabel(line.confidence as Attribution['confidence'])} · ${reasonLabel(String(line.reason ?? 'none'))}`,
+          const item = form.el('li', undefined, 'item');
+          item.append(
+            form.el('span', String(line.text ?? '—')),
+            form.help(
+              `${String(line.sentenceIndex)}文目 · 信頼度 ${confidenceLabel(line.confidence)} · ${reasonLabel(String(line.reason ?? 'none'))}`,
             ),
           );
+          list.append(item);
         }
+        groupSection.append(list);
         results.append(groupSection);
       }
       status.textContent = `${String(data.count ?? lines.length)} 件のセリフ · ${confidence.value === 'high' ? '高信頼のみ' : '高・低信頼'} · 直近最大 80 件`;
@@ -408,173 +355,27 @@ function mountCharacterDialogue(root: HTMLElement, context: BrowserModuleContext
     if (character.value) void onReload();
   };
   reload.addEventListener('click', onReload);
-  character.addEventListener('change', onFilterChange);
-  scene.addEventListener('change', onFilterChange);
-  confidence.addEventListener('change', onFilterChange);
-  cleanups.push(
-    () => reload.removeEventListener('click', onReload),
-    () => character.removeEventListener('change', onFilterChange),
-    () => scene.removeEventListener('change', onFilterChange),
-    () => confidence.removeEventListener('change', onFilterChange),
+  for (const node of [character, scene, confidence]) {
+    node.addEventListener('change', onFilterChange);
+    cleanups.push(() => node.removeEventListener('change', onFilterChange));
+  }
+  cleanups.push(() => reload.removeEventListener('click', onReload));
+  root.append(
+    form.stack(
+      form.field('キャラクター', character),
+      form.field('シーン', scene),
+      form.field('最低信頼度', confidence),
+      form.actions(reload),
+      status,
+      results,
+    ),
   );
-  root.append(field('キャラクター', character), field('シーン', scene), field('最低信頼度', confidence), reload, status, results);
   void Promise.all([loadCharacters(context), loadScenes(context)])
     .then(([characters, scenes]) => {
       for (const item of characters) character.append(new Option(item.name, item.id));
       for (const item of scenes) scene.append(new Option(item.name, item.id));
     })
     .catch(error => appendWarning(status, error));
-}
-
-function distributionList(title: string, raw: unknown): HTMLElement {
-  const distribution = raw && typeof raw === 'object' && !Array.isArray(raw) ? ensureData(raw) : {};
-  const entries = Object.entries(distribution)
-    .filter(([, value]) => typeof value === 'number' && value > 0)
-    .sort((a, b) => Number(b[1]) - Number(a[1]))
-    .slice(0, 8);
-  const sectionNode = section(title);
-  if (!entries.length) {
-    sectionNode.append(el('p', 'データなし'));
-    return sectionNode;
-  }
-  const max = Number(entries[0]?.[1]);
-  const list = el('ul');
-  for (const [label, rawValue] of entries) {
-    const value = Number(rawValue);
-    const row = el('li');
-    const bar = el('span');
-    bar.style.display = 'inline-block';
-    bar.style.height = '0.55rem';
-    bar.style.marginInline = '0.5rem';
-    bar.style.background = 'currentColor';
-    bar.style.width = `${Math.max(4, (value / max) * 100)}%`;
-    row.append(el('span', label.replaceAll('|', '')), bar, el('small', `${(value * 100).toFixed(0)}%`));
-    list.append(row);
-  }
-  sectionNode.append(list);
-  return sectionNode;
-}
-
-function metricRow(label: string, value: unknown, percentage = false): HTMLElement {
-  const row = el('div');
-  row.style.display = 'flex';
-  row.style.justifyContent = 'space-between';
-  const numeric = typeof value === 'number' && Number.isFinite(value) ? value : null;
-  row.append(
-    el('span', label),
-    el('span', numeric === null ? '—' : percentage ? `${(numeric * 100).toFixed(1)}%` : numeric.toFixed(numeric >= 10 ? 1 : 2)),
-  );
-  return row;
-}
-
-function renderVoiceProfile(
-  root: HTMLElement,
-  profileData: Data,
-  characterId: string,
-  characters: SceneChoice[],
-  onSelect: (id: string) => void,
-): void {
-  root.replaceChildren();
-  const fingerprints = Array.isArray(profileData.fingerprints) ? profileData.fingerprints.map(ensureData) : [];
-  const stylometrics = Array.isArray(profileData.stylometricProfiles) ? profileData.stylometricProfiles.map(ensureData) : [];
-  const matrix = Array.isArray(profileData.matrix) ? profileData.matrix.map(ensureData) : [];
-  const fingerprint = fingerprints.find(item => item.entityId === characterId);
-  const stylometric = stylometrics.find(item => item.entityId === characterId);
-  if (!fingerprint) {
-    root.append(el('h4', '声紋サマリー'), el('p', '学習に必要なセリフがまだ不足しています。'));
-    if (stylometric) root.append(renderStylometric(stylometric));
-    return;
-  }
-  const dialogueCount = Number(fingerprint.dialogueCount ?? 0);
-  const coverage = dialogueCount >= 10 ? '診断可能' : dialogueCount >= 3 ? '学習中' : '不足';
-  root.append(el('p', `${coverage} · 高信頼セリフ ${dialogueCount} 件（プロファイル 3+ / 逸脱判定 10+）`));
-  const first = distributionEntries(fingerprint.firstPersonDist)[0];
-  const ending = distributionEntries(fingerprint.endingBigramDist)[0];
-  if (first || ending)
-    root.append(
-      el(
-        'p',
-        `代表口調:${first ? ` 一人称「${first[0]}」${(Number(first[1]) * 100).toFixed(0)}%` : ''}${first && ending ? ' ·' : ''}${ending ? ` 語尾「${ending[0].replaceAll('|', '')}」${(Number(ending[1]) * 100).toFixed(0)}%` : ''}`,
-      ),
-    );
-  const metrics = el('div');
-  metrics.append(
-    metricRow('感嘆符率', fingerprint.exclamationRate, true),
-    metricRow('疑問符率', fingerprint.questionRate, true),
-    metricRow('丁寧語比率', fingerprint.politeRatio, true),
-    metricRow('カタカナ率', fingerprint.katakanaRate, true),
-    metricRow('平均セリフ長', fingerprint.avgDialogueLength),
-    metricRow('セリフ長の分散', fingerprint.dialogueLengthVariance),
-  );
-  root.append(
-    metrics,
-    distributionList('一人称分布', fingerprint.firstPersonDist),
-    distributionList('語尾 bigram', fingerprint.endingBigramDist),
-    distributionList('助詞分布', fingerprint.particleDist),
-  );
-  const similar = matrix
-    .filter(pair => pair.entityIdA === characterId || pair.entityIdB === characterId)
-    .sort((a, b) => Number(b.similarity) - Number(a.similarity));
-  const tooSimilar = similar.filter(pair => pair.tooSimilar === true);
-  if (tooSimilar.length) {
-    const list = el('ul');
-    for (const pair of tooSimilar) {
-      const otherId = String(pair.entityIdA === characterId ? pair.entityIdB : pair.entityIdA);
-      const otherName = characters.find(item => item.id === otherId)?.name ?? otherId;
-      const choose = button(otherName);
-      choose.addEventListener('click', () => onSelect(otherId));
-      const row = el('li');
-      row.append(choose, el('span', ` 類似度 ${Number(pair.similarity).toFixed(2)}`));
-      list.append(row);
-    }
-    const warning = section('声が似すぎているキャラ');
-    warning.append(list);
-    root.append(warning);
-  }
-  const peers = similar.slice(0, 2);
-  if (peers.length) {
-    const table = el('table');
-    const head = el('tr');
-    head.append(el('th', '指標'));
-    const peerProfiles: Data[] = [fingerprint];
-    for (const peer of peers) {
-      const otherId = String(peer.entityIdA === characterId ? peer.entityIdB : peer.entityIdA);
-      const otherName = characters.find(item => item.id === otherId)?.name ?? otherId;
-      const choose = button(otherName);
-      choose.addEventListener('click', () => onSelect(otherId));
-      const th = el('th');
-      th.append(choose, el('small', ` ${Number(peer.similarity).toFixed(2)}`));
-      head.append(th);
-      const found = fingerprints.find(item => item.entityId === otherId);
-      if (found) peerProfiles.push(found);
-    }
-    table.append(head);
-    for (const [label, key, percent] of [
-      ['丁寧語', 'politeRatio', true],
-      ['感嘆符', 'exclamationRate', true],
-      ['平均長', 'avgDialogueLength', false],
-    ] as const) {
-      const row = el('tr');
-      row.append(el('td', label));
-      for (const peerProfile of peerProfiles)
-        row.append(
-          el(
-            'td',
-            typeof peerProfile[key] === 'number'
-              ? percent
-                ? `${(Number(peerProfile[key]) * 100).toFixed(0)}%`
-                : Number(peerProfile[key]).toFixed(1)
-              : '—',
-          ),
-        );
-      table.append(row);
-    }
-    const compare = section('類似キャラとの比較');
-    compare.append(table);
-    root.append(compare);
-  }
-  if (stylometric) root.append(renderStylometric(stylometric));
-  else root.append(el('p', '量的スタイル: 学習に必要なセリフがまだ不足しています。'));
 }
 
 function distributionEntries(raw: unknown): Array<[string, number]> {
@@ -584,70 +385,190 @@ function distributionEntries(raw: unknown): Array<[string, number]> {
     .sort((a, b) => b[1] - a[1]);
 }
 
-function renderStylometric(profile: Data): HTMLElement {
-  const mean = profile.mean && typeof profile.mean === 'object' ? ensureData(profile.mean) : {};
-  const stdDev = profile.stdDev && typeof profile.stdDev === 'object' ? ensureData(profile.stdDev) : {};
-  const sectionNode = section('量的スタイル');
-  sectionNode.append(el('p', `n=${String(profile.dialogueCount ?? 0)}`));
-  sectionNode.append(
-    metricRow('語彙豊富さ (TTR)', mean.typeTokenRatio, true),
-    metricRow('平均形態素数', mean.morphemeCount),
-    metricRow('読点頻度', mean.commaFrequency, true),
-    metricRow('形容詞比', mean.adjectiveRatio, true),
-    metricRow('動詞比', mean.verbRatio, true),
-  );
-  const details = el('details');
-  details.append(el('summary', '分布の広がり (stdDev)'));
-  details.append(
-    metricRow('TTR', stdDev.typeTokenRatio),
-    metricRow('形態素数', stdDev.morphemeCount),
-    metricRow('読点頻度', stdDev.commaFrequency),
-    metricRow('形容詞比', stdDev.adjectiveRatio),
-    metricRow('動詞比', stdDev.verbRatio),
-  );
-  sectionNode.append(details);
-  return sectionNode;
+function distributionList(form: PanelForm, title: string, raw: unknown): HTMLElement {
+  const node = form.section(title);
+  const entries = distributionEntries(raw).slice(0, 8);
+  if (!entries.length) {
+    node.append(form.help('データなし'));
+    return node;
+  }
+  const list = form.el('ul', undefined, 'list');
+  for (const [label, value] of entries) list.append(form.el('li', `${label.replaceAll('|', '')} ${(value * 100).toFixed(0)}%`, 'item'));
+  node.append(list);
+  return node;
 }
 
-function mountVoiceProfiles(root: HTMLElement, context: BrowserModuleContext, cleanups: Array<() => void>): void {
-  const status = statusNode();
-  const character = characterPicker();
-  const content = section('声紋サマリー');
-  const reload = button('声紋を再計算');
-  let characters: SceneChoice[] = [];
+function metricList(form: PanelForm, rows: Array<[string, unknown, boolean?]>): HTMLElement {
+  const list = form.el('ul', undefined, 'list');
+  for (const [label, value, percentage] of rows) {
+    const numeric = typeof value === 'number' && Number.isFinite(value) ? value : null;
+    const shown = numeric === null ? '—' : percentage ? `${(numeric * 100).toFixed(1)}%` : numeric.toFixed(numeric >= 10 ? 1 : 2);
+    list.append(form.el('li', `${label}: ${shown}`, 'item'));
+  }
+  return list;
+}
+
+function renderStylometric(form: PanelForm, profile: Data): HTMLElement {
+  const mean = profile.mean && typeof profile.mean === 'object' ? ensureData(profile.mean) : {};
+  const stdDev = profile.stdDev && typeof profile.stdDev === 'object' ? ensureData(profile.stdDev) : {};
+  const node = form.section('量的スタイル');
+  node.append(
+    form.help(`対象セリフ ${String(profile.dialogueCount ?? 0)} 件`),
+    metricList(form, [
+      ['語彙の豊富さ', mean.typeTokenRatio, true],
+      ['平均形態素数', mean.morphemeCount],
+      ['読点頻度', mean.commaFrequency, true],
+      ['形容詞の比率', mean.adjectiveRatio, true],
+      ['動詞の比率', mean.verbRatio, true],
+    ]),
+  );
+  const details = form.el('details');
+  details.append(
+    form.el('summary', '分布の広がり（標準偏差）'),
+    metricList(form, [
+      ['語彙の豊富さ', stdDev.typeTokenRatio],
+      ['形態素数', stdDev.morphemeCount],
+      ['読点頻度', stdDev.commaFrequency],
+      ['形容詞の比率', stdDev.adjectiveRatio],
+      ['動詞の比率', stdDev.verbRatio],
+    ]),
+  );
+  node.append(details);
+  return node;
+}
+
+function renderVoiceProfile(
+  form: PanelForm,
+  root: HTMLElement,
+  profileData: Data,
+  characterId: string,
+  characters: Choice[],
+  onSelect: (id: string) => void,
+): void {
+  root.replaceChildren(form.el('h4', '声紋サマリー', 'heading'));
+  const fingerprints = Array.isArray(profileData.fingerprints) ? profileData.fingerprints.map(ensureData) : [];
+  const stylometrics = Array.isArray(profileData.stylometricProfiles) ? profileData.stylometricProfiles.map(ensureData) : [];
+  const matrix = Array.isArray(profileData.matrix) ? profileData.matrix.map(ensureData) : [];
+  const fingerprint = fingerprints.find(item => item.entityId === characterId);
+  const stylometric = stylometrics.find(item => item.entityId === characterId);
+  if (!fingerprint) {
+    root.append(form.help('学習に必要なセリフがまだ不足しています。'));
+    if (stylometric) root.append(renderStylometric(form, stylometric));
+    return;
+  }
+  const dialogueCount = Number(fingerprint.dialogueCount ?? 0);
+  const coverage = dialogueCount >= 10 ? '診断可能' : dialogueCount >= 3 ? '学習中' : '不足';
+  root.append(form.help(`${coverage} · 高信頼セリフ ${dialogueCount} 件（声紋の作成は3件以上、逸脱の判定は10件以上）`));
+  const first = distributionEntries(fingerprint.firstPersonDist)[0];
+  const ending = distributionEntries(fingerprint.endingBigramDist)[0];
+  if (first || ending)
+    root.append(
+      form.el(
+        'p',
+        `代表口調:${first ? ` 一人称「${first[0]}」${(first[1] * 100).toFixed(0)}%` : ''}${first && ending ? ' ·' : ''}${ending ? ` 語尾「${ending[0].replaceAll('|', '')}」${(ending[1] * 100).toFixed(0)}%` : ''}`,
+      ),
+    );
+  root.append(
+    metricList(form, [
+      ['感嘆符率', fingerprint.exclamationRate, true],
+      ['疑問符率', fingerprint.questionRate, true],
+      ['丁寧語比率', fingerprint.politeRatio, true],
+      ['カタカナ率', fingerprint.katakanaRate, true],
+      ['平均セリフ長', fingerprint.avgDialogueLength],
+      ['セリフ長の分散', fingerprint.dialogueLengthVariance],
+    ]),
+    distributionList(form, '一人称分布', fingerprint.firstPersonDist),
+    distributionList(form, '語尾の分布', fingerprint.endingBigramDist),
+    distributionList(form, '助詞分布', fingerprint.particleDist),
+  );
+  const similar = matrix
+    .filter(pair => pair.entityIdA === characterId || pair.entityIdB === characterId)
+    .sort((a, b) => Number(b.similarity) - Number(a.similarity));
+  const otherOf = (pair: Data) => String(pair.entityIdA === characterId ? pair.entityIdB : pair.entityIdA);
+  const peerButton = (pair: Data) => {
+    const otherId = otherOf(pair);
+    const choose = form.button(characters.find(item => item.id === otherId)?.name ?? '名前未設定のキャラクター');
+    choose.addEventListener('click', () => onSelect(otherId));
+    return choose;
+  };
+  const tooSimilar = similar.filter(pair => pair.tooSimilar === true);
+  if (tooSimilar.length) {
+    const list = form.el('ul', undefined, 'list');
+    for (const pair of tooSimilar) {
+      const row = form.el('li', undefined, 'item');
+      row.append(form.actions(peerButton(pair), form.el('span', `類似度 ${Number(pair.similarity).toFixed(2)}`)));
+      list.append(row);
+    }
+    root.append(form.section('声が似すぎているキャラ', list));
+  }
+  const peers = similar.slice(0, 2);
+  if (peers.length) {
+    const list = form.el('ul', undefined, 'list');
+    const metrics = [
+      ['丁寧語', 'politeRatio', true],
+      ['感嘆符', 'exclamationRate', true],
+      ['平均長', 'avgDialogueLength', false],
+    ] as const;
+    const show = (profile: Data, key: string, percent: boolean) =>
+      typeof profile[key] === 'number' ? (percent ? `${(Number(profile[key]) * 100).toFixed(0)}%` : Number(profile[key]).toFixed(1)) : '—';
+    const rows: Array<[string, Data | undefined]> = [['このキャラ', fingerprint]];
+    for (const peer of peers) {
+      const otherId = otherOf(peer);
+      rows.push([
+        characters.find(item => item.id === otherId)?.name ?? '名前未設定のキャラクター',
+        fingerprints.find(item => item.entityId === otherId),
+      ]);
+    }
+    for (const [name, profile] of rows)
+      list.append(
+        form.el(
+          'li',
+          `${name}: ${profile ? metrics.map(([label, key, percent]) => `${label} ${show(profile, key, percent)}`).join(' · ') : '—'}`,
+          'item',
+        ),
+      );
+    root.append(form.section('類似キャラとの比較', list, form.actions(...peers.map(peerButton))));
+  }
+  root.append(stylometric ? renderStylometric(form, stylometric) : form.help('量的スタイル: 学習に必要なセリフがまだ不足しています。'));
+}
+
+function mountVoiceProfiles(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanups: Cleanups): void {
+  const status = form.status();
+  const character = select(form, ['キャラクターを選択', '']);
+  const content = form.section(null);
+  const reload = form.button('声紋を再計算');
+  let characters: Choice[] = [];
   let profiles: Data | null = null;
   const draw = () => {
     if (!profiles || !character.value) {
-      content.replaceChildren(el('h4', '声紋サマリー'), el('p', 'キャラクターを選択してください。'));
+      content.replaceChildren(form.el('h4', '声紋サマリー', 'heading'), form.help('キャラクターを選択してください。'));
       return;
     }
-    renderVoiceProfile(content, profiles, character.value, characters, id => {
+    renderVoiceProfile(form, content, profiles, character.value, characters, id => {
       character.value = id;
       draw();
     });
   };
-  const onCharacter = () => draw();
   const onReload = async () => {
     reload.disabled = true;
     status.textContent = '高信頼セリフから声紋と量的スタイルを再計算しています…';
     try {
-      const result = await invoke(context, 'speaker.voice.profiles', {});
-      profiles = result;
+      profiles = await invoke(context, 'speaker.voice.profiles', {});
       draw();
-      status.textContent = `文体解析 ${String(result.diagnosticsEngine)}@${String(result.diagnosticsEngineVersion)} · 共有 tokenizer ${String(result.tokenizerModel)}@${String(result.tokenizerModelVersion)}`;
+      status.textContent = '声紋を更新しました。';
     } catch (error) {
       appendWarning(status, error);
     } finally {
       reload.disabled = false;
     }
   };
-  character.addEventListener('change', onCharacter);
+  character.addEventListener('change', draw);
   reload.addEventListener('click', onReload);
   cleanups.push(
-    () => character.removeEventListener('change', onCharacter),
+    () => character.removeEventListener('change', draw),
     () => reload.removeEventListener('click', onReload),
   );
-  root.append(field('キャラクター', character), reload, status, content);
+  root.append(form.stack(form.field('キャラクター', character), form.actions(reload), status, content));
   void loadCharacters(context)
     .then(items => {
       characters = items;
@@ -659,99 +580,84 @@ function mountVoiceProfiles(root: HTMLElement, context: BrowserModuleContext, cl
     .catch(error => appendWarning(status, error));
 }
 
-function renderEvaluation(root: HTMLElement, data: Data): void {
+function renderEvaluation(
+  form: PanelForm,
+  root: HTMLElement,
+  data: Data,
+  names: { scenes: Map<string, string>; characters: Map<string, string> },
+): void {
   const report = data.report && typeof data.report === 'object' ? ensureData(data.report) : null;
   if (!report) {
-    root.append(el('p', 'このスナップショットには評価レポートがありません。'));
+    root.append(form.help('このスナップショットには評価レポートがありません。'));
     return;
   }
   const metrics = ensureData(report.metrics);
-  const list = el('dl');
-  const names: Array<[string, string]> = [
-    ['高信頼精度', 'highPrecision'],
-    ['帰属精度', 'attributionAccuracy'],
-    ['カバレッジ', 'coverage'],
-    ['クラスタ pairwise F1', 'clusteringPairwiseF1'],
-    ['話者数 MAE', 'nMae'],
-    ['±1 内率', 'nWithin1Rate'],
-  ];
-  for (const [label, key] of names) {
-    list.append(el('dt', label), el('dd', typeof metrics[key] === 'number' ? `${(Number(metrics[key]) * 100).toFixed(1)}%` : '—'));
-  }
-  root.append(el('p', `生成 ${String(report.generatedAt)} · ${Array.isArray(report.scenes) ? report.scenes.length : 0} シーン`), list);
+  root.append(
+    form.help(`生成 ${String(report.generatedAt)} · ${Array.isArray(report.scenes) ? report.scenes.length : 0} シーン`),
+    metricList(form, [
+      ['高信頼精度', metrics.highPrecision, true],
+      ['帰属精度', metrics.attributionAccuracy, true],
+      ['カバレッジ', metrics.coverage, true],
+      ['話者まとめの一致度（F1）', metrics.clusteringPairwiseF1, true],
+      ['話者数の平均誤差', metrics.nMae],
+      ['±1人以内の率', metrics.nWithin1Rate, true],
+    ]),
+  );
   const reasons = ensureData(report.byReason);
-  const table = el('table');
-  const head = el('tr');
-  for (const label of ['規則', '発火', '正解', '精度']) head.append(el('th', label));
-  table.append(head);
+  const reasonList = form.el('ul', undefined, 'list');
   for (const reason of Object.keys(reasons).sort()) {
     const row = ensureData(reasons[reason]);
-    const tr = el('tr');
-    tr.append(
-      el('td', reasonLabel(reason)),
-      el('td', String(row.fired)),
-      el('td', String(row.correct)),
-      el('td', typeof row.fired === 'number' && row.fired > 0 ? `${((Number(row.correct) / Number(row.fired)) * 100).toFixed(1)}%` : '—'),
+    const accuracy =
+      typeof row.fired === 'number' && row.fired > 0 ? `${((Number(row.correct) / Number(row.fired)) * 100).toFixed(1)}%` : '—';
+    reasonList.append(
+      form.el('li', `${reasonLabel(reason)}: 発火 ${String(row.fired)} · 正解 ${String(row.correct)} · 精度 ${accuracy}`, 'item'),
     );
-    table.append(tr);
   }
-  root.append(table);
+  root.append(form.section('規則別の精度', reasonList));
 
   const scenes = Array.isArray(report.scenes) ? report.scenes.map(ensureData) : [];
-  const mismatchOnly = el('input');
+  const mismatchOnly = form.el('input');
   mismatchOnly.type = 'checkbox';
-  const mismatchLabel = field('不一致行のみ表示', mismatchOnly);
-  mismatchLabel.style.display = 'flex';
-  mismatchLabel.style.alignItems = 'center';
-  const detail = section('シーン別');
-  const sceneList = el('div');
+  const sceneList = form.el('div', undefined, 'list');
   let expandedSceneId: string | null = null;
+  const personName = (id: unknown) => (typeof id === 'string' ? (names.characters.get(id) ?? '名前未設定のキャラクター') : '—');
   const renderScenes = () => {
     sceneList.replaceChildren();
     for (const scene of scenes) {
       const sceneId = String(scene.sceneId ?? '');
+      const sceneName = names.scenes.get(sceneId) ?? 'シーン名なし';
       const lines = Array.isArray(scene.lines) ? scene.lines.map(ensureData) : [];
       const matched = Number(scene.textHashMatchedCount ?? lines.length);
       const hashMismatch = Number(scene.textHashMismatchCount ?? 0);
-      const correct = lines.filter(line => line.gold === line.predicted).length;
       const mismatches = lines.filter(line => line.gold !== line.predicted);
-      const toggle = button(`${sceneId} · 突合 ${matched} · textHash 不一致 ${hashMismatch} · 行 ${lines.length}`);
+      const toggle = form.button(`${sceneName} · 照合 ${matched} · 本文不一致 ${hashMismatch} · 行 ${lines.length}`);
       toggle.setAttribute('aria-expanded', String(expandedSceneId === sceneId));
       toggle.addEventListener('click', () => {
         expandedSceneId = expandedSceneId === sceneId ? null : sceneId;
         renderScenes();
       });
-      const row = el('article');
-      row.style.borderBottom = '1px solid currentColor';
-      row.style.paddingBlock = '0.4rem';
-      row.append(toggle);
+      const row = form.el('article', undefined, 'item');
+      row.append(form.actions(toggle));
       if (expandedSceneId === sceneId) {
         row.append(
-          el(
-            'p',
-            `評価行 ${lines.length} · 話者一致 ${correct} · 不一致 ${mismatches.length}${hashMismatch > 0 ? ` · textHash 除外 ${hashMismatch}` : ''}`,
+          form.help(
+            `評価行 ${lines.length} · 話者一致 ${lines.length - mismatches.length} · 不一致 ${mismatches.length}${hashMismatch > 0 ? ` · 本文不一致で除外 ${hashMismatch}` : ''}`,
           ),
         );
         const visible = mismatchOnly.checked ? mismatches : lines;
         if (visible.length === 0) {
-          row.append(el('p', mismatchOnly.checked ? '不一致行はありません。' : '評価行がありません。'));
+          row.append(form.help(mismatchOnly.checked ? '不一致行はありません。' : '評価行がありません。'));
         } else {
-          const detailTable = el('table');
-          const detailHead = el('tr');
-          for (const label of ['#', 'gold', 'predicted', 'reason', 'confidence']) detailHead.append(el('th', label));
-          detailTable.append(detailHead);
-          for (const line of visible) {
-            const tr = el('tr');
-            tr.append(
-              el('td', String(lines.indexOf(line) + 1)),
-              el('td', String(line.gold ?? '—')),
-              el('td', String(line.predicted ?? '—')),
-              el('td', reasonLabel(String(line.reason ?? 'none'))),
-              el('td', String(line.confidence ?? 'none')),
+          const detail = form.el('ol', undefined, 'list');
+          for (const line of visible)
+            detail.append(
+              form.el(
+                'li',
+                `${lines.indexOf(line) + 1}行目 · 正解 ${personName(line.gold)} · 推定 ${personName(line.predicted)} · ${reasonLabel(String(line.reason ?? 'none'))} · 信頼度 ${confidenceLabel(line.confidence)}`,
+                'item',
+              ),
             );
-            detailTable.append(tr);
-          }
-          row.append(detailTable);
+          row.append(detail);
         }
       }
       sceneList.append(row);
@@ -759,44 +665,51 @@ function renderEvaluation(root: HTMLElement, data: Data): void {
   };
   mismatchOnly.addEventListener('change', renderScenes);
   renderScenes();
-  detail.append(mismatchLabel, sceneList);
-  root.append(detail);
+  root.append(form.section('シーン別', form.consent('不一致行のみ表示', mismatchOnly), sceneList));
 }
 
-function mountEvaluation(root: HTMLElement, context: BrowserModuleContext, cleanups: Array<() => void>): void {
-  const status = statusNode();
-  const content = section('評価レポート・ルールゲート・再学習');
-  const updateGates = el('input');
+function mountEvaluation(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanups: Cleanups): void {
+  const status = form.status();
+  const updateGates = form.el('input');
   updateGates.type = 'checkbox';
-  const run = button('全シーンを評価');
-  const refresh = button('保存済みレポートを再読込');
-  const train = button('訂正データからモデルを再学習');
-  const report = section('評価レポート');
-  const gatesView = section('規則ゲート');
+  const run = form.button('全シーンを評価', 'primary');
+  const refresh = form.button('保存済みレポートを再読込');
+  const train = form.button('訂正データからモデルを再学習');
+  const report = form.section('評価レポート');
+  const gatesView = form.section('規則ゲート');
+  const names = { scenes: new Map<string, string>(), characters: new Map<string, string>() };
+  const loadNames = Promise.all([loadScenes(context), loadCharacters(context)])
+    .then(([scenes, characters]) => {
+      for (const item of scenes) names.scenes.set(item.id, item.name);
+      for (const item of characters) names.characters.set(item.id, item.name);
+    })
+    .catch(() => undefined);
   const onRefresh = async () => {
     refresh.disabled = true;
     try {
       const [latest, gates] = await Promise.all([
         invoke(context, 'speaker.evaluation.latest', {}),
         invoke(context, 'speaker.ruleGates', {}),
+        loadNames,
       ]);
-      report.replaceChildren(el('h4', '評価レポート'));
-      renderEvaluation(report, latest);
-      gatesView.replaceChildren(el('h4', '規則ゲート'));
-      const table = el('ul');
+      report.replaceChildren(form.el('h4', '評価レポート', 'heading'));
+      renderEvaluation(form, report, latest, names);
+      gatesView.replaceChildren(form.el('h4', '規則ゲート', 'heading'));
+      const list = form.el('ul', undefined, 'list');
       const gateData = gates.gates && typeof gates.gates === 'object' ? ensureData(gates.gates) : { gates: {} };
       const entries = gateData.gates && typeof gateData.gates === 'object' ? ensureData(gateData.gates) : {};
       for (const [reason, value] of Object.entries(entries)) {
         const gate = ensureData(value);
-        table.append(
-          el(
+        list.append(
+          form.el(
             'li',
             `${reasonLabel(reason)}: ${String(gate.action)}（標本 ${String(gate.sampleSize)}、実測精度 ${typeof gate.measuredPrecision === 'number' ? `${(gate.measuredPrecision * 100).toFixed(1)}%` : '—'}）`,
+            'item',
           ),
         );
       }
-      if (Object.keys(entries).length === 0) table.append(el('li', 'ゲートなし（冷スタート）'));
-      gatesView.append(table);
+      if (Object.keys(entries).length === 0) list.append(form.el('li', 'ゲートなし（冷スタート）', 'item'));
+      gatesView.append(list);
       status.textContent = `評価レポート ${latest.exists ? 'あり' : 'なし'} · 規則ゲート ${gates.exists ? 'あり' : 'なし'}`;
     } catch (error) {
       appendWarning(status, error);
@@ -806,11 +719,17 @@ function mountEvaluation(root: HTMLElement, context: BrowserModuleContext, clean
   };
   const onRun = async () => {
     run.disabled = true;
-    status.textContent = 'ゴールド確定済みシーンを再評価しています…';
+    status.textContent = '確定済みシーンを再評価しています…';
     try {
       const result = await invoke(context, 'speaker.evaluation.run', { writeGates: updateGates.checked });
-      report.replaceChildren(el('h4', '今回の評価結果'));
-      renderEvaluation(report, result.report && typeof result.report === 'object' ? { report: result.report } : { report: result });
+      await loadNames;
+      report.replaceChildren(form.el('h4', '今回の評価結果', 'heading'));
+      renderEvaluation(
+        form,
+        report,
+        result.report && typeof result.report === 'object' ? { report: result.report } : { report: result },
+        names,
+      );
       await onRefresh();
       status.textContent = updateGates.checked
         ? '評価と規則ゲートをこのスナップショットの再構築キャッシュに保存しました。'
@@ -823,46 +742,42 @@ function mountEvaluation(root: HTMLElement, context: BrowserModuleContext, clean
   };
   const onTrain = async () => {
     train.disabled = true;
-    status.textContent = '訂正ログとゴールド確定行から線形再ランカーを学習し、決定的 holdout で比較しています…';
+    status.textContent = '訂正ログと確定済みの台詞からモデルを学習し、比較しています…';
     try {
       const result = await invoke(context, 'speaker.retraining.run', {});
-      status.textContent = `学習例 ${String(result.trainExampleCount)} · holdout ${(Number(result.accuracyWithoutModel) * 100).toFixed(1)}% → ${(Number(result.accuracyWithModel) * 100).toFixed(1)}%（${Number(result.deltaPt).toFixed(1)} pt） · ${result.adopted ? '採用条件を通過' : '採用条件未達。既存モデルを保持'}${result.adoptionProposal ? '。モデル採用案をレビューキューへ送りました。' : ''}`;
+      status.textContent = `学習例 ${String(result.trainExampleCount)} · 検証精度 ${(Number(result.accuracyWithoutModel) * 100).toFixed(1)}% → ${(Number(result.accuracyWithModel) * 100).toFixed(1)}%（${Number(result.deltaPt).toFixed(1)} pt） · ${result.adopted ? '採用条件を通過' : '採用条件未達。既存モデルを保持'}${result.adoptionProposal ? '。モデル採用案をレビューキューへ送りました。' : ''}`;
     } catch (error) {
       appendWarning(status, error);
     } finally {
       train.disabled = false;
     }
   };
-  run.addEventListener('click', onRun);
-  refresh.addEventListener('click', onRefresh);
-  train.addEventListener('click', onTrain);
-  cleanups.push(
-    () => run.removeEventListener('click', onRun),
-    () => refresh.removeEventListener('click', onRefresh),
-    () => train.removeEventListener('click', onTrain),
+  for (const [node, handler] of [
+    [run, onRun],
+    [refresh, onRefresh],
+    [train, onTrain],
+  ] as const) {
+    node.addEventListener('click', handler);
+    cleanups.push(() => node.removeEventListener('click', handler));
+  }
+  root.append(
+    form.stack(form.consent('評価後に規則ゲートを更新', updateGates), form.actions(run, refresh, train), status, report, gatesView),
   );
-  content.append(field('評価後に規則ゲートを更新', updateGates), run, refresh, train, status, report, gatesView);
-  root.append(content);
   void onRefresh();
 }
 
 export const browserModule: BrowserModuleDefinition = {
   async mount(contributionId, root, context) {
-    const cleanups: Array<() => void> = [];
-    const titles: Record<string, string> = {
-      'speaker.attribution': '話者帰属と声の確認',
-      'speaker.review': '話者確認キュー',
-      'speaker.dialogue': 'キャラクター別セリフ',
-      'speaker.voice.profiles': 'キャラクター声紋',
-      'speaker.evaluation': '話者評価とモデル',
-    };
-    if (!titles[contributionId]) throw new Error(`Unknown speaker contribution: ${contributionId}`);
-    root.replaceChildren(el('h3', titles[contributionId]));
-    if (contributionId === 'speaker.attribution') mountAttribution(root, context, cleanups);
-    else if (contributionId === 'speaker.review') mountReviewQueue(root, context, cleanups);
-    else if (contributionId === 'speaker.dialogue') mountCharacterDialogue(root, context, cleanups);
-    else if (contributionId === 'speaker.voice.profiles') mountVoiceProfiles(root, context, cleanups);
-    else mountEvaluation(root, context, cleanups);
+    const cleanups: Cleanups = [];
+    const known = ['speaker.attribution', 'speaker.review', 'speaker.dialogue', 'speaker.voice.profiles', 'speaker.evaluation'];
+    if (!known.includes(contributionId)) throw new Error(`未対応の話者パネルです: ${contributionId}`);
+    const form = panelForm(context);
+    root.replaceChildren();
+    if (contributionId === 'speaker.attribution') mountAttribution(root, context, form, cleanups);
+    else if (contributionId === 'speaker.review') mountReviewQueue(root, context, form, cleanups);
+    else if (contributionId === 'speaker.dialogue') mountCharacterDialogue(root, context, form, cleanups);
+    else if (contributionId === 'speaker.voice.profiles') mountVoiceProfiles(root, context, form, cleanups);
+    else mountEvaluation(root, context, form, cleanups);
     const dispose = () => {
       for (const cleanup of cleanups.splice(0)) cleanup();
       root.replaceChildren();

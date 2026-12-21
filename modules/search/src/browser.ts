@@ -1,35 +1,9 @@
-import type { ActionResult, BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type ActionResult, type BrowserModuleContext, type BrowserModuleDefinition, type PanelForm, panelForm } from '@codexia/contracts';
 
 type Data = Record<string, unknown>;
 const DOCUMENT_NAVIGATION_UNAVAILABLE = 'この表示からは文書へ移動できません。';
 
 type SearchBrowserContext = BrowserModuleContext & { navigateDocument?(path: string): Promise<void> };
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(label: string): HTMLButtonElement {
-  const node = element('button', label);
-  node.type = 'button';
-  return node;
-}
-
-function output(): HTMLOutputElement {
-  const node = element('output');
-  node.setAttribute('aria-live', 'polite');
-  return node;
-}
-
-function field(labelText: string, input: HTMLElement): HTMLLabelElement {
-  const label = element('label');
-  label.append(element('span', labelText), input);
-  label.style.display = 'grid';
-  label.style.gap = '0.35rem';
-  return label;
-}
 
 async function invokeResult(context: BrowserModuleContext, id: string, input: unknown): Promise<Extract<ActionResult, { ok: true }>> {
   const result = await context.invoke(id, input);
@@ -42,19 +16,8 @@ async function invoke(context: BrowserModuleContext, id: string, input: unknown)
   return result.data as Data;
 }
 
-async function invokeWithSnapshot(context: BrowserModuleContext, id: string, input: unknown): Promise<{ data: Data; snapshot: unknown }> {
-  const result = await invokeResult(context, id, input);
-  return { data: result.data as Data, snapshot: result.snapshot };
-}
-
-function snapshotLabel(value: unknown): string | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const snapshot = value as Record<string, unknown>;
-  if (!Number.isSafeInteger(snapshot.projectVersion)) return undefined;
-  return `${snapshot.projectId}@${snapshot.projectVersion}`;
-}
-
-function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: Array<() => void>): void {
+function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: PanelForm, cleanup: Array<() => void>): void {
+  const { el: element } = form;
   const query = element('input');
   query.type = 'search';
   query.maxLength = 512;
@@ -72,15 +35,14 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: 
   const scope = element('input');
   scope.type = 'text';
   scope.maxLength = 1024;
-  scope.placeholder = 'manuscript/vol-1/ch-1';
   const useNlp = element('input');
   useNlp.type = 'checkbox';
   const includeSemantic = element('input');
   includeSemantic.type = 'checkbox';
-  const run = button('検索');
+  const run = form.button('検索', 'primary');
   run.disabled = context.signal.aborted;
-  const status = output();
-  const results = element('ol');
+  const status = form.status();
+  const results = element('ol', undefined, 'list');
   let generation = 0;
   let hasSearched = false;
   let conditionsInvalidated = false;
@@ -107,17 +69,17 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: 
     results.replaceChildren();
     status.textContent = '検索しています…';
     try {
-      const { data, snapshot } = await invokeWithSnapshot(context, 'search.query', submitted);
+      const data = await invoke(context, 'search.query', submitted);
       if (context.signal.aborted || current !== generation) return;
       const hits = Array.isArray(data.results) ? (data.results as Array<Record<string, unknown>>) : [];
       for (const hit of hits) {
-        const item = element('li');
+        const item = element('li', undefined, 'item');
         const title = typeof hit.title === 'string' ? hit.title : String(hit.path ?? '');
         const path = typeof hit.path === 'string' ? hit.path : '';
         item.append(element('strong', title));
         if (typeof hit.snippet === 'string' && hit.snippet) item.append(element('p', hit.snippet));
-        item.append(element('small', `${hit.kind === 'term' ? '用語' : '文書'} · ${path}`));
-        const open = button(`この文書を開く: ${path}`);
+        item.append(element('small', hit.kind === 'term' ? '用語' : '文書', 'help'));
+        const open = form.button(`「${title}」を開く`);
         open.dataset.testid = 'search-result-open';
         const onOpen = async () => {
           if (!context.navigateDocument) {
@@ -138,14 +100,16 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: 
       const warnings = Array.isArray(data.warnings) ? data.warnings.filter((value): value is string => typeof value === 'string') : [];
       const semantic = Array.isArray(data.semanticResults) ? data.semanticResults : [];
       const modes: Record<string, string> = { fulltext: '全文', exact: '完全一致', prefix: '前方一致' };
-      const requestSnapshot = snapshotLabel(snapshot);
-      const indexSnapshot = snapshotLabel(data.indexSnapshot);
-      const snapshots = [requestSnapshot ? `対象 snapshot ${requestSnapshot}` : '', indexSnapshot ? `索引 snapshot ${indexSnapshot}` : '']
-        .filter(Boolean)
-        .join(' · ');
-      status.textContent = `${hits.length} 件 · ${String(data.indexedDocuments ?? 0)} 文書を索引 · 「${submitted.query.trim()}」 · ${modes[submitted.mode] ?? submitted.mode} · 範囲 ${submitted.scope.trim() || '全範囲'}${snapshots ? ` · ${snapshots}` : ''}${warnings.length ? ` · ${warnings.join(' · ')}` : ''}${submitted.includeSemantic ? ` · 意味検索 ${semantic.length} 件` : ''}`;
+      const scopeLabel = submitted.scope.trim() ? ` · 範囲 ${submitted.scope.trim()}` : '';
+      const semanticLabel = submitted.includeSemantic ? ` · 意味検索 ${semantic.length} 件` : '';
+      const base =
+        hits.length === 0
+          ? `「${submitted.query.trim()}」に該当する文書は見つかりませんでした · ${modes[submitted.mode] ?? submitted.mode}`
+          : `${hits.length} 件 · 「${submitted.query.trim()}」 · ${modes[submitted.mode] ?? submitted.mode}`;
+      status.textContent = `${base}${scopeLabel}${semanticLabel}${warnings.length ? ` · ${warnings.join(' · ')}` : ''}`;
     } catch (error) {
-      if (!context.signal.aborted && current === generation) status.textContent = error instanceof Error ? error.message : String(error);
+      if (!context.signal.aborted && current === generation)
+        status.textContent = `${error instanceof Error ? error.message : String(error)} 検索条件を確認して、もう一度検索してください。`;
     }
   };
   run.addEventListener('click', onSearch);
@@ -176,27 +140,30 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: 
   context.signal.addEventListener('abort', onAbort, { once: true });
   cleanup.push(() => context.signal.removeEventListener('abort', onAbort));
   root.append(
-    field('検索語', query),
-    field('検索対象', mode),
-    field('範囲パス', scope),
-    field('NLPで日本語分かち書き', useNlp),
-    field('意味検索を含める', includeSemantic),
-    run,
-    status,
-    results,
+    form.stack(
+      form.field('検索語', query),
+      form.field('検索方法', mode),
+      form.field('範囲（任意）', scope),
+      form.consent('日本語の語として分けて探す', useNlp),
+      form.consent('意味の近さも使う', includeSemantic),
+      form.actions(run),
+      status,
+      results,
+    ),
   );
 }
 
-function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: Array<() => void>): void {
-  const status = output();
-  const list = element('ul');
+function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: PanelForm, cleanup: Array<() => void>): void {
+  const { el: element } = form;
+  const status = form.status();
+  const list = element('ul', undefined, 'list');
   const canonical = element('input');
   canonical.maxLength = 256;
   const aliases = element('input');
   aliases.maxLength = 2048;
   const targetPath = element('input');
   targetPath.maxLength = 1024;
-  const save = button('用語の提案を作成');
+  const save = form.button('用語の提案を作成', 'primary');
   const editor = context.readCurrentEditor?.();
   if (editor) targetPath.value = editor.documentPath;
   const draw = async () => {
@@ -207,14 +174,14 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
       if (context.signal.aborted) return;
       const terms = Array.isArray(data.terms) ? (data.terms as Array<Record<string, unknown>>) : [];
       for (const term of terms) {
-        const item = element('li');
+        const item = element('li', undefined, 'item');
         const name = typeof term.canonical === 'string' ? term.canonical : '用語';
         const path = typeof term.targetPath === 'string' ? term.targetPath : '';
         const available = term.targetAvailable === true;
         item.append(element('strong', name), element('p', `別名: ${Array.isArray(term.aliases) ? term.aliases.join('、') : 'なし'}`));
-        item.append(element('small', `${path} · ${available ? '参照可能' : '参照先がありません'}`));
+        item.append(element('small', available ? '参照先あり' : '参照先がありません', 'help'));
         if (available && context.navigateDocument) {
-          const open = button(`用語「${name}」の参照先を開く`);
+          const open = form.button(`用語「${name}」の参照先を開く`);
           const onOpen = () => {
             if (context.signal.aborted) return;
             const navigateDocument = context.navigateDocument;
@@ -231,10 +198,10 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
           item.append(open);
         }
         if (typeof term.knowledgeId === 'string') {
-          item.append(element('small', 'Knowledge正本からの投影 · 別名はKnowledge側で管理'));
+          item.append(element('small', '知識から取り込んだ用語です。別名は知識側で管理します。', 'help'));
           if (Array.isArray(term.ambiguousAliases) && term.ambiguousAliases.length)
             item.append(element('p', `曖昧・スコープ付き別名: ${term.ambiguousAliases.join('、')}`));
-          const link = button(`Knowledge「${name}」の参照先を提案`);
+          const link = form.button(`知識「${name}」の参照先を提案`);
           const onLink = async () => {
             if (context.signal.aborted) return;
             const target = targetPath.value.trim() || context.readCurrentEditor?.()?.documentPath || '';
@@ -245,7 +212,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
             link.disabled = true;
             try {
               await invoke(context, 'search.terms.linkKnowledge', { knowledgeId: term.knowledgeId, targetPath: target });
-              if (!context.signal.aborted) status.textContent = 'Knowledge参照先の変更案を作成しました。承認後に反映されます。';
+              if (!context.signal.aborted) status.textContent = '知識の参照先について変更案を作成しました。承認後に反映されます。';
             } catch (error) {
               if (!context.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
             } finally {
@@ -257,16 +224,15 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
           item.append(link);
         }
         if (typeof term.id === 'string' && (typeof term.knowledgeId !== 'string' || path)) {
-          const remove = button(
-            typeof term.knowledgeId === 'string' ? `Knowledge「${name}」の参照先解除案を作成` : `用語「${name}」の削除案を作成`,
+          const remove = form.button(
+            typeof term.knowledgeId === 'string' ? `知識「${name}」の参照先解除案を作成` : `用語「${name}」の削除案を作成`,
           );
           const onRemove = async () => {
             if (context.signal.aborted) return;
             remove.disabled = true;
             try {
-              const result = await invoke(context, 'search.terms.remove', { id: term.id });
-              if (!context.signal.aborted)
-                status.textContent = `削除案 ${(result.proposal as { id?: string } | undefined)?.id ?? ''} を作成しました。承認後に反映されます。`;
+              await invoke(context, 'search.terms.remove', { id: term.id });
+              if (!context.signal.aborted) status.textContent = '削除案を作成しました。承認後に反映されます。';
             } catch (error) {
               if (!context.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
             } finally {
@@ -280,7 +246,11 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
         list.append(item);
       }
       if (typeof data.warning === 'string') status.textContent = '用語辞典を読み込めませんでした。原本を保護しています。';
-      else status.textContent = `${terms.length} 件 · 変更は承認用の提案として作成されます。`;
+      else
+        status.textContent =
+          terms.length === 0
+            ? '登録済みの用語はまだありません。下の欄から提案できます。'
+            : `${terms.length} 件 · 変更は承認用の提案として作成されます。`;
     } catch (error) {
       if (!context.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
     }
@@ -291,7 +261,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
     const target = targetPath.value.trim() || draft?.documentPath || '';
     save.disabled = true;
     try {
-      const result = await invoke(context, 'search.terms.propose', {
+      await invoke(context, 'search.terms.propose', {
         canonical: canonical.value,
         aliases: aliases.value
           .split(/[、,]/u)
@@ -299,8 +269,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
           .filter(Boolean),
         targetPath: target,
       });
-      if (!context.signal.aborted)
-        status.textContent = `提案 ${(result.proposal as { id?: string } | undefined)?.id ?? ''} を作成しました。承認後に用語辞典へ反映されます。`;
+      if (!context.signal.aborted) status.textContent = '提案を作成しました。承認後に用語辞典へ反映されます。';
     } catch (error) {
       if (!context.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
     } finally {
@@ -315,14 +284,17 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: A
   context.signal.addEventListener('abort', onAbort, { once: true });
   cleanup.push(() => context.signal.removeEventListener('abort', onAbort));
   root.append(
-    element('h3', '登録済みの用語'),
-    list,
-    element('h3', '用語を提案'),
-    field('用語', canonical),
-    field('別名（読点またはカンマ区切り）', aliases),
-    field('参照先パス', targetPath),
-    save,
-    status,
+    form.stack(
+      form.section('登録済みの用語', list),
+      form.section(
+        '用語を提案',
+        form.field('用語', canonical),
+        form.field('別名（読点またはカンマ区切り）', aliases),
+        form.field('参照先の文書', targetPath),
+        form.actions(save),
+      ),
+      status,
+    ),
   );
   void draw();
 }
@@ -331,13 +303,9 @@ export const browserModule: BrowserModuleDefinition = {
   async mount(contributionId, root, rawContext) {
     const context = rawContext as SearchBrowserContext;
     const cleanup: Array<() => void> = [];
-    if (contributionId === 'search.panel') {
-      root.append(element('h2', '全文検索'));
-      searchPanel(root, context, cleanup);
-    } else if (contributionId === 'search.terms') {
-      root.append(element('h2', '用語辞典'));
-      termsPanel(root, context, cleanup);
-    }
+    const form = panelForm(context);
+    if (contributionId === 'search.panel') searchPanel(root, context, form, cleanup);
+    else if (contributionId === 'search.terms') termsPanel(root, context, form, cleanup);
     return () => {
       for (const dispose of cleanup.splice(0).reverse()) dispose();
       root.replaceChildren();

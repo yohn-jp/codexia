@@ -31,9 +31,10 @@ export function panelForm(context: Pick<BrowserModuleContext, 'formClass'>): Pan
     return part ? paint(node, part) : node;
   };
   const controlPart = (control: HTMLElement): BrowserPanelFormPart => {
-    if (control instanceof HTMLSelectElement) return 'select';
-    if (control instanceof HTMLInputElement && control.type === 'checkbox') return 'check';
-    if (control instanceof HTMLInputElement && control.type === 'radio') return 'radio';
+    const tag = control.tagName.toLowerCase();
+    if (tag === 'select') return 'select';
+    const type = (control as HTMLInputElement).type;
+    if (tag === 'input' && (type === 'checkbox' || type === 'radio')) return type === 'radio' ? 'radio' : 'check';
     return 'text';
   };
   return {
