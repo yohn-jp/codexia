@@ -106,8 +106,7 @@ export const sidebarNav = style({
   display: 'grid',
   gap: '0.25rem',
   '@media': {
-    '(max-width: 52rem)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
-    '(max-width: 35rem)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+    '(max-width: 52rem)': { gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 7rem), 1fr))' },
   },
 });
 

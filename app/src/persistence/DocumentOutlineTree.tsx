@@ -234,7 +234,7 @@ export function DocumentOutlineTree({
                   item.primaryAction();
                 }}
               >
-                <span>{isHeading && !node.title ? `見出し H${node.headingLevel}` : node.title}</span>
+                <span className={outline.documentTitle}>{isHeading && !node.title ? `見出し H${node.headingLevel}` : node.title}</span>
                 <small className={outline.meta({ selected: !isHeading && id === selectedId })}>
                   {isHeading
                     ? `見出し H${node.headingLevel} · ${node.headingLine}行目`

@@ -293,8 +293,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   port.value = String(DEFAULT_LOCAL_INFERENCE_PORT);
   port.inputMode = 'numeric';
   const localAddress = paint(element('output', `接続先: http://127.0.0.1:${DEFAULT_LOCAL_INFERENCE_PORT}/v1`), 'endpoint');
-  const diagnose = paint(button('接続を診断'), 'primary');
-  diagnose.setAttribute('aria-label', '接続を診断してモデルを取得');
+  const diagnose = paint(button('接続を診断してモデルを取得'), 'primary');
   const diagnosisStatus = status();
   const model = element('select');
   model.disabled = true;
@@ -517,7 +516,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
         if (!scene.value.trim()) scene.value = context.readCurrentEditor?.()?.sceneId ?? '';
         installModels(models);
         diagnosisStatus.textContent = models.length
-          ? `${models.length}件のモデルを確認しました。モデルを選択してください。`
+          ? `モデルを${models.length}件取得しました。`
           : '接続できましたが、モデル一覧は空でした。';
       } catch (error) {
         if (!context.signal.aborted) {

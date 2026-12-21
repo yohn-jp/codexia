@@ -5,14 +5,13 @@ import { themeVars } from '../theme.css';
 export const aside = style({
   minWidth: '0',
   display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
   gap: '1rem',
   padding: '0.75rem',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))',
 });
 
 /** Top-level sections of the aside: flat rows separated by a folio rule. */
 export const panel = style({
-  minInlineSize: '0',
   padding: '12px 14px 16px',
   border: '0',
   borderTop: `1px solid ${themeVars.folioEdge}`,
