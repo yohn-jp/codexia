@@ -34,11 +34,8 @@ function errorMessage(error: unknown): string {
 }
 
 function formatWhen(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('ja-JP');
-  } catch {
-    return iso;
-  }
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('ja-JP');
 }
 
 function statusLabel(status: PublicJob['status']): string {
@@ -278,6 +275,7 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
     if (!sessionBlocked) void refresh();
     return () => {
       mountedRef.current = false;
+      refreshQueuedRef.current = false;
       refreshControllerRef.current?.abort();
     };
   }, [refresh, sessionBlocked]);
@@ -454,6 +452,7 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
                         type="button"
                         tone="quiet"
                         size="compact"
+                        aria-label={`${item.title} を既読にする`}
                         onClick={() => void markRead(item.id)}
                         disabled={!canWrite || busyInboxAction !== null}
                       >
