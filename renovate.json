@@ -127,25 +127,25 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "供給網制約: OpenTofu providerをsupply manifest・署名・SHAなしに単独更新しない",
+      "description": "供給網制約: OpenTofu providerは承認制。解除条件はsupply manifest・署名・SHAの連動再生成",
       "matchManagers": [
         "terraform"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
-      "description": "Actions lockと実workflowは既存actions-lockの正規再生成・検証まで単独更新しない",
+      "description": "連動制約: Actionsと実行版（Renovate自身を含む）は承認制。解除条件はgh actions-lockの再生成・検証の自動化",
       "matchManagers": [
         "github-actions"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
-      "description": "OCI digest・ブラウザー配布物の一致確認なしにDockerfileを更新しない",
+      "description": "連動制約: Dockerfileは承認制。解除条件はOCI digest・ブラウザー配布物の一致確認の自動化",
       "matchManagers": [
         "dockerfile"
       ],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "連動制約: pnpmはCorepack、CI、OCI、独立lockfileを同時受入するまで単独更新禁止",
@@ -162,9 +162,16 @@
       "dependencyDashboardApproval": false
     },
     {
-      "description": "Pythonのuv生成hash-lockと実行時受入を再生成できるまではrequirements.inの単独PRを禁止",
+      "description": "連動制約: Pythonの直接依存は承認制。解除条件はuv生成hash-lockの再生成と実行時受入の自動化",
       "matchManagers": [
         "pip_requirements"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "uv生成のhash-lockは推移依存を含むため個別更新しない。直接依存はrequirements.inで可視化する",
+      "matchFileNames": [
+        "**/*.lock.txt"
       ],
       "enabled": false
     },
@@ -198,17 +205,6 @@
         "lockFileMaintenance"
       ],
       "enabled": false
-    },
-    {
-      "description": "Renovate実行版の更新候補はAction lock・実行認定と合わせて受入",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchPackageNames": [
-        "renovatebot/renovate"
-      ],
-      "enabled": true,
-      "dependencyDashboardApproval": true
     }
   ],
   "ignorePaths": [
@@ -238,11 +234,16 @@
     "automerge": false,
     "prConcurrentLimit": 0
   },
+  "pip_requirements": {
+    "managerFilePatterns": [
+      "/(^|/)requirements\\.in$/"
+    ]
+  },
   "npm": {
     "lockFileMaintenance": {
       "enabled": true,
       "schedule": [
-        "* 3-9 * * 1"
+        "* * * * 1"
       ],
       "automerge": false
     }
