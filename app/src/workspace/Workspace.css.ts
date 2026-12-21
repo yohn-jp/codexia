@@ -77,6 +77,16 @@ export const layoutModeFrame = style({
   borderRadius: '6px',
 });
 export const layoutModeBanner = style({
+  // An overlay: entering layout mode must not move the panels below the toolbar.
+  position: 'absolute',
+  insetBlockEnd: '12px',
+  insetInlineStart: '50%',
+  transform: 'translateX(-50%)',
+  zIndex: '6',
+  pointerEvents: 'none',
+  maxWidth: 'calc(100% - 24px)',
+  width: 'max-content',
+  textAlign: 'center',
   margin: 0,
   padding: '0.3rem 0.65rem',
   border: `1px solid ${themeVars.surfaceSelectedBorder}`,

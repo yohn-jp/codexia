@@ -1270,11 +1270,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     >
       <div className={`${styles.controls} st-workspace-desktop-controls`}>
         {workspaceToolbar}
-        {layoutEditing ? (
-          <p className={`${styles.layoutModeBanner} st-workspace-layout-banner`} role="status">
-            レイアウト編集中：枠の示す場所へ見出しやタブをドラッグするか、⋮の「移動先を選ぶ」で配置します。「レイアウト」で終了します。
-          </p>
-        ) : null}
         <div popover="auto" ref={menu} className={styles.contextMenu}>
           <Button
             type="button"
@@ -1352,6 +1347,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       ) : null}
 
       {layoutEditing ? <div className={`${styles.layoutModeFrame} st-workspace-layout-frame`} aria-hidden="true" /> : null}
+      {layoutEditing ? (
+        <p className={`${styles.layoutModeBanner} st-workspace-layout-banner`} role="status">
+          レイアウト編集中：枠の示す場所へ見出しやタブをドラッグするか、⋮の「移動先を選ぶ」で配置します。「レイアウト」で終了します。
+        </p>
+      ) : null}
       {zones.map(zone => (
         <div
           key={`${zone.left}:${zone.top}:${zone.width}:${zone.height}`}
