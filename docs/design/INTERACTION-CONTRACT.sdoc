@@ -99,7 +99,7 @@ STATEMENT: >>>
 | 知識統合 | 同型・対象、previewDigestとprojectVersion、明示確認 | 既存apply結果からnode/relation/根拠を更新 | 競合時の適用禁止、旧previewの利用禁止 |
 | 提案承認・却下 | proposal authority、ID、version、権限 | 正規の状態再取得 | 不明時に同じ提案の照合、正本未適用 |
 | 提案適用 | 承認済み、適用対象・version、既存guard | receiptと正本更新、保護中本文を維持 | stale/replay/unknownの既存処理。自動承認・新規適用なし |
-| 配置変更／自動保存 | Workspace guardとcatalog。確定した配置・リサイズだけを対象にし、プレビュー・取消は書き込まない | 現配置の変化と、確定直後（リサイズは停止後200ms）のブラウザー保存 | 書込み失敗時は最後に保存できた配置と現在の画面を保持し、通知から現在の配置を再試行できる。壊れた保存値は明示的な置換まで保持。原稿保存成功と表示しない |
+| 配置変更／自動保存 | Workspace guardとcatalog。確定した配置・リサイズだけを対象にし、プレビュー・取消は書き込まない | 現配置の変化と、確定時（リサイズは操作終了時）のブラウザー保存 | 書込み失敗時は最後に保存できた配置と現在の画面を保持し、通知から現在の配置を再試行できる。壊れた保存値は明示的な置換まで保持。原稿保存成功と表示しない |
 | サインアウト・shell変更 | `protectTransition`で現在の作者の下書きを保護 | OAuthサインアウトまたはshell切替 | 保護できない時は遷移拒否。復帰時は同じ作者で照合 |
 
 Desktop WebとiOS Nativeは、別々のpublic OAuth clientから同じBetter Auth/API認可を利用する。Webでは`protectTransition`でIndexedDBのdraftを保護し、iOSではSwift coordinatorが保護済みdraft journalを確定してから、元へ戻せない遷移を行う。Webからサインアウトするときはメモリ内のAPI access tokenを破棄し、Better Authにブラウザーセッションの終了を要求する。終了を確認できない場合は画面に伝える。Cloudflare Accessは静的UIへの入口を制御し、APIは作者用クライアント、本人、対象作品への権限を検証する。

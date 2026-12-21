@@ -60,7 +60,6 @@ function collect(surface: HTMLElement, source: string, title: (id: string) => st
       });
     }
   }
-  zones(area);
   for (const tab of surface.querySelectorAll<HTMLElement>('[data-panel-tab]')) {
     const id = tab.dataset.panelTab;
     if (!id) continue;
@@ -83,6 +82,7 @@ function collect(surface: HTMLElement, source: string, title: (id: string) => st
       });
     }
   }
+  zones(area);
   for (const panel of surface.querySelectorAll<HTMLElement>('[data-workspace-panel]')) {
     const id = panel.dataset.workspacePanel;
     if (!id) continue;
@@ -119,8 +119,35 @@ export function nextKeyboardDropTarget<T extends Preview>(from: Rect, targets: T
 function contains(box: Rect, x: number, y: number) {
   return x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height;
 }
+export type PlacementInput = PointerEvent | 'keyboard' | 'destination';
+
+/** A processed drag must not send a trailing click to a tab even when Esc released pointer capture. */
+function suppressDragClick(pointerId: number): void {
+  const session = new AbortController();
+  const options = { signal: session.signal, capture: true };
+  const clear = () => session.abort();
+  window.addEventListener('pointerdown', clear, options);
+  window.addEventListener(
+    'blur',
+    event => {
+      if (event.target === window) clear();
+    },
+    options,
+  );
+  window.addEventListener(
+    'click',
+    event => {
+      if (!(event instanceof PointerEvent) || event.pointerId !== pointerId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clear();
+    },
+    options,
+  );
+}
+
 export function beginPanelDrag(
-  down: PointerEvent | null,
+  input: PlacementInput,
   workspace: HTMLElement,
   frame: HTMLElement,
   hint: HTMLElement,
@@ -135,6 +162,9 @@ export function beginPanelDrag(
   const options = { signal: session.signal, capture: true };
   const surface = workspace.querySelector<HTMLElement>('.st-workspace-layout') ?? workspace;
   const { area, targets, ignoredSlots } = collect(surface, source, title);
+  const down = typeof input === 'string' ? undefined : input;
+  const isIgnored = (x: number, y: number) => ignoredSlots.some(box => contains(box, x, y));
+  const at = (x: number, y: number) => (contains(area, x, y) && !isIgnored(x, y) ? targets.find(t => contains(t.hit, x, y)) : undefined);
   const bounds = workspace.getBoundingClientRect();
   const origin = frame.getBoundingClientRect();
   const focus = document.activeElement;
@@ -158,11 +188,18 @@ export function beginPanelDrag(
     if (!down) guide('');
     if (down && workspace.hasPointerCapture(down.pointerId)) workspace.releasePointerCapture(down.pointerId);
   });
-  window.addEventListener('blur', abort, options);
+  window.addEventListener(
+    'blur',
+    event => {
+      if (event.target === window) abort();
+    },
+    options,
+  );
   window.addEventListener('resize', abort, options);
   window.addEventListener(
     'keydown',
     event => {
+      if (event.isComposing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -173,6 +210,13 @@ export function beginPanelDrag(
           abort();
           return;
         }
+        if (
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          !['Enter', ' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
+        )
+          return;
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat && !event.key.startsWith('Arrow')) return;
@@ -186,30 +230,43 @@ export function beginPanelDrag(
   );
   if (!down) {
     preview();
-    // Menu-started placement: hovering previews the same candidates as a drag, and a click confirms one.
-    const at = (event: PointerEvent | MouseEvent) => targets.find(t => contains(t.hit, event.clientX, event.clientY));
-    window.addEventListener('pointermove', event => preview(at(event) ?? current), options);
-    window.addEventListener(
-      'click',
-      event => {
-        const target = at(event);
-        event.preventDefault();
-        event.stopPropagation();
-        abort();
-        if (target) commit(target);
-      },
-      options,
-    );
+    if (input === 'keyboard') {
+      window.addEventListener('pointerdown', abort, options);
+    } else {
+      window.addEventListener('pointermove', event => preview(at(event.clientX, event.clientY)), options);
+      window.addEventListener(
+        'pointerdown',
+        event => {
+          if (event.button === 0 && at(event.clientX, event.clientY)) event.preventDefault();
+        },
+        options,
+      );
+      window.addEventListener(
+        'click',
+        event => {
+          const target = event.detail > 0 ? at(event.clientX, event.clientY) : undefined;
+          abort();
+          if (!target || !frame.isConnected) return;
+          event.preventDefault();
+          event.stopPropagation();
+          commit(target);
+        },
+        options,
+      );
+    }
     return session;
   }
   const editing = workspace.dataset.layoutEditing === 'true';
   const resolve = (event: PointerEvent): DropTarget | undefined => {
     const { clientX: x, clientY: y } = event;
     if (!contains(area, x, y)) return;
-    const target = editing && targets.find(t => contains(t.hit, x, y));
+    if (editing && isIgnored(x, y)) return;
+    const target = editing && at(x, y);
     if (target) return target;
-    if (editing && ignoredSlots.some(box => contains(box, x, y))) return;
-    if (record && home && contains(home, x, y)) return { kind: 'dock', label: 'ここに戻す', previewRect: home };
+    if (home && contains(home, x, y)) {
+      if (record) return { kind: 'dock', label: 'ここに戻す', previewRect: home };
+      if (!editing) return;
+    }
     const point = record
       ? floatingPosition(frame, record, x - down.clientX, y - down.clientY)
       : { left: clamp(x - bounds.left - 100, 10000), top: clamp(y - bounds.top - 18, 10000) };
@@ -232,8 +289,11 @@ export function beginPanelDrag(
       if (event.pointerId !== down.pointerId || (!active && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 6))
         return;
       event.preventDefault();
-      if (!active) workspace.setPointerCapture(down.pointerId);
-      active = true;
+      if (!active) {
+        workspace.setPointerCapture(down.pointerId);
+        suppressDragClick(down.pointerId);
+        active = true;
+      }
       preview(resolve(event));
     },
     options,
