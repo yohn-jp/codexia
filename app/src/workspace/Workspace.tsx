@@ -1185,7 +1185,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     if (panelId) onActivePanelChange?.(panelId);
   };
 
-  return (
+  const surface = (
     <section
       ref={workspaceRef}
       className={`${styles.workspace} st-workspace st-workspace-${mode}`}
@@ -1315,11 +1315,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           presetRevision={presetRevision}
         />
       </div>
-      {message ? (
-        <StatusMessage className={`${styles.messageLine} st-workspace-message`} frame="notice" role="status" aria-live="polite">
-          {message}
-        </StatusMessage>
-      ) : null}
       {floating.map(item => (
         <FloatingFrame
           key={item.panelId}
@@ -1332,5 +1327,15 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         />
       ))}
     </section>
+  );
+  return (
+    <div className={styles.workspaceWithNotice}>
+      {surface}
+      {message ? (
+        <StatusMessage className={`${styles.messageLine} st-workspace-message`} frame="notice" role="status" aria-live="polite">
+          {message}
+        </StatusMessage>
+      ) : null}
+    </div>
   );
 }

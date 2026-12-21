@@ -33,8 +33,25 @@ const controlSelectors = {
   '&:focus-visible': { zIndex: '2' },
 } satisfies StyleRule['selectors'];
 
+const workspaceSurfaceAnchor = '--st-workspace-surface';
+
+/** The entire floating coordinate space ends before its sibling notice, without changing its origin. */
+export const workspaceWithNotice = style({
+  display: 'flex',
+  flex: '1 1 auto',
+  flexDirection: 'column',
+  minInlineSize: '0',
+  minBlockSize: '0',
+  anchorScope: workspaceSurfaceAnchor,
+});
+
+/** Maximized frames retain their viewport offsets but stop at the bottom of the actual workspace. */
+const maximizedInsets = `145px 14px max(42px, anchor(${workspaceSurfaceAnchor} bottom, 42px)) 70px`;
+const narrowMaximizedInsets = `110px 7px max(35px, anchor(${workspaceSurfaceAnchor} bottom, 35px)) 50px`;
+
 /** Presentation of the workspace root; `--paper`, `--line` and `--toolbar-bg` are read by feature panels. */
 export const workspace = style({
+  anchorName: workspaceSurfaceAnchor,
   position: 'relative',
   display: 'flex',
   width: '100%',
@@ -379,7 +396,7 @@ const panelRule = (maximized: boolean, editor: boolean, elsewhere: boolean): Sty
   ...(maximized
     ? {
         position: 'fixed',
-        inset: '145px 14px 42px 70px',
+        inset: maximizedInsets,
         width: 'auto',
         height: 'auto',
         maxWidth: 'none',
@@ -565,7 +582,7 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   minWidth: '180px',
   minHeight: '150px',
   ...(maximized
-    ? { inset: '145px 14px 42px 70px', width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
+    ? { inset: maximizedInsets, width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
     : {
         left: floatDisplayedLeft,
         top: floatDisplayedTop,
@@ -580,7 +597,7 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   background: themeVars.paper,
   boxShadow: themeVars.shadowFloatActive,
   overflow: 'hidden',
-  ...(maximized ? { '@media': { '(max-width: 760px)': { inset: '110px 7px 35px 50px' } } } : {}),
+  ...(maximized ? { '@media': { '(max-width: 760px)': { inset: narrowMaximizedInsets } } } : {}),
   selectors: { '&:focus-within': { zIndex: maximized ? '35' : '9' } },
 });
 export const floatFrame = styleVariants({ plain: false, maximized: true }, m => floatFrameRule(m));
