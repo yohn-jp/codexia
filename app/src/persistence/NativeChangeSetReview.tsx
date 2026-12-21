@@ -596,13 +596,15 @@ export function NativeChangeSetReview({
           </span>
         )}
       </div>
-      {Boolean(feedback) && (
-        <StatusMessage
-          className="native-review-message"
-          frame="notice"
-          role={confirmedFeedback ? 'status' : 'alert'}
-          tone={confirmedFeedback ? 'success' : 'error'}
-        >
+      <div role="status" aria-label="提案の操作結果" aria-atomic="true">
+        {confirmedFeedback && feedback && (
+          <StatusMessage frame="notice" tone="success">
+            {feedback}
+          </StatusMessage>
+        )}
+      </div>
+      {!confirmedFeedback && feedback && (
+        <StatusMessage frame="notice" role="alert" tone="error">
           {feedback}
         </StatusMessage>
       )}
@@ -667,13 +669,13 @@ export function NativeChangeSetReview({
           <span aria-hidden="true" className={styles.emptyMark}>
             —
           </span>
-          <h3 className={styles.emptyTitle}>この一覧にはまだ変更提案がありません。</h3>
+          <h3 className={styles.emptyTitle}>一括適用の提案はありません。</h3>
           <p className={styles.emptyText}>承認待ちや適用済みの変更が届くと、ここに表示されます。</p>
         </div>
       )}
       {changeSets !== null && changeSets.length > 0 && (
         <div className={styles.layout}>
-          <aside className={styles.queue} aria-label="変更提案一覧">
+          <aside className={styles.queue} aria-label="一括適用の提案一覧">
             <div className={styles.queueHeading}>
               <h3 className={styles.queueTitle}>提案一覧</h3>
               <span className={styles.queueCount}>{changeSets.length}件</span>

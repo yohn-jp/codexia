@@ -165,10 +165,14 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.changeSetId);
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.id);
   await expect(page.locator('.native-changeset-card')).toContainText('"expectedVersion": null');
+  const review = page.getByRole('region', { name: '変更提案' });
+  const confirmed = review.getByRole('status', { name: '提案の操作結果' });
+  await expect(confirmed).toBeEmpty();
+  const priorRegion = await confirmed.evaluateHandle(node => node);
   await page.getByRole('button', { name: '承認する' }).click();
   await expect(page.locator('.native-changeset-card')).toContainText('承認済み・未適用');
-  const review = page.getByRole('region', { name: '変更提案' });
-  await expect(review.getByRole('status').filter({ hasText: '承認を確認しました。適用は別の明示操作です。' })).toBeVisible();
+  await expect(confirmed).toHaveText('承認を確認しました。適用は別の明示操作です。');
+  expect(await confirmed.evaluate((node, prior) => node === prior, priorRegion)).toBe(true);
   const approved = await author.fetch(`/api/v1/persistence/projects/${project.id}/changesets/${proposal.changeSetId}`);
   expect(approved.ok()).toBe(true);
   const { changeSet: approvedChangeSet } = (await approved.json()) as { changeSet: { status: string; version: number } };
@@ -189,9 +193,8 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
     } else await route.continue();
   });
   await page.getByRole('button', { name: '承認済み提案を適用' }).click();
-  await expect(page.locator('.native-review-message')).toContainText(
-    '適用receiptはまだ確認できません。再試行は同じChangeSet versionで行います。',
-  );
+  await expect(review.getByRole('alert')).toContainText('適用receiptはまだ確認できません。再試行は同じChangeSet versionで行います。');
+  await expect(confirmed).toBeEmpty();
   await page.getByRole('button', { name: '承認済み提案を適用' }).click();
   await expect(page.getByRole('region', { name: '適用receipt' })).toBeVisible();
   expect(applyVersions).toEqual([approvedChangeSet.version, approvedChangeSet.version]);
@@ -450,6 +453,7 @@ test('author review shows durable Core status once when IndexedDB journal is una
   const feed = page.getByRole('region', { name: 'Core提案の承認と適用状況' });
   await expect(feed).toContainText('Server-only Core review');
   await expect(feed).toContainText(coreProposalId);
+  await expect(page.getByRole('heading', { name: '一括適用の提案はありません。' })).toBeVisible();
   expect(await page.locator('.proposal-card').filter({ hasText: coreProposalId }).count()).toBe(1);
 });
 
@@ -626,7 +630,7 @@ test('project switch fences a late unified-feed response and withdrawn author sc
   const reviewTab = page.getByRole('tab', { name: '提案レビュー' });
   if (await reviewTab.isVisible()) await reviewTab.click();
   await expect(page.getByRole('heading', { name: '変更提案', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'この一覧にはまだ変更提案がありません。' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '一括適用の提案はありません。' })).toBeVisible();
   await expect(page.locator('.native-changeset-card')).toHaveCount(0);
 
   // The standalone session DTO authorizes editing through authorScope.
