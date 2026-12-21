@@ -65,120 +65,99 @@ function sourceLabel(source: string): string {
 
 type ReviewField = { label: string; value: unknown };
 
-function operationLabel(operation: ChangeSetOperation): string {
-  switch (operation.type) {
-    case 'document.update':
-      return '文書の情報を更新';
-    case 'document.delete':
-      return '文書を削除';
-    case 'module.record.save':
-      return 'モジュール記録を更新';
-    case 'document.create':
-      return '文書を作成';
-    case 'document.save':
-      return '原稿を変更';
-    case 'document.restore':
-      return '原稿Revisionを復元';
-    case 'knowledge.node.save':
-      return '知識を更新';
-    case 'knowledge.alias.save':
-      return '別名を登録';
-    case 'knowledge.relation.save':
-      return '関係を登録';
-    case 'evidence.anchor.save':
-      return '引用根拠を登録';
-    case 'evidence.mention.save':
-      return '根拠と知識を結ぶ';
-    case 'evidence.assertion.save':
-      return '命題を更新';
-    case 'evidence.assertion.link':
-      return '命題と根拠を結ぶ';
-    case 'knowledge.merge':
-      return '知識を統合';
-    default:
-      return '未対応の操作';
-  }
-}
+type OperationDescriptor<O extends ChangeSetOperation> = {
+  label: string;
+  target(operation: O): string;
+  fields(operation: O): ReviewField[];
+};
 
-function operationTarget(operation: ChangeSetOperation): string {
-  switch (operation.type) {
-    case 'document.update':
-    case 'document.delete':
-    case 'document.save':
-    case 'document.restore':
-      return operation.command.documentId;
-    case 'document.create':
-      return operation.command.title;
-    case 'module.record.save':
-      return `${operation.command.moduleId} · ${operation.command.key}`;
-    case 'knowledge.node.save':
-      return operation.command.name || operation.command.id;
-    case 'knowledge.alias.save':
-      return operation.command.surface || operation.command.nodeId;
-    case 'knowledge.relation.save':
-      return `${operation.command.sourceId} → ${operation.command.targetId}`;
-    case 'evidence.anchor.save':
-      return `原稿 ${operation.command.documentId}`;
-    case 'evidence.mention.save':
-      return `知識 ${operation.command.nodeId}`;
-    case 'evidence.assertion.save':
-      return operation.command.id;
-    case 'evidence.assertion.link':
-      return operation.command.assertionId;
-    case 'knowledge.merge':
-      return `${mergePlanName(operation.command.plan, 'source')} → ${mergePlanName(operation.command.plan, 'target')}`;
-    default:
-      return '対象を確認できません';
-  }
-}
-
-function operationFields(operation: ChangeSetOperation): ReviewField[] {
-  switch (operation.type) {
-    case 'document.update':
+const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescriptor<Extract<ChangeSetOperation, { type: T }>> } = {
+  'document.update': {
+    label: '文書の情報を更新',
+    target: operation => operation.command.documentId,
+    fields: operation => {
       return [
         ...(operation.command.title !== undefined ? [{ label: '文書名', value: operation.command.title }] : []),
         ...(operation.command.parentId !== undefined ? [{ label: '親文書', value: operation.command.parentId ?? 'なし' }] : []),
         ...(operation.command.orderKey !== undefined ? [{ label: '並び順', value: operation.command.orderKey }] : []),
       ];
-    case 'document.delete':
-      return [{ label: '文書ID', value: operation.command.documentId }];
-    case 'module.record.save':
+    },
+  },
+  'document.delete': {
+    label: '文書を削除',
+    target: operation => operation.command.documentId,
+    fields: operation => [{ label: '文書ID', value: operation.command.documentId }],
+  },
+  'module.record.save': {
+    label: 'モジュール記録を更新',
+    target: operation => `${operation.command.moduleId} · ${operation.command.key}`,
+    fields: operation => {
       return [
         { label: 'モジュール', value: operation.command.moduleId },
         { label: '記録キー', value: operation.command.key },
         { label: '変更後の値', value: operation.command.value },
       ];
-    case 'document.create':
+    },
+  },
+  'document.create': {
+    label: '文書を作成',
+    target: operation => operation.command.title,
+    fields: operation => {
       return [
         { label: '文書名', value: operation.command.title },
         { label: '文書種別', value: operation.command.kind },
         { label: '親文書', value: operation.command.parentId ?? 'なし' },
       ];
-    case 'document.save':
+    },
+  },
+  'document.save': {
+    label: '原稿を変更',
+    target: operation => operation.command.documentId,
+    fields: operation => {
       return [
         { label: '変更箇所', value: `${operation.command.changes.length}件` },
         { label: '基準Revision', value: operation.command.baseRevisionId },
       ];
-    case 'document.restore':
+    },
+  },
+  'document.restore': {
+    label: '原稿Revisionを復元',
+    target: operation => operation.command.documentId,
+    fields: operation => {
       return [
         { label: '現在の基準Revision', value: operation.command.baseRevisionId },
         { label: '復元元Revision', value: operation.command.sourceRevisionId },
       ];
-    case 'knowledge.node.save':
+    },
+  },
+  'knowledge.node.save': {
+    label: '知識を更新',
+    target: operation => operation.command.name || operation.command.id,
+    fields: operation => {
       return [
         { label: '名前', value: operation.command.name },
         { label: '種類', value: operation.command.type },
         { label: '状態', value: operation.command.status },
         { label: '属性', value: operation.command.attributes },
       ];
-    case 'knowledge.alias.save':
+    },
+  },
+  'knowledge.alias.save': {
+    label: '別名を登録',
+    target: operation => operation.command.surface || operation.command.nodeId,
+    fields: operation => {
       return [
         { label: '別名', value: operation.command.surface },
         { label: '対象の知識ID', value: operation.command.nodeId },
         { label: '適用範囲', value: operation.command.scope ?? '指定なし' },
         { label: '状態', value: operation.command.status },
       ];
-    case 'knowledge.relation.save':
+    },
+  },
+  'knowledge.relation.save': {
+    label: '関係を登録',
+    target: operation => `${operation.command.sourceId} → ${operation.command.targetId}`,
+    fields: operation => {
       return [
         { label: '関係元', value: operation.command.sourceId },
         { label: '関係先', value: operation.command.targetId },
@@ -186,14 +165,24 @@ function operationFields(operation: ChangeSetOperation): ReviewField[] {
         { label: '状態', value: operation.command.status },
         { label: '有効範囲', value: operation.command.validity },
       ];
-    case 'evidence.anchor.save':
+    },
+  },
+  'evidence.anchor.save': {
+    label: '引用根拠を登録',
+    target: operation => `原稿 ${operation.command.documentId}`,
+    fields: operation => {
       return [
         { label: '文書ID', value: operation.command.documentId },
         { label: 'Revision', value: operation.command.revisionId },
         { label: '引用範囲', value: `${operation.command.fromUtf16}–${operation.command.toUtf16}` },
         { label: '状態', value: operation.command.status },
       ];
-    case 'evidence.mention.save':
+    },
+  },
+  'evidence.mention.save': {
+    label: '根拠と知識を結ぶ',
+    target: operation => `知識 ${operation.command.nodeId}`,
+    fields: operation => {
       return [
         { label: '根拠ID', value: operation.command.evidenceId },
         { label: '知識ID', value: operation.command.nodeId },
@@ -201,7 +190,12 @@ function operationFields(operation: ChangeSetOperation): ReviewField[] {
         { label: '確度', value: operation.command.confidence },
         { label: '状態', value: operation.command.status },
       ];
-    case 'evidence.assertion.save':
+    },
+  },
+  'evidence.assertion.save': {
+    label: '命題を更新',
+    target: operation => operation.command.id,
+    fields: operation => {
       return [
         { label: '命題', value: operation.command.proposition },
         {
@@ -216,22 +210,48 @@ function operationFields(operation: ChangeSetOperation): ReviewField[] {
         { label: '物語上の時間', value: operation.command.narrativeTime },
         { label: '状態', value: operation.command.status },
       ];
-    case 'evidence.assertion.link':
+    },
+  },
+  'evidence.assertion.link': {
+    label: '命題と根拠を結ぶ',
+    target: operation => operation.command.assertionId,
+    fields: operation => {
       return [
         { label: '命題ID', value: operation.command.assertionId },
         { label: '根拠ID', value: operation.command.evidenceId },
         { label: '根拠の役割', value: operation.command.role },
       ];
-    case 'knowledge.merge':
+    },
+  },
+  'knowledge.merge': {
+    label: '知識を統合',
+    target: operation => `${mergePlanName(operation.command.plan, 'source')} → ${mergePlanName(operation.command.plan, 'target')}`,
+    fields: operation => {
       return [
         { label: '統合元', value: mergePlanName(operation.command.plan, 'source') },
         { label: '統合先', value: mergePlanName(operation.command.plan, 'target') },
         { label: 'Preview snapshot', value: operation.command.projectVersion },
         { label: 'Preview digest', value: operation.command.previewDigest },
       ];
-    default:
-      return [];
-  }
+    },
+  },
+};
+
+function operationDescriptor(operation: ChangeSetOperation): OperationDescriptor<ChangeSetOperation> | undefined {
+  // 永続化済みpayloadは未知の種別を含みうるため、型の網羅に加えて実行時にも未対応を許容する。
+  return (operationDescriptors as Record<string, OperationDescriptor<ChangeSetOperation> | undefined>)[operation.type];
+}
+
+function operationLabel(operation: ChangeSetOperation): string {
+  return operationDescriptor(operation)?.label ?? '未対応の操作';
+}
+
+function operationTarget(operation: ChangeSetOperation): string {
+  return operationDescriptor(operation)?.target(operation) ?? '対象を確認できません';
+}
+
+function operationFields(operation: ChangeSetOperation): ReviewField[] {
+  return operationDescriptor(operation)?.fields(operation) ?? [];
 }
 
 function versionValue(operation: ChangeSetOperation): number | null | undefined {
@@ -270,6 +290,13 @@ async function sha256(value: string): Promise<string> {
   return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+async function loadVerifiedRevision(projectId: string, documentId: string, revisionId: string, signal: AbortSignal, mismatch: string) {
+  const { revision } = await api.persistenceDocument(projectId, documentId, signal, revisionId);
+  if (!revision || revision.id !== revisionId || revision.projectId !== projectId || revision.documentId !== documentId)
+    throw new Error(mismatch);
+  return revision;
+}
+
 function DocumentBodyReview({ projectId, operation }: { projectId: string; operation: ChangeSetOperation }) {
   const [result, setResult] = useState<{ before: string; after: string } | { error: string } | null>(null);
   useEffect(() => {
@@ -280,36 +307,24 @@ function DocumentBodyReview({ projectId, operation }: { projectId: string; opera
       try {
         if (operation.type === 'document.save') {
           const command = operation.command;
-          const base = await api.persistenceDocument(projectId, command.documentId, controller.signal, command.baseRevisionId);
-          const revision = base.revision;
-          if (
-            !revision ||
-            revision.id !== command.baseRevisionId ||
-            revision.projectId !== projectId ||
-            revision.documentId !== command.documentId
-          ) {
-            throw new Error('基準Revisionの識別子を照合できません。');
-          }
+          const revision = await loadVerifiedRevision(
+            projectId,
+            command.documentId,
+            command.baseRevisionId,
+            controller.signal,
+            '基準Revisionの識別子を照合できません。',
+          );
           const after = replayDocumentTextChanges(revision.markdown, command.changes);
           if ((await sha256(after)) !== command.resultingSha256) throw new Error('変更後本文のハッシュが提案と一致しません。');
           if (!controller.signal.aborted) setResult({ before: revision.markdown, after });
         } else {
           const command = operation.command;
+          const mismatch = '復元元または基準Revisionの識別子を照合できません。';
           const [base, source] = await Promise.all([
-            api.persistenceDocument(projectId, command.documentId, controller.signal, command.baseRevisionId),
-            api.persistenceDocument(projectId, command.documentId, controller.signal, command.sourceRevisionId),
+            loadVerifiedRevision(projectId, command.documentId, command.baseRevisionId, controller.signal, mismatch),
+            loadVerifiedRevision(projectId, command.documentId, command.sourceRevisionId, controller.signal, mismatch),
           ]);
-          if (
-            base.revision?.id !== command.baseRevisionId ||
-            base.revision.projectId !== projectId ||
-            base.revision.documentId !== command.documentId ||
-            source.revision?.id !== command.sourceRevisionId ||
-            source.revision.projectId !== projectId ||
-            source.revision.documentId !== command.documentId
-          ) {
-            throw new Error('復元元または基準Revisionの識別子を照合できません。');
-          }
-          if (!controller.signal.aborted) setResult({ before: base.revision.markdown, after: source.revision.markdown });
+          if (!controller.signal.aborted) setResult({ before: base.markdown, after: source.markdown });
         }
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -458,14 +473,12 @@ export function NativeChangeSetReview({
   const detail = reviewSnapshot.context.detail;
   const feedback = message || reviewSnapshot.context.message;
   const reviewOutcomeSequence = reviewSnapshot.context.outcomeSequence;
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+  const sourceInspection = useRef<AbortController | null>(null);
+  const cancelSourceInspection = useCallback(() => {
+    sourceInspection.current?.abort();
+    sourceInspection.current = null;
   }, []);
-  const sequence = useRef(0);
+  useEffect(() => cancelSourceInspection, [cancelSourceInspection]);
   const loadedRequest = useRef(requestedChangeSetId);
   const projectIdRef = useRef(projectId);
   useLayoutEffect(() => {
@@ -475,12 +488,12 @@ export function NativeChangeSetReview({
 
   const load = useCallback(
     (requestedId?: string) => {
-      sequence.current += 1;
+      cancelSourceInspection();
       setMessage('');
       setSourceQuote(null);
       reviewActor.send({ type: 'LOAD.REQUESTED', requestedId, canWrite, showCoreReviews });
     },
-    [canWrite, reviewActor, showCoreReviews],
+    [cancelSourceInspection, canWrite, reviewActor, showCoreReviews],
   );
 
   useEffect(() => {
@@ -497,9 +510,9 @@ export function NativeChangeSetReview({
     if (!projectId) return;
     load(loadedRequest.current ?? undefined);
     return () => {
-      sequence.current += 1;
+      cancelSourceInspection();
     };
-  }, [load, projectId]);
+  }, [cancelSourceInspection, load, projectId]);
 
   useEffect(() => {
     if (!projectId || busy || !requestedChangeSetId || requestedChangeSetId === loadedRequest.current) return;
@@ -509,12 +522,12 @@ export function NativeChangeSetReview({
 
   const inspect = useCallback(
     (id: string) => {
-      sequence.current += 1;
+      cancelSourceInspection();
       setSourceQuote(null);
       setMessage('');
       reviewActor.send({ type: 'SELECT.REQUESTED', id });
     },
-    [reviewActor],
+    [cancelSourceInspection, reviewActor],
   );
 
   const updateAfterAction = useCallback(
@@ -527,29 +540,27 @@ export function NativeChangeSetReview({
   );
 
   async function inspectSource(anchor: SaveEvidenceAnchorCommand, key: string) {
-    const sourceSequence = sequence.current;
+    cancelSourceInspection();
+    const controller = new AbortController();
+    sourceInspection.current = controller;
     setSourceQuote(null);
     try {
-      const result = await api.persistenceDocument(projectId, anchor.documentId, undefined, anchor.revisionId);
-      if (!mounted.current || sequence.current !== sourceSequence) return;
-      const revision = result.revision;
-      if (
-        !revision ||
-        revision.id !== anchor.revisionId ||
-        revision.projectId !== projectId ||
-        revision.documentId !== anchor.documentId ||
-        anchor.fromUtf16 < 0 ||
-        anchor.toUtf16 <= anchor.fromUtf16 ||
-        anchor.toUtf16 > revision.markdown.length
-      )
+      const revision = await loadVerifiedRevision(
+        projectId,
+        anchor.documentId,
+        anchor.revisionId,
+        controller.signal,
+        '提案の引用元Revisionまたは範囲を確認できません。',
+      );
+      if (anchor.fromUtf16 < 0 || anchor.toUtf16 <= anchor.fromUtf16 || anchor.toUtf16 > revision.markdown.length)
         throw new Error('提案の引用元Revisionまたは範囲を確認できません。');
       const quote = revision.markdown.slice(anchor.fromUtf16, anchor.toUtf16);
       const digest = await sha256(quote);
-      if (!mounted.current || sequence.current !== sourceSequence) return;
+      if (controller.signal.aborted) return;
       if (digest !== anchor.quoteSha256) throw new Error('引用元のハッシュが提案と一致しません。');
       setSourceQuote({ key, quote });
     } catch (error) {
-      if (mounted.current && sequence.current === sourceSequence) setMessage(errorText(error));
+      if (!controller.signal.aborted) setMessage(errorText(error));
     }
   }
 
