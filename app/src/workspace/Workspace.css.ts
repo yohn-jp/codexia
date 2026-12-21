@@ -419,27 +419,34 @@ export const panelTitle = style({
   whiteSpace: 'nowrap',
 });
 
-export const frameActions = styleVariants({ idle: false, editing: true }, editing => ({
-  display: editing ? 'flex' : 'none',
+const actionRow = style({
+  display: 'flex',
+  flex: '0 0 auto',
   gridArea: 'actions',
   alignItems: 'center',
+  whiteSpace: 'nowrap',
   gap: '4px',
-}));
-
-const frameButtonRule = (hide: boolean): StyleRule => ({
-  minWidth: '28px',
-  minHeight: '2.75rem',
-  paddingBlock: '3px',
-  paddingInline: hide ? '0.45rem' : '6px',
-  border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '4px',
-  color: themeVars.muted,
-  background: 'transparent',
-  fontSize: '12px',
-  selectors: controlSelectors,
 });
-export const frameButton = style(frameButtonRule(false));
-export const hideButton = style(frameButtonRule(true));
+export const frameActions = styleVariants({
+  shown: [actionRow],
+  quiet: [
+    actionRow,
+    {
+      '@media': {
+        '(hover: hover) and (pointer: fine)': {
+          selectors: {
+            [`${panelHeading.plain}:not(:hover):not(:focus-within) &`]: {
+              inlineSize: '0',
+              overflow: 'hidden',
+              opacity: 0,
+              pointerEvents: 'none',
+            },
+          },
+        },
+      },
+    },
+  ],
+});
 
 export const dragGrip = style({
   gridArea: 'grip',
@@ -591,14 +598,6 @@ export const floatTitle = style({
   whiteSpace: 'nowrap',
   fontSize: '12px',
   fontWeight: '650',
-});
-
-export const floatHandleButton = style({
-  ...controlBase,
-  flex: '0 0 auto',
-  padding: '3px 7px',
-  fontSize: '11px',
-  selectors: controlSelectors,
 });
 
 export const floatContent = style({ minWidth: '0', minHeight: '0', overflow: 'auto', flex: '1' });

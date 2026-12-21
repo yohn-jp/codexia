@@ -557,10 +557,10 @@ async function panelAction(page: Page, name: string) {
 async function floatOutlineFromList(page: Page) {
   await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
   await openPanelMenu(page);
-  const action = workspaceToolbar(page).getByRole('button', { name: '作品と構成を別ウィンドウにする', exact: true });
-  await expect(action).toHaveText('別ウィンドウ');
-  await action.click();
-  await closePanelMenu(page);
+  const action = workspaceToolbar(page).getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+  await expect(action).toHaveText('浮かせる');
+  await action.press('Enter');
+  await expect(page.locator('[data-floating-panel="outline"]').getByRole('button', { name: '作品と構成をドックに戻す' })).toBeFocused();
 }
 
 test('writing keeps the outline and editor visible while tools share the right tab group', async ({ page, authorizeAuthor }) => {
@@ -577,8 +577,8 @@ test('writing keeps the outline and editor visible while tools share the right t
     await useLayoutControl(page, '執筆');
     await openPanelMenu(page);
     const list = toolbar.locator('.st-workspace-panel-menu-list');
-    const action = list.getByRole('button', { name: '作品と構成を別ウィンドウにする', exact: true });
-    await expect(action).toHaveText('別ウィンドウ');
+    const action = list.getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+    await expect(action).toHaveText('浮かせる');
     await expect(action).toBeInViewport({ ratio: 1 });
     for (const surface of [page.locator('html'), page.locator('.st-studio-topbar'), list, action]) {
       expect(await surface.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -1497,9 +1497,23 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(manuscript).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 
-  await floatOutlineFromList(page);
+  // 通常見出しはホバーだけでは動かず、TabとEnterで下書きを保ったまま分離できる。
+  const outline = workspace.locator('[data-workspace-panel="outline"]');
+  const heading = outline.locator('header');
+  const detach = heading.getByRole('button', { name: '作品と構成を浮かせる', exact: true });
+  await heading.hover();
+  await expect(detach).toBeInViewport({ ratio: 1 });
+  await expect(workspace.locator('[data-floating-panel]')).toHaveCount(0);
+  await outline.focus();
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Tab');
+  await expect(heading.getByRole('button', { name: '作品と構成を最大化' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(detach).toBeFocused();
+  await page.keyboard.press('Enter');
   const floating = workspace.locator('[data-floating-panel="outline"]');
   await expect(floating).toBeVisible();
+  await expect(floating.getByRole('button', { name: '作品と構成をドックに戻す' })).toBeFocused();
   await workspace.getByRole('button', { name: '構成へ', exact: true }).click();
   await expect(floating.getByRole('treeitem', { selected: true })).toBeFocused();
   await expect(workspace.locator('[data-workspace-panel="outline"]')).toHaveCount(0);
@@ -1523,7 +1537,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
     })
     .toBeGreaterThan(docked.width * docked.height);
   await expect(manuscript).toHaveText(draft);
-  await editorPanel.getByRole('button', { name: '原稿を元に戻す' }).click();
+  await editorPanel.getByRole('button', { name: '原稿を元のサイズに戻す' }).click();
   await expect(workspace).not.toHaveAttribute('data-maximized-panel', 'editor');
   await expect
     .poll(async () => {
@@ -1569,9 +1583,9 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(floating).toBeVisible();
-  const dockButton = floating.getByRole('button', { name: 'パネルをドックへ戻す' });
+  const dockButton = floating.getByRole('button', { name: '作品と構成をドックに戻す' });
   await dockButton.click({ trial: true });
-  await floating.getByRole('button', { name: 'パネルを最大化' }).click({ trial: true });
+  await floating.getByRole('button', { name: '作品と構成を最大化' }).click({ trial: true });
   expect((await workspaceStorage(page)).raw).toBe(stored.raw);
   await useLayoutControl(page, '配置を保存');
   expect(parseStoredWorkspace((await workspaceStorage(page)).raw).floating).toEqual(savedRecord.floating);
@@ -1579,8 +1593,9 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect.poll(floatingPlacement).toEqual(beforeReload);
   await expect(page.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
 
-  await dockButton.click();
-  await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
+  await dockButton.press('Space');
+  await expect(outline).toBeVisible();
+  await expect.poll(() => outline.evaluate(frame => frame.contains(document.activeElement))).toBe(true);
   await expect(workspace.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
 });
 
