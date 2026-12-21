@@ -792,7 +792,7 @@ export interface BrowserEditorDocument {
  * Layout: `stack` (form root), `section` (group; the host draws the divider between groups), `field` (label wrapping one
  * control), `compact` (narrow wrapper of a short control), `consent` (label row of one `check` or `radio`), `actions` (button row).
  * Text: `heading` (section heading, one level only), `help` (explanation), `endpoint` (connection target), `status` (live message),
- * `result` (preformatted output). Controls: `text`, `select`, `check`, `radio`, `primary`, `secondary`.
+ * `result` (preformatted output). Lists: `list` (list of results) and `item` (one result; the host draws the divider between items). Controls: `text`, `select`, `check`, `radio`, `primary`, `secondary`.
  * Presentation stays independent of action and HTTP contracts, and adding a part is a contract change.
  */
 export type BrowserPanelFormPart =
@@ -812,7 +812,9 @@ export type BrowserPanelFormPart =
   | 'secondary'
   | 'status'
   | 'endpoint'
-  | 'result';
+  | 'result'
+  | 'list'
+  | 'item';
 
 /** Browser modules mount real domain UI into shared slots without author approval authority. */
 export interface BrowserModuleContext {
@@ -875,3 +877,4 @@ export interface RecentActivityItem extends RecentActivityInput {
 export interface RecentActivityResponse {
   items: RecentActivityItem[];
 }
+export { type PanelForm, panelForm } from './panel-form.js';
