@@ -104,13 +104,13 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: 
     if (!hasSearched || context.signal.aborted) return;
     generation += 1;
     results.replaceChildren();
-    run.disabled = false;
+    run.ariaDisabled = null;
     run.textContent = '検索';
     if (!conditionsInvalidated) status.textContent = '検索条件が変更されました。再検索してください。';
     conditionsInvalidated = true;
   };
   const onSearch = async () => {
-    if (run.disabled || context.signal.aborted) return;
+    if (run.ariaDisabled === 'true' || context.signal.aborted) return;
     if (!query.value.trim()) {
       status.textContent = prompt;
       return;
@@ -127,8 +127,9 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: 
       includeSemantic: includeSemantic.checked,
     };
     results.replaceChildren();
-    run.disabled = true;
-    run.textContent = '検索';
+    // Keep keyboard focus on the action so the same button can retry after a failure.
+    run.ariaDisabled = 'true';
+    run.textContent = '検索中';
     status.textContent = '検索しています…';
     try {
       const result = await invokeResult(context, 'search.query', submitted);
@@ -164,28 +165,36 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, cleanup: 
       const semantic = Array.isArray(data.semanticResults) ? data.semanticResults : [];
       const modes: Record<string, string> = { fulltext: '全文', exact: '完全一致', prefix: '前方一致' };
       const summary = [
-        `「${submitted.query.trim()}」：${hits.length} 件`,
+        `「${submitted.query.trim()}」：${submitted.includeSemantic ? '語句 ' : ''}${hits.length} 件`,
         modes[submitted.mode] ?? submitted.mode,
         submitted.scope.trim() || '全範囲',
         `${String(data.indexedDocuments ?? 0)} 文書を索引`,
       ];
       if (submitted.includeSemantic && !warnings.some(code => code.startsWith('semantic_unavailable:')))
         summary.push(`意味検索 ${semantic.length} 件`);
+      run.textContent = '検索';
       const notes = [...new Set(warnings.map(searchWarning))];
       if (indexDiffers(result.snapshot, data.indexSnapshot))
         notes.unshift('最新の変更が検索結果に反映されていない可能性があります。再検索してください。');
-      if (!hits.length) notes.push('検索した範囲に一致する語句がありません。別の検索語で試してください。');
+      if (!hits.length) {
+        notes.push(
+          submitted.includeSemantic && semantic.length > 0
+            ? '語句の一致はありませんが、意味検索では候補が見つかりました。'
+            : '検索した範囲に一致する語句がありません。別の検索語で試してください。',
+        );
+      }
       status.textContent = summary.join(' · ') + (notes.length ? `。${notes.join(' ')}` : '');
     } catch (error) {
       if (context.signal.aborted || current !== generation) return;
       if (error instanceof Error && 'code' in error && error.code === 'invalid_input') {
+        run.textContent = '検索';
         status.textContent = '検索条件を確認してください。範囲を指定する場合は、作品内のパスを入力します。';
       } else {
         status.textContent = '検索できませんでした。同じ条件で再試行できます。';
         run.textContent = '再試行';
       }
     } finally {
-      if (!context.signal.aborted && current === generation) run.disabled = false;
+      if (!context.signal.aborted && current === generation) run.ariaDisabled = null;
     }
   };
   run.addEventListener('click', onSearch);
