@@ -75,12 +75,13 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       const hits = Array.isArray(data.results) ? (data.results as Array<Record<string, unknown>>) : [];
       for (const hit of hits) {
         const item = element('li', undefined, 'item');
-        const title = typeof hit.title === 'string' && hit.title && !UUID.test(hit.title) ? hit.title : '名前のない文書';
+        const named = typeof hit.title === 'string' && hit.title !== '' && !UUID.test(hit.title);
+        const title = named ? String(hit.title) : hit.kind === 'term' ? '用語' : '文書';
         const path = typeof hit.path === 'string' ? hit.path : '';
         item.append(element('strong', title));
         if (typeof hit.snippet === 'string' && hit.snippet) item.append(element('p', hit.snippet));
-        item.append(element('small', hit.kind === 'term' ? '用語' : '文書', 'help'));
-        const open = form.button(`「${title}」を開く`);
+        if (named) item.append(element('small', hit.kind === 'term' ? '用語' : '文書', 'help'));
+        const open = form.button(named ? `「${title}」を開く` : 'この文書を開く');
         open.dataset.testid = 'search-result-open';
         const onOpen = async () => {
           if (!context.navigateDocument) {
