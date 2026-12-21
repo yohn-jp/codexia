@@ -1,11 +1,25 @@
 import type {
   BrowserModuleContext,
   BrowserModuleDefinition,
+  BrowserPanelFormPart,
   PublicShareReaderIndex,
   PublicShareReaderScene,
   PublicShareReaderSource,
 } from '@codexia/contracts';
-import { createElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type CSSProperties,
+  createContext,
+  createElement,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import { publicReaderOrigin, publicReaderUrl } from './share-url.js';
 
@@ -51,28 +65,63 @@ interface ShareInfo {
 
 const DEFAULT_COVER = 'meta/scriptorium/modules/publishing/assets/cover.jpg';
 
-function buttonStyle(danger = false): React.CSSProperties {
-  return {
-    border: '1px solid #a0a0a0',
-    borderRadius: 5,
-    padding: '0.4rem 0.7rem',
-    background: danger ? '#7d1d2b' : '#f5f5f5',
-    color: danger ? 'white' : 'inherit',
-    cursor: 'pointer',
-  };
-}
+/** Presentation comes only from the host's `BrowserPanelFormPart` classes; the module owns no color, size or border. */
+const PartClass = createContext<(part: BrowserPanelFormPart) => string>(() => '');
+const usePart = () => useContext(PartClass);
 
-function fieldStyle(): React.CSSProperties {
-  return { border: '1px solid #999', borderRadius: 4, padding: '0.35rem 0.45rem', maxWidth: '100%' };
-}
-
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children }: { title?: string; children: ReactNode }) {
+  const part = usePart();
   return (
-    <section style={{ borderTop: '1px solid #aaa', padding: '1rem 0', display: 'grid', gap: 12 }}>
-      <h3 style={{ margin: 0 }}>{title}</h3>
+    <section className={part('section')}>
+      {title ? <h4 className={part('heading')}>{title}</h4> : null}
       {children}
     </section>
   );
+}
+
+function Help({ children }: { children: ReactNode }) {
+  return <p className={usePart()('help')}>{children}</p>;
+}
+
+const FieldId = createContext<string | undefined>(undefined);
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className={usePart()('field')}>
+      <label htmlFor={id}>{label}</label>
+      <FieldId.Provider value={id}>{children}</FieldId.Provider>
+    </div>
+  );
+}
+
+function TextInput(props: ComponentProps<'input'>) {
+  return <input id={useContext(FieldId)} {...props} className={usePart()('text')} />;
+}
+
+function SelectInput(props: ComponentProps<'select'>) {
+  return <select id={useContext(FieldId)} {...props} className={usePart()('select')} />;
+}
+
+function Choice({ label, type, ...props }: { label: string; type: 'checkbox' | 'radio' } & Omit<ComponentProps<'input'>, 'type'>) {
+  const part = usePart();
+  return (
+    <label className={part('consent')}>
+      <input {...props} type={type} className={part(type === 'radio' ? 'radio' : 'check')} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+function Button({
+  tone = 'secondary',
+  ...props
+}: { tone?: 'primary' | 'secondary' } & Omit<ComponentProps<'button'>, 'type' | 'className'>) {
+  return <button {...props} type="button" className={usePart()(tone)} />;
+}
+
+function Actions({ children }: { children: ReactNode }) {
+  return <div className={usePart()('actions')}>{children}</div>;
 }
 
 function usePublishingContext(context: BrowserModuleContext) {
@@ -148,67 +197,50 @@ function ScopeFields({
 }) {
   const volume = tree?.volumes.find(item => item.id === volumeId);
   const chapters = volume?.chapters ?? [];
-  return (
-    <div style={{ display: 'grid', gap: 8 }}>
-      {tree !== null ? <p style={{ margin: 0 }}>作品 {tree.title}</p> : null}
-      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend>範囲</legend>
-        {(['all', 'volume', 'chapter'] as const).map(value => (
-          <label
-            key={value}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              minHeight: 44,
-              marginRight: 12,
-              paddingInline: 4,
-              cursor: 'pointer',
-            }}
-          >
-            <input type="radio" name={radioName} checked={scope === value} onChange={() => setScope(value)} disabled={disabled} />
-            {value === 'all' ? '全文' : value === 'volume' ? '巻' : '章'}
-          </label>
+  const part = usePart();
+  const volumeSelect = (
+    <Field label="巻">
+      <SelectInput value={volumeId} onChange={event => setVolumeId(event.target.value)} disabled={disabled || !tree?.volumes.length}>
+        {(tree?.volumes ?? []).map(item => (
+          <option key={item.id} value={item.id}>
+            {item.title}
+          </option>
         ))}
-      </fieldset>
-      {scope !== 'all' && (
-        <label style={{ display: 'grid', gap: 4 }}>
-          巻
-          <select
-            style={fieldStyle()}
-            value={volumeId}
-            onChange={event => setVolumeId(event.target.value)}
-            disabled={disabled || !tree?.volumes.length}
-          >
-            {(tree?.volumes ?? []).map(item => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      </SelectInput>
+    </Field>
+  );
+  return (
+    <div className={part('stack')}>
+      {tree !== null ? <Help>作品：{tree.title}</Help> : null}
+      <div role="radiogroup" aria-label="範囲" className={part('actions')}>
+        {(['all', 'volume', 'chapter'] as const).map(value => (
+          <Choice
+            key={value}
+            type="radio"
+            name={radioName}
+            checked={scope === value}
+            onChange={() => setScope(value)}
+            disabled={disabled}
+            label={value === 'all' ? '全文' : value === 'volume' ? '巻' : '章'}
+          />
+        ))}
+      </div>
+      {scope !== 'all' && volumeSelect}
       {scope === 'chapter' && (
-        <label style={{ display: 'grid', gap: 4 }}>
-          章
-          <select
-            style={fieldStyle()}
-            value={chapterId}
-            onChange={event => setChapterId(event.target.value)}
-            disabled={disabled || !chapters.length}
-          >
+        <Field label="章">
+          <SelectInput value={chapterId} onChange={event => setChapterId(event.target.value)} disabled={disabled || !chapters.length}>
             {chapters.map(item => (
               <option key={item.id} value={item.id}>
                 {item.title}
               </option>
             ))}
-          </select>
-        </label>
+          </SelectInput>
+        </Field>
       )}
-      <p style={{ margin: 0 }} role="status">
+      <output className={part('status')}>
         書き出す範囲：{scopeLabel(tree, scope, volumeId, chapterId)}。生成時点で保存済みの本文が対象です。未保存の入力と
         {scope === 'all' ? '作者用ノート' : '選択範囲外の章・作者用ノート'}は含まれません。
-      </p>
+      </output>
     </div>
   );
 }
@@ -227,6 +259,19 @@ function useScopeIds(tree: ProjectTree | null) {
     setChapterId(prior => (chapters.some(item => item.id === prior) ? prior : (chapters[0]?.id ?? '')));
   }, [volume]);
   return { volumeId, setVolumeId, chapterId, setChapterId };
+}
+
+function previewLayout(preset: string): CSSProperties {
+  return {
+    writingMode: 'vertical-rl',
+    whiteSpace: 'pre-wrap',
+    overflowX: 'auto',
+    maxHeight: '70vh',
+    padding: 16,
+    fontFamily: 'serif',
+    fontSize: '14px',
+    lineHeight: preset === 'bunko' ? 2 : 1.8,
+  };
 }
 
 function downloadBase64(filename: string, contentBase64: string, mediaType: string) {
@@ -305,13 +350,10 @@ function ExportPanels({
   return (
     <>
       {contributionId === 'publishing.export.plaintext' && (
-        <Panel title="書き出し">
-          <p style={{ margin: 0 }}>
-            選択した範囲の保存済み本文をテキストファイルに書き出します。読者への受け渡しはファイルを取得した後に行います。
-          </p>
+        <Section>
+          <Help>選択した範囲の保存済み本文をテキストファイルに書き出します。読者への受け渡しはファイルを取得した後に行います。</Help>
           {sharedScope('publishing-plaintext-scope')}
-          <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend>原稿記法</legend>
+          <Section title="原稿記法">
             {(
               [
                 ['raw', 'そのまま'],
@@ -320,40 +362,45 @@ function ExportPanels({
                 ['narou', 'なろう向け'],
               ] as const
             ).map(([value, label]) => (
-              <label key={value} style={{ marginRight: 12 }}>
-                <input type="radio" name="publishing-plaintext-markup" checked={mode === value} onChange={() => setMode(value)} />
-                {label}
-              </label>
+              <Choice
+                key={value}
+                type="radio"
+                name="publishing-plaintext-markup"
+                checked={mode === value}
+                onChange={() => setMode(value)}
+                label={label}
+              />
             ))}
-          </fieldset>
-          <button
-            type="button"
-            style={buttonStyle()}
-            disabled={Boolean(busy) || empty}
-            onClick={() =>
-              void exportFile(
-                'publishing.export.plaintext',
-                {
-                  ...exportInput,
-                  stripMarkup: mode === 'plain',
-                  ...(mode === 'kakuyomu' || mode === 'narou' ? { dialect: mode } : {}),
-                },
-                '選択した範囲を書き出します。本文をダウンロードしてよいですか？',
-              )
-            }
-          >
-            {busy ? '書き出し中…' : 'テキストをダウンロード'}
-          </button>
-        </Panel>
+          </Section>
+          <Actions>
+            <Button
+              tone="primary"
+              disabled={Boolean(busy) || empty}
+              onClick={() =>
+                void exportFile(
+                  'publishing.export.plaintext',
+                  {
+                    ...exportInput,
+                    stripMarkup: mode === 'plain',
+                    ...(mode === 'kakuyomu' || mode === 'narou' ? { dialect: mode } : {}),
+                  },
+                  '選択した範囲を書き出します。本文をダウンロードしてよいですか？',
+                )
+              }
+            >
+              {busy ? '書き出し中…' : 'テキストをダウンロード'}
+            </Button>
+          </Actions>
+          {empty && tree !== null ? <Help>選択した範囲に本文がありません。範囲を変えてください。</Help> : null}
+          <Status error={error || treeError} status={status} />
+        </Section>
       )}
 
       {contributionId === 'publishing.export.epub' && <EpubPanel context={context} tree={tree} treeError={treeError} />}
 
       {contributionId === 'publishing.export.vertical-print' && (
-        <Panel title="印刷範囲と組版">
-          <p style={{ margin: 0 }}>
-            選択した範囲の保存済み本文を縦書きで確認できます。PDF ファイルの作成はブラウザーの印刷画面で行います。
-          </p>
+        <Section title="印刷範囲と組版">
+          <Help>選択した範囲の保存済み本文を縦書きで確認できます。PDF ファイルの作成はブラウザーの印刷画面で行います。</Help>
           <ScopeFields
             tree={tree}
             scope={verticalScope}
@@ -362,41 +409,32 @@ function ExportPanels({
             disabled={Boolean(busy)}
             radioName="publishing-vertical-scope"
           />
-          <label>
-            組版
-            <select style={fieldStyle()} value={preset} onChange={event => setPreset(event.target.value)}>
+          <Field label="組版">
+            <SelectInput value={preset} onChange={event => setPreset(event.target.value)}>
               {(['bunko', 'standard', 'wide'] as const).map(item => (
                 <option key={item} value={item}>
                   {item === 'bunko' ? '文庫判' : item === 'standard' ? '標準' : 'ゆったり'}
                 </option>
               ))}
-            </select>
-          </label>
-          <button type="button" style={buttonStyle()} disabled={Boolean(busy) || verticalEmpty} onClick={() => void makePreview(false)}>
-            プレビュー
-          </button>
-          <button type="button" style={buttonStyle()} disabled={Boolean(busy) || verticalEmpty} onClick={() => void makePreview(true)}>
-            印刷 / PDF
-          </button>
+            </SelectInput>
+          </Field>
+          <Actions>
+            <Button disabled={Boolean(busy) || verticalEmpty} onClick={() => void makePreview(false)}>
+              プレビュー
+            </Button>
+            <Button tone="primary" disabled={Boolean(busy) || verticalEmpty} onClick={() => void makePreview(true)}>
+              印刷 / PDF
+            </Button>
+          </Actions>
+          {verticalEmpty && tree !== null ? <Help>選択した範囲に本文がありません。範囲を変えてください。</Help> : null}
           {preview !== null && (
-            <article
-              aria-label="縦書き印刷プレビュー"
-              style={{
-                writingMode: 'vertical-rl',
-                whiteSpace: 'pre-wrap',
-                overflowX: 'auto',
-                maxHeight: '70vh',
-                padding: 16,
-                fontFamily: 'serif',
-                fontSize: '14px',
-                lineHeight: preset === 'bunko' ? 2 : 1.8,
-              }}
-            >
+            // The vertical layout is the function of this preview (a measured print format), not a theme color or size.
+            <article aria-label="縦書き印刷プレビュー" style={previewLayout(preset)}>
               {preview || '対象範囲に本文がありません'}
             </article>
           )}
           <Status error={error || treeError} status={status} />
-        </Panel>
+        </Section>
       )}
     </>
   );
@@ -469,11 +507,11 @@ function EpubPanel({ context, tree, treeError }: { context: BrowserModuleContext
     }
   }
   return (
-    <Panel title="本文の範囲・表紙・付録">
-      <p style={{ margin: 0 }}>
+    <Section title="本文の範囲・表紙・付録">
+      <Help>
         選択した範囲の保存済み本文を、目次・ルビ・傍点を含む EPUB3
         ファイルに書き出します。読者への受け渡しはファイルを取得した後に行います。
-      </p>
+      </Help>
       <ScopeFields
         tree={tree}
         scope={scope}
@@ -485,35 +523,33 @@ function EpubPanel({ context, tree, treeError }: { context: BrowserModuleContext
         disabled={busy}
         radioName="publishing-epub-scope"
       />
-      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
-        <input type="checkbox" checked={cover} onChange={event => setCover(event.target.checked)} />
-        表紙を含める
-      </label>
+      <Choice type="checkbox" checked={cover} onChange={event => setCover(event.target.checked)} label="表紙を含める" />
       {cover ? (
-        <label style={{ display: 'grid', gap: 4 }}>
-          表紙パス
-          <input style={fieldStyle()} value={coverPath} onChange={event => setCoverPath(event.target.value)} spellCheck={false} />
-          <small>プロジェクトルート相対です。ファイルが無ければ表紙なしで出力します。</small>
-        </label>
+        <Field label="表紙ファイルの場所">
+          <TextInput value={coverPath} onChange={event => setCoverPath(event.target.value)} spellCheck={false} />
+          <Help>作品の保存場所からの相対パスです。ファイルが無ければ表紙なしで出力します。</Help>
+        </Field>
       ) : null}
-      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
-        <input type="checkbox" checked={appendix} onChange={event => setAppendix(event.target.checked)} />
-        図鑑付録（登場人物・設定・場所）を含める
-      </label>
-      {appendix ? (
-        <p role="status" style={{ margin: 0 }}>
-          図鑑付録を含める設定です。本文とは別に付録の内容も確認してから渡してください。
-        </p>
-      ) : null}
-      <button type="button" style={buttonStyle()} disabled={busy || empty} onClick={() => void download()}>
-        {busy ? '書き出し中…' : 'EPUB をダウンロード'}
-      </button>
+      <Choice
+        type="checkbox"
+        checked={appendix}
+        onChange={event => setAppendix(event.target.checked)}
+        label="図鑑付録（登場人物・設定・場所）を含める"
+      />
+      {appendix ? <Help>図鑑付録を含める設定です。本文とは別に付録の内容も確認してから渡してください。</Help> : null}
+      <Actions>
+        <Button tone="primary" disabled={busy || empty} onClick={() => void download()}>
+          {busy ? '書き出し中…' : 'EPUB をダウンロード'}
+        </Button>
+      </Actions>
+      {empty && tree !== null ? <Help>選択した範囲に本文がありません。範囲を変えてください。</Help> : null}
       <Status error={error || treeError} status={status} />
-    </Panel>
+    </Section>
   );
 }
 
 function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tree: ProjectTree | null }) {
+  const part = usePart();
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
@@ -574,40 +610,29 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
       ? selectedEpisode.scopeId
       : (availableVolumes.find(volume => volume.chapters.some(chapter => chapter.id === selectedEpisode?.scopeId))?.id ?? '');
   const selectedChapters = availableVolumes.find(volume => volume.id === selectedVolume)?.chapters ?? [];
+  const sceneChoices = selectedChapters.find(chapter => chapter.id === selectedEpisode?.scopeId)?.scenes ?? [];
   return (
-    <Panel title="話数と巻・章の対応">
-      <p style={{ margin: 0 }}>投稿サイトの話数と巻・章の対応を保存します。公開日は原稿メタデータとして保持されます。</p>
-      <div style={{ display: 'flex', gap: 16, alignItems: 'start' }}>
-        <div>
-          <ul style={{ listStyle: 'none', padding: 0, maxHeight: 240, overflow: 'auto' }}>
-            {episodes.length ? (
-              episodes.map(episode => (
-                <li key={episode.id}>
-                  <button
-                    type="button"
-                    style={buttonStyle()}
-                    aria-pressed={episode.id === selected}
-                    onClick={() => setSelected(episode.id)}
-                  >
-                    第{episode.number}話{episode.title ? ` · ${episode.title}` : ''}
-                  </button>
-                </li>
-              ))
-            ) : (
-              <li>まだありません</li>
-            )}
+    <Section title="話数と巻・章の対応">
+      <Help>投稿サイトの話数と巻・章の対応を保存します。公開日は原稿メタデータとして保持されます。</Help>
+      <Section title="公開回">
+        {episodes.length ? (
+          <ul className={part('list')}>
+            {episodes.map(episode => (
+              <li key={episode.id} className={part('item')}>
+                <Button aria-pressed={episode.id === selected} onClick={() => setSelected(episode.id)}>
+                  第{episode.number}話{episode.title ? ` · ${episode.title}` : ''}
+                </Button>
+              </li>
+            ))}
           </ul>
-          <button
-            type="button"
-            style={buttonStyle()}
-            disabled={busy || !tree?.volumes.some(volume => volume.chapters.length)}
-            onClick={addEpisode}
-          >
+        ) : (
+          <Help>公開回はまだありません。「追加」から作成できます。</Help>
+        )}
+        <Actions>
+          <Button disabled={busy || !tree?.volumes.some(volume => volume.chapters.length)} onClick={addEpisode}>
             追加
-          </button>
-          <button
-            type="button"
-            style={buttonStyle(true)}
+          </Button>
+          <Button
             disabled={busy || !selected}
             onClick={() => {
               const next = episodes.filter(episode => episode.id !== selected);
@@ -615,135 +640,118 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
               setSelected(next[0]?.id ?? '');
             }}
           >
-            削除
-          </button>
-        </div>
-        {selectedEpisode !== null ? (
-          <div style={{ display: 'grid', gap: 8, flex: 1 }}>
-            <label>
-              話数{' '}
-              <input
-                style={fieldStyle()}
-                type="number"
-                min={1}
-                value={selectedEpisode.number}
-                onChange={event => patchSelected({ number: Math.max(1, Number(event.target.value) || 1) })}
-              />
-            </label>
-            <label>
-              タイトル{' '}
-              <input style={fieldStyle()} value={selectedEpisode.title} onChange={event => patchSelected({ title: event.target.value })} />
-            </label>
-            <label>
-              公開日{' '}
-              <input
-                style={fieldStyle()}
-                type="date"
-                value={selectedEpisode.publishedAt?.slice(0, 10) ?? ''}
-                onChange={event => patchSelected({ publishedAt: event.target.value || null })}
-              />
-            </label>
-            <label>
-              範囲
-              <select
-                style={fieldStyle()}
-                value={selectedEpisode.scope}
-                onChange={event => {
-                  const nextScope = event.target.value as 'volume' | 'chapter';
-                  const nextVolume = availableVolumes[0];
-                  patchSelected({
-                    scope: nextScope,
-                    scopeId: nextScope === 'volume' ? (nextVolume?.id ?? '') : (nextVolume?.chapters[0]?.id ?? ''),
-                  });
-                }}
-              >
-                <option value="volume">巻</option>
-                <option value="chapter">章</option>
-              </select>
-            </label>
-            {selectedEpisode.scope === 'volume' ? (
-              <label>
-                巻{' '}
-                <select
-                  style={fieldStyle()}
-                  value={selectedEpisode.scopeId}
-                  onChange={event => patchSelected({ scopeId: event.target.value })}
+            選択した公開回を削除
+          </Button>
+        </Actions>
+        {tree !== null && !tree.volumes.some(volume => volume.chapters.length) ? <Help>章がないため追加できません。</Help> : null}
+      </Section>
+      {selectedEpisode !== null ? (
+        <Section title="選択中の公開回">
+          <Field label="話数">
+            <TextInput
+              type="number"
+              min={1}
+              value={selectedEpisode.number}
+              onChange={event => patchSelected({ number: Math.max(1, Number(event.target.value) || 1) })}
+            />
+          </Field>
+          <Field label="タイトル">
+            <TextInput value={selectedEpisode.title} onChange={event => patchSelected({ title: event.target.value })} />
+          </Field>
+          <Field label="公開日">
+            <TextInput
+              type="date"
+              value={selectedEpisode.publishedAt?.slice(0, 10) ?? ''}
+              onChange={event => patchSelected({ publishedAt: event.target.value || null })}
+            />
+          </Field>
+          <Field label="範囲">
+            <SelectInput
+              value={selectedEpisode.scope}
+              onChange={event => {
+                const nextScope = event.target.value as 'volume' | 'chapter';
+                const nextVolume = availableVolumes[0];
+                patchSelected({
+                  scope: nextScope,
+                  scopeId: nextScope === 'volume' ? (nextVolume?.id ?? '') : (nextVolume?.chapters[0]?.id ?? ''),
+                });
+              }}
+            >
+              <option value="volume">巻</option>
+              <option value="chapter">章</option>
+            </SelectInput>
+          </Field>
+          {selectedEpisode.scope === 'volume' ? (
+            <Field label="巻">
+              <SelectInput value={selectedEpisode.scopeId} onChange={event => patchSelected({ scopeId: event.target.value })}>
+                {availableVolumes.map(volume => (
+                  <option key={volume.id} value={volume.id}>
+                    {volume.title}
+                  </option>
+                ))}
+              </SelectInput>
+            </Field>
+          ) : (
+            <>
+              <Field label="巻">
+                <SelectInput
+                  value={selectedVolume}
+                  onChange={event => {
+                    const volume = availableVolumes.find(item => item.id === event.target.value);
+                    patchSelected({ scopeId: volume?.chapters[0]?.id ?? '' });
+                  }}
                 >
                   {availableVolumes.map(volume => (
                     <option key={volume.id} value={volume.id}>
                       {volume.title}
                     </option>
                   ))}
-                </select>
-              </label>
-            ) : (
-              <>
-                <label>
-                  巻{' '}
-                  <select
-                    style={fieldStyle()}
-                    value={selectedVolume}
-                    onChange={event => {
-                      const volume = availableVolumes.find(item => item.id === event.target.value);
-                      patchSelected({ scopeId: volume?.chapters[0]?.id ?? '' });
-                    }}
-                  >
-                    {availableVolumes.map(volume => (
-                      <option key={volume.id} value={volume.id}>
-                        {volume.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  章{' '}
-                  <select
-                    style={fieldStyle()}
-                    value={selectedEpisode.scopeId}
-                    onChange={event => patchSelected({ scopeId: event.target.value })}
-                  >
-                    {selectedChapters.map(chapter => (
-                      <option key={chapter.id} value={chapter.id}>
-                        {chapter.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-            {selectedEpisode.scope === 'chapter' && (
-              <fieldset>
-                <legend>シーン注釈</legend>
-                {(selectedChapters.find(chapter => chapter.id === selectedEpisode.scopeId)?.scenes ?? []).map(scene => {
-                  const current = selectedEpisode.sceneIds ?? [];
-                  return (
-                    <label key={scene.id} style={{ display: 'block' }}>
-                      <input
+                </SelectInput>
+              </Field>
+              <Field label="章">
+                <SelectInput value={selectedEpisode.scopeId} onChange={event => patchSelected({ scopeId: event.target.value })}>
+                  {selectedChapters.map(chapter => (
+                    <option key={chapter.id} value={chapter.id}>
+                      {chapter.title}
+                    </option>
+                  ))}
+                </SelectInput>
+              </Field>
+              {sceneChoices.length > 0 ? (
+                <Section title="シーン注釈">
+                  {sceneChoices.map(scene => {
+                    const current = selectedEpisode.sceneIds ?? [];
+                    return (
+                      <Choice
+                        key={scene.id}
                         type="checkbox"
                         checked={current.includes(scene.id)}
                         onChange={() => {
                           const next = current.includes(scene.id) ? current.filter(id => id !== scene.id) : [...current, scene.id];
                           patchSelected({ sceneIds: next.length ? next : null });
                         }}
+                        label={scene.title}
                       />
-                      {scene.title}
-                    </label>
-                  );
-                })}
-              </fieldset>
-            )}
-          </div>
-        ) : null}
-      </div>
-      <button type="button" style={buttonStyle()} disabled={busy} onClick={() => void save()}>
-        {busy ? '保存中…' : 'レビューに保存'}
-      </button>
+                    );
+                  })}
+                </Section>
+              ) : null}
+            </>
+          )}
+        </Section>
+      ) : null}
+      <Actions>
+        <Button tone="primary" disabled={busy} onClick={() => void save()}>
+          {busy ? '保存中…' : 'レビューに保存'}
+        </Button>
+      </Actions>
       <Status error={error} status={status} />
-    </Panel>
+    </Section>
   );
 }
 
 function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tree: ProjectTree | null }) {
+  const part = usePart();
   const [shares, setShares] = useState<ShareInfo[]>([]);
   const [kind, setKind] = useState<'volume' | 'chapter' | 'scene'>('chapter');
   const [scopeId, setScopeId] = useState('');
@@ -835,135 +843,135 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
     }
   }
   return (
-    <Panel title="リンクの発行・失効を提案">
-      <p style={{ margin: 0 }}>
+    <Section title="リンクの発行・失効を提案">
+      <Help>
         読者は有効期限まで、選択した範囲の保存済み本文を閲覧できます。公開中に原稿を保存すると、読者がアクセスしたときの本文も変わります。
-      </p>
-      <p style={{ margin: 0 }}>リンクが失効すると、以後のリンク経由の閲覧が止まります。読者がすでに保存したコピーは手元に残ります。</p>
-      {!readerOrigin && <p role="status">公開読者サイトのHTTPS URLが未設定のため、配布用リンクを作成できません。</p>}
+      </Help>
+      <Help>リンクが失効すると、以後のリンク経由の閲覧が止まります。読者がすでに保存したコピーは手元に残ります。</Help>
+      {!readerOrigin && <Status error="公開読者サイトのHTTPS URLが未設定のため、配布用リンクを作成できません。" status="" />}
       {revealed !== null ? (
-        <div style={{ border: '1px solid #547a40', padding: 10, overflowWrap: 'anywhere' }}>
-          <p>
-            <strong>発行提案中：{revealed.target}</strong>
-          </p>
-          <p>
-            提案作成時点では読者はまだ開けません。「レビュー」作業面で提案 {revealed.proposalId}{' '}
-            を承認・適用し、共有リンク一覧が「公開済み」になったことを確認してから渡してください。
-          </p>
-          <p>URLは今回だけ表示されます。閉じる前に控えてください。</p>
-          <code>{revealed.url}</code>
-          <button type="button" style={buttonStyle()} onClick={() => setRevealed(null)}>
-            閉じる
-          </button>
-        </div>
+        <Section title={`発行提案中：${revealed.target}`}>
+          <Help>
+            提案作成時点では読者はまだ開けません。「レビュー」作業面で今回の提案を承認・適用し、共有リンク一覧が「公開済み」になったことを確認してから渡してください。
+          </Help>
+          <Help>URLは今回だけ表示されます。閉じる前に控えてください。</Help>
+          <code className={part('endpoint')}>{revealed.url}</code>
+          <Actions>
+            <Button onClick={() => setRevealed(null)}>閉じる</Button>
+          </Actions>
+        </Section>
       ) : null}
       <form
+        className={part('stack')}
         onSubmit={event => {
           event.preventDefault();
           void create();
         }}
-        style={{ display: 'grid', gap: 8 }}
       >
-        {tree !== null ? <p style={{ margin: 0 }}>作品 {tree.title}</p> : null}
-        <label>
-          範囲
-          <select style={fieldStyle()} value={kind} onChange={event => setKind(event.target.value as typeof kind)}>
+        {tree !== null ? <Help>作品：{tree.title}</Help> : null}
+        <Field label="範囲">
+          <SelectInput value={kind} onChange={event => setKind(event.target.value as typeof kind)}>
             <option value="volume">巻</option>
             <option value="chapter">章</option>
             <option value="scene">節</option>
-          </select>
-        </label>
-        <label>
-          対象
-          <select style={fieldStyle()} value={scopeId} onChange={event => setScopeId(event.target.value)} disabled={!options.length}>
+          </SelectInput>
+        </Field>
+        <Field label="対象">
+          <SelectInput value={scopeId} onChange={event => setScopeId(event.target.value)} disabled={!options.length}>
             {options.map(item => (
               <option key={item.id} value={item.id}>
                 {item.title}
               </option>
             ))}
-          </select>
-        </label>
-        <label>
-          表示名 <input style={fieldStyle()} value={label} onChange={event => setLabel(event.target.value)} maxLength={120} />
-        </label>
-        <label>
-          提案作成からの有効時間（時間）{' '}
-          <input style={fieldStyle()} type="number" min={1} max={87600} value={hours} onChange={event => setHours(event.target.value)} />
-        </label>
-        <p role="status" style={{ margin: 0 }}>
+          </SelectInput>
+        </Field>
+        {tree !== null && !options.length ? <Help>この範囲に対象がありません。別の範囲を選んでください。</Help> : null}
+        <Field label="表示名">
+          <TextInput value={label} onChange={event => setLabel(event.target.value)} maxLength={120} />
+        </Field>
+        <Field label="提案作成からの有効時間（時間）">
+          <TextInput type="number" min={1} max={87600} value={hours} onChange={event => setHours(event.target.value)} />
+        </Field>
+        <Help>
           発行予定：{tree?.title ?? '作品を確認中'}／{options.find(item => item.id === scopeId)?.title ?? '範囲未選択'}
           。有効時間は提案作成時点から{hours || '未設定'}
           時間です。承認・適用するまで読者は開けません。公開後は作品に保存した本文の更新が閲覧に反映されます。作者用ノートと選択範囲外の本文は公開されません。
-        </p>
-        <button type="submit" style={buttonStyle()} disabled={busy || !readerOrigin || !options.some(item => item.id === scopeId)}>
-          {busy ? '準備中…' : 'リンク発行の提案を作成'}
-        </button>
+        </Help>
+        <Actions>
+          <button type="submit" className={part('primary')} disabled={busy || !readerOrigin || !options.some(item => item.id === scopeId)}>
+            {busy ? '準備中…' : 'リンク発行の提案を作成'}
+          </button>
+        </Actions>
       </form>
-      <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 8 }}>
-        {shares.map(share => {
-          const scope = share.scope;
-          const title =
-            typeof scope === 'string'
-              ? (Object.values(targets)
-                  .flat()
-                  .find(item => item.id === scope)?.title ?? scope)
-              : scope.kind === 'project'
-                ? (tree?.title ?? scope.id)
-                : (targets[scope.kind].find(item => item.id === scope.id)?.title ?? scope.id);
-          const state = share.revokedAt ? '失効済み' : share.active ? '公開済み' : '期限切れ';
-          return (
-            <li key={share.id} style={{ border: '1px solid #aaa', padding: 8, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <span>
-                <strong>{share.label || title}</strong>
-                <br />
-                {title}
-                <br />
-                {share.tokenPrefix ? `${share.tokenPrefix}…` : share.id.slice(0, 8)} · {new Date(share.expiresAt).toLocaleString('ja-JP')}
-                <br />
-                <span>{state}</span>
-              </span>
-              {!share.revokedAt && (
-                <button type="button" style={buttonStyle(true)} disabled={busy} onClick={() => void revoke(share.id)}>
-                  失効の提案
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <Section title="発行済みのリンク">
+        {shares.length ? (
+          <ul className={part('list')}>
+            {shares.map(share => {
+              const scope = share.scope;
+              const title =
+                typeof scope === 'string'
+                  ? (Object.values(targets)
+                      .flat()
+                      .find(item => item.id === scope)?.title ?? '対象を確認できません')
+                  : scope.kind === 'project'
+                    ? (tree?.title ?? '作品全体')
+                    : (targets[scope.kind].find(item => item.id === scope.id)?.title ?? '対象を確認できません');
+              const state = share.revokedAt ? '失効済み' : share.active ? '公開済み' : '期限切れ';
+              return (
+                <li key={share.id} className={part('item')}>
+                  <strong>{share.label || title}</strong>
+                  <span>{title}</span>
+                  <span>
+                    {state} · 期限 {new Date(share.expiresAt).toLocaleString('ja-JP')}
+                  </span>
+                  {!share.revokedAt && (
+                    <Actions>
+                      <Button disabled={busy} onClick={() => void revoke(share.id)}>
+                        失効の提案を作成
+                      </Button>
+                    </Actions>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <Help>発行済みのリンクはまだありません。</Help>
+        )}
+      </Section>
       <Status error={error} status={status} />
-    </Panel>
+    </Section>
   );
 }
 
 function Status({ error, status }: { error: string; status: string }) {
+  const part = usePart();
   return (
     <>
       {error !== '' ? (
-        <p role="alert" style={{ color: '#a41426', margin: 0 }}>
+        <output role="alert" className={part('status')}>
           {error}
-        </p>
+        </output>
       ) : null}
-      {status !== '' ? (
-        <p role="status" style={{ margin: 0 }}>
-          {status}
-        </p>
-      ) : null}
+      {status !== '' ? <output className={part('status')}>{status}</output> : null}
     </>
   );
 }
 
 function SettingsView({ contributionId, context }: { contributionId: string; context: BrowserModuleContext }) {
   const { tree, treeError } = usePublishingContext(context);
+  const part = useCallback((name: BrowserPanelFormPart) => context.formClass?.(name) ?? '', [context]);
   return (
-    <div style={{ display: 'grid', gap: 12, maxWidth: 960 }}>
-      {treeError !== '' ? <Status error={treeError} status="" /> : null}
-      {contributionId.startsWith('publishing.export.') && (
-        <ExportPanels contributionId={contributionId} context={context} tree={tree} treeError={treeError} />
-      )}
-      {contributionId === 'publishing.episode-map' && <EpisodeMapPanel context={context} tree={tree} />}
-      {contributionId === 'publishing.share-links' && <ShareLinksPanel context={context} tree={tree} />}
-    </div>
+    <PartClass.Provider value={part}>
+      <div className={part('stack')}>
+        {contributionId.startsWith('publishing.export.') && (
+          <ExportPanels contributionId={contributionId} context={context} tree={tree} treeError={treeError} />
+        )}
+        {!contributionId.startsWith('publishing.export.') && treeError !== '' ? <Status error={treeError} status="" /> : null}
+        {contributionId === 'publishing.episode-map' && <EpisodeMapPanel context={context} tree={tree} />}
+        {contributionId === 'publishing.share-links' && <ShareLinksPanel context={context} tree={tree} />}
+      </div>
+    </PartClass.Provider>
   );
 }
 
@@ -1030,7 +1038,7 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
           <ul>
             {rootScenes.map(item => (
               <li key={item.id}>
-                <button type="button" style={buttonStyle()} disabled={busy} onClick={() => void openScene(item.id)}>
+                <button type="button" disabled={busy} onClick={() => void openScene(item.id)}>
                   {item.title}
                 </button>
               </li>
@@ -1047,7 +1055,7 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
               <ul>
                 {chapter.scenes.map(item => (
                   <li key={item.id}>
-                    <button type="button" style={buttonStyle()} disabled={busy} onClick={() => void openScene(item.id)}>
+                    <button type="button" disabled={busy} onClick={() => void openScene(item.id)}>
                       {item.title}
                     </button>
                   </li>
@@ -1058,12 +1066,12 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
         </section>
       ))}
       {scene !== null ? (
-        <article style={{ whiteSpace: 'pre-wrap', borderTop: '1px solid #aaa', paddingTop: 16 }}>
+        <article style={{ whiteSpace: 'pre-wrap' }}>
           <h2>{scene.title}</h2>
           {scene.body}
         </article>
       ) : null}
-      <Status error={error} status="" />
+      {error !== '' ? <p role="alert">{error}</p> : null}
     </main>
   );
 }

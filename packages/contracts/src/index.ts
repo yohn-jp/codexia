@@ -792,7 +792,7 @@ export interface BrowserEditorDocument {
  * Layout: `stack` (form root), `section` (group; the host draws the divider between groups), `field` (label wrapping one
  * control), `compact` (narrow wrapper of a short control), `consent` (label row of one `check` or `radio`), `actions` (button row).
  * Text: `heading` (section heading, one level only), `help` (explanation), `endpoint` (connection target), `status` (live message),
- * `result` (preformatted output). Controls: `text`, `select`, `check`, `radio`, `primary`, `secondary`.
+ * `result` (preformatted output). Lists: `list` (list of results) and `item` (one result; the host draws the divider between items). Controls: `text`, `select`, `check`, `radio`, `primary`, `secondary`.
  * Presentation stays independent of action and HTTP contracts, and adding a part is a contract change.
  */
 export type BrowserPanelFormPart =
@@ -812,7 +812,9 @@ export type BrowserPanelFormPart =
   | 'secondary'
   | 'status'
   | 'endpoint'
-  | 'result';
+  | 'result'
+  | 'list'
+  | 'item';
 
 /** Browser modules mount real domain UI into shared slots without author approval authority. */
 export interface BrowserModuleContext {
@@ -823,6 +825,8 @@ export interface BrowserModuleContext {
   formClass?(part: BrowserPanelFormPart): string;
   /** Read on demand so typing does not remount contributions or capture an obsolete draft. */
   readCurrentEditor?(): BrowserEditorDocument | null;
+  /** Re-read the active editor when the host commits an updated editor view, without remounting the panel. */
+  subscribeCurrentEditor?(listener: () => void): () => void;
   invoke(actionId: string, input: unknown): Promise<ActionResult>;
   /** The shell journals the complete proposal before acknowledging it to the module UI. */
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string): Promise<ChangeProposal>;

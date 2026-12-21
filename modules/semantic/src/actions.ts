@@ -37,6 +37,7 @@ import {
   CONTRADICTION_MID_BAND_MAX,
   CONTRADICTION_MID_BAND_MIN,
   type ContradictionCandidate,
+  type ContradictionEvidence,
   collectMentionGroups,
   detectSourceRuleContradictions,
   embeddingContradictionsToCandidates,
@@ -401,7 +402,7 @@ async function rebuildCandidates(
   context: ModuleActionContext,
   signal: AbortSignal,
   onProgress?: (phase: string, completed?: number, total?: number) => void,
-): Promise<{ candidates: ContradictionCandidate[]; indexAvailable: boolean }> {
+): Promise<{ candidates: ContradictionCandidate[]; indexAvailable: boolean; sourceEntities: ReadonlyMap<string, StoryEntity> }> {
   onProgress?.('reading_snapshot');
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   onProgress?.('checking_rules');
@@ -435,7 +436,11 @@ async function rebuildCandidates(
   onProgress?.('filtering_dismissals');
   const dismissalFile = await context.reader.read(DISMISSALS_PATH);
   const dismissed = dismissalFile ? parseDismissals(dismissalFile.content) : new Set<string>();
-  return { candidates: candidates.candidates.filter(candidate => !dismissed.has(candidate.id)), indexAvailable: candidates.indexAvailable };
+  return {
+    candidates: candidates.candidates.filter(candidate => !dismissed.has(candidate.id)),
+    indexAvailable: candidates.indexAvailable,
+    sourceEntities: story.entities,
+  };
 }
 
 export function createSemanticActions(moduleContext: ModuleContext): ModuleAction[] {
@@ -651,11 +656,22 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
           const result = await rebuildCandidates(moduleContext, context, task.signal, (phase, completed, total) =>
             task.update(phase, completed, total),
           );
-          task.update('complete', result.candidates.length, result.candidates.length);
+          const withSourceTitle = (evidence: ContradictionEvidence) => {
+            const source = result.sourceEntities.get(evidence.sceneId);
+            const title = typeof source?.raw.title === 'string' ? source.raw.title.trim() : '';
+            const sourceTitle = title || source?.name?.trim();
+            return sourceTitle ? { ...evidence, sourceTitle } : evidence;
+          };
+          const candidates = result.candidates.map(candidate => ({
+            ...candidate,
+            evidenceA: withSourceTitle(candidate.evidenceA),
+            evidenceB: withSourceTitle(candidate.evidenceB),
+          }));
+          task.update('complete', candidates.length, candidates.length);
           return {
             ok: true,
             snapshot: context.reader.snapshot,
-            data: { candidates: result.candidates, count: result.candidates.length, indexAvailable: result.indexAvailable, taskId },
+            data: { candidates, count: candidates.length, indexAvailable: result.indexAvailable, taskId },
           } as ActionResult;
         } finally {
           task.finish();

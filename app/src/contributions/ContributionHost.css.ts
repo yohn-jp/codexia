@@ -74,4 +74,13 @@ export const browserPanelForm: Record<BrowserPanelFormPart, string> = {
     overflowWrap: 'anywhere',
     selectors: { '&:empty': { position: 'absolute' } },
   }),
+  list: style({ listStyle: 'none', margin: 0, padding: 0, display: 'grid', minInlineSize: 0 }),
+  item: style({
+    display: 'grid',
+    gap: themeVars.spaceXs,
+    minInlineSize: 0,
+    paddingBlock: themeVars.spaceSm,
+    overflowWrap: 'anywhere',
+    selectors: { '&:not(:first-child)': { borderBlockStart: `1px solid ${themeVars.line}` } },
+  }),
 };

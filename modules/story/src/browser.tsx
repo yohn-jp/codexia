@@ -4,6 +4,25 @@ import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readStoryNotes } from './notes.js';
+import {
+  Actions,
+  AreaField,
+  Button,
+  ChoiceField,
+  Group,
+  Heading,
+  Help,
+  Item,
+  List,
+  Notice,
+  PartContext,
+  partOf,
+  Result,
+  Stack,
+  Text,
+  TextField,
+  usePart,
+} from './ui.js';
 
 type Entity = {
   id: string;
@@ -106,87 +125,73 @@ type ZukanSuggestion = {
   createdAt: string;
 };
 
-const panelStyle: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr)',
-  gap: '0.75rem',
-  minInlineSize: 0,
-  padding: '0.9rem',
-  overflowWrap: 'anywhere',
-};
-const boundedControl: React.CSSProperties = { maxInlineSize: '100%', minInlineSize: 0 };
-function fieldProps(context: BrowserModuleContext, part: 'field' | 'text' | 'select') {
-  return { className: context.formClass?.(part), style: boundedControl };
-}
-const rowStyle: React.CSSProperties = { display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' };
-const mutedStyle: React.CSSProperties = { opacity: 0.72, fontSize: '0.9em' };
-const buttonStyle: React.CSSProperties = { minHeight: '2.25rem', padding: '0.35rem 0.65rem' };
+type EditableField = { key: string; label: string; kind?: 'text' | 'textarea' | 'list' | 'number' | 'ref' | 'refs'; refType?: string };
+type RelationChoice = { kind: string; targetType?: string };
 
-const storyTerms: Record<string, string> = {
+const TYPE_LABELS: Record<string, string> = {
   character: '人物',
   location: '場所',
-  item: '小道具',
-  faction: '組織・集団',
+  item: '持ち物・道具',
+  faction: '勢力',
   event: '出来事',
   thread: '伏線',
-  scene: 'シーン',
+  scene: '場面',
   chapter: '章',
   volume: '巻',
-  arc: '物語の筋',
-  lore: '世界設定',
-  dialogue_sketch: '会話の下書き',
-  manuscript: '原稿',
-  note: 'メモ',
-  reader: '読者',
-  author: '作者',
+  arc: '物語の流れ',
+  lore: '設定',
+  dialogue_sketch: '会話スケッチ',
+};
+const RELATION_LABELS: Record<string, string> = {
+  plants: '仕込む',
+  advances: '進める',
+  payoff: '回収する',
+  planted: '仕込んだ場面',
   related: '関連',
   affiliated: '所属',
-  plants: '伏線を張る',
-  advances: '伏線を進める',
-  payoff: '伏線の回収',
-  planted: '提示済み',
+};
+const THREAD_STATE_LABELS: Record<string, string> = {
   unset: '未設定',
+  planted: '仕込み済み',
+  recalled: '思い出し済み',
   resolved: '回収済み',
-  recalled: '再登場',
-  estimated: '推定',
-  confirmed: '確定',
-  unknown: '不明',
-  appears: '登場',
-  mentions: '言及',
-  keyword: 'キーワード',
-  embedding: '意味の類似',
+};
+const PROPOSAL_STATUS_LABELS: Record<string, string> = {
+  proposed: '提案中',
+  stale: '内容が古い',
+  approved: '承認済み',
+  rejected: '却下済み',
+};
+const EVENT_KIND_LABELS: Record<string, string> = {
+  location: '居場所',
   acquaintance: '面識',
   ownership: '所有',
   knowledge: '知識',
   attribute: '属性',
-  rank: '地位',
-  affiliation: '所属',
-  life: '生死',
-  sandbox: '試作',
-  habit: '習慣',
-  proposed: '提案中',
-  approved: '承認済み',
-  rejected: '却下',
-  stale: '要再確認',
-  superseded: '更新済み',
-  held: '保留',
-  exception: '例外扱い',
-  open: '未確認',
-  warning: '注意',
-  error: 'エラー',
-  rule: '規則に基づく判定',
-  candidate: '候補',
-  approve: '承認',
-  reject: '却下',
-  update: '変更',
-  create: '作成',
 };
-function storyTerm(value: string): string {
-  return (Object.hasOwn(storyTerms, value) ? storyTerms[value] : undefined) ?? value;
-}
+const DISPOSITION_LABELS: Record<string, string> = {
+  confirmed: '確定する',
+  rejected: '却下する',
+  held: '保留する',
+  exception: '例外とする',
+};
+const SCOPE_LABELS = { author: '作者', character: '登場人物', reader: '読者' } as const;
+const PURPOSE_LABELS: Record<string, string> = {
+  'setting-qa': '設定について質問する',
+  'continuation-options': '続きの案を出す',
+  'first-read-reaction': '初めて読む人の反応を見る',
+};
+const CONFIDENCE_LABELS: Record<string, string> = { exact: '確実', estimated: '推定', unknown: '不明' };
 
-type EditableField = { key: string; label: string; kind?: 'text' | 'textarea' | 'list' | 'number' };
-type RelationChoice = { kind: string; targetType?: string };
+const label = (labels: Record<string, string>, key: string): string => labels[key] ?? key;
+const typeLabel = (type: string): string => label(TYPE_LABELS, type);
+const entityLabel = (entity: Entity): string => entity.name ?? String(entity.raw.title ?? '名称未設定');
+const splitList = (value: string): string[] =>
+  value
+    .split(/[,、]/)
+    .map(item => item.trim())
+    .filter(Boolean);
+
 function relationChoicesFor(entityType: string): RelationChoice[] {
   if (entityType === 'scene')
     return [
@@ -204,7 +209,7 @@ const EDITABLE_FIELDS: Record<string, EditableField[]> = {
   character: [
     { key: 'aliases', label: '別名', kind: 'list' },
     { key: 'status', label: '状態' },
-    { key: 'folder', label: 'フォルダー' },
+    { key: 'folder', label: '分類フォルダー' },
   ],
   location: [
     { key: 'region', label: '地域' },
@@ -212,66 +217,126 @@ const EDITABLE_FIELDS: Record<string, EditableField[]> = {
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
   item: [
-    { key: 'category', label: '分類' },
-    { key: 'owner', label: '所有者のID' },
+    { key: 'category', label: '種類' },
+    { key: 'owner', label: '持ち主', kind: 'ref', refType: 'character' },
     { key: 'status', label: '状態' },
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
   faction: [
-    { key: 'leader', label: '代表者のID' },
-    { key: 'members', label: '所属人物のID', kind: 'list' },
+    { key: 'leader', label: '指導者', kind: 'ref', refType: 'character' },
+    { key: 'members', label: '構成員', kind: 'refs', refType: 'character' },
     { key: 'status', label: '状態' },
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
   event: [
-    { key: 'date', label: '作中の日付' },
-    { key: 'location', label: '場所のID' },
-    { key: 'summary', label: 'あらすじ', kind: 'textarea' },
+    { key: 'date', label: '物語内の日付' },
+    { key: 'location', label: '場所', kind: 'ref', refType: 'location' },
+    { key: 'summary', label: '要約', kind: 'textarea' },
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
   thread: [
     { key: 'status', label: '状態' },
-    { key: 'resolution', label: '回収するシーンのID' },
+    { key: 'resolution', label: '回収する場面', kind: 'ref', refType: 'scene' },
     { key: 'keywords', label: 'キーワード', kind: 'list' },
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
   scene: [
-    { key: 'title', label: 'タイトル' },
-    { key: 'goal', label: 'シーンの目的', kind: 'textarea' },
+    { key: 'title', label: '題名' },
+    { key: 'goal', label: '場面の目的', kind: 'textarea' },
     { key: 'conflict', label: '葛藤', kind: 'textarea' },
-    { key: 'date', label: '作中の日付' },
-    { key: 'pov', label: '視点人物のID' },
-    { key: 'location', label: '場所のID' },
-    { key: 'appears', label: '登場する設定項目のID', kind: 'list' },
-    { key: 'mentions', label: '言及する設定項目のID', kind: 'list' },
+    { key: 'date', label: '物語内の日付' },
+    { key: 'pov', label: '視点人物', kind: 'ref', refType: 'character' },
+    { key: 'location', label: '場所', kind: 'ref', refType: 'location' },
+    { key: 'appears', label: '登場する項目', kind: 'refs' },
+    { key: 'mentions', label: '言及される項目', kind: 'refs' },
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
   chapter: [
-    { key: 'title', label: 'タイトル' },
-    { key: 'summary', label: 'あらすじ', kind: 'textarea' },
-    { key: 'order', label: '並び順', kind: 'number' },
+    { key: 'title', label: '題名' },
+    { key: 'summary', label: '要約', kind: 'textarea' },
+    { key: 'order', label: '順序', kind: 'number' },
   ],
   volume: [
-    { key: 'title', label: 'タイトル' },
-    { key: 'summary', label: 'あらすじ', kind: 'textarea' },
-    { key: 'order', label: '並び順', kind: 'number' },
+    { key: 'title', label: '題名' },
+    { key: 'summary', label: '要約', kind: 'textarea' },
+    { key: 'order', label: '順序', kind: 'number' },
   ],
   arc: [
     { key: 'status', label: '状態' },
     { key: 'resolution', label: '結末' },
-    { key: 'threads', label: '伏線のID', kind: 'list' },
+    { key: 'threads', label: '関わる伏線', kind: 'refs', refType: 'thread' },
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
   lore: [
     { key: 'aliases', label: '別名', kind: 'list' },
-    { key: 'summary', label: 'あらすじ', kind: 'textarea' },
+    { key: 'summary', label: '要約', kind: 'textarea' },
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
   dialogue_sketch: [
-    { key: 'title', label: 'タイトル' },
+    { key: 'title', label: '題名' },
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
 };
+
+/** One editable entity field. References are chosen by name; values stay the stored identifiers. */
+function FieldInput({
+  field,
+  value,
+  onChange,
+  entities,
+}: {
+  field: EditableField;
+  value: string;
+  onChange: (next: string) => void;
+  entities: Entity[];
+}) {
+  if (field.kind === 'ref' || field.kind === 'refs') {
+    const candidates = entities.filter(item => !field.refType || item.type === field.refType);
+    const selected = field.kind === 'refs' ? splitList(value) : value ? [value] : [];
+    const unknown = selected.filter(id => !candidates.some(item => item.id === id));
+    const options = (
+      <>
+        {field.kind === 'ref' ? <option value="">未設定</option> : null}
+        {candidates.map(item => (
+          <option key={item.id} value={item.id}>
+            {entityLabel(item)}
+            {field.refType ? '' : `（${typeLabel(item.type)}）`}
+          </option>
+        ))}
+        {unknown.map(id => (
+          <option key={id} value={id}>
+            見つからない項目
+          </option>
+        ))}
+      </>
+    );
+    return field.kind === 'refs' ? (
+      <ChoiceField
+        label={field.label}
+        multiple
+        value={selected}
+        onChange={event => onChange(Array.from(event.target.selectedOptions, option => option.value).join(', '))}
+      >
+        {options}
+      </ChoiceField>
+    ) : (
+      <ChoiceField label={field.label} value={value} onChange={event => onChange(event.target.value)}>
+        {options}
+      </ChoiceField>
+    );
+  }
+  return field.kind === 'textarea' ? (
+    <AreaField label={field.label} value={value} onChange={event => onChange(event.target.value)} />
+  ) : (
+    <TextField
+      label={field.label}
+      type={field.kind === 'number' ? 'number' : 'text'}
+      value={value}
+      placeholder={field.kind === 'list' ? '読点またはカンマで区切る' : undefined}
+      onChange={event => onChange(event.target.value)}
+    />
+  );
+}
 
 function patchSectionTree(sections: NotesSection[], path: number[], update: (section: NotesSection) => NotesSection): NotesSection[] {
   const [head, ...rest] = path;
@@ -298,21 +363,17 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
   const renderBlocks = (blocks: NotesBlock[], update: (index: number, change: (block: NotesBlock) => NotesBlock) => void, prefix: string) =>
     blocks.map((block, index) =>
       block.type === 'paragraph' ? (
-        <label key={`${prefix}-${index}`} style={{ display: 'grid', gap: '0.2rem' }}>
-          段落{' '}
-          <textarea
-            style={boundedControl}
-            value={block.text}
-            onChange={event => update(index, prior => (prior.type === 'paragraph' ? { ...prior, text: event.target.value } : prior))}
-          />
-        </label>
+        <AreaField
+          key={`${prefix}-${index}`}
+          label="段落"
+          value={block.text}
+          onChange={event => update(index, prior => (prior.type === 'paragraph' ? { ...prior, text: event.target.value } : prior))}
+        />
       ) : (
-        <fieldset style={boundedControl} key={`${prefix}-${index}`}>
-          <legend>{block.type === 'steps' ? '手順' : '用語と説明'}</legend>
+        <Group key={`${prefix}-${index}`} title={block.type === 'steps' ? '手順' : '用語と説明'}>
           {block.items.map((item, itemIndex) => (
-            <div key={itemIndex} style={rowStyle}>
-              <input
-                style={boundedControl}
+            <Actions key={itemIndex}>
+              <Text
                 aria-label="用語"
                 placeholder="用語"
                 value={item.term}
@@ -327,8 +388,7 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
                   )
                 }
               />
-              <input
-                style={boundedControl}
+              <Text
                 aria-label="説明"
                 placeholder="説明"
                 value={item.description}
@@ -343,27 +403,23 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
                   )
                 }
               />
-            </div>
+            </Actions>
           ))}
-        </fieldset>
+        </Group>
       ),
     );
   const renderSection = (section: NotesSection, path: number[]) => (
-    <fieldset key={path.join('.')} style={{ ...boundedControl, marginLeft: `${Math.min(path.length, 3) * 0.45}rem` }}>
-      <legend>メモの節</legend>
-      <input
-        style={boundedControl}
-        aria-label="節の見出し"
+    <Group key={path.join('.')} label="入れ子のメモ">
+      <TextField
+        label={path.length > 1 ? '小見出し' : '見出し'}
         value={section.heading}
         onChange={event =>
           onChange({ ...value, sections: patchSectionTree(value.sections, path, prior => ({ ...prior, heading: event.target.value })) })
         }
       />
       {renderBlocks(section.body, (index, change) => updateSectionBlock(path, index, change), `section-${path.join('-')}`)}
-      <div style={rowStyle}>
-        <button
-          type="button"
-          style={buttonStyle}
+      <Actions>
+        <Button
           onClick={() =>
             onChange({
               ...value,
@@ -375,10 +431,8 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
           }
         >
           段落を追加
-        </button>
-        <button
-          type="button"
-          style={buttonStyle}
+        </Button>
+        <Button
           onClick={() =>
             onChange({
               ...value,
@@ -390,10 +444,8 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
           }
         >
           小見出しを追加
-        </button>
-        <button
-          type="button"
-          style={buttonStyle}
+        </Button>
+        <Button
           onClick={() =>
             onChange({
               ...value,
@@ -407,32 +459,23 @@ function StructuredNotesEditor({ value, onChange }: { value: StructuredNotes; on
             })
           }
         >
-          この節を削除
-        </button>
-      </div>
+          この見出しを削除
+        </Button>
+      </Actions>
       {section.children.map((child, index) => renderSection(child, [...path, index]))}
-    </fieldset>
+    </Group>
   );
   return (
-    <section aria-label="設定メモの編集">
-      <h4>設定メモ</h4>
+    <Group title="メモ" label="構造化メモ">
       {renderBlocks(value.lead, (index, change) => updateLead(index, change), 'lead')}
-      <button
-        type="button"
-        style={buttonStyle}
-        onClick={() => onChange({ ...value, lead: [...value.lead, { type: 'paragraph', text: '' }] })}
-      >
-        冒頭に段落を追加
-      </button>
+      <Actions>
+        <Button onClick={() => onChange({ ...value, lead: [...value.lead, { type: 'paragraph', text: '' }] })}>冒頭の段落を追加</Button>
+        <Button onClick={() => onChange({ ...value, sections: [...value.sections, { heading: '', body: [], children: [] }] })}>
+          見出しを追加
+        </Button>
+      </Actions>
       {value.sections.map((section, index) => renderSection(section, [index]))}
-      <button
-        type="button"
-        style={buttonStyle}
-        onClick={() => onChange({ ...value, sections: [...value.sections, { heading: '', body: [], children: [] }] })}
-      >
-        見出しを追加
-      </button>
-    </section>
+    </Group>
   );
 }
 
@@ -448,22 +491,23 @@ function operationId(): string {
 function matchesEntitySearch(entity: Entity, query: string): boolean {
   const aliases = Array.isArray(entity.raw.aliases) ? entity.raw.aliases.filter((value): value is string => typeof value === 'string') : [];
   const tags = Array.isArray(entity.raw.tags) ? entity.raw.tags.filter((value): value is string => typeof value === 'string') : [];
-  const haystack = [entity.id, entity.type, entity.name, ...aliases, ...tags].join(' ').toLocaleLowerCase();
+  const haystack = [entityLabel(entity), typeLabel(entity.type), ...aliases, ...tags].join(' ').toLocaleLowerCase();
   return haystack.includes(query.trim().toLocaleLowerCase());
 }
 
 function ReadOnlyNotes({ value }: { value: StructuredNotes | null }) {
-  if (!value) return <p style={mutedStyle}>この設定にメモはまだありません。</p>;
+  const part = usePart();
+  if (!value) return <Help>メモはありません。</Help>;
   const renderBlocks = (blocks: NotesBlock[]) => (
-    <ul>
+    <ul className={part('list')}>
       {blocks.map((block, index) => (
-        <li key={index}>
+        <li className={part('item')} key={index}>
           {block.type === 'paragraph' ? (
             block.text
           ) : (
-            <ul>
+            <ul className={part('list')}>
               {block.items.map((item, itemIndex) => (
-                <li key={itemIndex}>
+                <li className={part('item')} key={itemIndex}>
                   {item.term ? (
                     <>
                       <strong>{item.term}: </strong>
@@ -483,13 +527,13 @@ function ReadOnlyNotes({ value }: { value: StructuredNotes | null }) {
   const renderSections = (sections: NotesSection[]) =>
     sections.map((section, index) => (
       <section key={`${section.heading}-${index}`}>
-        {section.heading ? <h5>{section.heading}</h5> : null}
+        {section.heading ? <Heading>{section.heading}</Heading> : null}
         {renderBlocks(section.body)}
         {renderSections(section.children)}
       </section>
     ));
   return (
-    <section aria-label="シリーズ設定集のメモ">
+    <section aria-label="連携した設定資料のメモ">
       {renderBlocks(value.lead)}
       {renderSections(value.sections)}
     </section>
@@ -506,20 +550,20 @@ function useAction(context: BrowserModuleContext) {
       const result = await context.invoke(id, input);
       return resultData<T>(result);
     } catch (error) {
-      const code = typeof (error as { code?: unknown })?.code === 'string' ? ` (${String((error as { code: string }).code)})` : '';
-      setMessage(`${error instanceof Error ? error.message : String(error)}${code}`);
+      setMessage(error instanceof Error ? error.message : String(error));
       throw error;
     } finally {
       setBusy(false);
     }
   };
-  const status = message ? <p role="alert">{message}</p> : busy ? <p role="status">読み込み中…</p> : null;
+  const status = message ? <Notice role="alert">{message}</Notice> : busy ? <Notice role="status">読み込んでいます…</Notice> : null;
   return { invoke, busy, setMessage, status };
 }
 
 function StoryNavigator({ context }: { context: BrowserModuleContext }) {
   const { invoke, busy, status, setMessage } = useAction(context);
   const [tree, setTree] = useState<VolumeTree>([]);
+  const [entities, setEntities] = useState<Entity[]>([]);
   const [sceneId, setSceneId] = useState('');
   const [scene, setScene] = useState<SceneContext | null>(null);
   const [metadata, setMetadata] = useState<Record<string, string>>({});
@@ -530,6 +574,9 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
   };
   useEffect(() => {
     void refresh().catch(() => undefined);
+    void invoke<Entity[]>('story.entities.list', {})
+      .then(setEntities)
+      .catch(() => setEntities([]));
   }, [context.snapshot.projectId, context.snapshot.projectVersion]);
   const selectScene = async (id: string) => {
     setSceneId(id);
@@ -556,11 +603,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
     if (!scene) return;
     const patch: Record<string, unknown> = {};
     for (const key of ['title', 'goal', 'conflict', 'date', 'pov', 'location'] as const) patch[key] = metadata[key]?.trim() || null;
-    for (const key of ['appears', 'mentions'] as const)
-      patch[key] = (metadata[key] ?? '')
-        .split(',')
-        .map(value => value.trim())
-        .filter(Boolean);
+    for (const key of ['appears', 'mentions'] as const) patch[key] = splitList(metadata[key] ?? '');
     try {
       await invoke('story.scene.metadata.update', {
         sceneId: scene.scene.id,
@@ -568,7 +611,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
         base_revision: scene.sceneRevision,
         operation_id: operationId(),
       });
-      setMessage(`「${scene.scene.name ?? scene.scene.id}」の設定変更を提案しました。`);
+      setMessage(`「${entityLabel(scene.scene)}」の場面情報の変更を提案しました。レビューで確認してから適用してください。`);
     } catch {
       /* The panel displays the machine error. */
     }
@@ -593,33 +636,32 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
       await invoke('core.hierarchy.reorder', { ...input, idempotencyKey: submission.idempotencyKey });
       if (pendingReorder.current === submission) pendingReorder.current = null;
       setMessage(
-        `${target.kind === 'chapter' ? '章' : 'シーン'}の並べ替えを提案しました。「提案レビュー」で適用すると、構成に反映されます。`,
+        `${target.kind === 'chapter' ? '章' : '場面'}の並べ替えを提案しました。提案レビューで承認して適用すると目次に反映されます。`,
       );
     } catch {
       /* The panel displays the machine error. */
     }
   };
+  const names = (items: Entity[]) => items.map(entityLabel).join('、') || 'なし';
+  const metadataFields = (EDITABLE_FIELDS.scene ?? []).filter(field => field.key !== 'tags');
   return (
-    <section style={panelStyle} aria-label="物語の構成">
-      <h2>巻・章・シーンをたどる</h2>
-      <button type="button" style={buttonStyle} onClick={() => void refresh().catch(() => undefined)}>
-        構成を再読み込み
-      </button>
+    <Stack label="物語の構成">
+      <Heading>巻・章・シーンをたどる</Heading>
+      <Actions>
+        <Button onClick={() => void refresh().catch(() => undefined)}>目次を更新</Button>
+      </Actions>
       {tree.length === 0 ? (
-        <p style={mutedStyle}>まだ巻がありません。「作品と構成」で巻を追加すると、章やシーンをここでたどれます。</p>
+        <Help>この版には巻・章・場面の構成がありません。</Help>
       ) : (
         tree.map(({ volume, chapters }) => (
-          <section key={volume.id}>
-            <h3>{volume.name ?? String(volume.raw.title ?? volume.id)}</h3>
+          <Group key={volume.id} title={entityLabel(volume)}>
             {chapters.map(({ chapter, scenes }, chapterIndex) => (
               <div key={chapter.id}>
-                <div style={rowStyle}>
-                  <h4>{chapter.name ?? String(chapter.raw.title ?? chapter.id)}</h4>
-                  <button
-                    type="button"
-                    style={buttonStyle}
+                <Actions>
+                  <Heading>{entityLabel(chapter)}</Heading>
+                  <Button
                     disabled={busy || chapterIndex === 0}
-                    aria-label={`章「${chapter.name ?? chapter.id}」を一つ上へ`}
+                    aria-label={`章「${entityLabel(chapter)}」を前へ移動`}
                     onClick={() =>
                       void moveSibling(
                         { kind: 'chapter', volumeId: volume.id },
@@ -629,13 +671,11 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
                       )
                     }
                   >
-                    一つ上へ
-                  </button>
-                  <button
-                    type="button"
-                    style={buttonStyle}
+                    前へ
+                  </Button>
+                  <Button
                     disabled={busy || chapterIndex === chapters.length - 1}
-                    aria-label={`章「${chapter.name ?? chapter.id}」を一つ下へ`}
+                    aria-label={`章「${entityLabel(chapter)}」を後ろへ移動`}
                     onClick={() =>
                       void moveSibling(
                         { kind: 'chapter', volumeId: volume.id },
@@ -645,107 +685,98 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
                       )
                     }
                   >
-                    一つ下へ
-                  </button>
-                </div>
-                <ol>
+                    後ろへ
+                  </Button>
+                </Actions>
+                <List>
                   {scenes.map((item, sceneIndex) => (
-                    <li key={item.id}>
-                      <button type="button" aria-pressed={sceneId === item.id} onClick={() => void selectScene(item.id)}>
-                        {item.name ?? String(item.raw.title ?? item.id)}
-                      </button>
-                      <button
-                        type="button"
-                        style={buttonStyle}
-                        disabled={busy || sceneIndex === 0}
-                        aria-label={`シーン「${item.name ?? item.id}」を一つ上へ`}
-                        onClick={() =>
-                          void moveSibling({ kind: 'scene', volumeId: volume.id, chapterId: chapter.id }, scenes, sceneIndex, -1)
-                        }
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        style={buttonStyle}
-                        disabled={busy || sceneIndex === scenes.length - 1}
-                        aria-label={`シーン「${item.name ?? item.id}」を一つ下へ`}
-                        onClick={() =>
-                          void moveSibling({ kind: 'scene', volumeId: volume.id, chapterId: chapter.id }, scenes, sceneIndex, 1)
-                        }
-                      >
-                        ↓
-                      </button>
-                    </li>
+                    <Item key={item.id}>
+                      <Actions>
+                        <Button aria-pressed={sceneId === item.id} onClick={() => void selectScene(item.id)}>
+                          {entityLabel(item)}
+                        </Button>
+                        <Button
+                          disabled={busy || sceneIndex === 0}
+                          aria-label={`場面「${entityLabel(item)}」を前へ移動`}
+                          onClick={() =>
+                            void moveSibling({ kind: 'scene', volumeId: volume.id, chapterId: chapter.id }, scenes, sceneIndex, -1)
+                          }
+                        >
+                          ↑
+                        </Button>
+                        <Button
+                          disabled={busy || sceneIndex === scenes.length - 1}
+                          aria-label={`場面「${entityLabel(item)}」を後ろへ移動`}
+                          onClick={() =>
+                            void moveSibling({ kind: 'scene', volumeId: volume.id, chapterId: chapter.id }, scenes, sceneIndex, 1)
+                          }
+                        >
+                          ↓
+                        </Button>
+                      </Actions>
+                    </Item>
                   ))}
-                </ol>
+                </List>
               </div>
             ))}
-          </section>
+          </Group>
         ))
       )}
       {scene ? (
-        <article aria-live="polite">
-          <h3>{scene.scene.name ?? String(scene.scene.raw.title ?? scene.scene.id)}</h3>
-          <p style={mutedStyle}>このシーンに登場する人物や場所、伏線を確認できます。</p>
-          <p>登場： {scene.appears.map(entity => entity.name ?? entity.id).join(', ') || 'なし'}</p>
-          <p>言及： {scene.mentions.map(entity => entity.name ?? entity.id).join(', ') || 'なし'}</p>
-          <p>小道具： {scene.items.map(entity => entity.name ?? entity.id).join(', ') || 'なし'}</p>
-          <p>張った伏線： {scene.threadsPlanted.map(entity => entity.name ?? entity.id).join(', ') || 'なし'}</p>
-          <p>展開した伏線： {scene.threadsAdvanced.map(entity => entity.name ?? entity.id).join(', ') || 'なし'}</p>
+        <Group title={entityLabel(scene.scene)} label="選択した場面">
+          <Help>登場する項目: {names(scene.appears)}</Help>
+          <Help>言及される項目: {names(scene.mentions)}</Help>
+          <Help>持ち物・道具: {names(scene.items)}</Help>
+          <Help>仕込んだ伏線: {names(scene.threadsPlanted)}</Help>
+          <Help>進めた伏線: {names(scene.threadsAdvanced)}</Help>
           {scene.manuscriptBody ? (
             <details>
-              <summary>シーンの本文を読む</summary>
-              <pre style={{ whiteSpace: 'pre-wrap' }}>{scene.manuscriptBody}</pre>
+              <summary>場面の本文を読む</summary>
+              <Result>{scene.manuscriptBody}</Result>
             </details>
           ) : null}
-          <form style={panelStyle} onSubmit={event => void saveMetadata(event)}>
-            <h4>シーンの設定</h4>
-            {['title', 'date', 'pov', 'location'].map(key => (
-              <label {...fieldProps(context, 'field')} key={key}>
-                {EDITABLE_FIELDS.scene?.find(field => field.key === key)?.label}{' '}
-                <input
-                  {...fieldProps(context, 'text')}
-                  value={metadata[key] ?? ''}
-                  onChange={event => setMetadata(value => ({ ...value, [key]: event.target.value }))}
+          <form onSubmit={event => void saveMetadata(event)}>
+            <Stack label="場面情報の編集">
+              {metadataFields.map(field => (
+                <FieldInput
+                  key={field.key}
+                  field={field}
+                  entities={entities}
+                  value={metadata[field.key] ?? ''}
+                  onChange={next => setMetadata(value => ({ ...value, [field.key]: next }))}
                 />
-              </label>
-            ))}
-            {['goal', 'conflict'].map(key => (
-              <label {...fieldProps(context, 'field')} key={key}>
-                {EDITABLE_FIELDS.scene?.find(field => field.key === key)?.label}{' '}
-                <textarea
-                  style={boundedControl}
-                  value={metadata[key] ?? ''}
-                  onChange={event => setMetadata(value => ({ ...value, [key]: event.target.value }))}
-                />
-              </label>
-            ))}
-            {['appears', 'mentions'].map(key => (
-              <label {...fieldProps(context, 'field')} key={key}>
-                {EDITABLE_FIELDS.scene?.find(field => field.key === key)?.label}{' '}
-                <input
-                  {...fieldProps(context, 'text')}
-                  value={metadata[key] ?? ''}
-                  placeholder="複数のIDは半角カンマで区切ります"
-                  onChange={event => setMetadata(value => ({ ...value, [key]: event.target.value }))}
-                />
-              </label>
-            ))}
-            <button type="submit" style={buttonStyle} disabled={busy}>
-              シーン設定の変更を提案
-            </button>
+              ))}
+              <Actions>
+                <Button tone="primary" type="submit" disabled={busy}>
+                  場面情報の変更を提案
+                </Button>
+              </Actions>
+            </Stack>
           </form>
-        </article>
+        </Group>
       ) : null}
       {status}
-    </section>
+    </Stack>
   );
 }
 
+const CREATABLE_TYPES = [
+  'character',
+  'location',
+  'item',
+  'faction',
+  'event',
+  'thread',
+  'scene',
+  'chapter',
+  'volume',
+  'arc',
+  'lore',
+  'dialogue_sketch',
+];
+
 function StoryInspector({ context }: { context: BrowserModuleContext }) {
   const { invoke, busy, status, setMessage } = useAction(context);
-  const [id, setId] = useState('');
   const [entity, setEntity] = useState<Entity | null>(null);
   const [name, setName] = useState('');
   const [tags, setTags] = useState('');
@@ -764,7 +795,6 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   const [bibleTypeFilter, setBibleTypeFilter] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [createType, setCreateType] = useState('character');
-  const [createId, setCreateId] = useState('');
   const [createName, setCreateName] = useState('');
   const [createTags, setCreateTags] = useState('');
   const [createFields, setCreateFields] = useState<Record<string, string>>({});
@@ -825,28 +855,17 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
     setBacklinks(links);
     setAppearances(scenes);
   };
-  const open = async (event?: React.FormEvent) => {
-    event?.preventDefault();
-    await openEntity(id);
-  };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!entity) return;
     const patch: Record<string, unknown> = {};
     if (entity.name !== undefined || entity.raw.title === undefined) patch.name = name;
     else patch.title = name;
-    patch.tags = tags
-      .split(',')
-      .map(tag => tag.trim())
-      .filter(Boolean);
+    patch.tags = splitList(tags);
     for (const field of EDITABLE_FIELDS[entity.type] ?? []) {
       if (field.key === 'tags') continue;
       const value = fields[field.key] ?? '';
-      if (field.kind === 'list')
-        patch[field.key] = value
-          .split(',')
-          .map(item => item.trim())
-          .filter(Boolean);
+      if (field.kind === 'list' || field.kind === 'refs') patch[field.key] = splitList(value);
       else if (field.kind === 'number') patch[field.key] = value.trim() ? Number(value) : null;
       else patch[field.key] = value.trim() ? value : null;
     }
@@ -860,7 +879,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
         operation_id: operationId(),
       });
       setEntity(updated);
-      setMessage(`「${entity.name ?? entity.id}」の変更を提案しました。「提案レビュー」で確認できます。`);
+      setMessage(`「${name}」の変更を提案しました。承認待ちの変更で確認してから適用してください。`);
     } catch {
       /* The panel displays the machine error. */
     }
@@ -869,44 +888,33 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
     event.preventDefault();
     const payload: Record<string, unknown> = {
       type: createType,
-      ...(createId.trim() ? { id: createId.trim() } : {}),
       ...(createType === 'scene'
         ? { title: createName.trim(), volume: createVolume, chapter: createChapter, characters: createCharacters }
         : { name: createName.trim() }),
-      tags: createTags
-        .split(',')
-        .map(tag => tag.trim())
-        .filter(Boolean),
+      tags: splitList(createTags),
       operation_id: operationId(),
     };
     for (const field of EDITABLE_FIELDS[createType] ?? []) {
       if (['tags', 'title'].includes(field.key)) continue;
       const value = createFields[field.key] ?? '';
-      if (field.kind === 'list')
-        payload[field.key] = value
-          .split(',')
-          .map(item => item.trim())
-          .filter(Boolean);
+      if (field.kind === 'list' || field.kind === 'refs') payload[field.key] = splitList(value);
       else if (field.kind === 'number') payload[field.key] = value.trim() ? Number(value) : undefined;
       else if (value.trim()) payload[field.key] = value;
     }
     if (createNotes.lead.length || createNotes.sections.length) payload.notes = createNotes;
     if (createType === 'chapter') payload.volume = createVolume;
     try {
-      const created = await invoke<{ id: string; type: string }>('story.entities.create', payload);
-      setId(created.id);
+      await invoke<{ id: string; type: string }>('story.entities.create', payload);
       setCreateName('');
-      setCreateId('');
       setCreateTags('');
       setCreateFields({});
       setCreateNotes({ lead: [], sections: [] });
       setShowCreate(false);
-      setMessage(`${storyTerm(created.type)}の追加を提案しました。「提案レビュー」で確認できます。`);
+      setMessage(`${typeLabel(createType)}「${createName.trim()}」の作成を提案しました。承認待ちの変更で確認してから適用してください。`);
     } catch {
       /* The panel displays the machine error. */
     }
   };
-  const createFieldsForType = EDITABLE_FIELDS[createType] ?? [];
   const volumes = availableEntities.filter(item => item.type === 'volume');
   const chapters = availableEntities.filter(item => item.type === 'chapter' && item.raw.volume === createVolume);
   const relationChoices = entity ? relationChoicesFor(entity.type) : [];
@@ -914,6 +922,10 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   const relationTargets = availableEntities.filter(
     item => item.id !== entity?.id && (!selectedRelation?.targetType || item.type === selectedRelation.targetType),
   );
+  const targetName = (id: unknown) => {
+    const found = availableEntities.find(item => item.id === id);
+    return found ? entityLabel(found) : '見つからない項目';
+  };
   const bibleEntities = seriesOverlay?.bibleEntities ?? [];
   const workTypes = [...new Set(availableEntities.map(item => item.type))].sort();
   const bibleTypes = [...new Set(bibleEntities.map(item => item.type))].sort();
@@ -925,72 +937,48 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   );
   const selectedBibleEntity = bibleEntities.find(item => item.id === selectedBibleEntityId);
   const workEntityIds = new Set(availableEntities.map(item => item.id));
+  const textList = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
   return (
-    <section style={panelStyle} aria-label="作品の設定">
-      <h2>設定項目を探す・編集する</h2>
-      <button
-        type="button"
-        className={context.formClass?.('secondary')}
-        aria-expanded={showCreate}
-        onClick={() => setShowCreate(value => !value)}
-      >
-        {showCreate ? '作成欄を閉じる' : '設定項目を作成'}
-      </button>
+    <Stack label="作品の設定">
+      <Heading>設定項目を探す・編集する</Heading>
+      <Actions>
+        <Button aria-expanded={showCreate} onClick={() => setShowCreate(value => !value)}>
+          {showCreate ? '作成フォームを閉じる' : '設定項目を作る'}
+        </Button>
+      </Actions>
       {showCreate ? (
-        <form style={panelStyle} onSubmit={event => void create(event)}>
-          <h3>新しい設定項目</h3>
-          <label {...fieldProps(context, 'field')}>
-            種類{' '}
-            <select
-              {...fieldProps(context, 'select')}
+        <form onSubmit={event => void create(event)}>
+          <Group title="設定項目の作成">
+            <ChoiceField
+              label="種類"
               value={createType}
               onChange={event => {
                 setCreateType(event.target.value);
                 setCreateFields({});
               }}
             >
-              {[
-                'character',
-                'location',
-                'item',
-                'faction',
-                'event',
-                'thread',
-                'scene',
-                'chapter',
-                'volume',
-                'arc',
-                'lore',
-                'dialogue_sketch',
-              ].map(type => (
+              {CREATABLE_TYPES.map(type => (
                 <option key={type} value={type}>
-                  {storyTerm(type)}
+                  {typeLabel(type)}
                 </option>
               ))}
-            </select>
-          </label>
-          <label {...fieldProps(context, 'field')}>
-            {createType === 'scene' ? 'シーン名' : '名前'}{' '}
-            <input {...fieldProps(context, 'text')} required value={createName} onChange={event => setCreateName(event.target.value)} />
-          </label>
-          <label {...fieldProps(context, 'field')}>
-            項目ID（任意） <input {...fieldProps(context, 'text')} value={createId} onChange={event => setCreateId(event.target.value)} />
-          </label>
-          <label {...fieldProps(context, 'field')}>
-            タグ{' '}
-            <input
-              {...fieldProps(context, 'text')}
+            </ChoiceField>
+            <TextField
+              label={createType === 'scene' ? '場面の題名' : '名前'}
+              required
+              value={createName}
+              onChange={event => setCreateName(event.target.value)}
+            />
+            <TextField
+              label="タグ"
               value={createTags}
               onChange={event => setCreateTags(event.target.value)}
-              placeholder="複数は半角カンマで区切ります"
+              placeholder="読点またはカンマで区切る"
             />
-          </label>
-          {createType === 'scene' && (
-            <>
-              <label {...fieldProps(context, 'field')}>
-                巻{' '}
-                <select
-                  {...fieldProps(context, 'select')}
+            {createType === 'scene' && (
+              <>
+                <ChoiceField
+                  label="巻"
                   required
                   value={createVolume}
                   onChange={event => {
@@ -998,34 +986,23 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                     setCreateChapter('');
                   }}
                 >
-                  <option value="">巻を選択</option>
+                  <option value="">巻を選ぶ</option>
                   {volumes.map(volume => (
                     <option key={volume.id} value={volume.id}>
-                      {volume.name ?? String(volume.raw.title ?? volume.id)}
+                      {entityLabel(volume)}
                     </option>
                   ))}
-                </select>
-              </label>
-              <label {...fieldProps(context, 'field')}>
-                章{' '}
-                <select
-                  {...fieldProps(context, 'select')}
-                  required
-                  value={createChapter}
-                  onChange={event => setCreateChapter(event.target.value)}
-                >
-                  <option value="">章を選択</option>
+                </ChoiceField>
+                <ChoiceField label="章" required value={createChapter} onChange={event => setCreateChapter(event.target.value)}>
+                  <option value="">章を選ぶ</option>
                   {chapters.map(chapter => (
                     <option key={chapter.id} value={chapter.id}>
-                      {chapter.name ?? String(chapter.raw.title ?? chapter.id)}
+                      {entityLabel(chapter)}
                     </option>
                   ))}
-                </select>
-              </label>
-              <label {...fieldProps(context, 'field')}>
-                このシーンの登場人物{' '}
-                <select
-                  {...fieldProps(context, 'select')}
+                </ChoiceField>
+                <ChoiceField
+                  label="この場面に登場する人物"
                   multiple
                   value={createCharacters}
                   onChange={event => setCreateCharacters(Array.from(event.target.selectedOptions, option => option.value))}
@@ -1034,307 +1011,212 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                     .filter(item => item.type === 'character')
                     .map(character => (
                       <option key={character.id} value={character.id}>
-                        {character.name ?? character.id}
+                        {entityLabel(character)}
                       </option>
                     ))}
-                </select>
-              </label>
-            </>
-          )}
-          {createType === 'chapter' && (
-            <label {...fieldProps(context, 'field')}>
-              巻{' '}
-              <select
-                {...fieldProps(context, 'select')}
-                required
-                value={createVolume}
-                onChange={event => setCreateVolume(event.target.value)}
-              >
-                <option value="">巻を選択</option>
+                </ChoiceField>
+              </>
+            )}
+            {createType === 'chapter' && (
+              <ChoiceField label="巻" required value={createVolume} onChange={event => setCreateVolume(event.target.value)}>
+                <option value="">巻を選ぶ</option>
                 {volumes.map(volume => (
                   <option key={volume.id} value={volume.id}>
-                    {volume.name ?? String(volume.raw.title ?? volume.id)}
+                    {entityLabel(volume)}
                   </option>
                 ))}
-              </select>
-            </label>
-          )}
-          {createFieldsForType
-            .filter(field => field.key !== 'tags' && field.key !== 'title')
-            .map(field => (
-              <label {...fieldProps(context, 'field')} key={field.key} htmlFor={`story-create-${field.key}`}>
-                {field.label}
-                {field.kind === 'textarea' ? (
-                  <textarea
-                    {...fieldProps(context, 'text')}
-                    id={`story-create-${field.key}`}
-                    value={createFields[field.key] ?? ''}
-                    onChange={event => setCreateFields(value => ({ ...value, [field.key]: event.target.value }))}
-                  />
-                ) : (
-                  <input
-                    {...fieldProps(context, 'text')}
-                    id={`story-create-${field.key}`}
-                    type={field.kind === 'number' ? 'number' : 'text'}
-                    value={createFields[field.key] ?? ''}
-                    onChange={event => setCreateFields(value => ({ ...value, [field.key]: event.target.value }))}
-                  />
-                )}
-              </label>
-            ))}
-          <StructuredNotesEditor value={createNotes} onChange={setCreateNotes} />
-          <button
-            type="submit"
-            className={context.formClass?.('secondary')}
-            disabled={
-              busy ||
-              !createName.trim() ||
-              (createType === 'scene' && (!createVolume || !createChapter)) ||
-              (createType === 'chapter' && !createVolume)
-            }
-          >
-            設定項目の追加を提案
-          </button>
+              </ChoiceField>
+            )}
+            {(EDITABLE_FIELDS[createType] ?? [])
+              .filter(field => field.key !== 'tags' && field.key !== 'title')
+              .map(field => (
+                <FieldInput
+                  key={field.key}
+                  field={field}
+                  entities={availableEntities}
+                  value={createFields[field.key] ?? ''}
+                  onChange={next => setCreateFields(value => ({ ...value, [field.key]: next }))}
+                />
+              ))}
+            <StructuredNotesEditor value={createNotes} onChange={setCreateNotes} />
+            <Actions>
+              <Button
+                tone="primary"
+                type="submit"
+                disabled={
+                  busy ||
+                  !createName.trim() ||
+                  (createType === 'scene' && (!createVolume || !createChapter)) ||
+                  (createType === 'chapter' && !createVolume)
+                }
+              >
+                作成を提案
+              </Button>
+            </Actions>
+          </Group>
         </form>
       ) : null}
-      <form style={rowStyle} onSubmit={event => void open(event)}>
-        <label {...fieldProps(context, 'field')}>
-          設定項目のID <input {...fieldProps(context, 'text')} value={id} onChange={event => setId(event.target.value)} />
-        </label>
-        <button type="submit" className={context.formClass?.('secondary')} disabled={busy || !id.trim()}>
-          IDで開く
-        </button>
-      </form>
-      <label {...fieldProps(context, 'field')}>
-        作品の設定を検索{' '}
-        <input
-          {...fieldProps(context, 'text')}
+      <Group title="作品内の項目を探す">
+        <TextField
+          label="検索"
           type="search"
           value={workSearch}
           onChange={event => setWorkSearch(event.target.value)}
-          placeholder="名前、別名、タグ、ID"
+          placeholder="名前、別名、タグ"
         />
-      </label>
-      <label {...fieldProps(context, 'field')}>
-        設定の種類{' '}
-        <select {...fieldProps(context, 'select')} value={workTypeFilter} onChange={event => setWorkTypeFilter(event.target.value)}>
+        <ChoiceField label="種類で絞り込む" value={workTypeFilter} onChange={event => setWorkTypeFilter(event.target.value)}>
           <option value="">すべての種類</option>
           {workTypes.map(type => (
             <option key={type} value={type}>
-              {storyTerm(type)}
+              {typeLabel(type)}
             </option>
           ))}
-        </select>
-      </label>
-      <label {...fieldProps(context, 'field')}>
-        作品の設定項目{' '}
-        <select
-          {...fieldProps(context, 'select')}
+        </ChoiceField>
+        <ChoiceField
+          label="作品の設定項目"
           value={entity && workEntityIds.has(entity.id) && visibleWorkEntities.some(item => item.id === entity.id) ? entity.id : ''}
           onChange={event => {
-            const selectedId = event.target.value;
-            setId(selectedId);
-            if (selectedId) void openEntity(selectedId);
+            if (event.target.value) void openEntity(event.target.value);
           }}
         >
-          <option value="">設定項目を選択</option>
+          <option value="">名前で項目を選ぶ</option>
           {workTypes.map(type => (
-            <optgroup key={type} label={storyTerm(type)}>
+            <optgroup key={type} label={typeLabel(type)}>
               {visibleWorkEntities
                 .filter(item => item.type === type)
                 .map(item => (
                   <option key={item.id} value={item.id}>
-                    {item.name ?? String(item.raw.title ?? item.id)} · {item.id}
+                    {entityLabel(item)}
                   </option>
                 ))}
             </optgroup>
           ))}
-        </select>
-      </label>
-      {!busy && !status && !visibleWorkEntities.length && (
-        <p style={mutedStyle}>
-          {availableEntities.length
-            ? '条件に合う項目がありません。検索語か種類を変えてください。'
-            : 'この作品には設定項目がまだありません。「設定項目を作成」から人物や場所を追加できます。'}
-        </p>
-      )}
-      <section aria-label="シリーズ設定集の参照">
-        <h3>シリーズの共通設定を参照</h3>
+        </ChoiceField>
+        {availableEntities.length === 0 ? <Help>この版にはまだ設定項目がありません。「設定項目を作る」から追加できます。</Help> : null}
+      </Group>
+      <Group title="連携した設定資料（読み取り専用）">
         {seriesOverlay ? (
           <>
-            <details>
-              <summary>参照している作品と設定集の版</summary>
-              <p style={mutedStyle}>
-                作品：{seriesOverlay.workSnapshot.projectId}@{seriesOverlay.workSnapshot.projectVersion} ／ 設定集：
-                {seriesOverlay.bibleSnapshot.projectId}@{seriesOverlay.bibleSnapshot.projectVersion}
-              </p>
-            </details>
-            <label {...fieldProps(context, 'field')}>
-              設定集を検索{' '}
-              <input
-                {...fieldProps(context, 'text')}
-                type="search"
-                value={bibleSearch}
-                onChange={event => setBibleSearch(event.target.value)}
-                placeholder="名前、別名、タグ、ID"
-              />
-            </label>
-            <label {...fieldProps(context, 'field')}>
-              設定集の項目の種類{' '}
-              <select {...fieldProps(context, 'select')} value={bibleTypeFilter} onChange={event => setBibleTypeFilter(event.target.value)}>
-                <option value="">すべての種類</option>
-                {bibleTypes.map(type => (
-                  <option key={type} value={type}>
-                    {storyTerm(type)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label {...fieldProps(context, 'field')}>
-              設定集の項目{' '}
-              <select
-                {...fieldProps(context, 'select')}
-                value={visibleBibleEntities.some(item => item.id === selectedBibleEntityId) ? selectedBibleEntityId : ''}
-                onChange={event => setSelectedBibleEntityId(event.target.value)}
-              >
-                <option value="">設定集の項目を選択</option>
-                {bibleTypes.map(type => (
-                  <optgroup key={type} label={storyTerm(type)}>
-                    {visibleBibleEntities
-                      .filter(item => item.type === type)
-                      .map(item => (
-                        <option key={item.id} value={item.id}>
-                          {item.name ?? String(item.raw.title ?? item.id)} · {item.id}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
+            <TextField
+              label="検索"
+              type="search"
+              value={bibleSearch}
+              onChange={event => setBibleSearch(event.target.value)}
+              placeholder="名前、別名、タグ"
+            />
+            <ChoiceField label="種類で絞り込む" value={bibleTypeFilter} onChange={event => setBibleTypeFilter(event.target.value)}>
+              <option value="">すべての種類</option>
+              {bibleTypes.map(type => (
+                <option key={type} value={type}>
+                  {typeLabel(type)}
+                </option>
+              ))}
+            </ChoiceField>
+            <ChoiceField
+              label="設定資料の項目"
+              value={visibleBibleEntities.some(item => item.id === selectedBibleEntityId) ? selectedBibleEntityId : ''}
+              onChange={event => setSelectedBibleEntityId(event.target.value)}
+            >
+              <option value="">連携した項目を選ぶ</option>
+              {bibleTypes.map(type => (
+                <optgroup key={type} label={typeLabel(type)}>
+                  {visibleBibleEntities
+                    .filter(item => item.type === type)
+                    .map(item => (
+                      <option key={item.id} value={item.id}>
+                        {entityLabel(item)}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </ChoiceField>
             {selectedBibleEntity ? (
-              <article aria-label="設定集の項目の詳細">
-                <strong>{selectedBibleEntity.name ?? String(selectedBibleEntity.raw.title ?? selectedBibleEntity.id)}</strong>
-                <p>
-                  {storyTerm(selectedBibleEntity.type)} · {selectedBibleEntity.id} · {selectedBibleEntity.filePath} ・版{' '}
-                  {selectedBibleEntity.revision}
-                </p>
-                {Array.isArray(selectedBibleEntity.raw.aliases) && selectedBibleEntity.raw.aliases.length > 0 && (
-                  <p>別名： {selectedBibleEntity.raw.aliases.filter((value): value is string => typeof value === 'string').join(', ')}</p>
+              <Group title={entityLabel(selectedBibleEntity)} label="連携した項目の詳細">
+                <Help>{typeLabel(selectedBibleEntity.type)}</Help>
+                {textList(selectedBibleEntity.raw.aliases).length > 0 && (
+                  <Help>別名: {textList(selectedBibleEntity.raw.aliases).join('、')}</Help>
                 )}
-                {Array.isArray(selectedBibleEntity.raw.tags) && selectedBibleEntity.raw.tags.length > 0 && (
-                  <p>タグ： {selectedBibleEntity.raw.tags.filter((value): value is string => typeof value === 'string').join(', ')}</p>
+                {textList(selectedBibleEntity.raw.tags).length > 0 && (
+                  <Help>タグ: {textList(selectedBibleEntity.raw.tags).join('、')}</Help>
                 )}
                 <ReadOnlyNotes value={readStoryNotes(selectedBibleEntity.raw.notes)} />
                 {workEntityIds.has(selectedBibleEntity.id) && (
-                  <p style={mutedStyle}>
-                    同じIDの項目が作品にもあるため、作品の設定を優先します。シリーズ設定集の元の項目は変更されません。
-                  </p>
+                  <Help>同じ項目がこの作品にもあり、作品側の内容が優先されます。連携した設定資料はここでは変更されません。</Help>
                 )}
-              </article>
+              </Group>
             ) : (
-              <p style={mutedStyle}>
-                {visibleBibleEntities.length
-                  ? '設定集の項目を選ぶと、内容を確認できます。'
-                  : bibleEntities.length
-                    ? '条件に合う設定がありません。検索語か種類を変えてください。'
-                    : '共通設定集にはまだ項目がありません。設定集に使っている作品で項目を追加してください。'}
-              </p>
+              <Help>検索と種類の条件に合う設定資料の項目がありません。</Help>
             )}
           </>
         ) : (
-          <p style={mutedStyle}>共通設定はまだありません。「シリーズ設定」で作品と設定集を結び付けると、ここで参照できます。</p>
+          <Help>この作品に連携した設定資料はありません。</Help>
         )}
-      </section>
+      </Group>
       {entity ? (
         <>
-          <p style={mutedStyle}>
-            {storyTerm(entity.type)} · {entity.filePath} · {entity.status ? storyTerm(entity.status) : '状態未設定'}
-          </p>
-          <form style={panelStyle} onSubmit={event => void save(event)}>
-            <label {...fieldProps(context, 'field')}>
-              名前・タイトル <input {...fieldProps(context, 'text')} value={name} onChange={event => setName(event.target.value)} />
-            </label>
-            <label {...fieldProps(context, 'field')}>
-              タグ（半角カンマ区切り）{' '}
-              <input {...fieldProps(context, 'text')} value={tags} onChange={event => setTags(event.target.value)} />
-            </label>
-            {(EDITABLE_FIELDS[entity.type] ?? [])
-              .filter(field => field.key !== 'tags')
-              .map(field => (
-                <label {...fieldProps(context, 'field')} key={field.key} htmlFor={`story-edit-${field.key}`}>
-                  {field.label}
-                  {field.kind === 'textarea' ? (
-                    <textarea
-                      {...fieldProps(context, 'text')}
-                      id={`story-edit-${field.key}`}
+          <Group title={`${typeLabel(entity.type)}「${entityLabel(entity)}」`} label="選択した項目">
+            <Help>状態: {entity.status ?? '未設定'}</Help>
+            <form onSubmit={event => void save(event)}>
+              <Stack label="項目の編集">
+                <TextField label="名前または題名" value={name} onChange={event => setName(event.target.value)} />
+                <TextField
+                  label="タグ"
+                  value={tags}
+                  onChange={event => setTags(event.target.value)}
+                  placeholder="読点またはカンマで区切る"
+                />
+                {(EDITABLE_FIELDS[entity.type] ?? [])
+                  .filter(field => field.key !== 'tags')
+                  .map(field => (
+                    <FieldInput
+                      key={field.key}
+                      field={field}
+                      entities={availableEntities}
                       value={fields[field.key] ?? ''}
-                      onChange={event => setFields(value => ({ ...value, [field.key]: event.target.value }))}
+                      onChange={next => setFields(value => ({ ...value, [field.key]: next }))}
                     />
+                  ))}
+                {notes ? (
+                  <StructuredNotesEditor
+                    value={notes}
+                    onChange={next => {
+                      setNotes(next);
+                      setNotesDirty(true);
+                    }}
+                  />
+                ) : entity.raw.notes === undefined ? (
+                  <Help>この項目にはメモがありません。</Help>
+                ) : (
+                  <details>
+                    <summary>読み取れなかったメモ（そのまま保持されます）</summary>
+                    <Result>{JSON.stringify(entity.raw.notes, null, 2)}</Result>
+                  </details>
+                )}
+                {notesDirty && notes ? <Help>メモの変更も、この変更提案に含まれます。</Help> : null}
+                <Group title="関連する項目">
+                  {relations.length ? (
+                    <List>
+                      {relations.map((relation, index) => (
+                        <Item key={`${String(relation.target ?? relation.to)}-${String(relation.kind)}-${index}`}>
+                          <Actions>
+                            <span>
+                              {label(RELATION_LABELS, String(relation.kind ?? 'related'))} → {targetName(relation.target ?? relation.to)}
+                            </span>
+                            <Button
+                              aria-label={`${targetName(relation.target ?? relation.to)}との関連を外す`}
+                              onClick={() => setRelations(items => items.filter((_, itemIndex) => itemIndex !== index))}
+                            >
+                              外す
+                            </Button>
+                          </Actions>
+                        </Item>
+                      ))}
+                    </List>
                   ) : (
-                    <input
-                      {...fieldProps(context, 'text')}
-                      id={`story-edit-${field.key}`}
-                      type={field.kind === 'number' ? 'number' : 'text'}
-                      value={fields[field.key] ?? ''}
-                      onChange={event => setFields(value => ({ ...value, [field.key]: event.target.value }))}
-                    />
+                    <Help>関連する項目はありません。</Help>
                   )}
-                </label>
-              ))}
-            {notes ? (
-              <StructuredNotesEditor
-                value={notes}
-                onChange={next => {
-                  setNotes(next);
-                  setNotesDirty(true);
-                }}
-              />
-            ) : entity.raw.notes === undefined ? (
-              <p style={mutedStyle}>この項目に設定メモはありません。</p>
-            ) : (
-              <details>
-                <summary>元の形式のメモを表示（変更せず保持）</summary>
-                <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(entity.raw.notes, null, 2)}</pre>
-              </details>
-            )}
-            {notesDirty && notes ? <p style={mutedStyle}>メモの編集内容も、この設定変更の提案に含まれます。</p> : null}
-            <fieldset style={boundedControl}>
-              <legend>ほかの設定項目との関係</legend>
-              <ul>
-                {relations.map((relation, index) => (
-                  <li key={`${String(relation.target ?? relation.to)}-${String(relation.kind)}-${index}`}>
-                    {storyTerm(String(relation.kind ?? 'related'))} → {String(relation.target ?? relation.to ?? '不明')}
-                    <button
-                      type="button"
-                      className={context.formClass?.('secondary')}
-                      aria-label={`「${storyTerm(String(relation.kind))}」の参照を削除`}
-                      onClick={() => setRelations(items => items.filter((_, itemIndex) => itemIndex !== index))}
-                    >
-                      削除
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <div style={rowStyle}>
-                <label {...fieldProps(context, 'field')}>
-                  参照する項目{' '}
-                  <select
-                    {...fieldProps(context, 'select')}
-                    value={relationTarget}
-                    onChange={event => setRelationTarget(event.target.value)}
-                  >
-                    <option value="">設定項目を選択</option>
-                    {relationTargets.map(item => (
-                      <option key={item.id} value={item.id}>
-                        {item.name ?? item.id} （{storyTerm(item.type)}）
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label {...fieldProps(context, 'field')}>
-                  関係{' '}
-                  <select
-                    {...fieldProps(context, 'select')}
+                  <ChoiceField
+                    label="関連の種類"
                     value={selectedRelation?.kind ?? 'related'}
                     onChange={event => {
                       setRelationKind(event.target.value);
@@ -1343,60 +1225,72 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                   >
                     {relationChoices.map(({ kind }) => (
                       <option key={kind} value={kind}>
-                        {storyTerm(kind)}
+                        {label(RELATION_LABELS, kind)}
                       </option>
                     ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className={context.formClass?.('secondary')}
-                  disabled={!relationTarget}
-                  onClick={() => {
-                    setRelations(items => [...items, { target: relationTarget, kind: relationKind }]);
-                    setRelationTarget('');
-                  }}
-                >
-                  参照を追加
-                </button>
-              </div>
-            </fieldset>
-            <button type="submit" className={context.formClass?.('secondary')} disabled={busy}>
-              設定の変更を提案
-            </button>
-          </form>
-          <details>
-            <summary>元の設定データ</summary>
-            <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(entity.raw, null, 2)}</pre>
-          </details>
-          <h3>この項目を参照している設定</h3>
-          {backlinks.length ? (
-            <ul>
-              {backlinks.map(({ entity: from, link }, index) => (
-                <li key={`${from.id}-${link.kind}-${index}`}>
-                  {from.name ?? from.id} · {storyTerm(link.kind)}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p style={mutedStyle}>ほかの項目からの参照はまだありません。</p>
-          )}
-          <h3>登場するシーン</h3>
-          {appearances.length ? (
-            <ul>
-              {appearances.map(({ scene, kinds }) => (
-                <li key={scene.id}>
-                  {scene.name ?? String(scene.raw.title ?? scene.id)} · {kinds.map(storyTerm).join('、')}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p style={mutedStyle}>この項目が登場するシーンはまだありません。</p>
-          )}
+                  </ChoiceField>
+                  <ChoiceField label="関連先" value={relationTarget} onChange={event => setRelationTarget(event.target.value)}>
+                    <option value="">項目を選ぶ</option>
+                    {relationTargets.map(item => (
+                      <option key={item.id} value={item.id}>
+                        {entityLabel(item)}（{typeLabel(item.type)}）
+                      </option>
+                    ))}
+                  </ChoiceField>
+                  <Actions>
+                    <Button
+                      disabled={!relationTarget}
+                      onClick={() => {
+                        setRelations(items => [...items, { target: relationTarget, kind: relationKind }]);
+                        setRelationTarget('');
+                      }}
+                    >
+                      関連を追加
+                    </Button>
+                  </Actions>
+                </Group>
+                <Actions>
+                  <Button tone="primary" type="submit" disabled={busy}>
+                    変更を提案
+                  </Button>
+                </Actions>
+              </Stack>
+            </form>
+            <details>
+              <summary>元データを見る</summary>
+              <Result>{JSON.stringify(entity.raw, null, 2)}</Result>
+            </details>
+          </Group>
+          <Group title="この項目を参照している項目">
+            {backlinks.length ? (
+              <List>
+                {backlinks.map(({ entity: from, link }, index) => (
+                  <Item key={`${from.id}-${link.kind}-${index}`}>
+                    {entityLabel(from)}（{label(RELATION_LABELS, link.kind)}）
+                  </Item>
+                ))}
+              </List>
+            ) : (
+              <Help>この項目を参照している項目はありません。</Help>
+            )}
+          </Group>
+          <Group title="登場する場面">
+            {appearances.length ? (
+              <List>
+                {appearances.map(({ scene, kinds }) => (
+                  <Item key={scene.id}>
+                    {entityLabel(scene)}（{kinds.map(kind => label({ appears: '登場', mentions: '言及', pov: '視点' }, kind)).join('、')}）
+                  </Item>
+                ))}
+              </List>
+            ) : (
+              <Help>登場する場面の記録はありません。</Help>
+            )}
+          </Group>
         </>
       ) : null}
       {status}
-    </section>
+    </Stack>
   );
 }
 
@@ -1479,185 +1373,174 @@ function ContinuityPanel({ context }: { context: BrowserModuleContext }) {
   };
   const entityName = (id: string) => {
     const entity = entities.find(item => item.id === id);
-    return entity?.name ?? String(entity?.raw.title ?? id);
+    return entity ? entityLabel(entity) : '見つからない項目';
   };
-  const sceneName = (id?: string | null) => (id ? entityName(id) : '記録なし');
+  const sceneName = (id?: string | null) => (id ? entityName(id) : 'まだ読者に示されていない');
   const chapters = tree.flatMap(({ volume, chapters: rows }) => rows.map(({ chapter }) => ({ volume, chapter })));
   return (
-    <section style={panelStyle} aria-label="伏線と時系列">
-      <h2>伏線の進み具合を確認する</h2>
-      {!busy && !status && !threads.length && (
-        <p style={mutedStyle}>登録した伏線はありません。「作品の設定」で伏線の追加を提案し、適用すると経過を確認できます。</p>
-      )}
-      <label {...fieldProps(context, 'field')}>
-        伏線{' '}
-        <select {...fieldProps(context, 'select')} value={selected} onChange={event => void openThread(event.target.value)}>
-          <option value="">伏線を選択</option>
+    <Stack label="伏線と時系列">
+      <Heading>伏線の進み具合を確認する</Heading>
+      <Group title="伏線の経過">
+        <ChoiceField label="伏線" value={selected} onChange={event => void openThread(event.target.value)}>
+          <option value="">伏線を選ぶ</option>
           {threads.map(thread => (
             <option key={thread.id} value={thread.id}>
-              {thread.name ?? thread.id}
+              {entityLabel(thread)}
             </option>
           ))}
-        </select>
-      </label>
-      {lifecycle ? (
-        <section aria-label="伏線の経過">
-          <h3>この伏線の経過</h3>
-          {lifecycle.snapshots.map(item => (
-            <article key={item.threadId}>
-              <h4>
-                {entityName(item.threadId)} · {storyTerm(item.state)}
-              </h4>
-              <p style={mutedStyle}>
-                提示： {sceneName(item.plantedSceneId)} ／ 再登場： {item.recalledSceneIds.length} シーン ／ 回収：{' '}
-                {sceneName(item.resolvedSceneId)} ／ 最後の言及からのシーン数： {item.scenesSinceLastMention}
-              </p>
-              {item.mentions.length > 0 && (
-                <ul>
-                  {item.mentions.map(mention => (
-                    <li key={`${item.threadId}-${mention.sceneId}`}>
-                      {sceneName(mention.sceneId)} · {mention.matchedKeywords.join(', ') || storyTerm(mention.via)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </article>
-          ))}
-          {lifecycle.warnings.length > 0 && (
-            <ul aria-label="伏線についての注意">
-              {lifecycle.warnings.map(warning => (
-                <li key={JSON.stringify([warning.threadId, warning.code, warning.message])}>
-                  {entityName(warning.threadId)}: {warning.message}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ) : null}
-      <h3>シーンの時系列</h3>
-      {timeline.length > 0 && <p>{timeline.length}シーン</p>}
-      {timeline.length ? (
-        <ol>
-          {timeline.map(item => (
-            <li key={item.sceneId}>
-              <strong>{item.title}</strong> · {storyTerm(item.confidence)} ·{' '}
-              {item.relation === 'unknown' ? '時期未確定' : `基準日から${item.cumulativeDayOffset ?? '?'}日`}
-              {item.chapterName ? ` · ${item.chapterName}` : ''}
-              {item.locationName ? ` · ${item.locationName}` : ''}
-              {item.expressionSurfaces.length ? <span> · {item.expressionSurfaces.join(', ')}</span> : null}
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p style={mutedStyle}>シーンがまだありません。「作品と構成」でシーンを追加すると、ここに時系列が表示されます。</p>
-      )}
-      <h3>場所のつながり</h3>
-      {map?.edges.length ? (
-        <ul>
-          {map.edges.map(edge => {
-            const names = new Map(map.nodes.map(node => [node.id, node.name]));
-            return (
-              <li key={JSON.stringify([edge.from, edge.to, edge.kind])}>
-                {names.get(edge.from) ?? edge.from} ↔ {names.get(edge.to) ?? edge.to} · {storyTerm(edge.kind)}
-                {edge.days === undefined ? '' : ` ／ ${edge.days}日`}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p style={mutedStyle}>移動経路はまだ登録されていません。</p>
-      )}
-      <section aria-label="読者に明かした情報">
-        <h3>章末までに読者に伝わったこと</h3>
-        <div style={rowStyle}>
-          <label {...fieldProps(context, 'field')}>
-            章{' '}
-            <select
-              {...fieldProps(context, 'select')}
-              value={chapterId}
-              onChange={event => {
-                setChapterId(event.target.value);
-                setReaderModel(null);
-              }}
-            >
-              <option value="">章を選択</option>
-              {chapters.map(({ volume, chapter }) => (
-                <option key={chapter.id} value={chapter.id}>
-                  {volume.name ?? volume.id} · {chapter.name ?? String(chapter.raw.title ?? chapter.id)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className={context.formClass?.('secondary')}
-            disabled={busy || !chapterId}
-            onClick={() => void buildReaderModel()}
-          >
-            この章までの情報を確認
-          </button>
-        </div>
-        {readerModel ? (
+        </ChoiceField>
+        {threads.length === 0 ? <Help>この版には伏線がありません。</Help> : null}
+        {lifecycle ? (
           <>
-            <p>
-              {readerModel.disclosures.length} 件の開示 ／ {readerModel.knowledgeGaps.length} 件の認識差 ／ {readerModel.forgetRisks.length}{' '}
-              件の伏線の間隔を確認
-            </p>
-            <h4>読者が本文で目にした項目</h4>
-            {readerModel.disclosures.length ? (
-              <ol>
-                {readerModel.disclosures.map(item => (
-                  <li key={`${item.sceneId}-${item.entityId}`}>
-                    {entityName(item.entityId)} の初出： {sceneName(item.sceneId)} · “{item.evidence}”
-                  </li>
+            {lifecycle.snapshots.map(item => (
+              <Group key={item.threadId} title={`${entityName(item.threadId)}（${label(THREAD_STATE_LABELS, item.state)}）`}>
+                <Help>
+                  仕込み: {sceneName(item.plantedSceneId)} ／ 思い出された場面: {item.recalledSceneIds.length}件 ／ 回収:{' '}
+                  {sceneName(item.resolvedSceneId)} ／ 最後の言及から {item.scenesSinceLastMention} 場面
+                </Help>
+                {item.mentions.length > 0 && (
+                  <List>
+                    {item.mentions.map(mention => (
+                      <Item key={`${item.threadId}-${mention.sceneId}`}>
+                        {sceneName(mention.sceneId)}（
+                        {mention.matchedKeywords.join('、') || (mention.via === 'embedding' ? '意味の近さ' : 'キーワード')}）
+                      </Item>
+                    ))}
+                  </List>
+                )}
+              </Group>
+            ))}
+            {lifecycle.warnings.length > 0 && (
+              <List label="伏線の注意点">
+                {lifecycle.warnings.map(warning => (
+                  <Item key={JSON.stringify([warning.threadId, warning.code, warning.message])}>
+                    {entityName(warning.threadId)}: {warning.message}
+                  </Item>
                 ))}
-              </ol>
-            ) : (
-              <p style={mutedStyle}>この章の終わりまでに、登録済みの設定項目への言及はありません。</p>
+              </List>
             )}
-            <h4>人物と読者の認識差の候補</h4>
-            {readerModel.knowledgeGaps.length ? (
-              <ul>
-                {readerModel.knowledgeGaps.map(gap => (
-                  <li key={JSON.stringify([gap.kind, gap.characterId, gap.entityId])}>
-                    {gap.kind === 'character_knows_reader_does_not'
-                      ? `${entityName(gap.characterId)}が「${entityName(gap.entityId)}」を知るシーン：${sceneName(gap.characterKnewAtSceneId)}。読者への開示：${sceneName(gap.readerDisclosedAtSceneId)}。`
-                      : `「${entityName(gap.entityId)}」の初出は「${sceneName(gap.readerDisclosedAtSceneId)}」です。${entityName(gap.characterId)}が知っているかは記録されていません。`}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p style={mutedStyle}>人物と読者の認識差は見つかりませんでした。</p>
-            )}
-            <h4>伏線が再登場するまでの間隔</h4>
-            {readerModel.forgetRisks.length ? (
-              <ul>
-                {readerModel.forgetRisks.map(risk => (
-                  <li key={risk.threadId}>
-                    {entityName(risk.threadId)} · {Math.round(risk.forgetRisk * 100)}% · {risk.sceneDistance} シーン経過 ／ その間の開示{' '}
-                    {risk.disclosureCountBetween} 件
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p style={mutedStyle}>間隔を確認する伏線はありません。</p>
-            )}
-            <p style={mutedStyle}>本文に出たことと、登場人物が知っていることは区別します。記録がない場合は「不明」です。</p>
           </>
         ) : null}
-      </section>
-      <h3>人物相関図</h3>
-      <button
-        type="button"
-        className={context.formClass?.('secondary')}
-        aria-pressed={showCooccurrence}
-        onClick={() => setShowCooccurrence(value => !value)}
-      >
-        {showCooccurrence ? '共に登場した人物を隠す' : '共に登場した人物を表示'}
-      </button>
-      {showCooccurrence && graph && cooccurrence ? <CharacterGraphOverlay graph={graph} cooccurrence={cooccurrence} /> : null}
+      </Group>
+      <Group title="場面の時系列">
+        <Help>{timeline.length}場面</Help>
+        {timeline.length ? (
+          <List>
+            {timeline.map(item => (
+              <Item key={item.sceneId}>
+                <strong>{item.title}</strong>
+                <span>
+                  {item.relation === 'unknown' ? '時間は不明' : `${item.cumulativeDayOffset ?? '?'}日目`}（
+                  {label(CONFIDENCE_LABELS, item.confidence)}）{item.chapterName ? ` ・ ${item.chapterName}` : ''}
+                  {item.locationName ? ` ・ ${item.locationName}` : ''}
+                  {item.expressionSurfaces.length ? ` ・ ${item.expressionSurfaces.join('、')}` : ''}
+                </span>
+              </Item>
+            ))}
+          </List>
+        ) : (
+          <Help>時系列を示せる場面がありません。</Help>
+        )}
+      </Group>
+      <Group title="場所のつながり">
+        {map?.edges.length ? (
+          <List>
+            {map.edges.map(edge => {
+              const names = new Map(map.nodes.map(node => [node.id, node.name]));
+              return (
+                <Item key={JSON.stringify([edge.from, edge.to, edge.kind])}>
+                  {names.get(edge.from) ?? '見つからない場所'} ↔ {names.get(edge.to) ?? '見つからない場所'}
+                  {edge.days === undefined ? '' : `（${edge.days}日）`}
+                </Item>
+              );
+            })}
+          </List>
+        ) : (
+          <Help>つながりの記録された場所がありません。</Help>
+        )}
+      </Group>
+      <Group title="読者が知っていること" label="読者の知識">
+        <ChoiceField
+          label="章"
+          value={chapterId}
+          onChange={event => {
+            setChapterId(event.target.value);
+            setReaderModel(null);
+          }}
+        >
+          <option value="">章を選ぶ</option>
+          {chapters.map(({ volume, chapter }) => (
+            <option key={chapter.id} value={chapter.id}>
+              {entityLabel(volume)} ・ {entityLabel(chapter)}
+            </option>
+          ))}
+        </ChoiceField>
+        <Actions>
+          <Button disabled={busy || !chapterId} onClick={() => void buildReaderModel()}>
+            読者の知識を調べる
+          </Button>
+        </Actions>
+        {readerModel ? (
+          <>
+            <Help>
+              読者に示された項目 {readerModel.disclosures.length}件 ／ 知識のずれ {readerModel.knowledgeGaps.length}件 ／ 伏線の忘れやすさ{' '}
+              {readerModel.forgetRisks.length}件
+            </Help>
+            <Heading>読者に示された項目の候補</Heading>
+            {readerModel.disclosures.length ? (
+              <List>
+                {readerModel.disclosures.map(item => (
+                  <Item key={`${item.sceneId}-${item.entityId}`}>
+                    {entityName(item.entityId)}は{sceneName(item.sceneId)}で初めて登場します。「{item.evidence}」
+                  </Item>
+                ))}
+              </List>
+            ) : (
+              <Help>選んだ章の終わりまでに読者へ示された登録済みの項目はありません。</Help>
+            )}
+            <Heading>人物と読者の知識のずれ</Heading>
+            {readerModel.knowledgeGaps.length ? (
+              <List>
+                {readerModel.knowledgeGaps.map(gap => (
+                  <Item key={JSON.stringify([gap.kind, gap.characterId, gap.entityId])}>
+                    {gap.kind === 'character_knows_reader_does_not'
+                      ? `${entityName(gap.characterId)}は${sceneName(gap.characterKnewAtSceneId)}で${entityName(gap.entityId)}を知っていますが、読者に示されたのは${sceneName(gap.readerDisclosedAtSceneId)}です。`
+                      : `${entityName(gap.entityId)}は${sceneName(gap.readerDisclosedAtSceneId)}で示されますが、${entityName(gap.characterId)}が知っている記録はありません。`}
+                  </Item>
+                ))}
+              </List>
+            ) : (
+              <Help>知識のずれは見つかりませんでした。</Help>
+            )}
+            <Heading>伏線の忘れやすさ</Heading>
+            {readerModel.forgetRisks.length ? (
+              <List>
+                {readerModel.forgetRisks.map(risk => (
+                  <Item key={risk.threadId}>
+                    {entityName(risk.threadId)}（忘れやすさ {Math.round(risk.forgetRisk * 100)}%）: 仕込みから{risk.sceneDistance}
+                    場面、その間に示された項目 {risk.disclosureCountBetween}件
+                  </Item>
+                ))}
+              </List>
+            ) : (
+              <Help>忘れやすさを確認する伏線はありません。</Help>
+            )}
+            <Help>
+              言及は読者が知った根拠の候補で、確定ではありません。知識の記録がない場合は「不明」であり、知らないことを意味しません。
+            </Help>
+          </>
+        ) : null}
+      </Group>
+      <Group title="人物関係図">
+        <Actions>
+          <Button aria-pressed={showCooccurrence} onClick={() => setShowCooccurrence(value => !value)}>
+            {showCooccurrence ? '同じ場面への登場を隠す' : '同じ場面への登場を重ねて表示'}
+          </Button>
+        </Actions>
+        {showCooccurrence && graph && cooccurrence ? <CharacterGraphOverlay graph={graph} cooccurrence={cooccurrence} /> : null}
+      </Group>
       {status}
-    </section>
+    </Stack>
   );
 }
 
@@ -1682,16 +1565,11 @@ function CharacterGraphOverlay({
     return byId;
   }, [nodes]);
   const names = new Map(nodes.map(node => [node.id, node.name]));
-  const cooccurrenceKeys = new Set(cooccurrence.edges.map(edge => [edge.a, edge.b].sort().join('|')));
+  const nameOf = (id: string) => names.get(id) ?? '見つからない人物';
   return (
-    <section aria-label="人物の共演関係">
-      <p style={mutedStyle}>登録した人物関係に、同じシーンに登場した組み合わせを橙色で重ねます。太い線ほど登場シーンがよく重なります。</p>
-      <svg
-        viewBox="0 0 420 320"
-        role="img"
-        aria-label="登録した関係と同じシーンへの登場を重ねた人物相関図"
-        style={{ width: '100%', maxHeight: '24rem', border: '1px solid currentColor', borderRadius: '0.4rem' }}
-      >
+    <Group label="人物の同時登場図">
+      <Help>細い線は登録済みの人物関係です。太い線は同じ場面に登場した人物の組で、共通する場面が多いほど太くなります。</Help>
+      <svg viewBox="0 0 420 320" role="img" aria-label="人物関係と同時登場を重ねた図" width="100%">
         {graph.edges
           .filter(edge => names.has(edge.from) && names.has(edge.to) && edge.kind === 'related')
           .map(edge => {
@@ -1724,13 +1602,12 @@ function CharacterGraphOverlay({
                 y1={from.y}
                 x2={to.x}
                 y2={to.y}
-                stroke="#d97706"
+                stroke="currentColor"
                 strokeOpacity="0.8"
-                strokeWidth={Math.max(1.5, Math.min(6, edge.jaccard * 6))}
-                strokeDasharray={cooccurrenceKeys.has(`${edge.a}|${edge.b}`) ? undefined : '5 3'}
+                strokeWidth={Math.max(2.5, Math.min(7, edge.jaccard * 6 + 1))}
               >
                 <title>
-                  {names.get(edge.a)} × {names.get(edge.b)}: {edge.sceneCount} シーンで共演、類似度 {edge.jaccard.toFixed(2)}
+                  {nameOf(edge.a)} × {nameOf(edge.b)}: {edge.sceneCount}場面、重なり度 {edge.jaccard.toFixed(2)}
                 </title>
               </line>
             );
@@ -1748,33 +1625,31 @@ function CharacterGraphOverlay({
           );
         })}
       </svg>
-      <p>
-        {cooccurrence.edges.length} 組の共演 ／ {cooccurrence.gaps.length} 件の関係のずれ
-      </p>
-      <ul aria-label="同じシーンに登場した組み合わせ">
+      <Help>
+        同時に登場する人物の組 {cooccurrence.edges.length}件 ／ 関係の登録漏れの可能性 {cooccurrence.gaps.length}件
+      </Help>
+      <List label="同時に登場する人物の組">
         {cooccurrence.edges.slice(0, 30).map(edge => (
-          <li key={`${edge.a}-${edge.b}`}>
-            {names.get(edge.a) ?? edge.a} × {names.get(edge.b) ?? edge.b} · {edge.sceneCount} シーンで共演 ／ 類似度{' '}
-            {edge.jaccard.toFixed(2)} ／ PMI {edge.pmi.toFixed(2)}
-          </li>
+          <Item key={`${edge.a}-${edge.b}`}>
+            {nameOf(edge.a)} × {nameOf(edge.b)}（{edge.sceneCount}場面、重なり度 {edge.jaccard.toFixed(2)}）
+          </Item>
         ))}
-      </ul>
+      </List>
       {cooccurrence.gaps.length > 0 && (
-        <section aria-label="登録した関係と共演のずれ">
-          <h4>見直したい関係</h4>
-          <ul>
+        <Group title="人物関係のずれ">
+          <List>
             {cooccurrence.gaps.map(gap => (
-              <li key={`${gap.a}-${gap.b}-${gap.issue}`}>
-                {names.get(gap.a) ?? gap.a} × {names.get(gap.b) ?? gap.b}:{' '}
+              <Item key={`${gap.a}-${gap.b}-${gap.issue}`}>
+                {nameOf(gap.a)} × {nameOf(gap.b)}:{' '}
                 {gap.issue === 'registered-but-no-cooccurrence'
-                  ? '関係は登録されていますが、同じシーンには登場していません'
-                  : `${gap.sceneCount}シーンで共演していますが、関係は未登録です`}
-              </li>
+                  ? '関係は登録されていますが、同じ場面に登場しません'
+                  : `関係が未登録のまま ${gap.sceneCount} 場面に同時に登場します`}
+              </Item>
             ))}
-          </ul>
-        </section>
+          </List>
+        </Group>
       )}
-    </section>
+    </Group>
   );
 }
 
@@ -1807,6 +1682,39 @@ type NarrativeReviewView = {
   }>;
   diagnosticsAvailable: boolean;
 };
+type HypothesisAlternative = { label: string; projection: TemporalView };
+
+const PREDICATE_LABELS: Record<string, string> = { rank: '階級', affiliation: '所属', life: '生死' };
+const SEVERITY_LABELS: Record<string, string> = { warning: '注意', error: '要修正' };
+const CERTAINTY_LABELS: Record<string, string> = { rule: '規則による指摘', candidate: '候補' };
+const FINDING_STATUS_LABELS: Record<string, string> = {
+  open: '未対応',
+  confirmed: '確定',
+  rejected: '却下',
+  held: '保留',
+  exception: '例外',
+};
+
+/** Shows a scene's computed state; every value is shown by entity name, never by stored identifier. */
+function StateCells({ data, name }: { data: TemporalView; name: (id: string | null) => string }) {
+  return (
+    <List>
+      {data.state.map(cell => (
+        <Item key={JSON.stringify([cell.subject, cell.predicate])}>
+          <strong>
+            {name(cell.subject)} ・ {label(PREDICATE_LABELS, cell.predicate)}
+          </strong>
+          {cell.facts.map(fact => (
+            <span key={JSON.stringify([fact.value, fact.sceneId, fact.evidence.path, fact.evidence.revision])}>
+              {name(fact.value)}（{name(fact.sceneId)}）
+            </span>
+          ))}
+        </Item>
+      ))}
+    </List>
+  );
+}
+
 function NarrativeReviewPanel({ context, sceneId }: { context: BrowserModuleContext; sceneId: string }) {
   const { invoke, busy, status, setMessage } = useAction(context);
   const [review, setReview] = useState<NarrativeReviewView | null>(null);
@@ -1833,67 +1741,59 @@ function NarrativeReviewPanel({ context, sceneId }: { context: BrowserModuleCont
         ...(sceneId ? { sceneId } : {}),
         operation_id: operationId(),
       });
-      setMessage('判断を提案しました。「提案レビュー」で確認して適用できます。');
+      setMessage('対応の記録を提案しました。提案レビューで適用してください。');
     } catch {}
   };
   return (
-    <section aria-label="物語の整合性" style={panelStyle}>
-      <h3>物語の整合性</h3>
-      <button type="button" disabled={busy} onClick={() => void load()}>
-        物語の整合性を調べる
-      </button>
+    <Group title="物語の整合性チェック" label="物語の整合性チェック">
+      <Actions>
+        <Button disabled={busy} onClick={() => void load()}>
+          整合性を確認する
+        </Button>
+      </Actions>
       {review ? (
         <>
-          <p>
-            {review.findings.length} 件の指摘 ／ {review.diagnosticsAvailable ? '文章診断の結果を含む' : '追加の文章診断は利用できません'}
-          </p>
+          <Help>
+            指摘 {review.findings.length}件{review.diagnosticsAvailable ? '' : ' ／ 診断機能が未導入のため、一部の確認は行われていません'}
+          </Help>
+          {review.findings.length === 0 ? <Help>指摘はありません。</Help> : null}
           {review.findings.map(finding => (
-            <article key={finding.id}>
-              <h4>
-                {finding.rule} · {storyTerm(finding.severity)} · {storyTerm(finding.certainty)} · {storyTerm(finding.status)}
-              </h4>
+            <Group key={finding.id} title={`${label(SEVERITY_LABELS, finding.severity)}（${label(CERTAINTY_LABELS, finding.certainty)}）`}>
+              <Help>{label(FINDING_STATUS_LABELS, finding.status)}</Help>
               <p>{finding.message}</p>
-              {finding.reason ? <p>前回の判断： {finding.reason}</p> : null}
-              <ul>
-                {finding.evidence.map(source => (
-                  <li key={source.path}>
-                    <button type="button" disabled={!context.navigateDocument} onClick={() => void context.navigateDocument?.(source.path)}>
-                      {source.path}
-                    </button>
-                    <small>{source.revision ?? '記録なし'}</small>
-                  </li>
+              {finding.reason ? <Help>前回の対応理由: {finding.reason}</Help> : null}
+              <List label="根拠のある文書">
+                {finding.evidence.map((source, index) => (
+                  <Item key={source.path}>
+                    <Button disabled={!context.navigateDocument} onClick={() => void context.navigateDocument?.(source.path)}>
+                      根拠の文書を開く（{index + 1}）
+                    </Button>
+                  </Item>
                 ))}
-              </ul>
-              <label {...fieldProps(context, 'field')}>
-                判断の理由
-                <textarea
-                  style={boundedControl}
-                  value={reasons[finding.id] ?? ''}
-                  onChange={e => setReasons(old => ({ ...old, [finding.id]: e.target.value }))}
-                />
-              </label>
-              <div style={rowStyle}>
-                {['confirmed', 'rejected', 'held', 'exception'].map(decision => (
-                  <button
-                    key={decision}
-                    type="button"
-                    disabled={busy || !reasons[finding.id]?.trim()}
-                    onClick={() => void decide(finding.id, decision)}
-                  >
-                    {storyTerm(decision)}
-                  </button>
+              </List>
+              <AreaField
+                label="対応の理由"
+                value={reasons[finding.id] ?? ''}
+                onChange={e => setReasons(old => ({ ...old, [finding.id]: e.target.value }))}
+              />
+              <Actions>
+                {(['confirmed', 'rejected', 'held', 'exception'] as const).map(decision => (
+                  <Button key={decision} disabled={busy || !reasons[finding.id]?.trim()} onClick={() => void decide(finding.id, decision)}>
+                    {label(DISPOSITION_LABELS, decision)}
+                  </Button>
                 ))}
-              </div>
-            </article>
+              </Actions>
+            </Group>
           ))}
         </>
       ) : null}
       {status}
-    </section>
+    </Group>
   );
 }
+
 type SavedScenarioView = { id: string; label: string; sceneId: string; alternatives: unknown[]; sourceFingerprint: string; stale: boolean };
-function SavedScenariosPanel({ context }: { context: BrowserModuleContext }) {
+function SavedScenariosPanel({ context, name }: { context: BrowserModuleContext; name: (id: string | null) => string }) {
   const { invoke, busy, status, setMessage } = useAction(context);
   const [rows, setRows] = useState<SavedScenarioView[]>([]);
   const [selected, setSelected] = useState<SavedScenarioView | null>(null);
@@ -1919,60 +1819,65 @@ function SavedScenariosPanel({ context }: { context: BrowserModuleContext }) {
     } catch {}
   };
   return (
-    <section aria-label="保存した仮説" style={panelStyle}>
-      <h3>保存した仮説を比べる</h3>
-      {!busy && !status && !rows.length && <p style={mutedStyle}>保存した仮説はありません。二つの案を比較した後で保存を提案できます。</p>}
-      {rows.map(row => (
-        <p key={row.id}>
-          <button type="button" disabled={busy} onClick={() => void compare(row)}>
-            {row.label} · {row.stale ? '再比較が必要' : '最新'}
-          </button>
-        </p>
-      ))}
+    <Group title="保存した仮説" label="保存した仮説">
+      {rows.length === 0 ? <Help>保存した仮説はありません。</Help> : null}
+      <List>
+        {rows.map(row => (
+          <Item key={row.id}>
+            <Button disabled={busy} onClick={() => void compare(row)}>
+              {row.label}（{row.stale ? '内容が古い' : '最新'}）
+            </Button>
+          </Item>
+        ))}
+      </List>
       {selected && comparison ? (
         <>
-          <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(comparison.alternatives, null, 2)}</pre>
-          {selected.sourceFingerprint !== comparison.sourceFingerprint ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void invoke('story.scenario.save', {
-                  ...selected,
-                  sourceFingerprint: comparison.sourceFingerprint,
-                  operation_id: operationId(),
-                })
-                  .then(() => setMessage('比較結果の更新を提案しました。「提案レビュー」で確認できます。'))
-                  .catch(() => undefined)
-              }
-            >
-              比較結果の更新を提案
-            </button>
-          ) : (
-            [0, 1].map(index => (
-              <button
-                key={index}
-                type="button"
+          {(comparison.alternatives as HypothesisAlternative[]).map(alternative => (
+            <Group key={alternative.label} title={`案${alternative.label}（仮説）`}>
+              <StateCells data={alternative.projection} name={name} />
+            </Group>
+          ))}
+          <Actions>
+            {selected.sourceFingerprint !== comparison.sourceFingerprint ? (
+              <Button
                 disabled={busy}
                 onClick={() =>
-                  void invoke('story.scenario.adopt', {
-                    id: selected.id,
-                    alternativeIndex: index,
+                  void invoke('story.scenario.save', {
+                    ...selected,
                     sourceFingerprint: comparison.sourceFingerprint,
                     operation_id: operationId(),
                   })
-                    .then(() => setMessage('採用案を提出しました。承認して適用するまで、作品の設定は変わりません。'))
+                    .then(() => setMessage('更新した比較の保存を提案しました。適用前にレビューしてください。'))
                     .catch(() => undefined)
                 }
               >
-                採用を提案：案 {index + 1}
-              </button>
-            ))
-          )}
+                更新した比較を保存
+              </Button>
+            ) : (
+              [0, 1].map(index => (
+                <Button
+                  key={index}
+                  disabled={busy}
+                  onClick={() =>
+                    void invoke('story.scenario.adopt', {
+                      id: selected.id,
+                      alternativeIndex: index,
+                      sourceFingerprint: comparison.sourceFingerprint,
+                      operation_id: operationId(),
+                    })
+                      .then(() => setMessage('採用を状態の提案として送りました。正史はまだ変わりません。'))
+                      .catch(() => undefined)
+                  }
+                >
+                  案{index === 0 ? 'A' : 'B'}の採用を提案
+                </Button>
+              ))
+            )}
+          </Actions>
         </>
       ) : null}
       {status}
-    </section>
+    </Group>
   );
 }
 function SharedContextExecution({
@@ -2010,49 +1915,41 @@ function SharedContextExecution({
     } catch {}
   };
   return (
-    <section aria-label="共有する情報のプレビュー" style={panelStyle}>
-      <h3>AIに渡す本文と設定</h3>
-      <p>AIを動かさずに、渡す情報だけを確認できます。実行するには「AI連携」を開いてください。</p>
-      <label {...fieldProps(context, 'field')}>
-        視点{' '}
-        <select {...fieldProps(context, 'select')} value={scope} onChange={e => setScope(e.target.value as typeof scope)}>
-          <option value="author">作者</option>
-          <option value="character">登場人物</option>
-          <option value="reader">読者</option>
-        </select>
-      </label>
-      <label {...fieldProps(context, 'field')}>
-        用途{' '}
-        <select {...fieldProps(context, 'select')} value={purpose} onChange={e => setPurpose(e.target.value)}>
-          <option value="setting-qa">設定への質問</option>
-          <option value="continuation-options">続きを書く</option>
-          <option value="first-read-reaction">読者の反応</option>
-        </select>
-      </label>
-      <label {...fieldProps(context, 'field')}>
-        質問
-        <textarea style={boundedControl} value={question} maxLength={4000} onChange={e => setQuestion(e.target.value)} />
-      </label>
-      <button
-        type="button"
-        disabled={busy || !sceneId || !question.trim() || (scope === 'character' && !characterId)}
-        onClick={() => void inspect()}
-      >
-        送信せずに内容を確認
-      </button>
+    <Group title="AIに渡す内容の確認" label="AIに渡す内容の確認">
+      <Help>推論は実行せず、渡す内容だけを確認します。ローカル推論を使うときはAI連携のパネルを開いてください。</Help>
+      <ChoiceField label="視点" value={scope} onChange={e => setScope(e.target.value as typeof scope)}>
+        {(Object.keys(SCOPE_LABELS) as Array<keyof typeof SCOPE_LABELS>).map(key => (
+          <option key={key} value={key}>
+            {SCOPE_LABELS[key]}
+          </option>
+        ))}
+      </ChoiceField>
+      <ChoiceField label="用途" value={purpose} onChange={e => setPurpose(e.target.value)}>
+        {Object.entries(PURPOSE_LABELS).map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </ChoiceField>
+      <AreaField label="質問・用途の説明" value={question} maxLength={4000} onChange={e => setQuestion(e.target.value)} />
+      <Actions>
+        <Button disabled={busy || !sceneId || !question.trim() || (scope === 'character' && !characterId)} onClick={() => void inspect()}>
+          送る内容をこの端末で確認
+        </Button>
+      </Actions>
       {preview ? (
         <>
-          <p>
-            この端末で作成 ／ {preview.tokenCount} トークン（{preview.tokenExact ? '正確な値' : '推定値'}）
-          </p>
+          <Help>
+            この端末で用意しました ・ {preview.tokenCount}トークン（{preview.tokenExact ? '正確な数' : '推定'}）
+          </Help>
           <details open>
-            <summary>参照した情報と指示文</summary>
-            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{`${preview.system}\n${preview.prompt}`}</pre>
+            <summary>根拠つきの文脈とプロンプト</summary>
+            <Result>{`${preview.system}\n${preview.prompt}`}</Result>
           </details>
         </>
       ) : null}
       {status}
-    </section>
+    </Group>
   );
 }
 
@@ -2068,7 +1965,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
   const [projection, setProjection] = useState<TemporalView | null>(null);
   const [comparison, setComparison] = useState<{
     sourceFingerprint: string;
-    alternatives: Array<{ label: string; projection: TemporalView }>;
+    alternatives: HypothesisAlternative[];
   } | null>(null);
   const [scenarioLabel, setScenarioLabel] = useState('');
   const [packageResult, setPackageResult] = useState<{ parts: unknown[]; omitted: number; budgetUnit: string } | null>(null);
@@ -2079,7 +1976,11 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
     setComparison(null);
     setPackageResult(null);
   }, [context.snapshot.projectId, context.snapshot.projectVersion]);
-  const name = (id: string | null) => (id === null ? 'なし' : (entities.find(item => item.id === id)?.name ?? id));
+  const name = (id: string | null) => {
+    if (id === null) return 'なし';
+    const found = entities.find(item => item.id === id);
+    return found ? entityLabel(found) : id;
+  };
   const clear = () => {
     request.current++;
     setProjection(null);
@@ -2103,10 +2004,10 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
   const proposeTime = async () => {
     try {
       const world_time = earliest === '' && latest === '' ? null : { earliest: Number(earliest), latest: Number(latest) };
-      if ((earliest === '') !== (latest === '')) throw new Error('Enter both bounds or leave both empty.');
+      if ((earliest === '') !== (latest === '')) throw new Error('開始日と終了日は、両方入力するか両方空にしてください。');
       await invoke('story.scene.metadata.update', { sceneId, patch: { world_time }, operation_id: operationId() });
       clear();
-      setMessage('作中の日付の変更を提案しました。「提案レビュー」で確認できます。');
+      setMessage('物語内の時間の変更を提案しました。適用前にレビューしてください。');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     }
@@ -2115,23 +2016,20 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
   const compare = async () => {
     const intent = ++request.current;
     try {
-      const result = await invoke<{ sourceFingerprint: string; alternatives: Array<{ label: string; projection: TemporalView }> }>(
-        'story.scenario.compare',
-        {
-          sceneId,
-          alternatives: [
-            { label: 'A', events: [event(valueA)] },
-            { label: 'B', events: [event(valueB)] },
-          ],
-        },
-      );
+      const result = await invoke<{ sourceFingerprint: string; alternatives: HypothesisAlternative[] }>('story.scenario.compare', {
+        sceneId,
+        alternatives: [
+          { label: 'A', events: [event(valueA)] },
+          { label: 'B', events: [event(valueB)] },
+        ],
+      });
       if (intent === request.current) setComparison(result);
     } catch {}
   };
   const adopt = async (value: string) => {
     try {
       await invoke('story.state-proposals.create', { sceneId, event: event(value), operation_id: operationId() });
-      setMessage('仮説の採用を提案しました。承認して適用するまで、作品の設定は変わりません。');
+      setMessage('仮説を状態の提案として送りました。正史はまだ変わりません。');
     } catch {}
   };
   const preview = async (scope: 'author' | 'character' | 'reader') => {
@@ -2146,94 +2044,60 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
       if (intent === request.current) setPackageResult(result);
     } catch {}
   };
-  const cells = (data: TemporalView) => (
-    <ul>
-      {data.state.map(cell => (
-        <li key={JSON.stringify([cell.subject, cell.predicate])}>
-          <strong>
-            {name(cell.subject)} · {storyTerm(cell.predicate)} · {storyTerm(cell.status)}
-          </strong>
-          {cell.facts.map(fact => (
-            <div key={JSON.stringify([fact.value, fact.sceneId, fact.evidence.path, fact.evidence.revision])}>
-              {name(fact.value)} · {name(fact.sceneId)}{' '}
-              <small>
-                {fact.evidence.path} · {fact.evidence.revision ?? '未確認'}
-              </small>
-            </div>
-          ))}
-        </li>
-      ))}
-    </ul>
-  );
   return (
-    <section aria-label="シーン時点の設定" style={panelStyle}>
-      <h3>シーン時点の日時と設定</h3>
-      {!scenes.length && <p style={mutedStyle}>確認するシーンがありません。「作品と構成」でシーンを追加してください。</p>}
-      <label {...fieldProps(context, 'field')}>
-        シーン{' '}
-        <select {...fieldProps(context, 'select')} value={sceneId} onChange={e => selectScene(e.target.value)}>
-          <option value="">シーンを選択</option>
-          {scenes.map(scene => (
-            <option key={scene.id} value={scene.id}>
-              {String(scene.raw.title ?? scene.name ?? scene.id)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div style={rowStyle}>
-        <label {...fieldProps(context, 'field')}>
-          最も早い日{' '}
-          <input {...fieldProps(context, 'text')} type="number" step="1" value={earliest} onChange={e => setEarliest(e.target.value)} />
-        </label>
-        <label {...fieldProps(context, 'field')}>
-          最も遅い日{' '}
-          <input {...fieldProps(context, 'text')} type="number" step="1" value={latest} onChange={e => setLatest(e.target.value)} />
-        </label>
-      </div>
-      <p style={mutedStyle}>
-        作中の基準日を0として整数で指定します。同じ日なら日付が確定し、空欄なら未確定です。章やシーンの並び順には影響しません。
-      </p>
-      <div style={rowStyle}>
-        <button type="button" disabled={!sceneId || busy} onClick={() => void proposeTime()}>
-          日付の変更を提案
-        </button>
-        <button type="button" disabled={!sceneId || busy} onClick={() => void inspect()}>
-          この時点の設定を確認
-        </button>
-      </div>
+    <Group title="物語内の時間と場面の状態" label="物語内の時間と場面の状態">
+      <ChoiceField label="場面" value={sceneId} onChange={e => selectScene(e.target.value)}>
+        <option value="">場面を選ぶ</option>
+        {scenes.map(scene => (
+          <option key={scene.id} value={scene.id}>
+            {String(scene.raw.title ?? scene.name ?? '名称未設定')}
+          </option>
+        ))}
+      </ChoiceField>
+      <TextField label="開始日" type="number" step="1" value={earliest} onChange={e => setEarliest(e.target.value)} />
+      <TextField label="終了日" type="number" step="1" value={latest} onChange={e => setLatest(e.target.value)} />
+      <Help>
+        物語内の相対的な日数を整数で入力します。開始日と終了日が同じなら特定の1日、空欄は不明です。物語の語られる順序とは別に扱います。
+      </Help>
+      <Actions>
+        <Button disabled={!sceneId || busy} onClick={() => void proposeTime()}>
+          物語内の時間の変更を提案
+        </Button>
+        <Button disabled={!sceneId || busy} onClick={() => void inspect()}>
+          場面の状態を調べる
+        </Button>
+      </Actions>
       {projection && projection.sceneId === sceneId && (
-        <section>
-          <p>
-            物語での順番： {projection.narrativeOrder} ·{' '}
-            {projection.worldTime ? `基準日から${projection.worldTime.earliest}〜${projection.worldTime.latest}日` : '作中の日付は未確定'}
-          </p>
-          {cells(projection)}
-          <p>
-            {projection.unresolved.length} 件の時期未確定の出来事 ／ {projection.candidates.length} 件の未確認候補
-          </p>
-          <h4>登場人物が信じていること</h4>
-          <ul>
+        <Group title="場面の状態" label="場面の状態">
+          <Help>
+            語られる順序 {projection.narrativeOrder}番目 ・{' '}
+            {projection.worldTime ? `${projection.worldTime.earliest}〜${projection.worldTime.latest}日目` : '物語内の時間は不明'}
+          </Help>
+          <StateCells data={projection} name={name} />
+          <Help>
+            未解決の時間の出来事 {projection.unresolved.length}件 ／ 未確認の候補 {projection.candidates.length}件
+          </Help>
+          <Heading>人物が信じていること</Heading>
+          <List>
             {projection.beliefs.map(fact => (
-              <li key={JSON.stringify([fact.subject, fact.predicate, fact.value])}>
-                {name(fact.subject)} · {storyTerm(fact.predicate)} · {name(fact.value)}
-              </li>
+              <Item key={JSON.stringify([fact.subject, fact.predicate, fact.value])}>
+                {name(fact.subject)} ・ {label(PREDICATE_LABELS, fact.predicate)} ・ {name(fact.value)}
+              </Item>
             ))}
-          </ul>
-          <h4>読者に明かしたこと</h4>
-          <ul>
+          </List>
+          <Heading>読者に示されたこと</Heading>
+          <List>
             {projection.disclosed.map(fact => (
-              <li key={JSON.stringify([fact.subject, fact.predicate, fact.value])}>
-                {name(fact.subject)} · {storyTerm(fact.predicate)} · {name(fact.value)}
-              </li>
+              <Item key={JSON.stringify([fact.subject, fact.predicate, fact.value])}>
+                {name(fact.subject)} ・ {label(PREDICATE_LABELS, fact.predicate)} ・ {name(fact.value)}
+              </Item>
             ))}
-          </ul>
-        </section>
+          </List>
+        </Group>
       )}
-      <h3>仮説を比較する</h3>
-      <label {...fieldProps(context, 'field')}>
-        登場人物{' '}
-        <select
-          {...fieldProps(context, 'select')}
+      <Group title="仮説の比較">
+        <ChoiceField
+          label="人物"
           value={characterId}
           onChange={e => {
             setCharacterId(e.target.value);
@@ -2241,128 +2105,119 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
             setPackageResult(null);
           }}
         >
-          <option value="">登場人物を選択</option>
+          <option value="">人物を選ぶ</option>
           {entities
             .filter(e => e.type === 'character')
             .map(e => (
               <option key={e.id} value={e.id}>
-                {e.name ?? e.id}
+                {entityLabel(e)}
               </option>
             ))}
-        </select>
-      </label>
-      <label {...fieldProps(context, 'field')}>
-        比べる設定{' '}
-        <select
-          {...fieldProps(context, 'select')}
+        </ChoiceField>
+        <ChoiceField
+          label="比べる状態"
           value={predicate}
           onChange={e => {
             setPredicate(e.target.value);
             setComparison(null);
           }}
         >
-          <option value="rank">地位</option>
-          <option value="affiliation">所属</option>
-          <option value="life">生死</option>
-        </select>
-      </label>
-      <label {...fieldProps(context, 'field')}>
-        案A{' '}
-        <input
-          {...fieldProps(context, 'text')}
+          {Object.entries(PREDICATE_LABELS).map(([value, text]) => (
+            <option key={value} value={value}>
+              {text}
+            </option>
+          ))}
+        </ChoiceField>
+        <TextField
+          label="案A"
           value={valueA}
           onChange={e => {
             setValueA(e.target.value);
             setComparison(null);
           }}
         />
-      </label>
-      <label {...fieldProps(context, 'field')}>
-        案B{' '}
-        <input
-          {...fieldProps(context, 'text')}
+        <TextField
+          label="案B"
           value={valueB}
           onChange={e => {
             setValueB(e.target.value);
             setComparison(null);
           }}
         />
-      </label>
-      <button type="button" disabled={!sceneId || !characterId || !valueA.trim() || !valueB.trim() || busy} onClick={() => void compare()}>
-        仮説を比較（作品の設定は変更しません）
-      </button>
-      {comparison ? (
-        <section aria-label="仮説の比較結果">
-          {comparison.alternatives.map((alternative, index) => (
-            <article key={alternative.label}>
-              <h4>案 {alternative.label} （仮説）</h4>
-              {cells(alternative.projection)}
-              <button type="button" disabled={busy} onClick={() => void adopt(index === 0 ? valueA : valueB)}>
-                採用を提案：案 {alternative.label}
-              </button>
-            </article>
-          ))}
-        </section>
-      ) : null}
-      {comparison ? (
-        <form
-          onSubmit={e => {
-            e.preventDefault();
-            void invoke('story.scenario.save', {
-              sceneId,
-              label: scenarioLabel.trim(),
-              sourceFingerprint: comparison.sourceFingerprint,
-              alternatives: [
-                { label: 'A', events: [event(valueA)] },
-                { label: 'B', events: [event(valueB)] },
-              ],
-              operation_id: operationId(),
-            })
-              .then(() => setMessage('仮説の保存を提案しました。「提案レビュー」で確認できます。'))
-              .catch(() => undefined);
-          }}
-        >
-          <label {...fieldProps(context, 'field')}>
-            仮説の名前
-            <input
-              {...fieldProps(context, 'text')}
-              value={scenarioLabel}
-              onChange={e => setScenarioLabel(e.target.value)}
-              required
-              maxLength={256}
-            />
-          </label>
-          <button type="submit" disabled={busy || !scenarioLabel.trim()}>
-            仮説の保存を提案
-          </button>
-        </form>
-      ) : null}
-      <SavedScenariosPanel context={context} />
+        <Actions>
+          <Button disabled={!sceneId || !characterId || !valueA.trim() || !valueB.trim() || busy} onClick={() => void compare()}>
+            仮説を比べる（読み取りのみ）
+          </Button>
+        </Actions>
+        {comparison ? (
+          <>
+            {comparison.alternatives.map((alternative, index) => (
+              <Group key={alternative.label} title={`案${alternative.label}（仮説）`}>
+                <StateCells data={alternative.projection} name={name} />
+                <Actions>
+                  <Button disabled={busy} onClick={() => void adopt(index === 0 ? valueA : valueB)}>
+                    案{alternative.label}の採用を提案
+                  </Button>
+                </Actions>
+              </Group>
+            ))}
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                void invoke('story.scenario.save', {
+                  sceneId,
+                  label: scenarioLabel.trim(),
+                  sourceFingerprint: comparison.sourceFingerprint,
+                  alternatives: [
+                    { label: 'A', events: [event(valueA)] },
+                    { label: 'B', events: [event(valueB)] },
+                  ],
+                  operation_id: operationId(),
+                })
+                  .then(() => setMessage('仮説の保存を提案しました。提案レビューで適用してください。'))
+                  .catch(() => undefined);
+              }}
+            >
+              <Stack>
+                <TextField
+                  label="仮説の名前"
+                  value={scenarioLabel}
+                  onChange={e => setScenarioLabel(e.target.value)}
+                  required
+                  maxLength={256}
+                />
+                <Actions>
+                  <Button tone="primary" type="submit" disabled={busy || !scenarioLabel.trim()}>
+                    仮説を保存
+                  </Button>
+                </Actions>
+              </Stack>
+            </form>
+          </>
+        ) : null}
+      </Group>
+      <SavedScenariosPanel context={context} name={name} />
       <NarrativeReviewPanel context={context} sceneId={sceneId} />
-      <h3>視点ごとに情報を確認</h3>
-      <div style={rowStyle}>
-        {(['author', 'character', 'reader'] as const).map(scope => (
-          <button
-            key={scope}
-            type="button"
-            disabled={busy || !sceneId || (scope === 'character' && !characterId)}
-            onClick={() => void preview(scope)}
-          >
-            {storyTerm(scope)}の視点
-          </button>
-        ))}
-      </div>
+      <Group title="AIに渡す文脈の確認">
+        <Actions>
+          {(['author', 'character', 'reader'] as const).map(scope => (
+            <Button key={scope} disabled={busy || !sceneId || (scope === 'character' && !characterId)} onClick={() => void preview(scope)}>
+              {SCOPE_LABELS[scope]}の視点の文脈
+            </Button>
+          ))}
+        </Actions>
+        {packageResult ? (
+          <details open>
+            <summary>
+              {packageResult.parts.length}件の内容 ／ {packageResult.omitted}件は上限のため省略
+            </summary>
+            <Result>{JSON.stringify(packageResult.parts, null, 2)}</Result>
+          </details>
+        ) : null}
+      </Group>
       <SharedContextExecution context={context} sceneId={sceneId} characterId={characterId} />
-      {packageResult ? (
-        <details open>
-          <summary>
-            {packageResult.parts.length} 項目 ／ 省略 {packageResult.omitted} 項目 ／ {packageResult.budgetUnit}
-          </summary>
-          <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(packageResult.parts, null, 2)}</pre>
-        </details>
-      ) : null}
       {status}
-    </section>
+    </Group>
   );
 }
 
@@ -2405,120 +2260,111 @@ function WorldStatePanel({ context }: { context: BrowserModuleContext }) {
       );
       setEditingId(null);
       setDraft('');
-      setMessage('出来事の変更を提案しました。「提案レビュー」で確認できます。');
-    } catch {
-      /* The panel displays parse or action errors. */
+      setMessage('状態の出来事の編集を提案しました。');
+    } catch (error) {
+      if (error instanceof SyntaxError) setMessage('出来事の内容を読み取れません。入力の形式を確認してください。');
     }
   };
   const entityName = (id: unknown) => {
     if (typeof id !== 'string') return '不明';
     const entity = entities.find(item => item.id === id);
-    return entity?.name ?? String(entity?.raw.title ?? id);
+    return entity ? entityLabel(entity) : '見つからない項目';
   };
   return (
-    <section style={panelStyle} aria-label="作中世界の状態">
-      <h2>作中の変化を確認する</h2>
-      <button type="button" style={buttonStyle} disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
-        作中の変化を再読み込み
-      </button>
+    <Stack label="作中世界の状態">
+      <Heading>作中の変化を確認する</Heading>
+      <Actions>
+        <Button disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
+          状態を更新
+        </Button>
+      </Actions>
       {workbench ? (
         <>
-          <p>
-            {workbench.scenes.length} シーン ／ {workbench.events.length} 件の変化 ／ {workbench.proposals.length} 件の提案
-          </p>
+          <Help>
+            場面 {workbench.scenes.length}件 ／ 確定した状態の出来事 {workbench.events.length}件 ／ 提案 {workbench.proposals.length}件
+          </Help>
           <TemporalScenePanel key={context.snapshot.projectId} context={context} scenes={workbench.scenes} entities={entities} />
-          <h3>確定した変化</h3>
-          {workbench.events.length ? (
-            <ul>
-              {workbench.events.map(event => (
-                <li key={JSON.stringify([event.sceneId, event.order, event.kind, event.subject, event.object, event.payload])}>
-                  {entityName(event.subject)} {storyTerm(event.kind)}
-                  {event.object ? ` → ${entityName(event.object)}` : ''} · {entityName(event.sceneId)}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p style={mutedStyle}>確定した変化はまだありません。状態の変更案を「提案レビュー」で適用すると、ここに表示されます。</p>
-          )}
-          <h3>確認待ちの変更案</h3>
-          {!workbench.proposals.length && <p style={mutedStyle}>確認する変更案はありません。シーンを選ぶと、現在の設定を調べられます。</p>}
-          <ul>
-            {workbench.proposals.map(proposal => (
-              <li key={proposal.id}>
-                <strong>{storyTerm(proposal.status)}</strong> · {storyTerm(String(proposal.event.kind ?? 'event'))} 対象：{' '}
-                {entityName(proposal.event.subject)}
-                {proposal.event.object ? ` → ${entityName(proposal.event.object)}` : ''} · {entityName(proposal.event.sceneId)}
-                {editingId === proposal.id ? (
-                  <div style={panelStyle}>
-                    <label {...fieldProps(context, 'field')}>
-                      変更案の内容{' '}
-                      <textarea
-                        style={boundedControl}
-                        aria-label="出来事のデータ（JSON）"
-                        rows={10}
-                        value={draft}
-                        onChange={event => setDraft(event.target.value)}
-                      />
-                    </label>
-                    <div style={rowStyle}>
-                      <button type="button" style={buttonStyle} disabled={busy} onClick={() => void saveEdit(proposal.id)}>
-                        編集内容を提案
-                      </button>
-                      <button
-                        type="button"
-                        style={buttonStyle}
-                        onClick={() => {
-                          setEditingId(null);
-                          setDraft('');
-                        }}
-                      >
-                        編集をやめる
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-                {proposal.history?.length ? (
-                  <details>
-                    <summary>提案の履歴（{proposal.history.length}件）</summary>
-                    <ul>
-                      {proposal.history.map((entry, index) => (
-                        <li key={index}>
-                          {storyTerm(String(entry.action ?? 'update'))} · {String(entry.at ?? '')}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                ) : null}
-                {proposal.status === 'proposed' || proposal.status === 'stale' ? (
-                  <span style={rowStyle}>
-                    {editingId !== proposal.id && (
-                      <button
-                        type="button"
-                        style={buttonStyle}
-                        disabled={busy}
-                        onClick={() => {
-                          setEditingId(proposal.id);
-                          setDraft(JSON.stringify(proposal.event, null, 2));
-                        }}
-                      >
-                        変更案を編集
-                      </button>
-                    )}
-                    <button type="button" style={buttonStyle} disabled={busy} onClick={() => void act('approve', proposal.id)}>
-                      変更案の承認を提案
-                    </button>
-                    <button type="button" style={buttonStyle} disabled={busy} onClick={() => void act('reject', proposal.id)}>
-                      却下を提案
-                    </button>
+          <Group title="確定した状態の変化">
+            {workbench.events.length ? (
+              <List>
+                {workbench.events.map(event => (
+                  <Item key={JSON.stringify([event.sceneId, event.order, event.kind, event.subject, event.object, event.payload])}>
+                    {entityName(event.subject)}（{label(EVENT_KIND_LABELS, event.kind)}）
+                    {event.object ? ` → ${entityName(event.object)}` : ''} ・ {entityName(event.sceneId)}
+                  </Item>
+                ))}
+              </List>
+            ) : (
+              <Help>確定した状態の出来事はまだありません。</Help>
+            )}
+          </Group>
+          <Group title="確認待ちの出来事の提案">
+            {workbench.proposals.length === 0 ? <Help>確認待ちの提案はありません。</Help> : null}
+            <List>
+              {workbench.proposals.map(proposal => (
+                <Item key={proposal.id}>
+                  <span>
+                    <strong>{label(PROPOSAL_STATUS_LABELS, proposal.status)}</strong> ・ {entityName(proposal.event.subject)}（
+                    {label(EVENT_KIND_LABELS, String(proposal.event.kind ?? ''))}）
+                    {proposal.event.object ? ` → ${entityName(proposal.event.object)}` : ''} ・ {entityName(proposal.event.sceneId)}
                   </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+                  {editingId === proposal.id ? (
+                    <>
+                      <AreaField label="出来事の内容を編集" rows={10} value={draft} onChange={event => setDraft(event.target.value)} />
+                      <Actions>
+                        <Button tone="primary" disabled={busy} onClick={() => void saveEdit(proposal.id)}>
+                          編集を提案
+                        </Button>
+                        <Button
+                          onClick={() => {
+                            setEditingId(null);
+                            setDraft('');
+                          }}
+                        >
+                          編集をやめる
+                        </Button>
+                      </Actions>
+                    </>
+                  ) : null}
+                  {proposal.history?.length ? (
+                    <details>
+                      <summary>提案の履歴（{proposal.history.length}件）</summary>
+                      <List>
+                        {proposal.history.map((entry, index) => (
+                          <Item key={index}>{String(entry.at ?? '')}</Item>
+                        ))}
+                      </List>
+                    </details>
+                  ) : null}
+                  {proposal.status === 'proposed' || proposal.status === 'stale' ? (
+                    <Actions>
+                      {editingId !== proposal.id && (
+                        <Button
+                          disabled={busy}
+                          onClick={() => {
+                            setEditingId(proposal.id);
+                            setDraft(JSON.stringify(proposal.event, null, 2));
+                          }}
+                        >
+                          内容を編集
+                        </Button>
+                      )}
+                      <Button disabled={busy} onClick={() => void act('approve', proposal.id)}>
+                        確定を提案
+                      </Button>
+                      <Button disabled={busy} onClick={() => void act('reject', proposal.id)}>
+                        却下を提案
+                      </Button>
+                    </Actions>
+                  ) : null}
+                </Item>
+              ))}
+            </List>
+          </Group>
         </>
       ) : null}
       {status}
-    </section>
+    </Stack>
   );
 }
 
@@ -2546,67 +2392,60 @@ function ZukanReviewPanel({ context }: { context: BrowserModuleContext }) {
         operation_id: operationId(),
       });
       submitted.current.add(item.id);
-      setMessage(`図鑑の候補を${decision === 'approve' ? '承認' : '却下'}する案を提出しました。「提案レビュー」で確認できます。`);
+      setMessage(
+        `「${item.entityName ?? '名称未設定'}」の図鑑の提案について、${decision === 'approve' ? '承認' : '却下'}を提案しました。適用前に提案レビューで確認してください。`,
+      );
     } catch {
       /* The panel displays the machine error. */
     }
   };
   return (
-    <section style={panelStyle} aria-label="図鑑への提案">
-      <h2>図鑑に加える候補を確認する</h2>
-      {pendingCount > 0 && <p>確認待ち：{pendingCount}件</p>}
-      <button type="button" style={buttonStyle} disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
-        候補を再読み込み
-      </button>
+    <Stack label="図鑑への提案">
+      <Heading>図鑑に加える候補を確認する</Heading>
+      <Help>確認待ち：{pendingCount}件</Help>
+      <Actions>
+        <Button disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
+          提案を更新
+        </Button>
+      </Actions>
       {suggestions.length ? (
-        <ul>
+        <List>
           {suggestions.map(item => (
-            <li key={item.id}>
-              <strong>{item.entityName ?? item.entityId}</strong> · {storyTerm(item.kind ?? 'note')} · {storyTerm(item.source)} ·{' '}
-              {item.blockPath}
+            <Item key={item.id}>
+              <strong>{item.entityName ?? '名称未設定'}</strong>
               <p>{item.proposedText}</p>
               {item.evidence.length > 0 && (
                 <details>
                   <summary>根拠（{item.evidence.length}件）</summary>
-                  <ul>
+                  <List>
                     {item.evidence.map((evidence, index) => (
-                      <li key={`${evidence.sceneId ?? 'quote'}-${index}`}>
-                        {evidence.sceneId ? `${evidence.sceneId}: ` : ''}
-                        {evidence.quote}
-                      </li>
+                      <Item key={`${evidence.sceneId ?? 'quote'}-${index}`}>{evidence.quote}</Item>
                     ))}
-                  </ul>
+                  </List>
                 </details>
               )}
               {submitted.current.has(item.id) && (
-                <p role="status">判断を提案しました。「提案レビュー」で適用するまで、候補は確認待ちです。</p>
+                <Notice role="status">レビューの提案を送信済みです。適用されるまで、この提案は確認待ちのままです。</Notice>
               )}
-              <div style={rowStyle}>
-                <button
-                  type="button"
-                  style={buttonStyle}
+              <Actions>
+                <Button
                   disabled={busy || !item.entityRevision || submitted.current.has(item.id)}
                   onClick={() => void decide('approve', item)}
                 >
-                  {submitted.current.has(item.id) ? '承認案を提出済み' : '承認を提案'}
-                </button>
-                <button
-                  type="button"
-                  style={buttonStyle}
-                  disabled={busy || submitted.current.has(item.id)}
-                  onClick={() => void decide('reject', item)}
-                >
-                  {submitted.current.has(item.id) ? '判断を提出済み' : '却下を提案'}
-                </button>
-              </div>
-            </li>
+                  {submitted.current.has(item.id) ? '承認の提案を送信済み' : '承認を提案'}
+                </Button>
+                <Button disabled={busy || submitted.current.has(item.id)} onClick={() => void decide('reject', item)}>
+                  {submitted.current.has(item.id) ? '判断の提案を送信済み' : '却下を提案'}
+                </Button>
+              </Actions>
+            </Item>
           ))}
-        </ul>
+        </List>
       ) : (
-        <p style={mutedStyle}>確認待ちの候補はありません。新しい候補が届いたら「候補を再読み込み」で確認できます。</p>
+        <Help>この版には確認待ちの提案がありません。</Help>
       )}
       {status}
-    </section>
+    </Stack>
   );
 }
 
@@ -2638,7 +2477,7 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
       setName('');
       setSelected(created.id);
       await refresh();
-      setMessage('シリーズの作成を提案しました。「提案レビュー」で確認できます。');
+      setMessage(`シリーズ「${name}」の作成を提案しました。`);
     } catch {
       /* The panel displays the machine error. */
     }
@@ -2648,72 +2487,69 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
     try {
       await invoke('story.series.binding.update', { seriesId: selected, operation_id: operationId() });
       await refresh();
-      setMessage('シリーズへの追加を提案しました。共通設定集は参照専用です。');
+      setMessage('この作品とシリーズの連携を提案しました。連携した設定資料は読み取り専用のままです。');
     } catch {
       /* The panel displays the machine error. */
     }
   };
   const selectedSeries = useMemo(() => series.find(item => item.id === selected), [series, selected]);
+  const projectTitle = (id: string) => repositories.find(project => project.id === id)?.title ?? '見つからない作品';
   return (
-    <section style={panelStyle} aria-label="シリーズ設定">
-      <h2>作品と共通設定集を結び付ける</h2>
-      {!busy && !status && !series.length && (
-        <p style={mutedStyle}>シリーズはまだありません。名前と共通設定集に使う作品を指定して、作成を提案できます。</p>
-      )}
-      <form style={panelStyle} onSubmit={event => void create(event)}>
-        <label {...fieldProps(context, 'field')}>
-          シリーズ名 <input {...fieldProps(context, 'text')} value={name} onChange={event => setName(event.target.value)} />
-        </label>
-        <label {...fieldProps(context, 'field')}>
-          共通設定集に使う作品{' '}
-          <select
-            {...fieldProps(context, 'select')}
+    <Stack label="シリーズ設定">
+      <Heading>作品と共通設定集を結び付ける</Heading>
+      <form onSubmit={event => void create(event)}>
+        <Group title="シリーズを作る">
+          <TextField label="シリーズ名" value={name} onChange={event => setName(event.target.value)} />
+          <ChoiceField
+            label="設定資料にする作品"
             required
             value={bibleProjectId}
             onChange={event => setBibleRepositoryId(event.target.value)}
           >
-            <option value="">作品を選択</option>
+            <option value="">作品を選ぶ</option>
             {repositories.map(project => (
               <option key={project.id} value={project.id}>
                 {project.title}
               </option>
             ))}
-          </select>
-        </label>
-        <button type="submit" style={buttonStyle} disabled={busy || !name.trim() || !bibleProjectId}>
-          シリーズの作成を提案
-        </button>
+          </ChoiceField>
+          <Actions>
+            <Button tone="primary" type="submit" disabled={busy || !name.trim() || !bibleProjectId}>
+              シリーズの作成を提案
+            </Button>
+          </Actions>
+        </Group>
       </form>
-      <label {...fieldProps(context, 'field')}>
-        シリーズ{' '}
-        <select {...fieldProps(context, 'select')} value={selected} onChange={event => setSelected(event.target.value)}>
-          <option value="">シリーズを選択</option>
+      <Group title="この作品を連携する">
+        <ChoiceField label="シリーズ" value={selected} onChange={event => setSelected(event.target.value)}>
+          <option value="">シリーズを選ぶ</option>
           {series.map(item => (
             <option key={item.id} value={item.id}>
               {item.name}
             </option>
           ))}
-        </select>
-      </label>
-      {selectedSeries?.bibleProjectId ? (
-        <p style={mutedStyle}>共通設定集： {selectedSeries.bibleProjectId}</p>
-      ) : selectedSeries?.legacyBibleProjectId ? (
-        <p role="status">このシリーズの設定集の参照先を確認してください。</p>
-      ) : null}
-      <div style={rowStyle}>
-        <button type="button" style={buttonStyle} disabled={busy || !selected} onClick={() => void bind()}>
-          この作品の紐付けを提案
-        </button>
-        <button type="button" style={buttonStyle} disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
-          シリーズを再読み込み
-        </button>
-      </div>
-      <details>
-        <summary>現在の紐付け</summary>
-        <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(binding, null, 2)}</pre>
-      </details>
+        </ChoiceField>
+        {series.length === 0 ? <Help>シリーズはまだありません。</Help> : null}
+        {selectedSeries?.bibleProjectId ? (
+          <Help>設定資料: {projectTitle(selectedSeries.bibleProjectId)}</Help>
+        ) : selectedSeries?.legacyBibleProjectId ? (
+          <Notice role="status">このシリーズの連携先は、作者による確認が必要です。</Notice>
+        ) : null}
+        <Actions>
+          <Button disabled={busy || !selected} onClick={() => void bind()}>
+            この作品の連携を提案
+          </Button>
+          <Button disabled={busy} onClick={() => void refresh().catch(() => undefined)}>
+            シリーズを更新
+          </Button>
+        </Actions>
+        <details>
+          <summary>現在の連携状況</summary>
+          <Result>{JSON.stringify(binding, null, 2)}</Result>
+        </details>
+      </Group>
       {status}
-    </section>
+    </Stack>
   );
 }
 
@@ -2731,7 +2567,11 @@ export const browserModule: BrowserModuleDefinition = {
     const Component = components[contributionId];
     if (!Component) throw new TypeError(`Unknown Story UI contribution: ${contributionId}`);
     const root: Root = createRoot(element);
-    root.render(<Component context={context} />);
+    root.render(
+      <PartContext.Provider value={partOf(context)}>
+        <Component context={context} />
+      </PartContext.Provider>,
+    );
     return () => root.unmount();
   },
 };

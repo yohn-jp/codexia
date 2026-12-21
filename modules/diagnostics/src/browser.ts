@@ -1,52 +1,79 @@
 import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+
+import type { DiagnosticIssue } from './analysis.js';
+import type { LintWarning } from './linter/types.js';
+import type { ContinuityWarning, ValidationIssue } from './projectDiagnostics.js';
 
 type Data = Record<string, unknown>;
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
-  const value = document.createElement(tag);
-  if (text !== undefined) value.textContent = text;
-  return value;
-}
-function button(text: string): HTMLButtonElement {
-  const value = element('button', text);
-  value.type = 'button';
-  return value;
-}
-function output(): HTMLOutputElement {
-  const value = element('output');
-  value.setAttribute('aria-live', 'polite');
-  return value;
-}
-function field(labelText: string, input: HTMLElement): HTMLLabelElement {
-  const label = element('label');
-  label.append(element('span', labelText), input);
-  label.style.display = 'grid';
-  label.style.gap = '0.35rem';
-  return label;
-}
+type Cleanup = Array<() => void>;
+
+const SEVERITIES: Record<string, string> = { critical: '重大', high: '高', medium: '中', low: '低', info: '参考' };
+const KINDS: Record<string, string> = {
+  rhythm: '文末のリズム',
+  lint: '組版ルール',
+  'habitual-phrase': '口癖',
+  tone: 'トーン',
+  plot: 'プロット',
+  voice: '話者の声',
+  'style-deviation': '文体のずれ',
+  stylometric: '文体の統計',
+  'term-variant': '表記ゆれ',
+  'prose-balance': '地の文の配分',
+  synonym: '言い換え',
+};
+
 async function invoke(context: BrowserModuleContext, id: string, input: unknown): Promise<Data> {
   const result = await context.invoke(id, input);
   if (!result.ok) throw new Error(result.error.message);
   return result.data as Data;
 }
 
-function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, cleanup: Array<() => void>): void {
-  const text = element('textarea');
+function failure(error: unknown, retry: string): string {
+  return `${error instanceof Error ? error.message : String(error)} ${retry}`;
+}
+
+function listen(node: HTMLElement, type: 'click' | 'change', handler: () => unknown, cleanup: Cleanup): void {
+  node.addEventListener(type, handler);
+  cleanup.push(() => node.removeEventListener(type, handler));
+}
+
+function sourceRange(start: number, end: number): string {
+  return `位置 ${start}–${end}（UTF-16）`;
+}
+
+function issueList(form: PanelForm, issues: DiagnosticIssue[]): HTMLElement {
+  const list = form.el('ol', undefined, 'list');
+  for (const issue of issues) {
+    const item = form.el('li', undefined, 'item');
+    const position = [
+      ...(issue.sentenceIndex !== undefined ? [`${issue.sentenceIndex}文目`] : []),
+      ...(issue.range ? [sourceRange(issue.range.start, issue.range.end)] : []),
+    ];
+    item.append(
+      form.el('strong', [SEVERITIES[issue.severity] ?? issue.severity, KINDS[issue.kind] ?? '指摘', ...position].join(' · ')),
+      form.el('span', issue.message),
+    );
+    list.append(item);
+  }
+  return list;
+}
+
+function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
+  const text = form.el('textarea');
   text.rows = 9;
   text.maxLength = 500_000;
-  text.placeholder = '解析する本文';
-  text.setAttribute('aria-label', '解析する本文');
-  const tone = element('input');
+  const tone = form.el('input');
   tone.type = 'text';
-  tone.placeholder = '例: suspense';
-  const goal = element('textarea');
+  tone.placeholder = '例: 緊迫';
+  const goal = form.el('textarea');
   goal.rows = 3;
-  goal.placeholder = 'シーンの goal / conflict（任意）';
-  const run = button('文章を診断');
-  const status = output();
-  const results = element('section');
+  const run = form.button('文章を診断', 'primary');
+  const status = form.status();
+  const results = form.el('div', undefined, 'stack');
   const onClick = async () => {
     run.disabled = true;
-    status.textContent = '日本語形態素解析と診断を実行しています…';
+    status.textContent = '日本語の形態素解析と診断を実行しています…';
     results.replaceChildren();
     try {
       const data = await invoke(context, 'diagnostics.analyze', {
@@ -59,162 +86,199 @@ function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, cleanup
         sentenceCount: number;
         frequentNouns: Array<{ term: string; count: number }>;
         sentimentArc: { mean: number };
-        rhythmWarnings: Array<{ ending: string; count: number }>;
       };
-      const prose = data.proseBalance as { dialogueRatio: number; narrationRatio: number; adjectiveRatio: number; adverbRatio: number };
-      const issues = data.issues as Array<{
-        kind: string;
-        severity: string;
-        message: string;
-        sentenceIndex?: number;
-        range?: { start: number; end: number };
-      }>;
-      const stats = element(
-        'p',
-        `${analysis.charCount}文字・${analysis.sentenceCount}文 · セリフ ${(prose.dialogueRatio * 100).toFixed(0)}% · 感情平均 ${analysis.sentimentArc.mean.toFixed(3)}`,
+      const prose = data.proseBalance as { dialogueRatio: number };
+      const issues = data.issues as DiagnosticIssue[];
+      results.append(
+        form.help(
+          `${analysis.charCount}文字・${analysis.sentenceCount}文 · セリフ ${(prose.dialogueRatio * 100).toFixed(0)}% · 感情の平均 ${analysis.sentimentArc.mean.toFixed(2)}`,
+        ),
+        form.help(`頻出名詞: ${analysis.frequentNouns.map(term => `${term.term} (${term.count})`).join('、') || 'なし'}`),
+        issueList(form, issues),
       );
-      const terms = element('p', `頻出名詞: ${analysis.frequentNouns.map(term => `${term.term} (${term.count})`).join('、') || 'なし'}`);
-      const list = element('ol');
-      for (const issue of issues) {
-        const item = element(
-          'li',
-          `[${issue.severity}/${issue.kind}] ${issue.message}${issue.sentenceIndex ? ` (文 ${issue.sentenceIndex})` : ''}${issue.range ? ` (位置 ${issue.range.start}–${issue.range.end})` : ''}`,
-        );
-        list.append(item);
-      }
-      results.append(stats, terms, list);
-      status.textContent = `解析器 ${String(data.model)} ${String(data.modelVersion)} · 診断 ${String(data.diagnosticsEngineVersion)} · ${issues.length} 件の指摘`;
+      status.textContent = issues.length === 0 ? '指摘はありませんでした。' : `${issues.length} 件の指摘があります。`;
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = failure(error, '本文を確認して、もう一度診断してください。');
     } finally {
       run.disabled = false;
     }
   };
-  run.addEventListener('click', onClick);
-  cleanup.push(() => run.removeEventListener('click', onClick));
-  root.append(field('本文', text), field('意図したトーン（任意）', tone), field('goal / conflict（任意）', goal), run, status, results);
+  listen(run, 'click', onClick, cleanup);
+  root.append(
+    form.stack(
+      form.field('診断する本文', text),
+      form.field('意図したトーン（任意）', tone),
+      form.field('場面の目的と対立（任意）', goal),
+      form.actions(run),
+      status,
+      results,
+    ),
+  );
 }
 
-function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext, cleanup: Array<() => void>): void {
-  const sceneId = element('input');
-  sceneId.type = 'text';
-  sceneId.maxLength = 256;
-  sceneId.placeholder = '例: sc-vol01-ch01-01';
-  const useSaved = element('input');
+function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
+  const useSaved = form.el('input');
   useSaved.type = 'checkbox';
   useSaved.checked = true;
-  const text = element('textarea');
+  const text = form.el('textarea');
   text.rows = 9;
   text.maxLength = 500_000;
-  text.placeholder = '本文（保存済み原稿を使う場合は未入力のまま）';
   text.disabled = true;
-  const run = button('シーンを総合診断');
-  const status = output();
-  const results = element('section');
+  const run = form.button('開いている場面を総合診断', 'primary');
+  const status = form.status();
+  const results = form.el('div', undefined, 'stack');
   const onSavedChange = () => {
     text.disabled = useSaved.checked;
   };
   const onClick = async () => {
+    const sceneId = context.readCurrentEditor?.()?.sceneId;
+    if (!sceneId) {
+      status.textContent = '原稿で診断する場面を開いてから実行してください。';
+      return;
+    }
     run.disabled = true;
-    status.textContent = '同じスナップショットから本文・話者・文体・プロットを診断しています…';
+    status.textContent = '本文・話者・文体・プロットを診断しています…';
     results.replaceChildren();
     try {
-      const data = await invoke(context, 'diagnostics.scene', {
-        sceneId: sceneId.value,
-        ...(!useSaved.checked ? { text: text.value } : {}),
-      });
+      const data = await invoke(context, 'diagnostics.scene', { sceneId, ...(!useSaved.checked ? { text: text.value } : {}) });
       const analysis = data.analysis as { charCount: number; sentenceCount: number; sentimentArc: { mean: number } };
-      const issues = data.issues as Array<{
-        kind: string;
-        severity: string;
-        message: string;
-        sentenceIndex?: number;
-        range?: { start: number; end: number };
-      }>;
-      const stats = element(
-        'p',
-        `${analysis.charCount}文字・${analysis.sentenceCount}文 · 感情平均 ${analysis.sentimentArc.mean.toFixed(3)} · ${String(Array.isArray(data.speakerAttributions) ? data.speakerAttributions.length : 0)} 件の話者帰属`,
+      const issues = data.issues as DiagnosticIssue[];
+      const attributions = Array.isArray(data.speakerAttributions) ? data.speakerAttributions : [];
+      const assigned = attributions.filter(row => typeof row?.speakerEntityId === 'string').length;
+      results.append(
+        form.help(
+          `${analysis.charCount}文字・${analysis.sentenceCount}文 · 感情の平均 ${analysis.sentimentArc.mean.toFixed(2)} · 話者候補のある台詞 ${assigned} / ${attributions.length} 件`,
+        ),
+        issueList(form, issues),
       );
-      const list = element('ol');
-      for (const issue of issues) {
-        list.append(
-          element(
-            'li',
-            `[${issue.severity}/${issue.kind}] ${issue.message}${issue.sentenceIndex ? ` (文 ${issue.sentenceIndex})` : ''}${issue.range ? ` (位置 ${issue.range.start}–${issue.range.end})` : ''}`,
-          ),
-        );
-      }
-      results.append(stats, list);
-      status.textContent = `全文診断 · ${issues.length} 件の指摘 · ${String(data.textHash)}`;
+      status.textContent = issues.length === 0 ? '指摘はありませんでした。' : `${issues.length} 件の指摘があります。`;
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = failure(error, '場面を開き直して、もう一度診断してください。');
     } finally {
       run.disabled = false;
     }
   };
-  useSaved.addEventListener('change', onSavedChange);
-  run.addEventListener('click', onClick);
-  cleanup.push(
-    () => useSaved.removeEventListener('change', onSavedChange),
-    () => run.removeEventListener('click', onClick),
-  );
+  listen(useSaved, 'change', onSavedChange, cleanup);
+  listen(run, 'click', onClick, cleanup);
   root.append(
-    field('シーン ID', sceneId),
-    field('保存済み原稿を使う', useSaved),
-    field('未保存本文を診断する場合の本文', text),
-    run,
-    status,
-    results,
+    form.stack(
+      form.el('h4', '保存済みの本文や下書きを診断する', 'heading'),
+      form.consent('保存済みの原稿を使う', useSaved),
+      form.field('保存前の本文を診断する場合の本文', text),
+      form.actions(run),
+      status,
+      results,
+    ),
   );
 }
 
-function mountLint(root: HTMLElement, context: BrowserModuleContext, cleanup: Array<() => void>): void {
-  const path = element('input');
-  path.type = 'text';
-  path.placeholder = 'manuscript/chapter/scene.md';
-  const text = element('textarea');
+function mountLint(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
+  const text = form.el('textarea');
   text.rows = 7;
   text.maxLength = 500_000;
-  text.placeholder = '確認する本文';
-  const run = button('ルールを確認');
-  const propose = button('ファイルの整形案を作成');
-  const status = output();
-  const results = element('pre');
+  const run = form.button('ルールを確認', 'primary');
+  const propose = form.button('開いている場面の整形案を作成');
+  const status = form.status();
+  const results = form.el('div', undefined, 'result');
   const onRun = async () => {
     run.disabled = true;
     status.textContent = 'ルールを確認しています…';
     try {
       const data = await invoke(context, 'diagnostics.lint', { text: text.value });
-      const warnings = data.warnings as Array<{ offset: number; length: number; message: string; excerpt?: string }>;
-      results.textContent = `${warnings.length} 件\n${warnings.map(warning => `${warning.offset}+${warning.length}: ${warning.message}${warning.excerpt ? ` (${warning.excerpt})` : ''}`).join('\n')}`;
-      status.textContent = data.fixed ? '整形すると本文に変更があります。' : '宣言ルールに合う整形です。';
+      const warnings = data.warnings as LintWarning[];
+      results.textContent = warnings
+        .map(
+          warning =>
+            `${sourceRange(warning.offset, warning.offset + warning.length)}: ${warning.message}${warning.excerpt ? `（${warning.excerpt}）` : ''}`,
+        )
+        .join('\n');
+      status.textContent =
+        warnings.length === 0 && !data.fixed
+          ? '宣言したルールに合っています。'
+          : data.fixed
+            ? '整形すると本文が変わります。'
+            : `${warnings.length} 件の指摘があります。`;
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = failure(error, '本文を確認して、もう一度実行してください。');
     } finally {
       run.disabled = false;
     }
   };
   const onPropose = async () => {
+    const path = context.readCurrentEditor?.()?.documentPath;
+    if (!path) {
+      status.textContent = '原稿で整形する場面を開いてから実行してください。';
+      return;
+    }
     propose.disabled = true;
-    status.textContent = '本文ファイルを読み、レビュー用変更案を作成しています…';
+    status.textContent = '開いている場面を読み、整形案を作成しています…';
     try {
-      const data = await invoke(context, 'diagnostics.proposeLintFix', { path: path.value });
-      if (data.proposal) status.textContent = '整形案をレビューキューに送りました。承認後に保存できます。';
-      else status.textContent = '本文に変更はありません。';
+      const data = await invoke(context, 'diagnostics.proposeLintFix', { path });
+      status.textContent = data.proposal ? '整形案をレビューに送りました。承認後に反映されます。' : '本文に変更はありません。';
       text.value = String(data.body ?? text.value);
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = failure(error, '場面を開き直して、もう一度実行してください。');
     } finally {
       propose.disabled = false;
     }
   };
-  run.addEventListener('click', onRun);
-  propose.addEventListener('click', onPropose);
-  cleanup.push(
-    () => run.removeEventListener('click', onRun),
-    () => propose.removeEventListener('click', onPropose),
-  );
-  root.append(field('Markdown ファイルのパス（整形案用）', path), field('確認する本文', text), run, propose, status, results);
+  listen(run, 'click', onRun, cleanup);
+  listen(propose, 'click', onPropose, cleanup);
+  root.append(form.stack(form.field('確認する本文', text), form.actions(run, propose), status, results));
+}
+
+const CONSISTENCY_KINDS: Record<string, string> = {
+  DUPLICATE_ID: '設定項目の識別子が重複しています',
+  MISSING_ID: '設定項目に識別子がありません',
+  MISSING_MANUSCRIPT: '参照する本文が見つかりません',
+  MISSING_LINK_SOURCE: '参照元が見つかりません',
+  MISSING_LINK_TARGET: '参照先が見つかりません',
+  THREAD_NO_PLANT: '伏線に仕込みの場面がありません',
+  THREAD_NO_PAYOFF: '伏線に回収の場面がありません',
+};
+
+const CONTINUITY_REASONS: Record<ContinuityWarning['reason'], string> = {
+  'non-adjacent-location': '場所の隣接関係が登録されていません',
+  'item-owner-mismatch': '持ち物の所有者が一致しません',
+  'unrecorded-teleport': '移動が記録されていません',
+  'timeline-reversal': '場面の時系列が逆転しています',
+  'timeline-gap': '場面の間に時間の空白があります',
+  'travel-impossible': '移動に必要な時間が足りません',
+  'travel-severe': '移動の日程が厳しくなっています',
+  'travel-tight': '移動の日程に余裕がありません',
+};
+
+function projectDocumentTitle(context: BrowserModuleContext, id?: string): string | null | undefined {
+  return id ? context.readDocumentTitle?.(`documents/${id}.md`) : undefined;
+}
+
+function consistencyRow(form: PanelForm, context: BrowserModuleContext, issue: ValidationIssue): HTMLElement {
+  const item = form.el('li', undefined, 'item');
+  const severity = issue.severity === 'error' ? '要修正' : '注意';
+  const title = issue.filePath ? context.readDocumentTitle?.(issue.filePath) : projectDocumentTitle(context, issue.entityId);
+  const source = title === undefined ? issue.filePath : title;
+  item.append(form.el('strong', `${severity} · ${CONSISTENCY_KINDS[issue.code] ?? '設定の指摘'}`), form.el('span', issue.message));
+  if (source) item.append(form.el('span', `出典: ${source}`));
+  return item;
+}
+
+function continuityRow(form: PanelForm, context: BrowserModuleContext, warning: ContinuityWarning): HTMLElement {
+  const item = form.el('li', undefined, 'item');
+  item.append(form.el('strong', CONTINUITY_REASONS[warning.reason]));
+  const previous = projectDocumentTitle(context, warning.previousSceneId);
+  const current = projectDocumentTitle(context, warning.sceneId);
+  if (previous) item.append(form.el('span', `前の場面: ${previous}`));
+  if (current) item.append(form.el('span', `指摘先の場面: ${current}`));
+  if (warning.detail && warning.requiredTravelDays !== undefined) item.append(form.el('span', warning.detail));
+  else {
+    const evidence =
+      warning.detail ??
+      `場面: ${warning.previousSceneId} → ${warning.sceneId}、人物 ${warning.characterEntityId}: ${warning.fromLocationId} → ${warning.toLocationId}`;
+    const details = form.el('details');
+    details.append(form.el('summary', '診断の根拠'), form.el('span', evidence));
+    item.append(details);
+  }
+  return item;
 }
 
 function mountProjectCheck(
@@ -222,41 +286,44 @@ function mountProjectCheck(
   label: string,
   root: HTMLElement,
   context: BrowserModuleContext,
-  cleanup: Array<() => void>,
+  form: PanelForm,
+  cleanup: Cleanup,
 ): void {
-  const run = button(label);
-  const status = output();
-  const results = element('pre');
+  const run = form.button(label, 'primary');
+  const status = form.status();
+  const results = form.el('ol', undefined, 'list');
   const onClick = async () => {
     run.disabled = true;
-    status.textContent = '同じスナップショットのプロジェクト資料を確認しています…';
-    results.textContent = '';
+    status.textContent = '作品の資料を確認しています…';
+    results.replaceChildren();
     try {
       const data = await invoke(context, action, {});
-      const rows = (action === 'diagnostics.checkConsistency' ? data.issues : data.warnings) as unknown[];
-      results.textContent = JSON.stringify(rows, null, 2);
-      status.textContent = `${rows.length} 件の指摘`;
+      const rows =
+        action === 'diagnostics.checkConsistency'
+          ? (data.issues as ValidationIssue[]).map(issue => consistencyRow(form, context, issue))
+          : (data.warnings as ContinuityWarning[]).map(warning => continuityRow(form, context, warning));
+      for (const row of rows) results.append(row);
+      status.textContent = rows.length === 0 ? '指摘はありませんでした。' : `${rows.length} 件の指摘があります。`;
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = failure(error, `${label}を押して再試行してください。`);
     } finally {
       run.disabled = false;
     }
   };
-  run.addEventListener('click', onClick);
-  cleanup.push(() => run.removeEventListener('click', onClick));
-  root.append(run, status, results);
+  listen(run, 'click', onClick, cleanup);
+  root.append(form.stack(form.actions(run), status, results));
 }
 
-function mountVoice(root: HTMLElement, context: BrowserModuleContext, cleanup: Array<() => void>): void {
-  const dialogues = element('textarea');
+function mountVoice(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
+  const dialogues = form.el('textarea');
   dialogues.rows = 8;
-  dialogues.placeholder = '{"character-id":["「台詞」", "「別の台詞」", "…"]}';
-  const run = button('文体プロファイルを計算');
-  const status = output();
-  const result = element('pre');
+  dialogues.placeholder = '{"話者名":["「台詞」", "「別の台詞」", "…"]}';
+  const run = form.button('文体プロファイルを計算', 'primary');
+  const status = form.status();
+  const result = form.el('pre', undefined, 'result');
   const onClick = async () => {
     run.disabled = true;
-    status.textContent = '共有 tokenizer で台詞を解析しています…';
+    status.textContent = '台詞を解析しています…';
     try {
       const data = await invoke(context, 'diagnostics.voiceProfiles', { dialoguesByCharacter: JSON.parse(dialogues.value) });
       result.textContent = JSON.stringify(
@@ -264,41 +331,36 @@ function mountVoice(root: HTMLElement, context: BrowserModuleContext, cleanup: A
         null,
         2,
       );
-      status.textContent = `解析器 ${String(data.model)} ${String(data.modelVersion)} · ${Array.isArray(data.fingerprints) ? data.fingerprints.length : 0} 件の文体プロファイル`;
+      status.textContent = `${Array.isArray(data.fingerprints) ? data.fingerprints.length : 0} 人分の文体プロファイルを作成しました。`;
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = failure(
+        error instanceof SyntaxError ? new Error('台詞の入力形式が正しくありません。') : error,
+        '入力を直して、もう一度計算してください。',
+      );
     } finally {
       run.disabled = false;
     }
   };
-  run.addEventListener('click', onClick);
-  cleanup.push(() => run.removeEventListener('click', onClick));
-  root.append(field('話者 ID ごとの台詞 JSON（各話者3発話以上）', dialogues), run, status, result);
+  listen(run, 'click', onClick, cleanup);
+  root.append(form.stack(form.field('話者ごとの台詞（JSON。各話者3発話以上）', dialogues), form.actions(run), status, result));
 }
 
 export const browserModule: BrowserModuleDefinition = {
   async mount(contributionId, elementRoot, context) {
-    const cleanup: Array<() => void> = [];
-    const config = {
-      'diagnostics.analysis': { title: '日本語本文の統合診断', mount: mountAnalysis },
-      'diagnostics.scene': { title: '保存済みの本文や下書きを診断する', mount: mountSceneDiagnostics },
-      'diagnostics.lint': { title: '宣言型の組版ルール', mount: mountLint },
-      'diagnostics.voice': { title: '声・文体の統計プロファイル', mount: mountVoice },
-      'diagnostics.consistency': {
-        title: '設定・参照の整合性',
-        mount: (root: HTMLElement, context: BrowserModuleContext, cleanup: Array<() => void>) =>
-          mountProjectCheck('diagnostics.checkConsistency', '整合性を確認', root, context, cleanup),
-      },
-      'diagnostics.continuity': {
-        title: 'シーン間の連続性',
-        mount: (root: HTMLElement, context: BrowserModuleContext, cleanup: Array<() => void>) =>
-          mountProjectCheck('diagnostics.checkContinuity', '連続性を確認', root, context, cleanup),
-      },
-    } as const;
-    const contribution = config[contributionId as keyof typeof config];
-    if (!contribution) throw new Error(`Unknown diagnostics contribution: ${contributionId}`);
-    elementRoot.replaceChildren(element('h3', contribution.title));
-    contribution.mount(elementRoot, context, cleanup);
+    const cleanup: Cleanup = [];
+    const form = panelForm(context);
+    const config: Record<string, (root: HTMLElement) => void> = {
+      'diagnostics.analysis': root => mountAnalysis(root, context, form, cleanup),
+      'diagnostics.scene': root => mountSceneDiagnostics(root, context, form, cleanup),
+      'diagnostics.lint': root => mountLint(root, context, form, cleanup),
+      'diagnostics.voice': root => mountVoice(root, context, form, cleanup),
+      'diagnostics.consistency': root => mountProjectCheck('diagnostics.checkConsistency', '整合性を確認', root, context, form, cleanup),
+      'diagnostics.continuity': root => mountProjectCheck('diagnostics.checkContinuity', '連続性を確認', root, context, form, cleanup),
+    };
+    const mount = config[contributionId];
+    if (!mount) throw new Error(`Unknown diagnostics contribution: ${contributionId}`);
+    elementRoot.replaceChildren();
+    mount(elementRoot);
     const abort = () => {
       for (const dispose of cleanup.splice(0)) dispose();
       elementRoot.replaceChildren();

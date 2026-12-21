@@ -60,14 +60,22 @@ class TestDocument {
   }
 }
 
+function find(root: TestElement, predicate: (node: TestElement) => boolean): TestElement {
+  const node = walk(root).find(predicate);
+  assert.ok(node, 'expected element');
+  return node;
+}
+
 function walk(root: TestElement): TestElement[] {
   return [root, ...root.children.flatMap(walk)];
 }
 
 function findField(root: TestElement, label: string): TestElement {
-  const field = walk(root).find(node => node.tagName === 'label' && node.children[0]?.textContent === label);
-  assert.ok(field, `expected field ${label}`);
-  return field.children[1]!;
+  const field = find(
+    root,
+    node => node.tagName === 'label' && node.children.some(child => child.tagName === 'span' && child.textContent === label),
+  );
+  return find(field, node => node.tagName === 'input' || node.tagName === 'select');
 }
 
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
@@ -115,16 +123,16 @@ async function mountSearchPanel(options: {
     navigateDocument: options.navigateDocument,
   };
   const dispose = await browserModule.mount('search.panel', root as never, context as never);
-  const mode = findField(root, '検索対象');
+  const mode = findField(root, '検索方法');
   mode.value = 'fulltext';
   return {
     root,
-    run: walk(root).find(node => node.tagName === 'button' && node.textContent === '検索')!,
+    run: find(root, node => node.tagName === 'button' && node.textContent === '検索'),
     query: findField(root, '検索語'),
-    scope: findField(root, '範囲パス'),
+    scope: findField(root, '範囲（任意）'),
     mode,
-    status: walk(root).find(node => node.tagName === 'output')!,
-    results: walk(root).find(node => node.tagName === 'ol')!,
+    status: find(root, node => node.tagName === 'output'),
+    results: find(root, node => node.tagName === 'ol'),
     dispose,
   };
 }
@@ -190,7 +198,7 @@ test('repeated submissions keep the latest empty response and report freshness w
     panel.scope.dispatch('input');
     panel.mode.value = 'exact';
     panel.mode.dispatch('change');
-    const semantic = findField(panel.root, '意味検索を含める');
+    const semantic = findField(panel.root, '意味の近さも使う');
     semantic.checked = true;
     semantic.dispatch('change');
     panel.run.click();

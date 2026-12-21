@@ -1,63 +1,60 @@
 import {
+  type BrowserEditorDocument,
   type BrowserModuleContext,
   type BrowserModuleDefinition,
-  type BrowserPanelFormPart,
   protectedResourceMetadataUrl,
+  snapshotKey,
 } from '@codexia/contracts';
+import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 import { DEFAULT_LOCAL_INFERENCE_PORT, LocalInferenceClient, type LocalModel } from './local-inference.js';
 import { StationInferenceBridge } from './station-inference.js';
 
 type Cleanup = Array<() => void>;
 type RecordValue = Record<string, unknown>;
+type Choice = { id: string; name: string };
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(text: string): HTMLButtonElement {
-  const node = element('button', text);
-  node.type = 'button';
-  return node;
-}
-
-function input(placeholder: string): HTMLInputElement {
-  const node = element('input');
-  node.placeholder = placeholder;
-  return node;
-}
-
-function field(label: string, control: HTMLElement): HTMLLabelElement {
-  const node = element('label');
-  node.style.display = 'grid';
-  node.style.gap = '0.35rem';
-  node.append(element('span', label), control);
-  return node;
-}
-
-function section(title: string): HTMLElement {
-  const node = element('section');
-  node.style.display = 'grid';
-  node.style.gap = '0.5rem';
-  node.style.marginBlock = '0.75rem';
-  node.append(element('h4', title));
-  return node;
-}
+const OPEN_SCENE_FIRST = '原稿で場面を開いてから実行してください。';
 
 function bind(node: HTMLElement, handler: () => void, cleanup: Cleanup): void {
   node.addEventListener('click', handler);
   cleanup.push(() => node.removeEventListener('click', handler));
 }
 
-function status(): HTMLOutputElement {
-  const node = element('output');
-  node.setAttribute('aria-live', 'polite');
-  node.style.display = 'block';
-  return node;
+function currentSceneId(context: BrowserModuleContext): string {
+  return context.readCurrentEditor?.()?.sceneId ?? '';
+}
+
+/** Lists story entities of one type as readable choices, so authors never type an internal ID. */
+async function loadChoices(context: BrowserModuleContext, type: 'chapter' | 'character'): Promise<Choice[]> {
+  const response = await context.invoke('story.entities.list', { type });
+  if (!response.ok) throw new Error(response.error.message);
+  if (!Array.isArray(response.data)) throw new Error('一覧を読み込めませんでした。');
+  return response.data.flatMap(entity => {
+    const value = entity as RecordValue;
+    if (typeof value.id !== 'string') return [];
+    return [
+      {
+        id: value.id,
+        name: typeof value.name === 'string' && value.name ? value.name : type === 'chapter' ? '無題の章' : '名前のない人物',
+      },
+    ];
+  });
+}
+
+function fillChoices(form: PanelForm, select: HTMLSelectElement, placeholder: string, choices: Choice[]): void {
+  select.replaceChildren();
+  const empty = form.el('option', choices.length ? placeholder : '選べる項目がありません');
+  empty.value = '';
+  select.append(empty);
+  for (const choice of choices) {
+    const option = form.el('option', choice.name);
+    option.value = choice.id;
+    select.append(option);
+  }
 }
 
 async function runAction(
+  form: PanelForm,
   context: BrowserModuleContext,
   name: string,
   args: RecordValue,
@@ -76,74 +73,81 @@ async function runAction(
     if (!response.ok) throw new Error(response.error.message);
     const data =
       response.data !== null && typeof response.data === 'object' && !Array.isArray(response.data) ? (response.data as RecordValue) : {};
-    result.append(element('pre', JSON.stringify(data, null, 2)));
+    result.append(form.el('pre', JSON.stringify(data, null, 2), 'result'));
     outcome.textContent = '完了しました。';
     onSuccess?.(data);
   } catch (error) {
-    if (!context.signal.aborted) outcome.textContent = error instanceof Error ? error.message : '処理できませんでした。';
+    if (!context.signal.aborted && (!stillCurrent || stillCurrent()))
+      outcome.textContent = `${error instanceof Error ? error.message : '処理できませんでした。'} 条件を確認して、もう一度お試しください。`;
   } finally {
     if (!context.signal.aborted) trigger.disabled = false;
   }
 }
 
-function mountRewrite(root: HTMLElement, context: BrowserModuleContext, cleanup: Cleanup): void {
-  root.append(element('p', 'ローカルのヒューリスティックで文章候補を作ります。外部の生成AIへ原稿を送信しません。'));
-  const scene = input('scene ID');
-  const selected = element('textarea');
+function mountRewrite(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
+  const selected = form.el('textarea');
   selected.rows = 3;
-  selected.placeholder = '対象文（任意。未指定なら文番号0）';
-  const run = button('ローカル候補を表示');
-  const message = status();
-  const result = element('div');
-  const proposals = section('変更案として提案');
-  proposals.hidden = true;
+  selected.placeholder = '未入力なら、開いている場面の先頭の文を使います';
+  const run = form.button('ローカル候補を表示', 'primary');
+  const message = form.status();
+  const result = form.el('div');
+  const proposals = form.section('候補から選ぶ');
   let generation = 0;
   const invalidate = () => {
     generation++;
-    proposals.hidden = true;
-    proposals.replaceChildren();
+    proposals.remove();
+    proposals.replaceChildren(form.el('h4', '候補から選ぶ', 'heading'));
     result.replaceChildren();
     message.textContent = '';
   };
-  scene.addEventListener('input', invalidate);
   selected.addEventListener('input', invalidate);
-  cleanup.push(
-    () => scene.removeEventListener('input', invalidate),
-    () => selected.removeEventListener('input', invalidate),
-  );
+  cleanup.push(() => selected.removeEventListener('input', invalidate));
   bind(
     run,
     () => {
-      const request = ++generation;
-      const sceneId = scene.value.trim();
+      const editor = context.readCurrentEditor?.();
+      invalidate();
+      if (!editor?.sceneId) {
+        message.textContent = OPEN_SCENE_FIRST;
+        return;
+      }
+      const { sceneId, documentRevision } = editor;
+      const request = generation;
       const selection = selected.value;
-      proposals.hidden = true;
-      proposals.replaceChildren();
+      const stillCurrent = () => {
+        if (generation !== request) return false;
+        const active = context.readCurrentEditor?.();
+        if (active?.sceneId === sceneId && active.documentRevision === documentRevision && selected.value === selection) return true;
+        invalidate();
+        message.textContent = '対象が変わりました。開いている場面で候補を表示し直してください。';
+        return false;
+      };
       void runAction(
+        form,
         context,
         'assistant.rewrite',
-        {
-          sceneId,
-          ...(selection ? { selectedText: selection } : {}),
-        },
+        { sceneId, ...(selection ? { selectedText: selection } : {}) },
         run,
         message,
         result,
         value => {
-          proposals.replaceChildren(element('h4', '候補から選ぶ'));
-          proposals.hidden = false;
+          result.after(proposals);
           const suggestions = Array.isArray(value.suggestions) ? value.suggestions : [];
+          if (suggestions.length === 0)
+            proposals.append(form.help('候補は見つかりませんでした。対象の文を入力して、もう一度お試しください。'));
           for (const candidate of suggestions) {
             if (!candidate || typeof candidate !== 'object') continue;
             const rewrite = (candidate as RecordValue).text;
             if (typeof rewrite !== 'string' || !rewrite) continue;
-            const propose = button('この候補をレビューへ送る');
-            const proposeStatus = status();
-            const proposeResult = element('div');
+            const propose = form.button('この候補をレビューへ送る');
+            const proposeStatus = form.status();
+            const proposeResult = form.el('div');
             bind(
               propose,
               () => {
+                if (!stillCurrent()) return;
                 void runAction(
+                  form,
                   context,
                   'assistant.rewrite.propose',
                   {
@@ -159,126 +163,115 @@ function mountRewrite(root: HTMLElement, context: BrowserModuleContext, cleanup:
               },
               cleanup,
             );
-            proposals.append(element('p', rewrite), propose, proposeStatus, proposeResult);
+            proposals.append(form.el('p', rewrite), form.actions(propose), proposeStatus, proposeResult);
           }
         },
-        () => generation === request && scene.value.trim() === sceneId && selected.value === selection,
+        stillCurrent,
       );
     },
     cleanup,
   );
-  root.append(field('シーンID', scene), field('対象文', selected), run, message, result, proposals);
+  root.append(
+    form.stack(
+      form.el('h4', '一文の言い換え案を比べる', 'heading'),
+      form.help('ローカルのヒューリスティックで、開いている場面の文章候補を作ります。外部の生成AIへ原稿を送信しません。'),
+      form.field('対象の文（任意）', selected),
+      form.actions(run),
+      message,
+      result,
+    ),
+  );
 }
 
-function mountAspect(root: HTMLElement, context: BrowserModuleContext, cleanup: Cleanup): void {
-  root.append(element('p', '決定的なローカル解析で章のテンポ、視点移動、説明の重なりを確認します。'));
-  const chapter = input('chapter ID');
+function mountAspect(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
+  const chapter = form.el('select');
+  fillChoices(form, chapter, '章を選択', []);
+  chapter.disabled = true;
+  const outcome = form.status();
+  void loadChoices(context, 'chapter')
+    .then(choices => {
+      if (context.signal.aborted) return;
+      fillChoices(form, chapter, '章を選択', choices);
+      chapter.disabled = choices.length === 0;
+      if (choices.length === 0) outcome.textContent = '章がまだありません。原稿に章を追加してください。';
+    })
+    .catch(() => {
+      if (!context.signal.aborted) outcome.textContent = '章の一覧を読み込めませんでした。パネルを開き直してください。';
+    });
   const labels = [
     ['tempo', 'テンポ'],
     ['pov-shift', '視点移動'],
     ['over-explain', '説明過多'],
   ] as const;
   const checkboxes = labels.map(([value, label]) => {
-    const node = element('input');
+    const node = form.el('input');
     node.type = 'checkbox';
     node.value = value;
     node.checked = true;
-    return { node, label: field(label, node) };
+    return { node, label: form.consent(label, node) };
   });
   const selected = () => checkboxes.filter(({ node }) => node.checked).map(({ node }) => node.value);
-  const analyze = button('章をレビュー');
-  const preview = button('プロンプトを表示');
-  const outcome = status(),
-    previewStatus = status();
-  const result = element('div'),
-    prompt = element('div');
-  bind(
-    analyze,
-    () =>
-      void runAction(
-        context,
-        'assistant.aspect.review',
-        {
-          chapterId: chapter.value.trim(),
-          aspects: selected(),
-        },
-        analyze,
-        outcome,
-        result,
-      ),
-    cleanup,
+  const analyze = form.button('章をレビュー', 'primary');
+  const preview = form.button('プロンプトを表示');
+  const previewStatus = form.status();
+  const result = form.el('div');
+  const prompt = form.el('div');
+  const run = (action: string, trigger: HTMLButtonElement, status: HTMLOutputElement, output: HTMLElement) => () => {
+    if (!chapter.value) {
+      status.textContent = '確認する章を選んでください。';
+      return;
+    }
+    void runAction(form, context, action, { chapterId: chapter.value, aspects: selected() }, trigger, status, output);
+  };
+  bind(analyze, run('assistant.aspect.review', analyze, outcome, result), cleanup);
+  bind(preview, run('assistant.aspect.review.preview', preview, previewStatus, prompt), cleanup);
+  root.append(
+    form.stack(
+      form.help('決定的なローカル解析で、章のテンポ、視点移動、説明の重なりを確認します。'),
+      form.field('章', chapter),
+      form.section('観点', ...checkboxes.map(item => item.label)),
+      form.actions(analyze, preview),
+      outcome,
+      result,
+      previewStatus,
+      prompt,
+    ),
   );
-  bind(
-    preview,
-    () =>
-      void runAction(
-        context,
-        'assistant.aspect.review.preview',
-        {
-          chapterId: chapter.value.trim(),
-          aspects: selected(),
-        },
-        preview,
-        previewStatus,
-        prompt,
-      ),
-    cleanup,
-  );
-  const options = section('観点');
-  for (const item of checkboxes) options.append(item.label);
-  root.append(field('章ID', chapter), options, analyze, outcome, result, preview, previewStatus, prompt);
 }
 
-function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup: Cleanup): void {
-  const paint = <T extends HTMLElement>(node: T, part: BrowserPanelFormPart): T => {
-    const className = context.formClass?.(part);
-    if (className) node.className = className;
-    return node;
-  };
-  const section = (title: string) => {
-    const panel = paint(element('section'), 'section');
-    panel.append(paint(element('h4', title), 'heading'));
-    return panel;
-  };
-  const field = (label: string, control: HTMLElement) => {
-    const node = paint(element('label'), 'field');
-    paint(control, control instanceof HTMLSelectElement ? 'select' : 'text');
-    const wrapper = control === port ? paint(element('span'), 'compact') : undefined;
-    wrapper?.append(control);
-    node.append(element('span', label), wrapper ?? control);
-    return node;
-  };
-  const actionRow = (...actions: HTMLButtonElement[]) => {
-    const row = paint(element('div'), 'actions');
-    row.append(...actions);
-    return row;
-  };
-  const status = () => {
-    const node = paint(element('output'), 'status');
-    node.setAttribute('aria-live', 'polite');
-    return node;
-  };
-  const formLayout = paint(element('div'), 'stack');
+function mountContext(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
+  const { section, field, status } = form;
+  const actionRow = form.actions;
+  const element = form.el;
+  const formLayout = form.stack();
   root.append(formLayout);
-  const scene = input('scene ID'),
-    question = input('質問・用途'),
-    character = input('character ID');
-  scene.value = context.readCurrentEditor?.()?.sceneId ?? '';
+  const question = form.el('input');
+  question.placeholder = '質問や用途';
   question.maxLength = 4000;
+  const characterChoice = form.el('select');
   const scope = element('select');
-  for (const value of ['author', 'character', 'reader']) {
-    const option = element('option', value);
+  for (const [value, label] of [
+    ['author', '作者'],
+    ['character', '登場人物'],
+    ['reader', '読者'],
+  ]) {
+    const option = element('option', label);
     option.value = value;
     scope.append(option);
   }
   const purpose = element('select');
-  for (const value of ['setting-qa', 'continuation-options', 'first-read-reaction']) {
-    const option = element('option', value);
+  for (const [value, label] of [
+    ['setting-qa', '設定についての質問'],
+    ['continuation-options', '続きの案'],
+    ['first-read-reaction', '初読の反応'],
+  ]) {
+    const option = element('option', label);
     option.value = value;
     purpose.append(option);
   }
   const client = new LocalInferenceClient();
-  const apiKey = input('任意。メモリ内のみ');
+  const apiKey = element('input');
+  apiKey.placeholder = '任意。この画面の中だけで保持';
   apiKey.type = 'password';
   // This is a transient local-service token, not an account password or submitted form.
   apiKey.autocomplete = 'off';
@@ -292,8 +285,8 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   port.step = '1';
   port.value = String(DEFAULT_LOCAL_INFERENCE_PORT);
   port.inputMode = 'numeric';
-  const localAddress = paint(element('output', `接続先: http://127.0.0.1:${DEFAULT_LOCAL_INFERENCE_PORT}/v1`), 'endpoint');
-  const diagnose = paint(button('接続を診断してモデルを取得'), 'primary');
+  const localAddress = element('output', `接続先: http://127.0.0.1:${DEFAULT_LOCAL_INFERENCE_PORT}/v1`, 'endpoint');
+  const diagnose = form.button('接続を診断してモデルを取得', 'primary');
   const diagnosisStatus = status();
   const model = element('select');
   model.disabled = true;
@@ -301,19 +294,15 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   modelPlaceholder.value = '';
   modelPlaceholder.disabled = true;
   model.append(modelPlaceholder);
-  const remote = section('外部AIをこの作品につなぐ');
-  const endpoint = paint(element('code'), 'endpoint');
-  const check = paint(button('MCPの接続先を確認'), 'secondary');
-  const copy = paint(button('URLをコピー'), 'secondary');
+  const endpoint = element('code', undefined, 'endpoint');
+  const check = form.button('MCPの接続先を確認');
+  const copy = form.button('URLをコピー');
   const notice = status();
   copy.hidden = true;
-  remote.append(
-    paint(
-      element(
-        'p',
-        '接続先を外部AIのリモートMCP設定に追加し、Codexiaでログインしてアクセス範囲に同意します。作品への割り当ては管理者が行います。',
-      ),
-      'help',
+  const remote = section(
+    '外部AIをこの作品につなぐ',
+    form.help(
+      '接続先を外部AIのリモートMCP設定に追加し、Codexiaでログインしてアクセス範囲に同意します。作品への割り当ては管理者が行います。',
     ),
     actionRow(check, copy),
     endpoint,
@@ -371,13 +360,16 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     },
     cleanup,
   );
-  const settings = section('このPCのモデルを使う');
-  settings.append(
-    element(
-      'p',
+  const portField = field('ポート番号（127.0.0.1に固定）', port);
+  const portWrap = element('span', undefined, 'compact');
+  portWrap.append(port);
+  portField.append(portWrap);
+  const settings = section(
+    'このPCのモデルを使う',
+    form.help(
       'OpenAI 互換サーバーをこの端末で起動してください。ブラウザーから確認が出たら、このサイトのローカルネットワーク接続を許可してください。設定はパネルを閉じると消去されます。',
     ),
-    field('ポート番号（127.0.0.1に固定）', port),
+    portField,
     localAddress,
     field('任意のAPIキー（この画面を閉じると破棄）', apiKey),
     actionRow(diagnose),
@@ -390,20 +382,17 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   externalAllowed.disabled = true;
   const externalStatus = status();
   externalStatus.textContent = '外部MCPへの利用許可はオフです。';
-  const externalSection = section('外部MCPからの推論（WebSocket）');
-  const consentLabel = paint(element('label'), 'consent');
-  consentLabel.append(paint(externalAllowed, 'check'), element('span', '接続中だけ推論を許可する'));
-  externalSection.append(
-    consentLabel,
-    element(
-      'p',
+  const externalSection = section(
+    '外部MCPからの推論',
+    form.consent('接続中だけ推論を許可する', externalAllowed),
+    form.help(
       'この作品へのアクセス権がある外部クライアントが、選択したモデルを使い、回答を受け取れます。同じ作品では、別パネルのタブでも推論できます。許可をオフにするか、このパネルを閉じると停止します。',
     ),
     externalStatus,
   );
   let diagnosing = false;
   let availableModels: string[] = [];
-  let directController: AbortController | null = null;
+  let directRequest: { controller: AbortController; streaming: boolean } | null = null;
   let bridgeInferenceActive = false;
   const bridge = new StationInferenceBridge({
     projectId: context.projectId,
@@ -428,10 +417,9 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   });
   cleanup.push(() => bridge.dispose());
 
-  let directGeneration = 0;
   const updateInferenceControls = () => {
     const hasModel = availableModels.includes(model.value);
-    const requestActive = directController !== null || bridgeInferenceActive;
+    const requestActive = directRequest !== null || bridgeInferenceActive;
     const settingsLocked = diagnosing || requestActive;
     port.disabled = settingsLocked;
     apiKey.disabled = settingsLocked;
@@ -439,8 +427,8 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     diagnose.setAttribute('aria-busy', String(diagnosing));
     model.disabled = settingsLocked || availableModels.length === 0;
     generate.disabled = !hasModel || settingsLocked || !promptInputReady();
-    cancel.disabled = directController === null;
-    externalAllowed.disabled = !hasModel || diagnosing || directController !== null || (bridgeInferenceActive && !externalAllowed.checked);
+    cancel.disabled = directRequest === null;
+    externalAllowed.disabled = !hasModel || diagnosing || directRequest !== null || (bridgeInferenceActive && !externalAllowed.checked);
   };
   const installModels = (models: LocalModel[]) => {
     const previous = model.value;
@@ -513,7 +501,6 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
         dismissExternalPermission();
         const models = await client.listModels(apiKey.value, context.signal);
         if (context.signal.aborted) return;
-        if (!scene.value.trim()) scene.value = context.readCurrentEditor?.()?.sceneId ?? '';
         installModels(models);
         diagnosisStatus.textContent = models.length
           ? `モデルを${models.length}件取得しました。`
@@ -532,85 +519,130 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
   diagnose.addEventListener('click', handleDiagnose);
   cleanup.push(() => diagnose.removeEventListener('click', handleDiagnose));
 
-  const view = paint(button('コンテキストを表示'), 'secondary');
-  const prompt = paint(button('プロンプトを表示'), 'secondary');
+  const view = form.button('コンテキストを表示');
+  const prompt = form.button('プロンプトを表示');
   const outcome = status(),
     promptStatus = status();
-  const result = paint(element('div'), 'result'),
-    promptResult = paint(element('div'), 'result');
-  const generate = button('ローカル生成');
-  const cancel = button('生成をキャンセル');
+  const result = element('div'),
+    promptResult = element('div');
+  const generate = form.button('ローカル生成', 'primary');
+  const cancel = form.button('生成をキャンセル');
   cancel.disabled = true;
   const inferenceStatus = status();
-  const promptRequirement = element(
-    'p',
-    'ローカル生成には保存済みシーンのIDと質問が必要です。キャラクター視点ではキャラクターIDも入力してください。',
-  );
-  const inferenceResult = element('pre');
-  inferenceResult.style.whiteSpace = 'pre-wrap';
+  const inferenceResult = element('pre', undefined, 'result');
   inferenceResult.setAttribute('aria-live', 'polite');
-  const inferenceSection = section('ブラウザーから直接生成');
-  inferenceSection.append(promptRequirement, generate, cancel, inferenceStatus, inferenceResult);
-  const promptInputReady = () =>
-    Boolean(scene.value.trim() && question.value.trim() && (scope.value !== 'character' || character.value.trim()));
-  updateInferenceControls();
-  const request = () => ({
-    sceneId: scene.value.trim(),
-    scope: scope.value,
-    ...(scope.value === 'character' ? { characterId: character.value.trim() } : {}),
-  });
-  const promptInput = () => ({ ...request(), purpose: purpose.value, question: question.value.trim(), maxTokens: 4096 });
-  bind(
-    view,
-    () =>
-      void runAction(
-        context,
-        'assistant.context.preview',
-        {
-          ...request(),
-          budget: 12000,
-        },
-        view,
-        outcome,
-        result,
-      ),
-    cleanup,
+  const inferenceSection = section(
+    'ブラウザーから直接生成',
+    form.help('ローカル生成には、原稿で開いている場面と質問が必要です。登場人物の視点では、登場人物も選んでください。'),
+    actionRow(generate, cancel),
+    inferenceStatus,
+    inferenceResult,
   );
-  const invalidateDirectRequest = () => {
-    directGeneration++;
-    if (directController) {
-      directController.abort(new DOMException('Prompt inputs changed.', 'AbortError'));
-      directController = null;
+  const promptInputReady = () =>
+    Boolean(currentSceneId(context) && question.value.trim() && (scope.value !== 'character' || characterChoice.value));
+  updateInferenceControls();
+  const request = (sceneId: string) => ({
+    sceneId,
+    scope: scope.value,
+    ...(scope.value === 'character' ? { characterId: characterChoice.value } : {}),
+  });
+  const promptInput = (sceneId: string) => ({
+    ...request(sceneId),
+    purpose: purpose.value,
+    question: question.value.trim(),
+    maxTokens: 4096,
+  });
+  const editorKey = (editor: BrowserEditorDocument | null | undefined) =>
+    editor ? JSON.stringify([editor.sceneId, editor.documentRevision, editor.sceneRevision, snapshotKey(editor.snapshot)]) : null;
+  let editorIdentity = editorKey(context.readCurrentEditor?.());
+  let promptGeneration = 0;
+  const abortDirectRequest = (reason: string) => {
+    if (!directRequest) return;
+    directRequest.controller.abort(new DOMException(reason, 'AbortError'));
+    // Release the UI immediately while a detached preview is pending, but wait for the local stream to stop.
+    if (!directRequest.streaming) directRequest = null;
+  };
+  const invalidatePromptWork = (message = '') => {
+    promptGeneration++;
+    abortDirectRequest('Prompt source changed.');
+    for (const [output, content] of [
+      [outcome, result],
+      [promptStatus, promptResult],
+      [inferenceStatus, inferenceResult],
+    ] as const) {
+      output.textContent = output.textContent ? message : '';
+      content.replaceChildren();
     }
-    inferenceResult.textContent = '';
-    inferenceStatus.textContent = '';
     updateInferenceControls();
   };
-  for (const node of [scene, question, character, scope, purpose]) {
-    node.addEventListener('input', invalidateDirectRequest);
-    node.addEventListener('change', invalidateDirectRequest);
+  const readTarget = () => {
+    const editor = context.readCurrentEditor?.();
+    const key = editorKey(editor);
+    if (key !== editorIdentity) {
+      editorIdentity = key;
+      invalidatePromptWork('場面または保存済みの版が変わりました。必要ならもう一度実行してください。');
+    }
+    return editor;
+  };
+  const guardTarget = () => {
+    const generation = promptGeneration;
+    return () => {
+      if (context.signal.aborted || generation !== promptGeneration) return false;
+      readTarget();
+      return generation === promptGeneration;
+    };
+  };
+  const unsubscribeEditor = context.subscribeCurrentEditor?.(readTarget);
+  if (unsubscribeEditor) cleanup.push(unsubscribeEditor);
+  const preview =
+    (
+      action: 'assistant.context.preview' | 'assistant.context.prompt.preview',
+      trigger: HTMLButtonElement,
+      output: HTMLOutputElement,
+      content: HTMLElement,
+    ) =>
+    () => {
+      const editor = readTarget();
+      if (!editor) {
+        output.textContent = OPEN_SCENE_FIRST;
+        return;
+      }
+      const input = action === 'assistant.context.preview' ? { ...request(editor.sceneId), budget: 12000 } : promptInput(editor.sceneId);
+      void runAction(form, context, action, input, trigger, output, content, undefined, guardTarget());
+    };
+  bind(view, preview('assistant.context.preview', view, outcome, result), cleanup);
+  bind(prompt, preview('assistant.context.prompt.preview', prompt, promptStatus, promptResult), cleanup);
+  const handlePromptInput = () => invalidatePromptWork();
+  for (const node of [question, characterChoice, scope, purpose]) {
+    node.addEventListener('input', handlePromptInput);
+    node.addEventListener('change', handlePromptInput);
     cleanup.push(
-      () => node.removeEventListener('input', invalidateDirectRequest),
-      () => node.removeEventListener('change', invalidateDirectRequest),
+      () => node.removeEventListener('input', handlePromptInput),
+      () => node.removeEventListener('change', handlePromptInput),
     );
   }
   const handleGenerate = async () => {
-    if (directController || !availableModels.includes(model.value) || !promptInputReady()) return;
-    const generation = ++directGeneration;
+    const editor = readTarget();
+    if (!editor || directRequest || !availableModels.includes(model.value) || !promptInputReady()) return;
+    const stillCurrent = guardTarget();
+    const input = promptInput(editor.sceneId);
     const controller = new AbortController();
-    directController = controller;
+    const attempt = { controller, streaming: false };
+    directRequest = attempt;
     const selection = { model: model.value, apiKey: apiKey.value };
     inferenceStatus.textContent = '共有プロンプトを作成しています…';
     inferenceResult.textContent = '';
     updateInferenceControls();
+    const canPublish = () => !controller.signal.aborted && directRequest === attempt && stillCurrent();
     try {
-      const response = await context.invoke('assistant.context.prompt.preview', promptInput());
-      if (context.signal.aborted || controller.signal.aborted || generation !== directGeneration) return;
+      const response = await context.invoke('assistant.context.prompt.preview', input);
+      if (!canPublish()) return;
       if (!response.ok) throw new Error(response.error.message);
       const data = response.data !== null && typeof response.data === 'object' ? (response.data as RecordValue) : {};
       if (typeof data.system !== 'string' || typeof data.prompt !== 'string') {
         throw new Error('共有コンテキストからsystem/promptを取得できませんでした。');
       }
+      attempt.streaming = true;
       inferenceStatus.textContent = 'ローカルモデルで生成しています…';
       const text = await client.infer(
         data.system,
@@ -618,53 +650,83 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
         selection,
         controller.signal,
         characters => {
-          if (!context.signal.aborted && generation === directGeneration) {
-            inferenceStatus.textContent = `${characters}文字を受信しました…`;
-          }
+          if (canPublish()) inferenceStatus.textContent = `${characters}文字を受信しました…`;
         },
         currentText => {
-          if (!context.signal.aborted && generation === directGeneration) inferenceResult.textContent = currentText;
+          if (canPublish()) inferenceResult.textContent = currentText;
         },
       );
-      if (!context.signal.aborted && !controller.signal.aborted && generation === directGeneration) {
+      if (canPublish()) {
         inferenceResult.textContent = text;
         inferenceStatus.textContent = '生成が完了しました。';
       }
     } catch (error) {
-      if (!context.signal.aborted && generation === directGeneration) {
-        inferenceStatus.textContent = controller.signal.aborted
-          ? '生成をキャンセルしました。'
-          : error instanceof Error
-            ? error.message
-            : 'ローカル推論を実行できませんでした。';
+      if (canPublish()) {
+        inferenceStatus.textContent = error instanceof Error ? error.message : 'ローカル推論を実行できませんでした。';
       }
     } finally {
-      if (directController === controller) directController = null;
+      if (directRequest === attempt) directRequest = null;
       if (!context.signal.aborted) updateInferenceControls();
     }
   };
   bind(generate, () => void handleGenerate(), cleanup);
   const cancelInference = () => {
-    if (!directController) return;
-    directController.abort(new DOMException('Cancelled by the user.', 'AbortError'));
+    if (!directRequest) return;
+    abortDirectRequest('Cancelled by the user.');
+    updateInferenceControls();
     inferenceStatus.textContent = '生成をキャンセルしました。';
   };
   cancel.addEventListener('click', cancelInference);
   cleanup.push(() => cancel.removeEventListener('click', cancelInference));
   cleanup.push(() => {
-    directController?.abort(new DOMException('Assistant panel closed.', 'AbortError'));
+    abortDirectRequest('Assistant panel closed.');
     apiKey.value = '';
   });
-  bind(
-    prompt,
-    () => void runAction(context, 'assistant.context.prompt.preview', promptInput(), prompt, promptStatus, promptResult),
-    cleanup,
-  );
-  const promptSection = section('プロンプトと参照範囲');
-  promptSection.append(
-    field('シーンID', scene),
-    field('範囲', scope),
-    field('キャラクターID（characterのみ）', character),
+  const scopeField = field('範囲', scope);
+  const charactersStatus = status();
+  const characterFields = form.stack(field('登場人物（登場人物の視点のみ）', characterChoice), charactersStatus);
+  const retryCharacters = form.button('人物の一覧を再読み込み');
+  const retryRow = actionRow(retryCharacters);
+  let readingCharacters = false;
+  const refreshCharacters = async () => {
+    if (readingCharacters) return;
+    readingCharacters = true;
+    const previous = characterChoice.value;
+    characterChoice.replaceChildren();
+    characterChoice.disabled = true;
+    retryRow.remove();
+    charactersStatus.textContent = '人物の一覧を読み込んでいます…';
+    updateInferenceControls();
+    try {
+      const choices = await loadChoices(context, 'character');
+      if (context.signal.aborted) return;
+      fillChoices(form, characterChoice, '人物を選択', choices);
+      if (choices.some(choice => choice.id === previous)) characterChoice.value = previous;
+      characterChoice.disabled = choices.length === 0;
+      charactersStatus.textContent = choices.length ? '' : '登場人物がまだ登録されていません。';
+      if (!choices.length) characterFields.append(retryRow);
+    } catch {
+      if (context.signal.aborted) return;
+      charactersStatus.textContent = '人物の一覧を読み込めませんでした。';
+      characterFields.append(retryRow);
+    } finally {
+      readingCharacters = false;
+      if (!context.signal.aborted) updateInferenceControls();
+    }
+  };
+  const changeScope = () => {
+    if (scope.value === 'character') {
+      scopeField.after(characterFields);
+      void refreshCharacters();
+    } else characterFields.remove();
+  };
+  scope.addEventListener('change', changeScope);
+  cleanup.push(() => scope.removeEventListener('change', changeScope));
+  bind(retryCharacters, () => void refreshCharacters(), cleanup);
+  const promptSection = section(
+    'プロンプトと参照範囲',
+    form.help('原稿で開いている場面を対象にします。'),
+    scopeField,
     field('用途', purpose),
     field('質問', question),
     actionRow(view, prompt),
@@ -673,33 +735,22 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, cleanup:
     promptStatus,
     promptResult,
   );
-  const generationActions = actionRow(paint(generate, 'primary'), paint(cancel, 'secondary'));
-  inferenceSection.insertBefore(generationActions, inferenceStatus);
-  paint(inferenceResult, 'result');
-  for (const note of [...settings.children, ...externalSection.children, ...inferenceSection.children]) {
-    if (note instanceof HTMLParagraphElement) paint(note, 'help');
-  }
   formLayout.append(remote, settings, externalSection, promptSection, inferenceSection);
 }
 
-const contributions: Record<
-  string,
-  { title: string; mount: (root: HTMLElement, context: BrowserModuleContext, cleanup: Cleanup) => void }
-> = {
-  'assistant.rewrite': { title: '一文の言い換え案を比べる', mount: mountRewrite },
-  'assistant.aspect-review': { title: '章のローカルレビュー', mount: mountAspect },
-  'assistant.context': { title: 'AI連携', mount: mountContext },
+const contributions: Record<string, (root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup) => void> = {
+  'assistant.rewrite': mountRewrite,
+  'assistant.aspect-review': mountAspect,
+  'assistant.context': mountContext,
 };
 
 export const browserModule: BrowserModuleDefinition = {
   async mount(id, root, context) {
-    const contribution = contributions[id];
-    if (!contribution) throw new Error(`Unknown assistant contribution: ${id}`);
+    const mount = contributions[id];
+    if (!mount) throw new Error(`Unknown assistant contribution: ${id}`);
     const cleanup: Cleanup = [];
-    // The workspace contribution card already supplies the AI panel heading.
-    if (id === 'assistant.context') root.replaceChildren();
-    else root.replaceChildren(element('h3', contribution.title));
-    contribution.mount(root, context, cleanup);
+    root.replaceChildren();
+    mount(root, context, panelForm(context), cleanup);
     const abort = () => {
       for (const dispose of cleanup.splice(0)) dispose();
       root.replaceChildren();
