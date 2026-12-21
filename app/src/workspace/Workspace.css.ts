@@ -67,6 +67,36 @@ export const workspace = style({
   vars: { [themeVars.paper]: themeVars.canvas, [themeVars.line]: themeVars.folioEdge, [themeVars.toolbarBg]: themeVars.canvas },
 });
 
+/** Layout mode is a distinct state: a dashed frame around the whole workspace and a banner, never colour alone. */
+export const layoutModeFrame = style({
+  position: 'absolute',
+  inset: '0',
+  zIndex: '5',
+  pointerEvents: 'none',
+  border: `2px dashed ${themeVars.surfaceSelectedBorder}`,
+  borderRadius: '6px',
+});
+export const layoutModeBanner = style({
+  margin: 0,
+  padding: '0.3rem 0.65rem',
+  border: `1px solid ${themeVars.surfaceSelectedBorder}`,
+  borderRadius: '0.35rem',
+  background: themeVars.surfaceSelected,
+  color: themeVars.ink,
+  fontSize: '0.85rem',
+  fontWeight: '650',
+});
+/** Pointer-transparent frames of every place a panel can be dropped while arranging. */
+export const dropZone = style({
+  position: 'absolute',
+  zIndex: '5',
+  pointerEvents: 'none',
+  boxSizing: 'border-box',
+  border: `1px dashed ${themeVars.surfaceSelectedBorder}`,
+  borderRadius: '4px',
+  background: `color-mix(in srgb, ${themeVars.surfaceSelected} 10%, transparent)`,
+});
+
 const panelMenuAnchor = '--workspace-panel-menu-anchor';
 
 export const panelMenu = style({ flex: '0 0 auto', anchorScope: panelMenuAnchor });

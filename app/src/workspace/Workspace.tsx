@@ -32,7 +32,7 @@ import {
   type WorkspaceNode,
   type WorkspacePreset,
 } from './layout';
-import { beginPanelDrag, floatingPosition, homeBounds, type PlacementInput } from './panel-drag';
+import { beginPanelDrag, floatingPosition, homeBounds, type PlacementInput, placementZones } from './panel-drag';
 import {
   loadWorkspaceSnapshot,
   presetTitle,
@@ -827,6 +827,35 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     });
   };
 
+  const [zones, setZones] = useState<{ left: number; top: number; width: number; height: number }[]>([]);
+  useLayoutEffect(() => {
+    const root = workspaceRef.current;
+    const surface = root?.querySelector<HTMLElement>('.st-workspace-layout');
+    if (!root || !surface || !layoutEditing || maximizedPanelId) {
+      setZones([]);
+      return;
+    }
+    const measure = () => {
+      const origin = root.getBoundingClientRect();
+      setZones(
+        placementZones(surface, titleOf).map(({ left, top, width, height }) => ({
+          left: left - origin.left,
+          top: top - origin.top,
+          width,
+          height,
+        })),
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    surface.addEventListener('scroll', measure, { capture: true, passive: true });
+    return () => {
+      observer.disconnect();
+      surface.removeEventListener('scroll', measure, { capture: true });
+    };
+  }, [layoutEditing, maximizedPanelId, docked, floating]);
+
   const persistCurrentWorkspace = useCallback(() => {
     const current = previous.current;
     if (current.scope !== scope || current.mode !== mode) return;
@@ -1241,6 +1270,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     >
       <div className={`${styles.controls} st-workspace-desktop-controls`}>
         {workspaceToolbar}
+        {layoutEditing ? (
+          <p className={`${styles.layoutModeBanner} st-workspace-layout-banner`} role="status">
+            レイアウト編集中：枠の示す場所へ見出しやタブをドラッグするか、⋮の「移動先を選ぶ」で配置します。「レイアウト」で終了します。
+          </p>
+        ) : null}
         <div popover="auto" ref={menu} className={styles.contextMenu}>
           <Button
             type="button"
@@ -1317,6 +1351,16 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </p>
       ) : null}
 
+      {layoutEditing ? <div className={`${styles.layoutModeFrame} st-workspace-layout-frame`} aria-hidden="true" /> : null}
+      {zones.map(zone => (
+        <div
+          key={`${zone.left}:${zone.top}:${zone.width}:${zone.height}`}
+          className={`${styles.dropZone} st-workspace-drop-zone`}
+          aria-hidden="true"
+          // biome-ignore lint/style/noInlineStyles: Zone geometry is measured from the rendered layout at runtime.
+          style={{ left: zone.left, top: zone.top, width: zone.width, height: zone.height }}
+        />
+      ))}
       <div className={styles.dragHint} hidden ref={dragHintRef} aria-hidden="true" />
       <div hidden inert aria-hidden="true" ref={retainedParkingRef} />
       {Array.from(retainedPanels.values(), panel => {

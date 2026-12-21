@@ -100,6 +100,12 @@ function collect(surface: HTMLElement, source: string, title: (id: string) => st
   }
   return { area, targets, ignoredSlots };
 }
+/** Every drop area a placement can land on, in viewport coordinates; the whole-panel tab target is the remainder and is not framed. */
+export function placementZones(surface: HTMLElement, title: (id: string) => string): Rect[] {
+  return collect(surface, '', title)
+    .targets.filter(target => target.placement !== 'tab')
+    .map(target => target.hit);
+}
 export function nextKeyboardDropTarget<T extends Preview>(from: Rect, targets: T[], key: string) {
   let best: T | undefined;
   let distance = Infinity;

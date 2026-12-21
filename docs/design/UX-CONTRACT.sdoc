@@ -407,7 +407,7 @@ STATEMENT: >>>
 | S-A06 | DB保存／適用の応答損失、二重操作、reload後に照合 | 同じoperation／receiptを照合、重複適用・記録の早期削除・偽successなし | S-06,07 |
 | S-A07 | サーバー側更新との競合、認可拒否、認証依存障害 | 原稿を保持し、競合／拒否／unknownを区別。forceや自動prose mergeなし | S-07,08 |
 | S-A08 | 履歴参照、古いmodule提案、適用前後の編集 | 閲覧は非変更、承認とrevision検査、変更範囲を理解して戻れる | S-08,10 |
-| S-A09 | preset適用、任意配置、keyboard・「移動先を選ぶ」、確定時の自動保存と失敗時の再試行、壊れたlayout | 自由配置とfocus保持、原稿非変更、復旧可能fallback、draftは独立保持 | S-09 |
+| S-A09 | preset適用、レイアウト編集モードの明示と配置先の枠表示、任意配置、keyboard・「移動先を選ぶ」、確定時の自動保存と失敗時の再試行、壊れたlayout | 自由配置とfocus保持、原稿非変更、復旧可能fallback、draftは独立保持 | S-09 |
 | S-A10 | 検索無効／index更新中／古い結果／曖昧用語、Core-only起動 | 執筆を妨げず、結果のscopeと鮮度を明示、勝手なモデル起動・source変更なし | S-04,10 |
 | S-A11 | 外部provider未設定・未同意・送信scope確認 | local作業可能、同意前の原稿送信なし、提案の直接書込みなし | S-10 |
 | S-A12 | ネイティブiOSで原稿から構成／保存sheetを開閉、back、scene選択、keyboard | TextKit editorとdraft state保持、guard・focus復帰・safe area、突然のkeyboardなし（実機確認） | S-02,11,12 |
