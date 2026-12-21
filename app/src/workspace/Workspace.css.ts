@@ -525,24 +525,13 @@ export const panelBody = styleVariants({ plain: 'plain', editor: 'editor', outli
 
 export const unavailable = style({ margin: '1rem', color: themeVars.muted });
 
-/** Transient notice laid over the toolbar's free middle, away from the panels, so showing it never moves or covers their content. */
+/** The notice takes space below the panels without shifting their starting edge or covering the toolbar. */
 export const messageLine = style({
-  position: 'absolute',
-  zIndex: '40',
-  insetBlockStart: '10px',
-  insetInlineStart: '50%',
-  translate: '-50% 0',
-  maxInlineSize: 'min(34rem, calc(100% - 24px))',
-  margin: '0',
-  paddingBlock: themeVars.spaceXs,
-  paddingInline: themeVars.spaceMd,
-  border: `1px solid ${themeVars.folioEdge}`,
-  borderRadius: themeVars.radiusControl,
-  color: themeVars.accentStrong,
-  background: themeVars.canvas,
-  boxShadow: themeVars.shadowPopover,
-  fontSize: themeVars.fontSizeSmall,
-  pointerEvents: 'none',
+  flex: '0 0 auto',
+  alignSelf: 'center',
+  maxInlineSize: '100%',
+  maxBlockSize: '25%',
+  overflow: 'auto',
 });
 
 export const storageState = style({

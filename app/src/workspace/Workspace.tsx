@@ -19,6 +19,7 @@ import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resiz
 import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Field';
+import { StatusMessage } from '../ui/StatusMessage';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import { FrameActions } from './FrameActions';
 import type { FloatingPanelLayout } from './floating';
@@ -1284,11 +1285,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           {storageLabel}
         </p>
       ) : null}
-      {message ? (
-        <p className={`${styles.messageLine} st-workspace-message`} role="status" aria-live="polite">
-          {message}
-        </p>
-      ) : null}
       {!message && persistenceState === 'unavailable' ? (
         <p className={`${styles.storageState} st-workspace-storage-state`} role="status">
           {storageLabel}
@@ -1319,6 +1315,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           presetRevision={presetRevision}
         />
       </div>
+      {message ? (
+        <StatusMessage className={`${styles.messageLine} st-workspace-message`} frame="notice" role="status" aria-live="polite">
+          {message}
+        </StatusMessage>
+      ) : null}
       {floating.map(item => (
         <FloatingFrame
           key={item.panelId}

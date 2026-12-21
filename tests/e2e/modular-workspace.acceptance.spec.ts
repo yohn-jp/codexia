@@ -1779,6 +1779,25 @@ test('desktop activity stays selected on denied navigation and narrow appearance
   await expect(review).toHaveAttribute('aria-pressed', 'false');
   await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: '日本語', bubbles: true })));
   await page.setViewportSize({ width: 650, height: 900 });
+  await review.press('Tab');
+  const panelList = navigation.locator('summary');
+  await expect(panelList).toBeFocused();
+  // A click-through notice can still hide the keyboard focus outline at this width.
+  expect(
+    await panelList.evaluate(trigger => {
+      const notice = document.querySelector('.st-workspace-message')?.getBoundingClientRect();
+      if (!notice) return false;
+      const box = trigger.getBoundingClientRect();
+      const style = getComputedStyle(trigger);
+      const ring = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+      return (
+        notice.bottom <= box.top - ring ||
+        notice.top >= box.bottom + ring ||
+        notice.right <= box.left - ring ||
+        notice.left >= box.right + ring
+      );
+    }),
+  ).toBe(true);
   const theme = page.getByLabel('外観');
   await expect(theme).toBeVisible();
   await theme.selectOption('paper');
